@@ -197,6 +197,77 @@ final class J6PeriodRecordsHttpTest extends TestCase
         self::assertSame([], $this->http('GET', $this->path($draft) . '/period-records/vanished')[1]['rows']);
     }
 
+    /** Nový řádek na odlišně doložené činnosti: náhled ho bez přepsání nevydává za nově uložený, zápis ho neuloží. */
+    public function testPlanSeparatesRowsThatNeedTheActivityOverwritten(): void
+    {
+        $lines = [$this->line('602', '100.00'), $this->line('602', '200.00')];
+        $draft = $this->alenaDraft([$lines[0] => $this->business()]);
+        $this->walk('save', $draft);
+        $draft = $this->patch($draft, 'activities', [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Jiný syntetický popis']]]);
+        $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $lines[1], 'payload' => $this->business()]]);
+        $scope = ['source_ids' => ['line:' . $lines[1]]];
+        $plan = $this->plan('save', $draft, $scope);
+        self::assertSame([['new_with_activity' => 1], ['overwrite']], [$plan['counts'], array_column($plan['activities'], 'class')]);
+        self::assertSame(['activity_conflict' => 1], $this->walk('save', $draft, $scope)['counts']);
+        self::assertSame(['new_with_activity' => 1], $this->walk('save', $draft, $scope, true)['counts']);
+    }
+
+    /** Uložené rozhodnutí, které kvůli změně činnosti neprojde pravidly, uložené pořád je; použití hlásí, zda něco změní. */
+    public function testPlanTellsSavedButRefusedAndWhetherItChangesAnything(): void
+    {
+        $lines = [$this->line('602', '100.00'), $this->line('602', '200.00')];
+        $draft = $this->alenaDraft([$lines[0] => $this->business()]);
+        $this->walk('save', $draft);
+        self::assertSame(0, $this->plan('apply', $draft)['changes']);
+        $draft = $this->patch($draft, 'activities', [$this->activity($this->kind, ['member' => 'Syntetický ceník'])]);
+        $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $lines[1], 'payload' => $this->business()]]);
+        $plan = $this->plan('save', $draft);
+        self::assertSame([['refused' => 2], [['line:' . $lines[0], true], ['line:' . $lines[1], false]]],
+            [$plan['counts'], array_map(static fn (array $item): array => [$item['source_id'], $item['same'] ?? false], $plan['items'])]);
+    }
+
+    /** Další stránka zaniklých nese ověření první: podklady celého období se znovu nečtou. */
+    public function testVanishedPagesCarryTheSourceCheck(): void
+    {
+        $lines = [$this->line('602', '100.00'), $this->line('602', '200.00'), $this->line('602', '300.00')];
+        $this->walk('save', $this->alenaDraft(array_fill_keys($lines, $this->business())));
+        $this->deleteEntryOf($lines[0]);
+        $this->deleteEntryOf($lines[1]);
+        $this->actor = $this->borek;
+        $draft = $this->open();
+        $page = fn (array $query): array => $this->http('GET', $this->path($draft) . '/period-records/vanished', query: $query);
+        // Záznamy v pořadí uložení: činnost, pak rozhodnutí řádků.
+        [$status, $first] = $page(['limit' => '2']);
+        self::assertSame([200, ['line:' . $lines[0]]], [$status, array_column($first['rows'], 'record_key')], json_encode($first));
+        $this->line('602', '400.00');
+        $next = ['limit' => '2', 'after' => (string) $first['next']];
+        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], $this->codes($page($next)));
+        [$status, $second] = $page($next + ['check' => $first['check']]);
+        self::assertSame([200, ['line:' . $lines[1]]], [$status, array_column($second['rows'], 'record_key')], json_encode($second));
+        self::assertSame(400, $page(['check' => 'neplatny!'])[0]);
+    }
+
+    /** Návrh přenosu z verze, kterou u období mezitím nahradila novější, to řekne u rozhodnutí i u činnosti. */
+    public function testRestoreProposalTellsThePeriodMovedOn(): void
+    {
+        $line = $this->line('602', '100.00');
+        $draft = $this->alenaDraft([$line => $this->business()]);
+        $this->walk('save', $draft);
+        $this->actor = $this->borek;
+        $other = $this->open();
+        $applied = $this->walk('apply', $other);
+        $other = $this->patch(['revision_no' => $applied['revision']] + $other, 'activities',
+            [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Jiný syntetický popis']]]);
+        $other = $this->patch($other, 'decisions', [['source_id' => 'line:' . $line, 'payload' => $this->business('Jiná syntetická faktura')]]);
+        $this->walk('save', $other, replace: true);
+        $this->actor = $this->alena;
+        $this->deleteEntryOf($line);
+        $draft = $this->restore($draft);
+        $proposals = $this->container->get(NonprofitTaxDraftRepository::class)->proposalPage($this->supplier, $draft['id']);
+        self::assertSame(['activity' => 'superseded', 'decision' => 'superseded'],
+            $this->sorted(array_map(static fn (array $detail): ?string => $detail['period_record'] ?? null, array_column($proposals, 'detail', 'record_kind'))));
+    }
+
     /** T6: obnova bez návrhu přenosu jen u platné verze; starší verze návrh dostane, změna postavení původ smaže. */
     public function testRestoreKeepsProposalUnlessThePeriodHoldsTheDecision(): void
     {

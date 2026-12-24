@@ -913,9 +913,12 @@ function assessSource(view: J6SourceView) {
 const recordsPanel = ref<InstanceType<typeof J6PeriodRecordsPanel> | null>(null)
 /** Uzavřené období: uložená rozhodnutí se jen zobrazí. */
 const recordsLocked = computed(() => serverAction(draft.value ? 'group' : 'open')?.code === LOCKED)
-/** Řádek změněný od uložení: v konceptu rozhodnutí nemá, editor ho předvyplní uloženým. */
-function assessSaved(target: { source_id: string; payload: J6TaxDecision }) {
-  editorTarget.value = { ...target, prefilled: true, view: sourceViewList.value.find(candidate => candidate.row.id === target.source_id) ?? null }
+/** Proč teď nejde uložit ani použít rozhodnutí období. */
+const recordsReason = computed(() => groupOpen.value ? t('nonprofitTaxPeriodRecords.groupOpen')
+  : stale.value ? t('nonprofitTaxJ6.errors.nonprofit_tax_draft_source_stale') : serverReason('group'))
+/** Řádek změněný od uložení: editor ho předvyplní uloženým; `decided` = v konceptu je ještě dřívější převzaté rozhodnutí. */
+function assessSaved(target: { source_id: string; payload: J6TaxDecision; decided: boolean }) {
+  editorTarget.value = { source_id: target.source_id, payload: target.payload, prefilled: !target.decided, view: sourceViewList.value.find(candidate => candidate.row.id === target.source_id) ?? null }
 }
 /** Uložené rozhodnutí: převzít koncept, zavřít editor a obnovit seznam, ze kterého se otevřel. */
 async function decisionSaved(next: J6DraftEnvelope) {
@@ -1417,8 +1420,8 @@ onMounted(() => {
     </StepPanel>
 
     <J6PeriodRecordsPanel v-if="current && !loading" ref="recordsPanel" :key="props.supplierId + ':' + props.periodId" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
-      :can-manage="props.canManage" :disabled="!editable || groupOpen || !serverAllows('group')" :disabled-reason="serverReason('group')" :busy="busy" :locked="recordsLocked" :leave-report="groupLeaveReport"
-      @changed="adoptChanged" @failed="report" @busy="(value: boolean) => { recordsBusy = value }" @writing="recordsWritingChanged" @assess="assessSaved" />
+      :can-manage="props.canManage" :disabled="!editable || groupOpen || !serverAllows('group')" :disabled-reason="recordsReason" :busy="busy" :locked="recordsLocked" :leave-report="groupLeaveReport"
+      @changed="adoptChanged" @started="clearError" @failed="report" @busy="(value: boolean) => { recordsBusy = value }" @writing="recordsWritingChanged" @assess="assessSaved" />
     <template v-if="draft">
       <StepPanel ref="draftPanel" tabindex="-1" :title="t('nonprofitTaxJ6.draft', { id: draft.id })" :description="t('nonprofitTaxJ6.revision', { revision: draft.revision_no })">
         <template #aside><StatusBadge :tone="capabilities?.source_complete ? 'success' : 'warning'">{{ capabilities?.source_complete ? t('nonprofitTaxJ6.sourceComplete') : t('nonprofitTaxJ6.sourceIncomplete') }}</StatusBadge></template>
@@ -1441,7 +1444,7 @@ onMounted(() => {
       <J6SourceGroups v-if="active === 'source' && !stale && sourceMode === 'groups'" v-bind="sourceTabs.panel('groups')" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
         :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :busy="busy" :source="groups" :reload-token="sourceKey"
         :resolvable="groupResolvable" :restore-disabled="!canRestore || !profileValid" :restore-reason="restoreReason"
-        @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @open="groupOpenChanged" :leave-report="groupLeaveReport" @period-records="(mode, group, label) => recordsPanel?.open(mode, { group }, false, label)" @show-rows="showGroupRows" @resolve="resolveGroupBlock" @declare-activity="openActivities" />
+        @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @open="groupOpenChanged" :leave-report="groupLeaveReport" @started="clearError" @period-records="(mode, group, label) => recordsPanel?.open(mode, { group }, false, label)" @show-rows="showGroupRows" @resolve="resolveGroupBlock" @declare-activity="openActivities" />
       <J6SourceTable v-else-if="active === 'source' && !stale" v-bind="sourceTabs.panel('rows')" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
         :as-of="periodEnd" :editable="editable" @assess="assessSource" @rows="sourceLoaded" @failed="report" />
 

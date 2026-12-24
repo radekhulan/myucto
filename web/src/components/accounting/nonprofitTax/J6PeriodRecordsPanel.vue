@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DimensionValue } from '@/api/dimensions'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
@@ -10,13 +10,13 @@ import { formBox, formSubBox } from '@/components/ui/formStyles'
 import { useToast } from '@/composables/useToast'
 import J6PeriodRecordList from './J6PeriodRecordList.vue'
 import { activityKindLabel, loadActivityKinds, titleLabel, utcDateTimeLabel } from './j6Labels'
-import { PERIOD_RECORD_CLASSES, invalidatedByPlan, offersReplace, periodRowLabel, writesSomething, writtenCount } from './j6PeriodRecords'
+import { PERIOD_RECORD_CLASSES, invalidatedByPlan, offersReplace, periodErrorMessage, periodRowLabel, writesSomething, writtenCount } from './j6PeriodRecords'
 import { useJ6PeriodRecords } from './useJ6PeriodRecords'
 
 /**
  * Rozhodnutí uložená k období (#402 bod 8): účetní uloží rozhodnutí konceptu pro ostatní a po resetu, nebo uložená použije.
  * Nejdřív vždy náhled s počty, zápis až po potvrzení. Přepsání cizího a nahrazení ručního rozhodnutí je výslovná volba.
- * Chyby hlásí pracovní plocha.
+ * Chyby hlásí pracovní plocha; důvod zastavení zůstane i u panelu.
  */
 const props = defineProps<{
   supplierId: number
@@ -38,16 +38,18 @@ const emit = defineEmits<{
   /** Koncept po použití uložených rozhodnutí. */
   changed: [envelope: J6DraftEnvelope]
   failed: [error: unknown]
+  /** Začíná nová akce: hláška předchozí už neplatí. */
+  started: []
   busy: [value: boolean]
   /** Běží zápis: plocha zatím nenačte přehled. */
   writing: [value: boolean]
   /** Změněný řádek: otevřít editor předvyplněný uloženým rozhodnutím. */
-  assess: [target: { source_id: string; payload: J6TaxDecision }]
+  assess: [target: { source_id: string; payload: J6TaxDecision; decided: boolean }]
 }>()
 const { t, te, locale } = useI18n()
 const toast = useToast()
 const records = useJ6PeriodRecords({ supplierId: () => props.supplierId, periodId: () => props.periodId, draftId: () => props.draft?.id ?? 0 })
-const { phase, plan, result, done } = records
+const { phase, plan, result, failure, done } = records
 const replace = ref(false)
 const listOpen = ref(false)
 const listToken = ref(0)
@@ -57,23 +59,30 @@ const section = ref<HTMLElement | null>(null)
 const group = ref('')
 /** Zápis včetně následného načtení konceptu. */
 const acting = ref(false)
+const cancelling = ref(false)
+/** Koncept se od náhledu změnil: seznam řádků zůstává k práci, zápis chce nový náhled. */
+const outdated = ref(false)
+const replaceBox = ref<HTMLInputElement | null>(null)
 
-const running = computed(() => phase.value === 'planning' || acting.value)
+const running = computed(() => phase.value === 'planning' || acting.value || cancelling.value)
 const blocked = computed(() => props.disabled || !!props.busy || running.value)
 const shown = computed(() => plan.value ?? result.value)
 const classes = computed(() => shown.value ? PERIOD_RECORD_CLASSES[shown.value.mode].filter(name => (shown.value!.counts[name] ?? 0) > 0) : [])
 const replaceable = computed(() => !!plan.value && offersReplace(plan.value))
 const invalidated = computed(() => plan.value ? invalidatedByPlan(plan.value) : [])
 const runnable = computed(() => !!plan.value && writesSomething(plan.value, replace.value))
-/** Náhled platí jen pro revizi, ze které vznikl. */
-watch(() => [props.draft?.id, props.draft?.revision_no], () => { if (phase.value === 'planned' || phase.value === 'planning') records.reset() })
+/** Zapsat jde jen náhled revize, ze které vznikl. */
+watch(() => [props.draft?.id, props.draft?.revision_no], ([id], [previous]) => {
+  if (phase.value === 'planning' || (phase.value === 'planned' && id !== previous)) records.reset()
+  else if (phase.value === 'planned') outdated.value = true
+})
 watch(running, value => emit('busy', value))
-watch(acting, value => emit('writing', value))
+watch(() => acting.value || cancelling.value, value => emit('writing', value))
 let gone = false
 onBeforeUnmount(() => {
   gone = true
   if (running.value) emit('busy', false)
-  if (acting.value) emit('writing', false)
+  if (acting.value || cancelling.value) emit('writing', false)
 })
 onMounted(async () => {
   try { kinds.value = await loadActivityKinds() } catch { /* Bez číselníku zůstane číslo druhu činnosti. */ }
@@ -85,7 +94,10 @@ async function open(mode: PeriodRecordMode, scope: PeriodRecordScope = {}, repla
   if (blocked.value || !props.canManage || !props.draft) return
   replace.value = replacing
   group.value = label
+  outdated.value = false
+  emit('started')
   section.value?.scrollIntoView?.({ block: 'nearest' })
+  section.value?.focus({ preventScroll: true })
   if (await records.prepare(mode, scope, props.draft.revision_no, replacing) === null && records.failure.value) emit('failed', records.failure.value)
 }
 /** Akce jednoho vypsaného řádku: rozhodnout změněný, přepsat uložené, nebo se k uloženému vrátit. */
@@ -94,18 +106,25 @@ function itemAction(mode: PeriodRecordMode, item: PeriodRecordItem) {
   if (mode === 'save') return item.class === 'overwrite' ? { label: 'overwriteOne', icon: ICONS.archive, run: () => open('save', scope, true) } : null
   if (item.class === 'confirm' && item.saved) {
     const payload = item.saved.payload
-    return { label: 'assess', icon: ICONS.edit, run: () => emit('assess', { source_id: item.source_id, payload }) }
+    return { label: 'assess', icon: ICONS.edit, run: () => emit('assess', { source_id: item.source_id, payload, decided: plan.value !== null && item.title !== null }) }
   }
   if (item.class === 'resave') return { label: 'overwriteOne', icon: ICONS.archive, run: () => open('save', scope, true) }
   if ((item.class === 'manual' || item.class === 'manual_refused') && item.saved?.state === 'active') return { label: 'revert', icon: ICONS.uturn, run: () => open('apply', scope, true) }
   return null
 }
 /** Nahrazení ručních rozhodnutí mění rozřazení řádků, náhled se proto spočítá znovu. */
-function toggleReplace() {
-  if (plan.value?.mode === 'apply') void open('apply', plan.value.scope, replace.value, group.value)
+async function toggleReplace() {
+  if (plan.value?.mode !== 'apply') return
+  await open('apply', plan.value.scope, replace.value, group.value)
+  await nextTick()
+  replaceBox.value?.focus()
+}
+function refresh() {
+  if (plan.value) void open(plan.value.mode, plan.value.scope, replace.value, group.value)
 }
 async function run() {
-  if (blocked.value || !runnable.value || !props.draft) return
+  if (blocked.value || !runnable.value || outdated.value || !props.draft) return
+  emit('started')
   const mode = plan.value!.mode
   const { supplierId, periodId } = props
   const { id, revision_no: before } = props.draft
@@ -114,13 +133,16 @@ async function run() {
   acting.value = true
   try {
     const out = await records.run(replace.value)
-    if (!out || left()) {
-      if (!out?.complete) report?.(t('nonprofitTaxPeriodRecords.left'))
+    if (!out) return
+    const count = writtenCount(mode, out.counts, out.replace)
+    if (out.left || left()) {
+      if (!out.complete) report?.([t('nonprofitTaxPeriodRecords.left', { count }), out.failure ? periodErrorMessage(t, te, out.failure) : ''].filter(Boolean).join(' '))
       return
     }
     listToken.value++
     // Koncept předat dřív než chybu: jeho převzetí hlášku plochy smaže.
-    if (out.revision !== before) {
+    // Po chybě i beze změny známé revize: odpověď zapsané dávky se mohla ztratit.
+    if (out.revision !== before || (mode === 'apply' && !out.complete)) {
       try {
         const envelope = await nonprofitTaxJ6Api.getDraft(supplierId, periodId, id)
         if (left()) return
@@ -131,10 +153,7 @@ async function run() {
     }
     if (left()) return
     if (!out.complete) emit('failed', records.failure.value)
-    else {
-      const count = writtenCount(mode, out.counts, out.replace)
-      toast.success(t(`nonprofitTaxPeriodRecords.${mode}.done`, { count }, count))
-    }
+    else toast.success(t(`nonprofitTaxPeriodRecords.${mode}.done`, { count }, count))
   } finally { acting.value = false }
 }
 defineExpose({ open })
@@ -164,6 +183,7 @@ defineExpose({ open })
     <p v-if="props.canManage && props.draft && !props.locked && props.disabled && props.disabledReason" data-test="period-records-reason" :class="BTN_DISABLED_NOTE">{{ props.disabledReason }}</p>
     <p v-if="phase === 'planning' || phase === 'writing'" data-test="period-records-progress" role="status" class="text-neutral-600">{{ t('nonprofitTaxPeriodRecords.progress.' + phase, { count: done }, done) }}</p>
 
+    <p v-if="phase === 'stopped' && failure" data-test="period-records-error" class="text-danger-700">{{ periodErrorMessage(t, te, failure) }}</p>
     <div v-if="shown" data-test="period-records-summary" :class="formSubBox">
       <h3 class="font-medium">{{ t(`nonprofitTaxPeriodRecords.${shown.mode}.` + (plan ? 'planTitle' : result?.complete ? 'resultTitle' : 'stoppedTitle')) }}</h3>
       <p v-if="shown.scope.group || shown.scope.source_ids" class="text-xs text-neutral-600">{{ group ? t('nonprofitTaxPeriodRecords.groupScope', { group }) : t('nonprofitTaxPeriodRecords.partialScope') }}</p>
@@ -200,9 +220,15 @@ defineExpose({ open })
         </ul>
         <p v-if="shown.itemsTotal > shown.items.length" class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.moreItems', { shown: shown.items.length, total: shown.itemsTotal }) }}</p>
       </div>
-      <template v-if="plan">
+      <div v-if="plan && outdated" data-test="period-records-outdated" class="space-y-2">
+        <p class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.outdated') }}</p>
+        <button type="button" data-test="period-records-refresh" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="blocked" @click="refresh">
+          <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxPeriodRecords.refresh') }}
+        </button>
+      </div>
+      <template v-else-if="plan">
         <label v-if="replaceable" class="flex items-start gap-2">
-          <input v-model="replace" type="checkbox" data-test="period-records-replace" class="mt-0.5" :disabled="blocked" @change="toggleReplace" />
+          <input ref="replaceBox" v-model="replace" type="checkbox" data-test="period-records-replace" class="mt-0.5" :disabled="blocked" @change="toggleReplace" />
           <span>{{ t(`nonprofitTaxPeriodRecords.${plan.mode}.replace`) }}</span>
         </label>
         <div class="flex flex-wrap gap-2">
@@ -221,6 +247,7 @@ defineExpose({ open })
     </div>
 
     <J6PeriodRecordList v-if="listOpen" :key="props.supplierId + ':' + props.periodId + ':' + (props.draft?.id ?? 0)" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="props.draft?.id ?? null"
-      :kinds="kinds" :editable="props.canManage && !props.locked && !props.busy && !running" :reload-token="listToken" @failed="value => emit('failed', value)" />
+      :kinds="kinds" :editable="props.canManage && !props.locked && !props.busy && !running" :reload-token="listToken"
+      :leave-report="props.leaveReport" @started="emit('started')" @writing="value => { cancelling = value }" @failed="value => emit('failed', value)" />
   </section>
 </template>

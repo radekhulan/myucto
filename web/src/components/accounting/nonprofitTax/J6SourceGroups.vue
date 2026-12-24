@@ -18,6 +18,7 @@ import {
   exceptionCount, GROUP_BRANCHES, groupBlock, groupSourceFilter, groupState, ROW_ONLY_BRANCHES, topCounts,
   type J6GroupBlock, type J6GroupState, type J6MergedGroup, type J6MergedGroups,
 } from './j6SourceGroups'
+import { periodErrorMessage } from './j6PeriodRecords'
 import { useJ6GroupRedo, type J6GroupRedoPlan } from './useJ6GroupRedo'
 import type { J6SourceGroupsStore } from './useJ6SourceGroups'
 
@@ -56,6 +57,8 @@ const emit = defineEmits<{
   'show-rows': [filter: J6SourceFilter]
   resolve: [block: J6GroupBlock]
   'declare-activity': []
+  /** Začíná nová akce: hláška předchozí už neplatí. */
+  started: []
   /** Uložit rozhodnutí skupiny k období, nebo uložená použít (náhled a zápis řeší panel plochy). */
   'period-records': [mode: PeriodRecordMode, group: string, label: string]
 }>()
@@ -169,7 +172,7 @@ const redo = useJ6GroupRedo({ supplierId: () => props.supplierId, periodId: () =
 /** Rozhodnutí skupiny ke smazání čekající na potvrzení. */
 const redoPlan = shallowRef<{ group: J6MergedGroup; plan: J6GroupRedoPlan } | null>(null)
 /** Počítá se nebo maže rozhodnutí skupiny. */
-const redoing = ref(false)
+const redoing = ref<'counting' | 'deleting' | null>(null)
 const redoMessage = computed(() => {
   if (!redoPlan.value) return ''
   const { ids, unsaved } = redoPlan.value.plan
@@ -179,15 +182,16 @@ const redoMessage = computed(() => {
 })
 async function askRedo(group: J6MergedGroup) {
   if (block.value || props.busy || running.value || loading.value) return
+  emit('started')
   setRunning(true)
-  redoing.value = true
+  redoing.value = 'counting'
   try {
     const plan = await redo.prepare(group.key, props.draft.revision_no)
     if (plan?.ids.length) redoPlan.value = { group, plan }
     else if (plan) openPanel(group)
   } catch (value) { emit('failed', value) }
   finally {
-    redoing.value = false
+    redoing.value = null
     setRunning(false)
   }
 }
@@ -197,21 +201,28 @@ async function runRedo() {
   if (!pending || running.value || block.value || props.busy) return
   const report = props.leaveReport?.()
   setRunning(true)
-  redoing.value = true
+  redoing.value = 'deleting'
+  emit('started')
   try {
     const out = await redo.run(pending.plan)
     redoPlan.value = null
     if (out.left) {
-      if (out.failure || out.deleted < pending.plan.ids.length) report?.(t('nonprofitTaxPeriodRecords.redo.left', { deleted: out.deleted, total: pending.plan.ids.length }))
+      if (out.failure || out.deleted < pending.plan.ids.length) {
+        report?.([t('nonprofitTaxPeriodRecords.redo.left', { deleted: out.deleted, total: pending.plan.ids.length }), out.failure ? periodErrorMessage(t, te, out.failure) : ''].filter(Boolean).join(' '))
+      }
       return
     }
     if (out.envelope) emit('changed', out.envelope)
     if (out.failure) emit('failed', out.failure)
     else openPanel(pending.group)
   } finally {
-    redoing.value = false
+    redoing.value = null
     setRunning(false)
   }
+}
+/** Rozběhnuté mazání dialog nezavře: běželo by dál, aniž by to bylo vidět. */
+function closeRedo() {
+  if (!running.value) redoPlan.value = null
 }
 function recordActions(group: J6MergedGroup): RowAction[] {
   if (!props.editable) return []
@@ -277,7 +288,7 @@ onMounted(() => {
       </label>
     </FilterBar>
     <p v-if="loading" role="status" data-test="groups-loading" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.groups.loading', { count: parts }) }}</p>
-    <p v-if="redoing" role="status" data-test="group-redo-running" class="text-sm text-neutral-600">{{ t(redoPlan ? 'nonprofitTaxPeriodRecords.redo.deleting' : 'nonprofitTaxPeriodRecords.redo.counting') }}</p>
+    <p v-if="redoing" role="status" data-test="group-redo-running" class="text-sm text-neutral-600">{{ t('nonprofitTaxPeriodRecords.redo.' + redoing) }}</p>
     <div v-if="failed" class="flex flex-wrap items-center gap-2 rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">
       <span class="min-w-0 flex-1">{{ t('nonprofitTaxJ6.groups.failed') }}</span>
       <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="groups-retry" :disabled="loading" @click="source.reload()">
@@ -360,7 +371,7 @@ onMounted(() => {
     </div>
 
     <ConfirmDialog v-if="redoPlan" data-test="group-redo-dialog" variant="danger" :busy="running" :title="t('nonprofitTaxPeriodRecords.redo.title')" :message="redoMessage"
-      :confirm-label="t('nonprofitTaxPeriodRecords.redo.run')" @confirm="runRedo" @cancel="redoPlan = null" />
+      :confirm-label="t('nonprofitTaxPeriodRecords.redo.run')" @confirm="runRedo" @cancel="closeRedo" />
     <J6GroupDecisionPanel v-if="openGroup" :key="openGroup.key" :supplier-id="supplierId" :period-id="periodId" :draft="draft" :schema="schema" :group="openGroup"
       :declared-cohorts="openCohorts" :label="groupLabel(openGroup)" :editable="editable && !block" :busy="busy && !running" :leave-report="leaveReport"
       @close="openGroup = null" @written="written" @changed="envelope => emit('changed', envelope)" @failed="value => emit('failed', value)" @running="setRunning" @declare-activity="declareActivity" />

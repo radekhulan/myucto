@@ -515,7 +515,9 @@ export interface J6Proposal {
   candidate_key: string | null
   reason: string
   payload: Record<string, unknown>
-  detail: { row?: J6RestoreRowSummary | null; title?: string | null; review_fields?: string[]; message?: string }
+  detail: { row?: J6RestoreRowSummary | null; title?: string | null; review_fields?: string[]; message?: string
+    /** Verze uložená k období, ze které záznam konceptu vznikl: platná, nebo mezitím nahrazená či zrušená. */
+    period_record?: 'current' | 'superseded' }
   created_revision: number
 }
 export interface J6ProposalIdentity { record_kind: J6ProposalKind; record_key: string }

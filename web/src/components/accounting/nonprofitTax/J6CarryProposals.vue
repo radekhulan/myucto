@@ -126,6 +126,7 @@ async function confirmResolve() {
             <p class="text-xs text-neutral-600">{{ t('nonprofitTaxJ6.proposals.reasons.' + row.reason) }}</p>
             <p v-if="row.detail.title" class="text-xs">{{ t('nonprofitTaxJ6.titleField') }}: {{ row.detail.title }}</p>
             <p v-if="row.detail.review_fields?.length" class="text-xs text-warning-700">{{ t('nonprofitTaxJ6.restore.reviewFields', { fields: row.detail.review_fields.map(path => j6FieldLabel(t, te, path)).join(', ') }) }}</p>
+            <p v-if="row.detail.period_record === 'superseded'" data-test="carry-proposal-superseded" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.proposalSuperseded') }}</p>
             <p v-if="row.detail.message" class="text-xs text-warning-700">{{ row.detail.message }}</p>
           </div>
           <div class="flex flex-wrap gap-2">

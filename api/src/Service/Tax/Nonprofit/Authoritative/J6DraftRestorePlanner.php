@@ -299,7 +299,8 @@ final readonly class J6DraftRestorePlanner
             foreach ($rows as $row) {
                 $after = (string) $row['activity_kind_id'];
                 if (!$postureChanged && $row['period_record'] === 'current') continue;
-                $proposals[] = ['activity', $after, null, 'activity_vanished', (string) $row['payload_json'], '{"target_hash":null}'];
+                $proposals[] = ['activity', $after, null, 'activity_vanished', (string) $row['payload_json'], NonprofitTaxRules::canonicalJson(['target_hash' => null]
+                    + ($row['period_record'] === null ? [] : ['period_record' => $row['period_record']]))];
             }
             if ($proposals !== []) $store->insert('proposals', ['record_kind', 'record_key', 'candidate_key', 'reason', 'payload_json', 'detail_json'], $proposals);
         } while (count($rows) === 500);

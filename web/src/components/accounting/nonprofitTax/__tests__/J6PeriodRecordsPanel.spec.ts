@@ -18,8 +18,8 @@ const draft = { id: 11, revision_no: 4 } as J6Draft
 const row = { line_id: 1, account_code: '602', date: '2026-05-01', kind: 'revenue', amount_cents: 10000, activity: 'main', activity_kind_id: 5, tax_regime: 'subject', group: 'revenue|1|main|5|subject' }
 const decision = (id: number) => ({ id, record_kind: 'decision', record_key: 'line:' + id, version_no: 1, state: 'active', note: null, author: 'Alena', created_at: '2026-12-24 10:00:00.000000',
   posture_key: 'rules:non_vpp', payload: { title: 'business', evidence: 'Syntetická faktura' }, row })
-const step = (over: Record<string, unknown> = {}) => ({ counts: {}, items: [], activities: [], next: null, revision: 4, head: 9, posture: 'rules:non_vpp', check: 'token', invalidated: [], ...over })
-const stubs = { ConfirmDialog: { props: ['title', 'message', 'busy'], emits: ['confirm', 'cancel'], template: '<div data-test="dialog"><p>{{ message }}</p><slot /><button data-test="dialog-ok" @click="$emit(\'confirm\')" /></div>' } }
+const step = (over: Record<string, unknown> = {}) => ({ counts: {}, items: [], activities: [], changes: 1, next: null, revision: 4, head: 9, posture: 'rules:non_vpp', check: 'token', invalidated: [], ...over })
+const stubs = { ConfirmDialog: { props: ['title', 'message', 'busy'], emits: ['confirm', 'cancel'], template: '<div data-test="dialog"><p>{{ message }}</p><slot /><button data-test="dialog-ok" @click="$emit(\'confirm\')" /><button data-test="dialog-cancel" @click="$emit(\'cancel\')" /></div>' } }
 const panel = (props: Record<string, unknown> = {}) => mount(J6PeriodRecordsPanel, { props: { supplierId: 22, periodId: 7, draft, canManage: true, disabled: false, ...props }, global: { plugins: [i18n], stubs } })
 const list = (props: Record<string, unknown> = {}) => mount(J6PeriodRecordList, { props: { supplierId: 22, periodId: 7, draftId: 11, kinds: [], editable: true, reloadToken: 0, ...props }, global: { plugins: [i18n], stubs } })
 const at = (name: string) => `[data-test="${name}"]`
@@ -74,12 +74,18 @@ describe('J6PeriodRecordsPanel', () => {
     expect((wrapper.find(at('period-records-replace')).element as HTMLInputElement).checked).toBe(true)
   })
 
-  it('drops the plan when the draft changes', async () => {
+  it('keeps the rows but not the write when the draft changes, drops all for another draft', async () => {
     mocks.plan.mockResolvedValue(step({ counts: { new: 1 } }))
     const wrapper = panel()
     await wrapper.find(at('period-records-save')).trigger('click')
     await flushPromises()
     await wrapper.setProps({ draft: { ...draft, revision_no: 5 } })
+    expect([wrapper.find(at('period-records-count-new')).exists(), wrapper.find(at('period-records-run')).exists()]).toEqual([true, false])
+    await wrapper.find(at('period-records-refresh')).trigger('click')
+    await flushPromises()
+    expect(mocks.plan.mock.calls.at(-1)![4]).toMatchObject({ revision: 5 })
+    expect(wrapper.find(at('period-records-run')).exists()).toBe(true)
+    await wrapper.setProps({ draft: { ...draft, id: 12 } })
     expect(wrapper.find(at('period-records-summary')).exists()).toBe(false)
   })
 
@@ -94,9 +100,53 @@ describe('J6PeriodRecordsPanel', () => {
     await wrapper.find(at('period-records-run')).trigger('click')
     await flushPromises()
     expect(wrapper.find(at('period-records-stopped')).exists()).toBe(true)
+    expect(wrapper.find(at('period-records-error')).text()).toBe('conflict')
     expect(wrapper.emitted('failed')).toEqual([[failure]])
     expect(wrapper.emitted('changed')).toHaveLength(1)
     expect(mocks.success).not.toHaveBeenCalled()
+  })
+
+  it('loads the draft again even when the first batch fails: its answer may have got lost', async () => {
+    mocks.plan.mockResolvedValue(step({ counts: { write: 2 } }))
+    mocks.write.mockRejectedValue(new Error('timeout'))
+    const envelope = { draft: { ...draft, revision_no: 5 } }
+    mocks.getDraft.mockResolvedValue(envelope)
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    await wrapper.find(at('period-records-run')).trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('changed')).toEqual([[envelope]])
+    expect(wrapper.emitted('started')).toHaveLength(2)
+  })
+
+  it('a write that fails after leaving reports what was written and why it stopped', async () => {
+    const left = vi.fn()
+    let fail!: (value: unknown) => void
+    mocks.plan.mockResolvedValue(step({ counts: { write: 3 } }))
+    mocks.write.mockResolvedValueOnce(step({ counts: { write: 2 }, next: 500, revision: 5 })).mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+    const wrapper = panel({ leaveReport: () => left })
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    await wrapper.find(at('period-records-run')).trigger('click')
+    await flushPromises()
+    wrapper.unmount()
+    fail(new Error('Syntetická chyba'))
+    await flushPromises()
+    expect(left).toHaveBeenCalledTimes(1)
+    expect(left.mock.calls[0]![0]).toContain('zapsáno 2')
+    expect(left.mock.calls[0]![0]).toContain('Syntetická chyba')
+  })
+
+  it('a run that saved nothing does not claim a saved decision', async () => {
+    mocks.plan.mockResolvedValue(step({ activities: [{ activity_kind_id: '5', class: 'new', saved: null }] }))
+    mocks.write.mockResolvedValue(step())
+    const wrapper = panel()
+    await wrapper.find(at('period-records-save')).trigger('click')
+    await flushPromises()
+    await wrapper.find(at('period-records-run')).trigger('click')
+    await flushPromises()
+    expect(mocks.success).toHaveBeenCalledWith('Hotovo, k období nepřibylo žádné rozhodnutí.')
   })
 
   it('hands over the written part before the error, taking over the draft clears the message', async () => {
@@ -140,7 +190,7 @@ describe('J6PeriodRecordsPanel', () => {
     await wrapper.find(at('period-records-apply')).trigger('click')
     await flushPromises()
     await wrapper.find(at('period-records-item-assess')).trigger('click')
-    expect(wrapper.emitted('assess')).toEqual([[{ source_id: 'line:1', payload }]])
+    expect(wrapper.emitted('assess')).toEqual([[{ source_id: 'line:1', payload, decided: false }]])
     await wrapper.find(at('period-records-item-revert')).trigger('click')
     await flushPromises()
     expect(mocks.plan.mock.calls.at(-1)!.slice(3)).toEqual(['apply', { source_ids: ['line:2'], revision: 4, replace: true }])
@@ -226,6 +276,71 @@ describe('J6PeriodRecordList', () => {
     await flushPromises()
     await wrapper.find(at('period-record-cancel')).trigger('click')
     expect(wrapper.find(at('period-record-dependents')).text()).toContain('2 uložená rozhodnutí')
+  })
+
+  it('the views are tabs switched by arrows', async () => {
+    mocks.list.mockResolvedValue({ head: 9, rows: [], next: null })
+    const wrapper = list()
+    await flushPromises()
+    const tab = wrapper.find(at('period-record-view-decision'))
+    expect([tab.attributes('role'), tab.attributes('aria-selected')]).toEqual(['tab', 'true'])
+    await tab.trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    const next = wrapper.find(at('period-record-view-activity'))
+    expect([next.attributes('aria-selected'), mocks.list.mock.calls.at(-1)![2]]).toEqual(['true', { kind: 'activity' }])
+    expect(wrapper.find('[role="tabpanel"]').attributes('aria-labelledby')).toBe(next.attributes('id'))
+  })
+
+  it('later pages of missing lines carry the check of the first, a new listing starts without it', async () => {
+    mocks.list.mockResolvedValue({ head: 9, rows: [], next: null })
+    mocks.vanished.mockResolvedValueOnce({ head: 9, rows: [decision(3)], next: 500, check: 'overeno' }).mockResolvedValue({ head: 9, rows: [decision(4)], next: null, check: 'overeno' })
+    const wrapper = list()
+    await flushPromises()
+    await wrapper.find(at('period-record-view-vanished')).trigger('click')
+    await flushPromises()
+    await wrapper.find(at('period-record-more')).trigger('click')
+    await flushPromises()
+    await wrapper.setProps({ reloadToken: 1 })
+    await flushPromises()
+    expect(mocks.vanished.mock.calls.map(call => call.slice(3))).toEqual([[null, null], [500, 'overeno'], [null, null]])
+  })
+
+  it('ignores the older of two history answers', async () => {
+    mocks.list.mockResolvedValue({ head: 9, rows: [decision(1), decision(2)], next: null })
+    let first!: (value: unknown) => void
+    mocks.history.mockReturnValueOnce(new Promise(resolve => { first = resolve })).mockResolvedValueOnce([decision(2)])
+    const wrapper = list()
+    await flushPromises()
+    const buttons = wrapper.findAll(at('period-record-history'))
+    await buttons[0]!.trigger('click')
+    await buttons[1]!.trigger('click')
+    await flushPromises()
+    first([decision(1)])
+    await flushPromises()
+    expect(wrapper.findAll(at('period-record-history')).map(button => button.attributes('aria-expanded'))).toEqual(['false', 'true'])
+  })
+
+  it('a running cancel holds the dialog and a failed one is reported after the reload', async () => {
+    mocks.list.mockResolvedValue({ head: 9, rows: [decision(1)], next: null })
+    for (const leaves of [false, true]) {
+      const left = vi.fn()
+      let fail!: (value: unknown) => void
+      mocks.cancel.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+      const wrapper = list({ leaveReport: () => left })
+      await flushPromises()
+      await wrapper.find(at('period-record-cancel')).trigger('click')
+      await wrapper.find(at('period-record-note')).setValue('Syntetický důvod')
+      await wrapper.find(at('dialog-ok')).trigger('click')
+      await wrapper.find(at('dialog-cancel')).trigger('click')
+      expect([wrapper.find(at('dialog')).exists(), wrapper.emitted('writing')]).toEqual([true, [[true]]])
+      if (leaves) wrapper.unmount()
+      const failure = new Error('Syntetická chyba')
+      fail(failure)
+      await flushPromises()
+      expect(wrapper.emitted('writing')!.at(-1)).toEqual([false])
+      expect(wrapper.emitted('failed')).toEqual(leaves ? undefined : [[failure]])
+      expect(left.mock.calls).toEqual(leaves ? [['Zrušení uložených záznamů se nepodařilo. Syntetická chyba']] : [])
+    }
   })
 
   it('a reader cannot cancel', async () => {

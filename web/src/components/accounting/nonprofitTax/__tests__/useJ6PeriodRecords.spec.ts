@@ -16,9 +16,9 @@ function host(period: { id: number } = { id: 7 }) {
   } }))
   return { wrapper, records }
 }
-const step = (over: Record<string, unknown> = {}) => ({ counts: {}, items: [], activities: [], next: null, revision: 4, head: 9, posture: 'rules:non_vpp', check: null, invalidated: null, ...over })
+const step = (over: Record<string, unknown> = {}) => ({ counts: {}, items: [], activities: [], changes: 0, next: null, revision: 4, head: 9, posture: 'rules:non_vpp', check: null, invalidated: null, ...over })
 const activity = (kind: string, name: string) => ({ activity_kind_id: kind, class: name, saved: null })
-const planOf = (over: Partial<PeriodRecordPlan>): PeriodRecordPlan => ({ mode: 'save', scope: {}, replace: false, counts: {}, items: [], itemsTotal: 0, activities: [], revision: 4, head: 9, check: 'c', invalidated: [], ...over })
+const planOf = (over: Partial<PeriodRecordPlan>): PeriodRecordPlan => ({ mode: 'save', scope: {}, replace: false, counts: {}, items: [], itemsTotal: 0, activities: [], changes: 0, revision: 4, head: 9, check: 'c', invalidated: [], ...over })
 
 beforeEach(() => { vi.resetAllMocks() })
 
@@ -76,8 +76,31 @@ describe('useJ6PeriodRecords', () => {
     mocks.write.mockImplementationOnce(() => { period.id = 8; return Promise.resolve(step({ next: 500 })) })
     const { records } = host(period)
     await records.prepare('apply', {}, 4)
-    expect(await records.run(false)).toBeNull()
+    expect(await records.run(false)).toMatchObject({ left: true, complete: false, failure: null })
     expect(mocks.write).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns the written part and the reason when a write fails after leaving', async () => {
+    const period = { id: 7 }
+    const failure = new Error('conflict')
+    mocks.plan.mockResolvedValueOnce(step({ check: 'token' }))
+    mocks.write.mockResolvedValueOnce(step({ counts: { write: 2 }, next: 500, revision: 5 }))
+      .mockImplementationOnce(() => { period.id = 8; return Promise.reject(failure) })
+    const { records } = host(period)
+    await records.prepare('apply', {}, 4)
+    expect(await records.run(false)).toMatchObject({ left: true, complete: false, counts: { write: 2 }, failure })
+    expect(records.failure.value).toBeNull()
+  })
+
+  it('keeps the shown plan while the same scope is computed again, drops it for another', async () => {
+    mocks.plan.mockResolvedValueOnce(step({ check: 'token' })).mockReturnValue(new Promise(() => {}))
+    const { records } = host()
+    const plan = await records.prepare('apply', { group: 'g' }, 4)
+    void records.prepare('apply', { group: 'g' }, 4, true)
+    expect([records.phase.value, records.plan.value]).toEqual(['planning', plan])
+    expect(await records.run(true)).toBeNull()
+    void records.prepare('apply', {}, 4)
+    expect(records.plan.value).toBeNull()
   })
 
   it('bounds the listed rows but not their number', async () => {
@@ -99,9 +122,16 @@ describe('plan rules', () => {
     expect(writesSomething(planOf({ counts: { same: 1, undecided: 3 } }), true)).toBe(false)
     expect([writtenCount('save', { new: 1, overwrite: 2 }, false), writtenCount('save', { new: 1, overwrite: 2 }, true), writtenCount('apply', { write: 1, update: 2, link: 4 }, false)]).toEqual([1, 3, 3])
   })
+  it('rows waiting for an overwritten activity are written only with the overwrite', () => {
+    const plan = planOf({ counts: { new_with_activity: 2 }, activities: [activity('5', 'overwrite')] })
+    expect([offersReplace(plan), writesSomething(plan, false), writesSomething(plan, true)]).toEqual([true, false, true])
+    expect([writtenCount('save', { new_with_activity: 2 }, false), writtenCount('save', { new_with_activity: 2 }, true)]).toEqual([0, 2])
+  })
   it('offers replacing manual decisions and removes adopted ones that no longer hold', () => {
     const manual = planOf({ mode: 'apply', counts: { manual: 1 } })
     expect([offersReplace(manual), writesSomething(manual, false)]).toEqual([true, false])
-    expect(writesSomething(planOf({ mode: 'apply', activities: [activity('5', 'removed')] }), false)).toBe(true)
+    expect(writesSomething(planOf({ mode: 'apply', changes: 1, activities: [activity('5', 'removed')] }), false)).toBe(true)
+    // Řádek k potvrzení, který v konceptu převzaté rozhodnutí nemá, nic nezapíše.
+    expect(writesSomething(planOf({ mode: 'apply', counts: { confirm: 1, refused: 1 } }), false)).toBe(false)
   })
 })

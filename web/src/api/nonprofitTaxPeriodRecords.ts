@@ -19,7 +19,8 @@ export type PeriodRecord =
   | PeriodRecordBase & { record_kind: 'decision'; payload: J6TaxDecision; row: PeriodRecordRow }
   /** `dependents` = kolik platných rozhodnutí období na doložení činnosti stojí (historie ho nenese). */
   | PeriodRecordBase & { record_kind: 'activity'; payload: J6TaxActivity; row: null; dependents?: number }
-export interface PeriodRecordPage { head: number; rows: PeriodRecord[]; next: number | null }
+/** `check` = ověření podkladů seznamu zaniklých pro další stránku. */
+export interface PeriodRecordPage { head: number; rows: PeriodRecord[]; next: number | null; check?: string | null }
 
 export interface PeriodRecordSaved<P> {
   id: number; version_no: number; state: 'active' | 'cancelled'; payload: P; row: PeriodRecordRow | null; author: string | null; created_at: string; note: string | null
@@ -27,11 +28,15 @@ export interface PeriodRecordSaved<P> {
 export interface PeriodRecordItem {
   source_id: string; class: string; row: PeriodRecordRow; title: string | null; saved: PeriodRecordSaved<J6TaxDecision> | null
   error: { code: string; field: string | null; message: string } | null
+  /** Odmítnuté rozhodnutí, které je u období uložené ve stejné podobě. */
+  same?: boolean
 }
 export interface PeriodRecordActivityItem { activity_kind_id: string; class: string; saved: PeriodRecordSaved<J6TaxActivity> | null; removed_cohorts?: string[] }
 /** Výsledek jednoho kroku; `next` = pokračování, null = hotovo. */
 export interface PeriodRecordStep {
   counts: Record<string, number>; items: PeriodRecordItem[]; activities: PeriodRecordActivityItem[]; next: number | null; revision: number; head: number
+  /** Kolik záznamů krok zapíše, odebere nebo spojí s uloženými. */
+  changes: number
 }
 /** Rozhodnutí, která kvůli doložení činnosti neplatí; `pending` = jen když se tato činnost zapíše (je v `activities` některého kroku). */
 export interface PeriodRecordInvalidated { activity_kind_id: string; decisions: number; pending: boolean }
@@ -52,6 +57,6 @@ export const nonprofitTaxPeriodRecordsApi = {
   cancel: (supplier: number, period: number, body: { ids: number[]; note: string; expected_head: number }) => api.post<{ head: number }>(`${base(period)}/period-records/cancel`, body, options(supplier)).then(r => r.data),
   plan: (supplier: number, period: number, draft: number, mode: PeriodRecordMode, body: PeriodRecordPlanRequest) => api.post<PeriodRecordPlanStep>(`${base(period)}/drafts/${draft}/period-records/${mode}-plan`, body, options(supplier)).then(r => r.data),
   write: (supplier: number, period: number, draft: number, mode: PeriodRecordMode, body: PeriodRecordWriteRequest) => api.post<PeriodRecordStep>(`${base(period)}/drafts/${draft}/period-records/${mode}`, body, options(supplier)).then(r => r.data),
-  vanished: (supplier: number, period: number, draft: number, after?: number | null) => api.get<PeriodRecordPage>(`${base(period)}/drafts/${draft}/period-records/vanished`,
-    { ...options(supplier), params: after ? { after } : {} }).then(r => r.data),
+  vanished: (supplier: number, period: number, draft: number, after?: number | null, check?: string | null) => api.get<PeriodRecordPage>(`${base(period)}/drafts/${draft}/period-records/vanished`,
+    { ...options(supplier), params: { ...(after ? { after } : {}), ...(check ? { check } : {}) } }).then(r => r.data),
 }

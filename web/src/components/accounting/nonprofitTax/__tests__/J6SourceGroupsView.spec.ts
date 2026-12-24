@@ -148,7 +148,7 @@ describe('J6SourceGroups', () => {
     mocks.sourceGroups.mockResolvedValue({ revision: 4, groups: [group({ rows: 3, decided: 3 })], declared_cohorts: [], after: null })
     mocks.sourceGroupRows.mockResolvedValue({ revision: 4, after: null, rows: [{ source_id: 'line:1', decision_hash: 'a', exception: null },
       { source_id: 'line:2', decision_hash: 'b', exception: 'finding' }, { source_id: 'line:3', decision_hash: 'c', exception: null }] })
-    mocks.plan.mockResolvedValue({ counts: { new: 1, same: 2 }, next: null, head: 9 })
+    mocks.plan.mockResolvedValue({ counts: { new: 1, same: 2 }, items: [], next: null, head: 9 })
     mocks.patchDecisions.mockResolvedValue({ draft: { id: 11, revision_no: 5 } })
     const wrapper = render()
     await flushPromises()
@@ -158,12 +158,41 @@ describe('J6SourceGroups', () => {
     const dialog = wrapper.getComponent(ConfirmDialog)
     expect(dialog.props('message')).toContain('"count":2')
     expect(dialog.props('message')).toContain('nonprofitTaxPeriodRecords.redo.unsaved {"count":1}')
+    let finish!: (value: unknown) => void
+    mocks.patchDecisions.mockReset().mockReturnValue(new Promise(resolve => { finish = resolve }))
     dialog.vm.$emit('confirm')
+    await flushPromises()
+    // Během mazání dialog zavřít nejde a stav říká, co se děje.
+    dialog.vm.$emit('cancel')
+    await flushPromises()
+    expect(wrapper.findComponent(ConfirmDialog).exists()).toBe(true)
+    expect(wrapper.get('[data-test="group-redo-running"]').text()).toBe('nonprofitTaxPeriodRecords.redo.deleting')
+    expect(wrapper.emitted('started')).toHaveLength(2)
+    finish({ draft: { id: 11, revision_no: 5 } })
     await flushPromises()
     expect(mocks.patchDecisions).toHaveBeenCalledWith(22, 7, 11, { expected_revision: 4, upserts: [], deletes: [{ source_id: 'line:1' }, { source_id: 'line:3' }] })
     expect(wrapper.emitted('changed')).toHaveLength(1)
     expect(wrapper.emitted('running')!.at(-1)).toEqual([false])
     expect(wrapper.find('[data-test="panel-stub"]').exists()).toBe(true)
+  })
+
+  it('says how much was deleted and why it stopped when the user leaves', async () => {
+    mocks.sourceGroups.mockReset()
+    mocks.sourceGroups.mockResolvedValue({ revision: 4, groups: [group({ rows: 1, decided: 1 })], declared_cohorts: [], after: null })
+    mocks.sourceGroupRows.mockResolvedValue({ revision: 4, after: null, rows: [{ source_id: 'line:1', decision_hash: 'a', exception: null }] })
+    mocks.plan.mockResolvedValue({ counts: { same: 1 }, items: [], next: null, head: 9 })
+    const left = vi.fn()
+    const wrapper = render({ leaveReport: () => left })
+    await flushPromises()
+    all(wrapper, 'group-row')[0]!.getComponent(RowActionsMenu).props('actions').find(item => item.key === 'redo')!.run!()
+    await flushPromises()
+    let fail!: (value: unknown) => void
+    mocks.patchDecisions.mockReturnValue(new Promise((_, reject) => { fail = reject }))
+    wrapper.getComponent(ConfirmDialog).vm.$emit('confirm')
+    wrapper.unmount()
+    fail(new Error('Syntetická chyba'))
+    await flushPromises()
+    expect(left).toHaveBeenCalledWith('nonprofitTaxPeriodRecords.redo.left {"deleted":0,"total":1} Syntetická chyba')
   })
 
   it('filters groups to undecided ones and opens the rows of a group in the source table', async () => {

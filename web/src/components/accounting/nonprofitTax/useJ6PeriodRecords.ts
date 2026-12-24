@@ -13,6 +13,7 @@ export interface PeriodRecordSummary {
   itemsTotal: number
   /** Jeden záznam za druh činnosti; po krocích platí první rozhodující (další krok už vidí činnost aktuální). */
   activities: PeriodRecordActivityItem[]
+  changes: number
 }
 export interface PeriodRecordPlan extends PeriodRecordSummary {
   revision: number
@@ -20,13 +21,14 @@ export interface PeriodRecordPlan extends PeriodRecordSummary {
   check: string
   invalidated: PeriodRecordInvalidated[]
 }
-/** `revision` je poslední zapsaná revize konceptu, i při zastavení. */
-export interface PeriodRecordRun extends PeriodRecordSummary { complete: boolean; revision: number; steps: number }
+/** `revision` je poslední zapsaná revize konceptu, i při zastavení; `left` = plocha mezitím přešla jinam nebo se panel odpojil. */
+export interface PeriodRecordRun extends PeriodRecordSummary { complete: boolean; revision: number; steps: number; left: boolean; failure: unknown }
 export type PeriodRecordPhase = 'idle' | 'planning' | 'planned' | 'writing' | 'done' | 'stopped'
 
 function add(out: PeriodRecordSummary, step: PeriodRecordStep) {
   for (const [name, count] of Object.entries(step.counts)) out.counts[name] = (out.counts[name] ?? 0) + count
   out.itemsTotal += step.items.length
+  out.changes += step.changes
   out.items.push(...step.items.slice(0, PERIOD_RECORD_ITEM_LIMIT - out.items.length))
   for (const item of step.activities) {
     if (!out.activities.some(known => known.activity_kind_id === item.activity_kind_id)) out.activities.push(item)
@@ -56,13 +58,14 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
     return { ...at, ended: () => current !== generation || at.supplier !== context.supplierId() || at.period !== context.periodId() || at.draft !== context.draftId() }
   }
   function summary(mode: PeriodRecordMode, scope: PeriodRecordScope, replace: boolean): PeriodRecordSummary {
-    return { mode, scope, replace, counts: {}, items: [], itemsTotal: 0, activities: [] }
+    return { mode, scope, replace, counts: {}, items: [], itemsTotal: 0, activities: [], changes: 0 }
   }
   const processed = (step: PeriodRecordStep) => Object.values(step.counts).reduce((sum, count) => sum + count, 0)
 
   async function prepare(mode: PeriodRecordMode, scope: PeriodRecordScope, revision: number, replace = false): Promise<PeriodRecordPlan | null> {
+    // Přepočet téhož náhledu s jinou volbou nechá do dokončení zobrazený ten předchozí.
+    if (plan.value?.mode !== mode || JSON.stringify(plan.value.scope) !== JSON.stringify(scope)) plan.value = null
     const at = start('planning')
-    plan.value = null
     result.value = null
     const out = summary(mode, scope, replace)
     try {
@@ -88,18 +91,19 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
       return plan.value
     } catch (value) {
       if (at.ended()) return null
+      plan.value = null
       failure.value = value
       phase.value = 'stopped'
       return null
     }
   }
 
-  /** @returns výsledek i při zastavení; null = nic se nespustilo nebo plocha mezitím přešla jinam a zápis zůstal nedokončený */
+  /** @returns výsledek i při zastavení a odchodu; null = nic se nespustilo */
   async function run(replace: boolean): Promise<PeriodRecordRun | null> {
     const from = plan.value
     if (!from || phase.value !== 'planned') return null
     const at = start('writing')
-    const out: PeriodRecordRun = { ...summary(from.mode, from.scope, replace), complete: false, revision: from.revision, steps: 0 }
+    const out: PeriodRecordRun = { ...summary(from.mode, from.scope, replace), complete: false, revision: from.revision, steps: 0, left: false, failure: null }
     try {
       let after: number | null = null
       let head = from.head
@@ -111,14 +115,15 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
         head = step.head
         add(out, step)
         // Odchod během poslední dávky: zápis je celý, jen ho už nemá kdo ukázat.
-        if (at.ended()) return step.next === null ? { ...out, complete: true } : null
+        if (at.ended()) return { ...out, left: true, complete: step.next === null }
         done.value += processed(step)
         after = step.next
       } while (after !== null)
       out.complete = true
       phase.value = 'done'
     } catch (value) {
-      if (at.ended()) return null
+      out.failure = value
+      if (at.ended()) return { ...out, left: true }
       failure.value = value
       phase.value = 'stopped'
     }

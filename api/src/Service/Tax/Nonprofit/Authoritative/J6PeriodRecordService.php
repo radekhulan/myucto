@@ -28,7 +28,7 @@ final readonly class J6PeriodRecordService
     public const int CHECK_TTL_SECONDS = 1800;
 
     /** Rozřazení řádků, u nichž odpověď jmenuje řádek; ostatní jen počítá. */
-    private const array SILENT = ['undecided', 'same', 'new', 'write', 'link'];
+    private const array SILENT = ['undecided', 'same', 'new', 'new_with_activity', 'write', 'link'];
 
     public function __construct(
         private NonprofitTaxDraftRepository $drafts,
@@ -165,9 +165,11 @@ final readonly class J6PeriodRecordService
      * Uložená rozhodnutí a činnosti, které v podkladech konceptu už nejsou (řádek smazaný nebo přeúčtovaný na nové id).
      * Stránka projde nejvýš $limit uložených záznamů v pořadí uložení, takže čte jen chunky, ve kterých leží.
      *
-     * @return array{rows:list<array<string,mixed>>, next:?int}
+     * Podklady se ověří nejvýš jednou za průchod seznamem: další stránky nesou `check` první, která zaniklý záznam našla.
+     *
+     * @return array{rows:list<array<string,mixed>>, next:?int, check:?string}
      */
-    public function vanished(J6DraftContext $context, int $after, int $limit): array
+    public function vanished(J6DraftContext $context, int $after, int $limit, ?string $check = null): array
     {
         $draft = $this->queries->get($context->supplierId, $context->periodId, $context->draftId, $context->actor);
         $chunks = $this->queries->sourceChunks($context);
@@ -175,8 +177,6 @@ final readonly class J6PeriodRecordService
         $lines = [];
         foreach ($records as $record) if ($record['record_kind'] === 'decision') $lines[] = self::line($record['record_key']);
         $found = $this->scan->rowsByLine($chunks, $context->supplierId, $draft['source_manifest_id'], $lines);
-        // Zaniklý řádek nebo činnost smí vypsat jen koncept podle dnešního deníku (řádku se mohlo změnit datum nebo druh).
-        if (count($found) !== count($lines)) $this->staleness->assertCurrent($draft);
         $kinds = null;
         $gone = [];
         foreach ($records as $record) {
@@ -184,8 +184,13 @@ final readonly class J6PeriodRecordService
                 : isset(($kinds ??= $this->activityKinds($chunks))[$record['record_key']])) continue;
             $gone[] = $record;
         }
-        if ($gone !== [] && count($found) === count($lines)) $this->staleness->assertCurrent($draft);
-        return ['rows' => $this->views($context->supplierId, $context->periodId, $gone), 'next' => count($records) === $limit ? $records[array_key_last($records)]['id'] : null];
+        // Zaniklý řádek nebo činnost smí vypsat jen koncept podle dnešního deníku (řádku se mohlo změnit datum nebo druh).
+        if ($check !== null && !$this->isChecked($context, $check)) $check = null;
+        if ($gone !== [] && $check === null) {
+            $this->staleness->assertCurrent($draft);
+            $check = $this->cursors->encode(self::checkBinding($context), time());
+        }
+        return ['rows' => $this->views($context->supplierId, $context->periodId, $gone), 'check' => $check, 'next' => count($records) === $limit ? $records[array_key_last($records)]['id'] : null];
     }
 
     /**
@@ -251,10 +256,15 @@ final readonly class J6PeriodRecordService
             'object_kind' => 'draft', 'object_id' => $context->draftId, 'kind' => 'period_records', 'source_input_hash' => $context->sourceInputHash];
     }
 
-    private function assertChecked(J6DraftContext $context, string $check): void
+    private function isChecked(J6DraftContext $context, string $check): bool
     {
         $at = $this->cursors->decode($check, self::checkBinding($context));
-        if (!is_int($at) || $at > time() || time() - $at > self::CHECK_TTL_SECONDS) {
+        return is_int($at) && $at <= time() && time() - $at <= self::CHECK_TTL_SECONDS;
+    }
+
+    private function assertChecked(J6DraftContext $context, string $check): void
+    {
+        if (!$this->isChecked($context, $check)) {
             throw new NonprofitTaxAssessmentException('nonprofit_tax_period_records_check_expired',
                 'Ověření podkladů vypršelo. Vytvořte náhled znovu a pokračujte.', 409);
         }
@@ -317,6 +327,7 @@ final readonly class J6PeriodRecordService
         foreach ($rows as $id => $row) if (isset($own[$id], $row['activity_kind_id'])) $used[(string) $row['activity_kind_id']] = true;
         // Doložení činnosti jde s řádkem: bez něj by rozhodnutí druhému autorovi pravidla výpočtu odmítla.
         $blocked = [];
+        $replaced = [];
         $items = [];
         foreach (array_map('strval', array_keys($used)) as $kind) {
             $mine = $ownActivities[$kind] ?? null;
@@ -336,6 +347,8 @@ final readonly class J6PeriodRecordService
             } else {
                 $items[$kind] = ['class' => 'overwrite', 'saved' => self::savedView($theirs),
                     'removed_cohorts' => array_values(array_diff(self::cohorts($theirs['payload']), self::cohorts($mine['payload'])))];
+                // Řádky, které na ní stojí, se bez přepsání neuloží, ani když u období samy ještě nejsou.
+                $replaced[$kind] = true;
                 if ($overwrite) $step['activities'][$kind] = [$mine, $theirs];
                 else $blocked[$kind] = true;
             }
@@ -356,13 +369,14 @@ final readonly class J6PeriodRecordService
                 continue;
             }
             $active = $theirs !== null && $theirs['state'] === 'active';
+            $same = $active && hash_equals($theirs['record_hash'], $mine['record_hash']) && hash_equals((string) $theirs['fact_hash'], $fact);
             ['error' => $error, 'kind' => $kind] = self::judge($row, $mine['payload'], $rules, $activity);
             if ($error !== null) {
-                self::add($step, 'refused', $id, $row, $mine, $theirs, $error);
+                self::add($step, 'refused', $id, $row, $mine, $theirs, $error, $same);
                 continue;
             }
             if ($kind !== null) $needed[$kind] = true;
-            if ($active && hash_equals($theirs['record_hash'], $mine['record_hash']) && hash_equals((string) $theirs['fact_hash'], $fact)) {
+            if ($same) {
                 if ($mine['period_record_id'] === null) $step['links'][$id] = $theirs['id'];
                 self::add($step, 'same', $id, $row);
                 continue;
@@ -371,7 +385,7 @@ final readonly class J6PeriodRecordService
                 self::add($step, 'activity_conflict', $id, $row, $mine, $theirs);
                 continue;
             }
-            self::add($step, $active ? 'overwrite' : 'new', $id, $row, $mine, $theirs);
+            self::add($step, match (true) { $active => 'overwrite', $kind !== null && isset($replaced[$kind]) => 'new_with_activity', default => 'new' }, $id, $row, $mine, $theirs);
             if (!$active || $overwrite) $step['writes'][$id] = [$mine, $theirs, $fact, $row, $kind];
         }
         // Činnost, jejíž řádky pravidla všechny odmítla, se k období neukládá.
@@ -574,12 +588,12 @@ final readonly class J6PeriodRecordService
         return ['error' => $error, 'kind' => $used];
     }
 
-    private static function add(array &$step, string $class, string $id, array $row, ?array $mine = null, ?array $theirs = null, ?array $error = null): void
+    private static function add(array &$step, string $class, string $id, array $row, ?array $mine = null, ?array $theirs = null, ?array $error = null, bool $same = false): void
     {
         $step['counts'][$class] = ($step['counts'][$class] ?? 0) + 1;
         if (in_array($class, self::SILENT, true) || ($class === 'manual' && $theirs === null)) return;
         $step['items'][] = ['source_id' => $id, 'class' => $class, 'row' => self::summary($row), 'title' => $mine['payload']['title'] ?? null,
-            'saved' => self::savedView($theirs), 'error' => $error];
+            'saved' => self::savedView($theirs), 'error' => $error] + ($same ? ['same' => true] : []);
     }
 
     private static function savedView(?array $record): ?array
@@ -599,6 +613,9 @@ final readonly class J6PeriodRecordService
 
     private function result(array $step): array
     {
-        return ['counts' => $step['counts'], 'items' => $step['items'], 'activities' => $step['activity_items'], 'next' => $step['next']];
+        // Kolik záznamů krok zapíše, smaže nebo spojí s uloženými; třídy řádků to samy neřeknou (řádek k potvrzení jen odebírá převzaté).
+        $changes = 0;
+        foreach (['writes', 'links', 'deletes', 'activities', 'activity_links', 'activity_deletes'] as $part) $changes += count($step[$part]);
+        return ['counts' => $step['counts'], 'items' => $step['items'], 'activities' => $step['activity_items'], 'next' => $step['next'], 'changes' => $changes];
     }
 }

@@ -19,12 +19,12 @@ const ids = Array.from({ length: 501 }, (_, id) => `line:${id}`)
 beforeEach(() => { vi.resetAllMocks() })
 
 describe('useJ6GroupRedo', () => {
-  it('collects every page and counts decisions not saved for the period', async () => {
+  it('collects every page and counts decisions not saved for the period, a saved but refused one is not among them', async () => {
     mocks.sourceGroupRows
       .mockResolvedValueOnce({ revision: 4, after: 'x', rows: [{ source_id: 'line:1', decision_hash: 'a', exception: null }, { source_id: 'line:2', decision_hash: null, exception: null }] })
       .mockResolvedValueOnce({ revision: 4, after: null, rows: [{ source_id: 'line:3', decision_hash: 'c', exception: null }] })
-    mocks.plan.mockResolvedValueOnce({ counts: { new: 1, undecided: 1 }, next: 500, head: 9 }).mockResolvedValueOnce({ counts: { overwrite: 1, same: 1 }, next: null, head: 9 })
-    expect(await host().prepare('g', 4)).toEqual({ group: 'g', revision: 4, ids: ['line:1', 'line:3'], unsaved: 2 })
+    mocks.plan.mockResolvedValueOnce({ counts: { new: 1, undecided: 1, refused: 2 }, items: [{ same: true }, {}], next: 500, head: 9 }).mockResolvedValueOnce({ counts: { overwrite: 1, same: 1 }, items: [{}], next: null, head: 9 })
+    expect(await host().prepare('g', 4)).toEqual({ group: 'g', revision: 4, ids: ['line:1', 'line:3'], unsaved: 3 })
     expect(mocks.sourceGroupRows.mock.calls.map(call => call.slice(3))).toEqual([['g', false, null], ['g', false, 'x']])
   })
 

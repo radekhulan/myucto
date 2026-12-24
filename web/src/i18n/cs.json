@@ -50833,7 +50833,7 @@
       "nonprofit_legal_profile_invalid": "Právní profil vyžaduje platné podklady právní formy, revizi a identitu uživatele.",
       "nonprofit_legal_profile_proof_invalid": "Historické potvrzení právního profilu není průkazné.",
       "nonprofit_legal_profile_period_not_found": "Účetní období nebylo nalezeno.",
-      "nonprofit_tax_period_records_changed": "Rozhodnutí uložená k období mezitím někdo změnil. Vytvořte náhled znovu, hotové řádky se přeskočí.",
+      "nonprofit_tax_period_records_changed": "Rozhodnutí uložená k období mezitím někdo změnil. Zkontrolujte je a akci zopakujte.",
       "nonprofit_tax_period_records_check_expired": "Ověření podkladů vypršelo. Vytvořte náhled znovu, hotové řádky se přeskočí.",
       "nonprofit_tax_period_records_posture": "Koncept s ruční metodou nemá doložené postavení poplatníka. Doplňte právní profil a koncept obnovte.",
       "nonprofit_tax_period_rows_invalid": "Řádek v podkladech konceptu není. Načtěte podklady znovu.",
@@ -51406,11 +51406,15 @@
     "groupRevisionChanged": "Koncept se mezitím změnil."
   },
   "nonprofitTaxPeriodRecords": {
+    "outdated": "Koncept se od náhledu změnil. Řádky můžete dál vyřizovat, před zápisem náhled obnovte.",
+    "refresh": "Obnovit náhled",
+    "groupOpen": "Nejdřív zavřete otevřený panel skupiny.",
+    "proposalSuperseded": "U období je mezitím novější verze, nebo byla uložená verze zrušena. Než návrh použijete, porovnejte ho s uloženým.",
     "title": "Rozhodnutí uložená k období",
     "help": "Uložená rozhodnutí a doložení činností může v tomto období použít každý, kdo posouzení připravuje. Zůstanou i po resetu konceptu. Nový nebo změněný řádek se podle nich nikdy nerozhodne sám.",
     "partialScope": "Týká se jen vybraných řádků.",
     "groupScope": "Týká se jen skupiny {group}.",
-    "left": "Práce s rozhodnutími uloženými k období se odchodem přerušila. Co se do té chvíle zapsalo, platí; spusťte akci znovu, hotové řádky se přeskočí.",
+    "left": "Práce s rozhodnutími uloženými k období se odchodem přerušila, zapsáno {count}. Zapsané platí; po opakování se hotové řádky přeskočí.",
     "itemActions": {
       "assess": "Rozhodnout řádek",
       "overwriteOne": "Uložit tento řádek",
@@ -51448,9 +51452,10 @@
       "run": "Uložit",
       "replace": "Přepsat uložená rozhodnutí a doložení činností, která se od konceptu liší. Původní verze zůstanou v historii.",
       "nothing": "Není co uložit. Buď je vše uložené, nebo se liší jen záznamy, které je potřeba výslovně přepsat.",
-      "done": "K období je uloženo {count} rozhodnutí. | K období je uloženo {count} rozhodnutí. | K období jsou uložena {count} rozhodnutí. | K období je uloženo {count} rozhodnutí.",
+      "done": "Hotovo, k období nepřibylo žádné rozhodnutí. | K období je uloženo {count} rozhodnutí. | K období jsou uložena {count} rozhodnutí. | K období je uloženo {count} rozhodnutí.",
       "invalidated": "{kind}: kvůli novému doložení činnosti přestane platit {count} dosud uložených rozhodnutí (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestane platit {count} rozhodnutí uložené k období (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestanou platit {count} dosud uložená rozhodnutí (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestane platit {count} dosud uložených rozhodnutí (počítají se i řádky, které teď ukládáte).",
       "classes": {
+        "new_with_activity": "Uložit jen s přepsáním doložení činnosti: {count} řádků | Uložit jen s přepsáním doložení činnosti: {count} řádek | Uložit jen s přepsáním doložení činnosti: {count} řádky | Uložit jen s přepsáním doložení činnosti: {count} řádků",
         "new": "Nově uložit: {count} řádků | Nově uložit: {count} řádek | Nově uložit: {count} řádky | Nově uložit: {count} řádků",
         "overwrite": "Liší se od uloženého: {count} řádků | Liší se od uloženého: {count} řádek | Liší se od uloženého: {count} řádky | Liší se od uloženého: {count} řádků",
         "stale": "Mezitím změněno u období: {count} řádků | Mezitím změněno u období: {count} řádek | Mezitím změněno u období: {count} řádky | Mezitím změněno u období: {count} řádků",
@@ -51480,7 +51485,7 @@
       "run": "Použít",
       "replace": "Nahradit ruční rozhodnutí uloženými, pokud se řádek od uložení nezměnil.",
       "nothing": "Koncept už uložená rozhodnutí obsahuje, nebo k období žádná použitelná nejsou.",
-      "done": "Do konceptu je doplněno {count} uložených rozhodnutí. | Do konceptu je doplněno {count} uložené rozhodnutí. | Do konceptu jsou doplněna {count} uložená rozhodnutí. | Do konceptu je doplněno {count} uložených rozhodnutí.",
+      "done": "Hotovo, do konceptu nepřibylo žádné uložené rozhodnutí. | Do konceptu je doplněno {count} uložené rozhodnutí. | Do konceptu jsou doplněna {count} uložená rozhodnutí. | Do konceptu je doplněno {count} uložených rozhodnutí.",
       "invalidated": "{kind}: kvůli doložení činnosti neplatí {count} převzatých rozhodnutí v konceptu. | {kind}: kvůli doložení činnosti neplatí {count} převzaté rozhodnutí v konceptu. | {kind}: kvůli doložení činnosti neplatí {count} převzatá rozhodnutí v konceptu. | {kind}: kvůli doložení činnosti neplatí {count} převzatých rozhodnutí v konceptu.",
       "classes": {
         "write": "Doplnit: {count} řádků | Doplnit: {count} řádek | Doplnit: {count} řádky | Doplnit: {count} řádků",
@@ -51514,6 +51519,7 @@
       }
     },
     "list": {
+      "leftCancel": "Zrušení uložených záznamů se nepodařilo.",
       "show": "Zobrazit uložená",
       "hide": "Skrýt uložená",
       "view": "Co zobrazit",

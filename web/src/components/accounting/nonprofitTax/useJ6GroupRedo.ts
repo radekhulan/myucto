@@ -45,6 +45,8 @@ export function useJ6GroupRedo(context: { supplierId: () => number; periodId: ()
         { group, revision, replace: false, ...(step === null ? {} : { after: step, expected_head: head }) })
       if (at.left()) return null
       for (const [name, count] of Object.entries(plan.counts)) if (name !== 'same' && name !== 'undecided') unsaved += count
+      // Uložené shodně, jen je dnes pravidla odmítají.
+      unsaved -= plan.items.filter(item => item.same).length
       head = plan.head
       step = plan.next
     } while (step !== null)

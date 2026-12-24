@@ -21,7 +21,7 @@ vi.mock('../J6SourceGroups.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return { default: defineComponent({
     name: 'GroupsStub', props: ['draft', 'capabilities', 'editable', 'busy', 'reloadToken', 'resolvable', 'restoreDisabled', 'restoreReason'],
-    emits: ['changed', 'failed', 'running', 'open', 'show-rows', 'resolve', 'declare-activity', 'period-records'],
+    emits: ['changed', 'failed', 'running', 'open', 'show-rows', 'resolve', 'declare-activity', 'period-records', 'started'],
     setup: props => () => h('div', { 'data-test': 'groups-stub', 'data-token': props.reloadToken, 'data-revision': (props.draft as { revision_no: number }).revision_no }),
   }) }
 })
@@ -506,8 +506,8 @@ describe('J6 workspace progress', () => {
   it('applies the saved records of a group in the panel above the draft and takes the draft over', async () => {
     const w = render()
     const groups = await groupsMode(w)
-    records.plan.mockResolvedValue({ counts: { write: 1 }, items: [], activities: [], next: null, revision: 3, head: 9, posture: 'rules:narrow_vpp', check: 'token', invalidated: [] })
-    records.write.mockResolvedValue({ counts: { write: 1 }, items: [], activities: [], next: null, revision: 4, head: 9 })
+    records.plan.mockResolvedValue({ counts: { write: 1 }, items: [], activities: [], changes: 1, next: null, revision: 3, head: 9, posture: 'rules:narrow_vpp', check: 'token', invalidated: [] })
+    records.write.mockResolvedValue({ counts: { write: 1 }, items: [], activities: [], changes: 1, next: null, revision: 4, head: 9 })
     api.getDraft.mockResolvedValue({ draft: { ...draft, revision_no: 4 }, capabilities, legal_profile: legal, decision_schema: {} })
     groups.vm.$emit('period-records', 'apply', 'g', '602')
     await flushPromises()
@@ -521,8 +521,8 @@ describe('J6 workspace progress', () => {
   it('keeps the message of a stopped apply after taking the written part over', async () => {
     const w = render()
     const groups = await groupsMode(w)
-    records.plan.mockResolvedValue({ counts: { write: 2 }, items: [], activities: [], next: null, revision: 3, head: 9, posture: 'rules:narrow_vpp', check: 'token', invalidated: [] })
-    records.write.mockResolvedValueOnce({ counts: { write: 1 }, items: [], activities: [], next: 500, revision: 4, head: 9 })
+    records.plan.mockResolvedValue({ counts: { write: 2 }, items: [], activities: [], changes: 2, next: null, revision: 3, head: 9, posture: 'rules:narrow_vpp', check: 'token', invalidated: [] })
+    records.write.mockResolvedValueOnce({ counts: { write: 1 }, items: [], activities: [], changes: 1, next: 500, revision: 4, head: 9 })
       .mockRejectedValueOnce({ response: { data: { error: { code: 'nonprofit_tax_period_records_changed', message: 'Syntetická souběžná změna' } } } })
     api.getDraft.mockResolvedValue({ draft: { ...draft, revision_no: 4 }, capabilities, legal_profile: legal, decision_schema: {} })
     groups.vm.$emit('period-records', 'apply', 'g', '602')
@@ -531,5 +531,18 @@ describe('J6 workspace progress', () => {
     await flushPromises()
     expect(groups.props('draft')).toMatchObject({ revision_no: 4 })
     expect(w.get('[role=alert]').text()).toContain('nonprofitTaxJ6.errors.nonprofit_tax_period_records_changed')
+    // Nová akce starou hlášku smaže hned, ne až po úspěchu.
+    records.plan.mockReturnValue(new Promise(() => {}))
+    groups.vm.$emit('period-records', 'apply', 'g', '602')
+    await flushPromises()
+    expect(w.find('[role=alert]').exists()).toBe(false)
+  })
+
+  it('says why saving and applying is off while a group panel is open', async () => {
+    const w = render()
+    const groups = await groupsMode(w)
+    groups.vm.$emit('open', true)
+    await flushPromises()
+    expect(w.get('[data-test=period-records-reason]').text()).toBe('nonprofitTaxPeriodRecords.groupOpen')
   })
 })

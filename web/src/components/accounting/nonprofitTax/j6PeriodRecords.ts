@@ -1,3 +1,4 @@
+import { apiErrorCode, apiErrorMessage } from '@/api/errors'
 import type { PeriodRecord, PeriodRecordInvalidated, PeriodRecordMode, PeriodRecordRow } from '@/api/nonprofitTaxPeriodRecords'
 import { dateLabel, money } from './j6Labels'
 import type { PeriodRecordPlan } from './useJ6PeriodRecords'
@@ -6,7 +7,7 @@ type Translate = (key: string, params?: Record<string, unknown>) => string
 
 /** Pořadí tříd v přehledu: co se zapíše, co zbývá vyřešit, co se nemění. */
 export const PERIOD_RECORD_CLASSES: Record<PeriodRecordMode, readonly string[]> = {
-  save: ['new', 'overwrite', 'stale', 'activity_conflict', 'refused', 'same', 'undecided'],
+  save: ['new', 'new_with_activity', 'overwrite', 'stale', 'activity_conflict', 'refused', 'same', 'undecided'],
   apply: ['write', 'update', 'replace', 'link', 'removed', 'confirm', 'refused', 'resave', 'manual_refused', 'manual', 'same', 'undecided'],
 }
 const sum = (counts: Record<string, number>, names: readonly string[]) => names.reduce((total, name) => total + (counts[name] ?? 0), 0)
@@ -19,8 +20,7 @@ export function offersReplace(plan: PeriodRecordPlan): boolean {
 /** Zapíše spuštění s touto volbou něco? */
 export function writesSomething(plan: PeriodRecordPlan, replace: boolean): boolean {
   if (plan.mode === 'save') return sum(plan.counts, ['new']) > 0 || plan.activities.some(item => item.class === 'new') || (replace && offersReplace(plan))
-  return sum(plan.counts, ['write', 'update', 'replace', 'link', 'removed', 'confirm', 'refused']) > 0
-    || plan.activities.some(item => ['write', 'update', 'removed'].includes(item.class))
+  return plan.changes > 0
 }
 /** Dopad jen těch činností, které průchod zapíše, a rozhodnutí neplatných už teď. */
 export function invalidatedByPlan(plan: PeriodRecordPlan): PeriodRecordInvalidated[] {
@@ -29,7 +29,14 @@ export function invalidatedByPlan(plan: PeriodRecordPlan): PeriodRecordInvalidat
 }
 /** Počet rozhodnutí, která běh uložil nebo zapsal do konceptu. */
 export function writtenCount(mode: PeriodRecordMode, counts: Record<string, number>, replace: boolean): number {
-  return mode === 'save' ? sum(counts, replace ? ['new', 'overwrite'] : ['new']) : sum(counts, ['write', 'update', 'replace'])
+  return mode === 'save' ? sum(counts, replace ? ['new', 'new_with_activity', 'overwrite'] : ['new']) : sum(counts, ['write', 'update', 'replace'])
+}
+
+/** Důvod chyby v jazyce uživatele: přeložený kód, jinak zpráva serveru. */
+export function periodErrorMessage(t: Translate, te: (key: string) => boolean, value: unknown): string {
+  const code = apiErrorCode(value)
+  const key = code ? 'nonprofitTaxJ6.errors.' + code : value instanceof Error && value.message.startsWith('nonprofitTaxJ6.') ? value.message : ''
+  return key && te(key) ? t(key) : apiErrorMessage(value)
 }
 
 /** Řádek deníku podle stavu při uložení: datum, účet, částka. */

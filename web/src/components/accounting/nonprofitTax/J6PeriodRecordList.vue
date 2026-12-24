@@ -7,17 +7,20 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import FieldNote from '@/components/ui/FieldNote.vue'
 import RequiredMark from '@/components/ui/RequiredMark.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
+import { useTabList } from '@/composables/useTabList'
 import { formLabel, formTextarea } from '@/components/ui/formStyles'
 import { useToast } from '@/composables/useToast'
 import { activityKindLabel, titleLabel, utcDateTimeLabel } from './j6Labels'
-import { periodPosture, periodRowLabel } from './j6PeriodRecords'
+import { periodErrorMessage, periodPosture, periodRowLabel } from './j6PeriodRecords'
 
 /**
  * Seznam rozhodnutí a činností uložených k období, jejich historie a zrušení. Zobrazí i záznamy, jejichž řádek nebo druh činnosti
  * už v podkladech konceptu není. Zrušení vyžaduje důvod; koncepty zrušené rozhodnutí odeberou až dalším použitím uložených.
  */
-const props = defineProps<{ supplierId: number; periodId: number; draftId: number | null; kinds: DimensionValue[]; editable: boolean; reloadToken: number }>()
-const emit = defineEmits<{ failed: [error: unknown] }>()
+const props = defineProps<{ supplierId: number; periodId: number; draftId: number | null; kinds: DimensionValue[]; editable: boolean; reloadToken: number
+  /** Hláška pro případ, že uživatel odejde dřív, než zrušení skončí. */
+  leaveReport?: () => (message: string) => void }>()
+const emit = defineEmits<{ failed: [error: unknown]; started: []; writing: [value: boolean] }>()
 const { t, te, locale } = useI18n()
 const toast = useToast()
 const MAX_CANCEL = 500
@@ -39,13 +42,21 @@ const note = ref('')
 const noteMissing = ref(false)
 const saving = ref(false)
 let ticket = 0
-onBeforeUnmount(() => { ticket++ })
+let historyTicket = 0
+let gone = false
+/** Ověření podkladů první stránky zaniklých: další stránky je znovu nečtou. */
+let check: string | null = null
+onBeforeUnmount(() => {
+  ticket++
+  gone = true
+  if (saving.value) emit('writing', false)
+})
 
 const cancellable = computed(() => rows.value.slice(0, MAX_CANCEL))
 const offersBulk = computed(() => (view.value === 'vanished' || group.value !== null) && rows.value.length > 1)
 
 function request(after: number | null): Promise<PeriodRecordPage> {
-  if (view.value === 'vanished' && props.draftId !== null) return nonprofitTaxPeriodRecordsApi.vanished(props.supplierId, props.periodId, props.draftId, after)
+  if (view.value === 'vanished' && props.draftId !== null) return nonprofitTaxPeriodRecordsApi.vanished(props.supplierId, props.periodId, props.draftId, after, check)
   const filter: PeriodRecordFilter = { kind: view.value === 'activity' ? 'activity' : 'decision', ...(group.value ? { group: group.value.group, posture: group.value.posture } : {}) }
   return nonprofitTaxPeriodRecordsApi.list(props.supplierId, props.periodId, filter, after)
 }
@@ -57,11 +68,16 @@ async function load(after: number | null = null) {
     next.value = null
     history.value = null
     loaded.value = false
+    check = null
   }
   try {
     let page = await request(after)
+    if (current === ticket) check = page.check ?? null
     // Stránka zaniklých prochází uložené záznamy a může být prázdná, i když další něco najde.
-    while (current === ticket && !page.rows.length && page.next !== null) page = await request(page.next)
+    while (current === ticket && !page.rows.length && page.next !== null) {
+      page = await request(page.next)
+      if (current === ticket) check = page.check ?? null
+    }
     if (current !== ticket) return
     // Stav období platí od první stránky: změnu mezi stránkami zachytí zrušení jako souběžnou.
     if (after === null) head.value = page.head
@@ -82,6 +98,7 @@ function select(value: View) {
   group.value = null
   void load()
 }
+const tabs = useTabList('j6-period-records', () => VIEWS.value, () => view.value, select)
 function narrow(row: PeriodRecord) {
   if (row.record_kind !== 'decision') return
   group.value = { group: row.row.group, posture: row.posture_key, label: [row.row.account_code, kindLabel(row.row.activity_kind_id)].filter(Boolean).join(' · ') }
@@ -102,12 +119,13 @@ function posture(row: PeriodRecord): string {
   return manual ? t('nonprofitTaxPeriodRecords.list.manualPosture', { posture: name }) : name
 }
 async function toggleHistory(row: PeriodRecord) {
-  if (history.value?.id === row.id) { history.value = null; return }
   const current = ticket
+  const mine = ++historyTicket
+  if (history.value?.id === row.id) { history.value = null; return }
   try {
     const versions = await nonprofitTaxPeriodRecordsApi.history(props.supplierId, props.periodId, row.id)
-    if (current === ticket) history.value = { id: row.id, versions }
-  } catch (value) { if (current === ticket) emit('failed', value) }
+    if (current === ticket && mine === historyTicket) history.value = { id: row.id, versions }
+  } catch (value) { if (current === ticket && mine === historyTicket) emit('failed', value) }
 }
 function askCancel(records: PeriodRecord[]) {
   if (!props.editable || loading.value || !records.length) return
@@ -116,35 +134,50 @@ function askCancel(records: PeriodRecord[]) {
   cancelling.value = records
 }
 const dependents = computed(() => (cancelling.value ?? []).reduce((total, row) => total + (row.record_kind === 'activity' ? row.dependents ?? 0 : 0), 0))
+/** Rozběhnuté zrušení už zastavit nejde, dialog proto počká na jeho výsledek. */
+function closeCancel() {
+  if (!saving.value) cancelling.value = null
+}
 async function confirmCancel() {
   const records = cancelling.value
   if (!records || saving.value) return
   noteMissing.value = note.value.trim() === ''
   if (noteMissing.value) return
   saving.value = true
-  const current = ticket
+  emit('started')
+  emit('writing', true)
+  const report = props.leaveReport?.()
   try {
     await nonprofitTaxPeriodRecordsApi.cancel(props.supplierId, props.periodId, { ids: records.map(row => row.id), note: note.value.trim(), expected_head: head.value })
-    if (current !== ticket) return
+    if (gone) return
     toast.success(t('nonprofitTaxPeriodRecords.list.cancelled', { count: records.length }, records.length))
     cancelling.value = null
     await load()
   } catch (value) {
-    if (current !== ticket) return
+    if (gone) {
+      report?.(t('nonprofitTaxPeriodRecords.list.leftCancel') + ' ' + periodErrorMessage(t, te, value))
+      return
+    }
     cancelling.value = null
-    emit('failed', value)
     await load()
-  } finally { saving.value = false }
+    emit('failed', value)
+  } finally {
+    saving.value = false
+    if (!gone) emit('writing', false)
+  }
 }
 </script>
 
 <template>
   <div data-test="period-record-list" class="space-y-3 border-t border-neutral-200 pt-3">
-    <div class="flex flex-wrap gap-2" role="group" :aria-label="t('nonprofitTaxPeriodRecords.list.view')">
-      <button v-for="name in VIEWS" :key="name" type="button" class="whitespace-nowrap" :class="btnOutline(view === name ? 'primary' : 'neutral')" :aria-pressed="view === name" :data-test="'period-record-view-' + name" @click="select(name)">
+    <div role="tablist" class="flex gap-1 overflow-x-auto border-b border-neutral-200" :aria-label="t('nonprofitTaxPeriodRecords.list.view')">
+      <button v-for="name in VIEWS" :key="name" type="button" v-bind="tabs.tab(name)" :data-test="'period-record-view-' + name"
+        class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition"
+        :class="view === name ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'" @click="select(name)" @keydown="tabs.onKeydown">
         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="name === 'decision' ? ICONS.clipboardCheck : name === 'activity' ? ICONS.tag : ICONS.link" /></svg>{{ t('nonprofitTaxPeriodRecords.list.views.' + name) }}
       </button>
     </div>
+    <div v-bind="tabs.panel(view)" class="space-y-3">
     <p v-if="view === 'vanished'" class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.list.vanishedHelp') }}</p>
     <div v-if="group" data-test="period-record-group" class="flex flex-wrap items-center gap-2 text-sm">
       <span>{{ t('nonprofitTaxPeriodRecords.list.groupOnly', { group: group.label }) }}</span>
@@ -192,9 +225,10 @@ async function confirmCancel() {
         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxPeriodRecords.list.cancelShown', { count: cancellable.length }) }}
       </button>
     </div>
+    </div>
     <ConfirmDialog v-if="cancelling" data-test="period-record-cancel-dialog" variant="danger" :busy="saving" :title="t('nonprofitTaxPeriodRecords.list.cancelTitle')"
       :message="t('nonprofitTaxPeriodRecords.list.cancelConfirm', { count: cancelling.length }, cancelling.length)" :confirm-label="t('nonprofitTaxPeriodRecords.list.cancelRun')" :cancel-label="t('nonprofitTaxPeriodRecords.list.keep')"
-      @confirm="confirmCancel" @cancel="cancelling = null">
+      @confirm="confirmCancel" @cancel="closeCancel">
       <p v-if="dependents > 0" data-test="period-record-dependents" class="mt-2 text-sm text-warning-700">{{ t('nonprofitTaxPeriodRecords.list.dependentsLost', { count: dependents }, dependents) }}</p>
       <label class="mt-3" :class="formLabel"><span>{{ t('nonprofitTaxPeriodRecords.list.reason') }}<RequiredMark /></span>
         <textarea v-model="note" data-test="period-record-note" rows="2" maxlength="500" :class="formTextarea" @input="noteMissing = false" />

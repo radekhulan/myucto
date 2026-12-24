@@ -108,8 +108,10 @@ final class J6PeriodRecordAction
     {
         return $this->handle($request, $response, false, function (int $supplier) use ($request, $args): array {
             $context = $this->context($request, $supplier, $args, null);
+            $check = $request->getQueryParams()['check'] ?? null;
+            if ($check !== null && !is_string($check)) throw new \InvalidArgumentException('Source check is invalid.');
             $head = $this->records->head($supplier, $context->periodId);
-            return $this->service->vanished($context, self::queryInt($request, 'after', 0, 0, PHP_INT_MAX), self::queryInt($request, 'limit', 500, 1, 500)) + ['head' => $head];
+            return $this->service->vanished($context, self::queryInt($request, 'after', 0, 0, PHP_INT_MAX), self::queryInt($request, 'limit', 500, 1, 500), $check) + ['head' => $head];
         });
     }
 

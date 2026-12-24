@@ -47959,7 +47959,7 @@
       "nonprofit_legal_profile_invalid": "The legal profile requires valid legal form documents, a revision and the user identity.",
       "nonprofit_legal_profile_proof_invalid": "The historical confirmation of the legal profile is not conclusive.",
       "nonprofit_legal_profile_period_not_found": "The accounting period was not found.",
-      "nonprofit_tax_period_records_changed": "Someone changed the decisions saved for the period meanwhile. Create the preview again; finished lines are skipped.",
+      "nonprofit_tax_period_records_changed": "Someone changed the decisions saved for the period meanwhile. Check them and repeat the action.",
       "nonprofit_tax_period_records_check_expired": "The source check has expired. Create the preview again; finished lines are skipped.",
       "nonprofit_tax_period_records_posture": "The draft with the manual method has no documented taxpayer status. Complete the legal profile and restore the draft.",
       "nonprofit_tax_period_rows_invalid": "The line is not in the draft sources. Load the sources again.",
@@ -48532,11 +48532,15 @@
     "groupRevisionChanged": "The draft has changed in the meantime."
   },
   "nonprofitTaxPeriodRecords": {
+    "outdated": "The draft has changed since the preview. You can keep resolving the lines; refresh the preview before writing.",
+    "refresh": "Refresh preview",
+    "groupOpen": "Close the open group panel first.",
+    "proposalSuperseded": "A newer version is saved for the period, or the saved version was cancelled. Compare the proposal with the saved one before applying it.",
     "title": "Decisions saved for the period",
     "help": "Saved decisions and activity evidence can be used by everyone preparing the assessment for this period. They survive a draft reset. A new or changed line is never decided from them automatically.",
     "partialScope": "Applies to the selected lines only.",
     "groupScope": "Applies to group {group} only.",
-    "left": "Work with the decisions saved for the period was interrupted when you left. Everything written so far is kept; run the action again, finished lines are skipped.",
+    "left": "Work with the decisions saved for the period was interrupted when you left; {count} written. What was written is kept; finished lines are skipped when you repeat it.",
     "itemActions": {
       "assess": "Decide the line",
       "overwriteOne": "Save this line",
@@ -48574,9 +48578,10 @@
       "run": "Save",
       "replace": "Overwrite saved decisions and activity evidence that differ from the draft. Previous versions stay in the history.",
       "nothing": "There is nothing to save. Either everything is saved, or only records that must be explicitly overwritten differ.",
-      "done": "{count} decision saved for the period. | {count} decisions saved for the period.",
+      "done": "Done, no decision was added for the period. | {count} decision saved for the period. | {count} decisions saved for the period.",
       "invalidated": "{kind}: the new activity evidence invalidates {count} decision saved so far (including lines you are saving now). | {kind}: the new activity evidence invalidates {count} decisions saved so far (including lines you are saving now).",
       "classes": {
+        "new_with_activity": "Save only when activity evidence is overwritten: {count} line | Save only when activity evidence is overwritten: {count} lines",
         "new": "Save as new: {count} line | Save as new: {count} lines",
         "overwrite": "Differs from the saved decision: {count} line | Differs from the saved decision: {count} lines",
         "stale": "Changed for the period meanwhile: {count} line | Changed for the period meanwhile: {count} lines",
@@ -48606,7 +48611,7 @@
       "run": "Apply",
       "replace": "Replace manual decisions with the saved ones where the line has not changed since saving.",
       "nothing": "The draft already contains the saved decisions, or none usable are saved for the period.",
-      "done": "{count} saved decision added to the draft. | {count} saved decisions added to the draft.",
+      "done": "Done, no saved decision was added to the draft. | {count} saved decision added to the draft. | {count} saved decisions added to the draft.",
       "invalidated": "{kind}: {count} adopted decision in the draft is invalid because of the activity evidence. | {kind}: {count} adopted decisions in the draft are invalid because of the activity evidence.",
       "classes": {
         "write": "Add: {count} line | Add: {count} lines",
@@ -48640,6 +48645,7 @@
       }
     },
     "list": {
+      "leftCancel": "Cancelling the saved records failed.",
       "show": "Show saved",
       "hide": "Hide saved",
       "view": "What to show",
