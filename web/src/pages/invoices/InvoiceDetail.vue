@@ -49,6 +49,7 @@ import { pdfFileName, savePdfToCompanyFolder } from '@/composables/useCompanyPdf
 import { printPdf } from '@/composables/usePrintPdf'
 import InsufficientStockDialog from '@/components/stock/InsufficientStockDialog.vue'
 import InvoiceStockCard from '@/components/stock/InvoiceStockCard.vue'
+import StockItemLink from '@/components/stock/StockItemLink.vue'
 import FifoMarginLine from '@/components/stock/FifoMarginLine.vue'
 import FifoMarginSummary from '@/components/stock/FifoMarginSummary.vue'
 import { insufficientStockItems, type InsufficientStockItem } from '@/components/stock/insufficientStock'
@@ -3877,7 +3878,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
             </tr>
             <tr v-else :class="item.item_kind === 'discount' ? 'text-warning-700' : ''">
               <td class="px-4 py-2.5 whitespace-pre-wrap">
-                <a v-if="item.linked_work_report_id" href="#invoice-work-report" class="text-primary-700 hover:underline" :title="t('work_report_billing.linked_report')">{{ item.description }}</a><template v-else>{{ item.description }}</template>
+                <a v-if="item.linked_work_report_id" href="#invoice-work-report" class="text-primary-700 hover:underline" :title="t('work_report_billing.linked_report')">{{ item.description }}</a><StockItemLink v-else :item-id="item.stock_item_id">{{ item.description }}</StockItemLink>
                 <!-- OSS je vlastnost ŘÁDKU, ne dokladu — dole v doložce je jen souhrn zemí,
                      takže bez tohohle štítku není vidět, který řádek do OSS jde a který čeká na posouzení. -->
                 <span v-if="item.oss_applicable"
@@ -3917,7 +3918,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
             <div v-if="item.item_kind === 'text'" class="text-sm whitespace-pre-wrap font-medium text-neutral-800" data-test="invoice-text-row-mobile">{{ item.description }}</div>
             <template v-else>
             <div class="text-sm whitespace-pre-wrap" :class="item.item_kind === 'discount' ? 'text-warning-700' : 'text-neutral-900'">
-              <a v-if="item.linked_work_report_id" href="#invoice-work-report" class="text-primary-700 hover:underline" :title="t('work_report_billing.linked_report')">{{ item.description }}</a><template v-else>{{ item.description }}</template>
+              <a v-if="item.linked_work_report_id" href="#invoice-work-report" class="text-primary-700 hover:underline" :title="t('work_report_billing.linked_report')">{{ item.description }}</a><StockItemLink v-else :item-id="item.stock_item_id">{{ item.description }}</StockItemLink>
               <span v-if="item.oss_applicable"
                 class="ml-1.5 px-1 py-0.5 rounded bg-primary-50 text-primary-700 text-[10px] font-semibold whitespace-nowrap">
                 {{ t('invoice.oss.enabled') }}&nbsp;{{ item.oss_consumer_country || '—' }}

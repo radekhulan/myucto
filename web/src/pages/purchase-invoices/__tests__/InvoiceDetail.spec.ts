@@ -77,6 +77,7 @@ vi.mock('@/composables/useUserPrefs', () => ({
 
 vi.mock('@/composables/useFormat', () => ({
   formatMoney: (v: number, c?: string) => `${v} ${c ?? ''}`.trim(),
+  formatUnitPrice: (v: number) => String(v),
   formatDate: (d: string | null | undefined) => d ?? '',
 }))
 
@@ -320,6 +321,23 @@ describe('InvoiceDetail.vue — bankovní úhrady', () => {
     try {
       const actions = wrapper.getComponent({ name: 'ActionBar' }).props('actions') as { key: string; show?: boolean }[]
       expect(actions.find(a => a.key === 'delete')?.show).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('řádek s kartou vede na skladovou kartu v tabulce i na telefonu', async () => {
+    m.stockEnabled = true
+    m.get.mockResolvedValue(makeInvoice({ items: [
+      { id: 1, description: 'Hrnek', quantity: 1, unit: 'ks', unit_price_without_vat: 100, vat_rate_snapshot: 21, stock_item_id: 7 },
+      { id: 2, description: 'Doprava', quantity: 1, unit: 'ks', unit_price_without_vat: 50, vat_rate_snapshot: 21 },
+    ] as unknown as PurchaseInvoice['items'] }))
+    const wrapper = mount(InvoiceDetail, { global: { stubs } })
+    await flushPromises()
+    try {
+      const links = wrapper.findAllComponents({ name: 'RouterLink' }).filter(l => l.props('to') === '/stock/items/7')
+      expect(links.map(l => l.text())).toEqual(['Hrnek', 'Hrnek'])
+      expect(wrapper.text()).toContain('Doprava')
     } finally {
       wrapper.unmount()
     }

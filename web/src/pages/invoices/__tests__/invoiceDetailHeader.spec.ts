@@ -49,6 +49,7 @@ vi.mock('vue-i18n', async importOriginal => ({
   useI18n: () => ({ t: (key: string) => key, te: () => false, locale: { value: 'cs' } }),
 }))
 
+import StockItemLink from '@/components/stock/StockItemLink.vue'
 import ActionBar from '@/components/ui/ActionBar.vue'
 import { invoiceTypeLabel, typeLabel } from '@/composables/useFormat'
 import InvoiceDetail from '../InvoiceDetail.vue'
@@ -66,6 +67,14 @@ async function mountDetail(invoice: Record<string, unknown>) {
   await flushPromises()
   return wrapper
 }
+
+describe('položky detailu vydané faktury', () => {
+  it('řádek s kartou vede na skladovou kartu v tabulce i na telefonu', async () => {
+    const wrapper = await mountDetail({ ...m.invoice, items: [{ id: 1, description: 'Hrnek', quantity: 1, unit: 'ks', unit_price_without_vat: 1000, vat_rate: 21, stock_item_id: 7 }] })
+    expect(wrapper.findAllComponents(StockItemLink).map(link => link.props('itemId'))).toEqual([7, 7])
+    wrapper.unmount()
+  })
+})
 
 describe('hlavička detailu vydané faktury', () => {
   it('u zjednodušeného dokladu ukáže stejný typ jako seznam, ne „Faktura"', async () => {

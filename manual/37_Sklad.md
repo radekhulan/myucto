@@ -1507,6 +1507,11 @@ sloupcích seznamu karet, jen rozepsaná po skladech (výpočet viz
 parametrů karty (jen s právem k e-shopu, kde se parametry spravují) a panel
 **Poznámka**, pokud je na kartě vyplněná.
 
+Na detail karty se dostanete i z dokladů. V detailu vydané i přijaté faktury (včetně zálohy,
+dobropisu a zjednodušeného dokladu), prodejní objednávky, objednávky dodavateli a cenové
+nabídky klikněte u řádku na název zboží. V rozepsané objednávce a nabídce zůstává místo
+odkazu výběr karty. Odkaz vidí jen uživatel s právem číst sklad.
+
 Úplně dole je záložka **Pohyby**, tedy
 kompletní **skladová kniha** karty (datum, doklad s prokliknutím, sklad, množství
 se znaménkem, jednotková cena, hodnota a **běžná bilance** po každém řádku).

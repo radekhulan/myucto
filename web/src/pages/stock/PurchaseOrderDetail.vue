@@ -20,6 +20,7 @@ import VendorPicker from '@/components/purchase/VendorPicker.vue'
 import ExchangeRateInput from '@/components/purchase/ExchangeRateInput.vue'
 import PurchaseOrderReceiptModal from '@/components/stock/PurchaseOrderReceiptModal.vue'
 import ProcurementTasks from '@/components/stock/ProcurementTasks.vue'
+import StockItemLink from '@/components/stock/StockItemLink.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { appIsoDate } from '@/utils/date'
 import DateInput from '@/components/ui/DateInput.vue'
@@ -676,7 +677,7 @@ onMounted(async () => {
                       {{ t('stock.orders.over_delivery_badge') }}
                     </span>
                   </div>
-                  <div v-if="row.option" class="text-xs text-neutral-400 font-mono">{{ row.option.label }}</div>
+                  <div v-if="row.option" class="text-xs text-neutral-400 font-mono"><StockItemLink :item-id="row.stock_item_id">{{ row.option.label }}</StockItemLink></div>
                 </td>
                 <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ row.qty_ordered }} {{ row.unit }}</td>
                 <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ row.qty_confirmed ?? '—' }}</td>

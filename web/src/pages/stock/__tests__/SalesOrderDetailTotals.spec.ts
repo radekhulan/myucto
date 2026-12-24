@@ -19,6 +19,7 @@ vi.mock('vue-router', () => ({
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
 import SalesOrderReservationRelease from '@/components/stock/SalesOrderReservationRelease.vue'
+import StockItemLink from '@/components/stock/StockItemLink.vue'
 import SalesOrderDetail from '../SalesOrderDetail.vue'
 
 const line = (uuid: string, quantity: string, price: string, net: string, vat: string, gross: string, released: string | null) => ({
@@ -46,6 +47,15 @@ async function open(data: unknown) {
 }
 const total = (w: VueWrapper) => w.find('[data-test="order-total"]').text()
 const rows = (w: VueWrapper) => w.findAll('[data-test="line-total"]').map(cell => cell.text())
+
+describe('SalesOrderDetail stock card links', () => {
+  it('links the lines of a confirmed order to their stock cards, a draft keeps the pickers', async () => {
+    const confirmed = await open(order('confirmed', '0.000', '0.000'))
+    expect(confirmed.findAllComponents(StockItemLink).map(link => link.props('itemId'))).toEqual([1, 1, 1])
+    const draft = await open(order('draft', '0.000', '0.000'))
+    expect(draft.findComponent(StockItemLink).exists()).toBe(false)
+  })
+})
 
 describe('SalesOrderDetail totals', () => {
   beforeEach(() => vi.clearAllMocks())
