@@ -8,7 +8,7 @@ import NonprofitDppoCard from './NonprofitDppoCard.vue'
 import NonprofitDppoReview from './NonprofitDppoReview.vue'
 import { periodLocked } from './nonprofitDppoPeriod'
 import type { ProfileForm } from './nonprofitDppoForms'
-const props = defineProps<{ legal: LegalOverview; canManage: boolean; editing: boolean; /** Kontrola profilu je hlavní akce obrazovky. */ primary: boolean; incomplete: boolean; confirmPrimary: boolean; locked: boolean; busy: boolean; uncertain: boolean; review: { profile: Pick<LegalProfile, 'kind' | 'entity_type' | 'legal_basis' | 'evidence'>; reason: string } | null }>()
+const props = defineProps<{ legal: LegalOverview; canManage: boolean; editing: boolean; /** Kontrola profilu je hlavní akce obrazovky. */ primary: boolean; incomplete: boolean; confirmPrimary: boolean; locked: boolean; busy: boolean; uncertain: boolean; review: { profile: Pick<LegalProfile, 'kind' | 'entity_type' | 'legal_basis' | 'evidence'>; reason: string } | null; error?: string }>()
 const form = defineModel<ProfileForm>('form', { required: true }), acknowledged = defineModel<boolean>('acknowledged', { required: true })
 const emit = defineEmits<{ edit: []; cancel: []; review: []; confirm: [] }>()
 const { t } = useI18n()
@@ -22,7 +22,7 @@ const actions = computed<ActionItem[]>(() => [
 ])
 </script>
 <template>
- <NonprofitDppoCard step="profile" :number="1" :title="t('nonprofitDppo.profile')" :state="legal.latest ? 'done' : 'attention'" :state-label="t(legal.latest ? 'nonprofitDppo.profileState.confirmed' : 'nonprofitDppo.profileState.missing')">
+ <NonprofitDppoCard step="profile" :number="1" :title="t('nonprofitDppo.profile')" :state="legal.latest ? 'done' : 'attention'" :state-label="t(legal.latest ? 'nonprofitDppo.profileState.confirmed' : 'nonprofitDppo.profileState.missing')" :error="error">
   <div v-if="legal.latest" class="text-sm">
    <p data-test="revision" class="font-medium">{{ t(`nonprofitDppo.entities.${legal.latest.profile.entity_type}`) }} · {{ t(`nonprofitDppo.kinds.${legal.latest.profile.kind}`) }} · {{ t('nonprofitDppo.revision', { n: legal.latest.revision_no }) }}</p>
    <p class="break-words text-neutral-600">{{ legal.latest.profile.legal_basis }}</p>

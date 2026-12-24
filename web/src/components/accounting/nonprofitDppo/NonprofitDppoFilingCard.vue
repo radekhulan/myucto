@@ -8,7 +8,7 @@ import type { AcceptanceState, LegalOverview, NonprofitDppoState, NonprofitOpera
 import NonprofitDppoCard from './NonprofitDppoCard.vue'
 import type { AcceptanceForm } from './nonprofitDppoForms'
 import { NOT_ACCEPTED_CODE, type NativeResult, type NextStep } from './nonprofitDppoNextStep'
-const props = defineProps<{ legal: LegalOverview; acceptance: AcceptanceState | null; acceptanceFailed: boolean; native: NonprofitDppoState | null; nativeResult: NativeResult; /** Proč se výpočet po ověření nenačetl. */ nativeReason: string; filingReady: boolean; formPeriodUnsupported: boolean; canReadReports: boolean; /** Otevřený formulář akceptace nebo odvolání. */ open: 'accept' | 'revoke' | null; nextStep: NextStep; locked: boolean }>()
+const props = defineProps<{ legal: LegalOverview; acceptance: AcceptanceState | null; acceptanceFailed: boolean; native: NonprofitDppoState | null; nativeResult: NativeResult; /** Proč se výpočet po ověření nenačetl. */ nativeReason: string; filingReady: boolean; formPeriodUnsupported: boolean; canReadReports: boolean; /** Otevřený formulář akceptace nebo odvolání. */ open: 'accept' | 'revoke' | null; nextStep: NextStep; locked: boolean; error?: string }>()
 const form = defineModel<AcceptanceForm>('form', { required: true })
 const emit = defineEmits<{ open: [form: 'accept' | 'revoke' | null]; change: [operation: 'accept' | 'revoke']; retry: [] }>()
 const { t, locale } = useI18n()
@@ -63,7 +63,7 @@ const state = computed<CardState>(() => {
 })
 </script>
 <template>
- <NonprofitDppoCard step="filing" :number="4" :title="t('nonprofitDppo.filing.title')" :state="state.state" :state-label="state.label ? t(`nonprofitDppo.filing.state.${state.label}`) : ''">
+ <NonprofitDppoCard step="filing" :number="4" :title="t('nonprofitDppo.filing.title')" :state="state.state" :state-label="state.label ? t(`nonprofitDppo.filing.state.${state.label}`) : ''" :error="error">
   <div v-if="acceptanceFailed" class="space-y-2" data-test="acceptance-failed"><p role="alert" class="text-sm text-danger-700">{{ t('nonprofitDppo.acceptance.loadFailed') }}</p><ActionBar :actions="retry" /></div>
   <section v-if="acceptance" class="space-y-3" data-test="acceptance">
    <h3 class="font-semibold">{{ t('nonprofitDppo.acceptance.title') }}</h3>

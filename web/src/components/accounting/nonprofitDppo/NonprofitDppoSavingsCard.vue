@@ -12,7 +12,7 @@ import NonprofitDppoCard from './NonprofitDppoCard.vue'
 import NonprofitDppoReview from './NonprofitDppoReview.vue'
 import type { SavingsForm } from './nonprofitDppoForms'
 import { dayAfter } from './nonprofitDppoPeriod'
-const props = defineProps<{ /** Zdroje použitelné ve vybraném období a zdroje bez navazujícího období. */ sources: SavingSource[]; /** Zdroje, jejichž úspora se používá v jiném existujícím období. */ elsewhere: SavingSource[]; periods: AccountingPeriod[]; source?: SavingSource; cost?: SavingCost; reversible: SavingEvent[]; plan: SavingPlan | null; reviewOpen: boolean; writable: boolean; canManage: boolean; confirmPrimary: boolean; /** Zobrazené úspory čekají na nové načtení, nejde s nimi nic dělat. */ stale: boolean; locked: boolean; busy: boolean; uncertain: boolean; failed: boolean }>()
+const props = defineProps<{ /** Zdroje použitelné ve vybraném období a zdroje bez navazujícího období. */ sources: SavingSource[]; /** Zdroje, jejichž úspora se používá v jiném existujícím období. */ elsewhere: SavingSource[]; periods: AccountingPeriod[]; source?: SavingSource; cost?: SavingCost; reversible: SavingEvent[]; plan: SavingPlan | null; reviewOpen: boolean; writable: boolean; canManage: boolean; confirmPrimary: boolean; /** Zobrazené úspory čekají na nové načtení, nejde s nimi nic dělat. */ stale: boolean; locked: boolean; busy: boolean; uncertain: boolean; failed: boolean; /** Akce, které chybí údaje. */ incomplete: 'use' | 'reverse' | null; error?: string }>()
 const form = defineModel<SavingsForm>('form', { required: true }), acknowledged = defineModel<boolean>('acknowledged', { required: true })
 const emit = defineEmits<{ review: [reverse: boolean]; confirm: []; period: [id: number]; retry: [] }>()
 const { t, locale } = useI18n()
@@ -27,6 +27,11 @@ function eventLabel(e: SavingEvent) {
 const sourceYear = computed(() => props.periods.find(p => p.id === props.source?.source.period_id)?.fiscal_year)
 const usable = computed(() => Boolean(props.source?.eligibility.ready && !props.source.void))
 const used = computed(() => Boolean(props.source?.events.some(e => e.operation === 'use')))
+/** Co doplnit; formulář použití i zrušení může mezitím zmizet a s ním i výzva. */
+const incompleteText = computed(() => {
+ if (props.incomplete === 'use' && usable.value) return t(props.cost?.requires_nonbusiness_confirmation ? 'nonprofitDppo.savingIncompleteActivity' : 'nonprofitDppo.savingIncomplete')
+ return props.incomplete === 'reverse' && used.value ? t('nonprofitDppo.reverseIncomplete') : ''
+})
 const following = (s: SavingSource) => props.periods.find(p => p.starts_on === dayAfter(s.source.basis.period.ends_on))
 const actions = computed<ActionItem[]>(() => [
  { key: 'preview-use', label: t('nonprofitDppo.previewUse'), icon: 'eye', variant: 'primary', tier: 'secondary', show: Boolean(props.source), disabled: props.locked || props.stale || !props.writable || !usable.value, run: () => emit('review', false) },
@@ -35,7 +40,7 @@ const actions = computed<ActionItem[]>(() => [
 const retry = computed<ActionItem[]>(() => [{ key: 'retry-savings', label: t('nonprofitDppo.savingsRetry'), icon: 'cycle', variant: 'neutral', tier: 'secondary', disabled: props.locked, run: () => emit('retry') }])
 </script>
 <template>
- <NonprofitDppoCard step="savings" :title="t('nonprofitDppo.savings')">
+ <NonprofitDppoCard step="savings" :title="t('nonprofitDppo.savings')" :error="error">
   <template v-if="failed"><p role="alert" class="text-sm text-danger-700" data-test="savings-failed">{{ t('nonprofitDppo.savingsFailed') }}</p><ActionBar :actions="retry" /></template>
   <template v-if="sources.length">
    <p class="text-sm text-neutral-500">{{ t('nonprofitDppo.savingsHelp') }}</p>
@@ -69,6 +74,7 @@ const retry = computed<ActionItem[]>(() => [{ key: 'retry-savings', label: t('no
      <div v-if="used" class="grid gap-4 md:grid-cols-2"><label :class="formLabel">{{ t('nonprofitDppo.reverseEvent') }}<select v-model.number="form.eventId" data-field="event" :class="input"><option :value="0">{{ t('nonprofitDppo.choose') }}</option><option v-for="e in reversible" :key="e.id" :value="e.id">{{ eventLabel(e) }}</option></select></label><label :class="formLabel">{{ t('nonprofitDppo.reverseReason') }}<textarea v-model="form.reverseReason" data-field="reverse-reason" :class="textarea" /></label></div>
     </template>
    </fieldset>
+   <p v-if="incompleteText" role="status" class="text-sm text-warning-700" data-test="saving-incomplete">{{ incompleteText }}</p>
    <ActionBar :actions="actions" />
    <p v-if="source && !canManage" class="text-sm text-neutral-500">{{ t('nonprofitDppo.savingsNoRight') }}</p>
    <ul v-if="source?.cost_findings?.length" class="list-disc space-y-1 pl-5"><li v-for="finding in source.cost_findings" :key="`${finding.cost_line_id}:${finding.code}`">{{ finding.message }}</li></ul>
