@@ -77,7 +77,7 @@ final class J6FundingCapacity
     }
 
     /** Potvrzená revize jiného období musí odpovídat dnešním podkladům, jinak se z ní krytí nečte. */
-    private function assertCurrentRevision(int $supplier,array $row,array &$memo):void
+    private function assertCurrentRevision(int $supplier,array $row,array &$memo=[]):void
     {
         if(J6FundingProjection::isPaged($row)){
             if(!$this->funding->pagedCurrent($row,true,$memo))self::changed();
