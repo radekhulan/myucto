@@ -176,7 +176,7 @@ final class TaxSubmissionIsdsAction
         if (!RequestAuthorization::canManageTaxSubmissionEvidence($request)) {
             return Json::error($response, 'forbidden', 'Nemáte oprávnění.', 403);
         }
-        if (!RequestAuthorization::isSessionAuth($request)) {
+        if (!RequestAuthorization::actsAsSession($request)) {
             return Json::sessionRequired($response, 'Nejistou zprávu lze uzavřít jen z webového rozhraní.');
         }
         $supplierId = SupplierGuard::currentId($request);
