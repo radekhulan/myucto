@@ -685,8 +685,8 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
     /** Poškozený alokační zápis vrátí stejný kód jako čtení podkladů J6 a nese původní chybu. */
     public function testChangedAllocationKeepsJ6Error(): void
     {
-        [$main] = $this->allocate($this->post('518', '100.00'), '2025-09-01');
-        $this->pdo->exec('UPDATE journal_entry_lines SET amount=amount+1 WHERE entry_id=' . $this->entryOf($main));
+        [$main, $economic] = $this->allocate($this->post('518', '100.00'), '2025-09-01');
+        $this->pdo->exec('DELETE FROM journal_entry_lines WHERE id=' . $economic);
 
         try {
             $this->property('container')->get(J6FundingCapacity::class)->laterCorrections($this->supplier, $this->period, ['line:' . $main]);
