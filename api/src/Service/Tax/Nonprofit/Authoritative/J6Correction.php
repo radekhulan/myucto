@@ -13,14 +13,12 @@ final readonly class J6Correction
     /**
      * @param array<string,array<string,mixed>> $decisions řádek => změněná pole rozhodnutí
      * @param array<string,true> $allowed opravy, které se posoudí, jako by jejich účet nebo doklad nedaňový nebyl
-     * @param array<string,true> $moved záporné opravy přesunuté do vlastního fondu: čerpání na jiný náklad neomezují
-     * @param array<string,array<string,int>> $drawn zdroj => celý uznaný náklad => o kolik se čerpá víc
+     * @param array<string,true> $moved záporné opravy přesunuté do vlastního fondu, mimo fond hrazeného nákladu
      */
     public function __construct(
         public array $decisions,
         public array $allowed,
         public array $moved,
-        public array $drawn,
     ) {}
 
     public static function host(string $id): string { return $id . self::HOST; }

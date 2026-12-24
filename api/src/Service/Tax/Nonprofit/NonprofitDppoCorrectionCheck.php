@@ -39,18 +39,14 @@ final readonly class NonprofitDppoCorrectionCheck
     public const string LOWERED = 'lowered';
     /** Totéž, ale opravu na nedaňovém účtu nebo dokladu J6 jako uznanou nepřijme. */
     public const string FORCED = 'forced';
-    /** Oprava dřívějšího nákladu ve fondu letošního nákladu omezila čerpání, a tím i jeho krácení. */
-    public const string POOLED = 'pooled';
     /** Dopad rozporu výpočet J6 neurčil, nižší základ vyloučit nejde. */
     public const string UNKNOWN = 'unknown';
     /** Uznatelnost opravy neodpovídá původnímu nákladu, prokázané rozpory ale dohromady základ nesnižují. */
     public const string DIFFERENT = 'different';
     /** Totéž, ale opravit je nutné účet nebo doklad, v posouzení to nejde. */
     public const string FORCED_OFFSET = 'forced_offset';
-    /** Oprava omezila čerpání ve fondu, základ ale vyrovnal jiný rozpor. */
-    public const string POOLED_OFFSET = 'pooled_offset';
-    /** Oprava omezila čerpání ve fondu, dopad na základ ale z účetnictví jednoznačně neplyne. */
-    public const string POOLED_UNCLEAR = 'pooled_unclear';
+    /** Oprava dřívějšího nákladu ve fondu letošního nákladu omezila čerpání: kolik se opravdu použilo, účetnictví neříká. */
+    public const string POOLED = 'pooled';
     /** Původní náklad byl uznaný jen zčásti nebo jde o odpis: poměr posoudí účetní. */
     public const string PARTIAL = 'partial';
     /** Původní náklad nebo jeho zacházení účetnictví neprokazuje. */
@@ -58,21 +54,19 @@ final readonly class NonprofitDppoCorrectionCheck
 
     public const string BLOCKED = 'cost_corrections';
     public const string REVIEW = 'cost_corrections_review';
-    public const array BLOCKING = [self::LOWERED, self::FORCED, self::POOLED, self::UNKNOWN];
+    public const array BLOCKING = [self::LOWERED, self::FORCED, self::UNKNOWN];
 
     /** Čerpání o méně než korunu pod stropem fondu je čerpání do stropu: částky vazeb se zadávají i v celých korunách. */
     private const int FULL_TOLERANCE_CENTS = 100;
 
     /** @var array<string,string> důvod => co s nálezem udělat */
     private const array MESSAGES = [
-        self::LOWERED => 'Oprava nákladu má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad, a základ daně kvůli uvedeným opravám vychází nižší. Nastavte u všech v daňovém posouzení uznatelnou část podle původního nákladu a posouzení znovu potvrďte.',
+        self::LOWERED => 'Oprava nákladu má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad, a základ daně kvůli uvedeným opravám vychází nižší. Nastavte u všech v daňovém posouzení uznatelnou část podle původního nákladu a posouzení znovu potvrďte. Je-li oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, nejdřív ji přesuňte do fondu jiného letošního nákladu téže činnosti.',
         self::FORCED => 'Oprava uznaného nákladu je na daňově neuznatelném účtu nebo dokladu. Základ daně kvůli tomu vychází nižší, nebo to nejde vyloučit. Opravte účet nebo daňovou uznatelnost dokladu, pak v daňovém posouzení načtěte aktuální podklady a znovu ho potvrďte.',
-        self::POOLED => 'Oprava nákladu z dřívějšího roku je ve stejném fondu nákladů jako letošní náklad hrazený z dotace nebo daru. Snížila částku, kterou na něj jde čerpat, a základ daně kvůli tomu vychází nižší. V daňovém posouzení ji přesuňte do fondu jiného letošního nákladu téže činnosti, na který se nečerpá, a čerpání doplňte. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar, jako uznatelnou zadejte jen část, kterou dotace nebo dar nepokryje, a zdroj uveďte v jeho doložení.',
         self::UNKNOWN => 'Zadání opravy nákladu neodpovídá původnímu nákladu a program neumí spočítat, jak by základ daně vyšel se správným zadáním. Nižší základ proto nejde vyloučit. V daňovém posouzení nastavte uznatelnou část opravy podle původního nákladu. Je-li oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, přesuňte ji do fondu jiného letošního nákladu téže činnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar, jako uznatelnou zadejte jen část, kterou dotace nebo dar nepokryje, a zdroj uveďte v jeho doložení.',
-        self::DIFFERENT => 'Oprava nákladu má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad. Uvedené opravy dohromady základ daně nesnižují, může být ale zbytečně vyšší. Opravte v daňovém posouzení všechny najednou: po opravě jen některých může základ vyjít nižší a přiznání pak nepůjde finalizovat.',
+        self::DIFFERENT => 'Oprava nákladu má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad. Uvedené opravy dohromady základ daně nesnižují, může být ale zbytečně vyšší. Opravte v daňovém posouzení všechny najednou: po opravě jen některých může základ vyjít nižší a přiznání pak nepůjde finalizovat. Je-li oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, nejdřív ji přesuňte do fondu jiného letošního nákladu téže činnosti.',
         self::FORCED_OFFSET => 'Oprava uznaného nákladu je na daňově neuznatelném účtu nebo dokladu. Uvedené opravy dohromady základ daně nesnižují, může být ale zbytečně vyšší. Opravte účet nebo daňovou uznatelnost dokladu, pak v daňovém posouzení načtěte aktuální podklady a opravte zároveň i ostatní uvedené opravy: po opravě jen některých může základ vyjít nižší a přiznání pak nepůjde finalizovat.',
-        self::POOLED_OFFSET => 'Oprava nákladu z dřívějšího roku je ve stejném fondu nákladů jako letošní náklad hrazený z dotace nebo daru a snížila částku, kterou na něj jde čerpat. Základ daně kvůli tomu teď nižší není jen proto, že ho vyrovnala jiná chybně zadaná oprava. V daňovém posouzení ji přesuňte do fondu jiného letošního nákladu téže činnosti a opravte ji společně s ostatními. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar, jako uznatelnou zadejte jen část, kterou dotace nebo dar nepokryje, a zdroj uveďte v jeho doložení.',
-        self::POOLED_UNCLEAR => 'Oprava nákladu z dřívějšího roku je ve stejném fondu nákladů jako letošní náklad hrazený z dotace nebo daru a snížila částku, kterou na něj jde čerpat. Jestli to mění základ daně, program neurčil: záleží na tom, na který náklad nebo kterou jeho část by zbytek dotace nebo daru připadl. Ověřte, zda oprava do tohoto fondu patří. Pokud ne, přesuňte ji v daňovém posouzení do fondu jiného letošního nákladu téže činnosti a čerpání doplňte podle skutečnosti.',
+        self::POOLED => 'Oprava nákladu z dřívějšího roku je ve stejném fondu nákladů jako letošní náklad hrazený z dotace nebo daru a snížila částku, kterou na něj jde čerpat. Ověřte, kolik se z dotace nebo daru na tento náklad opravdu použilo. Bylo-li to víc, než kolik je zadáno, přesuňte opravu v daňovém posouzení do fondu jiného letošního nákladu téže činnosti a čerpání doplňte podle skutečnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar, jako uznatelnou zadejte jen část, kterou dotace nebo dar nepokryje, a zdroj uveďte v jeho doložení. Je-li zadané čerpání správné, například protože se oprava započetla proti letošní platbě, základ daně se nemění: posouzení můžete ponechat, nebo jen přesuňte opravu a čerpání neměňte.',
         self::PARTIAL => 'Původní náklad byl daňově uznaný jen zčásti nebo jde o odpis a uznatelná část opravy neodpovídá jeho poměru. Ověřte ji v daňovém posouzení podle toho, které části nákladu se oprava týká.',
         self::UNLINKED => 'Účetnictví neprokazuje, ke kterému nákladu oprava patří nebo jak byl daňově uznaný. Ověřte v daňovém posouzení, že uznatelná část opravy odpovídá původnímu nákladu.',
     ];
@@ -169,54 +163,41 @@ final readonly class NonprofitDppoCorrectionCheck
         foreach ($nonprofit['adjustments'] ?? [] as $adjustment) {
             if ($adjustment['kind'] === 'expense_addback') $addbacks[$adjustment['source_id']] = ($addbacks[$adjustment['source_id']] ?? 0) + $adjustment['amount_cents'];
         }
-        $pools = $this->pools($supplierId, $assessmentId, $period, $rows, $originals, $changes);
-        [$impact, $unclear] = $this->impact($supplierId, $assessmentId, $rows, $changes, $pools, $addbacks, J6CorrectedCalculation::total($result, $addbacks));
+        $pools = $this->pools($supplierId, $assessmentId, $period, $rows, $originals);
+        $impact = $this->impact($supplierId, $assessmentId, $rows, $changes, $pools['moved'], $addbacks, J6CorrectedCalculation::total($result, $addbacks));
 
-        // Tatáž oprava může mít chybnou uznatelnou část, neurčený dopad na čerpání i neprokázané zacházení: hlásí se vše.
-        return [...$this->described($supplierId, $rows, $impact), ...$this->described($supplierId, $rows, $unclear), ...$this->described($supplierId, $rows, $reasons)];
+        // Tatáž oprava může mít chybnou uznatelnou část, omezené čerpání i neprokázané zacházení: hlásí se vše.
+        return [...$this->described($supplierId, $rows, $impact), ...$this->described($supplierId, $rows, array_fill_keys(array_keys($pools['limited']), self::POOLED)),
+            ...$this->described($supplierId, $rows, $reasons)];
     }
 
     /**
-     * Důvody prokázaných rozporů podle společného výsledku, ve kterém jsou opravené všechny najednou, a opravy, u kterých
-     * dopad omezeného čerpání určit nejde.
+     * Důvody prokázaných rozporů podle společného výsledku, ve kterém jsou opravené všechny najednou. Čerpání se nemění.
      *
      * @param array<string,array<string,mixed>> $rows
      * @param array<string,array{cents:int,certain:bool,title:?string}> $changes
-     * @param array{moved:array<string,true>,drawn:array<string,array<string,int>>,limited:array<string,true>,unclear:array<string,true>} $pools
+     * @param array<string,true> $moved
      * @param array<string,int> $addbacks
-     * @return array{array<string,string>,array<string,string>}
+     * @return array<string,string>
      */
-    private function impact(int $supplierId, int $assessmentId, array $rows, array $changes, array $pools, array $addbacks, int $current): array
+    private function impact(int $supplierId, int $assessmentId, array $rows, array $changes, array $moved, array $addbacks, int $current): array
     {
-        ['limited' => $limited, 'unclear' => $unclear] = $pools;
+        if ($changes === []) return [];
         $reasons = $decisions = $forced = [];
         foreach ($changes as $id => $target) {
             if (NonprofitTaxRules::deductibleZeroReason($rows[$id]) !== null) $forced[$id] = true;
             $decisions[$id] = ['deductible_cents' => $target['cents']]
                 + ($target['title'] !== null && $rows[$id]['decision']['title'] === 'excluded_cost' ? ['title' => $target['title']] : []);
         }
-        $calculate = fn (array $drawn): ?array => $this->calculation->result($supplierId, $assessmentId, new J6Correction($decisions, $forced, $pools['moved'], $drawn), $addbacks);
-        $result = $limited === [] ? null : $calculate($pools['drawn']);
-        if ($limited !== [] && $result === null) {
-            // Vyšší čerpání J6 nepřijme: o jeho dopadu účetnictví nic neříká, uznatelná část oprav se posoudí bez něj.
-            $unclear += $limited;
-            $limited = [];
-        }
-        if ($changes !== []) {
-            $undrawn = $calculate([]);
-            // Omezené čerpání je nález, jen když po opravě zadání výsledek opravdu mění.
-            if ($result !== null && $undrawn !== null && $result['cents'] <= $undrawn['cents']) $limited = [];
-            $result ??= $undrawn;
-        }
+        $result = $this->calculation->result($supplierId, $assessmentId, new J6Correction($decisions, $forced, $moved), $addbacks);
         $blocked = $result === null || $result['cents'] > $current;
-        if ($blocked || $changes !== []) foreach (array_keys($limited) as $id) $reasons[$id] = $blocked ? self::POOLED : self::POOLED_OFFSET;
         foreach (array_keys($changes) as $id) {
             // Řádek činnosti, která není předmětem daně před opravou ani po ní, základ nemění.
             if (isset($result['out_of_scope'][$id]) && $rows[$id]['classification']['regime'] === 'out_of_scope') continue;
             $reasons[$id] = isset($forced[$id]) ? ($blocked ? self::FORCED : self::FORCED_OFFSET) : (!$blocked ? self::DIFFERENT : ($result === null ? self::UNKNOWN : self::LOWERED));
         }
 
-        return [$reasons, array_fill_keys(array_keys($unclear), self::POOLED_UNCLEAR)];
+        return $reasons;
     }
 
     /**
@@ -387,85 +368,80 @@ final readonly class NonprofitDppoCorrectionCheck
     }
 
     /**
-     * Opravy dřívějších nákladů ve fondech letošních nákladů, které jsou vyčerpané do stropu a zdroj má ještě zbytek.
+     * Opravy dřívějších nákladů ve fondech hrazených letošních nákladů. `limited` = fond je vyčerpaný do stropu, hrazený
+     * náklad má po všech kráceních ještě uznatelnou část a některý zdroj, který náklady krátí, má zbytek.
      *
-     * Kolik by se bez opravy čerpalo, účetnictví říká jen v jednoznačném případě: ve fondu je jediný hrazený náklad, celý
-     * uznaný, v činnosti, která je předmětem daně, bez opravy téhož dokladu, a jediný zdroj, který ho krátí a jehož zbytek
-     * nejde použít v jiném takovém fondu. Jen tam jde o `limited` a `drawn` říká, o kolik by se čerpalo víc; jak to náklad
-     * krátí, posoudí až J6. Všude jinde záleží na rozdělení zbytku, oprava je proto `unclear` a kontrola nic nedopočítává.
+     * Snížení základu to neprokazuje: stejná čísla dá náklad, na který se použilo víc, než strop dovolil zadat, i náklad,
+     * u kterého se oprava započetla proti platbě a víc se nepoužilo (§ 25 odst. 1 písm. i) ZDP). Kontrola proto jen upozorní
+     * a možné čerpání nedopočítává.
      *
-     * Rozhoduje režim zdroje v uloženém výsledku, tedy po ročním testu. Začne-li zdroj náklad krátit až po opravě jiného
-     * rozporu, ohlásí omezené čerpání následující kontrola.
+     * Fond bez čerpání se nevypisuje: oprava, která strop snížila na nulu, vypadá stejně jako oprava správně přesunutá do
+     * fondu nákladu, na který se nečerpá.
      *
      * @param array<string,mixed> $period
      * @param array<string,array<string,mixed>> $rows
      * @param array<int,array<string,mixed>> $originals
-     * @param array<string,array{cents:int,certain:bool,title:?string}> $changes
-     * @return array{moved:array<string,true>,drawn:array<string,array<string,int>>,limited:array<string,true>,unclear:array<string,true>}
-     *     `moved` = opravy, které přepočet přesune mimo fond hrazeného nákladu
+     * @return array{moved:array<string,true>,limited:array<string,true>} `moved` = opravy, které přepočet přesune mimo fond
+     *     hrazeného nákladu, protože jejich správnou uznatelnou část by v něm J6 nepřijal
      */
-    private function pools(int $supplierId, int $assessmentId, array $period, array $rows, array $originals, array $changes): array
+    private function pools(int $supplierId, int $assessmentId, array $period, array $rows, array $originals): array
     {
-        $out = ['moved' => [], 'drawn' => [], 'limited' => [], 'unclear' => []];
+        $out = ['moved' => [], 'limited' => []];
         $prior = [];
         foreach ($originals as $line => $original) {
-            if (!in_array((int) $period['id'], array_column($original['lines'], 'period_id'), true) && $rows['line:' . $line]['amount_cents'] < 0) $prior['line:' . $line] = -$rows['line:' . $line]['amount_cents'];
+            if (!in_array((int) $period['id'], array_column($original['lines'], 'period_id'), true) && $rows['line:' . $line]['amount_cents'] < 0) $prior['line:' . $line] = true;
         }
         if ($prior === []) return $out;
         $revision = $this->assessments->find($supplierId, $assessmentId);
         $facts = $this->funding->coverageFacts($revision);
-        $links = $used = $lines = $remaining = $pools = [];
-        foreach ($facts['links'] as $link) {
-            $links[$link['cost_id']][] = $link['source_id'];
-            $used[$link['cost_id']] = ($used[$link['cost_id']] ?? 0) + $link['amount_cents'];
-        }
-        foreach ($facts['cost_pools'] as $pool) {
-            if (array_intersect_key($prior, array_flip($pool['members'])) === [] || array_intersect_key($links, array_flip($pool['members'])) === []) continue;
-            $pools[] = $pool['members'];
-            foreach ($pool['members'] as $id) if ($rows[$id]['amount_cents'] > 0) $lines[] = (int) $rows[$id]['line_id'];
-        }
+        $pools = array_values(array_filter(array_column($facts['cost_pools'], 'members'), static fn (array $members): bool => array_intersect_key($prior, array_flip($members)) !== []));
         if ($pools === []) return $out;
+        $used = [];
+        foreach ($facts['links'] as $link) $used[$link['cost_id']] = ($used[$link['cost_id']] ?? 0) + $link['amount_cents'];
         // Strop fondu ubírá i čerpání ostatních modulů, ať náklad krátí, nebo ne ({@see J6FundingCapacity}).
         foreach ($rows as $row) {
             $release = $row['fund_release'] ?? null;
             if (is_array($release) && ($release['mode'] ?? null) === 'capital' && $release['cost_line_id'] !== null) $used['line:' . $release['cost_line_id']] = ($used['line:' . $release['cost_line_id']] ?? 0) + $row['amount_cents'];
         }
-        $corrections = CostCorrections::forLines($this->db, $supplierId, $lines, $period, false);
-        foreach ($this->outside($supplierId, $lines, $corrections) as $line => $cents) $used['line:' . $line] = ($used['line:' . $line] ?? 0) + $cents;
-        // Zdroj z dřívějšího období mezi letošními řádky není, jeho režim nese dřívější posouzení.
-        $sources = $rows + $this->funding->rows($revision, array_values(array_diff(array_unique(array_column($facts['links'], 'source_id')), array_keys($rows))));
-        foreach ($this->funding->usagePages($revision) as $page) foreach ($page as $usage) $remaining[$usage['anchor']] = $usage['remaining_cents'];
-        $full = $shared = [];
+        $lines = [];
+        foreach ($pools as $members) foreach ($members as $id) if ($rows[$id]['amount_cents'] > 0) $lines[] = (int) $rows[$id]['line_id'];
+        foreach ($this->outside($supplierId, $lines, $period) as $line => $cents) $used['line:' . $line] = ($used['line:' . $line] ?? 0) + $cents;
+        $full = [];
         foreach ($pools as $members) {
+            $funded = array_filter($members, static fn (string $id): bool => ($used[$id] ?? 0) > 0);
+            if ($funded === []) continue;
             $own = array_intersect_key($prior, array_flip($members));
-            $out['moved'] += array_fill_keys(array_keys($own), true);
+            $out['moved'] += $own;
             $net = 0;
             foreach ($members as $id) $net += $rows[$id]['amount_cents'] - ($used[$id] ?? 0);
-            if ($net >= self::FULL_TOLERANCE_CENTS) continue;
-            $funded = array_intersect_key($links, array_flip($members));
-            $options = $open = [];
-            foreach ($funded as $id => $anchors) foreach (array_unique($anchors) as $source) {
-                // Režim je v uloženém výsledku vždy konečný, nevyřešený výpočet J6 odmítne. Kdyby chyběl, zdroj se nevynechá.
-                $regime = $sources[$source]['classification']['regime'] ?? null;
-                if (($remaining[$source] ?? 0) <= 0 || ($regime !== null && !NonprofitTaxRules::restrictsFundedCost($regime))) continue;
-                $open[$source] = true;
-                // Vyšší čerpání nic nezmění, když náklad uznatelnou část nemá nebo ji už celou kryje.
-                $deductible = $changes[$id]['cents'] ?? $rows[$id]['decision']['deductible_cents'];
-                if ($deductible === (int) ($rows[$id]['funded_excluded_cents'] ?? 0) || $rows[$id]['amount_cents'] <= ($used[$id] ?? 0)) continue;
-                $options[] = ['source' => $source, 'cost' => $id, 'certain' => $regime !== null && $deductible === $rows[$id]['amount_cents']
-                    && $rows[$id]['classification']['regime'] !== 'out_of_scope' && !$corrections->of((int) $rows[$id]['line_id'])['corrected']];
-            }
-            foreach (array_keys($open) as $source) $shared[$source] = ($shared[$source] ?? 0) + 1;
-            if ($options !== []) $full[] = [$own, count($funded) === 1 && count($options) === 1, $options[0]];
+            if ($net < self::FULL_TOLERANCE_CENTS && array_any($funded, static fn (string $id): bool => $rows[$id]['deductible_cents'] > 0)) $full += $own;
         }
-        foreach ($full as [$own, $single, $option]) {
-            ['source' => $source, 'cost' => $id] = $option;
-            $certain = $single && $option['certain'] && $shared[$source] === 1;
-            $out[$certain ? 'limited' : 'unclear'] += array_fill_keys(array_keys($own), true);
-            if ($certain) $out['drawn'][$source][$id] = min(array_sum($own), $remaining[$source], $rows[$id]['amount_cents'] - ($used[$id] ?? 0));
-        }
+        if ($full !== [] && $this->restrictingRemainder($revision, $rows)) $out['limited'] = $full;
 
         return $out;
+    }
+
+    /**
+     * Má některý zdroj, který náklady krátí, nepoužitý zbytek? Letošní zdroj bez vazby má zbytek celý. Rozhoduje režim
+     * v uloženém výsledku, tedy po ročním testu.
+     *
+     * @param array<string,mixed> $revision
+     * @param array<string,array<string,mixed>> $rows
+     */
+    private function restrictingRemainder(array $revision, array $rows): bool
+    {
+        $drawn = $open = [];
+        foreach ($this->funding->usagePages($revision) as $page) foreach ($page as $usage) {
+            $drawn[$usage['member_id']] = true;
+            if ($usage['remaining_cents'] > 0) $open[$usage['member_id']] = true;
+        }
+        foreach (array_diff_key($rows, $drawn) as $id => $row) {
+            if ($row['kind'] === 'revenue' && $row['amount_cents'] > 0 && in_array($row['decision']['title'] ?? null, NonprofitTaxRules::FUNDING_SOURCE_TITLES, true)) $open[$id] = true;
+        }
+        // Zdroj z dřívějšího období mezi letošními řádky není, jeho režim nese dřívější posouzení.
+        $sources = array_intersect_key($rows, $open) + $this->funding->rows($revision, array_map(strval(...), array_keys(array_diff_key($open, $rows))));
+
+        return array_any($sources, static fn (array $row): bool => NonprofitTaxRules::restrictsFundedCost($row['classification']['regime']));
     }
 
     /**
@@ -473,10 +449,12 @@ final readonly class NonprofitDppoCorrectionCheck
      * ({@see J6FundingCapacity}); o stavu ke konci období rozhoduje {@see CostCorrections::of()}.
      *
      * @param list<int> $lines
+     * @param array<string,mixed> $period
      * @return array<int,int> řádek nákladu => haléře
      */
-    private function outside(int $supplierId, array $lines, CostCorrections $corrections): array
+    private function outside(int $supplierId, array $lines, array $period): array
     {
+        $corrections = CostCorrections::forLines($this->db, $supplierId, $lines, $period, false);
         $direct = array_values(array_filter($lines, static function (int $line) use ($corrections): bool {
             $state = $corrections->of($line);
 

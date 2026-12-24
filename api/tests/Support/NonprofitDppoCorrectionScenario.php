@@ -32,6 +32,10 @@ trait NonprofitDppoCorrectionScenario
     private int $vendor;
     private int $currency;
     private int $grant = 0;
+    /** Zdroj z dřívějšího roku: do letošního posouzení vstupuje jen vlastním fondem příjmů. */
+    private ?int $priorSource = null;
+    /** @var list<int> další dotace vedle `grant` */
+    private array $otherGrants = [];
     /** Zdrojem je dar uplatněný jako osvobozený místo dotace. */
     private bool $exemptGift = false;
     /** @var list<int> řádky nepodnikatelské činnosti v ročním testu */
@@ -145,7 +149,7 @@ trait NonprofitDppoCorrectionScenario
             ['decisions', array_map(fn (array $row): array => ['source_id' => $row['id'], 'payload' => ($this->cohorts === [] ? [] : ['cohort' => $this->cohorts[(int) substr($row['id'], 5)] ?? 'other']) + match (true) {
                 $row['kind'] === 'expense' => ['title' => $this->titles[(int) substr($row['id'], 5)] ?? (in_array((int) substr($row['id'], 5), $this->nonbusiness, true) ? 'nonbusiness_cost' : 'cost'), 'evidence' => 'Synthetic cost', 'legal_basis' => 'zdp_24_1',
                     'deductible_cents' => $deductible[(int) substr($row['id'], 5)] ?? $row['amount_cents']],
-                $row['id'] === $id($this->grant) => $this->exemptGift
+                $row['id'] === $id($this->grant) || in_array((int) substr($row['id'], 5), $this->otherGrants, true) => $this->exemptGift
                     ? ['title' => 'gift', 'evidence' => 'Synthetic gift', 'facts' => ['claim_exemption' => true, 'qualifying_purpose' => true, 'election_evidence' => 'Synthetic election']]
                     : ['title' => 'public_operating_grant', 'evidence' => 'Synthetic grant', 'facts' => ['public_budget' => true]],
                 isset($this->taxedGifts[(int) substr($row['id'], 5)]) => ['title' => 'gift', 'evidence' => 'Synthetic taxed gift', 'facts' => ['claim_exemption' => false,
@@ -156,6 +160,10 @@ trait NonprofitDppoCorrectionScenario
         foreach ($pools as $pool) {
             $steps[] = ['funding-pools', [['pool_kind' => 'expense', 'anchor' => $id($pool[0]), 'payload' => ['evidence' => 'Synthetic pool']]]];
             $steps[] = ['funding-pools/expense/line%3A' . $pool[0] . '/members', array_map($id, $pool)];
+        }
+        if ($this->priorSource !== null) {
+            $steps[] = ['funding-pools', [['pool_kind' => 'revenue', 'anchor' => $id($this->priorSource), 'payload' => ['evidence' => 'Synthetic prior source']]]];
+            $steps[] = ['funding-pools/revenue/line%3A' . $this->priorSource . '/members', [$id($this->priorSource)]];
         }
         if ($funding !== []) $steps[] = ['funding-links', array_map(static fn (array $link): array => ['source_id' => $id($link[0]), 'cost_id' => $id($link[1]),
             'payload' => ['amount_cents' => $link[2], 'evidence' => 'Synthetic grant use'] + (isset($link[3]) ? ['deductible_funded_cents' => $link[3]] : [])], $funding)];

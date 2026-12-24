@@ -55,14 +55,5 @@ final readonly class J6CorrectedDecisionProvider implements J6AssessmentDecision
         }
     }
 
-    public function fundingLinkPages(int $limit = 500): iterable
-    {
-        foreach ($this->stored->fundingLinkPages($limit) as $page) {
-            foreach ($page as &$link) {
-                $link['payload']['amount_cents'] += $this->correction->drawn[$link['source_id']][$link['cost_id']] ?? 0;
-            }
-            unset($link);
-            yield $page;
-        }
-    }
+    public function fundingLinkPages(int $limit = 500): iterable { return $this->stored->fundingLinkPages($limit); }
 }

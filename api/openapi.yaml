@@ -37179,9 +37179,9 @@ paths:
         value.reason=check_failed znamená, že kontrolu nešlo provést.
         U obou value.period_id je účetní období posouzení, value.issues říká, co opravit, a value.items vyjmenuje opravy
         (reason, line_id, document, date, account_code, amount). Hodnoty reason v cost_corrections: lowered, forced (účet
-        nebo doklad je nedaňový), pooled (oprava prokazatelně omezila čerpání dotace nebo daru), unknown (dopad nejde spočítat);
-        v cost_corrections_review: different, forced_offset, pooled_offset (základ dohromady nesnižují), pooled_unclear (oprava omezila
-        čerpání, dopad na základ ale z účetnictví neplyne), partial, unlinked.
+        nebo doklad je nedaňový), unknown (dopad nejde spočítat);
+        v cost_corrections_review: different, forced_offset (základ dohromady nesnižují), pooled (oprava omezila čerpání
+        dotace nebo daru, skutečné použití ověřte), partial, unlinked.
       responses:
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
