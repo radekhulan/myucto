@@ -901,6 +901,7 @@ Limity:
 |---|---|
 | Import: soubor / všechny soubory / počet souborů | 5 MB / 15 MB / 20 |
 | Měsíční import docházky z XLSX nebo CSV | 40 listů v sešitu, 100 000 datových řádků na list, 250 sloupců |
+| Vlastní formát čísla v XLSX při měsíčním importu docházky | 1 024 znaků na formát |
 | Založení osob jedním požadavkem | 200 (obrazovka posílá po 50 u dohod, po 100 u docházky) |
 | Příprava přihlášek A1 a společné údaje A1 | 200 vztahů najednou |
 | Ukončit skončené dohody | 500 vztahů najednou |

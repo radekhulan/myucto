@@ -16,6 +16,22 @@ use ZipArchive;
 
 final class AttendanceWorkbookReaderTest extends TestCase
 {
+    public function testOversizedCustomFormatIsRejected(): void
+    {
+        $book = AttendanceFixture::xlsx(['List1' => [
+            'rows' => [1 => ['A' => 1]], 'formats' => ['A1' => str_repeat('0', 1025)],
+        ]]);
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('formát čísla');
+        $this->read('format.xlsx', $book);
+    }
+
+    public function testDurationFormatPreservesTimeButIgnoresLabelsAndColours(): void
+    {
+        self::assertTrue(AttendanceCell::number(1.5, '[Red][HH]:mm')->hasDurationFormat());
+        self::assertFalse(AttendanceCell::number(1.5, '[White]0.00 "h:mm"')->hasDurationFormat());
+    }
+
     public function testReadsEverySheetOfTheWorkbook(): void
     {
         $sheets = $this->read('provoz.xlsx', AttendanceFixture::operationsWorkbook());

@@ -52,6 +52,14 @@ final class KbStatementPdfParserTest extends TestCase
             . "Vklad na tomto účtu je pojištěn.\n";
     }
 
+    public function testTwoAmountsOnOneLineKeepTheLastOne(): void
+    {
+        $text = $this->statement('0,00', '250 000,00', '250 000,00', '0,00',
+            "03.06.2026PŘÍCHOZÍ ÚHRADA\n5 000,00 250 000,00");
+        $rows = $this->parser()->parseTransactionsFromText($text);
+        self::assertSame(250000.0, $rows[0]['amount']);
+    }
+
     public function testParsesHeader(): void
     {
         $text = $this->statement('100 000,00', '109 999,00', '15 000,00', '5 001,00', '');

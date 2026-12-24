@@ -38,7 +38,7 @@ final class RaiffeisenbankStatementPdfParser implements BankStatementPdfParserIn
     private const FX_RATE_LINE = '/^' . self::FX_RATE . '\s+[A-Z]{3}\/[A-Z]{3}$/u';
 
     /** Hlavičkové zůstatky/součty: volitelné znaménko, mezery tisíců a desetinná tečka. */
-    private const MONEY_H = '(-?[\d\x{00A0} ]+\.\d{2})';
+    private const MONEY_H = '(-?\d[\d\x{00A0} ]*+\.\d{2})';
 
     /** Za tímto textem RB rozepisuje složení poplatku, nikoli další bankovní pohyby. */
     private const FEE_BREAKDOWN_START = 'V rámci souhrnné položky k účtu jsou zahrnuty poplatky';
@@ -165,18 +165,18 @@ final class RaiffeisenbankStatementPdfParser implements BankStatementPdfParserIn
         // tečkou — tj. `(\d+)\s+\d` matchne jen samostatné pořadové číslo, ne den z data.
         $statementNumber = preg_match('/za období:\s*(\d+)\s+\d{1,2}\.\s*\d{1,2}\.\s*\d{4}\s*-/u', $text, $m) ? $m[1] : '';
 
-        if (!preg_match('/Počáteční zůstatek:\s*' . self::MONEY_H . '/u', $text, $m)) {
+        if (!preg_match('/Počáteční zůstatek:\s*+' . self::MONEY_H . '/u', $text, $m)) {
             throw new \RuntimeException('Raiffeisenbank PDF: chybí "Počáteční zůstatek:" v hlavičce.');
         }
         $prevBalance = $this->num($m[1]);
 
-        if (!preg_match('/Konečný zůstatek:\s*' . self::MONEY_H . '/u', $text, $m)) {
+        if (!preg_match('/Konečný zůstatek:\s*+' . self::MONEY_H . '/u', $text, $m)) {
             throw new \RuntimeException('Raiffeisenbank PDF: chybí "Konečný zůstatek:" v hlavičce.');
         }
         $currBalance = $this->num($m[1]);
 
-        $creditTotal = preg_match('/Příjmy celkem:\s*' . self::MONEY_H . '/u', $text, $m) ? abs($this->num($m[1])) : 0.0;
-        $debitTotal  = preg_match('/Výdaje celkem:\s*' . self::MONEY_H . '/u', $text, $m) ? abs($this->num($m[1])) : 0.0;
+        $creditTotal = preg_match('/Příjmy celkem:\s*+' . self::MONEY_H . '/u', $text, $m) ? abs($this->num($m[1])) : 0.0;
+        $debitTotal  = preg_match('/Výdaje celkem:\s*+' . self::MONEY_H . '/u', $text, $m) ? abs($this->num($m[1])) : 0.0;
 
         return [
             'account_number'   => $accountNumber,

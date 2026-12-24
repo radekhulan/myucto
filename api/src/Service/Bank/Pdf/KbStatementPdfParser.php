@@ -35,6 +35,8 @@ final class KbStatementPdfParser implements BankStatementPdfParserInterface
 {
     /** Peněžní hodnota: volitelné znaménko, tisíce oddělené mezerou/NBSP, čárka desetinná. */
     private const MONEY = '-?\d{1,3}(?:[\x{00A0} ]\d{3})*,\d{2}';
+    private const MONEY_SCAN = '/(?:-\d{1,3}+|(?:(?<!\d[\x{00A0} ])|(?<=,\d\d[\x{00A0} ]))\d{3}'
+        . '|(?:\G|(?<!\d))\d{1,2}+)(?:[\x{00A0} ]\d{3})*+,\d{2}/u';
     private const END_TO_END_LABEL = '/^EndToEnd\h+Reference\h*:\h*(.*)$/iD';
     private const END_TO_END_COLUMN_X = 268.44;
     private const END_TO_END_LINE_HEIGHT = 9.2;
@@ -375,6 +377,12 @@ final class KbStatementPdfParser implements BankStatementPdfParserInterface
         return false;
     }
 
+    private static function withoutMoney(string $line): string
+    {
+        return trim(preg_replace(self::MONEY_SCAN, '', $line)
+            ?? throw new \RuntimeException('KB PDF: řádek výpisu se nepodařilo přečíst.'));
+    }
+
     private function isSkipLine(string $line): bool
     {
         foreach (self::SKIP_LINE_PATTERNS as $pat) {
@@ -413,7 +421,11 @@ final class KbStatementPdfParser implements BankStatementPdfParserInterface
         $amount = null;
         foreach ($slice as $line) {
             if (preg_match(self::KEEP_MONEY_LINE, $line)) continue;
-            if (preg_match_all('/' . self::MONEY . '/u', $line, $mm)) {
+            $count = preg_match_all(self::MONEY_SCAN, $line, $mm);
+            if ($count === false) {
+                throw new \RuntimeException('KB PDF: částky na řádku se nepodařilo přečíst.');
+            }
+            if ($count > 0) {
                 $amount = $this->num($mm[0][count($mm[0]) - 1]);
             }
         }
@@ -443,7 +455,7 @@ final class KbStatementPdfParser implements BankStatementPdfParserInterface
         $counterpartyIban = null;
         if ($accountIdx === null) {
             for ($i = $idx; $i < $n; $i++) {
-                $cand = trim((string) preg_replace('/' . self::MONEY . '/u', '', $slice[$i]));
+                $cand = self::withoutMoney($slice[$i]);
                 if (preg_match('/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/', $cand)) {
                     $counterpartyIban = $cand;
                     break;
@@ -459,7 +471,7 @@ final class KbStatementPdfParser implements BankStatementPdfParserInterface
             for ($i = $accountIdx + 1; $i < $n; $i++) $symbolLines[] = $slice[$i];
             $nums = [];
             foreach ($symbolLines as $sl) {
-                $sl = trim((string) preg_replace('/' . self::MONEY . '/u', '', $sl));
+                $sl = self::withoutMoney($sl);
                 foreach (preg_split('/[\t ]+/u', $sl) ?: [] as $tok) {
                     if (preg_match('/^\d+$/', $tok)) $nums[] = $tok;
                 }
@@ -503,7 +515,7 @@ final class KbStatementPdfParser implements BankStatementPdfParserInterface
         if ($cardIdx !== null && $counterpartyName === null) {
             for ($i = $cardIdx + 1; $i < $n; $i++) {
                 if (preg_match(self::KEEP_MONEY_LINE, $slice[$i])) continue;
-                $cand = trim((string) preg_replace('/' . self::MONEY . '/u', '', $slice[$i]));
+                $cand = self::withoutMoney($slice[$i]);
                 if ($cand !== '' && preg_match('/\p{L}/u', $cand)) {
                     $counterpartyName = $cand;
                     break;
@@ -518,7 +530,7 @@ final class KbStatementPdfParser implements BankStatementPdfParserInterface
             if ($i === $accountIdx) continue;
             $line = preg_match(self::KEEP_MONEY_LINE, $slice[$i]) === 1
                 ? trim($slice[$i])
-                : trim((string) preg_replace('/' . self::MONEY . '/u', '', $slice[$i]));
+                : self::withoutMoney($slice[$i]);
             if ($line === '') continue;
             if ($line === $counterpartyName || $line === $counterpartyIban) continue;
             if (preg_match('/^\d[\d\-]*$/', $line)) continue; // čisté číselné tokeny (symboly/identifikace)

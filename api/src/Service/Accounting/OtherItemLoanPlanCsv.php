@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting;
 
+use MyInvoice\Support\CzechTextEncoding;
+
 final class OtherItemLoanPlanCsv
 {
     public const MAX_BYTES = 2 * 1024 * 1024;
@@ -12,12 +14,8 @@ final class OtherItemLoanPlanCsv
     public static function parse(string $content): array
     {
         if (strlen($content) > self::MAX_BYTES) throw self::formatError();
-        $bom = substr($content, 0, 2);
-        $content = match ($bom) {
-            "\xff\xfe" => mb_convert_encoding(substr($content, 2), 'UTF-8', 'UTF-16LE'),
-            "\xfe\xff" => mb_convert_encoding(substr($content, 2), 'UTF-8', 'UTF-16BE'),
-            default => mb_check_encoding($content, 'UTF-8') ? $content : mb_convert_encoding($content, 'UTF-8', 'Windows-1250'),
-        };
+        $content = CzechTextEncoding::toUtf8($content);
+        if ($content === null) throw self::formatError();
         $content = str_replace(["\r\n", "\r"], "\n", $content);
         if (str_starts_with($content, "\xef\xbb\xbf")) $content = substr($content, 3);
         if (str_contains($content, "\0") || substr_count($content, '"') % 2 !== 0) throw self::formatError();

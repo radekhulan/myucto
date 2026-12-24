@@ -42,20 +42,12 @@ final class CsobCreditCardStatementPdfParser implements BankStatementPdfParserIn
 
     public function parse(string $pdfBytes, string $text): array
     {
-        $parsed = $this->base->parse($pdfBytes, $text);
+        $parsed = $this->base->parse($pdfBytes, $text, includeType: true);
         $header = $parsed['header'];
-        $types = $this->types($text);
-        if (count($types) !== count($parsed['transactions'])) {
-            throw new \RuntimeException(sprintf(
-                'ČSOB kreditní karta: počet typů transakcí (%d) nesedí na počet pohybů (%d). Import zamítnut.',
-                count($types),
-                count($parsed['transactions']),
-            ));
-        }
         $currency = (string) ($parsed['transactions'][0]['currency'] ?? (preg_match('/Měna:\s*([A-Z]{3})/u', $text, $c) ? $c[1] : 'CZK'));
 
         $transactions = [];
-        foreach ($parsed['transactions'] as $i => $tx) {
+        foreach ($parsed['transactions'] as $tx) {
             $txDate = null;
             $original = null;
             $details = [];
@@ -80,7 +72,7 @@ final class CsobCreditCardStatementPdfParser implements BankStatementPdfParserIn
                 $details[] = $part;
             }
             $foreign = $original !== null && !str_ends_with($original, ' ' . $currency) ? 'orig. ' . $original : null;
-            $description = CreditCardPdfText::description($types[$i], $txDate, array_merge([$foreign], $details));
+            $description = CreditCardPdfText::description($tx['type'], $txDate, array_merge([$foreign], $details));
             $transactions[] = CreditCardPdfText::transaction(
                 (string) $tx['posted_at'],
                 (float) $tx['amount'],
@@ -115,41 +107,5 @@ final class CsobCreditCardStatementPdfParser implements BankStatementPdfParserIn
             ),
             'transactions' => $transactions,
         ];
-    }
-
-    /**
-     * Typy transakcí v pořadí pohybů: text prvního řádku pohybu („DD.MM.Typ …") před
-     * pořadovým číslem, protistranou a částkami. Bere jen řádky, které končí během
-     * zůstatku - stejné pravidlo, podle kterého pohyb uznává parser běžného účtu.
-     *
-     * @return list<string>
-     */
-    private function types(string $text): array
-    {
-        $money = '-?\d{1,3}(?:[\x{00A0} ]\d{3})*,\d{2}';
-        $out = [];
-        $inTable = false;
-        foreach (CreditCardPdfText::lines($text) as $line) {
-            if (preg_match('/^Identifikace\s+Částka\s+Zůstatek$/u', $line)) {
-                $inTable = true;
-                continue;
-            }
-            if (!$inTable) {
-                continue;
-            }
-            if (str_starts_with($line, 'Prosíme Vás')) {
-                break;
-            }
-            if (!preg_match('/^\d{1,2}\.\d{1,2}\.(.*)$/u', $line, $m)) {
-                continue;
-            }
-            if (!preg_match('/' . $money . '\s*$/u', $m[1])) {
-                continue;
-            }
-            $type = trim((string) preg_split('/\t/u', $m[1])[0]);
-            $type = trim((string) preg_replace('/\s+\d+\s+' . $money . '.*$/u', '', $type));
-            $out[] = $type;
-        }
-        return $out;
     }
 }

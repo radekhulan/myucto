@@ -24,6 +24,7 @@ final class AttendanceWorkbookReader
     public const MAX_SHEETS = 40;
     public const MAX_ROWS = 100_000;
     public const MAX_COLUMNS = 250;
+    private const MAX_FORMAT_LENGTH = 1024;
     private const MAX_XLSX_PARTS = 400;
     private const MAX_XLSX_UNCOMPRESSED_BYTES = 40_000_000;
     private const CSV_SHEET_NAME = 'CSV';
@@ -341,7 +342,11 @@ final class AttendanceWorkbookReader
         $document = $this->xml($xml, $fileName);
         $custom = [];
         foreach ($document->getElementsByTagNameNS(self::NS_MAIN, 'numFmt') as $format) {
-            $custom[(int) $format->getAttribute('numFmtId')] = $format->getAttribute('formatCode');
+            $code = $format->getAttribute('formatCode');
+            if (mb_strlen($code) > self::MAX_FORMAT_LENGTH) {
+                throw new \InvalidArgumentException("Sešit „{$fileName}“ obsahuje příliš dlouhý formát čísla.");
+            }
+            $custom[(int) $format->getAttribute('numFmtId')] = $code;
         }
         $formats = [];
         $cellXfs = $document->getElementsByTagNameNS(self::NS_MAIN, 'cellXfs')->item(0);

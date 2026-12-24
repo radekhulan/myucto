@@ -17,6 +17,7 @@ use MyInvoice\Service\Accounting\OtherItemKindService;
 use MyInvoice\Service\Document\DocumentStorage;
 use MyInvoice\Service\Document\DocumentTextExtractor;
 use MyInvoice\Service\Vat\VatStatusService;
+use MyInvoice\Support\CzechTextEncoding;
 use PDO;
 
 /**
@@ -483,7 +484,10 @@ final class AccountingAssistantService
     private function extractText(int $supplierId, string $bytes, string $ext): ?string
     {
         if (in_array($ext, ['txt', 'csv', 'json'], true)) {
-            $text = mb_check_encoding($bytes, 'UTF-8') ? $bytes : mb_convert_encoding($bytes, 'UTF-8', 'Windows-1250');
+            $text = CzechTextEncoding::toUtf8($bytes);
+            if ($text === null) {
+                return null;
+            }
             $text = trim(str_replace("\0", '', $text));
             return $text !== '' ? $this->capText($text) : null;
         }

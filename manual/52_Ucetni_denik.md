@@ -1855,6 +1855,9 @@ Stejný import otevřete také tlačítkem v **Účetnictví → AI asistent**.
 Vyberte firemní CSV z Dokumentů a zkontrolujte náhled. Soubor se odděluje
 středníkem a obsahuje identifikátor ve sloupci **Úvěr** nebo **Smlouva**,
 **Splatnost**, **Měna**, **Jistina** a podle zdroje **Úrok** a **Poplatek**.
+CSV můžete uložit v UTF-8, Windows-1250 nebo UTF-16 s označením pořadí bajtů (BOM).
+Pokud se české znaky v náhledu nezobrazí správně, otevřete původní tabulku
+a exportujte ji znovu jako CSV v UTF-8 se středníkem.
 Měna musí být EUR. Splatnost zadejte jako RRRR-MM-DD. Částku uveďte na centy.
 Prázdná buňka zůstane nevyčíslená. Sloupec s označením ODHAD v názvu
 zachová toto označení u příslušné složky.

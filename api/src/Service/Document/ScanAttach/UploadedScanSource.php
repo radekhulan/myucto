@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Document\ScanAttach;
 
+use MyInvoice\Service\Document\ZipImporter;
+
 /**
  * Skeny nahrané do stagingu dávky (chunkovaný upload):
  *   - `blob` = jeden ZIP, rozbaluje se po položkách (nic se nedrží celé v paměti),
@@ -34,7 +36,7 @@ final class UploadedScanSource implements ScanSourceInterface
             if ($zip->open($blob) === true) {
                 $n = 0;
                 for ($i = 0; $i < $zip->numFiles; $i++) {
-                    $name = (string) $zip->getNameIndex($i);
+                    $name = ZipImporter::decodeEntryName((string) $zip->getNameIndex($i, \ZipArchive::FL_ENC_RAW));
                     if (self::usableEntry($name)) {
                         $n++;
                     }
@@ -128,7 +130,10 @@ final class UploadedScanSource implements ScanSourceInterface
             $total = 0;
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $stat = $zip->statIndex($i);
-                $entry = is_array($stat) ? (string) $stat['name'] : '';
+                if ($stat === false) {
+                    throw new \RuntimeException('ZIP obsahuje nečitelnou položku.');
+                }
+                $entry = ZipImporter::decodeEntryName((string) $zip->getNameIndex($i, \ZipArchive::FL_ENC_RAW));
                 if (!self::usableEntry($entry)) {
                     continue;
                 }
@@ -142,7 +147,7 @@ final class UploadedScanSource implements ScanSourceInterface
                     yield new ScanSourceFile($name, '', $size, 'too_large');
                     continue;
                 }
-                $in = $zip->getStream($entry);
+                $in = $zip->getStreamIndex($i);
                 $tmp = $this->tempPath();
                 $out = $in !== false ? @fopen($tmp, 'wb') : false;
                 if ($in === false || $out === false) {
@@ -180,9 +185,6 @@ final class UploadedScanSource implements ScanSourceInterface
 
     private static function cleanName(string $name): string
     {
-        if (!mb_check_encoding($name, 'UTF-8')) {
-            $name = mb_convert_encoding($name, 'UTF-8', 'Windows-1250');
-        }
         $name = trim((string) preg_replace('/[\x00-\x1F\x7F]/u', '', $name));
         return $name !== '' ? mb_substr($name, 0, 255) : 'sken';
     }

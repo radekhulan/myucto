@@ -171,6 +171,14 @@ final class SupplierLogoSvgRasterizationTest extends TestCase
         }
     }
 
+    public function testIncludeIsRemovedOrMalformedLogoRejected(): void
+    {
+        $converter = new SupplierLogoConverter(new NullLogger());
+        $clean = new \ReflectionMethod($converter, 'sanitizeSvg');
+        self::assertSame('<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>', $clean->invoke($converter, '<svg><x:include><text/></x:include><include/><rect/></svg>'));
+        self::assertSame('', $clean->invoke($converter, '<svg><x:include><rect/></svg>'));
+    }
+
     public static function invalidSvgCases(): iterable
     {
         yield 'empty' => [''];

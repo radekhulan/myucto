@@ -140,6 +140,32 @@ final class AccountingAssistantServiceTest extends TestCase
         return (string) end($content)['text'];
     }
 
+    public function testCzechTextAttachments(): void
+    {
+        $service = $this->service([self::toolResponse(['answer' => 'OK'])]);
+        $files = [];
+        foreach (['csv', 'json', 'txt'] as $ext) {
+            $files[] = ['name' => 'test.' . $ext, 'bytes' => iconv('UTF-8', 'Windows-1250', 'Příliš žluťoučký ' . $ext)];
+        }
+        $service->ask($this->supplierId, DocumentViewerContext::admin(), 'Prosím shrnutí', [], $files, [], true);
+        foreach (['csv', 'json', 'txt'] as $ext) {
+            self::assertStringContainsString('Příliš žluťoučký ' . $ext, $this->sentUserText());
+        }
+    }
+
+    public function testInvalidTextDoesNotReachProvider(): void
+    {
+        $service = $this->service([]);
+        try {
+            $service->ask($this->supplierId, DocumentViewerContext::admin(), 'Shrnutí', [],
+                [['name' => 'test.csv', 'bytes' => "text\x81"]], [], true);
+            self::fail('Neplatný text prošel.');
+        } catch (AccountingAssistantException $e) {
+            self::assertSame(422, $e->httpStatus);
+            self::assertSame([], $this->history);
+        }
+    }
+
     public function testAskSendsFilesAndDocumentsAndNormalizesSuggestions(): void
     {
         $this->pdo->beginTransaction();

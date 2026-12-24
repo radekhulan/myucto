@@ -50,6 +50,12 @@ final class RaiffeisenbankStatementPdfParserTest extends TestCase
             . "Vklad na tomto účtu podléhá ochraně, kterou poskytuje systém pojištění pohledávek z vkladů.\n";
     }
 
+    public function testBalanceWithoutDigitsIsNotZero(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->parser()->parseHeaderFromText($this->statement(' .00', '0.00', '0.00', '0.00', ''));
+    }
+
     public function testParsesHeaderWithDotDecimalAndSpaceThousands(): void
     {
         $header = $this->parser()->parseHeaderFromText(

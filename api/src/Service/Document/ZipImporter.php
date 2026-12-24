@@ -62,7 +62,7 @@ final class ZipImporter
             // Názvy: Windows ZIP často ukládá diakritiku v OEM kódování (CP852)
             // bez UTF-8 příznaku → mojibake. Dekódujeme z raw bytů.
             $rawName = $zip->getNameIndex($i, \ZipArchive::FL_ENC_RAW);
-            $name = $this->decodeEntryName($rawName !== false ? (string) $rawName : (string) $stat['name']);
+            $name = self::decodeEntryName($rawName !== false ? (string) $rawName : (string) $stat['name']);
 
             // Adresářové entries přeskoč (strom rekonstruujeme z cest souborů).
             if ($name === '' || str_ends_with($name, '/')) continue;
@@ -138,26 +138,20 @@ final class ZipImporter
         return $data;
     }
 
-    /**
-     * Dekóduje název entry ze ZIPu na UTF-8. Pokud raw byty nejsou validní UTF-8
-     * (typicky Windows ZIP bez UTF-8 příznaku), zkusí CP852 (DOS Czech/OEM) a poté
-     * Windows-1250. CP852 je default pro „Send to → Compressed folder" v CZ locale.
-     */
-    private function decodeEntryName(string $raw): string
+    public static function decodeEntryName(string $raw): string
     {
-        if ($raw === '' || mb_check_encoding($raw, 'UTF-8')) {
+        if (mb_check_encoding($raw, 'UTF-8')) {
             return $raw;
         }
-        if (function_exists('iconv')) {
-            foreach (['CP852', 'Windows-1250', 'ISO-8859-2'] as $enc) {
-                $conv = @iconv($enc, 'UTF-8//IGNORE', $raw);
-                if ($conv !== false && $conv !== '' && mb_check_encoding($conv, 'UTF-8')) {
-                    return $conv;
-                }
-            }
+        $oem = @iconv('CP852', 'UTF-8', $raw);
+        $windows = @iconv('Windows-1250', 'UTF-8', $raw);
+        $letters = '/[áčďéěíňóřšťúůýžäľĺôŕ]/iu';
+        if ($windows !== false && ($oem === false
+            || preg_match('/[\x{2500}-\x{259F}]/u', $oem)
+            || preg_match_all($letters, $windows) > preg_match_all($letters, $oem))) {
+            return $windows;
         }
-        // Poslední záchrana: zahoď neplatné byty.
-        return (string) mb_convert_encoding($raw, 'UTF-8', 'UTF-8');
+        return $oem !== false ? $oem : mb_convert_encoding($raw, 'UTF-8', 'ISO-8859-2');
     }
 
     private function isUnsafePath(string $name): bool

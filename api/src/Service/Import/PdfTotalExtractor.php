@@ -232,10 +232,10 @@ final class PdfTotalExtractor
     {
         // Money + mandatory currency suffix. Symboly Kč/€ a kódy CZK/EUR/USD.
         // Decimal pattern: 1 234,56 / 1.234,56 / 12345,67 / 1234.56 / -123,45
-        $pattern = '/(-?\d{1,3}(?:[\s\xc2\xa0.]\d{3})*[,.]\d{2}|-?\d+[,.]\d{2})\s*(K\xc4\x8d|Kč|CZK|EUR|USD|€|\$)/u';
-
-        if (!preg_match_all($pattern, $text, $m, PREG_SET_ORDER)) {
-            $debug['text'] = 'no_money_with_currency';
+        $pattern = '/(?<!\d)(-?(?:\d{1,3}+(?:[\s.]\d{3}){1,5}+|\d++)[,.]\d{2})\s*+(Kč|CZK|EUR|USD|€|\$)/u';
+        $count = preg_match_all($pattern, $text, $m, PREG_SET_ORDER);
+        if (!$count) {
+            $debug['text'] = $count === false ? 'money_scan_failed' : 'no_money_with_currency';
             return null;
         }
 

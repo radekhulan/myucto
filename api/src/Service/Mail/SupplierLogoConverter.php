@@ -337,12 +337,13 @@ final class SupplierLogoConverter
         $svg = (string) preg_replace('/^\s*\]\s*>\s*/m', '', $svg);
         // Externí styl přes processing instruction xml-stylesheet s atributem href
         $svg = (string) preg_replace('/<\?xml-stylesheet\b.*?\?>/is', '', $svg);
-        // Skript a foreignObject elementy (i s obsahem)
-        $svg = (string) preg_replace('#<script\b[^>]*>.*?</script\s*>#is', '', $svg);
-        $svg = (string) preg_replace('#<foreignObject\b[^>]*>.*?</foreignObject\s*>#is', '', $svg);
-        // XInclude (librsvg ho umí a načetl by lokální soubor), párový i self-closing
-        $svg = (string) preg_replace('#<([\w.-]+:)?include\b[^>]*/>#is', '', $svg);
-        $svg = (string) preg_replace('#<([\w.-]+:)?include\b[^>]*>.*?</([\w.-]+:)?include\s*>#is', '', $svg);
+        foreach (['script', 'foreignObject', '(?:[\w.-]+:)?include'] as $element) {
+            $svg = preg_replace('#<' . $element . '\b[^<>]*/>#i', '', $svg) ?? '';
+            $svg = preg_replace('#<' . $element . '\b[^<>]*>(*COMMIT).*?</' . $element . '\s*>#is', '', $svg) ?? '';
+            if ($svg === '' || preg_match('#</?' . $element . '\b#i', $svg) !== 0) {
+                return '';
+            }
+        }
         // on* event attributes (onclick, onload, …)
         $svg = (string) preg_replace('/\s+on[a-z]+\s*=\s*"[^"]*"/is', '', $svg);
         $svg = (string) preg_replace("/\s+on[a-z]+\s*=\s*'[^']*'/is", '', $svg);

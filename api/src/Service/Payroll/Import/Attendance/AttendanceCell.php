@@ -69,11 +69,18 @@ final class AttendanceCell
         if ($this->kind !== self::NUMBER || $this->format === null) {
             return false;
         }
-        $format = strtolower($this->format);
-        $format = (string) preg_replace('/"[^"]*"/', '', $format);
-        $format = (string) preg_replace('/\[(?![hms]+\])[^\]]*\]/', '', $format);
-
-        return str_contains($format, 'h') && (str_contains($format, ':') || str_contains($format, '[h'));
+        static $cache = [];
+        if (isset($cache[$this->format])) {
+            return $cache[$this->format];
+        }
+        $format = preg_replace(['/"[^"]*+"/', '/\[(?![hms]++\])[^\[\]]*+\]/'], '', strtolower($this->format));
+        if ($format === null) {
+            throw new \InvalidArgumentException('Nelze přečíst formát čísla v docházce.');
+        }
+        if (count($cache) >= 256) {
+            $cache = [];
+        }
+        return $cache[$this->format] = str_contains($format, 'h') && (str_contains($format, ':') || str_contains($format, '[h'));
     }
 
     /** Text pro náhled a pro sloupce se jménem, číslem nebo poznámkou. */

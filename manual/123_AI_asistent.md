@@ -33,6 +33,8 @@ Asistent je dostupný firmám v podvojném účetnictví.
 1. Otevřete `Účetnictví → AI asistent`.
 2. Napište dotaz vlastními slovy. Na prázdné stránce můžete kliknout na některý z příkladů, vloží se do pole dotazu.
 3. Podle potřeby přiložte soubory tlačítkem **Přiložit soubory** nebo dokumenty tlačítkem **Přiložit z Dokumentů**.
+   Textové přílohy TXT, CSV a JSON můžete přiložit v UTF-8, Windows-1250 nebo UTF-16 s BOM.
+   Pokud se text nepodaří přečíst, uložte soubor v UTF-8 a přiložte ho znovu.
    Volba **Přiložit účtový rozvrh firmy včetně analytik** pošle asistentovi váš účtový rozvrh, aby navrhoval
    konkrétní analytické účty. Umí-li model pracovat s daty firmy, je volba ve výchozím stavu vypnutá, protože si
    asistent účtový rozvrh přečte sám, jen když ho potřebuje. U modelu bez této schopnosti je zapnutá.

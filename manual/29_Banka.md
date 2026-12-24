@@ -68,6 +68,8 @@ Soubor má typicky příponu `.gpc` nebo `.abo`, někdy `.txt`, a velikost řád
 > [!TIP]
 > Místo GPC můžete nahrát **PDF výpis**. Pro Creditas, ČSOB, Českou spořitelnu, KB, MONETA, Raiffeisenbank a Revolut Business stačí nahrát rovnou PDF: systém ho deterministicky rozparsuje na transakce (bez AI) a ověří, že součet sedí na počáteční a konečný zůstatek z hlavičky (na haléř přesně). Dál to funguje úplně stejně jako GPC. Je to užitečné u bank, které GPC/ABO export nenabízejí (Banka CREDITAS, Revolut), nebo u účtu, který ho nemá zapnutý.
 >
+> U **PDF výpisu ČSOB** z běžného účtu i kreditní karty aplikace porovná vytištěnou částku každého pohybu se změnou průběžného zůstatku. Pokud výpis uvádí celkové příjmy nebo výdaje, ověří každý součet zvlášť. Při nesouladu výpis odmítne. Zkontrolujte originální PDF z banky a případně použijte GPC. Opětovné nahrání stejného PDF dříve uložené pohyby nepřepíše.
+>
 > Výpis z **Revolut Business** (česky i anglicky) se přiřadí k účtu podle IBANu: u bankovního účtu firmy v záložce *Měny a účty* vyplňte IBAN (LT…), číslo účtu může zůstat prázdné. Revolut nemá variabilní symbol, reference platby zůstává v popisu pohybu. U platby kartou v cizí měně je částka v měně účtu, původní částka a kurz jsou v popisu.
 >
 > Samostatný řádek **FEE** ve výpisu Revolut Business se importuje jako samostatný pohyb. Je-li poplatek uvedený jen v popisu platby v PDF nebo jej lze odvodit jen z rozdílu částek v GPC, import ho automaticky neodděluje. Pro stejné období použijte jediný výpis a k již importovanému řádku FEE nezakládejte další bankovní pohyb. Pro vedení více měn pod jedním IBANem viz [§ 72.4.3](72_Uzaverka.md#7243-krok-3-kurzove-rozdily).

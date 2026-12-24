@@ -125,7 +125,7 @@ final class ErsteCreditCardStatementPdfParser implements BankStatementPdfParserI
             if ($block === null) {
                 continue;
             }
-            if (preg_match('/[Xx*]{4,}(\d{4})\s*d\.tran\.\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/u', $line, $m)) {
+            if (preg_match('/[Xx*]{4}(\d{4})\s*d\.tran\.\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/u', $line, $m)) {
                 $block['tx_last4'] = $m[1];
                 $block['tx_date'] = CreditCardPdfText::date($m[2], $m[3], $m[4]);
                 continue;

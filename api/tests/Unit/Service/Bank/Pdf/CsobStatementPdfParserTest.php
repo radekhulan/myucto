@@ -42,6 +42,69 @@ final class CsobStatementPdfParserTest extends TestCase
             . "Prosíme Vás o včasné překontrolování uvedených údajů.\n";
     }
 
+    public function testDatedNoteIsNotAnExtraMovement(): void
+    {
+        $text = $this->statement('10 000,00', '18 000,00', '8 000,00', '0,00',
+            "02.06.Příjem 11 5 000,00 15 000,00\n04.06.Příjem 12 2 000,00 17 000,00\n"
+            . "1.6. záloha 500,00\n05.06.Příjem 13 1 000,00 18 000,00");
+        $rows = $this->parser()->parse('', $text)['transactions'];
+        self::assertSame([5000.0, 2000.0, 1000.0], array_column($rows, 'amount'));
+        self::assertSame('1.6. záloha 500,00', $rows[1]['description']);
+    }
+
+    public function testPrintedAmountMustMatchEvenWhenBothTotalsAndLastBalanceAgree(): void
+    {
+        $text = $this->statement('0,00', '100,00', '100,00', '0,00',
+            "02.06.Příjem 301 50,00 50,01\n04.06.Příjem 302 50,00 100,00");
+        $this->expectException(\RuntimeException::class);
+        $this->parser()->parse('', $text);
+    }
+
+    public function testHeaderTurnoverIsCheckedEvenWhenZero(): void
+    {
+        $rows = "02.06.Příjem 11 2,00 2,00\n04.06.Výdaj 12 -2,00 0,00";
+        foreach ([['2,00', '0,00'], ['0,00', '2,00'], ['2,01', '2,00'], ['chyba', '2,00']] as [$credit, $debit]) {
+            try {
+                $this->parser()->parse('', $this->statement('0,00', '0,00', $credit, $debit, $rows));
+                self::fail('Nesouhlasí obraty.');
+            } catch (\RuntimeException $e) {
+                self::assertStringContainsString('ČSOB', $e->getMessage());
+            }
+        }
+    }
+
+    public function testMissingTurnoverIsDerivedFromCheckedRows(): void
+    {
+        $text = $this->statement('0,00', '250 000,00', '255 000,00', '5 000,00',
+            "02.06.Příjem 1155 255 000,00 255 000,00\n04.06.Výdaj 1156 -5 000,00 250 000,00");
+        $text = preg_replace('/^Celkové .*\n/m', '', $text);
+        $header = $this->parser()->parse('', $text)['header'];
+        self::assertSame(255000.0, $header['credit_total']);
+        self::assertSame(5000.0, $header['debit_total']);
+    }
+
+    public function testThousandsGroupCannotDoubleAsSequenceNumber(): void
+    {
+        $text = $this->statement('0,00', '500,00', '500,00', '0,00', "02.06.Příjem\t11 1 500,00 500,00");
+        $this->expectException(\RuntimeException::class);
+        $this->parser()->parse('', $text);
+    }
+
+    public function testThreeDigitIdAfterNameEndingInNumber(): void
+    {
+        $text = $this->statement('0,00', '250 000,00', '250 000,00', '0,00',
+            "02.06.Příjem\tFIRMA 24\t115 250\u{00a0}000,00 250 000,00");
+        $row = $this->parser()->parse('', $text)['transactions'][0];
+        self::assertSame('FIRMA 24', $row['counterparty_name']);
+        self::assertSame(250000.0, $row['amount']);
+    }
+
+    public function testOneCentMismatchFails(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->parser()->parse('', $this->statement('0,00', '0,01', '0,00', '0,00', ''));
+    }
+
     public function testParsesHeader(): void
     {
         $text = $this->statement('10 000,00', '15 000,00', '10 000,00', '-5 000,00', '');

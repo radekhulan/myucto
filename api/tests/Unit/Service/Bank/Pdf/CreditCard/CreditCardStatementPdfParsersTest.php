@@ -443,6 +443,16 @@ Celkový limit:	50 000,00 CZK
 Prosíme Vás o včasné překontrolování uvedených údajů.
 TXT;
 
+    public function testCsobDatedNotePreservesCardTransactionTypes(): void
+    {
+        $parser = new CsobCreditCardStatementPdfParser(new CsobStatementPdfParser(new NullLogger()));
+        $text = str_replace("\nBrno\n", "\nBrno\n1.3. záloha 500,00\n", self::CSOB);
+        $tx = $parser->parse('', $text)['transactions'];
+        self::assertCount(4, $tx);
+        self::assertStringContainsString('1.3. záloha 500,00', $tx[0]['description']);
+        self::assertStringStartsWith('Splátka úvěru', $tx[2]['description']);
+    }
+
     public function testCsobReusesCurrentAccountParserAndAddsCardDetails(): void
     {
         $parser = new CsobCreditCardStatementPdfParser(new CsobStatementPdfParser(new NullLogger()));

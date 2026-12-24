@@ -126,7 +126,7 @@ final class CreditasStatementPdfParser implements BankStatementPdfParserInterfac
      */
     public function parseHeaderFromText(string $text): array
     {
-        $money = '(-?[\d \x{00A0}]+,\d{2})';
+        $money = '(-?\d[\d \x{00A0}]*+,\d{2})';
 
         // Labely hlavičky umí Creditas vygenerovat i anglicky (viz supports()) — každé
         // pole zkusí obě varianty.
@@ -143,22 +143,22 @@ final class CreditasStatementPdfParser implements BankStatementPdfParserInterfac
         $statementNumber = preg_match('/(?:Číslo výpisu|Statement number):\s*(\d+)/u', $text, $m) ? $m[1] : '';
         $currency = preg_match('/(?:Měna|Currency):\s*([A-Z]{3})/u', $text, $m) ? $m[1] : null;
 
-        if (!preg_match('/(?:Počáteční zůstatek|Starting balance):\s*' . $money . '/u', $text, $m)) {
+        if (!preg_match('/(?:Počáteční zůstatek|Starting balance):\s*+' . $money . '/u', $text, $m)) {
             throw new \RuntimeException('Creditas PDF: chybí "Počáteční zůstatek:" v hlavičce.');
         }
         $prevBalance = $this->num($m[1]);
 
-        if (!preg_match('/(?:Konečný zůstatek|Final Balance):\s*' . $money . '/u', $text, $m)) {
+        if (!preg_match('/(?:Konečný zůstatek|Final Balance):\s*+' . $money . '/u', $text, $m)) {
             throw new \RuntimeException('Creditas PDF: chybí "Konečný zůstatek:" v hlavičce.');
         }
         $currBalance = $this->num($m[1]);
 
-        $creditTotal = preg_match('/(?:Připsáno|Attributed):\s*' . $money . '/u', $text, $m) ? $this->num($m[1]) : 0.0;
+        $creditTotal = preg_match('/(?:Připsáno|Attributed):\s*+' . $money . '/u', $text, $m) ? $this->num($m[1]) : 0.0;
         // Na PDF je "Odepsáno:"/"Written of:" tištěno se záporným znaménkem, ale
         // bank_statements.debit_total je (stejně jako u GpcParser) kladná magnituda —
         // UI šablona si znaménko doplňuje sama. (Anglický label "Written of:" je
         // doslovný překlep z Creditas PDF generátoru, ne naše chyba.)
-        $debitTotal = preg_match('/(?:Odepsáno|Written of):\s*' . $money . '/u', $text, $m) ? abs($this->num($m[1])) : 0.0;
+        $debitTotal = preg_match('/(?:Odepsáno|Written of):\s*+' . $money . '/u', $text, $m) ? abs($this->num($m[1])) : 0.0;
 
         return [
             'account_number'   => $accountNumber,

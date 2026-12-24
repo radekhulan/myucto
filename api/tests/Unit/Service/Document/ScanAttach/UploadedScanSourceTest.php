@@ -55,6 +55,21 @@ final class UploadedScanSourceTest extends TestCase
         self::assertCount(2, iterator_to_array($source->files(), false));
     }
 
+    public function testLegacyZipNamesAndContents(): void
+    {
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($this->dir . '/blob', \ZipArchive::CREATE));
+        foreach (['CP852' => 'Příjemka.pdf', 'Windows-1250' => 'Příloha č. 1.pdf', 'UTF-8' => 'Smlouva č. 2.pdf'] as $enc => $name) {
+            self::assertTrue($zip->addFromString(iconv('UTF-8', $enc, $name), $enc, \ZipArchive::FL_ENC_RAW));
+        }
+        $zip->close();
+        $seen = [];
+        foreach ((new UploadedScanSource($this->dir))->files() as $file) {
+            $seen[$file->name] = file_get_contents($file->path);
+        }
+        self::assertSame(['Příjemka.pdf' => 'CP852', 'Příloha č. 1.pdf' => 'Windows-1250', 'Smlouva č. 2.pdf' => 'UTF-8'], $seen);
+    }
+
     public function testManifestYieldsCopiesAndKeepsStagedOriginals(): void
     {
         file_put_contents($this->dir . '/p1', '%PDF-1.4 syntetický sken B');

@@ -29,6 +29,21 @@ final class PdfTotalExtractorTest extends TestCase
 
     // ── parseMoney ──────────────────────────────────────────────────────
 
+    public function testCurrencyAmountsInPdfText(): void
+    {
+        foreach ([
+            '1 234 567,89 Kč' => 1234567.89,
+            "1\u{00A0}234,50 EUR" => 1234.5,
+            '-2.000.000,00 CZK' => 2000000.0,
+            '12345.00 USD' => 12345.0,
+            '1 234.00 €' => 1234.0,
+            'Doklad 123456 250 000,00 Kč' => 250000.0,
+        ] as $text => $expected) {
+            self::assertSame($expected, $this->extractor->totalFromText($text), $text);
+        }
+        self::assertNull($this->extractor->totalFromText('1 234 567,89'));
+    }
+
     public function testParseMoney_czechFormatWithSpace(): void
     {
         $this->assertSame(1502.00, $this->invokeParseMoney('1 502,00'));

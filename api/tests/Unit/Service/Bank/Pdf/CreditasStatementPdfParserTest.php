@@ -62,6 +62,12 @@ final class CreditasStatementPdfParserTest extends TestCase
         TXT;
     }
 
+    public function testBalanceWithoutDigitsIsNotZero(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->parser()->parseHeaderFromText($this->header(' ,00', '0,00', '0,00', '0,00'));
+    }
+
     public function testParsesHeader(): void
     {
         $text = $this->header('10 000,00', '15 000,00', '10 000,00', '-5 000,00');
