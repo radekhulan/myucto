@@ -361,7 +361,7 @@ final class MoneyS3BatchImportTest extends TestCase
     {
         [$targetId, $r] = $this->fiscalFilings(self::LIVE);
 
-        self::assertSame([[2025, 'failed'], [2024, 'created'], [2025, 'created']],
+        self::assertSame([[2024, 'created'], [2025, 'created']],
             array_map(static fn (array $f): array => [$f['year'], $f['status']], $r['summary']['filings']));
         foreach ([2024 => '2025-07-31', 2025 => '2026-07-31'] as $year => $end) {
             self::assertSame($end, $this->container->get(TaxReturnRepository::class)->find($targetId, $year, 'po')['inputs']['filed_source']['period_to']);
@@ -377,6 +377,25 @@ final class MoneyS3BatchImportTest extends TestCase
             [$targetId, $r] = $this->fiscalFilings(self::DRY);
             self::assertArrayNotHasKey('filings', $r['summary']);
             self::assertSame(0, $this->rows('income_tax_returns', $targetId));
+        } finally {
+            $this->db->pdo()->exec("DELETE FROM supplier WHERE TRIM(LEADING '0' FROM ic) = '" . self::ICO_A . "'");
+        }
+    }
+
+    /** Rok s finálním přiznáním zkouška nenabídne k převzetí a řekne proč, stejně jako ostrý převod. */
+    #[Group('fulltext-transactions')]
+    public function testDryRunReportsFinalReturn(): void
+    {
+        try {
+            $targetId = $this->existingSupplier(self::ICO_A);
+            $this->db->pdo()->exec("INSERT INTO income_tax_returns (supplier_id, year, taxpayer_type, status, inputs) VALUES ({$targetId}, 2024, 'po', 'final', '{}')");
+            $xml = $this->filedXml(2024, self::ICO_A);
+            $r = $this->runBatch(['alfa.lz'], $this->options(self::DRY, ['existing' => MoneyS3BatchOptions::EXISTING_UPDATE]), null,
+                [['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => 'final.xml']])[0];
+
+            self::assertTrue($r['summary']['converted'], json_encode($r, JSON_UNESCAPED_UNICODE) ?: '');
+            self::assertSame([], $r['summary']['filings_available']);
+            self::assertStringContainsString('Přiznání DPPO 2024 se nepřevzalo: Přiznání za tento rok je finální', implode(' ', $r['summary']['notices']));
         } finally {
             $this->db->pdo()->exec("DELETE FROM supplier WHERE TRIM(LEADING '0' FROM ic) = '" . self::ICO_A . "'");
         }

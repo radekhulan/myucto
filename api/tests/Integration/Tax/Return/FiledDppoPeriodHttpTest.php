@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Integration\Tax\Return;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
@@ -159,6 +160,53 @@ final class FiledDppoPeriodHttpTest extends TestCase
         }
     }
 
+    public function testNoticeFollowsTheUserLanguage(): void
+    {
+        $xml = $this->filedXml(2024, '2024-03-15', '2024-12-31');
+        $this->db->pdo()->exec("UPDATE accounting_periods SET starts_on = '2024-01-01' WHERE id = {$this->periodId}");
+        $locale = Locale::current();
+        Locale::set('en');
+        try {
+            foreach (['reconcile' => 'warnings', 'filed-import/preview' => 'notices'] as $action => $key) {
+                self::assertStringContainsString('The filed return starts on a different day', implode(' ', $this->upload(2024, $action, $xml)[1][$key]), $action);
+            }
+        } finally {
+            Locale::set($locale);
+        }
+    }
+
+    /** Úvodní nula IČO z podání jiné firmy nedělá: rozhoduje období. */
+    public function testLeadingZeroOfCompanyIdIsNotAnotherCompany(): void
+    {
+        $xml = str_replace('"12345679"', '"1234567"', $this->filedXml(2024, '2024-01-01', '2024-12-31'));
+        $this->db->pdo()->exec("UPDATE supplier SET ic = '01234567' WHERE id = {$this->supplierId}");
+        $this->db->pdo()->exec("UPDATE accounting_periods SET ends_on = '2024-11-30' WHERE id = {$this->periodId}");
+        foreach (['reconcile', 'filed-import/preview', 'filed-import'] as $action) {
+            self::assertSame('filed_period_differs', $this->upload(2024, $action, $xml)[1]['error']['code'] ?? null, $action);
+        }
+    }
+
+    /** Odmítnuté opravné přiznání: starší řádné už neplatí, proto se místo něj nepřevezme. Podání za jiné období se nezamlčí. */
+    public function testOlderFilingIsNotTakenOverInsteadOfRefusedNewerOne(): void
+    {
+        $regular = $this->filedXml(2024, '2024-01-01', '2024-12-31');
+        $corrected = str_replace(['dapdpp_forma="B"', '01.01.2024'], ['dapdpp_forma="O"', '10.11.2023'], $regular);
+        $overlapping = str_replace(['01.01.2024', '31.12.2024'], ['01.07.2024', '30.06.2025'], $regular);
+        $entry = static fn (string $xml, string $file): array => ['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => $file];
+        $names = static fn (array $failed): array => array_map(static fn (array $f): string => $f['entry']['file'], $failed);
+        $importer = $this->container->get(FiledDppoImporter::class);
+
+        [$byYear, $failed] = $importer->latestPerYear($this->supplierId, [$entry($regular, 'radne.xml'), $entry($corrected, 'opravne.xml')], '12345679');
+        self::assertSame([], $byYear);
+        self::assertSame(['opravne.xml', 'radne.xml'], $names($failed));
+        self::assertStringContainsString('pozdější podání', $failed[1]['reason']);
+
+        $valid = str_replace('dapdpp_forma="B"', 'dapdpp_forma="O"', $regular);
+        [$byYear, $failed] = $importer->latestPerYear($this->supplierId, [$entry($valid, 'platne.xml'), $entry($overlapping, 'jine-obdobi.xml')], '12345679');
+        self::assertSame([2024], array_keys($byYear));
+        self::assertSame(['jine-obdobi.xml'], $names($failed));
+    }
+
     /** Podání zasahuje do dvou období: rok není jednoznačný, ani když jedno z nich končí stejným dnem. */
     public function testReturnAcrossTwoPeriodsIsRefusedWithAllRanges(): void
     {
@@ -242,7 +290,7 @@ final class FiledDppoPeriodHttpTest extends TestCase
         $this->db->pdo()->exec("UPDATE accounting_periods SET starts_on = '2025-07-01', ends_on = '2026-06-30' WHERE id = {$this->periodId}");
         [$code, $answer] = $this->upload(2025, 'reconcile', $xml);
         self::assertSame(200, $code, 'Porovnat cizí podání se stejným obdobím jde dál, s upozorněním.');
-        self::assertStringContainsString('patří IČO 12345679', implode(' ', $answer['warnings']));
+        self::assertStringContainsString('IČO aktuální firmy: 12345679 ', implode(' ', $answer['warnings']));
     }
 
     /** Přechod na kalendářní rok: dvě období končí v roce 2025, hromadné převzetí nesmí žádné vynechat. */

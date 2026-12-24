@@ -139,6 +139,7 @@ final class ErrorCatalog
         'Přiznání 504 nepřijímá ruční úpravy základu z přiznání podle vyhlášky 500. Úprava musí vycházet z posouzeného zdrojového řádku.' => 'A Decree 504 return does not accept manual tax base adjustments carried over from a Decree 500 return. An adjustment must be based on an assessed source line.',
         'Některé uložené údaje přiznání už neplatí, porovnání proto počítá bez nich: ' => 'Some saved return data is no longer valid, so the comparison leaves it out: ',
         'Přílohu daňových ztrát nejde sestavit, porovnání proto uložený odečet použilo bez ní: ' => 'The tax loss appendix cannot be compiled, so the comparison uses the saved deduction without it: ',
+        \MyInvoice\Service\Tax\Return\DppoReconciliationService::OTHER_COMPANY => 'The uploaded return belongs to another company, check that you uploaded the right file. Company ID in the return / current company ID: ',
         \MyInvoice\Service\Tax\Return\FiledDppoPeriod::MISSING => 'The filed return has no start or end of the tax period, or the date is not valid (zdobd_od, zdobd_do). The year of the return cannot be determined.',
         \MyInvoice\Service\Tax\Return\FiledDppoPeriod::REVERSED => 'The tax period in the filed return ends before it starts (zdobd_od, zdobd_do).',
         \MyInvoice\Service\Tax\Return\FiledDppoPeriod::DIFFERS => 'The tax period of the filed return does not match the accounting period in the app. Check the file and the accounting period dates. Filed return / accounting period: ',

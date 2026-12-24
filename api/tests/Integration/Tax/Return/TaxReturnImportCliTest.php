@@ -47,14 +47,12 @@ final class TaxReturnImportCliTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach (glob($this->dir . '/*') ?: [] as $file) {
-            unlink($file);
-        }
         if ($this->dir !== '') {
+            array_map('unlink', glob($this->dir . '/*') ?: []);
             rmdir($this->dir);
         }
         if ($this->supplierId > 0) {
-            foreach (['accounting_periods', 'chart_of_accounts', 'supplier'] as $table) {
+            foreach (['income_tax_returns', 'accounting_periods', 'chart_of_accounts', 'supplier'] as $table) {
                 $this->db->pdo()->exec("DELETE FROM {$table} WHERE " . ($table === 'supplier' ? 'id' : 'supplier_id') . " = {$this->supplierId}");
             }
         }
@@ -62,7 +60,7 @@ final class TaxReturnImportCliTest extends TestCase
 
     public function testFilingsAreSortedByAccountingPeriodAndRefusedOneIsReported(): void
     {
-        $report = $this->report();
+        $report = $this->report('--dry-run');
 
         self::assertSame([[2024, 'a-hospodarsky.xml'], [2025, 'b-zkracene.xml']],
             array_map(static fn (array $y): array => [$y['year'], basename($y['file'])], $report['years']));
@@ -72,24 +70,63 @@ final class TaxReturnImportCliTest extends TestCase
 
     public function testYearOptionMeansTheYearOfTheAccountingPeriod(): void
     {
-        self::assertSame([2024], array_column($this->report('--year=2024')['years'], 'year'));
+        self::assertSame([2024], array_column($this->report('--dry-run', '--year=2024')['years'], 'year'));
     }
 
-    /** @return array<string,mixed> */
+    /** Rok s finálním přiznáním se přeskočí a další rok se převezme. */
+    public function testRefusedYearDoesNotStopTheNextOne(): void
+    {
+        self::assertSame(['created', 'created'], array_column($this->report('--no-losses')['years'], 'status'));
+        $this->db->pdo()->exec("UPDATE income_tax_returns SET status = 'final' WHERE supplier_id = {$this->supplierId} AND year = 2024");
+        $this->db->pdo()->exec("DELETE FROM income_tax_returns WHERE supplier_id = {$this->supplierId} AND year = 2025");
+
+        $report = $this->report('--no-losses');
+
+        self::assertSame([[2025, 'created']], array_map(static fn (array $y): array => [$y['year'], $y['status']], $report['years']));
+        self::assertStringContainsString('je finální', implode(' ', array_column($report['skipped'], 'reason')));
+    }
+
+    /** Textový výstup: upozornění na jiný začátek i důvod, proč není co převzít. */
+    public function testPlainOutputShowsNoticeAndReasons(): void
+    {
+        $this->db->pdo()->exec("DELETE FROM accounting_periods WHERE supplier_id = {$this->supplierId} AND fiscal_year = 2024");
+        $this->db->pdo()->exec("UPDATE accounting_periods SET starts_on = '2025-01-01' WHERE supplier_id = {$this->supplierId}");
+        unlink($this->dir . '/a-hospodarsky.xml');
+        unlink($this->dir . '/c-odmitnute.xml');
+        [$code, $out] = $this->runScript('--dry-run');
+        self::assertSame(0, $code, $out);
+        self::assertStringContainsString('1. 7. 2025 – 31. 12. 2025 / 1. 1. 2025 – 31. 12. 2025', $out);
+
+        $this->db->pdo()->exec("UPDATE accounting_periods SET ends_on = '2025-11-30' WHERE supplier_id = {$this->supplierId}");
+        [$code, $out] = $this->runScript('--dry-run');
+        self::assertSame(2, $code, $out);
+        self::assertStringContainsString('b-zkracene.xml: ', $out);
+        self::assertStringContainsString('1. 7. 2025 – 31. 12. 2025 / 1. 1. 2025 – 30. 11. 2025', $out);
+    }
+
+    /** @return array<string,mixed> výstup --json; odmítnuté podání c-odmitnute.xml dává kód 2 */
     private function report(string ...$options): array
+    {
+        [$code, $out] = $this->runScript('--json', ...$options);
+        self::assertSame(2, $code, $out);
+
+        return json_decode($out, true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    /** @return array{0:int,1:string} návratový kód a výstup */
+    private function runScript(string ...$options): array
     {
         $root = dirname(__DIR__, 5);
         $dbName = (string) $this->db->pdo()->query('SELECT DATABASE()')->fetchColumn();
         self::assertStringContainsString('_test', $dbName, 'Podproces nesmí sáhnout na pracovní databázi.');
-        $process = proc_open([PHP_BINARY, $root . '/api/bin/tax-return-import.php', '--supplier-id=' . $this->supplierId, '--filed=' . $this->dir, '--dry-run', '--json', ...$options],
+        $process = proc_open([PHP_BINARY, $root . '/api/bin/tax-return-import.php', '--supplier-id=' . $this->supplierId, '--filed=' . $this->dir, ...$options],
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $root, ['MYINVOICE_DB_NAME' => $dbName] + getenv(), ['bypass_shell' => true]);
         self::assertIsResource($process);
         $out = (string) stream_get_contents($pipes[1]);
-        $error = (string) stream_get_contents($pipes[2]);
+        $out .= (string) stream_get_contents($pipes[2]);
         array_map('fclose', $pipes);
-        self::assertSame(0, proc_close($process), $out . $error);
 
-        return json_decode($out, true, 512, JSON_THROW_ON_ERROR);
+        return [proc_close($process), $out];
     }
 
     private function file(string $name, string $from, string $to): void

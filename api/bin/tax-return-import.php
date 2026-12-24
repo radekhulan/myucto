@@ -15,7 +15,8 @@ declare(strict_types=1);
  * v jednom roce navázala na její uplatnění v dalších letech.
  *
  * Rok podání (i --year) je označení účetního období firmy se stejnými daty. Podání, jehož
- * období se s účetním obdobím neshoduje, skript přeskočí a vypíše s důvodem, ostatní převezme.
+ * období se s účetním obdobím neshoduje, skript přeskočí a vypíše s důvodem, ostatní převezme. Stejně
+ * přeskočí rok, který převzít nejde (např. finální přiznání), a skončí kódem 2.
  *
  * Volby:
  *   --replace-draft    přepíše vstupy existujícího rozpracovaného přiznání (jen vstupy,
@@ -26,7 +27,7 @@ declare(strict_types=1);
  *   --json             výstup jako JSON
  * Firmu lze místo IČO určit přes --supplier-id=<id>.
  *
- * Návratové kódy: 0 = hotovo, 1 = chyba běhu, 2 = chybné použití nebo neplatná data.
+ * Návratové kódy: 0 = hotovo, 1 = chyba běhu, 2 = chybné použití, neplatná data nebo odmítnuté podání.
  */
 
 require __DIR__ . '/../vendor/autoload.php';
@@ -153,6 +154,7 @@ foreach (triFiles($filed) as $file) {
 foreach ($failed as $f) {
     $skipped[] = ['file' => $f['entry']['file'], 'reason' => $f['reason']];
 }
+$refused = $failed !== [];
 if ($yearArg !== null) {
     $byYear = array_intersect_key($byYear, [(int) $yearArg => true]);
 }
@@ -170,9 +172,16 @@ try {
         }
     }
     foreach ($byYear as $year => $entry) {
-        $result = $dryRun
-            ? $importer->preview($supplierId, $entry['xml'], $year)
-            : $importer->apply($supplierId, $entry['xml'], null, $year, 'radne', 1, $replaceDraft, $registerLosses);
+        try {
+            $result = $dryRun
+                ? $importer->preview($supplierId, $entry['xml'], $year)
+                : $importer->apply($supplierId, $entry['xml'], null, $year, 'radne', 1, $replaceDraft, $registerLosses);
+        } catch (TaxReturnException $e) {
+            // Odmítnuté podání nezastaví převzetí ostatních let.
+            $report['skipped'][] = ['file' => $entry['file'], 'reason' => $e->getMessage()];
+            $refused = true;
+            continue;
+        }
         $mismatches = [];
         foreach ($result['diff']['rows'] as $row) {
             if (!$row['match']) {
@@ -197,7 +206,7 @@ try {
 
 if ($json) {
     echo json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), "\n";
-    exit(0);
+    exit($refused ? 2 : 0);
 }
 printf("%sPřevzetí podaného DPPO — %s (#%d)\n", $dryRun ? '[náhled] ' : '', $report['company'], $supplierId);
 foreach ($report['opening_losses'] as $l) {
@@ -215,7 +224,7 @@ foreach ($report['years'] as $y) {
         echo '  - ', $n, "\n";
     }
 }
-foreach ($skipped as $s) {
+foreach ($report['skipped'] as $s) {
     printf("\nPřeskočeno %s: %s\n", $s['file'], $s['reason']);
 }
-exit(0);
+exit($refused ? 2 : 0);

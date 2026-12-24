@@ -14,6 +14,7 @@ use MyInvoice\Service\Tax\Return\DppoDeductionAppendix;
 use MyInvoice\Service\Tax\Return\DppoEpoXmlParser;
 use MyInvoice\Service\Tax\Return\DppoForeignIncome;
 use MyInvoice\Service\Tax\Return\DppoReconciliationDiffBuilder;
+use MyInvoice\Service\Tax\Return\DppoReconciliationService;
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
 use MyInvoice\Service\Tax\Return\FiledDppoPeriod;
 use MyInvoice\Service\Tax\Return\DppoReturnDataProvider;
@@ -64,6 +65,7 @@ final class FiledDppoImporter
     /** Atributy mimo řádky II. oddílu, které jsou jen informativní (převzetí je nepotřebuje). */
     private const INFORMATIVE_EXTRA = ['kc_ii_220', 'kc_ii320_330', 'kc_ii270_280', 'kc_ii_332'];
 
+    private const REPLACED = 'Za toto období je přiložené pozdější podání, které převzít nejde, a starší podání už neplatí. Důvod u pozdějšího podání: ';
     public const FINAL_BLOCKED = 'Přiznání za tento rok je finální. Převzít lze jen do rozpracovaného přiznání; nejdřív ho vraťte do rozpracovaného stavu.';
 
     private const FORMA_VARIANT = ['B' => 'radne', 'O' => 'opravne', 'D' => 'dodatecne', 'E' => 'dodatecne'];
@@ -118,7 +120,7 @@ final class FiledDppoImporter
         $diff = $this->diffBuilder->build((array) $result['lines'], DppoReconciliationDiffBuilder::filedLines($parsed));
         $moved = DppoReconciliationDiffBuilder::movedNegativeLinesNotice($result, $diff['rows']);
         if ($moved !== null) $notices[] = $moved;
-        if ($periodNotice !== null) $notices[] = $periodNotice;
+        if ($periodNotice !== null) $notices[] = ErrorCatalog::lookup($periodNotice, Locale::current());
         $inputMismatches = 0;
         foreach ($diff['rows'] as &$r) {
             $r['kind'] = in_array($r['line'], self::ACCOUNTING_LINES, true) ? 'accounting'
@@ -273,7 +275,8 @@ final class FiledDppoImporter
 
     /**
      * Pro hromadné převzetí: za každý rok firmy poslední podání, roky vzestupně. Podání, u kterého rok nejde určit,
-     * ostatní nezastaví a vrací se zvlášť s důvodem; vynechá se jen to, které pro stejné dny nahradilo pozdější podání.
+     * ostatní nezastaví a vrací se zvlášť s důvodem. Odmítnuté podání, které už nahradilo pozdější, se nehlásí; je-li naopak
+     * odmítnuté to pozdější, starší se místo něj nepřevezme, protože jeho údaje už neplatí.
      * Volat až ve chvíli, kdy má firma založená účetní období.
      *
      * @template T of array{filing:FiledDppoFiling}
@@ -297,16 +300,21 @@ final class FiledDppoImporter
                 $failed[] = ['entry' => $entry, 'reason' => $e->getMessage()];
             }
         }
-        $failed = array_values(array_filter($failed, static function (array $f) use ($usable): bool {
-            $old = $f['entry']['filing'];
-            foreach ($usable as ['filing' => $new]) {
-                if ($new->rank() > $old->rank() && $old->periodFrom !== null && $old->periodTo !== null
-                    && $new->periodFrom <= $old->periodTo && $new->periodTo >= $old->periodFrom) {
-                    return false;
-                }
+        // Pozdější podání téhož období: řádné, opravné a dodatečné sdílejí začátek nebo konec, jiné zdaňovací období ani jedno.
+        $replaces = static fn (FiledDppoFiling $new, FiledDppoFiling $old): bool => $new->rank() > $old->rank()
+            && (($old->periodFrom !== null && $new->periodFrom === $old->periodFrom) || ($old->periodTo !== null && $new->periodTo === $old->periodTo));
+        $refused = $failed;
+        $failed = array_values(array_filter($refused, static fn (array $f): bool =>
+            !array_any($usable, static fn (array $u): bool => $replaces($u['filing'], $f['entry']['filing']))));
+        foreach ($usable as $i => $entry) {
+            $newer = array_find($refused, static fn (array $f): bool => $replaces($f['entry']['filing'], $entry['filing']));
+            $newest = $newer !== null && !array_any($usable, static fn (array $u): bool => $replaces($u['filing'], $newer['entry']['filing']));
+            if ($newest) {
+                unset($usable[$i]);
+                $failed[] = ['entry' => $entry, 'reason' => self::REPLACED . $newer['reason']];
             }
-            return true;
-        }));
+        }
+        $usable = array_values($usable);
         $byYear = FiledDppoFiling::latestPerYear($usable, null, $tieBreak, static fn (FiledDppoFiling $filing): int => $resolved[spl_object_id($filing)][0]);
         $notices = array_filter(array_map(static fn (array $entry): ?string => $resolved[spl_object_id($entry['filing'])][1], $byYear));
 
@@ -520,9 +528,7 @@ final class FiledDppoImporter
         $filedIc = trim((string) ($parsed['supplier']['ic'] ?? ''));
         $ic = trim((string) $ic);
         if ($filedIc !== '' && $ic !== '' && ltrim($filedIc, '0') !== ltrim($ic, '0')) {
-            throw new TaxReturnException('filed_other_company', sprintf(
-                'Nahrané přiznání patří IČO %s, aktuální firma má IČO %s. Převzít lze jen přiznání této firmy.', $filedIc, $ic
-            ), 422);
+            throw new TaxReturnException('filed_other_company', DppoReconciliationService::OTHER_COMPANY . $filedIc . ' / ' . $ic, 422);
         }
     }
 

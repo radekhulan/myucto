@@ -982,7 +982,9 @@ php api/bin/tax-return-import.php --ico=<IČO> --filed=<soubor nebo adresář s 
 ```
 
 který z adresáře vybere za každý rok poslední podání firmy (dodatečné má přednost před
-opravným a řádným) a roky zpracuje vzestupně. Volba `--replace-draft` přepíše existující
+opravným a řádným) a roky zpracuje vzestupně. Podání, jehož období nesouhlasí s účetním
+obdobím, a rok s finálním přiznáním přeskočí, vypíše důvod a pokračuje dalším rokem. Nejde-li převzít pozdější
+podání, nepřevezme místo něj ani starší za totéž období. Volba `--replace-draft` přepíše existující
 rozpracovaná přiznání, `--loss=RRRR:ČÁSTKA` doplní ztrátu roku, za který podání není,
 a `--dry-run` jen vypíše náhled. Jednotlivou ztrátu bez podání lze zaevidovat i v aplikaci
 tlačítkem **Zaevidovat ztrátu** v přehledu daňových ztrát.
