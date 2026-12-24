@@ -134,8 +134,11 @@ Počáteční zásoby naskladníte podle [§ 37.4.3](#3743-pocatecni-stav-zasob)
 
 1. Otevřete `Sklad → Příjemky a výdejky` a klikněte na **Nová příjemka**.
 2. Zvolte **sklad**, **datum dokladu** a vyplňte **popis** (povinný, je to obsah
-   účetního případu). **Partner** je volný text.
-3. Přidejte řádky: skladovou kartu, **množství** a **jednotkovou cenu**. Se čtečkou
+   účetního případu). Pole **Dodavatel** napovídá firmy z adresáře, můžete do něj ale
+   napsat libovolný název.
+3. Přidejte řádky: skladovou kartu, **množství** a **jednotkovou cenu**, tedy nákupní cenu
+   bez DPH. Cenu vždy zadáváte sami, pole zůstává po výběru karty prázdné. Na řádky bez ceny
+   se myúčto před zaúčtováním zeptá, protože se naskladní v nulové hodnotě. Se čtečkou
    čárových kódů stačí načítat EAN do pole nad hlavičkou, viz
    [§ 37.12.4.3](#371243-editor-dokladu).
 4. Je-li k příjmu vedlejší náklad (doprava, clo, provize), přidejte ho jako

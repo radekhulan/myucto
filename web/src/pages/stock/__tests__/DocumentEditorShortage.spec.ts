@@ -17,6 +17,7 @@ vi.mock('@/api/stock', async importOriginal => ({
     get: (target, key: string) => (key in target ? target[key] : vi.fn().mockResolvedValue([])),
   }),
 }))
+vi.mock('@/api/codebooks', () => ({ codebooksApi: { units: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true, canWrite: () => true }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: null }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => m.toast }))

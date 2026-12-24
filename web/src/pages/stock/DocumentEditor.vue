@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import LandedCostSourcePicker from '@/components/stock/LandedCostSourcePicker.vue'
 import StockDatedCostBreakdown from '@/components/stock/StockDatedCostBreakdown.vue'
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, useId, watch } from 'vue'
 import DimensionFields from '@/components/dimensions/DimensionFields.vue'
 import type { DimensionMap } from '@/api/dimensions'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
@@ -11,9 +11,11 @@ import {
   type StockItemSearchResult, type LandedCostAllocation, type StockTrackingMode, type StockReceiptLandedCost,
   type TrackingAllocationInput, type WarehouseLocation, type StockCorrectionImpact,
 } from '@/api/stock'
+import { clientsApi } from '@/api/clients'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { useToast } from '@/composables/useToast'
+import { confirmDialog } from '@/composables/useConfirmDialog'
 import { useDemoMode } from '@/composables/useDemoMode'
 import { formatDate, formatMoney, formatUnitPrice, statusBadgeClass, statusLabel } from '@/composables/useFormat'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
@@ -212,6 +214,25 @@ async function loadRefData() {
   try { units.value = await codebooksApi.units() } catch { units.value = [] }
 }
 
+// Partner je volný text, adresář jen napovídá.
+const partnerListId = useId()
+const partnerOptions = ref<string[]>([])
+let partnerVersion = 0
+async function suggestPartners(q: string) {
+  const version = ++partnerVersion
+  try {
+    const query = q.trim()
+    const res = await clientsApi.list({ q: query || undefined, role: query ? 'all' : isReceipt.value ? 'vendors' : 'customers', archived: false, per_page: 20 })
+    if (version === partnerVersion) partnerOptions.value = [...new Set(res.data.map(client => client.company_name))]
+  } catch { /* bez práva na adresář zůstane volný text */ }
+}
+let partnerTimer: ReturnType<typeof setTimeout> | undefined
+function onPartnerInput() {
+  clearTimeout(partnerTimer)
+  partnerTimer = setTimeout(() => { void suggestPartners(form.partner_name) }, 250)
+}
+onUnmounted(() => clearTimeout(partnerTimer))
+
 async function onSearch(rowIndex: number, q: string) {
   rowLoading[rowIndex] = true
   try {
@@ -220,7 +241,8 @@ async function onSearch(rowIndex: number, q: string) {
     rowOptions[rowIndex] = res.map(r => ({
       value: r.id,
       label: `${r.sku} - ${r.name}`,
-      secondary: r.sale_price_without_vat != null ? `${r.unit} · ${formatUnitPrice(Number(r.sale_price_without_vat))}` : r.unit,
+      // U příjemky by prodejní cena v nabídce svádět mohla k záměně za nákupní.
+      secondary: !isReceipt.value && r.sale_price_without_vat != null ? `${r.unit} · ${formatUnitPrice(Number(r.sale_price_without_vat))}` : r.unit,
     }))
   } catch { rowOptions[rowIndex] = [] } finally { rowLoading[rowIndex] = false }
 }
@@ -247,9 +269,6 @@ function onSelect(rowIndex: number, itemId: number | null) {
     row.tracking_mode = si.tracking_mode ?? 'none'
     row.tracking_allocations = []
     void loadTrackingUnits(row, itemId)
-    if (isReceipt.value && !row.unit_cost && si.sale_price_without_vat != null) {
-      row.unit_cost = si.sale_price_without_vat
-    }
   }
   refreshAvailability()
 }
@@ -774,6 +793,13 @@ async function post() {
       return
     }
   }
+  // Prázdná nákupní cena se ukládá jako nula: zboží by leželo na skladě v nulové hodnotě.
+  const unpriced = isReceipt.value ? lines.value.filter(l => l.stock_item_id != null && Number(l.qty) > 0 && !(Number(l.unit_cost) > 0)) : []
+  if (unpriced.length && !await confirmDialog({
+    title: t('stock.documents.zero_cost_title'),
+    message: t('stock.documents.zero_cost_message', { items: unpriced.map(l => l.option?.label ?? `#${l.stock_item_id}`).join(', ') }),
+    confirmLabel: t('stock.documents.post'),
+  })) return
   posting.value = true
   try {
     const id = await saveDocument()
@@ -1034,8 +1060,12 @@ async function prepareForm() {
             <input v-model="form.description" type="text" :disabled="readOnly" class="w-full h-10 px-3 border border-neutral-300 rounded-md disabled:bg-neutral-50 text-sm" />
           </div>
           <div>
-            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('stock.documents.field_partner') }}</label>
-            <input v-model="form.partner_name" type="text" :disabled="readOnly" class="w-full h-10 px-3 border border-neutral-300 rounded-md disabled:bg-neutral-50 text-sm" />
+            <label :for="`${partnerListId}-input`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t(isReceipt ? 'stock.documents.field_partner_receipt' : isTransfer ? 'stock.documents.field_partner' : 'stock.documents.field_partner_issue') }}</label>
+            <input :id="`${partnerListId}-input`" v-model="form.partner_name" type="text" :list="partnerListId" autocomplete="off" :disabled="readOnly"
+              @focus="suggestPartners(form.partner_name)" @input="onPartnerInput" class="w-full h-10 px-3 border border-neutral-300 rounded-md disabled:bg-neutral-50 text-sm" />
+            <datalist :id="partnerListId">
+              <option v-for="name in partnerOptions" :key="name" :value="name" />
+            </datalist>
           </div>
         </div>
         <p class="hidden sm:block text-xs text-neutral-400">{{ t('stock.documents.number_preview_generic') }}</p>
