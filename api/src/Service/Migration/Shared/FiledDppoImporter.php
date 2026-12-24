@@ -65,6 +65,8 @@ final class FiledDppoImporter
     /** Atributy mimo řádky II. oddílu, které jsou jen informativní (převzetí je nepotřebuje). */
     private const INFORMATIVE_EXTRA = ['kc_ii_220', 'kc_ii320_330', 'kc_ii270_280', 'kc_ii_332'];
 
+    /** Převzetí před určením roku podle účetního období zapsalo hospodářský rok pod rok jeho konce. */
+    public const ALREADY_TAKEN = 'Stejné podání už je převzaté i do jiného roku. Opravte vstupy a daňovou ztrátu toho roku, jinak se ztráta uplatní dvakrát. Rok: ';
     private const REPLACED = 'Pozdější přiložené podání má stejný začátek nebo konec období a převzít nejde, toto starší proto nemusí platit. Důvod u pozdějšího podání: ';
     public const FINAL_BLOCKED = 'Přiznání za tento rok je finální. Převzít lze jen do rozpracovaného přiznání; nejdřív ho vraťte do rozpracovaného stavu.';
 
@@ -120,6 +122,11 @@ final class FiledDppoImporter
         $diff = $this->diffBuilder->build((array) $result['lines'], DppoReconciliationDiffBuilder::filedLines($parsed));
         $moved = DppoReconciliationDiffBuilder::movedNegativeLinesNotice($result, $diff['rows']);
         if ($moved !== null) $notices[] = $moved;
+        $q = $this->db->pdo()->prepare("SELECT DISTINCT year FROM income_tax_returns WHERE supplier_id = ? AND taxpayer_type = 'po' AND year <> ?
+            AND JSON_VALUE(inputs, '$.filed_source.file_sha1') = ? ORDER BY year");
+        $q->execute([$supplierId, $filedYear, sha1($xml)]);
+        $taken = $q->fetchAll(\PDO::FETCH_COLUMN);
+        if ($taken !== []) $notices[] = ErrorCatalog::lookup(self::ALREADY_TAKEN . implode(', ', $taken), Locale::current());
         if ($periodNotice !== null) $notices[] = ErrorCatalog::lookup($periodNotice, Locale::current());
         $inputMismatches = 0;
         foreach ($diff['rows'] as &$r) {
@@ -275,9 +282,8 @@ final class FiledDppoImporter
     }
 
     /**
-     * Pro hromadné převzetí: za každé zdaňovací období firmy rozhoduje poslední podání, roky vzestupně. Podání, které
-     * převzít nejde, ostatní nezastaví a vrací se s důvodem; starší podání za totéž období se místo něj nepřevezme,
-     * protože jeho údaje už neplatí. Volat až ve chvíli, kdy má firma založená účetní období.
+     * Pro hromadné převzetí: za každý rok firmy poslední podání, roky vzestupně. Podání, jehož období nejde určit, se vždy
+     * vrací s důvodem a ostatní roky nezastaví. Volat až ve chvíli, kdy má firma založená účetní období.
      *
      * @template T of array{filing:FiledDppoFiling}
      * @param list<T> $entries
@@ -287,41 +293,39 @@ final class FiledDppoImporter
     public function latestPerYear(int $supplierId, array $entries, string $ic, ?callable $tieBreak = null): array
     {
         $key = static fn (array $e): array => [...$e['filing']->rank(), $tieBreak !== null ? $tieBreak($e) : ''];
+        // Dvě řádná podání se nenahrazují, jméno souboru rozhoduje jen mezi opravnými nebo dodatečnými.
+        $newer = static fn (array $a, array $b): bool => $a['filing']->forma === 'B' ? $a['filing']->rank() > $b['filing']->rank() : $key($a) > $key($b);
         $entries = array_filter($entries, static fn (array $e): bool => $e['filing']->belongsTo($ic));
         usort($entries, static fn (array $a, array $b): int => $key($b) <=> $key($a));
 
         $period = new FiledDppoPeriod(new AccountingPeriodRepository($this->db));
         $byYear = $failed = $notices = [];
-        /** @var list<array{0:FiledDppoFiling,1:?string}> $newer novější podání a důvod, proč jejich období převzít nejde */
-        $newer = [];
         foreach ($entries as $entry) {
-            $filing = $entry['filing'];
-            // Řádné, opravné a dodatečné podání sdílejí začátek nebo konec, dvě různá zdaňovací období ani jedno.
-            $replacedBy = array_find($newer, static fn (array $n): bool => ($filing->periodFrom !== null && $filing->periodFrom === $n[0]->periodFrom)
-                || ($filing->periodTo !== null && $filing->periodTo === $n[0]->periodTo));
-            $reason = $replacedBy[1] ?? null;
-            if ($replacedBy === null) {
-                try {
-                    [$year, $notice] = $period->resolve($supplierId, $filing->periodFrom, $filing->periodTo);
+            try {
+                [$year, $notice] = $period->resolve($supplierId, $entry['filing']->periodFrom, $entry['filing']->periodTo);
+                if (!isset($byYear[$year])) {
                     $byYear[$year] = $entry;
-                    if ($notice !== null) {
-                        $notices[$year] = $notice;
-                    }
-                } catch (TaxReturnException $e) {
-                    $reason = $e->getMessage();
-                    $failed[] = ['entry' => $entry, 'reason' => $reason];
+                    $notices[$year] = $notice;
                 }
-            } elseif ($reason !== null) {
-                $failed[] = ['entry' => $entry, 'reason' => self::REPLACED . $reason];
+            } catch (TaxReturnException $e) {
+                $failed[] = ['entry' => $entry, 'reason' => $e->getMessage()];
             }
-            // Podání nahrazené novějším už samo nic nenahrazuje, jinak by překlep v něm vyřadil i jiné období.
-            if ($replacedBy === null) {
-                $newer[] = [$filing, $reason];
+        }
+        // Odmítnuté podání mohlo vybrané přiznání nahradit: opravné i dodatečné sdílí začátek nebo konec období, druhé datum
+        // může být překlep. Rok se pak nepřevezme vůbec, údaje staršího podání už nemusí platit.
+        foreach ($failed as $refused) {
+            foreach ($byYear as $year => $entry) {
+                $mine = $entry['filing'];
+                $theirs = $refused['entry']['filing'];
+                if ($newer($refused['entry'], $entry) && (($mine->periodFrom === $theirs->periodFrom) || ($mine->periodTo === $theirs->periodTo))) {
+                    $failed[] = ['entry' => $entry, 'reason' => self::REPLACED . $refused['reason']];
+                    unset($byYear[$year], $notices[$year]);
+                }
             }
         }
         ksort($byYear);
 
-        return [$byYear, $failed, $notices];
+        return [$byYear, $failed, array_filter($notices)];
     }
 
     /**

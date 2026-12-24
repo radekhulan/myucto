@@ -984,7 +984,7 @@ php api/bin/tax-return-import.php --ico=<IČO> --filed=<soubor nebo adresář s 
 který z adresáře vybere za každý rok poslední podání firmy (dodatečné má přednost před
 opravným a řádným) a roky zpracuje vzestupně. Podání, jehož období nesouhlasí s účetním
 obdobím, a rok s finálním přiznáním přeskočí, vypíše důvod a pokračuje dalším rokem. Nejde-li převzít pozdější
-podání, nepřevezme místo něj ani starší se stejným začátkem nebo koncem období. Po odmítnutém podání nebo roce
+podání, nepřevezme místo něj ani starší přiznání se stejným začátkem nebo koncem období. Po odmítnutém podání nebo roce
 končí kódem 2, i když ostatní roky převzal. S volbou `--year=RRRR` rozhoduje o kódu jen zvolený rok. Po opravě spusťte příkaz znovu; pokud už další roky
 převzal a uplatňují ztrátu opraveného roku, přidejte `--replace-draft`, aby se uplatnění doplnilo do evidence ztrát. Volba `--replace-draft` přepíše existující
 rozpracovaná přiznání, `--loss=RRRR:ČÁSTKA` doplní ztrátu roku, za který podání není,

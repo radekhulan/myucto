@@ -383,6 +383,18 @@ final class MoneyS3BatchImportTest extends TestCase
         }
     }
 
+    /** Stejné podání převzaté dřív pod rok konce období: dávka upozorní na možnou dvojí ztrátu. */
+    public function testFiledDppoAlreadyTakenIntoAnotherYearIsReported(): void
+    {
+        $xml = $this->filedXml(2024, self::ICO_A);
+        $this->container->get(TaxReturnRepository::class)->create($this->existingSupplier(self::ICO_A), 2023, 'po', ['filed_source' => ['file_sha1' => sha1($xml)]], $this->userId);
+
+        $r = $this->runBatch(['alfa.lz'], $this->options(self::LIVE, ['existing' => MoneyS3BatchOptions::EXISTING_UPDATE]), null,
+            [['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => 'podani.xml']])[0];
+
+        self::assertStringContainsString('Přiznání DPPO 2024: Stejné podání už je převzaté', implode(' ', $r['summary']['notices']));
+    }
+
     /** Převod, který nedoběhl, přiznání nepřevezme a řekne to. */
     public function testFiledDppoIsReportedWhenConversionDoesNotFinish(): void
     {

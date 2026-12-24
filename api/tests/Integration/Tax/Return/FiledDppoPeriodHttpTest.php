@@ -187,8 +187,22 @@ final class FiledDppoPeriodHttpTest extends TestCase
         [$code, $taken] = $this->upload(2026, 'filed-import', $applied);
         self::assertSame(200, $code, json_encode($taken, JSON_UNESCAPED_UNICODE));
         self::assertEqualsWithDelta(200000.0, $taken['losses']['applied'], 0.01);
+        // Opakované převzetí s přepsáním konceptu doplní uplatnění, které v evidenci chybí.
+        $this->db->pdo()->exec("DELETE FROM tax_loss_applications WHERE supplier_id = {$this->supplierId}");
+        self::assertSame('replaced', $this->container->get(FiledDppoImporter::class)->apply($this->supplierId, $applied, $this->userId, 2026, replaceDraft: true)['status']);
         self::assertSame('final', $finalize(2026));
         self::assertSame('200000.00', $this->db->pdo()->query("SELECT SUM(amount) FROM tax_loss_applications WHERE supplier_id = {$this->supplierId}")->fetchColumn());
+    }
+
+    /** Dřívější převzetí zapsalo hospodářský rok pod rok konce: nové převzetí na dvojí ztrátu upozorní. */
+    public function testSameFilingTakenOverIntoAnotherYearIsReported(): void
+    {
+        $xml = $this->filedXml(2025, '2025-07-01', '2026-06-30');
+        $this->container->get(\MyInvoice\Repository\TaxReturnRepository::class)->create($this->supplierId, 2026, 'po',
+            ['filed_source' => ['forma' => 'B', 'period_to' => '2026-06-30', 'file_sha1' => sha1($xml)]], $this->userId);
+        foreach (['filed-import/preview', 'filed-import'] as $action) {
+            self::assertContains(FiledDppoImporter::ALREADY_TAKEN . '2026', $this->upload(2025, $action, $xml)[1]['notices'], $action);
+        }
     }
 
     public function testNoticeFollowsTheUserLanguage(): void
@@ -230,7 +244,7 @@ final class FiledDppoPeriodHttpTest extends TestCase
         [$byYear, $failed] = $importer->latestPerYear($this->supplierId, [$entry($regular, 'radne.xml'), $entry($corrected, 'opravne.xml')], '12345679');
         self::assertSame([], $byYear);
         self::assertSame(['opravne.xml', 'radne.xml'], $names($failed));
-        self::assertStringContainsString('pozdější podání', $failed[1]['reason']);
+        self::assertStringContainsString('Pozdější přiložené podání', $failed[1]['reason']);
 
         // Rozhoduje nejnovější podání období, ať jsou soubory v jakémkoli pořadí; při shodě formy jméno souboru.
         $amended = static fn (string $from, string $found): string => str_replace(['dapdpp_forma="B"', 'zdobd_od="01.01.2024"'],
@@ -239,7 +253,7 @@ final class FiledDppoPeriodHttpTest extends TestCase
         foreach ([$all, array_reverse($all), [$all[2], $all[0], $all[3], $all[1]]] as $order) {
             [$byYear, $failed] = $importer->latestPerYear($this->supplierId, $order, '12345679');
             self::assertSame([], $byYear);
-            self::assertSame(['d2.xml', 'd1.xml', 'o.xml', 'r.xml'], $names($failed));
+            self::assertSame(['d2.xml', 'o.xml', 'd1.xml'], $names($failed));
         }
         // Opravné podání s překlepem v začátku už nahradilo dodatečné, řádné za jiný rok proto vyřadit nesmí.
         $of2025 = str_replace(['01.01.2024', '31.12.2024'], ['01.01.2025', '31.12.2025'], $regular);
@@ -248,7 +262,14 @@ final class FiledDppoPeriodHttpTest extends TestCase
         foreach ([$all, array_reverse($all)] as $order) {
             [$byYear, $failed] = $importer->latestPerYear($this->supplierId, $order, '12345679');
             self::assertSame([2024 => 'r24.xml', 2025 => 'd25.xml'], array_map(static fn (array $e): string => $e['file'], $byYear));
-            self::assertSame([], $failed);
+            self::assertSame(['o25.xml'], $names($failed));
+        }
+        // Opravné mohlo nahradit řádné 2025, i když má stejný začátek jako dodatečné za rok 2024.
+        $all[0] = $entry(str_replace('dapdpp_forma="B"', 'dapdpp_forma="D" d_zjist="01.06.2026"', $regular), 'd24.xml');
+        foreach ([$all, array_reverse($all)] as $order) {
+            [$byYear, $failed] = $importer->latestPerYear($this->supplierId, $order, '12345679');
+            self::assertSame([2024 => 'd24.xml'], array_map(static fn (array $e): string => $e['file'], $byYear));
+            self::assertSame(['o25.xml', 'r25.xml'], $names($failed));
         }
         $valid = str_replace('dapdpp_forma="B"', 'dapdpp_forma="O"', $regular);
         $byName = static fn (array $e): string => $e['file'];
@@ -355,7 +376,7 @@ final class FiledDppoPeriodHttpTest extends TestCase
         $prolonged = str_replace(['01.07.2025', '31.12.2025'], ['01.02.2020', '30.06.2021'], $short);
         $foreign = str_replace('12345679', '87654321', $short);
 
-        // Podání s chybným obdobím nahrazené opravným se nehlásí.
+        // Podání s chybným obdobím se vypíše, i když ho nahradilo opravné.
         $replaced = str_replace('31.12.2025', '30.11.2025', $short);
         $corrected = preg_replace('/dapdpp_forma="B"/', 'dapdpp_forma="O"', $short, -1, $changed);
         self::assertSame(1, $changed);
@@ -364,8 +385,8 @@ final class FiledDppoPeriodHttpTest extends TestCase
             [$entry($short, 'b.xml'), $entry($fiscal, 'a.xml'), $entry($prolonged, 'c.xml'), $entry($foreign, 'd.xml'), $entry($replaced, 'e.xml'), $entry($corrected, 'f.xml')], '12345679');
 
         self::assertSame([2024 => 'a.xml', 2025 => 'f.xml'], array_map(static fn (array $e): string => $e['file'], $byYear));
-        self::assertSame(['c.xml'], array_map(static fn (array $f): string => $f['entry']['file'], $failed));
-        self::assertStringEndsWith('1. 2. 2020 – 30. 6. 2021', $failed[0]['reason']);
+        self::assertSame(['e.xml', 'c.xml'], array_map(static fn (array $f): string => $f['entry']['file'], $failed));
+        self::assertStringEndsWith('1. 2. 2020 – 30. 6. 2021', $failed[1]['reason']);
         self::assertSame([], $notices);
     }
 

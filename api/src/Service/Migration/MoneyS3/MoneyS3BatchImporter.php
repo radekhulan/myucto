@@ -211,7 +211,7 @@ final class MoneyS3BatchImporter
                     if (!$dryRun) {
                         $summary['filings'] = $taken;
                     }
-                } elseif (!$summary['converted'] && $options->takeOverFilings && !$relink && $perYear !== []) {
+                } elseif (!$summary['converted'] && $options->takeOverFilings && !$relink && array_any($filings, static fn (array $e): bool => $e['filing']->belongsTo($ico))) {
                     $notices[] = 'Přiložená přiznání DPPO se nepřevzala, protože převod firmy nedoběhl.';
                 }
                 if (!$dryRun && $summary['converted']) {
@@ -349,6 +349,11 @@ final class MoneyS3BatchImporter
                     'losses' => $r['losses'] ?? null,
                     'notices' => array_values((array) ($r['notices'] ?? [])),
                 ];
+                foreach ((array) ($r['notices'] ?? []) as $notice) {
+                    if (str_starts_with($notice, FiledDppoImporter::ALREADY_TAKEN)) {
+                        $warnings[] = "Přiznání DPPO {$year}: {$notice}";
+                    }
+                }
                 if (($r['status'] ?? '') === 'kept') {
                     $warnings[] = "Přiznání DPPO {$year}: rozpracované přiznání už existuje, převzetí ho nemění.";
                 }

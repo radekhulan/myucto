@@ -23,12 +23,12 @@ use MyInvoice\Repository\TaxReturnRepository;
  * dřív, než je odhalí kontrola/účetní. Doplňkově kontroluje IČO/DIČ a zdaňovací období
  * podaného XML proti aktuální firmě — časté selhání je omylem nahraný soubor jiné firmy/roku.
  *
- * VADA 2 (audit `private/AUDIT-*`): rok podaného XML (zdobd_do/od) proti vybranému roku na
+ * VADA 2 (audit `private/AUDIT-*`): rok podaného XML (podle účetního období se stejnými daty) proti vybranému roku na
  * obrazovce je TVRDÁ kontrola ({@see FiledDppoPeriod}) — při neshodě se vyhodí {@see TaxReturnException}
  * ('reconcile_year_mismatch', 422) PŘED výpočtem, nikdy se nespočítá ani nevykreslí nesmyslný
- * řádkový diff (2024 XML na obrazovce 2025 dřív tiše ukazovalo fiktivní rozdíly). IČO/DIČ a
- * účetní období oproti tomu zůstávají jen nezávazným varováním (`warnings`) — firma i účetní
- * období se dá legitimně lišit (např. kontrola cizí firmy), rok podání ne.
+ * řádkový diff (2024 XML na obrazovce 2025 dřív tiše ukazovalo fiktivní rozdíly). Cizí IČO
+ * a jiný začátek téhož období oproti tomu zůstávají jen varováním (`warnings`): podání cizí firmy se dá
+ * porovnat záměrně, rok podání ne.
  */
 final class DppoReconciliationService
 {
@@ -64,6 +64,9 @@ final class DppoReconciliationService
             throw $otherCompany !== null ? new TaxReturnException('filed_other_company', $otherCompany, 422, previous: $e) : $e;
         }
         if ($uploadedYear !== $year) {
+            if ($otherCompany !== null) {
+                throw new TaxReturnException('filed_other_company', $otherCompany, 422);
+            }
             throw new TaxReturnException(
                 'reconcile_year_mismatch',
                 sprintf(
