@@ -81,7 +81,7 @@ final readonly class TaxSubmissionIsdsService
         if (in_array((string) $submission['status'], ['submitted', 'accepted'], true)) {
             throw new SubmissionChannelException(
                 'already_submitted',
-                'Tento XML snapshot je označený jako podaný. Pokud ve skutečnosti podaný nebyl, stáhněte XML znovu a odešlete nový záznam.',
+                IncomeTaxSubmissionGate::alreadyMarkedMessage($formCode, 'Tento XML snapshot už je označený jako podaný.'),
                 409,
             );
         }

@@ -28,8 +28,11 @@ final class IsdsGatewaySessionRepository
         payload_sha256, correlation_reference, error_code, error_message,
         expires_at, started_at, concept_pushed_at, finished_at, row_version, created_at, updated_at';
 
-    /** Relace, ze které zpráva ještě může odejít. Alias tabulky je `g`. */
-    public const LIVE_SQL = "g.state IN ('awaiting_login','awaiting_approval') AND g.expires_at >= UTC_TIMESTAMP()";
+    /**
+     * Relace, ze které zpráva ještě může odejít. Alias tabulky je `g`. Nejistá sem patří také: vložený koncept
+     * jde v datové schránce schválit po celou dobu platnosti, i když aplikace odpověď na vložení nedostala.
+     */
+    public const LIVE_SQL = "g.state IN ('awaiting_login','awaiting_approval','uncertain') AND g.expires_at >= UTC_TIMESTAMP()";
 
     /** Zprávu už zabrala brána, její osud proto uzavírá {@see listStaleClaimed()}, ne hromadné vypršení. */
     private const CLAIMED_SQL = "EXISTS (SELECT 1 FROM submission_outbox o
@@ -146,16 +149,17 @@ final class IsdsGatewaySessionRepository
      *
      * @return list<array<string,mixed>>
      */
-    public function listStaleClaimed(): array
+    public function listStaleClaimed(int $supplierId, int $outboxId): array
     {
         $this->assertAvailable();
-        $rows = $this->db->pdo()->query(
-            'SELECT supplier_id, id FROM ' . self::TABLE . '
-              WHERE state IN (\'awaiting_login\',\'awaiting_approval\') AND expires_at < UTC_TIMESTAMP() AND ' . self::CLAIMED_SQL . '
-              ORDER BY id'
-        )->fetchAll(PDO::FETCH_ASSOC);
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT ' . self::COLUMNS . ' FROM ' . self::TABLE . '
+              WHERE supplier_id = ? AND outbox_id = ?
+                AND state IN (\'awaiting_login\',\'awaiting_approval\') AND expires_at < UTC_TIMESTAMP() AND ' . self::CLAIMED_SQL
+        );
+        $stmt->execute([$supplierId, $outboxId]);
 
-        return array_values(array_filter(array_map(fn (array $row): ?array => $this->find((int) $row['supplier_id'], (int) $row['id']), $rows)));
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /**
@@ -228,6 +232,21 @@ final class IsdsGatewaySessionRepository
                 $statusMessage !== null ? mb_substr($statusMessage, 0, 500) : null,
             ],
         );
+    }
+
+    /**
+     * Uzavře relaci, ve které ještě není koncept. Zabral-li zprávu mezitím souběžný návrat, relace patří jemu
+     * a zůstane beze změny, jinak by se jeho koncept neměl kam zapsat.
+     *
+     * @param 'failed'|'expired' $state
+     */
+    public function closeUnclaimed(int $supplierId, int $id, string $state, string $errorCode, string $errorMessage): void
+    {
+        $this->assertAvailable();
+        $this->db->pdo()->prepare(
+            'UPDATE ' . self::TABLE . ' SET state = ?, error_code = ?, error_message = ?, finished_at = UTC_TIMESTAMP(), row_version = row_version + 1
+              WHERE supplier_id = ? AND id = ? AND state = \'awaiting_login\' AND NOT ' . self::CLAIMED_SQL
+        )->execute([$state, $errorCode, mb_substr($errorMessage, 0, 500), $supplierId, $id]);
     }
 
     /**

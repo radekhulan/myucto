@@ -202,6 +202,8 @@ export interface TaxIsdsDispatch {
   not_sent_resolvable: boolean
   /** Zpráva čeká v datové schránce na schválení a jde se k ní vrátit. */
   gateway_resumable: boolean
+  /** Kdo odeslání bránou zahájil. Jen ten se ke zprávě může vrátit. */
+  gateway_user_id: number | null
   dispatch_state: TaxIsdsDispatchState
   dispatch_mode: string | null
   recipient_id: number | null

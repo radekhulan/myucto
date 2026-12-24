@@ -82,6 +82,7 @@ function dispatch(state: TaxIsdsDispatch['dispatch_state']): TaxIsdsDispatch {
     row_version: 1,
     not_sent_resolvable: false,
     gateway_resumable: false,
+    gateway_user_id: null,
     dispatch_state: state,
     dispatch_mode: null,
     recipient_id: 5,
@@ -189,9 +190,18 @@ describe('TaxSubmissions.vue — odeslání datovou schránkou', () => {
     expect(confirm().attributes('disabled')).toBeDefined()
     vm.recoveryVerified = true
     await flushPromises()
+    // Zpráva se mezitím změnila: další pokus jde s její aktuální verzí.
+    m.resolveIsdsNotSent.mockRejectedValueOnce(new Error('409'))
+    vm.recoveryDispatch = { ...item.isds_dispatch, row_version: 3 }
+    item.isds_dispatch!.row_version = 5
     await confirm().trigger('click')
     await flushPromises()
-    expect(m.resolveIsdsNotSent).toHaveBeenCalledWith(
+    expect(m.resolveIsdsNotSent).toHaveBeenLastCalledWith(item.id, expect.objectContaining({ row_version: 3 }), expect.anything(), expect.anything())
+    vm.recoveryPassword = 'heslo'
+    await flushPromises()
+    await confirm().trigger('click')
+    await flushPromises()
+    expect(m.resolveIsdsNotSent).toHaveBeenLastCalledWith(
       item.id, expect.objectContaining({ id: 77, row_version: 5 }), 'V odeslaných zprávách není.', expect.anything(),
     )
   })
@@ -210,7 +220,7 @@ describe('TaxSubmissions.vue — odeslání datovou schránkou', () => {
 
   it('zpráva čekající na schválení nabídne návrat do datové schránky místo nového odeslání', async () => {
     m.gatewayStartTax.mockReset().mockResolvedValue({ redirect_url: 'https://datovka.example.test/koncept' })
-    const item = submission({ form_code: 'dppdp9', isds_dispatch: { ...dispatch('sending'), id: 77, gateway_resumable: true } })
+    const item = submission({ form_code: 'dppdp9', isds_dispatch: { ...dispatch('sending'), id: 77, gateway_resumable: true, gateway_user_id: 1 } })
     const { wrapper, vm } = await mountWith(item)
     expect(vm.canSendIsds(item)).toBe(false)
     ;(wrapper.vm as any).toggleDetail(item)
@@ -220,6 +230,12 @@ describe('TaxSubmissions.vue — odeslání datovou schránkou', () => {
     await action.run()
     expect(m.gatewayStartTax).toHaveBeenCalledWith(77)
     expect(m.navigateFullPage).toHaveBeenCalledWith('https://datovka.example.test/koncept')
+
+    item.isds_dispatch!.gateway_user_id = 2
+    const other = (await mountWith(item)).wrapper
+    ;(other.vm as any).toggleDetail(item)
+    await flushPromises()
+    expect((other.vm as any).submissionActions.find((a: { key: string }) => a.key === 'isds_resume').show).toBe(false)
   })
 
   it.each([false, true])('klient s právem odesílání %s nenačítá interní zprávy FÚ', async canWrite => {

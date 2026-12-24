@@ -17,9 +17,11 @@ use MyInvoice\Repository\Submission\SubmissionRecipientRepository;
 use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Submission\Channel\Epo\EpoAttemptStatusReader;
 use MyInvoice\Service\Submission\Channel\Epo\EpoChannel;
+use MyInvoice\Service\Submission\Channel\Isds\Gateway\IsdsConceptMessage;
 use MyInvoice\Service\Submission\Channel\Isds\Gateway\IsdsGatewayCredential;
 use MyInvoice\Service\Submission\Channel\Isds\Gateway\IsdsGatewayDispatchService;
 use MyInvoice\Service\Submission\Channel\Isds\Gateway\IsdsGatewayRegistrationService;
+use MyInvoice\Service\Submission\Channel\Isds\Gateway\SoapIsdsGatewayClient;
 use MyInvoice\Service\Submission\Channel\Isds\IsdsChannel;
 use MyInvoice\Service\Submission\Channel\Isds\UnavailableIsdsTransport;
 use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
@@ -608,6 +610,18 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
         self::assertSame([], $this->client->pushedConcepts);
     }
 
+    /** Po zabrání zpráva zpět do fronty nejde: hláška při souběhu neradí opakovat, ale zařadit znovu. */
+    public function testLockConflictAfterTheClaimAsksForANewMessage(): void
+    {
+        $outboxId = $this->enqueueIncomeTax();
+        $started = $this->service->start($this->supplierId, $outboxId, $this->userId);
+        $this->rejectArtifactAt = 'dispatch';
+        $this->rejectArtifactWith = 'tax_return_busy';
+        $this->assertCode('isds_gateway_message_closed', fn () => $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-1'));
+        self::assertSame('failed', $this->outbox->find($this->supplierId, $outboxId)['dispatch_state']);
+        self::assertSame([], $this->client->pushedConcepts);
+    }
+
     /** Vložený koncept už mohl uživatel schválit: odkaz se nevydá, ale výsledek se dál zapíše. */
     public function testStaleReturnDoesNotOfferPushedConceptButItsApprovalIsRecorded(): void
     {
@@ -687,6 +701,7 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
     #[\PHPUnit\Framework\Attributes\TestWith(['zamítnutí', 'failed', 'rejected', 'isds_gateway_rejected_by_user'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['odmítnutí', 'failed', 'failed', 'isds_gateway_concept_rejected'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['přerušení', 'send_uncertain', 'uncertain', 'isds_gateway_concept_unavailable'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['nečitelná odpověď', 'send_uncertain', 'uncertain', 'isds_gateway_concept_malformed'])]
     public function testUnsuccessfulGatewayDispatchSettlesTheMessage(string $case, string $state, string $session, string $code): void
     {
         $outboxId = $this->enqueueIncomeTax();
@@ -698,13 +713,28 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
             $this->client->outcomeStatusCode = IsdsGatewayCredential::STATUS_REJECTED_BY_USER;
             self::assertStringContainsString('zařadit', $step('01-session-2')['message']);
         } else {
-            $this->client->conceptBehaviour = $case === 'odmítnutí' ? 'refuse' : 'timeout';
+            $this->client->conceptBehaviour = ['odmítnutí' => 'refuse', 'přerušení' => 'timeout', 'nečitelná odpověď' => 'unreadable'][$case];
             $this->assertCode($case === 'odmítnutí' ? $code : 'isds_gateway_concept_uncertain', fn () => $step('01-session-1'));
         }
         $row = $this->outbox->find($this->supplierId, $outboxId);
         self::assertSame([$state, 'gateway', $code], [$row['dispatch_state'], $row['dispatch_mode'], $row['last_error_code']]);
         self::assertSame($session, $this->sessions->find($this->supplierId, $started['session_id'])['state']);
         self::assertNull($this->outbox->claimForSending($this->supplierId, $outboxId, $this->userId, null, refuseAfterGateway: true));
+    }
+
+    /** Odmítnutí dokládá jen stavový kód. Bez něj ani z nečitelné odpovědi není jisté, že koncept nevznikl. */
+    #[\PHPUnit\Framework\Attributes\TestWith(['<r><dmStatus><dmStatusCode>1214</dmStatusCode></dmStatus></r>', 'isds_gateway_concept_rejected'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['<r/>', 'isds_gateway_concept_status_missing'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['neni XML', 'isds_gateway_concept_malformed'])]
+    public function testConceptResponseIsRejectionOnlyWithAStatusCode(string $body, string $code): void
+    {
+        $container = Bootstrap::buildContainer();
+        $registration = (new IsdsGatewayRegistrationService(new IsdsGatewayRegistrationRepository($this->db), $container->get(SecretEncryption::class)))->load('production');
+        // Do sítě nic neodejde, odpověď dodává dvojník.
+        $client = new SoapIsdsGatewayClient(httpDouble: static fn (): array => ['status' => 200, 'body' => $body]);
+        $message = new IsdsConceptMessage('abcdefg', 'Syntetická zpráva', 'TEST-F15', [['filename' => 'podani.xml', 'mime' => 'application/xml', 'bytes' => '<a/>']]);
+        $credential = $this->client->exchangeSession($registration, '01-session-soap');
+        $this->assertCode($code, static fn () => $client->setConcept($registration, $credential, $message));
     }
 
     /** Vypršelé přihlášení koncept nevloží a zpráva zůstane připravená. */
@@ -740,7 +770,7 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
         $version = (int) $this->outbox->find($this->supplierId, $outboxId)['row_version'];
         self::assertNull($this->outbox->resolveAsNotSent($this->supplierId, $outboxId, 'Syntetická poznámka.', $version), 'Živý koncept ještě může odejít.');
         $this->expireSession($started['session_id']);
-        self::assertGreaterThanOrEqual(1, $this->service->expireStaleSessions());
+        $this->assertCode('submission_not_ready', fn () => $this->service->start($this->supplierId, $outboxId, $this->userId));
         $row = $this->outbox->find($this->supplierId, $outboxId);
         self::assertSame(['send_uncertain', 'isds_gateway_expired'], [$row['dispatch_state'], $row['last_error_code']]);
         self::assertSame('uncertain', $this->sessions->find($this->supplierId, $started['session_id'])['state']);
@@ -753,6 +783,68 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
         self::assertSame('approved', $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-2')['state']);
         $row = $this->outbox->find($this->supplierId, $outboxId);
         self::assertSame(['sent', 'DM-9000', null], [$row['dispatch_state'], $row['external_message_id'], $row['last_error_code']]);
+    }
+
+    /** Koncept, jehož vložení datová schránka nepotvrdila, jde schválit až do vypršení. Do té doby zprávu uzavřít nejde. */
+    public function testOrphanedConceptHoldsTheMessageUntilItExpires(): void
+    {
+        $outboxId = $this->enqueueIncomeTax();
+        $started = $this->service->start($this->supplierId, $outboxId, $this->userId);
+        $this->client->conceptBehaviour = 'timeout';
+        $this->assertCode('isds_gateway_concept_uncertain', fn () => $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-1'));
+        $version = (int) $this->outbox->find($this->supplierId, $outboxId)['row_version'];
+        self::assertNull($this->outbox->resolveAsNotSent($this->supplierId, $outboxId, 'Syntetická poznámka.', $version));
+        self::assertTrue($this->outbox->mayStillBeSent($this->supplierId, $outboxId));
+
+        $this->db->pdo()->exec('SAVEPOINT orphaned');
+        $this->client->conceptResolved = true;
+        self::assertSame('approved', $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-2')['state']);
+        self::assertSame('DM-9000', $this->outbox->find($this->supplierId, $outboxId)['external_message_id']);
+        $this->db->pdo()->exec('ROLLBACK TO SAVEPOINT orphaned');
+
+        $this->expireSession($started['session_id']);
+        self::assertSame('failed', $this->outbox->resolveAsNotSent($this->supplierId, $outboxId, 'Syntetická poznámka.', $version)['dispatch_state']);
+    }
+
+    /** Dva návraty téže relace: druhý nesmí nejistý výsledek prvního přepsat na „neodešlo“. */
+    public function testSecondReturnCannotOverwriteAnUncertainResult(): void
+    {
+        $outboxId = $this->enqueueIncomeTax();
+        $started = $this->service->start($this->supplierId, $outboxId, $this->userId);
+        $this->client->conceptBehaviour = 'timeout';
+        $this->client->duringExchange = fn () => $this->assertCode('isds_gateway_concept_uncertain',
+            fn () => $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-1'));
+        $this->assertCode('isds_gateway_submission_moved', fn () => $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-2'));
+        self::assertSame('send_uncertain', $this->outbox->find($this->supplierId, $outboxId)['dispatch_state']);
+        self::assertSame('uncertain', $this->sessions->find($this->supplierId, $started['session_id'])['state']);
+    }
+
+    /** Dokud koncept vkládá jiný návrat, relaci nikdo nezavře jako neúspěšnou. */
+    public function testClaimedSessionCannotBeClosedAsUnclaimed(): void
+    {
+        $outboxId = $this->enqueueIncomeTax();
+        $id = $this->service->start($this->supplierId, $outboxId, $this->userId)['session_id'];
+        $this->db->pdo()->exec('SAVEPOINT unclaimed');
+        $this->sessions->closeUnclaimed($this->supplierId, $id, 'failed', 'synthetic', 'Syntetická chyba.');
+        self::assertSame('failed', $this->sessions->find($this->supplierId, $id)['state']);
+        $this->db->pdo()->exec('ROLLBACK TO SAVEPOINT unclaimed');
+        self::assertNotNull($this->outbox->claimForGatewaySending($this->supplierId, $outboxId, $this->userId));
+        $this->sessions->closeUnclaimed($this->supplierId, $id, 'failed', 'synthetic', 'Syntetická chyba.');
+        self::assertSame('awaiting_login', $this->sessions->find($this->supplierId, $id)['state']);
+    }
+
+    /** Zahájení jiného podání se vypršelé zprávy s přiznáním nedotkne, za nejistou se bere už při čtení. */
+    public function testStartingAnotherMessageLeavesTheExpiredOneAlone(): void
+    {
+        $outboxId = $this->enqueueIncomeTax();
+        $started = $this->service->start($this->supplierId, $outboxId, $this->userId);
+        $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-1');
+        $this->expireSession($started['session_id']);
+        $before = $this->outbox->find($this->supplierId, $outboxId);
+        $this->service->expireStaleSessions();
+        self::assertSame($before, $this->outbox->find($this->supplierId, $outboxId));
+        $listed = array_column($this->queue->listForSupplier($this->supplierId, 'production'), 'dispatch_state', 'id');
+        self::assertSame('send_uncertain', $listed[$outboxId]);
     }
 
     /** Neznámý výsledek schválení: zpráva je nejistá a návrat se stejným přihlášením na tom nic nezmění. */

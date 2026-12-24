@@ -15120,7 +15120,7 @@ paths:
         '401': { description: Ověření identity selhalo }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: Podání nebo jeho zpráva neexistuje }
-        '409': { description: 'Zpráva se ještě odesílá, její odeslání je doložené, nebo se mezitím změnila' }
+        '409': { description: 'Zpráva ještě může odejít, její odeslání je doložené, nebo se mezitím změnila (`isds_dispatch_not_resolvable`); přiznání právě zpracovává jiná akce (`tax_return_busy`)' }
 
   /api/v1/reports/submissions/{id}/artifacts:
     parameters:
@@ -67543,6 +67543,7 @@ components:
         row_version: { type: integer, description: Verze zprávy pro uzavření nejistého výsledku }
         not_sent_resolvable: { type: boolean, description: 'Zprávu s přiznáním k dani z příjmů lze po ověření uzavřít jako neodeslanou' }
         gateway_resumable: { type: boolean, description: Zpráva čeká v datové schránce na schválení a lze se k ní vrátit }
+        gateway_user_id: { type: [integer, "null"], format: int64, description: 'Uživatel, který odeslání bránou zahájil; vrátit se ke zprávě může jen on' }
         dispatch_state:
           type: string
           enum: [ready, sending, send_uncertain, sent, delivered, failed, cancelled]

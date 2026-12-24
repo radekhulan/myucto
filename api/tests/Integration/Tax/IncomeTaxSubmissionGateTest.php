@@ -275,15 +275,15 @@ final class IncomeTaxSubmissionGateTest extends TestCase
         $this->assertAllowed($this->finalized('po', 'dodatecne', 'B', 2));
     }
 
-    /** Odesílající vynechá jen svoji zprávu nebo relaci. Druhá zpráva téhož řádku i druhý kanál ho zastaví. */
+    /** Odesílající vynechá jen svoji zprávu. Druhá zpráva téhož řádku i druhý kanál ho zastaví. */
     public function testSenderSkipsOnlyItself(): void
     {
         $id = $this->finalized('po', 'radne', 'A');
         $row = $this->submissions->find($id, $this->supplierId);
         $gate = new IncomeTaxSubmissionGate($this->db);
-        $code = function (string $channel, ?int $message = null, ?int $session = null) use ($gate, $row): ?string {
+        $code = function (string $channel, ?int $message = null) use ($gate, $row): ?string {
             try {
-                $gate->assertStillCurrent($this->supplierId, $row, $channel, $message, $session);
+                $gate->assertStillCurrent($this->supplierId, $row, $channel, $message);
                 return null;
             } catch (TaxReturnException $e) {
                 return $e->errorCode;

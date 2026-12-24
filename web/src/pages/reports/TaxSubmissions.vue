@@ -852,7 +852,9 @@ function directSubmitDisabledReason(item: TaxSubmission): string | undefined {
       return t('reports.submissions.direct_reason_no_credential')
     }
     if (item.validation_status !== 'passed') return t('reports.submissions.direct_reason_validation')
-    return t('reports.submissions.direct_reason_already_submitted')
+    return ['dppdp9', 'dppd10', 'dpfdp5', 'dpfdp7'].includes(item.form_code)
+      ? t('reports.submissions.direct_reason_already_submitted_income_tax')
+      : t('reports.submissions.direct_reason_already_submitted')
   }
   if (hasUnresolvedDirectAttempt(item)) {
     return t('reports.submissions.direct_reason_unresolved')
@@ -1536,6 +1538,7 @@ function onRecoveryFile(event: Event) {
 async function confirmIsdsNotSent(item: TaxSubmission) {
   if (!recoveryDispatch.value) return
   directBusy.value = true
+  let failed = false
   try {
     await epoSubmissionsApi.resolveIsdsNotSent(item.id, recoveryDispatch.value, recoveryNote.value, await recoveryProof())
     toast.success(t('reports.submissions.isds.not_sent_done'))
@@ -1544,11 +1547,16 @@ async function confirmIsdsNotSent(item: TaxSubmission) {
     recoveryTotpCode.value = ''
     recoveryPasskeyToken.value = ''
   } catch (e) {
+    failed = true
     toast.error(apiErrorMessage(e))
   } finally {
     await load(false)
     directBusy.value = false
   }
+  if (!failed) return
+  // Zpráva se mohla mezitím změnit. Další pokus musí jít s její aktuální verzí.
+  if (selected.value && canResolveIsdsDispatch(selected.value)) recoveryDispatch.value = isdsDispatch(selected.value)
+  else recoveryModalOpen.value = false
 }
 
 async function confirmRecovery() {
@@ -1794,7 +1802,7 @@ const submissionActions = computed<ActionItem[]>(() => {
       icon: 'inbox',
       tier: 'primary',
       variant: 'primary',
-      show: canWrite.value && isdsDispatch(s)?.gateway_resumable === true,
+      show: canWrite.value && isdsDispatch(s)?.gateway_resumable === true && isdsDispatch(s)?.gateway_user_id === auth.user?.id,
       disabled: isdsResumeBusy.value,
       run: () => resumeIsdsApproval(s),
     },

@@ -131,7 +131,7 @@ final class ClientTaxSubmissionPermissionsTest extends TestCase
             ['POST', '/17/epo-status', true], ['POST', '/17/epo-attempts/23/confirmation', true],
             ['POST', '/17/epo-attempts/23/state-password', true],
             ['POST', '/17/artifacts', true], ['POST', '/17/submit', true], ['POST', '/17/isds', true],
-            ['POST', '/17/isds-cancel', true], ['POST', '/17/isds-receipt', true],
+            ['POST', '/17/isds-cancel', true], ['POST', '/17/isds-receipt', true], ['POST', '/17/isds-resolve-not-sent', false],
             ['POST', '/isds-gateway/outbox/23', true], ['POST', '/isds-gateway/callback', true],
             ['PUT', '/settings', false], ['PUT', '/isds-routes', false], ['DELETE', '/17', false],
             ['POST', '/17/epo-attempts/23/resolve-not-submitted', false], ['GET', '/17/isds-inbox', false],

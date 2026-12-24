@@ -40,6 +40,9 @@ final class FakeIsdsGatewayClient implements IsdsGatewayClient
     /** Co se stane jinde, zatímco se koncept vkládá. */
     public ?\Closure $duringConcept = null;
 
+    /** Co se stane jinde, zatímco se vyměňuje přihlášení. */
+    public ?\Closure $duringExchange = null;
+
     public string $nextConceptId = 'KONCEPT-1';
     public string $nextMessageId = 'DM-9000';
 
@@ -52,6 +55,10 @@ final class FakeIsdsGatewayClient implements IsdsGatewayClient
 
     public function exchangeSession(IsdsGatewayRegistration $registration, string $sessionId): IsdsGatewayCredential
     {
+        [$during, $this->duringExchange] = [$this->duringExchange, null];
+        if ($during !== null) {
+            $during();
+        }
         // „Získání informací (timeLimitedId) z ISDS za pomocí tohoto daného
         // sessionId je možné pouze jednou." (kap. 2.6 bod 5) — dvojník to
         // vynucuje, protože právě na tom stojí bezpečnost při obnovení stránky.
@@ -97,6 +104,9 @@ final class FakeIsdsGatewayClient implements IsdsGatewayClient
     ): string {
         if ($this->conceptBehaviour === 'timeout') {
             throw new IsdsTransportTimeout('isds_gateway_concept_unavailable', 'Spojení se přerušilo.');
+        }
+        if ($this->conceptBehaviour === 'unreadable') {
+            throw new SubmissionChannelException('isds_gateway_concept_malformed', 'Odpověď datové schránky se nepodařilo přečíst jako XML.', 502);
         }
         if ($this->conceptBehaviour === 'refuse') {
             throw new SubmissionChannelException(

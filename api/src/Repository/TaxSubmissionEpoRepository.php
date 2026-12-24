@@ -457,11 +457,13 @@ final class TaxSubmissionEpoRepository
         $stmt = $this->db->pdo()->prepare(
             "SELECT s.id, s.form_code,
                     EXISTS(
-                        SELECT 1 FROM isds_gateway_sessions g
-                          JOIN submission_outbox m ON m.supplier_id = g.supplier_id AND m.id = g.outbox_id
+                        SELECT 1 FROM submission_outbox m
                          WHERE m.supplier_id = s.supplier_id AND m.artifact_kind = 'tax_submission' AND m.artifact_id = s.id
-                           AND g.state = 'approved'
-                    ) AS gateway_approved,
+                           AND (EXISTS(SELECT 1 FROM isds_gateway_sessions g
+                                        WHERE g.supplier_id = m.supplier_id AND g.outbox_id = m.id AND g.state = 'approved')
+                                OR EXISTS(SELECT 1 FROM submission_outbox_attempts p
+                                           WHERE p.supplier_id = m.supplier_id AND p.outbox_id = m.id AND p.external_message_id IS NOT NULL))
+                    ) AS isds_sent,
                     (s.status IN ($submittedIn)) AS submitted_snapshot,
                     (EXISTS(
                         SELECT 1 FROM tax_submission_attempts a
@@ -514,8 +516,8 @@ final class TaxSubmissionEpoRepository
             $out[(int) $row['id']] = match (true) {
                 (bool) $row['submitted_snapshot'] => self::BLOCK_SUBMITTED,
                 (bool) $row['delivered'] => self::BLOCK_DELIVERED,
-                // Schválená relace brány dokládá odeslání, i když se do fronty nezapsalo. Bez záznamu by důkaz zmizel.
-                (bool) $row['gateway_approved'] && IncomeTaxSubmissionGate::covers((string) $row['form_code']) => self::BLOCK_DELIVERED,
+                // Schválená relace brány nebo číslo v pokusu dokládá odeslání, i když se do fronty nezapsalo. Bez záznamu by důkaz zmizel.
+                (bool) $row['isds_sent'] && IncomeTaxSubmissionGate::covers((string) $row['form_code']) => self::BLOCK_DELIVERED,
                 (bool) $row['isds_pending'] => self::BLOCK_ISDS_PENDING,
                 (bool) $row['unresolved'] => self::BLOCK_UNRESOLVED,
                 default => null,
@@ -961,9 +963,11 @@ final class TaxSubmissionEpoRepository
                     o.receipt_document_id, o.receipt_attached_at,
                     o.last_error_code, o.last_error_message, o.created_at,
                     " . SubmissionOutboxRepository::NOT_SENT_RESOLVABLE_SQL . " AS not_sent_resolvable,
-                    (SELECT g.state FROM isds_gateway_sessions g
-                      WHERE g.supplier_id = o.supplier_id AND g.outbox_id = o.id AND " . IsdsGatewaySessionRepository::LIVE_SQL . "
-                      LIMIT 1) AS live_session
+                    EXISTS (SELECT 1 FROM isds_gateway_sessions g
+                             WHERE g.supplier_id = o.supplier_id AND g.outbox_id = o.id AND " . IsdsGatewaySessionRepository::LIVE_SQL . ") AS live_session,
+                    (SELECT g.user_id FROM isds_gateway_sessions g
+                      WHERE g.supplier_id = o.supplier_id AND g.outbox_id = o.id AND g.state = 'awaiting_approval' AND " . IsdsGatewaySessionRepository::LIVE_SQL . "
+                      LIMIT 1) AS gateway_user_id
                FROM submission_outbox o
                LEFT JOIN submission_recipients r ON r.id = o.recipient_id
               WHERE o.supplier_id = ? AND o.artifact_kind = 'tax_submission'
@@ -982,11 +986,13 @@ final class TaxSubmissionEpoRepository
             }
             $claimedByGateway = $incomeTax && $dispatch['dispatch_state'] === 'sending' && $dispatch['dispatch_mode'] === 'gateway';
             // Vypršelá relace znamená neznámý výsledek hned, i když ji úklid ještě neuzavřel.
-            if ($claimedByGateway && $dispatch['live_session'] === null) {
+            if ($claimedByGateway && !(bool) $dispatch['live_session']) {
                 $dispatch['dispatch_state'] = 'send_uncertain';
             }
             $dispatch['not_sent_resolvable'] = $incomeTax && (bool) $dispatch['not_sent_resolvable'];
-            $dispatch['gateway_resumable'] = $claimedByGateway && $dispatch['live_session'] === 'awaiting_approval';
+            // Schválit zprávu smí jen ten, kdo odeslání zahájil.
+            $dispatch['gateway_user_id'] = $claimedByGateway && $dispatch['gateway_user_id'] !== null ? (int) $dispatch['gateway_user_id'] : null;
+            $dispatch['gateway_resumable'] = $dispatch['gateway_user_id'] !== null;
             unset($dispatch['agenda_code'], $dispatch['live_session']);
             $dispatch['id'] = (int) $dispatch['id'];
             $dispatch['row_version'] = (int) $dispatch['row_version'];

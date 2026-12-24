@@ -683,6 +683,14 @@ final readonly class SubmissionOutboxService
         if ($context->environment !== (string) $row['environment'] || $context->supplierId !== $supplierId
             || ($senderBox !== null && $context->verifiedBoxId !== $senderBox)
             || ($senderBox === null && $context->verifiedBoxId !== null)) {
+            if ($senderBox === null && (string) $row['dispatch_mode'] === 'gateway' && IncomeTaxSubmissionGate::coversMessage($row)) {
+                // Brána neřekne, ze které schránky uživatel odesílal, takže uložený přístup nejde ověřit.
+                throw new SubmissionChannelException(
+                    'isds_access_box_mismatch',
+                    'Zprávu odeslanou bránou jde dohledat jen systémovým certifikátem firmy. Bez něj zkontrolujte odeslané zprávy v datové schránce a výsledek potvrďte v archivu podání.',
+                    409,
+                );
+            }
             throw new SubmissionChannelException(
                 'isds_access_box_mismatch',
                 'Pro dohledání použijte přístup ke schránce, ze které se podání odesílalo.',
@@ -718,8 +726,9 @@ final readonly class SubmissionOutboxService
             return $updated;
         }
 
-        // Koncept, který v datové schránce čeká na schválení, mezi odeslanými být nemůže a ještě odejít může.
-        if (IncomeTaxSubmissionGate::coversMessage($row) && $this->outbox->hasLiveGatewaySession($supplierId, $id)) {
+        // Přiznání, které se právě odesílá nebo v datové schránce čeká na schválení, mezi odeslanými být
+        // nemusí, a přesto ještě může odejít.
+        if (IncomeTaxSubmissionGate::coversMessage($row) && $this->outbox->mayStillBeSent($supplierId, $id)) {
             return $row;
         }
 
@@ -758,7 +767,7 @@ final readonly class SubmissionOutboxService
 
         return $resolved ?? throw new SubmissionChannelException(
             'isds_dispatch_not_resolvable',
-            'Zprávu nejde označit jako neodeslanou. Buď se ještě odesílá, nebo je její odeslání doložené, nebo se mezitím změnila. Obnovte stránku.',
+            'Zprávu nejde označit jako neodeslanou. Buď ještě může odejít, nebo je její odeslání doložené, nebo se mezitím změnila. Obnovte stránku.',
             409,
         );
     }
@@ -961,6 +970,11 @@ final readonly class SubmissionOutboxService
         foreach ($rows as $index => $row) {
             if (self::resendBlocked($row)) {
                 $rows[$index]['resend_blocked'] = true;
+            }
+            // Vypršelý koncept je nejistý hned, stejně jako v archivu podání.
+            if (IncomeTaxSubmissionGate::coversMessage($row) && (string) $row['dispatch_state'] === DispatchState::Sending->value
+                && (string) $row['dispatch_mode'] === 'gateway' && !$this->outbox->mayStillBeSent($supplierId, (int) $row['id'])) {
+                $rows[$index]['dispatch_state'] = DispatchState::SendUncertain->value;
             }
             if ((string) $row['dispatch_state'] !== SubmissionOutboxDeletionPolicy::DELETABLE_STATE->value) {
                 continue;

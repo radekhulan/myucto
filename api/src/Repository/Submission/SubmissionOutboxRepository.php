@@ -714,7 +714,7 @@ final class SubmissionOutboxRepository
      * Zpráva s neznámým osudem, kterou smí uživatel po vlastním ověření uzavřít jako neodeslanou. Alias je `o`.
      *
      * Vedle nejisté i uvázlá v `sending`: z fronty po 15 minutách jako pokus EPO, z odesílací brány hned po
-     * skončení relace. Je-li známé číslo odeslané zprávy, je odeslání doložené a uzavřít nejde. Samotné číslo
+     * skončení platnosti relace. Je-li známé číslo odeslané zprávy, je odeslání doložené a uzavřít nejde. Samotné číslo
      * vloženého konceptu (`concept_id`) odeslání nedokládá.
      */
     public const NOT_SENT_RESOLVABLE_SQL = "(o.channel = 'isds' AND o.external_message_id IS NULL
@@ -740,11 +740,17 @@ final class SubmissionOutboxRepository
         return $stmt->rowCount() === 1 ? $this->find($supplierId, $id) : null;
     }
 
-    /** Může zpráva ještě odejít z rozjeté relace odesílací brány? */
-    public function hasLiveGatewaySession(int $supplierId, int $id): bool
+    /**
+     * Může zpráva ještě odejít? Buď ji fronta právě odesílá, nebo ji uživatel může schválit v datové schránce.
+     * Že není mezi odeslanými, pak nic nedokazuje. Lhůta je stejná jako v {@see NOT_SENT_RESOLVABLE_SQL}.
+     */
+    public function mayStillBeSent(int $supplierId, int $id): bool
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT 1 FROM isds_gateway_sessions g WHERE g.supplier_id = ? AND g.outbox_id = ? AND ' . IsdsGatewaySessionRepository::LIVE_SQL . ' LIMIT 1'
+            'SELECT 1 FROM ' . self::TABLE . ' o WHERE o.supplier_id = ? AND o.id = ? AND (
+                (o.dispatch_state = \'sending\' AND NOT (o.dispatch_mode <=> \'gateway\') AND o.confirmed_at > NOW() - INTERVAL 15 MINUTE)
+                OR EXISTS (SELECT 1 FROM isds_gateway_sessions g
+                            WHERE g.supplier_id = o.supplier_id AND g.outbox_id = o.id AND ' . IsdsGatewaySessionRepository::LIVE_SQL . '))'
         );
         $stmt->execute([$supplierId, $id]);
 

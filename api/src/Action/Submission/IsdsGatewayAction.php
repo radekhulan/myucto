@@ -225,6 +225,10 @@ final class IsdsGatewayAction
             $result = $this->dispatch->complete($supplierId, $userId, $appToken, $sessionId);
         } catch (SubmissionChannelException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        } catch (\PDOException $e) {
+            $session = $this->sessions->findByAppToken($appToken);
+            $row = $session !== null ? $this->outbox->find($supplierId, (int) $session['outbox_id']) : null;
+            return ($row !== null && IncomeTaxSubmissionGate::coversMessage($row) ? TaxReturnBusyResponse::from($response, $e) : null) ?? throw $e;
         } catch (\DomainException $e) {
             return Json::error($response, 'submission_conflict', $e->getMessage(), 409);
         }

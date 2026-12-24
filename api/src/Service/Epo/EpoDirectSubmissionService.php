@@ -1712,7 +1712,7 @@ final class EpoDirectSubmissionService
         ) {
             throw new EpoSubmissionException(
                 'already_submitted',
-                'Tento XML snapshot je označený jako podaný. Pokud ve skutečnosti podaný nebyl, stáhněte XML znovu a odešlete nový záznam.',
+                IncomeTaxSubmissionGate::alreadyMarkedMessage((string) $submission['form_code'], 'Tento XML snapshot už byl podán.'),
                 409,
             );
         }

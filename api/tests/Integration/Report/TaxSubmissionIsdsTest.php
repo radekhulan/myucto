@@ -357,7 +357,7 @@ final class TaxSubmissionIsdsTest extends TestCase
         self::assertSame('sending', $this->sender->resolveUncertain($this->supplierId, $outboxId, $this->context())['dispatch_state']);
         self::assertNotNull($this->epo->deletionBlockers([$submissionId], $this->supplierId)[$submissionId]);
         $dispatch = $this->dispatch($submissionId);
-        self::assertSame(['sending', false, true], [$dispatch['dispatch_state'], $dispatch['not_sent_resolvable'], $dispatch['gateway_resumable']]);
+        self::assertSame(['sending', false, true, $this->userId], [$dispatch['dispatch_state'], $dispatch['not_sent_resolvable'], $dispatch['gateway_resumable'], $dispatch['gateway_user_id']]);
 
         // Vypršelá relace je nejistá hned, i když ji úklid ještě neuzavřel.
         $this->session($outboxId, 'expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE');
@@ -389,6 +389,42 @@ final class TaxSubmissionIsdsTest extends TestCase
         self::assertNull($blocker());
         $this->session($outboxId, "state = 'approved', concept_dm_id = 'DM-1'");
         self::assertSame(TaxSubmissionEpoRepository::BLOCK_DELIVERED, $blocker());
+    }
+
+    /** Dohledání během odesílání zprávu neuzavře a číslo, které zná jen pokus, brání druhému podání i smazání. */
+    public function testLookupDuringSendingCannotReopenTheReturn(): void
+    {
+        [$submissionId] = $this->incomeTaxReturn();
+        $outboxId = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $this->transport->duringSend = fn () => self::assertSame('sending', $this->sender->resolveUncertain($this->supplierId, $outboxId, $this->context())['dispatch_state']);
+        $this->db->pdo()->exec('SAVEPOINT lookup');
+        self::assertTrue($this->sender->confirmAndSend($this->supplierId, $outboxId, $this->userId, $this->context())['dispatched']);
+        $this->db->pdo()->exec('ROLLBACK TO SAVEPOINT lookup');
+
+        $repo = new SubmissionOutboxRepository($this->db);
+        $claimed = $repo->claimForSending($this->supplierId, $outboxId, $this->userId, null);
+        $attempts = $this->container->get(\MyInvoice\Repository\Submission\SubmissionOutboxAttemptRepository::class);
+        $attempt = $attempts->open($this->supplierId, $outboxId, 'isds', 1, (string) $claimed['artifact_sha256'], (string) $claimed['correlation_reference'], $this->userId);
+        $attempts->markSent($this->supplierId, (int) $attempt['id'], 'DM-77', (int) $attempt['row_version']);
+        $repo->markFailed($this->supplierId, $outboxId, 'not_sent', 'Syntetická chyba.', (int) $claimed['row_version']);
+        $this->assertCode('already_submitted', fn () => $this->isds->enqueue($this->supplierId, $submissionId, $this->userId));
+        self::assertSame(TaxSubmissionEpoRepository::BLOCK_DELIVERED, $this->epo->deletionBlockers([$submissionId], $this->supplierId)[$submissionId]);
+    }
+
+    /** Zprávu z brány nejde dohledat uloženým přístupem, hláška proto vede jinam. */
+    public function testGatewayMessageLookupExplainsTheWayOut(): void
+    {
+        [$submissionId] = $this->incomeTaxReturn();
+        $outboxId = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $this->pendingConcept($outboxId);
+        $stored = new ChannelContext($this->supplierId, 'production', new ChannelCredentials('zzzzzzz', 'certificate'), verifiedBoxId: 'zzzzzzz');
+        try {
+            $this->sender->resolveUncertain($this->supplierId, $outboxId, $stored);
+            self::fail('Uložený přístup nejde ověřit.');
+        } catch (SubmissionChannelException $e) {
+            self::assertSame('isds_access_box_mismatch', $e->errorCode);
+            self::assertStringContainsString('systémovým certifikátem', $e->getMessage());
+        }
     }
 
     /** Zpráva uvázlá po pádu procesu jde uzavřít až po 15 minutách, stejně jako pokus EPO. */
@@ -447,7 +483,7 @@ final class TaxSubmissionIsdsTest extends TestCase
         $session("state = 'approved', concept_dm_id = 'DM-1'");
         $refused('isds_dispatch_not_resolvable', 'Ověřeno.', $version);
         $this->db->pdo()->exec('ROLLBACK TO SAVEPOINT approved');
-        $session("state = 'uncertain', error_code = 'synthetic'");
+        $session("state = 'uncertain', error_code = 'synthetic', expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE");
 
         $row = $this->sender->resolveAsNotSent($this->supplierId, $submissionId, $outboxId, 'V odeslaných zprávách není.', $version);
         self::assertSame('failed', $row['dispatch_state']);

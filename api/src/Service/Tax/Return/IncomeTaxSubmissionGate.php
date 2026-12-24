@@ -31,6 +31,14 @@ final class IncomeTaxSubmissionGate
     public function __construct(private readonly Connection $db) {}
 
     /** Řídí se odeslání formuláře touto bránou? Ostatní formuláře propouští bez kontroly. */
+    /** Stáhnout totéž XML znovu smí radit jen u daně z příjmů, jinde dvojí podání z jiného záznamu nic nehlídá. */
+    public static function alreadyMarkedMessage(string $formCode, string $otherwise): string
+    {
+        return self::covers($formCode)
+            ? 'Tento XML snapshot je označený jako podaný. Pokud ve skutečnosti podaný nebyl, stáhněte XML znovu a odešlete nový záznam.'
+            : $otherwise;
+    }
+
     public static function covers(string $formCode): bool
     {
         return in_array(strtolower($formCode), [...self::DPPO_FORMS, ...self::DPFO_FORMS], true);
@@ -328,7 +336,7 @@ final class IncomeTaxSubmissionGate
      * Co se s XML přiznání daného roku dělo: jediný dotaz pro podané i rozjeté odeslání.
      *
      * Podané je XML přijaté, ručně zapsané (identifikátor nebo autor), s potvrzeným ostrým pokusem EPO nebo
-     * s ID odeslané ostré datové zprávy, i když ho zná jen relace odesílací brány. Poslední dva důkazy platí
+     * s ID odeslané ostré datové zprávy, i když ho zná jen pokus o odeslání nebo relace odesílací brány. Poslední dva důkazy platí
      * i tehdy, když se zápis do archivu nepovedl. Číslo zprávy, kterou úřad odmítl, důkazem není.
      * Samotný stav `submitted` důkazem není: migrace 1110 tak označila všechna dříve jen vygenerovaná XML.
      *
@@ -349,6 +357,7 @@ final class IncomeTaxSubmissionGate
         $message = "FROM submission_outbox o
                     WHERE o.supplier_id = t.supplier_id AND o.artifact_kind = 'tax_submission' AND o.artifact_id = t.id
                       AND o.channel = 'isds' AND o.environment = 'production'";
+        $sent = 'FROM submission_outbox_attempts s WHERE s.supplier_id = o.supplier_id AND s.outbox_id = o.id AND s.external_message_id IS NOT NULL';
         $session = 'FROM isds_gateway_sessions g WHERE g.supplier_id = o.supplier_id AND g.outbox_id = o.id';
         $attempt = "FROM tax_submission_attempts a
                     WHERE a.tax_submission_id = t.id AND a.supplier_id = t.supplier_id AND a.epo_environment = 'production'";
@@ -363,6 +372,7 @@ final class IncomeTaxSubmissionGate
                               EXISTS (SELECT 1 $attempt AND a.status = 'confirmed')
                               OR EXISTS (SELECT 1 $message AND o.acceptance_state <> 'rejected' AND (
                                     (o.dispatch_state IN ('sent','delivered') AND o.external_message_id IS NOT NULL)
+                                    OR EXISTS (SELECT 1 $sent)
                                     OR EXISTS (SELECT 1 $session AND g.state = 'approved' AND g.concept_dm_id IS NOT NULL)))))) AS filed,
                        EXISTS (SELECT 1 $attempt AND a.channel = 'epo_direct' AND a.status IN ('submitting','processing','uncertain')) AS pending_epo,
                        EXISTS (SELECT 1 $message AND o.dispatch_state IN ('sending','send_uncertain') AND o.id <> ?) AS pending_isds
