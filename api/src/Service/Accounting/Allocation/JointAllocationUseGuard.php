@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting\Allocation;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\JointAllocationReadRepository;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Accounting\PostingException;
 use PDO;
@@ -149,10 +150,11 @@ final class JointAllocationUseGuard
         sort($entryIds, SORT_NUMERIC);
         $this->assertNotAllocationEntries($supplierId, $entryIds);
         foreach (array_chunk($entryIds, 500) as $chunk) {
-            $marks = implode(',', array_fill(0, count($chunk), '?'));
-            $stmt = $this->db->pdo()->prepare("SELECT id FROM journal_entry_lines WHERE supplier_id = ? AND entry_id IN ({$marks}) ORDER BY id FOR UPDATE");
-            $stmt->execute([$supplierId, ...$chunk]);
-            $this->assertUnclaimed($supplierId, array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+            $stmt = $this->db->pdo()->prepare(JointAllocationReadRepository::entryLinesSql(count($chunk)) . ' FOR UPDATE');
+            $stmt->execute([...$chunk, $supplierId]);
+            $lineIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+            sort($lineIds, SORT_NUMERIC);
+            $this->assertUnclaimed($supplierId, $lineIds);
         }
     }
 
