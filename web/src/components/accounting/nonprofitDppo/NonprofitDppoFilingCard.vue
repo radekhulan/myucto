@@ -21,13 +21,18 @@ const supported = computed(() => caps.value.operations?.compute?.allowed !== fal
 const formManifest = computed(() => caps.value.form_manifest || null)
 const addback = computed(() => props.native?.computed.nonprofit?.filing_obligation.unused_reduction_addback_kc ?? 0)
 function kc(value: number) { return new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'CZK' }).format(value) }
+/** Akceptace má smysl, jen když přiznání neblokuje jiný důvod než ona sama; ten jiný nese karta nebo operace. */
+const acceptanceHelps = computed(() => {
+ const finalize = caps.value.operations?.finalize
+ return supported.value && !props.formPeriodUnsupported && !props.nativeReason && (!finalize || finalize.allowed || finalize.code === NOT_ACCEPTED_CODE)
+})
 /** Proč teď akceptovat nejde; platí první důvod. Odvolání na něm nezávisí. */
-const acceptBlock = computed(() => props.acceptance?.accepted || !supported.value ? null : props.formPeriodUnsupported ? 'uselessNow' : !ready.value ? 'notReady' : !props.acceptance?.can_change ? 'adminOnly' : null)
+const acceptBlock = computed(() => props.acceptance?.accepted || !supported.value ? null : props.formPeriodUnsupported ? 'uselessNow' : !acceptanceHelps.value ? null : !ready.value ? 'notReady' : !props.acceptance?.can_change ? 'adminOnly' : null)
 const acceptanceActions = computed<ActionItem[]>(() => {
  const a = props.acceptance
  if (!a) return []
  return [
-  { key: 'open-acceptance', label: t('nonprofitDppo.acceptance.accept'), icon: 'check', variant: 'success', tier: 'secondary', show: !a.accepted && a.can_change && supported.value && !props.formPeriodUnsupported && !props.open && props.nextStep !== 'accept', disabled: props.locked || !ready.value, disabledReason: ready.value ? undefined : t('nonprofitDppo.acceptance.notReady'), expanded: false, run: () => emit('open', 'accept') },
+  { key: 'open-acceptance', label: t('nonprofitDppo.acceptance.accept'), icon: 'check', variant: 'success', tier: 'secondary', show: !a.accepted && a.can_change && acceptanceHelps.value && !props.open && props.nextStep !== 'accept', disabled: props.locked || !ready.value, disabledReason: ready.value ? undefined : t('nonprofitDppo.acceptance.notReady'), expanded: false, run: () => emit('open', 'accept') },
   { key: 'open-revoke', label: t('nonprofitDppo.acceptance.revoke'), icon: 'uturn', variant: 'warning', tier: 'secondary', show: a.accepted && a.can_change && !props.open, disabled: props.locked, expanded: false, run: () => emit('open', 'revoke') },
  ]
 })
@@ -53,7 +58,7 @@ const state = computed<CardState>(() => {
  if (preliminary.value) return { state: 'attention', label: 'preliminary', note: t('nonprofitDppo.notReadyPreliminary') }
  if (props.nativeResult === 'none') return idle(t('nonprofitDppo.notReady'))
  if (props.nativeReason) return idle(props.nativeReason)
- if (props.acceptance && !props.acceptance.accepted && caps.value.operations?.finalize?.code === NOT_ACCEPTED_CODE) return { state: 'attention', label: 'acceptance', note: '' }
+ if (props.acceptance && !props.acceptance.accepted && acceptanceHelps.value) return { state: 'attention', label: 'acceptance', note: '' }
  return idle('', props.canReadReports ? 'waiting' : '')
 })
 </script>

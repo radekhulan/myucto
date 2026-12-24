@@ -300,12 +300,18 @@ describe('akceptace', () => {
     fail(); api.acceptance.mockResolvedValue(acceptance({ accepted })); await open()
     await check(ready({ operations: operations(accepted ? YES : NOT_ACCEPTED), preparation_findings: [] }))
     expect(card('filing').get('[data-test=not-ready]').text()).toBe(reason)
+    expect(button('nonprofitDppo.acceptance.accept', card('filing'))).toBeUndefined()
     expect(card('filing').get('[data-test=card-state]').text()).toBe('nonprofitDppo.filing.state.waiting')
   })
   it('jiný důvod serveru než chybějící akceptace popisek nezamění za čekání na akceptaci', async () => {
     await open(); await check(ready({ operations: operations({ allowed: false, code: 'nonprofit_dppo_form_schema_unverified', message: 'Synthetic schema' }), preparation_findings: [] }))
     expect(card('filing').get('[data-test=card-state]').text()).toBe('nonprofitDppo.filing.state.waiting')
     expect(card('filing').get('[data-test=operation-message]').text()).toContain('Synthetic schema')
+    expect(button('nonprofitDppo.acceptance.accept', card('filing'))).toBeUndefined()
+  })
+  it('akceptaci odvolanou během kontroly hlásí jako čekání na akceptaci', async () => {
+    await open(); await check(ready({ operations: operations(YES), preparation_findings: [] }))
+    expect(card('filing').get('[data-test=card-state]').text()).toBe('nonprofitDppo.filing.state.acceptance')
   })
   it('období mimo podporovaná pravidla neslibuje přiznání po ověření ani po akceptaci', async () => {
     const outside = { allowed: false, code: 'nonprofit_dppo_ruleset_not_supported', message: 'Synthetic year' }
