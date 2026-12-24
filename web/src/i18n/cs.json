@@ -41245,6 +41245,7 @@
       "messageIdHint": "Najdete ho v detailu odeslané zprávy ve své datové schránce jako „ID zprávy“. Podle něj se pak doručenka spáruje s tímhle podáním sama.",
       "messageIdRequired": "Vyplňte prosím ID zprávy z datové schránky.",
       "markedSent": "Odeslání je zapsané. Až dorazí doručenka, nahrajte ji sem.",
+      "provenValidationFailed": "Odeslaný podklad neprošel kontrolou proti XSD schématu. Úřad ho může vrátit jako vadné podání podle § 74 daňového řádu.",
       "validationFailed": "Odeslaný podklad neprošel kontrolou proti XSD schématu. Úřad ho může vrátit jako vadné podání podle § 74 daňového řádu - opravte ho a podejte znovu.",
       "uploadReceipt": "Nahrát doručenku",
       "receiptsBatch": {

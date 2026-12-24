@@ -588,6 +588,8 @@ function lastPassedDirectTestAt(item: TaxSubmission): number | null {
  * `attemptId` pro nahrávané artefakty), ale jako odkaz už se netváří.
  */
 function pendingHandoffLink(item: TaxSubmission): CachedEpoHandoffLink | null {
+  // Odkaz vede rovnou na portál, takže doložené odeslání už server nezastaví.
+  if (isdsProvenReturn(item)) return null
   const link = handoffLinks.value[item.id]
   return canOfferHandoffLink(link, item.xml_sha256) ? link! : null
 }
@@ -1128,7 +1130,7 @@ async function createHandoff(item: TaxSubmission) {
 function openPendingHandoff(item: TaxSubmission) {
   if (!canWrite.value) return
   const link = handoffLinks.value[item.id]
-  if (!link) return
+  if (!link || isdsProvenReturn(item)) return
   if (!canOfferHandoffLink(link, item.xml_sha256)) {
     // Buď uplynulo okno platnosti, nebo se podklad mezitím přepočítal. Záznam
     // necháváme kvůli attemptId pro nahrávané artefakty, ale odkaz už nenabízíme.
@@ -2375,7 +2377,7 @@ useWindowRefresh(refreshSilently, () => !loading.value
           </div>
           <!-- Okno platnosti uplynulo, nebo se podklad přepočítal. Odkaz už nenabízíme —
                místo toho nabídneme vytvoření nového, což je levné a vždycky funguje. -->
-          <div v-else-if="handoffLinks[selected.id]" class="rounded-lg border border-neutral-200 bg-neutral-50 p-3 flex flex-wrap items-center justify-between gap-3">
+          <div v-else-if="handoffLinks[selected.id] && !isdsProvenReturn(selected)" class="rounded-lg border border-neutral-200 bg-neutral-50 p-3 flex flex-wrap items-center justify-between gap-3">
             <div>
               <div class="font-medium text-neutral-800 text-sm">{{ t('reports.submissions.handoff_stale_title') }}</div>
               <div class="text-xs text-neutral-600 mt-1">{{ t('reports.submissions.handoff_stale_hint') }}</div>

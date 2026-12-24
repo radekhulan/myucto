@@ -41245,6 +41245,7 @@
       "messageIdHint": "You will find it in the sent message detail in your data box as “Message ID”. The delivery receipt is then matched to this filing automatically.",
       "messageIdRequired": "Please fill in the data box message ID.",
       "markedSent": "The dispatch is recorded. Upload the delivery receipt here once it arrives.",
+      "provenValidationFailed": "The submitted file failed validation against the XSD schema. The authority may return it as a defective filing under § 74 of the Tax Code.",
       "validationFailed": "The submitted file failed validation against the XSD schema. The authority may return it as a defective filing under § 74 of the Tax Code — fix it and file again.",
       "uploadReceipt": "Upload delivery receipt",
       "receiptsBatch": {

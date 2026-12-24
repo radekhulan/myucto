@@ -298,9 +298,9 @@ describe('odesílací brána na obrazovce datové schránky', () => {
     const pending = { kind: 'tax_submission', status: 'downloaded', agenda_code: 'DPPDP9', period: '2024', pending: true } as OutboxSubmission['source_obligation']
     m.outbox.mockResolvedValue({
       items: [
-        submission({ id: 91, dispatch_state: 'failed', resend_blocked: true, external_message_id: 'DM-1', last_error_message: 'Stará chyba' }),
+        submission({ id: 91, dispatch_state: 'failed', resend_blocked: true, external_message_id: 'DM-1', last_error_message: 'Stará chyba', artifact_validation_status: 'failed' }),
         submission({ id: 92, dispatch_state: 'cancelled', resend_blocked: true, external_message_id: 'DM-2', source_obligation: pending }),
-        submission({ id: 93, dispatch_state: 'failed', last_error_message: 'Platná chyba' }),
+        submission({ id: 93, dispatch_state: 'failed', last_error_message: 'Platná chyba', artifact_validation_status: 'failed' }),
         submission({ id: 94, dispatch_state: 'cancelled', source_obligation: pending }),
       ],
       total: 4,
@@ -310,6 +310,8 @@ describe('odesílací brána na obrazovce datové schránky', () => {
       .toEqual(['databox.outbox.provenSentState', 'databox.outbox.provenSentState', 'databox.dispatch.failed', 'databox.dispatch.cancelled'])
     expect(wrapper.text()).not.toContain('Stará chyba')
     expect(wrapper.text()).toContain('Platná chyba')
+    expect(wrapper.text().split('databox.outbox.provenValidationFailed')).toHaveLength(2)
+    expect(wrapper.text().split('databox.outbox.validationFailed')).toHaveLength(2)
     expect(wrapper.findAll('[data-test="outbox-source-still-pending"]')).toHaveLength(1)
     expect(wrapper.findAll('[data-test="outbox-send"]')).toHaveLength(1)
   })

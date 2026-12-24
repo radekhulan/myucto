@@ -73,6 +73,7 @@ vi.mock('@/stores/supplier', () => ({
 }))
 
 import TaxSubmissions from '@/pages/reports/TaxSubmissions.vue'
+import { saveEpoHandoffLinks } from '@/utils/epoHandoffCache'
 
 const NOW = new Date('2026-10-12T10:00:00Z')
 
@@ -278,6 +279,38 @@ describe('TaxSubmissions.vue — odeslání datovou schránkou', () => {
     expect(open.vm.canOfferDirectActions(unproven)).toBe(true)
     expect(open.wrapper.find('[data-test="isds-send-1103"]').exists()).toBe(true)
     if (state === 'failed') expect(open.wrapper.text()).toContain('Chyba spojení')
+  })
+
+  it.each([
+    ['dppdp9', 'DM-1', false], ['dppd10', 'DM-1', false], ['dpfdp5', 'DM-1', false], ['dpfdp7', 'DM-1', false],
+    ['dppdp9', null, true], ['dphkh1', 'DM-1', true],
+  ] as const)('uložený odkaz do EPO: %s, číslo zprávy %s, nabídnout %s', async (form_code, external_message_id, offered) => {
+    m.credentials.mockResolvedValue([{ id: 7, label: 'Podpis', enabled_for_supplier: true, valid_now: true }])
+    const item = submission({ form_code, xml_sha256: 'a'.repeat(64), isds_dispatch: { ...dispatch('failed'), external_message_id } })
+    saveEpoHandoffLinks(localStorage, 1, 1, { [item.id]: {
+      url: 'https://adisspr.mfcr.cz/dpr/idpr_epo/epo2/formular?x=synthetic',
+      expiresAt: new Date(NOW.getTime() + 600_000).toISOString(),
+      attemptId: 25,
+      xmlSha256: item.xml_sha256,
+    } })
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    try {
+      const { wrapper } = await mountWith(item)
+      const vm = wrapper.vm as any
+      vm.toggleDetail(item)
+      await flushPromises()
+      const shown = (vm.submissionActions as Array<{ key: string; show?: boolean }>).filter(a => a.show !== false).map(a => a.key)
+      const send = ['submit_direct', 'run_test', 'continue_epo', 'handoff', 'isds_send']
+      if (offered) expect(shown).toContain('continue_epo')
+      else expect(shown.filter(key => send.includes(key))).toEqual([])
+      expect(wrapper.text().includes('reports.submissions.continue_epo')).toBe(offered)
+      expect(wrapper.text()).not.toContain('reports.submissions.handoff_stale_title')
+      vm.openPendingHandoff(item)
+      expect(open).toHaveBeenCalledTimes(offered ? 1 : 0)
+    } finally {
+      open.mockRestore()
+      localStorage.clear()
+    }
   })
 
   it('interní čtenář nadále vidí zprávy FÚ', async () => {

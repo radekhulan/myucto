@@ -2544,7 +2544,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
           v-if="row.artifact_validation_status === 'failed'"
           class="mt-3 rounded-md bg-danger-50 p-2 text-sm text-danger-700 dark:bg-danger-900/20 dark:text-danger-200"
         >
-          {{ t('databox.outbox.validationFailed') }}
+          {{ provenSent(row) ? t('databox.outbox.provenValidationFailed') : t('databox.outbox.validationFailed') }}
         </p>
 
         <div
