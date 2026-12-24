@@ -78,7 +78,8 @@ const retry = computed<ActionItem[]>(() => [{ key: 'retry-savings', label: t('no
   </template>
   <ul v-if="elsewhere.length" class="space-y-2 text-sm" data-test="savings-elsewhere">
    <li v-for="s in elsewhere" :key="s.source.id" class="flex flex-wrap items-center gap-2">
-    <span>{{ t('nonprofitDppo.savingElsewhere', { from: range(s.source.basis.period), to: range(following(s)!) }) }}</span>
+    <span v-if="s.void">{{ range(s.source.basis.period) }} · {{ t('nonprofitDppo.void') }}</span>
+    <span v-else>{{ t('nonprofitDppo.savingElsewhere', { from: range(s.source.basis.period), to: range(following(s)!) }) }}</span>
     <button type="button" :class="[btnOutline('neutral'), 'whitespace-nowrap']" :disabled="locked" data-test="saving-switch" @click="emit('period', following(s)!.id)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.calendar" /></svg>{{ t('nonprofitDppo.savingSwitch') }}</button>
    </li>
   </ul>

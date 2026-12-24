@@ -50802,7 +50802,8 @@
       "revoke": "Withdraw acceptance",
       "adminOnly": "The calculation must be accepted by the company administrator.",
       "notReady": "Only a checked calculation can be accepted.",
-      "uselessNow": "Acceptance would not unlock anything now. Come back to it once the tax administration publishes the new structure."
+      "uselessNow": "Acceptance would not unlock anything now. Come back to it once the tax administration publishes the new structure.",
+      "loadFailed": "The acceptance status could not be loaded."
     },
     "operations": {
       "title": "Available return operations",
@@ -50947,7 +50948,7 @@
       },
       "findingCount": "{n} accounting line cannot be used for the tax assessment. | {n} accounting lines cannot be used for the tax assessment.",
       "again": "After correcting the source data, check the readiness again.",
-      "recheckSavings": "Using the saving changed the tax base. Check the calculation readiness again.",
+      "recheckSavings": "A change in the use of the saving affected the tax base. Check the calculation readiness again.",
       "closedPeriod": "The period is closed. The assessment can only be changed after the period is reopened in the closing.",
       "approvedPeriod": "The period is approved, so the assessment can no longer be changed.",
       "openClosing": "Open closing",

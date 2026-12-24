@@ -8,9 +8,9 @@ import type { AcceptanceState, LegalOverview, NonprofitDppoState, NonprofitOpera
 import NonprofitDppoCard from './NonprofitDppoCard.vue'
 import type { AcceptanceForm } from './nonprofitDppoForms'
 import type { NativeResult, NextStep } from './nonprofitDppoNextStep'
-const props = defineProps<{ legal: LegalOverview; acceptance: AcceptanceState | null; native: NonprofitDppoState | null; nativeResult: NativeResult; filingReady: boolean; formPeriodUnsupported: boolean; canReadReports: boolean; /** Otevřený formulář akceptace nebo odvolání. */ open: 'accept' | 'revoke' | null; nextStep: NextStep; locked: boolean }>()
+const props = defineProps<{ legal: LegalOverview; acceptance: AcceptanceState | null; acceptanceFailed: boolean; native: NonprofitDppoState | null; nativeResult: NativeResult; filingReady: boolean; formPeriodUnsupported: boolean; canReadReports: boolean; /** Otevřený formulář akceptace nebo odvolání. */ open: 'accept' | 'revoke' | null; nextStep: NextStep; locked: boolean }>()
 const form = defineModel<AcceptanceForm>('form', { required: true })
-const emit = defineEmits<{ open: [form: 'accept' | 'revoke' | null]; change: [operation: 'accept' | 'revoke'] }>()
+const emit = defineEmits<{ open: [form: 'accept' | 'revoke' | null]; change: [operation: 'accept' | 'revoke']; retry: [] }>()
 const { t, locale } = useI18n()
 const caps = computed(() => props.legal.capabilities), ready = computed(() => caps.value.calculation_ready === true)
 const preliminary = computed(() => props.nativeResult === 'preliminary')
@@ -30,10 +30,11 @@ const acceptanceActions = computed<ActionItem[]>(() => {
  ]
 })
 const formActions = computed<ActionItem[]>(() => [
- { key: 'accept-calculation', label: t('nonprofitDppo.acceptance.accept'), icon: 'check', variant: 'success', tier: props.nextStep === 'acceptForm' ? 'primary' : 'secondary', show: props.open === 'accept', disabled: props.locked || !form.value.confirmed || !form.value.reference.trim() || !form.value.reason.trim(), run: () => emit('change', 'accept') },
+ { key: 'accept-calculation', label: t('nonprofitDppo.acceptance.accept'), icon: 'check', variant: 'success', tier: props.nextStep === 'acceptForm' ? 'primary' : 'secondary', show: props.open === 'accept', disabled: props.locked || !ready.value || !form.value.confirmed || !form.value.reference.trim() || !form.value.reason.trim(), disabledReason: ready.value ? undefined : t('nonprofitDppo.acceptance.notReady'), run: () => emit('change', 'accept') },
  { key: 'revoke-calculation', label: t('nonprofitDppo.acceptance.revoke'), icon: 'uturn', variant: 'warning', tier: props.nextStep === 'revokeForm' ? 'primary' : 'secondary', show: props.open === 'revoke', disabled: props.locked || !form.value.confirmed || !form.value.reason.trim(), run: () => emit('change', 'revoke') },
  { key: 'cancel-acceptance', label: t('common.cancel'), icon: 'x', variant: 'neutral', tier: 'secondary', disabled: props.locked, run: () => emit('open', null) },
 ])
+const retry = computed<ActionItem[]>(() => [{ key: 'retry-acceptance', label: t('nonprofitDppo.savingsRetry'), icon: 'cycle', variant: 'neutral', tier: 'secondary', disabled: props.locked, run: () => emit('retry') }])
 const returnLink = (tab: string) => ({ name: 'reports-income-tax', query: { type: 'po', year: String(props.legal.period.fiscal_year), tab } })
 const filingActions = computed<ActionItem[]>(() => [
  { key: 'open-filing', label: t('nonprofitDppo.openFiling'), icon: 'doc', variant: 'primary', tier: 'secondary', show: props.filingReady && props.nextStep !== 'openFiling', to: returnLink('nahled') },
@@ -44,6 +45,7 @@ const state = computed(() => props.filingReady ? { state: 'done' as const, label
 </script>
 <template>
  <NonprofitDppoCard step="filing" :number="4" :title="t('nonprofitDppo.filing.title')" :state="state.state" :state-label="t(`nonprofitDppo.filing.state.${state.label}`)">
+  <div v-if="acceptanceFailed" class="space-y-2" data-test="acceptance-failed"><p role="alert" class="text-sm text-danger-700">{{ t('nonprofitDppo.acceptance.loadFailed') }}</p><ActionBar :actions="retry" /></div>
   <section v-if="acceptance" class="space-y-3" data-test="acceptance">
    <h3 class="font-semibold">{{ t('nonprofitDppo.acceptance.title') }}</h3>
    <p class="text-sm text-neutral-500">{{ t('nonprofitDppo.acceptance.help') }}</p>

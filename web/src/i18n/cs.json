@@ -49813,7 +49813,8 @@
       "revoke": "Odvolat akceptaci",
       "adminOnly": "Výpočet musí akceptovat správce firmy.",
       "notReady": "Akceptovat lze až ověřený výpočet.",
-      "uselessNow": "Akceptace teď nic neodemkne. Vrátíte se k ní, až finanční správa zveřejní novou strukturu."
+      "uselessNow": "Akceptace teď nic neodemkne. Vrátíte se k ní, až finanční správa zveřejní novou strukturu.",
+      "loadFailed": "Stav akceptace se nepodařilo načíst."
     },
     "operations": {
       "title": "Dostupné operace přiznání",
@@ -49958,7 +49959,7 @@
       },
       "findingCount": "0 řádků | {n} účetní řádek nejde použít pro daňové posouzení. | {n} účetní řádky nejdou použít pro daňové posouzení. | {n} účetních řádků nejde použít pro daňové posouzení.",
       "again": "Po úpravě podkladů připravenost ověřte znovu.",
-      "recheckSavings": "Použití úspory změnilo základ daně. Ověřte připravenost výpočtu znovu.",
+      "recheckSavings": "Změna v použití úspory ovlivnila základ daně. Ověřte připravenost výpočtu znovu.",
       "closedPeriod": "Období je uzavřené. Posouzení jde změnit až po jeho znovuotevření v uzávěrce.",
       "approvedPeriod": "Období je schválené, posouzení už změnit nejde.",
       "openClosing": "Otevřít uzávěrku",
