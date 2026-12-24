@@ -18,7 +18,7 @@ vi.mock('../J6SourceGroups.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return { default: defineComponent({
     name: 'GroupsStub', props: ['draft', 'capabilities', 'editable', 'busy', 'reloadToken', 'resolvable', 'restoreDisabled', 'restoreReason'],
-    emits: ['changed', 'failed', 'running', 'show-rows', 'resolve', 'declare-activity'],
+    emits: ['changed', 'failed', 'running', 'open', 'show-rows', 'resolve', 'declare-activity'],
     setup: props => () => h('div', { 'data-test': 'groups-stub', 'data-token': props.reloadToken, 'data-revision': (props.draft as { revision_no: number }).revision_no }),
   }) }
 })
@@ -298,6 +298,18 @@ describe('J6 workspace progress', () => {
     await flushPromises()
     api.periodSummary.mockClear()
     await (w.vm as unknown as { goToStep: (action: string) => Promise<void> }).goToStep('findings')
+    expect(api.periodSummary).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits with that reload until the group panel is closed', async () => {
+    const w = render()
+    const stub = await groupsMode(w)
+    stub.vm.$emit('open', true)
+    api.periodSummary.mockClear()
+    await (w.vm as unknown as { goToStep: (action: string) => Promise<void> }).goToStep('findings')
+    expect(api.periodSummary).not.toHaveBeenCalled()
+    stub.vm.$emit('open', false)
+    await flushPromises()
     expect(api.periodSummary).toHaveBeenCalledTimes(1)
   })
 

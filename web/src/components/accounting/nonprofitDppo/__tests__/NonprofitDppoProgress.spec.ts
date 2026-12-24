@@ -17,7 +17,7 @@ vi.mock('../NonprofitDppoWorkspace.vue', () => ({ default: defineComponent({ nam
 function status(period: number, extra: Partial<NonprofitDppoStatus> = {}): NonprofitDppoStatus {
   return { supplier: 22, period: { id: period, status: 'open' } as never, loading: false, profile: { id: 1 } as never, profileError: false,
     readiness: { checked: false, calculationReady: false, steps: [] }, acceptance: { accepted: false, stale: false, can_change: true } as never, acceptanceError: false,
-    filingReady: false, formPeriodUnsupported: false, ...extra }
+    filingReady: false, formPeriodUnsupported: false, returnBlock: null, ...extra }
 }
 const head = (value: 'confirmed' | null) => ({ head: { assessment_id: value && 4, revision_no: value ? 2 : 0, status: value }, rows: [], after: null })
 async function render(first: NonprofitDppoStatus) {
@@ -73,7 +73,7 @@ it('returns to the assessment when the readiness check finds changed sources, ne
   const { w, send, state } = await render(checked({}))
   expect(state('assessment')).toBe('todo')
   expect(w.get('[data-step="assessment"]').text()).toContain('Podklady se změnily.')
-  await send(status(7, { formPeriodUnsupported: true }))
+  await send(status(7, { formPeriodUnsupported: true, returnBlock: { code: 'x', message: null } }))
   expect(state('return')).toBe('unavailable')
 })
 
@@ -97,6 +97,25 @@ it('does not send a profile refused by the server back to the assessment', async
   expect([state('profile'), state('assessment')]).toEqual(['done', 'todo'])
   await send(status(7, { profile: { id: 2 } as never, readiness: { checked: true, calculationReady: false, steps: [{ step: 'legal_profile', status: 'failed', code: 'x', message: 'Profil neplatí.' } as never] } }))
   expect(w.get('[data-step="profile"]').text()).toContain('Profil neplatí.')
+})
+
+it('looks at the profile step of the readiness, whatever else has failed', async () => {
+  mocks.history.mockResolvedValue(head(null))
+  mocks.query = { rejected_profile: '1' }
+  const step = (key: string, value: string) => ({ step: key, status: value, code: 'x', message: key + ' ' + value } as never)
+  const checked = (...steps: never[]) => status(7, { readiness: { checked: true, calculationReady: false, steps } })
+  const { w, send, state } = await render(checked(step('sources', 'failed'), step('legal_profile', 'failed')))
+  expect(w.get('[data-step="profile"]').text()).toContain('legal_profile failed')
+  expect([state('profile'), state('assessment')]).toEqual(['todo', 'waiting'])
+  // Profil prošel, odkaz z adresy ho už nezpochybní.
+  await send(checked(step('sources', 'failed'), step('legal_profile', 'ok')))
+  expect([state('profile'), state('assessment')]).toEqual(['done', 'todo'])
+})
+
+it('shows no steps for a period in another accounting framework', async () => {
+  mocks.history.mockResolvedValue(head(null))
+  const { w } = await render(status(7, { returnBlock: { code: 'nonprofit_legal_profile_framework_required', message: 'x' } }))
+  expect(w.find('[data-test="nonprofit-tax-progress"]').exists()).toBe(false)
 })
 
 it('reads the assessment again when the tab is shown again', async () => {

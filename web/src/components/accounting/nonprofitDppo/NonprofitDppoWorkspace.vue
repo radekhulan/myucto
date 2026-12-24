@@ -22,7 +22,7 @@ import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { confirmDiscardChanges } from '@/composables/useConfirmDialog'
 import type { AccountingPeriod } from '@/api/accounting'
 import type { AcceptanceState, LegalConfirm, LegalOverview, NonprofitDppoState, SavingConfirm, SavingOverview, SavingPlan, SavingReverseConfirm, SavingUseInput } from '@/api/nonprofitDppoTypes'
-import type { NonprofitDppoCard as CardKey, NonprofitDppoStatus } from './nonprofitDppoStatus'
+import { nonprofitDppoReturnBlock, type NonprofitDppoCard as CardKey, type NonprofitDppoStatus } from './nonprofitDppoStatus'
 import { differs, emptyAcceptanceForm, emptySavingsForm, profileFormOf } from './nonprofitDppoForms'
 import { NOT_ACCEPTED_CODE, SOURCES_INCOMPLETE_CODE, nonprofitDppoNextStep, type NativeResult } from './nonprofitDppoNextStep'
 import { dayAfter, fallbackPeriod, lastEndedPeriod, periodLocked, usableAsDefault } from './nonprofitDppoPeriod'
@@ -512,6 +512,7 @@ const status = computed<NonprofitDppoStatus>(() => {
   profile: own?.latest ?? null, profileError: !own && (periodsFailed.value || profileFailed.value),
   readiness: { checked, calculationReady: checked && caps?.calculation_ready === true, steps: checked ? caps?.readiness_steps ?? [] : [] },
   acceptance: own ? acceptance.value : null, acceptanceError: acceptanceFailed.value, filingReady: Boolean(own) && filingReady.value, formPeriodUnsupported: Boolean(own) && formPeriodUnsupported.value,
+  returnBlock: caps ? nonprofitDppoReturnBlock(caps) : null,
  }
 })
 watch(status, value => emit('status', value), { immediate: true })

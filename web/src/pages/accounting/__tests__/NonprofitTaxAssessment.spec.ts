@@ -101,6 +101,8 @@ beforeEach(() => {
   useToast().toasts.value.splice(0)
   mocks.translations = {}
   mocks.can.mockReturnValue(true)
+  mocks.readerProfile.mockResolvedValue({ period: { id: 7, status: 'open' }, latest: null, capabilities: { form_manifest: { form_code: 'dppdp9' } } })
+  mocks.acceptance.mockResolvedValue({ accepted: false, stale: false, can_change: true })
   mocks.periodSummary.mockResolvedValue({ source: header, latest: null })
   mocks.currentDraft.mockResolvedValue({ draft: null, capabilities: null })
   mocks.history.mockResolvedValue({ head: emptyHead, rows: [], after: null })
@@ -537,7 +539,7 @@ describe('Nonprofit tax assessment progress box', () => {
   it('shows a reader the period without asking for a draft or offering an action they may not do', async () => {
     mocks.can.mockImplementation((_permission: string, level?: string) => level !== 'write')
     mocks.acceptance.mockResolvedValue({ accepted: false, stale: false, can_change: false })
-    mocks.readerProfile.mockResolvedValue({ period: { id: 7, status: 'closed' }, latest: { id: 1 }, capabilities: {} })
+    mocks.readerProfile.mockResolvedValue({ period: { id: 7, status: 'closed' }, latest: { id: 1 }, capabilities: { form_manifest: { form_code: 'dppdp9' } } })
     const wrapper = render()
     await flushPromises()
     expect(mocks.currentDraft).not.toHaveBeenCalled()
@@ -557,19 +559,28 @@ describe('Nonprofit tax assessment progress box', () => {
     expect(mocks.acceptance).toHaveBeenCalledWith(22, 'dppd10')
     expect(step(wrapper, 'acceptance').attributes('data-status')).toBe('waiting')
     wrapper.unmount()
-    mocks.readerProfile.mockResolvedValue({ ...profile, capabilities: { form_manifest: null, operations: { compute: { allowed: false, code: 'nonprofit_dppo_form_period_not_supported', message: null } } } })
+    // Skutečná odpověď pro rok bez pravidel: žádný formulář a všechny operace se stejným kódem.
+    const blocked = { allowed: false, code: 'nonprofit_dppo_ruleset_not_supported', message: 'Rok zatím není podporovaný.' }
+    mocks.readerProfile.mockResolvedValue({ ...profile, capabilities: { form_manifest: null, operations: { compute: blocked, finalize: blocked, export_xml: blocked, submit: blocked } } })
+    mocks.acceptance.mockClear()
     const unsupported = render()
     await flushPromises()
     expect([step(unsupported, 'acceptance'), step(unsupported, 'return')].map(item => item.attributes('data-status'))).toEqual(['unavailable', 'unavailable'])
+    expect(step(unsupported, 'acceptance').text()).toContain('Rok zatím není podporovaný.')
+    expect(mocks.acceptance).not.toHaveBeenCalled()
     unsupported.unmount()
   })
 
   it('leaves a step unverified when its data cannot be read', async () => {
-    mocks.readerProfile.mockResolvedValue({ period: { id: 7, status: 'open' }, latest: null, capabilities: {} })
+    mocks.can.mockImplementation((_permission: string, level?: string) => level !== 'write')
+    mocks.readerProfile.mockResolvedValue({ period: { id: 7, status: 'open' }, latest: { id: 1 }, capabilities: { form_manifest: { form_code: 'dppdp9' } } })
     mocks.acceptance.mockRejectedValue(new Error('offline'))
     const wrapper = render()
     await flushPromises()
+    expect(mocks.acceptance).toHaveBeenCalled()
     expect(step(wrapper, 'acceptance').attributes('data-status')).toBe('unknown')
+    // Výpadek akceptace nesmí zahodit načtený profil.
+    expect(step(wrapper, 'profile').attributes('data-status')).toBe('done')
     expect(step(wrapper, 'return').attributes('data-status')).toBe('unknown')
     // Samo načtení stránky nic nekontroluje ani nepočítá.
     for (const call of [mocks.sourceFindings, mocks.checkFindings, mocks.preview]) expect(call).not.toHaveBeenCalled()

@@ -71,9 +71,13 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
   const s = status.value
   // Bez načteného profilu stránka nemá karty, na které by tlačítka vedla; chybu ukazuje sama.
   if (!s?.period || s.loading || s.profileError) return null
-  // Odkaz z posouzení nese revizi profilu, kterou server odmítl; nová revize nebo úspěšné ověření ho přebije.
-  const rejected = s.profile !== null && Number(route.query.rejected_profile) === s.profile.id && !s.readiness.calculationReady
-  const failed = s.readiness.steps.find(step => step.status === 'failed')
+  // Období v jiném účetním rámci: postup pro neziskové organizace se ho netýká, důvod píše stránka.
+  if (s.returnBlock?.code === 'nonprofit_legal_profile_framework_required') return null
+  const legalStep = s.readiness.steps.find(step => step.step === 'legal_profile')
+  // Odkaz z posouzení nese revizi profilu, kterou server odmítl; nová revize nebo ověřený profil ho přebije.
+  const rejected = s.profile !== null && Number(route.query.rejected_profile) === s.profile.id && legalStep?.status !== 'ok'
+  // Server umí vrátit víc selhaných kroků; profil je první krok postupu, bez něj posouzení založit nejde.
+  const failed = legalStep?.status === 'failed' ? legalStep : s.readiness.steps.find(step => step.status === 'failed')
   return {
     page: 'dppo',
     canManage: canManage.value,
@@ -82,7 +86,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     locked: !['open', 'closing'].includes(s.period.status),
     profile: !s.profile ? 'missing' : rejected ? 'unavailable' : 'confirmed',
     profileRevision: s.profile?.id ?? null,
-    formUnsupported: s.formPeriodUnsupported,
+    returnBlock: s.returnBlock,
     findings: null,
     draft: null,
     groups: { state: 'none' },

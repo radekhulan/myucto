@@ -14,10 +14,10 @@ vi.mock('@/composables/useIsPhone', async () => {
 })
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (error: Error) => error.message }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('cs'), t: (key: string, params?: object) => key + (params && Object.keys(params).length ? ' ' + JSON.stringify(params) : ''),
-  te: (key: string) => /assessment_stale|sources_incomplete|mixed_framework|fund_rules_outdated/.test(key) }) }))
+  te: (key: string) => /assessment_stale|legal_profile_unavailable|sources_incomplete|mixed_framework|fund_rules_outdated/.test(key) }) }))
 
 const base: Omit<NonprofitTaxProgressState, 'verification'> = { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, locked: false,
-  profile: 'confirmed', profileRevision: 31, formUnsupported: false, findings: 0, draft: 'none', groups: { state: 'none' }, preview: false,
+  profile: 'confirmed', profileRevision: 31, returnBlock: null, findings: 0, draft: 'none', groups: { state: 'none' }, preview: false,
   assessment: { revision: 2, status: 'confirmed', conversionRequired: false, sameSources: true }, acceptance: null, filing: null }
 function render(state: Partial<typeof base> = {}) {
   return mount(NonprofitTaxProgress, { props: { periodId: 7, state: { ...base, ...state }, signature: 'a' },
@@ -88,6 +88,12 @@ describe('NonprofitTaxProgress', () => {
     const link = (state: Partial<typeof base>) => JSON.parse(row(render(state), 'profile').get('a').attributes('data-to')!).query
     expect(link({ profile: 'unavailable' })).toEqual({ period: '7', rejected_profile: '31' })
     expect(link({ profile: 'missing', profileRevision: null })).toEqual({ period: '7' })
+  })
+
+  it('passes the refusal on also when only the check has found it', async () => {
+    const w = render()
+    await verify(w, { applicable: true, complete: false, findings: [{ code: 'legal_profile_unavailable' }] })
+    expect(JSON.parse(row(w, 'profile').get('a').attributes('data-to')!).query).toEqual({ period: '7', rejected_profile: '31' })
   })
 
   it('ignores a check that ends after the state has changed', async () => {

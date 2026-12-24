@@ -1,5 +1,5 @@
 import type { AccountingPeriod } from '@/api/accounting'
-import type { AcceptanceState, LegalRevision, ReadinessStep } from '@/api/nonprofitDppoTypes'
+import type { AcceptanceState, LegalCapabilities, LegalRevision, ReadinessStep } from '@/api/nonprofitDppoTypes'
 
 /** Karty obrazovky DPPO v pořadí postupu; stejný klíč nese `data-step` karty. */
 export type NonprofitDppoCard = 'profile' | 'readiness' | 'reduction' | 'savings' | 'filing'
@@ -21,4 +21,17 @@ export interface NonprofitDppoStatus {
   filingReady: boolean
   /** Zveřejněná struktura přiznání začátek období nepřijímá. */
   formPeriodUnsupported: boolean
+  /** Proč období nemá akceptaci ani přiznání; null = má je. */
+  returnBlock: NonprofitDppoReturnBlock | null
+}
+
+/** `message` serveru, když období nejde ani spočítat; null = výpočet jde, jen formulář období nepřijímá. */
+export interface NonprofitDppoReturnBlock { code: string | null; message: string | null }
+
+/** Jediné místo, kde se z odpovědi serveru pozná období bez přiznání: rozhodují operace, ne rok ani jeden kód chyby. */
+export function nonprofitDppoReturnBlock(capabilities: LegalCapabilities): NonprofitDppoReturnBlock | null {
+  const compute = capabilities.operations?.compute
+  if (compute?.allowed === false) return { code: compute.code, message: compute.message }
+  const form = Object.values(capabilities.operations ?? {}).find(operation => operation?.code === 'nonprofit_dppo_form_period_not_supported')
+  return form ? { code: form.code, message: null } : null
 }

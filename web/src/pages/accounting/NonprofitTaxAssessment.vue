@@ -6,6 +6,7 @@ import type { AcceptanceState, LegalOverview } from '@/api/nonprofitDppoTypes'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import J6AssessmentWorkspace from '@/components/accounting/nonprofitTax/J6AssessmentWorkspace.vue'
+import { nonprofitDppoReturnBlock } from '@/components/accounting/nonprofitDppo/nonprofitDppoStatus'
 import NonprofitTaxProgress from '@/components/accounting/nonprofitTax/NonprofitTaxProgress.vue'
 import type { J6WorkspaceProgress } from '@/components/accounting/nonprofitTax/j6WorkspaceProgress'
 import type { NonprofitTaxProgressState } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
@@ -53,17 +54,17 @@ function progressChanged(state: J6WorkspaceProgress | null) {
 async function loadExtras() {
   const ticket = ++extrasTicket
   const supplierNow = supplierId.value
+  legal.value = acceptance.value = null
   try {
     const profile = await nonprofitDppoApi.profile(supplierNow, periodId.value)
     if (ticket !== extrasTicket) return
-    // Akceptace se vede zvlášť pro každý formulář: bez kódu by server vrátil akceptaci staršího.
-    const accepted = await nonprofitDppoApi.acceptance(supplierNow, profile.capabilities.form_manifest?.form_code)
-    if (ticket !== extrasTicket) return
     legal.value = profile
-    acceptance.value = accepted
-  } catch {
-    if (ticket === extrasTicket) legal.value = acceptance.value = null
-  }
+    // Akceptace se vede zvlášť pro každý formulář: bez kódu by server vrátil akceptaci staršího.
+    const form = nonprofitDppoReturnBlock(profile.capabilities) ? null : profile.capabilities.form_manifest?.form_code
+    if (!form) return
+    const accepted = await nonprofitDppoApi.acceptance(supplierNow, form)
+    if (ticket === extrasTicket) acceptance.value = accepted
+  } catch { /* Nenačtený údaj zůstává null, tedy neověřený; co se načetlo, platí dál. */ }
 }
 const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null>(() => {
   const state = progress.value
@@ -83,7 +84,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     preview: state.preview,
     assessment: state.assessment,
     acceptance: acceptance.value ? { accepted: acceptance.value.accepted, stale: acceptance.value.stale, canChange: acceptance.value.can_change } : null,
-    formUnsupported: Object.values(profile?.capabilities.operations ?? {}).some(item => item?.code === 'nonprofit_dppo_form_period_not_supported'),
+    returnBlock: profile ? nonprofitDppoReturnBlock(profile.capabilities) : null,
     filing: null,
   }
 })

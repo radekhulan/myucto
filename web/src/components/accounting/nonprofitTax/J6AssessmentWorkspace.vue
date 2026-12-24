@@ -1185,7 +1185,7 @@ async function goToStep(action: NonprofitTaxStepAction) {
   if (action === 'count') return groups.ensureAll()
   if (action === 'findings') {
     // Zjištění našla až kontrola aktuálnosti: načtený přehled o nich ještě neví.
-    if (!current.value?.finding_count) await loadOverview()
+    if (!current.value?.finding_count) await requestOverview()
     return current.value?.finding_count ? showFindingRows() : undefined
   }
   if (action === 'proposals') return resolveGroupBlock('proposals')

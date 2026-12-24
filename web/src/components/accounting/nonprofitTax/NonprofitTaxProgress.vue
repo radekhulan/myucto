@@ -108,7 +108,7 @@ function linkOf(action: NonprofitTaxStepAction): RouteLocationRaw | null {
   const onDppo = DPPO_ACTIONS.has(action)
   if (onDppo === (props.state.page === 'dppo')) return null
   // Profil, který server odmítl použít, by druhá stránka bez ověření připravenosti ukázala jako hotový a poslala zpět.
-  const rejected = action === 'profile' && props.state.profile === 'unavailable' && props.state.profileRevision !== null
+  const rejected = action === 'profile' && props.state.profileRevision !== null && (props.state.profile === 'unavailable' || (verification.value?.profile.length ?? 0) > 0)
   return onDppo ? { name: 'accounting-nonprofit-dppo', query: { period: String(props.periodId), ...(rejected ? { rejected_profile: String(props.state.profileRevision) } : {}) } }
     : { name: 'accounting-nonprofit-tax', params: { id: String(props.periodId) }, ...(action === 'findings' ? { query: { findings: '1' } } : {}) }
 }

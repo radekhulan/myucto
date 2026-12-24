@@ -64,8 +64,8 @@ export interface NonprofitTaxProgressState {
   preview: boolean
   assessment: NonprofitTaxAssessmentState | null
   acceptance: { accepted: boolean; stale: boolean; canChange: boolean } | null
-  /** Pro začátek období zatím není formulář přiznání (hlásí server, neodvozuje se z roku). */
-  formUnsupported: boolean
+  /** Období bez akceptace a přiznání podle serveru; `message` = nejde ani spočítat. */
+  returnBlock: { message: string | null } | null
   /** Jen stránka DPPO: `problem` = krok, u kterého ověření připravenosti selhalo, s hláškou serveru. */
   filing: { checked: boolean; calculationReady: boolean; ready: boolean; problem: { step: 'profile' | 'dimensions' | 'assessment'; text: string } | null } | null
   verification: NonprofitTaxVerification | null
@@ -109,7 +109,8 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     const extra = { action: 'findings', allowed: s.canClassify, who: 'classify' } as const
     if (problem?.step === 'dimensions') return raw('dimensions', 'open', { ...extra, note: { text: problem.text } })
     if (check?.dimensions.length) return raw('dimensions', 'open', { ...extra, note: texts(check.dimensions) })
-    if (s.findings === null) return covered ? raw('dimensions', 'done', { note: part }) : raw('dimensions', 'unknown', { ...extra, allowed: true })
+    // V uzavřeném období platí potvrzená revize; dnešní počet jde podle nejnovějších pravidel a nic na něm nezmění.
+    if (s.findings === null || (s.locked && covered)) return covered ? raw('dimensions', 'done', { note: part }) : raw('dimensions', 'unknown', { ...extra, allowed: true })
     if (s.findings > 0) return raw('dimensions', 'open', { ...extra, note: note('findings', { count: s.findings }, s.findings) })
     return raw('dimensions', 'done', { note: covered ? part : null })
   }
@@ -169,12 +170,15 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     return raw('assessment', 'done', { ...verify,
       note: note(ownChanges ? 'assessment.ownChanges' : a.sameSources ? 'assessment.sourcesSame' : 'assessment.unverified') })
   }
+  function blockNote(block: { message: string | null }): NonprofitTaxStepNote {
+    return block.message ? { text: block.message } : note('return.unsupported')
+  }
   function readinessNote(checked: boolean): NonprofitTaxStepNote {
     return note(checked ? 'acceptance.readinessFailed' : 'acceptance.afterReadiness')
   }
   function acceptance(): Raw {
     // Akceptace se vede k formuláři; bez něj by se ukázala ta, která patří staršímu.
-    if (s.formUnsupported) return raw('acceptance', 'unavailable', { note: note('return.unsupported') })
+    if (s.returnBlock) return raw('acceptance', 'unavailable', { note: blockNote(s.returnBlock) })
     const a = s.acceptance
     if (a === null) return raw('acceptance', 'unknown', { action: 'acceptance', allowed: true })
     if (a.accepted && !a.stale) return raw('acceptance', 'done')
@@ -185,7 +189,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   function filing(): Raw {
     const f = s.filing
     const reader = { allowed: s.canReadReports, who: 'reports' } as const
-    if (s.formUnsupported) return raw('return', 'unavailable', { note: note('return.unsupported') })
+    if (s.returnBlock) return raw('return', 'unavailable', { note: blockNote(s.returnBlock) })
     if (f === null) return raw('return', 'unknown', { ...reader, action: s.page === 'dppo' ? null : 'filing' })
     if (!f.checked) return raw('return', 'unknown', { ...reader, action: 'readiness' })
     // Důvod neúspěšného ověření ukazuje karta připravenosti, ne karta přiznání.

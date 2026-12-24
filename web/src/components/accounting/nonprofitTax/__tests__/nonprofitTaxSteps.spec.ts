@@ -10,7 +10,7 @@ const none = { revision: 0, status: null, conversionRequired: false, sameSources
 const confirmedRevision = { revision: 3, status: 'confirmed' as const, conversionRequired: false, sameSources: true }
 /** Nový uživatel s právem uzávěrky na začátku období. */
 function state(extra: Partial<NonprofitTaxProgressState> = {}): NonprofitTaxProgressState {
-  return { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, locked: false, profile: 'confirmed', profileRevision: 31, formUnsupported: false, findings: 0,
+  return { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, locked: false, profile: 'confirmed', profileRevision: 31, returnBlock: null, findings: 0,
     draft: { issue: null, unchangedSinceRevision: false }, groups: { state: 'complete', rows: 10, decided: 10, missingKinds: 0 }, preview: false,
     assessment: none, acceptance: { accepted: false, stale: false, canChange: true }, filing: null, verification: null, ...extra }
 }
@@ -117,12 +117,24 @@ describe('nonprofitTaxSteps', () => {
   })
 
   it('offers nothing in a closed period the server would refuse', () => {
-    for (const extra of [{ profile: 'missing', draft: 'none' }, { findings: 2, draft: 'none', assessment: confirmedRevision }] as Partial<NonprofitTaxProgressState>[]) {
+    for (const extra of [{ profile: 'missing', draft: 'none' }, { findings: 2, draft: 'none' }] as Partial<NonprofitTaxProgressState>[]) {
       const steps = nonprofitTaxSteps(state({ locked: true, ...extra }))
       expect(steps.filter(item => item.status === 'todo' || item.status === 'waiting').map(item => item.key)).toEqual([])
       const key = extra.findings ? 'dimensions' : 'profile'
       expect(steps.find(item => item.key === key)).toMatchObject({ status: 'unavailable', action: null, who: null, note: { code: 'locked' } })
     }
+  })
+
+  it('lets the confirmed revision of a closed period stand against the findings of newer rules', () => {
+    const s = state({ locked: true, findings: 2, draft: 'none', assessment: confirmedRevision })
+    expect(statuses(s)).toMatchObject({ dimensions: 'done', assessment: 'done', acceptance: 'todo' })
+    // Když nedostatek potvrdí sama kontrola, uzavřené období už dál nepustí.
+    expect(statuses({ ...s, verification: verified({ dimensions: ['X'] }) })).toMatchObject({ dimensions: 'unavailable', acceptance: 'unavailable' })
+  })
+
+  it('says why a period that cannot be calculated has no return', () => {
+    const s = state({ returnBlock: { message: 'Pravidla pro rok chybí.' }, acceptance: { accepted: true, stale: false, canChange: true } })
+    for (const key of ['acceptance', 'return'] as const) expect(step(s, key)).toMatchObject({ status: 'unavailable', action: null, note: { text: 'Pravidla pro rok chybí.' } })
   })
 
   it('compares the sources of the revision for free and warns only where something can be done', () => {
@@ -181,7 +193,7 @@ describe('nonprofitTaxSteps', () => {
     const open = { ...confirmed, acceptance: { accepted: false, stale: false, canChange: true } }
     expect(step(open, 'acceptance')).toMatchObject({ status: 'todo', action: 'readiness', note: { code: 'acceptance.afterReadiness' } })
     expect(step({ ...open, filing: { ...filing, checked: true, calculationReady: true } }, 'acceptance')).toMatchObject({ status: 'todo', action: 'acceptance' })
-    expect(step({ ...open, formUnsupported: true }, 'acceptance').status).toBe('unavailable')
+    expect(step({ ...open, returnBlock: { message: null } }, 'acceptance').status).toBe('unavailable')
     // Údaje přiznání chybí: ověřeno už je, důvod je u připravenosti.
     const incomplete = { ...confirmed, filing: { ...filing, checked: true } }
     expect(step(incomplete, 'return')).toMatchObject({ status: 'todo', action: 'readiness', note: { code: 'acceptance.readinessFailed' } })
@@ -190,7 +202,7 @@ describe('nonprofitTaxSteps', () => {
     const rejected = { ...confirmed, filing: { ...filing, checked: true, problem: { step: 'profile' as const, text: 'Profil neplatí.' } } }
     expect(step(rejected, 'profile')).toMatchObject({ status: 'todo', action: 'profile', note: { text: 'Profil neplatí.' } })
     // Období bez formuláře podání nikdy není „udělat teď“.
-    expect(step({ ...confirmed, formUnsupported: true }, 'return')).toMatchObject({ status: 'unavailable', action: null, note: { code: 'return.unsupported' } })
+    expect(step({ ...confirmed, returnBlock: { message: null } }, 'return')).toMatchObject({ status: 'unavailable', action: null, note: { code: 'return.unsupported' } })
   })
 
   it('has a translation for every code in both languages', () => {
