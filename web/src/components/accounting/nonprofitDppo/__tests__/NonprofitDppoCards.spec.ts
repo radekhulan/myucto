@@ -254,6 +254,26 @@ describe('akceptace', () => {
     expect(w.get('[data-test=acceptance-form]').find('[data-field=acceptance-reference]').exists()).toBe(false)
     expect(filled()).toEqual(['nonprofitDppo.acceptance.revoke'])
   })
+  it('box Postup otevře formulář akceptace a rozepsaný jen zaměří', async () => {
+    await open(); await check(ready())
+    const openAcceptance = () => { (w.vm as unknown as { openAcceptance: () => void }).openAcceptance(); return flushPromises() }
+    // Tlačítko akceptace je v horní liště, na kartě by krok skončil bez akce.
+    expect(card('filing').find('[data-field=acceptance-reference]').exists()).toBe(false)
+    await openAcceptance()
+    expect(card('filing').find('[data-field=acceptance-reference]').exists()).toBe(true)
+    await fillAcceptance(); await openAcceptance()
+    expect(discard).not.toHaveBeenCalled()
+    expect((w.get('[data-field=acceptance-reference]').element as HTMLInputElement).value).toBe('Synthetic')
+  })
+
+  it('stav hlásí zamčení, dokud ověření běží', async () => {
+    await open()
+    expect(status().locked).toBe(false)
+    api.readiness.mockReturnValueOnce(new Promise(() => undefined))
+    await click('nonprofitDppo.checkReadiness')
+    expect(status().locked).toBe(true)
+  })
+
   it('po akceptaci i odvolání zůstane připravenost a výpočet, nález zmizí a vrátí se', async () => {
     await open(); await check(ready())
     expect(w.text()).toContain('Synthetic acceptance needed')

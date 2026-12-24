@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { NonprofitDppoStatus } from '../nonprofitDppoStatus'
 import View from '@/views/NonprofitDppoView.vue'
 
-const mocks = vi.hoisted(() => ({ query: {} as Record<string, string>, history: vi.fn(), focusCard: vi.fn(), checkReadiness: vi.fn(), can: vi.fn() }))
+const mocks = vi.hoisted(() => ({ query: {} as Record<string, string>, history: vi.fn(), focusCard: vi.fn(), checkReadiness: vi.fn(), openAcceptance: vi.fn(), can: vi.fn() }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: mocks.query }), useRouter: () => ({ replace: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('cs'), t: (key: string) => key, te: () => false }) }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: { history: mocks.history } }))
@@ -12,10 +12,10 @@ vi.mock('@/api/closing', () => ({ closingApi: {} }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 }, csrfToken: 'synthetic', can: mocks.can }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 22 }) }))
 vi.mock('../NonprofitDppoWorkspace.vue', () => ({ default: defineComponent({ name: 'WorkspaceStub', emits: ['status', 'period'],
-  setup: (_, { slots, expose }) => { expose({ focusCard: mocks.focusCard, checkReadiness: mocks.checkReadiness }); return () => h('div', slots.progress?.()) } }) }))
+  setup: (_, { slots, expose }) => { expose({ focusCard: mocks.focusCard, checkReadiness: mocks.checkReadiness, openAcceptance: mocks.openAcceptance }); return () => h('div', slots.progress?.()) } }) }))
 
 function status(period: number, extra: Partial<NonprofitDppoStatus> = {}): NonprofitDppoStatus {
-  return { supplier: 22, period: { id: period, status: 'open' } as never, loading: false, profile: { id: 1 } as never, profileError: false,
+  return { supplier: 22, period: { id: period, status: 'open', fiscal_year: 2025 } as never, locked: false, loading: false, profile: { id: 1 } as never, profileError: false,
     readiness: { checked: false, calculationReady: false, steps: [] }, acceptance: { accepted: false, stale: false, can_change: true } as never, acceptanceError: false,
     filingReady: false, formPeriodUnsupported: false, returnBlock: null, ...extra }
 }
@@ -118,13 +118,33 @@ it('shows no steps for a period in another accounting framework', async () => {
   expect(w.find('[data-test="nonprofit-tax-progress"]').exists()).toBe(false)
 })
 
-it('waits with the actions until the acceptance is read', async () => {
+it('waits with the actions while the page is locked', async () => {
   mocks.history.mockResolvedValue(head('confirmed'))
-  const { w, send } = await render(status(7, { acceptance: null }))
+  const { w, send } = await render(status(7, { locked: true }))
   const button = () => w.get('[data-action="readiness"]')
   expect(button().attributes('disabled')).toBeDefined()
-  await send(status(7))
+  await send(status(7, { acceptance: null, acceptanceError: true }))
   expect(button().attributes('disabled')).toBeUndefined()
+})
+
+it('opens the acceptance form and the return itself, not a card without a button', async () => {
+  mocks.history.mockResolvedValue(head('confirmed'))
+  const readiness = { checked: true, calculationReady: true, steps: [] }
+  const { w, send } = await render(status(7, { readiness }))
+  await w.get('[data-action="acceptance"]').trigger('click')
+  expect(mocks.openAcceptance).toHaveBeenCalledTimes(1)
+  expect(mocks.focusCard).not.toHaveBeenCalled()
+  // Nenačtenou akceptaci jde zopakovat jen v kartě.
+  await send(status(7, { readiness, acceptance: null, acceptanceError: true }))
+  await w.get('[data-action="acceptance"]').trigger('click')
+  expect(mocks.focusCard).toHaveBeenCalledWith('filing')
+  const accepted = { accepted: true, stale: false, can_change: true } as never
+  await send(status(7, { readiness, acceptance: accepted }))
+  expect(w.get('[data-action="filing"]').text()).toBe('nonprofitTaxProgress.actions.filingState')
+  await send(status(7, { readiness, acceptance: accepted, filingReady: true }))
+  const link = w.get('a[data-action="filing"]')
+  expect(link.text()).toBe('nonprofitDppo.openFiling')
+  expect(JSON.parse(link.attributes('data-to')!)).toEqual({ name: 'reports-income-tax', query: { type: 'po', year: '2025', tab: 'nahled' } })
 })
 
 it('reads the assessment again when the tab is shown again', async () => {

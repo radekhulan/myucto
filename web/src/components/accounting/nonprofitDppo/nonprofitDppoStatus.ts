@@ -9,6 +9,8 @@ export interface NonprofitDppoStatus {
   supplier: number
   /** Vybrané období; null = zatím nevybrané nebo firma žádné nemá. */
   period: AccountingPeriod | null
+  /** Plocha právě čte nebo zapisuje: její akce teď nic neudělají. */
+  locked: boolean
   /** Údaje období se teprve načítají, hodnoty níže ještě neplatí. */
   loading: boolean
   /** Potvrzený profil období; null bez `loading` a `profileError` = nepotvrzený. */

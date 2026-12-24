@@ -329,6 +329,14 @@ describe('J6 workspace progress', () => {
     await flushPromises()
     expect(tier(undecided, 'preview')).toBe('secondary')
     undecided.unmount()
+    // Nevyřízené návrhy a nezachycené podklady: vypnutý náhled nemá být hlavní tlačítko.
+    for (const extra of [{ pending_proposals: 2 }, { can_preview: false, reason_code: 'nonprofit_tax_draft_source_not_captured' }]) {
+      api.currentDraft.mockResolvedValue({ draft, capabilities: { ...capabilities, ...extra }, legal_profile: legal, decision_schema: {} })
+      const waiting = render()
+      await flushPromises()
+      expect(tier(waiting, 'preview')).toBe('secondary')
+      waiting.unmount()
+    }
     api.sourceGroups.mockResolvedValue({ revision: 3, groups: [], declared_cohorts: [], after: null })
     // Potvrzená revize beze změny: další náhled už není hlavní krok.
     api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 12, finding_count: 0 },

@@ -501,13 +501,15 @@ function showError(card: CardKey | null) {
 }
 const errorIn = computed(() => errorCard.value && (errorCard.value === 'savings' ? savingsShown.value : legal.value) ? errorCard.value : null)
 const cardError = (card: CardKey) => errorIn.value === card ? error.value : ''
-defineExpose({ focusCard, checkReadiness })
+/** Akceptace z boxu Postup: otevře formulář (tlačítko stojí v horní liště, ne v kartě), už otevřený jen zaměří. */
+function openAcceptance() { if (activeForm.value === 'accept') focusCard('filing', true); else void openForm('accept') }
+defineExpose({ focusCard, checkReadiness, openAcceptance })
 
 const status = computed<NonprofitDppoStatus>(() => {
  // Profil jiného než vybraného období se nikdy neposílá: po přepnutí platí `loading`, dokud nedojdou údaje nového období.
  const own = legal.value?.period.id === period.value ? legal.value : null, caps = own?.capabilities, checked = Boolean(own && caps?.readiness_checked)
  return {
-  supplier: props.supplier, period: selectedPeriod.value ?? null,
+  supplier: props.supplier, period: selectedPeriod.value ?? null, locked: locked.value,
   loading: !own && !periodsFailed.value && !profileFailed.value && (busy.value || !periodsLoaded.value || period.value !== 0),
   profile: own?.latest ?? null, profileError: !own && (periodsFailed.value || profileFailed.value),
   readiness: { checked, calculationReady: checked && caps?.calculation_ready === true, steps: checked ? caps?.readiness_steps ?? [] : [] },

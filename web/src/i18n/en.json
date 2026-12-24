@@ -47739,6 +47739,7 @@
       "acceptance": "Open acceptance",
       "readiness": "Check calculation readiness",
       "readinessIssues": "Show problems",
+      "filingState": "Show return status",
       "filing": "Open the return"
     }
   },

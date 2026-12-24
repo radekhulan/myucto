@@ -98,20 +98,23 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
       problem: failed && failed.step !== 'return_data' ? { step: problemStep(failed), text: failed.message ?? failed.code ?? '' } : null },
   }
 })
-/** Dokud se čte akceptace, plocha je zamčená a ověření by tiše skončilo. */
-const cardsLocked = computed(() => status.value !== null && status.value.acceptance === null && !status.value.acceptanceError)
+/** Připravené přiznání se dělá na své stránce, karta tady na něj jen odkazuje. */
+const returnLink = computed(() => status.value?.filingReady && status.value.period
+  ? { name: 'reports-income-tax', query: { type: 'po', year: String(status.value.period.fiscal_year), tab: 'nahled' } } : undefined)
 function goToCard(action: NonprofitTaxStepAction) {
   if (action === 'profile') workspace.value?.focusCard('profile')
   if (action === 'readiness' || action === 'readinessIssues') workspace.value?.focusCard('readiness')
   // Karta před prvním ověřením vlastní tlačítko nemá, proto ověření spustí rovnou krok.
   if (action === 'readiness') void workspace.value?.checkReadiness()
-  if (action === 'acceptance' || action === 'filing') workspace.value?.focusCard('filing')
+  // Bez načtené akceptace vede krok na kartu, kde jde čtení zopakovat.
+  if (action === 'acceptance' && status.value?.acceptance && !status.value.acceptanceError) workspace.value?.openAcceptance()
+  else if (action === 'acceptance' || action === 'filing') workspace.value?.focusCard('filing')
 }
 </script>
 <template>
   <NonprofitDppoWorkspace v-if="id" ref="workspace" :key="id" :supplier="id" :can-manage="canManage" :can-edit-return="canEditReturn" :can-write-accounting="canWriteAccounting" :can-read-reports="canReadReports" :can-create-period="canCreatePeriod" :initial-period="initialPeriod" :initial-year="initialYear" @period="syncPeriod" @status="statusChanged">
     <template #progress>
-      <NonprofitTaxProgress v-if="boxState && status?.period" :key="status.period.id" :period-id="status.period.id" :state="boxState" :loading="cardsLocked" @go="goToCard" />
+      <NonprofitTaxProgress v-if="boxState && status?.period" :key="status.period.id" :period-id="status.period.id" :state="boxState" :loading="status.locked" :return-link="returnLink" @go="goToCard" />
     </template>
   </NonprofitDppoWorkspace>
 </template>

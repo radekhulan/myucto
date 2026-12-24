@@ -24,6 +24,8 @@ const props = defineProps<{
   signature?: string
   /** Stránka stav právě obnovuje: box ukazuje poslední známý a akce nenabízí. */
   loading?: boolean
+  /** Stránka přiznání, když už ho jde dokončit. */
+  returnLink?: RouteLocationRaw
 }>()
 /** Krok, který se dělá na této stránce; ostatní vedou odkazem na druhou. */
 const emit = defineEmits<{ go: [action: NonprofitTaxStepAction] }>()
@@ -105,6 +107,7 @@ const current = computed(() => currentStepIndex(steps.value))
 const DPPO_ACTIONS: ReadonlySet<NonprofitTaxStepAction> = new Set(['profile', 'acceptance', 'readiness', 'readinessIssues', 'filing'])
 /** Odkaz na druhou stránku se stejným obdobím; null = krok se dělá tady. */
 function linkOf(action: NonprofitTaxStepAction): RouteLocationRaw | null {
+  if (action === 'filing' && props.returnLink) return props.returnLink
   const onDppo = DPPO_ACTIONS.has(action)
   if (onDppo === (props.state.page === 'dppo')) return null
   // Profil, který server odmítl použít, by druhá stránka bez ověření připravenosti ukázala jako hotový a poslala zpět.
@@ -126,6 +129,7 @@ function run(action: NonprofitTaxStepAction) {
 }
 function actionLabel(action: NonprofitTaxStepAction): string {
   if (action === 'verify' && verifyError.value) return t('nonprofitTaxProgress.actions.retry')
+  if (action === 'filing' && props.state.page === 'dppo') return t(props.returnLink ? 'nonprofitDppo.openFiling' : 'nonprofitTaxProgress.actions.filingState')
   return t('nonprofitTaxProgress.actions.' + action)
 }
 
