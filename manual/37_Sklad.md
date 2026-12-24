@@ -1828,7 +1828,10 @@ Pravidla účetního FIFO:
 
 `Sklad → Příjemky a výdejky` je seznam všech skladových dokladů se záložkami
 **Vše**, **Příjemky**, **Výdejky** a **Převodky** (stránkovaný, nejvýše 500 řádků
-na stránku). Filtry: sklad, stav a fulltext. Sloupce zahrnují číslo dokladu, datum,
+na stránku). Filtry: sklad, stav, původ a fulltext. Volba původu **Automaticky (mimo ruční)**
+ukáže vše, co vzniklo z faktur, dobropisů, objednávek a inventur, **Ručně** naopak jen doklady
+založené v editoru. Filtry a stránka jsou v adrese, po otevření dokladu a návratu zpět najdete
+seznam stejný (platí i pro `Skladové karty` a `Objednávky dodavatelům`). Sloupce zahrnují číslo dokladu, datum,
 typ, sklad (u převodky „odkud → kam"), partnera, popis, **původ** a **stav**.
 
 Doklad má tři podoby:
@@ -2001,7 +2004,8 @@ popisu, pro sklad řádku (viz [§ 15.9.3](15_Faktura_editor.md#1593-polozky)).
 Je-li zapnutá **automatická výdejka** ([§ 37.12.1](#37121-zapnuti-modulu)), při
 vystavení běžné nebo finální faktury s takto napojenými řádky systém automaticky
 založí a rovnou zaúčtuje výdejku (původ „Vydaná faktura“), v jedné transakci se
-samotným vystavením faktury. Má-li faktura řádky z víc skladů, založí se samostatná
+samotným vystavením faktury. Popis výdejky uvádí číslo dokladu a rozlišuje fakturu
+a zjednodušený daňový doklad. Má-li faktura řádky z víc skladů, založí se samostatná
 výdejka pro každý sklad. Proforma a daňový doklad k platbě skladem nehýbou, čerpá se
 až finální faktura. Storno faktury (interní zrušení) automaticky stornuje i navázanou
 výdejku a **dobropis** zboží vrátí zpátky na sklad **v původní pořizovací ceně**

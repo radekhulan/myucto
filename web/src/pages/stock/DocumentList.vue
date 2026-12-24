@@ -2,11 +2,12 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { stockApi, type StockDocument, type StockDocType, type StockDocStatus, type Warehouse } from '@/api/stock'
+import { stockApi, type StockDocument, type StockDocType, type StockDocStatus, type StockDocOrigin, type Warehouse } from '@/api/stock'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { formatDate } from '@/composables/useFormat'
 import { useRowLink } from '@/composables/useRowLink'
+import { useListQuery } from '@/composables/useListQuery'
 import FilterBar, { type FilterChip } from '@/components/ui/FilterBar.vue'
 import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
 import ColumnPicker from '@/components/ui/ColumnPicker.vue'
@@ -65,8 +66,11 @@ const filters = reactive({
   doc_type: '' as '' | StockDocType,
   warehouse_id: '' as number | '',
   status: '' as '' | StockDocStatus,
+  origin: '' as '' | 'auto' | StockDocOrigin,
   q: '',
 })
+/** „Automaticky“ = všechno, co nevzniklo ručně. */
+const ORIGINS: Array<'auto' | StockDocOrigin> = ['manual', 'auto', 'invoice', 'credit_note', 'purchase_invoice', 'purchase_order', 'inventory', 'serial_assignment']
 
 /**
  * Odznáček a chipy pro sbalenou lištu filtrů.
@@ -77,6 +81,7 @@ const activeFilterCount = computed(() => {
   let n = 0
   if (filters.warehouse_id !== '') n++
   if (filters.status) n++
+  if (filters.origin) n++
   return n
 })
 
@@ -91,22 +96,26 @@ const filterChips = computed<FilterChip[]>(() => {
     if (w) chips.push({ key: 'warehouse', value: w.name })
   }
   if (filters.status) chips.push({ key: 'status', value: t(`stock.doc_status.${filters.status}`) })
+  if (filters.origin) chips.push({ key: 'origin', label: t('stock.documents.filter_origin'), value: t(`stock.origin.${filters.origin}`) })
   return chips
 })
 
 function clearFilter(key: string) {
   if (key === 'warehouse') filters.warehouse_id = ''
   if (key === 'status') filters.status = ''
+  if (key === 'origin') filters.origin = ''
   applyFilters()
 }
 
 async function load() {
+  listQuery.sync()
   loading.value = true
   try {
     const r = await stockApi.listDocuments({
       doc_type: filters.doc_type || undefined,
       warehouse_id: filters.warehouse_id || undefined,
       status: filters.status || undefined,
+      origin: filters.origin || undefined,
       q: filters.q || undefined,
       limit: perPage.value,
       offset: (page.value - 1) * perPage.value,
@@ -125,13 +134,13 @@ function selectTab(k: '' | StockDocType) {
   showImport.value = false
   filters.doc_type = k
   page.value = 1
-  router.replace({ query: { ...route.query, type: k || undefined } })
   load()
 }
 function applyFilters() { page.value = 1; load() }
 function resetFilters() {
   filters.warehouse_id = ''
   filters.status = ''
+  filters.origin = ''
   filters.q = ''
   applyFilters()
 }
@@ -145,16 +154,21 @@ function buildQuery(): Record<string, string> {
   if (filters.doc_type) q.type = filters.doc_type
   if (filters.warehouse_id !== '') q.warehouse_id = String(filters.warehouse_id)
   if (filters.status) q.status = filters.status
+  if (filters.origin) q.origin = filters.origin
   if (filters.q) q.q = filters.q
   return q
 }
 function applyQueryToPage(q: Record<string, string>) {
-  filters.doc_type = (q.type as StockDocType) || ''
+  showImport.value = false
+  filters.doc_type = TABS.find(tab => tab.key === q.type)?.key ?? ''
   filters.warehouse_id = q.warehouse_id ? Number(q.warehouse_id) : ''
   filters.status = (q.status as StockDocStatus) || ''
+  filters.origin = ORIGINS.find(origin => origin === q.origin) ?? ''
   filters.q = q.q ?? ''
-  applyFilters()
+  page.value = Math.max(1, Math.trunc(Number(q.page)) || 1)
+  load()
 }
+const listQuery = useListQuery(() => page.value > 1 ? { ...buildQuery(), page: String(page.value) } : buildQuery(), applyQueryToPage)
 
 const COLUMNS: ColumnDef[] = [
   { key: 'number', labelKey: 'stock.documents.col_number', required: true },
@@ -205,19 +219,11 @@ function openDetail(d: StockDocument, e?: MouseEvent) {
 onMounted(async () => {
   consumeReceiptImportQuery()
   try { warehouses.value = await stockApi.listWarehouses(true) } catch { warehouses.value = [] }
-  const q = route.query.type
-  if (typeof q === 'string' && ['receipt', 'issue', 'transfer'].includes(q)) filters.doc_type = q as StockDocType
-  if (Object.keys(route.query).length === 0 && await saved.applyDefaultIfAny()) return
+  if (listQuery.restore() || await saved.applyDefaultIfAny()) return
   await load()
 })
 
 watch(() => route.query.receipt_import, consumeReceiptImportQuery)
-
-watch(() => route.query.type, (v) => {
-  showImport.value = false
-  const val = (typeof v === 'string' && ['receipt', 'issue', 'transfer'].includes(v)) ? v as StockDocType : ''
-  if (val !== filters.doc_type) { filters.doc_type = val; page.value = 1; load() }
-})
 </script>
 
 <template>
@@ -342,6 +348,11 @@ watch(() => route.query.type, (v) => {
         <option value="draft">{{ t('stock.doc_status.draft') }}</option>
         <option value="posted">{{ t('stock.doc_status.posted') }}</option>
         <option value="reversed">{{ t('stock.doc_status.reversed') }}</option>
+      </select>
+      <select v-model="filters.origin" @change="applyFilters" class="h-9 px-3 border border-neutral-300 rounded-md text-sm bg-surface"
+        :title="t('stock.documents.filter_origin')">
+        <option value="">{{ t('stock.documents.filter_origin') }}: {{ t('common.all') }}</option>
+        <option v-for="origin in ORIGINS" :key="origin" :value="origin">{{ t(`stock.origin.${origin}`) }}</option>
       </select>
 
       <template #actions>

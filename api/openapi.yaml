@@ -32302,6 +32302,8 @@ paths:
           - inventory
           - purchase_order
           - serial_assignment
+          - auto
+        description: '`auto` vrátí vše kromě ručně založených dokladů.'
       - in: query
         name: warehouse_id
         schema:

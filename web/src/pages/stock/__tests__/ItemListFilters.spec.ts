@@ -4,6 +4,8 @@ import { reactive, ref } from 'vue'
 
 const m = vi.hoisted(() => ({
   listItems: vi.fn(),
+  route: { query: {} as Record<string, string> },
+  replace: vi.fn(),
   listWarehouses: vi.fn(),
   listManufacturers: vi.fn(),
   listCategories: vi.fn(),
@@ -59,7 +61,9 @@ vi.mock('@/composables/useSavedFilters', () => ({
 }))
 vi.mock('@/components/ui/buttonStyles', () => ({ ICONS: new Proxy({}, { get: () => 'M0 0' }), btnFilled: () => '', btnOutline: () => '' }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), RouterLink: { template: '<a><slot /></a>' } }))
+vi.mock('vue-router', () => ({
+  useRoute: () => m.route, useRouter: () => ({ replace: m.replace }), RouterLink: { template: '<a><slot /></a>' },
+}))
 
 import ItemList from '../ItemList.vue'
 
@@ -68,6 +72,7 @@ const filterBar = { template: '<div><slot name="primary" /><slot /><slot name="a
 describe('ItemList catalog filters', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    m.route.query = {}
     m.supplier = { is_vat_payer: true, default_prices_include_vat: false }
     for (const key of Object.keys(m.tableOptions)) delete m.tableOptions[key]
     m.canWrite.mockReturnValue(false)
@@ -133,6 +138,25 @@ describe('ItemList catalog filters', () => {
       attribute_filters: [],
       page: 1,
     }), expect.anything())
+  })
+
+  it('filtry drží v adrese a po návratu z karty je obnoví', async () => {
+    const global = { stubs: {
+      FilterBar: filterBar, SavedFiltersMenu: true, ColumnPicker: true, DensityToggle: true,
+      SortableTh: true, EmptyState: true, RouterLink: { template: '<a><slot /></a>' },
+    } }
+    const wrapper = mount(ItemList, { global })
+    await flushPromises()
+    await wrapper.get('select[title="stock.items.filter_manufacturer"]').setValue('11')
+    expect(m.replace).toHaveBeenLastCalledWith({ query: { manufacturer_id: '11' } })
+    wrapper.unmount()
+
+    m.listItems.mockClear()
+    m.route.query = { manufacturer_id: '11', q: 'filtr' }
+    mount(ItemList, { global })
+    await flushPromises()
+    expect(m.listItems).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ manufacturer_id: 11, q: 'filtr' }), expect.anything())
+    expect(m.applyDefault).toHaveBeenCalledTimes(1)
   })
 
   it('loads the first page without waiting for codebooks or loading the vendor directory', async () => {

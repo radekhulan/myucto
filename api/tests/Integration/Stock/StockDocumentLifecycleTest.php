@@ -24,6 +24,27 @@ final class StockDocumentLifecycleTest extends StockTestCase
 {
     // ── 1) post/reverse idempotence ─────────────────────────────────────────
 
+    public function testListSeparatesManualFromAutomaticDocuments(): void
+    {
+        $supplierId = $this->createSupplier();
+        $whId = $this->warehouse($supplierId);
+        $itemId = $this->item($supplierId, 'ORIGIN');
+        foreach (['manual', 'purchase_invoice', 'inventory'] as $origin) {
+            $this->documents->create($supplierId, [
+                'doc_type' => 'receipt', 'origin' => $origin, 'warehouse_id' => $whId, 'doc_date' => '2099-01-05', 'description' => $origin,
+                'lines' => [['stock_item_id' => $itemId, 'qty' => '1.000', 'unit_cost' => '10.00']],
+            ], $this->userId);
+        }
+        $origins = function (array $filters) use ($supplierId): array {
+            $found = array_column($this->docsRepo->list($supplierId, $filters), 'origin');
+            sort($found);
+            return $found;
+        };
+        self::assertSame(['inventory', 'manual', 'purchase_invoice'], $origins([]));
+        self::assertSame(['manual'], $origins(['origin' => 'manual']));
+        self::assertSame(['inventory', 'purchase_invoice'], $origins(['origin' => 'auto']));
+    }
+
     public function testDoublePostIsIdempotentNoOp(): void
     {
         $supplierId = $this->createSupplier();

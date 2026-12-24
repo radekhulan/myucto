@@ -109,7 +109,10 @@ final class StockDocumentRepository
             $where[]  = 'd.status = ?';
             $params[] = (string) $filters['status'];
         }
-        if (!empty($filters['origin'])) {
+        if (($filters['origin'] ?? '') === 'auto') {
+            // Vše, co nevzniklo ručně: z faktur, dobropisů, objednávek a inventur.
+            $where[] = "d.origin <> 'manual'";
+        } elseif (!empty($filters['origin'])) {
             $where[]  = 'd.origin = ?';
             $params[] = (string) $filters['origin'];
         }

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
 import {
   purchaseOrdersApi, type PurchaseOrder, type PurchaseOrderState,
 } from '@/api/purchaseOrders'
@@ -10,6 +9,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { formatDate, formatMoney } from '@/composables/useFormat'
 import { useRowLink } from '@/composables/useRowLink'
+import { useListQuery } from '@/composables/useListQuery'
 import FilterBar, { type FilterChip } from '@/components/ui/FilterBar.vue'
 import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
 import ColumnPicker from '@/components/ui/ColumnPicker.vue'
@@ -24,7 +24,6 @@ import DateInput from '@/components/ui/DateInput.vue'
 const { t } = useI18n()
 const auth = useAuthStore()
 const toast = useToast()
-const route = useRoute()
 const navigate = useRowLink()
 
 const orders = ref<PurchaseOrder[]>([])
@@ -43,16 +42,21 @@ const STATES: PurchaseOrderState[] = ['draft', 'sent', 'confirmed', 'partially_r
 const filters = reactive({
   state: '' as '' | PurchaseOrderState | 'open' | 'approval_pending' | 'review_tasks',
   warehouse_id: '' as number | '',
+  stock_item_id: '' as number | '',
   q: '',
   from: '',
   to: '',
   expected_to: '',
 })
 
+/** Kód karty pro štítek filtru; karta se vybírá odkazem z jejího detailu. */
+const itemSku = ref('')
+
 const activeFilterCount = computed(() => {
   let n = 0
   if (filters.state) n++
   if (filters.warehouse_id !== '') n++
+  if (filters.stock_item_id !== '') n++
   if (filters.from) n++
   if (filters.to) n++
   if (filters.expected_to) n++
@@ -70,6 +74,7 @@ const filterChips = computed<FilterChip[]>(() => {
     const w = warehouses.value.find(x => x.id === filters.warehouse_id)
     if (w) chips.push({ key: 'warehouse', value: w.name })
   }
+  if (filters.stock_item_id !== '') chips.push({ key: 'stock_item', label: t('stock.items.title'), value: itemSku.value || `#${filters.stock_item_id}` })
   if (filters.from) chips.push({ key: 'from', value: formatDate(filters.from) })
   if (filters.to) chips.push({ key: 'to', value: formatDate(filters.to) })
   if (filters.expected_to) chips.push({ key: 'expected_to', value: formatDate(filters.expected_to) })
@@ -79,6 +84,7 @@ const filterChips = computed<FilterChip[]>(() => {
 function clearFilter(key: string) {
   if (key === 'state') filters.state = ''
   if (key === 'warehouse') filters.warehouse_id = ''
+  if (key === 'stock_item') filters.stock_item_id = ''
   if (key === 'from') filters.from = ''
   if (key === 'to') filters.to = ''
   if (key === 'expected_to') filters.expected_to = ''
@@ -86,6 +92,7 @@ function clearFilter(key: string) {
 }
 
 async function load() {
+  listQuery.sync()
   loading.value = true
   try {
     const r = await purchaseOrdersApi.list({
@@ -94,6 +101,7 @@ async function load() {
       approval_pending: filters.state === 'approval_pending' ? true : undefined,
       review_tasks: filters.state === 'review_tasks' ? true : undefined,
       warehouse_id: filters.warehouse_id || undefined,
+      stock_item_id: filters.stock_item_id || undefined,
       q: filters.q || undefined,
       from: filters.from || undefined,
       to: filters.to || undefined,
@@ -117,6 +125,7 @@ function applyFilters() { offset.value = 0; load() }
 function resetFilters() {
   filters.state = ''
   filters.warehouse_id = ''
+  filters.stock_item_id = ''
   filters.q = ''
   filters.from = ''
   filters.to = ''
@@ -133,6 +142,7 @@ function buildQuery(): Record<string, string> {
   const q: Record<string, string> = {}
   if (filters.state) q.state = filters.state
   if (filters.warehouse_id !== '') q.warehouse_id = String(filters.warehouse_id)
+  if (filters.stock_item_id !== '') q.stock_item_id = String(filters.stock_item_id)
   if (filters.q) q.q = filters.q
   if (filters.from) q.from = filters.from
   if (filters.to) q.to = filters.to
@@ -142,12 +152,17 @@ function buildQuery(): Record<string, string> {
 function applyQueryToPage(q: Record<string, string>) {
   filters.state = (q.state as PurchaseOrderState | 'open' | 'approval_pending' | 'review_tasks') || ''
   filters.warehouse_id = q.warehouse_id ? Number(q.warehouse_id) : ''
+  filters.stock_item_id = q.stock_item_id ? Number(q.stock_item_id) : ''
+  itemSku.value = ''
+  if (filters.stock_item_id !== '') stockApi.getItem(filters.stock_item_id).then(item => { itemSku.value = item.sku }).catch(() => {})
   filters.q = q.q ?? ''
   filters.from = q.from ?? ''
   filters.to = q.to ?? ''
   filters.expected_to = q.expected_to ?? ''
-  applyFilters()
+  offset.value = (Math.max(1, Math.trunc(Number(q.page)) || 1) - 1) * limit.value
+  load()
 }
+const listQuery = useListQuery(() => page.value > 1 ? { ...buildQuery(), page: String(page.value) } : buildQuery(), applyQueryToPage)
 
 const COLUMNS: ColumnDef[] = [
   { key: 'number', labelKey: 'stock.orders.col_number', required: true },
@@ -194,7 +209,7 @@ function openDetail(o: PurchaseOrder, e?: MouseEvent) {
 
 onMounted(async () => {
   try { warehouses.value = await stockApi.listWarehouses(true) } catch { warehouses.value = [] }
-  if (Object.keys(route.query).length === 0 && await saved.applyDefaultIfAny()) return
+  if (listQuery.restore() || await saved.applyDefaultIfAny()) return
   await load()
 })
 </script>

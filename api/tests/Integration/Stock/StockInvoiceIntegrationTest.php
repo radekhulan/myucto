@@ -71,6 +71,22 @@ final class StockInvoiceIntegrationTest extends StockTestCase
         self::assertSame(7000, $level['qtyT']);
     }
 
+    public function testIssueDescriptionTellsSimplifiedTaxDocumentFromInvoice(): void
+    {
+        $supplierId = $this->createSupplier();
+        $whId = $this->warehouse($supplierId);
+        $itemId = $this->item($supplierId, 'INV-SIMPLE');
+        $this->receiveStock($supplierId, $whId, $itemId, '10.000', 10.0);
+        $clientId = $this->client($supplierId);
+
+        foreach ([['VF-1', false, 'Výdej k faktuře VF-1'], ['ZD-1', true, 'Výdej ke zjednodušenému daňovému dokladu ZD-1']] as [$number, $simplified, $expected]) {
+            $invoiceId = $this->invoiceDraft($supplierId, $clientId, 'invoice', ['varsymbol' => $number]);
+            $this->invoiceItem($invoiceId, $itemId, $whId, '1.000');
+            $this->callIssueForInvoice($supplierId, ['varsymbol' => $number, 'is_simplified' => $simplified] + $this->invoiceRow($invoiceId, $supplierId, 'invoice'));
+            self::assertSame($expected, $this->docsRepo->listByInvoice($supplierId, $invoiceId)[0]['description']);
+        }
+    }
+
     // ── 5) idempotence auto-výdeje (B4) ──────────────────────────────────────
 
     public function testDoubleIssueForInvoiceCallIsIdempotent(): void

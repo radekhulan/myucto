@@ -18611,6 +18611,7 @@
     },
     "origin": {
       "manual": "Ručně",
+      "auto": "Automaticky (mimo ruční)",
       "invoice": "Vydaná faktura",
       "credit_note": "Dobropis",
       "purchase_invoice": "Přijatá faktura",
@@ -19141,6 +19142,7 @@
       "col_status": "Stav",
       "filter_warehouse": "Sklad",
       "filter_status": "Stav",
+      "filter_origin": "Původ",
       "filter_q": "Hledat",
       "reset_filters": "Zrušit filtry",
       "empty": "Zatím žádný skladový doklad.",
