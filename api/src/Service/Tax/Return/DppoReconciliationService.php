@@ -24,7 +24,7 @@ use MyInvoice\Repository\TaxReturnRepository;
  * podaného XML proti aktuální firmě — časté selhání je omylem nahraný soubor jiné firmy/roku.
  *
  * VADA 2 (audit `private/AUDIT-*`): rok podaného XML (zdobd_do/od) proti vybranému roku na
- * obrazovce je TVRDÁ kontrola ({@see parsedYear()}) — při neshodě se vyhodí {@see TaxReturnException}
+ * obrazovce je TVRDÁ kontrola ({@see FiledDppoPeriod}) — při neshodě se vyhodí {@see TaxReturnException}
  * ('reconcile_year_mismatch', 422) PŘED výpočtem, nikdy se nespočítá ani nevykreslí nesmyslný
  * řádkový diff (2024 XML na obrazovce 2025 dřív tiše ukazovalo fiktivní rozdíly). IČO/DIČ a
  * účetní období oproti tomu zůstávají jen nezávazným varováním (`warnings`) — firma i účetní
@@ -50,8 +50,8 @@ final class DppoReconciliationService
     {
         $parsed = $this->parser->parse($xml);
 
-        $uploadedYear = $this->parsedYear($parsed);
-        if ($uploadedYear !== null && $uploadedYear !== $year) {
+        $uploadedYear = (new FiledDppoPeriod(new AccountingPeriodRepository($this->db)))->fiscalYear($supplierId, $parsed['zdobd_od'], $parsed['zdobd_do']);
+        if ($uploadedYear !== $year) {
             throw new TaxReturnException(
                 'reconcile_year_mismatch',
                 sprintf(
@@ -105,20 +105,6 @@ final class DppoReconciliationService
                 $supplier['ic']
             );
         }
-        $ourPeriod = $gathered['period'] ?? null;
-        if ($ourPeriod !== null && $parsed['zdobd_od'] !== null && $parsed['zdobd_do'] !== null) {
-            $ourStarts = substr((string) ($ourPeriod['starts_on'] ?? ''), 0, 10);
-            $ourEnds = substr((string) ($ourPeriod['ends_on'] ?? ''), 0, 10);
-            if ($ourStarts !== $parsed['zdobd_od'] || $ourEnds !== $parsed['zdobd_do']) {
-                $warnings[] = sprintf(
-                    'Zdaňovací období v nahraném XML (%s–%s) neodpovídá vybranému účetnímu období v aplikaci (%s–%s).',
-                    $parsed['zdobd_od'],
-                    $parsed['zdobd_do'],
-                    $ourStarts !== '' ? $ourStarts : '?',
-                    $ourEnds !== '' ? $ourEnds : '?'
-                );
-            }
-        }
         if (in_array($parsed['dapdpp_forma'], ['D', 'E'], true)) {
             $warnings[] = 'Nahrané přiznání je DODATEČNÉ (forma ' . $parsed['dapdpp_forma'] . ') — řádky VetaO '
                 . 'už nesou PLNÉ přepočtené hodnoty (ne jen rozdíl); rozdílový blok V. oddílu '
@@ -154,20 +140,6 @@ final class DppoReconciliationService
     {
         return ErrorCatalog::lookup($intro, Locale::current())
             . implode(' ', array_map(static fn (array $item): string => PreFinalizeCheckService::invalidInputSource($item) . $item['message'], $items));
-    }
-
-    /**
-     * Rok podaného přiznání odvozený z konce (příp. začátku) zdaňovacího období XML —
-     * VADA 2 (audit): bez tvrdé kontroly by se spočítal a vykreslil nesmyslný řádkový
-     * diff i pro nahrané XML úplně jiného roku, než jaký je vybraný na obrazovce.
-     */
-    private function parsedYear(array $parsed): ?int
-    {
-        $date = $parsed['zdobd_do'] ?? $parsed['zdobd_od'] ?? null;
-        if (!is_string($date) || $date === '') {
-            return null;
-        }
-        return (int) substr($date, 0, 4);
     }
 
     /** @return array{ic:string,dic:string} */

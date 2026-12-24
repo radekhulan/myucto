@@ -95,7 +95,10 @@ final class FiledDppoFiling
         );
     }
 
-    /** Rok zdaňovacího období (konec, u chybějícího konce začátek). */
+    /**
+     * Rok konce období (u chybějícího konce začátek), dokud není známá firma. U hospodářského roku se liší od
+     * označení v aplikaci; převzetí proto řadí podání přes {@see FiledDppoImporter::latestPerYear()}.
+     */
     public function year(): ?int
     {
         $date = $this->periodTo ?? $this->periodFrom;
@@ -123,15 +126,16 @@ final class FiledDppoFiling
      * @param list<T> $entries podání (s libovolnými dalšími klíči, např. cesta k souboru)
      * @param string|null $ic jen podání této firmy
      * @param (callable(T):string)|null $tieBreak poslední kritérium při shodě formy i data (typicky jméno souboru)
+     * @param (callable(self):int)|null $yearOf rok podání v aplikaci; bez něj rok konce období ({@see year()})
      * @return array<int,T> rok => podání
      */
-    public static function latestPerYear(array $entries, ?string $ic = null, ?callable $tieBreak = null): array
+    public static function latestPerYear(array $entries, ?string $ic = null, ?callable $tieBreak = null, ?callable $yearOf = null): array
     {
         $byYear = [];
         $keys = [];
         foreach ($entries as $entry) {
             $filing = $entry['filing'];
-            $year = $filing->year();
+            $year = $yearOf !== null ? $yearOf($filing) : $filing->year();
             if ($year === null || ($ic !== null && !$filing->belongsTo($ic))) {
                 continue;
             }

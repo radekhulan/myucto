@@ -139,8 +139,11 @@ foreach (triFiles($filed) as $file) {
     $xml = (string) file_get_contents($file);
     try {
         $parsed = $parser->parse($xml);
-        $year = $importer->filedYear($parsed);
         $filing = FiledDppoFiling::parse($xml);
+        if (!$filing->belongsTo($supplierIc)) {
+            continue;
+        }
+        $year = $importer->filedYear($supplierId, $parsed);
     } catch (TaxReturnException $e) {
         $skipped[] = ['file' => $file, 'reason' => $e->getMessage()];
         continue;
@@ -150,9 +153,10 @@ foreach (triFiles($filed) as $file) {
     }
     $entries[] = ['filing' => $filing, 'file' => $file, 'xml' => $xml];
 }
-$byYear = FiledDppoFiling::latestPerYear($entries, $supplierIc, static fn (array $e): string => $e['file']);
+[$byYear] = $importer->latestPerYear($supplierId, $entries, $supplierIc, static fn (array $e): string => $e['file']);
 if ($byYear === []) {
-    triFail('Žádné podané přiznání k DPPO této firmy' . ($yearArg !== null ? " za rok {$yearArg}" : '') . '.');
+    triFail('Žádné podané přiznání k DPPO této firmy' . ($yearArg !== null ? " za rok {$yearArg}" : '') . '.'
+        . implode('', array_map(static fn (array $s): string => "\n" . basename($s['file']) . ': ' . $s['reason'], $skipped)));
 }
 
 $report = ['supplier_id' => $supplierId, 'company' => (string) $suppliers[0]['company_name'], 'dry_run' => $dryRun, 'opening_losses' => [], 'years' => [], 'skipped' => $skipped];

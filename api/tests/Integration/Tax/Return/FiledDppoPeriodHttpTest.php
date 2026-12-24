@@ -1,0 +1,260 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Tests\Integration\Tax\Return;
+
+use MyInvoice\Bootstrap;
+use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Middleware\TenantDomainMiddleware;
+use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Security\EffectiveRole;
+use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
+use MyInvoice\Service\Migration\Shared\FiledDppoFiling;
+use MyInvoice\Service\Migration\Shared\FiledDppoImporter;
+use MyInvoice\Service\Tax\Return\TaxReturnService;
+use MyInvoice\Service\Tenant\TenantDomainContext;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\TestCase;
+use Slim\Psr7\Factory\ResponseFactory;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Factory\StreamFactory;
+use Slim\Psr7\UploadedFile;
+
+/**
+ * Podané přiznání patří k roku účetního období se stejnými daty, ne k roku, ve kterém období končí.
+ * Porovnání i převzetí jdou přes HTTP, aby test kryl i výběr roku na obrazovce.
+ */
+#[Group('integration')]
+final class FiledDppoPeriodHttpTest extends TestCase
+{
+    private Connection $db;
+    private \Psr\Container\ContainerInterface $container;
+    private \Slim\App $app;
+    private int $supplierId = 0;
+    private int $periodId = 0;
+    private int $userId = 0;
+
+    protected function setUp(): void
+    {
+        $this->container = Bootstrap::buildContainer();
+        $this->db = $this->container->get(Connection::class);
+        $this->app = \Slim\Factory\AppFactory::create(new ResponseFactory(), $this->container);
+        \MyInvoice\Routes::register($this->app);
+        $pdo = $this->db->pdo();
+        $this->userId = (int) $pdo->query('SELECT id FROM users ORDER BY id LIMIT 1')->fetchColumn();
+        $pdo->beginTransaction();
+        $pdo->exec('DELETE FROM tax_constants WHERE year BETWEEN 2023 AND 2027');
+        $pdo->exec("INSERT INTO supplier (company_name, street, city, zip, country_id, email, default_currency_id, default_vat_rate_id,
+                taxpayer_type, ic, dic, accounting_mode)
+            SELECT 'Hospodářský rok s.r.o.', 'Zkušební 1', 'Vzorov', '10000', (SELECT id FROM countries WHERE iso2 = 'CZ' LIMIT 1),
+                'rok-podani@example.com', (SELECT id FROM currencies WHERE code = 'CZK' ORDER BY id LIMIT 1),
+                (SELECT id FROM vat_rates ORDER BY id LIMIT 1), 'po', '12345679', 'CZ12345679', 'double_entry'");
+        $this->supplierId = (int) $pdo->lastInsertId();
+        $this->container->get(ChartOfAccountsSeeder::class)->seedForSupplier($this->supplierId);
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->db) && $this->db->pdo()->inTransaction()) {
+            $this->db->pdo()->rollBack();
+        }
+    }
+
+    /** @return array<string,array{0:int,1:string,2:string}> označení, začátek, konec */
+    public static function periods(): array
+    {
+        return [
+            'hospodářský rok' => [2025, '2025-07-01', '2026-06-30'],
+            'zkrácené první období hospodářského roku' => [2023, '2024-03-01', '2024-07-31'],
+            'kalendářní rok' => [2024, '2024-01-01', '2024-12-31'],
+            'zkrácený první rok' => [2024, '2024-03-10', '2024-12-31'],
+            'prodloužené první období' => [2024, '2023-11-10', '2024-12-31'],
+        ];
+    }
+
+    #[DataProvider('periods')]
+    public function testOwnReturnIsComparedAndTakenOver(int $year, string $from, string $to): void
+    {
+        $xml = $this->filedXml($year, $from, $to);
+
+        [$code, $compared] = $this->upload($year, 'reconcile', $xml);
+        self::assertSame(200, $code, json_encode($compared, JSON_UNESCAPED_UNICODE));
+        self::assertSame(0, $compared['diff']['mismatched']);
+
+        [$code, $preview] = $this->upload($year, 'filed-import/preview', $xml);
+        self::assertSame([200, $year], [$code, $preview['year'] ?? null], json_encode($preview, JSON_UNESCAPED_UNICODE));
+
+        [$code, $taken] = $this->upload($year, 'filed-import', $xml);
+        self::assertSame([200, $year], [$code, $taken['year'] ?? null], json_encode($taken, JSON_UNESCAPED_UNICODE));
+        $stored = $this->container->get(\MyInvoice\Repository\TaxReturnRepository::class)->find($this->supplierId, $year, 'po');
+        self::assertSame($to, $stored['inputs']['filed_source']['period_to']);
+    }
+
+    /** Přiznání za 7/2024 – 6/2025 patří k roku 2024. Do roku 2025 (7/2025 – 6/2026) nesmí projít, i když v roce 2025 končí. */
+    public function testReturnOfThePreviousFiscalYearIsRefusedForTheNextOne(): void
+    {
+        $xml = $this->filedXml(2024, '2024-07-01', '2025-06-30');
+        $this->books(2025, '2025-07-01', '2026-06-30');
+
+        foreach (['reconcile', 'filed-import/preview', 'filed-import'] as $action) {
+            [$code, $answer] = $this->upload(2025, $action, $xml);
+            self::assertSame([422, 'reconcile_year_mismatch'], [$code, $answer['error']['code'] ?? null], $action);
+            self::assertStringContainsString('za rok 2024', $answer['error']['message']);
+        }
+        self::assertSame(200, $this->upload(2024, 'reconcile', $xml)[0]);
+    }
+
+    /** @return array<string,array{0:array{0:int,1:string,2:string},1:array{0:int,1:string,2:string},2:string,3:string}> podání, období firmy, texty rozmezí */
+    public static function differentPeriods(): array
+    {
+        return [
+            'podání za hospodářský rok, firma vede kalendářní' => [[2025, '2025-07-01', '2026-06-30'], [2025, '2025-01-01', '2025-12-31'], '1. 7. 2025 – 30. 6. 2026', '1. 1. 2025 – 31. 12. 2025'],
+            'jiný den vzniku firmy' => [[2024, '2024-03-10', '2024-12-31'], [2024, '2024-01-01', '2024-12-31'], '10. 3. 2024 – 31. 12. 2024', '1. 1. 2024 – 31. 12. 2024'],
+            'rok má v aplikaci jiné období bez překryvu' => [[2024, '2024-06-01', '2024-12-31'], [2024, '2024-01-01', '2024-05-31'], '1. 6. 2024 – 31. 12. 2024', '1. 1. 2024 – 31. 5. 2024'],
+        ];
+    }
+
+    #[DataProvider('differentPeriods')]
+    public function testDifferentPeriodIsRefusedWithBothRanges(array $filed, array $own, string $filedRange, string $ownRange): void
+    {
+        $xml = $this->filedXml(...$filed);
+        $this->db->pdo()->prepare('UPDATE accounting_periods SET fiscal_year = ?, starts_on = ?, ends_on = ? WHERE id = ?')->execute([...$own, $this->periodId]);
+
+        foreach (['reconcile', 'filed-import/preview', 'filed-import'] as $action) {
+            [$code, $answer] = $this->upload($own[0], $action, $xml);
+            self::assertSame([422, 'filed_period_differs'], [$code, $answer['error']['code'] ?? null], $action);
+            self::assertStringEndsWith($filedRange . ' / ' . $ownRange, $answer['error']['message']);
+        }
+        $english = ErrorCatalog::lookup($answer['error']['message'], 'en');
+        self::assertStringStartsWith('The tax period of the filed return', $english);
+        self::assertStringEndsWith($filedRange . ' / ' . $ownRange, $english);
+    }
+
+    /** @return array<string,array{0:int,1:string,2:string,3:?string}> označení, začátek, konec, chybové rozmezí */
+    public static function withoutPeriod(): array
+    {
+        return [
+            'kalendářní rok' => [2024, '2024-01-01', '2024-12-31', null],
+            'zkrácený první rok' => [2024, '2024-03-10', '2024-12-31', null],
+            'hospodářský rok' => [2025, '2025-07-01', '2026-06-30', '1. 7. 2025 – 30. 6. 2026'],
+            'prodloužené první období' => [2024, '2023-11-10', '2024-12-31', '10. 11. 2023 – 31. 12. 2024'],
+            'zkrácené období končící v červenci' => [2024, '2024-03-01', '2024-07-31', '1. 3. 2024 – 31. 7. 2024'],
+        ];
+    }
+
+    /** Bez účetního období počítá aplikace kalendářní rok, jiné podání by proto dostalo cizí období i sazbu. */
+    #[DataProvider('withoutPeriod')]
+    public function testWithoutAccountingPeriodOnlyCalendarYearIsAccepted(int $year, string $from, string $to, ?string $refused): void
+    {
+        $xml = $this->filedXml($year, $from, $to);
+        foreach (['journal_entry_lines', 'journal_entries', 'income_tax_returns', 'accounting_periods'] as $table) {
+            $this->db->pdo()->exec("DELETE FROM {$table} WHERE supplier_id = {$this->supplierId}");
+        }
+
+        foreach (['reconcile', 'filed-import/preview', 'filed-import'] as $action) {
+            [$code, $answer] = $this->upload((int) substr($to, 0, 4), $action, $xml);
+            if ($refused === null) {
+                self::assertSame(200, $code, $action . ' ' . json_encode($answer, JSON_UNESCAPED_UNICODE));
+                continue;
+            }
+            self::assertSame([422, 'filed_period_unknown'], [$code, $answer['error']['code'] ?? null], $action);
+            self::assertStringEndsWith('Nejdřív založte účetní období s těmito daty: ' . $refused, $answer['error']['message']);
+        }
+    }
+
+    /** @return array<string,array{0:string,1:string}> hledaný a nahrazený údaj XML */
+    public static function badDates(): array
+    {
+        return [
+            'chybí začátek' => ['zdobd_od="01.01.2024"', ''],
+            'chybí konec' => ['zdobd_do="31.12.2024"', ''],
+            'neexistující datum' => ['zdobd_od="01.01.2024"', 'zdobd_od="31.02.2024"'],
+            'konec před začátkem' => ['zdobd_do="31.12.2024"', 'zdobd_do="31.12.2023"'],
+        ];
+    }
+
+    #[DataProvider('badDates')]
+    public function testMissingOrInvalidDateIsAnErrorNotAGuess(string $search, string $replace): void
+    {
+        $xml = $this->filedXml(2024, '2024-01-01', '2024-12-31');
+        self::assertStringContainsString($search, $xml);
+        $xml = str_replace($search, $replace, $xml);
+
+        foreach (['reconcile', 'filed-import/preview', 'filed-import'] as $action) {
+            [$code, $answer] = $this->upload(2024, $action, $xml);
+            self::assertSame([422, 'filed_period_missing'], [$code, $answer['error']['code'] ?? null], $action);
+        }
+    }
+
+    /** U podání jiné firmy je rozhodující firma, ne rada založit období. */
+    public function testReturnOfAnotherCompanyIsRefusedBeforeItsPeriod(): void
+    {
+        $xml = $this->filedXml(2025, '2025-07-01', '2026-06-30');
+        $this->db->pdo()->exec("UPDATE accounting_periods SET starts_on = '2025-01-01', ends_on = '2025-12-31' WHERE id = {$this->periodId}");
+        $this->db->pdo()->exec("UPDATE supplier SET ic = '87654321' WHERE id = {$this->supplierId}");
+
+        self::assertSame('filed_other_company', $this->upload(2025, 'filed-import/preview', $xml)[1]['error']['code'] ?? null);
+    }
+
+    /** Přechod na kalendářní rok: dvě období končí v roce 2025, hromadné převzetí nesmí žádné vynechat. */
+    public function testBulkTakeoverKeepsBothPeriodsEndingInOneYear(): void
+    {
+        $fiscal = $this->filedXml(2024, '2024-07-01', '2025-06-30');
+        $short = $this->filedXml(2025, '2025-07-01', '2025-12-31');
+        $entry = static fn (string $xml, string $file): array => ['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => $file];
+        $prolonged = str_replace(['01.07.2025', '31.12.2025'], ['01.02.2020', '30.06.2021'], $short);
+        $foreign = str_replace('12345679', '87654321', $short);
+
+        [$byYear, $failed] = $this->container->get(FiledDppoImporter::class)->latestPerYear($this->supplierId,
+            [$entry($short, 'b.xml'), $entry($fiscal, 'a.xml'), $entry($prolonged, 'c.xml'), $entry($foreign, 'd.xml')], '12345679');
+
+        self::assertSame([2024 => 'a.xml', 2025 => 'b.xml'], array_map(static fn (array $e): string => $e['file'], $byYear));
+        self::assertSame(['c.xml'], array_map(static fn (array $f): string => $f['entry']['file'], $failed));
+        self::assertStringEndsWith('1. 2. 2020 – 30. 6. 2021', $failed[0]['reason']);
+    }
+
+    /** @return array{0:int,1:array<string,mixed>} */
+    private function upload(int $year, string $action, string $xml): array
+    {
+        $file = new UploadedFile((new StreamFactory())->createStream($xml), 'podani.xml', 'text/xml', strlen($xml), UPLOAD_ERR_OK);
+        $response = $this->app->handle((new ServerRequestFactory())->createServerRequest('POST', "/api/tax-return/po/{$year}/{$action}")
+            ->withUploadedFiles(['file' => $file])
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'accountant'])
+            ->withAttribute('auth.effective_role', new EffectiveRole(124, 'Synthetic DPPO', 'staff', true, ['accounting' => 2, 'reports' => 2], null))
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute(TenantDomainMiddleware::ATTR_CONTEXT, new TenantDomainContext('canonical', 'example.test', 'https://example.test')));
+
+        return [$response->getStatusCode(), (array) json_decode((string) $response->getBody(), true)];
+    }
+
+    /** XML přiznání, jak ho aplikace sama sestaví pro účetní období s těmito daty. */
+    private function filedXml(int $year, string $from, string $to): string
+    {
+        $this->books($year, $from, $to);
+        $returns = $this->container->get(TaxReturnService::class);
+        $returns->getReturn($this->supplierId, $year, 'po', $this->userId);
+
+        return $returns->buildXml($this->supplierId, $year, 'po')['xml'];
+    }
+
+    private function books(int $year, string $from, string $to): void
+    {
+        $this->periodId = (new AccountingPeriodRepository($this->db))->create($this->supplierId, $year, $from, $to);
+        foreach ([['311', '602', 1000000], ['518', '321', 300000]] as [$debit, $credit, $amount]) {
+            $pdo = $this->db->pdo();
+            $pdo->prepare("INSERT INTO journal_entries (supplier_id, period_id, entry_date, posted_at, source_type) VALUES (?, ?, ?, NOW(), 'manual')")
+                ->execute([$this->supplierId, $this->periodId, $to]);
+            $entry = (int) $pdo->lastInsertId();
+            $insert = $pdo->prepare('INSERT INTO journal_entry_lines (entry_id, supplier_id, account_id, side, amount)
+                SELECT ?, supplier_id, id, ?, ? FROM chart_of_accounts WHERE supplier_id = ? AND account_code = ?');
+            $insert->execute([$entry, 'debit', $amount, $this->supplierId, $debit]);
+            $insert->execute([$entry, 'credit', $amount, $this->supplierId, $credit]);
+        }
+    }
+}

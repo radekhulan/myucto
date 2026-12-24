@@ -194,7 +194,7 @@ final class MoneyS3BatchImporter
                 $notices = [];
                 if (!$dryRun && $summary['converted']) {
                     if ($options->takeOverFilings && $perYear !== [] && !$relink) {
-                        [$summary['filings'], $filingWarnings] = $this->takeOverFilings($targetId, $actor->userId, $perYear);
+                        [$summary['filings'], $filingWarnings] = $this->takeOverFilings($targetId, $actor->userId, $filings, $ico);
                         $notices = array_merge($notices, $filingWarnings);
                     }
                     if ($profile !== null) {
@@ -313,13 +313,19 @@ final class MoneyS3BatchImporter
      * na uplatnění v dalších). Existující rozpracované přiznání se nepřepisuje, finální
      * se nemění nikdy ({@see FiledDppoImporter::apply()}).
      *
-     * @param array<int,array{filing:FiledDppoFiling,xml:string}> $perYear
+     * @param list<array{filing:FiledDppoFiling,xml:string,file?:string}> $filings podání dávky (všech firem); rok se určuje až podle převedených období
      * @return array{0:list<array<string,mixed>>,1:list<string>} převzetí po letech a upozornění
      */
-    private function takeOverFilings(int $supplierId, int $userId, array $perYear): array
+    private function takeOverFilings(int $supplierId, int $userId, array $filings, string $ico): array
     {
         $out = [];
         $warnings = [];
+        [$perYear, $failed] = $this->filed->latestPerYear($supplierId, $filings, $ico, static fn (array $e): string => (string) ($e['file'] ?? ''));
+        foreach ($failed as ['entry' => $entry, 'reason' => $reason]) {
+            $year = $entry['filing']->year();
+            $out[] = ['year' => $year, 'forma' => $entry['filing']->forma, 'status' => 'failed', 'error' => $reason];
+            $warnings[] = sprintf('Přiznání DPPO %s se nepřevzalo: %s', $year ?? '', $reason);
+        }
         foreach ($perYear as $year => $entry) {
             try {
                 $r = $this->filed->apply($supplierId, $entry['xml'], $userId > 0 ? $userId : null, $year);

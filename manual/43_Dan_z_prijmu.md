@@ -960,6 +960,14 @@ po potvrzení přepíšou jen ruční položky, ztráta, odečty, dary a slevy; 
 a poznámky zůstanou. Finální přiznání převzetí nezmění. Převzít lze jen přiznání stejné firmy
 (IČO) a roku, který je na obrazovce vybraný.
 
+Rok podání se u porovnání i převzetí určuje podle účetního období se stejným začátkem a koncem. Přiznání za hospodářský
+rok 1. 7. 2025 – 30. 6. 2026 proto patří k roku, pod kterým toto období vedete (2025):
+
+- Liší-li se data v podání od účetního období, aplikace vypíše obě rozmezí a nic nepřevezme. Zkontrolujte, že jste
+  nahráli správný soubor, případně opravte data účetního období.
+- Není-li pro podání účetní období založené, jde převzít jen celý nebo zkrácený kalendářní rok (konec 31. 12. téhož
+  roku). U hospodářského roku nebo prodlouženého prvního období nejdřív založte účetní období se stejnými daty.
+
 Převzetí zároveň zapíše do evidence **daňových ztrát** ztrátu vzniklou v roce podání a ztrátu
 uplatněnou na ř. 230, takže ztráty navazují mezi převzatými roky. Přebírejte proto roky od
 nejstaršího. Když podání uplatňuje ztrátu, jejíž rok vzniku v evidenci chybí, aplikace na to

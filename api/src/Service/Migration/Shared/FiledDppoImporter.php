@@ -15,6 +15,7 @@ use MyInvoice\Service\Tax\Return\DppoEpoXmlParser;
 use MyInvoice\Service\Tax\Return\DppoForeignIncome;
 use MyInvoice\Service\Tax\Return\DppoReconciliationDiffBuilder;
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
+use MyInvoice\Service\Tax\Return\FiledDppoPeriod;
 use MyInvoice\Service\Tax\Return\DppoReturnDataProvider;
 use MyInvoice\Service\Tax\Return\TaxLossService;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
@@ -87,13 +88,14 @@ final class FiledDppoImporter
     public function preview(int $supplierId, string $xml, ?int $year = null, string $variant = 'radne', int $variantSeq = 1): array
     {
         $parsed = $this->parser->parse($xml);
-        $filedYear = $this->filedYear($parsed);
+        // Nejdřív firma: u cizího podání by hláška o období radila založit období, které firma nemá.
+        $this->assertSameCompany($supplierId, $parsed);
+        $filedYear = $this->filedYear($supplierId, $parsed);
         if ($year !== null && $filedYear !== $year) {
             throw new TaxReturnException('reconcile_year_mismatch', sprintf(
                 'Nahrané přiznání je za rok %d, ale přebíráte ho do roku %d. Nahrajte přiznání za rok %d.', $filedYear, $year, $year
             ), 422);
         }
-        $this->assertSameCompany($supplierId, $parsed);
         try {
             $const = $this->constants->forTaxPeriod((new AccountingPeriodRepository($this->db))->findByYear($supplierId, $filedYear), $filedYear);
         } catch (\OutOfRangeException $e) {
@@ -269,17 +271,42 @@ final class FiledDppoImporter
     }
 
     /**
-     * Rok zdaňovacího období podaného přiznání (konec, u chybějícího konce začátek).
+     * Rok aplikace, do kterého podání patří ({@see FiledDppoPeriod}).
      *
      * @param array<string,mixed> $parsed výstup {@see DppoEpoXmlParser::parse()}
      */
-    public function filedYear(array $parsed): int
+    public function filedYear(int $supplierId, array $parsed): int
     {
-        $date = $parsed['zdobd_do'] ?? $parsed['zdobd_od'] ?? null;
-        if (!is_string($date) || $date === '') {
-            throw new TaxReturnException('filed_period_missing', 'V podaném přiznání chybí zdaňovací období (zdobd_od/zdobd_do).', 422);
+        return (new FiledDppoPeriod(new AccountingPeriodRepository($this->db)))->fiscalYear($supplierId, $parsed['zdobd_od'], $parsed['zdobd_do']);
+    }
+
+    /**
+     * Pro hromadné převzetí: za každý rok firmy poslední podání, roky vzestupně. Podání, u kterého rok nejde určit,
+     * se vrací zvlášť s důvodem. Volat až ve chvíli, kdy má firma založená účetní období.
+     *
+     * @template T of array{filing:FiledDppoFiling}
+     * @param list<T> $entries
+     * @param (callable(T):string)|null $tieBreak
+     * @return array{0:array<int,T>,1:list<array{entry:T,reason:string}>}
+     */
+    public function latestPerYear(int $supplierId, array $entries, string $ic, ?callable $tieBreak = null): array
+    {
+        $period = new FiledDppoPeriod(new AccountingPeriodRepository($this->db));
+        $years = $usable = $failed = [];
+        foreach ($entries as $entry) {
+            $filing = $entry['filing'];
+            if (!$filing->belongsTo($ic)) {
+                continue;
+            }
+            try {
+                $years[spl_object_id($filing)] = $period->fiscalYear($supplierId, $filing->periodFrom, $filing->periodTo);
+                $usable[] = $entry;
+            } catch (TaxReturnException $e) {
+                $failed[] = ['entry' => $entry, 'reason' => $e->getMessage()];
+            }
         }
-        return (int) substr($date, 0, 4);
+
+        return [FiledDppoFiling::latestPerYear($usable, null, $tieBreak, static fn (FiledDppoFiling $filing): int => $years[spl_object_id($filing)]), $failed];
     }
 
     /**
