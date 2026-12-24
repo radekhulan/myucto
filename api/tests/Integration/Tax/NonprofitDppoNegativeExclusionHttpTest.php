@@ -116,6 +116,39 @@ final class NonprofitDppoNegativeExclusionHttpTest extends TestCase
         self::assertStringContainsString('ř. ' . $line . ' (19 Kč)', $appendix->item(0)->getAttribute('t_prilohy'));
     }
 
+    public function testFiledLine62CanBeReimportedOnlyWhenBackedByTheAssessment(): void
+    {
+        $this->profile('narrow_vpp');
+        $this->negative['line:' . $this->invoke('post', '602', '100.00')] = self::GRANT;
+        $this->revenue('-19.00', self::INTEREST);
+        $this->confirm('narrow_vpp');
+        $this->acceptAndDescribe();
+        $container = $this->property('container');
+        $service = $container->get(TaxReturnService::class);
+        $draft = $service->getReturn($this->supplier, 2026, 'po', $this->actor);
+        $xml = $service->previewXml($this->supplier, 2026, 'po')['xml'];
+        $importer = $container->get(FiledDppoImporter::class);
+        $different = str_replace('kc_ii72_62="19"', 'kc_ii72_62="20"', $xml);
+        self::assertNotSame($xml, $different);
+        try {
+            $importer->apply($this->supplier, $different, $this->actor, replaceDraft: true);
+            self::fail('Převzetí nesmí podsunout řádek bez opory v posouzení.');
+        } catch (TaxReturnException $error) {
+            self::assertSame('nonprofit_dppo_manual_items_unsupported', $error->errorCode);
+        }
+        $preview = $importer->preview($this->supplier, $xml);
+        self::assertSame($draft['return']['row_version'], $preview['current']['row_version']);
+        self::assertSame(0, $preview['diff']['mismatched']);
+        self::assertSame([], $preview['proposed']['manual_increase_items'] ?? []);
+        self::assertSame([], $preview['proposed']['manual_decrease_items'] ?? []);
+        self::assertSame('replaced', $importer->apply($this->supplier, $xml, $this->actor, replaceDraft: true)['status']);
+        $saved = $service->getReturn($this->supplier, 2026, 'po', $this->actor);
+        self::assertSame([], $saved['return']['inputs']['manual_increase_items'] ?? []);
+        self::assertSame([], $saved['return']['inputs']['manual_decrease_items'] ?? []);
+        $values = array_column($saved['computed']['lines'], 'value', 'line');
+        self::assertEquals([19, 100], [$values[62], $values[101]]);
+    }
+
     /**
      * Přiznání finalizované před přesunem na ř. 62 se ověřuje novým sestavením mostu: musí zůstat čitelné, se stejným
      * XML i částkami. K podání se už nepustí; po znovuotevření a nové finalizaci ano.

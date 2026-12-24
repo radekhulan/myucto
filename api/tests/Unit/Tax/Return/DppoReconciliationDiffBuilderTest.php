@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Tax\Return;
 
+use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoClassificationBridge;
 use MyInvoice\Service\Tax\Return\DppoReconciliationDiffBuilder;
 use PHPUnit\Framework\TestCase;
 
@@ -115,10 +116,14 @@ final class DppoReconciliationDiffBuilderTest extends TestCase
     {
         $notice = static fn (array $ours, array $filed, array $result = ['nonprofit' => []]): ?string => DppoReconciliationDiffBuilder::movedNegativeLinesNotice(
             $result, (new DppoReconciliationDiffBuilder())->build($ours, $filed)['rows']);
-        self::assertStringContainsString('ř. 101, 120.', (string) $notice([$this->line(62, 24.0)], [101 => -5.0, 120 => -19.0]));
-        self::assertStringContainsString('ř. 120.', (string) $notice([$this->line(62, 119.0)], [62 => 100.0, 120 => -19.0]));
-        // Přesné částky −19,49 a třikrát −0,49: tři haléřové řádky jsou v podání nula, ř. 62 je 21.
-        $four = ['nonprofit' => ['bridge' => ['line62_items' => array_map(static fn (int $line): array => ['line' => $line], [101, 109, 110, 120])]]];
+        $item = static fn (int $line, int $cents): array => ['line' => $line, 'amount_cents' => $cents, 'text' => NonprofitDppoClassificationBridge::NEGATIVE_TEXTS[$line]];
+        $bridge = static fn (array ...$items): array => ['nonprofit' => ['bridge' => ['line62_items' => $items]]];
+        $interest = $item(120, 1900);
+        $reversal = ['line' => 101, 'amount_cents' => 10000, 'text' => NonprofitDppoClassificationBridge::REVERSAL_TEXTS[101]];
+        $both = $bridge($item(101, 500), $interest);
+        self::assertStringContainsString('ř. 101, 120.', (string) $notice([$this->line(62, 24.0)], [101 => -5.0, 120 => -19.0], $both));
+        self::assertStringContainsString('ř. 120.', (string) $notice([$this->line(62, 119.0)], [62 => 100.0, 120 => -19.0], $bridge($reversal, $interest)));
+        $four = $bridge($item(101, 49), $item(109, 49), $item(110, 49), $item(120, 1949));
         self::assertStringContainsString('ř. 120.', (string) $notice([$this->line(62, 21.0)], [120 => -19.0], $four));
         self::assertNull($notice([$this->line(62, 22.0)], [120 => -19.0], $four), 'víc než zaokrouhlení');
         self::assertNull($notice([$this->line(62, 21.0)], [120 => -19.0]), 'jediný řádek se liší nejvýš o korunu');
@@ -127,6 +132,21 @@ final class DppoReconciliationDiffBuilderTest extends TestCase
         self::assertNull($notice([$this->line(62, 0.0)], [120 => -19.0]));
         self::assertNull($notice([$this->line(62, 5000.0)], [120 => -19.0]), 'jiná změna na ř. 62');
         self::assertNull($notice([$this->line(62, 19.0)], [120 => -19.0], []), 'mimo rámec 504');
+    }
+
+    public function testUnrelatedDifferencesAreNotExplainedAsNegativeIncome(): void
+    {
+        $notice = static fn (array $ours, array $filed, array ...$items): ?string => DppoReconciliationDiffBuilder::movedNegativeLinesNotice(
+            ['nonprofit' => ['bridge' => ['line62_items' => $items]]], (new DppoReconciliationDiffBuilder())->build($ours, $filed)['rows']);
+        $interest = ['line' => 120, 'amount_cents' => 1900, 'text' => NonprofitDppoClassificationBridge::NEGATIVE_TEXTS[120]];
+        $grant = ['line' => 101, 'amount_cents' => 500, 'text' => NonprofitDppoClassificationBridge::NEGATIVE_TEXTS[101]];
+        $reversal = ['line' => 101, 'amount_cents' => 1900, 'text' => NonprofitDppoClassificationBridge::REVERSAL_TEXTS[101]];
+        self::assertNull($notice([$this->line(62, 0.0)], [120 => -1.0]));
+        self::assertNull($notice([$this->line(62, 19.0)], [101 => -19.0], $reversal));
+        self::assertNull($notice([$this->line(62, 19.0)], [101 => -19.0], $interest));
+        self::assertNull($notice([$this->line(62, 24.0)], [101 => -19.0, 120 => -5.0], $interest, $grant));
+        self::assertNull($notice([$this->line(62, 19.0), $this->line(70, 32.0)], [120 => -19.0], $interest));
+        self::assertNull($notice([$this->line(62, 19.0), $this->line(170, 2.0)], [120 => -19.0, 170 => -19.0], $interest));
     }
 
     /** @param list<array<string,mixed>> $rows */

@@ -62,11 +62,27 @@ final class DppoReconciliationDiffBuilder
         $ours = array_column($rows, 'our_value', 'line');
         $moved = array_filter(array_intersect_key($filed, NonprofitDppoClassificationBridge::NEGATIVE_TEXTS),
             static fn (float $value, int $line): bool => $value < 0.0 && $ours[$line] === 0.0, ARRAY_FILTER_USE_BOTH);
-        // Podané řádky se zaokrouhlily každý zvlášť, ř. 62 jednou ze součtu: nejvýš půl koruny na řádek a půl na součet.
-        // Řádek pod půl koruny je v podání nula, proto se počet řádků bere i z položek, které dnes na ř. 62 přešly.
-        $count = max(count($moved), count(array_intersect(array_keys(NonprofitDppoClassificationBridge::NEGATIVE_TEXTS),
-            array_column($result['nonprofit']['bridge']['line62_items'] ?? [], 'line'))));
-        if ($moved === [] || abs(($ours[62] ?? 0.0) - ($filed[62] ?? 0.0) + array_sum($moved)) > ($count + 1) / 2) {
+        if ($moved === []) return null;
+
+        $previousCents = $totalCents = 0;
+        $expected = [];
+        foreach ($result['nonprofit']['bridge']['line62_items'] ?? [] as $item) {
+            $line = $item['line'];
+            $cents = $item['amount_cents'];
+            $totalCents += $cents;
+            if ($item['text'] === (NonprofitDppoClassificationBridge::REVERSAL_TEXTS[$line] ?? null)) {
+                $previousCents += $cents;
+            } elseif (TaxFormAmount::kc($cents / 100) > 0) {
+                $expected[$line] = -TaxFormAmount::kc($cents / 100);
+            }
+        }
+        ksort($expected);
+        if ($expected !== $moved || TaxFormAmount::kc($previousCents / 100) !== ($filed[62] ?? 0.0)
+            || TaxFormAmount::kc($totalCents / 100) !== ($ours[62] ?? 0.0)) {
+            return null;
+        }
+        if ((isset($ours[70]) && $ours[70] - $filed[70] !== $ours[62] - ($filed[62] ?? 0.0))
+            || (isset($ours[170]) && $ours[170] - $filed[170] !== -array_sum($moved))) {
             return null;
         }
         return 'Podané přiznání má zápornou částku na ř. ' . implode(', ', array_keys($moved)) . '. Aplikace takovou částku uvádí na ř. 62'

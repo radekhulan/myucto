@@ -9,6 +9,7 @@ use MyInvoice\I18n\Locale;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Repository\TaxReturnRepository;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoComputation;
 use MyInvoice\Service\Tax\Return\DppoDeductionAppendix;
 use MyInvoice\Service\Tax\Return\DppoEpoXmlParser;
 use MyInvoice\Service\Tax\Return\DppoForeignIncome;
@@ -178,7 +179,22 @@ final class FiledDppoImporter
             'file_sha1' => sha1($xml),
             'imported_at' => date('Y-m-d\TH:i:s'),
         ];
-        return [$gathered, $proposed, $notices, $this->calc->compute($gathered, $proposed, $const)];
+        $manual = [];
+        if ($gathered['accounting_decree'] === '504') {
+            $manual = [...($proposed['manual_increase_items'] ?? []), ...($proposed['manual_decrease_items'] ?? [])];
+            unset($proposed['manual_increase_items'], $proposed['manual_decrease_items']);
+        }
+        $result = $this->calc->compute($gathered, $proposed, $const);
+        if ($manual !== []) {
+            $values = array_column($result['lines'], 'value', 'line');
+            foreach ($manual as $item) {
+                $line = $item['line'];
+                if ((float) ($values[$line] ?? 0) !== (float) $parsed['lines'][$line]) {
+                    throw NonprofitDppoComputation::manualItemsUnsupported();
+                }
+            }
+        }
+        return [$gathered, $proposed, $notices, $result];
     }
 
     /**
