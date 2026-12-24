@@ -485,7 +485,7 @@ watch(status, value => emit('status', value), { immediate: true })
    </div>
    <ActionBar :actions="actions" />
   </header>
-  <p v-if="error" role="alert" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-danger-700">{{ error }}</p><p v-if="notice" role="status" class="rounded-lg border border-success-300 bg-success-50 p-3 text-success-700">{{ notice }}</p>
+  <p v-if="error" role="alert" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-danger-700">{{ error }}</p><p v-if="notice" role="status" class="rounded-lg border border-success-300 bg-success-50 p-3 text-success-700 dark:text-success-800">{{ notice }}</p>
   <label :class="[formLabel, 'w-full sm:max-w-lg']">{{ t('nonprofitDppo.period') }}<select :value="period" data-field="period" :class="input" :disabled="locked" @change="choosePeriod"><option v-if="!period" :value="0">{{ t('nonprofitDppo.choose') }}</option><option v-for="p in periods" :key="p.id" :value="p.id">{{ formatDate(p.starts_on) }} – {{ formatDate(p.ends_on) }}</option></select></label>
   <p v-if="missingYear" role="status" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="missing-year">{{ t('nonprofitDppo.missingYear', { year: missingYear }) }}</p>
   <p v-if="selectedPeriod && selectedPeriod.ends_on >= appIsoDate()" class="text-sm text-neutral-500" data-test="period-running">{{ t('nonprofitDppo.periodRunning') }}</p>

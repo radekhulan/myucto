@@ -41,7 +41,7 @@ const filingActions = computed<ActionItem[]>(() => [
  { key: 'open-preliminary', label: t('nonprofitDppo.openPreliminary'), icon: 'doc', variant: 'neutral', tier: 'secondary', show: preliminary.value, to: returnLink('upravy') },
  { key: 'open-calculation', label: t('nonprofitDppo.openCalculation'), icon: 'doc', variant: 'neutral', tier: 'secondary', show: props.nativeResult === 'ok' && !props.filingReady, to: returnLink('nahled') },
 ])
-const state = computed(() => props.filingReady ? { state: 'done' as const, label: 'ready' } : preliminary.value ? { state: 'attention' as const, label: 'preliminary' } : ready.value && props.acceptance && !props.acceptance.accepted ? { state: 'attention' as const, label: 'acceptance' } : { state: 'idle' as const, label: 'waiting' })
+const state = computed(() => props.filingReady ? { state: 'done' as const, label: 'ready' } : preliminary.value ? { state: 'attention' as const, label: 'preliminary' } : ready.value && !props.formPeriodUnsupported && props.acceptance && !props.acceptance.accepted ? { state: 'attention' as const, label: 'acceptance' } : { state: 'idle' as const, label: 'waiting' })
 </script>
 <template>
  <NonprofitDppoCard step="filing" :number="4" :title="t('nonprofitDppo.filing.title')" :state="state.state" :state-label="t(`nonprofitDppo.filing.state.${state.label}`)">
@@ -49,7 +49,7 @@ const state = computed(() => props.filingReady ? { state: 'done' as const, label
   <section v-if="acceptance" class="space-y-3" data-test="acceptance">
    <h3 class="font-semibold">{{ t('nonprofitDppo.acceptance.title') }}</h3>
    <p class="text-sm text-neutral-500">{{ t('nonprofitDppo.acceptance.help') }}</p>
-   <p data-test="acceptance-state" class="flex flex-wrap items-center gap-2"><span :class="acceptance.accepted ? 'rounded-full bg-success-50 px-2 py-0.5 text-sm text-success-700' : 'rounded-full bg-warning-50 px-2 py-0.5 text-sm text-warning-800'">{{ t(acceptance.accepted ? 'nonprofitDppo.acceptance.accepted' : acceptance.stale ? 'nonprofitDppo.acceptance.stale' : 'nonprofitDppo.acceptance.notAccepted') }}</span> <span class="text-sm text-neutral-500">{{ t('nonprofitDppo.acceptance.binding', { ruleset: acceptance.binding.ruleset, version: acceptance.binding.form_version }) }}</span></p>
+   <p data-test="acceptance-state" class="flex flex-wrap items-center gap-2"><span :class="acceptance.accepted ? 'rounded-full bg-success-50 px-2 py-0.5 text-sm text-success-700 dark:text-success-800' : 'rounded-full bg-warning-50 px-2 py-0.5 text-sm text-warning-800'">{{ t(acceptance.accepted ? 'nonprofitDppo.acceptance.accepted' : acceptance.stale ? 'nonprofitDppo.acceptance.stale' : 'nonprofitDppo.acceptance.notAccepted') }}</span> <span class="text-sm text-neutral-500">{{ t('nonprofitDppo.acceptance.binding', { ruleset: acceptance.binding.ruleset, version: acceptance.binding.form_version }) }}</span></p>
    <p v-if="acceptance.head" class="break-words text-sm">{{ t('nonprofitDppo.acceptance.last', { date: formatDate(acceptance.head.created_at) }) }} · {{ acceptance.head.verification_reference || acceptance.head.reason }}</p>
    <p v-if="acceptBlock && !(acceptBlock === 'notReady' && acceptance.can_change)" class="text-sm text-neutral-500" data-test="acceptance-block">{{ t(`nonprofitDppo.acceptance.${acceptBlock}`) }}</p>
    <ActionBar v-if="!open" :actions="acceptanceActions" />
@@ -66,7 +66,7 @@ const state = computed(() => props.filingReady ? { state: 'done' as const, label
    <h3 class="font-semibold">{{ t('nonprofitDppo.operations.title') }}</h3>
    <p v-if="formManifest" class="text-sm text-neutral-500" data-test="form-manifest">{{ t('nonprofitDppo.operations.form', { code: formManifest.form_code, version: formManifest.form_version, date: formManifest.form_date }) }}</p>
    <ul v-if="operations.length" class="space-y-1 text-sm">
-    <li v-for="op in operations" :key="op.key" :data-operation="op.key" :data-allowed="String(op.allowed)"><span class="font-medium">{{ t(`nonprofitDppo.operations.labels.${op.key}`) }}</span> · <span :class="op.allowed ? 'text-success-700' : 'text-warning-700'">{{ t(op.allowed ? 'nonprofitDppo.operations.supported' : 'nonprofitDppo.operations.blocked') }}</span><span v-if="!op.allowed && op.message" data-test="operation-message"> - {{ op.message }}</span></li>
+    <li v-for="op in operations" :key="op.key" :data-operation="op.key" :data-allowed="String(op.allowed)"><span class="font-medium">{{ t(`nonprofitDppo.operations.labels.${op.key}`) }}</span> · <span :class="op.allowed ? 'text-success-700 dark:text-success-800' : 'text-warning-700'">{{ t(op.allowed ? 'nonprofitDppo.operations.supported' : 'nonprofitDppo.operations.blocked') }}</span><span v-if="!op.allowed && op.message" data-test="operation-message"> - {{ op.message }}</span></li>
    </ul>
    <div v-if="formPeriodUnsupported && formManifest" class="space-y-1 rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="form-period-unsupported">
     <p class="font-medium">{{ t('nonprofitDppo.operations.form_period_title') }}</p>
@@ -76,7 +76,7 @@ const state = computed(() => props.filingReady ? { state: 'done' as const, label
   </section>
   <p v-if="addback > 0" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="unused-saving">{{ t(native?.return.status === 'final' ? 'nonprofitDppo.filing.unusedSavingFinal' : 'nonprofitDppo.filing.unusedSaving', { amount: kc(addback) }) }}</p>
   <p v-if="!canReadReports" class="text-sm text-neutral-500" data-test="filing-no-right">{{ t('nonprofitDppo.filing.noRight') }}</p>
-  <p v-else-if="!filingReady" class="text-sm text-neutral-500" data-test="not-ready">{{ t(preliminary ? 'nonprofitDppo.notReadyPreliminary' : 'nonprofitDppo.notReady') }}</p>
+  <p v-else-if="!filingReady && (preliminary || !ready)" class="text-sm text-neutral-500" data-test="not-ready">{{ t(preliminary ? 'nonprofitDppo.notReadyPreliminary' : 'nonprofitDppo.notReady') }}</p>
   <ActionBar :actions="filingActions" />
  </NonprofitDppoCard>
 </template>

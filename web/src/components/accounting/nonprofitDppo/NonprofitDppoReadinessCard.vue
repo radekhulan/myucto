@@ -48,7 +48,7 @@ const actions = computed<ActionItem[]>(() => [{ key: 'check-readiness', label: t
   <div role="status" class="space-y-3">
    <ul v-if="steps.length" class="space-y-3 text-sm" data-test="readiness-steps">
     <li v-for="step in steps" :key="step.step" :data-step="step.step" :data-status="step.status" class="space-y-1">
-     <p><span class="font-medium">{{ t(`nonprofitDppo.readiness.steps.${step.step}`) }}</span> · <span :class="step.status === 'ok' ? 'text-success-700' : step.status === 'failed' ? 'text-warning-700' : 'text-neutral-500'">{{ t(`nonprofitDppo.readiness.status.${step.status}`) }}</span></p>
+     <p><span class="font-medium">{{ t(`nonprofitDppo.readiness.steps.${step.step}`) }}</span> · <span :class="step.status === 'ok' ? 'text-success-700 dark:text-success-800' : step.status === 'failed' ? 'text-warning-700' : 'text-neutral-500'">{{ t(`nonprofitDppo.readiness.status.${step.status}`) }}</span></p>
      <p v-if="step.status === 'failed' && isAssessment(step) && findingCount" class="font-medium" data-test="finding-count">{{ t('nonprofitDppo.readiness.findingCount', { n: findingCount }, findingCount) }}</p>
      <p v-if="step.message">{{ step.message }}</p>
      <p v-if="step.step === 'profile_match' && step.pinned_profile_revision != null && step.current_profile_revision != null && step.pinned_profile_revision !== step.current_profile_revision" data-test="readiness-profile-revisions" class="text-neutral-600">{{ t('nonprofitDppo.readiness.profileRevisions', { pinned: step.pinned_profile_revision, current: step.current_profile_revision }) }}</p>

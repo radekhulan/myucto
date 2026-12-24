@@ -8,7 +8,7 @@ defineProps<{ step: NonprofitDppoCard; title: string; number?: number; state?: '
   <header class="flex flex-wrap items-center gap-x-3 gap-y-1">
    <span v-if="number" aria-hidden="true" class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold" :class="state === 'done' ? 'bg-success-50 text-success-600' : 'bg-neutral-100 text-neutral-500'">{{ state === 'done' ? '✓' : number }}</span>
    <h2 tabindex="-1" class="text-lg font-semibold focus:outline-none">{{ title }}</h2>
-   <span v-if="stateLabel" data-test="card-state" class="text-sm" :class="state === 'done' ? 'text-success-700' : state === 'attention' ? 'text-warning-700' : 'text-neutral-500'">{{ stateLabel }}</span>
+   <span v-if="stateLabel" data-test="card-state" class="text-sm" :class="state === 'done' ? 'text-success-700 dark:text-success-800' : state === 'attention' ? 'text-warning-700' : 'text-neutral-500'">{{ stateLabel }}</span>
   </header>
   <slot />
  </article>

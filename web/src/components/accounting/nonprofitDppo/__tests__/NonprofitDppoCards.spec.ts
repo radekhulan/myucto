@@ -277,6 +277,16 @@ describe('akceptace', () => {
     await check(ready({ operations: operations(blocked) }))
     expect(filled()).toEqual([])
     expect(button('nonprofitDppo.openCalculation')).toBeDefined()
+    // Akceptace tu nic neodemkne a podklady ověřené jsou: karta nesmí čekat ani na jedno.
+    expect(card('filing').get('[data-test=card-state]').text()).toBe('nonprofitDppo.filing.state.waiting')
+    expect(w.find('[data-test=not-ready]').exists()).toBe(false)
+  })
+  it('na ověření podkladů čeká přiznání jen do kontroly, potom už jen na akceptaci', async () => {
+    await open()
+    expect(w.get('[data-test=not-ready]').text()).toBe('nonprofitDppo.notReady')
+    await check(ready())
+    expect(card('filing').get('[data-test=card-state]').text()).toBe('nonprofitDppo.filing.state.acceptance')
+    expect(w.find('[data-test=not-ready]').exists()).toBe(false)
   })
 })
 
