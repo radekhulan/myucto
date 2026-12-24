@@ -816,6 +816,7 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   a období po lhůtě pro znovuotevření knih otevřít nejde, opravu pak řeší přiznání připravené mimo tento výpočet.
   Rozhoduje společný výsledek: kontrola opraví všechny prokázané rozpory najednou a zastaví, jen když by
   základ vyšel vyšší. Zastaví i tehdy, když dopad nejde spočítat (například u hrazeného nákladu uznaného jen zčásti).
+  Opravy v činnosti, která není předmětem daně v uloženém posouzení ani po opravě, základ nemění a kontrola je neuvádí.
 - **Opravy nákladů k ověření** (upozornění, jen režim 504) - rozpory, které dohromady základ nesnižují
   (opravte je všechny najednou), oprava zčásti uznaného
   nákladu nebo odpisu a oprava, u které účetnictví původní náklad neprokazuje. Upozornění se ukáže i tehdy, když kontrolu

@@ -26,9 +26,10 @@ final readonly class J6CorrectedCalculation
 
     /**
      * @param array<string,int> $addbacks ruční připočtení přiznání: náklad => haléře
-     * @return ?int výsledek podle {@see total()}; null = takové zadání J6 nepřijme
+     * @return ?array{cents:int,out_of_scope:array<string,true>} výsledek podle {@see total()} a opravené řádky mimo předmět daně;
+     *     null = takové zadání J6 nepřijme
      */
-    public function result(int $supplierId, int $assessmentId, J6Correction $correction, array $addbacks): ?int
+    public function result(int $supplierId, int $assessmentId, J6Correction $correction, array $addbacks): ?array
     {
         $revision = $this->legacy->find($supplierId, $assessmentId);
         if (J6FundingProjection::isPaged($revision)) {
@@ -39,14 +40,14 @@ final readonly class J6CorrectedCalculation
             $decisions = new LegacyArrayJ6DecisionProvider($revision['assessment'], $sources->context()->supplierId, $sources->context()->periodId, $sources->inputHash());
         }
         $corrected = new J6CorrectedSourceProvider($sources, $correction);
-        $sink = new J6SummarySink($addbacks);
+        $sink = new J6SummarySink($addbacks, $correction->decisions);
         try {
             $summary = $this->calculator->calculate($corrected, new J6CorrectedDecisionProvider($decisions, $corrected, $correction), $sink)->summary;
         } catch (NonprofitTaxAssessmentException) {
             return null;
         }
 
-        return $summary['assessed_result_cents'] + $sink->beyond();
+        return ['cents' => $summary['assessed_result_cents'] + $sink->beyond(), 'out_of_scope' => $sink->outOfScope()];
     }
 
     /**

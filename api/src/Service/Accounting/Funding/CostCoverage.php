@@ -56,10 +56,10 @@ final class CostCoverage
      * {@see NativeCostCoverage::periodCovered()}.
      *
      * @param list<int> $lines
-     * @param string $until konec období: přímé krytí ruší jen storno zaúčtované do tohoto dne
+     * @param list<int> $direct řádky, jejichž přímé krytí ke konci období platí ({@see CostCorrections::of()})
      * @return array<int,int> řádek nákladu => haléře
      */
-    public function outsideAssessment(int $supplier,array $lines,string $until):array
+    public function outsideAssessment(int $supplier,array $lines,array $direct):array
     {
         $out=[];
         $prefixes=implode(' OR ',array_fill(0,count(NativeCostCoverage::REVENUE_PREFIXES),'a.account_code LIKE ?'));
@@ -72,16 +72,15 @@ final class CostCoverage
                     WHERE c.supplier_id=? AND c.source_kind='cost' AND c.source_id IN ($marks) AND c.claim_role='cost' AND o.receipt_json IS NOT NULL
                         AND NOT EXISTS(SELECT 1 FROM property_funding_operations r WHERE r.supplier_id=o.supplier_id AND r.reversal_of=o.id AND r.receipt_json IS NOT NULL)
                     GROUP BY c.source_id",[]],
-                ["SELECT l.id,GREATEST(0,SUM(IF(r.side='credit',r.signed_amount,-r.signed_amount)))*100 FROM journal_entry_lines l
-                    JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
-                    LEFT JOIN journal_entries s ON s.supplier_id=e.supplier_id AND s.id=e.reversed_by AND s.entry_date<=?
+                ["SELECT l.id,LEAST(MAX(ABS(l.signed_amount)),GREATEST(0,SUM(IF(r.side='credit',r.signed_amount,-r.signed_amount))))*100 FROM journal_entry_lines l
                     JOIN journal_entry_lines r ON r.supplier_id=l.supplier_id AND r.entry_id=l.entry_id
                     JOIN chart_of_accounts a ON a.supplier_id=r.supplier_id AND a.id=r.account_id AND ($prefixes)
-                    WHERE l.supplier_id=? AND l.id IN ($marks) AND s.id IS NULL GROUP BY l.id",[$until,...array_map(static fn(string $prefix):string=>$prefix.'%',NativeCostCoverage::REVENUE_PREFIXES)]],
-            ] as [$sql,$params]){
+                    WHERE l.supplier_id=? AND l.id IN ($marks) GROUP BY l.id",array_map(static fn(string $prefix):string=>$prefix.'%',NativeCostCoverage::REVENUE_PREFIXES),true],
+            ] as $query){
+                [$sql,$params]=$query;
                 $q=$this->db->pdo()->prepare($sql);
                 $q->execute([...$params,$supplier,...$chunk]);
-                foreach($q->fetchAll(\PDO::FETCH_KEY_PAIR) as $line=>$cents)$out[(int)$line]=($out[(int)$line]??0)+(int)$cents;
+                foreach($q->fetchAll(\PDO::FETCH_KEY_PAIR) as $line=>$cents)if(!isset($query[2])||in_array((int)$line,$direct,true))$out[(int)$line]=($out[(int)$line]??0)+(int)$cents;
             }
         }
         return $out;
