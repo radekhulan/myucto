@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
-/** Rozhodnutí uloženého posouzení s jinou uznatelnou částí vybraných nákladů a bez vybraných vazeb čerpání. */
+/** Rozhodnutí uloženého posouzení se změněnými poli vybraných nákladů a bez vybraných vazeb čerpání. */
 final readonly class J6CorrectedDecisionProvider implements J6AssessmentDecisionProvider
 {
     /**
-     * @param array<string,int> $deductible id řádku => uznatelná část v haléřích
+     * @param array<string,array<string,mixed>> $changes id řádku => změněná pole rozhodnutí
      * @param array<string,true> $unlinked náklady, na které se čerpání nepočítá
      */
-    public function __construct(private J6AssessmentDecisionProvider $stored, private array $deductible, private array $unlinked) {}
+    public function __construct(private J6AssessmentDecisionProvider $stored, private array $changes, private array $unlinked) {}
 
     public function context(): J6DecisionContext { return $this->stored->context(); }
 
@@ -21,7 +21,7 @@ final readonly class J6CorrectedDecisionProvider implements J6AssessmentDecision
     {
         foreach ($this->stored->decisionPages($limit) as $page) {
             foreach ($page as &$record) {
-                if (isset($this->deductible[$record['source_id']])) $record['payload']['deductible_cents'] = $this->deductible[$record['source_id']];
+                $record['payload'] = ($this->changes[$record['source_id']] ?? []) + $record['payload'];
             }
             unset($record);
             yield $page;

@@ -811,8 +811,11 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   kontrola najde podle vazby dobropisu na fakturu, storna zápisu nebo společné alokace, dřívější rok čte z finálního přiznání, bez něj
   z potvrzeného daňového posouzení. Zastaví i opravu loňského nákladu ve stejném fondu nákladů s letošním nákladem
   hrazeným z dotace nebo daru, pokud snížila částku, kterou na něj jde čerpat. Tlačítko **Otevřít daňové posouzení** vede
-  k opravě, posouzení pak znovu potvrďte. V uzavřeném období ho nejdřív v uzávěrce znovu otevřete.
-- **Opravy nákladů k ověření** (upozornění, jen režim 504) - rozpor, který základ nesnižuje, oprava zčásti uznaného
+  k opravě, posouzení pak znovu potvrďte. V uzavřeném období ho nejdřív v uzávěrce znovu otevřete. Schválené období
+  a období po lhůtě pro znovuotevření knih otevřít nejde, opravu pak řeší přiznání připravené mimo tento výpočet.
+  Rozhoduje společný výsledek: kontrola opraví všechny prokázané rozpory najednou a zastaví, jen když by základ vyšel vyšší.
+- **Opravy nákladů k ověření** (upozornění, jen režim 504) - rozpory, které dohromady základ nesnižují
+  (opravte je všechny najednou), oprava zčásti uznaného
   nákladu nebo odpisu a oprava, u které účetnictví původní náklad neprokazuje. Rezerv, opravných položek, aktivace
   a změny stavu zásob se kontrola netýká.
 - **Právní forma firmy** (jen DPPO) - bez právní formy přiznání nepozná osobní společnost (ř. 201)

@@ -256,7 +256,7 @@ final class CostCorrections
      * nákladu a náklad, jehož zrušení a obnovení je v různých obdobích.
      *
      * @return ?array{basis:string,lines:list<array{line_id:int,entry_id:int,period_id:int,entry_date:string,account_code:string,amount_cents:int}>,total_cents:int,corrected_cents:int}
-     *     `total_cents` = opravovaná částka před opravami, `corrected_cents` = všechny její opravy, i z jiných let
+     *     `total_cents` = opravovaná částka před opravami, `corrected_cents` = její opravy do konce období, i z dřívějších let
      */
     public function original(int $lineId): ?array
     {
@@ -287,9 +287,9 @@ final class CostCorrections
         if ($found === []) return null;
         $total = $basis === self::REVERSAL ? abs($amount) : array_sum(array_map(fn (int $id): int => $this->lines[$id]['cost_cents'], $found));
         $corrected = $basis === self::REVERSAL ? $total : 0;
-        // Dobropis neurčuje řádek dokladu, porovnává se proto s celým dokladem.
-        foreach ($this->costLines(array_filter($this->groups[$this->groupOf[$entry]] ?? [], fn (int $id): bool => isset($this->noteOf[$id]))) as $id) {
-            if ($this->valid($id, self::FOREVER)) $corrected -= $this->lines[$id]['cost_cents'];
+        // Dobropis neurčuje řádek dokladu, porovnává se proto s celým dokladem. Storna se netýká: může patřit k novému zaúčtování.
+        if ($basis === self::CREDIT_NOTE) foreach ($this->costLines(array_filter($this->groups[$this->groupOf[$entry]] ?? [], fn (int $id): bool => isset($this->noteOf[$id]))) as $id) {
+            if ($this->entries[$this->lines[$id]['entry_id']]['entry_date'] <= $until && $this->valid($id, $until)) $corrected -= $this->lines[$id]['cost_cents'];
         }
         $lines = $this->allocatedTo(array_values($found), $lineId, $until);
         foreach ($lines as $id) if ($this->moved($id)) return null;

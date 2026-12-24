@@ -111,6 +111,22 @@ final class CostCorrectionOriginalsTest extends TestCase
         }
     }
 
+    /** Dobropis k znovu zaúčtované faktuře se počítá k novému zaúčtování, storno původního zápisu nezvyšuje. */
+    public function testCreditNoteBelongsToRepostedInvoice(): void
+    {
+        $invoice = $this->purchase('invoice');
+        $cost = [['518', 'debit', 100], ['321', 'credit', 100]];
+        $entry = $this->entry(2091, 'purchase_invoice', $invoice, $cost);
+        $reversal = $this->entry(2092, 'manual', null, [['321', 'debit', 100], ['518', 'credit', 100]]);
+        $this->link($entry, $reversal);
+        $again = $this->entry(2092, 'purchase_invoice', $invoice, $cost);
+        $note = $this->entry(2092, 'purchase_invoice', $this->purchase('credit_note', $invoice), [['321', 'debit', 30], ['518', 'credit', 30]]);
+        [$reversed, $credited] = [array_key_first($this->costLines($reversal)), array_key_first($this->costLines($note))];
+        $found = $this->find([$reversed, $credited]);
+        self::assertSame([[$entry], 10000, 10000], [array_column($found[$reversed]['lines'], 'entry_id'), $found[$reversed]['total_cents'], $found[$reversed]['corrected_cents']]);
+        self::assertSame([[$again], 10000, 3000], [array_column($found[$credited]['lines'], 'entry_id'), $found[$credited]['total_cents'], $found[$credited]['corrected_cents']]);
+    }
+
     /** Zápis dobropisu odpojený od dokladu při opravě v uzavřeném období k faktuře patří dál. */
     public function testDetachedCreditNoteKeepsItsInvoice(): void
     {

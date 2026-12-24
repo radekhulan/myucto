@@ -603,7 +603,7 @@ final class TaxReturnService
             'podklady' => $computation['podklady'],
             'warnings' => $computation['warnings'],
             // E10: předfinalizační kontrolní checklist uložený spolu se snapshotem přiznání.
-            'prefinalize_check' => $preFinalize,
+            'prefinalize_check' => PreFinalizeCheckService::stored($preFinalize),
             'finalized_year' => $year,
             'variant' => $variant,
             'variant_seq' => $seq,

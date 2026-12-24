@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Tax;
 
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoCorrectionCheck;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
@@ -135,33 +136,221 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $this->period = $period;
         $this->post('602', '1000.00');
         $cancel = $this->post('518', '100.00');
-        $this->pdo->prepare('UPDATE journal_entries SET reversed_by=(SELECT entry_id FROM journal_entry_lines WHERE id=?) WHERE id=(SELECT entry_id FROM journal_entry_lines WHERE id=?)')
-            ->execute([$cancel, $correction]);
+        $this->reverse($correction, $cancel);
         $this->confirm([], []);
         self::assertSame([900, [$cancel => NonprofitDppoCorrectionCheck::LOWERED]], [$this->taxBase(), $this->reasons()]);
         $this->confirm([], [], [$cancel => 0]);
         self::assertSame([1000, []], [$this->taxBase(), $this->reasons()]);
     }
 
-    /** Dvě opačně chybné opravy se vyruší jen součtem: ta, která základ snižuje, finalizaci zastaví i tak. */
-    public function testOppositeMistakesDoNotHideEachOther(): void
+    /** Storno dřívější opravy, u které není známé loňské zacházení, se ohlásí k ověření. */
+    public function testCancelledCorrectionWithUnknownTreatmentWarns(): void
     {
         $period = $this->period;
         $this->period = $this->previousPeriod();
-        [$first, $second] = [$this->purchase(), $this->purchase()];
-        $costs = [$this->post('518', '100.00', '2025-06-01', $first), $this->post('518', '100.00', '2025-06-01', $second)];
+        $correction = $this->post('518', '-100.00', '2025-06-01');
+        $this->period = $period;
+        $this->post('602', '1000.00');
+        $cancel = $this->post('518', '100.00');
+        $this->reverse($correction, $cancel);
+        $this->confirm([], []);
+        self::assertSame([$cancel => NonprofitDppoCorrectionCheck::UNLINKED], $this->reasons());
+    }
+
+    /**
+     * Dvě opravy zadané opačně chybně: loni uznaný náklad jako neuznaný a loni neuznaný jako uznaný. Rozhoduje společný výsledek.
+     *
+     * @return array<string, array{int, int, int}> oprava uznaného, oprava neuznaného nákladu v haléřích, základ v Kč
+     */
+    public static function oppositeMistakes(): array
+    {
+        return ['přesné vyrušení' => [3000, 3000, 1030], 'základ zůstane nižší' => [5000, 3000, 1030], 'základ zůstane vyšší' => [3000, 5000, 1050]];
+    }
+
+    #[DataProvider('oppositeMistakes')]
+    public function testOppositeMistakesAreJudgedTogether(int $allowed, int $disallowed, int $base): void
+    {
+        $kc = static fn (int $cents): string => number_format(-$cents / 100, 2, '.', '');
+        [$first, $second] = $this->priorInvoices([10000, 0]);
+        $credits = [$this->post('518', $kc($allowed), source: $this->purchase($first)), $this->post('518', $kc($disallowed), source: $this->purchase($second))];
+        $this->confirm([], [], [$credits[0] => 0, $credits[1] => -$disallowed]);
+        $lower = $allowed > $disallowed;
+        self::assertSame([$base, array_fill_keys($credits, $lower ? NonprofitDppoCorrectionCheck::LOWERED : NonprofitDppoCorrectionCheck::DIFFERENT)], [$this->taxBase(), $this->reasons()]);
+        if ($lower) $this->assertFinalizationStopped();
+        else self::assertTrue($this->check()['can_finalize']);
+        // Opravená jen chyba, která základ zvyšovala: další kontrola druhou zastaví.
+        $this->confirm([], [], [$credits[0] => 0, $credits[1] => 0]);
+        self::assertSame([1000, [$credits[0] => NonprofitDppoCorrectionCheck::LOWERED]], [$this->taxBase(), $this->reasons()]);
+        $this->assertFinalizationStopped();
+        $this->confirm([], [], [$credits[0] => -$allowed, $credits[1] => 0]);
+        self::assertSame([1000 + $allowed / 100, []], [$this->taxBase(), $this->reasons()]);
+        self::assertSame('final', $this->finalize($this->draft())['return']['status']);
+    }
+
+    /** Nejistý nález (zčásti uznaný náklad) prokázaný rozpor nevyruší. */
+    public function testUncertainMistakeDoesNotOffsetProvenOne(): void
+    {
+        [$first, $second] = $this->priorInvoices([10000, 5000]);
+        $credits = [$this->post('518', '-30.00', source: $this->purchase($first)), $this->post('518', '-60.00', source: $this->purchase($second))];
+        $this->confirm([], [], [$credits[0] => 0, $credits[1] => -6000]);
+        self::assertSame([$credits[0] => NonprofitDppoCorrectionCheck::LOWERED, $credits[1] => NonprofitDppoCorrectionCheck::PARTIAL], $this->reasons());
+        $this->assertFinalizationStopped();
+    }
+
+    /** Neuznaná faktura stornovaná a znovu zaúčtovaná: dobropis patří k novému zaúčtování, storno jím přečerpané není. */
+    public function testRepostedInvoiceWithCreditNotePasses(): void
+    {
+        $period = $this->period;
+        $this->period = $this->previousPeriod();
+        $invoice = $this->purchase();
+        $cost = $this->post('518', '100.00', '2025-06-01', $invoice);
+        [$status, $body] = $this->assess([], [], [$cost => 0]);
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        $this->period = $period;
+        $this->post('602', '1000.00');
+        $cancel = $this->post('518', '-100.00');
+        $this->reverse($cost, $cancel);
+        $again = $this->post('518', '100.00');
+        $this->pdo->prepare("UPDATE journal_entries SET source_type='purchase_invoice', source_id=? WHERE id=(SELECT entry_id FROM journal_entry_lines WHERE id=?)")->execute([$invoice, $again]);
+        $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
+        $this->confirm([], [], [$cancel => 0, $again => 0, $credit => 0]);
+        self::assertSame([1000, []], [$this->taxBase(), $this->reasons()]);
+        self::assertSame('final', $this->finalize($this->draft())['return']['status']);
+    }
+
+    /** Dobropis z příštího roku dřívější rok nemění, i když je zaúčtovaný před jeho finalizací. */
+    public function testLaterCreditNoteDoesNotChangeEarlierYear(): void
+    {
+        [$invoice] = $this->priorInvoices([0]);
+        $credit = $this->post('518', '-80.00', source: $this->purchase($invoice));
+        $this->nextPeriod('2027-06-30');
+        $this->post('518', '-40.00', '2026-08-01', $this->purchase($invoice));
+        $this->confirm([], [], [$credit => 0]);
+        self::assertSame([1000, []], [$this->taxBase(), $this->reasons()]);
+    }
+
+    /** Dobropis přesahuje neuznaný řádek dokladu: rozdíl prokazatelně patří do základu, zbytek jen odpovídá mezím. */
+    public function testCreditNoteBeyondNonDeductiblePartOfInvoice(): void
+    {
+        $period = $this->period;
+        $this->period = $this->previousPeriod();
+        $invoice = $this->purchase();
+        $costs = $this->postLines([['518', '100.00'], ['518', '10.00']], '2025-06-01', $invoice);
         [$status, $body] = $this->assess([], [], [$costs[0] => 10000, $costs[1] => 0]);
         self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
         $this->period = $period;
         $this->post('602', '1000.00');
-        $credits = [$this->post('518', '-30.00', '2025-08-01', $this->purchase($first)), $this->post('518', '-30.00', '2025-08-01', $this->purchase($second))];
-        $this->confirm([], [], [$credits[0] => 0, $credits[1] => -3000]);
-        $reasons = $this->reasons();
-        ksort($reasons);
-        self::assertSame([1030, [$credits[0] => NonprofitDppoCorrectionCheck::LOWERED, $credits[1] => NonprofitDppoCorrectionCheck::DIFFERENT]], [$this->taxBase(), $reasons]);
+        $credit = $this->post('518', '-100.00', source: $this->purchase($invoice));
+        $this->confirm([], [], [$credit => 0]);
+        self::assertSame([$credit => NonprofitDppoCorrectionCheck::LOWERED], $this->reasons());
         $this->assertFinalizationStopped();
-        $this->confirm([], [], [$credits[0] => -3000, $credits[1] => 0]);
+        $this->confirm([], [], [$credit => -9000]);
+        self::assertSame([[], true], [array_diff($this->reasons(), [NonprofitDppoCorrectionCheck::PARTIAL]), $this->check()['can_finalize']]);
+    }
+
+    /** Oprava uznaného nákladu zadaná titulem „vyloučený náklad“: dopad jde spočítat a hláška je přesná. */
+    public function testCorrectionEnteredAsExcludedCostIsCalculated(): void
+    {
+        [$invoice] = $this->priorInvoices([10000]);
+        $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
+        $this->titles = [$credit => 'excluded_cost'];
+        $this->confirm([], [], [$credit => 0]);
+        self::assertSame([1000, [$credit => NonprofitDppoCorrectionCheck::LOWERED]], [$this->taxBase(), $this->reasons()]);
+    }
+
+    /** Nedaňový dobropis v činnosti, kterou roční test vyřadí z předmětu daně: základ nemění, finalizaci proto nezastaví. */
+    public function testForcedCorrectionWithoutImpactOnlyWarns(): void
+    {
+        [$invoice] = $this->priorInvoices([10000]);
+        $credit = $this->post('518', '-19.00', source: $this->purchase($invoice));
+        $this->nonbusiness = [$this->post('602', '100.00'), $this->post('518', '300.00'), $credit];
+        $this->pdo->prepare("UPDATE purchase_invoices SET tax_deductible=0 WHERE supplier_id=? AND document_kind='credit_note'")->execute([$this->supplier]);
+        $this->titles = [];
+        $this->confirm([], [], [$credit => 0]);
+        self::assertSame([[$credit => NonprofitDppoCorrectionCheck::DIFFERENT], true], [$this->reasons(), $this->check()['can_finalize']]);
+    }
+
+    /** Hrazený náklad zadaný jako neuznaný čerpání nekrátí, oprava ve stejném fondu proto základ nesnižuje. */
+    public function testPoolOfNonDeductibleFundedCostPasses(): void
+    {
+        [$cost, $credit] = $this->ledger(10000);
+        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$cost => 0, $credit => -3000]);
         self::assertSame([1030, []], [$this->taxBase(), $this->reasons()]);
+        self::assertSame('final', $this->finalize($this->draft())['return']['status']);
+    }
+
+    /** Hrazený náklad je neuznaný celý, chybně zadaná oprava ve stejném fondu proto základ snižuje i při vyčerpané dotaci. */
+    public function testMistakeInPoolOfNonDeductibleFundedCostIsStopped(): void
+    {
+        [$cost, $credit] = $this->ledger(10000, '70.00');
+        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$cost => 0, $credit => 0]);
+        self::assertSame([1000, [$credit => NonprofitDppoCorrectionCheck::LOWERED]], [$this->taxBase(), $this->reasons()]);
+        $this->assertFinalizationStopped();
+    }
+
+    /** Čerpání v celých korunách pod stropem fondu je čerpání do stropu. */
+    public function testDrawingRoundedToCrownsIsLimitedByThePool(): void
+    {
+        [$cost, $credit] = $this->ledger(10000);
+        $this->confirm([[$this->grant, $cost, 6950]], [[$cost, $credit]], [$credit => -3000]);
+        self::assertSame([$credit => NonprofitDppoCorrectionCheck::POOLED], $this->reasons());
+    }
+
+    /** Fond plní i zdaněný dar, který náklad nekrátí: oprava přesto omezila čerpání dotace. */
+    public function testPoolFilledByTaxedGiftIsLimited(): void
+    {
+        [$cost, $credit] = $this->ledger(10000);
+        $gift = $this->post('602', '20.00');
+        $this->taxedGifts = [$gift => 'separate_taxable_income'];
+        $this->confirm([[$this->grant, $cost, 5000], [$gift, $cost, 2000]], [[$cost, $credit]], [$credit => -3000]);
+        self::assertSame([$credit => NonprofitDppoCorrectionCheck::POOLED], $this->reasons());
+        $this->assertFinalizationStopped();
+    }
+
+    /** Dar, jehož režim určí až roční test: dopad opravy ve fondu spolehlivě spočítat nejde, kontrola to řekne a zastaví. */
+    public function testPoolFundedByGiftInAnnualTestIsUnknown(): void
+    {
+        [$cost, $credit] = $this->ledger(10000);
+        $gift = $this->post('602', '100.00');
+        $this->taxedGifts = [$gift => 'nonbusiness_activity'];
+        $this->nonbusiness = [$this->post('518', '300.00')];
+        $this->confirm([[$gift, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        self::assertSame([$credit => NonprofitDppoCorrectionCheck::UNKNOWN], $this->reasons());
+        self::assertStringContainsString('neumí spočítat', $this->issues());
+        $this->assertFinalizationStopped();
+    }
+
+    /** Vazby storen poškozené až po potvrzení posouzení: kontrola nespadne a nesvítí jako splněná. */
+    public function testBrokenLinkIsReportedInsteadOfFailing(): void
+    {
+        $period = $this->period;
+        $this->period = $this->previousPeriod();
+        $cost = $this->post('518', '100.00', '2025-06-01');
+        [$status, $body] = $this->assess([], [], [$cost => 10000]);
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        $this->period = $period;
+        $this->post('602', '1000.00');
+        $cancel = $this->post('518', '-100.00');
+        $this->reverse($cost, $cancel);
+        $this->confirm([], []);
+        $container = $this->property('container');
+        $nonprofit = $container->get(TaxReturnService::class)->nonprofitDraft($this->supplier, 2026, [])['podklady']['nonprofit'];
+        $check = $container->get(NonprofitDppoCorrectionCheck::class);
+        self::assertSame([['cost_corrections', true]], array_map(static fn (array $item): array => [$item['key'], $item['ok']], $check->checks($this->supplier, $nonprofit)));
+        $this->reverse($cancel, $cost);
+        $broken = $check->checks($this->supplier, $nonprofit);
+        self::assertSame([['cost_corrections_review', 'warning', false, 'check_failed']],
+            array_map(static fn (array $item): array => [$item['key'], $item['severity'], $item['ok'], $item['value']['reason'] ?? null], $broken));
+    }
+
+    /** Omezené čerpání vyrovnané jinou chybou jen upozorní, ale obě chyby vypíše. */
+    public function testPooledCorrectionOffsetByAnotherMistakeIsReported(): void
+    {
+        [$cost, $credit] = $this->ledger(10000);
+        $other = $this->post('518', '50.00', source: $invoice = $this->purchase());
+        $second = $this->post('518', '-50.00', source: $this->purchase($invoice));
+        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit], [$other, $second]], [$credit => -3000, $other => 0, $second => -5000]);
+        self::assertSame([[$credit => NonprofitDppoCorrectionCheck::POOLED_OFFSET, $second => NonprofitDppoCorrectionCheck::DIFFERENT], true], [$this->reasons(), $this->check()['can_finalize']]);
     }
 
     /** Dobropis označený jako nedaňový J6 uznat nedovolí: hláška pošle opravit doklad a po opravě přiznání projde. */
@@ -213,27 +402,91 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     public function testClosedPeriodCanBeReopenedAndCorrected(): void
     {
         [$cost, $credit] = $this->ledger(10000);
+        $this->nextPeriod('2099-12-31');
         $this->confirm([], [], [$cost => 0, $credit => 0]);
-        $status = fn (string $to) => $this->pdo->prepare('UPDATE accounting_periods SET status=? WHERE id=?')->execute([$to, $this->period]);
         $open = (string) $this->pdo->query('SELECT status FROM accounting_periods WHERE id=' . $this->period)->fetchColumn();
-        $status('closed');
-        self::assertStringContainsString('nejdřív ho v uzávěrce znovu otevřete', implode(' ', $this->blocking()['value']['issues']));
+        $this->periodStatus('closed');
+        self::assertStringContainsString('nejdřív ho v uzávěrce znovu otevřete', $this->issues());
         $this->assertFinalizationStopped();
-        $status($open);
-        self::assertStringNotContainsString('uzavřené', implode(' ', $this->blocking()['value']['issues']));
+        $this->periodStatus($open);
+        self::assertStringNotContainsString('uzavřené', $this->issues());
         $this->confirm([], [], [$cost => 0, $credit => -3000]);
         self::assertSame([1030, []], [$this->taxBase(), $this->reasons()]);
         self::assertSame('final', $this->finalize($this->draft())['return']['status']);
     }
 
-    /** Nálezy se do podkladů, varování ani otisku přiznání neukládají. */
+    /** Schválené období ani období po lhůtě uzávěrka znovu neotevře, hláška to proto neradí. */
+    public function testPeriodThatCannotBeReopenedIsNotAdvisedToReopen(): void
+    {
+        [$cost, $credit] = $this->ledger(10000);
+        $next = $this->nextPeriod('2099-12-31');
+        $this->confirm([], [], [$cost => 0, $credit => 0]);
+        $this->periodStatus('approved');
+        self::assertStringContainsString('už znovu otevřít nejde', $this->issues());
+        self::assertStringNotContainsString('nejdřív ho v uzávěrce', $this->issues());
+        $this->periodStatus('closed');
+        self::assertStringContainsString('nejdřív ho v uzávěrce', $this->issues());
+        $this->pdo->prepare("UPDATE accounting_periods SET ends_on='2026-07-31' WHERE id=?")->execute([$next]);
+        self::assertStringContainsString('už znovu otevřít nejde', $this->issues());
+    }
+
+    /** Nálezy se s finálním přiznáním neukládají, a to ani do snímku a seznamu kontrol. */
     public function testFindingsStayOutsideStoredReturn(): void
     {
         $this->post('602', '1000.00');
-        $this->post('518', '-30.00');
+        $credit = $this->post('518', '-30.00');
         $this->confirm([], []);
-        $final = $this->finalize($this->draft());
-        self::assertStringNotContainsString('cost_corrections', json_encode([$final['podklady'] ?? [], $final['computed'] ?? [], $final['return']], JSON_THROW_ON_ERROR));
+        self::assertSame([$credit => NonprofitDppoCorrectionCheck::UNLINKED], $this->reasons());
+        $this->finalize($this->draft());
+        $stmt = $this->pdo->prepare("SELECT * FROM income_tax_returns WHERE supplier_id=? AND status='final'");
+        $stmt->execute([$this->supplier]);
+        $stored = json_encode($stmt->fetchAll(\PDO::FETCH_ASSOC), JSON_THROW_ON_ERROR | JSON_PARTIAL_OUTPUT_ON_ERROR);
+        self::assertStringContainsString('prefinalize_check', $stored);
+        self::assertStringNotContainsString('cost_corrections', $stored);
+    }
+
+    /**
+     * Loňské faktury na 100 Kč s danou uznatelnou částí a letošní nájem 1 000 Kč.
+     *
+     * @param list<int> $deductible
+     * @return list<int> doklady
+     */
+    private function priorInvoices(array $deductible): array
+    {
+        $period = $this->period;
+        $this->period = $this->previousPeriod();
+        $invoices = $allowed = [];
+        foreach ($deductible as $cents) $allowed[$this->post('518', '100.00', '2025-06-01', $invoices[] = $this->purchase())] = $cents;
+        [$status, $body] = $this->assess([], [], $allowed);
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        $this->period = $period;
+        $this->post('602', '1000.00');
+
+        return $invoices;
+    }
+
+    private function reverse(int $line, int $reversal): void
+    {
+        $this->pdo->prepare('UPDATE journal_entries SET reversed_by=(SELECT entry_id FROM journal_entry_lines WHERE id=?) WHERE id=(SELECT entry_id FROM journal_entry_lines WHERE id=?)')
+            ->execute([$reversal, $line]);
+    }
+
+    private function nextPeriod(string $endsOn): int
+    {
+        $next = $this->property('container')->get(AccountingPeriodRepository::class)->create($this->supplier, 2027, '2026-07-01', '2027-06-30');
+        $this->pdo->prepare('UPDATE accounting_periods SET ends_on=? WHERE id=?')->execute([$endsOn, $next]);
+
+        return $next;
+    }
+
+    private function periodStatus(string $status): void
+    {
+        $this->pdo->prepare('UPDATE accounting_periods SET status=? WHERE id=?')->execute([$status, $this->period]);
+    }
+
+    private function issues(): string
+    {
+        return implode(' ', $this->blocking()['value']['issues']);
     }
 
     private function draft(): array
@@ -251,7 +504,10 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     {
         $checks = array_column($this->check()['checks'], null, 'key');
 
-        return array_column([...$checks['cost_corrections']['value']['items'], ...$checks['cost_corrections_review']['value']['items'] ?? []], 'reason', 'line_id');
+        $reasons = array_column([...$checks['cost_corrections']['value']['items'], ...$checks['cost_corrections_review']['value']['items'] ?? []], 'reason', 'line_id');
+        ksort($reasons);
+
+        return $reasons;
     }
 
     private function assertFinalizationStopped(): void

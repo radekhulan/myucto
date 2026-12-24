@@ -12,6 +12,7 @@ use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Service\Tax\DpfoCalculator;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoCorrectionCheck;
 use MyInvoice\Service\Tax\TaxFamilyIdentifierService;
 use MyInvoice\Service\Tax\TaxOfficeCatalog;
 
@@ -50,7 +51,7 @@ final class PreFinalizeCheckService
         // existovala jen u DPFO, a to jen jako ruční volný text `unsupported_cases`
         // v roční uzávěrce daňové evidence; u DPPO nebyla vůbec.
         private readonly UnsupportedCaseDetector $unsupportedCases,
-        private readonly \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoCorrectionCheck $costCorrections,
+        private readonly NonprofitDppoCorrectionCheck $costCorrections,
     ) {}
 
     /**
@@ -136,7 +137,7 @@ final class PreFinalizeCheckService
             $checks[] = $this->checkInvalidInputs((array) $podklady['invalid_inputs']);
         }
         if ($type === 'po' && isset($podklady['nonprofit']['assessment']['id'])) {
-            array_push($checks, ...$this->costCorrections->checks($supplierId, $podklady['nonprofit'], (string) ($period['status'] ?? '')));
+            array_push($checks, ...$this->costCorrections->checks($supplierId, $podklady['nonprofit']));
         }
         if ($type === 'po') {
             $checks[] = $this->checkDeductionDeadline($supplierId, $startsOn, (array) ($computation['result']['deductions'] ?? []));
@@ -153,6 +154,28 @@ final class PreFinalizeCheckService
         // včetně DPPO neziskové organizace (504), která jde stejným přiznáním.
         $checks[] = $this->checkTaxOffice($supplierId);
 
+        return self::outcome($checks);
+    }
+
+    /**
+     * Kontroly, které se ukládají s finálním přiznáním: bez upozornění na opravy nákladů, ta jsou jen podklad k rozhodnutí
+     * před finalizací.
+     *
+     * @param array{checks:list<array<string,mixed>>} $result výsledek {@see run()}
+     * @return array{checks:list<array<string,mixed>>,summary:array{ok:int,warning:int,blocker:int,na:int},can_finalize:bool}
+     */
+    public static function stored(array $result): array
+    {
+        return self::outcome(array_values(array_filter($result['checks'], static fn (array $check): bool =>
+            !in_array($check['key'], [NonprofitDppoCorrectionCheck::BLOCKED, NonprofitDppoCorrectionCheck::REVIEW], true))));
+    }
+
+    /**
+     * @param list<array<string,mixed>> $checks
+     * @return array{checks:list<array<string,mixed>>,summary:array{ok:int,warning:int,blocker:int,na:int},can_finalize:bool}
+     */
+    private static function outcome(array $checks): array
+    {
         $summary = ['ok' => 0, 'warning' => 0, 'blocker' => 0, 'na' => 0];
         foreach ($checks as $c) {
             if (($c['severity'] ?? 'info') === 'info' && ($c['na'] ?? false)) {

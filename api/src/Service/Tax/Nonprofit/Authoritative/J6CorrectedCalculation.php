@@ -25,11 +25,11 @@ final readonly class J6CorrectedCalculation
     ) {}
 
     /**
-     * @param array<string,int> $deductible id řádku => uznatelná část v haléřích
+     * @param array<string,array<string,mixed>> $changes id řádku => změněná pole rozhodnutí
      * @param array<string,true> $unlinked náklady, na které se čerpání nepočítá
      * @return ?int posouzený výsledek v haléřích; null = takové zadání J6 nepřijme
      */
-    public function assessedResult(int $supplierId, int $assessmentId, array $deductible, array $unlinked = []): ?int
+    public function assessedResult(int $supplierId, int $assessmentId, array $changes, array $unlinked = []): ?int
     {
         $revision = $this->legacy->find($supplierId, $assessmentId);
         if (J6FundingProjection::isPaged($revision)) {
@@ -40,7 +40,7 @@ final readonly class J6CorrectedCalculation
             $decisions = new LegacyArrayJ6DecisionProvider($revision['assessment'], $sources->context()->supplierId, $sources->context()->periodId, $sources->inputHash());
         }
         try {
-            return $this->calculator->calculate($sources, new J6CorrectedDecisionProvider($decisions, $deductible, $unlinked), new J6SummarySink())->summary['assessed_result_cents'];
+            return $this->calculator->calculate($sources, new J6CorrectedDecisionProvider($decisions, $changes, $unlinked), new J6SummarySink())->summary['assessed_result_cents'];
         } catch (NonprofitTaxAssessmentException) {
             return null;
         }
