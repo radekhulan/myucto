@@ -146,7 +146,8 @@ function resetReview(form?: 'profile' | 'savings') {
 }
 watch(profileForm, () => { profileIncomplete.value = false; resetReview('profile') }, { flush: 'sync', deep: true })
 watch(savingsForm, () => resetReview('savings'), { flush: 'sync', deep: true })
-watch(() => savingsForm.sourceId, () => { savingsForm.costId = 0; savingsForm.eventId = 0; savingsForm.purpose = ''; savingsForm.amount = '' })
+// Rozepsané použití patří ke svému zdroji; u jiného nebo žádného by zůstalo skryté.
+watch(() => savingsForm.sourceId, id => { Object.assign(savingsForm, emptySavingsForm(id)) })
 watch(() => savingsForm.costId, () => { savingsForm.purpose = ''; savingsForm.activityConfirmed = false; savingsForm.activityReason = '' })
 watch(() => Boolean(native.value?.computed.nonprofit), shown => { if (!shown) reductionState.value = { locked: false, uncertain: false, dirty: false } }, { flush: 'sync' })
 onBeforeUnmount(() => { alive = false; generation++; savingsTicket++ })
@@ -336,6 +337,7 @@ async function changeAcceptance(operation: 'accept' | 'revoke') {
   if (status === 409) {
    await loadAcceptance(ticket, supplier)
    if (current(ticket, supplier) && !acceptanceFailed.value) { error.value = message(e); await refreshOperations(ticket, supplier) }
+   else if (current(ticket, supplier)) distrustOperations()
   } else if (!status || status >= 500) {
    await loadAcceptance(ticket, supplier)
    if (current(ticket, supplier) && !acceptanceFailed.value && acceptance.value?.accepted === (operation === 'accept')) { error.value = ''; await acceptanceSaved(ticket, supplier); return }
@@ -356,7 +358,7 @@ async function refreshOperations(ticket: number, supplier: number) {
  try {
   const fresh = await api.profile(supplier, before.period.id)
   if (!current(ticket, supplier)) return
-  if (fresh.latest?.id !== before.latest?.id) { const shown = error.value; await loadProfile(); if (alive && !error.value) error.value = shown; return }
+  if (fresh.latest?.id !== before.latest?.id) { const shown = error.value; await loadProfile(); if (alive && !error.value) error.value = shown || t('nonprofitDppo.profileChanged'); return }
   const { operations, calculation_accepted, form_manifest } = fresh.capabilities, ready = before.capabilities.calculation_ready === true, finalize = operations?.finalize
   const findings = before.capabilities.preparation_findings.filter(finding => finding.code !== NOT_ACCEPTED_CODE && finding.code !== finalize?.code)
   if (ready && finalize && !finalize.allowed) findings.push({ code: finalize.code ?? '', message: finalize.message ?? '' })

@@ -50010,7 +50010,8 @@
       "unusedSaving": "K základu daně se přičítá {amount} nevyužité úspory. Po dokončení přiznání už ji použít nepůjde.",
       "unusedSavingFinal": "K základu daně se přičetlo {amount} nevyužité úspory. Přiznání je dokončené, použít ji už nejde.",
       "noRight": "Přiznání otevře uživatel s právem ke čtení výkazů."
-    }
+    },
+    "profileChanged": "Právní profil mezitím změnil jiný uživatel. Načetl se nový, připravenost výpočtu ověřte znovu."
   },
   "jointAllocations": {
     "actions": {
