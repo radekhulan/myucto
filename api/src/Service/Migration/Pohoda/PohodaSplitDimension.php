@@ -214,6 +214,8 @@ final class PohodaSplitDimension
         }
         $mutable = $this->mutableEntries($ctx->supplierId, array_keys($entryIds), $locked);
         $pdo = $this->db->pdo();
+        // Zbytek po dřívější chybě zahodí až tenhle DROP. Úklid v catch sem nepatří: metoda běží
+        // v transakci volajícího a ten ji po chybě teprve vrací.
         $pdo->exec('DROP TEMPORARY TABLE IF EXISTS tmp_pohoda_split_lines');
         $pdo->exec('CREATE TEMPORARY TABLE tmp_pohoda_split_lines (
                 entry_id BIGINT UNSIGNED NOT NULL,
