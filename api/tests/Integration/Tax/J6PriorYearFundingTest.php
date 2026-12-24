@@ -12,6 +12,7 @@ use MyInvoice\Repository\NonprofitTaxAssessmentRepository;
 use MyInvoice\Repository\NonprofitTaxDraftRepository;
 use MyInvoice\Repository\NonprofitTaxPagedAssessmentRepository;
 use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
+use MyInvoice\Repository\Property\PropertyProfileRepository;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Nonprofit\Funding\FundingAssessmentEvidence;
@@ -269,18 +270,7 @@ final class J6PriorYearFundingTest extends TestCase
     public function testConvertedLegacyYearIsDrawnUntilItChanges(): void
     {
         $grant = $this->grant('2024-06-01', '100.00');
-        $legacy = $this->container->get(NonprofitTaxAssessmentService::class);
-        $assessment = ['profile' => self::HEADER, 'activities' => [(string) $this->kind => ['evidence' => self::EVIDENCE]],
-            'decisions' => [$grant[0] => $grant[1]], 'funding' => [], 'funding_sources' => [], 'funding_costs' => []];
-        $preview = $legacy->preview($this->supplier, $this->periods[2024], $assessment);
-        $confirmed = $legacy->confirm($this->supplier, $this->periods[2024], $assessment, $preview['snapshot']['input_hash'],
-            self::EVIDENCE, 'prior-legacy-' . $this->supplier, $this->actor);
-        $row = $this->pdo->prepare('SELECT id,storage_version,input_hash FROM nonprofit_tax_assessments WHERE supplier_id=? AND period_id=?');
-        $row->execute([$this->supplier, $this->periods[2024]]);
-        $row = $row->fetch(PDO::FETCH_ASSOC);
-        self::assertSame((int) $row['id'], (int) $confirmed['id']);
-        $this->container->get(J6LegacyAssessmentConversionService::class)->convert($this->supplier, $this->periods[2024], (int) $row['id'],
-            $row['storage_version'], $row['input_hash'], self::EVIDENCE, $this->actor);
+        $this->confirmConverted(2024, [$grant]);
 
         $cost = $this->cost('2025-06-01', '100.00');
         $drawing = $this->confirm(2025, [$cost], [[$grant, $cost, 7000]]);
@@ -288,6 +278,80 @@ final class J6PriorYearFundingTest extends TestCase
         $this->assertCurrentEverywhere(2025, $drawing, $cost);
         $this->cost('2024-07-01', '1.00');
         $this->assertStalePriorYears(2025, $drawing, $cost, [[2024, [$grant], 1]]);
+    }
+
+    /** Převedený rok uprostřed řetězu: rozhodují jen roky, na které navazuje, a nález pojmenuje skutečnou příčinu. */
+    public function testConvertedYearInChainNamesItsOwnCause(): void
+    {
+        $grant2024 = $this->grant('2024-06-01', '100.00');
+        $this->confirmConverted(2024, [$grant2024]);
+        $grant2025 = $this->grant('2025-05-01', '50.00');
+        $cost2025 = $this->cost('2025-06-01', '100.00');
+        $second = $this->confirmConverted(2025, [$grant2025, $cost2025], [[$grant2024, $cost2025, 7000]]);
+        $cost2026 = $this->cost('2026-06-01', '100.00');
+        $third = $this->confirm(2026, [$cost2026], [[$grant2025, $cost2026, 2000]]);
+        $this->assertCurrentEverywhere(2026, $third, $cost2026);
+
+        $added = $this->cost('2024-07-01', '1.00');
+        $this->assertStalePriorYears(2026, $third, $cost2026, [[2024, [$grant2024], 1], [2025, [$grant2025], 1]]);
+        $this->withdraw(2026, $third);
+        $this->withdraw(2025, $second);
+        $this->confirm(2024, [$grant2024, $added]);
+        $this->confirm(2025, [$grant2025, $cost2025], [[$grant2024, $cost2025, 7000]]);
+        $this->assertCurrentEverywhere(2026, $this->confirm(2026, [$cost2026], [[$grant2025, $cost2026, 2000]]), $cost2026);
+    }
+
+    /** Převedený rok 2025 na rok 2024 nenavazuje: jeho změna ani nové stránkované potvrzení roku 2025 zdroj nebere. */
+    public function testConvertedYearIgnoresYearsItDoesNotBuildOn(): void
+    {
+        $grant2024 = $this->grant('2024-06-01', '100.00');
+        $this->confirmConverted(2024, [$grant2024]);
+        $grant2025 = $this->grant('2025-05-01', '50.00');
+        $this->confirmConverted(2025, [$grant2025]);
+        $added = $this->cost('2024-07-01', '1.00');
+        $this->confirm(2024, [$grant2024, $added]);
+        $cost = $this->cost('2026-06-01', '100.00');
+        $this->assertCurrentEverywhere(2026, $this->confirm(2026, [$cost], [[$grant2025, $cost, 2000]]), $cost);
+    }
+
+    /** Vratka bez čerpání také navazuje na dřívější dotaci: pojistka navazujícího čerpání ji hlídá, pravidlo aktuálnosti s ní. */
+    public function testYearWithRefundOfEarlierGrantBecomesStale(): void
+    {
+        $grant = $this->grant('2024-06-01', '100.00');
+        $this->confirm(2024, [$grant]);
+        $refund = [$this->post('2025-05-01', [['221', 'credit', '10.00'], ['691', 'debit', '10.00']]), $grant[1]];
+        $second = $this->confirmDraftOf(2025, [$refund], [[$grant, [$grant[0], $refund[0]]]]);
+        self::assertSame([], $this->staleness(2025));
+
+        $added = $this->cost('2024-07-01', '1.00');
+        self::assertSame(['assessment_prior_year_stale'], $this->staleness(2025));
+        $this->refused(self::REVIEW, self::LATER_USAGE, fn () => $this->confirm(2024, [$grant, $added]));
+        $this->withdraw(2025, $second);
+        $this->confirm(2024, [$grant, $added]);
+        $this->confirmDraftOf(2025, [$refund], [[$grant, [$grant[0], $refund[0]]]]);
+        self::assertSame([], $this->staleness(2025));
+    }
+
+    /** Rok přijetí, jehož právní profil nejde doložit, zdrojem není; pozdější rok s vlastní dotací posoudit jde. */
+    public function testUnprovableProfileOfEarlierYearDoesNotBreakLaterYears(): void
+    {
+        $this->legalProfile(2024, 'non_vpp', 0);
+        $grant = $this->grant('2024-06-01', '100.00');
+        $first = $this->confirm(2024, [$grant], [], ['kind' => 'non_vpp', 'evidence' => self::EVIDENCE]);
+        $cost = $this->cost('2025-06-01', '100.00');
+        $drawing = $this->confirm(2025, [$cost], [[$grant, $cost, 7000]]);
+        $this->container->get(PropertyProfileRepository::class)->save($this->supplier, ['expected_revision' => 0,
+            'effective_from' => '2024-01-01T00:00:00Z', 'effective_to' => '2025-01-01T00:00:00Z', 'enabled' => true, 'reason' => self::EVIDENCE,
+            'title_ref' => self::EVIDENCE, 'idempotency_key' => 'prior-svj-' . $this->supplier], $this->actor);
+        $codes = array_column($this->container->get(NonprofitTaxAssessmentGuard::class)
+            ->closingCheck($this->supplier, $this->periods[2024], true)['findings'], 'code');
+        self::assertContains('legal_profile_unavailable', $codes);
+
+        self::assertTrue($this->fundingReceipt($first)['current'], 'Vlastní profil modul účelových zdrojů neposuzuje.');
+        self::assertFalse($this->fundingReceipt($drawing)['current']);
+        self::assertSame([[$first, false]], $this->referenceState(2025));
+        $this->refused('nonprofit_tax_funding_changed', 'vyžaduje nové posouzení',
+            fn () => $this->container->get(J6FundingCapacity::class)->costClaims($this->supplier, (int) substr($cost[0], 5)));
     }
 
     /** Režim dotace závisí na postavení roku přijetí: po opravě jeho právního profilu z něj čerpat nejde. */
@@ -568,32 +632,61 @@ final class J6PriorYearFundingTest extends TestCase
      * @param list<array{0:string,1:array}> $rows řádky roku s rozhodnutím
      * @param list<array{0:array,1:array,2:int}> $links zdroj, náklad a čerpaná částka
      */
-    private function confirm(int $year, array $rows, array $links = []): int
+    private function confirm(int $year, array $rows, array $links = [], array $header = self::HEADER): int
     {
-        $context = $this->draft($year, $rows, $links);
+        $context = $this->draft($year, $rows, $links, $header);
         $this->container->get(J6AssessmentPreviewService::class)->prepare($context);
         return $this->confirmDraft($context);
     }
 
-    private function draft(int $year, array $rows, array $links = []): J6DraftContext
+    /** @param list<array{0:array,1:list<string>}> $pools zdroj a členové fondu, ze kterého se nečerpá */
+    private function draft(int $year, array $rows, array $links = [], array $header = self::HEADER, array $pools = []): J6DraftContext
     {
         $drafts = $this->container->get(J6AssessmentDraftService::class);
         $period = $this->periods[$year];
-        $draft = $drafts->openCurrent($this->supplier, $period, self::HEADER, null, $this->actor);
-        $draft = $drafts->resetCurrent($this->supplier, $period, $draft['id'], $draft['revision_no'], self::HEADER, null, $this->actor);
+        $draft = $drafts->openCurrent($this->supplier, $period, $header, null, $this->actor);
+        $draft = $drafts->resetCurrent($this->supplier, $period, $draft['id'], $draft['revision_no'], $header, null, $this->actor);
         $draft = $drafts->patchDecisions($this->supplier, $period, $draft['id'], $draft['revision_no'],
             array_map(static fn (array $row): array => ['source_id' => $row[0], 'payload' => $row[1]], $rows), [], $this->actor);
         $draft = $drafts->patchActivities($this->supplier, $period, $draft['id'], $draft['revision_no'],
             [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => self::EVIDENCE]]], [], $this->actor);
-        foreach (array_unique(array_map(static fn (array $link): string => $link[0][0], $links)) as $source) {
+        foreach ($links as [$source]) $pools[$source[0]] = [$source, [$source[0]]];
+        foreach ($pools as [[$source], $members]) {
             $draft = $drafts->patchFundingPools($this->supplier, $period, $draft['id'], $draft['revision_no'],
                 [['pool_kind' => 'revenue', 'anchor' => $source, 'payload' => ['evidence' => self::EVIDENCE]]], [], $this->actor);
-            $draft = $drafts->patchFundingMembers($this->supplier, $period, $draft['id'], $draft['revision_no'], 'revenue', $source, [$source], [], $this->actor);
+            $draft = $drafts->patchFundingMembers($this->supplier, $period, $draft['id'], $draft['revision_no'], 'revenue', $source, $members, [], $this->actor);
         }
         if ($links !== []) $draft = $drafts->patchFundingLinks($this->supplier, $period, $draft['id'], $draft['revision_no'],
             array_map(static fn (array $link): array => ['source_id' => $link[0][0], 'cost_id' => $link[1][0],
                 'payload' => ['amount_cents' => $link[2], 'evidence' => self::EVIDENCE]], $links), [], $this->actor);
         return new J6DraftContext($this->supplier, $period, $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash']);
+    }
+
+    /** Posouzení s fondem bez čerpání. @param list<array{0:array,1:list<string>}> $pools */
+    private function confirmDraftOf(int $year, array $rows, array $pools): int
+    {
+        return $this->confirmDraft($this->draft($year, $rows, pools: $pools));
+    }
+
+    /** Legacy potvrzení převedené na stránkovaný graf. */
+    private function confirmConverted(int $year, array $rows, array $links = []): int
+    {
+        $legacy = $this->container->get(NonprofitTaxAssessmentService::class);
+        $pools = [];
+        foreach ($links as [$source]) $pools[$source[0]] = ['anchor' => $source[0], 'members' => [$source[0]], 'evidence' => self::EVIDENCE];
+        $assessment = ['profile' => self::HEADER, 'activities' => [(string) $this->kind => ['evidence' => self::EVIDENCE]],
+            'decisions' => array_column($rows, 1, 0), 'funding_sources' => array_values($pools), 'funding_costs' => [],
+            'funding' => array_map(static fn (array $link): array => ['source_id' => $link[0][0], 'cost_id' => $link[1][0],
+                'amount_cents' => $link[2], 'evidence' => self::EVIDENCE], $links)];
+        $preview = $legacy->preview($this->supplier, $this->periods[$year], $assessment);
+        $legacy->confirm($this->supplier, $this->periods[$year], $assessment, $preview['snapshot']['input_hash'],
+            self::EVIDENCE, 'prior-legacy-' . $year . '-' . $this->supplier, $this->actor);
+        $stmt = $this->pdo->prepare('SELECT id,storage_version,input_hash FROM nonprofit_tax_assessments WHERE supplier_id=? AND period_id=?');
+        $stmt->execute([$this->supplier, $this->periods[$year]]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        $this->container->get(J6LegacyAssessmentConversionService::class)->convert($this->supplier, $this->periods[$year], (int) $row['id'],
+            $row['storage_version'], $row['input_hash'], self::EVIDENCE, $this->actor);
+        return (int) $row['id'];
     }
 
     private function confirmDraft(J6DraftContext $context): int

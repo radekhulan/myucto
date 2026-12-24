@@ -50457,7 +50457,7 @@ components:
                 type: string
                 format: date
               entry_ids:
-                description: Účetní zápisy čerpaných zdrojů, nejvýše pět. U roku, který ze zdroje jen čerpal, prázdné.
+                description: Účetní zápisy čerpaných zdrojů, nejvýše pět. Prázdné, když žádný ze zdrojů nebyl v tomto roce přijat (rok ze zdroje čerpal nebo ho vracel).
                 type: array
                 items:
                   type: integer

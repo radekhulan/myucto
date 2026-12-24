@@ -19,12 +19,13 @@ use PDO;
  * Jediné pravidlo aktuálnosti stránkované revize J6 přes roky: revize je aktuální, jen když se nezměnily podklady
  * jejího období a aktuální je i každý dřívější rok, ze kterého čerpá zdroj, nebo který z téhož zdroje čerpal před ní.
  * Otisk podkladů revize dřívější roky nezahrnuje (u legacy revize ano, `funding_history` a `funding_reference_sources`
- * jsou součástí snímku), proto se ověřují zvlášť. Ptá se na ně kontrola uzávěrky, DPPO, krytí nákladů, modul účelových
+ * jsou součástí snímku), proto se ověřují zvlášť. Na rozdíl od legacy otisku nerozhoduje rok, na který revize
+ * nenavazuje: její výsledek na něm nezávisí a nové potvrzení by nic nezměnilo. Ptá se na ně kontrola uzávěrky, DPPO, krytí nákladů, modul účelových
  * zdrojů i nabídka zdrojů dalšího roku.
  *
  * Revize, která nečerpá nebo před kterou žádný zdroj není, se pozná z počtů v uloženém grafu a nic dalšího se kvůli ní
  * nečte. Podklady dřívějšího roku se čtou, jen když se z něj čerpá.
- * Kontroly více revizí v jednom požadavku si předávají `$memo` (období => stav), aby se podklady téhož roku četly jednou.
+ * Kontroly více revizí v jednom požadavku si předávají `$memo` (období => výsledky), aby se podklady téhož roku četly jednou.
  *
  * @phpstan-type PriorYear array{period_id:int, starts_on:string, ends_on:string, entry_ids:list<int>, source_count:int}
  */
@@ -45,72 +46,79 @@ final readonly class J6RevisionCurrency
         private NonprofitTaxSourceRepository $legacySources,
     ) {}
 
-    /** Potvrzená revize odpovídá dnešním podkladům svého období i dřívějších let, ze kterých čerpá. */
+    /**
+     * Potvrzená revize odpovídá dnešním podkladům svého období i dřívějších let, ze kterých čerpá. Právní profil vlastního
+     * období tu nerozhoduje, kontrola uzávěrky a DPPO ho posuzují samostatně.
+     */
     public function current(array $revision, bool $lock, array &$memo = []): bool
     {
-        $state = $this->state($revision, $lock, $memo);
-        return $state['exact'] && $state['stale'] === [];
+        return $this->own($revision, $lock, $memo)['exact'] && $this->stalePriorYears($revision, $lock, $memo) === [];
     }
 
     /**
      * Smí z revize čerpat pozdější rok? Proti {@see current()} uznává i revizi s původním otiskem (#397) a převedenou
      * legacy revizi, pokud se jejich podklady nezměnily, a odmítne revizi, jejíž postavení poplatníka už nesouhlasí
-     * s právním profilem jejího období (u legacy revize je profil součástí otisku snímku).
+     * s právním profilem jejího období. Rok, jehož podklady nebo profil dnes doložit nejde, zdrojem není; chybu ohlásí
+     * kontrola uzávěrky toho roku, pozdější rok kvůli ní nespadne (stejně legacy historie financování).
      */
     public function proven(array $revision, bool $lock, array &$memo = []): bool
     {
-        $state = $this->state($revision, $lock, $memo);
-        return $state['proven'] && $state['stale'] === [];
+        $periodId = (int) $revision['period_id'];
+        try {
+            return $memo[$periodId]['proven'] ??= $this->ownProven($revision, $lock, $memo)
+                && $this->stalePriorYears($revision, $lock, $memo) === [];
+        } catch (NonprofitTaxAssessmentException | TaxReturnException) {
+            return $memo[$periodId]['proven'] = false;
+        }
     }
 
     /**
-     * Dřívější roky, kvůli kterým revize aktuální není: rok, ze kterého čerpá (nebo který z téhož zdroje čerpal před
-     * ní), i rok, kvůli kterému není aktuální on. Podklady období samotné revize neověřuje.
+     * Dřívější roky, kvůli kterým revize aktuální není: rok, na který navazuje čerpáním nebo vratkou (nebo který z téhož
+     * zdroje čerpal před ní), i rok, kvůli kterému není aktuální on. Podklady období samotné revize neověřuje.
      *
      * @return list<PriorYear> od nejstaršího
      */
     public function stalePriorYears(array $revision, bool $lock, array &$memo = []): array
     {
+        $periodId = (int) $revision['period_id'];
+        if (isset($memo[$periodId]['stale'])) return $memo[$periodId]['stale'];
         $stale = [];
-        foreach ($this->priorYears($revision, $lock) as $periodId => $year) {
-            $latest = $this->assessments->latest((int) $revision['supplier_id'], $periodId, $lock);
+        foreach ($this->priorYears($revision, $lock) as $priorId => $year) {
+            $latest = $this->assessments->latest((int) $revision['supplier_id'], $priorId, $lock);
             $usable = $latest !== null && $latest['status'] === 'confirmed' && $latest['graph_receipt'] instanceof J6AssessmentGraphReceipt;
-            try {
-                if ($usable && $this->proven($latest, $lock, $memo)) continue;
-            } catch (NonprofitTaxAssessmentException | TaxReturnException) {
-                // Podklady nebo právní profil dřívějšího roku dnes doložit nejde (stejně legacy historie financování).
-                $usable = false;
-            }
-            $stale[$periodId] = $year;
-            if ($usable) foreach ($memo[$periodId]['stale'] as $cause) $stale[$cause['period_id']] ??= $cause;
+            if ($usable && $this->proven($latest, $lock, $memo)) continue;
+            $stale[$priorId] = $year;
+            if ($usable) foreach ($this->stalePriorYears($latest, $lock, $memo) as $cause) $stale[$cause['period_id']] ??= $cause;
         }
         usort($stale, static fn (array $a, array $b): int => [$a['starts_on'], $a['period_id']] <=> [$b['starts_on'], $b['period_id']]);
-        return $stale;
+        return $memo[$periodId]['stale'] = $stale;
     }
 
-    /** @return array{exact:bool, proven:bool, stale:list<PriorYear>} */
-    private function state(array $revision, bool $lock, array &$memo): array
+    /** Podklady vlastního období proti otisku revize; čtou se jednou. @return array{exact:bool, input_hash:?string} */
+    private function own(array $revision, bool $lock, array &$memo): array
     {
         $periodId = (int) $revision['period_id'];
-        if (isset($memo[$periodId])) return $memo[$periodId];
-        $supplierId = (int) $revision['supplier_id'];
+        if (isset($memo[$periodId]['own'])) return $memo[$periodId]['own'];
         if (!NonprofitDppoAssessmentSource::pagedOnly($revision)) {
-            // Převedená revize nese podklady ve tvaru legacy snímku; doloží je jen on, i s dřívějšími roky a profilem.
-            $row = $this->legacy->find($supplierId, (int) $revision['id']);
-            $snapshot = $this->legacySources->snapshot($supplierId, $periodId, $lock, $this->legacySources->revisionRules($row, $lock));
-            $same = hash_equals($row['input_hash'], $snapshot['input_hash']);
-            return $memo[$periodId] = ['exact' => $same, 'proven' => $same, 'stale' => []];
+            // Převedená revize nese podklady ve tvaru legacy snímku, se stránkovanou čtečkou se porovnat nedají.
+            return $memo[$periodId]['own'] = ['input_hash' => null,
+                'exact' => $this->legacySources->ownSourcesMatch($this->legacy->find((int) $revision['supplier_id'], (int) $revision['id']))];
         }
-        $receipt = $this->receipt($revision);
-        $stored = $receipt->snapshotInputHash;
-        $fingerprint = $this->fingerprinter->fingerprint($supplierId, $periodId, $lock, rules: $this->rules->forRevision($revision, $lock));
+        $fingerprint = $this->fingerprinter->fingerprint((int) $revision['supplier_id'], $periodId, $lock,
+            rules: $this->rules->forRevision($revision, $lock));
+        return $memo[$periodId]['own'] = ['input_hash' => $fingerprint->inputHash,
+            'exact' => $fingerprint->findingCount === 0 && hash_equals($fingerprint->inputHash, $this->receipt($revision)->snapshotInputHash)];
+    }
+
+    private function ownProven(array $revision, bool $lock, array &$memo): bool
+    {
+        $supplierId = (int) $revision['supplier_id'];
+        $own = $this->own($revision, $lock, $memo);
         // Uložené podklady se čtou jen při neshodě; u revize s obsahovým otiskem vyjde znovu neshoda.
-        $proven = (hash_equals($fingerprint->inputHash, $stored)
-                || hash_equals($fingerprint->inputHash, $this->manifests->contentInputHash($supplierId, $receipt->snapshotManifestId, $lock)))
+        return ($own['exact'] || ($own['input_hash'] !== null && hash_equals($own['input_hash'],
+                $this->manifests->contentInputHash($supplierId, $this->receipt($revision)->snapshotManifestId, $lock))))
             && J6LegalProfileMatch::confirmedConflict($revision['decision_header'] ?? null,
-                $this->legalProfiles->context($supplierId, $periodId, $lock)) === null;
-        return $memo[$periodId] = ['exact' => $fingerprint->findingCount === 0 && hash_equals($fingerprint->inputHash, $stored),
-            'proven' => $proven, 'stale' => $this->stalePriorYears($revision, $lock, $memo)];
+                $this->legalProfiles->context($supplierId, (int) $revision['period_id'], $lock)) === null;
     }
 
     /**
@@ -126,7 +134,7 @@ final readonly class J6RevisionCurrency
         $anchors = $members = [];
         foreach ($providers->calculation->pages('usage', 500) as $rows) {
             foreach ($rows as $row) {
-                if ($row['drawdown_cents'] <= 0) continue;
+                // I řádek bez čerpání (vratka ve fondu dřívější dotace) stojí na zdroji stejně, jako ho bere J6FundingDependencyGuard.
                 $anchors[$row['anchor']] = $members[$row['anchor']] = $members[$row['member_id']] = true;
             }
         }
@@ -153,7 +161,7 @@ final readonly class J6RevisionCurrency
         // Rok, který z téhož zdroje čerpal dřív: jeho čerpání snížilo zbytek, se kterým tato revize počítá.
         foreach ($providers->sources->fundingHistoryPages(500) as $rows) {
             foreach ($rows as $row) {
-                if ($row['drawdown_cents'] > 0 && (isset($members[$row['anchor']]) || isset($members[$row['member_id']]))
+                if ((isset($members[$row['anchor']]) || isset($members[$row['member_id']]))
                     && isset($periods[$row['period_id']])) $add((int) $row['period_id']);
             }
         }
