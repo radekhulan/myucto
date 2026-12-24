@@ -66,6 +66,13 @@ final class InTransitRepository
                           AND hd.status = 'posted' AND hd.history_import_job_id IS NOT NULL
                    )";
 
+    /** Služba se ze skladu nevydává, proto ani nerezervuje. Stejné pravidlo jako StockIssueService. */
+    private const NOT_SERVICE = "
+                   AND NOT EXISTS (
+                       SELECT 1 FROM stock_items ssi
+                        WHERE ssi.id = ii.stock_item_id AND ssi.supplier_id = i.supplier_id AND ssi.item_type = 'service'
+                   )";
+
     public function __construct(private readonly Connection $db) {}
 
     /**
@@ -265,7 +272,7 @@ final class InTransitRepository
                    AND NOT EXISTS (
                        SELECT 1 FROM sales_order_invoice_links soil
                         WHERE soil.supplier_id = i.supplier_id AND soil.invoice_id = i.id
-                   )" . self::NOT_COVERED_BY_HISTORY . $itemFilter;
+                   )" . self::NOT_COVERED_BY_HISTORY . self::NOT_SERVICE . $itemFilter;
 
         foreach ($itemIds as $id) {
             $params[] = (int) $id;
@@ -328,7 +335,7 @@ final class InTransitRepository
                    AND NOT EXISTS (
                        SELECT 1 FROM sales_order_invoice_links soil
                         WHERE soil.supplier_id = i.supplier_id AND soil.invoice_id = i.id
-                   )" . self::NOT_COVERED_BY_HISTORY . $itemFilter;
+                   )" . self::NOT_COVERED_BY_HISTORY . self::NOT_SERVICE . $itemFilter;
 
         foreach ($itemIds as $id) {
             $params[] = (int) $id;

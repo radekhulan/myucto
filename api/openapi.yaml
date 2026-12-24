@@ -30997,11 +30997,13 @@ paths:
       summary: Rezervované zboží
       description: |
         Položky vydaných faktur se skladovou kartou, které ještě nemají zaúčtovaný
-        výdej ze skladu — s rozpadem na konkrétní faktury, aby šlo dohledat, co
-        který kus drží.
+        výdej ze skladu, a aktivní rezervace prodejních objednávek — s rozpadem na
+        konkrétní faktury (`invoices`) a objednávky (`sales_orders`), aby šlo
+        dohledat, co který kus drží. Karta typu služba nerezervuje. Bez práva číst
+        vydané faktury je u řádku `invoices` jen množství, ostatní údaje jsou `null`.
 
         Zálohová faktura nerezervuje (není závazek dodat), rozpracovaná ani
-        stornovaná taky ne. Firmy se `stock_auto_issue = 1` tu mají trvale nulu.
+        stornovaná taky ne. Firmy se `stock_auto_issue = 1` tu z faktur mají trvale nulu.
       parameters:
         - in: query
           name: item_ids

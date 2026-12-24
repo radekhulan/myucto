@@ -2560,8 +2560,9 @@ tváří jako nevydaný.
 > před fakturací. Nenulová rezervace proto sama o sobě neznamená chybu.
 
 Rezervace se sčítají **za celou kartu**. Filtr na sklad je jen omezením, ne rozpadem.
-U každé karty je k dispozici rozpad na konkrétní faktury a prodejní objednávky
-s jejich zbývajícím rezervovaným množstvím.
+Má-li karta rezervaci, její detail pod dlaždicemi vypíše v části **Rezervaci drží**
+konkrétní faktury a prodejní objednávky s odkazem a zbývajícím množstvím.
+Karta typu **Služba** nerezervuje nikdy, ze skladu se nevydává.
 
 #### 37.12.9.3 Na cestě
 

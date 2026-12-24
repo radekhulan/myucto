@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Stock;
 
+use MyInvoice\Action\Stock\StockQuantityAction;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\InTransitRepository;
 use MyInvoice\Repository\PurchaseOrderRepository;
+use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Service\Stock\InTransitService;
 use MyInvoice\Service\Stock\PurchaseOrderReceiptService;
 use MyInvoice\Service\Stock\PurchaseOrderService;
 use MyInvoice\Service\Stock\StockException;
 use PHPUnit\Framework\Attributes\Group;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Response;
 
 /**
  * Odvozená množství „na cestě" a „rezervováno" (Epic SKLAD, §3.4 + §11.2)
@@ -453,6 +458,49 @@ final class InTransitTest extends StockTestCase
         self::assertCount(1, $rows[0]['invoices']);
         self::assertSame($invoiceId, $rows[0]['invoices'][0]['invoice_id']);
         self::assertSame('Firma Držící Zboží', $rows[0]['invoices'][0]['client_name']);
+    }
+
+    /** Stejné pravidlo jako u pohybů karty: bez práva k fakturám jen množství, ne doklad ani odběratel. */
+    public function testReservationsHideInvoiceWithoutInvoicePermission(): void
+    {
+        $sid  = $this->createSupplier(autoIssue: false);
+        $whId = $this->warehouse($sid);
+        $item = $this->item($sid, 'IT-PRAVA');
+        $invoiceId = $this->invoiceDraft($sid, $this->client($sid, 'Tajný Odběratel'));
+        $this->invoiceItem($invoiceId, $item, $whId, '2.000', 20.0);
+        $this->db->pdo()->prepare("UPDATE invoices SET status = 'issued' WHERE id = ?")->execute([$invoiceId]);
+
+        $read = function (array $permissions) use ($sid, $item): string {
+            $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/stock/reservations')
+                ->withQueryParams(['item_ids' => (string) $item])
+                ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $sid)
+                ->withAttribute('auth.effective_role', new EffectiveRole(9, 'Role', 'staff', true, $permissions));
+
+            return (string) $this->container->get(StockQuantityAction::class)->reservations($request, new Response())->getBody();
+        };
+
+        $restricted = json_decode($read(['stock' => 1]), true, 512, JSON_THROW_ON_ERROR);
+        $row = ($restricted['data'] ?? $restricted)['items'][0];
+        self::assertSame('2.000', $row['qty_reserved']);
+        self::assertSame(['2.000'], array_column($row['invoices'], 'qty'));
+        self::assertSame([], array_filter(array_diff_key($row['invoices'][0], array_flip(['stock_item_id', 'warehouse_id', 'qty']))));
+        self::assertStringContainsString('Tajný Odběratel', json_encode(json_decode($read(['stock' => 1, 'invoices' => 1])), JSON_UNESCAPED_UNICODE));
+    }
+
+    /** Služba se ze skladu nikdy nevydá, rezervace by na ní zůstala navždy. */
+    public function testServiceOnIssuedInvoiceDoesNotReserve(): void
+    {
+        $sid  = $this->createSupplier(autoIssue: false);
+        $whId = $this->warehouse($sid);
+        $service = $this->item($sid, 'IT-PRACE', 'service');
+
+        $invoiceId = $this->invoiceDraft($sid, $this->client($sid, 'Odběratel'));
+        $this->invoiceItem($invoiceId, $service, $whId, '1.200', 1000.0);
+        $this->db->pdo()->prepare("UPDATE invoices SET status = 'issued' WHERE id = ?")->execute([$invoiceId]);
+
+        self::assertSame('0.000', $this->reservedOf($sid, $service));
+        self::assertSame([], $this->quantities->reservations($sid, [$service]));
+        self::assertSame([], $this->inTransitRepo->reservationInvoices($sid, [$service]));
     }
 
     public function testInTransitIsTenantScoped(): void
