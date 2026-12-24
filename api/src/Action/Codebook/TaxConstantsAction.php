@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Action\Codebook;
 
 use MyInvoice\Http\Json;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Security\RequestAuthorization;
@@ -56,7 +57,11 @@ final class TaxConstantsAction
             return Json::error($response, 'validation_failed', $err, 422);
         }
 
-        $this->repo->upsert($year, $data);
+        try {
+            $this->repo->upsert($year, $data);
+        } catch (\PDOException $e) {
+            return $this->busy($response, $e) ?? throw $e;
+        }
         $this->audit($request, 'tax_constants.updated', $year);
         return Json::ok($response, [
             'year'        => $year,
@@ -72,13 +77,25 @@ final class TaxConstantsAction
             return Json::error($response, 'forbidden', 'Pouze admin smí měnit daňové konstanty.', 403);
         }
         $year = (int) ($args['year'] ?? 0);
-        $this->repo->reset($year);
+        try {
+            $this->repo->reset($year);
+        } catch (\PDOException $e) {
+            return $this->busy($response, $e) ?? throw $e;
+        }
         $this->audit($request, 'tax_constants.reset', $year);
         return Json::ok($response, [
             'year'        => $year,
             'is_override' => false,
             'data'        => $this->repo->forYear($year),
         ]);
+    }
+
+    /** Finalizace přiznání drží řádek konstant do konce transakce, ukládání konstant na ni čeká. */
+    private function busy(Response $response, \PDOException $failure): ?Response
+    {
+        return TransactionFailure::lockConflict($failure)
+            ? Json::error($response, 'tax_constants_busy', 'S konstantami tohoto roku právě počítá jiná operace, změna se proto neuložila. Zkuste to za chvíli znovu.', 409)
+            : null;
     }
 
     /** Minimální validace — povinné skalární klíče + struktura vnořených. */

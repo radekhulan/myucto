@@ -14,6 +14,11 @@ declare(strict_types=1);
  * dodatečných pozdější datum zjištění). Roky zpracuje vzestupně, aby ztráta vzniklá
  * v jednom roce navázala na její uplatnění v dalších letech.
  *
+ * Rok podání (i --year) je označení účetního období firmy se stejnými daty. Podání, jehož
+ * období se s účetním obdobím neshoduje, skript přeskočí a vypíše s důvodem, ostatní převezme. Stejně
+ * přeskočí rok, který převzít nejde (např. finální přiznání), a skončí kódem 2.
+ * Soubor, který není čitelným přiznáním k DPPO, jen vypíše a návratový kód nemění.
+ *
  * Volby:
  *   --replace-draft    přepíše vstupy existujícího rozpracovaného přiznání (jen vstupy,
  *                      které převzetí vlastní); bez ní se existující přiznání nemění
@@ -23,7 +28,7 @@ declare(strict_types=1);
  *   --json             výstup jako JSON
  * Firmu lze místo IČO určit přes --supplier-id=<id>.
  *
- * Návratové kódy: 0 = hotovo, 1 = chyba běhu, 2 = chybné použití nebo neplatná data.
+ * Návratové kódy: 0 = hotovo, 1 = chyba běhu, 2 = chybné použití, neplatná data nebo odmítnuté podání.
  */
 
 require __DIR__ . '/../vendor/autoload.php';
@@ -32,7 +37,6 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Migration\Shared\FiledDppoFiling;
 use MyInvoice\Service\Migration\Shared\FiledDppoImporter;
-use MyInvoice\Service\Tax\Return\DppoEpoXmlParser;
 use MyInvoice\Service\Tax\Return\TaxLossService;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 
@@ -113,8 +117,6 @@ $container = Bootstrap::buildContainer();
 $pdo = $container->get(Connection::class)->pdo();
 /** @var FiledDppoImporter $importer */
 $importer = $container->get(FiledDppoImporter::class);
-/** @var DppoEpoXmlParser $parser */
-$parser = $container->get(DppoEpoXmlParser::class);
 /** @var TaxLossService $losses */
 $losses = $container->get(TaxLossService::class);
 
@@ -138,24 +140,33 @@ $skipped = [];
 foreach (triFiles($filed) as $file) {
     $xml = (string) file_get_contents($file);
     try {
-        $parsed = $parser->parse($xml);
-        $year = $importer->filedYear($parsed);
         $filing = FiledDppoFiling::parse($xml);
     } catch (TaxReturnException $e) {
         $skipped[] = ['file' => $file, 'reason' => $e->getMessage()];
         continue;
     }
-    if ($yearArg !== null && $year !== (int) $yearArg) {
-        continue;
-    }
     $entries[] = ['filing' => $filing, 'file' => $file, 'xml' => $xml];
 }
-$byYear = FiledDppoFiling::latestPerYear($entries, $supplierIc, static fn (array $e): string => $e['file']);
+[$byYear, $failed] = $importer->latestPerYear($supplierId, $entries, $supplierIc, static fn (array $e): string => $e['file']);
+foreach ($failed as $f) {
+    $skipped[] = ['file' => $f['entry']['file'], 'reason' => $f['reason']];
+}
+// S --year rozhoduje o výsledku jen zvolený rok, ostatní odmítnutá podání se pouze vypíšou.
+$refused = $failed !== [] && $yearArg === null;
+if ($yearArg !== null) {
+    $byYear = array_intersect_key($byYear, [(int) $yearArg => true]);
+}
+$report = ['supplier_id' => $supplierId, 'company' => (string) $suppliers[0]['company_name'], 'dry_run' => $dryRun, 'opening_losses' => [], 'years' => [], 'skipped' => $skipped];
 if ($byYear === []) {
-    triFail('Žádné podané přiznání k DPPO této firmy' . ($yearArg !== null ? " za rok {$yearArg}" : '') . '.');
+    $message = 'Žádné podané přiznání k DPPO této firmy' . ($yearArg !== null ? " za rok {$yearArg}" : '') . '.';
+    if ($json) {
+        echo json_encode($report + ['error' => $message], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), "\n";
+        exit(2);
+    }
+    triFail($message
+        . implode('', array_map(static fn (array $s): string => "\n" . basename($s['file']) . ': ' . $s['reason'], $skipped)));
 }
 
-$report = ['supplier_id' => $supplierId, 'company' => (string) $suppliers[0]['company_name'], 'dry_run' => $dryRun, 'opening_losses' => [], 'years' => [], 'skipped' => $skipped];
 try {
     if (!$dryRun) {
         foreach ($openingLosses as $originYear => $amount) {
@@ -164,9 +175,17 @@ try {
         }
     }
     foreach ($byYear as $year => $entry) {
-        $result = $dryRun
-            ? $importer->preview($supplierId, $entry['xml'], $year)
-            : $importer->apply($supplierId, $entry['xml'], null, $year, 'radne', 1, $replaceDraft, $registerLosses);
+        try {
+            $result = $dryRun
+                ? $importer->preview($supplierId, $entry['xml'], $year)
+                : $importer->apply($supplierId, $entry['xml'], null, $year, 'radne', 1, $replaceDraft, $registerLosses);
+        } catch (TaxReturnException $e) {
+            // Odmítnuté podání nezastaví převzetí ostatních let.
+            $report['skipped'][] = ['file' => $entry['file'], 'reason' => $e->getMessage()];
+            $refused = true;
+            continue;
+        }
+        $refused = $refused || $result['blocked'] !== null;
         $mismatches = [];
         foreach ($result['diff']['rows'] as $row) {
             if (!$row['match']) {
@@ -191,7 +210,7 @@ try {
 
 if ($json) {
     echo json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), "\n";
-    exit(0);
+    exit($refused ? 2 : 0);
 }
 printf("%sPřevzetí podaného DPPO — %s (#%d)\n", $dryRun ? '[náhled] ' : '', $report['company'], $supplierId);
 foreach ($report['opening_losses'] as $l) {
@@ -209,7 +228,7 @@ foreach ($report['years'] as $y) {
         echo '  - ', $n, "\n";
     }
 }
-foreach ($skipped as $s) {
+foreach ($report['skipped'] as $s) {
     printf("\nPřeskočeno %s: %s\n", $s['file'], $s['reason']);
 }
-exit(0);
+exit($refused ? 2 : 0);

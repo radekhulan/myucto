@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Tax\Return;
 use MyInvoice\I18n\ErrorCatalog;
 use MyInvoice\I18n\Locale;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Repository\TaxReturnRepository;
 
@@ -22,15 +23,17 @@ use MyInvoice\Repository\TaxReturnRepository;
  * dřív, než je odhalí kontrola/účetní. Doplňkově kontroluje IČO/DIČ a zdaňovací období
  * podaného XML proti aktuální firmě — časté selhání je omylem nahraný soubor jiné firmy/roku.
  *
- * VADA 2 (audit `private/AUDIT-*`): rok podaného XML (zdobd_do/od) proti vybranému roku na
- * obrazovce je TVRDÁ kontrola ({@see parsedYear()}) — při neshodě se vyhodí {@see TaxReturnException}
+ * VADA 2 (audit `private/AUDIT-*`): rok podaného XML (podle účetního období se stejnými daty) proti vybranému roku na
+ * obrazovce je TVRDÁ kontrola ({@see FiledDppoPeriod}) — při neshodě se vyhodí {@see TaxReturnException}
  * ('reconcile_year_mismatch', 422) PŘED výpočtem, nikdy se nespočítá ani nevykreslí nesmyslný
- * řádkový diff (2024 XML na obrazovce 2025 dřív tiše ukazovalo fiktivní rozdíly). IČO/DIČ a
- * účetní období oproti tomu zůstávají jen nezávazným varováním (`warnings`) — firma i účetní
- * období se dá legitimně lišit (např. kontrola cizí firmy), rok podání ne.
+ * řádkový diff (2024 XML na obrazovce 2025 dřív tiše ukazovalo fiktivní rozdíly). Cizí IČO
+ * a jiný začátek téhož období oproti tomu zůstávají jen varováním (`warnings`): podání cizí firmy se dá
+ * porovnat záměrně, rok podání ne.
  */
 final class DppoReconciliationService
 {
+    public const OTHER_COMPANY = 'Nahrané přiznání patří jiné firmě, zkontrolujte, že jste nahráli správný soubor. IČO v přiznání / IČO aktuální firmy: ';
+
     public function __construct(
         private readonly TaxReturnRepository $returns,
         private readonly TaxConstantsRepository $constants,
@@ -49,8 +52,18 @@ final class DppoReconciliationService
     {
         $parsed = $this->parser->parse($xml);
 
-        $uploadedYear = $this->parsedYear($parsed);
-        if ($uploadedYear !== null && $uploadedYear !== $year) {
+        $supplier = $this->loadSupplierIdentity($supplierId);
+        $filedIc = $parsed['supplier']['ic'];
+        $otherCompany = $filedIc !== '' && $supplier['ic'] !== '' && ltrim($filedIc, '0') !== ltrim($supplier['ic'], '0')
+            ? self::OTHER_COMPANY . $filedIc . ($parsed['supplier']['name'] !== '' ? " ({$parsed['supplier']['name']})" : '') . ' / ' . $supplier['ic']
+            : null;
+        try {
+            [$uploadedYear, $periodNotice] = (new FiledDppoPeriod(new AccountingPeriodRepository($this->db)))->resolve($supplierId, $parsed['zdobd_od'], $parsed['zdobd_do']);
+        } catch (TaxReturnException $e) {
+            // U cizího podání by hláška o období radila založit období, které firma nemá.
+            throw $otherCompany !== null ? new TaxReturnException('filed_other_company', $otherCompany, 422, previous: $e) : $e;
+        }
+        if ($uploadedYear !== $year) {
             throw new TaxReturnException(
                 'reconcile_year_mismatch',
                 sprintf(
@@ -64,7 +77,7 @@ final class DppoReconciliationService
         }
 
         try {
-            $const = $this->constants->forExactYear($year);
+            $const = $this->constants->forTaxPeriod((new AccountingPeriodRepository($this->db))->findByYear($supplierId, $year), $year);
         } catch (\OutOfRangeException $e) {
             throw new TaxReturnException('missing_tax_constants', $e->getMessage(), 422);
         }
@@ -95,28 +108,8 @@ final class DppoReconciliationService
         if ($used !== [] && (float) ($result['summary']['loss_applied'] ?? 0) > 0) {
             $warnings[] = self::invalidInputsNotice('Přílohu daňových ztrát nejde sestavit, porovnání proto uložený odečet použilo bez ní: ', $used);
         }
-        $supplier = $this->loadSupplierIdentity($supplierId);
-        if ($parsed['supplier']['ic'] !== '' && $supplier['ic'] !== '' && $parsed['supplier']['ic'] !== $supplier['ic']) {
-            $warnings[] = sprintf(
-                'Nahrané přiznání patří IČO %s (%s), ale aktuální firma má IČO %s — zkontrolujte, že jste nahráli správný soubor.',
-                $parsed['supplier']['ic'],
-                $parsed['supplier']['name'] !== '' ? $parsed['supplier']['name'] : '?',
-                $supplier['ic']
-            );
-        }
-        $ourPeriod = $gathered['period'] ?? null;
-        if ($ourPeriod !== null && $parsed['zdobd_od'] !== null && $parsed['zdobd_do'] !== null) {
-            $ourStarts = substr((string) ($ourPeriod['starts_on'] ?? ''), 0, 10);
-            $ourEnds = substr((string) ($ourPeriod['ends_on'] ?? ''), 0, 10);
-            if ($ourStarts !== $parsed['zdobd_od'] || $ourEnds !== $parsed['zdobd_do']) {
-                $warnings[] = sprintf(
-                    'Zdaňovací období v nahraném XML (%s–%s) neodpovídá vybranému účetnímu období v aplikaci (%s–%s).',
-                    $parsed['zdobd_od'],
-                    $parsed['zdobd_do'],
-                    $ourStarts !== '' ? $ourStarts : '?',
-                    $ourEnds !== '' ? $ourEnds : '?'
-                );
-            }
+        foreach (array_filter([$otherCompany, $periodNotice]) as $notice) {
+            $warnings[] = ErrorCatalog::lookup($notice, Locale::current());
         }
         if (in_array($parsed['dapdpp_forma'], ['D', 'E'], true)) {
             $warnings[] = 'Nahrané přiznání je DODATEČNÉ (forma ' . $parsed['dapdpp_forma'] . ') — řádky VetaO '
@@ -153,20 +146,6 @@ final class DppoReconciliationService
     {
         return ErrorCatalog::lookup($intro, Locale::current())
             . implode(' ', array_map(static fn (array $item): string => PreFinalizeCheckService::invalidInputSource($item) . $item['message'], $items));
-    }
-
-    /**
-     * Rok podaného přiznání odvozený z konce (příp. začátku) zdaňovacího období XML —
-     * VADA 2 (audit): bez tvrdé kontroly by se spočítal a vykreslil nesmyslný řádkový
-     * diff i pro nahrané XML úplně jiného roku, než jaký je vybraný na obrazovce.
-     */
-    private function parsedYear(array $parsed): ?int
-    {
-        $date = $parsed['zdobd_do'] ?? $parsed['zdobd_od'] ?? null;
-        if (!is_string($date) || $date === '') {
-            return null;
-        }
-        return (int) substr($date, 0, 4);
     }
 
     /** @return array{ic:string,dic:string} */

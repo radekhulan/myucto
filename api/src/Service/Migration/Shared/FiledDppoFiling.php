@@ -95,7 +95,10 @@ final class FiledDppoFiling
         );
     }
 
-    /** Rok zdaňovacího období (konec, u chybějícího konce začátek). */
+    /**
+     * Rok konce období (u chybějícího konce začátek), dokud není známá firma. U hospodářského roku se liší od
+     * označení v aplikaci; převzetí proto řadí podání přes {@see FiledDppoImporter::latestPerYear()}.
+     */
     public function year(): ?int
     {
         $date = $this->periodTo ?? $this->periodFrom;
@@ -110,10 +113,10 @@ final class FiledDppoFiling
         return $mine === '' || $theirs === '' || $mine === $theirs;
     }
 
-    /** @return array{0:int,1:string} klíč řazení podání téhož roku (vyšší = pozdější) */
+    /** @return array{0:int,1:string,2:bool} klíč řazení podání téhož roku (vyšší = pozdější) */
     public function rank(): array
     {
-        return [self::FORMA_RANK[$this->forma] ?? 1, $this->discoveredOn];
+        return [self::FORMA_RANK[$this->forma] ?? 1, $this->discoveredOn, $this->forma === 'E'];
     }
 
     /**

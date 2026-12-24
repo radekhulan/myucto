@@ -87,6 +87,19 @@ final readonly class J6SourcePageContext
     }
 
     /**
+     * Podrobnosti chyby krytí nákladu ({@see \MyInvoice\Service\Tax\Nonprofit\J6FundingCapacity}) doplněné o doklady nákladu
+     * a chybějících řádků jeho opravy, aby hláška řekla, co do fondu přidat. Ostatní chyby se vrací beze změny.
+     *
+     * @param array<string,mixed> $details
+     * @return array<string,mixed>
+     */
+    public function withFundingLines(int $supplierId, string $code, array $details): array
+    {
+        if (!isset($details['source_id']) || !in_array($code, ['nonprofit_tax_funding_native_credit_note', 'nonprofit_funding_cost_overcovered'], true)) return $details;
+        return $details + ['lines' => $this->forLines($supplierId, [$details['source_id'], ...$details['missing_source_ids'] ?? []])];
+    }
+
+    /**
      * Posouzení zmíněná na stránce reference a historie financování (dřívější období): období, rok, revize a stav,
      * aby plocha neukazovala holé id. Jedním dotazem po klíči (supplier_id, id); posouzení jiné firmy v mapě chybí.
      *

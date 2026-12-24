@@ -15387,6 +15387,7 @@ paths:
                   is_override: { type: boolean, example: true }
                   data:        { type: object }
         '403': { description: Pouze admin }
+        '409': { description: '`tax_constants_busy`: konstanty právě používá jiná operace, například finalizace přiznání, změna se neuložila, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: Neplatný rok / validace selhala }
     delete:
       tags: [Codebooks]
@@ -15403,6 +15404,7 @@ paths:
                   is_override: { type: boolean, example: false }
                   data:        { type: object }
         '403': { description: Pouze admin }
+        '409': { description: '`tax_constants_busy`: konstanty právě používá jiná operace, například finalizace přiznání, změna se neuložila, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/codebooks/oss-member-state-rates:
     get:
@@ -36770,6 +36772,7 @@ paths:
         se při čtení i uložení převádí na jednu položku `inputs.s10_items[]`.
         Nativní DPPO504 vyžaduje celý jednotný účetní rámec504, výslovný právní profil a aktuální potvrzené posouzení J6. Vrací nonprofit_filing_proof_hash pro potvrzení přesně zobrazených podkladů. Finální504 vždy ověřuje původní uložený výpočet a XML; chybějící důkaz se živým přepočtem nenahrazuje.
       responses:
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200':
           description: OK
           content:
@@ -36899,6 +36902,16 @@ paths:
         `loss_period`), odmítne se i zvýšení odečtu ztráty. Hodnota, kterou zneplatnila
         pozdější změna jinde a která se tímto uložením nemění, uložení ostatních polí nebrání a zůstává
         v `invalid_inputs`; odstraní ji tělo z jejího `removal`.
+
+        Ruční položky (`manual_increase_items`, `manual_decrease_items`, u DPPO i `donation_items`): zápornou, nečíselnou nebo
+        příliš vysokou částku, text nad 255 znaků, neznámý `line` nebo `kind`, jiný tvar než seznam položek a seznam nad 200 položek uložení odmítne chybou 422
+        `tax_return_items_invalid` a koncept se nezmění. `error.fields` má klíč `<seznam>.<pořadí od nuly>.amount`,
+        obdobně `.text`, `.line` a `.kind`, u chybného tvaru položky `<seznam>.<pořadí>`, u celého seznamu `<seznam>`. Prázdná částka a `null` jsou nula.
+        Částka se zaokrouhlí na haléře; vyjde-li 0,00, záporná není. Bez `line`
+        patří položka na obecný řádek (62 a 162); dary a DPFO řádek nemají a vyplněný `line` se u nich odmítne.
+        Oprava téhož řádku se zadává snížením původní položky, samostatná opačná úprava základu kladně v druhém seznamu.
+        DPPO 504 ruční úpravy základu nepřijímá, místo toho vrátí `nonprofit_dppo_manual_items_unsupported`;
+        dříve uložené a nezměněné položky uložení ostatních polí nebrání.
       requestBody:
         required: true
         content:
@@ -36911,6 +36924,9 @@ paths:
                   type: object
                   properties:
                     nonprofit: { $ref: '#/components/schemas/NonprofitDppoInputs' }
+                    manual_increase_items: { type: array, nullable: true, maxItems: 200, description: 'Položky zvyšující základ daně (§ 23), částka kladně', items: { type: object, properties: { text: { type: string, maxLength: 255 }, amount: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, kind: { type: string, nullable: true, enum: [null, '', flat_rate_travel], description: Paušální výdaj na dopravu }, line: { type: integer, nullable: true, enum: [null, 20, 30, 40, 61, 62, 65], description: 'DPPO: řádek přiznání; bez něj ř. 62' } } } }
+                    manual_decrease_items: { type: array, nullable: true, maxItems: 200, description: 'Položky snižující základ daně (§ 23), částka kladně', items: { type: object, properties: { text: { type: string, maxLength: 255 }, amount: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, kind: { type: string, nullable: true, enum: [null, '', flat_rate_travel], description: Paušální výdaj na dopravu }, line: { type: integer, nullable: true, enum: [null, 100, 101, 109, 110, 111, 112, 120, 130, 140, 160, 161, 162, 165], description: 'DPPO: řádek přiznání; bez něj ř. 162' } } } }
+                    donation_items: { type: array, nullable: true, maxItems: 200, description: 'DPPO: dary položkově (§ 20 odst. 8)', items: { type: object, properties: { text: { type: string, maxLength: 255 }, amount: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 } } } }
                     rnd_deduction: { type: number, minimum: 0, description: Odpočet výzkumu a vývoje na ř. 242 }
                     education_deduction: { type: number, minimum: 0, description: Odpočet odborného vzdělávání na ř. 243 }
                     rnd_periods: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/DppoDeductionPeriodInput' } }
@@ -36973,8 +36989,8 @@ paths:
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: 'Přiznání bylo mezitím změněno (row_version nesedí) nebo evidence nekryje odečet ztráty (`loss_allocation_insufficient`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '422': { description: 'Neplatné vstupy, podklady504 nejsou úplné nebo nejde sestavit výkaz504 (nonprofit_dppo_*, statement_*; viz GET přiznání). Vstupy se neuloží.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'Přiznání bylo mezitím změněno (row_version nesedí) nebo evidence nekryje odečet ztráty (`loss_allocation_insufficient`). `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'Neplatné vstupy (u neplatné ruční položky `tax_return_items_invalid` s `fields`), podklady504 nejsou úplné nebo nejde sestavit výkaz504 (nonprofit_dppo_*, statement_*; viz GET přiznání). Vstupy se neuloží.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/finalize:
     parameters:
@@ -37009,7 +37025,7 @@ paths:
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: Přiznání není v konceptu / row_version nesedí, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'Přiznání není v konceptu / row_version nesedí. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: 'prefinalize_blocked: nesplněná blokující předfinalizační kontrola (severity blocker), případně jiná obsahová chyba výpočtu včetně nesestavitelného výkazu504 (statement_*)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '413': { description: 'database_packet_limit: databáze nepřijala tak velké přiznání (max_allowed_packet)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
@@ -37037,7 +37053,7 @@ paths:
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: Přiznání není finalizované / row_version nesedí, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'Přiznání není finalizované / row_version nesedí. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/prefinalize-check:
     parameters:
@@ -37060,6 +37076,7 @@ paths:
         3 nebo 5 období včetně postupu opravy. U DPPO 504 je blokující i invalid_inputs: value.issues vyjmenuje uložené
         vstupy, které zneplatnila pozdější změna jinde, s částkou a limitem nebo důvodem.
       responses:
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -37077,6 +37094,7 @@ paths:
       summary: Stáhne nearchivovaný pracovní náhled EPO XML DPFO nebo nativního DPPO 504
       description: Náhled lze vytvořit z draftu; není určen k podání a nemění finální snapshot ani archiv podání. Typ po je dostupný pro úplný nativní výpočet podle vyhlášky 504 s potvrzeným právním profilem, aktuálním J6 a skutečnými výkazy UR, US a UT.
       responses:
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: Pracovní XML DPFO nebo nativního DPPO 504, content: { application/xml: {} } }
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -37104,7 +37122,7 @@ paths:
         '200': { description: XML download, content: { application/xml: {} } }
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: DPFO chybí finální XML snapshot, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'DPFO chybí finální XML snapshot. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '413': { description: 'database_packet_limit: databáze nepřijala tak velké přiznání (max_allowed_packet)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '500': { description: Build XML selhal, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: "DPPO podle vyhlášky 504 není podporováno (`dppo_accounting_framework_not_supported`).", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -37153,7 +37171,7 @@ paths:
               schema: { type: object }
         '400': { description: Neplatná varianta nebo režim }
         '403': { description: Chybí relace nebo oprávnění }
-        '409': { description: Finální nebo změněné přiznání }
+        '409': { description: 'Finální nebo změněné přiznání. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte' }
         '413': { description: 'statement_pdf_too_large: PDF nad 10 MiB. database_packet_limit: databáze nepřijala tak velké přiznání (max_allowed_packet).', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: 'invalid_statement_pdf: heslo, skript, vložený soubor nebo nečitelný obsah, důvod je v message. Dále neúplné podklady.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/tax-return/{type}/{year}/reconcile:
@@ -37168,6 +37186,8 @@ paths:
         Jen pro `type=po` (DPPO); pro `fo` vrací 400 `invalid_type`. Odpověď nese porovnání řádků
         II. oddílu (`diff`) a zvlášť tabulky B přílohy č. 1 – odpisy (`table_b`, řádky = čísla řádků tabulky).
         Rozpis odpočtů nahraného přiznání vrací v `deductions` a označení datové věty v `filing.dokument`.
+        Rok podání určuje účetní období firmy se stejným začátkem a koncem, u hospodářského roku tedy jeho označení
+        v aplikaci. Liší-li se jen začátek ve stejném kalendářním roce, porovnání projde s upozorněním. Bez účetního období jde porovnat jen celý nebo zkrácený kalendářní rok (konec 31. 12. téhož roku).
         U neziskové organizace v rámci 504 porovnává stejný výpočet, jaký ukazuje rozpracované přiznání: uložené
         údaje, které už neplatí, vynechá a vypíše ve `warnings`. Odečet ztráty, ke kterému jen nejde sestavit
         příloha ztrát, dál používá.
@@ -37198,9 +37218,9 @@ paths:
                   warnings: { type: array, items: { type: string } }
         '400': { description: "Neplatný typ (jen po) / chybí soubor" }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: 'Podklady přiznání jsou v rozporu s posouzením nebo právním profilem.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'Podklady přiznání jsou v rozporu s posouzením nebo právním profilem. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '415': { description: Nepodporovaný formát souboru }
-        '422': { description: 'Přiznání je za jiný rok, nebo chybí podklady výpočtu.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'Přiznání je za jiný rok (`reconcile_year_mismatch`), jeho období chybí nebo není platné (`filed_period_missing`), liší se od účetního období (`filed_period_differs`), účetní období není založené (`filed_period_unknown`), podání patří jiné firmě a rok podle účetního období nejde určit (`filed_other_company`), nebo chybí podklady výpočtu.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/insurance:
     parameters:
@@ -37213,6 +37233,7 @@ paths:
       tags: [TaxReturn]
       summary: Přehled pojistného a záloh OSVČ (JSON)
       responses:
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -37227,6 +37248,7 @@ paths:
       summary: Přehled OSVČ o příjmech a výdajích — PDF pro sociální pojištění
       description: Vyžaduje oprávnění `reports.export`.
       responses:
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: Soubor PDF, content: { application/pdf: { schema: { type: string, format: binary } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -37242,6 +37264,7 @@ paths:
       summary: Přehled OSVČ pro zdravotní pojišťovnu — PDF (E11)
       description: Jen `type=fo`. Vyžaduje oprávnění `reports.export`.
       responses:
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: Soubor PDF, content: { application/pdf: { schema: { type: string, format: binary } } } }
         '400': { description: Neplatný typ (jen fo) / rok }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -37258,6 +37281,7 @@ paths:
       summary: XML přehledu OSVČ pro ČSSZ (sociální pojištění)
       description: Vyžaduje oprávnění `reports.export`. Vrací hlavičku `X-Validation-Status`.
       responses:
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: XML download, content: { application/xml: {} } }
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -37270,6 +37294,7 @@ paths:
       tags: [TaxReturn]
       summary: Nadcházející zálohy na daň a pojistné napříč roky (E9)
       responses:
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: "OK {schedules}", content: { application/json: { schema: { type: object } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
 
@@ -37284,6 +37309,7 @@ paths:
       tags: [TaxReturn]
       summary: Předpisy záloh na daň a pojistné za rok
       responses:
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: "OK {schedules}", content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -37300,7 +37326,7 @@ paths:
         '200': { description: "OK {generated_count}", content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: Přiznání není finalizované / předpisy už existují, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'Přiznání není finalizované / předpisy už existují. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/match:
     parameters:
@@ -37314,7 +37340,7 @@ paths:
         '200': { description: "OK {matched, suggested, totals, totals_uncertain, late, other_period, details}. `totals.tax` = zálohy splatné ve zdaňovacím období a zaplacené do lhůty pro podání (§ 38a odst. 1 ZDP). `late` = zálohy zaplacené po této lhůtě, `other_period` = zálohy z předpisů roku splatné v jiném období; položky {due_date, paid_on, amount} se do součtu nezapočítávají.", content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: Nelze spárovat (chybí předpisy), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'Nelze spárovat (chybí předpisy). `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/generate-period:
     parameters:
@@ -37329,7 +37355,7 @@ paths:
         '200': { description: "OK {generated_count}", content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: Předpisy pro rok už existují, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'Předpisy pro rok už existují. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/overrides:
     parameters:
@@ -37341,6 +37367,7 @@ paths:
       summary: Globální přehled rozhodnutí FÚ (§174) napříč roky
       description: "#46 — id-based CRUD s rozsahem OD-DO, globální tabulka nezávislá na `year` v cestě."
       responses:
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: "OK {overrides}", content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -37360,6 +37387,7 @@ paths:
                 amount: { type: number }
                 reason: { type: [string, "null"] }
       responses:
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '201': { description: OK, content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -37389,6 +37417,7 @@ paths:
                 amount: { type: number }
                 reason: { type: [string, "null"] }
       responses:
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -37397,6 +37426,7 @@ paths:
       tags: [TaxReturn]
       summary: Smaže rozhodnutí FÚ (§174) podle ID
       responses:
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: "OK {deleted: true}", content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -37421,7 +37451,7 @@ paths:
         '200': { description: "OK {confirmed_count}", content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: Některé zálohy nelze potvrdit, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'Některé zálohy nelze potvrdit. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/{scheduleId}/amount:
     parameters:
@@ -37449,7 +37479,7 @@ paths:
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: Záloha je už potvrzená, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'Záloha je už potvrzená. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/{scheduleId}/confirm:
     parameters:
@@ -37473,7 +37503,7 @@ paths:
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: Záloha je už potvrzená, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'Záloha je už potvrzená. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/{scheduleId}/unconfirm:
     parameters:
@@ -37489,7 +37519,7 @@ paths:
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: Záloha není ve stavu confirmed, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'Záloha není ve stavu confirmed. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/payroll/people:
     get:
@@ -44605,6 +44635,7 @@ paths:
           minimum: 0
           default: 0
       responses:
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200':
           description: Úspěšná odpověď
           content:
@@ -45779,6 +45810,11 @@ components:
       schema: { type: string, format: date-time }
 
   responses:
+    TaxReturnBusy:
+      description: '`tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
     Unauthorized:
       description: |
         `unauthenticated` označuje požadavek bez platné přihlášené relace a bez

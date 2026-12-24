@@ -146,6 +146,8 @@ Použijte u firmy převedené z jiného programu nebo od účetní kanceláře, 
      (viz [§ 28.3.3](28_Majetek.md#2833-historicky-majetek-prevzaty-z-jineho-programu)).
    - Leží-li potvrzené odpisy v uzavřeném období, smazat je půjde až po jeho znovuotevření.
 4. Chcete-li převzít vstupy, klikněte na **Náhled převzetí do vstupů** a zkontrolujte navržené vstupy.
+   Po změně souboru, roku nebo druhu přiznání otevřete nový náhled. Pokud mezitím někdo upravil koncept,
+   převzetí se zastaví. Zkontrolujte načtenou verzi a spusťte náhled znovu.
 5. Klikněte na **Převzít do vstupů přiznání** a potvrďte případné přepsání ručních položek.
 6. Roky převádějte od nejstaršího.
 
@@ -369,6 +371,24 @@ U ř. 20, 30, 109 až 112, 140, 160 a 162 se text položky přenese i do zvláš
 **Ř. 65 a 165** jsou pro nerealizované kurzové rozdíly, které firma vylučuje ze základu daně
 (§ 23i ZDP). Režim platí pro zdaňovací období započatá od 1. 1. 2024 a předpokládá oznámení
 finančnímu úřadu. Částky aplikace nepočítá, zadáte je ručními položkami.
+
+#### Neplatná částka u ruční položky
+
+Volné položky § 23 a dary zadávejte kladnou částkou. Zápornou aplikace neuloží: pole označí,
+vypíše důvod a rozepsaný formulář nechá beze změny.
+
+- **Oprava jiné položky téhož řádku** (třeba dobropis k nedaňovému nákladu na ř. 40): upravte přímo
+  částku původní položky, aby na řádku zůstal správný úhrn.
+- **Samostatná úprava opačným směrem:** zadejte ji kladně v druhém seznamu a vyberte příslušný řádek.
+- **Dar, jehož část se v témže období vrátila:** snižte přímo částku daru. Vrácení daru odečteného
+  v dřívějším roce se touto položkou neřeší.
+
+Stejně odmítne text, který není číslo (třeba „1 234,50“ s mezerou), částku nad 1 000 000 000 000 Kč
+a seznam delší než 200 položek; nic z nich sama nezmění ani nevynechá. Dary neslučujte, limit
+2 000 Kč platí pro každý zvlášť. Máte-li jich přes 200, sečtěte si dary od 2 000 Kč, položky
+odeberte a součet zadejte do souhrnného pole **Dary**. Text položky má nejvýš 255 znaků.
+Přiznání podle vyhlášky 504 ruční úpravy základu nepřijímá. Ztráta ze zahraniční provozovny se
+v části Zahraniční příjmy dál zadává záporně.
 
 #### Zahraniční příjmy a samostatný základ daně (DPPO)
 
@@ -928,7 +948,7 @@ V. oddíl a žádost o vrácení přeplatku se u dodatečného přiznání nevyp
 ### 43.11.14 Převzetí podaného DPPO do vstupů přiznání
 
 U DPPO lze v kartě **Export** v části **Rekonciliace proti podanému přiznání** nahrát XML DPPDP9 nebo DPPD10, které bylo skutečně podáno účetní nebo
-upraveno na EPO. Aplikace nejprve zkontroluje typ formuláře a rok a potom porovná
+upraveno na EPO. Aplikace nejprve zkontroluje typ formuláře a zdaňovací období (viz [pravidla období](#431114-prevzeti-podaneho-dppo-do-vstupu-priznani)) a potom porovná
 formulářové řádky s aktuálním výpočtem. Zobrazí shody, rozdíly a hodnoty přítomné jen
 v podaném souboru. Jde o read-only kontrolu: nahrání nic nezaúčtuje, nepřepíše přiznání
 a soubor samo neoznačí jako přijatý finanční správou. Importní rekonciliace
@@ -960,10 +980,23 @@ po potvrzení přepíšou jen ruční položky, ztráta, odečty, dary a slevy; 
 a poznámky zůstanou. Finální přiznání převzetí nezmění. Převzít lze jen přiznání stejné firmy
 (IČO) a roku, který je na obrazovce vybraný.
 
+Rok podání se u porovnání i převzetí určuje podle účetního období se stejným začátkem a koncem. Přiznání za hospodářský
+rok 1. 7. 2025 – 30. 6. 2026 proto patří k roku, pod kterým toto období vedete (2025):
+
+- Liší-li se jen začátek a oba dny leží ve stejném kalendářním roce (podání od vzniku firmy 15. 3., účetní období
+  od 1. 1.), porovnání i převzetí projde a aplikace ukáže upozornění s oběma rozmezími.
+- Při jiné neshodě aplikace vypíše obě rozmezí a nic nepřevezme. Zkontrolujte, že jste
+  nahráli správný soubor, případně opravte data účetního období.
+- Není-li pro podání účetní období založené, jde převzít jen celý nebo zkrácený kalendářní rok (konec 31. 12. téhož
+  roku). U hospodářského roku nebo prodlouženého prvního období nejdřív založte účetní období se stejnými daty.
+
 Převzetí zároveň zapíše do evidence **daňových ztrát** ztrátu vzniklou v roce podání a ztrátu
 uplatněnou na ř. 230, takže ztráty navazují mezi převzatými roky. Přebírejte proto roky od
 nejstaršího. Když podání uplatňuje ztrátu, jejíž rok vzniku v evidenci chybí, aplikace na to
-upozorní.
+upozorní. Pokud jste například přiznání za období od července 2025 do června 2026 dříve převzali
+do roku 2026 a jeho ztráta nebo uplatnění je tam stále evidované, aplikace zabrání druhému
+zápisu při převzetí do roku 2025. Nejprve zkontrolujte původní přiznání a navazující
+uplatnění ztráty. Starší zápisy se samy nepřesunou.
 
 Pro převod více let najednou slouží příkaz
 
@@ -972,7 +1005,12 @@ php api/bin/tax-return-import.php --ico=<IČO> --filed=<soubor nebo adresář s 
 ```
 
 který z adresáře vybere za každý rok poslední podání firmy (dodatečné má přednost před
-opravným a řádným) a roky zpracuje vzestupně. Volba `--replace-draft` přepíše existující
+opravným a řádným) a roky zpracuje vzestupně. U více dodatečných přiznání rozhoduje pozdější datum
+zjištění důvodů. Při shodném datu má přednost dodatečné opravné přiznání. Podání, jehož období nesouhlasí s účetním
+obdobím, a rok s finálním přiznáním přeskočí, vypíše důvod a pokračuje dalším rokem. Nejde-li převzít pozdější
+podání, nepřevezme místo něj ani starší přiznání se stejným začátkem nebo koncem období. Po odmítnutém podání nebo roce
+končí kódem 2, i když ostatní roky převzal. S volbou `--year=RRRR` rozhoduje o kódu jen zvolený rok. Po opravě spusťte příkaz znovu; pokud už další roky
+převzal a uplatňují ztrátu opraveného roku, přidejte `--replace-draft`, aby se uplatnění doplnilo do evidence ztrát. Volba `--replace-draft` přepíše existující
 rozpracovaná přiznání, `--loss=RRRR:ČÁSTKA` doplní ztrátu roku, za který podání není,
 a `--dry-run` jen vypíše náhled. Jednotlivou ztrátu bez podání lze zaevidovat i v aplikaci
 tlačítkem **Zaevidovat ztrátu** v přehledu daňových ztrát.
@@ -1166,7 +1204,7 @@ ještě před podáním.
 | Likvidace, insolvence, fúze nebo přeměna | Přiznání se nevydá. Mění typ přiznání i zdaňovací období; hláška vám řekne, který typ přiznání úřad čeká. |
 | Investiční pobídky (§ 35a/§ 35b) | Přiznání se nevydá. Podmínky se sledují roky zpětně mimo účetnictví. |
 | ATAD, CFC (§ 23e-23h, § 38fa) | Přiznání se nevydá. Úpravy základu daně se nepočítají, základ by byl podhodnocený. |
-| Atypické zdaňovací období | Přiznání se nevydá, pokud období neodpovídá kalendářnímu ani hospodářskému roku, nebo je delší než dvanáct měsíců. **Hospodářský rok podporovaný je** - jen na něj upozorní, protože lhůty, zálohy a roční sazby se odvozují od kalendářního roku. |
+| Atypické zdaňovací období | Přiznání se nevydá, pokud období neodpovídá kalendářnímu ani hospodářskému roku, nebo je delší než dvanáct měsíců a nejde o prodloužené první období. **Hospodářský rok podporovaný je** - jen na něj upozorní, protože se posouvají lhůty a zálohy. Sazba daně a roční konstanty se u každého období berou z roku, ve kterém období začalo (§ 21 odst. 7 zákona o daních z příjmů). Platí to i pro prodloužené první období. Limit odečtu darů se řídí koncem období. U zkráceného prvního období hospodářského roku aplikace daň takto spočítá, přiznání ale podejte v EPO. |
 | Spolupracující osoba (§ 13) - OSVČ | Přiznání se nevydá. Vazba mezi poplatníky se nevede, dílčí základ § 7 by vyšel vyšší, než jaký vám náleží. |
 | Zahraniční příjmy se zápočtem (§ 38f, Příloha č. 3) - OSVČ | Přiznání se nevydá. Evidence příjmů a daní po státech se nevede. Samostatný základ daně podle § 16a bez zapnutého příznaku vyvolá aspoň upozornění. |
 | Ř. 63, 163 a 319 DPPO (§ 23e až 23h a § 38fa ZDP) | Řádky pro omezení výpůjčních výdajů a ovládané zahraniční společnosti se nevyplňují. Doplňte je v EPO. |

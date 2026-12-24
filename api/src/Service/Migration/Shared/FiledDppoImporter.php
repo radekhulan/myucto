@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Migration\Shared;
 use MyInvoice\I18n\ErrorCatalog;
 use MyInvoice\I18n\Locale;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Repository\TaxReturnRepository;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoComputation;
@@ -14,7 +15,9 @@ use MyInvoice\Service\Tax\Return\DppoDeductionAppendix;
 use MyInvoice\Service\Tax\Return\DppoEpoXmlParser;
 use MyInvoice\Service\Tax\Return\DppoForeignIncome;
 use MyInvoice\Service\Tax\Return\DppoReconciliationDiffBuilder;
+use MyInvoice\Service\Tax\Return\DppoReconciliationService;
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
+use MyInvoice\Service\Tax\Return\FiledDppoPeriod;
 use MyInvoice\Service\Tax\Return\DppoReturnDataProvider;
 use MyInvoice\Service\Tax\Return\TaxLossService;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
@@ -63,6 +66,12 @@ final class FiledDppoImporter
     /** Atributy mimo řádky II. oddílu, které jsou jen informativní (převzetí je nepotřebuje). */
     private const INFORMATIVE_EXTRA = ['kc_ii_220', 'kc_ii320_330', 'kc_ii270_280', 'kc_ii_332'];
 
+    /** Převzetí před určením roku podle účetního období zapsalo hospodářský rok pod rok jeho konce. */
+    public const ALREADY_TAKEN = 'Podání za stejné období už je převzaté i do jiného roku. Opravte vstupy a daňovou ztrátu toho roku, jinak se ztráta uplatní dvakrát. Rok: ';
+    public const DUPLICATE_LOSS = 'Toto období už má zapsanou ztrátu nebo její uplatnění v jiném roce. Před převzetím opravte původní přiznání a evidenci ztrát za rok: ';
+    /** Začátek hlášení, že evidence ztrát uplatnění podle podání celé nepokrývá. */
+    public const LOSS_NOT_COVERED = 'Podání uplatňuje na ř. 230 ztrátu ';
+    private const REPLACED = 'Pozdější přiložené podání má stejný začátek nebo konec období a převzít nejde, toto starší proto nemusí platit. Důvod u pozdějšího podání: ';
     public const FINAL_BLOCKED = 'Přiznání za tento rok je finální. Převzít lze jen do rozpracovaného přiznání; nejdřív ho vraťte do rozpracovaného stavu.';
 
     private const FORMA_VARIANT = ['B' => 'radne', 'O' => 'opravne', 'D' => 'dodatecne', 'E' => 'dodatecne'];
@@ -87,15 +96,16 @@ final class FiledDppoImporter
     public function preview(int $supplierId, string $xml, ?int $year = null, string $variant = 'radne', int $variantSeq = 1): array
     {
         $parsed = $this->parser->parse($xml);
-        $filedYear = $this->filedYear($parsed);
+        // Nejdřív firma: u cizího podání by hláška o období radila založit období, které firma nemá.
+        $this->assertSameCompany($supplierId, $parsed);
+        [$filedYear, $periodNotice] = (new FiledDppoPeriod(new AccountingPeriodRepository($this->db)))->resolve($supplierId, $parsed['zdobd_od'], $parsed['zdobd_do']);
         if ($year !== null && $filedYear !== $year) {
             throw new TaxReturnException('reconcile_year_mismatch', sprintf(
                 'Nahrané přiznání je za rok %d, ale přebíráte ho do roku %d. Nahrajte přiznání za rok %d.', $filedYear, $year, $year
             ), 422);
         }
-        $this->assertSameCompany($supplierId, $parsed);
         try {
-            $const = $this->constants->forExactYear($filedYear);
+            $const = $this->constants->forTaxPeriod((new AccountingPeriodRepository($this->db))->findByYear($supplierId, $filedYear), $filedYear);
         } catch (\OutOfRangeException $e) {
             throw new TaxReturnException('missing_tax_constants', $e->getMessage(), 422);
         }
@@ -116,6 +126,16 @@ final class FiledDppoImporter
         $diff = $this->diffBuilder->build((array) $result['lines'], DppoReconciliationDiffBuilder::filedLines($parsed));
         $moved = DppoReconciliationDiffBuilder::movedNegativeLinesNotice($result, $diff['rows']);
         if ($moved !== null) $notices[] = $moved;
+        $q = $this->db->pdo()->prepare("SELECT r.year,
+            EXISTS (SELECT 1 FROM tax_losses l WHERE l.supplier_id = r.supplier_id AND l.taxpayer_type = r.taxpayer_type AND l.origin_year = r.year)
+            OR EXISTS (SELECT 1 FROM tax_loss_applications a WHERE a.supplier_id = r.supplier_id AND a.taxpayer_type = r.taxpayer_type AND a.applied_year = r.year) AS has_loss
+            FROM income_tax_returns r WHERE r.supplier_id = ? AND r.taxpayer_type = 'po' AND r.year <> ?
+            AND JSON_VALUE(r.inputs, '$.filed_source.period_to') = ? ORDER BY r.year");
+        $q->execute([$supplierId, $filedYear, $parsed['zdobd_do']]);
+        $taken = $q->fetchAll(\PDO::FETCH_ASSOC);
+        $lossYears = array_unique(array_column(array_filter($taken, static fn (array $r): bool => (bool) $r['has_loss']), 'year'));
+        if ($taken !== []) $notices[] = ErrorCatalog::lookup(self::ALREADY_TAKEN . implode(', ', array_unique(array_column($taken, 'year'))), Locale::current());
+        if ($periodNotice !== null) $notices[] = ErrorCatalog::lookup($periodNotice, Locale::current());
         $inputMismatches = 0;
         foreach ($diff['rows'] as &$r) {
             $r['kind'] = in_array($r['line'], self::ACCOUNTING_LINES, true) ? 'accounting'
@@ -134,6 +154,9 @@ final class FiledDppoImporter
 
         [$yearLoss, $appliedLoss] = $this->lossFigures($parsed);
         $blocked = $final ? self::FINAL_BLOCKED : null;
+        if (!$final && $lossYears !== [] && ($yearLoss > 0 || $appliedLoss > 0)) {
+            $blocked = ErrorCatalog::lookup(self::DUPLICATE_LOSS . implode(', ', $lossYears), Locale::current());
+        }
 
         return [
             'year' => $filedYear,
@@ -177,6 +200,7 @@ final class FiledDppoImporter
             'verze_pis' => $parsed['verze_pis'],
             'period_to' => (string) ($parsed['zdobd_do'] ?? ''),
             'file_sha1' => sha1($xml),
+            'year' => $year,
             'imported_at' => date('Y-m-d\TH:i:s'),
         ];
         $manual = [];
@@ -211,12 +235,16 @@ final class FiledDppoImporter
         int $variantSeq = 1,
         bool $replaceDraft = false,
         bool $registerLosses = true,
+        ?int $expectedRowVersion = null,
     ): array {
-        return (new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $xml, $userId, $year, $variant, $variantSeq, $replaceDraft, $registerLosses): array {
+        return (new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $xml, $userId, $year, $variant, $variantSeq, $replaceDraft, $registerLosses, $expectedRowVersion): array {
             $this->losses->lockNativeContext($supplierId, 'po');
             $preview = $this->preview($supplierId, $xml, $year, $variant, $variantSeq);
             if ($preview['blocked'] !== null) {
-                throw new TaxReturnException('return_finalized', $preview['blocked'], 409);
+                throw new TaxReturnException($preview['current']['status'] === 'final' ? 'return_finalized' : 'filed_loss_duplicate', $preview['blocked'], 409);
+            }
+            if ($expectedRowVersion !== null && $expectedRowVersion !== $preview['current']['row_version']) {
+                throw new TaxReturnException('version_conflict', 'Přiznání se změnilo. Načtěte ho znovu.', 409);
             }
             $filedYear = (int) $preview['year'];
             $status = 'created';
@@ -232,7 +260,9 @@ final class FiledDppoImporter
             $preview['status'] = $status;
 
             if ($registerLosses) {
-                $preview['notices'] = array_merge($preview['notices'], $this->registerLosses($supplierId, $filedYear, $preview['losses']['year_loss'], $preview['losses']['applied']));
+                $preview['notices'] = array_merge($preview['notices'], $this->registerLossesInTransaction(
+                    $supplierId, $filedYear, $preview['losses']['year_loss'], $preview['losses']['applied'], $variant, $variantSeq
+                ));
             }
             return $preview;
         });
@@ -252,7 +282,7 @@ final class FiledDppoImporter
         });
     }
 
-    private function registerLossesInTransaction(int $supplierId, int $year, float $yearLoss, float $appliedLoss): array
+    private function registerLossesInTransaction(int $supplierId, int $year, float $yearLoss, float $appliedLoss, string $variant = 'radne', int $variantSeq = 1): array
     {
         foreach ($this->returns->listVariants($supplierId, $year, 'po') as $v) {
             if (($v['status'] ?? '') === 'final') {
@@ -263,11 +293,11 @@ final class FiledDppoImporter
         $available = (float) ($this->losses->card($supplierId, $year, 'po')['available_total'] ?? 0.0);
         if ($appliedLoss > $available + 0.005) {
             $notices[] = sprintf(
-                'Podání uplatňuje na ř. 230 ztrátu %s Kč, evidence ztrát ale k roku %d eviduje k uplatnění jen %s Kč. Převezměte nejdřív přiznání roku, ve kterém ztráta vznikla, nebo ztrátu doplňte do evidence (CLI tax-return-import.php --loss=ROK:ČÁSTKA). Uplatnění se zapsalo jen do výše evidované ztráty.',
+                self::LOSS_NOT_COVERED . '%s Kč, evidence ztrát ale k roku %d eviduje k uplatnění jen %s Kč. Převezměte nejdřív přiznání roku, ve kterém ztráta vznikla, nebo ztrátu doplňte do evidence (CLI tax-return-import.php --loss=ROK:ČÁSTKA). Uplatnění se zapsalo jen do výše evidované ztráty.',
                 number_format($appliedLoss, 0, ',', ' '), $year, number_format($available, 0, ',', ' ')
             );
         }
-        $returnId = $this->returns->find($supplierId, $year, 'po')['id'] ?? null;
+        $returnId = $this->returns->find($supplierId, $year, 'po', $variant, $variantSeq)['id'] ?? null;
         try {
             $this->losses->reconcileFinalize($supplierId, 'po', $year, $yearLoss, $appliedLoss, $returnId !== null ? (int) $returnId : null);
         } catch (\DomainException $e) {
@@ -284,17 +314,51 @@ final class FiledDppoImporter
     }
 
     /**
-     * Rok zdaňovacího období podaného přiznání (konec, u chybějícího konce začátek).
+     * Pro hromadné převzetí: za každý rok firmy poslední podání, roky vzestupně. Podání, jehož období nejde určit, se vždy
+     * vrací s důvodem a ostatní roky nezastaví. Volat až ve chvíli, kdy má firma založená účetní období.
      *
-     * @param array<string,mixed> $parsed výstup {@see DppoEpoXmlParser::parse()}
+     * @template T of array{filing:FiledDppoFiling}
+     * @param list<T> $entries
+     * @param (callable(T):string)|null $tieBreak poslední kritérium při shodě formy i data (typicky jméno souboru)
+     * @return array{0:array<int,T>,1:list<array{entry:T,reason:string}>,2:array<int,string>} podání po letech, odmítnutá, upozornění k období po letech
      */
-    public function filedYear(array $parsed): int
+    public function latestPerYear(int $supplierId, array $entries, string $ic, ?callable $tieBreak = null): array
     {
-        $date = $parsed['zdobd_do'] ?? $parsed['zdobd_od'] ?? null;
-        if (!is_string($date) || $date === '') {
-            throw new TaxReturnException('filed_period_missing', 'V podaném přiznání chybí zdaňovací období (zdobd_od/zdobd_do).', 422);
+        $key = static fn (array $e): array => [...$e['filing']->rank(), $tieBreak !== null ? $tieBreak($e) : ''];
+        // Dvě řádná podání se nenahrazují, jméno souboru rozhoduje jen mezi opravnými nebo dodatečnými.
+        $newer = static fn (array $a, array $b): bool => $a['filing']->forma === 'B' ? $a['filing']->rank() > $b['filing']->rank() : $key($a) > $key($b);
+        $entries = array_filter($entries, static fn (array $e): bool => $e['filing']->belongsTo($ic));
+        usort($entries, static fn (array $a, array $b): int => $key($b) <=> $key($a));
+
+        $period = new FiledDppoPeriod(new AccountingPeriodRepository($this->db));
+        $byYear = $failed = $notices = [];
+        foreach ($entries as $entry) {
+            try {
+                [$year, $notice] = $period->resolve($supplierId, $entry['filing']->periodFrom, $entry['filing']->periodTo);
+                if (!isset($byYear[$year])) {
+                    $byYear[$year] = $entry;
+                    $notices[$year] = $notice;
+                }
+            } catch (TaxReturnException $e) {
+                $failed[] = ['entry' => $entry, 'reason' => $e->getMessage()];
+            }
         }
-        return (int) substr($date, 0, 4);
+        // Odmítnuté podání mohlo vybrané přiznání nahradit: opravné i dodatečné sdílí začátek nebo konec období, druhé datum
+        // může být překlep. Rok se pak nepřevezme vůbec, údaje staršího podání už nemusí platit. Podání bez obou dat žádný
+        // rok neurčuje: jen se vypíše, jinak by jediný vadný soubor zastavil převzetí všech let.
+        foreach ($failed as $refused) {
+            foreach ($byYear as $year => $entry) {
+                $mine = $entry['filing'];
+                $theirs = $refused['entry']['filing'];
+                if ($newer($refused['entry'], $entry) && (($mine->periodFrom === $theirs->periodFrom) || ($mine->periodTo === $theirs->periodTo))) {
+                    $failed[] = ['entry' => $entry, 'reason' => self::REPLACED . $refused['reason']];
+                    unset($byYear[$year], $notices[$year]);
+                }
+            }
+        }
+        ksort($byYear);
+
+        return [$byYear, $failed, array_filter($notices)];
     }
 
     /**
@@ -504,9 +568,7 @@ final class FiledDppoImporter
         $filedIc = trim((string) ($parsed['supplier']['ic'] ?? ''));
         $ic = trim((string) $ic);
         if ($filedIc !== '' && $ic !== '' && ltrim($filedIc, '0') !== ltrim($ic, '0')) {
-            throw new TaxReturnException('filed_other_company', sprintf(
-                'Nahrané přiznání patří IČO %s, aktuální firma má IČO %s. Převzít lze jen přiznání této firmy.', $filedIc, $ic
-            ), 422);
+            throw new TaxReturnException('filed_other_company', DppoReconciliationService::OTHER_COMPANY . $filedIc . ' / ' . $ic, 422);
         }
     }
 

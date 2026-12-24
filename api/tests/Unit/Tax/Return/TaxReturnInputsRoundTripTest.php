@@ -129,7 +129,10 @@ final class TaxReturnInputsRoundTripTest extends TestCase
         self::assertSame(0.0, self::line($r['lines'], 62));
     }
 
-    /** Neznámý druh se nepropustí — vypnul by heuristiku podle textu, aniž by ji nahradil. */
+    /**
+     * Pojistka pro starší uložené vstupy: neznámý druh by vypnul heuristiku podle textu, aniž by ji
+     * nahradil. Nově poslaný neznámý druh uložení odmítne (TaxReturnInvalidItemHttpTest).
+     */
     public function testUnknownManualItemKindIsDropped(): void
     {
         $loaded = $this->saveAndLoad('po', ['manual_increase_items' => [

@@ -152,7 +152,18 @@ final class ErrorCatalogTest extends TestCase
             'Předchozí období je posouzené ve stránkovaném formátu. Navazující posouzení potvrďte také stránkovanou cestou.',
             'Posouzení má příliš mnoho řádků pro jeden výpočet DPPO 504.',
             'DPPO 504 vyžaduje úplný aktuální a neměnný receipt potvrzeného posouzení J6.',
-            'Náklad má nativní dobropis a vyžaduje průkazné vypořádání před financováním.',
+            'Náklad má dobropis nebo storno, které s ním není ve stejném fondu nákladů. Založte pro náklad fond nákladů a přidejte do něj všechny nákladové řádky dobropisu, storna i původní faktury.',
+            'Náklad je na dobropisu bez vazby na fakturu. Stornujte jeho zaúčtování, doplňte původní fakturu a zaúčtujte ho znovu.',
+            'Faktura nákladu má dobropis, který není zaúčtovaný na nákladový účet, takže ho nejde dát do fondu nákladů. Financovat ji nejde, dokud dobropis nebude zaúčtovaný do nákladů.',
+            'Financovat jde jen náklad z přijaté faktury nebo účtenky. Tento náklad je zaúčtovaný z jiného druhu dokladu, nebo jeho doklad už neexistuje.',
+            'Na fakturu nebo zápis tohoto nákladu je čerpáno víc, než z nich po dobropisech a stornech zbývá. Do čerpání se počítají všechny jejich nákladové řádky, všechny fondy nákladů i krytí z jiných modulů. Snižte čerpání.',
+            'Náklad je ke konci období stornovaný, takže na něj čerpat nejde. Financování přesuňte na nový zápis nákladu, nebo ho zrušte.',
+            'Dobropis nebo storno nákladu má řádky ve více činnostech a jeden fond nákladů smí mít jen jednu. Takový náklad financovat nejde, financování na něj zrušte.',
+            'Faktura nákladu je rozdělená společnou alokací do více činností, její dobropis ale ne stejně. Rozdělte dobropis společnou alokací podle stejného klíče jako fakturu a jeho cílové řádky přidejte do fondů nákladů ke stejným činnostem.',
+            'Řádek jen přeřazuje společnou alokací náklad z jiného období, takže na něj v tomto období čerpat nejde. Financování na něj zrušte, náklad se financuje v období původního zápisu.',
+            'Na tutéž fakturu nebo zápis čerpá i potvrzené posouzení pozdějšího období a dohromady je to víc, než z nich po opravách zbývá. Snižte čerpání, nebo nejdřív odvolejte pozdější posouzení.',
+            'Náklad je na dobropisu k faktuře, která v tomto období nemá nákladový řádek, takže k němu do fondu nákladů není co přidat. Financování na něj zrušte.',
+            'Řetěz storen nákladu je v deníku zacyklený. Opravte vazby storen v účetnictví.',
             'Součet potvrzeného financování převyšuje skutečný náklad po opravách a přímém krytí.',
             'Dříve potvrzené financování nákladu vyžaduje nové posouzení účetních podkladů.',
             'Nativní výsledovka 504 neobsahuje řádek 62 výsledku hospodaření před zdaněním.',
@@ -166,6 +177,16 @@ final class ErrorCatalogTest extends TestCase
         }
         self::assertGreaterThan(7, count($messages));
         foreach ($messages as $message) self::assertNotSame($message, ErrorCatalog::lookup($message, 'en'), $message);
+    }
+
+    /** Hlášky neplatné ruční položky přiznání včetně textů, které jdou do `error.fields`. */
+    public function testInvalidTaxReturnItemMessagesAreBilingual(): void
+    {
+        $constants = (new \ReflectionClass(\MyInvoice\Service\Tax\Return\TaxReturnService::class))->getConstants();
+        foreach (['INVALID_ITEMS', 'NEGATIVE_INCREASE_ITEM', 'NEGATIVE_DECREASE_ITEM', 'NEGATIVE_DONATION_ITEM',
+            'ITEM_NOT_NUMBER', 'ITEM_TOO_LARGE', 'ITEMS_NOT_LIST', 'ITEM_NOT_OBJECT', 'TOO_MANY_ITEMS', 'TOO_MANY_DONATIONS', 'ITEM_TEXT_INVALID', 'ITEM_LINE_INVALID', 'ITEM_KIND_INVALID'] as $name) {
+            self::assertNotSame($constants[$name], ErrorCatalog::lookup($constants[$name], 'en'), $name);
+        }
     }
 
     public function testStatement504MessagesAreBilingual(): void

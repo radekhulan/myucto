@@ -38474,6 +38474,18 @@
     "pdf_removed": "Automatic notes restored.",
     "puz_to_registry": "Request forwarding the financial statement notes to the register's collection of documents",
     "puz_to_registry_hint": "Saves a separate filing with the registry court — the tax office forwards the document (it must be attached as a file, see Preview) to the public register's collection of documents on its own. Without an attached notes file, the request is left out of the return so it does not point at a document that isn't there.",
+    "item_amount": "Item amount",
+    "item_error": {
+      "negative_increase": "Enter an increasing item as a positive amount. To correct another item, change its amount directly. Enter a separate adjustment that reduces the tax base as a positive amount under the decreasing items.",
+      "negative_decrease": "Enter a decreasing item as a positive amount. To correct another item, change its amount directly. Enter a separate adjustment that raises the tax base as a positive amount under the increasing items.",
+      "negative_donation": "Enter the donation as a positive amount. If part of it was returned in the same period, reduce the donation amount directly. If you added it by mistake, remove the item.",
+      "not_number": "The amount could not be read. Enter it again as a number without spaces.",
+      "not_saved": "The tax return was not saved. Correct the marked manual items.",
+      "too_large": "The item amount is too high, the maximum is CZK 1,000,000,000,000.",
+      "too_many_donations": "Enter donations in at most 200 items and do not merge them, the CZK 2,000 limit applies to each donation. If you have more, add up the donations of CZK 2,000 or more, remove the items and enter the total in the Donations total field.",
+      "too_many": "A list can have at most 200 items. Merge some of them or remove some.",
+      "nonprofit": "A return under Decree 504 does not accept manual base adjustments. Remove the item; the adjustment must come from an assessed source line."
+    },
     "manual_increase": "Other items increasing the base (§23)",
     "manual_decrease": "Other items decreasing the base (§23)",
     "add_item": "Add item",
@@ -47594,6 +47606,9 @@
     },
     "title": "Nonprofit corporate income tax",
     "errorRow": "(Source row {id}.)",
+    "fundedCostRow": "Funded cost: {row}.",
+    "missingCorrectionRows": "Correction rows outside the pool: {rows}.",
+    "missingCorrectionMore": "Further rows: {count}.",
     "scope": "The workspace loads one evidence page at a time. Tax decisions are saved in bounded batches and confirmation is recomputed from the current accounting source.",
     "currentSource": "Current source evidence",
     "rows": "no accounting rows | 1 accounting row | {count} accounting rows",
@@ -47720,6 +47735,7 @@
     "previewWarnings": {
       "interest_tax_in_base": "Account {account}: a separate row of interest or withheld tax is subject to final withholding, but negative rows ({count}, {amount} in total) stayed in the tax base. If the withheld tax is among them, it wrongly reduces the base: assess the interest and the tax under the same title and the same taxation method. Leave a reversal of other revenue unchanged.",
       "interest_gross_in_base": "Account {account}: the withheld tax (rows: {count}, {amount} in total) is subject to final withholding, but no interest in the period is. If the interest stayed in the tax base, it would be taxed twice: assess it under the same title and taxation method as the tax. A reversal of last year's interest is fine.",
+      "funding_later_correction": "Account {account}: a funded cost has a credit note or a reversal posted after the end of this period (rows: {count}, {amount} in total). This assessment does not change. The correction belongs to the assessment and tax return of the period in which it is posted.",
       "more": "More such rows: {count}. You will find them all in the source rows of account {account}."
     },
     "previewKinds": {

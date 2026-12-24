@@ -85,10 +85,45 @@ final class NativeCostCoverageTest extends TestCase
         $gift=$this->ordinary('682','1000.00');$purchase=$this->purchase();$cost=$this->ordinary('518','800.00',false,'purchase_invoice',$purchase);[$tax,$snapshot,$a]=$this->assessment($gift,$cost,40000);$tax->confirm($this->supplier,$this->period,$a,$snapshot['input_hash'],'Synthetic funded purchase posting','funded-native-post',$this->actor);$note=$this->purchase($purchase);
         $this->expectException(PostingException::class);$this->expectExceptionMessage('Původní náklad');$this->ordinary('518','100.00',true,'purchase_invoice',$note);
     }
-    public function testJ6CannotConfirmPurchaseCreditPoolWithoutNativeClearance():void
+    /** @return array{0:int,1:int,2:int} výnos, náklad faktury 800 a její navázaný dobropis 100 */
+    private function creditedPurchase():array
     {
-        $gift=$this->ordinary('682','1000.00');$purchase=$this->purchase();$cost=$this->ordinary('518','800.00',false,'purchase_invoice',$purchase);$note=$this->purchase($purchase);$negative=$this->ordinary('518','100.00',true,'purchase_invoice',$note);[$tax,$snapshot,$a]=$this->assessment($gift,$cost,40000,$negative);
-        $this->expectException(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException::class);$this->expectExceptionMessage('dobropis');$tax->confirm($this->supplier,$this->period,$a,$snapshot['input_hash'],'Synthetic unpooled corrected purchase','unpooled-credit',$this->actor);
+        $gift=$this->ordinary('682','1000.00');$purchase=$this->purchase();$cost=$this->ordinary('518','800.00',false,'purchase_invoice',$purchase);
+        return [$gift,$cost,$this->ordinary('518','100.00',true,'purchase_invoice',$this->purchase($purchase))];
+    }
+    public function testJ6ConfirmsPurchaseCreditPooledWithItsCost():void
+    {
+        [$gift,$cost,$negative]=$this->creditedPurchase();[$tax,$snapshot,$a]=$this->assessment($gift,$cost,70000,$negative);
+        $confirmed=$tax->confirm($this->supplier,$this->period,$a,$snapshot['input_hash'],'Synthetic pooled corrected purchase','pooled-credit',$this->actor);self::assertSame('confirmed',$confirmed['status']);
+        // Ostatním modulům faktura s dobropisem dál způsobilá není.
+        self::assertSame(0,(new CostCoverage($this->db))->capacity($this->supplier,$cost)['available_cents']);
+    }
+    public function testJ6CannotConfirmPurchaseWithCreditOutsideItsPool():void
+    {
+        [$gift,$cost,$negative]=$this->creditedPurchase();$other=$this->ordinary('518','300.00');[$tax,$snapshot,$a]=$this->assessment($gift,$cost,40000);$a['funding_costs']=[['anchor'=>'line:'.$other,'members'=>['line:'.$other,'line:'.$negative],'evidence'=>'Synthetic pool without the credited cost']];
+        try{$tax->confirm($this->supplier,$this->period,$a,$snapshot['input_hash'],'Synthetic unpooled corrected purchase','unpooled-credit',$this->actor);self::fail('Unpooled credit note must block funding.');}
+        catch(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException $e){self::assertSame('nonprofit_tax_funding_native_credit_note',$e->errorCode);self::assertSame('line:'.$cost,$e->sourceId);}
+        // Odpověď původní cesty uvede doklad nákladu i chybějícího řádku opravy.
+        $request=(new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('POST','/api/accounting/periods/'.$this->period.'/nonprofit-tax/preview')->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID,$this->supplier)->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER,['id'=>$this->actor,'role'=>'admin'])->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD,'session')->withParsedBody(['assessment'=>$a]);
+        $response=Bootstrap::buildContainer()->get(\MyInvoice\Action\Accounting\Closing\NonprofitTaxAssessmentAction::class)->preview($request,new \Slim\Psr7\Response(),['id'=>(string)$this->period]);
+        $error=json_decode((string)$response->getBody(),true)['error'];self::assertSame(409,$response->getStatusCode());self::assertEqualsCanonicalizing(['line:'.$cost,'line:'.$negative],array_keys($error['lines']));
+    }
+    /** Náhled původní cesty posouzení ohlásí storno financovaného nákladu z dalšího roku stejně jako stránkovaný koncept. */
+    public function testLegacyPreviewWarnsAboutLaterReversalOfFundedCost():void
+    {
+        $gift=$this->ordinary('682','1000.00');$cost=$this->ordinary('518','800.00');[$tax,,$a]=$this->assessment($gift,$cost,40000);
+        self::assertSame([],$tax->preview($this->supplier,$this->period,$a)['warnings']);
+        Bootstrap::buildContainer()->get(AccountingPeriodRepository::class)->create($this->supplier,2027,'2027-01-01','2027-12-31');$entry=(int)$this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id='.$cost)->fetchColumn();
+        $this->posting->reverse($this->supplier,$entry,['entry_date'=>'2027-02-01','posted_by'=>$this->actor,'user_id'=>$this->actor]);
+        $warnings=$tax->preview($this->supplier,$this->period,$a)['warnings'];self::assertSame([['funding_later_correction','518',1,-80000]],array_map(static fn(array $w):array=>[$w['code'],$w['account_code'],$w['count'],$w['amount_cents']],$warnings));
+    }
+    /** O období opravy rozhoduje jen J6: ostatním modulům se dobropis stornovaný v dalším roce chová jako dosud (nepočítá se). */
+    public function testCreditNoteReversedNextYearStaysInvisibleToOtherModules():void
+    {
+        [,$cost,$negative]=$this->creditedPurchase();Bootstrap::buildContainer()->get(AccountingPeriodRepository::class)->create($this->supplier,2027,'2027-01-01','2027-12-31');
+        self::assertFalse((new NativeCostCoverage($this->db))->forCost($this->supplier,$cost)['eligible']);
+        $entry=(int)$this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id='.$negative)->fetchColumn();$this->posting->reverse($this->supplier,$entry,['entry_date'=>'2027-02-01','posted_by'=>$this->actor,'user_id'=>$this->actor]);
+        self::assertTrue((new NativeCostCoverage($this->db))->forCost($this->supplier,$cost)['eligible']);self::assertSame(80000,(new CostCoverage($this->db))->capacity($this->supplier,$cost)['available_cents']);
     }
     public function testPostedCreditNoteCannotChangeParentInEditor():void
     {

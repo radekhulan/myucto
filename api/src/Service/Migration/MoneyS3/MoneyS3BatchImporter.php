@@ -144,7 +144,7 @@ final class MoneyS3BatchImporter
             $perYear = FiledDppoFiling::latestPerYear($filings, $ico, static fn (array $e): string => (string) ($e['file'] ?? ''));
             $fromYear = $this->fromYear($backup, $options, $targetId, $relink);
             $summary['from_year_auto'] = $options->fromYear === MoneyS3BatchOptions::FROM_YEAR_AUTO;
-            $summary['filings_available'] = array_keys($perYear);
+            $summary['filings_available'] = []; // rok podání určí až převedená období
 
             $dryRun = $options->isDryRun();
             $pdo = $this->db->pdo();
@@ -192,11 +192,29 @@ final class MoneyS3BatchImporter
                 $summary['converted'] = $converted && $status !== MigrationBatchRunner::CANCELLED;
 
                 $notices = [];
-                if (!$dryRun && $summary['converted']) {
-                    if ($options->takeOverFilings && $perYear !== [] && !$relink) {
-                        [$summary['filings'], $filingWarnings] = $this->takeOverFilings($targetId, $actor->userId, $perYear);
-                        $notices = array_merge($notices, $filingWarnings);
+                if ($summary['converted'] && $options->takeOverFilings && !$relink) {
+                    // Rok podání určují až převedená období; zkouška převezme podání stejně jako ostrý převod
+                    // a všechno vrátí zpět s celou transakcí.
+                    // Odmítnuté období nemá rok v aplikaci, proto je jen v upozorněních pod jménem souboru.
+                    [$byYear, $failed, $periodNotices] = $this->filed->latestPerYear($targetId, $filings, $ico, static fn (array $e): string => (string) ($e['file'] ?? ''));
+                    foreach ($failed as ['entry' => $entry, 'reason' => $reason]) {
+                        $notices[] = trim('Přiznání DPPO ' . ($entry['file'] ?? '')) . ' se nepřevezme: ' . $reason;
                     }
+                    foreach ($periodNotices as $year => $notice) {
+                        $notices[] = "Přiznání DPPO {$year}: {$notice}";
+                    }
+                    [$taken, $filingWarnings] = $this->takeOverFilings($targetId, $actor->userId, $byYear);
+                    $notices = array_merge($notices, $filingWarnings);
+                    $summary['filings_available'] = $dryRun
+                        ? array_column(array_filter($taken, static fn (array $f): bool => $f['status'] === 'created'), 'year')
+                        : array_keys($byYear);
+                    if (!$dryRun) {
+                        $summary['filings'] = $taken;
+                    }
+                } elseif (!$summary['converted'] && $options->takeOverFilings && !$relink && array_any($filings, static fn (array $e): bool => $e['filing']->belongsTo($ico))) {
+                    $notices[] = 'Přiložená přiznání DPPO se nepřevzala, protože převod firmy nedoběhl.';
+                }
+                if (!$dryRun && $summary['converted']) {
                     if ($profile !== null) {
                         $notices = array_merge($notices, $this->profiles->restore($targetId, $profile));
                     }
@@ -313,7 +331,7 @@ final class MoneyS3BatchImporter
      * na uplatnění v dalších). Existující rozpracované přiznání se nepřepisuje, finální
      * se nemění nikdy ({@see FiledDppoImporter::apply()}).
      *
-     * @param array<int,array{filing:FiledDppoFiling,xml:string}> $perYear
+     * @param array<int,array{filing:FiledDppoFiling,xml:string}> $perYear podání podle roku v aplikaci
      * @return array{0:list<array<string,mixed>>,1:list<string>} převzetí po letech a upozornění
      */
     private function takeOverFilings(int $supplierId, int $userId, array $perYear): array
@@ -331,6 +349,14 @@ final class MoneyS3BatchImporter
                     'losses' => $r['losses'] ?? null,
                     'notices' => array_values((array) ($r['notices'] ?? [])),
                 ];
+                foreach ((array) ($r['notices'] ?? []) as $notice) {
+                    if (str_starts_with($notice, FiledDppoImporter::ALREADY_TAKEN) || str_starts_with($notice, FiledDppoImporter::LOSS_NOT_COVERED)) {
+                        $warnings[] = "Přiznání DPPO {$year}: {$notice}";
+                    }
+                }
+                if (($r['status'] ?? '') === 'kept') {
+                    $warnings[] = "Přiznání DPPO {$year}: rozpracované přiznání už existuje, převzetí ho nemění.";
+                }
                 if ((int) ($r['input_mismatches'] ?? 0) > 0) {
                     $warnings[] = sprintf('Přiznání DPPO %d: po převzetí se liší %d řádků ze vstupů, zkontrolujte ho v Daních.', $year, (int) $r['input_mismatches']);
                 }

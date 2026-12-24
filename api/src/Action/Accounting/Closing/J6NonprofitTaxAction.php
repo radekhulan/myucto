@@ -974,8 +974,9 @@ final class J6NonprofitTaxAction
             if ($error instanceof NonprofitTaxAssessmentException) {
                 $error = \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6JointChangeDetails::describe($this->db, $this->currentSupplierId($request), $error);
             }
-            return Json::error($response, $error->errorCode, $error->getMessage(), $error->httpStatus,
-                $error instanceof NonprofitTaxAssessmentException ? $error->details() : []);
+            $details = $error instanceof NonprofitTaxAssessmentException ? $error->details() : [];
+            if (self::journalContext($request)) $details = $this->sourceContext->withFundingLines($this->currentSupplierId($request), $error->errorCode, $details);
+            return Json::error($response, $error->errorCode, $error->getMessage(), $error->httpStatus, $details);
         } catch (\InvalidArgumentException $error) {
             return Json::error($response, 'invalid_input', 'Požadavek na daňové posouzení není platný.', 400);
         }

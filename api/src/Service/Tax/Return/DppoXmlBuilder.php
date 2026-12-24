@@ -1593,7 +1593,8 @@ final class DppoXmlBuilder
         if ($rate <= 0) {
             // Chybějící/nulová sazba ve $calc znamená volajícího, který přeskočil
             // DppoReturnCalculator — dosaď sazbu § 21 ZDP platnou pro dané zdaňovací
-            // období z roční sady, ne natvrdo dnešní hodnotu.
+            // období z roční sady, ne natvrdo dnešní hodnotu. Začátek období tu není známý, rok je proto označení;
+            // výpočet přiznání sazbu dodá vždy, a to podle prvního dne období.
             $rate = self::corporateTaxRateFor($year);
         }
 

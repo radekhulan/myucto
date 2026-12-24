@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Tax\Return;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Service\ActivityLogger;
 
@@ -72,7 +73,9 @@ final class UnpaidLiabilityService
      */
     public function preview(int $supplierId, int $fiscalYear, string $asOf): array
     {
-        $agingMonths = (int) ($this->taxConstants->forYear($fiscalYear)['unpaid_liability_aging_months'] ?? self::AGING_MONTHS);
+        // Znění zákona účinné k prvnímu dni období (přechodná ustanovení zák. č. 267/2014 Sb.), stejně jako sazba daně.
+        $period = (new AccountingPeriodRepository($this->db))->findByYear($supplierId, $fiscalYear);
+        $agingMonths = (int) ($this->taxConstants->forYear(TaxPeriodShape::constantsYear($period, $fiscalYear))['unpaid_liability_aging_months'] ?? self::AGING_MONTHS);
         $candidates = $this->candidates($supplierId, $asOf);
         $net = $this->netRecordedByInvoice(
             $supplierId,

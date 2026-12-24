@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   deniedWrite: '',
   saveInputs: vi.fn(),
   finalize: vi.fn(),
+  reopen: vi.fn(),
   taxpayerType: 'po' as 'po' | 'fo',
   get: vi.fn(),
   prefinalizeCheck: vi.fn<typeof taxReturnApi.prefinalizeCheck>(),
@@ -19,6 +20,10 @@ const m = vi.hoisted(() => ({
   replace: vi.fn(),
   download: vi.fn(),
   reportPdfUrl: vi.fn(),
+  generateAdvances: vi.fn(),
+  updateAdvanceAmount: vi.fn(),
+  unconfirmAdvance: vi.fn(),
+  matchAdvances: vi.fn(),
 }))
 
 vi.mock('@/api/taxReturn', () => ({
@@ -26,6 +31,11 @@ vi.mock('@/api/taxReturn', () => ({
     get: m.get,
     saveInputs: m.saveInputs,
     finalize: m.finalize,
+    reopen: m.reopen,
+    generateAdvances: m.generateAdvances,
+    updateAdvanceAmount: m.updateAdvanceAmount,
+    unconfirmAdvance: m.unconfirmAdvance,
+    matchAdvances: m.matchAdvances,
     prefinalizeCheck: m.prefinalizeCheck,
     saveOpeningLoss: m.saveOpeningLoss,
     deleteOpeningLoss: vi.fn(),
@@ -41,7 +51,10 @@ vi.mock('@/api/accounting', () => ({ accountingApi: { listPeriods: m.listPeriods
 vi.mock('@/api/tax', () => ({ taxApi: { saveProfile: vi.fn() } }))
 vi.mock('@/api/taxEvidence', () => ({ taxEvidenceApi: { closing: vi.fn().mockResolvedValue(null) } }))
 vi.mock('@/api/errors', () => ({
-  apiErrorMessage: (e: unknown) => String((e as { message?: string })?.message ?? e),
+  apiErrorMessage: (e: unknown) => {
+    const err = e as { message?: string, response?: { data?: { error?: { message?: string } } } } | undefined
+    return String(err?.response?.data?.error?.message ?? err?.message ?? e)
+  },
   apiErrorCode: (e: unknown) => String((e as { code?: string })?.code ?? ''),
   accountingPeriodRoute: (fiscalYear?: number) => ({ name: 'accounting-periods', query: { fiscal_year: String(fiscalYear) } }),
 }))
@@ -210,6 +223,154 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     expect(denied.find('[data-test=invalid-input-remove-reduction]').exists()).toBe(true)
   })
 
+  it('zápornou ruční položku označí, radí podle seznamu a po odmítnutí nechá formulář rozepsaný', async () => {
+    const base = makeState('po')
+    const inputs = {
+      manual_increase_items: [{ text: 'Kladná', amount: 100, kind: '' }, { text: 'Záporná', amount: -100, kind: '' }],
+      manual_decrease_items: [{ text: 'Snižující', amount: -1, kind: '' }],
+      donation_items: [{ text: 'Dar', amount: -5000 }, { text: 'Zaokrouhlená nula', amount: -0.004 }],
+    }
+    const w = await mountPage({ ...base, return: { ...base.return, inputs } })
+    const errors = () => w.findAll('[data-testid=item-error]')
+    expect(errors().map(e => e.text())).toEqual(['taxReturn.item_error.negative_donation', 'taxReturn.item_error.negative_increase', 'taxReturn.item_error.negative_decrease'])
+    const invalid = w.findAll('input[aria-invalid=true]')
+    expect(invalid.map(i => i.attributes('aria-describedby'))).toEqual(errors().map(e => e.attributes('id')))
+
+    m.get.mockClear()
+    m.saveInputs.mockRejectedValue(Object.assign(new Error('Syntetické odmítnutí'), { code: 'tax_return_items_invalid' }))
+    const save = async () => {
+      await (w.vm as unknown as { save: () => Promise<void> }).save()
+      await flushPromises()
+    }
+    m.saveInputs.mockClear()
+    await save()
+    expect(w.text()).toContain('taxReturn.item_error.not_saved')
+    expect(m.saveInputs).not.toHaveBeenCalled()
+    expect((invalid[1]!.element as HTMLInputElement).value).toBe('-100')
+    for (const input of invalid) await input.setValue('100')
+    expect(errors()).toHaveLength(0)
+    // Odmítne-li uložení až server, formulář se také nenačte znovu.
+    await save()
+    expect(m.saveInputs).toHaveBeenCalledTimes(1)
+    expect(w.text()).toContain('Syntetické odmítnutí')
+    expect(m.get).not.toHaveBeenCalled()
+    expect((invalid[1]!.element as HTMLInputElement).value).toBe('100')
+  })
+
+  it('označí příliš vysokou částku a seznam nad 200 položek, prázdné řádky do počtu nebere', async () => {
+    const base = makeState('po')
+    const items = (count: number) => Array.from({ length: count }, (_, i) => ({ text: `Dar ${i}`, amount: 2000 }))
+    const mountWith = (donation_items: unknown[], amount: number) => mountPage({ ...base, return: { ...base.return, inputs: { donation_items, manual_increase_items: [{ text: 'A', amount }] } } } as never)
+    const ok = await mountWith([...items(200), { text: '', amount: 0 }], 1_000_000_000_000)
+    expect(ok.find('[data-testid=items-limit-error]').exists()).toBe(false)
+    expect(ok.find('[data-testid=item-error]').exists()).toBe(false)
+    ok.unmount()
+    const over = await mountWith(items(201), 1_000_000_000_001)
+    expect(over.findAll('[data-testid=items-limit-error]').map(e => e.text())).toEqual(['taxReturn.item_error.too_many_donations'])
+    expect(over.findAll('[data-testid=item-error]').map(e => e.text())).toEqual(['taxReturn.item_error.too_large'])
+  })
+
+  it('text, který není číslo, neuloží jako nulu; prázdné pole projde', async () => {
+    const base = makeState('po')
+    const w = await mountPage({ ...base, return: { ...base.return, inputs: { manual_increase_items: [{ text: 'A', amount: 5 }] } } } as never)
+    m.saveInputs.mockReset().mockResolvedValue(base)
+    const input = w.get('input[aria-label="taxReturn.item_amount"]')
+    const type = async (badInput: boolean) => {
+      Object.defineProperty(input.element, 'validity', { configurable: true, value: { badInput } })
+      await input.setValue('')
+    }
+    const save = async () => {
+      await (w.vm as unknown as { save: () => Promise<void> }).save()
+      await flushPromises()
+    }
+    await type(true)
+    // Opuštění pole nesmí nečitelný text smazat: Vue by do něj zapsalo prázdnou hodnotu.
+    const writes: string[] = []
+    Object.defineProperty(input.element, 'value', { configurable: true, get: () => '', set: v => writes.push(v) })
+    await input.trigger('change')
+    delete (input.element as unknown as Record<string, unknown>).value
+    expect(writes).toEqual([])
+    expect(w.findAll('[data-testid=item-error]').map(e => e.text())).toEqual(['taxReturn.item_error.not_number'])
+    await save()
+    expect(m.saveInputs).not.toHaveBeenCalled()
+    await type(false)
+    expect(w.find('[data-testid=item-error]').exists()).toBe(false)
+    await save()
+    expect(m.saveInputs).toHaveBeenCalledTimes(1)
+  })
+
+  it('označení nečitelné částky patří položce: přežije neúspěšné odstranění, zmizí s řádkem i s novou částkou', async () => {
+    const base = makeState('po')
+    const mountItems = (inputs: Record<string, unknown>, extra = {}) => mountPage({ ...base, ...extra, return: { ...base.return, inputs } } as never)
+    const fields = (w: VueWrapper) => w.findAll('input[aria-label="taxReturn.item_amount"]')
+    const unreadable = async (w: VueWrapper, index: number) => {
+      const input = fields(w)[index]!
+      Object.defineProperty(input.element, 'validity', { configurable: true, value: { badInput: true } })
+      await input.setValue('')
+    }
+    const errors = (w: VueWrapper) => w.findAll('[data-testid=item-error]').map(e => e.text())
+
+    const removed = await mountItems({ donation_items: [{ text: 'Nečitelný', amount: 1 }, { text: 'Druhý', amount: '' }] })
+    await unreadable(removed, 0)
+    const second = fields(removed)[1]!.element
+    await removed.findAll('button').find(b => b.text() === '×')!.trigger('click')
+    expect(errors(removed)).toEqual([])
+    expect(fields(removed).map(f => f.element)).toEqual([second])
+    removed.unmount()
+
+    const line130 = await mountItems({ manual_decrease_items: [{ text: 'Ř. 130', amount: 1, line: 130 }] })
+    await unreadable(line130, 0)
+    expect(errors(line130)).toEqual(['taxReturn.item_error.not_number'])
+    ;(line130.vm as unknown as { setLine130: (amount: number) => void }).setLine130(500)
+    await flushPromises()
+    expect(errors(line130)).toEqual([])
+    line130.unmount()
+
+    m.saveInputs.mockReset().mockRejectedValue(Object.assign(new Error('Syntetické odmítnutí'), { code: 'synthetic_refused' }))
+    const kept = await mountItems({ donation_items: [{ text: 'Dar', amount: 1 }] }, { preliminary: true, invalid_inputs: [{ kind: 'donations', id: '', code: 'nonprofit_dppo_donation_ineligible',
+      message: 'Syntetický důvod', amount: 1, limit: null, value: null, removal: { donations: 0, donation_items: [] } }] })
+    await unreadable(kept, 0)
+    await kept.get('[data-test=invalid-input-remove-donations]').trigger('click')
+    await kept.get('[data-test=invalid-input-confirm-donations]').trigger('click')
+    await flushPromises()
+    expect(m.saveInputs).toHaveBeenCalledTimes(1)
+    expect(errors(kept)).toEqual(['taxReturn.item_error.not_number'])
+    kept.unmount()
+
+    // Jiná neplatná položka odstranění zastaví ještě před zápisem a dary se vrátí.
+    m.saveInputs.mockClear()
+    const blocked = await mountItems({ donation_items: [{ text: 'Dar', amount: 3000 }], manual_increase_items: [{ text: 'A', amount: -5 }] }, { preliminary: true, invalid_inputs: [{ kind: 'donations', id: '', code: 'nonprofit_dppo_donation_ineligible',
+      message: 'Syntetický důvod', amount: 1, limit: null, value: null, removal: { donations: 0, donation_items: [] } }] })
+    await blocked.get('[data-test=invalid-input-remove-donations]').trigger('click')
+    await blocked.get('[data-test=invalid-input-confirm-donations]').trigger('click')
+    await flushPromises()
+    expect(m.saveInputs).not.toHaveBeenCalled()
+    expect(blocked.text()).toContain('taxReturn.item_error.not_saved')
+    expect((fields(blocked)[0]!.element as HTMLInputElement).value).toBe('3000')
+  })
+
+  it('finalizace s neplatnou ruční položkou nic neuloží ani nefinalizuje', async () => {
+    const base = makeState('po')
+    const w = await mountPage({ ...base, return: { ...base.return, inputs: { manual_increase_items: [{ text: 'A', amount: 5 }] } } } as never)
+    m.saveInputs.mockReset()
+    m.finalize.mockReset()
+    await w.get('input[aria-label="taxReturn.item_amount"]').setValue('-5')
+    await (w.vm as unknown as { finalize: () => Promise<void> }).finalize()
+    expect(m.saveInputs).not.toHaveBeenCalled()
+    expect(m.finalize).not.toHaveBeenCalled()
+  })
+
+  it('u přiznání 504 neradí přesun záporné položky do druhého seznamu', async () => {
+    const base = makeState('po')
+    const w = await mountPage({ ...base, podklady: { ...base.podklady, accounting_decree: '504' },
+      return: { ...base.return, inputs: { manual_increase_items: [{ text: 'Záporná', amount: -100 }] } } } as never)
+    expect(w.findAll('[data-testid=item-error]').map(e => e.text())).toEqual(['taxReturn.item_error.nonprofit'])
+    w.unmount()
+    const long = await mountPage({ ...base, podklady: { ...base.podklady, accounting_decree: '504' },
+      return: { ...base.return, inputs: { manual_decrease_items: Array.from({ length: 201 }, () => ({ text: 'A', amount: 1 })) } } } as never)
+    expect(long.findAll('[data-testid=items-limit-error]').map(e => e.text())).toEqual(['taxReturn.item_error.nonprofit'])
+  })
+
   it('po neuloženém odstranění vrátí původní hodnotu', async () => {
     const base = makeState('po')
     const w = await mountPage({ ...base, return: { ...base.return, inputs: { loss_carryforward: 50000 } }, preliminary: true,
@@ -335,6 +496,7 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
       ['save', 'nonprofit_dppo_j6_receipt_invalid'], ['finalize', 'nonprofit_dppo_j6_receipt_invalid'],
       ['save', 'nonprofit_dppo_profile_conflict'], ['finalize', 'nonprofit_dppo_profile_conflict'],
       ['save', 'loss_allocation_insufficient'], ['finalize', 'loss_already_applied'], ['save', 'nonprofit_tax_joint_changed'],
+      ['save', 'tax_return_busy'], ['finalize', 'tax_return_busy'],
     ] as const)('keeps the unsaved inputs when %s ends with the 409 calculation error %s', async (action, code) => {
       const failure = { message: 'Synthetic calculation error', code, response: { status: 409 } }
       const kept = makeState('po')
@@ -366,6 +528,77 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
       await (w.vm as unknown as Record<typeof action, () => Promise<void>>)[action]()
       await flushPromises()
       expect(m.get).toHaveBeenCalledTimes(1)
+    })
+
+    it('po střetu verzí při ukládání nefinalizuje nově načtenou verzi jiného uživatele', async () => {
+      const state = makeState('po')
+      const w = await mountPage(state)
+      m.saveInputs.mockRejectedValueOnce({ message: 'Konflikt verzí', code: 'version_conflict', response: { status: 409 } })
+      m.get.mockResolvedValue({ ...state, return: { ...state.return, row_version: 2, inputs: { notes: 'Jiná úprava' } } })
+      m.finalize.mockResolvedValue(state)
+      const page = w.vm as unknown as { inputs: Record<string, unknown>; finalize: () => Promise<void> }
+      page.inputs.notes = 'Vlastní změna'
+      await flushPromises()
+      await page.finalize()
+      await flushPromises()
+      expect(m.finalize).not.toHaveBeenCalled()
+      expect(page.inputs.notes).toBe('Jiná úprava')
+      expect(w.text()).toContain('Konflikt verzí')
+    })
+
+    it.each(['generateAdvances', 'matchAdvances'] as const)('%s shows the server message, not the HTTP status', async (action) => {
+      m[action].mockReset().mockRejectedValue({
+        message: 'Request failed with status code 409',
+        response: { status: 409, data: { error: { code: 'tax_return_busy', message: 'Synthetic busy' } } },
+      })
+      const w = await mountPage(makeState('po'))
+      const page = w.vm as unknown as Record<typeof action, () => Promise<void>> & { advancesMsg: string }
+      await page[action]()
+      await flushPromises()
+      expect(page.advancesMsg).toBe('Synthetic busy')
+    })
+
+    it.each([['saveEditAmount', 'updateAdvanceAmount'], ['unconfirmAdvance', 'unconfirmAdvance']] as const)('%s clears the busy message when the repeated attempt succeeds', async (action, call) => {
+      m[call].mockReset()
+        .mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'tax_return_busy', message: 'Synthetic busy' } } } })
+        .mockResolvedValueOnce({ schedules: [] })
+      const w = await mountPage(makeState('po'))
+      const page = w.vm as unknown as Record<typeof action, (a: { id: number }) => Promise<void>> & { advancesMsg: string }
+      await page[action]({ id: 1 })
+      expect(page.advancesMsg).toBe('Synthetic busy')
+      await page[action]({ id: 1 })
+      expect(page.advancesMsg).toBe('')
+    })
+
+    it.each(['finalize', 'reopen'] as const)('clears the busy message when the repeated %s succeeds', async (action) => {
+      const done = makeState('po')
+      m.saveInputs.mockReset().mockResolvedValue(done)
+      m[action].mockReset()
+        .mockRejectedValueOnce({ message: 'Synthetic busy', code: 'tax_return_busy', response: { status: 409 } })
+        .mockResolvedValueOnce(done)
+      const w = await mountPage(makeState('po'))
+      const page = w.vm as unknown as Record<typeof action, () => Promise<void>> & { dirty: boolean }
+      await page[action]()
+      await flushPromises()
+      expect(w.text()).toContain('Synthetic busy')
+      // Bez rozepsaných změn se před finalizací neukládá, hlášku tedy musí smazat akce sama.
+      page.dirty = false
+      await page[action]()
+      await flushPromises()
+      expect(m[action]).toHaveBeenCalledTimes(2)
+      expect(w.text()).not.toContain('Synthetic busy')
+    })
+
+    it.each([
+      ['tax_return_busy', 0], ['version_conflict', 1], ['not_final', 1],
+    ] as const)('after a failed reopen with %s loads the return %i times', async (code, loads) => {
+      m.reopen.mockReset().mockRejectedValue({ message: 'Synthetic conflict', code, response: { status: 409 } })
+      const w = await mountPage(makeState('po'))
+      m.get.mockClear()
+      await (w.vm as unknown as { reopen: () => Promise<void> }).reopen()
+      await flushPromises()
+      expect(m.get).toHaveBeenCalledTimes(loads)
+      if (loads === 0) expect(w.text()).toContain('Synthetic conflict')
     })
 
     it.each(['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_assessment_required'])('offers no link without the accounting permission (%s)', async (code) => {

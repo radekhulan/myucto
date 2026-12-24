@@ -6,13 +6,17 @@ namespace MyInvoice\Action\Tax\Return;
 
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
+use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Migration\Shared\FiledDppoImporter;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPreparationSnapshotService;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Return\DppoReconciliationService;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Tax\Return\TaxReturnReportService;
@@ -115,8 +119,8 @@ final class TaxReturnAction
                     ->withHeader('Content-Disposition', 'attachment; filename="' . $file['filename'] . '"')
                     ->withHeader('X-Content-Type-Options', 'nosniff')
                     ->withHeader('Cache-Control', 'private, no-store');
-            } catch (TaxReturnException $e) {
-                return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+            } catch (\Throwable $e) {
+                return $this->failure($response, $e, 'server_error');
             }
         }
         $userId = $this->userId($request);
@@ -277,10 +281,8 @@ final class TaxReturnAction
         $seq = $this->seq($request);
         try {
             $built = $this->service->generateXml($supplierId, $year, $type, $userId, $variant, $seq, RequestAuthorization::actsAsSession($request));
-        } catch (TaxReturnException|\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException|\MyInvoice\Service\Accounting\PostingException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\Throwable $e) {
-            return $this->packetLimit($response, $e) ?? Json::internalError($response, 'build_failed', $e->getMessage(), 500);
+            return $this->failure($response, $e, 'build_failed');
         }
 
         $this->logger->log('tax_return.xml_downloaded', $userId, null, null, [
@@ -311,10 +313,8 @@ final class TaxReturnAction
             $built = $this->service->previewXml(
                 SupplierGuard::currentId($request), $year, $type, $this->variant($request), $this->seq($request)
             );
-        } catch (TaxReturnException|\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException|\MyInvoice\Service\Accounting\PostingException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\Throwable $e) {
-            return Json::internalError($response, 'build_failed', $e->getMessage(), 500);
+            return $this->failure($response, $e, 'build_failed');
         }
         $response->getBody()->write($this->familyScopedXml($request, $type, $built['xml']));
         return $response
@@ -343,10 +343,8 @@ final class TaxReturnAction
             $built = $this->reports->pdf(
                 SupplierGuard::currentId($request), $year, $type, $this->variant($request), $this->seq($request)
             );
-        } catch (TaxReturnException|\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException|\MyInvoice\Service\Accounting\PostingException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\Throwable $e) {
-            return Json::internalError($response, 'build_failed', $e->getMessage(), 500);
+            return $this->failure($response, $e, 'build_failed');
         }
         $response->getBody()->write($built['pdf']);
         return $response
@@ -380,10 +378,8 @@ final class TaxReturnAction
         }
         try {
             $built = $this->service->insurancePdf(SupplierGuard::currentId($request), $year, $type);
-        } catch (TaxReturnException|\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException|\MyInvoice\Service\Accounting\PostingException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\Throwable $e) {
-            return Json::internalError($response, 'build_failed', $e->getMessage(), 500);
+            return $this->failure($response, $e, 'build_failed');
         }
         $response->getBody()->write($built['pdf']);
         return $response
@@ -404,10 +400,8 @@ final class TaxReturnAction
         }
         try {
             $built = $this->service->healthInsurancePdf(SupplierGuard::currentId($request), $year, $type);
-        } catch (TaxReturnException|\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException|\MyInvoice\Service\Accounting\PostingException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\Throwable $e) {
-            return Json::internalError($response, 'build_failed', $e->getMessage(), 500);
+            return $this->failure($response, $e, 'build_failed');
         }
         $response->getBody()->write($built['pdf']);
         return $response
@@ -638,10 +632,8 @@ final class TaxReturnAction
         $userId = $this->userId($request);
         try {
             $built = $this->service->generateCsszXml($supplierId, $year, $type, $userId);
-        } catch (TaxReturnException|\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException|\MyInvoice\Service\Accounting\PostingException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\Throwable $e) {
-            return Json::internalError($response, 'build_failed', $e->getMessage(), 500);
+            return $this->failure($response, $e, 'build_failed');
         }
 
         $this->logger->log('tax_return.cssz_xml_downloaded', $userId, null, null, [
@@ -730,8 +722,14 @@ final class TaxReturnAction
             return $this->run($response, fn () => $this->filedImporter->preview($supplierId, $xml, $year, $variant, $seq));
         }
         $userId = $this->userId($request);
-        return $this->run($response, function () use ($supplierId, $xml, $userId, $year, $variant, $seq, $request): array {
-            $result = $this->filedImporter->apply($supplierId, $xml, $userId, $year, $variant, $seq, true, true);
+        $body = (array) $request->getParsedBody();
+        $version = array_key_exists('row_version', $body)
+            ? filter_var($body['row_version'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]) : null;
+        if ($version === false) {
+            return Json::error($response, 'invalid_version', 'Chybí verze přiznání.', 400);
+        }
+        return $this->run($response, function () use ($supplierId, $xml, $userId, $year, $variant, $seq, $request, $version): array {
+            $result = $this->filedImporter->apply($supplierId, $xml, $userId, $year, $variant, $seq, true, true, $version);
             $this->logger->log('tax_return.filed_imported', $userId, null, null, [
                 'year' => $year, 'variant' => $variant, 'forma' => $result['filing']['dapdpp_forma'] ?? null, 'status' => $result['status'] ?? null,
             ], $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));
@@ -833,11 +831,22 @@ final class TaxReturnAction
     {
         try {
             return Json::ok($response, $fn());
-        } catch (TaxReturnException|\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException|\MyInvoice\Service\Accounting\PostingException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\Throwable $e) {
-            return $this->packetLimit($response, $e) ?? Json::internalError($response, 'server_error', $e->getMessage(), 500);
+            return $this->failure($response, $e, 'server_error');
         }
+    }
+
+    /** Společná odpověď na chybu všech akcí přiznání. */
+    private function failure(Response $response, \Throwable $e, string $serverErrorCode): Response
+    {
+        if ($e instanceof TaxReturnException || $e instanceof NonprofitTaxAssessmentException || $e instanceof PostingException) {
+            $fields = $e instanceof TaxReturnException ? $e->fields : [];
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $fields === [] ? []
+                : ['fields' => array_map(static fn (string $message): array => [ErrorCatalog::lookup($message, Locale::current())], $fields)]);
+        }
+        return TaxReturnBusyResponse::from($response, $e)
+            ?? $this->packetLimit($response, $e)
+            ?? Json::internalError($response, $serverErrorCode, $e->getMessage(), 500);
     }
 
     /** Přiznání s velkým PDF nemusí projít limitem max_allowed_packet databáze. */

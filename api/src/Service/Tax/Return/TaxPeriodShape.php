@@ -85,22 +85,18 @@ final class TaxPeriodShape
     }
 
     /**
-     * Rok, jehož sazba daně a roční konstanty platí pro prodloužené první zdaňovací
-     * období (delší než rok): řídí se prvním dnem období, ne labelem. Období
-     * 10. 11. 2026 – 31. 12. 2027 má label 2027 a bere konstanty 2026. Ostatní
-     * období (kalendářní i hospodářský rok, zkrácené první období) beze změny podle labelu.
+     * Rok, jehož sazba daně a roční konstanty platí pro zdaňovací období DPPO: řídí se PRVNÍM DNEM období (§ 21 odst. 7
+     * ZDP), ne jeho označením. Od označení se liší prodloužené první období (10. 11. 2026 – 31. 12. 2027 má označení 2027)
+     * a zkrácené první období hospodářského roku (1. 3. – 31. 7. 2024 s rokem od srpna má označení 2023). Hodnoty, které
+     * zákon váže na konec období, odtud brát nejde: limit daru řeší {@see DppoReturnCalculator::donationCapPct()}, částky
+     * slevy § 35 jsou ve všech letech stejné. Bez období platí označení.
      *
-     * @param array<string,mixed>|null $period řádek účetního období (starts_on, ends_on)
+     * @param array<string,mixed>|null $period řádek účetního období (starts_on)
      */
     public static function constantsYear(?array $period, int $fiscalYear): int
     {
-        $startsOn = substr(trim((string) ($period['starts_on'] ?? '')), 0, 10);
-        $endsOn = substr(trim((string) ($period['ends_on'] ?? '')), 0, 10);
-        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $startsOn) !== 1 || preg_match('/^\d{4}-\d{2}-\d{2}$/', $endsOn) !== 1) {
-            return $fiscalYear;
-        }
-        $prolonged = (new \DateTimeImmutable($startsOn))->modify('+1 year') <= new \DateTimeImmutable($endsOn);
-        return $prolonged ? (int) substr($startsOn, 0, 4) : $fiscalYear;
+        $startsOn = trim((string) ($period['starts_on'] ?? ''));
+        return preg_match('/^\d{4}-\d{2}-\d{2}/', $startsOn) === 1 ? (int) substr($startsOn, 0, 4) : $fiscalYear;
     }
 
     public static function typZo(string $shape): string

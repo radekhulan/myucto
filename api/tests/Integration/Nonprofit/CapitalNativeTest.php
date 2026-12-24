@@ -72,9 +72,9 @@ final class CapitalNativeTest extends TestCase
         }
     }
 
-    private function posted(string $account,string $amount,string $side='credit'):int
+    private function posted(string $account,string $amount,string $side='credit',string $date='2026-01-01'):int
     {
-        $entry=$this->posting->postDocument($this->supplier,'manual',null,[['account_code'=>$account,'side'=>$side,'amount'=>$amount,'dimensions'=>$this->dimensions,'dimension_origins'=>array_fill_keys(array_keys($this->dimensions),['origin'=>'explicit','ref'=>null])],['account_code'=>'221','side'=>$side==='credit'?'debit':'credit','amount'=>$amount,'dimensions'=>$this->dimensions,'dimension_origins'=>array_fill_keys(array_keys($this->dimensions),['origin'=>'explicit','ref'=>null])]],['entry_date'=>'2026-01-01','description'=>'Synthetic native capital proof','posted'=>true,'posted_by'=>$this->actor]);
+        $entry=$this->posting->postDocument($this->supplier,'manual',null,[['account_code'=>$account,'side'=>$side,'amount'=>$amount,'dimensions'=>$this->dimensions,'dimension_origins'=>array_fill_keys(array_keys($this->dimensions),['origin'=>'explicit','ref'=>null])],['account_code'=>'221','side'=>$side==='credit'?'debit':'credit','amount'=>$amount,'dimensions'=>$this->dimensions,'dimension_origins'=>array_fill_keys(array_keys($this->dimensions),['origin'=>'explicit','ref'=>null])]],['entry_date'=>$date,'description'=>'Synthetic native capital proof','posted'=>true,'posted_by'=>$this->actor]);
         $q=$this->pdo->prepare('SELECT l.id FROM journal_entry_lines l JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id WHERE l.supplier_id=? AND l.entry_id=? AND a.account_code=?');$q->execute([$this->supplier,$entry,$account]);return (int)$q->fetchColumn();
     }
     private function policy(string $kind,int $line):array
@@ -118,10 +118,10 @@ final class CapitalNativeTest extends TestCase
         $this->pdo->prepare("UPDATE journal_entry_line_dimensions SET assignment_origin_ref='Synthetic changed provenance' WHERE supplier_id=? AND line_id=?")->execute([$this->supplier,$line]);
         $this->expectException(CapitalException::class);$this->capital->confirmSource($this->supplier,$policy,$preview['input_hash'],'Synthetic prior preview must not accept changed provenance','origin-cas',$this->actor);
     }
-    private function fundUse(array $source,int $cost,int $amount,string $token='fund-use'):array
+    private function fundUse(array $source,int $cost,int $amount,string $token='fund-use',string $date='2026-12-31'):array
     {
-        $preview=$this->capital->previewFund($this->supplier,$source['id'],$cost,$amount,'2026-12-31');
-        return $this->capital->confirmFund($this->supplier,$source['id'],$cost,$amount,'2026-12-31',$preview['input_hash'],'Synthetic authorized actual fund use',$token,$this->actor);
+        $preview=$this->capital->previewFund($this->supplier,$source['id'],$cost,$amount,$date);
+        return $this->capital->confirmFund($this->supplier,$source['id'],$cost,$amount,$date,$preview['input_hash'],'Synthetic authorized actual fund use',$token,$this->actor);
     }
     public function testActualFundUses911648AndSharesNativeCostCapacityAndReversal():void
     {
@@ -345,6 +345,36 @@ final class CapitalNativeTest extends TestCase
         $this->fundUse($source,$cost,40000);
         $current=$this->taxAssessment($gift,$cost,40000,'j6-refresh');self::assertGreaterThan($first,$current);
         self::assertSame('80000',(new \MyInvoice\Service\Accounting\Funding\CostCoverage($this->db))->claimed($this->supplier,$cost));
+    }
+    /** Strop faktury v J6 počítá i krytí z fondu 911: faktura 800, dobropis 300 platný v posuzovaném roce, z fondu kryto 300, na J6 zbývá 200. */
+    public function testInvoiceCeilingInJ6IncludesActual911Use():void
+    {
+        $purchase=function(?int $parent):int{$this->pdo->prepare("INSERT INTO purchase_invoices(supplier_id,vendor_id,vendor_invoice_number,document_kind,parent_purchase_invoice_id,issue_date,due_date,received_at,currency_id,vendor_snapshot,created_by)VALUES(?,?,?,?,?,'2026-01-01','2026-01-15','2026-01-01',?,'{}',?)")->execute([$this->supplier,$this->provider,'SYNTHETIC-'.bin2hex(random_bytes(4)),$parent===null?'invoice':'credit_note',$parent,(int)$this->pdo->query('SELECT id FROM currencies ORDER BY id LIMIT 1')->fetchColumn(),$this->actor]);return (int)$this->pdo->lastInsertId();};
+        $post=function(int $source,string $amount,bool $red):array{$lines=[];foreach(['518'=>'debit','221'=>'credit']as$code=>$side)$lines[]=['account_code'=>(string)$code,'side'=>$side,'amount'=>$amount,'is_red_storno'=>$red,'dimensions'=>$this->dimensions,'dimension_origins'=>array_fill_keys(array_keys($this->dimensions),['origin'=>'explicit','ref'=>null])];$entry=$this->posting->postDocument($this->supplier,'purchase_invoice',$source,$lines,['entry_date'=>'2026-01-01','description'=>'Synthetic purchase','posted'=>true,'posted_by'=>$this->actor]);return [$entry,(int)$this->pdo->query("SELECT l.id FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id=l.account_id WHERE l.entry_id={$entry} AND a.account_code='518'")->fetchColumn()];};
+        $source=$this->enroll('fund',$this->posted('911','1000.00'));$gift=$this->posted('682','1000.00');$invoice=$purchase(null);[,$cost]=$post($invoice,'800.00',false);[$noteEntry,$note]=$post($purchase($invoice),'300.00',true);$foreign=$this->posted('518','800.00','debit');
+        Bootstrap::buildContainer()->get(AccountingPeriodRepository::class)->create($this->supplier,2027,'2027-01-01','2027-12-31');$this->posting->reverse($this->supplier,$noteEntry,['entry_date'=>'2027-02-01','posted_by'=>$this->actor,'user_id'=>$this->actor]);
+        $this->fundUse($source,$cost,30000);$pool=['anchor'=>'line:'.$cost,'members'=>['line:'.$cost,'line:'.$note,'line:'.$foreign],'evidence'=>'Synthetic corrected purchase with another cost'];
+        try{$this->taxAssessment($gift,$cost,20001,'j6-over-invoice',[$pool]);self::fail('Invoice ceiling must include actual 911 use');}catch(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException $e){self::assertSame('nonprofit_funding_cost_overcovered',$e->errorCode);}
+        self::assertGreaterThan(0,$this->taxAssessment($gift,$cost,20000,'j6-within-invoice',[$pool]));
+        try{$this->capital->previewFund($this->supplier,$source['id'],$cost,1,'2026-12-31');self::fail('911 must respect the corrected cost after J6');}catch(CapitalException $e){self::assertSame('nonprofit_capital_cost_overcovered',$e->errorCode);}
+    }
+    /** Skutečné použití fondu 911 na loňský řádek faktury snižuje, kolik jde v J6 čerpat na její letošní nové zaúčtování. */
+    public function testEarlierActual911UseLowersCeilingOfRepostedInvoice():void
+    {
+        $purchase=function(?int $parent):int{$this->pdo->prepare("INSERT INTO purchase_invoices(supplier_id,vendor_id,vendor_invoice_number,document_kind,parent_purchase_invoice_id,issue_date,due_date,received_at,currency_id,vendor_snapshot,created_by)VALUES(?,?,?,?,?,'2026-01-01','2026-01-15','2026-01-01',(SELECT id FROM currencies ORDER BY id LIMIT 1),'{}',?)")->execute([$this->supplier,$this->provider,'SYNTHETIC-'.bin2hex(random_bytes(4)),$parent===null?'invoice':'credit_note',$parent,$this->actor]);return (int)$this->pdo->lastInsertId();};
+        $adopt=function(int $document,int $line):int{$entry=(int)$this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id='.$line)->fetchColumn();$this->pdo->prepare("INSERT INTO journal_document_postings(supplier_id,doc_type,doc_id,entry_id)VALUES(?,'purchase_invoice',?,?)")->execute([$this->supplier,$document,$entry]);return $entry;};
+        // Metodika J6 končí rokem 2026, rok se proto rozdělí na dvě období.
+        $this->pdo->prepare("UPDATE accounting_periods SET ends_on='2026-06-30' WHERE id=?")->execute([$this->period]);
+        $source=$this->enroll('fund',$this->posted('911','1000.00'));$invoice=$purchase(null);$kept=$this->posted('518','800.00','debit');$adopt($invoice,$kept);$first=$adopt($invoice,$this->posted('518','100.00','debit'));
+        $adopt($purchase($invoice),$this->posted('518','500.00'));$this->fundUse($source,$kept,30000,date:'2026-06-30');
+        $this->period=Bootstrap::buildContainer()->get(AccountingPeriodRepository::class)->create($this->supplier,2027,'2026-07-01','2026-12-31');
+        $reversal=$this->posting->reverse($this->supplier,$first,['entry_date'=>'2026-08-01','posted_by'=>$this->actor,'user_id'=>$this->actor]);$storno=(int)$this->pdo->query("SELECT l.id FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id=l.account_id WHERE l.entry_id={$reversal} AND a.account_code='518'")->fetchColumn();
+        $gift=$this->posted('682','1000.00','credit','2026-09-01');$second=$this->posted('518','100.00','debit','2026-09-01');$adopt($invoice,$second);$foreign=$this->posted('518','800.00','debit','2026-09-01');
+        // Faktura po opravách stojí 400 (800 + 100 − 500 − 100 + 100), 300 z ní kryl fond 911.
+        $pool=['anchor'=>'line:'.$second,'members'=>['line:'.$second,'line:'.$storno,'line:'.$foreign],'evidence'=>'Synthetic reposted invoice with another cost'];self::assertGreaterThan(0,$this->taxAssessment($gift,$second,10000,'j6-within-reposted',[$pool]));
+        try{$this->capital->previewFund($this->supplier,$source['id'],$kept,1,'2026-06-30');self::fail('911 must respect funding in the later period');}catch(CapitalException $e){self::assertSame('nonprofit_capital_cost_overcovered',$e->errorCode);}
+        $adopt($purchase($invoice),$this->posted('518','1.00','credit','2026-06-30'));
+        try{$this->taxAssessment($gift,$second,10000,'j6-over-reposted',[$pool]);self::fail('Earlier 911 use must count toward the reposted invoice');}catch(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException $e){self::assertSame('nonprofit_funding_cost_overcovered',$e->errorCode);}
     }
     public function testFundPreviewBindsExactOtherCapitalClaimsEvenWhenTheirAmountStaysTheSame():void
     {

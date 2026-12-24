@@ -38474,6 +38474,18 @@
     "pdf_removed": "Přiznání opět používá přílohu z uzávěrky.",
     "puz_to_registry": "Požádat o předání Přílohy účetní závěrky do sbírky listin",
     "puz_to_registry_hint": "Ušetří samostatné podání u rejstříkového soudu - FÚ dokument (musí být přiložen jako soubor, viz Náhled) přepošle do sbírky listin veřejného rejstříku sám. Bez přiložené přílohy se žádost do přiznání nedostane, ať nesměřuje na neexistující dokument.",
+    "item_amount": "Částka položky",
+    "item_error": {
+      "negative_increase": "Zvyšující položku zadejte kladnou částkou. Opravujete-li jinou položku, upravte přímo její částku. Samostatnou úpravu, která základ daně snižuje, zadejte kladně mezi snižující položky.",
+      "negative_decrease": "Snižující položku zadejte kladnou částkou. Opravujete-li jinou položku, upravte přímo její částku. Samostatnou úpravu, která základ daně zvyšuje, zadejte kladně mezi zvyšující položky.",
+      "negative_donation": "Dar zadejte kladnou částkou. Vrátila-li se v témže období jeho část, snižte přímo částku daru. Omylem zadanou položku odeberte.",
+      "not_number": "Částku nešlo přečíst. Zadejte ji znovu jako číslo bez mezer.",
+      "not_saved": "Přiznání se neuložilo. Opravte označené ruční položky.",
+      "too_large": "Částka položky je příliš vysoká, nejvyšší možná je 1 000 000 000 000 Kč.",
+      "too_many_donations": "Dary zadejte nejvýš ve 200 položkách a neslučujte je, limit 2 000 Kč platí pro každý dar zvlášť. Máte-li jich víc, sečtěte si dary od 2 000 Kč, položky odeberte a součet zadejte do souhrnného pole Dary.",
+      "too_many": "Seznam může mít nejvýš 200 položek. Slučte je, nebo některé odeberte.",
+      "nonprofit": "Přiznání podle vyhlášky 504 ruční úpravy základu nepřijímá. Položku odeberte, úprava musí vycházet z posouzeného zdrojového řádku."
+    },
     "manual_increase": "Ostatní položky zvyšující základ (§23)",
     "manual_decrease": "Ostatní položky snižující základ (§23)",
     "add_item": "Přidat položku",
@@ -50372,6 +50384,9 @@
     },
     "title": "DPPO neziskové organizace",
     "errorRow": "(Řádek podkladu {id}.)",
+    "fundedCostRow": "Financovaný náklad: {row}.",
+    "missingCorrectionRows": "Řádky opravy mimo fond: {rows}.",
+    "missingCorrectionMore": "Další řádky: {count}.",
     "scope": "Pracovní plocha načítá vždy jen jednu stránku podkladů. Daňové posouzení ukládáte po dávkách a potvrzení se znovu vypočte z aktuálních účetních podkladů.",
     "currentSource": "Aktuální zdrojové podklady",
     "rows": "žádný účetní řádek | 1 účetní řádek | {count} účetní řádky | {count} účetních řádků",
@@ -50498,6 +50513,7 @@
     "previewWarnings": {
       "interest_tax_in_base": "Účet {account}: samostatný řádek úroku nebo sražené daně má konečnou srážku, ale záporné řádky ({count}, celkem {amount}) zůstaly v základu daně. Je-li mezi nimi sražená daň, základ neprávem snižuje: posuďte úrok i daň stejným titulem a stejným způsobem zdanění. Storno jiného výnosu nechte beze změny.",
       "interest_gross_in_base": "Účet {account}: sražená daň (řádky: {count}, celkem {amount}) má konečnou srážku, ale žádný úrok v období ji nemá. Zůstal-li úrok v základu daně, zdanil by se podruhé: posuďte ho stejným titulem a způsobem zdanění jako daň. Storno loňského úroku je v pořádku.",
+      "funding_later_correction": "Účet {account}: financovaný náklad má dobropis nebo storno zaúčtované až po konci tohoto období (řádky: {count}, celkem {amount}). Toto posouzení se jím nemění. Oprava patří do posouzení a přiznání období, ve kterém je zaúčtovaná.",
       "more": "Další takové řádky: {count}. Všechny najdete v podkladech účtu {account}."
     },
     "previewKinds": {

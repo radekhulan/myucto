@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace MyInvoice\Action\Accounting\Closing;
 
 use MyInvoice\Action\Accounting\AccountingActionSupport;
+use MyInvoice\Action\Tax\Return\TaxReturnBusyResponse;
 use MyInvoice\Http\Json;
 use MyInvoice\I18n\ErrorCatalog;
 use MyInvoice\I18n\Locale;
@@ -135,6 +136,7 @@ final class NonprofitDppoAction
         if($write&&($deny=SessionOnlyAccountingAct::deny($q,$r,'Potvrzení právního profilu nebo použití daňové úspory'))!==null)return$deny;
         $allowed=$write?$this->requireClose($q,$r,$error):$this->requirePermission($q,$r,'accounting',AccessLevel::READ,$error);if(!$allowed)return$error;
         try{return Json::ok($r,$work($this->currentSupplierId($q)));}catch(TaxReturnException|NonprofitTaxAssessmentException|PostingException $e){return Json::error($r,$e->errorCode,$e->getMessage(),$e->httpStatus);}
+        catch(\Throwable $e){return TaxReturnBusyResponse::from($r,$e)??throw $e;}
     }
     private function body(Request $q):array
     {$b=$q->getParsedBody();if(!is_array($b))$this->invalid();return$b;}
