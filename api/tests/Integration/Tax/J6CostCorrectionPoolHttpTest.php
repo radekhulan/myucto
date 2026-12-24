@@ -43,6 +43,7 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
     /** Zdroj dotace (řádek 602), ostatní výnosy jsou nájem. */
     private int $grant;
     private array $previewTokens = [];
+    private ?int $allocationKey = null;
 
     protected function setUp(): void
     {
@@ -449,10 +450,7 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
     /** Dřívější čerpání na loňský zápis, který dál platí, snižuje, kolik z faktury po loňském dobropisu zbývá letos. */
     public function testEarlierFundingOfInvoiceLowersCeiling(): void
     {
-        $previous = $this->property('container')->get(AccountingPeriodRepository::class)->create($this->supplier, 2025, '2024-07-01', '2025-06-30');
-        (new NonprofitLegalProfileService($this->property('db')))->confirm($this->supplier, $previous, ['expected_revision' => 0,
-            'idempotency_key' => 'legal-previous', 'reason' => 'Synthetic review', 'profile' => ['kind' => 'narrow_vpp',
-                'entity_type' => 'association', 'main_activity_nonbusiness' => true, 'legal_basis' => 'zdp_17a', 'evidence' => 'Synthetic statutes']], $this->actor);
+        $previous = $this->previousPeriod();
         $invoice = $this->purchase();
         [$current, $grant] = [$this->period, $this->grant];
         [$this->period, $this->grant] = [$previous, $this->post('602', '500.00', '2025-06-01')];
@@ -504,38 +502,87 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $this->assertOutcome(null, $this->confirm([$restored => 3000, $second => 4000], $pool));
     }
 
-    /** Řádek faktury rozdělený společnou alokací strop ostatních řádků nezvyšuje, jeho částku nesou cíle alokace. */
-    public function testAllocatedRowDoesNotRaiseCeiling(): void
-    {
-        $invoice = $this->purchase();
-        [$cost, $shared] = $this->postLines([['518', '100.00'], ['518', '50.00']], source: $invoice);
-        $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
-        $foreign = $this->post('518', '100.00');
-        $this->allocate($shared, '2025-09-01');
-
-        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$cost => 7001], [[$cost, $credit, $foreign]]));
-        $this->assertOutcome(null, $this->confirm([$cost => 7000], [[$cost, $credit, $foreign]]));
-    }
-
-    /** Dobropis rozdělený společnou alokací v podkladech není: hláška radí zrušit alokaci, ne přidat ho do fondu. */
-    public function testAllocatedCreditNoteAsksToCancelAllocation(): void
+    /** Strop faktury platí i pro cíle společné alokace jejího řádku: 100 rozděleno 60/40, dobropis 30, cizí náklad 100. */
+    public function testCeilingCoversAllocatedInvoice(): void
     {
         $invoice = $this->purchase();
         $cost = $this->post('518', '100.00', source: $invoice);
         $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
-        $this->allocate($credit, '2025-09-01');
+        [$main, $economic] = $this->allocate($cost, '2025-09-01');
+        $foreign = $this->post('518', '100.00');
+        $pool = [[$main, $economic, $credit, $foreign]];
 
-        // Záporné cíle alokace musí být ve fondu, jinak posouzení skončí už na vrácení nákladu mimo fond.
-        $targets = array_map('intval', $this->pdo->query("SELECT l.id FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id=l.account_id
-            JOIN joint_allocation_batches b ON b.supplier_id=l.supplier_id AND b.journal_entry_id=l.entry_id
-            WHERE l.supplier_id={$this->supplier} AND a.account_code='518' AND l.amount IN (18.00, 12.00)")->fetchAll(PDO::FETCH_COLUMN));
-        self::assertCount(2, $targets);
+        $over = $this->confirm([$main => 6000, $economic => 4000], $pool);
+        $this->assertOutcome(self::OVERCOVERED, $over);
+        self::assertStringContainsString('Na fakturu nebo zápis tohoto nákladu', $over[1]['error']['message']);
+        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$main => 6000, $economic => 1001], $pool));
+        $this->assertOutcome(self::NOT_POOLED, $this->confirm([$main => 1000], [[$foreign, $credit]]));
+        $this->assertOutcome(null, $this->confirm([$main => 6000, $economic => 1000], $pool));
+    }
+
+    /** Rozdělená faktura i dobropis v různých fondech: ke každému cíli patří dobropis téže buňky, strop platí na celou fakturu. */
+    public function testAllocatedInvoiceAndCreditNoteInSeparatePools(): void
+    {
+        $invoice = $this->purchase();
+        $cost = $this->post('518', '100.00', source: $invoice);
+        $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
+        [$main, $economic] = $this->allocate($cost, '2025-09-01');
+        [$mainCredit, $economicCredit] = $this->allocate($credit, '2025-09-01');
+        $foreign = $this->post('518', '100.00');
+        $other = $this->post('518', '100.00');
+
+        $this->assertOutcome(null, $this->confirm([$main => 4200, $economic => 2800], [[$main, $mainCredit], [$economic, $economicCredit]]));
+        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$main => 6000, $economic => 1001],
+            [[$main, $mainCredit, $foreign], [$economic, $economicCredit, $other]]));
+        $swapped = $this->confirm([$main => 1000], [[$main, $economicCredit], [$economic, $mainCredit]]);
+        $this->assertOutcome(self::NOT_POOLED, $swapped);
+        self::assertSame(['line:' . $mainCredit], $swapped[1]['error']['missing_source_ids']);
+    }
+
+    /** Dobropis rozdělený společnou alokací snižuje i nerozdělenou fakturu, do fondu patří všechny jeho cíle. */
+    public function testAllocatedCreditNoteOfUnsplitInvoice(): void
+    {
+        $invoice = $this->purchase();
+        $cost = $this->post('518', '100.00', source: $invoice);
+        [$first, $second] = $this->allocate($this->post('518', '-30.00', source: $this->purchase($invoice)), '2025-09-01');
         $foreign = $this->post('518', '100.00');
 
-        $outcome = $this->confirm([$cost => 1000], [[$cost], [$foreign, ...$targets]]);
-        $this->assertOutcome(self::NOT_POOLED, $outcome);
-        self::assertStringContainsString('společnou alokaci opravy zrušte', $outcome[1]['error']['message']);
-        self::assertSame(['line:' . $credit], $outcome[1]['error']['missing_source_ids']);
+        $this->assertOutcome(self::NOT_POOLED, $this->confirm([$cost => 7000], [[$cost, $first], [$foreign, $second]]));
+        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$cost => 7001], [[$cost, $first, $second, $foreign]]));
+        $this->assertOutcome(null, $this->confirm([$cost => 7000], [[$cost, $first, $second, $foreign]]));
+    }
+
+    /** Faktura s rozděleným i nerozděleným řádkem má jeden strop: 100 + 50 − 30 = 120. */
+    public function testPartlyAllocatedInvoiceSharesCeiling(): void
+    {
+        $this->grant = $this->post('602', '500.00');
+        $invoice = $this->purchase();
+        [$cost, $shared] = $this->postLines([['518', '100.00'], ['518', '50.00']], source: $invoice);
+        $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
+        $foreign = $this->post('518', '100.00');
+        [$main, $economic] = $this->allocate($shared, '2025-09-01');
+        $pool = [[$cost, $credit, $main, $economic, $foreign]];
+
+        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$cost => 10000, $main => 2001], $pool));
+        $this->assertOutcome(null, $this->confirm([$cost => 10000, $main => 2000], $pool));
+    }
+
+    /** Čerpání na loňský zápis stornovaný letos strop nového zápisu nesnižuje, vypořádá ho přiznání roku storna. */
+    public function testFundingOfReversedEarlierEntryDoesNotLowerCeiling(): void
+    {
+        $invoice = $this->purchase();
+        [$current, $grant] = [$this->period, $this->grant];
+        [$this->period, $this->grant] = [$this->previousPeriod(), $this->post('602', '500.00', '2025-06-01')];
+        $first = $this->post('518', '100.00', '2025-06-01');
+        $this->adopt($invoice, $first);
+        $this->assertOutcome(null, $this->confirm([$first => 10000]));
+        [$this->period, $this->grant] = [$current, $grant];
+        $storno = $this->reverse($first, '2025-09-01');
+        $second = $this->post('518', '80.00');
+        $this->adopt($invoice, $second);
+        $foreign = $this->post('518', '100.00');
+
+        $this->assertOutcome(null, $this->confirm([$second => 8000], [[$second, $storno, $foreign]]));
     }
 
     /** Dobropis přeúčtovaný dvojicí z výnosu na náklad se pozná podle nové dvojice a do fondu ho dát jde. */
@@ -737,6 +784,16 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         return $this->stornoLine($storno, $regime);
     }
 
+    /** Předchozí hospodářský rok s potvrzeným právním profilem, aby v něm šlo posouzení potvrdit. */
+    private function previousPeriod(): int
+    {
+        $previous = $this->property('container')->get(AccountingPeriodRepository::class)->create($this->supplier, 2025, '2024-07-01', '2025-06-30');
+        (new NonprofitLegalProfileService($this->property('db')))->confirm($this->supplier, $previous, ['expected_revision' => 0,
+            'idempotency_key' => 'legal-previous', 'reason' => 'Synthetic review', 'profile' => ['kind' => 'narrow_vpp',
+                'entity_type' => 'association', 'main_activity_nonbusiness' => true, 'legal_basis' => 'zdp_17a', 'evidence' => 'Synthetic statutes']], $this->actor);
+        return $previous;
+    }
+
     /** Členění nové dvojici opravného zápisu, jako ho při přeúčtování přenese aplikace (JournalPairCorrectionService). */
     private function copyDimensions(int $from, int $entry): void
     {
@@ -753,19 +810,24 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
             ->execute([$this->supplier, $invoice, $this->entryOf($line)]);
     }
 
-    /** Rozdělení řádku společnou alokací na hlavní a hospodářskou činnost. */
-    private function allocate(int $line, string $date): void
+    /** Rozdělení řádku společnou alokací na hlavní (3/5) a hospodářskou (2/5) činnost. @return array{0:int,1:int} cílové řádky */
+    private function allocate(int $line, string $date): array
     {
         $db = $this->property('db');
         $catalog = $this->property('catalog');
         $cell = fn (string $activity, string $weight): array => ['activity' => $catalog['activity']['values'][$activity],
             'activity_kind' => $this->property('kind'), 'tax_regime' => $catalog['tax_regime']['values']['subject'], 'weight' => $weight];
-        $key = (new JointAllocationKeyRepository($db))->create($this->supplier, 'SYN', 'Synthetic key', ['valid_from' => '2025-01-01', 'valid_to' => '2028-01-01',
+        $this->allocationKey ??= (new JointAllocationKeyRepository($db))->create($this->supplier, 'SYN', 'Synthetic key', ['valid_from' => '2025-01-01', 'valid_to' => '2028-01-01',
             'basis' => 'fixed', 'explanation' => 'Synthetic key', 'cells' => [$cell('main', '3'), $cell('economic', '2')]])['id'];
+        $key = $this->allocationKey;
         $preview = (new JointAllocationPreviewService($db))->preview($this->supplier, $key, $date, [$line]);
-        (new JointAllocationService($db, new JointAllocationJournalAdapter($this->property('container')->get(JournalEntryRepository::class))))->apply($this->supplier,
+        $batch = (new JointAllocationService($db, new JointAllocationJournalAdapter($this->property('container')->get(JournalEntryRepository::class))))->apply($this->supplier,
             ['key_version_id' => $key, 'target_date' => $date, 'source_line_ids' => [$line], 'preview_hash' => $preview['preview_hash'],
                 'idempotency_key' => 'allocate-' . $line, 'reason' => 'Synthetic allocation']);
+        $targets = array_filter((new \MyInvoice\Repository\JointAllocationReadRepository($db))->ledgerProjection($this->supplier, (int) $batch['id']), static fn (array $row): bool => $row['role'] === 'target');
+        usort($targets, static fn (array $a, array $b): int => abs((int) $b['amount_cents']) <=> abs((int) $a['amount_cents']));
+        self::assertCount(2, $targets);
+        return array_column($targets, 'line_id');
     }
 
     /** Nákladový řádek opravného zápisu, s `$regime` přeřazený do jiného daňového režimu. */

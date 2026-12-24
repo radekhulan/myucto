@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting\Funding;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\JointAllocationReadRepository;
 use MyInvoice\Repository\JournalEntryDocuments;
+use MyInvoice\Service\Accounting\Allocation\JointAllocationException;
 use MyInvoice\Service\Accounting\JournalLineAmount;
 use MyInvoice\Service\Accounting\PostingException;
 use PDO;
@@ -20,7 +22,8 @@ use PDO;
  * se najde i u převzatých dokladů s více zápisy a u zápisu odpojeného při opravě v uzavřeném období.
  *
  * Skupina = všechny zápisy jedné faktury (včetně dobropisů, storen a nového zaúčtování), u ostatních zápisů původní zápis
- * a jeho storna. Ostatním modulům (SVJ, kapitál, daňová úspora) dál platí {@see NativeCostCoverage::forCost()}.
+ * a jeho storna. Řádky platné společné alokace (kompenzace a cíle) patří do skupiny svého zdrojového řádku: strop faktury tak
+ * platí i pro její rozdělené řádky a rozdělený dobropis ji sníží svými cíli. Ostatním modulům (SVJ, kapitál, daňová úspora) dál platí {@see NativeCostCoverage::forCost()}.
  */
 final class CostCorrections
 {
@@ -62,8 +65,12 @@ final class CostCorrections
     private array $linesOf = [];
     /** @var list<int> */
     private array $requested = [];
-    /** @var array<int,string> řádek, jehož částku převzaly cíle společné alokace => den alokace */
-    private array $allocated = [];
+    /** @var array<int,int> kompenzace nebo cíl platné společné alokace => zdrojový řádek */
+    private array $sourceOf = [];
+    /** @var array<int,array<int,string>> zdrojový řádek => cílový řádek => buňka klíče (činnost, druh, daňový režim) */
+    private array $targets = [];
+    /** @var array<int,true> zápisy platných společných alokací; jejich řádky mají skupinu podle zdroje, ne podle zápisu */
+    private array $allocations = [];
 
     /** @param array{id:int|string,ends_on:string} $period */
     private function __construct(private readonly Connection $db, private readonly int $supplier, private readonly array $period, private readonly bool $lock) {}
@@ -98,6 +105,9 @@ final class CostCorrections
     {
         $line = $this->lines[$lineId] ?? null;
         if ($line === null) return ['blocked' => self::BLOCKED_DOCUMENT, 'reversed' => false, 'required' => [], 'original' => null, 'restored' => false, 'corrected' => false, 'group' => null];
+        // O opravách a dokladu cíle společné alokace rozhoduje její zdrojový řádek.
+        $source = $this->sourceOf[$lineId] ?? $lineId;
+        $line = $this->lines[$source];
         $entry = $this->entries[$line['entry_id']];
         $group = $this->groupOf[$entry['id']];
         $until = $this->period['ends_on'];
@@ -122,7 +132,7 @@ final class CostCorrections
             if ($costs !== []) $costed[$noteId] = true;
             if (!$correction && count($this->chain($id, null, $until)) % 2 === 0) $posted[$noteId] = true;
         }
-        $note = $this->corrected($lineId) === null && isset($this->noteOf[$entry['id']]);
+        $note = $this->corrected($source) === null && isset($this->noteOf[$entry['id']]);
         $kind = $this->kinds[$entry['source_id'] ?? 0] ?? null;
         return [
             'blocked' => match (true) {
@@ -132,9 +142,9 @@ final class CostCorrections
                 default => null,
             },
             'reversed' => count($chain) % 2 === 1,
-            'required' => array_values(array_unique($required)),
-            'original' => $note ? $this->costLines($original) : null,
-            'restored' => $line['cost_cents'] > 0 && $this->corrected($lineId) !== null && $this->inPeriod($this->root($lineId)),
+            'required' => $this->allocatedTo(array_values(array_unique($required)), $lineId, $until),
+            'original' => $note ? $this->allocatedTo($this->costLines($original), $lineId, $until) : null,
+            'restored' => $line['cost_cents'] > 0 && $this->corrected($source) !== null && $this->inPeriod($this->root($source)),
             'corrected' => $corrected,
             'group' => $group,
         ];
@@ -155,19 +165,15 @@ final class CostCorrections
     {
         $net = $direct = 0;
         $earlier = $costs = [];
-        foreach ($this->groups[$group] as $entry) {
-            if (!$this->inPeriod($entry)) continue;
-            foreach ($this->linesOf[$entry] ?? [] as $id) {
-                if ($this->allocated($id)) continue;
-                $line = $this->lines[$id];
-                $cost = self::cost($line);
-                if (!$cost && !NativeCostCoverage::isCoverageAccount($line['account_code'])) continue;
-                if ($cost && $line['cost_cents'] > 0) $costs[] = $id;
-                $root = $this->root($id);
-                if (!$this->inPeriod($root)) $earlier[$root][(int) $cost] = ($earlier[$root][(int) $cost] ?? 0) + $line['cost_cents'];
-                elseif ($cost) $net += $line['cost_cents'];
-                else $direct -= $line['cost_cents'];
-            }
+        foreach ($this->groupLines($group) as $id) {
+            $line = $this->lines[$id];
+            $cost = self::cost($line);
+            if (!$this->current($id) || (!$cost && !NativeCostCoverage::isCoverageAccount($line['account_code']))) continue;
+            if ($cost && $line['cost_cents'] > 0) $costs[] = $id;
+            $root = $this->root($id);
+            if (!$this->inPeriod($root)) $earlier[$root][(int) $cost] = ($earlier[$root][(int) $cost] ?? 0) + $line['cost_cents'];
+            elseif ($cost) $net += $line['cost_cents'];
+            else $direct -= $line['cost_cents'];
         }
         foreach ($earlier as $sums) {
             $net += max(0, $sums[1] ?? 0);
@@ -186,8 +192,8 @@ final class CostCorrections
     public function laterLimits(string $group): array
     {
         $ends = [];
-        foreach ($this->groups[$group] as $id) {
-            $entry = $this->entries[$id];
+        foreach ($this->groupLines($group) as $id) {
+            $entry = $this->entries[$this->lines[$id]['entry_id']];
             if ($entry['entry_date'] > $this->period['ends_on']) $ends[$entry['period_id']] = max($ends[$entry['period_id']] ?? '', $entry['entry_date']);
         }
         sort($ends, SORT_STRING);
@@ -203,8 +209,7 @@ final class CostCorrections
 
     /**
      * Co z faktury nebo zápisu k datu zbývá ze všech let a řádky, které k němu platí. Čerpání na řádek mezitím stornovaný se
-     * nepočítá, uvolní ho storno v roce, ve kterém je zaúčtované. Řádky převzaté společnou alokací se vynechají, jejich
-     * částku nesou cílové řádky.
+     * nepočítá, uvolní ho storno v roce, ve kterém je zaúčtované.
      *
      * @return array{net_cents:int,direct_cents:int,costs:list<int>}
      */
@@ -212,17 +217,14 @@ final class CostCorrections
     {
         $net = $direct = 0;
         $costs = [];
-        foreach ($this->groups[$group] as $entry) {
-            if ($this->entries[$entry]['entry_date'] > $until) continue;
-            foreach ($this->linesOf[$entry] ?? [] as $id) {
-                if ($this->allocatedBy($id, $until)) continue;
-                $line = $this->lines[$id];
-                if (self::cost($line)) {
-                    $net += $line['cost_cents'];
-                    if ($line['cost_cents'] > 0 && count($this->chain($entry, $line['pair_no'], $until)) % 2 === 0) $costs[] = $id;
-                } elseif (NativeCostCoverage::isCoverageAccount($line['account_code'])) {
-                    $direct -= $line['cost_cents'];
-                }
+        foreach ($this->groupLines($group) as $id) {
+            $line = $this->lines[$id];
+            if ($this->entries[$line['entry_id']]['entry_date'] > $until) continue;
+            if (self::cost($line)) {
+                $net += $line['cost_cents'];
+                if ($line['cost_cents'] > 0 && count($this->chain($line['entry_id'], $line['pair_no'], $until)) % 2 === 0) $costs[] = $id;
+            } elseif (NativeCostCoverage::isCoverageAccount($line['account_code'])) {
+                $direct -= $line['cost_cents'];
             }
         }
         return ['net_cents' => max(0, $net), 'direct_cents' => max(0, $direct), 'costs' => $costs];
@@ -232,12 +234,6 @@ final class CostCorrections
     public function current(int $line): bool
     {
         return $this->inPeriod($this->lines[$line]['entry_id']);
-    }
-
-    /** Částku řádku převzaly cíle společné alokace, v podkladech J6 řádek není. */
-    public function allocated(int $line): bool
-    {
-        return $this->allocatedBy($line, $this->period['ends_on']);
     }
 
     /**
@@ -252,7 +248,7 @@ final class CostCorrections
         foreach ($this->requested as $id) {
             if (!isset($this->lines[$id])) continue;
             $out += $this->laterReversal($id);
-            $groups[$this->groupOf[$this->lines[$id]['entry_id']]] = true;
+            $groups[$this->groupOf[$this->lines[$this->sourceOf[$id] ?? $id]['entry_id']]] = true;
         }
         foreach (array_keys($groups) as $group) {
             foreach ($this->costLines(array_filter($this->groups[$group], fn (int $entry): bool => isset($this->noteOf[$entry]))) as $id) {
@@ -349,9 +345,36 @@ final class CostCorrections
         self::reject();
     }
 
-    private function allocatedBy(int $line, string $until): bool
+    /** Všechny řádky skupiny včetně kompenzací a cílů společných alokací jejích řádků. @return list<int> */
+    private function groupLines(string $group): array
     {
-        return isset($this->allocated[$line]) && $this->allocated[$line] <= $until;
+        $out = [];
+        foreach ($this->groups[$group] as $entry) $out = [...$out, ...$this->linesOf[$entry] ?? []];
+        $own = array_fill_keys($out, true);
+        foreach ($this->sourceOf as $id => $source) if (isset($own[$source], $this->lines[$id])) $out[] = $id;
+        return $out;
+    }
+
+    /**
+     * Řádky opravy (nebo opravené faktury), jak vstupují do podkladů J6: místo řádku převzatého společnou alokací jeho cíle.
+     * Je-li alokací rozdělený i sám náklad, stačí mu cíle téže buňky klíče; nemá-li je oprava, patří k němu všechny.
+     *
+     * @param list<int> $lines @return list<int>
+     */
+    private function allocatedTo(array $lines, int $cost, string $until): array
+    {
+        $cell = $this->targets[$this->sourceOf[$cost] ?? 0][$cost] ?? null;
+        $out = [];
+        foreach ($lines as $id) {
+            $targets = array_filter($this->targets[$id] ?? [], fn (int $target): bool => $this->entries[$this->lines[$target]['entry_id']]['entry_date'] <= $until, ARRAY_FILTER_USE_KEY);
+            if ($targets === []) {
+                $out[] = $id;
+                continue;
+            }
+            $same = $cell === null ? [] : array_keys($targets, $cell, true);
+            $out = [...$out, ...($same === [] ? array_keys($targets) : $same)];
+        }
+        return array_values(array_unique($out));
     }
 
     /** Řádek k datu platí: není zrušený ani sám není opravou. */
@@ -369,6 +392,7 @@ final class CostCorrections
             foreach ($this->column('SELECT entry_id FROM journal_entry_lines FORCE INDEX (PRIMARY) WHERE supplier_id=? AND id IN (' . self::marks($chunk) . ')', $chunk) as $id) $start[(int) $id] = true;
         }
         if ($start === []) return;
+        $start += array_fill_keys($this->allocationSources(array_keys($start), $lineIds), true);
         $this->follow(array_keys($start));
         $this->own(array_keys($this->entries));
         $documents = $this->documents();
@@ -376,9 +400,9 @@ final class CostCorrections
             $this->follow($this->documentEntries($documents));
             $this->own(array_keys($this->entries));
         }
+        $this->loadLines(array_keys($this->entries));
+        $this->loadAllocations();
         $this->assignGroups();
-        $this->loadLines();
-        $this->loadAllocated();
     }
 
     /** Načte zápisy se všemi jejich storny a opravami oběma směry. @param list<int> $ids */
@@ -476,7 +500,7 @@ final class CostCorrections
 
     private function assignGroups(): void
     {
-        foreach ($this->entries as $id => $entry) {
+        foreach (array_diff_key($this->entries, $this->allocations) as $id => $entry) {
             $owner = $this->owners[$id] ?? null;
             $document = $owner !== null && $owner['type'] === 'purchase_invoice' ? $owner['id'] : null;
             if ($document !== null && isset($this->roots[$document])) {
@@ -501,9 +525,10 @@ final class CostCorrections
         self::reject();
     }
 
-    private function loadLines(): void
+    /** @param list<int> $entries */
+    private function loadLines(array $entries): void
     {
-        foreach (array_chunk(array_keys($this->entries), self::BATCH) as $chunk) {
+        foreach (array_chunk($entries, self::BATCH) as $chunk) {
             foreach ($this->rows('SELECT l.id,l.entry_id,l.pair_no,l.side,l.amount,l.is_red_storno,a.account_code
                 FROM journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
                 WHERE l.supplier_id=? AND l.entry_id IN (' . self::marks($chunk) . ') ORDER BY l.id', $chunk) as $row) {
@@ -516,15 +541,59 @@ final class CostCorrections
     }
 
     /**
-     * Zdrojové řádky platných společných alokací. Zrušení alokace nárok zdroje maže a jde provést jen
-     * v období alokace ({@see \MyInvoice\Service\Accounting\Allocation\JointAllocationSourceEligibility::assertCancelPeriod()}).
+     * Zápisy zdrojových řádků, ze kterých požadované cíle společných alokací vznikly.
+     *
+     * @param list<int> $entries @param list<int> $lineIds @return list<int>
      */
-    private function loadAllocated(): void
+    private function allocationSources(array $entries, array $lineIds): array
     {
+        $batches = [];
+        foreach (array_chunk($entries, self::BATCH) as $chunk) {
+            $batches = [...$batches, ...$this->column('SELECT b.id FROM joint_allocation_batches b
+                LEFT JOIN joint_allocation_cancellations c ON c.supplier_id=b.supplier_id AND c.batch_id=b.id AND c.reversal_entry_id IS NOT NULL
+                WHERE b.supplier_id=? AND b.journal_entry_id IN (' . self::marks($chunk) . ') AND c.id IS NULL', $chunk)];
+        }
+        $this->project($batches);
+        $sources = array_values(array_unique(array_intersect_key($this->sourceOf, array_flip($lineIds))));
+        $out = [];
+        foreach (array_chunk($sources, self::BATCH) as $chunk) {
+            $out = [...$out, ...$this->column('SELECT DISTINCT entry_id FROM journal_entry_lines FORCE INDEX (PRIMARY) WHERE supplier_id=? AND id IN (' . self::marks($chunk) . ')', $chunk)];
+        }
+        return $out;
+    }
+
+    /** Platné společné alokace načtených řádků a jejich zápisy; nárok zdroje se zrušením alokace maže. */
+    private function loadAllocations(): void
+    {
+        $batches = [];
         foreach (array_chunk(array_keys($this->lines), self::BATCH) as $chunk) {
-            foreach ($this->links('SELECT sc.line_id,b.target_date FROM joint_allocation_source_claims sc
+            $batches = [...$batches, ...$this->column('SELECT DISTINCT sc.batch_id FROM joint_allocation_source_claims sc
                 JOIN joint_allocation_batches b ON b.supplier_id=sc.supplier_id AND b.id=sc.batch_id
-                WHERE sc.supplier_id=? AND sc.line_id IN (' . self::marks($chunk) . ') AND b.journal_entry_id IS NOT NULL', $chunk) as $row) $this->allocated[(int) $row['line_id']] = $row['target_date'];
+                WHERE sc.supplier_id=? AND sc.line_id IN (' . self::marks($chunk) . ') AND b.journal_entry_id IS NOT NULL', $chunk)];
+        }
+        $this->project($batches);
+        $missing = array_keys(array_diff_key($this->allocations, $this->entries));
+        if ($missing === []) return;
+        $this->follow($missing);
+        $this->loadLines($missing);
+    }
+
+    /** Vazby kompenzací a cílů na zdrojové řádky z neměnné projekce dávek. @param list<int> $batches */
+    private function project(array $batches): void
+    {
+        $repository = new JointAllocationReadRepository($this->db);
+        foreach (array_chunk(array_values(array_unique($batches)), self::BATCH) as $chunk) {
+            try {
+                $projections = $repository->ledgerProjectionsForBatches($this->supplier, $chunk, $this->lock);
+            } catch (JointAllocationException $e) {
+                throw new PostingException($e->errorCode, $e->getMessage(), $e->httpStatus);
+            }
+            foreach ($projections as $projection) foreach ($projection as $id => $line) {
+                if ($line['role'] === 'source') continue;
+                $this->sourceOf[$id] = (int) $line['source_line_id'];
+                $this->allocations[$line['journal_entry_id']] = true;
+                if ($line['role'] === 'target') $this->targets[(int) $line['source_line_id']][$id] = implode(':', array_column($line['axes'], 'value_id'));
+            }
         }
     }
 
