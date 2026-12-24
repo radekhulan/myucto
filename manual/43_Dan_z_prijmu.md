@@ -813,10 +813,12 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   hrazeným z dotace nebo daru, pokud snížila částku, kterou na něj jde čerpat. Tlačítko **Otevřít daňové posouzení** vede
   k opravě, posouzení pak znovu potvrďte. V uzavřeném období ho nejdřív v uzávěrce znovu otevřete. Schválené období
   a období po lhůtě pro znovuotevření knih otevřít nejde, opravu pak řeší přiznání připravené mimo tento výpočet.
-  Rozhoduje společný výsledek: kontrola opraví všechny prokázané rozpory najednou a zastaví, jen když by základ vyšel vyšší.
+  Rozhoduje společný výsledek: kontrola opraví všechny prokázané rozpory najednou a zastaví, jen když by
+  základ vyšel vyšší. Zastaví i tehdy, když dopad nejde spočítat (například u hrazeného nákladu uznaného jen zčásti).
 - **Opravy nákladů k ověření** (upozornění, jen režim 504) - rozpory, které dohromady základ nesnižují
   (opravte je všechny najednou), oprava zčásti uznaného
-  nákladu nebo odpisu a oprava, u které účetnictví původní náklad neprokazuje. Rezerv, opravných položek, aktivace
+  nákladu nebo odpisu a oprava, u které účetnictví původní náklad neprokazuje. Upozornění se ukáže i tehdy, když kontrolu
+  nejde provést kvůli poškozeným vazbám zápisů nebo dřívějšího posouzení. Rezerv, opravných položek, aktivace
   a změny stavu zásob se kontrola netýká.
 - **Právní forma firmy** (jen DPPO) - bez právní formy přiznání nepozná osobní společnost (ř. 201)
   ani obecně prospěšnou společnost. Tlačítko otevře **Nastavení → Firma**.

@@ -40,6 +40,8 @@ trait NonprofitDppoCorrectionScenario
     private array $taxedGifts = [];
     /** @var array<int,string> titul nákladu, liší-li se od obvyklého */
     private array $titles = [];
+    /** @var array<int,string> cenová kohorta řádků; ostatní řádky jsou v kohortě `other` */
+    private array $cohorts = [];
 
     protected function setUp(): void
     {
@@ -138,15 +140,16 @@ trait NonprofitDppoCorrectionScenario
         self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
         $revision = $body['draft']['revision_no'];
         $id = static fn (int $line): string => 'line:' . $line;
-        $steps = [['activities', [['activity_kind_id' => (string) $this->property('kind'), 'payload' => ['evidence' => 'Synthetic activity']]]],
-            ['decisions', array_map(fn (array $row): array => ['source_id' => $row['id'], 'payload' => match (true) {
+        $steps = [['activities', [['activity_kind_id' => (string) $this->property('kind'), 'payload' => ['evidence' => 'Synthetic activity']
+                + ($this->cohorts === [] ? [] : ['cohorts' => array_fill_keys(['other', ...array_values($this->cohorts)], 'Synthetic price list')])]]],
+            ['decisions', array_map(fn (array $row): array => ['source_id' => $row['id'], 'payload' => ($this->cohorts === [] ? [] : ['cohort' => $this->cohorts[(int) substr($row['id'], 5)] ?? 'other']) + match (true) {
                 $row['kind'] === 'expense' => ['title' => $this->titles[(int) substr($row['id'], 5)] ?? (in_array((int) substr($row['id'], 5), $this->nonbusiness, true) ? 'nonbusiness_cost' : 'cost'), 'evidence' => 'Synthetic cost', 'legal_basis' => 'zdp_24_1',
                     'deductible_cents' => $deductible[(int) substr($row['id'], 5)] ?? $row['amount_cents']],
                 $row['id'] === $id($this->grant) => $this->exemptGift
                     ? ['title' => 'gift', 'evidence' => 'Synthetic gift', 'facts' => ['claim_exemption' => true, 'qualifying_purpose' => true, 'election_evidence' => 'Synthetic election']]
                     : ['title' => 'public_operating_grant', 'evidence' => 'Synthetic grant', 'facts' => ['public_budget' => true]],
                 isset($this->taxedGifts[(int) substr($row['id'], 5)]) => ['title' => 'gift', 'evidence' => 'Synthetic taxed gift', 'facts' => ['claim_exemption' => false,
-                    'income_treatment' => $this->taxedGifts[(int) substr($row['id'], 5)], 'income_attribution_evidence' => 'Synthetic attribution']],
+                    'income_treatment' => $this->taxedGifts[(int) substr($row['id'], 5)], 'income_attribution_evidence' => 'Synthetic attribution'] + ($row['kind'] === 'receipt' ? ['asset_purpose' => false] : [])],
                 in_array((int) substr($row['id'], 5), $this->nonbusiness, true) => ['title' => 'nonbusiness', 'evidence' => 'Synthetic mission activity'],
                 default => ['title' => 'rent', 'evidence' => 'Synthetic lease'],
             }], $this->http('GET', $path . '/source')[1]['rows'])]];

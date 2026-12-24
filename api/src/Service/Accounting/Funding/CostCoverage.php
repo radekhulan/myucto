@@ -50,6 +50,40 @@ final class CostCoverage
         try{$capital=(new \MyInvoice\Service\Nonprofit\Capital\CapitalCapacity($this->db))->costClaims($supplier,$line);}catch(\MyInvoice\Service\Nonprofit\Capital\CapitalException $e){throw new PostingException($e->errorCode,$e->getMessage(),$e->httpStatus);}
         return ['tax_saving'=>(new \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxSavingsLedger($this->db))->costClaims($supplier,$line),'capital'=>$capital,'svj'=>$svj];
     }
+    /**
+     * Krytí nákladů, které výsledek J6 neukazuje (daňová úspora, fond SVJ, přímé krytí v témže zápisu), jen pro čtení: bez
+     * zámků a bez ověření dokladů, jedním dotazem na modul. O nároku na čerpání rozhodují {@see claims()} a
+     * {@see NativeCostCoverage::periodCovered()}.
+     *
+     * @param list<int> $lines
+     * @return array<int,int> řádek nákladu => haléře
+     */
+    public function outsideAssessment(int $supplier,array $lines):array
+    {
+        $out=[];
+        $prefixes=implode(' OR ',array_fill(0,count(NativeCostCoverage::REVENUE_PREFIXES),'a.account_code LIKE ?'));
+        foreach(array_chunk($lines,500) as $chunk){
+            $marks=implode(',',array_fill(0,count($chunk),'?'));
+            foreach([
+                ["SELECT cost_line_id,SUM(IF(operation='use',1,-1)*CAST(amount_cents AS SIGNED)) FROM nonprofit_tax_saving_events
+                    WHERE supplier_id=? AND cost_line_id IN ($marks) AND operation IN ('use','reverse_use') GROUP BY cost_line_id",[]],
+                ["SELECT c.source_id,SUM(c.amount_cents) FROM property_funding_claims c JOIN property_funding_operations o ON o.supplier_id=c.supplier_id AND o.id=c.operation_id
+                    WHERE c.supplier_id=? AND c.source_kind='cost' AND c.source_id IN ($marks) AND c.claim_role='cost' AND o.receipt_json IS NOT NULL
+                        AND NOT EXISTS(SELECT 1 FROM property_funding_operations r WHERE r.supplier_id=o.supplier_id AND r.reversal_of=o.id AND r.receipt_json IS NOT NULL)
+                    GROUP BY c.source_id",[]],
+                ["SELECT l.id,GREATEST(0,SUM(IF(r.side='credit',r.signed_amount,-r.signed_amount)))*100 FROM journal_entry_lines l
+                    JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id AND e.reversed_by IS NULL
+                    JOIN journal_entry_lines r ON r.supplier_id=l.supplier_id AND r.entry_id=l.entry_id
+                    JOIN chart_of_accounts a ON a.supplier_id=r.supplier_id AND a.id=r.account_id AND ($prefixes)
+                    WHERE l.supplier_id=? AND l.id IN ($marks) GROUP BY l.id",array_map(static fn(string $prefix):string=>$prefix.'%',NativeCostCoverage::REVENUE_PREFIXES)],
+            ] as [$sql,$params]){
+                $q=$this->db->pdo()->prepare($sql);
+                $q->execute([...$params,$supplier,...$chunk]);
+                foreach($q->fetchAll(\PDO::FETCH_KEY_PAIR) as $line=>$cents)$out[(int)$line]=($out[(int)$line]??0)+(int)$cents;
+            }
+        }
+        return $out;
+    }
     private function readJ6(callable $read):mixed
     {
         try{return $read();}catch(NonprofitTaxAssessmentException $e){throw new PostingException($e->errorCode,$e->getMessage(),$e->httpStatus);}

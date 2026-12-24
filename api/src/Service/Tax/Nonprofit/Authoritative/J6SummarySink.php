@@ -8,11 +8,18 @@ namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 final class J6SummarySink implements J6CalculationSink
 {
     private ?J6CalculationHeader $header = null;
+    private int $beyond = 0;
+
+    /** @param array<string,int> $addbacks ruční připočtení přiznání: náklad => haléře */
+    public function __construct(private readonly array $addbacks) {}
+
+    /** Co se k souhrnu v přiznání přičítá ({@see J6CorrectedCalculation::beyond()}). */
+    public function beyond(): int { return $this->beyond; }
 
     public function begin(J6CalculationHeader $header): void { $this->header = $header; }
 
     public function appendDecisionPage(array $rows): void {}
-    public function appendResultPage(array $rows): void {}
+    public function appendResultPage(array $rows): void { $this->beyond += J6CorrectedCalculation::beyond($rows, $this->addbacks); }
     public function appendCoveragePage(array $rows): void {}
     public function appendFundingUsagePage(array $rows): void {}
     public function appendFundingReferencePage(array $rows): void {}

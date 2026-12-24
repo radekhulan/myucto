@@ -11,8 +11,8 @@ use MyInvoice\Service\Tax\Nonprofit\J6FundingProjection;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 
 /**
- * Jak by uložené posouzení vyšlo s jiným zadáním uznatelnosti. Počítá ho týž výpočet J6 nad týmiž podklady, roční test
- * činnosti i krácení financováním proto platí beze změny. Nic neukládá.
+ * Jak by uložené posouzení vyšlo s jiným zadáním. Počítá ho týž výpočet J6, roční test činnosti, kohorty i krácení
+ * financováním proto platí beze změny. Nic neukládá.
  */
 final readonly class J6CorrectedCalculation
 {
@@ -25,11 +25,10 @@ final readonly class J6CorrectedCalculation
     ) {}
 
     /**
-     * @param array<string,array<string,mixed>> $changes id řádku => změněná pole rozhodnutí
-     * @param array<string,true> $unlinked náklady, na které se čerpání nepočítá
-     * @return ?int posouzený výsledek v haléřích; null = takové zadání J6 nepřijme
+     * @param array<string,int> $addbacks ruční připočtení přiznání: náklad => haléře
+     * @return ?int výsledek podle {@see total()}; null = takové zadání J6 nepřijme
      */
-    public function assessedResult(int $supplierId, int $assessmentId, array $changes, array $unlinked = []): ?int
+    public function result(int $supplierId, int $assessmentId, J6Correction $correction, array $addbacks): ?int
     {
         $revision = $this->legacy->find($supplierId, $assessmentId);
         if (J6FundingProjection::isPaged($revision)) {
@@ -39,10 +38,46 @@ final readonly class J6CorrectedCalculation
             $sources = new LegacyArrayJ6SourceProvider($revision['snapshot']);
             $decisions = new LegacyArrayJ6DecisionProvider($revision['assessment'], $sources->context()->supplierId, $sources->context()->periodId, $sources->inputHash());
         }
+        $corrected = new J6CorrectedSourceProvider($sources, $correction);
+        $sink = new J6SummarySink($addbacks);
         try {
-            return $this->calculator->calculate($sources, new J6CorrectedDecisionProvider($decisions, $changes, $unlinked), new J6SummarySink())->summary['assessed_result_cents'];
+            $summary = $this->calculator->calculate($corrected, new J6CorrectedDecisionProvider($decisions, $corrected, $correction), $sink)->summary;
         } catch (NonprofitTaxAssessmentException) {
             return null;
         }
+
+        return $summary['assessed_result_cents'] + $sink->beyond();
+    }
+
+    /**
+     * Posouzený výsledek s tím, co se k němu v přiznání podle řádků J6 přičítá ({@see beyond()}).
+     *
+     * @param array<string,mixed> $result výsledek J6
+     * @param array<string,int> $addbacks
+     */
+    public static function total(array $result, array $addbacks): int
+    {
+        return $result['assessed_result_cents'] + self::beyond($result['rows'], $addbacks);
+    }
+
+    /**
+     * Neosvobozené dary přijaté na fond (ř. 30, {@see \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoClassificationBridge::build()})
+     * a ruční připočtení, nejvýš do uznatelné části nákladu (ř. 40).
+     *
+     * @param iterable<array<string,mixed>> $rows
+     * @param array<string,int> $addbacks
+     */
+    public static function beyond(iterable $rows, array $addbacks): int
+    {
+        $total = 0;
+        foreach ($rows as $row) {
+            if ($row['kind'] === 'receipt') {
+                if ($row['classification']['method'] === 'unbooked_addition' && ($row['prior_period_reversal'] ?? false) !== true) $total += $row['amount_cents'];
+            } elseif (isset($addbacks[$row['id']])) {
+                $total += min($addbacks[$row['id']], max(0, $row['deductible_cents']));
+            }
+        }
+
+        return $total;
     }
 }

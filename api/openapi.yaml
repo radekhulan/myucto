@@ -37175,7 +37175,8 @@ paths:
         3 nebo 5 období včetně postupu opravy. U DPPO 504 je blokující i invalid_inputs: value.issues vyjmenuje uložené
         vstupy, které zneplatnila pozdější změna jinde, s částkou a limitem nebo důvodem. Blokující je u DPPO 504
         i cost_corrections: oprava nákladu má v daňovém posouzení jiné zacházení než původní náklad a základ daně
-        kvůli tomu vychází nižší, nebo to nejde vyloučit. Kontrola cost_corrections_review je upozornění na opravy k ověření.
+        kvůli tomu vychází nižší, nebo to nejde vyloučit. Kontrola cost_corrections_review je upozornění na opravy k ověření;
+        value.reason=check_failed znamená, že kontrolu nešlo provést.
         U obou value.issues říká, co opravit, a value.items vyjmenuje opravy (reason, line_id, document, date, account_code, amount).
       responses:
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
