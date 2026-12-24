@@ -897,6 +897,25 @@ describe('obrazovka na akci vždy odpoví', () => {
     api.changeAcceptance.mockRejectedValue(conflict); await click('nonprofitDppo.acceptance.accept')
     expectError('filing', 'Synthetic conflict')
   })
+  it('akceptace, která se po výpadku neuložila, to řekne v kartě Přiznání', async () => {
+    await open(); await check(ready()); await click('nonprofitDppo.acceptance.accept', bar()); await fillAcceptance()
+    api.changeAcceptance.mockRejectedValue({ response: { status: 503 } }); await click('nonprofitDppo.acceptance.accept')
+    expectError('filing', 'nonprofitDppo.error')
+    expect(w.find('[data-test=acceptance-form]').exists()).toBe(true)
+  })
+  it('odmítnuté odvolání akceptace je vidět v kartě Přiznání', async () => {
+    api.acceptance.mockResolvedValue(acceptance({ accepted: true })); await open(); await click('nonprofitDppo.acceptance.revoke')
+    await w.get('[data-field=acceptance-reason]').setValue('Synthetic'); await w.get('[data-field=acceptance-confirmed]').setValue(true)
+    api.changeAcceptance.mockRejectedValue({ response: { status: 422, data: { error: { message: 'Synthetic refusal' } } } }); await click('nonprofitDppo.acceptance.revoke')
+    expectError('filing', 'Synthetic refusal')
+  })
+  it('uložená akceptace nevezme klávesnici, když uživatel píše v jiném panelu', async () => {
+    await open(); await check(ready()); await click('nonprofitDppo.acceptance.accept', bar()); await fillAcceptance()
+    api.changeAcceptance.mockResolvedValue(acceptance({ accepted: true })); here = false; (document.activeElement as HTMLElement).blur()
+    await click('nonprofitDppo.acceptance.accept')
+    expect(scrolled).toHaveBeenLastCalledWith(card('filing').element)
+    expect(document.activeElement).toBe(document.body)
+  })
   it('neodstraněný neplatný vstup je vidět v kartě Snížení', async () => {
     api.native.mockResolvedValue(nativeState({ preliminary: true, invalid_inputs: [{ kind: 'loss_carryforward', id: '', code: 'loss_allocation_insufficient', message: 'Synthetic', amount: 5, limit: null, value: 5, removal: { loss_carryforward: 0 } }] }))
     await open(); await check(ready()); api.saveInputs.mockRejectedValue(conflict)
