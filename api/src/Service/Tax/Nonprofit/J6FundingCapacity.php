@@ -28,12 +28,12 @@ final class J6FundingCapacity
         $guard=new DimensionPeriodGuard($this->db);
         return $guard->transaction(function()use($guard,$supplier,$line,$excludePeriod):array{
             $guard->lockPeriods($supplier);
-            $claims=[];
+            $claims=$memo=[];
             foreach($this->assessments->effectiveOtherPeriods($supplier,$excludePeriod??0,true)as$row){
                 if($row['status']!=='confirmed')continue;
                 $links=$this->funding->links($row,[],['line:'.$line]);
                 if($links===[])continue;
-                $this->assertCurrentRevision($supplier,$row);
+                $this->assertCurrentRevision($supplier,$row,$memo);
                 $total='0';
                 foreach($links as$link){
                     if(!is_int($link['amount_cents']??null)||$link['amount_cents']<=0)self::changed();
@@ -52,12 +52,12 @@ final class J6FundingCapacity
         $guard=new DimensionPeriodGuard($this->db);
         return $guard->transaction(function()use($guard,$supplier,$line,$excludePeriod):?array{
             $guard->lockPeriods($supplier);
-            $found=null;
+            $found=null;$memo=[];
             foreach($this->assessments->effectiveOtherPeriods($supplier,$excludePeriod??0,true)as$row){
                 if($row['status']!=='confirmed')continue;
                 $pools=$this->funding->costPools($row,['line:'.$line]);
                 if($pools===[])continue;
-                $this->assertCurrentRevision($supplier,$row);
+                $this->assertCurrentRevision($supplier,$row,$memo);
                 if($found!==null||count($pools)!==1)self::changed();
                 $pool=reset($pools);
                 $rows=$this->funding->rows($row,$pool['members']);
@@ -77,10 +77,10 @@ final class J6FundingCapacity
     }
 
     /** Potvrzená revize jiného období musí odpovídat dnešním podkladům, jinak se z ní krytí nečte. */
-    private function assertCurrentRevision(int $supplier,array $row):void
+    private function assertCurrentRevision(int $supplier,array $row,array &$memo):void
     {
         if(J6FundingProjection::isPaged($row)){
-            if(!$this->funding->pagedCurrent($row,true))self::changed();
+            if(!$this->funding->pagedCurrent($row,true,$memo))self::changed();
             return;
         }
         $this->assertCurrentReceipt($supplier,$row);

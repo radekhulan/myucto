@@ -6,18 +6,21 @@ namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\NonprofitTaxPagedAssessmentRepository;
-use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules;
 use PDO;
 
 final readonly class J6CurrentFundingEvidenceProvider implements J6FundingEvidenceProvider
 {
+    /** Aktuálnost let ověřená pro jeden výpočet: odkazy i historie čtou tytéž roky, podklady se ověří jednou. */
+    private \WeakMap $states;
+
     public function __construct(
         private Connection $db,
         private NonprofitTaxPagedAssessmentRepository $assessments,
         private J6HistoricProviderFactory $historic,
-        private J6CurrentSourceFingerprinter $fingerprinter,
-        private J6RevisionRules $revisionRules,
-    ) {}
+        private J6RevisionCurrency $currency,
+    ) {
+        $this->states = new \WeakMap();
+    }
 
     public function fundingReferencePages(J6ReadContext $context, int $limit = 500): iterable
     {
@@ -73,16 +76,16 @@ final readonly class J6CurrentFundingEvidenceProvider implements J6FundingEviden
         $stmt->execute([$context->supplierId, $context->periodId]);
         $startsOn = $stmt->fetchColumn();
         if (!is_string($startsOn)) throw new \OutOfBoundsException('J6 funding period was not found.');
+        $memo = $this->states[$context] ?? [];
         $after = 0;
         do {
             $rows = $this->assessments->effectiveBeforePage($context->supplierId, $context->periodId, $startsOn, $after, 100, true);
             foreach ($rows as $assessment) {
                 $after = $assessment['period_id'];
                 if ($assessment['status'] !== 'confirmed') continue;
-                $receipt = $assessment['graph_receipt'];
-                if (!$receipt instanceof J6AssessmentGraphReceipt) $this->assessments->binding($assessment);
-                $current = hash_equals($receipt->snapshotInputHash, $this->fingerprinter->fingerprint($context->supplierId,
-                    $assessment['period_id'], true, rules: $this->revisionRules->forRevision($assessment, true))->inputHash);
+                if (!$assessment['graph_receipt'] instanceof J6AssessmentGraphReceipt) $this->assessments->binding($assessment);
+                $current = $this->currency->proven($assessment, true, $memo);
+                $this->states[$context] = $memo;
                 yield [$assessment, $current];
             }
         } while (count($rows) === 100);

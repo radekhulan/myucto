@@ -99,16 +99,6 @@ final readonly class J6CurrentProviderFactory
     }
 
     /**
-     * Otisk dnešních podkladů období podle pravidel, se kterými vznikla revize (potvrzená revize se ověřuje
-     * ve své verzi čtečky, jinak platí nejnovější pravidla).
-     */
-    public function revisionFingerprint(array $revision, bool $currentRead = false, ?callable $onPage = null): J6CurrentSourceFingerprint
-    {
-        return $this->fingerprint((int) $revision['supplier_id'], (int) $revision['period_id'], $currentRead, $onPage,
-            $this->rules($revision, $currentRead));
-    }
-
-    /**
      * @param (callable(array $rows, array $findings): void)|null $onPage odběratel obsahu stránek
      *        (obsahový otisk podkladů odložené daně), aby se podklady nečetly dvakrát
      */

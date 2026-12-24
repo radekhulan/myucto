@@ -278,7 +278,8 @@ const nonprofitTaxFindings = computed<string[]>(() => {
   const texts = findings.map(f => (f && typeof f === 'object' ? nonprofitTaxFinding(f as NonprofitTaxFinding) : null)).filter((c): c is string => c !== null)
   return [...new Set(texts)]
 })
-interface NonprofitTaxFinding { code?: unknown; asserted?: unknown; expected?: unknown; message?: unknown }
+interface NonprofitTaxPriorYear { starts_on: string; ends_on: string; entry_ids: number[]; source_count: number }
+interface NonprofitTaxFinding { code?: unknown; asserted?: unknown; expected?: unknown; message?: unknown; prior_years?: unknown }
 /** Text zjištění; u konfliktu postavení řekne, které postavení s kterým nesouhlasí, u nedoložitelného profilu proč. */
 function nonprofitTaxFinding(f: NonprofitTaxFinding): string | null {
   if (typeof f.code !== 'string') return null
@@ -286,9 +287,18 @@ function nonprofitTaxFinding(f: NonprofitTaxFinding): string | null {
   if (f.code === 'assessment_legal_profile_conflict' && typeof f.expected === 'string') {
     return base + ' (' + t('checks.nonprofit_tax_findings.posture', { asserted: postureLabel(f.asserted), expected: postureLabel(f.expected) }) + ')'
   }
+  if (f.code === 'assessment_prior_year_stale' && Array.isArray(f.prior_years)) {
+    return base + ': ' + (f.prior_years as NonprofitTaxPriorYear[]).map(priorYearLabel).join('; ')
+  }
   // Hláška serveru (česky) jen tam, kde kód nemá překlad (stejně jako u ostatních zjištění).
   if (f.code === 'legal_profile_unavailable' && !te('checks.nonprofit_tax_findings.' + f.code) && typeof f.message === 'string' && f.message !== '') return f.message
   return base
+}
+/** Dřívější rok, ze kterého posouzení čerpá, a účetní zápisy zdroje. */
+function priorYearLabel(year: NonprofitTaxPriorYear): string {
+  const period = fmtDate(year.starts_on) + '–' + fmtDate(year.ends_on)
+  if (year.entry_ids.length === 0) return period
+  return period + ' (' + year.entry_ids.map(id => '#' + id).join(', ') + (year.source_count > year.entry_ids.length ? ', …' : '') + ')'
 }
 // Popisky postavení jsou v `checks` (stránka uzávěrky jmenný prostor nonprofitTaxJ6 nenačítá).
 function postureLabel(kind: unknown): string {

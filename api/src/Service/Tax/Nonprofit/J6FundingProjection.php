@@ -7,10 +7,10 @@ namespace MyInvoice\Service\Tax\Nonprofit;
 use MyInvoice\Repository\NonprofitTaxAssessmentRepository;
 use MyInvoice\Repository\NonprofitTaxPagedAssessmentRepository;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentGraphReceipt;
-use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HistoricProviderFactory;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HistoricProviderSet;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReadMode;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6RevisionCurrency;
 
 /**
  * Jediná čtecí cesta k financování zaznamenanému v jedné revizi posouzení J6.
@@ -31,7 +31,7 @@ final readonly class J6FundingProjection
         private NonprofitTaxAssessmentRepository $legacy,
         private NonprofitTaxPagedAssessmentRepository $paged,
         private J6HistoricProviderFactory $historic,
-        private J6CurrentProviderFactory $current,
+        private J6RevisionCurrency $currency,
     ) {}
 
     /** Revize se čte ze stránkovaného grafu (řádek stránkovaného repozitáře nebo revize bez legacy JSON). */
@@ -78,14 +78,15 @@ final readonly class J6FundingProjection
         return is_string($profile) ? $profile : null;
     }
 
-    /** Stránkovaná revize je potvrzená a odpovídá dnešním účetním podkladům období. */
-    public function pagedCurrent(array $revision, bool $lock): bool
+    /**
+     * Stránkovaná revize je potvrzená a odpovídá dnešním účetním podkladům období i dřívějších let, ze kterých čerpá
+     * ({@see J6RevisionCurrency}). `$memo` sdílí volající, který ověřuje víc revizí najednou.
+     */
+    public function pagedCurrent(array $revision, bool $lock, array &$memo = []): bool
     {
         $row = $this->pagedRow($revision);
-        $graph = $row['graph_receipt'];
-        if ($row['status'] !== 'confirmed' || $graph->ruleset !== NonprofitTaxRules::VERSION) return false;
-        $fingerprint = $this->current->revisionFingerprint($row, $lock);
-        return $fingerprint->findingCount === 0 && hash_equals($fingerprint->inputHash, $graph->snapshotInputHash);
+        return $row['status'] === 'confirmed' && $row['graph_receipt']->ruleset === NonprofitTaxRules::VERSION
+            && $this->currency->current($row, $lock, $memo);
     }
 
     /**

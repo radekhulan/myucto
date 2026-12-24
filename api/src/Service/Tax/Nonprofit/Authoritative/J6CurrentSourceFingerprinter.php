@@ -46,4 +46,16 @@ final readonly class J6CurrentSourceFingerprinter
         $inputHash = $this->hasher->contentInput($header, $this->hasher->header($header), $this->hasher->finishContent($content), $rows, $findings);
         return new J6CurrentSourceFingerprint($header, $inputHash, $rootHash, $rows, $findings, $ordinal);
     }
+
+    /**
+     * Dokládá otisk uložený při potvrzení tytéž podklady? Revize potvrzená před obsahovým otiskem nese původní otisk
+     * nad kořenem stránek ({@see NonprofitTaxSnapshotHasher::input()}); jeho shoda dokládá nezměněné podklady přísněji,
+     * proto rok přijetí zůstává zdrojem čerpání dalších let bez nového potvrzení.
+     */
+    public function proves(J6CurrentSourceFingerprint $current, string $storedHash): bool
+    {
+        return hash_equals($current->inputHash, $storedHash)
+            || hash_equals($this->hasher->input($current->header, $this->hasher->header($current->header), $current->rootHash,
+                $current->rowCount, $current->findingCount, $current->chunkCount), $storedHash);
+    }
 }

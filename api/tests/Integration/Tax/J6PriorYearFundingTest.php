@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Tax;
 
 use MyInvoice\Bootstrap;
+use MyInvoice\I18n\ErrorCatalog;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\NonprofitTaxAssessmentRepository;
@@ -13,6 +14,7 @@ use MyInvoice\Repository\NonprofitTaxPagedAssessmentRepository;
 use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\Nonprofit\Funding\FundingAssessmentEvidence;
 use MyInvoice\Service\Nonprofit\Funding\FundingService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\DraftJ6DecisionProvider;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\HistoricJ6SourceProvider;
@@ -32,11 +34,14 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ImmutableManifestSink;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReadContext;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReadMode;
 use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
+use MyInvoice\Service\Tax\Nonprofit\J6FundingCapacity;
 use MyInvoice\Service\Tax\Nonprofit\J6FundingProjection;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoAssessmentSource;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentGuard;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotMaterializer;
+use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -135,10 +140,7 @@ final class J6PriorYearFundingTest extends TestCase
         $first = $this->confirm(2024, [$grant]);
         $this->assertRevisionCurrent($first, 2024, 2025, true);
         $cost = $this->cost('2025-06-01', '100.00');
-        $added = null;
-        if ($change === 'cost') $added = $this->cost('2024-07-01', '1.00');
-        else $this->pdo->prepare('UPDATE journal_entry_lines SET amount=amount-10 WHERE supplier_id=? AND entry_id=(SELECT entry_id FROM (
-            SELECT entry_id FROM journal_entry_lines WHERE id=?) line)')->execute([$this->supplier, (int) substr($grant[0], 5)]);
+        $added = $this->change($change, $grant);
         $this->assertRevisionCurrent($first, 2024, 2025, false);
         $this->refusedInPreviewAndConfirmation(self::REVIEW, self::STALE_SOURCE, 2025, [$cost], [[$grant, $cost, 7000]]);
 
@@ -161,17 +163,104 @@ final class J6PriorYearFundingTest extends TestCase
         self::assertNull($this->head($this->periods[2025]));
     }
 
-    /** Revize potvrzená před obsahovým otiskem (#397) je pro čerpání zastaralá stejně jako pro kontrolu uzávěrky. */
-    public function testRevisionWithOriginalPageHashMustBeConfirmedAgain(): void
+    /**
+     * Revize potvrzená před obsahovým otiskem (#397) zůstává beze změny podkladů zdrojem čerpání dalších let a rok, který
+     * z ní čerpá, aktuální. Kontrola uzávěrky jejího vlastního období ji dál hlásí jako zastaralou.
+     */
+    public function testRevisionWithOriginalPageHashStaysDrawableUntilItsYearChanges(): void
     {
         $grant = $this->grant('2024-06-01', '100.00');
-        $this->confirmWithOriginalHash(2024, [$grant]);
-        $codes = array_column($this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2024])['findings'], 'code');
-        self::assertContains('assessment_stale', $codes);
+        $first = $this->confirmWithOriginalHash(2024, [$grant]);
+        self::assertSame(['assessment_stale'], $this->staleness(2024));
+        self::assertSame([[$first, true]], $this->referenceState(2025));
         $cost = $this->cost('2025-06-01', '100.00');
-        $this->refusedInPreviewAndConfirmation(self::REVIEW, self::STALE_SOURCE, 2025, [$cost], [[$grant, $cost, 7000]]);
+        $second = $this->confirm(2025, [$cost], [[$grant, $cost, 7000]]);
+        self::assertSame([[10000, 0, 7000, 3000]], $this->usage($second));
+        $this->assertCurrentEverywhere(2025, $second, $cost);
+
+        $this->cost('2024-07-01', '1.00');
+        $this->assertStalePriorYears(2025, $second, $cost, [[2024, [$grant], 1]]);
+        $later = $this->cost('2026-06-01', '100.00');
+        $this->refusedInPreviewAndConfirmation(self::REVIEW, self::STALE_SOURCE, 2026, [$later], [[$grant, $later, 1000]]);
+    }
+
+    /** Změna roku přijetí dotace po potvrzeném čerpání: rok čerpání přestane být aktuální všude, kde se na to aplikace ptá. */
+    #[DataProvider('sourceChanges')]
+    public function testChangedReceiptYearMakesDrawingYearStale(string $change): void
+    {
+        $grant = $this->grant('2024-06-01', '100.00');
         $this->confirm(2024, [$grant]);
-        self::assertSame([[10000, 0, 7000, 3000]], $this->usage($this->confirm(2025, [$cost], [[$grant, $cost, 7000]])));
+        $cost = $this->cost('2025-06-01', '100.00');
+        $drawing = $this->confirm(2025, [$cost], [[$grant, $cost, 7000]]);
+        $this->assertCurrentEverywhere(2025, $drawing, $cost);
+
+        $added = $this->change($change, $grant);
+        self::assertSame(['assessment_stale'], $this->staleness(2024));
+        $this->assertStalePriorYears(2025, $drawing, $cost, [[2024, [$grant], 1]]);
+
+        // Postup z hlášky musí jít provést: odvolat čerpání, potvrdit rok přijetí a čerpání potvrdit znovu.
+        $this->withdraw(2025, $drawing);
+        $this->confirm(2024, array_values(array_filter([$grant, $added])));
+        $this->assertCurrentEverywhere(2025, $this->confirm(2025, [$cost], [[$grant, $cost, 7000]]), $cost);
+    }
+
+    /** Nerozhoduje, že dřívější rok zdroje má, ale jestli se z něj čerpá: rok 2026 čerpá z roku 2024, z roku 2025 ne. */
+    public function testOnlyYearsDrawnUponDecide(): void
+    {
+        $grant2024 = $this->grant('2024-06-01', '100.00');
+        $this->confirm(2024, [$grant2024]);
+        $grant2025 = $this->grant('2025-06-01', '50.00');
+        $this->confirm(2025, [$grant2025]);
+        $cost = $this->cost('2026-06-01', '100.00');
+        $third = $this->confirm(2026, [$cost], [[$grant2024, $cost, 7000]]);
+
+        $this->cost('2025-07-01', '1.00');
+        self::assertSame(['assessment_stale'], $this->staleness(2025));
+        $this->assertCurrentEverywhere(2026, $third, $cost);
+
+        $this->cost('2024-07-01', '1.00');
+        $this->assertStalePriorYears(2026, $third, $cost, [[2024, [$grant2024], 1]]);
+        self::assertSame(['assessment_stale'], $this->staleness(2025), 'Rok bez čerpání změna roku 2024 nemění.');
+    }
+
+    /** Dřívější čerpání téhož zdroje snížilo zbytek, se kterým pozdější rok počítá. */
+    public function testChangedEarlierDrawingOfSameGrantMakesLaterDrawingStale(): void
+    {
+        $grant = $this->grant('2024-06-01', '100.00');
+        $this->confirm(2024, [$grant]);
+        $cost2025 = $this->cost('2025-06-01', '100.00');
+        $this->confirm(2025, [$cost2025], [[$grant, $cost2025, 7000]]);
+        $cost2026 = $this->cost('2026-06-01', '100.00');
+        $third = $this->confirm(2026, [$cost2026], [[$grant, $cost2026, 3000]]);
+        $this->assertCurrentEverywhere(2026, $third, $cost2026);
+
+        $this->cost('2025-07-01', '1.00');
+        $this->assertStalePriorYears(2026, $third, $cost2026, [[2025, [], 0]]);
+    }
+
+    /** Rok 2026 čerpá z roku 2025, ten z roku 2024: změna roku 2024 se projeví v obou a nález pojmenuje i příčinu. */
+    public function testChangePropagatesThroughChainOfYears(): void
+    {
+        $grant2024 = $this->grant('2024-06-01', '100.00');
+        $this->confirm(2024, [$grant2024]);
+        $grant2025 = $this->grant('2025-05-01', '50.00');
+        $cost2025 = $this->cost('2025-06-01', '100.00');
+        $second = $this->confirm(2025, [$grant2025, $cost2025], [[$grant2024, $cost2025, 7000]]);
+        $cost2026 = $this->cost('2026-06-01', '100.00');
+        $third = $this->confirm(2026, [$cost2026], [[$grant2025, $cost2026, 2000]]);
+        $this->assertCurrentEverywhere(2026, $third, $cost2026);
+
+        $added = $this->cost('2024-07-01', '1.00');
+        $this->assertStalePriorYears(2025, $second, $cost2025, [[2024, [$grant2024], 1]]);
+        $this->assertStalePriorYears(2026, $third, $cost2026, [[2024, [$grant2024], 1], [2025, [$grant2025], 1]]);
+
+        // Nabídka zdrojů se řídí týmž pravidlem: rok 2026 by jinak šel potvrdit a hned by byl neaktuální.
+        $this->withdraw(2026, $third);
+        $this->refusedInPreviewAndConfirmation(self::REVIEW, self::STALE_SOURCE, 2026, [$cost2026], [[$grant2025, $cost2026, 2000]]);
+        $this->withdraw(2025, $second);
+        $this->confirm(2024, [$grant2024, $added]);
+        $this->confirm(2025, [$grant2025, $cost2025], [[$grant2024, $cost2025, 7000]]);
+        $this->assertCurrentEverywhere(2026, $this->confirm(2026, [$cost2026], [[$grant2025, $cost2026, 2000]]), $cost2026);
     }
 
     /** Schválený rozpočet účelového zdroje je společný pro všechny roky čerpání. */
@@ -268,6 +357,70 @@ final class J6PriorYearFundingTest extends TestCase
         $this->withdraw(2025, $drawing);
         $this->confirm(2024, [$grant, $added]);
         self::assertSame([[10000, 0, 7000, 3000]], $this->usage($this->confirm(2025, [$cost], [[$grant, $cost, 7000]])));
+    }
+
+    /** Změna podkladů roku 2024; přidaný náklad vrací, aby ho šlo posoudit. @return array{0:string,1:array}|null */
+    private function change(string $change, array $grant): ?array
+    {
+        if ($change === 'cost') return $this->cost('2024-07-01', '1.00');
+        $this->pdo->prepare('UPDATE journal_entry_lines SET amount=amount-10 WHERE supplier_id=? AND entry_id=?')
+            ->execute([$this->supplier, $this->entryOf($grant)]);
+        return null;
+    }
+
+    private function entryOf(array $row): int
+    {
+        $stmt = $this->pdo->prepare('SELECT entry_id FROM journal_entry_lines WHERE supplier_id=? AND id=?');
+        $stmt->execute([$this->supplier, (int) substr($row[0], 5)]);
+        return (int) $stmt->fetchColumn();
+    }
+
+    /** @return list<string> nálezy aktuálnosti posouzení v kontrole uzávěrky */
+    private function staleness(int $year): array
+    {
+        $codes = array_column($this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[$year], true)['findings'], 'code');
+        return array_values(array_intersect($codes, ['assessment_stale', 'assessment_prior_year_stale', 'assessment_missing', 'assessment_withdrawn']));
+    }
+
+    private function assertCurrentEverywhere(int $year, int $assessment, array $cost): void
+    {
+        self::assertSame([], $this->staleness($year));
+        self::assertSame($assessment, $this->container->get(NonprofitDppoAssessmentSource::class)->currentView($this->supplier, $this->periods[$year])['id']);
+        self::assertTrue($this->fundingReceipt($assessment)['current']);
+        self::assertSame([$assessment], array_column($this->container->get(J6FundingCapacity::class)
+            ->costClaims($this->supplier, (int) substr($cost[0], 5)), 'assessment_id'));
+    }
+
+    /** @param list<array{0:int,1:list<array>,2:int}> $expected rok, zdroje a jejich počet */
+    private function assertStalePriorYears(int $year, int $assessment, array $cost, array $expected): void
+    {
+        self::assertSame(['assessment_prior_year_stale'], $this->staleness($year));
+        $check = $this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[$year], true);
+        self::assertFalse($check['complete']);
+        $finding = array_values(array_filter($check['findings'], static fn (array $row): bool => $row['code'] === 'assessment_prior_year_stale'))[0];
+        self::assertSame(array_map(fn (array $row): array => ['period_id' => $this->periods[$row[0]], 'starts_on' => $row[0] . '-01-01',
+            'ends_on' => $row[0] . '-12-31', 'entry_ids' => array_map($this->entryOf(...), $row[1]), 'source_count' => $row[2]], $expected), $finding['prior_years']);
+        try {
+            $this->container->get(NonprofitDppoAssessmentSource::class)->currentView($this->supplier, $this->periods[$year]);
+            self::fail('DPPO nesmí převzít neaktuální posouzení.');
+        } catch (TaxReturnException $error) {
+            self::assertSame('nonprofit_dppo_j6_receipt_invalid', $error->errorCode);
+            foreach ($expected as $row) {
+                self::assertStringContainsString('01.01.' . $row[0] . '–31.12.' . $row[0], $error->getMessage());
+                foreach ($row[1] as $source) self::assertStringContainsString('#' . $this->entryOf($source), $error->getMessage());
+            }
+            self::assertStringStartsWith('The confirmed J6 assessment draws on a source', ErrorCatalog::lookup($error->getMessage(), 'en'));
+        }
+        self::assertFalse($this->fundingReceipt($assessment)['current']);
+        $this->refused('nonprofit_tax_funding_changed', 'vyžaduje nové posouzení',
+            fn () => $this->container->get(J6FundingCapacity::class)->costClaims($this->supplier, (int) substr($cost[0], 5)));
+    }
+
+    /** Posouzení, jak ho vidí modul účelových zdrojů. */
+    private function fundingReceipt(int $assessment): array
+    {
+        $receipts = array_column($this->container->get(FundingAssessmentEvidence::class)->receipts($this->supplier, true), null, 'id');
+        return $receipts[$assessment] ?? self::fail('Posouzení v modulu účelových zdrojů chybí.');
     }
 
     /** Nabídka zdrojů dalšího roku posoudí aktuálnost revize stejným otiskem jako továrna (uzávěrka, DPPO). */

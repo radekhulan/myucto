@@ -8,7 +8,7 @@ vi.mock('vue-i18n', async (importOriginal) => ({
   useI18n: () => ({ locale: ref('cs-CZ'), t: (key: string, params?: Record<string, unknown>) =>
     key === 'checks.nonprofit_tax_findings.posture' ? `T:${key} ${JSON.stringify(params)}` : `T:${key}`,
     te: (key: string) => ['checks.nonprofit_tax_findings.assessment_legal_profile_conflict', 'checks.nonprofit_tax_findings.legal_profile_unavailable',
-      'checks.nonprofit_tax_findings.postures.narrow_vpp', 'checks.nonprofit_tax_findings.postures.broad_vpp'].includes(key) }),
+      'checks.nonprofit_tax_findings.assessment_prior_year_stale', 'checks.nonprofit_tax_findings.postures.narrow_vpp', 'checks.nonprofit_tax_findings.postures.broad_vpp'].includes(key) }),
 }))
 vi.mock('../../../api/closing', () => ({ closingApi: { checkFindings: vi.fn() } }))
 
@@ -170,6 +170,16 @@ it('ukáže důvody nedokončeného daňového posouzení J6 včetně změny pos
   // uzávěrka řekne, které postavení posouzení s kterým postavením profilu nesouhlasí.
   expect(wrapper.get('[data-test="nonprofit-tax-findings"]').text()).toBe('· T:checks.nonprofit_tax_findings.assessment_legal_profile_conflict'
     + ' (T:checks.nonprofit_tax_findings.posture {"asserted":"T:checks.nonprofit_tax_findings.postures.narrow_vpp","expected":"T:checks.nonprofit_tax_findings.postures.broad_vpp"}), future_code')
+})
+
+it('u změněného dřívějšího roku vypíše roky a zápisy zdroje, ze kterého posouzení čerpá', () => {
+  const value = { applicable: true, complete: false, findings: [{ code: 'assessment_prior_year_stale', prior_years: [
+    { period_id: 1, starts_on: '2024-01-01', ends_on: '2024-12-31', entry_ids: [11, 12], source_count: 3 },
+    { period_id: 2, starts_on: '2025-01-01', ends_on: '2025-12-31', entry_ids: [], source_count: 0 }] }] }
+  const wrapper = mount(CheckFindings, { props: { checkKey: 'nonprofit_tax_assessment', label: 'Tax', value } })
+  const day = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('cs-CZ')
+  expect(wrapper.get('[data-test="nonprofit-tax-findings"]').text()).toBe('· T:checks.nonprofit_tax_findings.assessment_prior_year_stale: '
+    + `${day('2024-01-01')}–${day('2024-12-31')} (#11, #12, …); ${day('2025-01-01')}–${day('2025-12-31')}`)
 })
 
 it('u ručního posouzení bez druhu organizace a nedoložitelného profilu ukáže, proč', () => {

@@ -10,6 +10,7 @@ use MyInvoice\Repository\NonprofitTaxPagedAssessmentRepository;
 use MyInvoice\Repository\NonprofitTaxSourceRepository;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegalProfileMatch;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6RevisionCurrency;
 
 final class NonprofitTaxAssessmentGuard
 {
@@ -22,6 +23,7 @@ final class NonprofitTaxAssessmentGuard
         private readonly NonprofitLegalProfileService $legalProfiles,
         private readonly J6FundingProjection $results,
         private readonly NonprofitTaxPagedAssessmentRepository $paged,
+        private readonly J6RevisionCurrency $currency,
     ) {}
 
     /**
@@ -98,11 +100,15 @@ final class NonprofitTaxAssessmentGuard
             elseif ($latest['status'] !== 'confirmed') $findings[] = ['code' => 'assessment_withdrawn'];
             elseif (!NonprofitDppoAssessmentSource::pagedOnly($latest) || $latest['ruleset'] !== NonprofitTaxRules::VERSION
                 || !hash_equals($latest['input_hash'], $fingerprint->inputHash)) $findings[] = ['code' => 'assessment_stale'];
-            elseif (!isset($context['error'])) {
+            else {
+                $revision = $this->paged->find($supplierId, $latest['id'], $currentRead);
+                // Čerpaný zdroj dřívějšího roku otisk období nezahrnuje, legacy snímek ano (J6RevisionCurrency).
+                $priorYears = $this->currency->stalePriorYears($revision, $currentRead);
+                if ($priorYears !== []) $findings[] = ['code' => 'assessment_prior_year_stale', 'prior_years' => $priorYears];
                 // Postavení potvrzené revize proti aktuálnímu profilu a modulu SVJ (změna postavení po potvrzení J6).
                 // Legacy cestu níže hlídá otisk snímku, který právní profil obsahuje; nedoložitelný profil tam
                 // vyhodí už sestavení snímku (beze změny proti stavu před #451).
-                $conflict = J6LegalProfileMatch::confirmedConflict($this->paged->find($supplierId, $latest['id'], $currentRead)['decision_header'], $context);
+                $conflict = isset($context['error']) ? null : J6LegalProfileMatch::confirmedConflict($revision['decision_header'], $context);
                 if ($conflict !== null) $findings[] = ['code' => 'assessment_legal_profile_conflict'] + $conflict;
             }
             return ['applicable' => true, 'complete' => $findings === [], 'assessment_id' => $latest['id'] ?? null,
