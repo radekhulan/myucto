@@ -1232,6 +1232,10 @@ má jiný účetní rámec nebo leží mimo podporovaná pravidla. Odkaz z jiné
 a jiné období vyberete v poli **Účetní období**. Máte-li na stránce rozepsané údaje, změna období
 i **Obnovit podklady** se nejdřív zeptá, zda je zahodit.
 
+Box **Postup** nad kartami ukazuje celý postup od právního profilu přes daňové posouzení až po DPPO: co je hotové, co udělat
+teď a co stránka zatím neověřila. Tlačítko u kroku vede na jeho kartu nebo na daňové posouzení stejného období. Kroky
+posouzení jsou popsané v [§ 72.13](72_Uzaverka.md#7213-danove-posouzeni-cinnosti-v-ramci-504).
+
 Karty jdou v pořadí, ve kterém přiznání připravujete:
 
 1. **Právní profil poplatníka:** potvrzený profil je sbalený do souhrnu, upravíte ho přes **Změnit profil**. Rekapitulace

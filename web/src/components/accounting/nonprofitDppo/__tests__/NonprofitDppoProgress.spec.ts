@@ -1,0 +1,77 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { defineComponent, h, ref } from 'vue'
+import { beforeEach, expect, it, vi } from 'vitest'
+import type { NonprofitDppoStatus } from '../nonprofitDppoStatus'
+import View from '@/views/NonprofitDppoView.vue'
+
+const mocks = vi.hoisted(() => ({ history: vi.fn(), focusCard: vi.fn(), can: vi.fn() }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: vi.fn() }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('cs'), t: (key: string) => key, te: () => false }) }))
+vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: { history: mocks.history } }))
+vi.mock('@/api/closing', () => ({ closingApi: {} }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 }, csrfToken: 'synthetic', can: mocks.can }) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 22 }) }))
+vi.mock('../NonprofitDppoWorkspace.vue', () => ({ default: defineComponent({ name: 'WorkspaceStub', emits: ['status', 'period'],
+  setup: (_, { slots, expose }) => { expose({ focusCard: mocks.focusCard }); return () => h('div', slots.progress?.()) } }) }))
+
+function status(period: number, extra: Partial<NonprofitDppoStatus> = {}): NonprofitDppoStatus {
+  return { supplier: 22, period: { id: period, status: 'open' } as never, loading: false, profile: { id: 1 } as never, profileError: false,
+    readiness: { checked: false, calculationReady: false, steps: [] }, acceptance: { accepted: false, stale: false, can_change: true } as never, acceptanceError: false,
+    filingReady: false, formPeriodUnsupported: false, ...extra }
+}
+const head = (value: 'confirmed' | null) => ({ head: { assessment_id: value && 4, revision_no: value ? 2 : 0, status: value }, rows: [], after: null })
+async function render(first: NonprofitDppoStatus) {
+  const w = mount(View, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } } })
+  const send = async (value: NonprofitDppoStatus) => { w.getComponent({ name: 'WorkspaceStub' }).vm.$emit('status', value); await flushPromises() }
+  await send(first)
+  return { w, send, state: (key: string) => w.get(`[data-step="${key}"]`).attributes('data-status') }
+}
+beforeEach(() => { vi.resetAllMocks(); mocks.can.mockReturnValue(true) })
+
+it('reads only the head of the history once per period', async () => {
+  mocks.history.mockResolvedValue(head('confirmed'))
+  const { send, state } = await render(status(7))
+  await send(status(7, { filingReady: true, readiness: { checked: true, calculationReady: true, steps: [] } }))
+  expect(mocks.history.mock.calls).toEqual([[22, 7, null, 1]])
+  expect([state('assessment'), state('acceptance'), state('return')]).toEqual(['done', 'todo', 'done'])
+})
+
+it('leads to the assessment of the same period and to the cards of this page', async () => {
+  mocks.history.mockResolvedValue(head(null))
+  const { w, state } = await render(status(7))
+  expect(state('assessment')).toBe('todo')
+  expect(w.find('[data-step="draft"]').exists()).toBe(false)
+  expect(JSON.parse(w.get('[data-step="assessment"] a').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '7' } })
+  await w.get('[data-step="return"] button').trigger('click')
+  expect(mocks.focusCard).toHaveBeenCalledWith('readiness')
+})
+
+it('drops the head of the previous period and hides the box while a period loads', async () => {
+  let release: (value: unknown) => void = () => undefined
+  mocks.history.mockReturnValueOnce(new Promise(resolve => { release = resolve })).mockResolvedValueOnce(head(null))
+  const { w, send, state } = await render(status(7))
+  expect(state('assessment')).toBe('unknown')
+  await send(status(8, { loading: true, profile: null }))
+  expect(w.find('[data-test="nonprofit-tax-progress"]').exists()).toBe(false)
+  await send(status(8))
+  release(head('confirmed'))
+  await flushPromises()
+  expect(state('assessment')).toBe('todo')
+})
+
+it('returns to the assessment when the readiness check finds changed sources, never by the year of the form', async () => {
+  mocks.history.mockResolvedValue(head('confirmed'))
+  const checked = (extra: Partial<NonprofitDppoStatus>) => status(7, { readiness: { checked: true, calculationReady: false,
+    steps: [{ step: 'sources', status: 'failed', code: 'x', message: 'Podklady se změnily.' } as never] }, ...extra })
+  const { w, send, state } = await render(checked({}))
+  expect(state('assessment')).toBe('todo')
+  expect(w.get('[data-step="assessment"]').text()).toContain('Podklady se změnily.')
+  await send(status(7, { formPeriodUnsupported: true }))
+  expect(state('return')).toBe('unavailable')
+})
+
+it('leaves the steps unverified when their data cannot be read', async () => {
+  mocks.history.mockRejectedValue(new Error('offline'))
+  const { state } = await render(status(7, { profile: null, profileError: true, acceptance: null, acceptanceError: true }))
+  expect([state('profile'), state('assessment'), state('acceptance'), state('return')]).toEqual(['unknown', 'unknown', 'unknown', 'unknown'])
+})
