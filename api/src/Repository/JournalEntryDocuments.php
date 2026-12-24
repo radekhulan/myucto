@@ -167,10 +167,36 @@ final class JournalEntryDocuments
      */
     private function detached(int $supplierId, array $entries): array
     {
-        if ($entries === [] || $this->db->pdo()->query("SELECT TABLE_TYPE FROM information_schema.TABLES
-            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'journal_entries'")->fetchColumn() !== 'SYSTEM VERSIONED') return [];
+        if ($entries === [] || !$this->versioned()) return [];
         return self::documents($this->rows($supplierId, $entries, 'e.id AS entry_id, e.source_type AS type, e.source_id AS id', '',
             'AND e.source_id IS NOT NULL ORDER BY e.id, e.row_end', 'FOR SYSTEM_TIME ALL'));
+    }
+
+    /**
+     * Opačný směr k {@see detached()}: zápisy, které k dokladům kdy patřily a dnes na žádný doklad neodkazují. Kterému
+     * dokladu zápis patří, rozhoduje dál {@see owners()} (platí poslední odkaz).
+     *
+     * @param list<int> $documentIds
+     * @return list<int>
+     */
+    public function detachedEntries(int $supplierId, string $type, array $documentIds): array
+    {
+        if ($documentIds === [] || !$this->versioned()) return [];
+        $out = [];
+        foreach (array_chunk($documentIds, 500) as $chunk) {
+            $stmt = $this->db->pdo()->prepare('SELECT DISTINCT h.id FROM journal_entries FOR SYSTEM_TIME ALL h FORCE INDEX (idx_je_supplier_source)
+                   JOIN journal_entries e FORCE INDEX (PRIMARY) ON e.id = h.id AND e.supplier_id = h.supplier_id AND e.source_id IS NULL
+                  WHERE h.supplier_id = ? AND h.source_type = ? AND h.source_id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')');
+            $stmt->execute([$supplierId, $type, ...$chunk]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) $out[(int) $id] = (int) $id;
+        }
+        return array_values($out);
+    }
+
+    private function versioned(): bool
+    {
+        return $this->db->pdo()->query("SELECT TABLE_TYPE FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'journal_entries'")->fetchColumn() === 'SYSTEM VERSIONED';
     }
 
     /**

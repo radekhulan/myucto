@@ -50372,6 +50372,9 @@
     },
     "title": "DPPO neziskové organizace",
     "errorRow": "(Řádek podkladu {id}.)",
+    "fundedCostRow": "Financovaný náklad: {row}.",
+    "missingCorrectionRows": "Řádky opravy mimo fond: {rows}.",
+    "missingCorrectionMore": "Další řádky: {count}.",
     "scope": "Pracovní plocha načítá vždy jen jednu stránku podkladů. Daňové posouzení ukládáte po dávkách a potvrzení se znovu vypočte z aktuálních účetních podkladů.",
     "currentSource": "Aktuální zdrojové podklady",
     "rows": "žádný účetní řádek | 1 účetní řádek | {count} účetní řádky | {count} účetních řádků",
@@ -50498,6 +50501,7 @@
     "previewWarnings": {
       "interest_tax_in_base": "Účet {account}: samostatný řádek úroku nebo sražené daně má konečnou srážku, ale záporné řádky ({count}, celkem {amount}) zůstaly v základu daně. Je-li mezi nimi sražená daň, základ neprávem snižuje: posuďte úrok i daň stejným titulem a stejným způsobem zdanění. Storno jiného výnosu nechte beze změny.",
       "interest_gross_in_base": "Účet {account}: sražená daň (řádky: {count}, celkem {amount}) má konečnou srážku, ale žádný úrok v období ji nemá. Zůstal-li úrok v základu daně, zdanil by se podruhé: posuďte ho stejným titulem a způsobem zdanění jako daň. Storno loňského úroku je v pořádku.",
+      "funding_later_correction": "Účet {account}: financovaný náklad má dobropis nebo storno zaúčtované až po konci tohoto období (řádky: {count}, celkem {amount}). Toto posouzení se jím nemění. Oprava patří do posouzení a přiznání období, ve kterém je zaúčtovaná.",
       "more": "Další takové řádky: {count}. Všechny najdete v podkladech účtu {account}."
     },
     "previewKinds": {

@@ -27,6 +27,8 @@ final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionS
     private int $activityPages = 0;
     private bool $closed = false;
     private readonly J6InterestMismatch $interest;
+    /** @var array<string,true> náklady vazeb financování */
+    private array $fundedCosts = [];
 
     public function __construct(
         private readonly J6PreviewCache $cache,
@@ -67,7 +69,18 @@ final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionS
         }
     }
 
-    public function appendDecisionPage(array $rows): void { $this->append('decision', $rows); }
+    public function appendDecisionPage(array $rows): void
+    {
+        $this->append('decision', $rows);
+        foreach ($rows as $row) if (is_string($row['cost_id'] ?? null)) $this->fundedCosts[$row['cost_id']] = true;
+    }
+
+    /** @return list<string> náklady vazeb financování, pro upozornění náhledu */
+    public function fundedCosts(): array
+    {
+        return array_map(strval(...), array_keys($this->fundedCosts));
+    }
+
     public function appendResultPage(array $rows): void
     {
         $this->append('result', $rows);

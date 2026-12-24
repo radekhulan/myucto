@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import type { J6DecisionSchema } from '@/api/nonprofitTaxJ6Types'
+import cs from '@/i18n/cs.json'
+import en from '@/i18n/en.json'
 import J6AssessmentWorkspace from '../J6AssessmentWorkspace.vue'
 import J6PreviewTables from '../J6PreviewTables.vue'
 import J6DecisionEditor from '../J6DecisionEditor.vue'
@@ -111,6 +113,34 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     expect(text.replace(/\s/g, '')).toContain('-19,00Kč')
     expect(text).toContain('nonprofitTaxJ6.previewWarnings.more {"count":20,"account":"644"}')
     expect(w.find('[data-test=confirm]').exists()).toBe(true)
+  })
+
+  it('warns about a correction of a funded cost posted in a later period and still offers the confirmation', async () => {
+    const receipt = await api.preview()
+    api.preview.mockResolvedValue({ ...receipt, warnings: [{ code: 'funding_later_correction', account_code: '518', count: 1, amount_cents: -3000, rows: [{ source_id: 'line:8', amount_cents: -3000 }] }],
+      lines: { 'line:8': { entry_id: 4, date: '2027-02-01', document_no: 'SYN-8', description: 'Dobropis', partner: null } } })
+    const w = render()
+    await flushPromises()
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    const text = w.get('[data-test=preview-warning]').text()
+    expect(text).toContain('nonprofitTaxJ6.previewWarnings.funding_later_correction')
+    expect(text).toContain('SYN-8')
+    for (const messages of [cs, en]) expect(messages.nonprofitTaxJ6.previewWarnings.funding_later_correction).toContain('{account}')
+    expect(w.find('[data-test=confirm]').exists()).toBe(true)
+  })
+
+  it('names the funded cost and the missing rows of its credit note instead of internal ids', async () => {
+    const context = (document_no: string) => ({ entry_id: 3, date: '2026-05-31', document_no, description: 'Synthetic', partner: null })
+    api.preview.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_funding_native_credit_note', message: 'Synthetic remedy.',
+      source_id: 'line:5', missing_source_ids: ['line:6'], missing_count: 3, lines: { 'line:5': context('SYN-5'), 'line:6': context('SYN-6') } } } } })
+    const w = render()
+    await flushPromises()
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('Synthetic remedy. nonprofitTaxJ6.fundedCostRow {"row":"SYN-5')
+    expect(w.text()).toContain('nonprofitTaxJ6.missingCorrectionRows {"rows":"SYN-6')
+    expect(w.text()).toContain('nonprofitTaxJ6.missingCorrectionMore {"count":2}')
   })
 
   it('opens the frozen evidence with the source through the workspace route and calculation pages as tables', async () => {

@@ -337,6 +337,20 @@ function sourceIdOf(value: unknown): string | null {
   const id = errorValue && typeof errorValue === 'object' ? (errorValue as { source_id?: unknown }).source_id : null
   return typeof id === 'string' && id !== '' ? id : null
 }
+/**
+ * Krytí nákladu: doklad nákladu a řádků jeho dobropisu nebo storna, které ve fondu nákladů chybí (`error.missing_source_ids`,
+ * doklady v `error.lines`), jinak prázdný text.
+ */
+function fundingRowsOf(value: unknown): string {
+  const id = sourceIdOf(value)
+  if (id === null) return ''
+  const data = (value as { response: { data: { error: { missing_source_ids?: unknown; missing_count?: unknown; lines?: Record<string, J6LineContext> | [] } } } }).response.data.error
+  const label = (row: string) => journalLineLabel(t, locale.value, row, contextMap(data.lines)[row])
+  const missing = Array.isArray(data.missing_source_ids) ? data.missing_source_ids.filter((row): row is string => typeof row === 'string') : []
+  return ' ' + t('nonprofitTaxJ6.fundedCostRow', { row: label(id) })
+    + (missing.length ? ' ' + t('nonprofitTaxJ6.missingCorrectionRows', { rows: missing.map(label).join('; ') }) : '')
+    + (typeof data.missing_count === 'number' && data.missing_count > missing.length ? ' ' + t('nonprofitTaxJ6.missingCorrectionMore', { count: data.missing_count - missing.length }) : '')
+}
 function report(value: unknown) {
   const code = codeOf(value)
   errorField.value = fieldOf(value)
@@ -373,7 +387,8 @@ function report(value: unknown) {
     ? t('nonprofitTaxJ6.jointChange.' + (joint.remedy === 'rebook' ? 'rebookIntro' : joint.reason === 'missing' ? 'missingIntro' : 'changedIntro'))
     : code === 'nonprofit_tax_facts_incomplete' || listsPeriods
       ? apiErrorMessage(value, translated) + (rowId ? ' ' + t('nonprofitTaxJ6.errorRow', { id: sourceLabel(rowId) }) : '')
-      : translated ?? apiErrorMessage(value)
+      : (translated ?? apiErrorMessage(value))
+        + (code === 'nonprofit_tax_funding_native_credit_note' || code === 'nonprofit_funding_cost_overcovered' ? fundingRowsOf(value) : '')
   // Nová hláška nahrazuje výsledky dřívějších obnov stavu profilu.
   const generation = ++errorGeneration
   // Profil se mezitím změnil (potvrzení v jiném okně): obnovit stav profilu a pole postavení.

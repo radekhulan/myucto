@@ -35,7 +35,8 @@ final class NonprofitTaxAssessmentService
         $result = $this->calculate($snapshot, $assessment);
         $interest = new J6InterestMismatch();
         $interest->add($result['rows']);
-        return ['snapshot' => $snapshot, 'result' => $result, 'warnings' => $interest->warnings(),
+        return ['snapshot' => $snapshot, 'result' => $result, 'warnings' => [...$interest->warnings(),
+            ...$this->fundingCapacity->laterCorrections($supplierId, $periodId, array_column($result['funding'], 'cost_id'))],
             'previous_assessment_id' => $this->assessments->latest($supplierId, $periodId)['id'] ?? null];
     }
 

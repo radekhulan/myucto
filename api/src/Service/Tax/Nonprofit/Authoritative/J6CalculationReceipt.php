@@ -16,7 +16,7 @@ final readonly class J6CalculationReceipt
         public array $evidenceManifestIds = [],
         public array $evidenceRootHashes = [],
         public array $evidenceCounts = [],
-        /** Upozornění náhledu mimo souhrn, otisky i potvrzení ({@see \MyInvoice\Service\Tax\Nonprofit\J6InterestMismatch}). */
+        /** Upozornění náhledu mimo souhrn, otisky i potvrzení ({@see \MyInvoice\Service\Tax\Nonprofit\J6InterestMismatch}, {@see \MyInvoice\Service\Tax\Nonprofit\J6FundingCapacity::laterCorrections()}). */
         public array $warnings = [],
     ) {
         foreach (['decision', 'result', 'coverage', 'usage'] as $kind) {
@@ -40,5 +40,11 @@ final readonly class J6CalculationReceipt
                 throw new \InvalidArgumentException('J6 source evidence manifest is invalid.');
             }
         }
+    }
+
+    public function withWarnings(array $warnings): self
+    {
+        return new self($this->header, $this->manifestIds, $this->rootHashes, $this->counts, $this->summary, $this->previewToken,
+            $this->evidenceManifestIds, $this->evidenceRootHashes, $this->evidenceCounts, [...$this->warnings, ...$warnings]);
     }
 }
