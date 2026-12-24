@@ -757,6 +757,23 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         return ['po sobě' => [false], 'opačné pořadí' => [true]];
     }
 
+    /** Nerozdělený řádek faktury z loňska radu rozdělit letošní dobropis nepotlačí, letos je faktura rozdělená celá. */
+    public function testEarlierUnsplitRowKeepsAdviceToSplitCreditNote(): void
+    {
+        $second = $this->activityKind('ACT2');
+        $invoice = $this->purchase();
+        $this->previousPeriod();
+        $earlier = $this->post('518', '40.00', '2025-06-01');
+        $cost = $this->post('518', '100.00');
+        $this->adopt($invoice, $earlier, $cost);
+        $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
+        [$main, $economic] = $this->allocate($cost, '2025-09-01', $second);
+
+        $outcome = $this->confirm([$economic => 1000], [[$main, $credit]], [$second]);
+        $this->assertOutcome(self::NOT_POOLED, $outcome);
+        self::assertStringContainsString('Rozdělte dobropis společnou alokací podle stejného klíče', $outcome[1]['error']['message']);
+    }
+
     /** Faktura rozdělená jen zčásti: rozdělením dobropisu by nešel financovat její nerozdělený řádek, hláška ho proto neradí. */
     public function testPartlyAllocatedInvoiceIsNotAdvisedToSplitCreditNote(): void
     {
@@ -951,6 +968,7 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
     {
         $this->assertOutcome(self::OVERCOVERED, $outcome);
         self::assertStringContainsString('jen přeřazuje společnou alokací náklad z jiného období', $outcome[1]['error']['message']);
+        self::assertStringContainsString('Financování na něj zrušte', $outcome[1]['error']['message']);
     }
 
     /** Odmítl strop faktury, ne kontrola řádku nebo fondu. */

@@ -147,7 +147,7 @@ final class J6FundingCapacity
                     $line=(int)$cost['line_id'];
                     // Řádek přesunutý alokací z jiného období jen vyrovnává svou kompenzaci: opravu nepotřebuje a čerpat na něj nejde.
                     if($corrections->moved($line)){
-                        if(isset($byCost[$id]))throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Řádek jen přeřazuje společnou alokací náklad z jiného období, takže na něj v tomto období čerpat nejde. Financujte náklad v období jeho původního zápisu.',422,null,$id);
+                        if(isset($byCost[$id]))throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Řádek jen přeřazuje společnou alokací náklad z jiného období, takže na něj v tomto období čerpat nejde. Financování na něj zrušte, náklad se financuje v období původního zápisu.',422,null,$id);
                         $total=bcadd($total,$use[$line]=$coverage->claimed($supplier,$line,['j6_period_id'=>$period]),0);
                         continue;
                     }
