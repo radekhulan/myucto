@@ -107,7 +107,7 @@ final readonly class J6RevisionCurrency
         $fingerprint = $this->fingerprinter->fingerprint((int) $revision['supplier_id'], $periodId, $lock,
             rules: $this->rules->forRevision($revision, $lock));
         return $memo[$periodId]['own'] = ['input_hash' => $fingerprint->inputHash,
-            'exact' => $fingerprint->findingCount === 0 && hash_equals($fingerprint->inputHash, $this->receipt($revision)->snapshotInputHash)];
+            'exact' => hash_equals($fingerprint->inputHash, $this->receipt($revision)->snapshotInputHash)];
     }
 
     private function ownProven(array $revision, bool $lock, array &$memo): bool

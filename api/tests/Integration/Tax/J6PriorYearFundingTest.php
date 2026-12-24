@@ -49,6 +49,7 @@ use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotMaterializer;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
+use MyInvoice\Tests\Support\LegacyBaseRevisionTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -62,6 +63,7 @@ use Psr\Container\ContainerInterface;
 final class J6PriorYearFundingTest extends TestCase
 {
     use IsolatedSupplierTrait;
+    use LegacyBaseRevisionTrait;
 
     private const EVIDENCE = 'Syntetický doklad';
     private const HEADER = ['kind' => 'narrow_vpp', 'evidence' => self::EVIDENCE];
@@ -271,18 +273,59 @@ final class J6PriorYearFundingTest extends TestCase
         $this->assertCurrentEverywhere(2025, $this->confirm(2025, [$cost], [[$grant, $cost, 7000]]), $cost);
     }
 
-    /** Legacy posouzení převedené na stránkované jde čerpat, dokud se jeho podklady nezmění. */
-    public function testConvertedLegacyYearIsDrawnUntilItChanges(): void
+    /** Legacy posouzení převedené na stránkované jde čerpat, dokud se jeho podklady nezmění; ověřuje se ve své verzi pravidel. */
+    #[TestWith([J6SourceRules::LATEST])]
+    #[TestWith([J6SourceRules::BASE])]
+    public function testConvertedLegacyYearIsDrawnUntilItChanges(string $rules): void
     {
         $grant = $this->grant('2024-06-01', '100.00');
-        $this->confirmConverted(2024, [$grant]);
+        if ($rules === J6SourceRules::BASE) {
+            $this->appendLegacyBaseRevision($this->container, $this->supplier, $this->periods[2024], $this->actor, $this->kind,
+                static fn (array $row): array => $grant[1], 'prior-legacy-base-' . $this->supplier);
+            $this->convert(2024);
+        } else {
+            $this->confirmConverted(2024, [$grant]);
+        }
 
         $cost = $this->cost('2025-06-01', '100.00');
         $drawing = $this->confirm(2025, [$cost], [[$grant, $cost, 7000]]);
         self::assertSame([[10000, 0, 7000, 3000]], $this->usage($drawing));
         $this->assertCurrentEverywhere(2025, $drawing, $cost);
+        // Doplněný profil se stejným postavením účetní podklady nemění.
+        $this->legalProfile(2024, 'narrow_vpp', 0);
+        $this->assertCurrentEverywhere(2025, $drawing, $cost);
         $this->cost('2024-07-01', '1.00');
         $this->assertStalePriorYears(2025, $drawing, $cost, [[2024, [$grant], 1]]);
+    }
+
+    /** Nález jmenuje nejvýš pět zápisů zdroje a uvádí, kolik jich je celkem. */
+    public function testFindingNamesAtMostFiveSourceEntries(): void
+    {
+        $grants = array_map(fn (int $day): array => $this->grant('2024-06-0' . $day, '100.00'), range(1, 6));
+        $this->confirm(2024, $grants);
+        $cost = $this->cost('2025-06-01', '100.00');
+        $this->confirm(2025, [$cost], array_map(static fn (array $grant): array => [$grant, $cost, 1000], $grants));
+        $this->cost('2024-07-01', '1.00');
+        $check = $this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2025], true);
+        [$year] = array_column($check['findings'], 'prior_years', 'code')['assessment_prior_year_stale'];
+        self::assertSame(6, $year['source_count']);
+        self::assertCount(5, $year['entry_ids']);
+        self::assertSame([], array_diff($year['entry_ids'], array_map($this->entryOf(...), $grants)));
+    }
+
+    /** Rok, který dotaci z fondu jen vracel, se jmenuje bez zápisů: zdroj v něm přijat nebyl. */
+    public function testYearThatOnlyRefundedIsNamedWithoutSourceEntries(): void
+    {
+        $grant = $this->grant('2024-06-01', '100.00');
+        $this->confirm(2024, [$grant]);
+        $refund = [$this->post('2025-05-01', [['221', 'credit', '10.00'], ['691', 'debit', '10.00']]), $grant[1]];
+        $pool = [$grant[0] => [$grant, [$grant[0], $refund[0]]]];
+        $this->confirmDraftOf(2025, [$refund], $pool);
+        $cost = $this->cost('2026-06-01', '100.00');
+        $drawing = $this->confirmDraft($this->draft(2026, [$cost], [[$grant, $cost, 7000]], pools: $pool));
+        $this->assertCurrentEverywhere(2026, $drawing, $cost);
+        $this->cost('2024-07-01', '1.00');
+        $this->assertStalePriorYears(2026, $drawing, $cost, [[2024, [$grant], 1], [2025, [], 0]]);
     }
 
     /** Převedený rok uprostřed řetězu: rozhodují jen roky, na které navazuje, a nález pojmenuje skutečnou příčinu. */
@@ -655,7 +698,7 @@ final class J6PriorYearFundingTest extends TestCase
             array_map(static fn (array $row): array => ['source_id' => $row[0], 'payload' => $row[1]], $rows), [], $this->actor);
         $draft = $drafts->patchActivities($this->supplier, $period, $draft['id'], $draft['revision_no'],
             [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => self::EVIDENCE]]], [], $this->actor);
-        foreach ($links as [$source]) $pools[$source[0]] = [$source, [$source[0]]];
+        foreach ($links as [$source]) $pools[$source[0]] ??= [$source, [$source[0]]];
         foreach ($pools as [[$source], $members]) {
             $draft = $drafts->patchFundingPools($this->supplier, $period, $draft['id'], $draft['revision_no'],
                 [['pool_kind' => 'revenue', 'anchor' => $source, 'payload' => ['evidence' => self::EVIDENCE]]], [], $this->actor);
@@ -686,6 +729,11 @@ final class J6PriorYearFundingTest extends TestCase
         $preview = $legacy->preview($this->supplier, $this->periods[$year], $assessment);
         $legacy->confirm($this->supplier, $this->periods[$year], $assessment, $preview['snapshot']['input_hash'],
             self::EVIDENCE, 'prior-legacy-' . $year . '-' . $this->supplier, $this->actor);
+        return $this->convert($year);
+    }
+
+    private function convert(int $year): int
+    {
         $stmt = $this->pdo->prepare('SELECT id,storage_version,input_hash FROM nonprofit_tax_assessments WHERE supplier_id=? AND period_id=?');
         $stmt->execute([$this->supplier, $this->periods[$year]]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
