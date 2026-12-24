@@ -887,7 +887,7 @@ final class TaxReturnService
     public function createAdvanceOverrideEntry(int $supplierId, string $type, array $body): array
     {
         $this->assertType($type);
-        $saved = $this->withAdvanceRebuild(function () use ($supplierId, $type, $body): array {
+        $saved = $this->withAdvanceRebuild($supplierId, function () use ($supplierId, $type, $body): array {
             $saved = $this->advanceSchedules->createTaxOverride(
                 $supplierId,
                 $type,
@@ -911,15 +911,15 @@ final class TaxReturnService
     public function updateAdvanceOverrideEntry(int $supplierId, string $type, int $id, array $body): array
     {
         $this->assertType($type);
-        $before = $this->advanceSchedules->findTaxOverride($supplierId, $id);
-        // Vynechaný klíč = uložená hodnota (issue #113); explicitní null zůstává nullem.
-        if ($before !== null) {
-            $body += array_intersect_key(
-                $before,
-                array_flip(['effective_from', 'effective_to', 'amount', 'periodicity', 'note', 'source']),
-            );
-        }
-        $saved = $this->withAdvanceRebuild(function () use ($supplierId, $type, $id, $body, $before): array {
+        $saved = $this->withAdvanceRebuild($supplierId, function () use ($supplierId, $type, $id, $body): array {
+            $before = $this->advanceSchedules->findTaxOverride($supplierId, $id);
+            // Vynechaný klíč = uložená hodnota (issue #113); explicitní null zůstává nullem.
+            if ($before !== null) {
+                $body += array_intersect_key(
+                    $before,
+                    array_flip(['effective_from', 'effective_to', 'amount', 'periodicity', 'note', 'source']),
+                );
+            }
             $saved = $this->advanceSchedules->updateTaxOverride(
                 $supplierId,
                 $id,
@@ -946,8 +946,8 @@ final class TaxReturnService
     public function deleteAdvanceOverrideEntry(int $supplierId, string $type, int $id): array
     {
         $this->assertType($type);
-        $before = $this->advanceSchedules->findTaxOverride($supplierId, $id);
-        $deleted = $this->withAdvanceRebuild(function () use ($supplierId, $type, $id, $before): bool {
+        $deleted = $this->withAdvanceRebuild($supplierId, function () use ($supplierId, $type, $id): bool {
+            $before = $this->advanceSchedules->findTaxOverride($supplierId, $id);
             $deleted = $this->advanceSchedules->deleteTaxOverrideById($supplierId, $id);
             if ($before !== null) {
                 $this->rebuildOverrideRange($supplierId, $type, $before);
@@ -965,9 +965,14 @@ final class TaxReturnService
      * @param callable():T $work
      * @return T
      */
-    private function withAdvanceRebuild(callable $work): mixed
+    private function withAdvanceRebuild(int $supplierId, callable $work): mixed
     {
-        return (new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db))->transaction($work);
+        return (new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $work): mixed {
+            $lock = $this->db->pdo()->prepare('SELECT id FROM supplier WHERE id = ? FOR UPDATE');
+            $lock->execute([$supplierId]);
+            $lock->fetchColumn();
+            return $work();
+        });
     }
 
     /**

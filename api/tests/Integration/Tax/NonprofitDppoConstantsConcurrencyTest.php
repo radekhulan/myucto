@@ -351,6 +351,44 @@ final class NonprofitDppoConstantsConcurrencyTest extends TestCase
         self::assertNotSame($before, $schedules());
     }
 
+    public function testConcurrentOfficeDecisionsCheckOverlapAndPartialUpdateAfterLockingTheCompany(): void
+    {
+        $this->prepareReturn();
+        $this->db->pdo()->exec('SET SESSION innodb_lock_wait_timeout = 1');
+        $path = '/api/tax-return/po/2026/advances/overrides';
+        $decision = ['effective_from' => '2026-01-01', 'effective_to' => '2026-12-31', 'amount' => 20000, 'periodicity' => 'semiannual'];
+        $overlap = ['effective_from' => '2026-03-01'] + $decision;
+        $other = Bootstrap::buildContainer();
+        $connection = Connection::withoutSharedTestConnection(static fn (): Connection => $other->get(Connection::class));
+        $pdo = $connection->pdo();
+        self::assertNotSame($this->db->pdo(), $pdo);
+        $pdo->beginTransaction();
+        try {
+            $first = $other->get(TaxReturnService::class)->createAdvanceOverrideEntry($this->supplier, 'po', $decision);
+            $target = $path . '/' . $first['override']['id'];
+            $independent = (int) $pdo->query("SELECT id FROM supplier WHERE id <> {$this->supplier} ORDER BY id LIMIT 1")->fetchColumn();
+            self::assertGreaterThan(0, $independent);
+            $this->db->pdo()->beginTransaction();
+            self::assertSame($independent, (int) $this->db->pdo()->query("SELECT id FROM supplier WHERE id = {$independent} FOR UPDATE NOWAIT")->fetchColumn());
+            $this->db->pdo()->rollBack();
+            foreach ([['POST', $path, $overlap], ['PUT', $target, ['note' => 'Doplnění']], ['DELETE', $target, []]] as [$method, $url, $body]) {
+                [$code, $answer] = $this->http($method, $url, $body);
+                self::assertSame([409, 'tax_return_busy'], [$code, $answer['error']['code'] ?? null], $method);
+            }
+            $pdo->commit();
+        } finally {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            $connection->close();
+        }
+
+        [$code, $answer] = $this->http('POST', $path, $overlap);
+        self::assertSame([409, 'override_overlap'], [$code, $answer['error']['code'] ?? null]);
+        [$code, $answer] = $this->http('PUT', $target, ['note' => 'Doplnění']);
+        self::assertSame(200, $code);
+        self::assertSame($decision + ['note' => 'Doplnění'], array_intersect_key($answer['override'], $decision + ['note' => true]));
+        self::assertSame(200, $this->http('DELETE', $target, [])[0]);
+    }
+
     /** Rozhodnutí FÚ a přepočet předpisů: souběh vrátí obojí a jde zopakovat, jiná chyba přepočtu uložení nebrání. */
     #[\PHPUnit\Framework\Attributes\TestWith(['POST', 'fo'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['PUT', 'fo'])]
