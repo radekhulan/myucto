@@ -6,6 +6,7 @@ namespace MyInvoice\Repository\Submission;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Submission\AnonymizedCloneSubmissionProvenance;
+use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use PDO;
 use PDOException;
 use MyInvoice\Support\PeriodFilter;
@@ -633,11 +634,15 @@ final class SubmissionOutboxRepository
         $limit = max(1, min(50, $limit));
 
         $states = "'" . implode("','", self::RECEIPT_OPEN_STATES) . "'";
+        // Přiznání k dani z příjmů může doručenka doložit i po zrušení nebo neúspěchu, viz SubmissionOutboxService::markSentManually().
+        $agendas = IncomeTaxSubmissionGate::agendaCodes();
+        $closedReturns = implode(',', array_fill(0, count($agendas), '?'));
         $sql = 'SELECT ' . self::COLUMNS . ' FROM ' . self::TABLE . '
                  WHERE supplier_id = ? AND environment = ? AND channel = \'isds\'
-                   AND dispatch_state IN (' . $states . ')
+                   AND (dispatch_state IN (' . $states . ')
+                        OR (dispatch_state IN (\'failed\',\'cancelled\') AND artifact_kind = \'tax_submission\' AND agenda_code IN (' . $closedReturns . ')))
                    AND receipt_document_id IS NULL';
-        $params = [$supplierId, $environment];
+        $params = [$supplierId, $environment, ...$agendas];
 
         if ($recipientBoxId !== null && $recipientBoxId !== '') {
             $sql .= ' AND recipient_box_id = ?';

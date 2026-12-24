@@ -182,12 +182,7 @@ final class DeliveryReceiptServiceTest extends TestCase
     #[\PHPUnit\Framework\Attributes\TestWith(['stuck'])]
     public function testReceiptProvesATaxReturnClosedAsNotSent(string $case): void
     {
-        $id = (int) $this->outbox->enqueue([
-            'supplier_id' => $this->supplierId, 'environment' => 'test', 'channel' => 'isds', 'agenda_code' => 'DPPD10',
-            'recipient_id' => $this->recipientId, 'recipient_box_id' => self::RECIPIENT_BOX, 'subject' => 'Syntetické přiznání',
-            'artifact_kind' => 'tax_submission', 'artifact_id' => 42, 'artifact_filename' => 'podani.xml',
-            'artifact_sha256' => hash('sha256', $this->currentArtifactBytes()), 'correlation_reference' => 'TEST-F15-RECEIPT', 'created_by' => $this->userId,
-        ], 'f15-receipt')['row']['id'];
+        $id = $this->enqueueReturn();
         if ($case === 'cancelled') {
             $row = $this->outboxService->cancel($this->supplierId, $id);
         } else {
@@ -206,6 +201,48 @@ final class DeliveryReceiptServiceTest extends TestCase
         } catch (SubmissionChannelException $e) {
             self::assertSame('submission_already_sent', $e->errorCode);
         }
+    }
+
+    /** Přiznání poslané ručně bez naší značky: doručenka z nezařazených se dá doložit i nahráním u zrušené zprávy. */
+    public function testReceiptWaitingAmongUnmatchedProvesACancelledReturn(): void
+    {
+        $id = $this->enqueueReturn();
+        $row = $this->outboxService->cancel($this->supplierId, $id);
+        $payroll = $this->enqueue()['row'];
+        $this->outboxService->cancel($this->supplierId, (int) $payroll['id']);
+        $bytes = $this->receiptFor($row, ['sender_ident' => null]);
+        $first = $this->upload($bytes);
+        self::assertNull($first['outbox_id']);
+        self::assertSame([$id], array_column($first['candidates'], 'id'), 'Zrušená mzdová zpráva se nenabízí, zrušené přiznání ano.');
+        $second = $this->upload($bytes, outboxId: $id);
+        self::assertSame([$id, 'duplicate_upload_completed'], [$second['outbox_id'], $second['reason']]);
+        self::assertSame('9900001', $this->outbox->knownMessageId($this->supplierId, $id));
+    }
+
+    /** Odeslání dohledané den po doručení nese pozdější čas. Doručenka se přesto připojí. */
+    public function testReceiptOlderThanTheRecordedDispatchIsAttached(): void
+    {
+        $id = $this->enqueueReturn();
+        $row = $this->outbox->claimForGatewaySending($this->supplierId, $id, $this->userId);
+        $row = $this->outbox->markSent($this->supplierId, $id, '9900001', (int) $row['row_version']);
+        $yesterday = new \DateTimeImmutable('-1 day');
+        $this->upload($this->receiptFor($row, [
+            'delivery_time' => $yesterday->format(\DateTimeInterface::ATOM),
+            'acceptance_time' => $yesterday->modify('+1 hour')->format(\DateTimeInterface::ATOM),
+        ]));
+        $row = $this->outbox->find($this->supplierId, $id);
+        self::assertNotNull($row['receipt_document_id']);
+        self::assertSame(['sent', null], [$row['dispatch_state'], $row['delivered_at']]);
+    }
+
+    private function enqueueReturn(): int
+    {
+        return (int) $this->outbox->enqueue([
+            'supplier_id' => $this->supplierId, 'environment' => 'test', 'channel' => 'isds', 'agenda_code' => 'DPPD10',
+            'recipient_id' => $this->recipientId, 'recipient_box_id' => self::RECIPIENT_BOX, 'subject' => 'Syntetické přiznání',
+            'artifact_kind' => 'tax_submission', 'artifact_id' => 42, 'artifact_filename' => 'podani.xml',
+            'artifact_sha256' => hash('sha256', $this->currentArtifactBytes()), 'correlation_reference' => 'TEST-F15-RECEIPT', 'created_by' => $this->userId,
+        ], 'f15-receipt')['row']['id'];
     }
 
     /**

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Submission;
 
-use MyInvoice\Action\Tax\Return\TaxReturnBusyResponse;
+use MyInvoice\Service\Tax\Return\TaxReturnBusy;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\Submission\SubmissionOutboxAttemptRepository;
 use MyInvoice\Repository\Submission\SubmissionOutboxRepository;
@@ -347,12 +347,20 @@ final readonly class SubmissionOutboxService
         return match ($result->state) {
             DispatchState::Sent => (function () use ($supplierId, $id, $attempt, $attemptVersion, $outboxVersion, $result): array {
                 $this->attempts->markSent($supplierId, (int) $attempt['id'], (string) $result->externalMessageId, $attemptVersion);
-                $row = $this->outbox->markSent(
-                    $supplierId,
-                    $id,
-                    (string) $result->externalMessageId,
-                    $outboxVersion,
-                );
+                try {
+                    $row = $this->outbox->markSent(
+                        $supplierId,
+                        $id,
+                        (string) $result->externalMessageId,
+                        $outboxVersion,
+                    );
+                } catch (\DomainException $e) {
+                    // Souběžné dohledání mohlo totéž číslo zapsat dřív. Zpráva odešla, chyba by tvrdila opak.
+                    $row = $this->outbox->find($supplierId, $id);
+                    if ($row === null || !IncomeTaxSubmissionGate::coversMessage($row) || (string) $row['external_message_id'] !== (string) $result->externalMessageId) {
+                        throw $e;
+                    }
+                }
                 $this->projectPayrollSubmission(
                     $supplierId,
                     $row,
@@ -878,6 +886,7 @@ final readonly class SubmissionOutboxService
         if ($status->dispatch === DispatchState::Delivered
             && $status->deliveredAt !== null
             && (string) $row['dispatch_state'] !== DispatchState::Delivered->value
+            && !$this->deliveredBeforeRecordedDispatch($row, $status->deliveredAt)
         ) {
             $row = $this->outbox->markDelivered($supplierId, $id, $status->deliveredAt, $version);
             $version = (int) $row['row_version'];
@@ -1295,15 +1304,15 @@ final readonly class SubmissionOutboxService
             $this->artifacts->resolve($supplierId, (string) $row['artifact_kind'], (int) $row['artifact_id']);
             $this->artifacts->assertStillDispatchable($supplierId, (string) $row['artifact_kind'], (int) $row['artifact_id'], ownMessageId: (int) $row['id']);
         } catch (SubmissionChannelException $e) {
-            if ($e->errorCode === TaxReturnBusyResponse::CODE) {
+            if ($e->errorCode === TaxReturnBusy::CODE) {
                 throw $e;
             }
         }
     }
 
     /**
-     * Uvázlé přiznání, které databáze nedovolí vést jako odeslané: chybí ověření schránky příjemce nebo podkladu
-     * (CHECK `chk_submission_outbox_box_verification_gate` a `chk_submission_outbox_validation_gate`).
+     * Uvázlé přiznání, které databáze nedovolí vést jako odeslané: schránka příjemce není ověřená nebo podklad neprošel
+     * kontrolou (CHECK `chk_submission_outbox_box_verification_gate` a `chk_submission_outbox_validation_gate`).
      *
      * @param array<string,mixed> $row
      */
@@ -1313,7 +1322,7 @@ final readonly class SubmissionOutboxService
 
         return IncomeTaxSubmissionGate::coversMessage($row) && $mode !== 'manual'
             && (string) $row['dispatch_state'] === DispatchState::Sending->value
-            && (!in_array($row['artifact_validation_status'], ['passed', 'skipped'], true)
+            && (!in_array($row['artifact_validation_status'], [null, 'passed', 'skipped'], true)
                 || ($mode !== 'gateway' && $row['recipient_box_verified_at'] === null));
     }
 
@@ -1339,10 +1348,31 @@ final readonly class SubmissionOutboxService
             && (string) $row['dispatch_mode'] === 'gateway';
     }
 
+    /**
+     * Odeslání přiznání dohledané až později nese čas dohledání, ne odeslání, a ten jde zapsat jen jednou. Doručení
+     * před ním databáze nepřijme (CHECK `chk_submission_outbox_timeline`). Doručenka se připojí i tak a skutečný čas nese ona.
+     *
+     * @param array<string,mixed> $row
+     */
+    private function deliveredBeforeRecordedDispatch(array $row, \DateTimeImmutable $deliveredAt): bool
+    {
+        return IncomeTaxSubmissionGate::coversMessage($row) && $row['sent_at'] !== null
+            && $deliveredAt->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s') < (string) $row['sent_at'];
+    }
+
+    /** Souběh zámků u zprávy s přiznáním k dani z příjmů, u ostatních agend null. */
+    public function busyFor(int $supplierId, int $id, \Throwable $failure): ?SubmissionChannelException
+    {
+        $busy = self::busy($failure);
+        $row = $busy !== null ? $this->outbox->find($supplierId, $id) : null;
+
+        return $row !== null && IncomeTaxSubmissionGate::coversMessage($row) ? $busy : null;
+    }
+
     private static function busy(\Throwable $failure): ?SubmissionChannelException
     {
         return TransactionFailure::lockConflict($failure)
-            ? new SubmissionChannelException(TaxReturnBusyResponse::CODE, TaxReturnBusyResponse::MESSAGE, 409, $failure)
+            ? new SubmissionChannelException(TaxReturnBusy::CODE, TaxReturnBusy::MESSAGE, 409, $failure)
             : null;
     }
 

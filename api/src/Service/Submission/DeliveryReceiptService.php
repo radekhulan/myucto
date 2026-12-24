@@ -131,6 +131,7 @@ final readonly class DeliveryReceiptService
                 $receipt,
                 $userId,
                 $matchedBy,
+                $outboxId,
             );
         }
 
@@ -774,6 +775,7 @@ final readonly class DeliveryReceiptService
         DeliveryReceipt $receipt,
         int $userId,
         ?string $matchedBy,
+        ?int $targetId = null,
     ): array {
         $outboxId = $existing['matched_outbox_id'] !== null ? (int) $existing['matched_outbox_id'] : null;
         $documentId = $existing['document_id'] !== null ? (int) $existing['document_id'] : null;
@@ -784,6 +786,15 @@ final readonly class DeliveryReceiptService
             $existing,
             $documentId,
         );
+
+        $target = $outboxId === null && $targetId !== null ? $this->outbox->find($supplierId, $targetId) : null;
+        if ($target !== null && IncomeTaxSubmissionGate::coversMessage($target)) {
+            // Doručenka leží v nezařazených a uživatel ji teď nahrál přímo u přiznání: tím vazbu určil.
+            return array_merge($this->confirmMatch($supplierId, (int) $existing['id'], (int) $target['id'], $userId), [
+                'status' => self::STATUS_ALREADY_PROCESSED,
+                'reason' => 'duplicate_upload_completed',
+            ]);
+        }
 
         if ($outboxId === null) {
             return $result + [

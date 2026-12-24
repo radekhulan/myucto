@@ -673,6 +673,12 @@ function primaryAction(row: OutboxSubmission): 'send' | 'confirm' | 'resolve' | 
   return null
 }
 
+/** Přiznání, které znovu poslat nejde, může přesto dostat číslo zprávy: je to důkaz, že odešlo. */
+function canMarkSent(row: OutboxSubmission): boolean {
+  return primaryAction(row) === 'send'
+    || (row.channel === 'isds' && row.resend_blocked === true && !row.external_message_id)
+}
+
 /** Ukazuje se u připraveného ISDS podání: konkrétní postup, ne obecná nápověda. */
 function needsManualSteps(row: OutboxSubmission): boolean {
   return row.channel === 'isds'
@@ -2587,7 +2593,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
             {{ sendOpenFor === row.id ? t('databox.outbox.sendHide') : t('databox.outbox.send') }}
           </button>
           <button
-            v-if="primaryAction(row) === 'send' && markSentFor !== row.id"
+            v-if="canMarkSent(row) && markSentFor !== row.id"
             type="button"
             class="whitespace-nowrap"
             :class="btnOutline('neutral')"

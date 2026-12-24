@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Submission;
 
-use MyInvoice\Action\Tax\Return\TaxReturnBusyResponse;
+use MyInvoice\Service\Tax\Return\TaxReturnBusy;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\TaxSubmissionRepository;
@@ -99,7 +99,7 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
             throw new SubmissionChannelException($e->errorCode, $e->getMessage(), $e->httpStatus, $e);
         } catch (\PDOException $e) {
             throw TransactionFailure::lockConflict($e)
-                ? new SubmissionChannelException(TaxReturnBusyResponse::CODE, TaxReturnBusyResponse::MESSAGE, 409, $e)
+                ? new SubmissionChannelException(TaxReturnBusy::CODE, TaxReturnBusy::MESSAGE, 409, $e)
                 : $e;
         }
     }

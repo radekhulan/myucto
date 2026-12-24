@@ -44,6 +44,12 @@ final class IncomeTaxSubmissionGate
         return in_array(strtolower($formCode), [...self::DPPO_FORMS, ...self::DPFO_FORMS], true);
     }
 
+    /** @return list<string> kódy agend ve frontě datové schránky */
+    public static function agendaCodes(): array
+    {
+        return array_map(strtoupper(...), [...self::DPPO_FORMS, ...self::DPFO_FORMS]);
+    }
+
     /** Nese zpráva fronty datové schránky přiznání, které se touto bránou řídí? */
     public static function coversMessage(array $outboxRow): bool
     {

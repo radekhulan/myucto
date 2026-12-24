@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Epo;
 
-use MyInvoice\Action\Tax\Return\TaxReturnBusyResponse;
+use MyInvoice\Service\Tax\Return\TaxReturnBusy;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 
@@ -25,7 +25,7 @@ final class EpoSubmissionException extends \RuntimeException
     public static function busy(\Throwable $failure, string $formCode): ?self
     {
         return IncomeTaxSubmissionGate::covers($formCode) && TransactionFailure::lockConflict($failure)
-            ? new self(TaxReturnBusyResponse::CODE, TaxReturnBusyResponse::MESSAGE, 409)
+            ? new self(TaxReturnBusy::CODE, TaxReturnBusy::MESSAGE, 409)
             : null;
     }
 }

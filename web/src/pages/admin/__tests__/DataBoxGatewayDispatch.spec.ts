@@ -353,6 +353,8 @@ describe('návrat z datové schránky', () => {
     expect(m.toastSuccess).toHaveBeenCalledWith('databox.outbox.resolvedSent')
     expect(vm.primaryAction(submission({ dispatch_state: 'failed' }))).not.toBeNull()
     expect(vm.primaryAction(submission({ dispatch_state: 'failed', resend_blocked: true }))).toBeNull()
+    expect(vm.canMarkSent(submission({ dispatch_state: 'failed', resend_blocked: true }))).toBe(true)
+    expect(vm.canMarkSent(submission({ dispatch_state: 'failed', resend_blocked: true, external_message_id: 'DM-1' }))).toBe(false)
   })
 
   /**

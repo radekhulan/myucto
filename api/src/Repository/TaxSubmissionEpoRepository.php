@@ -992,7 +992,16 @@ final class TaxSubmissionEpoRepository
         );
         $dispatchStmt->execute($params);
         $dispatches = [];
-        foreach ($dispatchStmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $dispatch) {
+        $dispatchRows = $dispatchStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $closed = array_filter($dispatchRows, static fn (array $row): bool => in_array($row['dispatch_state'], ['failed', 'cancelled'], true)
+            && IncomeTaxSubmissionGate::covers((string) $row['agenda_code']));
+        $proven = $closed !== [] ? (new SubmissionOutboxRepository($this->db))->knownMessageIds($supplierId, array_map(intval(...), array_values(array_column($closed, 'id')))) : [];
+        foreach ($dispatchRows as $dispatch) {
+            if (isset($proven[(int) $dispatch['id']])) {
+                // Odeslání se doložilo až po uzavření zprávy, text o neúspěchu už neplatí.
+                $dispatch['external_message_id'] = $proven[(int) $dispatch['id']];
+                $dispatch['last_error_code'] = $dispatch['last_error_message'] = null;
+            }
             $submissionId = (int) $dispatch['artifact_id'];
             $incomeTax = IncomeTaxSubmissionGate::covers((string) $dispatch['agenda_code']);
             $unresolved = $incomeTax && in_array((string) $dispatch['dispatch_state'], ['sending', 'send_uncertain'], true);

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Submission\Channel\Isds\Gateway;
 
-use MyInvoice\Action\Tax\Return\TaxReturnBusyResponse;
+use MyInvoice\Service\Tax\Return\TaxReturnBusy;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\Submission\IsdsGatewaySessionRepository;
@@ -404,7 +404,7 @@ final readonly class IsdsGatewayDispatchService
             if ($unknown) {
                 throw self::insertionUnknown();
             }
-            throw $e->errorCode === TaxReturnBusyResponse::CODE
+            throw $e->errorCode === TaxReturnBusy::CODE
                 // Zpráva už je zabraná a zpátky do fronty nejde, takže „zkuste to za chvíli“ by neplatilo.
                 ? new SubmissionChannelException('isds_gateway_message_closed', 'Přiznání se právě mění, zpráva se proto do datové schránky nevložila. Nic neodešlo. Zařaďte přiznání k odeslání znovu v archivu podání.', 409, $e)
                 : $e;
@@ -918,7 +918,7 @@ final readonly class IsdsGatewayDispatchService
             });
         } catch (\PDOException $e) {
             throw TransactionFailure::lockConflict($e)
-                ? new SubmissionChannelException(TaxReturnBusyResponse::CODE, TaxReturnBusyResponse::MESSAGE, 409, $e)
+                ? new SubmissionChannelException(TaxReturnBusy::CODE, TaxReturnBusy::MESSAGE, 409, $e)
                 : $e;
         }
         if ($claimed) {
@@ -1007,7 +1007,7 @@ final readonly class IsdsGatewayDispatchService
             return $this->buildMessage((int) $session['supplier_id'], $row);
         } catch (SubmissionChannelException $e) {
             // Přechodný souběh relaci nezavírá: přihlášení ještě není spotřebované a návrat jde zopakovat.
-            if (IncomeTaxSubmissionGate::coversMessage($row) && $e->errorCode !== TaxReturnBusyResponse::CODE) {
+            if (IncomeTaxSubmissionGate::coversMessage($row) && $e->errorCode !== TaxReturnBusy::CODE) {
                 $this->sessions->closeUnclaimed((int) $session['supplier_id'], (int) $session['id'], 'failed', $e->errorCode, $e->getMessage());
             }
             throw $e;
@@ -1031,7 +1031,7 @@ final readonly class IsdsGatewayDispatchService
             $this->buildMessage($supplierId, $row);
             $this->artifacts->assertStillDispatchable($supplierId, (string) $row['artifact_kind'], (int) $row['artifact_id'], ownMessageId: (int) $row['id']);
         } catch (SubmissionChannelException $e) {
-            if ($e->errorCode === TaxReturnBusyResponse::CODE) {
+            if ($e->errorCode === TaxReturnBusy::CODE) {
                 throw new SubmissionChannelException(
                     $e->errorCode,
                     'Zpráva čeká v datové schránce na schválení, ale přiznání se právě mění. Zatím ji neschvalujte a za chvíli se k ní vraťte z archivu podání.',

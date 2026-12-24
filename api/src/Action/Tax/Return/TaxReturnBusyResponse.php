@@ -6,6 +6,7 @@ namespace MyInvoice\Action\Tax\Return;
 
 use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
+use MyInvoice\Service\Tax\Return\TaxReturnBusy;
 use Psr\Http\Message\ResponseInterface as Response;
 
 /**
@@ -15,12 +16,8 @@ use Psr\Http\Message\ResponseInterface as Response;
  */
 final class TaxReturnBusyResponse
 {
-    public const CODE = 'tax_return_busy';
-
-    public const MESSAGE = 'Podklady přiznání právě mění jiná operace, akce se proto neprovedla. Zkuste ji za chvíli znovu.';
-
     public static function from(Response $response, \Throwable $failure): ?Response
     {
-        return TransactionFailure::lockConflict($failure) ? Json::error($response, self::CODE, self::MESSAGE, 409) : null;
+        return TransactionFailure::lockConflict($failure) ? Json::error($response, TaxReturnBusy::CODE, TaxReturnBusy::MESSAGE, 409) : null;
     }
 }

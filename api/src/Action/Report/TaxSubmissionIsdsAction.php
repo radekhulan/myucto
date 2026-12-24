@@ -268,6 +268,14 @@ final class TaxSubmissionIsdsAction
             return Json::error($response, 'receipt_conflict', $e->getMessage(), 409);
         }
 
+        if (IncomeTaxSubmissionGate::covers((string) ($this->submissions->find($id, $supplierId)['form_code'] ?? ''))
+            && (int) ($result['submission']['artifact_id'] ?? 0) !== $id) {
+            // Bez vazby na toto přiznání se odeslání nezapsalo a hlášený úspěch by svedl k dalšímu podání.
+            return Json::error($response, 'receipt_not_attached', $result['outbox_id'] === null
+                ? (string) $result['message']
+                : 'Doručenka už patří k jinému podání, k tomuto přiznání se nepřipojila.', 409);
+        }
+
         return Json::ok($response, $result);
     }
 

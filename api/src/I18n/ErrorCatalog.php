@@ -35,6 +35,7 @@ final class ErrorCatalog
         'Zprávu, která v datové schránce čeká na schválení, neschvalujte. Přiznání už není aktuální, je podané, nebo se odesílá odjinud. Stav ověřte v archivu podání.' => 'Do not approve the message waiting for approval in the data box. The return is no longer current, has already been filed, or is being sent from elsewhere. Check its status in the filing archive.',
         'Popište, jak jste ověřili, že zpráva neodešla.' => 'Describe how you verified that the message was not sent.',
         'Zprávu nejde označit jako neodeslanou. Buď ještě může odejít, nebo je její odeslání doložené, nebo se mezitím změnila. Obnovte stránku.' => 'The message cannot be marked as not sent. It may still be sent, there is evidence that it was sent, or it has changed in the meantime. Refresh the page.',
+        'Doručenka už patří k jinému podání, k tomuto přiznání se nepřipojila.' => 'This delivery receipt already belongs to another filing and was not attached to this tax return.',
         'Zpráva k tomuto podání ve frontě není. Obnovte stránku.' => 'There is no message for this filing in the queue. Refresh the page.',
         'Potvrďte, že jste výsledek ověřili v odeslaných zprávách datové schránky.' => 'Confirm that you checked the outcome among the sent messages in the data box.',
         'Nejistou zprávu lze uzavřít jen z webového rozhraní.' => 'A message with an uncertain outcome can only be closed in the web interface.',

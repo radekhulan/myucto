@@ -439,6 +439,8 @@ final class TaxSubmissionIsdsTest extends TestCase
         self::assertSame('submitted', $this->submissions->find($submissionId, $this->supplierId)['status']);
         $listed = array_column($this->sender->listForSupplier($this->supplierId, 'production'), null, 'id')[$outboxId];
         self::assertSame(['DM-88', true], [$listed['external_message_id'], $listed['resend_blocked'] ?? false]);
+        $archived = $this->dispatch($submissionId);
+        self::assertSame(['DM-88', null], [$archived['external_message_id'], $archived['last_error_message']], 'Archiv ukazuje doložené číslo, ne starý neúspěch.');
         $this->assertCode('already_submitted', fn () => $this->isds->enqueue($this->supplierId, $submissionId, $this->userId));
         $calls = count($this->transport->sentMessages);
         try {
@@ -475,6 +477,31 @@ final class TaxSubmissionIsdsTest extends TestCase
         $this->db->pdo()->prepare('UPDATE submission_outbox SET confirmed_at = NOW() - INTERVAL 16 MINUTE, row_version = row_version + 1 WHERE id = ?')->execute([$outboxId]);
         self::assertSame('failed', $this->sender->resolveUncertain($this->supplierId, $outboxId, $this->context())['dispatch_state']);
         self::assertTrue($this->sender->confirmAndSend($this->supplierId, $outboxId, $this->userId, $this->context())['dispatched']);
+    }
+
+    /** Dohledání zapsalo číslo dřív než samotné odeslání: zpráva odešla, odpověď nesmí být chyba. */
+    public function testLookupFasterThanTheSenderIsNotAnError(): void
+    {
+        [$submissionId] = $this->incomeTaxReturn();
+        $repo = new SubmissionOutboxRepository($this->db);
+        $outboxId = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $this->transport->duringSend = fn () => $repo->markSent($this->supplierId, $outboxId, $this->transport->nextMessageId, (int) $repo->find($this->supplierId, $outboxId)['row_version']);
+        $result = $this->sender->confirmAndSend($this->supplierId, $outboxId, $this->userId, $this->context());
+        self::assertTrue($result['dispatched']);
+        self::assertSame(['sent', 'DM-1000'], [$result['row']['dispatch_state'], $result['row']['external_message_id']]);
+    }
+
+    /** Opakovatelnou hlášku o souběhu dostane při dohledání jen daň z příjmů. */
+    public function testLookupLockConflictIsReportedOnlyForIncomeTax(): void
+    {
+        [$submissionId] = $this->incomeTaxReturn();
+        $e = new \PDOException('Lock wait timeout exceeded');
+        $e->errorInfo = ['HY000', 1205, 'Lock wait timeout exceeded'];
+        $return = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $vat = $this->isds->enqueue($this->supplierId, $this->vatReturn(), $this->userId)['outbox_id'];
+        self::assertSame('tax_return_busy', $this->sender->busyFor($this->supplierId, $return, $e)?->errorCode);
+        self::assertNull($this->sender->busyFor($this->supplierId, $vat, $e));
+        self::assertNull($this->sender->busyFor($this->supplierId, $return, new \PDOException('Jiná chyba.')));
     }
 
     /** Odesílání spadlo ještě před ověřením schránky příjemce, zpráva ale mezi odeslanými je. */
