@@ -64,9 +64,6 @@ final class DppoReconciliationService
             throw $otherCompany !== null ? new TaxReturnException('filed_other_company', $otherCompany, 422, previous: $e) : $e;
         }
         if ($uploadedYear !== $year) {
-            if ($otherCompany !== null) {
-                throw new TaxReturnException('filed_other_company', $otherCompany, 422);
-            }
             throw new TaxReturnException(
                 'reconcile_year_mismatch',
                 sprintf(

@@ -257,16 +257,16 @@ final class FiledDppoPeriodHttpTest extends TestCase
             self::assertSame([], $byYear);
             self::assertSame(['d2.xml', 'o.xml', 'd1.xml'], $names($failed));
         }
-        // Opravné podání s překlepem v začátku už nahradilo dodatečné, řádné za jiný rok proto vyřadit nesmí.
+        // Opravné 1. 1. 2024 – 31. 12. 2025 mohlo patřit k oběma rokům: dodatečné 2025 je novější a platí, řádné 2024 ne.
         $of2025 = str_replace(['01.01.2024', '31.12.2024'], ['01.01.2025', '31.12.2025'], $regular);
         $mistyped = str_replace(['dapdpp_forma="B"', '31.12.2024'], ['dapdpp_forma="O"', '31.12.2025'], $regular);
         $all = [$entry(str_replace('dapdpp_forma="B"', 'dapdpp_forma="D" d_zjist="01.06.2026"', $of2025), 'd25.xml'), $entry($mistyped, 'o25.xml'), $entry($of2025, 'r25.xml'), $entry($regular, 'r24.xml')];
         foreach ([$all, array_reverse($all)] as $order) {
             [$byYear, $failed] = $importer->latestPerYear($this->supplierId, $order, '12345679');
-            self::assertSame([2024 => 'r24.xml', 2025 => 'd25.xml'], array_map(static fn (array $e): string => $e['file'], $byYear));
-            self::assertSame(['o25.xml'], $names($failed));
+            self::assertSame([2025 => 'd25.xml'], array_map(static fn (array $e): string => $e['file'], $byYear));
+            self::assertSame(['o25.xml', 'r24.xml'], $names($failed));
         }
-        // Opravné mohlo nahradit řádné 2025, i když má stejný začátek jako dodatečné za rok 2024.
+        // A naopak: platí dodatečné 2024, řádné 2025 ne.
         $all[0] = $entry(str_replace('dapdpp_forma="B"', 'dapdpp_forma="D" d_zjist="01.06.2026"', $regular), 'd24.xml');
         foreach ([$all, array_reverse($all)] as $order) {
             [$byYear, $failed] = $importer->latestPerYear($this->supplierId, $order, '12345679');
@@ -389,8 +389,8 @@ final class FiledDppoPeriodHttpTest extends TestCase
             [$entry($short, 'b.xml'), $entry($fiscal, 'a.xml'), $entry($prolonged, 'c.xml'), $entry($foreign, 'd.xml'), $entry($replaced, 'e.xml'), $entry($corrected, 'f.xml')], '12345679');
 
         self::assertSame([2024 => 'a.xml', 2025 => 'f.xml'], array_map(static fn (array $e): string => $e['file'], $byYear));
-        self::assertSame(['e.xml', 'c.xml'], array_map(static fn (array $f): string => $f['entry']['file'], $failed));
-        self::assertStringEndsWith('1. 2. 2020 – 30. 6. 2021', $failed[1]['reason']);
+        self::assertSame(['c.xml', 'e.xml'], array_map(static fn (array $f): string => $f['entry']['file'], $failed));
+        self::assertStringEndsWith('1. 2. 2020 – 30. 6. 2021', $failed[0]['reason']);
         self::assertSame([], $notices);
     }
 
