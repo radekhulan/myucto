@@ -344,6 +344,34 @@ final class TaxSubmissionIsdsTest extends TestCase
         self::assertSame($second, $this->epo->enrich([$this->submissions->find($submissionId, $this->supplierId)], $this->supplierId)[0]['isds_dispatch']['id']);
     }
 
+    /** Zrušení převzetí změní vstupy přiznání, zpráva s jeho dřívějším XML proto už odejít nesmí, ani po nové finalizaci. */
+    public function testMessageOfACancelledTakeoverIsNotSent(): void
+    {
+        [$submissionId, $xml] = $this->incomeTaxReturn();
+        $returns = new \MyInvoice\Repository\TaxReturnRepository($this->db);
+        $version = fn (): int => (int) $returns->find($this->supplierId, 2026, 'po')['row_version'];
+        $this->db->pdo()->prepare("UPDATE income_tax_returns SET inputs = ? WHERE supplier_id = ? AND year = 2026")->execute([
+            json_encode(['loss_carryforward' => 1000, 'filed_source' => ['period_to' => '2026-12-31']], JSON_THROW_ON_ERROR), $this->supplierId,
+        ]);
+        $waiting = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $refused = function () use ($waiting): void {
+            $result = $this->sender->confirmAndSend($this->supplierId, $waiting, $this->userId, $this->context());
+            self::assertFalse($result['dispatched']);
+            self::assertSame(['failed', 'income_tax_filing_not_current'], [$result['row']['dispatch_state'], $result['row']['last_error_code']]);
+            self::assertSame([], $this->transport->sentMessages);
+        };
+
+        self::assertNotNull($returns->reopen($this->supplierId, 2026, 'po', $version()));
+        $this->container->get(\MyInvoice\Service\Migration\Shared\FiledDppoImporter::class)->cancel($this->supplierId, 2026, 'radne', 1, $version());
+        self::assertSame([], $returns->find($this->supplierId, 2026, 'po')['inputs']);
+        $refused();
+
+        $row = $returns->find($this->supplierId, 2026, 'po');
+        $snapshotId = $returns->createSnapshot((int) $row['id'], $this->supplierId, [], [], str_replace('790000', '791000', $xml), 'passed', [], $this->userId);
+        self::assertNotNull($returns->finalize($this->supplierId, 2026, 'po', [], $version(), snapshotId: $snapshotId));
+        $refused();
+    }
+
     /** Dokud v datové schránce čeká koncept, tatáž zpráva neodejde jinou cestou, nejde zrušit ani smazat a dohledání ji neuzavře. */
     public function testClaimedConceptStopsEveryOtherWay(): void
     {
