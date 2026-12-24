@@ -67558,7 +67558,7 @@ components:
         recipient_name: { type: [string, "null"] }
         subject: { type: string, description: Věc datové zprávy }
         correlation_reference: { type: string, description: Naše spisová značka (dmSenderIdent) }
-        external_message_id: { type: [string, "null"], description: ID odeslané datové zprávy }
+        external_message_id: { type: [string, "null"], description: 'ID odeslané datové zprávy. U daně z příjmů ho může mít i zpráva `failed` nebo `cancelled`: odeslání se doložilo až dodatečně a přiznání je podané' }
         sent_at: { type: [string, "null"], format: date-time }
         delivered_at: { type: [string, "null"], format: date-time }
         receipt_document_id: { type: [integer, "null"], format: int64 }

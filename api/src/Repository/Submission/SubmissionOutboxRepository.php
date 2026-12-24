@@ -775,6 +775,22 @@ final class SubmissionOutboxRepository
         return $known;
     }
 
+    /** Kdy aplikace zjistila, že zpráva odešla, i když se to do fronty nezapsalo. Čas zápisu do fronty by byl pozdější. */
+    public function knownDispatchTime(int $supplierId, int $id): ?\DateTimeImmutable
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT MIN(k.finished_at) FROM (
+                SELECT finished_at FROM submission_outbox_attempts WHERE supplier_id = ? AND outbox_id = ? AND outcome = 'sent'
+                UNION ALL
+                SELECT finished_at FROM isds_gateway_sessions WHERE supplier_id = ? AND outbox_id = ? AND state = 'approved'
+             ) k"
+        );
+        $stmt->execute([$supplierId, $id, $supplierId, $id]);
+        $at = $stmt->fetchColumn();
+
+        return $at === false || $at === null ? null : new \DateTimeImmutable((string) $at, new \DateTimeZone('UTC'));
+    }
+
     /**
      * Zprávy, které uživatel ještě může schválit v datové schránce.
      *

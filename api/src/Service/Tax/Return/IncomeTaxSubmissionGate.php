@@ -232,7 +232,7 @@ final class IncomeTaxSubmissionGate
         $sha = hash('sha256', (string) ($submission['xml_content'] ?? ''));
         foreach ($history as $row) {
             if ($row['filed'] && hash_equals($row['sha'], $sha)) {
-                throw new TaxReturnException('already_submitted', 'Toto XML už je podané, i když třeba z jiného záznamu archivu. Podruhé ho aplikace neodešle.', 409);
+                throw new TaxReturnException('already_submitted', 'Toto XML už je podané, i když třeba z jiného záznamu archivu. Podruhé ho aplikace neodešle. Pokud ve skutečnosti podané nebylo, podejte ho na daňovém portálu.', 409);
             }
         }
         foreach ($history as $row) {

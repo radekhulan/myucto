@@ -599,6 +599,10 @@ final readonly class DeliveryReceiptService
         $validation = null;
         $sentAt = $receipt->sentAt() ?? $receipt->deliveredAt();
         $state = (string) $submission['dispatch_state'];
+        if ($sentAt === null && IncomeTaxSubmissionGate::coversMessage($submission)) {
+            // Číslo zprávy dokládá odeslání i bez času. Bez zápisu by šlo přiznání podat podruhé, platí proto čas nahrání.
+            $sentAt = new \DateTimeImmutable('now');
+        }
 
         // 1) Odeslání. Ručně odeslané podání se o svém odchodu dozví právě teď.
         if (in_array($state, [

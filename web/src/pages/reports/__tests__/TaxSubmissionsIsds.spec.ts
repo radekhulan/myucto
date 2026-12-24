@@ -250,6 +250,16 @@ describe('TaxSubmissions.vue — odeslání datovou schránkou', () => {
     expect(wrapper.text()).not.toContain('reports.submissions.isds.open_outbox')
   })
 
+  it('uzavřenou zprávu s doloženým číslem neukazuje jako selhání', async () => {
+    const proven = { ...dispatch('failed'), external_message_id: 'DM-1' }
+    const { vm } = await mountWith(submission({ form_code: 'dppdp9', status: 'submitted', isds_dispatch: proven }))
+    expect(vm.isdsStateLabel(proven)).toContain('state_proven')
+    expect(vm.isdsStateClass(proven)).toContain('success')
+    const failed = { ...dispatch('failed'), external_message_id: null }
+    expect(vm.isdsStateLabel(failed)).toContain('state_failed')
+    expect(vm.isdsStateClass(failed)).toContain('danger')
+  })
+
   it('interní čtenář nadále vidí zprávy FÚ', async () => {
     m.canWrite = false
     const item = submission({ isds_dispatch: dispatch('sent') })

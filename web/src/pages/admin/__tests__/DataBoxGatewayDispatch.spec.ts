@@ -354,6 +354,9 @@ describe('návrat z datové schránky', () => {
     expect(vm.primaryAction(submission({ dispatch_state: 'failed' }))).not.toBeNull()
     expect(vm.primaryAction(submission({ dispatch_state: 'failed', resend_blocked: true }))).toBeNull()
     expect(vm.canMarkSent(submission({ dispatch_state: 'failed', resend_blocked: true }))).toBe(true)
+    m.resolve.mockClear()
+    vm.toggleResolve({ ...row, isds_sender_box_id: 'abcdefg', external_message_id: 'DM-1' })
+    expect(m.resolve).toHaveBeenCalledTimes(1)
     expect(vm.canMarkSent(submission({ dispatch_state: 'failed', resend_blocked: true, external_message_id: 'DM-1' }))).toBe(false)
   })
 

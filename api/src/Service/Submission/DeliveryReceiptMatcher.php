@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Submission;
 
 use MyInvoice\Repository\Submission\SubmissionOutboxRepository;
+use MyInvoice\Service\Submission\Channel\DispatchState;
 
 /**
  * Ke kterému podání patří nahraná doručenka.
@@ -179,9 +180,16 @@ final readonly class DeliveryReceiptMatcher
         );
 
         $subject = self::normalizeText($receipt->subject);
+        $closed = [DispatchState::Failed->value, DispatchState::Cancelled->value];
+        $hasOpen = array_filter($rows, static fn (array $row): bool => !in_array((string) $row['dispatch_state'], $closed, true)) !== [];
 
         $described = [];
         foreach ($rows as $row) {
+            // Uzavřené přiznání se vedle čekajících podání nabídne jen při shodné věci, jinak by mátlo u doručenek jiných agend.
+            if ($hasOpen && in_array((string) $row['dispatch_state'], $closed, true)
+                && ($subject === '' || self::normalizeText((string) $row['subject']) !== $subject)) {
+                continue;
+            }
             $reasons = [];
             if ($receipt->recipientBoxId !== null && $row['recipient_box_id'] !== null
                 && strtolower((string) $row['recipient_box_id']) === $receipt->recipientBoxId

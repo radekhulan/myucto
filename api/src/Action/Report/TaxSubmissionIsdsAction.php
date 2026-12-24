@@ -269,9 +269,9 @@ final class TaxSubmissionIsdsAction
         }
 
         if (IncomeTaxSubmissionGate::covers((string) ($this->submissions->find($id, $supplierId)['form_code'] ?? ''))
-            && (int) ($result['submission']['artifact_id'] ?? 0) !== $id) {
+            && ((int) ($result['submission']['artifact_id'] ?? 0) !== $id || ($result['submission']['receipt_document_id'] ?? null) === null)) {
             // Bez vazby na toto přiznání se odeslání nezapsalo a hlášený úspěch by svedl k dalšímu podání.
-            return Json::error($response, 'receipt_not_attached', $result['outbox_id'] === null
+            return Json::error($response, 'receipt_not_attached', $result['outbox_id'] === null || (int) ($result['submission']['artifact_id'] ?? 0) === $id
                 ? (string) $result['message']
                 : 'Doručenka už patří k jinému podání, k tomuto přiznání se nepřipojila.', 409);
         }
@@ -295,7 +295,7 @@ final class TaxSubmissionIsdsAction
         if (($denied = $this->deniedSubmission($request, $supplierId, $id, $response)) !== null) {
             return $denied;
         }
-        $dispatch = $this->epo->activeIsdsDispatch($id, $supplierId);
+        $dispatch = $this->epo->activeIsdsDispatch($id, $supplierId) ?? $this->epo->closedIncomeTaxDispatch($id, $supplierId);
         $items = array_map(
             static fn (array $row): array => [
                 'id' => (int) $row['id'],
@@ -353,7 +353,7 @@ final class TaxSubmissionIsdsAction
             );
         }
 
-        $dispatch = $this->epo->activeIsdsDispatch($id, $supplierId);
+        $dispatch = $this->epo->activeIsdsDispatch($id, $supplierId) ?? $this->epo->closedIncomeTaxDispatch($id, $supplierId);
         $matched = $message['matched_outbox_id'] !== null ? (int) $message['matched_outbox_id'] : null;
         if ($dispatch !== null && $matched === null) {
             $this->inbox->reclassify(

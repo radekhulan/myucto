@@ -1437,7 +1437,8 @@ function toggleReceiptRow(id: number) {
 }
 
 function toggleResolve(row: OutboxSubmission) {
-  if (!row.isds_sender_box_id) {
+  // Známé číslo zprávy server jen dopíše, přístup do schránky k tomu nepotřebuje.
+  if (!row.isds_sender_box_id || row.external_message_id) {
     void resolveUncertain(row)
     return
   }

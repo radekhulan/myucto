@@ -160,7 +160,7 @@ final class TaxSubmissionEpoRepository
         return $row !== false ? $row : null;
     }
 
-    /** Poslední neúspěšná nebo zrušená zpráva s přiznáním k dani z příjmů. Odeslání nedrží, doručenka k ní ale patřit může. */
+    /** Poslední neúspěšná nebo zrušená zpráva s přiznáním k dani z příjmů. Odeslání nedrží, doručenka i odpověď úřadu k ní ale patřit mohou. */
     public function closedIncomeTaxDispatch(int $submissionId, int $supplierId): ?array
     {
         $stmt = $this->db->pdo()->prepare(

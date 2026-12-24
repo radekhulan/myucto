@@ -180,6 +180,7 @@ final class DeliveryReceiptServiceTest extends TestCase
     #[\PHPUnit\Framework\Attributes\TestWith(['channel'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['cancelled'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['stuck'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['without times'])]
     public function testReceiptProvesATaxReturnClosedAsNotSent(string $case): void
     {
         $id = $this->enqueueReturn();
@@ -191,7 +192,7 @@ final class DeliveryReceiptServiceTest extends TestCase
                 $row = $this->outbox->markFailed($this->supplierId, $id, 'verified_not_sent', 'Ručně ověřeno.', (int) $row['row_version']);
             }
         }
-        $this->upload($this->receiptFor($row));
+        $this->upload($this->receiptFor($row, $case === 'without times' ? ['delivery_time' => null, 'acceptance_time' => null] : []));
         self::assertSame('9900001', $this->outbox->knownMessageId($this->supplierId, $id));
         self::assertNotNull($this->outbox->find($this->supplierId, $id)['receipt_document_id']);
         self::assertFalse($this->outboxService->markSentManually($this->supplierId, $id, $this->userId, '9900001')['recorded']);
@@ -214,6 +215,9 @@ final class DeliveryReceiptServiceTest extends TestCase
         $first = $this->upload($bytes);
         self::assertNull($first['outbox_id']);
         self::assertSame([$id], array_column($first['candidates'], 'id'), 'Zrušená mzdová zpráva se nenabízí, zrušené přiznání ano.');
+        $open = (int) $this->enqueue(artifactId: 43)['row']['id'];
+        $other = $this->upload($this->receiptFor($row, ['message_id' => '9900009', 'sender_ident' => null, 'annotation' => 'Jiná věc']));
+        self::assertSame([$open], array_column($other['candidates'], 'id'), 'Vedle čekajícího podání se uzavřené přiznání nabídne jen při shodné věci.');
         $second = $this->upload($bytes, outboxId: $id);
         self::assertSame([$id, 'duplicate_upload_completed'], [$second['outbox_id'], $second['reason']]);
         self::assertSame('9900001', $this->outbox->knownMessageId($this->supplierId, $id));

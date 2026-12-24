@@ -644,15 +644,22 @@ function isdsSendLabel(item: TaxSubmission): string {
     : t('reports.submissions.isds.send')
 }
 
+/** Uzavřená zpráva s číslem: odeslání se doložilo až dodatečně, stav fronty už změnit nejde. */
+function isdsProven(dispatch: TaxIsdsDispatch): boolean {
+  return ['failed', 'cancelled'].includes(dispatch.dispatch_state) && !!dispatch.external_message_id
+}
+
 function isdsStateLabel(dispatch: TaxIsdsDispatch): string {
   if (dispatch.dispatch_state === 'sent' && dispatch.external_message_id) {
     return t('reports.submissions.isds.state_sent_id', { id: dispatch.external_message_id })
   }
+  if (isdsProven(dispatch)) return t('reports.submissions.isds.state_proven', { id: dispatch.external_message_id })
   return t(`reports.submissions.isds.state_${dispatch.dispatch_state}`)
 }
 
-function isdsStateClass(state: string): string {
-  if (['sent', 'delivered'].includes(state)) return 'bg-success-50 text-success-700 border-success-500/30'
+function isdsStateClass(dispatch: TaxIsdsDispatch): string {
+  const state = dispatch.dispatch_state
+  if (['sent', 'delivered'].includes(state) || isdsProven(dispatch)) return 'bg-success-50 text-success-700 border-success-500/30'
   if (state === 'failed') return 'bg-danger-50 text-danger-600 border-danger-500/30'
   if (['ready', 'sending', 'send_uncertain'].includes(state)) return 'bg-warning-50 text-warning-700 border-warning-500/30'
   return 'bg-neutral-100 text-neutral-600 border-neutral-200'
@@ -2156,7 +2163,7 @@ useWindowRefresh(refreshSilently, () => !loading.value
                   {{ lifecycleLabel('awaiting_confirmation') }}
                 </div>
                 <div v-if="isdsDispatch(item)" class="mt-1" :data-test="`isds-state-${item.id}`">
-                  <span :class="['inline-flex rounded-full border px-2 py-0.5 text-xs font-medium', isdsStateClass(isdsDispatch(item)!.dispatch_state)]"
+                  <span :class="['inline-flex rounded-full border px-2 py-0.5 text-xs font-medium', isdsStateClass(isdsDispatch(item)!)]"
                     :title="isdsDispatch(item)!.last_error_message ?? undefined">
                     {{ t('reports.submissions.isds.badge_prefix') }} · {{ isdsStateLabel(isdsDispatch(item)!) }}
                   </span>
@@ -2234,7 +2241,7 @@ useWindowRefresh(refreshSilently, () => !loading.value
             <span class="text-xs text-neutral-500">{{ item.artifacts.length }} {{ t('reports.submissions.files') }}</span>
           </div>
           <div v-if="isdsDispatch(item)" class="mt-2">
-            <span :class="['inline-flex rounded-full border px-2 py-0.5 text-xs font-medium', isdsStateClass(isdsDispatch(item)!.dispatch_state)]">
+            <span :class="['inline-flex rounded-full border px-2 py-0.5 text-xs font-medium', isdsStateClass(isdsDispatch(item)!)]">
               {{ t('reports.submissions.isds.badge_prefix') }} · {{ isdsStateLabel(isdsDispatch(item)!) }}
             </span>
           </div>
@@ -2379,7 +2386,7 @@ useWindowRefresh(refreshSilently, () => !loading.value
                 <h3 class="font-medium text-sm">{{ t('reports.submissions.isds.detail_title') }}</h3>
                 <p class="text-xs text-neutral-500 mt-1">{{ t('reports.submissions.isds.receipt_note') }}</p>
               </div>
-              <span :class="['inline-flex rounded-full border px-2 py-0.5 text-xs font-medium', isdsStateClass(isdsDispatch(selected)!.dispatch_state)]">
+              <span :class="['inline-flex rounded-full border px-2 py-0.5 text-xs font-medium', isdsStateClass(isdsDispatch(selected)!)]">
                 {{ isdsStateLabel(isdsDispatch(selected)!) }}
               </span>
             </div>

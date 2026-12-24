@@ -479,6 +479,62 @@ final class TaxSubmissionIsdsTest extends TestCase
         self::assertTrue($this->sender->confirmAndSend($this->supplierId, $outboxId, $this->userId, $this->context())['dispatched']);
     }
 
+    /** Doručenka, která patří jinému podání, se k přiznání nepřipojí a archiv nesmí hlásit úspěch. */
+    public function testReceiptOfAnotherFilingIsNotReportedAsAttached(): void
+    {
+        [$submissionId] = $this->incomeTaxReturn();
+        $vatId = $this->vatReturn();
+        $this->isds->enqueue($this->supplierId, $submissionId, $this->userId);
+        $this->isds->enqueue($this->supplierId, $vatId, $this->userId);
+        $bytes = \MyInvoice\Tests\Support\SyntheticZfoBuilder::receipt(['message_id' => '9900077', 'delivery_time' => date(DATE_ATOM), 'acceptance_time' => date(DATE_ATOM, time() + 60)]);
+        $action = $this->container->get(TaxSubmissionIsdsAction::class);
+        $upload = function (int $id) use ($action, $bytes): array {
+            $file = new \Slim\Psr7\UploadedFile((new \Slim\Psr7\Factory\StreamFactory())->createStream($bytes), 'dorucenka.zfo', 'application/octet-stream', strlen($bytes), UPLOAD_ERR_OK);
+            $response = $action->uploadReceipt($this->request($id)->withUploadedFiles(['file' => $file]), new Psr7Response(), ['id' => (string) $id]);
+            return [$response->getStatusCode(), (string) $response->getBody()];
+        };
+        [$status, $json] = $upload($vatId);
+        self::assertSame(200, $status, $json);
+        [$status, $json] = $upload($submissionId);
+        self::assertSame(409, $status, $json);
+        self::assertStringContainsString('receipt_not_attached', $json);
+        self::assertNotSame('submitted', $this->submissions->find($submissionId, $this->supplierId)['status']);
+    }
+
+    /** Odpověď úřadu spárovaná se zprávou, jejíž odeslání se doložilo až po uzavření, patří k tomuto přiznání. */
+    public function testOfficeReplyBelongsToAReturnProvenAfterwards(): void
+    {
+        [$submissionId] = $this->incomeTaxReturn();
+        $outboxId = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $this->sender->cancel($this->supplierId, $outboxId);
+        $this->sender->markSentManually($this->supplierId, $outboxId, $this->userId, 'DM-90');
+        $message = $this->container->get(\MyInvoice\Repository\Submission\SubmissionInboxRepository::class)->record([
+            'supplier_id' => $this->supplierId, 'environment' => 'production', 'channel' => 'isds', 'external_message_id' => '9900088',
+            'sender_box_id' => 'abcdefg', 'sender_name' => 'Syntetický úřad', 'subject' => 'Syntetická odpověď', 'sender_ident' => null,
+            'classification' => 'tax_office_response', 'matched_outbox_id' => $outboxId, 'document_id' => $this->document('odpoved'),
+            'delivered_at' => null, 'accepted_at' => null, 'raw_sha256' => null,
+        ]);
+        $action = $this->container->get(TaxSubmissionIsdsAction::class);
+        $listed = $action->inboxCandidates($this->request($submissionId), new Psr7Response(), ['id' => (string) $submissionId]);
+        self::assertStringContainsString('9900088', (string) $listed->getBody());
+        $linked = $action->linkInbox($this->request($submissionId), new Psr7Response(), ['id' => (string) $submissionId, 'messageId' => (string) $message['id']]);
+        self::assertSame(200, $linked->getStatusCode(), (string) $linked->getBody());
+    }
+
+    /** Schválení zapsané v relaci brány se do fronty dostane až později: platí čas schválení, ne čas dopsání. */
+    public function testAdoptedMessageKeepsTheApprovalTime(): void
+    {
+        [$submissionId] = $this->incomeTaxReturn();
+        $outboxId = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $this->pendingConcept($outboxId);
+        $this->session($outboxId, "state = 'approved', concept_dm_id = 'DM-9', finished_at = UTC_TIMESTAMP() - INTERVAL 3 DAY");
+        $listed = array_column($this->sender->listForSupplier($this->supplierId, 'production'), null, 'id')[$outboxId];
+        self::assertSame('DM-9', $listed['external_message_id'], 'Známé číslo ukáže fronta i před dopsáním.');
+        $row = $this->sender->adoptKnownMessage($this->supplierId, $outboxId);
+        self::assertSame('sent', $row['dispatch_state']);
+        self::assertEqualsWithDelta(time() - 3 * 86400, strtotime((string) $row['sent_at']), 3700);
+    }
+
     /** Dohledání zapsalo číslo dřív než samotné odeslání: zpráva odešla, odpověď nesmí být chyba. */
     public function testLookupFasterThanTheSenderIsNotAnError(): void
     {
