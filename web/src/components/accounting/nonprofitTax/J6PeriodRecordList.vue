@@ -8,9 +8,8 @@ import FieldNote from '@/components/ui/FieldNote.vue'
 import RequiredMark from '@/components/ui/RequiredMark.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formLabel, formTextarea } from '@/components/ui/formStyles'
-import { formatUtcDateTime } from '@/composables/useFormat'
 import { useToast } from '@/composables/useToast'
-import { activityKindLabel, titleLabel } from './j6Labels'
+import { activityKindLabel, titleLabel, utcDateTimeLabel } from './j6Labels'
 import { periodPosture, periodRowLabel } from './j6PeriodRecords'
 
 /**
@@ -161,7 +160,7 @@ async function confirmCancel() {
           <div class="min-w-0">
             <p class="font-medium">{{ label(row) }}</p>
             <p class="break-words">{{ content(row) }}</p>
-            <p class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.list.version', { version: row.version_no, author: row.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: formatUtcDateTime(row.created_at) }) }}</p>
+            <p class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.list.version', { version: row.version_no, author: row.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: utcDateTimeLabel(locale, row.created_at) }) }}</p>
             <p class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.list.posture', { posture: posture(row) }) }}</p>
             <p v-if="row.record_kind === 'activity' && row.dependents" class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.list.dependents', { count: row.dependents }, row.dependents) }}</p>
           </div>
@@ -179,7 +178,7 @@ async function confirmCancel() {
         </div>
         <ol v-if="history?.id === row.id" data-test="period-record-versions" class="mt-2 space-y-1 border-t border-neutral-200 pt-2 text-xs">
           <li v-for="version in history.versions" :key="version.id">
-            {{ t('nonprofitTaxPeriodRecords.list.version', { version: version.version_no, author: version.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: formatUtcDateTime(version.created_at) }) }} ·
+            {{ t('nonprofitTaxPeriodRecords.list.version', { version: version.version_no, author: version.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: utcDateTimeLabel(locale, version.created_at) }) }} ·
             {{ version.state === 'cancelled' ? t('nonprofitTaxPeriodRecords.list.versionCancelled', { note: version.note ?? '' }) : content(version) }}
           </li>
         </ol>

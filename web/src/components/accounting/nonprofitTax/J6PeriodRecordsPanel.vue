@@ -7,10 +7,9 @@ import type { J6Draft, J6DraftEnvelope, J6TaxDecision } from '@/api/nonprofitTax
 import type { PeriodRecordItem, PeriodRecordMode, PeriodRecordScope } from '@/api/nonprofitTaxPeriodRecords'
 import { BTN_DISABLED_NOTE, ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { formBox, formSubBox } from '@/components/ui/formStyles'
-import { formatUtcDateTime } from '@/composables/useFormat'
 import { useToast } from '@/composables/useToast'
 import J6PeriodRecordList from './J6PeriodRecordList.vue'
-import { activityKindLabel, loadActivityKinds, titleLabel } from './j6Labels'
+import { activityKindLabel, loadActivityKinds, titleLabel, utcDateTimeLabel } from './j6Labels'
 import { PERIOD_RECORD_CLASSES, invalidatedByPlan, offersReplace, periodRowLabel, writesSomething, writtenCount } from './j6PeriodRecords'
 import { useJ6PeriodRecords } from './useJ6PeriodRecords'
 
@@ -191,7 +190,7 @@ defineExpose({ open })
             <p v-if="item.error" class="text-xs text-warning-700">{{ item.error.message }}</p>
             <p v-if="item.title" class="text-xs">{{ t('nonprofitTaxPeriodRecords.draftDecision', { title: titleLabel(t, te, item.title) }) }}</p>
             <template v-if="item.saved">
-              <p class="text-xs">{{ t(item.saved.state === 'cancelled' ? 'nonprofitTaxPeriodRecords.cancelledDecision' : 'nonprofitTaxPeriodRecords.savedDecision', { title: titleLabel(t, te, item.saved.payload.title), author: item.saved.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: formatUtcDateTime(item.saved.created_at) }) }}</p>
+              <p class="text-xs">{{ t(item.saved.state === 'cancelled' ? 'nonprofitTaxPeriodRecords.cancelledDecision' : 'nonprofitTaxPeriodRecords.savedDecision', { title: titleLabel(t, te, item.saved.payload.title), author: item.saved.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: utcDateTimeLabel(locale, item.saved.created_at) }) }}</p>
               <p v-if="item.class === 'confirm' && item.saved.row" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.savedFor', { row: periodRowLabel(t, locale, item.saved.row, item.source_id) }) }}</p>
             </template>
             <button v-if="itemAction(shown.mode, item)" type="button" :data-test="'period-records-item-' + itemAction(shown.mode, item)!.label" class="mt-2 whitespace-nowrap" :class="btnOutline('neutral')" :disabled="blocked" @click="itemAction(shown.mode, item)!.run()">
