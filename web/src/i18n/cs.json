@@ -41228,7 +41228,7 @@
       "startedAt": "Zahájeno",
       "sent": "Podání odešlo do datové schránky příjemce.",
       "notSent": "Podání se nepodařilo odeslat.",
-      "resendInArchive": "Tuto zprávu znovu odeslat nejde. Přiznání zařaďte k odeslání znovu v archivu podání.",
+      "resendInArchive": "Tuto zprávu znovu odeslat nejde. Pokud přiznání ještě není podané, zařaďte ho k odeslání znovu v archivu podání.",
       "provenSent": "Odeslání této zprávy je doložené. Přiznání znovu neposílejte.",
       "uncertain": "Spojení se přerušilo a není jisté, jestli zpráva odešla. Neodesílejte ji znovu - použijte „Dohledat, jestli odešlo“.",
       "uncertainHint": "Není jisté, jestli zpráva odešla. Neodesílejte ji ručně znovu, mohlo by vzniknout dvojí podání - nechte to dohledat tlačítkem níž.",

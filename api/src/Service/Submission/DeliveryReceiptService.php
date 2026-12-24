@@ -598,10 +598,13 @@ final readonly class DeliveryReceiptService
         if ($submission === null) {
             throw new SubmissionChannelException('submission_not_found', 'Podání ve frontě není.', 404);
         }
+        $numberDiffers = false;
         if (IncomeTaxSubmissionGate::coversMessage($submission)) {
-            // Doručenka je jednorázová: cizí by zabrala místo té pravé a přepsala čas doručení.
+            // Doručenka je jednorázová: cizí by zabrala místo té pravé a přepsala čas doručení. Naše značka ale vazbu
+            // dokládá sama, číslo mohl uživatel u ručně odeslané zprávy opsat špatně a opravit ho nejde.
             $known = $submission['external_message_id'] ?? $this->outbox->knownMessageId($supplierId, $outboxId);
-            if ($known !== null && (string) $known !== $receipt->messageId) {
+            $numberDiffers = $known !== null && (string) $known !== $receipt->messageId;
+            if ($numberDiffers && $receipt->senderIdent !== (string) $submission['correlation_reference']) {
                 throw new SubmissionChannelException('receipt_not_attached', 'Doručenka nepatří k odeslané zprávě s tímto přiznáním, která má číslo: ' . $known . '.', 409);
             }
         }
@@ -619,7 +622,8 @@ final readonly class DeliveryReceiptService
             DispatchState::Ready->value,
             DispatchState::Sending->value,
             DispatchState::SendUncertain->value,
-        ], true) || (in_array($state, [DispatchState::Failed->value, DispatchState::Cancelled->value], true) && IncomeTaxSubmissionGate::coversMessage($submission))) {
+        ], true) || (in_array($state, [DispatchState::Failed->value, DispatchState::Cancelled->value], true)
+            && IncomeTaxSubmissionGate::coversMessage($submission) && !$numberDiffers)) {
             // Doručenka vyvrací i přiznání uzavřené jako neodeslané nebo zrušené. Bez zápisu by šlo podat podruhé.
             if ($sentAt === null) {
                 // Bez času nejde `sent_at` zapsat tak, aby neodporoval doručení.

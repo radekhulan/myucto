@@ -256,6 +256,56 @@ final class DeliveryReceiptServiceTest extends TestCase
         self::assertNotNull($this->outbox->find($this->supplierId, $second)['receipt_document_id'], 'Pravá doručenka druhé zprávy se připojí.');
     }
 
+    /** Číslo opsané s překlepem opravit nejde. Doručenka s naší značkou se přesto připojí a zpráva zůstane doložená. */
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testOurReferenceOutweighsAMistypedNumber(bool $closed): void
+    {
+        $id = $this->enqueueReturn();
+        $row = $closed ? $this->outboxService->cancel($this->supplierId, $id) : $this->outbox->find($this->supplierId, $id);
+        $this->outboxService->markSentManually($this->supplierId, $id, $this->userId, '9900010');
+        $result = $this->upload($this->receiptFor($row), outboxId: $id);
+        self::assertSame($id, $result['outbox_id'], (string) $result['message']);
+        self::assertNotNull($this->outbox->find($this->supplierId, $id)['receipt_document_id']);
+    }
+
+    /** Doručenka cizího podání se u přiznání odmítne při nahrání i při přiřazení z nezařazených. */
+    public function testForeignReceiptIsRefusedAtTheReturn(): void
+    {
+        $id = $this->enqueueReturn();
+        $other = $this->receiptFor($this->enqueue()['row'], ['message_id' => '9900005']);
+        self::assertSame('matched', $this->upload($other)['status']);
+        $refused = function (callable $step): void {
+            try {
+                $step();
+                self::fail('Cizí doručenka se k přiznání nesmí připojit.');
+            } catch (SubmissionChannelException $e) {
+                self::assertSame('receipt_not_attached', $e->errorCode);
+            }
+        };
+        $refused(fn () => $this->upload($other, outboxId: $id));
+
+        $row = $this->outbox->claimForGatewaySending($this->supplierId, $id, $this->userId);
+        $row = $this->outbox->markSent($this->supplierId, $id, '9900002', (int) $row['row_version']);
+        $waiting = $this->upload($this->receiptFor($row, ['sender_ident' => null]));
+        self::assertNull($waiting['outbox_id']);
+        $refused(fn () => $this->service->confirmMatch($this->supplierId, (int) $waiting['inbox_message_id'], $id, $this->userId));
+        $row = $this->outbox->find($this->supplierId, $id);
+        self::assertSame(['sent', null], [$row['dispatch_state'], $row['receipt_document_id']]);
+        self::assertContains((int) $waiting['inbox_message_id'], array_map('intval', array_column($this->service->listUnmatched($this->supplierId, 'test'), 'id')));
+    }
+
+    /** Nabídka je omezená počtem: novější uzavřená přiznání nesmí vytlačit podání, které na doručenku čeká. */
+    public function testClosedReturnsDoNotPushOutAnOpenFiling(): void
+    {
+        $open = (int) $this->enqueue()['row']['id'];
+        for ($i = 1; $i <= 20; $i++) {
+            $row = $this->outboxService->cancel($this->supplierId, $this->enqueueReturn('-' . $i));
+        }
+        $result = $this->upload($this->receiptFor($row, ['sender_ident' => null]));
+        self::assertContains($open, array_column($result['candidates'], 'id'));
+    }
+
     /** Odeslání dohledané den po doručení nese pozdější čas. Doručenka se přesto připojí. */
     public function testReceiptOlderThanTheRecordedDispatchIsAttached(): void
     {
