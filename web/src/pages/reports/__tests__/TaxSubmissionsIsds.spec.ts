@@ -149,6 +149,8 @@ async function mountWith(item: TaxSubmission, scope: 'tax' | 'payroll' = 'tax') 
     canHandoff: (item: TaxSubmission) => boolean
     canOfferDirectActions: (item: TaxSubmission) => boolean
     isdsSendLabel: (item: TaxSubmission) => string
+    isdsStateLabel: (item: TaxIsdsDispatch) => string
+    isdsStateClass: (item: TaxIsdsDispatch) => string
   }
   return { wrapper, vm }
 }

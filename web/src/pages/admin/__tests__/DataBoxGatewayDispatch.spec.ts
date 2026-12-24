@@ -354,7 +354,7 @@ describe('návrat z datové schránky', () => {
   })
 
   it('nenalezené přiznání nehlásí jako nedostupnou schránku a neúspěšné z brány nenabídne odeslat', async () => {
-    const row = submission({ dispatch_state: 'send_uncertain', dispatch_mode: 'gateway' })
+    const row = submission({ dispatch_state: 'send_uncertain' })
     m.resolve.mockResolvedValue({ ...row, lookup: 'not_found' })
     const wrapper = mount(DataBox, { shallow: true })
     await flushPromises()
