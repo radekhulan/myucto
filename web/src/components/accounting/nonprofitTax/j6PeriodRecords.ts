@@ -1,0 +1,44 @@
+import type { PeriodRecord, PeriodRecordInvalidated, PeriodRecordMode, PeriodRecordRow } from '@/api/nonprofitTaxPeriodRecords'
+import { dateLabel, money } from './j6Labels'
+import type { PeriodRecordPlan } from './useJ6PeriodRecords'
+
+type Translate = (key: string, params?: Record<string, unknown>) => string
+
+/** Pořadí tříd v přehledu: co se zapíše, co zbývá vyřešit, co se nemění. */
+export const PERIOD_RECORD_CLASSES: Record<PeriodRecordMode, readonly string[]> = {
+  save: ['new', 'overwrite', 'stale', 'activity_conflict', 'refused', 'same', 'undecided'],
+  apply: ['write', 'update', 'replace', 'link', 'removed', 'confirm', 'refused', 'resave', 'manual_refused', 'manual', 'same', 'undecided'],
+}
+const sum = (counts: Record<string, number>, names: readonly string[]) => names.reduce((total, name) => total + (counts[name] ?? 0), 0)
+
+/** Liší se něco, co přepíše (uložení) nebo nahradí (použití) až výslovná volba uživatele? */
+export function offersReplace(plan: PeriodRecordPlan): boolean {
+  return plan.mode === 'save' ? sum(plan.counts, ['overwrite']) > 0 || plan.activities.some(item => item.class === 'overwrite')
+    : plan.replace || sum(plan.counts, ['manual', 'manual_refused']) > 0
+}
+/** Zapíše spuštění s touto volbou něco? */
+export function writesSomething(plan: PeriodRecordPlan, replace: boolean): boolean {
+  if (plan.mode === 'save') return sum(plan.counts, ['new']) > 0 || plan.activities.some(item => item.class === 'new') || (replace && offersReplace(plan))
+  return sum(plan.counts, ['write', 'update', 'replace', 'link', 'removed', 'confirm', 'refused']) > 0
+    || plan.activities.some(item => ['write', 'update', 'removed'].includes(item.class))
+}
+/** Dopad jen těch činností, které průchod zapíše, a rozhodnutí neplatných už teď. */
+export function invalidatedByPlan(plan: PeriodRecordPlan): PeriodRecordInvalidated[] {
+  const written = plan.activities.filter(item => ['new', 'overwrite', 'write', 'update', 'removed'].includes(item.class)).map(item => item.activity_kind_id)
+  return plan.invalidated.filter(item => !item.pending || written.includes(item.activity_kind_id))
+}
+/** Počet rozhodnutí, která běh uložil nebo zapsal do konceptu. */
+export function writtenCount(mode: PeriodRecordMode, counts: Record<string, number>, replace: boolean): number {
+  return mode === 'save' ? sum(counts, replace ? ['new', 'overwrite'] : ['new']) : sum(counts, ['write', 'update', 'replace'])
+}
+
+/** Řádek deníku podle stavu při uložení: datum, účet, částka. */
+export function periodRowLabel(t: Translate, locale: string, row: PeriodRecordRow | null, sourceId: string): string {
+  const parts = row ? [dateLabel(locale, row.date), row.account_code, row.amount_cents === null ? '' : money(locale, row.amount_cents)].filter(Boolean) : []
+  return parts.length ? parts.join(' · ') : t('nonprofitTaxJ6.source.lineLabel', { line: sourceId.replace(/^line:/, '') })
+}
+/** Postavení poplatníka z klíče `rules:<druh>` nebo `manual:<druh>`. */
+export function periodPosture(record: Pick<PeriodRecord, 'posture_key'>): { kind: string; manual: boolean } {
+  const [method, kind = ''] = record.posture_key.split(':')
+  return { kind, manual: method === 'manual' }
+}

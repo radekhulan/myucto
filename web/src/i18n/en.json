@@ -48527,6 +48527,134 @@
     },
     "groupRevisionChanged": "The draft has changed in the meantime."
   },
+  "nonprofitTaxPeriodRecords": {
+    "title": "Decisions saved for the period",
+    "help": "Saved decisions and activity evidence can be used by everyone preparing the assessment for this period. They survive a draft reset. A new or changed line is never decided from them automatically.",
+    "partialScope": "Applies to the selected lines only.",
+    "stopped": "Writing stopped. Everything written so far is kept. Run the action again; finished lines are skipped.",
+    "noRows": "There are no lines in this scope.",
+    "items": "Lines to resolve",
+    "moreItems": "Showing {shown} of {total} lines.",
+    "removedCohorts": "Removed price cohorts: {cohorts}.",
+    "draftDecision": "In the draft: {title}",
+    "savedDecision": "Saved for the period: {title} ({author}, {time})",
+    "cancelledDecision": "The saved decision was cancelled: {title} ({author}, {time})",
+    "savedFor": "Saved for this state of the line: {row}",
+    "unknownAuthor": "unknown user",
+    "progress": {
+      "planning": "Comparing, {count} line so far. | Comparing, {count} lines so far.",
+      "writing": "Writing, {count} line so far. | Writing, {count} lines so far."
+    },
+    "save": {
+      "action": "Save for the period",
+      "planTitle": "What will be saved for the period",
+      "resultTitle": "Saved for the period",
+      "stoppedTitle": "Saving did not finish",
+      "run": "Save",
+      "replace": "Overwrite saved decisions and activity evidence that differ from the draft. Previous versions stay in the history.",
+      "nothing": "There is nothing to save. Either everything is saved, or only records that must be explicitly overwritten differ.",
+      "done": "{count} decision saved for the period. | {count} decisions saved for the period.",
+      "invalidated": "{kind}: the new activity evidence invalidates {count} decision saved so far (including lines you are saving now). | {kind}: the new activity evidence invalidates {count} decisions saved so far (including lines you are saving now).",
+      "classes": {
+        "new": "Save as new: {count} line | Save as new: {count} lines",
+        "overwrite": "Differs from the saved decision: {count} line | Differs from the saved decision: {count} lines",
+        "stale": "Changed for the period meanwhile: {count} line | Changed for the period meanwhile: {count} lines",
+        "activity_conflict": "Waiting for activity evidence: {count} line | Waiting for activity evidence: {count} lines",
+        "refused": "Decision fails the check: {count} line | Decision fails the check: {count} lines",
+        "same": "Already saved: {count} line | Already saved: {count} lines",
+        "undecided": "Undecided: {count} line | Undecided: {count} lines"
+      },
+      "reasons": {
+        "overwrite": "A different decision or line state is saved for the period.",
+        "stale": "Someone changed the decision saved for the period. Apply the saved decisions first.",
+        "activity_conflict": "The line relies on an activity whose evidence will not be saved for the period.",
+        "refused": "The decision fails the calculation rules."
+      },
+      "activities": {
+        "new": "evidence will be saved",
+        "overwrite": "evidence differs from the saved one",
+        "stale": "someone changed the saved evidence, apply the saved decisions first",
+        "refused": "evidence is incomplete, complete it on the Activities tab"
+      }
+    },
+    "apply": {
+      "action": "Apply saved",
+      "planTitle": "What will be added to the draft",
+      "resultTitle": "Added to the draft",
+      "stoppedTitle": "Applying did not finish",
+      "run": "Apply",
+      "replace": "Replace manual decisions with the saved ones where the line has not changed since saving.",
+      "nothing": "The draft already contains the saved decisions, or none usable are saved for the period.",
+      "done": "{count} saved decision added to the draft. | {count} saved decisions added to the draft.",
+      "invalidated": "{kind}: {count} adopted decision in the draft is invalid because of the activity evidence. | {kind}: {count} adopted decisions in the draft are invalid because of the activity evidence.",
+      "classes": {
+        "write": "Add: {count} line | Add: {count} lines",
+        "update": "Update to a newer version: {count} line | Update to a newer version: {count} lines",
+        "replace": "Replace manual decision: {count} line | Replace manual decision: {count} lines",
+        "link": "Manual decision identical to the saved one: {count} line | Manual decision identical to the saved one: {count} lines",
+        "removed": "Remove cancelled: {count} line | Remove cancelled: {count} lines",
+        "confirm": "Changed, needs confirmation: {count} line | Changed, needs confirmation: {count} lines",
+        "refused": "Saved decision fails the check: {count} line | Saved decision fails the check: {count} lines",
+        "resave": "Save for the period again: {count} line | Save for the period again: {count} lines",
+        "manual_refused": "Manual decision fails the check: {count} line | Manual decision fails the check: {count} lines",
+        "manual": "Manual decision kept: {count} line | Manual decision kept: {count} lines",
+        "same": "No change: {count} line | No change: {count} lines",
+        "undecided": "Undecided, nothing saved: {count} line | Undecided, nothing saved: {count} lines"
+      },
+      "reasons": {
+        "update": "A newer version is saved for the period.",
+        "replace": "The manual decision will be replaced by the saved one.",
+        "removed": "The saved decision was cancelled and will be removed from the draft.",
+        "confirm": "The line has changed since saving. Decide it and save it for the period again.",
+        "refused": "The saved decision fails the calculation rules and will not stay in the draft.",
+        "resave": "The content is the same, but the line has changed since saving. Save it for the period again.",
+        "manual_refused": "Your manual decision fails the calculation rules. It is kept; correct it.",
+        "manual": "Your manual decision differs from the saved one and is kept."
+      },
+      "activities": {
+        "write": "evidence will be added",
+        "update": "evidence will be updated",
+        "removed": "evidence was cancelled and will be removed from the draft",
+        "manual": "your evidence differs from the saved one and is kept"
+      }
+    },
+    "list": {
+      "show": "Show saved",
+      "hide": "Hide saved",
+      "view": "What to show",
+      "views": {
+        "decision": "Decisions",
+        "activity": "Activities",
+        "vanished": "Missing lines"
+      },
+      "vanishedHelp": "Saved records whose line or activity kind is no longer in the sources, for example after reposting. They have no effect and can be cancelled.",
+      "groupOnly": "This group only: {group}",
+      "allGroups": "All groups",
+      "narrow": "This group only",
+      "empty": {
+        "decision": "No decision is saved for the period.",
+        "activity": "No activity evidence is saved for the period.",
+        "vanished": "Every saved record still has its line or activity kind in the sources."
+      },
+      "version": "Version {version}, {author}, {time}",
+      "versionCancelled": "cancelled: {note}",
+      "posture": "Valid for taxpayer status: {posture}",
+      "manualPosture": "{posture}, manual method",
+      "dependents": "{count} saved decision relies on it. | {count} saved decisions rely on it.",
+      "dependentsLost": "Cancelling invalidates {count} saved decision that relies on the activity evidence. | Cancelling invalidates {count} saved decisions that rely on the activity evidence.",
+      "history": "History",
+      "more": "Load more",
+      "cancel": "Cancel saved",
+      "cancelShown": "Cancel shown ({count})",
+      "cancelTitle": "Cancel records saved for the period",
+      "cancelConfirm": "Cancel {count} saved record? It leaves drafts only when saved decisions are applied again. The history is kept. | Cancel {count} saved records? They leave drafts only when saved decisions are applied again. The history is kept.",
+      "cancelRun": "Cancel saved",
+      "keep": "Keep",
+      "reason": "Reason for cancelling",
+      "reasonRequired": "Enter a reason for cancelling.",
+      "cancelled": "{count} saved record cancelled. | {count} saved records cancelled."
+    }
+  },
   "propertyPayments": {
     "abo": {
       "account": "Paying bank account",

@@ -1,0 +1,178 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { i18n } from '@/i18n'
+import cs from '@/i18n/cs.json'
+import en from '@/i18n/en.json'
+import type { J6Draft } from '@/api/nonprofitTaxJ6Types'
+import J6PeriodRecordList from '../J6PeriodRecordList.vue'
+import J6PeriodRecordsPanel from '../J6PeriodRecordsPanel.vue'
+import { PERIOD_RECORD_CLASSES } from '../j6PeriodRecords'
+
+const mocks = vi.hoisted(() => ({ plan: vi.fn(), write: vi.fn(), list: vi.fn(), vanished: vi.fn(), history: vi.fn(), cancel: vi.fn(), getDraft: vi.fn(), success: vi.fn() }))
+vi.mock('@/api/nonprofitTaxPeriodRecords', () => ({ nonprofitTaxPeriodRecordsApi: mocks }))
+vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: { getDraft: mocks.getDraft } }))
+vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ types: [{ id: 1, system_key: 'activity_kind' }], values: [{ id: 5, type_id: 1, code: 'SPORT', name: 'Syntetický sport', is_active: true }] }) } }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: mocks.success, error: vi.fn() }) }))
+
+const draft = { id: 11, revision_no: 4 } as J6Draft
+const row = { line_id: 1, account_code: '602', date: '2026-05-01', kind: 'revenue', amount_cents: 10000, activity: 'main', activity_kind_id: 5, tax_regime: 'subject', group: 'revenue|1|main|5|subject' }
+const decision = (id: number) => ({ id, record_kind: 'decision', record_key: 'line:' + id, version_no: 1, state: 'active', note: null, author: 'Alena', created_at: '2026-12-24 10:00:00.000000',
+  posture_key: 'rules:non_vpp', payload: { title: 'business', evidence: 'Syntetická faktura' }, row })
+const step = (over: Record<string, unknown> = {}) => ({ counts: {}, items: [], activities: [], next: null, revision: 4, head: 9, posture: 'rules:non_vpp', check: 'token', invalidated: [], ...over })
+const stubs = { ConfirmDialog: { props: ['title', 'message', 'busy'], emits: ['confirm', 'cancel'], template: '<div data-test="dialog"><p>{{ message }}</p><slot /><button data-test="dialog-ok" @click="$emit(\'confirm\')" /></div>' } }
+const panel = (props: Record<string, unknown> = {}) => mount(J6PeriodRecordsPanel, { props: { supplierId: 22, periodId: 7, draft, canManage: true, disabled: false, ...props }, global: { plugins: [i18n], stubs } })
+const list = (props: Record<string, unknown> = {}) => mount(J6PeriodRecordList, { props: { supplierId: 22, periodId: 7, draftId: 11, kinds: [], editable: true, reloadToken: 0, ...props }, global: { plugins: [i18n], stubs } })
+const at = (name: string) => `[data-test="${name}"]`
+
+beforeAll(() => { i18n.global.setLocaleMessage('cs', cs as never) })
+beforeEach(() => { vi.resetAllMocks() })
+
+describe('J6PeriodRecordsPanel', () => {
+  it('writes only after the plan is confirmed and hands over the reloaded draft', async () => {
+    const envelope = { draft: { ...draft, revision_no: 5 } }
+    mocks.plan.mockResolvedValue(step({ counts: { write: 2 } }))
+    mocks.write.mockResolvedValue(step({ counts: { write: 2 }, revision: 5 }))
+    mocks.getDraft.mockResolvedValue(envelope)
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    expect(mocks.write).not.toHaveBeenCalled()
+    expect(wrapper.find(at('period-records-count-write')).text()).toBe('Doplnit: 2 řádky')
+    await wrapper.find(at('period-records-run')).trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('changed')).toEqual([[envelope]])
+    expect(wrapper.emitted('busy')!.at(-1)).toEqual([false])
+    expect(wrapper.emitted('writing')).toEqual([[true], [false]])
+    expect(mocks.success).toHaveBeenCalledWith('Do konceptu jsou doplněna 2 uložená rozhodnutí.')
+  })
+
+  it('saving leaves the draft alone and overwrites only on request', async () => {
+    mocks.plan.mockResolvedValue(step({ counts: { overwrite: 1 }, activities: [{ activity_kind_id: '5', class: 'overwrite', saved: null, removed_cohorts: ['member'] }],
+      invalidated: [{ activity_kind_id: '5', decisions: 3, pending: true }] }))
+    mocks.write.mockResolvedValue(step({ counts: { overwrite: 1 }, head: 10 }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-save')).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(at('period-records-invalidated')).text()).toContain('SPORT – Syntetický sport: kvůli novému doložení činnosti přestanou platit 3')
+    expect(wrapper.find(at('period-records-run')).attributes('disabled')).toBeDefined()
+    await wrapper.find(at('period-records-replace')).setValue(true)
+    await wrapper.find(at('period-records-run')).trigger('click')
+    await flushPromises()
+    expect(mocks.write.mock.calls[0]![4]).toMatchObject({ replace: true })
+    expect([mocks.getDraft.mock.calls.length, wrapper.emitted('changed')]).toEqual([0, undefined])
+  })
+
+  it('replacing manual decisions computes the plan again', async () => {
+    mocks.plan.mockResolvedValueOnce(step({ counts: { manual: 1 } })).mockResolvedValueOnce(step({ counts: { replace: 1 } }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    await wrapper.find(at('period-records-replace')).setValue(true)
+    await flushPromises()
+    expect(mocks.plan.mock.calls.map(call => call[4].replace)).toEqual([false, true])
+    expect(wrapper.find(at('period-records-count-replace')).exists()).toBe(true)
+    expect((wrapper.find(at('period-records-replace')).element as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('drops the plan when the draft changes', async () => {
+    mocks.plan.mockResolvedValue(step({ counts: { new: 1 } }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-save')).trigger('click')
+    await flushPromises()
+    await wrapper.setProps({ draft: { ...draft, revision_no: 5 } })
+    expect(wrapper.find(at('period-records-summary')).exists()).toBe(false)
+  })
+
+  it('a stopped run keeps the written part and reports the error', async () => {
+    const failure = new Error('conflict')
+    mocks.plan.mockResolvedValue(step({ counts: { write: 2 } }))
+    mocks.write.mockResolvedValueOnce(step({ counts: { write: 1 }, next: 500, revision: 5 })).mockRejectedValueOnce(failure)
+    mocks.getDraft.mockResolvedValue({ draft: { ...draft, revision_no: 5 } })
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    await wrapper.find(at('period-records-run')).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(at('period-records-stopped')).exists()).toBe(true)
+    expect(wrapper.emitted('failed')).toEqual([[failure]])
+    expect(wrapper.emitted('changed')).toHaveLength(1)
+    expect(mocks.success).not.toHaveBeenCalled()
+  })
+
+  it('a reader sees only the saved list, a locked draft says why', () => {
+    const reader = panel({ canManage: false })
+    expect([reader.find(at('period-records-save')).exists(), reader.find(at('period-records-list-toggle')).exists()]).toEqual([false, true])
+    const locked = panel({ disabled: true, disabledReason: 'Syntetický důvod' })
+    expect(locked.find(at('period-records-apply')).attributes('disabled')).toBeDefined()
+    expect(locked.find(at('period-records-reason')).text()).toBe('Syntetický důvod')
+  })
+
+  it('every class of the server has a text in both languages', () => {
+    for (const messages of [cs, en] as unknown as { nonprofitTaxPeriodRecords: Record<'save' | 'apply', { classes: Record<string, string>; reasons: Record<string, string> }> }[]) {
+      for (const mode of ['save', 'apply'] as const) {
+        const texts = messages.nonprofitTaxPeriodRecords[mode]
+        expect(Object.keys(texts.classes).sort()).toEqual([...PERIOD_RECORD_CLASSES[mode]].sort())
+        const silent = ['undecided', 'same', 'new', 'write', 'link']
+        expect(Object.keys(texts.reasons).sort()).toEqual(PERIOD_RECORD_CLASSES[mode].filter(name => !silent.includes(name)).sort())
+      }
+    }
+  })
+})
+
+describe('J6PeriodRecordList', () => {
+  it('cancelling needs a reason and the period state of the shown rows', async () => {
+    mocks.list.mockResolvedValue({ head: 9, rows: [decision(1)], next: null })
+    mocks.cancel.mockResolvedValue({ head: 10 })
+    const wrapper = list()
+    await flushPromises()
+    await wrapper.find(at('period-record-cancel')).trigger('click')
+    await wrapper.find(at('dialog-ok')).trigger('click')
+    expect(mocks.cancel).not.toHaveBeenCalled()
+    expect(wrapper.find(at('field-note-error')).text()).toBe('Uveďte důvod zrušení.')
+    await wrapper.find(at('period-record-note')).setValue(' Syntetický důvod ')
+    await wrapper.find(at('dialog-ok')).trigger('click')
+    await flushPromises()
+    expect(mocks.cancel).toHaveBeenCalledWith(22, 7, { ids: [1], note: 'Syntetický důvod', expected_head: 9 })
+    expect(mocks.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('narrows to the group of a row and offers cancelling it as a whole', async () => {
+    mocks.list.mockResolvedValue({ head: 9, rows: [decision(1), decision(2)], next: null })
+    const wrapper = list()
+    await flushPromises()
+    expect(wrapper.find(at('period-record-cancel-shown')).exists()).toBe(false)
+    await wrapper.find(at('period-record-narrow')).trigger('click')
+    await flushPromises()
+    expect(mocks.list.mock.calls[1]![2]).toEqual({ kind: 'decision', group: row.group, posture: 'rules:non_vpp' })
+    expect(wrapper.find(at('period-record-cancel-shown')).text()).toBe('Zrušit zobrazené (2)')
+  })
+
+  it('looks past empty pages of missing lines', async () => {
+    mocks.list.mockResolvedValue({ head: 9, rows: [], next: null })
+    mocks.vanished.mockResolvedValueOnce({ head: 9, rows: [], next: 500 }).mockResolvedValueOnce({ head: 9, rows: [decision(3)], next: null })
+    const wrapper = list()
+    await flushPromises()
+    await wrapper.find(at('period-record-view-vanished')).trigger('click')
+    await flushPromises()
+    expect(mocks.vanished.mock.calls.map(call => call[3])).toEqual([null, 500])
+    expect(wrapper.findAll(at('period-record'))).toHaveLength(1)
+  })
+
+  it('an activity says how many decisions its cancelling invalidates', async () => {
+    mocks.list.mockResolvedValueOnce({ head: 9, rows: [], next: null }).mockResolvedValueOnce({ head: 9, next: null,
+      rows: [{ ...decision(4), record_kind: 'activity', record_key: '5', payload: { evidence: 'Syntetický popis' }, row: null, dependents: 2 }] })
+    const wrapper = list()
+    await flushPromises()
+    await wrapper.find(at('period-record-view-activity')).trigger('click')
+    await flushPromises()
+    await wrapper.find(at('period-record-cancel')).trigger('click')
+    expect(wrapper.find(at('period-record-dependents')).text()).toContain('2 uložená rozhodnutí')
+  })
+
+  it('a reader cannot cancel', async () => {
+    mocks.list.mockResolvedValue({ head: 9, rows: [decision(1)], next: null })
+    const wrapper = list({ editable: false })
+    await flushPromises()
+    expect([wrapper.find(at('period-record-cancel')).exists(), wrapper.find(at('period-record-history')).exists()]).toEqual([false, true])
+  })
+})

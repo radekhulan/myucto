@@ -15,7 +15,7 @@ const MAX_BATCH = 500
 const collectionNames = ['decisions', 'activities', 'funding-pools', 'funding-links'] as const
 type CollectionName = typeof collectionNames[number]
 
-function options(supplier: number) {
+export function options(supplier: number) {
   const requested = requestSupplierId()
   const store = useSupplierStore()
   if (!Number.isSafeInteger(supplier) || supplier <= 0 || (requested !== null ? Number(requested) !== supplier : !store.domainLocked || store.currentSupplierId !== supplier)) {

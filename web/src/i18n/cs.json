@@ -51401,6 +51401,134 @@
     },
     "groupRevisionChanged": "Koncept se mezitím změnil."
   },
+  "nonprofitTaxPeriodRecords": {
+    "title": "Rozhodnutí uložená k období",
+    "help": "Uložená rozhodnutí a doložení činností může v tomto období použít každý, kdo posouzení připravuje. Zůstanou i po resetu konceptu. Nový nebo změněný řádek se podle nich nikdy nerozhodne sám.",
+    "partialScope": "Týká se jen vybraných řádků.",
+    "stopped": "Zápis se zastavil. Co se do té chvíle zapsalo, platí. Spusťte akci znovu, hotové řádky se přeskočí.",
+    "noRows": "V tomto rozsahu nejsou žádné řádky.",
+    "items": "Řádky k řešení",
+    "moreItems": "Zobrazeno {shown} z {total} řádků.",
+    "removedCohorts": "Odebrané cenové kohorty: {cohorts}.",
+    "draftDecision": "V konceptu: {title}",
+    "savedDecision": "Uloženo k období: {title} ({author}, {time})",
+    "cancelledDecision": "Uložené rozhodnutí bylo zrušeno: {title} ({author}, {time})",
+    "savedFor": "Uloženo pro stav řádku: {row}",
+    "unknownAuthor": "neznámý uživatel",
+    "progress": {
+      "planning": "Porovnává se, zatím {count} řádků. | Porovnává se, zatím {count} řádek. | Porovnává se, zatím {count} řádky. | Porovnává se, zatím {count} řádků.",
+      "writing": "Zapisuje se, zatím {count} řádků. | Zapisuje se, zatím {count} řádek. | Zapisuje se, zatím {count} řádky. | Zapisuje se, zatím {count} řádků."
+    },
+    "save": {
+      "action": "Uložit k období",
+      "planTitle": "Co se uloží k období",
+      "resultTitle": "Uloženo k období",
+      "stoppedTitle": "Uložení se nedokončilo",
+      "run": "Uložit",
+      "replace": "Přepsat uložená rozhodnutí a doložení činností, která se od konceptu liší. Původní verze zůstanou v historii.",
+      "nothing": "Není co uložit. Buď je vše uložené, nebo se liší jen záznamy, které je potřeba výslovně přepsat.",
+      "done": "K období je uloženo {count} rozhodnutí. | K období je uloženo {count} rozhodnutí. | K období jsou uložena {count} rozhodnutí. | K období je uloženo {count} rozhodnutí.",
+      "invalidated": "{kind}: kvůli novému doložení činnosti přestane platit {count} dosud uložených rozhodnutí (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestane platit {count} rozhodnutí uložené k období (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestanou platit {count} dosud uložená rozhodnutí (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestane platit {count} dosud uložených rozhodnutí (počítají se i řádky, které teď ukládáte).",
+      "classes": {
+        "new": "Nově uložit: {count} řádků | Nově uložit: {count} řádek | Nově uložit: {count} řádky | Nově uložit: {count} řádků",
+        "overwrite": "Liší se od uloženého: {count} řádků | Liší se od uloženého: {count} řádek | Liší se od uloženého: {count} řádky | Liší se od uloženého: {count} řádků",
+        "stale": "Mezitím změněno u období: {count} řádků | Mezitím změněno u období: {count} řádek | Mezitím změněno u období: {count} řádky | Mezitím změněno u období: {count} řádků",
+        "activity_conflict": "Čeká na doložení činnosti: {count} řádků | Čeká na doložení činnosti: {count} řádek | Čekají na doložení činnosti: {count} řádky | Čeká na doložení činnosti: {count} řádků",
+        "refused": "Rozhodnutí neprojde kontrolou: {count} řádků | Rozhodnutí neprojde kontrolou: {count} řádek | Rozhodnutí neprojde kontrolou: {count} řádky | Rozhodnutí neprojde kontrolou: {count} řádků",
+        "same": "Už uloženo: {count} řádků | Už uloženo: {count} řádek | Už uloženo: {count} řádky | Už uloženo: {count} řádků",
+        "undecided": "Nerozhodnuto: {count} řádků | Nerozhodnuto: {count} řádek | Nerozhodnuto: {count} řádky | Nerozhodnuto: {count} řádků"
+      },
+      "reasons": {
+        "overwrite": "U období je uložené jiné rozhodnutí nebo jiný stav řádku.",
+        "stale": "Rozhodnutí u období mezitím někdo změnil. Nejdřív použijte uložená rozhodnutí.",
+        "activity_conflict": "Řádek stojí na činnosti, jejíž doložení se k období neuloží.",
+        "refused": "Rozhodnutí neprojde pravidly výpočtu."
+      },
+      "activities": {
+        "new": "doložení se uloží",
+        "overwrite": "doložení se liší od uloženého",
+        "stale": "doložení u období mezitím někdo změnil, nejdřív použijte uložená rozhodnutí",
+        "refused": "doložení není úplné, doplňte ho v záložce Činnosti"
+      }
+    },
+    "apply": {
+      "action": "Použít uložená",
+      "planTitle": "Co se doplní do konceptu",
+      "resultTitle": "Doplněno do konceptu",
+      "stoppedTitle": "Použití se nedokončilo",
+      "run": "Použít",
+      "replace": "Nahradit ruční rozhodnutí uloženými, pokud se řádek od uložení nezměnil.",
+      "nothing": "Koncept už uložená rozhodnutí obsahuje, nebo k období žádná použitelná nejsou.",
+      "done": "Do konceptu je doplněno {count} uložených rozhodnutí. | Do konceptu je doplněno {count} uložené rozhodnutí. | Do konceptu jsou doplněna {count} uložená rozhodnutí. | Do konceptu je doplněno {count} uložených rozhodnutí.",
+      "invalidated": "{kind}: kvůli doložení činnosti neplatí {count} převzatých rozhodnutí v konceptu. | {kind}: kvůli doložení činnosti neplatí {count} převzaté rozhodnutí v konceptu. | {kind}: kvůli doložení činnosti neplatí {count} převzatá rozhodnutí v konceptu. | {kind}: kvůli doložení činnosti neplatí {count} převzatých rozhodnutí v konceptu.",
+      "classes": {
+        "write": "Doplnit: {count} řádků | Doplnit: {count} řádek | Doplnit: {count} řádky | Doplnit: {count} řádků",
+        "update": "Aktualizovat na novější verzi: {count} řádků | Aktualizovat na novější verzi: {count} řádek | Aktualizovat na novější verzi: {count} řádky | Aktualizovat na novější verzi: {count} řádků",
+        "replace": "Nahradit ruční rozhodnutí: {count} řádků | Nahradit ruční rozhodnutí: {count} řádek | Nahradit ruční rozhodnutí: {count} řádky | Nahradit ruční rozhodnutí: {count} řádků",
+        "link": "Ruční rozhodnutí shodné s uloženým: {count} řádků | Ruční rozhodnutí shodné s uloženým: {count} řádek | Ruční rozhodnutí shodné s uloženým: {count} řádky | Ruční rozhodnutí shodné s uloženým: {count} řádků",
+        "removed": "Odebrat zrušené: {count} řádků | Odebrat zrušené: {count} řádek | Odebrat zrušené: {count} řádky | Odebrat zrušené: {count} řádků",
+        "confirm": "Změněné řádky k potvrzení: {count} řádků | Změněný řádek k potvrzení: {count} řádek | Změněné řádky k potvrzení: {count} řádky | Změněné řádky k potvrzení: {count} řádků",
+        "refused": "Uložené rozhodnutí neprojde kontrolou: {count} řádků | Uložené rozhodnutí neprojde kontrolou: {count} řádek | Uložené rozhodnutí neprojde kontrolou: {count} řádky | Uložené rozhodnutí neprojde kontrolou: {count} řádků",
+        "resave": "Uložit k období znovu: {count} řádků | Uložit k období znovu: {count} řádek | Uložit k období znovu: {count} řádky | Uložit k období znovu: {count} řádků",
+        "manual_refused": "Ruční rozhodnutí neprojde kontrolou: {count} řádků | Ruční rozhodnutí neprojde kontrolou: {count} řádek | Ruční rozhodnutí neprojde kontrolou: {count} řádky | Ruční rozhodnutí neprojde kontrolou: {count} řádků",
+        "manual": "Ruční rozhodnutí zůstává: {count} řádků | Ruční rozhodnutí zůstává: {count} řádek | Ruční rozhodnutí zůstává: {count} řádky | Ruční rozhodnutí zůstává: {count} řádků",
+        "same": "Beze změny: {count} řádků | Beze změny: {count} řádek | Beze změny: {count} řádky | Beze změny: {count} řádků",
+        "undecided": "Nerozhodnuto, nic uloženého: {count} řádků | Nerozhodnuto, nic uloženého: {count} řádek | Nerozhodnuto, nic uloženého: {count} řádky | Nerozhodnuto, nic uloženého: {count} řádků"
+      },
+      "reasons": {
+        "update": "U období je novější verze.",
+        "replace": "Ruční rozhodnutí se nahradí uloženým.",
+        "removed": "Uložené rozhodnutí bylo zrušeno, z konceptu se odebere.",
+        "confirm": "Řádek se od uložení změnil. Rozhodněte ho a uložte k období znovu.",
+        "refused": "Uložené rozhodnutí neprojde pravidly výpočtu, v konceptu nezůstane.",
+        "resave": "Obsah je stejný, ale řádek se od uložení změnil. Uložte ho k období znovu.",
+        "manual_refused": "Vaše ruční rozhodnutí neprojde pravidly výpočtu. Zůstává, opravte ho.",
+        "manual": "Vaše ruční rozhodnutí se od uloženého liší a zůstává."
+      },
+      "activities": {
+        "write": "doložení se doplní",
+        "update": "doložení se aktualizuje",
+        "removed": "doložení bylo zrušeno, z konceptu se odebere",
+        "manual": "vaše doložení se od uloženého liší a zůstává"
+      }
+    },
+    "list": {
+      "show": "Zobrazit uložená",
+      "hide": "Skrýt uložená",
+      "view": "Co zobrazit",
+      "views": {
+        "decision": "Rozhodnutí",
+        "activity": "Činnosti",
+        "vanished": "Zaniklé řádky"
+      },
+      "vanishedHelp": "Uložené záznamy, jejichž řádek nebo druh činnosti už v podkladech není, například po přeúčtování. Nic neovlivňují a můžete je zrušit.",
+      "groupOnly": "Jen skupina: {group}",
+      "allGroups": "Všechny skupiny",
+      "narrow": "Jen tato skupina",
+      "empty": {
+        "decision": "K období není uložené žádné rozhodnutí.",
+        "activity": "K období není uložené žádné doložení činnosti.",
+        "vanished": "Všechny uložené záznamy mají v podkladech svůj řádek nebo druh činnosti."
+      },
+      "version": "Verze {version}, {author}, {time}",
+      "versionCancelled": "zrušeno: {note}",
+      "posture": "Platí pro postavení: {posture}",
+      "manualPosture": "{posture}, ruční metoda",
+      "dependents": "Stojí na něm {count} uložených rozhodnutí. | Stojí na něm {count} uložené rozhodnutí. | Stojí na něm {count} uložená rozhodnutí. | Stojí na něm {count} uložených rozhodnutí.",
+      "dependentsLost": "Zrušením přestane platit {count} uložených rozhodnutí, která na doložení činnosti stojí. | Zrušením přestane platit {count} uložené rozhodnutí, které na doložení činnosti stojí. | Zrušením přestanou platit {count} uložená rozhodnutí, která na doložení činnosti stojí. | Zrušením přestane platit {count} uložených rozhodnutí, která na doložení činnosti stojí.",
+      "history": "Historie",
+      "more": "Načíst další",
+      "cancel": "Zrušit uložené",
+      "cancelShown": "Zrušit zobrazené ({count})",
+      "cancelTitle": "Zrušit uložené k období",
+      "cancelConfirm": "Zrušit {count} uložených záznamů? Z konceptů zmizí až dalším použitím uložených rozhodnutí. Historie zůstane. | Zrušit {count} uložený záznam? Z konceptů zmizí až dalším použitím uložených rozhodnutí. Historie zůstane. | Zrušit {count} uložené záznamy? Z konceptů zmizí až dalším použitím uložených rozhodnutí. Historie zůstane. | Zrušit {count} uložených záznamů? Z konceptů zmizí až dalším použitím uložených rozhodnutí. Historie zůstane.",
+      "cancelRun": "Zrušit uložené",
+      "keep": "Ponechat",
+      "reason": "Důvod zrušení",
+      "reasonRequired": "Uveďte důvod zrušení.",
+      "cancelled": "Zrušeno {count} uložených záznamů. | Zrušen {count} uložený záznam. | Zrušeny {count} uložené záznamy. | Zrušeno {count} uložených záznamů."
+    }
+  },
   "propertyServiceLifecycle": {
     "title": "Dohady a konečné náklady služeb",
     "help": "Dohad nejprve doložte nativními zápisy nebo převzatým stavem S6. Konečné zúčtování dohad rozpustí ke stejnému datu. Jeden případ podporuje jednu konečnou fakturu.",
