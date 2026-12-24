@@ -277,6 +277,8 @@ describe('J6 workspace bulk classification races and failures', () => {
     await classify(w)
     expect(w.find('[data-test=confirm]').exists()).toBe(false)
     expect(w.get('[data-test=draft-unverified]').attributes('role')).toBe('alert')
+    // Box Postup o neověřeném konceptu nic netvrdí.
+    expect(w.emitted('progress')!.at(-1)![0]).toMatchObject({ draft: null, groups: { state: 'none' } })
     w.unmount()
   })
 

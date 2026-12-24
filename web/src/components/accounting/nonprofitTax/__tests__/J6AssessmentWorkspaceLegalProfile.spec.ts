@@ -520,7 +520,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
 
   it('shows the profile revision of the latest confirmed assessment and an unavailable profile', async () => {
     api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 0, finding_count: 0 },
-      latest: { id: 9, revision_no: 1, status: 'confirmed', summary: null, legal_profile: { id: 31, revision_no: 2, record_hash: 'c'.repeat(64) } } })
+      latest: { id: 9, revision_no: 1, status: 'confirmed', created_at: '2026-12-01 10:00:00', summary: null, legal_profile: { id: 31, revision_no: 2, record_hash: 'c'.repeat(64) } } })
     api.currentDraft.mockResolvedValue(envelope(status({ state: 'unavailable', error: { code: 'nonprofit_dppo_legal_profile_invalid', message: 'Synthetic invalid.' } })))
     const w = render()
     await flushPromises()

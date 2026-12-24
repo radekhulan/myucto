@@ -1038,6 +1038,7 @@
       "dimensions"
     ],
     "accounting-nonprofit-tax": [
+      "checks",
       "dimensions",
       "nonprofitTax",
       "nonprofitTaxJ6",
@@ -1593,6 +1594,8 @@
       "taxReturn"
     ],
     "accounting-nonprofit-dppo": [
+      "checks",
+      "nonprofitTax",
       "nonprofitTaxJ6",
       "nonprofitTaxProgress",
       "taxReturn"

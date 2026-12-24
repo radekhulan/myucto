@@ -210,7 +210,7 @@ describe('J6 workspace progress', () => {
     expect(w.emitted('progress')).toEqual([[null]])
     await flushPromises()
     expect(api.sourceGroups).toHaveBeenCalledTimes(1)
-    expect(last(w)).toMatchObject({ supplierId: 1, periodId: 7, profile: 'missing', findings: 0, draft: { issue: null, matchesRevision: false },
+    expect(last(w)).toMatchObject({ supplierId: 1, periodId: 7, profile: 'missing', findings: 0, draft: { issue: null, unchangedSinceRevision: false },
       groups: { state: 'complete', rows: 12, decided: 5, missingKinds: 1 }, assessment: { status: null } })
   })
 
@@ -234,6 +234,40 @@ describe('J6 workspace progress', () => {
     expect(last(w).groups).toMatchObject({ state: 'complete', rows: 12 })
   })
 
+  it('drops the counts of large sources when the draft changes elsewhere', async () => {
+    api.sourceGroups.mockResolvedValue(summary)
+    api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 10_001, finding_count: 0 }, latest: null })
+    const w = render()
+    await flushPromises()
+    await (w.vm as unknown as { goToStep: (action: string) => Promise<void> }).goToStep('count')
+    const stub = await groupsMode(w)
+    stub.vm.$emit('changed', { draft: { ...draft, revision_no: 8 }, capabilities, legal_profile: legal })
+    await flushPromises()
+    expect(last(w).groups).toEqual({ state: 'partial' })
+  })
+
+  it('claims nothing about the draft after a failed reload', async () => {
+    api.sourceGroups.mockResolvedValue(summary)
+    api.periodSummary.mockResolvedValueOnce({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 12, finding_count: 0 },
+      latest: { id: 4, revision_no: 2, status: 'confirmed', created_at: '2026-12-01 10:00:00', snapshot_input_hash: 'h' } }).mockRejectedValueOnce(new Error('offline'))
+    const w = render()
+    await flushPromises()
+    const signature = last(w).signature
+    await w.setProps({ reloadKey: 1 })
+    await flushPromises()
+    expect(last(w)).toMatchObject({ findings: null, profile: null, draft: null, assessment: null, groups: { state: 'none' } })
+    // Dřívější ověření aktuálnosti po novém načtení neplatí.
+    expect(last(w).signature).not.toBe(signature)
+  })
+
+  it('sends a conflict with the confirmed profile to the draft, not back to the profile', async () => {
+    api.sourceGroups.mockResolvedValue(summary)
+    api.currentDraft.mockResolvedValue({ draft, capabilities, legal_profile: { state: 'conflict', current: { id: 2, profile: { kind: 'broad_vpp' } }, pinned: null, pinnable: false }, decision_schema: {} })
+    const w = render()
+    await flushPromises()
+    expect(last(w)).toMatchObject({ profile: 'confirmed', draft: { issue: 'profileConflict' } })
+  })
+
   it('keeps the page working when the count fails', async () => {
     api.sourceGroups.mockRejectedValue(new Error('offline'))
     const w = render()
@@ -250,11 +284,13 @@ describe('J6 workspace progress', () => {
     api.currentDraft.mockResolvedValue({ draft: { ...draft, updated_at: '2026-12-01 10:00:00.700000' }, capabilities, legal_profile: legal, decision_schema: {} })
     const w = render()
     await flushPromises()
-    expect(last(w)).toMatchObject({ draft: { matchesRevision: true }, assessment: { revision: 2, status: 'confirmed', sameSources: false } })
+    expect(last(w)).toMatchObject({ draft: { unchangedSinceRevision: true }, assessment: { revision: 2, status: 'confirmed', sameSources: false } })
+    // Kroky dokládá revize, počty by nikdo neviděl.
+    expect(api.sourceGroups).not.toHaveBeenCalled()
     api.currentDraft.mockResolvedValue({ draft: { ...draft, updated_at: '2026-12-01 10:00:01.000000' }, capabilities, legal_profile: legal, decision_schema: {} })
     await w.setProps({ reloadKey: 1 })
     await flushPromises()
-    expect(last(w).draft).toMatchObject({ matchesRevision: false })
+    expect(last(w).draft).toMatchObject({ unchangedSinceRevision: false })
   })
 
   it('takes the user to the undecided rows and to the activities', async () => {

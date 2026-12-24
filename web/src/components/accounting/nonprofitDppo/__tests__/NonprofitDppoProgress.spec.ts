@@ -28,12 +28,19 @@ async function render(first: NonprofitDppoStatus) {
 }
 beforeEach(() => { vi.resetAllMocks(); mocks.can.mockReturnValue(true) })
 
-it('reads only the head of the history once per period', async () => {
+it('reads only the head of the history, again after a reload or a readiness check', async () => {
   mocks.history.mockResolvedValue(head('confirmed'))
   const { send, state } = await render(status(7))
   await send(status(7, { filingReady: true, readiness: { checked: true, calculationReady: true, steps: [] } }))
-  expect(mocks.history.mock.calls).toEqual([[22, 7, null, 1]])
-  expect([state('assessment'), state('acceptance'), state('return')]).toEqual(['done', 'todo', 'done'])
+  await send(status(7, { filingReady: true, readiness: { checked: true, calculationReady: true, steps: [] } }))
+  expect(mocks.history.mock.calls).toEqual([[22, 7, null, 1], [22, 7, null, 1]])
+  expect([state('assessment'), state('return')]).toEqual(['done', 'done'])
+  // Mezitím odvolané posouzení se po Obnovit podklady nesmí tvářit jako platné.
+  mocks.history.mockResolvedValue(head(null))
+  await send(status(7, { loading: true }))
+  await send(status(7))
+  expect(mocks.history).toHaveBeenCalledTimes(3)
+  expect(state('assessment')).toBe('todo')
 })
 
 it('leads to the assessment of the same period and to the cards of this page', async () => {
@@ -74,4 +81,15 @@ it('leaves the steps unverified when their data cannot be read', async () => {
   mocks.history.mockRejectedValue(new Error('offline'))
   const { state } = await render(status(7, { profile: null, profileError: true, acceptance: null, acceptanceError: true }))
   expect([state('profile'), state('assessment'), state('acceptance'), state('return')]).toEqual(['unknown', 'unknown', 'unknown', 'unknown'])
+})
+
+it('leads incomplete sources to the rows and the acceptance to the readiness check first', async () => {
+  mocks.history.mockResolvedValue(head('confirmed'))
+  const { w, send, state } = await render(status(7))
+  expect(state('acceptance')).toBe('todo')
+  await w.get('[data-step="acceptance"] button').trigger('click')
+  expect(mocks.focusCard).toHaveBeenCalledWith('readiness')
+  await send(status(7, { readiness: { checked: true, calculationReady: false, steps: [{ step: 'sources', status: 'failed', code: 'nonprofit_dppo_sources_incomplete', message: 'Chybí členění.' } as never] } }))
+  expect(state('dimensions')).toBe('todo')
+  expect(state('decisions')).toBe('unknown')
 })

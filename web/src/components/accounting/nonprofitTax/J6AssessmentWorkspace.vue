@@ -34,7 +34,7 @@ import { mergeJ6Envelope } from './j6Envelope'
 import { ACTIVITY_KIND_FIELD, dateLabel, journalLineLabel, loadActivityKinds, regimeLabel, titleLabel } from './j6Labels'
 import { contextMap, sourceFilterToQuery, type J6SourceView } from './j6SourceView'
 import type { J6GroupBlock } from './j6SourceGroups'
-import type { NonprofitTaxDraftState, NonprofitTaxProfileState, NonprofitTaxStepAction } from './nonprofitTaxSteps'
+import type { NonprofitTaxDraftState, NonprofitTaxGroupsState, NonprofitTaxProfileState, NonprofitTaxStepAction } from './nonprofitTaxSteps'
 import { useJ6SourceGroups } from './useJ6SourceGroups'
 import type { J6WorkspaceProgress } from './j6WorkspaceProgress'
 
@@ -656,6 +656,10 @@ async function verifyDraft() {
 
 let loadedContext = ''
 let overviewRun = 0
+/** Poslední načtení přehledu selhalo: hodnoty z předchozího už nemusí platit. */
+const overviewFailed = ref(false)
+/** Číslo posledního načtení přehledu pro box. */
+const overviewRuns = ref(0)
 async function loadOverview() {
   const supplier = props.supplierId
   const period = props.periodId
@@ -673,7 +677,9 @@ async function loadOverview() {
     methodEvidence.value = ''
   }
   loading.value = true
+  overviewRuns.value = run
   groups.clear()
+  overviewFailed.value = false
   // Nový přehled koncept ověří sám.
   unverified.value = null
   overviewHeld.value = false
@@ -706,8 +712,12 @@ async function loadOverview() {
       adoptLoaded(mine)
       reloadDecisions()
     } else syncProfileFields()
-  } catch (value) { if (run === overviewRun) report(value) }
-  finally { if (run === overviewRun) loading.value = false }
+  } catch (value) {
+    if (run === overviewRun) {
+      overviewFailed.value = true
+      report(value)
+    }
+  } finally { if (run === overviewRun) loading.value = false }
 }
 const headConfirmedId = computed(() => history.value.head.status === 'confirmed' ? history.value.head.assessment_id : null)
 async function openDraft() {
@@ -1109,52 +1119,63 @@ const AUTO_COUNT_ROWS = 10_000
 const tooLargeToCount = computed(() => (current.value?.row_count ?? 0) > AUTO_COUNT_ROWS)
 const groupsShown = computed(() => active.value === 'source' && sourceMode.value === 'groups')
 /** Souhrn skupin pro box: jen nad aktuálním zachyceným snímkem, jinak by počty patřily starým podkladům. */
-const groupsCountable = computed(() => props.canManage && !!draft.value && !loading.value && !stale.value && !sourceStale.value && !rulesChanged.value
+const groupsCountable = computed(() => props.canManage && !!draft.value && !loading.value && !stale.value && !unverified.value && !sourceStale.value && !rulesChanged.value
   && capabilities.value?.reason_code !== 'nonprofit_tax_draft_source_not_captured')
+/** Potvrzená revize a koncept od potvrzení beze změny: kroky dokládá revize, počty box neukazuje. */
+const coveredByRevision = computed(() => latest.value?.status === 'confirmed' && unchangedSinceRevision.value)
 // Až po vykreslení plochy; otevřená karta Skupiny si celý souhrn načte sama.
 watch([groupsCountable, groupsShown, () => draft.value?.id, () => draft.value?.revision_no], () => {
-  if (groupsCountable.value && !groupsShown.value && !tooLargeToCount.value) groups.ensureFirst()
+  if (groupsCountable.value && !groupsShown.value && !tooLargeToCount.value && !coveredByRevision.value) groups.ensureFirst()
 }, { flush: 'post' })
 
+/** Koncept se od potvrzení poslední revize nezměnil. Časy po sekundách: starší záznam nemusí mít zlomky. */
+const unchangedSinceRevision = computed(() => !!draft.value && latest.value?.status === 'confirmed'
+  && draft.value.updated_at.slice(0, 19) <= latest.value.created_at.slice(0, 19))
 const LOCKED = 'nonprofit_tax_period_locked'
 const draftProgress = computed<NonprofitTaxDraftState | 'none' | null>(() => {
-  if (!props.canManage) return 'none'
+  // Čtenář koncept nedostane a neověřený nebo zastaralý koncept o krocích nic nedokládá.
+  if (!props.canManage || stale.value || unverified.value) return null
   const mine = draft.value
   if (!mine) return legalKnown.value ? 'none' : null
-  const head = latest.value
   const reasonCode = capabilities.value?.reason_code
   return {
     issue: pendingProposals.value > 0 ? 'proposals'
       : legalState.value === 'conflict' ? 'profileConflict'
       : reasonCode === 'nonprofit_tax_draft_source_not_captured' ? 'notCaptured'
       : rulesChanged.value ? 'rulesChanged' : sourceStale.value ? 'sourceStale' : null,
-    // Časy se porovnají po sekundách: starší záznam nemusí mít zlomky.
-    matchesRevision: head?.status === 'confirmed' && head.created_by === mine.created_by && head.snapshot_input_hash === mine.source_input_hash
-      && mine.updated_at.slice(0, 19) <= head.created_at.slice(0, 19),
+    unchangedSinceRevision: unchangedSinceRevision.value,
   }
 })
 const profileProgress = computed<NonprofitTaxProfileState | null>(() => {
   if (!legalKnown.value) return null
   if (legalUnavailable.value) return 'unavailable'
-  if (legalState.value === 'conflict' && legalProfile.value?.current) return 'conflict'
+  // Nesoulad konceptu s potvrzeným profilem se řeší obnovou konceptu, profil sám je v pořádku.
   return legalProfile.value?.current ? 'confirmed' : 'missing'
+})
+const groupsProgress = computed<NonprofitTaxGroupsState>(() => {
+  if (!groupsCountable.value) return { state: 'none' }
+  const totals = groups.totals.value
+  if (totals) return { state: 'complete', ...totals }
+  if (!groups.isLoaded.value) return { state: tooLargeToCount.value ? 'partial' : 'none' }
+  return { state: groups.loading.value ? 'loading' : groups.error.value !== null ? 'failed' : 'partial' }
 })
 const progress = computed<J6WorkspaceProgress | null>(() => {
   const source = current.value
   if (loading.value || !source || source.header.period.id !== props.periodId) return null
-  const totals = groups.totals.value
+  const failed = overviewFailed.value
   return {
     supplierId: props.supplierId,
     periodId: props.periodId,
     locked: serverAction('open')?.code === LOCKED,
     profile: profileProgress.value,
-    findings: source.finding_count,
-    draft: stale.value ? null : draftProgress.value,
-    groups: totals ? { state: 'complete', ...totals } : { state: groups.loading.value ? 'loading' : groups.error.value !== null ? 'failed' : groups.after.value !== null || (groupsCountable.value && tooLargeToCount.value) ? 'partial' : 'none' },
+    findings: failed ? null : source.finding_count,
+    draft: draftProgress.value,
+    groups: groupsProgress.value,
     preview: !!preview.value,
-    assessment: { revision: latest.value?.revision_no ?? 0, status: latest.value?.status ?? null, conversionRequired: !!latest.value?.conversion_required,
+    assessment: failed ? null : { revision: latest.value?.revision_no ?? 0, status: latest.value?.status ?? null, conversionRequired: !!latest.value?.conversion_required,
       sameSources: latest.value ? latest.value.snapshot_input_hash === source.input_hash : null },
-    signature: [source.input_hash, latest.value?.id, latest.value?.status, draft.value?.id, draft.value?.revision_no].join(':'),
+    // Pořadí načtení: po obnově přehledu dřívější ověření neplatí, i když se otisky nezměnily (třeba jiný právní profil).
+    signature: [overviewRuns.value, source.input_hash, latest.value?.id, latest.value?.status, draft.value?.id, draft.value?.revision_no].join(':'),
   }
 })
 watch(progress, value => emit('progress', value), { immediate: true })

@@ -47677,7 +47677,6 @@
       "lockedWithdrawn": "the assessment is withdrawn and the period is closed",
       "profile": {
         "missing": "not confirmed",
-        "conflict": "the draft has a different status than the confirmed profile",
         "unavailable": "the period profile cannot be loaded"
       },
       "draft": {
@@ -47705,6 +47704,7 @@
         "checkFindings": "the check found problems in an earlier step"
       },
       "acceptance": {
+        "afterReadiness": "check the readiness of the calculation first",
         "stale": "the form or the rules have changed, accept again"
       },
       "return": {

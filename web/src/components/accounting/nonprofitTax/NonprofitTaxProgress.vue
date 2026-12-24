@@ -45,8 +45,9 @@ function resetVerification() {
 watch(() => [props.periodId, props.signature, props.state.page], resetVerification)
 
 function findingText(code: string): string {
-  for (const key of ['checks.nonprofit_tax_findings.' + code, 'nonprofitTax.findings.' + code]) if (te(key)) return t(key)
-  return code
+  // Šablony místo skládání řetězců: podle nich mapa překladů pozná, že trasa potřebuje i prostor `checks`.
+  if (te(`checks.nonprofit_tax_findings.${code}`)) return t(`checks.nonprofit_tax_findings.${code}`)
+  return te(`nonprofitTax.findings.${code}`) ? t(`nonprofitTax.findings.${code}`) : code
 }
 function codes(value: unknown): string[] {
   if (!Array.isArray(value)) return []
@@ -89,7 +90,7 @@ function noteText(note: NonprofitTaxStepNote | null): string {
   return note.count !== undefined ? t(key, note.params ?? {}, note.count) : t(key, note.params ?? {})
 }
 function describe(step: NonprofitTaxStep): string {
-  const extra = step.key === 'assessment' ? (verification.value?.warnings ?? []).map(code => te('checks.nonprofit_tax_warning.' + code) ? t('checks.nonprofit_tax_warning.' + code) : code) : []
+  const extra = step.key === 'assessment' ? (verification.value?.warnings ?? []).map(code => te(`checks.nonprofit_tax_warning.${code}`) ? t(`checks.nonprofit_tax_warning.${code}`) : code) : []
   return [noteText(step.note), ...extra, step.who ? t('nonprofitTaxProgress.who.' + step.who) : ''].filter(Boolean).join(' · ')
 }
 const items = computed<StepListItem<NonprofitTaxStepKey>[]>(() => steps.value.map(step => ({
@@ -118,8 +119,11 @@ function actionLabel(action: NonprofitTaxStepAction): string {
 
 /** Na telefonu je box sbalený a nadpis nese aktuální krok. */
 const isPhone = useIsPhone()
-const title = computed(() => isPhone.value ? t('nonprofitTaxProgress.stepOf', { step: current.value + 1, total: items.value.length }) + ' ' + (items.value[current.value]?.label ?? '')
-  : t('nonprofitTaxProgress.title'))
+const title = computed(() => {
+  const step = items.value[current.value]
+  if (!isPhone.value || !step) return t('nonprofitTaxProgress.title')
+  return t('nonprofitTaxProgress.stepOf', { step: current.value + 1, total: items.value.length }) + ' ' + step.label + (step.note ? ' · ' + step.note : '')
+})
 </script>
 
 <template>

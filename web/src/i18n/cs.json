@@ -50521,7 +50521,6 @@
       "lockedWithdrawn": "posouzení je odvolané a období je uzavřené",
       "profile": {
         "missing": "není potvrzený",
-        "conflict": "koncept má jiné postavení než potvrzený profil",
         "unavailable": "profil období nejde načíst"
       },
       "draft": {
@@ -50549,6 +50548,7 @@
         "checkFindings": "kontrola našla nedostatky v dřívějším kroku"
       },
       "acceptance": {
+        "afterReadiness": "nejdřív ověřte připravenost výpočtu",
         "stale": "změnil se formulář nebo pravidla, akceptujte znovu"
       },
       "return": {

@@ -7,6 +7,7 @@ import { reportYearFromQuery } from '@/composables/useReportPeriodQuery'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6AssessmentHistoryPage } from '@/api/nonprofitTaxJ6Types'
 import NonprofitDppoWorkspace from '@/components/accounting/nonprofitDppo/NonprofitDppoWorkspace.vue'
+import { SOURCES_INCOMPLETE_CODE } from '@/components/accounting/nonprofitDppo/nonprofitDppoNextStep'
 import type { NonprofitDppoStatus } from '@/components/accounting/nonprofitDppo/nonprofitDppoStatus'
 import NonprofitTaxProgress from '@/components/accounting/nonprofitTax/NonprofitTaxProgress.vue'
 import type { NonprofitTaxProgressState, NonprofitTaxStepAction } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
@@ -44,13 +45,18 @@ async function loadHead() {
     if (ticket === headTicket) head.value = null
   }
 }
+/** Hlava se čte s každým novým načtením údajů období a s každým ověřením připravenosti, ať se neukazuje dřívější stav. */
 function statusChanged(next: NonprofitDppoStatus) {
+  const previous = status.value
   status.value = next
   const key = next.period ? next.supplier + ':' + next.period.id : ''
-  if (key === headFor) return
-  headFor = key
-  head.value = null
-  void loadHead()
+  const changed = key !== headFor
+  if (changed) {
+    headFor = key
+    headTicket++
+    head.value = null
+  }
+  if (!next.loading && (changed || previous?.loading || (next.readiness.checked && !previous?.readiness.checked))) void loadHead()
 }
 // Posouzení se mezitím mohlo potvrdit nebo odvolat na své stránce.
 let activations = 0
@@ -73,9 +79,10 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     preview: false,
     assessment: head.value ? { revision: head.value.revision_no, status: head.value.status, conversionRequired: false, sameSources: null } : null,
     acceptance: s.acceptance && !s.acceptanceError ? { accepted: s.acceptance.accepted, stale: s.acceptance.stale, canChange: s.acceptance.can_change } : null,
-    filing: { checked: s.readiness.checked, ready: s.filingReady, unsupported: s.formPeriodUnsupported,
+    filing: { checked: s.readiness.checked, calculationReady: s.readiness.calculationReady, ready: s.filingReady, unsupported: s.formPeriodUnsupported,
       // Nesoulad posouzení s podklady nebo profilem patří ke kroku posouzení, ostatní důvody ukazuje karta připravenosti.
-      problem: failed && (failed.step === 'sources' || failed.step === 'profile_match') ? failed.message ?? failed.code ?? '' : null },
+      problem: failed && (failed.step === 'sources' || failed.step === 'profile_match')
+        ? { step: failed.code === SOURCES_INCOMPLETE_CODE ? 'dimensions' : 'assessment', text: failed.message ?? failed.code ?? '' } : null },
   }
 })
 function goToCard(action: NonprofitTaxStepAction) {

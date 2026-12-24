@@ -1,4 +1,5 @@
 import { flushPromises } from '@vue/test-utils'
+import { reactive } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useJ6SourceGroups } from '../useJ6SourceGroups'
 
@@ -9,7 +10,7 @@ const group = (extra: Record<string, unknown> = {}) => ({ key: 'expense|41|main|
   account_code: '501000', rows: 4, amount_cents: 0, decided: 1, writable: 3, exceptions: [], titles: [], cohorts: [], ...extra })
 const page = (groups: unknown[], after: string | null = null, declared: unknown = []) => ({ revision: 1, groups, declared_cohorts: declared, after })
 function store() {
-  const context = { supplierId: 1, periodId: 7, draft: { id: 11, revision_no: 4 } as { id: number; revision_no: number } | null }
+  const context = reactive({ supplierId: 1, periodId: 7, draft: { id: 11, revision_no: 4 } as { id: number; revision_no: number } | null })
   return { context, groups: useJ6SourceGroups(() => context) }
 }
 beforeEach(() => { api.sourceGroups.mockReset() })
@@ -25,6 +26,8 @@ describe('useJ6SourceGroups', () => {
     expect(api.sourceGroups).toHaveBeenCalledTimes(1)
     expect(groups.totals.value).toEqual({ rows: 4, decided: 1, missingKinds: 0 })
     context.draft = { id: 11, revision_no: 5 }
+    // Počty starší revize se nesmí ukázat, ani když se nová ještě nečetla.
+    expect(groups.totals.value).toBeNull()
     groups.ensureFirst()
     await flushPromises()
     expect(api.sourceGroups).toHaveBeenCalledTimes(2)

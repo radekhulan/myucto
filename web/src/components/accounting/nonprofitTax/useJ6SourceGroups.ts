@@ -75,17 +75,18 @@ export function useJ6SourceGroups(context: () => { supplierId: number; periodId:
       if (current === ticket) loading.value = false
     }
   }
-  function isLoaded(): boolean {
+  /** Souhrn (i běžící nebo neúspěšný) patří k dnešní revizi konceptu. */
+  const isLoaded = computed(() => {
     const { draft } = context()
     return draft !== null && loadedFor.value === keyOf(draft)
-  }
+  })
   /** Box: první část jednou na revizi konceptu, ani po chybě se sama neopakuje. */
   function ensureFirst() {
-    if (!isLoaded()) void read('first')
+    if (!isLoaded.value) void read('first')
   }
   /** Karta Skupiny a „Spočítat“: celý souhrn; rozečtený jen dočte. */
   function ensureAll() {
-    if (!isLoaded() || error.value !== null || outdated.value) return void read('all')
+    if (!isLoaded.value || error.value !== null || outdated.value) return void read('all')
     readAll = true
     if (!loading.value && after.value !== null) void read('all', true)
   }
@@ -103,15 +104,15 @@ export function useJ6SourceGroups(context: () => { supplierId: number; periodId:
   /** Rozhodnutí jednoho řádku: počet se upraví místně a souhrn dál patří k nové revizi. Volat před převzetím nového konceptu. */
   function decided(change: -1 | 0 | 1, next: DraftRef) {
     const { draft } = context()
-    if (!draft || !isLoaded() || loading.value || error.value !== null) return
+    if (!draft || !isLoaded.value || loading.value || error.value !== null) return
     if (next.id !== draft.id || next.revision_no !== draft.revision_no + 1) return
     delta.value += change
     outdated.value = true
     loadedFor.value = keyOf(next)
   }
-  /** Úplné počty; částečný souhrn vrací null, aby nikdo neukázal X z části řádků. */
+  /** Úplné počty dnešní revize; částečný nebo starší souhrn vrací null, aby nikdo neukázal X z části řádků. */
   const totals = computed(() => {
-    if (loadedFor.value === null || loading.value || error.value !== null || after.value !== null) return null
+    if (!isLoaded.value || loading.value || error.value !== null || after.value !== null) return null
     let rows = 0
     let decidedRows = delta.value
     const missing = new Set<number>()
@@ -123,6 +124,6 @@ export function useJ6SourceGroups(context: () => { supplierId: number; periodId:
     }
     return { rows, decided: decidedRows, missingKinds: missing.size }
   })
-  return { merged, loading, parts, error, after, loadedFor, totals, clear, ensureFirst, ensureAll, reload, hold, decided }
+  return { merged, loading, parts, error, after, isLoaded, totals, clear, ensureFirst, ensureAll, reload, hold, decided }
 }
 export type J6SourceGroupsStore = ReturnType<typeof useJ6SourceGroups>

@@ -11,7 +11,7 @@ const confirmedRevision = { revision: 3, status: 'confirmed' as const, conversio
 /** Nový uživatel s právem uzávěrky na začátku období. */
 function state(extra: Partial<NonprofitTaxProgressState> = {}): NonprofitTaxProgressState {
   return { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, locked: false, profile: 'confirmed', findings: 0,
-    draft: { issue: null, matchesRevision: false }, groups: { state: 'complete', rows: 10, decided: 10, missingKinds: 0 }, preview: false,
+    draft: { issue: null, unchangedSinceRevision: false }, groups: { state: 'complete', rows: 10, decided: 10, missingKinds: 0 }, preview: false,
     assessment: none, acceptance: { accepted: false, stale: false, canChange: true }, filing: null, verification: null, ...extra }
 }
 const verified = (extra: Partial<NonprofitTaxVerification> = {}): NonprofitTaxVerification => ({ at: '14:32', dimensions: [], profile: [], assessment: [], warnings: [], ...extra })
@@ -31,7 +31,7 @@ describe('nonprofitTaxSteps', () => {
       [{ groups: { state: 'complete', rows: 10, decided: 4, missingKinds: 0 } }, 'decisions'],
       [{}, 'preview'],
       [{ preview: true }, 'assessment'],
-      [{ assessment: confirmedRevision, draft: { issue: null, matchesRevision: true } }, 'acceptance'],
+      [{ assessment: confirmedRevision, draft: { issue: null, unchangedSinceRevision: true } }, 'acceptance'],
     ]
     for (const [extra, todo] of path) {
       const steps = nonprofitTaxSteps(state(extra))
@@ -58,7 +58,7 @@ describe('nonprofitTaxSteps', () => {
 
   it.each([['sourceStale', 'restore'], ['rulesChanged', 'restore'], ['notCaptured', 'restore'], ['profileConflict', 'restore'], ['proposals', 'proposals']] as [NonprofitTaxDraftIssue, string][])(
     'stops at the draft with %s and holds the counted steps', (issue, action) => {
-      const s = state({ draft: { issue, matchesRevision: false }, preview: true })
+      const s = state({ draft: { issue, unchangedSinceRevision: false }, preview: true })
       expect(step(s, 'draft')).toMatchObject({ status: 'todo', action, note: { code: 'draft.' + issue } })
       expect(statuses(s)).toMatchObject({ activities: 'waiting', decisions: 'waiting', preview: 'waiting' })
     })
@@ -78,7 +78,25 @@ describe('nonprofitTaxSteps', () => {
     const s = state({ assessment: confirmedRevision, groups: { state: 'complete', rows: 10, decided: 7, missingKinds: 0 } })
     expect(step(s, 'decisions')).toMatchObject({ status: 'todo', action: 'decisions', note: { code: 'decided', params: { decided: 7, rows: 10 } } })
     expect(step(s, 'assessment')).toMatchObject({ status: 'done', note: { code: 'assessment.ownChanges' } })
-    expect(step({ ...s, draft: { issue: null, matchesRevision: true } }, 'decisions').status).toBe('done')
+    expect(step({ ...s, draft: { issue: null, unchangedSinceRevision: true } }, 'decisions').status).toBe('done')
+  })
+
+  it('offers the confirmation of finished own changes and ignores them once the period is closed', () => {
+    const s = state({ assessment: confirmedRevision, preview: true })
+    expect(step(s, 'assessment')).toMatchObject({ status: 'todo', action: 'confirm', note: { code: 'assessment.ownChanges' } })
+    const closed = state({ locked: true, assessment: confirmedRevision, draft: { issue: 'sourceStale', unchangedSinceRevision: false } })
+    expect(statuses(closed)).toMatchObject({ draft: 'done', activities: 'done', decisions: 'done', preview: 'done', assessment: 'done', acceptance: 'todo' })
+  })
+
+  it('keeps the reason and the check of a revision refused in a closed period', () => {
+    const s = state({ locked: true, draft: 'none', assessment: confirmedRevision, verification: verified({ assessment: ['stale'] }) })
+    expect(step(s, 'assessment')).toMatchObject({ status: 'unavailable', action: 'verify', note: { text: 'stale' } })
+  })
+
+  it('does not claim a draft the reader cannot see is missing', () => {
+    const reader = state({ canManage: false, draft: null, groups: { state: 'none' } })
+    expect(step(reader, 'draft')).toMatchObject({ status: 'unknown', action: null })
+    expect(step({ ...reader, locked: true }, 'draft')).toMatchObject({ status: 'unavailable', note: { code: 'locked' } })
   })
 
   it('asks for a new confirmation of a withdrawn revision and for the conversion of an older format', () => {
@@ -134,7 +152,7 @@ describe('nonprofitTaxSteps', () => {
   })
 
   it('collapses the assessment on the DPPO page until it is confirmed', () => {
-    const filing = { checked: false, ready: false, unsupported: false, problem: null }
+    const filing = { checked: false, calculationReady: false, ready: false, unsupported: false, problem: null }
     const dppo = state({ page: 'dppo', findings: null, draft: null, groups: { state: 'none' }, filing })
     expect(nonprofitTaxSteps(dppo).map(item => [item.key, item.status, item.action])).toEqual([['profile', 'done', null], ['assessment', 'todo', 'continueAssessment'],
       ['acceptance', 'waiting', null], ['return', 'unknown', 'readiness']])
@@ -143,16 +161,26 @@ describe('nonprofitTaxSteps', () => {
     // Aktuálnost na DPPO ověřuje připravenost, druhé tlačítko box nenabízí.
     expect(step(confirmed, 'assessment').action).toBeNull()
     expect(step({ ...confirmed, filing: { ...filing, checked: true, ready: true } }, 'return').status).toBe('done')
-    expect(step({ ...confirmed, filing: { ...filing, checked: true, problem: 'Podklady se změnily.' } }, 'assessment'))
-      .toMatchObject({ status: 'todo', action: 'continueAssessment', note: { text: 'Podklady se změnily.' } })
+    // Neúspěšné ověření zneplatní i kroky 2–6, které jinak dokládá revize.
+    const failed = (problem: 'dimensions' | 'assessment') => ({ ...confirmed, filing: { ...filing, checked: true, problem: { step: problem, text: 'Podklady se změnily.' } } })
+    expect(step(failed('assessment'), 'assessment')).toMatchObject({ status: 'todo', action: 'continueAssessment', note: { text: 'Podklady se změnily.' } })
+    expect(step(failed('dimensions'), 'dimensions')).toMatchObject({ status: 'todo', action: 'findings', note: { text: 'Podklady se změnily.' } })
+    for (const problem of ['dimensions', 'assessment'] as const) {
+      expect(nonprofitTaxSteps(failed(problem)).filter(item => item.status === 'done').map(item => item.key), problem).toEqual(['profile', 'acceptance'])
+    }
+    // Akceptaci karta pustí až po ověření a jen s formulářem pro období.
+    const open = { ...confirmed, acceptance: { accepted: false, stale: false, canChange: true } }
+    expect(step(open, 'acceptance')).toMatchObject({ status: 'todo', action: 'readiness', note: { code: 'acceptance.afterReadiness' } })
+    expect(step({ ...open, filing: { ...filing, checked: true, calculationReady: true } }, 'acceptance')).toMatchObject({ status: 'todo', action: 'acceptance' })
+    expect(step({ ...open, filing: { ...filing, unsupported: true } }, 'acceptance').status).toBe('unavailable')
     // Období bez formuláře podání nikdy není „udělat teď“.
     expect(step({ ...confirmed, filing: { ...filing, checked: true, unsupported: true } }, 'return')).toMatchObject({ status: 'unavailable', action: null, note: { code: 'return.unsupported' } })
   })
 
   it('has a translation for every code in both languages', () => {
     const lookup = (messages: unknown, path: string) => path.split('.').reduce<unknown>((value, key) => (value as Record<string, unknown> | undefined)?.[key], messages)
-    const states = [state({ profile: 'missing', findings: 1, draft: 'none' }), state({ profile: 'conflict' }), state({ profile: 'unavailable' }), state({ locked: true, draft: 'none' }),
-      ...(['sourceStale', 'rulesChanged', 'notCaptured', 'proposals', 'profileConflict'] as const).map(issue => state({ draft: { issue, matchesRevision: false } })),
+    const states = [state({ profile: 'missing', findings: 1, draft: 'none' }), state({ profile: 'unavailable' }), state({ locked: true, draft: 'none' }),
+      ...(['sourceStale', 'rulesChanged', 'notCaptured', 'proposals', 'profileConflict'] as const).map(issue => state({ draft: { issue, unchangedSinceRevision: false } })),
       ...(['loading', 'partial', 'failed'] as const).map(groups => state({ groups: { state: groups } })), state({ groups: { state: 'complete', rows: 2, decided: 1, missingKinds: 1 } }),
       state({ assessment: confirmedRevision }), state({ assessment: confirmedRevision, verification: verified() }), state({ assessment: { ...confirmedRevision, conversionRequired: true }, draft: 'none' })]
     for (const item of states.flatMap(nonprofitTaxSteps)) {

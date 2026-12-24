@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import NonprofitTaxProgress from '../NonprofitTaxProgress.vue'
 import type { NonprofitTaxProgressState } from '../nonprofitTaxSteps'
+import namespaces from '@/i18n/namespaces.generated.json'
 
 const mocks = vi.hoisted(() => ({ checkFindings: vi.fn(), phone: { value: false } }))
 vi.mock('@/api/closing', () => ({ closingApi: { checkFindings: mocks.checkFindings } }))
@@ -31,6 +32,10 @@ async function verify(w: ReturnType<typeof render>, value: unknown) {
 beforeEach(() => { mocks.checkFindings.mockReset(); mocks.phone.value = false })
 
 describe('NonprofitTaxProgress', () => {
+  it('has the texts of the check loaded on the assessment page', () => {
+    expect([...namespaces.core, ...namespaces.routes['accounting-nonprofit-tax']]).toEqual(expect.arrayContaining(['checks', 'nonprofitTax', 'nonprofitTaxProgress']))
+  })
+
   it('checks nothing by itself and forgets the result when the state changes', async () => {
     const w = render()
     await flushPromises()
@@ -88,6 +93,12 @@ describe('NonprofitTaxProgress', () => {
     expect(JSON.parse(row(w, 'return').get('a').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-dppo', query: { period: '7' } })
     await w.setProps({ loading: true })
     expect(row(w, 'dimensions').get('button').attributes('disabled')).toBeDefined()
+  })
+
+  it('shows the count of the current step in the collapsed heading', async () => {
+    mocks.phone.value = true
+    const w = render({ draft: { issue: null, unchangedSinceRevision: false }, groups: { state: 'complete', rows: 267, decided: 120, missingKinds: 0 }, assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null } })
+    expect(w.get('button').text()).toContain('nonprofitTaxProgress.notes.decided {"decided":120,"rows":267}')
   })
 
   it('is open on a computer and collapsed to the current step on a phone', async () => {
