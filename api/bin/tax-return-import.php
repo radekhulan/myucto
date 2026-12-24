@@ -36,7 +36,6 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Migration\Shared\FiledDppoFiling;
 use MyInvoice\Service\Migration\Shared\FiledDppoImporter;
-use MyInvoice\Service\Tax\Return\DppoEpoXmlParser;
 use MyInvoice\Service\Tax\Return\TaxLossService;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 
@@ -117,8 +116,6 @@ $container = Bootstrap::buildContainer();
 $pdo = $container->get(Connection::class)->pdo();
 /** @var FiledDppoImporter $importer */
 $importer = $container->get(FiledDppoImporter::class);
-/** @var DppoEpoXmlParser $parser */
-$parser = $container->get(DppoEpoXmlParser::class);
 /** @var TaxLossService $losses */
 $losses = $container->get(TaxLossService::class);
 
@@ -142,7 +139,6 @@ $skipped = [];
 foreach (triFiles($filed) as $file) {
     $xml = (string) file_get_contents($file);
     try {
-        $parser->parse($xml);
         $filing = FiledDppoFiling::parse($xml);
     } catch (TaxReturnException $e) {
         $skipped[] = ['file' => $file, 'reason' => $e->getMessage()];
@@ -154,7 +150,8 @@ foreach (triFiles($filed) as $file) {
 foreach ($failed as $f) {
     $skipped[] = ['file' => $f['entry']['file'], 'reason' => $f['reason']];
 }
-$refused = $failed !== [];
+// S --year rozhoduje o výsledku jen zvolený rok, ostatní odmítnutá podání se pouze vypíšou.
+$refused = $failed !== [] && $yearArg === null;
 if ($yearArg !== null) {
     $byYear = array_intersect_key($byYear, [(int) $yearArg => true]);
 }
@@ -182,6 +179,7 @@ try {
             $refused = true;
             continue;
         }
+        $refused = $refused || $result['blocked'] !== null;
         $mismatches = [];
         foreach ($result['diff']['rows'] as $row) {
             if (!$row['match']) {

@@ -201,7 +201,20 @@ final class FiledDppoPeriodHttpTest extends TestCase
         self::assertSame(['opravne.xml', 'radne.xml'], $names($failed));
         self::assertStringContainsString('pozdější podání', $failed[1]['reason']);
 
+        // Rozhoduje nejnovější podání období, ať jsou soubory v jakémkoli pořadí; při shodě formy jméno souboru.
+        $amended = static fn (string $from, string $found): string => str_replace(['dapdpp_forma="B"', 'zdobd_od="01.01.2024"'],
+            ['dapdpp_forma="D" d_zjist="' . $found . '"', 'zdobd_od="' . $from . '"'], $regular);
+        $all = [$entry($regular, 'r.xml'), $entry($corrected, 'o.xml'), $entry($amended('01.01.2024', '01.03.2026'), 'd1.xml'), $entry($amended('10.11.2023', '01.06.2026'), 'd2.xml')];
+        foreach ([$all, array_reverse($all), [$all[2], $all[0], $all[3], $all[1]]] as $order) {
+            [$byYear, $failed] = $importer->latestPerYear($this->supplierId, $order, '12345679');
+            self::assertSame([], $byYear);
+            self::assertSame(['d2.xml', 'd1.xml', 'o.xml', 'r.xml'], $names($failed));
+        }
         $valid = str_replace('dapdpp_forma="B"', 'dapdpp_forma="O"', $regular);
+        $byName = static fn (array $e): string => $e['file'];
+        self::assertSame([], $importer->latestPerYear($this->supplierId, [$entry($valid, 'opravne-1.xml'), $entry($corrected, 'opravne-2.xml')], '12345679', $byName)[0]);
+        self::assertSame([2024], array_keys($importer->latestPerYear($this->supplierId, [$entry($valid, 'opravne-2.xml'), $entry($corrected, 'opravne-1.xml')], '12345679', $byName)[0]));
+
         [$byYear, $failed] = $importer->latestPerYear($this->supplierId, [$entry($valid, 'platne.xml'), $entry($overlapping, 'jine-obdobi.xml')], '12345679');
         self::assertSame([2024], array_keys($byYear));
         self::assertSame(['jine-obdobi.xml'], $names($failed));

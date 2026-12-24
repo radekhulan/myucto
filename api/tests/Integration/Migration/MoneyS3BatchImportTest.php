@@ -32,6 +32,7 @@ use MyInvoice\Tests\Fixtures\MoneyS3\SyntheticAgenda;
 use MyInvoice\Tests\Fixtures\MoneyS3\SyntheticTaxAgenda;
 use MyInvoice\Tests\Support\OwnedSandboxDatabase;
 use MyInvoice\Tests\Support\SavepointStatus;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -376,29 +377,55 @@ final class MoneyS3BatchImportTest extends TestCase
         try {
             [$targetId, $r] = $this->fiscalFilings(self::DRY);
             self::assertArrayNotHasKey('filings', $r['summary']);
-            self::assertSame(0, $this->rows('income_tax_returns', $targetId));
+            self::assertSame(0, $this->rows('income_tax_returns', $targetId), 'Zkouška převzetí vrátí zpět.');
         } finally {
             $this->db->pdo()->exec("DELETE FROM supplier WHERE TRIM(LEADING '0' FROM ic) = '" . self::ICO_A . "'");
         }
     }
 
-    /** Rok s finálním přiznáním zkouška nenabídne k převzetí a řekne proč, stejně jako ostrý převod. */
+    /** @return array<string,array{0:string,1:string,2:string}> příprava firmy, stav v ostrém běhu, upozornění */
+    public static function filingsNotTakenOver(): array
+    {
+        $return = "INSERT INTO income_tax_returns (supplier_id, year, taxpayer_type, status, inputs) VALUES (%d, 2024, 'po', '%s', '{}')";
+
+        return [
+            'finální přiznání' => [str_replace("'%s'", "'final'", $return), 'failed', 'Přiznání DPPO 2024 se nepřevzalo: Přiznání za tento rok je finální'],
+            'rozpracované přiznání' => [str_replace("'%s'", "'draft'", $return), 'kept', 'Přiznání DPPO 2024: rozpracované přiznání už existuje'],
+            'firma vedená jako fyzická osoba' => ["UPDATE supplier SET taxpayer_type = 'fo' WHERE id = %d", 'failed', 'Přiznání DPPO 2024 se nepřevzalo: '],
+        ];
+    }
+
+    #[DataProvider('filingsNotTakenOver')]
+    public function testFiledDppoNotTakenOverIsReported(string $prepare, string $status, string $notice): void
+    {
+        $r = $this->filingNotTakenOver(self::LIVE, $prepare, $notice);
+        self::assertSame([$status], array_column($r['summary']['filings'], 'status'));
+    }
+
+    /** Zkouška hlásí totéž co ostrý převod a rok nenabídne k převzetí. */
     #[Group('fulltext-transactions')]
-    public function testDryRunReportsFinalReturn(): void
+    #[DataProvider('filingsNotTakenOver')]
+    public function testDryRunReportsFilingNotTakenOver(string $prepare, string $status, string $notice): void
     {
         try {
-            $targetId = $this->existingSupplier(self::ICO_A);
-            $this->db->pdo()->exec("INSERT INTO income_tax_returns (supplier_id, year, taxpayer_type, status, inputs) VALUES ({$targetId}, 2024, 'po', 'final', '{}')");
-            $xml = $this->filedXml(2024, self::ICO_A);
-            $r = $this->runBatch(['alfa.lz'], $this->options(self::DRY, ['existing' => MoneyS3BatchOptions::EXISTING_UPDATE]), null,
-                [['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => 'final.xml']])[0];
-
-            self::assertTrue($r['summary']['converted'], json_encode($r, JSON_UNESCAPED_UNICODE) ?: '');
+            $r = $this->filingNotTakenOver(self::DRY, $prepare, $notice);
             self::assertSame([], $r['summary']['filings_available']);
-            self::assertStringContainsString('Přiznání DPPO 2024 se nepřevzalo: Přiznání za tento rok je finální', implode(' ', $r['summary']['notices']));
         } finally {
             $this->db->pdo()->exec("DELETE FROM supplier WHERE TRIM(LEADING '0' FROM ic) = '" . self::ICO_A . "'");
         }
+    }
+
+    /** @return array<string,mixed> */
+    private function filingNotTakenOver(string $mode, string $prepare, string $notice): array
+    {
+        $this->db->pdo()->exec(sprintf($prepare, $this->existingSupplier(self::ICO_A)));
+        $xml = $this->filedXml(2024, self::ICO_A);
+        $r = $this->runBatch(['alfa.lz'], $this->options($mode, ['existing' => MoneyS3BatchOptions::EXISTING_UPDATE]), null,
+            [['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => 'podani.xml']])[0];
+        self::assertTrue($r['summary']['converted'], json_encode($r, JSON_UNESCAPED_UNICODE) ?: '');
+        self::assertStringContainsString($notice, implode(' ', $r['summary']['notices']));
+
+        return $r;
     }
 
     /** @return array{0:int,1:array<string,mixed>} firma s rokem od srpna a výsledek dávky se čtyřmi podáními */

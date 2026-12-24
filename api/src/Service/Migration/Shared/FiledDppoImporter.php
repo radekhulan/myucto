@@ -274,49 +274,48 @@ final class FiledDppoImporter
     }
 
     /**
-     * Pro hromadné převzetí: za každý rok firmy poslední podání, roky vzestupně. Podání, u kterého rok nejde určit,
-     * ostatní nezastaví a vrací se zvlášť s důvodem. Odmítnuté podání, které už nahradilo pozdější, se nehlásí; je-li naopak
-     * odmítnuté to pozdější, starší se místo něj nepřevezme, protože jeho údaje už neplatí.
-     * Volat až ve chvíli, kdy má firma založená účetní období.
+     * Pro hromadné převzetí: za každé zdaňovací období firmy rozhoduje poslední podání, roky vzestupně. Podání, které
+     * převzít nejde, ostatní nezastaví a vrací se s důvodem; starší podání za totéž období se místo něj nepřevezme,
+     * protože jeho údaje už neplatí. Volat až ve chvíli, kdy má firma založená účetní období.
      *
      * @template T of array{filing:FiledDppoFiling}
      * @param list<T> $entries
-     * @param (callable(T):string)|null $tieBreak
+     * @param (callable(T):string)|null $tieBreak poslední kritérium při shodě formy i data (typicky jméno souboru)
      * @return array{0:array<int,T>,1:list<array{entry:T,reason:string}>,2:array<int,string>} podání po letech, odmítnutá, upozornění k období po letech
      */
     public function latestPerYear(int $supplierId, array $entries, string $ic, ?callable $tieBreak = null): array
     {
+        $key = static fn (array $e): array => [...$e['filing']->rank(), $tieBreak !== null ? $tieBreak($e) : ''];
+        $entries = array_filter($entries, static fn (array $e): bool => $e['filing']->belongsTo($ic));
+        usort($entries, static fn (array $a, array $b): int => $key($b) <=> $key($a));
+
         $period = new FiledDppoPeriod(new AccountingPeriodRepository($this->db));
-        $resolved = $usable = $failed = [];
+        $byYear = $failed = $notices = [];
+        /** @var list<array{0:FiledDppoFiling,1:?string}> $newer novější podání a důvod, proč jejich období převzít nejde */
+        $newer = [];
         foreach ($entries as $entry) {
             $filing = $entry['filing'];
-            if (!$filing->belongsTo($ic)) {
-                continue;
+            // Řádné, opravné a dodatečné podání sdílejí začátek nebo konec, dvě různá zdaňovací období ani jedno.
+            $replacedBy = array_find($newer, static fn (array $n): bool => ($filing->periodFrom !== null && $filing->periodFrom === $n[0]->periodFrom)
+                || ($filing->periodTo !== null && $filing->periodTo === $n[0]->periodTo));
+            $reason = $replacedBy[1] ?? null;
+            if ($replacedBy === null) {
+                try {
+                    [$year, $notice] = $period->resolve($supplierId, $filing->periodFrom, $filing->periodTo);
+                    $byYear[$year] = $entry;
+                    if ($notice !== null) {
+                        $notices[$year] = $notice;
+                    }
+                } catch (TaxReturnException $e) {
+                    $reason = $e->getMessage();
+                    $failed[] = ['entry' => $entry, 'reason' => $reason];
+                }
+            } elseif ($reason !== null) {
+                $failed[] = ['entry' => $entry, 'reason' => self::REPLACED . $reason];
             }
-            try {
-                $resolved[spl_object_id($filing)] = $period->resolve($supplierId, $filing->periodFrom, $filing->periodTo);
-                $usable[] = $entry;
-            } catch (TaxReturnException $e) {
-                $failed[] = ['entry' => $entry, 'reason' => $e->getMessage()];
-            }
+            $newer[] = [$filing, $reason];
         }
-        // Pozdější podání téhož období: řádné, opravné a dodatečné sdílejí začátek nebo konec, jiné zdaňovací období ani jedno.
-        $replaces = static fn (FiledDppoFiling $new, FiledDppoFiling $old): bool => $new->rank() > $old->rank()
-            && (($old->periodFrom !== null && $new->periodFrom === $old->periodFrom) || ($old->periodTo !== null && $new->periodTo === $old->periodTo));
-        $refused = $failed;
-        $failed = array_values(array_filter($refused, static fn (array $f): bool =>
-            !array_any($usable, static fn (array $u): bool => $replaces($u['filing'], $f['entry']['filing']))));
-        foreach ($usable as $i => $entry) {
-            $newer = array_find($refused, static fn (array $f): bool => $replaces($f['entry']['filing'], $entry['filing']));
-            $newest = $newer !== null && !array_any($usable, static fn (array $u): bool => $replaces($u['filing'], $newer['entry']['filing']));
-            if ($newest) {
-                unset($usable[$i]);
-                $failed[] = ['entry' => $entry, 'reason' => self::REPLACED . $newer['reason']];
-            }
-        }
-        $usable = array_values($usable);
-        $byYear = FiledDppoFiling::latestPerYear($usable, null, $tieBreak, static fn (FiledDppoFiling $filing): int => $resolved[spl_object_id($filing)][0]);
-        $notices = array_filter(array_map(static fn (array $entry): ?string => $resolved[spl_object_id($entry['filing'])][1], $byYear));
+        ksort($byYear);
 
         return [$byYear, $failed, $notices];
     }

@@ -126,16 +126,15 @@ final class FiledDppoFiling
      * @param list<T> $entries podání (s libovolnými dalšími klíči, např. cesta k souboru)
      * @param string|null $ic jen podání této firmy
      * @param (callable(T):string)|null $tieBreak poslední kritérium při shodě formy i data (typicky jméno souboru)
-     * @param (callable(self):int)|null $yearOf rok podání v aplikaci; bez něj rok konce období ({@see year()})
      * @return array<int,T> rok => podání
      */
-    public static function latestPerYear(array $entries, ?string $ic = null, ?callable $tieBreak = null, ?callable $yearOf = null): array
+    public static function latestPerYear(array $entries, ?string $ic = null, ?callable $tieBreak = null): array
     {
         $byYear = [];
         $keys = [];
         foreach ($entries as $entry) {
             $filing = $entry['filing'];
-            $year = $yearOf !== null ? $yearOf($filing) : $filing->year();
+            $year = $filing->year();
             if ($year === null || ($ic !== null && !$filing->belongsTo($ic))) {
                 continue;
             }

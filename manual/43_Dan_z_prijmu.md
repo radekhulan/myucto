@@ -928,7 +928,7 @@ V. oddíl a žádost o vrácení přeplatku se u dodatečného přiznání nevyp
 ### 43.11.14 Převzetí podaného DPPO do vstupů přiznání
 
 U DPPO lze v kartě **Export** v části **Rekonciliace proti podanému přiznání** nahrát XML DPPDP9 nebo DPPD10, které bylo skutečně podáno účetní nebo
-upraveno na EPO. Aplikace nejprve zkontroluje typ formuláře a zdaňovací období (viz [§ 43.7](#437-krok-za-krokem-kontrola-proti-podanemu-dppo-a-prevzeti-vstupu)) a potom porovná
+upraveno na EPO. Aplikace nejprve zkontroluje typ formuláře a zdaňovací období (viz [pravidla období](#431114-prevzeti-podaneho-dppo-do-vstupu-priznani)) a potom porovná
 formulářové řádky s aktuálním výpočtem. Zobrazí shody, rozdíly a hodnoty přítomné jen
 v podaném souboru. Jde o read-only kontrolu: nahrání nic nezaúčtuje, nepřepíše přiznání
 a soubor samo neoznačí jako přijatý finanční správou. Importní rekonciliace
@@ -984,7 +984,8 @@ php api/bin/tax-return-import.php --ico=<IČO> --filed=<soubor nebo adresář s 
 který z adresáře vybere za každý rok poslední podání firmy (dodatečné má přednost před
 opravným a řádným) a roky zpracuje vzestupně. Podání, jehož období nesouhlasí s účetním
 obdobím, a rok s finálním přiznáním přeskočí, vypíše důvod a pokračuje dalším rokem. Nejde-li převzít pozdější
-podání, nepřevezme místo něj ani starší za totéž období. Volba `--replace-draft` přepíše existující
+podání, nepřevezme místo něj ani starší za totéž období. Po opravě spusťte příkaz znovu; pokud už další roky
+převzal a uplatňují ztrátu opraveného roku, přidejte `--replace-draft`, aby se uplatnění doplnilo do evidence ztrát. Volba `--replace-draft` přepíše existující
 rozpracovaná přiznání, `--loss=RRRR:ČÁSTKA` doplní ztrátu roku, za který podání není,
 a `--dry-run` jen vypíše náhled. Jednotlivou ztrátu bez podání lze zaevidovat i v aplikaci
 tlačítkem **Zaevidovat ztrátu** v přehledu daňových ztrát.

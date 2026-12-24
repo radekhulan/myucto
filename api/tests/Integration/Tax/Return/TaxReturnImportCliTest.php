@@ -42,7 +42,7 @@ final class TaxReturnImportCliTest extends TestCase
         mkdir($this->dir, 0755, true);
         $this->file('a-hospodarsky.xml', '01.07.2024', '30.06.2025');
         $this->file('b-zkracene.xml', '01.07.2025', '31.12.2025');
-        $this->file('c-odmitnute.xml', '01.01.2025', '31.12.2025');
+        $this->file('c-odmitnute.xml', '01.10.2024', '30.09.2025');
     }
 
     protected function tearDown(): void
@@ -65,12 +65,14 @@ final class TaxReturnImportCliTest extends TestCase
         self::assertSame([[2024, 'a-hospodarsky.xml'], [2025, 'b-zkracene.xml']],
             array_map(static fn (array $y): array => [$y['year'], basename($y['file'])], $report['years']));
         self::assertSame(['c-odmitnute.xml'], array_map(static fn (array $s): string => basename($s['file']), $report['skipped']));
-        self::assertStringEndsWith('1. 1. 2025 – 31. 12. 2025 / 1. 7. 2024 – 30. 6. 2025, 1. 7. 2025 – 31. 12. 2025', $report['skipped'][0]['reason']);
+        self::assertStringEndsWith('1. 10. 2024 – 30. 9. 2025 / 1. 7. 2024 – 30. 6. 2025, 1. 7. 2025 – 31. 12. 2025', $report['skipped'][0]['reason']);
     }
 
     public function testYearOptionMeansTheYearOfTheAccountingPeriod(): void
     {
-        self::assertSame([2024], array_column($this->report('--dry-run', '--year=2024')['years'], 'year'));
+        [$code, $out] = $this->runScript('--dry-run', '--json', '--year=2024');
+        self::assertSame(0, $code, $out);
+        self::assertSame([2024], array_column(json_decode($out, true, 512, JSON_THROW_ON_ERROR)['years'], 'year'));
     }
 
     /** Rok s finálním přiznáním se přeskočí a další rok se převezme. */
@@ -84,6 +86,23 @@ final class TaxReturnImportCliTest extends TestCase
 
         self::assertSame([[2025, 'created']], array_map(static fn (array $y): array => [$y['year'], $y['status']], $report['years']));
         self::assertStringContainsString('je finální', implode(' ', array_column($report['skipped'], 'reason')));
+
+        [$code, $out] = $this->runScript('--dry-run', '--year=2024');
+        self::assertSame(2, $code, 'Náhled finálního roku končí stejným kódem jako převzetí. ' . $out);
+    }
+
+    /** Opravné přiznání, které nejde přečíst, nesmí skript nahradit starším řádným. */
+    public function testUnreadableNewerFilingBlocksTheOlderOne(): void
+    {
+        $xml = (string) file_get_contents($this->dir . '/b-zkracene.xml');
+        $broken = (string) preg_replace('#<VetaO\b[^>]*/>#', '', str_replace('dapdpp_forma="B"', 'dapdpp_forma="O"', $xml), -1, $count);
+        self::assertSame(1, $count);
+        file_put_contents($this->dir . '/d-opravne.xml', $broken);
+
+        $report = $this->report('--dry-run');
+
+        self::assertSame([2024], array_column($report['years'], 'year'));
+        self::assertContains('d-opravne.xml', array_map(static fn (array $s): string => basename($s['file']), $report['skipped']));
     }
 
     /** Textový výstup: upozornění na jiný začátek i důvod, proč není co převzít. */
