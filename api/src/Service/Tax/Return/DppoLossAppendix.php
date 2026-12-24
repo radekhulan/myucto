@@ -8,16 +8,25 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 
 final class DppoLossAppendix
 {
+    /** Prázdný podklad konceptu, ke kterému přílohu sestavit nejde. {@see verify()} ho nepřijme. */
+    public static function unavailable(array $period): array
+    {
+        $card = ['version' => 1, 'unavailable' => true, 'period' => ['starts_on' => $period['starts_on'] ?? null, 'ends_on' => $period['ends_on'] ?? null],
+            'rows' => [], 'applied_cents' => '0', 'remaining_cents' => '0'];
+        return $card + ['proof_hash' => NonprofitTaxRules::hash($card)];
+    }
+
     public static function build(int $supplierId, string $type, int $year, array $period, array $losses, float $requested, float $yearLoss, int $carryYears, int $carrybackYears = 0, float $carrybackLimit = 0.0): array
     {
         if ($type !== 'po') throw new \InvalidArgumentException('DPPO appendix requires a corporate taxpayer.');
         $requestedCents = TaxLossAllocationPlan::cents($requested);$rows=[];
         $relevant=array_values(array_filter($losses,static fn(array$loss):bool=>TaxLossAllocationPlan::eligibleOrigin((int)($loss['origin_year']??0),$year,$carryYears,$carrybackYears)));
         if($relevant===[]&&bccomp($requestedCents,'0',0)===0&&bccomp(TaxLossAllocationPlan::cents($yearLoss),'0',0)===0){$card=['version'=>1,'period'=>['starts_on'=>$period['starts_on']??null,'ends_on'=>$period['ends_on']??null],'rows'=>[],'applied_cents'=>'0','remaining_cents'=>'0'];return$card+['proof_hash'=>NonprofitTaxRules::hash($card)];}
-        if (($period['starts_on'] ?? null) !== sprintf('%04d-01-01', $year) || ($period['ends_on'] ?? null) !== sprintf('%04d-12-31', $year)) self::unsupported();
         foreach($relevant as&$loss){$loss['applied']=$loss['applied']??($loss['applied_before_period']??0);$loss['carried_back']=$loss['carried_back']??0;}unset($loss);
         $plan=TaxLossAllocationPlan::build($relevant,$year,$requested,$carryYears,$carrybackYears,$carrybackLimit);
         if(($plan['unallocated_cents']??null)!=='0')throw new TaxReturnException('loss_allocation_insufficient','Vypočtený odpočet ztráty nelze celý přiřadit k doloženým obdobím přílohy E.',409);
+        // Až po krytí: nekrytý odečet je neplatný i v období, pro které přílohu sestavit nejde.
+        if (($period['starts_on'] ?? null) !== sprintf('%04d-01-01', $year) || ($period['ends_on'] ?? null) !== sprintf('%04d-12-31', $year)) self::unsupported();
         $chunks=array_column($plan['chunks'],'amount_cents','loss_id');
         foreach ($relevant as $loss) {
             $origin=(int)($loss['origin_year']??0);
@@ -89,7 +98,7 @@ final class DppoLossAppendix
 
     public static function verify(array $card, float $expectedApplied, float $expectedYearLoss): void
     {
-        $hash=$card['proof_hash']??null;unset($card['proof_hash']);if(($card['version']??null)!==1||!is_string($hash)||!hash_equals($hash,NonprofitTaxRules::hash($card))||($card['applied_cents']??null)!==TaxLossAllocationPlan::cents($expectedApplied)||!is_array($card['rows']??null)||count($card['rows'])>40)self::invalid();
+        $hash=$card['proof_hash']??null;unset($card['proof_hash']);if(isset($card['unavailable'])||($card['version']??null)!==1||!is_string($hash)||!hash_equals($hash,NonprofitTaxRules::hash($card))||($card['applied_cents']??null)!==TaxLossAllocationPlan::cents($expectedApplied)||!is_array($card['rows']??null)||count($card['rows'])>40)self::invalid();
         $period=$card['period']??null;if(!is_array($period)||!self::date($period['starts_on']??null)||!self::date($period['ends_on']??null)||$period['starts_on']>$period['ends_on'])self::invalid();
         $applied='0';$remaining='0';$ids=[];$current=false;$currentAmount='0';foreach($card['rows']as$row){
             if(!is_array($row)||!self::date($row['starts_on']??null)||!self::date($row['ends_on']??null)||$row['starts_on']>$row['ends_on'])self::invalid();

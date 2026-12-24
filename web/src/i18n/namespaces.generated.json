@@ -1580,6 +1580,9 @@
       "tax",
       "taxReturn"
     ],
+    "accounting-nonprofit-dppo": [
+      "taxReturn"
+    ],
     "reports-cnb-rate-audit": [
       "reports"
     ],

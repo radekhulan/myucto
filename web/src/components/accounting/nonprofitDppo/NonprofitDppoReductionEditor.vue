@@ -15,7 +15,12 @@ const editable = computed(() => boundSupplier.value === props.supplier && props.
 function nonprofit(state: NonprofitDppoState): Record<string, unknown> { const data = state.return.inputs.nonprofit; return data && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : {} }
 function stable(value: unknown): string { return JSON.stringify(value, (_key, item: unknown) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item) }
 watch(() => props.supplier, () => { generation++; pending = null; uncertain.value = false; error.value = ''; busy.value = false; boundSupplier.value = 0; reduction.value = ''; evidence.value = '' })
-watch(() => props.state, state => { if (uncertain.value) return; boundSupplier.value = props.supplier; const current = nonprofit(state); reduction.value = String(current.reduction_kc ?? 0); evidence.value = String(current.reduction_evidence ?? ''); pending = null }, { immediate: true })
+watch(() => props.state, (state, previous) => {
+ if (uncertain.value) return
+ const current = nonprofit(state), before = previous && nonprofit(previous)
+ // Uložení jiného údaje téhož přiznání nesmí zahodit rozepsané snížení.
+ if (before && boundSupplier.value === props.supplier && previous.return.year === state.return.year && before.reduction_kc === current.reduction_kc && before.reduction_evidence === current.reduction_evidence) { pending = null; return }
+ boundSupplier.value = props.supplier; reduction.value = String(current.reduction_kc ?? 0); evidence.value = String(current.reduction_evidence ?? ''); pending = null }, { immediate: true })
 onBeforeUnmount(() => { alive = false; generation++ })
 async function save() {
  if (!editable.value || busy.value) return

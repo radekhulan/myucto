@@ -22,3 +22,16 @@ it('preserves typed nonprofit inputs when saving and passes the freshly recomput
 it('uses the verified PO504 native draft XML preview', async () => { const w = mount(Report); await flushPromises(); await w.get('[data-action=xml]').trigger('click'); await flushPromises(); expect(m.previewXmlUrl).toHaveBeenCalledWith(2026, 'radne', undefined, 'po'); expect(m.download).toHaveBeenCalledWith('synthetic-po504-preview.xml'); w.unmount() })
 
 it('hides registry transmission independently of the PO deep-link fix', async () => { m.taxpayerType = 'po'; const w = mount(Report); await flushPromises(); expect(w.findAll('label').some(l => l.text().includes('taxReturn.puz_to_registry'))).toBe(false); w.unmount() })
+
+it('odstranění neplatného vstupu uloží spolu s rozepsanými změnami stránky', async () => {
+ m.get.mockResolvedValue({ ...state(), preliminary: true, invalid_inputs: [{ kind: 'reduction', id: '', code: 'nonprofit_dppo_reduction_exceeded', message: 'Synthetic', amount: 200000, limit: 80000, value: 200000, removal: { nonprofit: { reduction_kc: 0 } } }] })
+ const w = mount(Report); await flushPromises()
+ await w.findAll('label').find(l => l.text().startsWith('taxReturn.tax_paid_advances'))!.get('input').setValue('100')
+ await w.get('[data-test=invalid-input-remove-reduction]').trigger('click')
+ expect(m.saveInputs).not.toHaveBeenCalled()
+ await w.get('[data-test=invalid-input-confirm-reduction]').trigger('click'); await flushPromises()
+ const sent = m.saveInputs.mock.calls[0]!.find((a: unknown) => typeof a === 'object' && a !== null && 'nonprofit' in a) as Record<string, unknown>
+ expect(sent.nonprofit).toEqual({ reduction_kc: 0, reduction_evidence: 'Synthetic native title', documented_lines: { keep: 1 } })
+ expect(Number(sent.tax_paid_advances)).toBe(100)
+ w.unmount()
+})

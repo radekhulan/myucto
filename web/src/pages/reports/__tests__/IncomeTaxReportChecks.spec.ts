@@ -193,6 +193,65 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     expect(m.replace).toHaveBeenCalledWith({ query: expect.objectContaining({ tab: 'upravy' }) })
   })
 
+  it('úpravu snížení otevře v novém okně a jen s právem na účetnictví', async () => {
+    const invalid = { preliminary: true, invalid_inputs: [{ kind: 'reduction', id: '', code: 'nonprofit_dppo_reduction_exceeded', message: 'Syntetický důvod', amount: 100000, limit: 80000, value: 100000, removal: { nonprofit: { reduction_kc: 0 } } }] }
+    const find = (w: VueWrapper) => w.findAllComponents({ name: 'RouterLink' }).find(c => c.attributes('data-test') === 'invalid-input-edit-reduction')
+    const w = await mountPage({ ...makeState('po'), ...invalid })
+    expect(find(w)!.props('to')).toMatchObject({ name: 'accounting-nonprofit-dppo' })
+    expect(find(w)!.attributes('target')).toBe('_blank')
+    // Přehled DPPO upravuje jen řádné přiznání, u opravného by odkaz vedl jinam.
+    await w.findAll('button').find(b => b.text() === 'taxReturn.variant_opravne')!.trigger('click')
+    await flushPromises()
+    expect(find(w)).toBeUndefined()
+    w.unmount()
+    m.denied = 'accounting'
+    const denied = await mountPage({ ...makeState('po'), ...invalid })
+    expect(find(denied)).toBeUndefined()
+    expect(denied.find('[data-test=invalid-input-remove-reduction]').exists()).toBe(true)
+  })
+
+  it('po neuloženém odstranění vrátí původní hodnotu', async () => {
+    const base = makeState('po')
+    const w = await mountPage({ ...base, return: { ...base.return, inputs: { loss_carryforward: 50000 } }, preliminary: true,
+      invalid_inputs: [{ kind: 'loss_carryforward', id: '', code: 'loss_allocation_insufficient', message: 'Syntetický důvod', amount: 50000, limit: null, value: 50000, removal: { loss_carryforward: 0 } }] })
+    m.saveInputs.mockRejectedValue({ response: { status: 422, data: { error: { code: 'synthetic_refused', message: 'Syntetické odmítnutí' } } } })
+    const remove = async () => {
+      await w.get('[data-test=invalid-input-remove-loss_carryforward]').trigger('click')
+      await w.get('[data-test=invalid-input-confirm-loss_carryforward]').trigger('click')
+      await flushPromises()
+    }
+    await remove()
+    const sent = () => m.saveInputs.mock.calls.map(call => call.find((a: unknown) => typeof a === 'object' && a !== null && 'loss_carryforward' in a)?.loss_carryforward)
+    expect(sent()).toEqual([0])
+    // Další uložení stránky pošle zase uloženou hodnotu, ne tiché odstranění.
+    await (w.vm as unknown as { save?: () => Promise<void> }).save?.()
+    await flushPromises()
+    expect(sent()).toEqual([0, 50000])
+  })
+
+  it('po konfliktu při odstranění převezme načtené hodnoty a potvrzení upozorní na uložení celé stránky', async () => {
+    const base = makeState('po')
+    const stale = (loss: number, version: number) => ({ ...base, return: { ...base.return, row_version: version, inputs: { loss_carryforward: loss } }, preliminary: true,
+      invalid_inputs: [{ kind: 'loss_carryforward' as const, id: '', code: 'loss_allocation_insufficient', message: 'Syntetický důvod', amount: loss, limit: null, value: loss, removal: { loss_carryforward: 0 } }] })
+    const w = await mountPage(stale(50000, 1))
+    m.saveInputs.mockRejectedValue(Object.assign(new Error('Syntetický konflikt'), { code: 'version_conflict' }))
+    m.get.mockResolvedValue(stale(70000, 2))
+    await w.get('[data-test=invalid-input-remove-loss_carryforward]').trigger('click')
+    expect(w.text()).toContain('taxReturn.invalid_inputs.confirm_page')
+    await w.get('[data-test=invalid-input-confirm-loss_carryforward]').trigger('click')
+    await flushPromises()
+    m.saveInputs.mockClear()
+    await (w.vm as unknown as { save?: () => Promise<void> }).save?.()
+    expect(m.saveInputs.mock.calls[0]).toEqual(expect.arrayContaining([expect.objectContaining({ loss_carryforward: 70000 }), 2]))
+  })
+
+  it('u neplatných uložených údajů ukáže důvod i částku', async () => {
+    const w = await mountPage({ ...makeState('po'), prefinalize_check: checks([
+      { key: 'invalid_inputs', severity: 'blocker', ok: false, value: { issues: ['Syntetický důvod 100 000 / 80 000'] } },
+    ]) })
+    expect(w.text()).toContain('Syntetický důvod 100 000 / 80 000')
+  })
+
   it('lists claims after the deduction deadline and opens table F', async () => {
     const w = await mountPage({ ...makeState('po'), prefinalize_check: checks([
       { key: 'deduction_deadline', severity: 'blocker', ok: false, value: { issues: ['Ř. 242, nárok za rok 2020.', 'Ř. 243, nárok za rok 2021.'] } },

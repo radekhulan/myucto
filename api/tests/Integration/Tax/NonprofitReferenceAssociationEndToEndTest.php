@@ -236,6 +236,512 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         self::assertSame((float) $tax, $lines[290]);
     }
 
+    public function testSavedReductionAboveLoweredLimitStaysReadableAndCorrectableOverHttp(): void
+    {
+        // D21: základ po uložení snížení klesne (nový náklad a nové posouzení). Přiznání musí jít dál načíst
+        // a snížení opravit; částka se sama neořízne.
+        $this->postReferenceYear();
+        (new NonprofitLegalProfileService($this->db))->confirm($this->supplier, $this->period, $this->legalRequest('tj-legal-lowered'), $this->actor);
+        $first = $this->confirmPaged($this->period, $this->referenceAssessment(), 'tj-lowered-1-' . $this->supplier);
+        $this->saveStatementNotes($this->year, $this->period);
+        $path = '/po/' . $this->year;
+        [$status, $read] = $this->http('GET', $path, prefix: '/api/tax-return');
+        self::assertSame(200, $status, json_encode($read));
+        [$status, $saved] = $this->http('PUT', $path . '/inputs', ['inputs' => ['nonprofit' => ['reduction_kc' => 100000,
+            'reduction_evidence' => 'Syntetický předem schválený plán použití úspory']], 'row_version' => $read['return']['row_version']], '/api/tax-return');
+        self::assertSame(200, $status, json_encode($saved));
+        self::assertSame(100000, $saved['computed']['nonprofit']['saving']['reduction_kc']);
+
+        $this->lowerReferenceBase('2000000', (int) $first['assessment_id']);
+
+        [$status, $read] = $this->http('GET', $path, prefix: '/api/tax-return');
+        self::assertSame(200, $status, json_encode($read, JSON_UNESCAPED_UNICODE));
+        self::assertSame(100000, $read['return']['inputs']['nonprofit']['reduction_kc']);
+        $this->assertPreliminary($read, 'reduction');
+        self::assertEquals([100000, 80000], [$read['invalid_inputs'][0]['amount'], $read['invalid_inputs'][0]['limit']]);
+        self::assertStringContainsString('100 000 / 80 000', array_column($read['prefinalize_check']['checks'], null, 'key')['invalid_inputs']['value']['issues'][0]);
+        // Daň je spočítaná bez snížení: 21 % z 80 000 Kč.
+        self::assertSame([16800, 0], [(int) $read['computed']['tax'], $read['computed']['nonprofit']['saving']['reduction_kc']]);
+        $this->assertStrictPathsRefuse($read, 'nonprofit_dppo_reduction_exceeded');
+        // Jiná, stále nadlimitní částka se neuloží; na limitu projde a předběžnost skončí.
+        $refused = $this->putInputs($read, ['nonprofit' => ['reduction_kc' => 90000]], 422);
+        self::assertSame('nonprofit_dppo_reduction_exceeded', $refused['error']['code']);
+        self::assertStringContainsString('90 000 / 80 000', $refused['error']['message']);
+        $fixed = $this->putInputs($read, ['nonprofit' => ['reduction_kc' => 80000]]);
+        self::assertSame([false, 0], [$fixed['preliminary'], (int) $fixed['computed']['tax']]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('loweredBaseCases')]
+    public function testFinalReturnReopensWhenBaseFellBelowSavedReduction(string $lowerCents): void
+    {
+        // Snížení je přesně na limitu (celý základ); po finalizaci základ klesne, i jen o korunu. Vrácení do konceptu
+        // přiznání znovu načítá, takže nesmí skončit chybou limitu a uložená částka zůstane.
+        $this->pagedReferenceYearFinal();
+        $q = $this->pdo->prepare('SELECT MAX(id) FROM nonprofit_tax_assessments WHERE supplier_id=? AND period_id=?');
+        $q->execute([$this->supplier, $this->period]);
+        $this->lowerReferenceBase($lowerCents, (int) $q->fetchColumn());
+        $path = '/po/' . $this->year;
+        [$status, $final] = $this->http('GET', $path, prefix: '/api/tax-return');
+        self::assertSame([200, 'final'], [$status, $final['return']['status'] ?? null], json_encode($final, JSON_UNESCAPED_UNICODE));
+        [$status, $reopened] = $this->http('POST', $path . '/reopen', ['row_version' => $final['return']['row_version']], '/api/tax-return');
+        self::assertSame(200, $status, json_encode($reopened, JSON_UNESCAPED_UNICODE));
+        self::assertSame(['draft', 100000], [$reopened['return']['status'], $reopened['return']['inputs']['nonprofit']['reduction_kc']]);
+        $this->assertPreliminary($reopened, 'reduction');
+
+        // Oprava na nový limit a opětovná finalizace dokončí celý životní cyklus.
+        $limit = 100000 - intdiv((int) $lowerCents, 100);
+        self::assertEquals($limit, $reopened['invalid_inputs'][0]['limit']);
+        $fixed = $this->putInputs($reopened, ['nonprofit' => ['reduction_kc' => $limit]]);
+        self::assertFalse($fixed['preliminary']);
+        [$status, $again] = $this->http('POST', $path . '/finalize', ['row_version' => $fixed['return']['row_version'],
+            'nonprofit_filing_proof_hash' => $fixed['nonprofit_filing_proof_hash']], '/api/tax-return');
+        self::assertSame([200, 'final'], [$status, $again['return']['status'] ?? null], json_encode($again, JSON_UNESCAPED_UNICODE));
+        self::assertSame([$limit, 0], [$again['computed']['nonprofit']['saving']['reduction_kc'], (int) $again['computed']['tax']]);
+        self::assertStringContainsString('uv_vyhl="504"', $this->container->get(TaxReturnService::class)->buildXml($this->supplier, $this->year, 'po')['xml']);
+    }
+
+    /** @return iterable<string,array{string}> */
+    public static function loweredBaseCases(): iterable
+    {
+        yield 'o 20 000 Kč' => ['2000000'];
+        yield 'o korunu pod hranici limitu' => ['100'];
+    }
+
+    /** Nový náklad v hospodářské činnosti a nové posouzení sníží základ 100 000 Kč o zadané haléře. */
+    private function lowerReferenceBase(string $cents, int $assessmentId): void
+    {
+        $amount = bcdiv($cents, '100', 2);
+        $this->entry('O-98', $this->year . '-06-01', [['518', 'debit', $amount, [$this->catalog['activity']['values']['economic'],
+            $this->kinds['rental'], $this->catalog['tax_regime']['values']['subject']]], ['221', 'credit', $amount]]);
+        $lowered = $this->referenceAssessment();
+        $lowered['decisions'][$this->lines['O-98']] = ['title' => 'cost', 'evidence' => 'Syntetický doklad etalonu TJ Příklad',
+            'legal_basis' => 'zdp_24_25', 'deductible_cents' => (int) $cents];
+        $second = $this->confirmPaged($this->period, $lowered, 'tj-lowered-' . $this->supplier, $assessmentId, true);
+        self::assertSame(10000000 - (int) $cents, $second['receipt']['summary']['assessed_result_cents']);
+    }
+
+    /**
+     * Ostatní uložené vstupy, které zneplatní pozdější změna jinde: koncept se musí dál načíst a hodnota zůstat uložená.
+     *
+     * @return iterable<string,array{string}>
+     */
+    public static function staleInputCases(): iterable
+    {
+        foreach (['ineligible', 'donations', 'loss', 'adjustment', 'documented_line', 'manual'] as $case) yield $case => [$case];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('staleInputCases')]
+    public function testDraftWithInputInvalidatedElsewhereStaysReadable(string $case): void
+    {
+        [$expected, $stored] = $this->invalidateSavedInput($case);
+        [$status, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        self::assertSame(200, $status, $case . ' (' . $expected . '): ' . json_encode($read, JSON_UNESCAPED_UNICODE));
+        self::assertEquals($stored, $read['return']['inputs']);
+        $kind = ['ineligible' => 'reduction', 'donations' => 'donations', 'loss' => 'loss_carryforward', 'adjustment' => 'adjustment',
+            'documented_line' => 'documented_line', 'manual' => 'manual_items'][$case];
+        $this->assertPreliminary($read, $kind);
+        $this->assertStrictPathsRefuse($read, $expected);
+
+        // Změna jiného pole projde a neplatná hodnota zůstane; odstraní ji až výslovná akce.
+        $read = $this->putInputs($read, ['notes' => 'Syntetická poznámka']);
+        self::assertSame('Syntetická poznámka', $read['return']['inputs']['notes']);
+        self::assertEquals(['notes' => 'Syntetická poznámka'] + $stored, $read['return']['inputs']);
+        $this->assertPreliminary($read, $kind);
+        $read = $this->putInputs($read, $read['invalid_inputs'][0]['removal']);
+        self::assertSame([false, []], [$read['preliminary'], $read['invalid_inputs']]);
+        self::assertNotContains('invalid_inputs', array_column($read['prefinalize_check']['checks'], 'key'));
+        self::assertSame('Syntetická poznámka', $read['return']['inputs']['notes']);
+    }
+
+    /** Limit snížení se neměří ze základu po odečtu ztráty, která už neplatí: snížení zůstane platné a použité. */
+    public function testVanishedLossDoesNotInvalidateReductionWithinLimit(): void
+    {
+        [, , $assessment] = $this->invalidateSavedInput('loss', reduction: 50000);
+        $this->lowerReferenceBase('2000000', $assessment);
+        [$status, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        self::assertSame(200, $status, json_encode($read, JSON_UNESCAPED_UNICODE));
+        $this->assertPreliminary($read, 'loss_carryforward');
+        self::assertSame(50000, $read['computed']['nonprofit']['saving']['reduction_kc']);
+        self::assertSame(6300, (int) $read['computed']['tax']);
+    }
+
+    /** K uloženému neplatnému snížení nejde přidat další neplatný vstup; uložený řádek zůstane beze změny. */
+    public function testNewInvalidInputIsRefusedNextToStoredOne(): void
+    {
+        [, $stored] = $this->invalidateSavedInput('ineligible');
+        [, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        $refused = $this->putInputs($read, ['nonprofit' => ['adjustments' => [['amount_cents' => 900000000] + $this->addback()]]], 422);
+        self::assertSame('nonprofit_dppo_adjustment_invalid', $refused['error']['code']);
+        [, $after] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        self::assertEquals([$stored, $read['return']['row_version']], [$after['return']['inputs'], $after['return']['row_version']]);
+    }
+
+    /** Tolerantní výpočet jde zavolat i přímo nad zdrojem podkladů a kalkulátorem, bez TaxReturnService. */
+    public function testTolerantComputationWorksDirectlyOverProviderAndCalculator(): void
+    {
+        [, $stored] = $this->invalidateSavedInput('ineligible');
+        [, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        $provider = $this->container->get(\MyInvoice\Service\Tax\Return\DppoReturnDataProvider::class);
+        $calculator = $this->container->get(\MyInvoice\Service\Tax\Return\DppoReturnCalculator::class);
+        $constants = $this->container->get(\MyInvoice\Repository\TaxConstantsRepository::class)->forExactYear($this->year);
+        $gathers = 0;
+        [$result, $invalid] = \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems::run($stored, function ($problems) use ($provider, $calculator, $constants, &$gathers): array {
+            $data = $problems->gathered(function () use ($provider, $problems, &$gathers): array {
+                $gathers++;
+                return $provider->gather($this->supplier, $this->year, $problems->inputs(), $problems);
+            });
+            return $calculator->compute($data, $problems->inputs(), $constants);
+        });
+        self::assertSame([['reduction'], 1], [array_column($invalid, 'kind'), $gathers]);
+        self::assertSame((int) $read['computed']['tax'], (int) $result['tax']);
+    }
+
+    /** Další průchody nad jednou načtenými podklady dají přesně totéž, jako by se podklady načetly s těmito volbami znovu. */
+    public function testRepeatedPassesEqualFreshStrictComputation(): void
+    {
+        [, $stored, $assessment] = $this->invalidateSavedInput('loss', reduction: 50000);
+        $this->lowerReferenceBase('2000000', $assessment);
+        $provider = $this->container->get(\MyInvoice\Service\Tax\Return\DppoReturnDataProvider::class);
+        $calculator = $this->container->get(\MyInvoice\Service\Tax\Return\DppoReturnCalculator::class);
+        $constants = $this->container->get(\MyInvoice\Repository\TaxConstantsRepository::class)->forExactYear($this->year);
+        // Podklady nesou čas sestavení na minuty: porovnávají se jen načtení ze stejné minuty.
+        do {
+            $minute = intdiv(time(), 60);
+            $gathers = $passes = 0;
+            [[$data, $result], $invalid] = \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems::run($stored, function ($problems) use ($provider, $calculator, $constants, &$gathers, &$passes): array {
+                $passes++;
+                $data = $problems->gathered(function () use ($provider, $problems, &$gathers): array {
+                    $gathers++;
+                    return $provider->gather($this->supplier, $this->year, $problems->inputs(), $problems);
+                });
+                $inputs = $problems->inputs();
+                $result = $calculator->compute($data, $inputs, $constants);
+                if ($inputs['loss_carryforward'] > 0) throw new \MyInvoice\Service\Tax\Return\TaxReturnException('loss_allocation_insufficient', 'Syntetická chyba evidence', 409);
+                return [$data, $result];
+            });
+            $fresh = ['loss_carryforward' => 0] + $stored;
+            $freshData = $provider->gather($this->supplier, $this->year, $fresh);
+            $other = ['nonprofit' => ['reduction_kc' => 0] + $fresh['nonprofit']] + $fresh;
+            $otherData = $provider->gather($this->supplier, $this->year, $other);
+        } while ($minute !== intdiv(time(), 60));
+        self::assertSame([['loss_carryforward'], 1, 3], [array_column($invalid, 'kind'), $gathers, $passes]);
+        self::assertSame(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules::hash($freshData), \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules::hash($data));
+        self::assertEquals($calculator->compute($freshData, $fresh, $constants), $result);
+        self::assertEquals($otherData, \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoComputation::withElections($freshData, $other['nonprofit']));
+    }
+
+    /** Ručně zaevidovaná ztráta nemá doklad období: koncept zůstane čitelný a po jejím smazání se srovná. */
+    public function testManuallyRecordedLossKeepsDraftReadable(): void
+    {
+        [, $stored] = $this->invalidateSavedInput('loss');
+        $service = $this->container->get(TaxReturnService::class);
+        $service->registerOpeningLoss($this->supplier, $this->year, 'po', $this->year - 1, ['amount' => 50000]);
+        [$status, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        self::assertSame(200, $status, json_encode($read, JSON_UNESCAPED_UNICODE));
+        self::assertEquals($stored, $read['return']['inputs']);
+        $this->assertPreliminary($read, 'loss_register');
+        self::assertNull($read['invalid_inputs'][0]['removal']);
+        $this->assertStrictPathsRefuse($read, 'loss_appendix_period_proof_required');
+        // Úprava doklad období nedoplní, pomůže jen smazání.
+        $service->registerOpeningLoss($this->supplier, $this->year, 'po', $this->year - 1, ['amount' => 60000]);
+        [, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        $this->assertPreliminary($read, 'loss_register');
+        $service->deleteOpeningLoss($this->supplier, $this->year, 'po', $this->year - 1);
+        // Bez ztráty v evidenci je neplatný už samotný odečet a jde odstranit.
+        [, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        $this->assertPreliminary($read, 'loss_carryforward');
+        self::assertFalse($this->putInputs($read, $read['invalid_inputs'][0]['removal'])['preliminary']);
+    }
+
+    /** Vadná starší ztráta v evidenci nezpochybní odečet krytý loňským přiznáním: daň se nezvýší a odečet se nenabídne ke smazání. */
+    public function testUnprovenOlderLossDoesNotInvalidateCoveredDeduction(): void
+    {
+        $this->invalidateSavedInput('loss', removeLoss: false);
+        [, $valid] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        self::assertSame([false, 50000.0], [$valid['preliminary'], (float) $valid['computed']['summary']['loss_applied']]);
+        $service = $this->container->get(TaxReturnService::class);
+        $service->registerOpeningLoss($this->supplier, $this->year, 'po', $this->year - 2, ['amount' => 30000]);
+        [$status, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        self::assertSame(200, $status, json_encode($read, JSON_UNESCAPED_UNICODE));
+        $this->assertPreliminary($read, 'loss_register');
+        self::assertNull($read['invalid_inputs'][0]['removal']);
+        self::assertEquals($valid['computed'], $read['computed']);
+        self::assertEquals($valid['return']['inputs'], $read['return']['inputs']);
+        self::assertStringContainsString('Uložené údaje se ve výpočtu použily', $read['warnings'][0]);
+        $this->assertStrictPathsRefuse($read, 'loss_appendix_period_proof_required');
+        // Odečet nad evidenci je neplatný i vedle vadné evidence.
+        self::assertSame('loss_allocation_insufficient', $this->putInputs($read, ['loss_carryforward' => 90000], 409)['error']['code']);
+        $service->deleteOpeningLoss($this->supplier, $this->year, 'po', $this->year - 2);
+        [, $fixed] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        self::assertFalse($fixed['preliminary']);
+        self::assertEquals($valid['computed'], $fixed['computed']);
+    }
+
+    /** Mimo kalendářní období přílohu ztrát sestavit nejde: koncept se načte, ale nový ani nekrytý odečet neprojde. */
+    public function testNonCalendarPeriodKeepsDraftReadableWithoutAcceptingNewDeduction(): void
+    {
+        $this->pdo->prepare('UPDATE accounting_periods SET starts_on=? WHERE id=?')->execute([$this->year . '-01-02', $this->period]);
+        $this->invalidateSavedInput('manual');
+        $this->recordProvenLoss();
+        $this->storeInputs(['notes' => '']);
+        [$status, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        self::assertSame(200, $status, json_encode($read, JSON_UNESCAPED_UNICODE));
+        $this->assertPreliminary($read, 'loss_period');
+        $this->assertStrictPathsRefuse($read, 'loss_allocation_period_unsupported');
+        $read = $this->putInputs($read, ['notes' => 'Syntetická poznámka']);
+        self::assertSame('loss_allocation_insufficient', $this->putInputs($read, ['loss_carryforward' => 900000], 409)['error']['code']);
+        self::assertSame('loss_allocation_period_unsupported', $this->putInputs($read, ['loss_carryforward' => 50000], 422)['error']['code']);
+
+        // Dříve uložený krytý odečet se počítá dál a jde snížit; nekrytý je neplatný.
+        $this->storeInputs(['loss_carryforward' => 50000]);
+        [, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        $this->assertPreliminary($read, 'loss_period');
+        self::assertSame(50000.0, (float) $read['computed']['summary']['loss_applied']);
+        $read = $this->putInputs($read, ['loss_carryforward' => 20000]);
+        $this->pdo->prepare('DELETE FROM tax_losses WHERE supplier_id=?')->execute([$this->supplier]);
+        [, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        $this->assertPreliminary($read, 'loss_carryforward');
+        self::assertSame(0.0, (float) $read['computed']['summary']['loss_applied']);
+    }
+
+    /** Odečet nejde zvýšit na úkor ztráty, kterou příloha nepřijme. */
+    public function testDeductionCannotGrowOnUnprovenLoss(): void
+    {
+        $this->invalidateSavedInput('manual');
+        $this->storeInputs(['notes' => '']);
+        $this->container->get(TaxReturnService::class)->registerOpeningLoss($this->supplier, $this->year, 'po', $this->year - 1, ['amount' => 50000]);
+        [, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        $this->assertPreliminary($read, 'loss_register');
+        self::assertSame('loss_appendix_period_proof_required', $this->putInputs($read, ['loss_carryforward' => 50000], 422)['error']['code']);
+        $this->putInputs($read, ['notes' => 'Syntetická poznámka']);
+    }
+
+    /** Zápis, který už neexistuje, kontrola odliší řádkem přiznání a doložením. */
+    public function testVanishedSourceIsNamedByReturnLineAndEvidence(): void
+    {
+        $this->invalidateSavedInput('manual');
+        $this->storeInputs(['nonprofit' => ['documented_lines' => [
+            'line:900000000000000001' => ['line' => 110, 'evidence' => 'Syntetické doložení A'],
+            'line:900000000000000002' => ['line' => 111, 'evidence' => 'Syntetické doložení B'],
+        ]]]);
+        [$status, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        self::assertSame(200, $status, json_encode($read, JSON_UNESCAPED_UNICODE));
+        self::assertSame([null, null], array_column($read['invalid_inputs'], 'source'));
+        $issues = array_column($read['prefinalize_check']['checks'], null, 'key')['invalid_inputs']['value']['issues'];
+        self::assertStringStartsWith('Řádek přiznání: 110 · Syntetické doložení A: ', $issues[0]);
+        self::assertStringStartsWith('Řádek přiznání: 111 · Syntetické doložení B: ', $issues[1]);
+    }
+
+    /** Uložená odpisová úprava bez daňového odpisu se pojmenuje majetkem a jde odstranit. */
+    public function testInvalidDepreciationAdjustmentIsNamedByAsset(): void
+    {
+        [, $stored] = $this->invalidateSavedInput('manual');
+        $this->pdo->prepare("INSERT INTO assets(supplier_id,name,inventory_number,acquisition_date,input_price) VALUES(?,'Syntetický stroj','SYN-1',?,100000)")
+            ->execute([$this->supplier, $this->year . '-01-15']);
+        $election = ['kind' => 'depreciation', 'asset_id' => (int) $this->pdo->lastInsertId(), 'tax_entry_id' => 1, 'book_source_ids' => [$this->lines['O-12']],
+            'tax_deductible_cents' => 100000, 'legal_basis' => '§ 26 ZDP', 'evidence' => 'Syntetický daňový odpis'];
+        unset($stored['manual_increase_items']);
+        $stored['nonprofit']['adjustments'] = [$election];
+        $this->storeInputs($stored);
+        [$status, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        self::assertSame(200, $status, json_encode($read, JSON_UNESCAPED_UNICODE));
+        $this->assertPreliminary($read, 'adjustment');
+        self::assertSame('SYN-1 Syntetický stroj', $read['invalid_inputs'][0]['source']['asset']);
+        self::assertStringStartsWith('SYN-1 Syntetický stroj: ', array_column($read['prefinalize_check']['checks'], null, 'key')['invalid_inputs']['value']['issues'][0]);
+        $this->assertStrictPathsRefuse($read, 'nonprofit_dppo_depreciation_invalid');
+        self::assertFalse($this->putInputs($read, $read['invalid_inputs'][0]['removal'])['preliminary']);
+    }
+
+    /** Neplatné snížení nesmí skrýt smazané doložení: po opravě profilu by přiznání nešlo načíst. */
+    public function testEvidenceOfInvalidReductionCannotBeEmptied(): void
+    {
+        $this->invalidateSavedInput('ineligible');
+        [, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        $refused = $this->putInputs($read, ['nonprofit' => ['reduction_evidence' => '']], 422);
+        self::assertSame('nonprofit_dppo_reduction_ineligible', $refused['error']['code']);
+        [, $after] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        self::assertEquals($read['return'], $after['return']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith([['adjustment', 'reduction']])]
+    #[\PHPUnit\Framework\Attributes\TestWith([['reduction', 'adjustment']])]
+    public function testTwoInvalidInputsCanBeFixedOneByOne(array $order): void
+    {
+        $this->invalidateSavedInput('ineligible', true);
+        [$status, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        self::assertSame(200, $status, json_encode($read, JSON_UNESCAPED_UNICODE));
+        self::assertEqualsCanonicalizing(['reduction', 'adjustment'], array_column($read['invalid_inputs'], 'kind'));
+        // Zápis úpravy se pojmenuje dokladem a účtem, ne interním klíčem řádku.
+        $source = array_column($read['invalid_inputs'], null, 'kind')['adjustment']['source'];
+        self::assertSame('Syntetická operace O-12', $source['document']);
+        self::assertNotEmpty($source['account']);
+        foreach ($order as $kind) {
+            $problem = array_column($read['invalid_inputs'], null, 'kind')[$kind];
+            $read = $this->putInputs($read, $problem['removal']);
+            self::assertNotContains($kind, array_column($read['invalid_inputs'], 'kind'));
+        }
+        self::assertFalse($read['preliminary']);
+    }
+
+    /** @param array<string,mixed> $read */
+    private function assertPreliminary(array $read, string $kind): void
+    {
+        self::assertTrue($read['preliminary']);
+        self::assertSame([$kind], array_column($read['invalid_inputs'], 'kind'));
+        self::assertStringStartsWith('Předběžný výpočet', $read['warnings'][0]);
+        $check = array_column($read['prefinalize_check']['checks'], null, 'key')['invalid_inputs'];
+        self::assertSame(['blocker', false], [$check['severity'], $check['ok']]);
+        self::assertStringContainsString($read['invalid_inputs'][0]['message'], $check['value']['issues'][0]);
+        $source = $read['invalid_inputs'][0]['source'] ?? null;
+        if (($source['document'] ?? null) !== null) {
+            self::assertStringContainsString($source['document'] . ' · ' . (new \DateTimeImmutable($source['date']))->format('j. n. Y') . ' · ' . $source['account'] . ': ', $check['value']['issues'][0]);
+        }
+        self::assertFalse($read['prefinalize_check']['can_finalize']);
+        [$status, $alone] = $this->http('GET', '/po/' . $this->year . '/prefinalize-check', prefix: '/api/tax-return');
+        self::assertSame([200, false], [$status, $alone['can_finalize'] ?? null], json_encode($alone, JSON_UNESCAPED_UNICODE));
+    }
+
+    /** Finalizace, XML, sestava ani předpisy záloh předběžný výpočet nepřevezmou. @param array<string,mixed> $read */
+    private function assertStrictPathsRefuse(array $read, string $code): void
+    {
+        $before = $this->frozenRecords();
+        // Akceptovaný výpočet: finalizaci smí zastavit jen neplatný vstup.
+        (new NonprofitDppoAcceptanceService($this->db))->change($this->supplier, NonprofitDppoAcceptanceService::ACCEPT, true,
+            'Syntetický protokol porovnání s etalonem TJ Příklad', 'Syntetická akceptace výpočtu', 'tj-strict-accept', null, $this->actor);
+        $path = '/po/' . $this->year;
+        foreach ([['POST', '/finalize', ['row_version' => $read['return']['row_version'], 'nonprofit_filing_proof_hash' => $read['nonprofit_filing_proof_hash'] ?? '']],
+            ['GET', '/xml/preview', []], ['GET', '/pdf', []], ['POST', '/advances/generate', []]] as [$method, $action, $body]) {
+            [$status, $refused] = $this->http($method, $path . $action, $body, '/api/tax-return');
+            self::assertGreaterThanOrEqual(400, $status, $action);
+            self::assertLessThan(500, $status, $action);
+            self::assertSame($code, $refused['error']['code'] ?? null, $action . ': ' . json_encode($refused, JSON_UNESCAPED_UNICODE));
+        }
+        // Uzávěrka předběžnou daň nenabídne k zaúčtování a z konceptu nevznikne archiv, podání ani daňová úspora.
+        $closing = $this->container->get(\MyInvoice\Service\Accounting\Closing\ClosingService::class)->incomeTaxPreview($this->supplier, $this->period);
+        if (!str_starts_with($code, 'loss_')) {
+            self::assertSame([null, $code], [$closing['suggested_amount'], $closing['suggested_unavailable']['code'] ?? null]);
+        } elseif ($code === 'loss_allocation_insufficient') {
+            // Nekrytý odečet uzávěrka jako dosud nabídne s výhradou.
+            self::assertNotNull($closing['suggested_inputs']['problem'] ?? null);
+        } else {
+            // Přílohu ztrát uzávěrka nesestavuje: daň s platným odečtem nabídne jako dosud, i když přiznání dokončit nejde.
+            self::assertNotNull($closing['suggested_amount'], $code);
+        }
+        self::assertSame($before, $this->frozenRecords());
+    }
+
+    /** Vstupy uložené dřív, než je zneplatnila změna jinde. @param array<string,mixed> $inputs */
+    private function storeInputs(array $inputs): void
+    {
+        $this->pdo->prepare("UPDATE income_tax_returns SET inputs=? WHERE supplier_id=? AND year=? AND taxpayer_type='po'")
+            ->execute([json_encode($inputs, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $this->supplier, $this->year]);
+    }
+
+    /** Ztráta 50 000 Kč stanovená finálním přiznáním loňska; ručně evidovanou ztrátu příloha 504 nepřijímá. */
+    private function recordProvenLoss(): void
+    {
+        $origin = $this->year - 1;
+        $source = (int) (new \MyInvoice\Repository\TaxReturnRepository($this->db))->create($this->supplier, $origin, 'po', [], $this->actor)['id'];
+        $dates = ['starts_on' => $origin . '-01-01', 'ends_on' => $origin . '-12-31'];
+        $proof = \MyInvoice\Service\Tax\Return\TaxLossPeriodProof::native($this->supplier, 'po', $origin, $dates, 50000.0, $source);
+        $this->pdo->prepare('INSERT INTO tax_losses(supplier_id,taxpayer_type,origin_year,origin_starts_on,origin_ends_on,period_proof_kind,period_proof_hash,amount,source_return_id)
+            VALUES(?,?,?,?,?,?,?,?,?)')->execute([$this->supplier, 'po', $origin, $dates['starts_on'], $dates['ends_on'], $proof['kind'], $proof['proof_hash'], 50000, $source]);
+    }
+
+    /** @return array<string,int> */
+    private function frozenRecords(): array
+    {
+        $counts = [];
+        foreach (['income_tax_return_snapshots', 'tax_submissions', 'nonprofit_tax_saving_sources'] as $table) {
+            $rows = $this->pdo->prepare("SELECT COUNT(*) FROM $table WHERE supplier_id=?");
+            $rows->execute([$this->supplier]);
+            $counts[$table] = (int) $rows->fetchColumn();
+        }
+        return $counts;
+    }
+
+    /** @param array<string,mixed> $read @param array<string,mixed> $inputs @return array<string,mixed> */
+    private function putInputs(array $read, array $inputs, int $expected = 200): array
+    {
+        [$status, $body] = $this->http('PUT', '/po/' . $this->year . '/inputs',
+            ['inputs' => json_decode(json_encode($inputs, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR), 'row_version' => $read['return']['row_version']], '/api/tax-return');
+        self::assertSame($expected, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        return $body;
+    }
+
+    /** @return array<string,mixed> */
+    private function addback(): array
+    {
+        return ['kind' => 'expense_addback', 'source_id' => $this->lines['O-12'], 'amount_cents' => 100000,
+            'legal_basis' => '§ 25 odst. 1 ZDP', 'evidence' => 'Syntetický doklad etalonu TJ Příklad'];
+    }
+
+    /**
+     * Uloží platný vstup přes HTTP a změnou jinde ho zneplatní. Vrací kód chyby přísného výpočtu a uložené vstupy;
+     * s `$withAddback` uloží navíc přičtení nákladu, které zneplatní totéž nové posouzení, a `$reduction`
+     * platné snížení základu. Třetí hodnota je potvrzené posouzení, na které jde navázat.
+     *
+     * @return array{0:string,1:array<string,mixed>,2?:int}
+     */
+    private function invalidateSavedInput(string $case, bool $withAddback = false, int $reduction = 0, bool $removeLoss = true): array
+    {
+        $kind = $case === 'donations' ? 'non_vpp' : 'narrow_vpp';
+        $this->postReferenceYear();
+        $legal = new NonprofitLegalProfileService($this->db);
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-stale-legal', 0, $kind), $this->actor);
+        $assessment = $case === 'donations' ? $this->giftAssessment('non_vpp', false) : $this->referenceAssessment();
+        $first = (int) $this->confirmPaged($this->period, $assessment, 'tj-stale-a-' . $this->supplier)['assessment_id'];
+        $this->saveStatementNotes($this->year, $this->period);
+        if ($case === 'loss') {
+            $this->recordProvenLoss();
+        }
+        $evidence = 'Syntetický doklad etalonu TJ Příklad';
+        $inputs = match ($case) {
+            'ineligible' => ['nonprofit' => ['reduction_kc' => 100000, 'reduction_evidence' => $evidence]],
+            'donations' => ['donations' => 5000],
+            'loss' => ['loss_carryforward' => 50000],
+            'manual' => ['notes' => ''],
+            'adjustment' => ['nonprofit' => ['adjustments' => [$this->addback()]]],
+            'documented_line' => ['nonprofit' => ['documented_lines' => [$this->lines['O-04'] => ['line' => 110, 'evidence' => $evidence]]]],
+        };
+        if ($withAddback) $inputs['nonprofit']['adjustments'] = [$this->addback()];
+        if ($reduction > 0) $inputs['nonprofit'] = ['reduction_kc' => $reduction, 'reduction_evidence' => $evidence];
+        [$status, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        self::assertSame(200, $status, json_encode($read, JSON_UNESCAPED_UNICODE));
+        [$status, $saved] = $this->http('PUT', '/po/' . $this->year . '/inputs',
+            ['inputs' => $inputs, 'row_version' => $read['return']['row_version']], '/api/tax-return');
+        self::assertSame(200, $status, $case . ': ' . json_encode($saved, JSON_UNESCAPED_UNICODE));
+
+        if ($case === 'loss') {
+            // Loňské přiznání po opravě ztrátu nestanovilo, evidence ji už nemá.
+            if ($removeLoss) $this->pdo->prepare('DELETE FROM tax_losses WHERE supplier_id=?')->execute([$this->supplier]);
+            return ['loss_allocation_insufficient', $saved['return']['inputs'], $first];
+        }
+        if ($case === 'manual') {
+            // Úpravy zadané ještě v přiznání podle vyhlášky 500, než firma rok převedla na 504.
+            $stored = ['manual_increase_items' => [['text' => 'Syntetická úprava', 'amount' => 1000]]] + $saved['return']['inputs'];
+            $this->pdo->prepare("UPDATE income_tax_returns SET inputs=? WHERE supplier_id=? AND year=? AND taxpayer_type='po'")
+                ->execute([json_encode($stored, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $this->supplier, $this->year]);
+            return ['nonprofit_dppo_manual_items_unsupported', $stored];
+        }
+        if ($case === 'ineligible') {
+            $request = $this->legalRequest('tj-stale-legal-2', 1);
+            $request['profile']['entity_type'] = 'business_interest_body';
+            $legal->confirm($this->supplier, $this->period, $request, $this->actor);
+        } elseif ($case === 'donations') {
+            $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-stale-legal-2', 1), $this->actor);
+            $assessment = $this->giftAssessment('narrow_vpp', false);
+        } elseif ($case === 'adjustment') {
+            $assessment['decisions'][$this->lines['O-12']]['deductible_cents'] = 50000;
+        } else {
+            $assessment['decisions'][$this->lines['O-04']] = $assessment['decisions'][$this->lines['O-01']];
+        }
+        if ($withAddback) $assessment['decisions'][$this->lines['O-12']]['deductible_cents'] = 50000;
+        $this->confirmPaged($this->period, $assessment, 'tj-stale-b-' . $this->supplier, $first, true);
+        return [['ineligible' => 'nonprofit_dppo_reduction_ineligible', 'donations' => 'nonprofit_dppo_donation_ineligible',
+            'adjustment' => 'nonprofit_dppo_adjustment_invalid', 'documented_line' => 'nonprofit_dppo_bridge_invalid'][$case], $saved['return']['inputs']];
+    }
+
     public function testPagedAssessmentConfirmedOverHttpDrivesDppoToZeroTax(): void
     {
         $this->pagedReferenceYearFinal();
@@ -1288,18 +1794,18 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
             'reason' => 'Syntetické stránkované posouzení', 'idempotency_key' => $key]);
     }
 
-    private function http(string $method, string $path, array $body = []): array
+    private function http(string $method, string $path, array $body = [], string $prefix = '/api/accounting'): array
     {
         $app = \Slim\Factory\AppFactory::create(new \Slim\Psr7\Factory\ResponseFactory(), $this->container);
         \MyInvoice\Routes::register($app);
         $app->add($this->container->get(\MyInvoice\Middleware\CsrfMiddleware::class));
-        $request = (new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest($method, '/api/accounting' . $path)
+        $request = (new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest($method, $prefix . $path)
             ->withParsedBody($body)
             ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD, 'session')
             ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER, ['id' => $this->actor, 'role' => 'accountant'])
             ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_SESSION, ['csrf_token' => 'synthetic-tj-csrf'])
             ->withAttribute('auth.effective_role', new \MyInvoice\Security\EffectiveRole(125, 'Synthetic TJ', 'staff', true,
-                ['accounting' => 2, 'accounting.periods.close' => 2]))
+                ['accounting' => 2, 'accounting.periods.close' => 2, 'reports' => 2, 'reports.reopen' => 2, 'reports.finalize' => 2, 'reports.export' => 2]))
             ->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplier)
             ->withAttribute(\MyInvoice\Middleware\TenantDomainMiddleware::ATTR_CONTEXT,
                 new \MyInvoice\Service\Tenant\TenantDomainContext('canonical', 'example.test', 'https://example.test'))

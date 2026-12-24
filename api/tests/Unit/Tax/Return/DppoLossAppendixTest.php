@@ -50,6 +50,23 @@ final class DppoLossAppendixTest extends TestCase
         $this->expectException(TaxReturnException::class);$this->expectExceptionMessage('kalendářních');DppoLossAppendix::build(1,'po',2025,['starts_on'=>'2025-07-01','ends_on'=>'2026-06-30'],[$this->loss()],200000,0,5);
     }
 
+    /** Nekrytý odečet se pozná i v období, pro které přílohu sestavit nejde. */
+    public function testUncoveredDeductionIsReportedBeforeUnsupportedPeriod(): void
+    {
+        try {
+            DppoLossAppendix::build(1, 'po', 2025, ['starts_on' => '2025-07-01', 'ends_on' => '2026-06-30'], [$this->loss()], 900000, 0, 5);
+            self::fail('Nekrytý odečet musí skončit chybou.');
+        } catch (TaxReturnException $e) {
+            self::assertSame('loss_allocation_insufficient', $e->errorCode);
+        }
+    }
+
+    public function testUnavailableCardIsNeverAcceptedAsProof(): void
+    {
+        $this->expectException(TaxReturnException::class);
+        DppoLossAppendix::verify(DppoLossAppendix::unavailable(['starts_on' => '2025-01-01', 'ends_on' => '2025-12-31']), 0.0, 0.0);
+    }
+
     public function testRehashedRowCannotForgeMissingNativePeriodProof(): void
     {
         $loss=$this->loss();$loss['period_proof_kind']='opening';$this->expectException(TaxReturnException::class);DppoLossAppendix::build(1,'po',2025,['starts_on'=>'2025-01-01','ends_on'=>'2025-12-31'],[$loss],200000,0,5);

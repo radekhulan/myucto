@@ -131,6 +131,9 @@ final class PreFinalizeCheckService
         $checks[] = $this->checkVatReturnsFiled($supplierId, $startsOn, $endsOn);
         $checks[] = $this->checkExpenseModeTransition((array) ($computation['warnings'] ?? []));
         $checks[] = $this->checkLossAllocation($podklady);
+        if (($podklady['invalid_inputs'] ?? []) !== []) {
+            $checks[] = $this->checkInvalidInputs((array) $podklady['invalid_inputs']);
+        }
         if ($type === 'po') {
             $checks[] = $this->checkDeductionDeadline($supplierId, $startsOn, (array) ($computation['result']['deductions'] ?? []));
             $checks[] = $this->checkLegalForm($podklady);
@@ -732,6 +735,39 @@ final class PreFinalizeCheckService
             'ok' => false,
             'value' => ['code' => (string) ($problem['code'] ?? ''), 'message' => (string) ($problem['message'] ?? '')],
         ];
+    }
+
+    /**
+     * Uložené vstupy 504, které zneplatnila pozdější změna jinde ({@see \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems}).
+     *
+     * @param list<array<string,mixed>> $invalid
+     * @return array<string,mixed>
+     */
+    private function checkInvalidInputs(array $invalid): array
+    {
+        $saved = \MyInvoice\I18n\ErrorCatalog::lookup('Uložená částka v Kč: ', \MyInvoice\I18n\Locale::current());
+        return [
+            'key' => 'invalid_inputs',
+            'severity' => self::BLOCKING,
+            'ok' => false,
+            'value' => ['issues' => array_map(static fn (array $i): string => self::invalidInputSource($i) . $i['message']
+                . ($i['amount'] === null || $i['limit'] !== null ? '' : ' ' . $saved . number_format((float) $i['amount'], 0, ',', ' ') . '.'), $invalid)],
+        ];
+    }
+
+    /** Zápis nebo majetek, kterého se neplatná položka týká; bez něj by dvě úpravy téhož druhu nešly rozlišit. @param array<string,mixed> $item */
+    private static function invalidInputSource(array $item): string
+    {
+        $source = (array) ($item['source'] ?? []);
+        $date = ($source['date'] ?? null) === null ? null : (new \DateTimeImmutable((string) $source['date']))->format('j. n. Y');
+        $label = implode(' · ', array_filter([$source['asset'] ?? null, $source['document'] ?? null, $date, $source['account'] ?? null]));
+        if ($label === '' && in_array($item['kind'] ?? '', ['adjustment', 'documented_line'], true)) {
+            // Zdrojový zápis už neexistuje: zbývá řádek přiznání a doložení, které uživatel zadal.
+            $value = (array) $item['value'];
+            $line = isset($value['line']) ? \MyInvoice\I18n\ErrorCatalog::lookup('Řádek přiznání: ', \MyInvoice\I18n\Locale::current()) . $value['line'] : null;
+            $label = implode(' · ', array_filter([$line, $value['evidence'] ?? null]));
+        }
+        return $label === '' ? '' : $label . ': ';
     }
 
     /** Nároky z tabulky F po lhůtě § 34 odst. 4 ZDP ({@see DppoDeductionAppendix::expired}). */

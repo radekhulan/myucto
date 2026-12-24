@@ -105,6 +105,23 @@ final class NonprofitDppoClassificationBridge
             +($line62===[]?[]:['line62_items'=>$line62])+($appendix===[]?[]:['appendix_items'=>$appendix]);
     }
 
+    /**
+     * Doložené řádky, které k posouzení nepatří: řádek zmizel, nebo ho posouzení zařadilo jinam.
+     *
+     * @return array<string,TaxReturnException>
+     */
+    public function invalidDocumentedLines(array $rows,array $documentedLines):array
+    {
+        $byId=array_column($rows,null,'id');$out=[];
+        foreach($documentedLines as $id=>$documented){
+            try{
+                $row=$byId[$id]??null;if(!is_array($documented)||!is_array($row))self::invalid();
+                if(($row['kind']??null)==='revenue')$this->revenueLine($row,$documented);
+            }catch(TaxReturnException $e){$out[(string)$id]=$e;}
+        }
+        return $out;
+    }
+
     private function revenueLine(array $row,?array $documented):?int
     {
         $classification=$row['classification']??[];$regime=$classification['regime']??null;$method=$classification['method']??null;$basis=$classification['legal_basis']??'';if(!is_string($basis))self::invalid();

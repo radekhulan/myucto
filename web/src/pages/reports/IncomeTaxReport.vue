@@ -16,6 +16,7 @@ import { useAuthStore } from '@/stores/auth'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DppoDeductions from '@/components/tax/DppoDeductions.vue'
 import DppoForeignIncome from '@/components/tax/DppoForeignIncome.vue'
+import InvalidReturnInputs from '@/components/tax/InvalidReturnInputs.vue'
 import TaxLossLedger from '@/components/tax/TaxLossLedger.vue'
 import ClosingEntriesMisclassified from '@/components/accounting/ClosingEntriesMisclassified.vue'
 import { taxApi, type TaxProfile, type TaxActivity, type TaxChild, type SpouseClaim, type OsvcMonth, type TaxFamilyIdentity, type TaxFamilyReveal } from '@/api/tax'
@@ -109,6 +110,10 @@ const FIXED_ELSEWHERE = new Set([PENDING_RESULT_CODE, 'nonprofit_dppo_sources_in
 const nonprofitPeriodId = computed(() => periods.value.find(p => p.fiscal_year === year.value)?.id)
 // Uložení ani finalizace při chybě výpočtu vstupy neuloží: u načteného přiznání se oprava otevře vedle, aby o ně uživatel nepřišel.
 const nonprofitLinkTarget = computed(() => state.value ? '_blank' : undefined)
+// Snížení se upravuje v přehledu DPPO neziskové organizace, ten pracuje jen s řádným přiznáním.
+const reductionRoute = computed(() => variant.value === 'radne' && auth.canRead('accounting')
+  ? { name: 'accounting-nonprofit-dppo', query: nonprofitPeriodId.value ? { period: String(nonprofitPeriodId.value) } : { year: String(year.value) } }
+  : undefined)
 
 // Editovatelná kopie ručních vstupů (draft) + dirty tracking.
 const inputs = reactive<Record<string, any>>({})
@@ -488,6 +493,19 @@ async function save() {
   } finally {
     saving.value = false
   }
+}
+
+// Odstranění neplatného vstupu: jen potvrzená akce uživatele, uloží se spolu s rozepsanými změnami stránky.
+async function removeInvalidInput(removal: Record<string, unknown>) {
+  if (!state.value || isFinal.value || saving.value) return
+  const before = state.value
+  const kept = JSON.parse(JSON.stringify(Object.fromEntries(Object.keys(removal).map(key => [key, inputs[key]]))))
+  for (const [key, value] of Object.entries(removal)) {
+    inputs[key] = key === 'nonprofit' ? { ...(inputs.nonprofit ?? {}), ...(value as Record<string, unknown>) } : value
+  }
+  await save()
+  // Neuložené odstranění by jinak tiše čekalo na další uložení stránky.
+  if (error.value && state.value === before) Object.assign(inputs, kept)
 }
 
 async function finalize() {
@@ -1079,6 +1097,9 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
 
     <ActionBar v-if="state" :actions="actions" class="mb-4" />
 
+    <InvalidReturnInputs v-if="state" :items="state.invalid_inputs ?? []" :can-edit="auth.canWrite('reports') && !isFinal" :busy="saving || loading"
+      :reduction-route="reductionRoute" :reduction-target="nonprofitLinkTarget" saves-page @remove="removeInvalidInput" />
+
     <div v-if="state && unsupportedCases.length" class="bg-surface border border-warning-500/40 rounded-lg p-4 mb-4">
       <div class="flex items-center justify-between mb-1 flex-wrap gap-2">
         <span class="text-sm font-semibold">{{ t('taxReturn.unsupported_title') }}</span>
@@ -1227,6 +1248,9 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   {{ t('taxReturn.check_loss_allocation_open') }}
                 </button>
               </div>
+            </template>
+            <template v-else-if="c.key === 'invalid_inputs' && !c.ok">
+              <ul class="space-y-0.5"><li v-for="(issue, i) in ((c.value?.issues as string[]) || [])" :key="i">{{ issue }}</li></ul>
             </template>
             <template v-else-if="c.key === 'deduction_deadline' && !c.ok">
               <ul class="space-y-0.5"><li v-for="issue in ((c.value?.issues as string[]) || [])" :key="issue">{{ issue }}</li></ul>

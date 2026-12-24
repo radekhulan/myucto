@@ -28,9 +28,9 @@ final class NonprofitDppoDataProvider
      * @param (callable(string $step): void)|null $passed hlásí splněné kroky připravenosti
      *        (NonprofitDppoReadiness::STEPS); výpočet zůstává fail-fast a jinak se nemění
      */
-    public function gather(int $supplier,int $fiscalYear,array $inputs=[],?callable $passed=null):array
+    public function gather(int $supplier,int $fiscalYear,array $inputs=[],?callable $passed=null,?NonprofitDppoInputProblems $problems=null):array
     {
-        return(new DimensionPeriodGuard($this->db))->transaction(function()use($supplier,$fiscalYear,$inputs,$passed):array{
+        return(new DimensionPeriodGuard($this->db))->transaction(function()use($supplier,$fiscalYear,$inputs,$passed,$problems):array{
             (new DimensionPeriodGuard($this->db))->lockPeriods($supplier);
             $period=(new AccountingPeriodRepository($this->db))->findByYear($supplier,$fiscalYear)??throw new TaxReturnException('nonprofit_dppo_period_required','DPPO 504 vyžaduje skutečné účetní období.',422);
             if($this->assessmentSource->currentIsPagedOnly($supplier,(int)$period['id'])){
@@ -74,6 +74,8 @@ final class NonprofitDppoDataProvider
             if($assessment['result']['profile']==='documented')throw new TaxReturnException('nonprofit_dppo_profile_conflict','Posouzení J6 je ruční (doložená metoda mimo ověřenou metodiku); DPPO 504 ho nepřevezme, ani když postavení odpovídá právnímu profilu.',409);
             if($assessment['result']['profile']!==$legal['profile']['kind'])throw new TaxReturnException('nonprofit_dppo_profile_conflict','Posouzení J6 nesouhlasí s právním profilem období.',409);
             if($passed!==null)$passed('profile_match');
+            // Tolerantní výpočet konceptu vynechá uložené volby, které posouzení nebo profil mezitím zneplatnily.
+            if($problems!==null)$inputs=$problems->usable($assessment,$legal['profile'],fn(array $items):array=>$this->adjustments($supplier,$period,$assessment,$items));
             $elections=$inputs['nonprofit']??[];if(!is_array($elections))$this->invalid();
             $bridge=(new NonprofitDppoClassificationBridge())->build($assessment['result'],$elections['documented_lines']??[]);
             $adjustments=$this->adjustments($supplier,$period,$assessment,$elections['adjustments']??[]);

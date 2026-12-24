@@ -99,7 +99,26 @@ export interface AvailableVariant {
   submission_status: string | null
 }
 
+/** Uložený vstup přiznání 504, který zneplatnila pozdější změna jinde (`computed` je bez něj), nebo důvod, proč nejde sestavit příloha ztrát (`removal` je null). */
+export interface InvalidReturnInput {
+  kind: 'reduction' | 'donations' | 'loss_carryforward' | 'adjustment' | 'documented_line' | 'manual_items' | 'loss_register' | 'loss_period'
+  /** Pořadí úpravy nebo ID zdrojového řádku; u ostatních druhů prázdné. */
+  id: string
+  code: string
+  message: string
+  amount: number | null
+  limit: number | null
+  value: unknown
+  /** Částečné tělo `inputs`, které odstraní právě tuto hodnotu; null = opravuje se jinde (evidence ztrát). */
+  removal: Record<string, unknown> | null
+  /** Zápis nebo majetek, kterého se úprava či doložený řádek týká; null = neurčeno. */
+  source?: { document: string | null; date: string | null; account: string | null; asset: string | null } | null
+}
+
 export interface TaxReturnState {
+  /** Výpočet je předběžný kvůli položkám `invalid_inputs`. */
+  preliminary?: boolean
+  invalid_inputs?: InvalidReturnInput[]
   nonprofit_filing_proof_hash?: string
   return: {
     year: number

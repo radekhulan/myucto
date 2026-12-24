@@ -87,7 +87,7 @@ final class TaxReturnService
      *
      * @return array<string,mixed>
      */
-    public function getReturn(int $supplierId, int $year, string $type, ?int $userId, string $variant = 'radne', int $variantSeq = 1, bool $sideEffects = true): array
+    public function getReturn(int $supplierId, int $year, string $type, ?int $userId, string $variant = 'radne', int $variantSeq = 1, bool $sideEffects = true, bool $tolerateInvalidInputs = false): array
     {
         $this->assertAccountingDecree($supplierId, $year, $type);
         $this->assertType($type);
@@ -134,7 +134,9 @@ final class TaxReturnService
                 'podklady' => (array) ($stored['podklady'] ?? []),
                 'warnings' => (array) ($stored['warnings'] ?? []),
             ]
-            : $this->compute($supplierId, $year, $type, (array) $row['inputs'], $variant);
+            : ($tolerateInvalidInputs
+                ? $this->computeDraft($supplierId, $year, $type, (array) $row['inputs'], $variant)[0]
+                : $this->compute($supplierId, $year, $type, (array) $row['inputs'], $variant));
         if ($row['status'] !== 'final' && $variant === 'radne') {
             $computation['warnings'] = array_values(array_unique(array_merge($computation['warnings'], self::paidAdvancesMismatchWarnings(
                 $this->resolvePaidAdvances($supplierId, $year, $type, (array) $row['inputs'])['mismatch'],
@@ -197,6 +199,11 @@ final class TaxReturnService
                 ? $this->snapshotMetadata($supplierId, (int) $row['final_snapshot_id'])
                 : null,
             'constants_year' => $year,
+            // Uložené vstupy, které zneplatnila pozdější změna jinde: `computed` je bez nich, tedy předběžný.
+            ...isset($computation['podklady']['nonprofit_calculation']) ? [
+                'preliminary' => ($computation['podklady']['invalid_inputs'] ?? []) !== [],
+                'invalid_inputs' => $computation['podklady']['invalid_inputs'] ?? [],
+            ] : [],
             ...isset($computation['podklady']['nonprofit_calculation']) ? ['nonprofit_filing_proof_hash' => $computation['podklady']['nonprofit_calculation']['filing_proof_hash']] : [],
         ];
     }
@@ -392,7 +399,7 @@ final class TaxReturnService
             if (!$this->returns->setStatementPdf($supplierId, (int) $row['id'], $version, $inputs, $pdf)) {
                 throw new TaxReturnException('version_conflict', 'Přiznání se změnilo. Načtěte ho znovu.', 409);
             }
-            return $this->getReturn($supplierId, $year, 'po', $userId, $variant, $seq, false);
+            return $this->getReturn($supplierId, $year, 'po', $userId, $variant, $seq, false, tolerateInvalidInputs: true);
         });
     }
 
@@ -424,7 +431,7 @@ final class TaxReturnService
         if ($type === 'po' && (new AccountingDecreeService($this->db))->forYear($supplierId, $year) === '504') {
             if (($userId ?? 0) <= 0) throw new TaxReturnException('nonprofit_dppo_session_required', 'Přiznání 504 vyžaduje oprávněnou uživatelskou relaci.', 403);
             $clean['puz_to_registry'] = false;
-            $this->compute($supplierId, $year, $type, $clean, $variant);
+            $this->assertNoNewInvalidInputs($supplierId, $year, $type, $clean, (array) ($existing['inputs'] ?? []), $variant);
         }
 
         if ($existing === null) {
@@ -432,7 +439,7 @@ final class TaxReturnService
                 throw new TaxReturnException('version_conflict', 'Přiznání bylo mezitím založeno jinde — načtěte znovu.', 409);
             }
             $this->returns->create($supplierId, $year, $type, $clean, $userId, $variant, $seq);
-            return $this->getReturn($supplierId, $year, $type, $userId, $variant, $seq);
+            return $this->getReturn($supplierId, $year, $type, $userId, $variant, $seq, tolerateInvalidInputs: true);
         }
         if ($existing['status'] === 'final') {
             throw new TaxReturnException('return_finalized', 'Přiznání je uzamčené (finální). Nejprve ho vraťte do rozpracovaného stavu.', 409);
@@ -441,7 +448,7 @@ final class TaxReturnService
         if ($updated === null) {
             throw new TaxReturnException('version_conflict', 'Přiznání bylo mezitím změněno (jiná verze) — načtěte znovu.', 409);
         }
-        return $this->getReturn($supplierId, $year, $type, $userId, $variant, $seq);
+        return $this->getReturn($supplierId, $year, $type, $userId, $variant, $seq, tolerateInvalidInputs: true);
     }
 
     /**
@@ -682,7 +689,7 @@ final class TaxReturnService
             }
         }
 
-        return $this->getReturn($supplierId, $year, $type, $userId, $variant, $seq);
+        return $this->getReturn($supplierId, $year, $type, $userId, $variant, $seq, tolerateInvalidInputs: true);
     }
 
     /**
@@ -1196,7 +1203,7 @@ final class TaxReturnService
             }
             throw $e;
         }
-        return $this->getReturn($supplierId, $year, $type, $userId, $variant, $seq);
+        return $this->getReturn($supplierId, $year, $type, $userId, $variant, $seq, tolerateInvalidInputs: true);
     }
 
     /**
@@ -2307,7 +2314,7 @@ final class TaxReturnService
      * @param array<string,mixed> $inputs
      * @return array{result:array<string,mixed>,podklady:array<string,mixed>,warnings:list<string>}
      */
-    private function compute(int $supplierId, int $year, string $type, array $inputs, string $variant = 'radne'): array
+    private function compute(int $supplierId, int $year, string $type, array $inputs, string $variant = 'radne', ?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $problems = null): array
     {
         $this->assertAccountingDecree($supplierId, $year, $type);
         try {
@@ -2321,7 +2328,12 @@ final class TaxReturnService
         }
 
         if ($type === 'po') {
-            $data = $this->dppoData->gather($supplierId, $year, $inputs);
+            if ($problems === null) {
+                $data = $this->dppoData->gather($supplierId, $year, $inputs);
+            } else {
+                $data = $problems->gathered(fn (): array => $this->dppoData->gather($supplierId, $year, $problems->inputs(), $problems));
+                $inputs = $problems->inputs();
+            }
             $result = $this->dppoCalc->compute($data, $inputs, $const);
             $newTax = (float) ($result['summary']['total_tax'] ?? 0);
             $podklady = [
@@ -2348,7 +2360,14 @@ final class TaxReturnService
                 'bank_accounts' => $data['bank_accounts'] ?? [],
             ];
             if ($data['accounting_decree'] === '504') {
-                [$yearLoss,$appliedLoss]=$this->lossFigures('po',$result);$data['loss_appendix']=$this->losses->dppoAppendixCard($supplierId,$year,$data['period'],$appliedLoss,$yearLoss);$data['source_manifest']['loss_appendix_hash']=$data['loss_appendix']['proof_hash'];
+                [$yearLoss,$appliedLoss]=$this->lossFigures('po',$result);
+                try {
+                    $data['loss_appendix']=$this->losses->dppoAppendixCard($supplierId,$year,$data['period'],$appliedLoss,$yearLoss);
+                } catch (TaxReturnException $e) {
+                    if ($problems === null || !$problems->lossAppendixFailed($e)) throw $e;
+                    $data['loss_appendix']=DppoLossAppendix::unavailable($data['period']);
+                }
+                $data['source_manifest']['loss_appendix_hash']=$data['loss_appendix']['proof_hash'];
                 $capture = \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoStoredProof::capture($data, $inputs, $const, $this->nonprofitEntityProof($supplierId, (int) $data['period']['id']));
                 $podklady += ['nonprofit' => $data['nonprofit'], 'statements' => $data['statements'], 'nonprofit_calculation' => $capture];
                 $podklady['source_manifest'] = $data['source_manifest'] + ['nonprofit_filing_proof_hash' => $capture['filing_proof_hash'], 'nonprofit_data_manifest_hash' => \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules::hash($data['source_manifest'])];
@@ -2458,6 +2477,81 @@ final class TaxReturnService
         }
 
         return ['result' => $result, 'podklady' => $podklady, 'warnings' => $warnings];
+    }
+
+    /**
+     * Výpočet konceptu, který neskončí na uloženém vstupu zneplatněném změnou jinde: počítá bez něj a vypíše ho
+     * v `podklady.invalid_inputs`. Při vadné příloze ztrát uložené údaje použije a vypíše jen důvod (`removal` je null). Výsledek je předběžný a finalizaci blokuje {@see PreFinalizeCheckService}. Jen pro
+     * zobrazení a opravu konceptu; finalizace, XML, zálohy a uzávěrka volají přísný {@see compute()}.
+     *
+     * @param array<string,mixed> $inputs
+     * @return array{0:array{result:array<string,mixed>,podklady:array<string,mixed>,warnings:list<string>},1:?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems}
+     */
+    private function computeDraft(int $supplierId, int $year, string $type, array $inputs, string $variant): array
+    {
+        if (!$this->isNonprofit($supplierId, $year, $type)) {
+            return [$this->compute($supplierId, $year, $type, $inputs, $variant), null];
+        }
+        [$computation, $invalid, $problems] = \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems::run($inputs,
+            fn (\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $collector): array => $this->compute($supplierId, $year, $type, $collector->inputs(), $variant, $collector));
+        if ($invalid !== []) {
+            $computation['podklady']['invalid_inputs'] = $this->withSources($supplierId, $invalid);
+            array_unshift($computation['warnings'], array_filter($invalid, static fn (array $item): bool => $item['removal'] !== null) !== []
+                ? 'Předběžný výpočet: některé uložené údaje přiznání už neplatí a daň je spočítaná bez nich. Opravte je nebo odstraňte, do té doby přiznání nejde finalizovat.'
+                : 'Předběžný výpočet: přílohu daňových ztrát nejde sestavit, přiznání proto nejde finalizovat. Uložené údaje se ve výpočtu použily.');
+        }
+        return [$computation, $problems];
+    }
+
+    /**
+     * Doplní, kterého zápisu nebo majetku se neplatná úprava či doložený řádek týká.
+     *
+     * @param list<array<string,mixed>> $invalid
+     * @return list<array<string,mixed>>
+     */
+    private function withSources(int $supplierId, array $invalid): array
+    {
+        $lines = $assets = [];
+        foreach ($invalid as $item) {
+            $source = $item['kind'] === 'documented_line' ? $item['id'] : ($item['kind'] === 'adjustment' ? ($item['value']['source_id'] ?? '') : '');
+            if (is_string($source) && preg_match('/^line:([1-9]\d{0,18})$/D', $source, $m) === 1) $lines[$item['kind'] . ':' . $item['id']] = (int) $m[1];
+            if ($item['kind'] === 'adjustment' && is_int($item['value']['asset_id'] ?? null)) $assets['adjustment:' . $item['id']] = $item['value']['asset_id'];
+        }
+        $load = function (string $sql, array $ids) use ($supplierId): array {
+            if ($ids === []) return [];
+            $q = $this->db->pdo()->prepare(sprintf($sql, implode(',', array_fill(0, count($ids), '?'))));
+            $q->execute([$supplierId, ...$ids]);
+            return $q->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
+        };
+        $entries = $load("SELECT l.id, COALESCE(NULLIF(e.document_no,''),e.description) AS document, e.entry_date AS `date`, a.account_code AS account, NULL AS asset
+            FROM journal_entry_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN chart_of_accounts a ON a.id=l.account_id
+            WHERE l.supplier_id=? AND l.id IN (%s)", array_values(array_unique($lines)));
+        $names = $load("SELECT id, NULL AS document, NULL AS `date`, NULL AS account, CONCAT_WS(' ', inventory_number, name) AS asset
+            FROM assets WHERE supplier_id=? AND id IN (%s)", array_values(array_unique($assets)));
+        return array_map(static function (array $item) use ($lines, $assets, $entries, $names): array {
+            $key = $item['kind'] . ':' . $item['id'];
+            return $item + ['source' => $entries[$lines[$key] ?? 0] ?? $names[$assets[$key] ?? 0] ?? null];
+        }, $invalid);
+    }
+
+    /**
+     * Uložení 504 nesmí přinést neplatný vstup. Hodnota, která byla neplatná už uložená a uživatel ji nezměnil, uložení
+     * jiného pole nebrání: jinak by při dvou neplatných vstupech nešel opravit ani jeden.
+     *
+     * @param array<string,mixed> $clean
+     * @param array<string,mixed> $stored
+     */
+    private function assertNoNewInvalidInputs(int $supplierId, int $year, string $type, array $clean, array $stored, string $variant): void
+    {
+        $after = $this->computeDraft($supplierId, $year, $type, $clean, $variant)[1];
+        if ($after === null || !$after->any()) return;
+        try {
+            $before = $this->computeDraft($supplierId, $year, $type, $stored, $variant)[1];
+        } catch (TaxReturnException) {
+            $before = null;
+        }
+        $new = $before === null ? $after->firstError() : $after->firstNewAgainst($before);
+        if ($new !== null) throw $new;
     }
 
     /**
@@ -2891,7 +2985,7 @@ final class TaxReturnService
         $seq = $this->resolveSeq($supplierId, $year, $type, $variant, $variantSeq);
         $row = $this->returns->find($supplierId, $year, $type, $variant, $seq);
         $inputs = $row !== null ? (array) $row['inputs'] : [];
-        $computation = $this->compute($supplierId, $year, $type, $inputs, $variant);
+        $computation = $this->computeDraft($supplierId, $year, $type, $inputs, $variant)[0];
         return $this->preFinalizeChecks->run($supplierId, $year, $type, $inputs, $computation);
     }
 

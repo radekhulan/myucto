@@ -36752,7 +36752,13 @@ paths:
               schema:
                 type: object
                 properties:
-                  nonprofit_filing_proof_hash: { type: string, pattern: '^[a-f0-9]{64}$', readOnly: true, description: Přítomný jen u nativního504; váže úplné účetní a právní podklady i aktuální volby. }
+                  nonprofit_filing_proof_hash: { type: string, pattern: '^[a-f0-9]{64}$', readOnly: true, description: 'Přítomný jen u nativního 504; váže úplné účetní a právní podklady i aktuální volby. Při `preliminary: true` popisuje předběžný výpočet a finalizace ho nepřijme.' }
+                  preliminary: { type: boolean, readOnly: true, description: 'Jen DPPO 504. Výpočet konceptu je předběžný, protože přiznání má problémy uvedené v `invalid_inputs`. Vstupy s neprázdným `removal` výpočet vynechal, ostatní použil. Finalizace, XML, sestava ani zálohy z něj nevzniknou.' }
+                  invalid_inputs:
+                    type: array
+                    readOnly: true
+                    description: Jen DPPO 504. Uložené vstupy, které zneplatnila pozdější změna účetnictví, posouzení, právního profilu nebo evidence ztrát, a důvody, proč nejde sestavit příloha ztrát. V `return.inputs` zůstávají beze změny.
+                    items: { $ref: '#/components/schemas/InvalidTaxReturnInput' }
                   books_current:
                     type: [boolean, 'null']
                     readOnly: true
@@ -36862,6 +36868,12 @@ paths:
         uložený seznam. `s10_items` a starší `s10_other` tvoří jednu sekci § 10: poslání jednoho bez
         druhého nahradí celou sekci. Explicitní `null` hodnotu vymaže; u `s7_payroll_gross` a
         `bank_account_id` znamená `null` automatický režim. `row_version` zůstává povinný.
+
+        U DPPO 504 se nový nebo změněný neplatný vstup odmítne chybou 422, odečet ztráty nad evidenci
+        chybou 409 `loss_allocation_insufficient`. Dokud nejde sestavit příloha ztrát (`loss_register`,
+        `loss_period`), odmítne se i zvýšení odečtu ztráty. Hodnota, kterou zneplatnila
+        pozdější změna jinde a která se tímto uložením nemění, uložení ostatních polí nebrání a zůstává
+        v `invalid_inputs`; odstraní ji tělo z jejího `removal`.
       requestBody:
         required: true
         content:
@@ -36936,7 +36948,7 @@ paths:
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: Přiznání bylo mezitím změněno (row_version nesedí), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'Přiznání bylo mezitím změněno (row_version nesedí) nebo evidence nekryje odečet ztráty (`loss_allocation_insufficient`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: 'Neplatné vstupy, podklady504 nejsou úplné nebo nejde sestavit výkaz504 (nonprofit_dppo_*, statement_*; viz GET přiznání). Vstupy se neuloží.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/finalize:
@@ -37020,7 +37032,8 @@ paths:
         organizace) a period_status se stavem missing u firmy s podvojným účetnictvím (500 i 504)
         bez účetního období roku; value.filed_import=true nabízí převzetí podaného přiznání.
         Blokující je i deduction_deadline (DPPO): value.issues vyjmenuje nároky tabulky F po lhůtě
-        3 nebo 5 období včetně postupu opravy.
+        3 nebo 5 období včetně postupu opravy. U DPPO 504 je blokující i invalid_inputs: value.issues vyjmenuje uložené
+        vstupy, které zneplatnila pozdější změna jinde, s částkou a limitem nebo důvodem.
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok/variant }
@@ -54106,6 +54119,26 @@ components:
               tax_deductible_cents: { type: integer, minimum: 0 }
               legal_basis: { type: string, maxLength: 2000 }
               evidence: { type: string, maxLength: 2000 }
+    InvalidTaxReturnInput:
+      type: object
+      required: [kind, id, code, message, amount, limit, value, removal]
+      properties:
+        kind: { type: string, enum: [reduction, donations, loss_carryforward, adjustment, documented_line, manual_items, loss_register, loss_period] }
+        id: { type: string, description: Pořadí daňové úpravy nebo ID zdrojového řádku; u ostatních druhů prázdné }
+        code: { type: string, description: 'Kód chyby, kterou vstup způsobí při finalizaci' }
+        message: { type: string }
+        amount: { type: [number, 'null'], description: Uložená částka v Kč }
+        limit: { type: [number, 'null'], description: 'Zákonný limit v Kč, je-li důvodem jeho překročení' }
+        value: { description: Uložená hodnota beze změny }
+        removal: { type: [object, 'null'], additionalProperties: true, description: 'Částečné tělo `inputs`, které odstraní právě tuto hodnotu; null u loss_register (opravuje se v evidenci ztrát) a loss_period (období přiznání), kde výpočet uložené vstupy používá dál' }
+        source:
+          type: [object, 'null']
+          description: Účetní zápis nebo majetek, kterého se úprava či doložený řádek týká
+          properties:
+            document: { type: [string, 'null'], description: 'Číslo dokladu; nemá-li ho zápis, jeho popis' }
+            date: { type: [string, 'null'], format: date }
+            account: { type: [string, 'null'] }
+            asset: { type: [string, 'null'] }
     NonprofitDppoComputation:
       type: object
       readOnly: true

@@ -116,7 +116,7 @@ export const AUDIT_TOOLS = [
     ...PAGING,
   }),
   taxRead('get_tax_return', 'Podklady a výpočet přiznání k dani z příjmů',
-    'Čte výpočet a stav DPFO nebo DPPO. API může při prvním čtení založit pracovní koncept. Přiznání nepodává.', '', true),
+    'Čte výpočet a stav DPFO nebo DPPO. API může při prvním čtení založit pracovní koncept. Přiznání nepodává. U DPPO neziskové organizace znamená preliminary=true předběžný výpočet a daň není konečná: položky invalid_inputs s vyplněným removal výpočet vynechal, u položek s removal=null (příloha ztrát) uložené údaje použil.', '', true),
   taxRead('tax_return_check', 'Kontrola přiznání před dokončením',
     'Čtecí kontrolní seznam DPFO nebo DPPO před dokončením. Přiznání neuzavírá.', '/prefinalize-check', true),
   taxRead('tax_return_xml_preview', 'Pracovní XML přiznání',
