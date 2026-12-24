@@ -74,8 +74,41 @@ final readonly class J6PeriodRecordService
         if ($expectedHead !== null && $head !== $expectedHead) throw NonprofitTaxPeriodRecordRepository::changed();
         $step = $this->step($mode, $context, $draft, $chunks, $scope, $after, $replace, true, false);
         $this->queries->assertCurrent($context);
-        return $this->result($step) + ['revision' => $context->revision, 'head' => $head,
+        return $this->result($step) + ['revision' => $context->revision, 'head' => $head, 'posture' => $step['posture'],
+            'invalidated' => $after === null ? $this->invalidated($mode, $context, $step['posture']) : null,
             'check' => $after === null ? $this->cursors->encode(self::checkBinding($context), time()) : null];
+    }
+
+    /**
+     * Rozhodnutí, která přestanou platit kvůli doložení činnosti: uložení počítá platná rozhodnutí období proti činnosti konceptu,
+     * použití převzatá rozhodnutí konceptu proti činnosti, která v něm po použití bude. Počítá se jednou za průchod a za celé období
+     * i celý koncept, tedy včetně řádků, které průchod sám zpracuje. Ruční rozhodnutí konceptu ohlásí jen u řádků průchodu
+     * (`manual_refused`), ostatní náhled výpočtu.
+     *
+     * @return list<array{activity_kind_id:string, decisions:int}>
+     */
+    private function invalidated(string $mode, J6DraftContext $context, string $posture): array
+    {
+        $counts = $mode === 'save' ? $this->records->cohorts($context->supplierId, $context->periodId, $posture)
+            : $this->records->adoptedCohorts($context->supplierId, $context->draftId);
+        $kinds = array_map('strval', array_keys($counts));
+        $own = $this->drafts->records($context->supplierId, $context->draftId, 'activity', $kinds);
+        $saved = $this->records->latest($context->supplierId, $context->periodId, $posture, 'activity', $kinds);
+        $out = [];
+        foreach ($kinds as $kind) {
+            $mine = $own[$kind] ?? null;
+            $theirs = $saved[$kind] ?? null;
+            if ($mode === 'save') {
+                // Činnost, kterou uložení nezapíše, rozhodnutí období nemění.
+                if ($mine === null || !self::documented($mine['payload']) || self::outdated($mine, $theirs)) continue;
+                $payload = $mine['payload'];
+            } else {
+                $payload = self::effective($mine, $theirs);
+            }
+            $broken = array_sum(array_diff_key($counts[$kind], array_fill_keys(self::accepted($payload), true)));
+            if ($broken > 0) $out[] = ['activity_kind_id' => $kind, 'decisions' => $broken];
+        }
+        return $out;
     }
 
     /**
@@ -245,8 +278,8 @@ final readonly class J6PeriodRecordService
             'activities' => [], 'activity_links' => [], 'activity_deletes' => [], 'next' => $next];
         $rules = J6DraftRestorePlanner::posture($draft['header']);
         return $mode === 'save'
-            ? $this->planSave($context, $step, $rules, $rows, $own, $saved, $ownActivities, $savedActivities, $overwrite)
-            : $this->planApply($context, $step, $rules, $rows, $own, $saved, $ownActivities, $savedActivities, $replace, $scope['group'] !== null || $scope['source_ids'] !== null);
+            ? $this->planSave($step, $rules, $rows, $own, $saved, $ownActivities, $savedActivities, $overwrite)
+            : $this->planApply($step, $rules, $rows, $own, $saved, $ownActivities, $savedActivities, $replace);
     }
 
     /** @return array{0:array<string,array<string,mixed>>, 1:?int} řádky kroku podle source_id a pokračování */
@@ -271,7 +304,7 @@ final readonly class J6PeriodRecordService
         return [$rows, $page['next_cursor']];
     }
 
-    private function planSave(J6DraftContext $context, array $step, array $rules, array $rows, array $own, array $saved,
+    private function planSave(array $step, array $rules, array $rows, array $own, array $saved,
         array $ownActivities, array $savedActivities, bool $overwrite): array
     {
         $used = [];
@@ -283,7 +316,7 @@ final readonly class J6PeriodRecordService
             $mine = $ownActivities[$kind] ?? null;
             $theirs = $savedActivities[$kind] ?? null;
             if ($mine === null) continue; // Nedoložený druh odmítnou pravidla u řádku.
-            if ($mine['period_record_id'] !== null && $mine['period_record_id'] !== ($theirs['id'] ?? null)) {
+            if (self::outdated($mine, $theirs)) {
                 $blocked[$kind] = true;
                 $items[$kind] = ['class' => 'stale', 'saved' => self::savedView($theirs)];
             } elseif ($theirs !== null && $theirs['state'] === 'active' && hash_equals($theirs['record_hash'], $mine['record_hash'])) {
@@ -302,6 +335,7 @@ final readonly class J6PeriodRecordService
             }
         }
         $activity = static fn (string $kind): ?array => $ownActivities[$kind]['payload'] ?? null;
+        // Druhy, na kterých stojí aspoň jeden přijatý řádek; úbytek fondu a přijetí mimo roční test na činnosti nestojí.
         $needed = [];
         foreach ($rows as $id => $row) {
             $mine = $own[$id] ?? null;
@@ -311,44 +345,39 @@ final readonly class J6PeriodRecordService
             }
             $theirs = $saved[$id] ?? null;
             $fact = J6SourceFactProjection::hash($row);
-            if ($mine['period_record_id'] !== null && $mine['period_record_id'] !== ($theirs['id'] ?? null)) {
+            if (self::outdated($mine, $theirs)) {
                 self::add($step, 'stale', $id, $row, $mine, $theirs);
                 continue;
             }
             $active = $theirs !== null && $theirs['state'] === 'active';
-            $error = self::refusal($row, $mine['payload'], $rules, $activity);
+            ['error' => $error, 'kind' => $kind] = self::judge($row, $mine['payload'], $rules, $activity);
             if ($error !== null) {
                 self::add($step, 'refused', $id, $row, $mine, $theirs, $error);
                 continue;
             }
-            if (isset($row['activity_kind_id'])) $needed[(string) $row['activity_kind_id']] = true;
+            if ($kind !== null) $needed[$kind] = true;
             if ($active && hash_equals($theirs['record_hash'], $mine['record_hash']) && hash_equals((string) $theirs['fact_hash'], $fact)) {
                 if ($mine['period_record_id'] === null) $step['links'][$id] = $theirs['id'];
                 self::add($step, 'same', $id, $row);
                 continue;
             }
-            if (isset($row['activity_kind_id'], $blocked[(string) $row['activity_kind_id']])) {
+            if ($kind !== null && isset($blocked[$kind])) {
                 self::add($step, 'activity_conflict', $id, $row, $mine, $theirs);
                 continue;
             }
             self::add($step, $active ? 'overwrite' : 'new', $id, $row, $mine, $theirs);
-            if (!$active || $overwrite) $step['writes'][$id] = [$mine, $theirs, $fact, $row];
+            if (!$active || $overwrite) $step['writes'][$id] = [$mine, $theirs, $fact, $row, $kind];
         }
         // Činnost, jejíž řádky pravidla všechny odmítla, se k období neukládá.
         foreach (['activities', 'activity_links'] as $part) $step[$part] = array_intersect_key($step[$part], $needed);
         foreach (array_intersect_key($items, $needed) as $kind => $item) {
-            if ($item['class'] === 'overwrite') {
-                $item['dependents'] = $this->records->brokenByCohorts($context->supplierId, $context->periodId, $step['posture'], (string) $kind,
-                    self::cohorts($ownActivities[$kind]['payload']));
-            }
             $step['activity_items'][] = ['activity_kind_id' => (string) $kind] + $item;
         }
         return $step;
     }
 
-    /** @param bool $partial krok nezpracuje celé období: změna činnosti ohlásí i převzatá rozhodnutí mimo zadané řádky */
-    private function planApply(J6DraftContext $context, array $step, array $rules, array $rows, array $own, array $saved, array $ownActivities,
-        array $savedActivities, bool $replace, bool $partial): array
+    private function planApply(array $step, array $rules, array $rows, array $own, array $saved, array $ownActivities,
+        array $savedActivities, bool $replace): array
     {
         // Doložení druhů činnosti po tomto kroku; rozhodnutí se posuzují proti němu.
         $effective = [];
@@ -356,24 +385,16 @@ final readonly class J6PeriodRecordService
             $mine = $ownActivities[$kind] ?? null;
             $theirs = $savedActivities[$kind] ?? null;
             $active = $theirs !== null && $theirs['state'] === 'active';
-            $effective[$kind] = $mine['payload'] ?? null;
+            $effective[$kind] = self::effective($mine, $theirs);
             if ($mine === null) {
                 if (!$active) continue;
                 $step['activities'][$kind] = $theirs;
-                $effective[$kind] = $theirs['payload'];
                 $step['activity_items'][] = ['activity_kind_id' => $kind, 'class' => 'write', 'saved' => self::savedView($theirs)];
             } elseif ($mine['period_record_id'] !== null) {
                 if ($active && $theirs['id'] === $mine['period_record_id']) continue;
-                if ($active) {
-                    $step['activities'][$kind] = $theirs;
-                    $effective[$kind] = $theirs['payload'];
-                } else {
-                    $step['activity_deletes'][] = $kind;
-                    $effective[$kind] = null;
-                }
-                $step['activity_items'][] = ['activity_kind_id' => $kind, 'class' => $active ? 'update' : 'removed', 'saved' => self::savedView($theirs)]
-                    + ($partial ? ['dependents' => $this->records->brokenInDraft($context->supplierId, $context->draftId, $kind,
-                        $active ? self::cohorts($theirs['payload']) : null, array_map('strval', array_keys($rows)))] : []);
+                if ($active) $step['activities'][$kind] = $theirs;
+                else $step['activity_deletes'][] = $kind;
+                $step['activity_items'][] = ['activity_kind_id' => $kind, 'class' => $active ? 'update' : 'removed', 'saved' => self::savedView($theirs)];
             } elseif ($active && hash_equals($theirs['record_hash'], $mine['record_hash'])) {
                 $step['activity_links'][$kind] = $theirs['id'];
             } elseif ($active) {
@@ -392,7 +413,7 @@ final readonly class J6PeriodRecordService
                 continue;
             }
             // Doložení činnosti se mohlo změnit v tomto i dřívějším kroku: vlastní rozhodnutí se posoudí proti platnému.
-            $broken = $mine === null ? null : self::refusal($row, $mine['payload'], $rules, $activity);
+            $broken = $mine === null ? null : self::judge($row, $mine['payload'], $rules, $activity)['error'];
             if ($origin !== null && $origin === $theirs['id']) {
                 if ($broken !== null) $step['deletes'][] = $id;
                 self::add($step, $broken === null ? 'same' : 'refused', $id, $row, $mine, $theirs, $broken);
@@ -409,7 +430,7 @@ final readonly class J6PeriodRecordService
                     self::add($step, $fits ? 'link' : 'resave', $id, $row, $mine, $theirs);
                     continue;
                 }
-                $error = $replace && $fits ? self::refusal($row, $theirs['payload'], $rules, $activity) : null;
+                $error = $replace && $fits ? self::judge($row, $theirs['payload'], $rules, $activity)['error'] : null;
                 if (!$replace || !$fits || $error !== null) {
                     self::add($step, $broken === null ? 'manual' : 'manual_refused', $id, $row, $mine, $theirs, $broken ?? $error);
                     continue;
@@ -418,7 +439,7 @@ final readonly class J6PeriodRecordService
                 self::add($step, 'replace', $id, $row, $mine, $theirs);
                 continue;
             }
-            $error = $fits ? self::refusal($row, $theirs['payload'], $rules, $activity) : null;
+            $error = $fits ? self::judge($row, $theirs['payload'], $rules, $activity)['error'] : null;
             if (!$fits || $error !== null) {
                 // Dřívější verze v konceptu zůstat nesmí: uložení by ji odmítlo jako zastaralou a použití by ji nikdy nenahradilo.
                 if ($mine !== null) $step['deletes'][] = $id;
@@ -440,9 +461,9 @@ final readonly class J6PeriodRecordService
         foreach ($step['activities'] as $kind => [$mine, $previous]) {
             $origins['activity'][$kind] = $append('activity', (string) $kind, ['payload' => $mine['payload'], 'record_hash' => $mine['record_hash']], $previous);
         }
-        foreach ($step['writes'] as $id => [$mine, $previous, $fact, $row]) {
+        foreach ($step['writes'] as $id => [$mine, $previous, $fact, $row, $kind]) {
             $origins['decision'][$id] = $append('decision', (string) $id, ['payload' => $mine['payload'], 'record_hash' => $mine['record_hash'], 'fact_hash' => $fact,
-                'activity_kind_id' => isset($row['activity_kind_id']) ? (string) $row['activity_kind_id'] : null, 'row' => self::summary($row)], $previous);
+                'activity_kind_id' => $kind, 'row' => self::summary($row)], $previous);
         }
         foreach ($origins as $kind => $map) $this->drafts->linkPeriodRecords($context->supplierId, $context->draftId, $kind, $map);
         return $context->revision;
@@ -463,11 +484,42 @@ final readonly class J6PeriodRecordService
         return $revision;
     }
 
+    /** Záznam konceptu převzatý z verze, která u období už neplatí. */
+    private static function outdated(array $mine, ?array $theirs): bool
+    {
+        return $mine['period_record_id'] !== null && $mine['period_record_id'] !== ($theirs['id'] ?? null);
+    }
+
+    /** Doložení činnosti v konceptu po použití uložených: ruční zůstává, jinak platí uložené (null = žádné nebo zrušené). */
+    private static function effective(?array $mine, ?array $theirs): ?array
+    {
+        if ($mine !== null && $mine['period_record_id'] === null) return $mine['payload'];
+        return $theirs !== null && $theirs['state'] === 'active' ? $theirs['payload'] : null;
+    }
+
     /** Doložení činnosti a všech jejích kohort platí podle pravidel výpočtu. */
     private static function documented(array $payload): bool
     {
+        return count(self::accepted($payload)) === max(1, count(self::cohorts($payload)));
+    }
+
+    /**
+     * Kohorty rozhodnutí, která s tímto doložením činnosti platí ('' = bez kohorty), podle J6AuthoritativeCalculator::activityGroup():
+     * doložené kohorty vyžadují jednu z nich, bez nich žádná být nesmí.
+     *
+     * @return list<string>
+     */
+    private static function accepted(?array $payload): array
+    {
+        if (!self::proven($payload['evidence'] ?? null)) return [];
+        $cohorts = (array) ($payload['cohorts'] ?? []);
+        return $cohorts === [] ? [''] : array_map('strval', array_keys(array_filter($cohorts, self::proven(...))));
+    }
+
+    private static function proven(mixed $evidence): bool
+    {
         try {
-            foreach ([$payload['evidence'] ?? null, ...array_values((array) ($payload['cohorts'] ?? []))] as $evidence) NonprofitTaxRules::evidence($evidence);
+            NonprofitTaxRules::evidence($evidence);
             return true;
         } catch (NonprofitTaxAssessmentException) {
             return false;
@@ -477,15 +529,26 @@ final readonly class J6PeriodRecordService
     /** @return list<string> */
     private static function cohorts(array $payload): array { return array_map('strval', array_keys((array) ($payload['cohorts'] ?? []))); }
 
-    /** Chyba pravidel výpočtu pro řádek s rozhodnutím ({@see J6AuthoritativeCalculator::classifyRow()}), null = přijato. */
-    private static function refusal(array $row, array $payload, array $rules, callable $activity): ?array
+    /**
+     * Posouzení rozhodnutí řádku pravidly výpočtu ({@see J6AuthoritativeCalculator::classifyRow()}): `error` null = přijato,
+     * `kind` je druh činnosti, na jehož doložení se pravidla ptala (null = rozhodnutí na činnosti nestojí).
+     *
+     * @return array{error:?array, kind:?string}
+     */
+    private static function judge(array $row, array $payload, array $rules, callable $activity): array
     {
+        $used = null;
+        $error = null;
         try {
-            J6AuthoritativeCalculator::classifyRow($row, $payload, $rules['profile'], $rules['manual'], $rules['asserted'], $activity);
-            return null;
-        } catch (NonprofitTaxAssessmentException $error) {
-            return ['code' => $error->errorCode, 'field' => $error->field, 'message' => $error->getMessage()];
+            J6AuthoritativeCalculator::classifyRow($row, $payload, $rules['profile'], $rules['manual'], $rules['asserted'],
+                static function (string $kind) use ($activity, &$used): ?array {
+                    $used = $kind;
+                    return $activity($kind);
+                });
+        } catch (NonprofitTaxAssessmentException $caught) {
+            $error = ['code' => $caught->errorCode, 'field' => $caught->field, 'message' => $caught->getMessage()];
         }
+        return ['error' => $error, 'kind' => $used];
     }
 
     private static function add(array &$step, string $class, string $id, array $row, ?array $mine = null, ?array $theirs = null, ?array $error = null): void

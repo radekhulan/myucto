@@ -22,13 +22,6 @@ final class NonprofitTaxPeriodRecordRepository
     private const LATEST = 'NOT EXISTS(SELECT 1 FROM nonprofit_tax_period_records n WHERE n.supplier_id=r.supplier_id AND n.period_id=r.period_id
         AND n.posture_key=r.posture_key AND n.record_kind=r.record_kind AND n.record_key=r.record_key AND n.version_no>r.version_no)';
 
-    /**
-     * Rozhodnutí řádku `r`, které stojí na doložení činnosti: výnos a náklad vždy, úbytek fondu nikdy, přijetí na fond jen jako dar
-     * (J6AuthoritativeCalculator::classifyRow; u daru mimo roční test počet varuje i zbytečně, nikdy ne naopak).
-     */
-    private const USES_ACTIVITY = "(JSON_VALUE(r.row_json,'$.kind') NOT IN ('fund_decrease','receipt')
-        OR (JSON_VALUE(r.row_json,'$.kind')='receipt' AND JSON_VALUE(r.payload_json,'$.title')='gift'))";
-
     private const COLUMNS = 'r.id,r.posture_key,r.record_kind,r.record_key,r.version_no,r.state,r.payload_json,r.record_hash,r.fact_hash,
         r.activity_kind_id,r.row_json,r.note,r.created_by,r.created_at';
 
@@ -94,9 +87,10 @@ final class NonprofitTaxPeriodRecordRepository
     /**
      * Platné záznamy období v pořadí uložení (id). Uložení jde po chuncích podkladu, sousední záznamy proto leží v týchž chuncích.
      *
+     * @param ?string $group klíč skupiny řádku v době uložení
      * @return list<array<string,mixed>>
      */
-    public function page(int $supplierId, int $periodId, ?string $posture, ?string $kind, int $after, int $limit): array
+    public function page(int $supplierId, int $periodId, ?string $posture, ?string $kind, int $after, int $limit, ?string $group = null): array
     {
         if ($limit < 1 || $limit > self::MAX_BATCH || $after < 0) throw new \InvalidArgumentException('Period record page is invalid.');
         $where = $posture === null ? '' : ' AND r.posture_key=?';
@@ -105,6 +99,10 @@ final class NonprofitTaxPeriodRecordRepository
         if ($kind !== null) {
             $where .= ' AND r.record_kind=?';
             $params[] = self::kind($kind);
+        }
+        if ($group !== null) {
+            $where .= " AND r.record_kind='decision' AND JSON_VALUE(r.row_json,'$.group') COLLATE utf8mb4_nopad_bin=?";
+            $params[] = $group;
         }
         $stmt = $this->db->pdo()->prepare('SELECT ' . self::COLUMNS . self::AUTHOR . " FROM nonprofit_tax_period_records r LEFT JOIN users u ON u.id=r.created_by
             WHERE r.supplier_id=? AND r.period_id=? AND r.id>?{$where} AND r.state='active' AND " . self::LATEST . " ORDER BY r.id LIMIT {$limit}");
@@ -134,7 +132,7 @@ final class NonprofitTaxPeriodRecordRepository
         foreach (J6InBatch::chunks($activityKinds) as $batch) {
             $stmt = $this->db->pdo()->prepare('SELECT r.posture_key,r.activity_kind_id,COUNT(*) FROM nonprofit_tax_period_records r
                 WHERE r.supplier_id=? AND r.period_id=? AND r.activity_kind_id IN (' . J6InBatch::marks($batch) . ") AND r.record_kind='decision' AND r.state='active'
-                  AND " . self::USES_ACTIVITY . ' AND ' . self::LATEST . ' GROUP BY r.posture_key,r.activity_kind_id');
+                  AND " . self::LATEST . ' GROUP BY r.posture_key,r.activity_kind_id');
             $stmt->execute([$supplierId, $periodId, ...$batch]);
             foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$posture, $kind, $count]) $out[$posture][(string) $kind] = (int) $count;
         }
@@ -142,46 +140,32 @@ final class NonprofitTaxPeriodRecordRepository
     }
 
     /**
-     * Kolik platných rozhodnutí období přestane platit, když doložení druhu činnosti ponese právě kohorty $cohorts.
+     * Platná rozhodnutí období podle druhu činnosti, na kterém stojí, a cenové kohorty ('' = bez kohorty).
      *
-     * @param list<string> $cohorts
+     * @return array<string,array<string,int>> druh => kohorta => počet
      */
-    public function brokenByCohorts(int $supplierId, int $periodId, string $posture, string $activityKind, array $cohorts): int
+    public function cohorts(int $supplierId, int $periodId, string $posture): array
     {
-        [$where, $params] = self::incompatible($cohorts);
-        $stmt = $this->db->pdo()->prepare("SELECT COUNT(*) FROM nonprofit_tax_period_records r WHERE r.supplier_id=? AND r.period_id=? AND r.activity_kind_id=?
-            AND r.posture_key=? AND r.record_kind='decision' AND r.state='active' AND " . self::USES_ACTIVITY . " AND {$where} AND " . self::LATEST);
-        $stmt->execute([$supplierId, $periodId, $activityKind, $posture, ...$params]);
-        return (int) $stmt->fetchColumn();
+        return $this->cohortCounts("nonprofit_tax_period_records r WHERE r.supplier_id=? AND r.period_id=? AND r.activity_kind_id IS NOT NULL
+            AND r.posture_key=? AND r.record_kind='decision' AND r.state='active' AND " . self::LATEST, [$supplierId, $periodId, $posture]);
     }
 
-    /**
-     * Kolik převzatých rozhodnutí konceptu mimo řádky $except přestane platit s novým doložením činnosti ($cohorts null = zrušeno).
-     *
-     * @param ?list<string> $cohorts
-     * @param list<string> $except source_id řádků, které krok sám zpracuje (nejvýš {@see MAX_BATCH})
-     */
-    public function brokenInDraft(int $supplierId, int $draftId, string $activityKind, ?array $cohorts, array $except): int
+    /** Totéž pro rozhodnutí převzatá do konceptu. @return array<string,array<string,int>> druh => kohorta => počet */
+    public function adoptedCohorts(int $supplierId, int $draftId): array
     {
-        [$where, $params] = $cohorts === null ? ['1=1', []] : self::incompatible($cohorts);
-        $skip = $except === [] ? '' : ' AND d.source_id NOT IN (' . J6InBatch::marks($except) . ')';
-        $stmt = $this->db->pdo()->prepare('SELECT COUNT(*) FROM nonprofit_tax_draft_decisions d
-            JOIN nonprofit_tax_period_records r ON r.supplier_id=d.supplier_id AND r.id=d.period_record_id
-            WHERE d.supplier_id=? AND d.draft_id=? AND r.activity_kind_id=? AND ' . self::USES_ACTIVITY . " AND {$where}{$skip}");
-        $stmt->execute([$supplierId, $draftId, $activityKind, ...$params, ...$except]);
-        return (int) $stmt->fetchColumn();
+        return $this->cohortCounts('nonprofit_tax_draft_decisions d JOIN nonprofit_tax_period_records r ON r.supplier_id=d.supplier_id AND r.id=d.period_record_id
+            WHERE d.supplier_id=? AND d.draft_id=? AND r.activity_kind_id IS NOT NULL', [$supplierId, $draftId]);
     }
 
-    /**
-     * Podmínka kohorty podle J6AuthoritativeCalculator::activityGroup(): doložené kohorty vyžadují jednu z nich, bez nich žádná být nesmí.
-     *
-     * @param list<string> $cohorts
-     * @return array{0:string,1:list<string>}
-     */
-    private static function incompatible(array $cohorts): array
+    /** @return array<string,array<string,int>> */
+    private function cohortCounts(string $from, array $params): array
     {
-        $cohort = "COALESCE(JSON_VALUE(r.payload_json,'$.cohort'),'') COLLATE utf8mb4_nopad_bin";
-        return $cohorts === [] ? ["{$cohort}<>''", []] : ["{$cohort} NOT IN (" . J6InBatch::marks($cohorts) . ')', $cohorts];
+        $stmt = $this->db->pdo()->prepare("SELECT r.activity_kind_id,COALESCE(JSON_VALUE(r.payload_json,'$.cohort'),'') COLLATE utf8mb4_nopad_bin AS cohort_key,
+            COUNT(*) FROM {$from} GROUP BY r.activity_kind_id,cohort_key");
+        $stmt->execute($params);
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$kind, $cohort, $count]) $out[(string) $kind][(string) $cohort] = (int) $count;
+        return $out;
     }
 
     /**

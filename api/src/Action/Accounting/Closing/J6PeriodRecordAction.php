@@ -15,6 +15,7 @@ use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentDraftQueryService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodRecordService;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceGroupKey;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -50,9 +51,12 @@ final class J6PeriodRecordAction
             $limit = self::queryInt($request, 'limit', 100, 1, 500);
             $kind = $request->getQueryParams()['kind'] ?? null;
             if ($kind !== null && !is_string($kind)) throw new \InvalidArgumentException('Record kind is invalid.');
+            $posture = self::filter($request, 'posture');
+            $group = self::filter($request, 'group');
+            if ($group !== null) J6SourceGroupKey::decode($group);
             // Stav období před řádky: novější stav, než jaký nesou řádky, by dovolil přepsat neviděnou změnu.
             $head = $this->records->head($supplier, $period);
-            $rows = $this->records->page($supplier, $period, null, $kind, self::queryInt($request, 'after', 0, 0, PHP_INT_MAX), $limit);
+            $rows = $this->records->page($supplier, $period, $posture, $kind, self::queryInt($request, 'after', 0, 0, PHP_INT_MAX), $limit, $group);
             return ['head' => $head, 'rows' => $this->service->views($supplier, $period, $rows),
                 'next' => count($rows) === $limit ? $rows[array_key_last($rows)]['id'] : null];
         });
@@ -113,6 +117,13 @@ final class J6PeriodRecordAction
             throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_changed', 'Koncept posouzení se změnil. Načtěte jej znovu.', 409);
         }
         return new J6DraftContext($supplier, $draft['period_id'], $draft['id'], $draft['revision_no'], $this->actor($request), $draft['source_input_hash']);
+    }
+
+    private static function filter(Request $request, string $name): ?string
+    {
+        $value = $request->getQueryParams()[$name] ?? null;
+        if ($value !== null && (!is_string($value) || preg_match('/^[\x21-\x7e]{1,500}$/D', $value) !== 1)) throw new \InvalidArgumentException('Period record filter is invalid.');
+        return $value;
     }
 
     private function period(int $supplier, array $args): int

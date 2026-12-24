@@ -2,6 +2,7 @@ SET NAMES utf8mb4;
 
 -- Rozhodnutí a činnosti daňového posouzení neziskovky uložené k účetnímu období (#402 bod 8). Řádky se jen přidávají:
 -- změna i zrušení je další verze téhož klíče, platí nejvyšší. Klíč, obsah a otisk mají tvar záznamu konceptu.
+-- U rozhodnutí je activity_kind_id druh činnosti, na jehož doložení stojí (NULL = na žádném, např. úbytek fondu).
 CREATE TABLE IF NOT EXISTS nonprofit_tax_period_records (
  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
  supplier_id INT UNSIGNED NOT NULL,
