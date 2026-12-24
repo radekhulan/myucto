@@ -50505,7 +50505,7 @@
       "preview": "Náhled",
       "assessment": "Daňové posouzení",
       "acceptance": "Akceptace výpočtu",
-      "return": "DPPO"
+      "return": "Přiznání DPPO"
     },
     "status": {
       "done": "hotovo",
@@ -50555,7 +50555,7 @@
         "stale": "změnil se formulář nebo pravidla, akceptujte znovu"
       },
       "return": {
-        "unsupported": "výpočet jde, podání zatím ne"
+        "unsupported": "výpočet je dostupný, podání zatím ne"
       }
     },
     "who": {
@@ -50580,7 +50580,7 @@
       "retry": "Zkusit znovu",
       "continueAssessment": "Pokračovat v posouzení",
       "acceptance": "Otevřít akceptaci",
-      "readiness": "Ověřit připravenost",
+      "readiness": "Ověřit připravenost výpočtu",
       "readinessIssues": "Zobrazit nedostatky",
       "filing": "Otevřít DPPO"
     }

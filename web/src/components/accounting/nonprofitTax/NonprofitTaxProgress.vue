@@ -112,6 +112,14 @@ function linkOf(action: NonprofitTaxStepAction): RouteLocationRaw | null {
   return onDppo ? { name: 'accounting-nonprofit-dppo', query: { period: String(props.periodId), ...(rejected ? { rejected_profile: String(props.state.profileRevision) } : {}) } }
     : { name: 'accounting-nonprofit-tax', params: { id: String(props.periodId) }, ...(action === 'findings' ? { query: { findings: '1' } } : {}) }
 }
+/** Stejné ikony jako u týchž akcí na stránce; přechod jinam má šipku. */
+const ACTION_ICON: Partial<Record<NonprofitTaxStepAction, keyof typeof ICONS>> = {
+  verify: 'cycle', count: 'cycle', findings: 'eye', decisions: 'eye', preview: 'eye', openDraft: 'plus', restore: 'uturn', confirm: 'check', readiness: 'search',
+}
+/** Krok „udělat teď“ má plnohodnotné tlačítko, ať se dělá tady, nebo na druhé stránce. */
+function buttonClass(status: StepListItem['status'], action: NonprofitTaxStepAction): string {
+  return 'whitespace-nowrap ' + (status === 'todo' ? btnOutline(action === 'confirm' ? 'success' : 'primary') : btnOutlineSm('neutral'))
+}
 function run(action: NonprofitTaxStepAction) {
   if (action === 'verify') void verify()
   else emit('go', action)
@@ -135,14 +143,13 @@ const title = computed(() => {
    <div class="space-y-3">
     <p v-if="banner" role="status" data-test="progress-banner" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">{{ banner }}</p>
     <p v-if="verifyError" role="alert" data-test="progress-error" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ verifyError }}</p>
-    <StepList :steps="items">
+    <StepList :steps="items" :numbered="state.page !== 'dppo'">
       <template #action="{ step }">
         <template v-for="action in [actionOf.get(step.key)]" :key="action ?? ''">
           <template v-if="action">
-            <RouterLink v-if="linkOf(action)" :to="linkOf(action)!" :data-action="action" class="whitespace-nowrap text-xs font-medium text-primary-600 hover:underline">{{ actionLabel(action) }} →</RouterLink>
-            <button v-else type="button" :data-action="action" class="whitespace-nowrap" :class="step.status === 'todo' ? btnOutline('primary') : btnOutlineSm('neutral')"
-              :disabled="loading || (action === 'verify' && verifying)" @click="run(action)">
-              <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="action === 'verify' || action === 'count' ? ICONS.cycle : ICONS.chevronRight" /></svg>{{ action === 'verify' && verifying ? t('nonprofitTaxProgress.verifying') : actionLabel(action) }}
+            <RouterLink v-if="linkOf(action)" :to="linkOf(action)!" :data-action="action" :class="buttonClass(step.status, action)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS[ACTION_ICON[action] ?? 'chevronRight']" /></svg>{{ actionLabel(action) }}</RouterLink>
+            <button v-else type="button" :data-action="action" :class="buttonClass(step.status, action)" :disabled="loading || (action === 'verify' && verifying)" @click="run(action)">
+              <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS[ACTION_ICON[action] ?? 'chevronRight']" /></svg>{{ action === 'verify' && verifying ? t('nonprofitTaxProgress.verifying') : actionLabel(action) }}
             </button>
           </template>
         </template>

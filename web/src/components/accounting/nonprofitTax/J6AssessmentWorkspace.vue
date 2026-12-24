@@ -1098,11 +1098,11 @@ function money(cents: number | null | undefined) {
 const previewDisabled = computed(() => !capabilities.value?.can_preview || sourceStale.value || stale.value || busy.value
   || legalState.value === 'conflict' || legalUnavailable.value)
 const actions = computed<ActionItem[]>(() => [
-  { key: 'open', label: t('nonprofitTaxJ6.openDraft'), icon: 'plus', tier: stale.value ? 'secondary' : 'primary', variant: 'primary',
+  { key: 'open', label: t('nonprofitTaxJ6.openDraft'), icon: 'plus', tier: stale.value || (current.value?.finding_count ?? 0) > 0 ? 'secondary' : 'primary', variant: 'primary',
     show: !draft.value, disabled: stale.value || !profileValid.value || busy.value || !props.canManage || legalUnavailable.value || !serverAllows('open') || openNeedsSvj.value,
     disabledReason: serverReason('open') ?? (openNeedsSvj.value ? t('nonprofitTaxJ6.restore.needsSvj') : undefined), run: openDraft },
   // Po připraveném náhledu je hlavním krokem Potvrdit ve formuláři pod náhledem (důvod a zaškrtnutí), nový náhled je vedlejší.
-  { key: 'preview', label: t('nonprofitTaxJ6.preview'), icon: 'eye', tier: preview.value || restorePrimary.value || stale.value ? 'secondary' : 'primary', variant: 'primary',
+  { key: 'preview', label: t('nonprofitTaxJ6.preview'), icon: 'eye', tier: preview.value || restorePrimary.value || stale.value || coveredByRevision.value ? 'secondary' : 'primary', variant: 'primary',
     show: !!draft.value, disabled: previewDisabled.value,
     disabledReason: serverReason('preview'), run: createPreview },
   { key: 'restore', label: t('nonprofitTaxJ6.restore.open'), icon: 'uturn', tier: restorePrimary.value ? 'primary' : restoreRecommended.value ? 'secondary' : 'overflow', variant: restorePrimary.value ? 'primary' : 'warning',
@@ -1255,8 +1255,8 @@ onMounted(() => {
       <h1 class="text-2xl font-semibold" data-test="workspace-title">{{ heading }}</h1>
       <p class="mt-2 max-w-4xl text-sm text-neutral-600">{{ t('nonprofitTaxJ6.scope') }}</p>
     </header>
-    <slot name="progress" />
     <ActionBar :actions="actions" />
+    <slot name="progress" />
     <p v-if="error" role="alert" class="rounded-lg border border-danger-300 bg-danger-50 p-4 text-danger-700">{{ error }}</p>
     <button v-if="error && errorField && undeclaredActivity" type="button" data-test="error-declare-activity" class="text-sm font-medium text-primary-600 hover:underline" @click="openActivities">
       {{ t('nonprofitTaxJ6.declareActivity') }} →

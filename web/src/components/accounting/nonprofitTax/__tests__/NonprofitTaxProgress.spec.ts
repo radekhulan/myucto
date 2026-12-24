@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { btnOutline } from '@/components/ui/buttonStyles'
 import NonprofitTaxProgress from '../NonprofitTaxProgress.vue'
 import type { NonprofitTaxProgressState } from '../nonprofitTaxSteps'
 import namespaces from '@/i18n/namespaces.generated.json'
@@ -116,6 +117,18 @@ describe('NonprofitTaxProgress', () => {
     expect(JSON.parse(row(w, 'return').get('a').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-dppo', query: { period: '7' } })
     await w.setProps({ loading: true })
     expect(row(w, 'dimensions').get('button').attributes('disabled')).toBeDefined()
+  })
+
+  it('offers the current step as a button also when it is done on the other page', () => {
+    const link = row(render({ profile: 'missing', profileRevision: null }), 'profile').get('a')
+    expect(link.classes()).toEqual(expect.arrayContaining(btnOutline('primary').split(' ')))
+    expect(link.find('svg').exists()).toBe(true)
+  })
+
+  it('numbers the steps only where the page has no numbered cards of its own', () => {
+    const marks = (page: 'assessment' | 'dppo') => render({ page, profile: 'missing' }).findAll('li > span[aria-hidden]').map(item => item.text())
+    expect(marks('assessment')).toContain('1')
+    expect(marks('dppo').filter(mark => /\d/.test(mark))).toEqual([])
   })
 
   it('shows the count of the current step in the collapsed heading', async () => {

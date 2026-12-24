@@ -317,6 +317,28 @@ describe('J6 workspace progress', () => {
     expect(api.periodSummary).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps the filled action of the bar for the current step', async () => {
+    const tier = (w: ReturnType<typeof render>, key: string) => (w.getComponent(ActionBar).props('actions') as { key: string; tier: string; show?: boolean }[]).find(item => item.key === key)?.tier
+    const w = render()
+    await flushPromises()
+    expect(tier(w, 'preview')).toBe('primary')
+    w.unmount()
+    // Potvrzená revize beze změny: další náhled už není hlavní krok.
+    api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 12, finding_count: 0 },
+      latest: { id: 4, revision_no: 2, status: 'confirmed', created_by: 99, created_at: '2026-12-02 10:00:00', snapshot_input_hash: 'h' } })
+    api.currentDraft.mockResolvedValue({ draft: { ...draft, updated_at: '2026-12-01 10:00:00' }, capabilities, legal_profile: legal, decision_schema: {} })
+    const covered = render()
+    await flushPromises()
+    expect(tier(covered, 'preview')).toBe('secondary')
+    covered.unmount()
+    // Podklady se zjištěními: koncept je až další krok.
+    api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 12, finding_count: 2 }, latest: null })
+    api.currentDraft.mockResolvedValue({ draft: null, capabilities, legal_profile: legal, decision_schema: {} })
+    const findings = render()
+    await flushPromises()
+    expect(tier(findings, 'open')).toBe('secondary')
+  })
+
   it('does not throw away a running preview for that reload', async () => {
     useToast().toasts.value = []
     api.preview.mockReturnValue(new Promise(() => undefined))

@@ -47654,9 +47654,9 @@
     "notRequired": "This period does not require a tax assessment.",
     "steps": {
       "profile": "Legal profile",
-      "dimensions": "Sources without findings",
+      "dimensions": "Complete source data",
       "draft": "Assessment draft",
-      "activities": "Evidenced activity kinds",
+      "activities": "Documented activity types",
       "decisions": "Decided rows",
       "preview": "Preview",
       "assessment": "Tax assessment",
@@ -47673,7 +47673,7 @@
     "notes": {
       "partOfRevision": "part of revision {revision}",
       "findings": "{count} finding | {count} findings",
-      "missingKinds": "{count} kind left to evidence | {count} kinds left to evidence",
+      "missingKinds": "{count} activity type left to document | {count} activity types left to document",
       "decided": "{decided} of {rows}",
       "locked": "the period is closed",
       "lockedWithdrawn": "the assessment is withdrawn and the period is closed",
@@ -47698,7 +47698,7 @@
         "withdrawn": "withdrawn, confirm again",
         "conversion": "convert to the new format",
         "sourcesSame": "sources unchanged",
-        "sourcesChanged": "the sources have probably changed, check whether it is current",
+        "sourcesChanged": "the sources have probably changed, check if up to date",
         "unverified": "confirmed, not checked against current sources",
         "ownChanges": "confirmed, you have changes in progress",
         "verified": "current, checked at {time}",
@@ -47711,7 +47711,7 @@
         "stale": "the form or the rules have changed, accept again"
       },
       "return": {
-        "unsupported": "calculation works, filing is not available yet"
+        "unsupported": "the calculation is available, filing is not yet"
       }
     },
     "who": {
@@ -47722,21 +47722,21 @@
     },
     "actions": {
       "profile": "Open legal profile",
-      "findings": "Show rows",
+      "findings": "Show lines",
       "openDraft": "Open draft",
       "restore": "Restore draft",
       "proposals": "Resolve proposals",
-      "activities": "Evidence activity kinds",
+      "activities": "Document activity types",
       "decisions": "Show undecided",
       "count": "Count",
       "preview": "Prepare preview",
       "confirm": "Confirm assessment",
       "convert": "Open history",
-      "verify": "Check whether current",
+      "verify": "Check if up to date",
       "retry": "Try again",
       "continueAssessment": "Continue the assessment",
       "acceptance": "Open acceptance",
-      "readiness": "Check readiness",
+      "readiness": "Check calculation readiness",
       "readinessIssues": "Show problems",
       "filing": "Open the return"
     }

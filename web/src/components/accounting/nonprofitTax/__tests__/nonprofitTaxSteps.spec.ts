@@ -132,6 +132,13 @@ describe('nonprofitTaxSteps', () => {
     expect(statuses({ ...s, verification: verified({ dimensions: ['X'] }) })).toMatchObject({ dimensions: 'unavailable', acceptance: 'unavailable' })
   })
 
+  it('offers the same action once and says on the assessment what the acceptance needs first', () => {
+    const open = state({ draft: 'none', assessment: confirmedRevision, acceptance: { accepted: false, stale: false, canChange: true } })
+    const dppo = nonprofitTaxSteps({ ...open, page: 'dppo', filing: { checked: false, calculationReady: false, ready: false, problem: null } })
+    expect(dppo.filter(item => item.action === 'readiness').map(item => item.key)).toEqual(['acceptance'])
+    expect(step(open, 'acceptance')).toMatchObject({ status: 'todo', action: 'acceptance', note: { code: 'acceptance.afterReadiness' } })
+  })
+
   it('says why a period that cannot be calculated has no return', () => {
     const s = state({ returnBlock: { message: 'Pravidla pro rok chybí.' }, acceptance: { accepted: true, stale: false, canChange: true } })
     for (const key of ['acceptance', 'return'] as const) expect(step(s, key)).toMatchObject({ status: 'unavailable', action: null, note: { text: 'Pravidla pro rok chybí.' } })

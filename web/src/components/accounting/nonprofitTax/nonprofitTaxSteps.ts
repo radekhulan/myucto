@@ -184,7 +184,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     if (a.accepted && !a.stale) return raw('acceptance', 'done')
     // Karta akceptaci pustí až s ověřeným výpočtem.
     if (s.filing && !s.filing.calculationReady) return raw('acceptance', 'open', { note: readinessNote(s.filing.checked), action: s.filing.checked ? 'readinessIssues' : 'readiness', allowed: true })
-    return raw('acceptance', 'open', { note: a.stale ? note('acceptance.stale') : null, action: 'acceptance', allowed: a.canChange, who: 'admin' })
+    return raw('acceptance', 'open', { note: a.stale ? note('acceptance.stale') : s.filing ? null : note('acceptance.afterReadiness'), action: 'acceptance', allowed: a.canChange, who: 'admin' })
   }
   function filing(): Raw {
     const f = s.filing
@@ -205,6 +205,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   let blocked = false
   // Uzavřené období nepustí ani profil a podklady; co na takovém kroku stojí, už také udělat nejde.
   let closed = false
+  const offeredActions = new Set<NonprofitTaxStepAction>()
   return steps.map(step => {
     const convert = step.action === 'convert'
     // Převod staršího formátu server v uzavřeném období pustí. Neznámý koncept čtenáře v něm už také nic nezmění.
@@ -218,8 +219,11 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     else status = blocked ? 'waiting' : 'todo'
     if (step.state === 'open' && !locked) blocked = true
     const offered = status === 'todo' || status === 'unknown' || step.action === 'verify'
+    // Stejnou akci nabídne jen první krok, který ji potřebuje.
+    const action = offered && step.allowed && step.action && !offeredActions.has(step.action) ? step.action : null
+    if (action) offeredActions.add(action)
     return { key: step.key, status, note: locked && !reason ? note(step.key === 'assessment' && s.assessment?.status === 'withdrawn' ? 'lockedWithdrawn' : 'locked') : step.note,
-      action: offered && step.allowed ? step.action : null,
+      action,
       who: (status === 'todo' || status === 'waiting') && !step.allowed ? step.who : null }
   })
 }
