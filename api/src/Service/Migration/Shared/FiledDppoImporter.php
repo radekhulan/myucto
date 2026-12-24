@@ -65,7 +65,7 @@ final class FiledDppoImporter
     /** Atributy mimo řádky II. oddílu, které jsou jen informativní (převzetí je nepotřebuje). */
     private const INFORMATIVE_EXTRA = ['kc_ii_220', 'kc_ii320_330', 'kc_ii270_280', 'kc_ii_332'];
 
-    private const REPLACED = 'Za toto období je přiložené pozdější podání, které převzít nejde, a starší podání už neplatí. Důvod u pozdějšího podání: ';
+    private const REPLACED = 'Pozdější přiložené podání má stejný začátek nebo konec období a převzít nejde, toto starší proto nemusí platit. Důvod u pozdějšího podání: ';
     public const FINAL_BLOCKED = 'Přiznání za tento rok je finální. Převzít lze jen do rozpracovaného přiznání; nejdřív ho vraťte do rozpracovaného stavu.';
 
     private const FORMA_VARIANT = ['B' => 'radne', 'O' => 'opravne', 'D' => 'dodatecne', 'E' => 'dodatecne'];
@@ -182,6 +182,7 @@ final class FiledDppoImporter
             'verze_pis' => $parsed['verze_pis'],
             'period_to' => (string) ($parsed['zdobd_do'] ?? ''),
             'file_sha1' => sha1($xml),
+            'year' => $year,
             'imported_at' => date('Y-m-d\TH:i:s'),
         ];
         return [$gathered, $proposed, $notices, $this->calc->compute($gathered, $proposed, $const)];
@@ -313,7 +314,10 @@ final class FiledDppoImporter
             } elseif ($reason !== null) {
                 $failed[] = ['entry' => $entry, 'reason' => self::REPLACED . $reason];
             }
-            $newer[] = [$filing, $reason];
+            // Podání nahrazené novějším už samo nic nenahrazuje, jinak by překlep v něm vyřadil i jiné období.
+            if ($replacedBy === null) {
+                $newer[] = [$filing, $reason];
+            }
         }
         ksort($byYear);
 

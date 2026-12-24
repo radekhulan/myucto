@@ -383,6 +383,19 @@ final class MoneyS3BatchImportTest extends TestCase
         }
     }
 
+    /** Převod, který nedoběhl, přiznání nepřevezme a řekne to. */
+    public function testFiledDppoIsReportedWhenConversionDoesNotFinish(): void
+    {
+        $xml = $this->filedXml(2024, self::ICO_A);
+        $r = $this->importer->importCompany($this->tmp . '/alfa.lz', $this->tmp . '/work-zruseno', $this->options(self::LIVE),
+            new MigrationBatchActor($this->userId, null, true, false), [['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => 'podani.xml']],
+            cancel: static fn (): bool => true);
+
+        self::assertFalse($r['summary']['converted']);
+        self::assertStringContainsString('převod firmy nedoběhl', implode(' ', $r['summary']['notices']));
+        self::assertSame(0, $this->rows('income_tax_returns', (int) $r['target_supplier_id']));
+    }
+
     /** @return array<string,array{0:string,1:string,2:string}> příprava firmy, stav v ostrém běhu, upozornění */
     public static function filingsNotTakenOver(): array
     {

@@ -614,7 +614,9 @@ final class TaxLossService
     {
         $input = json_decode((string) $owner['inputs'], true, flags: JSON_THROW_ON_ERROR);
         $source = $input['filed_source'] ?? [];
-        return is_string($source['period_to'] ?? null) && str_starts_with($source['period_to'], sprintf('%04d-', $year)) && preg_match('/^[a-f0-9]{40}$/D', (string) ($source['file_sha1'] ?? '')) === 1;
+        // Rok převzetí je označení účetního období, u hospodářského roku jiné než rok konce. Starší převzetí ho nemá uložený
+        // a vždy patřilo k roku, ve kterém období končí.
+        return is_string($source['period_to'] ?? null) && ($source['year'] ?? (int) substr($source['period_to'], 0, 4)) === $year && preg_match('/^[a-f0-9]{40}$/D', (string) ($source['file_sha1'] ?? '')) === 1;
     }
 
     private function unsupportedPeriod(): never

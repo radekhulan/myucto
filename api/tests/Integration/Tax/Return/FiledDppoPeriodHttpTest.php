@@ -39,6 +39,8 @@ final class FiledDppoPeriodHttpTest extends TestCase
     private int $supplierId = 0;
     private int $periodId = 0;
     private int $userId = 0;
+    /** 1 = účetnictví se ziskem 700 000 Kč, -1 = se ztrátou 700 000 Kč */
+    private int $profit = 1;
 
     protected function setUp(): void
     {
@@ -160,6 +162,35 @@ final class FiledDppoPeriodHttpTest extends TestCase
         }
     }
 
+    /** Převzatou ztrátu hospodářského roku i její uplatnění v dalším roce jde finalizovat: evidence ztrát zná označení období. */
+    public function testTakenOverLossOfFiscalYearCanBeFinalizedAndApplied(): void
+    {
+        $returns = $this->container->get(TaxReturnService::class);
+        $finalize = function (int $year) use ($returns): string {
+            $draft = $returns->getReturn($this->supplierId, $year, 'po', $this->userId);
+
+            return (string) $returns->finalize($this->supplierId, $year, 'po', (int) $draft['return']['row_version'], $this->userId)['return']['status'];
+        };
+        $this->profit = -1;
+        $loss = $this->filedXml(2025, '2025-07-01', '2026-06-30');
+        [$code, $taken] = $this->upload(2025, 'filed-import', $loss);
+        self::assertSame(200, $code, json_encode($taken, JSON_UNESCAPED_UNICODE));
+        self::assertEqualsWithDelta(700000.0, $taken['losses']['year_loss'], 0.01);
+        self::assertSame('final', $finalize(2025));
+
+        $this->profit = 1;
+        $this->books(2026, '2026-07-01', '2027-06-30');
+        $draft = $returns->getReturn($this->supplierId, 2026, 'po', $this->userId);
+        $returns->saveInputs($this->supplierId, 2026, 'po', ['loss_carryforward' => 200000], (int) ($draft['return']['row_version'] ?? 0), $this->userId);
+        $applied = $returns->buildXml($this->supplierId, 2026, 'po')['xml'];
+        $this->db->pdo()->exec("DELETE FROM income_tax_returns WHERE supplier_id = {$this->supplierId} AND year = 2026");
+        [$code, $taken] = $this->upload(2026, 'filed-import', $applied);
+        self::assertSame(200, $code, json_encode($taken, JSON_UNESCAPED_UNICODE));
+        self::assertEqualsWithDelta(200000.0, $taken['losses']['applied'], 0.01);
+        self::assertSame('final', $finalize(2026));
+        self::assertSame('200000.00', $this->db->pdo()->query("SELECT SUM(amount) FROM tax_loss_applications WHERE supplier_id = {$this->supplierId}")->fetchColumn());
+    }
+
     public function testNoticeFollowsTheUserLanguage(): void
     {
         $xml = $this->filedXml(2024, '2024-03-15', '2024-12-31');
@@ -209,6 +240,15 @@ final class FiledDppoPeriodHttpTest extends TestCase
             [$byYear, $failed] = $importer->latestPerYear($this->supplierId, $order, '12345679');
             self::assertSame([], $byYear);
             self::assertSame(['d2.xml', 'd1.xml', 'o.xml', 'r.xml'], $names($failed));
+        }
+        // Opravné podání s překlepem v začátku už nahradilo dodatečné, řádné za jiný rok proto vyřadit nesmí.
+        $of2025 = str_replace(['01.01.2024', '31.12.2024'], ['01.01.2025', '31.12.2025'], $regular);
+        $mistyped = str_replace(['dapdpp_forma="B"', '31.12.2024'], ['dapdpp_forma="O"', '31.12.2025'], $regular);
+        $all = [$entry(str_replace('dapdpp_forma="B"', 'dapdpp_forma="D" d_zjist="01.06.2026"', $of2025), 'd25.xml'), $entry($mistyped, 'o25.xml'), $entry($of2025, 'r25.xml'), $entry($regular, 'r24.xml')];
+        foreach ([$all, array_reverse($all)] as $order) {
+            [$byYear, $failed] = $importer->latestPerYear($this->supplierId, $order, '12345679');
+            self::assertSame([2024 => 'r24.xml', 2025 => 'd25.xml'], array_map(static fn (array $e): string => $e['file'], $byYear));
+            self::assertSame([], $failed);
         }
         $valid = str_replace('dapdpp_forma="B"', 'dapdpp_forma="O"', $regular);
         $byName = static fn (array $e): string => $e['file'];
@@ -357,7 +397,7 @@ final class FiledDppoPeriodHttpTest extends TestCase
     private function books(int $year, string $from, string $to): void
     {
         $this->periodId = (new AccountingPeriodRepository($this->db))->create($this->supplierId, $year, $from, $to);
-        foreach ([['311', '602', 1000000], ['518', '321', 300000]] as [$debit, $credit, $amount]) {
+        foreach ([['311', '602', $this->profit > 0 ? 1000000 : 300000], ['518', '321', $this->profit > 0 ? 300000 : 1000000]] as [$debit, $credit, $amount]) {
             $pdo = $this->db->pdo();
             $pdo->prepare("INSERT INTO journal_entries (supplier_id, period_id, entry_date, posted_at, source_type) VALUES (?, ?, ?, NOW(), 'manual')")
                 ->execute([$this->supplierId, $this->periodId, $to]);

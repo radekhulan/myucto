@@ -211,6 +211,8 @@ final class MoneyS3BatchImporter
                     if (!$dryRun) {
                         $summary['filings'] = $taken;
                     }
+                } elseif (!$summary['converted'] && $options->takeOverFilings && !$relink && $perYear !== []) {
+                    $notices[] = 'Přiložená přiznání DPPO se nepřevzala, protože převod firmy nedoběhl.';
                 }
                 if (!$dryRun && $summary['converted']) {
                     if ($profile !== null) {
