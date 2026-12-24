@@ -186,7 +186,7 @@ final class NonprofitDppoNativeWorkflowTest extends TestCase
         $gate = new \MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate($this->db);
         $row = $archive->find($second, $this->supplier);
         $gate->assertReady($this->supplier, $row);
-        $gate->assertStillCurrent($this->supplier, $row);
+        $gate->assertStillCurrent($this->supplier, $row, 'epo');
         $rejected = function (callable $check, string $code): void {
             try {
                 $check();
@@ -196,13 +196,28 @@ final class NonprofitDppoNativeWorkflowTest extends TestCase
             }
         };
 
+        $attempt = fn (int $id) => $this->db->pdo()->prepare("INSERT INTO tax_submission_attempts (supplier_id, tax_submission_id, idempotency_key, request_sha256, channel, status, epo_environment)
+            SELECT supplier_id, id, CONCAT('f15-504-', id), xml_sha256, 'epo_direct', 'uncertain', 'production' FROM tax_submissions WHERE id = ?")->execute([$id]);
+        $attempt($second);
+        $gate->assertStillCurrent($this->supplier, $row, 'epo');
+        $rejected(fn () => $gate->assertStillCurrent($this->supplier, $row, 'isds'), 'submission_outcome_unresolved');
+        $this->db->pdo()->prepare("UPDATE tax_submission_attempts SET status = 'cancelled' WHERE tax_submission_id = ?")->execute([$second]);
+        // Nejisté opravné vrácené do konceptu: účinné je zase řádné, přesto nesmí předběhnout.
+        $later = $archive->archive($this->supplier, 'dppdp9', 2026, null, null, str_replace('dapdpp_forma="B"', 'dapdpp_forma="O"', $xml), [], 'passed', [], null);
+        self::assertNotSame($xml, $archive->find($later, $this->supplier)['xml_content']);
+        $attempt($later);
+        $rejected(fn () => $gate->assertReady($this->supplier, $row), 'submission_outcome_unresolved');
+        $rejected(fn () => $gate->assertStillCurrent($this->supplier, $row, 'epo'), 'submission_outcome_unresolved');
+        $this->db->pdo()->prepare("UPDATE tax_submission_attempts SET status = 'cancelled' WHERE tax_submission_id = ?")->execute([$later]);
+        $gate->assertStillCurrent($this->supplier, $row, 'epo');
+
         $archive->markSubmitted($first, $this->supplier, '2026-10-01 10:00:00', 'TEST-1', $this->actor);
         $rejected(fn () => $gate->assertReady($this->supplier, $row), 'already_submitted');
-        $rejected(fn () => $gate->assertStillCurrent($this->supplier, $row), 'already_submitted');
+        $rejected(fn () => $gate->assertStillCurrent($this->supplier, $row, 'epo'), 'already_submitted');
 
         $version = (int) (new TaxReturnRepository($this->db))->find($this->supplier, 2026, 'po')['row_version'];
         $service->reopen($this->supplier, 2026, 'po', $version, $this->actor);
-        $rejected(fn () => $gate->assertStillCurrent($this->supplier, $row), 'nonprofit_dppo_filing_snapshot_stale');
+        $rejected(fn () => $gate->assertStillCurrent($this->supplier, $row, 'epo'), 'nonprofit_dppo_filing_snapshot_stale');
     }
     public function testSameMoneyLegalRefreshRejectsStaleFilingConsentWithoutPartialWrite():void
     {

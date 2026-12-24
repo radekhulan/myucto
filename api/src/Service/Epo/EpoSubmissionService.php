@@ -72,7 +72,7 @@ final class EpoSubmissionService
                 throw new EpoSubmissionException('not_found', 'Podání nebylo nalezeno.', 404);
             }
             try {
-                $gate->assertStillCurrent($supplierId, $submission);
+                $gate->assertStillCurrent($supplierId, $submission, 'epo');
                 $annualFiling->assertCurrent($supplierId, $submission);
             } catch (\MyInvoice\Service\Tax\Return\TaxReturnException|PostingException $e) {
                 throw new EpoSubmissionException($e->errorCode, $e->getMessage(), $e->httpStatus);

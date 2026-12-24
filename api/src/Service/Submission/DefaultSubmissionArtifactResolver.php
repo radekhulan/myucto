@@ -74,7 +74,7 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
                 if ($row === false) {
                     throw new SubmissionChannelException('artifact_missing', 'Podklad k odeslání už v aplikaci není. Vygenerujte ho znovu.', 409);
                 }
-                (new IncomeTaxSubmissionGate($this->db))->assertStillCurrent($supplierId, $row);
+                (new IncomeTaxSubmissionGate($this->db))->assertStillCurrent($supplierId, $row, 'isds');
             });
             if ($ownsTransaction) {
                 $pdo->commit();

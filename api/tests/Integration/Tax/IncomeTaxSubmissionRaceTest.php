@@ -71,6 +71,7 @@ final class IncomeTaxSubmissionRaceTest extends TestCase
         }
         $this->cleanReturn();
         foreach ($this->ids as $id) {
+            $this->db->pdo()->prepare("DELETE FROM submission_outbox WHERE artifact_kind = 'tax_submission' AND artifact_id = ? AND supplier_id = ?")->execute([$id, $this->supplierId]);
             $this->db->pdo()->prepare('DELETE FROM tax_submission_attempts WHERE tax_submission_id = ?')->execute([$id]);
             $this->db->pdo()->prepare('DELETE FROM tax_submissions WHERE id = ?')->execute([$id]);
         }
@@ -85,6 +86,9 @@ final class IncomeTaxSubmissionRaceTest extends TestCase
             'přímé podání, znovuotevření' => ['direct', 'reopen', 'income_tax_filing_not_current'],
             'přímé podání, totéž XML z jiného řádku' => ['direct', 'twin', 'submission_outcome_unresolved'],
             'přímé podání, souběh zámků' => ['direct', 'lock', 'tax_return_busy'],
+            'předání, týž řádek odesílá datovka' => ['handoff', 'sending', 'isds_dispatch_active'],
+            'přímé podání, týž řádek odesílá datovka' => ['direct', 'sending', 'isds_dispatch_active'],
+            'přímé podání, týž řádek zařazený do fronty' => ['direct', 'ready', 'isds_dispatch_active'],
         ];
     }
 
@@ -95,14 +99,19 @@ final class IncomeTaxSubmissionRaceTest extends TestCase
         $twin = $this->archive();
         $real = new TaxSubmissionEpoRepository($this->db);
         $repo = $this->createStub(TaxSubmissionEpoRepository::class);
-        $repo->method('activeIsdsDispatch')->willReturn(null);
-        $repo->method('lockSubmission')->willReturnCallback(function (int $submissionId, int $supplierId) use ($real, $change, $twin): ?array {
+        $locked = false;
+        $repo->method('activeIsdsDispatch')->willReturnCallback(function (int $submissionId, int $supplierId) use ($real, &$locked): ?array {
+            return $locked ? $real->activeIsdsDispatch($submissionId, $supplierId) : null;
+        });
+        $repo->method('lockSubmission')->willReturnCallback(function (int $submissionId, int $supplierId) use ($real, $change, $twin, &$locked): ?array {
+            $locked = true;
             match ($change) {
                 'reopen' => $this->other->prepare("UPDATE income_tax_returns SET status = 'draft' WHERE supplier_id = ? AND year = ? AND taxpayer_type = 'fo'")
                     ->execute([$this->supplierId, self::YEAR]),
                 'twin' => $this->other->prepare("INSERT INTO tax_submission_attempts (supplier_id, tax_submission_id, idempotency_key, request_sha256, channel, status, epo_environment)
                     SELECT supplier_id, id, 'f15-race', xml_sha256, 'epo_direct', 'submitting', 'production' FROM tax_submissions WHERE id = ?")->execute([$twin]),
                 'lock' => $this->holdReturn(),
+                'sending', 'ready' => $this->dataBoxMessage($submissionId, $change),
             };
             return $real->lockSubmission($submissionId, $supplierId);
         });
@@ -144,6 +153,33 @@ final class IncomeTaxSubmissionRaceTest extends TestCase
         }
         self::assertFalse($pdo->inTransaction());
         $resolver->assertStillDispatchable($this->supplierId, 'tax_submission', $this->ids[0]);
+    }
+
+    /** Opačné pořadí: přímé podání téhož řádku zabere pokus mezi kontrolou fronty a síťovým voláním datovky. */
+    public function testDirectSubmissionStartedAfterTheCheckStopsTheDataBox(): void
+    {
+        $resolver = Bootstrap::buildContainer()->get(\MyInvoice\Service\Submission\DefaultSubmissionArtifactResolver::class);
+        $id = $this->ids[0];
+        $this->dataBoxMessage($id, 'sending');
+        self::assertNotNull($resolver->resolve($this->supplierId, 'tax_submission', $id));
+        $resolver->assertStillDispatchable($this->supplierId, 'tax_submission', $id);
+        $this->other->prepare("INSERT INTO tax_submission_attempts (supplier_id, tax_submission_id, idempotency_key, request_sha256, channel, status, epo_environment)
+            SELECT supplier_id, id, 'f15-race-own', xml_sha256, 'epo_direct', 'submitting', 'production' FROM tax_submissions WHERE id = ?")->execute([$id]);
+        try {
+            $resolver->assertStillDispatchable($this->supplierId, 'tax_submission', $id);
+            self::fail('Podání už odchází přes EPO, datovou schránkou nesmí.');
+        } catch (\MyInvoice\Service\Submission\Channel\SubmissionChannelException $e) {
+            self::assertSame('submission_outcome_unresolved', $e->errorCode);
+        }
+    }
+
+    private function dataBoxMessage(int $submissionId, string $state): void
+    {
+        $this->other->prepare("INSERT INTO submission_outbox (supplier_id, environment, channel, agenda_code, recipient_box_id, subject, artifact_kind, artifact_id,
+                artifact_filename, artifact_sha256, idempotency_key_hash, correlation_reference, created_by, dispatch_state, confirmed_by, confirmed_at)
+            SELECT supplier_id, 'production', 'isds', 'DPFDP7', 'abcdefg', 'Syntetické DPFO', 'tax_submission', id,
+                'synthetic.xml', xml_sha256, UNHEX(SHA2(CONCAT('f15-race-', id), 256)), CONCAT('TEST-F15-RACE-', id), ?, ?, ?, NOW()
+              FROM tax_submissions WHERE id = ?")->execute([$this->userId, $state, $this->userId, $submissionId]);
     }
 
     private function holdReturn(): void

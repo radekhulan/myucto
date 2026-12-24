@@ -240,7 +240,9 @@ final class EpoDirectSubmissionService
             // Mezi kontrolou výš a zabráním pokusu mohl někdo přiznání znovu otevřít. První čtení transakce
             // musí zamykat, jinak by kontrola viděla starý stav.
             $this->epo->lockSubmission($submissionId, $supplierId);
-            (new IncomeTaxSubmissionGate($this->db))->assertStillCurrent($supplierId, $submission);
+            (new IncomeTaxSubmissionGate($this->db))->assertStillCurrent($supplierId, $submission, 'epo');
+            // Zpráva se mohla zařadit až po kontrole výš a odesílací brána z ní může právě vkládat koncept.
+            $this->assertNoIsdsDispatch($submissionId, $supplierId);
             $superseded = $supersedeHandoff
                 ? $this->direct->cancelOpenAssistedAttempts($submissionId, $supplierId, $environment)
                 : [];
@@ -1715,17 +1717,8 @@ final class EpoDirectSubmissionService
             );
         }
         // Neúčinný test `test=1` nic nepodává, takže ho fronta datové schránky neblokuje.
-        if (
-            !$allowSubmitted
-            && !$epoTest
-            && $this->epo->activeIsdsDispatch($submissionId, $supplierId) !== null
-        ) {
-            throw new EpoSubmissionException(
-                'isds_dispatch_active',
-                'Tento snapshot je zařazený k odeslání datovou schránkou nebo jí už odešel.'
-                    . ' Jedno podání se posílá jen jednou cestou — zprávu ve frontě nejdřív zrušte.',
-                409,
-            );
+        if (!$allowSubmitted && !$epoTest) {
+            $this->assertNoIsdsDispatch($submissionId, $supplierId);
         }
         if ((string) $submission['validation_status'] !== 'passed') {
             throw new EpoSubmissionException(
@@ -1744,6 +1737,18 @@ final class EpoDirectSubmissionService
             );
         }
         return $submission;
+    }
+
+    private function assertNoIsdsDispatch(int $submissionId, int $supplierId): void
+    {
+        if ($this->epo->activeIsdsDispatch($submissionId, $supplierId) !== null) {
+            throw new EpoSubmissionException(
+                'isds_dispatch_active',
+                'Tento snapshot je zařazený k odeslání datovou schránkou nebo jí už odešel.'
+                    . ' Jedno podání se posílá jen jednou cestou — zprávu ve frontě nejdřív zrušte.',
+                409,
+            );
+        }
     }
 
     private function fail(

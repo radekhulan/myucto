@@ -613,7 +613,8 @@ Aplikace odeslání odmítne, když:
 - přiznání je znovu odemčené nebo má novější obsah: přiznání uzamkněte, stáhněte nové XML a odešlete to,
 - za stejný rok už je podané pozdější opravné nebo dodatečné přiznání,
 - stejný druh přiznání už je podaný s jiným obsahem: podejte opravné, po lhůtě dodatečné přiznání. Znovu uzamčené opravné přiznání smí nahradit dřív podané opravné,
-- totéž XML už je podané z jiného záznamu archivu, nebo se z něj právě odesílá či má odeslání nejistý výsledek.
+- totéž XML už je podané z jiného záznamu archivu, nebo se právě odesílá či má jeho odeslání nejistý výsledek,
+- za stejný rok se právě odesílá pozdější opravné nebo dodatečné přiznání, nebo má jeho odeslání nejistý výsledek. Úřadu by jinak mohlo dřívější přiznání dojít až po něm. Když se potvrdí, že pozdější podané nebylo, dřívější odeslat půjde.
 
 Za podané se považuje přiznání s podacím číslem, s ručně zapsaným podáním, s potvrzením EPO nebo s ID odeslané datové zprávy. Odmítnuté, zrušené a zkušební podání novému odeslání nebrání. Podání, které už odešlo jinou cestou, zapíšete vždy, i když je přiznání mezitím odemčené.
 
