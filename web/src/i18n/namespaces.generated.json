@@ -1594,6 +1594,7 @@
     ],
     "accounting-nonprofit-dppo": [
       "nonprofitTaxJ6",
+      "nonprofitTaxProgress",
       "taxReturn"
     ],
     "reports-cnb-rate-audit": [
