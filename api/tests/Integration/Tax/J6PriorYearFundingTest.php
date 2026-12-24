@@ -573,7 +573,7 @@ final class J6PriorYearFundingTest extends TestCase
                 self::assertStringContainsString('01.01.' . $row[0] . '–31.12.' . $row[0], $error->getMessage());
                 foreach ($row[1] as $source) self::assertStringContainsString('#' . $this->entryOf($source), $error->getMessage());
             }
-            self::assertStringStartsWith('The confirmed J6 assessment draws on a source', ErrorCatalog::lookup($error->getMessage(), 'en'));
+            self::assertStringStartsWith('The confirmed J6 assessment builds on a source', ErrorCatalog::lookup($error->getMessage(), 'en'));
         }
         self::assertFalse($this->fundingReceipt($assessment)['current']);
         $this->refused('nonprofit_tax_funding_changed', 'vyžaduje nové posouzení',
