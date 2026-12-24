@@ -451,8 +451,13 @@ final readonly class J6PeriodRecordService
                     continue;
                 }
                 $error = $replace && $fits ? self::judge($row, $theirs['payload'], $rules, $activity)['error'] : null;
-                if (!$replace || !$fits || $error !== null) {
-                    self::add($step, $broken === null ? 'manual' : 'manual_refused', $id, $row, $mine, $theirs, $broken ?? $error);
+                if ($error !== null) {
+                    // Nahradit ho uživatel chtěl, uložené ale neprojde (typicky kvůli vlastnímu doložení činnosti): důvod patří k uloženému.
+                    self::add($step, 'saved_refused', $id, $row, $mine, $theirs, $error);
+                    continue;
+                }
+                if (!$replace || !$fits) {
+                    self::add($step, $broken === null ? 'manual' : 'manual_refused', $id, $row, $mine, $theirs, $broken);
                     continue;
                 }
                 $step['writes'][$id] = $theirs;

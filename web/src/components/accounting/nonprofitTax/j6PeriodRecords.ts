@@ -8,7 +8,7 @@ type Translate = (key: string, params?: Record<string, unknown>) => string
 /** Pořadí tříd v přehledu: co se zapíše, co zbývá vyřešit, co se nemění. */
 export const PERIOD_RECORD_CLASSES: Record<PeriodRecordMode, readonly string[]> = {
   save: ['new', 'new_with_activity', 'overwrite', 'stale', 'activity_conflict', 'refused', 'same', 'undecided'],
-  apply: ['write', 'update', 'replace', 'link', 'removed', 'confirm', 'refused', 'resave', 'manual_refused', 'manual', 'same', 'undecided'],
+  apply: ['write', 'update', 'replace', 'link', 'removed', 'confirm', 'refused', 'resave', 'saved_refused', 'manual_refused', 'manual', 'same', 'undecided'],
 }
 const sum = (counts: Record<string, number>, names: readonly string[]) => names.reduce((total, name) => total + (counts[name] ?? 0), 0)
 
@@ -21,6 +21,10 @@ export function offersReplace(plan: PeriodRecordPlan): boolean {
 export function writesSomething(plan: PeriodRecordPlan, replace: boolean): boolean {
   if (plan.mode === 'save') return sum(plan.counts, ['new']) > 0 || plan.activities.some(item => item.class === 'new') || (replace && offersReplace(plan))
   return plan.changes > 0
+}
+/** Mění použití jen části řádků doložení činnosti, na kterém můžou stát i ruční rozhodnutí mimo výběr? */
+export function touchesOtherRows(plan: PeriodRecordPlan): boolean {
+  return plan.mode === 'apply' && !!(plan.scope.group || plan.scope.source_ids) && plan.activities.some(item => ['update', 'removed'].includes(item.class))
 }
 /** Dopad jen těch činností, které průchod zapíše, a rozhodnutí neplatných už teď. */
 export function invalidatedByPlan(plan: PeriodRecordPlan): PeriodRecordInvalidated[] {

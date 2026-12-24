@@ -482,7 +482,8 @@ export type J6RestoreKind = 'carried' | 'carried_result_changed' | 'review' | 'i
 export interface J6RestorePreview {
   preview_token: string
   plan_hash: string
-  counts: Record<J6RestoreKind | 'proposals', number>
+  /** `period_kept` = nepřevzaté záznamy bez návrhu, jejich obsah drží rozhodnutí uložená k období. */
+  counts: Record<J6RestoreKind | 'proposals' | 'period_kept', number>
   posture_changed: boolean
   source_changed: boolean
   target: { profile: J6Profile; legal_profile: J6LegalProfilePin | null; method: boolean }

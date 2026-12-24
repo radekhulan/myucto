@@ -10,7 +10,7 @@ import { formBox, formSubBox } from '@/components/ui/formStyles'
 import { useToast } from '@/composables/useToast'
 import J6PeriodRecordList from './J6PeriodRecordList.vue'
 import { activityKindLabel, loadActivityKinds, titleLabel, utcDateTimeLabel } from './j6Labels'
-import { PERIOD_RECORD_CLASSES, invalidatedByPlan, offersReplace, periodErrorMessage, periodRowLabel, writesSomething, writtenCount } from './j6PeriodRecords'
+import { PERIOD_RECORD_CLASSES, invalidatedByPlan, offersReplace, periodErrorMessage, periodRowLabel, touchesOtherRows, writesSomething, writtenCount } from './j6PeriodRecords'
 import { useJ6PeriodRecords } from './useJ6PeriodRecords'
 
 /**
@@ -104,7 +104,8 @@ async function open(mode: PeriodRecordMode, scope: PeriodRecordScope = {}, repla
 function itemAction(mode: PeriodRecordMode, item: PeriodRecordItem) {
   const scope: PeriodRecordScope = { source_ids: [item.source_id] }
   if (mode === 'save') return item.class === 'overwrite' ? { label: 'overwriteOne', icon: ICONS.archive, run: () => open('save', scope, true) } : null
-  if (item.class === 'confirm' && item.saved) {
+  // Zrušené jde rozhodnout znovu se stejným obsahem, stejně jako změněný řádek.
+  if ((item.class === 'confirm' || item.class === 'removed') && item.saved) {
     const payload = item.saved.payload
     return { label: 'assess', icon: ICONS.edit, run: () => emit('assess', { source_id: item.source_id, payload, decided: plan.value !== null && item.title !== null }) }
   }
@@ -201,6 +202,7 @@ defineExpose({ open })
       <ul v-if="plan && invalidated.length" class="space-y-1 text-warning-700">
         <li v-for="item in invalidated" :key="item.activity_kind_id" data-test="period-records-invalidated">{{ t(`nonprofitTaxPeriodRecords.${plan.mode}.invalidated`, { count: item.decisions, kind: kindLabel(item.activity_kind_id) }, item.decisions) }}</li>
       </ul>
+      <p v-if="plan && touchesOtherRows(plan)" data-test="period-records-other-rows" class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.apply.otherRows') }}</p>
       <div v-if="shown.items.length" class="space-y-2 border-t border-neutral-200 pt-2">
         <h4 class="font-medium">{{ t('nonprofitTaxPeriodRecords.items') }}</h4>
         <ul class="max-h-96 space-y-2 overflow-y-auto">
@@ -248,6 +250,6 @@ defineExpose({ open })
 
     <J6PeriodRecordList v-if="listOpen" :key="props.supplierId + ':' + props.periodId + ':' + (props.draft?.id ?? 0)" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="props.draft?.id ?? null"
       :kinds="kinds" :editable="props.canManage && !props.locked && !props.busy && !running" :reload-token="listToken"
-      :leave-report="props.leaveReport" @started="emit('started')" @writing="value => { cancelling = value }" @failed="value => emit('failed', value)" />
+      :leave-report="props.leaveReport" @started="emit('started')" @changed="outdated = true" @writing="value => { cancelling = value }" @failed="value => emit('failed', value)" />
   </section>
 </template>

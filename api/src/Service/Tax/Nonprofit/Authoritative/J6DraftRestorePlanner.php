@@ -28,7 +28,7 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
  * - changed / vanished / unverified: řádek se věcně změnil / v podkladech už není / koncept neměl neměnný snímek k porovnání.
  * Nepřevzaté se neztratí: jdou do návrhů přenosu (nonprofit_tax_draft_carry_proposals). Výjimka: změněný nebo zaniklý
  * záznam převzatý z platného rozhodnutí uloženého k období při stejném postavení návrh nemá, jeho obsah zůstal u období
- * a {@see J6PeriodRecordService} ho nabídne k potvrzení.
+ * (počet `period_kept`) a {@see J6PeriodRecordService} ho nabídne k potvrzení.
  *
  * Činnost se převezme, když se její druh v podkladech vyskytuje. Fond a vazba financování se převezmou
  * jen celé (všichni členové z období převzatí beze změny) a jen beze změny postavení; jinak jdou k revizi.
@@ -167,7 +167,7 @@ final readonly class J6DraftRestorePlanner
     {
         $after = '';
         do {
-            $rows = $store->rows("SELECT d.source_id,d.payload_json," . self::PERIOD_RECORD_DECISION . ",o.fact_hash AS old_hash,o.row_json AS old_row,n.fact_hash AS new_hash,n.row_json AS new_row
+            $rows = $store->rows("SELECT d.source_id,d.payload_json,d.period_record_id," . self::PERIOD_RECORD_DECISION . ",o.fact_hash AS old_hash,o.row_json AS old_row,n.fact_hash AS new_hash,n.row_json AS new_row
                 FROM nonprofit_tax_draft_decisions d
                 LEFT JOIN {old_rows} o ON o.source_id=d.source_id
                 LEFT JOIN {new_rows} n ON n.source_id=d.source_id
@@ -185,14 +185,13 @@ final readonly class J6DraftRestorePlanner
                 [$class, $carry, $detail] = $this->classify($row, $payload, $current, $oldKnown, $postureChanged, $old, $new, $receipt);
                 $detail['row'] = $summary;
                 $detail['title'] = $payload['title'] ?? null;
-                if ($row['period_record'] !== null) $detail['period_record'] = $row['period_record'];
                 $kept = !$postureChanged && $row['period_record'] === 'current' && in_array($class, ['changed', 'vanished'], true);
                 $carryJson = $carry === null ? null : NonprofitTaxRules::canonicalJson($carry);
                 $carryHash = $carry === null ? null : NonprofitTaxRules::hash(['domain' => 'J6DRAFT.decision', 'keys' => [$after], 'payload' => $carry]);
                 $classes[] = [$after, $class, $carryJson, $carryHash, NonprofitTaxRules::canonicalJson($detail)];
                 if (!$kept && !in_array($class, ['carried', 'carried_result_changed'], true)) {
                     $proposals[] = ['decision', $after, $current === null ? null : $after, $class === 'review' ? 'posture_review' : $class,
-                        NonprofitTaxRules::canonicalJson($payload), NonprofitTaxRules::canonicalJson($detail + ['target_hash' => $carryHash])];
+                        NonprofitTaxRules::canonicalJson($payload), NonprofitTaxRules::canonicalJson($detail + ['target_hash' => $carryHash] + self::origin($row, $postureChanged))];
                 }
                 $origin = (int) (($current ?? $previous)['origin']['line_id'] ?? 0);
                 if ($locked !== [] && ($payload['title'] ?? null) === 'gift' && isset($locked[$origin])) {
@@ -292,15 +291,14 @@ final readonly class J6DraftRestorePlanner
             FROM nonprofit_tax_draft_activities a WHERE a.supplier_id=? AND a.draft_id=?", [$supplierId, $draftId]);
         $after = '';
         do {
-            $rows = $store->rows("SELECT a.activity_kind_id,a.payload_json," . self::PERIOD_RECORD_ACTIVITY . " FROM nonprofit_tax_draft_activities a
+            $rows = $store->rows("SELECT a.activity_kind_id,a.payload_json,a.period_record_id," . self::PERIOD_RECORD_ACTIVITY . " FROM nonprofit_tax_draft_activities a
                 JOIN {activities} c ON c.activity_kind_id=a.activity_kind_id AND c.class='activity_vanished'
                 WHERE a.supplier_id=? AND a.draft_id=? AND a.activity_kind_id>? ORDER BY a.activity_kind_id LIMIT 500", [$supplierId, $draftId, $after]);
             $proposals = [];
             foreach ($rows as $row) {
                 $after = (string) $row['activity_kind_id'];
                 if (!$postureChanged && $row['period_record'] === 'current') continue;
-                $proposals[] = ['activity', $after, null, 'activity_vanished', (string) $row['payload_json'], NonprofitTaxRules::canonicalJson(['target_hash' => null]
-                    + ($row['period_record'] === null ? [] : ['period_record' => $row['period_record']]))];
+                $proposals[] = ['activity', $after, null, 'activity_vanished', (string) $row['payload_json'], NonprofitTaxRules::canonicalJson(['target_hash' => null] + self::origin($row, $postureChanged))];
             }
             if ($proposals !== []) $store->insert('proposals', ['record_kind', 'record_key', 'candidate_key', 'reason', 'payload_json', 'detail_json'], $proposals);
         } while (count($rows) === 500);
@@ -391,6 +389,12 @@ final readonly class J6DraftRestorePlanner
         } while (count($rows) === 500);
     }
 
+    /** Původ návrhu v rozhodnutích období; jeho dnešní stav doplní až čtení návrhů. Pro jiné postavení uložené rozhodnutí neplatí. */
+    private static function origin(array $row, bool $postureChanged): array
+    {
+        return $postureChanged || $row['period_record_id'] === null ? [] : ['period_record_id' => (int) $row['period_record_id']];
+    }
+
     private function counts(J6RestoreStore $store): array
     {
         $counts = array_fill_keys(self::PAGE_KINDS, 0);
@@ -401,6 +405,10 @@ final readonly class J6DraftRestorePlanner
         $counts['new'] = (int) $store->scalar('SELECT COUNT(*) FROM {new_rows} n LEFT JOIN {decisions} d ON d.source_id=n.source_id WHERE d.source_id IS NULL');
         $counts['blocking'] = (int) $store->scalar('SELECT COUNT(*) FROM {blocking}');
         $counts['proposals'] = (int) $store->scalar('SELECT COUNT(*) FROM {proposals}');
+        // Nepřevzaté záznamy bez návrhu: jejich obsah drží platná verze uložená k období.
+        $proposed = array_column($store->rows('SELECT record_kind,COUNT(*) AS c FROM {proposals} GROUP BY record_kind'), 'c', 'record_kind');
+        $counts['period_kept'] = $counts['review'] + $counts['invalid'] + $counts['changed'] + $counts['vanished'] + $counts['unverified']
+            - (int) ($proposed['decision'] ?? 0) + $counts['activity_vanished'] - (int) ($proposed['activity'] ?? 0);
         return $counts;
     }
 

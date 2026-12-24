@@ -1,7 +1,8 @@
 import { onBeforeUnmount, ref } from 'vue'
+import { apiErrorCode } from '@/api/errors'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6DraftEnvelope } from '@/api/nonprofitTaxJ6Types'
-import { nonprofitTaxPeriodRecordsApi } from '@/api/nonprofitTaxPeriodRecords'
+import { nonprofitTaxPeriodRecordsApi, type PeriodRecordStep } from '@/api/nonprofitTaxPeriodRecords'
 
 const MAX_BATCH = 500
 
@@ -41,8 +42,15 @@ export function useJ6GroupRedo(context: { supplierId: () => number; periodId: ()
     let step: number | null = null
     let head = 0
     do {
-      const plan = await nonprofitTaxPeriodRecordsApi.plan(at.supplier, at.period, at.draft, 'save',
-        { group, revision, replace: false, ...(step === null ? {} : { after: step, expected_head: head }) })
+      let plan: PeriodRecordStep
+      try {
+        plan = await nonprofitTaxPeriodRecordsApi.plan(at.supplier, at.period, at.draft, 'save',
+          { group, revision, replace: false, ...(step === null ? {} : { after: step, expected_head: head }) })
+      } catch (value) {
+        // Ruční koncept bez doloženého postavení k období ukládat nemůže: uložené tam není nic, mazat ale jde.
+        if (!at.left() && apiErrorCode(value) === 'nonprofit_tax_period_records_posture') return { group, revision, ids, unsaved: ids.length }
+        throw value
+      }
       if (at.left()) return null
       for (const [name, count] of Object.entries(plan.counts)) if (name !== 'same' && name !== 'undecided') unsaved += count
       // Uložené shodně, jen je dnes pravidla odmítají.

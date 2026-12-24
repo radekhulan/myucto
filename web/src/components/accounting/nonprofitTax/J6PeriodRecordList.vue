@@ -20,7 +20,9 @@ import { periodErrorMessage, periodPosture, periodRowLabel } from './j6PeriodRec
 const props = defineProps<{ supplierId: number; periodId: number; draftId: number | null; kinds: DimensionValue[]; editable: boolean; reloadToken: number
   /** Hláška pro případ, že uživatel odejde dřív, než zrušení skončí. */
   leaveReport?: () => (message: string) => void }>()
-const emit = defineEmits<{ failed: [error: unknown]; started: []; writing: [value: boolean] }>()
+const emit = defineEmits<{ failed: [error: unknown]; started: []; writing: [value: boolean]
+  /** Zrušeno: náhled otevřený v panelu už neodpovídá období. */
+  changed: [] }>()
 const { t, te, locale } = useI18n()
 const toast = useToast()
 const MAX_CANCEL = 500
@@ -152,6 +154,7 @@ async function confirmCancel() {
     if (gone) return
     toast.success(t('nonprofitTaxPeriodRecords.list.cancelled', { count: records.length }, records.length))
     cancelling.value = null
+    emit('changed')
     await load()
   } catch (value) {
     if (gone) {

@@ -268,6 +268,32 @@ final class J6PeriodRecordsHttpTest extends TestCase
             $this->sorted(array_map(static fn (array $detail): ?string => $detail['period_record'] ?? null, array_column($proposals, 'detail', 'record_kind'))));
     }
 
+    /** Stav u návrhu je dnešní, ne z doby obnovy; pro jiné postavení uložené neplatí, proto se u návrhu neuvede. */
+    public function testProposalStateIsReadTodayAndOnlyForTheSamePosture(): void
+    {
+        $line = $this->line('602', '100.00');
+        $draft = $this->alenaDraft([$line => $this->business()]);
+        $this->walk('save', $draft);
+        $states = fn (): array => array_map(static fn (array $row): ?string => $row['detail']['period_record'] ?? null,
+            $this->container->get(NonprofitTaxDraftRepository::class)->proposalPage($this->supplier, $draft['id']));
+        // Koncept bez neměnného snímku k porovnání: návrh vznikne i z platné uložené verze.
+        $this->pdo->prepare('UPDATE nonprofit_tax_drafts SET source_manifest_id=NULL WHERE id=?')->execute([$draft['id']]);
+        $draft = $this->restore($draft);
+        self::assertSame(['current'], $states());
+        $this->cancelLine($line);
+        self::assertSame(['superseded'], $states());
+
+        $second = $this->line('602', '200.00');
+        $this->actor = $this->borek;
+        $draft = $this->alenaDraft([$second => $this->business()]);
+        $this->walk('save', $draft);
+        $this->amount($second, '900.00');
+        $body = ['expected_revision' => $draft['revision_no'], 'profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']];
+        [, $preview] = $this->http('POST', $this->path($draft) . '/restore-preview', $body);
+        self::assertSame([200, 0], [$this->http('POST', $this->path($draft) . '/restore', $body + ['plan_hash' => $preview['plan_hash']])[0], $preview['counts']['period_kept']]);
+        self::assertSame([null], $states());
+    }
+
     /** T6: obnova bez návrhu přenosu jen u platné verze; starší verze návrh dostane, změna postavení původ smaže. */
     public function testRestoreKeepsProposalUnlessThePeriodHoldsTheDecision(): void
     {
@@ -277,6 +303,9 @@ final class J6PeriodRecordsHttpTest extends TestCase
         $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $lines[1], 'payload' => $this->business()]]);
         $this->cancelLine($lines[2]);
         foreach ($lines as $line) $this->amount($line, '900.00');
+        [, $preview] = $this->http('POST', $this->path($draft) . '/restore-preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame([3, 2, 1], [$preview['counts']['changed'], $preview['counts']['proposals'], $preview['counts']['period_kept']],
+            'Náhled řekne, kolik nepřevzatých záznamů návrh nemá a zůstává u období.');
         $draft = $this->restore($draft);
         $proposals = array_column($this->container->get(NonprofitTaxDraftRepository::class)->proposalPage($this->supplier, $draft['id']), 'record_key');
         self::assertSame($this->sorted(['line:' . $lines[1], 'line:' . $lines[2]]), $this->sorted($proposals),
@@ -355,6 +384,54 @@ final class J6PeriodRecordsHttpTest extends TestCase
         self::assertSame('cohort', $applied['items'][0]['error']['field']);
         self::assertSame('manual', $applied['activities'][0]['class']);
         self::assertSame([], $this->decisions($draft['id']));
+    }
+
+    /** Nahrazení ručních bere jen rozhodnutí řádků: vlastní doložení činnosti zůstává a uložené, které s ním neprojde, to řekne. */
+    public function testReplacingManualKeepsOwnActivityEvidence(): void
+    {
+        $line = $this->line('602', '100.00');
+        $saved = $this->patch($this->open(), 'activities', [$this->activity($this->kind, ['member' => 'Syntetický ceník'])]);
+        $saved = $this->patch($saved, 'decisions', [['source_id' => 'line:' . $line, 'payload' => $this->business() + ['cohort' => 'member']]]);
+        $this->walk('save', $saved);
+        $this->actor = $this->borek;
+        $own = $this->alenaDraft([$line => $this->business('Ruční')]);
+        $kept = $this->walk('apply', $own, replace: true);
+        self::assertSame([['saved_refused' => 1], 'cohort', 'manual', $own['revision_no']],
+            [$kept['counts'], $kept['items'][0]['error']['field'], $kept['activities'][0]['class'], $kept['revision']]);
+        self::assertSame('Ruční', $this->payload($own['id'], $line)['evidence']);
+
+        $own = $this->patch($own, 'activities', [['activity_kind_id' => (string) $this->kind,
+            'payload' => ['evidence' => 'Vlastní syntetický popis', 'cohorts' => ['member' => 'Vlastní syntetický ceník']]]]);
+        self::assertSame(['replace' => 1], $this->walk('apply', $own, replace: true)['counts']);
+        self::assertSame('member', $this->payload($own['id'], $line)['cohort']);
+        self::assertSame([null], array_values($this->origins($own['id'], 'activity')), 'Doložení činnosti zůstalo vlastní.');
+    }
+
+    /** Součty náhledu platí i pro zápis přes víc chunků, když se přepisuje činnost. */
+    public function testPlanMatchesTheWriteAcrossChunks(): void
+    {
+        $lines = [];
+        for ($i = 0; $i < 510; $i++) $lines[] = $this->line('602', '10.00');
+        $draft = $this->alenaDraft(array_fill_keys(array_slice($lines, 0, 5), $this->business()));
+        $this->walk('save', $draft);
+        $draft = $this->patch($draft, 'activities', [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Jiný syntetický popis']]]);
+        foreach (array_chunk(array_slice($lines, 5), 400) as $part) {
+            $draft = $this->patch($draft, 'decisions', array_map(fn (int $line): array => ['source_id' => 'line:' . $line, 'payload' => $this->business()], $part));
+        }
+        $planned = [];
+        $after = null;
+        $head = null;
+        do {
+            [$status, $step] = $this->http('POST', $this->path($draft) . '/period-records/save-plan', ['revision' => $draft['revision_no'], 'replace' => true]
+                + ($after === null ? [] : ['after' => $after, 'expected_head' => $head]));
+            self::assertSame(200, $status, json_encode($step));
+            foreach ($step['counts'] as $class => $count) $planned[$class] = ($planned[$class] ?? 0) + $count;
+            $head = $step['head'];
+            $after = $step['next'];
+        } while ($after !== null);
+        $written = $this->walk('save', $draft, replace: true)['counts'];
+        self::assertSame([510, 510], [array_sum($planned), array_sum($written)]);
+        self::assertSame($planned['same'], $written['same']);
     }
 
     /** T11: přerušené uložení i použití pokračuje; hotové kroky přeskočí. Dva chunky podkladu. */

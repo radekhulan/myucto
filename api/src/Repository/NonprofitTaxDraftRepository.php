@@ -93,11 +93,41 @@ final class NonprofitTaxDraftRepository
         $stmt = $this->db->pdo()->prepare("SELECT record_kind,record_key,candidate_key,reason,payload_json,detail_json,created_revision
             FROM nonprofit_tax_draft_carry_proposals WHERE supplier_id=? AND draft_id=?{$cursor} ORDER BY record_kind,record_key LIMIT {$limit}");
         $stmt->execute($params);
-        return array_map(static fn (array $row): array => ['record_kind' => $row['record_kind'], 'record_key' => $row['record_key'],
+        return $this->withPeriodRecordState($supplierId, array_map(static fn (array $row): array => ['record_kind' => $row['record_kind'], 'record_key' => $row['record_key'],
             'candidate_key' => $row['candidate_key'], 'reason' => $row['reason'],
             'payload' => json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR),
             'detail' => json_decode($row['detail_json'], true, flags: JSON_THROW_ON_ERROR),
-            'created_revision' => (int) $row['created_revision']], $stmt->fetchAll(PDO::FETCH_ASSOC));
+            'created_revision' => (int) $row['created_revision']], $stmt->fetchAll(PDO::FETCH_ASSOC)));
+    }
+
+    /**
+     * Dnešní stav rozhodnutí období, ze kterého návrh vznikl: `period_record` = `current` (platná verze), nebo `superseded`
+     * (mezitím novější nebo zrušená). Změní se i po obnově, proto se čte s návrhem a neukládá do něj.
+     *
+     * @param list<array<string,mixed>> $proposals
+     * @return list<array<string,mixed>>
+     */
+    private function withPeriodRecordState(int $supplierId, array $proposals): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map(static fn (array $row): ?int => $row['detail']['period_record_id'] ?? null, $proposals))));
+        $states = [];
+        if ($ids !== []) {
+            $stmt = $this->db->pdo()->prepare("SELECT r.id,r.record_kind,r.record_key,CASE WHEN r.state='active' AND NOT EXISTS(SELECT 1 FROM nonprofit_tax_period_records n
+                WHERE n.supplier_id=r.supplier_id AND n.period_id=r.period_id AND n.posture_key=r.posture_key AND n.record_kind=r.record_kind
+                AND n.record_key=r.record_key AND n.version_no>r.version_no) THEN 'current' ELSE 'superseded' END AS record_state
+                FROM nonprofit_tax_period_records r WHERE r.supplier_id=? AND r.id IN (" . implode(',', array_fill(0, count($ids), '?')) . ')');
+            $stmt->execute([$supplierId, ...$ids]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $states[(int) $row['id']] = $row;
+        }
+        foreach ($proposals as &$proposal) {
+            $state = $states[$proposal['detail']['period_record_id'] ?? 0] ?? null;
+            unset($proposal['detail']['period_record_id']);
+            if ($state !== null && $state['record_kind'] === $proposal['record_kind'] && $state['record_key'] === $proposal['record_key']) {
+                $proposal['detail']['period_record'] = $state['record_state'];
+            }
+        }
+        unset($proposal);
+        return $proposals;
     }
 
     /**

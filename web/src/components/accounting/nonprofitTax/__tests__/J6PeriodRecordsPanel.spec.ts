@@ -196,6 +196,44 @@ describe('J6PeriodRecordsPanel', () => {
     expect(mocks.plan.mock.calls.at(-1)!.slice(3)).toEqual(['apply', { source_ids: ['line:2'], revision: 4, replace: true }])
   })
 
+  it('a cancelled decision can be made again with its content', async () => {
+    const payload = { title: 'business', evidence: 'Syntetická faktura' }
+    mocks.plan.mockResolvedValue(step({ counts: { removed: 1 }, items: [{ source_id: 'line:1', class: 'removed', row, title: 'business', error: null,
+      saved: { id: 3, version_no: 2, state: 'cancelled', payload, row, author: 'Alena', created_at: '2026-12-24 10:00:00', note: 'Syntetický důvod' } }] }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    await wrapper.find(at('period-records-item-assess')).trigger('click')
+    expect(wrapper.emitted('assess')).toEqual([[{ source_id: 'line:1', payload, decided: true }]])
+  })
+
+  it('warns that changed activity evidence reaches beyond the chosen group', async () => {
+    mocks.plan.mockResolvedValue(step({ activities: [{ activity_kind_id: '5', class: 'update', saved: null }] }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(at('period-records-other-rows')).exists()).toBe(false)
+    await (wrapper.vm as unknown as { open: (mode: string, scope: object) => Promise<void> }).open('apply', { group: 'g' })
+    await flushPromises()
+    expect(wrapper.find(at('period-records-other-rows')).exists()).toBe(true)
+  })
+
+  it('cancelling from the list makes the open plan outdated', async () => {
+    mocks.plan.mockResolvedValue(step({ counts: { new: 1 } }))
+    mocks.list.mockResolvedValue({ head: 9, rows: [decision(1)], next: null })
+    mocks.cancel.mockResolvedValue({ head: 10 })
+    const wrapper = panel()
+    await wrapper.find(at('period-records-save')).trigger('click')
+    await wrapper.find(at('period-records-list-toggle')).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(at('period-records-run')).exists()).toBe(true)
+    await wrapper.find(at('period-record-cancel')).trigger('click')
+    await wrapper.find(at('period-record-note')).setValue('Syntetický důvod')
+    await wrapper.find(at('dialog-ok')).trigger('click')
+    await flushPromises()
+    expect([wrapper.find(at('period-records-run')).exists(), wrapper.find(at('period-records-refresh')).exists()]).toEqual([false, true])
+  })
+
   it('without a draft and in a closed period only the list stays', async () => {
     mocks.list.mockResolvedValue({ head: 9, rows: [decision(1)], next: null })
     for (const props of [{ draft: null }, { locked: true }]) {

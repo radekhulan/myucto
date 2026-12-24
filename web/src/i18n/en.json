@@ -48075,7 +48075,7 @@
     "restore": {
       "open": "Restore draft",
       "title": "Draft restore",
-      "help": "Restoring captures the current sources and position and keeps the decisions, activities and funding of the draft that still apply. Nothing is lost: whatever cannot be carried over is shown as a proposal you can apply or discard.",
+      "help": "Restoring captures the current sources and position and keeps the decisions, activities and funding of the draft that still apply. Nothing is lost: whatever cannot be carried over is shown as a proposal you can apply or discard. Changed and vanished rows with a valid decision saved for the period have no proposal; the decision stays saved for the period.",
       "preview": "Show restore preview",
       "apply": "Carry over and restore",
       "refresh": "Recalculate preview",
@@ -48132,12 +48132,12 @@
         "carried_result_changed": "The decision contains facts only and applies, but the rules of the new position give a different regime.",
         "review": "Facts (title, document) are carried over; position-dependent choices and conclusions wait as a proposal.",
         "invalid": "The new position does not allow the title or facts; the decision waits as a proposal.",
-        "changed": "The row changed in substance (amount, account, date, breakdown or origin); the original decision waits as a proposal.",
-        "vanished": "The row is no longer in the sources; the original decision can only be discarded.",
+        "changed": "The row changed in substance (amount, account, date, breakdown or origin); the original decision waits as a proposal or stays saved for the period.",
+        "vanished": "The row is no longer in the sources; the original decision can only be discarded, or stays saved for the period.",
         "unverified": "The draft has no immutable source snapshot to compare with; all decisions wait as proposals.",
         "new": "The row was added to the sources; add its decision in the draft.",
         "activity_carried": "The activity type occurs in the sources.",
-        "activity_vanished": "The activity type is no longer in the sources; its evidence waits as a proposal.",
+        "activity_vanished": "The activity type is no longer in the sources; its evidence waits as a proposal or stays saved for the period.",
         "pool_carried": "All period members of the pool are carried over unchanged.",
         "pool_review": "A member changed or the position changes; the whole pool waits as a proposal.",
         "link_carried": "The revenue, the cost and the cost pool are carried over.",
@@ -48532,7 +48532,9 @@
     "groupRevisionChanged": "The draft has changed in the meantime."
   },
   "nonprofitTaxPeriodRecords": {
-    "outdated": "The draft has changed since the preview. You can keep resolving the lines; refresh the preview before writing.",
+    "restoreKept": "Records that are not carried over into the draft but stay saved for the period: {count}. Apply saved lists the changed lines for confirmation; missing lines are under Show saved.",
+    "restoreConfirm": "Restore the draft as previewed? No carry-over proposals will be created.",
+    "outdated": "The draft or the saved decisions have changed since the preview. You can keep resolving the lines; refresh the preview before writing.",
     "refresh": "Refresh preview",
     "groupOpen": "Close the open group panel first.",
     "proposalSuperseded": "A newer version is saved for the period, or the saved version was cancelled. Compare the proposal with the saved one before applying it.",
@@ -48604,16 +48606,18 @@
       }
     },
     "apply": {
+      "otherRows": "The activity evidence also applies to lines outside this selection. Your manual decisions based on it are checked by the calculation preview.",
       "action": "Apply saved",
       "planTitle": "What will be added to the draft",
       "resultTitle": "Added to the draft",
       "stoppedTitle": "Applying did not finish",
       "run": "Apply",
-      "replace": "Replace manual decisions with the saved ones where the line has not changed since saving.",
+      "replace": "Replace manual decisions with the saved ones where the line has not changed since saving. Your activity evidence is kept.",
       "nothing": "The draft already contains the saved decisions, or none usable are saved for the period.",
       "done": "Done, no saved decision was added to the draft. | {count} saved decision added to the draft. | {count} saved decisions added to the draft.",
       "invalidated": "{kind}: {count} adopted decision in the draft is invalid because of the activity evidence. | {kind}: {count} adopted decisions in the draft are invalid because of the activity evidence.",
       "classes": {
+        "saved_refused": "Saved decision cannot be used, manual kept: {count} line | Saved decision cannot be used, manual kept: {count} lines",
         "write": "Add: {count} line | Add: {count} lines",
         "update": "Update to a newer version: {count} line | Update to a newer version: {count} lines",
         "replace": "Replace manual decision: {count} line | Replace manual decision: {count} lines",
@@ -48628,6 +48632,7 @@
         "undecided": "Undecided, nothing saved: {count} line | Undecided, nothing saved: {count} lines"
       },
       "reasons": {
+        "saved_refused": "The saved decision fails the calculation rules, so your manual one is kept. If the activity evidence is the reason, change it on the Activities tab.",
         "update": "A newer version is saved for the period.",
         "replace": "The manual decision will be replaced by the saved one.",
         "removed": "The saved decision was cancelled and will be removed from the draft.",

@@ -538,6 +538,28 @@ describe('J6 workspace progress', () => {
     expect(w.find('[role=alert]').exists()).toBe(false)
   })
 
+  it('opens the editor prefilled with the saved decision and counts the line as newly decided', async () => {
+    const w = render()
+    await groupsMode(w)
+    const payload = { title: 'business', evidence: 'Syntetická faktura' }
+    for (const decided of [false, true]) {
+      w.getComponent({ name: 'J6PeriodRecordsPanel' }).vm.$emit('assess', { source_id: 'line:1', payload, decided })
+      await flushPromises()
+      expect(w.getComponent({ name: 'J6DecisionEditor' }).props('target')).toMatchObject({ source_id: 'line:1', payload, prefilled: !decided })
+    }
+  })
+
+  it('locks the saved records in a closed period', async () => {
+    const w = render()
+    await groupsMode(w)
+    expect(w.getComponent({ name: 'J6PeriodRecordsPanel' }).props('locked')).toBe(false)
+    const allowed = { allowed: true, code: null, message: null }
+    api.currentDraft.mockResolvedValue({ draft, capabilities: { ...capabilities, actions: { group: { allowed: false, code: 'nonprofit_tax_period_locked', message: 'x' }, open: allowed } }, legal_profile: legal, decision_schema: {} })
+    const closed = render()
+    await flushPromises()
+    expect(closed.getComponent({ name: 'J6PeriodRecordsPanel' }).props('locked')).toBe(true)
+  })
+
   it('says why saving and applying is off while a group panel is open', async () => {
     const w = render()
     const groups = await groupsMode(w)

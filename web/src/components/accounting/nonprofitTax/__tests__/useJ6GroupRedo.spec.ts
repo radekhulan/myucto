@@ -28,6 +28,14 @@ describe('useJ6GroupRedo', () => {
     expect(mocks.sourceGroupRows.mock.calls.map(call => call.slice(3))).toEqual([['g', false, null], ['g', false, 'x']])
   })
 
+  it('a manual draft without a documented identity has nothing saved, other errors stop', async () => {
+    mocks.sourceGroupRows.mockResolvedValue({ revision: 4, after: null, rows: [{ source_id: 'line:1', decision_hash: 'a', exception: null }] })
+    const refused = (code: string) => ({ response: { data: { error: { code, message: 'Syntetická chyba' } } } })
+    mocks.plan.mockRejectedValueOnce(refused('nonprofit_tax_period_records_posture')).mockRejectedValueOnce(refused('nonprofit_tax_period_locked'))
+    expect(await host().prepare('g', 4)).toEqual({ group: 'g', revision: 4, ids: ['line:1'], unsaved: 1 })
+    await expect(host().prepare('g', 4)).rejects.toEqual(refused('nonprofit_tax_period_locked'))
+  })
+
   it('refuses a draft changed meanwhile', async () => {
     mocks.sourceGroupRows.mockResolvedValue({ revision: 5, after: null, rows: [] })
     await expect(host().prepare('g', 4)).rejects.toThrow('groupRevisionChanged')
