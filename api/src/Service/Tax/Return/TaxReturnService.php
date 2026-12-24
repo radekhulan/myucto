@@ -2353,9 +2353,9 @@ final class TaxReturnService
         return ['value' => $resolved['value'], 'source' => $resolved['source'], 'warning' => $resolved['warning']];
     }
 
-    /** @param bool $keepNegativeLines důkaz v podobě starších záznamů se záporným řádkem (jen pro porovnání podkladů s takovým záznamem)
+    /** @param list<int> $keepNegativeLines důkaz v podobě starších záznamů se záporným řádkem (jen pro porovnání podkladů s takovým záznamem)
      *  @param bool $lockConstants se zámkem konstant musí být otevřená transakce */
-    public function currentNonprofitProof(int $supplierId,int $year,array $inputs,bool $keepNegativeLines=false,bool $lockConstants=true):array
+    public function currentNonprofitProof(int $supplierId,int $year,array $inputs,array $keepNegativeLines=[],bool $lockConstants=true):array
     {
         $record=$this->compute($supplierId,$year,'po',$inputs,keepNegativeLines:$keepNegativeLines,lockConstants:$lockConstants)['podklady']['nonprofit_calculation']??null;if(!is_array($record))throw new TaxReturnException('nonprofit_dppo_stored_proof_invalid','Aktuální důkaz DPPO 504 nelze sestavit.',409);return$record;
     }
@@ -2407,7 +2407,7 @@ final class TaxReturnService
      *        Odečet ztráty zamyká konstanty navíc sám ({@see TaxLossService::allocationPlan()}), i u vyhlášky 500 a DPFO.
      * @return array{result:array<string,mixed>,podklady:array<string,mixed>,warnings:list<string>}
      */
-    private function compute(int $supplierId, int $year, string $type, array $inputs, string $variant = 'radne', ?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $problems = null, bool $keepNegativeLines = false, bool $lockConstants = false): array
+    private function compute(int $supplierId, int $year, string $type, array $inputs, string $variant = 'radne', ?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $problems = null, array $keepNegativeLines = [], bool $lockConstants = false): array
     {
         $this->assertAccountingDecree($supplierId, $year, $type);
         try {

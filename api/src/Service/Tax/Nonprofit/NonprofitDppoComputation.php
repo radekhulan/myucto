@@ -18,7 +18,7 @@ final class NonprofitDppoComputation
         $profile=NonprofitDppoLegalRules::profile($context['legal_profile']['profile']);
         if(($context['assessment']['result']['profile']??null)!==$profile['kind'])self::invalid();
         $stored=$context['bridge']??[];if(!is_array($stored))self::invalid();
-        $bridge=(new NonprofitDppoClassificationBridge())->build($context['assessment']['result'],$elections['documented_lines']??[],NonprofitDppoClassificationBridge::keepsNegativeLines($stored));
+        $bridge=(new NonprofitDppoClassificationBridge())->build($context['assessment']['result'],$elections['documented_lines']??[],NonprofitDppoClassificationBridge::negativeLines($stored));
         if(NonprofitTaxRules::hash($bridge)!==NonprofitTaxRules::hash($stored))self::invalid();
         $lines=$bridge['line_cents']+[20=>0,30=>0,50=>0,62=>0,111=>0,112=>0,140=>0,150=>0,160=>0,162=>0];
         foreach($context['adjustments']??[]as$adjustment){

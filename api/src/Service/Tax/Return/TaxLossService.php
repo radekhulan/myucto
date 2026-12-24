@@ -611,15 +611,17 @@ final class TaxLossService
             if ($source['status'] !== 'final') $this->unsupportedPeriod();
             $snapshot = json_decode((string) ($source['computed'] ?? ''), true);
             $period = $snapshot['podklady']['period'] ?? null;
-            if (!is_array($period) || !self::wholeYearPeriod($period, $origin)) $this->unsupportedPeriod();
+            if (!is_array($period) || !(self::wholeYearPeriod($period, $origin) || self::firstShortPeriod($period, $origin, $periods))) $this->unsupportedPeriod();
         }
         // Zdaňovací období před prvním účetním obdobím v MyÚčtu (účetnictví se vedlo jinde)
         // evidence nezná; počet období mezi vznikem a uplatněním dokládá ručně zaevidovaná nebo
-        // převzatá ztráta. Mezery a zkrácená období UVNITŘ vedení účetnictví v MyÚčtu dál blokují.
+        // převzatá ztráta. Mezery a zkrácená období UVNITŘ vedení účetnictví v MyÚčtu dál blokují; zkrácený první rok
+        // firmy je jedno zdaňovací období téhož roku, řetěz jím proto smí začínat.
         $first = $periods === [] ? null : min(array_map(static fn (array $p): int => (int) $p['fiscal_year'], $periods));
         for ($item = min($origin, $year); $item <= max($origin, $year); ++$item) {
             $labelled = array_values(array_filter($periods, static fn (array $p): bool => (int) $p['fiscal_year'] === $item));
             if (count($labelled) === 1 && self::wholeYearPeriod($labelled[0], $item)) continue;
+            if (count($labelled) === 1 && $item === min($origin, $year) && self::firstShortPeriod($labelled[0], $item, $periods)) continue;
             $matches = array_values(array_filter($periods, static fn (array $p): bool => (int) $p['fiscal_year'] === $item || ($p['starts_on'] <= sprintf('%04d-12-31', $item) && $p['ends_on'] >= sprintf('%04d-01-01', $item))));
             if ($matches === [] && ($item === $origin || ($first !== null && $item < $first))) continue;
             $this->unsupportedPeriod();
@@ -637,6 +639,18 @@ final class TaxLossService
         $start = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) ($period['starts_on'] ?? ''));
         if ($start === false || (int) $start->format('Y') !== $year || $start->format('d') !== '01') return false;
         return ($period['ends_on'] ?? null) === $start->modify('+1 year -1 day')->format('Y-m-d');
+    }
+
+    /**
+     * Zkrácené první účetní období firmy, které začíná v roce `$year` a končí 31. 12. téhož roku.
+     *
+     * @param array<string,mixed> $period
+     * @param list<array<string,mixed>> $periods účetní období firmy seřazená od nejstaršího
+     */
+    private static function firstShortPeriod(array $period, int $year, array $periods): bool
+    {
+        $start = (string) ($period['starts_on'] ?? '');
+        return $start > sprintf('%04d-01-01', $year) && ($period['ends_on'] ?? null) === sprintf('%04d-12-31', $year) && $start === ($periods[0]['starts_on'] ?? null);
     }
 
     private function importedOwner(array $owner, int $year): bool

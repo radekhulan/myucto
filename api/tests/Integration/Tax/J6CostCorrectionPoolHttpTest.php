@@ -184,6 +184,20 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         self::assertStringContainsString('ve více činnostech', $outcome[1]['error']['message']);
     }
 
+    /** Na fakturu s více činnostmi se nečerpá: její dobropis nesmí zablokovat financování jiného nákladu. */
+    public function testUnfundedInvoiceAcrossActivitiesDoesNotBlockForeignCost(): void
+    {
+        $second = $this->activityKind('ACT2');
+        $invoice = $this->purchase();
+        [$cost, $otherCost] = $this->postLines([['518', '100.00'], ['518', '50.00', ['kind' => $second]]], source: $invoice);
+        [$credit, $otherCredit] = $this->postLines([['518', '-30.00'], ['518', '-10.00', ['kind' => $second]]], source: $this->purchase($invoice));
+        $foreign = $this->post('518', '100.00');
+        $pools = [[$cost, $credit], [$otherCost, $otherCredit]];
+
+        $this->assertOutcome(self::NOT_POOLED, $this->confirm([$foreign => 5000, $otherCost => 1000], $pools, [$second]));
+        $this->assertOutcome(null, $this->confirm([$foreign => 5000], $pools, [$second]));
+    }
+
     /** Storno s jiným členěním se v J6 s originálem nevyruší: projde s originálem ve fondu a na originál nejde čerpat. */
     public function testReversalInPoolWithOriginal(): void
     {

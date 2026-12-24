@@ -149,6 +149,30 @@ final class NonprofitDppoNegativeExclusionHttpTest extends TestCase
         self::assertEquals([19, 100], [$values[62], $values[101]]);
     }
 
+    /** Letošní dobropis k nákladu, který byl loni neuznaný: záporný ř. 40 podat nelze, částka jde na ř. 162 s přílohou. */
+    public function testNegativeNonDeductibleCostIsFiledOnLine162(): void
+    {
+        $this->profile('narrow_vpp');
+        $this->invoke('post', '602', '1000.00');
+        $this->flip($this->invoke('post', '518', '19.00'));
+        $this->confirm('narrow_vpp');
+        $this->acceptAndDescribe();
+        $service = $this->property('container')->get(TaxReturnService::class);
+        $draft = $service->getReturn($this->supplier, 2026, 'po', $this->actor);
+        $values = array_column($draft['computed']['lines'], 'value', 'line');
+        self::assertEquals([1019, 0, 19, 19, 1000], [$values[10], $values[40], $values[162], $values[170], $values[200]]);
+        $service->finalize($this->supplier, 2026, 'po', $draft['return']['row_version'], $this->actor,
+            expectedNonprofitFilingProofHash: $draft['nonprofit_filing_proof_hash']);
+        $xml = $service->buildXml($this->supplier, 2026, 'po')['xml'];
+        self::assertSame('passed', (new XmlSchemaValidator())->validate($xml, 'dppdp9')['status']);
+        self::assertStringContainsString('kc_ii182_162="19"', $xml);
+        self::assertStringContainsString('t_prilohy="' . NonprofitDppoClassificationBridge::NEGATIVE_COST_TEXT . ' (19 Kč)"', $xml);
+        self::assertStringNotContainsString('kc_dpp_a12', $xml);
+        self::assertStringNotContainsString('="-19"', $xml);
+        self::assertArrayHasKey('filing_proof_hash', (new NonprofitDppoFilingGate($this->property('db')))->submission($this->supplier,
+            ['form_code' => 'dppdp9', 'period_year' => 2026, 'xml_content' => $xml], true));
+    }
+
     /**
      * Přiznání finalizované před přesunem na ř. 62 se ověřuje novým sestavením mostu: musí zůstat čitelné, se stejným
      * XML i částkami. K podání se už nepustí; po znovuotevření a nové finalizaci ano.
@@ -202,7 +226,7 @@ final class NonprofitDppoNegativeExclusionHttpTest extends TestCase
         ['snapshot_id' => $snapshotId, 'record' => $record] = $this->finalizeAsStoredBefore();
         $stored = (new TaxReturnRepository($this->property('db')))->snapshot($this->supplier, $snapshotId)['snapshot_json']['podklady']['nonprofit_calculation'];
         $service = $this->property('container')->get(TaxReturnService::class);
-        $kept = $service->currentNonprofitProof($this->supplier, 2026, $record['inputs'], true);
+        $kept = $service->currentNonprofitProof($this->supplier, 2026, $record['inputs'], NonprofitDppoClassificationBridge::MOVED_LINES);
         $moved = $service->currentNonprofitProof($this->supplier, 2026, $record['inputs']);
         foreach (['v3', 'v2', 'legacy'] as $version) {
             $expected = NonprofitDppoStoredProof::comparisonHash($stored, $version);
@@ -343,7 +367,7 @@ final class NonprofitDppoNegativeExclusionHttpTest extends TestCase
         $this->revenue('-0.40', self::INTEREST, '2026-08-01');
         $this->confirm('narrow_vpp');
         $service = $this->property('container')->get(TaxReturnService::class);
-        $kept = $service->currentNonprofitProof($this->supplier, 2026, [], true);
+        $kept = $service->currentNonprofitProof($this->supplier, 2026, [], NonprofitDppoClassificationBridge::MOVED_LINES);
         $moved = $service->currentNonprofitProof($this->supplier, 2026, []);
         self::assertSame([-1.0, 0.0], array_map(static fn (array $record): float => array_column((new DppoReturnCalculator())
             ->compute($record['data'], $record['inputs'], $record['constants'])['lines'], 'value', 'line')[200], [$kept, $moved]));
@@ -563,7 +587,7 @@ final class NonprofitDppoNegativeExclusionHttpTest extends TestCase
                 ->execute([$reduction, $this->supplier, $snapshotId]);
         }
         $data = $record['data'];
-        $data['nonprofit']['bridge'] = (new NonprofitDppoClassificationBridge())->build($data['nonprofit']['assessment']['result'], [], true);
+        $data['nonprofit']['bridge'] = (new NonprofitDppoClassificationBridge())->build($data['nonprofit']['assessment']['result'], [], NonprofitDppoClassificationBridge::MOVED_LINES);
         $data['nonprofit'] = NonprofitDppoComputation::seal($data['nonprofit']);
         $data['source_manifest']['nonprofit_proof_hash'] = $data['nonprofit']['proof_hash'];
         $record = NonprofitDppoStoredProof::capture($data, $record['inputs'], $record['constants'], $record['entity_proof']);
@@ -616,6 +640,11 @@ final class NonprofitDppoNegativeExclusionHttpTest extends TestCase
     {
         $line = $this->invoke('post', '602', ltrim($amount, '-'), $date);
         $this->negative['line:' . $line] = $kind;
+        $this->flip($line);
+    }
+
+    private function flip(int|string $line): void
+    {
         $pdo = $this->property('db')->pdo();
         $entry = (int) $pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id=' . (int) $line)->fetchColumn();
         $pdo->prepare('UPDATE journal_entries SET posted_at=NULL WHERE id=?')->execute([$entry]);
@@ -634,7 +663,7 @@ final class NonprofitDppoNegativeExclusionHttpTest extends TestCase
             $rowFacts = ($rowFacts['withholding_cents'] ?? null) === 0 ? ['gross_interest_cents' => $row['amount_cents']] + $rowFacts : $rowFacts;
             $assessment['decisions'][$row['id']] = array_key_exists($row['id'], $this->negative)
                 ? ['title' => $rowTitle, 'evidence' => 'Synthetic title', 'facts' => $rowFacts]
-                : ['title' => 'rent', 'evidence' => 'Synthetic title', 'legal_basis' => 'zdp_24_1', 'deductible_cents' => 0];
+                : ['title' => $row['kind'] === 'expense' ? 'cost' : 'rent', 'evidence' => 'Synthetic title', 'legal_basis' => 'zdp_24_1', 'deductible_cents' => 0];
         }
         $j6->confirm($this->supplier, $this->period, $assessment, $snapshot['input_hash'], 'Synthetic review', 'j6', $this->actor);
     }

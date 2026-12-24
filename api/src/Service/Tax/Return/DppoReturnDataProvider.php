@@ -94,7 +94,7 @@ final class DppoReturnDataProvider
      *   warnings: list<string>
      * }
      */
-    public function gather(int $supplierId, int $year, array $inputs = [], ?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $problems = null, bool $keepNegativeLines = false): array
+    public function gather(int $supplierId, int $year, array $inputs = [], ?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $problems = null, array $keepNegativeLines = []): array
     {
         $decree = (new AccountingDecreeService($this->db))->assertDppoSupported($supplierId, $year);
         $warnings = [];

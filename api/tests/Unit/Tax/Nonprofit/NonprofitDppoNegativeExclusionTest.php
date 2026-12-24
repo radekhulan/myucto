@@ -100,7 +100,7 @@ final class NonprofitDppoNegativeExclusionTest extends TestCase
     public function testMovedLineMayChangeTaxByRounding(): void
     {
         $rows = [[0, 100000000], [101, -140], [120, -140]];
-        self::assertSame([209790.0, 210000.0], [(float) $this->compute($rows, true)['tax'], (float) $this->compute($rows)['tax']]);
+        self::assertSame([209790.0, 210000.0], [(float) $this->compute($rows, NonprofitDppoClassificationBridge::MOVED_LINES)['tax'], (float) $this->compute($rows)['tax']]);
         self::assertStringContainsString('Vyjde-li daň i ztráta stejně', DppoReturnCalculator::NEGATIVE_LINE_STORED);
         self::assertStringContainsString('Vyjdou-li jinak', DppoReturnCalculator::NEGATIVE_LINE_STORED);
     }
@@ -109,8 +109,8 @@ final class NonprofitDppoNegativeExclusionTest extends TestCase
     public function testMovedLinesMayDifferByMoreThanOneCrown(): void
     {
         $rows = [[0, 100000], [101, -40], [109, -40], [110, -40], [120, -40]];
-        $line200 = fn (bool $keep): float => (float) array_column($this->compute($rows, $keep)['lines'], 'value', 'line')[200];
-        self::assertSame([998.0, 1000.0], [$line200(true), $line200(false)]);
+        $line200 = fn (array $keep): float => (float) array_column($this->compute($rows, $keep)['lines'], 'value', 'line')[200];
+        self::assertSame([998.0, 1000.0], [$line200(NonprofitDppoClassificationBridge::MOVED_LINES), $line200([])]);
     }
 
     /** Má-li částka haléře, příloha ukáže přesné složky (0,40 + 0,40 + 19,00 = 19,80 → ř. 62 = 20). */
@@ -141,9 +141,9 @@ final class NonprofitDppoNegativeExclusionTest extends TestCase
     public function testOnlyReportedNegativeAmountBlocksFiling(): void
     {
         foreach ([[-40, false], [-50, true], [-1900, true]] as [$amount, $reported]) {
-            $bridge = $this->data([[120, $amount]], true)['nonprofit']['bridge'];
-            self::assertTrue(NonprofitDppoClassificationBridge::keepsNegativeLines($bridge));
-            self::assertSame($reported, NonprofitDppoClassificationBridge::reportsNegativeLine($bridge), (string) $amount);
+            $bridge = $this->data([[120, $amount]], NonprofitDppoClassificationBridge::MOVED_LINES)['nonprofit']['bridge'];
+            self::assertSame([120], NonprofitDppoClassificationBridge::negativeLines($bridge));
+            self::assertSame($reported, NonprofitDppoClassificationBridge::reportsNegativeLine(['bridge' => $bridge]), (string) $amount);
         }
     }
 
@@ -159,7 +159,7 @@ final class NonprofitDppoNegativeExclusionTest extends TestCase
     /** Podoba uložených přiznání se nesmí změnit: otisky jsou z kódu, který částku na ř. 62 ještě nepřesouval. */
     public function testStoredFormWithNegativeLineKeepsItsHash(): void
     {
-        $hash = fn (array $rows): string => NonprofitTaxRules::hash($this->data($rows, true)['nonprofit']['bridge']);
+        $hash = fn (array $rows): string => NonprofitTaxRules::hash($this->data($rows, NonprofitDppoClassificationBridge::MOVED_LINES)['nonprofit']['bridge']);
         self::assertSame('e10b9587481482aa7824113a983b848e547839c43b9860abb4ed1d87e64674ec', $hash([[120, -1900]]));
         self::assertSame('37518c414d52e4f66918264bd8423335e2fb93e3a4e47672b1e2eaa83a365a06', $hash([[109, -40, true], [109, -40], [101, 200]]));
     }
@@ -167,17 +167,61 @@ final class NonprofitDppoNegativeExclusionTest extends TestCase
     /** Přiznání finalizované se záporným řádkem zůstane čitelné a beze změny; nové sestavení už řádek přesune. */
     public function testStoredReturnWithNegativeLineStaysReadable(): void
     {
-        $values = array_column($this->compute([[120, -1900]], true)['lines'], 'value', 'line');
+        $values = array_column($this->compute([[120, -1900]], NonprofitDppoClassificationBridge::MOVED_LINES)['lines'], 'value', 'line');
         self::assertSame([-19.0, 0.0, 0.0], [$values[120], $values[62], $values[200]]);
     }
 
     public function testStoredBridgeWithForgedNegativeLineIsRefused(): void
     {
-        $data = $this->data([[120, -1900]], true);
+        $data = $this->data([[120, -1900]], NonprofitDppoClassificationBridge::MOVED_LINES);
         $data['nonprofit']['bridge']['line_cents'][120] = -2000;
         $data['nonprofit'] = NonprofitDppoComputation::seal($data['nonprofit']);
         $this->expectException(TaxReturnException::class);
         (new DppoReturnCalculator())->compute($data, [], TaxConstants::forYear(2026));
+    }
+
+    /** Letošní dobropis k nákladu, který byl loni neuznaný: ř. 40 nesmí být záporný, základ sníží ř. 162 s přílohou. */
+    public function testNegativeNonDeductibleCostMovesToLine162(): void
+    {
+        $rows = [[0, 100000], [40, -1900]];
+        $bridge = $this->bridge($rows);
+        self::assertSame([0, 1900], [$bridge['line_cents'][40], $bridge['line_cents'][162]]);
+        $computed = $this->compute($rows);
+        $values = array_column($computed['lines'], 'value', 'line');
+        self::assertSame([1019.0, 0.0, 0.0, 19.0, 19.0, 1000.0], [$values[10], $values[40], $values[70], $values[162], $values[170], $values[200]]);
+        self::assertSame('daňové posouzení neziskovky', array_column($computed['lines'], 'source', 'line')[162]);
+        self::assertSame([['line' => 162, 'text' => NonprofitDppoClassificationBridge::NEGATIVE_COST_TEXT, 'amount' => 19.0]], $computed['manual_items_line_appendix']);
+        self::assertSame([], $computed['table_a'] ?? []);
+
+        $netted = $this->bridge([[0, 100000], [40, -1900], [40, 5000]]);
+        self::assertSame(3100, $netted['line_cents'][40]);
+        self::assertArrayNotHasKey(162, $netted['line_cents']);
+        self::assertArrayNotHasKey('appendix_items', $netted);
+    }
+
+    /** Přiznání finalizované se záporným ř. 40 zůstane čitelné, i když jiné záporné řádky už měl most přesunuté. */
+    public function testStoredReturnWithNegativeCostLineStaysReadable(): void
+    {
+        $rows = [[0, 100000], [40, -1900], [120, -500]];
+        foreach ([[[40], [-19.0, 0.0, 5.0, 0.0]], [NonprofitDppoClassificationBridge::MOVED_LINES, [-19.0, -5.0, 0.0, 0.0]]] as [$keep, $expected]) {
+            $data = $this->data($rows, $keep);
+            self::assertTrue(NonprofitDppoClassificationBridge::reportsNegativeLine($data['nonprofit']));
+            $values = array_column((new DppoReturnCalculator())->compute($data, [], TaxConstants::forYear(2026))['lines'], 'value', 'line');
+            self::assertSame([...$expected, 1000.0], [$values[40], $values[120] ?? 0.0, $values[62], $values[162], $values[200]]);
+        }
+        $data['nonprofit']['bridge']['line_cents'][40] = -2000;
+        $data['nonprofit'] = NonprofitDppoComputation::seal($data['nonprofit']);
+        $this->expectException(TaxReturnException::class);
+        (new DppoReturnCalculator())->compute($data, [], TaxConstants::forYear(2026));
+    }
+
+    /** Průkazná úprava téhož řádku může zápornou částku mostu převýšit: v přiznání pak řádek 40 záporný není. */
+    public function testDocumentedAdjustmentMayOutweighNegativeCostLine(): void
+    {
+        $context = $this->data([[0, 100000], [40, -1900]], [40])['nonprofit'];
+        self::assertTrue(NonprofitDppoClassificationBridge::reportsNegativeLine($context));
+        $context['adjustments'] = [['line' => 40, 'amount_cents' => 10000]];
+        self::assertFalse(NonprofitDppoClassificationBridge::reportsNegativeLine($context));
     }
 
     #[DataProvider('refusedLines')]
@@ -203,11 +247,19 @@ final class NonprofitDppoNegativeExclusionTest extends TestCase
         $out = [];
         $sum = 0;
         $taxable = 0;
+        $addbacks = 0;
         foreach ($rows as $index => $row) {
             [$line, $amount] = $row;
             if ($line === 30) {
                 $out[] = ['id' => 'receipt:' . ($index + 1), 'kind' => 'receipt', 'amount_cents' => $amount, 'adjustment_cents' => 0,
                     'classification' => ['regime' => 'subject', 'method' => 'unbooked_addition', 'legal_basis' => 'zdp_23_3a_14']];
+                continue;
+            }
+            if ($line === 40) {
+                $out[] = ['id' => 'line:' . ($index + 1), 'kind' => 'expense', 'amount_cents' => $amount, 'deductible_cents' => 0, 'adjustment_cents' => $amount,
+                    'classification' => ['regime' => 'subject', 'method' => 'return', 'legal_basis' => 'zdp_25_1i']];
+                $sum -= $amount;
+                $addbacks += $amount;
                 continue;
             }
             if ($line === 0) {
@@ -224,7 +276,7 @@ final class NonprofitDppoNegativeExclusionTest extends TestCase
             $sum += $amount;
         }
         return ['profile' => 'narrow_vpp', 'ruleset' => NonprofitTaxRules::VERSION, 'scope' => 'classification_bridge_before_general_adjustments',
-            'rows' => $out, 'accounting_result_cents' => $sum, 'excluded_revenue_cents' => $sum - $taxable, 'cost_addbacks_cents' => 0,
+            'rows' => $out, 'accounting_result_cents' => $sum, 'excluded_revenue_cents' => $sum + $addbacks - $taxable, 'cost_addbacks_cents' => $addbacks,
             'assessed_result_cents' => $taxable, 'external_adjustments' => []];
     }
 
@@ -233,8 +285,8 @@ final class NonprofitDppoNegativeExclusionTest extends TestCase
         return (new NonprofitDppoClassificationBridge())->build($this->j6Result($rows));
     }
 
-    /** @param bool $stored most v podobě uložené před přesunem na ř. 62 */
-    private function data(array $rows, bool $stored = false): array
+    /** @param list<int> $stored řádky, které most v uložené podobě ještě nepřesouval */
+    private function data(array $rows, array $stored = []): array
     {
         $result = $this->j6Result($rows);
         $bridge = (new NonprofitDppoClassificationBridge())->build($result, [], $stored);
@@ -249,7 +301,7 @@ final class NonprofitDppoNegativeExclusionTest extends TestCase
                 'elections_hash' => NonprofitTaxRules::hash([]), 'adjustments' => [], 'unused_reduction_addback_kc' => 0])];
     }
 
-    private function compute(array $rows, bool $stored = false): array
+    private function compute(array $rows, array $stored = []): array
     {
         return (new DppoReturnCalculator())->compute($this->data($rows, $stored), [], TaxConstants::forYear(2026));
     }

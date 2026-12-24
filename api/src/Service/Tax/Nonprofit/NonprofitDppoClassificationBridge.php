@@ -29,6 +29,12 @@ final class NonprofitDppoClassificationBridge
     /** Text zbytku záporného řádku, jehož část už na ř. 62 přešla jako storno zúčtování fondu (není to úhrn řádku). */
     public const NEGATIVE_REST_TEXT = 'Ostatní záporné vyloučené příjmy z ř. ';
 
+    /** Řádky, jejichž záporný úhrn most přesouvá: vyloučené příjmy na ř. 62, neuznané náklady na ř. 162. */
+    public const MOVED_LINES = [40, 100, 101, 109, 110, 120];
+
+    /** Text zvláštní přílohy k ř. 162, na který přechází záporný úhrn neuznaných nákladů z ř. 40 (nejvýš 48 znaků, viz výše). */
+    public const NEGATIVE_COST_TEXT = 'Oprava dříve neuznaných nákladů z ř. 40';
+
     /** Text zvláštní přílohy k řádkům darů přes fond (nejvýš 48 znaků, viz výše). */
     public const APPENDIX_TEXTS = [
         30 => 'Neosvobozený dar přijatý na fond (§ 23/3/a/14)',
@@ -61,24 +67,33 @@ final class NonprofitDppoClassificationBridge
     }
 
     /**
-     * Most uložený dřív, než se záporný řádek přesouval na ř. 62. Finalizovaná přiznání se při čtení ověřují novým
-     * sestavením mostu: takový záznam se sestaví původním způsobem, jinak by přestal být čitelný.
+     * Řádky, které má uložený most záporné, protože vznikl dřív, než se přesouvaly na ř. 62 nebo 162. Finalizovaná
+     * přiznání se při čtení ověřují novým sestavením mostu: takový záznam se sestaví původním způsobem, jinak by
+     * přestal být čitelný.
+     *
+     * @return list<int>
      */
-    public static function keepsNegativeLines(array $bridge):bool
+    public static function negativeLines(array $bridge):array
     {
-        foreach(array_keys(self::NEGATIVE_TEXTS) as $line)if(($bridge['line_cents'][$line]??0)<0)return true;
+        return array_values(array_filter(self::MOVED_LINES,static fn(int $line):bool=>($bridge['line_cents'][$line]??0)<0));
+    }
+
+    /**
+     * Vykazuje uložené přiznání zápornou částku? Rozhodují celé koruny: −0,40 Kč je v přiznání nula a podat ho lze.
+     * Částku řádku tvoří most a průkazné úpravy téhož řádku (ř. 40).
+     *
+     * @param array<string,mixed> $context podklady neziskového přiznání (`bridge`, `adjustments`)
+     */
+    public static function reportsNegativeLine(array $context):bool
+    {
+        $lines=$context['bridge']['line_cents']??[];
+        foreach($context['adjustments']??[] as $adjustment)if(isset($lines[$adjustment['line']]))$lines[$adjustment['line']]+=$adjustment['amount_cents'];
+        foreach(self::MOVED_LINES as $line)if(TaxFormAmount::kc(($lines[$line]??0)/100)<0.0)return true;
         return false;
     }
 
-    /** Vykazuje uložené přiznání zápornou částku? Rozhodují celé koruny: −0,40 Kč je v přiznání nula a podat ho lze. */
-    public static function reportsNegativeLine(array $bridge):bool
-    {
-        foreach(array_keys(self::NEGATIVE_TEXTS) as $line)if(TaxFormAmount::kc(($bridge['line_cents'][$line]??0)/100)<0.0)return true;
-        return false;
-    }
-
-    /** @param bool $keepNegativeLines jen pro ověření a klon uloženého záznamu ({@see keepsNegativeLines()}) */
-    public function build(array $result,array $documentedLines=[],bool $keepNegativeLines=false):array
+    /** @param list<int> $keepNegativeLines jen pro ověření a klon uloženého záznamu ({@see negativeLines()}) */
+    public function build(array $result,array $documentedLines=[],array $keepNegativeLines=[]):array
     {
         if(($result['ruleset']??null)!==NonprofitTaxRules::VERSION||($result['scope']??null)!=='classification_bridge_before_general_adjustments'||!is_array($result['rows']??null))self::invalid();
         foreach($documentedLines as $documented)if(!is_array($documented))self::invalid();
@@ -125,10 +140,16 @@ final class NonprofitDppoClassificationBridge
         // Jiný záporný úhrn vyloučených příjmů (oprava příjmu z dřívějška, záporný úrok): snížil ř. 10, vyloučením se proto
         // výsledek hospodaření zvyšuje, a to stejně na ř. 62.
         $stornoLines=array_column($line62,'line');
-        if(!$keepNegativeLines)foreach(self::NEGATIVE_TEXTS as $negativeLine=>$text)if(bccomp($lines[$negativeLine],'0',0)<0){
+        foreach(self::NEGATIVE_TEXTS as $negativeLine=>$text)if(!in_array($negativeLine,$keepNegativeLines,true)&&bccomp($lines[$negativeLine],'0',0)<0){
             $excess=bcsub('0',$lines[$negativeLine],0);
             $lines[$negativeLine]='0';$lines[62]=bcadd($lines[62]??'0',$excess,0);
             $line62[]=['line'=>$negativeLine,'amount_cents'=>(int)$excess,'text'=>in_array($negativeLine,$stornoLines,true)?self::NEGATIVE_REST_TEXT.$negativeLine:$text];
+        }
+        // Záporný úhrn neuznaných nákladů (letošní dobropis nebo storno k nákladu neuznanému dřív) zvýšil ř. 10,
+        // výsledek hospodaření se proto snižuje na ř. 162.
+        $costCorrection='0';
+        if(!in_array(40,$keepNegativeLines,true)&&bccomp($lines[40],'0',0)<0){
+            $costCorrection=bcsub('0',$lines[40],0);$lines[40]='0';$lines[162]=$costCorrection;
         }
         // Storno přijetí z dřívějšího roku se na ř. 30 nepromítá; záporný součet zbývá jen u ruční opravy bez vazby
         // na stornovaný zápis, kterou most zařadit neumí.
@@ -139,6 +160,7 @@ final class NonprofitDppoClassificationBridge
         // aby se otisk mostu ostatních přiznání neměnil.
         $appendix=[];
         foreach([30,140] as $fundLine)if(($lines[$fundLine]??0)>0)$appendix[]=['line'=>$fundLine,'amount_cents'=>$lines[$fundLine],'text'=>self::APPENDIX_TEXTS[$fundLine]];
+        if($costCorrection!=='0')$appendix[]=['line'=>162,'amount_cents'=>(int)$costCorrection,'text'=>self::NEGATIVE_COST_TEXT];
         return ['line_cents'=>$lines,'source_lines'=>$details,'external_adjustments'=>$result['external_adjustments']??[],'scope'=>'classification_only','general_adjustments_included'=>false]
             +($line62===[]?[]:['line62_items'=>$line62])+($appendix===[]?[]:['appendix_items'=>$appendix]);
     }

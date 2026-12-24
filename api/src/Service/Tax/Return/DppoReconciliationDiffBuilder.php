@@ -47,8 +47,8 @@ final class DppoReconciliationDiffBuilder
     }
 
     /**
-     * Podané přiznání neziskovky nese zápornou částku vyloučených příjmů, kterou výpočet převádí na ř. 62: rozdíl na obou
-     * řádcích je jen přesun, bez vysvětlení by vypadal jako chyba. Nesedí-li částky, změnilo se i něco jiného a nehlásí se nic.
+     * Podané přiznání neziskovky nese zápornou částku, kterou výpočet převádí na ř. 62 (vyloučené příjmy) nebo 162 (neuznané
+     * náklady z ř. 40): rozdíl na těchto řádcích je jen přesun, bez vysvětlení by vypadal jako chyba. Nesedí-li částky, změnilo se i něco jiného a nehlásí se nic.
      *
      * @param array<string,mixed> $result výstup {@see DppoReturnCalculator::compute()}
      * @param list<array<string,mixed>> $rows řádky z {@see build()}
@@ -62,7 +62,8 @@ final class DppoReconciliationDiffBuilder
         $ours = array_column($rows, 'our_value', 'line');
         $moved = array_filter(array_intersect_key($filed, NonprofitDppoClassificationBridge::NEGATIVE_TEXTS),
             static fn (float $value, int $line): bool => $value < 0.0 && $ours[$line] === 0.0, ARRAY_FILTER_USE_BOTH);
-        if ($moved === []) return null;
+        $cost = ($filed[40] ?? 0.0) < 0.0 && $ours[40] === 0.0 ? -$filed[40] : 0.0;
+        if ($moved === [] && $cost === 0.0) return null;
 
         $previousCents = $totalCents = 0;
         $expected = [];
@@ -78,14 +79,18 @@ final class DppoReconciliationDiffBuilder
         }
         ksort($expected);
         if ($expected !== $moved || TaxFormAmount::kc($previousCents / 100) !== ($filed[62] ?? 0.0)
-            || TaxFormAmount::kc($totalCents / 100) !== ($ours[62] ?? 0.0)) {
+            || TaxFormAmount::kc($totalCents / 100) !== ($ours[62] ?? 0.0)
+            || TaxFormAmount::kc(($result['nonprofit']['bridge']['line_cents'][162] ?? 0) / 100) !== $cost
+            || ($ours[162] ?? 0.0) - ($filed[162] ?? 0.0) !== $cost) {
             return null;
         }
-        if ((isset($ours[70]) && $ours[70] - $filed[70] !== $ours[62] - ($filed[62] ?? 0.0))
-            || (isset($ours[170]) && $ours[170] - $filed[170] !== -array_sum($moved))) {
+        if ((isset($ours[70]) && $ours[70] - $filed[70] !== ($ours[62] ?? 0.0) - ($filed[62] ?? 0.0) + $cost)
+            || (isset($ours[170]) && $ours[170] - $filed[170] !== $cost - array_sum($moved))) {
             return null;
         }
-        return 'Podané přiznání má zápornou částku na ř. ' . implode(', ', array_keys($moved)) . '. Aplikace takovou částku uvádí na ř. 62'
+        $lines = [...($cost > 0.0 ? [40] : []), ...array_keys($moved)];
+        $target = $moved === [] ? '162' : ($cost > 0.0 ? '62, z ř. 40 na ř. 162,' : '62');
+        return 'Podané přiznání má zápornou částku na ř. ' . implode(', ', $lines) . '. Aplikace takovou částku uvádí na ř. ' . $target
             . ' se zvláštní přílohou, rozdíl na těchto řádcích a v součtech na ř. 70 a 170 proto vzniká přesunem mezi řádky.';
     }
 
