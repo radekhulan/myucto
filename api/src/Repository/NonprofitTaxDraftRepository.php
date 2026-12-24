@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6InBatch;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use PDO;
@@ -251,10 +252,11 @@ final class NonprofitTaxDraftRepository
             $cursor = " AND {$key}>?";
             $params[] = $this->identifier($after, $key);
         }
-        $stmt = $this->db->pdo()->prepare("SELECT {$key},payload_json,record_hash FROM {$definition['table']} WHERE supplier_id=? AND draft_id=?{$cursor} ORDER BY {$key} LIMIT {$limit}");
+        $stmt = $this->db->pdo()->prepare("SELECT {$key},payload_json,record_hash,period_record_id FROM {$definition['table']} WHERE supplier_id=? AND draft_id=?{$cursor} ORDER BY {$key} LIMIT {$limit}");
         $stmt->execute($params);
         return array_map(static function (array $row) use ($key): array {
-            return [$key => $row[$key], 'payload' => json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR), 'record_hash' => $row['record_hash']];
+            return [$key => $row[$key], 'payload' => json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR), 'record_hash' => $row['record_hash'],
+                'period_record_id' => $row['period_record_id'] === null ? null : (int) $row['period_record_id']];
         }, $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
@@ -341,8 +343,75 @@ final class NonprofitTaxDraftRepository
         if ($stmt->rowCount() !== 1) throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_changed', 'Koncept posouzení mezitím změnila jiná operace.', 409);
     }
 
-    /** Zápis jednoho záznamu konceptu s otiskem (jediné místo pro PATCH i použití návrhu přenosu). */
-    private function upsert(string $kind, array $rawKeys, int $supplierId, int $draftId, array $payload): void
+    /**
+     * Rozhodnutí nebo činnosti konceptu podle klíčů i s původem v rozhodnutích uložených k období.
+     *
+     * @param 'decision'|'activity' $kind
+     * @param list<string> $ids
+     * @return array<string,array{payload:array<string,mixed>, record_hash:string, period_record_id:?int}>
+     */
+    public function records(int $supplierId, int $draftId, string $kind, array $ids): array
+    {
+        $definition = $this->originDefinition($kind);
+        $key = $definition['keys'][0];
+        $out = [];
+        foreach (J6InBatch::fetchAll($this->db->pdo(), "SELECT {$key},payload_json,record_hash,period_record_id FROM {$definition['table']}
+            WHERE supplier_id=? AND draft_id=? AND {$key} IN ({in})", [$supplierId, $draftId], $ids) as $row) {
+            $out[(string) $row[$key]] = ['payload' => json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR), 'record_hash' => $row['record_hash'],
+                'period_record_id' => $row['period_record_id'] === null ? null : (int) $row['period_record_id']];
+        }
+        return $out;
+    }
+
+    /**
+     * Zkopíruje do konceptu záznamy uložené k období i s původem a odebere záznamy, které uložené už neplatí (revize +1).
+     *
+     * @param array{activity:array<string,array<string,mixed>>, decision:array<string,array<string,mixed>>} $writes klíč => uložený záznam (id, payload, record_hash)
+     * @param array{activity:list<string>, decision:list<string>} $deletes
+     */
+    public function copyPeriodRecords(int $supplierId, int $draftId, int $expectedRevision, array $writes, array $deletes): array
+    {
+        $this->advance($supplierId, $draftId, $expectedRevision);
+        foreach ($deletes as $kind => $ids) {
+            $definition = $this->originDefinition($kind);
+            foreach (J6InBatch::chunks($ids) as $batch) {
+                $this->db->pdo()->prepare("DELETE FROM {$definition['table']} WHERE supplier_id=? AND draft_id=? AND {$definition['keys'][0]} IN (" . J6InBatch::marks($batch) . ')')
+                    ->execute([$supplierId, $draftId, ...$batch]);
+            }
+        }
+        foreach ($writes as $kind => $records) {
+            foreach ($records as $key => $record) {
+                $hash = $this->upsert($kind, [(string) $key], $supplierId, $draftId, $record['payload'], $record['id']);
+                if (!hash_equals($record['record_hash'], $hash)) throw new \UnexpectedValueException('Period record hash is invalid.');
+            }
+        }
+        return $this->find($supplierId, $draftId, true);
+    }
+
+    /**
+     * Připíše původ záznamům konceptu, jejichž obsah se s uloženým k období shoduje. Obsah ani revizi nemění.
+     *
+     * @param array<string,int> $origins klíč záznamu => id uloženého záznamu
+     */
+    public function linkPeriodRecords(int $supplierId, int $draftId, string $kind, array $origins): void
+    {
+        $this->transactionRequired();
+        $definition = $this->originDefinition($kind);
+        $stmt = $this->db->pdo()->prepare("UPDATE {$definition['table']} SET period_record_id=? WHERE supplier_id=? AND draft_id=? AND {$definition['keys'][0]}=?");
+        foreach ($origins as $key => $record) $stmt->execute([$record, $supplierId, $draftId, (string) $key]);
+    }
+
+    private function originDefinition(string $kind): array
+    {
+        $definition = $this->definition($kind);
+        return $definition['origin'] ? $definition : throw new \InvalidArgumentException('Draft record kind has no period origin.');
+    }
+
+    /**
+     * Zápis jednoho záznamu konceptu s otiskem (jediné místo pro PATCH, použití návrhu přenosu i kopii uloženého k období).
+     * Původ v uložených rozhodnutích zapíše jen kopie; každý jiný zápis ho smaže, i se shodným obsahem.
+     */
+    private function upsert(string $kind, array $rawKeys, int $supplierId, int $draftId, array $payload, ?int $periodRecord = null): string
     {
         $definition = $this->definition($kind);
         if (count($rawKeys) !== count($definition['keys'])) throw new \InvalidArgumentException('Draft identity is invalid.');
@@ -350,19 +419,22 @@ final class NonprofitTaxDraftRepository
         foreach ($definition['keys'] as $index => $key) $keys[] = $this->identifier($rawKeys[$index] ?? null, $key);
         $hash = NonprofitTaxRules::hash(['domain' => 'J6DRAFT.' . $kind, 'keys' => $keys, 'payload' => $payload]);
         $columns = implode(',', $definition['keys']);
-        $marks = implode(',', array_fill(0, count($definition['keys']) + 4, '?'));
-        $updates = 'payload_json=VALUES(payload_json),record_hash=VALUES(record_hash)';
-        $stmt = $this->db->pdo()->prepare("INSERT INTO {$definition['table']}(supplier_id,draft_id,{$columns},payload_json,record_hash) VALUES({$marks}) ON DUPLICATE KEY UPDATE {$updates}");
-        $stmt->execute([$supplierId, $draftId, ...$keys, NonprofitTaxRules::canonicalJson($payload), $hash]);
+        $origin = $definition['origin'] ? ',period_record_id' : '';
+        $values = [$supplierId, $draftId, ...$keys, NonprofitTaxRules::canonicalJson($payload), $hash, ...($definition['origin'] ? [$periodRecord] : [])];
+        $updates = 'payload_json=VALUES(payload_json),record_hash=VALUES(record_hash)' . ($definition['origin'] ? ',period_record_id=VALUES(period_record_id)' : '');
+        $stmt = $this->db->pdo()->prepare("INSERT INTO {$definition['table']}(supplier_id,draft_id,{$columns},payload_json,record_hash{$origin}) VALUES("
+            . J6InBatch::marks($values) . ") ON DUPLICATE KEY UPDATE {$updates}");
+        $stmt->execute($values);
+        return $hash;
     }
 
     private function definition(string $kind): array
     {
         return match ($kind) {
-            'activity' => ['table' => 'nonprofit_tax_draft_activities', 'keys' => ['activity_kind_id']],
-            'decision' => ['table' => 'nonprofit_tax_draft_decisions', 'keys' => ['source_id']],
-            'pool' => ['table' => 'nonprofit_tax_draft_funding_pools', 'keys' => ['pool_kind', 'anchor']],
-            'link' => ['table' => 'nonprofit_tax_draft_funding_links', 'keys' => ['source_id', 'cost_id']],
+            'activity' => ['table' => 'nonprofit_tax_draft_activities', 'keys' => ['activity_kind_id'], 'origin' => true],
+            'decision' => ['table' => 'nonprofit_tax_draft_decisions', 'keys' => ['source_id'], 'origin' => true],
+            'pool' => ['table' => 'nonprofit_tax_draft_funding_pools', 'keys' => ['pool_kind', 'anchor'], 'origin' => false],
+            'link' => ['table' => 'nonprofit_tax_draft_funding_links', 'keys' => ['source_id', 'cost_id'], 'origin' => false],
             default => throw new \InvalidArgumentException('Draft record kind is invalid.'),
         };
     }

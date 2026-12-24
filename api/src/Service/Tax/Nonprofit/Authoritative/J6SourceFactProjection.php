@@ -23,7 +23,8 @@ final class J6SourceFactProjection
      * Pole řádku snímku, která do otisku vstupují (kromě axes a provenance, ty mají vlastní projekci).
      * Nové pole, které starší snímky nemají, změní otisk všech řádků rozpracovaných konceptů (null proti
      * hodnotě) a jejich rozhodnutí by skončila v návrzích; takové pole doplňte tak, aby chybějící hodnota
-     * a výchozí hodnota daly stejnou projekci, nebo zvyšte doménu otisku vědomě.
+     * a výchozí hodnota daly stejnou projekci, nebo zvyšte doménu otisku vědomě. Totéž platí pro rozhodnutí uložená k období
+     * (nonprofit_tax_period_records.fact_hash): změna otisku je všechna pošle k potvrzení.
      */
     public const array FACT_FIELDS = ['account_id', 'account_code', 'date', 'kind', 'amount_cents', 'activity',
         'activity_kind_id', 'tax_regime', 'mandatory_non_deductible', 'neutral', 'origin', 'source_type',

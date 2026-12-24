@@ -26,7 +26,9 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
  * - review: změna postavení a rozhodnutí obsahuje volby nebo závěry (NonprofitTaxDecisionFields); přenesou se fakta, celé rozhodnutí je návrh,
  * - invalid: jen fakta, ale cílové postavení je nepřipouští (např. titul SVJ),
  * - changed / vanished / unverified: řádek se věcně změnil / v podkladech už není / koncept neměl neměnný snímek k porovnání.
- * Nepřevzaté se neztratí: jdou do návrhů přenosu (nonprofit_tax_draft_carry_proposals).
+ * Nepřevzaté se neztratí: jdou do návrhů přenosu (nonprofit_tax_draft_carry_proposals). Výjimka: změněný nebo zaniklý
+ * záznam převzatý z platného rozhodnutí uloženého k období při stejném postavení návrh nemá, jeho obsah zůstal u období
+ * a {@see J6PeriodRecordService} ho nabídne k potvrzení.
  *
  * Činnost se převezme, když se její druh v podkladech vyskytuje. Fond a vazba financování se převezmou
  * jen celé (všichni členové z období převzatí beze změny) a jen beze změny postavení; jinak jdou k revizi.
@@ -39,6 +41,16 @@ final readonly class J6DraftRestorePlanner
     public const array DROPPED = ['invalid', 'changed', 'vanished', 'unverified'];
     public const array PAGE_KINDS = ['carried', 'carried_result_changed', 'review', 'invalid', 'changed', 'vanished', 'unverified',
         'new', 'activity_carried', 'activity_vanished', 'pool_carried', 'pool_review', 'link_carried', 'link_review', 'blocking'];
+
+    /** Původ záznamu v rozhodnutích uložených k období: `current` platná verze, `superseded` starší nebo zrušená, null ručně. */
+    private const string PERIOD_RECORD_DECISION = "(SELECT CASE WHEN r.state='active' AND NOT EXISTS(SELECT 1 FROM nonprofit_tax_period_records v WHERE v.supplier_id=r.supplier_id
+                    AND v.period_id=r.period_id AND v.posture_key=r.posture_key AND v.record_kind=r.record_kind AND v.record_key=r.record_key
+                    AND v.version_no>r.version_no) THEN 'current' ELSE 'superseded' END
+                    FROM nonprofit_tax_period_records r WHERE r.supplier_id=d.supplier_id AND r.id=d.period_record_id) AS period_record";
+    private const string PERIOD_RECORD_ACTIVITY = "(SELECT CASE WHEN r.state='active' AND NOT EXISTS(SELECT 1 FROM nonprofit_tax_period_records v WHERE v.supplier_id=r.supplier_id
+                    AND v.period_id=r.period_id AND v.posture_key=r.posture_key AND v.record_kind=r.record_kind AND v.record_key=r.record_key
+                    AND v.version_no>r.version_no) THEN 'current' ELSE 'superseded' END
+                    FROM nonprofit_tax_period_records r WHERE r.supplier_id=a.supplier_id AND r.id=a.period_record_id) AS period_record";
 
     public function __construct(
         private Connection $db,
@@ -75,7 +87,7 @@ final readonly class J6DraftRestorePlanner
                 ksort($locked);
             }
             $this->decisions($store, $supplierId, $draftId, $oldKnown, $postureChanged, $old, $new, $locked);
-            $this->activities($store, $supplierId, $draftId);
+            $this->activities($store, $supplierId, $draftId, $postureChanged);
             $this->pools($store, $supplierId, $draftId, $oldKnown, $postureChanged);
             $this->links($store, $supplierId, $draftId, $oldKnown, $postureChanged);
             $counts = $this->counts($store);
@@ -155,7 +167,7 @@ final readonly class J6DraftRestorePlanner
     {
         $after = '';
         do {
-            $rows = $store->rows("SELECT d.source_id,d.payload_json,o.fact_hash AS old_hash,o.row_json AS old_row,n.fact_hash AS new_hash,n.row_json AS new_row
+            $rows = $store->rows("SELECT d.source_id,d.payload_json," . self::PERIOD_RECORD_DECISION . ",o.fact_hash AS old_hash,o.row_json AS old_row,n.fact_hash AS new_hash,n.row_json AS new_row
                 FROM nonprofit_tax_draft_decisions d
                 LEFT JOIN {old_rows} o ON o.source_id=d.source_id
                 LEFT JOIN {new_rows} n ON n.source_id=d.source_id
@@ -173,10 +185,12 @@ final readonly class J6DraftRestorePlanner
                 [$class, $carry, $detail] = $this->classify($row, $payload, $current, $oldKnown, $postureChanged, $old, $new, $receipt);
                 $detail['row'] = $summary;
                 $detail['title'] = $payload['title'] ?? null;
+                if ($row['period_record'] !== null) $detail['period_record'] = $row['period_record'];
+                $kept = !$postureChanged && $row['period_record'] === 'current' && in_array($class, ['changed', 'vanished'], true);
                 $carryJson = $carry === null ? null : NonprofitTaxRules::canonicalJson($carry);
                 $carryHash = $carry === null ? null : NonprofitTaxRules::hash(['domain' => 'J6DRAFT.decision', 'keys' => [$after], 'payload' => $carry]);
                 $classes[] = [$after, $class, $carryJson, $carryHash, NonprofitTaxRules::canonicalJson($detail)];
-                if (!in_array($class, ['carried', 'carried_result_changed'], true)) {
+                if (!$kept && !in_array($class, ['carried', 'carried_result_changed'], true)) {
                     $proposals[] = ['decision', $after, $current === null ? null : $after, $class === 'review' ? 'posture_review' : $class,
                         NonprofitTaxRules::canonicalJson($payload), NonprofitTaxRules::canonicalJson($detail + ['target_hash' => $carryHash])];
                 }
@@ -270,7 +284,7 @@ final readonly class J6DraftRestorePlanner
             'kind' => $row['kind'] ?? null, 'amount_cents' => $row['amount_cents'] ?? null, 'activity_kind_id' => $row['activity_kind_id'] ?? null];
     }
 
-    private function activities(J6RestoreStore $store, int $supplierId, int $draftId): void
+    private function activities(J6RestoreStore $store, int $supplierId, int $draftId, bool $postureChanged): void
     {
         $store->run("INSERT INTO {activities}(activity_kind_id,class)
             SELECT a.activity_kind_id, CASE WHEN EXISTS(SELECT 1 FROM {new_rows} n WHERE n.activity_kind_id=a.activity_kind_id)
@@ -278,12 +292,13 @@ final readonly class J6DraftRestorePlanner
             FROM nonprofit_tax_draft_activities a WHERE a.supplier_id=? AND a.draft_id=?", [$supplierId, $draftId]);
         $after = '';
         do {
-            $rows = $store->rows("SELECT a.activity_kind_id,a.payload_json FROM nonprofit_tax_draft_activities a
+            $rows = $store->rows("SELECT a.activity_kind_id,a.payload_json," . self::PERIOD_RECORD_ACTIVITY . " FROM nonprofit_tax_draft_activities a
                 JOIN {activities} c ON c.activity_kind_id=a.activity_kind_id AND c.class='activity_vanished'
                 WHERE a.supplier_id=? AND a.draft_id=? AND a.activity_kind_id>? ORDER BY a.activity_kind_id LIMIT 500", [$supplierId, $draftId, $after]);
             $proposals = [];
             foreach ($rows as $row) {
                 $after = (string) $row['activity_kind_id'];
+                if (!$postureChanged && $row['period_record'] === 'current') continue;
                 $proposals[] = ['activity', $after, null, 'activity_vanished', (string) $row['payload_json'], '{"target_hash":null}'];
             }
             if ($proposals !== []) $store->insert('proposals', ['record_kind', 'record_key', 'candidate_key', 'reason', 'payload_json', 'detail_json'], $proposals);

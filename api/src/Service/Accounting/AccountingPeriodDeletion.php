@@ -54,6 +54,7 @@ final class AccountingPeriodDeletion
         'nonprofit_tax_calculation_manifests'      => ['period_id'],
         'nonprofit_tax_drafts'                     => ['period_id'],
         'nonprofit_tax_fund_decreases'             => ['period_id'],
+        'nonprofit_tax_period_records'             => ['period_id'],
         'nonprofit_tax_saving_events'              => ['period_id'],
         'nonprofit_tax_saving_sources'             => ['period_id'],
         'nonprofit_tax_snapshot_manifests'         => ['period_id'],

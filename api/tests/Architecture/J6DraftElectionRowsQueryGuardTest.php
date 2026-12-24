@@ -26,10 +26,11 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
 
     /**
      * Řádky snímku podle rozsahu klíče z dnešního deníku (bez průchodu snímkem a bez kontroly klíče) jsou správné jen nad
-     * konceptem, jehož podklady odpovídají deníku. Čtou je dvě místa. Nabídka přijetí před nimi ověří zastarání konceptu
+     * konceptem, jehož podklady odpovídají deníku. Čtou je tři místa. Nabídka přijetí před nimi ověří zastarání konceptu
      * (J6DraftSourceStaleness::assertCurrent), nebo převezme ověření v lhůtě. Ověření šablony skupiny (J6GroupTemplateCheck)
      * pracuje jen s nalezenými řádky (ověřené řádky snímku, správné i nad zastaralým konceptem) a chybějící řádek ověří
-     * zastaráním hned po čtení (409), než dávku odmítne. Strážce hlídá jen místo a pořadí; podmínku lhůty a nové ověření
+     * zastaráním hned po čtení (409), než dávku odmítne. Stejně rozhodnutí uložená k období (J6PeriodRecordService: zadané
+     * řádky a výpis zaniklých; J6PeriodRecordsHttpTest::testStaleDraftDoesNotReportMovedRowAsVanished). Strážce hlídá jen místo a pořadí; podmínku lhůty a nové ověření
      * chybějícího řádku drží integrační testy v J6WorkspaceReadHttpTest (testReceiptOfferChecksSourcesOncePerLoadWhileTheCheckIsValid,
      * testReceiptOfferRechecksSourcesBeforeRowNotFound) a J6SourceGroupsHttpTest::testCheckStaysWithinTheChunkBudgetAndDetectsStaleSources.
      */
@@ -47,17 +48,13 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
         }
         foreach ($sites as &$files) sort($files);
         unset($files);
-        self::assertSame(['new J6DraftElectionRows(' => ['J6ReceiptCandidates.php'], '->rowsByLine(' => ['J6DraftElectionRows.php', 'J6GroupTemplateCheck.php', 'J6ReceiptCandidates.php']], $sites);
+        self::assertSame(['new J6DraftElectionRows(' => ['J6ReceiptCandidates.php'], '->rowsByLine(' => ['J6DraftElectionRows.php', 'J6GroupTemplateCheck.php', 'J6PeriodRecordService.php', 'J6ReceiptCandidates.php']], $sites);
 
-        $group = new \ReflectionMethod(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6GroupTemplateCheck::class, 'rows');
-        $lines = file((string) $group->getFileName());
-        $code = self::code("<?php\n" . implode('', array_slice($lines, $group->getStartLine() - 1, $group->getEndLine() - $group->getStartLine() + 1)));
-        $found = strpos($code, '$found = $this->scan->rowsByLine(');
-        $recheck = strpos($code, 'if (count($found) !== count($lines)) $this->staleness->assertCurrent($draft);');
-        self::assertNotFalse($found);
-        self::assertNotFalse($recheck, 'Ověření šablony ověří zastarání, když řádek ve snímku chybí.');
-        self::assertLessThan($recheck, $found);
-        self::assertSame(1, substr_count($code, '->rowsByLine('));
+        foreach ([[\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6GroupTemplateCheck::class, 'rows'],
+            [\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodRecordService::class, 'rows'],
+            [\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodRecordService::class, 'vanished']] as [$class, $method]) {
+            $this->assertRechecksMissingRows($class, $method);
+        }
 
         $read = new \ReflectionMethod(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates::class, 'read');
         $lines = file((string) $read->getFileName());
@@ -71,6 +68,20 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
         self::assertNotFalse($rows);
         self::assertLessThan($run, $check, 'Ověření zastarání předchází čtení řádků snímku.');
         self::assertLessThan($rows, $run);
+    }
+
+    /** Metoda čte řádky podle rozsahu jednou a chybějící řádek hned ověří proti dnešnímu deníku. */
+    private function assertRechecksMissingRows(string $class, string $method): void
+    {
+        $reflection = new \ReflectionMethod($class, $method);
+        $lines = file((string) $reflection->getFileName());
+        $code = self::code("<?php\n" . implode('', array_slice($lines, $reflection->getStartLine() - 1, $reflection->getEndLine() - $reflection->getStartLine() + 1)));
+        $found = strpos($code, '$found = $this->scan->rowsByLine(');
+        $recheck = strpos($code, 'if (count($found) !== count($lines)) $this->staleness->assertCurrent($draft);');
+        self::assertNotFalse($found, $class . '::' . $method);
+        self::assertNotFalse($recheck, $class . '::' . $method . ' ověří zastarání, když řádek ve snímku chybí.');
+        self::assertLessThan($recheck, $found);
+        self::assertSame(1, substr_count($code, '->rowsByLine('));
     }
 
     /** Kód souboru bez komentářů, bílé znaky mezi tokeny jako jedna mezera. */
