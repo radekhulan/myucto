@@ -413,8 +413,8 @@ const activeForm = computed(() => openedForm.value === 'accept' ? (legal.value &
  : openedForm.value === 'profile' && legal.value?.latest && props.canManage && !periodLocked(legal.value.period) ? 'profile' : null)
 /** Proč po ověření není k dispozici výpočet přiznání; kartu Snížení i Přiznání vysvětluje stejně. */
 const nativeReason = computed(() => nativeFailure.value?.message ?? (nativeResult.value === 'mismatch' ? t('nonprofitDppo.reductionState.mismatch') : ''))
-/** Akceptovat jde jen ověřený výpočet, který se podařilo načíst; rozepsaný formulář jinak zůstane vidět bez možnosti uložit. */
 const acceptanceHelps = computed(() => Boolean(legal.value) && nonprofitDppoAcceptanceHelps({ supported: supported.value, formPeriodUnsupported: formPeriodUnsupported.value, nativeReason: nativeReason.value, finalize: legal.value?.capabilities.operations?.finalize }))
+/** Akceptovat jde jen ověřený výpočet, který se podařilo načíst; rozepsaný formulář jinak zůstane vidět bez možnosti uložit. */
 const canSubmitAcceptance = computed(() => Boolean(legal.value && calculationReady(legal.value.capabilities) && !nativeReason.value))
 /** Období ani profil ještě nedorazily; do té doby stránka karty nemá. */
 const loading = computed(() => !legal.value && !periodsFailed.value && !profileFailed.value && (busy.value || !periodsLoaded.value))

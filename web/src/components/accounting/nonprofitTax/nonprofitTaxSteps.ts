@@ -196,6 +196,8 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     if (!f.checked) return raw('return', 'unknown', { action: 'readiness', allowed: true })
     // Důvod neúspěšného ověření ukazuje karta připravenosti, ne karta přiznání.
     if (!f.calculationReady) return raw('return', 'open', { allowed: true, note: readinessNote(true), action: 'readinessIssues' })
+    // Jiný důvod než chybějící akceptace stojí na kartě Přiznání a vidí ho i role bez výkazů.
+    if (!f.ready && !f.acceptanceHelps) return raw('return', 'open', { action: 'filing', allowed: true })
     // Hotová je příprava, ne podání: krok to řekne a cestu k přiznání nechá.
     return raw('return', f.ready ? 'done' : 'open', { ...reader, action: 'filing', note: f.ready ? note('return.ready') : null })
   }

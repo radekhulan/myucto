@@ -206,6 +206,7 @@ describe('nonprofitTaxSteps', () => {
     const blocked = nonprofitTaxSteps({ ...open, filing: { ...filing, checked: true, calculationReady: true, acceptanceHelps: false } })
     expect(blocked.find(item => item.key === 'acceptance')).toMatchObject({ status: 'unavailable', action: null, note: { code: 'acceptance.blockedElsewhere' } })
     expect(blocked.find(item => item.key === 'return')).toMatchObject({ status: 'todo', action: 'filing' })
+    expect(step({ ...open, canReadReports: false, filing: { ...filing, checked: true, calculationReady: true, acceptanceHelps: false } }, 'return')).toMatchObject({ status: 'todo', action: 'filing', who: null })
     expect(step({ ...open, returnBlock: { message: null } }, 'acceptance').status).toBe('unavailable')
     // Údaje přiznání chybí: ověřeno už je, důvod je u připravenosti.
     const incomplete = { ...confirmed, filing: { ...filing, checked: true } }
