@@ -946,7 +946,7 @@ V. oddíl a žádost o vrácení přeplatku se u dodatečného přiznání nevyp
 ### 43.11.14 Převzetí podaného DPPO do vstupů přiznání
 
 U DPPO lze v kartě **Export** v části **Rekonciliace proti podanému přiznání** nahrát XML DPPDP9 nebo DPPD10, které bylo skutečně podáno účetní nebo
-upraveno na EPO. Aplikace nejprve zkontroluje typ formuláře a rok a potom porovná
+upraveno na EPO. Aplikace nejprve zkontroluje typ formuláře a zdaňovací období (viz [pravidla období](#431114-prevzeti-podaneho-dppo-do-vstupu-priznani)) a potom porovná
 formulářové řádky s aktuálním výpočtem. Zobrazí shody, rozdíly a hodnoty přítomné jen
 v podaném souboru. Jde o read-only kontrolu: nahrání nic nezaúčtuje, nepřepíše přiznání
 a soubor samo neoznačí jako přijatý finanční správou. Importní rekonciliace
@@ -978,6 +978,16 @@ po potvrzení přepíšou jen ruční položky, ztráta, odečty, dary a slevy; 
 a poznámky zůstanou. Finální přiznání převzetí nezmění. Převzít lze jen přiznání stejné firmy
 (IČO) a roku, který je na obrazovce vybraný.
 
+Rok podání se u porovnání i převzetí určuje podle účetního období se stejným začátkem a koncem. Přiznání za hospodářský
+rok 1. 7. 2025 – 30. 6. 2026 proto patří k roku, pod kterým toto období vedete (2025):
+
+- Liší-li se jen začátek a oba dny leží ve stejném kalendářním roce (podání od vzniku firmy 15. 3., účetní období
+  od 1. 1.), porovnání i převzetí projde a aplikace ukáže upozornění s oběma rozmezími.
+- Při jiné neshodě aplikace vypíše obě rozmezí a nic nepřevezme. Zkontrolujte, že jste
+  nahráli správný soubor, případně opravte data účetního období.
+- Není-li pro podání účetní období založené, jde převzít jen celý nebo zkrácený kalendářní rok (konec 31. 12. téhož
+  roku). U hospodářského roku nebo prodlouženého prvního období nejdřív založte účetní období se stejnými daty.
+
 Převzetí zároveň zapíše do evidence **daňových ztrát** ztrátu vzniklou v roce podání a ztrátu
 uplatněnou na ř. 230, takže ztráty navazují mezi převzatými roky. Přebírejte proto roky od
 nejstaršího. Když podání uplatňuje ztrátu, jejíž rok vzniku v evidenci chybí, aplikace na to
@@ -990,7 +1000,11 @@ php api/bin/tax-return-import.php --ico=<IČO> --filed=<soubor nebo adresář s 
 ```
 
 který z adresáře vybere za každý rok poslední podání firmy (dodatečné má přednost před
-opravným a řádným) a roky zpracuje vzestupně. Volba `--replace-draft` přepíše existující
+opravným a řádným) a roky zpracuje vzestupně. Podání, jehož období nesouhlasí s účetním
+obdobím, a rok s finálním přiznáním přeskočí, vypíše důvod a pokračuje dalším rokem. Nejde-li převzít pozdější
+podání, nepřevezme místo něj ani starší přiznání se stejným začátkem nebo koncem období. Po odmítnutém podání nebo roce
+končí kódem 2, i když ostatní roky převzal. S volbou `--year=RRRR` rozhoduje o kódu jen zvolený rok. Po opravě spusťte příkaz znovu; pokud už další roky
+převzal a uplatňují ztrátu opraveného roku, přidejte `--replace-draft`, aby se uplatnění doplnilo do evidence ztrát. Volba `--replace-draft` přepíše existující
 rozpracovaná přiznání, `--loss=RRRR:ČÁSTKA` doplní ztrátu roku, za který podání není,
 a `--dry-run` jen vypíše náhled. Jednotlivou ztrátu bez podání lze zaevidovat i v aplikaci
 tlačítkem **Zaevidovat ztrátu** v přehledu daňových ztrát.

@@ -2798,7 +2798,7 @@ final class TaxReturnService
                     'period_to' => $this->date($source['period_to'] ?? ''),
                     'file_sha1' => $this->text($source['file_sha1'] ?? '', 40),
                     'imported_at' => $this->text($source['imported_at'] ?? '', 25),
-                ];
+                ] + (is_int($source['year'] ?? null) ? ['year' => $source['year']] : []);
             }
         } else {
             // DPFO — sekce §6/§8/§9/§10 (typované) + zálohy pojistného (pro přehledy DP4).

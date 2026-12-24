@@ -95,7 +95,10 @@ final class FiledDppoFiling
         );
     }
 
-    /** Rok zdaňovacího období (konec, u chybějícího konce začátek). */
+    /**
+     * Rok konce období (u chybějícího konce začátek), dokud není známá firma. U hospodářského roku se liší od
+     * označení v aplikaci; převzetí proto řadí podání přes {@see FiledDppoImporter::latestPerYear()}.
+     */
     public function year(): ?int
     {
         $date = $this->periodTo ?? $this->periodFrom;

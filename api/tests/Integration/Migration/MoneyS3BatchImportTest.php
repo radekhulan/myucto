@@ -32,6 +32,7 @@ use MyInvoice\Tests\Fixtures\MoneyS3\SyntheticAgenda;
 use MyInvoice\Tests\Fixtures\MoneyS3\SyntheticTaxAgenda;
 use MyInvoice\Tests\Support\OwnedSandboxDatabase;
 use MyInvoice\Tests\Support\SavepointStatus;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -340,6 +341,164 @@ final class MoneyS3BatchImportTest extends TestCase
         $return = $this->container->get(TaxReturnRepository::class)->find((int) $r['target_supplier_id'], 2024, 'po');
         self::assertNotNull($return);
         self::assertSame('B', $return['inputs']['filed_source']['forma']);
+    }
+
+    /** Firma vznikla během roku, převedené období začíná 1. 1.: přiznání se převezme a dávka na rozdíl upozorní. */
+    public function testFiledDppoWithOtherStartIsTakenOverWithNotice(): void
+    {
+        $targetId = $this->existingSupplier(self::ICO_A);
+        $xml = str_replace('01.01.2024', '15.03.2024', $this->filedXml(2024, self::ICO_A));
+
+        $r = $this->runBatch(['alfa.lz'], $this->options(self::LIVE, ['existing' => MoneyS3BatchOptions::EXISTING_UPDATE]), null,
+            [['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => 'vznik.xml']])[0];
+
+        self::assertSame($targetId, (int) $r['target_supplier_id']);
+        self::assertSame([[2024, 'created']], array_map(static fn (array $f): array => [$f['year'], $f['status']], $r['summary']['filings']));
+        self::assertStringContainsString('15. 3. 2024 – 31. 12. 2024 / 1. 1. 2024 – 31. 12. 2024', implode(' ', $r['summary']['notices']));
+    }
+
+    /** Hospodářský rok: rok určí převedená období a odmítnuté podání nezastaví převzetí ostatních. */
+    public function testFiledDppoOfFiscalYearsIsTakenOverAndRefusedOneDoesNotStopTheRest(): void
+    {
+        [$targetId, $r] = $this->fiscalFilings(self::LIVE);
+
+        self::assertSame([[2024, 'created'], [2025, 'created']],
+            array_map(static fn (array $f): array => [$f['year'], $f['status']], $r['summary']['filings']));
+        foreach ([2024 => '2025-07-31', 2025 => '2026-07-31'] as $year => $end) {
+            self::assertSame($end, $this->container->get(TaxReturnRepository::class)->find($targetId, $year, 'po')['inputs']['filed_source']['period_to']);
+        }
+    }
+
+    /** Zkouška nanečisto ukáže stejný výběr podání i odmítnutí jako ostrý převod a nic nepřevezme. */
+    #[Group('fulltext-transactions')]
+    public function testDryRunShowsYearsAndRefusedFilingsOfFiscalYears(): void
+    {
+        $targetId = 0;
+        try {
+            [$targetId, $r] = $this->fiscalFilings(self::DRY);
+            self::assertArrayNotHasKey('filings', $r['summary']);
+            self::assertSame(0, $this->rows('income_tax_returns', $targetId), 'Zkouška převzetí vrátí zpět.');
+        } finally {
+            $this->db->pdo()->exec("DELETE FROM supplier WHERE TRIM(LEADING '0' FROM ic) = '" . self::ICO_A . "'");
+        }
+    }
+
+    /** Stejné podání převzaté dřív pod rok konce období: dávka upozorní na možnou dvojí ztrátu. */
+    public function testFiledDppoAlreadyTakenIntoAnotherYearIsReported(): void
+    {
+        $xml = $this->filedXml(2024, self::ICO_A);
+        $this->container->get(TaxReturnRepository::class)->create($this->existingSupplier(self::ICO_A), 2023, 'po', ['filed_source' => ['period_to' => '2024-12-31']], $this->userId);
+
+        $r = $this->runBatch(['alfa.lz'], $this->options(self::LIVE, ['existing' => MoneyS3BatchOptions::EXISTING_UPDATE]), null,
+            [['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => 'podani.xml']])[0];
+
+        self::assertStringContainsString('Přiznání DPPO 2024: Podání za stejné období už je převzaté', implode(' ', $r['summary']['notices']));
+    }
+
+    /** Přiznání uplatňuje ztrátu, kterou evidence nezná: dávka to napíše do upozornění. */
+    public function testFiledDppoWithUnknownLossIsReported(): void
+    {
+        $calc = (new DppoReturnCalculator())->compute(['vh' => 10_000], ['loss_carryforward' => 4_000], TaxConstants::forYear(2024));
+        $xml = $this->filedXml(2024, self::ICO_A, $calc);
+        $r = $this->runBatch(['alfa.lz'], $this->options(self::LIVE), null, [['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => 'podani.xml']])[0];
+
+        self::assertStringContainsString('Přiznání DPPO 2024: Podání uplatňuje na ř. 230 ztrátu 4 000 Kč', implode(' ', $r['summary']['notices']));
+    }
+
+    /** Převod, který nedoběhl, přiznání nepřevezme a řekne to. */
+    public function testFiledDppoIsReportedWhenConversionDoesNotFinish(): void
+    {
+        $xml = $this->filedXml(2024, self::ICO_A);
+        $r = $this->importer->importCompany($this->tmp . '/alfa.lz', $this->tmp . '/work-zruseno', $this->options(self::LIVE),
+            new MigrationBatchActor($this->userId, null, true, false), [['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => 'podani.xml']],
+            cancel: static fn (): bool => true);
+
+        self::assertFalse($r['summary']['converted']);
+        self::assertStringContainsString('převod firmy nedoběhl', implode(' ', $r['summary']['notices']));
+        self::assertSame(0, $this->rows('income_tax_returns', (int) $r['target_supplier_id']));
+    }
+
+    /** Zkouška převezme podání i u firmy, kterou sama zakládá, a nic po ní nezůstane. */
+    #[Group('fulltext-transactions')]
+    public function testDryRunTakesOverFilingOfNewCompanyAndRollsBack(): void
+    {
+        $tables = ['supplier', 'income_tax_returns', 'tax_losses', 'accounting_periods'];
+        $before = array_map(fn (string $table): int => $this->rows($table, null), $tables);
+        $xml = $this->filedXml(2024, self::ICO_A);
+
+        $r = $this->runBatch(['alfa.lz'], $this->options(self::DRY), null, [['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => 'podani.xml']])[0];
+
+        self::assertSame([2024], $r['summary']['filings_available'], json_encode($r['summary']['notices'], JSON_UNESCAPED_UNICODE) ?: '');
+        self::assertSame($before, array_map(fn (string $table): int => $this->rows($table, null), $tables));
+    }
+
+    /** @return array<string,array{0:string,1:string,2:string}> příprava firmy, stav v ostrém běhu, upozornění */
+    public static function filingsNotTakenOver(): array
+    {
+        $return = "INSERT INTO income_tax_returns (supplier_id, year, taxpayer_type, status, inputs) VALUES (%d, 2024, 'po', '%s', '{}')";
+
+        return [
+            'finální přiznání' => [str_replace("'%s'", "'final'", $return), 'failed', 'Přiznání DPPO 2024 se nepřevzalo: Přiznání za tento rok je finální'],
+            'rozpracované přiznání' => [str_replace("'%s'", "'draft'", $return), 'kept', 'Přiznání DPPO 2024: rozpracované přiznání už existuje'],
+            'firma vedená jako fyzická osoba' => ["UPDATE supplier SET taxpayer_type = 'fo' WHERE id = %d", 'failed', 'Přiznání DPPO 2024 se nepřevzalo: '],
+        ];
+    }
+
+    #[DataProvider('filingsNotTakenOver')]
+    public function testFiledDppoNotTakenOverIsReported(string $prepare, string $status, string $notice): void
+    {
+        $r = $this->filingNotTakenOver(self::LIVE, $prepare, $notice);
+        self::assertSame([$status], array_column($r['summary']['filings'], 'status'));
+    }
+
+    /** Zkouška hlásí totéž co ostrý převod a rok nenabídne k převzetí. */
+    #[Group('fulltext-transactions')]
+    #[DataProvider('filingsNotTakenOver')]
+    public function testDryRunReportsFilingNotTakenOver(string $prepare, string $status, string $notice): void
+    {
+        try {
+            $r = $this->filingNotTakenOver(self::DRY, $prepare, $notice);
+            self::assertSame([], $r['summary']['filings_available']);
+        } finally {
+            $this->db->pdo()->exec("DELETE FROM supplier WHERE TRIM(LEADING '0' FROM ic) = '" . self::ICO_A . "'");
+        }
+    }
+
+    /** @return array<string,mixed> */
+    private function filingNotTakenOver(string $mode, string $prepare, string $notice): array
+    {
+        $this->db->pdo()->exec(sprintf($prepare, $this->existingSupplier(self::ICO_A)));
+        $xml = $this->filedXml(2024, self::ICO_A);
+        $r = $this->runBatch(['alfa.lz'], $this->options($mode, ['existing' => MoneyS3BatchOptions::EXISTING_UPDATE]), null,
+            [['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => 'podani.xml']])[0];
+        self::assertTrue($r['summary']['converted'], json_encode($r, JSON_UNESCAPED_UNICODE) ?: '');
+        self::assertStringContainsString($notice, implode(' ', $r['summary']['notices']));
+
+        return $r;
+    }
+
+    /** @return array{0:int,1:array<string,mixed>} firma s rokem od srpna a výsledek dávky se čtyřmi podáními */
+    private function fiscalFilings(string $mode): array
+    {
+        SyntheticAgenda::writeLzFiles($this->tmp . '/hospodarsky.lz', SyntheticAgenda::forCompany(SyntheticAgenda::filesFiscalYearFromAugust(), self::ICO_A, 'Dávková alfa s.r.o.'));
+        $targetId = $this->existingSupplier(self::ICO_A);
+        $this->db->pdo()->prepare('UPDATE supplier SET fiscal_year_start_month = 8 WHERE id = ?')->execute([$targetId]);
+        $filings = [];
+        foreach (['odmitnute.xml' => ['01.07.2024', '30.06.2025'], 'prvni.xml' => ['01.08.2024', '31.07.2025'], 'druhe.xml' => ['01.08.2025', '31.07.2026'], 'bez-dat.xml' => ['', '']] as $file => $dates) {
+            $xml = str_replace(['01.01.2024', '31.12.2024'], $dates, $this->filedXml(2024, self::ICO_A));
+            $filings[] = ['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => $file];
+        }
+
+        $r = $this->runBatch(['hospodarsky.lz'], $this->options($mode, ['existing' => MoneyS3BatchOptions::EXISTING_UPDATE, 'from_year' => 2024]), null, $filings)[0];
+
+        self::assertTrue($r['summary']['converted'], json_encode($r, JSON_UNESCAPED_UNICODE) ?: '');
+        self::assertSame([2024, 2025], $r['summary']['filings_available']);
+        $notices = implode(' ', $r['summary']['notices']);
+        self::assertStringContainsString('odmitnute.xml se nepřevezme', $notices);
+        self::assertStringContainsString('1. 7. 2024 – 30. 6. 2025 / 1. 8. 2024 – 31. 7. 2025', $notices);
+        self::assertStringContainsString('bez-dat.xml se nepřevezme', $notices);
+
+        return [$targetId, $r];
     }
 
     public function testBatchJobFromWizardRunsItemsAndKeepsSummary(): void
@@ -661,9 +820,9 @@ final class MoneyS3BatchImportTest extends TestCase
         return (array) $stmt->fetch(\PDO::FETCH_ASSOC);
     }
 
-    private function filedXml(int $year, string $ic): string
+    private function filedXml(int $year, string $ic, ?array $calc = null): string
     {
-        $calc = (new DppoReturnCalculator())->compute(['vh' => 10_000], [], TaxConstants::forYear($year));
+        $calc ??= (new DppoReturnCalculator())->compute(['vh' => 10_000], [], TaxConstants::forYear($year));
         return (new DppoXmlBuilder())->build([
             'company_name' => 'Dávková alfa s.r.o.', 'street' => 'Účetní 12', 'city' => 'Brno', 'zip' => '60200',
             'country_iso2' => 'CZ', 'ic' => $ic, 'dic' => 'CZ' . $ic, 'taxpayer_type' => 'po', 'financial_office_code' => '451',

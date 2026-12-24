@@ -915,11 +915,17 @@ najde nebo založí.
   v archivu Money. Volbou *Všechny roky* převedete celou zálohu.
 - **Podaná přiznání k DPPO (volitelné).** Přiložte EPO XML podaných přiznání
   (DPPDP9). Přiřadí se podle IČO, za každý rok platí poslední podání (dodatečné
-  před opravným před řádným). Zakládaná firma z nich dostane NACE, kategorii
+  před opravným před řádným). Rok určuje převedené účetní období se stejnými daty
+  (viz [§ 43.11.14](43_Dan_z_prijmu.md#431114-prevzeti-podaneho-dppo-do-vstupu-priznani)). Podání, jehož období se neshoduje, dávka nepřevezme
+  a důvod uvede v upozornění, ostatní podání převezme. Nejde-li převzít novější podání, nepřevezme
+  ani starší přiznání se stejným začátkem nebo koncem období. Zakládaná firma z nich dostane NACE, kategorii
   účetní jednotky, audit a začátek prvního účetního období u firmy vzniklé
   během roku. Po ostrém převodu dávka přiznání převezme do Daní a do evidence
   daňových ztrát stejným převzetím jako `api/bin/tax-return-import.php`; existující
-  rozpracované přiznání nepřepíše a finální nikdy nemění.
+  rozpracované přiznání nepřepíše a finální nikdy nemění, na obojí upozorní. Zkouška
+  nanečisto převzetí provede také, ukáže jeho výsledek a všechno vrátí zpět. Uplatňuje-li
+  přiznání ztrátu, která v evidenci chybí, doplňte přiznání roku jejího vzniku a potom
+  převezměte pozdější rok znovu příkazem s volbou `--replace-draft`.
 - **Skupina firem.** Firmy lze zařadit do skupiny aktuální firmy nebo do nové
   skupiny. Zařazení proběhne před převodem, takže zakázky Money se převedou jako
   globální projekty skupiny (viz [§ 106.10.2](#106102-co-prevod-prenese)). Volba *Firmy dávky jsou spřízněné osoby*
