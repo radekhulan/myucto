@@ -810,16 +810,20 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   loni uznanému. Zadáte-li dobropis jako neuznaný, vyjde základ 1 000 Kč, správně je 1 119 Kč. Původní náklad
   kontrola najde podle vazby dobropisu na fakturu, storna zápisu nebo společné alokace, dřívější rok čte z finálního přiznání, bez něj
   z potvrzeného daňového posouzení. Zastaví i opravu loňského nákladu ve stejném fondu nákladů s letošním nákladem
-  hrazeným z dotace nebo daru, pokud snížila částku, kterou na něj jde čerpat. Tlačítko **Otevřít daňové posouzení** vede
+  hrazeným z dotace nebo daru, pokud prokazatelně snížila částku, kterou na něj jde čerpat, a tím i základ. Prokázat to jde,
+  jen když je ve fondu jediný hrazený náklad, celý uznaný a bez letošní opravy, s jediným zdrojem, který se nedělí mezi víc
+  takových fondů. Tlačítko **Otevřít daňové posouzení** vede
   k opravě, posouzení pak znovu potvrďte. V uzavřeném období ho nejdřív v uzávěrce znovu otevřete
   (u zkontrolovaného období před tím zrušte kontrolu, uzavřené následující období otevřete jako první). Schválené období
   a období po lhůtě pro znovuotevření knih otevřít nejde, opravu pak řeší přiznání připravené mimo tento výpočet.
   Rozhoduje společný výsledek: kontrola opraví všechny prokázané rozpory najednou a zastaví, jen když by
-  základ vyšel vyšší. Zastaví i tehdy, když dopad nejde spočítat (například u hrazeného nákladu uznaného jen zčásti).
+  základ vyšel vyšší. Zastaví i tehdy, když dopad opravené uznatelné části nejde spočítat.
   Opravy v činnosti, která není předmětem daně v uloženém posouzení ani po opravě, základ nemění a kontrola je neuvádí.
 - **Opravy nákladů k ověření** (upozornění, jen režim 504) - rozpory, které dohromady základ nesnižují
   (opravte je všechny najednou), oprava zčásti uznaného
-  nákladu nebo odpisu a oprava, u které účetnictví původní náklad neprokazuje. Upozornění se ukáže i tehdy, když kontrolu
+  nákladu nebo odpisu a oprava, u které účetnictví původní náklad neprokazuje. Patří sem i oprava, která snížila možné
+  čerpání dotace nebo daru, ale dopad na základ závisí na tom, na který náklad nebo jeho část by zbytek připadl (víc hrazených
+  nákladů nebo zdrojů, společná dotace, náklad uznaný jen zčásti). Ověřte, zda oprava do fondu patří. Upozornění se ukáže i tehdy, když kontrolu
   nejde provést kvůli poškozeným vazbám zápisů nebo dřívějšího posouzení. Rezerv, opravných položek, aktivace
   a změny stavu zásob se kontrola netýká.
 - **Právní forma firmy** (jen DPPO) - bez právní formy přiznání nepozná osobní společnost (ř. 201)

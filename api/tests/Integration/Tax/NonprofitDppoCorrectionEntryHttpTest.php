@@ -350,17 +350,127 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertSame([[], true], [$this->reasons(), $this->check()['can_finalize']]);
     }
 
-    /** Zčásti uznaný hrazený náklad: překryv vyššího čerpání nikdo nedoložil, kontrola to řekne a zastaví. */
-    public function testPartlyDeductibleFundedCostIsUnknown(): void
+    /** Zčásti uznaný hrazený náklad: vyšší čerpání mohlo krýt i neuznanou část, kontrola jen upozorní. */
+    #[DataProvider('remainingGrants')]
+    public function testPartlyDeductibleFundedCostOnlyWarns(string $grant): void
     {
-        [$cost, $credit] = $this->ledger(10000, '85.00');
+        [$cost, $credit] = $this->ledger(10000, $grant);
         $this->confirm([[$this->grant, $cost, 7000, 5000]], [[$cost, $credit]], [$cost => 6000, $credit => -3000]);
-        self::assertSame([$credit => NonprofitDppoCorrectionCheck::UNKNOWN], $this->reasons());
-        self::assertStringContainsString('neumí spočítat', $this->issues());
-        $this->assertFinalizationStopped();
+        self::assertSame([$credit => NonprofitDppoCorrectionCheck::POOLED_UNCLEAR], $this->reasons());
+        $issues = implode(' ', array_column($this->check()['checks'], null, 'key')['cost_corrections_review']['value']['issues']);
+        self::assertStringContainsString('program neurčil', $issues);
+        self::assertStringNotContainsString('vychází nižší', $issues);
         // Kryje-li čerpání celou uznatelnou část, vyšší čerpání už nic nezmění.
         $this->confirm([[$this->grant, $cost, 7000, 6000]], [[$cost, $credit]], [$cost => 6000, $credit => -3000]);
-        self::assertSame([[], true], [$this->reasons(), $this->check()['can_finalize']]);
+        self::assertSame([], $this->reasons());
+        $this->confirm([[$this->grant, $cost, 7000, 5000]], [[$cost, $credit]], [$cost => 6000, $credit => -3000]);
+        self::assertSame('final', $this->finalize($this->draft())['return']['status']);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function remainingGrants(): array
+    {
+        return ['zbytek na část nákladu' => ['85.00'], 'zbytek na celý náklad' => ['100.00']];
+    }
+
+    /** Totéž v činnosti mimo předmět daně. */
+    public function testPartlyDeductibleFundedCostOutOfScopeOnlyWarns(): void
+    {
+        [$cost, $credit] = $this->ledger(10000, '85.00');
+        $this->nonbusiness = [$cost, $credit, $this->post('518', '300.00')];
+        $this->confirm([[$this->grant, $cost, 7000, 5000]], [[$cost, $credit]], [$cost => 6000, $credit => -3000]);
+        self::assertSame([[$credit => NonprofitDppoCorrectionCheck::POOLED_UNCLEAR], true], [$this->reasons(), $this->check()['can_finalize']]);
+    }
+
+    /** Hrazený náklad s letošním dobropisem: kolik na něj ještě jde čerpat, určuje celá faktura, kontrola jen upozorní. */
+    public function testFundedCostWithCurrentCreditNoteOnlyWarns(): void
+    {
+        [$invoice] = $this->priorInvoices([10000]);
+        $this->grant = $this->post('602', '120.00');
+        $cost = $this->post('518', '100.00', source: $current = $this->purchase());
+        $note = $this->post('518', '-30.00', source: $this->purchase($current));
+        $credit = $this->post('518', '-20.00', source: $this->purchase($invoice));
+        $this->confirm([[$this->grant, $cost, 5000]], [[$cost, $note, $credit]]);
+        self::assertSame([[$credit => NonprofitDppoCorrectionCheck::POOLED_UNCLEAR], true], [$this->reasons(), $this->check()['can_finalize']]);
+        // Dva hrazené náklady v jednom fondu, z toho jeden neuznaný: na uznaný už víc čerpat nejde a základ je správný.
+        $other = $this->post('518', '50.00');
+        $this->confirm([[$this->grant, $cost, 7000], [$this->grant, $other, 3000]], [[$cost, $note, $other, $credit]], [$other => 0]);
+        self::assertSame([1020, [$credit => NonprofitDppoCorrectionCheck::POOLED_UNCLEAR], true], [$this->taxBase(), $this->reasons(), $this->check()['can_finalize']]);
+    }
+
+    /** Dva hrazené náklady v jednom fondu: na který by zbytek dotace připadl, účetnictví neříká. */
+    public function testTwoFundedCostsInOnePoolOnlyWarn(): void
+    {
+        [$cost, $credit] = $this->ledger(10000);
+        $other = $this->post('518', '50.00');
+        $this->confirm([[$this->grant, $cost, 7000], [$this->grant, $other, 5000]], [[$cost, $other, $credit]]);
+        self::assertSame([[$credit => NonprofitDppoCorrectionCheck::POOLED_UNCLEAR], true], [$this->reasons(), $this->check()['can_finalize']]);
+    }
+
+    /** Prokázaný rozpor v uznatelné části zastaví i vedle nejednoznačného fondu, ten zůstane jen v upozornění. */
+    public function testProvenMistakeBesideUnclearPoolStops(): void
+    {
+        [$first, $second] = $this->priorInvoices([10000, 10000]);
+        $this->grant = $this->post('602', '85.00');
+        [$cost, $other] = [$this->post('518', '100.00'), $this->post('518', '50.00')];
+        $credit = $this->post('518', '-30.00', source: $this->purchase($first));
+        $wrong = $this->post('518', '-30.00', source: $this->purchase($second));
+        $this->confirm([[$this->grant, $cost, 7000, 5000]], [[$cost, $credit], [$other, $wrong]], [$cost => 6000, $wrong => 0]);
+        self::assertSame([[$wrong], [$credit]], array_map(fn (string $key): array => array_column(array_column($this->check()['checks'], null, 'key')[$key]['value']['items'], 'line_id'), ['cost_corrections', 'cost_corrections_review']));
+        self::assertSame([$credit => NonprofitDppoCorrectionCheck::POOLED_UNCLEAR, $wrong => NonprofitDppoCorrectionCheck::LOWERED], $this->reasons());
+        $this->assertFinalizationStopped();
+    }
+
+    /** Dotace společná pro náklad mimo předmět daně a pro zdaněný náklad: upozorní bez ohledu na pořadí řádků. */
+    public function testSharedGrantWithCostOutOfScopeWarnsInAnyOrder(): void
+    {
+        [$first, $second] = $this->priorInvoices([10000, 10000]);
+        $this->grant = $this->post('602', '170.00');
+        $costs = [$this->post('518', '100.00'), $this->post('518', '100.00')];
+        $credits = [$this->post('518', '-30.00', source: $this->purchase($first)), $this->post('518', '-30.00', source: $this->purchase($second))];
+        $loss = $this->post('518', '300.00');
+        foreach ([0, 1] as $outside) {
+            $this->nonbusiness = [$costs[$outside], $credits[$outside], $loss];
+            $this->confirm([[$this->grant, $costs[0], 7000], [$this->grant, $costs[1], 7000]], [[$costs[0], $credits[0]], [$costs[1], $credits[1]]]);
+            self::assertSame([array_fill_keys($credits, NonprofitDppoCorrectionCheck::POOLED_UNCLEAR), true], [$this->reasons(), $this->check()['can_finalize']]);
+        }
+    }
+
+    /** Osvobozený dar krátí náklad stejně jako dotace. */
+    public function testPoolFundedByExemptGiftIsStopped(): void
+    {
+        [$cost, $credit] = $this->ledger(10000);
+        $this->exemptGift = true;
+        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        self::assertSame([$credit => NonprofitDppoCorrectionCheck::POOLED], $this->reasons());
+        $this->assertFinalizationStopped();
+    }
+
+    /** Opravené zadání, které J6 nepřijme: dopad uznatelné části se určit nedá a zastaví, vyšší čerpání jen upozorní. */
+    public function testImpactThatCannotBeCalculated(): void
+    {
+        [$cost, $credit] = $this->ledger(10000);
+        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        $assessment = $this->nonprofit()['assessment'];
+        $rows = array_column($assessment['result']['rows'], null, 'id');
+        [$costId, $id, $grant] = ['line:' . $cost, 'line:' . $credit, 'line:' . $this->grant];
+        $check = $this->property('container')->get(NonprofitDppoCorrectionCheck::class);
+        $impact = fn (array $changes, array $pools): array => (new \ReflectionMethod($check, 'impact'))->invoke($check, $this->supplier, $assessment['id'], $rows, $changes,
+            $pools + ['moved' => [], 'drawn' => [], 'limited' => [], 'unclear' => []], [], $assessment['result']['assessed_result_cents']);
+        $drawn = ['moved' => [$id => true], 'drawn' => [$grant => [$costId => 900000]], 'limited' => [$id => true]];
+        $target = static fn (int $cents): array => ['cents' => $cents, 'certain' => true, 'title' => null];
+        self::assertSame([[], [$id => NonprofitDppoCorrectionCheck::POOLED_UNCLEAR]], $impact([], $drawn));
+        self::assertSame([[$costId => NonprofitDppoCorrectionCheck::LOWERED], [$id => NonprofitDppoCorrectionCheck::POOLED_UNCLEAR]], $impact([$costId => $target(7000)], $drawn));
+        self::assertSame([[$id => NonprofitDppoCorrectionCheck::UNKNOWN], []], $impact([$id => $target(-900000)], []));
+    }
+
+    /** Náklad správy SVJ mimo předmět daně je neuznatelný ze zákona, uznatelnost jeho opravy se neposuzuje. */
+    public function testStatutoryNonDeductibleOwnerCostIsSkipped(): void
+    {
+        $row = ['kind' => 'expense', 'account_code' => '518', 'amount_cents' => -3000, 'origin' => ['type' => 'manual']];
+        $check = $this->property('container')->get(NonprofitDppoCorrectionCheck::class);
+        self::assertSame([1 => 'line:1'], (new \ReflectionMethod($check, 'candidates'))->invoke($check, $this->supplier, $this->period,
+            ['line:1' => $row + ['line_id' => 1], 'line:2' => $row + ['line_id' => 2, 'svj_owner_facts' => ['legal_basis' => 'synthetic']]]));
     }
 
     /** Fond plní i přímé krytí v zápisu nákladu, které výsledek J6 neukazuje. */
@@ -374,28 +484,22 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $this->assertFinalizationStopped();
     }
 
-    /** Zbytek dotace pro dva fondy: patří tomu, kde čerpání náklad krátí, ať jsou fondy v jakémkoli pořadí. */
-    public function testRemainingGrantGoesToTheDeductibleCost(): void
+    /** Zbytek dotace společné pro dva fondy: kam by připadl, účetnictví neříká, kontrola proto upozorní u obou. */
+    public function testRemainingGrantSharedByTwoPoolsOnlyWarns(): void
     {
         [$first, $second] = $this->priorInvoices([10000, 10000]);
         $this->grant = $this->post('602', '170.00');
         $costs = [$this->post('518', '100.00'), $this->post('518', '100.00')];
         $credits = [$this->post('518', '-30.00', source: $this->purchase($first)), $this->post('518', '-30.00', source: $this->purchase($second))];
+        $funding = [[$this->grant, $costs[0], 7000], [$this->grant, $costs[1], 7000]];
+        $pools = [[$costs[0], $credits[0]], [$costs[1], $credits[1]]];
+        // Na neuznaném nákladu vyšší čerpání nic nemění, zbytek na něj ale připadnout mohl.
         foreach ([0, 1] as $excluded) {
-            $this->confirm([[$this->grant, $costs[0], 7000], [$this->grant, $costs[1], 7000]], [[$costs[0], $credits[0]], [$costs[1], $credits[1]]], [$costs[$excluded] => 0]);
-            self::assertSame([$credits[1 - $excluded] => NonprofitDppoCorrectionCheck::POOLED], $this->reasons());
-            $this->assertFinalizationStopped();
+            $this->confirm($funding, $pools, [$costs[$excluded] => 0]);
+            self::assertSame([[$credits[1 - $excluded] => NonprofitDppoCorrectionCheck::POOLED_UNCLEAR], true], [$this->reasons(), $this->check()['can_finalize']]);
         }
-        // Oba náklady uznané: zbytek 30 jde vyčerpat jen v jednom fondu.
-        $this->confirm([[$this->grant, $costs[0], 7000], [$this->grant, $costs[1], 7000]], [[$costs[0], $credits[0]], [$costs[1], $credits[1]]]);
-        $reasons = $this->reasons();
-        self::assertSame([NonprofitDppoCorrectionCheck::POOLED], array_values($reasons));
-        // Po opravě ohlášeného fondu je dotace vyčerpaná a základ správný.
-        $fixed = (int) array_search(array_key_first($reasons), $credits, true);
-        $this->post('602', '50.00');
-        $other = $this->post('518', '50.00');
-        $this->confirm([[$this->grant, $costs[$fixed], 10000], [$this->grant, $costs[1 - $fixed], 7000]], [[$other, $credits[$fixed]], [$costs[1 - $fixed], $credits[1 - $fixed]]]);
-        self::assertSame([], $this->reasons());
+        $this->confirm($funding, $pools);
+        self::assertSame([array_fill_keys($credits, NonprofitDppoCorrectionCheck::POOLED_UNCLEAR), true], [$this->reasons(), $this->check()['can_finalize']]);
     }
 
     /** Zdaněný dar náklad nekrátí, vyšší čerpání z něj základ nezmění a přiznání projde. */
@@ -460,7 +564,8 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $this->reverse($cancel, $lines['storno storna'] = $post());
         $check = $this->property('container')->get(NonprofitDppoCorrectionCheck::class);
         $period = $this->property('container')->get(AccountingPeriodRepository::class)->findById($this->supplier, $this->period);
-        $covered = (new \ReflectionMethod($check, 'outside'))->invoke($check, $this->supplier, array_values($lines), $period);
+        $corrections = CostCorrections::forLines($this->property('db'), $this->supplier, array_values($lines), $period, false);
+        $covered = (new \ReflectionMethod($check, 'outside'))->invoke($check, $this->supplier, array_values($lines), $corrections);
         self::assertSame(['platí' => 4000, 'storno v období' => 0, 'storno po období' => 4000, 'dvojice v období' => 0, 'dvojice po období' => 4000, 'obnovený' => 4000, 'storno storna' => 0],
             array_map(static fn (int $line): int => $covered[$line] ?? 0, $lines));
     }

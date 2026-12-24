@@ -59,11 +59,7 @@ final readonly class J6CorrectedDecisionProvider implements J6AssessmentDecision
     {
         foreach ($this->stored->fundingLinkPages($limit) as $page) {
             foreach ($page as &$link) {
-                $more = $this->correction->drawn[$link['source_id']][$link['cost_id']] ?? 0;
-                if ($more === 0) continue;
-                $link['payload']['amount_cents'] += $more;
-                // Překryv zvýšeného čerpání s uznatelnou částí nikdo nedoložil: zčásti uznaný náklad J6 bez něj nespočítá.
-                unset($link['payload']['deductible_funded_cents']);
+                $link['payload']['amount_cents'] += $this->correction->drawn[$link['source_id']][$link['cost_id']] ?? 0;
             }
             unset($link);
             yield $page;
