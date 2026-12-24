@@ -66,7 +66,9 @@ final class FiledDppoImporter
     private const INFORMATIVE_EXTRA = ['kc_ii_220', 'kc_ii320_330', 'kc_ii270_280', 'kc_ii_332'];
 
     /** Převzetí před určením roku podle účetního období zapsalo hospodářský rok pod rok jeho konce. */
-    public const ALREADY_TAKEN = 'Stejné podání už je převzaté i do jiného roku. Opravte vstupy a daňovou ztrátu toho roku, jinak se ztráta uplatní dvakrát. Rok: ';
+    public const ALREADY_TAKEN = 'Podání za stejné období už je převzaté i do jiného roku. Opravte vstupy a daňovou ztrátu toho roku, jinak se ztráta uplatní dvakrát. Rok: ';
+    /** Začátek hlášení, že evidence ztrát uplatnění podle podání celé nepokrývá. */
+    public const LOSS_NOT_COVERED = 'Podání uplatňuje na ř. 230 ztrátu ';
     private const REPLACED = 'Pozdější přiložené podání má stejný začátek nebo konec období a převzít nejde, toto starší proto nemusí platit. Důvod u pozdějšího podání: ';
     public const FINAL_BLOCKED = 'Přiznání za tento rok je finální. Převzít lze jen do rozpracovaného přiznání; nejdřív ho vraťte do rozpracovaného stavu.';
 
@@ -123,8 +125,8 @@ final class FiledDppoImporter
         $moved = DppoReconciliationDiffBuilder::movedNegativeLinesNotice($result, $diff['rows']);
         if ($moved !== null) $notices[] = $moved;
         $q = $this->db->pdo()->prepare("SELECT DISTINCT year FROM income_tax_returns WHERE supplier_id = ? AND taxpayer_type = 'po' AND year <> ?
-            AND JSON_VALUE(inputs, '$.filed_source.file_sha1') = ? ORDER BY year");
-        $q->execute([$supplierId, $filedYear, sha1($xml)]);
+            AND JSON_VALUE(inputs, '$.filed_source.period_to') = ? ORDER BY year");
+        $q->execute([$supplierId, $filedYear, $parsed['zdobd_do']]);
         $taken = $q->fetchAll(\PDO::FETCH_COLUMN);
         if ($taken !== []) $notices[] = ErrorCatalog::lookup(self::ALREADY_TAKEN . implode(', ', $taken), Locale::current());
         if ($periodNotice !== null) $notices[] = ErrorCatalog::lookup($periodNotice, Locale::current());
@@ -261,7 +263,7 @@ final class FiledDppoImporter
         $available = (float) ($this->losses->card($supplierId, $year, 'po')['available_total'] ?? 0.0);
         if ($appliedLoss > $available + 0.005) {
             $notices[] = sprintf(
-                'Podání uplatňuje na ř. 230 ztrátu %s Kč, evidence ztrát ale k roku %d eviduje k uplatnění jen %s Kč. Převezměte nejdřív přiznání roku, ve kterém ztráta vznikla, nebo ztrátu doplňte do evidence (CLI tax-return-import.php --loss=ROK:ČÁSTKA). Uplatnění se zapsalo jen do výše evidované ztráty.',
+                self::LOSS_NOT_COVERED . '%s Kč, evidence ztrát ale k roku %d eviduje k uplatnění jen %s Kč. Převezměte nejdřív přiznání roku, ve kterém ztráta vznikla, nebo ztrátu doplňte do evidence (CLI tax-return-import.php --loss=ROK:ČÁSTKA). Uplatnění se zapsalo jen do výše evidované ztráty.',
                 number_format($appliedLoss, 0, ',', ' '), $year, number_format($available, 0, ',', ' ')
             );
         }
@@ -312,7 +314,8 @@ final class FiledDppoImporter
             }
         }
         // Odmítnuté podání mohlo vybrané přiznání nahradit: opravné i dodatečné sdílí začátek nebo konec období, druhé datum
-        // může být překlep. Rok se pak nepřevezme vůbec, údaje staršího podání už nemusí platit.
+        // může být překlep. Rok se pak nepřevezme vůbec, údaje staršího podání už nemusí platit. Podání bez obou dat žádný
+        // rok neurčuje: jen se vypíše, jinak by jediný vadný soubor zastavil převzetí všech let.
         foreach ($failed as $refused) {
             foreach ($byYear as $year => $entry) {
                 $mine = $entry['filing'];

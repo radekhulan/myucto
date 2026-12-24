@@ -387,12 +387,22 @@ final class MoneyS3BatchImportTest extends TestCase
     public function testFiledDppoAlreadyTakenIntoAnotherYearIsReported(): void
     {
         $xml = $this->filedXml(2024, self::ICO_A);
-        $this->container->get(TaxReturnRepository::class)->create($this->existingSupplier(self::ICO_A), 2023, 'po', ['filed_source' => ['file_sha1' => sha1($xml)]], $this->userId);
+        $this->container->get(TaxReturnRepository::class)->create($this->existingSupplier(self::ICO_A), 2023, 'po', ['filed_source' => ['period_to' => '2024-12-31']], $this->userId);
 
         $r = $this->runBatch(['alfa.lz'], $this->options(self::LIVE, ['existing' => MoneyS3BatchOptions::EXISTING_UPDATE]), null,
             [['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => 'podani.xml']])[0];
 
-        self::assertStringContainsString('Přiznání DPPO 2024: Stejné podání už je převzaté', implode(' ', $r['summary']['notices']));
+        self::assertStringContainsString('Přiznání DPPO 2024: Podání za stejné období už je převzaté', implode(' ', $r['summary']['notices']));
+    }
+
+    /** Přiznání uplatňuje ztrátu, kterou evidence nezná: dávka to napíše do upozornění. */
+    public function testFiledDppoWithUnknownLossIsReported(): void
+    {
+        $calc = (new DppoReturnCalculator())->compute(['vh' => 10_000], ['loss_carryforward' => 4_000], TaxConstants::forYear(2024));
+        $xml = $this->filedXml(2024, self::ICO_A, $calc);
+        $r = $this->runBatch(['alfa.lz'], $this->options(self::LIVE), null, [['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => 'podani.xml']])[0];
+
+        self::assertStringContainsString('Přiznání DPPO 2024: Podání uplatňuje na ř. 230 ztrátu 4 000 Kč', implode(' ', $r['summary']['notices']));
     }
 
     /** Převod, který nedoběhl, přiznání nepřevezme a řekne to. */
@@ -796,9 +806,9 @@ final class MoneyS3BatchImportTest extends TestCase
         return (array) $stmt->fetch(\PDO::FETCH_ASSOC);
     }
 
-    private function filedXml(int $year, string $ic): string
+    private function filedXml(int $year, string $ic, ?array $calc = null): string
     {
-        $calc = (new DppoReturnCalculator())->compute(['vh' => 10_000], [], TaxConstants::forYear($year));
+        $calc ??= (new DppoReturnCalculator())->compute(['vh' => 10_000], [], TaxConstants::forYear($year));
         return (new DppoXmlBuilder())->build([
             'company_name' => 'Dávková alfa s.r.o.', 'street' => 'Účetní 12', 'city' => 'Brno', 'zip' => '60200',
             'country_iso2' => 'CZ', 'ic' => $ic, 'dic' => 'CZ' . $ic, 'taxpayer_type' => 'po', 'financial_office_code' => '451',

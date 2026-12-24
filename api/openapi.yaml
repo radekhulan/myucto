@@ -37182,7 +37182,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: 'Podklady přiznání jsou v rozporu s posouzením nebo právním profilem. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '415': { description: Nepodporovaný formát souboru }
-        '422': { description: 'Přiznání je za jiný rok (`reconcile_year_mismatch`), jeho období chybí nebo není platné (`filed_period_missing`), liší se od účetního období (`filed_period_differs`), účetní období není založené (`filed_period_unknown`), nebo podání patří jiné firmě a jeho období neodpovídá (`filed_other_company`), nebo chybí podklady výpočtu.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'Přiznání je za jiný rok (`reconcile_year_mismatch`), jeho období chybí nebo není platné (`filed_period_missing`), liší se od účetního období (`filed_period_differs`), účetní období není založené (`filed_period_unknown`), podání patří jiné firmě a vybranému účetnímu období neodpovídá (`filed_other_company`), nebo chybí podklady výpočtu.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/insurance:
     parameters:

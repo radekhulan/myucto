@@ -195,11 +195,11 @@ final class FiledDppoPeriodHttpTest extends TestCase
     }
 
     /** Dřívější převzetí zapsalo hospodářský rok pod rok konce: nové převzetí na dvojí ztrátu upozorní. */
-    public function testSameFilingTakenOverIntoAnotherYearIsReported(): void
+    public function testSamePeriodTakenOverIntoAnotherYearIsReported(): void
     {
         $xml = $this->filedXml(2025, '2025-07-01', '2026-06-30');
         $this->container->get(\MyInvoice\Repository\TaxReturnRepository::class)->create($this->supplierId, 2026, 'po',
-            ['filed_source' => ['forma' => 'B', 'period_to' => '2026-06-30', 'file_sha1' => sha1($xml)]], $this->userId);
+            ['filed_source' => ['forma' => 'B', 'period_to' => '2026-06-30', 'file_sha1' => str_repeat('a', 40)]], $this->userId);
         foreach (['filed-import/preview', 'filed-import'] as $action) {
             self::assertContains(FiledDppoImporter::ALREADY_TAKEN . '2026', $this->upload(2025, $action, $xml)[1]['notices'], $action);
         }
@@ -236,6 +236,8 @@ final class FiledDppoPeriodHttpTest extends TestCase
     {
         $regular = $this->filedXml(2024, '2024-01-01', '2024-12-31');
         $corrected = str_replace(['dapdpp_forma="B"', '01.01.2024'], ['dapdpp_forma="O"', '10.11.2023'], $regular);
+        // Dodatečné bez obou dat rok neurčuje: vypíše se a ostatní roky nezastaví.
+        $undated = str_replace(['dapdpp_forma="B"', '01.01.2024', '31.12.2024'], ['dapdpp_forma="D"', '', ''], $regular);
         $overlapping = str_replace(['01.01.2024', '31.12.2024'], ['01.07.2024', '30.06.2025'], $regular);
         $entry = static fn (string $xml, string $file): array => ['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => $file];
         $names = static fn (array $failed): array => array_map(static fn (array $f): string => $f['entry']['file'], $failed);
@@ -271,6 +273,8 @@ final class FiledDppoPeriodHttpTest extends TestCase
             self::assertSame([2024 => 'd24.xml'], array_map(static fn (array $e): string => $e['file'], $byYear));
             self::assertSame(['o25.xml', 'r25.xml'], $names($failed));
         }
+        [$byYear, $failed] = $importer->latestPerYear($this->supplierId, [$entry($regular, 'radne.xml'), $entry($undated, 'bez-dat.xml')], '12345679');
+        self::assertSame([[2024], ['bez-dat.xml']], [array_keys($byYear), $names($failed)]);
         $valid = str_replace('dapdpp_forma="B"', 'dapdpp_forma="O"', $regular);
         $byName = static fn (array $e): string => $e['file'];
         self::assertSame([], $importer->latestPerYear($this->supplierId, [$entry($valid, 'opravne-1.xml'), $entry($corrected, 'opravne-2.xml')], '12345679', $byName)[0]);

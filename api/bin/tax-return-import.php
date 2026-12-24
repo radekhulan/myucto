@@ -17,6 +17,7 @@ declare(strict_types=1);
  * Rok podání (i --year) je označení účetního období firmy se stejnými daty. Podání, jehož
  * období se s účetním obdobím neshoduje, skript přeskočí a vypíše s důvodem, ostatní převezme. Stejně
  * přeskočí rok, který převzít nejde (např. finální přiznání), a skončí kódem 2.
+ * Soubor, který není čitelným přiznáním k DPPO, jen vypíše a návratový kód nemění.
  *
  * Volby:
  *   --replace-draft    přepíše vstupy existujícího rozpracovaného přiznání (jen vstupy,

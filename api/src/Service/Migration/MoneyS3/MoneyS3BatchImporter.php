@@ -350,7 +350,7 @@ final class MoneyS3BatchImporter
                     'notices' => array_values((array) ($r['notices'] ?? [])),
                 ];
                 foreach ((array) ($r['notices'] ?? []) as $notice) {
-                    if (str_starts_with($notice, FiledDppoImporter::ALREADY_TAKEN)) {
+                    if (str_starts_with($notice, FiledDppoImporter::ALREADY_TAKEN) || str_starts_with($notice, FiledDppoImporter::LOSS_NOT_COVERED)) {
                         $warnings[] = "Přiznání DPPO {$year}: {$notice}";
                     }
                 }
