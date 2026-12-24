@@ -326,7 +326,7 @@ describe('akceptace', () => {
     api.acceptance.mockResolvedValue(acceptance({ accepted: true })); await open({ canReadReports: false })
     await check(ready({ operations: operations(YES), preparation_findings: [] }))
     expect(card('filing').find('[data-test=card-state]').exists()).toBe(false)
-    expect(card('filing').get('[data-test=filing-no-right]').exists()).toBe(true)
+    expect(card('filing').find('[data-test=filing-no-right]').exists()).toBe(true)
   })
 })
 
