@@ -221,7 +221,7 @@ final class DppoBooksFingerprint
         if ((int) round($storedVh * 100) === (int) round($currentVh * 100)) {
             return ['current' => true, 'reason' => self::REASON_VH_MATCH] + $detail;
         }
-        return ['current' => false, 'reason' => $this->taxUnaffected($year, $podklady, $inputs, $currentVh)
+        return ['current' => false, 'reason' => $this->taxUnaffected($period, $year, $podklady, $inputs, $currentVh)
             ? self::REASON_VH_DIFFERS_TAX_SAME : self::REASON_VH_DIFFERS_TAX_CHANGED] + $detail;
     }
 
@@ -240,13 +240,14 @@ final class DppoBooksFingerprint
      * Vyjde s aktuálním VH stejný zaokrouhlený základ daně (ř. 270) i daň? Selže-li
      * přepočet nad uloženými podklady, bere se přiznání jako dotčené (zastaralé).
      *
+     * @param array<string,mixed> $period účetní období přiznání
      * @param array<string,mixed> $podklady
      * @param array<string,mixed> $inputs
      */
-    private function taxUnaffected(int $year, array $podklady, array $inputs, float $currentVh): bool
+    private function taxUnaffected(array $period, int $year, array $podklady, array $inputs, float $currentVh): bool
     {
         try {
-            $constants = (new TaxConstantsRepository($this->db))->forExactYear($year);
+            $constants = (new TaxConstantsRepository($this->db))->forTaxPeriod($period, $year);
             $calc = new DppoReturnCalculator();
             $stored = $calc->compute($podklady, $inputs, $constants);
             $current = $calc->compute(['vh' => $currentVh] + $podklady, $inputs, $constants);

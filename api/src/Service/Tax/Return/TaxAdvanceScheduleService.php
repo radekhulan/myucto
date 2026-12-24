@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\TaxAdvanceOverrideRepository;
 use MyInvoice\Repository\TaxAdvanceScheduleRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
+use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Report\CzechWorkingDays;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
@@ -108,6 +109,10 @@ final class TaxAdvanceScheduleService
      * Vygeneruje předpisy záloh z finalizovaného přiznání za rok $year na období $year+1.
      * PO: daň §38a z ř. 340 (next_advances). FO: měsíční soc./zdrav. z přehledu pojistného.
      *
+     * Předpisy všech druhů se nahradí společně, při chybě zápisu zůstanou původní. Nejde-li sestavit přehled
+     * pojistného (např. rok bez konstant), uloží se aspoň daň, typicky z rozhodnutí FÚ, a chyba se vyhodí až
+     * potom. Při souběhu se neuloží nic, akci jde zopakovat.
+     *
      * @param array<string,mixed> $computationResult výstup kalkulátoru (u PO nese next_advances)
      * @return array<string,int> počet vygenerovaných předpisů per druh
      */
@@ -116,7 +121,6 @@ final class TaxAdvanceScheduleService
         $periodYear = $year + 1;
         $period = $this->paidAdvances->period($supplierId, $type, $periodYear);
         $ids = $this->supplierPaymentIdentifiers($supplierId);
-        $out = ['tax' => 0, 'social' => 0, 'health' => 0];
 
         if ($type === 'po') {
             // #43/#42/#46: rozhodnutí FÚ (§174) má přednost před predikcí a žije nezávisle
@@ -124,18 +128,22 @@ final class TaxAdvanceScheduleService
             // každé řídí svůj úsek, zbytek roku zůstává na predikci (§38a).
             $overrides = $this->overrides->intersectingPeriod($supplierId, 'po', 'tax', ...$period);
             $rows = $this->buildTaxRows($computationResult, $periodYear, $period, $ids['tax_vs'], $overrides);
-            $this->schedules->replacePlanned($supplierId, 'po', 'tax', $periodYear, $rows, $sourceReturnId);
-            $out['tax'] = count($rows);
-            return $out;
+            return $this->replaceTogether($supplierId, 'po', $periodYear, ['tax' => $rows], $sourceReturnId);
         }
 
         $taxOverrides = $this->overrides->intersectingPeriod($supplierId, 'fo', 'tax', ...$period);
         $taxRows = $this->buildTaxRows($computationResult, $periodYear, $period, $ids['tax_vs'], $taxOverrides);
-        $this->schedules->replacePlanned($supplierId, 'fo', 'tax', $periodYear, $taxRows, $sourceReturnId);
-        $out['tax'] = count($taxRows);
 
         // FO — měsíční zálohy sociální a zdravotní z přehledu pojistného (stejný zdroj jako přehledy).
-        $summary = $this->insurance->build($supplierId, $year);
+        // Přehled se počítá před prvním zápisem, aby nahrazené předpisy nebyly po dobu výpočtu zamčené.
+        try {
+            $summary = $this->insurance->build($supplierId, $year);
+        } catch (\Throwable $e) {
+            if (!\MyInvoice\Infrastructure\Database\TransactionFailure::lockConflict($e)) {
+                $this->replaceTogether($supplierId, 'fo', $periodYear, ['tax' => $taxRows], $sourceReturnId);
+            }
+            throw $e;
+        }
         $socialMonthly = round((float) ($summary['social']['monthly_advance'] ?? 0), 2);
         $healthMonthly = round((float) ($summary['health']['monthly_advance'] ?? 0), 2);
         $effectiveMonth = $this->insuranceAdvanceEffectiveMonth($sourceReturnId);
@@ -153,11 +161,24 @@ final class TaxAdvanceScheduleService
 
         $socialRows = $this->buildMonthlyRows($periodYear, $socialMonthly, $ids['social_vs'], 'social', $effectiveMonth, $previousSocial, $socialMinimum);
         $healthRows = $this->buildMonthlyRows($periodYear, $healthMonthly, $ids['health_vs'], 'health', $effectiveMonth, $previousHealth, $healthMinimum);
-        $this->schedules->replacePlanned($supplierId, 'fo', 'social', $periodYear, $socialRows, $sourceReturnId);
-        $this->schedules->replacePlanned($supplierId, 'fo', 'health', $periodYear, $healthRows, $sourceReturnId);
-        $out['social'] = count($socialRows);
-        $out['health'] = count($healthRows);
-        return $out;
+        return $this->replaceTogether($supplierId, 'fo', $periodYear, ['tax' => $taxRows, 'social' => $socialRows, 'health' => $healthRows], $sourceReturnId);
+    }
+
+    /**
+     * Nahradí předpisy uvedených druhů najednou. Uvnitř cizí transakce drží vlastní savepoint: předpisy se
+     * nejdřív smažou, a když volající chybu vložení spolkne, musí zůstat původní.
+     *
+     * @param array<string,list<array{seq_no:int,amount:float,due_date:string,variable_symbol:?string}>> $rowsByKind
+     * @return array<string,int> počet předpisů per druh
+     */
+    private function replaceTogether(int $supplierId, string $type, int $periodYear, array $rowsByKind, ?int $sourceReturnId): array
+    {
+        (new DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $type, $periodYear, $rowsByKind, $sourceReturnId): void {
+            foreach ($rowsByKind as $kind => $rows) {
+                $this->schedules->replacePlanned($supplierId, $type, $kind, $periodYear, $rows, $sourceReturnId);
+            }
+        });
+        return array_map(count(...), $rowsByKind) + ['tax' => 0, 'social' => 0, 'health' => 0];
     }
 
     /**

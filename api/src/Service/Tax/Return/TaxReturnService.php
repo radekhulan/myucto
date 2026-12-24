@@ -198,7 +198,7 @@ final class TaxReturnService
             'snapshot' => $row['final_snapshot_id'] !== null
                 ? $this->snapshotMetadata($supplierId, (int) $row['final_snapshot_id'])
                 : null,
-            'constants_year' => $year,
+            'constants_year' => $type === 'po' ? TaxPeriodShape::constantsYear((new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->findByYear($supplierId, $year), $year) : $year,
             // Uložené vstupy, které zneplatnila pozdější změna jinde: `computed` je bez nich, tedy předběžný.
             ...isset($computation['podklady']['nonprofit_calculation']) ? [
                 'preliminary' => ($computation['podklady']['invalid_inputs'] ?? []) !== [],
@@ -556,7 +556,7 @@ final class TaxReturnService
         if ($row['status'] === 'final') {
             throw new TaxReturnException('already_final', 'Přiznání je již finální.', 409);
         }
-        $computation = $this->compute($supplierId, $year, $type, (array) $row['inputs'], $variant);
+        $computation = $this->compute($supplierId, $year, $type, (array) $row['inputs'], $variant, lockConstants: true);
         $nonprofit = isset($computation['podklady']['nonprofit_calculation']);
         if ($nonprofit && (($userId ?? 0) <= 0 || !is_string($expectedNonprofitFilingProofHash) || !hash_equals($computation['podklady']['nonprofit_calculation']['filing_proof_hash'], $expectedNonprofitFilingProofHash))) {
             throw new TaxReturnException('nonprofit_dppo_filing_proof_changed', 'Podklady přiznání se změnily. Načtěte výpočet a znovu potvrďte jeho aktuální důkaz.', 409);
@@ -684,8 +684,10 @@ final class TaxReturnService
                 $this->advanceSchedules->generateFromReturn(
                     $supplierId, $year, $type, (int) ($row['id'] ?? 0) ?: null, $computation['result']
                 );
-            } catch (\Throwable) {
-                // předpisy záloh jsou pomůcka; selhání jejich generování neblokuje přiznání
+            } catch (\Throwable $e) {
+                // Předpisy záloh jsou pomůcka; selhání jejich generování neblokuje přiznání. Odvolaná transakce
+                // (1020/1213) ale vzala i finalizaci, tu musí dostat vlastník transakce.
+                if (\MyInvoice\Infrastructure\Database\TransactionFailure::aborted($e)) throw $e;
             }
         }
 
@@ -771,10 +773,14 @@ final class TaxReturnService
      */
     private function autoMatchAdvancesQuietly(int $supplierId, int $periodYear, string $type): void
     {
+        $inTransaction = $this->db->pdo()->inTransaction();
         try {
-            $this->matchAdvancePayments($supplierId, $periodYear, $type);
-        } catch (\Throwable) {
-            // párování je pomůcka; jeho selhání nesmí ovlivnit načtení náhledu/karty
+            // Bez čekání: drží-li řádek uložení nebo finalizace, náhled se načte hned a platby spáruje další čtení.
+            $this->matchAdvances($supplierId, $periodYear, $type, wait: false);
+        } catch (\Throwable $e) {
+            // Párování je pomůcka; jeho selhání nesmí ovlivnit načtení náhledu/karty. Odvolaná vnější transakce
+            // (1020/1213, uložení přiznání 504) ale vzala i rozepsaný zápis, tu musí dostat její vlastník.
+            if ($inTransaction && \MyInvoice\Infrastructure\Database\TransactionFailure::aborted($e)) throw $e;
         }
     }
 
@@ -785,16 +791,41 @@ final class TaxReturnService
     public function matchAdvancePayments(int $supplierId, int $periodYear, string $type): array
     {
         $this->assertType($type);
-        $result = $this->advanceSchedules->matchPayments($supplierId, $periodYear, $type);
-        // F3 (adversariální review 2026-07): NEpřepisuje ruční hodnoty tiše — zapisuje jen
-        // do prázdných polí; kde už je ruční vstup, vrátí ho v `skipped` jako návrh k ověření.
-        $applied = $this->returns->applyAutoMatchedAdvancesIfEmpty($supplierId, $periodYear, $type, $result['totals'],
-            earlierAutoValues: $this->earlierAutoAdvanceTotals($supplierId, $periodYear, $type));
-        $result['applied'] = $applied['applied'];
-        $result['skipped_existing'] = $applied['skipped'];
-        $result['conflict'] = $applied['conflict'];
-        $result['return_prefilled'] = $applied['applied'] !== [];
-        return $result;
+        return $this->matchAdvances($supplierId, $periodYear, $type, wait: true);
+    }
+
+    /** @return array<string,mixed> */
+    private function matchAdvances(int $supplierId, int $periodYear, string $type, bool $wait): array
+    {
+        return $this->withReturnLock($supplierId, $periodYear, $type, function () use ($supplierId, $periodYear, $type): array {
+            $result = $this->advanceSchedules->matchPayments($supplierId, $periodYear, $type);
+            // F3 (adversariální review 2026-07): NEpřepisuje ruční hodnoty tiše — zapisuje jen
+            // do prázdných polí; kde už je ruční vstup, vrátí ho v `skipped` jako návrh k ověření.
+            $applied = $this->returns->applyAutoMatchedAdvancesIfEmpty($supplierId, $periodYear, $type, $result['totals'],
+                earlierAutoValues: $this->earlierAutoAdvanceTotals($supplierId, $periodYear, $type));
+            $result['applied'] = $applied['applied'];
+            $result['skipped_existing'] = $applied['skipped'];
+            $result['conflict'] = $applied['conflict'];
+            $result['return_prefilled'] = $applied['applied'] !== [];
+            return $result;
+        }, $wait);
+    }
+
+    /**
+     * Změna předpisů záloh a předvyplnění přiznání jako jedna akce: konflikt v druhé části nesmí nechat první část
+     * uloženou. Řádek přiznání se zamyká první, stejně jako při uložení přiznání, které předpisy páruje až potom.
+     *
+     * @template T
+     * @param callable():T $work
+     * @param bool $wait false = drží-li řádek někdo jiný, skončí hned chybou 1205
+     * @return T
+     */
+    private function withReturnLock(int $supplierId, int $year, string $type, callable $work, bool $wait = true): mixed
+    {
+        return (new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $year, $type, $work, $wait): mixed {
+            $this->returns->lockRegular($supplierId, $year, $type, $wait);
+            return $work();
+        });
     }
 
     /** E9 — nadcházející zálohy pro dashboard. @return array<string,mixed> */
@@ -834,17 +865,20 @@ final class TaxReturnService
     public function createAdvanceOverrideEntry(int $supplierId, string $type, array $body): array
     {
         $this->assertType($type);
-        $saved = $this->advanceSchedules->createTaxOverride(
-            $supplierId,
-            $type,
-            $this->requireDate($body['effective_from'] ?? ''),
-            $this->optionalDate($body['effective_to'] ?? null),
-            $this->money($body['amount'] ?? 0),
-            (string) ($body['periodicity'] ?? 'quarterly'),
-            $this->text($body['note'] ?? '', 255) ?: null,
-            (string) ($body['source'] ?? 'fu_decision'),
-        );
-        $this->rebuildOverrideRange($supplierId, $type, $saved);
+        $saved = $this->withAdvanceRebuild(function () use ($supplierId, $type, $body): array {
+            $saved = $this->advanceSchedules->createTaxOverride(
+                $supplierId,
+                $type,
+                $this->requireDate($body['effective_from'] ?? ''),
+                $this->optionalDate($body['effective_to'] ?? null),
+                $this->money($body['amount'] ?? 0),
+                (string) ($body['periodicity'] ?? 'quarterly'),
+                $this->text($body['note'] ?? '', 255) ?: null,
+                (string) ($body['source'] ?? 'fu_decision'),
+            );
+            $this->rebuildOverrideRange($supplierId, $type, $saved);
+            return $saved;
+        });
         return $this->advanceOverridesOverview($supplierId, $type) + ['override' => $saved];
     }
 
@@ -863,20 +897,23 @@ final class TaxReturnService
                 array_flip(['effective_from', 'effective_to', 'amount', 'periodicity', 'note', 'source']),
             );
         }
-        $saved = $this->advanceSchedules->updateTaxOverride(
-            $supplierId,
-            $id,
-            $this->requireDate($body['effective_from'] ?? ''),
-            $this->optionalDate($body['effective_to'] ?? null),
-            $this->money($body['amount'] ?? 0),
-            (string) ($body['periodicity'] ?? 'quarterly'),
-            $this->text($body['note'] ?? '', 255) ?: null,
-            (string) ($body['source'] ?? 'fu_decision'),
-        );
-        if ($before !== null) {
-            $this->rebuildOverrideRange($supplierId, $type, $before);
-        }
-        $this->rebuildOverrideRange($supplierId, $type, $saved);
+        $saved = $this->withAdvanceRebuild(function () use ($supplierId, $type, $id, $body, $before): array {
+            $saved = $this->advanceSchedules->updateTaxOverride(
+                $supplierId,
+                $id,
+                $this->requireDate($body['effective_from'] ?? ''),
+                $this->optionalDate($body['effective_to'] ?? null),
+                $this->money($body['amount'] ?? 0),
+                (string) ($body['periodicity'] ?? 'quarterly'),
+                $this->text($body['note'] ?? '', 255) ?: null,
+                (string) ($body['source'] ?? 'fu_decision'),
+            );
+            if ($before !== null) {
+                $this->rebuildOverrideRange($supplierId, $type, $before);
+            }
+            $this->rebuildOverrideRange($supplierId, $type, $saved);
+            return $saved;
+        });
         return $this->advanceOverridesOverview($supplierId, $type) + ['override' => $saved];
     }
 
@@ -888,17 +925,34 @@ final class TaxReturnService
     {
         $this->assertType($type);
         $before = $this->advanceSchedules->findTaxOverride($supplierId, $id);
-        $deleted = $this->advanceSchedules->deleteTaxOverrideById($supplierId, $id);
-        if ($before !== null) {
-            $this->rebuildOverrideRange($supplierId, $type, $before);
-        }
+        $deleted = $this->withAdvanceRebuild(function () use ($supplierId, $type, $id, $before): bool {
+            $deleted = $this->advanceSchedules->deleteTaxOverrideById($supplierId, $id);
+            if ($before !== null) {
+                $this->rebuildOverrideRange($supplierId, $type, $before);
+            }
+            return $deleted;
+        });
         return $this->advanceOverridesOverview($supplierId, $type) + ['deleted' => $deleted];
+    }
+
+    /**
+     * Zápis rozhodnutí FÚ a přepočet předpisů jsou jedna transakce: skončí-li přepočet na zámku,
+     * neuloží se ani rozhodnutí a celou akci jde zopakovat.
+     *
+     * @template T
+     * @param callable():T $work
+     * @return T
+     */
+    private function withAdvanceRebuild(callable $work): mixed
+    {
+        return (new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db))->transaction($work);
     }
 
     /**
      * Přepočítá předpisy pro každé zdaňovací období, které rozsah rozhodnutí protíná; u PO
      * s hospodářským rokem patří datum k roku, ve kterém období začalo
-     * (best-effort — přepočet je pomůcka, nesmí shodit zápis rozhodnutí).
+     * (best-effort — přepočet je pomůcka, nesmí shodit zápis rozhodnutí; výjimkou je souběh,
+     * viz {@see withAdvanceRebuild()}).
      * @param array<string,mixed> $override
      */
     private function rebuildOverrideRange(int $supplierId, string $type, array $override): void
@@ -917,8 +971,10 @@ final class TaxReturnService
         for ($year = $fromYear; $year <= $toYear; $year++) {
             try {
                 $this->rebuildAdvancesForPeriod($supplierId, $year, $type, false);
-            } catch (\Throwable) {
-                // přepočet je pomůcka; jeho selhání nesmí shodit CRUD rozhodnutí
+            } catch (\Throwable $e) {
+                // Přepočet je pomůcka; jeho selhání nesmí shodit CRUD rozhodnutí. Souběh ale jde zopakovat,
+                // a spolknutý by nechal staré předpisy s odpovědí, že je vše uložené.
+                if (\MyInvoice\Infrastructure\Database\TransactionFailure::lockConflict($e)) throw $e;
             }
         }
     }
@@ -960,10 +1016,12 @@ final class TaxReturnService
         $this->assertType($type);
         $this->assertScheduleBelongs($supplierId, $periodYear, $type, $scheduleId);
         $paidOn = $paidOn !== null && $paidOn !== '' ? $this->date($paidOn) : null;
-        if (!$this->advanceSchedules->confirmPaidManual($supplierId, $scheduleId, $amount, $paidOn ?: null)) {
-            throw new TaxReturnException('not_planned', 'Potvrdit lze jen dosud nezaplacený předpis.', 409);
-        }
-        return $this->advancesResultWithPrefill($supplierId, $periodYear, $type);
+        return $this->withReturnLock($supplierId, $periodYear, $type, function () use ($supplierId, $periodYear, $type, $scheduleId, $amount, $paidOn): array {
+            if (!$this->advanceSchedules->confirmPaidManual($supplierId, $scheduleId, $amount, $paidOn ?: null)) {
+                throw new TaxReturnException('not_planned', 'Potvrdit lze jen dosud nezaplacený předpis.', 409);
+            }
+            return $this->advancesResultWithPrefill($supplierId, $periodYear, $type);
+        });
     }
 
     /**
@@ -974,10 +1032,10 @@ final class TaxReturnService
     {
         $this->assertType($type);
         $kind = in_array($kind, ['tax', 'social', 'health'], true) ? $kind : null;
-        $count = $this->advanceSchedules->confirmAllPaidManual($supplierId, $type, $periodYear, $kind);
-        $out = $this->advancesResultWithPrefill($supplierId, $periodYear, $type);
-        $out['confirmed'] = $count;
-        return $out;
+        return $this->withReturnLock($supplierId, $periodYear, $type, function () use ($supplierId, $periodYear, $type, $kind): array {
+            $count = $this->advanceSchedules->confirmAllPaidManual($supplierId, $type, $periodYear, $kind);
+            return $this->advancesResultWithPrefill($supplierId, $periodYear, $type) + ['confirmed' => $count];
+        });
     }
 
     /** E9/#43 — vrátí ručně potvrzený předpis do 'planned'. @return array<string,mixed> */
@@ -2265,10 +2323,11 @@ final class TaxReturnService
         return ['value' => $resolved['value'], 'source' => $resolved['source'], 'warning' => $resolved['warning']];
     }
 
-    /** @param bool $keepNegativeLines důkaz v podobě starších záznamů se záporným řádkem (jen pro porovnání podkladů s takovým záznamem) */
-    public function currentNonprofitProof(int $supplierId,int $year,array $inputs,bool $keepNegativeLines=false):array
+    /** @param bool $keepNegativeLines důkaz v podobě starších záznamů se záporným řádkem (jen pro porovnání podkladů s takovým záznamem)
+     *  @param bool $lockConstants se zámkem konstant musí být otevřená transakce */
+    public function currentNonprofitProof(int $supplierId,int $year,array $inputs,bool $keepNegativeLines=false,bool $lockConstants=true):array
     {
-        $record=$this->compute($supplierId,$year,'po',$inputs,keepNegativeLines:$keepNegativeLines)['podklady']['nonprofit_calculation']??null;if(!is_array($record))throw new TaxReturnException('nonprofit_dppo_stored_proof_invalid','Aktuální důkaz DPPO 504 nelze sestavit.',409);return$record;
+        $record=$this->compute($supplierId,$year,'po',$inputs,keepNegativeLines:$keepNegativeLines,lockConstants:$lockConstants)['podklady']['nonprofit_calculation']??null;if(!is_array($record))throw new TaxReturnException('nonprofit_dppo_stored_proof_invalid','Aktuální důkaz DPPO 504 nelze sestavit.',409);return$record;
     }
 
     private function assertAccountingDecree(int $supplierId, int $year, string $type, string $operation = Dppo504CapabilityService::COMPUTE): void
@@ -2313,17 +2372,20 @@ final class TaxReturnService
 
     /**
      * @param array<string,mixed> $inputs
+     * @param bool $lockConstants u DPPO 504 zamkne do konce transakce konstanty, ze kterých se počítá daň i lhůty ztráty:
+     *        uložení vstupů, finalizace, brána podání a použití daňové úspory. Čtení nezamyká.
+     *        Odečet ztráty zamyká konstanty navíc sám ({@see TaxLossService::allocationPlan()}), i u vyhlášky 500 a DPFO.
      * @return array{result:array<string,mixed>,podklady:array<string,mixed>,warnings:list<string>}
      */
-    private function compute(int $supplierId, int $year, string $type, array $inputs, string $variant = 'radne', ?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $problems = null, bool $keepNegativeLines = false): array
+    private function compute(int $supplierId, int $year, string $type, array $inputs, string $variant = 'radne', ?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $problems = null, bool $keepNegativeLines = false, bool $lockConstants = false): array
     {
         $this->assertAccountingDecree($supplierId, $year, $type);
         try {
             // DPPO: sazba a konstanty roku prvního dne zdaňovacího období (prodloužené první
             // období 10. 11. 2026 – 31. 12. 2027 s labelem 2027 bere konstanty 2026).
-            $const = $this->constants->forExactYear($type === 'po'
-                ? TaxPeriodShape::constantsYear((new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->findByYear($supplierId, $year), $year)
-                : $year);
+            $const = $type === 'po'
+                ? $this->constants->forTaxPeriod((new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->findByYear($supplierId, $year), $year)
+                : $this->constants->forExactYear($year);
         } catch (\OutOfRangeException $e) {
             throw new TaxReturnException('missing_tax_constants', $e->getMessage(), 422);
         }
@@ -2334,6 +2396,14 @@ final class TaxReturnService
             } else {
                 $data = $problems->gathered(fn (): array => $this->dppoData->gather($supplierId, $year, $problems->inputs(), $problems));
                 $inputs = $problems->inputs();
+            }
+            // Až po podkladech firmy: zápisy různých firem tak berou společný řádek konstant ve stejném pořadí jako dosud.
+            if ($lockConstants && $data['accounting_decree'] === '504') {
+                try {
+                    $const = $this->constants->forTaxPeriod($data['period'], $year, true);
+                } catch (\OutOfRangeException $e) {
+                    throw new TaxReturnException('missing_tax_constants', $e->getMessage(), 422);
+                }
             }
             $result = $this->dppoCalc->compute($data, $inputs, $const);
             $newTax = (float) ($result['summary']['total_tax'] ?? 0);
@@ -2363,7 +2433,7 @@ final class TaxReturnService
             if ($data['accounting_decree'] === '504') {
                 [$yearLoss,$appliedLoss]=$this->lossFigures('po',$result);
                 try {
-                    $data['loss_appendix']=$this->losses->dppoAppendixCard($supplierId,$year,$data['period'],$appliedLoss,$yearLoss);
+                    $data['loss_appendix']=$this->losses->dppoAppendixCard($supplierId,$year,$data['period'],$appliedLoss,$yearLoss,$lockConstants);
                 } catch (TaxReturnException $e) {
                     if ($problems === null || !$problems->lossAppendixFailed($e)) throw $e;
                     $data['loss_appendix']=DppoLossAppendix::unavailable($data['period']);
@@ -2488,13 +2558,13 @@ final class TaxReturnService
      * @param array<string,mixed> $inputs
      * @return array{0:array{result:array<string,mixed>,podklady:array<string,mixed>,warnings:list<string>},1:?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems}
      */
-    private function computeDraft(int $supplierId, int $year, string $type, array $inputs, string $variant): array
+    private function computeDraft(int $supplierId, int $year, string $type, array $inputs, string $variant, bool $lockConstants = false): array
     {
         if (!$this->isNonprofit($supplierId, $year, $type)) {
-            return [$this->compute($supplierId, $year, $type, $inputs, $variant), null];
+            return [$this->compute($supplierId, $year, $type, $inputs, $variant, lockConstants: $lockConstants), null];
         }
         [$computation, $invalid, $problems] = \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems::run($inputs,
-            fn (\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $collector): array => $this->compute($supplierId, $year, $type, $collector->inputs(), $variant, $collector));
+            fn (\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $collector): array => $this->compute($supplierId, $year, $type, $collector->inputs(), $variant, $collector, lockConstants: $lockConstants));
         if ($invalid !== []) {
             $computation['podklady']['invalid_inputs'] = $this->withSources($supplierId, $invalid);
             array_unshift($computation['warnings'], array_filter($invalid, static fn (array $item): bool => $item['removal'] !== null) !== []
@@ -2556,7 +2626,7 @@ final class TaxReturnService
      */
     private function assertNoNewInvalidInputs(int $supplierId, int $year, string $type, array $clean, array $stored, string $variant): void
     {
-        $after = $this->computeDraft($supplierId, $year, $type, $clean, $variant)[1];
+        $after = $this->computeDraft($supplierId, $year, $type, $clean, $variant, lockConstants: true)[1];
         if ($after === null || !$after->any()) return;
         try {
             $before = $this->computeDraft($supplierId, $year, $type, $stored, $variant)[1];

@@ -887,6 +887,43 @@ final class TaxAdvanceScheduleServiceTest extends TestCase
         self::assertSame([], $this->dueDates(2101));
     }
 
+    /** Rok 2101 nemá konstanty: předpisy daně z rozhodnutí FÚ vzniknou, pojistné zůstane původní a ruční přepočet to ohlásí. */
+    public function testOverrideOfAPersonWorksForYearWithoutConstants(): void
+    {
+        $this->db->pdo()->prepare("INSERT INTO tax_advance_schedules (supplier_id, taxpayer_type, advance_kind, period_year, seq_no, amount, due_date) VALUES (?, 'fo', 'social', 2102, 1, 1234, '2102-02-28')")
+            ->execute([$this->supplierId]);
+        $amounts = fn (string $kind): array => array_values(array_map(fn (array $r): float => (float) $r['amount'],
+            array_filter($this->repo->listForYear($this->supplierId, 2102, 'fo'), fn (array $r): bool => $r['advance_kind'] === $kind)));
+
+        $saved = $this->taxReturns->createAdvanceOverrideEntry($this->supplierId, 'fo', [
+            'effective_from' => '2102-01-01', 'effective_to' => '2102-12-31', 'amount' => 20000, 'periodicity' => 'semiannual',
+        ])['override'];
+        self::assertSame([[20000.0, 20000.0], [1234.0]], [$amounts('tax'), $amounts('social')]);
+
+        $this->overrides->updateById($this->supplierId, (int) $saved['id'], 2102, '2102-01-01', '2102-12-31', 30000.0, 'semiannual', null, 'fu_decision');
+        try {
+            $this->taxReturns->generateAdvanceSchedulesForPeriod($this->supplierId, 2102, 'fo');
+            self::fail('Chybějící konstanty se musí ohlásit.');
+        } catch (\MyInvoice\Service\Tax\Return\TaxReturnException $e) {
+            self::assertSame('missing_tax_constants', $e->errorCode);
+        }
+        self::assertSame([[30000.0, 30000.0], [1234.0]], [$amounts('tax'), $amounts('social')]);
+    }
+
+    /** Přehled pojistného může selhat i jinak než chybějícími konstantami; předpisy daně na něm nezávisí. */
+    public function testTaxAdvancesAreStoredWhenInsuranceSummaryFails(): void
+    {
+        $broken = (new \ReflectionClass(\MyInvoice\Service\Tax\Return\InsuranceSummaryService::class))->newInstanceWithoutConstructor();
+        $service = new TaxAdvanceScheduleService($this->repo, $broken, $this->db, new \MyInvoice\Repository\TaxConstantsRepository($this->db), $this->overrides, $this->paidAdvances);
+        $failure = null;
+        try {
+            $service->generateFromReturn($this->supplierId, 2100, 'fo', null, ['next_advances' => ['regime' => 'semiannual', 'count' => 2, 'amount' => 24000.0, 'total' => 48000.0]]);
+        } catch (\Error $failure) {
+        }
+        self::assertStringContainsString('must not be accessed before initialization', (string) $failure?->getMessage());
+        self::assertSame(['2101-06-15', '2101-12-15'], $this->dueDates(2101, 'fo'));
+    }
+
     /** FO má zdaňovací období vždy kalendářní rok, i kdyby účetní období bylo jiné. */
     public function testNaturalPersonAdvancesStayOnCalendarYear(): void
     {

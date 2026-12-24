@@ -184,6 +184,18 @@ final class TaxReturnRepository
         return $this->find($supplierId, $year, $type, $variant, $seq);
     }
 
+    /** Zamkne řádek řádného přiznání do konce transakce volajícího; přiznání nemusí existovat. */
+    public function lockRegular(int $supplierId, int $year, string $type, bool $wait = true): void
+    {
+        if (!$this->db->pdo()->inTransaction()) throw new \LogicException('Zamknutí přiznání vyžaduje transakci.');
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT id FROM income_tax_returns
+              WHERE supplier_id = ? AND year = ? AND taxpayer_type = ? AND variant = 'radne' AND variant_seq = 1 FOR UPDATE" . ($wait ? '' : ' NOWAIT')
+        );
+        $stmt->execute([$supplierId, $year, $this->normType($type)]);
+        $stmt->fetchAll();
+    }
+
     /**
      * Zapíše id posledního archivovaného podání (tax_submissions) k přiznání.
      * NEinkrementuje row_version (audit metadata, ne uživatelský vstup).

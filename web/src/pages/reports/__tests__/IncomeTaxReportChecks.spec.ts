@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   deniedWrite: '',
   saveInputs: vi.fn(),
   finalize: vi.fn(),
+  reopen: vi.fn(),
   taxpayerType: 'po' as 'po' | 'fo',
   get: vi.fn(),
   prefinalizeCheck: vi.fn<typeof taxReturnApi.prefinalizeCheck>(),
@@ -19,6 +20,10 @@ const m = vi.hoisted(() => ({
   replace: vi.fn(),
   download: vi.fn(),
   reportPdfUrl: vi.fn(),
+  generateAdvances: vi.fn(),
+  updateAdvanceAmount: vi.fn(),
+  unconfirmAdvance: vi.fn(),
+  matchAdvances: vi.fn(),
 }))
 
 vi.mock('@/api/taxReturn', () => ({
@@ -26,6 +31,11 @@ vi.mock('@/api/taxReturn', () => ({
     get: m.get,
     saveInputs: m.saveInputs,
     finalize: m.finalize,
+    reopen: m.reopen,
+    generateAdvances: m.generateAdvances,
+    updateAdvanceAmount: m.updateAdvanceAmount,
+    unconfirmAdvance: m.unconfirmAdvance,
+    matchAdvances: m.matchAdvances,
     prefinalizeCheck: m.prefinalizeCheck,
     saveOpeningLoss: m.saveOpeningLoss,
     deleteOpeningLoss: vi.fn(),
@@ -41,7 +51,10 @@ vi.mock('@/api/accounting', () => ({ accountingApi: { listPeriods: m.listPeriods
 vi.mock('@/api/tax', () => ({ taxApi: { saveProfile: vi.fn() } }))
 vi.mock('@/api/taxEvidence', () => ({ taxEvidenceApi: { closing: vi.fn().mockResolvedValue(null) } }))
 vi.mock('@/api/errors', () => ({
-  apiErrorMessage: (e: unknown) => String((e as { message?: string })?.message ?? e),
+  apiErrorMessage: (e: unknown) => {
+    const err = e as { message?: string, response?: { data?: { error?: { message?: string } } } } | undefined
+    return String(err?.response?.data?.error?.message ?? err?.message ?? e)
+  },
   apiErrorCode: (e: unknown) => String((e as { code?: string })?.code ?? ''),
   accountingPeriodRoute: (fiscalYear?: number) => ({ name: 'accounting-periods', query: { fiscal_year: String(fiscalYear) } }),
 }))
@@ -335,6 +348,7 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
       ['save', 'nonprofit_dppo_j6_receipt_invalid'], ['finalize', 'nonprofit_dppo_j6_receipt_invalid'],
       ['save', 'nonprofit_dppo_profile_conflict'], ['finalize', 'nonprofit_dppo_profile_conflict'],
       ['save', 'loss_allocation_insufficient'], ['finalize', 'loss_already_applied'], ['save', 'nonprofit_tax_joint_changed'],
+      ['save', 'tax_return_busy'], ['finalize', 'tax_return_busy'],
     ] as const)('keeps the unsaved inputs when %s ends with the 409 calculation error %s', async (action, code) => {
       const failure = { message: 'Synthetic calculation error', code, response: { status: 409 } }
       const kept = makeState('po')
@@ -366,6 +380,61 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
       await (w.vm as unknown as Record<typeof action, () => Promise<void>>)[action]()
       await flushPromises()
       expect(m.get).toHaveBeenCalledTimes(1)
+    })
+
+    it.each(['generateAdvances', 'matchAdvances'] as const)('%s shows the server message, not the HTTP status', async (action) => {
+      m[action].mockReset().mockRejectedValue({
+        message: 'Request failed with status code 409',
+        response: { status: 409, data: { error: { code: 'tax_return_busy', message: 'Synthetic busy' } } },
+      })
+      const w = await mountPage(makeState('po'))
+      const page = w.vm as unknown as Record<typeof action, () => Promise<void>> & { advancesMsg: string }
+      await page[action]()
+      await flushPromises()
+      expect(page.advancesMsg).toBe('Synthetic busy')
+    })
+
+    it.each([['saveEditAmount', 'updateAdvanceAmount'], ['unconfirmAdvance', 'unconfirmAdvance']] as const)('%s clears the busy message when the repeated attempt succeeds', async (action, call) => {
+      m[call].mockReset()
+        .mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'tax_return_busy', message: 'Synthetic busy' } } } })
+        .mockResolvedValueOnce({ schedules: [] })
+      const w = await mountPage(makeState('po'))
+      const page = w.vm as unknown as Record<typeof action, (a: { id: number }) => Promise<void>> & { advancesMsg: string }
+      await page[action]({ id: 1 })
+      expect(page.advancesMsg).toBe('Synthetic busy')
+      await page[action]({ id: 1 })
+      expect(page.advancesMsg).toBe('')
+    })
+
+    it.each(['finalize', 'reopen'] as const)('clears the busy message when the repeated %s succeeds', async (action) => {
+      const done = makeState('po')
+      m.saveInputs.mockReset().mockResolvedValue(done)
+      m[action].mockReset()
+        .mockRejectedValueOnce({ message: 'Synthetic busy', code: 'tax_return_busy', response: { status: 409 } })
+        .mockResolvedValueOnce(done)
+      const w = await mountPage(makeState('po'))
+      const page = w.vm as unknown as Record<typeof action, () => Promise<void>> & { dirty: boolean }
+      await page[action]()
+      await flushPromises()
+      expect(w.text()).toContain('Synthetic busy')
+      // Bez rozepsaných změn se před finalizací neukládá, hlášku tedy musí smazat akce sama.
+      page.dirty = false
+      await page[action]()
+      await flushPromises()
+      expect(m[action]).toHaveBeenCalledTimes(2)
+      expect(w.text()).not.toContain('Synthetic busy')
+    })
+
+    it.each([
+      ['tax_return_busy', 0], ['version_conflict', 1], ['not_final', 1],
+    ] as const)('after a failed reopen with %s loads the return %i times', async (code, loads) => {
+      m.reopen.mockReset().mockRejectedValue({ message: 'Synthetic conflict', code, response: { status: 409 } })
+      const w = await mountPage(makeState('po'))
+      m.get.mockClear()
+      await (w.vm as unknown as { reopen: () => Promise<void> }).reopen()
+      await flushPromises()
+      expect(m.get).toHaveBeenCalledTimes(loads)
+      if (loads === 0) expect(w.text()).toContain('Synthetic conflict')
     })
 
     it.each(['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_assessment_required'])('offers no link without the accounting permission (%s)', async (code) => {

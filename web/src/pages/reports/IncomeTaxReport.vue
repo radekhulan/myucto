@@ -95,8 +95,8 @@ function showError(e: unknown, fallback?: string) {
   errorCode.value = apiErrorCode(e)
 }
 // Znovu načíst přiznání má smysl jen tam, kde se na serveru opravdu změnilo. Stejný stav 409 mají i chyby výpočtu
-// (neaktuální posouzení, nedostatečná ztráta, změněná alokace); u nich by načtení zahodilo rozepsané vstupy i hlášku.
-const RETURN_CHANGED = new Set(['version_conflict', 'return_finalized', 'already_final', 'nonprofit_dppo_filing_proof_changed'])
+// (neaktuální posouzení, nedostatečná ztráta, změněná alokace) a souběh (`tax_return_busy`, akci stačí zopakovat); u nich by načtení zahodilo rozepsané vstupy i hlášku.
+const RETURN_CHANGED = new Set(['version_conflict', 'return_finalized', 'already_final', 'not_final', 'nonprofit_dppo_filing_proof_changed'])
 function needsReload(e: unknown): boolean {
   return RETURN_CHANGED.has(apiErrorCode(e))
 }
@@ -510,6 +510,9 @@ async function removeInvalidInput(removal: Record<string, unknown>) {
 
 async function finalize() {
   if (!state.value) return
+  // Hláška předchozího pokusu (např. `tax_return_busy`) nesmí zablokovat opakování.
+  error.value = ''
+  errorCode.value = ''
   if (dirty.value) await save()
   if (error.value) return
   saving.value = true
@@ -527,12 +530,14 @@ async function finalize() {
 async function reopen() {
   if (!state.value) return
   saving.value = true
+  error.value = ''
+  errorCode.value = ''
   try {
     state.value = await taxReturnApi.reopen(type.value, year.value, state.value.return.row_version, variant.value, seqParam())
     hydrateInputs(state.value.return.inputs, state.value.last_known_tax_suggested)
   } catch (e: any) {
     showError(e)
-    if (e?.response?.status === 409) await load()
+    if (needsReload(e)) await load()
   } finally {
     saving.value = false
   }
@@ -690,7 +695,7 @@ async function generateAdvances() {
   try {
     await taxReturnApi.generateAdvances(type.value, year.value)
     await loadAdvances()
-  } catch (e) { advancesMsg.value = (e as Error).message } finally { advancesBusy.value = false }
+  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
 }
 async function matchAdvances() {
   advancesBusy.value = true
@@ -711,7 +716,7 @@ async function matchAdvances() {
     advancesMsg.value = parts.join(' ')
     await loadAdvances()
     if (res.return_prefilled) await load()
-  } catch (e) { advancesMsg.value = (e as Error).message } finally { advancesBusy.value = false }
+  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
 }
 function advanceKindLabel(k: string): string {
   return t(`taxReturn.advance_kind_${k}`)
@@ -812,6 +817,7 @@ function startEditAmount(a: AdvanceSchedule) {
 }
 async function saveEditAmount(a: AdvanceSchedule) {
   advancesBusy.value = true
+  advancesMsg.value = ''
   try {
     const res = await taxReturnApi.updateAdvanceAmount(type.value, year.value, a.id, editAmountValue.value)
     advances.value = res.schedules
@@ -829,6 +835,7 @@ async function confirmAdvance(a: AdvanceSchedule) {
 }
 async function unconfirmAdvance(a: AdvanceSchedule) {
   advancesBusy.value = true
+  advancesMsg.value = ''
   try {
     const res = await taxReturnApi.unconfirmAdvance(type.value, year.value, a.id)
     advances.value = res.schedules
