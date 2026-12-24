@@ -35,7 +35,7 @@ const incompleteText = computed(() => {
 const following = (s: SavingSource) => props.periods.find(p => p.starts_on === dayAfter(s.source.basis.period.ends_on))
 const actions = computed<ActionItem[]>(() => [
  { key: 'preview-use', label: t('nonprofitDppo.previewUse'), icon: 'eye', variant: 'primary', tier: 'secondary', show: Boolean(props.source), disabled: props.locked || props.stale || !props.writable || !usable.value, run: () => emit('review', false) },
- { key: 'preview-reverse', label: t('nonprofitDppo.previewReverse'), icon: 'uturn', variant: 'danger', tier: 'secondary', show: used.value, disabled: props.locked || props.stale || !props.writable || !form.value.eventId, run: () => emit('review', true) },
+ { key: 'preview-reverse', label: t('nonprofitDppo.previewReverse'), icon: 'uturn', variant: 'danger', tier: 'secondary', show: used.value, disabled: props.locked || props.stale || !props.writable || !props.reversible.length, run: () => emit('review', true) },
 ])
 const retry = computed<ActionItem[]>(() => [{ key: 'retry-savings', label: t('nonprofitDppo.savingsRetry'), icon: 'cycle', variant: 'neutral', tier: 'secondary', disabled: props.locked, run: () => emit('retry') }])
 </script>

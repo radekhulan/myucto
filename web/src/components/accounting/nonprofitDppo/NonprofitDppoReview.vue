@@ -8,7 +8,8 @@ const acknowledged = defineModel<boolean>('acknowledged', { required: true })
 const emit = defineEmits<{ confirm: [] }>()
 const { t } = useI18n(), heading = ref<HTMLElement | null>(null)
 // Tlačítko, které rekapitulaci otevřelo, zmizí nebo se během kontroly vypne; bez přesunu by fokus spadl na začátek stránky.
-onMounted(() => heading.value?.focus())
+// Píše-li uživatel mezitím v jiném panelu, klávesnici mu nebere.
+onMounted(() => { if (document.hasFocus()) heading.value?.focus() })
 const actions = computed<ActionItem[]>(() => [{ key: 'confirm', label: t(props.uncertain ? 'nonprofitDppo.retry' : 'nonprofitDppo.confirm'), icon: 'check', variant: 'success', tier: props.uncertain || props.primary ? 'primary' : 'secondary', disabled: props.busy || (!props.uncertain && (props.locked || !acknowledged.value)) || !props.canConfirm, run: () => emit('confirm') }])
 </script>
 <template>

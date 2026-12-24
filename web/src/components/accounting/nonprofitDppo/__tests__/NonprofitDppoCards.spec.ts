@@ -773,11 +773,18 @@ describe('obrazovka na akci vždy odpoví', () => {
   const withSaving = async (over: object = {}) => { api.savings.mockResolvedValue(savings(saving(2024, { eligible_costs: [cost], ...over }))); await open() }
   const fillSaving = async () => { await w.get('[data-field=cost]').setValue('31'); await flushPromises(); await w.get('[data-field=purpose]').setValue('nonbusiness'); await w.get('[data-field=amount]').setValue('1'); await w.get('[data-field=use-evidence]').setValue('Synthetic') }
   const incomplete = () => w.find('[data-test=saving-incomplete]')
-  /** Jediná chyba akce na stránce, v kartě `step` (null = pod hlavičkou), s fokusem. */
+  const later = () => { let resolve!: (v: unknown) => void, reject!: (e: unknown) => void; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
+  const scrolled = vi.fn()
+  let here = true
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+  beforeEach(() => { here = true; scrolled.mockReset(); vi.spyOn(document, 'hasFocus').mockImplementation(() => here); Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value(this: HTMLElement) { scrolled(this) } }) })
+  afterEach(() => { vi.restoreAllMocks(); if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original); else delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView })
+  /** Jediná chyba akce na stránce, v kartě `step` (null = pod hlavičkou), stránka na ni najela a má fokus. */
   const expectError = (step: string | null, text: string) => {
     const errors = w.findAll('[data-action-error]')
     expect(errors.map(e => e.text())).toEqual([text])
     expect(errors[0]!.element.closest('article')?.getAttribute('data-step') ?? null).toBe(step)
+    expect(scrolled).toHaveBeenLastCalledWith(errors[0]!.element)
     expect(document.activeElement).toBe(errors[0]!.element)
   }
 
@@ -795,14 +802,24 @@ describe('obrazovka na akci vždy odpoví', () => {
   })
   it('zrušení použití bez důvodu řekne, co chybí', async () => {
     await withSaving({ events: [{ id: 5, operation: 'use', original_id: null, cost_line_id: 31, amount_cents: '100' }] })
-    await w.get('[data-field=event]').setValue('5'); await click('nonprofitDppo.previewReverse')
+    await click('nonprofitDppo.previewReverse')
+    expect(incomplete().text()).toBe('nonprofitDppo.reverseIncomplete')
+    await w.get('[data-field=event]').setValue('5')
+    expect(incomplete().exists()).toBe(false)
+    await click('nonprofitDppo.previewReverse')
     expect(api.previewReverse).not.toHaveBeenCalled()
     expect(incomplete().text()).toBe('nonprofitDppo.reverseIncomplete')
   })
   it('výzva k doplnění nepřejde do jiného období ani přes obnovení', async () => {
-    await withSaving({ next_period: null }); await click('nonprofitDppo.previewUse')
+    api.periods.mockResolvedValue([period(2027), period(2025)])
+    await withSaving({ source: { ...saving(2023).source } }); await click('nonprofitDppo.previewUse')
     await click('nonprofitDppo.refresh', bar())
     expect(incomplete().exists()).toBe(false)
+    await click('nonprofitDppo.previewUse'); expect(incomplete().exists()).toBe(true)
+    await w.get('[data-field=period]').setValue('2027'); await flushPromises()
+    expect(w.find('[data-field=cost]').exists()).toBe(true)
+    expect(incomplete().exists()).toBe(false)
+    api.periods.mockResolvedValue([period(2026), period(2025)])
     w.unmount()
     api.profile.mockImplementation((_s: number, id: number) => Promise.resolve(overview(period(id), null)))
     await open(); await click('nonprofitDppo.reviewProfile')
@@ -811,7 +828,9 @@ describe('obrazovka na akci vždy odpoví', () => {
     expect(w.find('[data-test=profile-incomplete]').exists()).toBe(false)
   })
   it('neúplné snížení řekne, co chybí', async () => {
-    await open(); await check(ready()); await w.get('[data-field=reduction]').setValue('5,5'); await click('nonprofitDppo.saveReduction')
+    await open(); await check(ready()); await w.get('[data-field=reduction]').setValue('5'); await click('nonprofitDppo.saveReduction')
+    expect(w.find('[data-test=reduction-incomplete]').exists()).toBe(true)
+    await w.get('[data-field=reduction-evidence]').setValue('Synthetic'); await w.get('[data-field=reduction]').setValue('5,5'); await click('nonprofitDppo.saveReduction')
     expect(api.saveReduction).not.toHaveBeenCalled()
     expect(card('reduction').get('[data-test=reduction-incomplete]').text()).toBe('nonprofitDppo.reductionIncomplete')
     await w.get('[data-field=reduction]').setValue('5')
@@ -862,10 +881,49 @@ describe('obrazovka na akci vždy odpoví', () => {
     w.findComponent({ name: 'InvalidReturnInputs' }).vm.$emit('remove', { loss_carryforward: 0 }); await flushPromises()
     expectError('reduction', 'Synthetic conflict')
   })
-  it('chyba, po které karty zmizely nebo se načetly znovu, je pod hlavičkou', async () => {
+  it('odmítnutá kontrola připravenosti je vidět v její kartě', async () => {
     await open(); api.readiness.mockRejectedValueOnce(conflict); await click('nonprofitDppo.checkReadiness')
-    expectError(null, 'Synthetic conflict')
-    await check(ready()); await click('nonprofitDppo.acceptance.accept', bar()); await fillAcceptance()
+    expectError('readiness', 'Synthetic conflict')
+  })
+  it('akceptace, která se znovu nenačte, to řekne v kartě Přiznání po kontrole i po dalším pokusu', async () => {
+    api.acceptance.mockRejectedValue(conflict); await open(); await check(ready())
+    expectError('filing', 'Synthetic conflict')
+    ;(document.activeElement as HTMLElement).blur()
+    await click('nonprofitDppo.savingsRetry', card('filing'))
+    expectError('filing', 'Synthetic conflict')
+  })
+  it('hláška se neobjeví nejdřív pod hlavičkou, když po chybě následuje další čtení', async () => {
+    await open(); await check(ready()); await click('nonprofitDppo.acceptance.accept', bar()); await fillAcceptance()
+    const slow = later(); api.changeAcceptance.mockRejectedValue(conflict); api.profile.mockReturnValue(slow.promise)
+    await click('nonprofitDppo.acceptance.accept')
+    expectError('filing', 'Synthetic conflict')
+    slow.resolve(overview()); await flushPromises()
+    expectError('filing', 'Synthetic conflict')
+  })
+  it('neúplný další pokus nenechá vedle výzvy starou chybu', async () => {
+    await withSaving(); await fillSaving(); api.previewUse.mockRejectedValueOnce(conflict); await click('nonprofitDppo.previewUse')
+    await w.get('[data-field=use-evidence]').setValue(''); await click('nonprofitDppo.previewUse')
+    expect(w.find('[data-action-error]').exists()).toBe(false)
+    expect(incomplete().exists()).toBe(true)
+  })
+  it('hláška o změně profilu nepřejde do období, na které mezitím vedl odkaz', async () => {
+    await open(); await check(ready()); await click('nonprofitDppo.acceptance.accept', bar()); await fillAcceptance()
+    const slow = later(); api.changeAcceptance.mockReturnValue(slow.promise)
+    await button('nonprofitDppo.acceptance.accept')!.trigger('click'); await w.setProps({ initialPeriod: 2026 })
+    api.profile.mockImplementation((_s: number, id: number) => Promise.resolve(overview(period(id), { ...profile, id: 4, revision_no: 2 })))
+    slow.resolve(acceptance({ accepted: true })); await flushPromises()
+    expect(status().period?.id).toBe(2026)
+    expect(w.find('[data-action-error]').exists()).toBe(false)
+  })
+  it('chyba ani rekapitulace nevezmou klávesnici, když uživatel píše v jiném panelu', async () => {
+    api.previewUse.mockRejectedValueOnce(conflict).mockResolvedValue(plan); await withSaving(); await fillSaving(); here = false
+    const before = document.activeElement
+    await click('nonprofitDppo.previewUse'); expect(scrolled).toHaveBeenLastCalledWith(w.get('[data-action-error]').element)
+    await click('nonprofitDppo.previewUse'); expect(w.find('[data-test=confirmation]').exists()).toBe(true)
+    expect(document.activeElement).toBe(before)
+  })
+  it('chyba, po které se karty načetly znovu, je pod hlavičkou', async () => {
+    await open(); await check(ready()); await click('nonprofitDppo.acceptance.accept', bar()); await fillAcceptance()
     api.changeAcceptance.mockResolvedValue(acceptance({ accepted: true })); api.profile.mockResolvedValue(overview(period(2025), { ...profile, id: 4, revision_no: 2 }))
     await click('nonprofitDppo.acceptance.accept')
     expectError(null, 'nonprofitDppo.profileChanged')
@@ -886,6 +944,12 @@ describe('obrazovka na akci vždy odpoví', () => {
     api.profile.mockReturnValueOnce(new Promise((_r, e) => { reject = e })); await w.get('[data-field=period]').setValue('2026'); await flushPromises()
     expect(shown()).toBe(true)
     reject(new Error('x')); await flushPromises()
+    expect(shown()).toBe(false)
+    // Obnovení po chybě profilu: než dorazí období, stránka nesmí být prázdná bez vysvětlení.
+    api.periods.mockReturnValueOnce(new Promise(r => { resolve = r })); await click('nonprofitDppo.refresh', bar())
+    expect(shown()).toBe(true)
+    expect(status()).toMatchObject({ loading: true, profileError: false })
+    resolve([period(2026), period(2025)]); await flushPromises()
     expect(shown()).toBe(false)
   })
 })

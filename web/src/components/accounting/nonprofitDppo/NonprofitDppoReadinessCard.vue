@@ -9,7 +9,7 @@ import { PENDING_RESULT_CODE, resultDecisionLink } from '@/utils/resultDecisionL
 import NonprofitDppoCard from './NonprofitDppoCard.vue'
 import { SOURCES_INCOMPLETE_CODE } from './nonprofitDppoNextStep'
 import { periodLocked } from './nonprofitDppoPeriod'
-const props = defineProps<{ legal: LegalOverview; supported: boolean; canManage: boolean; canWriteAccounting: boolean; /** Ověření už stojí v horní liště. */ checkInBar: boolean; locked: boolean; loading: boolean; /** Počet řádků se zjištěním; null = nezjištěn. */ findingCount: number | null; /** Použití úspory změnilo základ daně. */ recheck: boolean }>()
+const props = defineProps<{ legal: LegalOverview; supported: boolean; canManage: boolean; canWriteAccounting: boolean; /** Ověření už stojí v horní liště. */ checkInBar: boolean; locked: boolean; loading: boolean; /** Počet řádků se zjištěním; null = nezjištěn. */ findingCount: number | null; /** Použití úspory změnilo základ daně. */ recheck: boolean; error?: string }>()
 const emit = defineEmits<{ check: []; profile: [] }>()
 const { t } = useI18n()
 const caps = computed(() => props.legal.capabilities)
@@ -41,7 +41,7 @@ const state = computed(() => !checked.value ? { state: 'idle' as const, label: '
 const actions = computed<ActionItem[]>(() => [{ key: 'check-readiness', label: t(checked.value ? 'nonprofitDppo.checkAgain' : 'nonprofitDppo.checkReadiness'), icon: 'search', variant: 'neutral', tier: 'secondary', show: !props.checkInBar, disabled: props.locked, loading: props.loading, run: () => emit('check') }])
 </script>
 <template>
- <NonprofitDppoCard step="readiness" :number="2" :title="t('nonprofitDppo.readiness.title')" :state="state.state" :state-label="t(`nonprofitDppo.readiness.status.${state.label}`)">
+ <NonprofitDppoCard step="readiness" :error="error" :number="2" :title="t('nonprofitDppo.readiness.title')" :state="state.state" :state-label="t(`nonprofitDppo.readiness.status.${state.label}`)">
   <p v-if="!supported" class="text-sm text-warning-700" data-test="period-unsupported">{{ caps.operations?.compute?.message }}</p>
   <p v-else-if="recheck && !checked" role="status" class="text-sm text-warning-700" data-test="readiness-recheck">{{ t('nonprofitDppo.readiness.recheckSavings') }}</p>
   <p v-else-if="caps.readiness_checked === false && caps.native_dppo" class="text-sm text-neutral-500" data-test="readiness-pending">{{ t('nonprofitDppo.readinessPending') }}</p>
