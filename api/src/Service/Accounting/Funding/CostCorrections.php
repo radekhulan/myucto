@@ -7,9 +7,9 @@ namespace MyInvoice\Service\Accounting\Funding;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\JointAllocationReadRepository;
 use MyInvoice\Repository\JournalEntryDocuments;
-use MyInvoice\Service\Accounting\Allocation\JointAllocationException;
 use MyInvoice\Service\Accounting\JournalLineAmount;
 use MyInvoice\Service\Accounting\PostingException;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6CancelledBatchSources;
 use PDO;
 
 /**
@@ -65,8 +65,12 @@ final class CostCorrections
     private array $linesOf = [];
     /** @var list<int> */
     private array $requested = [];
-    /** @var array<int,int> kompenzace nebo cíl platné společné alokace => zdrojový řádek */
+    /** @var array<int,int> kompenzace nebo cíl společné alokace platné ke konci období (a jejich pozdější zrušení) => zdrojový řádek */
     private array $sourceOf = [];
+    /** @var array<int,list<int>> zdrojový řádek => jeho kompenzace, cíle a jejich pozdější zrušení */
+    private array $derived = [];
+    /** @var array<int,true> dávky společné alokace, které už jsou načtené */
+    private array $projected = [];
     /** @var array<int,array<int,string>> zdrojový řádek => cílový řádek => buňka klíče (činnost, druh, daňový režim) */
     private array $targets = [];
     /** @var array<int,true> zápisy platných společných alokací; jejich řádky mají skupinu podle zdroje, ne podle zápisu */
@@ -350,9 +354,14 @@ final class CostCorrections
     {
         $out = [];
         foreach ($this->groups[$group] as $entry) $out = [...$out, ...$this->linesOf[$entry] ?? []];
-        $own = array_fill_keys($out, true);
-        foreach ($this->sourceOf as $id => $source) if (isset($own[$source], $this->lines[$id])) $out[] = $id;
+        foreach ($out as $source) foreach ($this->derived[$source] ?? [] as $id) if (isset($this->lines[$id])) $out[] = $id;
         return $out;
+    }
+
+    /** Řádek je cíl společné alokace, tedy část rozděleného nákladu. */
+    public function allocated(int $line): bool
+    {
+        return isset($this->targets[$this->sourceOf[$line] ?? 0][$line]);
     }
 
     /**
@@ -551,7 +560,7 @@ final class CostCorrections
         foreach (array_chunk($entries, self::BATCH) as $chunk) {
             $batches = [...$batches, ...$this->column('SELECT b.id FROM joint_allocation_batches b
                 LEFT JOIN joint_allocation_cancellations c ON c.supplier_id=b.supplier_id AND c.batch_id=b.id AND c.reversal_entry_id IS NOT NULL
-                WHERE b.supplier_id=? AND b.journal_entry_id IN (' . self::marks($chunk) . ') AND c.id IS NULL', $chunk)];
+                WHERE b.supplier_id=? AND b.journal_entry_id IN (' . self::marks($chunk) . ') AND (c.id IS NULL OR c.target_date>?)', [...$chunk, $this->period['ends_on']])];
         }
         $this->project($batches);
         $sources = array_values(array_unique(array_intersect_key($this->sourceOf, array_flip($lineIds))));
@@ -562,7 +571,10 @@ final class CostCorrections
         return $out;
     }
 
-    /** Platné společné alokace načtených řádků a jejich zápisy; nárok zdroje se zrušením alokace maže. */
+    /**
+     * Společné alokace načtených řádků a jejich zápisy. Alokace zrušená až po konci období v něm pro J6 platí (starší data, nové
+     * takové zrušení modul alokací odmítne); nárok zdroje se zrušením smazal, zdroje proto určuje snímek dávky.
+     */
     private function loadAllocations(): void
     {
         $batches = [];
@@ -570,6 +582,12 @@ final class CostCorrections
             $batches = [...$batches, ...$this->column('SELECT DISTINCT sc.batch_id FROM joint_allocation_source_claims sc
                 JOIN joint_allocation_batches b ON b.supplier_id=sc.supplier_id AND b.id=sc.batch_id
                 WHERE sc.supplier_id=? AND sc.line_id IN (' . self::marks($chunk) . ') AND b.journal_entry_id IS NOT NULL', $chunk)];
+        }
+        $cancelled = $this->column('SELECT c.batch_id FROM joint_allocation_cancellations c
+            JOIN joint_allocation_batches b FORCE INDEX (PRIMARY) ON b.supplier_id=c.supplier_id AND b.id=c.batch_id
+            WHERE c.supplier_id=? AND c.reversal_entry_id IS NOT NULL AND c.target_date>? AND b.target_date<=?', [$this->period['ends_on'], $this->period['ends_on']]);
+        foreach ((new J6CancelledBatchSources($this->db))->forBatches($this->supplier, $cancelled) as $batch => $sources) {
+            if (array_intersect_key(array_flip($sources), $this->lines) !== []) $batches[] = $batch;
         }
         $this->project($batches);
         $missing = array_keys(array_diff_key($this->allocations, $this->entries));
@@ -582,15 +600,13 @@ final class CostCorrections
     private function project(array $batches): void
     {
         $repository = new JointAllocationReadRepository($this->db);
-        foreach (array_chunk(array_values(array_unique($batches)), self::BATCH) as $chunk) {
-            try {
-                $projections = $repository->ledgerProjectionsForBatches($this->supplier, $chunk, $this->lock);
-            } catch (JointAllocationException $e) {
-                throw new PostingException($e->errorCode, $e->getMessage(), $e->httpStatus);
-            }
+        foreach (array_chunk(array_values(array_diff(array_unique($batches), array_keys($this->projected))), self::BATCH) as $chunk) {
+            $this->projected += array_fill_keys($chunk, true);
+            $projections = $repository->ledgerProjectionsForBatches($this->supplier, $chunk, $this->lock);
             foreach ($projections as $projection) foreach ($projection as $id => $line) {
                 if ($line['role'] === 'source') continue;
                 $this->sourceOf[$id] = (int) $line['source_line_id'];
+                $this->derived[(int) $line['source_line_id']][] = $id;
                 $this->allocations[$line['journal_entry_id']] = true;
                 if ($line['role'] === 'target') $this->targets[(int) $line['source_line_id']][$id] = implode(':', array_column($line['axes'], 'value_id'));
             }
