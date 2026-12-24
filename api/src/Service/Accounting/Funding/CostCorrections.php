@@ -130,17 +130,21 @@ final class CostCorrections
                 continue;
             }
             $costs = $this->costLines([$id]);
-            // Dobropis z dřívějšího období do letošního fondu dát nejde, do celkového stropu se ale počítá.
-            if ($this->inPeriod($id)) foreach ($costs as $cost) if ($this->valid($cost, $until)) $required[] = $cost;
             // Na náklady mohl dobropis přejít i přeúčtováním dvojice, rozhodují proto všechny jeho zápisy.
-            if ($costs !== []) $costed[$noteId] = true;
+            foreach ($costs as $cost) {
+                if (!$this->valid($cost, $until)) continue;
+                $costed[$noteId] = true;
+                // Dobropis z dřívějšího období do letošního fondu dát nejde, do celkového stropu se ale počítá.
+                if ($this->inPeriod($id)) $required[] = $cost;
+            }
             if (!$correction && count($this->chain($id, null, $until)) % 2 === 0) $posted[$noteId] = true;
         }
         $note = $this->corrected($source) === null && isset($this->noteOf[$entry['id']]);
-        $kind = $this->kinds[$entry['source_id'] ?? 0] ?? null;
+        $owner = $this->owners[$entry['id']] ?? null;
+        $kind = $this->kinds[$owner['id'] ?? 0] ?? null;
         return [
             'blocked' => match (true) {
-                $entry['source_type'] === 'purchase_invoice' && $entry['source_id'] !== null && !$note && !in_array($kind, ['invoice', 'receipt'], true)
+                ($owner['type'] ?? null) === 'purchase_invoice' && !isset($this->noteOf[$entry['id']]) && !in_array($kind, ['invoice', 'receipt'], true)
                     => $kind === 'credit_note' ? self::BLOCKED_UNLINKED : self::BLOCKED_DOCUMENT,
                 array_diff_key($posted, $costed) !== [] => self::BLOCKED_WITHOUT_COST,
                 default => null,

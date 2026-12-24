@@ -356,6 +356,7 @@ final class CapitalNativeTest extends TestCase
         $this->fundUse($source,$cost,30000);$pool=['anchor'=>'line:'.$cost,'members'=>['line:'.$cost,'line:'.$note,'line:'.$foreign],'evidence'=>'Synthetic corrected purchase with another cost'];
         try{$this->taxAssessment($gift,$cost,20001,'j6-over-invoice',[$pool]);self::fail('Invoice ceiling must include actual 911 use');}catch(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException $e){self::assertSame('nonprofit_funding_cost_overcovered',$e->errorCode);}
         self::assertGreaterThan(0,$this->taxAssessment($gift,$cost,20000,'j6-within-invoice',[$pool]));
+        try{$this->capital->previewFund($this->supplier,$source['id'],$cost,1,'2026-12-31');self::fail('911 must respect the corrected cost after J6');}catch(CapitalException $e){self::assertSame('nonprofit_capital_cost_overcovered',$e->errorCode);}
     }
     /** Skutečné použití fondu 911 na loňský řádek faktury snižuje, kolik jde v J6 čerpat na její letošní nové zaúčtování. */
     public function testEarlierActual911UseLowersCeilingOfRepostedInvoice():void
@@ -371,6 +372,7 @@ final class CapitalNativeTest extends TestCase
         $gift=$this->posted('682','1000.00','credit','2026-09-01');$second=$this->posted('518','100.00','debit','2026-09-01');$adopt($invoice,$second);$foreign=$this->posted('518','800.00','debit','2026-09-01');
         // Faktura po opravách stojí 400 (800 + 100 − 500 − 100 + 100), 300 z ní kryl fond 911.
         $pool=['anchor'=>'line:'.$second,'members'=>['line:'.$second,'line:'.$storno,'line:'.$foreign],'evidence'=>'Synthetic reposted invoice with another cost'];self::assertGreaterThan(0,$this->taxAssessment($gift,$second,10000,'j6-within-reposted',[$pool]));
+        try{$this->capital->previewFund($this->supplier,$source['id'],$kept,1,'2026-06-30');self::fail('911 must respect funding in the later period');}catch(CapitalException $e){self::assertSame('nonprofit_capital_cost_overcovered',$e->errorCode);}
         $adopt($purchase($invoice),$this->posted('518','1.00','credit','2026-06-30'));
         try{$this->taxAssessment($gift,$second,10000,'j6-over-reposted',[$pool]);self::fail('Earlier 911 use must count toward the reposted invoice');}catch(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException $e){self::assertSame('nonprofit_funding_cost_overcovered',$e->errorCode);}
     }

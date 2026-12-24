@@ -177,26 +177,73 @@ final class J6FundingCapacity
                 if(bccomp($total,(string)max(0,$net),0)>0)$this->overcovered();
             }
             // Cizí náklad ve fondu nezvyšuje, kolik jde čerpat na opravenou fakturu: strop platí na všechny její řádky ze všech fondů a modulů.
-            $claimed=function(array $limit)use(&$use,$corrections,$coverage,$supplier,$period):string{
-                $total=(string)$limit['direct_cents'];
-                foreach($limit['costs'] as $line)$total=bcadd($total,$use[$line]??=$corrections->current($line)?$coverage->claimed($supplier,$line,['j6_period_id'=>$period]):$this->otherPeriodClaims($supplier,$period,$line,$coverage),0);
-                return $total;
+            $claim=function(int $line)use(&$use,$corrections,$coverage,$supplier,$period):string{
+                return $use[$line]??=$corrections->current($line)?$coverage->claimed($supplier,$line,['j6_period_id'=>$period]):$this->otherPeriodClaims($supplier,$period,$line,$coverage);
             };
             foreach($groups as $group=>$id){
                 if(isset($corrected[$group]))foreach($corrections->limits($group) as $limit){
-                    $total=$claimed($limit);
+                    $total=self::covered($limit,$claim);
                     // Bez letošního krytí (první strop) není co snížit, dřívější čerpání vypořádá přiznání roku opravy.
                     if(bccomp($total,'0',0)===0)break;
                     if(bccomp($total,(string)$limit['net_cents'],0)>0)throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Na fakturu nebo zápis tohoto nákladu je čerpáno víc, než z nich po dobropisech a stornech zbývá. Do čerpání se počítají všechny jejich nákladové řádky, všechny fondy nákladů i krytí z jiných modulů. Snižte čerpání.',422,null,$id);
                 }
                 if(isset($funded[$group]))foreach($corrections->laterLimits($group) as $limit){
-                    if(bccomp($claimed($limit),(string)$limit['net_cents'],0)<=0)continue;
+                    if(bccomp(self::covered($limit,$claim),(string)$limit['net_cents'],0)<=0)continue;
                     foreach($limit['later'] as $line)if(bccomp($use[$line],'0',0)>0)throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Na tutéž fakturu nebo zápis čerpá i potvrzené posouzení pozdějšího období a dohromady je to víc, než z nich po opravách zbývá. Snižte čerpání, nebo nejdřív odvolejte pozdější posouzení.',422,null,$id);
                 }
             }
         }catch(JointAllocationException $e){throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed',$e->getMessage(),409,previous:$e);}
         catch(PostingException|TaxReturnException $e){throw new NonprofitTaxAssessmentException($e->errorCode,$e->getMessage(),$e->httpStatus,previous:$e);}
     }
+    private static function covered(array $limit,callable $claim):string
+    {
+        $total=(string)$limit['direct_cents'];
+        foreach($limit['costs'] as $line)$total=bcadd($total,$claim($line),0);
+        return $total;
+    }
+
+    public function availableForCost(int $supplier,int $period,int $line,int $available,?int $excludePeriod=null):int
+    {
+        $revisions=array_filter($this->assessments->effectiveOtherPeriods($supplier,$excludePeriod??0,true),static fn(array $row):bool=>$row['status']==='confirmed');
+        if($revisions===[])return $available;
+        try{
+            $corrections=CostCorrections::forLines($this->db,$supplier,[$line],$this->sources->period($supplier,$period),true);
+            $state=$corrections->of($line);
+            if($state['group']===null)self::changed();
+            $limits=$state['corrected']?$corrections->limits($state['group']):[];
+            foreach($corrections->laterLimits($state['group']) as $limit)if(in_array($line,$limit['costs'],true))$limits[]=$limit;
+            if($limits===[])return $available;
+            $ids=[];
+            foreach($limits as $limit)foreach($limit['costs'] as $id)$ids[$id]='line:'.$id;
+            $j6=[];
+            foreach($revisions as $revision){
+                $links=$this->funding->links($revision,[],array_values($ids));
+                if($links!==[]&&(int)$revision['period_id']===$period)$this->assertCurrentRevision($supplier,$revision);
+                foreach($links as $link){
+                    $id=(int)substr($link['cost_id'],5);
+                    $j6[$id]=bcadd($j6[$id]??'0',(string)$link['amount_cents'],0);
+                }
+            }
+            if($j6===[])return $available;
+            if($state['blocked']!==null||$state['reversed']||$corrections->moved($line))return 0;
+            $coverage=new CostCoverage($this->db);
+            $use=[];
+            $claim=static function(int $id)use(&$use,$j6,$supplier,$coverage):string{
+                if(isset($use[$id]))return $use[$id];
+                $total=$j6[$id]??'0';
+                foreach($coverage->moduleClaims($supplier,$id) as $claims)foreach($claims as $item)$total=bcadd($total,(string)$item['amount_cents'],0);
+                return $use[$id]=$total;
+            };
+            foreach($limits as $limit){
+                $covered=self::covered($limit,$claim);
+                if(isset($limit['later'])&&!array_any($limit['later'],static fn(int $id):bool=>bccomp($use[$id],'0',0)>0))continue;
+                $available=min($available,max(0,(int)bcsub((string)$limit['net_cents'],$covered,0)));
+            }
+            return $available;
+        }catch(JointAllocationException $e){throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed',$e->getMessage(),409,previous:$e);}
+        catch(TaxReturnException $e){throw new NonprofitTaxAssessmentException($e->errorCode,$e->getMessage(),$e->httpStatus,previous:$e);}
+    }
+
     /**
      * Řádky opravy, které ve fondu nákladu chybí. Hláška poradí jen to, co jde udělat: řádek jiné činnosti
      * do téhož fondu nepatří, u rozdělené faktury ho ale do činností rozdělí stejná alokace dobropisu.

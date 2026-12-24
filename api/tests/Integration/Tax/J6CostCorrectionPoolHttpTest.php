@@ -356,6 +356,38 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         self::assertStringContainsString('není zaúčtovaný na nákladový účet', $outcome[1]['error']['message']);
     }
 
+    public function testCreditNoteRepostedAwayFromCostStaysBlocked(): void
+    {
+        $invoice = $this->purchase();
+        $cost = $this->post('518', '100.00', source: $invoice);
+        $note = $this->purchase($invoice);
+        $old = $this->post('518', '-30.00', source: $note);
+        $this->reverse($old, '2025-09-01');
+        $this->property('container')->get(JournalEntryRepository::class)->detachSource($this->entryOf($old), $this->supplier);
+        $this->post('602', '30.00', '2025-09-02', $note);
+
+        $outcome = $this->confirm([$cost => 10000]);
+        $this->assertOutcome(self::NOT_POOLED, $outcome);
+        self::assertStringContainsString('není zaúčtovaný na nákladový účet', $outcome[1]['error']['message']);
+    }
+
+    #[DataProvider('invalidAdoptedDocuments')]
+    public function testAdoptedDocumentUsesSameEligibilityAsDirectPosting(string $kind, string $reason): void
+    {
+        $document = $this->purchase();
+        $this->pdo->prepare('UPDATE purchase_invoices SET document_kind=? WHERE id=?')->execute([$kind, $document]);
+        $line = $this->post('518', '10.00');
+        $this->adopt($document, $line);
+        $outcome = $this->confirm([$line => 1000]);
+        $this->assertOutcome(self::NOT_POOLED, $outcome);
+        self::assertStringContainsString($reason, $outcome[1]['error']['message']);
+    }
+
+    public static function invalidAdoptedDocuments(): array
+    {
+        return [['advance', 'jiného druhu dokladu'], ['credit_note', 'bez vazby na fakturu']];
+    }
+
     /** Kladný řádek dobropisu bez vazby a dokladu jiného druhu: hláška řekne pravý důvod. */
     public function testCostOfOtherDocumentStaysBlockedWithItsReason(): void
     {
@@ -425,6 +457,24 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $this->assertOutcome(self::NOT_POOLED, $this->confirm([$lines[0] => 1000], [[$foreign, $credit]]));
         $this->assertOutcome(self::OVERCOVERED, $this->confirm([$lines[0] => 6000, $lines[1] => 1001], [[...$lines, $credit, $foreign]]));
         $this->assertOutcome(null, $this->confirm([$lines[0] => 6000, $lines[1] => 1000], [[...$lines, $credit, $foreign]]));
+        $coverage = new \MyInvoice\Service\Accounting\Funding\CostCoverage($this->property('db'));
+        self::assertSame(0, $coverage->capacity($this->supplier, $lines[1])['available_cents']);
+        self::assertSame(10000, $coverage->capacity($this->supplier, $foreign)['available_cents']);
+        $this->assertOutcome(null, $this->confirm([$lines[0] => 6000, $lines[1] => 999], [[...$lines, $credit, $foreign]]));
+        self::assertSame(1, $coverage->capacity($this->supplier, $lines[1])['available_cents']);
+    }
+
+    public function testOtherModulesRespectCeilingOfCostOutsideConfirmedPool(): void
+    {
+        $invoice = $this->purchase();
+        $first = $this->post('518', '60.00');
+        $second = $this->post('518', '40.00');
+        $this->adopt($invoice, $first, $second);
+        $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
+        $foreign = $this->post('518', '100.00');
+        $this->assertOutcome(null, $this->confirm([$first => 6000], [[$first, $credit, $foreign]]));
+        $coverage = new \MyInvoice\Service\Accounting\Funding\CostCoverage($this->property('db'));
+        self::assertSame(1000, $coverage->capacity($this->supplier, $second)['available_cents']);
     }
 
     /** Storno storna náklad obnoví: financovat jde jednou, ne na originálu i na druhém stornu. */
