@@ -6,6 +6,8 @@ namespace MyInvoice\Tests\Architecture;
 
 use MyInvoice\Repository\JointAllocationReadRepository;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationUseGuard;
+use MyInvoice\Service\Property\Charges\Issuance\IssuanceJournalProof;
+use MyInvoice\Service\Property\Payments\PaymentJournalProof;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6ReversedPairs;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -53,29 +55,100 @@ final class J6SnapshotReaderIndexGuardTest extends TestCase
     {
         return [
             'společný dotaz zámků' => [JointAllocationReadRepository::class, 'entryLinesSql'],
+            'řádky předpisů' => [IssuanceJournalProof::class, 'ledgerLinesSql'],
             'řádky stornovaného páru' => [J6ReversedPairs::class, 'lines'],
             'alokace stornovaného páru' => [J6ReversedPairs::class, 'jointLineIds'],
         ];
     }
 
-    /** Zachycení společné alokace i změna zápisu při účtování zamykají řádky jen společným dotazem po jednotlivých zápisech. */
+    /** Zachycení společné alokace, změna zápisu při účtování i kontrola předpisů a úhrad SVJ zamykají řádky jen dotazem po jednotlivých zápisech. */
     #[DataProvider('locks')]
-    public function testEntryLineLocksUseSharedQuery(string $class, string $name): void
+    public function testEntryLineLocksUseQueryPerEntry(string $class, string $name, string $owner = JointAllocationReadRepository::class, string $query = 'entryLinesSql'): void
     {
         $code = self::method($class, $name);
         self::assertDoesNotMatchRegularExpression('/\bjournal_entry_lines\b/', self::sql($code));
-        self::assertSame(1, preg_match_all('/prepare\((?:self|JointAllocationReadRepository)::entryLinesSql\(/', $code));
-        self::assertStringContainsString(' FOR UPDATE', self::sql($code), 'Bez zámku by řádky mezi kontrolou a zápisem změnil souběh.');
-        self::assertStringNotContainsString(' IN ', self::sql(self::method(JointAllocationReadRepository::class, 'entryLinesSql')));
+        self::assertSame(1, preg_match_all('/prepare\((?:self|JointAllocationReadRepository|IssuanceJournalProof)::' . $query . '\(/', $code));
+        // Zámek musí nést právě tento dotaz, ne jen jiný dotaz téže metody (hlavičky zápisů).
+        self::assertMatchesRegularExpression('/::' . $query . '\([^;]*\)\s*\.\s*(?:\' FOR UPDATE\'|\$suffix\b|\(\$currentRead \? \' FOR UPDATE\' : \'\'\))/', $code, 'Bez zámku by řádky mezi kontrolou a zápisem změnil souběh.');
+        // Proměnná se zámkem má jediné přiřazení a při aktuálním čtení zámek opravdu nese.
+        if (preg_match('/::' . $query . '\([^;]*\$suffix\b/', $code) === 1) {
+            self::assertSame(1, preg_match_all('/\$suffix\s*\.?=(?!=)/', $code));
+            self::assertMatchesRegularExpression('/\$suffix\s*=\s*\$currentRead\s*\?\s*\' FOR UPDATE\'\s*:\s*\'\'\s*;/', $code);
+        }
+        self::assertStringNotContainsString(' IN ', self::sql(self::method($owner, $query)));
     }
 
-    /** @return array<string,array{class-string,string}> */
+    /**
+     * @return array<string,array{0:class-string,1:string,2?:class-string,3?:string}>
+     */
     public static function locks(): array
     {
         return [
             'zachycení společné alokace' => [JointAllocationReadRepository::class, 'lineIdsForEntries'],
             'změna zápisu při účtování' => [JointAllocationUseGuard::class, 'assertEntriesMutableKeepingLegacySources'],
+            'kontrola zápisů předpisů' => [IssuanceJournalProof::class, 'assertEntries', IssuanceJournalProof::class, 'ledgerLinesSql'],
+            'kontrola zápisů úhrad' => [PaymentJournalProof::class, 'readFresh', IssuanceJournalProof::class, 'ledgerLinesSql'],
         ];
+    }
+
+    /** Od 200 zápisů věří databáze jen uloženým statistikám; při nulových by prostý `IN` se zámkem vzal i řádky jiných firem. */
+    public function testLockingLineListsOutsideExceptions(): void
+    {
+        // Výjimka patří metodě a má důvod.
+        $exceptions = [
+            'DocumentPostingGroup::lines', // zápisy jednoho dokladu, vedlejší náklady příjemky nejvýš desítky
+            'FxLedgerPositionProof::accountLines', // zápisy jednoho dokladu
+            'JournalPairConversionJob::classifyBatch', // se zámkem vždy jediný zápis, dávka se čte bez zámku
+            'LegalClosing504Repository::verifiedSourceLineIds', // opravné položky: táž transakce dřív čte saldokonto a to při nulových statistikách zamkne celou tabulku; odložená daň: jednotky zápisů ročně
+            'SampleDimensionPurger::purge', // řádky čte bez zámku, zamyká jiné tabulky
+        ];
+        $found = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(dirname(__DIR__, 2) . '/src', \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->getExtension() !== 'php') continue;
+            $code = (string) file_get_contents($file->getPathname());
+            if (!str_contains($code, 'journal_entry_lines')) continue;
+            foreach (self::lockedLists($code) as $name) $found[] = $file->getBasename('.php') . '::' . $name;
+        }
+        sort($found);
+        self::assertSame($exceptions, $found, 'Řádky deníku podle seznamu zápisů zamykej dotazem po zápisech s pevným indexem.');
+    }
+
+    public function testRecognizesLockedList(): void
+    {
+        $method = static fn (string $body): array => self::lockedLists("<?php\nfinal class X\n{\n    public function a(): void\n    {\n        {$body}\n    }\n}\n");
+        $read = 'SELECT id FROM journal_entry_lines%s WHERE supplier_id=? AND entry_id IN (?)';
+        self::assertSame(['a'], $method("\$q = '" . sprintf($read, '') . " FOR UPDATE';"));
+        self::assertSame(['a'], $method("\$q = '" . sprintf($read, ' l') . "' . \$suffix;"));
+        self::assertSame([], $method("\$q = '" . sprintf($read, '') . "';"));
+        self::assertSame([], $method("\$q = '" . sprintf($read, ' l FORCE INDEX (idx_jel_supplier_entry)') . " FOR UPDATE';"));
+        self::assertSame(['a'], $method("\$q = '" . sprintf($read, '') . " LOCK IN SHARE MODE';"));
+        self::assertSame(['a'], $method("\$this->rows('" . sprintf($read, '') . "', [1], \$current);"));
+        self::assertSame(['a'], $method("\$this->rows('" . sprintf($read, '') . "', [1], \$this->currentRead);"));
+        self::assertSame(['a'], $method("\$q = '" . sprintf($read, '') . "'; if (\$x) \$q .= ' FOR UPDATE';"));
+        self::assertSame(['a'], $method("\$q = '" . sprintf($read, ' FORCE INDEX (PRIMARY)') . " FOR UPDATE';"));
+        self::assertSame(['a'], $method("\$q = '" . sprintf($read, '') . "'; \$this->rows(\$q, [1], \$currentRead);"));
+        self::assertSame(['a'], $method("\$q = 'SELECT 1 FROM journal_entry_lines WHERE journal_entry_lines.entry_id IN (?) FOR UPDATE';"));
+        self::assertSame([], $method("\$q = 'SELECT 1 FROM x JOIN journal_entry_lines l FORCE INDEX (PRIMARY) ON l.id=x.line_id WHERE x.entry_id IN (?) FOR UPDATE';"));
+        self::assertSame([], $method("// " . sprintf($read, '') . " FOR UPDATE\n        \$q = 1;"));
+    }
+
+    /** @return list<string> metody, které zamykají řádky deníku podle seznamu zápisů bez pevného indexu */
+    private static function lockedLists(string $code): array
+    {
+        $plain = '';
+        foreach (token_get_all($code) as $token) $plain .= is_array($token) ? (in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true) ? ' ' : $token[1]) : $token;
+        $found = [];
+        foreach (array_slice((array) preg_split('/\bfunction\s+(?=\w+\s*\()/', $plain), 1) as $method) {
+            // Zámek se hledá v celé metodě: k dotazu může přibýt až dalším příkazem nebo při jeho použití.
+            if (preg_match('/\bFOR UPDATE\b|\bLOCK IN SHARE MODE\b|->(?:lock\(\)|currentRead\b)|\$(?:lock|suffix|current|currentRead|forUpdate)\b/', $method) !== 1) continue;
+            foreach (explode(';', $method) as $statement) {
+                // Podmínka na zápis se počítá jen u řádků deníku, ne u jiné tabulky téhož dotazu.
+                preg_match_all('/\b(?:FROM|JOIN)\s+journal_entry_lines\b(?:\s+(?:AS\s+)?(?!(?:FORCE|WHERE|ON|JOIN|STRAIGHT_JOIN|LEFT|INNER)\b)(\w+))?+(?!\s+FORCE INDEX \(idx_jel_supplier_entry(?:_pair)?\))/i', $statement, $tables, PREG_SET_ORDER);
+                $listed = array_filter($tables, static fn (array $table): bool => preg_match('/(?<![\w.])(?:' . ($table[1] ?? 'journal_entry_lines') . '\.)?entry_id\s+IN\s*\(/i', $statement) === 1);
+                if ($listed !== []) $found[] = (string) preg_replace('/\W.*/s', '', $method);
+            }
+        }
+        return array_values(array_unique($found));
     }
 
     private static function method(string $class, string $name): string

@@ -5,6 +5,7 @@ namespace MyInvoice\Service\Property\Payments;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\DimensionAssignmentRepository;
 use MyInvoice\Service\Accounting\JournalLineAmount;
+use MyInvoice\Service\Property\Charges\Issuance\IssuanceJournalProof;
 use MyInvoice\Service\Property\PropertyInput;
 use PDO;
 final class PaymentJournalProof
@@ -68,7 +69,7 @@ final class PaymentJournalProof
                 foreach(['id','period_id','source_id','reversed_by'] as $key)if($entry[$key]!==null)$entry[$key]=(int)$entry[$key];
                 unset($entry['posted_at']);$out[$entry['id']]=['entry'=>$entry,'lines'=>[]];
             }
-            $s=$this->db->pdo()->prepare('SELECT l.*,a.account_code FROM journal_entry_lines l JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id WHERE l.supplier_id=? AND l.entry_id IN ('.$marks.') ORDER BY l.entry_id,l.line_no,l.id'.$suffix);$s->execute([$supplier,...$chunk]);$lines=$s->fetchAll(PDO::FETCH_ASSOC);
+            $s=$this->db->pdo()->prepare(IssuanceJournalProof::ledgerLinesSql(count($chunk)).$suffix);$s->execute([...$chunk,$supplier]);$lines=$s->fetchAll(PDO::FETCH_ASSOC);
             $repo=new DimensionAssignmentRepository($this->db);$ids=array_column($lines,'id');
             $dims=$repo->lineDimensions($supplier,$ids,$currentRead);$splits=$repo->lineSplits($supplier,$ids,$currentRead);$origins=$repo->lineOrigins($supplier,$ids,$currentRead);$splitOrigins=$repo->lineSplitOrigins($supplier,$ids,$currentRead);
             foreach($lines as $l)$out[(int)$l['entry_id']]['lines'][]=['id'=>(int)$l['id'],'account_code'=>$l['account_code'],'side'=>$l['side'],'amount'=>JournalLineAmount::decimal($l['amount']),

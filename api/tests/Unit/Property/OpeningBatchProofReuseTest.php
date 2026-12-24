@@ -182,6 +182,14 @@ final class OpeningBatchProofPdo extends PDO
     public function run(string $sql,array $params):array
     {
         if(str_ends_with($sql,' FOR UPDATE')!==$this->expectCurrent)throw new \LogicException('Unexpected proof lock policy.');
+        // Řádky deníku: nejdřív id zápisů, firma až poslední; dotaz musí být omezený na obojí a zápis číst jednou.
+        if(str_starts_with($sql,'WITH page(id) AS (VALUES ')){
+            if(preg_match('/ FROM page p STRAIGHT_JOIN journal_entry_lines l FORCE INDEX \(idx_jel_supplier_entry\) ON l\.supplier_id=\? AND l\.entry_id=p\.id\s/',$sql)!==1)throw new \LogicException('Unexpected SQL: '.$sql);
+            $supplier=array_pop($params);
+            if($supplier!==7||$params===[]||count($params)+1!==substr_count($sql,'?')||count($params)!==count(array_unique($params)))throw new \LogicException('Unexpected ledger lines parameter scope.');
+            $rows=[];sort($params,SORT_NUMERIC);foreach($params as $entry)array_push($rows,...($this->lines[$entry]??[]));
+            $this->lineRows+=count($rows);$this->counts['lines']=($this->counts['lines']??0)+1;return $rows;
+        }
         if($params[0]!==7)return [];
         if(str_contains($sql,' IN (')&&preg_match('/ FROM property_opening_(items|components|parties|states|recipients|case_links)(?: l)? /',$sql,$table)===1){
             if(count($params)!==substr_count($sql,'?'))throw new \LogicException('Unexpected batch proof parameter scope.');
@@ -202,7 +210,6 @@ final class OpeningBatchProofPdo extends PDO
         if(str_contains($sql,' FROM property_opening_batches ')){$kind='batch';$rows=isset($this->batches[$id])?[$this->batches[$id]]:[];}
         elseif(str_contains($sql,' FROM property_opening_items ')){$kind='item';$rows=isset($this->items[$id])?[$this->items[$id]]:[];}
         elseif(str_contains($sql,' FROM journal_entries ')){$kind='ledger';$rows=isset($this->entries[$id])?[$this->entries[$id]]:[];}
-        elseif(str_contains($sql,' FROM journal_entry_lines ')){$kind='lines';$rows=$this->lines[$id]??[];$this->lineRows+=count($rows);}
         elseif(str_contains($sql,' FROM journal_entry_line_dimension')){$kind='dimensions';$rows=str_contains($sql,'journal_entry_line_dimension_splits')?[]:array_values(array_intersect_key($this->dimensions,array_flip(array_slice($params,1))));}
         elseif(str_contains($sql,' FROM property_opening_components ')){$kind='components';$rows=$this->components[$id]??[];}
         elseif(str_contains($sql,' FROM property_opening_parties ')){$kind='parties';$rows=$this->parties[$id]??[];}
