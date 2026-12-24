@@ -1097,12 +1097,15 @@ function money(cents: number | null | undefined) {
 
 const previewDisabled = computed(() => !capabilities.value?.can_preview || sourceStale.value || stale.value || busy.value
   || legalState.value === 'conflict' || legalUnavailable.value)
+/** Před náhledem ještě něco chybí (zjištění, druhy činnosti, rozhodnutí): náhled zůstává dostupný, ale není hlavní krok. */
+const previewWaits = computed(() => (current.value?.finding_count ?? 0) > 0
+  || (groupsProgress.value?.state === 'complete' && (groupsProgress.value.missingKinds > 0 || groupsProgress.value.decided < groupsProgress.value.rows)))
 const actions = computed<ActionItem[]>(() => [
-  { key: 'open', label: t('nonprofitTaxJ6.openDraft'), icon: 'plus', tier: stale.value || (current.value?.finding_count ?? 0) > 0 ? 'secondary' : 'primary', variant: 'primary',
+  { key: 'open', label: t('nonprofitTaxJ6.openDraft'), icon: 'plus', tier: stale.value || (current.value?.finding_count ?? 0) > 0 || latest.value?.status === 'confirmed' ? 'secondary' : 'primary', variant: 'primary',
     show: !draft.value, disabled: stale.value || !profileValid.value || busy.value || !props.canManage || legalUnavailable.value || !serverAllows('open') || openNeedsSvj.value,
     disabledReason: serverReason('open') ?? (openNeedsSvj.value ? t('nonprofitTaxJ6.restore.needsSvj') : undefined), run: openDraft },
   // Po připraveném náhledu je hlavním krokem Potvrdit ve formuláři pod náhledem (důvod a zaškrtnutí), nový náhled je vedlejší.
-  { key: 'preview', label: t('nonprofitTaxJ6.preview'), icon: 'eye', tier: preview.value || restorePrimary.value || stale.value || coveredByRevision.value ? 'secondary' : 'primary', variant: 'primary',
+  { key: 'preview', label: t('nonprofitTaxJ6.preview'), icon: 'eye', tier: preview.value || restorePrimary.value || stale.value || coveredByRevision.value || previewWaits.value ? 'secondary' : 'primary', variant: 'primary',
     show: !!draft.value, disabled: previewDisabled.value,
     disabledReason: serverReason('preview'), run: createPreview },
   { key: 'restore', label: t('nonprofitTaxJ6.restore.open'), icon: 'uturn', tier: restorePrimary.value ? 'primary' : restoreRecommended.value ? 'secondary' : 'overflow', variant: restorePrimary.value ? 'primary' : 'warning',
@@ -1199,6 +1202,7 @@ async function goToStep(action: NonprofitTaxStepAction) {
     return current.value?.finding_count ? showFindingRows() : undefined
   }
   if (action === 'proposals') return resolveGroupBlock('proposals')
+  if ((action === 'restore' || action === 'openDraft') && busy.value) return void toast.info(t('nonprofitTaxJ6.refreshAfterWrite'))
   if (action === 'restore') return canRestore.value && profileValid.value ? openRestore() : focusTarget(profileSection.value)
   // Bez doloženého postavení se koncept založit nedá: nejdřív pole postavení.
   if (action === 'openDraft') {

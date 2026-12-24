@@ -47711,6 +47711,7 @@
         "stale": "the form or the rules have changed, accept again"
       },
       "return": {
+        "ready": "ready to be finished and filed",
         "unsupported": "the calculation is available, filing is not yet"
       }
     },

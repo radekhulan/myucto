@@ -191,10 +191,11 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     const reader = { allowed: s.canReadReports, who: 'reports' } as const
     if (s.returnBlock) return raw('return', 'unavailable', { note: blockNote(s.returnBlock) })
     if (f === null) return raw('return', 'unknown', { ...reader, action: s.page === 'dppo' ? null : 'filing' })
-    if (!f.checked) return raw('return', 'unknown', { ...reader, action: 'readiness' })
+    if (!f.checked) return raw('return', 'unknown', { action: 'readiness', allowed: true })
     // Důvod neúspěšného ověření ukazuje karta připravenosti, ne karta přiznání.
     if (!f.calculationReady) return raw('return', 'open', { allowed: true, note: readinessNote(true), action: 'readinessIssues' })
-    return raw('return', f.ready ? 'done' : 'open', { ...reader, action: 'filing' })
+    // Hotová je příprava, ne podání: krok to řekne a cestu k přiznání nechá.
+    return raw('return', f.ready ? 'done' : 'open', { ...reader, action: 'filing', note: f.ready ? note('return.ready') : null })
   }
 
   // DPPO bez potvrzeného posouzení neví nic o konceptu: kroky 2–6 jsou sbalené v posouzení.
@@ -218,7 +219,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     else if (step.state !== 'open') status = step.state
     else status = blocked ? 'waiting' : 'todo'
     if (step.state === 'open' && !locked) blocked = true
-    const offered = status === 'todo' || status === 'unknown' || step.action === 'verify'
+    const offered = status === 'todo' || status === 'unknown' || step.action === 'verify' || step.action === 'filing' && status === 'done'
     // Stejnou akci nabídne jen první krok, který ji potřebuje.
     const action = offered && step.allowed && step.action && !offeredActions.has(step.action) ? step.action : null
     if (action) offeredActions.add(action)

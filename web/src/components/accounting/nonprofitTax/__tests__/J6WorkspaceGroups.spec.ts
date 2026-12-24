@@ -323,6 +323,13 @@ describe('J6 workspace progress', () => {
     await flushPromises()
     expect(tier(w, 'preview')).toBe('primary')
     w.unmount()
+    // Nerozhodnuté řádky: náhled jde udělat, ale na řadě je rozhodování.
+    api.sourceGroups.mockResolvedValue({ revision: 3, groups: [{ rows: 12, decided: 5, cohorts: [] }], declared_cohorts: [], after: null })
+    const undecided = render()
+    await flushPromises()
+    expect(tier(undecided, 'preview')).toBe('secondary')
+    undecided.unmount()
+    api.sourceGroups.mockResolvedValue({ revision: 3, groups: [], declared_cohorts: [], after: null })
     // Potvrzená revize beze změny: další náhled už není hlavní krok.
     api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 12, finding_count: 0 },
       latest: { id: 4, revision_no: 2, status: 'confirmed', created_by: 99, created_at: '2026-12-02 10:00:00', snapshot_input_hash: 'h' } })
@@ -337,6 +344,25 @@ describe('J6 workspace progress', () => {
     const findings = render()
     await flushPromises()
     expect(tier(findings, 'open')).toBe('secondary')
+    findings.unmount()
+    // Posouzení potvrdil kolega: vlastní koncept není další krok.
+    api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 12, finding_count: 0 },
+      latest: { id: 4, revision_no: 2, status: 'confirmed', created_by: 99, created_at: '2026-12-02 10:00:00', snapshot_input_hash: 'h' } })
+    const colleague = render()
+    await flushPromises()
+    expect(tier(colleague, 'open')).toBe('secondary')
+  })
+
+  it('leaves the profile alone when another action is running', async () => {
+    useToast().toasts.value = []
+    api.preview.mockReturnValue(new Promise(() => undefined))
+    const w = render()
+    await flushPromises()
+    const go = (w.vm as unknown as { goToStep: (action: string) => Promise<void> }).goToStep
+    void go('preview')
+    await flushPromises()
+    await go('restore')
+    expect(useToast().toasts.value.map(item => item.text)).toEqual(['nonprofitTaxJ6.refreshAfterWrite'])
   })
 
   it('does not throw away a running preview for that reload', async () => {

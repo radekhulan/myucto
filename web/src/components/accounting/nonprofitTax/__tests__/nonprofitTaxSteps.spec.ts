@@ -188,7 +188,9 @@ describe('nonprofitTaxSteps', () => {
     expect(nonprofitTaxSteps(confirmed).map(item => item.status)).toEqual([...Array(8).fill('done'), 'unknown'])
     // Aktuálnost na DPPO ověřuje připravenost, druhé tlačítko box nenabízí.
     expect(step(confirmed, 'assessment').action).toBeNull()
-    expect(step({ ...confirmed, filing: { ...filing, checked: true, calculationReady: true, ready: true } }, 'return').status).toBe('done')
+    expect(step({ ...confirmed, filing: { ...filing, checked: true, calculationReady: true, ready: true } }, 'return')).toMatchObject({ status: 'done', action: 'filing', note: { code: 'return.ready' } })
+    // Ověřit připravenost smí i role bez výkazů, stejně jako v liště.
+    expect(step({ ...confirmed, canReadReports: false, filing }, 'return')).toMatchObject({ action: 'readiness', who: null })
     // Neúspěšné ověření zneplatní i kroky 2–6, které jinak dokládá revize.
     const failed = (problem: 'dimensions' | 'assessment') => ({ ...confirmed, filing: { ...filing, checked: true, problem: { step: problem, text: 'Podklady se změnily.' } } })
     expect(step(failed('assessment'), 'assessment')).toMatchObject({ status: 'todo', action: 'continueAssessment', note: { text: 'Podklady se změnily.' } })

@@ -50555,6 +50555,7 @@
         "stale": "změnil se formulář nebo pravidla, akceptujte znovu"
       },
       "return": {
+        "ready": "připraveno k dokončení a podání",
         "unsupported": "výpočet je dostupný, podání zatím ne"
       }
     },

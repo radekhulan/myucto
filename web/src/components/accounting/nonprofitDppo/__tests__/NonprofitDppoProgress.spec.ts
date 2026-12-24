@@ -118,6 +118,15 @@ it('shows no steps for a period in another accounting framework', async () => {
   expect(w.find('[data-test="nonprofit-tax-progress"]').exists()).toBe(false)
 })
 
+it('waits with the actions until the acceptance is read', async () => {
+  mocks.history.mockResolvedValue(head('confirmed'))
+  const { w, send } = await render(status(7, { acceptance: null }))
+  const button = () => w.get('[data-action="readiness"]')
+  expect(button().attributes('disabled')).toBeDefined()
+  await send(status(7))
+  expect(button().attributes('disabled')).toBeUndefined()
+})
+
 it('reads the assessment again when the tab is shown again', async () => {
   mocks.history.mockResolvedValue(head(null))
   const shown = ref(true)
