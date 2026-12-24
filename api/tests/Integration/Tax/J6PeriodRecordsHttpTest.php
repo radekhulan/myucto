@@ -286,14 +286,17 @@ final class J6PeriodRecordsHttpTest extends TestCase
         self::assertSame([], $this->decisions($draft['id']));
     }
 
-    /** T11: přerušené použití pokračuje; hotové kroky přeskočí. Dva chunky podkladu. */
+    /** T11: přerušené uložení i použití pokračuje; hotové kroky přeskočí. Dva chunky podkladu. */
     public function testInterruptedApplyContinues(): void
     {
         $lines = [];
         for ($i = 0; $i < 510; $i++) $lines[] = $this->line('602', '10.00');
         $draft = $this->alenaDraft(array_fill_keys(array_slice($lines, 0, 400), $this->business()));
         $draft = $this->patch($draft, 'decisions', array_map(fn (int $line): array => ['source_id' => 'line:' . $line, 'payload' => $this->business()], array_slice($lines, 400)));
-        self::assertSame(['new' => 510], $this->walk('save', $draft)['counts']);
+        [$status, $first] = $this->step('save', $draft, null, false, 0, $this->check($draft));
+        self::assertSame(200, $status, json_encode($first));
+        $written = $first['counts']['new'];
+        self::assertSame(['new' => 510 - $written, 'same' => $written], $this->sorted($this->walk('save', $draft)['counts']));
         $this->actor = $this->borek;
         $other = $this->open();
         $head = $this->head();
@@ -337,6 +340,237 @@ final class J6PeriodRecordsHttpTest extends TestCase
             $this->codes($this->step('save', $draft, null, false, $head, $check, ['source_ids' => ['line:' . $line]])));
     }
 
+    /** Řádek přeřazený na jiný druh činnosti: zastaralý koncept platnou činnost nenabídne jako zaniklou. */
+    public function testStaleDraftDoesNotReportUnknownActivityAsVanished(): void
+    {
+        $line = $this->line('602', '100.00');
+        $draft = $this->alenaDraft([$line => $this->business()]);
+        $this->walk('save', $draft);
+        $this->pdo->prepare('UPDATE journal_entry_line_dimensions SET dimension_value_id=? WHERE line_id=? AND dimension_value_id=?')
+            ->execute([$this->camp, $line, $this->kind]);
+        $this->actor = $this->borek;
+        $this->walk('save', $this->alenaDraft([$line => $this->business()], [$this->camp]), replace: true);
+        $this->actor = $this->alena;
+        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], $this->codes($this->http('GET', $this->path($draft) . '/period-records/vanished')));
+    }
+
+    /** Neprůkazná činnost ani činnost, jejíž řádky pravidla odmítla, se k období neuloží ani s přepsáním. */
+    public function testRefusedActivityIsNotSaved(): void
+    {
+        $lines = [$this->line('602', '100.00'), $this->line('602', '200.00')];
+        $draft = $this->alenaDraft([$lines[0] => $this->business()]);
+        $head = $this->walk('save', $draft)['head'];
+        $empty = $this->patch($draft, 'activities', [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => '']]]);
+        $refused = $this->walk('save', $empty, replace: true);
+        self::assertSame([['refused' => 1, 'undecided' => 1], [], $head], [$this->sorted($refused['counts']), $refused['activities'], $refused['head']]);
+
+        $partial = $this->patch($empty, 'activities', [$this->activity($this->kind, ['member' => 'Syntetický ceník', 'public' => ''])]);
+        $partial = $this->patch($partial, 'decisions', [['source_id' => 'line:' . $lines[1], 'payload' => $this->business() + ['cohort' => 'member']]]);
+        $refused = $this->walk('save', $partial, replace: true);
+        self::assertSame([['activity_conflict' => 1, 'refused' => 1], ['refused'], $head],
+            [$this->sorted($refused['counts']), array_column($refused['activities'], 'class'), $refused['head']], 'Kohorta bez podkladu činnost zastaví.');
+    }
+
+    /** Změna činnosti: převzatý řádek, který s ní pravidla odmítnou, v konceptu nezůstane a ruční se vypíše. */
+    public function testChangedActivityRemovesDecisionsItInvalidates(): void
+    {
+        $lines = [$this->line('602', '100.00'), $this->line('602', '200.00')];
+        $draft = $this->patch($this->open(), 'activities', [$this->activity($this->kind, ['member' => 'Syntetický ceník', 'public' => 'Syntetický ceník'])]);
+        $draft = $this->patch($draft, 'decisions', array_map(fn (int $line): array => ['source_id' => 'line:' . $line,
+            'payload' => $this->business() + ['cohort' => 'member']], $lines));
+        $this->walk('save', $draft, ['source_ids' => ['line:' . $lines[0]]]);
+
+        $this->actor = $this->borek;
+        $other = $this->open();
+        $other['revision_no'] = $this->walk('apply', $other)['revision'];
+        $other = $this->patch($other, 'activities', [$this->activity($this->kind, ['public' => 'Syntetický ceník'])]);
+        $other = $this->patch($other, 'decisions', [['source_id' => 'line:' . $lines[1], 'payload' => $this->business() + ['cohort' => 'public']]]);
+        $changed = $this->walk('save', $other, ['source_ids' => ['line:' . $lines[1]]], true);
+        self::assertSame([['overwrite'], [['member']], [1]], [array_column($changed['activities'], 'class'),
+            array_column($changed['activities'], 'removed_cohorts'), array_column($changed['activities'], 'dependents')]);
+
+        $this->actor = $this->alena;
+        $narrow = $this->plan('apply', $draft, ['source_ids' => ['line:' . $lines[1]]]);
+        self::assertSame([['update'], [1]], [array_column($narrow['activities'], 'class'), array_column($narrow['activities'], 'dependents')],
+            'Užší rozsah ohlásí převzaté řádky, které sám neopraví.');
+        self::assertSame(['manual_refused' => 1], $narrow['counts']);
+        $applied = $this->walk('apply', $draft);
+        self::assertSame(['manual_refused' => 1, 'refused' => 1], $this->sorted($applied['counts']));
+        self::assertSame(['cohort', 'cohort'], array_column(array_column($applied['items'], 'error'), 'field'));
+        self::assertSame(['line:' . $lines[1]], array_keys($this->decisions($draft['id'])), 'Ruční rozhodnutí zůstává.');
+    }
+
+    /** Zrušená činnost: seznam řekne, kolik rozhodnutí na ní stojí; použití odebere činnost i převzaté řádky. */
+    public function testCancelledActivityRemovesItsDecisions(): void
+    {
+        $lines = [$this->line('602', '100.00'), $this->line('518', '80.00', 'debit')];
+        $draft = $this->alenaDraft([$lines[0] => $this->business(), $lines[1] => $this->cost(5000)]);
+        $this->walk('save', $draft);
+        [, $list] = $this->http('GET', $this->base() . '/period-records', query: ['kind' => 'activity']);
+        self::assertSame([2], array_column($list['rows'], 'dependents'));
+        self::assertSame(200, $this->http('POST', $this->base() . '/period-records/cancel',
+            ['ids' => [$list['rows'][0]['id']], 'note' => 'Syntetický důvod', 'expected_head' => $list['head']])[0]);
+        $applied = $this->walk('apply', $draft);
+        self::assertSame([['refused' => 2], ['removed']], [$applied['counts'], array_column($applied['activities'], 'class')]);
+        self::assertSame([[], []], [$this->decisions($draft['id']), $this->origins($draft['id'], 'activity')]);
+    }
+
+    /** První kohorta zneplatní rozhodnutí bez kohorty, i když se žádná neodebírá. */
+    public function testFirstCohortCountsDecisionsWithoutOne(): void
+    {
+        $lines = [$this->line('602', '100.00'), $this->line('602', '200.00')];
+        $draft = $this->alenaDraft(array_fill_keys($lines, $this->business()));
+        $this->walk('save', $draft);
+        $draft = $this->patch($draft, 'activities', [$this->activity($this->kind, ['member' => 'Syntetický ceník'])]);
+        $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $lines[0], 'payload' => $this->business() + ['cohort' => 'member']]]);
+        $plan = $this->plan('save', $draft);
+        self::assertSame([[[], 2]], array_map(static fn (array $a): array => [$a['removed_cohorts'], $a['dependents']], $plan['activities']));
+        self::assertSame(['overwrite' => 1, 'refused' => 1], $this->sorted($plan['counts']));
+    }
+
+    /** Oddíl 4: shodné ruční rozhodnutí dostane původ; převzaté se starší verzí a jiným otiskem čeká na potvrzení. */
+    public function testIdenticalManualDecisionIsLinkedAndOutdatedOneWaits(): void
+    {
+        $line = $this->line('602', '100.00');
+        $draft = $this->alenaDraft([$line => $this->business()]);
+        $this->walk('save', $draft);
+        $this->actor = $this->borek;
+        $other = $this->alenaDraft([$line => $this->business()]);
+        $linked = $this->walk('apply', $other);
+        self::assertSame([['link' => 1], $other['revision_no']], [$linked['counts'], $linked['revision']], 'Připsání původu není změna konceptu.');
+        self::assertNotContains(null, $this->origins($other['id']));
+        self::assertNotContains(null, $this->origins($other['id'], 'activity'));
+
+        $this->amount($line, '1000.00');
+        $this->actor = $this->alena;
+        $draft = $this->patch($this->restore($draft), 'decisions', [['source_id' => 'line:' . $line, 'payload' => $this->business()]]);
+        self::assertSame(['overwrite' => 1], $this->walk('save', $draft, replace: true)['counts']);
+        $this->amount($line, '100.00');
+        $this->actor = $this->borek;
+        self::assertSame(['confirm' => 1], $this->walk('apply', $other)['counts']);
+        self::assertSame([], $this->decisions($other['id']));
+    }
+
+    /** Rozhodnutí platí jen pro postavení, pod kterým vzniklo. */
+    public function testOtherPostureDoesNotSeeTheDecisions(): void
+    {
+        $line = $this->line('602', '100.00');
+        $this->walk('save', $this->alenaDraft([$line => $this->business()]));
+        $this->actor = $this->borek;
+        $other = $this->open(['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']);
+        self::assertSame(['undecided' => 1], $this->walk('apply', $other)['counts']);
+    }
+
+    /** Náhled po krocích stojí na jednom stavu období. */
+    public function testPlanContinuesOnlyOnTheSameHead(): void
+    {
+        $line = $this->line('602', '100.00');
+        $draft = $this->alenaDraft([$line => $this->business()]);
+        $path = $this->path($draft) . '/period-records/save-plan';
+        $head = $this->plan('save', $draft)['head'];
+        self::assertSame(400, $this->http('POST', $path, ['revision' => $draft['revision_no'], 'after' => 0])[0]);
+        self::assertSame(200, $this->http('POST', $path, ['revision' => $draft['revision_no'], 'after' => 0, 'expected_head' => $head])[0]);
+        $this->walk('save', $draft);
+        self::assertSame([409, 'nonprofit_tax_period_records_changed'],
+            $this->codes($this->http('POST', $path, ['revision' => $draft['revision_no'], 'after' => 0, 'expected_head' => $head])));
+    }
+
+    public function testInvalidInputIsRejectedBeforeTheDatabase(): void
+    {
+        $draft = $this->alenaDraft([$this->line('602', '100.00') => $this->business()]);
+        $list = $this->base() . '/period-records';
+        foreach ([['kind' => 'other'], ['kind' => ['decision']], ['after' => '-1'], ['after' => '99999999999999999999'], ['limit' => '501']] as $query) {
+            self::assertSame(400, $this->http('GET', $list, query: $query)[0], json_encode($query));
+        }
+        $many = array_map(static fn (int $i): string => 'line:' . $i, range(1, 501));
+        foreach ([['after' => -1], ['after' => '1'], ['source_ids' => []], ['source_ids' => ['line:0']], ['source_ids' => ['line:1', 'line:1']], ['source_ids' => $many],
+            ['group' => 'x'], ['group' => 'a', 'source_ids' => ['line:1']], ['replace' => 1], ['unknown' => 1]] as $body) {
+            self::assertSame(400, $this->http('POST', $this->path($draft) . '/period-records/save-plan', ['revision' => $draft['revision_no']] + $body)[0], json_encode(array_keys($body)));
+        }
+        foreach ([[], ['1'], [0], [1, 1], range(1, 501)] as $ids) {
+            self::assertSame(400, $this->http('POST', $list . '/cancel', ['ids' => $ids, 'note' => 'Syntetický důvod', 'expected_head' => 0])[0]);
+        }
+    }
+
+    /** Záznam jiné firmy ani jiného období se nenajde. */
+    public function testRecordsOfAnotherCompanyAreNotFound(): void
+    {
+        $head = $this->walk('save', $this->alenaDraft([$this->line('602', '100.00') => $this->business()]))['head'];
+        $next = (new AccountingPeriodRepository($this->db))->create($this->supplier, 2027, '2027-01-01', '2027-12-31');
+        [$own, $period] = [$this->supplier, $this->period];
+        [$foreign, $foreignPeriod] = $this->company();
+        foreach ([[$own, $next], [$foreign, $foreignPeriod]] as [$this->supplier, $this->period]) {
+            self::assertSame([404, 'nonprofit_tax_period_record_not_found'], $this->codes($this->http('GET', $this->base() . '/period-records/' . $head . '/history')));
+            self::assertSame([404, 'nonprofit_tax_period_record_not_found'], $this->codes($this->http('POST', $this->base() . '/period-records/cancel',
+                ['ids' => [$head], 'note' => 'Syntetický důvod', 'expected_head' => 0])));
+            self::assertSame([], $this->http('GET', $this->base() . '/period-records')[1]['rows']);
+        }
+        [$this->supplier, $this->period] = [$foreign, $period];
+        self::assertSame(404, $this->http('GET', $this->base() . '/period-records')[0]);
+        $this->supplier = $own;
+    }
+
+    /**
+     * Dvě spojení nad potvrzenými daty: zamykací čtení uložených záznamů nezamkne řádky autorů, zápis odvolaný souběhem (1020) se
+     * zopakuje a firma s převzatými rozhodnutími jde celá smazat.
+     */
+    public function testConcurrentConnectionsAndCompanyPurge(): void
+    {
+        $line = $this->line('602', '100.00');
+        $draft = $this->alenaDraft([$line => $this->business()]);
+        $this->walk('save', $draft);
+        self::assertNotContains(null, $this->origins($draft['id']));
+        $other = Connection::withoutSharedTestConnection(fn (): Connection => new Connection($this->container->get(\MyInvoice\Infrastructure\Config\Config::class)));
+        $suppliers = (int) $other->pdo()->query('SELECT COUNT(*) FROM supplier')->fetchColumn();
+        $this->pdo->commit();
+        try {
+            $other->pdo()->exec('SET SESSION innodb_lock_wait_timeout=1');
+            $touch = $other->pdo()->prepare('UPDATE users SET last_login_at=NOW() WHERE id=?');
+            $this->pdo->beginTransaction();
+            $records = $this->container->get(\MyInvoice\Repository\NonprofitTaxPeriodRecordRepository::class);
+            $locked = $records->latest($this->supplier, $this->period, 'rules:non_vpp', 'decision', ['line:' . $line], true);
+            self::assertSame('Uživatel alena', $locked['line:' . $line]['author']);
+            $touch->execute([$this->alena]);
+            $this->pdo->rollBack();
+
+            $service = $this->container->get(J6PeriodRecordService::class);
+            $attempts = 0;
+            $head = (new \ReflectionMethod($service, 'transaction'))->invoke($service, function () use (&$attempts, $other, $records): int {
+                $this->pdo->query('SELECT COUNT(*) FROM nonprofit_tax_period_records')->fetchColumn();
+                if (++$attempts === 1) $other->pdo()->prepare("UPDATE nonprofit_tax_period_records SET note='Souběh' WHERE supplier_id=?")->execute([$this->supplier]);
+                return $records->head($this->supplier, $this->period, true);
+            });
+            self::assertSame(2, $attempts, 'Odvolaná transakce se zopakuje.');
+            self::assertGreaterThan(0, $head);
+            self::assertSame(1, substr_count((string) file_get_contents((string) (new \ReflectionClass($service))->getFileName()), 'periods->transaction('));
+        } finally {
+            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            (new \MyInvoice\Service\System\CompanyPurgeService($this->db))->purge($this->supplier, true, false);
+            $this->pdo->prepare('DELETE FROM users WHERE id IN (?,?)')->execute([$this->alena, $this->borek]);
+            self::assertSame($suppliers, (int) $other->pdo()->query('SELECT COUNT(*) FROM supplier')->fetchColumn());
+            $other->close();
+        }
+    }
+
+    /** T9: potvrzená revize uložená rozhodnutí nečte; pozdější uložení, zrušení ani použití ji nezmění. */
+    public function testConfirmedRevisionIsIndependentOfTheRecords(): void
+    {
+        $line = $this->line('602', '100.00');
+        $draft = $this->alenaDraft([$line => $this->business()]);
+        $this->walk('save', $draft);
+        [$status, $confirmed] = $this->http('POST', $this->path($draft) . '/confirm', ['expected_revision' => $draft['revision_no'],
+            'expected_assessment_id' => null, 'reason' => 'Syntetické potvrzení', 'idempotency_key' => 'synthetic-period-records-' . $this->supplier]);
+        self::assertSame(200, $status, json_encode($confirmed));
+        $read = fn (): array => $this->http('GET', '/nonprofit-tax-assessments/' . $confirmed['assessment_id']);
+        $before = $read();
+        self::assertSame(200, $before[0]);
+        $this->cancelLine($line);
+        $this->actor = $this->borek;
+        $this->walk('save', $this->alenaDraft([$line => $this->business('Bořkův doklad')]), replace: true);
+        $this->actor = $this->alena;
+        self::assertSame($before, $read());
+    }
+
     /** T9, práva: čtení nestačí, token API nesmí, cizí koncept 404, uzavřené období nic nepustí. */
     public function testPermissionsAndClosedPeriod(): void
     {
@@ -360,7 +594,11 @@ final class J6PeriodRecordsHttpTest extends TestCase
         self::assertSame(404, $this->http('GET', $this->path($draft) . '/period-records/vanished')[0]);
         $this->actor = $this->alena;
         $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE id=?")->execute([$this->period]);
-        self::assertSame([409, 'nonprofit_tax_period_locked'], $this->codes($this->step('apply', $draft, null, false, $head, $check)));
+        foreach (['save', 'apply'] as $mode) {
+            self::assertSame([409, 'nonprofit_tax_period_locked'], $this->codes($this->step($mode, $draft, null, false, $head, $check)));
+            self::assertSame([409, 'nonprofit_tax_period_locked'],
+                $this->codes($this->http('POST', $this->path($draft) . '/period-records/' . $mode . '-plan', ['revision' => $draft['revision_no']])));
+        }
         self::assertSame([409, 'nonprofit_tax_period_locked'], $this->codes($this->http('POST', $this->base() . '/period-records/cancel', $cancel)));
     }
 
@@ -399,6 +637,14 @@ final class J6PeriodRecordsHttpTest extends TestCase
         return $sum + ['head' => $head, 'revision' => $draft['revision_no']];
     }
 
+    /** První krok náhledu. */
+    private function plan(string $mode, array $draft, array $scope = []): array
+    {
+        [$status, $plan] = $this->http('POST', $this->path($draft) . '/period-records/' . $mode . '-plan', ['revision' => $draft['revision_no']] + $scope);
+        self::assertSame(200, $status, json_encode($plan, JSON_UNESCAPED_UNICODE));
+        return $plan;
+    }
+
     private function step(string $mode, array $draft, ?int $after, bool $replace, int $head, string $check, array $scope = []): array
     {
         return $this->http('POST', $this->path($draft) . '/period-records/' . $mode, ['revision' => $draft['revision_no'], 'after' => $after,
@@ -407,9 +653,7 @@ final class J6PeriodRecordsHttpTest extends TestCase
 
     private function check(array $draft): string
     {
-        [$status, $plan] = $this->http('POST', $this->path($draft) . '/period-records/apply-plan', ['revision' => $draft['revision_no']]);
-        self::assertSame(200, $status, json_encode($plan, JSON_UNESCAPED_UNICODE));
-        return $plan['check'];
+        return $this->plan('apply', $draft)['check'];
     }
 
     private function head(): int
@@ -434,9 +678,9 @@ final class J6PeriodRecordsHttpTest extends TestCase
         return $this->patch($draft, 'decisions', $upserts);
     }
 
-    private function open(): array
+    private function open(?array $profile = null): array
     {
-        [$status, $body] = $this->http('POST', $this->base() . '/draft', ['profile' => $this->profile()]);
+        [$status, $body] = $this->http('POST', $this->base() . '/draft', ['profile' => $profile ?? $this->profile()]);
         self::assertSame(200, $status, json_encode($body));
         return $body['draft'];
     }

@@ -50,8 +50,10 @@ final class J6PeriodRecordAction
             $limit = self::queryInt($request, 'limit', 100, 1, 500);
             $kind = $request->getQueryParams()['kind'] ?? null;
             if ($kind !== null && !is_string($kind)) throw new \InvalidArgumentException('Record kind is invalid.');
+            // Stav období před řádky: novější stav, než jaký nesou řádky, by dovolil přepsat neviděnou změnu.
+            $head = $this->records->head($supplier, $period);
             $rows = $this->records->page($supplier, $period, null, $kind, self::queryInt($request, 'after', 0, 0, PHP_INT_MAX), $limit);
-            return ['head' => $this->records->head($supplier, $period), 'rows' => array_map(J6PeriodRecordService::view(...), $rows),
+            return ['head' => $head, 'rows' => $this->service->views($supplier, $period, $rows),
                 'next' => count($rows) === $limit ? $rows[array_key_last($rows)]['id'] : null];
         });
     }
@@ -79,9 +81,9 @@ final class J6PeriodRecordAction
     public function plan(Request $request, Response $response, array $args): Response
     {
         return $this->handle($request, $response, true, function (int $supplier) use ($request, $args): array {
-            $body = self::body($request, ['revision', 'group', 'source_ids', 'after', 'replace'], ['revision']);
+            $body = self::body($request, ['revision', 'group', 'source_ids', 'after', 'replace', 'expected_head'], ['revision']);
             return self::translated($this->service->plan($args['mode'], $this->context($request, $supplier, $args, $body['revision']), self::scope($body),
-                self::after($body), self::flag($body)));
+                self::after($body), self::flag($body), isset($body['expected_head']) ? self::head($body['expected_head']) : null));
         });
     }
 
@@ -99,8 +101,8 @@ final class J6PeriodRecordAction
     {
         return $this->handle($request, $response, false, function (int $supplier) use ($request, $args): array {
             $context = $this->context($request, $supplier, $args, null);
-            return $this->service->vanished($context, self::queryInt($request, 'after', 0, 0, PHP_INT_MAX), self::queryInt($request, 'limit', 500, 1, 500))
-                + ['head' => $this->records->head($supplier, $context->periodId)];
+            $head = $this->records->head($supplier, $context->periodId);
+            return $this->service->vanished($context, self::queryInt($request, 'after', 0, 0, PHP_INT_MAX), self::queryInt($request, 'limit', 500, 1, 500)) + ['head' => $head];
         });
     }
 

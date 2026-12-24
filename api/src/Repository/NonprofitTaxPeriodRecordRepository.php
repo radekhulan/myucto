@@ -22,8 +22,17 @@ final class NonprofitTaxPeriodRecordRepository
     private const LATEST = 'NOT EXISTS(SELECT 1 FROM nonprofit_tax_period_records n WHERE n.supplier_id=r.supplier_id AND n.period_id=r.period_id
         AND n.posture_key=r.posture_key AND n.record_kind=r.record_kind AND n.record_key=r.record_key AND n.version_no>r.version_no)';
 
+    /**
+     * Rozhodnutí řádku `r`, které stojí na doložení činnosti: výnos a náklad vždy, úbytek fondu nikdy, přijetí na fond jen jako dar
+     * (J6AuthoritativeCalculator::classifyRow; u daru mimo roční test počet varuje i zbytečně, nikdy ne naopak).
+     */
+    private const USES_ACTIVITY = "(JSON_VALUE(r.row_json,'$.kind') NOT IN ('fund_decrease','receipt')
+        OR (JSON_VALUE(r.row_json,'$.kind')='receipt' AND JSON_VALUE(r.payload_json,'$.title')='gift'))";
+
     private const COLUMNS = 'r.id,r.posture_key,r.record_kind,r.record_key,r.version_no,r.state,r.payload_json,r.record_hash,r.fact_hash,
-        r.activity_kind_id,r.row_json,r.note,r.created_by,r.created_at,u.name AS author';
+        r.activity_kind_id,r.row_json,r.note,r.created_by,r.created_at';
+
+    private const AUTHOR = ',u.name AS author';
 
     public function __construct(private readonly Connection $db) {}
 
@@ -49,7 +58,8 @@ final class NonprofitTaxPeriodRecordRepository
     }
 
     /**
-     * Nejvyšší verze zadaných klíčů, i zrušené.
+     * Nejvyšší verze zadaných klíčů, i zrušené. Jména autorů se čtou zvlášť: zamykací čtení by jinak zamklo i řádky uživatelů
+     * a souběžné přihlášení autora by zápis odvolalo.
      *
      * @param list<string> $keys
      * @return array<string,array<string,mixed>> podle klíče záznamu
@@ -58,13 +68,27 @@ final class NonprofitTaxPeriodRecordRepository
     {
         $out = [];
         foreach (J6InBatch::chunks($keys) as $batch) {
-            $stmt = $this->db->pdo()->prepare('SELECT ' . self::COLUMNS . ' FROM nonprofit_tax_period_records r LEFT JOIN users u ON u.id=r.created_by
+            $stmt = $this->db->pdo()->prepare('SELECT ' . self::COLUMNS . ' FROM nonprofit_tax_period_records r
                 WHERE r.supplier_id=? AND r.period_id=? AND r.posture_key=? AND r.record_kind=? AND r.record_key IN (' . J6InBatch::marks($batch) . ')
                   AND ' . self::LATEST . ($currentRead ? ' LOCK IN SHARE MODE' : ''));
             $stmt->execute([$supplierId, $periodId, $posture, $kind, ...$batch]);
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $out[(string) $row['record_key']] = self::decode($row);
         }
+        $names = $this->authors(array_column($out, 'created_by'));
+        foreach ($out as &$record) $record['author'] = $names[$record['created_by']] ?? null;
         return $out;
+    }
+
+    /** @param list<?int> $ids @return array<int,string> */
+    private function authors(array $ids): array
+    {
+        $names = [];
+        foreach (J6InBatch::chunks(array_values(array_unique(array_filter($ids)))) as $batch) {
+            $stmt = $this->db->pdo()->prepare('SELECT id,name FROM users WHERE id IN (' . J6InBatch::marks($batch) . ')');
+            $stmt->execute($batch);
+            $names += $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+        }
+        return $names;
     }
 
     /**
@@ -82,7 +106,7 @@ final class NonprofitTaxPeriodRecordRepository
             $where .= ' AND r.record_kind=?';
             $params[] = self::kind($kind);
         }
-        $stmt = $this->db->pdo()->prepare('SELECT ' . self::COLUMNS . " FROM nonprofit_tax_period_records r LEFT JOIN users u ON u.id=r.created_by
+        $stmt = $this->db->pdo()->prepare('SELECT ' . self::COLUMNS . self::AUTHOR . " FROM nonprofit_tax_period_records r LEFT JOIN users u ON u.id=r.created_by
             WHERE r.supplier_id=? AND r.period_id=? AND r.id>?{$where} AND r.state='active' AND " . self::LATEST . " ORDER BY r.id LIMIT {$limit}");
         $stmt->execute($params);
         return array_map(self::decode(...), $stmt->fetchAll(PDO::FETCH_ASSOC));
@@ -92,21 +116,72 @@ final class NonprofitTaxPeriodRecordRepository
     public function history(int $supplierId, int $periodId, int $id): array
     {
         $record = $this->byIds($supplierId, $periodId, [$id])[$id] ?? throw self::notFound();
-        $stmt = $this->db->pdo()->prepare('SELECT ' . self::COLUMNS . ' FROM nonprofit_tax_period_records r LEFT JOIN users u ON u.id=r.created_by
+        $stmt = $this->db->pdo()->prepare('SELECT ' . self::COLUMNS . self::AUTHOR . ' FROM nonprofit_tax_period_records r LEFT JOIN users u ON u.id=r.created_by
             WHERE r.supplier_id=? AND r.period_id=? AND r.posture_key=? AND r.record_kind=? AND r.record_key=? ORDER BY r.version_no DESC LIMIT ' . self::MAX_BATCH);
         $stmt->execute([$supplierId, $periodId, $record['posture_key'], $record['record_kind'], $record['record_key']]);
         return array_map(self::decode(...), $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
-    /** Kolik platných rozhodnutí období stojí na doložení druhu činnosti; s $cohorts jen ta s některou z kohort. */
-    public function dependents(int $supplierId, int $periodId, string $posture, string $activityKind, ?array $cohorts = null): int
+    /**
+     * Kolik platných rozhodnutí období stojí na doložení druhů činnosti (tolik jich přestane platit jeho zrušením).
+     *
+     * @param list<string> $activityKinds
+     * @return array<string,array<string,int>> postavení => druh => počet
+     */
+    public function dependents(int $supplierId, int $periodId, array $activityKinds): array
     {
-        if ($cohorts === []) return 0;
-        $where = $cohorts === null ? '' : " AND JSON_VALUE(r.payload_json,'$.cohort') IN (" . J6InBatch::marks($cohorts) . ')';
+        $out = [];
+        foreach (J6InBatch::chunks($activityKinds) as $batch) {
+            $stmt = $this->db->pdo()->prepare('SELECT r.posture_key,r.activity_kind_id,COUNT(*) FROM nonprofit_tax_period_records r
+                WHERE r.supplier_id=? AND r.period_id=? AND r.activity_kind_id IN (' . J6InBatch::marks($batch) . ") AND r.record_kind='decision' AND r.state='active'
+                  AND " . self::USES_ACTIVITY . ' AND ' . self::LATEST . ' GROUP BY r.posture_key,r.activity_kind_id');
+            $stmt->execute([$supplierId, $periodId, ...$batch]);
+            foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$posture, $kind, $count]) $out[$posture][(string) $kind] = (int) $count;
+        }
+        return $out;
+    }
+
+    /**
+     * Kolik platných rozhodnutí období přestane platit, když doložení druhu činnosti ponese právě kohorty $cohorts.
+     *
+     * @param list<string> $cohorts
+     */
+    public function brokenByCohorts(int $supplierId, int $periodId, string $posture, string $activityKind, array $cohorts): int
+    {
+        [$where, $params] = self::incompatible($cohorts);
         $stmt = $this->db->pdo()->prepare("SELECT COUNT(*) FROM nonprofit_tax_period_records r WHERE r.supplier_id=? AND r.period_id=? AND r.activity_kind_id=?
-            AND r.posture_key=? AND r.record_kind='decision' AND r.state='active'{$where} AND " . self::LATEST);
-        $stmt->execute([$supplierId, $periodId, $activityKind, $posture, ...($cohorts ?? [])]);
+            AND r.posture_key=? AND r.record_kind='decision' AND r.state='active' AND " . self::USES_ACTIVITY . " AND {$where} AND " . self::LATEST);
+        $stmt->execute([$supplierId, $periodId, $activityKind, $posture, ...$params]);
         return (int) $stmt->fetchColumn();
+    }
+
+    /**
+     * Kolik převzatých rozhodnutí konceptu mimo řádky $except přestane platit s novým doložením činnosti ($cohorts null = zrušeno).
+     *
+     * @param ?list<string> $cohorts
+     * @param list<string> $except source_id řádků, které krok sám zpracuje (nejvýš {@see MAX_BATCH})
+     */
+    public function brokenInDraft(int $supplierId, int $draftId, string $activityKind, ?array $cohorts, array $except): int
+    {
+        [$where, $params] = $cohorts === null ? ['1=1', []] : self::incompatible($cohorts);
+        $skip = $except === [] ? '' : ' AND d.source_id NOT IN (' . J6InBatch::marks($except) . ')';
+        $stmt = $this->db->pdo()->prepare('SELECT COUNT(*) FROM nonprofit_tax_draft_decisions d
+            JOIN nonprofit_tax_period_records r ON r.supplier_id=d.supplier_id AND r.id=d.period_record_id
+            WHERE d.supplier_id=? AND d.draft_id=? AND r.activity_kind_id=? AND ' . self::USES_ACTIVITY . " AND {$where}{$skip}");
+        $stmt->execute([$supplierId, $draftId, $activityKind, ...$params, ...$except]);
+        return (int) $stmt->fetchColumn();
+    }
+
+    /**
+     * Podmínka kohorty podle J6AuthoritativeCalculator::activityGroup(): doložené kohorty vyžadují jednu z nich, bez nich žádná být nesmí.
+     *
+     * @param list<string> $cohorts
+     * @return array{0:string,1:list<string>}
+     */
+    private static function incompatible(array $cohorts): array
+    {
+        $cohort = "COALESCE(JSON_VALUE(r.payload_json,'$.cohort'),'') COLLATE utf8mb4_nopad_bin";
+        return $cohorts === [] ? ["{$cohort}<>''", []] : ["{$cohort} NOT IN (" . J6InBatch::marks($cohorts) . ')', $cohorts];
     }
 
     /**
@@ -146,7 +221,7 @@ final class NonprofitTaxPeriodRecordRepository
     /** @param list<int> $ids @return array<int,array<string,mixed>> */
     private function byIds(int $supplierId, int $periodId, array $ids): array
     {
-        $stmt = $this->db->pdo()->prepare('SELECT ' . self::COLUMNS . ',' . self::LATEST . ' AS latest FROM nonprofit_tax_period_records r
+        $stmt = $this->db->pdo()->prepare('SELECT ' . self::COLUMNS . self::AUTHOR . ',' . self::LATEST . ' AS latest FROM nonprofit_tax_period_records r
             LEFT JOIN users u ON u.id=r.created_by WHERE r.supplier_id=? AND r.period_id=? AND r.id IN (' . J6InBatch::marks($ids) . ')');
         $stmt->execute([$supplierId, $periodId, ...$ids]);
         $out = [];
