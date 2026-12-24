@@ -8,19 +8,35 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\NonprofitTaxAssessmentRepository;
+use MyInvoice\Repository\NonprofitTaxDraftRepository;
+use MyInvoice\Repository\NonprofitTaxPagedAssessmentRepository;
+use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\Nonprofit\Funding\FundingService;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\DraftJ6DecisionProvider;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\HistoricJ6SourceProvider;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentConfirmationService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentDraftService;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentGraphReceipt;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentPreviewService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentWithdrawalService;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationHeader;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationReceipt;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationSink;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentFundingEvidenceProvider;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentSourceFingerprint;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ImmutableManifestSink;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReadContext;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReadMode;
+use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
 use MyInvoice\Service\Tax\Nonprofit\J6FundingProjection;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentGuard;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotMaterializer;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -36,6 +52,7 @@ final class J6PriorYearFundingTest extends TestCase
     use IsolatedSupplierTrait;
 
     private const EVIDENCE = 'Syntetický doklad';
+    private const HEADER = ['kind' => 'narrow_vpp', 'evidence' => self::EVIDENCE];
     private const REVIEW = 'nonprofit_tax_review_required';
     private const STALE_SOURCE = 'Historický zdroj financování nemá aktuálně ověřený účetní podklad.';
     private const STALE_DRAWDOWN = 'Předchozí čerpání nebo odvolané posouzení nemá průkaznou návaznost na současný zdroj financování.';
@@ -98,8 +115,8 @@ final class J6PriorYearFundingTest extends TestCase
         self::assertSame([[10000, 0, 7000, 3000]], $this->usage($second));
 
         $cost2026 = $this->cost('2026-06-01', '100.00');
-        $this->refused('nonprofit_tax_facts_incomplete', 'Čerpání překračuje čistý zdroj',
-            fn () => $this->confirm(2026, [$cost2026], [[$grant, $cost2026, 3001]]));
+        $this->refusedInPreviewAndConfirmation('nonprofit_tax_facts_incomplete', 'Čerpání překračuje čistý zdroj',
+            2026, [$cost2026], [[$grant, $cost2026, 3001]]);
         $third = $this->confirm(2026, [$cost2026], [[$grant, $cost2026, 3000]]);
         self::assertSame(7000, $this->rows($third)[$cost2026[0]]['deductible_cents']);
         self::assertSame([[10000, 7000, 3000, 0]], $this->usage($third));
@@ -115,18 +132,69 @@ final class J6PriorYearFundingTest extends TestCase
     public function testGrantCannotBeDrawnAfterItsYearChanged(string $change): void
     {
         $grant = $this->grant('2024-06-01', '100.00');
-        $this->confirm(2024, [$grant]);
+        $first = $this->confirm(2024, [$grant]);
+        $this->assertRevisionCurrent($first, 2024, 2025, true);
         $cost = $this->cost('2025-06-01', '100.00');
         $added = null;
         if ($change === 'cost') $added = $this->cost('2024-07-01', '1.00');
         else $this->pdo->prepare('UPDATE journal_entry_lines SET amount=amount-10 WHERE supplier_id=? AND entry_id=(SELECT entry_id FROM (
             SELECT entry_id FROM journal_entry_lines WHERE id=?) line)')->execute([$this->supplier, (int) substr($grant[0], 5)]);
-        $this->refused(self::REVIEW, self::STALE_SOURCE, fn () => $this->confirm(2025, [$cost], [[$grant, $cost, 7000]]));
+        $this->assertRevisionCurrent($first, 2024, 2025, false);
+        $this->refusedInPreviewAndConfirmation(self::REVIEW, self::STALE_SOURCE, 2025, [$cost], [[$grant, $cost, 7000]]);
 
         // Nové potvrzení roku přijetí čerpání znovu umožní.
         $this->confirm(2024, array_values(array_filter([$grant, $added])));
         self::assertSame([[$change === 'cost' ? 10000 : 9000, 0, 7000, $change === 'cost' ? 3000 : 2000]],
             $this->usage($this->confirm(2025, [$cost], [[$grant, $cost, 7000]])));
+    }
+
+    /** Podklady roku přijetí se změní až po úspěšném náhledu: potvrzení je musí zjistit samo. */
+    public function testChangeBetweenPreviewAndConfirmationIsRefused(): void
+    {
+        $grant = $this->grant('2024-06-01', '100.00');
+        $this->confirm(2024, [$grant]);
+        $cost = $this->cost('2025-06-01', '100.00');
+        $context = $this->draft(2025, [$cost], [[$grant, $cost, 7000]]);
+        $this->container->get(J6AssessmentPreviewService::class)->prepare($context);
+        $this->cost('2024-07-01', '1.00');
+        $this->refused(self::REVIEW, self::STALE_SOURCE, fn () => $this->confirmDraft($context));
+        self::assertNull($this->head($this->periods[2025]));
+    }
+
+    /** Revize potvrzená před obsahovým otiskem (#397) je pro čerpání zastaralá stejně jako pro kontrolu uzávěrky. */
+    public function testRevisionWithOriginalPageHashMustBeConfirmedAgain(): void
+    {
+        $grant = $this->grant('2024-06-01', '100.00');
+        $this->confirmWithOriginalHash(2024, [$grant]);
+        $codes = array_column($this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2024])['findings'], 'code');
+        self::assertContains('assessment_stale', $codes);
+        $cost = $this->cost('2025-06-01', '100.00');
+        $this->refusedInPreviewAndConfirmation(self::REVIEW, self::STALE_SOURCE, 2025, [$cost], [[$grant, $cost, 7000]]);
+        $this->confirm(2024, [$grant]);
+        self::assertSame([[10000, 0, 7000, 3000]], $this->usage($this->confirm(2025, [$cost], [[$grant, $cost, 7000]])));
+    }
+
+    /** Schválený rozpočet účelového zdroje je společný pro všechny roky čerpání. */
+    public function testPurposeBudgetIsSharedAcrossYears(): void
+    {
+        $grant = $this->grant('2024-06-01', '100.00');
+        $this->confirm(2024, [$grant]);
+        $this->pdo->prepare("INSERT INTO clients(supplier_id,company_name,street,city,zip,country_id,main_email,language,currency_default_id,is_customer,is_vendor)
+            VALUES(?,'Syntetický poskytovatel','Syntetická ulice','Syntetické město','10000',203,'dotace@example.test','cs',?,0,1)")
+            ->execute([$this->supplier, (int) $this->pdo->query('SELECT id FROM currencies ORDER BY id LIMIT 1')->fetchColumn()]);
+        $policy = ['kind' => 'operating_grant', 'title' => 'Syntetická dotace', 'purpose' => 'Syntetická činnost', 'evidence' => self::EVIDENCE,
+            'provider_id' => (int) $this->pdo->lastInsertId(), 'budget_cents' => 8000, 'valid_from' => '2024-01-01', 'valid_to' => '2026-12-31',
+            'activity_kind_ids' => [$this->kind], 'account_prefixes' => ['518'], 'source_anchor' => $grant[0], 'source_members' => [$grant[0]]];
+        $funding = $this->container->get(FundingService::class);
+        $preview = $funding->preview($this->supplier, $this->periods[2024], 'dotace', $policy);
+        $funding->confirm($this->supplier, $this->periods[2024], 'dotace', $policy, $preview['input_hash'], 0, self::EVIDENCE, 'prior-policy', $this->actor);
+
+        $cost2025 = $this->cost('2025-06-01', '100.00');
+        $this->confirm(2025, [$cost2025], [[$grant, $cost2025, 7000]]);
+        $cost2026 = $this->cost('2026-06-01', '100.00');
+        $this->refused('nonprofit_funding_budget_exceeded', 'Čerpání překračuje schválený rozpočet.',
+            fn () => $this->confirm(2026, [$cost2026], [[$grant, $cost2026, 1001]]));
+        self::assertSame([[10000, 7000, 1000, 2000]], $this->usage($this->confirm(2026, [$cost2026], [[$grant, $cost2026, 1000]])));
     }
 
     /** Zápisy mimo posouzení posunou stránky i kurzory čtení, obsah podkladů ne. */
@@ -152,7 +220,7 @@ final class J6PriorYearFundingTest extends TestCase
         $cost = $this->cost('2025-06-01', '100.00');
         $second = $this->confirm(2025, [$cost], [[$grant, $cost, 7000]]);
         self::assertSame([[10000, 0, 7000, 3000]], $this->usage($second));
-        self::assertSame([[$first, true]], $this->referenceState(2025));
+        $this->assertRevisionCurrent($first, 2024, 2025, true);
     }
 
     public function testChangedDrawingYearBlocksFurtherDrawingUntilReassessed(): void
@@ -163,10 +231,10 @@ final class J6PriorYearFundingTest extends TestCase
         $this->confirm(2025, [$cost2025], [[$grant, $cost2025, 7000]]);
         $added = $this->cost('2025-07-01', '1.00');
         $cost2026 = $this->cost('2026-06-01', '100.00');
-        $this->refused(self::REVIEW, self::STALE_DRAWDOWN, fn () => $this->confirm(2026, [$cost2026], [[$grant, $cost2026, 3000]]));
+        $this->refusedInPreviewAndConfirmation(self::REVIEW, self::STALE_DRAWDOWN, 2026, [$cost2026], [[$grant, $cost2026, 3000]]);
         $this->confirm(2025, [$cost2025, $added], [[$grant, $cost2025, 8000]]);
-        $this->refused('nonprofit_tax_facts_incomplete', 'Čerpání překračuje čistý zdroj',
-            fn () => $this->confirm(2026, [$cost2026], [[$grant, $cost2026, 2001]]));
+        $this->refusedInPreviewAndConfirmation('nonprofit_tax_facts_incomplete', 'Čerpání překračuje čistý zdroj',
+            2026, [$cost2026], [[$grant, $cost2026, 2001]]);
         self::assertSame([[10000, 8000, 2000, 0]], $this->usage($this->confirm(2026, [$cost2026], [[$grant, $cost2026, 2000]])));
     }
 
@@ -186,6 +254,27 @@ final class J6PriorYearFundingTest extends TestCase
         self::assertSame([[10000, 0, 7000, 3000]], $this->usage($this->confirm(2025, [$cost2025], [[$grant, $cost2025, 7000]])));
         self::assertSame([[10000, 7000, 3000, 0]], $this->usage($this->confirm(2026, [$cost2026], [[$grant, $cost2026, 3000]])),
             'Odvolané čerpání roku 2026 se nezapočítá.');
+    }
+
+    /** Změněný rok přijetí s už potvrzeným čerpáním nejde potvrdit znovu, dokud se čerpání neodvolá. */
+    public function testChangedReceiptYearWithConfirmedDrawingCannotBeReassessed(): void
+    {
+        $grant = $this->grant('2024-06-01', '100.00');
+        $this->confirm(2024, [$grant]);
+        $cost = $this->cost('2025-06-01', '100.00');
+        $drawing = $this->confirm(2025, [$cost], [[$grant, $cost, 7000]]);
+        $added = $this->cost('2024-07-01', '1.00');
+        $this->refused(self::REVIEW, self::LATER_USAGE, fn () => $this->confirm(2024, [$grant, $added]));
+        $this->withdraw(2025, $drawing);
+        $this->confirm(2024, [$grant, $added]);
+        self::assertSame([[10000, 0, 7000, 3000]], $this->usage($this->confirm(2025, [$cost], [[$grant, $cost, 7000]])));
+    }
+
+    /** Nabídka zdrojů dalšího roku posoudí aktuálnost revize stejným otiskem jako továrna (uzávěrka, DPPO). */
+    private function assertRevisionCurrent(int $assessment, int $year, int $nextYear, bool $current): void
+    {
+        self::assertSame($current, $this->fingerprint($year)->inputHash === $this->revision($assessment)['input_hash']);
+        self::assertSame([[$assessment, $current]], $this->referenceState($nextYear));
     }
 
     /** @return array{0:string,1:array} řádek a jeho rozhodnutí */
@@ -226,18 +315,24 @@ final class J6PriorYearFundingTest extends TestCase
     }
 
     /**
-     * Náhled a potvrzení posouzení roku; náhled musí skončit stejně jako potvrzení.
+     * Náhled a potvrzení posouzení roku.
      *
      * @param list<array{0:string,1:array}> $rows řádky roku s rozhodnutím
      * @param list<array{0:array,1:array,2:int}> $links zdroj, náklad a čerpaná částka
      */
     private function confirm(int $year, array $rows, array $links = []): int
     {
+        $context = $this->draft($year, $rows, $links);
+        $this->container->get(J6AssessmentPreviewService::class)->prepare($context);
+        return $this->confirmDraft($context);
+    }
+
+    private function draft(int $year, array $rows, array $links = []): J6DraftContext
+    {
         $drafts = $this->container->get(J6AssessmentDraftService::class);
         $period = $this->periods[$year];
-        $header = ['kind' => 'narrow_vpp', 'evidence' => self::EVIDENCE];
-        $draft = $drafts->openCurrent($this->supplier, $period, $header, null, $this->actor);
-        $draft = $drafts->resetCurrent($this->supplier, $period, $draft['id'], $draft['revision_no'], $header, null, $this->actor);
+        $draft = $drafts->openCurrent($this->supplier, $period, self::HEADER, null, $this->actor);
+        $draft = $drafts->resetCurrent($this->supplier, $period, $draft['id'], $draft['revision_no'], self::HEADER, null, $this->actor);
         $draft = $drafts->patchDecisions($this->supplier, $period, $draft['id'], $draft['revision_no'],
             array_map(static fn (array $row): array => ['source_id' => $row[0], 'payload' => $row[1]], $rows), [], $this->actor);
         $draft = $drafts->patchActivities($this->supplier, $period, $draft['id'], $draft['revision_no'],
@@ -250,14 +345,94 @@ final class J6PriorYearFundingTest extends TestCase
         if ($links !== []) $draft = $drafts->patchFundingLinks($this->supplier, $period, $draft['id'], $draft['revision_no'],
             array_map(static fn (array $link): array => ['source_id' => $link[0][0], 'cost_id' => $link[1][0],
                 'payload' => ['amount_cents' => $link[2], 'evidence' => self::EVIDENCE]], $links), [], $this->actor);
-        $context = new J6DraftContext($this->supplier, $period, $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash']);
-        $this->container->get(J6AssessmentPreviewService::class)->prepare($context);
-        $head = $this->pdo->prepare('SELECT id,status FROM nonprofit_tax_assessments WHERE supplier_id=? AND period_id=? ORDER BY revision_no DESC LIMIT 1');
-        $head->execute([$this->supplier, $period]);
-        $previous = $head->fetch(PDO::FETCH_ASSOC);
+        return new J6DraftContext($this->supplier, $period, $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash']);
+    }
+
+    private function confirmDraft(J6DraftContext $context): int
+    {
+        $previous = $this->head($context->periodId);
         return $this->container->get(J6AssessmentConfirmationService::class)->confirm($context,
             'prior-funding-' . ++$this->confirmations . '-' . $this->supplier, self::EVIDENCE,
-            ($previous['status'] ?? null) === 'confirmed' ? (int) $previous['id'] : null)->assessmentId;
+            ($previous['status'] ?? null) === 'confirmed' ? $previous['id'] : null)->assessmentId;
+    }
+
+    /** @return array{id:int,status:string}|null poslední revize období */
+    private function head(int $period): ?array
+    {
+        $head = $this->pdo->prepare('SELECT id,status FROM nonprofit_tax_assessments WHERE supplier_id=? AND period_id=? ORDER BY revision_no DESC LIMIT 1');
+        $head->execute([$this->supplier, $period]);
+        $row = $head->fetch(PDO::FETCH_ASSOC);
+        return $row === false ? null : ['id' => (int) $row['id'], 'status' => $row['status']];
+    }
+
+    /** Potvrzení se volá i přímo, bez náhledu: ochrana zápisu nesmí záviset na tom, že ho náhled odmítl. */
+    private function refusedInPreviewAndConfirmation(string $code, string $message, int $year, array $rows, array $links): void
+    {
+        $context = $this->draft($year, $rows, $links);
+        $head = $this->head($context->periodId);
+        $this->refused($code, $message, fn () => $this->container->get(J6AssessmentPreviewService::class)->prepare($context));
+        $this->refused($code, $message, fn () => $this->confirmDraft($context));
+        self::assertSame($head, $this->head($context->periodId), 'Odmítnuté potvrzení nesmí založit revizi.');
+    }
+
+    /**
+     * Potvrzená revize s původním otiskem nad kořenem stránek (stav před #397): týž výpočet a zápis jako potvrzení,
+     * jen snímek a hlavička výpočtu nesou původní otisk.
+     */
+    private function confirmWithOriginalHash(int $year, array $rows): int
+    {
+        $context = $this->draft($year, $rows);
+        $manifests = $this->container->get(NonprofitTaxSnapshotManifestRepository::class);
+        $hasher = $this->container->get(NonprofitTaxSnapshotHasher::class);
+        $snapshot = $this->container->get(NonprofitTaxSnapshotMaterializer::class)->materializeCurrent($this->supplier, $context->periodId);
+        $findings = $manifests->manifest($this->supplier, $snapshot->id)['finding_count'];
+        $header = $this->container->get(J6CurrentProviderFactory::class)->header($this->supplier, $context->periodId);
+        $original = $hasher->input($header, $hasher->header($header), $snapshot->rootHash, $snapshot->rowCount, $findings, $snapshot->chunkCount);
+        self::assertNotSame($snapshot->inputHash, $original);
+        $copy = $this->copyRows('nonprofit_tax_snapshot_manifests', 'id', $snapshot->id, ['input_hash' => $original]);
+        $this->copyRows('nonprofit_tax_snapshot_manifest_chunks', 'manifest_id', $snapshot->id, ['manifest_id' => $copy]);
+        $snapshot = $manifests->verify($this->supplier, $copy);
+        self::assertSame($original, $snapshot->inputHash);
+
+        $sink = new class ($this->container->get(J6ImmutableManifestSink::class), $original) implements J6CalculationSink {
+            public function __construct(private readonly J6CalculationSink $sink, private readonly string $hash) {}
+            public function begin(J6CalculationHeader $header): void
+            {
+                $this->sink->begin(new J6CalculationHeader($header->supplierId, $header->periodId, $header->ruleset, $header->sourceInputHash,
+                    $header->decisionInputHash, $header->calculationInputHash, $header->sourceManifestId, $header->decisionManifestId,
+                    $header->decisionHeader, $this->hash));
+            }
+            public function appendDecisionPage(array $rows): void { $this->sink->appendDecisionPage($rows); }
+            public function appendResultPage(array $rows): void { $this->sink->appendResultPage($rows); }
+            public function appendCoveragePage(array $rows): void { $this->sink->appendCoveragePage($rows); }
+            public function appendFundingUsagePage(array $rows): void { $this->sink->appendFundingUsagePage($rows); }
+            public function appendFundingReferencePage(array $rows): void { $this->sink->appendFundingReferencePage($rows); }
+            public function appendFundingHistoryPage(array $rows): void { $this->sink->appendFundingHistoryPage($rows); }
+            public function complete(array $summary): J6CalculationReceipt { return $this->sink->complete($summary); }
+            public function abort(): void { $this->sink->abort(); }
+        };
+        $source = new HistoricJ6SourceProvider($manifests, $hasher, new J6ReadContext($this->supplier, $context->periodId,
+            J6ReadMode::FROZEN_CURRENT, sourceManifestId: $snapshot->id, currentRead: true), $this->container->get(J6CurrentFundingEvidenceProvider::class));
+        $calculation = $this->container->get(J6AuthoritativeCalculator::class)->calculate($source,
+            new DraftJ6DecisionProvider($this->container->get(NonprofitTaxDraftRepository::class), $context), $sink);
+        return $this->container->get(NonprofitTaxPagedAssessmentRepository::class)->appendConfirmed($this->supplier, $context->periodId, null,
+            self::EVIDENCE, 'prior-original-' . $this->supplier, hash('sha256', 'prior-original'), self::HEADER,
+            J6AssessmentGraphReceipt::fromCalculation($snapshot, $findings, $calculation), $this->actor)['id'];
+    }
+
+    /** Kopie řádků firmy s přepsanými sloupci; vrací id prvního nového řádku. @param array<string,int|string> $override */
+    private function copyRows(string $table, string $key, int $id, array $override): int
+    {
+        $stmt = $this->pdo->prepare("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=?
+            AND extra NOT LIKE '%auto_increment%' AND generation_expression IS NULL ORDER BY ordinal_position");
+        $stmt->execute([$table]);
+        $columns = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        $values = array_map(static fn (string $column): string => isset($override[$column]) ? '?' : $column, $columns);
+        $bind = array_values(array_intersect_key($override, array_flip($columns)));
+        self::assertCount(count($override), $bind);
+        $this->pdo->prepare('INSERT INTO ' . $table . '(' . implode(',', $columns) . ') SELECT ' . implode(',', $values)
+            . ' FROM ' . $table . ' WHERE supplier_id=? AND ' . $key . '=?')->execute([...$bind, $this->supplier, $id]);
+        return (int) $this->pdo->lastInsertId();
     }
 
     private function withdraw(int $year, int $assessment): void
@@ -304,7 +479,7 @@ final class J6PriorYearFundingTest extends TestCase
         return $state;
     }
 
-    private function fingerprint(int $year): \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentSourceFingerprint
+    private function fingerprint(int $year): J6CurrentSourceFingerprint
     {
         return $this->container->get(J6CurrentProviderFactory::class)->fingerprint($this->supplier, $this->periods[$year]);
     }
