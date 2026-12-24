@@ -6,7 +6,7 @@ export type NonprofitTaxStepKey = 'profile' | 'dimensions' | 'draft' | 'activiti
 /** `todo` = udělat teď (nejvýš jeden krok), `waiting` = čeká na dřívější krok. */
 export type NonprofitTaxStepStatus = 'done' | 'todo' | 'waiting' | 'unknown' | 'unavailable'
 export type NonprofitTaxStepAction = 'profile' | 'findings' | 'openDraft' | 'restore' | 'proposals' | 'activities' | 'decisions' | 'count' | 'preview'
-  | 'confirm' | 'convert' | 'verify' | 'continueAssessment' | 'acceptance' | 'readiness' | 'filing'
+  | 'confirm' | 'convert' | 'verify' | 'continueAssessment' | 'acceptance' | 'readiness' | 'readinessIssues' | 'filing'
 /** Kód poznámky (`nonprofitTaxProgress.notes.<code>`), nebo hotový text ze serveru či z číselníku nálezů. */
 export type NonprofitTaxStepNote = { code: string; params?: Record<string, string | number>; count?: number } | { text: string }
 /** Kdo krok dělá, když ho přihlášený uživatel dělat nesmí (`nonprofitTaxProgress.who.<code>`). */
@@ -183,7 +183,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     if (a === null) return raw('acceptance', 'unknown', { action: 'acceptance', allowed: true })
     if (a.accepted && !a.stale) return raw('acceptance', 'done')
     // Karta akceptaci pustí až s ověřeným výpočtem.
-    if (s.filing && !s.filing.calculationReady) return raw('acceptance', 'open', { note: readinessNote(s.filing.checked), action: 'readiness', allowed: true })
+    if (s.filing && !s.filing.calculationReady) return raw('acceptance', 'open', { note: readinessNote(s.filing.checked), action: s.filing.checked ? 'readinessIssues' : 'readiness', allowed: true })
     return raw('acceptance', 'open', { note: a.stale ? note('acceptance.stale') : null, action: 'acceptance', allowed: a.canChange, who: 'admin' })
   }
   function filing(): Raw {
@@ -193,7 +193,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     if (f === null) return raw('return', 'unknown', { ...reader, action: s.page === 'dppo' ? null : 'filing' })
     if (!f.checked) return raw('return', 'unknown', { ...reader, action: 'readiness' })
     // Důvod neúspěšného ověření ukazuje karta připravenosti, ne karta přiznání.
-    if (!f.calculationReady) return raw('return', 'open', { allowed: true, note: readinessNote(true), action: 'readiness' })
+    if (!f.calculationReady) return raw('return', 'open', { allowed: true, note: readinessNote(true), action: 'readinessIssues' })
     return raw('return', f.ready ? 'done' : 'open', { ...reader, action: 'filing' })
   }
 

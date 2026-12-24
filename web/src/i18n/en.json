@@ -47723,7 +47723,7 @@
     "actions": {
       "profile": "Open legal profile",
       "findings": "Show rows",
-      "openDraft": "Create draft",
+      "openDraft": "Open draft",
       "restore": "Restore draft",
       "proposals": "Resolve proposals",
       "activities": "Evidence activity kinds",
@@ -47737,6 +47737,7 @@
       "continueAssessment": "Continue the assessment",
       "acceptance": "Open acceptance",
       "readiness": "Check readiness",
+      "readinessIssues": "Show problems",
       "filing": "Open the return"
     }
   },

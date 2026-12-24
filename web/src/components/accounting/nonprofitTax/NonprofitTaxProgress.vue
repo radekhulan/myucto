@@ -102,7 +102,7 @@ const items = computed<StepListItem<NonprofitTaxStepKey>[]>(() => steps.value.ma
 const actionOf = computed(() => new Map(steps.value.map(step => [step.key, step.action])))
 const current = computed(() => currentStepIndex(steps.value))
 
-const DPPO_ACTIONS: ReadonlySet<NonprofitTaxStepAction> = new Set(['profile', 'acceptance', 'readiness', 'filing'])
+const DPPO_ACTIONS: ReadonlySet<NonprofitTaxStepAction> = new Set(['profile', 'acceptance', 'readiness', 'readinessIssues', 'filing'])
 /** Odkaz na druhou stránku se stejným obdobím; null = krok se dělá tady. */
 function linkOf(action: NonprofitTaxStepAction): RouteLocationRaw | null {
   const onDppo = DPPO_ACTIONS.has(action)

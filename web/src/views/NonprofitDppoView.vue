@@ -99,7 +99,10 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
   }
 })
 function goToCard(action: NonprofitTaxStepAction) {
-  if (action === 'profile' || action === 'readiness') workspace.value?.focusCard(action)
+  if (action === 'profile') workspace.value?.focusCard('profile')
+  if (action === 'readiness' || action === 'readinessIssues') workspace.value?.focusCard('readiness')
+  // Karta před prvním ověřením vlastní tlačítko nemá, proto ověření spustí rovnou krok.
+  if (action === 'readiness') void workspace.value?.checkReadiness()
   if (action === 'acceptance' || action === 'filing') workspace.value?.focusCard('filing')
 }
 </script>

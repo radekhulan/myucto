@@ -501,7 +501,7 @@ function showError(card: CardKey | null) {
 }
 const errorIn = computed(() => errorCard.value && (errorCard.value === 'savings' ? savingsShown.value : legal.value) ? errorCard.value : null)
 const cardError = (card: CardKey) => errorIn.value === card ? error.value : ''
-defineExpose({ focusCard })
+defineExpose({ focusCard, checkReadiness })
 
 const status = computed<NonprofitDppoStatus>(() => {
  // Profil jiného než vybraného období se nikdy neposílá: po přepnutí platí `loading`, dokud nedojdou údaje nového období.

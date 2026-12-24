@@ -50516,8 +50516,8 @@
     },
     "notes": {
       "partOfRevision": "součást revize {revision}",
-      "findings": "{count} zjištění | {count} zjištění | {count} zjištění",
-      "missingKinds": "zbývá doložit {count} druh | zbývá doložit {count} druhy | zbývá doložit {count} druhů",
+      "findings": "žádné zjištění | 1 zjištění | {count} zjištění | {count} zjištění",
+      "missingKinds": "není co doložit | zbývá doložit 1 druh | zbývá doložit {count} druhy | zbývá doložit {count} druhů",
       "decided": "{decided} z {rows}",
       "locked": "období je uzavřené",
       "lockedWithdrawn": "posouzení je odvolané a období je uzavřené",
@@ -50567,7 +50567,7 @@
     "actions": {
       "profile": "Otevřít právní profil",
       "findings": "Zobrazit řádky",
-      "openDraft": "Založit koncept",
+      "openDraft": "Otevřít koncept",
       "restore": "Obnovit koncept",
       "proposals": "Vyřídit návrhy",
       "activities": "Doložit druhy činnosti",
@@ -50581,6 +50581,7 @@
       "continueAssessment": "Pokračovat v posouzení",
       "acceptance": "Otevřít akceptaci",
       "readiness": "Ověřit připravenost",
+      "readinessIssues": "Zobrazit nedostatky",
       "filing": "Otevřít DPPO"
     }
   },

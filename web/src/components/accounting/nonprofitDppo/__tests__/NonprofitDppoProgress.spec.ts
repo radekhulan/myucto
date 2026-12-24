@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { NonprofitDppoStatus } from '../nonprofitDppoStatus'
 import View from '@/views/NonprofitDppoView.vue'
 
-const mocks = vi.hoisted(() => ({ query: {} as Record<string, string>, history: vi.fn(), focusCard: vi.fn(), can: vi.fn() }))
+const mocks = vi.hoisted(() => ({ query: {} as Record<string, string>, history: vi.fn(), focusCard: vi.fn(), checkReadiness: vi.fn(), can: vi.fn() }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: mocks.query }), useRouter: () => ({ replace: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('cs'), t: (key: string) => key, te: () => false }) }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: { history: mocks.history } }))
@@ -12,7 +12,7 @@ vi.mock('@/api/closing', () => ({ closingApi: {} }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 }, csrfToken: 'synthetic', can: mocks.can }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 22 }) }))
 vi.mock('../NonprofitDppoWorkspace.vue', () => ({ default: defineComponent({ name: 'WorkspaceStub', emits: ['status', 'period'],
-  setup: (_, { slots, expose }) => { expose({ focusCard: mocks.focusCard }); return () => h('div', slots.progress?.()) } }) }))
+  setup: (_, { slots, expose }) => { expose({ focusCard: mocks.focusCard, checkReadiness: mocks.checkReadiness }); return () => h('div', slots.progress?.()) } }) }))
 
 function status(period: number, extra: Partial<NonprofitDppoStatus> = {}): NonprofitDppoStatus {
   return { supplier: 22, period: { id: period, status: 'open' } as never, loading: false, profile: { id: 1 } as never, profileError: false,
@@ -137,6 +137,12 @@ it('leads incomplete sources to the rows and the acceptance to the readiness che
   expect(state('acceptance')).toBe('todo')
   await w.get('[data-step="acceptance"] button').trigger('click')
   expect(mocks.focusCard).toHaveBeenCalledWith('readiness')
+  // Karta před prvním ověřením nemá vlastní tlačítko: samotný přesun na ni by nikam nevedl.
+  expect(mocks.checkReadiness).toHaveBeenCalledTimes(1)
+  await send(status(7, { readiness: { checked: true, calculationReady: false, steps: [{ step: 'return_data', status: 'failed', code: 'x', message: 'x' } as never] } }))
+  await w.get('[data-step="acceptance"] button').trigger('click')
+  expect(mocks.focusCard).toHaveBeenCalledTimes(2)
+  expect(mocks.checkReadiness).toHaveBeenCalledTimes(1)
   await send(status(7, { readiness: { checked: true, calculationReady: false, steps: [{ step: 'sources', status: 'failed', code: 'nonprofit_dppo_sources_incomplete', message: 'Chybí členění.' } as never] } }))
   expect(state('dimensions')).toBe('todo')
   expect(state('decisions')).toBe('unknown')

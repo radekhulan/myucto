@@ -196,8 +196,8 @@ describe('nonprofitTaxSteps', () => {
     expect(step({ ...open, returnBlock: { message: null } }, 'acceptance').status).toBe('unavailable')
     // Údaje přiznání chybí: ověřeno už je, důvod je u připravenosti.
     const incomplete = { ...confirmed, filing: { ...filing, checked: true } }
-    expect(step(incomplete, 'return')).toMatchObject({ status: 'todo', action: 'readiness', note: { code: 'acceptance.readinessFailed' } })
-    expect(step({ ...incomplete, acceptance: open.acceptance }, 'acceptance')).toMatchObject({ status: 'todo', action: 'readiness', note: { code: 'acceptance.readinessFailed' } })
+    expect(step(incomplete, 'return')).toMatchObject({ status: 'todo', action: 'readinessIssues', note: { code: 'acceptance.readinessFailed' } })
+    expect(step({ ...incomplete, acceptance: open.acceptance }, 'acceptance')).toMatchObject({ status: 'todo', action: 'readinessIssues', note: { code: 'acceptance.readinessFailed' } })
     // Profil odmítnutý ověřením není hotový, ať je potvrzený nebo ne.
     const rejected = { ...confirmed, filing: { ...filing, checked: true, problem: { step: 'profile' as const, text: 'Profil neplatí.' } } }
     expect(step(rejected, 'profile')).toMatchObject({ status: 'todo', action: 'profile', note: { text: 'Profil neplatí.' } })
