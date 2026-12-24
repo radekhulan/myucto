@@ -293,4 +293,15 @@ final class ErrorCatalogTest extends TestCase
         self::assertSame($cs . ' Zápis: #10', ErrorCatalog::lookup($cs . ' Zápis: #10', 'cs'));
         self::assertSame('Neznámá hláška. Zápis: #10', ErrorCatalog::lookup('Neznámá hláška. Zápis: #10', 'en'));
     }
+
+    public function testReceiptLeftUnassignedIsTranslatedWhole(): void
+    {
+        $kept = ' Doručenka zůstala uložená v nezařazených.';
+        self::assertSame(
+            'The delivery receipt does not belong to the sent message with this tax return, whose number is: 9900002.'
+                . ' The delivery receipt remains among the unassigned ones.',
+            ErrorCatalog::lookup('Doručenka nepatří k odeslané zprávě s tímto přiznáním, která má číslo: 9900002.' . $kept, 'en'),
+        );
+        self::assertSame('Neznámá hláška.' . $kept, ErrorCatalog::lookup('Neznámá hláška.' . $kept, 'en'));
+    }
 }

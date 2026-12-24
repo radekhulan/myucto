@@ -906,6 +906,13 @@ final class ErrorCatalog
     {
         if ($locale === 'cs' || $cs === '') return $cs;
         if (isset(self::MAP[$cs])) return self::MAP[$cs];
+        // Důvod, proč se doručenka nepřipojila, s dovětkem, kde zůstala
+        $kept = ' Doručenka zůstala uložená v nezařazených.';
+        if (str_ends_with($cs, $kept)) {
+            $base = substr($cs, 0, -strlen($kept));
+            $translated = self::lookup($base, $locale);
+            return $translated === $base ? $cs : $translated . ' The delivery receipt remains among the unassigned ones.';
+        }
         // Prefix-match pro hlášky končící zprávou výjimky
         foreach (self::MAP as $key => $en) {
             if (str_ends_with($key, ': ') && str_starts_with($cs, $key)) {
