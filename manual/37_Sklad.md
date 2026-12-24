@@ -2308,11 +2308,16 @@ omezit nedá. Při založení lze vybrat celý sklad nebo jednu lokaci pro nesle
 
 ### 37.12.8 Skladové sestavy
 
-`Sklad → Sestavy` nabízí tři záložky:
+`Sklad → Sestavy` si zvolenou záložku a filtry drží v adrese stránky. Když ze sestavy otevřete
+doklad nebo kartu a vrátíte se zpět, najdete ji tak, jak jste ji opustili. Adresu můžete poslat
+i kolegovi. Základní záložky:
 
 - **Stav zásob k datu** ukazuje aktuální množství, průměrnou cenu a hodnotu po
   jednotlivých kartách a skladech k okamžiku zobrazení. Řádky pod nastaveným minimem
-  se zvýrazní.
+  se zvýrazní. Kliknutím na SKU otevřete kartu.
+  - **Zobrazit i karty s nulovým stavem:** karty, které se vyprodaly a nemají ani zbylou
+    hodnotu, se neukazují, dokud volbu nezapnete. Vyprodaná karta s nastaveným minimem
+    zůstává vidět vždy, protože patří doobjednat. Export obsahuje stejné řádky jako obrazovka.
   - **Filtry:** sklad a kategorie. Kategorie zahrnuje i všechny své podkategorie,
     karta zařazená do více kategorií se v sestavě objeví jen jednou.
   - **Sloupce:** průměrnou cenu a hodnotu můžete skrýt, prodejní cenu bez DPH
@@ -2409,14 +2414,16 @@ sériová čísla nebo šarže, množství, cena za jednotku a celkem bez DPH.
   záznamů v žurnálu aktivit.
 - **Souhrn** nad tabulkou platí pro celý filtr, ne jen pro zobrazenou stránku: počet
   řádků, prodané množství (když mají všechny řádky stejnou jednotku) a tržbu bez DPH
-  po měnách. Částky se nepřepočítávají kurzem, každá měna má svůj součet.
+  po měnách. Je-li ve výběru cizí měna, přibude **Tržba v Kč**: jeden součet, ve kterém je
+  každý doklad přepočtený svým kurzem. Stejný sloupec mají i řádky a seskupení. Když některému
+  dokladu kurz chybí, součet v Kč se neukáže, aby nebyl neúplný.
 - **Po odběratelích** a po kartách sečte počet dokladů, řádků, množství a tržbu za
   každého odběratele nebo kartu. Kliknutím na řádek souhrnu se zobrazí jeho
   jednotlivé řádky.
 - **Export XLSX** obsahuje všechny řádky filtru (nejvýše 20 000) a při seskupení
   i list se souhrnem. Na listu **Řádky** zůstávají ceny a součty v měně dokladu.
   Pokud výběr obsahuje i cizí měnu, přibude jednotková cena a celkem bez DPH v Kč
-  podle kurzu každého dokladu. U převzatých řádků s korunovým základem z původního
+  podle kurzu každého dokladu, včetně součtu a sloupce na listu se souhrnem. U převzatých řádků s korunovým základem z původního
   systému se použije tento základ, stejně jako u marže FIFO. Bez platného kurzu
   zůstanou přepočtené částky prázdné.
   U karet s jedinou hodnotou textového parametru s kódem `vin` se zobrazí samostatný

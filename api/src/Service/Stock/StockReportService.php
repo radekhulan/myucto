@@ -51,6 +51,9 @@ final class StockReportService
         if (!empty($q['below_min'])) {
             $filters['below_min'] = true;
         }
+        if (!empty($q['hide_empty'])) {
+            $filters['hide_empty'] = true;
+        }
         if (array_key_exists('active', $q) && $q['active'] !== '') {
             $filters['active'] = (bool) (int) $q['active'];
         }
@@ -103,6 +106,9 @@ final class StockReportService
         }
         if (!empty($filters['below_min'])) {
             $levelFilters['below_min'] = true;
+        }
+        if (!empty($filters['hide_empty'])) {
+            $levelFilters['hide_empty'] = true;
         }
         if (array_key_exists('active', $filters) && $filters['active'] !== null && $filters['active'] !== '') {
             $levelFilters['active'] = $filters['active'];

@@ -227,6 +227,53 @@ final class StockSalesTraceabilityTest extends StockTestCase
         self::assertSame('Beta odběr s.r.o.', $onlyBeta['items'][0]['client_name']);
     }
 
+    public function testSalesReportSumsForeignSalesInCzkByRateOfEachDocument(): void
+    {
+        $sid = $this->createSupplier();
+        $wh = $this->warehouse($sid);
+        $item = $this->item($sid, 'SALE-CZK');
+        $this->receiveStock($sid, $wh, $item, '20.000', 10.0);
+        $abroad = $this->client($sid, 'Zahraniční odběratel');
+        $home = $this->client($sid, 'Tuzemský odběratel');
+        $first = $this->issuedInvoice($sid, $abroad, [[$item, $wh, '2.000', 100.0]], date: '2099-03-05');
+        $second = $this->issuedInvoice($sid, $abroad, [[$item, $wh, '1.000', 100.0]], date: '2099-03-06');
+        $this->issuedInvoice($sid, $home, [[$item, $wh, '1.000', 500.0]], date: '2099-03-07');
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, decimals, is_active, is_default)
+                       VALUES (?, 'EUR', 'Euro', '€', 'Euro', 'Euro', 2, 1, 0)")->execute([$sid]);
+        $eur = (int) $pdo->lastInsertId();
+        $rate = $pdo->prepare('UPDATE invoices SET currency_id = ?, exchange_rate = ? WHERE id = ?');
+        $rate->execute([$eur, '25.000', $first]);
+        $rate->execute([$eur, '24.000', $second]);
+        $filters = ['date_from' => '2099-03-01', 'date_to' => '2099-03-31'];
+
+        $byClient = $this->sales($sid, $filters + ['group_by' => 'client']);
+        // 200 € × 25 + 100 € × 24 + 500 Kč; jeden společný kurz by dal jiné číslo.
+        self::assertSame('7900.00', $byClient['totals']['total_czk']);
+        $groups = array_column($byClient['groups'], 'total_czk', 'label');
+        self::assertSame(['7400.00', '500.00'], [$groups['Zahraniční odběratel'], $groups['Tuzemský odběratel']]);
+        self::assertSame('5000.00', array_column($byClient['items'], 'total_czk', 'invoice_id')[$first]);
+        self::assertSame('7900.00', $this->sales($sid, $filters + ['group_by' => 'item'])['groups'][0]['total_czk']);
+
+        $export = fn (): \Psr\Http\Message\ResponseInterface => $this->call(StockReportAction::class, 'export', $sid, $filters + ['group_by' => 'client', 'format' => 'xlsx'], ['name' => 'sales']);
+        $summary = $this->xlsxRows($export(), 'Souhrn');
+        $czk = array_search('Celkem bez DPH v Kč', $summary[2], true);
+        self::assertNotFalse($czk);
+        self::assertEquals(7400.0, array_column(array_slice($summary, 3), $czk, 0)['Zahraniční odběratel']);
+        $lines = $this->xlsxRows($export(), 'Řádky');
+        $czkLine = array_search('Celkem bez DPH v Kč', $lines[2], true);
+        self::assertEquals(7900.0, array_column(array_slice($lines, 3), $czkLine, 0)['CELKEM v Kč kurzem dokladů'] ?? null);
+
+        // Doklad bez kurzu nejde převést: neúplný součet se nesmí tvářit jako celkový.
+        $rate->execute([$eur, null, $second]);
+        $missing = $this->sales($sid, $filters + ['group_by' => 'client']);
+        self::assertNull($missing['totals']['total_czk']);
+        $groups = array_column($missing['groups'], 'total_czk', 'label');
+        self::assertNull($groups['Zahraniční odběratel']);
+        self::assertSame('500.00', $groups['Tuzemský odběratel']);
+        self::assertNotContains('CELKEM v Kč kurzem dokladů', array_column($this->xlsxRows($export(), 'Řádky'), 0));
+    }
+
     public function testSalesReportFiltersByCategorySubtree(): void
     {
         $supplierId = $this->createSupplier();
