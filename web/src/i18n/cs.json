@@ -29720,6 +29720,7 @@
         "income_unclassified": "některý příjem nemá doloženou daňovou kategorii"
       }
     },
+    "open_nonprofit_tax": "Otevřít daňové posouzení",
     "nonprofit_tax_findings": {
       "assessment_missing": "chybí potvrzené posouzení",
       "assessment_withdrawn": "posouzení bylo odvoláno",
@@ -50486,6 +50487,98 @@
       "debt_payment_date_invalid": "Datum peněžního dokladu se musí shodovat s účetním dnem operace.",
       "debt_source_used_twice": "Vybraný účetní řádek už je přiřazený jiné operaci.",
       "debt_no_change": "K tomuto dni není co zaúčtovat."
+    }
+  },
+  "nonprofitTaxProgress": {
+    "title": "Postup",
+    "stepOf": "Krok {step} z {total}:",
+    "verifying": "Ověřuje se…",
+    "notRequired": "Období daňové posouzení nevyžaduje.",
+    "steps": {
+      "profile": "Právní profil",
+      "dimensions": "Podklady bez zjištění",
+      "draft": "Koncept posouzení",
+      "activities": "Doložené druhy činnosti",
+      "decisions": "Rozhodnuté řádky",
+      "preview": "Náhled",
+      "assessment": "Daňové posouzení",
+      "acceptance": "Akceptace výpočtu",
+      "return": "DPPO"
+    },
+    "status": {
+      "done": "hotovo",
+      "todo": "udělat teď",
+      "waiting": "čeká na dřívější krok",
+      "unknown": "neověřeno",
+      "unavailable": "nedostupné"
+    },
+    "notes": {
+      "partOfRevision": "součást revize {revision}",
+      "findings": "{count} zjištění | {count} zjištění | {count} zjištění",
+      "missingKinds": "zbývá doložit {count} druh | zbývá doložit {count} druhy | zbývá doložit {count} druhů",
+      "decided": "{decided} z {rows}",
+      "locked": "období je uzavřené",
+      "lockedWithdrawn": "posouzení je odvolané a období je uzavřené",
+      "profile": {
+        "missing": "není potvrzený",
+        "conflict": "koncept má jiné postavení než potvrzený profil",
+        "unavailable": "profil období nejde načíst"
+      },
+      "draft": {
+        "sourceStale": "podklady se od založení změnily, obnovte koncept",
+        "rulesChanged": "pravidla se změnila, obnovte koncept",
+        "notCaptured": "koncept nemá zachycené podklady, obnovte ho",
+        "proposals": "čekají návrhy z obnovy",
+        "profileConflict": "postavení nesouhlasí s profilem, obnovte koncept"
+      },
+      "groups": {
+        "loading": "počítá se",
+        "partial": "rozsáhlé podklady, spočítejte na vyžádání",
+        "failed": "počet se nepodařilo zjistit"
+      },
+      "assessment": {
+        "confirmed": "potvrzeno, revize {revision}",
+        "withdrawn": "odvoláno, potvrďte znovu",
+        "conversion": "převeďte na nový formát",
+        "sourcesSame": "podklady beze změny",
+        "sourcesChanged": "podklady se nejspíš změnily, ověřte aktuálnost",
+        "unverified": "potvrzeno, aktuálnost neověřena",
+        "ownChanges": "potvrzeno, máte rozpracované změny",
+        "verified": "aktuální, ověřeno v {time}",
+        "verifiedOwnChanges": "aktuální, ověřeno v {time}; máte rozpracované změny",
+        "checkFindings": "kontrola našla nedostatky v dřívějším kroku"
+      },
+      "acceptance": {
+        "stale": "změnil se formulář nebo pravidla, akceptujte znovu"
+      },
+      "return": {
+        "unsupported": "výpočet jde, podání zatím ne"
+      }
+    },
+    "who": {
+      "close": "dělá uživatel s právem uzavírat období",
+      "classify": "dělá uživatel s právem zápisu v účetnictví",
+      "admin": "dělá správce firmy",
+      "reports": "dělá uživatel s přístupem k výkazům"
+    },
+    "actions": {
+      "profile": "Otevřít právní profil",
+      "findings": "Zobrazit řádky",
+      "openDraft": "Založit koncept",
+      "restore": "Obnovit koncept",
+      "proposals": "Vyřídit návrhy",
+      "activities": "Doložit druhy činnosti",
+      "decisions": "Zobrazit nerozhodnuté",
+      "count": "Spočítat",
+      "preview": "Připravit náhled",
+      "confirm": "Potvrdit posouzení",
+      "convert": "Otevřít historii",
+      "verify": "Ověřit aktuálnost",
+      "retry": "Zkusit znovu",
+      "continueAssessment": "Pokračovat v posouzení",
+      "acceptance": "Otevřít akceptaci",
+      "readiness": "Ověřit připravenost",
+      "filing": "Otevřít DPPO"
     }
   },
   "nonprofitTaxJ6": {

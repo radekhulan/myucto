@@ -29720,6 +29720,7 @@
         "income_unclassified": "some income has no documented tax category"
       }
     },
+    "open_nonprofit_tax": "Open tax assessment",
     "nonprofit_tax_findings": {
       "assessment_missing": "no confirmed assessment",
       "assessment_withdrawn": "the assessment was withdrawn",
@@ -47642,6 +47643,98 @@
       "declared": "Recorded version",
       "first_case": "Established by the first case",
       "migrated": "Taken over from existing cases"
+    }
+  },
+  "nonprofitTaxProgress": {
+    "title": "Progress",
+    "stepOf": "Step {step} of {total}:",
+    "verifying": "Checking…",
+    "notRequired": "This period does not require a tax assessment.",
+    "steps": {
+      "profile": "Legal profile",
+      "dimensions": "Sources without findings",
+      "draft": "Assessment draft",
+      "activities": "Evidenced activity kinds",
+      "decisions": "Decided rows",
+      "preview": "Preview",
+      "assessment": "Tax assessment",
+      "acceptance": "Calculation acceptance",
+      "return": "Corporate income tax return"
+    },
+    "status": {
+      "done": "done",
+      "todo": "do now",
+      "waiting": "waiting for an earlier step",
+      "unknown": "not verified",
+      "unavailable": "unavailable"
+    },
+    "notes": {
+      "partOfRevision": "part of revision {revision}",
+      "findings": "{count} finding | {count} findings",
+      "missingKinds": "{count} kind left to evidence | {count} kinds left to evidence",
+      "decided": "{decided} of {rows}",
+      "locked": "the period is closed",
+      "lockedWithdrawn": "the assessment is withdrawn and the period is closed",
+      "profile": {
+        "missing": "not confirmed",
+        "conflict": "the draft has a different status than the confirmed profile",
+        "unavailable": "the period profile cannot be loaded"
+      },
+      "draft": {
+        "sourceStale": "the sources have changed, restore the draft",
+        "rulesChanged": "the rules have changed, restore the draft",
+        "notCaptured": "the draft has no captured sources, restore it",
+        "proposals": "restore proposals are pending",
+        "profileConflict": "the status does not match the profile, restore the draft"
+      },
+      "groups": {
+        "loading": "counting",
+        "partial": "large sources, count on request",
+        "failed": "the count could not be determined"
+      },
+      "assessment": {
+        "confirmed": "confirmed, revision {revision}",
+        "withdrawn": "withdrawn, confirm again",
+        "conversion": "convert to the new format",
+        "sourcesSame": "sources unchanged",
+        "sourcesChanged": "the sources have probably changed, check whether it is current",
+        "unverified": "confirmed, not checked against current sources",
+        "ownChanges": "confirmed, you have changes in progress",
+        "verified": "current, checked at {time}",
+        "verifiedOwnChanges": "current, checked at {time}; you have changes in progress",
+        "checkFindings": "the check found problems in an earlier step"
+      },
+      "acceptance": {
+        "stale": "the form or the rules have changed, accept again"
+      },
+      "return": {
+        "unsupported": "calculation works, filing is not available yet"
+      }
+    },
+    "who": {
+      "close": "done by a user allowed to close periods",
+      "classify": "done by a user with write access to accounting",
+      "admin": "done by a company administrator",
+      "reports": "done by a user with access to reports"
+    },
+    "actions": {
+      "profile": "Open legal profile",
+      "findings": "Show rows",
+      "openDraft": "Create draft",
+      "restore": "Restore draft",
+      "proposals": "Resolve proposals",
+      "activities": "Evidence activity kinds",
+      "decisions": "Show undecided",
+      "count": "Count",
+      "preview": "Prepare preview",
+      "confirm": "Confirm assessment",
+      "convert": "Open history",
+      "verify": "Check whether current",
+      "retry": "Try again",
+      "continueAssessment": "Continue the assessment",
+      "acceptance": "Open acceptance",
+      "readiness": "Check readiness",
+      "filing": "Open the return"
     }
   },
   "nonprofitTaxJ6": {

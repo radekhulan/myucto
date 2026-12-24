@@ -1551,11 +1551,17 @@ function itemUrls(item: { to: string; newTo?: string }): string[] {
   return item.newTo ? [item.to, item.newTo] : [item.to]
 }
 
+const NONPROFIT_DPPO = '/accounting/nonprofit-dppo'
+const NONPROFIT_TAX_PATH = /^\/accounting\/periods\/\d+\/nonprofit-tax(?:\/|$)/
+
 function isActive(item: NavItem, resolved = activeRoute.value): boolean {
   const to = item.to
   if (to === '/') return resolved.path === '/'
   if (to === '/payroll') return resolved.path === '/payroll'
   if (item.payrollMenuGroup) return payrollMenuGroupForRoute(resolved.name, resolved.query) === item.payrollMenuGroup
+
+  // Daňové posouzení leží pod obdobím, ale patří k agendě DPPO neziskových organizací: tam se začíná a tam se výsledek podává.
+  if (NONPROFIT_TAX_PATH.test(resolved.path) && (to === NONPROFIT_DPPO || to === '/accounting/periods')) return to === NONPROFIT_DPPO
 
   const [toPath] = to.split('?', 2)
 

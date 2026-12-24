@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import J6AssessmentWorkspace from '../J6AssessmentWorkspace.vue'
 
 const api = vi.hoisted(() => ({
-  periodSummary: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), activities: vi.fn(), decisions: vi.fn(), proposals: vi.fn(),
+  periodSummary: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), activities: vi.fn(), decisions: vi.fn(), proposals: vi.fn(), sourceGroups: vi.fn(),
 }))
 const router = vi.hoisted(() => ({ replace: vi.fn() }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
@@ -44,6 +44,7 @@ async function groupsMode(w: ReturnType<typeof render>) {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  api.sourceGroups.mockResolvedValue({ revision: 3, groups: [], declared_cohorts: [], after: null })
   router.replace.mockResolvedValue(undefined)
   api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 12, finding_count: 0 }, latest: null })
   api.history.mockResolvedValue({ head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: null })
@@ -195,5 +196,75 @@ describe('J6 workspace source groups', () => {
     stub.vm.$emit('declare-activity')
     await flushPromises()
     expect(w.get('[data-test=tab-activities]').attributes('aria-selected')).toBe('true')
+  })
+})
+
+describe('J6 workspace progress', () => {
+  const summary = { revision: 3, after: null, declared_cohorts: [], groups: [{ key: 'expense|41|main|77|subject', branch: 'expense', account_id: 41, account_code: '501000', activity: 'main',
+    activity_kind_id: 77, tax_regime: 'subject', rows: 12, amount_cents: 0, decided: 5, writable: 7, exceptions: [], titles: [], cohorts: [] }] }
+  const last = (w: ReturnType<typeof render>) => w.emitted('progress')!.at(-1)![0] as import('../j6WorkspaceProgress').J6WorkspaceProgress
+
+  it('reports the state with the counts of the current draft read once', async () => {
+    api.sourceGroups.mockResolvedValue(summary)
+    const w = render()
+    expect(w.emitted('progress')).toEqual([[null]])
+    await flushPromises()
+    expect(api.sourceGroups).toHaveBeenCalledTimes(1)
+    expect(last(w)).toMatchObject({ supplierId: 1, periodId: 7, profile: 'missing', findings: 0, draft: { issue: null, matchesRevision: false },
+      groups: { state: 'complete', rows: 12, decided: 5, missingKinds: 1 }, assessment: { status: null } })
+  })
+
+  it('does not count over a draft whose sources have changed', async () => {
+    api.currentDraft.mockResolvedValue({ draft, capabilities: { ...capabilities, can_edit: false, reason_code: 'nonprofit_tax_draft_source_not_captured' }, legal_profile: legal, decision_schema: {} })
+    const w = render()
+    await flushPromises()
+    expect(api.sourceGroups).not.toHaveBeenCalled()
+    expect(last(w)).toMatchObject({ draft: { issue: 'notCaptured' }, groups: { state: 'none' } })
+  })
+
+  it('counts large sources only on request', async () => {
+    api.sourceGroups.mockResolvedValue(summary)
+    api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 10_001, finding_count: 0 }, latest: null })
+    const w = render()
+    await flushPromises()
+    expect(api.sourceGroups).not.toHaveBeenCalled()
+    expect(last(w).groups).toEqual({ state: 'partial' })
+    await (w.vm as unknown as { goToStep: (action: string) => Promise<void> }).goToStep('count')
+    await flushPromises()
+    expect(last(w).groups).toMatchObject({ state: 'complete', rows: 12 })
+  })
+
+  it('keeps the page working when the count fails', async () => {
+    api.sourceGroups.mockRejectedValue(new Error('offline'))
+    const w = render()
+    await flushPromises()
+    expect(last(w).groups).toEqual({ state: 'failed' })
+    expect(w.find('[data-test=j6-source-table]').exists()).toBe(true)
+    expect(w.text()).not.toContain('offline')
+  })
+
+  it('recognises the draft behind the confirmed revision', async () => {
+    api.sourceGroups.mockResolvedValue(summary)
+    api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 12, finding_count: 0 },
+      latest: { id: 4, revision_no: 2, status: 'confirmed', created_by: 1, created_at: '2026-12-01 10:00:00.500000', snapshot_input_hash: draft.source_input_hash } })
+    api.currentDraft.mockResolvedValue({ draft: { ...draft, updated_at: '2026-12-01 10:00:00.700000' }, capabilities, legal_profile: legal, decision_schema: {} })
+    const w = render()
+    await flushPromises()
+    expect(last(w)).toMatchObject({ draft: { matchesRevision: true }, assessment: { revision: 2, status: 'confirmed', sameSources: false } })
+    api.currentDraft.mockResolvedValue({ draft: { ...draft, updated_at: '2026-12-01 10:00:01.000000' }, capabilities, legal_profile: legal, decision_schema: {} })
+    await w.setProps({ reloadKey: 1 })
+    await flushPromises()
+    expect(last(w).draft).toMatchObject({ matchesRevision: false })
+  })
+
+  it('takes the user to the undecided rows and to the activities', async () => {
+    api.sourceGroups.mockResolvedValue(summary)
+    const w = render()
+    await flushPromises()
+    await (w.vm as unknown as { goToStep: (action: string) => Promise<void> }).goToStep('decisions')
+    expect(router.replace).toHaveBeenCalledWith({ query: expect.objectContaining({ j6_decided: 'no' }) })
+    await (w.vm as unknown as { goToStep: (action: string) => Promise<void> }).goToStep('activities')
+    await flushPromises()
+    expect(api.activities).toHaveBeenCalled()
   })
 })

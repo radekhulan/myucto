@@ -1,0 +1,164 @@
+import { describe, expect, it } from 'vitest'
+import cs from '@/i18n/cs.json'
+import en from '@/i18n/en.json'
+import {
+  currentStepIndex, nonprofitTaxSteps, verificationStep,
+  type NonprofitTaxDraftIssue, type NonprofitTaxProgressState, type NonprofitTaxStep, type NonprofitTaxStepKey, type NonprofitTaxVerification,
+} from '../nonprofitTaxSteps'
+
+const none = { revision: 0, status: null, conversionRequired: false, sameSources: null }
+const confirmedRevision = { revision: 3, status: 'confirmed' as const, conversionRequired: false, sameSources: true }
+/** Nový uživatel s právem uzávěrky na začátku období. */
+function state(extra: Partial<NonprofitTaxProgressState> = {}): NonprofitTaxProgressState {
+  return { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, locked: false, profile: 'confirmed', findings: 0,
+    draft: { issue: null, matchesRevision: false }, groups: { state: 'complete', rows: 10, decided: 10, missingKinds: 0 }, preview: false,
+    assessment: none, acceptance: { accepted: false, stale: false, canChange: true }, filing: null, verification: null, ...extra }
+}
+const verified = (extra: Partial<NonprofitTaxVerification> = {}): NonprofitTaxVerification => ({ at: '14:32', dimensions: [], profile: [], assessment: [], warnings: [], ...extra })
+const statuses = (s: NonprofitTaxProgressState) => Object.fromEntries(nonprofitTaxSteps(s).map(step => [step.key, step.status]))
+function step(s: NonprofitTaxProgressState, key: NonprofitTaxStepKey): NonprofitTaxStep {
+  return nonprofitTaxSteps(s).find(item => item.key === key)!
+}
+
+describe('nonprofitTaxSteps', () => {
+  it('walks a new period from the profile to the return with a single step to do', () => {
+    expect(nonprofitTaxSteps(state()).map(item => item.key)).toEqual(['profile', 'dimensions', 'draft', 'activities', 'decisions', 'preview', 'assessment', 'acceptance', 'return'])
+    const path: [Partial<NonprofitTaxProgressState>, NonprofitTaxStepKey][] = [
+      [{ profile: 'missing', findings: 8, draft: 'none' }, 'profile'],
+      [{ findings: 8, draft: 'none' }, 'dimensions'],
+      [{ draft: 'none' }, 'draft'],
+      [{ groups: { state: 'complete', rows: 10, decided: 4, missingKinds: 2 } }, 'activities'],
+      [{ groups: { state: 'complete', rows: 10, decided: 4, missingKinds: 0 } }, 'decisions'],
+      [{}, 'preview'],
+      [{ preview: true }, 'assessment'],
+      [{ assessment: confirmedRevision, draft: { issue: null, matchesRevision: true } }, 'acceptance'],
+    ]
+    for (const [extra, todo] of path) {
+      const steps = nonprofitTaxSteps(state(extra))
+      expect(steps.filter(item => item.status === 'todo').map(item => item.key), todo).toEqual([todo])
+      const index = steps.findIndex(item => item.key === todo)
+      expect(steps.slice(0, index).every(item => item.status === 'done'), todo).toBe(true)
+      expect(steps.slice(index + 1).every(item => item.status === 'waiting' || item.status === 'unknown'), todo).toBe(true)
+      expect(currentStepIndex(steps)).toBe(index)
+    }
+  })
+
+  it('never marks a step done when the page does not know its state', () => {
+    const steps = nonprofitTaxSteps(state({ profile: null, findings: null, draft: null, groups: { state: 'none' }, assessment: null, acceptance: null }))
+    expect(steps.map(item => item.status)).toEqual(Array(9).fill('unknown'))
+    for (const groups of ['none', 'loading', 'partial', 'failed'] as const) {
+      const s = state({ groups: { state: groups } })
+      expect([step(s, 'activities').status, step(s, 'decisions').status], groups).toEqual(['unknown', 'unknown'])
+      // Neznámý počet náhled neblokuje.
+      expect(step(s, 'preview').status, groups).toBe('todo')
+    }
+    expect(step(state({ groups: { state: 'partial' } }), 'decisions').action).toBe('count')
+    expect(step(state({ groups: { state: 'loading' } }), 'decisions').action).toBeNull()
+  })
+
+  it.each([['sourceStale', 'restore'], ['rulesChanged', 'restore'], ['notCaptured', 'restore'], ['profileConflict', 'restore'], ['proposals', 'proposals']] as [NonprofitTaxDraftIssue, string][])(
+    'stops at the draft with %s and holds the counted steps', (issue, action) => {
+      const s = state({ draft: { issue, matchesRevision: false }, preview: true })
+      expect(step(s, 'draft')).toMatchObject({ status: 'todo', action, note: { code: 'draft.' + issue } })
+      expect(statuses(s)).toMatchObject({ activities: 'waiting', decisions: 'waiting', preview: 'waiting' })
+    })
+
+  it('counts the steps of a confirmed revision as done for a colleague and a reader', () => {
+    for (const extra of [{ draft: 'none' }, { canManage: false, canClassify: false, draft: 'none', groups: { state: 'none' } }] as Partial<NonprofitTaxProgressState>[]) {
+      const s = state({ assessment: confirmedRevision, ...extra })
+      for (const key of ['dimensions', 'draft', 'activities', 'decisions', 'preview'] as const) {
+        expect(step(s, key), key).toMatchObject({ status: 'done', note: { code: 'partOfRevision', params: { revision: 3 } } })
+      }
+    }
+    // Dnešní počet nálezů má přednost před revizí.
+    expect(step(state({ assessment: confirmedRevision, draft: 'none', findings: 2 }), 'dimensions').status).toBe('todo')
+  })
+
+  it('follows the draft when it differs from the confirmed revision', () => {
+    const s = state({ assessment: confirmedRevision, groups: { state: 'complete', rows: 10, decided: 7, missingKinds: 0 } })
+    expect(step(s, 'decisions')).toMatchObject({ status: 'todo', action: 'decisions', note: { code: 'decided', params: { decided: 7, rows: 10 } } })
+    expect(step(s, 'assessment')).toMatchObject({ status: 'done', note: { code: 'assessment.ownChanges' } })
+    expect(step({ ...s, draft: { issue: null, matchesRevision: true } }, 'decisions').status).toBe('done')
+  })
+
+  it('asks for a new confirmation of a withdrawn revision and for the conversion of an older format', () => {
+    const withdrawn = state({ preview: true, assessment: { ...confirmedRevision, status: 'withdrawn' } })
+    expect(step(withdrawn, 'assessment')).toMatchObject({ status: 'todo', action: 'confirm', note: { code: 'assessment.withdrawn' } })
+    const legacy = state({ draft: 'none', assessment: { ...confirmedRevision, conversionRequired: true } })
+    expect(step(legacy, 'assessment')).toMatchObject({ status: 'todo', action: 'convert', note: { code: 'assessment.conversion' } })
+    // Převod uzavřené období neblokuje kvůli konceptu; rozhodne o něm server v Historii.
+    expect(step({ ...legacy, locked: true }, 'assessment').status).toBe('todo')
+  })
+
+  it('closes the assessment steps of a locked period without a confirmed revision', () => {
+    const s = state({ locked: true, draft: 'none' })
+    expect(statuses(s)).toMatchObject({ profile: 'done', dimensions: 'done', draft: 'unavailable', activities: 'unavailable', decisions: 'unavailable', preview: 'unavailable',
+      assessment: 'unavailable', acceptance: 'waiting' })
+    expect(nonprofitTaxSteps(s).filter(item => item.status === 'unavailable').every(item => item.action === null)).toBe(true)
+    expect(step({ ...s, assessment: { ...confirmedRevision, status: 'withdrawn' } }, 'assessment').note).toEqual({ code: 'lockedWithdrawn' })
+  })
+
+  it('compares the sources of the revision for free and warns only where something can be done', () => {
+    expect(step(state({ assessment: confirmedRevision, draft: 'none' }), 'assessment')).toMatchObject({ status: 'done', action: 'verify', note: { code: 'assessment.sourcesSame' } })
+    const changed = state({ draft: 'none', assessment: { ...confirmedRevision, sameSources: false } })
+    expect(step(changed, 'assessment')).toMatchObject({ status: 'unknown', action: 'verify', note: { code: 'assessment.sourcesChanged' } })
+    expect(step({ ...changed, locked: true }, 'assessment')).toMatchObject({ status: 'done', note: { code: 'assessment.unverified' } })
+  })
+
+  it('maps the currency check to the steps', () => {
+    const base = state({ draft: 'none', assessment: { ...confirmedRevision, sameSources: false } })
+    expect(step({ ...base, verification: verified() }, 'assessment')).toMatchObject({ status: 'done', note: { code: 'assessment.verified', params: { time: '14:32' } } })
+    // Zastaralá revize už kroky konceptu nedokládá.
+    const stale = { ...base, verification: verified({ assessment: ['stale'] }) }
+    expect(statuses(stale)).toMatchObject({ draft: 'todo', assessment: 'waiting' })
+    expect(step(stale, 'assessment').note).toEqual({ text: 'stale' })
+    // Nález v podkladech nebo profilu není potvrzení aktuálnosti.
+    const sources = { ...base, verification: verified({ dimensions: ['sources'] }) }
+    expect(statuses(sources)).toMatchObject({ dimensions: 'todo', assessment: 'unknown' })
+    expect(statuses({ ...base, verification: verified({ profile: ['profile'] }) })).toMatchObject({ profile: 'todo', assessment: 'unknown' })
+  })
+
+  it('sorts every known check code and sends the unknown ones to the sources', () => {
+    expect(['mixed_framework', 'legal_profile_unavailable', 'assessment_missing', 'assessment_withdrawn', 'assessment_stale', 'assessment_legal_profile_conflict',
+      'svj_income_unclassified', 'sources_incomplete', 'missing_activity', 'brand_new'].map(verificationStep))
+      .toEqual(['mixed', 'profile', 'assessment', 'assessment', 'assessment', 'assessment', 'assessment', 'dimensions', 'dimensions', 'dimensions'])
+  })
+
+  it('names who does the step instead of offering an action without the right', () => {
+    const reader = { canManage: false, canClassify: false, canReadReports: false, draft: 'none' as const }
+    expect(step(state({ ...reader, profile: 'missing' }), 'profile')).toMatchObject({ status: 'todo', action: null, who: 'close' })
+    expect(step(state({ ...reader, findings: 2 }), 'dimensions')).toMatchObject({ status: 'todo', action: null, who: 'classify' })
+    expect(step(state({ ...reader }), 'draft')).toMatchObject({ status: 'todo', action: null, who: 'close' })
+    expect(step(state({ assessment: confirmedRevision, draft: 'none', acceptance: { accepted: true, stale: true, canChange: false } }), 'acceptance'))
+      .toMatchObject({ status: 'todo', action: null, who: 'admin', note: { code: 'acceptance.stale' } })
+  })
+
+  it('collapses the assessment on the DPPO page until it is confirmed', () => {
+    const filing = { checked: false, ready: false, unsupported: false, problem: null }
+    const dppo = state({ page: 'dppo', findings: null, draft: null, groups: { state: 'none' }, filing })
+    expect(nonprofitTaxSteps(dppo).map(item => [item.key, item.status, item.action])).toEqual([['profile', 'done', null], ['assessment', 'todo', 'continueAssessment'],
+      ['acceptance', 'waiting', null], ['return', 'unknown', 'readiness']])
+    const confirmed = { ...dppo, assessment: { ...confirmedRevision, sameSources: null }, acceptance: { accepted: true, stale: false, canChange: false } }
+    expect(nonprofitTaxSteps(confirmed).map(item => item.status)).toEqual([...Array(8).fill('done'), 'unknown'])
+    // Aktuálnost na DPPO ověřuje připravenost, druhé tlačítko box nenabízí.
+    expect(step(confirmed, 'assessment').action).toBeNull()
+    expect(step({ ...confirmed, filing: { ...filing, checked: true, ready: true } }, 'return').status).toBe('done')
+    expect(step({ ...confirmed, filing: { ...filing, checked: true, problem: 'Podklady se změnily.' } }, 'assessment'))
+      .toMatchObject({ status: 'todo', action: 'continueAssessment', note: { text: 'Podklady se změnily.' } })
+    // Období bez formuláře podání nikdy není „udělat teď“.
+    expect(step({ ...confirmed, filing: { ...filing, checked: true, unsupported: true } }, 'return')).toMatchObject({ status: 'unavailable', action: null, note: { code: 'return.unsupported' } })
+  })
+
+  it('has a translation for every code in both languages', () => {
+    const lookup = (messages: unknown, path: string) => path.split('.').reduce<unknown>((value, key) => (value as Record<string, unknown> | undefined)?.[key], messages)
+    const states = [state({ profile: 'missing', findings: 1, draft: 'none' }), state({ profile: 'conflict' }), state({ profile: 'unavailable' }), state({ locked: true, draft: 'none' }),
+      ...(['sourceStale', 'rulesChanged', 'notCaptured', 'proposals', 'profileConflict'] as const).map(issue => state({ draft: { issue, matchesRevision: false } })),
+      ...(['loading', 'partial', 'failed'] as const).map(groups => state({ groups: { state: groups } })), state({ groups: { state: 'complete', rows: 2, decided: 1, missingKinds: 1 } }),
+      state({ assessment: confirmedRevision }), state({ assessment: confirmedRevision, verification: verified() }), state({ assessment: { ...confirmedRevision, conversionRequired: true }, draft: 'none' })]
+    for (const item of states.flatMap(nonprofitTaxSteps)) {
+      const paths = ['steps.' + item.key, 'status.' + item.status, ...(item.note && 'code' in item.note ? ['notes.' + item.note.code] : []),
+        ...(item.action ? ['actions.' + item.action] : []), ...(item.who ? ['who.' + item.who] : [])]
+      for (const path of paths) for (const messages of [cs, en]) expect(lookup(messages.nonprofitTaxProgress, path), path).toBeTypeOf('string')
+    }
+  })
+})

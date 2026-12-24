@@ -139,6 +139,7 @@
     "nonprofitTax",
     "nonprofitTaxJ6",
     "nonprofitTaxNative",
+    "nonprofitTaxProgress",
     "number_series",
     "number_template",
     "openingXlsx",
@@ -1040,7 +1041,8 @@
       "dimensions",
       "nonprofitTax",
       "nonprofitTaxJ6",
-      "nonprofitTaxNative"
+      "nonprofitTaxNative",
+      "nonprofitTaxProgress"
     ],
     "accounting-statement-mapping": [
       "settings"

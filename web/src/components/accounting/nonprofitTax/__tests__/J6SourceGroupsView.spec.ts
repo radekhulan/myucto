@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import type { J6Capabilities, J6SourceGroup } from '@/api/nonprofitTaxJ6Types'
 import J6SourceGroups from '../J6SourceGroups.vue'
+import { useJ6SourceGroups } from '../useJ6SourceGroups'
 
 const mocks = vi.hoisted(() => ({ sourceGroups: vi.fn(), toast: vi.fn() }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: mocks }))
@@ -27,7 +28,8 @@ function group(extra: Partial<J6SourceGroup> = {}): J6SourceGroup {
 const capabilities = (extra: Partial<J6Capabilities> = {}): J6Capabilities => ({
   can_edit: true, can_preview: true, can_confirm: false, source_complete: true, source_stale: false, pending_proposals: 0, reason_code: null, ...extra })
 function render(extra: Record<string, unknown> = {}) {
-  return mount(J6SourceGroups, { props: { supplierId: 22, periodId: 7, draft: { id: 11, revision_no: 4 }, capabilities: capabilities(), schema: {},
+  const draft = { id: 11, revision_no: 4 }
+  return mount(J6SourceGroups, { props: { supplierId: 22, periodId: 7, draft, source: useJ6SourceGroups(() => ({ supplierId: 22, periodId: 7, draft })), capabilities: capabilities(), schema: {},
     editable: true, busy: false, reloadToken: 0, ...extra } as never })
 }
 const all = (wrapper: ReturnType<typeof render>, name: string) => wrapper.findAll(`[data-test="${name}"]`)

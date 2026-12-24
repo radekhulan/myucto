@@ -12,10 +12,11 @@ const mocks = vi.hoisted(() => ({
   patchFundingMembers: vi.fn(), preview: vi.fn(), previewPage: vi.fn(), confirm: vi.fn(), history: vi.fn(),
   assessment: vi.fn(), frozenSource: vi.fn(), frozenPage: vi.fn(), export: vi.fn(), can: vi.fn(),
   periodSummary: vi.fn(), currentDraft: vi.fn(), withdraw: vi.fn(), convert: vi.fn(), document: vi.fn(),
-  receiptCandidates: vi.fn(), translations: {} as Record<string, string>,
+  receiptCandidates: vi.fn(), sourceGroups: vi.fn(), acceptance: vi.fn(), readerProfile: vi.fn(), translations: {} as Record<string, string>,
 }))
 
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: mocks }))
+vi.mock('@/api/nonprofitDppo', () => ({ nonprofitDppoApi: { acceptance: mocks.acceptance, profile: mocks.readerProfile } }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ params: { id: '7' }, query: {} }), useRouter: () => ({ replace: () => Promise.resolve() }) }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
 vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null, types: [], values: [] }) } }))
@@ -525,6 +526,34 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('nonprofitTaxJ6.errors.nonprofit_tax_preview_not_found')
     expect(wrapper.text()).toContain('nonprofitTaxJ6.noPreview')
+    wrapper.unmount()
+  })
+})
+
+describe('Nonprofit tax assessment progress box', () => {
+  const step = (wrapper: ReturnType<typeof render>, key: string) => wrapper.get(`[data-test="nonprofit-tax-progress"] [data-step="${key}"]`)
+
+  it('shows a reader the period without asking for a draft or offering an action they may not do', async () => {
+    mocks.can.mockImplementation((_permission: string, level?: string) => level !== 'write')
+    mocks.acceptance.mockResolvedValue({ accepted: false, stale: false, can_change: false })
+    mocks.readerProfile.mockResolvedValue({ period: { id: 7, status: 'closed' }, latest: { id: 1 } })
+    const wrapper = render()
+    await flushPromises()
+    expect(mocks.currentDraft).not.toHaveBeenCalled()
+    expect(mocks.sourceGroups).not.toHaveBeenCalled()
+    expect(step(wrapper, 'profile').attributes('data-status')).toBe('done')
+    expect(step(wrapper, 'draft').attributes('data-status')).toBe('unavailable')
+    expect(step(wrapper, 'acceptance').text()).toContain('nonprofitTaxProgress.who.admin')
+    wrapper.unmount()
+  })
+
+  it('leaves a step unverified when its data cannot be read', async () => {
+    mocks.acceptance.mockRejectedValue(new Error('offline'))
+    const wrapper = render()
+    await flushPromises()
+    expect(step(wrapper, 'acceptance').attributes('data-status')).toBe('unknown')
+    expect(step(wrapper, 'return').attributes('data-status')).toBe('unknown')
+    expect(mocks.readerProfile).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 })

@@ -306,6 +306,13 @@ function postureLabel(kind: unknown): string {
   return te('checks.nonprofit_tax_findings.postures.' + kind) ? t('checks.nonprofit_tax_findings.postures.' + kind) : kind
 }
 
+/** Nedokončené posouzení vede rovnou na svou stránku; období, kterého se netýká, odkaz nemá. */
+const assessmentLink = computed<RouteLocationRaw | null>(() => {
+  const v = props.value as { applicable?: boolean; complete?: boolean } | null
+  if (props.checkKey !== 'nonprofit_tax_assessment' || !props.periodId || !v || v.applicable === false || v.complete) return null
+  return { name: 'accounting-nonprofit-tax', params: { id: String(props.periodId) } }
+})
+
 /** Upozornění kontroly posouzení J6 bez blokace (uzamčené období potvrzené podle pravidel bez fondu). */
 const assessmentWarnings = computed<string[]>(() => {
   const v = props.value
@@ -512,6 +519,7 @@ function docLink(f: Finding): RouteLocationRaw | null {
     <span v-for="code in assessmentWarnings" :key="code" data-test="j6-warning" class="text-warning-700">
       <span class="text-neutral-300"> · </span>{{ t(`checks.nonprofit_tax_warning.${code}`) }}
     </span>
+    <RouterLink v-if="assessmentLink" :to="assessmentLink" data-test="nonprofit-tax-link" class="ml-1 whitespace-nowrap font-medium text-primary-600 hover:underline">{{ t('checks.open_nonprofit_tax') }} →</RouterLink>
   </span>
   <template v-else-if="findings.length > 0 || total > 0">
     <button type="button" class="text-primary-600 hover:underline text-sm" @click="openDetail">

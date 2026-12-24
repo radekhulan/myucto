@@ -1,0 +1,104 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { ref } from 'vue'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import NonprofitTaxProgress from '../NonprofitTaxProgress.vue'
+import type { NonprofitTaxProgressState } from '../nonprofitTaxSteps'
+
+const mocks = vi.hoisted(() => ({ checkFindings: vi.fn(), phone: { value: false } }))
+vi.mock('@/api/closing', () => ({ closingApi: { checkFindings: mocks.checkFindings } }))
+vi.mock('@/composables/useIsPhone', async () => {
+  const phone = (await import('vue')).ref(false)
+  mocks.phone = phone
+  return { useIsPhone: () => phone }
+})
+vi.mock('@/api/errors', () => ({ apiErrorMessage: (error: Error) => error.message }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('cs'), t: (key: string, params?: object) => key + (params && Object.keys(params).length ? ' ' + JSON.stringify(params) : ''),
+  te: (key: string) => /assessment_stale|sources_incomplete|mixed_framework|fund_rules_outdated/.test(key) }) }))
+
+const base: Omit<NonprofitTaxProgressState, 'verification'> = { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, locked: false,
+  profile: 'confirmed', findings: 0, draft: 'none', groups: { state: 'none' }, preview: false,
+  assessment: { revision: 2, status: 'confirmed', conversionRequired: false, sameSources: true }, acceptance: null, filing: null }
+function render(state: Partial<typeof base> = {}) {
+  return mount(NonprofitTaxProgress, { props: { periodId: 7, state: { ...base, ...state }, signature: 'a' },
+    global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } } })
+}
+const row = (w: ReturnType<typeof render>, key: string) => w.get(`[data-step="${key}"]`)
+async function verify(w: ReturnType<typeof render>, value: unknown) {
+  mocks.checkFindings.mockResolvedValueOnce({ key: 'nonprofit_tax_assessment', severity: 'error', ok: false, value })
+  await w.get('[data-action="verify"]').trigger('click')
+  await flushPromises()
+}
+beforeEach(() => { mocks.checkFindings.mockReset(); mocks.phone.value = false })
+
+describe('NonprofitTaxProgress', () => {
+  it('checks nothing by itself and forgets the result when the state changes', async () => {
+    const w = render()
+    await flushPromises()
+    expect(mocks.checkFindings).not.toHaveBeenCalled()
+    await verify(w, { applicable: true, complete: true, findings: [], warnings: [{ code: 'fund_rules_outdated' }] })
+    expect(mocks.checkFindings).toHaveBeenCalledWith(7, 'nonprofit_tax_assessment')
+    expect(row(w, 'assessment').text()).toContain('nonprofitTaxProgress.notes.assessment.verified')
+    expect(row(w, 'assessment').text()).toContain('checks.nonprofit_tax_warning.fund_rules_outdated')
+    await w.setProps({ signature: 'b' })
+    expect(row(w, 'assessment').text()).toContain('nonprofitTaxProgress.notes.assessment.sourcesSame')
+  })
+
+  it('shows a finding at its step and an unknown code by itself', async () => {
+    const w = render()
+    await verify(w, { applicable: true, complete: false, findings: [{ code: 'assessment_stale' }] })
+    expect(row(w, 'assessment').text()).toContain('checks.nonprofit_tax_findings.assessment_stale')
+    await w.setProps({ signature: 'b' })
+    await verify(w, { applicable: true, complete: false, findings: [{ code: 'future_code' }, { code: 'future_code' }] })
+    expect(row(w, 'dimensions').attributes('data-status')).toBe('todo')
+    expect(row(w, 'dimensions').text().match(/future_code/g)).toHaveLength(1)
+  })
+
+  it('never reports a mixed, exempt or failed check as current', async () => {
+    const w = render()
+    await verify(w, { applicable: true, complete: false, findings: [{ code: 'mixed_framework' }] })
+    expect(w.get('[data-test="progress-banner"]').text()).toContain('mixed_framework')
+    expect(row(w, 'assessment').text()).not.toContain('assessment.verified')
+    await verify(w, { applicable: false, complete: true, findings: [] })
+    expect(w.get('[data-test="progress-banner"]').text()).toBe('nonprofitTaxProgress.notRequired')
+    mocks.checkFindings.mockRejectedValueOnce(new Error('offline'))
+    await w.get('[data-action="verify"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test="progress-error"]').text()).toBe('offline')
+    expect(row(w, 'assessment').text()).not.toContain('assessment.verified')
+    expect(w.get('[data-action="verify"]').text()).toBe('nonprofitTaxProgress.actions.retry')
+  })
+
+  it('ignores a check that ends after the state has changed', async () => {
+    let release: (value: unknown) => void = () => undefined
+    mocks.checkFindings.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+    const w = render()
+    await w.get('[data-action="verify"]').trigger('click')
+    await w.setProps({ signature: 'b' })
+    release({ value: { applicable: true, complete: true, findings: [] } })
+    await flushPromises()
+    expect(row(w, 'assessment').text()).not.toContain('assessment.verified')
+    expect(w.get('[data-action="verify"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('asks the page for its own steps and links the steps of the DPPO page with the period', async () => {
+    const w = render({ findings: 3, assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null } })
+    expect(row(w, 'dimensions').attributes('aria-current')).toBe('step')
+    await row(w, 'dimensions').get('button').trigger('click')
+    expect(w.emitted('go')).toEqual([['findings']])
+    expect(JSON.parse(row(w, 'return').get('a').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-dppo', query: { period: '7' } })
+    await w.setProps({ loading: true })
+    expect(row(w, 'dimensions').get('button').attributes('disabled')).toBeDefined()
+  })
+
+  it('is open on a computer and collapsed to the current step on a phone', async () => {
+    const w = render()
+    expect(w.get('ol').isVisible()).toBe(true)
+    mocks.phone.value = true
+    await flushPromises()
+    const toggle = w.get('button')
+    expect(toggle.text()).toBe('nonprofitTaxProgress.stepOf {"step":8,"total":9} nonprofitTaxProgress.steps.acceptance')
+    expect((w.get('ol').element.closest('[style]') as HTMLElement).style.display).toBe('none')
+    await toggle.trigger('click')
+    expect(w.get('ol').element.closest('[style*="none"]')).toBeNull()
+  })
+})

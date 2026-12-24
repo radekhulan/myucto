@@ -124,6 +124,18 @@ describe('CheckFindings - ostatní položky', () => {
   })
 })
 
+it('nedokončené daňové posouzení vede odkazem na stránku svého období', () => {
+  const link = (value: Record<string, unknown>, periodId: number | null = 7) => mount(CheckFindings, {
+    props: { checkKey: 'nonprofit_tax_assessment', label: 'Tax', value, periodId },
+    global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } },
+  }).find('[data-test="nonprofit-tax-link"]')
+  const open = { applicable: true, complete: false, findings: [{ code: 'assessment_missing' }] }
+  expect(JSON.parse(link(open).attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '7' } })
+  expect(link({ ...open, complete: true }).exists()).toBe(false)
+  expect(link({ ...open, applicable: false }).exists()).toBe(false)
+  expect(link(open, null).exists()).toBe(false)
+})
+
 it('kontrolu, která selhala, popíše přeloženým důvodem místo syrového kódu', () => {
   const wrapper = mount(CheckFindings, { props: { checkKey: 'vat_clearing_stale', label: 'DPH', value: { reason: 'check_failed' } } })
   expect(wrapper.text()).toContain('T:checks.field.reason')

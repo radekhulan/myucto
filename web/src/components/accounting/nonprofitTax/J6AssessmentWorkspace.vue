@@ -34,8 +34,14 @@ import { mergeJ6Envelope } from './j6Envelope'
 import { ACTIVITY_KIND_FIELD, dateLabel, journalLineLabel, loadActivityKinds, regimeLabel, titleLabel } from './j6Labels'
 import { contextMap, sourceFilterToQuery, type J6SourceView } from './j6SourceView'
 import type { J6GroupBlock } from './j6SourceGroups'
+import type { NonprofitTaxDraftState, NonprofitTaxProfileState, NonprofitTaxStepAction } from './nonprofitTaxSteps'
+import { useJ6SourceGroups } from './useJ6SourceGroups'
+import type { J6WorkspaceProgress } from './j6WorkspaceProgress'
 
 const props = defineProps<{ supplierId: number; periodId: number; canManage: boolean; reloadKey: number; showFindings?: boolean; showBulk?: boolean }>()
+/** Stav pro box „Postup“; null = přehled se načítá nebo selhal. */
+const emit = defineEmits<{ progress: [state: J6WorkspaceProgress | null] }>()
+defineSlots<{ progress?(): unknown }>()
 const { t, te, locale } = useI18n()
 const toast = useToast()
 const lang = computed(() => locale.value)
@@ -667,6 +673,7 @@ async function loadOverview() {
     methodEvidence.value = ''
   }
   loading.value = true
+  groups.clear()
   // Nový přehled koncept ověří sám.
   unverified.value = null
   overviewHeld.value = false
@@ -871,6 +878,7 @@ function assessSource(view: J6SourceView) {
 /** Uložené rozhodnutí: převzít koncept, zavřít editor a obnovit seznam, ze kterého se otevřel. */
 async function decisionSaved(next: J6DraftEnvelope) {
   clearError()
+  groups.decided(editorTarget.value?.payload ? 0 : 1, next.draft)
   // Podklady zůstanou na stejné stránce: řádky snímku se uložením nemění, tabulka znovu načte stránku týmž kurzorem.
   const table = active.value === 'source' ? sourceTable.value : null
   // Seznam rozhodnutí zůstane na stejné stránce i s historií listování: kurzor je keyset podle řádku podkladu
@@ -931,10 +939,8 @@ function showFindingRows() {
 }
 const mainTabList = ref<HTMLElement | null>(null)
 /** Záložka Činnosti je pod hlavičkou a zjištěními: přepnout, posunout na ni stránku a předat jí fokus. */
-async function openActivities() {
-  await selectTab('activities')
-  await nextTick()
-  focusTarget(mainTabList.value?.querySelector<HTMLElement>('[aria-selected="true"]'))
+function openActivities() {
+  return openTab('activities')
 }
 const proposalsPanel = ref<InstanceType<typeof J6CarryProposals> | null>(null)
 const profileSelect = ref<HTMLSelectElement | null>(null)
@@ -962,7 +968,7 @@ async function resolveGroupBlock(block: J6GroupBlock) {
   if (block === 'noSchema') return canRestore.value && profileValid.value ? openRestore() : focusTarget(profileSelect.value)
 }
 /** @returns true, když změna proběhla */
-async function mutate(run: () => Promise<J6DraftEnvelope>, reload: Tab): Promise<boolean> {
+async function mutate(run: () => Promise<J6DraftEnvelope>, reload: Tab, applied?: (next: J6DraftEnvelope) => void): Promise<boolean> {
   if (!draft.value || busy.value) return false
   working.value = true
   clearError()
@@ -970,6 +976,7 @@ async function mutate(run: () => Promise<J6DraftEnvelope>, reload: Tab): Promise
   try {
     const next = await run()
     if (scope.late()) return true
+    applied?.(next)
     adopt(next)
     active.value = reload
     await loadCollection(reload, null)
@@ -980,7 +987,7 @@ async function mutate(run: () => Promise<J6DraftEnvelope>, reload: Tab): Promise
 function deleteDecision(sourceId: string) {
   if (!draft.value) return
   const body = { expected_revision: draft.value.revision_no, upserts: [], deletes: [{ source_id: sourceId }] }
-  void mutate(() => nonprofitTaxJ6Api.patchDecisions(props.supplierId, props.periodId, draft.value!.id, body), 'decisions')
+  void mutate(() => nonprofitTaxJ6Api.patchDecisions(props.supplierId, props.periodId, draft.value!.id, body), 'decisions', next => groups.decided(-1, next.draft))
 }
 async function createPreview() {
   if (!draft.value || busy.value) return
@@ -1096,6 +1103,95 @@ const actions = computed<ActionItem[]>(() => [
     disabledReason: busy.value || childWriting.value || groupRunning.value ? t('nonprofitTaxJ6.refreshAfterWrite') : groupOpen.value ? t('nonprofitTaxJ6.refreshAfterGroup') : undefined, run: () => { void requestOverview() } },
 ])
 
+const groups = useJ6SourceGroups(() => ({ supplierId: props.supplierId, periodId: props.periodId, draft: draft.value }))
+/** Nad tolik řádků trvá první část souhrnu kolem sekundy: spočítá se až tlačítkem v boxu. */
+const AUTO_COUNT_ROWS = 10_000
+const tooLargeToCount = computed(() => (current.value?.row_count ?? 0) > AUTO_COUNT_ROWS)
+const groupsShown = computed(() => active.value === 'source' && sourceMode.value === 'groups')
+/** Souhrn skupin pro box: jen nad aktuálním zachyceným snímkem, jinak by počty patřily starým podkladům. */
+const groupsCountable = computed(() => props.canManage && !!draft.value && !loading.value && !stale.value && !sourceStale.value && !rulesChanged.value
+  && capabilities.value?.reason_code !== 'nonprofit_tax_draft_source_not_captured')
+// Až po vykreslení plochy; otevřená karta Skupiny si celý souhrn načte sama.
+watch([groupsCountable, groupsShown, () => draft.value?.id, () => draft.value?.revision_no], () => {
+  if (groupsCountable.value && !groupsShown.value && !tooLargeToCount.value) groups.ensureFirst()
+}, { flush: 'post' })
+
+const LOCKED = 'nonprofit_tax_period_locked'
+const draftProgress = computed<NonprofitTaxDraftState | 'none' | null>(() => {
+  if (!props.canManage) return 'none'
+  const mine = draft.value
+  if (!mine) return legalKnown.value ? 'none' : null
+  const head = latest.value
+  const reasonCode = capabilities.value?.reason_code
+  return {
+    issue: pendingProposals.value > 0 ? 'proposals'
+      : legalState.value === 'conflict' ? 'profileConflict'
+      : reasonCode === 'nonprofit_tax_draft_source_not_captured' ? 'notCaptured'
+      : rulesChanged.value ? 'rulesChanged' : sourceStale.value ? 'sourceStale' : null,
+    // Časy se porovnají po sekundách: starší záznam nemusí mít zlomky.
+    matchesRevision: head?.status === 'confirmed' && head.created_by === mine.created_by && head.snapshot_input_hash === mine.source_input_hash
+      && mine.updated_at.slice(0, 19) <= head.created_at.slice(0, 19),
+  }
+})
+const profileProgress = computed<NonprofitTaxProfileState | null>(() => {
+  if (!legalKnown.value) return null
+  if (legalUnavailable.value) return 'unavailable'
+  if (legalState.value === 'conflict' && legalProfile.value?.current) return 'conflict'
+  return legalProfile.value?.current ? 'confirmed' : 'missing'
+})
+const progress = computed<J6WorkspaceProgress | null>(() => {
+  const source = current.value
+  if (loading.value || !source || source.header.period.id !== props.periodId) return null
+  const totals = groups.totals.value
+  return {
+    supplierId: props.supplierId,
+    periodId: props.periodId,
+    locked: serverAction('open')?.code === LOCKED,
+    profile: profileProgress.value,
+    findings: source.finding_count,
+    draft: stale.value ? null : draftProgress.value,
+    groups: totals ? { state: 'complete', ...totals } : { state: groups.loading.value ? 'loading' : groups.error.value !== null ? 'failed' : groups.after.value !== null || (groupsCountable.value && tooLargeToCount.value) ? 'partial' : 'none' },
+    preview: !!preview.value,
+    assessment: { revision: latest.value?.revision_no ?? 0, status: latest.value?.status ?? null, conversionRequired: !!latest.value?.conversion_required,
+      sameSources: latest.value ? latest.value.snapshot_input_hash === source.input_hash : null },
+    signature: [source.input_hash, latest.value?.id, latest.value?.status, draft.value?.id, draft.value?.revision_no].join(':'),
+  }
+})
+watch(progress, value => emit('progress', value), { immediate: true })
+
+/** Přejde na místo, kde se krok boxu „Postup“ dělá. */
+async function goToStep(action: NonprofitTaxStepAction) {
+  if (action === 'count') return groups.ensureAll()
+  if (action === 'findings') return showFindingRows()
+  if (action === 'proposals') return resolveGroupBlock('proposals')
+  if (action === 'restore') return canRestore.value && profileValid.value ? openRestore() : focusTarget(profileSection.value)
+  // Bez doloženého postavení se koncept založit nedá: nejdřív pole postavení.
+  if (action === 'openDraft') {
+    const open = actions.value.find(item => item.key === 'open')
+    return open && !open.disabled ? openDraft() : focusTarget(profileSection.value)
+  }
+  if (action === 'activities') return openActivities()
+  if (action === 'decisions') return showUndecided()
+  if (action === 'preview' && !previewDisabled.value) return createPreview()
+  if (action === 'preview' || action === 'confirm') return openTab('preview')
+  if (action === 'convert') return draft.value ? openTab('history') : focusTarget(historySection.value)
+}
+const profileSection = ref<HTMLElement | null>(null)
+const historySection = ref<HTMLElement | null>(null)
+async function openTab(tab: Tab) {
+  await selectTab(tab)
+  await nextTick()
+  focusTarget(mainTabList.value?.querySelector<HTMLElement>('[aria-selected="true"]'))
+}
+/** Podklady po řádcích jen s nerozhodnutými řádky (filtr tabulky žije v adrese). */
+async function showUndecided() {
+  if (groupRunning.value || childWriting.value) return
+  await router.replace({ query: sourceFilterToQuery(route.query, { decided: 'no' }) }).catch(() => {})
+  sourceMode.value = 'rows'
+  await openTab('source')
+}
+defineExpose({ goToStep })
+
 watch(manualMethod, () => {
   // Bez konceptu nebo se zamčeným profilem ukáže výběr, co převezme založení nebo reset s ruční metodou.
   if (!draft.value || profileLocked.value) syncProfileFields()
@@ -1124,6 +1220,7 @@ onMounted(() => {
       <h1 class="text-2xl font-semibold" data-test="workspace-title">{{ heading }}</h1>
       <p class="mt-2 max-w-4xl text-sm text-neutral-600">{{ t('nonprofitTaxJ6.scope') }}</p>
     </header>
+    <slot name="progress" />
     <ActionBar :actions="actions" />
     <p v-if="error" role="alert" class="rounded-lg border border-danger-300 bg-danger-50 p-4 text-danger-700">{{ error }}</p>
     <button v-if="error && errorField && undeclaredActivity" type="button" data-test="error-declare-activity" class="text-sm font-medium text-primary-600 hover:underline" @click="openActivities">
@@ -1197,7 +1294,7 @@ onMounted(() => {
       <J6CarryProposals v-if="props.canManage && draft && pendingProposals > 0" ref="proposalsPanel" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
         :count="pendingProposals" :disabled="!editable || busy || !serverAllows('resolve')" :disabled-reason="serverReason('resolve')" @resolved="adoptChanged" @failed="report"
         @busy="(value: boolean) => { proposalsBusy = value }" @writing="proposalsWritingChanged" />
-      <div class="grid gap-3 md:grid-cols-2">
+      <div ref="profileSection" tabindex="-1" class="grid gap-3 md:grid-cols-2">
         <label :class="formLabel">{{ t('nonprofitTaxJ6.profile') }}
           <select ref="profileSelect" v-model="profileKind" data-test="profile-kind" :class="formInput" class="mt-1" :disabled="profileLocked || (!!draft && !editable)">
             <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
@@ -1248,7 +1345,7 @@ onMounted(() => {
         </button>
       </div>
       <J6SourceGroups v-if="active === 'source' && !stale && sourceMode === 'groups'" v-bind="sourceTabs.panel('groups')" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
-        :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :busy="busy" :reload-token="sourceKey"
+        :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :busy="busy" :source="groups" :reload-token="sourceKey"
         :resolvable="groupResolvable" :restore-disabled="!canRestore || !profileValid" :restore-reason="restoreReason"
         @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @open="groupOpenChanged" :leave-report="groupLeaveReport" @show-rows="showGroupRows" @resolve="resolveGroupBlock" @declare-activity="openActivities" />
       <J6SourceTable v-else-if="active === 'source' && !stale" v-bind="sourceTabs.panel('rows')" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
@@ -1302,7 +1399,7 @@ onMounted(() => {
       </div>
     </template>
 
-    <div v-if="active === 'history' || !draft" v-bind="draft ? mainTabs.panel('history') : {}">
+    <div v-if="active === 'history' || !draft" ref="historySection" tabindex="-1" v-bind="draft ? mainTabs.panel('history') : {}">
     <J6HistoryPanel :key="historyKey" :supplier-id="props.supplierId" :period-id="props.periodId"
       :history="history" :can-manage="props.canManage" :busy="busy" :as-of="periodEnd"
       @update:history="value => { history = value }" @notice="notice" @started="clearError" @changed="requestOverview" @failed="report" @writing="childBusy" />

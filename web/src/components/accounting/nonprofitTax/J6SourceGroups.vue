@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DimensionValue } from '@/api/dimensions'
-import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6Capabilities, J6DecisionSchema, J6Draft, J6DraftEnvelope, J6SourceFilter } from '@/api/nonprofitTaxJ6Types'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import FilterBar, { type FilterChip } from '@/components/ui/FilterBar.vue'
@@ -12,9 +11,10 @@ import { useToast } from '@/composables/useToast'
 import J6GroupDecisionPanel from './J6GroupDecisionPanel.vue'
 import { activityKindLabel, activityLabel, codeLabel, loadActivityKinds, money, regimeLabel, titleLabel } from './j6Labels'
 import {
-  emptyGroups, exceptionCount, GROUP_BRANCHES, groupBlock, groupSourceFilter, groupState, mergeGroupPage, ROW_ONLY_BRANCHES, topCounts,
+  exceptionCount, GROUP_BRANCHES, groupBlock, groupSourceFilter, groupState, ROW_ONLY_BRANCHES, topCounts,
   type J6GroupBlock, type J6GroupState, type J6MergedGroup, type J6MergedGroups,
 } from './j6SourceGroups'
+import type { J6SourceGroupsStore } from './useJ6SourceGroups'
 
 /**
  * Souhrn podkladu konceptu po skupinách (#402 bod 6): řádky se stejnou větví pravidel, účtem, činností, druhem činnosti
@@ -30,6 +30,8 @@ const props = defineProps<{
   schema: J6DecisionSchema | null
   editable: boolean
   busy: boolean
+  /** Souhrn skupin sdílený s boxem „Postup“ (jedno místo načtení). */
+  source: J6SourceGroupsStore
   /** Změna = koncept se změnil jinde (uložení, obnova): souhrn se načte znovu, během zápisu skupiny až po jeho konci. */
   reloadToken: number
   /** Důvody blokace, u kterých plocha nabízí nápravu (cíl je na ploše vidět). */
@@ -54,17 +56,13 @@ const { t, te, locale } = useI18n()
 const toast = useToast()
 
 const BRANCHES = GROUP_BRANCHES
-const merged = shallowRef<J6MergedGroups>(emptyGroups())
-const loading = ref(false)
-const parts = ref(0)
-const failed = ref(false)
+const { merged, loading, parts, error: loadError } = props.source
+const failed = computed(() => loadError.value !== null)
 const activityKinds = ref<DimensionValue[]>([])
 const filter = ref<{ account: string; branch: string; activity: string; open: boolean }>({ account: '', branch: '', activity: '', open: false })
 /** Otevřená skupina: snímek z otevření, aby panel přežil nové načítání souhrnu (po dokončení se obnoví z nového souhrnu). */
 const openGroup = shallowRef<J6MergedGroup | null>(null)
 const running = ref(false)
-let reloadPending = false
-let ticket = 0
 
 const block = computed(() => groupBlock(props.capabilities, props.editable, !!props.schema))
 /** Důvod serveru u blokace `notAllowed`: přeložený kód chyby, jinak zpráva serveru. */
@@ -146,47 +144,17 @@ function clearChip(key: string) {
   filter.value = { ...filter.value, [key]: key === 'open' ? false : '' }
 }
 
-/** Souhrn po částech; každá část se hned přičte, takže je vidět průběh. Novější načtení starší zahodí. */
-async function load() {
-  if (running.value) {
-    reloadPending = true
-    return
-  }
-  const current = ++ticket
-  loading.value = true
-  failed.value = false
-  parts.value = 0
-  const next = emptyGroups()
-  merged.value = next
-  try {
-    let after: string | null = null
-    do {
-      const page = await nonprofitTaxJ6Api.sourceGroups(props.supplierId, props.periodId, props.draft.id, after)
-      if (current !== ticket) return
-      mergeGroupPage(next, page)
-      merged.value = { groups: new Map(next.groups), declaredCohorts: { ...next.declaredCohorts } }
-      parts.value++
-      after = page.after !== after ? page.after : null
-    } while (after)
-    if (openGroup.value) {
-      openGroup.value = next.groups.get(openGroup.value.key) ?? openGroup.value
-      openCohorts.value = declared(next, openGroup.value)
-    }
-  } catch (value) {
-    if (current !== ticket) return
-    failed.value = true
-    emit('failed', value)
-  } finally {
-    if (current === ticket) loading.value = false
-  }
-}
+/** Souhrn se dočetl: otevřená skupina převezme nové počty a kohorty. */
+watch(loading, value => {
+  if (value || failed.value || !openGroup.value) return
+  openGroup.value = merged.value.groups.get(openGroup.value.key) ?? openGroup.value
+  openCohorts.value = declared(merged.value, openGroup.value)
+})
+watch(loadError, value => { if (value !== null) emit('failed', value) })
 function setRunning(value: boolean) {
   running.value = value
   emit('running', value)
-  if (!value && reloadPending) {
-    reloadPending = false
-    void load()
-  }
+  props.source.hold(value)
 }
 function written(envelope: J6DraftEnvelope, complete: boolean, left = 0) {
   emit('changed', envelope)
@@ -202,15 +170,18 @@ function declareActivity() {
 function showRows(group: J6MergedGroup) {
   emit('show-rows', groupSourceFilter(group))
 }
-watch(() => props.reloadToken, () => { void load() })
+watch(() => props.reloadToken, () => { void props.source.reload() })
 // Hned: „Doložit činnost“ souhrn odpojí dřív, než by se odložený watcher spustil.
 watch(() => openGroup.value !== null, value => emit('open', value), { flush: 'sync' })
-onBeforeUnmount(() => { if (openGroup.value) emit('open', false) })
+onBeforeUnmount(() => {
+  // Odpojený panel konec zápisu neohlásí: odložené načtení by jinak čekalo navždy.
+  if (running.value) props.source.hold(false)
+  if (openGroup.value) emit('open', false)
+})
 onMounted(() => {
-  void load()
+  props.source.ensureAll()
   void loadActivityKinds().then(value => { activityKinds.value = value }).catch(() => undefined)
 })
-defineExpose({ reload: load })
 </script>
 
 <template>
@@ -249,7 +220,7 @@ defineExpose({ reload: load })
     <p v-if="loading" role="status" data-test="groups-loading" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.groups.loading', { count: parts }) }}</p>
     <div v-if="failed" class="flex flex-wrap items-center gap-2 rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">
       <span class="min-w-0 flex-1">{{ t('nonprofitTaxJ6.groups.failed') }}</span>
-      <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="groups-retry" :disabled="loading" @click="load">
+      <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="groups-retry" :disabled="loading" @click="source.reload()">
         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxJ6.tryAgain') }}
       </button>
     </div>
