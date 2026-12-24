@@ -273,11 +273,14 @@ describe('akceptace', () => {
     api.profile.mockResolvedValue(overview(period(2025), profile, { operations: operations(blocked) }))
     await open()
     expect(w.get('[data-test=acceptance-block]').text()).toBe('nonprofitDppo.acceptance.uselessNow')
+    // Ani před ověřením karta neslibuje, že ho ověření zpřístupní.
+    expect(w.find('[data-test=not-ready]').exists()).toBe(false)
     expect(button('nonprofitDppo.acceptance.accept')).toBeUndefined()
     await check(ready({ operations: operations(blocked) }))
     expect(filled()).toEqual([])
     expect(button('nonprofitDppo.openCalculation')).toBeDefined()
-    // Akceptace tu nic neodemkne a podklady ověřené jsou: karta nesmí čekat ani na jedno.
+    // Akceptace tu nic neodemkne a podklady ověřené jsou: karta nesmí čekat ani na jedno, důvod nesou operace.
+    expect(card('filing').get('[data-test=operation-message]').text()).toContain('x')
     expect(card('filing').get('[data-test=card-state]').text()).toBe('nonprofitDppo.filing.state.waiting')
     expect(w.find('[data-test=not-ready]').exists()).toBe(false)
   })
@@ -287,6 +290,37 @@ describe('akceptace', () => {
     await check(ready())
     expect(card('filing').get('[data-test=card-state]').text()).toBe('nonprofitDppo.filing.state.acceptance')
     expect(w.find('[data-test=not-ready]').exists()).toBe(false)
+  })
+  it.each([
+    ['odmítnutý výpočet', true, () => api.native.mockRejectedValue({ response: { status: 409, data: { error: { message: 'Synthetic rejection' } } } }), 'Synthetic rejection'],
+    ['odmítnutý výpočet bez akceptace', false, () => api.native.mockRejectedValue({ response: { status: 409, data: { error: { message: 'Synthetic rejection' } } } }), 'Synthetic rejection'],
+    ['výpadek spojení', true, () => api.native.mockRejectedValue(new Error('x')), 'nonprofitDppo.error'],
+    ['nesouhlasící důkaz', true, () => api.native.mockResolvedValue(nativeState({ nonprofit_filing_proof_hash: '' })), 'nonprofitDppo.reductionState.mismatch'],
+  ] as const)('%s vysvětlí karta Přiznání sama a k akceptaci nevyzývá', async (_name, accepted, fail, reason) => {
+    fail(); api.acceptance.mockResolvedValue(acceptance({ accepted })); await open()
+    await check(ready({ operations: operations(accepted ? YES : NOT_ACCEPTED), preparation_findings: [] }))
+    expect(card('filing').get('[data-test=not-ready]').text()).toBe(reason)
+    expect(card('filing').get('[data-test=card-state]').text()).toBe('nonprofitDppo.filing.state.waiting')
+  })
+  it('jiný důvod serveru než chybějící akceptace popisek nezamění za čekání na akceptaci', async () => {
+    await open(); await check(ready({ operations: operations({ allowed: false, code: 'nonprofit_dppo_form_schema_unverified', message: 'Synthetic schema' }), preparation_findings: [] }))
+    expect(card('filing').get('[data-test=card-state]').text()).toBe('nonprofitDppo.filing.state.waiting')
+    expect(card('filing').get('[data-test=operation-message]').text()).toContain('Synthetic schema')
+  })
+  it('období mimo podporovaná pravidla neslibuje přiznání po ověření ani po akceptaci', async () => {
+    const outside = { allowed: false, code: 'nonprofit_dppo_ruleset_not_supported', message: 'Synthetic year' }
+    api.profile.mockImplementation((_s: number, id: number) => Promise.resolve(overview(period(id), profile, { operations: { compute: outside, finalize: outside, export_xml: outside, submit: outside } })))
+    await open()
+    expect(card('filing').find('[data-test=not-ready]').exists()).toBe(false)
+    expect(card('filing').find('[data-test=acceptance-block]').exists()).toBe(false)
+    expect(button('nonprofitDppo.acceptance.accept', card('filing'))).toBeUndefined()
+    expect(card('filing').get('[data-test=operation-message]').text()).toContain('Synthetic year')
+  })
+  it('bez práva číst výkazy po akceptaci netvrdí, že přiznání není dostupné', async () => {
+    api.acceptance.mockResolvedValue(acceptance({ accepted: true })); await open({ canReadReports: false })
+    await check(ready({ operations: operations(YES), preparation_findings: [] }))
+    expect(card('filing').find('[data-test=card-state]').exists()).toBe(false)
+    expect(card('filing').get('[data-test=filing-no-right]').exists()).toBe(true)
   })
 })
 

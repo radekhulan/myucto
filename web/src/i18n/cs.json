@@ -49847,7 +49847,7 @@
     "reason": "Důvod potvrzení nebo změny",
     "reviewProfile": "Zkontrolovat právní profil",
     "openFiling": "Otevřít přiznání a podání",
-    "notReady": "Přiznání bude dostupné po ověření právního profilu a daňových podkladů serverem.",
+    "notReady": "Přiznání odtud půjde otevřít po ověření připravenosti výpočtu. Už dokončené najdete v Dani z příjmů.",
     "notReadyPreliminary": "Výpočet je jen předběžný a přiznání zatím nejde dokončit. Důvody a další postup jsou v kartě Snížení základu daně.",
     "openPreliminary": "Otevřít přiznání",
     "preliminaryBlocked": "Přiznání nejde dokončit z důvodů uvedených v kartě Snížení základu daně.",

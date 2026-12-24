@@ -50836,7 +50836,7 @@
     "reason": "Reason for confirmation or change",
     "reviewProfile": "Review legal profile",
     "openFiling": "Open return and filing",
-    "notReady": "The return becomes available after the server verifies the legal profile and tax evidence.",
+    "notReady": "The return can be opened from here once the calculation readiness is checked. A finalized return is in Income tax.",
     "notReadyPreliminary": "The calculation is only preliminary and the return cannot be completed yet. The reasons and next steps are in the tax base reduction card.",
     "openPreliminary": "Open the return",
     "preliminaryBlocked": "The return cannot be completed for the reasons listed in the tax base reduction card.",

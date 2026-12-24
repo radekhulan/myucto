@@ -424,13 +424,15 @@ const actions = computed<ActionItem[]>(() => {
  return [...(main ? [{ ...main, tier: 'primary' as const, disabled: locked.value }] : []), refreshAction,
   { key: 'assessment', label: t('nonprofitDppo.assessment'), icon: 'clipboardCheck', variant: 'neutral', tier: 'secondary', show: Boolean(legal.value) && step !== 'assessment', disabled: locked.value, to: assessment }]
 })
+/** Proč po ověření není k dispozici výpočet přiznání; kartu Snížení i Přiznání vysvětluje stejně. */
+const nativeReason = computed(() => nativeFailure.value?.message ?? (nativeResult.value === 'mismatch' ? t('nonprofitDppo.reductionState.mismatch') : ''))
 /** Proč snížení zatím nejde zadat; výpočet, který k němu patří, se nenačetl. */
 const reductionBlock = computed(() => {
  const caps = legal.value?.capabilities
  if (!caps || (native.value?.computed.nonprofit && nativeProofMatches.value)) return ''
  if (!supported.value) return caps.operations?.compute?.message ?? ''
  if (!legal.value?.latest && !calculationReady(caps)) return t('nonprofitDppo.reductionState.profile')
- if (calculationReady(caps)) return nativeResult.value === 'forbidden' ? t('nonprofitDppo.reductionState.noRight') : nativeFailure.value?.message ?? (native.value ? t('nonprofitDppo.reductionState.mismatch') : '')
+ if (calculationReady(caps)) return nativeResult.value === 'forbidden' ? t('nonprofitDppo.reductionState.noRight') : nativeReason.value
  const failed = caps.readiness_checked ? caps.readiness_steps?.find(step => step.status === 'failed') : null
  return failed ? t('nonprofitDppo.reductionState.fixFirst', { step: t(`nonprofitDppo.readiness.steps.${failed.step}`) }) : t('nonprofitDppo.reductionState.check')
 })
@@ -505,6 +507,6 @@ watch(status, value => emit('status', value), { immediate: true })
    </NonprofitDppoCard>
   </template>
   <NonprofitDppoSavingsCard v-if="savingsShown" v-model:form="savingsForm" v-model:acknowledged="acknowledged" :sources="usableSources" :elsewhere="otherSources" :periods="periods" :source="source" :cost="cost" :reversible="reversible" :plan="plan" :review-open="Boolean(pending && pending.kind !== 'profile')" :writable="savingsWritable" :can-manage="canManage" :confirm-primary="nextStep === 'confirmForm'" :stale="savingsLoading || savingsFailed" :locked="locked" :busy="busy" :uncertain="uncertain" :failed="savingsFailed" @review="reviewSaving" @confirm="confirm" @period="switchPeriod" @retry="loadSavings" />
-  <NonprofitDppoFilingCard v-if="legal" v-model:form="acceptanceForm" :legal="legal" :acceptance="acceptance" :acceptance-failed="acceptanceFailed" :native="native" :native-result="nativeResult" :filing-ready="filingReady" :form-period-unsupported="formPeriodUnsupported" :can-read-reports="canReadReports" :open="activeForm === 'profile' ? null : activeForm" :next-step="nextStep" :locked="locked" @open="openForm" @change="changeAcceptance" @retry="retryAcceptance" />
+  <NonprofitDppoFilingCard v-if="legal" v-model:form="acceptanceForm" :legal="legal" :acceptance="acceptance" :acceptance-failed="acceptanceFailed" :native="native" :native-result="nativeResult" :native-reason="nativeReason" :filing-ready="filingReady" :form-period-unsupported="formPeriodUnsupported" :can-read-reports="canReadReports" :open="activeForm === 'profile' ? null : activeForm" :next-step="nextStep" :locked="locked" @open="openForm" @change="changeAcceptance" @retry="retryAcceptance" />
  </section>
 </template>

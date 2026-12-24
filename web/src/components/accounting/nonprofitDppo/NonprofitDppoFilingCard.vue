@@ -7,8 +7,8 @@ import { formatDate } from '@/composables/useFormat'
 import type { AcceptanceState, LegalOverview, NonprofitDppoState, NonprofitOperationKey } from '@/api/nonprofitDppoTypes'
 import NonprofitDppoCard from './NonprofitDppoCard.vue'
 import type { AcceptanceForm } from './nonprofitDppoForms'
-import type { NativeResult, NextStep } from './nonprofitDppoNextStep'
-const props = defineProps<{ legal: LegalOverview; acceptance: AcceptanceState | null; acceptanceFailed: boolean; native: NonprofitDppoState | null; nativeResult: NativeResult; filingReady: boolean; formPeriodUnsupported: boolean; canReadReports: boolean; /** Otevřený formulář akceptace nebo odvolání. */ open: 'accept' | 'revoke' | null; nextStep: NextStep; locked: boolean }>()
+import { NOT_ACCEPTED_CODE, type NativeResult, type NextStep } from './nonprofitDppoNextStep'
+const props = defineProps<{ legal: LegalOverview; acceptance: AcceptanceState | null; acceptanceFailed: boolean; native: NonprofitDppoState | null; nativeResult: NativeResult; /** Proč se výpočet po ověření nenačetl. */ nativeReason: string; filingReady: boolean; formPeriodUnsupported: boolean; canReadReports: boolean; /** Otevřený formulář akceptace nebo odvolání. */ open: 'accept' | 'revoke' | null; nextStep: NextStep; locked: boolean }>()
 const form = defineModel<AcceptanceForm>('form', { required: true })
 const emit = defineEmits<{ open: [form: 'accept' | 'revoke' | null]; change: [operation: 'accept' | 'revoke']; retry: [] }>()
 const { t, locale } = useI18n()
@@ -16,16 +16,18 @@ const caps = computed(() => props.legal.capabilities), ready = computed(() => ca
 const preliminary = computed(() => props.nativeResult === 'preliminary')
 const operationKeys: NonprofitOperationKey[] = ['compute', 'finalize', 'export_xml', 'submit']
 const operations = computed(() => operationKeys.flatMap(key => { const op = caps.value.operations?.[key]; return op ? [{ key, ...op, ...(preliminary.value && key !== 'compute' && op.allowed ? { allowed: false, message: t('nonprofitDppo.preliminaryBlocked') } : {}) }] : [] }))
+/** Období mimo podporovaná pravidla: důvod nesou operace, ověření ani akceptace nic nezmění. */
+const supported = computed(() => caps.value.operations?.compute?.allowed !== false)
 const formManifest = computed(() => caps.value.form_manifest || null)
 const addback = computed(() => props.native?.computed.nonprofit?.filing_obligation.unused_reduction_addback_kc ?? 0)
 function kc(value: number) { return new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'CZK' }).format(value) }
 /** Proč teď akceptovat nejde; platí první důvod. Odvolání na něm nezávisí. */
-const acceptBlock = computed(() => props.acceptance?.accepted ? null : props.formPeriodUnsupported ? 'uselessNow' : !ready.value ? 'notReady' : !props.acceptance?.can_change ? 'adminOnly' : null)
+const acceptBlock = computed(() => props.acceptance?.accepted || !supported.value ? null : props.formPeriodUnsupported ? 'uselessNow' : !ready.value ? 'notReady' : !props.acceptance?.can_change ? 'adminOnly' : null)
 const acceptanceActions = computed<ActionItem[]>(() => {
  const a = props.acceptance
  if (!a) return []
  return [
-  { key: 'open-acceptance', label: t('nonprofitDppo.acceptance.accept'), icon: 'check', variant: 'success', tier: 'secondary', show: !a.accepted && a.can_change && !props.formPeriodUnsupported && !props.open && props.nextStep !== 'accept', disabled: props.locked || !ready.value, disabledReason: ready.value ? undefined : t('nonprofitDppo.acceptance.notReady'), expanded: false, run: () => emit('open', 'accept') },
+  { key: 'open-acceptance', label: t('nonprofitDppo.acceptance.accept'), icon: 'check', variant: 'success', tier: 'secondary', show: !a.accepted && a.can_change && supported.value && !props.formPeriodUnsupported && !props.open && props.nextStep !== 'accept', disabled: props.locked || !ready.value, disabledReason: ready.value ? undefined : t('nonprofitDppo.acceptance.notReady'), expanded: false, run: () => emit('open', 'accept') },
   { key: 'open-revoke', label: t('nonprofitDppo.acceptance.revoke'), icon: 'uturn', variant: 'warning', tier: 'secondary', show: a.accepted && a.can_change && !props.open, disabled: props.locked, expanded: false, run: () => emit('open', 'revoke') },
  ]
 })
@@ -41,10 +43,22 @@ const filingActions = computed<ActionItem[]>(() => [
  { key: 'open-preliminary', label: t('nonprofitDppo.openPreliminary'), icon: 'doc', variant: 'neutral', tier: 'secondary', show: preliminary.value, to: returnLink('upravy') },
  { key: 'open-calculation', label: t('nonprofitDppo.openCalculation'), icon: 'doc', variant: 'neutral', tier: 'secondary', show: props.nativeResult === 'ok' && !props.filingReady, to: returnLink('nahled') },
 ])
-const state = computed(() => props.filingReady ? { state: 'done' as const, label: 'ready' } : preliminary.value ? { state: 'attention' as const, label: 'preliminary' } : ready.value && !props.formPeriodUnsupported && props.acceptance && !props.acceptance.accepted ? { state: 'attention' as const, label: 'acceptance' } : { state: 'idle' as const, label: 'waiting' })
+type CardState = { state: 'done' | 'attention' | 'idle'; label: string; note: string }
+/** Popisek a vysvětlení karty drží pohromadě: bez vysvětlení smí zůstat jen stav, jehož důvod nese akceptace nebo operace. */
+const state = computed<CardState>(() => {
+ const idle = (note = '', label = 'waiting'): CardState => ({ state: 'idle', label, note })
+ if (props.filingReady) return { state: 'done', label: 'ready', note: '' }
+ if (!supported.value || props.formPeriodUnsupported) return idle()
+ if (!ready.value) return idle(t('nonprofitDppo.notReady'))
+ if (preliminary.value) return { state: 'attention', label: 'preliminary', note: t('nonprofitDppo.notReadyPreliminary') }
+ if (props.nativeResult === 'none') return idle(t('nonprofitDppo.notReady'))
+ if (props.nativeReason) return idle(props.nativeReason)
+ if (props.acceptance && !props.acceptance.accepted && caps.value.operations?.finalize?.code === NOT_ACCEPTED_CODE) return { state: 'attention', label: 'acceptance', note: '' }
+ return idle('', props.canReadReports ? 'waiting' : '')
+})
 </script>
 <template>
- <NonprofitDppoCard step="filing" :number="4" :title="t('nonprofitDppo.filing.title')" :state="state.state" :state-label="t(`nonprofitDppo.filing.state.${state.label}`)">
+ <NonprofitDppoCard step="filing" :number="4" :title="t('nonprofitDppo.filing.title')" :state="state.state" :state-label="state.label ? t(`nonprofitDppo.filing.state.${state.label}`) : ''">
   <div v-if="acceptanceFailed" class="space-y-2" data-test="acceptance-failed"><p role="alert" class="text-sm text-danger-700">{{ t('nonprofitDppo.acceptance.loadFailed') }}</p><ActionBar :actions="retry" /></div>
   <section v-if="acceptance" class="space-y-3" data-test="acceptance">
    <h3 class="font-semibold">{{ t('nonprofitDppo.acceptance.title') }}</h3>
@@ -76,7 +90,7 @@ const state = computed(() => props.filingReady ? { state: 'done' as const, label
   </section>
   <p v-if="addback > 0" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="unused-saving">{{ t(native?.return.status === 'final' ? 'nonprofitDppo.filing.unusedSavingFinal' : 'nonprofitDppo.filing.unusedSaving', { amount: kc(addback) }) }}</p>
   <p v-if="!canReadReports" class="text-sm text-neutral-500" data-test="filing-no-right">{{ t('nonprofitDppo.filing.noRight') }}</p>
-  <p v-else-if="!filingReady && (preliminary || !ready)" class="text-sm text-neutral-500" data-test="not-ready">{{ t(preliminary ? 'nonprofitDppo.notReadyPreliminary' : 'nonprofitDppo.notReady') }}</p>
+  <p v-else-if="state.note" class="text-sm text-neutral-500" data-test="not-ready">{{ state.note }}</p>
   <ActionBar :actions="filingActions" />
  </NonprofitDppoCard>
 </template>
