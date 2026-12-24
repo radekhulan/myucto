@@ -269,19 +269,9 @@ final class DimensionAssignmentRepository
      */
     public function lineSplits(int $supplierId, array $lineIds, bool $forUpdate = false): array
     {
-        $lineIds = array_values(array_unique(array_map('intval', $lineIds)));
         $out = [];
-        foreach (array_chunk($lineIds, 1000) as $chunk) {
-            $marks = implode(',', array_fill(0, count($chunk), '?'));
-            $stmt = $this->db->pdo()->prepare(
-                "SELECT line_id, dimension_type_id, dimension_value_id, share FROM journal_entry_line_dimension_splits
-                  WHERE supplier_id = ? AND line_id IN ({$marks})
-                  ORDER BY line_id, dimension_type_id, dimension_value_id" . ($forUpdate ? ' FOR UPDATE' : '')
-            );
-            $stmt->execute([$supplierId, ...$chunk]);
-            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
-                $out[(int) $r['line_id']][(int) $r['dimension_type_id']][(int) $r['dimension_value_id']] = (float) $r['share'];
-            }
+        foreach ($this->lineAssignments('journal_entry_line_dimension_splits', $supplierId, $lineIds, $forUpdate, false) as $r) {
+            $out[(int) $r['line_id']][(int) $r['dimension_type_id']][(int) $r['dimension_value_id']] = (float) $r['share'];
         }
         return $out;
     }
@@ -434,21 +424,9 @@ final class DimensionAssignmentRepository
      */
     public function lineDimensions(int $supplierId, array $lineIds, bool $forUpdate = false): array
     {
-        $lineIds = array_values(array_unique(array_map('intval', $lineIds)));
-        if ($lineIds === []) {
-            return [];
-        }
         $out = [];
-        foreach (array_chunk($lineIds, 1000) as $chunk) {
-            $marks = implode(',', array_fill(0, count($chunk), '?'));
-            $stmt = $this->db->pdo()->prepare(
-                "SELECT line_id, dimension_type_id, dimension_value_id FROM journal_entry_line_dimensions FORCE INDEX (PRIMARY)
-                  WHERE supplier_id = ? AND line_id IN ({$marks})" . ($forUpdate ? ' FOR UPDATE' : '')
-            );
-            $stmt->execute([$supplierId, ...$chunk]);
-            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
-                $out[(int) $r['line_id']][(int) $r['dimension_type_id']] = (int) $r['dimension_value_id'];
-            }
+        foreach ($this->lineAssignments('journal_entry_line_dimensions', $supplierId, $lineIds, $forUpdate, false) as $r) {
+            $out[(int) $r['line_id']][(int) $r['dimension_type_id']] = (int) $r['dimension_value_id'];
         }
         return $out;
     }
@@ -641,19 +619,42 @@ final class DimensionAssignmentRepository
 
     private function assignmentOrigins(string $table, int $supplierId, array $lineIds, bool $forUpdate): array
     {
-        $lineIds = array_values(array_unique(array_map('intval', $lineIds)));
         $out = [];
-        foreach (array_chunk($lineIds, 1000) as $chunk) {
-            $marks = implode(',', array_fill(0, count($chunk), '?'));
-            $stmt = $this->db->pdo()->prepare("SELECT line_id, dimension_type_id, dimension_value_id, assignment_origin, assignment_origin_ref FROM {$table} WHERE supplier_id = ? AND line_id IN ({$marks}) ORDER BY line_id, dimension_type_id, dimension_value_id" . ($forUpdate ? ' FOR UPDATE' : ''));
-            $stmt->execute([$supplierId, ...$chunk]);
-            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                $origin = ['origin' => $row['assignment_origin'], 'ref' => $row['assignment_origin_ref']];
-                if ($table === 'journal_entry_line_dimensions') $out[(int) $row['line_id']][(int) $row['dimension_type_id']] = $origin;
-                else $out[(int) $row['line_id']][(int) $row['dimension_type_id']][(int) $row['dimension_value_id']] = $origin;
-            }
+        foreach ($this->lineAssignments($table, $supplierId, $lineIds, $forUpdate, true) as $row) {
+            $origin = ['origin' => $row['assignment_origin'], 'ref' => $row['assignment_origin_ref']];
+            if ($table === 'journal_entry_line_dimensions') $out[(int) $row['line_id']][(int) $row['dimension_type_id']] = $origin;
+            else $out[(int) $row['line_id']][(int) $row['dimension_type_id']][(int) $row['dimension_value_id']] = $origin;
         }
         return $out;
+    }
+
+    private function lineAssignments(string $table, int $supplierId, array $lineIds, bool $forUpdate, bool $origins): \Generator
+    {
+        $lineIds = array_values(array_unique(array_map('intval', $lineIds)));
+        $splits = $table === 'journal_entry_line_dimension_splits';
+        $columns = 'line_id, dimension_type_id, dimension_value_id';
+        $select = $columns . ($origins ? ', assignment_origin, assignment_origin_ref' : ($splits ? ', share' : ''));
+        foreach (array_chunk($lineIds, 1000) as $chunk) {
+            if ($forUpdate) {
+                $values = implode(',', array_fill(0, count($chunk), '(CAST(? AS UNSIGNED))'));
+                $stmt = $this->db->pdo()->prepare(
+                    "WITH requested(id) AS (VALUES {$values})
+                     SELECT {$select} FROM requested r
+                     STRAIGHT_JOIN {$table} d FORCE INDEX (PRIMARY) ON d.line_id = r.id AND d.supplier_id = ?
+                     ORDER BY {$columns} FOR UPDATE"
+                );
+                $stmt->execute([...$chunk, $supplierId]);
+            } else {
+                $marks = implode(',', array_fill(0, count($chunk), '?'));
+                $index = $splits || $origins ? '' : ' FORCE INDEX (PRIMARY)';
+                $order = $splits || $origins ? " ORDER BY {$columns}" : '';
+                $stmt = $this->db->pdo()->prepare(
+                    "SELECT {$select} FROM {$table}{$index} WHERE supplier_id = ? AND line_id IN ({$marks}){$order}"
+                );
+                $stmt->execute([$supplierId, ...$chunk]);
+            }
+            yield from $stmt->fetchAll(PDO::FETCH_ASSOC);
+        }
     }
 
     /** @param list<array{0:int,1:string,2:int,3:int,4:int,5:int,6:string,7:?string}> $rows */

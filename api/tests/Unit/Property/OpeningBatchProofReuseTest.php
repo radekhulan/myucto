@@ -190,6 +190,10 @@ final class OpeningBatchProofPdo extends PDO
             $rows=[];sort($params,SORT_NUMERIC);foreach($params as $entry)array_push($rows,...($this->lines[$entry]??[]));
             $this->lineRows+=count($rows);$this->counts['lines']=($this->counts['lines']??0)+1;return $rows;
         }
+        if(str_starts_with($sql,'WITH requested(id) AS (VALUES ')){
+            if(!str_contains($sql,'ON d.line_id = r.id AND d.supplier_id = ?')||count($params)!==substr_count($sql,'?'))throw new \LogicException('Unexpected dimension scope.');
+            $supplier=array_pop($params);array_unshift($params,$supplier);
+        }
         if($params[0]!==7)return [];
         if(str_contains($sql,' IN (')&&preg_match('/ FROM property_opening_(items|components|parties|states|recipients|case_links)(?: l)? /',$sql,$table)===1){
             if(count($params)!==substr_count($sql,'?'))throw new \LogicException('Unexpected batch proof parameter scope.');
@@ -210,7 +214,7 @@ final class OpeningBatchProofPdo extends PDO
         if(str_contains($sql,' FROM property_opening_batches ')){$kind='batch';$rows=isset($this->batches[$id])?[$this->batches[$id]]:[];}
         elseif(str_contains($sql,' FROM property_opening_items ')){$kind='item';$rows=isset($this->items[$id])?[$this->items[$id]]:[];}
         elseif(str_contains($sql,' FROM journal_entries ')){$kind='ledger';$rows=isset($this->entries[$id])?[$this->entries[$id]]:[];}
-        elseif(str_contains($sql,' FROM journal_entry_line_dimension')){$kind='dimensions';$rows=str_contains($sql,'journal_entry_line_dimension_splits')?[]:array_values(array_intersect_key($this->dimensions,array_flip(array_slice($params,1))));}
+        elseif(str_contains($sql,' FROM journal_entry_line_dimension')||str_contains($sql,'STRAIGHT_JOIN journal_entry_line_dimension')){$kind='dimensions';$rows=str_contains($sql,'journal_entry_line_dimension_splits')?[]:array_values(array_intersect_key($this->dimensions,array_flip(array_slice($params,1))));}
         elseif(str_contains($sql,' FROM property_opening_components ')){$kind='components';$rows=$this->components[$id]??[];}
         elseif(str_contains($sql,' FROM property_opening_parties ')){$kind='parties';$rows=$this->parties[$id]??[];}
         elseif(str_contains($sql,' FROM property_opening_states ')){$kind='state';$rows=isset($this->states[$id])?[$this->states[$id]]:[];}

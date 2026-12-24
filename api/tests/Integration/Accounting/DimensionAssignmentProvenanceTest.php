@@ -492,6 +492,26 @@ final class DimensionAssignmentProvenanceTest extends TestCase
         $pdo->prepare("INSERT INTO supplier_accounting_frameworks (supplier_id, effective_from, accounting_framework) VALUES (?, '1900-01-01', 'cz_504')")->execute([$this->supplierId]);
     }
 
+    public function testBatchLocksPreserveDimensionsSplitsAndOriginsAcrossChunks(): void
+    {
+        $origin = ['origin' => 'rule_default', 'ref' => 'rule:31'];
+        $entryId = $this->journal->insert($this->header(true), [
+            ['account_id' => $this->accountId, 'side' => 'debit', 'amount' => 100,
+                'dimensions' => [$this->typeId => $this->valueA], 'dimension_origins' => [$this->typeId => $origin]],
+            ['account_id' => $this->accountId, 'side' => 'credit', 'amount' => 100,
+                'dimension_splits' => [$this->typeId => [$this->valueA => 0.4, $this->valueB => 0.6]],
+                'dimension_split_origins' => [$this->typeId => [$this->valueA => $origin]]],
+        ]);
+        $ids = array_map('intval', array_column($this->journal->linesForEntry($entryId, $this->supplierId), 'id'));
+        $requested = [$ids[0], ...range(max($ids) + 1, max($ids) + 999), $ids[1], ...$ids];
+        foreach (['lineDimensions', 'lineSplits', 'lineOrigins', 'lineSplitOrigins'] as $method) {
+            $expected = $this->assignments->$method($this->supplierId, $ids);
+            self::assertNotEmpty($expected);
+            self::assertSame($expected, $this->assignments->$method($this->supplierId, $requested, true));
+            self::assertSame([], $this->assignments->$method($this->supplierId + 100000, $ids, true));
+        }
+    }
+
     public function testReversePreservesScalarAndSplitOriginsIncludingUnknownForRedStorno(): void
     {
         $unknown = ['origin' => 'unknown', 'ref' => 'legacy'];

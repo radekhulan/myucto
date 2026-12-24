@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Property;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\DimensionAssignmentRepository;
 use MyInvoice\Repository\Property\Charges\Issuance\{IssuanceReadRepository,IssuanceRepository};
 use MyInvoice\Service\Property\Charges\Issuance\{IssuanceException,IssuanceJournalProof,IssuancePreviewService};
 use MyInvoice\Service\Property\Payments\PaymentJournalProof;
@@ -56,6 +57,32 @@ final class IssuanceBatchLedgerProofTest extends TestCase
         $entries=array_map('intval',$p->query("SELECT id FROM journal_entries WHERE supplier_id=$other ORDER BY id")->fetchAll(PDO::FETCH_COLUMN));self::assertCount(501,$entries);
         $ledgers=$payments->currentMany($other,[...$entries,$entries[0],$entries[500]]);
         self::assertSame($entries,array_keys($ledgers));self::assertSame([2],array_values(array_unique(array_map(static fn(array $ledger)=>count($ledger['lines']),$ledgers))));
+    }
+    public function testFullDimensionLockBatchesLookUpEachLineByPrimaryKey():void
+    {
+        $p=$this->db->pdo();$supplier=$this->f['supplier'];$repo=new DimensionAssignmentRepository($this->db);
+        $queries=[];
+        $hook=static function(string $sql,?array $params)use(&$queries):void{
+            if(str_contains($sql,'journal_entry_line_dimension'))$queries[]=[$sql,$params];
+        };
+        $p->setAttribute(PDO::ATTR_STATEMENT_CLASS,[IssuanceLateWriteStatement::class,[$hook]]);
+        try{
+            $ids=[...range(1,1000),1,1000];
+            foreach(['lineDimensions','lineSplits','lineOrigins','lineSplitOrigins'] as $method){
+                self::assertSame([],$repo->$method($supplier,[],true));
+                self::assertSame([],$repo->$method($supplier,$ids,true));
+            }
+        }finally{
+            $p->setAttribute(PDO::ATTR_STATEMENT_CLASS,[PDOStatement::class]);
+        }
+        self::assertCount(4,$queries);
+        foreach($queries as [$sql,$params]){
+            self::assertStringEndsWith(' FOR UPDATE',$sql);
+            self::assertCount(1001,$params);
+            $q=$p->prepare('EXPLAIN '.$sql);$q->execute($params);
+            $plan=array_column(array_filter($q->fetchAll(PDO::FETCH_ASSOC),static fn(array $row)=>$row['table']!==null),null,'table');
+            self::assertSame(['ref','PRIMARY'],[$plan['d']['type'],$plan['d']['key']]);
+        }
     }
     /** @return array{int,int,int} firma, období a účet */
     private function otherCompany():array
