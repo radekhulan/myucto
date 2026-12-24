@@ -24,6 +24,14 @@ use PDO;
  */
 final class CostCorrections
 {
+    /** Dobropis bez vazby na fakturu. */
+    public const string BLOCKED_UNLINKED = 'unlinked';
+    /** Faktura s dobropisem, který nemá žádný nákladový řádek, takže ho do fondu nákladů nejde dát. */
+    public const string BLOCKED_WITHOUT_COST = 'without_cost';
+    /** Doklad jiného druhu než faktura a účtenka, nebo doklad, který už neexistuje. */
+    public const string BLOCKED_DOCUMENT = 'document';
+
+    private const string FOREVER = '9999-12-31';
     private const int BATCH = 500;
     /** Pojistka proti cyklu v datech; skutečné řetězy storen mají jednotky kroků. */
     private const int MAX_DEPTH = 64;
@@ -52,6 +60,8 @@ final class CostCorrections
     private array $lines = [];
     /** @var array<int,list<int>> */
     private array $linesOf = [];
+    /** @var list<int> */
+    private array $requested = [];
 
     /** @param array{id:int|string,ends_on:string} $period */
     private function __construct(private readonly Connection $db, private readonly int $supplier, private readonly array $period, private readonly bool $lock) {}
@@ -64,53 +74,64 @@ final class CostCorrections
     public static function forLines(Connection $db, int $supplier, array $lineIds, array $period, bool $lock): self
     {
         $self = new self($db, $supplier, $period, $lock);
-        $self->load(array_values(array_unique($lineIds)));
+        $self->requested = array_values(array_unique($lineIds));
+        $self->load($self->requested);
         return $self;
     }
 
     /**
      * Opravy jednoho kladného nákladového řádku.
      *
-     * - `blocked`: financovat ho nejde: doklad nejde určit, je to dobropis bez vazby na fakturu, nebo faktura má dobropis
-     *   bez nákladového řádku (nelze ho dát do fondu),
+     * - `blocked`: proč ho financovat nejde ani s opravou ve fondu (konstanty `BLOCKED_*`), jinak null,
      * - `reversed`: řádek je k poslednímu dni období stornovaný,
      * - `required`: řádky oprav, které musí být ve stejném fondu,
      * - `original`: u řádku dobropisu nákladové řádky faktury, z nichž aspoň jeden musí být ve stejném fondu, jinak null,
      * - `group`: skupina, na kterou platí strop {@see group()}; null = do konce období v ní žádná oprava není.
      *
-     * @return array{blocked:bool,reversed:bool,required:list<int>,original:?list<int>,group:?string}
+     * @return array{blocked:?string,reversed:bool,required:list<int>,original:?list<int>,group:?string}
      */
     public function of(int $lineId): array
     {
         $line = $this->lines[$lineId] ?? null;
-        if ($line === null) return ['blocked' => true, 'reversed' => false, 'required' => [], 'original' => null, 'group' => null];
+        if ($line === null) return ['blocked' => self::BLOCKED_DOCUMENT, 'reversed' => false, 'required' => [], 'original' => null, 'group' => null];
         $entry = $this->entries[$line['entry_id']];
         $group = $this->groupOf[$entry['id']];
         $until = $this->period['ends_on'];
         $chain = $this->chain($entry['id'], $line['pair_no'], $until);
         $required = [];
         foreach ($chain as [$step, $pair]) foreach ($this->costLines([$step], $pair) as $id) if ($this->lines[$id]['cost_cents'] < 0) $required[] = $id;
-        $corrected = false;
-        $original = $unpooled = [];
+        $corrected = $earlier = false;
+        $original = $notes = $unpooled = [];
         foreach ($this->groups[$group] as $id) {
             if ($this->entries[$id]['entry_date'] > $until) continue;
             $correction = isset($this->reverses[$id]) || isset($this->mirrors[$id]);
             if ($correction || isset($this->noteOf[$id])) $corrected = true;
-            if (!isset($this->noteOf[$id])) {
-                $original[] = $id;
+            if (isset($this->noteOf[$id])) {
+                $notes[] = $id;
                 continue;
             }
+            $original[] = $id;
+            if (!$correction && !$this->inPeriod($id)) $earlier = true;
+        }
+        foreach ($notes as $id) {
+            // Dobropis z dřívějšího období opravil tehdejší zápis faktury a do letošního fondu ho dát nejde. Není-li takový
+            // zápis, opravuje dobropis letošní náklad a faktura zůstává zablokovaná.
+            if ($earlier && !$this->inPeriod($id)) continue;
             $costs = $this->costLines([$id]);
             foreach ($costs as $cost) if ($this->valid($cost, $until)) $required[] = $cost;
-            if (!$correction && count($this->chain($id, null, $until)) % 2 === 0) {
+            if (!isset($this->reverses[$id]) && !isset($this->mirrors[$id]) && count($this->chain($id, null, $until)) % 2 === 0) {
                 $unpooled[$this->noteOf[$id]] = ($unpooled[$this->noteOf[$id]] ?? true) && $costs === [];
             }
         }
         $note = $this->corrected($lineId) === null && isset($this->noteOf[$entry['id']]);
-        $foreign = $entry['source_type'] === 'purchase_invoice' && $entry['source_id'] !== null
-            && !in_array($this->kinds[$entry['source_id']] ?? null, ['invoice', 'receipt'], true);
+        $kind = $this->kinds[$entry['source_id'] ?? 0] ?? null;
         return [
-            'blocked' => $foreign && !$note || in_array(true, $unpooled, true),
+            'blocked' => match (true) {
+                $entry['source_type'] === 'purchase_invoice' && $entry['source_id'] !== null && !$note && !in_array($kind, ['invoice', 'receipt'], true)
+                    => $kind === 'credit_note' ? self::BLOCKED_UNLINKED : self::BLOCKED_DOCUMENT,
+                in_array(true, $unpooled, true) => self::BLOCKED_WITHOUT_COST,
+                default => null,
+            },
             'reversed' => count($chain) % 2 === 1,
             'required' => array_values(array_unique($required)),
             'original' => $note ? $this->costLines($original) : null,
@@ -120,51 +141,75 @@ final class CostCorrections
 
     /**
      * Strop skupiny: součet jejích nákladových řádků v období po opravách, přímé krytí ve vlastních zápisech a kladné řádky,
-     * jejichž krytí se do stropu počítá. Storno zápisu z dřívějšího období se nepočítá: opravuje náklad onoho roku a nový
-     * zápis téže faktury v tomto období by jinak financovat nešel.
+     * jejichž krytí se do stropu počítá. Letošní opravy zápisů z dřívějšího období (storno, storno storna) se sčítají zvlášť
+     * a strop nesnižují: opravují náklad onoho roku a nový zápis téže faktury v tomto období by jinak financovat nešel.
      *
      * @return array{net_cents:int,direct_cents:int,costs:list<int>}
      */
     public function group(string $group): array
     {
-        $net = $direct = 0;
+        $net = $direct = ['current' => 0, 'earlier' => 0];
         $costs = [];
         foreach ($this->groups[$group] as $entry) {
             if (!$this->inPeriod($entry)) continue;
             foreach ($this->linesOf[$entry] ?? [] as $id) {
                 $line = $this->lines[$id];
-                $origin = $this->corrected($id);
-                if ($origin !== null && !$this->inPeriod($origin)) continue;
+                $year = $this->inPeriod($this->root($id)) ? 'current' : 'earlier';
                 if (self::cost($line)) {
-                    $net += $line['cost_cents'];
+                    $net[$year] += $line['cost_cents'];
                     if ($line['cost_cents'] > 0) $costs[] = $id;
                 } elseif (NativeCostCoverage::isCoverageAccount($line['account_code'])) {
-                    $direct -= $line['cost_cents'];
+                    $direct[$year] -= $line['cost_cents'];
                 }
             }
         }
-        return ['net_cents' => max(0, $net), 'direct_cents' => max(0, $direct), 'costs' => $costs];
+        return ['net_cents' => max(0, $net['current'] + max(0, $net['earlier'])),
+            'direct_cents' => max(0, $direct['current'] + max(0, $direct['earlier'])), 'costs' => $costs];
     }
 
     /**
-     * Opravy zaúčtované po konci období, které samy nejsou zrušené: řádky dobropisů a storna zápisů posuzovaného období.
-     * Náklad posuzovaného roku nemění.
+     * Opravy předaných nákladů zaúčtované po konci období, které stav nákladu proti konci období mění: storno řádku, nový
+     * dobropis jeho faktury a storno dobropisu, který v období platil. Náklad posuzovaného roku nemění.
      *
      * @return list<array{line_id:int,account_code:string,amount_cents:int}> částka se znaménkem nákladu
      */
     public function later(): array
     {
-        $out = [];
-        foreach ($this->costLines(array_keys($this->entries)) as $id) {
-            $line = $this->lines[$id];
-            $entry = $line['entry_id'];
-            if ($this->entries[$entry]['entry_date'] <= $this->period['ends_on'] || !$this->valid($id, '9999-12-31', true)) continue;
-            $origin = $this->corrected($id);
-            if ($origin === null ? !isset($this->noteOf[$entry]) || isset($this->mirrors[$entry]) : !$this->inPeriod($origin)) continue;
-            $out[$id] = ['line_id' => $id, 'account_code' => $line['account_code'], 'amount_cents' => $line['cost_cents']];
+        $out = $groups = [];
+        foreach ($this->requested as $id) {
+            if (!isset($this->lines[$id])) continue;
+            $out += $this->laterReversal($id);
+            $groups[$this->groupOf[$this->lines[$id]['entry_id']]] = true;
+        }
+        foreach (array_keys($groups) as $group) {
+            foreach ($this->costLines(array_filter($this->groups[$group], fn (int $entry): bool => isset($this->noteOf[$entry]))) as $id) {
+                if ($this->corrected($id) !== null) continue;
+                if ($this->entries[$this->lines[$id]['entry_id']]['entry_date'] <= $this->period['ends_on']) $out += $this->laterReversal($id);
+                elseif ($this->valid($id, self::FOREVER)) $out[$id] = true;
+            }
         }
         ksort($out);
-        return array_values($out);
+        return array_map(fn (int $id): array => ['line_id' => $id, 'account_code' => $this->lines[$id]['account_code'],
+            'amount_cents' => $this->lines[$id]['cost_cents']], array_keys($out));
+    }
+
+    /**
+     * Řádky storna, které řádek zrušilo nebo obnovilo až po konci období. Storno zápisu bez čísel dvojic má řádky za celý
+     * zápis, vyberou se z nich zrcadla tohoto řádku (účet a částka); neodpovídá-li žádný, všechny.
+     *
+     * @return array<int,true>
+     */
+    private function laterReversal(int $line): array
+    {
+        ['entry_id' => $entry, 'pair_no' => $pair, 'account_code' => $account, 'cost_cents' => $amount] = $this->lines[$line];
+        $now = count($this->chain($entry, $pair, $this->period['ends_on']));
+        $all = $this->chain($entry, $pair, self::FOREVER);
+        if ((count($all) - $now) % 2 === 0) return [];
+        [$reversal, $mirror] = $all[$now];
+        $lines = $this->costLines([$reversal], $mirror);
+        $sign = $now % 2 === 0 ? -1 : 1;
+        $exact = array_filter($lines, fn (int $id): bool => $this->lines[$id]['account_code'] === $account && $this->lines[$id]['cost_cents'] === $sign * $amount);
+        return array_fill_keys($exact === [] ? $lines : $exact, true);
     }
 
     /** Řádek nákladů, které čte J6 (5 bez 59). */
@@ -219,10 +264,22 @@ final class CostCorrections
         return $this->reverses[$entry] ?? $this->mirrors[$entry][$this->lines[$line]['pair_no'] ?? 0][0] ?? null;
     }
 
-    /** Řádek k datu platí: není zrušený, a bez `$corrections` ani sám není opravou. */
-    private function valid(int $line, string $until, bool $corrections = false): bool
+    /** Zápis na začátku řetězu oprav, ke kterému řádek patří (u řádku bez opravy jeho vlastní zápis). */
+    private function root(int $line): int
     {
-        return ($corrections || $this->corrected($line) === null)
+        ['entry_id' => $entry, 'pair_no' => $pair] = $this->lines[$line];
+        for ($depth = 0; $depth < self::MAX_DEPTH; ++$depth) {
+            if (isset($this->reverses[$entry])) $entry = $this->reverses[$entry];
+            elseif (isset($this->mirrors[$entry][$pair ?? 0])) [$entry, $pair] = $this->mirrors[$entry][$pair];
+            else return $entry;
+        }
+        self::reject();
+    }
+
+    /** Řádek k datu platí: není zrušený ani sám není opravou. */
+    private function valid(int $line, string $until): bool
+    {
+        return $this->corrected($line) === null
             && count($this->chain($this->lines[$line]['entry_id'], $this->lines[$line]['pair_no'], $until)) % 2 === 0;
     }
 
@@ -266,7 +323,7 @@ final class CostCorrections
                 }
                 foreach ($this->column("SELECT id FROM journal_entries FORCE INDEX (idx_je_supplier_reversed_by) WHERE supplier_id=? AND reversed_by IN ({$marks})", $chunk) as $id) $next[(int) $id] = true;
                 foreach (['entry_id' => 'PRIMARY', 'reversal_entry_id' => 'idx_jpr_reversal'] as $column => $index) {
-                    foreach ($this->rows("SELECT entry_id,pair_no,reversal_entry_id,reversal_pair_no FROM journal_pair_reversals FORCE INDEX ({$index})
+                    foreach ($this->links("SELECT entry_id,pair_no,reversal_entry_id,reversal_pair_no FROM journal_pair_reversals FORCE INDEX ({$index})
                         WHERE supplier_id=? AND {$column} IN ({$marks})", $chunk) as $row) {
                         $this->pairs[(int) $row['entry_id']][(int) $row['pair_no']] = [(int) $row['reversal_entry_id'], (int) $row['reversal_pair_no']];
                         $this->mirrors[(int) $row['reversal_entry_id']][(int) $row['reversal_pair_no']] = [(int) $row['entry_id'], (int) $row['pair_no']];
@@ -308,11 +365,16 @@ final class CostCorrections
             }
         }
         foreach (array_chunk(array_values(array_unique($this->roots)), self::BATCH) as $chunk) {
-            foreach ($this->rows("SELECT id,parent_purchase_invoice_id AS parent FROM purchase_invoices FORCE INDEX (idx_pi_parent)
-                WHERE supplier_id=? AND parent_purchase_invoice_id IN (" . self::marks($chunk) . ") AND document_kind='credit_note'", $chunk) as $row) {
-                $this->kinds[(int) $row['id']] = 'credit_note';
-                $this->roots[(int) $row['id']] = (int) $row['parent'];
-                $this->roots[(int) $row['parent']] ??= (int) $row['parent'];
+            $notes = $this->column("SELECT id FROM purchase_invoices FORCE INDEX (idx_pi_parent)
+                WHERE supplier_id=? AND parent_purchase_invoice_id IN (" . self::marks($chunk) . ") AND document_kind='credit_note'", $chunk);
+            foreach (array_chunk($notes, self::BATCH) as $ids) {
+                foreach ($this->rows('SELECT id,document_kind,parent_purchase_invoice_id AS parent FROM purchase_invoices FORCE INDEX (PRIMARY)
+                    WHERE supplier_id=? AND id IN (' . self::marks($ids) . ')', $ids) as $row) {
+                    if ($row['document_kind'] !== 'credit_note' || $row['parent'] === null) continue;
+                    $this->kinds[(int) $row['id']] = 'credit_note';
+                    $this->roots[(int) $row['id']] = (int) $row['parent'];
+                    $this->roots[(int) $row['parent']] ??= (int) $row['parent'];
+                }
             }
         }
         return $this->roots;
@@ -374,18 +436,30 @@ final class CostCorrections
         }
     }
 
-    /** @param list<int|string> $params @return list<array<string,mixed>> */
+    /** Řádky podle klíče, při potvrzení se zámkem. @param list<int|string> $params @return list<array<string,mixed>> */
     private function rows(string $sql, array $params): array
     {
-        $stmt = $this->db->pdo()->prepare($sql . ($this->lock ? ' FOR UPDATE' : ''));
+        return $this->links($sql . ($this->lock ? ' FOR UPDATE' : ''), $params);
+    }
+
+    /**
+     * Vyhledání vazeb bez zámku: podmínka na sloupec, který je většinou NULL (rodič faktury, storno zápisu), by zamkla i mezeru
+     * v indexu a zdržela vkládání dokladů jiných firem. Storno i dobropis zaúčtuje jen ten, kdo drží zámek období firmy;
+     * potvrzení ho bere jako první, takže čtení vidí jejich poslední stav.
+     *
+     * @param list<int|string> $params @return list<array<string,mixed>>
+     */
+    private function links(string $sql, array $params): array
+    {
+        $stmt = $this->db->pdo()->prepare($sql);
         $stmt->execute([$this->supplier, ...$params]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    /** @param list<int|string> $params @return list<int|string> */
+    /** @param list<int|string> $params @return list<int> */
     private function column(string $sql, array $params): array
     {
-        return array_map(static fn (array $row): int|string => reset($row), $this->rows($sql, $params));
+        return array_map(static fn (array $row): int => (int) reset($row), $this->links($sql, $params));
     }
 
     private static function marks(array $values): string

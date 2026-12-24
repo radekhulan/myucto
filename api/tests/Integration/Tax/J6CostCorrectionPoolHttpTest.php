@@ -104,7 +104,11 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
         $foreign = $this->post('518', '100.00');
 
-        $this->assertOutcome($error, $this->confirm(array_filter([$cost => $invoiceFunded, $foreign => $foreignFunded]), [[$cost, $credit, $foreign]]));
+        $outcome = $this->confirm(array_filter([$cost => $invoiceFunded, $foreign => $foreignFunded]), [[$cost, $credit, $foreign]]);
+        $this->assertOutcome($error, $outcome);
+        if ($error === null) return;
+        self::assertSame('line:' . $cost, $outcome[1]['error']['source_id']);
+        self::assertStringContainsString('Na fakturu nebo zápis tohoto nákladu', $outcome[1]['error']['message']);
     }
 
     public static function ceilings(): array
@@ -133,7 +137,13 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
         $other = $this->post('518', '50.00');
 
-        $this->assertOutcome(self::NOT_POOLED, $this->confirm([$cost => 7000], [[$other, $credit]]));
+        $outcome = $this->confirm([$cost => 7000], [[$other, $credit]]);
+        $this->assertOutcome(self::NOT_POOLED, $outcome);
+        // Hláška jmenuje náklad, chybějící řádek opravy s jejich doklady a nápravu.
+        $error = $outcome[1]['error'];
+        self::assertSame(['line:' . $cost, ['line:' . $credit]], [$error['source_id'], $error['missing_source_ids']]);
+        self::assertSame([$this->entryOf($cost), $this->entryOf($credit)], [$error['lines']['line:' . $cost]['entry_id'], $error['lines']['line:' . $credit]['entry_id']]);
+        self::assertStringContainsString('přidejte do něj všechny nákladové řádky dobropisu', $error['message']);
         $this->assertOutcome(self::NOT_POOLED, $this->confirm([$other => 1000], [[$cost], [$other, $credit]]));
     }
 
@@ -258,6 +268,8 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $first = $this->post('518', '100.00', '2025-06-01', $invoice);
         $storno = $this->reverse($first, '2025-09-01');
         $this->property('container')->get(JournalEntryRepository::class)->detachSource($this->entryOf($first), $this->supplier);
+        // Loňský dobropis opravil loňský zápis, do letošního fondu ho dát nejde.
+        $this->post('518', '-30.00', '2025-06-10', $this->purchase($invoice));
         $second = $this->post('518', '80.00', source: $invoice);
         $foreign = $this->post('518', '100.00');
 
@@ -281,6 +293,41 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $this->assertOutcome(null, $this->confirm([$second => 4000], [[$first, $storno]]));
     }
 
+    /** Přeúčtovaná dvojice: nová dvojice opravného zápisu patří do téhož stropu, zrušená dvojice ho nezvyšuje. */
+    public function testReplacementPairSharesCeiling(): void
+    {
+        [$first, $second] = $this->postLines([['518', '100.00'], ['518', '40.00']]);
+        $entry = $this->entryOf($first);
+        $this->pdo->exec("UPDATE journal_entry_lines SET pair_no=(line_no-(SELECT MIN(f.line_no) FROM journal_entry_lines f WHERE f.entry_id={$entry})) DIV 2+1 WHERE entry_id={$entry}");
+        $correction = $this->property('container')->get(PostingService::class)->reversePairs($this->supplier, $entry, [1],
+            ['entry_date' => '2025-09-01', 'posted_by' => $this->actor, 'user_id' => $this->actor], ['debit_account_code' => '518', 'credit_account_code' => '221']);
+        $lines = $this->pdo->query("SELECT l.id, l.side FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id=l.account_id
+            WHERE l.entry_id={$correction} AND a.account_code='518' ORDER BY l.side='credit' DESC, l.id")->fetchAll(PDO::FETCH_ASSOC);
+        self::assertSame(['credit', 'debit'], array_column($lines, 'side'));
+        [$mirror, $replacement] = array_map('intval', array_column($lines, 'id'));
+        $axis = $this->property('catalog')['tax_regime'];
+        $this->pdo->prepare('UPDATE journal_entry_line_dimensions SET dimension_value_id=? WHERE line_id=? AND dimension_type_id=?')->execute([$axis['values']['exempt'], $mirror, $axis['id']]);
+        $foreign = $this->post('518', '100.00');
+        $this->grant = $this->post('602', '500.00');
+
+        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$first => 1, $replacement => 10000, $second => 4000], [[$first, $mirror, $replacement, $second, $foreign]]));
+        $this->assertOutcome(null, $this->confirm([$replacement => 10000, $second => 4000], [[$first, $mirror, $replacement, $second, $foreign]]));
+    }
+
+    /** Upozornění patří financovanému nákladu: storno jiné dvojice téhož zápisu z dalšího roku náhled nehlásí. */
+    public function testLaterReversalOfOtherPairIsNotReported(): void
+    {
+        [$first, $second] = $this->postLines([['518', '100.00'], ['518', '40.00']]);
+        $entry = $this->entryOf($first);
+        $this->pdo->exec("UPDATE journal_entry_lines SET pair_no=(line_no-(SELECT MIN(f.line_no) FROM journal_entry_lines f WHERE f.entry_id={$entry})) DIV 2+1 WHERE entry_id={$entry}");
+        $this->property('container')->get(PostingService::class)->reversePairs($this->supplier, $entry, [1],
+            ['entry_date' => '2026-08-01', 'posted_by' => $this->actor, 'user_id' => $this->actor]);
+
+        self::assertSame([], $this->confirm([$second => 4000])[2]['warnings']);
+        $warnings = $this->confirm([$first => 1000])[2]['warnings'];
+        self::assertSame([['funding_later_correction', 1, -10000]], array_map(static fn (array $w): array => [$w['code'], $w['count'], $w['amount_cents']], $warnings));
+    }
+
     /** Dobropis bez nákladového řádku do fondu dát nejde, faktura proto zůstává zablokovaná. */
     public function testCreditNoteWithoutCostRowStaysBlocked(): void
     {
@@ -289,7 +336,116 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $cost = $this->post('518', '100.00', source: $invoice);
         $this->post('648', '30.00', source: $this->purchase($invoice));
 
-        $this->assertOutcome(self::NOT_POOLED, $this->confirm([$cost => 7000]));
+        $outcome = $this->confirm([$cost => 7000]);
+        $this->assertOutcome(self::NOT_POOLED, $outcome);
+        self::assertStringContainsString('není zaúčtovaný na nákladový účet', $outcome[1]['error']['message']);
+    }
+
+    /** Kladný řádek dobropisu bez vazby a dokladu jiného druhu: hláška řekne pravý důvod. */
+    public function testCostOfOtherDocumentStaysBlockedWithItsReason(): void
+    {
+        $unlinked = $this->post('518', '10.00', source: $this->purchase($this->purchase()));
+        $this->pdo->exec('UPDATE purchase_invoices p JOIN journal_entries e ON e.source_type=\'purchase_invoice\' AND e.source_id=p.id
+            SET p.parent_purchase_invoice_id=NULL WHERE e.id=' . $this->entryOf($unlinked));
+        $advance = $this->purchase();
+        $this->pdo->exec("UPDATE purchase_invoices SET document_kind='advance' WHERE id={$advance}");
+        $other = $this->post('518', '10.00', source: $advance);
+
+        foreach ([[$unlinked, 'bez vazby na fakturu'], [$other, 'jiného druhu dokladu']] as [$cost, $reason]) {
+            $outcome = $this->confirm([$cost => 1000]);
+            $this->assertOutcome(self::NOT_POOLED, $outcome);
+            self::assertStringContainsString($reason, $outcome[1]['error']['message']);
+            self::assertSame('line:' . $cost, $outcome[1]['error']['source_id']);
+        }
+    }
+
+    /** Dobropis zrušený ještě v témže období strop nesnižuje, i když se storno liší členěním a v J6 zůstává. */
+    public function testCreditNoteReversedInSamePeriodDoesNotCount(): void
+    {
+        $invoice = $this->purchase();
+        $cost = $this->post('518', '100.00', source: $invoice);
+        $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
+        $storno = $this->reverse($credit, '2025-09-01', 'exempt');
+        $foreign = $this->post('518', '50.00');
+
+        $this->assertOutcome(null, $this->confirm([$cost => 10000], [[$foreign, $credit, $storno]]));
+    }
+
+    /** Kladný řádek navázaného dobropisu jde financovat jen ve fondu s fakturou a do jejího stropu. */
+    public function testPositiveRowOfCreditNoteNeedsItsInvoice(): void
+    {
+        $invoice = $this->purchase();
+        $cost = $this->post('518', '100.00', source: $invoice);
+        [$credit, $fee] = $this->postLines([['518', '-30.00'], ['518', '1.00']], source: $this->purchase($invoice));
+        $foreign = $this->post('518', '100.00');
+
+        $this->assertOutcome(self::NOT_POOLED, $this->confirm([$fee => 100], [[$foreign, $credit, $fee]]));
+        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$cost => 7001, $fee => 100], [[$cost, $credit, $fee, $foreign]]));
+        $this->assertOutcome(null, $this->confirm([$cost => 7000, $fee => 100], [[$cost, $credit, $fee, $foreign]]));
+    }
+
+    /** Převzatá faktura s více zápisy zná své zápisy jen ze skupiny zaúčtování. */
+    public function testImportedInvoiceWithMoreEntriesSharesCeiling(): void
+    {
+        $invoice = $this->purchase();
+        $lines = [$this->post('518', '60.00'), $this->post('518', '40.00')];
+        foreach ($lines as $line) $this->pdo->prepare("INSERT INTO journal_document_postings(supplier_id,doc_type,doc_id,entry_id) VALUES(?,'purchase_invoice',?,?)")
+            ->execute([$this->supplier, $invoice, $this->entryOf($line)]);
+        $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
+        $foreign = $this->post('518', '100.00');
+
+        $this->assertOutcome(self::NOT_POOLED, $this->confirm([$lines[0] => 1000], [[$foreign, $credit]]));
+        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$lines[0] => 6000, $lines[1] => 1001], [[...$lines, $credit, $foreign]]));
+        $this->assertOutcome(null, $this->confirm([$lines[0] => 6000, $lines[1] => 1000], [[...$lines, $credit, $foreign]]));
+    }
+
+    /** Storno storna náklad obnoví: financovat jde jednou, ne na originálu i na druhém stornu. */
+    public function testReversedReversalRestoresCostOnce(): void
+    {
+        $this->grant = $this->post('602', '500.00');
+        $cost = $this->post('518', '100.00');
+        $storno = $this->reverse($cost, '2025-09-01', 'exempt');
+        $restored = $this->reverse($storno, '2025-09-02', 'subject');
+        $foreign = $this->post('518', '100.00');
+
+        $this->assertOutcome(self::NOT_POOLED, $this->confirm([$cost => 10000], [[$foreign, $storno]]));
+        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$cost => 10000, $restored => 1], [[$cost, $storno, $restored, $foreign]]));
+        $this->assertOutcome(null, $this->confirm([$cost => 10000, $foreign => 10000], [[$cost, $storno, $restored, $foreign]]));
+    }
+
+    /** Letošní storno a storno storna loňského zápisu se vyruší, letos není co financovat. */
+    public function testReversedReversalOfEarlierYearHasNothingToFund(): void
+    {
+        $this->property('container')->get(AccountingPeriodRepository::class)->create($this->supplier, 2025, '2024-07-01', '2025-06-30');
+        $storno = $this->reverse($this->post('518', '100.00', '2025-06-01'), '2025-09-01');
+        $restored = $this->reverse($storno, '2025-09-02', 'exempt');
+        $foreign = $this->post('518', '100.00');
+
+        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$restored => 10000], [[$foreign, $storno]]));
+    }
+
+    /** Po potvrzení fondu se stornovaným nákladem jde zbytek jeho čisté částky krýt i z jiného modulu. */
+    public function testOtherModulesReadPoolWithReversedCost(): void
+    {
+        $cost = $this->post('518', '100.00');
+        $storno = $this->reverse($cost, '2025-09-01', 'exempt');
+        $replacement = $this->post('518', '100.00');
+        $this->assertOutcome(null, $this->confirm([$replacement => 5000], [[$replacement, $cost, $storno]]));
+
+        self::assertSame(5000, (int) (new \MyInvoice\Service\Accounting\Funding\CostCoverage($this->property('db')))->capacity($this->supplier, $replacement)['available_cents']);
+    }
+
+    /** Zacyklená vazba storen skončí hláškou, ne nekonečným cyklem. */
+    public function testLoopedReversalsAreRejected(): void
+    {
+        $cost = $this->post('518', '100.00');
+        $storno = $this->reverse($cost, '2025-09-01');
+        $this->pdo->exec('UPDATE journal_entries SET reversed_by=' . $this->entryOf($cost) . ' WHERE id=' . $this->entryOf($storno));
+
+        $this->expectException(\MyInvoice\Service\Accounting\PostingException::class);
+        $this->expectExceptionMessage('zacyklený');
+        \MyInvoice\Service\Accounting\Funding\CostCorrections::forLines($this->property('db'), $this->supplier, [$cost],
+            ['id' => $this->period, 'ends_on' => '2026-06-30'], false)->of($cost);
     }
 
     /** Pojistky platí pro nové potvrzení: dřív potvrzené posouzení, které by dnes neprošlo, zůstává platné, čitelné a přiznání stejné. */
@@ -365,8 +521,16 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $revision]);
         self::assertSame(200, $status, json_encode($preview, JSON_UNESCAPED_UNICODE));
         $this->previewTokens[] = $preview['preview_token'];
-        return [...$this->http('POST', $path . '/confirm', ['expected_revision' => $revision, 'expected_assessment_id' => null,
+        return [...$this->http('POST', $path . '/confirm', ['expected_revision' => $revision, 'expected_assessment_id' => $this->current(),
             'reason' => 'Synthetic review', 'idempotency_key' => 'confirm-' . bin2hex(random_bytes(8))]), $preview];
+    }
+
+    /** Platné potvrzené posouzení období, které nové potvrzení nahradí. */
+    private function current(): ?int
+    {
+        $latest = $this->pdo->query("SELECT id, status FROM nonprofit_tax_assessments WHERE supplier_id={$this->supplier} AND period_id={$this->period}
+            ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+        return $latest && $latest['status'] === 'confirmed' ? (int) $latest['id'] : null;
     }
 
     private function base(): string

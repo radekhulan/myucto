@@ -33,6 +33,19 @@ final class NativeCostCoverage
     {
         return $this->periods($supplier,true,fn():array=>[self::direct($this->ledger($supplier,$line),$line,$reversed)])[0];
     }
+    /**
+     * Přímé krytí kladného člena potvrzeného fondu nákladů J6. Člen stornovaný zápisem, jehož řádek je v témže fondu, žádné
+     * nemá a čistou částku fondu nezvyšuje; jinak platí {@see financingCost()} beze změny.
+     * @param list<int> $members řádky fondu
+     */
+    public function pooledDirect(int $supplier,int $line,array $members):int
+    {
+        return $this->periods($supplier,true,function()use($supplier,$line,$members):array{
+            $reversal=$this->ledger($supplier,$line)['entry']['reversed_by'];
+            if($reversal!==null&&array_intersect(array_column($this->proof($supplier,(int)$reversal,true)['lines'],'id'),$members)!==[])return [0];
+            return [$this->financingCost($supplier,$line)['covered_cents']];
+        })[0];
+    }
     private static function direct(array $native,int $line,bool $reversed=false):int
     {
         $selected=null;$expenses=[];$direct=0;

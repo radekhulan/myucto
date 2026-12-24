@@ -145,10 +145,18 @@ final class J6FundingCapacity
                     $line=(int)$cost['line_id'];
                     $state=$corrections->of($line);
                     // Náklad jde financovat jen s celou opravou ve stejném fondu: čistá částka fondu pak opravu obsahuje.
-                    if($state['blocked']||array_diff_key(array_flip($state['required']),$pooled)!==[]||($state['original']!==null&&array_intersect_key(array_flip($state['original']),$pooled)===[]))
-                        throw new NonprofitTaxAssessmentException('nonprofit_tax_funding_native_credit_note','Náklad má dobropis nebo storno. Financovat ho jde, jen když jsou všechny nákladové řádky opravy ve stejném fondu nákladů jako opravený náklad.',409,null,$id);
-                    if($state['group']!==null)$groups[$state['group']]=true;
+                    if($state['blocked']!==null)throw new NonprofitTaxAssessmentException('nonprofit_tax_funding_native_credit_note',match($state['blocked']){
+                        CostCorrections::BLOCKED_UNLINKED=>'Náklad je na dobropisu bez vazby na fakturu. Stornujte jeho zaúčtování, doplňte původní fakturu a zaúčtujte ho znovu.',
+                        CostCorrections::BLOCKED_WITHOUT_COST=>'Faktura nákladu má dobropis, který není zaúčtovaný na nákladový účet, takže ho nejde dát do fondu nákladů. Financovat ji nejde, dokud dobropis nebude zaúčtovaný do nákladů.',
+                        default=>'Financovat jde jen náklad z přijaté faktury nebo účtenky. Tento náklad je zaúčtovaný z jiného druhu dokladu, nebo jeho doklad už neexistuje.',
+                    },409,null,$id);
+                    $missing=array_values(array_diff($state['required'],array_keys($pooled)));
+                    if($missing===[]&&$state['original']!==null&&array_intersect($state['original'],array_keys($pooled))===[])$missing=$state['original'];
+                    if($missing!==[]||$state['original']===[])throw new NonprofitTaxAssessmentException('nonprofit_tax_funding_native_credit_note','Náklad má dobropis nebo storno, které s ním není ve stejném fondu nákladů. Založte pro náklad fond nákladů a přidejte do něj všechny nákladové řádky dobropisu, storna i původní faktury.',409,null,$id,
+                        context:['missing_source_ids'=>array_map(static fn(int $line):string=>'line:'.$line,array_slice($missing,0,J6InterestMismatch::MAX_ROWS))]);
                     $use[$line]=bcadd($byCost[$id]??'0',$coverage->claimed($supplier,$line,['j6_period_id'=>$period]),0);
+                    // Chybu stropu nese financovaný řádek faktury.
+                    if($state['group']!==null&&(!isset($groups[$state['group']])||isset($byCost[$id])))$groups[$state['group']]=$id;
                     $rowUse=bcadd($use[$line],(string)$native->periodCovered($supplier,$line,$state['reversed']),0);
                     if(bccomp($rowUse,(string)$cost['amount_cents'],0)>0)$this->overcovered();
                     $total=bcadd($total,$rowUse,0);
@@ -156,11 +164,11 @@ final class J6FundingCapacity
                 if(bccomp($total,(string)max(0,$net),0)>0)$this->overcovered();
             }
             // Cizí náklad ve fondu nezvyšuje, kolik jde čerpat na opravenou fakturu: strop platí na všechny její řádky ze všech fondů a modulů.
-            foreach(array_keys($groups) as $group){
+            foreach($groups as $group=>$id){
                 $limit=$corrections->group($group);
                 $total=(string)$limit['direct_cents'];
                 foreach($limit['costs'] as $line)$total=bcadd($total,$use[$line]??=$coverage->claimed($supplier,$line,['j6_period_id'=>$period]),0);
-                if(bccomp($total,(string)$limit['net_cents'],0)>0)$this->overcovered();
+                if(bccomp($total,(string)$limit['net_cents'],0)>0)throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Na fakturu nebo zápis tohoto nákladu je čerpáno víc, než z nich po dobropisech a stornech zbývá. Do čerpání se počítají všechny jejich nákladové řádky, všechny fondy nákladů i krytí z jiných modulů. Snižte čerpání.',422,null,$id);
             }
         }catch(PostingException $e){throw new NonprofitTaxAssessmentException($e->errorCode,$e->getMessage(),$e->httpStatus);}
     }

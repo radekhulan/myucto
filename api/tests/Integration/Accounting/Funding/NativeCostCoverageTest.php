@@ -104,6 +104,15 @@ final class NativeCostCoverageTest extends TestCase
         try{$tax->confirm($this->supplier,$this->period,$a,$snapshot['input_hash'],'Synthetic unpooled corrected purchase','unpooled-credit',$this->actor);self::fail('Unpooled credit note must block funding.');}
         catch(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException $e){self::assertSame('nonprofit_tax_funding_native_credit_note',$e->errorCode);self::assertSame('line:'.$cost,$e->sourceId);}
     }
+    /** Náhled původní cesty posouzení ohlásí storno financovaného nákladu z dalšího roku stejně jako stránkovaný koncept. */
+    public function testLegacyPreviewWarnsAboutLaterReversalOfFundedCost():void
+    {
+        $gift=$this->ordinary('682','1000.00');$cost=$this->ordinary('518','800.00');[$tax,,$a]=$this->assessment($gift,$cost,40000);
+        self::assertSame([],$tax->preview($this->supplier,$this->period,$a)['warnings']);
+        Bootstrap::buildContainer()->get(AccountingPeriodRepository::class)->create($this->supplier,2027,'2027-01-01','2027-12-31');$entry=(int)$this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id='.$cost)->fetchColumn();
+        $this->posting->reverse($this->supplier,$entry,['entry_date'=>'2027-02-01','posted_by'=>$this->actor,'user_id'=>$this->actor]);
+        $warnings=$tax->preview($this->supplier,$this->period,$a)['warnings'];self::assertSame([['funding_later_correction','518',1,-80000]],array_map(static fn(array $w):array=>[$w['code'],$w['account_code'],$w['count'],$w['amount_cents']],$warnings));
+    }
     /** O období opravy rozhoduje jen J6: ostatním modulům se dobropis stornovaný v dalším roce chová jako dosud (nepočítá se). */
     public function testCreditNoteReversedNextYearStaysInvisibleToOtherModules():void
     {
