@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
+
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true }) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { stock_enabled: true } }) }))
 import StockDescriptionField from '../StockDescriptionField.vue'
 
 // Nabídka skladových karet v popisu řádku: stav skladu u každé karty (nula = varování)
@@ -34,6 +37,19 @@ function optionButtons(): HTMLElement[] {
 }
 
 describe('StockDescriptionField', () => {
+  it('kód připojené karty vede na kartu v nové záložce a rozepsaný řádek nechá být', async () => {
+    wrapper = mount(StockDescriptionField, {
+      props: { description: 'Šroub', stockItemId: 1, stockEnabled: true, selectedOption: { value: 1, label: 'A-1 - Šroub' } },
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+    })
+    const link = wrapper.get('a')
+    expect(link.attributes()).toMatchObject({ href: '/stock/items/1', target: '_blank' })
+    expect(link.text()).toContain('A-1')
+    await link.trigger('click')
+    expect(wrapper.emitted('open-item')).toHaveLength(1)
+    expect(wrapper.emitted('select')).toBeUndefined()
+  })
+
   it('ukáže u karty stav skladu a nulový stav zvýrazní jako varování', async () => {
     await openMenu()
     const [first, second, third] = optionButtons()

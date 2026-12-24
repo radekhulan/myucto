@@ -18889,6 +18889,7 @@
       "empty": "Zatím žádná skladová karta.",
       "field_sku": "SKU",
       "field_sku_hint": "Nechte prázdné pro automatické vygenerování z názvu.",
+      "open_card": "Otevřít kartu",
       "field_type_service_hint": "Služba nevede zásobu: faktura z ní nic nevydá a na objednávce zůstane řádkem bez karty.",
       "field_name": "Název",
       "field_type": "Typ",
@@ -19400,6 +19401,7 @@
     "availability": {
       "in_stock": "skladem {qty} {unit}",
       "not_tracked": "bez skladové karty",
+      "not_stocked": "neskladová karta",
       "insufficient": "nedostatek zásob"
     },
     "insufficient": {
@@ -21252,6 +21254,7 @@
       "field_weight_g": "Hmotnost (g)",
       "field_pricing_base": "Cenová báze",
       "field_is_stocked": "Skladová položka",
+      "not_stocked_hint": "Práci, dopravu a poplatky veďte jako typ Služba. Jiný typ se z faktury vydává ze skladu i bez skladové evidence a vystavení skončí nedostatkem zásob.",
       "field_export": "Exportovat do e-shopu",
       "pricing_weighted_avg": "Vážený průměr",
       "pricing_last_purchase": "Poslední nákup",

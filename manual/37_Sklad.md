@@ -1400,7 +1400,7 @@ Pole editoru nové karty:
   v rámci firmy jedinečné, jinak se uložení odmítne („Skladová karta s tímto SKU
   už existuje“). Totéž hlídá i databáze, takže ke kolizi nedojde ani při souběžném
   zakládání.
-- **Služba** je karta bez zásoby: vyberete ji na faktuře, má ceny, jednotky a výnosový
+- **Služba** je karta bez zásoby, vhodná pro práci, dopravu a poplatky: vyberete ji na faktuře, má ceny, jednotky a výnosový
   účet a vidíte ji v přehledu prodejů. Faktura z ní nic nevydá, příjemka ani inventura
   ji neberou a na objednávce zůstane řádkem bez karty. Kartu se skladovými pohyby na
   službu změnit nejde.
@@ -1512,8 +1512,12 @@ parametrů karty (jen s právem k e-shopu, kde se parametry spravují) a panel
 
 Na detail karty se dostanete i z dokladů. V detailu vydané i přijaté faktury (včetně zálohy,
 dobropisu a zjednodušeného dokladu), prodejní objednávky, objednávky dodavateli a cenové
-nabídky klikněte u řádku na název zboží. V rozepsané objednávce a nabídce zůstává místo
-odkazu výběr karty. Odkaz vidí jen uživatel s právem číst sklad.
+nabídky klikněte u řádku na název zboží. V rozepsaném dokladu se karta otevírá v nové záložce,
+takže o neuložené řádky nepřijdete: na faktuře a nabídce klikněte na kód ve štítku
+karty, na objednávce, příjemce a výdejce na **Otevřít kartu**. Po návratu do rozepsané
+vydané faktury se načtou změny karty a cena, kterou jste ručně nepřepsali. Ceny
+dokladu, který už byl uložený, se samy nemění, pro novou cenu vyberte kartu znovu.
+Odkaz vidí jen uživatel s právem číst sklad.
 
 Úplně dole je záložka **Pohyby**, tedy
 kompletní **skladová kniha** karty (datum, doklad s prokliknutím, sklad, množství

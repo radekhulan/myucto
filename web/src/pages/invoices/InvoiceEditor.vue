@@ -105,6 +105,7 @@ import { durationTotal, isPreciseUnitPrice, isTimeItem, itemAmount, itemQuantity
 import ConvertToTextItem from '@/components/invoice/ConvertToTextItem.vue'
 import { amountItems, blankTextItem, canConvertToTextItem, isTextItem, textItemPayload } from '@/utils/invoiceTextRow'
 import { groupInvoiceStockAvailability, invoiceStockAvailabilityKey, stockSearchBadge } from './invoiceStockAvailability'
+import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import { unchangedRows, useUnitDecimals } from '@/composables/useUnitDecimals'
 import { useUnitLabels } from '@/composables/useUnitLabels'
 import { SIMPLIFIED_LIMIT_WITH_VAT, simplifiedOnlyClientProblem } from '@/utils/simplifiedOnlyClient'
@@ -1045,12 +1046,29 @@ function rowAvailabilityInsufficient(item: InvoiceItem): boolean {
   return Number(avail) < availabilityQuantity(item.quantity, item.unit, pack?.base_unit ?? item.unit, pack?.units)
 }
 
+/** Neskladová karta (sada, zboží bez evidence) stav nemá, prázdné „skladem" by mátlo. */
+function rowAvailabilityText(item: InvoiceItem): string | null {
+  if (!item.stock_item_id || rowIsService(item)) return null
+  if (stockItemsCache.get(item.stock_item_id)?.is_stocked === false) return t('stock.availability.not_stocked')
+  return t('stock.availability.in_stock', { qty: rowAvailability(item), unit: rowAvailabilityUnit(item) })
+}
+
+// Karty otevřené z řádku v nové záložce. Po návratu se načtou znovu a automatická cena se
+// podle nich přepočte. Ruční cena, popis i ceny načteného dokladu zůstávají.
+const openedStockItems = new Set<number>()
+useReturnRefresh(async () => {
+  const opened = (item: InvoiceItem) => item.stock_item_id != null && openedStockItems.has(item.stock_item_id)
+  if (!form.value.items.some(opened)) return
+  await hydrateStockSelections(opened)
+  repriceAutomaticRows(form.value.items.filter(opened))
+})
+
 /** Edit mode: dotáhne label (SKU — název) pro řádky, které už mají stock_item_id (B10: i deaktivovanou kartu). */
-async function hydrateStockSelections() {
+async function hydrateStockSelections(only: (item: InvoiceItem) => boolean = () => true) {
   if (!stockEnabled.value) return
   const rows = form.value.items
     .map((it, i) => ({ it, i }))
-    .filter(({ it }) => it.stock_item_id != null)
+    .filter(({ it }) => it.stock_item_id != null && only(it))
   await Promise.all(rows.map(async ({ it }) => {
     if (it.warehouse_id == null) it.warehouse_id = defaultWarehouseId.value
     try {
@@ -1065,6 +1083,7 @@ async function hydrateStockSelections() {
         promo_label: si.promo_label, promo_qty_available: si.promo_qty_available,
         units: pack?.units, default_sale_unit: pack?.default_sale_unit ?? si.default_sale_unit ?? null,
         has_customer_prices: si.has_customer_prices, tracking_mode: si.tracking_mode, item_type: si.item_type,
+        is_stocked: si.is_stocked,
       })
       rememberTrackingMode(si.id, si.tracking_mode)
       rememberSelection(it)
@@ -1781,17 +1800,18 @@ watch(
     form.value.currency === 'CZK' ? null : form.value.exchange_rate,
     form.value.currency === 'CZK' ? null : (form.value.invoice_type === 'proforma' ? form.value.issue_date : form.value.tax_date || form.value.issue_date),
   ] as const,
-  () => {
-    const plan = planContextRepricing(form.value.items, row => stockQuoteStates.get(row), {
-      stockEnabled: stockEnabled.value,
-      loaded: loaded.value,
-      clientHasLevel: pricingHasLevel.value,
-    }, row => row.stock_item_id != null && stockFeaturesById[row.stock_item_id] === true)
-    if (form.value.currency !== 'CZK') plan.quote.push(...plan.legacy)
-    else for (const row of plan.legacy) restoreLegacyStockPrice(row)
-    if (plan.quote.length > 0) void quoteStockRows(plan.quote, 'context')
-  },
+  () => repriceAutomaticRows(form.value.items),
 )
+function repriceAutomaticRows(rows: InvoiceItem[]): void {
+  const plan = planContextRepricing(rows, row => stockQuoteStates.get(row), {
+    stockEnabled: stockEnabled.value,
+    loaded: loaded.value,
+    clientHasLevel: pricingHasLevel.value,
+  }, row => row.stock_item_id != null && stockFeaturesById[row.stock_item_id] === true)
+  if (form.value.currency !== 'CZK') plan.quote.push(...plan.legacy)
+  else for (const row of plan.legacy) restoreLegacyStockPrice(row)
+  if (plan.quote.length > 0) void quoteStockRows(plan.quote, 'context')
+}
 
 // Ceny skladových řádků načtené s dokladem, ať dotaz na přecenění pozná jejich ruční přepis.
 const loadedStockPrices = new WeakMap<InvoiceItem, number>()
@@ -4297,7 +4317,7 @@ const tipDismissed = ref(false)
                   :options="stockRowOptions[i] ?? []"
                   :loading="stockRowLoading[i]"
                   :selected-option="stockSelectedFor(item)"
-                  :availability-text="item.stock_item_id && !rowIsService(item) ? t('stock.availability.in_stock', { qty: rowAvailability(item), unit: rowAvailabilityUnit(item) }) : null"
+                  :availability-text="rowAvailabilityText(item)"
                   :availability-insufficient="rowAvailabilityInsufficient(item)"
                   :placeholder="t('invoice.items_table.description')"
                   multiline
@@ -4313,6 +4333,7 @@ const tipDismissed = ref(false)
                   @search="(q: string) => onStockSearch(i, q)"
                   @suggest="(q: string) => descriptionSuggest.suggest(i, q)"
                   @select="(v: number | null) => onStockSelect(i, v)"
+                  @open-item="openedStockItems.add(item.stock_item_id!)"
                 />
                 <ItemDimensionsToggle v-if="docDims.enabled.value" class="mt-1"
                   :open="docDims.isItemOpen(item)" :filled="docDims.itemHasDims(item)" :disabled="!docDims.canEdit.value"
@@ -4624,7 +4645,7 @@ const tipDismissed = ref(false)
                 :options="stockRowOptions[i] ?? []"
                 :loading="stockRowLoading[i]"
                 :selected-option="stockSelectedFor(item)"
-                :availability-text="item.stock_item_id && !rowIsService(item) ? t('stock.availability.in_stock', { qty: rowAvailability(item), unit: rowAvailabilityUnit(item) }) : null"
+                :availability-text="rowAvailabilityText(item)"
                 :availability-insufficient="rowAvailabilityInsufficient(item)"
                 :placeholder="t('invoice.items_table.description')"
                 multiline
@@ -4640,6 +4661,7 @@ const tipDismissed = ref(false)
                 @search="(q: string) => onStockSearch(i, q)"
                 @suggest="(q: string) => descriptionSuggest.suggest(i, q)"
                 @select="(v: number | null) => onStockSelect(i, v)"
+                @open-item="openedStockItems.add(item.stock_item_id!)"
               />
               <div v-if="isFeeRow(item)" data-test="recycling-fee-row" class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
                 <span class="px-1.5 py-0.5 rounded-full border border-success-500/40 bg-success-50 text-success-700 whitespace-nowrap">{{ t('invoice.recycling_fee.badge') }}</span>

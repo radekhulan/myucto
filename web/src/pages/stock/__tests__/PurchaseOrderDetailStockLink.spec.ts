@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 
 const line = {
@@ -32,10 +32,21 @@ vi.mock('vue-i18n', async importOriginal => ({
 import StockItemLink from '@/components/stock/StockItemLink.vue'
 import PurchaseOrderDetail from '../PurchaseOrderDetail.vue'
 
+afterEach(() => { order.state = 'sent' })
+
 it('odeslaná objednávka dodavateli vede z řádku na skladovou kartu', async () => {
   const wrapper = shallowMount(PurchaseOrderDetail, { global: { renderStubDefaultSlot: true } })
   await flushPromises()
   const links = wrapper.findAllComponents(StockItemLink)
   expect(links.map(link => [link.props('itemId'), link.text()])).toEqual([[7, 'HR-1 - Hrnek']])
+  wrapper.unmount()
+})
+
+it('rozepsaná objednávka otevře kartu v nové záložce, ať se neztratí řádky', async () => {
+  order.state = 'draft'
+  const wrapper = shallowMount(PurchaseOrderDetail, { global: { renderStubDefaultSlot: true } })
+  await flushPromises()
+  const links = wrapper.findAllComponents(StockItemLink)
+  expect(links.map(link => [link.props('itemId'), link.props('newTab')])).toEqual([[7, true]])
   wrapper.unmount()
 })

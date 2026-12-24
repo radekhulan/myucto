@@ -7,8 +7,8 @@ vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier
 
 import StockItemLink from '../StockItemLink.vue'
 
-const open = (itemId: number | null | undefined) => mount(StockItemLink, {
-  props: { itemId },
+const open = (itemId: number | null | undefined, props = {}) => mount(StockItemLink, {
+  props: { itemId, ...props },
   slots: { default: 'Hrnek' },
   global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
 })
@@ -31,5 +31,18 @@ describe('StockItemLink', () => {
     const wrapper = open(itemId)
     expect(wrapper.find('a').exists()).toBe(false)
     expect(wrapper.text()).toBe('Hrnek')
+  })
+
+  it('z rozepsaného dokladu otevře kartu v nové záložce a ohlásí to editoru', async () => {
+    const wrapper = open(7, { newTab: true })
+    expect(wrapper.get('a').attributes('target')).toBe('_blank')
+    await wrapper.get('a').trigger('click')
+    await wrapper.get('a').trigger('auxclick')
+    expect(wrapper.emitted('open')).toHaveLength(2)
+    expect(open(7).get('a').attributes('target')).toBeUndefined()
+  })
+
+  it('samostatný odkaz bez karty nenechá po sobě text', () => {
+    expect(open(null, { linkOnly: true }).text()).toBe('')
   })
 })

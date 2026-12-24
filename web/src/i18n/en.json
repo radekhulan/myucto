@@ -18889,6 +18889,7 @@
       "empty": "No stock item yet.",
       "field_sku": "SKU",
       "field_sku_hint": "Leave empty to auto-generate from the name.",
+      "open_card": "Open card",
       "field_type_service_hint": "A service keeps no stock: an invoice issues nothing from it and on a purchase order it stays a line without a card.",
       "field_name": "Name",
       "field_type": "Type",
@@ -19400,6 +19401,7 @@
     "availability": {
       "in_stock": "in stock {qty} {unit}",
       "not_tracked": "no stock item linked",
+      "not_stocked": "non-stock card",
       "insufficient": "insufficient stock"
     },
     "insufficient": {
@@ -21252,6 +21254,7 @@
       "field_weight_g": "Weight (g)",
       "field_pricing_base": "Pricing base",
       "field_is_stocked": "Stocked item",
+      "not_stocked_hint": "Keep labour, shipping and fees as the Service type. Any other type is issued from stock by an invoice even without stock tracking, and issuing ends with insufficient stock.",
       "field_export": "Export to e-shop",
       "pricing_weighted_avg": "Weighted average",
       "pricing_last_purchase": "Last purchase",
