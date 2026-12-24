@@ -601,7 +601,7 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $cost = $this->post('518', '100.00', source: $invoice);
         $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
         [$first, $second] = $this->allocate($allocateNote ? $credit : $cost, '2025-09-01');
-        $this->cancelNextYear($first);
+        $this->cancelLater($first, '2025-10-01', '2026-08-01', $this->next);
         $foreign = $this->post('518', '100.00');
         $pool = [$allocateNote ? [$cost, $first, $second, $foreign] : [$first, $second, $credit, $foreign]];
         $funding = static fn (int $cents): array => $allocateNote ? [$cost => $cents] : [$first => 6000, $second => $cents - 6000];
@@ -623,11 +623,91 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $cost = $this->post('518', '100.00', '2025-06-01');
         $this->adopt($invoice, $cost);
         [$main, $economic] = $this->allocate($cost, '2025-09-01');
-        $compensation = (int) $this->pdo->query("SELECT id FROM journal_entry_lines WHERE entry_id={$this->entryOf($main)} AND id NOT IN ({$main},{$economic})")->fetchColumn();
+        $compensation = $this->compensation($main);
         $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
         $foreign = $this->post('518', '200.00');
 
-        $this->assertCeiling($this->confirm([$main => 6000], [[$main, $economic, $compensation, $credit, $foreign]]));
+        $pool = [[$main, $economic, $compensation, $credit, $foreign]];
+
+        $this->assertCeiling($this->confirm([$main => 1], $pool));
+        $this->assertOutcome(null, $this->confirm([$foreign => 5000], $pool));
+    }
+
+    /** Rok zrušení alokace: loňské čerpání na její cíle se do stropu faktury počítá dál (140 − 30 = 110, loni 90, letos 20). */
+    public function testEarlierFundingOfCancelledAllocationLowersCeiling(): void
+    {
+        $invoice = $this->purchase();
+        $note = $this->purchase($invoice);
+        [$current, $grant] = [$this->period, $this->grant];
+        [$this->period, $this->grant] = [$this->previousPeriod(), $this->post('602', '500.00', '2025-05-01')];
+        $cost = $this->post('518', '100.00', '2025-05-01');
+        $small = $this->post('518', '40.00', '2025-05-01');
+        $credit = $this->post('518', '-30.00', '2025-05-01');
+        $this->adopt($invoice, $cost, $small);
+        $this->adopt($note, $credit);
+        $loose = $this->post('518', '100.00', '2025-05-01');
+        [$main, $economic] = $this->allocate($cost, '2025-05-01');
+        $this->cancelLater($main, '2025-05-02', '2025-08-01', $current);
+        $this->assertOutcome(null, $this->confirm([$main => 6000, $economic => 3000], [[$main, $economic, $small, $credit, $loose]]));
+        [$this->period, $this->grant] = [$current, $grant];
+        $storno = $this->reverse($small, '2025-09-01');
+        $replacement = $this->post('518', '40.00');
+        $this->adopt($invoice, $replacement);
+        $foreign = $this->post('518', '100.00');
+        $pool = [[$replacement, $storno, ...$this->cancellationLines($main), $foreign]];
+
+        $this->assertCeiling($this->confirm([$replacement => 2001], $pool));
+        $this->assertOutcome(null, $this->confirm([$replacement => 2000], $pool));
+    }
+
+    /** Přeřazení nákladu do jiného roku (alokace nebo její zrušení) nezvýší, kolik jde z faktury čerpat, v žádném pořadí let. */
+    #[DataProvider('movedCosts')]
+    public function testCostMovedToNextYearIsNotFundedTwice(bool $cancelled, bool $laterFirst): void
+    {
+        $invoice = $this->purchase();
+        [$current, $grant] = [$this->period, $this->grant];
+        $previous = $this->previousPeriod();
+        $previousGrant = $this->post('602', '500.00', '2025-05-01');
+        $cost = $this->post('518', '100.00', '2025-05-01');
+        $this->adopt($invoice, $cost);
+        [$main, $economic] = $this->allocate($cost, $cancelled ? '2025-05-01' : '2025-08-01');
+        if ($cancelled) $this->cancelLater($main, '2025-05-02', '2025-08-01', $current);
+        $foreign = $this->post('518', '100.00');
+        $moved = $cancelled ? $this->cancellationLines($main) : [$main, $economic, $this->compensation($main)];
+        $earlier = function () use ($previous, $previousGrant, $cancelled, $main, $economic, $cost): array {
+            [$this->period, $this->grant] = [$previous, $previousGrant];
+            return $this->confirm($cancelled ? [$main => 6000, $economic => 4000] : [$cost => 10000]);
+        };
+        $later = function (array $funding) use ($current, $grant, $moved, $foreign): array {
+            [$this->period, $this->grant] = [$current, $grant];
+            return $this->confirm($funding, [[...$moved, $foreign]]);
+        };
+
+        if (!$laterFirst) $this->assertOutcome(null, $earlier());
+        $this->assertCeiling($later([$moved[0] => 1]));
+        $this->assertOutcome(null, $later([$foreign => 10000]));
+        if ($laterFirst) $this->assertOutcome(null, $earlier());
+    }
+
+    public static function movedCosts(): array
+    {
+        return ['alokace až v dalším roce' => [false, false], 'alokace až v dalším roce, opačné pořadí' => [false, true],
+            'zrušení v dalším roce' => [true, false], 'zrušení v dalším roce, opačné pořadí' => [true, true]];
+    }
+
+    /** Faktura rozdělená jen zčásti: rozdělením dobropisu by nešel financovat její nerozdělený řádek, hláška ho proto neradí. */
+    public function testPartlyAllocatedInvoiceIsNotAdvisedToSplitCreditNote(): void
+    {
+        $second = $this->activityKind('ACT2');
+        $invoice = $this->purchase();
+        [$cost, $shared] = $this->postLines([['518', '100.00'], ['518', '50.00']], source: $invoice);
+        $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
+        [$main, $economic] = $this->allocate($shared, '2025-09-01', $second);
+
+        $outcome = $this->confirm([$economic => 1000], [[$cost, $main, $credit]], [$second]);
+        $this->assertOutcome(self::NOT_POOLED, $outcome);
+        self::assertStringContainsString('Aplikace zatím takový náklad financovat neumí', $outcome[1]['error']['message']);
+        $this->assertOutcome(null, $this->confirm([$cost => 7000], [[$cost, $main, $credit]], [$second]));
     }
 
     /** Jedna alokace dvou faktur: dobropis patří jen k cílům své faktury a snižuje jen její strop. */
@@ -989,12 +1069,25 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
     }
 
     /** Starší data: alokace cílového řádku zrušená až v dalším roce. Nové takové zrušení modul odmítne, přesune se proto hotové. */
-    private function cancelNextYear(int $target): void
+    private function cancelLater(int $target, string $within, string $date, int $period): void
     {
         $batch = (int) $this->pdo->query("SELECT id FROM joint_allocation_batches WHERE journal_entry_id={$this->entryOf($target)}")->fetchColumn();
-        $this->allocations()->cancel($this->supplier, ['batch_id' => $batch, 'target_date' => '2025-10-01', 'reason' => 'Synthetic cancellation', 'idempotency_key' => 'cancel-' . $batch]);
-        $this->pdo->exec("UPDATE journal_entries e JOIN joint_allocation_cancellations c ON c.reversal_entry_id=e.id SET e.entry_date='2026-08-01', e.period_id={$this->next} WHERE c.batch_id={$batch}");
-        $this->pdo->exec("UPDATE joint_allocation_cancellations SET target_date='2026-08-01' WHERE batch_id={$batch}");
+        $this->allocations()->cancel($this->supplier, ['batch_id' => $batch, 'target_date' => $within, 'reason' => 'Synthetic cancellation', 'idempotency_key' => 'cancel-' . $batch]);
+        $this->pdo->exec("UPDATE journal_entries e JOIN joint_allocation_cancellations c ON c.reversal_entry_id=e.id SET e.entry_date='{$date}', e.period_id={$period} WHERE c.batch_id={$batch}");
+        $this->pdo->exec("UPDATE joint_allocation_cancellations SET target_date='{$date}' WHERE batch_id={$batch}");
+    }
+
+    /** Řádky zrušení alokace, první je kladné zrušení kompenzace. @return list<int> */
+    private function cancellationLines(int $target): array
+    {
+        return array_map(intval(...), $this->pdo->query("SELECT l.id FROM journal_entry_lines l JOIN joint_allocation_cancellations c ON c.reversal_entry_id=l.entry_id
+            JOIN joint_allocation_batches b ON b.id=c.batch_id WHERE b.journal_entry_id={$this->entryOf($target)} ORDER BY l.line_no")->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /** Řádek, kterým alokace odebrala částku zdroji. */
+    private function compensation(int $target): int
+    {
+        return (int) $this->pdo->query("SELECT id FROM journal_entry_lines WHERE entry_id={$this->entryOf($target)} ORDER BY line_no LIMIT 1")->fetchColumn();
     }
 
     /** Nákladový řádek opravného zápisu, s `$regime` přeřazený do jiného daňového režimu. */

@@ -65,10 +65,12 @@ final class CostCorrections
     private array $linesOf = [];
     /** @var list<int> */
     private array $requested = [];
-    /** @var array<int,int> kompenzace nebo cíl společné alokace platné ke konci období (a jejich pozdější zrušení) => zdrojový řádek */
+    /** @var array<int,int> kompenzace nebo cíl společné alokace (a jejich zrušení v jiném období) => zdrojový řádek */
     private array $sourceOf = [];
-    /** @var array<int,list<int>> zdrojový řádek => jeho kompenzace, cíle a jejich pozdější zrušení */
+    /** @var array<int,list<int>> zdrojový řádek => jeho kompenzace, cíle a jejich zrušení v jiném období */
     private array $derived = [];
+    /** @var array<int,int> cíl => řádek, který ho v jiném období zrušil */
+    private array $cancelled = [];
     /** @var array<int,true> dávky společné alokace, které už jsou načtené */
     private array $projected = [];
     /** @var array<int,array<int,string>> zdrojový řádek => cílový řádek => buňka klíče (činnost, druh, daňový režim) */
@@ -100,7 +102,7 @@ final class CostCorrections
      * - `required`: řádky oprav, které musí být ve stejném fondu,
      * - `original`: u řádku dobropisu nákladové řádky faktury, z nichž aspoň jeden musí být ve stejném fondu, jinak null,
      * - `restored`: řádek je storno storna, které obnovilo letošní náklad (přímé krytí už nese obnovený náklad),
-     * - `corrected`: do konce období je ve skupině nákladu oprava, platí tedy stropy {@see limits()},
+     * - `corrected`: do konce období je ve skupině nákladu oprava nebo alokace přes hranici období, platí tedy stropy {@see limits()},
      * - `group`: skupina nákladu, null = řádek není zaúčtovaný.
      *
      * @return array{blocked:?string,reversed:bool,required:list<int>,original:?list<int>,restored:bool,corrected:bool,group:?string}
@@ -118,7 +120,7 @@ final class CostCorrections
         $chain = $this->chain($entry['id'], $line['pair_no'], $until);
         $required = [];
         foreach ($chain as [$step, $pair]) foreach ($this->costLines([$step], $pair) as $id) if ($this->lines[$id]['cost_cents'] < 0) $required[] = $id;
-        $corrected = false;
+        $corrected = $this->movedBetweenPeriods($group);
         $original = $posted = $costed = [];
         foreach ($this->groups[$group] as $id) {
             if ($this->entries[$id]['entry_date'] > $until) continue;
@@ -358,10 +360,34 @@ final class CostCorrections
         return $out;
     }
 
-    /** Řádek je cíl společné alokace, tedy část rozděleného nákladu. */
-    public function allocated(int $line): bool
+    /** Řádek je cíl společné alokace a rozdělené jsou všechny náklady jeho faktury; dobropis pak jde rozdělit stejně. */
+    public function fullyAllocated(int $line): bool
     {
-        return isset($this->targets[$this->sourceOf[$line] ?? 0][$line]);
+        $source = $this->sourceOf[$line] ?? 0;
+        if (!isset($this->targets[$source][$line])) return false;
+        $entries = array_filter($this->groups[$this->groupOf[$this->lines[$source]['entry_id']]], fn (int $entry): bool => !isset($this->noteOf[$entry]));
+        foreach ($this->costLines($entries) as $id) if ($this->valid($id, $this->period['ends_on']) && $this->allocatedLines($id, $this->period['ends_on']) === []) return false;
+        return true;
+    }
+
+    /**
+     * Alokace nebo její zrušení náklad skupiny přeřadily do jiného období, než ve kterém je zdroj. Stropy pak platí i bez dobropisu
+     * a storna, jinak by výsledek závisel na tom, v jakém pořadí se roky potvrdí ({@see laterLimits()}).
+     */
+    private function movedBetweenPeriods(string $group): bool
+    {
+        foreach ($this->groups[$group] as $entry) foreach ($this->linesOf[$entry] ?? [] as $source) foreach ($this->derived[$source] ?? [] as $id) {
+            $moved = $this->entries[$this->lines[$id]['entry_id'] ?? 0] ?? null;
+            if ($moved !== null && $moved['entry_date'] <= $this->period['ends_on'] && $moved['period_id'] !== $this->entries[$entry]['period_id']) return true;
+        }
+        return false;
+    }
+
+    /** Cíle, které k datu nesou částku řádku převzatého společnou alokací. @return array<int,string> cíl => buňka klíče */
+    private function allocatedLines(int $line, string $until): array
+    {
+        return array_filter($this->targets[$line] ?? [], fn (int $target): bool => $this->entries[$this->lines[$target]['entry_id']]['entry_date'] <= $until
+            && (!isset($this->cancelled[$target]) || $this->entries[$this->lines[$this->cancelled[$target]]['entry_id']]['entry_date'] > $until), ARRAY_FILTER_USE_KEY);
     }
 
     /**
@@ -375,7 +401,7 @@ final class CostCorrections
         $cell = $this->targets[$this->sourceOf[$cost] ?? 0][$cost] ?? null;
         $out = [];
         foreach ($lines as $id) {
-            $targets = array_filter($this->targets[$id] ?? [], fn (int $target): bool => $this->entries[$this->lines[$target]['entry_id']]['entry_date'] <= $until, ARRAY_FILTER_USE_KEY);
+            $targets = $this->allocatedLines($id, $until);
             if ($targets === []) {
                 $out[] = $id;
                 continue;
@@ -558,9 +584,12 @@ final class CostCorrections
     {
         $batches = [];
         foreach (array_chunk($entries, self::BATCH) as $chunk) {
-            $batches = [...$batches, ...$this->column('SELECT b.id FROM joint_allocation_batches b
+            $marks = self::marks($chunk);
+            $batches = [...$batches, ...$this->column("SELECT b.id FROM joint_allocation_batches b
                 LEFT JOIN joint_allocation_cancellations c ON c.supplier_id=b.supplier_id AND c.batch_id=b.id AND c.reversal_entry_id IS NOT NULL
-                WHERE b.supplier_id=? AND b.journal_entry_id IN (' . self::marks($chunk) . ') AND (c.id IS NULL OR c.target_date>?)', [...$chunk, $this->period['ends_on']])];
+                WHERE b.supplier_id=? AND b.journal_entry_id IN ({$marks}) AND c.id IS NULL", $chunk),
+                ...$this->crossPeriodCancellations("b.journal_entry_id IN ({$marks})", $chunk),
+                ...$this->crossPeriodCancellations("c.reversal_entry_id IN ({$marks})", $chunk)];
         }
         $this->project($batches);
         $sources = array_values(array_unique(array_intersect_key($this->sourceOf, array_flip($lineIds))));
@@ -572,9 +601,22 @@ final class CostCorrections
     }
 
     /**
-     * Společné alokace načtených řádků a jejich zápisy. Alokace zrušená až po konci období v něm pro J6 platí (starší data, nové
-     * takové zrušení modul alokací odmítne); nárok zdroje se zrušením smazal, zdroje proto určuje snímek dávky.
+     * Dávky zrušené v jiném období, než ve kterém vznikly (starší data, nové takové zrušení modul alokací odmítne). V roce
+     * alokace pro J6 platí a v roce zrušení jsou v podkladech řádky zrušení, proto patří ke zdroji v obou. Dávka zrušená v
+     * témže období se vyruší a nenačítá se.
+     *
+     * @param list<int> $params @return list<int>
      */
+    private function crossPeriodCancellations(string $condition, array $params): array
+    {
+        return $this->column("SELECT c.batch_id FROM joint_allocation_cancellations c
+            JOIN joint_allocation_batches b FORCE INDEX (PRIMARY) ON b.supplier_id=c.supplier_id AND b.id=c.batch_id
+            JOIN journal_entries a FORCE INDEX (PRIMARY) ON a.supplier_id=c.supplier_id AND a.id=b.journal_entry_id
+            JOIN journal_entries r FORCE INDEX (PRIMARY) ON r.supplier_id=c.supplier_id AND r.id=c.reversal_entry_id
+            WHERE c.supplier_id=? AND r.period_id<>a.period_id AND {$condition}", $params);
+    }
+
+    /** Společné alokace načtených řádků a jejich zápisy. Nárok zdroje se zrušením alokace maže, zdroje zrušené dávky určuje její snímek. */
     private function loadAllocations(): void
     {
         $batches = [];
@@ -583,10 +625,7 @@ final class CostCorrections
                 JOIN joint_allocation_batches b ON b.supplier_id=sc.supplier_id AND b.id=sc.batch_id
                 WHERE sc.supplier_id=? AND sc.line_id IN (' . self::marks($chunk) . ') AND b.journal_entry_id IS NOT NULL', $chunk)];
         }
-        $cancelled = $this->column('SELECT c.batch_id FROM joint_allocation_cancellations c
-            JOIN joint_allocation_batches b FORCE INDEX (PRIMARY) ON b.supplier_id=c.supplier_id AND b.id=c.batch_id
-            WHERE c.supplier_id=? AND c.reversal_entry_id IS NOT NULL AND c.target_date>? AND b.target_date<=?', [$this->period['ends_on'], $this->period['ends_on']]);
-        foreach ((new J6CancelledBatchSources($this->db))->forBatches($this->supplier, $cancelled) as $batch => $sources) {
+        foreach ((new J6CancelledBatchSources($this->db))->forBatches($this->supplier, $this->crossPeriodCancellations('1=1', [])) as $batch => $sources) {
             if (array_intersect_key(array_flip($sources), $this->lines) !== []) $batches[] = $batch;
         }
         $this->project($batches);
@@ -608,6 +647,7 @@ final class CostCorrections
                 $this->sourceOf[$id] = (int) $line['source_line_id'];
                 $this->derived[(int) $line['source_line_id']][] = $id;
                 $this->allocations[$line['journal_entry_id']] = true;
+                if ($line['role'] === 'cancellation_target') $this->cancelled[(int) $line['mirrors_line_id']] = $id;
                 if ($line['role'] === 'target') $this->targets[(int) $line['source_line_id']][$id] = implode(':', array_column($line['axes'], 'value_id'));
             }
         }

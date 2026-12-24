@@ -157,7 +157,7 @@ final class J6FundingCapacity
                         $missing=array_values(array_filter($state['original'],$corrections->current(...)));
                         if($missing===[])throw new NonprofitTaxAssessmentException('nonprofit_tax_funding_native_credit_note','Náklad je na dobropisu k faktuře, která v tomto období nemá nákladový řádek, takže k němu do fondu nákladů není co přidat. Financování na něj zrušte.',409,null,$id);
                     }
-                    if($missing!==[])$this->missingCorrection($supplier,$id,$missing,$corrections->allocated($line));
+                    if($missing!==[])$this->missingCorrection($supplier,$id,$missing,$corrections->fullyAllocated($line));
                     if($state['reversed']&&isset($byCost[$id]))throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Náklad je ke konci období stornovaný, takže na něj čerpat nejde. Financování přesuňte na nový zápis nákladu, nebo ho zrušte.',422,null,$id);
                     $use[$line]=bcadd($byCost[$id]??'0',$coverage->claimed($supplier,$line,['j6_period_id'=>$period]),0);
                     // Chybu stropu nese financovaný řádek faktury.
