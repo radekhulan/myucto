@@ -23,9 +23,10 @@ trait PagedJ6AssessmentTrait
      * @param callable(array<string,mixed>):array<string,mixed> $decide rozhodnutí pro zdrojový řádek
      * @param list<array{source_id:string,cost_id:string,amount_cents:int,evidence:string}> $funding
      * @param list<array{anchor:string,members:list<string>,evidence:string}> $costPools
+     * @param list<array{anchor:string,members:list<string>,evidence:string}> $sourcePools fondy zdrojů, i z dřívějších let
      */
     private function confirmPagedJ6(ContainerInterface $container, int $supplier, int $period, int $actor, array $profile, ?array $method,
-        array $activities, callable $decide, string $key, array $funding = [], array $costPools = []): int
+        array $activities, callable $decide, string $key, array $funding = [], array $costPools = [], array $sourcePools = []): int
     {
         $drafts = $container->get(J6AssessmentDraftService::class);
         $draft = $drafts->openCurrent($supplier, $period, $profile, $method, $actor);
@@ -43,6 +44,12 @@ trait PagedJ6AssessmentTrait
         $patch = [];
         foreach ($activities as $kind => $payload) $patch[] = ['activity_kind_id' => (string) $kind, 'payload' => $payload];
         $draft = $drafts->patchActivities($supplier, $period, $draft['id'], $draft['revision_no'], $patch, [], $actor);
+        foreach ($sourcePools as $pool) {
+            $draft = $drafts->patchFundingPools($supplier, $period, $draft['id'], $draft['revision_no'], [[
+                'pool_kind' => 'revenue', 'anchor' => $pool['anchor'], 'payload' => ['evidence' => $pool['evidence']],
+            ]], [], $actor);
+            $draft = $drafts->patchFundingMembers($supplier, $period, $draft['id'], $draft['revision_no'], 'revenue', $pool['anchor'], $pool['members'], [], $actor);
+        }
         if ($funding !== []) {
             $draft = $drafts->patchFundingLinks($supplier, $period, $draft['id'], $draft['revision_no'], array_map(static fn (array $link): array => [
                 'source_id' => $link['source_id'], 'cost_id' => $link['cost_id'],
