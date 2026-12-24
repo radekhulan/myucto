@@ -19,6 +19,8 @@ export interface NonprofitDppoStatus {
   readiness: { checked: boolean; calculationReady: boolean; steps: ReadinessStep[] }
   acceptance: AcceptanceState | null
   acceptanceError: boolean
+  /** Přiznání neblokuje jiný důvod než chybějící akceptace; že akceptovat jde hned, to neříká. Bez načteného období false. */
+  acceptanceHelps: boolean
   /** Stejná podmínka jako u akce Otevřít přiznání a podání. */
   filingReady: boolean
   /** Zveřejněná struktura přiznání začátek období nepřijímá. */

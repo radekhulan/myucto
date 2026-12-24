@@ -67,7 +67,7 @@ export interface NonprofitTaxProgressState {
   /** Období bez akceptace a přiznání podle serveru; `message` = nejde ani spočítat. */
   returnBlock: { message: string | null } | null
   /** Jen stránka DPPO: `problem` = krok, u kterého ověření připravenosti selhalo, s hláškou serveru. */
-  filing: { checked: boolean; calculationReady: boolean; ready: boolean; problem: { step: 'profile' | 'dimensions' | 'assessment'; text: string } | null } | null
+  filing: { checked: boolean; calculationReady: boolean; ready: boolean; /** Přiznání neblokuje jiný důvod než chybějící akceptace. */ acceptanceHelps: boolean; problem: { step: 'profile' | 'dimensions' | 'assessment'; text: string } | null } | null
   verification: NonprofitTaxVerification | null
 }
 
@@ -184,6 +184,8 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     if (a.accepted && !a.stale) return raw('acceptance', 'done')
     // Karta akceptaci pustí až s ověřeným výpočtem.
     if (s.filing && !s.filing.calculationReady) return raw('acceptance', 'open', { note: readinessNote(s.filing.checked), action: s.filing.checked ? 'readinessIssues' : 'readiness', allowed: true })
+    // Přiznání stojí na něčem jiném: akceptace by nic neodemkla, na řadě je důvod u kroku přiznání.
+    if (s.filing && !s.filing.acceptanceHelps) return raw('acceptance', 'unavailable', { note: note('acceptance.blockedElsewhere') })
     return raw('acceptance', 'open', { note: a.stale ? note('acceptance.stale') : s.filing ? null : note('acceptance.afterReadiness'), action: 'acceptance', allowed: a.canChange, who: 'admin' })
   }
   function filing(): Raw {

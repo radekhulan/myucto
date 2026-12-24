@@ -16,7 +16,7 @@ vi.mock('../NonprofitDppoWorkspace.vue', () => ({ default: defineComponent({ nam
 
 function status(period: number, extra: Partial<NonprofitDppoStatus> = {}): NonprofitDppoStatus {
   return { supplier: 22, period: { id: period, status: 'open', fiscal_year: 2025 } as never, locked: false, loading: false, profile: { id: 1 } as never, profileError: false,
-    readiness: { checked: false, calculationReady: false, steps: [] }, acceptance: { accepted: false, stale: false, can_change: true } as never, acceptanceError: false,
+    readiness: { checked: false, calculationReady: false, steps: [] }, acceptance: { accepted: false, stale: false, can_change: true } as never, acceptanceError: false, acceptanceHelps: true,
     filingReady: false, formPeriodUnsupported: false, returnBlock: null, ...extra }
 }
 const head = (value: 'confirmed' | null) => ({ head: { assessment_id: value && 4, revision_no: value ? 2 : 0, status: value }, rows: [], after: null })
@@ -138,6 +138,10 @@ it('opens the acceptance form and the return itself, not a card without a button
   await send(status(7, { readiness, acceptance: null, acceptanceError: true }))
   await w.get('[data-action="acceptance"]').trigger('click')
   expect(mocks.focusCard).toHaveBeenCalledWith('filing')
+  // Odmítnutý výpočet: akceptace nepomůže, důvod je na kartě Přiznání.
+  await send(status(7, { readiness, acceptanceHelps: false }))
+  expect(w.find('[data-action="acceptance"]').exists()).toBe(false)
+  expect(w.get('[data-step="return"] button').text()).toBe('nonprofitTaxProgress.actions.filingState')
   const accepted = { accepted: true, stale: false, can_change: true } as never
   await send(status(7, { readiness, acceptance: accepted }))
   expect(w.get('[data-action="filing"]').text()).toBe('nonprofitTaxProgress.actions.filingState')

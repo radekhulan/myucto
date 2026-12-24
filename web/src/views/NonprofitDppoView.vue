@@ -93,7 +93,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     preview: false,
     assessment: head.value ? { revision: head.value.revision_no, status: head.value.status, conversionRequired: false, sameSources: null } : null,
     acceptance: s.acceptance && !s.acceptanceError ? { accepted: s.acceptance.accepted, stale: s.acceptance.stale, canChange: s.acceptance.can_change } : null,
-    filing: { checked: s.readiness.checked, calculationReady: s.readiness.calculationReady, ready: s.filingReady,
+    filing: { checked: s.readiness.checked, calculationReady: s.readiness.calculationReady, ready: s.filingReady, acceptanceHelps: s.acceptanceHelps,
       // Údaje přiznání (return_data) nemají v boxu vlastní krok, důvod ukazuje karta připravenosti.
       problem: failed && failed.step !== 'return_data' ? { step: problemStep(failed), text: failed.message ?? failed.code ?? '' } : null },
   }

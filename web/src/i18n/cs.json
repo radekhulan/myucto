@@ -50552,6 +50552,7 @@
       "acceptance": {
         "afterReadiness": "nejdřív ověřte připravenost výpočtu",
         "readinessFailed": "ověření připravenosti našlo nedostatky",
+        "blockedElsewhere": "přiznání teď brání něco jiného, důvod je na kartě Přiznání",
         "stale": "změnil se formulář nebo pravidla, akceptujte znovu"
       },
       "return": {

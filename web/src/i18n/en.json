@@ -47708,6 +47708,7 @@
       "acceptance": {
         "afterReadiness": "check the readiness of the calculation first",
         "readinessFailed": "the readiness check found problems",
+        "blockedElsewhere": "something else is holding up the return, see the return card for the reason",
         "stale": "the form or the rules have changed, accept again"
       },
       "return": {

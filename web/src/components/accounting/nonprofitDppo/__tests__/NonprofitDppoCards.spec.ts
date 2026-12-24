@@ -276,6 +276,16 @@ describe('akceptace', () => {
     expect(card('filing').text()).toContain('Synthetic rejection')
   })
 
+  it('box Postup dostane, zda akceptace pomůže: jen když přiznání nedrží jiný důvod', async () => {
+    await open(); await check(ready({ operations: operations(NOT_ACCEPTED), preparation_findings: [] }))
+    expect(status().acceptanceHelps).toBe(true)
+    await check(ready({ operations: operations({ allowed: false, code: 'nonprofit_dppo_form_schema_unverified', message: 'x' }), preparation_findings: [] }))
+    expect(status().acceptanceHelps).toBe(false)
+    api.native.mockRejectedValue({ response: { status: 409, data: { error: { message: 'Synthetic rejection' } } } })
+    await check(ready({ operations: operations(NOT_ACCEPTED), preparation_findings: [] }))
+    expect(status().acceptanceHelps).toBe(false)
+  })
+
   it('stav hlásí zamčení, dokud ověření běží', async () => {
     await open()
     expect(status().locked).toBe(false)

@@ -134,7 +134,7 @@ describe('nonprofitTaxSteps', () => {
 
   it('offers the same action once and says on the assessment what the acceptance needs first', () => {
     const open = state({ draft: 'none', assessment: confirmedRevision, acceptance: { accepted: false, stale: false, canChange: true } })
-    const dppo = nonprofitTaxSteps({ ...open, page: 'dppo', filing: { checked: false, calculationReady: false, ready: false, problem: null } })
+    const dppo = nonprofitTaxSteps({ ...open, page: 'dppo', filing: { checked: false, calculationReady: false, ready: false, acceptanceHelps: true, problem: null } })
     expect(dppo.filter(item => item.action === 'readiness').map(item => item.key)).toEqual(['acceptance'])
     expect(step(open, 'acceptance')).toMatchObject({ status: 'todo', action: 'acceptance', note: { code: 'acceptance.afterReadiness' } })
   })
@@ -180,7 +180,7 @@ describe('nonprofitTaxSteps', () => {
   })
 
   it('collapses the assessment on the DPPO page until it is confirmed', () => {
-    const filing = { checked: false, calculationReady: false, ready: false, problem: null }
+    const filing = { checked: false, calculationReady: false, ready: false, acceptanceHelps: true, problem: null }
     const dppo = state({ page: 'dppo', findings: null, draft: null, groups: { state: 'none' }, filing })
     expect(nonprofitTaxSteps(dppo).map(item => [item.key, item.status, item.action])).toEqual([['profile', 'done', null], ['assessment', 'todo', 'continueAssessment'],
       ['acceptance', 'waiting', null], ['return', 'unknown', 'readiness']])
@@ -202,6 +202,10 @@ describe('nonprofitTaxSteps', () => {
     const open = { ...confirmed, acceptance: { accepted: false, stale: false, canChange: true } }
     expect(step(open, 'acceptance')).toMatchObject({ status: 'todo', action: 'readiness', note: { code: 'acceptance.afterReadiness' } })
     expect(step({ ...open, filing: { ...filing, checked: true, calculationReady: true } }, 'acceptance')).toMatchObject({ status: 'todo', action: 'acceptance' })
+    // Přiznání drží jiný důvod: k akceptaci box nevyzývá a vede na kartu s důvodem.
+    const blocked = nonprofitTaxSteps({ ...open, filing: { ...filing, checked: true, calculationReady: true, acceptanceHelps: false } })
+    expect(blocked.find(item => item.key === 'acceptance')).toMatchObject({ status: 'unavailable', action: null, note: { code: 'acceptance.blockedElsewhere' } })
+    expect(blocked.find(item => item.key === 'return')).toMatchObject({ status: 'todo', action: 'filing' })
     expect(step({ ...open, returnBlock: { message: null } }, 'acceptance').status).toBe('unavailable')
     // Údaje přiznání chybí: ověřeno už je, důvod je u připravenosti.
     const incomplete = { ...confirmed, filing: { ...filing, checked: true } }

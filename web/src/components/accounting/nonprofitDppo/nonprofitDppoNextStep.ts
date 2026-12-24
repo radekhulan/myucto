@@ -72,3 +72,8 @@ function failedStepAction(s: NextStepState): NextStep {
   if (s.failedStep?.code === PENDING_RESULT_CODE) return s.can.manage ? 'resultDecision' : 'none'
   return 'check'
 }
+
+/** Akceptace má smysl, jen když přiznání neblokuje jiný důvod než ona sama; ten jiný nese karta nebo operace. Neříká, že akceptovat jde hned. */
+export function nonprofitDppoAcceptanceHelps(s: { supported: boolean; formPeriodUnsupported: boolean; nativeReason: string; finalize: { allowed: boolean; code: string | null } | null | undefined }): boolean {
+  return s.supported && !s.formPeriodUnsupported && !s.nativeReason && (!s.finalize || s.finalize.allowed || s.finalize.code === NOT_ACCEPTED_CODE)
+}

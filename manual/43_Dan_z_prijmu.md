@@ -1234,7 +1234,8 @@ i **Obnovit podklady** se nejdřív zeptá, zda je zahodit.
 
 Box **Postup** nad kartami ukazuje celý postup od právního profilu přes daňové posouzení až po přiznání: co je hotové, co udělat
 teď a co stránka zatím neověřila. Tlačítko u kroku vede na jeho kartu nebo na daňové posouzení stejného období,
-**Ověřit připravenost výpočtu** ověření rovnou spustí. Když ověření najde nedostatky, **Zobrazit nedostatky** vede na kartu
+**Ověřit připravenost výpočtu** ověření rovnou spustí, **Otevřít akceptaci** otevře její formulář a **Otevřít přiznání
+a podání** přejde na přiznání za rok období. Když ověření najde nedostatky, **Zobrazit nedostatky** vede na kartu
 s důvody. Hotový krok **Přiznání DPPO** znamená, že přiznání jde dokončit a podat, ne že je podané. Kroky
 posouzení jsou popsané v [§ 72.13](72_Uzaverka.md#7213-danove-posouzeni-cinnosti-v-ramci-504).
 
