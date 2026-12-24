@@ -22,6 +22,7 @@ const m = vi.hoisted(() => ({
   unmatchedReceipts: vi.fn(),
   receiptCandidates: vi.fn(),
   matchReceipt: vi.fn(),
+  markSentManually: vi.fn(),
   downloadReceiptsBatch: vi.fn(),
   downloadReceiptsBatchWithPassword: vi.fn(),
   choices: vi.fn().mockResolvedValue([]),
@@ -40,6 +41,7 @@ vi.mock('@/api/dataBox', () => ({
     unmatchedReceipts: m.unmatchedReceipts,
     receiptCandidates: m.receiptCandidates,
     matchReceipt: m.matchReceipt,
+    markSentManually: m.markSentManually,
     downloadReceiptsBatch: m.downloadReceiptsBatch,
     downloadReceiptsBatchWithPassword: m.downloadReceiptsBatchWithPassword,
   },
@@ -205,6 +207,22 @@ describe('DataBox — ruční odeslání a doručenka', () => {
 
     expect(wrapper.text()).toContain('databox.outbox.messageIdLabel')
     expect(wrapper.text()).toContain('databox.outbox.messageIdHint')
+  })
+
+  it.each([
+    [true, 'databox.outbox.provenValidationFailed'],
+    [false, 'databox.outbox.validationFailed'],
+  ])('po zápisu čísla zprávy s vadným podkladem u uzavřeného přiznání (%s) neradí podat ho znovu', async (closed, message) => {
+    const row = submission({ dispatch_state: 'failed', resend_blocked: closed })
+    const wrapper = await mountWith([row])
+    m.outbox.mockResolvedValue({ items: [{ ...row, dispatch_state: closed ? 'failed' : 'sent', external_message_id: 'DM-1' }], total: 1 })
+    m.markSentManually.mockResolvedValue({ row, recorded: true, validation: { status: 'failed', checked: true, errors: [] } })
+    m.toastError.mockClear()
+    const vm = wrapper.vm as any
+    vm.markSentMessageId = 'DM-1'
+    await vm.submitMarkSent(row)
+    expect(m.markSentManually).toHaveBeenCalledWith(row.id, 'DM-1')
+    expect(m.toastError.mock.calls).toEqual([[message]])
   })
 
   it('u připojené doručenky říká nahlas, že podpis neověřuje', async () => {

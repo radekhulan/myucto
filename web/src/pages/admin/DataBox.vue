@@ -1067,14 +1067,15 @@ async function submitMarkSent(row: OutboxSubmission) {
   busyId.value = row.id
   try {
     const result = await dataBoxApi.markSentManually(row.id, messageId)
-    if (result.validation?.status === 'failed') {
-      toast.error(t('databox.outbox.validationFailed'))
-    } else {
-      toast.success(t('databox.outbox.markedSent'))
-    }
     markSentFor.value = null
     markSentMessageId.value = ''
     await loadAll()
+    if (result.validation?.status === 'failed') {
+      const current = outbox.value.find(item => item.id === row.id)
+      toast.error(t(current && provenSent(current) ? 'databox.outbox.provenValidationFailed' : 'databox.outbox.validationFailed'))
+    } else {
+      toast.success(t('databox.outbox.markedSent'))
+    }
   } catch (e) {
     toast.error(apiErrorMessage(e))
   } finally {
