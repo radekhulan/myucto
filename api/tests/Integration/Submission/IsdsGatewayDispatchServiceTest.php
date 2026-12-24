@@ -71,6 +71,11 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
     private string $rejectArtifactWith = 'income_tax_filing_not_current';
     private ?\PDOException $artifactFailure = null;
 
+    private IsdsGatewayRegistrationService $registrations;
+
+    /** @var list<?int> vlastní zpráva předaná kontrole souběhu */
+    public array $ownMessageIds = [];
+
     protected function setUp(): void
     {
         $container = Bootstrap::buildContainer();
@@ -143,12 +148,18 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
             null,
         );
 
-        $this->service = new IsdsGatewayDispatchService(
+        $this->registrations = new IsdsGatewayRegistrationService($registrations, $crypto);
+        $this->service = $this->gateway($this->sessions);
+    }
+
+    private function gateway(IsdsGatewaySessionRepository $sessions): IsdsGatewayDispatchService
+    {
+        return new IsdsGatewayDispatchService(
             $this->db,
             $this->outbox,
-            $attempts,
-            $this->sessions,
-            new IsdsGatewayRegistrationService($registrations, $crypto),
+            new SubmissionOutboxAttemptRepository($this->db),
+            $sessions,
+            $this->registrations,
             $this->client,
             $this->stubArtifacts(),
             new SubmissionArtifactValidator(new XmlSchemaValidator()),
@@ -808,6 +819,55 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
         self::assertSame('failed', $this->outbox->resolveAsNotSent($this->supplierId, $outboxId, 'Syntetická poznámka.', $version)['dispatch_state']);
     }
 
+    /** Zabraná zpráva nesmí při kontrole souběhu zablokovat sama sebe, ostatní agendy se neliší od základu. */
+    public function testGatewayExcludesItsOwnMessageFromTheCheck(): void
+    {
+        $outboxId = $this->enqueueIncomeTax();
+        $started = $this->service->start($this->supplierId, $outboxId, $this->userId);
+        $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-1');
+        self::assertSame([$outboxId], array_values(array_unique($this->ownMessageIds)));
+        self::assertGreaterThanOrEqual(2, count($this->ownMessageIds), 'Před vložením i před vydáním odkazu.');
+    }
+
+    /** Souběh zámků při zápisu výsledku: zamítnutí se zapíše napodruhé, nezapsaná nejistota nesmí tvrdit, že se nic nestalo. */
+    #[\PHPUnit\Framework\Attributes\TestWith(['rejected', 1])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['uncertain', 2])]
+    public function testLockConflictDoesNotLoseTheOutcome(string $case, int $failures): void
+    {
+        $sessions = $this->getMockBuilder(IsdsGatewaySessionRepository::class)->setConstructorArgs([$this->db])->onlyMethods(['close'])->getMock();
+        $sessions->method('close')->willReturnCallback(function (mixed ...$args) use (&$failures): ?array {
+            if ($failures-- > 0) {
+                $e = new \PDOException('Lock wait timeout exceeded');
+                $e->errorInfo = ['HY000', 1205, 'Lock wait timeout exceeded'];
+                throw $e;
+            }
+            return $this->sessions->close(...$args);
+        });
+        $service = $this->gateway($sessions);
+        $outboxId = $this->enqueueIncomeTax();
+        $started = $service->start($this->supplierId, $outboxId, $this->userId);
+        if ($case === 'uncertain') {
+            $this->client->conceptBehaviour = 'timeout';
+            $this->assertCode('isds_gateway_concept_uncertain', fn () => $service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-1'));
+            self::assertSame('sending', $this->outbox->find($this->supplierId, $outboxId)['dispatch_state'], 'Zpráva zůstává zabraná.');
+            return;
+        }
+        $service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-1');
+        $this->client->conceptResolved = true;
+        $this->client->outcomeStatusCode = IsdsGatewayCredential::STATUS_REJECTED_BY_USER;
+        self::assertSame('rejected', $service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-2')['state']);
+        self::assertSame('failed', $this->outbox->find($this->supplierId, $outboxId)['dispatch_state']);
+    }
+
+    /** Mzdy a DPH vracejí při odpovědi bez stavového kódu stejný kód chyby jako dřív. */
+    public function testOtherAgendasKeepTheRejectionCode(): void
+    {
+        $started = $this->service->start($this->supplierId, $this->enqueue($this->supplierId, $this->recipientId), $this->userId);
+        $this->client->conceptBehaviour = 'status_missing';
+        $this->assertCode('isds_gateway_concept_rejected', fn () => $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-1'));
+        self::assertSame('isds_gateway_concept_rejected', $this->sessions->find($this->supplierId, $started['session_id'])['error_code']);
+    }
+
     /** Potvrzené odeslání bez čísla zprávy ani číslo u chybového stavu nedokládají, že zpráva neodešla. */
     #[\PHPUnit\Framework\Attributes\TestWith([IsdsGatewayCredential::STATUS_OK, null])]
     #[\PHPUnit\Framework\Attributes\TestWith(['9999', 'DM-9000'])]
@@ -1153,6 +1213,7 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
 
             public function assertStillDispatchable(int $supplierId, string $artifactKind, int $artifactId, ?int $ownMessageId = null): void
             {
+                $this->test->ownMessageIds[] = $ownMessageId;
                 $this->test->assertArtifactAllowed('dispatch');
             }
         };

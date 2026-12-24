@@ -232,7 +232,7 @@ final class TaxSubmissionIsdsAction
         if (($denied = $this->deniedSubmission($request, $supplierId, $id, $response)) !== null) {
             return $denied;
         }
-        // Doručenka patří i ke zprávě, kterou uživatel omylem uzavřel jako neodeslanou.
+        // Doručenka patří i ke zprávě, kterou uživatel uzavřel jako neodeslanou nebo zrušil.
         $dispatch = $this->epo->activeIsdsDispatch($id, $supplierId) ?? $this->epo->closedIncomeTaxDispatch($id, $supplierId);
         if ($dispatch === null) {
             return Json::error(

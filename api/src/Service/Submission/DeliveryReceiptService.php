@@ -604,8 +604,8 @@ final readonly class DeliveryReceiptService
             DispatchState::Ready->value,
             DispatchState::Sending->value,
             DispatchState::SendUncertain->value,
-        ], true) || ($state === DispatchState::Failed->value && IncomeTaxSubmissionGate::coversMessage($submission))) {
-            // Doručenka vyvrací i přiznání uzavřené jako neodeslané. Bez zápisu by šlo podat podruhé.
+        ], true) || (in_array($state, [DispatchState::Failed->value, DispatchState::Cancelled->value], true) && IncomeTaxSubmissionGate::coversMessage($submission))) {
+            // Doručenka vyvrací i přiznání uzavřené jako neodeslané nebo zrušené. Bez zápisu by šlo podat podruhé.
             if ($sentAt === null) {
                 // Bez času nejde `sent_at` zapsat tak, aby neodporoval doručení.
                 // Radši doručenku jen připojíme jako důkaz a stav necháme být,

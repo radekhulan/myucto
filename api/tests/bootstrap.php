@@ -240,6 +240,7 @@ require __DIR__ . '/../vendor/autoload.php';
     '*/api/src/Repository/Payroll/PayrollSubmissionRepository.php',
     '*/api/src/Repository/Payroll/PayrollSubmissionTransportAttemptRepository.php',
     '*/api/src/Repository/Submission/SubmissionChannelCredentialRepository.php',
+    '*/api/src/Repository/Submission/IsdsGatewaySessionRepository.php',
     '*/api/src/Service/ActivityLogger.php',
     '*/api/src/Service/Payroll/PayrollModuleAccess.php',
     '*/api/src/Service/Payroll/Submission/HealthInsurance/HealthInsuranceIsdsSubmissionService.php',

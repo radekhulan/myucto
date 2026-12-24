@@ -743,15 +743,49 @@ final class SubmissionOutboxRepository
     /** Číslo odeslané zprávy, které zná jen pokus o odeslání nebo relace brány, protože zápis do fronty selhal. */
     public function knownMessageId(int $supplierId, int $id): ?string
     {
-        $stmt = $this->db->pdo()->prepare(
-            'SELECT external_message_id FROM submission_outbox_attempts WHERE supplier_id = ? AND outbox_id = ? AND external_message_id IS NOT NULL
-             UNION ALL
-             SELECT concept_dm_id FROM isds_gateway_sessions WHERE supplier_id = ? AND outbox_id = ? AND concept_dm_id IS NOT NULL LIMIT 1'
-        );
-        $stmt->execute([$supplierId, $id, $supplierId, $id]);
-        $messageId = $stmt->fetchColumn();
+        return $this->knownMessageIds($supplierId, [$id])[$id] ?? null;
+    }
 
-        return $messageId === false || $messageId === null ? null : (string) $messageId;
+    /**
+     * @param list<int> $ids
+     * @return array<int,string> ID řádku fronty => číslo zprávy
+     */
+    public function knownMessageIds(int $supplierId, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT outbox_id, external_message_id FROM submission_outbox_attempts WHERE supplier_id = ? AND outbox_id IN ($marks) AND external_message_id IS NOT NULL
+             UNION
+             SELECT outbox_id, concept_dm_id FROM isds_gateway_sessions WHERE supplier_id = ? AND outbox_id IN ($marks) AND concept_dm_id IS NOT NULL"
+        );
+        $stmt->execute([$supplierId, ...$ids, $supplierId, ...$ids]);
+        $known = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$id, $messageId]) {
+            $known[(int) $id] ??= (string) $messageId;
+        }
+
+        return $known;
+    }
+
+    /**
+     * Zprávy, které uživatel ještě může schválit v datové schránce.
+     *
+     * @param list<int> $ids
+     * @return array<int,true>
+     */
+    public function liveGatewayMessages(int $supplierId, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->pdo()->prepare("SELECT DISTINCT g.outbox_id FROM isds_gateway_sessions g WHERE g.supplier_id = ? AND g.outbox_id IN ($marks) AND " . IsdsGatewaySessionRepository::LIVE_SQL);
+        $stmt->execute([$supplierId, ...$ids]);
+
+        return array_fill_keys(array_map(intval(...), $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
     }
 
     /**

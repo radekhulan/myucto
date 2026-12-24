@@ -1213,7 +1213,7 @@ async function resolveUncertain(row: OutboxSubmission, access?: IsdsStoredAccess
       : await dataBoxApi.resolve(row.id, environment.value)
     if (!isCurrent()) return
     if (updated.dispatch_state !== 'send_uncertain' && updated.dispatch_state !== 'sending') resolveRowId.value = null
-    if (updated.dispatch_state === 'sent') {
+    if (updated.dispatch_state === 'sent' || updated.lookup === 'found') {
       toast.success(t('databox.outbox.resolvedSent'))
     } else if (updated.dispatch_state === 'failed') {
       toast.success(t('databox.outbox.resolvedNotSent'))

@@ -414,20 +414,27 @@ final class TaxSubmissionIsdsTest extends TestCase
     }
 
     /** Přiznání vedené jako neodeslané: zapsané číslo zprávy ho označí za podané a druhé podání nepustí. */
-    #[\PHPUnit\Framework\Attributes\TestWith([true])]
-    #[\PHPUnit\Framework\Attributes\TestWith([false])]
-    public function testMessageIdProvesAReturnClosedAsNotSent(bool $recipientVerified): void
+    #[\PHPUnit\Framework\Attributes\TestWith(['resolved'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['failed'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['cancelled'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['stuck'])]
+    public function testMessageIdProvesAReturnClosedAsNotSent(string $case): void
     {
         [$submissionId] = $this->incomeTaxReturn();
         $repo = new SubmissionOutboxRepository($this->db);
         $outboxId = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
-        if ($recipientVerified) {
+        if ($case === 'cancelled') {
+            $this->sender->cancel($this->supplierId, $outboxId);
+        } elseif ($case === 'resolved') {
             $this->sender->resolveAsNotSent($this->supplierId, $submissionId, $outboxId, 'V odeslaných zprávách není.', (int) $this->uncertain($outboxId)['row_version']);
         } else {
             $claimed = $repo->claimForSending($this->supplierId, $outboxId, $this->userId, null);
-            $repo->markFailed($this->supplierId, $outboxId, 'synthetic', 'Syntetická chyba.', (int) $claimed['row_version']);
+            if ($case === 'failed') {
+                $repo->markFailed($this->supplierId, $outboxId, 'synthetic', 'Syntetická chyba.', (int) $claimed['row_version']);
+            }
         }
-        self::assertSame($outboxId, (int) $this->epo->closedIncomeTaxDispatch($submissionId, $this->supplierId)['id']);
+        $message = $this->epo->activeIsdsDispatch($submissionId, $this->supplierId) ?? $this->epo->closedIncomeTaxDispatch($submissionId, $this->supplierId);
+        self::assertSame($outboxId, (int) $message['id']);
         self::assertTrue($this->sender->markSentManually($this->supplierId, $outboxId, $this->userId, 'DM-88')['recorded']);
         self::assertSame('submitted', $this->submissions->find($submissionId, $this->supplierId)['status']);
         $listed = array_column($this->sender->listForSupplier($this->supplierId, 'production'), null, 'id')[$outboxId];
@@ -468,6 +475,20 @@ final class TaxSubmissionIsdsTest extends TestCase
         $this->db->pdo()->prepare('UPDATE submission_outbox SET confirmed_at = NOW() - INTERVAL 16 MINUTE, row_version = row_version + 1 WHERE id = ?')->execute([$outboxId]);
         self::assertSame('failed', $this->sender->resolveUncertain($this->supplierId, $outboxId, $this->context())['dispatch_state']);
         self::assertTrue($this->sender->confirmAndSend($this->supplierId, $outboxId, $this->userId, $this->context())['dispatched']);
+    }
+
+    /** Odesílání spadlo ještě před ověřením schránky příjemce, zpráva ale mezi odeslanými je. */
+    public function testLookupProvesAMessageStuckBeforeRecipientCheck(): void
+    {
+        [$submissionId] = $this->incomeTaxReturn();
+        $repo = new SubmissionOutboxRepository($this->db);
+        $outboxId = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $row = $repo->claimForSending($this->supplierId, $outboxId, $this->userId, null);
+        $this->transport->sentMessages[] = ['sender_ident' => (string) $row['correlation_reference'], 'message_id' => 'DM-66', 'recipient' => 'abcdefg'];
+        $result = $this->sender->resolveUncertain($this->supplierId, $outboxId, $this->context());
+        self::assertSame(['found', 'DM-66'], [$result['lookup'] ?? null, $result['external_message_id']]);
+        self::assertSame('submitted', $this->submissions->find($submissionId, $this->supplierId)['status']);
+        $this->assertCode('already_submitted', fn () => $this->isds->enqueue($this->supplierId, $submissionId, $this->userId));
     }
 
     /** Dohledaná zpráva z brány je odeslaná, i když se z ní uživatel do aplikace nevrátil. */
@@ -581,7 +602,16 @@ final class TaxSubmissionIsdsTest extends TestCase
     /** Oprávnění a hranice jsou stejné jako u nejistého pokusu EPO; DPH se ručně neuzavírá. */
     public function testResolutionEndpointFollowsTheEpoRules(): void
     {
-        $this->container->set(EpoStepUpService::class, $this->createStub(EpoStepUpService::class));
+        $refuse = true;
+        $purposes = [];
+        $stepUp = $this->createStub(EpoStepUpService::class);
+        $stepUp->method('verify')->willReturnCallback(static function (mixed $request, int $userId, array $body, string $purpose) use (&$refuse, &$purposes): void {
+            $purposes[$purpose] = true;
+            if ($refuse) {
+                throw new \MyInvoice\Service\Epo\EpoSubmissionException('step_up_required', 'Ověřte svou identitu.', 403);
+            }
+        });
+        $this->container->set(EpoStepUpService::class, $stepUp);
         $action = $this->container->get(TaxSubmissionIsdsAction::class);
         [$submissionId] = $this->incomeTaxReturn();
         $vatId = $this->vatReturn();
@@ -594,6 +624,10 @@ final class TaxSubmissionIsdsTest extends TestCase
             $response = $action->resolveAsNotSent($this->request($id)->withAttribute(AuthMiddleware::ATTR_METHOD, $method)->withParsedBody($body), new Psr7Response(), ['id' => (string) $id]);
             return [$response->getStatusCode(), (string) $response->getBody()];
         };
+        self::assertSame(403, $call($submissionId, $body[$submissionId])[0]);
+        self::assertSame(['isds_dispatch_resolution' => true], $purposes);
+        self::assertSame('send_uncertain', (new SubmissionOutboxRepository($this->db))->find($this->supplierId, (int) $body[$submissionId]['outbox_id'])['dispatch_state'], 'Bez ověření identity se zpráva nesmí uzavřít.');
+        $refuse = false;
         self::assertSame(403, $call($submissionId, $body[$submissionId], 'bearer')[0]);
         self::assertSame(400, $call($submissionId, ['verified_not_sent' => false] + $body[$submissionId])[0]);
         self::assertSame(404, $call($submissionId, $body[$vatId])[0]);

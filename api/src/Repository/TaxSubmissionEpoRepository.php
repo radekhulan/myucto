@@ -160,14 +160,14 @@ final class TaxSubmissionEpoRepository
         return $row !== false ? $row : null;
     }
 
-    /** Poslední neúspěšná zpráva s přiznáním k dani z příjmů. Odeslání nedrží, doručenka k ní ale patřit může. */
+    /** Poslední neúspěšná nebo zrušená zpráva s přiznáním k dani z příjmů. Odeslání nedrží, doručenka k ní ale patřit může. */
     public function closedIncomeTaxDispatch(int $submissionId, int $supplierId): ?array
     {
         $stmt = $this->db->pdo()->prepare(
             "SELECT id, artifact_kind, agenda_code, dispatch_state
                FROM submission_outbox
               WHERE supplier_id = ? AND artifact_kind = 'tax_submission' AND artifact_id = ?
-                AND channel = 'isds' AND environment = 'production' AND dispatch_state = 'failed'
+                AND channel = 'isds' AND environment = 'production' AND dispatch_state IN ('failed','cancelled')
               ORDER BY id DESC
               LIMIT 1"
         );

@@ -110,6 +110,9 @@ final class FakeIsdsGatewayClient implements IsdsGatewayClient
         if ($this->conceptBehaviour === 'unreadable') {
             throw new SubmissionChannelException('isds_gateway_concept_malformed', 'Odpověď datové schránky se nepodařilo přečíst jako XML.', 502);
         }
+        if ($this->conceptBehaviour === 'status_missing') {
+            throw new SubmissionChannelException('isds_gateway_concept_status_missing', 'Datová schránka koncept nepřijala (bez uvedení důvodu).', 409);
+        }
         if ($this->conceptBehaviour === 'too_large') {
             throw new SubmissionChannelException('isds_gateway_concept_response_too_large', 'Datová schránka vrátila nečekaně velkou odpověď.', 502);
         }

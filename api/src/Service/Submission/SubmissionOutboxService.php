@@ -546,7 +546,7 @@ final readonly class SubmissionOutboxService
                 409,
             );
         }
-        if ($state === DispatchState::Failed->value && IncomeTaxSubmissionGate::coversMessage($row)) {
+        if (in_array($state, [DispatchState::Failed->value, DispatchState::Cancelled->value], true) && IncomeTaxSubmissionGate::coversMessage($row)) {
             return $this->recordLateEvidence($supplierId, $row, $userId, $externalMessageId, $sentAt ?? new \DateTimeImmutable('now'));
         }
         if (in_array($state, [DispatchState::Failed->value, DispatchState::Cancelled->value], true)) {
@@ -579,6 +579,10 @@ final readonly class SubmissionOutboxService
 
         $validation = $this->runValidationWithoutVeto($supplierId, $id, $row, $artifact);
         $row = $validation['row'];
+        if (self::sentStateRefused($row)) {
+            return ['validation' => array_intersect_key($validation, ['status' => 1, 'checked' => 1, 'errors' => 1])]
+                + $this->recordLateEvidence($supplierId, $row, $userId, $externalMessageId, $sentAt ?? new \DateTimeImmutable('now'));
+        }
 
         $updated = $this->outbox->markSentManually(
             $supplierId,
@@ -605,19 +609,31 @@ final readonly class SubmissionOutboxService
     }
 
     /**
-     * Číslo zprávy k přiznání, které fronta vede jako neodeslané. Rada „odešlete jako nové“ by vedla k dvojímu podání.
+     * Číslo zprávy k přiznání, které fronta vede jako neodeslané nebo zrušené. Rada „odešlete jako nové“ by vedla
+     * k dvojímu podání.
      *
      * Řádek fronty zůstává uzavřený: databáze nedovolí vést jako odeslanou zprávu, u které aplikace neověřila
-     * schránku příjemce nebo podklad. Důkazem je číslo v historii pokusů, čte ho {@see IncomeTaxSubmissionGate},
-     * a archiv se označí jako podaný.
+     * schránku příjemce nebo podklad. Zprávu, která kvůli tomu uvázla při odesílání, uzavře až po zápisu důkazu.
+     * Důkazem je číslo v historii pokusů, čte ho {@see IncomeTaxSubmissionGate}, a archiv se označí jako podaný.
      *
      * @param array<string,mixed> $row
      * @return array{row:array<string,mixed>,recorded:bool,validation:array{status:string,checked:bool,errors:list<string>}}
      */
-    private function recordLateEvidence(int $supplierId, array $row, int $userId, string $messageId, \DateTimeImmutable $sentAt): array
+    private function recordLateEvidence(int $supplierId, array $row, ?int $userId, string $messageId, \DateTimeImmutable $sentAt): array
     {
         $id = (int) $row['id'];
         $known = $this->outbox->knownMessageId($supplierId, $id);
+        if ($known === null) {
+            try {
+                $this->attempts->recordProven($supplierId, $id, (string) $row['channel'], (string) $row['artifact_sha256'], (string) $row['correlation_reference'], $messageId, $userId);
+            } catch (\PDOException $e) {
+                // Tentýž důkaz právě zapsal někdo jiný (stejné pořadí pokusu).
+                $known = (int) ($e->errorInfo[1] ?? 0) === 1062 ? $this->outbox->knownMessageId($supplierId, $id) : null;
+                if ($known === null) {
+                    throw self::busy($e) ?? $e;
+                }
+            }
+        }
         if ($known !== null && $known !== $messageId) {
             throw new SubmissionChannelException(
                 'submission_already_sent',
@@ -625,10 +641,9 @@ final readonly class SubmissionOutboxService
                 409,
             );
         }
-        if ($known === null) {
-            $attempt = $this->attempts->open($supplierId, $id, (string) $row['channel'], $this->attempts->nextAttemptNo($supplierId, $id),
-                (string) $row['artifact_sha256'], (string) $row['correlation_reference'], $userId);
-            $this->attempts->markSent($supplierId, (int) $attempt['id'], $messageId, (int) $attempt['row_version']);
+        if ((string) $row['dispatch_state'] === DispatchState::Sending->value) {
+            $row = $this->outbox->markFailed($supplierId, $id, 'sent_outside_queue',
+                'Odeslání se přerušilo před ověřením schránky příjemce. Zpráva ' . $messageId . ' je doložená, přiznání znovu neposílejte.', (int) $row['row_version']);
         }
         $local = $sentAt->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s');
         $this->taxProjection?->project($supplierId, ['sent_at' => $local] + $row, $messageId);
@@ -704,6 +719,9 @@ final readonly class SubmissionOutboxService
         if ($messageId === null) {
             return null;
         }
+        if (self::sentStateRefused($row)) {
+            return $this->proveStuckMessage($supplierId, $row, $messageId);
+        }
         $updated = $this->outbox->markSent($supplierId, $id, $messageId, (int) $row['row_version']);
         $this->projectPayrollSubmission($supplierId, $updated, $messageId);
 
@@ -769,6 +787,9 @@ final readonly class SubmissionOutboxService
         }
 
         if ($probe->externalMessageId !== null) {
+            if (self::sentStateRefused($row)) {
+                return $this->proveStuckMessage($supplierId, $row, $probe->externalMessageId);
+            }
             $updated = $this->outbox->markSent(
                 $supplierId,
                 $id,
@@ -1027,19 +1048,30 @@ final readonly class SubmissionOutboxService
      */
     private function annotate(int $supplierId, array $rows): array
     {
+        $closed = $held = [];
+        foreach ($rows as $row) {
+            if (!IncomeTaxSubmissionGate::coversMessage($row)) {
+                continue;
+            }
+            if (in_array((string) $row['dispatch_state'], [DispatchState::Failed->value, DispatchState::Cancelled->value], true)) {
+                $closed[] = (int) $row['id'];
+            } elseif ((string) $row['dispatch_state'] === DispatchState::Sending->value && (string) $row['dispatch_mode'] === 'gateway') {
+                $held[] = (int) $row['id'];
+            }
+        }
+        $proven = $this->outbox->knownMessageIds($supplierId, $closed);
+        $live = $this->outbox->liveGatewayMessages($supplierId, $held);
         foreach ($rows as $index => $row) {
-            $closedReturn = (string) $row['dispatch_state'] === DispatchState::Failed->value && IncomeTaxSubmissionGate::coversMessage($row);
-            $evidence = $closedReturn ? $this->outbox->knownMessageId($supplierId, (int) $row['id']) : null;
+            $evidence = $proven[(int) $row['id']] ?? null;
             if ($evidence !== null) {
-                // Neúspěšná zpráva s doloženým odesláním: ukaž číslo a další odeslání nenabízej.
+                // Neúspěšná nebo zrušená zpráva s doloženým odesláním: ukaž číslo a další odeslání nenabízej.
                 $rows[$index]['external_message_id'] = $evidence;
             }
             if ($evidence !== null || self::resendBlocked($row)) {
                 $rows[$index]['resend_blocked'] = true;
             }
             // Vypršelý koncept je nejistý hned, stejně jako v archivu podání.
-            if (IncomeTaxSubmissionGate::coversMessage($row) && (string) $row['dispatch_state'] === DispatchState::Sending->value
-                && (string) $row['dispatch_mode'] === 'gateway' && !$this->outbox->mayStillBeSent($supplierId, (int) $row['id'])) {
+            if (in_array((int) $row['id'], $held, true) && !isset($live[(int) $row['id']])) {
                 $rows[$index]['dispatch_state'] = DispatchState::SendUncertain->value;
             }
             if ((string) $row['dispatch_state'] !== SubmissionOutboxDeletionPolicy::DELETABLE_STATE->value) {
@@ -1267,6 +1299,36 @@ final readonly class SubmissionOutboxService
                 throw $e;
             }
         }
+    }
+
+    /**
+     * Uvázlé přiznání, které databáze nedovolí vést jako odeslané: chybí ověření schránky příjemce nebo podkladu
+     * (CHECK `chk_submission_outbox_box_verification_gate` a `chk_submission_outbox_validation_gate`).
+     *
+     * @param array<string,mixed> $row
+     */
+    private static function sentStateRefused(array $row): bool
+    {
+        $mode = (string) $row['dispatch_mode'];
+
+        return IncomeTaxSubmissionGate::coversMessage($row) && $mode !== 'manual'
+            && (string) $row['dispatch_state'] === DispatchState::Sending->value
+            && (!in_array($row['artifact_validation_status'], ['passed', 'skipped'], true)
+                || ($mode !== 'gateway' && $row['recipient_box_verified_at'] === null));
+    }
+
+    /**
+     * Výsledek dohledání: zpráva odešla. Volající ho dostane i tam, kde řádek fronty zůstává uzavřený.
+     *
+     * @param array<string,mixed> $row
+     * @return array<string,mixed>
+     */
+    private function proveStuckMessage(int $supplierId, array $row, string $messageId): array
+    {
+        $userId = $row['confirmed_by'] !== null ? (int) $row['confirmed_by'] : null;
+
+        return ['lookup' => 'found', 'external_message_id' => $messageId]
+            + $this->recordLateEvidence($supplierId, $row, $userId, $messageId, new \DateTimeImmutable('now'))['row'];
     }
 
     /** Přiznání, které neprošlo odesílací branou, jde podat jen novým zařazením {@see SubmissionOutboxRepository::claimForSending()}. */

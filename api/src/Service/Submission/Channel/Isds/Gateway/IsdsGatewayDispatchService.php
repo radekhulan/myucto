@@ -395,6 +395,10 @@ final readonly class IsdsGatewayDispatchService
         } catch (SubmissionChannelException $e) {
             // Odpověď, kterou nejde přečíst, vložení nevyvrací. U přiznání proto platí totéž co při přerušení.
             $unknown = $incomeTax && in_array($e->errorCode, self::UNKNOWN_INSERTION, true);
+            if (!$incomeTax && $e->errorCode === 'isds_gateway_concept_status_missing') {
+                // Rozlišení má význam jen u přiznání, ostatním agendám kód zůstává.
+                $e = new SubmissionChannelException('isds_gateway_concept_rejected', $e->getMessage(), $e->httpStatus, $e);
+            }
             $this->settle($session, $unknown ? 'uncertain' : 'failed', $e->errorCode, $e->getMessage());
             $this->client->logout($registration, $credential);
             if ($unknown) {
@@ -871,14 +875,26 @@ final readonly class IsdsGatewayDispatchService
             }
             return $closed;
         });
-        try {
-            return $write();
-        } catch (\PDOException $e) {
-            // Výsledek od datové schránky podruhé nezískáme, přihlášení je spotřebované. Souběh zámků proto zopakuj.
-            if ($from === null || !$this->carriesIncomeTax($session) || !TransactionFailure::lockConflict($e) || $this->db->pdo()->inTransaction()) {
-                throw $e;
+        $outer = $this->db->pdo()->inTransaction();
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                return $write();
+            } catch (\PDOException $e) {
+                if (!TransactionFailure::lockConflict($e) || ($outer && TransactionFailure::aborted($e)) || !$this->carriesIncomeTax($session)) {
+                    throw $e;
+                }
+                // Výsledek od datové schránky podruhé nezískáme, přihlášení je spotřebované. Souběh zámků proto zopakuj.
+                if ($attempt < 2) {
+                    continue;
+                }
+                if ($state !== 'uncertain') {
+                    throw $e;
+                }
+                // Zpráva je zabraná a po vypršení se bere za nejistou i bez zápisu. „Akce se neprovedla“ by neplatilo.
+                $this->logger->critical('ISDS gateway uncertainty could not be recorded', ['supplier_id' => $supplierId, 'outbox_id' => $outboxId, 'session_id' => (int) $session['id'], 'error' => $e->getMessage()]);
+
+                return false;
             }
-            return $write();
         }
     }
 

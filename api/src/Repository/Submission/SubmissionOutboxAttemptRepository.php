@@ -69,6 +69,17 @@ final class SubmissionOutboxAttemptRepository
         return $row;
     }
 
+    /** Doložené odeslání, o kterém se aplikace dozvěděla až dodatečně. Jeden zápis, aby po pádu nezbyl pokus bez čísla. */
+    public function recordProven(int $supplierId, int $outboxId, string $channel, string $requestSha256, string $correlationReference, string $externalMessageId, ?int $createdBy): void
+    {
+        $this->db->pdo()->prepare(
+            'INSERT INTO ' . self::TABLE . '
+                (supplier_id, outbox_id, channel, attempt_no, outcome, request_sha256,
+                 correlation_reference, external_message_id, started_at, finished_at, created_by)
+             VALUES (?, ?, ?, ?, \'sent\', ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?)'
+        )->execute([$supplierId, $outboxId, $channel, $this->nextAttemptNo($supplierId, $outboxId), $requestSha256, $correlationReference, $externalMessageId, $createdBy]);
+    }
+
     /** @return array<string,mixed> */
     public function markSent(int $supplierId, int $attemptId, string $externalMessageId, int $expectedVersion): array
     {
