@@ -83,13 +83,13 @@ const state = computed<CardState>(() => {
   </section>
   <section v-if="operations.length || formManifest" class="space-y-2" data-test="operations">
    <h3 class="font-semibold">{{ t('nonprofitDppo.operations.title') }}</h3>
-   <p v-if="formManifest" class="text-sm text-neutral-500" data-test="form-manifest">{{ t('nonprofitDppo.operations.form', { code: formManifest.form_code, version: formManifest.form_version, date: formManifest.form_date }) }}</p>
+   <p v-if="formManifest" class="text-sm text-neutral-500" data-test="form-manifest">{{ t('nonprofitDppo.operations.form', { code: formManifest.form_code, version: formManifest.form_version, date: formatDate(formManifest.form_date) }) }}</p>
    <ul v-if="operations.length" class="space-y-1 text-sm">
     <li v-for="op in operations" :key="op.key" :data-operation="op.key" :data-allowed="String(op.allowed)"><span class="font-medium">{{ t(`nonprofitDppo.operations.labels.${op.key}`) }}</span> · <span :class="op.allowed ? 'text-success-700 dark:text-success-800' : 'text-warning-700'">{{ t(op.allowed ? 'nonprofitDppo.operations.supported' : 'nonprofitDppo.operations.blocked') }}</span><span v-if="!op.allowed && op.message" data-test="operation-message"> - {{ op.message }}</span></li>
    </ul>
    <div v-if="formPeriodUnsupported && formManifest" class="space-y-1 rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="form-period-unsupported">
     <p class="font-medium">{{ t('nonprofitDppo.operations.form_period_title') }}</p>
-    <p>{{ t('nonprofitDppo.operations.form_period_hint', { code: formManifest.form_code.toUpperCase(), version: formManifest.form_version, date: formManifest.form_date }) }}</p>
+    <p>{{ t('nonprofitDppo.operations.form_period_hint', { code: formManifest.form_code.toUpperCase(), version: formManifest.form_version, date: formatDate(formManifest.form_date) }) }}</p>
     <a :href="formManifest.official_source" target="_blank" rel="noopener noreferrer" data-test="form-period-source" class="text-xs font-medium text-primary-600 hover:underline">{{ t('nonprofitDppo.operations.form_period_link', { code: formManifest.form_code.toUpperCase() }) }} →</a>
    </div>
   </section>

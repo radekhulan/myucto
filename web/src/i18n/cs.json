@@ -49986,6 +49986,12 @@
     "savingIncomplete": "Vyberte náklad a účel, zadejte částku větší než nula (bez mezer, nejvýš dvě desetinná místa) a doplňte podklady.",
     "savingIncompleteActivity": "Vyberte náklad a účel, zadejte částku větší než nula (bez mezer, nejvýš dvě desetinná místa), doplňte podklady, potvrďte nepodnikatelskou činnost a zdůvodněte ji.",
     "reverseIncomplete": "Vyberte použití ke zrušení a napište důvod.",
+    "reverseNone": "Všechna použití této úspory už jsou zrušená.",
+    "filingBasis": {
+      "zdp_38m": "§ 38m ZDP",
+      "zdp_38mb_a": "§ 38mb písm. a) ZDP",
+      "zdp_38mb_b": "§ 38mb písm. b) ZDP"
+    },
     "reductionIncomplete": "Zadejte snížení v celých korunách (0 nebo víc, bez mezer) a doložte nárok a účel.",
     "savingsFailed": "Daňové úspory se nepodařilo načíst. Ostatní části stránky platí.",
     "savingsRetry": "Zkusit znovu",
@@ -49995,6 +50001,7 @@
     "savingSwitch": "Přepnout období",
     "reductionState": {
       "profile": "Nejdřív potvrďte právní profil v kartě 1.",
+      "profileClosed": "Období je uzavřené a nemá potvrzený právní profil, snížení v něm proto nejde zadat.",
       "check": "Nejdřív ověřte připravenost výpočtu.",
       "fixFirst": "Nejdřív vyřešte: {step}.",
       "noRight": "Výpočet vidí uživatel s právem ke čtení výkazů.",

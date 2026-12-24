@@ -50975,6 +50975,12 @@
     "savingIncomplete": "Select the cost and purpose, enter an amount greater than zero (no spaces, at most two decimal places) and add the supporting evidence.",
     "savingIncompleteActivity": "Select the cost and purpose, enter an amount greater than zero (no spaces, at most two decimal places), add the supporting evidence, confirm the non-business activity and explain it.",
     "reverseIncomplete": "Select the use to reverse and enter the reason.",
+    "reverseNone": "All uses of this saving have already been reversed.",
+    "filingBasis": {
+      "zdp_38m": "Section 38m of the Income Tax Act",
+      "zdp_38mb_a": "Section 38mb(a) of the Income Tax Act",
+      "zdp_38mb_b": "Section 38mb(b) of the Income Tax Act"
+    },
     "reductionIncomplete": "Enter the reduction in whole CZK (0 or more, no spaces) and the evidence of entitlement and purpose.",
     "savingsFailed": "The tax savings could not be loaded. The rest of the page is valid.",
     "savingsRetry": "Try again",
@@ -50984,6 +50990,7 @@
     "savingSwitch": "Switch period",
     "reductionState": {
       "profile": "Confirm the legal profile in card 1 first.",
+      "profileClosed": "The period is closed and has no confirmed legal profile, so a reduction cannot be entered in it.",
       "check": "Check the calculation readiness first.",
       "fixFirst": "Resolve this first: {step}.",
       "noRight": "The calculation is visible to users with the right to read reports.",

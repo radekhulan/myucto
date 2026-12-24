@@ -22,7 +22,9 @@ const steps = computed(() => {
 })
 const otherFindings = computed(() => {
  const shown = new Set(steps.value.filter(step => step.status === 'failed').map(step => step.code))
- return caps.value.preparation_findings.filter(finding => !shown.has(finding.code))
+ // Důvod nepodporovaného období stojí už v úvodu karty.
+ const intro = props.supported ? null : caps.value.operations?.compute?.message
+ return caps.value.preparation_findings.filter(finding => !shown.has(finding.code) && finding.message !== intro)
 })
 const blocked = computed(() => steps.value.some(step => step.status === 'failed'))
 const isAssessment = (step: ReadinessStep) => step.step === 'sources' || step.step === 'profile_match'

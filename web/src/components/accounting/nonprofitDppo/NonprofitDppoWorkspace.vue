@@ -324,10 +324,12 @@ async function confirm() {
   if (request.kind === 'profile') await api.confirmProfile(request.supplier, request.period, request.body); else if (request.kind === 'use') await api.confirmUse(request.supplier, request.source, request.body); else await api.confirmReverse(request.supplier, request.source, request.event, request.body)
   if (!current(ticket, supplier)) return
   sending.value = false; uncertain.value = false; pending.value = null; notice.value = t('nonprofitDppo.saved'); busy.value = false
+  const shown = period.value
   // Potvrzení zneplatní připravenost; rozepsané formuláře ostatních karet zůstanou.
   if (request.kind === 'profile') { if (openedForm.value === 'profile') openedForm.value = null; recheckAfterSaving.value = false; await reload() }
   else { Object.assign(savingsForm, emptySavingsForm(savingsForm.sourceId)); recheckAfterSaving.value = legal.value?.capabilities.readiness_checked === true || recheckAfterSaving.value; dropReadiness(); await reload(false, true) }
-  if (alive) { if (error.value) showError(null); else focusCard(request.kind === 'profile' ? 'profile' : 'savings') }
+  // Odkaz mohl mezitím přepnout období; jeho načítání stránku neposouvá.
+  if (alive && period.value === shown) { if (error.value) showError(null); else focusCard(request.kind === 'profile' ? 'profile' : 'savings', false, document.hasFocus()) }
  }
  catch (e) { if (!current(ticket, supplier)) return; const status = httpStatus(e); uncertain.value = !status || status >= 500; error.value = uncertain.value ? t('nonprofitDppo.uncertain') : message(e); if (!uncertain.value) { pending.value = null; plan.value = null; acknowledged.value = false } showError(request.kind === 'profile' ? 'profile' : 'savings') }
  finally { if (current(ticket, supplier)) { busy.value = false; sending.value = false } }
@@ -355,7 +357,8 @@ async function changeAcceptance(operation: 'accept' | 'revoke') {
    if (current(ticket, supplier) && !acceptanceFailed.value && acceptance.value?.accepted === (operation === 'accept')) { error.value = ''; await acceptanceSaved(ticket, supplier); return }
    if (current(ticket, supplier) && acceptanceFailed.value) distrustOperations()
   }
-  if (current(ticket, supplier)) { error.value = message(e); showError('filing') }
+  // Hláška, která už v kartě stojí, stránku podruhé neposouvá.
+  if (current(ticket, supplier) && (errorCard.value !== 'filing' || error.value !== message(e))) { error.value = message(e); showError('filing') }
  } finally { if (current(ticket, supplier)) busy.value = false }
 }
 async function acceptanceSaved(ticket: number, supplier: number) {
@@ -363,7 +366,7 @@ async function acceptanceSaved(ticket: number, supplier: number) {
  await refreshOperations(ticket, supplier)
  if (!current(ticket, supplier)) return
  if (error.value) showError('filing')
- else { await nextTick(); focusCard('filing') }
+ else { await nextTick(); focusCard('filing', false, document.hasFocus()) }
 }
 /** Akceptace mění jen dostupné operace; výsledek kontroly i výpočet platí dál a znovu se nesestavují. */
 async function refreshOperations(ticket: number, supplier: number) {
@@ -449,11 +452,14 @@ const reductionBlock = computed(() => {
  const caps = legal.value?.capabilities
  if (!caps || (native.value?.computed.nonprofit && nativeProofMatches.value)) return ''
  if (!supported.value) return caps.operations?.compute?.message ?? ''
- if (!legal.value?.latest && !calculationReady(caps)) return t('nonprofitDppo.reductionState.profile')
+ if (legal.value && !legal.value.latest && !calculationReady(caps)) return periodLocked(legal.value.period) ? t('nonprofitDppo.reductionState.profileClosed') : t(props.canManage ? 'nonprofitDppo.reductionState.profile' : 'nonprofitDppo.profileNoRight')
  if (calculationReady(caps)) return nativeResult.value === 'forbidden' ? t('nonprofitDppo.reductionState.noRight') : nativeReason.value
  const failed = caps.readiness_checked ? caps.readiness_steps?.find(step => step.status === 'failed') : null
  return failed ? t('nonprofitDppo.reductionState.fixFirst', { step: t(`nonprofitDppo.readiness.steps.${failed.step}`) }) : t('nonprofitDppo.reductionState.check')
 })
+/** Server posílá ustanovení jako kód; neznámý zůstane, jak přišel. */
+const FILING_BASES = ['zdp_38m', 'zdp_38mb_a', 'zdp_38mb_b']
+function filingBasis(code: string) { return FILING_BASES.includes(code) ? t(`nonprofitDppo.filingBasis.${code}`) : code }
 const savingsShown = computed(() => savingsFailed.value || Boolean(savings.value?.sources.length))
 const profileReviewData = computed(() => pending.value?.kind === 'profile' ? pending.value.body : null)
 
@@ -473,13 +479,13 @@ async function cancelProfile() {
  Object.assign(profileForm, profileFormOf(legal.value?.latest)); openedForm.value = null
  await nextTick(); focusCard('profile')
 }
-/** Posune stránku na kartu a zaměří její nadpis (`field` = první pole formuláře). Hledá jen ve vlastní ploše, stránka může být otevřená ve více panelech. */
-function focusCard(card: CardKey, field = false): boolean {
+/** Posune stránku na kartu a zaměří její nadpis (`field` = první pole formuláře, `focus` = false jen posune). Hledá jen ve vlastní ploše, stránka může být otevřená ve více panelech. */
+function focusCard(card: CardKey, field = false, focus = true): boolean {
  const element = root.value?.querySelector<HTMLElement>(`article[data-step="${card}"]`)
  if (!element) return false
  element.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
  const target = (field && element.querySelector<HTMLElement>('fieldset:not(:disabled) select, fieldset:not(:disabled) textarea')) || element.querySelector<HTMLElement>('h2')
- target?.focus({ preventScroll: true })
+ if (focus) target?.focus({ preventScroll: true })
  return true
 }
 /** Chybu akce ukáže v kartě, ze které vzešla, a přesune na ni stránku i fokus: hláška mimo obrazovku vypadá, jako by se nic nestalo. */
@@ -534,7 +540,7 @@ watch(status, value => emit('status', value), { immediate: true })
     <p v-if="reductionBlock" class="text-sm text-neutral-500" data-test="reduction-block">{{ reductionBlock }}</p>
     <p v-if="native?.return.status === 'final'" class="text-sm text-neutral-500" data-test="reduction-final">{{ t('nonprofitDppo.reductionState.final') }}</p>
     <p v-else-if="native && !canEditReturn" class="text-sm text-neutral-500" data-test="reduction-no-right">{{ t('nonprofitDppo.reductionState.noWrite') }}</p>
-    <dl v-if="native?.computed.nonprofit" class="grid gap-3 sm:grid-cols-2"><div><dt>{{ t('nonprofitDppo.filingObligation') }}</dt><dd>{{ t(native.computed.nonprofit.filing_obligation.required ? 'nonprofitDppo.required' : 'nonprofitDppo.notRequired') }} · {{ native.computed.nonprofit.filing_obligation.legal_basis }}</dd></div><div><dt>{{ t(preliminary ? 'nonprofitDppo.taxSavingPreliminary' : 'nonprofitDppo.taxSaving') }}</dt><dd>{{ kc(native.computed.nonprofit.saving.saving_kc) }}</dd></div></dl>
+    <dl v-if="native?.computed.nonprofit" class="grid gap-3 sm:grid-cols-2"><div><dt>{{ t('nonprofitDppo.filingObligation') }}</dt><dd>{{ t(native.computed.nonprofit.filing_obligation.required ? 'nonprofitDppo.required' : 'nonprofitDppo.notRequired') }} · {{ filingBasis(native.computed.nonprofit.filing_obligation.legal_basis) }}</dd></div><div><dt>{{ t(preliminary ? 'nonprofitDppo.taxSavingPreliminary' : 'nonprofitDppo.taxSaving') }}</dt><dd>{{ kc(native.computed.nonprofit.saving.saving_kc) }}</dd></div></dl>
     <InvalidReturnInputs v-if="native" :items="native.invalid_inputs ?? []" :can-edit="Boolean(canEditReturn && native.return.status === 'draft')" :busy="locked" @remove="removeInvalidInput" />
     <NonprofitDppoReductionEditor v-if="native?.computed.nonprofit" :supplier="supplier" :state="native" :next-period-missing="nextPeriodMissing" :can-edit="Boolean(nativeProofMatches && canEditReturn && legal.capabilities.can_edit_reduction) && !busy && !uncertain" @updated="native = $event" @state="reductionState = $event" />
     <p v-if="nextStep === 'accept'" class="text-sm text-neutral-500" data-test="reduction-before-acceptance">{{ t('nonprofitDppo.reductionState.beforeAcceptance') }}</p>
