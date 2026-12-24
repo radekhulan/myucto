@@ -43,12 +43,15 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentGuard;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotMaterializer;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 
@@ -171,10 +174,12 @@ final class J6PriorYearFundingTest extends TestCase
      * Revize potvrzená před obsahovým otiskem (#397) zůstává beze změny podkladů zdrojem čerpání dalších let a rok, který
      * z ní čerpá, aktuální. Kontrola uzávěrky jejího vlastního období ji dál hlásí jako zastaralou.
      */
-    public function testRevisionWithOriginalPageHashStaysDrawableUntilItsYearChanges(): void
+    #[TestWith([J6SourceRules::LATEST])]
+    #[TestWith([J6SourceRules::BASE])]
+    public function testRevisionWithOriginalPageHashStaysDrawableUntilItsYearChanges(string $rules): void
     {
         $grant = $this->grant('2024-06-01', '100.00');
-        $first = $this->confirmWithOriginalHash(2024, [$grant]);
+        $first = $this->confirmWithOriginalHash(2024, [$grant], $rules);
         self::assertSame(['assessment_stale'], $this->staleness(2024));
         self::assertSame([[$first, true]], $this->referenceState(2025));
         $cost = $this->cost('2025-06-01', '100.00');
@@ -332,7 +337,7 @@ final class J6PriorYearFundingTest extends TestCase
         self::assertSame([], $this->staleness(2025));
     }
 
-    /** Rok přijetí, jehož právní profil nejde doložit, zdrojem není; pozdější rok s vlastní dotací posoudit jde. */
+    /** Rok přijetí, jehož právní profil nejde doložit, zdrojem není; přehledy ani podklady pozdějšího roku kvůli tomu nespadnou. */
     public function testUnprovableProfileOfEarlierYearDoesNotBreakLaterYears(): void
     {
         $this->legalProfile(2024, 'non_vpp', 0);
@@ -720,14 +725,14 @@ final class J6PriorYearFundingTest extends TestCase
      * Potvrzená revize s původním otiskem nad kořenem stránek (stav před #397): týž výpočet a zápis jako potvrzení,
      * jen snímek a hlavička výpočtu nesou původní otisk.
      */
-    private function confirmWithOriginalHash(int $year, array $rows): int
+    private function confirmWithOriginalHash(int $year, array $rows, string $rules = J6SourceRules::LATEST): int
     {
         $context = $this->draft($year, $rows);
         $manifests = $this->container->get(NonprofitTaxSnapshotManifestRepository::class);
         $hasher = $this->container->get(NonprofitTaxSnapshotHasher::class);
-        $snapshot = $this->container->get(NonprofitTaxSnapshotMaterializer::class)->materializeCurrent($this->supplier, $context->periodId);
+        $snapshot = $this->container->get(NonprofitTaxSnapshotMaterializer::class)->materializeCurrent($this->supplier, $context->periodId, $rules);
         $findings = $manifests->manifest($this->supplier, $snapshot->id)['finding_count'];
-        $header = $this->container->get(J6CurrentProviderFactory::class)->header($this->supplier, $context->periodId);
+        $header = $this->container->get(NonprofitTaxSnapshotBatchReader::class)->header($this->supplier, $context->periodId, true, $rules);
         $original = $hasher->input($header, $hasher->header($header), $snapshot->rootHash, $snapshot->rowCount, $findings, $snapshot->chunkCount);
         self::assertNotSame($snapshot->inputHash, $original);
         $copy = $this->copyRows('nonprofit_tax_snapshot_manifests', 'id', $snapshot->id, ['input_hash' => $original]);

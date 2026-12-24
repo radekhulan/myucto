@@ -50427,7 +50427,7 @@ components:
             assessment_missing, assessment_withdrawn, assessment_stale, sources_incomplete, mixed_framework,
             svj_income_unclassified, assessment_legal_profile_conflict (postavení potvrzené revize nesouhlasí
             s aktuálním právním profilem nebo modulem SVJ; revize je jinak aktuální), assessment_prior_year_stale
-            (změnil se dřívější rok, ze kterého posouzení čerpá zdroj; roky v prior_years) a legal_profile_unavailable
+            (změnil se dřívější rok, na jehož zdroj posouzení navazuje; roky v prior_years) a legal_profile_unavailable
             (právní profil období nejde doložit, důvod v message).
         line_id:
           type: integer

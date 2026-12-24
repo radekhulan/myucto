@@ -29724,7 +29724,7 @@
       "sources_incomplete": "podklady obsahují zjištění, která je třeba opravit",
       "mixed_framework": "smíšené účetní rámce",
       "svj_income_unclassified": "nezařazený příjem SVJ",
-      "assessment_prior_year_stale": "změnil se dřívější rok, ze kterého posouzení čerpá zdroj – od nejnovějšího roku odvolejte všechna posouzení, která na uvedené roky navazují čerpáním nebo vratkou, přímo nebo přes jiný rok, včetně uvedených let, pokud sama navazují na dřívější, a potom posouzení znovu potvrďte od nejstaršího roku. Dotčené roky a zápisy zdroje",
+      "assessment_prior_year_stale": "změnil se dřívější rok, na jehož zdroj posouzení navazuje – od nejnovějšího roku odvolejte všechna posouzení, která na uvedené roky navazují čerpáním nebo vratkou, přímo nebo přes jiný rok, včetně uvedených let, pokud sama navazují na dřívější, a potom posouzení znovu potvrďte od nejstaršího roku. Dotčené roky a zápisy zdroje",
       "assessment_legal_profile_conflict": "postavení potvrzeného posouzení nesouhlasí s právním profilem nebo modulem SVJ – obnovte koncept a potvrďte posouzení znovu",
       "legal_profile_unavailable": "právní profil období nejde doložit – opravte ho novým potvrzením",
       "posture": "posouzení: {asserted}, profil: {expected}",

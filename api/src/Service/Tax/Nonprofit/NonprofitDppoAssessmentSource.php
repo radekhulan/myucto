@@ -28,7 +28,7 @@ final readonly class NonprofitDppoAssessmentSource
     public const int MAX_RESULT_ROWS = 100000;
 
     /** Hláška končí výčtem období a čísel zápisů zdroje, v katalogu překladů je jen její začátek. */
-    private const string PRIOR_YEAR_STALE = 'Potvrzené posouzení J6 čerpá zdroj z dřívějšího roku, který se od svého potvrzení změnil nebo už potvrzený není. Od nejnovějšího roku odvolejte všechna posouzení, která na uvedené roky navazují čerpáním nebo vratkou, přímo nebo přes jiný rok, včetně uvedených let, pokud sama navazují na dřívější. Potom posouzení znovu potvrďte od nejstaršího roku. Uzavřené období je potřeba nejdřív otevřít; když už otevřít nejde, opravu řeší dodatečné přiznání připravené mimo tento výpočet. Dotčené roky a zápisy zdroje: ';
+    private const string PRIOR_YEAR_STALE = 'Potvrzené posouzení J6 navazuje na zdroj z dřívějšího roku, který se od svého potvrzení změnil nebo už potvrzený není. Od nejnovějšího roku odvolejte všechna posouzení, která na uvedené roky navazují čerpáním nebo vratkou, přímo nebo přes jiný rok, včetně uvedených let, pokud sama navazují na dřívější. Potom posouzení znovu potvrďte od nejstaršího roku. Uzavřené období je potřeba nejdřív otevřít; když už otevřít nejde, opravu řeší dodatečné přiznání připravené mimo tento výpočet. Dotčené roky a zápisy zdroje: ';
 
     public function __construct(
         private NonprofitTaxAssessmentRepository $legacy,
