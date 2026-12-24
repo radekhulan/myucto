@@ -731,6 +731,10 @@ final class J6PriorYearFundingTest extends TestCase
         $manifests = $this->container->get(NonprofitTaxSnapshotManifestRepository::class);
         $hasher = $this->container->get(NonprofitTaxSnapshotHasher::class);
         $snapshot = $this->container->get(NonprofitTaxSnapshotMaterializer::class)->materializeCurrent($this->supplier, $context->periodId, $rules);
+        // Koncept nese podklady podle téže verze pravidel jako revize, která z něj vznikne.
+        $this->pdo->prepare('UPDATE nonprofit_tax_drafts SET source_manifest_id=?,source_input_hash=? WHERE supplier_id=? AND id=?')
+            ->execute([$snapshot->id, $snapshot->inputHash, $this->supplier, $context->draftId]);
+        $context = new J6DraftContext($this->supplier, $context->periodId, $context->draftId, $context->revision, $this->actor, $snapshot->inputHash);
         $findings = $manifests->manifest($this->supplier, $snapshot->id)['finding_count'];
         $header = $this->container->get(NonprofitTaxSnapshotBatchReader::class)->header($this->supplier, $context->periodId, true, $rules);
         $original = $hasher->input($header, $hasher->header($header), $snapshot->rootHash, $snapshot->rowCount, $findings, $snapshot->chunkCount);
