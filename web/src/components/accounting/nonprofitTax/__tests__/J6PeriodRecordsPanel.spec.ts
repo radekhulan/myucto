@@ -99,6 +99,65 @@ describe('J6PeriodRecordsPanel', () => {
     expect(mocks.success).not.toHaveBeenCalled()
   })
 
+  it('hands over the written part before the error, taking over the draft clears the message', async () => {
+    mocks.plan.mockResolvedValue(step({ counts: { write: 2 } }))
+    mocks.write.mockResolvedValueOnce(step({ counts: { write: 1 }, next: 500, revision: 5 })).mockRejectedValueOnce(new Error('conflict'))
+    mocks.getDraft.mockResolvedValue({ draft: { ...draft, revision_no: 5 } })
+    const order: string[] = []
+    const wrapper = panel({ onChanged: () => order.push('changed'), onFailed: () => order.push('failed') })
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    await wrapper.find(at('period-records-run')).trigger('click')
+    await flushPromises()
+    expect(order).toEqual(['changed', 'failed'])
+  })
+
+  it('reports a write interrupted by leaving, not a finished one', async () => {
+    for (const [next, reports] of [[500, 1], [null, 0]] as const) {
+      const left = vi.fn()
+      let finish!: (value: unknown) => void
+      mocks.plan.mockResolvedValue(step({ counts: { write: 1 } }))
+      mocks.write.mockReset().mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      const wrapper = panel({ leaveReport: () => left })
+      await wrapper.find(at('period-records-apply')).trigger('click')
+      await flushPromises()
+      await wrapper.find(at('period-records-run')).trigger('click')
+      expect(wrapper.find(at('period-records-close')).attributes('disabled')).toBeDefined()
+      wrapper.unmount()
+      expect(wrapper.emitted('writing')!.at(-1)).toEqual([false])
+      finish(step({ counts: { write: 1 }, next, revision: 5 }))
+      await flushPromises()
+      expect([mocks.write.mock.calls.length, left.mock.calls.length, mocks.getDraft.mock.calls.length]).toEqual([1, reports, 0])
+    }
+  })
+
+  it('a changed line opens the editor with the saved decision, a manual one returns to the saved', async () => {
+    const payload = { title: 'business', evidence: 'Syntetická faktura' }
+    const saved = { id: 3, version_no: 1, state: 'active', payload, row, author: 'Alena', created_at: '2026-12-24 10:00:00', note: null }
+    mocks.plan.mockResolvedValue(step({ counts: { confirm: 1, manual: 1 }, items: [
+      { source_id: 'line:1', class: 'confirm', row, title: null, saved, error: null }, { source_id: 'line:2', class: 'manual', row, title: 'business', saved, error: null }] }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    await wrapper.find(at('period-records-item-assess')).trigger('click')
+    expect(wrapper.emitted('assess')).toEqual([[{ source_id: 'line:1', payload }]])
+    await wrapper.find(at('period-records-item-revert')).trigger('click')
+    await flushPromises()
+    expect(mocks.plan.mock.calls.at(-1)!.slice(3)).toEqual(['apply', { source_ids: ['line:2'], revision: 4, replace: true }])
+  })
+
+  it('without a draft and in a closed period only the list stays', async () => {
+    mocks.list.mockResolvedValue({ head: 9, rows: [decision(1)], next: null })
+    for (const props of [{ draft: null }, { locked: true }]) {
+      const wrapper = panel(props)
+      expect([wrapper.find(at('period-records-save')).exists(), wrapper.find(at('period-records-apply')).exists()]).toEqual([false, false])
+      await wrapper.find(at('period-records-list-toggle')).trigger('click')
+      await flushPromises()
+      expect(wrapper.find(at('period-record-view-vanished')).exists()).toBe(props.draft !== null)
+      expect(wrapper.find(at('period-record-cancel')).exists()).toBe(!props.locked)
+    }
+  })
+
   it('a reader sees only the saved list, a locked draft says why', () => {
     const reader = panel({ canManage: false })
     expect([reader.find(at('period-records-save')).exists(), reader.find(at('period-records-list-toggle')).exists()]).toEqual([false, true])

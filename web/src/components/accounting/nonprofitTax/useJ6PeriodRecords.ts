@@ -94,7 +94,7 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
     }
   }
 
-  /** @returns výsledek i při zastavení; null = nic se nespustilo nebo plocha mezitím přešla jinam */
+  /** @returns výsledek i při zastavení; null = nic se nespustilo nebo plocha mezitím přešla jinam a zápis zůstal nedokončený */
   async function run(replace: boolean): Promise<PeriodRecordRun | null> {
     const from = plan.value
     if (!from || phase.value !== 'planned') return null
@@ -106,11 +106,12 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
       do {
         const step: PeriodRecordStep = await nonprofitTaxPeriodRecordsApi.write(at.supplier, at.period, at.draft, from.mode,
           { ...from.scope, revision: out.revision, replace, expected_head: head, check: from.check, ...(after === null ? {} : { after }) })
-        if (at.ended()) return null
         out.revision = step.revision
         out.steps++
         head = step.head
         add(out, step)
+        // Odchod během poslední dávky: zápis je celý, jen ho už nemá kdo ukázat.
+        if (at.ended()) return step.next === null ? { ...out, complete: true } : null
         done.value += processed(step)
         after = step.next
       } while (after !== null)

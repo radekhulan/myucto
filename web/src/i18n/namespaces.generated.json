@@ -139,6 +139,7 @@
     "nonprofitTax",
     "nonprofitTaxJ6",
     "nonprofitTaxNative",
+    "nonprofitTaxPeriodRecords",
     "nonprofitTaxProgress",
     "number_series",
     "number_template",
@@ -1043,6 +1044,7 @@
       "nonprofitTax",
       "nonprofitTaxJ6",
       "nonprofitTaxNative",
+      "nonprofitTaxPeriodRecords",
       "nonprofitTaxProgress"
     ],
     "accounting-statement-mapping": [
@@ -1597,6 +1599,7 @@
       "checks",
       "nonprofitTax",
       "nonprofitTaxJ6",
+      "nonprofitTaxPeriodRecords",
       "nonprofitTaxProgress",
       "taxReturn"
     ],

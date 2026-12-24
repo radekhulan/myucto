@@ -4,8 +4,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 import J6AssessmentWorkspace from '../J6AssessmentWorkspace.vue'
 
 const api = vi.hoisted(() => ({
-  periodSummary: vi.fn(), preview: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), activities: vi.fn(), decisions: vi.fn(), proposals: vi.fn(), sourceGroups: vi.fn(),
+  periodSummary: vi.fn(), preview: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), activities: vi.fn(), decisions: vi.fn(), proposals: vi.fn(), sourceGroups: vi.fn(), getDraft: vi.fn(),
 }))
+const records = vi.hoisted(() => ({ plan: vi.fn(), write: vi.fn(), list: vi.fn() }))
+vi.mock('@/api/nonprofitTaxPeriodRecords', () => ({ nonprofitTaxPeriodRecordsApi: records }))
 const router = vi.hoisted(() => ({ replace: vi.fn() }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
@@ -19,7 +21,7 @@ vi.mock('../J6SourceGroups.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return { default: defineComponent({
     name: 'GroupsStub', props: ['draft', 'capabilities', 'editable', 'busy', 'reloadToken', 'resolvable', 'restoreDisabled', 'restoreReason'],
-    emits: ['changed', 'failed', 'running', 'open', 'show-rows', 'resolve', 'declare-activity'],
+    emits: ['changed', 'failed', 'running', 'open', 'show-rows', 'resolve', 'declare-activity', 'period-records'],
     setup: props => () => h('div', { 'data-test': 'groups-stub', 'data-token': props.reloadToken, 'data-revision': (props.draft as { revision_no: number }).revision_no }),
   }) }
 })
@@ -499,5 +501,35 @@ describe('J6 workspace progress', () => {
     await (w.vm as unknown as { goToStep: (action: string) => Promise<void> }).goToStep('activities')
     await flushPromises()
     expect(api.activities).toHaveBeenCalled()
+  })
+
+  it('applies the saved records of a group in the panel above the draft and takes the draft over', async () => {
+    const w = render()
+    const groups = await groupsMode(w)
+    records.plan.mockResolvedValue({ counts: { write: 1 }, items: [], activities: [], next: null, revision: 3, head: 9, posture: 'rules:narrow_vpp', check: 'token', invalidated: [] })
+    records.write.mockResolvedValue({ counts: { write: 1 }, items: [], activities: [], next: null, revision: 4, head: 9 })
+    api.getDraft.mockResolvedValue({ draft: { ...draft, revision_no: 4 }, capabilities, legal_profile: legal, decision_schema: {} })
+    groups.vm.$emit('period-records', 'apply', 'g', '602')
+    await flushPromises()
+    expect(records.plan.mock.calls[0]!.slice(0, 5)).toEqual([1, 7, 11, 'apply', { group: 'g', revision: 3, replace: false }])
+    await w.get('[data-test=period-records-run]').trigger('click')
+    await flushPromises()
+    expect(groups.props('draft')).toMatchObject({ revision_no: 4 })
+    expect(groups.props('busy')).toBe(false)
+  })
+
+  it('keeps the message of a stopped apply after taking the written part over', async () => {
+    const w = render()
+    const groups = await groupsMode(w)
+    records.plan.mockResolvedValue({ counts: { write: 2 }, items: [], activities: [], next: null, revision: 3, head: 9, posture: 'rules:narrow_vpp', check: 'token', invalidated: [] })
+    records.write.mockResolvedValueOnce({ counts: { write: 1 }, items: [], activities: [], next: 500, revision: 4, head: 9 })
+      .mockRejectedValueOnce({ response: { data: { error: { code: 'nonprofit_tax_period_records_changed', message: 'Syntetická souběžná změna' } } } })
+    api.getDraft.mockResolvedValue({ draft: { ...draft, revision_no: 4 }, capabilities, legal_profile: legal, decision_schema: {} })
+    groups.vm.$emit('period-records', 'apply', 'g', '602')
+    await flushPromises()
+    await w.get('[data-test=period-records-run]').trigger('click')
+    await flushPromises()
+    expect(groups.props('draft')).toMatchObject({ revision_no: 4 })
+    expect(w.get('[role=alert]').text()).toContain('nonprofitTaxJ6.errors.nonprofit_tax_period_records_changed')
   })
 })

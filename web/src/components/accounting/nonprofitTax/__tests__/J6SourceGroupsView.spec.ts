@@ -2,10 +2,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import type { J6Capabilities, J6SourceGroup } from '@/api/nonprofitTaxJ6Types'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import RowActionsMenu from '@/components/ui/RowActionsMenu.vue'
 import J6SourceGroups from '../J6SourceGroups.vue'
 import { useJ6SourceGroups } from '../useJ6SourceGroups'
 
-const mocks = vi.hoisted(() => ({ sourceGroups: vi.fn(), toast: vi.fn() }))
+const mocks = vi.hoisted(() => ({ sourceGroups: vi.fn(), sourceGroupRows: vi.fn(), patchDecisions: vi.fn(), plan: vi.fn(), toast: vi.fn() }))
+vi.mock('@/api/nonprofitTaxPeriodRecords', () => ({ nonprofitTaxPeriodRecordsApi: mocks }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: mocks }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: mocks.toast }) }))
 vi.mock('../j6Labels', async original => ({ ...(await original<typeof import('../j6Labels')>()), loadActivityKinds: () => Promise.resolve([]) }))
@@ -124,6 +127,43 @@ describe('J6SourceGroups', () => {
     await flushPromises()
     expect(proposals.get('[data-test="groups-blocked-resolve"]').attributes('disabled')).toBeUndefined()
     expect(proposals.find('[data-test="groups-blocked-reason"]').exists()).toBe(false)
+  })
+
+  it('saves and applies the records of one group through the workspace panel', async () => {
+    mocks.sourceGroups.mockReset()
+    mocks.sourceGroups.mockResolvedValue({ revision: 4, groups: [group({ rows: 2, decided: 2 }), group({ key: 'fund_release|91|main||', branch: 'fund_release', account_id: 91, account_code: '911000', activity_kind_id: null, rows: 1 })], declared_cohorts: [], after: null })
+    const wrapper = render()
+    await flushPromises()
+    const actions = all(wrapper, 'group-row').map(row => row.getComponent(RowActionsMenu).props('actions').filter(item => item.show !== false))
+    expect(actions.map(items => items.map(item => item.key))).toEqual([['apply', 'save', 'redo'], ['apply']])
+    actions[0]![1]!.run!()
+    expect(wrapper.emitted('period-records')![0]!.slice(0, 2)).toEqual(['save', 'expense|41|main|77|subject'])
+    const readOnly = render({ editable: false })
+    await flushPromises()
+    expect(readOnly.findComponent(RowActionsMenu).exists()).toBe(false)
+  })
+
+  it('deciding a group again deletes its decisions only after a confirmation with the counts', async () => {
+    mocks.sourceGroups.mockReset()
+    mocks.sourceGroups.mockResolvedValue({ revision: 4, groups: [group({ rows: 3, decided: 3 })], declared_cohorts: [], after: null })
+    mocks.sourceGroupRows.mockResolvedValue({ revision: 4, after: null, rows: [{ source_id: 'line:1', decision_hash: 'a', exception: null },
+      { source_id: 'line:2', decision_hash: 'b', exception: 'finding' }, { source_id: 'line:3', decision_hash: 'c', exception: null }] })
+    mocks.plan.mockResolvedValue({ counts: { new: 1, same: 2 }, next: null, head: 9 })
+    mocks.patchDecisions.mockResolvedValue({ draft: { id: 11, revision_no: 5 } })
+    const wrapper = render()
+    await flushPromises()
+    all(wrapper, 'group-row')[0]!.getComponent(RowActionsMenu).props('actions').find(item => item.key === 'redo')!.run!()
+    await flushPromises()
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    const dialog = wrapper.getComponent(ConfirmDialog)
+    expect(dialog.props('message')).toContain('"count":2')
+    expect(dialog.props('message')).toContain('nonprofitTaxPeriodRecords.redo.unsaved {"count":1}')
+    dialog.vm.$emit('confirm')
+    await flushPromises()
+    expect(mocks.patchDecisions).toHaveBeenCalledWith(22, 7, 11, { expected_revision: 4, upserts: [], deletes: [{ source_id: 'line:1' }, { source_id: 'line:3' }] })
+    expect(wrapper.emitted('changed')).toHaveLength(1)
+    expect(wrapper.emitted('running')!.at(-1)).toEqual([false])
+    expect(wrapper.find('[data-test="panel-stub"]').exists()).toBe(true)
   })
 
   it('filters groups to undecided ones and opens the rows of a group in the source table', async () => {

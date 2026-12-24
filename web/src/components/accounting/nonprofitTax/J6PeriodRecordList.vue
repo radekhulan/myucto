@@ -17,13 +17,14 @@ import { periodPosture, periodRowLabel } from './j6PeriodRecords'
  * Seznam rozhodnutí a činností uložených k období, jejich historie a zrušení. Zobrazí i záznamy, jejichž řádek nebo druh činnosti
  * už v podkladech konceptu není. Zrušení vyžaduje důvod; koncepty zrušené rozhodnutí odeberou až dalším použitím uložených.
  */
-const props = defineProps<{ supplierId: number; periodId: number; draftId: number; kinds: DimensionValue[]; editable: boolean; reloadToken: number }>()
+const props = defineProps<{ supplierId: number; periodId: number; draftId: number | null; kinds: DimensionValue[]; editable: boolean; reloadToken: number }>()
 const emit = defineEmits<{ failed: [error: unknown] }>()
 const { t, te, locale } = useI18n()
 const toast = useToast()
 const MAX_CANCEL = 500
-const VIEWS = ['decision', 'activity', 'vanished'] as const
-type View = typeof VIEWS[number]
+type View = 'decision' | 'activity' | 'vanished'
+/** Zaniklé řádky se poznají podle podkladů konceptu. */
+const VIEWS = computed<View[]>(() => props.draftId === null ? ['decision', 'activity'] : ['decision', 'activity', 'vanished'])
 
 const view = ref<View>('decision')
 /** Skupina řádku, na kterou je seznam zúžený (jen rozhodnutí téhož postavení). */
@@ -45,8 +46,8 @@ const cancellable = computed(() => rows.value.slice(0, MAX_CANCEL))
 const offersBulk = computed(() => (view.value === 'vanished' || group.value !== null) && rows.value.length > 1)
 
 function request(after: number | null): Promise<PeriodRecordPage> {
-  if (view.value === 'vanished') return nonprofitTaxPeriodRecordsApi.vanished(props.supplierId, props.periodId, props.draftId, after)
-  const filter: PeriodRecordFilter = { kind: view.value, ...(group.value ? { group: group.value.group, posture: group.value.posture } : {}) }
+  if (view.value === 'vanished' && props.draftId !== null) return nonprofitTaxPeriodRecordsApi.vanished(props.supplierId, props.periodId, props.draftId, after)
+  const filter: PeriodRecordFilter = { kind: view.value === 'activity' ? 'activity' : 'decision', ...(group.value ? { group: group.value.group, posture: group.value.posture } : {}) }
   return nonprofitTaxPeriodRecordsApi.list(props.supplierId, props.periodId, filter, after)
 }
 async function load(after: number | null = null) {

@@ -31,6 +31,7 @@ import J6JointChangeNotice from './J6JointChangeNotice.vue'
 import { useTabList } from '@/composables/useTabList'
 import J6PreviewTables from './J6PreviewTables.vue'
 import J6SourceFindings from './J6SourceFindings.vue'
+import J6PeriodRecordsPanel from './J6PeriodRecordsPanel.vue'
 import J6SourceGroups from './J6SourceGroups.vue'
 import J6SourceTable from './J6SourceTable.vue'
 import { mergeJ6Envelope } from './j6Envelope'
@@ -60,6 +61,7 @@ const working = ref(false)
 const childActing = ref(false)
 const restoreBusy = ref(false)
 const proposalsBusy = ref(false)
+const recordsBusy = ref(false)
 const error = ref('')
 /** Pole rozhodnutí, ke kterému server poslední chybu přiřadil (`error.field`); editor ji ukáže u pole místo obecného boxu. */
 const errorField = ref<{ field: string; source_id: string | null } | null>(null)
@@ -104,7 +106,7 @@ const SOURCE_MODES = ['rows', 'groups'] as const
 const sourceMode = ref<(typeof SOURCE_MODES)[number]>('rows')
 /** Probíhá ověření nebo zápis skupiny: obnova přehledu (návrat do záložky) počká na jeho konec. */
 const groupRunning = ref(false)
-const busy = computed(() => working.value || groupRunning.value || childActing.value || restoreBusy.value || proposalsBusy.value)
+const busy = computed(() => working.value || groupRunning.value || childActing.value || restoreBusy.value || proposalsBusy.value || recordsBusy.value)
 /** Otevřený panel skupiny drží šablonu i hlášku zastaveného zápisu: přehled počká na jeho zavření. */
 const groupOpen = ref(false)
 let overviewPending = false
@@ -112,8 +114,9 @@ let overviewPending = false
 const overviewHeld = ref(false)
 const restoreWriting = ref(false)
 const proposalsWriting = ref(false)
+const recordsWriting = ref(false)
 /** Běžící zápis panelu činností, financování, historie, editoru, obnovy nebo návrhů: odpojená komponenta by výsledek zápisu ani chybu neohlásila. */
-const childWriting = computed(() => childActing.value || restoreWriting.value || proposalsWriting.value)
+const childWriting = computed(() => childActing.value || restoreWriting.value || proposalsWriting.value || recordsWriting.value)
 const sameContext = () => loadedContext === props.supplierId + ':' + props.periodId
 function childBusy(value: boolean) {
   childActing.value = value
@@ -125,6 +128,10 @@ function restoreWritingChanged(value: boolean) {
 }
 function proposalsWritingChanged(value: boolean) {
   proposalsWriting.value = value
+  childWritingChanged()
+}
+function recordsWritingChanged(value: boolean) {
+  recordsWriting.value = value
   childWritingChanged()
 }
 function childWritingChanged() {
@@ -210,7 +217,7 @@ const collectionCursor = ref<string | null>(null)
 const collectionBack = ref<(string | null)[]>([])
 
 /** Řádek otevřený v editoru rozhodnutí (boční panel nad podklady); null = editor zavřený. */
-const editorTarget = ref<{ source_id: string; payload: J6TaxDecision | null; view: J6SourceView | null } | null>(null)
+const editorTarget = ref<{ source_id: string; payload: J6TaxDecision | null; view: J6SourceView | null; prefilled?: boolean } | null>(null)
 
 const activityKinds = ref<DimensionValue[]>([])
 const preview = ref<J6PreviewReceipt | null>(null)
@@ -317,6 +324,8 @@ const knownErrors = new Set([
   'nonprofit_tax_draft_proposals_pending', 'nonprofit_tax_draft_source_stale', 'nonprofit_tax_restore_plan_changed',
   'nonprofit_tax_restore_preview_not_found', 'nonprofit_tax_draft_proposal_not_applicable', 'nonprofit_tax_draft_proposal_not_found',
   'nonprofit_tax_draft_proposal_conflict',
+  'nonprofit_tax_period_records_changed', 'nonprofit_tax_period_records_check_expired',
+  'nonprofit_tax_period_records_posture', 'nonprofit_tax_period_rows_invalid',
 ])
 // Generace hlášky (každá nová hláška) a generace stavu obrazovky (přehled, akce); obě zneplatní čekající obnovu profilu.
 let errorGeneration = 0
@@ -901,10 +910,17 @@ function editDecision(row: J6DecisionRow) {
 function assessSource(view: J6SourceView) {
   editorTarget.value = { source_id: view.row.id, payload: view.decision ?? null, view }
 }
+const recordsPanel = ref<InstanceType<typeof J6PeriodRecordsPanel> | null>(null)
+/** Uzavřené období: uložená rozhodnutí se jen zobrazí. */
+const recordsLocked = computed(() => serverAction(draft.value ? 'group' : 'open')?.code === LOCKED)
+/** Řádek změněný od uložení: v konceptu rozhodnutí nemá, editor ho předvyplní uloženým. */
+function assessSaved(target: { source_id: string; payload: J6TaxDecision }) {
+  editorTarget.value = { ...target, prefilled: true, view: sourceViewList.value.find(candidate => candidate.row.id === target.source_id) ?? null }
+}
 /** Uložené rozhodnutí: převzít koncept, zavřít editor a obnovit seznam, ze kterého se otevřel. */
 async function decisionSaved(next: J6DraftEnvelope) {
   clearError()
-  groups.decided(editorTarget.value?.payload ? 0 : 1, next.draft)
+  groups.decided(editorTarget.value?.payload && !editorTarget.value.prefilled ? 0 : 1, next.draft)
   // Podklady zůstanou na stejné stránce: řádky snímku se uložením nemění, tabulka znovu načte stránku týmž kurzorem.
   const table = active.value === 'source' ? sourceTable.value : null
   // Seznam rozhodnutí zůstane na stejné stránce i s historií listování: kurzor je keyset podle řádku podkladu
@@ -1400,6 +1416,9 @@ onMounted(() => {
       </div>
     </StepPanel>
 
+    <J6PeriodRecordsPanel v-if="current && !loading" ref="recordsPanel" :key="props.supplierId + ':' + props.periodId" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
+      :can-manage="props.canManage" :disabled="!editable || groupOpen || !serverAllows('group')" :disabled-reason="serverReason('group')" :busy="busy" :locked="recordsLocked" :leave-report="groupLeaveReport"
+      @changed="adoptChanged" @failed="report" @busy="(value: boolean) => { recordsBusy = value }" @writing="recordsWritingChanged" @assess="assessSaved" />
     <template v-if="draft">
       <StepPanel ref="draftPanel" tabindex="-1" :title="t('nonprofitTaxJ6.draft', { id: draft.id })" :description="t('nonprofitTaxJ6.revision', { revision: draft.revision_no })">
         <template #aside><StatusBadge :tone="capabilities?.source_complete ? 'success' : 'warning'">{{ capabilities?.source_complete ? t('nonprofitTaxJ6.sourceComplete') : t('nonprofitTaxJ6.sourceIncomplete') }}</StatusBadge></template>
@@ -1422,7 +1441,7 @@ onMounted(() => {
       <J6SourceGroups v-if="active === 'source' && !stale && sourceMode === 'groups'" v-bind="sourceTabs.panel('groups')" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
         :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :busy="busy" :source="groups" :reload-token="sourceKey"
         :resolvable="groupResolvable" :restore-disabled="!canRestore || !profileValid" :restore-reason="restoreReason"
-        @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @open="groupOpenChanged" :leave-report="groupLeaveReport" @show-rows="showGroupRows" @resolve="resolveGroupBlock" @declare-activity="openActivities" />
+        @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @open="groupOpenChanged" :leave-report="groupLeaveReport" @period-records="(mode, group, label) => recordsPanel?.open(mode, { group }, false, label)" @show-rows="showGroupRows" @resolve="resolveGroupBlock" @declare-activity="openActivities" />
       <J6SourceTable v-else-if="active === 'source' && !stale" v-bind="sourceTabs.panel('rows')" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
         :as-of="periodEnd" :editable="editable" @assess="assessSource" @rows="sourceLoaded" @failed="report" />
 

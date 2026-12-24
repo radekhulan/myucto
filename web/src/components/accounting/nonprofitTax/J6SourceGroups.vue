@@ -3,8 +3,11 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { useI18n } from 'vue-i18n'
 import type { DimensionValue } from '@/api/dimensions'
 import type { J6Capabilities, J6DecisionSchema, J6Draft, J6DraftEnvelope, J6SourceFilter } from '@/api/nonprofitTaxJ6Types'
+import type { PeriodRecordMode } from '@/api/nonprofitTaxPeriodRecords'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import FilterBar, { type FilterChip } from '@/components/ui/FilterBar.vue'
+import RowActionsMenu, { type RowAction } from '@/components/ui/RowActionsMenu.vue'
 import StatusBadge, { type StatusTone } from '@/components/ui/StatusBadge.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput } from '@/components/ui/formStyles'
@@ -15,6 +18,7 @@ import {
   exceptionCount, GROUP_BRANCHES, groupBlock, groupSourceFilter, groupState, ROW_ONLY_BRANCHES, topCounts,
   type J6GroupBlock, type J6GroupState, type J6MergedGroup, type J6MergedGroups,
 } from './j6SourceGroups'
+import { useJ6GroupRedo, type J6GroupRedoPlan } from './useJ6GroupRedo'
 import type { J6SourceGroupsStore } from './useJ6SourceGroups'
 
 /**
@@ -52,6 +56,8 @@ const emit = defineEmits<{
   'show-rows': [filter: J6SourceFilter]
   resolve: [block: J6GroupBlock]
   'declare-activity': []
+  /** Uložit rozhodnutí skupiny k období, nebo uložená použít (náhled a zápis řeší panel plochy). */
+  'period-records': [mode: PeriodRecordMode, group: string, label: string]
 }>()
 const { t, te, locale } = useI18n()
 const toast = useToast()
@@ -159,6 +165,63 @@ function written(envelope: J6DraftEnvelope, complete: boolean, left = 0) {
   // Zápis šablony skončil, ale skupina může mít řádky na rozhodnutí po řádku: hláška to řekne, ne „hotovo“.
   toast.success(left > 0 ? t('nonprofitTaxJ6.groups.writtenLeft', { count: left }) : t('nonprofitTaxJ6.groups.writtenAll'))
 }
+const redo = useJ6GroupRedo({ supplierId: () => props.supplierId, periodId: () => props.periodId, draftId: () => props.draft.id })
+/** Rozhodnutí skupiny ke smazání čekající na potvrzení. */
+const redoPlan = shallowRef<{ group: J6MergedGroup; plan: J6GroupRedoPlan } | null>(null)
+/** Počítá se nebo maže rozhodnutí skupiny. */
+const redoing = ref(false)
+const redoMessage = computed(() => {
+  if (!redoPlan.value) return ''
+  const { ids, unsaved } = redoPlan.value.plan
+  const parts = [t('nonprofitTaxPeriodRecords.redo.confirm', { group: groupLabel(redoPlan.value.group), count: ids.length }, ids.length)]
+  if (unsaved > 0) parts.push(t('nonprofitTaxPeriodRecords.redo.unsaved', { count: unsaved }, unsaved))
+  return parts.join(' ')
+})
+async function askRedo(group: J6MergedGroup) {
+  if (block.value || props.busy || running.value || loading.value) return
+  setRunning(true)
+  redoing.value = true
+  try {
+    const plan = await redo.prepare(group.key, props.draft.revision_no)
+    if (plan?.ids.length) redoPlan.value = { group, plan }
+    else if (plan) openPanel(group)
+  } catch (value) { emit('failed', value) }
+  finally {
+    redoing.value = false
+    setRunning(false)
+  }
+}
+/** Smaže rozhodnutí skupiny v konceptu a otevře její panel; uložené k období zůstane. */
+async function runRedo() {
+  const pending = redoPlan.value
+  if (!pending || running.value || block.value || props.busy) return
+  const report = props.leaveReport?.()
+  setRunning(true)
+  redoing.value = true
+  try {
+    const out = await redo.run(pending.plan)
+    redoPlan.value = null
+    if (out.left) {
+      if (out.failure || out.deleted < pending.plan.ids.length) report?.(t('nonprofitTaxPeriodRecords.redo.left', { deleted: out.deleted, total: pending.plan.ids.length }))
+      return
+    }
+    if (out.envelope) emit('changed', out.envelope)
+    if (out.failure) emit('failed', out.failure)
+    else openPanel(pending.group)
+  } finally {
+    redoing.value = false
+    setRunning(false)
+  }
+}
+function recordActions(group: J6MergedGroup): RowAction[] {
+  if (!props.editable) return []
+  const disabled = !!block.value || props.busy || running.value || loading.value
+  return [
+    { key: 'apply', label: t('nonprofitTaxPeriodRecords.apply.action'), icon: 'download', variant: 'primary', disabled, run: () => emit('period-records', 'apply', group.key, groupLabel(group)) },
+    { key: 'save', label: t('nonprofitTaxPeriodRecords.save.action'), icon: 'archive', variant: 'success', disabled, show: group.decided > 0, run: () => emit('period-records', 'save', group.key, groupLabel(group)) },
+    { key: 'redo', label: t('nonprofitTaxPeriodRecords.redo.action'), icon: 'cycle', variant: 'warning', disabled, show: group.decided > 0 && !ROW_ONLY_BRANCHES.has(group.branch), run: () => { void askRedo(group) } },
+  ]
+}
 function declareActivity() {
   openGroup.value = null
   emit('declare-activity')
@@ -214,6 +277,7 @@ onMounted(() => {
       </label>
     </FilterBar>
     <p v-if="loading" role="status" data-test="groups-loading" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.groups.loading', { count: parts }) }}</p>
+    <p v-if="redoing" role="status" data-test="group-redo-running" class="text-sm text-neutral-600">{{ t(redoPlan ? 'nonprofitTaxPeriodRecords.redo.deleting' : 'nonprofitTaxPeriodRecords.redo.counting') }}</p>
     <div v-if="failed" class="flex flex-wrap items-center gap-2 rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">
       <span class="min-w-0 flex-1">{{ t('nonprofitTaxJ6.groups.failed') }}</span>
       <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="groups-retry" :disabled="loading" @click="source.reload()">
@@ -241,6 +305,7 @@ onMounted(() => {
           <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="group-show-rows" @click="showRows(group)">
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.eye" /></svg>{{ t('nonprofitTaxJ6.groups.showRows') }}
           </button>
+          <RowActionsMenu v-if="recordActions(group).length" data-test="group-records" :actions="recordActions(group)" :inline-count="0" />
         </div>
       </article>
       <EmptyState v-if="!visible.length && !loading" data-test="groups-empty" :variant="chips.length ? 'filtered' : 'empty'" :title="t(chips.length ? 'nonprofitTaxJ6.groups.noMatch' : 'nonprofitTaxJ6.empty')"
@@ -284,6 +349,7 @@ onMounted(() => {
                 <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="group-show-rows" @click="showRows(group)">
                   <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.eye" /></svg>{{ t('nonprofitTaxJ6.groups.showRows') }}
                 </button>
+                <RowActionsMenu v-if="recordActions(group).length" data-test="group-records" :actions="recordActions(group)" :inline-count="0" />
               </div>
             </td>
           </tr>
@@ -293,6 +359,8 @@ onMounted(() => {
       </table>
     </div>
 
+    <ConfirmDialog v-if="redoPlan" data-test="group-redo-dialog" variant="danger" :busy="running" :title="t('nonprofitTaxPeriodRecords.redo.title')" :message="redoMessage"
+      :confirm-label="t('nonprofitTaxPeriodRecords.redo.run')" @confirm="runRedo" @cancel="redoPlan = null" />
     <J6GroupDecisionPanel v-if="openGroup" :key="openGroup.key" :supplier-id="supplierId" :period-id="periodId" :draft="draft" :schema="schema" :group="openGroup"
       :declared-cohorts="openCohorts" :label="groupLabel(openGroup)" :editable="editable && !block" :busy="busy && !running" :leave-report="leaveReport"
       @close="openGroup = null" @written="written" @changed="envelope => emit('changed', envelope)" @failed="value => emit('failed', value)" @running="setRunning" @declare-activity="declareActivity" />
