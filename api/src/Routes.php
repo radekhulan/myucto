@@ -4363,6 +4363,7 @@ final class Routes
         $app->post   ('/api/reports/submissions/isds-gateway/callback', [\MyInvoice\Action\Submission\IsdsGatewayAction::class, 'taxComplete']);
         $app->post   ('/api/reports/submissions/{id:[0-9]+}/isds', [\MyInvoice\Action\Report\TaxSubmissionIsdsAction::class, 'enqueue']);
         $app->post   ('/api/reports/submissions/{id:[0-9]+}/isds-cancel', [\MyInvoice\Action\Report\TaxSubmissionIsdsAction::class, 'cancel']);
+        $app->post   ('/api/reports/submissions/{id:[0-9]+}/isds-resolve-not-sent', [\MyInvoice\Action\Report\TaxSubmissionIsdsAction::class, 'resolveAsNotSent']);
         $app->post   ('/api/reports/submissions/{id:[0-9]+}/isds-receipt', [\MyInvoice\Action\Report\TaxSubmissionIsdsAction::class, 'uploadReceipt']);
         $app->get    ('/api/reports/submissions/{id:[0-9]+}/isds-inbox', [\MyInvoice\Action\Report\TaxSubmissionIsdsAction::class, 'inboxCandidates']);
         $app->post   ('/api/reports/submissions/{id:[0-9]+}/isds-inbox/{messageId:[0-9]+}', [\MyInvoice\Action\Report\TaxSubmissionIsdsAction::class, 'linkInbox']);

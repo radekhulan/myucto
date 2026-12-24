@@ -19,6 +19,7 @@ use MyInvoice\Service\Submission\SubmissionArtifactResolver;
 use MyInvoice\Service\Submission\SubmissionArtifactValidator;
 use MyInvoice\Service\Epo\Isds\TaxSubmissionDispatchProjection;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionDispatchProjection;
+use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -131,22 +132,10 @@ final readonly class IsdsGatewayDispatchService
             // Přiznání se mohlo od zahájení změnit. Relace čekající na přihlášení se zavře, nic v ní není.
             // Vložený koncept už ale uživatel mohl v ISDS schválit, proto jeho relace zůstane otevřená
             // pro zápis výsledku a jen se k němu nevydá odkaz.
-            if ((string) $existing['state'] === 'awaiting_login') {
+            if (IncomeTaxSubmissionGate::coversMessage($row) && (string) $existing['state'] === 'awaiting_login') {
                 $this->messageOrClose($existing, $row);
-            } else {
-                try {
-                    $this->buildMessage($supplierId, $row);
-                } catch (SubmissionChannelException $e) {
-                    if ($e->errorCode === TaxReturnBusyResponse::CODE) {
-                        throw $e;
-                    }
-                    throw new SubmissionChannelException(
-                        $e->errorCode,
-                        'V datové schránce čeká na schválení zpráva se starším přiznáním. Neschvalujte ji. Přiznání už není aktuální, je podané, nebo se odesílá z jiného záznamu. Stav ověřte v archivu podání.',
-                        $e->httpStatus,
-                        $e,
-                    );
-                }
+            } elseif (IncomeTaxSubmissionGate::coversMessage($row)) {
+                $this->assertConceptMayBeApproved($existing);
             }
 
             return [
@@ -315,7 +304,7 @@ final readonly class IsdsGatewayDispatchService
 
         try {
             // Výměna relace je síťové volání, podklad se mohl mezitím změnit.
-            $this->artifacts->assertStillDispatchable($supplierId, (string) $row['artifact_kind'], (int) $row['artifact_id']);
+            $this->artifacts->assertStillDispatchable($supplierId, (string) $row['artifact_kind'], (int) $row['artifact_id'], ownSessionId: $id);
             $conceptId = $this->client->setConcept($registration, $credential, $message);
         } catch (IsdsTransportTimeout $e) {
             // Koncept mohl v ISDS vzniknout, ale bez schválení uživatelem
@@ -359,6 +348,12 @@ final readonly class IsdsGatewayDispatchService
         // `timeLimitedId` je vložením konceptu spotřebované (kap. 3.4), ale
         // úklid stojí jedno volání a uvolní uživateli slot dřív.
         $this->client->logout($registration, $credential);
+
+        // Vložení konceptu je síťové volání a jiné odeslání se mezitím mohlo rozjet. Teprve teď je koncept vidět
+        // i pro něj, takže se aspoň jedna strana zastaví.
+        if (IncomeTaxSubmissionGate::coversMessage($row)) {
+            $this->assertConceptMayBeApproved($updated);
+        }
 
         return [
             'state' => 'awaiting_approval',
@@ -730,6 +725,11 @@ final readonly class IsdsGatewayDispatchService
         $this->sessions->close($supplierId, $sessionId, 'awaiting_approval', 'uncertain', $errorCode, $errorMessage);
 
         $claimed = $this->outbox->claimForGatewaySending($supplierId, $outboxId, $userId);
+        $row = $claimed === null ? $this->outbox->find($supplierId, $outboxId) : null;
+        if ($row !== null && IncomeTaxSubmissionGate::coversMessage($row)) {
+            // Souběžné odeslání z fronty zprávu mezitím uzavřelo chybou, koncept ale uživatel schvaloval.
+            $claimed = $this->outbox->claimForSending($supplierId, $outboxId, $userId);
+        }
         if ($claimed === null) {
             return;
         }
@@ -741,6 +741,7 @@ final readonly class IsdsGatewayDispatchService
     /**
      * Sestaví zprávu pro relaci, ve které ještě není koncept. Když podklad odejít nesmí, relaci zavře:
      * jinak by držela podání až do vypršení a každý další pokus by skončil stejně až po přihlášení do ISDS.
+     * Platí pro přiznání k dani z příjmů, ostatní podklady relaci nemění.
      *
      * @param array<string,mixed> $session
      * @param array<string,mixed> $row
@@ -751,10 +752,39 @@ final readonly class IsdsGatewayDispatchService
             return $this->buildMessage((int) $session['supplier_id'], $row);
         } catch (SubmissionChannelException $e) {
             // Přechodný souběh relaci nezavírá: přihlášení ještě není spotřebované a návrat jde zopakovat.
-            if ($e->errorCode !== TaxReturnBusyResponse::CODE) {
+            if (IncomeTaxSubmissionGate::coversMessage($row) && $e->errorCode !== TaxReturnBusyResponse::CODE) {
                 $this->sessions->close((int) $session['supplier_id'], (int) $session['id'], 'awaiting_login', 'failed', $e->errorCode, $e->getMessage());
             }
             throw $e;
+        }
+    }
+
+    /**
+     * Smí uživatel vložený koncept schválit? Při odmítnutí se nevydá odkaz, ale relace zůstane otevřená: koncept
+     * už v datové schránce je, uživatel ho tam mohl schválit a výsledek se musí umět zapsat.
+     *
+     * @param array<string,mixed> $session
+     */
+    private function assertConceptMayBeApproved(array $session): void
+    {
+        $supplierId = (int) $session['supplier_id'];
+        $row = $this->outbox->find($supplierId, (int) $session['outbox_id']);
+        try {
+            if ($row === null || (string) $row['dispatch_state'] !== DispatchState::Ready->value) {
+                throw new SubmissionChannelException('isds_gateway_submission_moved', 'Podání se mezitím změnilo.', 409);
+            }
+            $this->buildMessage($supplierId, $row);
+            $this->artifacts->assertStillDispatchable($supplierId, (string) $row['artifact_kind'], (int) $row['artifact_id'], ownSessionId: (int) $session['id']);
+        } catch (SubmissionChannelException $e) {
+            if ($e->errorCode === TaxReturnBusyResponse::CODE) {
+                throw $e;
+            }
+            throw new SubmissionChannelException(
+                $e->errorCode,
+                'Zprávu, která v datové schránce čeká na schválení, neschvalujte. Přiznání už není aktuální, je podané, nebo se odesílá odjinud. Stav ověřte v archivu podání.',
+                $e->httpStatus,
+                $e,
+            );
         }
     }
 

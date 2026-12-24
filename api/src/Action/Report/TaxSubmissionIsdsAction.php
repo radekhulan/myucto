@@ -15,6 +15,8 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Document\DocumentException;
+use MyInvoice\Service\Epo\EpoStepUpService;
+use MyInvoice\Service\Epo\EpoSubmissionException;
 use MyInvoice\Service\Epo\Isds\TaxIsdsRouting;
 use MyInvoice\Service\Epo\Isds\TaxSubmissionDispatchProjection;
 use MyInvoice\Service\Epo\Isds\TaxSubmissionIsdsService;
@@ -24,6 +26,7 @@ use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
 use MyInvoice\Service\Submission\DeliveryReceiptService;
 use MyInvoice\Service\Submission\InboxMessageClassifier;
 use MyInvoice\Service\Submission\SubmissionOutboxService;
+use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Message\UploadedFileInterface;
@@ -50,6 +53,7 @@ final class TaxSubmissionIsdsAction
         private readonly SubmissionOutboxService $outbox,
         private readonly CommercialFeatureAccess $commercial,
         private readonly ActivityLogger $logger,
+        private readonly EpoStepUpService $stepUp,
     ) {}
 
     public function routes(Request $request, Response $response): Response
@@ -102,7 +106,8 @@ final class TaxSubmissionIsdsAction
         } catch (SubmissionChannelException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\PDOException $e) {
-            return TaxReturnBusyResponse::from($response, $e) ?? throw $e;
+            $form = (string) ($this->submissions->find($id, $supplierId)['form_code'] ?? '');
+            return (IncomeTaxSubmissionGate::covers($form) ? TaxReturnBusyResponse::from($response, $e) : null) ?? throw $e;
         } catch (\DomainException $e) {
             return Json::error($response, 'submission_conflict', $e->getMessage(), 409);
         }
@@ -154,6 +159,49 @@ final class TaxSubmissionIsdsAction
         $this->logger->log('report.submission_isds_cancelled', $this->userId($request), 'tax_submission', $id, [
             'submission_id' => $id,
             'outbox_id' => (int) $dispatch['id'],
+        ], null, null, $supplierId);
+
+        $row = $this->submissions->find($id, $supplierId);
+        return Json::ok($response, $row !== null ? $this->epo->enrich([$row], $supplierId)[0] : null);
+    }
+
+    /**
+     * Uživatel ověřil v odeslaných zprávách, že nejistá zpráva s přiznáním k dani z příjmů neodešla.
+     * Oprávnění, ověření identity i výslovné potvrzení jsou stejné jako u nejistého pokusu EPO.
+     *
+     * @param array<string,string> $args
+     */
+    public function resolveAsNotSent(Request $request, Response $response, array $args): Response
+    {
+        if (!RequestAuthorization::canManageTaxSubmissionEvidence($request)) {
+            return Json::error($response, 'forbidden', 'Nemáte oprávnění.', 403);
+        }
+        if (!RequestAuthorization::isSessionAuth($request)) {
+            return Json::sessionRequired($response, 'Nejistou zprávu lze uzavřít jen z webového rozhraní.');
+        }
+        $supplierId = SupplierGuard::currentId($request);
+        $id = (int) ($args['id'] ?? 0);
+        if (($denied = $this->deniedSubmission($request, $supplierId, $id, $response)) !== null) {
+            return $denied;
+        }
+        $body = (array) ($request->getParsedBody() ?? []);
+        $userId = (int) $this->userId($request);
+        try {
+            $this->stepUp->verify($request, $userId, $body, 'isds_dispatch_resolution');
+            if (($body['verified_not_sent'] ?? false) !== true) {
+                throw new SubmissionChannelException('resolution_confirmation_required', 'Potvrďte, že jste výsledek ověřili v odeslaných zprávách datové schránky.', 400);
+            }
+            $outboxId = (int) filter_var($body['outbox_id'] ?? null, FILTER_VALIDATE_INT);
+            $version = (int) filter_var($body['row_version'] ?? null, FILTER_VALIDATE_INT);
+            $note = is_string($body['note'] ?? null) ? mb_substr(mb_trim($body['note']), 0, 400) : '';
+            $this->outbox->resolveAsNotSent($supplierId, $id, $outboxId, $note, $version);
+        } catch (EpoSubmissionException|SubmissionChannelException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        }
+        $this->logger->log('report.submission_isds_resolved_not_sent', $userId, 'tax_submission', $id, [
+            'submission_id' => $id,
+            'outbox_id' => $outboxId,
+            'resolution_note' => $note,
         ], null, null, $supplierId);
 
         $row = $this->submissions->find($id, $supplierId);

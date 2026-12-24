@@ -252,6 +252,7 @@ klíčem sleduje jen právě zahájený požadavek, nejde o automatické sledov�
 1. Na záložce **Odchozí podání** najděte podání se stavem **Nevíme, jestli odešlo**.
 2. Klikněte na **Dohledat, jestli odešlo**.
 3. Podle výsledku: zpráva v odeslaných našla (podání je odesláno), nebo tam není (podání neodešlo a můžete ho bezpečně zařadit znovu), nebo se nepodařilo dovolat (zkuste později).
+4. Nemáte-li uložený přístup ani systémový certifikát, dohledání u zprávy odeslané branou nebo Mobilním klíčem neproběhne. Zkontrolujte pak odeslané zprávy přímo v datové schránce. Přiznání k dani z příjmů, které mezi nimi není, označíte v `Daně → EPO podání a archív` akcí **Zpráva neodešla**.
 
 **Jak poznáte, že je hotovo:** Stav podání je jednoznačný (odesláno, nebo neodesláno).
 

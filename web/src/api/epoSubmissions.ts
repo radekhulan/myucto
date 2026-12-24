@@ -197,6 +197,7 @@ export type TaxIsdsDispatchState =
 
 export interface TaxIsdsDispatch {
   id: number
+  row_version: number
   dispatch_state: TaxIsdsDispatchState
   dispatch_mode: string | null
   recipient_id: number | null
@@ -718,6 +719,16 @@ export const epoSubmissionsApi = {
    */
   enqueueIsds: (id: number) =>
     api.post<TaxIsdsEnqueueResult>(`/reports/submissions/${id}/isds`, {}).then(r => r.data),
+
+  /** Uzavře nejistou zprávu (`send_uncertain`), kterou uživatel v odeslaných zprávách nenašel. */
+  resolveIsdsNotSent: (id: number, dispatch: Pick<TaxIsdsDispatch, 'id' | 'row_version'>, note: string, proof: EpoStepUpProof) =>
+    api.post<TaxSubmission>(`/reports/submissions/${id}/isds-resolve-not-sent`, {
+      outbox_id: dispatch.id,
+      row_version: dispatch.row_version,
+      verified_not_sent: true,
+      note,
+      ...stepUpProofBody(proof),
+    }).then(r => r.data),
 
   /** Zruší zprávu ve frontě (jen stav `ready`, jinak 409 `isds_dispatch_not_cancellable`). */
   cancelIsds: (id: number) =>

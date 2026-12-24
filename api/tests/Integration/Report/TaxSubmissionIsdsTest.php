@@ -6,8 +6,10 @@ namespace MyInvoice\Tests\Integration\Report;
 
 use MyInvoice\Action\Report\TaxSubmissionIsdsAction;
 use MyInvoice\Bootstrap;
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Service\Epo\EpoStepUpService;
 use Psr\Http\Message\ServerRequestInterface;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response as Psr7Response;
@@ -323,22 +325,169 @@ final class TaxSubmissionIsdsTest extends TestCase
         self::assertNull(TaxIsdsRouting::recipientCodeFor('2001'));
     }
 
+    /** Neúspěšná zpráva jde poslat znovu, ale ne když novější zpráva téhož přiznání má nejistý výsledek. */
+    public function testFailedMessageIsNotSentWhileItsSuccessorIsUncertain(): void
+    {
+        [$submissionId] = $this->incomeTaxReturn();
+        $repo = new SubmissionOutboxRepository($this->db);
+        $first = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $claimed = $repo->claimForSending($this->supplierId, $first, $this->userId, null);
+        $repo->markFailed($this->supplierId, $first, 'synthetic', 'Syntetická chyba.', (int) $claimed['row_version']);
+        $second = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        self::assertNotSame($first, $second);
+        $this->uncertain($second);
+
+        $result = $this->sender->confirmAndSend($this->supplierId, $first, $this->userId, $this->context());
+        self::assertFalse($result['dispatched']);
+        self::assertSame('isds_dispatch_active', $result['row']['last_error_code']);
+        self::assertSame([], $this->transport->sentMessages);
+        self::assertSame($second, $this->epo->enrich([$this->submissions->find($submissionId, $this->supplierId)], $this->supplierId)[0]['isds_dispatch']['id']);
+    }
+
+    /** Dokud v datové schránce čeká koncept, tatáž zpráva neodejde jinou cestou ani ji nejde zrušit. Po vypršení projde. */
+    public function testPendingConceptStopsTheQueueUntilItExpires(): void
+    {
+        [$submissionId] = $this->incomeTaxReturn();
+        $outboxId = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $this->pendingConcept($outboxId);
+        foreach ([
+            fn () => $this->sender->confirmAndSend($this->supplierId, $outboxId, $this->userId, $this->context()),
+            fn () => $this->sender->cancel($this->supplierId, $outboxId),
+        ] as $step) {
+            try {
+                $step();
+                self::fail('Čekající koncept musí akci zastavit.');
+            } catch (SubmissionChannelException $e) {
+                self::assertSame('isds_concept_pending', $e->errorCode);
+            }
+            self::assertSame('ready', (new SubmissionOutboxRepository($this->db))->find($this->supplierId, $outboxId)['dispatch_state']);
+        }
+        self::assertSame([], $this->transport->sentMessages);
+
+        $this->db->pdo()->prepare('UPDATE isds_gateway_sessions SET expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE, row_version = row_version + 1 WHERE outbox_id = ?')->execute([$outboxId]);
+        self::assertTrue($this->sender->confirmAndSend($this->supplierId, $outboxId, $this->userId, $this->context())['dispatched']);
+        self::assertCount(1, $this->transport->sentMessages);
+    }
+
+    /** Souběh fronty a brány: odmítnou se navzájem, zpráva skončí s důvodem a po uzavření relace jde poslat znovu. */
+    public function testMutualRefusalCanBeRetriedAfterTheSessionEnds(): void
+    {
+        [$submissionId] = $this->incomeTaxReturn();
+        $repo = new SubmissionOutboxRepository($this->db);
+        $outboxId = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $resolver = $this->container->get(SubmissionArtifactResolver::class);
+        $claimed = $repo->claimForSending($this->supplierId, $outboxId, $this->userId, null);
+        $this->pendingConcept($outboxId);
+        $session = (int) $this->db->pdo()->query("SELECT id FROM isds_gateway_sessions WHERE outbox_id = $outboxId")->fetchColumn();
+        foreach (['isds_concept_pending' => ['ownMessageId' => $outboxId], 'isds_dispatch_active' => ['ownSessionId' => $session]] as $code => $own) {
+            try {
+                $resolver->assertStillDispatchable($this->supplierId, 'tax_submission', $submissionId, ...$own);
+                self::fail('Každá strana musí vidět druhou.');
+            } catch (SubmissionChannelException $e) {
+                self::assertSame($code, $e->errorCode);
+            }
+        }
+        $repo->markFailed($this->supplierId, $outboxId, 'isds_concept_pending', 'Syntetické odmítnutí.', (int) $claimed['row_version']);
+        $this->db->pdo()->prepare("UPDATE isds_gateway_sessions SET state = 'rejected', finished_at = UTC_TIMESTAMP(), row_version = row_version + 1 WHERE id = ?")->execute([$session]);
+        self::assertTrue($this->sender->confirmAndSend($this->supplierId, $outboxId, $this->userId, $this->context())['dispatched']);
+    }
+
+    /** Nejistou zprávu bez přístupu ke schránce uzavře uživatel sám, s poznámkou a jen dokud odeslání nic nedokládá. */
+    public function testUncertainMessageCanBeResolvedAsNotSent(): void
+    {
+        [$submissionId] = $this->incomeTaxReturn();
+        $outboxId = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $ready = (int) (new SubmissionOutboxRepository($this->db))->find($this->supplierId, $outboxId)['row_version'];
+        $refused = function (string $code, string $note, int $version, ?int $submission = null) use ($submissionId, $outboxId): void {
+            try {
+                $this->sender->resolveAsNotSent($this->supplierId, $submission ?? $submissionId, $outboxId, $note, $version);
+                self::fail("Mělo skončit chybou $code.");
+            } catch (SubmissionChannelException $e) {
+                self::assertSame($code, $e->errorCode);
+            }
+        };
+        $refused('isds_dispatch_not_resolvable', 'Ověřeno.', $ready);
+        $version = (int) $this->uncertain($outboxId)['row_version'];
+        $refused('resolution_note_required', '  ', $version);
+        $refused('isds_dispatch_not_resolvable', 'Ověřeno.', $version - 1);
+        $refused('submission_not_found', 'Ověřeno.', $version, $submissionId + 1);
+        // Schválená relace zná číslo odeslané zprávy, i když se do fronty nezapsalo. Samotný koncept nevadí.
+        $this->pendingConcept($outboxId);
+        $session = fn (string $set) => $this->db->pdo()->prepare("UPDATE isds_gateway_sessions SET $set, finished_at = UTC_TIMESTAMP(), row_version = row_version + 1 WHERE outbox_id = ?")->execute([$outboxId]);
+        $this->db->pdo()->exec('SAVEPOINT approved');
+        $session("state = 'approved', concept_dm_id = 'DM-1'");
+        $refused('isds_dispatch_not_resolvable', 'Ověřeno.', $version);
+        $this->db->pdo()->exec('ROLLBACK TO SAVEPOINT approved');
+        $session("state = 'uncertain'");
+
+        $row = $this->sender->resolveAsNotSent($this->supplierId, $submissionId, $outboxId, 'V odeslaných zprávách není.', $version);
+        self::assertSame('failed', $row['dispatch_state']);
+        self::assertSame('verified_not_sent', $row['last_error_code']);
+        self::assertStringContainsString('V odeslaných zprávách není.', (string) $row['last_error_message']);
+        $again = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId);
+        self::assertTrue($this->sender->confirmAndSend($this->supplierId, $again['outbox_id'], $this->userId, $this->context())['dispatched']);
+    }
+
+    /** Oprávnění a hranice jsou stejné jako u nejistého pokusu EPO; DPH se ručně neuzavírá. */
+    public function testResolutionEndpointFollowsTheEpoRules(): void
+    {
+        $this->container->set(EpoStepUpService::class, $this->createStub(EpoStepUpService::class));
+        $action = $this->container->get(TaxSubmissionIsdsAction::class);
+        [$submissionId] = $this->incomeTaxReturn();
+        $vatId = $this->vatReturn();
+        $body = [];
+        foreach ([$submissionId, $vatId] as $id) {
+            $row = $this->uncertain($this->isds->enqueue($this->supplierId, $id, $this->userId)['outbox_id']);
+            $body[$id] = ['outbox_id' => $row['id'], 'row_version' => $row['row_version'], 'verified_not_sent' => true, 'note' => 'V odeslaných zprávách není.'];
+        }
+        $call = function (int $id, array $body, string $method = 'session') use ($action): array {
+            $response = $action->resolveAsNotSent($this->request($id)->withAttribute(AuthMiddleware::ATTR_METHOD, $method)->withParsedBody($body), new Psr7Response(), ['id' => (string) $id]);
+            return [$response->getStatusCode(), (string) $response->getBody()];
+        };
+        self::assertSame(403, $call($submissionId, $body[$submissionId], 'bearer')[0]);
+        self::assertSame(400, $call($submissionId, ['verified_not_sent' => false] + $body[$submissionId])[0]);
+        self::assertSame(404, $call($submissionId, $body[$vatId])[0]);
+        self::assertSame(409, $call($vatId, $body[$vatId])[0]);
+        [$status, $json] = $call($submissionId, $body[$submissionId]);
+        self::assertSame(200, $status, $json);
+        self::assertStringContainsString('verified_not_sent', $json);
+        $log = $this->db->pdo()->prepare("SELECT payload FROM activity_log WHERE action = 'report.submission_isds_resolved_not_sent' AND entity_id = ? ORDER BY id DESC LIMIT 1");
+        $log->execute([$submissionId]);
+        self::assertStringContainsString('není', (string) json_encode(json_decode((string) $log->fetchColumn(), true), JSON_UNESCAPED_UNICODE));
+    }
+
+    /** Zámek nad příjemcem drží jiné spojení. Opakovatelnou hlášku o přiznání dostane jen daň z příjmů. */
+    public function testLockConflictWhenEnqueuingIsReportedOnlyForIncomeTax(): void
+    {
+        $pdo = $this->db->pdo();
+        [$submissionId] = $this->incomeTaxReturn();
+        $vatId = $this->vatReturn();
+        $config = $this->container->get(Config::class);
+        $other = new \PDO(sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $config->get('db.host', '127.0.0.1'), (int) $config->get('db.port', 3306), $config->get('db.name')),
+            $config->get('db.user'), $config->get('db.pass', ''), [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
+        $other->beginTransaction();
+        $other->query("SELECT id FROM submission_recipients WHERE code = 'fu_461' FOR UPDATE")->fetchAll();
+        $pdo->exec('SET SESSION innodb_lock_wait_timeout = 1');
+        $action = $this->container->get(TaxSubmissionIsdsAction::class);
+        try {
+            $response = $action->enqueue($this->request($submissionId), new Psr7Response(), ['id' => (string) $submissionId]);
+            self::assertSame(409, $response->getStatusCode());
+            self::assertStringContainsString('tax_return_busy', (string) $response->getBody());
+            try {
+                $action->enqueue($this->request($vatId), new Psr7Response(), ['id' => (string) $vatId]);
+                self::fail('Chyba databáze u DPH se nesmí vydávat za souběh nad přiznáním k dani z příjmů.');
+            } catch (\PDOException $e) {
+                self::assertSame(1205, (int) ($e->errorInfo[1] ?? 0));
+            }
+        } finally {
+            $other->rollBack();
+            $pdo->exec('SET SESSION innodb_lock_wait_timeout = DEFAULT');
+        }
+    }
+
     public function testDppd10QueuesTheExactArchivedXmlUnderDppdp9Agenda(): void
     {
-        $xml = '<Pisemnost><DPPD10 verzePis="01.01.01">'
-            . '<VetaD dokument="D10" typ_dapdpp="A" typ_zo="A" typ_popldpp="1" dapdpp_forma="B" k_uladis="DPP"'
-            . ' c_ufo_cil="461" zdobd_od="01.01.2026" zdobd_do="31.12.2026"/>'
-            . '<VetaP rod_c="00000019" dic="12345678"/><VetaO kc_ii200_200="790000"/>'
-            . '</DPPD10></Pisemnost>';
-        $archived = $this->container->get(TaxSubmissionArchiver::class)->archive(
-            $this->supplierId, 'dppdp9', 2026, null, null, $xml, [], $this->userId, false,
-        );
-        self::assertSame('passed', $archived['validation_status'], implode("\n", $archived['validation_errors']));
-        $submissionId = (int) $archived['submission_id'];
-        $returns = new \MyInvoice\Repository\TaxReturnRepository($this->db);
-        $row = $returns->create($this->supplierId, 2026, 'po', [], null);
-        $snapshotId = $returns->createSnapshot((int) $row['id'], $this->supplierId, [], [], $xml, 'passed', [], $this->userId);
-        $returns->finalize($this->supplierId, 2026, 'po', [], 1, snapshotId: $snapshotId);
+        [$submissionId, $xml] = $this->incomeTaxReturn();
 
         $queued = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId);
         $artifact = $this->container->get(SubmissionArtifactResolver::class)
@@ -373,6 +522,44 @@ final class TaxSubmissionIsdsTest extends TestCase
         $sent = $this->sender->confirmAndSend($this->supplierId, $queued['outbox_id'], $this->userId, $this->context());
         self::assertTrue($sent['dispatched'], (string) ($sent['row']['last_error_message'] ?? ''));
         self::assertCount(1, $this->transport->sentMessages);
+    }
+
+    /** @return array{int, string} */
+    private function incomeTaxReturn(): array
+    {
+        $xml = '<Pisemnost><DPPD10 verzePis="01.01.01">'
+            . '<VetaD dokument="D10" typ_dapdpp="A" typ_zo="A" typ_popldpp="1" dapdpp_forma="B" k_uladis="DPP"'
+            . ' c_ufo_cil="461" zdobd_od="01.01.2026" zdobd_do="31.12.2026"/>'
+            . '<VetaP rod_c="00000019" dic="12345678"/><VetaO kc_ii200_200="790000"/>'
+            . '</DPPD10></Pisemnost>';
+        $archived = $this->container->get(TaxSubmissionArchiver::class)->archive(
+            $this->supplierId, 'dppdp9', 2026, null, null, $xml, [], $this->userId, false,
+        );
+        self::assertSame('passed', $archived['validation_status'], implode("\n", $archived['validation_errors']));
+        $submissionId = (int) $archived['submission_id'];
+        $returns = new \MyInvoice\Repository\TaxReturnRepository($this->db);
+        $row = $returns->create($this->supplierId, 2026, 'po', [], null);
+        $snapshotId = $returns->createSnapshot((int) $row['id'], $this->supplierId, [], [], $xml, 'passed', [], $this->userId);
+        $returns->finalize($this->supplierId, 2026, 'po', [], 1, snapshotId: $snapshotId);
+
+        return [$submissionId, $xml];
+    }
+
+    /** Vložený koncept, který v datové schránce čeká na schválení. */
+    private function pendingConcept(int $outboxId): void
+    {
+        $this->db->pdo()->prepare("INSERT INTO isds_gateway_sessions (supplier_id, environment, outbox_id, user_id, app_token, state, concept_id, concept_pushed_at, payload_sha256, correlation_reference, expires_at, started_at)
+            SELECT supplier_id, environment, id, created_by, '1234567890123', 'awaiting_approval', 'K-1', UTC_TIMESTAMP(), artifact_sha256, correlation_reference, UTC_TIMESTAMP() + INTERVAL 1 HOUR, UTC_TIMESTAMP()
+              FROM submission_outbox WHERE id = ?")->execute([$outboxId]);
+    }
+
+    private function uncertain(int $outboxId): array
+    {
+        $repo = new SubmissionOutboxRepository($this->db);
+        $claimed = $repo->claimForSending($this->supplierId, $outboxId, $this->userId, null);
+        $verified = $repo->recordRecipientVerified($this->supplierId, $outboxId, (int) $claimed['row_version']);
+
+        return $repo->markUncertain($this->supplierId, $outboxId, 'isds_unavailable', 'Syntetické přerušení.', (int) $verified['row_version']);
     }
 
     private function vatReturn(): int

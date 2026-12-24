@@ -614,7 +614,10 @@ Aplikace odeslání odmítne, když:
 - za stejný rok už je podané pozdější opravné nebo dodatečné přiznání,
 - stejný druh přiznání už je podaný s jiným obsahem: podejte opravné, po lhůtě dodatečné přiznání. Znovu uzamčené opravné přiznání smí nahradit dřív podané opravné,
 - totéž XML už je podané z jiného záznamu archivu, nebo se právě odesílá či má jeho odeslání nejistý výsledek,
-- za stejný rok se právě odesílá pozdější opravné nebo dodatečné přiznání, nebo má jeho odeslání nejistý výsledek. Úřadu by jinak mohlo dřívější přiznání dojít až po něm. Když se potvrdí, že pozdější podané nebylo, dřívější odeslat půjde.
+- za stejný rok se právě odesílá pozdější opravné nebo dodatečné přiznání, nebo má jeho odeslání nejistý výsledek. Úřadu by jinak mohlo dřívější přiznání dojít až po něm. Když se potvrdí, že pozdější podané nebylo, dřívější odeslat půjde,
+- v datové schránce čeká na schválení vložená zpráva s přiznáním za tentýž rok. Schvalte ji tam, nebo ji zamítněte. Když se k ní už nedostanete, počkejte, až její platnost vyprší. Do té doby ji nejde ani zrušit ve frontě.
+
+Nejistou datovou zprávu nejdřív nechte dohledat tlačítkem **Dohledat, jestli odešlo** ve frontě datové schránky ([§ 97.6](97_Datova_schranka.md)). Dohledání potřebuje uložený přístup ke stejné schránce nebo systémový certifikát firmy. Když ho nemáte, zkontrolujte odeslané zprávy přímo v datové schránce. Není-li zpráva mezi nimi, zvolte v archivu u podání **Zpráva neodešla**. Akce vyžaduje nové ověření identity, výslovné potvrzení a poznámku a zapíše se do auditu. Nejde použít, pokud aplikace zná číslo odeslané zprávy.
 
 Za podané se považuje přiznání s podacím číslem, s ručně zapsaným podáním, s potvrzením EPO nebo s ID odeslané datové zprávy. Odmítnuté, zrušené a zkušební podání novému odeslání nebrání. Podání, které už odešlo jinou cestou, zapíšete vždy, i když je přiznání mezitím odemčené.
 

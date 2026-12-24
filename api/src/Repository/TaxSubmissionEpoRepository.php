@@ -941,9 +941,10 @@ final class TaxSubmissionEpoRepository
         $blockers = $this->deletionBlockers($ids, $supplierId);
 
         // Poslední zpráva datové schránky ke snapshotu (i zrušená nebo neúspěšná — UI
-        // podle ní nabídne nové zařazení). Stav drží fronta, tady se jen promítá.
+        // podle ní nabídne nové zařazení). Nedořešená zpráva má přednost: blokuje další odeslání, i když po ní
+        // vznikla novější. Stav drží fronta, tady se jen promítá.
         $dispatchStmt = $this->db->pdo()->prepare(
-            "SELECT o.id, o.artifact_id, o.dispatch_state, o.dispatch_mode, o.recipient_id,
+            "SELECT o.id, o.artifact_id, o.row_version, o.dispatch_state, o.dispatch_mode, o.recipient_id,
                     o.recipient_box_id, r.name AS recipient_name, o.subject,
                     o.correlation_reference, o.external_message_id, o.sent_at, o.delivered_at,
                     o.receipt_document_id, o.receipt_attached_at,
@@ -952,7 +953,7 @@ final class TaxSubmissionEpoRepository
                LEFT JOIN submission_recipients r ON r.id = o.recipient_id
               WHERE o.supplier_id = ? AND o.artifact_kind = 'tax_submission'
                 AND o.channel = 'isds' AND o.artifact_id IN ($placeholders)
-              ORDER BY o.id DESC"
+              ORDER BY o.dispatch_state IN ('sending','send_uncertain') DESC, o.id DESC"
         );
         $dispatchStmt->execute($params);
         $dispatches = [];
@@ -962,6 +963,7 @@ final class TaxSubmissionEpoRepository
                 continue;
             }
             $dispatch['id'] = (int) $dispatch['id'];
+            $dispatch['row_version'] = (int) $dispatch['row_version'];
             $dispatch['recipient_id'] = $dispatch['recipient_id'] !== null ? (int) $dispatch['recipient_id'] : null;
             $dispatch['receipt_document_id'] = $dispatch['receipt_document_id'] !== null
                 ? (int) $dispatch['receipt_document_id']

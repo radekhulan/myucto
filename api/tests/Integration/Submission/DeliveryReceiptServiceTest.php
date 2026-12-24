@@ -983,7 +983,7 @@ final class DeliveryReceiptServiceTest extends TestCase
                 return $this->resolve($supplierId, $artifactKind, $artifactId);
             }
 
-            public function assertStillDispatchable(int $supplierId, string $artifactKind, int $artifactId): void {}
+            public function assertStillDispatchable(int $supplierId, string $artifactKind, int $artifactId, ?int $ownMessageId = null, ?int $ownSessionId = null): void {}
         };
     }
 

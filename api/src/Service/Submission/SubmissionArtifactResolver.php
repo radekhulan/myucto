@@ -37,7 +37,9 @@ interface SubmissionArtifactResolver
     /**
      * Krátké zopakování kontroly těsně před síťovým voláním. Zámky končí s návratem, přes síť se nedrží.
      *
+     * @param int|null $ownMessageId zpráva fronty, kterou volající sám zabral
+     * @param int|null $ownSessionId relace odesílací brány, do které volající sám vkládá koncept
      * @throws Channel\SubmissionChannelException podklad se od {@see resolve()} změnil a odejít nesmí
      */
-    public function assertStillDispatchable(int $supplierId, string $artifactKind, int $artifactId): void;
+    public function assertStillDispatchable(int $supplierId, string $artifactKind, int $artifactId, ?int $ownMessageId = null, ?int $ownSessionId = null): void;
 }

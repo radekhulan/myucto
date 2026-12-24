@@ -28,6 +28,9 @@ final class IsdsGatewaySessionRepository
         payload_sha256, correlation_reference, error_code, error_message,
         expires_at, started_at, concept_pushed_at, finished_at, row_version, created_at, updated_at';
 
+    /** Koncept vložený do datové schránky, který uživatel ještě může schválit. Alias tabulky je `g`. */
+    public const LIVE_CONCEPT_SQL = "g.state = 'awaiting_approval' AND g.expires_at >= UTC_TIMESTAMP()";
+
     public function __construct(private readonly Connection $db) {}
 
     public function isAvailable(): bool

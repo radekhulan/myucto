@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   credentials: vi.fn(),
   settings: vi.fn(),
   isdsInbox: vi.fn(),
+  resolveIsdsNotSent: vi.fn(),
   isClientRole: false,
   canWrite: true,
 }))
@@ -27,6 +28,7 @@ vi.mock('@/api/epoSubmissions', async (importOriginal) => {
       credentials: m.credentials,
       settings: m.settings,
       isdsInbox: m.isdsInbox,
+      resolveIsdsNotSent: m.resolveIsdsNotSent,
       xmlUrl: (id: number) => `/api/reports/submissions/${id}/xml`,
       pdfUrl: (id: number) => `/api/reports/submissions/${id}/pdf`,
       artifactDownloadUrl: (id: number) => `/api/documents/${id}`,
@@ -69,6 +71,7 @@ const NOW = new Date('2026-10-12T10:00:00Z')
 function dispatch(state: TaxIsdsDispatch['dispatch_state']): TaxIsdsDispatch {
   return {
     id: 501,
+    row_version: 1,
     dispatch_state: state,
     dispatch_mode: null,
     recipient_id: 5,
@@ -155,6 +158,45 @@ describe('TaxSubmissions.vue — odeslání datovou schránkou', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('nejistou zprávu s přiznáním k dani z příjmů uzavře interní role s poznámkou a ověřením', async () => {
+    m.resolveIsdsNotSent.mockReset().mockResolvedValue({})
+    const uncertain = { ...dispatch('send_uncertain'), id: 77, row_version: 5 }
+    const item = submission({ form_code: 'dppdp9', isds_dispatch: uncertain })
+    const { wrapper } = await mountWith(item)
+    const vm = wrapper.vm as any
+    vm.toggleDetail(item)
+    await flushPromises()
+    const action = vm.submissionActions.find((a: { key: string }) => a.key === 'isds_not_sent')
+    expect(action.show).toBe(true)
+    action.run()
+    await flushPromises()
+    const confirm = () => wrapper.findAll('button').find(b => b.text() === 'reports.submissions.isds.not_sent_confirm')!
+    vm.recoveryPassword = 'heslo'
+    vm.recoveryNote = 'V odeslaných zprávách není.'
+    await flushPromises()
+    expect(confirm().attributes('disabled')).toBeDefined()
+    vm.recoveryVerified = true
+    await flushPromises()
+    await confirm().trigger('click')
+    await flushPromises()
+    expect(m.resolveIsdsNotSent).toHaveBeenCalledWith(
+      item.id, expect.objectContaining({ id: 77, row_version: 5 }), 'V odeslaných zprávách není.', expect.anything(),
+    )
+  })
+
+  it('uzavření nejisté zprávy se nenabízí klientovi, čtenáři, u DPH ani v jiném stavu', async () => {
+    const { vm } = await mountWith(submission({}))
+    const can = (vm as any).canResolveIsdsDispatch as (item: TaxSubmission) => boolean
+    expect(can(submission({ form_code: 'dphdp3', isds_dispatch: dispatch('send_uncertain') }))).toBe(false)
+    expect(can(submission({ form_code: 'dppdp9', isds_dispatch: dispatch('sent') }))).toBe(false)
+    for (const role of ['client', 'reader']) {
+      m.isClientRole = role === 'client'
+      m.canWrite = role !== 'reader'
+      const { vm: other } = await mountWith(submission({}))
+      expect((other as any).canResolveIsdsDispatch(submission({ form_code: 'dppdp9', isds_dispatch: dispatch('send_uncertain') })), role).toBe(false)
+    }
   })
 
   it.each([false, true])('klient s právem odesílání %s nenačítá interní zprávy FÚ', async canWrite => {

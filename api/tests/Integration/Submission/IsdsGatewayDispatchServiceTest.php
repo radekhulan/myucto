@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Submission;
 
+use MyInvoice\Action\Submission\IsdsGatewayAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\Submission\IsdsGatewayRegistrationRepository;
 use MyInvoice\Repository\Submission\IsdsGatewaySessionRepository;
 use MyInvoice\Repository\Submission\SubmissionOutboxAttemptRepository;
@@ -30,6 +33,8 @@ use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Response;
 
 /**
  * Odeslání přes odesílací bránu ISDS — izolace tenantů, idempotence a to,
@@ -62,6 +67,7 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
     private string $artifactBytes = '<podani/>';
     private ?string $rejectArtifactAt = null;
     private string $rejectArtifactWith = 'income_tax_filing_not_current';
+    private ?\PDOException $artifactFailure = null;
 
     protected function setUp(): void
     {
@@ -99,7 +105,7 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
 
         // Registrace provozovatele. Certifikát se sem zapisuje už zašifrovaný —
         // tabulka nic jiného nepřijme (CHECK `LIKE 'enc:v%'`).
-        $registrations->save(self::ENVIRONMENT, [
+        $registration = [
             'ats_id' => 'TESTGW1',
             'label' => 'Testovací brána',
             'return_url' => 'https://dev.myucto.cz/api/submissions/gateway/callback',
@@ -113,7 +119,10 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
             'certificate_fingerprint' => str_repeat('a', 64),
             'certificate_valid_to' => null,
             'is_active' => true,
-        ], $this->userId);
+        ];
+        $registrations->save(self::ENVIRONMENT, $registration, $this->userId);
+        // Daňové podání jde datovou schránkou jen v ostrém prostředí. Klient je zástupný, do sítě nic neodejde.
+        $registrations->save('production', ['ats_id' => 'SYNTGW1', 'portal_host' => 'datovka.gov.cz', 'service_host' => 'cert.datovka.gov.cz'] + $registration, $this->userId);
 
         $this->client = new FakeIsdsGatewayClient();
 
@@ -552,7 +561,7 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
     /** Přiznání znovu otevřené po zahájení: návrat do relace se odmítne a relace nezablokuje další pokus. */
     public function testResumingWithStaleReturnClosesTheWaitingSession(): void
     {
-        $outboxId = $this->enqueue($this->supplierId, $this->recipientId);
+        $outboxId = $this->enqueueIncomeTax();
         $first = $this->service->start($this->supplierId, $outboxId, $this->userId);
         $this->rejectArtifactAt = 'resolve';
         $this->assertStale(fn () => $this->service->start($this->supplierId, $outboxId, $this->userId));
@@ -568,7 +577,7 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
     #[\PHPUnit\Framework\Attributes\TestWith(['dispatch'])]
     public function testStaleReturnAfterLoginPushesNothingAndClosesTheSession(string $step): void
     {
-        $outboxId = $this->enqueue($this->supplierId, $this->recipientId);
+        $outboxId = $this->enqueueIncomeTax();
         $started = $this->service->start($this->supplierId, $outboxId, $this->userId);
         $this->rejectArtifactAt = $step;
         $this->assertStale(fn () => $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-1'));
@@ -580,7 +589,7 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
     /** Krátký souběh zámků není důvod relaci zavřít, uživatel krok zopakuje. */
     public function testLockConflictKeepsTheWaitingSession(): void
     {
-        $outboxId = $this->enqueue($this->supplierId, $this->recipientId);
+        $outboxId = $this->enqueueIncomeTax();
         $started = $this->service->start($this->supplierId, $outboxId, $this->userId);
         $this->rejectArtifactAt = 'resolve';
         $this->rejectArtifactWith = 'tax_return_busy';
@@ -600,7 +609,7 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
     /** Vložený koncept už mohl uživatel schválit: odkaz se nevydá, ale výsledek se dál zapíše. */
     public function testStaleReturnDoesNotOfferPushedConceptButItsApprovalIsRecorded(): void
     {
-        $outboxId = $this->enqueue($this->supplierId, $this->recipientId);
+        $outboxId = $this->enqueueIncomeTax();
         $started = $this->service->start($this->supplierId, $outboxId, $this->userId);
         $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-1');
         $this->rejectArtifactAt = 'resolve';
@@ -610,6 +619,92 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
         $this->client->conceptResolved = true;
         $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-2');
         self::assertSame('sent', $this->outbox->find($this->supplierId, $outboxId)['dispatch_state']);
+    }
+
+    /** Jiné odeslání, které se rozjelo během vkládání konceptu: odkaz se nevydá a relace dál umí zapsat výsledek. */
+    #[\PHPUnit\Framework\Attributes\TestWith(['jiné odeslání', 'income_tax_filing_not_current'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['tatáž zpráva', 'isds_gateway_submission_moved'])]
+    public function testChangeDuringConceptInsertionWithholdsTheLink(string $change, string $code): void
+    {
+        $outboxId = $this->enqueueIncomeTax();
+        $started = $this->service->start($this->supplierId, $outboxId, $this->userId);
+        $this->client->duringConcept = function () use ($change, $outboxId): void {
+            $change === 'tatáž zpráva'
+                ? $this->outbox->claimForSending($this->supplierId, $outboxId, $this->userId)
+                : $this->rejectArtifactAt = 'dispatch';
+        };
+        try {
+            $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-1');
+            self::fail('Odkaz na koncept se nesmí vydat.');
+        } catch (SubmissionChannelException $e) {
+            self::assertSame($code, $e->errorCode);
+            self::assertStringContainsString('neschvalujte', $e->getMessage());
+        }
+        self::assertCount(1, $this->client->pushedConcepts);
+        self::assertSame('awaiting_approval', $this->sessions->findActiveForOutbox($this->supplierId, $outboxId)['state']);
+    }
+
+    /** Fronta zprávu mezitím uzavřela chybou, uživatel ale koncept schvaloval a výsledek nevíme: zpráva musí být nejistá. */
+    public function testUnknownApprovalOfAFailedMessageIsUncertain(): void
+    {
+        $outboxId = $this->enqueueIncomeTax();
+        $started = $this->service->start($this->supplierId, $outboxId, $this->userId);
+        $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-1');
+        $claimed = $this->outbox->claimForSending($this->supplierId, $outboxId, $this->userId);
+        $verified = $this->outbox->recordRecipientVerified($this->supplierId, $outboxId, (int) $claimed['row_version']);
+        $this->outbox->markFailed($this->supplierId, $outboxId, 'isds_concept_pending', 'Syntetické odmítnutí.', (int) $verified['row_version']);
+        $this->client->exchangeBehaviour = 'timeout';
+        try {
+            $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-2');
+            self::fail('Výsledek schválení je neznámý.');
+        } catch (SubmissionChannelException $e) {
+            self::assertSame('isds_gateway_outcome_uncertain', $e->errorCode);
+        }
+        self::assertSame('send_uncertain', $this->outbox->find($this->supplierId, $outboxId)['dispatch_state']);
+    }
+
+    /** Mzdy a ostatní podklady kontrola přiznání nemění: návrat do živé relace nic neověřuje a neúspěch ji nezavírá. */
+    public function testOtherAgendasKeepTheirSessionBehaviour(): void
+    {
+        $outboxId = $this->enqueue($this->supplierId, $this->recipientId);
+        $started = $this->service->start($this->supplierId, $outboxId, $this->userId);
+        $this->rejectArtifactAt = 'resolve';
+        self::assertTrue($this->service->start($this->supplierId, $outboxId, $this->userId)['resumed']);
+        $this->assertStale(fn () => $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-1'));
+        self::assertSame('awaiting_login', $this->sessions->findActiveForOutbox($this->supplierId, $outboxId)['state']);
+
+        $this->rejectArtifactAt = null;
+        $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-2');
+        $this->rejectArtifactAt = 'resolve';
+        $resumed = $this->service->start($this->supplierId, $outboxId, $this->userId);
+        self::assertTrue($resumed['resumed']);
+        self::assertSame('awaiting_approval', $this->sessions->findActiveForOutbox($this->supplierId, $outboxId)['state']);
+    }
+
+    /** Souběh zámků má vlastní odpověď jen u daně z příjmů. Mzdám a DPH by hláška o přiznání lhala. */
+    public function testLockConflictResponseIsOnlyForIncomeTax(): void
+    {
+        $action = (new \ReflectionClass(IsdsGatewayAction::class))->newInstanceWithoutConstructor();
+        foreach (['dispatch' => $this->service, 'outbox' => $this->outbox] as $name => $value) {
+            (new \ReflectionProperty($action, $name))->setValue($action, $value);
+        }
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/submissions/gateway/start')
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'admin']);
+        $tax = $this->enqueueIncomeTax();
+        $payroll = $this->enqueue($this->supplierId, $this->recipientId);
+        $this->artifactFailure = new \PDOException('Lock wait timeout exceeded');
+        $this->artifactFailure->errorInfo = ['HY000', 1205, 'Lock wait timeout exceeded'];
+
+        $response = $action->start($request, new Response(), ['id' => (string) $tax]);
+        self::assertSame(409, $response->getStatusCode());
+        self::assertStringContainsString('tax_return_busy', (string) $response->getBody());
+        try {
+            $action->start($request, new Response(), ['id' => (string) $payroll]);
+            self::fail('Chyba databáze u jiné agendy se nesmí vydávat za souběh nad přiznáním.');
+        } catch (\PDOException $e) {
+            self::assertSame($this->artifactFailure, $e);
+        }
     }
 
     private function assertStale(callable $operation): void
@@ -639,6 +734,17 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
         );
 
         return (int) $result['row']['id'];
+    }
+
+    /** DPPD10 je pod kontrolou přiznání a nemá vlastní schéma fronty, stačí mu proto zástupný podklad. */
+    private function enqueueIncomeTax(): int
+    {
+        return (int) $this->outbox->enqueue([
+            'supplier_id' => $this->supplierId, 'environment' => 'production', 'channel' => 'isds', 'agenda_code' => 'DPPD10',
+            'recipient_id' => $this->recipientId, 'recipient_box_id' => 'abcdefg', 'subject' => 'Syntetické přiznání',
+            'artifact_kind' => 'tax_submission', 'artifact_id' => 42, 'artifact_filename' => 'podani.xml',
+            'artifact_sha256' => hash('sha256', $this->artifactBytes), 'correlation_reference' => 'TEST-F15-GATEWAY', 'created_by' => $this->userId,
+        ], 'f15-gateway')['row']['id'];
     }
 
     /**
@@ -699,7 +805,10 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
                     'filename' => 'podani.xml',
                     'mime' => 'application/xml',
                     'bytes' => $this->test->currentArtifactBytes(),
-                ];
+                ] + ($artifactKind !== 'tax_submission' ? [] : ['authority' => [
+                    'kind' => 'tax_submission', 'form_code' => 'dppd10', 'status' => 'generated', 'validation_status' => 'passed',
+                    'sha256_match' => true, 'epo_attempt_active' => false, 'vat_annual_filing_current' => true,
+                ]]);
             }
 
             public function resolveForRecord(int $supplierId, string $artifactKind, int $artifactId): ?array
@@ -707,7 +816,7 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
                 return $this->resolve($supplierId, $artifactKind, $artifactId);
             }
 
-            public function assertStillDispatchable(int $supplierId, string $artifactKind, int $artifactId): void
+            public function assertStillDispatchable(int $supplierId, string $artifactKind, int $artifactId, ?int $ownMessageId = null, ?int $ownSessionId = null): void
             {
                 $this->test->assertArtifactAllowed('dispatch');
             }
@@ -716,6 +825,9 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
 
     public function assertArtifactAllowed(string $step): void
     {
+        if ($this->artifactFailure !== null) {
+            throw $this->artifactFailure;
+        }
         if ($this->rejectArtifactAt === $step) {
             throw new SubmissionChannelException($this->rejectArtifactWith, 'XML neodpovídá aktuálnímu finálnímu přiznání.', 409);
         }

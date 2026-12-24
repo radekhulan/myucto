@@ -131,6 +131,77 @@ final class IncomeTaxSubmissionRaceTest extends TestCase
         self::assertSame([], $real->attempts($id, $this->supplierId));
     }
 
+    /**
+     * Druhý proces drží přiznání a zabírá pokus nad jiným řádkem s týmž XML. Předání čeká na zámek a po jeho
+     * uvolnění musí potvrzený pokus vidět, i když server nemá izolaci snímku, která by starý pohled odmítla.
+     */
+    public function testWaitingHandoffSeesTheAttemptCommittedWhileItWaited(): void
+    {
+        $twin = $this->archive();
+        $pdo = $this->db->pdo();
+        $pdo->exec('SET SESSION innodb_snapshot_isolation = 0');
+        $pdo->exec('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        $config = Bootstrap::buildContainer()->get(Config::class);
+        $ready = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'income-tax-' . bin2hex(random_bytes(4));
+        $process = proc_open([PHP_BINARY, dirname(__DIR__, 2) . '/Support/IncomeTaxSubmissionLockWorker.php'],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, getenv() + [
+                'TAX_WORKER_HOST' => (string) $config->get('db.host', '127.0.0.1'),
+                'TAX_WORKER_PORT' => (string) $config->get('db.port', 3306),
+                'TAX_WORKER_DB' => (string) $config->get('db.name'),
+                'TAX_WORKER_USER' => (string) $config->get('db.user'),
+                'TAX_WORKER_PASS' => (string) $config->get('db.pass', ''),
+                'TAX_WORKER_SUPPLIER' => (string) $this->supplierId,
+                'TAX_WORKER_YEAR' => (string) self::YEAR,
+                'TAX_WORKER_SUBMISSION' => (string) $twin,
+                'TAX_WORKER_READY' => $ready,
+            ]);
+        self::assertIsResource($process);
+        try {
+            $deadline = microtime(true) + 20;
+            while (!is_file($ready) && microtime(true) < $deadline) {
+                usleep(50000);
+                clearstatcache(true, $ready);
+            }
+            if (!is_file($ready)) {
+                self::fail('Souběžné odeslání nezamklo přiznání: ' . stream_get_contents($pipes[2]));
+            }
+            $started = microtime(true);
+            try {
+                $this->handoff(new TaxSubmissionEpoRepository($this->db), $this->ids[0]);
+                self::fail('Totéž přiznání se už odesílá z jiného záznamu.');
+            } catch (EpoSubmissionException $e) {
+                self::assertSame('submission_outcome_unresolved', $e->errorCode);
+            }
+            self::assertGreaterThan(1.0, microtime(true) - $started, 'Předání na zámek nečekalo, test nic nedokazuje.');
+        } finally {
+            $stderr = stream_get_contents($pipes[2]);
+            foreach ($pipes as $pipe) {
+                fclose($pipe);
+            }
+            $exit = proc_close($process);
+            @unlink($ready);
+            $pdo->exec('SET SESSION innodb_snapshot_isolation = DEFAULT');
+        }
+        self::assertSame(0, $exit, $stderr);
+        self::assertSame([], (new TaxSubmissionEpoRepository($this->db))->attempts($this->ids[0], $this->supplierId));
+    }
+
+    /** Zamčené podání DPH skončí původní chybou databáze, hláška o přiznání k dani z příjmů k němu nepatří. */
+    public function testLockConflictOfAnotherFormIsNotReportedAsIncomeTax(): void
+    {
+        $vat = $this->ids[] = (new TaxSubmissionRepository($this->db))->archive($this->supplierId, 'dphdp3', self::YEAR, 1, null, '<Pisemnost/>', [], 'passed', [], $this->userId);
+        $this->holdReturn();
+        $this->other->prepare('SELECT id FROM tax_submissions WHERE id = ? FOR UPDATE')->execute([$vat]);
+        try {
+            $this->handoff(new TaxSubmissionEpoRepository($this->db), $vat);
+            self::fail('Zamčené podání nejde předat.');
+        } catch (\PDOException $e) {
+            self::assertSame(1205, (int) ($e->errorInfo[1] ?? 0));
+        } finally {
+            $this->other->rollBack();
+        }
+    }
+
     /** Skutečné čekání na zámek ve frontě datové schránky skončí opakovatelnou chybou, DPH přiznání k dani z příjmů nečeká. */
     public function testLockConflictInTheDataBoxChannelIsRetryableAndOnlyForIncomeTax(): void
     {
@@ -161,12 +232,13 @@ final class IncomeTaxSubmissionRaceTest extends TestCase
         $resolver = Bootstrap::buildContainer()->get(\MyInvoice\Service\Submission\DefaultSubmissionArtifactResolver::class);
         $id = $this->ids[0];
         $this->dataBoxMessage($id, 'sending');
+        $message = (int) $this->other->query("SELECT id FROM submission_outbox WHERE artifact_kind = 'tax_submission' AND artifact_id = $id")->fetchColumn();
         self::assertNotNull($resolver->resolve($this->supplierId, 'tax_submission', $id));
-        $resolver->assertStillDispatchable($this->supplierId, 'tax_submission', $id);
+        $resolver->assertStillDispatchable($this->supplierId, 'tax_submission', $id, ownMessageId: $message);
         $this->other->prepare("INSERT INTO tax_submission_attempts (supplier_id, tax_submission_id, idempotency_key, request_sha256, channel, status, epo_environment)
             SELECT supplier_id, id, 'f15-race-own', xml_sha256, 'epo_direct', 'submitting', 'production' FROM tax_submissions WHERE id = ?")->execute([$id]);
         try {
-            $resolver->assertStillDispatchable($this->supplierId, 'tax_submission', $id);
+            $resolver->assertStillDispatchable($this->supplierId, 'tax_submission', $id, ownMessageId: $message);
             self::fail('Podání už odchází přes EPO, datovou schránkou nesmí.');
         } catch (\MyInvoice\Service\Submission\Channel\SubmissionChannelException $e) {
             self::assertSame('submission_outcome_unresolved', $e->errorCode);

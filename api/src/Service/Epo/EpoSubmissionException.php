@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Epo;
 
 use MyInvoice\Action\Tax\Return\TaxReturnBusyResponse;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
+use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 
 final class EpoSubmissionException extends \RuntimeException
 {
@@ -19,11 +20,11 @@ final class EpoSubmissionException extends \RuntimeException
     }
 
     /**
-     * Souběh zámků před odesláním. Po odeslání ho nepoužívej: hláška tvrdí, že se akce neprovedla.
+     * Souběh zámků před odesláním přiznání k dani z příjmů, u ostatních formulářů null. Po odeslání ho nepoužívej: hláška tvrdí, že se akce neprovedla.
      */
-    public static function busy(\Throwable $failure): ?self
+    public static function busy(\Throwable $failure, string $formCode): ?self
     {
-        return TransactionFailure::lockConflict($failure)
+        return IncomeTaxSubmissionGate::covers($formCode) && TransactionFailure::lockConflict($failure)
             ? new self(TaxReturnBusyResponse::CODE, TaxReturnBusyResponse::MESSAGE, 409)
             : null;
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Tax\Return;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\Submission\IsdsGatewaySessionRepository;
 use MyInvoice\Repository\TaxReturnRepository;
 use MyInvoice\Service\Xml\SafeXmlLoader;
 use PDO;
@@ -28,12 +29,23 @@ final class IncomeTaxSubmissionGate
     private const VARIANT_BY_FORMA = ['B' => 'radne', 'O' => 'opravne', 'D' => 'dodatecne', 'E' => 'dodatecne'];
     private const VARIANT_ORDER = ['radne' => 0, 'opravne' => 1, 'dodatecne' => 2];
 
+    /** V datové schránce čeká vložený koncept, který uživatel může kdykoli schválit. Přechodné, nejdéle do vypršení relace. */
+    public const CONCEPT_PENDING = 'isds_concept_pending';
+    public const CONCEPT_PENDING_MESSAGE = 'V datové schránce čeká na schválení zpráva s přiznáním za tento rok. Schvalte ji tam, nebo ji zamítněte. '
+        . 'Pokud se k ní už nedostanete, zkuste to znovu, až platnost konceptu vyprší.';
+
     public function __construct(private readonly Connection $db) {}
 
     /** Řídí se odeslání formuláře touto bránou? Ostatní formuláře propouští bez kontroly. */
     public static function covers(string $formCode): bool
     {
         return in_array(strtolower($formCode), [...self::DPPO_FORMS, ...self::DPFO_FORMS], true);
+    }
+
+    /** Nese zpráva fronty datové schránky přiznání, které se touto bránou řídí? */
+    public static function coversMessage(array $outboxRow): bool
+    {
+        return (string) $outboxRow['artifact_kind'] === 'tax_submission' && self::covers((string) $outboxRow['agenda_code']);
     }
 
     /** Úplná kontrola před odesláním. U rámce 504 přepočítává podklady, proto ji nevolej uvnitř transakce, která zabírá pokus. */
@@ -79,39 +91,46 @@ final class IncomeTaxSubmissionGate
      * zamykacím čtením, takže vidí znovuotevření potvrzené po {@see assertReady()}. Po ní už v téže
      * transakci nezamykej období ani firmu, znovuotevření je zamyká před přiznáním.
      *
-     * @param 'epo'|'isds' $channel cesta, kterou podání právě odchází; rozjeté odeslání téhož řádku druhou cestou ho zastaví
+     * Odesílající nejdřív zapíše, že odesílá, a teprve potom volá tuhle kontrolu. Ze dvou souběžných odeslání
+     * proto aspoň jedno uvidí druhé. Zastaví ho každé jiné rozjeté odeslání, i jiná zpráva téhož řádku archivu.
+     * Vynechá jen samo sebe: fronta svoji zprávu, odesílací brána svoji relaci. EPO nevynechává nic z datové schránky.
+     *
+     * @param 'epo'|'isds' $channel cesta, kterou podání právě odchází
+     * @param int|null $ownMessageId zpráva fronty, kterou volající sám zabral
+     * @param int|null $ownSessionId relace odesílací brány, do které volající sám vkládá koncept
      */
-    public function assertStillCurrent(int $supplierId, array $submission, string $channel): void
+    public function assertStillCurrent(int $supplierId, array $submission, string $channel, ?int $ownMessageId = null, ?int $ownSessionId = null): void
     {
         if (!$this->db->pdo()->inTransaction()) {
             throw new \LogicException('Kontrola aktuálnosti před odesláním vyžaduje transakci volajícího.');
         }
+        $own = ['channel' => $channel, 'message' => $ownMessageId, 'session' => $ownSessionId];
         $formCode = strtolower((string) ($submission['form_code'] ?? ''));
         if (in_array($formCode, self::DPFO_FORMS, true)) {
-            $this->assertCurrentFiling($supplierId, $submission, 'fo', $channel);
+            $this->assertCurrentFiling($supplierId, $submission, 'fo', $own);
         } elseif (in_array($formCode, self::DPPO_FORMS, true)) {
             $returns = $this->returns($supplierId, (int) $submission['period_year'], 'po', true);
             if ($this->isNonprofit($submission)) {
                 $this->assertEffectiveNonprofit($returns, $submission);
-                $this->assertNotSentTwice($this->history($supplierId, (int) $submission['period_year'], 'po'), $submission, self::ownReturn($returns, $submission), $channel);
+                $this->assertNotSentTwice($this->history($supplierId, (int) $submission['period_year'], 'po', $own), $submission, self::ownReturn($returns, $submission), $own);
                 return;
             }
-            $this->assertCurrentFiling($supplierId, $submission, 'po', $channel, $returns);
+            $this->assertCurrentFiling($supplierId, $submission, 'po', $own, $returns);
         }
     }
 
     /**
-     * @param 'epo'|'isds'|null $channel null = úplná kontrola mimo transakci, bez zámku přiznání
+     * @param array{channel:'epo'|'isds',message:?int,session:?int}|null $sender null = úplná kontrola mimo transakci, bez zámku přiznání
      * @param list<array<string,mixed>>|null $returns
      */
-    private function assertCurrentFiling(int $supplierId, array $submission, string $type, ?string $channel, ?array $returns = null): void
+    private function assertCurrentFiling(int $supplierId, array $submission, string $type, ?array $sender, ?array $returns = null): void
     {
         $year = (int) $submission['period_year'];
         $sha = hash('sha256', (string) ($submission['xml_content'] ?? ''));
-        $returns ??= $this->returns($supplierId, $year, $type, $channel !== null);
+        $returns ??= $this->returns($supplierId, $year, $type, $sender !== null);
         $own = self::ownReturn($returns, $submission);
-        $history = $this->history($supplierId, $year, $type);
-        $this->assertNotSentTwice($history, $submission, $own, $channel);
+        $history = $this->history($supplierId, $year, $type, $sender);
+        $this->assertNotSentTwice($history, $submission, $own, $sender);
         if ($own === null) {
             throw new TaxReturnException(
                 'income_tax_filing_not_current',
@@ -181,13 +200,13 @@ final class IncomeTaxSubmissionGate
      * Totéž platí pro jiné XML stejné nebo pozdější varianty: dřívější přiznání by úřadu mohlo dojít až po tom,
      * které ho nahrazuje. Rozjeté dřívější přiznání pozdějšímu nebrání. Pouhé čekání ve frontě nevadí.
      *
-     * U vlastního řádku se přeskočí jen kanál, kterým právě odchází, jinak by zabraná zpráva zastavila sama
-     * sebe. Bez kanálu (úplná kontrola, zkušební odeslání) se vlastní řádek přeskočí celý.
+     * Bez odesílajícího (úplná kontrola, zkušební odeslání) se vlastní řádek přeskočí celý. Dva pokusy EPO nad týmž
+     * řádkem hlídá zámek řádku v {@see \MyInvoice\Service\Epo\EpoDirectSubmissionService}.
      *
-     * @param list<array{id:int,sha:string,filed:bool,pending:list<'epo'|'isds'>,variant:?string,variant_seq:?int}> $history
-     * @param 'epo'|'isds'|null $channel
+     * @param list<array{id:int,sha:string,filed:bool,pending:list<'epo'|'isds'|'concept'>,variant:?string,variant_seq:?int}> $history
+     * @param array{channel:'epo'|'isds',message:?int,session:?int}|null $sender
      */
-    private function assertNotSentTwice(array $history, array $submission, ?array $own, ?string $channel): void
+    private function assertNotSentTwice(array $history, array $submission, ?array $own, ?array $sender): void
     {
         $sha = hash('sha256', (string) ($submission['xml_content'] ?? ''));
         foreach ($history as $row) {
@@ -198,7 +217,7 @@ final class IncomeTaxSubmissionGate
         foreach ($history as $row) {
             $pending = $row['pending'];
             if ($row['id'] === (int) ($submission['id'] ?? 0)) {
-                $pending = $channel === null ? [] : array_values(array_diff($pending, [$channel]));
+                $pending = $sender === null ? [] : ($sender['channel'] === 'epo' ? array_values(array_diff($pending, ['epo'])) : $pending);
             }
             if ($pending === []) {
                 continue;
@@ -206,6 +225,9 @@ final class IncomeTaxSubmissionGate
             $same = hash_equals($row['sha'], $sha);
             $order = $own === null ? null : self::compareOrder($row, $own);
             if ($same || ($order !== null && $order >= 0)) {
+                if ($pending === ['concept']) {
+                    throw new TaxReturnException(self::CONCEPT_PENDING, self::CONCEPT_PENDING_MESSAGE, 409);
+                }
                 throw new TaxReturnException(
                     $pending[0] === 'isds' ? 'isds_dispatch_active' : 'submission_outcome_unresolved',
                     $same || $order === 0
@@ -309,11 +331,15 @@ final class IncomeTaxSubmissionGate
      * U podaného řádku se nedořešený pokus nehlásí: výsledek už je známý a ručně by uzavřít nešel.
      * Otevřený odkaz asistovaného předání se za odeslání nepočítá, podání z něj dokončuje uživatel na portálu.
      *
+     * Vložený koncept blokuje bez ohledu na stav zprávy ve frontě: uživatel ho v datové schránce může schválit,
+     * i když zpráva mezitím skončila chybou nebo je zrušená. Po vypršení relace už neblokuje.
+     *
      * Čti až po zámku přiznání: souběžné odeslání druhého řádku na něm čeká a jeho výsledek pak musí být vidět.
      *
-     * @return list<array{id:int,sha:string,filed:bool,pending:list<'epo'|'isds'>,variant:?string,variant_seq:?int}>
+     * @param array{channel:'epo'|'isds',message:?int,session:?int}|null $sender
+     * @return list<array{id:int,sha:string,filed:bool,pending:list<'epo'|'isds'|'concept'>,variant:?string,variant_seq:?int}>
      */
-    private function history(int $supplierId, int $year, string $type): array
+    private function history(int $supplierId, int $year, string $type, ?array $sender = null): array
     {
         $forms = $type === 'po' ? self::DPPO_FORMS : self::DPFO_FORMS;
         $message = "FROM submission_outbox o
@@ -335,16 +361,15 @@ final class IncomeTaxSubmissionGate
                                     (o.dispatch_state IN ('sent','delivered') AND o.external_message_id IS NOT NULL)
                                     OR EXISTS (SELECT 1 $session AND g.state = 'approved' AND g.concept_dm_id IS NOT NULL)))))) AS filed,
                        EXISTS (SELECT 1 $attempt AND a.channel = 'epo_direct' AND a.status IN ('submitting','processing','uncertain')) AS pending_epo,
-                       EXISTS (SELECT 1 $message AND (o.dispatch_state IN ('sending','send_uncertain')
-                              OR (o.dispatch_state = 'ready' AND EXISTS (SELECT 1 $session
-                                       AND g.state = 'awaiting_approval' AND g.expires_at >= UTC_TIMESTAMP())))) AS pending_isds
+                       EXISTS (SELECT 1 $message AND o.dispatch_state IN ('sending','send_uncertain') AND o.id <> ?) AS pending_isds,
+                       EXISTS (SELECT 1 $message AND EXISTS (SELECT 1 $session AND g.id <> ? AND " . IsdsGatewaySessionRepository::LIVE_CONCEPT_SQL . ")) AS pending_concept
                   FROM tax_submissions t
                  WHERE t.supplier_id = ? AND t.form_code IN (?, ?) AND t.period_year = ?
              ) h
-              WHERE h.filed = 1 OR h.pending_epo = 1 OR h.pending_isds = 1
+              WHERE h.filed = 1 OR h.pending_epo = 1 OR h.pending_isds = 1 OR h.pending_concept = 1
               ORDER BY h.id"
         );
-        $stmt->execute([$supplierId, ...$forms, $year]);
+        $stmt->execute([$sender['message'] ?? 0, $sender['session'] ?? 0, $supplierId, ...$forms, $year]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         if ($rows === []) {
             return [];
@@ -385,7 +410,7 @@ final class IncomeTaxSubmissionGate
         return array_map(static function (array $row) use ($bySha, $byId, $contents): array {
             $origin = $bySha[(string) $row['xml_hash']] ?? $byId[(int) $row['id']]
                 ?? ['variant' => self::variantFromXml((string) ($contents[(int) $row['id']] ?? '')), 'variant_seq' => null];
-            $pending = $row['filed'] ? [] : array_keys(array_filter(['epo' => $row['pending_epo'], 'isds' => $row['pending_isds']]));
+            $pending = $row['filed'] ? [] : array_keys(array_filter(['epo' => $row['pending_epo'], 'isds' => $row['pending_isds'], 'concept' => $row['pending_concept']]));
             return ['id' => (int) $row['id'], 'sha' => (string) $row['xml_hash'], 'filed' => (bool) $row['filed'], 'pending' => $pending] + $origin;
         }, $rows);
     }

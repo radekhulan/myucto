@@ -209,9 +209,9 @@ final readonly class SubmissionOutboxService
         // `claimForSending` má v UPDATE podmínku `dispatch_state = 'ready'`,
         // takže uspěje právě jednou. Druhý požadavek dostane null a odejde
         // s aktuálním stavem — bez druhého podání u úřadu.
-        $incomeTax = (string) $row['artifact_kind'] === 'tax_submission' && IncomeTaxSubmissionGate::covers((string) $row['agenda_code']);
+        $incomeTax = IncomeTaxSubmissionGate::coversMessage($row);
         try {
-            if ($incomeTax && (string) $row['dispatch_state'] === DispatchState::Ready->value) {
+            if ($incomeTax && in_array((string) $row['dispatch_state'], [DispatchState::Ready->value, DispatchState::Failed->value], true)) {
                 $this->assertNotBusy($supplierId, $row);
             }
             $claimed = $this->outbox->claimForSending($supplierId, $id, $userId, $context->verifiedBoxId);
@@ -302,7 +302,7 @@ final readonly class SubmissionOutboxService
 
         // Ověření schránky příjemce je síťové volání, podklad se mohl mezitím změnit.
         try {
-            $this->artifacts->assertStillDispatchable($supplierId, (string) $claimed['artifact_kind'], (int) $claimed['artifact_id']);
+            $this->artifacts->assertStillDispatchable($supplierId, (string) $claimed['artifact_kind'], (int) $claimed['artifact_id'], ownMessageId: $id);
         } catch (SubmissionChannelException $e) {
             return [
                 'row' => $this->outbox->markFailed($supplierId, $id, $e->errorCode, $e->getMessage(), (int) $claimed['row_version']),
@@ -725,6 +725,36 @@ final readonly class SubmissionOutboxService
     }
 
     /**
+     * Ruční uzavření nejisté zprávy s přiznáním k dani z příjmů: uživatel ověřil v odeslaných zprávách datové
+     * schránky, že tam není. Protějšek {@see \MyInvoice\Service\Epo\EpoDirectSubmissionService::resolveAsNotSubmitted()}.
+     *
+     * {@see resolveUncertain()} potřebuje přístup ke stejné schránce. Kdo odesílal branou nebo Mobilním klíčem,
+     * uložený ho mít nemusí a nejistá zpráva by mu natrvalo zastavila i ostatní přiznání za stejný rok.
+     *
+     * @return array<string,mixed>
+     */
+    public function resolveAsNotSent(int $supplierId, int $submissionId, int $id, string $note, int $expectedVersion): array
+    {
+        $note = mb_trim($note);
+        if ($note === '') {
+            throw new SubmissionChannelException('resolution_note_required', 'Popište, jak jste ověřili, že zpráva neodešla.', 400);
+        }
+        $row = $this->outbox->find($supplierId, $id);
+        if ($row === null || (string) $row['artifact_kind'] !== 'tax_submission' || (int) $row['artifact_id'] !== $submissionId) {
+            throw new SubmissionChannelException('submission_not_found', 'Zpráva k tomuto podání ve frontě není. Obnovte stránku.', 404);
+        }
+        $resolved = IncomeTaxSubmissionGate::coversMessage($row)
+            ? $this->outbox->resolveAsNotSent($supplierId, $id, 'Ručně ověřeno, že zpráva neodešla: ' . $note, $expectedVersion)
+            : null;
+
+        return $resolved ?? throw new SubmissionChannelException(
+            'isds_dispatch_not_resolvable',
+            'Zprávu nejde označit jako neodeslanou. Buď není v nejistém stavu, nebo je její odeslání doložené, nebo se mezitím změnila. Obnovte stránku.',
+            409,
+        );
+    }
+
+    /**
      * Promítne stav zjištěný od kanálu do databáze.
      *
      * ── Tady se hlídá to nejdůležitější ──
@@ -1060,7 +1090,12 @@ final readonly class SubmissionOutboxService
                 409,
             );
         }
-        return $this->outbox->cancel($supplierId, $id, (int) $row['row_version']);
+        if (!IncomeTaxSubmissionGate::coversMessage($row)) {
+            return $this->outbox->cancel($supplierId, $id, (int) $row['row_version']);
+        }
+        // Zrušení ve frontě koncept z datové schránky nestáhne a uživatel by ho tam mohl dál schválit.
+        return $this->outbox->cancelWithoutConcept($supplierId, $id, (int) $row['row_version'])
+            ?? throw new SubmissionChannelException(IncomeTaxSubmissionGate::CONCEPT_PENDING, IncomeTaxSubmissionGate::CONCEPT_PENDING_MESSAGE, 409);
     }
 
     // ───────────────────────── interní ─────────────────────────
@@ -1129,8 +1164,8 @@ final readonly class SubmissionOutboxService
     }
 
     /**
-     * Souběh zámků nad přiznáním zjisti dřív, než se řádek zabere: ze `sending` už zpět do `ready` nejde
-     * a přechodná kolize by zprávu natrvalo uzavřela. Skutečné odmítnutí podkladu nechává až na kontrole
+     * Souběh zámků nad přiznáním a koncept čekající v datové schránce zjisti dřív, než se řádek zabere: ze `sending`
+     * už zpět do `ready` nejde a přechodná překážka by zprávu uzavřela. Skutečné odmítnutí podkladu nechává až na kontrole
      * po zabrání, která ho k podání zapíše.
      *
      * @param array<string,mixed> $row
@@ -1139,8 +1174,9 @@ final readonly class SubmissionOutboxService
     {
         try {
             $this->artifacts->resolve($supplierId, (string) $row['artifact_kind'], (int) $row['artifact_id']);
+            $this->artifacts->assertStillDispatchable($supplierId, (string) $row['artifact_kind'], (int) $row['artifact_id'], ownMessageId: (int) $row['id']);
         } catch (SubmissionChannelException $e) {
-            if ($e->errorCode === TaxReturnBusyResponse::CODE) {
+            if (in_array($e->errorCode, [TaxReturnBusyResponse::CODE, IncomeTaxSubmissionGate::CONCEPT_PENDING], true)) {
                 throw $e;
             }
         }

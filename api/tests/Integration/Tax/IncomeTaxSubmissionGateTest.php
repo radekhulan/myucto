@@ -196,7 +196,7 @@ final class IncomeTaxSubmissionGateTest extends TestCase
         $outbox = $this->queue($first, 'production');
         $this->assertAllowed($second);
         self::assertNotNull((new SubmissionOutboxRepository($this->db))->claimForSending($this->supplierId, $outbox, $this->userId, null));
-        $this->assertAllowed($first);
+        (new IncomeTaxSubmissionGate($this->db))->assertStillCurrent($this->supplierId, $this->submissions->find($first, $this->supplierId), 'isds', ownMessageId: $outbox);
         $this->assertRejected($second, 'isds_dispatch_active');
     }
 
@@ -208,7 +208,7 @@ final class IncomeTaxSubmissionGateTest extends TestCase
         $outbox = $this->queue($first, 'production');
         $this->gatewayAwaitingApproval($outbox);
         $session = fn (string $set) => $this->db->pdo()->prepare("UPDATE isds_gateway_sessions SET $set, row_version = row_version + 1 WHERE outbox_id = ?")->execute([$outbox]);
-        $this->assertRejected($second, 'isds_dispatch_active');
+        $this->assertRejected($second, 'isds_concept_pending');
         $session('expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE');
         $this->assertAllowed($second);
 
@@ -227,7 +227,7 @@ final class IncomeTaxSubmissionGateTest extends TestCase
         $second = $this->archive('po', (string) $this->submissions->find($first, $this->supplierId)['xml_content']);
         $outbox = $this->queue($first, 'production');
         $this->gatewayAwaitingApproval($outbox);
-        $this->assertRejected($second, 'isds_dispatch_active');
+        $this->assertRejected($second, 'isds_concept_pending');
         $this->db->pdo()->prepare("UPDATE isds_gateway_sessions SET state = 'expired', finished_at = UTC_TIMESTAMP(), row_version = row_version + 1 WHERE outbox_id = ?")->execute([$outbox]);
         $this->assertAllowed($second);
     }
@@ -246,7 +246,7 @@ final class IncomeTaxSubmissionGateTest extends TestCase
     {
         $first = $this->finalized('po', $earlier, 'A', $earlierSeq);
         $second = $this->finalized('po', $later, 'B', $laterSeq);
-        $this->attempt($second, 'uncertain');
+        $this->epoAttempt($second, 'uncertain');
         $this->assertRejected($first, 'submission_outcome_unresolved');
         // Znovu otevřené pozdější přiznání na nejistém výsledku nic nemění.
         $this->db->pdo()->prepare("UPDATE income_tax_returns SET status = 'draft' WHERE supplier_id = ? AND variant = ? AND variant_seq = ?")->execute([$this->supplierId, $later, $laterSeq]);
@@ -255,7 +255,7 @@ final class IncomeTaxSubmissionGateTest extends TestCase
         $this->db->pdo()->prepare("UPDATE tax_submission_attempts SET status = 'cancelled' WHERE tax_submission_id = ?")->execute([$second]);
         $this->assertAllowed($first);
 
-        $this->attempt($first, 'uncertain');
+        $this->epoAttempt($first, 'uncertain');
         $this->assertAllowed($second);
     }
 
@@ -271,32 +271,65 @@ final class IncomeTaxSubmissionGateTest extends TestCase
     /** Pořadí nedoloženého dodatečného neznáme: č. 1 zastaví, vyšší na dohad ne. */
     public function testUnresolvedAdditionalReturnOfUnknownOrder(): void
     {
-        $this->attempt($this->archive('po', $this->xml('po', 'dodatecne', 'X')), 'uncertain');
+        $this->epoAttempt($this->archive('po', $this->xml('po', 'dodatecne', 'X')), 'uncertain');
         $this->assertRejected($this->finalized('po', 'dodatecne', 'A', 1), 'submission_outcome_unresolved');
         $this->assertAllowed($this->finalized('po', 'dodatecne', 'B', 2));
     }
 
-    /** Tentýž řádek smí ven jen jednou cestou, vlastní rozjeté odeslání se ale samo nezastaví. */
-    public function testOwnRowIsStoppedOnlyByTheOtherChannel(): void
+    /** Odesílající vynechá jen svoji zprávu nebo relaci. Druhá zpráva téhož řádku i druhý kanál ho zastaví. */
+    public function testSenderSkipsOnlyItself(): void
     {
         $id = $this->finalized('po', 'radne', 'A');
         $row = $this->submissions->find($id, $this->supplierId);
         $gate = new IncomeTaxSubmissionGate($this->db);
-        $stopped = function (string $channel, string $code) use ($gate, $row): void {
+        $code = function (string $channel, ?int $message = null, ?int $session = null) use ($gate, $row): ?string {
             try {
-                $gate->assertStillCurrent($this->supplierId, $row, $channel);
-                self::fail("Kanál $channel měl být zastavený.");
+                $gate->assertStillCurrent($this->supplierId, $row, $channel, $message, $session);
+                return null;
             } catch (TaxReturnException $e) {
-                self::assertSame($code, $e->errorCode);
+                return $e->errorCode;
             }
         };
-        $this->attempt($id, 'submitting');
-        $gate->assertStillCurrent($this->supplierId, $row, 'epo');
-        $stopped('isds', 'submission_outcome_unresolved');
+        $this->epoAttempt($id, 'submitting');
+        self::assertNull($code('epo'));
+        self::assertSame('submission_outcome_unresolved', $code('isds'));
         $this->db->pdo()->prepare("UPDATE tax_submission_attempts SET status = 'failed' WHERE tax_submission_id = ?")->execute([$id]);
-        self::assertNotNull((new SubmissionOutboxRepository($this->db))->claimForSending($this->supplierId, $this->queue($id, 'production'), $this->userId, null));
-        $gate->assertStillCurrent($this->supplierId, $row, 'isds');
-        $stopped('epo', 'isds_dispatch_active');
+
+        $rows = new SubmissionOutboxRepository($this->db);
+        $first = $this->queue($id, 'production');
+        $failed = $rows->claimForSending($this->supplierId, $first, $this->userId, null);
+        $rows->markFailed($this->supplierId, $first, 'synthetic', 'Syntetická chyba.', (int) $failed['row_version']);
+        $second = $this->queue($id, 'production', 'druha');
+        self::assertNotNull($rows->claimForSending($this->supplierId, $second, $this->userId, null));
+        self::assertNull($code('isds', $second));
+        self::assertSame('isds_dispatch_active', $code('isds', $first), 'Neúspěšná zpráva jde poslat znovu, druhá zpráva téhož řádku se ale právě odesílá.');
+        self::assertSame('isds_dispatch_active', $code('epo'));
+    }
+
+    /** Koncept v datové schránce může uživatel schválit bez ohledu na to, co se mezitím stalo se zprávou ve frontě. */
+    public function testLiveConceptBlocksEveryoneButItsOwnSession(): void
+    {
+        $id = $this->finalized('po', 'radne', 'A');
+        $row = $this->submissions->find($id, $this->supplierId);
+        $gate = new IncomeTaxSubmissionGate($this->db);
+        $outbox = $this->queue($id, 'production');
+        $this->gatewayAwaitingApproval($outbox);
+        $session = (int) $this->db->pdo()->query("SELECT id FROM isds_gateway_sessions WHERE outbox_id = $outbox")->fetchColumn();
+        $gate->assertStillCurrent($this->supplierId, $row, 'isds', ownSessionId: $session);
+        $blocked = function () use ($gate, $row, $outbox): void {
+            foreach ([['isds', $outbox], ['epo', null]] as [$channel, $message]) {
+                try {
+                    $gate->assertStillCurrent($this->supplierId, $row, $channel, $message);
+                    self::fail('Čekající koncept musí odeslání zastavit.');
+                } catch (TaxReturnException $e) {
+                    self::assertSame('isds_concept_pending', $e->errorCode);
+                }
+            }
+        };
+        $blocked();
+        $rows = new SubmissionOutboxRepository($this->db);
+        $rows->cancel($this->supplierId, $outbox, (int) $rows->find($this->supplierId, $outbox)['row_version']);
+        $blocked();
     }
 
     /** Odmítnutí zprávy se do stavu archivu nepropisuje, její číslo proto samo podání nedokládá. */
@@ -455,7 +488,7 @@ final class IncomeTaxSubmissionGateTest extends TestCase
               FROM submission_outbox WHERE id = ?")->execute([$outbox]);
     }
 
-    private function attempt(int $submissionId, string $status): void
+    private function epoAttempt(int $submissionId, string $status): void
     {
         $this->db->pdo()->prepare("INSERT INTO tax_submission_attempts (supplier_id, tax_submission_id, idempotency_key, request_sha256, channel, status, epo_environment)
             SELECT supplier_id, id, CONCAT('f15-attempt-', id), xml_sha256, 'epo_direct', ?, 'production' FROM tax_submissions WHERE id = ?")->execute([$status, $submissionId]);
@@ -490,7 +523,7 @@ final class IncomeTaxSubmissionGateTest extends TestCase
             : '<Pisemnost><DPFDP7><VetaD dap_typ="' . $forma . '" rok="2024"/><VetaP naz_obce="' . $mark . '"/></DPFDP7></Pisemnost>';
     }
 
-    private function queue(int $submissionId, string $environment): int
+    private function queue(int $submissionId, string $environment, string $suffix = ''): int
     {
         $xml = (string) $this->submissions->find($submissionId, $this->supplierId)['xml_content'];
         return (int) (new SubmissionOutboxRepository($this->db))->enqueue([
@@ -498,8 +531,8 @@ final class IncomeTaxSubmissionGateTest extends TestCase
             'agenda_code' => 'DPPDP9', 'recipient_id' => null, 'recipient_box_id' => 'abcdefg',
             'subject' => 'Syntetické DPPO', 'artifact_kind' => 'tax_submission', 'artifact_id' => $submissionId,
             'artifact_filename' => 'synthetic-dppo.xml', 'artifact_sha256' => hash('sha256', $xml),
-            'correlation_reference' => 'TEST-F15-' . $submissionId, 'created_by' => $this->userId,
-        ], 'f15-gate-' . $submissionId)['row']['id'];
+            'correlation_reference' => 'TEST-F15-' . $submissionId . $suffix, 'created_by' => $this->userId,
+        ], 'f15-gate-' . $submissionId . $suffix)['row']['id'];
     }
 
     private function assertAllowed(int $id): void

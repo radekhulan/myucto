@@ -157,8 +157,10 @@ const submitSupersedeConfirmed = ref(false)
 const submitPassword = ref('')
 const submitTotpCode = ref('')
 const recoveryModalOpen = ref(false)
-const recoveryMode = ref<'confirmation' | 'not_submitted' | 'state_password'>('confirmation')
+const recoveryMode = ref<'confirmation' | 'not_submitted' | 'isds_not_sent' | 'state_password'>('confirmation')
 const recoveryAttemptId = ref<number | null>(null)
+const recoveryDispatch = ref<TaxIsdsDispatch | null>(null)
+const recoveryResolves = computed(() => recoveryMode.value === 'not_submitted' || recoveryMode.value === 'isds_not_sent')
 const recoveryFile = ref<File | null>(null)
 const recoveryNote = ref('')
 const recoveryVerified = ref(false)
@@ -797,6 +799,13 @@ function canResolveDirectAttempt(attempt: EpoAttempt | null): boolean {
   if (attempt.status === 'uncertain') return true
   if (attempt.status !== 'submitting') return false
   return new Date(attempt.updated_at).getTime() + 15 * 60_000 <= Date.now()
+}
+
+/** Nejistou datovou zprávu s přiznáním k dani z příjmů smí uzavřít jen interní role, stejně jako pokus EPO. */
+function canResolveIsdsDispatch(item: TaxSubmission): boolean {
+  return !clientScope.value && canWrite.value
+    && isdsDispatch(item)?.dispatch_state === 'send_uncertain'
+    && ['dppdp9', 'dppd10', 'dpfdp5', 'dpfdp7'].includes(item.form_code)
 }
 
 /**
@@ -1487,13 +1496,51 @@ function openRecoveryModal(item: TaxSubmission, mode: 'confirmation' | 'not_subm
   recoveryModalOpen.value = true
 }
 
+function openIsdsResolution(item: TaxSubmission) {
+  if (!canResolveIsdsDispatch(item)) return
+  expandedId.value = item.id
+  recoveryMode.value = 'isds_not_sent'
+  recoveryAttemptId.value = null
+  recoveryDispatch.value = isdsDispatch(item)
+  recoveryFile.value = null
+  recoveryNote.value = ''
+  recoveryVerified.value = false
+  recoveryPassword.value = ''
+  recoveryTotpCode.value = ''
+  recoveryPasskeyToken.value = ''
+  recoveryModalOpen.value = true
+}
+
 function onRecoveryFile(event: Event) {
   recoveryFile.value = (event.target as HTMLInputElement).files?.[0] ?? null
 }
 
+async function confirmIsdsNotSent(item: TaxSubmission) {
+  if (!recoveryDispatch.value) return
+  directBusy.value = true
+  try {
+    await epoSubmissionsApi.resolveIsdsNotSent(item.id, recoveryDispatch.value, recoveryNote.value, await recoveryProof())
+    toast.success(t('reports.submissions.isds.not_sent_done'))
+    recoveryModalOpen.value = false
+    recoveryPassword.value = ''
+    recoveryTotpCode.value = ''
+    recoveryPasskeyToken.value = ''
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+  } finally {
+    await load(false)
+    directBusy.value = false
+  }
+}
+
 async function confirmRecovery() {
   const item = selected.value
-  if (!item || recoveryAttemptId.value === null || directBusy.value) return
+  if (!item || directBusy.value) return
+  if (recoveryMode.value === 'isds_not_sent') {
+    await confirmIsdsNotSent(item)
+    return
+  }
+  if (recoveryAttemptId.value === null) return
   if (recoveryMode.value === 'not_submitted' && !canResolveDirectAttempt(latestDirectAttempt(item))) return
   directBusy.value = true
   try {
@@ -1808,6 +1855,16 @@ const submissionActions = computed<ActionItem[]>(() => {
       show: canResolveDirectAttempt(attempt),
       disabled: directBusy.value,
       run: () => openRecoveryModal(s, 'not_submitted'),
+    },
+    {
+      key: 'isds_not_sent',
+      label: t('reports.submissions.isds.not_sent'),
+      icon: 'x',
+      tier: 'overflow',
+      variant: 'danger',
+      show: canResolveIsdsDispatch(s),
+      disabled: directBusy.value,
+      run: () => openIsdsResolution(s),
     },
     {
       key: 'delete',
@@ -2949,7 +3006,7 @@ useWindowRefresh(refreshSilently, () => !loading.value
         <div class="px-5 py-4 border-b border-neutral-200 flex items-center justify-between">
           <div>
             <h2 class="font-semibold">
-              {{ t(recoveryMode === 'confirmation' ? 'reports.submissions.recover_confirmation_title' : 'reports.submissions.resolve_not_submitted_title') }}
+              {{ t(recoveryMode === 'confirmation' ? 'reports.submissions.recover_confirmation_title' : recoveryMode === 'isds_not_sent' ? 'reports.submissions.isds.not_sent_title' : 'reports.submissions.resolve_not_submitted_title') }}
             </h2>
             <p class="text-xs text-neutral-500 mt-1">
               {{ t(
@@ -2957,7 +3014,9 @@ useWindowRefresh(refreshSilently, () => !loading.value
                   ? 'reports.submissions.recover_confirmation_hint'
                   : recoveryMode === 'state_password'
                     ? 'reports.submissions.state_password_hint'
-                    : 'reports.submissions.resolve_not_submitted_hint'
+                    : recoveryMode === 'isds_not_sent'
+                      ? 'reports.submissions.isds.not_sent_hint'
+                      : 'reports.submissions.resolve_not_submitted_hint'
               ) }}
             </p>
           </div>
@@ -2971,21 +3030,21 @@ useWindowRefresh(refreshSilently, () => !loading.value
           <div v-if="recoveryMode === 'state_password'" class="rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-sm text-neutral-600">
             {{ t('reports.submissions.state_password_reveal_note') }}
           </div>
-          <div v-else-if="recoveryMode === 'not_submitted'" class="rounded-lg border border-danger-500/30 bg-danger-50 p-3 text-sm text-danger-700">
-            {{ t('reports.submissions.resolve_not_submitted_warning') }}
+          <div v-else-if="recoveryResolves" class="rounded-lg border border-danger-500/30 bg-danger-50 p-3 text-sm text-danger-700">
+            {{ t(recoveryMode === 'isds_not_sent' ? 'reports.submissions.isds.not_sent_warning' : 'reports.submissions.resolve_not_submitted_warning') }}
           </div>
           <label v-if="recoveryMode === 'confirmation'" class="block text-sm">
             {{ t('reports.submissions.confirmation_file') }}
             <input type="file" accept=".p7s,.p7m" class="mt-2 block w-full text-sm" @change="onRecoveryFile">
           </label>
-          <template v-else-if="recoveryMode === 'not_submitted'">
+          <template v-else-if="recoveryResolves">
             <label class="block text-sm">
-              {{ t('reports.submissions.resolution_note') }}
-              <textarea v-model="recoveryNote" rows="3" maxlength="500" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2"/>
+              {{ t(recoveryMode === 'isds_not_sent' ? 'reports.submissions.isds.not_sent_note' : 'reports.submissions.resolution_note') }}
+              <textarea v-model="recoveryNote" rows="3" :maxlength="recoveryMode === 'isds_not_sent' ? 400 : 500" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2"/>
             </label>
             <label class="flex items-start gap-2 text-sm">
               <input v-model="recoveryVerified" type="checkbox" class="mt-0.5">
-              <span>{{ t('reports.submissions.resolve_not_submitted_check') }}</span>
+              <span>{{ t(recoveryMode === 'isds_not_sent' ? 'reports.submissions.isds.not_sent_check' : 'reports.submissions.resolve_not_submitted_check') }}</span>
             </label>
           </template>
           <div v-if="localFactorsAllowed && hasPasskey && !ssoVerified(recoveryPasskeyToken)" class="flex flex-wrap items-center gap-3">
@@ -3024,7 +3083,7 @@ useWindowRefresh(refreshSilently, () => !loading.value
           <button
             type="button"
             :class="btnFilled(recoveryMode === 'confirmation' ? 'warning' : recoveryMode === 'state_password' ? 'primary' : 'danger')"
-            :disabled="directBusy || !recoveryStepUpReady || (recoveryMode === 'confirmation' ? !recoveryFile : recoveryMode === 'not_submitted' ? (!recoveryVerified || !recoveryNote.trim()) : false)"
+            :disabled="directBusy || !recoveryStepUpReady || (recoveryMode === 'confirmation' ? !recoveryFile : recoveryResolves ? (!recoveryVerified || !recoveryNote.trim()) : false)"
             @click="confirmRecovery"
           >
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -3035,7 +3094,9 @@ useWindowRefresh(refreshSilently, () => !loading.value
                 ? 'reports.submissions.verify_confirmation'
                 : recoveryMode === 'state_password'
                   ? 'reports.submissions.state_password_reveal'
-                  : 'reports.submissions.release_attempt'
+                  : recoveryMode === 'isds_not_sent'
+                    ? 'reports.submissions.isds.not_sent_confirm'
+                    : 'reports.submissions.release_attempt'
             ) }}
           </button>
         </div>

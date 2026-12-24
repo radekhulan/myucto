@@ -63,7 +63,7 @@ final class EpoSubmissionService
         } catch (\MyInvoice\Service\Tax\Return\TaxReturnException $e) {
             throw new EpoSubmissionException($e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\PDOException $e) {
-            throw EpoSubmissionException::busy($e) ?? $e;
+            throw EpoSubmissionException::busy($e, (string) $archived['form_code']) ?? $e;
         }
         $pdo->beginTransaction();
         try {
@@ -168,7 +168,7 @@ final class EpoSubmissionService
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            throw EpoSubmissionException::busy($e) ?? $e;
+            throw EpoSubmissionException::busy($e, (string) $archived['form_code']) ?? $e;
         }
 
         try {
@@ -234,7 +234,7 @@ final class EpoSubmissionService
             throw $e;
         } catch (\Throwable $e) {
             // Předání samo nic nepodává a odkaz uživatel nedostal, takže souběh jde bezpečně zopakovat.
-            $error = EpoSubmissionException::busy($e)
+            $error = EpoSubmissionException::busy($e, (string) $archived['form_code'])
                 ?? new EpoSubmissionException('handoff_failed', 'Předání do EPO se nepodařilo.', 500);
             $this->repo->markAttemptFailed($attemptId, $error->errorCode, $error->getMessage(), null);
             throw $error;

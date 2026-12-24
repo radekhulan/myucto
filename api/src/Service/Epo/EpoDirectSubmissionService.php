@@ -261,7 +261,7 @@ final class EpoDirectSubmissionService
             }
             throw $e instanceof \MyInvoice\Service\Tax\Return\TaxReturnException
                 ? new EpoSubmissionException($e->errorCode, $e->getMessage(), $e->httpStatus)
-                : (EpoSubmissionException::busy($e) ?? $e);
+                : (EpoSubmissionException::busy($e, (string) $submission['form_code']) ?? $e);
         }
         if (!$claimed) {
             throw new EpoSubmissionException(
@@ -1667,7 +1667,7 @@ final class EpoDirectSubmissionService
             } catch (\MyInvoice\Service\Tax\Return\TaxReturnException|PostingException $e) {
                 throw new EpoSubmissionException($e->errorCode, $e->getMessage(), $e->httpStatus);
             } catch (\PDOException $e) {
-                throw EpoSubmissionException::busy($e) ?? $e;
+                throw EpoSubmissionException::busy($e, $formCode) ?? $e;
             }
         }
         if (in_array($formCode, self::MOSS_OSS_FORMS, true)) {

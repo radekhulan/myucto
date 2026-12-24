@@ -37,6 +37,9 @@ final class FakeIsdsGatewayClient implements IsdsGatewayClient
     /** 'ok' | 'timeout' | 'refuse' */
     public string $conceptBehaviour = 'ok';
 
+    /** Co se stane jinde, zatímco se koncept vkládá. */
+    public ?\Closure $duringConcept = null;
+
     public string $nextConceptId = 'KONCEPT-1';
     public string $nextMessageId = 'DM-9000';
 
@@ -110,6 +113,10 @@ final class FakeIsdsGatewayClient implements IsdsGatewayClient
             'sender_ident' => $message->senderIdent,
             'sha256' => $message->payloadSha256(),
         ];
+
+        if ($this->duringConcept !== null) {
+            ($this->duringConcept)();
+        }
 
         return $this->nextConceptId;
     }

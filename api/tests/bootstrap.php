@@ -166,6 +166,7 @@ require __DIR__ . '/../vendor/autoload.php';
     '*/api/src/Service/Epo/EpoConfirmationPartsArchiver.php',
     '*/api/src/Service/Epo/TaxSubmissionDocumentService.php',
     '*/api/src/Service/Epo/EpoSigningCredentialService.php',
+    '*/api/src/Service/Epo/EpoStepUpService.php',
     '*/api/src/Service/Currency/ExchangeRateApplier.php',
     '*/api/src/Service/Document/DocumentStorage.php',
     '*/api/src/Service/Currency/FixedExchangeRateService.php',

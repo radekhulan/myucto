@@ -708,6 +708,57 @@ final class SubmissionOutboxRepository
     }
 
     /**
+     * Zrušení, které neprojde, dokud v datové schránce čeká vložený koncept. Podmínka je součástí zápisu,
+     * aby se mezi ni a zrušení nevešlo vložení konceptu.
+     *
+     * @return array<string,mixed>|null null = koncept čeká na schválení
+     */
+    public function cancelWithoutConcept(int $supplierId, int $id, int $expectedVersion): ?array
+    {
+        $this->assertAvailable();
+        $concept = 'SELECT 1 FROM isds_gateway_sessions g WHERE g.supplier_id = ? AND g.outbox_id = ? AND ' . IsdsGatewaySessionRepository::LIVE_CONCEPT_SQL;
+        $stmt = $this->db->pdo()->prepare(
+            'UPDATE ' . self::TABLE . ' SET dispatch_state = \'cancelled\', row_version = row_version + 1
+              WHERE supplier_id = ? AND id = ? AND row_version = ? AND dispatch_state = \'ready\' AND NOT EXISTS (' . $concept . ')'
+        );
+        $stmt->execute([$supplierId, $id, $expectedVersion, $supplierId, $id]);
+        if ($stmt->rowCount() === 1) {
+            return $this->find($supplierId, $id);
+        }
+        $pending = $this->db->pdo()->prepare($concept);
+        $pending->execute([$supplierId, $id]);
+        if ($pending->fetchColumn() !== false) {
+            return null;
+        }
+        throw new \DomainException('Podání se mezitím změnilo.');
+    }
+
+    /**
+     * Nejistá zpráva, u které uživatel ověřil, že neodešla. Neprojde, je-li známé číslo odeslané zprávy
+     * ve frontě, v pokusu nebo ve schválené relaci brány: tam je odeslání doložené. Samotné číslo vloženého
+     * konceptu (`concept_id`) odeslání nedokládá.
+     *
+     * @return array<string,mixed>|null null = zprávu takto uzavřít nejde nebo se mezitím změnila
+     */
+    public function resolveAsNotSent(int $supplierId, int $id, string $message, int $expectedVersion): ?array
+    {
+        $this->assertAvailable();
+        $stmt = $this->db->pdo()->prepare(
+            'UPDATE ' . self::TABLE . ' SET dispatch_state = \'failed\', failed_at = NOW(),
+                    last_error_code = \'verified_not_sent\', last_error_message = ?, row_version = row_version + 1
+              WHERE supplier_id = ? AND id = ? AND row_version = ? AND channel = \'isds\'
+                AND dispatch_state = \'send_uncertain\' AND external_message_id IS NULL
+                AND NOT EXISTS (SELECT 1 FROM submission_outbox_attempts a
+                                 WHERE a.supplier_id = ? AND a.outbox_id = ? AND a.external_message_id IS NOT NULL)
+                AND NOT EXISTS (SELECT 1 FROM isds_gateway_sessions g
+                                 WHERE g.supplier_id = ? AND g.outbox_id = ? AND (g.state = \'approved\' OR g.concept_dm_id IS NOT NULL))'
+        );
+        $stmt->execute([mb_substr($message, 0, 500), $supplierId, $id, $expectedVersion, $supplierId, $id, $supplierId, $id]);
+
+        return $stmt->rowCount() === 1 ? $this->find($supplierId, $id) : null;
+    }
+
+    /**
      * Kolik záznamů na tuhle zprávu odjinud ukazuje.
      *
      * Slouží {@see \MyInvoice\Service\Submission\SubmissionOutboxDeletionPolicy}

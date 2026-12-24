@@ -14878,7 +14878,8 @@ paths:
             přiznání k dani z příjmů neodpovídá aktuálnímu finálnímu přiznání (`income_tax_filing_not_current`),
             je podaná pozdější varianta (`income_tax_filing_superseded`) nebo jiný obsah téže varianty
             (`income_tax_filing_variant_filed`), totéž XML už je podané z jiného záznamu (`already_submitted`),
-            jiné odeslání téhož nebo pozdějšího přiznání běží či má nejistý výsledek (`submission_outcome_unresolved`, `isds_dispatch_active`),
+            jiné odeslání téhož nebo pozdějšího přiznání běží či má nejistý výsledek (`submission_outcome_unresolved`, `isds_dispatch_active`,
+            `isds_concept_pending`),
             nebo podklady právě mění jiná operace (`tax_return_busy`, akci lze zopakovat)
         '422': { description: 'Snapshot není podporovaný, XSD-validní nebo se změnil jeho hash' }
         '502': { description: EPO endpoint vrátil neplatnou odpověď }
@@ -14931,7 +14932,8 @@ paths:
             přiznání k dani z příjmů neodpovídá aktuálnímu finálnímu přiznání (`income_tax_filing_not_current`),
             je podaná pozdější varianta (`income_tax_filing_superseded`) nebo jiný obsah téže varianty
             (`income_tax_filing_variant_filed`), totéž XML už je podané z jiného záznamu (`already_submitted`),
-            jiné odeslání téhož nebo pozdějšího přiznání běží či má nejistý výsledek (`submission_outcome_unresolved`, `isds_dispatch_active`),
+            jiné odeslání téhož nebo pozdějšího přiznání běží či má nejistý výsledek (`submission_outcome_unresolved`, `isds_dispatch_active`,
+            `isds_concept_pending`),
             nebo podklady právě mění jiná operace (`tax_return_busy`, akci lze zopakovat)
         '422': { description: Neplatný snapshot nebo certifikát }
         '502': { description: Neplatná odpověď EPO }
@@ -14979,7 +14981,8 @@ paths:
             přiznání k dani z příjmů neodpovídá aktuálnímu finálnímu přiznání (`income_tax_filing_not_current`),
             je podaná pozdější varianta (`income_tax_filing_superseded`) nebo jiný obsah téže varianty
             (`income_tax_filing_variant_filed`), totéž XML už je podané z jiného záznamu (`already_submitted`),
-            jiné odeslání téhož nebo pozdějšího přiznání běží či má nejistý výsledek (`submission_outcome_unresolved`, `isds_dispatch_active`),
+            jiné odeslání téhož nebo pozdějšího přiznání běží či má nejistý výsledek (`submission_outcome_unresolved`, `isds_dispatch_active`,
+            `isds_concept_pending`),
             nebo podklady právě mění jiná operace (`tax_return_busy`, akci lze zopakovat)
         '422': { description: EPO podání odmítlo; odpověď obsahuje messages }
         '502': { description: Potvrzení EPO nelze bezpečně ověřit }
@@ -15085,6 +15088,40 @@ paths:
         '401': { description: Step-up autentizace selhala }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: Pokus není bezpečně uvolnitelný }
+
+  /api/v1/reports/submissions/{id}/isds-resolve-not-sent:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    post:
+      tags: [Reports]
+      summary: Auditovaně uzavře nejistou datovou zprávu ověřenou jako neodeslanou
+      description: |
+        Jen interní role s právem `reports.submit` a jen ve webové session, API token ho nenahrazuje.
+        Platí pro přiznání k dani z příjmů (DPPO, DPFO), jehož zpráva má nejistý výsledek (`send_uncertain`).
+        Neprojde, je-li známé číslo odeslané zprávy. Nikdy nekontaktuje datovou schránku. Vyžaduje nové
+        ověření identity, výslovné potvrzení a poznámku. `row_version` je verze zprávy z `isds_dispatch`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [outbox_id, row_version, verified_not_sent, note]
+              properties:
+                outbox_id: { type: integer, format: int64 }
+                row_version: { type: integer }
+                verified_not_sent: { type: boolean, enum: [true] }
+                note: { type: string, minLength: 1, maxLength: 400 }
+                password: { type: string, format: password }
+                totp_code: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        '200': { description: Zpráva je uzavřená jako neodeslaná a přiznání lze znovu odeslat }
+        '400': { description: Chybí výslovné potvrzení nebo poznámka }
+        '401': { description: Ověření identity selhalo }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Podání nebo jeho zpráva neexistuje }
+        '409': { description: Zpráva není v nejistém stavu, její odeslání je doložené, nebo se mezitím změnila }
 
   /api/v1/reports/submissions/{id}/artifacts:
     parameters:
