@@ -41230,6 +41230,7 @@
       "notSent": "The filing could not be sent.",
       "resendInArchive": "This message cannot be sent again. If the tax return has not been filed yet, queue it again in the filing archive.",
       "provenSent": "There is evidence that this message was sent. Do not send the tax return again.",
+      "provenSentState": "Sent, proven afterwards",
       "uncertain": "The connection broke and it is not certain whether the message was sent. Do not send it again — use “Check whether it was sent”.",
       "uncertainHint": "It is not certain whether the message was sent. Do not resend it manually, that could create a duplicate filing — let it be looked up with the button below.",
       "resolvedSent": "The message was found among sent messages — the filing did go out.",

@@ -293,6 +293,26 @@ describe('odesílací brána na obrazovce datové schránky', () => {
     expect(wrapper.findAll('[data-test="outbox-resend-blocked"]').map(hint => hint.text()))
       .toEqual(['databox.outbox.resendInArchive', 'databox.outbox.provenSent'])
   })
+
+  it('doložené odeslání neukazuje jako neodeslané, neúspěšná zpráva bez dokladu chybu dál ukazuje', async () => {
+    const pending = { kind: 'tax_submission', status: 'downloaded', agenda_code: 'DPPDP9', period: '2024', pending: true } as OutboxSubmission['source_obligation']
+    m.outbox.mockResolvedValue({
+      items: [
+        submission({ id: 91, dispatch_state: 'failed', resend_blocked: true, external_message_id: 'DM-1', last_error_message: 'Stará chyba' }),
+        submission({ id: 92, dispatch_state: 'cancelled', resend_blocked: true, external_message_id: 'DM-2', source_obligation: pending }),
+        submission({ id: 93, dispatch_state: 'failed', last_error_message: 'Platná chyba' }),
+        submission({ id: 94, dispatch_state: 'cancelled', source_obligation: pending }),
+      ],
+      total: 4,
+    })
+    const wrapper = await mountPage()
+    expect(wrapper.findAll('[data-test="outbox-dispatch"]').map(badge => badge.text()))
+      .toEqual(['databox.outbox.provenSentState', 'databox.outbox.provenSentState', 'databox.dispatch.failed', 'databox.dispatch.cancelled'])
+    expect(wrapper.text()).not.toContain('Stará chyba')
+    expect(wrapper.text()).toContain('Platná chyba')
+    expect(wrapper.findAll('[data-test="outbox-source-still-pending"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-test="outbox-send"]')).toHaveLength(1)
+  })
 })
 
 describe('návrat z datové schránky', () => {

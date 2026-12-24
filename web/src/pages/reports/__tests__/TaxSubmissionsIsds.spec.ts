@@ -262,6 +262,24 @@ describe('TaxSubmissions.vue — odeslání datovou schránkou', () => {
     expect(vm.isdsStateClass(failed)).toContain('danger')
   })
 
+  it.each(['failed', 'cancelled'] as const)('přiznání s doloženým odesláním (%s) znovu odeslat nenabízí, bez dokladu ano', async (state) => {
+    m.credentials.mockResolvedValue([{ id: 7, label: 'Podpis', enabled_for_supplier: true, valid_now: true }])
+    const proven = submission({ form_code: 'dppdp9', isds_dispatch: { ...dispatch(state), external_message_id: 'DM-1' } })
+    const { wrapper, vm } = await mountWith(proven)
+    expect(vm.canSendIsds(proven)).toBe(false)
+    expect(vm.canHandoff(proven)).toBe(false)
+    expect(vm.canOfferDirectActions(proven)).toBe(false)
+    expect(wrapper.find('[data-test="isds-send-1103"]').exists()).toBe(false)
+
+    const unproven = submission({ form_code: 'dppdp9', isds_dispatch: { ...dispatch(state), last_error_message: 'Chyba spojení' } })
+    const open = await mountWith(unproven)
+    expect(open.vm.canSendIsds(unproven)).toBe(true)
+    expect(open.vm.canHandoff(unproven)).toBe(true)
+    expect(open.vm.canOfferDirectActions(unproven)).toBe(true)
+    expect(open.wrapper.find('[data-test="isds-send-1103"]').exists()).toBe(true)
+    if (state === 'failed') expect(open.wrapper.text()).toContain('Chyba spojení')
+  })
+
   it('interní čtenář nadále vidí zprávy FÚ', async () => {
     m.canWrite = false
     const item = submission({ isds_dispatch: dispatch('sent') })

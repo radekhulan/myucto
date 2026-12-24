@@ -41230,6 +41230,7 @@
       "notSent": "Podání se nepodařilo odeslat.",
       "resendInArchive": "Tuto zprávu znovu odeslat nejde. Pokud přiznání ještě není podané, zařaďte ho k odeslání znovu v archivu podání.",
       "provenSent": "Odeslání této zprávy je doložené. Přiznání znovu neposílejte.",
+      "provenSentState": "Odesláno, doloženo dodatečně",
       "uncertain": "Spojení se přerušilo a není jisté, jestli zpráva odešla. Neodesílejte ji znovu - použijte „Dohledat, jestli odešlo“.",
       "uncertainHint": "Není jisté, jestli zpráva odešla. Neodesílejte ji ručně znovu, mohlo by vzniknout dvojí podání - nechte to dohledat tlačítkem níž.",
       "resolvedSent": "Zpráva se v odeslaných našla - podání je odeslané.",

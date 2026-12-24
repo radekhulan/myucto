@@ -628,6 +628,11 @@ function acceptanceTone(state: AcceptanceState): string {
   }
 }
 
+/** Uzavřená zpráva s přiznáním, jejíž odeslání se doložilo až dodatečně. Stav fronty už změnit nejde. */
+function provenSent(row: OutboxSubmission): boolean {
+  return row.resend_blocked === true && !!row.external_message_id && ['failed', 'cancelled'].includes(row.dispatch_state)
+}
+
 /** Dodáním splněná povinnost: úřad se nevyjádří a nikdo na něj nečeká. */
 function settledByDelivery(row: OutboxSubmission): boolean {
   return row.settles_on_delivery === true
@@ -2417,8 +2422,8 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
 
           <!-- DVĚ osy vedle sebe. Nikdy jeden sloučený štítek. -->
           <div class="flex flex-wrap items-center gap-2">
-            <span class="rounded-full px-2 py-0.5 text-xs font-medium" :class="dispatchTone(row.dispatch_state)">
-              {{ t(`databox.dispatch.${row.dispatch_state}`) }}
+            <span class="rounded-full px-2 py-0.5 text-xs font-medium" :class="dispatchTone(provenSent(row) ? 'delivered' : row.dispatch_state)" data-test="outbox-dispatch">
+              {{ provenSent(row) ? t('databox.outbox.provenSentState') : t(`databox.dispatch.${row.dispatch_state}`) }}
             </span>
             <span class="rounded-full px-2 py-0.5 text-xs font-medium" :class="outboxAcceptanceTone(row)" data-test="outbox-acceptance">
               {{ outboxAcceptanceLabel(row) }}
@@ -2447,7 +2452,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
           {{ t('databox.outbox.uncertainHint') }}
         </p>
         <p
-          v-else-if="row.last_error_message"
+          v-else-if="row.last_error_message && !provenSent(row)"
           class="mt-3 rounded-md bg-danger-50 p-2 text-sm text-danger-700 dark:bg-danger-900/20 dark:text-danger-200"
         >
           {{ row.last_error_message }}
@@ -2457,7 +2462,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
           data-test="outbox-resend-blocked"
           class="mt-3 rounded-md bg-neutral-50 p-2 text-sm text-neutral-600"
         >
-          {{ row.external_message_id ? t('databox.outbox.provenSent') : t('databox.outbox.resendInArchive') }}
+          {{ provenSent(row) ? t('databox.outbox.provenSent') : t('databox.outbox.resendInArchive') }}
         </p>
 
         <!-- ── Zrušená zpráva ≠ smazané podání ──
@@ -2465,7 +2470,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
              na odeslání a jiná obrazovka ho poctivě ukazuje jako připravené.
              Obě mají pravdu o něčem jiném; tady se to říká nahlas. -->
         <p
-          v-if="row.dispatch_state === 'cancelled' && row.source_obligation?.pending"
+          v-if="row.dispatch_state === 'cancelled' && row.source_obligation?.pending && !provenSent(row)"
           class="mt-3 rounded-md bg-warning-50 p-2 text-sm text-warning-800 dark:bg-warning-900/20 dark:text-warning-200"
           data-test="outbox-source-still-pending"
         >

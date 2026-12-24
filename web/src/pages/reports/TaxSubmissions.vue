@@ -610,6 +610,7 @@ const isdsResumeBusy = ref(false)
 const ISDS_ACTIVE_STATES = ['ready', 'sending', 'send_uncertain', 'sent', 'delivered']
 /** Zpráva už odešla nebo odchází — nové odeslání datovkou se nenabízí. */
 const ISDS_IN_FLIGHT_STATES = ['sending', 'send_uncertain', 'sent', 'delivered']
+const INCOME_TAX_FORMS = ['dppdp9', 'dppd10', 'dpfdp5', 'dpfdp7']
 
 function isdsDispatch(item: TaxSubmission): TaxIsdsDispatch | null {
   return item.isds_dispatch ?? null
@@ -617,7 +618,13 @@ function isdsDispatch(item: TaxSubmission): TaxIsdsDispatch | null {
 
 function isdsDispatchActive(item: TaxSubmission): boolean {
   const dispatch = isdsDispatch(item)
-  return dispatch !== null && ISDS_ACTIVE_STATES.includes(dispatch.dispatch_state)
+  return dispatch !== null && (ISDS_ACTIVE_STATES.includes(dispatch.dispatch_state) || isdsProvenReturn(item))
+}
+
+/** Přiznání k dani z příjmů s dodatečně doloženým odesláním backend podruhé odmítne (`already_submitted`). */
+function isdsProvenReturn(item: TaxSubmission): boolean {
+  const dispatch = isdsDispatch(item)
+  return dispatch !== null && INCOME_TAX_FORMS.includes(item.form_code) && isdsProven(dispatch)
 }
 
 /** Rozpracované EPO: živý odkaz na portál nebo nedořešené přímé podání. */
@@ -636,6 +643,7 @@ function canSendIsds(item: TaxSubmission): boolean {
     && !['submitted', 'accepted'].includes(item.status)
     && !hasEpoAttemptActive(item)
     && (dispatch === null || !ISDS_IN_FLIGHT_STATES.includes(dispatch.dispatch_state))
+    && !isdsProvenReturn(item)
 }
 
 function isdsSendLabel(item: TaxSubmission): string {
@@ -859,7 +867,7 @@ function directSubmitDisabledReason(item: TaxSubmission): string | undefined {
       return t('reports.submissions.direct_reason_no_credential')
     }
     if (item.validation_status !== 'passed') return t('reports.submissions.direct_reason_validation')
-    return ['dppdp9', 'dppd10', 'dpfdp5', 'dpfdp7'].includes(item.form_code)
+    return INCOME_TAX_FORMS.includes(item.form_code)
       ? t('reports.submissions.direct_reason_already_submitted_income_tax')
       : t('reports.submissions.direct_reason_already_submitted')
   }
