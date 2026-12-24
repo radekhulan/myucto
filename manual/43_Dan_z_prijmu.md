@@ -146,6 +146,8 @@ Použijte u firmy převedené z jiného programu nebo od účetní kanceláře, 
      (viz [§ 28.3.3](28_Majetek.md#2833-historicky-majetek-prevzaty-z-jineho-programu)).
    - Leží-li potvrzené odpisy v uzavřeném období, smazat je půjde až po jeho znovuotevření.
 4. Chcete-li převzít vstupy, klikněte na **Náhled převzetí do vstupů** a zkontrolujte navržené vstupy.
+   Po změně souboru, roku nebo druhu přiznání otevřete nový náhled. Pokud mezitím někdo upravil koncept,
+   převzetí se zastaví. Zkontrolujte načtenou verzi a spusťte náhled znovu.
 5. Klikněte na **Převzít do vstupů přiznání** a potvrďte případné přepsání ručních položek.
 6. Roky převádějte od nejstaršího.
 
@@ -991,7 +993,10 @@ rok 1. 7. 2025 – 30. 6. 2026 proto patří k roku, pod kterým toto období ve
 Převzetí zároveň zapíše do evidence **daňových ztrát** ztrátu vzniklou v roce podání a ztrátu
 uplatněnou na ř. 230, takže ztráty navazují mezi převzatými roky. Přebírejte proto roky od
 nejstaršího. Když podání uplatňuje ztrátu, jejíž rok vzniku v evidenci chybí, aplikace na to
-upozorní.
+upozorní. Pokud jste například přiznání za období od července 2025 do června 2026 dříve převzali
+do roku 2026 a jeho ztráta nebo uplatnění je tam stále evidované, aplikace zabrání druhému
+zápisu při převzetí do roku 2025. Nejprve zkontrolujte původní přiznání a navazující
+uplatnění ztráty. Starší zápisy se samy nepřesunou.
 
 Pro převod více let najednou slouží příkaz
 
@@ -1000,7 +1005,8 @@ php api/bin/tax-return-import.php --ico=<IČO> --filed=<soubor nebo adresář s 
 ```
 
 který z adresáře vybere za každý rok poslední podání firmy (dodatečné má přednost před
-opravným a řádným) a roky zpracuje vzestupně. Podání, jehož období nesouhlasí s účetním
+opravným a řádným) a roky zpracuje vzestupně. U více dodatečných přiznání rozhoduje pozdější datum
+zjištění důvodů. Při shodném datu má přednost dodatečné opravné přiznání. Podání, jehož období nesouhlasí s účetním
 obdobím, a rok s finálním přiznáním přeskočí, vypíše důvod a pokračuje dalším rokem. Nejde-li převzít pozdější
 podání, nepřevezme místo něj ani starší přiznání se stejným začátkem nebo koncem období. Po odmítnutém podání nebo roce
 končí kódem 2, i když ostatní roky převzal. S volbou `--year=RRRR` rozhoduje o kódu jen zvolený rok. Po opravě spusťte příkaz znovu; pokud už další roky

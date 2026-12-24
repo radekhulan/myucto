@@ -68,6 +68,7 @@ final class FiledDppoImporter
 
     /** Převzetí před určením roku podle účetního období zapsalo hospodářský rok pod rok jeho konce. */
     public const ALREADY_TAKEN = 'Podání za stejné období už je převzaté i do jiného roku. Opravte vstupy a daňovou ztrátu toho roku, jinak se ztráta uplatní dvakrát. Rok: ';
+    public const DUPLICATE_LOSS = 'Toto období už má zapsanou ztrátu nebo její uplatnění v jiném roce. Před převzetím opravte původní přiznání a evidenci ztrát za rok: ';
     /** Začátek hlášení, že evidence ztrát uplatnění podle podání celé nepokrývá. */
     public const LOSS_NOT_COVERED = 'Podání uplatňuje na ř. 230 ztrátu ';
     private const REPLACED = 'Pozdější přiložené podání má stejný začátek nebo konec období a převzít nejde, toto starší proto nemusí platit. Důvod u pozdějšího podání: ';
@@ -125,11 +126,15 @@ final class FiledDppoImporter
         $diff = $this->diffBuilder->build((array) $result['lines'], DppoReconciliationDiffBuilder::filedLines($parsed));
         $moved = DppoReconciliationDiffBuilder::movedNegativeLinesNotice($result, $diff['rows']);
         if ($moved !== null) $notices[] = $moved;
-        $q = $this->db->pdo()->prepare("SELECT DISTINCT year FROM income_tax_returns WHERE supplier_id = ? AND taxpayer_type = 'po' AND year <> ?
-            AND JSON_VALUE(inputs, '$.filed_source.period_to') = ? ORDER BY year");
+        $q = $this->db->pdo()->prepare("SELECT r.year,
+            EXISTS (SELECT 1 FROM tax_losses l WHERE l.supplier_id = r.supplier_id AND l.taxpayer_type = r.taxpayer_type AND l.origin_year = r.year)
+            OR EXISTS (SELECT 1 FROM tax_loss_applications a WHERE a.supplier_id = r.supplier_id AND a.taxpayer_type = r.taxpayer_type AND a.applied_year = r.year) AS has_loss
+            FROM income_tax_returns r WHERE r.supplier_id = ? AND r.taxpayer_type = 'po' AND r.year <> ?
+            AND JSON_VALUE(r.inputs, '$.filed_source.period_to') = ? ORDER BY r.year");
         $q->execute([$supplierId, $filedYear, $parsed['zdobd_do']]);
-        $taken = $q->fetchAll(\PDO::FETCH_COLUMN);
-        if ($taken !== []) $notices[] = ErrorCatalog::lookup(self::ALREADY_TAKEN . implode(', ', $taken), Locale::current());
+        $taken = $q->fetchAll(\PDO::FETCH_ASSOC);
+        $lossYears = array_unique(array_column(array_filter($taken, static fn (array $r): bool => (bool) $r['has_loss']), 'year'));
+        if ($taken !== []) $notices[] = ErrorCatalog::lookup(self::ALREADY_TAKEN . implode(', ', array_unique(array_column($taken, 'year'))), Locale::current());
         if ($periodNotice !== null) $notices[] = ErrorCatalog::lookup($periodNotice, Locale::current());
         $inputMismatches = 0;
         foreach ($diff['rows'] as &$r) {
@@ -149,6 +154,9 @@ final class FiledDppoImporter
 
         [$yearLoss, $appliedLoss] = $this->lossFigures($parsed);
         $blocked = $final ? self::FINAL_BLOCKED : null;
+        if (!$final && $lossYears !== [] && ($yearLoss > 0 || $appliedLoss > 0)) {
+            $blocked = ErrorCatalog::lookup(self::DUPLICATE_LOSS . implode(', ', $lossYears), Locale::current());
+        }
 
         return [
             'year' => $filedYear,
@@ -227,12 +235,16 @@ final class FiledDppoImporter
         int $variantSeq = 1,
         bool $replaceDraft = false,
         bool $registerLosses = true,
+        ?int $expectedRowVersion = null,
     ): array {
-        return (new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $xml, $userId, $year, $variant, $variantSeq, $replaceDraft, $registerLosses): array {
+        return (new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $xml, $userId, $year, $variant, $variantSeq, $replaceDraft, $registerLosses, $expectedRowVersion): array {
             $this->losses->lockNativeContext($supplierId, 'po');
             $preview = $this->preview($supplierId, $xml, $year, $variant, $variantSeq);
             if ($preview['blocked'] !== null) {
-                throw new TaxReturnException('return_finalized', $preview['blocked'], 409);
+                throw new TaxReturnException($preview['current']['status'] === 'final' ? 'return_finalized' : 'filed_loss_duplicate', $preview['blocked'], 409);
+            }
+            if ($expectedRowVersion !== null && $expectedRowVersion !== $preview['current']['row_version']) {
+                throw new TaxReturnException('version_conflict', 'Přiznání se změnilo. Načtěte ho znovu.', 409);
             }
             $filedYear = (int) $preview['year'];
             $status = 'created';
@@ -248,7 +260,9 @@ final class FiledDppoImporter
             $preview['status'] = $status;
 
             if ($registerLosses) {
-                $preview['notices'] = array_merge($preview['notices'], $this->registerLosses($supplierId, $filedYear, $preview['losses']['year_loss'], $preview['losses']['applied']));
+                $preview['notices'] = array_merge($preview['notices'], $this->registerLossesInTransaction(
+                    $supplierId, $filedYear, $preview['losses']['year_loss'], $preview['losses']['applied'], $variant, $variantSeq
+                ));
             }
             return $preview;
         });
@@ -268,7 +282,7 @@ final class FiledDppoImporter
         });
     }
 
-    private function registerLossesInTransaction(int $supplierId, int $year, float $yearLoss, float $appliedLoss): array
+    private function registerLossesInTransaction(int $supplierId, int $year, float $yearLoss, float $appliedLoss, string $variant = 'radne', int $variantSeq = 1): array
     {
         foreach ($this->returns->listVariants($supplierId, $year, 'po') as $v) {
             if (($v['status'] ?? '') === 'final') {
@@ -283,7 +297,7 @@ final class FiledDppoImporter
                 number_format($appliedLoss, 0, ',', ' '), $year, number_format($available, 0, ',', ' ')
             );
         }
-        $returnId = $this->returns->find($supplierId, $year, 'po')['id'] ?? null;
+        $returnId = $this->returns->find($supplierId, $year, 'po', $variant, $variantSeq)['id'] ?? null;
         try {
             $this->losses->reconcileFinalize($supplierId, 'po', $year, $yearLoss, $appliedLoss, $returnId !== null ? (int) $returnId : null);
         } catch (\DomainException $e) {

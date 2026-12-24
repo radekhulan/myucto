@@ -530,6 +530,22 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
       expect(m.get).toHaveBeenCalledTimes(1)
     })
 
+    it('po střetu verzí při ukládání nefinalizuje nově načtenou verzi jiného uživatele', async () => {
+      const state = makeState('po')
+      const w = await mountPage(state)
+      m.saveInputs.mockRejectedValueOnce({ message: 'Konflikt verzí', code: 'version_conflict', response: { status: 409 } })
+      m.get.mockResolvedValue({ ...state, return: { ...state.return, row_version: 2, inputs: { notes: 'Jiná úprava' } } })
+      m.finalize.mockResolvedValue(state)
+      const page = w.vm as unknown as { inputs: Record<string, unknown>; finalize: () => Promise<void> }
+      page.inputs.notes = 'Vlastní změna'
+      await flushPromises()
+      await page.finalize()
+      await flushPromises()
+      expect(m.finalize).not.toHaveBeenCalled()
+      expect(page.inputs.notes).toBe('Jiná úprava')
+      expect(w.text()).toContain('Konflikt verzí')
+    })
+
     it.each(['generateAdvances', 'matchAdvances'] as const)('%s shows the server message, not the HTTP status', async (action) => {
       m[action].mockReset().mockRejectedValue({
         message: 'Request failed with status code 409',

@@ -722,8 +722,14 @@ final class TaxReturnAction
             return $this->run($response, fn () => $this->filedImporter->preview($supplierId, $xml, $year, $variant, $seq));
         }
         $userId = $this->userId($request);
-        return $this->run($response, function () use ($supplierId, $xml, $userId, $year, $variant, $seq, $request): array {
-            $result = $this->filedImporter->apply($supplierId, $xml, $userId, $year, $variant, $seq, true, true);
+        $body = (array) $request->getParsedBody();
+        $version = array_key_exists('row_version', $body)
+            ? filter_var($body['row_version'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]) : null;
+        if ($version === false) {
+            return Json::error($response, 'invalid_version', 'Chybí verze přiznání.', 400);
+        }
+        return $this->run($response, function () use ($supplierId, $xml, $userId, $year, $variant, $seq, $request, $version): array {
+            $result = $this->filedImporter->apply($supplierId, $xml, $userId, $year, $variant, $seq, true, true, $version);
             $this->logger->log('tax_return.filed_imported', $userId, null, null, [
                 'year' => $year, 'variant' => $variant, 'forma' => $result['filing']['dapdpp_forma'] ?? null, 'status' => $result['status'] ?? null,
             ], $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));

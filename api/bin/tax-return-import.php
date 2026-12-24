@@ -156,12 +156,17 @@ $refused = $failed !== [] && $yearArg === null;
 if ($yearArg !== null) {
     $byYear = array_intersect_key($byYear, [(int) $yearArg => true]);
 }
+$report = ['supplier_id' => $supplierId, 'company' => (string) $suppliers[0]['company_name'], 'dry_run' => $dryRun, 'opening_losses' => [], 'years' => [], 'skipped' => $skipped];
 if ($byYear === []) {
-    triFail('Žádné podané přiznání k DPPO této firmy' . ($yearArg !== null ? " za rok {$yearArg}" : '') . '.'
+    $message = 'Žádné podané přiznání k DPPO této firmy' . ($yearArg !== null ? " za rok {$yearArg}" : '') . '.';
+    if ($json) {
+        echo json_encode($report + ['error' => $message], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), "\n";
+        exit(2);
+    }
+    triFail($message
         . implode('', array_map(static fn (array $s): string => "\n" . basename($s['file']) . ': ' . $s['reason'], $skipped)));
 }
 
-$report = ['supplier_id' => $supplierId, 'company' => (string) $suppliers[0]['company_name'], 'dry_run' => $dryRun, 'opening_losses' => [], 'years' => [], 'skipped' => $skipped];
 try {
     if (!$dryRun) {
         foreach ($openingLosses as $originYear => $amount) {

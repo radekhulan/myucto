@@ -433,13 +433,16 @@ async function loadClosing() {
 // Nevypořádaný výsledek (931) se zapisuje v uzávěrce období; chyba přiznání nese jen rok.
 const decisionPeriodId = computed(() => errorCode.value === PENDING_RESULT_CODE && auth.canWrite('accounting.periods.close') ? periods.value.find(p => p.fiscal_year === year.value)?.id ?? null : null)
 
+let loadRequest = 0
 async function load() {
+  const request = ++loadRequest
   loading.value = true
   error.value = ''
   errorCode.value = ''
   exportWarning.value = ''
   try {
     const s = await taxReturnApi.get(type.value, year.value, variant.value, seqParam())
+    if (request !== loadRequest) return
     state.value = s
     // Sync skutečně načteného pořadí dodatečného (bez retriggeru — ref není watchovaný).
     if (variant.value === 'dodatecne') dodatecneSeq.value = s.return.variant_seq
@@ -447,10 +450,11 @@ async function load() {
     hydrateProfile((s.podklady.profile as Record<string, any>) ?? {})
     await loadClosing()
   } catch (e) {
+    if (request !== loadRequest) return
     showError(e)
     state.value = null
   } finally {
-    loading.value = false
+    if (request === loadRequest) loading.value = false
   }
 }
 
@@ -473,8 +477,10 @@ async function newDodatecne() {
   await load()
 }
 
-async function save() {
-  if (!state.value || isFinal.value) return
+async function save(): Promise<boolean> {
+  if (!state.value || isFinal.value || saving.value || loading.value || filedImportApplying.value) return false
+  const draft = state.value
+  const request = loadRequest
   saving.value = true
   error.value = ''
   errorCode.value = ''
@@ -482,21 +488,27 @@ async function save() {
     error.value = t('taxReturn.item_error.not_saved')
     switchTab('upravy')
     saving.value = false
-    return
+    return false
   }
   try {
     if (type.value === 'fo' && profileDirty.value) {
       const savedYear = year.value
       const savedProfile = await taxApi.saveProfile({ ...(profile as TaxProfile), year: savedYear })
+      if (request !== loadRequest || draft !== state.value) return false
       hydrateProfile(savedProfile as unknown as Record<string, any>)
       toast.success(t('tax.saved_for_year', { year: savedYear }))
     }
     const s = await taxReturnApi.saveInputs(type.value, year.value, { ...inputs }, state.value.return.row_version, variant.value, seqParam())
+    if (request !== loadRequest || draft !== state.value) return false
     state.value = s
     hydrateInputs(s.return.inputs, s.last_known_tax_suggested)
+    resetFilingPreview()
+    return true
   } catch (e: any) {
-    showError(e)
+    if (request !== loadRequest) return false
     if (needsReload(e)) await load()
+    if (state.value) showError(e)
+    return false
   } finally {
     saving.value = false
   }
@@ -517,19 +529,20 @@ async function removeInvalidInput(removal: Record<string, unknown>) {
 }
 
 async function finalize() {
-  if (!state.value) return
+  if (!state.value || saving.value || loading.value || filedImportApplying.value) return
   // Hláška předchozího pokusu (např. `tax_return_busy`) nesmí zablokovat opakování.
   error.value = ''
   errorCode.value = ''
-  if (dirty.value) await save()
-  if (error.value) return
+  if ((dirty.value || hasUnsavedEdits() || hasInvalidItems()) && !await save()) return
+  if (!state.value || isFinal.value || loading.value) return
   saving.value = true
   try {
     state.value = await taxReturnApi.finalize(type.value, year.value, state.value!.return.row_version, variant.value, seqParam(), state.value!.nonprofit_filing_proof_hash)
     hydrateInputs(state.value.return.inputs, state.value.last_known_tax_suggested)
+    resetFilingPreview()
   } catch (e: any) {
-    showError(e)
     if (needsReload(e)) await load()
+    if (state.value) showError(e)
   } finally {
     saving.value = false
   }
@@ -876,19 +889,23 @@ const reconcileSections = computed(() => {
 const reconcileError = ref('')
 function onReconcileFileChange(e: Event) {
   const input = e.target as HTMLInputElement
+  resetFilingPreview()
   reconcileFile.value = input.files?.[0] ?? null
 }
 async function runReconcile() {
-  if (!reconcileFile.value) return
+  if (!reconcileFile.value || reconcileLoading.value || filedImportApplying.value) return
+  const request = filingRequest
   reconcileLoading.value = true
   reconcileError.value = ''
   try {
-    reconcileResult.value = await taxReturnApi.reconcile(year.value, reconcileFile.value, variant.value, seqParam())
+    const result = await taxReturnApi.reconcile(year.value, reconcileFile.value, variant.value, seqParam())
+    if (request === filingRequest) reconcileResult.value = result
   } catch (e) {
+    if (request !== filingRequest) return
     reconcileError.value = apiErrorMessage(e)
     reconcileResult.value = null
   } finally {
-    reconcileLoading.value = false
+    if (request === filingRequest) reconcileLoading.value = false
   }
 }
 function extraEntries(extra: Record<string, { value: number; label: string }>): Array<{ key: string; value: number; label: string }> {
@@ -900,31 +917,57 @@ const filedImport = ref<FiledImportResult | null>(null)
 const filedImportLoading = ref(false)
 const filedImportApplying = ref(false)
 const filedImportMsg = ref('')
+let filingRequest = 0
+function resetFilingPreview() {
+  filingRequest++
+  reconcileResult.value = null
+  reconcileError.value = ''
+  reconcileLoading.value = false
+  filedImport.value = null
+  filedImportMsg.value = ''
+  filedImportLoading.value = false
+}
+const filingDirty = computed(() => hasUnsavedEdits() || hasInvalidItems())
+const canApplyFiling = computed(() => !!reconcileFile.value && !!filedImport.value && !filedImport.value.blocked
+  && !filedImport.value.status && !filedImportApplying.value && !filedImportLoading.value && !loading.value
+  && !saving.value && !filingDirty.value && !isFinal.value && auth.canWrite('reports'))
 async function previewFiledImport() {
-  if (!reconcileFile.value) return
+  if (!reconcileFile.value || filedImportApplying.value || filedImportLoading.value) return
+  const request = filingRequest
+  filedImport.value = null
   filedImportLoading.value = true
   reconcileError.value = ''
   filedImportMsg.value = ''
   try {
-    filedImport.value = await taxReturnApi.filedImportPreview(year.value, reconcileFile.value, variant.value, seqParam())
+    const preview = await taxReturnApi.filedImportPreview(year.value, reconcileFile.value, variant.value, seqParam())
+    if (request === filingRequest) filedImport.value = preview
   } catch (e) {
+    if (request !== filingRequest) return
     reconcileError.value = apiErrorMessage(e)
     filedImport.value = null
   } finally {
-    filedImportLoading.value = false
+    if (request === filingRequest) filedImportLoading.value = false
   }
 }
 async function applyFiledImport() {
-  if (!reconcileFile.value || !filedImport.value) return
+  if (!reconcileFile.value || !filedImport.value || !canApplyFiling.value) return
   if (filedImport.value.current.exists && !window.confirm(t('taxReturn.filed_import_confirm_replace'))) return
+  const request = filingRequest
   filedImportApplying.value = true
   reconcileError.value = ''
   try {
-    const res = await taxReturnApi.filedImport(year.value, reconcileFile.value, variant.value, seqParam())
+    const res = await taxReturnApi.filedImport(year.value, reconcileFile.value, variant.value, seqParam(), filedImport.value.current.row_version)
+    if (request !== filingRequest) return
+    resetFilingPreview()
     filedImport.value = res
     filedImportMsg.value = t('taxReturn.filed_import_done_' + (res.status ?? 'created'))
     await load()
   } catch (e) {
+    if (request !== filingRequest) return
+    if (needsReload(e)) {
+      resetFilingPreview()
+      await load()
+    }
     reconcileError.value = apiErrorMessage(e)
   } finally {
     filedImportApplying.value = false
@@ -949,7 +992,7 @@ const proposedScalars = computed<Array<{ key: string; value: number }>>(() => {
 const INCREASE_ITEM_LINES = [20, 30, 40, 61, 65]
 const DECREASE_ITEM_LINES = [100, 101, 109, 110, 111, 112, 120, 130, 140, 160, 161, 165]
 const filedSource = computed(() => {
-  const src = (inputs as Record<string, unknown>).filed_source
+  const src = state.value?.return.inputs.filed_source
   return src && typeof src === 'object' ? (src as { forma?: string; imported_at?: string }) : null
 })
 
@@ -960,7 +1003,8 @@ watch(profile, () => { if (state.value) profileDirty.value = true }, { deep: tru
 watch(yearSelectOptions, (opts) => {
   if (opts.length > 0 && !opts.some(o => o.value === year.value)) year.value = opts[0].value
 })
-watch([type, year, variant], async () => { insurance.value = null; reconcileResult.value = null; reconcileError.value = ''; filedImport.value = null; filedImportMsg.value = ''; await load(); await loadOverridesOverview() })
+watch([type, year, variant, dodatecneSeq], resetFilingPreview, { flush: 'sync' })
+watch([type, year, variant], async () => { insurance.value = null; await load(); await loadOverridesOverview() })
 onMounted(async () => {
   try { periods.value = await accountingApi.listPeriods() } catch { /* účetní období nemusí být dostupná (tax_evidence) */ }
   await load()
@@ -1091,7 +1135,7 @@ const actions = computed<ActionItem[]>(() => {
   const a: ActionItem[] = []
   if (!isFinal.value) {
     a.push({ key: 'save', label: t('taxReturn.save'), icon: 'check', tier: 'primary', variant: 'primary',
-      show: auth.canWrite('reports'), disabled: (!dirty.value && !profileDirty.value) || saving.value, loading: saving.value, run: save })
+      show: auth.canWrite('reports'), disabled: (!dirty.value && !profileDirty.value) || saving.value || filedImportApplying.value, loading: saving.value, run: async () => { await save() } })
     a.push({ key: 'finalize', label: t('taxReturn.finalize'), icon: 'clipboardCheck', tier: 'secondary', variant: 'success',
       show: auth.canWrite('reports.finalize'), disabled: saving.value || prefinalize.value?.can_finalize === false, run: finalize })
   } else {
@@ -1634,7 +1678,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   :aria-label="t('taxReturn.item_amount')" :aria-invalid="!!itemError('manual_increase_items', it)" :aria-describedby="itemError('manual_increase_items', it) ? `${itemErrorId}-manual_increase_items-${i}` : undefined" />
                 <select v-if="type === 'po'" v-model="it.line" :title="t('taxReturn.item_line_hint')" :aria-label="t('taxReturn.item_line')"
                   class="h-9 px-2 border border-neutral-300 rounded-md bg-surface text-xs">
-                  <option :value="undefined">{{ t('taxReturn.item_line_default', { line: 62 }) }}</option>
+                  <option :value="it.line === 62 ? 62 : undefined">{{ t('taxReturn.item_line_default', { line: 62 }) }}</option>
                   <option v-for="l in INCREASE_ITEM_LINES" :key="l" :value="l">{{ t('taxReturn.item_line_option', { line: l }) }}</option>
                 </select>
                 <label class="flex items-center gap-1 text-[11px] text-neutral-500 whitespace-nowrap" :title="t('taxReturn.item_flat_rate_travel_hint')">
@@ -1657,7 +1701,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   :aria-label="t('taxReturn.item_amount')" :aria-invalid="!!itemError('manual_decrease_items', it)" :aria-describedby="itemError('manual_decrease_items', it) ? `${itemErrorId}-manual_decrease_items-${i}` : undefined" />
                 <select v-if="type === 'po'" v-model="it.line" :title="t('taxReturn.item_line_hint')" :aria-label="t('taxReturn.item_line')"
                   class="h-9 px-2 border border-neutral-300 rounded-md bg-surface text-xs">
-                  <option :value="undefined">{{ t('taxReturn.item_line_default', { line: 162 }) }}</option>
+                  <option :value="it.line === 162 ? 162 : undefined">{{ t('taxReturn.item_line_default', { line: 162 }) }}</option>
                   <option v-for="l in DECREASE_ITEM_LINES" :key="l" :value="l">{{ t('taxReturn.item_line_option', { line: l }) }}</option>
                 </select>
                 <label class="flex items-center gap-1 text-[11px] text-neutral-500 whitespace-nowrap" :title="t('taxReturn.item_flat_rate_travel_hint')">
@@ -2035,7 +2079,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           <h3 class="text-sm font-semibold mb-1">{{ t('taxReturn.reconcile_title') }}</h3>
           <p class="text-xs text-neutral-500 mb-3">{{ t('taxReturn.reconcile_hint') }}</p>
           <div class="flex items-center gap-2 flex-wrap">
-            <input type="file" accept=".xml,text/xml,application/xml" data-testid="reconcile-file" @change="onReconcileFileChange"
+            <input type="file" accept=".xml,text/xml,application/xml" data-testid="reconcile-file" @change="onReconcileFileChange" :disabled="filedImportApplying"
               class="text-sm file:mr-3 file:h-8 file:px-3 file:rounded-md file:border-0 file:bg-neutral-100 file:text-neutral-700 dark:file:bg-neutral-800 dark:file:text-neutral-200" />
             <button type="button" @click="runReconcile" data-testid="reconcile-run" :disabled="!reconcileFile || reconcileLoading"
               class="inline-flex items-center gap-2 h-9 px-4 rounded-md bg-primary-600 text-white text-sm disabled:opacity-50">
@@ -2084,8 +2128,11 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
               </li>
             </ul>
 
-            <div class="mt-3 text-sm font-medium" :class="filedImport.input_mismatches === 0 ? 'text-success-800' : 'text-danger-600'">
-              {{ filedImport.input_mismatches === 0 ? t('taxReturn.filed_import_input_match') : t('taxReturn.filed_import_input_mismatch', { n: filedImport.input_mismatches }) }}
+            <div v-if="filedImport.input_mismatches > 0" class="mt-3 text-sm font-medium text-danger-600">
+              {{ t('taxReturn.filed_import_input_mismatch', { n: filedImport.input_mismatches }) }}
+            </div>
+            <div v-else-if="!filedImport.blocked" class="mt-3 text-sm font-medium text-success-800">
+              {{ filedImport.diff.mismatched === 0 ? t('taxReturn.reconcile_all_match') : t('taxReturn.filed_import_input_match') }}
             </div>
             <div class="mt-2 overflow-x-auto border border-neutral-200 rounded-lg">
               <table class="w-full text-sm">
@@ -2114,12 +2161,12 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
             </div>
             <div v-if="!filedImport.status" class="mt-3 flex flex-wrap items-center gap-2">
               <button type="button" @click="applyFiledImport" :class="btnFilled('success')" data-testid="filed-import-apply"
-                :disabled="!!filedImport.blocked || filedImportApplying || dirty || !auth.canWrite('reports')"
-                :title="dirty ? t('taxReturn.filed_import_dirty') : undefined">
+                :disabled="!canApplyFiling"
+                :title="filingDirty ? t('taxReturn.filed_import_dirty') : undefined">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
                 {{ filedImportApplying ? t('taxReturn.filed_import_applying') : t('taxReturn.filed_import_apply') }}
               </button>
-              <span v-if="dirty" class="text-xs text-warning-700">{{ t('taxReturn.filed_import_dirty') }}</span>
+              <span v-if="filingDirty" class="text-xs text-warning-700">{{ t('taxReturn.filed_import_dirty') }}</span>
             </div>
           </div>
 

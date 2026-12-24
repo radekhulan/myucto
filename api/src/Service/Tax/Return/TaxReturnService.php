@@ -443,8 +443,11 @@ final class TaxReturnService
         self::assertItemsStorable($type, $inputs, $nonprofit);
         $seq = $this->resolveSeq($supplierId, $year, $type, $variant, $variantSeq);
         $existing = $this->returns->find($supplierId, $year, $type, $variant, $seq);
-        if ($partial && $existing !== null) {
-            $inputs = self::mergeStoredInputs((array) ($existing['inputs'] ?? []), $inputs);
+        if ($partial) {
+            unset($inputs['filed_source']);
+            if ($existing !== null) {
+                $inputs = self::mergeStoredInputs((array) ($existing['inputs'] ?? []), $inputs);
+            }
         }
         $clean = $this->sanitizeInputs($type, $inputs, $variant);
         if ($type === 'po' && isset($existing['inputs']['statement_pdf'])) {

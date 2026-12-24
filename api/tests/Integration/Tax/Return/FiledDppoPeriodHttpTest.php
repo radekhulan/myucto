@@ -394,12 +394,118 @@ final class FiledDppoPeriodHttpTest extends TestCase
         self::assertSame([], $notices);
     }
 
+    public function testCorrectedAmendmentWinsOnSameDiscoveryDateRegardlessOfFilename(): void
+    {
+        $xml = $this->filedXml(2025, '2025-07-01', '2026-06-30');
+        $entry = static function (string $form, string $date, string $name) use ($xml): array {
+            $data = str_replace('dapdpp_forma="B"', 'dapdpp_forma="' . $form . '" d_zjist="' . $date . '"', $xml);
+            return ['filing' => FiledDppoFiling::parse($data), 'file' => $name];
+        };
+        $entries = [$entry('D', '05.10.2026', 'z.xml'), $entry('E', '05.10.2026', 'a.xml')];
+        $pick = fn (array $files) => $this->container->get(FiledDppoImporter::class)->latestPerYear(
+            $this->supplierId, $files, '12345679', static fn (array $row): string => $row['file']
+        )[0][2025]['file'];
+        self::assertSame('a.xml', $pick($entries));
+        self::assertSame('a.xml', $pick(array_reverse($entries)));
+        $entries[] = $entry('D', '06.10.2026', 'b.xml');
+        self::assertSame('b.xml', $pick($entries));
+    }
+
+    public function testImportDoesNotOverwriteDraftChangedAfterPreview(): void
+    {
+        $xml = $this->filedXml(2025, '2025-07-01', '2026-06-30');
+        [$code, $preview] = $this->upload(2025, 'filed-import/preview', $xml);
+        self::assertSame(200, $code);
+        $old = $preview['current']['row_version'];
+        $saved = $this->container->get(TaxReturnService::class)->saveInputs($this->supplierId, 2025, 'po',
+            ['manual_increase_items' => [['text' => 'Nový náklad', 'amount' => 100]]], $old, $this->userId);
+        [$code, $error] = $this->upload(2025, 'filed-import', $xml, ['row_version' => (string) $old]);
+        self::assertSame([409, 'version_conflict'], [$code, $error['error']['code'] ?? null]);
+        $stored = $this->container->get(\MyInvoice\Repository\TaxReturnRepository::class)->find($this->supplierId, 2025, 'po');
+        self::assertSame('Nový náklad', $stored['inputs']['manual_increase_items'][0]['text']);
+        self::assertSame(400, $this->upload(2025, 'filed-import', $xml, ['row_version' => 'abc'])[0]);
+        self::assertSame(200, $this->upload(2025, 'filed-import', $xml, ['row_version' => (string) $saved['return']['row_version']])[0]);
+    }
+
+    public static function legacyOwners(): array
+    {
+        return [['radne', true], ['opravne', false]];
+    }
+
+    #[DataProvider('legacyOwners')]
+    public function testLossAlreadyRegisteredForSamePeriodCannotBeCreatedTwice(string $variant, bool $linked): void
+    {
+        $this->profit = -1;
+        $xml = $this->filedXml(2025, '2025-07-01', '2026-06-30');
+        $legacy = $this->container->get(\MyInvoice\Repository\TaxReturnRepository::class)->create($this->supplierId, 2026, 'po',
+            ['filed_source' => ['forma' => 'B', 'period_to' => '2026-06-30', 'file_sha1' => sha1($xml)]], $this->userId, $variant);
+        $this->container->get(\MyInvoice\Service\Tax\Return\TaxLossService::class)
+            ->reconcileFinalize($this->supplierId, 'po', 2026, 700000, 0, $linked ? (int) $legacy['id'] : null);
+        [$code, $error] = $this->upload(2025, 'filed-import', $xml);
+        self::assertSame('700000.00', $this->db->pdo()->query("SELECT SUM(amount) FROM tax_losses WHERE supplier_id = {$this->supplierId}")->fetchColumn());
+        self::assertSame([409, 'filed_loss_duplicate'], [$code, $error['error']['code'] ?? null]);
+        self::assertStringContainsString('2026', $this->upload(2025, 'filed-import/preview', $xml)[1]['blocked']);
+    }
+
+    public function testLossApplicationInLegacyPeriodCannotBeRepeated(): void
+    {
+        $returns = $this->container->get(TaxReturnService::class);
+        $losses = $this->container->get(\MyInvoice\Service\Tax\Return\TaxLossService::class);
+        $this->profit = -1;
+        $loss = $this->filedXml(2024, '2024-07-01', '2025-06-30');
+        self::assertSame(200, $this->upload(2024, 'filed-import', $loss)[0]);
+        $this->profit = 1;
+        $this->books(2025, '2025-07-01', '2026-06-30');
+        $draft = $returns->getReturn($this->supplierId, 2025, 'po', $this->userId);
+        $returns->saveInputs($this->supplierId, 2025, 'po', ['loss_carryforward' => 200000], (int) $draft['return']['row_version'], $this->userId);
+        $xml = $returns->buildXml($this->supplierId, 2025, 'po')['xml'];
+        $legacy = $this->container->get(\MyInvoice\Repository\TaxReturnRepository::class)->create($this->supplierId, 2026, 'po',
+            ['filed_source' => ['forma' => 'B', 'period_to' => '2026-06-30', 'file_sha1' => sha1($xml)]], $this->userId);
+        $losses->reconcileFinalize($this->supplierId, 'po', 2026, 0, 200000, (int) $legacy['id']);
+        [$code, $error] = $this->upload(2025, 'filed-import', $xml);
+        self::assertSame([409, 'filed_loss_duplicate'], [$code, $error['error']['code'] ?? null]);
+        self::assertSame('200000.00', $this->db->pdo()->query("SELECT SUM(amount) FROM tax_loss_applications WHERE supplier_id = {$this->supplierId}")->fetchColumn());
+    }
+
+    public static function importedVariants(): array
+    {
+        return [['O', 'opravne', 1], ['D', 'dodatecne', 1], ['E', 'dodatecne', 2]];
+    }
+
+    #[DataProvider('importedVariants')]
+    public function testImportedLossUsesSelectedVariantAsOwner(string $form, string $variant, int $seq): void
+    {
+        $this->profit = -1;
+        $xml = str_replace('dapdpp_forma="B"', 'dapdpp_forma="' . $form . '"', $this->filedXml(2025, '2025-07-01', '2026-06-30'));
+        if ($seq === 2) {
+            $this->container->get(TaxReturnService::class)->getReturn($this->supplierId, 2025, 'po', $this->userId, $variant, 1);
+        }
+        $this->container->get(FiledDppoImporter::class)->apply($this->supplierId, $xml, $this->userId, 2025, $variant, $seq);
+        $owner = $this->container->get(\MyInvoice\Repository\TaxReturnRepository::class)->find($this->supplierId, 2025, 'po', $variant, $seq);
+        self::assertNotNull($owner);
+        self::assertSame((int) $owner['id'], (int) $this->db->pdo()->query("SELECT source_return_id FROM tax_losses WHERE supplier_id = {$this->supplierId}")->fetchColumn());
+    }
+
+    public function testDraftEditPreservesImportedLossSourceUntilFinalization(): void
+    {
+        $this->profit = -1;
+        $xml = $this->filedXml(2025, '2025-07-01', '2026-06-30');
+        self::assertSame(200, $this->upload(2025, 'filed-import', $xml)[0]);
+        $service = $this->container->get(TaxReturnService::class);
+        $draft = $service->getReturn($this->supplierId, 2025, 'po', $this->userId)['return'];
+        $saved = $service->saveInputs($this->supplierId, 2025, 'po', ['notes' => 'Kontrola', 'filed_source' => ['year' => 2026]],
+            $draft['row_version'], $this->userId, partial: true)['return'];
+        self::assertSame($draft['inputs']['filed_source'], $saved['inputs']['filed_source'] ?? null);
+        self::assertSame('final', $service->finalize($this->supplierId, 2025, 'po', $saved['row_version'], $this->userId)['return']['status']);
+    }
+
     /** @return array{0:int,1:array<string,mixed>} */
-    private function upload(int $year, string $action, string $xml): array
+    private function upload(int $year, string $action, string $xml, array $body = []): array
     {
         $file = new UploadedFile((new StreamFactory())->createStream($xml), 'podani.xml', 'text/xml', strlen($xml), UPLOAD_ERR_OK);
         $response = $this->app->handle((new ServerRequestFactory())->createServerRequest('POST', "/api/tax-return/po/{$year}/{$action}")
             ->withUploadedFiles(['file' => $file])
+            ->withParsedBody($body)
             ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'accountant'])
             ->withAttribute('auth.effective_role', new EffectiveRole(124, 'Synthetic DPPO', 'staff', true, ['accounting' => 2, 'reports' => 2], null))

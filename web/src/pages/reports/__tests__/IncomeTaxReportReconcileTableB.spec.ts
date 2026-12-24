@@ -14,6 +14,8 @@ const m = vi.hoisted(() => ({
   download: vi.fn(),
   reportPdfUrl: vi.fn(),
   reconcile: vi.fn(),
+  filedImportPreview: vi.fn(),
+  filedImport: vi.fn(),
 }))
 
 vi.mock('@/api/taxReturn', () => ({
@@ -22,6 +24,8 @@ vi.mock('@/api/taxReturn', () => ({
     prefinalizeCheck: m.prefinalizeCheck,
     reportPdfUrl: m.reportPdfUrl,
     reconcile: m.reconcile,
+    filedImportPreview: m.filedImportPreview,
+    filedImport: m.filedImport,
     xmlUrl: () => '/api/tax-return/po/2025/xml',
     previewXmlUrl: () => '/api/tax-return/fo/2025/xml/preview',
     advanceOverrides: vi.fn().mockResolvedValue({ overrides: [], schedules: [] }),
@@ -119,12 +123,81 @@ describe('IncomeTaxReport.vue: porovnání s podaným přiznáním', () => {
     m.taxpayerType = 'po'
     m.get.mockReset()
     m.reconcile.mockReset()
+    m.filedImportPreview.mockReset()
+    m.filedImport.mockReset()
   })
 
   afterEach(() => {
     wrapper?.unmount()
     wrapper = null
     document.body.innerHTML = ''
+  })
+
+  const preview = {
+    current: { exists: false, row_version: 0 }, filing: { dapdpp_forma: 'B' },
+    losses: { year_loss: 0, applied: 0 }, proposed: {}, diff: diff([]), notices: [], input_mismatches: 0,
+  }
+  async function pick(w: VueWrapper, name: string) {
+    const input = w.get('[data-testid="reconcile-file"]')
+    const file = new File(['<x/>'], name)
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    return file
+  }
+
+  it('umožní převzetí po načtení, hlídá rozepsaná data a pošle verzi náhledu', async () => {
+    const w = await mountPage(makeState('po'))
+    m.filedImportPreview.mockResolvedValue(preview)
+    m.filedImport.mockResolvedValue({ ...preview, status: 'created' })
+    const file = await pick(w, 'a.xml')
+    await w.get('[data-testid="filed-import-preview"]').trigger('click')
+    await flushPromises()
+    const apply = w.get('[data-testid="filed-import-apply"]')
+    expect(apply.attributes('disabled')).toBeUndefined()
+    const page = w.vm as unknown as { inputs: Record<string, unknown> }
+    page.inputs.notes = 'Rozepsáno'
+    await flushPromises()
+    expect(apply.attributes('disabled')).toBeDefined()
+    page.inputs.notes = ''
+    await flushPromises()
+    await apply.trigger('click')
+    await flushPromises()
+    expect(m.filedImport).toHaveBeenCalledWith(2025, file, 'radne', undefined, 0)
+  })
+
+  it('nehlásí úspěch při blokované ztrátě a rozlišuje úplnou shodu v náhledu', async () => {
+    const w = await mountPage(makeState('po'))
+    m.filedImportPreview.mockResolvedValueOnce({ ...preview, blocked: 'Ztráta už je evidovaná' }).mockResolvedValueOnce(preview)
+    await pick(w, 'ztrata.xml')
+    await w.get('[data-testid="filed-import-preview"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="filed-import-apply"]').attributes('disabled')).toBeDefined()
+    const blocked = w.get('[data-testid="filed-import"]').text()
+    expect(blocked).toContain('Ztráta už je evidovaná')
+    expect(blocked).not.toContain('taxReturn.filed_import_input_match')
+    expect(blocked).not.toContain('taxReturn.reconcile_all_match')
+    await pick(w, 'shoda.xml')
+    await w.get('[data-testid="filed-import-preview"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="filed-import"]').text()).toContain('taxReturn.reconcile_all_match')
+  })
+
+  it('výměna XML zruší předchozí náhled i opožděnou odpověď', async () => {
+    const w = await mountPage(makeState('po'))
+    m.filedImportPreview.mockResolvedValueOnce(preview)
+    await pick(w, 'a.xml')
+    await w.get('[data-testid="filed-import-preview"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="filed-import"]').exists()).toBe(true)
+    await pick(w, 'b.xml')
+    expect(w.find('[data-testid="filed-import"]').exists()).toBe(false)
+    let finish!: (value: typeof preview) => void
+    m.filedImportPreview.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    await w.get('[data-testid="filed-import-preview"]').trigger('click')
+    await pick(w, 'c.xml')
+    finish(preview)
+    await flushPromises()
+    expect(w.find('[data-testid="filed-import"]').exists()).toBe(false)
   })
 
   it('shows the depreciation table of the filing as its own section', async () => {

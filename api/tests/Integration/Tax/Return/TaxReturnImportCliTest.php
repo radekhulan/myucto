@@ -68,6 +68,15 @@ final class TaxReturnImportCliTest extends TestCase
         self::assertStringEndsWith('1. 10. 2024 – 30. 9. 2025 / 1. 7. 2024 – 30. 6. 2025, 1. 7. 2025 – 31. 12. 2025', $report['skipped'][0]['reason']);
     }
 
+    public function testJsonReportWhenNoPeriodCanBeTakenOver(): void
+    {
+        unlink($this->dir . '/a-hospodarsky.xml');
+        unlink($this->dir . '/b-zkracene.xml');
+        $report = $this->report('--dry-run');
+        self::assertSame([], $report['years']);
+        self::assertSame('c-odmitnute.xml', basename($report['skipped'][0]['file']));
+    }
+
     public function testYearOptionMeansTheYearOfTheAccountingPeriod(): void
     {
         [$code, $out] = $this->runScript('--dry-run', '--json', '--year=2024');

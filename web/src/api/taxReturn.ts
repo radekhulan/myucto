@@ -553,9 +553,10 @@ export const taxReturnApi = {
     }).then(r => r.data)
   },
 
-  filedImport: (year: number, file: File, variant?: TaxReturnVariant, seq?: number) => {
+  filedImport: (year: number, file: File, variant: TaxReturnVariant, seq: number | undefined, rowVersion: number) => {
     const fd = new FormData()
     fd.append('file', file, file.name)
+    fd.append('row_version', String(rowVersion))
     return api.post<FiledImportResult>(`/tax-return/po/${year}/filed-import${vsQuery(variant, seq)}`, fd, {
       headers: { 'Content-Type': 'multipart/form-data' },
     }).then(r => r.data)
