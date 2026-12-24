@@ -8,7 +8,7 @@ import NonprofitDppoCard from './NonprofitDppoCard.vue'
 import NonprofitDppoReview from './NonprofitDppoReview.vue'
 import { periodLocked } from './nonprofitDppoPeriod'
 import type { ProfileForm } from './nonprofitDppoForms'
-const props = defineProps<{ legal: LegalOverview; canManage: boolean; editing: boolean; /** Kontrola profilu je hlavní akce obrazovky. */ primary: boolean; incomplete: boolean; locked: boolean; busy: boolean; uncertain: boolean; review: { profile: Pick<LegalProfile, 'kind' | 'entity_type' | 'legal_basis' | 'evidence'>; reason: string } | null }>()
+const props = defineProps<{ legal: LegalOverview; canManage: boolean; editing: boolean; /** Kontrola profilu je hlavní akce obrazovky. */ primary: boolean; incomplete: boolean; confirmPrimary: boolean; locked: boolean; busy: boolean; uncertain: boolean; review: { profile: Pick<LegalProfile, 'kind' | 'entity_type' | 'legal_basis' | 'evidence'>; reason: string } | null }>()
 const form = defineModel<ProfileForm>('form', { required: true }), acknowledged = defineModel<boolean>('acknowledged', { required: true })
 const emit = defineEmits<{ edit: []; cancel: []; review: []; confirm: [] }>()
 const { t } = useI18n()
@@ -18,7 +18,7 @@ const formShown = computed(() => props.canManage && (props.editing || !props.leg
 const actions = computed<ActionItem[]>(() => [
  { key: 'review-profile', label: t('nonprofitDppo.reviewProfile'), icon: 'eye', variant: 'primary', tier: props.primary ? 'primary' : 'secondary', show: formShown.value && !props.review, disabled: props.locked || !writable.value, run: () => emit('review') },
  { key: 'cancel-profile', label: t('common.cancel'), icon: 'x', variant: 'neutral', tier: 'secondary', show: formShown.value && props.editing, disabled: props.locked, run: () => emit('cancel') },
- { key: 'edit-profile', label: t('nonprofitDppo.editProfile'), icon: 'edit', variant: 'neutral', tier: 'secondary', show: !formShown.value && props.canManage && !closed.value, disabled: props.locked, run: () => emit('edit') },
+ { key: 'edit-profile', label: t('nonprofitDppo.editProfile'), icon: 'edit', variant: 'neutral', tier: 'secondary', show: !formShown.value && props.canManage && !closed.value, expanded: false, disabled: props.locked, run: () => emit('edit') },
 ])
 </script>
 <template>
@@ -42,7 +42,7 @@ const actions = computed<ActionItem[]>(() => [
    <p v-if="incomplete" role="status" class="text-sm text-warning-700" data-test="profile-incomplete">{{ t('nonprofitDppo.profileIncomplete') }}</p>
   </template>
   <ActionBar :actions="actions" />
-  <NonprofitDppoReview v-if="review" v-model:acknowledged="acknowledged" :busy="busy" :uncertain="uncertain" :can-confirm="canManage" @confirm="emit('confirm')">
+  <NonprofitDppoReview v-if="review" v-model:acknowledged="acknowledged" :busy="busy" :locked="locked" :uncertain="uncertain" :primary="confirmPrimary" :can-confirm="canManage" @confirm="emit('confirm')">
    <p>{{ t(`nonprofitDppo.entities.${review.profile.entity_type}`) }} · {{ t(`nonprofitDppo.kinds.${review.profile.kind}`) }}</p><p class="break-words">{{ review.profile.legal_basis }}</p><p class="break-words">{{ review.profile.evidence }}</p><p class="break-words">{{ review.reason }}</p>
   </NonprofitDppoReview>
  </NonprofitDppoCard>

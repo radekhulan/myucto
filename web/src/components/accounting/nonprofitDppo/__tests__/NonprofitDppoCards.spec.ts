@@ -214,9 +214,10 @@ describe('výpočet a snížení', () => {
   })
   it('dokončené přiznání řekne, proč snížení nejde změnit, a upozorní na přičtenou úsporu', async () => {
     api.native.mockResolvedValue(nativeState({ return: { type: 'po', year: 2025, inputs: {}, status: 'final', row_version: 4 } }, 700))
+    api.acceptance.mockResolvedValue(acceptance({ accepted: true }))
     await open(); await check(ready({ filing_ready: true, operations: operations(YES), preparation_findings: [] }))
     expect(w.find('[data-test=reduction-final]').exists()).toBe(true)
-    expect(w.find('[data-test=unused-saving]').exists()).toBe(true)
+    expect(w.get('[data-test=unused-saving]').text()).toContain('filing.unusedSavingFinal')
     expect(filled()).toEqual(['nonprofitDppo.openFiling'])
   })
 })
@@ -388,5 +389,124 @@ describe('stav pro stránku nad plochou', () => {
     expect(vm.focusCard('filing')).toBe(true)
     expect(document.activeElement).toBe(card('filing').get('h2').element)
     expect(vm.focusCard('savings')).toBe(false)
+  })
+})
+
+describe('souběhy a ztracené odpovědi', () => {
+  const later = () => { let resolve!: (v: unknown) => void, reject!: (e: unknown) => void; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
+  const cost = { cost_line_id: 31, period_id: 2025, date: '2025-04-01', account_code: '501', amount_cents: '5000', available_cents: '5000', allowed_purposes: ['nonbusiness'], assessment_id: 1 }
+  const plan = { operation: 'use', source_id: 20240, source_hash: 's', head_hash: 'head', period_id: 2025, cost_line_id: 31, amount_cents: '100', preview_hash: 'p', proof: {} }
+  const fillSaving = async () => { await w.get('[data-field=cost]').setValue('31'); await flushPromises(); await w.get('[data-field=purpose]').setValue('nonbusiness'); await w.get('[data-field=amount]').setValue('1'); await w.get('[data-field=use-evidence]').setValue('Synthetic') }
+  const reviewSaving = async () => { api.savings.mockResolvedValue(savings(saving(2024, { eligible_costs: [cost] }))); api.previewUse.mockResolvedValue(plan) }
+  const reviewProfile = async () => { await click('nonprofitDppo.editProfile'); await w.get('[data-field=profile-reason]').setValue('Synthetic change'); await click('nonprofitDppo.reviewProfile') }
+
+  it('rekapitulace profilu přežije pozdní příchod úspor', async () => {
+    const late = later(); api.savings.mockReturnValue(late.promise)
+    await open(); await reviewProfile(); await w.get('[data-field=acknowledged]').setValue(true)
+    late.resolve(savings(saving(2024))); await flushPromises()
+    expect((w.get('[data-field=source]').element as HTMLSelectElement).value).toBe('20240')
+    expect((w.get('[data-field=acknowledged]').element as HTMLInputElement).checked).toBe(true)
+    expect(filled()).toEqual(['nonprofitDppo.confirm'])
+  })
+  it('úspory během odeslaného potvrzení neztratí požadavek; po ztracené odpovědi se zopakuje totožný', async () => {
+    const late = later(), sent = later(); api.savings.mockReturnValue(late.promise); api.confirmProfile.mockReturnValueOnce(sent.promise)
+    await open(); await reviewProfile(); await w.get('[data-field=acknowledged]').setValue(true); await click('nonprofitDppo.confirm')
+    late.resolve(savings(saving(2024))); await flushPromises()
+    sent.reject(new Error('lost')); await flushPromises()
+    expect(filled()).toEqual(['nonprofitDppo.retry'])
+    api.confirmProfile.mockResolvedValueOnce({}); await click('nonprofitDppo.retry')
+    expect(api.confirmProfile).toHaveBeenCalledTimes(2)
+    expect(api.confirmProfile.mock.calls[1]).toEqual(api.confirmProfile.mock.calls[0])
+  })
+  it('potvrzení profilu nechá rozepsanou úsporu, do načtení nových podkladů ji zamkne', async () => {
+    await reviewSaving(); await open(); await fillSaving(); await reviewProfile(); await w.get('[data-field=acknowledged]').setValue(true)
+    const late = later(); api.savings.mockReturnValue(late.promise); api.confirmProfile.mockResolvedValue({})
+    await click('nonprofitDppo.confirm')
+    expect(card('savings').get('fieldset').attributes('disabled')).toBeDefined()
+    late.resolve(savings(saving(2024, { eligible_costs: [cost] }))); await flushPromises()
+    expect(card('savings').get('fieldset').attributes('disabled')).toBeUndefined()
+    expect(['cost', 'purpose', 'amount'].map(f => (w.get(`[data-field=${f}]`).element as HTMLInputElement).value)).toEqual(['31', 'nonbusiness', '1'])
+    expect(discard).not.toHaveBeenCalled()
+  })
+  it('náklad, který nové podklady nenabízejí, se z rozepsané úspory odebere', async () => {
+    await reviewSaving(); await open(); await fillSaving(); await reviewProfile(); await w.get('[data-field=acknowledged]').setValue(true)
+    api.savings.mockResolvedValue(savings(saving(2024))); api.confirmProfile.mockResolvedValue({})
+    await click('nonprofitDppo.confirm')
+    expect((w.get('[data-field=cost]').element as HTMLSelectElement).value).toBe('0')
+  })
+  it('selže-li nové načtení úspor, staré zůstanou zamčené a jdou načíst znovu', async () => {
+    await reviewSaving(); await open(); api.savings.mockRejectedValueOnce(new Error('x')); await click('nonprofitDppo.refresh', bar())
+    expect(card('savings').get('fieldset').attributes('disabled')).toBeDefined()
+    await click('nonprofitDppo.savingsRetry')
+    expect(card('savings').get('fieldset').attributes('disabled')).toBeUndefined()
+  })
+  it('starší odpověď úspor nepřepíše novější', async () => {
+    const old = later(); api.savings.mockReturnValueOnce(old.promise)
+    await open(); await click('nonprofitDppo.refresh', bar())
+    old.resolve(savings(saving(2024))); await flushPromises()
+    expect(w.find('article[data-step=savings]').exists()).toBe(false)
+  })
+  it('po použití úspory neplatí stará připravenost ani když spadne nové načtení', async () => {
+    await reviewSaving(); await open(); await check(ready()); await fillSaving(); await click('nonprofitDppo.previewUse')
+    api.confirmUse.mockResolvedValue({ id: 1 }); api.periods.mockRejectedValue(new Error('x'))
+    await w.get('[data-field=acknowledged]').setValue(true); await click('nonprofitDppo.confirm')
+    expect(status()).toMatchObject({ filingReady: false, readiness: { checked: false, steps: [] } })
+    expect(w.find('[data-test=readiness-recheck]').exists()).toBe(true)
+  })
+  it('po potvrzení úspory zaměří nadpis její karty, i když se úspory teprve načítají', async () => {
+    await reviewSaving(); await open(); await fillSaving(); await click('nonprofitDppo.previewUse')
+    api.confirmUse.mockResolvedValue({ id: 1 }); api.savings.mockReturnValue(later().promise)
+    await w.get('[data-field=acknowledged]').setValue(true); await click('nonprofitDppo.confirm')
+    expect(document.activeElement).toBe(card('savings').get('h2').element)
+  })
+  it('souběh otevřených formulářů nechá plné jen jedno tlačítko', async () => {
+    await reviewSaving(); await open(); await check(ready()); await click('nonprofitDppo.acceptance.accept', bar())
+    await fillSaving(); await click('nonprofitDppo.previewUse')
+    expect(filled()).toEqual(['nonprofitDppo.confirm'])
+    w.unmount()
+    await reviewSaving(); api.acceptance.mockResolvedValue(acceptance({ accepted: true })); await open(); await click('nonprofitDppo.acceptance.revoke'); await fillSaving(); await click('nonprofitDppo.previewUse')
+    expect(filled()).toEqual(['nonprofitDppo.confirm'])
+  })
+  it('nejistý výsledek snížení zamkne otevřenou rekapitulaci', async () => {
+    await open(); await check(ready()); await reviewProfile(); await w.get('[data-field=acknowledged]').setValue(true)
+    await w.get('[data-field=reduction]').setValue('5000'); await w.get('[data-field=reduction-evidence]').setValue('Synthetic')
+    api.saveReduction.mockRejectedValue(new Error('lost')); await click('nonprofitDppo.saveReduction')
+    expect(filled()).toEqual(['nonprofitDppo.retryReduction'])
+    expect(button('nonprofitDppo.confirm')!.attributes('disabled')).toBeDefined()
+  })
+  it('akceptace uložená navzdory ztracené odpovědi nenechá skrytou rozepsanou práci', async () => {
+    await open(); await check(ready()); await click('nonprofitDppo.acceptance.accept', bar()); await fillAcceptance()
+    api.changeAcceptance.mockRejectedValue(new Error('lost')); api.acceptance.mockResolvedValue(acceptance({ accepted: true }))
+    await click('nonprofitDppo.acceptance.accept')
+    expect(w.find('[role=alert]').exists()).toBe(false)
+    await w.get('[data-field=period]').setValue('2026'); await flushPromises()
+    expect(discard).not.toHaveBeenCalled()
+  })
+  it('neuložená akceptace po ztracené odpovědi zůstane rozepsaná a změna období se zeptá', async () => {
+    await open(); await check(ready()); await click('nonprofitDppo.acceptance.accept', bar()); await fillAcceptance()
+    api.changeAcceptance.mockRejectedValue(new Error('lost')); await click('nonprofitDppo.acceptance.accept')
+    expect(w.get('[role=alert]').text()).toBe('nonprofitDppo.error')
+    expect((w.get('[data-field=acceptance-reason]').element as HTMLTextAreaElement).value).toBe('Synthetic')
+    discard.mockResolvedValue(false); await w.get('[data-field=period]').setValue('2026'); await flushPromises()
+    expect(discard).toHaveBeenCalledTimes(1)
+  })
+  it('odvolání s výpadkem čtení profilu nenechá přiznání jako připravené', async () => {
+    api.acceptance.mockResolvedValue(acceptance({ accepted: true }))
+    await open(); await check(ready({ filing_ready: true, operations: operations(YES), preparation_findings: [] }))
+    expect(filled()).toEqual(['nonprofitDppo.openFiling'])
+    await click('nonprofitDppo.acceptance.revoke'); await w.get('[data-field=acceptance-reason]').setValue('Synthetic'); await w.get('[data-field=acceptance-confirmed]').setValue(true)
+    api.changeAcceptance.mockResolvedValue(acceptance()); api.profile.mockRejectedValue(new Error('x'))
+    await click('nonprofitDppo.acceptance.revoke')
+    expect(status().filingReady).toBe(false)
+    expect(filled()).not.toContain('nonprofitDppo.openFiling')
+  })
+  it('výpočet s nesouhlasícím důkazem řekne proč', async () => {
+    api.native.mockResolvedValue(nativeState({ nonprofit_filing_proof_hash: '' }))
+    await open(); await check(ready())
+    expect(w.get('[data-test=reduction-block]').text()).toBe('nonprofitDppo.reductionState.mismatch')
+  })
+  it('tlačítka otevírající formulář to oznámí čtečce', async () => {
+    await open()
+    expect(button('nonprofitDppo.editProfile')!.attributes('aria-expanded')).toBe('false')
   })
 })

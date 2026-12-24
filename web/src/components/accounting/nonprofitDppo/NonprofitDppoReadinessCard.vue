@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
-import { btnOutline } from '@/components/ui/buttonStyles'
+import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import type { LegalOverview, ReadinessStep } from '@/api/nonprofitDppoTypes'
 import { PENDING_RESULT_CODE, resultDecisionLink } from '@/utils/resultDecisionLink'
 import NonprofitDppoCard from './NonprofitDppoCard.vue'
@@ -52,8 +52,8 @@ const actions = computed<ActionItem[]>(() => [{ key: 'check-readiness', label: t
      <p v-if="step.status === 'failed' && isAssessment(step) && findingCount" class="font-medium" data-test="finding-count">{{ t('nonprofitDppo.readiness.findingCount', { n: findingCount }, findingCount) }}</p>
      <p v-if="step.message">{{ step.message }}</p>
      <p v-if="step.step === 'profile_match' && step.pinned_profile_revision != null && step.current_profile_revision != null && step.pinned_profile_revision !== step.current_profile_revision" data-test="readiness-profile-revisions" class="text-neutral-600">{{ t('nonprofitDppo.readiness.profileRevisions', { pinned: step.pinned_profile_revision, current: step.current_profile_revision }) }}</p>
-     <RouterLink v-if="step.status === 'failed' && link(step)" :to="link(step)!.to" data-test="readiness-link" :class="[btnOutline('primary'), 'whitespace-nowrap']">{{ link(step)!.label }}</RouterLink>
-     <button v-else-if="step.status === 'failed' && step.step === 'legal_profile'" type="button" data-test="readiness-profile" class="cursor-pointer text-xs font-medium text-primary-600 hover:underline" @click="emit('profile')">{{ t('nonprofitDppo.readiness.links.legal_profile') }}</button>
+     <RouterLink v-if="step.status === 'failed' && link(step)" :to="link(step)!.to" data-test="readiness-link" :class="[btnOutline('primary'), 'whitespace-nowrap']"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.edit" /></svg>{{ link(step)!.label }}</RouterLink>
+     <button v-else-if="step.status === 'failed' && step.step === 'legal_profile'" type="button" data-test="readiness-profile" :class="[btnOutline('primary'), 'whitespace-nowrap']" @click="emit('profile')"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.edit" /></svg>{{ t('nonprofitDppo.readiness.links.legal_profile') }}</button>
     </li>
    </ul>
    <ul v-if="otherFindings.length" class="list-disc space-y-1 pl-5 text-sm"><li v-for="finding in otherFindings" :key="finding.code">{{ finding.message }}</li></ul>
@@ -61,7 +61,7 @@ const actions = computed<ActionItem[]>(() => [{ key: 'check-readiness', label: t
   <template v-if="assessmentFailed">
    <div v-if="closed" class="space-y-2 text-sm" data-test="assessment-closed">
     <p class="text-warning-700">{{ t(approved ? 'nonprofitDppo.readiness.approvedPeriod' : 'nonprofitDppo.readiness.closedPeriod') }}</p>
-    <RouterLink v-if="!approved" :to="closing" :class="[btnOutline('neutral'), 'whitespace-nowrap']">{{ t('nonprofitDppo.readiness.openClosing') }}</RouterLink>
+    <RouterLink v-if="!approved" :to="closing" :class="[btnOutline('neutral'), 'whitespace-nowrap']"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.clipboardCheck" /></svg>{{ t('nonprofitDppo.readiness.openClosing') }}</RouterLink>
    </div>
    <p v-else-if="needsConfirmation && !canManage" class="text-sm text-neutral-600" data-test="assessment-no-right">{{ t('nonprofitDppo.readiness.assessmentNoRight') }}</p>
    <p class="text-sm text-neutral-500">{{ t('nonprofitDppo.readiness.finalReturnHint') }}</p>

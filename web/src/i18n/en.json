@@ -50995,6 +50995,7 @@
         "waiting": "not available yet"
       },
       "unusedSaving": "Unused savings of {amount} are added to the tax base. Once the return is finalized, they can no longer be used.",
+      "unusedSavingFinal": "Unused savings of {amount} were added to the tax base. The return is finalized, so they can no longer be used.",
       "noRight": "A user with the right to read reports can open the return."
     }
   },

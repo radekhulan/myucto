@@ -62,6 +62,8 @@ export interface ActionItem {
    * se dá jednat („Nejdřív …"), ne jako „Akce není dostupná".
    */
   disabledReason?: string
+  /** Akce rozbaluje formulář na stránce; hodnota jde do `aria-expanded`. */
+  expanded?: boolean
   loading?: boolean          // nahradí popisek „…"
   title?: string             // tooltip
   to?: RouteLocationRaw      // RouterLink cíl
@@ -166,10 +168,11 @@ function tagOf(a: ActionItem) {
   return 'button'
 }
 function attrsOf(a: ActionItem): Record<string, unknown> {
-  if (a.disabled) return { type: 'button' }
+  const expanded = a.expanded === undefined ? {} : { 'aria-expanded': a.expanded }
+  if (a.disabled) return { type: 'button', ...expanded }
   if (a.to) return { to: a.to }
   if (a.href) return { href: a.href, target: '_blank', rel: 'noopener', ...(a.download ? { download: '' } : {}) }
-  return { type: 'button' }
+  return { type: 'button', ...expanded }
 }
 
 const inlineBase = BTN_BASE

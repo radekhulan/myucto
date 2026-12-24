@@ -57,7 +57,7 @@ export function nonprofitDppoNextStep(s: NextStepState): NextStep {
   if (s.native === 'network' || s.native === 'mismatch') return 'check'
   if (s.native === 'rejected' || s.native === 'preliminary') return 'none'
   if (s.finalizeBlock !== null && s.finalizeBlock !== NOT_ACCEPTED_CODE) return 'none'
-  if (s.filingReady) return 'openFiling'
+  if (s.filingReady && s.accepted) return 'openFiling'
   if (!s.accepted) return s.can.accept ? 'accept' : 'none'
   return 'none'
 }

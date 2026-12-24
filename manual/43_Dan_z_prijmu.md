@@ -1227,7 +1227,8 @@ ještě před podáním.
 
 V nabídce Účetnictví otevřete **DPPO neziskové organizace**. Obrazovka předvybere poslední
 ukončené období, které ještě není uzavřené. Uzavřené období předvybere, jen když má potvrzený
-právní profil, jinak otevře období, které právě běží. Odkaz z jiné stránky otevře své období
+právní profil. Jinak otevře období, které právě běží, stejně jako když poslední ukončené období
+má jiný účetní rámec nebo leží mimo podporovaná pravidla. Odkaz z jiné stránky otevře své období
 a jiné období vyberete v poli **Účetní období**. Máte-li na stránce rozepsané údaje, změna období
 i **Obnovit podklady** se nejdřív zeptá, zda je zahodit.
 

@@ -25,13 +25,13 @@ const acceptanceActions = computed<ActionItem[]>(() => {
  const a = props.acceptance
  if (!a) return []
  return [
-  { key: 'open-acceptance', label: t('nonprofitDppo.acceptance.accept'), icon: 'check', variant: 'success', tier: 'secondary', show: !a.accepted && a.can_change && !props.formPeriodUnsupported && !props.open && props.nextStep !== 'accept', disabled: props.locked || !ready.value, disabledReason: ready.value ? undefined : t('nonprofitDppo.acceptance.notReady'), run: () => emit('open', 'accept') },
-  { key: 'open-revoke', label: t('nonprofitDppo.acceptance.revoke'), icon: 'uturn', variant: 'warning', tier: 'secondary', show: a.accepted && a.can_change && !props.open, disabled: props.locked, run: () => emit('open', 'revoke') },
+  { key: 'open-acceptance', label: t('nonprofitDppo.acceptance.accept'), icon: 'check', variant: 'success', tier: 'secondary', show: !a.accepted && a.can_change && !props.formPeriodUnsupported && !props.open && props.nextStep !== 'accept', disabled: props.locked || !ready.value, disabledReason: ready.value ? undefined : t('nonprofitDppo.acceptance.notReady'), expanded: false, run: () => emit('open', 'accept') },
+  { key: 'open-revoke', label: t('nonprofitDppo.acceptance.revoke'), icon: 'uturn', variant: 'warning', tier: 'secondary', show: a.accepted && a.can_change && !props.open, disabled: props.locked, expanded: false, run: () => emit('open', 'revoke') },
  ]
 })
 const formActions = computed<ActionItem[]>(() => [
- { key: 'accept-calculation', label: t('nonprofitDppo.acceptance.accept'), icon: 'check', variant: 'success', tier: 'primary', show: props.open === 'accept', disabled: props.locked || !form.value.confirmed || !form.value.reference.trim() || !form.value.reason.trim(), run: () => emit('change', 'accept') },
- { key: 'revoke-calculation', label: t('nonprofitDppo.acceptance.revoke'), icon: 'uturn', variant: 'warning', tier: 'primary', show: props.open === 'revoke', disabled: props.locked || !form.value.confirmed || !form.value.reason.trim(), run: () => emit('change', 'revoke') },
+ { key: 'accept-calculation', label: t('nonprofitDppo.acceptance.accept'), icon: 'check', variant: 'success', tier: props.nextStep === 'acceptForm' ? 'primary' : 'secondary', show: props.open === 'accept', disabled: props.locked || !form.value.confirmed || !form.value.reference.trim() || !form.value.reason.trim(), run: () => emit('change', 'accept') },
+ { key: 'revoke-calculation', label: t('nonprofitDppo.acceptance.revoke'), icon: 'uturn', variant: 'warning', tier: props.nextStep === 'revokeForm' ? 'primary' : 'secondary', show: props.open === 'revoke', disabled: props.locked || !form.value.confirmed || !form.value.reason.trim(), run: () => emit('change', 'revoke') },
  { key: 'cancel-acceptance', label: t('common.cancel'), icon: 'x', variant: 'neutral', tier: 'secondary', disabled: props.locked, run: () => emit('open', null) },
 ])
 const returnLink = (tab: string) => ({ name: 'reports-income-tax', query: { type: 'po', year: String(props.legal.period.fiscal_year), tab } })
@@ -72,7 +72,7 @@ const state = computed(() => props.filingReady ? { state: 'done' as const, label
     <a :href="formManifest.official_source" target="_blank" rel="noopener noreferrer" data-test="form-period-source" class="text-xs font-medium text-primary-600 hover:underline">{{ t('nonprofitDppo.operations.form_period_link', { code: formManifest.form_code.toUpperCase() }) }} →</a>
    </div>
   </section>
-  <p v-if="addback > 0" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="unused-saving">{{ t('nonprofitDppo.filing.unusedSaving', { amount: kc(addback) }) }}</p>
+  <p v-if="addback > 0" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="unused-saving">{{ t(native?.return.status === 'final' ? 'nonprofitDppo.filing.unusedSavingFinal' : 'nonprofitDppo.filing.unusedSaving', { amount: kc(addback) }) }}</p>
   <p v-if="!canReadReports" class="text-sm text-neutral-500" data-test="filing-no-right">{{ t('nonprofitDppo.filing.noRight') }}</p>
   <p v-else-if="!filingReady" class="text-sm text-neutral-500" data-test="not-ready">{{ t(preliminary ? 'nonprofitDppo.notReadyPreliminary' : 'nonprofitDppo.notReady') }}</p>
   <ActionBar :actions="filingActions" />
