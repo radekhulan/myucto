@@ -7,8 +7,6 @@ namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\NonprofitTaxPagedAssessmentRepository;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules;
-use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader;
-use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
 use PDO;
 
 final readonly class J6CurrentFundingEvidenceProvider implements J6FundingEvidenceProvider
@@ -17,8 +15,7 @@ final readonly class J6CurrentFundingEvidenceProvider implements J6FundingEviden
         private Connection $db,
         private NonprofitTaxPagedAssessmentRepository $assessments,
         private J6HistoricProviderFactory $historic,
-        private NonprofitTaxSnapshotBatchReader $reader,
-        private NonprofitTaxSnapshotHasher $hasher,
+        private J6CurrentSourceFingerprinter $fingerprinter,
         private J6RevisionRules $revisionRules,
     ) {}
 
@@ -84,33 +81,11 @@ final readonly class J6CurrentFundingEvidenceProvider implements J6FundingEviden
                 if ($assessment['status'] !== 'confirmed') continue;
                 $receipt = $assessment['graph_receipt'];
                 if (!$receipt instanceof J6AssessmentGraphReceipt) $this->assessments->binding($assessment);
-                $current = hash_equals($receipt->snapshotInputHash,
-                    $this->snapshotInputHash($context->supplierId, $assessment['period_id'],
-                        $this->revisionRules->forRevision($assessment, true)));
+                $current = hash_equals($receipt->snapshotInputHash, $this->fingerprinter->fingerprint($context->supplierId,
+                    $assessment['period_id'], true, rules: $this->revisionRules->forRevision($assessment, true))->inputHash);
                 yield [$assessment, $current];
             }
         } while (count($rows) === 100);
-    }
-
-    private function snapshotInputHash(int $supplierId, int $periodId, string $rules): string
-    {
-        $header = $this->reader->header($supplierId, $periodId, true, $rules);
-        $root = $this->hasher->startRoot();
-        $cursor = null;
-        $ordinal = $rows = $findings = 0;
-        do {
-            $page = $this->reader->page($supplierId, $periodId, $cursor, 500, true, $rules);
-            if ($page->rows !== [] || $page->findings !== []) {
-                $chunk = $this->hasher->chunk($ordinal, $page);
-                $this->hasher->updateRoot($root, $chunk['descriptor']);
-                $rows += $chunk['descriptor']['row_count'];
-                $findings += $chunk['descriptor']['finding_count'];
-                ++$ordinal;
-            }
-            $cursor = $page->nextCursor;
-        } while ($cursor !== null);
-        return $this->hasher->input($header, $this->hasher->header($header), $this->hasher->finishRoot($root, $ordinal),
-            $rows, $findings, $ordinal);
     }
 
     private function context(J6ReadContext $context, int $limit): void
