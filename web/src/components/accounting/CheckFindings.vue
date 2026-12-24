@@ -294,7 +294,7 @@ function nonprofitTaxFinding(f: NonprofitTaxFinding): string | null {
   if (f.code === 'legal_profile_unavailable' && !te('checks.nonprofit_tax_findings.' + f.code) && typeof f.message === 'string' && f.message !== '') return f.message
   return base
 }
-/** Dřívější rok, ze kterého posouzení čerpá, a účetní zápisy zdroje. */
+/** Dřívější rok, na jehož zdroj posouzení navazuje, a účetní zápisy zdroje. */
 function priorYearLabel(year: NonprofitTaxPriorYear): string {
   const period = fmtDate(year.starts_on) + '–' + fmtDate(year.ends_on)
   if (year.entry_ids.length === 0) return period

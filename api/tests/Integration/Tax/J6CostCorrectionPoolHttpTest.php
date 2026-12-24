@@ -491,6 +491,32 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         self::assertSame(1000, $coverage->capacity($this->supplier, $second)['available_cents']);
     }
 
+    /** Volná částka druhého řádku faktury stojí na posouzení, které platí, jen dokud se nezmění rok přijetí jeho dotace. */
+    public function testChangedGrantYearStopsCapacityOfOtherInvoiceRow(): void
+    {
+        [$current, $previous] = [$this->period, $this->previousPeriod()];
+        [$this->period, $this->grant] = [$previous, $this->post('602', '500.00', '2025-06-01')];
+        $this->assertOutcome(null, $this->confirm([$this->post('518', '100.00', '2025-06-01') => 1000]));
+        [$this->period, $this->revenuePool] = [$current, [$this->grant]];
+        $invoice = $this->purchase();
+        $first = $this->post('518', '60.00');
+        $second = $this->post('518', '40.00');
+        $this->adopt($invoice, $first, $second);
+        $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
+        $foreign = $this->post('518', '100.00');
+        $this->assertOutcome(null, $this->confirm([$first => 6000], [[$first, $credit, $foreign]]));
+        $coverage = new \MyInvoice\Service\Accounting\Funding\CostCoverage($this->property('db'));
+        self::assertSame(1000, $coverage->capacity($this->supplier, $second)['available_cents']);
+
+        $this->post('518', '1.00', '2025-06-02');
+        try {
+            $coverage->capacity($this->supplier, $second);
+            self::fail('Volná částka se spočítala z neaktuálního posouzení.');
+        } catch (\MyInvoice\Service\Accounting\PostingException $error) {
+            self::assertSame('nonprofit_tax_funding_changed', $error->errorCode);
+        }
+    }
+
     /** Storno storna náklad obnoví: financovat jde jednou, ne na originálu i na druhém stornu. */
     public function testReversedReversalRestoresCostOnce(): void
     {
