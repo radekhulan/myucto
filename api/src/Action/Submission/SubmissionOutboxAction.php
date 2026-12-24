@@ -889,6 +889,10 @@ final class SubmissionOutboxAction
         $body = (array) ($request->getParsedBody() ?? []);
 
         try {
+            $known = $this->outbox->adoptKnownMessage($supplierId, (int) ($args['id'] ?? 0));
+            if ($known !== null) {
+                return Json::ok($response, $known);
+            }
             $environment = IsdsAccessService::environment($body['environment'] ?? 'production');
             if (array_key_exists('access_id', $body)) {
                 $context = $this->access->useSelected($request, $supplierId, $this->userId($request), 'send', $body)['context'];

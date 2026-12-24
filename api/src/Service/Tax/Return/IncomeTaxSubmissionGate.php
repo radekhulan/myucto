@@ -30,7 +30,6 @@ final class IncomeTaxSubmissionGate
 
     public function __construct(private readonly Connection $db) {}
 
-    /** Řídí se odeslání formuláře touto bránou? Ostatní formuláře propouští bez kontroly. */
     /** Stáhnout totéž XML znovu smí radit jen u daně z příjmů, jinde dvojí podání z jiného záznamu nic nehlídá. */
     public static function alreadyMarkedMessage(string $formCode, string $otherwise): string
     {
@@ -39,6 +38,7 @@ final class IncomeTaxSubmissionGate
             : $otherwise;
     }
 
+    /** Řídí se odeslání formuláře touto bránou? Ostatní formuláře propouští bez kontroly. */
     public static function covers(string $formCode): bool
     {
         return in_array(strtolower($formCode), [...self::DPPO_FORMS, ...self::DPFO_FORMS], true);

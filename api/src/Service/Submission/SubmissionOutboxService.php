@@ -546,7 +546,9 @@ final readonly class SubmissionOutboxService
                 409,
             );
         }
-        if (in_array($state, [DispatchState::Failed->value, DispatchState::Cancelled->value], true)) {
+        // Přiznání označené omylem jako neodeslané: číslo zprávy je důkaz a rada odeslat znovu by vedla k dvojímu podání.
+        $wronglyClosed = $state === DispatchState::Failed->value && IncomeTaxSubmissionGate::coversMessage($row);
+        if (!$wronglyClosed && in_array($state, [DispatchState::Failed->value, DispatchState::Cancelled->value], true)) {
             throw new SubmissionChannelException(
                 'submission_closed',
                 'Tohle podání je uzavřené (' . $state . '). Zařaďte ho do fronty znovu a odešlete jako nové.',
@@ -653,6 +655,29 @@ final readonly class SubmissionOutboxService
     }
 
     /**
+     * Dokončí zápis přiznání, které odešlo, ale do fronty se to nezapsalo. Číslo zprávy už aplikace zná, takže
+     * přístup do datové schránky není potřeba.
+     *
+     * @return array<string,mixed>|null null = není co dokončit
+     */
+    public function adoptKnownMessage(int $supplierId, int $id): ?array
+    {
+        $row = $this->outbox->find($supplierId, $id);
+        if ($row === null || !IncomeTaxSubmissionGate::coversMessage($row)
+            || !in_array((string) $row['dispatch_state'], [DispatchState::SendUncertain->value, DispatchState::Sending->value], true)) {
+            return null;
+        }
+        $messageId = $this->outbox->knownMessageId($supplierId, $id);
+        if ($messageId === null) {
+            return null;
+        }
+        $updated = $this->outbox->markSent($supplierId, $id, $messageId, (int) $row['row_version']);
+        $this->projectPayrollSubmission($supplierId, $updated, $messageId);
+
+        return $updated;
+    }
+
+    /**
      * Dořeší podání, u kterého se odeslání přerušilo.
      *
      * Odpovědi jsou tři a všechny tři jsou legitimní:
@@ -727,9 +752,11 @@ final readonly class SubmissionOutboxService
         }
 
         // Přiznání, které se právě odesílá nebo v datové schránce čeká na schválení, mezi odeslanými být
-        // nemusí, a přesto ještě může odejít.
-        if (IncomeTaxSubmissionGate::coversMessage($row) && $this->outbox->mayStillBeSent($supplierId, $id)) {
-            return $row;
+        // nemusí, a přesto ještě může odejít. U brány navíc nevíme, ze které schránky uživatel odesílal,
+        // takže nenalezení nic nedokazuje a uzavřít ji smí jen uživatel {@see resolveAsNotSent()}.
+        if (IncomeTaxSubmissionGate::coversMessage($row)
+            && ((string) $row['dispatch_mode'] === 'gateway' || $this->outbox->mayStillBeSent($supplierId, $id))) {
+            return ['lookup' => 'not_found'] + $row;
         }
 
         return $this->outbox->markFailed(

@@ -181,6 +181,7 @@ final class IsdsGatewaySessionRepository
     /**
      * `awaiting_approval` → `approved`. Zapíše skutečné dmID odeslané zprávy.
      *
+     * @param string|list<string> $fromState
      * @return array<string,mixed>|null
      */
     public function markApproved(
@@ -189,7 +190,7 @@ final class IsdsGatewaySessionRepository
         string $messageId,
         string $statusCode,
         ?string $statusMessage,
-        string $fromState = 'awaiting_approval',
+        string|array $fromState = 'awaiting_approval',
     ): ?array {
         return $this->transition(
             $supplierId,
@@ -206,12 +207,13 @@ final class IsdsGatewaySessionRepository
      * nebo `expired` — rozdíl mezi nimi je zásadní a nesmí se slít:
      * `rejected`/`failed` znamenají „nic neodešlo", `uncertain` znamená „nevíme".
      *
+     * @param string|list<string> $fromState
      * @return array<string,mixed>|null
      */
     public function close(
         int $supplierId,
         int $id,
-        string $fromState,
+        string|array $fromState,
         string $state,
         string $errorCode,
         string $errorMessage,
@@ -273,22 +275,24 @@ final class IsdsGatewaySessionRepository
     // ───────────────────────── interní ─────────────────────────
 
     /**
+     * @param string|list<string> $fromState
      * @param list<mixed> $params
      * @return array<string,mixed>|null
      */
     private function transition(
         int $supplierId,
         int $id,
-        string $fromState,
+        string|array $fromState,
         string $set,
         array $params,
     ): ?array {
         $this->assertAvailable();
+        $from = (array) $fromState;
         $stmt = $this->db->pdo()->prepare(
             'UPDATE ' . self::TABLE . ' SET ' . $set . ', row_version = row_version + 1
-              WHERE supplier_id = ? AND id = ? AND state = ?'
+              WHERE supplier_id = ? AND id = ? AND state IN (' . implode(',', array_fill(0, count($from), '?')) . ')'
         );
-        $stmt->execute([...$params, $supplierId, $id, $fromState]);
+        $stmt->execute([...$params, $supplierId, $id, ...$from]);
         if ($stmt->rowCount() !== 1) {
             return null;
         }

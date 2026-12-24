@@ -76,6 +76,12 @@ final readonly class IsdsGatewayDispatchService
     /** ISDS dává na zadání přihlašovacích údajů 5 minut (kap. 2.6 bod 2). */
     private const LOGIN_WINDOW_SECONDS = 300;
 
+    /**
+     * Stavy relace, do kterých jde u přiznání zapsat výsledek schválení. Oznamuje ho datová schránka, takže platí
+     * i tehdy, když souběžný návrat, vypršení nebo pád procesu mezitím nechaly relaci v jiném stavu.
+     */
+    private const OUTCOME_STATES = ['awaiting_login', 'awaiting_approval', 'uncertain'];
+
     /** Odpověď na vložení konceptu přišla, ale nedá se z ní poznat, jestli koncept vznikl. */
     private const UNKNOWN_INSERTION = ['isds_gateway_concept_malformed', 'isds_gateway_concept_response_too_large', 'isds_gateway_concept_status_missing'];
 
@@ -169,11 +175,7 @@ final readonly class IsdsGatewayDispatchService
         }
 
         if ($claimed) {
-            throw new SubmissionChannelException(
-                'submission_not_ready',
-                'Výsledek odeslání této zprávy není jistý. Dořešte ho v archivu podání.',
-                409,
-            );
+            throw self::outcomeUnknown();
         }
 
         $message = $this->buildMessage($supplierId, $row);
@@ -255,7 +257,10 @@ final readonly class IsdsGatewayDispatchService
         $registration = $this->registrations->load((string) $session['environment']);
 
         return match ((string) $session['state']) {
-            'awaiting_login' => $this->pushConcept($session, $registration, $sessionId),
+            // Zabraná zpráva bez zapsaného konceptu: buď ho právě vkládá jiný návrat, nebo proces po vložení spadl.
+            'awaiting_login' => $this->conceptMayExist($session)
+                ? $this->recordApproval($session, $registration, $sessionId)
+                : $this->pushConcept($session, $registration, $sessionId),
             'awaiting_approval' => $this->recordApproval($session, $registration, $sessionId),
             'approved' => $this->completeApprovedSession($session),
             // Opožděný návrat: koncept mohl uživatel schválit i potom, co aplikace výsledek označila za nejistý.
@@ -413,7 +418,16 @@ final readonly class IsdsGatewayDispatchService
                 : $e;
         }
 
-        $updated = $this->sessions->markConceptPushed($supplierId, $id, $conceptId);
+        try {
+            $updated = $this->sessions->markConceptPushed($supplierId, $id, $conceptId);
+        } catch (\PDOException $e) {
+            if (!$incomeTax) {
+                throw $e;
+            }
+            // Koncept existuje, jen se o něm nepodařilo zapsat. Zpráva zůstává zabraná a po vypršení je nejistá.
+            $this->logger->critical('ISDS gateway concept could not be recorded', ['supplier_id' => $supplierId, 'outbox_id' => $outboxId, 'session_id' => $id, 'error' => $e->getMessage()]);
+            throw self::insertionUnknown();
+        }
         if ($updated === null) {
             // Souběžný callback byl rychlejší. Nevkládáme druhý koncept.
             $current = $this->sessions->find($supplierId, $id);
@@ -452,10 +466,17 @@ final readonly class IsdsGatewayDispatchService
         $supplierId = (int) $session['supplier_id'];
         $outboxId = (int) $session['outbox_id'];
         $id = (int) $session['id'];
+        $incomeTax = $this->carriesIncomeTax($session);
+        // Bez výsledku se relace, do které se koncept teprve vkládá, nesmí měnit: patří tomu, kdo ho vkládá.
+        $inserting = (string) $session['state'] === 'awaiting_login';
+        $outcomeStates = $incomeTax ? self::OUTCOME_STATES : [(string) $session['state']];
 
         try {
             $credential = $this->client->exchangeSession($registration, $sessionId);
         } catch (IsdsTransportTimeout $e) {
+            if ($inserting) {
+                throw self::insertionUnresolved($session);
+            }
             // Nejtěžší místo celého toku: uživatel schvaloval, ale my nevíme
             // s jakým výsledkem. Zpráva MOHLA odejít, takže fronta nesmí
             // zůstat `ready` — jinak by ji uživatel poslal podruhé.
@@ -473,12 +494,15 @@ final readonly class IsdsGatewayDispatchService
             if ((string) $session['state'] === 'uncertain') {
                 return self::closedSession($session);
             }
-            throw $e;
+            throw $inserting ? self::insertionUnresolved($session) : $e;
         }
 
         $this->client->logout($registration, $credential);
 
         if (!$credential->hasConceptOutcome()) {
+            if ($inserting) {
+                throw self::insertionUnresolved($session);
+            }
             $this->settle(
                 $session,
                 'uncertain',
@@ -494,7 +518,7 @@ final readonly class IsdsGatewayDispatchService
             );
         }
 
-        $next = $this->carriesIncomeTax($session)
+        $next = $incomeTax
             ? 'Přiznání můžete v archivu podání zařadit k odeslání znovu.'
             : 'Podání zůstalo připravené ve frontě.';
 
@@ -502,14 +526,18 @@ final readonly class IsdsGatewayDispatchService
             // Kód 2305. Prokazatelně nic neodešlo — fronta zůstává `ready`
             // a podání jde bez následků spustit znovu. Zabraná zpráva s přiznáním
             // k dani z příjmů se uzavře a podá se novým zařazením.
-            $this->settle(
+            $settled = $this->settle(
                 $session,
                 'rejected',
                 'isds_gateway_rejected_by_user',
                 'Odeslání jste v datové schránce zamítli.',
                 $credential->conceptStatusCode,
                 $credential->conceptStatusMessage,
+                $outcomeStates,
             );
+            if ($incomeTax && !$settled) {
+                return self::closedSession($this->sessions->find($supplierId, $id) ?? $session);
+            }
 
             return [
                 'state' => 'rejected',
@@ -521,14 +549,18 @@ final readonly class IsdsGatewayDispatchService
         }
 
         if (!$credential->isDispatched()) {
-            $this->settle(
+            $settled = $this->settle(
                 $session,
                 'failed',
                 'isds_gateway_dispatch_failed',
                 'Datová schránka zprávu neodeslala: ' . ($credential->conceptStatusMessage ?? 'bez uvedení důvodu'),
                 $credential->conceptStatusCode,
                 $credential->conceptStatusMessage,
+                $outcomeStates,
             );
+            if ($incomeTax && !$settled) {
+                return self::closedSession($this->sessions->find($supplierId, $id) ?? $session);
+            }
 
             return [
                 'state' => 'failed',
@@ -547,21 +579,22 @@ final readonly class IsdsGatewayDispatchService
         // Přechod uspěje právě jednou. Druhý (souběžný i pozdější) návrat
         // dostane null a odejde s aktuálním stavem — bez druhého zápisu.
         try {
-            $closed = $this->transactional(function () use ($supplierId, $outboxId, $id, $session, $messageId, $credential): ?array {
+            $closed = $this->transactional(function () use ($supplierId, $outboxId, $id, $session, $messageId, $credential, $incomeTax, $outcomeStates): ?array {
                 $approved = $this->sessions->markApproved(
                     $supplierId,
                     $id,
                     $messageId,
                     (string) $credential->conceptStatusCode,
                     $credential->conceptStatusMessage,
-                    (string) $session['state'],
+                    $outcomeStates,
                 );
                 if ($approved === null) {
                     $approved = $this->sessions->find($supplierId, $id);
-                    if ($approved === null || (string) $approved['state'] !== 'approved') {
+                    if ($approved === null || ((string) $approved['state'] !== 'approved' && !$incomeTax)) {
                         return null;
                     }
-                    if (!hash_equals((string) ($approved['concept_dm_id'] ?? ''), $messageId)) {
+                    // Číslo odeslané zprávy je důkaz. U přiznání se do fronty zapíše, i když relaci už změnit nejde.
+                    if ((string) $approved['state'] === 'approved' && !hash_equals((string) ($approved['concept_dm_id'] ?? ''), $messageId)) {
                         throw new \RuntimeException('Relace ISDS obsahuje jiné dmID než potvrzený callback.');
                     }
                 }
@@ -578,7 +611,7 @@ final readonly class IsdsGatewayDispatchService
                     $messageId,
                     (string) $credential->conceptStatusCode,
                     $credential->conceptStatusMessage,
-                    (string) $session['state'],
+                    $outcomeStates,
                 );
             } catch (\Throwable $preserveError) {
                 $this->logger->critical('ISDS gateway dmID could not be preserved after projection failure', [
@@ -810,19 +843,22 @@ final readonly class IsdsGatewayDispatchService
      *
      * @param array<string,mixed> $session
      * @param 'rejected'|'failed'|'uncertain' $state
+     * @param list<string>|null $from stavy relace, ze kterých jde výsledek zapsat; null = jen ten načtený
+     * @return bool false = relaci už uzavřel někdo jiný
      */
-    private function settle(array $session, string $state, string $code, string $message, ?string $statusCode = null, ?string $statusMessage = null): void
+    private function settle(array $session, string $state, string $code, string $message, ?string $statusCode = null, ?string $statusMessage = null, ?array $from = null): bool
     {
         $supplierId = (int) $session['supplier_id'];
         $outboxId = (int) $session['outbox_id'];
-        $this->transactional(function () use ($session, $supplierId, $outboxId, $state, $code, $message, $statusCode, $statusMessage): void {
-            if ($this->sessions->close($supplierId, (int) $session['id'], (string) $session['state'], $state, $code, $message, $statusCode, $statusMessage) === null && $state !== 'uncertain') {
-                return;
+        return $this->transactional(function () use ($session, $supplierId, $outboxId, $state, $code, $message, $statusCode, $statusMessage, $from): bool {
+            $closed = $this->sessions->close($supplierId, (int) $session['id'], $from ?? (string) $session['state'], $state, $code, $message, $statusCode, $statusMessage) !== null;
+            if (!$closed && $state !== 'uncertain') {
+                return false;
             }
             $row = ($state === 'uncertain' ? $this->outbox->claimForGatewaySending($supplierId, $outboxId, (int) $session['user_id']) : null)
                 ?? $this->outbox->find($supplierId, $outboxId);
             if ($row === null || (string) $row['dispatch_mode'] !== 'gateway') {
-                return;
+                return $closed;
             }
             $current = (string) $row['dispatch_state'];
             if ($state === 'uncertain' && $current === DispatchState::Sending->value) {
@@ -830,6 +866,7 @@ final readonly class IsdsGatewayDispatchService
             } elseif ($state !== 'uncertain' && in_array($current, [DispatchState::Sending->value, DispatchState::SendUncertain->value], true)) {
                 $this->outbox->markFailed($supplierId, $outboxId, $code, $message, (int) $row['row_version']);
             }
+            return $closed;
         });
     }
 
@@ -885,6 +922,25 @@ final readonly class IsdsGatewayDispatchService
         $row = $this->outbox->find((int) $session['supplier_id'], (int) $session['outbox_id']);
 
         return $row !== null && IncomeTaxSubmissionGate::coversMessage($row);
+    }
+
+    /** @param array<string,mixed> $session */
+    private function conceptMayExist(array $session): bool
+    {
+        $row = $this->outbox->find((int) $session['supplier_id'], (int) $session['outbox_id']);
+
+        return $row !== null && IncomeTaxSubmissionGate::coversMessage($row) && (string) $row['dispatch_mode'] === 'gateway';
+    }
+
+    /** @param array<string,mixed> $session */
+    private static function insertionUnresolved(array $session): SubmissionChannelException
+    {
+        return (string) $session['expires_at'] >= gmdate('Y-m-d H:i:s') ? self::insertionInProgress() : self::outcomeUnknown();
+    }
+
+    private static function outcomeUnknown(): SubmissionChannelException
+    {
+        return new SubmissionChannelException('submission_not_ready', 'Výsledek odeslání této zprávy není jistý. Dořešte ho v archivu podání.', 409);
     }
 
     private static function insertionInProgress(): SubmissionChannelException

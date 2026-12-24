@@ -41232,6 +41232,7 @@
       "resolvedSent": "Zpráva se v odeslaných našla - podání je odeslané.",
       "resolvedNotSent": "Zpráva v odeslaných není - podání neodešlo a můžete ho bezpečně zařadit znovu.",
       "resolveInconclusive": "Na datovou schránku se nepodařilo dovolat, takže dál nevíme, jestli zpráva odešla. Zkuste to prosím znovu později.",
+      "resolveNotFoundYet": "Zpráva mezi odeslanými není, to ale u tohoto přiznání nestačí. Mohla odejít z jiné schránky nebo ještě může odejít. Zkontrolujte odeslané zprávy ve schránce, ze které jste odesílali, a výsledek potvrďte v archivu podání.",
       "deliveredNotProcessed": "Doručenka potvrzuje, že zpráva dorazila do schránky úřadu. Neznamená to, že úřad podání zpracoval a přijal - případné vady vám úřad oznámí samostatnou zprávou.",
       "settledByDelivery": "Doručením je povinnost splněná a nemusíte už nic potvrzovat. Úřad výsledek zpracování neposílá, případnou vadu by oznámil samostatnou zprávou.",
       "markSent": "Označit jako odesláno ručně",

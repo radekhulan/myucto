@@ -175,6 +175,21 @@ final class DeliveryReceiptServiceTest extends TestCase
         self::assertSame(DeliveryReceiptMatcher::BY_CORRELATION, $submission['receipt_matched_by']);
     }
 
+    /** Doručenka vyvrací, že přiznání neodešlo: omylem uzavřená zpráva se vrátí mezi odeslané. */
+    public function testReceiptReopensATaxReturnClosedAsNotSent(): void
+    {
+        $id = (int) $this->outbox->enqueue([
+            'supplier_id' => $this->supplierId, 'environment' => 'test', 'channel' => 'isds', 'agenda_code' => 'DPPD10',
+            'recipient_id' => $this->recipientId, 'recipient_box_id' => self::RECIPIENT_BOX, 'subject' => 'Syntetické přiznání',
+            'artifact_kind' => 'tax_submission', 'artifact_id' => 42, 'artifact_filename' => 'podani.xml',
+            'artifact_sha256' => hash('sha256', $this->currentArtifactBytes()), 'correlation_reference' => 'TEST-F15-RECEIPT', 'created_by' => $this->userId,
+        ], 'f15-receipt')['row']['id'];
+        $row = $this->outbox->claimForGatewaySending($this->supplierId, $id, $this->userId);
+        $row = $this->outbox->markFailed($this->supplierId, $id, 'verified_not_sent', 'Ručně ověřeno.', (int) $row['row_version']);
+        $this->upload($this->receiptFor($row));
+        self::assertContains($this->outbox->find($this->supplierId, $id)['dispatch_state'], ['sent', 'delivered']);
+    }
+
     /**
      * ⚠️ Doručenka nesmí skončit v KOŘENI Dokumentů.
      *

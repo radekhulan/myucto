@@ -239,10 +239,12 @@ final class EpoDirectSubmissionService
         try {
             // Mezi kontrolou výš a zabráním pokusu mohl někdo přiznání znovu otevřít. První čtení transakce
             // musí zamykat, jinak by kontrola viděla starý stav.
-            $this->epo->lockSubmission($submissionId, $supplierId);
-            (new IncomeTaxSubmissionGate($this->db))->assertStillCurrent($supplierId, $submission, 'epo');
-            // Zpráva se mohla zařadit až po kontrole výš a odesílací brána z ní může právě vkládat koncept.
-            $this->assertNoIsdsDispatch($submissionId, $supplierId);
+            if (IncomeTaxSubmissionGate::covers((string) $submission['form_code'])) {
+                $this->epo->lockSubmission($submissionId, $supplierId);
+                (new IncomeTaxSubmissionGate($this->db))->assertStillCurrent($supplierId, $submission, 'epo');
+                // Zpráva se mohla zařadit až po kontrole výš a odesílací brána z ní může právě vkládat koncept.
+                $this->assertNoIsdsDispatch($submissionId, $supplierId);
+            }
             $superseded = $supersedeHandoff
                 ? $this->direct->cancelOpenAssistedAttempts($submissionId, $supplierId, $environment)
                 : [];

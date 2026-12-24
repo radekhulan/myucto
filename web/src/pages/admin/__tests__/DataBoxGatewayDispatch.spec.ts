@@ -27,6 +27,8 @@ const m = vi.hoisted(() => ({
   defectNotices: vi.fn(),
   gatewayCapabilities: vi.fn(),
   gatewayStart: vi.fn(),
+  resolve: vi.fn(),
+  toastWarning: vi.fn(),
   gatewayComplete: vi.fn(),
   gatewayCompletePayroll: vi.fn(),
   toastSuccess: vi.fn(),
@@ -45,6 +47,7 @@ vi.mock('@/api/dataBox', () => ({
     defectNotices: m.defectNotices,
     gatewayCapabilities: m.gatewayCapabilities,
     gatewayStart: m.gatewayStart,
+    resolve: m.resolve,
     gatewayComplete: m.gatewayComplete,
     gatewayCompletePayroll: m.gatewayCompletePayroll,
   },
@@ -63,7 +66,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'cs' }, t: (key:
 vi.mock('@/composables/useFormat', () => ({ formatUtcDateTime: (value: string) => value }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (e: unknown) => String(e) }))
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ success: m.toastSuccess, error: m.toastError, info: m.toastInfo }),
+  useToast: () => ({ success: m.toastSuccess, error: m.toastError, info: m.toastInfo, warning: m.toastWarning }),
 }))
 vi.mock('@/stores/supplier', () => ({
   useSupplierStore: () => ({ currentSupplier: { company_name: 'Testovací firma' } }),
@@ -340,6 +343,19 @@ describe('návrat z datové schránky', () => {
    * ⚠️ Nejdůležitější případ. Zpráva MOHLA odejít; pokyn „neodesílejte znovu"
    * nesmí zmizet s toastem.
    */
+  it('nenalezené přiznání nehlásí jako nedostupnou schránku a neúspěšné z brány nenabídne odeslat', async () => {
+    const row = submission({ dispatch_state: 'send_uncertain', dispatch_mode: 'gateway' })
+    m.resolve.mockResolvedValue({ ...row, lookup: 'not_found' })
+    const wrapper = mount(DataBox, { shallow: true })
+    await flushPromises()
+    const vm = wrapper.vm as any
+    await vm.resolveUncertain(row)
+    expect(m.toastWarning).toHaveBeenCalledWith('databox.outbox.resolveNotFoundYet')
+    expect(m.toastError).not.toHaveBeenCalled()
+    expect(vm.primaryAction(submission({ dispatch_state: 'failed' }))).not.toBeNull()
+    expect(vm.primaryAction(submission({ dispatch_state: 'failed', resend_blocked: true }))).toBeNull()
+  })
+
   it('nejistý konec zůstane na obrazovce', async () => {
     m.gatewayComplete.mockRejectedValue(new Error('Datová schránka neodpověděla a není jisté, jestli zpráva odešla.'))
 

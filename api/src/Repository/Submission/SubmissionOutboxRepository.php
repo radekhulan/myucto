@@ -740,6 +740,20 @@ final class SubmissionOutboxRepository
         return $stmt->rowCount() === 1 ? $this->find($supplierId, $id) : null;
     }
 
+    /** Číslo odeslané zprávy, které zná jen pokus o odeslání nebo relace brány, protože zápis do fronty selhal. */
+    public function knownMessageId(int $supplierId, int $id): ?string
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT external_message_id FROM submission_outbox_attempts WHERE supplier_id = ? AND outbox_id = ? AND external_message_id IS NOT NULL
+             UNION ALL
+             SELECT concept_dm_id FROM isds_gateway_sessions WHERE supplier_id = ? AND outbox_id = ? AND state = \'approved\' LIMIT 1'
+        );
+        $stmt->execute([$supplierId, $id, $supplierId, $id]);
+        $messageId = $stmt->fetchColumn();
+
+        return $messageId === false || $messageId === null ? null : (string) $messageId;
+    }
+
     /**
      * Může zpráva ještě odejít? Buď ji fronta právě odesílá, nebo ji uživatel může schválit v datové schránce.
      * Že není mezi odeslanými, pak nic nedokazuje. Lhůta je stejná jako v {@see NOT_SENT_RESOLVABLE_SQL}.

@@ -15115,7 +15115,11 @@ paths:
                 password: { type: string, format: password }
                 totp_code: { type: string, pattern: '^[0-9]{6}$' }
       responses:
-        '200': { description: Zpráva je uzavřená jako neodeslaná a přiznání lze znovu odeslat }
+        '200':
+          description: Zpráva je uzavřená jako neodeslaná a přiznání lze znovu odeslat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaxSubmission' }
         '400': { description: Chybí výslovné potvrzení nebo poznámka }
         '401': { description: Ověření identity selhalo }
         '403': { $ref: '#/components/responses/Forbidden' }

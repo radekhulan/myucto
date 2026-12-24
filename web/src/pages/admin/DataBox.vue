@@ -1217,6 +1217,8 @@ async function resolveUncertain(row: OutboxSubmission, access?: IsdsStoredAccess
       toast.success(t('databox.outbox.resolvedSent'))
     } else if (updated.dispatch_state === 'failed') {
       toast.success(t('databox.outbox.resolvedNotSent'))
+    } else if (updated.lookup === 'not_found') {
+      toast.warning(t('databox.outbox.resolveNotFoundYet'))
     } else {
       toast.error(t('databox.outbox.resolveInconclusive'))
     }
