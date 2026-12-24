@@ -370,6 +370,24 @@ U ř. 20, 30, 109 až 112, 140, 160 a 162 se text položky přenese i do zvláš
 (§ 23i ZDP). Režim platí pro zdaňovací období započatá od 1. 1. 2024 a předpokládá oznámení
 finančnímu úřadu. Částky aplikace nepočítá, zadáte je ručními položkami.
 
+#### Neplatná částka u ruční položky
+
+Volné položky § 23 a dary zadávejte kladnou částkou. Zápornou aplikace neuloží: pole označí,
+vypíše důvod a rozepsaný formulář nechá beze změny.
+
+- **Oprava jiné položky téhož řádku** (třeba dobropis k nedaňovému nákladu na ř. 40): upravte přímo
+  částku původní položky, aby na řádku zůstal správný úhrn.
+- **Samostatná úprava opačným směrem:** zadejte ji kladně v druhém seznamu a vyberte příslušný řádek.
+- **Dar, jehož část se v témže období vrátila:** snižte přímo částku daru. Vrácení daru odečteného
+  v dřívějším roce se touto položkou neřeší.
+
+Stejně odmítne text, který není číslo (třeba „1 234,50“ s mezerou), částku nad 1 000 000 000 000 Kč
+a seznam delší než 200 položek; nic z nich sama nezmění ani nevynechá. Dary neslučujte, limit
+2 000 Kč platí pro každý zvlášť. Máte-li jich přes 200, sečtěte si dary od 2 000 Kč, položky
+odeberte a součet zadejte do souhrnného pole **Dary**. Text položky má nejvýš 255 znaků.
+Přiznání podle vyhlášky 504 ruční úpravy základu nepřijímá. Ztráta ze zahraniční provozovny se
+v části Zahraniční příjmy dál zadává záporně.
+
 #### Zahraniční příjmy a samostatný základ daně (DPPO)
 
 Oddíl **Zahraniční příjmy a samostatný základ daně** v kartě **Úpravy a odpočty** vyplňte jen

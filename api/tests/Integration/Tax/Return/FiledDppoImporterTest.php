@@ -191,6 +191,36 @@ final class FiledDppoImporterTest extends TestCase
         self::assertSame(30, $inputs['manual_increase_items'][0]['line']);
     }
 
+    /** Podání se záporným řádkem 62 a 110 se převezme: záporný řádek se do položek nedostane a uložení neselže. */
+    public function testFilingWithNegativeAdjustmentLinesIsImported(): void
+    {
+        $dom = new \DOMDocument();
+        self::assertTrue($dom->loadXML($this->xml2025()));
+        $form = $dom->getElementsByTagName('VetaO')->item(0);
+        self::assertInstanceOf(\DOMElement::class, $form);
+        $form->setAttribute('kc_ii72_62', '-7000');
+        $form->setAttribute('kc_ii120_110', '-9000');
+
+        $result = $this->importer->apply($this->supplierId, (string) $dom->saveXML(), null, 2025);
+        self::assertSame('created', $result['status']);
+        $inputs = (array) $this->returns->find($this->supplierId, 2025, 'po')['inputs'];
+        self::assertSame([30, 40], array_column($inputs['manual_increase_items'], 'line'));
+        self::assertSame([], $inputs['manual_decrease_items']);
+        $mismatch = array_column(array_filter($result['diff']['rows'], static fn (array $row): bool => !$row['match']), 'line');
+        self::assertContains(62, $mismatch, 'Nepřevzatý záporný řádek musí být vidět v porovnání.');
+        self::assertContains(110, $mismatch);
+    }
+
+    /** Uložení odmítá neznámý řádek a druh; převzatý paušál na dopravu (ř. 112) jimi musí projít. */
+    public function testFiledFlatRateTravelKeepsKindAndLine(): void
+    {
+        $xml = $this->filed(2025, ['vh' => 1_000_000], ['manual_decrease_items' => [
+            ['text' => 'Paušální výdaj na dopravu', 'amount' => 60000, 'line' => 112, 'kind' => 'flat_rate_travel']]]);
+        self::assertSame('created', $this->importer->apply($this->supplierId, $xml, null, 2025)['status']);
+        $items = $this->returns->find($this->supplierId, 2025, 'po')['inputs']['manual_decrease_items'];
+        self::assertSame([[112, 'flat_rate_travel']], array_map(static fn (array $i): array => [$i['line'] ?? null, $i['kind'] ?? null], $items));
+    }
+
     public function testRejectsAnotherCompanysFilingAndWrongYear(): void
     {
         try {

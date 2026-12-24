@@ -36902,6 +36902,16 @@ paths:
         `loss_period`), odmítne se i zvýšení odečtu ztráty. Hodnota, kterou zneplatnila
         pozdější změna jinde a která se tímto uložením nemění, uložení ostatních polí nebrání a zůstává
         v `invalid_inputs`; odstraní ji tělo z jejího `removal`.
+
+        Ruční položky (`manual_increase_items`, `manual_decrease_items`, u DPPO i `donation_items`): zápornou, nečíselnou nebo
+        příliš vysokou částku, text nad 255 znaků, neznámý `line` nebo `kind`, jiný tvar než seznam položek a seznam nad 200 položek uložení odmítne chybou 422
+        `tax_return_items_invalid` a koncept se nezmění. `error.fields` má klíč `<seznam>.<pořadí od nuly>.amount`,
+        obdobně `.text`, `.line` a `.kind`, u chybného tvaru položky `<seznam>.<pořadí>`, u celého seznamu `<seznam>`. Prázdná částka a `null` jsou nula.
+        Částka se zaokrouhlí na haléře; vyjde-li 0,00, záporná není. Bez `line`
+        patří položka na obecný řádek (62 a 162); dary a DPFO řádek nemají a vyplněný `line` se u nich odmítne.
+        Oprava téhož řádku se zadává snížením původní položky, samostatná opačná úprava základu kladně v druhém seznamu.
+        DPPO 504 ruční úpravy základu nepřijímá, místo toho vrátí `nonprofit_dppo_manual_items_unsupported`;
+        dříve uložené a nezměněné položky uložení ostatních polí nebrání.
       requestBody:
         required: true
         content:
@@ -36914,6 +36924,9 @@ paths:
                   type: object
                   properties:
                     nonprofit: { $ref: '#/components/schemas/NonprofitDppoInputs' }
+                    manual_increase_items: { type: array, nullable: true, maxItems: 200, description: 'Položky zvyšující základ daně (§ 23), částka kladně', items: { type: object, properties: { text: { type: string, maxLength: 255 }, amount: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, kind: { type: string, nullable: true, enum: [null, '', flat_rate_travel], description: Paušální výdaj na dopravu }, line: { type: integer, nullable: true, enum: [null, 20, 30, 40, 61, 62, 65], description: 'DPPO: řádek přiznání; bez něj ř. 62' } } } }
+                    manual_decrease_items: { type: array, nullable: true, maxItems: 200, description: 'Položky snižující základ daně (§ 23), částka kladně', items: { type: object, properties: { text: { type: string, maxLength: 255 }, amount: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, kind: { type: string, nullable: true, enum: [null, '', flat_rate_travel], description: Paušální výdaj na dopravu }, line: { type: integer, nullable: true, enum: [null, 100, 101, 109, 110, 111, 112, 120, 130, 140, 160, 161, 162, 165], description: 'DPPO: řádek přiznání; bez něj ř. 162' } } } }
+                    donation_items: { type: array, nullable: true, maxItems: 200, description: 'DPPO: dary položkově (§ 20 odst. 8)', items: { type: object, properties: { text: { type: string, maxLength: 255 }, amount: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 } } } }
                     rnd_deduction: { type: number, minimum: 0, description: Odpočet výzkumu a vývoje na ř. 242 }
                     education_deduction: { type: number, minimum: 0, description: Odpočet odborného vzdělávání na ř. 243 }
                     rnd_periods: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/DppoDeductionPeriodInput' } }
@@ -36977,7 +36990,7 @@ paths:
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: 'Přiznání bylo mezitím změněno (row_version nesedí) nebo evidence nekryje odečet ztráty (`loss_allocation_insufficient`). `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '422': { description: 'Neplatné vstupy, podklady504 nejsou úplné nebo nejde sestavit výkaz504 (nonprofit_dppo_*, statement_*; viz GET přiznání). Vstupy se neuloží.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'Neplatné vstupy (u neplatné ruční položky `tax_return_items_invalid` s `fields`), podklady504 nejsou úplné nebo nejde sestavit výkaz504 (nonprofit_dppo_*, statement_*; viz GET přiznání). Vstupy se neuloží.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/finalize:
     parameters:
