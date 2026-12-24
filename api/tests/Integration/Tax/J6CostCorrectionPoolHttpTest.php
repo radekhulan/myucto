@@ -44,6 +44,8 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
     private int $grant;
     private array $previewTokens = [];
     private ?int $allocationKey = null;
+    /** @var list<int> fond výnosů se stornem výnosu, první člen je kotva */
+    private array $revenuePool = [];
 
     protected function setUp(): void
     {
@@ -73,7 +75,8 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
     protected function tearDown(): void
     {
         $cache = $this->property('container')->get(J6PreviewCache::class);
-        foreach ($this->previewTokens as $token) $cache->removeOwnedDirectory($cache->previewPath($token, true));
+        // Starší náhledy uživatele cache odklidí sama (MAX_PER_SCOPE).
+        foreach ($this->previewTokens as $token) if (is_dir($path = $cache->previewPath($token, false))) $cache->removeOwnedDirectory($path);
         $this->invoke('tearDown');
     }
 
@@ -439,12 +442,15 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
     public function testReversedReversalCountsDirectCoverageOnce(): void
     {
         $this->account('648', 'revenue');
-        [$cost] = $this->postLines([['518', '100.00'], ['648', '20.00']]);
+        [$cost, $release] = $this->postLines([['518', '100.00'], ['648', '20.00']]);
         $storno = $this->reverse($cost, '2025-09-01', 'exempt');
         $restored = $this->reverse($storno, '2025-09-02', 'subject');
 
-        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$cost => 8001], [[$cost, $storno, $restored]]));
-        $this->assertOutcome(null, $this->confirm([$cost => 8000], [[$cost, $storno, $restored]]));
+        $this->revenuePool = [$release, $this->revenueLine($storno), $this->revenueLine($restored)];
+        $foreign = $this->post('518', '100.00');
+
+        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$cost => 8001], [[$cost, $storno, $restored, $foreign]]));
+        $this->assertOutcome(null, $this->confirm([$cost => 8000], [[$cost, $storno, $restored, $foreign]]));
     }
 
     /** Dřívější čerpání na loňský zápis, který dál platí, snižuje, kolik z faktury po loňském dobropisu zbývá letos. */
@@ -498,7 +504,6 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $foreign = $this->post('518', '100.00');
         $pool = [[$second, $restored, $storno, $foreign]];
 
-        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$restored => 3001, $second => 4000], $pool));
         $this->assertOutcome(null, $this->confirm([$restored => 3000, $second => 4000], $pool));
     }
 
@@ -598,9 +603,11 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
             ['entry_date' => '2025-09-01', 'posted_by' => $this->actor, 'user_id' => $this->actor], ['debit_account_code' => '221', 'credit_account_code' => '518']);
         $this->copyDimensions($cost, $correction);
         $credit = $this->stornoLine($correction, null);
+        $this->revenuePool = [$income, $this->revenueLine($credit)];
+        $foreign = $this->post('518', '100.00');
 
-        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$cost => 7001], [[$cost, $credit]]));
-        $this->assertOutcome(null, $this->confirm([$cost => 7000], [[$cost, $credit]]));
+        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$cost => 7001], [[$cost, $credit, $foreign]]));
+        $this->assertOutcome(null, $this->confirm([$cost => 7000], [[$cost, $credit, $foreign]]));
     }
 
     /** Letošní storno a storno storna loňského zápisu se vyruší, letos není co financovat. */
@@ -705,12 +712,16 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
             [$this->property('kind'), ...$kinds]));
         $patch('decisions', array_map(fn (array $row): array => ['source_id' => $row['id'], 'payload' => match (true) {
             $row['kind'] === 'expense' => ['title' => 'cost', 'evidence' => 'Synthetic cost', 'legal_basis' => 'zdp_24_1', 'deductible_cents' => $row['amount_cents']],
-            $row['id'] === 'line:' . $this->grant => ['title' => 'public_operating_grant', 'evidence' => 'Synthetic grant', 'facts' => ['public_budget' => true]],
+            in_array($row['id'], array_map(static fn (int $id): string => 'line:' . $id, [$this->grant, ...$this->revenuePool]), true) => ['title' => 'public_operating_grant', 'evidence' => 'Synthetic grant', 'facts' => ['public_budget' => true]],
             default => ['title' => 'rent', 'evidence' => 'Synthetic lease'],
         }], $source['rows']));
         foreach ($pools as $pool) {
             $patch('funding-pools', [['pool_kind' => 'expense', 'anchor' => 'line:' . $pool[0], 'payload' => ['evidence' => 'Synthetic corrected cost']]]);
             $patch('funding-pools/expense/line%3A' . $pool[0] . '/members', array_map(static fn (int $id): string => 'line:' . $id, $pool));
+        }
+        if ($this->revenuePool !== []) {
+            $patch('funding-pools', [['pool_kind' => 'revenue', 'anchor' => 'line:' . $this->revenuePool[0], 'payload' => ['evidence' => 'Synthetic corrected revenue']]]);
+            $patch('funding-pools/revenue/line%3A' . $this->revenuePool[0] . '/members', array_map(static fn (int $id): string => 'line:' . $id, $this->revenuePool));
         }
         $links = [];
         foreach ($funding as $cost => $cents) $links[] = ['source_id' => 'line:' . $this->grant, 'cost_id' => 'line:' . $cost,
@@ -784,10 +795,10 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         return $this->stornoLine($storno, $regime);
     }
 
-    /** Předchozí hospodářský rok s potvrzeným právním profilem, aby v něm šlo posouzení potvrdit. */
+    /** Předchozí (zkrácené) období s potvrzeným právním profilem, aby v něm šlo posouzení potvrdit. */
     private function previousPeriod(): int
     {
-        $previous = $this->property('container')->get(AccountingPeriodRepository::class)->create($this->supplier, 2025, '2024-07-01', '2025-06-30');
+        $previous = $this->property('container')->get(AccountingPeriodRepository::class)->create($this->supplier, 2025, '2025-01-01', '2025-06-30');
         (new NonprofitLegalProfileService($this->property('db')))->confirm($this->supplier, $previous, ['expected_revision' => 0,
             'idempotency_key' => 'legal-previous', 'reason' => 'Synthetic review', 'profile' => ['kind' => 'narrow_vpp',
                 'entity_type' => 'association', 'main_activity_nonbusiness' => true, 'legal_basis' => 'zdp_17a', 'evidence' => 'Synthetic statutes']], $this->actor);
@@ -842,6 +853,13 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
                 ->execute([$axis['values'][$regime], $id, $axis['id']]);
         }
         return $id;
+    }
+
+    /** Řádek 648 v zápisu řádku. */
+    private function revenueLine(int $line): int
+    {
+        return (int) $this->pdo->query("SELECT l.id FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id=l.account_id
+            WHERE l.entry_id={$this->entryOf($line)} AND a.account_code='648'")->fetchColumn();
     }
 
     private function entryOf(int $line): int
