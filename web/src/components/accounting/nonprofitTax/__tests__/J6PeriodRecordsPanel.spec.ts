@@ -221,7 +221,7 @@ describe('J6PeriodRecordsPanel', () => {
       for (const mode of ['save', 'apply'] as const) {
         const texts = messages.nonprofitTaxPeriodRecords[mode]
         expect(Object.keys(texts.classes).sort()).toEqual([...PERIOD_RECORD_CLASSES[mode]].sort())
-        const silent = ['undecided', 'same', 'new', 'write', 'link']
+        const silent = ['undecided', 'same', 'new', 'new_with_activity', 'write', 'link']
         expect(Object.keys(texts.reasons).sort()).toEqual(PERIOD_RECORD_CLASSES[mode].filter(name => !silent.includes(name)).sort())
       }
     }
@@ -332,7 +332,7 @@ describe('J6PeriodRecordList', () => {
       await wrapper.find(at('period-record-note')).setValue('Syntetický důvod')
       await wrapper.find(at('dialog-ok')).trigger('click')
       await wrapper.find(at('dialog-cancel')).trigger('click')
-      expect([wrapper.find(at('dialog')).exists(), wrapper.emitted('writing')]).toEqual([true, [[true]]])
+      expect([wrapper.find(at('period-record-cancel-dialog')).exists(), wrapper.emitted('writing')]).toEqual([true, [[true]]])
       if (leaves) wrapper.unmount()
       const failure = new Error('Syntetická chyba')
       fail(failure)

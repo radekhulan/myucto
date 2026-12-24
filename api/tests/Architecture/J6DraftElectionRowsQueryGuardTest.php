@@ -30,7 +30,8 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
      * (J6DraftSourceStaleness::assertCurrent), nebo převezme ověření v lhůtě. Ověření šablony skupiny (J6GroupTemplateCheck)
      * pracuje jen s nalezenými řádky (ověřené řádky snímku, správné i nad zastaralým konceptem) a chybějící řádek ověří
      * zastaráním hned po čtení (409), než dávku odmítne. Stejně rozhodnutí uložená k období (J6PeriodRecordService: zadané
-     * řádky a výpis zaniklých; J6PeriodRecordsHttpTest::testStaleDraftDoesNotReportMovedRowAsVanished). Strážce hlídá jen místo a pořadí; podmínku lhůty a nové ověření
+     * řádky a výpis zaniklých; J6PeriodRecordsHttpTest::testStaleDraftDoesNotReportMovedRowAsVanished,
+     * testVanishedPagesCarryTheSourceCheck). Strážce hlídá jen místo a pořadí; podmínku lhůty a nové ověření
      * chybějícího řádku drží integrační testy v J6WorkspaceReadHttpTest (testReceiptOfferChecksSourcesOncePerLoadWhileTheCheckIsValid,
      * testReceiptOfferRechecksSourcesBeforeRowNotFound) a J6SourceGroupsHttpTest::testCheckStaysWithinTheChunkBudgetAndDetectsStaleSources.
      */
@@ -50,10 +51,14 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
         unset($files);
         self::assertSame(['new J6DraftElectionRows(' => ['J6ReceiptCandidates.php'], '->rowsByLine(' => ['J6DraftElectionRows.php', 'J6GroupTemplateCheck.php', 'J6PeriodRecordService.php', 'J6ReceiptCandidates.php']], $sites);
 
-        foreach ([[\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6GroupTemplateCheck::class, 'rows'],
-            [\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodRecordService::class, 'rows'],
-            [\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodRecordService::class, 'vanished']] as [$class, $method]) {
-            $this->assertRechecksMissingRows($class, $method);
+        $missing = 'if (count($found) !== count($lines)) $this->staleness->assertCurrent($draft);';
+        // Výpis zaniklých ověří podklady jednou za průchod: další stránky nesou ověření v lhůtě, neplatné se zahodí před podmínkou.
+        $listed = 'if ($check !== null && !$this->isChecked($context, $check)) $check = null; '
+            . 'if ($gone !== [] && $check === null) { $this->staleness->assertCurrent($draft);';
+        foreach ([[\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6GroupTemplateCheck::class, 'rows', $missing],
+            [\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodRecordService::class, 'rows', $missing],
+            [\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodRecordService::class, 'vanished', $listed]] as [$class, $method, $check]) {
+            $this->assertRechecksMissingRows($class, $method, $check);
         }
 
         $read = new \ReflectionMethod(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates::class, 'read');
@@ -71,17 +76,18 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
     }
 
     /** Metoda čte řádky podle rozsahu jednou a chybějící řádek hned ověří proti dnešnímu deníku. */
-    private function assertRechecksMissingRows(string $class, string $method): void
+    private function assertRechecksMissingRows(string $class, string $method, string $check): void
     {
         $reflection = new \ReflectionMethod($class, $method);
         $lines = file((string) $reflection->getFileName());
         $code = self::code("<?php\n" . implode('', array_slice($lines, $reflection->getStartLine() - 1, $reflection->getEndLine() - $reflection->getStartLine() + 1)));
         $found = strpos($code, '$found = $this->scan->rowsByLine(');
-        $recheck = strpos($code, 'if (count($found) !== count($lines)) $this->staleness->assertCurrent($draft);');
+        $recheck = strpos($code, $check);
         self::assertNotFalse($found, $class . '::' . $method);
         self::assertNotFalse($recheck, $class . '::' . $method . ' ověří zastarání, když řádek ve snímku chybí.');
         self::assertLessThan($recheck, $found);
         self::assertSame(1, substr_count($code, '->rowsByLine('));
+        self::assertStringNotContainsString('return', substr($code, $found, $recheck - $found), $class . '::' . $method . ' nevrátí řádky dřív, než ověří zastarání.');
     }
 
     /** Kód souboru bez komentářů, bílé znaky mezi tokeny jako jedna mezera. */
