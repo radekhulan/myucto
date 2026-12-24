@@ -217,6 +217,20 @@ describe('J6 workspace progress', () => {
       groups: { state: 'complete', rows: 12, decided: 5, missingKinds: 1 }, assessment: { status: null } })
   })
 
+  it('counts a line decided from the saved records, not one the draft had decided before', async () => {
+    for (const [decided, count] of [[false, 6], [true, 5]] as const) {
+      api.sourceGroups.mockResolvedValue(summary)
+      const w = render()
+      await flushPromises()
+      w.getComponent({ name: 'J6PeriodRecordsPanel' }).vm.$emit('assess', { source_id: 'line:1', payload: { title: 'business', evidence: 'Syntetická faktura' }, decided })
+      await flushPromises()
+      w.getComponent({ name: 'J6DecisionEditor' }).vm.$emit('saved', { draft: { ...draft, revision_no: 4 }, capabilities, legal_profile: legal, decision_schema: {} })
+      await flushPromises()
+      expect(last(w).groups).toMatchObject({ decided: count })
+      w.unmount()
+    }
+  })
+
   it('does not count over a draft whose sources have changed', async () => {
     api.currentDraft.mockResolvedValue({ draft, capabilities: { ...capabilities, can_edit: false, reason_code: 'nonprofit_tax_draft_source_not_captured' }, legal_profile: legal, decision_schema: {} })
     const w = render()
@@ -538,7 +552,7 @@ describe('J6 workspace progress', () => {
     expect(w.find('[role=alert]').exists()).toBe(false)
   })
 
-  it('opens the editor prefilled with the saved decision and counts the line as newly decided', async () => {
+  it('opens the editor prefilled with the saved decision, a line decided in the draft stays decided', async () => {
     const w = render()
     await groupsMode(w)
     const payload = { title: 'business', evidence: 'Syntetická faktura' }

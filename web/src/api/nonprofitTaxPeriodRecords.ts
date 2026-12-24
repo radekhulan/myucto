@@ -30,6 +30,8 @@ export interface PeriodRecordItem {
   error: { code: string; field: string | null; message: string } | null
   /** Odmítnuté rozhodnutí, které je u období uložené ve stejné podobě. */
   same?: boolean
+  /** Uložené nejde použít a pravidly neprojde ani ponechané ruční rozhodnutí. */
+  own_refused?: boolean
 }
 export interface PeriodRecordActivityItem { activity_kind_id: string; class: string; saved: PeriodRecordSaved<J6TaxActivity> | null; removed_cohorts?: string[] }
 /** Výsledek jednoho kroku; `next` = pokračování, null = hotovo. */

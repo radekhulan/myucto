@@ -48075,7 +48075,7 @@
     "restore": {
       "open": "Restore draft",
       "title": "Draft restore",
-      "help": "Restoring captures the current sources and position and keeps the decisions, activities and funding of the draft that still apply. Nothing is lost: whatever cannot be carried over is shown as a proposal you can apply or discard. Changed and vanished rows with a valid decision saved for the period have no proposal; the decision stays saved for the period.",
+      "help": "Restoring captures the current sources and position and keeps the decisions, activities and funding of the draft that still apply. Nothing is lost: whatever cannot be carried over is shown as a proposal you can apply or discard. With the position unchanged, changed and vanished rows whose draft decision matches the valid one saved for the period have no proposal; the decision stays saved for the period.",
       "preview": "Show restore preview",
       "apply": "Carry over and restore",
       "refresh": "Recalculate preview",

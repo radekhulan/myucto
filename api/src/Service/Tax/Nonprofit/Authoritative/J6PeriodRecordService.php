@@ -84,7 +84,7 @@ final readonly class J6PeriodRecordService
      * použití převzatá rozhodnutí konceptu proti činnosti, která v něm po použití bude. Počítá se jednou za průchod a za celé období
      * i celý koncept, tedy včetně řádků, které průchod sám zpracuje. `pending` = doložení se teprve změní, a to jen když ho průchod
      * zapíše: první krok to neví, platí proto až s činností v `activities` některého kroku. Ruční rozhodnutí konceptu ohlásí jen u řádků průchodu
-     * (`manual_refused`), ostatní náhled výpočtu.
+     * (`manual_refused`, při nahrazení `own_refused`), ostatní náhled výpočtu.
      *
      * @return list<array{activity_kind_id:string, decisions:int, pending:bool}>
      */
@@ -454,6 +454,7 @@ final readonly class J6PeriodRecordService
                 if ($error !== null) {
                     // Nahradit ho uživatel chtěl, uložené ale neprojde (typicky kvůli vlastnímu doložení činnosti): důvod patří k uloženému.
                     self::add($step, 'saved_refused', $id, $row, $mine, $theirs, $error);
+                    if ($broken !== null) $step['items'][array_key_last($step['items'])]['own_refused'] = true;
                     continue;
                 }
                 if (!$replace || !$fits) {

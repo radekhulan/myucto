@@ -274,14 +274,17 @@ final class J6PeriodRecordsHttpTest extends TestCase
         $line = $this->line('602', '100.00');
         $draft = $this->alenaDraft([$line => $this->business()]);
         $this->walk('save', $draft);
-        $states = fn (): array => array_map(static fn (array $row): ?string => $row['detail']['period_record'] ?? null,
-            $this->container->get(NonprofitTaxDraftRepository::class)->proposalPage($this->supplier, $draft['id']));
+        $states = fn (int $id): array => array_map(static fn (array $row): ?string => $row['detail']['period_record'] ?? null,
+            $this->container->get(NonprofitTaxDraftRepository::class)->proposalPage($this->supplier, $id));
         // Koncept bez neměnného snímku k porovnání: návrh vznikne i z platné uložené verze.
         $this->pdo->prepare('UPDATE nonprofit_tax_drafts SET source_manifest_id=NULL WHERE id=?')->execute([$draft['id']]);
         $draft = $this->restore($draft);
-        self::assertSame(['current'], $states());
+        self::assertSame(['current'], $states($draft['id']));
         $this->cancelLine($line);
-        self::assertSame(['superseded'], $states());
+        self::assertSame(['superseded'], $states($draft['id']));
+        // Id záznamu, který firmě nepatří nebo patří jinému řádku (klon databáze): stav se neuvede.
+        $this->pdo->prepare("UPDATE nonprofit_tax_draft_carry_proposals SET record_key='line:999999999' WHERE draft_id=?")->execute([$draft['id']]);
+        self::assertSame([null], $states($draft['id']));
 
         $second = $this->line('602', '200.00');
         $this->actor = $this->borek;
@@ -291,7 +294,7 @@ final class J6PeriodRecordsHttpTest extends TestCase
         $body = ['expected_revision' => $draft['revision_no'], 'profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']];
         [, $preview] = $this->http('POST', $this->path($draft) . '/restore-preview', $body);
         self::assertSame([200, 0], [$this->http('POST', $this->path($draft) . '/restore', $body + ['plan_hash' => $preview['plan_hash']])[0], $preview['counts']['period_kept']]);
-        self::assertSame([null], $states());
+        self::assertSame([null], $states($draft['id']));
     }
 
     /** T6: obnova bez návrhu přenosu jen u platné verze; starší verze návrh dostane, změna postavení původ smaže. */
@@ -400,11 +403,36 @@ final class J6PeriodRecordsHttpTest extends TestCase
             [$kept['counts'], $kept['items'][0]['error']['field'], $kept['activities'][0]['class'], $kept['revision']]);
         self::assertSame('Ruční', $this->payload($own['id'], $line)['evidence']);
 
+        self::assertArrayNotHasKey('own_refused', $kept['items'][0]);
+
         $own = $this->patch($own, 'activities', [['activity_kind_id' => (string) $this->kind,
             'payload' => ['evidence' => 'Vlastní syntetický popis', 'cohorts' => ['member' => 'Vlastní syntetický ceník']]]]);
         self::assertSame(['replace' => 1], $this->walk('apply', $own, replace: true)['counts']);
         self::assertSame('member', $this->payload($own['id'], $line)['cohort']);
         self::assertSame([null], array_values($this->origins($own['id'], 'activity')), 'Doložení činnosti zůstalo vlastní.');
+    }
+
+    /** Neprojde-li s vlastní činností ani uložené, ani ruční rozhodnutí, položka řekne obojí. */
+    public function testReplacingReportsThatTheManualDecisionFailsToo(): void
+    {
+        $line = $this->line('602', '100.00');
+        $this->walk('save', $this->alenaDraft([$line => $this->business()]));
+        $this->actor = $this->borek;
+        $own = $this->patch($this->open(), 'activities', [$this->activity($this->kind, ['member' => 'Syntetický ceník'])]);
+        $own = $this->patch($own, 'decisions', [['source_id' => 'line:' . $line, 'payload' => $this->business('Ruční')]]);
+        $kept = $this->walk('apply', $own, replace: true);
+        self::assertSame([['saved_refused' => 1], true], [$kept['counts'], $kept['items'][0]['own_refused'] ?? false]);
+    }
+
+    /** Zaniklý řádek i jeho činnost s platnou verzí u období: náhled obnovy je počítá mezi ponechané, ne mezi převzaté. */
+    public function testRestoreCountsTheVanishedActivityKeptForThePeriod(): void
+    {
+        $line = $this->line('602', '100.00');
+        $draft = $this->alenaDraft([$line => $this->business()]);
+        $this->walk('save', $draft);
+        $this->deleteEntryOf($line);
+        [, $preview] = $this->http('POST', $this->path($draft) . '/restore-preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame([1, 1, 0, 2], [$preview['counts']['vanished'], $preview['counts']['activity_vanished'], $preview['counts']['proposals'], $preview['counts']['period_kept']]);
     }
 
     /** Součty náhledu platí i pro zápis přes víc chunků, když se přepisuje činnost. */
@@ -430,8 +458,12 @@ final class J6PeriodRecordsHttpTest extends TestCase
             $after = $step['next'];
         } while ($after !== null);
         $written = $this->walk('save', $draft, replace: true)['counts'];
-        self::assertSame([510, 510], [array_sum($planned), array_sum($written)]);
-        self::assertSame($planned['same'], $written['same']);
+        // Druhý chunk zápisu už vidí činnost přepsanou, proto mu řádky vyjdou jako prostě nové; počet uložených je stejný.
+        $stored = static fn (array $counts): int => ($counts['new'] ?? 0) + ($counts['new_with_activity'] ?? 0) + ($counts['overwrite'] ?? 0);
+        self::assertSame([['new_with_activity' => 505, 'same' => 5], 505, 5], [$this->sorted($planned), $stored($written), $written['same']]);
+        $count = $this->pdo->prepare("SELECT COUNT(*) FROM nonprofit_tax_period_records WHERE supplier_id=? AND record_kind='decision'");
+        $count->execute([$this->supplier]);
+        self::assertSame(510, (int) $count->fetchColumn());
     }
 
     /** T11: přerušené uložení i použití pokračuje; hotové kroky přeskočí. Dva chunky podkladu. */

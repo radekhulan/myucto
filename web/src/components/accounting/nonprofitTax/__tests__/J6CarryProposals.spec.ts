@@ -15,4 +15,9 @@ it('warns only at proposals whose saved record the period has replaced or cancel
   await flushPromises()
   expect(wrapper.text()).toContain('nonprofitTaxJ6.titleField')
   expect(wrapper.findAll('[data-test="carry-proposal-superseded"]')).toHaveLength(1)
+  // Zrušení uložené verze revizi konceptu nemění, plocha si nové načtení vyžádá.
+  mocks.proposals.mockResolvedValue({ rows: [proposal('line:1', 'superseded'), proposal('line:2', 'superseded')], after: null })
+  ;(wrapper.vm as unknown as { reload: () => void }).reload()
+  await flushPromises()
+  expect(wrapper.findAll('[data-test="carry-proposal-superseded"]')).toHaveLength(2)
 })

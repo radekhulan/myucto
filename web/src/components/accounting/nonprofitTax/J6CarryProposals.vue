@@ -110,6 +110,8 @@ async function confirmResolve() {
     pending.value = null
   }
 }
+/** Stav verzí uložených k období se změnil, koncept ne. */
+defineExpose({ reload: () => load() })
 </script>
 
 <template>

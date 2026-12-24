@@ -40,6 +40,8 @@ const emit = defineEmits<{
   failed: [error: unknown]
   /** Začíná nová akce: hláška předchozí už neplatí. */
   started: []
+  /** Zrušena uložená rozhodnutí období. */
+  cancelled: []
   busy: [value: boolean]
   /** Běží zápis: plocha zatím nenačte přehled. */
   writing: [value: boolean]
@@ -119,6 +121,11 @@ async function toggleReplace() {
   await open('apply', plan.value.scope, replace.value, group.value)
   await nextTick()
   replaceBox.value?.focus()
+}
+/** Zrušení ze seznamu: náhled už neodpovídá období a stav uložených verzí ukazují i návrhy přenosu na ploše. */
+function cancelled() {
+  outdated.value = true
+  emit('cancelled')
 }
 function refresh() {
   if (plan.value) void open(plan.value.mode, plan.value.scope, replace.value, group.value)
@@ -209,6 +216,7 @@ defineExpose({ open })
           <li v-for="item in shown.items" :key="item.source_id" data-test="period-records-item" class="rounded border border-neutral-200 p-2">
             <p class="font-medium">{{ periodRowLabel(t, locale, item.row, item.source_id) }}</p>
             <p class="text-xs text-neutral-600">{{ t(`nonprofitTaxPeriodRecords.${shown.mode}.reasons.${item.class}`) }}</p>
+            <p v-if="item.own_refused" data-test="period-records-own-refused" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.apply.reasons.manual_refused') }}</p>
             <p v-if="item.error" class="text-xs text-warning-700">{{ item.error.message }}</p>
             <p v-if="item.title" class="text-xs">{{ t('nonprofitTaxPeriodRecords.draftDecision', { title: titleLabel(t, te, item.title) }) }}</p>
             <template v-if="item.saved">
@@ -250,6 +258,6 @@ defineExpose({ open })
 
     <J6PeriodRecordList v-if="listOpen" :key="props.supplierId + ':' + props.periodId + ':' + (props.draft?.id ?? 0)" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="props.draft?.id ?? null"
       :kinds="kinds" :editable="props.canManage && !props.locked && !props.busy && !running" :reload-token="listToken"
-      :leave-report="props.leaveReport" @started="emit('started')" @changed="outdated = true" @writing="value => { cancelling = value }" @failed="value => emit('failed', value)" />
+      :leave-report="props.leaveReport" @started="emit('started')" @changed="cancelled" @writing="value => { cancelling = value }" @failed="value => emit('failed', value)" />
   </section>
 </template>

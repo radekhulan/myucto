@@ -50949,7 +50949,7 @@
     "restore": {
       "open": "Obnovit koncept",
       "title": "Obnova konceptu",
-      "help": "Obnova zachytí aktuální podklady a postavení a převezme z konceptu rozhodnutí, činnosti a financování, která pro ně dál platí. Nic se neztratí: co převzít nejde, uvidíte jako návrh, který můžete použít, nebo zahodit. Změněné a zaniklé řádky s platným rozhodnutím uloženým k období návrh nemají, rozhodnutí zůstává u období.",
+      "help": "Obnova zachytí aktuální podklady a postavení a převezme z konceptu rozhodnutí, činnosti a financování, která pro ně dál platí. Nic se neztratí: co převzít nejde, uvidíte jako návrh, který můžete použít, nebo zahodit. Změněné a zaniklé řádky, jejichž rozhodnutí v konceptu odpovídá platnému uloženému k období, při stejném postavení návrh nemají; rozhodnutí zůstává u období.",
       "preview": "Zobrazit náhled obnovy",
       "apply": "Převzít a obnovit",
       "refresh": "Přepočítat náhled",

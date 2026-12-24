@@ -207,6 +207,16 @@ describe('J6PeriodRecordsPanel', () => {
     expect(wrapper.emitted('assess')).toEqual([[{ source_id: 'line:1', payload, decided: true }]])
   })
 
+  it('a saved decision that cannot replace the manual one offers no revert and says when the manual fails too', async () => {
+    const item = (id: number, over = {}) => ({ source_id: 'line:' + id, class: 'saved_refused', row, title: 'business', saved: null, error: { code: 'x', field: 'cohort', message: 'Syntetický důvod' }, ...over })
+    mocks.plan.mockResolvedValue(step({ counts: { saved_refused: 2 }, items: [item(1), item(2, { own_refused: true })] }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll(at('period-records-item')).map(node => node.find(at('period-records-own-refused')).exists())).toEqual([false, true])
+    expect(wrapper.find(at('period-records-item-revert')).exists()).toBe(false)
+  })
+
   it('warns that changed activity evidence reaches beyond the chosen group', async () => {
     mocks.plan.mockResolvedValue(step({ activities: [{ activity_kind_id: '5', class: 'update', saved: null }] }))
     const wrapper = panel()
@@ -232,6 +242,7 @@ describe('J6PeriodRecordsPanel', () => {
     await wrapper.find(at('dialog-ok')).trigger('click')
     await flushPromises()
     expect([wrapper.find(at('period-records-run')).exists(), wrapper.find(at('period-records-refresh')).exists()]).toEqual([false, true])
+    expect(wrapper.emitted('cancelled')).toHaveLength(1)
   })
 
   it('without a draft and in a closed period only the list stays', async () => {
