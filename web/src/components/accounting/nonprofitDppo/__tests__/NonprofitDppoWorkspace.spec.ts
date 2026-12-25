@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { h, KeepAlive, ref } from 'vue'
+import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import Workspace from '../NonprofitDppoWorkspace.vue'
 const api = vi.hoisted(() => ({ periods: vi.fn(), profile: vi.fn(), savings: vi.fn(), native: vi.fn(), confirmProfile: vi.fn(), previewUse: vi.fn(), confirmUse: vi.fn(), previewReverse: vi.fn(), confirmReverse: vi.fn(), readiness: vi.fn(), acceptance: vi.fn(), changeAcceptance: vi.fn() }))
 vi.mock('@/api/nonprofitDppo', () => ({ nonprofitDppoApi: api }))
@@ -17,8 +18,8 @@ const ActionBar = { props: ['actions'], template: '<div><template v-for="a in ac
 const RouterLink = { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' }
 function render(canManage = true) { return mount(Workspace, { props: { supplier: 1, canManage }, global: { stubs: { ActionBar, DateInput: true, RouterLink } } }) }
 async function field(w: ReturnType<typeof render>, name: string, value: string | boolean) { await w.get(`[data-field="${name}"]`).setValue(value) }
-async function profileForm(w: ReturnType<typeof render>) { for (const [name, value] of [['entity', 'association'], ['kind', 'narrow_vpp'], ['legal-basis', 'Synthetic evidenced founding instrument'], ['profile-evidence', 'Synthetic main activity evidence'], ['profile-reason', 'Synthetic period review']] as const) await field(w, name, value); await field(w, 'main-activity', true) }
-async function useForm(w: ReturnType<typeof render>) { await field(w, 'source', '9'); await field(w, 'cost', '31'); await field(w, 'purpose', 'nonbusiness'); await field(w, 'amount', '123,45'); await field(w, 'use-evidence', 'Synthetic documented nonbusiness cost purpose') }
+async function profileForm(w: ReturnType<typeof render>) { for (const [name, value] of [['entity', 'association'], ['kind', 'narrow_vpp'], ['legal-basis-choice', 'other'], ['legal-basis', 'Synthetic evidenced founding instrument'], ['profile-evidence', 'Synthetic main activity evidence'], ['profile-reason', 'Synthetic period review']] as const) await field(w, name, value); await field(w, 'main-activity', true) }
+async function useForm(w: ReturnType<typeof render>) { await field(w, 'source', '9'); w.getComponent(SearchableSelect).vm.$emit('update:modelValue', 31); await flushPromises(); await field(w, 'purpose', 'nonbusiness'); await field(w, 'amount', '123,45'); await field(w, 'use-evidence', 'Synthetic documented nonbusiness cost purpose') }
 // Běží období 2026; hospodářský rok 2025/2026 z testů odkazu ještě neskončil.
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T12:00:00Z') }); vi.resetAllMocks(); api.periods.mockResolvedValue([period]); api.profile.mockResolvedValue(legal()); api.savings.mockResolvedValue(saving()); api.previewUse.mockResolvedValue(plan); api.previewReverse.mockResolvedValue({ ...plan, operation: 'reverse_use', amount_cents: '10000' }); api.confirmProfile.mockResolvedValue({ id: 23 }); api.confirmUse.mockResolvedValue({ id: 24 }); api.confirmReverse.mockResolvedValue({ id: 25 }); api.acceptance.mockResolvedValue(acceptanceState()) })
 afterEach(() => { vi.useRealTimers() })
@@ -119,8 +120,8 @@ describe('Nonprofit DPPO workspace', () => {
   const w = render(); await flushPromises()
   expect(w.find('[data-test=readiness-steps]').exists()).toBe(false)
   await w.get('[data-action=check-readiness]').trigger('click'); await flushPromises()
-  const items = w.findAll('[data-test=readiness-steps] li')
-  expect(items.map(i => [i.attributes('data-step'), i.attributes('data-status')])).toEqual([['sources', 'failed'], ['legal_profile', 'failed'], ['profile_match', 'not_evaluated'], ['return_data', 'not_evaluated']])
+  const items = w.findAll('[data-test=readiness-steps] [data-check]')
+  expect(items.map(i => [i.attributes('data-check'), i.attributes('data-severity')])).toEqual([['sources', 'error'], ['legal_profile', 'error'], ['profile_match', 'pending'], ['return_data', 'pending'], ['synthetic_other', 'error']])
   expect(items[0]!.text()).toContain('Synthetic missing assessment')
   expect(JSON.parse(items[0]!.get('[data-test=readiness-link]').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '7' }, query: { findings: '1' } })
   expect(items[1]!.find('[data-test=readiness-link]').exists()).toBe(false)
@@ -134,7 +135,7 @@ describe('Nonprofit DPPO workspace', () => {
   api.readiness.mockResolvedValueOnce({ period, capabilities: { ...legal().capabilities, readiness_checked: true, readiness_steps: steps, preparation_findings: [] } })
   const w = render(); await flushPromises()
   await w.get('[data-action=check-readiness]').trigger('click'); await flushPromises()
-  expect(w.get('[data-test=readiness-steps] li[data-step=profile_match] [data-test=readiness-profile-revisions]').text())
+  expect(w.get('[data-test=readiness-steps] [data-check=profile_match] [data-test=readiness-profile-revisions]').text())
    .toContain('nonprofitDppo.readiness.profileRevisions')
   expect(w.findAll('[data-test=readiness-profile-revisions]')).toHaveLength(1)
   w.unmount()
@@ -310,7 +311,7 @@ describe('Nonprofit DPPO workspace', () => {
    .mockRejectedValueOnce({ response: { status: 500, data: { error: { message: 'Synthetic outage' } } } })
   const w = render(); await flushPromises()
   await w.get('[data-action=check-readiness]').trigger('click'); await flushPromises()
-  expect(w.findAll('[data-test=readiness-steps] li')).toHaveLength(4)
+  expect(w.findAll('[data-test=readiness-steps] [data-check]')).toHaveLength(4)
   await w.get('[data-action=check-readiness]').trigger('click'); await flushPromises()
   expect(w.find('[data-test=readiness-steps]').exists()).toBe(false)
   expect(w.text()).toContain('Synthetic outage')
@@ -321,10 +322,10 @@ describe('Nonprofit DPPO workspace', () => {
   api.readiness.mockResolvedValueOnce({ period, capabilities: { ...legal().capabilities, readiness_checked: true, readiness_steps: steps, preparation_findings: [{ code: 'statement_result_pending_approval_unresolved', message: 'Synthetic pending result' }] } })
   const w = render(); await flushPromises()
   await w.get('[data-action=check-readiness]').trigger('click'); await flushPromises()
-  const step = w.get('[data-test=readiness-steps] li[data-step=return_data]')
+  const step = w.get('[data-test=readiness-steps] [data-check=return_data]')
   expect(JSON.parse(step.get('[data-test=readiness-link]').attributes('data-to')!)).toEqual({ name: 'accounting-period-closing', params: { id: '7' }, query: { decision: '1' } })
   await w.setProps({ canManage: false })
-  expect(w.get('[data-test=readiness-steps] li[data-step=return_data]').find('[data-test=readiness-link]').exists()).toBe(false)
+  expect(w.get('[data-test=readiness-steps] [data-check=return_data]').find('[data-test=readiness-link]').exists()).toBe(false)
   expect(w.text()).toContain('Synthetic pending result')
   w.unmount()
  })
@@ -336,11 +337,11 @@ describe('Nonprofit DPPO workspace', () => {
    .mockResolvedValueOnce({ period, capabilities: { ...legal().capabilities, readiness_checked: true, readiness_steps: pending, preparation_findings: [{ code: 'nonprofit_legal_profile_framework_required', message: 'Synthetic framework reason' }] } })
   const w = render(); await flushPromises()
   await w.get('[data-action=check-readiness]').trigger('click'); await flushPromises()
-  const last = w.get('[data-test=readiness-steps] li[data-step=return_data]')
-  expect(last.attributes('data-status')).toBe('failed')
+  const last = w.get('[data-test=readiness-steps] [data-check=return_data]')
+  expect(last.attributes('data-severity')).toBe('error')
   expect(last.find('[data-test=readiness-link]').exists()).toBe(false)
   await w.get('[data-action=check-readiness]').trigger('click'); await flushPromises()
-  expect(w.find('[data-test=readiness-steps]').exists()).toBe(false)
+  expect(w.findAll('[data-test=readiness-steps] [data-check]').map(row => row.attributes('data-check'))).toEqual(['nonprofit_legal_profile_framework_required'])
   expect(w.text()).toContain('Synthetic framework reason')
   w.unmount()
  })

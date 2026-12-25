@@ -26080,7 +26080,8 @@
         "error": "Error",
         "warning": "Warning",
         "info": "Info",
-        "ok": "OK"
+        "ok": "OK",
+        "pending": "Not checked"
       },
       "steps": {
         "precheck": {
@@ -47661,7 +47662,10 @@
       "preview": "Preview",
       "assessment": "Tax assessment",
       "acceptance": "Calculation acceptance",
-      "return": "Corporate income tax return"
+      "return": "Corporate income tax return",
+      "readiness": "Calculation readiness",
+      "reduction": "Reduction under Section 20",
+      "savings": "Use of the tax saving"
     },
     "status": {
       "done": "done",
@@ -47669,7 +47673,8 @@
       "ready": "ready",
       "waiting": "waiting for an earlier step",
       "unknown": "not verified",
-      "unavailable": "unavailable"
+      "unavailable": "unavailable",
+      "optional": "optional"
     },
     "notes": {
       "partOfRevision": "part of revision {revision}",
@@ -47709,15 +47714,16 @@
       },
       "acceptance": {
         "afterReadiness": "check the readiness of the calculation first",
-        "readinessFailed": "the readiness check found problems",
-        "blockedElsewhere": "something else is holding up the return, see the return card for the reason",
+        "blockedElsewhere": "something else is holding up the return, see the return step for the reason",
         "stale": "the form or the rules have changed, accept again"
       },
       "return": {
         "ready": "to be finished and filed",
         "final": "the return is finished",
         "unsupported": "the calculation is available, filing is not yet"
-      }
+      },
+      "readinessFailed": "the check found issues",
+      "unsaved": "unsaved changes"
     },
     "who": {
       "close": "done by a user allowed to close periods",
@@ -47740,11 +47746,7 @@
       "convert": "Open history",
       "verify": "Check if up to date",
       "retry": "Try again",
-      "continueAssessment": "Continue the assessment",
       "acceptance": "Open acceptance",
-      "readiness": "Check calculation readiness",
-      "readinessIssues": "Show problems",
-      "filingState": "Show return status",
       "filing": "Open the return"
     }
   },
@@ -50893,7 +50895,6 @@
     "readinessPending": "The DPPO data is assembled only after you press Check calculation readiness.",
     "usedCost": "Used cost",
     "acceptance": {
-      "title": "DPPO 504 calculation acceptance",
       "help": "Finalization, XML export and filing of DPPO 504 become available only after the company administrator explicitly accepts the calculation. The acceptance applies to the listed version of the rules and the form.",
       "accepted": "The calculation is accepted",
       "stale": "The acceptance belongs to an older version of the rules or the form",
@@ -50908,13 +50909,12 @@
       "adminOnly": "The calculation must be accepted by the company administrator.",
       "notReady": "Only a checked calculation can be accepted.",
       "uselessNow": "Acceptance would not unlock anything now. Come back to it once the tax administration publishes the new structure.",
-      "loadFailed": "The acceptance status could not be loaded."
+      "loadFailed": "The acceptance status could not be loaded.",
+      "blockedElsewhere": "Accepting would not unlock anything now. Something else is holding up the return, see the return step for the reason."
     },
     "operations": {
       "title": "Available return operations",
       "form": "Current form {code}, version {version} dated {date}",
-      "supported": "Supported",
-      "blocked": "Unavailable",
       "form_period_title": "The return structure for this period has not been published yet",
       "form_period_hint": "Form {code} version {version} dated {date} is unavailable for this period. Calculation and posting remain available. Verify the period and form in EPO before filing.",
       "form_period_link": "Published {code} structure on the tax portal",
@@ -50930,7 +50930,6 @@
     "intro": "From the legal profile of the period through the calculation check to the tax return.",
     "period": "Accounting period",
     "choose": "Choose",
-    "profile": "Taxpayer legal profile",
     "profileHelp": "Select the legal entity type and tax status supported by evidence. Confirmation applies to the selected period.",
     "revision": "Confirmed revision {n}",
     "entity": "Legal form or taxpayer type",
@@ -50942,15 +50941,14 @@
     "reviewProfile": "Review legal profile",
     "openFiling": "Open return and filing",
     "notReady": "The return can be opened from here once the calculation readiness is checked. A finalized return is in Income tax.",
-    "notReadyPreliminary": "The calculation is only preliminary and the return cannot be completed yet. The reasons and next steps are in the tax base reduction card.",
+    "notReadyPreliminary": "The calculation is only preliminary and the return cannot be completed yet. The reasons and next steps are in the Reduction under Section 20 step.",
     "openPreliminary": "Open the return",
-    "preliminaryBlocked": "The return cannot be completed for the reasons listed in the tax base reduction card.",
+    "preliminaryBlocked": "The return cannot be completed for the reasons listed in the Reduction under Section 20 step.",
     "filingObligation": "Return filing obligation",
     "required": "Filing is required",
     "notRequired": "Verified evidence does not require filing",
     "taxSaving": "Tax saving calculated by the return",
     "taxSavingPreliminary": "Tax saving in the preliminary calculation",
-    "savings": "Use of tax savings under section 20",
     "savingsHelp": "Assign an evidenced purpose to an eligible posted cost. The server verifies the cost selection and available amount.",
     "savingSource": "Source tax saving and remaining amount",
     "savingSourcesPeriod": "The sources to correct are in the period {from} to {to}.",
@@ -50980,7 +50978,6 @@
     "confirm": "Confirm decision",
     "retry": "Verify and retry the same confirmation",
     "refresh": "Refresh evidence",
-    "saved": "The decision was saved.",
     "stale": "The evidence has changed. Refresh it and review the new decision.",
     "error": "Could not load or save the evidence.",
     "uncertain": "The confirmation outcome is unknown. Retry the same request; its identifier and original evidence are preserved.",
@@ -51023,7 +51020,6 @@
       "development": "Development activity",
       "art": "Artistic activity"
     },
-    "reduction": "Tax base reduction under section 20",
     "reductionHelp": "Enter an evidenced reduction in the return draft. The server recalculates entitlement, statutory limits, tax and the actual saving.",
     "reductionNextPeriod": "The following accounting period has not been created yet. The saving must be used in the immediately following tax period, otherwise the unused part is added back to the tax base. If the activity ended in this period, do not claim the reduction.",
     "reductionAmount": "Requested reduction in whole CZK",
@@ -51032,18 +51028,12 @@
     "retryReduction": "Verify the draft save outcome",
     "reductionUncertain": "The save outcome is unknown. Verify the current draft. The same request can only be repeated against the original unchanged revision.",
     "readiness": {
-      "title": "Calculation readiness",
       "profileRevisions": "the assessment relies on profile revision {pinned}, the current revision is {current}",
       "steps": {
         "sources": "Sources and tax assessment",
         "legal_profile": "Legal profile",
         "profile_match": "Profile matches the assessment",
         "return_data": "Link to financial statements"
-      },
-      "status": {
-        "ok": "OK",
-        "failed": "needs fixing",
-        "not_evaluated": "not checked"
       },
       "links": {
         "sources": "Open the tax assessment",
@@ -51059,7 +51049,8 @@
       "approvedPeriod": "The period is approved, so the assessment can no longer be changed.",
       "openClosing": "Open closing",
       "assessmentNoRight": "A user with the right to close periods confirms the assessment.",
-      "finalReturnHint": "If the return is already finalized, changes to the source data will not affect it. You can find it under Income tax."
+      "finalReturnHint": "If the return is already finalized, changes to the source data will not affect it. You can find it under Income tax.",
+      "help": "Checks the sources, the profile and the statements the return is calculated from. It changes nothing."
     },
     "editProfile": "Change profile",
     "checkAgain": "Check again",
@@ -51068,12 +51059,7 @@
     "noPeriods": "The company has no accounting period yet. Create one first.",
     "noPeriodsNoRight": "The company has no accounting period yet. A user with the right to manage accounting periods can create one.",
     "periodRunning": "The period has not ended yet, so the calculation may change.",
-    "optional": "optional",
     "openCalculation": "Show tax calculation",
-    "profileState": {
-      "confirmed": "confirmed",
-      "missing": "not confirmed"
-    },
     "profileClosed": "The period is closed, so the legal profile can no longer be changed.",
     "profileNoRight": "The profile is not confirmed yet. A user with the right to close periods can confirm it.",
     "profileIncomplete": "Fill in the legal form, tax status, legal basis, supporting documents and reason.",
@@ -51094,7 +51080,7 @@
     "savingElsewhere": "The saving from the period {from} is used in the period {to}.",
     "savingSwitch": "Switch period",
     "reductionState": {
-      "profile": "Confirm the legal profile in card 1 first.",
+      "profile": "Confirm the legal profile first.",
       "profileClosed": "The period is closed and has no confirmed legal profile, so a reduction cannot be entered in it.",
       "check": "Check the calculation readiness first.",
       "fixFirst": "Resolve this first: {step}.",
@@ -51105,18 +51091,39 @@
       "beforeAcceptance": "If you want to claim a reduction, enter it before accepting the calculation."
     },
     "filing": {
-      "title": "Tax return",
-      "state": {
-        "ready": "ready",
-        "preliminary": "preliminary calculation",
-        "acceptance": "waiting for acceptance",
-        "waiting": "not available yet"
-      },
       "unusedSaving": "Unused savings of {amount} are added to the tax base. Once the return is finalized, they can no longer be used.",
       "unusedSavingFinal": "Unused savings of {amount} were added to the tax base. The return is finalized, so they can no longer be used.",
       "noRight": "A user with the right to read reports can open the return."
     },
-    "profileChanged": "Another user has changed the legal profile in the meantime. The new one has been loaded, check the calculation readiness again."
+    "profileChanged": "Another user has changed the legal profile in the meantime. The new one has been loaded, check the calculation readiness again.",
+    "done": {
+      "profile": "The legal profile is confirmed.",
+      "readiness": "The calculation is checked and ready.",
+      "reduction": "The reduction is saved to the draft return.",
+      "use": "The use of the saving is recorded. Check the calculation readiness again.",
+      "reverse": "The use of the saving is reversed. Check the calculation readiness again.",
+      "accept": "The calculation is accepted.",
+      "revoke": "The acceptance of the calculation is revoked."
+    },
+    "assessmentHelp": "The split of revenue and costs by tax regime. It is confirmed on a separate page.",
+    "assessmentState": {
+      "confirmed": "Confirmed, revision {revision}",
+      "withdrawn": "Withdrawn",
+      "missing": "Not confirmed",
+      "unknown": "The status could not be read"
+    },
+    "returnHelp": "The return is finalised and filed in Income tax. Here you can see what is available for it.",
+    "returnFinal": "The return is final.",
+    "toReduction": "Enter a reduction",
+    "mainActivity": "Main activity",
+    "mainActivityNonbusiness": "is not a business",
+    "mainActivityBusiness": "is a business",
+    "legalBasisOther": "Another provision",
+    "legalBasisOwn": "Another provision, own text",
+    "legalBasisContributions": "The status depends on whether the membership fees are exempt from tax (Section 17a(2)(c) of the Income Tax Act). Check it before choosing.",
+    "profileChoiceReset": "The earlier choice does not fit the new combination, so it was cleared. Check the tax status and the legal basis.",
+    "costNone": "No cost matches the search.",
+    "costClear": "Clear the cost"
   },
   "nonprofitTaxNative": {
     "svjProfile": "Unit owners association (SVJ)",

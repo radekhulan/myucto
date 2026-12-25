@@ -4,15 +4,16 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
+import SearchableSelect from '@/components/ui/SearchableSelect.vue'
+import StepPanel from '@/components/ui/StepPanel.vue'
 import { formInput as input, formLabel, formTextarea as textarea } from '@/components/ui/formStyles'
 import { formatDate } from '@/composables/useFormat'
 import type { AccountingPeriod } from '@/api/accounting'
 import type { SavingCost, SavingEvent, SavingPlan, SavingSource } from '@/api/nonprofitDppoTypes'
-import NonprofitDppoCard from './NonprofitDppoCard.vue'
 import NonprofitDppoReview from './NonprofitDppoReview.vue'
 import type { SavingsForm } from './nonprofitDppoForms'
 import { dayAfter } from './nonprofitDppoPeriod'
-const props = defineProps<{ /** Zdroje použitelné ve vybraném období a zdroje bez navazujícího období. */ sources: SavingSource[]; /** Zdroje, jejichž úspora se používá v jiném existujícím období. */ elsewhere: SavingSource[]; periods: AccountingPeriod[]; source?: SavingSource; cost?: SavingCost; reversible: SavingEvent[]; plan: SavingPlan | null; reviewOpen: boolean; writable: boolean; canManage: boolean; confirmPrimary: boolean; /** Zobrazené úspory čekají na nové načtení, nejde s nimi nic dělat. */ stale: boolean; locked: boolean; busy: boolean; uncertain: boolean; failed: boolean; /** Akce, které chybí údaje. */ incomplete: 'use' | 'reverse' | null; error?: string }>()
+const props = defineProps<{ /** Zdroje použitelné ve vybraném období a zdroje bez navazujícího období. */ sources: SavingSource[]; /** Zdroje, jejichž úspora se používá v jiném existujícím období. */ elsewhere: SavingSource[]; periods: AccountingPeriod[]; source?: SavingSource; cost?: SavingCost; reversible: SavingEvent[]; plan: SavingPlan | null; reviewOpen: boolean; writable: boolean; canManage: boolean; confirmPrimary: boolean; /** Zobrazené úspory čekají na nové načtení, nejde s nimi nic dělat. */ stale: boolean; locked: boolean; busy: boolean; uncertain: boolean; failed: boolean; /** Akce, které chybí údaje. */ incomplete: 'use' | 'reverse' | null; error?: string; notice?: string }>()
 const form = defineModel<SavingsForm>('form', { required: true }), acknowledged = defineModel<boolean>('acknowledged', { required: true })
 const emit = defineEmits<{ review: [reverse: boolean]; confirm: []; period: [id: number]; retry: [] }>()
 const { t, locale } = useI18n()
@@ -25,6 +26,7 @@ function eventLabel(e: SavingEvent) {
  return [...parts.filter(Boolean), money(e.amount_cents)].join(' · ')
 }
 const sourceYear = computed(() => props.periods.find(p => p.id === props.source?.source.period_id)?.fiscal_year)
+const costs = computed(() => (props.source?.eligible_costs ?? []).map(c => ({ value: c.cost_line_id, label: [formatDate(c.date), c.account_code, c.description, c.document_ref].filter(Boolean).join(' · '), secondary: [money(c.available_cents), c.requires_nonbusiness_confirmation ? t('nonprofitDppo.economicActivity') : ''].filter(Boolean).join(' · '), keywords: c.date })))
 const usable = computed(() => Boolean(props.source?.eligibility.ready && !props.source.void))
 const used = computed(() => Boolean(props.source?.events.some(e => e.operation === 'use')))
 /** Co doplnit; formulář použití i zrušení může mezitím zmizet a s ním i výzva. */
@@ -40,10 +42,9 @@ const actions = computed<ActionItem[]>(() => [
 const retry = computed<ActionItem[]>(() => [{ key: 'retry-savings', label: t('nonprofitDppo.savingsRetry'), icon: 'cycle', variant: 'neutral', tier: 'secondary', disabled: props.locked, run: () => emit('retry') }])
 </script>
 <template>
- <NonprofitDppoCard step="savings" :title="t('nonprofitDppo.savings')" :error="error">
+ <StepPanel data-step="savings" :title="t('nonprofitTaxProgress.steps.savings')" :description="sources.length ? t('nonprofitDppo.savingsHelp') : undefined" :error="error" :notice="notice">
   <template v-if="failed"><p role="alert" class="text-sm text-danger-700" data-test="savings-failed">{{ t('nonprofitDppo.savingsFailed') }}</p><ActionBar :actions="retry" /></template>
   <template v-if="sources.length">
-   <p class="text-sm text-neutral-500">{{ t('nonprofitDppo.savingsHelp') }}</p>
    <p v-if="source && usable && source.next_period && Number(source.remaining_cents) > 0" class="text-sm text-warning-700" data-test="saving-use-now">{{ t('nonprofitDppo.savingUseNow', { from: range(source.source.basis.period), to: range(source.next_period) }) }}</p>
    <fieldset :disabled="locked || stale" class="min-w-0 space-y-4">
     <label :class="formLabel">{{ t('nonprofitDppo.savingSource') }}<select v-model.number="form.sourceId" data-field="source" :class="input"><option :value="0">{{ t('nonprofitDppo.choose') }}</option><option v-for="s in sources" :key="s.source.id" :value="s.source.id">{{ sourceLabel(s) }}</option></select></label>
@@ -61,7 +62,7 @@ const retry = computed<ActionItem[]>(() => [{ key: 'retry-savings', label: t('no
       </div>
      </div>
      <div v-if="usable" class="grid gap-4 md:grid-cols-2" data-test="saving-use-form">
-      <label :class="[formLabel, 'md:col-span-2']">{{ t('nonprofitDppo.cost') }}<select v-model.number="form.costId" data-field="cost" :class="input"><option :value="0">{{ t('nonprofitDppo.choose') }}</option><option v-for="c in source.eligible_costs" :key="c.cost_line_id" :value="c.cost_line_id">{{ c.date }} · {{ c.account_code }} · {{ c.description }} · {{ c.document_ref }} · {{ money(c.available_cents) }}{{ c.requires_nonbusiness_confirmation ? ` · ${t('nonprofitDppo.economicActivity')}` : '' }}</option></select></label>
+      <div :class="[formLabel, 'md:col-span-2']"><span>{{ t('nonprofitDppo.cost') }}</span><SearchableSelect :model-value="form.costId || null" :options="costs" data-field="cost" class="mt-1" :aria-label="t('nonprofitDppo.cost')" :placeholder="t('nonprofitDppo.choose')" :no-results-label="t('nonprofitDppo.costNone')" :clear-label="t('nonprofitDppo.costClear')" :disabled="locked || stale" wrap-options @update:model-value="value => { form.costId = value ?? 0 }" /></div>
       <label :class="formLabel">{{ t('nonprofitDppo.amount') }}<input v-model="form.amount" data-field="amount" inputmode="decimal" :class="input" /></label>
       <label :class="formLabel">{{ t('nonprofitDppo.purpose') }}<select v-model="form.purpose" data-field="purpose" :class="input"><option value="">{{ t('nonprofitDppo.choose') }}</option><option v-for="value in cost?.allowed_purposes || []" :key="value" :value="value">{{ t(`nonprofitDppo.purposes.${value}`) }}</option></select></label>
       <label :class="[formLabel, 'md:col-span-2']">{{ t('nonprofitDppo.evidence') }}<textarea v-model="form.evidence" data-field="use-evidence" :class="textarea" /></label>
@@ -89,5 +90,5 @@ const retry = computed<ActionItem[]>(() => [{ key: 'retry-savings', label: t('no
     <button type="button" :class="[btnOutline('neutral'), 'whitespace-nowrap']" :disabled="locked" data-test="saving-switch" @click="emit('period', following(s)!.id)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.calendar" /></svg>{{ t('nonprofitDppo.savingSwitch') }}</button>
    </li>
   </ul>
- </NonprofitDppoCard>
+ </StepPanel>
 </template>

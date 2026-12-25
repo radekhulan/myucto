@@ -18,4 +18,15 @@ describe('J6DecisionFields', () => {
     }
     expect(wrapper.get('[data-test="fact-domestic_bank_account"]').attributes('aria-describedby')).toBeUndefined()
   })
+  it('suggests provisions for the legal basis, never the codes that decide the return line, and keeps own text', async () => {
+    const i18n = createI18n({ legacy: false, locale: 'cs', messages: { cs } as never })
+    const values: Record<string, unknown> = { legal_basis: 'Synthetic own basis' }
+    const wrapper = mount(J6DecisionFields, { global: { plugins: [i18n] }, props: { values, legalBasis: { required: true, allowed: true, type: 'text' }, finalRegime: null, finalMethod: null, editable: true,
+      problem: () => '', options: () => [], facts: [] } as never })
+    const input = wrapper.get('[data-test="decision-legal-basis"]')
+    expect((input.element as HTMLInputElement).value).toBe('Synthetic own basis')
+    const offered = wrapper.get(`[id="${input.attributes('list')}"]`).findAll('option').map(option => option.attributes('value')!)
+    expect(offered).toContain('§ 25 odst. 1 písm. i) ZDP')
+    expect(offered.every(value => /^§ \d+[a-z]? .*ZDP$/.test(value))).toBe(true)
+  })
 })

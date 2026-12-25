@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useSupplierStore } from '@/stores/supplier'
 import { useAuthStore } from '@/stores/auth'
@@ -9,18 +10,38 @@ import NonprofitDppoWorkspace from '@/components/accounting/nonprofitDppo/Nonpro
 import { SOURCES_INCOMPLETE_CODE } from '@/components/accounting/nonprofitDppo/nonprofitDppoNextStep'
 import type { NonprofitDppoStatus } from '@/components/accounting/nonprofitDppo/nonprofitDppoStatus'
 import NonprofitTaxProgress from '@/components/accounting/nonprofitTax/NonprofitTaxProgress.vue'
-import { nonprofitTaxSteps, type NonprofitTaxProgressState, type NonprofitTaxStepAction, type NonprofitTaxStepPlace } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
-const supplier = useSupplierStore(), auth = useAuthStore(), route = useRoute(), router = useRouter()
+import { currentStepIndex, NONPROFIT_DPPO_STEPS, nonprofitTaxSteps, type NonprofitDppoStepKey, type NonprofitTaxProgressState, type NonprofitTaxStepKey } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
+const supplier = useSupplierStore(), auth = useAuthStore(), route = useRoute(), router = useRouter(), { locale } = useI18n()
 // Odkaz z daňového posouzení J6 předvybere jeho období (?period=ID).
 const initialPeriod = computed(() => Number(route.query.period) || 0)
 // Odkaz z daně z příjmů bez známého období nese jen účetní rok (?year=); na období ho převede plocha po načtení seznamu.
 const initialYear = computed(() => reportYearFromQuery(route.query.year) ?? 0)
 const id = computed(() => Number(supplier.currentSupplierId))
 // Vybrané období se drží v adrese, aby další proklik na jiné (i dřív otevřené) období změnu poznal.
-function syncPeriod(period: number) {
-  const { year, ...query } = route.query
-  if (Number(query.period) !== period || year !== undefined) void router.replace({ query: { ...query, period: String(period) } })
+let changes: Record<string, string | undefined> = {}, syncing = false
+/** Období a krok se mění i spolu: dvě přepsání adresy po sobě by si první změnu zahodila, proto se sloučí a jdou popořadě. */
+async function syncQuery(change: Record<string, string | undefined>) {
+  Object.assign(changes, change)
+  if (syncing) return
+  syncing = true
+  await nextTick()
+  while (Object.keys(changes).length) {
+    const query = { ...route.query, ...changes }
+    changes = {}
+    for (const key of Object.keys(query)) if (query[key] === undefined) delete query[key]
+    if (Object.keys(query).length !== Object.keys(route.query).length || Object.keys(query).some(key => query[key] !== route.query[key])) await router.replace({ query })
+    await nextTick()
+  }
+  syncing = false
+  step.value = linkedStep()
 }
+const isStep = (key: unknown): key is NonprofitDppoStepKey => (NONPROFIT_DPPO_STEPS as readonly unknown[]).includes(key)
+const linkedStep = () => isStep(route.query.step) ? route.query.step : null
+/** Otevřený krok se drží v adrese jako období: odkaz ho otevře a návrat na stránku ho neztratí. Bez něj se ukazuje krok na řadě. */
+const step = ref(linkedStep())
+// Vlastní zápis do adresy dobíhá se zpožděním; mezitím platí krok, který uživatel vidí.
+watch(() => route.query.step, () => { if (!syncing) step.value = linkedStep() })
+function stepChanged(key: NonprofitDppoStepKey | null) { step.value = key; void syncQuery({ step: key ?? undefined }) }
 const canManage = computed(() => Boolean(auth.user && auth.csrfToken && auth.can('accounting.periods.close', 'write')))
 const canEditReturn = computed(() => Boolean(auth.user && auth.csrfToken && auth.can('reports', 'write')))
 const canWriteAccounting = computed(() => auth.can('accounting', 'write'))
@@ -36,14 +57,16 @@ function statusChanged(next: NonprofitDppoStatus) {
   if (next.profile && next.readiness.steps.some(step => step.step === 'legal_profile' && step.status === 'ok')) verifiedProfile.value = next.profile.id
 }
 
-function problemStep(step: ReadinessStep): 'profile' | 'dimensions' | 'assessment' {
+function problemStep(step: ReadinessStep): 'profile' | 'dimensions' | 'assessment' | 'readiness' {
   if (step.step === 'legal_profile') return 'profile'
+  // Údaje přiznání vlastní krok nemají, řeší se u připravenosti.
+  if (step.step === 'return_data') return 'readiness'
   return step.code === SOURCES_INCOMPLETE_CODE ? 'dimensions' : 'assessment'
 }
 const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null>(() => {
   const s = status.value
-  // Bez načteného profilu stránka nemá karty, na které by tlačítka vedla; chybu ukazuje sama.
-  if (!s?.period || s.loading || s.profileError || s.outdated) return null
+  // Bez načteného profilu stránka nemá panely, které by kroky otevřely; chybu ukazuje sama.
+  if (!s?.period || s.loading || s.profileError) return null
   // Období v jiném účetním rámci: postup pro neziskové organizace se ho netýká, důvod píše stránka.
   if (s.returnBlock?.code === 'nonprofit_legal_profile_framework_required') return null
   const legalStep = s.readiness.steps.find(step => step.step === 'legal_profile')
@@ -53,6 +76,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
   const failed = legalStep?.status === 'failed' ? legalStep : s.readiness.steps.find(step => step.status === 'failed')
   return {
     page: 'dppo',
+    outdated: s.outdated,
     canManage: canManage.value,
     canClassify: canWriteAccounting.value,
     canReadReports: canReadReports.value,
@@ -67,37 +91,32 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     preview: false,
     assessment: s.assessment ? { revision: s.assessment.revision_no, status: s.assessment.status, conversionRequired: false, sameSources: null } : null,
     acceptance: s.acceptance && !s.acceptanceError ? { accepted: s.acceptance.accepted, stale: s.acceptance.stale, canChange: s.acceptance.can_change } : null,
-    filing: { checked: s.readiness.checked, calculationReady: s.readiness.calculationReady, ready: s.filingReady, finalized: s.finalized, acceptanceHelps: s.acceptanceHelps,
-      // Údaje přiznání (return_data) nemají v boxu vlastní krok, důvod ukazuje karta připravenosti.
-      problem: failed && failed.step !== 'return_data' ? { step: problemStep(failed), text: failed.message ?? failed.code ?? '' } : null },
+    filing: { checked: s.readiness.checked, calculationReady: s.readiness.calculationReady, ready: s.filingReady, finalized: s.finalized, acceptanceHelps: s.acceptanceHelps, savings: s.savings,
+      reduction: s.reduction > 0 ? new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'CZK', maximumFractionDigits: 0 }).format(s.reduction) : '',
+      problem: failed ? { step: problemStep(failed), text: failed.message ?? failed.code ?? '' } : null },
   }
 })
-/** Připravené přiznání se dělá na své stránce, karta tady na něj jen odkazuje. */
-const returnLink = computed(() => status.value?.filingReady && status.value.period
-  ? { name: 'reports-income-tax', query: { type: 'po', year: String(status.value.period.fiscal_year), tab: 'nahled' } } : undefined)
-/** Hlavní akce plochy se řídí přímo krokem boxu, aby si neprotiřečily. */
+const steps = computed(() => boxState.value ? nonprofitTaxSteps({ ...boxState.value, verification: null }) : [])
+/** Hlavní akce plochy se řídí přímo krokem ze seznamu, aby si neprotiřečily. */
 const stepTodo = computed(() => {
-  const todo = boxState.value && nonprofitTaxSteps({ ...boxState.value, verification: null }).find(step => step.status === 'todo')
+  const todo = steps.value.find(item => item.status === 'todo')
   return todo?.key === 'profile' || todo?.key === 'assessment' ? todo.key : null
 })
-/** Klik na krok jen ukáže jeho kartu, nic nespustí. */
-function showCard(place: NonprofitTaxStepPlace) {
-  if (place === 'profile' || place === 'filing') workspace.value?.focusCard(place)
-}
-function goToCard(action: NonprofitTaxStepAction) {
-  if (action === 'profile') workspace.value?.focusCard('profile')
-  if (action === 'readiness' || action === 'readinessIssues') workspace.value?.focusCard('readiness')
-  // Karta před prvním ověřením vlastní tlačítko nemá, proto ověření spustí rovnou krok.
-  if (action === 'readiness') void workspace.value?.checkReadiness()
-  // Bez načtené akceptace vede krok na kartu, kde jde čtení zopakovat.
-  if (action === 'acceptance' && status.value?.acceptance && !status.value.acceptanceError) workspace.value?.openAcceptance()
-  else if (action === 'acceptance' || action === 'filing') workspace.value?.focusCard('filing')
-}
+let last: NonprofitDppoStepKey | null = null
+/** Krok na řadě; dokud plocha drží zastaralé údaje, zůstává poslední známý, aby rozepsaný formulář nezmizel. */
+const currentStep = computed(() => {
+  if (!status.value || status.value.loading) return 'loading'
+  if (!steps.value.length) return null
+  const key = steps.value[currentStepIndex(steps.value)]!.key
+  if (!status.value.outdated && isStep(key)) last = key
+  return last ?? 'profile'
+})
+function select(key: NonprofitTaxStepKey) { if (isStep(key)) workspace.value?.openStep(key) }
 </script>
 <template>
-  <NonprofitDppoWorkspace v-if="id" ref="workspace" :key="id" :supplier="id" :can-manage="canManage" :can-edit-return="canEditReturn" :can-write-accounting="canWriteAccounting" :can-read-reports="canReadReports" :can-create-period="canCreatePeriod" :initial-period="initialPeriod" :initial-year="initialYear" :step-todo="stepTodo" @period="syncPeriod" @status="statusChanged">
-    <template #progress>
-      <NonprofitTaxProgress v-if="boxState && status?.period" :key="status.period.id" :period-id="status.period.id" :state="boxState" :loading="status.locked" :return-link="returnLink" @go="goToCard" @open="showCard" />
+  <NonprofitDppoWorkspace v-if="id" ref="workspace" :key="id" :supplier="id" :can-manage="canManage" :can-edit-return="canEditReturn" :can-write-accounting="canWriteAccounting" :can-read-reports="canReadReports" :can-create-period="canCreatePeriod" :initial-period="initialPeriod" :initial-year="initialYear" :step-todo="stepTodo" :current-step="currentStep" :step="step" @step="stepChanged" @period="period => syncQuery({ period: String(period), year: undefined })" @status="statusChanged">
+    <template #progress="{ selected }">
+      <NonprofitTaxProgress v-if="boxState && status?.period" :key="status.period.id" :period-id="status.period.id" :state="boxState" :loading="status.locked" :selected="selected ?? undefined" :unsaved="status.unsaved" @select="select" />
     </template>
   </NonprofitDppoWorkspace>
 </template>

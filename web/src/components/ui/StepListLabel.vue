@@ -8,6 +8,7 @@ const ICON_CLASS: Record<StepListStatus, string> = {
   todo: 'bg-primary-600 text-white',
   ready: 'bg-primary-600 text-white',
   waiting: 'bg-neutral-100 text-neutral-500',
+  optional: 'bg-neutral-100 text-neutral-500',
   unknown: 'bg-warning-50 text-warning-700',
   unavailable: 'bg-neutral-100 text-neutral-400',
 }

@@ -132,10 +132,8 @@ describe('nonprofitTaxSteps', () => {
     expect(statuses({ ...s, verification: verified({ dimensions: ['X'] }) })).toMatchObject({ dimensions: 'unavailable', acceptance: 'unavailable' })
   })
 
-  it('offers the same action once and says on the assessment what the acceptance needs first', () => {
+  it('says on the assessment page what the acceptance needs first', () => {
     const open = state({ draft: 'none', assessment: confirmedRevision, acceptance: { accepted: false, stale: false, canChange: true } })
-    const dppo = nonprofitTaxSteps({ ...open, page: 'dppo', filing: { checked: false, calculationReady: false, ready: false, finalized: false, acceptanceHelps: true, problem: null } })
-    expect(dppo.filter(item => item.action === 'readiness').map(item => item.key)).toEqual(['acceptance'])
     expect(step(open, 'acceptance')).toMatchObject({ status: 'todo', action: 'acceptance', note: { code: 'acceptance.afterReadiness' } })
   })
 
@@ -179,66 +177,83 @@ describe('nonprofitTaxSteps', () => {
       .toMatchObject({ status: 'todo', action: null, who: 'admin', note: { code: 'acceptance.stale' } })
   })
 
-  it('collapses the assessment on the DPPO page until it is confirmed', () => {
-    const filing = { checked: false, calculationReady: false, ready: false, finalized: false, acceptanceHelps: true, problem: null }
+  it('has steps of its own on the DPPO page, with the draft steps collapsed into the assessment', () => {
+    const filing = { checked: false, calculationReady: false, ready: false, finalized: false, acceptanceHelps: true, reduction: '', savings: false, problem: null }
     const dppo = state({ page: 'dppo', findings: null, draft: null, groups: { state: 'none' }, filing })
-    expect(nonprofitTaxSteps(dppo).map(item => [item.key, item.status, item.action])).toEqual([['profile', 'done', null], ['assessment', 'todo', 'continueAssessment'],
-      ['acceptance', 'waiting', null], ['return', 'unknown', 'readiness']])
+    const shown = (s: NonprofitTaxProgressState) => nonprofitTaxSteps(s).map(item => [item.key, item.status])
+    expect(shown(dppo)).toEqual([['profile', 'done'], ['assessment', 'todo'], ['readiness', 'waiting'], ['reduction', 'optional'], ['acceptance', 'waiting'], ['return', 'unknown']])
     const confirmed = { ...dppo, assessment: { ...confirmedRevision, sameSources: null }, acceptance: { accepted: true, stale: false, canChange: false } }
-    expect(nonprofitTaxSteps(confirmed).map(item => item.status)).toEqual([...Array(8).fill('done'), 'unknown'])
-    // Aktuálnost na DPPO ověřuje připravenost, druhé tlačítko box nenabízí.
-    expect(step(confirmed, 'assessment').action).toBeNull()
-    // Připravené přiznání ještě není hotové, hotové je až dokončené; to už box znovu dokončovat nenabízí.
+    expect(shown(confirmed).map(item => item[1])).toEqual(['done', 'done', 'todo', 'optional', 'done', 'unknown'])
+    // Připravené přiznání ještě není hotové, hotové je až dokončené.
     const ready = { ...confirmed, filing: { ...filing, checked: true, calculationReady: true, ready: true } }
-    expect(step(ready, 'return')).toMatchObject({ status: 'ready', action: 'filing', note: { code: 'return.ready' } })
-    expect(currentStepIndex(nonprofitTaxSteps(ready))).toBe(8)
-    expect(step({ ...ready, canFinalizeReturn: false }, 'return')).toMatchObject({ status: 'ready', action: null, who: 'finalize' })
+    expect(step(ready, 'return')).toMatchObject({ status: 'ready', note: { code: 'return.ready' } })
+    expect(currentStepIndex(nonprofitTaxSteps(ready))).toBe(5)
+    expect(step({ ...ready, canFinalizeReturn: false }, 'return')).toMatchObject({ status: 'ready', who: 'finalize' })
     // Bez práva na výkazy se dokončení nepozná, s neakceptovaným výpočtem ale jisté je.
     const noReports = { ...ready, canReadReports: false, filing: { ...ready.filing, ready: false } }
-    expect(step(noReports, 'return')).toMatchObject({ status: 'unknown', action: null, who: 'reports' })
+    expect(step(noReports, 'return')).toMatchObject({ status: 'unknown', who: 'reports' })
     expect(step({ ...noReports, acceptance: { accepted: false, stale: false, canChange: false } }, 'return').status).toBe('waiting')
     // Odvolané posouzení vrátí postup zpátky, na řadě je vždy jen jeden krok.
     const withdrawn = nonprofitTaxSteps({ ...ready, assessment: { ...confirmedRevision, status: 'withdrawn' } })
     expect(withdrawn.filter(item => item.status === 'todo' || item.status === 'ready').map(item => item.key)).toEqual(['assessment'])
-    expect(withdrawn.at(-1)).toMatchObject({ status: 'waiting', action: null, note: null })
-    expect(step({ ...ready, filing: { ...ready.filing, finalized: true } }, 'return')).toMatchObject({ status: 'done', action: null, note: { code: 'return.final' } })
-    // Ověřit připravenost smí i role bez výkazů, stejně jako v liště.
-    expect(step({ ...confirmed, canReadReports: false, filing }, 'return')).toMatchObject({ action: 'readiness', who: null })
-    // Neúspěšné ověření zneplatní i kroky 2–6, které jinak dokládá revize.
-    const failed = (problem: 'dimensions' | 'assessment') => ({ ...confirmed, filing: { ...filing, checked: true, problem: { step: problem, text: 'Podklady se změnily.' } } })
-    expect(step(failed('assessment'), 'assessment')).toMatchObject({ status: 'todo', action: 'continueAssessment', note: { text: 'Podklady se změnily.' } })
-    expect(step(failed('dimensions'), 'dimensions')).toMatchObject({ status: 'todo', action: 'findings', note: { text: 'Podklady se změnily.' } })
-    for (const problem of ['dimensions', 'assessment'] as const) {
-      expect(nonprofitTaxSteps(failed(problem)).filter(item => item.status === 'done').map(item => item.key), problem).toEqual(['profile', 'acceptance'])
+    expect(withdrawn.at(-1)).toMatchObject({ status: 'waiting', note: null })
+    expect(step({ ...ready, filing: { ...ready.filing, finalized: true } }, 'return')).toMatchObject({ status: 'done', note: { code: 'return.final' } })
+    // Ověřit připravenost smí i role bez výkazů.
+    expect(step({ ...confirmed, canReadReports: false, filing }, 'readiness')).toMatchObject({ status: 'todo', who: null })
+    // Neúspěšné ověření vrátí na řadu krok, u kterého selhalo.
+    const failed = (problem: 'profile' | 'dimensions' | 'assessment' | 'readiness') => ({ ...confirmed, filing: { ...filing, checked: true, problem: { step: problem, text: 'Podklady se změnily.' } } })
+    for (const [problem, key] of [['profile', 'profile'], ['dimensions', 'assessment'], ['assessment', 'assessment'], ['readiness', 'readiness']] as const) {
+      const steps = nonprofitTaxSteps(failed(problem))
+      expect(steps.filter(item => item.status === 'todo').map(item => item.key), problem).toEqual([key])
+      expect(steps.find(item => item.key === key)!.note, problem).toEqual({ text: 'Podklady se změnily.' })
     }
-    // Akceptaci karta pustí až po ověření a jen s formulářem pro období.
+    // Ověření bez určeného kroku řekne aspoň, že neprošlo.
+    expect(step({ ...confirmed, filing: { ...filing, checked: true } }, 'readiness')).toMatchObject({ status: 'todo', note: { code: 'readinessFailed' } })
+    // Akceptace je na řadě až po ověření a jen s formulářem pro období.
     const open = { ...confirmed, acceptance: { accepted: false, stale: false, canChange: true } }
-    expect(step(open, 'acceptance')).toMatchObject({ status: 'todo', action: 'readiness', note: { code: 'acceptance.afterReadiness' } })
-    expect(step({ ...open, filing: { ...filing, checked: true, calculationReady: true } }, 'acceptance')).toMatchObject({ status: 'todo', action: 'acceptance' })
-    // Přiznání drží jiný důvod: k akceptaci box nevyzývá a vede na kartu s důvodem.
-    const blocked = nonprofitTaxSteps({ ...open, filing: { ...filing, checked: true, calculationReady: true, acceptanceHelps: false } })
-    expect(blocked.find(item => item.key === 'acceptance')).toMatchObject({ status: 'unavailable', action: null, note: { code: 'acceptance.blockedElsewhere' } })
-    expect(blocked.find(item => item.key === 'return')).toMatchObject({ status: 'todo', action: 'filing' })
-    expect(step({ ...open, canReadReports: false, filing: { ...filing, checked: true, calculationReady: true, acceptanceHelps: false } }, 'return')).toMatchObject({ status: 'todo', action: 'filing', who: null })
-    expect(step({ ...open, returnBlock: { message: null } }, 'acceptance').status).toBe('unavailable')
-    // Údaje přiznání chybí: ověřeno už je, důvod je u připravenosti.
-    const incomplete = { ...confirmed, filing: { ...filing, checked: true } }
-    expect(step(incomplete, 'return')).toMatchObject({ status: 'todo', action: 'readinessIssues', note: { code: 'acceptance.readinessFailed' } })
-    expect(step({ ...incomplete, acceptance: open.acceptance }, 'acceptance')).toMatchObject({ status: 'todo', action: 'readinessIssues', note: { code: 'acceptance.readinessFailed' } })
-    // Profil odmítnutý ověřením není hotový, ať je potvrzený nebo ne.
-    const rejected = { ...confirmed, filing: { ...filing, checked: true, problem: { step: 'profile' as const, text: 'Profil neplatí.' } } }
-    expect(step(rejected, 'profile')).toMatchObject({ status: 'todo', action: 'profile', note: { text: 'Profil neplatí.' } })
+    const calculated = { ...filing, checked: true, calculationReady: true }
+    expect(step(open, 'acceptance').status).toBe('waiting')
+    expect(step({ ...open, filing: calculated }, 'acceptance').status).toBe('todo')
+    // Přiznání drží jiný důvod: k akceptaci box nevyzývá a vede na krok s důvodem.
+    const blocked = nonprofitTaxSteps({ ...open, filing: { ...calculated, acceptanceHelps: false } })
+    expect(blocked.find(item => item.key === 'acceptance')).toMatchObject({ status: 'unavailable', note: { code: 'acceptance.blockedElsewhere' } })
+    expect(blocked.find(item => item.key === 'return')).toMatchObject({ status: 'todo' })
+    expect(step({ ...open, canReadReports: false, filing: { ...calculated, acceptanceHelps: false } }, 'return')).toMatchObject({ status: 'todo', who: null })
     // Období bez formuláře podání nikdy není „udělat teď“.
-    expect(step({ ...confirmed, returnBlock: { message: null } }, 'return')).toMatchObject({ status: 'unavailable', action: null, note: { code: 'return.unsupported' } })
+    expect(step({ ...open, returnBlock: { message: null } }, 'acceptance').status).toBe('unavailable')
+    expect(step({ ...confirmed, returnBlock: { message: null } }, 'return')).toMatchObject({ status: 'unavailable', note: { code: 'return.unsupported' } })
   })
 
-  it('opens only a step that has its place on one of the pages', () => {
+  it('never puts an optional step in the way and shows the entered reduction', () => {
+    const filing = { checked: true, calculationReady: true, ready: false, finalized: false, acceptanceHelps: true, reduction: '', savings: true, problem: null }
+    const s = state({ page: 'dppo', assessment: confirmedRevision, filing })
+    const steps = nonprofitTaxSteps(s)
+    expect(steps.map(item => item.key)).toEqual(['profile', 'assessment', 'readiness', 'reduction', 'savings', 'acceptance', 'return'])
+    expect(steps[currentStepIndex(steps)]!.key).toBe('acceptance')
+    expect(step({ ...s, filing: { ...filing, reduction: '200 000 Kč' } }, 'reduction')).toMatchObject({ status: 'done', note: { text: '200 000 Kč' } })
+  })
+
+  it('verifies nothing in a closed period the user could not repair, but still opens a finished one', () => {
+    const filing = { checked: false, calculationReady: false, ready: false, finalized: false, acceptanceHelps: true, reduction: '', savings: false, problem: null }
+    const closed = state({ page: 'dppo', locked: true, draft: null, assessment: confirmedRevision, filing })
+    expect(step(closed, 'readiness').status).toBe('todo')
+    expect(step({ ...closed, profile: 'missing' }, 'readiness')).toMatchObject({ status: 'unavailable', note: { code: 'locked' } })
+    expect(step({ ...closed, filing: { ...filing, checked: true, problem: { step: 'assessment', text: 'x' } } }, 'readiness').status).toBe('unavailable')
+  })
+
+  it('leaves every step of an outdated page unverified without a button', () => {
+    const steps = nonprofitTaxSteps(state({ outdated: true, assessment: confirmedRevision }))
+    expect(new Set(steps.map(item => item.status))).toEqual(new Set(['unknown']))
+    expect(steps.every(item => item.action === null && item.note === null)).toBe(true)
+  })
+
+  it('opens only a step that has its place on the assessment page', () => {
     const places = (extra: Partial<NonprofitTaxProgressState>) => nonprofitTaxSteps(state(extra)).map(item => nonprofitTaxStepPlace(item.key, state(extra)))
     // Bez konceptu nemají jeho kroky na stránce žádnou kartu a bez revize není co ukázat v historii.
-    expect(places({ draft: 'none' })).toEqual(['profile', 'sources', null, null, null, null, null, 'filing', 'filing'])
-    expect(places({ draft: null, assessment: confirmedRevision })).toEqual(['profile', 'sources', null, null, null, null, 'history', 'filing', 'filing'])
-    expect(places({})).toEqual(['profile', 'sources', 'draft', 'activities', 'decisions', 'preview', 'preview', 'filing', 'filing'])
-    expect(places({ page: 'dppo', draft: null, assessment: confirmedRevision })).toEqual(['profile', ...Array(6).fill('assessment'), 'filing', 'filing'])
+    expect(places({ draft: 'none' })).toEqual([null, 'sources', null, null, null, null, null, null, null])
+    expect(places({ draft: null, assessment: confirmedRevision })).toEqual([null, 'sources', null, null, null, null, 'history', null, null])
+    expect(places({})).toEqual([null, 'sources', 'draft', 'activities', 'decisions', 'preview', 'preview', null, null])
+    // Profil, akceptace a přiznání jsou na stránce DPPO, vede na ně odkaz.
   })
 
   it('has a translation for every code in both languages', () => {
@@ -248,7 +263,7 @@ describe('nonprofitTaxSteps', () => {
       ...(['loading', 'partial', 'failed'] as const).map(groups => state({ groups: { state: groups } })), state({ groups: { state: 'complete', rows: 2, decided: 1, missingKinds: 1 } }),
       state({ assessment: confirmedRevision }), state({ assessment: confirmedRevision, verification: verified() }), state({ assessment: { ...confirmedRevision, conversionRequired: true }, draft: 'none' }),
       ...[false, true].map(finalized => state({ page: 'dppo', assessment: confirmedRevision, acceptance: { accepted: true, stale: false, canChange: true },
-        filing: { checked: true, calculationReady: true, ready: true, finalized, acceptanceHelps: true, problem: null } }))]
+        filing: { checked: true, calculationReady: true, ready: true, finalized, acceptanceHelps: true, reduction: '', savings: true, problem: null } })), state({ page: 'dppo', assessment: confirmedRevision, filing: { checked: true, calculationReady: false, ready: false, finalized: false, acceptanceHelps: true, reduction: '', savings: false, problem: null } })]
     for (const item of states.flatMap(nonprofitTaxSteps)) {
       const paths = ['steps.' + item.key, 'status.' + item.status, ...(item.note && 'code' in item.note ? ['notes.' + item.note.code] : []),
         ...(item.action ? ['actions.' + item.action] : []), ...(item.who ? ['who.' + item.who] : [])]

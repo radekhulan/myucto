@@ -6,6 +6,7 @@ import { dimensionsApi, type DimensionType, type DimensionValue } from '@/api/di
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6ClassificationAxis, J6ClassificationMode, J6ClassificationPreview, J6ClassificationRequest, J6ClassificationResult } from '@/api/nonprofitTaxJ6Types'
 import ClientSearchSelect from '@/components/ui/ClientSearchSelect.vue'
+import DateInput from '@/components/ui/DateInput.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { journalEntryLink } from '@/utils/journalSourceLink'
 
@@ -106,7 +107,14 @@ async function createKind() {
     newKind.name = ''
   })
 }
+const filterBox = ref<HTMLElement | null>(null)
+/** Nesmyslné datum se do filtru nezapíše; bez zastavení by se tiše doplnilo celé období. */
+function validDates(): boolean {
+  const wrong = [...filterBox.value?.querySelectorAll('input') ?? []].find(input => !input.checkValidity())
+  return wrong ? wrong.reportValidity() : true
+}
 async function loadPreview() {
+  if (!validDates()) return
   result.value = null
   form.confirmed = false
   const body = request.value
@@ -116,7 +124,7 @@ async function loadPreview() {
   })
 }
 async function apply() {
-  if (!canApply.value || !preview.value) return
+  if (!canApply.value || !preview.value || !validDates()) return
   const body = { ...request.value, plan_hash: preview.value.plan_hash, reason: form.reason.trim(), confirm: true as const }
   applying.value = true
   emit('running', true)
@@ -160,7 +168,7 @@ onMounted(loadDimensions)
       </RouterLink>
     </div>
 
-    <fieldset class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <fieldset ref="filterBox" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <legend class="mb-1 text-sm font-medium">{{ t('nonprofitTaxJ6.bulk.filter') }}</legend>
       <label class="text-sm">
         <span class="text-neutral-600">{{ t('nonprofitTaxJ6.bulk.accounts') }}</span>
@@ -172,11 +180,11 @@ onMounted(loadDimensions)
       </label>
       <label class="text-sm">
         <span class="text-neutral-600">{{ t('nonprofitTaxJ6.bulk.dateFrom') }}</span>
-        <input v-model="form.dateFrom" type="date" class="mt-1 block w-full rounded-md border-neutral-300 text-sm">
+        <DateInput v-model="form.dateFrom" data-test="bulk-date-from" class="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
       </label>
       <label class="text-sm">
         <span class="text-neutral-600">{{ t('nonprofitTaxJ6.bulk.dateTo') }}</span>
-        <input v-model="form.dateTo" type="date" class="mt-1 block w-full rounded-md border-neutral-300 text-sm">
+        <DateInput v-model="form.dateTo" data-test="bulk-date-to" class="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
       </label>
       <div class="text-sm sm:col-span-2 lg:col-span-4">
         <span class="text-neutral-600">{{ t('nonprofitTaxJ6.bulk.sources') }}</span>

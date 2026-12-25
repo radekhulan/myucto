@@ -27,6 +27,9 @@ const props = defineProps<{
 const values = defineModel<J6FormValues>('values', { required: true })
 const { t, te } = useI18n()
 const hintId = useId()
+/** Častá ustanovení k našeptání, vlastní text zůstává možný. Kódy `zdp_*` sem nepatří: podle nich server určuje řádek přiznání. */
+const LEGAL_BASES = ['§ 18a odst. 1 písm. a) ZDP', '§ 18a odst. 1 písm. b) ZDP', '§ 18a odst. 1 písm. d) ZDP', '§ 18a odst. 2 písm. a) ZDP', '§ 18a odst. 2 písm. b) ZDP', '§ 18a odst. 2 písm. c) ZDP', '§ 18a odst. 2 písm. d) ZDP',
+  '§ 18a odst. 5 ZDP', '§ 19 odst. 1 písm. a) ZDP', '§ 19 odst. 1 písm. b) ZDP', '§ 19 odst. 1 písm. r) ZDP', '§ 19b odst. 2 písm. b) ZDP', '§ 23 odst. 4 písm. a) ZDP', '§ 24 odst. 1 ZDP', '§ 25 odst. 1 písm. i) ZDP']
 
 function fieldLabel(key: string): string {
   return factFieldLabel(t, te, key)
@@ -61,8 +64,9 @@ function valueLabel(field: J6DecisionFactField | { type: string }, key: string, 
   <slot />
 
   <label v-if="props.legalBasis" :class="formLabel"><span>{{ t('nonprofitTaxJ6.legalBasis') }}<RequiredMark v-if="props.legalBasis.required" /></span>
-    <input v-model="values.legal_basis" data-test="decision-legal-basis" maxlength="2000" :class="formInput" class="mt-1" :disabled="!props.editable"
+    <input v-model="values.legal_basis" data-test="decision-legal-basis" :list="hintId + 'bases'" maxlength="2000" :class="formInput" class="mt-1" :disabled="!props.editable"
       :placeholder="t('nonprofitTaxJ6.legalBasisPlaceholder')" :aria-invalid="props.problem('legal_basis') ? 'true' : undefined" />
+    <datalist :id="hintId + 'bases'"><option v-for="value in LEGAL_BASES" :key="value" :value="value" /></datalist>
     <FieldNote :error="props.problem('legal_basis')" />
   </label>
   <div v-if="props.finalRegime || props.finalMethod" class="grid gap-3 md:grid-cols-2">

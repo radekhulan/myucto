@@ -26080,7 +26080,8 @@
         "error": "Chyba",
         "warning": "Varování",
         "info": "Info",
-        "ok": "OK"
+        "ok": "OK",
+        "pending": "Neověřeno"
       },
       "steps": {
         "precheck": {
@@ -49801,7 +49802,6 @@
     "readinessPending": "Podklady DPPO se sestaví až po stisknutí tlačítka Ověřit připravenost výpočtu.",
     "usedCost": "Použitý náklad",
     "acceptance": {
-      "title": "Akceptace výpočtu DPPO 504",
       "help": "Finalizace, export XML a podání DPPO 504 jsou dostupné až po výslovné akceptaci výpočtu správcem firmy. Akceptace platí pro uvedenou verzi pravidel a formuláře.",
       "accepted": "Výpočet je akceptovaný",
       "stale": "Akceptace patří starší verzi pravidel nebo formuláře",
@@ -49816,13 +49816,12 @@
       "adminOnly": "Výpočet musí akceptovat správce firmy.",
       "notReady": "Akceptovat lze až ověřený výpočet.",
       "uselessNow": "Akceptace teď nic neodemkne. Vrátíte se k ní, až finanční správa zveřejní novou strukturu.",
-      "loadFailed": "Stav akceptace se nepodařilo načíst."
+      "loadFailed": "Stav akceptace se nepodařilo načíst.",
+      "blockedElsewhere": "Akceptace by teď nic neodemkla. Přiznání brání něco jiného, důvod je v kroku Přiznání DPPO."
     },
     "operations": {
       "title": "Dostupné operace přiznání",
       "form": "Aktuální formulář {code}, verze {version} ze dne {date}",
-      "supported": "Podporováno",
-      "blocked": "Nedostupné",
       "form_period_title": "Struktura přiznání pro toto období ještě není zveřejněná",
       "form_period_hint": "Pro vybrané období nelze použít formulář {code} ve verzi {version} ze dne {date}. Výpočet daně a zaúčtování zůstávají dostupné. Před podáním ověřte období a správný vzor v EPO.",
       "form_period_link": "Zveřejněná struktura {code} na daňovém portálu",
@@ -49838,7 +49837,6 @@
     "intro": "Postup od právního profilu období přes ověření výpočtu k přiznání.",
     "period": "Účetní období",
     "choose": "Vyberte",
-    "profile": "Právní profil poplatníka",
     "profileHelp": "Zvolte právní formu a daňové postavení podle doložených skutečností. Profil potvrzujete pro konkrétní období.",
     "revision": "Potvrzená revize {n}",
     "entity": "Právní forma nebo typ poplatníka",
@@ -49850,15 +49848,14 @@
     "reviewProfile": "Zkontrolovat právní profil",
     "openFiling": "Otevřít přiznání a podání",
     "notReady": "Přiznání odtud půjde otevřít po ověření připravenosti výpočtu. Už dokončené najdete v Dani z příjmů.",
-    "notReadyPreliminary": "Výpočet je jen předběžný a přiznání zatím nejde dokončit. Důvody a další postup jsou v kartě Snížení základu daně.",
+    "notReadyPreliminary": "Výpočet je jen předběžný a přiznání zatím nejde dokončit. Důvody a další postup jsou v kroku Snížení podle § 20.",
     "openPreliminary": "Otevřít přiznání",
-    "preliminaryBlocked": "Přiznání nejde dokončit z důvodů uvedených v kartě Snížení základu daně.",
+    "preliminaryBlocked": "Přiznání nejde dokončit z důvodů uvedených v kroku Snížení podle § 20.",
     "filingObligation": "Povinnost podat přiznání",
     "required": "Podání je povinné",
     "notRequired": "Podání není podle ověřených podkladů povinné",
     "taxSaving": "Daňová úspora podle přiznání",
     "taxSavingPreliminary": "Daňová úspora podle předběžného výpočtu",
-    "savings": "Použití daňové úspory podle § 20",
     "savingsHelp": "Přiřaďte doložený účel k již zaúčtovanému způsobilému nákladu. Nabídku nákladů i dostupnou částku ověřuje server.",
     "savingSource": "Zdrojová úspora a zbývající částka",
     "savingSourcesPeriod": "Podklady k opravě jsou v období {from} až {to}.",
@@ -49888,7 +49885,6 @@
     "confirm": "Potvrdit rozhodnutí",
     "retry": "Ověřit a zopakovat stejné potvrzení",
     "refresh": "Obnovit podklady",
-    "saved": "Rozhodnutí bylo uloženo.",
     "stale": "Podklady se změnily. Obnovte je a zkontrolujte nové rozhodnutí.",
     "error": "Podklady se nepodařilo načíst nebo uložit.",
     "uncertain": "Výsledek potvrzení není známý. Zopakujte stejný požadavek; jeho identifikátor i původní podklady zůstávají zachovány.",
@@ -49931,7 +49927,6 @@
       "development": "Vývojová činnost",
       "art": "Umělecká činnost"
     },
-    "reduction": "Snížení základu daně podle § 20",
     "reductionHelp": "Zadejte doložené snížení do návrhu přiznání. Nárok, zákonné meze, daň a skutečnou úsporu přepočítá server.",
     "reductionNextPeriod": "Navazující účetní období zatím není založené. Úsporu je nutné použít v bezprostředně následujícím zdaňovacím období, jinak se nevyužitá část přičte k základu daně. Pokud činnost v tomto období skončila, snížení neuplatňujte.",
     "reductionAmount": "Požadované snížení v celých Kč",
@@ -49940,18 +49935,12 @@
     "retryReduction": "Ověřit výsledek uložení návrhu",
     "reductionUncertain": "Výsledek uložení není známý. Ověřte aktuální návrh. Stejný požadavek lze opakovat pouze nad původní nezměněnou revizí.",
     "readiness": {
-      "title": "Připravenost výpočtu",
       "profileRevisions": "posouzení vychází z revize profilu {pinned}, aktuální je revize {current}",
       "steps": {
         "sources": "Podklady a daňové posouzení",
         "legal_profile": "Právní profil",
         "profile_match": "Shoda profilu s posouzením",
         "return_data": "Návaznost na výkazy"
-      },
-      "status": {
-        "ok": "v pořádku",
-        "failed": "vyžaduje opravu",
-        "not_evaluated": "neověřeno"
       },
       "links": {
         "sources": "Otevřít daňové posouzení",
@@ -49967,7 +49956,8 @@
       "approvedPeriod": "Období je schválené, posouzení už změnit nejde.",
       "openClosing": "Otevřít uzávěrku",
       "assessmentNoRight": "Posouzení potvrdí uživatel s právem uzavírat období.",
-      "finalReturnHint": "Je-li přiznání už dokončené, změna podkladů ho nezmění. Najdete ho v Dani z příjmů."
+      "finalReturnHint": "Je-li přiznání už dokončené, změna podkladů ho nezmění. Najdete ho v Dani z příjmů.",
+      "help": "Kontrola podkladů, profilu a výkazů, ze kterých se přiznání počítá. Nic nemění."
     },
     "editProfile": "Změnit profil",
     "checkAgain": "Ověřit znovu",
@@ -49976,12 +49966,7 @@
     "noPeriods": "Firma zatím nemá účetní období. Nejdřív ho založte.",
     "noPeriodsNoRight": "Firma zatím nemá účetní období. Založí ho uživatel s právem spravovat účetní období.",
     "periodRunning": "Období ještě neskončilo, výpočet se může změnit.",
-    "optional": "nepovinné",
     "openCalculation": "Zobrazit výpočet daně",
-    "profileState": {
-      "confirmed": "potvrzený",
-      "missing": "nepotvrzený"
-    },
     "profileClosed": "Období je uzavřené, právní profil už nejde změnit.",
     "profileNoRight": "Profil zatím není potvrzený. Potvrdí ho uživatel s právem uzavírat období.",
     "profileIncomplete": "Vyplňte právní formu, daňové postavení, právní základ, podklady a důvod.",
@@ -50002,7 +49987,7 @@
     "savingElsewhere": "Úspora z období {from} se používá v období {to}.",
     "savingSwitch": "Přepnout období",
     "reductionState": {
-      "profile": "Nejdřív potvrďte právní profil v kartě 1.",
+      "profile": "Nejdřív potvrďte právní profil.",
       "profileClosed": "Období je uzavřené a nemá potvrzený právní profil, snížení v něm proto nejde zadat.",
       "check": "Nejdřív ověřte připravenost výpočtu.",
       "fixFirst": "Nejdřív vyřešte: {step}.",
@@ -50013,18 +49998,39 @@
       "beforeAcceptance": "Chcete-li snížení uplatnit, zadejte ho před akceptací výpočtu."
     },
     "filing": {
-      "title": "Přiznání",
-      "state": {
-        "ready": "připraveno",
-        "preliminary": "předběžný výpočet",
-        "acceptance": "čeká na akceptaci",
-        "waiting": "zatím nedostupné"
-      },
       "unusedSaving": "K základu daně se přičítá {amount} nevyužité úspory. Po dokončení přiznání už ji použít nepůjde.",
       "unusedSavingFinal": "K základu daně se přičetlo {amount} nevyužité úspory. Přiznání je dokončené, použít ji už nejde.",
       "noRight": "Přiznání otevře uživatel s právem ke čtení výkazů."
     },
-    "profileChanged": "Právní profil mezitím změnil jiný uživatel. Načetl se nový, připravenost výpočtu ověřte znovu."
+    "profileChanged": "Právní profil mezitím změnil jiný uživatel. Načetl se nový, připravenost výpočtu ověřte znovu.",
+    "done": {
+      "profile": "Právní profil je potvrzený.",
+      "readiness": "Výpočet je ověřený a připravený.",
+      "reduction": "Snížení je uložené do návrhu přiznání.",
+      "use": "Použití úspory je uložené. Ověřte připravenost výpočtu znovu.",
+      "reverse": "Použití úspory je zrušené. Ověřte připravenost výpočtu znovu.",
+      "accept": "Výpočet je akceptovaný.",
+      "revoke": "Akceptace výpočtu je odvolaná."
+    },
+    "assessmentHelp": "Rozdělení výnosů a nákladů podle daňového režimu. Potvrzuje se na samostatné stránce.",
+    "assessmentState": {
+      "confirmed": "Potvrzeno, revize {revision}",
+      "withdrawn": "Odvoláno",
+      "missing": "Nepotvrzeno",
+      "unknown": "Stav se nepodařilo zjistit"
+    },
+    "returnHelp": "Přiznání se dokončuje a podává v Dani z příjmů. Tady vidíte, co je pro něj dostupné.",
+    "returnFinal": "Přiznání je dokončené.",
+    "toReduction": "Zadat snížení",
+    "mainActivity": "Hlavní činnost",
+    "mainActivityNonbusiness": "není podnikáním",
+    "mainActivityBusiness": "je podnikáním",
+    "legalBasisOther": "Jiné ustanovení",
+    "legalBasisOwn": "Jiné ustanovení, vlastní text",
+    "legalBasisContributions": "Zařazení závisí na tom, zda jsou členské příspěvky osvobozené od daně (§ 17a odst. 2 písm. c) ZDP). Ověřte to před výběrem.",
+    "profileChoiceReset": "Dřívější volba se k nové kombinaci nehodí, proto jsme ji zrušili. Zkontrolujte daňové postavení a právní základ.",
+    "costNone": "Žádný náklad neodpovídá hledání.",
+    "costClear": "Zrušit výběr nákladu"
   },
   "jointAllocations": {
     "actions": {
@@ -50506,7 +50512,10 @@
       "preview": "Náhled",
       "assessment": "Daňové posouzení",
       "acceptance": "Akceptace výpočtu",
-      "return": "Přiznání DPPO"
+      "return": "Přiznání DPPO",
+      "readiness": "Připravenost výpočtu",
+      "reduction": "Snížení podle § 20",
+      "savings": "Použití daňové úspory"
     },
     "status": {
       "done": "hotovo",
@@ -50514,7 +50523,8 @@
       "ready": "připraveno",
       "waiting": "čeká na dřívější krok",
       "unknown": "neověřeno",
-      "unavailable": "nedostupné"
+      "unavailable": "nedostupné",
+      "optional": "nepovinné"
     },
     "notes": {
       "partOfRevision": "součást revize {revision}",
@@ -50554,15 +50564,16 @@
       },
       "acceptance": {
         "afterReadiness": "nejdřív ověřte připravenost výpočtu",
-        "readinessFailed": "ověření připravenosti našlo nedostatky",
-        "blockedElsewhere": "přiznání teď brání něco jiného, důvod je na kartě Přiznání",
+        "blockedElsewhere": "přiznání teď brání něco jiného, důvod je v kroku Přiznání DPPO",
         "stale": "změnil se formulář nebo pravidla, akceptujte znovu"
       },
       "return": {
         "ready": "k dokončení a podání",
         "final": "přiznání je dokončené",
         "unsupported": "výpočet je dostupný, podání zatím ne"
-      }
+      },
+      "readinessFailed": "ověření našlo nedostatky",
+      "unsaved": "neuložené změny"
     },
     "who": {
       "close": "dělá uživatel s právem uzavírat období",
@@ -50585,11 +50596,7 @@
       "convert": "Otevřít historii",
       "verify": "Ověřit aktuálnost",
       "retry": "Zkusit znovu",
-      "continueAssessment": "Pokračovat v posouzení",
       "acceptance": "Otevřít akceptaci",
-      "readiness": "Ověřit připravenost výpočtu",
-      "readinessIssues": "Zobrazit nedostatky",
-      "filingState": "Zobrazit stav přiznání",
       "filing": "Otevřít DPPO"
     }
   },

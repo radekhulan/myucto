@@ -1,9 +1,8 @@
 import type { AccountingPeriod } from '@/api/accounting'
 import type { J6HistoryHead } from '@/api/nonprofitTaxJ6Types'
+import type { NonprofitDppoStepKey } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
 import type { AcceptanceState, LegalCapabilities, LegalRevision, ReadinessStep } from '@/api/nonprofitDppoTypes'
 
-/** Karty obrazovky DPPO v pořadí postupu; stejný klíč nese `data-step` karty. */
-export type NonprofitDppoCard = 'profile' | 'readiness' | 'reduction' | 'savings' | 'filing'
 
 /** Stav obrazovky DPPO pro stránku nad ní (událost `status`). Vždy celý, nikdy starý stav s novým obdobím. */
 export interface NonprofitDppoStatus {
@@ -30,6 +29,12 @@ export interface NonprofitDppoStatus {
   outdated: boolean
   /** Načtené přiznání je dokončené; bez načteného přiznání false. */
   finalized: boolean
+  /** Uložené snížení základu daně v Kč; bez načteného přiznání 0. */
+  reduction: number
+  /** Firma má úsporu k použití, nebo se úspory nenačetly: krok se ukazuje. */
+  savings: boolean
+  /** Kroky s rozepsaným formulářem. */
+  unsaved: NonprofitDppoStepKey[]
   /** Zveřejněná struktura přiznání začátek období nepřijímá. */
   formPeriodUnsupported: boolean
   /** Proč období nemá akceptaci ani přiznání; null = má je. */

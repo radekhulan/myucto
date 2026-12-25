@@ -14,7 +14,9 @@ import type {
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import StatusBadge from '@/components/ui/StatusBadge.vue'
 import StepListLayout from '@/components/ui/StepListLayout.vue'
+import StepPanel from '@/components/ui/StepPanel.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { useToast } from '@/composables/useToast'
@@ -1229,8 +1231,8 @@ async function openStep(place: NonprofitTaxStepPlace) {
   if (place === 'preview') return openTab('preview')
   if (place === 'history') return draft.value ? openTab('history') : focusTarget(historySection.value)
 }
-const sourcesSection = ref<HTMLElement | null>(null)
-const draftSection = ref<HTMLElement | null>(null)
+const sourcesPanel = ref<{ $el: HTMLElement } | null>(null), sourcesSection = computed(() => sourcesPanel.value?.$el ?? null)
+const draftPanel = ref<{ $el: HTMLElement } | null>(null), draftSection = computed(() => draftPanel.value?.$el ?? null)
 const profileSection = ref<HTMLElement | null>(null)
 const historySection = ref<HTMLElement | null>(null)
 async function openTab(tab: Tab) {
@@ -1287,16 +1289,13 @@ onMounted(() => {
 
     <StepListLayout>
     <template #steps><slot name="progress" /></template>
-    <section v-if="current" ref="sourcesSection" tabindex="-1" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 class="text-lg font-semibold">{{ t('nonprofitTaxJ6.currentSource') }}</h2>
-          <p class="text-sm text-neutral-600">{{ dateLabel(lang, current.header.period.starts_on) }} – {{ dateLabel(lang, current.header.period.ends_on) }} · {{ current.header.ruleset }}</p>
-        </div>
+    <StepPanel v-if="current" ref="sourcesPanel" tabindex="-1" :title="t('nonprofitTaxJ6.currentSource')"
+      :description="`${dateLabel(lang, current.header.period.starts_on)} – ${dateLabel(lang, current.header.period.ends_on)} · ${current.header.ruleset}`">
+      <template #aside>
         <div class="flex flex-wrap items-center gap-2 text-sm" data-test="sources-state" role="status">
           <template v-if="sourcesComplete">
-            <span class="rounded-full bg-neutral-100 px-3 py-1">{{ t('nonprofitTaxJ6.rows', { count: sourceRows }, sourceRows) }}</span>
-            <span class="rounded-full bg-success-50 px-3 py-1 text-success-800">{{ t('nonprofitTaxJ6.sourceComplete') }}</span>
+            <StatusBadge tone="neutral">{{ t('nonprofitTaxJ6.rows', { count: sourceRows }, sourceRows) }}</StatusBadge>
+            <StatusBadge tone="success">{{ t('nonprofitTaxJ6.sourceComplete') }}</StatusBadge>
           </template>
           <template v-else>
             <span class="text-warning-800">{{ sourcesText }}</span>
@@ -1305,7 +1304,7 @@ onMounted(() => {
             </button>
           </template>
         </div>
-      </div>
+      </template>
       <p v-if="latest" data-test="latest" class="text-sm">
         {{ t('nonprofitTaxJ6.latestRevision', { revision: latest.revision_no }) }} · {{ t('nonprofitTaxJ6.status.' + latest.status) }}
         <template v-if="latest.summary"> · {{ t('nonprofitTaxJ6.assessedResult') }}: <span class="font-mono">{{ money(latest.summary.assessed_result_cents) }}</span></template>
@@ -1329,7 +1328,7 @@ onMounted(() => {
           <button v-if="canPinLegalProfile" type="button" data-test="legal-profile-pin" :class="btnOutline('success')" class="whitespace-nowrap" :disabled="busy || !serverAllows('pin')" @click="pinLegalProfile">
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.legalProfile.pin') }}
           </button>
-          <RouterLink :to="{ name: 'accounting-nonprofit-dppo', query: { period: String(props.periodId) } }" data-test="legal-profile-link" class="whitespace-nowrap text-xs font-medium text-primary-600 hover:underline">
+          <RouterLink :to="{ name: 'accounting-nonprofit-dppo', query: { period: String(props.periodId), step: 'profile' } }" data-test="legal-profile-link" class="whitespace-nowrap text-xs font-medium text-primary-600 hover:underline">
             {{ profileLocked ? t('nonprofitTaxJ6.legalProfile.open') : t('nonprofitTaxJ6.legalProfile.confirm') }} →
           </RouterLink>
         </div>
@@ -1376,15 +1375,12 @@ onMounted(() => {
           <label :class="formLabel">{{ t('nonprofitTaxJ6.methodEvidence') }}<textarea v-model="methodEvidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
         </template>
       </div>
-    </section>
+    </StepPanel>
 
     <template v-if="draft">
-      <section ref="draftSection" tabindex="-1" class="rounded-lg border border-neutral-200 bg-surface p-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 class="font-semibold">{{ t('nonprofitTaxJ6.draft', { id: draft.id }) }}</h2><p class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.revision', { revision: draft.revision_no }) }}</p></div>
-          <span :class="capabilities?.source_complete ? 'text-success-800' : 'text-warning-700'">{{ capabilities?.source_complete ? t('nonprofitTaxJ6.sourceComplete') : t('nonprofitTaxJ6.sourceIncomplete') }}</span>
-        </div>
-      </section>
+      <StepPanel ref="draftPanel" tabindex="-1" :title="t('nonprofitTaxJ6.draft', { id: draft.id })" :description="t('nonprofitTaxJ6.revision', { revision: draft.revision_no })">
+        <template #aside><StatusBadge :tone="capabilities?.source_complete ? 'success' : 'warning'">{{ capabilities?.source_complete ? t('nonprofitTaxJ6.sourceComplete') : t('nonprofitTaxJ6.sourceIncomplete') }}</StatusBadge></template>
+      </StepPanel>
       <div ref="mainTabList" role="tablist" class="flex gap-1 overflow-x-auto border-b border-neutral-200" :aria-label="t('nonprofitTaxJ6.sections')">
         <button v-for="tab in TABS" :key="tab" type="button" v-bind="mainTabs.tab(tab)" :data-test="'tab-' + tab"
           class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition" :class="tabClass(active === tab)" @click="selectTab(tab)" @keydown="mainTabs.onKeydown">
@@ -1430,10 +1426,7 @@ onMounted(() => {
           <p v-if="previewDisabled && serverReason('preview')" class="text-xs">{{ serverReason('preview') }}</p>
         </div>
         <template v-else>
-          <div class="space-y-3 rounded-lg border border-neutral-200 bg-surface p-4">
-            <h2 class="font-semibold">{{ t('nonprofitTaxJ6.previewSummary') }}</h2>
-            <J6PreviewTables :kind="previewKind" :rows="[]" :summary="preview.summary" summary-only />
-          </div>
+          <StepPanel :title="t('nonprofitTaxJ6.previewSummary')"><J6PreviewTables :kind="previewKind" :rows="[]" :summary="preview.summary" summary-only /></StepPanel>
           <div v-for="warning in preview.warnings ?? []" :key="warning.code + warning.account_code" role="status" data-test="preview-warning" class="space-y-2 rounded-lg border border-warning-300 bg-warning-50 p-4 text-sm text-warning-800">
             <p>{{ t('nonprofitTaxJ6.previewWarnings.' + warning.code, { account: warning.account_code, count: warning.count, amount: money(warning.amount_cents) }) }}</p>
             <ul class="space-y-1">

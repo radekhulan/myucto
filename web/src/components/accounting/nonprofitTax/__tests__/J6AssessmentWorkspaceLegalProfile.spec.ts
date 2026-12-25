@@ -85,7 +85,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     expect(select.attributes('disabled')).toBeDefined()
     expect(w.get('[data-test=profile-evidence]').attributes('disabled')).toBeDefined()
     expect(w.get('[data-test=legal-profile-status]').text()).toContain('nonprofitTaxJ6.legalProfile.adopted {"revision":2}')
-    expect(w.get('[data-test=legal-profile-link]').attributes('data-to')).toBe(JSON.stringify({ name: 'accounting-nonprofit-dppo', query: { period: '7' } }))
+    expect(w.get('[data-test=legal-profile-link]').attributes('data-to')).toBe(JSON.stringify({ name: 'accounting-nonprofit-dppo', query: { period: '7', step: 'profile' } }))
     expect(w.get('[data-action=open]').attributes('disabled')).toBeUndefined()
 
     await w.get('[data-action=open]').trigger('click')

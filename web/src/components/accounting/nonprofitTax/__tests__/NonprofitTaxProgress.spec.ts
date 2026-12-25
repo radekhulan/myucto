@@ -20,6 +20,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('cs'), t: (key: strin
 const base: Omit<NonprofitTaxProgressState, 'verification'> = { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, canFinalizeReturn: true, locked: false,
   profile: 'confirmed', profileRevision: 31, returnBlock: null, findings: 0, draft: 'none', groups: { state: 'none' }, preview: false,
   assessment: { revision: 2, status: 'confirmed', conversionRequired: false, sameSources: true }, acceptance: null, filing: null }
+const filing = { checked: false, calculationReady: false, ready: false, finalized: false, acceptanceHelps: true, reduction: '', savings: false, problem: null }
 function render(state: Partial<typeof base> = {}) {
   return mount(NonprofitTaxProgress, { props: { periodId: 7, state: { ...base, ...state }, signature: 'a' },
     global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } } })
@@ -87,14 +88,14 @@ describe('NonprofitTaxProgress', () => {
 
   it('tells the DPPO page which profile the server refused', () => {
     const link = (state: Partial<typeof base>) => JSON.parse(row(render(state), 'profile').get('a').attributes('data-to')!).query
-    expect(link({ profile: 'unavailable' })).toEqual({ period: '7', rejected_profile: '31' })
-    expect(link({ profile: 'missing', profileRevision: null })).toEqual({ period: '7' })
+    expect(link({ profile: 'unavailable' })).toEqual({ period: '7', step: 'profile', rejected_profile: '31' })
+    expect(link({ profile: 'missing', profileRevision: null })).toEqual({ period: '7', step: 'profile' })
   })
 
   it('passes the refusal on also when only the check has found it', async () => {
     const w = render()
     await verify(w, { applicable: true, complete: false, findings: [{ code: 'legal_profile_unavailable' }] })
-    expect(JSON.parse(row(w, 'profile').get('a').attributes('data-to')!).query).toEqual({ period: '7', rejected_profile: '31' })
+    expect(JSON.parse(row(w, 'profile').get('a').attributes('data-to')!).query).toEqual({ period: '7', step: 'profile', rejected_profile: '31' })
   })
 
   it('ignores a check that ends after the state has changed', async () => {
@@ -114,18 +115,19 @@ describe('NonprofitTaxProgress', () => {
     expect(row(w, 'dimensions').attributes('aria-current')).toBe('step')
     await row(w, 'dimensions').get('[data-action]').trigger('click')
     expect(w.emitted('go')).toEqual([['findings']])
-    expect(JSON.parse(row(w, 'return').get('a').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-dppo', query: { period: '7' } })
+    expect(JSON.parse(row(w, 'return').get('a').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-dppo', query: { period: '7', step: 'return' } })
+    expect(JSON.parse(row(w, 'acceptance').get('a').attributes('data-to')!).query.step).toBe('acceptance')
     await w.setProps({ loading: true })
     expect(row(w, 'dimensions').findAll('button').map(button => button.attributes('disabled'))).toEqual(['', ''])
   })
 
   it('leads nowhere while the page is working', async () => {
-    const w = render({ page: 'dppo', assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null } })
-    expect(row(w, 'assessment').findAll('a')).toHaveLength(2)
+    const w = render({ profile: 'missing', assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null } })
+    expect(row(w, 'profile').findAll('a')).toHaveLength(2)
     await w.setProps({ loading: true })
     expect(w.findAll('a')).toEqual([])
-    expect(row(w, 'assessment').get('[data-action]').attributes('disabled')).toBeDefined()
-    expect(row(w, 'assessment').text()).toContain('nonprofitTaxProgress.steps.assessment')
+    expect(row(w, 'profile').get('[data-action]').attributes('disabled')).toBeDefined()
+    expect(row(w, 'profile').text()).toContain('nonprofitTaxProgress.steps.profile')
   })
 
   it('opens the place of a step by its row and keeps the rows without one plain', async () => {
@@ -139,26 +141,35 @@ describe('NonprofitTaxProgress', () => {
     expect(w.emitted('go')).toBeUndefined()
     expect(mocks.checkFindings).not.toHaveBeenCalled()
     for (const key of ['draft', 'dimensions']) expect(row(w, key).classes().includes('hover:bg-neutral-50'), key).toBe(key === 'dimensions')
-    const dppo = render({ page: 'dppo' })
-    expect(JSON.parse(row(dppo, 'decisions').get('a').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '7' } })
-    await row(dppo, 'return').get('[data-row]').trigger('click')
-    expect(dppo.emitted('open')).toEqual([['filing']])
   })
 
   it('has a button only under the step to do and where a check has to be started', () => {
     const buttons = (state: Partial<typeof base>) => render(state).findAll('[data-action]').map(item => item.attributes('data-action'))
     expect(buttons({})).toEqual(['verify'])
     expect(buttons({ findings: 2, assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null } })).toEqual(['findings'])
-    const filing = { checked: true, calculationReady: true, ready: true, finalized: false, acceptanceHelps: true, problem: null }
-    const ready = { page: 'dppo' as const, acceptance: { accepted: true, stale: false, canChange: true } }
-    expect(buttons({ ...ready, filing: { ...filing, checked: false } })).toEqual(['readiness'])
-    expect(buttons({ ...ready, filing })).toEqual(['filing'])
-    expect(buttons({ ...ready, filing: { ...filing, finalized: true } })).toEqual([])
+  })
+
+  it('only switches the panels on the DPPO page, where every step opens and none has a button', async () => {
+    const w = render({ page: 'dppo', profile: 'missing', assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null }, filing })
+    expect(w.findAll('[data-action], a')).toHaveLength(0)
+    const keys = ['profile', 'assessment', 'readiness', 'reduction', 'acceptance', 'return']
+    for (const key of keys) await row(w, key).get('[data-row]').trigger('click')
+    expect(w.emitted('select')).toEqual(keys.map(key => [key]))
+    expect(w.emitted('open')).toBeUndefined()
+  })
+
+  it('marks the open step, not the next one, and the steps with unsaved work', async () => {
+    const w = render({ page: 'dppo', profile: 'missing', filing })
+    const marked = () => w.findAll('[data-step][aria-current]').map(item => item.attributes('data-step'))
+    await w.setProps({ selected: 'reduction', unsaved: ['reduction'] })
+    expect(marked()).toEqual(['reduction'])
+    expect(row(w, 'reduction').text()).toContain('nonprofitTaxProgress.notes.unsaved')
+    expect(row(w, 'profile').text()).not.toContain('nonprofitTaxProgress.notes.unsaved')
   })
 
   it('says that a prepared return is ready and a finished one done', () => {
     const text = (finalized: boolean) => row(render({ page: 'dppo', acceptance: { accepted: true, stale: false, canChange: true },
-      filing: { checked: true, calculationReady: true, ready: true, finalized, acceptanceHelps: true, problem: null } }), 'return').text()
+      filing: { checked: true, calculationReady: true, ready: true, finalized, acceptanceHelps: true, reduction: '', savings: false, problem: null } }), 'return').text()
     expect(text(false)).toContain('nonprofitTaxProgress.status.ready')
     expect(text(false)).not.toContain('nonprofitTaxProgress.status.done')
     expect(text(true)).toContain('nonprofitTaxProgress.status.done')
@@ -170,10 +181,10 @@ describe('NonprofitTaxProgress', () => {
     expect(link.find('svg').exists()).toBe(true)
   })
 
-  it('numbers the steps only where the page has no numbered cards of its own', () => {
-    const marks = (page: 'assessment' | 'dppo') => render({ page, profile: 'missing' }).findAll('li span[aria-hidden]').map(item => item.text())
+  it('numbers the steps that are neither done nor optional', () => {
+    const marks = (page: 'assessment' | 'dppo') => render({ page, profile: 'missing', filing: page === 'dppo' ? filing : null }).findAll('li span[aria-hidden]').map(item => item.text())
     expect(marks('assessment')).toContain('1')
-    expect(marks('dppo').filter(mark => /\d/.test(mark))).toEqual([])
+    expect(marks('dppo').filter(mark => /\d/.test(mark))).toEqual(expect.arrayContaining(['1', '3']))
   })
 
   it('shows the count of the current step in the collapsed heading', async () => {

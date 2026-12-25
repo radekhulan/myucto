@@ -3,13 +3,15 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
-import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
+import CheckTable, { type CheckTableRow } from '@/components/ui/CheckTable.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import StepPanel from '@/components/ui/StepPanel.vue'
+import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import type { LegalOverview, ReadinessStep } from '@/api/nonprofitDppoTypes'
 import { PENDING_RESULT_CODE, resultDecisionLink } from '@/utils/resultDecisionLink'
-import NonprofitDppoCard from './NonprofitDppoCard.vue'
-import { SOURCES_INCOMPLETE_CODE } from './nonprofitDppoNextStep'
+import { SOURCES_INCOMPLETE_CODE, type NextStep } from './nonprofitDppoNextStep'
 import { periodLocked } from './nonprofitDppoPeriod'
-const props = defineProps<{ legal: LegalOverview; supported: boolean; canManage: boolean; canWriteAccounting: boolean; /** Ověření už stojí v horní liště. */ checkInBar: boolean; locked: boolean; loading: boolean; /** Počet řádků se zjištěním; null = nezjištěn. */ findingCount: number | null; /** Použití úspory změnilo základ daně. */ recheck: boolean; error?: string }>()
+const props = defineProps<{ legal: LegalOverview; supported: boolean; canManage: boolean; canWriteAccounting: boolean; /** Hlavní akce obrazovky: ověření, nebo oprava u řádku, který ověření zastavil. */ nextStep: NextStep; locked: boolean; loading: boolean; /** Počet řádků se zjištěním; null = nezjištěn. */ findingCount: number | null; /** Použití úspory změnilo základ daně. */ recheck: boolean; error?: string; notice?: string }>()
 const emit = defineEmits<{ check: []; profile: [] }>()
 const { t } = useI18n()
 const caps = computed(() => props.legal.capabilities)
@@ -26,6 +28,15 @@ const otherFindings = computed(() => {
  const intro = props.supported ? null : caps.value.operations?.compute?.message
  return caps.value.preparation_findings.filter(finding => !shown.has(finding.code) && finding.message !== intro)
 })
+type Row = CheckTableRow & { step: ReadinessStep | null }
+const SEVERITY = { ok: 'ok', failed: 'error', not_evaluated: 'pending' } as const
+const rows = computed<Row[]>(() => [
+ ...steps.value.map((step): Row => ({ key: step.step, label: t(`nonprofitDppo.readiness.steps.${step.step}`), severity: SEVERITY[step.status], step })),
+ ...otherFindings.value.map((finding): Row => ({ key: finding.code || finding.message, label: finding.message, severity: 'error', step: null })),
+])
+/** Oprava na řadě má plné tlačítko, jen u prvního neúspěšného řádku. */
+const main = computed(() => ['findings', 'assessment', 'resultDecision', 'editProfile'].includes(props.nextStep) ? steps.value.find(step => step.status === 'failed')?.step : undefined)
+const fixClass = (step: ReadinessStep) => [step.step === main.value ? btnFilled('primary') : btnOutline('primary'), 'whitespace-nowrap']
 const blocked = computed(() => steps.value.some(step => step.status === 'failed'))
 const isAssessment = (step: ReadinessStep) => step.step === 'sources' || step.step === 'profile_match'
 const assessmentFailed = computed(() => steps.value.some(step => step.status === 'failed' && isAssessment(step)))
@@ -39,26 +50,26 @@ function link(step: ReadinessStep): { to: RouteLocationRaw; label: string } | nu
  if (step.code === SOURCES_INCOMPLETE_CODE) return { to: { ...assessment.value, query: { findings: '1', ...(props.canWriteAccounting ? { bulk: '1' } : {}) } }, label: t(props.canWriteAccounting ? 'nonprofitDppo.readiness.links.complete' : 'nonprofitDppo.readiness.links.show_lines') }
  return { to: step.step === 'sources' ? { ...assessment.value, query: { findings: '1' } } : assessment.value, label: t('nonprofitDppo.readiness.links.sources') }
 }
-const state = computed(() => !checked.value ? { state: 'idle' as const, label: 'not_evaluated' } : caps.value.calculation_ready ? { state: 'done' as const, label: 'ok' } : { state: 'attention' as const, label: 'failed' })
-const actions = computed<ActionItem[]>(() => [{ key: 'check-readiness', label: t(checked.value ? 'nonprofitDppo.checkAgain' : 'nonprofitDppo.checkReadiness'), icon: 'search', variant: 'neutral', tier: 'secondary', show: !props.checkInBar, disabled: props.locked, loading: props.loading, run: () => emit('check') }])
+const actions = computed<ActionItem[]>(() => [{ key: 'check-readiness', label: t(checked.value ? 'nonprofitDppo.checkAgain' : 'nonprofitDppo.checkReadiness'), icon: 'search', variant: props.nextStep === 'check' ? 'primary' : 'neutral', tier: props.nextStep === 'check' ? 'primary' : 'secondary', disabled: props.locked, loading: props.loading, run: () => emit('check') }])
 </script>
 <template>
- <NonprofitDppoCard step="readiness" :error="error" :number="2" :title="t('nonprofitDppo.readiness.title')" :state="state.state" :state-label="t(`nonprofitDppo.readiness.status.${state.label}`)">
+ <StepPanel data-step="readiness" :error="error" :notice="notice" :title="t('nonprofitTaxProgress.steps.readiness')" :description="t('nonprofitDppo.readiness.help')">
+  <ActionBar :actions="actions" />
   <p v-if="!supported" class="text-sm text-warning-700" data-test="period-unsupported">{{ caps.operations?.compute?.message }}</p>
   <p v-else-if="recheck && !checked" role="status" class="text-sm text-warning-700" data-test="readiness-recheck">{{ t('nonprofitDppo.readiness.recheckSavings') }}</p>
-  <p v-else-if="caps.readiness_checked === false && caps.native_dppo" class="text-sm text-neutral-500" data-test="readiness-pending">{{ t('nonprofitDppo.readinessPending') }}</p>
-  <div role="status" class="space-y-3">
-   <ul v-if="steps.length" class="space-y-3 text-sm" data-test="readiness-steps">
-    <li v-for="step in steps" :key="step.step" :data-step="step.step" :data-status="step.status" class="space-y-1">
-     <p><span class="font-medium">{{ t(`nonprofitDppo.readiness.steps.${step.step}`) }}</span> · <span :class="step.status === 'ok' ? 'text-success-700 dark:text-success-800' : step.status === 'failed' ? 'text-warning-700' : 'text-neutral-500'">{{ t(`nonprofitDppo.readiness.status.${step.status}`) }}</span></p>
-     <p v-if="step.status === 'failed' && isAssessment(step) && findingCount" class="font-medium" data-test="finding-count">{{ t('nonprofitDppo.readiness.findingCount', { n: findingCount }, findingCount) }}</p>
-     <p v-if="step.message">{{ step.message }}</p>
-     <p v-if="step.step === 'profile_match' && step.pinned_profile_revision != null && step.current_profile_revision != null && step.pinned_profile_revision !== step.current_profile_revision" data-test="readiness-profile-revisions" class="text-neutral-600">{{ t('nonprofitDppo.readiness.profileRevisions', { pinned: step.pinned_profile_revision, current: step.current_profile_revision }) }}</p>
-     <RouterLink v-if="step.status === 'failed' && link(step)" :to="link(step)!.to" data-test="readiness-link" :class="[btnOutline('primary'), 'whitespace-nowrap']"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.edit" /></svg>{{ link(step)!.label }}</RouterLink>
-     <button v-else-if="step.status === 'failed' && step.step === 'legal_profile'" type="button" data-test="readiness-profile" :class="[btnOutline('primary'), 'whitespace-nowrap']" @click="emit('profile')"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.edit" /></svg>{{ t('nonprofitDppo.readiness.links.legal_profile') }}</button>
-    </li>
-   </ul>
-   <ul v-if="otherFindings.length" class="list-disc space-y-1 pl-5 text-sm"><li v-for="finding in otherFindings" :key="finding.code">{{ finding.message }}</li></ul>
+  <EmptyState v-else-if="caps.readiness_checked === false && caps.native_dppo" dense accent="neutral" icon="clipboardCheck" :title="t('nonprofitDppo.readinessPending')" data-test="readiness-pending" />
+  <div role="status">
+   <CheckTable v-if="rows.length" :rows="rows" data-test="readiness-steps">
+    <template #value="{ row: { step } }">
+     <div v-if="step" class="space-y-1.5">
+      <p v-if="step.status === 'failed' && isAssessment(step) && findingCount" class="font-medium" data-test="finding-count">{{ t('nonprofitDppo.readiness.findingCount', { n: findingCount }, findingCount) }}</p>
+      <p v-if="step.message">{{ step.message }}</p>
+      <p v-if="step.step === 'profile_match' && step.pinned_profile_revision != null && step.current_profile_revision != null && step.pinned_profile_revision !== step.current_profile_revision" data-test="readiness-profile-revisions" class="text-neutral-600">{{ t('nonprofitDppo.readiness.profileRevisions', { pinned: step.pinned_profile_revision, current: step.current_profile_revision }) }}</p>
+      <RouterLink v-if="step.status === 'failed' && link(step)" :to="link(step)!.to" data-test="readiness-link" :class="fixClass(step)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.edit" /></svg>{{ link(step)!.label }}</RouterLink>
+      <button v-else-if="step.status === 'failed' && step.step === 'legal_profile'" type="button" data-test="readiness-profile" :class="fixClass(step)" @click="emit('profile')"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.edit" /></svg>{{ t('nonprofitDppo.readiness.links.legal_profile') }}</button>
+     </div>
+    </template>
+   </CheckTable>
   </div>
   <template v-if="assessmentFailed">
    <div v-if="closed" class="space-y-2 text-sm" data-test="assessment-closed">
@@ -69,6 +80,5 @@ const actions = computed<ActionItem[]>(() => [{ key: 'check-readiness', label: t
    <p class="text-sm text-neutral-500">{{ t('nonprofitDppo.readiness.finalReturnHint') }}</p>
   </template>
   <p v-if="blocked && !closed" class="text-sm text-neutral-500" data-test="readiness-again">{{ t('nonprofitDppo.readiness.again') }}</p>
-  <ActionBar :actions="actions" />
- </NonprofitDppoCard>
+ </StepPanel>
 </template>

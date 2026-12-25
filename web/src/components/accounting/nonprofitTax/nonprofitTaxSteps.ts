@@ -2,13 +2,16 @@
  * Kroky boxu „Postup“ daňového posouzení a DPPO 504 (#402 bod 7). Čistá funkce: stránky dodají stav, který už mají načtený,
  * a dostanou kódy stavů, poznámek a akcí (texty skládá NonprofitTaxProgress). Co stránka neví, je `unknown`, nikdy `done`.
  */
-export type NonprofitTaxStepKey = 'profile' | 'dimensions' | 'draft' | 'activities' | 'decisions' | 'preview' | 'assessment' | 'acceptance' | 'return'
-/** `todo` = udělat teď (nejvýš jeden krok), `ready` = připraveno k dokončení (jen přiznání), `waiting` = čeká na dřívější krok. */
-export type NonprofitTaxStepStatus = 'done' | 'todo' | 'ready' | 'waiting' | 'unknown' | 'unavailable'
-/** Místo, kde krok leží, když na něj uživatel klikne; `draft` až `history` jsou na daňovém posouzení, `profile` a `filing` na DPPO. */
-export type NonprofitTaxStepPlace = 'profile' | 'sources' | 'draft' | 'activities' | 'decisions' | 'preview' | 'history' | 'assessment' | 'filing'
+export type NonprofitTaxStepKey = 'profile' | 'dimensions' | 'draft' | 'activities' | 'decisions' | 'preview' | 'assessment' | 'readiness' | 'reduction' | 'savings' | 'acceptance' | 'return'
+/** `todo` = udělat teď (nejvýš jeden krok), `ready` = připraveno k dokončení (jen přiznání), `waiting` = čeká na dřívější krok, `optional` = nic neblokuje. */
+export type NonprofitTaxStepStatus = 'done' | 'todo' | 'ready' | 'waiting' | 'optional' | 'unknown' | 'unavailable'
+/** Místo kroku na stránce daňového posouzení. */
+export type NonprofitTaxStepPlace = 'sources' | 'draft' | 'activities' | 'decisions' | 'preview' | 'history'
+/** Kroky stránky DPPO; každý tam má svůj panel. */
+export const NONPROFIT_DPPO_STEPS = ['profile', 'assessment', 'readiness', 'reduction', 'savings', 'acceptance', 'return'] as const satisfies readonly NonprofitTaxStepKey[]
+export type NonprofitDppoStepKey = typeof NONPROFIT_DPPO_STEPS[number]
 export type NonprofitTaxStepAction = 'profile' | 'findings' | 'openDraft' | 'restore' | 'proposals' | 'activities' | 'decisions' | 'count' | 'preview'
-  | 'confirm' | 'convert' | 'verify' | 'continueAssessment' | 'acceptance' | 'readiness' | 'readinessIssues' | 'filing'
+  | 'confirm' | 'convert' | 'verify' | 'acceptance' | 'filing'
 /** Kód poznámky (`nonprofitTaxProgress.notes.<code>`), nebo hotový text ze serveru či z číselníku nálezů. */
 export type NonprofitTaxStepNote = { code: string; params?: Record<string, string | number>; count?: number } | { text: string }
 /** Kdo krok dělá, když ho přihlášený uživatel dělat nesmí (`nonprofitTaxProgress.who.<code>`). */
@@ -51,6 +54,8 @@ export interface NonprofitTaxVerification {
 }
 export interface NonprofitTaxProgressState {
   page: 'assessment' | 'dppo'
+  /** Podklady se změnily jinde a stránka je ještě neobnovila: stav žádného kroku teď neplatí. */
+  outdated?: boolean
   /** Právo zápisu `accounting.periods.close`, `accounting` `reports` ke čtení a `reports.finalize`. */
   canManage: boolean
   canClassify: boolean
@@ -70,12 +75,12 @@ export interface NonprofitTaxProgressState {
   acceptance: { accepted: boolean; stale: boolean; canChange: boolean } | null
   /** Období bez akceptace a přiznání podle serveru; `message` = nejde ani spočítat. */
   returnBlock: { message: string | null } | null
-  /** Jen stránka DPPO: `problem` = krok, u kterého ověření připravenosti selhalo, s hláškou serveru. */
-  filing: { checked: boolean; calculationReady: boolean; ready: boolean; /** Přiznání je dokončené; bez načteného přiznání false. */ finalized: boolean; /** Přiznání neblokuje jiný důvod než chybějící akceptace. */ acceptanceHelps: boolean; problem: { step: 'profile' | 'dimensions' | 'assessment'; text: string } | null } | null
+  /** Jen stránka DPPO: `problem` = krok, u kterého ověření připravenosti selhalo, s hláškou serveru. `savings` = krok použití úspory se ukazuje. */
+  filing: { checked: boolean; calculationReady: boolean; ready: boolean; /** Přiznání je dokončené; bez načteného přiznání false. */ finalized: boolean; /** Přiznání neblokuje jiný důvod než chybějící akceptace. */ acceptanceHelps: boolean; /** Uložené snížení základu daně k zobrazení; prázdné = žádné. */ reduction: string; savings: boolean; problem: { step: 'profile' | 'dimensions' | 'assessment' | 'readiness'; text: string } | null } | null
   verification: NonprofitTaxVerification | null
 }
 
-type Raw = Omit<NonprofitTaxStep, 'status' | 'action'> & { state: 'done' | 'ready' | 'open' | 'unknown' | 'unavailable'; action: NonprofitTaxStepAction | null; allowed: boolean }
+type Raw = Omit<NonprofitTaxStep, 'status' | 'action'> & { state: 'done' | 'ready' | 'open' | 'optional' | 'unknown' | 'unavailable'; action: NonprofitTaxStepAction | null; allowed: boolean }
 
 const DRAFT_ACTIONS: Record<NonprofitTaxDraftIssue, NonprofitTaxStepAction> = {
   sourceStale: 'restore', rulesChanged: 'restore', notCaptured: 'restore', profileConflict: 'restore', proposals: 'proposals',
@@ -97,7 +102,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   // V uzavřeném období se vlastní změny už potvrdit nedají, platí revize.
   const ownChanges = confirmed && !s.locked && s.draft !== null && s.draft !== 'none' && !s.draft.unchangedSinceRevision
   // Kroky 2–6 potvrzené revize platí i pro kolegu bez konceptu a čtenáře; vlastní změny a odmítnutá revize jdou podle konceptu.
-  const covered = confirmed && !ownChanges && !refused && !problem
+  const covered = confirmed && !ownChanges && !refused
   const part = note('partOfRevision', { revision: s.assessment?.revision ?? 0 })
   const raw = (key: NonprofitTaxStepKey, state: Raw['state'], extra: { note?: NonprofitTaxStepNote | null; action?: NonprofitTaxStepAction | null; allowed?: boolean; who?: NonprofitTaxStepRight } = {}): Raw =>
     ({ key, state, note: extra.note ?? null, action: extra.action ?? null, allowed: extra.allowed ?? s.canManage, who: extra.who ?? 'close' })
@@ -112,7 +117,6 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   }
   function dimensions(): Raw {
     const extra = { action: 'findings', allowed: s.canClassify, who: 'classify' } as const
-    if (problem?.step === 'dimensions') return raw('dimensions', 'open', { ...extra, note: { text: problem.text } })
     if (check?.dimensions.length) return raw('dimensions', 'open', { ...extra, note: texts(check.dimensions) })
     // V uzavřeném období platí potvrzená revize; dnešní počet jde podle nejnovějších pravidel a nic na něm nezmění.
     if (s.findings === null || (s.locked && covered)) return covered ? raw('dimensions', 'done', { note: part }) : raw('dimensions', 'unknown', { ...extra, allowed: true })
@@ -149,14 +153,14 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   }
   function assessment(): Raw {
     const a = s.assessment
-    const onDppo = s.page === 'dppo'
-    const next = onDppo ? 'continueAssessment' : 'confirm'
-    if (a === null) return raw('assessment', 'unknown', { action: onDppo ? next : null, allowed: true })
-    if (a.status === null) return raw('assessment', 'open', { action: next })
-    if (a.status === 'withdrawn') return raw('assessment', 'open', { note: note('assessment.withdrawn'), action: next })
-    if (onDppo) {
-      if (problem?.step === 'assessment') return raw('assessment', 'open', { note: { text: problem.text }, action: next })
-      return problem ? raw('assessment', 'unknown', { note: note('assessment.checkFindings') })
+    if (a?.status === null) return raw('assessment', 'open', { action: 'confirm' })
+    if (a?.status === 'withdrawn') return raw('assessment', 'open', { note: note('assessment.withdrawn'), action: 'confirm' })
+    // Členění řádků se na DPPO řeší v kroku posouzení, ale stačí na něj právo zápisu v účetnictví.
+    if (problem?.step === 'dimensions') return raw('assessment', 'open', { note: { text: problem.text }, allowed: s.canClassify, who: 'classify' })
+    if (problem?.step === 'assessment') return raw('assessment', 'open', { note: { text: problem.text } })
+    if (a === null) return raw('assessment', 'unknown', { allowed: true })
+    if (s.page === 'dppo') {
+      return problem?.step === 'profile' ? raw('assessment', 'unknown', { note: note('assessment.checkFindings') })
         : raw('assessment', 'done', { note: note('assessment.confirmed', { revision: a.revision }) })
     }
     if (a.conversionRequired) return raw('assessment', 'open', { note: note('assessment.conversion'), action: 'convert' })
@@ -178,8 +182,18 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   function blockNote(block: { message: string | null }): NonprofitTaxStepNote {
     return block.message ? { text: block.message } : note('return.unsupported')
   }
-  function readinessNote(checked: boolean): NonprofitTaxStepNote {
-    return note(checked ? 'acceptance.readinessFailed' : 'acceptance.afterReadiness')
+  /** Ověření jen čte, spustí ho každá role. */
+  function readiness(): Raw {
+    const f = s.filing
+    if (s.returnBlock?.message) return raw('readiness', 'unavailable', { note: blockNote(s.returnBlock) })
+    if (f?.calculationReady) return raw('readiness', 'done')
+    // Co se v uzavřeném období nedá opravit, na tom neprojde ani ověření.
+    if (s.locked && (s.profile === 'missing' || (problem && problem.step !== 'readiness'))) return raw('readiness', 'unavailable', { note: note('locked') })
+    return raw('readiness', 'open', { allowed: true, note: problem?.step === 'readiness' ? { text: problem.text } : f?.checked ? note('readinessFailed') : null })
+  }
+  function reduction(): Raw {
+    if (s.returnBlock?.message) return raw('reduction', 'unavailable', { note: blockNote(s.returnBlock) })
+    return s.filing?.reduction ? raw('reduction', 'done', { note: { text: s.filing.reduction } }) : raw('reduction', 'optional')
   }
   function acceptance(): Raw {
     // Akceptace se vede k formuláři; bez něj by se ukázala ta, která patří staršímu.
@@ -187,8 +201,8 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     const a = s.acceptance
     if (a === null) return raw('acceptance', 'unknown', { action: 'acceptance', allowed: true })
     if (a.accepted && !a.stale) return raw('acceptance', 'done')
-    // Karta akceptaci pustí až s ověřeným výpočtem.
-    if (s.filing && !s.filing.calculationReady) return raw('acceptance', 'open', { note: readinessNote(s.filing.checked), action: s.filing.checked ? 'readinessIssues' : 'readiness', allowed: true })
+    // Akceptovat jde až ověřený výpočet; proč ověření neprošlo, říká jeho krok.
+    if (s.filing && !s.filing.calculationReady) return raw('acceptance', 'open', { allowed: true })
     // Přiznání stojí na něčem jiném: akceptace by nic neodemkla, na řadě je důvod u kroku přiznání.
     if (s.filing && !s.filing.acceptanceHelps) return raw('acceptance', 'unavailable', { note: note('acceptance.blockedElsewhere') })
     return raw('acceptance', 'open', { note: a.stale ? note('acceptance.stale') : s.filing ? null : note('acceptance.afterReadiness'), action: 'acceptance', allowed: a.canChange, who: 'admin' })
@@ -197,13 +211,12 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     const f = s.filing
     const reader = { allowed: s.canReadReports, who: 'reports' } as const
     if (s.returnBlock) return raw('return', 'unavailable', { note: blockNote(s.returnBlock) })
-    if (f === null) return raw('return', 'unknown', { ...reader, action: s.page === 'dppo' ? null : 'filing' })
-    if (!f.checked) return raw('return', 'unknown', { action: 'readiness', allowed: true })
-    // Důvod neúspěšného ověření ukazuje karta připravenosti, ne karta přiznání.
-    if (!f.calculationReady) return raw('return', 'open', { allowed: true, note: readinessNote(true), action: 'readinessIssues' })
+    if (f === null) return raw('return', 'unknown', { ...reader, action: 'filing' })
+    if (!f.checked) return raw('return', 'unknown', { allowed: true })
+    if (!f.calculationReady) return raw('return', 'open', { allowed: true })
     // Dokončení pozná stránka jen z načteného přiznání, operace serveru ho nerozlišují.
     if (f.finalized) return raw('return', 'done', { note: note('return.final') })
-    // Jiný důvod než chybějící akceptace stojí na kartě Přiznání a vidí ho i role bez výkazů.
+    // Jiný důvod než chybějící akceptace stojí v panelu Přiznání a vidí ho i role bez výkazů.
     if (!f.ready && !f.acceptanceHelps) return raw('return', 'open', { action: 'filing', allowed: true })
     // Bez práva číst výkazy se přiznání nenačte: s platnou akceptací může být i dokončené.
     if (!s.canReadReports && s.acceptance?.accepted && !s.acceptance.stale) return raw('return', 'unknown', { ...reader, action: 'filing' })
@@ -213,19 +226,20 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     return raw('return', f.ready ? 'ready' : 'open', { ...reader, action: 'filing', note: f.ready ? note('return.ready') : null })
   }
 
-  // DPPO bez potvrzeného posouzení neví nic o konceptu: kroky 2–6 jsou sbalené v posouzení.
-  const collapsed = s.page === 'dppo' && !confirmed
-  const steps = collapsed ? [profile(), assessment(), acceptance(), filing()]
+  // Kroky konceptu má daňové posouzení na své stránce, DPPO ho ukazuje jako jeden krok.
+  const steps = s.page === 'dppo'
+    ? [profile(), assessment(), readiness(), reduction(), ...(s.filing?.savings ? [raw('savings', 'optional')] : []), acceptance(), filing()]
     : [profile(), dimensions(), draft(), counted('activities'), counted('decisions'), preview(), assessment(), acceptance(), filing()]
 
   let blocked = false
   // Uzavřené období nepustí ani profil a podklady; co na takovém kroku stojí, už také udělat nejde.
   let closed = false
   const offeredActions = new Set<NonprofitTaxStepAction>()
+  if (s.outdated) return steps.map(({ key }) => ({ key, status: 'unknown', note: null, action: null, who: null }))
   return steps.map(step => {
     const convert = step.action === 'convert'
     // Převod staršího formátu server v uzavřeném období pustí. Neznámý koncept čtenáře v něm už také nic nezmění.
-    const locked = s.locked && !convert && (step.state === 'open' ? closed || (step.key !== 'acceptance' && step.key !== 'return')
+    const locked = s.locked && !convert && (step.state === 'open' ? closed || (!['readiness', 'acceptance', 'return'].includes(step.key))
       : step.state === 'unknown' && DRAFT_STEPS.has(step.key) && s.assessment !== null && !confirmed)
     if (locked && step.state === 'open') closed = true
     const reason = step.note !== null && 'text' in step.note
@@ -246,23 +260,20 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   })
 }
 
-/** Kam vede klik na krok; null = pro krok teď na žádné stránce místo není a řádek nejde otevřít. */
-export function nonprofitTaxStepPlace(key: NonprofitTaxStepKey, s: Pick<NonprofitTaxProgressState, 'page' | 'draft' | 'assessment'>): NonprofitTaxStepPlace | null {
-  if (key === 'profile') return 'profile'
-  if (key === 'acceptance' || key === 'return') return 'filing'
-  if (s.page === 'dppo') return 'assessment'
+/** Kam vede klik na krok na stránce daňového posouzení; null = teď tam místo nemá a řádek nejde otevřít. */
+export function nonprofitTaxStepPlace(key: NonprofitTaxStepKey, s: Pick<NonprofitTaxProgressState, 'draft' | 'assessment'>): NonprofitTaxStepPlace | null {
   if (key === 'dimensions') return 'sources'
   const drafted = s.draft !== null && s.draft !== 'none'
   // První potvrzení je pod náhledem, historie bez revize nic neukáže.
   if (key === 'assessment') return s.assessment?.status ? 'history' : drafted ? 'preview' : null
-  return drafted ? key : null
+  return drafted && (key === 'draft' || key === 'activities' || key === 'decisions' || key === 'preview') ? key : null
 }
 
-/** Krok pro sbalený box na telefonu: první k udělání, jinak první neověřený nebo nedostupný, jinak poslední. */
+/** Krok na řadě (vybraný po otevření, na telefonu v nadpisu sbaleného boxu): první k udělání, jinak první neověřený nebo nedostupný, jinak poslední. */
 export function currentStepIndex(steps: readonly Pick<NonprofitTaxStep, 'status'>[]): number {
   const todo = steps.findIndex(step => step.status === 'todo' || step.status === 'ready')
   if (todo >= 0) return todo
-  const pending = steps.findIndex(step => step.status !== 'done')
+  const pending = steps.findIndex(step => step.status !== 'done' && step.status !== 'optional')
   return pending >= 0 ? pending : steps.length - 1
 }
 

@@ -31,7 +31,7 @@ export interface ReadinessStep {
   pinned_profile_revision?: number | null
   current_profile_revision?: number | null
 }
-export interface LegalOverview { period: AccountingPeriod; latest: LegalRevision | null; entity_types: string[]; kinds: LegalKind[]; capabilities: LegalCapabilities }
+export interface LegalOverview { period: AccountingPeriod; latest: LegalRevision | null; entity_types: string[]; kinds: LegalKind[]; /** Postavení, která server pro právní formu přijme. */ allowed_kinds?: Record<string, LegalKind[]>; capabilities: LegalCapabilities }
 export interface LegalReadiness { period: AccountingPeriod; capabilities: LegalCapabilities }
 export interface AcceptanceRevision {
   id: number
