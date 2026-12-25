@@ -10,7 +10,7 @@ const none = { revision: 0, status: null, conversionRequired: false, sameSources
 const confirmedRevision = { revision: 3, status: 'confirmed' as const, conversionRequired: false, sameSources: true }
 /** Nový uživatel s právem uzávěrky na začátku období. */
 function state(extra: Partial<NonprofitTaxProgressState> = {}): NonprofitTaxProgressState {
-  return { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, locked: false, profile: 'confirmed', profileRevision: 31, returnBlock: null, findings: 0,
+  return { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, canWriteReports: true, locked: false, profile: 'confirmed', profileRevision: 31, returnBlock: null, findings: 0,
     draft: { issue: null, unchangedSinceRevision: false }, groups: { state: 'complete', rows: 10, decided: 10, missingKinds: 0 }, preview: false,
     assessment: none, acceptance: { accepted: false, stale: false, canChange: true }, filing: null, verification: null, ...extra }
 }
@@ -192,6 +192,7 @@ describe('nonprofitTaxSteps', () => {
     const ready = { ...confirmed, filing: { ...filing, checked: true, calculationReady: true, ready: true } }
     expect(step(ready, 'return')).toMatchObject({ status: 'ready', action: 'filing', note: { code: 'return.ready' } })
     expect(currentStepIndex(nonprofitTaxSteps(ready))).toBe(8)
+    expect(step({ ...ready, canWriteReports: false }, 'return')).toMatchObject({ status: 'ready', action: null, who: 'reportsWrite' })
     // Bez práva na výkazy se dokončení nepozná, s neakceptovaným výpočtem ale jisté je.
     const noReports = { ...ready, canReadReports: false, filing: { ...ready.filing, ready: false } }
     expect(step(noReports, 'return')).toMatchObject({ status: 'unknown', action: null, who: 'reports' })

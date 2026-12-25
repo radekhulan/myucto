@@ -1,18 +1,18 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h, KeepAlive, ref } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { NonprofitDppoStatus } from '../nonprofitDppoStatus'
 import View from '@/views/NonprofitDppoView.vue'
 
-const mocks = vi.hoisted(() => ({ query: {} as Record<string, string>, history: vi.fn(), focusCard: vi.fn(), checkReadiness: vi.fn(), openAcceptance: vi.fn(), can: vi.fn() }))
+const mocks = vi.hoisted(() => ({ query: {} as Record<string, string>, history: vi.fn(), focusCard: vi.fn(), checkReadiness: vi.fn(), openAcceptance: vi.fn(), dropReadiness: vi.fn(), can: vi.fn() }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: mocks.query }), useRouter: () => ({ replace: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('cs'), t: (key: string) => key, te: () => false }) }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: { history: mocks.history } }))
 vi.mock('@/api/closing', () => ({ closingApi: {} }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 }, csrfToken: 'synthetic', can: mocks.can }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 22 }) }))
-vi.mock('../NonprofitDppoWorkspace.vue', () => ({ default: defineComponent({ name: 'WorkspaceStub', props: { assessmentTodo: Boolean }, emits: ['status', 'period'],
-  setup: (_, { slots, expose }) => { expose({ focusCard: mocks.focusCard, checkReadiness: mocks.checkReadiness, openAcceptance: mocks.openAcceptance }); return () => h('div', slots.progress?.()) } }) }))
+vi.mock('../NonprofitDppoWorkspace.vue', () => ({ default: defineComponent({ name: 'WorkspaceStub', props: ['stepTodo'], emits: ['status', 'period'],
+  setup: (_, { slots, expose }) => { expose({ focusCard: mocks.focusCard, checkReadiness: mocks.checkReadiness, openAcceptance: mocks.openAcceptance, dropReadiness: mocks.dropReadiness }); return () => h('div', slots.progress?.()) } }) }))
 
 function status(period: number, extra: Partial<NonprofitDppoStatus> = {}): NonprofitDppoStatus {
   return { supplier: 22, period: { id: period, status: 'open', fiscal_year: 2025 } as never, locked: false, loading: false, profile: { id: 1 } as never, profileError: false,
@@ -63,22 +63,22 @@ it('leads to the assessment of the same period and to the cards of this page', a
 it('gives the page the assessment to do exactly when the box shows it', async () => {
   mocks.history.mockReturnValueOnce(new Promise(() => undefined))
   const { w, send, state } = await render(status(7))
-  const todo = () => w.getComponent({ name: 'WorkspaceStub' }).props('assessmentTodo')
+  const todo = () => w.getComponent({ name: 'WorkspaceStub' }).props('stepTodo')
   // Dokud se hlava načítá, nebo se nenačetla, zůstává dosavadní chování.
-  expect([todo(), state('assessment')]).toEqual([false, 'unknown'])
+  expect([todo(), state('assessment')]).toEqual([null, 'unknown'])
   const load = async (value: () => Promise<unknown>, extra: Partial<NonprofitDppoStatus> = {}) => {
     mocks.history.mockImplementationOnce(value)
     await send(status(7, { loading: true }))
     await send(status(7, extra))
     return [todo(), state('assessment')]
   }
-  expect(await load(() => Promise.reject(new Error('offline')))).toEqual([false, 'unknown'])
-  expect(await load(() => Promise.resolve(head(null)))).toEqual([true, 'todo'])
-  expect(await load(() => Promise.resolve(head('confirmed')))).toEqual([false, 'done'])
-  expect(await load(() => Promise.resolve(head('withdrawn')))).toEqual([true, 'todo'])
+  expect(await load(() => Promise.reject(new Error('offline')))).toEqual([null, 'unknown'])
+  expect(await load(() => Promise.resolve(head(null)))).toEqual(['assessment', 'todo'])
+  expect(await load(() => Promise.resolve(head('confirmed')))).toEqual([null, 'done'])
+  expect(await load(() => Promise.resolve(head('withdrawn')))).toEqual(['assessment', 'todo'])
   // V uzavřeném období potvrdit nejde a bez profilu je dřív na řadě profil.
-  expect(await load(() => Promise.resolve(head(null)), { period: { id: 7, status: 'closed', fiscal_year: 2025 } as never })).toEqual([false, 'unavailable'])
-  expect(await load(() => Promise.resolve(head(null)), { profile: null })).toEqual([false, 'waiting'])
+  expect(await load(() => Promise.resolve(head(null)), { period: { id: 7, status: 'closed', fiscal_year: 2025 } as never })).toEqual([null, 'unavailable'])
+  expect(await load(() => Promise.resolve(head(null)), { profile: null })).toEqual(['profile', 'waiting'])
 })
 
 it('drops the head of the previous period and hides the box while a period loads', async () => {
@@ -118,6 +118,8 @@ it('does not send a profile refused by the server back to the assessment', async
   mocks.query = { rejected_profile: '1' }
   const { w, send, state } = await render(status(7))
   expect([state('profile'), state('assessment')]).toEqual(['todo', 'waiting'])
+  // Stejný krok nabídne i hlavní akce plochy.
+  expect(w.getComponent({ name: 'WorkspaceStub' }).props('stepTodo')).toBe('profile')
   await w.get('[data-step="profile"] [data-action]').trigger('click')
   expect(mocks.focusCard).toHaveBeenCalledWith('profile')
   // Nově potvrzený profil má jinou revizi, starý odkaz ho už nezpochybní.
@@ -180,17 +182,29 @@ it('opens the acceptance form and the return itself, not a card without a button
   expect(JSON.parse(link.attributes('data-to')!)).toEqual({ name: 'reports-income-tax', query: { type: 'po', year: '2025', tab: 'nahled' } })
 })
 
-it('reads the assessment again when the tab is shown again', async () => {
+it('reads the assessment again on return to the browser tab and drops a readiness check made before it changed', async () => {
   mocks.history.mockResolvedValue(head(null))
-  const shown = ref(true)
-  const w = mount(defineComponent({ setup: () => () => h(KeepAlive, () => shown.value ? h(View) : null) }), { global: { stubs: { RouterLink: true } } })
-  w.getComponent({ name: 'WorkspaceStub' }).vm.$emit('status', status(7))
-  await flushPromises()
-  shown.value = false
-  await flushPromises()
-  shown.value = true
-  await flushPromises()
-  expect(mocks.history).toHaveBeenCalledTimes(2)
+  const failed = { checked: true, calculationReady: false, steps: [{ step: 'sources', status: 'failed', code: 'nonprofit_dppo_assessment_required', message: 'Chybí posouzení.' } as never] }
+  const { send, state } = await render(status(7))
+  await send(status(7, { readiness: failed }))
+  const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await flushPromises() }
+  // Beze změny posouzení ověření platí dál.
+  await back()
+  expect(mocks.dropReadiness).not.toHaveBeenCalled()
+  mocks.history.mockResolvedValue(head('confirmed'))
+  await back()
+  expect(mocks.dropReadiness).toHaveBeenCalledTimes(1)
+  await send(status(7))
+  expect(state('assessment')).toBe('done')
+})
+
+it('forgets the assessment while the same period loads again', async () => {
+  mocks.history.mockResolvedValueOnce(head('confirmed')).mockReturnValue(new Promise(() => undefined))
+  const { send, state } = await render(status(7))
+  expect(state('assessment')).toBe('done')
+  await send(status(7, { loading: true }))
+  await send(status(7))
+  expect(state('assessment')).toBe('unknown')
 })
 
 it('leads incomplete sources to the rows and the acceptance to the readiness check first', async () => {

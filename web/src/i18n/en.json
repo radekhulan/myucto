@@ -47722,7 +47722,8 @@
       "close": "done by a user allowed to close periods",
       "classify": "done by a user with write access to accounting",
       "admin": "done by a company administrator",
-      "reports": "done by a user with access to reports"
+      "reports": "done by a user with access to reports",
+      "reportsWrite": "finished by a user with write access to reports"
     },
     "actions": {
       "profile": "Open legal profile",

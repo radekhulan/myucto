@@ -1210,18 +1210,20 @@ async function goToStep(action: NonprofitTaxStepAction) {
     const open = actions.value.find(item => item.key === 'open')
     return open && !open.disabled ? openDraft() : focusTarget(profileSection.value)
   }
+  if (tabsLocked()) return void toast.info(t('nonprofitTaxJ6.refreshAfterWrite'))
   if (action === 'activities') return openActivities()
   if (action === 'decisions') return showUndecided()
   if (action === 'preview' && !previewDisabled.value) return createPreview()
   if (action === 'preview' || action === 'confirm') return openTab('preview')
   if (action === 'convert') return draft.value ? openTab('history') : focusTarget(historySection.value)
 }
+/** Během zápisu se záložky nepřepínají: klik v boxu to řekne, místo aby nic neudělal. */
+const tabsLocked = () => (groupRunning.value || childWriting.value) && draft.value !== null
 /** Ukáže místo kroku a nic nespustí. */
 async function openStep(place: NonprofitTaxStepPlace) {
   if (place === 'sources') return focusTarget(sourcesSection.value)
   if (place === 'draft') return focusTarget(draftSection.value)
-  // Během zápisu se záložky nepřepínají: klik to řekne, místo aby nic neudělal.
-  if ((groupRunning.value || childWriting.value) && draft.value) return void toast.info(t('nonprofitTaxJ6.refreshAfterWrite'))
+  if (tabsLocked()) return void toast.info(t('nonprofitTaxJ6.refreshAfterWrite'))
   if (place === 'activities') return openActivities()
   if (place === 'decisions') return openTab('source')
   if (place === 'preview') return openTab('preview')

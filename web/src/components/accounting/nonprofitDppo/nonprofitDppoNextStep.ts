@@ -22,8 +22,8 @@ export interface NextStepState {
   supported: boolean
   hasProfile: boolean
   periodLocked: boolean
-  /** Box Postup má na řadě daňové posouzení. Nenačtený stav je false: nabídne se ověření připravenosti. */
-  assessmentTodo: boolean
+  /** Krok před ověřením, který má box Postup na řadě. Nenačtený stav je null: nabídne se ověření připravenosti. */
+  stepTodo: 'profile' | 'assessment' | null
   readinessChecked: boolean
   calculationReady: boolean
   failedStep: Pick<ReadinessStep, 'step' | 'code'> | null
@@ -54,8 +54,8 @@ export function nonprofitDppoNextStep(s: NextStepState): NextStep {
   if (s.form) return s.form === 'profile' ? 'profileForm' : s.form === 'accept' ? 'acceptForm' : 'revokeForm'
   if (!s.supported) return 'none'
   if (!s.hasProfile) return s.periodLocked || !s.can.manage ? 'none' : 'profileForm'
-  // Bez potvrzeného posouzení by ověření jen ohlásilo, že chybí.
-  if (!s.readinessChecked) return s.assessmentTodo && s.can.manage ? 'assessment' : 'check'
+  // Bez potvrzeného posouzení nebo s odmítnutým profilem by ověření jen ohlásilo, že chybí.
+  if (!s.readinessChecked) return !s.stepTodo || !s.can.manage ? 'check' : s.stepTodo === 'profile' ? 'editProfile' : 'assessment'
   if (!s.calculationReady) return failedStepAction(s)
   if (s.native === 'network' || s.native === 'mismatch') return 'check'
   if (s.native === 'rejected' || s.native === 'preliminary') return 'none'

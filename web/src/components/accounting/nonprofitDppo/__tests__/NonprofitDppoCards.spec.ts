@@ -483,14 +483,20 @@ describe('rozepsaná práce', () => {
 
 describe('stav pro stránku nad plochou', () => {
   it('hlavní akce vede k posouzení, dokud je na řadě, a ověření zůstane v kartě', async () => {
-    await open({ assessmentTodo: true })
+    await open({ stepTodo: 'assessment' })
     expect(filled()).toEqual(['nonprofitDppo.readiness.links.sources'])
     expect(JSON.parse(button('nonprofitDppo.readiness.links.sources')!.attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '2025' } })
     expect(button('nonprofitDppo.checkReadiness', card('readiness'))).toBeDefined()
     // Jeden odkaz na posouzení stačí.
     expect(button('nonprofitDppo.assessment')).toBeUndefined()
-    await w.setProps({ assessmentTodo: false })
+    await w.setProps({ stepTodo: null })
     expect(filled()).toEqual(['nonprofitDppo.checkReadiness'])
+  })
+  it('k akceptaci předběžného výpočtu stránku neposílá, karta ji nabízí dál', async () => {
+    api.native.mockResolvedValue(nativeState({ preliminary: true }))
+    await open(); await check(ready())
+    expect(status()).toMatchObject({ acceptanceHelps: false, filingReady: false })
+    expect(button('nonprofitDppo.acceptance.accept', card('filing'))).toBeDefined()
   })
   it('dokončené přiznání odliší od připraveného', async () => {
     api.native.mockResolvedValueOnce(nativeState())

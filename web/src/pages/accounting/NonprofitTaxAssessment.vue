@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { nonprofitDppoApi } from '@/api/nonprofitDppo'
 import type { AcceptanceState, LegalOverview } from '@/api/nonprofitDppoTypes'
+import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import J6AssessmentWorkspace from '@/components/accounting/nonprofitTax/J6AssessmentWorkspace.vue'
@@ -24,6 +25,7 @@ const canManage = computed(() => auth.can('accounting.periods.close', 'write'))
 const showFindings = computed(() => route.query?.findings === '1')
 /** `?bulk=1` otevře rovnou hromadné doplnění členění podkladů. */
 const showBulk = computed(() => route.query?.bulk === '1')
+
 let activationCount = 0
 
 watch([periodId, supplierId], () => { reloadKey.value += 1 })
@@ -55,11 +57,11 @@ function progressChanged(state: J6WorkspaceProgress | null) {
   if (loaded) void loadExtras()
 }
 /** Údaje, které plocha nemá; po každém načtení přehledu, aby se ukázala i změna z jiné stránky. Chyba = krok zůstane neověřený. */
-async function loadExtras() {
+async function loadExtras(returned = false) {
   const ticket = ++extrasTicket
   const supplierNow = supplierId.value
   // Načtený profil platí, dokud nepřijde nový: bez něj by uzavřené období čtenáře na chvíli vypadalo jako otevřené.
-  acceptance.value = null
+  if (!returned) acceptance.value = null
   let profileRead = false
   try {
     const profile = await nonprofitDppoApi.profile(supplierNow, periodId.value)
@@ -69,16 +71,25 @@ async function loadExtras() {
     profileRead = true
     // Akceptace se vede zvlášť pro každý formulář: bez kódu by server vrátil akceptaci staršího.
     const form = nonprofitDppoReturnBlock(profile.capabilities) ? null : profile.capabilities.form_manifest?.form_code
-    if (!form) return
+    if (!form) return void (acceptance.value = null)
     const accepted = await nonprofitDppoApi.acceptance(supplierNow, form)
     if (ticket === extrasTicket) acceptance.value = accepted
   } catch {
     // Nenačtený údaj je null, tedy neověřený. Výpadek samotné akceptace nesmí zahodit právě načtený profil.
-    if (ticket !== extrasTicket || profileRead) return
+    if (ticket !== extrasTicket) return
+    acceptance.value = null
+    if (profileRead) return
     legal.value = null
     legalFailed.value = true
   }
 }
+// Profil i akceptace se potvrzují na obrazovce DPPO, třeba v jiné záložce. Celý přehled se kvůli nim načte znovu, jen když
+// na právě potvrzený profil čeká a není otevřený koncept s rozepsanými údaji.
+useReturnRefresh(async () => {
+  if (progressLoading.value) return
+  await loadExtras(true)
+  if (progress.value?.profile === 'missing' && progress.value.draft === 'none' && legal.value?.latest) reloadKey.value += 1
+})
 const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null>(() => {
   const state = progress.value
   if (!state) return null
@@ -90,6 +101,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     canManage: canManage.value,
     canClassify: auth.can('accounting', 'write'),
     canReadReports: auth.can('reports'),
+    canWriteReports: auth.can('reports', 'write'),
     locked: state.locked || (profile !== null && !['open', 'closing'].includes(profile.period.status)),
     profile: state.profile ?? (profile && !canManage.value ? (profile.latest ? 'confirmed' : 'missing') : null),
     profileRevision: profile?.latest?.id ?? null,

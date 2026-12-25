@@ -570,6 +570,36 @@ describe('Nonprofit tax assessment progress box', () => {
     failed.unmount()
   })
 
+  it('reads the acceptance and a newly confirmed profile again on return to the browser tab', async () => {
+    const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await flushPromises() }
+    const profile = { period: { id: 7, status: 'open' }, latest: { id: 1 }, capabilities: { form_manifest: { form_code: 'dppdp9' } } }
+    mocks.readerProfile.mockResolvedValue(profile)
+    mocks.acceptance.mockResolvedValue({ accepted: false, stale: false, can_change: true })
+    mocks.currentDraft.mockResolvedValue({ draft: null, capabilities: null, legal_profile: { state: 'manual', current: { id: 1 }, pinned: null, pinnable: false } })
+    const wrapper = render()
+    await flushPromises()
+    expect(step(wrapper, 'profile').attributes('data-status')).toBe('done')
+    expect(step(wrapper, 'acceptance').attributes('data-status')).not.toBe('done')
+    mocks.acceptance.mockResolvedValue({ accepted: true, stale: false, can_change: true })
+    mocks.periodSummary.mockClear()
+    await back()
+    expect(step(wrapper, 'acceptance').attributes('data-status')).toBe('done')
+    // Přehled podkladů se kvůli tomu znovu nenačítá.
+    expect(mocks.periodSummary).not.toHaveBeenCalled()
+    wrapper.unmount()
+    // Stránka čekala na profil: teprve jeho potvrzení načte přehled znovu.
+    mocks.readerProfile.mockResolvedValue({ ...profile, latest: null })
+    mocks.currentDraft.mockResolvedValue({ draft: null, capabilities: null, legal_profile: { state: 'manual', current: null, pinned: null, pinnable: false } })
+    const waiting = render()
+    await flushPromises()
+    expect(step(waiting, 'profile').attributes('data-status')).toBe('todo')
+    mocks.readerProfile.mockResolvedValue(profile)
+    mocks.currentDraft.mockResolvedValue({ draft: null, capabilities: null, legal_profile: { state: 'manual', current: { id: 1 }, pinned: null, pinnable: false } })
+    await back()
+    expect(step(waiting, 'profile').attributes('data-status')).toBe('done')
+    waiting.unmount()
+  })
+
   it('asks for the acceptance of the form of this period, not of another year', async () => {
     mocks.acceptance.mockImplementation((_supplier: number, form?: string) => Promise.resolve({ accepted: form !== 'dppd10', stale: false, can_change: true }))
     const profile = { period: { id: 7, status: 'open' }, latest: { id: 1 }, capabilities: { form_manifest: { form_code: 'dppd10' } } }

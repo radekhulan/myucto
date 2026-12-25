@@ -50566,7 +50566,8 @@
       "close": "dělá uživatel s právem uzavírat období",
       "classify": "dělá uživatel s právem zápisu v účetnictví",
       "admin": "dělá správce firmy",
-      "reports": "dělá uživatel s přístupem k výkazům"
+      "reports": "dělá uživatel s přístupem k výkazům",
+      "reportsWrite": "dokončí uživatel s právem zápisu ve výkazech"
     },
     "actions": {
       "profile": "Otevřít právní profil",

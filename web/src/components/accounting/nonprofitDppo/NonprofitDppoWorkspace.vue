@@ -27,7 +27,7 @@ import { nonprofitDppoReturnBlock, type NonprofitDppoCard as CardKey, type Nonpr
 import { differs, emptyAcceptanceForm, emptySavingsForm, profileFormOf } from './nonprofitDppoForms'
 import { nonprofitDppoAcceptanceHelps, NOT_ACCEPTED_CODE, SOURCES_INCOMPLETE_CODE, nonprofitDppoNextStep, type NativeResult } from './nonprofitDppoNextStep'
 import { dayAfter, fallbackPeriod, lastEndedPeriod, periodLocked, usableAsDefault } from './nonprofitDppoPeriod'
-const props = withDefaults(defineProps<{ supplier: number; canManage: boolean; canEditReturn?: boolean; canWriteAccounting?: boolean; canReadReports?: boolean; canCreatePeriod?: boolean; initialPeriod?: number; initialYear?: number; /** Box Postup nad kartami má na řadě daňové posouzení. */ assessmentTodo?: boolean }>(), { canReadReports: true })
+const props = withDefaults(defineProps<{ supplier: number; canManage: boolean; canEditReturn?: boolean; canWriteAccounting?: boolean; canReadReports?: boolean; canCreatePeriod?: boolean; initialPeriod?: number; initialYear?: number; /** Krok před ověřením, který má box Postup na řadě. */ stepTodo?: 'profile' | 'assessment' | null }>(), { stepTodo: null, canReadReports: true })
 const emit = defineEmits<{ period: [id: number]; status: [value: NonprofitDppoStatus] }>()
 const { t, locale } = useI18n()
 const periods = ref<AccountingPeriod[]>([]), period = ref(0), legal = ref<LegalOverview | null>(null), savings = ref<SavingOverview | null>(null), native = ref<NonprofitDppoState | null>(null)
@@ -425,7 +425,7 @@ const nextStep = computed(() => {
   loading: loading.value,
   uncertain: uncertain.value || reductionState.value.uncertain, loadFailed: periodsFailed.value || profileFailed.value, hasPeriods: periods.value.length > 0, periodSelected: Boolean(legal.value),
   reviewOpen: Boolean(pending.value), form: activeForm.value === 'accept' && !canSubmitAcceptance.value ? null : activeForm.value, supported: supported.value, hasProfile: Boolean(legal.value?.latest), periodLocked: Boolean(legal.value && periodLocked(legal.value.period)),
-  assessmentTodo: props.assessmentTodo,
+  stepTodo: props.stepTodo,
   readinessChecked: caps?.readiness_checked === true || Boolean(caps && calculationReady(caps)), calculationReady: Boolean(caps && calculationReady(caps)),
   failedStep: caps?.readiness_steps?.find(step => step.status === 'failed') ?? null, native: nativeResult.value,
   finalizeBlock: finalize && !finalize.allowed ? finalize.code ?? '' : null, accepted: acceptance.value ? acceptance.value.accepted : caps?.calculation_accepted !== false, filingReady: filingReady.value,
@@ -506,7 +506,7 @@ const errorIn = computed(() => errorCard.value && (errorCard.value === 'savings'
 const cardError = (card: CardKey) => errorIn.value === card ? error.value : ''
 /** Akceptace z boxu Postup: formulář otevře, jen když ho nabízí i horní lišta; jinak zaměří kartu, kde je důvod, akce nebo už otevřený formulář. */
 function openAcceptance() { if (nextStep.value === 'accept') void openForm('accept'); else focusCard('filing', true) }
-defineExpose({ focusCard, checkReadiness, openAcceptance })
+defineExpose({ focusCard, checkReadiness, openAcceptance, dropReadiness })
 
 const status = computed<NonprofitDppoStatus>(() => {
  // Profil jiného než vybraného období se nikdy neposílá: po přepnutí platí `loading`, dokud nedojdou údaje nového období.
@@ -516,7 +516,7 @@ const status = computed<NonprofitDppoStatus>(() => {
   loading: !own && !periodsFailed.value && !profileFailed.value && (busy.value || !periodsLoaded.value || period.value !== 0),
   profile: own?.latest ?? null, profileError: !own && (periodsFailed.value || profileFailed.value),
   readiness: { checked, calculationReady: checked && caps?.calculation_ready === true, steps: checked ? caps?.readiness_steps ?? [] : [] },
-  acceptance: own ? acceptance.value : null, acceptanceError: acceptanceFailed.value, acceptanceHelps: Boolean(own) && acceptanceHelps.value, filingReady: Boolean(own) && filingReady.value, finalized: Boolean(own) && native.value?.return.status === 'final', formPeriodUnsupported: Boolean(own) && formPeriodUnsupported.value,
+  acceptance: own ? acceptance.value : null, acceptanceError: acceptanceFailed.value, acceptanceHelps: Boolean(own) && acceptanceHelps.value && !preliminary.value, filingReady: Boolean(own) && filingReady.value, finalized: Boolean(own) && native.value?.return.status === 'final', formPeriodUnsupported: Boolean(own) && formPeriodUnsupported.value,
   returnBlock: caps ? nonprofitDppoReturnBlock(caps) : null,
  }
 })

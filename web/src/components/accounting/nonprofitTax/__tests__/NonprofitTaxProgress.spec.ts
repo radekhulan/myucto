@@ -17,7 +17,7 @@ vi.mock('@/api/errors', () => ({ apiErrorMessage: (error: Error) => error.messag
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('cs'), t: (key: string, params?: object) => key + (params && Object.keys(params).length ? ' ' + JSON.stringify(params) : ''),
   te: (key: string) => /assessment_stale|legal_profile_unavailable|sources_incomplete|mixed_framework|fund_rules_outdated/.test(key) }) }))
 
-const base: Omit<NonprofitTaxProgressState, 'verification'> = { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, locked: false,
+const base: Omit<NonprofitTaxProgressState, 'verification'> = { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, canWriteReports: true, locked: false,
   profile: 'confirmed', profileRevision: 31, returnBlock: null, findings: 0, draft: 'none', groups: { state: 'none' }, preview: false,
   assessment: { revision: 2, status: 'confirmed', conversionRequired: false, sameSources: true }, acceptance: null, filing: null }
 function render(state: Partial<typeof base> = {}) {

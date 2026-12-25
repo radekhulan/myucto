@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onActivated, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSupplierStore } from '@/stores/supplier'
 import { useAuthStore } from '@/stores/auth'
+import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import { reportYearFromQuery } from '@/composables/useReportPeriodQuery'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { ReadinessStep } from '@/api/nonprofitDppoTypes'
@@ -52,16 +53,22 @@ function statusChanged(next: NonprofitDppoStatus) {
   status.value = next
   const key = next.period ? next.supplier + ':' + next.period.id : ''
   const changed = key !== headFor
-  if (changed) {
+  // Ani hlava téhož období nepřežije nové načtení: posouzení se mezitím mohlo odvolat.
+  if (changed || next.loading) {
     headFor = key
     headTicket++
     head.value = null
   }
   if (!next.loading && (changed || previous?.loading || (next.readiness.checked && !previous?.readiness.checked))) void loadHead()
 }
-// Posouzení se mezitím mohlo potvrdit nebo odvolat na své stránce.
-let activations = 0
-onActivated(() => { if (activations++ > 0) void loadHead() })
+const headKey = () => head.value ? [head.value.assessment_id, head.value.revision_no, head.value.status].join(':') : ''
+// Posouzení se mezitím mohlo potvrdit nebo odvolat v jiné záložce; dřívější ověření připravenosti pak neplatí.
+useReturnRefresh(async () => {
+  if (!status.value?.period || status.value.loading) return
+  const before = headKey(), ticket = headTicket + 1
+  await loadHead()
+  if (ticket === headTicket && head.value && headKey() !== before && status.value?.readiness.checked && !status.value.locked) workspace.value?.dropReadiness()
+})
 
 function problemStep(step: ReadinessStep): 'profile' | 'dimensions' | 'assessment' {
   if (step.step === 'legal_profile') return 'profile'
@@ -83,6 +90,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     canManage: canManage.value,
     canClassify: canWriteAccounting.value,
     canReadReports: canReadReports.value,
+    canWriteReports: canEditReturn.value,
     locked: !['open', 'closing'].includes(s.period.status),
     profile: !s.profile ? 'missing' : rejected ? 'unavailable' : 'confirmed',
     profileRevision: s.profile?.id ?? null,
@@ -102,8 +110,10 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
 const returnLink = computed(() => status.value?.filingReady && status.value.period
   ? { name: 'reports-income-tax', query: { type: 'po', year: String(status.value.period.fiscal_year), tab: 'nahled' } } : undefined)
 /** Hlavní akce plochy se řídí přímo krokem boxu, aby si neprotiřečily. */
-const assessmentTodo = computed(() => boxState.value !== null
-  && nonprofitTaxSteps({ ...boxState.value, verification: null }).some(step => step.key === 'assessment' && step.status === 'todo'))
+const stepTodo = computed(() => {
+  const todo = boxState.value && nonprofitTaxSteps({ ...boxState.value, verification: null }).find(step => step.status === 'todo')
+  return todo?.key === 'profile' || todo?.key === 'assessment' ? todo.key : null
+})
 /** Klik na krok jen ukáže jeho kartu, nic nespustí. */
 function showCard(place: NonprofitTaxStepPlace) {
   if (place === 'profile' || place === 'filing') workspace.value?.focusCard(place)
@@ -119,7 +129,7 @@ function goToCard(action: NonprofitTaxStepAction) {
 }
 </script>
 <template>
-  <NonprofitDppoWorkspace v-if="id" ref="workspace" :key="id" :supplier="id" :can-manage="canManage" :can-edit-return="canEditReturn" :can-write-accounting="canWriteAccounting" :can-read-reports="canReadReports" :can-create-period="canCreatePeriod" :initial-period="initialPeriod" :initial-year="initialYear" :assessment-todo="assessmentTodo" @period="syncPeriod" @status="statusChanged">
+  <NonprofitDppoWorkspace v-if="id" ref="workspace" :key="id" :supplier="id" :can-manage="canManage" :can-edit-return="canEditReturn" :can-write-accounting="canWriteAccounting" :can-read-reports="canReadReports" :can-create-period="canCreatePeriod" :initial-period="initialPeriod" :initial-year="initialYear" :step-todo="stepTodo" @period="syncPeriod" @status="statusChanged">
     <template #progress>
       <NonprofitTaxProgress v-if="boxState && status?.period" :key="status.period.id" :period-id="status.period.id" :state="boxState" :loading="status.locked" :return-link="returnLink" @go="goToCard" @open="showCard" />
     </template>

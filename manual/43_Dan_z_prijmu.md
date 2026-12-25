@@ -1233,7 +1233,8 @@ a jiné období vyberete v poli **Účetní období**. Máte-li na stránce roze
 i **Obnovit podklady** se nejdřív zeptá, zda je zahodit.
 
 Seznam **Postup** vlevo vedle karet, stejný jako v průvodci uzávěrkou, ukazuje celý postup od právního profilu přes daňové
-posouzení až po přiznání: co je hotové, co udělat teď a co stránka zatím neověřila. Klik na krok ukáže jeho kartu nebo daňové
+posouzení až po přiznání: co je hotové, co udělat teď a co stránka zatím neověřila. Dokud posouzení není
+potvrzené, zastupuje jeho dílčí kroky jediný krok **Daňové posouzení**. Klik na krok ukáže jeho kartu nebo daňové
 posouzení stejného období. Tlačítko pod krokem na řadě vede rovnou k jeho akci: **Otevřít akceptaci** otevře její formulář
 a **Otevřít přiznání a podání** přejde na přiznání za rok období. **Ověřit připravenost výpočtu** ověření rovnou spustí;
 když najde nedostatky, **Zobrazit nedostatky** vede na kartu s důvody. Krok **Přiznání DPPO** je **připraveno**, když
