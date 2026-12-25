@@ -156,6 +156,7 @@ final class CostCorrectionOriginalsTest extends TestCase
         $lines[] = array_key_first($this->costLines($note));
         $found = $this->find($lines);
         self::assertSame([false, true, true, false], array_map(static fn (int $line): bool => $found[$line]['standing'], $lines));
+        self::assertSame(4000, $found[$lines[1]]['corrected_cents']);
     }
 
     private function link(int $entry, int $reversal): void

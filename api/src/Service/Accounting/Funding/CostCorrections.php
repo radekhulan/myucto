@@ -292,7 +292,7 @@ final class CostCorrections
         $corrected = $basis === self::REVERSAL ? $total : 0;
         // Dobropis neurčuje řádek dokladu, porovnává se proto s celým dokladem. Storna se netýká: může patřit k novému zaúčtování.
         if ($basis === self::CREDIT_NOTE) foreach ($this->costLines(array_filter($this->groups[$this->groupOf[$entry]] ?? [], fn (int $id): bool => isset($this->noteOf[$id]))) as $id) {
-            if ($this->entries[$this->lines[$id]['entry_id']]['entry_date'] <= $until && $this->valid($id, $until)) $corrected -= $this->lines[$id]['cost_cents'];
+            if ($this->entries[$this->lines[$id]['entry_id']]['entry_date'] <= $until && $this->standing($id, $until)) $corrected -= $this->lines[$id]['cost_cents'];
         }
         $lines = $this->allocatedTo(array_values($found), $lineId, $until);
         $document = $basis === self::CREDIT_NOTE ? $this->allocatedTo(array_values($found), 0, $until) : $lines;
@@ -304,7 +304,7 @@ final class CostCorrections
                 'account_code' => $this->lines[$id]['account_code'], 'amount_cents' => $this->lines[$id]['cost_cents']];
         }, $ids);
 
-        return ['basis' => $basis, 'lines' => $described($lines), 'document' => $described($document), 'total_cents' => $total, 'corrected_cents' => $corrected, 'standing' => $reversed === null && $this->chain($entry, $pair, $until) === []];
+        return ['basis' => $basis, 'lines' => $described($lines), 'document' => $described($document), 'total_cents' => $total, 'corrected_cents' => $corrected, 'standing' => $this->standing($source, $until)];
     }
 
     /** Řádky, kterými vyžádaný řádek vstupuje do podkladů J6: cíle společné alokace, jinak on sám. @return list<int> */
@@ -524,6 +524,12 @@ final class CostCorrections
             $out = [...$out, ...($same === [] ? array_keys($targets) : $same)];
         }
         return array_values(array_unique($out));
+    }
+
+    /** Řádek opravy, který do data nic nezrušilo ani znovu neobnovilo: jen u něj je zřejmé, který zápis opravu nese. */
+    private function standing(int $line, string $until): bool
+    {
+        return $this->corrected($line) === null && $this->chain($this->lines[$line]['entry_id'], $this->lines[$line]['pair_no'], $until) === [];
     }
 
     /** Řádek k datu platí: není zrušený ani sám není opravou. */

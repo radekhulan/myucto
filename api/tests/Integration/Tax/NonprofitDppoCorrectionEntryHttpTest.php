@@ -394,6 +394,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
             'zrušený dobropis nic neprokazuje' => [[3 => ['518', -9000, 0, false]], []],
             'zrušený dobropis neovlivní platný' => [[3 => ['518', -9000, 0, false], 4 => ['518', -9000, 0, true]], [4 => -8000]],
             'dva dobropisy se sčítají' => [[3 => ['518', -6000, 0, true], 4 => ['518', -5000, -5000, true]], [3 => -5000]],
+            'poměr zaokrouhlený po řádcích' => [[3 => ['518', -3670, -3336, true], 4 => ['518', -3670, -3336, true], 5 => ['518', -3660, -3327, true]], []],
             'uznané víc, než doklad měl' => [[3 => ['518', -10500, -10500, true]], [3 => -10000]],
             'opraví se řádek s účtem uznané části' => [[3 => ['518', -10000, -9000, true], 4 => ['513', -1000, 0, true]], [3 => -10000]],
             'změnitelný řádek má přednost před účtem' => [[3 => ['513', -10000, -9000, true], 4 => ['518', -1000, 0, true]], [3 => -10000], [4]],
@@ -530,8 +531,8 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertSame([-2000, 0], [$found[3]['cents'], $found[4]['cents']]);
     }
 
-    /** Dobropis smíšené faktury s řádkem nedaňového dokladu: u něj zadání změnit nejde, upozornění by nemělo řešení. */
-    public function testUncertainWarningSkipsForcedLine(): void
+    /** Nedaňový dobropis smíšené faktury: vejde-li se do neuznané části, je v pořádku. Větší ukáže upozornění. */
+    public function testForcedCreditNoteOfPartlyDeductibleInvoice(): void
     {
         $period = $this->period;
         $this->period = $this->previousPeriod();
@@ -543,6 +544,28 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $this->post('602', '1000.00');
         $credit = $this->nonDeductibleCredit($invoice, '-5.00');
         $this->confirm([], [], [$credit => 0]);
+        self::assertSame([[], true], [$this->reasons(), $this->check()['can_finalize']]);
+    }
+
+    /** Nedaňový dobropis celého nákladu, který byl loni uznaný z 80 %: nula správně být nemůže. */
+    public function testForcedCreditNoteLargerThanNonDeductiblePartWarns(): void
+    {
+        [$invoice] = $this->priorInvoices([8000]);
+        $credit = $this->nonDeductibleCredit($invoice, '-100.00');
+        $this->confirm([], [], [$credit => 0]);
+        self::assertSame([[$credit => NonprofitDppoCorrectionCheck::PARTIAL], true], [$this->reasons(), $this->check()['can_finalize']]);
+        self::assertStringContainsString('opravte nejdřív účet', implode(' ', array_column($this->check()['checks'], null, 'key')['cost_corrections_review']['value']['issues']));
+    }
+
+    /** Letošní faktura celá v činnosti mimo předmět daně základ nesnížila, její dobropis v hospodářské činnosti proto nic nevrací. */
+    public function testCreditNoteOfInvoiceEntirelyOutOfScope(): void
+    {
+        $this->post('602', '1000.00');
+        $invoice = $this->purchase();
+        $cost = $this->post('518', '100.00', source: $invoice);
+        [$main, $economic] = $this->postLines([['518', '-30.00'], ['518', '-20.00', ['activity' => 'economic']]], source: $this->purchase($invoice));
+        $this->nonbusiness = [$this->post('602', '100.00'), $this->post('518', '300.00'), $cost, $main];
+        $this->confirm([], [], [$economic => 0]);
         self::assertSame([[], true], [$this->reasons(), $this->check()['can_finalize']]);
     }
 
