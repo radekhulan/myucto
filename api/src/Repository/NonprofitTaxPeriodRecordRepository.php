@@ -86,6 +86,7 @@ final class NonprofitTaxPeriodRecordRepository
 
     /**
      * Platné záznamy období v pořadí uložení (id). Uložení jde po chuncích podkladu, sousední záznamy proto leží v týchž chuncích.
+     * Index se vynucuje: kvůli řazení a LIMIT by optimalizátor (12.3) šel po primárním klíči přes záznamy všech období a firem.
      *
      * @param ?string $group klíč skupiny řádku v době uložení
      * @return list<array<string,mixed>>
@@ -104,7 +105,7 @@ final class NonprofitTaxPeriodRecordRepository
             $where .= " AND r.record_kind='decision' AND JSON_VALUE(r.row_json,'$.group') COLLATE utf8mb4_nopad_bin=?";
             $params[] = $group;
         }
-        $stmt = $this->db->pdo()->prepare('SELECT ' . self::COLUMNS . self::AUTHOR . " FROM nonprofit_tax_period_records r LEFT JOIN users u ON u.id=r.created_by
+        $stmt = $this->db->pdo()->prepare('SELECT ' . self::COLUMNS . self::AUTHOR . " FROM nonprofit_tax_period_records r FORCE INDEX (ix_ntpr_head) LEFT JOIN users u ON u.id=r.created_by
             WHERE r.supplier_id=? AND r.period_id=? AND r.id>?{$where} AND r.state='active' AND " . self::LATEST . " ORDER BY r.id LIMIT {$limit}");
         $stmt->execute($params);
         return array_map(self::decode(...), $stmt->fetchAll(PDO::FETCH_ASSOC));
@@ -122,6 +123,7 @@ final class NonprofitTaxPeriodRecordRepository
 
     /**
      * Kolik platných rozhodnutí období stojí na doložení druhů činnosti (tolik jich přestane platit jeho zrušením).
+     * Index se vynucuje: řádky s JSON jsou dlouhé a optimalizátor by jinak kvůli jednomu období četl celou tabulku.
      *
      * @param list<string> $activityKinds
      * @return array<string,array<string,int>> postavení => druh => počet
@@ -130,7 +132,7 @@ final class NonprofitTaxPeriodRecordRepository
     {
         $out = [];
         foreach (J6InBatch::chunks($activityKinds) as $batch) {
-            $stmt = $this->db->pdo()->prepare('SELECT r.posture_key,r.activity_kind_id,COUNT(*) FROM nonprofit_tax_period_records r
+            $stmt = $this->db->pdo()->prepare('SELECT r.posture_key,r.activity_kind_id,COUNT(*) FROM nonprofit_tax_period_records r FORCE INDEX (ix_ntpr_activity)
                 WHERE r.supplier_id=? AND r.period_id=? AND r.activity_kind_id IN (' . J6InBatch::marks($batch) . ") AND r.record_kind='decision' AND r.state='active'
                   AND " . self::LATEST . ' GROUP BY r.posture_key,r.activity_kind_id');
             $stmt->execute([$supplierId, $periodId, ...$batch]);
@@ -146,7 +148,7 @@ final class NonprofitTaxPeriodRecordRepository
      */
     public function cohorts(int $supplierId, int $periodId, string $posture): array
     {
-        return $this->cohortCounts("nonprofit_tax_period_records r WHERE r.supplier_id=? AND r.period_id=? AND r.activity_kind_id IS NOT NULL
+        return $this->cohortCounts("nonprofit_tax_period_records r FORCE INDEX (ix_ntpr_activity) WHERE r.supplier_id=? AND r.period_id=? AND r.activity_kind_id IS NOT NULL
             AND r.posture_key=? AND r.record_kind='decision' AND r.state='active' AND " . self::LATEST, [$supplierId, $periodId, $posture]);
     }
 

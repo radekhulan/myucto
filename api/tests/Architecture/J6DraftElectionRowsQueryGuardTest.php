@@ -24,6 +24,17 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
         self::assertMatchesRegularExpression('/period_id=\? ORDER BY id DESC LIMIT 1/', $sql, 'Poslední zápis období po indexu.');
     }
 
+    /** Počty uložených rozhodnutí podle činnosti čtou jen záznamy období, ne celou tabulku (EXPLAIN bez vynucení dal ALL nad 220 000 záznamy). */
+    public function testPeriodRecordCountsStayInThePeriodByIndex(): void
+    {
+        foreach (['dependents', 'cohorts'] as $method) {
+            self::assertStringContainsString('nonprofit_tax_period_records r FORCE INDEX (ix_ntpr_activity) WHERE r.supplier_id=? AND r.period_id=?',
+                self::sqlOf(new \ReflectionMethod(\MyInvoice\Repository\NonprofitTaxPeriodRecordRepository::class, $method)), $method);
+        }
+        self::assertStringContainsString('nonprofit_tax_period_records r FORCE INDEX (ix_ntpr_head)',
+            self::sqlOf(new \ReflectionMethod(\MyInvoice\Repository\NonprofitTaxPeriodRecordRepository::class, 'page')), 'page');
+    }
+
     /**
      * Řádky snímku podle rozsahu klíče z dnešního deníku (bez průchodu snímkem a bez kontroly klíče) jsou správné jen nad
      * konceptem, jehož podklady odpovídají deníku. Čtou je tři místa. Nabídka přijetí před nimi ověří zastarání konceptu
@@ -101,14 +112,14 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
         return $code;
     }
 
-    /** Řetězce (SQL) v kódu metody bez komentářů. */
+    /** Řetězce (SQL) v kódu metody bez komentářů, i části řetězců s proměnnou. */
     private static function sqlOf(\ReflectionMethod $method): string
     {
         $lines = file((string) $method->getFileName());
         $source = implode('', array_slice($lines, $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1));
         $sql = '';
         foreach (token_get_all("<?php\n" . $source) as $token) {
-            if (is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING) $sql .= ' ' . preg_replace('/\s+/', ' ', $token[1]);
+            if (is_array($token) && in_array($token[0], [T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE], true)) $sql .= ' ' . preg_replace('/\s+/', ' ', $token[1]);
         }
         return $sql;
     }
