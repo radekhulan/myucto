@@ -18,11 +18,21 @@ function host(period: { id: number } = { id: 7 }) {
 }
 const step = (over: Record<string, unknown> = {}) => ({ counts: {}, items: [], activities: [], changes: 0, next: null, revision: 4, head: 9, posture: 'rules:non_vpp', check: null, invalidated: null, ...over })
 const activity = (kind: string, name: string) => ({ activity_kind_id: kind, class: name, saved: null })
-const planOf = (over: Partial<PeriodRecordPlan>): PeriodRecordPlan => ({ mode: 'save', scope: {}, replace: false, counts: {}, items: [], itemsTotal: 0, activities: [], changes: 0, revision: 4, head: 9, check: 'c', invalidated: [], ...over })
+const planOf = (over: Partial<PeriodRecordPlan>): PeriodRecordPlan => ({ mode: 'save', scope: {}, replace: false, counts: {}, items: [], itemTotals: {}, activities: [], changes: 0, revision: 4, head: 9, check: 'c', invalidated: [], ...over })
 
 beforeEach(() => { vi.resetAllMocks() })
 
 describe('useJ6PeriodRecords', () => {
+  it('many informative lines do not push out the lines to resolve', async () => {
+    const items = (count: number, name: string) => Array.from({ length: count }, (_, index) => ({ source_id: `${name}:${index}`, class: name }))
+    mocks.plan
+      .mockResolvedValueOnce(step({ counts: { new: PERIOD_RECORD_ITEM_LIMIT + 20 }, items: items(PERIOD_RECORD_ITEM_LIMIT + 20, 'new'), next: 500, check: 'token', invalidated: [] }))
+      .mockResolvedValueOnce(step({ counts: { overwrite: 1 }, items: items(1, 'overwrite') }))
+    const plan = await host().records.prepare('save', {}, 4)
+    expect(plan!.items.filter(item => item.class === 'overwrite')).toHaveLength(1)
+    expect([plan!.items.length, plan!.itemTotals]).toEqual([PERIOD_RECORD_ITEM_LIMIT + 1, { new: PERIOD_RECORD_ITEM_LIMIT + 20, overwrite: 1 }])
+  })
+
   it('walks the plan on one period state and sums the steps', async () => {
     mocks.plan
       .mockResolvedValueOnce(step({ counts: { new: 2 }, activities: [activity('5', 'new')], next: 500, check: 'token', invalidated: [{ activity_kind_id: '5', decisions: 3, pending: true }] }))
@@ -104,10 +114,10 @@ describe('useJ6PeriodRecords', () => {
   })
 
   it('bounds the listed rows but not their number', async () => {
-    const items = Array.from({ length: PERIOD_RECORD_ITEM_LIMIT + 20 }, (_, id) => ({ source_id: `line:${id}` }))
+    const items = Array.from({ length: PERIOD_RECORD_ITEM_LIMIT + 20 }, (_, id) => ({ source_id: `line:${id}`, class: 'overwrite' }))
     mocks.plan.mockResolvedValueOnce(step({ items, next: 500, check: 'token' })).mockResolvedValueOnce(step({ items: items.slice(0, 5) }))
     const plan = await host().records.prepare('save', {}, 4)
-    expect([plan!.items.length, plan!.itemsTotal]).toEqual([PERIOD_RECORD_ITEM_LIMIT, PERIOD_RECORD_ITEM_LIMIT + 25])
+    expect([plan!.items.length, plan!.itemTotals]).toEqual([PERIOD_RECORD_ITEM_LIMIT, { overwrite: PERIOD_RECORD_ITEM_LIMIT + 25 }])
   })
 })
 

@@ -48561,6 +48561,7 @@
     "stopped": "Writing stopped. Everything written so far is kept. Run the action again; finished lines are skipped.",
     "noRows": "There are no lines in this scope.",
     "items": "Lines to resolve",
+    "renewed": "Decisions cancelled earlier that will be valid again once saved: {count}",
     "moreItems": "Showing {shown} of {total} lines.",
     "removedCohorts": "Removed price cohorts: {cohorts}.",
     "draftDecision": "In the draft: {title}",
@@ -48627,6 +48628,7 @@
         "replace": "Replace manual decision: {count} line | Replace manual decision: {count} lines",
         "link": "Manual decision identical to the saved one: {count} line | Manual decision identical to the saved one: {count} lines",
         "removed": "Remove cancelled: {count} line | Remove cancelled: {count} lines",
+        "cancelled": "Saved decision was cancelled: {count} line | Saved decision was cancelled: {count} lines",
         "confirm": "Changed, needs confirmation: {count} line | Changed, needs confirmation: {count} lines",
         "refused": "Saved decision fails the check: {count} line | Saved decision fails the check: {count} lines",
         "resave": "Save for the period again: {count} line | Save for the period again: {count} lines",
@@ -48640,6 +48642,7 @@
         "update": "A newer version is saved for the period.",
         "replace": "The manual decision will be replaced by the saved one.",
         "removed": "The saved decision was cancelled and will be removed from the draft.",
+        "cancelled": "Someone cancelled the decision saved for the period and the draft has none. Decide the line; you can start from the cancelled content.",
         "confirm": "The line has changed since saving. Decide it and save it for the period again.",
         "refused": "The saved decision fails the calculation rules and will not stay in the draft.",
         "resave": "The content is the same, but the line has changed since saving. Save it for the period again.",
@@ -48649,6 +48652,7 @@
       "activities": {
         "write": "evidence will be added",
         "update": "evidence will be updated",
+        "cancelled": "someone cancelled the saved evidence and the draft has none, complete it on the Activities tab",
         "removed": "evidence was cancelled and will be removed from the draft",
         "manual": "your evidence differs from the saved one and is kept"
       }

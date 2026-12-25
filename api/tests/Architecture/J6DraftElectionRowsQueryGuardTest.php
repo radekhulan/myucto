@@ -44,10 +44,11 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
             if ($file->getExtension() !== 'php') continue;
             $code = (string) file_get_contents($file->getPathname());
             if (!str_contains($code, 'nonprofit_tax_period_records')) continue;
-            $count = preg_match_all('/\bversion_no\s*(?:>|<)|MAX\(\s*(?:\w+\.)?version_no/i', $code);
+            $count = preg_match_all('/\bversion_no\s*(?:>|<)|MAX\(\s*(?:\w+\.)?version_no|ORDER\s+BY[^\'";]*\bversion_no/i', $code);
             if ($count > 0) $found[$file->getBasename('.php')] = $count;
         }
-        self::assertSame(['NonprofitTaxPeriodRecordRepository' => 1], $found);
+        // Druhý výskyt je řazení historie jednoho klíče (history()), platnou verzi neurčuje.
+        self::assertSame(['NonprofitTaxPeriodRecordRepository' => 2], $found);
     }
 
     /**

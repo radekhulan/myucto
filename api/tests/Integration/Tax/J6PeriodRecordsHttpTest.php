@@ -688,6 +688,49 @@ final class J6PeriodRecordsHttpTest extends TestCase
         $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $lines[0], 'payload' => $this->business() + ['cohort' => 'public']]]);
         $plan = $this->plan('save', $draft);
         self::assertSame([['new'], $this->invalidated(2)], [array_column($plan['activities'], 'class'), $plan['invalidated']]);
+        $saved = $plan['activities'][0]['saved'];
+        self::assertSame(['cancelled', 'Uživatel alena', 'Syntetický důvod'], [$saved['state'], $saved['author'], $saved['note']]);
+    }
+
+    /** Zrušené doložení činnosti použití ohlásí; doložení, které u období nikdy nebylo, náhled uložení jen uvede jako nové. */
+    public function testApplyTellsWhoCancelledTheActivityEvidence(): void
+    {
+        $draft = $this->alenaDraft([$this->line('602', '100.00') => $this->business()]);
+        self::assertSame([['new', null]], array_map(static fn (array $item): array => [$item['class'], $item['saved']], $this->plan('save', $draft)['activities']));
+        $this->walk('save', $draft);
+        [, $list] = $this->http('GET', $this->base() . '/period-records', query: ['kind' => 'activity']);
+        self::assertSame(200, $this->http('POST', $this->base() . '/period-records/cancel',
+            ['ids' => [$list['rows'][0]['id']], 'note' => 'Syntetický důvod', 'expected_head' => $list['head']])[0]);
+        $this->actor = $this->borek;
+        $plan = $this->plan('apply', $this->open());
+        self::assertSame(['refused' => 1], $plan['counts']);
+        $item = $plan['activities'][0];
+        self::assertSame(['cancelled', 'cancelled', 'Uživatel alena', 'Syntetický důvod'], [$item['class'], $item['saved']['state'], $item['saved']['author'], $item['saved']['note']]);
+        self::assertSame(0, $plan['changes'], 'Upozornění nic nezapisuje.');
+    }
+
+    /** Celý tok: změněný řádek zůstane po obnově u období, jeho zrušení obsah neztratí a znovu rozhodnutý řádek projde až k potvrzení. */
+    public function testCancelledRecordKeptByTheRestoreStaysReachable(): void
+    {
+        $line = $this->line('602', '100.00');
+        $draft = $this->alenaDraft([$line => $this->business()]);
+        $this->walk('save', $draft);
+        $this->amount($line, '150.00');
+        $draft = $this->restore($draft);
+        self::assertSame([], $this->decisions($draft['id']));
+        $this->actor = $this->borek;
+        $this->cancelLine($line);
+        $this->actor = $this->alena;
+        $applied = $this->walk('apply', $draft);
+        self::assertSame([['cancelled' => 1], $draft['revision_no']], [$applied['counts'], $applied['revision']]);
+        $item = $applied['items'][0];
+        self::assertSame(['line:' . $line, null, 'cancelled', 'Uživatel borek', 'Syntetický důvod', 'Syntetická faktura'],
+            [$item['source_id'], $item['title'], $item['saved']['state'], $item['saved']['author'], $item['saved']['note'], $item['saved']['payload']['evidence']]);
+        $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $line, 'payload' => $item['saved']['payload']]]);
+        self::assertSame(['new' => 1], $this->walk('save', $draft)['counts']);
+        [$status, $confirmed] = $this->http('POST', $this->path($draft) . '/confirm', ['expected_revision' => $draft['revision_no'], 'expected_assessment_id' => null,
+            'expected_preview_hash' => $this->preview($draft)['preview_hash'], 'reason' => 'Syntetické potvrzení', 'idempotency_key' => 'k8-cely-tok']);
+        self::assertSame(200, $status, json_encode($confirmed));
     }
 
     /** Úbytek fondu na doložení činnosti nestojí: odlišná ani neprůkazná činnost ho nezastaví a sama se neuloží. */

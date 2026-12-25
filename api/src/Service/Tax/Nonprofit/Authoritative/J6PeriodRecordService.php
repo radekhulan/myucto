@@ -407,7 +407,11 @@ final readonly class J6PeriodRecordService
             $active = $theirs !== null && $theirs['state'] === 'active';
             $effective[$kind] = self::effective($mine, $theirs);
             if ($mine === null) {
-                if (!$active) continue;
+                if (!$active) {
+                    // Bez doložení činnosti rozhodnutí neprojdou: řekne se, že ho u období někdo zrušil.
+                    $step['activity_items'][] = ['activity_kind_id' => $kind, 'class' => 'cancelled', 'saved' => self::savedView($theirs)];
+                    continue;
+                }
                 $step['activities'][$kind] = $theirs;
                 $step['activity_items'][] = ['activity_kind_id' => $kind, 'class' => 'write', 'saved' => self::savedView($theirs)];
             } elseif ($mine['period_record_id'] !== null) {
@@ -437,6 +441,11 @@ final readonly class J6PeriodRecordService
             if ($origin !== null && $origin === $theirs['id']) {
                 if ($broken !== null) $step['deletes'][] = $id;
                 self::add($step, $broken === null ? 'same' : 'refused', $id, $row, $mine, $theirs, $broken);
+                continue;
+            }
+            if ($mine === null && $theirs !== null && !$active) {
+                // Zrušené rozhodnutí jinde na ploše není (seznam vypisuje jen platná), jeho obsah se proto ukáže tady.
+                self::add($step, 'cancelled', $id, $row, null, $theirs);
                 continue;
             }
             if (!$active) {

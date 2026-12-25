@@ -11,7 +11,7 @@ import StepPanel from '@/components/ui/StepPanel.vue'
 import { useToast } from '@/composables/useToast'
 import J6PeriodRecordList from './J6PeriodRecordList.vue'
 import { activityKindLabel, loadActivityKinds, titleLabel, utcDateTimeLabel } from './j6Labels'
-import { PERIOD_RECORD_CLASSES, invalidatedByPlan, offersReplace, periodErrorMessage, periodRowLabel, touchesOtherRows, writesSomething, writtenCount } from './j6PeriodRecords'
+import { PERIOD_RECORD_CLASSES, PERIOD_RECORD_RENEWED, invalidatedByPlan, offersReplace, periodErrorMessage, periodRowLabel, touchesOtherRows, writesSomething, writtenCount } from './j6PeriodRecords'
 import { useJ6PeriodRecords } from './useJ6PeriodRecords'
 
 /**
@@ -71,6 +71,12 @@ const running = computed(() => phase.value === 'planning' || acting.value || can
 const blocked = computed(() => props.disabled || !!props.busy || running.value)
 const shown = computed(() => plan.value ?? result.value)
 const classes = computed(() => shown.value ? PERIOD_RECORD_CLASSES[shown.value.mode].filter(name => (shown.value!.counts[name] ?? 0) > 0) : [])
+/** Řádky k řešení a zvlášť řádky, u nichž uložení jen znovu zavede dřív zrušené rozhodnutí. */
+const itemLists = computed(() => shown.value ? (['items', 'renewed'] as const).map(name => {
+  const belongs = (item: string) => PERIOD_RECORD_RENEWED.includes(item) === (name === 'renewed')
+  return { name, rows: shown.value!.items.filter(item => belongs(item.class)),
+    total: Object.entries(shown.value!.itemTotals).reduce((total, [item, count]) => total + (belongs(item) ? count : 0), 0) }
+}).filter(list => list.rows.length) : [])
 const replaceable = computed(() => !!plan.value && offersReplace(plan.value))
 const invalidated = computed(() => plan.value ? invalidatedByPlan(plan.value) : [])
 const runnable = computed(() => !!plan.value && writesSomething(plan.value, replace.value))
@@ -110,7 +116,7 @@ function itemAction(mode: PeriodRecordMode, item: PeriodRecordItem) {
   const scope: PeriodRecordScope = { source_ids: [item.source_id] }
   if (mode === 'save') return item.class === 'overwrite' ? { label: 'overwriteOne', icon: ICONS.archive, run: () => open('save', scope, true) } : null
   // Zrušené jde rozhodnout znovu se stejným obsahem, stejně jako změněný řádek.
-  if ((item.class === 'confirm' || item.class === 'removed') && item.saved) {
+  if (['confirm', 'removed', 'cancelled'].includes(item.class) && item.saved) {
     const payload = item.saved.payload
     return { label: 'assess', icon: ICONS.edit, run: () => emit('assess', { source_id: item.source_id, payload, decided: plan.value !== null && item.title !== null }) }
   }
@@ -124,6 +130,15 @@ async function toggleReplace() {
   await open('apply', plan.value.scope, replace.value, group.value)
   await nextTick()
   replaceBox.value?.focus()
+}
+/** Zaniklo tlačítko, které mělo fokus: vrátit ho na panel, aby klávesnice nezačínala od začátku stránky. */
+async function keepFocus() {
+  await nextTick()
+  if (!gone && (!document.activeElement || document.activeElement === document.body)) section.value?.focus({ preventScroll: true })
+}
+function close() {
+  records.reset()
+  void keepFocus()
 }
 /** Zrušení ze seznamu: náhled už neodpovídá období a stav uložených verzí ukazují i návrhy přenosu na ploše. */
 function cancelled() {
@@ -165,7 +180,10 @@ async function run() {
     if (left()) return
     if (!out.complete) emit('failed', records.failure.value)
     else toast.success(t(`nonprofitTaxPeriodRecords.${mode}.done`, { count }, count))
-  } finally { acting.value = false }
+  } finally {
+    acting.value = false
+    void keepFocus()
+  }
 }
 defineExpose({ open })
 </script>
@@ -212,10 +230,10 @@ defineExpose({ open })
         <li v-for="item in invalidated" :key="item.activity_kind_id" data-test="period-records-invalidated">{{ t(`nonprofitTaxPeriodRecords.${plan.mode}.invalidated`, { count: item.decisions, kind: kindLabel(item.activity_kind_id) }, item.decisions) }}</li>
       </ul>
       <p v-if="plan && touchesOtherRows(plan)" data-test="period-records-other-rows" class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.apply.otherRows') }}</p>
-      <div v-if="shown.items.length" class="space-y-2 border-t border-neutral-200 pt-2">
-        <h4 class="font-medium">{{ t('nonprofitTaxPeriodRecords.items') }}</h4>
+      <div v-for="list in itemLists" :key="list.name" :data-test="'period-records-' + list.name" class="space-y-2 border-t border-neutral-200 pt-2">
+        <h4 class="font-medium">{{ t('nonprofitTaxPeriodRecords.' + list.name, { count: list.total }, list.total) }}</h4>
         <ul class="max-h-96 space-y-2 overflow-y-auto">
-          <li v-for="item in shown.items" :key="item.source_id" data-test="period-records-item" class="rounded border border-neutral-200 p-2">
+          <li v-for="item in list.rows" :key="item.source_id" data-test="period-records-item" class="rounded border border-neutral-200 p-2">
             <p class="font-medium">{{ periodRowLabel(t, locale, item.row, item.source_id) }}</p>
             <p class="text-xs text-neutral-600">{{ t(`nonprofitTaxPeriodRecords.${shown.mode}.reasons.${item.class}`) }}</p>
             <p v-if="item.own_refused" data-test="period-records-own-refused" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.apply.reasons.manual_refused') }}</p>
@@ -231,7 +249,7 @@ defineExpose({ open })
             </button>
           </li>
         </ul>
-        <p v-if="shown.itemsTotal > shown.items.length" class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.moreItems', { shown: shown.items.length, total: shown.itemsTotal }) }}</p>
+        <p v-if="list.total > list.rows.length" class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.moreItems', { shown: list.rows.length, total: list.total }) }}</p>
       </div>
       <div v-if="plan && outdated" data-test="period-records-outdated" class="space-y-2">
         <p class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.outdated') }}</p>
@@ -248,13 +266,13 @@ defineExpose({ open })
           <button type="button" data-test="period-records-run" class="whitespace-nowrap" :class="btnFilled(plan.mode === 'save' ? 'success' : 'primary')" :disabled="blocked || !runnable" @click="run">
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t(`nonprofitTaxPeriodRecords.${plan.mode}.run`) }}
           </button>
-          <button type="button" data-test="period-records-close" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="acting" @click="records.reset()">
+          <button type="button" data-test="period-records-close" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="acting" @click="close">
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t('common.cancel') }}
           </button>
         </div>
         <p v-if="!runnable" data-test="period-records-nothing" class="text-xs text-neutral-600">{{ t(`nonprofitTaxPeriodRecords.${plan.mode}.nothing`) }}</p>
       </template>
-      <button v-else type="button" data-test="period-records-close" class="whitespace-nowrap" :class="btnOutline('neutral')" @click="records.reset()">
+      <button v-else type="button" data-test="period-records-close" class="whitespace-nowrap" :class="btnOutline('neutral')" @click="close">
         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t('common.close') }}
       </button>
     </div>

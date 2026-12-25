@@ -276,9 +276,39 @@ describe('J6PeriodRecordsPanel', () => {
     expect(item).toContain('uložení z konceptu ho znovu zavádí')
     expect(item).toContain('Uložené rozhodnutí bylo zrušeno')
     expect(item).toContain('Důvod zrušení: Syntetický důvod')
+    expect([wrapper.find(at('period-records-items')).exists(), wrapper.find(at('period-records-renewed')).find('h4').text()]).toEqual([false, 'Dříve zrušená rozhodnutí, uložením začnou znovu platit: 1'])
     const notes = wrapper.findAll(at('period-records-activity')).map(node => node.find(at('period-records-activity-cancelled')))
     expect([notes[0]!.text(), notes[1]!.exists()]).toEqual([expect.stringContaining('Alena'), false])
     expect(wrapper.find(at('period-records-run')).attributes('disabled')).toBeUndefined()
+  })
+
+  it('a cancelled decision missing in the draft can be decided from its content', async () => {
+    const payload = { title: 'business', evidence: 'Syntetická faktura' }
+    const saved = { id: 3, version_no: 2, state: 'cancelled', payload, row, author: 'Alena', created_at: '2026-12-24 10:00:00.000000', note: 'Syntetický důvod' }
+    mocks.plan.mockResolvedValue(step({ counts: { cancelled: 1 }, changes: 0, items: [{ source_id: 'line:1', class: 'cancelled', row, title: null, saved, error: null }],
+      activities: [{ activity_kind_id: '5', class: 'cancelled', saved }] }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(at('period-records-count-cancelled')).text()).toBe('Uložené rozhodnutí někdo zrušil: 1 řádek')
+    expect(wrapper.find(at('period-records-activity')).text()).toContain('Důvod zrušení: Syntetický důvod')
+    await wrapper.find(at('period-records-item-assess')).trigger('click')
+    expect(wrapper.emitted('assess')).toEqual([[{ source_id: 'line:1', payload, decided: false }]])
+  })
+
+  it('keeps the keyboard focus in the panel after closing the plan and after writing', async () => {
+    mocks.plan.mockResolvedValue(step({ counts: { new: 1 } }))
+    mocks.write.mockResolvedValue(step({ counts: { new: 1 }, head: 10 }))
+    const wrapper = mount(J6PeriodRecordsPanel, { props: { supplierId: 22, periodId: 7, draft, canManage: true, disabled: false }, global: { plugins: [i18n], stubs }, attachTo: document.body })
+    for (const button of ['period-records-close', 'period-records-run']) {
+      await wrapper.find(at('period-records-save')).trigger('click')
+      await flushPromises()
+      ;(wrapper.find(at(button)).element as HTMLElement).focus()
+      await wrapper.find(at(button)).trigger('click')
+      await flushPromises()
+      expect((document.activeElement as HTMLElement).dataset.test, button).toBe('period-records')
+    }
+    wrapper.unmount()
   })
 
   it('every class of the server has a text in both languages', () => {

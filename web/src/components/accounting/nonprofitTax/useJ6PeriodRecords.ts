@@ -1,7 +1,7 @@
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
 import { nonprofitTaxPeriodRecordsApi, type PeriodRecordActivityItem, type PeriodRecordInvalidated, type PeriodRecordItem, type PeriodRecordMode, type PeriodRecordScope, type PeriodRecordStep } from '@/api/nonprofitTaxPeriodRecords'
 
-/** Nejvýše tolik řádků k řešení ukáže panel jmenovitě; počty jsou vždy úplné. */
+/** Nejvýše tolik řádků každé třídy ukáže panel jmenovitě, aby jedna početná nevytlačila ostatní; počty jsou vždy úplné. */
 export const PERIOD_RECORD_ITEM_LIMIT = 100
 
 export interface PeriodRecordSummary {
@@ -10,7 +10,8 @@ export interface PeriodRecordSummary {
   replace: boolean
   counts: Record<string, number>
   items: PeriodRecordItem[]
-  itemsTotal: number
+  /** Kolik řádků třídy server jmenoval. */
+  itemTotals: Record<string, number>
   /** Jeden záznam za druh činnosti; po krocích platí první rozhodující (další krok už vidí činnost aktuální). */
   activities: PeriodRecordActivityItem[]
   changes: number
@@ -27,9 +28,11 @@ export type PeriodRecordPhase = 'idle' | 'planning' | 'planned' | 'writing' | 'd
 
 function add(out: PeriodRecordSummary, step: PeriodRecordStep) {
   for (const [name, count] of Object.entries(step.counts)) out.counts[name] = (out.counts[name] ?? 0) + count
-  out.itemsTotal += step.items.length
   out.changes += step.changes
-  out.items.push(...step.items.slice(0, PERIOD_RECORD_ITEM_LIMIT - out.items.length))
+  for (const item of step.items) {
+    const total = out.itemTotals[item.class] = (out.itemTotals[item.class] ?? 0) + 1
+    if (total <= PERIOD_RECORD_ITEM_LIMIT) out.items.push(item)
+  }
   for (const item of step.activities) {
     if (!out.activities.some(known => known.activity_kind_id === item.activity_kind_id)) out.activities.push(item)
   }
@@ -58,7 +61,7 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
     return { ...at, ended: () => current !== generation || at.supplier !== context.supplierId() || at.period !== context.periodId() || at.draft !== context.draftId() }
   }
   function summary(mode: PeriodRecordMode, scope: PeriodRecordScope, replace: boolean): PeriodRecordSummary {
-    return { mode, scope, replace, counts: {}, items: [], itemsTotal: 0, activities: [], changes: 0 }
+    return { mode, scope, replace, counts: {}, items: [], itemTotals: {}, activities: [], changes: 0 }
   }
   const processed = (step: PeriodRecordStep) => Object.values(step.counts).reduce((sum, count) => sum + count, 0)
 

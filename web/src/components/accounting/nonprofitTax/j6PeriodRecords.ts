@@ -8,8 +8,10 @@ type Translate = (key: string, params?: Record<string, unknown>) => string
 /** Pořadí tříd v přehledu: co se zapíše, co zbývá vyřešit, co se nemění. */
 export const PERIOD_RECORD_CLASSES: Record<PeriodRecordMode, readonly string[]> = {
   save: ['new', 'new_with_activity', 'overwrite', 'stale', 'activity_conflict', 'refused', 'same', 'undecided'],
-  apply: ['write', 'update', 'replace', 'link', 'removed', 'confirm', 'refused', 'resave', 'saved_refused', 'manual_refused', 'manual', 'same', 'undecided'],
+  apply: ['write', 'update', 'replace', 'link', 'removed', 'confirm', 'cancelled', 'refused', 'resave', 'saved_refused', 'manual_refused', 'manual', 'same', 'undecided'],
 }
+/** Řádky, které server jmenuje jen pro informaci: uložením se znovu zavede rozhodnutí, které u období někdo zrušil. */
+export const PERIOD_RECORD_RENEWED: readonly string[] = ['new', 'new_with_activity']
 const sum = (counts: Record<string, number>, names: readonly string[]) => names.reduce((total, name) => total + (counts[name] ?? 0), 0)
 
 /** Liší se něco, co přepíše (uložení) nebo nahradí (použití) až výslovná volba uživatele? */

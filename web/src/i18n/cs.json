@@ -51435,6 +51435,7 @@
     "stopped": "Zápis se zastavil. Co se do té chvíle zapsalo, platí. Spusťte akci znovu, hotové řádky se přeskočí.",
     "noRows": "V tomto rozsahu nejsou žádné řádky.",
     "items": "Řádky k řešení",
+    "renewed": "Dříve zrušená rozhodnutí, uložením začnou znovu platit: {count}",
     "moreItems": "Zobrazeno {shown} z {total} řádků.",
     "removedCohorts": "Odebrané cenové kohorty: {cohorts}.",
     "draftDecision": "V konceptu: {title}",
@@ -51501,6 +51502,7 @@
         "replace": "Nahradit ruční rozhodnutí: {count} řádků | Nahradit ruční rozhodnutí: {count} řádek | Nahradit ruční rozhodnutí: {count} řádky | Nahradit ruční rozhodnutí: {count} řádků",
         "link": "Ruční rozhodnutí shodné s uloženým: {count} řádků | Ruční rozhodnutí shodné s uloženým: {count} řádek | Ruční rozhodnutí shodné s uloženým: {count} řádky | Ruční rozhodnutí shodné s uloženým: {count} řádků",
         "removed": "Odebrat zrušené: {count} řádků | Odebrat zrušené: {count} řádek | Odebrat zrušené: {count} řádky | Odebrat zrušené: {count} řádků",
+        "cancelled": "Uložené rozhodnutí někdo zrušil: {count} řádků | Uložené rozhodnutí někdo zrušil: {count} řádek | Uložené rozhodnutí někdo zrušil: {count} řádky | Uložené rozhodnutí někdo zrušil: {count} řádků",
         "confirm": "Změněné řádky k potvrzení: {count} řádků | Změněný řádek k potvrzení: {count} řádek | Změněné řádky k potvrzení: {count} řádky | Změněné řádky k potvrzení: {count} řádků",
         "refused": "Uložené rozhodnutí neprojde kontrolou: {count} řádků | Uložené rozhodnutí neprojde kontrolou: {count} řádek | Uložené rozhodnutí neprojde kontrolou: {count} řádky | Uložené rozhodnutí neprojde kontrolou: {count} řádků",
         "resave": "Uložit k období znovu: {count} řádků | Uložit k období znovu: {count} řádek | Uložit k období znovu: {count} řádky | Uložit k období znovu: {count} řádků",
@@ -51514,6 +51516,7 @@
         "update": "U období je novější verze.",
         "replace": "Ruční rozhodnutí se nahradí uloženým.",
         "removed": "Uložené rozhodnutí bylo zrušeno, z konceptu se odebere.",
+        "cancelled": "Rozhodnutí u období někdo zrušil a v konceptu žádné není. Rozhodněte řádek; můžete vyjít ze zrušeného obsahu.",
         "confirm": "Řádek se od uložení změnil. Rozhodněte ho a uložte k období znovu.",
         "refused": "Uložené rozhodnutí neprojde pravidly výpočtu, v konceptu nezůstane.",
         "resave": "Obsah je stejný, ale řádek se od uložení změnil. Uložte ho k období znovu.",
@@ -51523,6 +51526,7 @@
       "activities": {
         "write": "doložení se doplní",
         "update": "doložení se aktualizuje",
+        "cancelled": "doložení u období někdo zrušil a v konceptu není, doplňte ho v záložce Činnosti",
         "removed": "doložení bylo zrušeno, z konceptu se odebere",
         "manual": "vaše doložení se od uloženého liší a zůstává"
       }
