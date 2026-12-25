@@ -20,7 +20,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('cs'), t: (key: strin
 const base: Omit<NonprofitTaxProgressState, 'verification'> = { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, canFinalizeReturn: true, locked: false,
   profile: 'confirmed', profileRevision: 31, returnBlock: null, findings: 0, draft: 'none', groups: { state: 'none' }, preview: false,
   assessment: { revision: 2, status: 'confirmed', conversionRequired: false, sameSources: true }, acceptance: null, filing: null }
-const filing = { checked: false, calculationReady: false, ready: false, finalized: false, acceptanceHelps: true, reduction: '', savings: false, problem: null }
+const filing = { checked: false, calculationReady: false, ready: false, finalized: false, acceptanceHelps: true, reduction: '', savings: false, savingsUsed: null, problem: null }
 function render(state: Partial<typeof base> = {}) {
   return mount(NonprofitTaxProgress, { props: { periodId: 7, state: { ...base, ...state }, signature: 'a' },
     global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } } })
@@ -169,7 +169,7 @@ describe('NonprofitTaxProgress', () => {
 
   it('says that a prepared return is ready and a finished one done', () => {
     const text = (finalized: boolean) => row(render({ page: 'dppo', acceptance: { accepted: true, stale: false, canChange: true },
-      filing: { checked: true, calculationReady: true, ready: true, finalized, acceptanceHelps: true, reduction: '', savings: false, problem: null } }), 'return').text()
+      filing: { checked: true, calculationReady: true, ready: true, finalized, acceptanceHelps: true, reduction: '', savings: false, savingsUsed: null, problem: null } }), 'return').text()
     expect(text(false)).toContain('nonprofitTaxProgress.status.ready')
     expect(text(false)).not.toContain('nonprofitTaxProgress.status.done')
     expect(text(true)).toContain('nonprofitTaxProgress.status.done')

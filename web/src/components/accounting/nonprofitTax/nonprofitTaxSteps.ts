@@ -75,8 +75,8 @@ export interface NonprofitTaxProgressState {
   acceptance: { accepted: boolean; stale: boolean; canChange: boolean } | null
   /** Období bez akceptace a přiznání podle serveru; `message` = nejde ani spočítat. */
   returnBlock: { message: string | null } | null
-  /** Jen stránka DPPO: `problem` = krok, u kterého ověření připravenosti selhalo, s hláškou serveru. `savings` = krok použití úspory se ukazuje. */
-  filing: { checked: boolean; calculationReady: boolean; ready: boolean; /** Přiznání je dokončené; bez načteného přiznání false. */ finalized: boolean; /** Přiznání neblokuje jiný důvod než chybějící akceptace. */ acceptanceHelps: boolean; /** Uložené snížení základu daně k zobrazení; prázdné = žádné. */ reduction: string; savings: boolean; problem: { step: 'profile' | 'dimensions' | 'assessment' | 'readiness'; text: string } | null } | null
+  /** Jen stránka DPPO: `problem` = krok, u kterého ověření připravenosti selhalo; hlášku serveru nese tabulka připravenosti, seznam kroků jen krátkou poznámku. `savings` = krok použití úspory se ukazuje. */
+  filing: { checked: boolean; calculationReady: boolean; ready: boolean; /** Přiznání je dokončené; bez načteného přiznání false. */ finalized: boolean; /** Přiznání neblokuje jiný důvod než chybějící akceptace. */ acceptanceHelps: boolean; /** Uložené snížení základu daně k zobrazení; prázdné = žádné, null = přiznání se zatím nenačetlo. */ reduction: string | null; savings: boolean; /** Použitá úspora a prázdný nebo zbývající zůstatek k zobrazení; null = nic se nepoužilo. */ savingsUsed: { used: string; remaining: string } | null; problem: 'profile' | 'dimensions' | 'assessment' | 'readiness' | null } | null
   verification: NonprofitTaxVerification | null
 }
 
@@ -108,7 +108,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     ({ key, state, note: extra.note ?? null, action: extra.action ?? null, allowed: extra.allowed ?? s.canManage, who: extra.who ?? 'close' })
 
   function profile(): Raw {
-    if (problem?.step === 'profile') return raw('profile', 'open', { note: { text: problem.text }, action: 'profile' })
+    if (problem === 'profile') return raw('profile', 'open', { note: note(s.profile === 'missing' || s.profile === 'unavailable' ? 'profile.' + s.profile : 'problem'), action: 'profile' })
     if (check?.profile.length) return raw('profile', 'open', { note: texts(check.profile), action: 'profile' })
     if (s.profile === null) return raw('profile', 'unknown', { action: 'profile', allowed: true })
     if (s.profile === 'outdated') return raw('profile', 'unknown', { allowed: true, note: note('profile.outdated') })
@@ -156,11 +156,11 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     if (a?.status === null) return raw('assessment', 'open', { action: 'confirm' })
     if (a?.status === 'withdrawn') return raw('assessment', 'open', { note: note('assessment.withdrawn'), action: 'confirm' })
     // Členění řádků se na DPPO řeší v kroku posouzení, ale stačí na něj právo zápisu v účetnictví.
-    if (problem?.step === 'dimensions') return raw('assessment', 'open', { note: { text: problem.text }, allowed: s.canClassify, who: 'classify' })
-    if (problem?.step === 'assessment') return raw('assessment', 'open', { note: { text: problem.text } })
+    if (problem === 'dimensions') return raw('assessment', 'open', { note: note('problem'), allowed: s.canClassify, who: 'classify' })
+    if (problem === 'assessment') return raw('assessment', 'open', { note: note('problem') })
     if (a === null) return raw('assessment', 'unknown', { allowed: true })
     if (s.page === 'dppo') {
-      return problem?.step === 'profile' ? raw('assessment', 'unknown', { note: note('assessment.checkFindings') })
+      return problem === 'profile' ? raw('assessment', 'unknown', { note: note('assessment.checkFindings') })
         : raw('assessment', 'done', { note: note('assessment.confirmed', { revision: a.revision }) })
     }
     if (a.conversionRequired) return raw('assessment', 'open', { note: note('assessment.conversion'), action: 'convert' })
@@ -180,7 +180,8 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
       note: note(ownChanges ? 'assessment.ownChanges' : a.sameSources ? 'assessment.sourcesSame' : 'assessment.unverified') })
   }
   function blockNote(block: { message: string | null }): NonprofitTaxStepNote {
-    return block.message ? { text: block.message } : note('return.unsupported')
+    // Na DPPO celou hlášku ukazují panely; v seznamu by se opakovala u čtyř kroků.
+    return !block.message ? note('return.unsupported') : s.page === 'dppo' ? note('return.unavailable') : { text: block.message }
   }
   /** Ověření jen čte, spustí ho každá role. */
   function readiness(): Raw {
@@ -188,12 +189,19 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     if (s.returnBlock?.message) return raw('readiness', 'unavailable', { note: blockNote(s.returnBlock) })
     if (f?.calculationReady) return raw('readiness', 'done')
     // Co se v uzavřeném období nedá opravit, na tom neprojde ani ověření.
-    if (s.locked && (s.profile === 'missing' || (problem && problem.step !== 'readiness'))) return raw('readiness', 'unavailable', { note: note('locked') })
-    return raw('readiness', 'open', { allowed: true, note: problem?.step === 'readiness' ? { text: problem.text } : f?.checked ? note('readinessFailed') : null })
+    if (s.locked && (s.profile === 'missing' || (problem && problem !== 'readiness'))) return raw('readiness', 'unavailable', { note: note('locked') })
+    return raw('readiness', 'open', { allowed: true, note: f?.checked ? note('readinessFailed') : null })
   }
   function reduction(): Raw {
     if (s.returnBlock?.message) return raw('reduction', 'unavailable', { note: blockNote(s.returnBlock) })
+    // Uložené snížení nese přiznání a to se načte až s ověřením připravenosti.
+    if (s.filing?.reduction === null) return raw('reduction', 'unknown', { allowed: true })
     return s.filing?.reduction ? raw('reduction', 'done', { note: { text: s.filing.reduction } }) : raw('reduction', 'optional')
+  }
+  function savings(): Raw {
+    const used = s.filing?.savingsUsed
+    if (!used) return raw('savings', 'optional')
+    return used.remaining ? raw('savings', 'optional', { note: note('savings.partly', used) }) : raw('savings', 'done', { note: note('savings.used', { used: used.used }) })
   }
   function acceptance(): Raw {
     // Akceptace se vede k formuláři; bez něj by se ukázala ta, která patří staršímu.
@@ -228,7 +236,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
 
   // Kroky konceptu má daňové posouzení na své stránce, DPPO ho ukazuje jako jeden krok.
   const steps = s.page === 'dppo'
-    ? [profile(), assessment(), readiness(), reduction(), ...(s.filing?.savings ? [raw('savings', 'optional')] : []), acceptance(), filing()]
+    ? [profile(), assessment(), readiness(), reduction(), ...(s.filing?.savings ? [savings()] : []), acceptance(), filing()]
     : [profile(), dimensions(), draft(), counted('activities'), counted('decisions'), preview(), assessment(), acceptance(), filing()]
 
   let blocked = false
@@ -242,7 +250,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     const locked = s.locked && !convert && (step.state === 'open' ? closed || (!['readiness', 'acceptance', 'return'].includes(step.key))
       : step.state === 'unknown' && DRAFT_STEPS.has(step.key) && s.assessment !== null && !confirmed)
     if (locked && step.state === 'open') closed = true
-    const reason = step.note !== null && 'text' in step.note
+    const reason = step.note !== null && ('text' in step.note || step.note.code === 'problem')
     let status: NonprofitTaxStepStatus
     if (locked) status = 'unavailable'
     // Připravené přiznání nepředběhne dřívější krok, který se mezitím znovu otevřel.
@@ -270,10 +278,11 @@ export function nonprofitTaxStepPlace(key: NonprofitTaxStepKey, s: Pick<Nonprofi
 }
 
 /** Krok na řadě (vybraný po otevření, na telefonu v nadpisu sbaleného boxu): první k udělání, jinak první neověřený nebo nedostupný, jinak poslední. */
-export function currentStepIndex(steps: readonly Pick<NonprofitTaxStep, 'status'>[]): number {
+export function currentStepIndex(steps: readonly (Pick<NonprofitTaxStep, 'status'> & { key?: NonprofitTaxStepKey })[]): number {
   const todo = steps.findIndex(step => step.status === 'todo' || step.status === 'ready')
   if (todo >= 0) return todo
-  const pending = steps.findIndex(step => step.status !== 'done' && step.status !== 'optional')
+  // Snížení je nepovinné, i když se ještě neví, jestli je nějaké uložené.
+  const pending = steps.findIndex(step => step.status !== 'done' && step.status !== 'optional' && step.key !== 'reduction')
   return pending >= 0 ? pending : steps.length - 1
 }
 

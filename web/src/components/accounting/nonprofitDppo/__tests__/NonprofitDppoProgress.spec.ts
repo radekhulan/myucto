@@ -16,7 +16,7 @@ vi.mock('../NonprofitDppoWorkspace.vue', () => ({ default: defineComponent({ nam
 function status(period: number, extra: Partial<NonprofitDppoStatus> = {}): NonprofitDppoStatus {
   return { supplier: 22, period: { id: period, status: 'open', fiscal_year: 2025 } as never, locked: false, loading: false, profile: { id: 1 } as never, profileError: false,
     readiness: { checked: false, calculationReady: false, steps: [] }, acceptance: { accepted: false, stale: false, can_change: true } as never, acceptanceError: false, acceptanceHelps: true,
-    filingReady: false, assessment: mocks.assessment as never, outdated: false, finalized: false, reduction: 0, savings: false, unsaved: [], formPeriodUnsupported: false, returnBlock: null, ...extra }
+    filingReady: false, assessment: mocks.assessment as never, outdated: false, finalized: false, reduction: 0, savings: false, savingsUsed: null, unsaved: [], formPeriodUnsupported: false, returnBlock: null, ...extra }
 }
 const head = (value: 'confirmed' | 'withdrawn' | null) => ({ assessment_id: value && 4, revision_no: value ? 2 : 0, status: value }) as NonprofitDppoStatus['assessment']
 async function render(first: NonprofitDppoStatus) {
@@ -72,6 +72,16 @@ it('offers the savings step only with a source and marks unsaved work and the en
   expect(w.get('[data-step="profile"]').text()).not.toContain('nonprofitTaxProgress.notes.unsaved')
 })
 
+it('tells how much of the saving is used and leaves an unread reduction unverified', async () => {
+  mocks.assessment = head('confirmed')
+  const { w, send, state } = await render(status(7, { savings: true, savingsUsed: { used: 1500000, remaining: 600000 }, reduction: null }))
+  expect([state('savings'), state('reduction')]).toEqual(['optional', 'unknown'])
+  expect(w.get('[data-step="savings"]').text()).toContain('nonprofitTaxProgress.notes.savings.partly')
+  await send(status(7, { savings: true, savingsUsed: { used: 2100000, remaining: 0 } }))
+  expect([state('savings'), state('reduction')]).toEqual(['done', 'optional'])
+  expect(w.get('[data-step="savings"]').text()).toContain('nonprofitTaxProgress.notes.savings.used')
+})
+
 it('gives the page the assessment to do exactly when the box shows it', async () => {
   const { w, send, state } = await render(status(7))
   const load = async (assessment: NonprofitDppoStatus['assessment'], extra: Partial<NonprofitDppoStatus> = {}) => {
@@ -106,7 +116,7 @@ it('returns to the assessment when the readiness check finds changed sources, ne
     steps: [{ step: 'sources', status: 'failed', code: 'x', message: 'Podklady se změnily.' } as never] }, ...extra })
   const { w, send, state } = await render(checked({}))
   expect(state('assessment')).toBe('todo')
-  expect(w.get('[data-step="assessment"]').text()).toContain('Podklady se změnily.')
+  expect(w.get('[data-step="assessment"]').text()).toContain('nonprofitTaxProgress.notes.problem')
   await send(status(7, { formPeriodUnsupported: true, returnBlock: { code: 'x', message: null } }))
   expect(state('return')).toBe('unavailable')
 })
@@ -122,6 +132,7 @@ it('does not send a profile refused by the server back to the assessment', async
   mocks.assessment = head(null)
   mocks.query = { rejected_profile: '1' }
   const { w, send, state } = await render(status(7))
+  expect(w.text()).not.toContain('legal_profile failed')
   expect([state('profile'), state('assessment')]).toEqual(['todo', 'waiting'])
   // Stejný krok nabídne i hlavní akce plochy.
   expect(w.getComponent({ name: 'WorkspaceStub' }).props('stepTodo')).toBe('profile')
@@ -129,7 +140,7 @@ it('does not send a profile refused by the server back to the assessment', async
   await send(status(7, { profile: { id: 2 } as never }))
   expect([state('profile'), state('assessment')]).toEqual(['done', 'todo'])
   await send(status(7, { profile: { id: 2 } as never, readiness: { checked: true, calculationReady: false, steps: [{ step: 'legal_profile', status: 'failed', code: 'x', message: 'Profil neplatí.' } as never] } }))
-  expect(w.get('[data-step="profile"]').text()).toContain('Profil neplatí.')
+  expect(w.get('[data-step="profile"]').text()).toContain('nonprofitTaxProgress.notes.problem')
 })
 
 it('looks at the profile step of the readiness, whatever else has failed', async () => {
@@ -138,7 +149,7 @@ it('looks at the profile step of the readiness, whatever else has failed', async
   const step = (key: string, value: string) => ({ step: key, status: value, code: 'x', message: key + ' ' + value } as never)
   const checked = (...steps: never[]) => status(7, { readiness: { checked: true, calculationReady: false, steps } })
   const { w, send, state } = await render(checked(step('sources', 'failed'), step('legal_profile', 'failed')))
-  expect(w.get('[data-step="profile"]').text()).toContain('legal_profile failed')
+  expect(w.get('[data-step="profile"]').text()).toContain('nonprofitTaxProgress.notes.profile.unavailable')
   expect([state('profile'), state('assessment')]).toEqual(['todo', 'waiting'])
   // Profil prošel, odkaz z adresy ho už nezpochybní.
   await send(checked(step('sources', 'failed'), step('legal_profile', 'ok')))
@@ -178,8 +189,8 @@ it('returns incomplete sources to the assessment and return data to the readines
   const failed = (step: string, code: string) => status(7, { readiness: { checked: true, calculationReady: false, steps: [{ step, status: 'failed', code, message: 'Synthetic ' + step } as never] } })
   const { w, send, state } = await render(failed('sources', 'nonprofit_dppo_sources_incomplete'))
   expect(state('assessment')).toBe('todo')
-  expect(w.get('[data-step="assessment"]').text()).toContain('Synthetic sources')
+  expect(w.get('[data-step="assessment"]').text()).toContain('nonprofitTaxProgress.notes.problem')
   await send(failed('return_data', 'x'))
   expect([state('assessment'), state('readiness')]).toEqual(['done', 'todo'])
-  expect(w.get('[data-step="readiness"]').text()).toContain('Synthetic return_data')
+  expect(w.get('[data-step="readiness"]').text()).toContain('nonprofitTaxProgress.notes.readinessFailed')
 })

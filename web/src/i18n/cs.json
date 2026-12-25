@@ -49802,14 +49802,15 @@
     "readinessPending": "Podklady DPPO se sestaví až po stisknutí tlačítka Ověřit připravenost výpočtu.",
     "usedCost": "Použitý náklad",
     "acceptance": {
-      "help": "Finalizace, export XML a podání DPPO 504 jsou dostupné až po výslovné akceptaci výpočtu správcem firmy. Akceptace platí pro uvedenou verzi pravidel a formuláře.",
+      "help": "Finalizace, export XML a podání DPPO 504 jsou dostupné až po výslovné akceptaci výpočtu správcem firmy. Akceptace platí pro firmu a uvedenou verzi pravidel a formuláře, ne pro jeden rok.",
       "accepted": "Výpočet je akceptovaný",
       "stale": "Akceptace patří starší verzi pravidel nebo formuláře",
       "notAccepted": "Výpočet není akceptovaný",
       "binding": "Pravidla {ruleset}, formulář {version}",
       "last": "Poslední změna {date}",
-      "reference": "Odkaz na provedené ověření",
-      "confirm": "Výslovně potvrzuji, že jsem výpočet ověřil(a) a odkaz vede na doklad o ověření.",
+      "reference": "Jak jste výpočet ověřili",
+      "referenceExample": "Např. porovnání s ručním výpočtem z 20. 3. 2026, uloženo v dokumentech.",
+      "confirm": "Výslovně potvrzuji, že jsem výpočet ověřil(a) uvedeným způsobem.",
       "revokeConfirm": "Potvrzuji odvolání akceptace; finalizace, XML a podání se zablokují.",
       "accept": "Akceptovat výpočet",
       "revoke": "Odvolat akceptaci",
@@ -49949,6 +49950,7 @@
         "show_lines": "Zobrazit řádky",
         "legal_profile": "Přejít na právní profil"
       },
+      "findingTotal": "Daňové posouzení na nich hlásí {count} zjištění, jeden řádek jich může mít víc.",
       "findingCount": "0 řádků | {n} účetní řádek nejde použít pro daňové posouzení. | {n} účetní řádky nejdou použít pro daňové posouzení. | {n} účetních řádků nejde použít pro daňové posouzení.",
       "again": "Po úpravě podkladů připravenost ověřte znovu.",
       "recheckSavings": "Změna v použití úspory ovlivnila základ daně. Ověřte připravenost výpočtu znovu.",
@@ -50022,6 +50024,15 @@
     },
     "returnHelp": "Přiznání se dokončuje a podává v Dani z příjmů. Tady vidíte, co je pro něj dostupné.",
     "returnFinal": "Přiznání je dokončené.",
+    "savingsUsed": "Použito na náklady",
+    "recap": {
+      "operation": "Operace",
+      "use": "Použití daňové úspory",
+      "reverse": "Zrušení použití daňové úspory",
+      "source": "Úspora z období",
+      "cost": "Náklad",
+      "amount": "Částka"
+    },
     "toReduction": "Zadat snížení",
     "changeReduction": "Změnit snížení",
     "mainActivity": "Hlavní činnost",
@@ -50572,7 +50583,13 @@
       "return": {
         "ready": "k dokončení a podání",
         "final": "přiznání je dokončené",
+        "unavailable": "období teď nejde spočítat, důvod je v panelu kroku",
         "unsupported": "výpočet je dostupný, podání zatím ne"
+      },
+      "problem": "ověření našlo nedostatek, viz Připravenost výpočtu",
+      "savings": {
+        "used": "použito {used}",
+        "partly": "použito {used}, zbývá {remaining}"
       },
       "readinessFailed": "ověření našlo nedostatky",
       "unsaved": "neuložené změny"

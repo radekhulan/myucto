@@ -83,10 +83,6 @@ const recap = computed(() => props.review ? [
    <p v-if="incomplete" role="status" class="text-sm text-warning-700" data-test="profile-incomplete">{{ t('nonprofitDppo.profileIncomplete') }}</p>
   </template>
   <ActionBar align-start :actions="actions" />
-  <NonprofitDppoReview v-if="review" v-model:acknowledged="acknowledged" :busy="busy" :locked="locked" :uncertain="uncertain" :primary="confirmPrimary" :can-confirm="canManage" @confirm="emit('confirm')">
-   <dl class="space-y-2 text-sm" data-test="profile-recap">
-    <div v-for="row in recap" :key="row.key" :data-recap="row.key" class="sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:gap-3"><dt class="text-neutral-500">{{ row.label }}</dt><dd class="break-words">{{ row.value }}</dd></div>
-   </dl>
-  </NonprofitDppoReview>
+  <NonprofitDppoReview v-if="review" :rows="recap" v-model:acknowledged="acknowledged" :busy="busy" :locked="locked" :uncertain="uncertain" :primary="confirmPrimary" :can-confirm="canManage" @confirm="emit('confirm')" />
  </StepPanel>
 </template>

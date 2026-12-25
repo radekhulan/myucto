@@ -5,7 +5,7 @@ import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import StepListLayout from '@/components/ui/StepListLayout.vue'
 import StepPanel from '@/components/ui/StepPanel.vue'
-import { formInput as input, formLabel } from '@/components/ui/formStyles'
+import { formControl } from '@/components/ui/formStyles'
 import { apiErrorCode } from '@/api/errors'
 import InvalidReturnInputs from '@/components/tax/InvalidReturnInputs.vue'
 import NonprofitDppoReductionEditor from './NonprofitDppoReductionEditor.vue'
@@ -23,12 +23,12 @@ import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { confirmDiscardChanges } from '@/composables/useConfirmDialog'
 import type { AccountingPeriod } from '@/api/accounting'
-import type { AcceptanceState, LegalConfirm, LegalOverview, NonprofitDppoState, SavingConfirm, SavingOverview, SavingPlan, SavingReverseConfirm, SavingUseInput } from '@/api/nonprofitDppoTypes'
+import type { AcceptanceState, LegalConfirm, LegalOverview, NonprofitDppoState, SavingConfirm, SavingOverview, SavingPlan, SavingReverseConfirm, SavingSource, SavingUseInput } from '@/api/nonprofitDppoTypes'
 import type { J6HistoryHead } from '@/api/nonprofitTaxJ6Types'
 import type { NonprofitDppoStepKey } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
 import { nonprofitDppoReturnBlock, type NonprofitDppoStatus } from './nonprofitDppoStatus'
 import { differs, emptyAcceptanceForm, emptySavingsForm, profileFormOf } from './nonprofitDppoForms'
-import { nonprofitDppoAcceptanceHelps, NOT_ACCEPTED_CODE, SOURCES_INCOMPLETE_CODE, nonprofitDppoNextStep, type NativeResult } from './nonprofitDppoNextStep'
+import { nonprofitDppoAcceptanceHelps, NOT_ACCEPTED_CODE, SOURCES_INCOMPLETE_CODE, firstFailedStep, nonprofitDppoNextStep, type NativeResult } from './nonprofitDppoNextStep'
 import { dayAfter, fallbackPeriod, lastEndedPeriod, periodLocked, usableAsDefault } from './nonprofitDppoPeriod'
 const props = withDefaults(defineProps<{ supplier: number; canManage: boolean; canEditReturn?: boolean; canWriteAccounting?: boolean; canReadReports?: boolean; canCreatePeriod?: boolean; initialPeriod?: number; initialYear?: number; /** Krok před ověřením, který má box Postup na řadě. */ stepTodo?: 'profile' | 'assessment' | null; /** Krok na řadě ze seznamu kroků; `loading` = teprve se zjišťuje, null = seznam není a panely stojí pod sebou. */ currentStep?: NonprofitDppoStepKey | 'loading' | null; /** Krok z adresy: otevřel ho odkaz, nebo uživatel. */ step?: NonprofitDppoStepKey | null }>(), { stepTodo: null, currentStep: null, step: null, canReadReports: true })
 const emit = defineEmits<{ period: [id: number]; status: [value: NonprofitDppoStatus]; step: [value: NonprofitDppoStepKey | null] }>()
@@ -44,7 +44,7 @@ const openedForm = ref<'profile' | 'accept' | 'revoke' | null>(null), profileInc
 /** Krok, jehož akce skončila chybou; bez kroku (i když mezitím zmizel) je chyba pod hlavičkou stránky. */
 const errorCard = ref<NonprofitDppoStepKey | null>(null)
 const reductionState = ref({ locked: false, uncertain: false, dirty: false })
-const findingCount = ref<number | null>(null), recheckAfterSaving = ref(false)
+const findingCount = ref<number | null>(null), findingTotal = ref(0), recheckAfterSaving = ref(false)
 /** Krok, který si uživatel otevřel; null = panel ukazuje krok na řadě a po dokončení přejde na další, jako průvodce uzávěrkou. */
 const selected = ref<NonprofitDppoStepKey | null>(props.step)
 watch(selected, value => { if (value !== props.step) emit('step', value) })
@@ -258,7 +258,7 @@ async function checkReadiness() {
 }
 /** Jen doplněk k hlášce: bez počtu (chyba, souběžná změna, nula) zůstává text serveru. */
 async function countFindings(ticket: number, supplier: number, selected: number) {
- try { const summary = await nonprofitTaxJ6Api.sourceFindings(supplier, selected); if (current(ticket, supplier) && summary.line_count > 0) findingCount.value = summary.line_count } catch { /* věta bez počtu */ }
+ try { const summary = await nonprofitTaxJ6Api.sourceFindings(supplier, selected); if (current(ticket, supplier) && summary.line_count > 0) { findingCount.value = summary.line_count; findingTotal.value = summary.source.finding_count } } catch { /* věta bez počtu */ }
 }
 /** Úspory se čtou samostatně: u velkého deníku jde o nejdražší část a jejich chyba nesmí shodit zbytek stránky. */
 async function loadSavings() {
@@ -500,7 +500,7 @@ const nextStep = computed(() => {
   reviewOpen: Boolean(pending.value), form: !formShown.value || (activeForm.value === 'accept' && !canSubmitAcceptance.value) ? null : activeForm.value, supported: supported.value, hasProfile: Boolean(legal.value?.latest), periodLocked: Boolean(legal.value && periodLocked(legal.value.period)),
   stepTodo: props.stepTodo,
   readinessChecked: caps?.readiness_checked === true || Boolean(caps && calculationReady(caps)), calculationReady: Boolean(caps && calculationReady(caps)),
-  failedStep: caps?.readiness_steps?.find(step => step.status === 'failed') ?? null, native: nativeResult.value,
+  failedStep: firstFailedStep(caps?.readiness_steps), native: nativeResult.value,
   finalizeBlock: finalize && !finalize.allowed ? finalize.code ?? '' : null, accepted: acceptance.value ? acceptance.value.accepted : caps?.calculation_accepted !== false, filingReady: filingReady.value,
   can: { manage: props.canManage, writeAccounting: props.canWriteAccounting, createPeriod: props.canCreatePeriod, accept: acceptance.value?.can_change === true },
  })
@@ -607,7 +607,12 @@ const unsaved = computed(() => {
 })
 
 /** Snížení podle § 20 uložené v návrhu přiznání, v celých Kč. */
-const savedReduction = computed(() => Number((native.value?.return.inputs.nonprofit as { reduction_kc?: number } | undefined)?.reduction_kc ?? 0))
+const savedReduction = computed(() => native.value ? Number((native.value.return.inputs.nonprofit as { reduction_kc?: number } | undefined)?.reduction_kc ?? 0) : null)
+const savingsUsed = computed(() => {
+ const valid = usableSources.value.filter(s => !s.void), sum = (pick: (s: SavingSource) => string) => valid.reduce((total, s) => total + Number(pick(s)), 0)
+ const remaining = sum(s => s.remaining_cents), used = sum(s => s.source.saving_cents) - remaining
+ return used > 0 ? { used, remaining } : null
+})
 const status = computed<NonprofitDppoStatus>(() => {
  // Profil jiného než vybraného období se nikdy neposílá: po přepnutí platí `loading`, dokud nedojdou údaje nového období.
  const own = legal.value?.period.id === period.value ? legal.value : null, caps = own?.capabilities, checked = Boolean(own && caps?.readiness_checked)
@@ -616,7 +621,7 @@ const status = computed<NonprofitDppoStatus>(() => {
   loading: assessmentLoading.value || (!own && !periodsFailed.value && !profileFailed.value && (busy.value || !periodsLoaded.value || period.value !== 0)),
   profile: own?.latest ?? null, profileError: !own && (periodsFailed.value || profileFailed.value),
   readiness: { checked, calculationReady: checked && caps?.calculation_ready === true, steps: checked ? caps?.readiness_steps ?? [] : [] },
-  acceptance: own ? acceptance.value : null, acceptanceError: acceptanceFailed.value, acceptanceHelps: Boolean(own) && acceptanceHelps.value && !preliminary.value, outdated: outdated.value, assessment: own ? assessment.value : null, filingReady: Boolean(own) && filingReady.value, finalized: Boolean(own) && native.value?.return.status === 'final', reduction: savedReduction.value, savings: savingsShown.value, unsaved: unsaved.value,
+  acceptance: own ? acceptance.value : null, acceptanceError: acceptanceFailed.value, acceptanceHelps: Boolean(own) && acceptanceHelps.value && !preliminary.value, outdated: outdated.value, assessment: own ? assessment.value : null, filingReady: Boolean(own) && filingReady.value, finalized: Boolean(own) && native.value?.return.status === 'final', reduction: savedReduction.value, savings: savingsShown.value, savingsUsed: savingsUsed.value, unsaved: unsaved.value,
   formPeriodUnsupported: Boolean(own) && formPeriodUnsupported.value,
   returnBlock: caps ? nonprofitDppoReturnBlock(caps) : null,
  }
@@ -628,13 +633,15 @@ watch(status, value => emit('status', value), { immediate: true })
   <header class="flex flex-wrap items-start justify-between gap-3">
    <div class="min-w-0">
     <h1 class="text-2xl font-semibold">{{ t('nonprofitDppo.title') }}</h1>
-    <p v-if="selectedPeriod" class="mt-0.5 text-sm text-neutral-500" data-test="period-range">{{ formatDate(selectedPeriod.starts_on) }} – {{ formatDate(selectedPeriod.ends_on) }}<span class="ml-2 rounded px-2 py-0.5 text-xs font-medium" :class="accountingPeriodStatusClass(selectedPeriod.status)">{{ t(`accounting.closing.status.${selectedPeriod.status}`) }}</span></p>
-    <p v-else class="mt-0.5 text-sm text-neutral-500">{{ t('nonprofitDppo.intro') }}</p>
+    <div v-if="periods.length" class="mt-1.5 flex flex-wrap items-center gap-2" data-test="period-row">
+     <select :value="period" data-field="period" :aria-label="t('nonprofitDppo.period')" :class="formControl" :disabled="locked" @change="choosePeriod"><option v-if="!period" :value="0">{{ t('nonprofitDppo.choose') }}</option><option v-for="p in periods" :key="p.id" :value="p.id">{{ formatDate(p.starts_on) }} – {{ formatDate(p.ends_on) }}</option></select>
+     <span v-if="selectedPeriod" class="rounded px-2 py-0.5 text-xs font-medium" :class="accountingPeriodStatusClass(selectedPeriod.status)" data-test="period-status">{{ t(`accounting.closing.status.${selectedPeriod.status}`) }}</span>
+    </div>
+    <p v-if="!selectedPeriod" class="mt-1 text-sm text-neutral-500">{{ t('nonprofitDppo.intro') }}</p>
    </div>
    <ActionBar :actions="actions" />
   </header>
   <p v-if="error && !errorIn" role="alert" tabindex="-1" data-action-error class="focus:outline-none rounded-lg border border-danger-300 bg-danger-50 p-3 text-danger-700">{{ error }}</p><p v-if="notice && !shownStep" role="status" class="rounded-lg border border-success-300 bg-success-50 p-3 text-success-700 dark:text-success-800">{{ notice }}</p>
-  <label :class="[formLabel, 'w-full sm:max-w-lg']">{{ t('nonprofitDppo.period') }}<select :value="period" data-field="period" :class="input" :disabled="locked" @change="choosePeriod"><option v-if="!period" :value="0">{{ t('nonprofitDppo.choose') }}</option><option v-for="p in periods" :key="p.id" :value="p.id">{{ formatDate(p.starts_on) }} – {{ formatDate(p.ends_on) }}</option></select></label>
   <p v-if="missingYear" role="status" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="missing-year">{{ t('nonprofitDppo.missingYear', { year: missingYear }) }}</p>
   <p v-if="selectedPeriod && selectedPeriod.ends_on >= appIsoDate()" class="text-sm text-neutral-500" data-test="period-running">{{ t('nonprofitDppo.periodRunning') }}</p>
   <p v-if="periodsLoaded && !periods.length" class="text-sm text-neutral-600" data-test="no-periods">{{ t(canCreatePeriod ? 'nonprofitDppo.noPeriods' : 'nonprofitDppo.noPeriodsNoRight') }}</p>
@@ -650,7 +657,7 @@ watch(status, value => emit('status', value), { immediate: true })
     <p v-else-if="assessmentState !== 'confirmed' && !canManage" class="text-sm text-neutral-500">{{ t('nonprofitDppo.readiness.assessmentNoRight') }}</p>
     <ActionBar align-start :actions="assessmentActions" />
    </StepPanel>
-   <NonprofitDppoReadinessCard v-show="visible('readiness')" :legal="legal" :supported="supported" :can-manage="canManage" :can-write-accounting="canWriteAccounting" :next-step="readinessNext" :locked="locked" :loading="checking" :error="cardError('readiness')" :notice="noticeFor('readiness')" :finding-count="findingCount" :recheck="recheckAfterSaving" @check="checkReadiness" @profile="focusCard('profile')" />
+   <NonprofitDppoReadinessCard v-show="visible('readiness')" :legal="legal" :supported="supported" :can-manage="canManage" :can-write-accounting="canWriteAccounting" :next-step="readinessNext" :locked="locked" :loading="checking" :error="cardError('readiness')" :notice="noticeFor('readiness')" :finding-count="findingCount" :finding-total="findingTotal" :recheck="recheckAfterSaving" @check="checkReadiness" @profile="focusCard('profile')" />
    <StepPanel v-show="visible('reduction')" data-step="reduction" :title="t('nonprofitTaxProgress.steps.reduction')" :description="t('nonprofitDppo.reductionHelp')" :error="cardError('reduction')" :notice="noticeFor('reduction')">
     <p v-if="reductionBlock" class="text-sm text-neutral-500" data-test="reduction-block">{{ reductionBlock }}</p>
     <p v-if="native?.return.status === 'final'" class="text-sm text-neutral-500" data-test="reduction-final">{{ t('nonprofitDppo.reductionState.final') }}</p>
@@ -662,7 +669,7 @@ watch(status, value => emit('status', value), { immediate: true })
   </template>
   <NonprofitDppoSavingsCard v-if="savingsShown && currentStep !== 'loading'" v-show="visible('savings')" v-model:form="savingsForm" v-model:acknowledged="acknowledged" :sources="usableSources" :elsewhere="otherSources" :periods="periods" :source="source" :cost="cost" :reversible="reversible" :plan="plan" :review-open="Boolean(pending && pending.kind !== 'profile')" :writable="savingsWritable" :can-manage="canManage" :confirm-primary="nextStep === 'confirmForm'" :stale="savingsLoading || savingsFailed" :locked="locked" :busy="busy" :uncertain="uncertain" :failed="savingsFailed" :incomplete="savingIncomplete" :error="cardError('savings')" :notice="noticeFor('savings')" @review="reviewSaving" @confirm="confirm" @period="switchPeriod" @retry="loadSavings" />
   <template v-if="legal && currentStep !== 'loading'">
-   <NonprofitDppoAcceptanceCard v-show="visible('acceptance')" :reduction="savedReduction" v-model:form="acceptanceForm" :legal="legal" :acceptance="acceptance" :acceptance-failed="acceptanceFailed" :native-reason="nativeReason" :acceptance-helps="acceptanceHelps" :form-period-unsupported="formPeriodUnsupported" :open="activeForm === 'profile' ? null : activeForm" :next-step="nextStep" :locked="locked" :error="cardError('acceptance')" :notice="noticeFor('acceptance')" @open="openForm" @change="changeAcceptance" @retry="retryAcceptance" @reduction="focusCard('reduction')" />
+   <NonprofitDppoAcceptanceCard v-show="visible('acceptance')" :reduction="savedReduction ?? 0" v-model:form="acceptanceForm" :legal="legal" :acceptance="acceptance" :acceptance-failed="acceptanceFailed" :native-reason="nativeReason" :acceptance-helps="acceptanceHelps" :form-period-unsupported="formPeriodUnsupported" :open="activeForm === 'profile' ? null : activeForm" :next-step="nextStep" :locked="locked" :error="cardError('acceptance')" :notice="noticeFor('acceptance')" @open="openForm" @change="changeAcceptance" @retry="retryAcceptance" @reduction="focusCard('reduction')" />
    <NonprofitDppoReturnCard v-show="visible('return')" :legal="legal" :native="native" :native-result="nativeResult" :native-reason="nativeReason" :filing-ready="filingReady" :form-period-unsupported="formPeriodUnsupported" :can-read-reports="canReadReports" :next-step="nextStep" :notice="noticeFor('return')" />
   </template>
   </StepListLayout>

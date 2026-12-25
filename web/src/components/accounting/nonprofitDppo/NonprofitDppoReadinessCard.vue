@@ -9,9 +9,9 @@ import StepPanel from '@/components/ui/StepPanel.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import type { LegalOverview, ReadinessStep } from '@/api/nonprofitDppoTypes'
 import { PENDING_RESULT_CODE, resultDecisionLink } from '@/utils/resultDecisionLink'
-import { SOURCES_INCOMPLETE_CODE, type NextStep } from './nonprofitDppoNextStep'
+import { SOURCES_INCOMPLETE_CODE, firstFailedStep, type NextStep } from './nonprofitDppoNextStep'
 import { periodLocked } from './nonprofitDppoPeriod'
-const props = defineProps<{ legal: LegalOverview; supported: boolean; canManage: boolean; canWriteAccounting: boolean; /** Hlavní akce obrazovky: ověření, nebo oprava u řádku, který ověření zastavil. */ nextStep: NextStep; locked: boolean; loading: boolean; /** Počet řádků se zjištěním; null = nezjištěn. */ findingCount: number | null; /** Použití úspory změnilo základ daně. */ recheck: boolean; error?: string; notice?: string }>()
+const props = defineProps<{ legal: LegalOverview; supported: boolean; canManage: boolean; canWriteAccounting: boolean; /** Hlavní akce obrazovky: ověření, nebo oprava u řádku, který ověření zastavil. */ nextStep: NextStep; locked: boolean; loading: boolean; /** Počet řádků se zjištěním; null = nezjištěn. */ findingCount: number | null; /** Počet zjištění na těch řádcích, jak ho uvádí daňové posouzení. */ findingTotal: number; /** Použití úspory změnilo základ daně. */ recheck: boolean; error?: string; notice?: string }>()
 const emit = defineEmits<{ check: []; profile: [] }>()
 const { t } = useI18n()
 const caps = computed(() => props.legal.capabilities)
@@ -34,9 +34,12 @@ const rows = computed<Row[]>(() => [
  ...steps.value.map((step): Row => ({ key: step.step, label: t(`nonprofitDppo.readiness.steps.${step.step}`), severity: SEVERITY[step.status], step })),
  ...otherFindings.value.map((finding): Row => ({ key: finding.code || finding.message, label: finding.message, severity: 'error', step: null })),
 ])
-/** Oprava na řadě má plné tlačítko, jen u prvního neúspěšného řádku. */
-const main = computed(() => ['findings', 'assessment', 'resultDecision', 'editProfile'].includes(props.nextStep) ? steps.value.find(step => step.status === 'failed')?.step : undefined)
+/** Oprava na řadě má plné tlačítko, jen u řádku, kterým se začíná; stejný krok má na řadě i seznam vlevo. */
+const main = computed(() => ['findings', 'assessment', 'resultDecision', 'editProfile'].includes(props.nextStep) ? firstFailedStep(steps.value)?.step : undefined)
 const fixClass = (step: ReadinessStep) => [step.step === main.value ? btnFilled('primary') : btnOutline('primary'), 'whitespace-nowrap']
+/** Daňové posouzení počítá zjištění, tady jde o řádky; bez obou čísel by si obrazovky zdánlivě odporovaly. */
+const findingText = computed(() => props.findingCount === null ? '' : [t('nonprofitDppo.readiness.findingCount', { n: props.findingCount }, props.findingCount),
+ props.findingTotal > props.findingCount ? t('nonprofitDppo.readiness.findingTotal', { count: props.findingTotal }, props.findingTotal) : ''].filter(Boolean).join(' '))
 const blocked = computed(() => steps.value.some(step => step.status === 'failed'))
 const isAssessment = (step: ReadinessStep) => step.step === 'sources' || step.step === 'profile_match'
 const assessmentFailed = computed(() => steps.value.some(step => step.status === 'failed' && isAssessment(step)))
@@ -62,7 +65,7 @@ const actions = computed<ActionItem[]>(() => [{ key: 'check-readiness', label: t
    <CheckTable v-if="rows.length" :rows="rows" data-test="readiness-steps">
     <template #value="{ row: { step } }">
      <div v-if="step" class="space-y-1.5">
-      <p v-if="step.status === 'failed' && isAssessment(step) && findingCount" class="font-medium" data-test="finding-count">{{ t('nonprofitDppo.readiness.findingCount', { n: findingCount }, findingCount) }}</p>
+      <p v-if="step.status === 'failed' && isAssessment(step) && findingCount" class="font-medium" data-test="finding-count">{{ findingText }}</p>
       <p v-if="step.message">{{ step.message }}</p>
       <p v-if="step.step === 'profile_match' && step.pinned_profile_revision != null && step.current_profile_revision != null && step.pinned_profile_revision !== step.current_profile_revision" data-test="readiness-profile-revisions" class="text-neutral-600">{{ t('nonprofitDppo.readiness.profileRevisions', { pinned: step.pinned_profile_revision, current: step.current_profile_revision }) }}</p>
       <RouterLink v-if="step.status === 'failed' && link(step)" :to="link(step)!.to" data-test="readiness-link" :class="fixClass(step)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.edit" /></svg>{{ link(step)!.label }}</RouterLink>

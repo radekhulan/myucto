@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 /** Rekapitulace před potvrzením; stojí v kartě formuláře, ke kterému patří. */
-const props = defineProps<{ busy: boolean; /** Jiný zápis obrazovky běží nebo má neznámý výsledek. */ locked: boolean; uncertain: boolean; canConfirm: boolean; /** Potvrzení je hlavní akce obrazovky. */ primary: boolean }>()
+const props = defineProps<{ /** Co se potvrzuje, po položkách. */ rows: { key: string; label: string; value: string }[]; busy: boolean; /** Jiný zápis obrazovky běží nebo má neznámý výsledek. */ locked: boolean; uncertain: boolean; canConfirm: boolean; /** Potvrzení je hlavní akce obrazovky. */ primary: boolean }>()
 const acknowledged = defineModel<boolean>('acknowledged', { required: true })
 const emit = defineEmits<{ confirm: [] }>()
 const { t } = useI18n(), heading = ref<HTMLElement | null>(null)
@@ -15,7 +15,9 @@ const actions = computed<ActionItem[]>(() => [{ key: 'confirm', label: t(props.u
 <template>
  <section class="space-y-3 rounded-lg border border-primary-300 p-4" data-test="confirmation">
   <h3 ref="heading" tabindex="-1" class="font-semibold focus:outline-none">{{ t('nonprofitDppo.review') }}</h3>
-  <slot />
+  <dl class="space-y-2 text-sm" data-test="recap">
+   <div v-for="row in rows" :key="row.key" :data-recap="row.key" class="sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:gap-3"><dt class="text-neutral-500">{{ row.label }}</dt><dd class="break-words">{{ row.value }}</dd></div>
+  </dl>
   <div class="flex flex-wrap items-center gap-3"><label class="flex items-start gap-2"><input v-model="acknowledged" data-field="acknowledged" type="checkbox" class="mt-1" :disabled="busy || locked || uncertain" />{{ t('nonprofitDppo.acknowledge') }}</label><ActionBar align-start :actions="actions" /></div>
  </section>
 </template>

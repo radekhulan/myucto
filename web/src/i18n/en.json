@@ -47720,7 +47720,13 @@
       "return": {
         "ready": "to be finished and filed",
         "final": "the return is finished",
+        "unavailable": "the period cannot be calculated now, the reason is in the step panel",
         "unsupported": "the calculation is available, filing is not yet"
+      },
+      "problem": "the check found an issue, see Calculation readiness",
+      "savings": {
+        "used": "used {used}",
+        "partly": "used {used}, {remaining} left"
       },
       "readinessFailed": "the check found issues",
       "unsaved": "unsaved changes"
@@ -50895,14 +50901,15 @@
     "readinessPending": "The DPPO data is assembled only after you press Check calculation readiness.",
     "usedCost": "Used cost",
     "acceptance": {
-      "help": "Finalization, XML export and filing of DPPO 504 become available only after the company administrator explicitly accepts the calculation. The acceptance applies to the listed version of the rules and the form.",
+      "help": "Finalization, XML export and filing of DPPO 504 become available only after the company administrator explicitly accepts the calculation. The acceptance applies to the company and the listed version of the rules and the form, not to a single year.",
       "accepted": "The calculation is accepted",
       "stale": "The acceptance belongs to an older version of the rules or the form",
       "notAccepted": "The calculation is not accepted",
       "binding": "Rules {ruleset}, form {version}",
       "last": "Last change {date}",
-      "reference": "Reference to the performed verification",
-      "confirm": "I explicitly confirm that I verified the calculation and that the reference points to the verification record.",
+      "reference": "How you verified the calculation",
+      "referenceExample": "E.g. comparison with a manual calculation from 20 March 2026, stored in Documents.",
+      "confirm": "I explicitly confirm that I verified the calculation as described.",
       "revokeConfirm": "I confirm the withdrawal of the acceptance; finalization, XML and filing will be blocked.",
       "accept": "Accept the calculation",
       "revoke": "Withdraw acceptance",
@@ -51042,6 +51049,7 @@
         "show_lines": "Show lines",
         "legal_profile": "Go to the legal profile"
       },
+      "findingTotal": "The tax assessment reports {count} findings on them; one line can have several.",
       "findingCount": "{n} accounting line cannot be used for the tax assessment. | {n} accounting lines cannot be used for the tax assessment.",
       "again": "After correcting the source data, check the readiness again.",
       "recheckSavings": "A change in the use of the saving affected the tax base. Check the calculation readiness again.",
@@ -51115,6 +51123,15 @@
     },
     "returnHelp": "The return is finalised and filed in Income tax. Here you can see what is available for it.",
     "returnFinal": "The return is final.",
+    "savingsUsed": "Used for costs",
+    "recap": {
+      "operation": "Operation",
+      "use": "Use of tax savings",
+      "reverse": "Reversal of the use of tax savings",
+      "source": "Tax saving from period",
+      "cost": "Cost",
+      "amount": "Amount"
+    },
     "toReduction": "Enter a reduction",
     "changeReduction": "Change the reduction",
     "mainActivity": "Main activity",

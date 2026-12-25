@@ -39,6 +39,19 @@ const actions = computed<ActionItem[]>(() => [
  { key: 'preview-use', label: t('nonprofitDppo.previewUse'), icon: 'eye', variant: 'primary', tier: 'secondary', show: Boolean(props.source), disabled: props.locked || props.stale || !props.writable || !usable.value, run: () => emit('review', false) },
  { key: 'preview-reverse', label: t('nonprofitDppo.previewReverse'), icon: 'uturn', variant: 'danger', tier: 'secondary', show: used.value, disabled: props.locked || props.stale || !props.writable || !props.reversible.length, disabledReason: props.reversible.length ? undefined : t('nonprofitDppo.reverseNone'), run: () => emit('review', true) },
 ])
+/** Rekapitulace před potvrzením; změna formuláře ji zavře, hodnoty proto platí. */
+const recap = computed(() => {
+ const plan = props.plan, f = form.value
+ if (!plan || !props.source) return []
+ const from = { key: 'source', label: t('nonprofitDppo.recap.source'), value: range(props.source.source.basis.period) }, amount = { key: 'amount', label: t('nonprofitDppo.recap.amount'), value: money(plan.amount_cents) }
+ if (plan.operation === 'reverse_use') {
+  const event = props.reversible.find(e => e.id === f.eventId)
+  return [{ key: 'operation', label: t('nonprofitDppo.recap.operation'), value: t('nonprofitDppo.recap.reverse') }, from, { key: 'event', label: t('nonprofitDppo.reverseEvent'), value: event ? eventLabel(event) : '' }, amount, { key: 'reason', label: t('nonprofitDppo.reverseReason'), value: f.reverseReason }]
+ }
+ return [{ key: 'operation', label: t('nonprofitDppo.recap.operation'), value: t('nonprofitDppo.recap.use') }, from, { key: 'cost', label: t('nonprofitDppo.recap.cost'), value: costs.value.find(c => c.value === plan.cost_line_id)?.label ?? '' }, amount,
+  { key: 'purpose', label: t('nonprofitDppo.purpose'), value: t(`nonprofitDppo.purposes.${f.purpose}`) }, { key: 'evidence', label: t('nonprofitDppo.evidence'), value: f.evidence },
+  ...(props.cost?.requires_nonbusiness_confirmation ? [{ key: 'activity', label: t('nonprofitDppo.activityConfirmation.reason'), value: f.activityReason }] : [])]
+})
 const retry = computed<ActionItem[]>(() => [{ key: 'retry-savings', label: t('nonprofitDppo.savingsRetry'), icon: 'cycle', variant: 'neutral', tier: 'secondary', disabled: props.locked, run: () => emit('retry') }])
 </script>
 <template>
@@ -46,6 +59,7 @@ const retry = computed<ActionItem[]>(() => [{ key: 'retry-savings', label: t('no
   <template v-if="failed"><p role="alert" class="text-sm text-danger-700" data-test="savings-failed">{{ t('nonprofitDppo.savingsFailed') }}</p><ActionBar align-start :actions="retry" /></template>
   <template v-if="sources.length">
    <p v-if="source && usable && source.next_period && Number(source.remaining_cents) > 0" class="text-sm text-warning-700" data-test="saving-use-now">{{ t('nonprofitDppo.savingUseNow', { from: range(source.source.basis.period), to: range(source.next_period) }) }}</p>
+   <div v-if="reversible.length" class="text-sm" data-test="savings-used"><p class="text-neutral-500">{{ t('nonprofitDppo.savingsUsed') }}</p><ul class="list-disc pl-5"><li v-for="e in reversible" :key="e.id" class="break-words">{{ eventLabel(e) }}</li></ul></div>
    <fieldset :disabled="locked || stale" class="min-w-0 space-y-4">
     <label :class="formLabel">{{ t('nonprofitDppo.savingSource') }}<select v-model.number="form.sourceId" data-field="source" :class="input"><option :value="0">{{ t('nonprofitDppo.choose') }}</option><option v-for="s in sources" :key="s.source.id" :value="s.source.id">{{ sourceLabel(s) }}</option></select></label>
     <template v-if="source"><p v-if="source.void" class="text-warning-700">{{ t('nonprofitDppo.void') }}</p><p v-if="source.eligibility.message" class="text-sm" data-test="saving-reason">{{ source.eligibility.message }}</p>
@@ -79,9 +93,7 @@ const retry = computed<ActionItem[]>(() => [{ key: 'retry-savings', label: t('no
    <ActionBar align-start :actions="actions" />
    <p v-if="source && !canManage" class="text-sm text-neutral-500">{{ t('nonprofitDppo.savingsNoRight') }}</p>
    <ul v-if="source?.cost_findings?.length" class="list-disc space-y-1 pl-5"><li v-for="finding in source.cost_findings" :key="`${finding.cost_line_id}:${finding.code}`">{{ finding.message }}</li></ul>
-   <NonprofitDppoReview v-if="reviewOpen" v-model:acknowledged="acknowledged" :busy="busy" :locked="locked" :uncertain="uncertain" :primary="confirmPrimary" :can-confirm="canManage" @confirm="emit('confirm')">
-    <p v-if="plan">{{ t(plan.operation === 'use' ? 'nonprofitDppo.previewUse' : 'nonprofitDppo.previewReverse') }} · {{ money(plan.amount_cents) }}</p>
-   </NonprofitDppoReview>
+   <NonprofitDppoReview v-if="reviewOpen" :rows="recap" v-model:acknowledged="acknowledged" :busy="busy" :locked="locked" :uncertain="uncertain" :primary="confirmPrimary" :can-confirm="canManage" @confirm="emit('confirm')" />
   </template>
   <ul v-if="elsewhere.length" class="space-y-2 text-sm" data-test="savings-elsewhere">
    <li v-for="s in elsewhere" :key="s.source.id" class="flex flex-wrap items-center gap-2">

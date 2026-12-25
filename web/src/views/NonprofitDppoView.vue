@@ -7,7 +7,7 @@ import { useAuthStore } from '@/stores/auth'
 import { reportYearFromQuery } from '@/composables/useReportPeriodQuery'
 import type { ReadinessStep } from '@/api/nonprofitDppoTypes'
 import NonprofitDppoWorkspace from '@/components/accounting/nonprofitDppo/NonprofitDppoWorkspace.vue'
-import { SOURCES_INCOMPLETE_CODE } from '@/components/accounting/nonprofitDppo/nonprofitDppoNextStep'
+import { SOURCES_INCOMPLETE_CODE, firstFailedStep } from '@/components/accounting/nonprofitDppo/nonprofitDppoNextStep'
 import type { NonprofitDppoStatus } from '@/components/accounting/nonprofitDppo/nonprofitDppoStatus'
 import NonprofitTaxProgress from '@/components/accounting/nonprofitTax/NonprofitTaxProgress.vue'
 import { currentStepIndex, NONPROFIT_DPPO_STEPS, nonprofitTaxSteps, type NonprofitDppoStepKey, type NonprofitTaxProgressState, type NonprofitTaxStepKey } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
@@ -63,6 +63,7 @@ function problemStep(step: ReadinessStep): 'profile' | 'dimensions' | 'assessmen
   if (step.step === 'return_data') return 'readiness'
   return step.code === SOURCES_INCOMPLETE_CODE ? 'dimensions' : 'assessment'
 }
+function money(amount: number) { return new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'CZK', maximumFractionDigits: Number.isInteger(amount) ? 0 : 2 }).format(amount) }
 const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null>(() => {
   const s = status.value
   // Bez načteného profilu stránka nemá panely, které by kroky otevřely; chybu ukazuje sama.
@@ -72,8 +73,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
   const legalStep = s.readiness.steps.find(step => step.step === 'legal_profile')
   // Odkaz z posouzení nese revizi profilu, kterou server odmítl; nová revize nebo ověřený profil ho přebije.
   const rejected = s.profile !== null && Number(route.query.rejected_profile) === s.profile.id && verifiedProfile.value !== s.profile.id
-  // Server umí vrátit víc selhaných kroků; profil je první krok postupu, bez něj posouzení založit nejde.
-  const failed = legalStep?.status === 'failed' ? legalStep : s.readiness.steps.find(step => step.status === 'failed')
+  const failed = firstFailedStep(s.readiness.steps)
   return {
     page: 'dppo',
     outdated: s.outdated,
@@ -92,8 +92,9 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     assessment: s.assessment ? { revision: s.assessment.revision_no, status: s.assessment.status, conversionRequired: false, sameSources: null } : null,
     acceptance: s.acceptance && !s.acceptanceError ? { accepted: s.acceptance.accepted, stale: s.acceptance.stale, canChange: s.acceptance.can_change } : null,
     filing: { checked: s.readiness.checked, calculationReady: s.readiness.calculationReady, ready: s.filingReady, finalized: s.finalized, acceptanceHelps: s.acceptanceHelps, savings: s.savings,
-      reduction: s.reduction > 0 ? new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'CZK', maximumFractionDigits: 0 }).format(s.reduction) : '',
-      problem: failed ? { step: problemStep(failed), text: failed.message ?? failed.code ?? '' } : null },
+      reduction: s.reduction === null ? null : s.reduction > 0 ? money(s.reduction) : '',
+      savingsUsed: s.savingsUsed && { used: money(s.savingsUsed.used / 100), remaining: s.savingsUsed.remaining > 0 ? money(s.savingsUsed.remaining / 100) : '' },
+      problem: failed ? problemStep(failed) : null },
   }
 })
 const steps = computed(() => boxState.value ? nonprofitTaxSteps({ ...boxState.value, verification: null }) : [])

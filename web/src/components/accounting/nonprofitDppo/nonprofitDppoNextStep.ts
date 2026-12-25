@@ -7,6 +7,12 @@ export const SOURCES_INCOMPLETE_CODE = 'nonprofit_dppo_sources_incomplete'
 /** Výpočet přiznání: `mismatch` = důkaz nesouhlasí s obdobím, `rejected` = server ho odmítl (4xx), `forbidden` = chybí právo číst výkazy. */
 export type NativeResult = 'none' | 'ok' | 'preliminary' | 'mismatch' | 'network' | 'rejected' | 'forbidden'
 
+/** Selhaný krok ověření, kterým se začíná. Server jich umí vrátit víc; profil je první krok postupu, bez něj posouzení založit nejde. */
+export function firstFailedStep(steps: readonly ReadinessStep[] | undefined): ReadinessStep | null {
+  const failed = (steps ?? []).filter(step => step.status === 'failed')
+  return failed.find(step => step.step === 'legal_profile') ?? failed[0] ?? null
+}
+
 export interface NextStepState {
   loading: boolean
   /** Zápis s neznámým výsledkem: vše ostatní je zamčené. */

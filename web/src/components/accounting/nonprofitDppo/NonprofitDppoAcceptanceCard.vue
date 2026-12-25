@@ -49,7 +49,7 @@ const reductionAction = computed<ActionItem[]>(() => [{ key: 'to-reduction', lab
    <ActionBar align-start v-if="!open" :actions="acceptanceActions" />
    <div v-else class="space-y-3" data-test="acceptance-form">
     <fieldset :disabled="locked" class="min-w-0 space-y-3">
-     <label v-if="open === 'accept'" :class="formLabel">{{ t('nonprofitDppo.acceptance.reference') }}<textarea v-model="form.reference" data-field="acceptance-reference" maxlength="500" :class="textarea" /></label>
+     <label v-if="open === 'accept'" :class="formLabel">{{ t('nonprofitDppo.acceptance.reference') }}<textarea v-model="form.reference" data-field="acceptance-reference" maxlength="500" :class="textarea" /><span class="text-xs text-neutral-500">{{ t('nonprofitDppo.acceptance.referenceExample') }}</span></label>
      <label :class="formLabel">{{ t('nonprofitDppo.reason') }}<textarea v-model="form.reason" data-field="acceptance-reason" maxlength="2000" :class="textarea" /></label>
      <label class="flex items-start gap-2 text-sm"><input v-model="form.confirmed" data-field="acceptance-confirmed" type="checkbox" class="mt-1" />{{ t(open === 'revoke' ? 'nonprofitDppo.acceptance.revokeConfirm' : 'nonprofitDppo.acceptance.confirm') }}</label>
     </fieldset>

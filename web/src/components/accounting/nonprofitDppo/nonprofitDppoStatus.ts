@@ -29,10 +29,12 @@ export interface NonprofitDppoStatus {
   outdated: boolean
   /** Načtené přiznání je dokončené; bez načteného přiznání false. */
   finalized: boolean
-  /** Uložené snížení základu daně v Kč; bez načteného přiznání 0. */
-  reduction: number
+  /** Uložené snížení základu daně v Kč; null = přiznání se zatím nenačetlo. */
+  reduction: number | null
   /** Firma má úsporu k použití, nebo se úspory nenačetly: krok se ukazuje. */
   savings: boolean
+  /** Použitá a zbývající úspora vybraného období v haléřích; null = nic se nepoužilo. */
+  savingsUsed: { used: number; remaining: number } | null
   /** Kroky s rozepsaným formulářem. */
   unsaved: NonprofitDppoStepKey[]
   /** Zveřejněná struktura přiznání začátek období nepřijímá. */

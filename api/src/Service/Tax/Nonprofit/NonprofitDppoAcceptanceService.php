@@ -76,7 +76,7 @@ final class NonprofitDppoAcceptanceService
         }
         if ($operation === self::ACCEPT && (!$confirmed || $verificationReference === '')) {
             throw new TaxReturnException('nonprofit_dppo_acceptance_confirmation_required',
-                'Akceptace výpočtu vyžaduje výslovné potvrzení a odkaz na provedené ověření.', 422);
+                'Akceptace výpočtu vyžaduje výslovné potvrzení a popis, jak jste výpočet ověřili.', 422);
         }
         $binding = $this->expectedBinding($formCode);
         $requestHash = NonprofitTaxRules::hash(['operation' => $operation, 'supplier_id' => $supplierId,
