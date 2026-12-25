@@ -255,7 +255,9 @@ final class CostCorrections
      * Null = původ z vazeb jednoznačně neplyne: řádek bez vazby, řádek přesunutý alokací z jiného období, storno obnoveného
      * nákladu a náklad, jehož zrušení a obnovení je v různých obdobích.
      *
-     * @return ?array{basis:string,lines:list<array{line_id:int,entry_id:int,period_id:int,entry_date:string,account_code:string,amount_cents:int}>,total_cents:int,corrected_cents:int,standing:bool}
+     * @return ?array{basis:string,lines:list<array{line_id:int,entry_id:int,period_id:int,entry_date:string,account_code:string,amount_cents:int}>,
+     *     document:list<array{line_id:int,entry_id:int,period_id:int,entry_date:string,account_code:string,amount_cents:int}>,total_cents:int,corrected_cents:int,standing:bool}
+     *     `document` = všechny řádky opravovaného dokladu, u alokovaného i díly jiných činností,
      *     `total_cents` = opravovaná částka před opravami, `corrected_cents` = její opravy do konce období, i z dřívějších let,
      *     `standing` = opravu samu do konce období nic nerušilo
      */
@@ -293,14 +295,16 @@ final class CostCorrections
             if ($this->entries[$this->lines[$id]['entry_id']]['entry_date'] <= $until && $this->valid($id, $until)) $corrected -= $this->lines[$id]['cost_cents'];
         }
         $lines = $this->allocatedTo(array_values($found), $lineId, $until);
-        foreach ($lines as $id) if ($this->moved($id)) return null;
-
-        return ['basis' => $basis, 'lines' => array_map(function (int $id): array {
+        $document = $basis === self::CREDIT_NOTE ? $this->allocatedTo(array_values($found), 0, $until) : $lines;
+        foreach ([...$lines, ...$document] as $id) if ($this->moved($id)) return null;
+        $described = fn (array $ids): array => array_map(function (int $id): array {
             $entry = $this->entries[$this->lines[$id]['entry_id']];
 
             return ['line_id' => $id, 'entry_id' => $entry['id'], 'period_id' => $entry['period_id'], 'entry_date' => $entry['entry_date'],
                 'account_code' => $this->lines[$id]['account_code'], 'amount_cents' => $this->lines[$id]['cost_cents']];
-        }, $lines), 'total_cents' => $total, 'corrected_cents' => $corrected, 'standing' => $reversed === null && $this->chain($entry, $pair, $until) === []];
+        }, $ids);
+
+        return ['basis' => $basis, 'lines' => $described($lines), 'document' => $described($document), 'total_cents' => $total, 'corrected_cents' => $corrected, 'standing' => $reversed === null && $this->chain($entry, $pair, $until) === []];
     }
 
     /** Řádky, kterými vyžádaný řádek vstupuje do podkladů J6: cíle společné alokace, jinak on sám. @return list<int> */
