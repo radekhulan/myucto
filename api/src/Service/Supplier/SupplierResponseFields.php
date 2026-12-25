@@ -48,7 +48,7 @@ final class SupplierResponseFields
         'proforma_payment_document', 'allow_refund_invoices', 'credit_note_auto_offset', 'dashboard_work_reports', 'tags_enabled', 'invoice_internal_note_enabled', 'invoice_item_description_suggest', 'purchase_import_received_at',
         'pohoda_account_code', 'pohoda_centre_code', 'pohoda_activity_code', 'pohoda_contract_code',
         'pohoda_accounting_code', 'pohoda_card_online_code', 'invoice_number_format', 'proforma_number_format',
-        'credit_note_number_format', 'simplified_number_format', 'simplified_hide_customer_default',
+        'credit_note_number_format', 'simplified_number_format', 'simplified_hide_customer_default', 'simplified_no_bank_transfer',
         'purchase_invoice_number_format', 'purchase_invoice_numbering', 'purchase_receipt_number_format',
         'purchase_credit_note_number_format', 'purchase_advance_number_format',
         'purchase_tax_document_number_format', 'purchase_numbering_date_basis', 'invoice_number_period', 'email_branding_enabled',

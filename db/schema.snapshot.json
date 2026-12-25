@@ -1437,7 +1437,8 @@
         "2531_procurement_approval.sql",
         "2532_procurement_invoice_matching.sql",
         "2533_procurement_remainders.sql",
-        "2534_sales_quotes_idoklad_id.sql"
+        "2534_sales_quotes_idoklad_id.sql",
+        "2535_supplier_simplified_no_bank_transfer.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -32040,6 +32041,7 @@
                 "sest_telefon": "varchar(40) NULL DEFAULT NULL",
                 "signature_path": "varchar(255) NULL DEFAULT NULL",
                 "simplified_hide_customer_default": "tinyint(1) NOT NULL DEFAULT 0",
+                "simplified_no_bank_transfer": "tinyint(1) NOT NULL DEFAULT 0",
                 "simplified_number_format": "varchar(60) NULL DEFAULT NULL",
                 "stock_a_analytics": "tinyint(1) NOT NULL DEFAULT 0",
                 "stock_a_consumption": "tinyint(1) NOT NULL DEFAULT 0",

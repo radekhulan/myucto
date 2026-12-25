@@ -738,8 +738,8 @@ final class SettingsAction
             'invoice_number_format', 'proforma_number_format', 'credit_note_number_format',
             'purchase_invoice_number_format',
             // Zjednodušený daňový doklad (migrace 2037): vlastní řada (NULL = řada faktur)
-            // a výchozí „netisknout odběratele" na novém dokladu.
-            'simplified_number_format', 'simplified_hide_customer_default',
+            // a výchozí „netisknout odběratele" na novém dokladu. Bez převodu: migrace 2535.
+            'simplified_number_format', 'simplified_hide_customer_default', 'simplified_no_bank_transfer',
             // Číslování přijatých dokladů podle typu (migrace 2001)
             'purchase_invoice_numbering', 'purchase_receipt_number_format', 'purchase_credit_note_number_format',
             'purchase_advance_number_format', 'purchase_tax_document_number_format',
@@ -1342,7 +1342,7 @@ final class SettingsAction
             }
             if (array_key_exists($f, $body)) {
                 $sets[] = "$f = ?";
-                $params[] = in_array($f, ['is_vat_payer', 'simplified_hide_customer_default', 'is_identified', 'oss_enabled', 'auto_send_reminders', 'auto_generate_recurring', 'embed_isdoc', 'public_isdoc_enabled', 'email_attach_isdoc', 'default_prices_include_vat', 'email_branding_enabled', 'pdf_logo_show_name', 'invoice_pdf_monochrome', 'branding_profiles_enabled', 'payment_thanks_enabled', 'payment_thanks_auto_send', 'payment_thanks_default_checked', 'payment_thanks_attach_paid_pdf', 'stock_enabled', 'stock_auto_issue', 'invoice_pdf_show_base_qty', 'invoice_pdf_show_issued_by', 'invoice_pdf_show_line_discount', 'invoice_pdf_compact_items', 'invoice_pdf_compact_header', 'invoice_pdf_bank_in_footer', 'invoice_pdf_bank_always', 'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat', 'dimensions_enabled', 'accounting_enabled', 'payroll_enabled', 'auto_post_invoices', 'auto_post_purchases', 'auto_match_other_items', 'ai_eu_residency_required', 'client_ai_extraction_enabled', 'tax_investment_incentive', 'tax_atad_cfc', 'tax_public_benefit', 'tax_cooperating_person', 'tax_foreign_income_credit', 'allow_refund_invoices', 'credit_note_auto_offset', 'dashboard_work_reports', 'tags_enabled', 'invoice_internal_note_enabled', 'invoice_pdf_show_ean', 'invoice_pdf_show_unit_price_with_vat', 'invoice_item_description_suggest', DefaultInvoiceNote::ENABLED_COLUMN], true)
+                $params[] = in_array($f, ['is_vat_payer', 'simplified_hide_customer_default', 'simplified_no_bank_transfer', 'is_identified', 'oss_enabled', 'auto_send_reminders', 'auto_generate_recurring', 'embed_isdoc', 'public_isdoc_enabled', 'email_attach_isdoc', 'default_prices_include_vat', 'email_branding_enabled', 'pdf_logo_show_name', 'invoice_pdf_monochrome', 'branding_profiles_enabled', 'payment_thanks_enabled', 'payment_thanks_auto_send', 'payment_thanks_default_checked', 'payment_thanks_attach_paid_pdf', 'stock_enabled', 'stock_auto_issue', 'invoice_pdf_show_base_qty', 'invoice_pdf_show_issued_by', 'invoice_pdf_show_line_discount', 'invoice_pdf_compact_items', 'invoice_pdf_compact_header', 'invoice_pdf_bank_in_footer', 'invoice_pdf_bank_always', 'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat', 'dimensions_enabled', 'accounting_enabled', 'payroll_enabled', 'auto_post_invoices', 'auto_post_purchases', 'auto_match_other_items', 'ai_eu_residency_required', 'client_ai_extraction_enabled', 'tax_investment_incentive', 'tax_atad_cfc', 'tax_public_benefit', 'tax_cooperating_person', 'tax_foreign_income_credit', 'allow_refund_invoices', 'credit_note_auto_offset', 'dashboard_work_reports', 'tags_enabled', 'invoice_internal_note_enabled', 'invoice_pdf_show_ean', 'invoice_pdf_show_unit_price_with_vat', 'invoice_item_description_suggest', DefaultInvoiceNote::ENABLED_COLUMN], true)
                     ? ((int) (bool) $body[$f])
                     : $body[$f];
             }
@@ -1786,6 +1786,7 @@ final class SettingsAction
         // Zjednodušený daňový doklad (migrace 2037): klíče vrátit vždy, i bez migrace.
         $row['simplified_number_format'] = ($row['simplified_number_format'] ?? null) ?: null;
         $row['simplified_hide_customer_default'] = (bool) ($row['simplified_hide_customer_default'] ?? false);
+        $row['simplified_no_bank_transfer'] = (bool) ($row['simplified_no_bank_transfer'] ?? false);
         // Sklad (Epic SKLAD, migrace 1023) — opt-in modul; FE nav sekci gatuje MeAction.
         $row['stock_enabled']            = StockInstanceAvailability::allows($this->config) && (bool) ($row['stock_enabled'] ?? false);
         $row['stock_fifo_from']          = $row['stock_enabled'] ? ($row['stock_fifo_from'] ?? null) : null;

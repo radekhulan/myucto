@@ -60,6 +60,7 @@ function syncSupplierStore(s: Supplier) {
     payment_gateway_name: s.payment_gateway_name ?? null,
     allow_refund_invoices: s.allow_refund_invoices ?? false,
     simplified_hide_customer_default: s.simplified_hide_customer_default ?? false,
+    simplified_no_bank_transfer: s.simplified_no_bank_transfer ?? false,
     invoice_pdf_show_line_discount: s.invoice_pdf_show_line_discount ?? false,
     default_note_below_items_enabled: s.default_note_below_items_enabled ?? false,
     default_note_below_items_cs: s.default_note_below_items_cs ?? null,
@@ -652,6 +653,7 @@ async function saveSupplier() {
       ...(supplier.value.simplified_hide_customer_default !== undefined ? {
         simplified_number_format: supplier.value.simplified_number_format ?? null,
         simplified_hide_customer_default: supplier.value.simplified_hide_customer_default,
+        simplified_no_bank_transfer: supplier.value.simplified_no_bank_transfer,
       } : {}),
       purchase_invoice_number_format: supplier.value.purchase_invoice_number_format,
       // Chybějící hodnota (nedoběhlá migrace 2001) se neposílá, aby uložení nespadlo.
@@ -1259,6 +1261,13 @@ async function confirmTaxRepDelete() {
               <span class="font-medium">{{ t('settings.simplified_hide_customer_default') }}</span>
             </label>
             <p class="text-xs text-neutral-500 mt-1 ml-6">{{ t('settings.simplified_hide_customer_default_hint') }}</p>
+          </div>
+          <div v-if="supplier.is_vat_payer && supplier.simplified_no_bank_transfer !== undefined" class="md:col-span-2">
+            <label class="flex items-center gap-2 text-sm">
+              <input v-model="supplier.simplified_no_bank_transfer" type="checkbox" class="rounded border-neutral-300 text-primary-600" data-test="simplified-no-bank-transfer" />
+              <span class="font-medium">{{ t('settings.simplified_no_bank_transfer') }}</span>
+            </label>
+            <p class="text-xs text-neutral-500 mt-1 ml-6">{{ t('settings.simplified_no_bank_transfer_hint') }}</p>
           </div>
           <div class="md:col-span-2">
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('settings.default_rounding_mode') }}</label>

@@ -31076,6 +31076,7 @@
     "simplified_document": "Zjednodušený daňový doklad (§ 30 ZDPH)",
     "simplified_document_hint": "Do 10 000 Kč včetně daně; nemusí obsahovat údaje o odběrateli, základ ani výši daně (§ 30a).",
     "simplified_document_walk_in_hint": "Bez odběratele: doklad se vystaví pro koncového zákazníka a odběratel se na něm netiskne.",
+    "simplified_transfer_blocked": "Zjednodušený doklad má firma nastavený bez převodu. Vyberte jiný způsob úhrady, jinak ho nepůjde vystavit.",
     "allow_without_customer": "Povolit vystavení bez odběratele",
     "without_customer": "Bez odběratele",
     "hide_customer_on_pdf": "Netisknout odběratele na dokladu",
@@ -34646,6 +34647,8 @@
     "simplified_number_format_hint": "Prázdné = zjednodušené doklady se číslují řadou faktur. Vyplněná řada má přednost i před řadou klienta a kategorie tržby.",
     "simplified_hide_customer_default": "Na zjednodušeném daňovém dokladu netisknout odběratele",
     "simplified_hide_customer_default_hint": "Výchozí hodnota pro nové zjednodušené doklady, v dokladu ji lze změnit. Zjednodušený doklad údaje odběratele nevyžaduje (§ 30a ZDPH), běžná faktura je nést musí. Klient na dokladu zůstává kvůli statistikám a cenové hladině.",
+    "simplified_no_bank_transfer": "Zjednodušený daňový doklad bez bankovního převodu",
+    "simplified_no_bank_transfer_hint": "Doklad s převodem nejde vystavit, uživatel musí zvolit jiný způsob úhrady nebo běžnou fakturu. Zákon převod nezakazuje, volba jen hlídá, aby prodej na místě nezůstal omylem neuhrazený. Dobropisů se netýká.",
     "purchase_invoice_number_format": "Šablona pro přijatou fakturu",
     "purchase_invoice_number_format_hint": "Interní číslo přijatých faktur. {'{PP}'} = daňový prefix (PF/PN/KU/KN/NU/NN). Prázdné = výchozí {'{PP}'}{'{YY}'}{'{MM}'}{'{CCC}'} (např. PF2605001); legacy formát zadáte jako PF-{'{YYYY}'}{'{MM}'}-{'{CCCC}'} (např. PF-202605-0001).",
     "fiscal_year_start": {

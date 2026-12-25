@@ -134,6 +134,7 @@ final class MeActionTest extends TestCase
                 self::stringContains('0 AS invoice_internal_note_enabled'),
                 self::stringContains('NULL AS stock_fifo_from'),
                 self::stringContains('NULL AS stock_fifo_accounting_from'),
+                self::stringContains('0 AS simplified_no_bank_transfer'),
                 self::stringContains('NULL AS payment_gateway_name'),
             ))
             ->willReturn($supplierStatement);
@@ -141,7 +142,7 @@ final class MeActionTest extends TestCase
         // Sloupce kontrolované kvůli instalacím pozadu s migrací: OSS, zjednodušený doklad (2037)
         // rozpis slevy na PDF (2035), zobrazení výkazu (2229) a výkazy práce na úvodní stránce
         // (2312), interní štítky (2349), interní poznámka faktury (2479, pět tady záměrně chybí) a našeptávač popisů položek (2480).
-        $db->expects(self::exactly(12))->method('hasColumn')
+        $db->expects(self::exactly(13))->method('hasColumn')
             ->willReturnCallback(static fn (string $table, string $column): bool =>
                 $table === 'supplier' && in_array($column, ['oss_enabled', 'simplified_hide_customer_default'], true));
         $db->expects(self::once())->method('pdo')->willReturn($pdo);

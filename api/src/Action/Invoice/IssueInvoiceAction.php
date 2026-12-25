@@ -36,6 +36,7 @@ use MyInvoice\Service\Stock\StockIssueService;
 use MyInvoice\Service\Validation\InvoiceAmountPolicy;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
+use MyInvoice\Support\PaymentMethods;
 use MyInvoice\Support\Sql\AdvanceDrawSql;
 
 /**
@@ -233,6 +234,21 @@ final class IssueInvoiceAction
         // zjednodušený doklad rozbije výkazy, ne jen náležitosti dokladu.
         if (($rejected = $this->taxGate->simplifiedRejection($invoice)) !== null) {
             return Json::error($response, $rejected['code'], $rejected['message'], $rejected['status']);
+        }
+
+        // Volba firmy, ne zákon: zjednodušený doklad jen s platbou na místě. Dobropis se smí
+        // vracet převodem.
+        if (!empty($invoice['is_simplified'])
+            && ($invoice['invoice_type'] ?? '') === 'invoice'
+            && PaymentMethods::isBankTransfer($invoice['payment_method'] ?? null)
+            && $this->simplifiedWithoutBankTransfer((int) $invoice['supplier_id'])
+        ) {
+            return Json::error(
+                $response,
+                'simplified_bank_transfer_not_allowed',
+                'Zjednodušený daňový doklad má firma nastavený bez bankovního převodu. Vyberte jiný způsob úhrady, nebo vystavte běžnou fakturu.',
+                422,
+            );
         }
 
         // Pokud projekt vyžaduje schválení výkazu A faktura má výkaz, musí být approved.
@@ -612,5 +628,15 @@ final class IssueInvoiceAction
         }
 
         return Json::ok($response, $issued);
+    }
+
+    private function simplifiedWithoutBankTransfer(int $supplierId): bool
+    {
+        if (!$this->db->hasColumn('supplier', 'simplified_no_bank_transfer')) {
+            return false;
+        }
+        $stmt = $this->db->pdo()->prepare('SELECT simplified_no_bank_transfer FROM supplier WHERE id = ?');
+        $stmt->execute([$supplierId]);
+        return (bool) $stmt->fetchColumn();
     }
 }

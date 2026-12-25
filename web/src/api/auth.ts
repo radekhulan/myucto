@@ -86,6 +86,8 @@ export interface SupplierBrief {
   invoice_pdf_show_line_discount?: boolean
   /** Výchozí „netisknout odběratele" na zjednodušeném dokladu (migrace 2037). */
   simplified_hide_customer_default?: boolean
+  /** Zjednodušený doklad nejde vystavit s bankovním převodem (migrace 2535). */
+  simplified_no_bank_transfer?: boolean
   /**
    * Výchozí poznámka pod položkami na nových dokladech (#79, migrace 1855) — editor
    * ji předvyplní podle jazyka dokladu. Chodí přes `/me`, protože editor faktury běží
