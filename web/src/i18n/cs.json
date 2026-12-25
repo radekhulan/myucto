@@ -50556,7 +50556,7 @@
       "locked": "období je uzavřené",
       "lockedWithdrawn": "posouzení je odvolané a období je uzavřené",
       "profile": {
-        "outdated": "změnil se na jiné stránce, zvolte Obnovit přehled",
+        "outdated": "profil nebo stav období se změnil na jiné stránce, zvolte Obnovit přehled",
         "missing": "není potvrzený",
         "unavailable": "potvrzený profil nejde použít, zkontrolujte ho a potvrďte znovu"
       },

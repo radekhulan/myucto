@@ -51,6 +51,20 @@ describe('NonprofitTaxProgress', () => {
     expect(row(w, 'assessment').text()).toContain('nonprofitTaxProgress.notes.assessment.sourcesSame')
   })
 
+  it('finishes a running check although the state is replaced meanwhile', async () => {
+    const w = render()
+    let answer: (value: unknown) => void = () => {}
+    mocks.checkFindings.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    await w.get('[data-action="verify"]').trigger('click')
+    // Dopočtené skupiny nebo akceptace podpis nemění.
+    await w.setProps({ state: { ...base, groups: { state: 'loading' } } })
+    answer({ key: 'nonprofit_tax_assessment', severity: 'error', ok: true, value: { applicable: true, complete: true, findings: [] } })
+    await flushPromises()
+    expect(row(w, 'assessment').text()).toContain('nonprofitTaxProgress.notes.assessment.verified')
+    await w.setProps({ state: { ...base } })
+    expect(row(w, 'assessment').text()).toContain('nonprofitTaxProgress.notes.assessment.verified')
+  })
+
   it('shows a finding at its step and an unknown code by itself', async () => {
     const w = render()
     await verify(w, { applicable: true, complete: false, findings: [{ code: 'assessment_stale' }] })

@@ -817,6 +817,67 @@ describe('Nonprofit tax assessment progress box', () => {
     wrapper.unmount()
   })
 
+  it.each([true, false])('keeps a check only until a return finds a change, and follows a period reopened elsewhere (own draft %s)', async drafted => {
+    const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await flushPromises() }
+    const head = (conflict: boolean) => ({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed', legal_status: { kind: conflict ? 'broad_vpp' : 'narrow_vpp', unprovable: false, conflict, manual: false } }, rows: [pagedRevision], after: null })
+    const profile = (id: number, status: string) => ({ period: { id: 7, status }, latest: { id }, capabilities: { form_manifest: { form_code: 'dppdp9' } } })
+    mocks.can.mockReturnValue(true)
+    mocks.checkFindings.mockResolvedValue({ value: { applicable: true, complete: true, findings: [], warnings: [] } })
+    mocks.readerProfile.mockImplementation(async () => profile(1, 'open'))
+    mocks.acceptance.mockResolvedValue({ accepted: false, stale: false, can_change: true })
+    mocks.periodSummary.mockResolvedValue({ source: { ...header, input_hash: pagedRevision.snapshot_input_hash }, latest: pagedRevision })
+    const draft = { ...envelope, ...(drafted ? {} : { draft: null }), legal_profile: { state: 'pinned_current', current: { id: 1, revision_no: 1, kind: 'narrow_vpp', entity_type: null }, pinned: null, pinnable: false } }
+    mocks.currentDraft.mockResolvedValue(draft)
+    mocks.history.mockImplementation(async () => head(false))
+    const wrapper = render()
+    await flushPromises()
+    const status = (key: string) => step(wrapper, key).attributes('data-status')
+    const note = () => step(wrapper, 'assessment').text()
+    const verify = async () => { await step(wrapper, 'assessment').get('button[data-action="verify"]').trigger('click'); await flushPromises() }
+    await verify()
+    const verified = note()
+    // Návrat beze změny výsledek ověření nezahodí.
+    await back()
+    expect(note()).toBe(verified)
+    // Dva výpadky po sobě: ověření mezi nimi platí jen do dalšího návratu.
+    for (let i = 0; i < 2; i++) {
+      mocks.history.mockRejectedValueOnce(new Error('offline'))
+      await back()
+      expect(status('assessment')).toBe('unknown')
+      await verify()
+      expect(status('assessment')).toBe('done')
+    }
+    await back()
+    await verify()
+    // Bez konceptu se při rozporu načte celý přehled, i ten rozpor ukáže.
+    mocks.history.mockImplementation(async () => head(true))
+    await back()
+    expect(status('assessment')).not.toBe('done')
+    await verify()
+    expect(status('assessment')).toBe('done')
+    mocks.readerProfile.mockImplementation(async () => profile(2, 'open'))
+    await back()
+    expect(note()).not.toBe(verified)
+    expect(status('assessment')).not.toBe('done')
+    wrapper.unmount()
+
+    // Uzavřené období s rozporem se jinde znovu otevřelo.
+    const closed = { allowed: false, code: 'nonprofit_tax_period_locked', message: null }
+    mocks.readerProfile.mockImplementation(async () => profile(1, 'closed'))
+    mocks.currentDraft.mockResolvedValue({ ...draft, capabilities: { ...envelope.capabilities, actions: { open: closed } } })
+    const second = render()
+    await flushPromises()
+    expect(step(second, 'assessment').attributes('data-status')).toBe('unavailable')
+    mocks.readerProfile.mockImplementation(async () => profile(1, 'open'))
+    mocks.currentDraft.mockResolvedValue(draft)
+    mocks.periodSummary.mockClear()
+    await back()
+    expect(mocks.periodSummary).toHaveBeenCalledTimes(drafted ? 0 : 1)
+    expect(step(second, 'assessment').attributes('data-status')).not.toBe('unavailable')
+    if (drafted) expect(step(second, 'profile').attributes('data-status')).toBe('unknown')
+    second.unmount()
+  })
+
   it('compares the profile again after a failed return and shows it to a reader at once', async () => {
     const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await flushPromises() }
     const profile = (id: number | null) => ({ period: { id: 7, status: 'open' }, latest: id && { id }, capabilities: { form_manifest: { form_code: 'dppdp9' } } })

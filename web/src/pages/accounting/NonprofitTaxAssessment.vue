@@ -51,10 +51,13 @@ const acceptance = shallowRef<AcceptanceState | null>(null)
 /** Právní profil období: formulář přiznání pro akceptaci, u čtenáře i stav profilu (plocha ho čte s konceptem, který čtenář nemá). */
 const legal = shallowRef<LegalOverview | null>(null)
 const legalFailed = ref(false)
-/** Revize profilu, se kterou se načetl přehled (null = bez profilu, undefined = zatím nepřečtená). Mění ji jen nový přehled, ne návrat. */
+const periodLocked = (profile: LegalOverview) => !['open', 'closing'].includes(profile.period.status)
+/** Revize profilu, se kterou se načetl přehled (null = bez profilu, undefined = zatím nepřečtená), a jestli bylo období uzavřené. Mění je jen nový přehled, ne návrat. */
 const overviewProfile = ref<number | null>()
-/** Profil se potvrdil jinde a přehled plochy o něm ještě neví: jeho stav i dřívější ověření aktuálnosti jsou neznámé. */
-const profileOutdated = computed(() => canManage.value && legal.value !== null && overviewProfile.value !== undefined && (legal.value.latest?.id ?? null) !== overviewProfile.value)
+const overviewLocked = ref(false)
+/** Profil se potvrdil nebo období otevřelo či uzavřelo jinde a přehled plochy o něm ještě neví: jeho stav i dřívější ověření aktuálnosti jsou neznámé. */
+const profileOutdated = computed(() => canManage.value && legal.value !== null && overviewProfile.value !== undefined
+  && ((legal.value.latest?.id ?? null) !== overviewProfile.value || periodLocked(legal.value) !== overviewLocked.value))
 /** Hlava historie po návratu na stránku, liší-li se od načteného přehledu: revize nebo její shoda s profilem se změnily jinde. */
 const returnedHead = shallowRef<J6HistoryHead | null>(null)
 /** Poslední návrat, při kterém se hlava historie nenačetla (0 = načetla): shoda revize je do dalšího čtení neověřená. */
@@ -105,7 +108,10 @@ async function loadExtras(returned = false) {
     const profile = await nonprofitDppoApi.profile(supplierNow, periodId.value)
     if (ticket !== extrasTicket) return
     // Bez dřívějšího čtení není revizi s čím porovnat, jistá je jen změna z nepotvrzeného profilu.
-    if (overviewProfile.value === undefined) overviewProfile.value = returned && progress.value?.profile === 'missing' ? null : profile.latest?.id ?? null
+    if (overviewProfile.value === undefined) {
+      overviewProfile.value = returned && progress.value?.profile === 'missing' ? null : profile.latest?.id ?? null
+      overviewLocked.value = periodLocked(profile)
+    }
     legal.value = profile
     legalFailed.value = false
     profileRead = true
@@ -154,12 +160,13 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     canClassify: auth.can('accounting', 'write'),
     canReadReports: auth.can('reports'),
     canFinalizeReturn: auth.can('reports.finalize', 'write'),
-    locked: state.locked || (profile !== null && !['open', 'closing'].includes(profile.period.status)),
+    // Po návratu platí stav období z nového čtení, přehled ho mohl znát ještě uzavřené.
+    locked: profileOutdated.value ? periodLocked(profile!) : state.locked || (profile !== null && periodLocked(profile)),
     profile: profileOutdated.value || moved?.legal_status.unprovable ? 'outdated' : state.profile ?? (profile && !canManage.value ? (!profile.latest ? 'missing' : state.head.legal_status.unprovable ? 'unavailable' : 'confirmed') : null),
     profileRevision: profile?.latest?.id ?? null,
     findings: state.findings,
     // Vlastní koncept se posuzoval proti dřívějšímu profilu; dokud se přehled neobnoví, nic nedokládá.
-    draft: moved && state.draft !== 'none' ? null : state.draft,
+    draft: (moved || profileOutdated.value) && state.draft !== 'none' ? null : state.draft,
     groups: state.groups,
     preview: state.preview,
     assessment: state.assessment && { ...state.assessment, manual: moved ? moved.legal_status.manual : state.assessment.manual,
@@ -186,7 +193,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     @progress="progressChanged"
   >
     <template #progress>
-      <NonprofitTaxProgress v-if="boxState" :key="supplierId + ':' + periodId" :period-id="periodId" :state="boxState" :signature="progress?.signature + (profileOutdated ? ':profile' + legal?.latest?.id : '') + (returnedHead ? JSON.stringify(returnedHead) : '') + (headUnread ? ':head' + headUnread : '')"
+      <NonprofitTaxProgress v-if="boxState" :key="supplierId + ':' + periodId" :period-id="periodId" :state="boxState" :signature="progress?.signature + (profileOutdated ? ':profile' + legal?.latest?.id + legal?.period.status : '') + (returnedHead ? JSON.stringify(returnedHead) : '') + (headUnread ? ':head' + headUnread : '')"
         :loading="progressLoading" @go="action => workspace?.goToStep(action)" @open="place => workspace?.openStep(place)" @preview-blocked="blocked => previewBlocked = blocked" @verified="verifyDone" />
       <p v-else-if="legalFailed" role="alert" data-test="progress-unavailable" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ t('nonprofitTaxProgress.loadFailed') }}</p>
     </template>

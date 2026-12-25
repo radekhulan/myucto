@@ -53,7 +53,8 @@ function resetVerification() {
   verifyError.value = ''
   banner.value = ''
 }
-watch(() => [props.periodId, props.signature, props.state.page], resetVerification)
+// Každý zdroj zvlášť: jedno pole by bylo pokaždé nové a běžící ověření by zahodila každá změna stavu, třeba dopočtené skupiny.
+watch([() => props.periodId, () => props.signature, () => props.state.page], resetVerification)
 
 const sharedText = useNonprofitTaxFindingText()
 /** Zjištění podkladů mají text v číselníku daňového posouzení. */

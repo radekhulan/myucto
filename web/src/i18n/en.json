@@ -47684,7 +47684,7 @@
       "locked": "the period is closed",
       "lockedWithdrawn": "the assessment is withdrawn and the period is closed",
       "profile": {
-        "outdated": "changed on another page, choose Refresh overview",
+        "outdated": "the profile or the period status changed on another page, choose Refresh overview",
         "missing": "not confirmed",
         "unavailable": "the confirmed profile cannot be used, review it and confirm it again"
       },
