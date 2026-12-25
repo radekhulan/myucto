@@ -825,7 +825,8 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   doplňte. Není-li takový náklad, zrušte vazbu na dotaci a jako uznatelnou zadejte jen část, kterou dotace nepokryje;
   dotace se pak v posouzení dál ukazuje jako nevyčerpaná, další rok ji proto znovu nečerpejte. Použilo-li se jen 70 Kč, protože se dobropis započetl proti platbě, je posouzení správné. Upozornění se ukáže i tehdy, když kontrolu
   nejde provést kvůli poškozeným vazbám zápisů nebo dřívějšího posouzení. Rezerv, opravných položek, aktivace,
-  změny stavu zásob a odkladu nákladů na příští období se kontrola netýká.
+  změny stavu zásob a odkladu nákladů na příští období se kontrola netýká. Ruční odklad v jednom zápisu s dalšími
+  protiúčty (třeba 389 nebo 321) vypíše k ověření, protože v něm nejde poznat, co k čemu patří.
 - **Právní forma firmy** (jen DPPO) - bez právní formy přiznání nepozná osobní společnost (ř. 201)
   ani obecně prospěšnou společnost. Tlačítko otevře **Nastavení → Firma**.
 - **Oprávněná osoba podepisující přiznání** (jen DPPO) - jméno, příjmení a vztah k firmě (např. jednatel).

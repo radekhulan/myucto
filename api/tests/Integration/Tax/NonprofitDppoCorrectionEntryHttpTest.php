@@ -1152,6 +1152,10 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
             'odklad i rozpuštění loňského' => [[['debit', '381', '100.00'], ['debit', '518', '80.00'], ['credit', '518', '100.00'], ['credit', '381', '80.00']], false],
             'odklad i stejné rozpuštění' => [[['debit', '381', '100.00'], ['debit', '518', '100.00'], ['credit', '518', '100.00'], ['credit', '381', '100.00']], false],
             'přebytek dohadu vedle zálohy na příští rok' => [[['debit', '389', '500.00'], ['debit', '381', '900.00'], ['credit', '221', '1300.00'], ['credit', '518', '100.00']], true],
+            'odklad při platbě ponížené o přeplatek' => [[['debit', '381', '1000.00'], ['credit', '221', '900.00'], ['credit', '518', '100.00']], true],
+            'odklad pokryje jen část snížení' => [[['debit', '381', '100.00'], ['debit', '518', '50.00'], ['credit', '518', '150.00']], true],
+            // Rozhodnutí: přeúčtování mezi náklady vedle odkladu opravou není.
+            'odklad, rozpuštění a přeúčtování nákladu' => [[['debit', '381', '100.00'], ['debit', '518', '50.00'], ['credit', '518', '100.00'], ['credit', '381', '50.00']], false],
         ];
     }
 

@@ -252,8 +252,8 @@ final readonly class NonprofitDppoCorrectionCheck
     /**
      * Bez ručních odkladů nákladu na příští období (MD 381; účet 382 výkaz 504 nemá), které účtuje i asistent uzávěrky, a jejich storen:
      * opravou nákladu nejsou. Protiúčet se hledá u původního řádku, protože společná alokace ho v zápisu nemá, a jen ve stejné
-     * dvojici. Musí pokrýt všechny snížené náklady a jiný protiúčet (třeba 389) na jeho straně být nesmí, jinak nejde poznat,
-     * ke kterému náklad patří.
+     * dvojici. Musí pokrýt všechny snížené náklady a jiný protiúčet (třeba 389 nebo 321) být nesmí, jinak nejde poznat, ke kterému
+     * náklad patří.
      *
      * Ruční rozpuštění odloženého dobropisu má tytéž účty i strany, a proto se nevypíše. Odklad na jiném účtu se jen vypíše
      * k ověření, stejně jako storno loňského nákladu.
@@ -278,7 +278,7 @@ final readonly class NonprofitDppoCorrectionCheck
                 STRAIGHT_JOIN chart_of_accounts a ON a.id=d.account_id
                 WHERE l.supplier_id=? AND l.id IN (" . implode(',', array_fill(0, count($lines), '?')) . ") GROUP BY l.id
                 HAVING SUM(IF(a.account_code LIKE '381%',GREATEST($amount,0),0))>=SUM(IF(a.account_code LIKE '5%',GREATEST(-($amount),0),0))
-                    AND SUM(IF(a.account_code LIKE '381%' OR a.account_code LIKE '5%',0,GREATEST($amount,0)))=0");
+                    AND SUM(a.account_code NOT LIKE '381%' AND a.account_code NOT LIKE '5%')=0");
             $stmt->execute([$supplierId, ...$lines]);
             foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $line) $reasons = array_diff_key($reasons, array_flip($manual[(int) $line]));
         }
