@@ -22,12 +22,14 @@ function range(period: { starts_on: string; ends_on: string }) { return `${forma
 function sourceLabel(s: SavingSource) { return `${range(s.source.basis.period)} · ${money(s.remaining_cents)}` }
 function eventLabel(e: SavingEvent) {
  const used = props.source?.eligible_costs.find(c => c.cost_line_id === e.cost_line_id)
- const parts = used ? [used.date, used.account_code, used.description, used.document_ref] : [props.source?.next_period ? range(props.source.next_period) : t('nonprofitDppo.usedCost')]
+ const parts = used ? [formatDate(used.date), used.account_code, used.description, used.document_ref] : [props.source?.next_period ? range(props.source.next_period) : t('nonprofitDppo.usedCost')]
  return [...parts.filter(Boolean), money(e.amount_cents)].join(' · ')
 }
 const sourceYear = computed(() => props.periods.find(p => p.id === props.source?.source.period_id)?.fiscal_year)
 const costs = computed(() => (props.source?.eligible_costs ?? []).map(c => ({ value: c.cost_line_id, label: [formatDate(c.date), c.account_code, c.description, c.document_ref].filter(Boolean).join(' · '), secondary: [money(c.available_cents), c.requires_nonbusiness_confirmation ? t('nonprofitDppo.economicActivity') : ''].filter(Boolean).join(' · '), keywords: c.date })))
-const usable = computed(() => Boolean(props.source?.eligibility.ready && !props.source.void))
+/** Vyčerpaná úspora: další použití nejde zadat, jen zrušit dosavadní. */
+const exhausted = computed(() => Boolean(props.source && Number(props.source.remaining_cents) <= 0))
+const usable = computed(() => Boolean(props.source?.eligibility.ready && !props.source.void && !exhausted.value))
 const used = computed(() => Boolean(props.source?.events.some(e => e.operation === 'use')))
 /** Co doplnit; formulář použití i zrušení může mezitím zmizet a s ním i výzva. */
 const incompleteText = computed(() => {
@@ -36,7 +38,7 @@ const incompleteText = computed(() => {
 })
 const following = (s: SavingSource) => props.periods.find(p => p.starts_on === dayAfter(s.source.basis.period.ends_on))
 const actions = computed<ActionItem[]>(() => [
- { key: 'preview-use', label: t('nonprofitDppo.previewUse'), icon: 'eye', variant: 'primary', tier: 'secondary', show: Boolean(props.source), disabled: props.locked || props.stale || !props.writable || !usable.value, run: () => emit('review', false) },
+ { key: 'preview-use', label: t('nonprofitDppo.previewUse'), icon: 'eye', variant: 'primary', tier: 'secondary', show: Boolean(props.source) && !exhausted.value, disabled: props.locked || props.stale || !props.writable || !usable.value, run: () => emit('review', false) },
  { key: 'preview-reverse', label: t('nonprofitDppo.previewReverse'), icon: 'uturn', variant: 'danger', tier: 'secondary', show: used.value, disabled: props.locked || props.stale || !props.writable || !props.reversible.length, disabledReason: props.reversible.length ? undefined : t('nonprofitDppo.reverseNone'), run: () => emit('review', true) },
 ])
 /** Rekapitulace před potvrzením; změna formuláře ji zavře, hodnoty proto platí. */

@@ -668,6 +668,9 @@ describe('souběhy a ztracené odpovědi', () => {
     await open()
     expect(status().savingsUsed).toEqual({ used: 21000, remaining: 0 })
     expect(card('savings').get('[data-test=savings-used]').text()).toContain('501')
+    // Z vyčerpané úspory už další použití zadat nejde, zrušit ano.
+    expect(card('savings').find('[data-test=saving-use-form]').exists()).toBe(false)
+    expect(button('nonprofitDppo.previewUse')).toBeFalsy()
     await w.get('[data-field=event]').setValue('5'); await w.get('[data-field=reverse-reason]').setValue('Synthetic reversal'); await click('nonprofitDppo.previewReverse')
     expect(recap()).toMatchObject({ operation: 'nonprofitDppo.recap.reverse', reason: 'Synthetic reversal' })
     expect(Object.keys(recap())).toEqual(['operation', 'source', 'event', 'amount', 'reason'])
