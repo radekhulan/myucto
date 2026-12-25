@@ -659,8 +659,9 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         [$invoice] = $this->priorInvoices([4000]);
         $cost = (int) $this->pdo->query("SELECT l.id FROM journal_entry_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN chart_of_accounts a ON a.id=l.account_id
             WHERE e.supplier_id={$this->supplier} AND e.source_type='purchase_invoice' AND e.source_id=$invoice AND a.account_code='518'")->fetchColumn();
-        $cancel = $this->nonDeductibleCredit(null, '-100.00');
-        $this->reverse($cost, $cancel);
+        $this->reverse($cost, $cancel = $this->post('518', '-100.00'));
+        // Storno přebírá daňovou uznatelnost dokladu, jehož zápis ruší.
+        $this->pdo->prepare('UPDATE purchase_invoices SET tax_deductible=0 WHERE id=?')->execute([$invoice]);
         $this->confirm([], [], [$cancel => 0]);
         self::assertSame([[$cancel => NonprofitDppoCorrectionCheck::PARTIAL], true], [$this->reasons(), $this->check()['can_finalize']]);
     }
