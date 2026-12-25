@@ -4,7 +4,7 @@ import { reactive, ref } from 'vue'
 import View from '@/views/NonprofitDppoView.vue'
 
 /** Skutečná stránka i s plochou: seznam kroků a hlavní tlačítko počítá každý jiný kód a nesmí si odporovat. */
-const api = vi.hoisted(() => ({ periods: vi.fn(), profile: vi.fn(), savings: vi.fn(), native: vi.fn(), readiness: vi.fn(), acceptance: vi.fn(), confirmProfile: vi.fn(), changeAcceptance: vi.fn(), saveReduction: vi.fn() }))
+const api = vi.hoisted(() => ({ periods: vi.fn(), profile: vi.fn(), savings: vi.fn(), native: vi.fn(), readiness: vi.fn(), acceptance: vi.fn(), confirmProfile: vi.fn(), changeAcceptance: vi.fn(), saveReduction: vi.fn(), previewReverse: vi.fn(), confirmReverse: vi.fn() }))
 const ask = vi.hoisted(() => vi.fn())
 const j6 = vi.hoisted(() => ({ sourceFindings: vi.fn(), history: vi.fn() }))
 const denied = vi.hoisted(() => ({ rights: [] as string[] }))
@@ -140,29 +140,137 @@ describe('odkaz a návrat na skutečné stránce', () => {
     expect([shown(), live.query]).toEqual([target, { period: '2025', step: target }])
     expect(w.text()).toContain(`nonprofitDppo.done.${done}`)
   })
-  it('odmítnutý zápis odkaz z adresy nevymaže a chybu řekne', async () => {
-    await start(); await verify(); await press('nonprofitDppo.acceptance.accept')
-    await w.get('[data-field=acceptance-reference]').setValue('Synthetic'); await w.get('[data-field=acceptance-reason]').setValue('Synthetic'); await w.get('[data-field=acceptance-confirmed]').setValue(true)
-    let refuse!: (error: unknown) => void
-    api.changeAcceptance.mockReturnValue(new Promise((_, no) => { refuse = no })); await press('nonprofitDppo.acceptance.accept', w.get('[data-test=acceptance-form]'))
-    go({ period: '2025', step: 'reduction' }); await flushPromises()
-    refuse({ response: { status: 422, data: { error: { message: 'Synthetic refusal' } } } }); await flushPromises()
-    expect([shown(), live.query]).toEqual(['reduction', { period: '2025', step: 'reduction' }])
-    const alert = w.findAll('[role=alert]').find(item => item.text().includes('Synthetic refusal'))!
-    expect(alert.element.closest<HTMLElement>('article')?.style.display).not.toBe('none')
+  const seen = (needle: string) => w.findAll('p').filter(p => p.text().includes(needle) && p.element.closest<HTMLElement>('article')?.style.display !== 'none').length
+  const chosen = () => (w.get('[data-field=period]').element as HTMLSelectElement).value
+  const refusal = { response: { status: 422, data: { error: { message: 'Synthetic refusal' } } } }
+  const savedState = () => nativeState({ return: { type: 'po', year: 2025, inputs: { nonprofit: { reduction_kc: 5, reduction_evidence: 'Synthetic' } }, status: 'draft', row_version: 4 } })
+  /** Odešle zápis a vrátí jeho konec; odpověď je na cestě. */
+  const SAVES = {
+    async profile() { await start({ period: '2025', step: 'profile' }); await editProfile(); await press('nonprofitDppo.reviewProfile'); await w.get('[data-field=acknowledged]').setValue(true); return [api.confirmProfile, () => press('nonprofitDppo.confirm'), 'nonprofitDppo.uncertain'] as const },
+    async reduction() { await start(); await verify(); await w.get('li[data-step=reduction] [data-row]').trigger('click'); await flushPromises(); await w.get('[data-field=reduction-evidence]').setValue('Synthetic'); await w.get('[data-field=reduction]').setValue('5'); return [api.saveReduction, () => press('nonprofitDppo.saveReduction'), 'nonprofitDppo.reductionUncertain'] as const },
+    async accept() { await start(); await verify(); await press('nonprofitDppo.acceptance.accept'); await w.get('[data-field=acceptance-reference]').setValue('Synthetic'); await w.get('[data-field=acceptance-reason]').setValue('Synthetic'); await w.get('[data-field=acceptance-confirmed]').setValue(true); return [api.changeAcceptance, () => press('nonprofitDppo.acceptance.accept', w.get('[data-test=acceptance-form]')), 'nonprofitDppo.acceptance.unknownResult'] as const },
+    async reverse() {
+      api.savings.mockResolvedValue(savings(saving(2024, { events: [{ id: 7, operation: 'use', original_id: null, amount_cents: '1000', cost_line_id: 1, reason: 'Synthetic', input: {}, period_id: 2025 }], remaining_cents: '20000' })))
+      api.previewReverse.mockResolvedValue({ source_id: 20240, head_hash: 'head', operation: 'reverse_use', preview_hash: 'p', amount_cents: '1000', cost_line_id: 1, period_id: 2025 })
+      await start({ period: '2025', step: 'savings' }); await w.get('[data-field=event]').setValue('7'); await w.get('[data-field=reverse-reason]').setValue('Synthetic'); await press('nonprofitDppo.previewReverse'); await w.get('[data-field=acknowledged]').setValue(true)
+      return [api.confirmReverse, () => press('nonprofitDppo.confirm'), 'nonprofitDppo.uncertain'] as const },
+  }
+  const STEP_OF = { profile: 'profile', reduction: 'reduction', accept: 'acceptance', reverse: 'savings' }
+  const send = async (kind: keyof typeof SAVES, link: Record<string, string>) => {
+    const [mock, go_, uncertainText] = await SAVES[kind]()
+    let resolve!: (value: unknown) => void, reject!: (error: unknown) => void
+    mock.mockReturnValueOnce(new Promise((yes, no) => { resolve = yes; reject = no })); await go_()
+    expect(mock).toHaveBeenCalledTimes(1)
+    go(link); await flushPromises()
+    return { mock, resolve, reject, uncertainText }
+  }
+  const KINDS = Object.keys(SAVES) as (keyof typeof SAVES)[]
+  it.each(KINDS)('odmítnutý zápis (%s) zůstane u svého kroku i s chybou a odkaz zanikne', async kind => {
+    const { reject } = await send(kind, { period: '2026', step: 'readiness' })
+    reject(refusal); await flushPromises()
+    expect([seen('Synthetic refusal'), shown(), chosen(), live.query]).toEqual([1, STEP_OF[kind], '2025', { period: '2025', step: STEP_OF[kind] }])
+    expect(ask).not.toHaveBeenCalled()
   })
-  it('s nejistým výsledkem drží adresu odkaz a krok s opakováním zůstane', async () => {
-    // Profil je krok na řadě, uživatel si ho neotevřel sám.
-    await start(); api.readiness.mockResolvedValue({ period: period(2025), capabilities: failure('legal_profile', 'x') }); await press('nonprofitDppo.checkReadiness')
-    await editProfile(); await press('nonprofitDppo.reviewProfile'); await w.get('[data-field=acknowledged]').setValue(true)
-    let lose!: (error: unknown) => void
-    api.confirmProfile.mockReturnValueOnce(new Promise((_, no) => { lose = no })); await press('nonprofitDppo.confirm')
-    go({ period: '2025', step: 'reduction' }); await flushPromises()
-    lose(new Error('lost')); await flushPromises()
-    expect(w.get('article[data-step=profile]').find('[data-action-error]').exists()).toBe(true)
-    expect([shown(), live.query]).toEqual(['profile', { period: '2025', step: 'reduction' }])
+  it.each(['profile', 'accept', 'reverse'] as const)('uložený zápis (%s) se ohlásí, i když se po něm nepodaří nové načtení a čeká odkaz', async kind => {
+    const { resolve } = await send(kind, { period: '2025', step: 'readiness' })
+    api.profile.mockRejectedValue(refusal); resolve(acceptance({ accepted: true })); await flushPromises()
+    expect([seen(`nonprofitDppo.done.${kind}`), seen('Synthetic refusal')]).toEqual([1, 1])
+    expect(live.query.step).not.toBe('readiness')
+  })
+  it.each(['profile', 'reduction', 'reverse'] as const)('nejistý zápis (%s) drží krok s opakováním; odkaz se otevře až po úspěchu', async kind => {
+    const { mock, reject, uncertainText } = await send(kind, { period: '2025', step: 'readiness' })
+    reject(new Error('lost')); await flushPromises()
+    expect([seen(uncertainText), shown(), live.query.step]).toEqual([1, STEP_OF[kind], 'readiness'])
+    mock.mockResolvedValue({}); api.native.mockResolvedValue(savedState())
+    await press(kind === 'reduction' ? 'nonprofitDppo.retryReduction' : 'nonprofitDppo.retry')
+    expect([seen(`nonprofitDppo.done.${kind}`), shown(), live.query.step]).toEqual([1, 'readiness', 'readiness'])
+  })
+  it('nejisté snížení, které mezitím změnil někdo jiný, to řekne u svého kroku', async () => {
+    const { reject } = await send('reduction', { period: '2025', step: 'profile' })
+    reject(new Error('lost')); await flushPromises()
+    api.native.mockResolvedValue(nativeState({ return: { type: 'po', year: 2025, inputs: { nonprofit: { reduction_kc: 9, reduction_evidence: 'Other' } }, status: 'draft', row_version: 7 } })); await press('nonprofitDppo.retryReduction')
+    expect([seen('nonprofitDppo.stale'), shown(), live.query.step]).toEqual([1, 'reduction', 'reduction'])
+  })
+  it.each(['2025', '2026'])('první potvrzení profilu s nejistým výsledkem odkaz (%s) nepřepíše', async target => {
+    api.profile.mockImplementation((_s: number, id: number) => Promise.resolve(overview(period(id), id === 2025 ? null : profile)))
+    await start(); expect([shown(), live.query]).toEqual(['profile', { period: '2025' }])
+    for (const field of w.get('article[data-step=profile]').findAll('select, textarea, input')) {
+      const node = field.element as HTMLInputElement
+      if (node.tagName === 'SELECT') { if (!node.value) await field.setValue([...(field.element as HTMLSelectElement).options].map(o => o.value).filter(v => v && v !== 'null').at(-1)) }
+      else await field.setValue(node.type === 'checkbox' ? true : 'Synthetic')
+    }
+    for (const field of w.get('article[data-step=profile]').findAll('textarea, input:not([type=checkbox])')) if (!(field.element as HTMLInputElement).value) await field.setValue('Synthetic')
+    await press('nonprofitDppo.reviewProfile'); await w.get('[data-field=acknowledged]').setValue(true)
+    const slow = later(); api.confirmProfile.mockReturnValueOnce(slow.promise.then(() => { throw new Error('lost') })); await press('nonprofitDppo.confirm')
+    go({ period: target, step: 'reduction' }); await flushPromises(); slow.resolve(null); await flushPromises()
+    expect([shown(), live.query]).toEqual(['profile', { period: target, step: 'reduction' }])
     api.confirmProfile.mockResolvedValue({}); await press('nonprofitDppo.retry')
-    expect([shown(), live.query]).toEqual(['reduction', { period: '2025', step: 'reduction' }])
+    expect([shown(), live.query]).toEqual(['reduction', { period: target, step: 'reduction' }])
+  })
+  it('uložené snížení se na zahození neptá a odkaz na jiné období řekne, co se kde uložilo', async () => {
+    const { resolve } = await send('reduction', { period: '2026', step: 'profile' })
+    ask.mockResolvedValue(false); resolve(savedState()); await flushPromises()
+    expect(ask).not.toHaveBeenCalled()
+    expect([shown(), chosen(), seen('nonprofitDppo.doneInPeriod')]).toEqual(['profile', '2026', 1])
+  })
+  it('odmítne-li uživatel po uložení opustit jiný rozepsaný formulář, potvrzení zůstane', async () => {
+    await start({ period: '2025', step: 'profile' }); await editProfile()
+    api.readiness.mockResolvedValue({ period: period(2025), capabilities: ready() })
+    const slow = later(); api.readiness.mockReturnValue(slow.promise); await w.get('li[data-step=readiness] [data-row]').trigger('click'); await flushPromises(); await press('nonprofitDppo.checkReadiness')
+    go({ period: '2026', step: 'reduction' }); await flushPromises(); ask.mockResolvedValue(false)
+    slow.resolve({ period: period(2025), capabilities: ready() }); await flushPromises()
+    expect([shown(), live.query, seen('nonprofitDppo.done.readiness')]).toEqual(['readiness', { period: '2025', step: 'readiness' }, 1])
+  })
+  it('odkaz na období založené v jiné záložce ho najde, neexistující řekne', async () => {
+    await start(); api.periods.mockResolvedValue([period(2027), period(2026), period(2025)])
+    go({ period: '2027', step: 'reduction' }); await flushPromises()
+    expect([shown(), chosen(), w.find('[data-test=unknown-period]').exists()]).toEqual(['reduction', '2027', false])
+    const reads = api.periods.mock.calls.length
+    go({ period: '2031', step: 'profile' }); await flushPromises()
+    expect([shown(), live.query, w.find('[data-test=unknown-period]').exists()]).toEqual(['reduction', { period: '2027', step: 'reduction' }, true])
+    expect(api.periods).toHaveBeenCalledTimes(reads + 1)
+    go({ period: '2025', step: 'profile' }); await flushPromises()
+    expect([shown(), chosen(), w.find('[data-test=unknown-period]').exists()]).toEqual(['profile', '2025', false])
+  })
+  it('stránka otevřená odkazem na neexistující období to řekne a krok z odkazu neotevře', async () => {
+    await start({ period: '2031', step: 'reduction' })
+    expect([shown(), live.query, w.find('[data-test=unknown-period]').exists()]).toEqual(['readiness', { period: '2025' }, true])
+  })
+  it('odkaz z nabídky bez období doplní zobrazené a otevře krok na řadě', async () => {
+    await start({ period: '2025', step: 'reduction' })
+    for (let click = 0; click < 2; click++) {
+      go({}); await flushPromises()
+      expect([shown(), live.query]).toEqual(['readiness', { period: '2025' }])
+    }
+  })
+  it('odkaz, který přijde během dotazu vlastního výběru období, se řídí stejnou odpovědí', async () => {
+    api.periods.mockResolvedValue([period(2026), period(2025), period(2024)])
+    for (const leave of [true, false]) {
+      ask.mockReset(); await start({ period: '2025', step: 'profile' }); await editProfile()
+      const answer = later(); ask.mockReturnValueOnce(answer.promise)
+      await w.get('[data-field=period]').setValue('2026'); go({ period: '2024', step: 'reduction' }); await flushPromises()
+      answer.resolve(leave); await flushPromises()
+      expect(ask).toHaveBeenCalledTimes(1)
+      expect([shown(), chosen(), live.query]).toEqual(leave ? ['reduction', '2024', { period: '2024', step: 'reduction' }] : ['profile', '2025', { period: '2025', step: 'profile' }])
+      w.unmount()
+    }
+    await start()
+  })
+  it('krok úspor stojí na místě i během čtení úspor', async () => {
+    const slow = later(); api.savings.mockReturnValue(slow.promise); await start({ period: '2025', step: 'savings' })
+    expect([shown(), status('savings')]).toEqual(['savings', 'unknown'])
+    slow.resolve(savings(saving(2024))); await flushPromises(); expect(shown()).toBe('savings')
+    api.savings.mockRejectedValueOnce(new Error('offline')); await press('nonprofitDppo.refresh'); expect(shown()).toBe('savings')
+    api.savings.mockReturnValue(later().promise); await back(); expect([shown(), status('savings')]).toEqual(['savings', 'unknown'])
+  })
+  it('cizí změnu, která výpočet odmítne, ohlásí jednou a rozepsané snížení nechá; vlastní uložení změna není', async () => {
+    const { resolve } = await send('reduction', { period: '2025', step: 'reduction' })
+    resolve(savedState()); await flushPromises(); api.native.mockResolvedValue(savedState())
+    const reads = api.periods.mock.calls.length; await back()
+    expect([api.periods.mock.calls.length, status('readiness')]).toEqual([reads, 'done'])
+    await w.get('[data-field=reduction]').setValue('6'); api.native.mockRejectedValue({ response: { status: 409 } }); api.native.mockClear()
+    await back(); await back()
+    expect([(w.get('[data-field=reduction]').element as HTMLInputElement).value, w.find('[data-test=outdated]').exists(), api.native.mock.calls.length]).toEqual(['6', true, 1])
   })
   it('odkaz na jiné období během ověření otevře období i krok', async () => {
     await start(); const slow = later(); api.readiness.mockReturnValue(slow.promise); await press('nonprofitDppo.checkReadiness')

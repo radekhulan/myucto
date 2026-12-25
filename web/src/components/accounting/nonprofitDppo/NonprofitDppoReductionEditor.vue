@@ -11,7 +11,7 @@ import { focusFirstInvalid } from './nonprofitDppoForms'
 const props = defineProps<{ supplier: number; state: NonprofitDppoState; canEdit: boolean; nextPeriodMissing?: boolean }>()
 /** `state`: plocha podle něj zamkne ostatní zápisy a hlídá rozepsané snížení. */
 /** `updated`: `saved` = zadané snížení je uložené; false = přišel jen novější stav, který mezitím uložil někdo jiný. */
-const emit = defineEmits<{ updated: [state: NonprofitDppoState, saved: boolean]; state: [value: { locked: boolean; uncertain: boolean; dirty: boolean }] }>()
+const emit = defineEmits<{ updated: [state: NonprofitDppoState, saved: boolean]; state: [value: { locked: boolean; uncertain: boolean; dirty: boolean; failed: boolean }] }>()
 const { t } = useI18n()
 const reduction = ref(''), evidence = ref(''), busy = ref(false), uncertain = ref(false), error = ref(''), incomplete = ref(false)
 let pending: { supplier: number; year: number; rowVersion: number; nonprofit: Record<string, unknown> } | null = null, alive = true, generation = 0
@@ -27,7 +27,7 @@ watch(() => props.state, (state, previous) => {
  if (before && boundSupplier.value === props.supplier && previous.return.year === state.return.year && before.reduction_kc === current.reduction_kc && before.reduction_evidence === current.reduction_evidence) { pending = null; return }
  boundSupplier.value = props.supplier; reduction.value = String(current.reduction_kc ?? 0); evidence.value = String(current.reduction_evidence ?? ''); pending = null }, { immediate: true })
 const dirty = computed(() => { const saved = nonprofit(props.state); return boundSupplier.value === props.supplier && (reduction.value.replace(/\s/g, '') !== String(saved.reduction_kc ?? 0) || evidence.value !== String(saved.reduction_evidence ?? '')) })
-watch([busy, uncertain, dirty], () => emit('state', { locked: busy.value || uncertain.value, uncertain: uncertain.value, dirty: dirty.value || uncertain.value }), { flush: 'sync' })
+watch([busy, uncertain, dirty], () => emit('state', { locked: busy.value || uncertain.value, uncertain: uncertain.value, dirty: dirty.value || uncertain.value, failed: Boolean(error.value) }), { flush: 'sync' })
 watch([reduction, evidence, () => props.supplier, () => props.state], () => { incomplete.value = false }, { flush: 'sync' })
 onBeforeUnmount(() => { alive = false; generation++ })
 /** Částky aplikace píše s mezerami, zadat je tak jde taky. */

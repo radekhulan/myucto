@@ -1253,14 +1253,15 @@ describe('obrazovka na akci vždy odpoví', () => {
     expect(status().period?.id).toBe(2026)
     expect(scrolled).not.toHaveBeenCalled()
   })
-  it('hláška o změně profilu nepřejde do období, na které mezitím vedl odkaz', async () => {
+  it('hláška o změně profilu zůstane u svého období, i když mezitím přišel odkaz na jiné', async () => {
     await open(); await check(ready()); await click('nonprofitDppo.acceptance.accept', card('acceptance')); await fillAcceptance()
     const slow = later(); api.changeAcceptance.mockReturnValue(slow.promise)
     await button('nonprofitDppo.acceptance.accept')!.trigger('click'); await w.setProps({ initialPeriod: 2026 })
     api.profile.mockImplementation((_s: number, id: number) => Promise.resolve(overview(period(id), { ...profile, id: 4, revision_no: 2 })))
     slow.resolve(acceptance({ accepted: true })); await flushPromises()
-    expect(status().period?.id).toBe(2026)
-    expect(w.find('[data-action-error]').exists()).toBe(false)
+    expect(status().period?.id).toBe(2025)
+    expect(w.find('[data-action-error]').exists()).toBe(true)
+    expect(w.emitted('period')!.at(-1)).toEqual([2025])
   })
   it('chyba ani rekapitulace nevezmou klávesnici, když uživatel píše v jiném panelu', async () => {
     api.previewUse.mockRejectedValueOnce(conflict).mockResolvedValue(plan); await withSaving(); await fillSaving(); here = false

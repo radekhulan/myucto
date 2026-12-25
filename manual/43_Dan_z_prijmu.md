@@ -1235,8 +1235,9 @@ i **Obnovit podklady** se nejdřív zeptá, zda je zahodit.
 Obrazovka se ovládá stejně jako průvodce uzávěrkou: vlevo je seznam kroků **Postup**, vpravo jen vybraný krok.
 Po otevření je vybraný krok, který je na řadě. Kliknutím otevřete kterýkoli jiný, i hotový nebo zatím nedostupný;
 nedostupný krok řekne proč. Přepnutím kroku se rozepsaný formulář neztratí, seznam u něj uvede **neuložené změny**.
-Po dokončení kroku obrazovka potvrdí, co se uložilo, a přejde na další. Dokud má uložení nejistý výsledek, zůstane
-u svého kroku a nabídne **Ověřit a zopakovat stejné potvrzení**.
+Po dokončení kroku obrazovka potvrdí, co se uložilo, a přejde na další. Když se uložení nepovede, zůstane u svého
+kroku i s hláškou. Je-li výsledek nejistý, například po výpadku spojení, nabídne **Ověřit a zopakovat stejné potvrzení**.
+U akceptace místo toho sama načte její aktuální stav.
 
 1. **Právní profil:** výběr právní formy, daňového postavení a právního základu, viz níže. Potvrzený profil ukáže souhrn
    a upravíte ho přes **Změnit profil**. V uzavřeném období profil změnit nejde.
