@@ -72,7 +72,7 @@ const guard = useUnsavedGuard(dirty)
  * Odkaz na období a krok u už otevřené obrazovky. Během zápisu, s nejistým výsledkem a při dotazu na rozepsané údaje počká;
  * je jen jeden, poslední nahradí předchozí. Když zápis skončí chybou, odkaz zanikne a zůstane krok s chybou. Období se čte až při otevření z adresy (`period`: patří k odkazu i ono).
  */
-let link: { step: NonprofitDppoStepKey | null; period: boolean; /** Co se mezitím uložilo. */ done?: string; /** Seznam období se kvůli odkazu už obnovil. */ refreshed?: boolean } | null = null
+let link: { step: NonprofitDppoStepKey | null; period: boolean; /** Co se mezitím uložilo. */ done?: string; /** Seznam období se kvůli odkazu už obnovil. */ refreshed?: boolean; /** Uživatel už souhlasil se zahozením rozepsaných údajů. */ agreed?: boolean } | null = null
 /** Čeká se na odpověď na dotaz nebo na nový seznam období. */
 let asking = false
 /** Dokončený zápis teprve přechází na další krok; odkaz platí až po něm. */
@@ -113,6 +113,7 @@ async function followLink() {
       asking = false
       if (!alive) return
       if (fresh) periods.value = fresh
+      else goal.refreshed = false
       if (link !== goal || locked.value) { void followLink(); return }
       next = linkedPeriod(periods.value)
       if (!fresh && !next) {
@@ -129,7 +130,7 @@ async function followLink() {
   }
   const before = selectedPeriod.value
   if (next && next !== period.value) {
-    if (dirty.value) {
+    if (dirty.value && !goal.agreed) {
       asking = true
       const leave = await guard.confirmLeave()
       asking = false
@@ -166,7 +167,7 @@ async function switchPeriod(next: number): Promise<boolean> {
   if (dirty.value) {
     link = null
     if (!await leaveDrafts()) return false
-    if (link) { if (!locked.value) clearDrafts(); void followLink(); return false }
+    if (link) { link.agreed = true; if (!locked.value) clearDrafts(); void followLink(); return false }
   }
   if (locked.value || !periods.value.some(p => p.id === next)) return false
   link = null; unresolvedYear.value = 0; unknownPeriod.value = false
@@ -300,6 +301,9 @@ function dropSettledAcceptance() {
 // Odstranění neplatného uloženého vstupu přiznání po potvrzení uživatelem.
 async function removeInvalidInput(removal: Record<string, unknown>) {
  if (!native.value || locked.value) return
+ // Odstranění snížení přepíše i jeho rozepsanou opravu.
+ if ('reduction_kc' in Object(removal.nonprofit) && (!await mayDropReduction() || !native.value || locked.value)) return
+ const item = native.value.invalid_inputs?.find(i => JSON.stringify(i.removal) === JSON.stringify(removal))
  const supplier = props.supplier, ticket = ++generation, before = native.value.return; busy.value = true; error.value = ''; notice.value = ''
  const read = () => api.native(supplier, before.year).catch(() => null)
  const removed = () => { const done = t('nonprofitDppo.inputRemoved'); selected.value = 'reduction'; if (link) link.done = done; else notice.value = done }
@@ -312,7 +316,7 @@ async function removeInvalidInput(removal: Record<string, unknown>) {
    const fresh = await read()
    if (!current(ticket, supplier)) return
    if (fresh) native.value = fresh
-   if (fresh && fresh.return.row_version !== before.row_version && !(fresh.invalid_inputs ?? []).some(item => JSON.stringify(item.removal) === JSON.stringify(removal))) { removed(); return }
+   if (fresh && fresh.return.row_version !== before.row_version && !(fresh.invalid_inputs ?? []).some(i => i.kind === item?.kind && i.code === item.code && i.message === item.message && i.amount === item.amount)) { removed(); return }
    error.value = fresh ? message(e) : t('nonprofitDppo.inputUnknown')
   } else error.value = message(e)
   showError('reduction')
@@ -377,8 +381,8 @@ async function reload(followYear = false, keepProfile = false) {
   periods.value = available; periodsLoaded.value = true
   if (!period.value) {
    unresolvedYear.value = linkedPeriod(available) ? 0 : props.initialYear ?? 0
-   // Krok v adrese patřil jinému období, třeba předchozí firmy; stránka se otevře na výchozím bez hlášky.
-   if (props.initialPeriod && !linkedPeriod(available)) forgetStep()
+   // Krok v adrese patřil jinému období, třeba předchozí firmy; stránka se otevře na výchozím bez hlášky, tu má jen nový odkaz.
+   if (props.initialPeriod && !linkedPeriod(available)) { if (link?.period) unknownPeriod.value = true; forgetStep() }
   }
   const known = (followYear && available.find(p => p.fiscal_year === unresolvedYear.value)?.id) || (available.some(p => p.id === period.value) ? period.value : 0) || linkedPeriod(available)
   let next = known || await defaultPeriod(available, supplier)

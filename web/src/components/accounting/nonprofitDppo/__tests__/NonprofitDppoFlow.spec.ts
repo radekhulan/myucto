@@ -265,6 +265,27 @@ describe('odkaz a návrat na skutečné stránce', () => {
     go({ period: '2031', step: 'reduction' }); await flushPromises()
     expect([chosen(), shown(), live.query, w.find('[data-test=unknown-period]').exists()]).toEqual(['2025', 'readiness', { period: '2025' }, true])
   })
+  it('odkaz na neexistující období během prvního čtení seznamu to řekne', async () => {
+    const slow = later(); api.periods.mockReturnValueOnce(slow.promise); await start()
+    go({ period: '2031', step: 'reduction' }); await flushPromises(); slow.resolve([period(2026), period(2025)]); await flushPromises()
+    expect([chosen(), shown(), live.query, w.find('[data-test=unknown-period]').exists()]).toEqual(['2025', 'readiness', { period: '2025' }, true])
+  })
+  it('výpadek hledání období během jiné akce není neexistující období', async () => {
+    await start(); const checking = later(); let fail!: (error: unknown) => void
+    api.periods.mockReturnValueOnce(new Promise((_, no) => { fail = no }))
+    go({ period: '2027', step: 'reduction' }); await flushPromises()
+    api.readiness.mockReturnValue(checking.promise); await press('nonprofitDppo.checkReadiness')
+    fail(new Error('offline')); await flushPromises(); api.periods.mockResolvedValue([period(2027), period(2026), period(2025)])
+    checking.resolve({ period: period(2025), capabilities: ready() }); await flushPromises()
+    expect([w.find('[data-test=unknown-period]').exists(), chosen(), shown()]).toEqual([false, '2027', 'reduction'])
+  })
+  it('souhlas se zahozením platí i pro rozepsané snížení a odkaz, který mezitím přišel', async () => {
+    api.periods.mockResolvedValue([period(2026), period(2025), period(2024)])
+    await start(); await verify(); await w.get('li[data-step=reduction] [data-row]').trigger('click'); await flushPromises(); await w.get('[data-field=reduction]').setValue('5')
+    const answer = later(); ask.mockReturnValueOnce(answer.promise)
+    await w.get('[data-field=period]').setValue('2026'); go({ period: '2024', step: 'profile' }); await flushPromises(); answer.resolve(true); await flushPromises()
+    expect([ask.mock.calls.length, chosen(), shown()]).toEqual([1, '2024', 'profile'])
+  })
   it('odkaz, který přijde během dotazu při obnovení, se podruhé neptá', async () => {
     await start({ period: '2025', step: 'profile' }); await editProfile()
     const answer = later(); ask.mockReturnValueOnce(answer.promise); await press('nonprofitDppo.refresh')
@@ -289,6 +310,20 @@ describe('odkaz a návrat na skutečné stránce', () => {
       const { resolve } = await remove(); if (linked) { go({ period: '2025', step: 'profile' }); await flushPromises() }
       resolve(clean()); await flushPromises()
       expect([shown(), seen('nonprofitDppo.inputRemoved')]).toEqual([linked ? 'profile' : 'reduction', 1])
+    })
+    it('cizí změna jiné položky se nevydává za odstranění', async () => {
+      const { reject } = await remove(), other = invalid(4) as unknown as { invalid_inputs: { removal: object }[] }
+      other.invalid_inputs[0]!.removal = { x: ['other'] }; api.native.mockResolvedValue(other)
+      reject(new Error('lost')); await flushPromises()
+      expect([seen('nonprofitDppo.inputRemoved'), seen('nonprofitDppo.error')]).toEqual([0, 1])
+    })
+    it('odstranění snížení se zeptá na jeho rozepsanou opravu, jiný vstup ne', async () => {
+      await remove().then(({ resolve }) => { resolve(invalid()) }); await flushPromises()
+      await w.get('[data-field=reduction]').setValue('5'); api.saveInputs.mockClear(); api.saveInputs.mockResolvedValue(invalid()); ask.mockResolvedValue(false)
+      const emit = async (removal: object) => { w.findComponent({ name: 'InvalidReturnInputs' }).vm.$emit('remove', removal); await flushPromises() }
+      await emit({ nonprofit: { reduction_kc: 0 } }); expect([ask.mock.calls.length, api.saveInputs.mock.calls.length]).toEqual([1, 0])
+      expect((w.get('[data-field=reduction]').element as HTMLInputElement).value).toBe('5')
+      await emit({ nonprofit: { adjustments: [] } }); expect([ask.mock.calls.length, api.saveInputs.mock.calls.length]).toEqual([1, 1])
     })
     it('po ztracené odpovědi rozhodne přiznání na serveru', async () => {
       for (const [state, texts] of [[clean(), [1, 0, 0]], [invalid(), [0, 1, 0]], [null, [0, 0, 1]]] as const) {
