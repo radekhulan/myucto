@@ -81,7 +81,7 @@ const itemLists = computed(() => shown.value ? (['items', 'renewed', 'kept'] as 
 const replaceable = computed(() => !!plan.value && offersReplace(plan.value))
 const invalidated = computed(() => plan.value ? invalidatedByPlan(plan.value) : [])
 /** Zapsat nejde nic, ale náhled vypisuje, co má uživatel vyřešit (přepsání nabízí zaškrtávátko pod ním). */
-const listed = computed(() => !!plan.value && !replaceable.value && (plan.value.items.length > 0 || plan.value.activities.some(item => item.class !== 'link')))
+const listed = computed(() => !!plan.value && !replaceable.value && (plan.value.items.length > 0 || plan.value.activities.length > 0))
 const runnable = computed(() => !!plan.value && writesSomething(plan.value, replace.value))
 /** Zapsat jde jen náhled revize, ze které vznikl. */
 watch(() => [props.draft?.id, props.draft?.revision_no], ([id], [previous]) => {

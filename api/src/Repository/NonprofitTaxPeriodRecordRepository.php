@@ -104,7 +104,7 @@ final class NonprofitTaxPeriodRecordRepository
         if ($limit < 1 || $limit > self::MAX_BATCH || $after < 0) throw new \InvalidArgumentException('Period record page is invalid.');
         $where = $posture === null ? '' : ' AND r.posture_key=?';
         $params = [$supplierId, $periodId, $state, $after];
-        // Pár činností najde klíč verzí; přes index stavu by se kvůli nim četla všechna rozhodnutí období.
+        // Pár činností se vybere už v položkách klíče verzí; přes index stavu by se kvůli nim četly celé řádky všech rozhodnutí období.
         $index = $kind === 'activity' ? 'uq_ntpr_version' : 'ix_ntpr_state';
         if ($posture !== null) $params[] = $posture;
         if ($kind !== null) {

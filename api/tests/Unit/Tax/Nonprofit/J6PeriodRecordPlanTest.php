@@ -54,7 +54,7 @@ final class J6PeriodRecordPlanTest extends TestCase
                 if (!$chosen && in_array($activity, self::CHOICE[$mode], true)) $says = null;
                 self::assertSame($says, self::effect($step, 'activities', 'activity_links', 'activity_deletes', self::KIND), "Zásah do činnosti ({$activity}): {$label}");
 
-                if ($mode === 'apply') self::assertDraftAfterwards($case, $step, $chosen, $label);
+                $mode === 'apply' ? self::assertDraftAfterwards($case, $step, $chosen, $label) : self::assertPeriodAfterwards($case, $step, $chosen, $label);
             }
             if ($mode === 'save') self::assertChoiceOnlyAdds($plans, $name);
         }
@@ -91,7 +91,14 @@ final class J6PeriodRecordPlanTest extends TestCase
             $mine = $case[$own];
             $theirs = $case[$saved];
             $valid = $theirs !== null && $theirs['state'] === 'active';
-            if ($effect === 'write' || $effect === 'link') self::assertTrue($valid, "Převzít jde jen platná verze ({$own}): {$label}");
+            if ($effect === 'write' || $effect === 'link') {
+                self::assertTrue($valid, "Převzít jde jen platná verze ({$own}): {$label}");
+                if ($own === 'own') self::assertSame($case['fact'], $theirs['fact_hash'], "Převzít jde jen rozhodnutí nezměněného řádku: {$label}");
+            }
+            // Volbu nahradit náhled nabízí podle třídy `manual`: s ní se takový řádek opravdu nahradí, nebo řekne, že se změnil.
+            if ($own === 'own' && !$chosen && in_array((string) array_key_first($step['counts']), ['manual', 'manual_refused'], true) && $valid && !isset($step['items'][0]['row_changed'])) {
+                self::assertSame('write', self::effect(self::plan('apply', $case, true), 'writes', 'links', 'deletes', self::ID), "Nabídnuté nahrazení má účinek: {$label}");
+            }
             if ($mine === null) continue;
             if ($mine['period_record_id'] !== null && (!$valid || $mine['period_record_id'] !== $theirs['id'])) {
                 self::assertContains($effect, ['write', 'delete'], "Převzaté z neplatné verze nezůstane ({$own}): {$label}");
@@ -99,6 +106,26 @@ final class J6PeriodRecordPlanTest extends TestCase
             if ($mine['period_record_id'] === null && (!$chosen || $own === 'ownActivity')) {
                 self::assertContains($effect, [null, 'link'], "Ruční se bez volby nemění ({$own}): {$label}");
                 if ($effect === 'link') self::assertSame($theirs['record_hash'], $mine['record_hash'], "Spojit jde jen shodné ({$own}): {$label}");
+            }
+        }
+    }
+
+    /** Uložení nezapíše odlišné od platné verze bez volby a spojí jen záznam, který je u období platný a ve všem shodný. */
+    private static function assertPeriodAfterwards(array $case, array $step, bool $chosen, string $label): void
+    {
+        foreach ([['own', 'saved', self::effect($step, 'writes', 'links', 'deletes', self::ID)],
+            ['ownActivity', 'savedActivity', self::effect($step, 'activities', 'activity_links', 'activity_deletes', self::KIND)]] as [$own, $saved, $effect]) {
+            $mine = $case[$own];
+            $theirs = $case[$saved];
+            $valid = $theirs !== null && $theirs['state'] === 'active';
+            $same = $valid && $mine !== null && $mine['record_hash'] === $theirs['record_hash'] && $theirs['fact_hash'] === $case[$own === 'own' ? 'fact' : 'none'];
+            self::assertNotSame('delete', $effect, "Uložení nic neodebírá ({$own}): {$label}");
+            if ($effect !== null) self::assertNotNull($mine, "Uložit jde jen záznam konceptu ({$own}): {$label}");
+            if ($effect === 'link') self::assertTrue($same, "Spojit jde jen platný a shodný ({$own}): {$label}");
+            if ($effect === 'write') {
+                self::assertFalse($same, "Shodný se znovu nezapisuje ({$own}): {$label}");
+                if ($valid) self::assertTrue($chosen, "Platný se bez volby nepřepíše ({$own}): {$label}");
+                self::assertContains($mine['period_record_id'], [null, $theirs['id'] ?? null], "Zastaralý se neukládá ({$own}): {$label}");
             }
         }
     }
@@ -125,24 +152,33 @@ final class J6PeriodRecordPlanTest extends TestCase
             'activities' => [], 'activity_links' => [], 'activity_deletes' => []];
         $keyed = static fn (?array $record, string $key): array => $record === null ? [] : [$key => $record];
         return new \ReflectionMethod(J6PeriodRecordService::class, $mode === 'save' ? 'planSave' : 'planApply')->invoke(null, $step,
-            ['profile' => 'non_vpp', 'manual' => false, 'asserted' => 'non_vpp'], [self::ID => self::row()], $keyed($case['own'], self::ID), $keyed($case['saved'], self::ID),
+            ['profile' => 'non_vpp', 'manual' => false, 'asserted' => 'non_vpp'], [self::ID => $case['row']], $keyed($case['own'], self::ID), $keyed($case['saved'], self::ID),
             $keyed($case['ownActivity'], self::KIND), $keyed($case['savedActivity'], self::KIND), $chosen);
     }
 
-    /** @return iterable<string,array{own:?array,saved:?array,ownActivity:?array,savedActivity:?array}> */
+    /** @return iterable<string,array<string,mixed>> */
     private static function cases(): iterable
     {
-        $fact = J6SourceFactProjection::hash(self::row());
+        foreach (['výnos' => self::row(), 'výnos bez druhu činnosti' => ['activity_kind_id' => null] + self::row(), 'úbytek fondu' => ['kind' => 'fund_decrease'] + self::row()] as $name => $row) {
+            foreach (self::states($row, $name === 'výnos') as $state => $case) yield "{$name}: {$state}" => $case;
+        }
+    }
+
+    /** @return iterable<string,array<string,mixed>> */
+    private static function states(array $source, bool $withActivity): iterable
+    {
+        $fact = J6SourceFactProjection::hash($source);
         $good = ['title' => 'business', 'evidence' => 'Syntetická faktura'];
-        $payloads = ['platné' => $good, 'odmítnuté' => ['evidence' => ''] + $good];
+        $payloads = ['platné' => $good, 's kohortou' => ['cohort' => 'member'] + $good, 'odmítnuté' => ['evidence' => ''] + $good];
         $other = ['jiné' => ['evidence' => 'Jiná syntetická faktura'] + $good, 'jiné s kohortou' => ['cohort' => 'member'] + $good, 'jiné odmítnuté' => ['evidence' => '', 'title' => 'cost']];
         $activities = ['doložená' => ['evidence' => 'Syntetický popis'], 'nedoložená' => ['evidence' => '']];
         $otherActivities = ['jiná' => ['evidence' => 'Jiný syntetický popis'], 'jiná s kohortou' => ['evidence' => 'Syntetický popis', 'cohorts' => ['member' => 'Syntetický ceník']],
             'doložená zčásti' => ['evidence' => 'Syntetický popis', 'cohorts' => ['member' => 'Syntetický ceník', 'guest' => '']]];
         $rows = iterator_to_array(self::pairs($payloads, $other, ['' => $fact, ' změněný řádek' => str_repeat('0', 64)]));
-        $kinds = iterator_to_array(self::pairs($activities, $otherActivities, ['' => null]));
+        // Doložení se načítá jen k řádkům, které na činnosti stojí.
+        $kinds = $withActivity ? iterator_to_array(self::pairs($activities, $otherActivities, ['' => null])) : ['žádná' => [null, null]];
         foreach ($rows as $row => [$own, $saved]) foreach ($kinds as $kind => [$ownActivity, $savedActivity]) {
-            yield "řádek {$row}; činnost {$kind}" => ['own' => $own, 'saved' => $saved, 'ownActivity' => $ownActivity, 'savedActivity' => $savedActivity];
+            yield "řádek {$row}; činnost {$kind}" => ['row' => $source, 'fact' => $fact, 'none' => null, 'own' => $own, 'saved' => $saved, 'ownActivity' => $ownActivity, 'savedActivity' => $savedActivity];
         }
     }
 

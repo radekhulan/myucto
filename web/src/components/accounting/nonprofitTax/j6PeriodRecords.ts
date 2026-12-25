@@ -21,7 +21,7 @@ export function offersReplace(plan: PeriodRecordPlan): boolean {
 }
 /** Zapíše spuštění s touto volbou něco? */
 export function writesSomething(plan: PeriodRecordPlan, replace: boolean): boolean {
-  if (plan.mode === 'save') return sum(plan.counts, ['new']) > 0 || plan.activities.some(item => item.class === 'new') || (replace && offersReplace(plan))
+  if (plan.mode === 'save') return sum(plan.counts, ['new', 'link']) > 0 || plan.activities.some(item => ['new', 'link'].includes(item.class)) || (replace && offersReplace(plan))
   return plan.changes > 0
 }
 /** Mění použití jen části řádků doložení činnosti, na kterém můžou stát i ruční rozhodnutí mimo výběr? */

@@ -483,9 +483,9 @@ final readonly class J6PeriodRecordService
                     self::add($step, $fits ? 'link' : 'resave', $id, $row, $mine, $theirs);
                     continue;
                 }
-                $error = $replace && $fits ? self::judge($row, $theirs['payload'], $rules, $activity)['error'] : null;
+                $error = $fits ? self::judge($row, $theirs['payload'], $rules, $activity)['error'] : null;
                 if ($error !== null) {
-                    // Nahradit ho uživatel chtěl, uložené ale neprojde (typicky kvůli vlastnímu doložení činnosti): důvod patří k uloženému.
+                    // Uložené neprojde (typicky kvůli vlastnímu doložení činnosti), nahradit jím ruční proto nejde ani s volbou: důvod patří k uloženému.
                     self::add($step, 'saved_refused', $id, $row, $mine, $theirs, $error);
                     if ($broken !== null) $step['items'][array_key_last($step['items'])]['own_refused'] = true;
                     continue;

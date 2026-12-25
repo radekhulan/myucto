@@ -132,6 +132,10 @@ describe('plan rules', () => {
     expect(writesSomething(planOf({ counts: { same: 1, undecided: 3 } }), true)).toBe(false)
     expect([writtenCount('save', { new: 1, overwrite: 2 }, false), writtenCount('save', { new: 1, overwrite: 2 }, true), writtenCount('apply', { write: 1, update: 2, link: 4 }, false)]).toEqual([1, 3, 3])
   })
+  it('linking an identical manual record is a write of its own', () => {
+    const plans: Partial<PeriodRecordPlan>[] = [{ counts: { link: 1 } }, { counts: { link: 1, overwrite: 1 } }, { counts: { same: 1 }, activities: [activity('5', 'link')] }]
+    for (const over of plans) expect(writesSomething(planOf(over), false)).toBe(true)
+  })
   it('rows waiting for an overwritten activity are written only with the overwrite', () => {
     const plan = planOf({ counts: { new_with_activity: 2 }, activities: [activity('5', 'overwrite')] })
     expect([offersReplace(plan), writesSomething(plan, false), writesSomething(plan, true)]).toEqual([true, false, true])
