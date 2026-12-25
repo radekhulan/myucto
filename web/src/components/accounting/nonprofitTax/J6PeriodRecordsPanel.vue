@@ -11,7 +11,7 @@ import StepPanel from '@/components/ui/StepPanel.vue'
 import { useToast } from '@/composables/useToast'
 import J6PeriodRecordList from './J6PeriodRecordList.vue'
 import { activityKindLabel, loadActivityKinds, titleLabel, utcDateTimeLabel } from './j6Labels'
-import { PERIOD_RECORD_CLASSES, PERIOD_RECORD_RENEWED, invalidatedByPlan, offersReplace, periodErrorMessage, periodRowLabel, touchesOtherRows, writesSomething, writtenCount } from './j6PeriodRecords'
+import { PERIOD_RECORD_CLASSES, PERIOD_RECORD_RENEWED, invalidatedByPlan, offersReplace, periodErrorMessage, periodRowLabel, savedForLabel, touchesOtherRows, writesSomething, writtenCount } from './j6PeriodRecords'
 import { useJ6PeriodRecords } from './useJ6PeriodRecords'
 
 /**
@@ -71,16 +71,17 @@ const running = computed(() => phase.value === 'planning' || acting.value || can
 const blocked = computed(() => props.disabled || !!props.busy || running.value)
 const shown = computed(() => plan.value ?? result.value)
 const classes = computed(() => shown.value ? PERIOD_RECORD_CLASSES[shown.value.mode].filter(name => (shown.value!.counts[name] ?? 0) > 0) : [])
-/** Řádky k řešení a zvlášť řádky, u nichž uložení jen znovu zavede dřív zrušené rozhodnutí. */
-const itemLists = computed(() => shown.value ? (['items', 'renewed'] as const).map(name => {
-  const belongs = (item: string) => PERIOD_RECORD_RENEWED.includes(item) === (name === 'renewed')
+/** Řádky k řešení a zvlášť ty pro informaci: uložení znovu zavede dřív zrušené, nebo vlastní rozhodnutí po zrušení uloženého zůstává. */
+const listOf = (item: string) => PERIOD_RECORD_RENEWED.includes(item) ? 'renewed' : item === 'kept' ? 'kept' : 'items'
+const itemLists = computed(() => shown.value ? (['items', 'renewed', 'kept'] as const).map(name => {
+  const belongs = (item: string) => listOf(item) === name
   return { name, rows: shown.value!.items.filter(item => belongs(item.class)),
     total: Object.entries(shown.value!.itemTotals).reduce((total, [item, count]) => total + (belongs(item) ? count : 0), 0) }
 }).filter(list => list.rows.length) : [])
 const replaceable = computed(() => !!plan.value && offersReplace(plan.value))
 const invalidated = computed(() => plan.value ? invalidatedByPlan(plan.value) : [])
 /** Zapsat nejde nic, ale náhled vypisuje, co má uživatel vyřešit (přepsání nabízí zaškrtávátko pod ním). */
-const listed = computed(() => !!plan.value && !replaceable.value && (plan.value.items.length > 0 || plan.value.activities.length > 0))
+const listed = computed(() => !!plan.value && !replaceable.value && (plan.value.items.length > 0 || plan.value.activities.some(item => item.class !== 'link')))
 const runnable = computed(() => !!plan.value && writesSomething(plan.value, replace.value))
 /** Zapsat jde jen náhled revize, ze které vznikl. */
 watch(() => [props.draft?.id, props.draft?.revision_no], ([id], [previous]) => {
@@ -99,8 +100,6 @@ onMounted(async () => {
   try { kinds.value = await loadActivityKinds() } catch { /* Bez číselníku zůstane číslo druhu činnosti. */ }
 })
 
-/** Vlastní rozhodnutí nebo doložení zůstává a u období není s čím ho srovnat: uložené někdo zrušil. */
-const ownOverCancelled = (item: { class: string; saved: { state: string } | null }) => item.class === 'manual' && item.saved?.state === 'cancelled'
 const cancelledText = (saved: { author: string | null; created_at: string; note: string | null }) => t('nonprofitTaxPeriodRecords.cancelledActivity',
   { author: saved.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: utcDateTimeLabel(locale.value, saved.created_at) }) + (saved.note ? ' ' + t('nonprofitTaxPeriodRecords.cancelNote', { note: saved.note }) : '')
 const kindLabel = (id: string) => activityKindLabel(t, kinds.value.find(kind => String(kind.id) === id), id)
@@ -120,12 +119,12 @@ function itemAction(mode: PeriodRecordMode, item: PeriodRecordItem) {
   const scope: PeriodRecordScope = { source_ids: [item.source_id] }
   if (mode === 'save') return item.class === 'overwrite' ? { label: 'overwriteOne', icon: ICONS.archive, run: () => open('save', scope, true) } : null
   // Zrušené jde rozhodnout znovu se stejným obsahem, stejně jako změněný řádek.
-  if (['confirm', 'removed', 'cancelled'].includes(item.class) && item.saved) {
+  if (['confirm', 'confirm_removed', 'removed', 'cancelled'].includes(item.class) && item.saved) {
     const payload = item.saved.payload
     return { label: 'assess', icon: ICONS.edit, run: () => emit('assess', { source_id: item.source_id, payload, decided: plan.value !== null && item.title !== null }) }
   }
   if (item.class === 'resave') return { label: 'overwriteOne', icon: ICONS.archive, run: () => open('save', scope, true) }
-  if ((item.class === 'manual' || item.class === 'manual_refused') && item.saved?.state === 'active') return { label: 'revert', icon: ICONS.uturn, run: () => open('apply', scope, true) }
+  if ((item.class === 'manual' || item.class === 'manual_refused') && item.saved?.state === 'active' && !item.row_changed) return { label: 'revert', icon: ICONS.uturn, run: () => open('apply', scope, true) }
   return null
 }
 /** Nahrazení ručních rozhodnutí mění rozřazení řádků, náhled se proto spočítá znovu. */
@@ -229,7 +228,7 @@ defineExpose({ open })
       <p v-else>{{ t('nonprofitTaxPeriodRecords.noRows') }}</p>
       <ul v-if="shown.activities.length" class="space-y-1 border-t border-neutral-200 pt-2">
         <li v-for="item in shown.activities" :key="item.activity_kind_id" data-test="period-records-activity">
-          <span class="font-medium">{{ kindLabel(item.activity_kind_id) }}</span>: {{ t(ownOverCancelled(item) ? 'nonprofitTaxPeriodRecords.ownActivityKept' : `nonprofitTaxPeriodRecords.${shown.mode}.activities.${item.class}`) }}
+          <span class="font-medium">{{ kindLabel(item.activity_kind_id) }}</span>: {{ t(`nonprofitTaxPeriodRecords.${shown.mode}.activities.${item.class}`) }}
           <p v-if="item.saved?.state === 'cancelled'" data-test="period-records-activity-cancelled" class="text-xs text-warning-700">{{ cancelledText(item.saved) }}</p>
           <p v-if="item.removed_cohorts?.length" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.removedCohorts', { cohorts: item.removed_cohorts.join(', ') }) }}</p>
         </li>
@@ -243,14 +242,14 @@ defineExpose({ open })
         <ul class="space-y-2 sm:max-h-96 sm:overflow-y-auto">
           <li v-for="item in list.rows" :key="item.source_id" data-test="period-records-item" class="rounded border border-neutral-200 p-2">
             <p class="font-medium">{{ periodRowLabel(t, locale, item.row, item.source_id) }}</p>
-            <p class="text-xs text-neutral-600">{{ t(ownOverCancelled(item) ? 'nonprofitTaxPeriodRecords.ownDecisionKept' : `nonprofitTaxPeriodRecords.${shown.mode}.reasons.${item.class}`) }}</p>
+            <p class="text-xs text-neutral-600">{{ t(`nonprofitTaxPeriodRecords.${shown.mode}.reasons.${item.class}`) }}</p>
             <p v-if="item.own_refused" data-test="period-records-own-refused" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.apply.reasons.manual_refused') }}</p>
             <p v-if="item.error" class="text-xs text-warning-700">{{ item.error.message }}</p>
             <p v-if="item.title" class="text-xs">{{ t('nonprofitTaxPeriodRecords.draftDecision', { title: titleLabel(t, te, item.title) }) }}</p>
             <template v-if="item.saved">
               <p class="text-xs">{{ t(item.saved.state === 'cancelled' ? 'nonprofitTaxPeriodRecords.cancelledDecision' : 'nonprofitTaxPeriodRecords.savedDecision', { title: titleLabel(t, te, item.saved.payload.title), author: item.saved.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: utcDateTimeLabel(locale, item.saved.created_at) }) }}</p>
               <p v-if="item.saved.state === 'cancelled' && item.saved.note" data-test="period-records-cancel-note" class="text-xs">{{ t('nonprofitTaxPeriodRecords.cancelNote', { note: item.saved.note }) }}</p>
-              <p v-if="(item.class === 'confirm' || item.row_changed) && item.saved.row" data-test="period-records-saved-for" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.savedFor', { row: periodRowLabel(t, locale, item.saved.row, item.source_id) }) }}</p>
+              <p v-if="(['confirm', 'confirm_removed'].includes(item.class) || item.row_changed) && item.saved.row" data-test="period-records-saved-for" class="text-xs text-warning-700">{{ savedForLabel(t, locale, item.saved.row, item.row, item.source_id, kindLabel) }}</p>
             </template>
             <button v-if="itemAction(shown.mode, item)" type="button" :data-test="'period-records-item-' + itemAction(shown.mode, item)!.label" class="mt-2 whitespace-nowrap" :class="btnOutline('neutral')" :disabled="blocked" @click="itemAction(shown.mode, item)!.run()">
               <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="itemAction(shown.mode, item)!.icon" /></svg>{{ t('nonprofitTaxPeriodRecords.itemActions.' + itemAction(shown.mode, item)!.label) }}

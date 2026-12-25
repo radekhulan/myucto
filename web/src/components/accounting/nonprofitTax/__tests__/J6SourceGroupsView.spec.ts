@@ -148,7 +148,8 @@ describe('J6SourceGroups', () => {
     mocks.sourceGroups.mockResolvedValue({ revision: 4, groups: [group({ rows: 3, decided: 3 })], declared_cohorts: [], after: null })
     mocks.sourceGroupRows.mockResolvedValue({ revision: 4, after: null, rows: [{ source_id: 'line:1', decision_hash: 'a', exception: null },
       { source_id: 'line:2', decision_hash: 'b', exception: 'finding' }, { source_id: 'line:3', decision_hash: 'c', exception: null }] })
-    mocks.plan.mockResolvedValue({ counts: { new: 1, same: 2 }, items: [], next: null, head: 9 })
+    // Druhý dotaz je na výjimku, která v konceptu zůstává.
+    mocks.plan.mockResolvedValueOnce({ counts: { new: 1, same: 2 }, items: [], next: null, head: 9 }).mockResolvedValueOnce({ counts: { same: 1 }, items: [], next: null, head: 9 })
     mocks.patchDecisions.mockResolvedValue({ draft: { id: 11, revision_no: 5 } })
     const wrapper = render()
     await flushPromises()

@@ -7,8 +7,8 @@ type Translate = (key: string, params?: Record<string, unknown>) => string
 
 /** Pořadí tříd v přehledu: co se zapíše, co zbývá vyřešit, co se nemění. */
 export const PERIOD_RECORD_CLASSES: Record<PeriodRecordMode, readonly string[]> = {
-  save: ['new', 'new_with_activity', 'overwrite', 'stale', 'activity_conflict', 'refused', 'same', 'undecided'],
-  apply: ['write', 'update', 'replace', 'link', 'removed', 'confirm', 'cancelled', 'refused', 'resave', 'saved_refused', 'manual_refused', 'manual', 'same', 'undecided'],
+  save: ['new', 'new_with_activity', 'overwrite', 'stale', 'activity_conflict', 'refused', 'link', 'same', 'undecided'],
+  apply: ['write', 'update', 'replace', 'link', 'removed', 'confirm_removed', 'refused_removed', 'confirm', 'cancelled', 'refused', 'resave', 'saved_refused', 'manual_refused', 'manual', 'kept', 'same', 'undecided'],
 }
 /** Řádky, které server jmenuje jen pro informaci: uložením se znovu zavede rozhodnutí, které u období někdo zrušil. */
 export const PERIOD_RECORD_RENEWED: readonly string[] = ['new', 'new_with_activity']
@@ -49,6 +49,15 @@ export function periodErrorMessage(t: Translate, te: (key: string) => boolean, v
 export function periodRowLabel(t: Translate, locale: string, row: PeriodRecordRow | null, sourceId: string): string {
   const parts = row ? [dateLabel(locale, row.date), row.account_code, row.amount_cents === null ? '' : money(locale, row.amount_cents)].filter(Boolean) : []
   return parts.length ? parts.join(' · ') : t('nonprofitTaxJ6.source.lineLabel', { line: sourceId.replace(/^line:/, '') })
+}
+/** Uloženo pro jiný stav řádku: tehdejší popis a rozdíl, který z data, účtu a částky vidět není. */
+export function savedForLabel(t: Translate, locale: string, saved: PeriodRecordRow, row: PeriodRecordRow, sourceId: string, kindLabel: (id: string) => string): string {
+  const before = periodRowLabel(t, locale, saved, sourceId)
+  const kind = saved.activity_kind_id === null ? '' : String(saved.activity_kind_id)
+  let text = t('nonprofitTaxPeriodRecords.savedFor', { row: before })
+  if (kind !== String(row.activity_kind_id ?? '')) text += ' ' + t('nonprofitTaxPeriodRecords.savedForKind', { kind: kind ? kindLabel(kind) : t('nonprofitTaxPeriodRecords.noKind') })
+  else if (before === periodRowLabel(t, locale, row, sourceId)) text += ' ' + t('nonprofitTaxPeriodRecords.savedForOther')
+  return text
 }
 /** Postavení poplatníka z klíče `rules:<druh>` nebo `manual:<druh>`. */
 export function periodPosture(record: Pick<PeriodRecord, 'posture_key'>): { kind: string; manual: boolean } {

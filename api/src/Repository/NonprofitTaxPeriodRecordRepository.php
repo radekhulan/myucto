@@ -36,10 +36,14 @@ final class NonprofitTaxPeriodRecordRepository
     public function head(int $supplierId, int $periodId, bool $currentRead = false): int
     {
         if ($currentRead) $this->transactionRequired();
-        $stmt = $this->db->pdo()->prepare('SELECT r.id FROM nonprofit_tax_period_records r FORCE INDEX (ix_ntpr_head) WHERE r.supplier_id=? AND r.period_id=? ORDER BY r.id DESC LIMIT 1'
+        $stmt = $this->db->pdo()->prepare('SELECT r.id FROM nonprofit_tax_period_records r FORCE INDEX (ix_ntpr_state) WHERE r.supplier_id=? AND r.period_id=? AND r.state=? ORDER BY r.id DESC LIMIT 1'
             . ($currentRead ? ' FOR UPDATE' : ''));
-        $stmt->execute([$supplierId, $periodId]);
-        return (int) $stmt->fetchColumn();
+        $head = 0;
+        foreach (['active', 'cancelled'] as $state) {
+            $stmt->execute([$supplierId, $periodId, $state]);
+            $head = max($head, (int) $stmt->fetchColumn());
+        }
+        return $head;
     }
 
     public function assertHead(int $supplierId, int $periodId, int $expected): void
@@ -100,8 +104,8 @@ final class NonprofitTaxPeriodRecordRepository
         if ($limit < 1 || $limit > self::MAX_BATCH || $after < 0) throw new \InvalidArgumentException('Period record page is invalid.');
         $where = $posture === null ? '' : ' AND r.posture_key=?';
         $params = [$supplierId, $periodId, $state, $after];
-        // Zrušených bývá málo: bez stavu v indexu by jejich stránka četla všechny záznamy období.
-        $index = $state === 'active' ? 'ix_ntpr_head' : 'ix_ntpr_state';
+        // Pár činností najde klíč verzí; přes index stavu by se kvůli nim četla všechna rozhodnutí období.
+        $index = $kind === 'activity' ? 'uq_ntpr_version' : 'ix_ntpr_state';
         if ($posture !== null) $params[] = $posture;
         if ($kind !== null) {
             $where .= ' AND r.record_kind=?';
@@ -138,7 +142,7 @@ final class NonprofitTaxPeriodRecordRepository
     {
         $out = [];
         foreach (J6InBatch::chunks($activityKinds) as $batch) {
-            $stmt = $this->db->pdo()->prepare('SELECT r.posture_key,r.activity_kind_id,COUNT(*) FROM nonprofit_tax_period_records r FORCE INDEX (ix_ntpr_activity)
+            $stmt = $this->db->pdo()->prepare('SELECT r.posture_key,r.activity_kind_id,COUNT(*) FROM nonprofit_tax_period_records r FORCE INDEX (ix_ntpr_state)
                 WHERE r.supplier_id=? AND r.period_id=? AND r.activity_kind_id IN (' . J6InBatch::marks($batch) . ") AND r.record_kind='decision' AND r.state='active'
                   AND " . self::LATEST . ' GROUP BY r.posture_key,r.activity_kind_id');
             $stmt->execute([$supplierId, $periodId, ...$batch]);
@@ -154,7 +158,7 @@ final class NonprofitTaxPeriodRecordRepository
      */
     public function cohorts(int $supplierId, int $periodId, string $posture): array
     {
-        return $this->cohortCounts("nonprofit_tax_period_records r FORCE INDEX (ix_ntpr_activity) WHERE r.supplier_id=? AND r.period_id=? AND r.activity_kind_id IS NOT NULL
+        return $this->cohortCounts("nonprofit_tax_period_records r FORCE INDEX (ix_ntpr_state) WHERE r.supplier_id=? AND r.period_id=? AND r.activity_kind_id IS NOT NULL
             AND r.posture_key=? AND r.record_kind='decision' AND r.state='active' AND " . self::LATEST, [$supplierId, $periodId, $posture]);
     }
 

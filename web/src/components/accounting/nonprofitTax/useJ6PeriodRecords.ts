@@ -12,7 +12,7 @@ export interface PeriodRecordSummary {
   items: PeriodRecordItem[]
   /** Kolik řádků třídy server jmenoval. */
   itemTotals: Record<string, number>
-  /** Kolik ručních rozhodnutí má u období platné uložené, kterým je jde nahradit. */
+  /** Kolik ručních rozhodnutí jde nahradit uloženým: je platné a řádek se od uložení nezměnil. */
   replaceable: number
   /** Jeden záznam za druh činnosti; po krocích platí první rozhodující (další krok už vidí činnost aktuální). */
   activities: PeriodRecordActivityItem[]
@@ -32,7 +32,7 @@ function add(out: PeriodRecordSummary, step: PeriodRecordStep) {
   for (const [name, count] of Object.entries(step.counts)) out.counts[name] = (out.counts[name] ?? 0) + count
   out.changes += step.changes
   for (const item of step.items) {
-    if (['manual', 'manual_refused'].includes(item.class) && item.saved?.state === 'active') out.replaceable++
+    if (['manual', 'manual_refused'].includes(item.class) && item.saved?.state === 'active' && !item.row_changed) out.replaceable++
     const total = out.itemTotals[item.class] = (out.itemTotals[item.class] ?? 0) + 1
     if (total <= PERIOD_RECORD_ITEM_LIMIT) out.items.push(item)
   }

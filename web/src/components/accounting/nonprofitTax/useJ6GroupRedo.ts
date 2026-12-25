@@ -41,11 +41,12 @@ export function useJ6GroupRedo(context: { supplierId: () => number; periodId: ()
     } while (after)
     if (!ids.length) return { group, revision, ids, unsaved: 0 }
     try {
-      let unsaved = await countUnsaved(at, revision, { group })
+      const all = await countUnsaved(at, revision, { group })
+      let unsaved = all?.unsaved ?? null
       // Řádky výjimek skupina obsahuje, ale nemažou se.
-      for (let index = 0; index < exceptions.length && unsaved !== null; index += MAX_BATCH) {
-        const kept = await countUnsaved(at, revision, { source_ids: exceptions.slice(index, index + MAX_BATCH) })
-        unsaved = kept === null ? null : unsaved - kept
+      for (let index = 0; all && index < exceptions.length && unsaved !== null; index += MAX_BATCH) {
+        const kept = await countUnsaved(at, revision, { source_ids: exceptions.slice(index, index + MAX_BATCH) }, all.head)
+        unsaved = kept === null ? null : unsaved - kept.unsaved
       }
       return unsaved === null ? null : { group, revision, ids, unsaved }
     } catch (value) {
@@ -55,22 +56,22 @@ export function useJ6GroupRedo(context: { supplierId: () => number; periodId: ()
     }
   }
 
-  /** Kolik rozhodnutí rozsahu není u období uložených ve stejné podobě; null = plocha mezitím přešla jinam. */
-  async function countUnsaved(at: ReturnType<typeof scope>, revision: number, rows: PeriodRecordScope): Promise<number | null> {
+  /** Kolik rozhodnutí rozsahu není u období uložených ve stejné podobě; null = plocha mezitím přešla jinam. `known` = stav období, ke kterému se počítá. */
+  async function countUnsaved(at: ReturnType<typeof scope>, revision: number, rows: PeriodRecordScope, known?: number): Promise<{ unsaved: number; head: number } | null> {
     let unsaved = 0
     let step: number | null = null
-    let head = 0
+    let head = known
     do {
       const plan: PeriodRecordStep = await nonprofitTaxPeriodRecordsApi.plan(at.supplier, at.period, at.draft, 'save',
-        { ...rows, revision, replace: false, ...(step === null ? {} : { after: step, expected_head: head }) })
+        { ...rows, revision, replace: false, ...(step === null ? {} : { after: step }), ...(head === undefined ? {} : { expected_head: head }) })
       if (at.left()) return null
-      for (const [name, count] of Object.entries(plan.counts)) if (name !== 'same' && name !== 'undecided') unsaved += count
+      for (const [name, count] of Object.entries(plan.counts)) if (!['same', 'link', 'undecided'].includes(name)) unsaved += count
       // Uložené shodně, jen je dnes pravidla odmítají.
       unsaved -= plan.items.filter(item => item.same).length
       head = plan.head
       step = plan.next
     } while (step !== null)
-    return unsaved
+    return { unsaved, head: head! }
   }
 
   async function run(plan: J6GroupRedoPlan): Promise<J6GroupRedoRun> {

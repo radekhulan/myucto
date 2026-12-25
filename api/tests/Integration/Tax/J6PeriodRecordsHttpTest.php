@@ -332,6 +332,32 @@ final class J6PeriodRecordsHttpTest extends TestCase
         self::assertSame(['line:' . $lines[1]], array_column($page(['after' => (string) $first['next'], 'check' => $first['check']])['rows'], 'record_key'));
     }
 
+    /** Uložení shodného ručního ho spojí s uloženou verzí: náhled to řekne u rozhodnutí i u doložení, při dalším uložení už jen „uloženo“. */
+    public function testSaveNamesTheDecisionsItLinks(): void
+    {
+        [$first, $second] = [$this->line('602', '100.00'), $this->line('602', '200.00')];
+        $this->walk('save', $this->alenaDraft([$first => $this->business()]));
+        $this->actor = $this->borek;
+        $draft = $this->alenaDraft([$first => $this->business(), $second => $this->business()]);
+        $plan = $this->plan('save', $draft);
+        self::assertSame([['link' => 1, 'new' => 1], 'link', 'Uživatel alena'],
+            [$this->sorted($plan['counts']), $plan['activities'][0]['class'] ?? null, $plan['activities'][0]['saved']['author'] ?? null]);
+        $this->walk('save', $draft);
+        $again = $this->plan('save', $draft);
+        self::assertSame([['same' => 2], [], 0], [$again['counts'], $again['activities'], $again['changes']]);
+    }
+
+    /** Ruční rozhodnutí řádku změněného od uložení nahradit nejde a náhled to řekne. */
+    public function testManualDecisionOfAChangedRowIsMarked(): void
+    {
+        $line = $this->line('602', '100.00');
+        $this->walk('save', $this->alenaDraft([$line => $this->business()]));
+        $this->amount($line, '900.00');
+        $this->actor = $this->borek;
+        $plan = $this->plan('apply', $this->alenaDraft([$line => $this->business('Vlastní faktura')]));
+        self::assertSame(['manual', true], [$plan['items'][0]['class'], $plan['items'][0]['row_changed'] ?? false]);
+    }
+
     /** Hledání druhů skončí, jakmile jsou všechny nalezené; chybějící druh projde celý snímek právě jednou. */
     public function testActivityKindSearchStopsWhenAllAreFound(): void
     {
@@ -395,9 +421,9 @@ final class J6PeriodRecordsHttpTest extends TestCase
             ['ids' => array_column($list['rows'], 'id'), 'note' => 'Syntetický důvod', 'expected_head' => $list['head']])[0]);
         $this->actor = $this->borek;
         $plan = $this->plan('apply', $this->alenaDraft([$line => $this->business('Vlastní faktura')]));
-        self::assertSame([['manual' => 1], 0], [$plan['counts'], $plan['changes']]);
+        self::assertSame([['kept' => 1], 0], [$plan['counts'], $plan['changes']]);
         foreach ([$plan['items'][0] ?? null, $plan['activities'][0] ?? null] as $item) {
-            self::assertSame(['manual', 'cancelled', 'Uživatel alena', 'Syntetický důvod'],
+            self::assertSame(['kept', 'cancelled', 'Uživatel alena', 'Syntetický důvod'],
                 [$item['class'] ?? null, $item['saved']['state'] ?? null, $item['saved']['author'] ?? null, $item['saved']['note'] ?? null]);
         }
     }
@@ -566,7 +592,7 @@ final class J6PeriodRecordsHttpTest extends TestCase
         $this->actor = $this->alena;
         $draft = $this->patch($draft, 'activities', [$this->activity($this->kind)]);
         $applied = $this->walk('apply', $draft);
-        self::assertSame(['refused' => 1], $applied['counts']);
+        self::assertSame(['refused_removed' => 1], $applied['counts']);
         self::assertSame('cohort', $applied['items'][0]['error']['field']);
         self::assertSame('manual', $applied['activities'][0]['class']);
         self::assertSame([], $this->decisions($draft['id']));
@@ -784,7 +810,7 @@ final class J6PeriodRecordsHttpTest extends TestCase
         self::assertSame($this->invalidated(1, false), $this->plan('apply', $draft, ['source_ids' => ['line:' . $lines[1]]])['invalidated'],
             'Ohlášení trvá, i když už je činnost v konceptu aktuální.');
         $applied = $this->walk('apply', $draft);
-        self::assertSame(['manual_refused' => 1, 'refused' => 1], $this->sorted($applied['counts']));
+        self::assertSame(['manual_refused' => 1, 'refused_removed' => 1], $this->sorted($applied['counts']));
         self::assertSame(['cohort', 'cohort'], array_column(array_column($applied['items'], 'error'), 'field'));
         self::assertSame(['line:' . $lines[1]], array_keys($this->decisions($draft['id'])), 'Ruční rozhodnutí zůstává.');
     }
@@ -800,7 +826,7 @@ final class J6PeriodRecordsHttpTest extends TestCase
         self::assertSame(200, $this->http('POST', $this->base() . '/period-records/cancel',
             ['ids' => [$list['rows'][0]['id']], 'note' => 'Syntetický důvod', 'expected_head' => $list['head']])[0]);
         $applied = $this->walk('apply', $draft);
-        self::assertSame([['refused' => 2], ['removed']], [$applied['counts'], array_column($applied['activities'], 'class')]);
+        self::assertSame([['refused_removed' => 2], ['removed']], [$applied['counts'], array_column($applied['activities'], 'class')]);
         self::assertSame([[], []], [$this->decisions($draft['id']), $this->origins($draft['id'], 'activity')]);
     }
 
@@ -993,7 +1019,7 @@ final class J6PeriodRecordsHttpTest extends TestCase
         self::assertSame(['overwrite' => 1], $this->walk('save', $draft, replace: true)['counts']);
         $this->amount($line, '100.00');
         $this->actor = $this->borek;
-        self::assertSame(['confirm' => 1], $this->walk('apply', $other)['counts']);
+        self::assertSame(['confirm_removed' => 1], $this->walk('apply', $other)['counts']);
         self::assertSame([], $this->decisions($other['id']));
     }
 

@@ -299,9 +299,9 @@ describe('J6PeriodRecordsPanel', () => {
 
   it('says that a cancelled decision was made for another state of the row and that own ones are kept', async () => {
     const saved = { id: 3, version_no: 2, state: 'cancelled', payload: { title: 'business', evidence: 'Syntetická faktura' }, row, author: 'Alena', created_at: '2026-12-24 10:00:00.000000', note: 'Syntetický důvod' }
-    mocks.plan.mockResolvedValue(step({ counts: { cancelled: 1, manual: 1 }, changes: 0, activities: [{ activity_kind_id: '5', class: 'manual', saved }],
+    mocks.plan.mockResolvedValue(step({ counts: { cancelled: 1, kept: 1 }, changes: 0, activities: [{ activity_kind_id: '5', class: 'kept', saved }],
       items: [{ source_id: 'line:1', class: 'cancelled', row: { ...row, amount_cents: 15000 }, title: null, saved, error: null, row_changed: true },
-        { source_id: 'line:2', class: 'manual', row, title: 'business', saved, error: null }] }))
+        { source_id: 'line:2', class: 'kept', row, title: 'business', saved, error: null }] }))
     const wrapper = panel()
     await wrapper.find(at('period-records-apply')).trigger('click')
     await flushPromises()
@@ -313,6 +313,25 @@ describe('J6PeriodRecordsPanel', () => {
     expect(wrapper.find(at('period-records-replace')).exists()).toBe(false)
     expect(wrapper.find(at('period-records-nothing')).text()).toBe('Automaticky není co doplnit. Co zbývá vyřešit nebo ověřit, je vypsané výše.')
     expect(wrapper.find(at('period-records-activity')).text()).toContain('uložené doložení někdo zrušil, vaše zůstává.')
+  })
+
+  it('a changed row names what differs, offers no useless revert and says when its decision leaves the draft', async () => {
+    const saved = { ...decision(1), state: 'active', row }
+    mocks.plan.mockResolvedValue(step({ counts: { confirm: 1, confirm_removed: 1, manual: 1 }, items: [
+      { source_id: 'line:1', class: 'confirm_removed', row: { ...row, activity_kind_id: '9' }, title: 'business', saved, error: null },
+      { source_id: 'line:2', class: 'confirm', row, title: null, saved, error: null },
+      { source_id: 'line:3', class: 'manual', row: { ...row, amount_cents: 15000 }, title: 'business', saved, error: null, row_changed: true }] }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    const [owned, open, manual] = wrapper.findAll(at('period-records-item'))
+    expect(owned!.text()).toContain('se z konceptu odebere')
+    expect(owned!.find(at('period-records-saved-for')).text()).toContain('Tehdejší druh činnosti:')
+    expect(open!.text()).not.toContain('se z konceptu odebere')
+    expect(open!.find(at('period-records-saved-for')).text()).toContain('Liší se jiný údaj řádku')
+    expect(manual!.find(at('period-records-saved-for')).exists()).toBe(true)
+    expect(manual!.find('button').exists()).toBe(false)
+    expect(wrapper.find(at('period-records-replace')).exists()).toBe(false)
   })
 
   it('keeps the keyboard focus in the panel after closing the plan and after writing', async () => {

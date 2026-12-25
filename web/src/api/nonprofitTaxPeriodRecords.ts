@@ -30,7 +30,7 @@ export interface PeriodRecordItem {
   error: { code: string; field: string | null; message: string } | null
   /** Odmítnuté rozhodnutí, které je u období uložené ve stejné podobě. */
   same?: boolean
-  /** Zrušené rozhodnutí vzniklo pro jiný stav řádku, než je dnes. */
+  /** Zrušené rozhodnutí, nebo uložené vedle ručního, vzniklo pro jiný stav řádku, než je dnes. */
   row_changed?: boolean
   /** Uložené nejde použít a pravidly neprojde ani ponechané ruční rozhodnutí. */
   own_refused?: boolean
