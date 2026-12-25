@@ -750,6 +750,36 @@ describe('Nonprofit tax assessment progress box', () => {
     wrapper.unmount()
   })
 
+  it.each([true, false])('doubts the assessment when the profile changed and its match could not be read, and ignores a late answer (manages %s)', async manages => {
+    const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await flushPromises() }
+    const head = (kind: string, conflict: boolean) => ({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed', legal_status: { kind, unprovable: false, conflict, manual: false } }, rows: [pagedRevision], after: null })
+    const profile = (id: number) => ({ period: { id: 7, status: 'open' }, latest: { id }, capabilities: { form_manifest: { form_code: 'dppdp9' } } })
+    mocks.can.mockImplementation((right: string) => manages || right !== 'accounting.periods.close')
+    mocks.readerProfile.mockResolvedValue(profile(1))
+    mocks.acceptance.mockResolvedValue({ accepted: false, stale: false, can_change: true })
+    mocks.periodSummary.mockResolvedValue({ source: { ...header, input_hash: pagedRevision.snapshot_input_hash }, latest: pagedRevision })
+    mocks.currentDraft.mockResolvedValue({ ...envelope, legal_profile: { state: 'pinned_current', current: { id: 1, revision_no: 1, kind: 'narrow_vpp', entity_type: null }, pinned: null, pinnable: false } })
+    mocks.history.mockResolvedValue(head('narrow_vpp', false))
+    const wrapper = render()
+    await flushPromises()
+    const status = () => step(wrapper, 'assessment').attributes('data-status')
+    expect(status()).toBe('done')
+    mocks.readerProfile.mockResolvedValue(profile(2))
+    mocks.history.mockRejectedValueOnce(new Error('offline'))
+    await back()
+    expect(status()).not.toBe('done')
+    // Úspěšné čtení se shodným postavením pochybnost zruší; starší odpověď, která přijde po něm, ji nevrátí.
+    let late: (value: unknown) => void = () => {}
+    mocks.history.mockReturnValueOnce(new Promise(resolve => { late = resolve }))
+    await back()
+    await back()
+    expect(status()).toBe('done')
+    late(head('broad_vpp', true))
+    await flushPromises()
+    expect(status()).toBe('done')
+    wrapper.unmount()
+  })
+
   it('compares the profile again after a failed return and shows it to a reader at once', async () => {
     const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await flushPromises() }
     const profile = (id: number | null) => ({ period: { id: 7, status: 'open' }, latest: id && { id }, capabilities: { form_manifest: { form_code: 'dppdp9' } } })

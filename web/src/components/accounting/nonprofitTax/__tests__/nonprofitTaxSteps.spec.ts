@@ -155,6 +155,8 @@ describe('nonprofitTaxSteps', () => {
         const proven = conflict === false && !rejected
         expect([own.status === 'done', dppo.status === 'done'], name).toEqual([proven, proven])
         if (!proven && !locked) expect(own.note, name).toEqual(dppo.note)
+        // Jiný otisk podkladů znamená v uzavřeném období jen starší pravidla.
+        if (locked) expect(nonprofitTaxSteps(state({ ...rights, locked, profile, assessment: { ...assessment, sameSources: false } })).find(item => item.key === 'assessment')!.status === 'done', name).toBe(proven)
         for (const steps of [here, there]) expect(steps.filter(item => item.status === 'todo').length, name).toBeLessThanOrEqual(1)
         if (proven) done++
       }
@@ -165,6 +167,15 @@ describe('nonprofitTaxSteps', () => {
     const s = state({ assessment: { ...confirmedRevision, profileConflict: false, manual: true, rejected: true }, draft: 'none', verification: verified() })
     expect(statuses(s)).toMatchObject({ assessment: 'done', acceptance: 'unavailable', return: 'unavailable' })
     expect(step(s, 'acceptance').note).toEqual({ code: 'assessment.manual' })
+    // Období, které metodika nepokrývá, má skutečný důvod ze serveru, ne radu k posouzení, které v něm nejde.
+    const blocked = { ...s, returnBlock: { message: 'Období metodika nepokrývá.' } }
+    for (const key of ['acceptance', 'return'] as const) expect(step(blocked, key).note, key).toEqual({ text: 'Období metodika nepokrývá.' })
+    for (const key of ['readiness', 'acceptance', 'return'] as const) expect(step({ ...blocked, page: 'dppo' }, key).note, key).toEqual({ code: 'return.unavailable' })
+  })
+
+  it('does not ask to confirm a conflicting assessment again in a closed period', () => {
+    const s = state({ locked: true, draft: 'none', assessment: { ...confirmedRevision, profileConflict: true } })
+    for (const page of ['assessment', 'dppo'] as const) expect(step({ ...s, page }, 'assessment').note, page).toEqual({ code: 'assessment.profileConflictLocked' })
   })
 
   it('counts the steps of a confirmed revision as done for a colleague and a reader', () => {
@@ -252,7 +263,7 @@ describe('nonprofitTaxSteps', () => {
     expect(step(state({ assessment: confirmedRevision, draft: 'none' }), 'assessment')).toMatchObject({ status: 'done', action: 'verify', note: { code: 'assessment.sourcesSame' } })
     const changed = state({ draft: 'none', assessment: { ...confirmedRevision, sameSources: false } })
     expect(step(changed, 'assessment')).toMatchObject({ status: 'unknown', action: 'verify', note: { code: 'assessment.sourcesChanged' } })
-    expect(step({ ...changed, locked: true }, 'assessment')).toMatchObject({ status: 'unknown', note: { code: 'assessment.unverified' } })
+    expect(step({ ...changed, locked: true }, 'assessment')).toMatchObject({ status: 'done', note: { code: 'assessment.unverified' } })
   })
 
   it('maps the currency check to the steps', () => {

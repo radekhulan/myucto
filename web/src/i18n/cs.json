@@ -50578,6 +50578,7 @@
         "conversion": "převeďte na nový formát",
         "rejected": "posouzení už nemusí platit, ověřte aktuálnost",
         "profileConflict": "nesouhlasí s právním profilem, potvrďte ho znovu",
+        "profileConflictLocked": "nesouhlasí s právním profilem a období je uzavřené",
         "manual": "ruční posouzení DPPO nepřevezme, je potřeba posouzení podle metodiky aplikace",
         "sourcesSame": "podklady tohoto období beze změny",
         "sourcesChanged": "podklady se nejspíš změnily, ověřte aktuálnost",
