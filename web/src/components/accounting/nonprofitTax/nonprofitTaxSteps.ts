@@ -76,7 +76,7 @@ export interface NonprofitTaxProgressState {
   /** Období bez akceptace a přiznání podle serveru; `message` = nejde ani spočítat. */
   returnBlock: { message: string | null } | null
   /** Jen stránka DPPO: `problem` = krok, u kterého ověření připravenosti selhalo; hlášku serveru nese tabulka připravenosti, seznam kroků jen krátkou poznámku. `savings` = krok použití úspory se ukazuje. */
-  filing: { checked: boolean; calculationReady: boolean; ready: boolean; /** Přiznání je dokončené; bez načteného přiznání false. */ finalized: boolean; /** Přiznání neblokuje jiný důvod než chybějící akceptace. */ acceptanceHelps: boolean; /** Uložené snížení základu daně k zobrazení; prázdné = žádné, null = přiznání se zatím nenačetlo. */ reduction: string | null; savings: boolean; /** Použitá úspora a prázdný nebo zbývající zůstatek k zobrazení; null = nic se nepoužilo. */ savingsUsed: { used: string; remaining: string } | null; problem: 'profile' | 'dimensions' | 'assessment' | 'readiness' | null } | null
+  filing: { checked: boolean; /** Výpočet přiznání se po ověření nenačetl, ověřuje se znovu. */ reload: boolean; calculationReady: boolean; ready: boolean; /** Přiznání je dokončené; bez načteného přiznání false. */ finalized: boolean; /** Přiznání neblokuje jiný důvod než chybějící akceptace. */ acceptanceHelps: boolean; /** Uložené snížení základu daně k zobrazení; prázdné = žádné, null = přiznání se zatím nenačetlo. */ reduction: string | null; savings: boolean; /** Použitá úspora a prázdný nebo zbývající zůstatek k zobrazení; null = nic se nepoužilo. */ savingsUsed: { used: string; remaining: string } | null; problem: 'profile' | 'dimensions' | 'assessment' | 'readiness' | null } | null
   verification: NonprofitTaxVerification | null
 }
 
@@ -190,7 +190,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     if (f?.calculationReady) return raw('readiness', 'done')
     // Co se v uzavřeném období nedá opravit, na tom neprojde ani ověření.
     if (s.locked && (s.profile === 'missing' || (problem && problem !== 'readiness'))) return raw('readiness', 'unavailable', { note: note('locked') })
-    return raw('readiness', 'open', { allowed: true, note: f?.checked ? note('readinessFailed') : null })
+    return raw('readiness', 'open', { allowed: true, note: f?.reload ? note('readinessReload') : f?.checked ? note('readinessFailed') : null })
   }
   function reduction(): Raw {
     if (s.returnBlock?.message) return raw('reduction', 'unavailable', { note: blockNote(s.returnBlock) })

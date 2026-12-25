@@ -47728,6 +47728,7 @@
         "used": "used {used}",
         "partly": "used {used}, {remaining} left"
       },
+      "readinessReload": "the calculation was not loaded, check again",
       "readinessFailed": "the check found issues",
       "unsaved": "unsaved changes"
     },
@@ -51070,6 +51071,7 @@
     "openCalculation": "Show tax calculation",
     "profileClosed": "The period is closed, so the legal profile can no longer be changed.",
     "profileNoRight": "The profile is not confirmed yet. A user with the right to close periods can confirm it.",
+    "profileActivity": "Framework 504 requires the main activity to be nonbusiness. Confirm it, or check the accounting framework of the organization.",
     "profileIncomplete": "Fill in the legal form, tax status, legal basis, supporting documents and reason.",
     "savingIncomplete": "Select the cost and purpose, enter an amount greater than zero (no spaces, at most two decimal places) and add the supporting evidence.",
     "savingIncompleteActivity": "Select the cost and purpose, enter an amount greater than zero (no spaces, at most two decimal places), add the supporting evidence, confirm the non-business activity and explain it.",
@@ -51136,7 +51138,6 @@
     "changeReduction": "Change the reduction",
     "mainActivity": "Main activity",
     "mainActivityNonbusiness": "is not a business",
-    "mainActivityBusiness": "is a business",
     "legalBasisOther": "Another provision",
     "legalBasisOwn": "Another provision, own text",
     "legalBasisContributions": "The status depends on whether the membership fees are exempt from tax (Section 17a(2)(c) of the Income Tax Act). Check it before choosing.",

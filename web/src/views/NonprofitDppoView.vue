@@ -90,7 +90,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     preview: false,
     assessment: s.assessment ? { revision: s.assessment.revision_no, status: s.assessment.status, conversionRequired: false, sameSources: null } : null,
     acceptance: s.acceptance && !s.acceptanceError ? { accepted: s.acceptance.accepted, stale: s.acceptance.stale, canChange: s.acceptance.can_change } : null,
-    filing: { checked: s.readiness.checked, calculationReady: s.readiness.calculationReady, ready: s.filingReady, finalized: s.finalized, acceptanceHelps: s.acceptanceHelps, savings: s.savings,
+    filing: { checked: s.readiness.checked, reload: s.readiness.reload, calculationReady: s.readiness.calculationReady && !s.readiness.reload, ready: s.filingReady, finalized: s.finalized, acceptanceHelps: s.acceptanceHelps, savings: s.savings,
       reduction: s.reduction === null ? null : s.reduction > 0 ? money(s.reduction) : '',
       savingsUsed: s.savingsUsed && { used: money(s.savingsUsed.used / 100), remaining: s.savingsUsed.remaining > 0 ? money(s.savingsUsed.remaining / 100) : '' },
       problem: failed ? problemStep(failed) : null },

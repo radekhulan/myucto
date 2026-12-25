@@ -28,7 +28,7 @@ const values = defineModel<J6FormValues>('values', { required: true })
 const { t, te } = useI18n()
 const hintId = useId()
 /** Častá ustanovení k našeptání, vlastní text zůstává možný. Kódy `zdp_*` sem nepatří: podle nich server určuje řádek přiznání. */
-const LEGAL_BASES = ['§ 18a odst. 1 písm. a) ZDP', '§ 18a odst. 1 písm. b) ZDP', '§ 18a odst. 1 písm. d) ZDP', '§ 18a odst. 2 písm. a) ZDP', '§ 18a odst. 2 písm. b) ZDP', '§ 18a odst. 2 písm. c) ZDP', '§ 18a odst. 2 písm. d) ZDP',
+const LEGAL_BASES = ['§ 18a odst. 1 písm. a) ZDP', '§ 18a odst. 1 písm. b) ZDP', '§ 18a odst. 2 písm. a) ZDP', '§ 18a odst. 2 písm. b) ZDP', '§ 18a odst. 2 písm. c) ZDP', '§ 18a odst. 2 písm. d) ZDP',
   '§ 18a odst. 5 ZDP', '§ 19 odst. 1 písm. a) ZDP', '§ 19 odst. 1 písm. b) ZDP', '§ 19 odst. 1 písm. r) ZDP', '§ 19b odst. 2 písm. b) ZDP', '§ 23 odst. 4 písm. a) ZDP', '§ 24 odst. 1 ZDP', '§ 25 odst. 1 písm. i) ZDP']
 
 function fieldLabel(key: string): string {

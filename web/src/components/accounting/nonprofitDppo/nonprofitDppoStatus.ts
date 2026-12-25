@@ -16,7 +16,7 @@ export interface NonprofitDppoStatus {
   /** Potvrzený profil období; null bez `loading` a `profileError` = nepotvrzený. */
   profile: LegalRevision | null
   profileError: boolean
-  readiness: { checked: boolean; calculationReady: boolean; steps: ReadinessStep[] }
+  readiness: { checked: boolean; /** Ověření prošlo, ale výpočet přiznání se nenačetl nebo mu neodpovídá: ověřuje se znovu. */ reload: boolean; calculationReady: boolean; steps: ReadinessStep[] }
   /** Poslední revize daňového posouzení období; null = neznámá. */
   assessment: J6HistoryHead | null
   acceptance: AcceptanceState | null

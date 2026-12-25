@@ -9,7 +9,7 @@ import { formatDate, formatMoneyWhole } from '@/composables/useFormat'
 import type { AcceptanceState, LegalOverview } from '@/api/nonprofitDppoTypes'
 import type { AcceptanceForm } from './nonprofitDppoForms'
 import type { NextStep } from './nonprofitDppoNextStep'
-const props = defineProps<{ legal: LegalOverview; acceptance: AcceptanceState | null; acceptanceFailed: boolean; /** Proč se výpočet po ověření nenačetl. */ nativeReason: string; acceptanceHelps: boolean; formPeriodUnsupported: boolean; /** Uložené snížení podle § 20 v celých Kč. */ reduction: number; /** Otevřený formulář akceptace nebo odvolání. */ open: 'accept' | 'revoke' | null; nextStep: NextStep; locked: boolean; error?: string; notice?: string }>()
+const props = defineProps<{ legal: LegalOverview; acceptance: AcceptanceState | null; acceptanceFailed: boolean; /** Proč se výpočet po ověření nenačetl. */ nativeReason: string; acceptanceHelps: boolean; formPeriodUnsupported: boolean; /** Uložené snížení podle § 20 v celých Kč; null = přiznání se nenačetlo a není známé. */ reduction: number | null; /** Otevřený formulář akceptace nebo odvolání. */ open: 'accept' | 'revoke' | null; nextStep: NextStep; locked: boolean; error?: string; notice?: string }>()
 const form = defineModel<AcceptanceForm>('form', { required: true })
 const emit = defineEmits<{ open: [form: 'accept' | 'revoke' | null]; change: [operation: 'accept' | 'revoke']; retry: []; reduction: [] }>()
 const { t } = useI18n()
@@ -35,7 +35,7 @@ const formActions = computed<ActionItem[]>(() => [
  { key: 'cancel-acceptance', label: t('common.cancel'), icon: 'x', variant: 'neutral', tier: 'secondary', disabled: props.locked, run: () => emit('open', null) },
 ])
 const retry = computed<ActionItem[]>(() => [{ key: 'retry-acceptance', label: t('nonprofitDppo.savingsRetry'), icon: 'cycle', variant: 'neutral', tier: 'secondary', disabled: props.locked, run: () => emit('retry') }])
-const reductionAction = computed<ActionItem[]>(() => [{ key: 'to-reduction', label: t(props.reduction > 0 ? 'nonprofitDppo.changeReduction' : 'nonprofitDppo.toReduction'), icon: 'edit', variant: 'neutral', tier: 'secondary', disabled: props.locked, run: () => emit('reduction') }])
+const reductionAction = computed<ActionItem[]>(() => [{ key: 'to-reduction', label: t(props.reduction ? 'nonprofitDppo.changeReduction' : 'nonprofitDppo.toReduction'), icon: 'edit', variant: 'neutral', tier: 'secondary', disabled: props.locked, run: () => emit('reduction') }])
 </script>
 <template>
  <StepPanel data-step="acceptance" :title="t('nonprofitTaxProgress.steps.acceptance')" :description="t('nonprofitDppo.acceptance.help')" :error="error" :notice="notice">
@@ -45,7 +45,7 @@ const reductionAction = computed<ActionItem[]>(() => [{ key: 'to-reduction', lab
    <p v-if="acceptance.head" class="break-words text-sm">{{ t('nonprofitDppo.acceptance.last', { date: formatDate(acceptance.head.created_at) }) }} · {{ acceptance.head.verification_reference || acceptance.head.reason }}</p>
    <p v-if="acceptBlock && !(acceptBlock === 'notReady' && acceptance.can_change)" class="text-sm text-neutral-500" data-test="acceptance-block">{{ t(`nonprofitDppo.acceptance.${acceptBlock}`) }}</p>
    <p v-if="uselessReason" class="text-sm text-neutral-500" data-test="acceptance-useless">{{ uselessReason }}</p>
-   <div v-if="nextStep === 'accept' || nextStep === 'acceptForm'" class="flex flex-wrap items-center gap-3 text-sm text-neutral-500" data-test="reduction-before-acceptance"><span>{{ reduction > 0 ? t('nonprofitDppo.reductionState.inAcceptance', { amount: formatMoneyWhole(reduction) }) : t('nonprofitDppo.reductionState.beforeAcceptance') }}</span><ActionBar align-start :actions="reductionAction" /></div>
+   <div v-if="reduction !== null && (nextStep === 'accept' || nextStep === 'acceptForm')" class="flex flex-wrap items-center gap-3 text-sm text-neutral-500" data-test="reduction-before-acceptance"><span>{{ reduction > 0 ? t('nonprofitDppo.reductionState.inAcceptance', { amount: formatMoneyWhole(reduction) }) : t('nonprofitDppo.reductionState.beforeAcceptance') }}</span><ActionBar align-start :actions="reductionAction" /></div>
    <ActionBar align-start v-if="!open" :actions="acceptanceActions" />
    <div v-else class="space-y-3" data-test="acceptance-form">
     <fieldset :disabled="locked" class="min-w-0 space-y-3">

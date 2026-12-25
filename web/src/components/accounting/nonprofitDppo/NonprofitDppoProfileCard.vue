@@ -8,7 +8,7 @@ import type { LegalKind, LegalOverview, LegalProfile } from '@/api/nonprofitDppo
 import NonprofitDppoReview from './NonprofitDppoReview.vue'
 import { periodLocked } from './nonprofitDppoPeriod'
 import { dependsOnContributions, legalBasisOptions, type ProfileForm } from './nonprofitDppoForms'
-const props = defineProps<{ legal: LegalOverview; canManage: boolean; editing: boolean; /** Kontrola profilu je hlavní akce obrazovky. */ primary: boolean; /** Oprava potvrzeného profilu je hlavní akce obrazovky. */ editPrimary: boolean; incomplete: boolean; confirmPrimary: boolean; locked: boolean; busy: boolean; uncertain: boolean; review: { profile: Pick<LegalProfile, 'kind' | 'entity_type' | 'main_activity_nonbusiness' | 'legal_basis' | 'evidence'>; reason: string } | null; error?: string; notice?: string }>()
+const props = defineProps<{ legal: LegalOverview; canManage: boolean; editing: boolean; /** Kontrola profilu je hlavní akce obrazovky. */ primary: boolean; /** Oprava potvrzeného profilu je hlavní akce obrazovky. */ editPrimary: boolean; incomplete: 'fields' | 'activity' | null; confirmPrimary: boolean; locked: boolean; busy: boolean; uncertain: boolean; review: { profile: Pick<LegalProfile, 'kind' | 'entity_type' | 'main_activity_nonbusiness' | 'legal_basis' | 'evidence'>; reason: string } | null; error?: string; notice?: string }>()
 const form = defineModel<ProfileForm>('form', { required: true }), acknowledged = defineModel<boolean>('acknowledged', { required: true })
 const emit = defineEmits<{ edit: []; cancel: []; review: []; confirm: [] }>()
 const { t } = useI18n()
@@ -52,7 +52,7 @@ function chooseBasis(value: string) {
 const recap = computed(() => props.review ? [
  { key: 'entity', label: t('nonprofitDppo.entity'), value: t(`nonprofitDppo.entities.${props.review.profile.entity_type}`) },
  { key: 'kind', label: t('nonprofitDppo.kind'), value: t(`nonprofitDppo.kinds.${props.review.profile.kind}`) },
- { key: 'mainActivity', label: t('nonprofitDppo.mainActivity'), value: t(props.review.profile.main_activity_nonbusiness ? 'nonprofitDppo.mainActivityNonbusiness' : 'nonprofitDppo.mainActivityBusiness') },
+ { key: 'mainActivity', label: t('nonprofitDppo.mainActivity'), value: t('nonprofitDppo.mainActivityNonbusiness') },
  { key: 'legalBasis', label: t('nonprofitDppo.legalBasis'), value: props.review.profile.legal_basis },
  { key: 'evidence', label: t('nonprofitDppo.evidence'), value: props.review.profile.evidence },
  { key: 'reason', label: t('nonprofitDppo.reason'), value: props.review.reason },
@@ -80,7 +80,7 @@ const recap = computed(() => props.review ? [
     <label :class="formLabel">{{ t('nonprofitDppo.evidence') }}<textarea v-model="form.evidence" data-field="profile-evidence" :class="textarea" /></label>
     <label :class="[formLabel, 'md:col-span-2']">{{ t('nonprofitDppo.reason') }}<textarea v-model="form.reason" data-field="profile-reason" :class="textarea" /></label>
    </fieldset>
-   <p v-if="incomplete" role="status" class="text-sm text-warning-700" data-test="profile-incomplete">{{ t('nonprofitDppo.profileIncomplete') }}</p>
+   <p v-if="incomplete" role="status" class="text-sm text-warning-700" data-test="profile-incomplete">{{ t(incomplete === 'activity' ? 'nonprofitDppo.profileActivity' : 'nonprofitDppo.profileIncomplete') }}</p>
   </template>
   <ActionBar align-start :actions="actions" />
   <NonprofitDppoReview v-if="review" :rows="recap" v-model:acknowledged="acknowledged" :busy="busy" :locked="locked" :uncertain="uncertain" :primary="confirmPrimary" :can-confirm="canManage" @confirm="emit('confirm')" />

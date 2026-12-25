@@ -20,6 +20,7 @@ final class ErrorCatalog
     private const MAP = [
         'Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování. Přidejte vratku do fondu s původním řádkem.' => 'A funding or cost refund must be linked to its original line. Add the refund to the pool containing the original line.',
         'Náhled neodpovídá aktuálním podkladům financování. Vytvořte nový náhled a výsledek znovu zkontrolujte.' => 'The preview does not match the current funding records. Prepare a new preview and review the result again.',
+        'Akceptace výpočtu vyžaduje výslovné potvrzení a popis, jak jste výpočet ověřili.' => 'Accepting the calculation requires an explicit confirmation and a description of how you verified it.',
         'Přiznání se neuložilo, zkontrolujte ruční položky' => 'The tax return was not saved, check the manual items',
         'Částku položky zadejte jako číslo bez mezer, desetinná místa oddělte tečkou.' => 'Enter the item amount as a number without spaces, with a dot as the decimal separator.',
         'Částka položky je příliš vysoká, nejvyšší možná je 1 000 000 000 000 Kč.' => 'The item amount is too high, the maximum is CZK 1,000,000,000,000.',

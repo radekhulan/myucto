@@ -15,7 +15,7 @@ vi.mock('../NonprofitDppoWorkspace.vue', () => ({ default: defineComponent({ nam
 
 function status(period: number, extra: Partial<NonprofitDppoStatus> = {}): NonprofitDppoStatus {
   return { supplier: 22, period: { id: period, status: 'open', fiscal_year: 2025 } as never, locked: false, loading: false, profile: { id: 1 } as never, profileError: false,
-    readiness: { checked: false, calculationReady: false, steps: [] }, acceptance: { accepted: false, stale: false, can_change: true } as never, acceptanceError: false, acceptanceHelps: true,
+    readiness: { reload: false, checked: false, calculationReady: false, steps: [] }, acceptance: { accepted: false, stale: false, can_change: true } as never, acceptanceError: false, acceptanceHelps: true,
     filingReady: false, assessment: mocks.assessment as never, outdated: false, finalized: false, reduction: 0, savings: false, savingsUsed: null, unsaved: [], formPeriodUnsupported: false, returnBlock: null, ...extra }
 }
 const head = (value: 'confirmed' | 'withdrawn' | null) => ({ assessment_id: value && 4, revision_no: value ? 2 : 0, status: value }) as NonprofitDppoStatus['assessment']
@@ -29,7 +29,7 @@ beforeEach(() => { vi.resetAllMocks(); mocks.query = {}; mocks.assessment = null
 
 it('tells a prepared return from a finished one', async () => {
   mocks.assessment = head('confirmed')
-  const prepared = { filingReady: true, acceptance: { accepted: true, stale: false, can_change: true } as never, readiness: { checked: true, calculationReady: true, steps: [] } }
+  const prepared = { filingReady: true, acceptance: { accepted: true, stale: false, can_change: true } as never, readiness: { reload: false, checked: true, calculationReady: true, steps: [] } }
   const { send, state } = await render(status(7, prepared))
   expect([state('assessment'), state('return')]).toEqual(['done', 'ready'])
   await send(status(7, { ...prepared, finalized: true }))
@@ -112,7 +112,7 @@ it('hides the box while a period loads and leaves the steps unverified while the
 
 it('returns to the assessment when the readiness check finds changed sources, never by the year of the form', async () => {
   mocks.assessment = head('confirmed')
-  const checked = (extra: Partial<NonprofitDppoStatus>) => status(7, { readiness: { checked: true, calculationReady: false,
+  const checked = (extra: Partial<NonprofitDppoStatus>) => status(7, { readiness: { reload: false, checked: true, calculationReady: false,
     steps: [{ step: 'sources', status: 'failed', code: 'x', message: 'Podklady se změnily.' } as never] }, ...extra })
   const { w, send, state } = await render(checked({}))
   expect(state('assessment')).toBe('todo')
@@ -139,7 +139,7 @@ it('does not send a profile refused by the server back to the assessment', async
   // Nově potvrzený profil má jinou revizi, starý odkaz ho už nezpochybní.
   await send(status(7, { profile: { id: 2 } as never }))
   expect([state('profile'), state('assessment')]).toEqual(['done', 'todo'])
-  await send(status(7, { profile: { id: 2 } as never, readiness: { checked: true, calculationReady: false, steps: [{ step: 'legal_profile', status: 'failed', code: 'x', message: 'Profil neplatí.' } as never] } }))
+  await send(status(7, { profile: { id: 2 } as never, readiness: { reload: false, checked: true, calculationReady: false, steps: [{ step: 'legal_profile', status: 'failed', code: 'x', message: 'Profil neplatí.' } as never] } }))
   expect(w.get('[data-step="profile"]').text()).toContain('nonprofitTaxProgress.notes.problem')
 })
 
@@ -147,7 +147,7 @@ it('looks at the profile step of the readiness, whatever else has failed', async
   mocks.assessment = head(null)
   mocks.query = { rejected_profile: '1' }
   const step = (key: string, value: string) => ({ step: key, status: value, code: 'x', message: key + ' ' + value } as never)
-  const checked = (...steps: never[]) => status(7, { readiness: { checked: true, calculationReady: false, steps } })
+  const checked = (...steps: never[]) => status(7, { readiness: { reload: false, checked: true, calculationReady: false, steps } })
   const { w, send, state } = await render(checked(step('sources', 'failed'), step('legal_profile', 'failed')))
   expect(w.get('[data-step="profile"]').text()).toContain('nonprofitTaxProgress.notes.profile.unavailable')
   expect([state('profile'), state('assessment')]).toEqual(['todo', 'waiting'])
@@ -163,7 +163,7 @@ it('looks at the profile step of the readiness, whatever else has failed', async
 it('knows that finalizing the return is a right of its own', async () => {
   mocks.assessment = head('confirmed')
   mocks.can.mockImplementation((permission: string) => permission !== 'reports.finalize')
-  const { w, state } = await render(status(7, { filingReady: true, acceptance: { accepted: true, stale: false, can_change: true } as never, readiness: { checked: true, calculationReady: true, steps: [] } }))
+  const { w, state } = await render(status(7, { filingReady: true, acceptance: { accepted: true, stale: false, can_change: true } as never, readiness: { reload: false, checked: true, calculationReady: true, steps: [] } }))
   expect(state('return')).toBe('ready')
   expect(w.find('[data-step="return"] [data-action]').exists()).toBe(false)
   expect(w.get('[data-step="return"]').text()).toContain('nonprofitTaxProgress.who.finalize')
@@ -186,7 +186,7 @@ it('waits with the steps while the page is locked', async () => {
 
 it('returns incomplete sources to the assessment and return data to the readiness', async () => {
   mocks.assessment = head('confirmed')
-  const failed = (step: string, code: string) => status(7, { readiness: { checked: true, calculationReady: false, steps: [{ step, status: 'failed', code, message: 'Synthetic ' + step } as never] } })
+  const failed = (step: string, code: string) => status(7, { readiness: { reload: false, checked: true, calculationReady: false, steps: [{ step, status: 'failed', code, message: 'Synthetic ' + step } as never] } })
   const { w, send, state } = await render(failed('sources', 'nonprofit_dppo_sources_incomplete'))
   expect(state('assessment')).toBe('todo')
   expect(w.get('[data-step="assessment"]').text()).toContain('nonprofitTaxProgress.notes.problem')

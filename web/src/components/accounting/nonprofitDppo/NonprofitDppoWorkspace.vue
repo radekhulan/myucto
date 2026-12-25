@@ -40,7 +40,7 @@ const periodsLoaded = ref(false), periodsFailed = ref(false), profileFailed = re
 const nativeFailure = ref<{ kind: 'network' | 'rejected'; message: string } | null>(null)
 const profileForm = reactive(profileFormOf(null)), acceptanceForm = reactive(emptyAcceptanceForm()), savingsForm = reactive(emptySavingsForm())
 /** Formulář, který uživatel sám otevřel; nepotvrzený profil je otevřený vždy. */
-const openedForm = ref<'profile' | 'accept' | 'revoke' | null>(null), profileIncomplete = ref(false), savingIncomplete = ref<'use' | 'reverse' | null>(null)
+const openedForm = ref<'profile' | 'accept' | 'revoke' | null>(null), profileIncomplete = ref<'fields' | 'activity' | null>(null), savingIncomplete = ref<'use' | 'reverse' | null>(null)
 /** Krok, jehož akce skončila chybou; bez kroku (i když mezitím zmizel) je chyba pod hlavičkou stránky. */
 const errorCard = ref<NonprofitDppoStepKey | null>(null)
 const reductionState = ref({ locked: false, uncertain: false, dirty: false })
@@ -48,7 +48,10 @@ const findingCount = ref<number | null>(null), findingTotal = ref(0), recheckAft
 /** Krok, který si uživatel otevřel; null = panel ukazuje krok na řadě a po dokončení přejde na další, jako průvodce uzávěrkou. */
 const selected = ref<NonprofitDppoStepKey | null>(props.step)
 watch(selected, value => { if (value !== props.step) emit('step', value) })
-watch(() => props.step, value => { if (value !== selected.value) { selected.value = value; notice.value = '' } })
+/** Krok z odkazu, který přišel během zápisu nebo s nejistým výsledkem: opakování musí zůstat na očích, otevře se až potom. */
+let pendingStep: NonprofitDppoStepKey | null | undefined
+function followStep(value: NonprofitDppoStepKey | null) { pendingStep = undefined; if (value !== selected.value) { selected.value = value; notice.value = '' } }
+watch(() => props.step, value => { if (locked.value) pendingStep = value; else followStep(value) })
 const plan = ref<SavingPlan | null>(null), root = ref<HTMLElement | null>(null)
 type Pending = { kind: 'profile'; supplier: number; period: number; body: LegalConfirm } | { kind: 'use'; supplier: number; source: number; body: SavingConfirm } | { kind: 'reverse'; supplier: number; source: number; event: number; body: SavingReverseConfirm }
 const pending = ref<Pending | null>(null)
@@ -62,6 +65,7 @@ let alive = true, generation = 0, savingsTicket = 0, revision = 0
 let preloaded: LegalOverview | null = null
 const selectedPeriod = computed(() => periods.value.find(p => p.id === period.value))
 const locked = computed(() => busy.value || uncertain.value || reductionState.value.locked)
+watch(locked, value => { if (!value && pendingStep !== undefined) followStep(pendingStep) }, { flush: 'sync' })
 
 // Rozepsaná práce: změna období, obnova a odchod ze stránky se na ni zeptají.
 const profileDirty = computed(() => Boolean(legal.value) && differs(profileForm, profileFormOf(legal.value?.latest)))
@@ -134,7 +138,7 @@ watch(usableSources, sources => {
  if (!sources.some(s => s.source.id === savingsForm.sourceId)) { Object.assign(savingsForm, emptySavingsForm(sources.length === 1 ? sources[0]!.source.id : 0)); return }
  // Rozepsané použití zůstává, jen z něj zmizí volba, kterou nové podklady už nenabízejí. Formulář nedostupné úspory není vidět, nesmí tedy zůstat rozepsaný.
  if (!reversible.value.some(e => e.id === savingsForm.eventId)) savingsForm.eventId = 0
- if (source.value?.void || !source.value?.eligibility.ready) { const { sourceId, eventId, reverseReason } = savingsForm; Object.assign(savingsForm, emptySavingsForm(sourceId), { eventId, reverseReason }); return }
+ if (source.value?.void || !source.value?.eligibility.ready || Number(source.value.remaining_cents) <= 0) { const { sourceId, eventId, reverseReason } = savingsForm; Object.assign(savingsForm, emptySavingsForm(sourceId), { eventId, reverseReason }); return }
  if (!cost.value) savingsForm.costId = 0
  else if (!cost.value.allowed_purposes.includes(savingsForm.purpose)) savingsForm.purpose = ''
 })
@@ -156,7 +160,7 @@ function resetReview(form?: 'profile' | 'savings') {
  pending.value = null; plan.value = null; acknowledged.value = false
 }
 watch(error, value => { if (!value) errorCard.value = null }, { flush: 'sync' })
-watch(profileForm, () => { profileIncomplete.value = false; resetReview('profile') }, { flush: 'sync', deep: true })
+watch(profileForm, () => { profileIncomplete.value = null; resetReview('profile') }, { flush: 'sync', deep: true })
 watch(savingsForm, () => { savingIncomplete.value = null; resetReview('savings') }, { flush: 'sync', deep: true })
 // Rozepsané použití patří ke svému zdroji; u jiného nebo žádného by zůstalo skryté.
 watch(() => savingsForm.sourceId, id => { Object.assign(savingsForm, emptySavingsForm(id)) })
@@ -166,7 +170,7 @@ onBeforeUnmount(() => { alive = false; generation++; savingsTicket++ })
 function current(ticket: number, supplier: number) { return alive && ticket === generation && supplier === props.supplier }
 function clearDrafts() {
  Object.assign(profileForm, profileFormOf(legal.value?.latest)); Object.assign(acceptanceForm, emptyAcceptanceForm()); Object.assign(savingsForm, emptySavingsForm(savingsForm.sourceId))
- openedForm.value = null; notice.value = ''; recheckAfterSaving.value = false; profileIncomplete.value = false; savingIncomplete.value = null
+ openedForm.value = null; notice.value = ''; recheckAfterSaving.value = false; profileIncomplete.value = null; savingIncomplete.value = null
 }
 /** Výpočet přiznání se může nenačíst sám o sobě; profil ani připravenost tím neplatnost neztrácejí. */
 async function loadNativeIfReady(ticket: number, supplier: number) {
@@ -339,8 +343,8 @@ async function compareWithServer() {
    if (!settled()) return
    changed = head.assessment_id !== shown.assessment.assessment_id || head.revision_no !== shown.assessment.revision_no || head.status !== shown.assessment.status
   }
-  // Přiznání se dokončuje na své stránce; jindy než před dokončením ho Postup nepotřebuje.
-  if (!changed && filingReady.value && shown.native) {
+  // Přiznání se dokončuje na své stránce a snížení v něm jde změnit i před akceptací; seznam kroků i akceptace ho ukazují.
+  if (!changed && shown.native) {
    const { return: now } = await api.native(supplier, shown.native.return.year)
    if (!settled()) return
    changed = now.status !== shown.native.return.status || now.row_version !== shown.native.return.row_version
@@ -368,7 +372,12 @@ watch(() => props.supplier, () => { generation++; uncertain.value = false; sendi
 function profileReview() {
  if (!profileWritable.value || locked.value || !legal.value) return
  const f = profileForm
- if (!f.kind || !legal.value.kinds.includes(f.kind) || !legal.value.entity_types.includes(f.entity) || !f.legalBasis.trim() || !f.evidence.trim() || !f.reason.trim()) { profileIncomplete.value = true; if (errorCard.value === 'profile') error.value = ''; return }
+ // Co server nepřijme, nesmí dojít až do rekapitulace.
+ const kinds = legal.value.allowed_kinds?.[f.entity] ?? legal.value.kinds
+ profileIncomplete.value = null
+ if (!f.kind || !kinds.includes(f.kind) || !legal.value.entity_types.includes(f.entity) || !f.legalBasis.trim() || !f.evidence.trim() || !f.reason.trim()) profileIncomplete.value = 'fields'
+ else if (!f.nonbusiness) profileIncomplete.value = 'activity'
+ if (profileIncomplete.value) { if (errorCard.value === 'profile') error.value = ''; return }
  plan.value = null; acknowledged.value = false
  pending.value = { kind: 'profile', supplier: props.supplier, period: period.value, body: { expected_revision: legal.value.latest?.revision_no || 0, profile: { kind: f.kind, entity_type: f.entity, main_activity_nonbusiness: f.nonbusiness, legal_basis: f.legalBasis.trim(), evidence: f.evidence.trim() }, reason: f.reason.trim(), idempotency_key: crypto.randomUUID() } }
 }
@@ -490,14 +499,15 @@ const acceptanceHelps = computed(() => Boolean(legal.value) && nonprofitDppoAcce
 const canSubmitAcceptance = computed(() => Boolean(legal.value && calculationReady(legal.value.capabilities) && !nativeReason.value))
 /** Období ani profil ještě nedorazily; do té doby stránka karty nemá. */
 const loading = computed(() => !legal.value && !periodsFailed.value && !profileFailed.value && (busy.value || !periodsLoaded.value))
-/** Formulář rozepsaný ve skrytém kroku nebere hlavní tlačítko kroku, který je na obrazovce. */
+/** Formulář ani rekapitulace ve skrytém kroku neberou hlavní tlačítko kroku, který je na obrazovce. */
+const reviewShown = computed(() => Boolean(pending.value) && (!shownStep.value || shownStep.value === (pending.value!.kind === 'profile' ? 'profile' : 'savings')))
 const formShown = computed(() => !shownStep.value || shownStep.value === (activeForm.value === 'profile' ? 'profile' : 'acceptance'))
 const nextStep = computed(() => {
  const caps = legal.value?.capabilities, finalize = caps?.operations?.finalize
  return nonprofitDppoNextStep({
   loading: loading.value,
   uncertain: uncertain.value || reductionState.value.uncertain, loadFailed: periodsFailed.value || profileFailed.value, outdated: outdated.value, hasPeriods: periods.value.length > 0, periodSelected: Boolean(legal.value),
-  reviewOpen: Boolean(pending.value), form: !formShown.value || (activeForm.value === 'accept' && !canSubmitAcceptance.value) ? null : activeForm.value, supported: supported.value, hasProfile: Boolean(legal.value?.latest), periodLocked: Boolean(legal.value && periodLocked(legal.value.period)),
+  reviewOpen: reviewShown.value, form: !formShown.value || (activeForm.value === 'accept' && !canSubmitAcceptance.value) ? null : activeForm.value, supported: supported.value, hasProfile: Boolean(legal.value?.latest), periodLocked: Boolean(legal.value && periodLocked(legal.value.period)),
   stepTodo: props.stepTodo,
   readinessChecked: caps?.readiness_checked === true || Boolean(caps && calculationReady(caps)), calculationReady: Boolean(caps && calculationReady(caps)),
   failedStep: firstFailedStep(caps?.readiness_steps), native: nativeResult.value,
@@ -529,7 +539,7 @@ const reductionBlock = computed(() => {
  if (!supported.value) return caps.operations?.compute?.message ?? ''
  if (legal.value && !legal.value.latest && !calculationReady(caps)) return periodLocked(legal.value.period) ? t('nonprofitDppo.reductionState.profileClosed') : t(props.canManage ? 'nonprofitDppo.reductionState.profile' : 'nonprofitDppo.profileNoRight')
  if (calculationReady(caps)) return nativeResult.value === 'forbidden' ? t('nonprofitDppo.reductionState.noRight') : nativeReason.value
- const failed = caps.readiness_checked ? caps.readiness_steps?.find(step => step.status === 'failed') : null
+ const failed = caps.readiness_checked ? firstFailedStep(caps.readiness_steps) : null
  return failed ? t('nonprofitDppo.reductionState.fixFirst', { step: t(`nonprofitDppo.readiness.steps.${failed.step}`) }) : t('nonprofitDppo.reductionState.check')
 })
 /** Server posílá ustanovení jako kód; neznámý zůstane, jak přišel. */
@@ -584,7 +594,12 @@ async function advance(done: keyof typeof DONE_STEP) {
  await assessmentLoad; await nextTick(); await nextTick()
  if (alive && period.value === shown && !selected.value) scrollToCard(shownStep.value ?? DONE_STEP[done], false, document.hasFocus())
 }
-function reductionSaved(state: NonprofitDppoState) { native.value = state; void advance('reduction') }
+/** Bez uložení (přiznání mezitím změnil někdo jiný) zůstane krok otevřený i s hláškou editoru. */
+function reductionUpdated(state: NonprofitDppoState, saved: boolean) {
+ native.value = state
+ if (saved) void advance('reduction')
+ else selected.value = 'reduction'
+}
 /** Chybu akce ukáže v kartě, ze které vzešla, a přesune na ni stránku i fokus: hláška mimo obrazovku vypadá, jako by se nic nestalo. */
 function showError(card: NonprofitDppoStepKey | null) {
  if (!error.value) return
@@ -620,7 +635,7 @@ const status = computed<NonprofitDppoStatus>(() => {
   supplier: props.supplier, period: selectedPeriod.value ?? null, locked: locked.value,
   loading: assessmentLoading.value || (!own && !periodsFailed.value && !profileFailed.value && (busy.value || !periodsLoaded.value || period.value !== 0)),
   profile: own?.latest ?? null, profileError: !own && (periodsFailed.value || profileFailed.value),
-  readiness: { checked, calculationReady: checked && caps?.calculation_ready === true, steps: checked ? caps?.readiness_steps ?? [] : [] },
+  readiness: { checked, reload: checked && ['network', 'mismatch'].includes(nativeResult.value), calculationReady: checked && caps?.calculation_ready === true, steps: checked ? caps?.readiness_steps ?? [] : [] },
   acceptance: own ? acceptance.value : null, acceptanceError: acceptanceFailed.value, acceptanceHelps: Boolean(own) && acceptanceHelps.value && !preliminary.value, outdated: outdated.value, assessment: own ? assessment.value : null, filingReady: Boolean(own) && filingReady.value, finalized: Boolean(own) && native.value?.return.status === 'final', reduction: savedReduction.value, savings: savingsShown.value, savingsUsed: savingsUsed.value, unsaved: unsaved.value,
   formPeriodUnsupported: Boolean(own) && formPeriodUnsupported.value,
   returnBlock: caps ? nonprofitDppoReturnBlock(caps) : null,
@@ -664,12 +679,12 @@ watch(status, value => emit('status', value), { immediate: true })
     <p v-else-if="native && !canEditReturn" class="text-sm text-neutral-500" data-test="reduction-no-right">{{ t('nonprofitDppo.reductionState.noWrite') }}</p>
     <dl v-if="native?.computed.nonprofit" class="grid gap-3 sm:grid-cols-2"><div><dt>{{ t('nonprofitDppo.filingObligation') }}</dt><dd>{{ t(native.computed.nonprofit.filing_obligation.required ? 'nonprofitDppo.required' : 'nonprofitDppo.notRequired') }} · {{ filingBasis(native.computed.nonprofit.filing_obligation.legal_basis) }}</dd></div><div><dt>{{ t(preliminary ? 'nonprofitDppo.taxSavingPreliminary' : 'nonprofitDppo.taxSaving') }}</dt><dd>{{ kc(native.computed.nonprofit.saving.saving_kc) }}</dd></div></dl>
     <InvalidReturnInputs v-if="native" :items="native.invalid_inputs ?? []" :can-edit="Boolean(canEditReturn && native.return.status === 'draft')" :busy="locked" @remove="removeInvalidInput" />
-    <NonprofitDppoReductionEditor v-if="native?.computed.nonprofit" :supplier="supplier" :state="native" :next-period-missing="nextPeriodMissing" :can-edit="Boolean(nativeProofMatches && canEditReturn && legal.capabilities.can_edit_reduction) && !busy && !uncertain" @updated="reductionSaved" @state="reductionState = $event" />
+    <NonprofitDppoReductionEditor v-if="native?.computed.nonprofit" :supplier="supplier" :state="native" :next-period-missing="nextPeriodMissing" :can-edit="Boolean(nativeProofMatches && canEditReturn && legal.capabilities.can_edit_reduction) && !busy && !uncertain" @updated="reductionUpdated" @state="reductionState = $event" />
    </StepPanel>
   </template>
   <NonprofitDppoSavingsCard v-if="savingsShown && currentStep !== 'loading'" v-show="visible('savings')" v-model:form="savingsForm" v-model:acknowledged="acknowledged" :sources="usableSources" :elsewhere="otherSources" :periods="periods" :source="source" :cost="cost" :reversible="reversible" :plan="plan" :review-open="Boolean(pending && pending.kind !== 'profile')" :writable="savingsWritable" :can-manage="canManage" :confirm-primary="nextStep === 'confirmForm'" :stale="savingsLoading || savingsFailed" :locked="locked" :busy="busy" :uncertain="uncertain" :failed="savingsFailed" :incomplete="savingIncomplete" :error="cardError('savings')" :notice="noticeFor('savings')" @review="reviewSaving" @confirm="confirm" @period="switchPeriod" @retry="loadSavings" />
   <template v-if="legal && currentStep !== 'loading'">
-   <NonprofitDppoAcceptanceCard v-show="visible('acceptance')" :reduction="savedReduction ?? 0" v-model:form="acceptanceForm" :legal="legal" :acceptance="acceptance" :acceptance-failed="acceptanceFailed" :native-reason="nativeReason" :acceptance-helps="acceptanceHelps" :form-period-unsupported="formPeriodUnsupported" :open="activeForm === 'profile' ? null : activeForm" :next-step="nextStep" :locked="locked" :error="cardError('acceptance')" :notice="noticeFor('acceptance')" @open="openForm" @change="changeAcceptance" @retry="retryAcceptance" @reduction="focusCard('reduction')" />
+   <NonprofitDppoAcceptanceCard v-show="visible('acceptance')" :reduction="savedReduction" v-model:form="acceptanceForm" :legal="legal" :acceptance="acceptance" :acceptance-failed="acceptanceFailed" :native-reason="nativeReason" :acceptance-helps="acceptanceHelps" :form-period-unsupported="formPeriodUnsupported" :open="activeForm === 'profile' ? null : activeForm" :next-step="nextStep" :locked="locked" :error="cardError('acceptance')" :notice="noticeFor('acceptance')" @open="openForm" @change="changeAcceptance" @retry="retryAcceptance" @reduction="focusCard('reduction')" />
    <NonprofitDppoReturnCard v-show="visible('return')" :legal="legal" :native="native" :native-result="nativeResult" :native-reason="nativeReason" :filing-ready="filingReady" :form-period-unsupported="formPeriodUnsupported" :can-read-reports="canReadReports" :next-step="nextStep" :notice="noticeFor('return')" />
   </template>
   </StepListLayout>

@@ -49971,6 +49971,7 @@
     "openCalculation": "Zobrazit výpočet daně",
     "profileClosed": "Období je uzavřené, právní profil už nejde změnit.",
     "profileNoRight": "Profil zatím není potvrzený. Potvrdí ho uživatel s právem uzavírat období.",
+    "profileActivity": "Rámec 504 vyžaduje, aby hlavní činnost nebyla podnikáním. Potvrďte to, nebo zkontrolujte účetní rámec organizace.",
     "profileIncomplete": "Vyplňte právní formu, daňové postavení, právní základ, podklady a důvod.",
     "savingIncomplete": "Vyberte náklad a účel, zadejte částku větší než nula (bez mezer, nejvýš dvě desetinná místa) a doplňte podklady.",
     "savingIncompleteActivity": "Vyberte náklad a účel, zadejte částku větší než nula (bez mezer, nejvýš dvě desetinná místa), doplňte podklady, potvrďte nepodnikatelskou činnost a zdůvodněte ji.",
@@ -50037,7 +50038,6 @@
     "changeReduction": "Změnit snížení",
     "mainActivity": "Hlavní činnost",
     "mainActivityNonbusiness": "není podnikáním",
-    "mainActivityBusiness": "je podnikáním",
     "legalBasisOther": "Jiné ustanovení",
     "legalBasisOwn": "Jiné ustanovení, vlastní text",
     "legalBasisContributions": "Zařazení závisí na tom, zda jsou členské příspěvky osvobozené od daně (§ 17a odst. 2 písm. c) ZDP). Ověřte to před výběrem.",
@@ -50591,6 +50591,7 @@
         "used": "použito {used}",
         "partly": "použito {used}, zbývá {remaining}"
       },
+      "readinessReload": "výpočet se nenačetl, ověřte znovu",
       "readinessFailed": "ověření našlo nedostatky",
       "unsaved": "neuložené změny"
     },

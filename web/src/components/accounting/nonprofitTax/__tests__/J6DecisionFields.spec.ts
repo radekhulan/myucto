@@ -27,6 +27,8 @@ describe('J6DecisionFields', () => {
     expect((input.element as HTMLInputElement).value).toBe('Synthetic own basis')
     const offered = wrapper.get(`[id="${input.attributes('list')}"]`).findAll('option').map(option => option.attributes('value')!)
     expect(offered).toContain('§ 25 odst. 1 písm. i) ZDP')
+    // Výnos daně nebo poplatku plyne jen obci a kraji, ty rámec 504 nemají.
+    expect(offered).not.toContain('§ 18a odst. 1 písm. d) ZDP')
     expect(offered.every(value => /^§ \d+[a-z]? .*ZDP$/.test(value))).toBe(true)
   })
 })
