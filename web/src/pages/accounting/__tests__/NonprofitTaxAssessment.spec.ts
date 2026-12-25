@@ -406,6 +406,26 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     wrapper.unmount()
   })
 
+  it('keeps the filled confirmation but locks it when the profile changes elsewhere', async () => {
+    mocks.history.mockResolvedValueOnce({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed', legal_status: { kind: null, unprovable: false, conflict: false, manual: false } }, rows: [pagedRevision], after: null })
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await wrapper.get('[data-action="preview"]').trigger('click')
+    await flushPromises()
+    expect(mocks.preview).toHaveBeenCalledWith(22, 7, 11, 1)
+    expect(mocks.previewPage).toHaveBeenCalledWith(22, 7, 11, 'f'.repeat(64), 'result', 0)
+    await wrapper.get('[data-test="confirm-reason"]').setValue('Reviewed evidence')
+    await wrapper.get('[data-test="confirm-ack"]').setValue(true)
+    expect(wrapper.get('[data-test="confirm"]').attributes('disabled')).toBeUndefined()
+    mocks.readerProfile.mockResolvedValue({ period: { id: 7, status: 'open' }, latest: { id: 2 }, capabilities: { form_manifest: { form_code: 'dppdp9' } } })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(wrapper.get('[data-test="confirm"]').attributes('disabled')).toBeDefined()
+    expect((wrapper.get('[data-test="confirm-reason"]').element as HTMLTextAreaElement).value).toBe('Reviewed evidence')
+    wrapper.unmount()
+  })
+
   it('shows the periods to withdraw when the gift election lock refuses confirmation', async () => {
     const message = 'Rozhodnutí o daru přijatém na fond převzalo potvrzené zúčtování v obdobích 2026-01-01 – 2026-12-31. '
       + 'Nejdřív posouzení těchto období odvolejte, potom potvrďte toto období a zúčtování posuďte znovu.'
@@ -717,7 +737,7 @@ describe('Nonprofit tax assessment progress box', () => {
     expect(step(drafting, 'profile').attributes('data-status')).toBe('unknown')
     expect(drafting.get('[data-test="nonprofit-tax-progress"]').html()).not.toContain('rejected_profile')
     expect(mocks.periodSummary).not.toHaveBeenCalled()
-    expect(step(drafting, 'profile').text()).toContain('nonprofitTaxProgress.notes.profile.outdated')
+    expect(drafting.text()).toContain('nonprofitTaxJ6.stale')
     drafting.unmount()
   })
 
@@ -735,10 +755,12 @@ describe('Nonprofit tax assessment progress box', () => {
     const wrapper = render()
     await flushPromises()
     expect(step(wrapper, 'assessment').attributes('data-status')).toBe('done')
-    // Nová revize profilu stejného postavení posouzení nezpochybní.
-    mocks.readerProfile.mockResolvedValue(profile(2))
-    await back()
-    expect(step(wrapper, 'assessment').attributes('data-status')).toBe('done')
+    if (!(manages && drafted)) {
+      // Nová revize profilu stejného postavení posouzení nezpochybní.
+      mocks.readerProfile.mockResolvedValue(profile(2))
+      await back()
+      expect(step(wrapper, 'assessment').attributes('data-status')).toBe('done')
+    }
     mocks.readerProfile.mockResolvedValue(profile(3))
     mocks.history.mockResolvedValue(head('broad_vpp', true))
     mocks.periodSummary.mockClear()
@@ -746,11 +768,21 @@ describe('Nonprofit tax assessment progress box', () => {
     // Rozepsaný koncept se nenačítá znovu, bez něj ano.
     expect(mocks.periodSummary).toHaveBeenCalledTimes(manages && drafted ? 0 : 1)
     expect(step(wrapper, 'assessment').attributes('data-status')).not.toBe('done')
+    if (manages && drafted) {
+      // Plocha řekne, že je potřeba obnovit. Do té doby nic nenabízí a nic není na řadě.
+      expect(wrapper.text()).toContain('nonprofitTaxJ6.stale')
+      expect(wrapper.findAll('[data-test="nonprofit-tax-progress"] [data-step]').map(item => item.attributes('data-status'))).toEqual(Array(9).fill('unknown'))
+      expect(wrapper.find('[data-test="nonprofit-tax-progress"] [data-action]').exists()).toBe(false)
+      for (const action of ['preview', 'restore', 'reset']) expect(wrapper.get(`button[data-action="${action}"]`).attributes('disabled'), action).toBeDefined()
+      await wrapper.get('button[data-action="refresh"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('nonprofitTaxJ6.stale')
+    }
     expect(step(wrapper, 'assessment').text()).toContain('nonprofitTaxProgress.notes.assessment.profileConflict')
     wrapper.unmount()
   })
 
-  it.each([true, false])('doubts the assessment when the profile changed and its match could not be read, and ignores a late answer (manages %s)', async manages => {
+  it.each([true, false])('doubts the assessment while its match with the profile could not be read, and ignores a late answer (manages %s)', async manages => {
     const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await flushPromises() }
     const head = (kind: string, conflict: boolean) => ({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed', legal_status: { kind, unprovable: false, conflict, manual: false } }, rows: [pagedRevision], after: null })
     const profile = (id: number) => ({ period: { id: 7, status: 'open' }, latest: { id }, capabilities: { form_manifest: { form_code: 'dppdp9' } } })
@@ -764,7 +796,6 @@ describe('Nonprofit tax assessment progress box', () => {
     await flushPromises()
     const status = () => step(wrapper, 'assessment').attributes('data-status')
     expect(status()).toBe('done')
-    mocks.readerProfile.mockResolvedValue(profile(2))
     mocks.history.mockRejectedValueOnce(new Error('offline'))
     await back()
     expect(status()).not.toBe('done')
@@ -797,23 +828,25 @@ describe('Nonprofit tax assessment progress box', () => {
     await flushPromises()
     const status = (key: string) => step(wrapper, key).attributes('data-status')
     expect([status('profile'), status('assessment')]).toEqual(['done', 'done'])
-    // Zapnutý modul SVJ revizi profilu nemění, doložit ji ale nejde.
-    mocks.history.mockResolvedValueOnce(head({ conflict: null, unprovable: true }))
-    await back()
-    expect([status('profile'), status('assessment')]).toEqual(['unknown', 'unknown'])
-    await back()
-    expect([status('profile'), status('assessment')]).toEqual(['done', 'done'])
     mocks.readerProfile.mockResolvedValue(profile(2))
     mocks.history.mockReturnValueOnce(new Promise(() => {}))
     await back()
     if (fails) mocks.history.mockRejectedValueOnce(new Error('offline'))
     await back()
-    expect(status('profile')).toBe('unknown')
-    if (fails) expect(status('assessment')).toBe('unknown')
-    // Ruční posouzení z nové hlavy se projeví také hned.
-    mocks.history.mockResolvedValue(head({ manual: true }))
-    await back()
-    expect(status('acceptance')).toBe('unavailable')
+    expect([status('profile'), status('assessment')]).toEqual(['unknown', 'unknown'])
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.stale')
+    wrapper.unmount()
+    // Zapnutý modul SVJ nebo převedené posouzení revizi profilu nemění, pozná je hlava historie.
+    for (const legal of [{ conflict: null, unprovable: true }, { manual: true }]) {
+      mocks.history.mockResolvedValue(head())
+      const other = render()
+      await flushPromises()
+      expect(other.text()).not.toContain('nonprofitTaxJ6.stale')
+      mocks.history.mockResolvedValue(head(legal))
+      await back()
+      expect(other.text()).toContain('nonprofitTaxJ6.stale')
+      other.unmount()
+    }
     wrapper.unmount()
   })
 
@@ -849,33 +882,34 @@ describe('Nonprofit tax assessment progress box', () => {
     }
     await back()
     await verify()
-    // Bez konceptu se při rozporu načte celý přehled, i ten rozpor ukáže.
     mocks.history.mockImplementation(async () => head(true))
     await back()
     expect(status('assessment')).not.toBe('done')
-    await verify()
-    expect(status('assessment')).toBe('done')
-    mocks.readerProfile.mockImplementation(async () => profile(2, 'open'))
-    await back()
-    expect(note()).not.toBe(verified)
-    expect(status('assessment')).not.toBe('done')
     wrapper.unmount()
 
-    // Uzavřené období s rozporem se jinde znovu otevřelo.
+    // Období se jinde otevřelo nebo uzavřelo, i když se profil napoprvé nepřečetl.
     const closed = { allowed: false, code: 'nonprofit_tax_period_locked', message: null }
-    mocks.readerProfile.mockImplementation(async () => profile(1, 'closed'))
-    mocks.currentDraft.mockResolvedValue({ ...draft, capabilities: { ...envelope.capabilities, actions: { open: closed } } })
-    const second = render()
-    await flushPromises()
-    expect(step(second, 'assessment').attributes('data-status')).toBe('unavailable')
-    mocks.readerProfile.mockImplementation(async () => profile(1, 'open'))
-    mocks.currentDraft.mockResolvedValue(draft)
-    mocks.periodSummary.mockClear()
-    await back()
-    expect(mocks.periodSummary).toHaveBeenCalledTimes(drafted ? 0 : 1)
-    expect(step(second, 'assessment').attributes('data-status')).not.toBe('unavailable')
-    if (drafted) expect(step(second, 'profile').attributes('data-status')).toBe('unknown')
-    second.unmount()
+    for (const [before, after] of [['closed', 'open'], ['open', 'closed']] as const) for (const unread of [false, true]) {
+      const envelopeOf = (status: string) => status === 'closed' ? { ...draft, actions: { open: closed }, capabilities: { ...envelope.capabilities, actions: { open: closed } } } : draft
+      mocks.readerProfile.mockImplementation(async () => profile(1, before))
+      if (unread) mocks.readerProfile.mockRejectedValueOnce(new Error('offline'))
+      mocks.currentDraft.mockResolvedValue(envelopeOf(before))
+      const other = render()
+      await flushPromises()
+      const state = () => step(other, 'assessment').attributes('data-status')
+      if (before === 'closed') expect(state()).toBe('unavailable')
+      mocks.readerProfile.mockImplementation(async () => profile(1, after))
+      mocks.currentDraft.mockResolvedValue(envelopeOf(after))
+      mocks.periodSummary.mockClear()
+      await back()
+      expect(mocks.periodSummary, before + unread).toHaveBeenCalledTimes(drafted ? 0 : 1)
+      expect(other.text().includes('nonprofitTaxJ6.stale'), before + unread).toBe(drafted)
+      // Další návrat beze změny už přehled znovu nenačítá.
+      await back()
+      expect(mocks.periodSummary, before + unread).toHaveBeenCalledTimes(drafted ? 0 : 1)
+      if (drafted) expect(state()).toBe('unknown')
+      other.unmount()
+    }
   })
 
   it('compares the profile again after a failed return and shows it to a reader at once', async () => {

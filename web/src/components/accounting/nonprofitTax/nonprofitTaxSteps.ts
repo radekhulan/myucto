@@ -26,8 +26,7 @@ export interface NonprofitTaxStep {
   who: NonprofitTaxStepRight | null
 }
 
-/** `outdated` = potvrdil se jinde a stránka o něm ještě neví. */
-export type NonprofitTaxProfileState = 'confirmed' | 'missing' | 'unavailable' | 'outdated'
+export type NonprofitTaxProfileState = 'confirmed' | 'missing' | 'unavailable'
 export type NonprofitTaxDraftIssue = 'sourceStale' | 'rulesChanged' | 'notCaptured' | 'proposals' | 'profileConflict'
 export interface NonprofitTaxDraftState {
   issue: NonprofitTaxDraftIssue | null
@@ -149,7 +148,6 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     if (problem === 'profile') return raw('profile', 'open', { note: note(s.profile === 'missing' || s.profile === 'unavailable' ? 'profile.' + s.profile : 'problem'), action: 'profile' })
     if (check?.profile.length) return raw('profile', 'open', { note: texts(check.profile), action: 'profile' })
     if (s.profile === null) return raw('profile', 'unknown', { action: 'profile', allowed: true })
-    if (s.profile === 'outdated') return raw('profile', 'unknown', { allowed: true, note: note('profile.outdated') })
     if (s.profile === 'confirmed') return raw('profile', 'done')
     return raw('profile', 'open', { note: note('profile.' + s.profile), action: 'profile' })
   }

@@ -8,6 +8,7 @@ import CollapsibleSection from '@/components/ui/CollapsibleSection.vue'
 import StepList, { type StepListItem } from '@/components/ui/StepList.vue'
 import { ICONS, btnOutlineSmWrap } from '@/components/ui/buttonStyles'
 import { useIsPhone } from '@/composables/useIsPhone'
+import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import { priorYearLabel, useNonprofitTaxFindingText, type NonprofitTaxPriorYear } from '../nonprofitTaxFindingText'
 import {
   currentStepIndex, nonprofitTaxSteps, nonprofitTaxStepPlace, verificationStep,
@@ -45,9 +46,18 @@ const banner = ref('')
 const priorYears = ref<{ id: number | null; text: string } | null>(null)
 onActivated(() => { priorYears.value = null })
 watch(() => props.state.preview || props.state.assessment?.status === 'confirmed', done => { if (done) priorYears.value = null })
+/** Příčinu nálezu mohl mezitím někdo odstranit: po návratu ho box netvrdí dál, posouzení ale do nového ověření hotové není. */
+const recheck = ref(false)
+useReturnRefresh(() => {
+  const found = verification.value
+  if (!found || !(found.assessment.length + found.profile.length + found.dimensions.length)) return
+  resetVerification()
+  recheck.value = true
+})
 let ticket = 0
 function resetVerification() {
   ticket++
+  recheck.value = false
   verification.value = null
   verifying.value = false
   verifyError.value = ''
@@ -103,7 +113,7 @@ async function verify() {
   }
 }
 
-const steps = computed(() => nonprofitTaxSteps({ ...props.state, verification: verification.value, priorYears: priorYears.value?.text }))
+const steps = computed(() => nonprofitTaxSteps({ ...props.state, ...(recheck.value && props.state.assessment ? { assessment: { ...props.state.assessment, rejected: true } } : {}), verification: verification.value, priorYears: priorYears.value?.text }))
 watch(() => verification.value?.withdrawFirst === true || (priorYears.value !== null && props.state.assessment?.status === 'withdrawn'), blocked => emit('previewBlocked', blocked))
 function noteText(note: NonprofitTaxStepNote | null): string {
   if (!note) return ''
@@ -131,7 +141,8 @@ const current = computed(() => { const open = steps.value.findIndex(step => step
 const LINKS: Partial<Record<NonprofitTaxStepAction, NonprofitDppoStepKey>> = { profile: 'profile', readiness: 'readiness', acceptance: 'acceptance', filing: 'return' }
 function dppoLink(step: NonprofitDppoStepKey): RouteLocationRaw {
   // Profil, který server odmítl použít, by druhá stránka bez ověření připravenosti ukázala jako hotový a poslala zpět.
-  const rejected = step === 'profile' && props.state.profileRevision !== null && (props.state.profile === 'unavailable' || (verification.value?.profile.length ?? 0) > 0)
+  // U zastaralé plochy už může být potvrzená jiná revize, kterou nikdo neodmítl.
+  const rejected = step === 'profile' && !props.state.outdated && props.state.profileRevision !== null && (props.state.profile === 'unavailable' || (verification.value?.profile.length ?? 0) > 0)
   return { name: 'accounting-nonprofit-dppo', query: { period: String(props.periodId), step, ...(rejected ? { rejected_profile: String(props.state.profileRevision) } : {}) } }
 }
 function actionLink(action: NonprofitTaxStepAction): RouteLocationRaw | null {

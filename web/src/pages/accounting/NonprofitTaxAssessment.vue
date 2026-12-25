@@ -4,7 +4,6 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { nonprofitDppoApi } from '@/api/nonprofitDppo'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
-import type { J6HistoryHead } from '@/api/nonprofitTaxJ6Types'
 import type { AcceptanceState, LegalOverview } from '@/api/nonprofitDppoTypes'
 import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import { useAuthStore } from '@/stores/auth'
@@ -58,8 +57,6 @@ const overviewLocked = ref(false)
 /** Profil se potvrdil nebo období otevřelo či uzavřelo jinde a přehled plochy o něm ještě neví: jeho stav i dřívější ověření aktuálnosti jsou neznámé. */
 const profileOutdated = computed(() => canManage.value && legal.value !== null && overviewProfile.value !== undefined
   && ((legal.value.latest?.id ?? null) !== overviewProfile.value || periodLocked(legal.value) !== overviewLocked.value))
-/** Hlava historie po návratu na stránku, liší-li se od načteného přehledu: revize nebo její shoda s profilem se změnily jinde. */
-const returnedHead = shallowRef<J6HistoryHead | null>(null)
 /** Poslední návrat, při kterém se hlava historie nenačetla (0 = načetla): shoda revize je do dalšího čtení neověřená. */
 const headUnread = ref(0)
 let extrasTicket = 0, returnTicket = 0
@@ -70,7 +67,6 @@ watch([periodId, supplierId], () => {
   legal.value = null
   legalFailed.value = false
   overviewProfile.value = undefined
-  returnedHead.value = null
   headUnread.value = 0
   returnTicket++
   previewBlocked.value = false
@@ -91,7 +87,6 @@ function progressChanged(state: J6WorkspaceProgress | null) {
   }
   if (loaded) {
     overviewProfile.value = undefined
-    returnedHead.value = null
     headUnread.value = 0
     returnTicket++
   }
@@ -110,7 +105,7 @@ async function loadExtras(returned = false) {
     // Bez dřívějšího čtení není revizi s čím porovnat, jistá je jen změna z nepotvrzeného profilu.
     if (overviewProfile.value === undefined) {
       overviewProfile.value = returned && progress.value?.profile === 'missing' ? null : profile.latest?.id ?? null
-      overviewLocked.value = periodLocked(profile)
+      overviewLocked.value = returned && progress.value ? progress.value.locked : periodLocked(profile)
     }
     legal.value = profile
     legalFailed.value = false
@@ -143,35 +138,33 @@ useReturnRefresh(async () => {
   if (!shown) return
   headUnread.value = head ? 0 : ticket
   const moved = head !== null && (head.assessment_id !== shown.assessment_id || JSON.stringify(head.legal_status) !== JSON.stringify(shown.legal_status))
-  // Bez vlastního konceptu není o co přijít, přehled se načte celý.
-  if ((moved && !canManage.value) || ((moved || profileOutdated.value) && progress.value?.draft === 'none')) return void (reloadKey.value += 1)
-  if (head) returnedHead.value = moved ? head : null
+  if (!moved && !profileOutdated.value) return
+  // Bez vlastního konceptu není o co přijít, přehled se načte celý. Jinak plocha řekne, že je potřeba obnovit, a nic nezahodí.
+  if (!canManage.value || progress.value?.draft === 'none') reloadKey.value += 1
+  else workspace.value?.markChanged()
 })
 const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null>(() => {
   const state = progress.value
   if (!state) return null
-  const profile = legal.value, moved = returnedHead.value
+  const profile = legal.value
   // Kdo nemá koncept, pozná uzavřené období jen z profilu. Bez něj by box nabízel, co server odmítne.
   if (!canManage.value && !profile) return null
-  const conflict = (moved ?? state.head).legal_status.conflict
   return {
     page: 'assessment',
     canManage: canManage.value,
     canClassify: auth.can('accounting', 'write'),
     canReadReports: auth.can('reports'),
     canFinalizeReturn: auth.can('reports.finalize', 'write'),
-    // Po návratu platí stav období z nového čtení, přehled ho mohl znát ještě uzavřené.
-    locked: profileOutdated.value ? periodLocked(profile!) : state.locked || (profile !== null && periodLocked(profile)),
-    profile: profileOutdated.value || moved?.legal_status.unprovable ? 'outdated' : state.profile ?? (profile && !canManage.value ? (!profile.latest ? 'missing' : state.head.legal_status.unprovable ? 'unavailable' : 'confirmed') : null),
+    outdated: state.outdated,
+    locked: state.locked || (profile !== null && periodLocked(profile)),
+    profile: state.profile ?? (profile && !canManage.value ? (!profile.latest ? 'missing' : state.head.legal_status.unprovable ? 'unavailable' : 'confirmed') : null),
     profileRevision: profile?.latest?.id ?? null,
     findings: state.findings,
-    // Vlastní koncept se posuzoval proti dřívějšímu profilu; dokud se přehled neobnoví, nic nedokládá.
-    draft: (moved || profileOutdated.value) && state.draft !== 'none' ? null : state.draft,
+    draft: state.draft,
     groups: state.groups,
     preview: state.preview,
-    assessment: state.assessment && { ...state.assessment, manual: moved ? moved.legal_status.manual : state.assessment.manual,
-      profileConflict: headUnread.value && conflict === false ? null : conflict,
-      rejected: verifyRequested.value || state.assessment.rejected || (moved !== null && moved.assessment_id !== state.head.assessment_id) },
+    assessment: state.assessment && { ...state.assessment, rejected: verifyRequested.value || state.assessment.rejected,
+      profileConflict: headUnread.value && state.assessment.profileConflict === false ? null : state.assessment.profileConflict },
     acceptance: acceptance.value ? { accepted: acceptance.value.accepted, stale: acceptance.value.stale, canChange: acceptance.value.can_change } : null,
     returnBlock: profile ? nonprofitDppoReturnBlock(profile.capabilities) : null,
     filing: null,
@@ -193,7 +186,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     @progress="progressChanged"
   >
     <template #progress>
-      <NonprofitTaxProgress v-if="boxState" :key="supplierId + ':' + periodId" :period-id="periodId" :state="boxState" :signature="progress?.signature + (profileOutdated ? ':profile' + legal?.latest?.id + legal?.period.status : '') + (returnedHead ? JSON.stringify(returnedHead) : '') + (headUnread ? ':head' + headUnread : '')"
+      <NonprofitTaxProgress v-if="boxState" :key="supplierId + ':' + periodId" :period-id="periodId" :state="boxState" :signature="[progress?.signature, headUnread, ...(canManage ? [] : [legal?.latest?.id, legal?.period.status])].join(':')"
         :loading="progressLoading" @go="action => workspace?.goToStep(action)" @open="place => workspace?.openStep(place)" @preview-blocked="blocked => previewBlocked = blocked" @verified="verifyDone" />
       <p v-else-if="legalFailed" role="alert" data-test="progress-unavailable" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ t('nonprofitTaxProgress.loadFailed') }}</p>
     </template>

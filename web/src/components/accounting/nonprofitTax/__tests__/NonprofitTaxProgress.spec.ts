@@ -65,6 +65,23 @@ describe('NonprofitTaxProgress', () => {
     expect(row(w, 'assessment').text()).toContain('nonprofitTaxProgress.notes.assessment.verified')
   })
 
+  it('offers a new check after a return when the last one found a problem', async () => {
+    const w = render()
+    await verify(w, { applicable: true, complete: false, findings: [{ code: 'assessment_stale' }] })
+    expect(w.find('[data-action="verify"]').exists()).toBe(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(row(w, 'assessment').attributes('data-status')).not.toBe('done')
+    expect(row(w, 'assessment').text()).not.toContain('assessment_stale')
+    await verify(w, { applicable: true, complete: true, findings: [] })
+    expect(row(w, 'assessment').attributes('data-status')).toBe('done')
+    // Výsledek bez nálezu návrat nezahodí.
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(row(w, 'assessment').text()).toContain('nonprofitTaxProgress.notes.assessment.verified')
+    w.unmount()
+  })
+
   it('shows a finding at its step and an unknown code by itself', async () => {
     const w = render()
     await verify(w, { applicable: true, complete: false, findings: [{ code: 'assessment_stale' }] })
