@@ -50949,7 +50949,7 @@
     "restore": {
       "open": "Obnovit koncept",
       "title": "Obnova konceptu",
-      "help": "Obnova zachytí aktuální podklady a postavení a převezme z konceptu rozhodnutí, činnosti a financování, která pro ně dál platí. Nic se neztratí: co převzít nejde, uvidíte jako návrh, který můžete použít, nebo zahodit. Změněné a zaniklé řádky, jejichž rozhodnutí v konceptu odpovídá platnému uloženému k období, při stejném postavení návrh nemají; rozhodnutí zůstává u období.",
+      "help": "Obnova zachytí aktuální podklady a postavení a převezme z konceptu rozhodnutí, činnosti a financování, která pro ně dál platí. Nic se neztratí: co převzít nejde, uvidíte jako návrh, který můžete použít, nebo zahodit. Změněné a zaniklé řádky, jejichž rozhodnutí jste z konceptu uložili k období nebo z období převzali a které tam stále platí, při stejném postavení návrh nemají; rozhodnutí zůstává u období.",
       "preview": "Zobrazit náhled obnovy",
       "apply": "Převzít a obnovit",
       "refresh": "Přepočítat náhled",
@@ -51440,6 +51440,8 @@
     "draftDecision": "V konceptu: {title}",
     "savedDecision": "Uloženo k období: {title} ({author}, {time})",
     "cancelledDecision": "Uložené rozhodnutí bylo zrušeno: {title} ({author}, {time})",
+    "cancelledActivity": "Dřív bylo u období zrušeno ({author}, {time}).",
+    "cancelNote": "Důvod zrušení: {note}",
     "savedFor": "Uloženo pro stav řádku: {row}",
     "unknownAuthor": "neznámý uživatel",
     "progress": {
@@ -51467,6 +51469,8 @@
         "undecided": "Nerozhodnuto: {count} řádků | Nerozhodnuto: {count} řádek | Nerozhodnuto: {count} řádky | Nerozhodnuto: {count} řádků"
       },
       "reasons": {
+        "new": "Rozhodnutí bylo u období zrušené, uložení z konceptu ho znovu zavádí.",
+        "new_with_activity": "Rozhodnutí bylo u období zrušené. Znovu se zavede jen s přepsáním doložení činnosti.",
         "overwrite": "U období je uložené jiné rozhodnutí nebo jiný stav řádku.",
         "stale": "Rozhodnutí u období mezitím někdo změnil. Nejdřív použijte uložená rozhodnutí.",
         "activity_conflict": "Řádek stojí na činnosti, jejíž doložení se k období neuloží.",

@@ -382,9 +382,17 @@ final class J6PeriodRecordsHttpTest extends TestCase
         $applied = $this->walk('apply', $draft);
         self::assertSame(['removed' => 1], $applied['counts']);
         $draft = $this->patch(['revision_no' => $applied['revision']] + $draft, 'decisions', [['source_id' => 'line:' . $line, 'payload' => $this->business()]]);
-        self::assertSame(['new' => 1], $this->walk('save', $draft)['counts']);
+        $fresh = $this->line('602', '200.00');
+        $draft = $this->restore($draft);
+        $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $fresh, 'payload' => $this->business()]]);
+        $saved = $this->walk('save', $draft);
+        self::assertSame(['new' => 2], $saved['counts']);
+        // Náhled i zápis jmenují jen řádek, jehož rozhodnutí u období někdo zrušil; nikdy neuložený řádek jen počítají.
+        self::assertSame(['line:' . $line], array_column($saved['items'], 'source_id'));
+        self::assertSame(['cancelled', 'Uživatel alena', 'Syntetický důvod'],
+            [$saved['items'][0]['saved']['state'], $saved['items'][0]['saved']['author'], $saved['items'][0]['saved']['note']]);
         [, $list] = $this->http('GET', $this->base() . '/period-records', query: ['kind' => 'decision']);
-        self::assertSame([3], array_column($list['rows'], 'version_no'));
+        self::assertSame([1, 3], $this->sorted(array_column($list['rows'], 'version_no')));
     }
 
     /** T8: ruční rozhodnutí se nepřepíše; návrat k uloženému nahradí jen řádky, které uložené rozhodnutí mají. */

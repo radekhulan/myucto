@@ -112,9 +112,7 @@ final class NonprofitTaxDraftRepository
         $ids = array_values(array_unique(array_filter(array_map(static fn (array $row): ?int => $row['detail']['period_record_id'] ?? null, $proposals))));
         $states = [];
         if ($ids !== []) {
-            $stmt = $this->db->pdo()->prepare("SELECT r.id,r.record_kind,r.record_key,CASE WHEN r.state='active' AND NOT EXISTS(SELECT 1 FROM nonprofit_tax_period_records n
-                WHERE n.supplier_id=r.supplier_id AND n.period_id=r.period_id AND n.posture_key=r.posture_key AND n.record_kind=r.record_kind
-                AND n.record_key=r.record_key AND n.version_no>r.version_no) THEN 'current' ELSE 'superseded' END AS record_state
+            $stmt = $this->db->pdo()->prepare("SELECT r.id,r.record_kind,r.record_key," . NonprofitTaxPeriodRecordRepository::ORIGIN_STATE . " AS record_state
                 FROM nonprofit_tax_period_records r WHERE r.supplier_id=? AND r.id IN (" . implode(',', array_fill(0, count($ids), '?')) . ')');
             $stmt->execute([$supplierId, ...$ids]);
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $states[(int) $row['id']] = $row;

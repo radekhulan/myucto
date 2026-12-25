@@ -35,6 +35,21 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
             self::sqlOf(new \ReflectionMethod(\MyInvoice\Repository\NonprofitTaxPeriodRecordRepository::class, 'page')), 'page');
     }
 
+    /** Pravidlo „platí nejvyšší verze klíče“ má jediné znění v úložišti záznamů; opis jinde by se při změně klíče nebo stavů rozešel. */
+    public function testValidPeriodRecordVersionHasOneDefinition(): void
+    {
+        $root = dirname(__DIR__, 2) . '/src';
+        $found = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->getExtension() !== 'php') continue;
+            $code = (string) file_get_contents($file->getPathname());
+            if (!str_contains($code, 'nonprofit_tax_period_records')) continue;
+            $count = preg_match_all('/\bversion_no\s*(?:>|<)|MAX\(\s*(?:\w+\.)?version_no/i', $code);
+            if ($count > 0) $found[$file->getBasename('.php')] = $count;
+        }
+        self::assertSame(['NonprofitTaxPeriodRecordRepository' => 1], $found);
+    }
+
     /**
      * Řádky snímku podle rozsahu klíče z dnešního deníku (bez průchodu snímkem a bez kontroly klíče) jsou správné jen nad
      * konceptem, jehož podklady odpovídají deníku. Čtou je tři místa. Nabídka přijetí před nimi ověří zastarání konceptu

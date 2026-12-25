@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\NonprofitTaxPeriodRecordRepository;
 use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
 use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitGiftElectionGuard;
@@ -43,14 +44,8 @@ final readonly class J6DraftRestorePlanner
         'new', 'activity_carried', 'activity_vanished', 'pool_carried', 'pool_review', 'link_carried', 'link_review', 'blocking'];
 
     /** Původ záznamu v rozhodnutích uložených k období: `current` platná verze, `superseded` starší nebo zrušená, null ručně. */
-    private const string PERIOD_RECORD_DECISION = "(SELECT CASE WHEN r.state='active' AND NOT EXISTS(SELECT 1 FROM nonprofit_tax_period_records v WHERE v.supplier_id=r.supplier_id
-                    AND v.period_id=r.period_id AND v.posture_key=r.posture_key AND v.record_kind=r.record_kind AND v.record_key=r.record_key
-                    AND v.version_no>r.version_no) THEN 'current' ELSE 'superseded' END
-                    FROM nonprofit_tax_period_records r WHERE r.supplier_id=d.supplier_id AND r.id=d.period_record_id) AS period_record";
-    private const string PERIOD_RECORD_ACTIVITY = "(SELECT CASE WHEN r.state='active' AND NOT EXISTS(SELECT 1 FROM nonprofit_tax_period_records v WHERE v.supplier_id=r.supplier_id
-                    AND v.period_id=r.period_id AND v.posture_key=r.posture_key AND v.record_kind=r.record_kind AND v.record_key=r.record_key
-                    AND v.version_no>r.version_no) THEN 'current' ELSE 'superseded' END
-                    FROM nonprofit_tax_period_records r WHERE r.supplier_id=a.supplier_id AND r.id=a.period_record_id) AS period_record";
+    private const string PERIOD_RECORD_DECISION = "(SELECT " . NonprofitTaxPeriodRecordRepository::ORIGIN_STATE . " FROM nonprofit_tax_period_records r WHERE r.supplier_id=d.supplier_id AND r.id=d.period_record_id) AS period_record";
+    private const string PERIOD_RECORD_ACTIVITY = "(SELECT " . NonprofitTaxPeriodRecordRepository::ORIGIN_STATE . " FROM nonprofit_tax_period_records r WHERE r.supplier_id=a.supplier_id AND r.id=a.period_record_id) AS period_record";
 
     public function __construct(
         private Connection $db,

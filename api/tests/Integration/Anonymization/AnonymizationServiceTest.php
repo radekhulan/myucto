@@ -278,7 +278,9 @@ final class AnonymizationServiceTest extends TestCase
      * Testy přepisů jednotlivých grafů běží přes anonymizeCopy() a tuhle vlastnost
      * {@see AnonymizationService::run()} ověřuje jen tenhle test.
      */
-    public function testFailureAfterCopyDropsPartialTargetAndKeepsSource(): void
+    #[\PHPUnit\Framework\Attributes\TestWith(['nonprofit_tax_drafts'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['nonprofit_tax_period_records'])]
+    public function testFailureAfterCopyDropsPartialTargetAndKeepsSource(string $table): void
     {
         $cloner = new DatabaseCloner($this->server);
         $plan = $cloner->plan($this->testDatabase);
@@ -286,7 +288,10 @@ final class AnonymizationServiceTest extends TestCase
         $this->seedSource();
         $period = (int) $this->scalar($this->source, 'SELECT COALESCE(MIN(id), 0) FROM accounting_periods');
         $this->server->exec('SET SESSION FOREIGN_KEY_CHECKS = 0');
-        $this->server->prepare("INSERT INTO nonprofit_tax_drafts (supplier_id, period_id, source_input_hash, header_json, created_by) VALUES (?, ?, ?, '{}', 1)")
+        $this->server->prepare($table === 'nonprofit_tax_drafts'
+            ? "INSERT INTO nonprofit_tax_drafts (supplier_id, period_id, source_input_hash, header_json, created_by) VALUES (?, ?, ?, '{}', 1)"
+            : "INSERT INTO nonprofit_tax_period_records (supplier_id, period_id, record_hash, posture_key, record_kind, record_key, version_no, state, payload_json)
+                VALUES (?, ?, ?, 'rules:non_vpp', 'activity', '1', 1, 'active', '{}')")
             ->execute([$this->supplierId, $period, str_repeat('a', 64)]);
         $this->server->exec('SET SESSION FOREIGN_KEY_CHECKS = 1');
         try {

@@ -27,7 +27,7 @@ final readonly class J6PeriodRecordService
     /** Platnost ověření podkladů pro zápis po dávkách; po vypršení se vytvoří nový náhled a pokračuje se. */
     public const int CHECK_TTL_SECONDS = 1800;
 
-    /** Rozřazení řádků, u nichž odpověď jmenuje řádek; ostatní jen počítá. */
+    /** Tyto řádky odpověď jen počítá, ostatní jmenuje. Nové uložení se jmenuje, když rozhodnutí u období předtím někdo zrušil. */
     private const array SILENT = ['undecided', 'same', 'new', 'new_with_activity', 'write', 'link'];
 
     public function __construct(
@@ -343,7 +343,7 @@ final readonly class J6PeriodRecordService
                 $items[$kind] = ['class' => 'refused', 'saved' => self::savedView($theirs)];
             } elseif ($theirs === null || $theirs['state'] !== 'active') {
                 $step['activities'][$kind] = [$mine, $theirs];
-                $items[$kind] = ['class' => 'new', 'saved' => null];
+                $items[$kind] = ['class' => 'new', 'saved' => self::savedView($theirs)]; // Zrušená verze: náhled řekne, kdo a proč ji zrušil.
             } else {
                 $items[$kind] = ['class' => 'overwrite', 'saved' => self::savedView($theirs),
                     'removed_cohorts' => array_values(array_diff(self::cohorts($theirs['payload']), self::cohorts($mine['payload'])))];
@@ -597,7 +597,8 @@ final readonly class J6PeriodRecordService
     private static function add(array &$step, string $class, string $id, array $row, ?array $mine = null, ?array $theirs = null, ?array $error = null, bool $same = false): void
     {
         $step['counts'][$class] = ($step['counts'][$class] ?? 0) + 1;
-        if (in_array($class, self::SILENT, true) || ($class === 'manual' && $theirs === null)) return;
+        $cancelled = $theirs !== null && $theirs['state'] === 'cancelled';
+        if ((in_array($class, self::SILENT, true) && !$cancelled) || ($class === 'manual' && $theirs === null)) return;
         $step['items'][] = ['source_id' => $id, 'class' => $class, 'row' => self::summary($row), 'title' => $mine['payload']['title'] ?? null,
             'saved' => self::savedView($theirs), 'error' => $error] + ($same ? ['same' => true] : []);
     }

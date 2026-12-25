@@ -265,12 +265,29 @@ describe('J6PeriodRecordsPanel', () => {
     expect(locked.find(at('period-records-reason')).text()).toBe('Syntetický důvod')
   })
 
+  it('saving over a cancelled record says who cancelled it and why, never saved ones stay quiet', async () => {
+    const saved = { id: 3, version_no: 2, state: 'cancelled', payload: { title: 'business', evidence: 'Syntetická faktura' }, row, author: 'Alena', created_at: '2026-12-24 10:00:00.000000', note: 'Syntetický důvod' }
+    mocks.plan.mockResolvedValue(step({ counts: { new: 2 }, items: [{ source_id: 'line:1', class: 'new', row, title: 'business', saved, error: null }],
+      activities: [{ activity_kind_id: '5', class: 'new', saved }, { activity_kind_id: '6', class: 'new', saved: null }] }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-save')).trigger('click')
+    await flushPromises()
+    const item = wrapper.find(at('period-records-item')).text()
+    expect(item).toContain('uložení z konceptu ho znovu zavádí')
+    expect(item).toContain('Uložené rozhodnutí bylo zrušeno')
+    expect(item).toContain('Důvod zrušení: Syntetický důvod')
+    const notes = wrapper.findAll(at('period-records-activity')).map(node => node.find(at('period-records-activity-cancelled')))
+    expect([notes[0]!.text(), notes[1]!.exists()]).toEqual([expect.stringContaining('Alena'), false])
+    expect(wrapper.find(at('period-records-run')).attributes('disabled')).toBeUndefined()
+  })
+
   it('every class of the server has a text in both languages', () => {
     for (const messages of [cs, en] as unknown as { nonprofitTaxPeriodRecords: Record<'save' | 'apply', { classes: Record<string, string>; reasons: Record<string, string> }> }[]) {
       for (const mode of ['save', 'apply'] as const) {
         const texts = messages.nonprofitTaxPeriodRecords[mode]
         expect(Object.keys(texts.classes).sort()).toEqual([...PERIOD_RECORD_CLASSES[mode]].sort())
-        const silent = ['undecided', 'same', 'new', 'new_with_activity', 'write', 'link']
+        // Nové uložení server jmenuje, jen když rozhodnutí u období předtím někdo zrušil.
+        const silent = ['undecided', 'same', 'write', 'link']
         expect(Object.keys(texts.reasons).sort()).toEqual(PERIOD_RECORD_CLASSES[mode].filter(name => !silent.includes(name)).sort())
       }
     }

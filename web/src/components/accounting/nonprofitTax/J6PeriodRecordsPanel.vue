@@ -6,7 +6,8 @@ import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6Draft, J6DraftEnvelope, J6TaxDecision } from '@/api/nonprofitTaxJ6Types'
 import type { PeriodRecordItem, PeriodRecordMode, PeriodRecordScope } from '@/api/nonprofitTaxPeriodRecords'
 import { BTN_DISABLED_NOTE, ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
-import { formBox, formSubBox } from '@/components/ui/formStyles'
+import { formSubBox } from '@/components/ui/formStyles'
+import StepPanel from '@/components/ui/StepPanel.vue'
 import { useToast } from '@/composables/useToast'
 import J6PeriodRecordList from './J6PeriodRecordList.vue'
 import { activityKindLabel, loadActivityKinds, titleLabel, utcDateTimeLabel } from './j6Labels'
@@ -90,6 +91,8 @@ onMounted(async () => {
   try { kinds.value = await loadActivityKinds() } catch { /* Bez číselníku zůstane číslo druhu činnosti. */ }
 })
 
+const cancelledText = (saved: { author: string | null; created_at: string; note: string | null }) => t('nonprofitTaxPeriodRecords.cancelledActivity',
+  { author: saved.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: utcDateTimeLabel(locale.value, saved.created_at) }) + (saved.note ? ' ' + t('nonprofitTaxPeriodRecords.cancelNote', { note: saved.note }) : '')
 const kindLabel = (id: string) => activityKindLabel(t, kinds.value.find(kind => String(kind.id) === id), id)
 
 async function open(mode: PeriodRecordMode, scope: PeriodRecordScope = {}, replacing = false, label = '') {
@@ -168,12 +171,10 @@ defineExpose({ open })
 </script>
 
 <template>
-  <section ref="section" data-test="period-records" tabindex="-1" :class="formBox" class="text-sm focus:outline-none">
-    <div class="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h2 class="font-semibold">{{ t('nonprofitTaxPeriodRecords.title') }}</h2>
-        <p class="mt-1 max-w-3xl text-neutral-600">{{ t('nonprofitTaxPeriodRecords.help') }}</p>
-      </div>
+  <!-- Obal nese fokus po zavření náhledu, vzhled panelu je sdílený se sousedními bloky plochy. -->
+  <div ref="section" data-test="period-records" tabindex="-1" class="focus:outline-none">
+  <StepPanel class="text-sm" :title="t('nonprofitTaxPeriodRecords.title')" :description="t('nonprofitTaxPeriodRecords.help')">
+    <template #aside>
       <div class="flex flex-wrap gap-2">
         <template v-if="props.canManage && props.draft && !props.locked">
           <button type="button" data-test="period-records-apply" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="blocked" @click="open('apply')">
@@ -187,7 +188,7 @@ defineExpose({ open })
           <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.list" /></svg>{{ t(listOpen ? 'nonprofitTaxPeriodRecords.list.hide' : 'nonprofitTaxPeriodRecords.list.show') }}
         </button>
       </div>
-    </div>
+    </template>
     <p v-if="props.canManage && props.draft && !props.locked && props.disabled && props.disabledReason" data-test="period-records-reason" :class="BTN_DISABLED_NOTE">{{ props.disabledReason }}</p>
     <p v-if="phase === 'planning' || phase === 'writing'" data-test="period-records-progress" role="status" class="text-neutral-600">{{ t('nonprofitTaxPeriodRecords.progress.' + phase, { count: done }, done) }}</p>
 
@@ -203,6 +204,7 @@ defineExpose({ open })
       <ul v-if="shown.activities.length" class="space-y-1 border-t border-neutral-200 pt-2">
         <li v-for="item in shown.activities" :key="item.activity_kind_id" data-test="period-records-activity">
           <span class="font-medium">{{ kindLabel(item.activity_kind_id) }}</span>: {{ t(`nonprofitTaxPeriodRecords.${shown.mode}.activities.${item.class}`) }}
+          <span v-if="item.saved?.state === 'cancelled'" data-test="period-records-activity-cancelled" class="text-warning-700">{{ cancelledText(item.saved) }}</span>
           <span v-if="item.removed_cohorts?.length" class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.removedCohorts', { cohorts: item.removed_cohorts.join(', ') }) }}</span>
         </li>
       </ul>
@@ -221,6 +223,7 @@ defineExpose({ open })
             <p v-if="item.title" class="text-xs">{{ t('nonprofitTaxPeriodRecords.draftDecision', { title: titleLabel(t, te, item.title) }) }}</p>
             <template v-if="item.saved">
               <p class="text-xs">{{ t(item.saved.state === 'cancelled' ? 'nonprofitTaxPeriodRecords.cancelledDecision' : 'nonprofitTaxPeriodRecords.savedDecision', { title: titleLabel(t, te, item.saved.payload.title), author: item.saved.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: utcDateTimeLabel(locale, item.saved.created_at) }) }}</p>
+              <p v-if="item.saved.state === 'cancelled' && item.saved.note" data-test="period-records-cancel-note" class="text-xs">{{ t('nonprofitTaxPeriodRecords.cancelNote', { note: item.saved.note }) }}</p>
               <p v-if="item.class === 'confirm' && item.saved.row" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.savedFor', { row: periodRowLabel(t, locale, item.saved.row, item.source_id) }) }}</p>
             </template>
             <button v-if="itemAction(shown.mode, item)" type="button" :data-test="'period-records-item-' + itemAction(shown.mode, item)!.label" class="mt-2 whitespace-nowrap" :class="btnOutline('neutral')" :disabled="blocked" @click="itemAction(shown.mode, item)!.run()">
@@ -259,5 +262,6 @@ defineExpose({ open })
     <J6PeriodRecordList v-if="listOpen" :key="props.supplierId + ':' + props.periodId + ':' + (props.draft?.id ?? 0)" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="props.draft?.id ?? null"
       :kinds="kinds" :editable="props.canManage && !props.locked && !props.busy && !running" :reload-token="listToken"
       :leave-report="props.leaveReport" @started="emit('started')" @changed="cancelled" @writing="value => { cancelling = value }" @failed="value => emit('failed', value)" />
-  </section>
+  </StepPanel>
+  </div>
 </template>

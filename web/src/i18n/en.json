@@ -48075,7 +48075,7 @@
     "restore": {
       "open": "Restore draft",
       "title": "Draft restore",
-      "help": "Restoring captures the current sources and position and keeps the decisions, activities and funding of the draft that still apply. Nothing is lost: whatever cannot be carried over is shown as a proposal you can apply or discard. With the position unchanged, changed and vanished rows whose draft decision matches the valid one saved for the period have no proposal; the decision stays saved for the period.",
+      "help": "Restoring captures the current sources and position and keeps the decisions, activities and funding of the draft that still apply. Nothing is lost: whatever cannot be carried over is shown as a proposal you can apply or discard. With the position unchanged, changed and vanished rows whose decision you saved from the draft for the period or adopted from it, and which is still valid there, have no proposal; the decision stays saved for the period.",
       "preview": "Show restore preview",
       "apply": "Carry over and restore",
       "refresh": "Recalculate preview",
@@ -48566,6 +48566,8 @@
     "draftDecision": "In the draft: {title}",
     "savedDecision": "Saved for the period: {title} ({author}, {time})",
     "cancelledDecision": "The saved decision was cancelled: {title} ({author}, {time})",
+    "cancelledActivity": "Cancelled for the period earlier ({author}, {time}).",
+    "cancelNote": "Reason for cancelling: {note}",
     "savedFor": "Saved for this state of the line: {row}",
     "unknownAuthor": "unknown user",
     "progress": {
@@ -48593,6 +48595,8 @@
         "undecided": "Undecided: {count} line | Undecided: {count} lines"
       },
       "reasons": {
+        "new": "The decision was cancelled for the period; saving from the draft introduces it again.",
+        "new_with_activity": "The decision was cancelled for the period. It is introduced again only when activity evidence is overwritten.",
         "overwrite": "A different decision or line state is saved for the period.",
         "stale": "Someone changed the decision saved for the period. Apply the saved decisions first.",
         "activity_conflict": "The line relies on an activity whose evidence will not be saved for the period.",

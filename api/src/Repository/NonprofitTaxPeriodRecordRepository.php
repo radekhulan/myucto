@@ -22,6 +22,9 @@ final class NonprofitTaxPeriodRecordRepository
     private const LATEST = 'NOT EXISTS(SELECT 1 FROM nonprofit_tax_period_records n WHERE n.supplier_id=r.supplier_id AND n.period_id=r.period_id
         AND n.posture_key=r.posture_key AND n.record_kind=r.record_kind AND n.record_key=r.record_key AND n.version_no>r.version_no)';
 
+    /** Stav záznamu `r`, ze kterého vzniklo rozhodnutí konceptu: `current` platná verze, `superseded` starší nebo zrušená. Jediné znění pro koncept i obnovu. */
+    public const string ORIGIN_STATE = "CASE WHEN r.state='active' AND " . self::LATEST . " THEN 'current' ELSE 'superseded' END";
+
     private const COLUMNS = 'r.id,r.posture_key,r.record_kind,r.record_key,r.version_no,r.state,r.payload_json,r.record_hash,r.fact_hash,
         r.activity_kind_id,r.row_json,r.note,r.created_by,r.created_at';
 
