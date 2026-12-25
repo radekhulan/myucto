@@ -19115,6 +19115,8 @@
       "opening_balance": "Opening balance",
       "empty_movements": "No movements yet.",
       "empty_movements_hint": "The first movement appears with a receipt, an issue note or a transfer using this stock card.",
+      "no_movements_service": "A card without stock tracking has no movements.",
+      "no_movements_service_hint": "Item sales shows which invoices it appears on and how much was sold.",
       "load_more": "Load more",
       "price_with_vat": "incl. VAT {price}",
       "price_without_vat": "excl. VAT {price}",

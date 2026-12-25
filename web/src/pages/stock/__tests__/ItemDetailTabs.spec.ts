@@ -444,4 +444,23 @@ describe('ItemDetail tabs', () => {
     expect(wrapper.findAll('button[role="tab"]')[0]!.attributes('aria-selected')).toBe('true')
     wrapper.unmount()
   })
+
+  it.each([
+    { stocked: false, title: 'stock.item_detail.no_movements_service', cta: 'stock.item_detail.sales' },
+    { stocked: true, title: 'stock.item_detail.empty_movements', cta: undefined },
+  ])('prázdné pohyby: karta bez skladové evidence odkáže na prodeje (skladová $stocked)', async ({ stocked, title, cta }) => {
+    m.item = { is_stocked: stocked }
+    const wrapper = mount(ItemDetail, {
+      global: { stubs: { ActionBar: true, EmptyState: true, ItemDuplicateDialog: true, ItemTemplatesPanel: true, ProductRelationsPanel: true } },
+    })
+    await flushPromises()
+    try {
+      const state = wrapper.findAllComponents({ name: 'EmptyState' }).find(c => c.props('title') === title)!
+      expect(state.props('cta')).toBe(cta)
+      if (cta) expect(state.props('to')).toBe('/stock/reports?tab=sales&stock_item_id=42')
+    } finally {
+      wrapper.unmount()
+      m.item = {}
+    }
+  })
 })

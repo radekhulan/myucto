@@ -19115,6 +19115,8 @@
       "opening_balance": "Počáteční stav",
       "empty_movements": "Zatím žádné pohyby.",
       "empty_movements_hint": "První pohyb vznikne příjemkou, výdejkou nebo převodkou s touto skladovou kartou.",
+      "no_movements_service": "Karta bez skladové evidence pohyby nemá.",
+      "no_movements_service_hint": "Na kterých fakturách se objevila a kolik se prodalo, ukážou Prodeje karty.",
       "load_more": "Načíst další",
       "price_with_vat": "s DPH {price}",
       "price_without_vat": "bez DPH {price}",

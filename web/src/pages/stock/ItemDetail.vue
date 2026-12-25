@@ -677,7 +677,12 @@ const openingBalanceNum = 0
             {{ t('cash.book_newest_first') }}
           </button>
         </div>
-        <EmptyState v-if="movements.length === 0 && !movLoading" dense accent="neutral" icon="swap"
+        <EmptyState v-if="movements.length === 0 && !movLoading && item.is_stocked === false" dense accent="neutral" icon="chart"
+          :title="t('stock.item_detail.no_movements_service')"
+          :message="t('stock.item_detail.no_movements_service_hint')"
+          :cta="auth.canRead('invoices') ? t('stock.item_detail.sales') : undefined" cta-icon="chart"
+          :to="`/stock/reports?tab=sales&stock_item_id=${id}`" />
+        <EmptyState v-else-if="movements.length === 0 && !movLoading" dense accent="neutral" icon="swap"
           :title="t('stock.item_detail.empty_movements')"
           :message="t('stock.item_detail.empty_movements_hint')" />
         <div v-else class="overflow-x-auto">
