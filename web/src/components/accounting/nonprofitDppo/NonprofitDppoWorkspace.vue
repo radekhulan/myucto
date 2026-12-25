@@ -72,7 +72,8 @@ const guard = useUnsavedGuard(dirty)
  * Odkaz na období a krok u už otevřené obrazovky. Během zápisu, s nejistým výsledkem a při dotazu na rozepsané údaje počká;
  * je jen jeden, poslední nahradí předchozí. Když zápis skončí chybou, odkaz zanikne a zůstane krok s chybou. Období se čte až při otevření z adresy (`period`: patří k odkazu i ono).
  */
-let link: { step: NonprofitDppoStepKey | null; period: boolean; /** Co se mezitím uložilo. */ done?: string; /** Seznam období se kvůli odkazu už obnovil. */ refreshed?: boolean; /** Uživatel už souhlasil se zahozením rozepsaných údajů. */ agreed?: boolean } | null = null
+type StepLink = { step: NonprofitDppoStepKey | null; period: boolean; /** Co se mezitím uložilo. */ done?: string; /** Seznam období se kvůli odkazu už obnovil. */ refreshed?: boolean; /** Uživatel už souhlasil se zahozením rozepsaných údajů. */ agreed?: boolean }
+let link: StepLink | null = null
 /** Čeká se na odpověď na dotaz nebo na nový seznam období. */
 let asking = false
 /** Dokončený zápis teprve přechází na další krok; odkaz platí až po něm. */
@@ -167,7 +168,9 @@ async function switchPeriod(next: number): Promise<boolean> {
   if (dirty.value) {
     link = null
     if (!await leaveDrafts()) return false
-    if (link) { link.agreed = true; if (!locked.value) clearDrafts(); void followLink(); return false }
+    // Odkaz mohl přijít během dotazu; typová kontrola to přes čekání nevidí.
+    const arrived = link as StepLink | null
+    if (arrived) { arrived.agreed = true; if (!locked.value) clearDrafts(); void followLink(); return false }
   }
   if (locked.value || !periods.value.some(p => p.id === next)) return false
   link = null; unresolvedYear.value = 0; unknownPeriod.value = false
@@ -482,7 +485,7 @@ function profileReview() {
  profileIncomplete.value = null
  if (!f.kind || !kinds.includes(f.kind) || !legal.value.entity_types.includes(f.entity) || !f.legalBasis.trim() || !f.evidence.trim() || !f.reason.trim()) profileIncomplete.value = 'fields'
  else if (!f.nonbusiness) profileIncomplete.value = 'activity'
- if (profileIncomplete.value) { void focusFirstInvalid(panelOf('profile')); if (errorCard.value === 'profile') error.value = ''; return }
+ if (profileIncomplete.value || !f.kind) { void focusFirstInvalid(panelOf('profile')); if (errorCard.value === 'profile') error.value = ''; return }
  plan.value = null; acknowledged.value = false
  pending.value = { kind: 'profile', supplier: props.supplier, period: period.value, body: { expected_revision: legal.value.latest?.revision_no || 0, profile: { kind: f.kind, entity_type: f.entity, main_activity_nonbusiness: f.nonbusiness, legal_basis: f.legalBasis.trim(), evidence: f.evidence.trim() }, reason: f.reason.trim(), idempotency_key: crypto.randomUUID() } }
 }

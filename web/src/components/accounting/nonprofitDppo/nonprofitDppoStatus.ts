@@ -31,9 +31,9 @@ export interface NonprofitDppoStatus {
   finalized: boolean
   /** Uložené snížení základu daně v Kč; null = přiznání se zatím nenačetlo. */
   reduction: number | null
-  /** Firma má úsporu k použití, nebo se úspory nenačetly: krok se ukazuje. */
   /** Úspory se nenačetly, poslední známý stav už nemusí platit. */
   savingsFailed: boolean
+  /** Firma má úsporu k použití, nebo se úspory nenačetly: krok se ukazuje. */
   savings: boolean
   /** Použitá a zbývající úspora vybraného období v haléřích; null = nic se nepoužilo. */
   savingsUsed: { used: number; remaining: number } | null

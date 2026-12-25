@@ -273,7 +273,7 @@ describe('nonprofitTaxSteps', () => {
       ...(['loading', 'partial', 'failed'] as const).map(groups => state({ groups: { state: groups } })), state({ groups: { state: 'complete', rows: 2, decided: 1, missingKinds: 1 } }),
       state({ assessment: confirmedRevision }), state({ assessment: confirmedRevision, verification: verified() }), state({ assessment: { ...confirmedRevision, conversionRequired: true }, draft: 'none' }),
       ...[false, true].map(finalized => state({ page: 'dppo', assessment: confirmedRevision, acceptance: { accepted: true, stale: false, canChange: true },
-        filing: { reload: false, checked: true, calculationReady: true, ready: true, finalized, acceptanceHelps: true, reduction: '', savings: true, savingsUsed: null, problem: null } })), state({ page: 'dppo', assessment: confirmedRevision, filing: { checked: true, calculationReady: false, ready: false, finalized: false, acceptanceHelps: true, reduction: '', savings: false, savingsUsed: null, problem: null } })]
+        filing: { reload: false, checked: true, calculationReady: true, ready: true, finalized, acceptanceHelps: true, reduction: '', savings: true, savingsUsed: null, problem: null } })), state({ page: 'dppo', assessment: confirmedRevision, filing: { reload: false, checked: true, calculationReady: false, ready: false, finalized: false, acceptanceHelps: true, reduction: '', savings: false, savingsUsed: null, problem: null } })]
     for (const item of states.flatMap(nonprofitTaxSteps)) {
       const paths = ['steps.' + item.key, 'status.' + item.status, ...(item.note && 'code' in item.note ? ['notes.' + item.note.code] : []),
         ...(item.action ? ['actions.' + item.action] : []), ...(item.who ? ['who.' + item.who] : [])]
