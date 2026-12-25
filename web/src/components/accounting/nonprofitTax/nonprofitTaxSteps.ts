@@ -311,3 +311,9 @@ export function verificationStep(code: string): 'dimensions' | 'profile' | 'asse
   if (code === 'legal_profile_unavailable') return 'profile'
   return code.startsWith('assessment_') || code === 'svj_income_unclassified' ? 'assessment' : 'dimensions'
 }
+
+/** Kontrola `nonprofit_tax_assessment` odmítla samotné posouzení. Jeho stránka to sama nepozná, odkaz na ni proto nese `verify=1`. */
+export function assessmentCheckRefused(value: unknown): boolean {
+  const v = value as { applicable?: boolean; complete?: boolean; findings?: { code?: unknown }[] } | null
+  return !!v && v.applicable !== false && !v.complete && Array.isArray(v.findings) && v.findings.some(f => verificationStep(String(f?.code)) === 'assessment')
+}

@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, RouterLink, type RouteLocationRaw } from 'vue-router'
 import { accountingApi, postingErrorI18nKey, type ChartAccount } from '@/api/accounting'
 import { apiErrorCode, apiErrorMessage } from '@/api/errors'
+import { assessmentCheckRefused } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
 import { ASSESSMENT_REFUSED_CODES } from '@/components/accounting/nonprofitDppo/nonprofitDppoNextStep'
 import { PENDING_RESULT_CODE } from '@/utils/resultDecisionLink'
 import { useReturnRefresh } from '@/composables/useReturnRefresh'
@@ -770,6 +771,14 @@ function runProvisions() {
 
 // ── D11: splatná daň z příjmů (591/341) ────────────────────────────────────
 const incomeTaxPreview = ref<IncomeTaxPreview | null>(null)
+/** Odmítnutí daňového posouzení, o kterém průvodce už ví z návrhu daně nebo z kontroly; kvůli odkazu se nic nenačítá. */
+const assessmentRefused = computed(() => {
+  if (ASSESSMENT_REFUSED_CODES.includes(incomeTaxPreview.value?.suggested_unavailable?.code ?? '')) return true
+  if (incomeTaxPreview.value?.suggested_source === 'computed_from_assessment') return false
+  // Uložený snímek kontrol posouzení potvrzené po nich nezná; platí, jen dokud ho drží i aktuální blokace uzavření.
+  if (liveChecks.value === null && !state.value?.close_blockers?.includes('nonprofit_tax_assessment')) return false
+  return precheckItems.value.some(c => c.key === 'nonprofit_tax_assessment' && !c.ok && assessmentCheckRefused(c.value))
+})
 /** Důvody, které řeší oprava podkladů nebo (nové) potvrzení daňového posouzení; u ostatních `nonprofit_*` by taková rada nepomohla. */
 const assessmentHintCodes = ['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_assessment_required', 'nonprofit_dppo_j6_receipt_invalid']
 const incomeTaxAmount = ref<number | null>(null)
@@ -1083,7 +1092,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
           {{ t('common.back') }}
         </RouterLink>
         <RouterLink v-if="state?.accounting_framework === 'cz_504' && auth.can('accounting')"
-          :to="{ name: 'accounting-nonprofit-tax', params: { id: periodId } }" :class="btnOutline('neutral')">
+          data-test="tax-assessment-link" :to="{ name: 'accounting-nonprofit-tax', params: { id: periodId }, query: assessmentRefused ? { verify: '1' } : {} }" :class="btnOutline('neutral')">
           <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.chart" /></svg>
           {{ t('nonprofitTax.title') }}
         </RouterLink>
