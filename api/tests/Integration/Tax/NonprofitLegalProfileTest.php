@@ -57,6 +57,34 @@ final class NonprofitLegalProfileTest extends TestCase
         $this->service->confirm($this->supplier,$this->period,$this->input('svj',0,'svj','svj'),$this->actor);
         $period=(new AccountingPeriodRepository($this->db))->create($this->supplier,2027,'2026-07-01','2027-06-30');$this->expectException(TaxReturnException::class);$this->service->confirm($this->supplier,$period,$this->input('wrong-vpp'),$this->actor);
     }
+    /** Každá nabídnutá kombinace projde potvrzením a každá nenabídnutá je odmítnutá, u běžné firmy i u SVJ. */
+    public function testEveryOfferedKindIsAcceptedAndEveryOtherRefused():void
+    {
+        $assertOffer=function(int $supplier,int $period):array{
+            $offer=$this->service->read($supplier,$period);self::assertSame($offer['entity_types'],array_keys($offer['allowed_kinds']));
+            foreach($offer['entity_types']as$type)foreach($offer['kinds']as$kind){
+                $this->pdo->exec('SAVEPOINT offered_kind');
+                try{$this->service->confirm($supplier,$period,$this->input("offer-$type-$kind",$offer['latest']['revision_no']??0,$kind,$type),$this->actor);$accepted=true;}
+                catch(TaxReturnException $e){self::assertContains($e->errorCode,['nonprofit_dppo_legal_profile_invalid','nonprofit_legal_profile_invalid'],"$type/$kind");$accepted=false;}
+                $this->pdo->exec('ROLLBACK TO SAVEPOINT offered_kind');
+                self::assertSame($accepted,in_array($kind,$offer['allowed_kinds'][$type],true),"$type/$kind");
+            }
+            return$offer['allowed_kinds'];
+        };
+        $offered=$assertOffer($this->supplier,$this->period);
+        self::assertSame(['narrow_vpp','non_vpp'],$offered['association']);self::assertSame(['svj'],$offered['svj']);
+        // Dřívější profil SVJ ostatní postavení vyloučí i v dalším období.
+        $this->service->confirm($this->supplier,$this->period,$this->input('svj',0,'svj','svj'),$this->actor);
+        $next=(new AccountingPeriodRepository($this->db))->create($this->supplier,2027,'2026-07-01','2027-06-30');
+        self::assertSame([],$assertOffer($this->supplier,$next)['association']);
+        // Zapnutý modul SVJ taky.
+        $other=$this->createIsolatedSupplier($this->pdo,$this->supplier);
+        $this->pdo->prepare("UPDATE supplier SET accounting_mode='double_entry' WHERE id=?")->execute([$other]);
+        $this->pdo->prepare("INSERT INTO supplier_accounting_frameworks(supplier_id,effective_from,accounting_framework) VALUES(?,'2025-01-01','cz_504')")->execute([$other]);
+        $period=(new AccountingPeriodRepository($this->db))->create($other,2026,'2025-07-01','2026-06-30');
+        (new PropertyProfileRepository($this->db))->save($other,['expected_revision'=>0,'effective_from'=>'2025-01-01T00:00:00Z','effective_to'=>null,'enabled'=>true,'reason'=>'Synthetic SVJ module','title_ref'=>'Synthetic legal title','idempotency_key'=>'svj-module-offer'],$this->actor);
+        self::assertSame([[],['svj']],array_values(array_unique($assertOffer($other,$period),SORT_REGULAR)));
+    }
     public function testInvalidNestedRequestRollsBackOnlyItsSavepoint():void
     {
         try{$this->service->confirm($this->supplier,$this->period,$this->input('invalid',1),$this->actor);self::fail('CAS required');}catch(TaxReturnException $e){self::assertSame('nonprofit_legal_profile_changed',$e->errorCode);}

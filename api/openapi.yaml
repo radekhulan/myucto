@@ -54406,6 +54406,10 @@ components:
         latest: { type: object, nullable: true, description: Výslovně potvrzený neměnný právní profil období; null se automaticky nedovozuje z modulu SVJ. }
         kinds: { type: array, items: { type: string, enum: [narrow_vpp, broad_vpp, non_vpp, svj] } }
         entity_types: { type: array, items: { type: string } }
+        allowed_kinds:
+          type: object
+          description: Daňová postavení, která server pro danou právní formu (klíč) přijme; prázdné pole = forma teď potvrdit nejde.
+          additionalProperties: { type: array, items: { type: string, enum: [narrow_vpp, broad_vpp, non_vpp, svj] } }
         capabilities:
           type: object
           properties:

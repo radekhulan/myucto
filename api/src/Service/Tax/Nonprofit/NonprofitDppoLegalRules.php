@@ -29,6 +29,19 @@ final class NonprofitDppoLegalRules
         return ['kind'=>$kind,'entity_type'=>$type,'main_activity_nonbusiness'=>$profile['main_activity_nonbusiness'],'evidence'=>trim($profile['evidence']),'legal_basis'=>trim($profile['legal_basis']),'reduction_band'=>$band,'ruleset'=>self::VERSION];
     }
 
+    /**
+     * Daňová postavení přípustná pro právní formu. Rozhoduje samo pravidlo pro uložení, aby nabídka a kontrola nemohly nesouhlasit.
+     *
+     * @return list<string>
+     */
+    public static function kindsFor(string $entityType,bool $svjModuleEvidence=false):array
+    {
+        return array_values(array_filter(self::KINDS,static function(string $kind)use($entityType,$svjModuleEvidence):bool{
+            try{self::profile(['kind'=>$kind,'entity_type'=>$entityType,'main_activity_nonbusiness'=>true,'evidence'=>'-','legal_basis'=>'-'],$svjModuleEvidence);return true;}
+            catch(TaxReturnException){return false;}
+        }));
+    }
+
     public static function obligation(string $kind,array $rows,int $unusedReductionAddbackKc):array
     {
         if(!in_array($kind,self::KINDS,true)||$unusedReductionAddbackKc<0)self::invalid();
