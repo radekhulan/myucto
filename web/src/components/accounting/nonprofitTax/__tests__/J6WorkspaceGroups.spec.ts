@@ -626,6 +626,23 @@ describe('J6 workspace progress', () => {
     expect(w.emitted('progress')!.at(-1)![0]).toMatchObject({ outdated: true })
   })
 
+  // Převzetí konceptu zastaralost ruší: panel ji proto musí ohlásit až po něm.
+  it.each([['a lost answer', 500, 4], ['another revision', null, 6]])('the reloaded draft does not hide that the workspace is outdated: %s', async (_, next, revision) => {
+    const w = render()
+    const groups = await groupsMode(w)
+    records.plan.mockResolvedValue({ counts: { write: 2 }, items: [], activities: [], changes: 2, next: null, revision: 3, head: 9, posture: 'rules:narrow_vpp', check: 'token', invalidated: [] })
+    records.write.mockResolvedValueOnce({ counts: { write: 1 }, items: [], activities: [], changes: 1, next, revision: 4, head: 9 }).mockRejectedValueOnce(new Error('timeout'))
+    api.getDraft.mockResolvedValue({ draft: { ...draft, revision_no: revision }, capabilities, legal_profile: legal, decision_schema: {} })
+    groups.vm.$emit('period-records', 'apply', 'g', '602')
+    await flushPromises()
+    await w.get('[data-test=period-records-run]').trigger('click')
+    await flushPromises()
+    expect(w.getComponent({ name: 'J6PeriodRecordsPanel' }).props('draft')).toMatchObject({ revision_no: revision })
+    expect(w.get('[data-test=period-records-reason]').text()).toBe('nonprofitTaxJ6.stale')
+    expect(w.get('[data-test=period-records-rest]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-test=period-records-count-write]').exists()).toBe(true)
+  })
+
   it('a stopped apply shows the decisions of the reloaded draft', async () => {
     const w = render()
     await flushPromises()
