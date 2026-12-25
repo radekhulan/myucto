@@ -300,7 +300,7 @@ final readonly class NonprofitDppoCorrectionCheck
      * @param list<array<string,mixed>> $adjustments
      * @param array<int,string> $candidates
      * @param array<int,array<string,mixed>> $originals
-     * @return array<int,array{cents:int,certain:bool,fits:bool,title:?string}> `fits` = neuznaná část všech dobropisů se vejde do neuznané části dokladu
+     * @return array<int,array{cents:int,certain:bool,fits:bool,title:?string}> `fits` = neuznané zadání vysvětluje neuznaná část dokladu
      */
     private function expected(int $supplierId, int $periodId, array $rows, array $adjustments, array $candidates, array $originals): array
     {
@@ -323,7 +323,7 @@ final readonly class NonprofitDppoCorrectionCheck
      * @param array<int,string> $candidates
      * @param array<int,array<string,mixed>> $originals
      * @param array<string,array{int,int,?string,string,bool}> $known uznatelná část, částka, titul, činnost původních nákladů a letos mimo předmět daně
-     * @return array<int,array{cents:int,certain:bool,fits:bool,title:?string}> `fits` = neuznaná část všech dobropisů se vejde do neuznané části dokladu
+     * @return array<int,array{cents:int,certain:bool,fits:bool,title:?string}> `fits` = neuznané zadání vysvětluje neuznaná část dokladu
      */
     private static function targets(array $rows, array $candidates, array $originals, array $known): array
     {
@@ -346,8 +346,10 @@ final readonly class NonprofitDppoCorrectionCheck
                 [$deductible, $amount] = self::sums($same === [] ? $sources : $same);
             }
             if ($amount === 0) continue;
+            // Uznané řádky stejné činnosti neuznaná část jiné činnosti nevysvětlí.
+            $fits = $deductible !== $amount && $original['standing'] && ($fitting[implode(',', array_column($original['document'], 'line_id'))] ?? false);
             $out[$line] = ['cents' => $deductible === $amount ? $row['amount_cents'] : (int) round($row['amount_cents'] * $deductible / $amount),
-                'certain' => $certain, 'fits' => $original['standing'] && ($fitting[implode(',', array_column($original['document'], 'line_id'))] ?? false),
+                'certain' => $certain, 'fits' => $fits,
                 'title' => array_column(array_filter([...$sources, ...($document ?? [])], static fn (array $source): bool => $source[0] !== 0), 2)[0] ?? null];
             if (!$provable || $original['basis'] !== CostCorrections::CREDIT_NOTE || !self::whole($document)) continue;
             [$deductible, $amount] = self::sums($document);

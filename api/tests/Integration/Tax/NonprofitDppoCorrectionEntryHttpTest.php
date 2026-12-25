@@ -579,6 +579,27 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertSame([[], true], [$this->reasons(), $this->check()['can_finalize']]);
     }
 
+    /** Hospodářská činnost má na faktuře vše uznané: neuznaná část hlavní činnosti nulu jejího dobropisu nevysvětlí. */
+    public function testForcedCreditNoteOfFullyDeductibleActivityWarns(): void
+    {
+        $this->post('602', '1000.00');
+        $invoice = $this->purchase();
+        $costs = $this->postLines([['518', '60.00'], ['518', '40.00', ['activity' => 'economic']]], source: $invoice);
+        [$forced] = $this->postLines([['518', '-40.00', ['activity' => 'economic']]], source: $note = $this->purchase($invoice));
+        $this->pdo->prepare('UPDATE purchase_invoices SET tax_deductible=0 WHERE id=?')->execute([$note]);
+        $this->confirm([], [], [$costs[0] => 0, $forced => 0]);
+        self::assertSame([[$forced => NonprofitDppoCorrectionCheck::PARTIAL], true], [$this->reasons(), $this->check()['can_finalize']]);
+    }
+
+    /** U nedaňového dobropisu bez známého nákladu je nula obvyklá a jinak zadat nejde, k ověření se proto nevypíše. */
+    public function testForcedCreditNoteOfUnknownCostIsNotReported(): void
+    {
+        $this->post('602', '1000.00');
+        $forced = $this->nonDeductibleCredit(null, '-10.00');
+        $this->confirm([], [], [$forced => 0]);
+        self::assertSame([[], true], [$this->reasons(), $this->check()['can_finalize']]);
+    }
+
     /** Řádek hospodářské činnosti na téže faktuře nesmí zakrýt dobropis, který by hlavní činnost vrátil do předmětu daně. */
     public function testForcedCreditNoteOutOfScopeOnSharedInvoiceWarns(): void
     {
