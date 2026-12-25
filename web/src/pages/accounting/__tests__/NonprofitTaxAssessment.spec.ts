@@ -780,6 +780,43 @@ describe('Nonprofit tax assessment progress box', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    ['the history answers', false],
+    ['the history fails', true],
+  ])('keeps a changed profile when the next return overtakes the first and %s', async (_, fails) => {
+    const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await flushPromises() }
+    const head = (legal: object = {}) => ({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed', legal_status: { kind: 'narrow_vpp', unprovable: false, conflict: false, manual: false, ...legal } }, rows: [pagedRevision], after: null })
+    const profile = (id: number) => ({ period: { id: 7, status: 'open' }, latest: { id }, capabilities: { form_manifest: { form_code: 'dppdp9' } } })
+    mocks.can.mockReturnValue(true)
+    mocks.readerProfile.mockResolvedValue(profile(1))
+    mocks.acceptance.mockResolvedValue({ accepted: false, stale: false, can_change: true })
+    mocks.periodSummary.mockResolvedValue({ source: { ...header, input_hash: pagedRevision.snapshot_input_hash }, latest: pagedRevision })
+    mocks.currentDraft.mockResolvedValue({ ...envelope, legal_profile: { state: 'pinned_current', current: { id: 1, revision_no: 1, kind: 'narrow_vpp', entity_type: null }, pinned: null, pinnable: false } })
+    mocks.history.mockResolvedValue(head())
+    const wrapper = render()
+    await flushPromises()
+    const status = (key: string) => step(wrapper, key).attributes('data-status')
+    expect([status('profile'), status('assessment')]).toEqual(['done', 'done'])
+    // Zapnutý modul SVJ revizi profilu nemění, doložit ji ale nejde.
+    mocks.history.mockResolvedValueOnce(head({ conflict: null, unprovable: true }))
+    await back()
+    expect([status('profile'), status('assessment')]).toEqual(['unknown', 'unknown'])
+    await back()
+    expect([status('profile'), status('assessment')]).toEqual(['done', 'done'])
+    mocks.readerProfile.mockResolvedValue(profile(2))
+    mocks.history.mockReturnValueOnce(new Promise(() => {}))
+    await back()
+    if (fails) mocks.history.mockRejectedValueOnce(new Error('offline'))
+    await back()
+    expect(status('profile')).toBe('unknown')
+    if (fails) expect(status('assessment')).toBe('unknown')
+    // Ruční posouzení z nové hlavy se projeví také hned.
+    mocks.history.mockResolvedValue(head({ manual: true }))
+    await back()
+    expect(status('acceptance')).toBe('unavailable')
+    wrapper.unmount()
+  })
+
   it('compares the profile again after a failed return and shows it to a reader at once', async () => {
     const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await flushPromises() }
     const profile = (id: number | null) => ({ period: { id: 7, status: 'open' }, latest: id && { id }, capabilities: { form_manifest: { form_code: 'dppdp9' } } })

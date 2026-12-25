@@ -104,8 +104,9 @@ describe('nonprofitTaxSteps', () => {
     expect(statuses(s)).toMatchObject({ decisions: 'waiting', preview: 'waiting', acceptance: 'waiting' })
     // Čisté ověření serveru je novější než načtený koncept; v uzavřeném období platí revize.
     expect(statuses({ ...s, verification: verified() })).toMatchObject({ draft: 'done', assessment: 'done', acceptance: 'todo' })
-    // V uzavřeném období se posouzení nepředělává, ale hotové se neukáže a další kroky neblokuje.
-    expect(statuses({ ...s, locked: true })).toMatchObject({ draft: 'done', assessment: 'unknown', acceptance: 'todo' })
+    // V uzavřeném období se posouzení nepředělává a DPPO ho s rozporem nepřevezme: důvod a ověření zůstanou, nic není na řadě.
+    expect(statuses({ ...s, locked: true })).toMatchObject({ draft: 'done', assessment: 'unavailable', acceptance: 'unavailable' })
+    expect(step({ ...s, locked: true }, 'assessment').action).toBe('verify')
     // Server shodu nezjistil: neověřeno, nikdy hotovo.
     for (const locked of [false, true]) {
       expect(step({ ...s, locked, assessment: { ...confirmedRevision, profileConflict: null } }, 'assessment')).toMatchObject({ status: 'unknown', action: 'verify' })
@@ -175,7 +176,10 @@ describe('nonprofitTaxSteps', () => {
 
   it('does not ask to confirm a conflicting assessment again in a closed period', () => {
     const s = state({ locked: true, draft: 'none', assessment: { ...confirmedRevision, profileConflict: true } })
-    for (const page of ['assessment', 'dppo'] as const) expect(step({ ...s, page }, 'assessment').note, page).toEqual({ code: 'assessment.profileConflictLocked' })
+    for (const page of ['assessment', 'dppo'] as const) {
+      expect(step({ ...s, page }, 'assessment').note, page).toEqual({ code: 'assessment.profileConflictLocked' })
+      expect(Object.values(statuses({ ...s, page })), page).not.toContain('todo')
+    }
   })
 
   it('counts the steps of a confirmed revision as done for a colleague and a reader', () => {

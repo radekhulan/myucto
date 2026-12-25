@@ -210,7 +210,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     if (refused) return raw('assessment', 'open', { note: texts(check!.assessment), ...(s.locked ? verify : { action: withdrawFirst ? 'history' as const : 'confirm' as const }) })
     if (ownChanges && s.preview && draftReady) return raw('assessment', 'open', { note: note('assessment.ownChanges'), action: 'confirm' })
     // Připravený náhled výše má přednost: server ho nad neplatnými podklady nevydá. Uzavřené období další kroky neblokuje.
-    if (!check && standing !== 'valid') return raw('assessment', s.locked || standing === 'unknown' ? 'unknown' : 'open', { ...verify, note: note(standing === 'conflict' && s.locked ? CONFLICT_LOCKED : STANDING_NOTES[standing]) })
+    if (!check && standing !== 'valid') return raw('assessment', standing === 'unknown' || (s.locked && standing !== 'conflict') ? 'unknown' : 'open', { ...verify, note: note(standing === 'conflict' && s.locked ? CONFLICT_LOCKED : STANDING_NOTES[standing]) })
     if (check) {
       // Nález u podkladů nebo profilu není potvrzení aktuálnosti revize.
       const clean = !check.dimensions.length && !check.profile.length
