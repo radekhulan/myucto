@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DimensionValue } from '@/api/dimensions'
+import { apiErrorCode } from '@/api/errors'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6Draft, J6DraftEnvelope, J6TaxDecision } from '@/api/nonprofitTaxJ6Types'
 import type { PeriodRecordItem, PeriodRecordMode, PeriodRecordScope } from '@/api/nonprofitTaxPeriodRecords'
@@ -38,8 +39,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** Koncept po použití uložených rozhodnutí. */
   changed: [envelope: J6DraftEnvelope]
-  /** `unloaded` = koncept se po zápisu nepodařilo načíst, plocha je zastaralá. */
-  failed: [error: unknown, unloaded: boolean]
+  failed: [error: unknown]
+  /** Po zápisu není jisté, že plocha drží aktuální koncept. */
+  outdated: []
   /** Začíná nová akce: hláška předchozí už neplatí. */
   started: []
   /** Zrušena uložená rozhodnutí období. */
@@ -124,7 +126,7 @@ async function open(mode: PeriodRecordMode, scope: PeriodRecordScope = {}, repla
   emit('started')
   section.value?.scrollIntoView?.({ block: 'nearest' })
   section.value?.focus({ preventScroll: true })
-  if (await records.prepare(mode, scope, props.draft.revision_no, replacing) === null && records.failure.value) emit('failed', records.failure.value, false)
+  if (await records.prepare(mode, scope, props.draft.revision_no, replacing) === null && records.failure.value) emit('failed', records.failure.value)
 }
 /** Akce jednoho vypsaného řádku: rozhodnout změněný, přepsat uložené, nebo se k uloženému vrátit. */
 function itemAction(mode: PeriodRecordMode, item: PeriodRecordItem) {
@@ -186,20 +188,23 @@ async function run() {
     listToken.value++
     // Koncept předat dřív než chybu: jeho převzetí hlášku plochy smaže.
     // Po chybě i beze změny známé revize: odpověď zapsané dávky se mohla ztratit.
-    let unloaded = false
+    // Nenačtený koncept, cizí revize nebo ztracená odpověď (dávka se může zapsat i po načtení): srovná to jen nový přehled.
+    let uncertain = false
     if (out.revision !== before || (mode === 'apply' && !out.complete)) {
       try {
         const envelope = await nonprofitTaxJ6Api.getDraft(supplierId, periodId, id)
         if (left()) return interrupted()
         emit('changed', envelope)
+        uncertain = envelope.draft.revision_no !== out.revision || (!out.complete && !apiErrorCode(out.failure))
       } catch (value) {
-        unloaded = true
-        if (out.complete && !left()) emit('failed', value, unloaded)
+        uncertain = true
+        if (out.complete && !left()) emit('failed', value)
       }
     }
     if (left()) return interrupted()
-    if (!out.complete) emit('failed', out.failure, unloaded)
+    if (!out.complete) emit('failed', out.failure)
     else toast.success(t(`nonprofitTaxPeriodRecords.${mode}.done`, { count }, count))
+    if (uncertain) emit('outdated')
   } finally {
     acting.value = false
     void keepFocus()
@@ -326,7 +331,7 @@ defineExpose({ open })
 
     <J6PeriodRecordList v-if="listOpen" :key="props.supplierId + ':' + props.periodId + ':' + (props.draft?.id ?? 0)" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="props.draft?.id ?? null"
       :kinds="kinds" :editable="props.canManage && !props.locked && !props.busy && !running" :reload-token="listToken"
-      :leave-report="props.leaveReport" @started="emit('started')" @changed="cancelled" @writing="value => { cancelling = value }" @failed="value => emit('failed', value, false)" />
+      :leave-report="props.leaveReport" @started="emit('started')" @changed="cancelled" @writing="value => { cancelling = value }" @failed="value => emit('failed', value)" />
   </StepPanel>
   </div>
 </template>

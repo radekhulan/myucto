@@ -626,6 +626,24 @@ describe('J6 workspace progress', () => {
     expect(w.emitted('progress')!.at(-1)![0]).toMatchObject({ outdated: true })
   })
 
+  it('a stopped apply shows the decisions of the reloaded draft', async () => {
+    const w = render()
+    await flushPromises()
+    api.decisions.mockResolvedValue({ draft, rows: [{ source_id: 'line:1', payload: { title: 'business' } }], after: null })
+    await w.get('[data-test=tab-decisions]').trigger('click')
+    await flushPromises()
+    records.plan.mockResolvedValue({ counts: { write: 2 }, items: [], activities: [], changes: 2, next: null, revision: 3, head: 9, posture: 'rules:narrow_vpp', check: 'token', invalidated: [] })
+    records.write.mockResolvedValueOnce({ counts: { write: 1 }, items: [], activities: [], changes: 1, next: 500, revision: 4, head: 9 })
+      .mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_period_records_changed', message: 'Syntetická změna' } } } })
+    api.getDraft.mockResolvedValue({ draft: { ...draft, revision_no: 4 }, capabilities, legal_profile: legal, decision_schema: {} })
+    await w.get('[data-test=period-records-apply]').trigger('click')
+    await flushPromises()
+    await w.get('[data-test=period-records-run]').trigger('click')
+    await flushPromises()
+    expect(w.findAll('[data-test=decision-row]')).toHaveLength(1)
+    expect(w.get('[data-test=period-records-rest]').attributes('disabled')).toBeUndefined()
+  })
+
   it('a change on another page holds the saved records until the overview is reloaded, the groups stay open', async () => {
     const w = render()
     const groups = await groupsMode(w)

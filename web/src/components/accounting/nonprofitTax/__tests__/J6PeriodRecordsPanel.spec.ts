@@ -213,7 +213,7 @@ describe('J6PeriodRecordsPanel', () => {
     await flushPromises()
     expect(wrapper.find(at('period-records-stopped')).exists()).toBe(true)
     expect(wrapper.find(at('period-records-error')).text()).toBe('conflict')
-    expect(wrapper.emitted('failed')).toEqual([[failure, false]])
+    expect(wrapper.emitted('failed')).toEqual([[failure]])
     expect(wrapper.emitted('changed')).toHaveLength(1)
     expect(mocks.success).not.toHaveBeenCalled()
   })
@@ -251,8 +251,29 @@ describe('J6PeriodRecordsPanel', () => {
     await flushPromises()
     await wrapper.find(at('period-records-run')).trigger('click')
     await flushPromises()
-    expect(wrapper.emitted('failed')).toEqual([[failure, true]])
+    expect(wrapper.emitted('failed')).toEqual([[failure]])
+    expect(wrapper.emitted('outdated')).toHaveLength(1)
     expect(wrapper.find(at('period-records-count-write')).text()).toContain('Doplněno: 1')
+  })
+
+  const refused = { response: { status: 409, data: { error: { code: 'nonprofit_tax_period_records_changed', message: 'Syntetická změna' } } } }
+  it.each([
+    ['a finished run', null, 5, false], ['a finished run and another revision', null, 6, true],
+    ['a refused batch', refused, 5, false], ['a refused batch and another revision', refused, 7, true],
+    // Dávka se může zapsat až po načtení konceptu, shodná revize tedy nic nedokládá.
+    ['a lost answer', new Error('timeout'), 5, true],
+  ])('the workspace is outdated unless it surely holds the current draft: %s', async (_, failure, revision, outdated) => {
+    mocks.plan.mockResolvedValue(step({ counts: { write: 2 } }))
+    mocks.write.mockResolvedValueOnce(step({ counts: { write: 1 }, revision: 5, next: failure ? 500 : null }))
+    if (failure) mocks.write.mockRejectedValueOnce(failure)
+    mocks.getDraft.mockResolvedValue({ draft: { ...draft, revision_no: revision } })
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    await wrapper.find(at('period-records-run')).trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('changed')).toHaveLength(1)
+    expect(!!wrapper.emitted('outdated')).toBe(outdated)
   })
 
   it.each([true, false])('a stopped run keeps its reason until the draft is reloaded, also when the user leaves meanwhile (%s)', async (leaves) => {
@@ -275,7 +296,7 @@ describe('J6PeriodRecordsPanel', () => {
     loaded({ draft: { ...draft, revision_no: 5 } })
     await flushPromises()
     expect(left.mock.calls).toEqual(leaves ? [[expect.stringMatching(/^Zápis rozhodnutí období se zastavil.*Potvrzených změn: 2.*Syntetická chyba/)]] : [])
-    if (!leaves) expect(wrapper.emitted('failed')).toEqual([[failure, false]])
+    if (!leaves) expect(wrapper.emitted('failed')).toEqual([[failure]])
   })
 
   it('a write that fails after leaving reports what was written and why it stopped', async () => {
@@ -680,7 +701,7 @@ describe('J6PeriodRecordList', () => {
       fail(failure)
       await flushPromises()
       expect(wrapper.emitted('writing')!.at(-1)).toEqual([false])
-      expect(wrapper.emitted('failed')).toEqual(leaves ? undefined : [[failure, false]])
+      expect(wrapper.emitted('failed')).toEqual(leaves ? undefined : [[failure]])
       expect(left.mock.calls).toEqual(leaves ? [['Zrušení uložených záznamů se nepodařilo. Syntetická chyba']] : [])
     }
   })

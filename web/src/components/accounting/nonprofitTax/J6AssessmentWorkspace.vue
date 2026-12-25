@@ -920,10 +920,8 @@ const recordsReason = computed(() => groupOpen.value ? t('nonprofitTaxPeriodReco
   : sourceStale.value ? t('nonprofitTaxJ6.errors.nonprofit_tax_draft_source_stale')
   : rulesChanged.value ? t('nonprofitTaxJ6.errors.nonprofit_tax_draft_rules_changed') : serverReason('group'))
 const recordsBlocked = computed(() => !editable.value || outdatedView.value || groupOpen.value || sourceStale.value || rulesChanged.value || !serverAllows('group'))
-/** Souběžná změna konceptu i koncept nenačtený po zápisu znamenají totéž: plocha je zastaralá a srovná ji jen Obnovit přehled. */
-function recordsFailed(value: unknown, unloaded: boolean) {
-  report(value)
-  if (!unloaded) return
+/** Panel po zápisu neví, zda plocha drží aktuální koncept: srovná ji jen Obnovit přehled. */
+function recordsOutdated() {
   stale.value = true
   invalidatePages()
 }
@@ -1432,7 +1430,7 @@ onMounted(() => {
 
     <J6PeriodRecordsPanel v-if="current && !loading" ref="recordsPanel" :key="props.supplierId + ':' + props.periodId" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
       :can-manage="props.canManage" :disabled="recordsBlocked" :disabled-reason="recordsReason" :busy="busy" :locked="recordsLocked" :leave-report="groupLeaveReport"
-      @changed="adoptChanged" @started="clearError" @failed="recordsFailed" @busy="(value: boolean) => { recordsBusy = value }" @writing="recordsWritingChanged" @cancelled="proposalsPanel?.reload()" @assess="assessSaved" />
+      @changed="adoptChanged" @started="clearError" @failed="report" @outdated="recordsOutdated" @busy="(value: boolean) => { recordsBusy = value }" @writing="recordsWritingChanged" @cancelled="proposalsPanel?.reload()" @assess="assessSaved" />
     <template v-if="draft">
       <StepPanel ref="draftPanel" tabindex="-1" :title="t('nonprofitTaxJ6.draft', { id: draft.id })" :description="t('nonprofitTaxJ6.revision', { revision: draft.revision_no })">
         <template #aside><StatusBadge :tone="capabilities?.source_complete ? 'success' : 'warning'">{{ capabilities?.source_complete ? t('nonprofitTaxJ6.sourceComplete') : t('nonprofitTaxJ6.sourceIncomplete') }}</StatusBadge></template>
