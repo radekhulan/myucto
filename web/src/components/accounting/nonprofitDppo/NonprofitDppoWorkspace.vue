@@ -335,6 +335,12 @@ function dropReadiness() {
  if (legal.value) legal.value = { ...legal.value, capabilities: { ...legal.value.capabilities, readiness_checked: false, calculation_ready: false, filing_ready: false, readiness_steps: [], preparation_findings: [] } }
 }
 async function checkReadiness() {
+ // Změnu odjinud nejdřív načíst: ověření nad starým stavem by se hned po něm zahodilo a muselo se opakovat.
+ if (outdated.value) {
+  const wanted = period.value
+  await refresh()
+  if (outdated.value || error.value || link || period.value !== wanted) return
+ }
  if (!legal.value || locked.value || !await mayDropReduction() || !legal.value || locked.value) return
  selected.value = 'readiness'
  const supplier = props.supplier, ticket = ++generation; busy.value = true; checking.value = true; error.value = ''; notice.value = ''; const checkedPeriod = legal.value.period.id
@@ -404,8 +410,7 @@ async function refresh() {
 }
 /** Podklady blokované úspory se opravují na jiné stránce: po návratu se znovu načtou jen úspory, rozepsané formuláře zůstanou. */
 async function refreshBlockedSavings() {
- // Běžící čtení přinese čerstvý stav samo; po chybě se zkusí celé znovu.
- if (locked.value || pending.value || savingsLoading.value) return
+ // Po chybě se zkusí celé znovu.
  if (savingsFailed.value) { await loadSavings(); return }
  if (!savings.value?.sources.some(s => !s.void && !s.eligibility.ready)) return
  const supplier = props.supplier, ticket = ++savingsTicket
@@ -421,7 +426,10 @@ watch(() => outdated.value && !dirty.value && !locked.value && !pending.value, d
 const compareDue = ref(false)
 /** Čtení přiznání trvá u velkého období sekundy: běží nejvýš jedno porovnání, další návraty se spojí do jednoho po něm. */
 const comparing = ref(false)
-useReturnRefresh(() => { void refreshBlockedSavings(); compareDue.value = true })
+/** Úspory počkají na konec zápisu, rekapitulace i svého běžícího čtení: to mohlo začít ještě před opravou podkladů. */
+const savingsDue = ref(false)
+useReturnRefresh(() => { savingsDue.value = true; compareDue.value = true })
+watch(() => savingsDue.value && !locked.value && !pending.value && !savingsLoading.value, due => { if (due) { savingsDue.value = false; void refreshBlockedSavings() } })
 watch(() => compareDue.value && !locked.value && !comparing.value, due => { if (due) void compareWithServer() })
 async function compareWithServer() {
  compareDue.value = false
