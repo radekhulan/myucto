@@ -416,12 +416,15 @@ watch(() => outdated.value && !dirty.value && !locked.value && !pending.value, d
 })
 /** Návrat do záložky žádá porovnání se serverem. Běží jen v klidu a proti tomu, co je právě vidět, takže vlastní zápis není cizí změna. */
 const compareDue = ref(false)
+/** Čtení přiznání trvá u velkého období sekundy: běží nejvýš jedno porovnání, další návraty se spojí do jednoho po něm. */
+const comparing = ref(false)
 useReturnRefresh(() => { void refreshBlockedSavings(); compareDue.value = true })
-watch(() => compareDue.value && !locked.value, due => { if (due) void compareWithServer() })
+watch(() => compareDue.value && !locked.value && !comparing.value, due => { if (due) void compareWithServer() })
 async function compareWithServer() {
  compareDue.value = false
  const supplier = props.supplier, shown = { legal: legal.value, acceptance: acceptance.value, native: native.value, assessment: assessment.value }
  if (!shown.legal || outdated.value) return
+ comparing.value = true
  // Co se během čtení změnilo přímo tady, porovná se znovu až s novým stavem.
  const settled = () => {
   if (!alive || supplier !== props.supplier) return false
@@ -455,7 +458,7 @@ async function compareWithServer() {
   // Napoprvé nepřečtená hlava posouzení: není s čím porovnat, jen se doplní.
   // Tiché dočtení: stav „načítá se“ by schoval panely i s rozepsaným snížením.
   else if (!shown.assessment) void loadAssessment(true)
- } catch { /* zůstává poslední načtený stav */ }
+ } catch { /* zůstává poslední načtený stav */ } finally { comparing.value = false }
 }
 /** Hlava historie daňového posouzení období; null = neznámá (čte se nebo selhala). Čte se s profilem a se začátkem ověření. */
 const assessment = shallowRef<J6HistoryHead | null>(null), assessmentLoading = ref(false)

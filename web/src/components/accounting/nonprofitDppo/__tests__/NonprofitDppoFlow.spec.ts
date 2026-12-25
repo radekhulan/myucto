@@ -416,6 +416,15 @@ describe('odkaz a návrat na skutečné stránce', () => {
     api.native.mockRejectedValue(code ? { response: { status: code } } : new Error('offline')); await back()
     expect(status('return') === 'ready').toBe(kept)
   })
+  it('opakované návraty během čtení přiznání se spojí do jednoho dalšího porovnání', async () => {
+    await start(); await verify(); api.native.mockClear()
+    const slow = later(); api.native.mockReturnValueOnce(slow.promise)
+    await back(); await back(); await back()
+    expect(api.native).toHaveBeenCalledTimes(1)
+    slow.resolve(nativeState()); await flushPromises()
+    expect(api.native).toHaveBeenCalledTimes(2)
+    expect(status('readiness')).toBe('done')
+  })
   it('nenačtené úspory vede seznam jako neověřené', async () => {
     api.savings.mockResolvedValue(savings(saving(2024))); await start()
     expect(status('savings')).toBe('optional')
