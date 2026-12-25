@@ -11,7 +11,7 @@ import StepPanel from '@/components/ui/StepPanel.vue'
 import { useToast } from '@/composables/useToast'
 import J6PeriodRecordList from './J6PeriodRecordList.vue'
 import { activityKindLabel, loadActivityKinds, titleLabel, utcDateTimeLabel } from './j6Labels'
-import { PERIOD_RECORD_CLASSES, PERIOD_RECORD_RENEWED, invalidatedByPlan, offersReplace, periodErrorMessage, periodRowLabel, savedForLabel, settledClasses, touchesOtherRows, writesSomething, writtenCount } from './j6PeriodRecords'
+import { PERIOD_RECORD_CLASSES, PERIOD_RECORD_REMOVED, PERIOD_RECORD_RENEWED, invalidatedByPlan, offersReplace, periodErrorMessage, periodRowLabel, savedForLabel, settledClasses, touchesOtherRows, writesSomething, writtenCount } from './j6PeriodRecords'
 import { useJ6PeriodRecords } from './useJ6PeriodRecords'
 
 /**
@@ -91,7 +91,7 @@ const invalidated = computed(() => plan.value ? invalidatedByPlan(plan.value, re
 /** Proč zapsat nejde nic: čeká to na volbu, na vypsané řádky, nebo opravdu nic není. */
 const nothingKey = computed(() => {
   if (!plan.value) return ''
-  if (replaceable.value && !replace.value) return plan.value.mode === 'apply' ? 'nothingReplace' : 'nothing'
+  if (replaceable.value && !replace.value) return 'nothingReplace'
   return plan.value.items.length || plan.value.activities.length ? 'nothingListed' : 'nothing'
 })
 const runnable = computed(() => !!plan.value && writesSomething(plan.value, replace.value))
@@ -176,7 +176,7 @@ async function run() {
     if (!out) return
     const count = writtenCount(mode, out.counts, out.replace)
     if (out.left || left()) {
-      if (!out.complete) report?.([t('nonprofitTaxPeriodRecords.left', { count }), out.failure ? periodErrorMessage(t, te, out.failure) : ''].filter(Boolean).join(' '))
+      if (!out.complete) report?.([t('nonprofitTaxPeriodRecords.left', { count: out.changes }), out.failure ? periodErrorMessage(t, te, out.failure) : ''].filter(Boolean).join(' '))
       return
     }
     listToken.value++
@@ -241,13 +241,13 @@ defineExpose({ open })
         <li v-for="item in shown.activities" :key="item.activity_kind_id" data-test="period-records-activity">
           <span class="font-medium">{{ kindLabel(item.activity_kind_id) }}</span>: {{ t(classText('activities', item.class)) }}
           <p v-if="item.saved?.state === 'cancelled'" data-test="period-records-activity-cancelled" class="text-xs text-warning-700">{{ cancelledText(item.saved) }}</p>
-          <p v-if="item.removed_cohorts?.length" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.removedCohorts', { cohorts: item.removed_cohorts.join(', ') }) }}</p>
+          <p v-if="item.removed_cohorts?.length && (plan || !shown.replace)" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.removedCohorts', { cohorts: item.removed_cohorts.join(', ') }) }}</p>
         </li>
       </ul>
       <ul v-if="plan && invalidated.length" class="space-y-1 text-warning-700">
         <li v-for="item in invalidated" :key="item.activity_kind_id" data-test="period-records-invalidated">{{ t(`nonprofitTaxPeriodRecords.${plan.mode}.` + (plan.mode === 'save' && !item.pending ? 'invalidatedNow' : 'invalidated'), { count: item.decisions, kind: kindLabel(item.activity_kind_id) }, item.decisions) }}</li>
       </ul>
-      <p v-if="plan && touchesOtherRows(plan)" data-test="period-records-other-rows" class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.apply.otherRows') }}</p>
+      <p v-if="touchesOtherRows(shown)" data-test="period-records-other-rows" class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.apply.otherRows') }}</p>
       <div v-for="list in itemLists" :key="list.name" :data-test="'period-records-' + list.name" class="space-y-2 border-t border-neutral-200 pt-2">
         <h4 class="font-medium">{{ t('nonprofitTaxPeriodRecords.' + list.name, { count: list.total }, list.total) }}</h4>
         <ul class="space-y-2 sm:max-h-96 sm:overflow-y-auto">
@@ -256,7 +256,7 @@ defineExpose({ open })
             <p class="text-xs text-neutral-600">{{ t(classText('reasons', item.class)) }}</p>
             <p v-if="item.own_refused" data-test="period-records-own-refused" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.apply.reasons.manual_refused') }}</p>
             <p v-if="item.error" class="text-xs text-warning-700">{{ item.error.message }}</p>
-            <p v-if="item.title" class="text-xs">{{ t('nonprofitTaxPeriodRecords.draftDecision', { title: titleLabel(t, te, item.title) }) }}</p>
+            <p v-if="item.title && (plan || !PERIOD_RECORD_REMOVED.includes(item.class))" data-test="period-records-draft-decision" class="text-xs">{{ t('nonprofitTaxPeriodRecords.draftDecision', { title: titleLabel(t, te, item.title) }) }}</p>
             <template v-if="item.saved">
               <p class="text-xs">{{ t(item.saved.state === 'cancelled' ? 'nonprofitTaxPeriodRecords.cancelledDecision' : 'nonprofitTaxPeriodRecords.savedDecision', { title: titleLabel(t, te, item.saved.payload.title), author: item.saved.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: utcDateTimeLabel(locale, item.saved.created_at) }) }}</p>
               <p v-if="item.saved.state === 'cancelled' && item.saved.note" data-test="period-records-cancel-note" class="text-xs">{{ t('nonprofitTaxPeriodRecords.cancelNote', { note: item.saved.note }) }}</p>

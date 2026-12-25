@@ -51416,7 +51416,7 @@
     "help": "Uložená rozhodnutí a doložení činností může v tomto období použít každý, kdo posouzení připravuje. Zůstanou i po resetu konceptu. Co k období uložíte, se pak ve vašem konceptu řídí uloženou verzí. Nový nebo změněný řádek se podle nich nikdy nerozhodne sám.",
     "partialScope": "Týká se jen vybraných řádků.",
     "groupScope": "Týká se jen skupiny {group}.",
-    "left": "Práce s rozhodnutími uloženými k období se odchodem přerušila, zapsáno {count}. Zapsané platí; po opakování se hotové řádky přeskočí.",
+    "left": "Práce s rozhodnutími uloženými k období se odchodem přerušila. Provedených změn: {count} (uložené, doplněné, odebrané i spojené záznamy). Platí a po opakování se hotové řádky přeskočí.",
     "itemActions": {
       "assess": "Rozhodnout řádek",
       "overwriteOne": "Uložit tento řádek",
@@ -51433,7 +51433,7 @@
       "left": "Mazání rozhodnutí skupiny se odchodem přerušilo, smazáno {deleted} z {total}."
     },
     "stopped": "Zápis se zastavil. Co se do té chvíle zapsalo, platí. Spusťte akci znovu, hotové řádky se přeskočí.",
-    "stoppedEmpty": "Nepotvrdilo se zapsání žádného řádku. Obnovte náhled a zkuste to znovu.",
+    "stoppedEmpty": "Nepotvrdilo se zapsání žádného řádku.",
     "result": {
       "save": {
         "classes": {
@@ -51444,7 +51444,7 @@
         },
         "activities": {
           "new": "doložení je uložené.",
-          "overwrite": "doložení je přepsané.",
+          "overwrite": "doložení je přepsané. Rozhodnutí u období, která s ním neplatí, vypíše další náhled uložení.",
           "link": "doložení je spojené s uloženým a dál se řídí uloženou verzí."
         }
       },
@@ -51473,7 +51473,7 @@
     },
     "noRows": "V tomto rozsahu nejsou žádné řádky.",
     "items": "Řádky k řešení",
-    "renewed": "Dříve zrušená rozhodnutí, uložením začnou znovu platit: {count}",
+    "renewed": "Dříve zrušená rozhodnutí: {count}",
     "kept": "Uložené rozhodnutí někdo zrušil, vaše ruční zůstává: {count}",
     "moreItems": "Zobrazeno {shown} z {total} řádků.",
     "removedCohorts": "Proti uloženému chybí cenové kohorty: {cohorts}.",
@@ -51493,6 +51493,7 @@
       "writing": "Zapisuje se, zatím {count} řádků. | Zapisuje se, zatím {count} řádek. | Zapisuje se, zatím {count} řádky. | Zapisuje se, zatím {count} řádků."
     },
     "save": {
+      "nothingReplace": "Bez zaškrtnuté volby výše není co uložit. Rozhodnutí se liší od uložených, nebo čekají na přepsání doložení činnosti.",
       "invalidatedNow": "{kind}: u období už teď kvůli doložení činnosti neplatí {count} uložených rozhodnutí. | {kind}: u období už teď kvůli doložení činnosti neplatí {count} uložené rozhodnutí. | {kind}: u období už teď kvůli doložení činnosti neplatí {count} uložená rozhodnutí. | {kind}: u období už teď kvůli doložení činnosti neplatí {count} uložených rozhodnutí.",
       "action": "Uložit k období",
       "planTitle": "Co se uloží k období",

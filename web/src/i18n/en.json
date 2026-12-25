@@ -48542,7 +48542,7 @@
     "help": "Saved decisions and activity evidence can be used by everyone preparing the assessment for this period. They survive a draft reset. What you save for the period then follows the saved version in your draft. A new or changed row is never decided from them automatically.",
     "partialScope": "Applies to the selected rows only.",
     "groupScope": "Applies to group {group} only.",
-    "left": "Work with the decisions saved for the period was interrupted when you left; {count} written. What was written is kept; finished rows are skipped when you repeat it.",
+    "left": "Work with the decisions saved for the period was interrupted when you left. Changes made: {count} (records saved, added, removed or linked). They are kept; finished rows are skipped when you repeat it.",
     "itemActions": {
       "assess": "Decide the row",
       "overwriteOne": "Save this row",
@@ -48559,7 +48559,7 @@
       "left": "Deleting the group decisions was interrupted when you left; {deleted} of {total} deleted."
     },
     "stopped": "Writing stopped. Everything written so far is kept. Run the action again; finished rows are skipped.",
-    "stoppedEmpty": "No row was confirmed as written. Refresh the preview and try again.",
+    "stoppedEmpty": "No row was confirmed as written.",
     "result": {
       "save": {
         "classes": {
@@ -48570,7 +48570,7 @@
         },
         "activities": {
           "new": "the evidence is saved.",
-          "overwrite": "the evidence is overwritten.",
+          "overwrite": "the evidence is overwritten. The next save preview lists the period decisions that are not valid with it.",
           "link": "the evidence is linked to the saved one and follows the saved version."
         }
       },
@@ -48599,7 +48599,7 @@
     },
     "noRows": "There are no rows in this scope.",
     "items": "Rows to resolve",
-    "renewed": "Decisions cancelled earlier that will be valid again once saved: {count}",
+    "renewed": "Decisions cancelled earlier: {count}",
     "kept": "Someone cancelled the saved decision, your manual one is kept: {count}",
     "moreItems": "Showing {shown} of {total} rows.",
     "removedCohorts": "Price cohorts missing compared with the saved version: {cohorts}.",
@@ -48619,6 +48619,7 @@
       "writing": "Writing, {count} row so far. | Writing, {count} rows so far."
     },
     "save": {
+      "nothingReplace": "Nothing can be saved without ticking the option above. The decisions differ from the saved ones or wait for the activity evidence to be overwritten.",
       "invalidatedNow": "{kind}: {count} saved decision for the period is already invalid because of the activity evidence. | {kind}: {count} saved decisions for the period are already invalid because of the activity evidence.",
       "action": "Save for the period",
       "planTitle": "What will be saved for the period",

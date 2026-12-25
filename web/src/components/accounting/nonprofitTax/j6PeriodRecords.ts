@@ -1,7 +1,7 @@
 import { apiErrorCode, apiErrorMessage } from '@/api/errors'
 import type { PeriodRecord, PeriodRecordInvalidated, PeriodRecordMode, PeriodRecordRow } from '@/api/nonprofitTaxPeriodRecords'
 import { dateLabel, money } from './j6Labels'
-import type { PeriodRecordPlan } from './useJ6PeriodRecords'
+import type { PeriodRecordPlan, PeriodRecordSummary } from './useJ6PeriodRecords'
 
 type Translate = (key: string, params?: Record<string, unknown>) => string
 
@@ -25,7 +25,7 @@ export function writesSomething(plan: PeriodRecordPlan, replace: boolean): boole
   return plan.changes > 0
 }
 /** Mění použití jen části řádků doložení činnosti, na kterém můžou stát i ruční rozhodnutí mimo výběr? */
-export function touchesOtherRows(plan: PeriodRecordPlan): boolean {
+export function touchesOtherRows(plan: PeriodRecordSummary): boolean {
   return plan.mode === 'apply' && !!(plan.scope.group || plan.scope.source_ids) && plan.activities.some(item => ['update', 'removed'].includes(item.class))
 }
 /** Třídy, které zápis vyřídil: ve výsledku se řádky už jmenovitě nevypisují, zůstávají jen ty, u nichž je co řešit. */
@@ -33,6 +33,8 @@ export function settledClasses(mode: PeriodRecordMode, replace: boolean): readon
   if (mode === 'apply') return ['write', 'update', 'replace', 'link']
   return replace ? ['new', 'new_with_activity', 'overwrite', 'link'] : ['new', 'link']
 }
+/** Třídy, jejichž rozhodnutí použití z konceptu odebere. */
+export const PERIOD_RECORD_REMOVED: readonly string[] = ['removed', 'confirm_removed', 'refused_removed']
 /** Dopad jen těch činností, které průchod s touto volbou zapíše, a rozhodnutí neplatných už teď. */
 export function invalidatedByPlan(plan: PeriodRecordPlan, replace: boolean): PeriodRecordInvalidated[] {
   const classes = ['new', 'write', 'update', 'removed', ...(replace ? ['overwrite'] : [])]
