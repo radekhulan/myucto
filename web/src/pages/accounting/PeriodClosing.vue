@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, RouterLink, type RouteLocationRaw } from 'vue-router'
 import { accountingApi, postingErrorI18nKey, type ChartAccount } from '@/api/accounting'
 import { apiErrorCode, apiErrorMessage } from '@/api/errors'
+import { ASSESSMENT_REFUSED_CODES } from '@/components/accounting/nonprofitDppo/nonprofitDppoNextStep'
 import { PENDING_RESULT_CODE } from '@/utils/resultDecisionLink'
 import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import {
@@ -1952,7 +1953,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                   <p v-if="assessmentHintCodes.includes(incomeTaxPreview.suggested_unavailable.code)" class="text-sm" data-test="income-tax-unavailable-hint">{{ t(incomeTaxPreview.suggested_unavailable.code === 'nonprofit_dppo_sources_incomplete'
                     ? 'accounting.closing.income_tax.nonprofit_sources_hint' : 'accounting.closing.income_tax.nonprofit_assessment_hint') }}</p>
                   <RouterLink data-test="income-tax-unavailable-fix" class="whitespace-nowrap" :class="btnOutline('primary')"
-                    :to="{ name: 'accounting-nonprofit-tax', params: { id: periodId }, query: incomeTaxPreview.suggested_unavailable.code === 'nonprofit_dppo_sources_incomplete' ? { findings: '1' } : {} }">
+                    :to="{ name: 'accounting-nonprofit-tax', params: { id: periodId }, query: incomeTaxPreview.suggested_unavailable.code === 'nonprofit_dppo_sources_incomplete' ? { findings: '1' } : ASSESSMENT_REFUSED_CODES.includes(incomeTaxPreview.suggested_unavailable.code) ? { verify: '1' } : {} }">
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.search" /></svg>
                     {{ t(incomeTaxPreview.suggested_unavailable.code === 'nonprofit_dppo_sources_incomplete'
                       ? 'accounting.closing.income_tax.nonprofit_sources_fix' : 'accounting.closing.income_tax.nonprofit_assessment_fix') }}

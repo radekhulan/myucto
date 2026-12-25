@@ -15,7 +15,8 @@ const DateInput = defineComponent({ props: ['modelValue'], emits: ['update:model
 const period = { id: 11, starts_on: '2026-01-01', ends_on: '2026-12-31', status: 'open' }
 const amounts = { recognized_cents: 100000, budget_cents: 70000, drawdown_cents: 60000, budget_remaining_cents: 10000, available_cents: 10000, uses: [] }
 const policy: FundingPolicy = { kind: 'gift', title: 'Synthetic gift', purpose: 'Youth sports', evidence: 'Synthetic agreement', provider_id: 21, budget_cents: 70000, valid_from: '2026-01-01', valid_to: '2026-12-31', activity_kind_ids: [31], account_prefixes: ['518'], source_anchor: 'line:41', source_members: ['line:41'] }
-function mounted(locale = 'cs', canManage = true) { return mount(Workspace, { props: { supplier: 5, canManage }, global: { plugins: [createI18n({ legacy: false, locale, messages: { cs, en } })], stubs: { ActionBar, DateInput, RouterLink: true } } }) }
+const RouterLink = defineComponent({ props: ['to'], setup: (p, { slots }) => () => h('a', { 'data-to': JSON.stringify(p.to) }, slots.default?.()) })
+function mounted(locale = 'cs', canManage = true) { return mount(Workspace, { props: { supplier: 5, canManage }, global: { plugins: [createI18n({ legacy: false, locale, messages: { cs, en } })], stubs: { ActionBar, DateInput, RouterLink } } }) }
 async function pick(w: ReturnType<typeof mounted>, field: string, values: string[]) { const select = w.findAllComponents(MultiSelectFilter).find(c => c.attributes('data-field') === field); expect(select).toBeDefined(); select!.vm.$emit('update:modelValue', values); await flushPromises() }
 async function fill(w: ReturnType<typeof mounted>) {
  await flushPromises(); await w.get('[data-action="new"]').trigger('click'); await flushPromises()
@@ -38,6 +39,11 @@ describe('Funding purpose workspace', () => {
  })
  it.each(['cs', 'en'])('renders translated %s terms with human source and provider selections', async locale => {
   const w = mounted(locale); await fill(w); expect(w.text()).toContain((locale === 'cs' ? cs : en).nonprofitFunding.title); expect(w.text()).toContain('Synthetic donor'); expect(w.text()).toContain('Synthetic accepted gift'); expect(w.text()).not.toContain('nonprofitFunding.'); w.unmount()
+ })
+ it.each([[true, {}], [false, { verify: '1' }]] as const)('asks to verify an assessment the server does not consider current (current %s)', async (current, query) => {
+  api.choices.mockResolvedValue({ ...(await api.choices()), assessment_current: current })
+  const w = mounted(); await flushPromises(); await w.get('[data-action="new"]').trigger('click'); await flushPromises()
+  expect(JSON.parse(w.get('a[data-to*="accounting-nonprofit-tax"]').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: 11 }, query }); w.unmount()
  })
  it('requires preview and acknowledgement before one exact confirmation', async () => {
   const w = mounted(); await fill(w); expect(api.confirm).not.toHaveBeenCalled(); await review(w); expect(api.preview.mock.calls[0]?.slice(0, 2)).toEqual([5, 11]); expect(api.preview.mock.calls[0]?.[3]).toEqual(policy)

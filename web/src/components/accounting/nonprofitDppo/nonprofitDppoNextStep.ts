@@ -4,6 +4,8 @@ import { PENDING_RESULT_CODE } from '@/utils/resultDecisionLink'
 
 export const NOT_ACCEPTED_CODE = 'nonprofit_dppo_calculation_not_accepted'
 export const SOURCES_INCOMPLETE_CODE = 'nonprofit_dppo_sources_incomplete'
+/** Server odmítl potvrzené posouzení. Jeho stránka to sama nepozná, odkaz na ni proto nese `verify=1`. */
+export const ASSESSMENT_REFUSED_CODES: readonly string[] = ['nonprofit_dppo_assessment_required', 'nonprofit_dppo_j6_receipt_invalid', 'nonprofit_dppo_profile_conflict']
 
 /** Výpočet přiznání: `mismatch` = důkaz nesouhlasí s obdobím, `rejected` = server ho odmítl (4xx), `forbidden` = chybí právo číst výkazy. */
 export type NativeResult = 'none' | 'ok' | 'preliminary' | 'mismatch' | 'network' | 'rejected' | 'forbidden'

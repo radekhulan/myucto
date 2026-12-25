@@ -22,6 +22,8 @@ const busy = ref(false), error = ref(''), notice = ref(''), preview = ref<Fundin
 let alive = true, generation = 0, formRevision = 0
 const openPeriods = computed(() => periods.value.filter(p => p.status === 'open' || p.status === 'closing'))
 const chosenPeriod = computed(() => periods.value.find(p => p.id === period.value))
+/** Potvrzené posouzení, které server za aktuální nepovažuje, by jeho stránka sama ukázala jako hotové. */
+const taxReview = computed(() => ({ name: 'accounting-nonprofit-tax', params: { id: period.value }, query: choices.value?.period.id === period.value && !choices.value.assessment_current ? { verify: '1' } : {} }))
 const selectedSource = computed(() => choices.value?.sources.find(s => s.anchor === draft.value?.source_anchor))
 const policy = computed<FundingPolicy | null>(() => {
  const d = draft.value, amount = fundingCents(budget.value)
@@ -120,7 +122,7 @@ onMounted(() => { void reload() })
   <ActionBar :actions="actions" />
   <p v-if="overview && !overview.complete" role="status" class="rounded border border-warning-300 p-3">{{ t('nonprofitFunding.incomplete') }}</p>
   <label :class="[formLabel, 'max-w-lg']">{{ t('nonprofitFunding.period') }}<select v-model.number="period" :class="input" :disabled="busy || !!preview" data-field="period" @change="draft && loadChoices()"><option :value="0">{{ t('nonprofitFunding.choose') }}</option><option v-for="p in periods" :key="p.id" :value="p.id">{{ range(p.starts_on, p.ends_on) }} · {{ t(`nonprofitFunding.period_${p.status}`) }}</option></select></label>
-  <RouterLink v-if="period" :to="{ name: 'accounting-nonprofit-tax', params: { id: period } }" :class="btnOutline('neutral')"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.doc" /></svg>{{ t('nonprofitFunding.taxReview') }}</RouterLink>
+  <RouterLink v-if="period" :to="taxReview" :class="btnOutline('neutral')"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.doc" /></svg>{{ t('nonprofitFunding.taxReview') }}</RouterLink>
   <section v-if="draft" class="space-y-4 rounded-lg border bg-surface p-4">
    <h2 class="font-semibold">{{ t(editing ? 'nonprofitFunding.edit' : 'nonprofitFunding.new') }}</h2>
    <p v-if="choices && !choices.assessment_current && !editing" class="text-warning-700">{{ t('nonprofitFunding.assessmentRequired') }}</p>

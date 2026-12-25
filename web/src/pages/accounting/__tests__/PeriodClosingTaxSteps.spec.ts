@@ -235,10 +235,10 @@ describe('PeriodClosing.vue - daň z příjmů a odložená daň', () => {
   })
 
   it.each([
-    ['nonprofit_dppo_assessment_required', true], ['nonprofit_dppo_j6_receipt_invalid', true],
-    ['nonprofit_dppo_legal_profile_required', false], ['nonprofit_dppo_profile_conflict', false],
-    ['nonprofit_dppo_statement_reconciliation_failed', false],
-  ])('radu potvrdit posouzení ukáže jen u důvodu, který potvrzení řeší: %s', async (code, hint) => {
+    ['nonprofit_dppo_assessment_required', true, true], ['nonprofit_dppo_j6_receipt_invalid', true, true],
+    ['nonprofit_dppo_legal_profile_required', false, false], ['nonprofit_dppo_profile_conflict', false, true],
+    ['nonprofit_dppo_statement_reconciliation_failed', false, false],
+  ])('radu potvrdit posouzení ukáže jen u důvodu, který potvrzení řeší, a odmítnuté posouzení pošle ověřit: %s', async (code, hint, verify) => {
     m.state.mockResolvedValue(makeState())
     m.incomeTaxPreview.mockResolvedValue(taxPreview({ suggested_amount: null, suggested_source: null, has_finalized_return: false,
       suggested_unavailable: { code, message: 'Synthetic' } }))
@@ -248,7 +248,9 @@ describe('PeriodClosing.vue - daň z příjmů a odložená daň', () => {
     expect(wrapper.get('[data-test="income-tax-unavailable"]').text()).toContain('accounting.closing.income_tax.suggestion_unavailable')
     const text = wrapper.find('[data-test="income-tax-unavailable-hint"]')
     expect(text.exists() ? text.text() : null).toBe(hint ? 'accounting.closing.income_tax.nonprofit_assessment_hint' : null)
-    expect(wrapper.find('[data-test="income-tax-unavailable-fix"]').exists()).toBe(true)
+    // Bez příznaku by stránka ukázala odmítnuté posouzení jako hotové.
+    const fix = wrapper.findAllComponents({ name: 'RouterLink' }).find(link => link.attributes('data-test') === 'income-tax-unavailable-fix')
+    expect(fix?.props('to')).toEqual({ name: 'accounting-nonprofit-tax', params: { id: 1 }, query: verify ? { verify: '1' } : {} })
   })
 
   it('po návratu z opravy podkladů obnoví návrh daně a zachová ruční částku', async () => {
