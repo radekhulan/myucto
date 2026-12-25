@@ -51,6 +51,34 @@ describe('NonprofitTaxProgress', () => {
     expect(row(w, 'assessment').text()).toContain('nonprofitTaxProgress.notes.assessment.sourcesSame')
   })
 
+  it('keeps doubting the revision after a finding until a check passes', async () => {
+    const w = render()
+    const assessment = () => row(w, 'assessment').attributes('data-status')
+    await verify(w, { applicable: true, complete: false, findings: [{ code: 'assessment_prior_year_stale' }] })
+    // Změna podpisu (obnovený přehled, uložené rozhodnutí) výsledek zruší, pochybnost ne.
+    await w.setProps({ signature: 'b' })
+    expect(assessment()).not.toBe('done')
+    let answer: (value: unknown) => void = () => {}
+    mocks.checkFindings.mockReturnValueOnce(new Promise((_, reject) => { answer = reject }))
+    await w.get('[data-action="verify"]').trigger('click')
+    expect(assessment()).not.toBe('done')
+    answer(new Error('offline'))
+    await flushPromises()
+    expect(assessment()).not.toBe('done')
+    await verify(w, { applicable: true, complete: false, findings: [] })
+    expect(assessment()).not.toBe('done')
+    await verify(w, { applicable: true, complete: true, findings: [] })
+    await w.setProps({ signature: 'c' })
+    expect(assessment()).toBe('done')
+    // Nová revize ani jiné období nález nedědí.
+    await verify(w, { applicable: true, complete: false, findings: [{ code: 'assessment_stale' }] })
+    await w.setProps({ signature: 'd', state: { ...base, assessment: { ...base.assessment!, revision: 3 } } })
+    expect(assessment()).toBe('done')
+    await verify(w, { applicable: true, complete: false, findings: [{ code: 'assessment_stale' }] })
+    await w.setProps({ periodId: 8, signature: 'e' })
+    expect(assessment()).toBe('done')
+  })
+
   it('finishes a running check although the state is replaced meanwhile', async () => {
     const w = render()
     let answer: (value: unknown) => void = () => {}

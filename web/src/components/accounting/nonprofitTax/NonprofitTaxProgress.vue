@@ -46,18 +46,18 @@ const banner = ref('')
 const priorYears = ref<{ id: number | null; text: string } | null>(null)
 onActivated(() => { priorYears.value = null })
 watch(() => props.state.preview || props.state.assessment?.status === 'confirmed', done => { if (done) priorYears.value = null })
-/** Příčinu nálezu mohl mezitím někdo odstranit: po návratu ho box netvrdí dál, posouzení ale do nového ověření hotové není. */
-const recheck = ref(false)
+/** Revize, u které ověření našlo problém. I když výsledek už neplatí, hotová není, dokud nové ověření neprojde bez nálezu. */
+const doubted = ref<number | null>(null)
+watch(() => props.periodId, () => { doubted.value = null })
+// Příčinu nálezu mohl mezitím někdo odstranit: po návratu ho box netvrdí dál a nabídne nové ověření.
 useReturnRefresh(() => {
   const found = verification.value
   if (!found || !(found.assessment.length + found.profile.length + found.dimensions.length)) return
   resetVerification()
-  recheck.value = true
 })
 let ticket = 0
 function resetVerification() {
   ticket++
-  recheck.value = false
   verification.value = null
   verifying.value = false
   verifyError.value = ''
@@ -102,7 +102,10 @@ async function verify() {
       if (years.length) priorYears.value = { id: years.at(-1)!.period_id ?? null, text: years.map(priorYearLabel).join('; ') }
     }
     // Smíšené rámce server dál neposuzuje: o aktuálnosti revize výsledek nic neříká.
-    if (!mixed) verification.value = next
+    if (!mixed) {
+      verification.value = next
+      doubted.value = result.complete === true ? null : props.state.assessment?.revision ?? null
+    }
     if (result.complete === true && !mixed) emit('verified')
   } catch (error) {
     if (current !== ticket) return
@@ -113,7 +116,7 @@ async function verify() {
   }
 }
 
-const steps = computed(() => nonprofitTaxSteps({ ...props.state, ...(recheck.value && props.state.assessment ? { assessment: { ...props.state.assessment, rejected: true } } : {}), verification: verification.value, priorYears: priorYears.value?.text }))
+const steps = computed(() => nonprofitTaxSteps({ ...props.state, ...(props.state.assessment && doubted.value === props.state.assessment.revision ? { assessment: { ...props.state.assessment, rejected: true } } : {}), verification: verification.value, priorYears: priorYears.value?.text }))
 watch(() => verification.value?.withdrawFirst === true || (priorYears.value !== null && props.state.assessment?.status === 'withdrawn'), blocked => emit('previewBlocked', blocked))
 function noteText(note: NonprofitTaxStepNote | null): string {
   if (!note) return ''

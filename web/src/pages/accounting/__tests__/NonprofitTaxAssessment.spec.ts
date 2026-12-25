@@ -837,12 +837,13 @@ describe('Nonprofit tax assessment progress box', () => {
     expect(wrapper.text()).toContain('nonprofitTaxJ6.stale')
     wrapper.unmount()
     // Zapnutý modul SVJ nebo převedené posouzení revizi profilu nemění, pozná je hlava historie.
-    for (const legal of [{ conflict: null, unprovable: true }, { manual: true }]) {
+    // Nová revize posouzení od kolegy má jiné id, i když se shoda nezměnila.
+    for (const legal of [{ conflict: null, unprovable: true }, { manual: true }, { assessment_id: 10, revision_no: 2 }]) {
       mocks.history.mockResolvedValue(head())
       const other = render()
       await flushPromises()
       expect(other.text()).not.toContain('nonprofitTaxJ6.stale')
-      mocks.history.mockResolvedValue(head(legal))
+      mocks.history.mockResolvedValue('assessment_id' in legal ? { ...head(), head: { ...head().head, ...legal } } : head(legal))
       await back()
       expect(other.text()).toContain('nonprofitTaxJ6.stale')
       other.unmount()
