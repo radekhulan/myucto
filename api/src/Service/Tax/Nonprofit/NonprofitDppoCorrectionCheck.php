@@ -328,10 +328,14 @@ final readonly class NonprofitDppoCorrectionCheck
     private static function targets(array $rows, array $candidates, array $originals, array $known): array
     {
         $out = $notes = $returned = [];
-        // Kolik do základu vrací letošní platné dobropisy dokladu dohromady; v činnosti mimo předmět daně nevrací nic.
+        // Kolik vrací letošní platné dobropisy dokladu dohromady: jen v předmětu daně (0) a podle zadání včetně činností mimo něj (1).
         foreach ($originals as $line => $original) {
+            if (!$original['standing']) continue;
+            $row = $rows[$candidates[$line]];
             $key = implode(',', array_column($original['document'], 'line_id'));
-            if ($original['standing'] && ($rows[$candidates[$line]]['classification']['regime'] ?? null) !== 'out_of_scope') $returned[$key] = ($returned[$key] ?? 0) - $rows[$candidates[$line]]['decision']['deductible_cents'];
+            $returned[$key] ??= [0, 0];
+            if (($row['classification']['regime'] ?? null) !== 'out_of_scope') $returned[$key][0] -= $row['decision']['deductible_cents'];
+            $returned[$key][1] -= $row['decision']['deductible_cents'];
         }
         foreach ($originals as $line => $original) {
             $row = $rows[$candidates[$line]];
@@ -345,7 +349,7 @@ final readonly class NonprofitDppoCorrectionCheck
             $certain = $provable && ($deductible === 0 || $deductible === $amount);
             // Zacházení s dobropisy z dřívějších let vazby neříkají, počítají se proto jako neuznané. Storno opravuje jeden řádek.
             $fits = $original['basis'] === CostCorrections::CREDIT_NOTE && $original['standing']
-                && $original['corrected_cents'] - ($returned[implode(',', array_column($original['document'], 'line_id'))] ?? 0) <= $amount - $deductible;
+                && $original['corrected_cents'] - $returned[implode(',', array_column($original['document'], 'line_id'))][$outside ? 1 : 0] <= $amount - $deductible;
             if (!$certain) [$deductible, $amount] = self::sums($sources);
             if ($deductible !== 0 && $deductible !== $amount) {
                 // Řádky stejné činnosti jsou nejbližší odhad.

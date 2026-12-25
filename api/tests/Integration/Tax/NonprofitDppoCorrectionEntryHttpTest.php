@@ -566,6 +566,19 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertSame([array_fill_keys($credits, NonprofitDppoCorrectionCheck::PARTIAL), true], [$this->reasons(), $this->check()['can_finalize']]);
     }
 
+    /** Zčásti uznaná faktura i její dobropisy celé v činnosti mimo předmět daně: správné zadání se nevypíše. */
+    public function testForcedCreditNoteEntirelyOutOfScopeIsNotReported(): void
+    {
+        $this->post('602', '1000.00');
+        $invoice = $this->purchase();
+        $costs = $this->postLines([['518', '100.00'], ['518', '100.00']], source: $invoice);
+        $credit = $this->post('518', '-100.00', source: $this->purchase($invoice));
+        $forced = $this->nonDeductibleCredit($invoice, '-100.00');
+        $this->nonbusiness = [$this->post('602', '100.00'), $this->post('518', '300.00'), ...$costs, $credit, $forced];
+        $this->confirm([], [], [$costs[1] => 0, $forced => 0]);
+        self::assertSame([[], true], [$this->reasons(), $this->check()['can_finalize']]);
+    }
+
     /** Neuznanou část vyčerpal už loňský dobropis, letošní nedaňový se do ní proto nevejde. */
     public function testForcedCreditNoteAfterPriorCreditNoteWarns(): void
     {
