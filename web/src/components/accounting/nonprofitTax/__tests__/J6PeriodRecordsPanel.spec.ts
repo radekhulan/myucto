@@ -188,7 +188,12 @@ describe('J6PeriodRecordsPanel', () => {
     expect(['item', 'item-assess', 'count-write', 'run'].map(name => wrapper.find(at('period-records-' + name)).exists())).toEqual([false, false, false, false])
     expect(wrapper.find(at('period-records-close')).attributes('disabled')).toBeUndefined()
     await wrapper.setProps({ disabled: false })
+    let refreshed!: (value: unknown) => void
+    mocks.plan.mockReturnValueOnce(new Promise(resolve => { refreshed = resolve }))
     await wrapper.find(at('period-records-refresh')).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(at('period-records-item')).exists()).toBe(false)
+    refreshed(step({ counts: { write: 1 } }))
     await flushPromises()
     expect(mocks.plan.mock.calls.at(-1)![4]).toMatchObject({ revision: 5 })
     expect(wrapper.find(at('period-records-run')).exists()).toBe(true)
@@ -246,7 +251,7 @@ describe('J6PeriodRecordsPanel', () => {
     await flushPromises()
     await wrapper.find(at('period-records-run')).trigger('click')
     await flushPromises()
-    expect(wrapper.emitted('failed')).toEqual([[failure]])
+    expect(wrapper.emitted('failed')).toEqual([[failure, false]])
     expect(wrapper.find(at('period-records-count-write')).text()).toContain('Doplněno: 1')
   })
 

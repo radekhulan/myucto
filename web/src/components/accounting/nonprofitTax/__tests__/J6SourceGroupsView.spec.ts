@@ -141,7 +141,7 @@ describe('J6SourceGroups', () => {
     // Přehled čeká na obnovení: panel plochy by akci odmítl beze slova, skupinu ale jde dál rozhodovat.
     const outdated = render({ outdated: true })
     await flushPromises()
-    expect(all(outdated, 'group-row')[0]!.getComponent(RowActionsMenu).props('actions').map(item => [item.key, item.disabled])).toEqual([['apply', true], ['save', true], ['redo', false]])
+    expect(all(outdated, 'group-row')[0]!.getComponent(RowActionsMenu).props('actions').map(item => [item.key, item.disabled, item.disabledReason])).toEqual([['apply', true, 'nonprofitTaxJ6.stale'], ['save', true, 'nonprofitTaxJ6.stale'], ['redo', false, undefined]])
     const readOnly = render({ editable: false })
     await flushPromises()
     expect(readOnly.findComponent(RowActionsMenu).exists()).toBe(false)

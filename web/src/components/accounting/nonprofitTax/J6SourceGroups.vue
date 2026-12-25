@@ -229,9 +229,10 @@ function closeRedo() {
 function recordActions(group: J6MergedGroup): RowAction[] {
   if (!props.editable) return []
   const disabled = !!block.value || props.busy || running.value || loading.value
+  const disabledReason = props.outdated ? t('nonprofitTaxJ6.stale') : undefined
   return [
-    { key: 'apply', label: t('nonprofitTaxPeriodRecords.apply.action'), icon: 'download', variant: 'primary', disabled: disabled || !!props.outdated, run: () => emit('period-records', 'apply', group.key, groupLabel(group)) },
-    { key: 'save', label: t('nonprofitTaxPeriodRecords.save.action'), icon: 'archive', variant: 'success', disabled: disabled || !!props.outdated, show: group.decided > 0, run: () => emit('period-records', 'save', group.key, groupLabel(group)) },
+    { key: 'apply', label: t('nonprofitTaxPeriodRecords.apply.action'), icon: 'download', variant: 'primary', disabled: disabled || !!props.outdated, disabledReason, run: () => emit('period-records', 'apply', group.key, groupLabel(group)) },
+    { key: 'save', label: t('nonprofitTaxPeriodRecords.save.action'), icon: 'archive', variant: 'success', disabled: disabled || !!props.outdated, disabledReason, show: group.decided > 0, run: () => emit('period-records', 'save', group.key, groupLabel(group)) },
     { key: 'redo', label: t('nonprofitTaxPeriodRecords.redo.action'), icon: 'cycle', variant: 'warning', disabled, show: group.decided > 0 && !ROW_ONLY_BRANCHES.has(group.branch), run: () => { void askRedo(group) } },
   ]
 }

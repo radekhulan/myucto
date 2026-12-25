@@ -38,8 +38,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** Koncept po použití uložených rozhodnutí. */
   changed: [envelope: J6DraftEnvelope]
-  /** `current` = plocha už dostala aktuální koncept, souběžná změna konceptu ji nezastará. */
-  failed: [error: unknown, current?: boolean]
+  /** `reloaded`: true = plocha už dostala aktuální koncept, false = po zápisu se ho nepodařilo načíst a plocha je zastaralá. */
+  failed: [error: unknown, reloaded?: boolean]
   /** Začíná nová akce: hláška předchozí už neplatí. */
   started: []
   /** Zrušena uložená rozhodnutí období. */
@@ -116,6 +116,8 @@ const kindLabel = (id: string) => activityKindLabel(t, kinds.value.find(kind => 
 
 async function open(mode: PeriodRecordMode, scope: PeriodRecordScope = {}, replacing = false, label = '') {
   if (blocked.value || !props.canManage || !props.draft) return
+  // Zastaralý náhled se do přepočtu nevrací na obrazovku.
+  if (outdated.value) records.reset()
   replace.value = replacing
   group.value = label
   outdated.value = false
@@ -184,19 +186,20 @@ async function run() {
     listToken.value++
     // Koncept předat dřív než chybu: jeho převzetí hlášku plochy smaže.
     // Po chybě i beze změny známé revize: odpověď zapsané dávky se mohla ztratit.
-    let current = false
+    let reloaded: boolean | undefined
     if (out.revision !== before || (mode === 'apply' && !out.complete)) {
       try {
         const envelope = await nonprofitTaxJ6Api.getDraft(supplierId, periodId, id)
         if (left()) return interrupted()
         emit('changed', envelope)
-        current = true
+        reloaded = true
       } catch (value) {
-        if (out.complete && !left()) emit('failed', value)
+        reloaded = false
+        if (out.complete && !left()) emit('failed', value, reloaded)
       }
     }
     if (left()) return interrupted()
-    if (!out.complete) emit('failed', out.failure, current)
+    if (!out.complete) emit('failed', out.failure, reloaded)
     else toast.success(t(`nonprofitTaxPeriodRecords.${mode}.done`, { count }, count))
   } finally {
     acting.value = false

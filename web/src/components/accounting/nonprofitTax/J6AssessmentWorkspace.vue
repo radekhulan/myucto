@@ -920,10 +920,16 @@ const recordsReason = computed(() => groupOpen.value ? t('nonprofitTaxPeriodReco
   : sourceStale.value ? t('nonprofitTaxJ6.errors.nonprofit_tax_draft_source_stale')
   : rulesChanged.value ? t('nonprofitTaxJ6.errors.nonprofit_tax_draft_rules_changed') : serverReason('group'))
 const recordsBlocked = computed(() => !editable.value || outdatedView.value || groupOpen.value || sourceStale.value || rulesChanged.value || !serverAllows('group'))
-/** Po zastaveném použití plocha drží koncept načtený až po chybě: souběžnou změnu konceptu už obsahuje. */
-function recordsFailed(value: unknown, current = false) {
+/** Použití mění koncept po dávkách: načetl-li se po něm znovu, plocha je aktuální i po souběžné změně; nenačetl-li se, je zastaralá. */
+function recordsFailed(value: unknown, reloaded?: boolean) {
   report(value)
-  if (current && codeOf(value) === 'nonprofit_tax_draft_changed') stale.value = false
+  if (reloaded === false) {
+    stale.value = true
+    invalidatePages()
+  } else if (reloaded && codeOf(value) === 'nonprofit_tax_draft_changed') {
+    stale.value = false
+    reloadDecisions()
+  }
 }
 /** Řádek změněný od uložení: editor ho předvyplní uloženým; `decided` = v konceptu je ještě dřívější převzaté rozhodnutí. */
 function assessSaved(target: { source_id: string; payload: J6TaxDecision; decided: boolean }) {
