@@ -244,7 +244,10 @@ watch(tracking, () => { trackingSearch.value = ''; trackingPage.value = 1 })
 // Balení (issue #17): detail je jen přehled, upravuje se v editoru karty
 // společně s ostatními údaji (jedno Uložit).
 const packaging = ref<StockItemPackaging | null>(null)
-const movLoading = ref(false)
+const movLoading = ref(true)
+const movFailed = ref(false)
+const movEmpty = computed(() => !movLoading.value && !movFailed.value && movements.value.length === 0)
+const canReadSales = computed(() => auth.canRead('invoices'))
 const movOffset = ref(0)
 const movLimit = 50
 const movHasMore = ref(true)
@@ -284,6 +287,7 @@ async function loadMovements(reset = false) {
   if (reset) { movements.value = []; movOffset.value = 0; movHasMore.value = true }
   if (!movHasMore.value) return
   movLoading.value = true
+  movFailed.value = false
   try {
     const r = await stockApi.itemMovements(id.value, {
       order: newestFirst.value ? 'desc' : 'asc', limit: movLimit, offset: movOffset.value,
@@ -295,6 +299,7 @@ async function loadMovements(reset = false) {
     movOffset.value += r.items.length
     movHasMore.value = r.items.length === movLimit
   } catch (e: any) {
+    movFailed.value = true
     toast.error(e?.response?.data?.error?.message || t('common.error'))
   } finally {
     movLoading.value = false
@@ -398,7 +403,7 @@ const actions = computed<ActionItem[]>(() => [
   },
   {
     key: 'sales', label: t('stock.item_detail.sales'), icon: 'chart', tier: 'secondary', variant: 'neutral',
-    show: auth.canRead('invoices'), to: { path: '/stock/reports', query: { tab: 'sales', stock_item_id: id.value } },
+    show: canReadSales.value, to: { path: '/stock/reports', query: { tab: 'sales', stock_item_id: id.value } },
   },
   {
     key: 'item-labels', label: t('stock.item_labels.title'), icon: 'printer', tier: 'overflow', variant: 'neutral',
@@ -677,15 +682,15 @@ const openingBalanceNum = 0
             {{ t('cash.book_newest_first') }}
           </button>
         </div>
-        <EmptyState v-if="movements.length === 0 && !movLoading && item.is_stocked === false" dense accent="neutral" icon="chart"
+        <EmptyState v-if="movEmpty && item.is_stocked === false" dense accent="neutral" icon="chart"
           :title="t('stock.item_detail.no_movements_service')"
-          :message="t('stock.item_detail.no_movements_service_hint')"
-          :cta="auth.canRead('invoices') ? t('stock.item_detail.sales') : undefined" cta-icon="chart"
-          :to="`/stock/reports?tab=sales&stock_item_id=${id}`" />
-        <EmptyState v-else-if="movements.length === 0 && !movLoading" dense accent="neutral" icon="swap"
+          :message="canReadSales ? t('stock.item_detail.no_movements_service_hint') : undefined"
+          :cta="canReadSales ? t('stock.item_detail.sales') : undefined" cta-icon="chart"
+          :to="canReadSales ? `/stock/reports?tab=sales&stock_item_id=${id}` : undefined" />
+        <EmptyState v-else-if="movEmpty" dense accent="neutral" icon="swap"
           :title="t('stock.item_detail.empty_movements')"
           :message="t('stock.item_detail.empty_movements_hint')" />
-        <div v-else class="overflow-x-auto">
+        <div v-else-if="movements.length" class="overflow-x-auto">
           <table class="w-full text-sm" data-density-table>
             <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide">
               <tr>
@@ -744,7 +749,8 @@ const openingBalanceNum = 0
             </tbody>
           </table>
         </div>
-        <div v-if="movHasMore" class="px-5 py-3 border-t border-neutral-100 text-center">
+        <EmptyState v-if="movFailed" dense variant="failed" @action="loadMovements()" />
+        <div v-else-if="movHasMore" class="px-5 py-3 border-t border-neutral-100 text-center">
           <button type="button" @click="loadMovements()" :disabled="movLoading" :class="btnOutline('neutral')">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 14l-7 7m0 0l-7-7m7 7V3"/></svg>
             {{ movLoading ? t('common.loading') : t('stock.item_detail.load_more') }}

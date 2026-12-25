@@ -1534,8 +1534,10 @@ pohybů je prázdný. Jméno odběratele je z dokladu, tedy takové, jaké bylo 
 vystavení. Uživatel bez práva číst vydané, resp. přijaté faktury vidí jen skladový
 doklad, bez faktury, partnera a ceny. Oba sloupce jsou i v exportu skladové karty.
 
-Karta bez skladové evidence (služba, práce) pohyby nemá. Místo nich detail odkáže na
-**Prodeje karty** se seznamem faktur, na kterých se objevila.
+U karty bez skladové evidence (například služby) s prázdnou historií najdete v části
+**Pohyby** odkaz na **Prodeje karty**, pokud máte právo číst vydané faktury.
+V sestavě můžete změnit období, které ve výchozím nastavení začíná 1. ledna aktuálního roku.
+Pokud jste skladovou evidenci u karty vypnuli dodatečně, dřívější pohyby zůstanou viditelné.
 
 Akce v hlavičce detailu: **Nová výdejka**, **Nová příjemka** a **Nová převodka**
 (každá otevře nový skladový doklad daného typu s touto kartou na prvním řádku),

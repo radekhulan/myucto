@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   context: null as Record<string, unknown> | null,
   vatRates: [{ id: 1, rate_percent: 21, is_reverse_charge: false }] as Array<Record<string, unknown>>,
   deniedWrite: new Set<string>(),
+  readInvoices: true,
   inventory: [] as Array<Record<string, unknown>>,
   assignmentStock: [] as SerialAssignmentStock[],
   assignSerialNumbers: vi.fn(),
@@ -72,7 +73,7 @@ vi.mock('@/composables/useFormat', () => ({
   formatDate: (value: string) => value,
 }))
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ canRead: () => true, canWrite: (key: string) => !m.deniedWrite.has(key) }),
+  useAuthStore: () => ({ canRead: (key: string) => key !== 'invoices' || m.readInvoices, canWrite: (key: string) => !m.deniedWrite.has(key) }),
 }))
 const supplier = reactive({ currentSupplierId: 1, currentSupplier: { id: 1, is_vat_payer: true } })
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => supplier }))
@@ -446,10 +447,12 @@ describe('ItemDetail tabs', () => {
   })
 
   it.each([
-    { stocked: false, title: 'stock.item_detail.no_movements_service', cta: 'stock.item_detail.sales' },
-    { stocked: true, title: 'stock.item_detail.empty_movements', cta: undefined },
-  ])('prázdné pohyby: karta bez skladové evidence odkáže na prodeje (skladová $stocked)', async ({ stocked, title, cta }) => {
+    { stocked: false, readInvoices: true, title: 'stock.item_detail.no_movements_service', cta: 'stock.item_detail.sales' },
+    { stocked: false, readInvoices: false, title: 'stock.item_detail.no_movements_service', cta: undefined },
+    { stocked: true, readInvoices: true, title: 'stock.item_detail.empty_movements', cta: undefined },
+  ])('prázdné pohyby při skladové evidenci $stocked a čtení faktur $readInvoices', async ({ stocked, readInvoices, title, cta }) => {
     m.item = { is_stocked: stocked }
+    m.readInvoices = readInvoices
     const wrapper = mount(ItemDetail, {
       global: { stubs: { ActionBar: true, EmptyState: true, ItemDuplicateDialog: true, ItemTemplatesPanel: true, ProductRelationsPanel: true } },
     })
@@ -457,7 +460,29 @@ describe('ItemDetail tabs', () => {
     try {
       const state = wrapper.findAllComponents({ name: 'EmptyState' }).find(c => c.props('title') === title)!
       expect(state.props('cta')).toBe(cta)
-      if (cta) expect(state.props('to')).toBe('/stock/reports?tab=sales&stock_item_id=42')
+      expect(state.props('to')).toBe(cta ? '/stock/reports?tab=sales&stock_item_id=42' : undefined)
+      if (!readInvoices) expect(state.props('message')).toBeUndefined()
+    } finally {
+      wrapper.unmount()
+      m.readInvoices = true
+      m.item = {}
+    }
+  })
+
+  it('po chybě načtení ukáže prodeje služby až po úspěšném opakování', async () => {
+    m.item = { is_stocked: false }
+    vi.mocked(stockApi.itemMovements).mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mount(ItemDetail, {
+      global: { stubs: { ActionBar: true, ItemDuplicateDialog: true, ItemTemplatesPanel: true, ProductRelationsPanel: true } },
+    })
+    try {
+      await flushPromises()
+      const failed = wrapper.get('[data-empty-state="failed"]')
+      expect(wrapper.text()).not.toContain('stock.item_detail.no_movements_service')
+      await failed.get('button').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-empty-state="failed"]').exists()).toBe(false)
+      expect(wrapper.text()).toContain('stock.item_detail.no_movements_service_hint')
     } finally {
       wrapper.unmount()
       m.item = {}
