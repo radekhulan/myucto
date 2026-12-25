@@ -83,6 +83,7 @@ const blockReason = computed(() => {
   if (!action?.code) return ''
   return te('nonprofitTaxJ6.errors.' + action.code) ? t('nonprofitTaxJ6.errors.' + action.code) : action.message ?? ''
 })
+const blockText = computed(() => block.value === 'notAllowed' ? t('nonprofitTaxJ6.groups.blocked.notAllowed', { reason: blockReason.value }) : t('nonprofitTaxJ6.groups.blocked.' + block.value))
 const RESOLVE_ICONS: Partial<Record<J6GroupBlock, string>> = {
   sourceStale: ICONS.uturn, rulesChanged: ICONS.uturn, sourceNotCaptured: ICONS.uturn, profileConflict: ICONS.uturn, sourceIncomplete: ICONS.eye, proposals: ICONS.clipboardCheck, noSchema: ICONS.edit,
 }
@@ -229,7 +230,7 @@ function closeRedo() {
 function recordActions(group: J6MergedGroup): RowAction[] {
   if (!props.editable) return []
   const disabled = !!block.value || props.busy || running.value || loading.value
-  const disabledReason = props.outdated ? t('nonprofitTaxJ6.stale') : undefined
+  const disabledReason = props.outdated ? t('nonprofitTaxJ6.stale') : block.value ? blockText.value : undefined
   return [
     { key: 'apply', label: t('nonprofitTaxPeriodRecords.apply.action'), icon: 'download', variant: 'primary', disabled: disabled || !!props.outdated, disabledReason, run: () => emit('period-records', 'apply', group.key, groupLabel(group)) },
     { key: 'save', label: t('nonprofitTaxPeriodRecords.save.action'), icon: 'archive', variant: 'success', disabled: disabled || !!props.outdated, disabledReason, show: group.decided > 0, run: () => emit('period-records', 'save', group.key, groupLabel(group)) },
@@ -260,7 +261,7 @@ onMounted(() => {
 <template>
   <section class="space-y-3" data-test="j6-source-groups">
     <div v-if="block" data-test="groups-blocked" role="status" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">
-      <p>{{ block === 'notAllowed' ? t('nonprofitTaxJ6.groups.blocked.notAllowed', { reason: blockReason }) : t('nonprofitTaxJ6.groups.blocked.' + block) }}</p>
+      <p>{{ blockText }}</p>
       <button v-if="resolveAction" type="button" data-test="groups-blocked-resolve" class="mt-2 w-full justify-center whitespace-nowrap sm:w-auto" :class="btnOutline('warning')"
         :disabled="resolveAction.disabled" @click="emit('resolve', resolveAction.block)">
         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="resolveAction.icon" /></svg>{{ t('nonprofitTaxJ6.groups.blockedAction.' + resolveAction.block) }}

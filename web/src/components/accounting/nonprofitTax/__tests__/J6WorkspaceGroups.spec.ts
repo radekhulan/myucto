@@ -582,7 +582,8 @@ describe('J6 workspace progress', () => {
     expect(w.get('[data-test=period-records-reason]').text()).toBe('nonprofitTaxJ6.stale')
   })
 
-  it.each([['nonprofit_tax_draft_changed', true], ['nonprofit_tax_assessment_changed', false]])('a stopped apply goes on from the reloaded draft (%s)', async (code, goesOn) => {
+  // Koncept mohl v jiném okně dostat jinou metodu i podklady: načtený koncept sám plochu nesrovná.
+  it.each(['nonprofit_tax_draft_changed', 'nonprofit_tax_assessment_changed'])('a concurrent change stops applying until the overview is reloaded (%s)', async code => {
     const w = render()
     const groups = await groupsMode(w)
     const plan = { counts: { write: 2 }, items: [], activities: [], changes: 2, next: null, revision: 3, head: 9, posture: 'rules:narrow_vpp', check: 'token', invalidated: [] }
@@ -595,11 +596,10 @@ describe('J6 workspace progress', () => {
     await w.get('[data-test=period-records-run]').trigger('click')
     await flushPromises()
     expect(w.get('[role=alert]').text()).toContain('nonprofitTaxJ6.errors.' + code)
-    expect(w.get('[data-test=period-records-rest]').attributes('disabled') === undefined).toBe(goesOn)
-    await w.get('[data-test=period-records-rest]').trigger('click')
-    await flushPromises()
-    expect(records.plan.mock.calls.length).toBe(goesOn ? 2 : 1)
-    if (goesOn) expect(records.plan.mock.calls[1]![4]).toMatchObject({ group: 'g', revision: 6 })
+    expect(w.get('[data-test=period-records-count-write]').text()).toContain('nonprofitTaxPeriodRecords.result.apply.classes.write')
+    expect(w.get('[data-test=period-records-rest]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-test=period-records-reason]').text()).toBe('nonprofitTaxJ6.stale')
+    expect(w.emitted('progress')!.at(-1)![0]).toMatchObject({ outdated: true })
   })
 
   it.each(['nonprofit_tax_draft_source_stale', 'nonprofit_tax_draft_rules_changed'])('a change found by the write holds saving and applying until the draft is restored (%s)', async code => {
@@ -624,22 +624,6 @@ describe('J6 workspace progress', () => {
     expect(w.get('[data-test=period-records-reason]').text()).toBe('nonprofitTaxJ6.stale')
     expect(w.get('[data-test=period-records-rest]').attributes('disabled')).toBeDefined()
     expect(w.emitted('progress')!.at(-1)![0]).toMatchObject({ outdated: true })
-  })
-
-  it('a stopped apply shows the decisions of the reloaded draft', async () => {
-    const w = render()
-    await flushPromises()
-    api.decisions.mockResolvedValue({ draft, rows: [{ source_id: 'line:1', payload: { title: 'business' } }], after: null })
-    await w.get('[data-test=tab-decisions]').trigger('click')
-    await flushPromises()
-    records.plan.mockResolvedValue({ counts: { write: 2 }, items: [], activities: [], changes: 2, next: null, revision: 3, head: 9, posture: 'rules:narrow_vpp', check: 'token', invalidated: [] })
-    records.write.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed', message: 'Syntetická změna' } } } })
-    api.getDraft.mockResolvedValue({ draft: { ...draft, revision_no: 6 }, capabilities, legal_profile: legal, decision_schema: {} })
-    await w.get('[data-test=period-records-apply]').trigger('click')
-    await flushPromises()
-    await w.get('[data-test=period-records-run]').trigger('click')
-    await flushPromises()
-    expect(w.findAll('[data-test=decision-row]')).toHaveLength(1)
   })
 
   it('a change on another page holds the saved records until the overview is reloaded, the groups stay open', async () => {

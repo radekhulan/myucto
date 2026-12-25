@@ -38,8 +38,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** Koncept po použití uložených rozhodnutí. */
   changed: [envelope: J6DraftEnvelope]
-  /** `reloaded`: true = plocha už dostala aktuální koncept, false = po zápisu se ho nepodařilo načíst a plocha je zastaralá. */
-  failed: [error: unknown, reloaded?: boolean]
+  /** `unloaded` = koncept se po zápisu nepodařilo načíst, plocha je zastaralá. */
+  failed: [error: unknown, unloaded: boolean]
   /** Začíná nová akce: hláška předchozí už neplatí. */
   started: []
   /** Zrušena uložená rozhodnutí období. */
@@ -124,7 +124,7 @@ async function open(mode: PeriodRecordMode, scope: PeriodRecordScope = {}, repla
   emit('started')
   section.value?.scrollIntoView?.({ block: 'nearest' })
   section.value?.focus({ preventScroll: true })
-  if (await records.prepare(mode, scope, props.draft.revision_no, replacing) === null && records.failure.value) emit('failed', records.failure.value)
+  if (await records.prepare(mode, scope, props.draft.revision_no, replacing) === null && records.failure.value) emit('failed', records.failure.value, false)
 }
 /** Akce jednoho vypsaného řádku: rozhodnout změněný, přepsat uložené, nebo se k uloženému vrátit. */
 function itemAction(mode: PeriodRecordMode, item: PeriodRecordItem) {
@@ -186,20 +186,19 @@ async function run() {
     listToken.value++
     // Koncept předat dřív než chybu: jeho převzetí hlášku plochy smaže.
     // Po chybě i beze změny známé revize: odpověď zapsané dávky se mohla ztratit.
-    let reloaded: boolean | undefined
+    let unloaded = false
     if (out.revision !== before || (mode === 'apply' && !out.complete)) {
       try {
         const envelope = await nonprofitTaxJ6Api.getDraft(supplierId, periodId, id)
         if (left()) return interrupted()
         emit('changed', envelope)
-        reloaded = true
       } catch (value) {
-        reloaded = false
-        if (out.complete && !left()) emit('failed', value, reloaded)
+        unloaded = true
+        if (out.complete && !left()) emit('failed', value, unloaded)
       }
     }
     if (left()) return interrupted()
-    if (!out.complete) emit('failed', out.failure, reloaded)
+    if (!out.complete) emit('failed', out.failure, unloaded)
     else toast.success(t(`nonprofitTaxPeriodRecords.${mode}.done`, { count }, count))
   } finally {
     acting.value = false
@@ -327,7 +326,7 @@ defineExpose({ open })
 
     <J6PeriodRecordList v-if="listOpen" :key="props.supplierId + ':' + props.periodId + ':' + (props.draft?.id ?? 0)" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="props.draft?.id ?? null"
       :kinds="kinds" :editable="props.canManage && !props.locked && !props.busy && !running" :reload-token="listToken"
-      :leave-report="props.leaveReport" @started="emit('started')" @changed="cancelled" @writing="value => { cancelling = value }" @failed="value => emit('failed', value)" />
+      :leave-report="props.leaveReport" @started="emit('started')" @changed="cancelled" @writing="value => { cancelling = value }" @failed="value => emit('failed', value, false)" />
   </StepPanel>
   </div>
 </template>

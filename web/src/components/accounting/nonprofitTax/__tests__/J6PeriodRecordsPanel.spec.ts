@@ -213,7 +213,7 @@ describe('J6PeriodRecordsPanel', () => {
     await flushPromises()
     expect(wrapper.find(at('period-records-stopped')).exists()).toBe(true)
     expect(wrapper.find(at('period-records-error')).text()).toBe('conflict')
-    expect(wrapper.emitted('failed')).toEqual([[failure, true]])
+    expect(wrapper.emitted('failed')).toEqual([[failure, false]])
     expect(wrapper.emitted('changed')).toHaveLength(1)
     expect(mocks.success).not.toHaveBeenCalled()
   })
@@ -251,7 +251,7 @@ describe('J6PeriodRecordsPanel', () => {
     await flushPromises()
     await wrapper.find(at('period-records-run')).trigger('click')
     await flushPromises()
-    expect(wrapper.emitted('failed')).toEqual([[failure, false]])
+    expect(wrapper.emitted('failed')).toEqual([[failure, true]])
     expect(wrapper.find(at('period-records-count-write')).text()).toContain('Doplněno: 1')
   })
 
@@ -275,7 +275,7 @@ describe('J6PeriodRecordsPanel', () => {
     loaded({ draft: { ...draft, revision_no: 5 } })
     await flushPromises()
     expect(left.mock.calls).toEqual(leaves ? [[expect.stringMatching(/^Zápis rozhodnutí období se zastavil.*Potvrzených změn: 2.*Syntetická chyba/)]] : [])
-    if (!leaves) expect(wrapper.emitted('failed')).toEqual([[failure, true]])
+    if (!leaves) expect(wrapper.emitted('failed')).toEqual([[failure, false]])
   })
 
   it('a write that fails after leaving reports what was written and why it stopped', async () => {
@@ -680,7 +680,7 @@ describe('J6PeriodRecordList', () => {
       fail(failure)
       await flushPromises()
       expect(wrapper.emitted('writing')!.at(-1)).toEqual([false])
-      expect(wrapper.emitted('failed')).toEqual(leaves ? undefined : [[failure]])
+      expect(wrapper.emitted('failed')).toEqual(leaves ? undefined : [[failure, false]])
       expect(left.mock.calls).toEqual(leaves ? [['Zrušení uložených záznamů se nepodařilo. Syntetická chyba']] : [])
     }
   })
