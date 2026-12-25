@@ -7,6 +7,7 @@ namespace MyInvoice\Action\Settings;
 use MyInvoice\Http\Json;
 use MyInvoice\Service\Invoice\DefaultInvoiceNote;
 use MyInvoice\Service\Invoice\InvoiceNumberFormat;
+use MyInvoice\Service\Invoice\PaidOnIssueService;
 use MyInvoice\Service\Invoice\ProformaPaymentDocuments;
 use MyInvoice\Service\Tax\TaxOfficeCatalog;
 use MyInvoice\Infrastructure\Config\Config;
@@ -730,6 +731,8 @@ final class SettingsAction
             'default_prices_include_vat',
             // Výchozí zaokrouhlení nových faktur (migrace 2031), viz InvoiceRounding::supplierDefault().
             'default_rounding_mode', 'payment_gateway_name',
+            // Formy úhrady uhrazené vystavením (migrace 2535), validace níže
+            'paid_on_issue_methods',
             // Pohoda kódy; `pohoda_accounting_code` = předkontace (migrace 1376) — bez ní
             // si Pohoda po importu dosadí vlastní default a doklad se zaúčtuje jinam.
             'pohoda_account_code', 'pohoda_centre_code', 'pohoda_activity_code', 'pohoda_contract_code',
@@ -1300,6 +1303,13 @@ final class SettingsAction
             }
             $body['payment_gateway_name'] = trim($name) === '' ? null : trim($name);
         }
+        if (array_key_exists('paid_on_issue_methods', $body)) {
+            $methods = $body['paid_on_issue_methods'] ?? [];
+            if (!is_array($methods) || array_filter($methods, static fn (mixed $m): bool => !in_array($m, PaidOnIssueService::METHODS, true)) !== []) {
+                return Json::error($response, 'validation_failed', 'Uhrazené při vystavení: povolené formy úhrady jsou ' . implode(', ', PaidOnIssueService::METHODS) . '.', 400);
+            }
+            $body['paid_on_issue_methods'] = implode(',', array_intersect(PaidOnIssueService::METHODS, $methods)) ?: null;
+        }
         if (isset($body['pohoda_card_online_code'])) {
             $code = $body['pohoda_card_online_code'];
             if (!is_string($code) || mb_strlen($code) > 32 || preg_match('/[\x00-\x1F\x7F\x{FFFE}\x{FFFF}]/u', $code) !== 0) {
@@ -1786,6 +1796,7 @@ final class SettingsAction
         // Zjednodušený daňový doklad (migrace 2037): klíče vrátit vždy, i bez migrace.
         $row['simplified_number_format'] = ($row['simplified_number_format'] ?? null) ?: null;
         $row['simplified_hide_customer_default'] = (bool) ($row['simplified_hide_customer_default'] ?? false);
+        $row['paid_on_issue_methods'] = PaidOnIssueService::methods($row['paid_on_issue_methods'] ?? null);
         // Sklad (Epic SKLAD, migrace 1023) — opt-in modul; FE nav sekci gatuje MeAction.
         $row['stock_enabled']            = StockInstanceAvailability::allows($this->config) && (bool) ($row['stock_enabled'] ?? false);
         $row['stock_fifo_from']          = $row['stock_enabled'] ? ($row['stock_fifo_from'] ?? null) : null;

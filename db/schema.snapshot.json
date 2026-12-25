@@ -1437,7 +1437,8 @@
         "2531_procurement_approval.sql",
         "2532_procurement_invoice_matching.sql",
         "2533_procurement_remainders.sql",
-        "2534_sales_quotes_idoklad_id.sql"
+        "2534_sales_quotes_idoklad_id.sql",
+        "2535_supplier_paid_on_issue_methods.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -31998,6 +31999,7 @@
                 "oss_return_currency": "char(3) NOT NULL DEFAULT 'EUR'",
                 "oss_valid_from": "date NULL DEFAULT NULL",
                 "oss_valid_to": "date NULL DEFAULT NULL",
+                "paid_on_issue_methods": "varchar(100) NULL DEFAULT NULL",
                 "payment_gateway_name": "varchar(80) NULL DEFAULT NULL",
                 "payment_thanks_attach_paid_pdf": "tinyint(1) NOT NULL DEFAULT 0",
                 "payment_thanks_auto_send": "tinyint(1) NOT NULL DEFAULT 0",

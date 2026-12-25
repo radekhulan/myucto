@@ -647,4 +647,24 @@ describe('Nastavení — výchozí hodnoty dokladů', () => {
       wrapper.unmount()
     }
   })
+
+  it('uloží formy úhrady uhrazené vystavením; starší server volbu nevrací', async () => {
+    const box = '[data-test="paid-on-issue-methods"]'
+    const without = await mountSettings('documents')
+    expect(without.find(box).exists()).toBe(false)
+    without.unmount()
+
+    m.getSupplier.mockResolvedValue({ ...SUPPLIER, paid_on_issue_methods: ['card'] })
+    const wrapper = await mountSettings('documents')
+    try {
+      expect(wrapper.findAll(`${box} input`).map(i => i.attributes('value')))
+        .toEqual(['card', 'card_online', 'cash', 'cash_on_delivery', 'offset', 'other'])
+      await wrapper.get(`${box} input[value="card_online"]`).setValue(true)
+      await wrapper.findAll('button').find(b => b.text().includes('settings.save_supplier'))!.trigger('click')
+      await flushPromises()
+      expect(m.updateSupplier).toHaveBeenCalledWith(expect.objectContaining({ paid_on_issue_methods: ['card', 'card_online'] }))
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })

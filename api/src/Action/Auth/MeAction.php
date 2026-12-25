@@ -25,6 +25,7 @@ use MyInvoice\Service\Invoice\DefaultInvoiceNote;
 use MyInvoice\Service\Invoice\InvoiceRounding;
 use MyInvoice\Service\Export\ScheduledPohodaExportFeature;
 use MyInvoice\Service\Invoice\InvoicePublicLinkFeature;
+use MyInvoice\Service\Invoice\PaidOnIssueService;
 use MyInvoice\Service\Auth\MfaPolicyService;
 use MyInvoice\Service\Auth\SessionAuthContext;
 use MyInvoice\Service\Auth\SessionLockPolicy;
@@ -117,6 +118,9 @@ final class MeAction
                 ? 'stock_fifo_accounting_from' : 'NULL AS stock_fifo_accounting_from';
             $gatewaySelect = $this->db->hasColumn('supplier', 'payment_gateway_name')
                 ? 'payment_gateway_name' : 'NULL AS payment_gateway_name';
+            // Formy úhrady uhrazené vystavením (migrace 2535), bez migrace žádná.
+            $gatewaySelect .= ', ' . ($this->db->hasColumn('supplier', 'paid_on_issue_methods')
+                ? 'paid_on_issue_methods' : 'NULL AS paid_on_issue_methods');
             $where  = '';
             $params = [];
             if ($allowed !== []) {
@@ -263,6 +267,8 @@ final class MeAction
             $s['default_prices_include_vat'] = (bool) ($s['default_prices_include_vat'] ?? false);
             // Výchozí zaokrouhlení nových faktur (migrace 2031), předvyplní editor.
             $s['default_rounding_mode'] = InvoiceRounding::orDefault($s['default_rounding_mode'] ?? null);
+            // Formy úhrady uhrazené vystavením: editor podle nich u EET předvybere přijetí platby.
+            $s['paid_on_issue_methods'] = PaidOnIssueService::methods($s['paid_on_issue_methods'] ?? null);
             // Vyúčtování s výsledkem k vyplacení (migrace 1937) — editor povolí zápornou fakturu.
             $s['allow_refund_invoices']    = (bool) ($s['allow_refund_invoices'] ?? false);
             // Zjednodušený doklad (migrace 2037), editor podle ní předvyplní „netisknout

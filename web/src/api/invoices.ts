@@ -481,6 +481,9 @@ export const PAYMENT_METHODS: PaymentMethod[] = [
   'other',
 ]
 
+/** Formy úhrady, které firma smí nastavit jako uhrazené vystavením (převod a inkaso uzavírá banka). */
+export const PAID_ON_ISSUE_METHODS: PaymentMethod[] = ['card', 'card_online', 'cash', 'cash_on_delivery', 'offset', 'other']
+
 /** Zdroj hodnoty `payment_method` — priorita manual > ai > vendor > default. */
 export type PaymentMethodSource = 'default' | 'vendor' | 'ai' | 'manual'
 

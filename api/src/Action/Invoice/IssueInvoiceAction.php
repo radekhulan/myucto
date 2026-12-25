@@ -24,6 +24,7 @@ use MyInvoice\Service\Invoice\CalendarInstalmentService;
 use MyInvoice\Service\Invoice\InvoiceCalendar;
 use MyInvoice\Service\Invoice\InvoiceIssuer;
 use MyInvoice\Service\Invoice\InvoiceItemKind;
+use MyInvoice\Service\Invoice\PaidOnIssueService;
 use MyInvoice\Service\Invoice\SnapshotBuilder;
 use MyInvoice\Service\Invoice\VarsymbolGenerator;
 use MyInvoice\Service\NumberSeries\NumberSeriesException;
@@ -72,6 +73,7 @@ final class IssueInvoiceAction
         private readonly AdvanceCycleLock $cycleLock,
         private readonly InvoiceAssetSaleService $assetSale,
         private readonly CashSettlementService $cashSettlement,
+        private readonly PaidOnIssueService $paidOnIssue,
         private readonly InvoiceIssueTaxGate $taxGate,
         private readonly ClientRepository $clients,
         private readonly \MyInvoice\Service\Invoice\CreditNoteOffsetService $creditNoteOffsets,
@@ -555,6 +557,16 @@ final class IssueInvoiceAction
             $ip,
             $request->getHeaderLine('User-Agent'),
             $request->getAttribute(self::CASH_SETTLEMENT_EET_DEVICE_ID),
+        );
+
+        // Forma úhrady, kterou firma inkasuje už prodejem (karta, platební brána): doklad je
+        // vystavením uhrazený. Až za pokladnou, uhrazený doklad už nic nezbývá doplatit.
+        $this->paidOnIssue->maybePay(
+            $supplierId,
+            $id,
+            isset($user['id']) ? (int) $user['id'] : null,
+            $ip,
+            $request->getHeaderLine('User-Agent'),
         );
 
         // Dobropis navázaný na nezaplacenou fakturu se s ní hned započte — faktuře klesne

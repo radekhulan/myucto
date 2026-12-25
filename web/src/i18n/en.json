@@ -34071,6 +34071,8 @@
     "payment_gateway_name": "Payment gateway name",
     "payment_gateway_name_placeholder": "For example GoPay, Comgate or Stripe",
     "payment_gateway_name_hint": "Optional. The name is added to the Payment gateway method and saved when the document is issued.",
+    "paid_on_issue_methods": "Paid on issue",
+    "paid_on_issue_methods_hint": "An invoice with a selected payment method is marked as paid when it is issued, with the issue date. Do not select methods whose payments you match from a bank or payment gateway statement. With EET enabled, only the payment gateway and cash on delivery are marked; for cash and card the editor preselects accepting the payment.",
     "default_rounding_mode": "Rounding of new invoices",
     "default_rounding_mode_hint": "Pre-fills the Rounding option on new invoices and credit notes in CZK, including invoices from the API, recurring billing and orders. Can be overridden per invoice. Issued documents stay unchanged. Only “Whole CZK incl. card and advances” rounds pro forma invoices in CZK. Rounding is not chosen on the pro forma invoice itself.",
     "invoice_pdf_show_issued_by": "Print who issued the invoice",

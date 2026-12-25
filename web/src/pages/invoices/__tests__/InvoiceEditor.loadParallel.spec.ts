@@ -18,6 +18,7 @@ const m = vi.hoisted(() => ({
   listAttachments: vi.fn(),
   clientGet: vi.fn(),
   listForClient: vi.fn(),
+  eetCapabilities: vi.fn(),
 }))
 
 function emptyApi(overrides: Record<string, unknown> = {}) {
@@ -42,6 +43,10 @@ vi.mock('@/api/projects', () => ({ projectsApi: emptyApi({ listForClient: m.list
 vi.mock('@/api/vatClassifications', () => ({ vatClassificationsApi: emptyApi() }))
 vi.mock('@/api/revenueCategories', () => ({ revenueCategoriesApi: emptyApi() }))
 vi.mock('@/api/priceList', () => ({ priceListApi: emptyApi({ list: m.priceList }) }))
+vi.mock('@/api/eet', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/api/eet')>()),
+  eetApi: emptyApi({ capabilities: m.eetCapabilities }),
+}))
 vi.mock('@/api/cash', () => ({ cashApi: emptyApi() }))
 vi.mock('@/api/stock', () => ({ stockApi: emptyApi() }))
 vi.mock('@/api/accounting', () => ({
@@ -66,7 +71,7 @@ import InvoiceEditor from '../InvoiceEditor.vue'
 
 const CURRENCIES = [{ id: 1, code: 'CZK', is_default: true }, { id: 2, code: 'EUR', is_default: false }]
 
-async function mountEditor(path: string, gatewayName?: string) {
+async function mountEditor(path: string, gatewayName?: string, paidOnIssue: string[] = []) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -80,7 +85,7 @@ async function mountEditor(path: string, gatewayName?: string) {
   const pinia = createPinia()
   setActivePinia(pinia)
   useSupplierStore().setAvailable(
-    [{ id: 1, company_name: 'Syntetická firma', accounting_mode: 'double_entry', payment_gateway_name: gatewayName } as unknown as SupplierBrief],
+    [{ id: 1, company_name: 'Syntetická firma', accounting_mode: 'double_entry', payment_gateway_name: gatewayName, paid_on_issue_methods: paidOnIssue } as unknown as SupplierBrief],
     1,
     true,
   )
@@ -101,6 +106,7 @@ describe('InvoiceEditor.vue (vydané) - souběžné načtení při otevření', 
     m.getWorkReport.mockResolvedValue(null)
     m.listAttachments.mockResolvedValue([])
     m.listForClient.mockResolvedValue([])
+    m.eetCapabilities.mockResolvedValue(null)
     m.clientGet.mockResolvedValue({ id: 3, company_name: 'Odběratel s.r.o.', ic: '12345678', dic: '' })
   })
 
@@ -175,5 +181,27 @@ describe('InvoiceEditor.vue (vydané) - souběžné načtení při otevření', 
     expect(m.priceList).toHaveBeenCalledTimes(1)
     expect(m.priceList).toHaveBeenCalledWith(expect.objectContaining({ currency: 'EUR', client_id: 3 }))
     wrapper.unmount()
+  })
+
+  it('EET: forma uhrazená vystavením předvybere přijetí platby, ostatní volbu nemění', async () => {
+    m.currencies.mockResolvedValue(CURRENCIES)
+    m.eetCapabilities.mockResolvedValue({ enabled: true, actions: { accept_payment: true } })
+
+    const wrapper = await mountEditor('/invoices/new', undefined, ['card'])
+    await flushPromises()
+    const method = wrapper.get('select:has(option[value="card_online"])')
+    const checked = () => wrapper.get<HTMLInputElement>('[data-test="eet-on-save"] input:checked').element.value
+    try {
+      expect(checked()).toBe('none')
+      await method.setValue('card')
+      expect(checked()).toBe('accept')
+      await method.setValue('bank_transfer')
+      expect(checked()).toBe('none')
+      await wrapper.get('[data-test="eet-on-save"] input[value="qr"]').setValue(true)
+      await method.setValue('cash')
+      expect(checked()).toBe('qr')
+    } finally {
+      wrapper.unmount()
+    }
   })
 })

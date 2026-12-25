@@ -1437,6 +1437,7 @@
       "invoice_default_note",
       "number_series",
       "number_template",
+      "payment_method",
       "procurement",
       "purchase_invoice",
       "refundInvoice",

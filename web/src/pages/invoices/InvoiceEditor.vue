@@ -3663,6 +3663,10 @@ const eetCaps = useEetCapabilities()
 const eetOnSave = ref<'none' | 'accept' | 'qr'>('none')
 const eetChoiceVisible = computed(() =>
   eetCaps.canAccept.value && form.value.invoice_type === 'invoice' && (!isEdit.value || editedStatus.value === 'draft'))
+// Hotovost a karta, které má firma uhrazené vystavením, u EET potřebují potvrdit okolnosti platby.
+const eetPaidOnIssue = computed(() => eetChoiceVisible.value && ['cash', 'card'].includes(form.value.payment_method)
+  && !!supplierStore.currentSupplier?.paid_on_issue_methods?.includes(form.value.payment_method))
+watch(eetPaidOnIssue, on => { eetOnSave.value = on ? 'accept' : 'none' })
 
 async function deleteDraft() {
   if (!invoiceId.value) return

@@ -41,7 +41,7 @@ final class SupplierResponseFields
         'tax_accounting_decree_is_derived', 'is_identified', 'email', 'phone', 'web', 'tagline',
         'commercial_register', 'commercial_register_en', 'default_currency_id', 'default_currency', 'default_vat_rate_id',
         'default_payment_due_days', 'default_payment_due_unit', 'default_prices_include_vat',
-        'default_rounding_mode', 'payment_gateway_name', 'default_note_below_items_enabled', 'default_note_below_items_cs',
+        'default_rounding_mode', 'payment_gateway_name', 'paid_on_issue_methods', 'default_note_below_items_enabled', 'default_note_below_items_cs',
         'default_note_below_items_en', 'default_hourly_rate', 'auto_send_reminders',
         'reminder_days_after_due', 'auto_generate_recurring', 'embed_isdoc', 'public_isdoc_enabled',
         'email_attach_isdoc', 'invoice_qr_include_due_date', 'purchase_invoice_qr_include_due_date',

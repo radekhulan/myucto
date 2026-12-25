@@ -1,6 +1,6 @@
 import { api, setCsrfToken } from './client'
 import type { LicenseSummary } from './license'
-import type { InvoiceRoundingMode } from './invoices'
+import type { InvoiceRoundingMode, PaymentMethod } from './invoices'
 
 export interface User {
   id: number
@@ -71,6 +71,8 @@ export interface SupplierBrief {
   /** Výchozí zaokrouhlení nových faktur (migrace 2031); `undefined` = starší backend. */
   default_rounding_mode?: InvoiceRoundingMode
   payment_gateway_name?: string | null
+  /** Formy úhrady, u kterých je faktura uhrazená vystavením. */
+  paid_on_issue_methods?: PaymentMethod[]
   /** Vyúčtování s výsledkem k vyplacení (migrace 1937): editor povolí zápornou fakturu. */
   allow_refund_invoices: boolean
   /** Výkazy práce (rozpracované koncepty) na úvodní stránce, výchozí zapnuto. */

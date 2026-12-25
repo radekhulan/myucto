@@ -64986,6 +64986,10 @@ components:
         web: { type: [string, "null"] }
         tagline: { type: [string, "null"], description: "Podtitulek v patičce PDF a e-mailů" }
         payment_gateway_name: { type: [string, "null"], maxLength: 80, description: "Volitelný název platební brány pro card_online. Prázdný text název smaže." }
+        paid_on_issue_methods:
+          type: array
+          items: { type: string, enum: [card, card_online, cash, cash_on_delivery, offset, other] }
+          description: "Formy úhrady, u kterých je faktura uhrazená už vystavením (platba s datem vystavení). Při aktivní EET se tak označí jen card_online a cash_on_delivery, ostatní čekají na přijetí platby."
         pohoda_card_online_code: { type: [string, "null"], maxLength: 32, description: "Název formy úhrady v Pohodě pro vydané doklady placené přes platební bránu. Prázdný text smaže vlastní název." }
         commercial_register_en: { type: [string, "null"], maxLength: 255, description: "Zápis v obchodním rejstříku anglicky (#486) pro doklady v angličtině. Prázdný text se ukládá jako null a anglický doklad pak tiskne české znění commercial_register. ISDOC nese vždy české znění." }
         default_currency_id: { type: integer }
@@ -65205,6 +65209,10 @@ components:
         commercial_register: { type: [string, "null"], description: "Spisová značka u rejstříkového soudu (doplňuje ARES enricher)" }
         commercial_register_en: { type: [string, "null"], description: "Zápis v obchodním rejstříku anglicky pro doklady v angličtině; null = anglický doklad tiskne commercial_register." }
         payment_gateway_name: { type: [string, "null"], maxLength: 80, description: "Volitelný název platební brány pro card_online. Prázdný text název smaže." }
+        paid_on_issue_methods:
+          type: array
+          items: { type: string, enum: [card, card_online, cash, cash_on_delivery, offset, other] }
+          description: "Formy úhrady, u kterých je faktura uhrazená už vystavením (platba s datem vystavení). Při aktivní EET se tak označí jen card_online a cash_on_delivery, ostatní čekají na přijetí platby."
         pohoda_card_online_code: { type: [string, "null"], maxLength: 32, description: "Název formy úhrady v Pohodě pro platební bránu." }
         email: { type: [string, "null"], format: email }
         phone: { type: [string, "null"] }

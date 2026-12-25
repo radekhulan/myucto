@@ -9,6 +9,8 @@ import { closingSettingsApi, type AccountingClosingSettings, type NetTurnoverHin
 import { isCoveredByParent, isTurnoverRowVisible, toggleTurnoverRow } from '@/utils/netTurnoverRows'
 import { formatMoney } from '@/composables/useFormat'
 import { clientsApi } from '@/api/clients'
+import { PAID_ON_ISSUE_METHODS } from '@/api/invoices'
+import { invoicePaymentMethodLabel } from '@/utils/invoicePaymentMethod'
 import { useSupplierStore } from '@/stores/supplier'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -58,6 +60,7 @@ function syncSupplierStore(s: Supplier) {
     default_prices_include_vat: s.default_prices_include_vat,
     default_rounding_mode: s.default_rounding_mode ?? 'auto',
     payment_gateway_name: s.payment_gateway_name ?? null,
+    paid_on_issue_methods: s.paid_on_issue_methods ?? [],
     allow_refund_invoices: s.allow_refund_invoices ?? false,
     simplified_hide_customer_default: s.simplified_hide_customer_default ?? false,
     invoice_pdf_show_line_discount: s.invoice_pdf_show_line_discount ?? false,
@@ -605,6 +608,7 @@ async function saveSupplier() {
       default_prices_include_vat: supplier.value.default_prices_include_vat,
       default_rounding_mode: supplier.value.default_rounding_mode ?? 'auto',
       payment_gateway_name: supplier.value.payment_gateway_name?.trim() || null,
+      ...(supplier.value.paid_on_issue_methods ? { paid_on_issue_methods: supplier.value.paid_on_issue_methods } : {}),
       allow_refund_invoices: supplier.value.allow_refund_invoices ?? false,
       credit_note_auto_offset: supplier.value.credit_note_auto_offset ?? false,
       dashboard_work_reports: supplier.value.dashboard_work_reports ?? true,
@@ -1278,6 +1282,16 @@ async function confirmTaxRepDelete() {
               class="w-full md:w-1/2 h-10 px-3 border border-neutral-300 rounded-md text-sm" />
             <p id="settings-payment-gateway-name-hint" class="text-xs text-neutral-500 mt-1">{{ t('settings.payment_gateway_name_hint') }}</p>
           </div>
+          <fieldset v-if="supplier.paid_on_issue_methods" class="md:col-span-2" data-test="paid-on-issue-methods" aria-describedby="settings-paid-on-issue-hint">
+            <legend class="block text-sm font-medium text-neutral-700 mb-1">{{ t('settings.paid_on_issue_methods') }}</legend>
+            <div class="flex flex-wrap gap-x-4 gap-y-2">
+              <label v-for="method in PAID_ON_ISSUE_METHODS" :key="method" class="flex items-center gap-2 text-sm">
+                <input v-model="supplier.paid_on_issue_methods" type="checkbox" :value="method" class="rounded border-neutral-300 text-primary-600" />
+                {{ invoicePaymentMethodLabel(t, method, supplier.payment_gateway_name) }}
+              </label>
+            </div>
+            <p id="settings-paid-on-issue-hint" class="text-xs text-neutral-500 mt-1">{{ t('settings.paid_on_issue_methods_hint') }}</p>
+          </fieldset>
           <div class="md:col-span-2">
             <label class="flex items-center gap-2 text-sm">
               <input v-model="supplier.allow_refund_invoices" type="checkbox" class="rounded border-neutral-300 text-primary-600" data-test="allow-refund-invoices" />

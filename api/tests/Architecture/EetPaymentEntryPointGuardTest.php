@@ -10,6 +10,7 @@ use MyInvoice\Service\Accounting\Cash\CashDocumentService;
 use MyInvoice\Service\Eet\EetCashDocumentRecorder;
 use MyInvoice\Service\Eet\EetInvoicePaymentGate;
 use MyInvoice\Service\Eet\EetPaymentCommand;
+use MyInvoice\Service\Eet\EetRecordingPolicy;
 use MyInvoice\Service\Invoice\InvoicePaymentService;
 use PHPUnit\Framework\TestCase;
 
@@ -48,6 +49,10 @@ final class EetPaymentEntryPointGuardTest extends TestCase
         'MyInvoice\Action\Invoice\MarkPaidAction::__invoke' => [self::CONNECTED,
             'Označení zaplaceno: u aktivní EET rozhoduje EetInvoicePaymentGate; přímý zápis jen bez evidence nebo u platby mimo EET.',
             EetInvoicePaymentGate::class],
+        'MyInvoice\Service\Invoice\PaidOnIssueService::pay' => [self::CONNECTED,
+            'Uhrazeno vystavením: u aktivní EET rozhoduje EetRecordingPolicy, přímý zápis jen bez evidence nebo u platby mimo EET '
+                . '(platební brána, dobírka); hotovost a karta zůstanou k přijetí platby.',
+            EetRecordingPolicy::class],
         'MyInvoice\Service\Accounting\Cash\CashDocumentService::applySideEffects' => [self::CONNECTED,
             'Úhrada z PPD: tržbu se stejnou platební událostí zakládá EetCashDocumentRecorder při zaúčtování.',
             EetCashDocumentRecorder::class],

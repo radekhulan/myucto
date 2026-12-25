@@ -34071,6 +34071,8 @@
     "payment_gateway_name": "Název platební brány",
     "payment_gateway_name_placeholder": "Například GoPay, Comgate nebo Stripe",
     "payment_gateway_name_hint": "Volitelné. Název se připojí ke způsobu úhrady Platební brána a uloží se při vystavení dokladu.",
+    "paid_on_issue_methods": "Uhrazeno už vystavením",
+    "paid_on_issue_methods_hint": "Faktura se zaškrtnutou formou úhrady je po vystavení rovnou uhrazená s datem vystavení. Nezaškrtávejte formy, jejichž platby párujete z výpisu banky nebo platební brány. Při zapnuté EET se tak označí jen platební brána a dobírka, u hotovosti a karty editor předvybere přijetí platby.",
     "default_rounding_mode": "Zaokrouhlení nových faktur",
     "default_rounding_mode_hint": "Předvyplní u nových faktur a dobropisů v Kč volbu Zaokrouhlení. Platí i pro faktury z API, pravidelné fakturace a objednávek. Lze přepsat u každé faktury, vystavené doklady se nemění. Zálohové faktury v Kč zaokrouhlí jen volba „Na celé Kč včetně karty a záloh“, v zálohové faktuře se zaokrouhlení nevolí.",
     "invoice_pdf_show_issued_by": "Tisknout na faktuře, kdo ji vystavil",

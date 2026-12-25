@@ -1,7 +1,7 @@
 import { api } from './client'
 import { appendStepUpProof, stepUpProofBody } from './epoSubmissions'
 import type { EpoSigningCredential, EpoStepUpProof } from './epoSubmissions'
-import type { InvoiceRoundingMode } from './invoices'
+import type { InvoiceRoundingMode, PaymentMethod } from './invoices'
 import type { EmailOversizedMessage } from './purchaseInvoiceSubmissions'
 
 /** Typy zpráv pro kopii dodavateli — zrcadlí RecipientResolver::TYPE_*. */
@@ -254,6 +254,8 @@ export interface Supplier {
   /** Výchozí zaokrouhlení nových faktur (migrace 2031). */
   default_rounding_mode?: InvoiceRoundingMode
   payment_gateway_name?: string | null
+  /** Formy úhrady, u kterých je faktura uhrazená vystavením (migrace 2535). */
+  paid_on_issue_methods?: PaymentMethod[]
   /**
    * Výchozí poznámka pod položkami na nově zakládaných dokladech (#79, migrace 1855).
    * Vypnuto + prázdné texty = dnešní chování. Text se drží podle JAZYKA dokladu,

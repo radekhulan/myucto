@@ -749,6 +749,17 @@ V `Firma → Nastavení` na záložce **Fakturace** můžete vyplnit **Název pl
 Název se uloží při vystavení dokladu. Pozdější změna názvu se projeví při vystavení
 dalších dokladů.
 
+Na stejné záložce můžete v části **Uhrazeno už vystavením** zaškrtnout formy úhrady, u kterých
+peníze inkasujete už prodejem. Faktura s takovou formou je po vystavení rovnou uhrazená
+s datem vystavení, stejně jako po ručním označení, a úhradu lze stejně zrušit. **Bankovní
+převod** a **Inkaso** v nabídce nejsou, uzavírá je bankovní výpis. Nezaškrtávejte ani formy,
+jejichž platby párujete z výpisu platební brány. Zálohových faktur, dobropisů a pravidelné
+fakturace se volba netýká.
+
+Při zapnuté evidenci tržeb se takto označí jen **Platební brána** a **Dobírka**. U hotovosti
+a karty na terminálu je potřeba potvrdit okolnosti platby, editor proto předvybere
+**Při vystavení rovnou přijmout platbu**.
+
 QR platba se tiskne jen u **Bankovního převodu**. U platby kartou, přes platební bránu,
 v hotovosti, inkasem, na dobírku nebo zápočtem PDF ani online faktura nenabízí úhradu převodem. Bankovní spojení lze na PDF zobrazit informativně
 v nastavení vzhledu, viz [§ 16.10.4](16_Faktura_PDF.md#16104-pdf-struktura). Volba **Hotově** navíc
