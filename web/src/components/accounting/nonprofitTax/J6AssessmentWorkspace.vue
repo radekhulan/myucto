@@ -915,7 +915,7 @@ const recordsPanel = ref<InstanceType<typeof J6PeriodRecordsPanel> | null>(null)
 const recordsLocked = computed(() => serverAction(draft.value ? 'group' : 'open')?.code === LOCKED)
 /** Proč teď nejde uložit ani použít rozhodnutí období. */
 const recordsReason = computed(() => groupOpen.value ? t('nonprofitTaxPeriodRecords.groupOpen')
-  : stale.value ? t('nonprofitTaxJ6.errors.nonprofit_tax_draft_source_stale') : serverReason('group'))
+  : stale.value ? t('nonprofitTaxJ6.stale') : serverReason('group'))
 /** Řádek změněný od uložení: editor ho předvyplní uloženým; `decided` = v konceptu je ještě dřívější převzaté rozhodnutí. */
 function assessSaved(target: { source_id: string; payload: J6TaxDecision; decided: boolean }) {
   editorTarget.value = { source_id: target.source_id, payload: target.payload, prefilled: !target.decided, view: sourceViewList.value.find(candidate => candidate.row.id === target.source_id) ?? null }

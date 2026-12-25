@@ -6,7 +6,7 @@ import en from '@/i18n/en.json'
 import type { J6Draft } from '@/api/nonprofitTaxJ6Types'
 import J6PeriodRecordList from '../J6PeriodRecordList.vue'
 import J6PeriodRecordsPanel from '../J6PeriodRecordsPanel.vue'
-import { PERIOD_RECORD_CLASSES } from '../j6PeriodRecords'
+import { PERIOD_RECORD_CLASSES, performedClasses } from '../j6PeriodRecords'
 
 const mocks = vi.hoisted(() => ({ plan: vi.fn(), write: vi.fn(), list: vi.fn(), vanished: vi.fn(), history: vi.fn(), cancel: vi.fn(), getDraft: vi.fn(), success: vi.fn() }))
 vi.mock('@/api/nonprofitTaxPeriodRecords', () => ({ nonprofitTaxPeriodRecordsApi: mocks }))
@@ -146,6 +146,9 @@ describe('J6PeriodRecordsPanel', () => {
     const texts = messages.nonprofitTaxPeriodRecords as unknown as Record<string, Record<string, Record<string, string>>> & { result: Record<string, Record<string, Record<string, string>>> }
     const written = { save: { classes: ['new', 'new_with_activity', 'overwrite', 'link'], activities: ['new', 'overwrite', 'link'] },
       apply: { classes: ['write', 'update', 'replace', 'link', 'removed', 'confirm_removed', 'refused_removed'], activities: ['write', 'update', 'link', 'removed'] } }
+    // Zápisy podle zásahů služby (J6PeriodRecordService::ROW_EFFECTS); přepsání jen s volbou.
+    expect([performedClasses('save', true), performedClasses('save', false), performedClasses('apply', true), performedClasses('apply', false)])
+      .toEqual([written.save.classes, ['new', 'link'], written.apply.classes, written.apply.classes])
     for (const [mode, kinds] of Object.entries(written)) for (const [kind, names] of Object.entries(kinds)) for (const name of names) {
       const text = texts.result[mode]?.[kind]?.[name]
       expect(text, `${mode}.${kind}.${name}`).toBeTruthy()
@@ -219,6 +222,29 @@ describe('J6PeriodRecordsPanel', () => {
     expect(wrapper.emitted('changed')).toEqual([[envelope]])
     expect(wrapper.emitted('started')).toHaveLength(2)
     expect(wrapper.find(at('period-records-empty')).text()).toBe('Nepotvrdilo se zapsání žádného záznamu.')
+  })
+
+  it.each([true, false])('a stopped run keeps its reason until the draft is reloaded, also when the user leaves meanwhile (%s)', async (leaves) => {
+    const left = vi.fn()
+    const failure = new Error('Syntetická chyba')
+    let loaded!: (value: unknown) => void
+    mocks.plan.mockResolvedValue(step({ counts: { write: 3 } }))
+    mocks.write.mockResolvedValueOnce(step({ counts: { write: 2 }, changes: 2, next: 500, revision: 5 })).mockRejectedValueOnce(failure)
+    mocks.getDraft.mockReturnValue(new Promise(resolve => { loaded = resolve }))
+    const wrapper = panel({ leaveReport: () => left })
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    await wrapper.find(at('period-records-run')).trigger('click')
+    await flushPromises()
+    if (leaves) wrapper.unmount()
+    else {
+      expect(wrapper.find(at('period-records-close')).attributes('disabled')).toBeDefined()
+      await wrapper.find(at('period-records-close')).trigger('click')
+    }
+    loaded({ draft: { ...draft, revision_no: 5 } })
+    await flushPromises()
+    expect(left.mock.calls).toEqual(leaves ? [[expect.stringMatching(/Potvrzených změn: 2.*Syntetická chyba/)]] : [])
+    if (!leaves) expect(wrapper.emitted('failed')).toEqual([[failure]])
   })
 
   it('a write that fails after leaving reports what was written and why it stopped', async () => {

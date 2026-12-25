@@ -176,24 +176,24 @@ async function run() {
     const out = await records.run(replace.value)
     if (!out) return
     const count = writtenCount(mode, out.counts, out.replace)
-    if (out.left || left()) {
+    const interrupted = () => {
       if (!out.complete) report?.([t('nonprofitTaxPeriodRecords.left', { count: out.changes }), out.failure ? periodErrorMessage(t, te, out.failure) : ''].filter(Boolean).join(' '))
-      return
     }
+    if (out.left || left()) return interrupted()
     listToken.value++
     // Koncept předat dřív než chybu: jeho převzetí hlášku plochy smaže.
     // Po chybě i beze změny známé revize: odpověď zapsané dávky se mohla ztratit.
     if (out.revision !== before || (mode === 'apply' && !out.complete)) {
       try {
         const envelope = await nonprofitTaxJ6Api.getDraft(supplierId, periodId, id)
-        if (left()) return
+        if (left()) return interrupted()
         emit('changed', envelope)
       } catch (value) {
         if (out.complete && !left()) emit('failed', value)
       }
     }
-    if (left()) return
-    if (!out.complete) emit('failed', records.failure.value)
+    if (left()) return interrupted()
+    if (!out.complete) emit('failed', out.failure)
     else toast.success(t(`nonprofitTaxPeriodRecords.${mode}.done`, { count }, count))
   } finally {
     acting.value = false
@@ -308,7 +308,7 @@ defineExpose({ open })
         <button type="button" data-test="period-records-rest" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="blocked" @click="showRest">
           <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxPeriodRecords.showRest') }}
         </button>
-        <button type="button" data-test="period-records-close" class="whitespace-nowrap" :class="btnOutline('neutral')" @click="close">
+        <button type="button" data-test="period-records-close" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="acting" @click="close">
           <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t('common.close') }}
         </button>
       </div>

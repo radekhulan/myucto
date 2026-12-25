@@ -574,6 +574,14 @@ describe('J6 workspace progress', () => {
     expect(closed.getComponent({ name: 'J6PeriodRecordsPanel' }).props('locked')).toBe(true)
   })
 
+  it('a draft changed elsewhere asks for reloading the overview, not for restoring the draft', async () => {
+    const w = render()
+    await groupsMode(w)
+    w.getComponent({ name: 'J6PeriodRecordsPanel' }).vm.$emit('failed', { response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed', message: 'Syntetická změna' } } } })
+    await flushPromises()
+    expect(w.get('[data-test=period-records-reason]').text()).toBe('nonprofitTaxJ6.stale')
+  })
+
   it('says why saving and applying is off while a group panel is open', async () => {
     const w = render()
     const groups = await groupsMode(w)
