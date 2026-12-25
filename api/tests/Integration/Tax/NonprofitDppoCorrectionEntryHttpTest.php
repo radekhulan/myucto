@@ -466,6 +466,38 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertSame([[$credit], true], [$this->pooled(), $this->check()['can_finalize']]);
     }
 
+    /** Ve ztrátě: chybně zadaná oprava ztrátu zvyšuje, přiznání se zastaví. */
+    public function testMistakeThatIncreasesTheLossStops(): void
+    {
+        [$invoice] = $this->priorInvoices([10000]);
+        $this->post('518', '2000.00');
+        $credit = $this->post('518', '-100.00', source: $this->purchase($invoice));
+        $this->confirm([], [], [$credit => 0]);
+        self::assertSame(-100000, $this->nonprofit()['assessment']['result']['assessed_result_cents']);
+        self::assertSame([$credit => NonprofitDppoCorrectionCheck::LOWERED], $this->reasons());
+        $this->assertFinalizationStopped();
+    }
+
+    /** Počet dotazů kontroly nezávisí na počtu oprav. */
+    public function testQueryCountDoesNotGrowWithCorrections(): void
+    {
+        $invoices = $this->priorInvoices(array_fill(0, 8, 10000));
+        $check = $this->property('container')->get(NonprofitDppoCorrectionCheck::class);
+        $asked = fn (): int => (int) $this->pdo->query("SHOW SESSION STATUS LIKE 'Questions'")->fetch(\PDO::FETCH_NUM)[1];
+        $counts = [];
+        foreach ([array_slice($invoices, 0, 1), array_slice($invoices, 1)] as $corrected) {
+            foreach ($corrected as $invoice) $this->post('518', '-10.00', source: $this->purchase($invoice));
+            $this->confirm([], []);
+            $nonprofit = $this->nonprofit();
+            $check->findings($this->supplier, $nonprofit);
+            $before = $asked();
+            self::assertSame([], $check->findings($this->supplier, $nonprofit));
+            $counts[] = $asked() - $before;
+        }
+        self::assertGreaterThan(1, $counts[0]);
+        self::assertSame($counts[0], $counts[1]);
+    }
+
     /** Prokázaný rozpor v uznatelné části zastaví i vedle fondu s omezeným čerpáním, ten zůstane jen v upozornění. */
     public function testProvenMistakeBesideLimitedPoolStops(): void
     {
@@ -675,9 +707,14 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
         self::assertSame([$credit => NonprofitDppoCorrectionCheck::DIFFERENT], $this->reasons());
         $item = array_column($this->check()['checks'], null, 'key')['cost_corrections_review']['value']['items'][0];
-        self::assertStringContainsString('zrušte u hrazeného nákladu vazbu na dotaci nebo dar', $item['issue']);
-        $this->confirm([], [], [$cost => 3000, $credit => 0]);
+        self::assertStringContainsString('zrušte u hrazeného nákladu vazbu na dotaci nebo dar (fond nákladů ponechte)', $item['issue']);
+        $this->confirm([], [[$cost, $credit]], [$cost => 3000, $credit => 0]);
         self::assertSame([970, [], []], [$this->taxBase(), $this->reasons(), $this->pooled()]);
+        // Postup platí, i když v posouzení zůstane jiný hrazený náklad.
+        $this->otherGrants = [$second = $this->post('602', '40.00')];
+        $funded = $this->post('518', '40.00');
+        $this->confirm([[$second, $funded, 4000]], [[$cost, $credit]], [$cost => 3000, $credit => 0]);
+        self::assertSame([970, []], [$this->taxBase(), $this->reasons()]);
         self::assertSame('final', $this->finalize($this->draft())['return']['status']);
     }
 
@@ -1018,13 +1055,18 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
             $this->account($account, 'expense');
             $this->post($account, '-10.00');
         }
+        // Náklady příštích období, které zaúčtovala uzávěrka, opravou nákladu nejsou.
+        foreach (['prepaid_expense_accrual', 'small_asset_accrual'] as $type) {
+            $this->pdo->prepare('UPDATE journal_entries SET source_type=? WHERE id=(SELECT entry_id FROM journal_entry_lines WHERE id=?)')->execute([$type, $this->post('518', '-50.00')]);
+        }
         $this->confirm([], []);
         $check = $this->check();
         self::assertTrue($check['can_finalize']);
         $document = $this->pdo->query("SELECT COALESCE(NULLIF(e.document_no,''),e.description) FROM journal_entries e JOIN journal_entry_lines l ON l.entry_id=e.id WHERE l.id=" . $credit)->fetchColumn();
         self::assertNotEmpty($document);
-        self::assertSame([['reason' => NonprofitDppoCorrectionCheck::UNLINKED, 'line_id' => $credit, 'document' => $document, 'date' => '2025-08-01', 'account_code' => '518', 'amount' => -30]],
-            array_column($check['checks'], null, 'key')['cost_corrections_review']['value']['items']);
+        $value = array_column($check['checks'], null, 'key')['cost_corrections_review']['value'];
+        self::assertSame([['reason' => NonprofitDppoCorrectionCheck::UNLINKED, 'line_id' => $credit, 'document' => $document, 'date' => '2025-08-01', 'account_code' => '518', 'amount' => -30,
+            'issue' => $value['issues'][0]]], $value['items']);
     }
 
     /** V uzavřeném období hláška pošle nejdřív období otevřít, po otevření a opravě zadání přiznání projde. */
