@@ -141,6 +141,7 @@ final class CostCorrectionOriginalsTest extends TestCase
     /** Dobropis platí, dokud ho do konce období nic nezrušilo; zrušení až v dalším roce ani druhý dobropis téhož dokladu nevadí. */
     public function testCreditNoteStandsUntilCancelled(): void
     {
+        $this->periodIds[2093] = (new AccountingPeriodRepository($this->db))->create($this->supplierId, 2093, '2093-01-01', '2093-12-31');
         $invoice = $this->purchase('invoice');
         $this->entry(2091, 'purchase_invoice', $invoice, [['518', 'debit', 100], ['321', 'credit', 100]]);
         $lines = [];
