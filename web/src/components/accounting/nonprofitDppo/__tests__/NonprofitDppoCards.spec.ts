@@ -506,11 +506,14 @@ describe('stav pro stránku nad plochou', () => {
     const later = <T,>() => { let done!: (value: T) => void; return { promise: new Promise<T>(resolve => { done = resolve }), done: async (value: T) => { done(value); await flushPromises() } } }
     const reduction = () => (w.get('[data-field=reduction]').element as HTMLInputElement).value
 
-    it('beze změny po návratu nic znovu nenačítá', async () => {
+    it('beze změny po návratu jen porovná a drahé čtení nespustí', async () => {
+      api.savings.mockResolvedValue(savings(saving(2024)))
       await open(); await check(ready())
-      api.periods.mockClear()
+      for (const call of [...Object.values(api), ...Object.values(j6)]) call.mockClear()
       await back()
-      expect(api.periods).not.toHaveBeenCalled()
+      const sent = Object.entries({ ...api, ...j6 }).flatMap(([name, call]) => call.mock.calls.map(() => name))
+      // Ověření zdroje úspory a připravenosti prochází celý deník.
+      expect(sent.sort()).toEqual(['acceptance', 'history', 'profile'])
       expect(status().readiness.checked).toBe(true)
       expect(j6.history).toHaveBeenLastCalledWith(1, 2025, null, 1)
     })
