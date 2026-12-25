@@ -49797,6 +49797,8 @@
   },
   "nonprofitDppo": {
     "outdated": "Podklady se mezitím změnily na jiné stránce, rozepsané údaje tu zatím zůstávají. Uložte je, nebo je zrušte a stránka se načte znovu; Obnovit podklady je zahodí hned.",
+    "inputRemoved": "Neplatný vstup je z návrhu přiznání odstraněný.",
+    "inputUnknown": "Neznáme výsledek: odstranění vstupu se nepodařilo ověřit. Obnovte podklady, než budete pokračovat.",
     "unknownPeriod": "Období z odkazu jsme nenašli, proto se zobrazuje jiné. Zkontrolujte vybrané období.",
     "doneInPeriod": "Období {year}: {text}",
     "missingYear": "Účetní období roku {year} jsme nenašli, proto se zobrazuje jiné. Zkontrolujte vybrané období.",

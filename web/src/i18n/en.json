@@ -50900,6 +50900,8 @@
   },
   "nonprofitDppo": {
     "outdated": "The source data has changed on another page in the meantime; your unsaved entries are kept for now. Save or cancel them and the page loads again; Refresh evidence discards them right away.",
+    "inputRemoved": "The invalid input is removed from the draft return.",
+    "inputUnknown": "The outcome is unknown: the removal of the input could not be verified. Refresh the data before you continue.",
     "unknownPeriod": "The period from the link was not found, so another one is shown. Check the selected period.",
     "doneInPeriod": "Period {year}: {text}",
     "missingYear": "We could not find an accounting period for {year}, so a different one is shown. Check the selected period.",

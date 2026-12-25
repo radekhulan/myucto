@@ -4,7 +4,7 @@ import { reactive, ref } from 'vue'
 import View from '@/views/NonprofitDppoView.vue'
 
 /** Skutečná stránka i s plochou: seznam kroků a hlavní tlačítko počítá každý jiný kód a nesmí si odporovat. */
-const api = vi.hoisted(() => ({ periods: vi.fn(), profile: vi.fn(), savings: vi.fn(), native: vi.fn(), readiness: vi.fn(), acceptance: vi.fn(), confirmProfile: vi.fn(), changeAcceptance: vi.fn(), saveReduction: vi.fn(), previewReverse: vi.fn(), confirmReverse: vi.fn() }))
+const api = vi.hoisted(() => ({ periods: vi.fn(), profile: vi.fn(), savings: vi.fn(), native: vi.fn(), readiness: vi.fn(), acceptance: vi.fn(), confirmProfile: vi.fn(), changeAcceptance: vi.fn(), saveReduction: vi.fn(), saveInputs: vi.fn(), previewReverse: vi.fn(), confirmReverse: vi.fn() }))
 const ask = vi.hoisted(() => vi.fn())
 const j6 = vi.hoisted(() => ({ sourceFindings: vi.fn(), history: vi.fn() }))
 const denied = vi.hoisted(() => ({ rights: [] as string[] }))
@@ -232,9 +232,74 @@ describe('odkaz a návrat na skutečné stránce', () => {
     go({ period: '2025', step: 'profile' }); await flushPromises()
     expect([shown(), chosen(), w.find('[data-test=unknown-period]').exists()]).toEqual(['profile', '2025', false])
   })
-  it('stránka otevřená odkazem na neexistující období to řekne a krok z odkazu neotevře', async () => {
+  it('období v adrese po přepnutí firmy neexistuje: stránka otevře výchozí bez kroku a bez hlášky', async () => {
     await start({ period: '2031', step: 'reduction' })
-    expect([shown(), live.query, w.find('[data-test=unknown-period]').exists()]).toEqual(['readiness', { period: '2025' }, true])
+    expect([shown(), live.query, w.find('[data-test=unknown-period]').exists()]).toEqual(['readiness', { period: '2025' }, false])
+  })
+  it.each([[{ period: '2024', step: 'reduction' }, '2024', false], [{ year: '2024', step: 'reduction' }, '2024', false], [{ period: '2031', step: 'reduction' }, '2025', true]] as [Record<string, string>, string, boolean][])('odkaz během volby výchozího období má přednost (%o)', async (link, expected, unknown) => {
+    api.periods.mockResolvedValue([period(2026), period(2025), period(2024)])
+    const slow = later(); api.profile.mockReturnValueOnce(slow.promise); await start({})
+    go(link); await flushPromises(); slow.resolve(overview(period(2025))); await flushPromises()
+    expect([chosen(), shown(), w.find('[data-test=unknown-period]').exists()]).toEqual([expected, unknown ? 'readiness' : 'reduction', unknown])
+    expect(live.query).toEqual(unknown ? { period: '2025' } : { period: expected, step: 'reduction' })
+  })
+  it('odkaz po výpadku seznamu období stránku zotaví a hlavní tlačítko odpovídá', async () => {
+    api.periods.mockRejectedValueOnce(new Error('offline')); await start({ period: '2026' })
+    go({ period: '2025', step: 'readiness' }); await flushPromises()
+    expect([chosen(), shown(), live.query]).toEqual(['2025', 'readiness', { period: '2025', step: 'readiness' }])
+    expect(button('nonprofitDppo.checkReadiness').classes().join(' ')).toMatch(/bg-primary-(500|600)/)
+  })
+  it('výpadek při hledání období z odkazu není neexistující období', async () => {
+    await start(); api.periods.mockRejectedValue(refusal)
+    go({ period: '2027', step: 'reduction' }); await flushPromises()
+    expect([w.find('[data-test=unknown-period]').exists(), seen('Synthetic refusal'), live.query]).toEqual([false, 1, { period: '2025' }])
+    w.unmount()
+    // Selže-li už první čtení, odkaz zůstane v adrese a otevře se po obnovení.
+    await start({ period: '2026' }); go({ period: '2025', step: 'reduction' }); await flushPromises()
+    expect(live.query).toEqual({ period: '2025', step: 'reduction' })
+    api.periods.mockResolvedValue([period(2026), period(2025)]); await press('nonprofitDppo.refresh')
+    expect([chosen(), shown(), live.query]).toEqual(['2025', 'reduction', { period: '2025', step: 'reduction' }])
+  })
+  it('neexistující období z odkazu po výpadku prvního čtení otevře výchozí a řekne to', async () => {
+    api.periods.mockRejectedValueOnce(new Error('offline')); await start({ period: '2026' })
+    go({ period: '2031', step: 'reduction' }); await flushPromises()
+    expect([chosen(), shown(), live.query, w.find('[data-test=unknown-period]').exists()]).toEqual(['2025', 'readiness', { period: '2025' }, true])
+  })
+  it('odkaz, který přijde během dotazu při obnovení, se podruhé neptá', async () => {
+    await start({ period: '2025', step: 'profile' }); await editProfile()
+    const answer = later(); ask.mockReturnValueOnce(answer.promise); await press('nonprofitDppo.refresh')
+    go({ period: '2026', step: 'reduction' }); await flushPromises(); answer.resolve(true); await flushPromises()
+    expect([ask.mock.calls.length, chosen(), shown()]).toEqual([1, '2026', 'reduction'])
+  })
+  it('krok úspor z adresy firma bez úspor zruší i v adrese', async () => {
+    await start({ period: '2025', step: 'savings' })
+    expect([shown(), live.query]).toEqual(['readiness', { period: '2025' }])
+  })
+  describe('odstranění neplatného vstupu', () => {
+    const invalid = (version = 3) => nativeState({ return: { type: 'po', year: 2025, inputs: {}, status: 'draft', row_version: version }, invalid_inputs: [{ kind: 'reduction', id: '1', code: 'x', source: null, amount: null, limit: null, message: 'Synthetic invalid', removal: { x: null } }] })
+    const clean = () => nativeState({ return: { type: 'po', year: 2025, inputs: {}, status: 'draft', row_version: 5 } })
+    const remove = async () => {
+      api.native.mockResolvedValue(invalid()); await start(); await verify(); await w.get('li[data-step=reduction] [data-row]').trigger('click'); await flushPromises()
+      let resolve!: (value: unknown) => void, reject!: (error: unknown) => void
+      api.saveInputs.mockReturnValueOnce(new Promise((yes, no) => { resolve = yes; reject = no }))
+      w.findComponent({ name: 'InvalidReturnInputs' }).vm.$emit('remove', { x: null }); await flushPromises()
+      return { resolve, reject }
+    }
+    it.each([false, true])('potvrdí se i s čekajícím odkazem (%s)', async linked => {
+      const { resolve } = await remove(); if (linked) { go({ period: '2025', step: 'profile' }); await flushPromises() }
+      resolve(clean()); await flushPromises()
+      expect([shown(), seen('nonprofitDppo.inputRemoved')]).toEqual([linked ? 'profile' : 'reduction', 1])
+    })
+    it('po ztracené odpovědi rozhodne přiznání na serveru', async () => {
+      for (const [state, texts] of [[clean(), [1, 0, 0]], [invalid(), [0, 1, 0]], [null, [0, 0, 1]]] as const) {
+        const { reject } = await remove()
+        if (state) api.native.mockResolvedValue(state); else api.native.mockRejectedValue(new Error('offline'))
+        reject(new Error('lost')); await flushPromises()
+        expect(['nonprofitDppo.inputRemoved', 'nonprofitDppo.error', 'nonprofitDppo.inputUnknown'].map(seen)).toEqual(texts)
+        w.unmount()
+      }
+      await start()
+    })
   })
   it('odkaz z nabídky bez období doplní zobrazené a otevře krok na řadě', async () => {
     await start({ period: '2025', step: 'reduction' })
