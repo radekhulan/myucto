@@ -362,15 +362,62 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertSame([[$credit => NonprofitDppoCorrectionCheck::PARTIAL], true], [$this->reasons(), $this->check()['can_finalize']]);
     }
 
-    /** Dobropis zrušený do konce období nic neopravuje, ze zčásti uznaného dokladu proto nic neprokazuje. */
-    public function testCancelledCreditNoteOfPartlyDeductibleInvoiceProvesNothing(): void
+    /**
+     * Meze dobropisů zčásti uznaného dokladu 518 100 Kč uznaných a 513 10 Kč neuznaných na dodaných řádcích.
+     *
+     * @param array<int,array{string,int,int,bool}> $notes řádek => účet, částka, zadaná uznatelná část, platí k závěru období
+     * @param array<int,int> $expected řádky s prokázaným rozporem => správná uznatelná část
+     */
+    #[DataProvider('mixedDocuments')]
+    public function testCreditNotesOfPartlyDeductibleInvoice(array $notes, array $expected, array $forced = []): void
     {
-        $row = static fn (int $cents, int $deductible): array => ['kind' => 'expense', 'account_code' => '518', 'amount_cents' => $cents, 'decision' => ['deductible_cents' => $deductible, 'title' => 'cost']];
-        $rows = ['line:1' => $row(10000, 10000), 'line:2' => $row(1000, 0), 'line:3' => $row(-9000, 0)];
-        $certain = fn (bool $standing): bool => (new \ReflectionMethod(NonprofitDppoCorrectionCheck::class, 'expected'))->invoke($this->property('container')->get(NonprofitDppoCorrectionCheck::class),
-            $this->supplier, $this->period, $rows, [], [3 => 'line:3'], [3 => ['basis' => CostCorrections::CREDIT_NOTE, 'lines' => [['line_id' => 1, 'period_id' => $this->period], ['line_id' => 2, 'period_id' => $this->period]],
-                'total_cents' => 11000, 'corrected_cents' => 1000, 'standing' => $standing]])[3]['certain'];
-        self::assertSame([true, false], [$certain(true), $certain(false)]);
+        $row = static fn (string $account, int $cents, int $deductible, bool $forced = false): array => ['kind' => 'expense', 'account_code' => $account, 'amount_cents' => $cents,
+            'mandatory_non_deductible' => $forced, 'decision' => ['deductible_cents' => $deductible, 'title' => 'cost']];
+        $rows = ['line:1' => $row('518', 10000, 10000), 'line:2' => $row('513', 1000, 0)];
+        $candidates = $originals = [];
+        foreach ($notes as $line => [$account, $cents, $deductible, $standing]) {
+            $rows["line:$line"] = $row($account, $cents, $deductible, in_array($line, $forced, true));
+            $candidates[$line] = "line:$line";
+            $originals[$line] = ['basis' => CostCorrections::CREDIT_NOTE, 'lines' => [['line_id' => 1, 'period_id' => $this->period, 'account_code' => '518'], ['line_id' => 2, 'period_id' => $this->period, 'account_code' => '513']],
+                'total_cents' => 11000, 'corrected_cents' => 11000, 'standing' => $standing, 'document' => 1];
+        }
+        $found = (new \ReflectionMethod(NonprofitDppoCorrectionCheck::class, 'expected'))->invoke($this->property('container')->get(NonprofitDppoCorrectionCheck::class), $this->supplier, $this->period, $rows, [], $candidates, $originals);
+        self::assertSame($expected, array_map(static fn (array $target): int => $target['cents'], array_filter($found,
+            static fn (array $target, int $line): bool => $target['certain'] && $target['cents'] !== $notes[$line][2], ARRAY_FILTER_USE_BOTH)));
+    }
+
+    /** @return array<string, array{0:array<int,array{string,int,int,bool}>,1:array<int,int>,2?:list<int>}> */
+    public static function mixedDocuments(): array
+    {
+        return [
+            'platný dobropis' => [[3 => ['518', -9000, 0, true]], [3 => -8000]],
+            'zrušený dobropis nic neprokazuje' => [[3 => ['518', -9000, 0, false]], []],
+            'zrušený dobropis neovlivní platný' => [[3 => ['518', -9000, 0, false], 4 => ['518', -9000, 0, true]], [4 => -8000]],
+            'dva dobropisy se sčítají' => [[3 => ['518', -6000, 0, true], 4 => ['518', -5000, -5000, true]], [3 => -5000]],
+            'uznané víc, než doklad měl' => [[3 => ['518', -10500, -10500, true]], [3 => -10000]],
+            'opraví se řádek s účtem uznané části' => [[3 => ['518', -10000, -9000, true], 4 => ['513', -1000, 0, true]], [3 => -10000]],
+            'ubere se řádku s jiným účtem' => [[3 => ['513', -1000, -1000, true], 4 => ['518', -10000, -10000, true]], [3 => 0]],
+            'nedaňový řádek je až poslední' => [[3 => ['518', -10000, -9000, true], 4 => ['518', -1000, 0, true]], [3 => -10000], [4]],
+        ];
+    }
+
+    /** Faktura i dobropis rozdělené společnou alokací: meze platí pro součet dílů, ne pro každou činnost zvlášť. */
+    public function testAllocatedCreditNoteOfPartlyDeductibleInvoice(): void
+    {
+        $period = $this->period;
+        $this->period = $this->previousPeriod();
+        $invoice = $this->purchase();
+        $costs = $this->postLines([['518', '100.00'], ['518', '10.00']], '2025-06-01', $invoice);
+        $deductible = array_fill_keys($this->allocate($costs[0], '2025-06-01'), null);
+        $non = array_fill_keys($this->allocate($costs[1], '2025-06-01'), 0);
+        foreach (array_keys($deductible) as $line) $deductible[$line] = (int) round(100 * (float) $this->pdo->query("SELECT amount FROM journal_entry_lines WHERE id=$line")->fetchColumn());
+        [$status, $body] = $this->assess([], [], $deductible + $non);
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        $this->period = $period;
+        $this->post('602', '1000.00');
+        $credits = $this->allocate($this->post('518', '-90.00', source: $this->purchase($invoice)));
+        $this->confirm([], [], array_fill_keys($credits, 0));
+        self::assertSame([true, false], [in_array(NonprofitDppoCorrectionCheck::LOWERED, $this->reasons(), true), $this->check()['can_finalize']]);
     }
 
     /** Oprava uznaného nákladu zadaná titulem „vyloučený náklad“: dopad jde spočítat a hláška je přesná. */
@@ -853,7 +900,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $row = static fn (int $cents, int $deductible): array => ['kind' => 'expense', 'account_code' => '518', 'amount_cents' => $cents, 'decision' => ['deductible_cents' => $deductible, 'title' => 'cost']];
         $rows = ['line:1' => $row(10000, $original), 'line:2' => $row(-10000, -$entered), 'line:3' => $row(10000, $entered)];
         if ($entered === 0) $rows['line:2']['decision']['title'] = $rows['line:3']['decision']['title'] = 'excluded_cost';
-        $from = fn (int $line, string $basis): array => ['basis' => $basis, 'lines' => [['line_id' => $line, 'period_id' => $this->period]], 'total_cents' => 10000, 'corrected_cents' => $basis === CostCorrections::REVERSAL ? 10000 : 0, 'standing' => true];
+        $from = fn (int $line, string $basis): array => ['basis' => $basis, 'lines' => [['line_id' => $line, 'period_id' => $this->period, 'account_code' => '518']], 'total_cents' => 10000, 'corrected_cents' => $basis === CostCorrections::REVERSAL ? 10000 : 0, 'standing' => true, 'document' => 1];
         $expected = (new \ReflectionMethod(NonprofitDppoCorrectionCheck::class, 'expected'))->invoke($this->property('container')->get(NonprofitDppoCorrectionCheck::class),
             $this->supplier, $this->period, $rows, [], [3 => 'line:3', 2 => 'line:2'], [3 => $from(2, CostCorrections::REVERSAL), 2 => $from(1, CostCorrections::CREDIT_NOTE)]);
         self::assertSame([-$original, $original], [$expected[2]['cents'], $expected[3]['cents']]);
@@ -1365,17 +1412,17 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     }
 
     /** Rozdělí řádek klíčem 3 : 2 mezi hlavní a hospodářskou činnost. @return list<int> cílové řádky */
-    private function allocate(int $line): array
+    private function allocate(int $line, string $date = '2025-09-01'): array
     {
         $db = $this->property('db');
         $catalog = $this->property('catalog');
         $cell = fn (string $activity, string $weight): array => ['activity' => $catalog['activity']['values'][$activity], 'activity_kind' => $this->property('kind'),
             'tax_regime' => $catalog['tax_regime']['values']['subject'], 'weight' => $weight];
-        $key = (new JointAllocationKeyRepository($db))->create($this->supplier, 'SYN', 'Synthetic key', ['valid_from' => '2025-01-01', 'valid_to' => '2028-01-01',
+        $key = (new JointAllocationKeyRepository($db))->create($this->supplier, 'SYN' . $line, 'Synthetic key', ['valid_from' => '2025-01-01', 'valid_to' => '2028-01-01',
             'basis' => 'fixed', 'explanation' => 'Synthetic key', 'cells' => [$cell('main', '3'), $cell('economic', '2')]])['id'];
-        $preview = (new JointAllocationPreviewService($db))->preview($this->supplier, $key, '2025-09-01', [$line]);
+        $preview = (new JointAllocationPreviewService($db))->preview($this->supplier, $key, $date, [$line]);
         $batch = (new JointAllocationService($db, new JointAllocationJournalAdapter($this->property('container')->get(JournalEntryRepository::class))))->apply($this->supplier,
-            ['key_version_id' => $key, 'target_date' => '2025-09-01', 'source_line_ids' => [$line], 'preview_hash' => $preview['preview_hash'],
+            ['key_version_id' => $key, 'target_date' => $date, 'source_line_ids' => [$line], 'preview_hash' => $preview['preview_hash'],
                 'idempotency_key' => 'allocate-' . $line, 'reason' => 'Synthetic allocation']);
 
         return array_column(array_filter((new JointAllocationReadRepository($db))->ledgerProjection($this->supplier, (int) $batch['id']),

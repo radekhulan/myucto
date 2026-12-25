@@ -138,6 +138,22 @@ final class CostCorrectionOriginalsTest extends TestCase
         self::assertSame(array_keys($this->costLines($entry)), array_column($this->find([$id])[$id]['lines'] ?? [], 'line_id'));
     }
 
+    /** Dobropis platí, dokud ho do konce období nic nezrušilo; zrušení až v dalším roce ani druhý dobropis téhož dokladu nevadí. */
+    public function testCreditNoteStandsUntilCancelled(): void
+    {
+        $invoice = $this->purchase('invoice');
+        $this->entry(2091, 'purchase_invoice', $invoice, [['518', 'debit', 100], ['321', 'credit', 100]]);
+        $lines = [];
+        foreach ([2092, 2093, null] as $cancelled) {
+            $note = $this->entry(2092, 'purchase_invoice', $this->purchase('credit_note', $invoice), [['321', 'debit', 20], ['518', 'credit', 20]]);
+            if ($cancelled !== null) $this->link($note, $this->entry($cancelled, 'manual', null, [['518', 'debit', 20], ['321', 'credit', 20]]));
+            $lines[] = array_key_first($this->costLines($note));
+        }
+        $found = $this->find($lines);
+        self::assertSame([false, true, true], array_map(static fn (int $line): bool => $found[$line]['standing'], $lines));
+        self::assertCount(1, array_unique(array_map(static fn (int $line): int => $found[$line]['document'], $lines)));
+    }
+
     private function link(int $entry, int $reversal): void
     {
         $this->db->pdo()->prepare('UPDATE journal_entries SET reversed_by = ? WHERE id = ?')->execute([$reversal, $entry]);

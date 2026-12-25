@@ -818,7 +818,8 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   Opravy v činnosti, která není předmětem daně v uloženém posouzení ani po opravě, základ nemění a kontrola je neuvádí.
 - **Opravy nákladů k ověření** (upozornění, jen režim 504) - rozpory, které dohromady základ nesnižují
   (opravte je všechny najednou), oprava zčásti uznaného
-  nákladu nebo odpisu a oprava, u které účetnictví původní náklad neprokazuje. Patří sem i oprava loňského
+  nákladu nebo odpisu (dobropis dokladu s uznanými i neuznanými řádky finalizaci zastaví, jen když do základu
+  prokazatelně chybí jeho uznatelná část) a oprava, u které účetnictví původní náklad neprokazuje. Patří sem i oprava loňského
   nákladu ve stejném fondu nákladů s letošním nákladem hrazeným z dotace nebo daru, když fond je čerpáním vyplněný a některá dotace
   nebo dar v letošním posouzení má ještě zbytek. Příklad: na náklad 100 Kč je dotace 100 Kč, dobropis 30 Kč k loňsku je ve stejném fondu a zadat jde
   jen 70 Kč. Zaplatilo-li se z dotace celých 100 Kč, přesuňte opravu do fondu jiného letošního nákladu téže činnosti a čerpání

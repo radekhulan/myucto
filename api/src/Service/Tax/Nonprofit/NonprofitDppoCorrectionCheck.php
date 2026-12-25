@@ -291,7 +291,7 @@ final readonly class NonprofitDppoCorrectionCheck
      * jde jen o jeho poměr.
      *
      * Storno opravuje jeden řádek. Dobropis patří k celému dokladu, u kterého proto platí jen meze: do základu musí aspoň to,
-     * co přesahuje dosud neopravenou neuznanou část dokladu, a nejvýš to, co bylo uznané.
+     * co přesahuje neuznanou část dokladu (u celého neuznaného dokladu jen její dosud neopravený zbytek), a nejvýš to, co bylo uznané.
      *
      * @param array<string,array<string,mixed>> $rows
      * @param list<array<string,mixed>> $adjustments
@@ -329,13 +329,17 @@ final readonly class NonprofitDppoCorrectionCheck
             $amount = $deductible = 0;
             $title = null;
             $whole = true;
+            $accounts = $parts = [];
             foreach ($original['lines'] as $item) {
                 $source = $known['line:' . $item['line_id']] ?? null;
                 if ($source === null) continue 2;
                 $deductible += $source[0];
                 $amount += $source[1];
                 $whole = $whole && ($source[0] === 0 || $source[0] === $source[1]);
-                if ($source[0] !== 0) $title ??= $source[2];
+                $parts[$item['line_id']] = $source;
+                if ($source[0] === 0) continue;
+                $title ??= $source[2];
+                $accounts[$item['account_code']] = true;
             }
             if ($amount === 0) continue;
             $row = $rows[$candidates[$line]];
@@ -343,30 +347,34 @@ final readonly class NonprofitDppoCorrectionCheck
             $ratio = $deductible === $amount ? $row['amount_cents'] : (int) round($row['amount_cents'] * $deductible / $amount);
             $out[$line] = ['cents' => $ratio, 'certain' => $certain && ($deductible === 0 || $deductible === $amount), 'title' => $title];
             if (!$certain || $original['basis'] !== CostCorrections::CREDIT_NOTE || $deductible === $amount) continue;
-            $key = implode(',', array_column($original['lines'], 'line_id'));
-            $notes[$key] ??= ['deductible' => $deductible, 'nondeductible' => $amount - $deductible, 'corrected' => 0, 'standing' => true, 'comparable' => $original['total_cents'] === $amount, 'lines' => []];
+            // Zrušený dobropis zčásti uznaného dokladu nic neopravuje, meze pro něj neplatí.
+            if ($deductible !== 0 && !$original['standing']) continue;
+            // Společná alokace dělí doklad i dobropis do činností. Meze zčásti uznaného dokladu platí až pro všechny jeho díly.
+            $key = $deductible === 0 ? implode(',', array_column($original['lines'], 'line_id')) : 'document:' . $original['document'];
+            $notes[$key] ??= ['total' => $original['total_cents'], 'corrected' => 0, 'parts' => [], 'lines' => []];
+            $notes[$key]['parts'] += $parts;
             $notes[$key]['corrected'] = max($notes[$key]['corrected'], $original['corrected_cents']);
-            $notes[$key]['standing'] = $notes[$key]['standing'] && $original['standing'];
-            $notes[$key]['lines'][] = $line;
+            // Částka připadne nejdřív řádku, u kterého uznatelnost změnit jde a který má účet uznané části dokladu.
+            $notes[$key]['lines'][$line] = (NonprofitTaxRules::deductibleZeroReason($row) === null ? 2 : 0) + (isset($accounts[$row['account_code']]) ? 1 : 0);
         }
         foreach ($notes as $note) {
-            // Společná alokace dělí doklad do činností, neuznaná část celého dokladu se s jejím dílem porovnat nedá.
-            if (!$note['comparable']) continue;
+            // Chybí-li některý díl dokladu, nejde jeho neuznaná část s dobropisem porovnat.
+            if (array_sum(array_column($note['parts'], 1)) !== $note['total']) continue;
+            $deductible = array_sum(array_column($note['parts'], 0));
             $sum = $entered = 0;
-            foreach ($note['lines'] as $line) {
+            foreach (array_keys($note['lines']) as $line) {
                 $sum -= $rows[$candidates[$line]]['amount_cents'];
                 $entered -= $rows[$candidates[$line]]['decision']['deductible_cents'];
             }
-            // Zrušený dobropis dokladu uznaného jen zčásti nic neopravuje, meze pro něj neplatí.
-            if ($note['deductible'] !== 0 && !$note['standing']) continue;
             // Co z neuznané části zčásti uznaného dokladu vyčerpal dřívější rok, vazby neříkají; víc než celá zbýt nemohla.
-            $least = min($sum, max(0, ($note['deductible'] !== 0 ? $sum : $note['corrected']) - $note['nondeductible']));
-            $most = max($least, min($sum, $note['deductible']));
+            $least = min($sum, max(0, ($deductible !== 0 ? $sum : $note['corrected']) - $note['total'] + $deductible));
+            $most = max($least, min($sum, $deductible));
             $move = $entered < $least ? $least - $entered : min(0, $most - $entered);
-            if ($note['deductible'] !== 0 && $move === 0) continue;
+            if ($deductible !== 0 && $move === 0) continue;
             // Zadání se mění co nejméně; která z oprav neuznanou část vyčerpala, neříká nic jiného než pořadí.
-            rsort($note['lines']);
-            foreach ($note['lines'] as $line) {
+            $order = array_keys($note['lines']);
+            usort($order, static fn (int $a, int $b): int => ($move < 0 ? -1 : 1) * ($note['lines'][$b] <=> $note['lines'][$a]) ?: $b <=> $a);
+            foreach ($order as $line) {
                 $row = $rows[$candidates[$line]];
                 $now = -$row['decision']['deductible_cents'];
                 $step = $move > 0 ? min($move, -$row['amount_cents'] - $now) : max($move, -$now);

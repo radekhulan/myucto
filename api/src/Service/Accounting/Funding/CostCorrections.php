@@ -255,9 +255,9 @@ final class CostCorrections
      * Null = původ z vazeb jednoznačně neplyne: řádek bez vazby, řádek přesunutý alokací z jiného období, storno obnoveného
      * nákladu a náklad, jehož zrušení a obnovení je v různých obdobích.
      *
-     * @return ?array{basis:string,lines:list<array{line_id:int,entry_id:int,period_id:int,entry_date:string,account_code:string,amount_cents:int}>,total_cents:int,corrected_cents:int,standing:bool}
+     * @return ?array{basis:string,lines:list<array{line_id:int,entry_id:int,period_id:int,entry_date:string,account_code:string,amount_cents:int}>,total_cents:int,corrected_cents:int,standing:bool,document:int}
      *     `total_cents` = opravovaná částka před opravami, `corrected_cents` = její opravy do konce období, i z dřívějších let,
-     *     `standing` = oprava sama není ke konci období zrušená
+     *     `standing` = opravu samu do konce období nic nerušilo, `document` = společné označení všech oprav téhož dokladu
      */
     public function original(int $lineId): ?array
     {
@@ -300,7 +300,8 @@ final class CostCorrections
 
             return ['line_id' => $id, 'entry_id' => $entry['id'], 'period_id' => $entry['period_id'], 'entry_date' => $entry['entry_date'],
                 'account_code' => $this->lines[$id]['account_code'], 'amount_cents' => $this->lines[$id]['cost_cents']];
-        }, $lines), 'total_cents' => $total, 'corrected_cents' => $corrected, 'standing' => $this->valid($source, $until)];
+        }, $lines), 'total_cents' => $total, 'corrected_cents' => $corrected, 'standing' => $reversed === null && $this->chain($entry, $pair, $until) === [],
+            'document' => $this->groupOf[$entry]];
     }
 
     /** Řádky, kterými vyžádaný řádek vstupuje do podkladů J6: cíle společné alokace, jinak on sám. @return list<int> */
