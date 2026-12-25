@@ -47714,6 +47714,7 @@
       },
       "acceptance": {
         "staleAfterReadiness": "the form or the rules have changed: check the readiness of the calculation and accept it again",
+        "loadFailed": "the acceptance status could not be loaded",
         "afterReadiness": "check the readiness of the calculation first",
         "blockedElsewhere": "something else is holding up the return, see the return step for the reason",
         "stale": "the form or the rules have changed, accept again"
@@ -50922,6 +50923,7 @@
       "adminOnly": "The calculation must be accepted by the company administrator.",
       "notReady": "Only a checked calculation can be accepted.",
       "uselessNow": "Acceptance would not unlock anything now. Come back to it once the tax administration publishes the new structure.",
+      "unknownResult": "The outcome is unknown: the acceptance change could not be verified. Load its status again before you continue.",
       "loadFailed": "The acceptance status could not be loaded.",
       "blockedElsewhere": "Accepting would not unlock anything now. Something else is holding up the return, see the return step for the reason."
     },

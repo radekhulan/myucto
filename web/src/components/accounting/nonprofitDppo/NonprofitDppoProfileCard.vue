@@ -10,7 +10,7 @@ import type { LegalKind, LegalOverview, LegalProfile } from '@/api/nonprofitDppo
 import NonprofitDppoReview from './NonprofitDppoReview.vue'
 import { periodLocked } from './nonprofitDppoPeriod'
 import { dependsOnContributions, legalBasisOptions, type ProfileForm } from './nonprofitDppoForms'
-const props = defineProps<{ legal: LegalOverview; canManage: boolean; editing: boolean; /** Kontrola profilu je hlavní akce obrazovky. */ primary: boolean; /** Oprava potvrzeného profilu je hlavní akce obrazovky. */ editPrimary: boolean; incomplete: 'fields' | 'activity' | null; confirmPrimary: boolean; locked: boolean; busy: boolean; uncertain: boolean; review: { profile: Pick<LegalProfile, 'kind' | 'entity_type' | 'main_activity_nonbusiness' | 'legal_basis' | 'evidence'>; reason: string } | null; error?: string; notice?: string }>()
+const props = defineProps<{ legal: LegalOverview; canManage: boolean; editing: boolean; /** Kontrola profilu je hlavní akce obrazovky. */ primary: boolean; /** Oprava potvrzeného profilu je hlavní akce obrazovky. */ editPrimary: boolean; incomplete: 'fields' | 'activity' | null; confirmPrimary: boolean; locked: boolean; busy: boolean; uncertain: boolean; review: { profile: Pick<LegalProfile, 'kind' | 'entity_type' | 'main_activity_nonbusiness' | 'legal_basis' | 'evidence'>; reason: string } | null; /** Proč ověření připravenosti profil odmítlo. */ problem?: string; error?: string; notice?: string }>()
 const form = defineModel<ProfileForm>('form', { required: true }), acknowledged = defineModel<boolean>('acknowledged', { required: true })
 const emit = defineEmits<{ edit: []; cancel: []; review: []; confirm: [] }>()
 const { t } = useI18n()
@@ -69,6 +69,7 @@ const recap = computed(() => props.review ? [
    <p data-test="revision" class="font-medium">{{ t(`nonprofitDppo.entities.${legal.latest.profile.entity_type}`) }} · {{ t(`nonprofitDppo.kinds.${legal.latest.profile.kind}`) }} · {{ t('nonprofitDppo.revision', { n: legal.latest.revision_no }) }}</p>
    <p class="break-words text-neutral-600">{{ legal.latest.profile.legal_basis }}</p>
   </div>
+  <p v-if="problem" class="text-sm text-warning-700" data-test="profile-problem">{{ problem }}</p>
   <p v-if="closed" class="text-sm text-warning-700" data-test="profile-closed">{{ t('nonprofitDppo.profileClosed') }}</p>
   <p v-else-if="!canManage && !legal.latest" class="text-sm text-neutral-500" data-test="profile-no-right">{{ t('nonprofitDppo.profileNoRight') }}</p>
   <template v-if="formShown">

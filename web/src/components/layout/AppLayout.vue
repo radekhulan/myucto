@@ -1561,7 +1561,10 @@ function isActive(item: NavItem, resolved = activeRoute.value): boolean {
   if (item.payrollMenuGroup) return payrollMenuGroupForRoute(resolved.name, resolved.query) === item.payrollMenuGroup
 
   // Daňové posouzení leží pod obdobím, ale patří k agendě DPPO neziskových organizací: tam se začíná a tam se výsledek podává.
-  if (NONPROFIT_TAX_PATH.test(resolved.path) && (to === NONPROFIT_DPPO || to === '/accounting/periods')) return to === NONPROFIT_DPPO
+  if (NONPROFIT_TAX_PATH.test(resolved.path) && (to === NONPROFIT_DPPO || to === '/accounting/periods')) {
+    // Bez položky DPPO v nabídce zůstane zvýrazněné období, pod kterým stránka leží.
+    return to === NONPROFIT_DPPO || !navSections.value.some(section => section.items.some(other => other.to === NONPROFIT_DPPO))
+  }
 
   const [toPath] = to.split('?', 2)
 

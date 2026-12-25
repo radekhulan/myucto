@@ -1,3 +1,4 @@
+import type { RouteLocationRaw } from 'vue-router'
 import type { ReadinessStep } from '@/api/nonprofitDppoTypes'
 import { PENDING_RESULT_CODE } from '@/utils/resultDecisionLink'
 
@@ -11,6 +12,13 @@ export type NativeResult = 'none' | 'ok' | 'preliminary' | 'mismatch' | 'network
 export function firstFailedStep(steps: readonly ReadinessStep[] | undefined): ReadinessStep | null {
   const failed = (steps ?? []).filter(step => step.status === 'failed')
   return failed.find(step => step.step === 'legal_profile') ?? failed[0] ?? null
+}
+
+/** Kde se v daňovém posouzení opraví to, co ověření odmítlo; stejně u řádku připravenosti i v kroku posouzení. */
+export function assessmentFix(period: number, step: Pick<ReadinessStep, 'step' | 'code'>, canWriteAccounting: boolean): { to: RouteLocationRaw; label: string } {
+  const to = { name: 'accounting-nonprofit-tax', params: { id: String(period) } }
+  if (step.code === SOURCES_INCOMPLETE_CODE) return { to: { ...to, query: { findings: '1', ...(canWriteAccounting ? { bulk: '1' } : {}) } }, label: canWriteAccounting ? 'nonprofitDppo.readiness.links.complete' : 'nonprofitDppo.readiness.links.show_lines' }
+  return { to: step.step === 'sources' ? { ...to, query: { findings: '1' } } : to, label: 'nonprofitDppo.readiness.links.sources' }
 }
 
 export interface NextStepState {
@@ -32,6 +40,8 @@ export interface NextStepState {
   periodLocked: boolean
   /** Krok před ověřením, který má box Postup na řadě. Nenačtený stav je null: nabídne se ověření připravenosti. */
   stepTodo: 'profile' | 'assessment' | null
+  /** Seznam kroků vede ověření jako nedostupné nebo čekající: nic dalšího by neřeklo a plné tlačítko nemá. */
+  readinessWaits: boolean
   readinessChecked: boolean
   calculationReady: boolean
   failedStep: Pick<ReadinessStep, 'step' | 'code'> | null
@@ -63,7 +73,7 @@ export function nonprofitDppoNextStep(s: NextStepState): NextStep {
   if (!s.supported) return 'none'
   if (!s.hasProfile) return s.periodLocked || !s.can.manage ? 'none' : 'profileForm'
   // Bez potvrzeného posouzení nebo s odmítnutým profilem by ověření jen ohlásilo, že chybí.
-  if (!s.readinessChecked) return !s.stepTodo || !s.can.manage ? 'check' : s.stepTodo === 'profile' ? 'editProfile' : 'assessment'
+  if (!s.readinessChecked) return s.stepTodo && s.can.manage ? (s.stepTodo === 'profile' ? 'editProfile' : 'assessment') : s.readinessWaits ? 'none' : 'check'
   if (!s.calculationReady) return failedStepAction(s)
   if (s.native === 'network' || s.native === 'mismatch') return 'check'
   if (s.native === 'rejected' || s.native === 'preliminary') return 'none'

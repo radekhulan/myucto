@@ -49820,6 +49820,7 @@
       "adminOnly": "Výpočet musí akceptovat správce firmy.",
       "notReady": "Akceptovat lze až ověřený výpočet.",
       "uselessNow": "Akceptace teď nic neodemkne. Vrátíte se k ní, až finanční správa zveřejní novou strukturu.",
+      "unknownResult": "Neznáme výsledek: změnu akceptace se nepodařilo ověřit. Načtěte její stav znovu, než budete pokračovat.",
       "loadFailed": "Stav akceptace se nepodařilo načíst.",
       "blockedElsewhere": "Akceptace by teď nic neodemkla. Přiznání brání něco jiného, důvod je v kroku Přiznání DPPO."
     },
@@ -50581,6 +50582,7 @@
       },
       "acceptance": {
         "staleAfterReadiness": "změnil se formulář nebo pravidla: ověřte připravenost výpočtu a akceptujte znovu",
+        "loadFailed": "stav akceptace se nepodařilo načíst",
         "afterReadiness": "nejdřív ověřte připravenost výpočtu",
         "blockedElsewhere": "přiznání teď brání něco jiného, důvod je v kroku Přiznání DPPO",
         "stale": "změnil se formulář nebo pravidla, akceptujte znovu"

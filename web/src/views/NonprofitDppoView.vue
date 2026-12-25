@@ -102,6 +102,7 @@ const stepTodo = computed(() => {
   const todo = steps.value.find(item => item.status === 'todo')
   return todo?.key === 'profile' || todo?.key === 'assessment' ? todo.key : null
 })
+const readinessWaits = computed(() => ['waiting', 'unavailable'].includes(steps.value.find(item => item.key === 'readiness')?.status ?? ''))
 let last: NonprofitDppoStepKey | null = null
 /** Krok na řadě; dokud plocha drží zastaralé údaje, zůstává poslední známý, aby rozepsaný formulář nezmizel. */
 const currentStep = computed(() => {
@@ -114,7 +115,7 @@ const currentStep = computed(() => {
 function select(key: NonprofitTaxStepKey) { if (isStep(key)) workspace.value?.openStep(key) }
 </script>
 <template>
-  <NonprofitDppoWorkspace v-if="id" ref="workspace" :key="id" :supplier="id" :can-manage="canManage" :can-edit-return="canEditReturn" :can-write-accounting="canWriteAccounting" :can-read-reports="canReadReports" :can-create-period="canCreatePeriod" :initial-period="initialPeriod" :initial-year="initialYear" :step-todo="stepTodo" :current-step="currentStep" :step="step" @step="stepChanged" @period="period => syncQuery({ period: String(period), year: undefined })" @status="statusChanged">
+  <NonprofitDppoWorkspace v-if="id" ref="workspace" :key="id" :supplier="id" :can-manage="canManage" :can-edit-return="canEditReturn" :can-write-accounting="canWriteAccounting" :can-read-reports="canReadReports" :can-create-period="canCreatePeriod" :initial-period="initialPeriod" :initial-year="initialYear" :step-todo="stepTodo" :readiness-waits="readinessWaits" :current-step="currentStep" :step="step" @step="stepChanged" @period="period => syncQuery({ period: String(period), year: undefined })" @status="statusChanged">
     <template #progress="{ selected }">
       <NonprofitTaxProgress v-if="boxState && status?.period" :key="status.period.id" :period-id="status.period.id" :state="boxState" :loading="status.locked" :selected="selected ?? undefined" :unsaved="status.unsaved" @select="select" />
     </template>

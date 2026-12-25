@@ -9,7 +9,7 @@ import StepPanel from '@/components/ui/StepPanel.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import type { LegalOverview, ReadinessStep } from '@/api/nonprofitDppoTypes'
 import { PENDING_RESULT_CODE, resultDecisionLink } from '@/utils/resultDecisionLink'
-import { SOURCES_INCOMPLETE_CODE, firstFailedStep, type NextStep } from './nonprofitDppoNextStep'
+import { SOURCES_INCOMPLETE_CODE, assessmentFix, firstFailedStep, type NextStep } from './nonprofitDppoNextStep'
 import { periodLocked } from './nonprofitDppoPeriod'
 const props = defineProps<{ legal: LegalOverview; supported: boolean; canManage: boolean; canWriteAccounting: boolean; /** Hlavní akce obrazovky: ověření, nebo oprava u řádku, který ověření zastavil. */ nextStep: NextStep; locked: boolean; loading: boolean; /** Počet řádků se zjištěním; null = nezjištěn. */ findingCount: number | null; /** Počet zjištění na těch řádcích, jak ho uvádí daňové posouzení. */ findingTotal: number; /** Použití úspory změnilo základ daně. */ recheck: boolean; error?: string; notice?: string }>()
 const emit = defineEmits<{ check: []; profile: [] }>()
@@ -46,14 +46,13 @@ const blocked = computed(() => steps.value.some(step => step.status === 'failed'
 const isAssessment = (step: ReadinessStep) => step.step === 'sources' || step.step === 'profile_match'
 const assessmentFailed = computed(() => steps.value.some(step => step.status === 'failed' && isAssessment(step)))
 const needsConfirmation = computed(() => steps.value.some(step => step.status === 'failed' && isAssessment(step) && step.code !== SOURCES_INCOMPLETE_CODE))
-const assessment = computed(() => ({ name: 'accounting-nonprofit-tax', params: { id: String(props.legal.period.id) } }))
 const closing = computed(() => ({ name: 'accounting-period-closing', params: { id: String(props.legal.period.id) } }))
 /** Odkaz určuje krok, kód ho jen zpřesní. V uzavřeném období podklady ani posouzení opravit nejde, místo odkazu stojí vysvětlení. */
 function link(step: ReadinessStep): { to: RouteLocationRaw; label: string } | null {
  if (step.step === 'return_data') return step.code === PENDING_RESULT_CODE && props.canManage ? { to: resultDecisionLink(props.legal.period.id), label: t('nonprofitDppo.readiness.links.return_data') } : null
  if (!isAssessment(step) || closed.value) return null
- if (step.code === SOURCES_INCOMPLETE_CODE) return { to: { ...assessment.value, query: { findings: '1', ...(props.canWriteAccounting ? { bulk: '1' } : {}) } }, label: t(props.canWriteAccounting ? 'nonprofitDppo.readiness.links.complete' : 'nonprofitDppo.readiness.links.show_lines') }
- return { to: step.step === 'sources' ? { ...assessment.value, query: { findings: '1' } } : assessment.value, label: t('nonprofitDppo.readiness.links.sources') }
+ const fix = assessmentFix(props.legal.period.id, step, props.canWriteAccounting)
+ return { to: fix.to, label: t(fix.label) }
 }
 const actions = computed<ActionItem[]>(() => [{ key: 'check-readiness', label: t(checked.value ? 'nonprofitDppo.checkAgain' : 'nonprofitDppo.checkReadiness'), icon: 'search', variant: props.nextStep === 'check' ? 'primary' : 'neutral', tier: props.nextStep === 'check' ? 'primary' : 'secondary', disabled: props.locked, loading: props.loading, run: () => emit('check') }])
 </script>

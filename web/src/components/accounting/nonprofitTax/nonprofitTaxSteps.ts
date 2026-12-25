@@ -207,6 +207,8 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     // Akceptace se vede k formuláři; bez něj by se ukázala ta, která patří staršímu.
     if (s.returnBlock) return raw('acceptance', 'unavailable', { note: blockNote(s.returnBlock) })
     const a = s.acceptance
+    // Výpočet na akceptaci čeká, ale její stav se nenačetl: náprava je v tomto kroku.
+    if (a === null && s.filing?.calculationReady && s.filing.acceptanceHelps && !s.filing.ready) return raw('acceptance', 'open', { note: note('acceptance.loadFailed'), action: 'acceptance', allowed: true })
     if (a === null) return raw('acceptance', 'unknown', { action: 'acceptance', allowed: true })
     if (a.accepted && !a.stale) return raw('acceptance', 'done')
     // Akceptovat jde až ověřený výpočet; proč ověření neprošlo, říká jeho krok.
@@ -246,7 +248,10 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   let closed = false
   const offeredActions = new Set<NonprofitTaxStepAction>()
   if (s.outdated) return steps.map(({ key }) => ({ key, status: 'unknown', note: null, action: null, who: null }))
+  // Období, které nejde spočítat: žádný krok DPPO na tom nic nezmění.
+  const pointless = s.page === 'dppo' && s.returnBlock?.message ? blockNote(s.returnBlock) : null
   return steps.map(step => {
+    if (pointless && step.state === 'open') return { key: step.key, status: 'unavailable', note: pointless, action: null, who: null }
     const convert = step.action === 'convert'
     // Převod staršího formátu server v uzavřeném období pustí. Neznámý koncept čtenáře v něm už také nic nezmění.
     const locked = s.locked && !convert && (step.state === 'open' ? closed || (!['readiness', 'acceptance', 'return'].includes(step.key))
