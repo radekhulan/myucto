@@ -771,14 +771,13 @@ function runProvisions() {
 
 // ── D11: splatná daň z příjmů (591/341) ────────────────────────────────────
 const incomeTaxPreview = ref<IncomeTaxPreview | null>(null)
-/** Odmítnutí daňového posouzení, o kterém průvodce už ví z návrhu daně nebo z kontroly; kvůli odkazu se nic nenačítá. */
-const assessmentRefused = computed(() => {
-  if (ASSESSMENT_REFUSED_CODES.includes(incomeTaxPreview.value?.suggested_unavailable?.code ?? '')) return true
-  if (incomeTaxPreview.value?.suggested_source === 'computed_from_assessment') return false
-  // Uložený snímek kontrol posouzení potvrzené po nich nezná; platí, jen dokud ho drží i aktuální blokace uzavření.
-  if (liveChecks.value === null && !state.value?.close_blockers?.includes('nonprofit_tax_assessment')) return false
-  return precheckItems.value.some(c => c.key === 'nonprofit_tax_assessment' && !c.ok && assessmentCheckRefused(c.value))
-})
+/**
+ * Odmítnutí daňového posouzení, o kterém průvodce už ví; kvůli odkazu se nic nenačítá. Uložený snímek kontrol
+ * nerozhoduje, posouzení se potvrzuje i mění po něm. Bez živých kontrol platí aktuální blokace uzavření.
+ */
+const assessmentRefused = computed(() => ASSESSMENT_REFUSED_CODES.includes(incomeTaxPreview.value?.suggested_unavailable?.code ?? '')
+  || (liveChecks.value ? liveChecks.value.some(c => c.key === 'nonprofit_tax_assessment' && !c.ok && assessmentCheckRefused(c.value))
+    : state.value?.close_blockers?.includes('nonprofit_tax_assessment') === true))
 /** Důvody, které řeší oprava podkladů nebo (nové) potvrzení daňového posouzení; u ostatních `nonprofit_*` by taková rada nepomohla. */
 const assessmentHintCodes = ['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_assessment_required', 'nonprofit_dppo_j6_receipt_invalid']
 const incomeTaxAmount = ref<number | null>(null)

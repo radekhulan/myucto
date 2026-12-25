@@ -261,7 +261,8 @@ describe('PeriodClosing.vue - daň z příjmů a odložená daň', () => {
     const link = async ({ snapshot = null, live, blocked = false, tax }: { snapshot?: string | null; live?: string | null; blocked?: boolean; tax?: Partial<IncomeTaxPreview> }) => {
       m.state.mockResolvedValue(makeState({ accounting_framework: 'cz_504', close_blockers: blocked ? ['nonprofit_tax_assessment'] : [],
         steps: [{ step_key: 'precheck', status: 'done', payload: { checks: [check(snapshot)] } }] } as unknown as Partial<ClosingState>))
-      m.monthlyCheck.mockResolvedValue({ checks: [check(live ?? null)] })
+      if (live === 'offline') m.monthlyCheck.mockRejectedValue(new Error('Synthetic'))
+      else m.monthlyCheck.mockResolvedValue({ checks: [check(live ?? null)] })
       m.incomeTaxPreview.mockClear()
       m.incomeTaxPreview.mockResolvedValue(taxPreview(tax))
       const wrapper = mount(PeriodClosing, { global: { stubs: { FxRevaluation504: true, CheckFindings: true } } })
@@ -277,17 +278,22 @@ describe('PeriodClosing.vue - daň z příjmů a odložená daň', () => {
     const stale = 'assessment_prior_year_stale'
     const unavailable = (code: string) => ({ suggested_amount: null, suggested_source: null, has_finalized_return: false, suggested_unavailable: { code, message: 'Synthetic' } })
     expect(await link({})).toEqual(plain)
-    expect(await link({ snapshot: 'missing_activity', blocked: true })).toEqual(plain)
     expect(await link({ snapshot: stale, blocked: true })).toEqual(doubt)
+    // Odmítnuté až po čistých kontrolách.
+    expect(await link({ blocked: true })).toEqual(doubt)
     // Posouzení potvrzené až po kontrolách: snímek ještě hlásí nález, uzavření už neblokuje.
     expect(await link({ snapshot: 'assessment_missing' })).toEqual(plain)
     // Živé kontroly mají přednost před snímkem.
     expect(await link({ snapshot: stale, live: null, blocked: true })).toEqual(plain)
     expect(await link({ live: stale })).toEqual(doubt)
+    expect(await link({ live: 'missing_activity', blocked: true })).toEqual(plain)
     expect(await link({ tax: unavailable('nonprofit_dppo_j6_receipt_invalid') })).toEqual(doubt)
     expect(await link({ tax: unavailable('nonprofit_dppo_sources_incomplete') })).toEqual(plain)
-    // Daň spočítaná z posouzení je novější doklad než kontrola.
-    expect(await link({ snapshot: stale, blocked: true, tax: { suggested_source: 'computed_from_assessment' } })).toEqual(plain)
+    // Bez živých kontrol rozhoduje blokace uzavření; uzavřené období ji nemá.
+    expect(await link({ live: 'offline', blocked: true })).toEqual(doubt)
+    expect(await link({ snapshot: stale, live: 'offline' })).toEqual(plain)
+    // Dřív spočítaná daň pozdější odmítnutí nepřebije.
+    expect(await link({ live: stale, tax: { suggested_source: 'computed_from_assessment' } })).toEqual(doubt)
   })
 
   it('po návratu z opravy podkladů obnoví návrh daně a zachová ruční částku', async () => {
