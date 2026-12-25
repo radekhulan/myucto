@@ -39,6 +39,8 @@ const acceptance = shallowRef<AcceptanceState | null>(null)
 /** Právní profil období: formulář přiznání pro akceptaci, u čtenáře i stav profilu (plocha ho čte s konceptem, který čtenář nemá). */
 const legal = shallowRef<LegalOverview | null>(null)
 const legalFailed = ref(false)
+/** Profil se potvrdil jinde a přehled plochy o něm ještě neví: jeho stav i dřívější ověření aktuálnosti jsou neznámé. */
+const profileOutdated = ref(false)
 let extrasTicket = 0
 
 watch([periodId, supplierId], () => {
@@ -46,6 +48,7 @@ watch([periodId, supplierId], () => {
   acceptance.value = null
   legal.value = null
   legalFailed.value = false
+  profileOutdated.value = false
   extrasTicket++
 }, { flush: 'sync' })
 function progressChanged(state: J6WorkspaceProgress | null) {
@@ -54,6 +57,7 @@ function progressChanged(state: J6WorkspaceProgress | null) {
   progressLoading.value = state === null
   if (state === null) return
   progress.value = state
+  if (loaded) profileOutdated.value = false
   if (loaded) void loadExtras()
 }
 /** Údaje, které plocha nemá; po každém načtení přehledu, aby se ukázala i změna z jiné stránky. Chyba = krok zůstane neověřený. */
@@ -83,12 +87,15 @@ async function loadExtras(returned = false) {
     legalFailed.value = true
   }
 }
-// Profil i akceptace se potvrzují na obrazovce DPPO, třeba v jiné záložce. Celý přehled se kvůli nim načte znovu, jen když
-// na právě potvrzený profil čeká a není otevřený koncept s rozepsanými údaji.
+// Profil i akceptace se potvrzují na obrazovce DPPO, třeba v jiné záložce. Celý přehled se kvůli novému profilu načte
+// znovu, jen když není otevřený koncept s rozepsanými údaji; jinak profil zůstane neověřený, dokud ho uživatel neobnoví.
 useReturnRefresh(async () => {
   if (progressLoading.value) return
+  const before = legal.value, place = supplierId.value + ':' + periodId.value
   await loadExtras(true)
-  if (progress.value?.profile === 'missing' && progress.value.draft === 'none' && legal.value?.latest) reloadKey.value += 1
+  if (!before || !legal.value || place !== supplierId.value + ':' + periodId.value || before.latest?.id === legal.value.latest?.id) return
+  profileOutdated.value = true
+  if (progress.value?.draft === 'none') reloadKey.value += 1
 })
 const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null>(() => {
   const state = progress.value
@@ -101,9 +108,9 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     canManage: canManage.value,
     canClassify: auth.can('accounting', 'write'),
     canReadReports: auth.can('reports'),
-    canWriteReports: auth.can('reports', 'write'),
+    canFinalizeReturn: auth.can('reports.finalize', 'write'),
     locked: state.locked || (profile !== null && !['open', 'closing'].includes(profile.period.status)),
-    profile: state.profile ?? (profile && !canManage.value ? (profile.latest ? 'confirmed' : 'missing') : null),
+    profile: profileOutdated.value ? null : state.profile ?? (profile && !canManage.value ? (profile.latest ? 'confirmed' : 'missing') : null),
     profileRevision: profile?.latest?.id ?? null,
     findings: state.findings,
     draft: state.draft,
@@ -130,7 +137,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     @progress="progressChanged"
   >
     <template #progress>
-      <NonprofitTaxProgress v-if="boxState" :key="supplierId + ':' + periodId" :period-id="periodId" :state="boxState" :signature="progress?.signature"
+      <NonprofitTaxProgress v-if="boxState" :key="supplierId + ':' + periodId" :period-id="periodId" :state="boxState" :signature="progress?.signature + (profileOutdated ? ':profile' : '')"
         :loading="progressLoading" @go="action => workspace?.goToStep(action)" @open="place => workspace?.openStep(place)" />
       <p v-else-if="legalFailed" role="alert" data-test="progress-unavailable" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ t('nonprofitTaxProgress.loadFailed') }}</p>
     </template>

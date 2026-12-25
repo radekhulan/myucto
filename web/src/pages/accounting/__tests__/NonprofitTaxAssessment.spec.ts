@@ -598,6 +598,18 @@ describe('Nonprofit tax assessment progress box', () => {
     await back()
     expect(step(waiting, 'profile').attributes('data-status')).toBe('done')
     waiting.unmount()
+    // Otevřený koncept se nepřepíše: profil je do obnovení přehledu neověřený a odkaz neprohlásí novou revizi za odmítnutou.
+    mocks.currentDraft.mockResolvedValue({ ...envelope, legal_profile: { state: 'unavailable', current: null, pinned: null, pinnable: false } })
+    const drafting = render()
+    await flushPromises()
+    expect(step(drafting, 'profile').attributes('data-status')).toBe('todo')
+    mocks.readerProfile.mockResolvedValue({ ...profile, latest: { id: 2 } })
+    mocks.periodSummary.mockClear()
+    await back()
+    expect(step(drafting, 'profile').attributes('data-status')).toBe('unknown')
+    expect(drafting.get('[data-test="nonprofit-tax-progress"]').html()).not.toContain('rejected_profile')
+    expect(mocks.periodSummary).not.toHaveBeenCalled()
+    drafting.unmount()
   })
 
   it('asks for the acceptance of the form of this period, not of another year', async () => {

@@ -47723,7 +47723,7 @@
       "classify": "done by a user with write access to accounting",
       "admin": "done by a company administrator",
       "reports": "done by a user with access to reports",
-      "reportsWrite": "finished by a user with write access to reports"
+      "finalize": "finished by a user with the right to finalize the tax return"
     },
     "actions": {
       "profile": "Open legal profile",
@@ -50886,6 +50886,7 @@
     }
   },
   "nonprofitDppo": {
+    "outdated": "The source data has changed on another page in the meantime. Your unsaved entries are still here; Refresh evidence shows the current state and discards them.",
     "missingYear": "We could not find an accounting period for {year}, so a different one is shown. Check the selected period.",
     "checkReadiness": "Check calculation readiness",
     "readinessPending": "The DPPO data is assembled only after you press Check calculation readiness.",

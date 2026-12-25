@@ -4,7 +4,7 @@ import { NOT_ACCEPTED_CODE, SOURCES_INCOMPLETE_CODE, nonprofitDppoNextStep, type
 const all = { manage: true, writeAccounting: true, createPeriod: true, accept: true }
 const none = { manage: false, writeAccounting: false, createPeriod: false, accept: false }
 /** Období s profilem a ověřeným výpočtem, akceptované a připravené k podání. */
-const ready: NextStepState = { loading: false, uncertain: false, loadFailed: false, hasPeriods: true, periodSelected: true, reviewOpen: false, form: null, supported: true, hasProfile: true, periodLocked: false, stepTodo: null, readinessChecked: true, calculationReady: true, failedStep: null, native: 'ok', finalizeBlock: null, accepted: true, filingReady: true, can: all }
+const ready: NextStepState = { loading: false, uncertain: false, loadFailed: false, outdated: false, hasPeriods: true, periodSelected: true, reviewOpen: false, form: null, supported: true, hasProfile: true, periodLocked: false, stepTodo: null, readinessChecked: true, calculationReady: true, failedStep: null, native: 'ok', finalizeBlock: null, accepted: true, filingReady: true, can: all }
 const step = (over: Partial<NextStepState>) => nonprofitDppoNextStep({ ...ready, ...over })
 const failed = (name: NonNullable<NextStepState['failedStep']>['step'], code: string | null, over: Partial<NextStepState> = {}) => step({ calculationReady: false, native: 'none', failedStep: { step: name, code }, ...over })
 const waiting = { accepted: false, filingReady: false, finalizeBlock: NOT_ACCEPTED_CODE } as const
@@ -15,6 +15,7 @@ describe('další krok DPPO', () => {
     ['načítání', { loading: true }, 'none', 'none'],
     ['neznámý výsledek zápisu', { uncertain: true }, 'retry', 'retry'],
     ['období se nenačetla', { loadFailed: true }, 'refresh', 'refresh'],
+    ['změna odjinud nad rozepsaným formulářem', { outdated: true, form: 'profile' }, 'refresh', 'refresh'],
     ['firma bez období', { hasPeriods: false, periodSelected: false }, 'createPeriod', 'none'],
     ['nevybrané období', { periodSelected: false }, 'none', 'none'],
     ['otevřená rekapitulace', { reviewOpen: true }, 'confirmForm', 'confirmForm'],

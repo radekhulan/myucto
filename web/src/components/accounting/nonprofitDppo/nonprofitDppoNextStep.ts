@@ -12,6 +12,8 @@ export interface NextStepState {
   /** Zápis s neznámým výsledkem: vše ostatní je zamčené. */
   uncertain: boolean
   loadFailed: boolean
+  /** Podklady se změnily jinde a stránka drží rozepsané údaje, takže se sama znovu nenačte. */
+  outdated: boolean
   hasPeriods: boolean
   periodSelected: boolean
   /** Otevřená rekapitulace profilu nebo úspory. */
@@ -47,7 +49,7 @@ export type NextStep =
 export function nonprofitDppoNextStep(s: NextStepState): NextStep {
   if (s.loading) return 'none'
   if (s.uncertain) return 'retry'
-  if (s.loadFailed) return 'refresh'
+  if (s.loadFailed || s.outdated) return 'refresh'
   if (!s.hasPeriods) return s.can.createPeriod ? 'createPeriod' : 'none'
   if (!s.periodSelected) return 'none'
   if (s.reviewOpen) return 'confirmForm'

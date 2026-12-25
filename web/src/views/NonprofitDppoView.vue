@@ -36,20 +36,29 @@ const status = shallowRef<NonprofitDppoStatus | null>(null)
 const head = shallowRef<J6AssessmentHistoryPage['head'] | null>(null)
 let headFor = ''
 let headTicket = 0
+/** Revize a stav posouzení z prvního čtení po načtení plochy; jiná znamená, že údaje plochy už neplatí. */
+let headSeen = ''
 async function loadHead() {
   const current = status.value
   const ticket = ++headTicket
   if (!current?.period) return
   try {
     const page = await nonprofitTaxJ6Api.history(current.supplier, current.period.id, null, 1)
-    if (ticket === headTicket) head.value = page.head
+    if (ticket !== headTicket) return
+    const seen = [page.head.assessment_id, page.head.revision_no, page.head.status].join(':')
+    if (headSeen && headSeen !== seen) workspace.value?.outsideChanged()
+    headSeen = seen
+    head.value = page.head
   } catch {
     if (ticket === headTicket) head.value = null
   }
 }
+/** Revize profilu, kterou ověření připravenosti už přijalo; platí i po novém načtení. */
+const verifiedProfile = ref(0)
 /** Hlava se čte s každým novým načtením údajů období a s každým ověřením připravenosti, ať se neukazuje dřívější stav. */
 function statusChanged(next: NonprofitDppoStatus) {
   const previous = status.value
+  if (next.profile && next.readiness.steps.some(step => step.step === 'legal_profile' && step.status === 'ok')) verifiedProfile.value = next.profile.id
   status.value = next
   const key = next.period ? next.supplier + ':' + next.period.id : ''
   const changed = key !== headFor
@@ -57,18 +66,13 @@ function statusChanged(next: NonprofitDppoStatus) {
   if (changed || next.loading) {
     headFor = key
     headTicket++
+    headSeen = ''
     head.value = null
   }
   if (!next.loading && (changed || previous?.loading || (next.readiness.checked && !previous?.readiness.checked))) void loadHead()
 }
-const headKey = () => head.value ? [head.value.assessment_id, head.value.revision_no, head.value.status].join(':') : ''
-// Posouzení se mezitím mohlo potvrdit nebo odvolat v jiné záložce; dřívější ověření připravenosti pak neplatí.
-useReturnRefresh(async () => {
-  if (!status.value?.period || status.value.loading) return
-  const before = headKey(), ticket = headTicket + 1
-  await loadHead()
-  if (ticket === headTicket && head.value && headKey() !== before && status.value?.readiness.checked && !status.value.locked) workspace.value?.dropReadiness()
-})
+// Posouzení se mezitím mohlo potvrdit nebo odvolat v jiné záložce.
+useReturnRefresh(() => { if (status.value && !status.value.loading) void loadHead() })
 
 function problemStep(step: ReadinessStep): 'profile' | 'dimensions' | 'assessment' {
   if (step.step === 'legal_profile') return 'profile'
@@ -77,12 +81,12 @@ function problemStep(step: ReadinessStep): 'profile' | 'dimensions' | 'assessmen
 const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null>(() => {
   const s = status.value
   // Bez načteného profilu stránka nemá karty, na které by tlačítka vedla; chybu ukazuje sama.
-  if (!s?.period || s.loading || s.profileError) return null
+  if (!s?.period || s.loading || s.profileError || s.outdated) return null
   // Období v jiném účetním rámci: postup pro neziskové organizace se ho netýká, důvod píše stránka.
   if (s.returnBlock?.code === 'nonprofit_legal_profile_framework_required') return null
   const legalStep = s.readiness.steps.find(step => step.step === 'legal_profile')
   // Odkaz z posouzení nese revizi profilu, kterou server odmítl; nová revize nebo ověřený profil ho přebije.
-  const rejected = s.profile !== null && Number(route.query.rejected_profile) === s.profile.id && legalStep?.status !== 'ok'
+  const rejected = s.profile !== null && Number(route.query.rejected_profile) === s.profile.id && verifiedProfile.value !== s.profile.id
   // Server umí vrátit víc selhaných kroků; profil je první krok postupu, bez něj posouzení založit nejde.
   const failed = legalStep?.status === 'failed' ? legalStep : s.readiness.steps.find(step => step.status === 'failed')
   return {
@@ -90,7 +94,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     canManage: canManage.value,
     canClassify: canWriteAccounting.value,
     canReadReports: canReadReports.value,
-    canWriteReports: canEditReturn.value,
+    canFinalizeReturn: auth.can('reports.finalize', 'write'),
     locked: !['open', 'closing'].includes(s.period.status),
     profile: !s.profile ? 'missing' : rejected ? 'unavailable' : 'confirmed',
     profileRevision: s.profile?.id ?? null,

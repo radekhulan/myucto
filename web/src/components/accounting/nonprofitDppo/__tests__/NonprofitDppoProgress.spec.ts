@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { NonprofitDppoStatus } from '../nonprofitDppoStatus'
 import View from '@/views/NonprofitDppoView.vue'
 
-const mocks = vi.hoisted(() => ({ query: {} as Record<string, string>, history: vi.fn(), focusCard: vi.fn(), checkReadiness: vi.fn(), openAcceptance: vi.fn(), dropReadiness: vi.fn(), can: vi.fn() }))
+const mocks = vi.hoisted(() => ({ query: {} as Record<string, string>, history: vi.fn(), focusCard: vi.fn(), checkReadiness: vi.fn(), openAcceptance: vi.fn(), outsideChanged: vi.fn(), can: vi.fn() }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: mocks.query }), useRouter: () => ({ replace: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('cs'), t: (key: string) => key, te: () => false }) }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: { history: mocks.history } }))
@@ -12,12 +12,12 @@ vi.mock('@/api/closing', () => ({ closingApi: {} }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 }, csrfToken: 'synthetic', can: mocks.can }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 22 }) }))
 vi.mock('../NonprofitDppoWorkspace.vue', () => ({ default: defineComponent({ name: 'WorkspaceStub', props: ['stepTodo'], emits: ['status', 'period'],
-  setup: (_, { slots, expose }) => { expose({ focusCard: mocks.focusCard, checkReadiness: mocks.checkReadiness, openAcceptance: mocks.openAcceptance, dropReadiness: mocks.dropReadiness }); return () => h('div', slots.progress?.()) } }) }))
+  setup: (_, { slots, expose }) => { expose({ focusCard: mocks.focusCard, checkReadiness: mocks.checkReadiness, openAcceptance: mocks.openAcceptance, outsideChanged: mocks.outsideChanged }); return () => h('div', slots.progress?.()) } }) }))
 
 function status(period: number, extra: Partial<NonprofitDppoStatus> = {}): NonprofitDppoStatus {
   return { supplier: 22, period: { id: period, status: 'open', fiscal_year: 2025 } as never, locked: false, loading: false, profile: { id: 1 } as never, profileError: false,
     readiness: { checked: false, calculationReady: false, steps: [] }, acceptance: { accepted: false, stale: false, can_change: true } as never, acceptanceError: false, acceptanceHelps: true,
-    filingReady: false, finalized: false, formPeriodUnsupported: false, returnBlock: null, ...extra }
+    filingReady: false, outdated: false, finalized: false, formPeriodUnsupported: false, returnBlock: null, ...extra }
 }
 const head = (value: 'confirmed' | 'withdrawn' | null) => ({ head: { assessment_id: value && 4, revision_no: value ? 2 : 0, status: value }, rows: [], after: null })
 async function render(first: NonprofitDppoStatus) {
@@ -140,6 +140,19 @@ it('looks at the profile step of the readiness, whatever else has failed', async
   // Profil prošel, odkaz z adresy ho už nezpochybní.
   await send(checked(step('sources', 'failed'), step('legal_profile', 'ok')))
   expect([state('profile'), state('assessment')]).toEqual(['done', 'todo'])
+  // Platí to i po novém načtení, které výsledek ověření zahodí.
+  await send(status(7, { loading: true }))
+  await send(status(7))
+  expect([state('profile'), state('assessment')]).toEqual(['done', 'todo'])
+})
+
+it('knows that finalizing the return is a right of its own', async () => {
+  mocks.history.mockResolvedValue(head('confirmed'))
+  mocks.can.mockImplementation((permission: string) => permission !== 'reports.finalize')
+  const { w, state } = await render(status(7, { filingReady: true, acceptance: { accepted: true, stale: false, can_change: true } as never, readiness: { checked: true, calculationReady: true, steps: [] } }))
+  expect(state('return')).toBe('ready')
+  expect(w.find('[data-step="return"] [data-action]').exists()).toBe(false)
+  expect(w.get('[data-step="return"]').text()).toContain('nonprofitTaxProgress.who.finalize')
 })
 
 it('shows no steps for a period in another accounting framework', async () => {
@@ -182,20 +195,25 @@ it('opens the acceptance form and the return itself, not a card without a button
   expect(JSON.parse(link.attributes('data-to')!)).toEqual({ name: 'reports-income-tax', query: { type: 'po', year: '2025', tab: 'nahled' } })
 })
 
-it('reads the assessment again on return to the browser tab and drops a readiness check made before it changed', async () => {
+it('reads the assessment again on return to the browser tab and has the page reload when it changed', async () => {
   mocks.history.mockResolvedValue(head(null))
   const failed = { checked: true, calculationReady: false, steps: [{ step: 'sources', status: 'failed', code: 'nonprofit_dppo_assessment_required', message: 'Chybí posouzení.' } as never] }
-  const { send, state } = await render(status(7))
+  const { w, send, state } = await render(status(7))
   await send(status(7, { readiness: failed }))
   const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await flushPromises() }
   // Beze změny posouzení ověření platí dál.
   await back()
-  expect(mocks.dropReadiness).not.toHaveBeenCalled()
+  expect(mocks.outsideChanged).not.toHaveBeenCalled()
   mocks.history.mockResolvedValue(head('confirmed'))
   await back()
-  expect(mocks.dropReadiness).toHaveBeenCalledTimes(1)
+  expect(mocks.outsideChanged).toHaveBeenCalledTimes(1)
+  // Dokud plocha neobnoví podklady, Postup neukazuje nic, co už neplatí.
+  await send(status(7, { readiness: failed, outdated: true }))
+  expect(w.find('[data-test="nonprofit-tax-progress"]').exists()).toBe(false)
+  await send(status(7, { loading: true }))
   await send(status(7))
   expect(state('assessment')).toBe('done')
+  expect(mocks.outsideChanged).toHaveBeenCalledTimes(1)
 })
 
 it('forgets the assessment while the same period loads again', async () => {

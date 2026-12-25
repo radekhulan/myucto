@@ -49795,6 +49795,7 @@
     "reverse": "Připravit storno"
   },
   "nonprofitDppo": {
+    "outdated": "Podklady se mezitím změnily na jiné stránce. Rozepsané údaje tu zůstávají; platný stav ukáže až Obnovit podklady, které je zahodí.",
     "missingYear": "Účetní období roku {year} jsme nenašli, proto se zobrazuje jiné. Zkontrolujte vybrané období.",
     "checkReadiness": "Ověřit připravenost výpočtu",
     "readinessPending": "Podklady DPPO se sestaví až po stisknutí tlačítka Ověřit připravenost výpočtu.",
@@ -50567,7 +50568,7 @@
       "classify": "dělá uživatel s právem zápisu v účetnictví",
       "admin": "dělá správce firmy",
       "reports": "dělá uživatel s přístupem k výkazům",
-      "reportsWrite": "dokončí uživatel s právem zápisu ve výkazech"
+      "finalize": "dokončí uživatel s právem dokončit daňové přiznání"
     },
     "actions": {
       "profile": "Otevřít právní profil",

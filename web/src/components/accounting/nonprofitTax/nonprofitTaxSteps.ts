@@ -12,7 +12,7 @@ export type NonprofitTaxStepAction = 'profile' | 'findings' | 'openDraft' | 'res
 /** Kód poznámky (`nonprofitTaxProgress.notes.<code>`), nebo hotový text ze serveru či z číselníku nálezů. */
 export type NonprofitTaxStepNote = { code: string; params?: Record<string, string | number>; count?: number } | { text: string }
 /** Kdo krok dělá, když ho přihlášený uživatel dělat nesmí (`nonprofitTaxProgress.who.<code>`). */
-export type NonprofitTaxStepRight = 'close' | 'classify' | 'admin' | 'reports' | 'reportsWrite'
+export type NonprofitTaxStepRight = 'close' | 'classify' | 'admin' | 'reports' | 'finalize'
 export interface NonprofitTaxStep {
   key: NonprofitTaxStepKey
   status: NonprofitTaxStepStatus
@@ -50,11 +50,11 @@ export interface NonprofitTaxVerification {
 }
 export interface NonprofitTaxProgressState {
   page: 'assessment' | 'dppo'
-  /** Právo zápisu `accounting.periods.close`, `accounting` a čtení nebo zápisu `reports`. */
+  /** Právo zápisu `accounting.periods.close`, `accounting` `reports` ke čtení a `reports.finalize`. */
   canManage: boolean
   canClassify: boolean
   canReadReports: boolean
-  canWriteReports: boolean
+  canFinalizeReturn: boolean
   /** Uzavřené období: koncept ani potvrzení už server nepustí. */
   locked: boolean
   profile: NonprofitTaxProfileState | null
@@ -206,8 +206,8 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     // Bez práva číst výkazy se přiznání nenačte: s platnou akceptací může být i dokončené.
     if (!s.canReadReports && s.acceptance?.accepted && !s.acceptance.stale) return raw('return', 'unknown', { ...reader, action: 'filing' })
     // Připravené přiznání ještě hotové není: zbývá ho dokončit a podat.
-    // Kdo výkazy jen čte, přiznání nedokončí.
-    if (f.ready && s.canReadReports && !s.canWriteReports) return raw('return', 'ready', { allowed: false, who: 'reportsWrite', note: note('return.ready') })
+    // Dokončení přiznání má vlastní právo, zápis výkazů nestačí.
+    if (f.ready && s.canReadReports && !s.canFinalizeReturn) return raw('return', 'ready', { allowed: false, who: 'finalize', note: note('return.ready') })
     return raw('return', f.ready ? 'ready' : 'open', { ...reader, action: 'filing', note: f.ready ? note('return.ready') : null })
   }
 

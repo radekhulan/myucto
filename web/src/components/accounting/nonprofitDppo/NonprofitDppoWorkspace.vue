@@ -178,7 +178,7 @@ async function loadProfile(keepProfile = false) {
  const ready = preloaded?.period.id === selected ? preloaded : null; preloaded = null
  legal.value = null; native.value = null; nativeFailure.value = null; findingCount.value = null; acceptance.value = null; profileFailed.value = false; acceptanceFailed.value = false; resetReview()
  if (!selected) { busy.value = false; return }
- busy.value = true; error.value = ''
+ busy.value = true; error.value = ''; outdated.value = false
  try {
   const data = ready ?? await api.profile(supplier, selected)
   if (!current(ticket, supplier)) return
@@ -293,7 +293,33 @@ async function refreshBlockedSavings() {
  const supplier = props.supplier, ticket = ++savingsTicket
  try { const overview = await api.savings(supplier); if (alive && ticket === savingsTicket && supplier === props.supplier && !pending.value) savings.value = overview } catch { /* zůstává poslední načtený stav */ }
 }
-useReturnRefresh(() => { void refreshBlockedSavings() })
+useReturnRefresh(() => { void refreshBlockedSavings(); void checkOutside() })
+/** Podklady se změnily na jiné stránce. Načtou se znovu celé, ale nikdy přes rozepsané údaje nebo běžící zápis. */
+const outdated = ref(false)
+function outsideChanged() { outdated.value = true }
+watch(() => outdated.value && !dirty.value && !locked.value && !pending.value, due => {
+ if (!due) return
+ outdated.value = false; void reload()
+})
+/** Po návratu porovná se serverem, co stránka ukazuje. Vlastní běžící zápis se za cizí změnu nepovažuje. */
+async function checkOutside() {
+ const shown = legal.value, supplier = props.supplier
+ if (!shown || outdated.value || sending.value || uncertain.value) return
+ const run = generation, same = () => alive && run === generation && supplier === props.supplier && !sending.value && !uncertain.value
+ try {
+  const fresh = await api.profile(supplier, shown.period.id)
+  if (!same()) return
+  if (fresh.latest?.id !== shown.latest?.id || fresh.period.status !== shown.period.status) return outsideChanged()
+  const accepted = await api.acceptance(supplier, fresh.capabilities.form_manifest?.form_code)
+  if (!same()) return
+  if (accepted && acceptance.value && (accepted.accepted !== acceptance.value.accepted || accepted.stale !== acceptance.value.stale)) return outsideChanged()
+  // Přiznání se dokončuje na své stránce; jindy než před dokončením ho Postup nepotřebuje.
+  const before = native.value?.return
+  if (!filingReady.value || !before) return
+  const current504 = await api.native(supplier, before.year)
+  if (same() && (current504.return.status !== before.status || current504.return.row_version !== before.row_version)) outsideChanged()
+ } catch { /* zůstává poslední načtený stav */ }
+}
 watch(period, value => { if (value) { report(value); void loadProfile() } })
 watch(() => props.supplier, () => { generation++; uncertain.value = false; sending.value = false; pending.value = null; preloaded = null; period.value = 0; periods.value = []; periodsLoaded.value = false; savingsForm.sourceId = 0; legal.value = null; savings.value = null; native.value = null; acceptance.value = null; clearDrafts(); void reload() }, { immediate: true })
 function profileReview() {
@@ -423,7 +449,7 @@ const nextStep = computed(() => {
  const caps = legal.value?.capabilities, finalize = caps?.operations?.finalize
  return nonprofitDppoNextStep({
   loading: loading.value,
-  uncertain: uncertain.value || reductionState.value.uncertain, loadFailed: periodsFailed.value || profileFailed.value, hasPeriods: periods.value.length > 0, periodSelected: Boolean(legal.value),
+  uncertain: uncertain.value || reductionState.value.uncertain, loadFailed: periodsFailed.value || profileFailed.value, outdated: outdated.value, hasPeriods: periods.value.length > 0, periodSelected: Boolean(legal.value),
   reviewOpen: Boolean(pending.value), form: activeForm.value === 'accept' && !canSubmitAcceptance.value ? null : activeForm.value, supported: supported.value, hasProfile: Boolean(legal.value?.latest), periodLocked: Boolean(legal.value && periodLocked(legal.value.period)),
   stepTodo: props.stepTodo,
   readinessChecked: caps?.readiness_checked === true || Boolean(caps && calculationReady(caps)), calculationReady: Boolean(caps && calculationReady(caps)),
@@ -506,7 +532,7 @@ const errorIn = computed(() => errorCard.value && (errorCard.value === 'savings'
 const cardError = (card: CardKey) => errorIn.value === card ? error.value : ''
 /** Akceptace z boxu Postup: formulář otevře, jen když ho nabízí i horní lišta; jinak zaměří kartu, kde je důvod, akce nebo už otevřený formulář. */
 function openAcceptance() { if (nextStep.value === 'accept') void openForm('accept'); else focusCard('filing', true) }
-defineExpose({ focusCard, checkReadiness, openAcceptance, dropReadiness })
+defineExpose({ focusCard, checkReadiness, openAcceptance, outsideChanged })
 
 const status = computed<NonprofitDppoStatus>(() => {
  // Profil jiného než vybraného období se nikdy neposílá: po přepnutí platí `loading`, dokud nedojdou údaje nového období.
@@ -516,7 +542,7 @@ const status = computed<NonprofitDppoStatus>(() => {
   loading: !own && !periodsFailed.value && !profileFailed.value && (busy.value || !periodsLoaded.value || period.value !== 0),
   profile: own?.latest ?? null, profileError: !own && (periodsFailed.value || profileFailed.value),
   readiness: { checked, calculationReady: checked && caps?.calculation_ready === true, steps: checked ? caps?.readiness_steps ?? [] : [] },
-  acceptance: own ? acceptance.value : null, acceptanceError: acceptanceFailed.value, acceptanceHelps: Boolean(own) && acceptanceHelps.value && !preliminary.value, filingReady: Boolean(own) && filingReady.value, finalized: Boolean(own) && native.value?.return.status === 'final', formPeriodUnsupported: Boolean(own) && formPeriodUnsupported.value,
+  acceptance: own ? acceptance.value : null, acceptanceError: acceptanceFailed.value, acceptanceHelps: Boolean(own) && acceptanceHelps.value && !preliminary.value, outdated: outdated.value, filingReady: Boolean(own) && filingReady.value, finalized: Boolean(own) && native.value?.return.status === 'final', formPeriodUnsupported: Boolean(own) && formPeriodUnsupported.value,
   returnBlock: caps ? nonprofitDppoReturnBlock(caps) : null,
  }
 })
@@ -538,6 +564,7 @@ watch(status, value => emit('status', value), { immediate: true })
   <p v-if="selectedPeriod && selectedPeriod.ends_on >= appIsoDate()" class="text-sm text-neutral-500" data-test="period-running">{{ t('nonprofitDppo.periodRunning') }}</p>
   <p v-if="periodsLoaded && !periods.length" class="text-sm text-neutral-600" data-test="no-periods">{{ t(canCreatePeriod ? 'nonprofitDppo.noPeriods' : 'nonprofitDppo.noPeriodsNoRight') }}</p>
   <p v-if="loading" role="status" class="text-sm text-neutral-500" data-test="loading">{{ t('common.loading') }}</p>
+  <p v-if="outdated && !locked" role="status" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="outdated">{{ t('nonprofitDppo.outdated') }}</p>
   <StepListLayout>
   <template #steps><slot name="progress" /></template>
   <div class="space-y-4">

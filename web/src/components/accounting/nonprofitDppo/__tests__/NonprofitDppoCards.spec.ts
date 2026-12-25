@@ -498,6 +498,69 @@ describe('stav pro stránku nad plochou', () => {
     expect(status()).toMatchObject({ acceptanceHelps: false, filingReady: false })
     expect(button('nonprofitDppo.acceptance.accept', card('filing'))).toBeDefined()
   })
+  describe('po změně na jiné stránce', () => {
+    const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await flushPromises() }
+    const outside = async () => { (w.vm as unknown as { outsideChanged: () => void }).outsideChanged(); await flushPromises() }
+    const reduction = () => (w.get('[data-field=reduction]').element as HTMLInputElement).value
+
+    it('beze změny po návratu nic znovu nenačítá', async () => {
+      await open(); await check(ready())
+      api.periods.mockClear()
+      await back()
+      expect(api.periods).not.toHaveBeenCalled()
+      expect(status().readiness.checked).toBe(true)
+    })
+    it.each<[string, () => void]>([
+      ['novou revizi profilu', () => { api.profile.mockResolvedValue(overview(period(2025), { ...profile, id: 9 })) }],
+      ['akceptaci', () => { api.acceptance.mockResolvedValue(acceptance({ accepted: true })) }],
+      ['uzavření období', () => { api.periods.mockResolvedValue([period(2025, 'closed')]); api.profile.mockResolvedValue(overview(period(2025, 'closed'))) }],
+    ])('po návratu pozná %s a načte se celá', async (_name, change) => {
+      await open(); await check(ready())
+      change()
+      await back()
+      expect(status()).toMatchObject({ loading: false, outdated: false, readiness: { checked: false } })
+      expect(status().profile?.id === 9 || status().acceptance?.accepted === true || status().period?.status === 'closed').toBe(true)
+    })
+    it('po návratu pozná dokončené přiznání', async () => {
+      const accepted = ready({ filing_ready: true, preparation_findings: [], operations: operations(YES) })
+      api.acceptance.mockResolvedValue(acceptance({ accepted: true }))
+      await open(); await check(accepted)
+      expect(status()).toMatchObject({ filingReady: true, finalized: false })
+      api.native.mockResolvedValue(nativeState({ return: { type: 'po', year: 2025, inputs: {}, status: 'final', row_version: 5 } }))
+      await back()
+      expect(status()).toMatchObject({ filingReady: false, readiness: { checked: false } })
+    })
+    it('rozepsané snížení nezahodí, jen nabídne obnovení', async () => {
+      await open(); await check(ready())
+      await w.get('[data-field=reduction]').setValue('5000')
+      await outside()
+      expect(reduction()).toBe('5000')
+      expect(status().outdated).toBe(true)
+      expect(w.find('[data-test=outdated]').exists()).toBe(true)
+      expect(filled()).toEqual(['nonprofitDppo.refresh'])
+      await click('nonprofitDppo.refresh')
+      expect(discard).toHaveBeenCalledTimes(1)
+      expect(status()).toMatchObject({ outdated: false, readiness: { checked: false } })
+      expect(w.find('[data-test=outdated]').exists()).toBe(false)
+    })
+    it('změnu během ověření dožene, až ověření doběhne', async () => {
+      await open()
+      let finish!: (value: unknown) => void
+      api.readiness.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      await click('nonprofitDppo.checkReadiness')
+      await outside()
+      expect(status().outdated).toBe(true)
+      finish({ period: period(2025), capabilities: ready() }); await flushPromises()
+      expect(status()).toMatchObject({ outdated: false, loading: false, readiness: { checked: false } })
+    })
+    it('nepovedené obnovení neopakuje dokola', async () => {
+      await open()
+      api.periods.mockClear(); api.periods.mockRejectedValue(new Error('offline'))
+      await outside()
+      expect(api.periods).toHaveBeenCalledTimes(1)
+      expect(filled()).toEqual(['nonprofitDppo.refresh'])
+    })
+  })
   it('dokončené přiznání odliší od připraveného', async () => {
     api.native.mockResolvedValueOnce(nativeState())
     await open(); await check(ready())

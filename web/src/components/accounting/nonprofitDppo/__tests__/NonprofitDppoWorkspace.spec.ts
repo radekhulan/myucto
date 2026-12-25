@@ -91,14 +91,15 @@ describe('Nonprofit DPPO workspace', () => {
   const comeBack = async () => { visible.value = false; await flushPromises(); visible.value = true; await flushPromises() }
   await flushPromises(); await w.get('[data-field="source"]').setValue('9'); await w.get('[data-field="profile-evidence"]').setValue('Rozepsaný doklad')
   expect(w.find('[data-test=saving-sources-findings]').exists()).toBe(true)
-  const calls = api.savings.mock.calls.length, profiles = api.profile.mock.calls.length
+  const calls = api.savings.mock.calls.length, loads = api.periods.mock.calls.length
   document.dispatchEvent(new Event('visibilitychange')); await flushPromises()
   expect(w.find('[data-test=saving-sources-findings]').exists()).toBe(false)
   expect((w.get('[data-field="source"]').element as HTMLSelectElement).value).toBe('9')
   expect((w.get('[data-field="profile-evidence"]').element as HTMLTextAreaElement).value).toBe('Rozepsaný doklad')
   await comeBack()
   expect(api.savings).toHaveBeenCalledTimes(calls + 1)
-  expect(api.profile).toHaveBeenCalledTimes(profiles)
+  // Profil se po návratu jen porovná, plocha se kvůli tomu znovu nenačte.
+  expect(api.periods).toHaveBeenCalledTimes(loads)
   w.unmount()
  })
  it('retries use without regenerating the request, hash, head or idempotency token', async () => { const w = render(); await flushPromises(); await useForm(w); await w.get('[data-action=preview-use]').trigger('click'); await flushPromises(); await field(w, 'acknowledged', true); api.confirmUse.mockRejectedValueOnce(new Error('Synthetic lost response')).mockResolvedValueOnce({ id: 24 }); await w.get('[data-action=confirm]').trigger('click'); await flushPromises(); const first = JSON.parse(JSON.stringify(api.confirmUse.mock.calls[0])); await w.get('[data-action=confirm]').trigger('click'); await flushPromises(); expect(api.confirmUse.mock.calls[1]).toEqual(first); w.unmount() })
