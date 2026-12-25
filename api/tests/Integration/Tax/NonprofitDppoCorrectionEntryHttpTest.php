@@ -1083,22 +1083,81 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
             'issue' => $value['issues'][0]]], $value['items']);
     }
 
-    /** Odklad nákladu na příští období (MD 381) opravou není. Zrušení dohadu a rozpuštění odloženého dobropisu ano. */
+    /** Odklad nákladu na příští období (MD 381, 382) opravou není, ani po rozdělení alokací. Zrušení dohadu a rozpuštění odloženého dobropisu ano. */
     public function testDeferredCostIsNotCorrection(): void
     {
         $this->post('602', '1000.00');
-        $posted = [];
-        foreach (['381', '389'] as $account) {
-            $this->account($account, 'asset');
-            $posted[$account] = $this->post('518', '-50.00');
-            $this->pdo->prepare("UPDATE journal_entry_lines d JOIN journal_entry_lines l ON l.entry_id=d.entry_id AND l.id=?
-                SET d.account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code=?) WHERE d.id<>l.id")->execute([$posted[$account], $this->supplier, $account]);
-        }
+        foreach (['381', '382', '389'] as $account) $this->account($account, 'asset');
+        $this->post('518', '500.00');
+        $red = $this->post('518', '-50.00');
+        $this->contra($red, '381');
+        // Asistent uzávěrky účtuje kladně MD 381 / D 518.
+        $assisted = $this->post('518', '-40.00');
+        $this->contra($assisted, '382');
+        $this->pdo->prepare("UPDATE journal_entry_lines SET side=IF(side='debit','credit','debit'), is_red_storno=0 WHERE entry_id=(SELECT entry_id FROM (SELECT entry_id FROM journal_entry_lines WHERE id=?) x)")->execute([$assisted]);
+        $estimate = $this->post('518', '-60.00');
+        $this->contra($estimate, '389');
         $release = $this->post('518', '-20.00');
         $this->pdo->prepare("UPDATE journal_entries SET source_type='prepaid_expense_accrual', source_id=? WHERE id=(SELECT entry_id FROM journal_entry_lines WHERE id=?)")
             ->execute([ClosingSourceId::PREPAID_EXPENSE_RELEASE_BASE + $this->period, $release]);
         $this->confirm([], []);
-        self::assertSame(array_fill_keys([$posted['389'], $release], NonprofitDppoCorrectionCheck::UNLINKED), $this->reasons());
+        self::assertSame(array_fill_keys([$estimate, $release], NonprofitDppoCorrectionCheck::UNLINKED), $this->reasons());
+    }
+
+    /** Odklad a zrušený dohad v jednom zápisu: ve dvojicích se pozná odklad, ve složeném zápisu se vypíše obojí. */
+    public function testDeferredCostBesideCancelledEstimate(): void
+    {
+        $this->post('602', '1000.00');
+        $this->post('518', '500.00');
+        foreach (['381', '389'] as $account) $this->account($account, 'asset');
+        [$deferred, $estimate] = $this->postLines([['518', '-50.00'], ['518', '-400.00']]);
+        $this->contra($deferred, '381');
+        $this->contra($estimate, '389');
+        $pair = $this->pdo->prepare('UPDATE journal_entry_lines SET pair_no=? WHERE entry_id=(SELECT entry_id FROM (SELECT entry_id FROM journal_entry_lines WHERE id=?) x) AND line_no BETWEEN ? AND ?');
+        foreach ([[1, 1, 2], [2, 3, 4]] as [$no, $from, $to]) $pair->execute([$no, $deferred, $from, $to]);
+        $this->confirm([], []);
+        self::assertSame([$estimate => NonprofitDppoCorrectionCheck::UNLINKED], $this->reasons());
+        $pair->execute([null, $deferred, 1, 4]);
+        $this->confirm([], []);
+        self::assertSame(array_fill_keys([$deferred, $estimate], NonprofitDppoCorrectionCheck::UNLINKED), $this->reasons());
+    }
+
+    /** Ruční odklad rozdělený společnou alokací: protiúčet 381 je jen v původním zápisu. */
+    public function testAllocatedDeferralIsNotCorrection(): void
+    {
+        $this->post('602', '1000.00');
+        $this->account('381', 'asset');
+        $deferred = $this->post('518', '-50.00');
+        $this->contra($deferred, '381');
+        $this->allocate($deferred);
+        $this->confirm([], []);
+        self::assertSame([], $this->reasons());
+    }
+
+    /** Storno loňského odkladu při neznámém loňském zacházení. */
+    public function testCancelledDeferralIsNotCorrection(): void
+    {
+        $period = $this->period;
+        $this->period = $this->previousPeriod();
+        $this->account('381', 'asset');
+        $deferred = $this->post('518', '-50.00', '2025-06-01');
+        $this->contra($deferred, '381');
+        $this->period = $period;
+        $this->post('602', '1000.00');
+        $cancel = $this->post('518', '50.00');
+        $this->contra($cancel, '381');
+        $this->reverse($deferred, $cancel);
+        $this->confirm([], []);
+        self::assertSame([], $this->reasons());
+    }
+
+    /** Náhradní postup z upozornění na fond: uznaný původní náklad, opravu není kam přesunout. */
+    public function testPooledAdviceWithoutAnotherCostCanBeFollowed(): void
+    {
+        [$cost, $credit] = $this->ledger(10000);
+        $this->confirm([], [[$cost, $credit]], [$cost => 0, $credit => -3000]);
+        self::assertSame([1030, [], []], [$this->taxBase(), $this->reasons(), $this->pooled()]);
+        self::assertSame('final', $this->finalize($this->draft())['return']['status']);
     }
 
     /** V uzavřeném období hláška pošle nejdřív období otevřít, po otevření a opravě zadání přiznání projde. */
@@ -1207,6 +1266,13 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
 
         return array_column(array_filter((new JointAllocationReadRepository($db))->ledgerProjection($this->supplier, (int) $batch['id']),
             static fn (array $row): bool => $row['role'] === 'target'), 'line_id');
+    }
+
+    /** Protiúčet řádku: v zápisu následuje hned za ním. */
+    private function contra(int $line, string $account): void
+    {
+        $this->pdo->prepare('UPDATE journal_entry_lines d JOIN journal_entry_lines l ON l.entry_id=d.entry_id AND d.line_no=l.line_no+1
+            SET d.account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code=?) WHERE l.id=?')->execute([$this->supplier, $account, $line]);
     }
 
     private function account(string $code, string $type): void

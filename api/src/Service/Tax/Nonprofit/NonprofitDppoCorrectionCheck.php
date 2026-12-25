@@ -250,7 +250,12 @@ final readonly class NonprofitDppoCorrectionCheck
     }
 
     /**
-     * Bez ručních odkladů nákladu na příští období (MD 381 nebo 382), které účtuje i asistent uzávěrky: opravou nákladu nejsou.
+     * Bez ručních odkladů nákladu na příští období (MD 381 nebo 382), které účtuje i asistent uzávěrky, a jejich storen:
+     * opravou nákladu nejsou. Protiúčet se hledá u původního řádku, protože společná alokace ho v zápisu nemá, a jen ve stejné
+     * dvojici. Ve složeném zápisu musí pokrýt všechny snížené náklady, jinak nejde poznat, ke kterému patří.
+     *
+     * Ruční rozpuštění odloženého dobropisu má tytéž účty i strany, a proto se nevypíše. Odklad na jiném účtu se jen vypíše
+     * k ověření.
      *
      * @param array<string,array<string,mixed>> $rows
      * @param array<string,string> $reasons
@@ -259,13 +264,19 @@ final readonly class NonprofitDppoCorrectionCheck
     private function withoutDeferrals(int $supplierId, array $rows, array $reasons): array
     {
         $manual = [];
-        foreach ($reasons as $id => $reason) if ($reason === self::UNLINKED && ($rows[$id]['origin']['type'] ?? null) === 'manual') $manual[(int) $rows[$id]['line_id']] = $id;
+        foreach ($reasons as $id => $reason) {
+            if ($reason === self::UNLINKED && ($rows[$id]['origin']['type'] ?? null) === 'manual') $manual[(int) ($rows[$id]['origin']['line_id'] ?? $rows[$id]['line_id'])][] = $id;
+        }
         foreach (array_chunk(array_keys($manual), 500) as $lines) {
-            $stmt = $this->db->pdo()->prepare("SELECT l.id FROM journal_entry_lines l WHERE l.supplier_id=? AND l.id IN (" . implode(',', array_fill(0, count($lines), '?')) . ")
-                AND EXISTS (SELECT 1 FROM journal_entry_lines d JOIN chart_of_accounts a ON a.id=d.account_id WHERE d.supplier_id=l.supplier_id AND d.entry_id=l.entry_id
-                    AND (a.account_code LIKE '381%' OR a.account_code LIKE '382%') AND (d.side='debit')<>(d.is_red_storno=1))");
+            $net = "IF((d.side='debit')=(d.is_red_storno=0),d.amount,-d.amount)";
+            $sign = "IF((l.side='debit')=(l.is_red_storno=0),-1,1)";
+            $stmt = $this->db->pdo()->prepare("SELECT l.id FROM journal_entry_lines l
+                JOIN journal_entry_lines d FORCE INDEX (idx_jel_supplier_entry) ON d.supplier_id=l.supplier_id AND d.entry_id=l.entry_id AND d.pair_no<=>l.pair_no
+                JOIN chart_of_accounts a ON a.id=d.account_id
+                WHERE l.supplier_id=? AND l.id IN (" . implode(',', array_fill(0, count($lines), '?')) . ") GROUP BY l.id
+                HAVING SUM(IF(a.account_code LIKE '381%' OR a.account_code LIKE '382%',$sign*$net,0))>=SUM(IF(a.account_code LIKE '5%',GREATEST(-$sign*$net,0),0))");
             $stmt->execute([$supplierId, ...$lines]);
-            foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $line) unset($reasons[$manual[(int) $line]]);
+            foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $line) $reasons = array_diff_key($reasons, array_flip($manual[(int) $line]));
         }
 
         return $reasons;
