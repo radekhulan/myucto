@@ -162,7 +162,8 @@ final readonly class NonprofitDppoCorrectionCheck
             } elseif ($row['decision']['deductible_cents'] !== $target['cents']) {
                 if ($target['certain']) $changes[$id] = $target;
                 // Vyšší uznatelný náklad ztrátovou činnost do předmětu daně nevrátí, základ se nezmění. Nižší ji vrátit může.
-                elseif ($row['classification']['regime'] !== 'out_of_scope' || $target['cents'] < $row['decision']['deductible_cents']) $reasons[$id] = self::PARTIAL;
+                // U nedaňového účtu nebo dokladu zadání změnit nejde.
+                elseif (NonprofitTaxRules::deductibleZeroReason($row) === null && ($row['classification']['regime'] !== 'out_of_scope' || $target['cents'] < $row['decision']['deductible_cents'])) $reasons[$id] = self::PARTIAL;
             }
         }
         $reasons = $this->withoutDeferrals($supplierId, $rows, $originals, $reasons);
@@ -312,7 +313,7 @@ final readonly class NonprofitDppoCorrectionCheck
         // Storno letošní opravy přebírá její správné zacházení, ne to zadané: posuzuje se až po ní.
         $chained = array_filter($originals, static fn (array $original): bool => array_intersect_key(array_flip(array_column($original['lines'], 'line_id')), $originals) !== []);
         $out = self::targets($rows, $candidates, array_diff_key($originals, $chained), $known);
-        foreach ($out as $line => $target) if ($target['certain'] && isset($known['line:' . $line])) $known['line:' . $line] = [$target['cents'], $known['line:' . $line][1], $target['title'] ?? $known['line:' . $line][2], $known['line:' . $line][3]];
+        foreach ($out as $line => $target) if ($target['certain'] && isset($known['line:' . $line])) $known['line:' . $line] = [$target['cents'], $known['line:' . $line][1], $target['title'] ?? $known['line:' . $line][2]] + $known['line:' . $line];
 
         return $out + self::targets($rows, $candidates, $chained, $known);
     }
@@ -321,7 +322,7 @@ final readonly class NonprofitDppoCorrectionCheck
      * @param array<string,array<string,mixed>> $rows
      * @param array<int,string> $candidates
      * @param array<int,array<string,mixed>> $originals
-     * @param array<string,array{int,int,?string,string}> $known uznatelná část, částka, titul a činnost původních nákladů
+     * @param array<string,array{int,int,?string,string,bool}> $known uznatelná část, částka, titul, činnost původních nákladů a letos mimo předmět daně
      * @return array<int,array{cents:int,certain:bool,title:?string}>
      */
     private static function targets(array $rows, array $candidates, array $originals, array $known): array
@@ -332,7 +333,7 @@ final readonly class NonprofitDppoCorrectionCheck
             $sources = self::sources($original['lines'], $known);
             if ($sources === null) continue;
             // Vazba dobropisu dokládá jen doklad, prokázané je proto až to, co platí pro všechny jeho řádky.
-            $document = $original['basis'] === CostCorrections::CREDIT_NOTE ? self::sources($original['document'], $known) : $sources;
+            $document = $original['basis'] === CostCorrections::CREDIT_NOTE ? self::taxed(self::sources($original['document'], $known)) : $sources;
             [$deductible, $amount] = self::sums($document ?? []);
             $provable = $document !== null && !str_starts_with((string) $row['account_code'], '551');
             $certain = $provable && ($deductible === 0 || $deductible === $amount);
@@ -348,8 +349,8 @@ final readonly class NonprofitDppoCorrectionCheck
                 'title' => array_column(array_filter([...$sources, ...($document ?? [])], static fn (array $source): bool => $source[0] !== 0), 2)[0] ?? null];
             if (!$provable || $original['basis'] !== CostCorrections::CREDIT_NOTE || !self::whole($document)) continue;
             [$deductible, $amount] = self::sums($document);
-            // Zrušený dobropis zčásti uznaného dokladu nic neopravuje, meze pro něj neplatí.
-            if ($deductible === $amount || ($deductible !== 0 && !$original['standing'])) continue;
+            // Zrušený dobropis nic neopravuje, meze pro něj neplatí.
+            if ($deductible === $amount || !$original['standing']) continue;
             $key = implode(',', array_keys($document));
             $notes[$key] ??= ['deductible' => $deductible, 'nondeductible' => $amount - $deductible, 'corrected' => 0, 'activities' => array_flip(array_column($document, 3)), 'lines' => []];
             $notes[$key]['corrected'] = max($notes[$key]['corrected'], $original['corrected_cents']);
@@ -358,35 +359,38 @@ final readonly class NonprofitDppoCorrectionCheck
             // změnit jde, a nakonec podle činnosti a účtu uznané části dokladu.
             $matched = array_filter($document, static fn (array $source): bool => $source[0] !== 0);
             $notes[$key]['lines'][$line] = (($row['classification']['regime'] ?? null) === 'out_of_scope' ? 8 : 0) + (NonprofitTaxRules::deductibleZeroReason($row) === null ? 4 : 0)
-                + (in_array(self::activity($row), array_column($matched, 3), true) ? 2 : 0) + (in_array($row['account_code'], array_column($matched, 4), true) ? 1 : 0);
+                + (in_array(self::activity($row), array_column($matched, 3), true) ? 2 : 0) + (in_array($row['account_code'], array_column($matched, 5), true) ? 1 : 0);
         }
         foreach ($notes as $note) {
             $mixed = $note['deductible'] !== 0;
-            $now = [];
-            $sum = 0;
+            $entered = $estimated = $limits = [];
             foreach (array_keys($note['lines']) as $line) {
-                $sum -= $rows[$candidates[$line]]['amount_cents'];
-                $now[$line] = -$rows[$candidates[$line]]['decision']['deductible_cents'];
+                $limits[$line] = -$rows[$candidates[$line]]['amount_cents'];
+                $entered[$line] = -$rows[$candidates[$line]]['decision']['deductible_cents'];
+                $estimated[$line] = -$out[$line]['cents'];
             }
-            $entered = array_sum($now);
+            $sum = array_sum($limits);
             // Co z neuznané části zčásti uznaného dokladu vyčerpal dřívější rok, vazby neříkají; víc než celá zbýt nemohla.
             $least = min($sum, max(0, ($mixed ? $sum : $note['corrected']) - $note['nondeductible']));
             // Náklad činnosti mimo předmět daně je v dřívějším výsledku nulový, i když byl zadaný jako uznatelný: strop platí jen v jedné činnosti.
             $most = $mixed && count($note['activities']) > 1 ? $sum : max($least, min($sum, $note['deductible']));
-            $move = $entered < $least ? $least - $entered : min(0, $most - $entered);
-            if ($mixed && $move === 0) {
-                // Odhad jediné opravy nesmí radit částku, kterou by meze odmítly.
-                if (count($now) === 1) $out[$line]['cents'] = -min($most, max($least, -$out[$line]['cents']));
-                continue;
-            }
-            // Zadání se mění co nejméně; která z oprav neuznanou část vyčerpala, neříká nic jiného než pořadí.
-            $order = array_keys($note['lines']);
-            usort($order, static fn (int $a, int $b): int => ($move < 0 ? -1 : 1) * ($note['lines'][$b] <=> $note['lines'][$a]) ?: $b <=> $a);
-            foreach ($order as $line) {
-                $step = $move > 0 ? min($move, -$rows[$candidates[$line]]['amount_cents'] - $now[$line]) : max($move, -$now[$line]);
-                $move -= $step;
-                if (!$mixed || $step !== 0) $out[$line] = ['cents' => -($now[$line] + $step), 'certain' => true] + $out[$line];
-            }
+            // Částky se mění co nejméně; která z oprav neuznanou část vyčerpala, neříká nic jiného než pořadí.
+            $bounded = static function (array $values) use ($note, $limits, $least, $most): array {
+                $total = array_sum($values);
+                $move = $total < $least ? $least - $total : min(0, $most - $total);
+                uksort($values, static fn (int $a, int $b): int => ($move < 0 ? -1 : 1) * ($note['lines'][$b] <=> $note['lines'][$a]) ?: $b <=> $a);
+                foreach ($values as $line => $value) {
+                    $step = $move > 0 ? min($move, $limits[$line] - $value) : max($move, -$value);
+                    $move -= $step;
+                    $values[$line] += $step;
+                }
+
+                return $values;
+            };
+            $proven = $bounded($entered);
+            // Je-li zadání v mezích, zbývá odhad. Ani ten nesmí vést k částce, kterou by meze odmítly.
+            foreach ($mixed && $proven == $entered ? $bounded($estimated) : [] as $line => $value) $out[$line]['cents'] = -$value;
+            foreach ($proven as $line => $value) if (!$mixed || $value !== $entered[$line]) $out[$line] = ['cents' => -$value, 'certain' => true] + $out[$line];
         }
 
         return $out;
@@ -396,8 +400,8 @@ final readonly class NonprofitDppoCorrectionCheck
      * Zacházení s řádky opravovaného nákladu; null = u některého známé není.
      *
      * @param list<array{line_id:int,account_code:string}> $lines
-     * @param array<string,array{int,int,?string,string}> $known
-     * @return ?array<int,array{int,int,?string,string,string}> řádek => uznatelná část, částka, titul, činnost a účet
+     * @param array<string,array{int,int,?string,string,bool}> $known
+     * @return ?array<int,array{int,int,?string,string,bool,string}> řádek => uznatelná část, částka, titul, činnost, letos mimo předmět daně a účet
      */
     private static function sources(array $lines, array $known): ?array
     {
@@ -408,6 +412,20 @@ final readonly class NonprofitDppoCorrectionCheck
         }
 
         return $out;
+    }
+
+    /**
+     * Doklad v hranicích předmětu daně: jsou-li v něm letos i řádky činnosti mimo předmět, základ nesnížily a pro meze uznané
+     * nejsou. Doklad celý mimo předmět zůstává, jak je zadaný: oprava může činnost do předmětu vrátit.
+     *
+     * @param ?array<int,array{int,int,?string,string,bool,string}> $document
+     * @return ?array<int,array{int,int,?string,string,bool,string}>
+     */
+    private static function taxed(?array $document): ?array
+    {
+        if ($document === null || !in_array(false, array_column($document, 4), true)) return $document;
+
+        return array_map(static fn (array $source): array => $source[4] ? [0] + $source : $source, $document);
     }
 
     /** @param array<int,array{int,int}> $sources @return array{int,int} uznatelná část a částka dohromady */
@@ -434,13 +452,14 @@ final readonly class NonprofitDppoCorrectionCheck
      *
      * @param array<string,array<string,mixed>> $rows
      * @param list<array<string,mixed>> $adjustments
-     * @return array<string,array{int,int,?string,string}> uznatelná část, částka, titul a činnost nákladu
+     * @return array<string,array{int,int,?string,string,bool}> uznatelná část, částka, titul, činnost nákladu a letos mimo předmět daně
      */
     private static function deductible(array $rows, array $adjustments, bool $entered): array
     {
         $out = [];
         foreach ($rows as $id => $row) {
-            if ($row['kind'] === 'expense') $out[$id] = [$entered ? $row['decision']['deductible_cents'] : $row['deductible_cents'], $row['amount_cents'], $row['decision']['title'] ?? null, self::activity($row)];
+            if ($row['kind'] === 'expense') $out[$id] = [$entered ? $row['decision']['deductible_cents'] : $row['deductible_cents'], $row['amount_cents'], $row['decision']['title'] ?? null, self::activity($row),
+                $entered && ($row['classification']['regime'] ?? null) === 'out_of_scope'];
         }
         foreach ($adjustments as $adjustment) {
             $id = $adjustment['source_id'] ?? null;

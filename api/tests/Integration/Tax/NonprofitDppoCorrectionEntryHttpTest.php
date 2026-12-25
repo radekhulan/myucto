@@ -502,6 +502,48 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertSame([false, false], array_values(array_column($found, 'certain')));
         $found = $expected(['line:3' => $row('main', -10000, -4000)], [3 => $note + ['lines' => [$line(1), $line(2)]]]);
         self::assertSame([-4000, false], [$found[3]['cents'], $found[3]['certain']]);
+        // Jiný klíč ve dvou řádcích: odhad 0 a 30 Kč by byl pod mezí 40 Kč, správné zadání proto odpovídá.
+        $found = $expected(['line:3' => $row('main', -7000, -1000), 'line:4' => $row('economic', -3000, -3000)], [3 => $note + ['lines' => [$line(1)]], 4 => $note + ['lines' => [$line(2)]]]);
+        self::assertSame([-1000, -3000], [$found[3]['cents'], $found[4]['cents']]);
+    }
+
+    /** Letošní faktura s hlavní činností mimo předmět daně: základ snížilo jen 40 Kč, víc se dobropisem v hospodářské nevrací. */
+    public function testCreditNoteOfCurrentInvoiceWithActivityOutOfScope(): void
+    {
+        $this->post('602', '1000.00');
+        $invoice = $this->purchase();
+        [$main] = $this->postLines([['518', '60.00'], ['518', '40.00', ['activity' => 'economic']]], source: $invoice);
+        [$credit] = $this->postLines([['518', '-50.00', ['activity' => 'economic']]], source: $this->purchase($invoice));
+        $this->nonbusiness = [$this->post('602', '100.00'), $this->post('518', '300.00'), $main];
+        $this->confirm([], [], [$credit => -4000]);
+        self::assertSame([[$credit => NonprofitDppoCorrectionCheck::PARTIAL], true], [$this->reasons(), $this->check()['can_finalize']]);
+    }
+
+    /** Přeplacený neuznaný doklad: rozdíl připadne platnému dobropisu, ne zrušenému. */
+    public function testOverpaymentBelongsToStandingCreditNote(): void
+    {
+        $row = static fn (int $cents): array => ['kind' => 'expense', 'account_code' => '518', 'amount_cents' => $cents, 'decision' => ['deductible_cents' => 0, 'title' => 'cost']];
+        $line = [['line_id' => 1, 'period_id' => $this->period, 'account_code' => '518']];
+        $note = ['basis' => CostCorrections::CREDIT_NOTE, 'lines' => $line, 'document' => $line, 'total_cents' => 10000, 'corrected_cents' => 12000];
+        $found = (new \ReflectionMethod(NonprofitDppoCorrectionCheck::class, 'expected'))->invoke($this->property('container')->get(NonprofitDppoCorrectionCheck::class), $this->supplier, $this->period,
+            ['line:1' => $row(10000), 'line:3' => $row(-2000), 'line:4' => $row(-2000)], [], [3 => 'line:3', 4 => 'line:4'], [3 => $note + ['standing' => true], 4 => $note + ['standing' => false]]);
+        self::assertSame([-2000, 0], [$found[3]['cents'], $found[4]['cents']]);
+    }
+
+    /** Dobropis smíšené faktury s řádkem nedaňového dokladu: u něj zadání změnit nejde, upozornění by nemělo řešení. */
+    public function testUncertainWarningSkipsForcedLine(): void
+    {
+        $period = $this->period;
+        $this->period = $this->previousPeriod();
+        $invoice = $this->purchase();
+        $costs = $this->postLines([['518', '100.00'], ['518', '10.00']], '2025-06-01', $invoice);
+        [$status, $body] = $this->assess([], [], [$costs[1] => 0]);
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        $this->period = $period;
+        $this->post('602', '1000.00');
+        $credit = $this->nonDeductibleCredit($invoice, '-5.00');
+        $this->confirm([], [], [$credit => 0]);
+        self::assertSame([[], true], [$this->reasons(), $this->check()['can_finalize']]);
     }
 
     /** Hlavní činnost je letos mimo předmět daně: nula u jejího řádku základ nemění a rozdíl nepřejde na správně zadanou hospodářskou. */
