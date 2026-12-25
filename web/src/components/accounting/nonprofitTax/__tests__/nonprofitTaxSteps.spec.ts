@@ -97,6 +97,18 @@ describe('nonprofitTaxSteps', () => {
       expect(statuses(s)).toMatchObject({ activities: 'waiting', decisions: 'waiting', preview: 'waiting' })
     })
 
+  it('does not call a confirmed revision done that contradicts the legal profile', () => {
+    const s = state({ assessment: { ...confirmedRevision, profileConflict: true }, draft: { issue: 'profileConflict', unchangedSinceRevision: true } })
+    expect(step(s, 'draft')).toMatchObject({ status: 'todo', action: 'restore', note: { code: 'draft.profileConflict' } })
+    expect(step(s, 'assessment')).toMatchObject({ status: 'waiting', note: { code: 'assessment.rejected' } })
+    expect(statuses(s)).toMatchObject({ decisions: 'waiting', preview: 'waiting', acceptance: 'waiting' })
+    // Čisté ověření serveru je novější než načtený koncept; v uzavřeném období platí revize.
+    expect(statuses({ ...s, verification: verified() })).toMatchObject({ draft: 'done', assessment: 'done', acceptance: 'todo' })
+    expect(statuses({ ...s, locked: true })).toMatchObject({ draft: 'done', assessment: 'done', acceptance: 'todo' })
+    // Nesoulad jen vlastního konceptu revizi kolegy nezpochybní.
+    expect(statuses({ ...s, assessment: confirmedRevision })).toMatchObject({ draft: 'done', assessment: 'done', acceptance: 'todo' })
+  })
+
   it('counts the steps of a confirmed revision as done for a colleague and a reader', () => {
     for (const extra of [{ draft: 'none' }, { canManage: false, canClassify: false, draft: 'none', groups: { state: 'none' } }] as Partial<NonprofitTaxProgressState>[]) {
       const s = state({ assessment: confirmedRevision, ...extra })

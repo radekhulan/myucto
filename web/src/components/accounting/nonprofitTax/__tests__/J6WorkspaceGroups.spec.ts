@@ -269,6 +269,21 @@ describe('J6 workspace progress', () => {
     expect(last(w)).toMatchObject({ profile: 'confirmed', draft: { issue: 'profileConflict' } })
   })
 
+  it.each([
+    ['same profile', 1, 1, 99, true], ['newer profile confirmed by a colleague', 1, 2, 99, false],
+    ['own revision without a profile', null, null, 1, true], ['foreign revision without a profile', null, null, 99, false],
+  ] as const)('tells whether the conflict concerns the confirmed revision too: %s', async (_name, pin, revisionPin, author, conflict) => {
+    const profile = (id: number | null) => id === null ? null : { id, revision_no: id, record_hash: 'f'.repeat(64) }
+    api.sourceGroups.mockResolvedValue(summary)
+    api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: draft.source_input_hash, row_count: 12, finding_count: 0 },
+      latest: { id: 4, revision_no: 2, status: 'confirmed', created_by: author, created_at: '2026-12-02 10:00:00', snapshot_input_hash: draft.source_input_hash, legal_profile: profile(revisionPin) } })
+    api.currentDraft.mockResolvedValue({ draft: { ...draft, header: { ...draft.header, ...(pin === null ? {} : { legal_profile: profile(pin) }) } }, capabilities,
+      legal_profile: { state: 'conflict', current: { id: 2, revision_no: 2, kind: 'broad_vpp', entity_type: null }, pinned: null, pinnable: false }, decision_schema: {} })
+    const w = render()
+    await flushPromises()
+    expect(last(w)).toMatchObject({ draft: { issue: 'profileConflict', unchangedSinceRevision: true }, assessment: { status: 'confirmed', profileConflict: conflict } })
+  })
+
   it('keeps the page working when the count fails', async () => {
     api.sourceGroups.mockRejectedValue(new Error('offline'))
     const w = render()

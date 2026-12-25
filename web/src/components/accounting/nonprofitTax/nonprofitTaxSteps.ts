@@ -44,6 +44,8 @@ export interface NonprofitTaxAssessmentState {
   sameSources: boolean | null
   /** Odkaz odjinud ví, že revize nemusí platit: do ověření není hotová, i když podklady období sedí. */
   rejected?: boolean
+  /** Postavení revize prokazatelně nesouhlasí s dnešním právním profilem; nesoulad vlastního konceptu sám nestačí. */
+  profileConflict?: boolean
 }
 /** Výsledek kontroly „Ověřit aktuálnost“ (`checks/nonprofit_tax_assessment`), už rozdělený podle kroků. */
 export interface NonprofitTaxVerification {
@@ -110,7 +112,9 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   // Kroky 2–6 potvrzené revize platí i pro kolegu bez konceptu a čtenáře; vlastní změny a odmítnutá revize jdou podle konceptu.
   // Změna dřívějšího roku podklady tohoto období nemění: koncept ani rozhodnutí se kvůli ní nedělají znovu.
   const withdrawFirst = confirmed && !s.locked && check?.withdrawFirst === true
-  const covered = confirmed && (withdrawFirst || !ownChanges && !refused)
+  // Novější ověření serveru má přednost; v uzavřeném období platí revize.
+  const profileConflict = confirmed && !s.locked && !check && s.assessment?.profileConflict === true
+  const covered = confirmed && (withdrawFirst || !ownChanges && !refused && !profileConflict)
   const part = note('partOfRevision', { revision: s.assessment?.revision ?? 0 })
   const raw = (key: NonprofitTaxStepKey, state: Raw['state'], extra: { note?: NonprofitTaxStepNote | null; action?: NonprofitTaxStepAction | null; allowed?: boolean; who?: NonprofitTaxStepRight } = {}): Raw =>
     ({ key, state, note: extra.note ?? null, action: extra.action ?? null, allowed: extra.allowed ?? s.canManage, who: extra.who ?? 'close' })
@@ -179,7 +183,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     if (refused) return raw('assessment', 'open', { note: texts(check!.assessment), ...(s.locked ? verify : { action: withdrawFirst ? 'history' as const : 'confirm' as const }) })
     if (ownChanges && s.preview && draftReady) return raw('assessment', 'open', { note: note('assessment.ownChanges'), action: 'confirm' })
     // Připravený náhled výše má přednost: server ho nad neplatnými podklady nevydá. Uzavřené období další kroky neblokuje.
-    if (a.rejected && !check) return raw('assessment', s.locked ? 'unknown' : 'open', { ...verify, note: note('assessment.rejected') })
+    if ((a.rejected || profileConflict) && !check) return raw('assessment', s.locked ? 'unknown' : 'open', { ...verify, note: note('assessment.rejected') })
     if (check) {
       // Nález u podkladů nebo profilu není potvrzení aktuálnosti revize.
       const clean = !check.dimensions.length && !check.profile.length
