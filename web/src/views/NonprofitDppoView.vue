@@ -81,7 +81,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     canReadReports: canReadReports.value,
     canFinalizeReturn: auth.can('reports.finalize', 'write'),
     locked: !['open', 'closing'].includes(s.period.status),
-    profile: !s.profile ? 'missing' : rejected || (s.assessment?.legal_status.unprovable && !s.readiness.calculationReady) ? 'unavailable' : 'confirmed',
+    profile: !s.profile ? 'missing' : rejected || (s.assessment?.legal_status?.unprovable && !s.readiness.calculationReady) ? 'unavailable' : 'confirmed',
     profileRevision: s.profile?.id ?? null,
     returnBlock: s.returnBlock,
     findings: null,

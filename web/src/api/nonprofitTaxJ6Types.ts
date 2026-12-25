@@ -469,7 +469,7 @@ export interface J6AssessmentSummary {
 }
 /** Dnešní profil období a shoda poslední potvrzené revize s ním; conflict null = server neví, manual = DPPO 504 posouzení nepřevezme. */
 export interface J6LegalStatus { kind: string | null; unprovable: boolean; conflict: boolean | null; manual: boolean }
-export interface J6HistoryHead { assessment_id: number | null; revision_no: number; status: J6AssessmentStatus | null; legal_status: J6LegalStatus }
+export interface J6HistoryHead { assessment_id: number | null; revision_no: number; status: J6AssessmentStatus | null; /** null = server ho nevydal (API token): shoda je neověřená. */ legal_status: J6LegalStatus | null }
 export interface J6AssessmentHistoryPage { head: J6HistoryHead; rows: J6AssessmentSummary[]; after: string | null }
 export interface J6PeriodSummary { source: J6CurrentSourceHeader; latest: J6AssessmentSummary | null }
 export interface J6CurrentDraft {

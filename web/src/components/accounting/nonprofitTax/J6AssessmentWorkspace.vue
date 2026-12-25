@@ -75,7 +75,7 @@ const changedElsewhere = ref(false)
 const outdatedView = computed(() => stale.value || changedElsewhere.value)
 const current = ref<J6CurrentSourceHeader | null>(null)
 const envelope = ref<J6DraftEnvelope | null>(null)
-const history = ref<J6AssessmentHistoryPage>({ head: { assessment_id: null, revision_no: 0, status: null, legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }, rows: [], after: null })
+const history = ref<J6AssessmentHistoryPage>({ head: { assessment_id: null, revision_no: 0, status: null, legal_status: null }, rows: [], after: null })
 const latest = ref<J6AssessmentSummary | null>(null)
 /** Nové načtení přehledu vrátí panel historie na začátek (kurzor, rozepsaná akce, otevřený důkaz). */
 const historyKey = ref(0)
@@ -1158,9 +1158,9 @@ const legalStatus = computed(() => history.value.head.legal_status)
 /** Odmítnutá akce ukázala změnu, o které přehled neví. Drží do dalšího načtení, obnova konceptu na revizi nic nemění. */
 const refusedSinceOverview = ref(false)
 const revisionDoubted = computed(() => refusedSinceOverview.value
-  || (legalKnown.value && !legalUnavailable.value && (legalProfile.value?.current?.kind ?? null) !== legalStatus.value.kind))
+  || (legalKnown.value && !legalUnavailable.value && legalStatus.value !== null && (legalProfile.value?.current?.kind ?? null) !== legalStatus.value.kind))
 /** Potvrzená revize podle přehledu platí, i když vlastní koncept je starší. */
-const revisionHolds = computed(() => coveredByRevision.value && !revisionDoubted.value && legalStatus.value.conflict === false
+const revisionHolds = computed(() => coveredByRevision.value && !revisionDoubted.value && legalStatus.value?.conflict === false
   && latest.value?.snapshot_input_hash === current.value?.input_hash)
 const LOCKED = 'nonprofit_tax_period_locked'
 const draftProgress = computed<NonprofitTaxDraftState | 'none' | null>(() => {

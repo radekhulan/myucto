@@ -134,6 +134,12 @@ describe('nonprofitTaxSteps', () => {
     expect(statuses(dppo({ profileConflict: false, manual: true }))).toMatchObject({ assessment: 'done', readiness: 'unavailable', acceptance: 'unavailable', return: 'unavailable' })
   })
 
+  it('treats a match the server did not disclose as unverified', () => {
+    const assessment = nonprofitTaxAssessmentState({ assessment_id: 4, revision_no: 3, status: 'confirmed', legal_status: null })
+    expect(assessment).toMatchObject({ profileConflict: null, manual: false })
+    expect(step(state({ assessment: { ...assessment, sameSources: true } }), 'assessment').status).toBe('unknown')
+  })
+
   it('shows the assessment the same on both pages and done only when the server proves the match', () => {
     const filing = { checked: false, reload: false, calculationReady: false, ready: false, finalized: false, acceptanceHelps: true, reduction: null, savings: false, savingsUsed: null, problem: null }
     const roles: [string, Partial<NonprofitTaxProgressState>][] = [

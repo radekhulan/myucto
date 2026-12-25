@@ -51318,8 +51318,10 @@ components:
               - type: string
               - type: 'null'
             legal_status:
-              type: object
-              description: Právní profil období a shoda poslední potvrzené revize s ním podle stejného pravidla jako kontrola před uzávěrkou.
+              type:
+              - object
+              - 'null'
+              description: Právní profil období a shoda poslední potvrzené revize s ním podle stejného pravidla jako kontrola před uzávěrkou. Jen pro přihlášeného uživatele a token s plným zápisem, ostatním API tokenům vždy null. Null znamená, že shoda není uvedená, ne že revize s profilem souhlasí.
               required:
               - kind
               - unprovable

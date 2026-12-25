@@ -94,7 +94,7 @@ export interface NonprofitTaxProgressState {
 /** Stav posouzení z hlavy historie; jediný převod pro stránku posouzení i DPPO, stránky k němu jen přidávají, co vědí navíc. */
 export function nonprofitTaxAssessmentState(head: J6HistoryHead): NonprofitTaxAssessmentState {
   return { revision: head.revision_no, status: head.status, conversionRequired: false, sameSources: null,
-    profileConflict: head.legal_status.conflict, manual: head.legal_status.manual }
+    profileConflict: head.legal_status?.conflict ?? null, manual: head.legal_status?.manual ?? false }
 }
 /**
  * Dá se potvrzené revizi věřit? Společné pravidlo obou stránek: `valid` jen při shodě, kterou doložil server
