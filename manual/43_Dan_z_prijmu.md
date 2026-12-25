@@ -1232,12 +1232,13 @@ má jiný účetní rámec nebo leží mimo podporovaná pravidla. Odkaz z jiné
 a jiné období vyberete v poli **Účetní období**. Máte-li na stránce rozepsané údaje, změna období
 i **Obnovit podklady** se nejdřív zeptá, zda je zahodit.
 
-Box **Postup** nad kartami ukazuje celý postup od právního profilu přes daňové posouzení až po přiznání: co je hotové, co udělat
-teď a co stránka zatím neověřila. Tlačítko u kroku vede na jeho kartu nebo na daňové posouzení stejného období,
-**Ověřit připravenost výpočtu** ověření rovnou spustí, **Otevřít akceptaci** otevře její formulář a **Otevřít přiznání
-a podání** přejde na přiznání za rok období. Když ověření najde nedostatky, **Zobrazit nedostatky** vede na kartu
-s důvody. Hotový krok **Přiznání DPPO** znamená, že přiznání jde dokončit a podat, ne že je podané. Kroky
-posouzení jsou popsané v [§ 72.13](72_Uzaverka.md#7213-danove-posouzeni-cinnosti-v-ramci-504).
+Seznam **Postup** vlevo vedle karet, stejný jako v průvodci uzávěrkou, ukazuje celý postup od právního profilu přes daňové
+posouzení až po přiznání: co je hotové, co udělat teď a co stránka zatím neověřila. Klik na krok ukáže jeho kartu nebo daňové
+posouzení stejného období. Tlačítko pod krokem na řadě vede rovnou k jeho akci: **Otevřít akceptaci** otevře její formulář
+a **Otevřít přiznání a podání** přejde na přiznání za rok období. **Ověřit připravenost výpočtu** ověření rovnou spustí;
+když najde nedostatky, **Zobrazit nedostatky** vede na kartu s důvody. Krok **Přiznání DPPO** je **připraveno**, když
+přiznání jde dokončit a podat, a **hotovo**, až je dokončené. Dokud je na řadě daňové posouzení, vede k němu i hlavní tlačítko
+nahoře. Kroky posouzení jsou popsané v [§ 72.13](72_Uzaverka.md#7213-danove-posouzeni-cinnosti-v-ramci-504).
 
 Karty jdou v pořadí, ve kterém přiznání připravujete:
 
