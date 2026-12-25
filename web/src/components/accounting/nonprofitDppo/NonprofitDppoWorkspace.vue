@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
+import StepListLayout from '@/components/ui/StepListLayout.vue'
 import { formInput as input, formLabel } from '@/components/ui/formStyles'
 import { apiErrorCode } from '@/api/errors'
 import InvalidReturnInputs from '@/components/tax/InvalidReturnInputs.vue'
@@ -26,7 +27,7 @@ import { nonprofitDppoReturnBlock, type NonprofitDppoCard as CardKey, type Nonpr
 import { differs, emptyAcceptanceForm, emptySavingsForm, profileFormOf } from './nonprofitDppoForms'
 import { nonprofitDppoAcceptanceHelps, NOT_ACCEPTED_CODE, SOURCES_INCOMPLETE_CODE, nonprofitDppoNextStep, type NativeResult } from './nonprofitDppoNextStep'
 import { dayAfter, fallbackPeriod, lastEndedPeriod, periodLocked, usableAsDefault } from './nonprofitDppoPeriod'
-const props = withDefaults(defineProps<{ supplier: number; canManage: boolean; canEditReturn?: boolean; canWriteAccounting?: boolean; canReadReports?: boolean; canCreatePeriod?: boolean; initialPeriod?: number; initialYear?: number }>(), { canReadReports: true })
+const props = withDefaults(defineProps<{ supplier: number; canManage: boolean; canEditReturn?: boolean; canWriteAccounting?: boolean; canReadReports?: boolean; canCreatePeriod?: boolean; initialPeriod?: number; initialYear?: number; /** Box Postup nad kartami má na řadě daňové posouzení. */ assessmentTodo?: boolean }>(), { canReadReports: true })
 const emit = defineEmits<{ period: [id: number]; status: [value: NonprofitDppoStatus] }>()
 const { t, locale } = useI18n()
 const periods = ref<AccountingPeriod[]>([]), period = ref(0), legal = ref<LegalOverview | null>(null), savings = ref<SavingOverview | null>(null), native = ref<NonprofitDppoState | null>(null)
@@ -424,6 +425,7 @@ const nextStep = computed(() => {
   loading: loading.value,
   uncertain: uncertain.value || reductionState.value.uncertain, loadFailed: periodsFailed.value || profileFailed.value, hasPeriods: periods.value.length > 0, periodSelected: Boolean(legal.value),
   reviewOpen: Boolean(pending.value), form: activeForm.value === 'accept' && !canSubmitAcceptance.value ? null : activeForm.value, supported: supported.value, hasProfile: Boolean(legal.value?.latest), periodLocked: Boolean(legal.value && periodLocked(legal.value.period)),
+  assessmentTodo: props.assessmentTodo,
   readinessChecked: caps?.readiness_checked === true || Boolean(caps && calculationReady(caps)), calculationReady: Boolean(caps && calculationReady(caps)),
   failedStep: caps?.readiness_steps?.find(step => step.status === 'failed') ?? null, native: nativeResult.value,
   finalizeBlock: finalize && !finalize.allowed ? finalize.code ?? '' : null, accepted: acceptance.value ? acceptance.value.accepted : caps?.calculation_accepted !== false, filingReady: filingReady.value,
@@ -514,7 +516,7 @@ const status = computed<NonprofitDppoStatus>(() => {
   loading: !own && !periodsFailed.value && !profileFailed.value && (busy.value || !periodsLoaded.value || period.value !== 0),
   profile: own?.latest ?? null, profileError: !own && (periodsFailed.value || profileFailed.value),
   readiness: { checked, calculationReady: checked && caps?.calculation_ready === true, steps: checked ? caps?.readiness_steps ?? [] : [] },
-  acceptance: own ? acceptance.value : null, acceptanceError: acceptanceFailed.value, acceptanceHelps: Boolean(own) && acceptanceHelps.value, filingReady: Boolean(own) && filingReady.value, formPeriodUnsupported: Boolean(own) && formPeriodUnsupported.value,
+  acceptance: own ? acceptance.value : null, acceptanceError: acceptanceFailed.value, acceptanceHelps: Boolean(own) && acceptanceHelps.value, filingReady: Boolean(own) && filingReady.value, finalized: Boolean(own) && native.value?.return.status === 'final', formPeriodUnsupported: Boolean(own) && formPeriodUnsupported.value,
   returnBlock: caps ? nonprofitDppoReturnBlock(caps) : null,
  }
 })
@@ -536,7 +538,9 @@ watch(status, value => emit('status', value), { immediate: true })
   <p v-if="selectedPeriod && selectedPeriod.ends_on >= appIsoDate()" class="text-sm text-neutral-500" data-test="period-running">{{ t('nonprofitDppo.periodRunning') }}</p>
   <p v-if="periodsLoaded && !periods.length" class="text-sm text-neutral-600" data-test="no-periods">{{ t(canCreatePeriod ? 'nonprofitDppo.noPeriods' : 'nonprofitDppo.noPeriodsNoRight') }}</p>
   <p v-if="loading" role="status" class="text-sm text-neutral-500" data-test="loading">{{ t('common.loading') }}</p>
-  <slot name="progress" />
+  <StepListLayout>
+  <template #steps><slot name="progress" /></template>
+  <div class="space-y-4">
   <template v-if="legal">
    <NonprofitDppoProfileCard v-model:form="profileForm" v-model:acknowledged="acknowledged" :legal="legal" :can-manage="canManage" :editing="activeForm === 'profile'" :primary="nextStep === 'profileForm'" :incomplete="profileIncomplete" :confirm-primary="nextStep === 'confirmForm'" :locked="locked" :busy="busy" :uncertain="uncertain" :review="profileReviewData" :error="cardError('profile')" @edit="openForm('profile')" @cancel="cancelProfile" @review="profileReview" @confirm="confirm" />
    <NonprofitDppoReadinessCard :legal="legal" :supported="supported" :can-manage="canManage" :can-write-accounting="canWriteAccounting" :check-in-bar="nextStep === 'check'" :locked="locked" :loading="checking" :error="cardError('readiness')" :finding-count="findingCount" :recheck="recheckAfterSaving" @check="checkReadiness" @profile="focusCard('profile')" />
@@ -552,5 +556,7 @@ watch(status, value => emit('status', value), { immediate: true })
   </template>
   <NonprofitDppoSavingsCard v-if="savingsShown" v-model:form="savingsForm" v-model:acknowledged="acknowledged" :sources="usableSources" :elsewhere="otherSources" :periods="periods" :source="source" :cost="cost" :reversible="reversible" :plan="plan" :review-open="Boolean(pending && pending.kind !== 'profile')" :writable="savingsWritable" :can-manage="canManage" :confirm-primary="nextStep === 'confirmForm'" :stale="savingsLoading || savingsFailed" :locked="locked" :busy="busy" :uncertain="uncertain" :failed="savingsFailed" :incomplete="savingIncomplete" :error="cardError('savings')" @review="reviewSaving" @confirm="confirm" @period="switchPeriod" @retry="loadSavings" />
   <NonprofitDppoFilingCard v-if="legal" v-model:form="acceptanceForm" :legal="legal" :acceptance="acceptance" :acceptance-failed="acceptanceFailed" :native="native" :native-result="nativeResult" :native-reason="nativeReason" :acceptance-helps="acceptanceHelps" :filing-ready="filingReady" :form-period-unsupported="formPeriodUnsupported" :can-read-reports="canReadReports" :open="activeForm === 'profile' ? null : activeForm" :next-step="nextStep" :locked="locked" :error="cardError('filing')" @open="openForm" @change="changeAcceptance" @retry="retryAcceptance" />
+  </div>
+  </StepListLayout>
  </section>
 </template>

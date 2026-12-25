@@ -11,15 +11,15 @@ vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: { history: mocks.his
 vi.mock('@/api/closing', () => ({ closingApi: {} }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 }, csrfToken: 'synthetic', can: mocks.can }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 22 }) }))
-vi.mock('../NonprofitDppoWorkspace.vue', () => ({ default: defineComponent({ name: 'WorkspaceStub', emits: ['status', 'period'],
+vi.mock('../NonprofitDppoWorkspace.vue', () => ({ default: defineComponent({ name: 'WorkspaceStub', props: { assessmentTodo: Boolean }, emits: ['status', 'period'],
   setup: (_, { slots, expose }) => { expose({ focusCard: mocks.focusCard, checkReadiness: mocks.checkReadiness, openAcceptance: mocks.openAcceptance }); return () => h('div', slots.progress?.()) } }) }))
 
 function status(period: number, extra: Partial<NonprofitDppoStatus> = {}): NonprofitDppoStatus {
   return { supplier: 22, period: { id: period, status: 'open', fiscal_year: 2025 } as never, locked: false, loading: false, profile: { id: 1 } as never, profileError: false,
     readiness: { checked: false, calculationReady: false, steps: [] }, acceptance: { accepted: false, stale: false, can_change: true } as never, acceptanceError: false, acceptanceHelps: true,
-    filingReady: false, formPeriodUnsupported: false, returnBlock: null, ...extra }
+    filingReady: false, finalized: false, formPeriodUnsupported: false, returnBlock: null, ...extra }
 }
-const head = (value: 'confirmed' | null) => ({ head: { assessment_id: value && 4, revision_no: value ? 2 : 0, status: value }, rows: [], after: null })
+const head = (value: 'confirmed' | 'withdrawn' | null) => ({ head: { assessment_id: value && 4, revision_no: value ? 2 : 0, status: value }, rows: [], after: null })
 async function render(first: NonprofitDppoStatus) {
   const w = mount(View, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } } })
   const send = async (value: NonprofitDppoStatus) => { w.getComponent({ name: 'WorkspaceStub' }).vm.$emit('status', value); await flushPromises() }
@@ -34,7 +34,9 @@ it('reads only the head of the history, again after a reload or a readiness chec
   await send(status(7, { filingReady: true, readiness: { checked: true, calculationReady: true, steps: [] } }))
   await send(status(7, { filingReady: true, readiness: { checked: true, calculationReady: true, steps: [] } }))
   expect(mocks.history.mock.calls).toEqual([[22, 7, null, 1], [22, 7, null, 1]])
-  expect([state('assessment'), state('return')]).toEqual(['done', 'done'])
+  expect([state('assessment'), state('return')]).toEqual(['done', 'ready'])
+  await send(status(7, { filingReady: true, finalized: true, readiness: { checked: true, calculationReady: true, steps: [] } }))
+  expect(state('return')).toBe('done')
   // Mezitím odvolané posouzení se po Obnovit podklady nesmí tvářit jako platné.
   mocks.history.mockResolvedValue(head(null))
   await send(status(7, { loading: true }))
@@ -48,9 +50,35 @@ it('leads to the assessment of the same period and to the cards of this page', a
   const { w, state } = await render(status(7))
   expect(state('assessment')).toBe('todo')
   expect(w.find('[data-step="draft"]').exists()).toBe(false)
-  expect(JSON.parse(w.get('[data-step="assessment"] a').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '7' } })
-  await w.get('[data-step="return"] button').trigger('click')
+  expect(JSON.parse(w.get('[data-step="assessment"] a[data-action]').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '7' } })
+  await w.get('[data-step="return"] [data-action]').trigger('click')
   expect(mocks.focusCard).toHaveBeenCalledWith('readiness')
+  // Klik na řádek kroku jen ukáže kartu a nic neověřuje.
+  mocks.checkReadiness.mockClear()
+  for (const key of ['profile', 'return']) await w.get(`[data-step="${key}"] [data-row]`).trigger('click')
+  expect(mocks.focusCard.mock.calls.slice(1)).toEqual([['profile'], ['filing']])
+  expect(mocks.checkReadiness).not.toHaveBeenCalled()
+})
+
+it('gives the page the assessment to do exactly when the box shows it', async () => {
+  mocks.history.mockReturnValueOnce(new Promise(() => undefined))
+  const { w, send, state } = await render(status(7))
+  const todo = () => w.getComponent({ name: 'WorkspaceStub' }).props('assessmentTodo')
+  // Dokud se hlava načítá, nebo se nenačetla, zůstává dosavadní chování.
+  expect([todo(), state('assessment')]).toEqual([false, 'unknown'])
+  const load = async (value: () => Promise<unknown>, extra: Partial<NonprofitDppoStatus> = {}) => {
+    mocks.history.mockImplementationOnce(value)
+    await send(status(7, { loading: true }))
+    await send(status(7, extra))
+    return [todo(), state('assessment')]
+  }
+  expect(await load(() => Promise.reject(new Error('offline')))).toEqual([false, 'unknown'])
+  expect(await load(() => Promise.resolve(head(null)))).toEqual([true, 'todo'])
+  expect(await load(() => Promise.resolve(head('confirmed')))).toEqual([false, 'done'])
+  expect(await load(() => Promise.resolve(head('withdrawn')))).toEqual([true, 'todo'])
+  // V uzavřeném období potvrdit nejde a bez profilu je dřív na řadě profil.
+  expect(await load(() => Promise.resolve(head(null)), { period: { id: 7, status: 'closed', fiscal_year: 2025 } as never })).toEqual([false, 'unavailable'])
+  expect(await load(() => Promise.resolve(head(null)), { profile: null })).toEqual([false, 'waiting'])
 })
 
 it('drops the head of the previous period and hides the box while a period loads', async () => {
@@ -90,7 +118,7 @@ it('does not send a profile refused by the server back to the assessment', async
   mocks.query = { rejected_profile: '1' }
   const { w, send, state } = await render(status(7))
   expect([state('profile'), state('assessment')]).toEqual(['todo', 'waiting'])
-  await w.get('[data-step="profile"] button').trigger('click')
+  await w.get('[data-step="profile"] [data-action]').trigger('click')
   expect(mocks.focusCard).toHaveBeenCalledWith('profile')
   // Nově potvrzený profil má jinou revizi, starý odkaz ho už nezpochybní.
   await send(status(7, { profile: { id: 2 } as never }))
@@ -136,12 +164,13 @@ it('opens the acceptance form and the return itself, not a card without a button
   expect(mocks.focusCard).not.toHaveBeenCalled()
   // Nenačtenou akceptaci jde zopakovat jen v kartě.
   await send(status(7, { readiness, acceptance: null, acceptanceError: true }))
-  await w.get('[data-action="acceptance"]').trigger('click')
+  expect(w.find('[data-action="acceptance"]').exists()).toBe(false)
+  await w.get('[data-step="acceptance"] [data-row]').trigger('click')
   expect(mocks.focusCard).toHaveBeenCalledWith('filing')
   // Odmítnutý výpočet: akceptace nepomůže, důvod je na kartě Přiznání.
   await send(status(7, { readiness, acceptanceHelps: false }))
   expect(w.find('[data-action="acceptance"]').exists()).toBe(false)
-  expect(w.get('[data-step="return"] button').text()).toBe('nonprofitTaxProgress.actions.filingState')
+  expect(w.get('[data-step="return"] [data-action]').text()).toBe('nonprofitTaxProgress.actions.filingState')
   const accepted = { accepted: true, stale: false, can_change: true } as never
   await send(status(7, { readiness, acceptance: accepted }))
   expect(w.get('[data-action="filing"]').text()).toBe('nonprofitTaxProgress.actions.filingState')
@@ -168,12 +197,12 @@ it('leads incomplete sources to the rows and the acceptance to the readiness che
   mocks.history.mockResolvedValue(head('confirmed'))
   const { w, send, state } = await render(status(7))
   expect(state('acceptance')).toBe('todo')
-  await w.get('[data-step="acceptance"] button').trigger('click')
+  await w.get('[data-step="acceptance"] [data-action]').trigger('click')
   expect(mocks.focusCard).toHaveBeenCalledWith('readiness')
   // Karta před prvním ověřením nemá vlastní tlačítko: samotný přesun na ni by nikam nevedl.
   expect(mocks.checkReadiness).toHaveBeenCalledTimes(1)
   await send(status(7, { readiness: { checked: true, calculationReady: false, steps: [{ step: 'return_data', status: 'failed', code: 'x', message: 'x' } as never] } }))
-  await w.get('[data-step="acceptance"] button').trigger('click')
+  await w.get('[data-step="acceptance"] [data-action]').trigger('click')
   expect(mocks.focusCard).toHaveBeenCalledTimes(2)
   expect(mocks.checkReadiness).toHaveBeenCalledTimes(1)
   await send(status(7, { readiness: { checked: true, calculationReady: false, steps: [{ step: 'sources', status: 'failed', code: 'nonprofit_dppo_sources_incomplete', message: 'Chybí členění.' } as never] } }))

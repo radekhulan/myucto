@@ -11,7 +11,7 @@ import NonprofitDppoWorkspace from '@/components/accounting/nonprofitDppo/Nonpro
 import { SOURCES_INCOMPLETE_CODE } from '@/components/accounting/nonprofitDppo/nonprofitDppoNextStep'
 import type { NonprofitDppoStatus } from '@/components/accounting/nonprofitDppo/nonprofitDppoStatus'
 import NonprofitTaxProgress from '@/components/accounting/nonprofitTax/NonprofitTaxProgress.vue'
-import type { NonprofitTaxProgressState, NonprofitTaxStepAction } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
+import { nonprofitTaxSteps, type NonprofitTaxProgressState, type NonprofitTaxStepAction, type NonprofitTaxStepPlace } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
 const supplier = useSupplierStore(), auth = useAuthStore(), route = useRoute(), router = useRouter()
 // Odkaz z daňového posouzení J6 předvybere jeho období (?period=ID).
 const initialPeriod = computed(() => Number(route.query.period) || 0)
@@ -93,7 +93,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     preview: false,
     assessment: head.value ? { revision: head.value.revision_no, status: head.value.status, conversionRequired: false, sameSources: null } : null,
     acceptance: s.acceptance && !s.acceptanceError ? { accepted: s.acceptance.accepted, stale: s.acceptance.stale, canChange: s.acceptance.can_change } : null,
-    filing: { checked: s.readiness.checked, calculationReady: s.readiness.calculationReady, ready: s.filingReady, acceptanceHelps: s.acceptanceHelps,
+    filing: { checked: s.readiness.checked, calculationReady: s.readiness.calculationReady, ready: s.filingReady, finalized: s.finalized, acceptanceHelps: s.acceptanceHelps,
       // Údaje přiznání (return_data) nemají v boxu vlastní krok, důvod ukazuje karta připravenosti.
       problem: failed && failed.step !== 'return_data' ? { step: problemStep(failed), text: failed.message ?? failed.code ?? '' } : null },
   }
@@ -101,6 +101,13 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
 /** Připravené přiznání se dělá na své stránce, karta tady na něj jen odkazuje. */
 const returnLink = computed(() => status.value?.filingReady && status.value.period
   ? { name: 'reports-income-tax', query: { type: 'po', year: String(status.value.period.fiscal_year), tab: 'nahled' } } : undefined)
+/** Hlavní akce plochy se řídí přímo krokem boxu, aby si neprotiřečily. */
+const assessmentTodo = computed(() => boxState.value !== null
+  && nonprofitTaxSteps({ ...boxState.value, verification: null }).some(step => step.key === 'assessment' && step.status === 'todo'))
+/** Klik na krok jen ukáže jeho kartu, nic nespustí. */
+function showCard(place: NonprofitTaxStepPlace) {
+  if (place === 'profile' || place === 'filing') workspace.value?.focusCard(place)
+}
 function goToCard(action: NonprofitTaxStepAction) {
   if (action === 'profile') workspace.value?.focusCard('profile')
   if (action === 'readiness' || action === 'readinessIssues') workspace.value?.focusCard('readiness')
@@ -112,9 +119,9 @@ function goToCard(action: NonprofitTaxStepAction) {
 }
 </script>
 <template>
-  <NonprofitDppoWorkspace v-if="id" ref="workspace" :key="id" :supplier="id" :can-manage="canManage" :can-edit-return="canEditReturn" :can-write-accounting="canWriteAccounting" :can-read-reports="canReadReports" :can-create-period="canCreatePeriod" :initial-period="initialPeriod" :initial-year="initialYear" @period="syncPeriod" @status="statusChanged">
+  <NonprofitDppoWorkspace v-if="id" ref="workspace" :key="id" :supplier="id" :can-manage="canManage" :can-edit-return="canEditReturn" :can-write-accounting="canWriteAccounting" :can-read-reports="canReadReports" :can-create-period="canCreatePeriod" :initial-period="initialPeriod" :initial-year="initialYear" :assessment-todo="assessmentTodo" @period="syncPeriod" @status="statusChanged">
     <template #progress>
-      <NonprofitTaxProgress v-if="boxState && status?.period" :key="status.period.id" :period-id="status.period.id" :state="boxState" :loading="status.locked" :return-link="returnLink" @go="goToCard" />
+      <NonprofitTaxProgress v-if="boxState && status?.period" :key="status.period.id" :period-id="status.period.id" :state="boxState" :loading="status.locked" :return-link="returnLink" @go="goToCard" @open="showCard" />
     </template>
   </NonprofitDppoWorkspace>
 </template>

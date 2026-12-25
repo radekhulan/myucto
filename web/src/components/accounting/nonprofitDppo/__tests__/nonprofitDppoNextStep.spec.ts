@@ -4,7 +4,7 @@ import { NOT_ACCEPTED_CODE, SOURCES_INCOMPLETE_CODE, nonprofitDppoNextStep, type
 const all = { manage: true, writeAccounting: true, createPeriod: true, accept: true }
 const none = { manage: false, writeAccounting: false, createPeriod: false, accept: false }
 /** Období s profilem a ověřeným výpočtem, akceptované a připravené k podání. */
-const ready: NextStepState = { loading: false, uncertain: false, loadFailed: false, hasPeriods: true, periodSelected: true, reviewOpen: false, form: null, supported: true, hasProfile: true, periodLocked: false, readinessChecked: true, calculationReady: true, failedStep: null, native: 'ok', finalizeBlock: null, accepted: true, filingReady: true, can: all }
+const ready: NextStepState = { loading: false, uncertain: false, loadFailed: false, hasPeriods: true, periodSelected: true, reviewOpen: false, form: null, supported: true, hasProfile: true, periodLocked: false, assessmentTodo: false, readinessChecked: true, calculationReady: true, failedStep: null, native: 'ok', finalizeBlock: null, accepted: true, filingReady: true, can: all }
 const step = (over: Partial<NextStepState>) => nonprofitDppoNextStep({ ...ready, ...over })
 const failed = (name: NonNullable<NextStepState['failedStep']>['step'], code: string | null, over: Partial<NextStepState> = {}) => step({ calculationReady: false, native: 'none', failedStep: { step: name, code }, ...over })
 const waiting = { accepted: false, filingReady: false, finalizeBlock: NOT_ACCEPTED_CODE } as const
@@ -25,6 +25,7 @@ describe('další krok DPPO', () => {
     ['chybí profil', { hasProfile: false }, 'profileForm', 'none'],
     ['chybí profil v uzavřeném období', { hasProfile: false, periodLocked: true }, 'none', 'none'],
     ['neověřeno', { readinessChecked: false, calculationReady: false }, 'check', 'check'],
+    ['neověřeno a na řadě je posouzení', { readinessChecked: false, calculationReady: false, assessmentTodo: true }, 'assessment', 'check'],
     ['výpočet se nenačetl kvůli síti', { native: 'network' }, 'check', 'check'],
     ['důkaz výpočtu nesouhlasí', { native: 'mismatch', filingReady: false }, 'check', 'check'],
     ['výpočet server odmítl', { native: 'rejected', filingReady: false }, 'none', 'none'],

@@ -482,6 +482,31 @@ describe('rozepsaná práce', () => {
 })
 
 describe('stav pro stránku nad plochou', () => {
+  it('hlavní akce vede k posouzení, dokud je na řadě, a ověření zůstane v kartě', async () => {
+    await open({ assessmentTodo: true })
+    expect(filled()).toEqual(['nonprofitDppo.readiness.links.sources'])
+    expect(JSON.parse(button('nonprofitDppo.readiness.links.sources')!.attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '2025' } })
+    expect(button('nonprofitDppo.checkReadiness', card('readiness'))).toBeDefined()
+    // Jeden odkaz na posouzení stačí.
+    expect(button('nonprofitDppo.assessment')).toBeUndefined()
+    await w.setProps({ assessmentTodo: false })
+    expect(filled()).toEqual(['nonprofitDppo.checkReadiness'])
+  })
+  it('dokončené přiznání odliší od připraveného', async () => {
+    api.native.mockResolvedValueOnce(nativeState())
+    await open(); await check(ready())
+    expect(status().finalized).toBe(false)
+    api.native.mockResolvedValueOnce(nativeState({ return: { type: 'po', year: 2025, inputs: {}, status: 'final', row_version: 4 } }))
+    await check(ready())
+    expect(status().finalized).toBe(true)
+  })
+  it('kroky stojí vedle karet, výběr období a lišta nad nimi', async () => {
+    w = mount(Workspace, { props, slots: { progress: '<p data-test="kroky">kroky</p>' }, global: { stubs: { RouterLink } }, attachTo: document.body }); await flushPromises()
+    const [steps, content] = [w.get('[data-steps]').element, w.get('[data-steps] + div').element]
+    expect(steps.querySelector('[data-test=kroky]')).not.toBeNull()
+    expect(content.querySelectorAll('article[data-step]').length).toBe(w.findAll('article[data-step]').length)
+    expect(content.contains(w.get('[data-field=period]').element)).toBe(false)
+  })
   it('po přepnutí období nikdy nepošle starý profil s novým obdobím', async () => {
     await open(); await check(ready())
     let release!: (value: unknown) => void

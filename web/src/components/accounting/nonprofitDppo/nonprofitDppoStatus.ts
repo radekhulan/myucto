@@ -23,6 +23,8 @@ export interface NonprofitDppoStatus {
   acceptanceHelps: boolean
   /** Stejná podmínka jako u akce Otevřít přiznání a podání. */
   filingReady: boolean
+  /** Načtené přiznání je dokončené; bez načteného přiznání false. */
+  finalized: boolean
   /** Zveřejněná struktura přiznání začátek období nepřijímá. */
   formPeriodUnsupported: boolean
   /** Proč období nemá akceptaci ani přiznání; null = má je. */

@@ -193,7 +193,7 @@ describe('nonprofitTaxSteps', () => {
     expect(step(ready, 'return')).toMatchObject({ status: 'ready', action: 'filing', note: { code: 'return.ready' } })
     expect(currentStepIndex(nonprofitTaxSteps(ready))).toBe(8)
     expect(step({ ...ready, canReadReports: false }, 'return')).toMatchObject({ status: 'ready', action: null, who: 'reports' })
-    expect(step({ ...ready, filing: { ...ready.filing, finalized: true } }, 'return')).toMatchObject({ status: 'done', action: null, note: { code: 'return.final' } })
+    expect(step({ ...ready, filing: { ...ready.filing, finalized: true, ready: false, acceptanceHelps: false } }, 'return')).toMatchObject({ status: 'done', action: null, note: { code: 'return.final' } })
     // Ověřit připravenost smí i role bez výkazů, stejně jako v liště.
     expect(step({ ...confirmed, canReadReports: false, filing }, 'return')).toMatchObject({ action: 'readiness', who: null })
     // Neúspěšné ověření zneplatní i kroky 2–6, které jinak dokládá revize.
