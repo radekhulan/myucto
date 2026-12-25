@@ -54,11 +54,13 @@ function link(step: ReadinessStep): { to: RouteLocationRaw; label: string } | nu
  const fix = assessmentFix(props.legal.period.id, step, props.canWriteAccounting)
  return { to: fix.to, label: t(fix.label) }
 }
-const actions = computed<ActionItem[]>(() => [{ key: 'check-readiness', label: t(checked.value ? 'nonprofitDppo.checkAgain' : 'nonprofitDppo.checkReadiness'), icon: 'search', variant: props.nextStep === 'check' ? 'primary' : 'neutral', tier: props.nextStep === 'check' ? 'primary' : 'secondary', disabled: props.locked, loading: props.loading, run: () => emit('check') }])
+// `loading` lišty by popisek nahradil třemi tečkami; ověření trvá u velkého účetnictví desítky sekund, proto říká, co dělá.
+const actions = computed<ActionItem[]>(() => [{ key: 'check-readiness', label: t(props.loading ? 'nonprofitDppo.checkingReadiness' : checked.value ? 'nonprofitDppo.checkAgain' : 'nonprofitDppo.checkReadiness'), icon: 'search', variant: props.nextStep === 'check' ? 'primary' : 'neutral', tier: props.nextStep === 'check' ? 'primary' : 'secondary', disabled: props.locked || props.loading, run: () => emit('check') }])
 </script>
 <template>
  <StepPanel data-step="readiness" :error="error" :notice="notice" :title="t('nonprofitTaxProgress.steps.readiness')" :description="t('nonprofitDppo.readiness.help')">
   <ActionBar align-start :actions="actions" />
+  <p v-if="loading" class="text-xs text-neutral-500" role="status" aria-live="polite" data-test="readiness-running">{{ t('nonprofitDppo.checkingReadinessHint') }}</p>
   <p v-if="!supported" class="text-sm text-warning-700" data-test="period-unsupported">{{ caps.operations?.compute?.message }}</p>
   <p v-else-if="recheck && !checked" role="status" class="text-sm text-warning-700" data-test="readiness-recheck">{{ t('nonprofitDppo.readiness.recheckSavings') }}</p>
   <EmptyState v-else-if="caps.readiness_checked === false && caps.native_dppo" dense accent="neutral" icon="clipboardCheck" :title="t('nonprofitDppo.readinessPending')" data-test="readiness-pending" />

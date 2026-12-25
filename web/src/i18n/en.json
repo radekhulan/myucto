@@ -50911,6 +50911,8 @@
     "doneInPeriod": "Period {year}: {text}",
     "missingYear": "We could not find an accounting period for {year}, so a different one is shown. Check the selected period.",
     "checkReadiness": "Check calculation readiness",
+    "checkingReadiness": "Checking the calculation…",
+    "checkingReadinessHint": "With a large ledger this can take a minute. Keep the page open.",
     "readinessPending": "The DPPO data is assembled only after you press Check calculation readiness.",
     "usedCost": "Used cost",
     "acceptance": {

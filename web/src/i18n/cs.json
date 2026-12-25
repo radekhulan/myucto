@@ -49803,6 +49803,8 @@
     "doneInPeriod": "Období {year}: {text}",
     "missingYear": "Účetní období roku {year} jsme nenašli, proto se zobrazuje jiné. Zkontrolujte vybrané období.",
     "checkReadiness": "Ověřit připravenost výpočtu",
+    "checkingReadiness": "Ověřuji výpočet…",
+    "checkingReadinessHint": "U velkého účetnictví to může trvat i minutu. Stránku nechte otevřenou.",
     "readinessPending": "Podklady DPPO se sestaví až po stisknutí tlačítka Ověřit připravenost výpočtu.",
     "usedCost": "Použitý náklad",
     "acceptance": {

@@ -287,6 +287,20 @@ describe('akceptace', () => {
     expect(status().acceptanceHelps).toBe(false)
   })
 
+  it('says what the running readiness check does and that it can take long', async () => {
+    await open()
+    let answer: (value: unknown) => void = () => {}
+    api.readiness.mockReturnValueOnce(new Promise((_, reject) => { answer = reject }))
+    await click('nonprofitDppo.checkReadiness')
+    const running = button('nonprofitDppo.checkingReadiness', card('readiness'))!
+    expect(running.attributes('disabled')).toBeDefined()
+    expect(card('readiness').get('[data-test="readiness-running"]').text()).toBe('nonprofitDppo.checkingReadinessHint')
+    answer(new Error('offline'))
+    await flushPromises()
+    expect(card('readiness').find('[data-test="readiness-running"]').exists()).toBe(false)
+    expect(button('nonprofitDppo.checkReadiness', card('readiness'))).toBeDefined()
+  })
+
   it('stav hlásí zamčení, dokud ověření běží', async () => {
     await open()
     expect(status().locked).toBe(false)
