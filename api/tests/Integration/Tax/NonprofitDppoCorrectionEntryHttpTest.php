@@ -1084,17 +1084,17 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
             'issue' => $value['issues'][0]]], $value['items']);
     }
 
-    /** Odklad nákladu na příští období (MD 381, 382) opravou není, ani po rozdělení alokací. Zrušení dohadu a rozpuštění odloženého dobropisu ano. */
+    /** Odklad nákladu na příští období (MD 381) opravou není, ani po rozdělení alokací. Zrušení dohadu a rozpuštění odloženého dobropisu ano. */
     public function testDeferredCostIsNotCorrection(): void
     {
         $this->post('602', '1000.00');
-        foreach (['381', '382', '389'] as $account) $this->account($account, 'asset');
+        foreach (['381', '389'] as $account) $this->account($account, 'asset');
         $this->post('518', '500.00');
         $red = $this->post('518', '-50.00');
         $this->contra($red, '381');
         // Asistent uzávěrky účtuje kladně MD 381 / D 518.
         $assisted = $this->post('518', '-40.00');
-        $this->contra($assisted, '382');
+        $this->contra($assisted, '381');
         $this->pdo->prepare("UPDATE journal_entry_lines SET side=IF(side='debit','credit','debit'), is_red_storno=0 WHERE entry_id=(SELECT entry_id FROM (SELECT entry_id FROM journal_entry_lines WHERE id=?) x)")->execute([$assisted]);
         $estimate = $this->post('518', '-60.00');
         $this->contra($estimate, '389');
@@ -1114,11 +1114,11 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         [$deferred, $estimate] = $this->postLines([['518', '-50.00'], ['518', '-400.00']]);
         $this->contra($deferred, '381');
         $this->contra($estimate, '389');
-        $pair = $this->pdo->prepare('UPDATE journal_entry_lines SET pair_no=? WHERE entry_id=(SELECT entry_id FROM (SELECT entry_id FROM journal_entry_lines WHERE id=?) x) AND line_no BETWEEN ? AND ?');
-        foreach ([[1, 1, 2], [2, 3, 4]] as [$no, $from, $to]) $pair->execute([$no, $deferred, $from, $to]);
+        $pair = $this->pdo->prepare('UPDATE journal_entry_lines d JOIN journal_entry_lines l ON l.entry_id=d.entry_id AND d.line_no IN (l.line_no, l.line_no+1) SET d.pair_no=? WHERE l.id=?');
+        foreach ([1 => $deferred, 2 => $estimate] as $no => $line) $pair->execute([$no, $line]);
         $this->confirm([], []);
         self::assertSame([$estimate => NonprofitDppoCorrectionCheck::UNLINKED], $this->reasons());
-        $pair->execute([null, $deferred, 1, 4]);
+        foreach ([$deferred, $estimate] as $line) $pair->execute([null, $line]);
         $this->confirm([], []);
         self::assertSame(array_fill_keys([$deferred, $estimate], NonprofitDppoCorrectionCheck::UNLINKED), $this->reasons());
     }

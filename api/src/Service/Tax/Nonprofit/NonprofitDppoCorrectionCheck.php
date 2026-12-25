@@ -250,7 +250,7 @@ final readonly class NonprofitDppoCorrectionCheck
     }
 
     /**
-     * Bez ručních odkladů nákladu na příští období (MD 381 nebo 382), které účtuje i asistent uzávěrky, a jejich storen:
+     * Bez ručních odkladů nákladu na příští období (MD 381; účet 382 výkaz 504 nemá), které účtuje i asistent uzávěrky, a jejich storen:
      * opravou nákladu nejsou. Protiúčet se hledá u původního řádku, protože společná alokace ho v zápisu nemá, a jen ve stejné
      * dvojici. Musí pokrýt všechny snížené náklady a jiný protiúčet (třeba 389) na jeho straně být nesmí, jinak nejde poznat,
      * ke kterému náklad patří.
@@ -273,13 +273,12 @@ final readonly class NonprofitDppoCorrectionCheck
         foreach (array_chunk(array_keys($manual), 500) as $lines) {
             // Částka na straně odkladu, tedy proti sníženému nákladu; na jeho straně je záporná.
             $amount = "IF((l.side='debit')=(l.is_red_storno=0),-1,1)*IF((d.side='debit')=(d.is_red_storno=0),d.amount,-d.amount)";
-            $deferral = "(a.account_code LIKE '381%' OR a.account_code LIKE '382%')";
             $stmt = $this->db->pdo()->prepare("SELECT l.id FROM journal_entry_lines l
                 STRAIGHT_JOIN journal_entry_lines d FORCE INDEX (idx_jel_supplier_entry_pair) ON d.supplier_id=l.supplier_id AND d.entry_id=l.entry_id AND d.pair_no<=>l.pair_no
                 STRAIGHT_JOIN chart_of_accounts a ON a.id=d.account_id
                 WHERE l.supplier_id=? AND l.id IN (" . implode(',', array_fill(0, count($lines), '?')) . ") GROUP BY l.id
-                HAVING SUM(IF($deferral,GREATEST($amount,0),0))>=SUM(IF(a.account_code LIKE '5%',GREATEST(-($amount),0),0))
-                    AND SUM(IF($deferral OR a.account_code LIKE '5%',0,GREATEST($amount,0)))=0");
+                HAVING SUM(IF(a.account_code LIKE '381%',GREATEST($amount,0),0))>=SUM(IF(a.account_code LIKE '5%',GREATEST(-($amount),0),0))
+                    AND SUM(IF(a.account_code LIKE '381%' OR a.account_code LIKE '5%',0,GREATEST($amount,0)))=0");
             $stmt->execute([$supplierId, ...$lines]);
             foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $line) $reasons = array_diff_key($reasons, array_flip($manual[(int) $line]));
         }
