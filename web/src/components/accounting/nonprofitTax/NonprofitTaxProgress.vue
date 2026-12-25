@@ -8,6 +8,7 @@ import CollapsibleSection from '@/components/ui/CollapsibleSection.vue'
 import StepList, { type StepListItem } from '@/components/ui/StepList.vue'
 import { ICONS, btnOutlineSmWrap } from '@/components/ui/buttonStyles'
 import { useIsPhone } from '@/composables/useIsPhone'
+import { useNonprofitTaxFindingText } from '../nonprofitTaxFindingText'
 import {
   currentStepIndex, nonprofitTaxSteps, nonprofitTaxStepPlace, verificationStep,
   type NonprofitDppoStepKey, type NonprofitTaxProgressState, type NonprofitTaxStep, type NonprofitTaxStepAction, type NonprofitTaxStepKey, type NonprofitTaxStepNote, type NonprofitTaxStepPlace, type NonprofitTaxVerification,
@@ -50,11 +51,9 @@ function resetVerification() {
 }
 watch(() => [props.periodId, props.signature, props.state.page], resetVerification)
 
-function findingText(code: string): string {
-  // Šablony místo skládání řetězců: podle nich mapa překladů pozná, že trasa potřebuje i prostor `checks`.
-  if (te(`checks.nonprofit_tax_findings.${code}`)) return t(`checks.nonprofit_tax_findings.${code}`)
-  return te(`nonprofitTax.findings.${code}`) ? t(`nonprofitTax.findings.${code}`) : code
-}
+const sharedText = useNonprofitTaxFindingText()
+/** Zjištění podkladů mají text v číselníku daňového posouzení. */
+const findingText = (finding: unknown) => sharedText(finding, code => te(`nonprofitTax.findings.${code}`) ? t(`nonprofitTax.findings.${code}`) : code) ?? ''
 function codes(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   return [...new Set(value.map(item => (item as { code?: unknown } | null)?.code).filter((code): code is string => typeof code === 'string'))]
@@ -74,10 +73,13 @@ async function verify() {
     const next: NonprofitTaxVerification = { at: new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit' }).format(new Date()),
       dimensions: [], profile: [], assessment: [], warnings: codes(result.warnings) }
     let mixed = false
-    for (const code of codes(result.findings)) {
+    for (const finding of (Array.isArray(result.findings) ? result.findings : []) as ({ code?: unknown } | null)[]) {
+      const code = finding?.code
+      if (typeof code !== 'string') continue
       const step = verificationStep(code)
-      if (step === 'mixed') { mixed = true; banner.value = findingText(code) }
-      else next[step].push(findingText(code))
+      if (step === 'mixed') { mixed = true; banner.value = findingText(finding) }
+      else next[step].push(findingText(finding))
+      if (code === 'assessment_prior_year_stale') next.withdrawFirst = true
     }
     // Smíšené rámce server dál neposuzuje: o aktuálnosti revize výsledek nic neříká.
     if (!mixed) verification.value = next
@@ -132,7 +134,7 @@ function openStep(key: NonprofitTaxStepKey) {
 }
 /** Stejné ikony jako u týchž akcí na stránce; přechod jinam má šipku. */
 const ACTION_ICON: Partial<Record<NonprofitTaxStepAction, keyof typeof ICONS>> = {
-  verify: 'cycle', count: 'cycle', findings: 'eye', decisions: 'eye', preview: 'eye', openDraft: 'plus', restore: 'uturn', confirm: 'check',
+  verify: 'cycle', count: 'cycle', findings: 'eye', decisions: 'eye', preview: 'eye', openDraft: 'plus', restore: 'uturn', history: 'eye', confirm: 'check',
 }
 /** Krok na řadě má barevné tlačítko, ostatní neutrální. V úzkém sloupci se delší popisek zalomí. */
 function buttonClass(status: StepListItem['status'], action: NonprofitTaxStepAction): string {

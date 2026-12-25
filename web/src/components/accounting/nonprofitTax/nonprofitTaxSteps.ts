@@ -11,7 +11,7 @@ export type NonprofitTaxStepPlace = 'sources' | 'draft' | 'activities' | 'decisi
 export const NONPROFIT_DPPO_STEPS = ['profile', 'assessment', 'readiness', 'reduction', 'savings', 'acceptance', 'return'] as const satisfies readonly NonprofitTaxStepKey[]
 export type NonprofitDppoStepKey = typeof NONPROFIT_DPPO_STEPS[number]
 export type NonprofitTaxStepAction = 'profile' | 'findings' | 'openDraft' | 'restore' | 'proposals' | 'activities' | 'decisions' | 'count' | 'preview'
-  | 'confirm' | 'convert' | 'verify' | 'readiness' | 'acceptance' | 'filing'
+  | 'confirm' | 'history' | 'verify' | 'readiness' | 'acceptance' | 'filing'
 /** Kód poznámky (`nonprofitTaxProgress.notes.<code>`), nebo hotový text ze serveru či z číselníku nálezů. */
 export type NonprofitTaxStepNote = { code: string; params?: Record<string, string | number>; count?: number } | { text: string }
 /** Kdo krok dělá, když ho přihlášený uživatel dělat nesmí (`nonprofitTaxProgress.who.<code>`). */
@@ -51,6 +51,8 @@ export interface NonprofitTaxVerification {
   profile: string[]
   assessment: string[]
   warnings: string[]
+  /** Změnil se dřívější rok, na který posouzení navazuje: nejdřív se odvolává, znovu se potvrdí až po opravených letech. */
+  withdrawFirst?: boolean
 }
 export interface NonprofitTaxProgressState {
   page: 'assessment' | 'dppo'
@@ -102,7 +104,9 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   // V uzavřeném období se vlastní změny už potvrdit nedají, platí revize.
   const ownChanges = confirmed && !s.locked && s.draft !== null && s.draft !== 'none' && !s.draft.unchangedSinceRevision
   // Kroky 2–6 potvrzené revize platí i pro kolegu bez konceptu a čtenáře; vlastní změny a odmítnutá revize jdou podle konceptu.
-  const covered = confirmed && !ownChanges && !refused
+  // Změna dřívějšího roku podklady tohoto období nemění: koncept ani rozhodnutí se kvůli ní nedělají znovu.
+  const withdrawFirst = confirmed && !s.locked && check?.withdrawFirst === true
+  const covered = confirmed && (withdrawFirst || !ownChanges && !refused)
   const part = note('partOfRevision', { revision: s.assessment?.revision ?? 0 })
   const raw = (key: NonprofitTaxStepKey, state: Raw['state'], extra: { note?: NonprofitTaxStepNote | null; action?: NonprofitTaxStepAction | null; allowed?: boolean; who?: NonprofitTaxStepRight } = {}): Raw =>
     ({ key, state, note: extra.note ?? null, action: extra.action ?? null, allowed: extra.allowed ?? s.canManage, who: extra.who ?? 'close' })
@@ -163,11 +167,11 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
       return problem === 'profile' ? raw('assessment', 'unknown', { note: note('assessment.checkFindings') })
         : raw('assessment', 'done', { note: note('assessment.confirmed', { revision: a.revision }) })
     }
-    if (a.conversionRequired) return raw('assessment', 'open', { note: note('assessment.conversion'), action: 'convert' })
+    if (a.conversionRequired) return raw('assessment', 'open', { note: note('assessment.conversion'), action: 'history' })
     // Ověření spustí i čtenář: kontrola jen čte.
     const verify = { action: 'verify', allowed: true } as const
     // V uzavřeném období potvrdit nejde, ale důvod i nové ověření zůstanou.
-    if (refused) return raw('assessment', 'open', { note: texts(check!.assessment), ...(s.locked ? verify : { action: 'confirm' as const }) })
+    if (refused) return raw('assessment', 'open', { note: texts(check!.assessment), ...(s.locked ? verify : { action: withdrawFirst ? 'history' as const : 'confirm' as const }) })
     if (ownChanges && s.preview && draftReady) return raw('assessment', 'open', { note: note('assessment.ownChanges'), action: 'confirm' })
     if (check) {
       // Nález u podkladů nebo profilu není potvrzení aktuálnosti revize.
@@ -253,7 +257,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   const pointless = s.page === 'dppo' && s.returnBlock?.message ? blockNote(s.returnBlock) : null
   return steps.map(step => {
     if (pointless && step.state === 'open') return { key: step.key, status: 'unavailable', note: pointless, action: null, who: null }
-    const convert = step.action === 'convert'
+    const convert = step.note !== null && 'code' in step.note && step.note.code === 'assessment.conversion'
     // Převod staršího formátu server v uzavřeném období pustí. Neznámý koncept čtenáře v něm už také nic nezmění.
     const locked = s.locked && !convert && (step.state === 'open' ? closed || (!['readiness', 'acceptance', 'return'].includes(step.key))
       : step.state === 'unknown' && DRAFT_STEPS.has(step.key) && s.assessment !== null && !confirmed)

@@ -394,7 +394,7 @@ describe('J6 workspace progress', () => {
     expect(useToast().toasts.value.map(item => item.text)).toEqual(['nonprofitTaxJ6.refreshAfterWrite'])
     // Stejně odpoví i tlačítko kroku.
     const go = (w.vm as unknown as { goToStep: (action: string) => Promise<void> }).goToStep
-    for (const action of ['activities', 'decisions', 'confirm', 'convert']) {
+    for (const action of ['activities', 'decisions', 'confirm', 'history']) {
       useToast().toasts.value = []
       await go(action)
       expect(selected(), action).toBe('tab-source')

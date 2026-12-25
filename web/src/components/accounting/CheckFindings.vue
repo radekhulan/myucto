@@ -7,6 +7,7 @@ import { btnOutline } from '../ui/buttonStyles'
 import { closingApi } from '../../api/closing'
 import { useAccountBalance } from '../../composables/useAccountBalance'
 import FindingRemedyModal from './FindingRemedyModal.vue'
+import { useNonprofitTaxFindingText } from './nonprofitTaxFindingText'
 import VatClearingReviewModal from './VatClearingReviewModal.vue'
 import type { VatClearingRange } from '../../api/vatClearing'
 
@@ -67,7 +68,7 @@ const props = defineProps<{
   dateTo?: string
 }>()
 
-const { t, te } = useI18n()
+const { t } = useI18n()
 const { formatBalance } = useAccountBalance()
 const open = ref(false)
 
@@ -269,43 +270,16 @@ const svjPrecheck = computed<SvjPrecheck | null>(() => {
   const p = (v as { svj_precheck?: SvjPrecheck }).svj_precheck
   return p && typeof p.status === 'string' ? p : null
 })
+const findingText = useNonprofitTaxFindingText()
 /** Důvody nedokončeného daňového posouzení J6 (NonprofitTaxAssessmentGuard); neznámý kód se ukáže tak, jak je. */
 const nonprofitTaxFindings = computed<string[]>(() => {
   const v = props.value
   if (props.checkKey !== 'nonprofit_tax_assessment' || v === null || typeof v !== 'object' || Array.isArray(v)) return []
   const findings = (v as { findings?: unknown }).findings
   if (!Array.isArray(findings)) return []
-  const texts = findings.map(f => (f && typeof f === 'object' ? nonprofitTaxFinding(f as NonprofitTaxFinding) : null)).filter((c): c is string => c !== null)
+  const texts = findings.map(f => findingText(f)).filter((c): c is string => c !== null)
   return [...new Set(texts)]
 })
-interface NonprofitTaxPriorYear { starts_on: string; ends_on: string; entry_ids: number[]; source_count: number; entry_count?: number }
-interface NonprofitTaxFinding { code?: unknown; asserted?: unknown; expected?: unknown; message?: unknown; prior_years?: unknown }
-/** Text zjištění; u konfliktu postavení řekne, které postavení s kterým nesouhlasí, u nedoložitelného profilu proč. */
-function nonprofitTaxFinding(f: NonprofitTaxFinding): string | null {
-  if (typeof f.code !== 'string') return null
-  const base = te('checks.nonprofit_tax_findings.' + f.code) ? t('checks.nonprofit_tax_findings.' + f.code) : f.code
-  if (f.code === 'assessment_legal_profile_conflict' && typeof f.expected === 'string') {
-    return base + ' (' + t('checks.nonprofit_tax_findings.posture', { asserted: postureLabel(f.asserted), expected: postureLabel(f.expected) }) + ')'
-  }
-  if (f.code === 'assessment_prior_year_stale' && Array.isArray(f.prior_years)) {
-    return base + ': ' + (f.prior_years as NonprofitTaxPriorYear[]).map(priorYearLabel).join('; ')
-  }
-  // Hláška serveru (česky) jen tam, kde kód nemá překlad (stejně jako u ostatních zjištění).
-  if (f.code === 'legal_profile_unavailable' && !te('checks.nonprofit_tax_findings.' + f.code) && typeof f.message === 'string' && f.message !== '') return f.message
-  return base
-}
-/** Dřívější rok, na jehož zdroj posouzení navazuje, a účetní zápisy zdroje. */
-function priorYearLabel(year: NonprofitTaxPriorYear): string {
-  const period = fmtDate(year.starts_on) + '–' + fmtDate(year.ends_on)
-  if (year.entry_ids.length === 0) return period
-  return period + ' (' + year.entry_ids.map(id => '#' + id).join(', ') + ((year.entry_count ?? year.source_count) > year.entry_ids.length ? ', …' : '') + ')'
-}
-// Popisky postavení jsou v `checks` (stránka uzávěrky jmenný prostor nonprofitTaxJ6 nenačítá).
-function postureLabel(kind: unknown): string {
-  if (typeof kind !== 'string') return t('checks.nonprofit_tax_findings.postureManual')
-  return te('checks.nonprofit_tax_findings.postures.' + kind) ? t('checks.nonprofit_tax_findings.postures.' + kind) : kind
-}
-
 /** Nedokončené posouzení vede rovnou na svou stránku; období, kterého se netýká, odkaz nemá. */
 const assessmentLink = computed<RouteLocationRaw | null>(() => {
   const v = props.value as { applicable?: boolean; complete?: boolean } | null

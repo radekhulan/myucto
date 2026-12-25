@@ -536,6 +536,27 @@ describe('bounded nonprofit J6 assessment workspace', () => {
 describe('Nonprofit tax assessment progress box', () => {
   const step = (wrapper: ReturnType<typeof render>, key: string) => wrapper.get(`[data-test="nonprofit-tax-progress"] [data-step="${key}"]`)
 
+  it('returns to the preview step when the server refuses the confirmation because the preview changed', async () => {
+    mocks.openDraft.mockResolvedValue({ ...envelope, legal_profile: { state: 'pinned_current', current: { id: 1, revision_no: 1, kind: 'narrow_vpp', entity_type: null }, pinned: { id: 1, revision_no: 1 }, pinnable: false } })
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await wrapper.get('[data-action="preview"]').trigger('click')
+    await flushPromises()
+    const before = ['preview', 'assessment'].map(key => step(wrapper, key).attributes('data-status'))
+    await wrapper.get('[data-test="confirm-reason"]').setValue('Reviewed evidence')
+    await wrapper.get('[data-test="confirm-ack"]').setValue(true)
+    mocks.confirm.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_preview_changed' } } } })
+    await wrapper.get('[data-test="confirm"]').trigger('click')
+    await flushPromises()
+    const refused = ['preview', 'assessment'].map(key => step(wrapper, key).attributes('data-status'))
+    await wrapper.get('[data-test="preview-again"]').trigger('click')
+    await flushPromises()
+    const again = ['preview', 'assessment'].map(key => step(wrapper, key).attributes('data-status'))
+    expect({ before, refused, again }).toEqual({ before: ['done', 'todo'], refused: ['todo', 'waiting'], again: ['done', 'todo'] })
+    wrapper.unmount()
+  })
+
   it('shows a reader the period without asking for a draft or offering an action they may not do', async () => {
     mocks.can.mockImplementation((_permission: string, level?: string) => level !== 'write')
     mocks.acceptance.mockResolvedValue({ accepted: false, stale: false, can_change: false })

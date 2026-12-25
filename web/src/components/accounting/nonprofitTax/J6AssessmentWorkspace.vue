@@ -1221,7 +1221,7 @@ async function goToStep(action: NonprofitTaxStepAction) {
   if (action === 'decisions') return showUndecided()
   if (action === 'preview' && !previewDisabled.value) return createPreview()
   if (action === 'preview' || action === 'confirm') return openTab('preview')
-  if (action === 'convert') return draft.value ? openTab('history') : focusTarget(historySection.value)
+  if (action === 'history') return draft.value ? openTab('history') : focusTarget(historySection.value)
 }
 /** Během zápisu se záložky nepřepínají: klik v boxu to řekne, místo aby nic neudělal. */
 const tabsLocked = () => (groupRunning.value || childWriting.value) && draft.value !== null

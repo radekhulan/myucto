@@ -56,6 +56,17 @@ describe('nonprofitTaxSteps', () => {
     expect(step(state({ groups: { state: 'loading' } }), 'decisions').action).toBeNull()
   })
 
+  it('sends an assessment built on a changed earlier year to be withdrawn, not confirmed again', () => {
+    const verification = verified({ assessment: ['prior year'], withdrawFirst: true })
+    for (const draft of ['none', { issue: null, unchangedSinceRevision: true }, { issue: null, unchangedSinceRevision: false }] as const) {
+      const s = state({ assessment: confirmedRevision, draft, verification })
+      expect(nonprofitTaxSteps(s).filter(item => item.status === 'todo').map(item => item.key)).toEqual(['assessment'])
+      expect(step(s, 'assessment')).toMatchObject({ action: 'history', note: { text: 'prior year' } })
+    }
+    // V uzavřeném období odvolat nejde.
+    expect(step(state({ locked: true, assessment: confirmedRevision, draft: 'none', verification }), 'assessment')).toMatchObject({ status: 'unavailable', action: 'verify' })
+  })
+
   it.each([['sourceStale', 'restore'], ['rulesChanged', 'restore'], ['notCaptured', 'restore'], ['profileConflict', 'restore'], ['proposals', 'proposals']] as [NonprofitTaxDraftIssue, string][])(
     'stops at the draft with %s and holds the counted steps', (issue, action) => {
       const s = state({ draft: { issue, unchangedSinceRevision: false }, preview: true })
@@ -103,7 +114,7 @@ describe('nonprofitTaxSteps', () => {
     const withdrawn = state({ preview: true, assessment: { ...confirmedRevision, status: 'withdrawn' } })
     expect(step(withdrawn, 'assessment')).toMatchObject({ status: 'todo', action: 'confirm', note: { code: 'assessment.withdrawn' } })
     const legacy = state({ draft: 'none', assessment: { ...confirmedRevision, conversionRequired: true } })
-    expect(step(legacy, 'assessment')).toMatchObject({ status: 'todo', action: 'convert', note: { code: 'assessment.conversion' } })
+    expect(step(legacy, 'assessment')).toMatchObject({ status: 'todo', action: 'history', note: { code: 'assessment.conversion' } })
     // Převod uzavřené období neblokuje kvůli konceptu; rozhodne o něm server v Historii.
     expect(step({ ...legacy, locked: true }, 'assessment').status).toBe('todo')
   })

@@ -15,7 +15,7 @@ vi.mock('@/composables/useIsPhone', async () => {
 })
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (error: Error) => error.message }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('cs'), t: (key: string, params?: object) => key + (params && Object.keys(params).length ? ' ' + JSON.stringify(params) : ''),
-  te: (key: string) => /assessment_stale|legal_profile_unavailable|sources_incomplete|mixed_framework|fund_rules_outdated/.test(key) }) }))
+  te: (key: string) => /assessment_stale|assessment_prior_year_stale|legal_profile_unavailable|sources_incomplete|mixed_framework|fund_rules_outdated/.test(key) }) }))
 
 const base: Omit<NonprofitTaxProgressState, 'verification'> = { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, canFinalizeReturn: true, locked: false,
   profile: 'confirmed', profileRevision: 31, returnBlock: null, findings: 0, draft: 'none', groups: { state: 'none' }, preview: false,
@@ -58,6 +58,15 @@ describe('NonprofitTaxProgress', () => {
     await verify(w, { applicable: true, complete: false, findings: [{ code: 'future_code' }, { code: 'future_code' }] })
     expect(row(w, 'dimensions').attributes('data-status')).toBe('todo')
     expect(row(w, 'dimensions').text().match(/future_code/g)).toHaveLength(1)
+  })
+
+  it('names the earlier years of a finding and leads to the history', async () => {
+    const w = render()
+    await verify(w, { applicable: true, complete: false, findings: [{ code: 'assessment_prior_year_stale', prior_years: [
+      { period_id: 1, starts_on: '2024-01-01', ends_on: '2024-12-31', entry_ids: [11], source_count: 1 }] }] })
+    expect(row(w, 'assessment').text()).toContain('2024 (#11)')
+    await w.get('[data-action="history"]').trigger('click')
+    expect(w.emitted('go')).toEqual([['history']])
   })
 
   it('never reports a mixed, exempt or failed check as current', async () => {
