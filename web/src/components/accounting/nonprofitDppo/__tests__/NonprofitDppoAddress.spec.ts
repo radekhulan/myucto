@@ -7,7 +7,7 @@ import View from '@/views/NonprofitDppoView.vue'
 // Adresa a výběr období společně: skutečný router, obrazovka i pracovní plocha.
 const api = vi.hoisted(() => ({ periods: vi.fn(), profile: vi.fn(), savings: vi.fn(), acceptance: vi.fn() }))
 vi.mock('@/api/nonprofitDppo', () => ({ nonprofitDppoApi: api }))
-vi.mock('@/composables/useFormat', () => ({ formatMoney: String, formatDate: String }))
+vi.mock('@/composables/useFormat', () => ({ formatMoney: String, formatMoneyWhole: String, formatDate: String }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: ref('cs') }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 }, csrfToken: 'synthetic-csrf', can: () => true }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1 }) }))

@@ -51088,7 +51088,8 @@
       "noWrite": "The reduction can be changed by a user with the right to edit reports.",
       "mismatch": "The loaded calculation does not match the selected period. Check the readiness again.",
       "final": "The return is finalized, so the reduction can no longer be changed.",
-      "beforeAcceptance": "If you want to claim a reduction, enter it before accepting the calculation."
+      "beforeAcceptance": "If you want to claim a reduction, enter it before accepting the calculation.",
+      "inAcceptance": "The calculation includes the saved reduction of {amount}."
     },
     "filing": {
       "unusedSaving": "Unused savings of {amount} are added to the tax base. Once the return is finalized, they can no longer be used.",
@@ -51115,6 +51116,7 @@
     "returnHelp": "The return is finalised and filed in Income tax. Here you can see what is available for it.",
     "returnFinal": "The return is final.",
     "toReduction": "Enter a reduction",
+    "changeReduction": "Change the reduction",
     "mainActivity": "Main activity",
     "mainActivityNonbusiness": "is not a business",
     "mainActivityBusiness": "is a business",

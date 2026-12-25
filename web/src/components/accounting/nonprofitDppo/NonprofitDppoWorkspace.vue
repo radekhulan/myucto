@@ -606,6 +606,8 @@ const unsaved = computed(() => {
  return (Object.keys(drafts) as NonprofitDppoStepKey[]).filter(key => drafts[key])
 })
 
+/** Snížení podle § 20 uložené v návrhu přiznání, v celých Kč. */
+const savedReduction = computed(() => Number((native.value?.return.inputs.nonprofit as { reduction_kc?: number } | undefined)?.reduction_kc ?? 0))
 const status = computed<NonprofitDppoStatus>(() => {
  // Profil jiného než vybraného období se nikdy neposílá: po přepnutí platí `loading`, dokud nedojdou údaje nového období.
  const own = legal.value?.period.id === period.value ? legal.value : null, caps = own?.capabilities, checked = Boolean(own && caps?.readiness_checked)
@@ -614,7 +616,7 @@ const status = computed<NonprofitDppoStatus>(() => {
   loading: assessmentLoading.value || (!own && !periodsFailed.value && !profileFailed.value && (busy.value || !periodsLoaded.value || period.value !== 0)),
   profile: own?.latest ?? null, profileError: !own && (periodsFailed.value || profileFailed.value),
   readiness: { checked, calculationReady: checked && caps?.calculation_ready === true, steps: checked ? caps?.readiness_steps ?? [] : [] },
-  acceptance: own ? acceptance.value : null, acceptanceError: acceptanceFailed.value, acceptanceHelps: Boolean(own) && acceptanceHelps.value && !preliminary.value, outdated: outdated.value, assessment: own ? assessment.value : null, filingReady: Boolean(own) && filingReady.value, finalized: Boolean(own) && native.value?.return.status === 'final', reduction: Number((native.value?.return.inputs.nonprofit as { reduction_kc?: number } | undefined)?.reduction_kc ?? 0), savings: savingsShown.value, unsaved: unsaved.value,
+  acceptance: own ? acceptance.value : null, acceptanceError: acceptanceFailed.value, acceptanceHelps: Boolean(own) && acceptanceHelps.value && !preliminary.value, outdated: outdated.value, assessment: own ? assessment.value : null, filingReady: Boolean(own) && filingReady.value, finalized: Boolean(own) && native.value?.return.status === 'final', reduction: savedReduction.value, savings: savingsShown.value, unsaved: unsaved.value,
   formPeriodUnsupported: Boolean(own) && formPeriodUnsupported.value,
   returnBlock: caps ? nonprofitDppoReturnBlock(caps) : null,
  }
@@ -660,7 +662,7 @@ watch(status, value => emit('status', value), { immediate: true })
   </template>
   <NonprofitDppoSavingsCard v-if="savingsShown && currentStep !== 'loading'" v-show="visible('savings')" v-model:form="savingsForm" v-model:acknowledged="acknowledged" :sources="usableSources" :elsewhere="otherSources" :periods="periods" :source="source" :cost="cost" :reversible="reversible" :plan="plan" :review-open="Boolean(pending && pending.kind !== 'profile')" :writable="savingsWritable" :can-manage="canManage" :confirm-primary="nextStep === 'confirmForm'" :stale="savingsLoading || savingsFailed" :locked="locked" :busy="busy" :uncertain="uncertain" :failed="savingsFailed" :incomplete="savingIncomplete" :error="cardError('savings')" :notice="noticeFor('savings')" @review="reviewSaving" @confirm="confirm" @period="switchPeriod" @retry="loadSavings" />
   <template v-if="legal && currentStep !== 'loading'">
-   <NonprofitDppoAcceptanceCard v-show="visible('acceptance')" v-model:form="acceptanceForm" :legal="legal" :acceptance="acceptance" :acceptance-failed="acceptanceFailed" :native-reason="nativeReason" :acceptance-helps="acceptanceHelps" :form-period-unsupported="formPeriodUnsupported" :open="activeForm === 'profile' ? null : activeForm" :next-step="nextStep" :locked="locked" :error="cardError('acceptance')" :notice="noticeFor('acceptance')" @open="openForm" @change="changeAcceptance" @retry="retryAcceptance" @reduction="focusCard('reduction')" />
+   <NonprofitDppoAcceptanceCard v-show="visible('acceptance')" :reduction="savedReduction" v-model:form="acceptanceForm" :legal="legal" :acceptance="acceptance" :acceptance-failed="acceptanceFailed" :native-reason="nativeReason" :acceptance-helps="acceptanceHelps" :form-period-unsupported="formPeriodUnsupported" :open="activeForm === 'profile' ? null : activeForm" :next-step="nextStep" :locked="locked" :error="cardError('acceptance')" :notice="noticeFor('acceptance')" @open="openForm" @change="changeAcceptance" @retry="retryAcceptance" @reduction="focusCard('reduction')" />
    <NonprofitDppoReturnCard v-show="visible('return')" :legal="legal" :native="native" :native-result="nativeResult" :native-reason="nativeReason" :filing-ready="filingReady" :form-period-unsupported="formPeriodUnsupported" :can-read-reports="canReadReports" :next-step="nextStep" :notice="noticeFor('return')" />
   </template>
   </StepListLayout>

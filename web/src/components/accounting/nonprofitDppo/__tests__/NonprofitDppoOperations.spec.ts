@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import Workspace from '../NonprofitDppoWorkspace.vue'
 const api = vi.hoisted(() => ({ periods: vi.fn(), profile: vi.fn(), savings: vi.fn(), native: vi.fn(), saveReduction: vi.fn(), saveInputs: vi.fn(), readiness: vi.fn(), acceptance: vi.fn(), changeAcceptance: vi.fn() }))
 vi.mock('@/api/nonprofitDppo', () => ({ nonprofitDppoApi: api }))
-vi.mock('@/composables/useFormat', () => ({ formatMoney: String, formatDate: String }))
+vi.mock('@/composables/useFormat', () => ({ formatMoney: String, formatMoneyWhole: String, formatDate: String }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ te: () => false, t: (key: string, params?: Record<string, unknown>) => params ? `${key}:${JSON.stringify(params)}` : key, locale: ref('cs') }) }))
 const period = { id: 7, supplier_id: 1, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31', status: 'open', closed_at: null, created_at: '' }
 const blocked = (message: string) => ({ allowed: false, code: 'synthetic_blocked', message })

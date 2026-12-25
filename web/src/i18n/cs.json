@@ -49995,7 +49995,8 @@
       "noWrite": "Snížení mění uživatel s právem zápisu výkazů.",
       "mismatch": "Načtený výpočet neodpovídá vybranému období. Ověřte připravenost znovu.",
       "final": "Přiznání je dokončené, snížení už nejde změnit.",
-      "beforeAcceptance": "Chcete-li snížení uplatnit, zadejte ho před akceptací výpočtu."
+      "beforeAcceptance": "Chcete-li snížení uplatnit, zadejte ho před akceptací výpočtu.",
+      "inAcceptance": "Výpočet zahrnuje uložené snížení {amount}."
     },
     "filing": {
       "unusedSaving": "K základu daně se přičítá {amount} nevyužité úspory. Po dokončení přiznání už ji použít nepůjde.",
@@ -50022,6 +50023,7 @@
     "returnHelp": "Přiznání se dokončuje a podává v Dani z příjmů. Tady vidíte, co je pro něj dostupné.",
     "returnFinal": "Přiznání je dokončené.",
     "toReduction": "Zadat snížení",
+    "changeReduction": "Změnit snížení",
     "mainActivity": "Hlavní činnost",
     "mainActivityNonbusiness": "není podnikáním",
     "mainActivityBusiness": "je podnikáním",

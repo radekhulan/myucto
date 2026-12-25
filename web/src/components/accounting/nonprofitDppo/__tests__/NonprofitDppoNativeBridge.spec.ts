@@ -10,7 +10,7 @@ vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true, canWrite: () => true }) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: { type: 'po', year: '2026', tab: 'upravy' } }), useRouter: () => ({ replace: vi.fn() }), RouterLink: { template: '<a><slot /></a>' } }))
 vi.mock('@/composables/useYearOptions', async () => { const { computed } = await import('vue'); return { useYearOptions: () => computed(() => [2026]) } })
-vi.mock('@/composables/useFormat', () => ({ formatMoney: String, formatDate: String }))
+vi.mock('@/composables/useFormat', () => ({ formatMoney: String, formatMoneyWhole: String, formatDate: String }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, tm: () => [], rt: String, te: () => false, locale: { value: 'cs' } }) }))
 vi.mock('@/components/ui/ActionBar.vue', () => ({ default: { props: ['actions'], template: '<div><button v-for="a in actions" :key="a.key" v-show="a.show !== false" :data-action="a.key" :disabled="a.disabled" @click="a.run">{{a.label}}</button></div>' } }))
 vi.mock('@/components/ui/DateInput.vue', () => ({ default: { template: '<input />' } }))

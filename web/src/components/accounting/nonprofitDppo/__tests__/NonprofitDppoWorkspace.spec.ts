@@ -5,7 +5,7 @@ import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import Workspace from '../NonprofitDppoWorkspace.vue'
 const api = vi.hoisted(() => ({ periods: vi.fn(), profile: vi.fn(), savings: vi.fn(), native: vi.fn(), confirmProfile: vi.fn(), previewUse: vi.fn(), confirmUse: vi.fn(), previewReverse: vi.fn(), confirmReverse: vi.fn(), readiness: vi.fn(), acceptance: vi.fn(), changeAcceptance: vi.fn() }))
 vi.mock('@/api/nonprofitDppo', () => ({ nonprofitDppoApi: api }))
-vi.mock('@/composables/useFormat', () => ({ formatMoney: String, formatDate: String }))
+vi.mock('@/composables/useFormat', () => ({ formatMoney: String, formatMoneyWhole: String, formatDate: String }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, named?: { year?: number }) => named?.year ? `${key}:${named.year}` : key, locale: ref('cs') }) }))
 const period = { id: 7, supplier_id: 1, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31', status: 'open', closed_at: null, created_at: '' }
 const legal = () => ({ period, latest: null, kinds: ['narrow_vpp', 'svj'], entity_types: ['association', 'svj'], capabilities: { can_confirm: true, session_only: true, native_dppo: false, filing_ready: false, preparation_findings: [] } })
