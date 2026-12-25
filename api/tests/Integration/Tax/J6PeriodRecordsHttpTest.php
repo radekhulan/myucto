@@ -332,6 +332,59 @@ final class J6PeriodRecordsHttpTest extends TestCase
         self::assertSame(['line:' . $lines[1]], array_column($page(['after' => (string) $first['next'], 'check' => $first['check']])['rows'], 'record_key'));
     }
 
+    /** Hledání druhů skončí, jakmile jsou všechny nalezené; chybějící druh projde celý snímek právě jednou. */
+    public function testActivityKindSearchStopsWhenAllAreFound(): void
+    {
+        $read = 0;
+        $chunks = static function (int $after) use (&$read): array {
+            $read++;
+            return ['rows' => [['activity_kind_id' => $after + 2]], 'next_cursor' => $after < 3 ? $after + 1 : null];
+        };
+        $search = new \ReflectionMethod(J6PeriodRecordService::class, 'activityKinds');
+        foreach ([[['1'], ['1'], 1], [['1', '2'], ['1', '2'], 2], [['1', '99'], ['1'], 5]] as [$wanted, $found, $chunksRead]) {
+            $read = 0;
+            self::assertSame([$found, $chunksRead], [array_map('strval', array_keys($search->invoke(null, $chunks, $wanted))), $read]);
+        }
+    }
+
+    /** Uložení, přepsání, zrušení a nové uložení jsou čtyři verze téhož klíče; starší se nemění. */
+    public function testHistoryKeepsEveryVersion(): void
+    {
+        $line = $this->line('602', '100.00');
+        $draft = $this->alenaDraft([$line => $this->business('První doklad')]);
+        $this->walk('save', $draft);
+        $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $line, 'payload' => $this->business('Druhý doklad')]]);
+        $this->walk('save', $draft, replace: true);
+        $this->cancelLine($line);
+        $this->actor = $this->borek;
+        $this->walk('save', $this->alenaDraft([$line => $this->business('Třetí doklad')]));
+        [, $list] = $this->http('GET', $this->base() . '/period-records', query: ['kind' => 'decision']);
+        [, $history] = $this->http('GET', $this->base() . '/period-records/' . $list['rows'][0]['id'] . '/history');
+        self::assertSame([[4, 'active', 'Třetí doklad', null, 'Uživatel borek'], [3, 'cancelled', 'Druhý doklad', 'Syntetický důvod', 'Uživatel alena'],
+            [2, 'active', 'Druhý doklad', null, 'Uživatel alena'], [1, 'active', 'První doklad', null, 'Uživatel alena']],
+            array_map(static fn (array $v): array => [$v['version_no'], $v['state'], $v['payload']['evidence'], $v['note'], $v['author']], $history['versions']));
+    }
+
+    /** Nejen částka: i jiné datum nebo účet téhož řádku pošle uložené rozhodnutí k potvrzení. */
+    #[\PHPUnit\Framework\Attributes\TestWith(['date'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['account'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['activity'])]
+    public function testAnyChangeOfTheRowWaitsForConfirmation(string $change): void
+    {
+        $line = $this->line('602', '100.00');
+        $this->walk('save', $this->alenaDraft([$line => $this->business()]));
+        match ($change) {
+            'date' => $this->pdo->prepare("UPDATE journal_entries SET entry_date='2026-06-01' WHERE id=?")->execute([$this->entryOf($line)]),
+            'account' => $this->pdo->prepare('UPDATE journal_entry_lines SET account_id=? WHERE id=?')->execute([$this->accounts['648'], $line]),
+            'activity' => $this->pdo->prepare('UPDATE journal_entry_line_dimensions SET dimension_value_id=? WHERE line_id=? AND dimension_value_id=?')
+                ->execute([$this->dimension('K8-JINY'), $line, $this->kind]),
+        };
+        $this->actor = $this->borek;
+        $other = $this->open();
+        self::assertSame(['confirm' => 1], $this->walk('apply', $other)['counts']);
+        self::assertSame([], $this->decisions($other['id']));
+    }
+
     /** Vlastní rozhodnutí a doložení po zrušení uložených zůstávají, náhled ale řekne, kdo je u období zrušil a proč. */
     public function testOwnDecisionsAreKeptAndTellWhoCancelledTheSaved(): void
     {
@@ -927,6 +980,8 @@ final class J6PeriodRecordsHttpTest extends TestCase
         $this->walk('save', $draft);
         $this->actor = $this->borek;
         $other = $this->alenaDraft([$line => $this->business()]);
+        $item = $this->plan('apply', $other)['activities'][0] ?? null;
+        self::assertSame(['link', 'Uživatel alena'], [$item['class'] ?? null, $item['saved']['author'] ?? null], 'Náhled předem řekne, že se doložení bude řídit uloženou verzí.');
         $linked = $this->walk('apply', $other);
         self::assertSame([['link' => 1], $other['revision_no']], [$linked['counts'], $linked['revision']], 'Připsání původu není změna konceptu.');
         self::assertNotContains(null, $this->origins($other['id']));

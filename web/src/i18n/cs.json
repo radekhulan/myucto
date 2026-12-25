@@ -51495,7 +51495,7 @@
       "resultTitle": "Doplněno do konceptu",
       "stoppedTitle": "Použití se nedokončilo",
       "run": "Použít",
-      "replace": "Nahradit ruční rozhodnutí uloženými, pokud se řádek od uložení nezměnil. Vaše doložení činností zůstane.",
+      "replace": "Nahradit ruční rozhodnutí uloženými, pokud se řádek od uložení nezměnil. Vaše doložení činností, které se od uloženého liší, zůstane.",
       "nothingListed": "Automaticky není co doplnit. Co zbývá vyřešit nebo ověřit, je vypsané výše.",
       "nothing": "Koncept už uložená rozhodnutí obsahuje, nebo k období žádná použitelná nejsou.",
       "done": "Hotovo, do konceptu nepřibylo žádné uložené rozhodnutí. | Do konceptu je doplněno {count} uložené rozhodnutí. | Do konceptu jsou doplněna {count} uložená rozhodnutí. | Do konceptu je doplněno {count} uložených rozhodnutí.",
@@ -51505,7 +51505,7 @@
         "write": "Doplnit: {count} řádků | Doplnit: {count} řádek | Doplnit: {count} řádky | Doplnit: {count} řádků",
         "update": "Aktualizovat na novější verzi: {count} řádků | Aktualizovat na novější verzi: {count} řádek | Aktualizovat na novější verzi: {count} řádky | Aktualizovat na novější verzi: {count} řádků",
         "replace": "Nahradit ruční rozhodnutí: {count} řádků | Nahradit ruční rozhodnutí: {count} řádek | Nahradit ruční rozhodnutí: {count} řádky | Nahradit ruční rozhodnutí: {count} řádků",
-        "link": "Ruční rozhodnutí shodné s uloženým: {count} řádků | Ruční rozhodnutí shodné s uloženým: {count} řádek | Ruční rozhodnutí shodné s uloženým: {count} řádky | Ruční rozhodnutí shodné s uloženým: {count} řádků",
+        "link": "Ruční rozhodnutí shodné s uloženým, dál se řídí uloženou verzí: {count} řádků | Ruční rozhodnutí shodné s uloženým, dál se řídí uloženou verzí: {count} řádek | Ruční rozhodnutí shodné s uloženým, dál se řídí uloženou verzí: {count} řádky | Ruční rozhodnutí shodné s uloženým, dál se řídí uloženou verzí: {count} řádků",
         "removed": "Odebrat zrušené: {count} řádků | Odebrat zrušené: {count} řádek | Odebrat zrušené: {count} řádky | Odebrat zrušené: {count} řádků",
         "cancelled": "Uložené rozhodnutí někdo zrušil: {count} řádků | Uložené rozhodnutí někdo zrušil: {count} řádek | Uložené rozhodnutí někdo zrušil: {count} řádky | Uložené rozhodnutí někdo zrušil: {count} řádků",
         "confirm": "Změněné řádky k potvrzení: {count} řádků | Změněný řádek k potvrzení: {count} řádek | Změněné řádky k potvrzení: {count} řádky | Změněné řádky k potvrzení: {count} řádků",
@@ -51529,6 +51529,7 @@
         "manual": "Vaše ruční rozhodnutí se od uloženého liší a zůstává."
       },
       "activities": {
+        "link": "vaše doložení je shodné s uloženým a dál se řídí uloženou verzí.",
         "write": "doložení se doplní.",
         "update": "doložení se aktualizuje.",
         "cancelled": "doložení u období někdo zrušil a v konceptu není, doplňte ho v záložce Činnosti konceptu.",

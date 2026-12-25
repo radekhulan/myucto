@@ -221,20 +221,31 @@ final readonly class J6PeriodRecordService
             $after = $page === [] ? 0 : $page[array_key_last($page)]['id'];
         } while (count($page) === NonprofitTaxPeriodRecordRepository::MAX_BATCH);
         if ($activities === []) return [];
-        $kinds = $this->activityKinds($chunks);
+        $kinds = self::activityKinds($chunks, array_column($activities, 'record_key'));
         return array_values(array_filter($activities, static fn (array $record): bool => !isset($kinds[$record['record_key']])));
     }
 
-    /** Druhy činnosti v podkladech konceptu (průchod celým snímkem). @return array<string,true> */
-    private function activityKinds(callable $chunks): array
+    /**
+     * Které ze zadaných druhů činnosti podklady konceptu obsahují; po nalezení posledního se snímek dál nečte.
+     *
+     * @param list<string> $wanted
+     * @return array<string,true>
+     */
+    private static function activityKinds(callable $chunks, array $wanted): array
     {
+        $missing = array_fill_keys($wanted, true);
         $kinds = [];
         $after = -1;
         do {
             $page = $chunks($after);
-            foreach ($page['rows'] as $row) if (isset($row['activity_kind_id'])) $kinds[(string) $row['activity_kind_id']] = true;
+            foreach ($page['rows'] as $row) {
+                $kind = (string) ($row['activity_kind_id'] ?? '');
+                if (!isset($missing[$kind])) continue;
+                $kinds[$kind] = true;
+                unset($missing[$kind]);
+            }
             $after = $page['next_cursor'];
-        } while ($after !== null);
+        } while ($after !== null && $missing !== []);
         return $kinds;
     }
 
@@ -432,6 +443,8 @@ final readonly class J6PeriodRecordService
                 $step['activity_items'][] = ['activity_kind_id' => $kind, 'class' => $active ? 'update' : 'removed', 'saved' => self::savedView($theirs)];
             } elseif ($active && hash_equals($theirs['record_hash'], $mine['record_hash'])) {
                 $step['activity_links'][$kind] = $theirs['id'];
+                // Od této chvíle se řídí uloženou verzí: náhled to řekne předem.
+                $step['activity_items'][] = ['activity_kind_id' => $kind, 'class' => 'link', 'saved' => self::savedView($theirs)];
             } elseif ($theirs !== null) {
                 // I zrušené: vlastní doložení zůstává, ale autor má vědět, kdo a proč uložené zrušil.
                 $step['activity_items'][] = ['activity_kind_id' => $kind, 'class' => 'manual', 'saved' => self::savedView($theirs)];

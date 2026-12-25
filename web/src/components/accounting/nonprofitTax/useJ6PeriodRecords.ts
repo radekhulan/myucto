@@ -12,6 +12,8 @@ export interface PeriodRecordSummary {
   items: PeriodRecordItem[]
   /** Kolik řádků třídy server jmenoval. */
   itemTotals: Record<string, number>
+  /** Kolik ručních rozhodnutí má u období platné uložené, kterým je jde nahradit. */
+  replaceable: number
   /** Jeden záznam za druh činnosti; po krocích platí první rozhodující (další krok už vidí činnost aktuální). */
   activities: PeriodRecordActivityItem[]
   changes: number
@@ -30,6 +32,7 @@ function add(out: PeriodRecordSummary, step: PeriodRecordStep) {
   for (const [name, count] of Object.entries(step.counts)) out.counts[name] = (out.counts[name] ?? 0) + count
   out.changes += step.changes
   for (const item of step.items) {
+    if (['manual', 'manual_refused'].includes(item.class) && item.saved?.state === 'active') out.replaceable++
     const total = out.itemTotals[item.class] = (out.itemTotals[item.class] ?? 0) + 1
     if (total <= PERIOD_RECORD_ITEM_LIMIT) out.items.push(item)
   }
@@ -61,7 +64,7 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
     return { ...at, ended: () => current !== generation || at.supplier !== context.supplierId() || at.period !== context.periodId() || at.draft !== context.draftId() }
   }
   function summary(mode: PeriodRecordMode, scope: PeriodRecordScope, replace: boolean): PeriodRecordSummary {
-    return { mode, scope, replace, counts: {}, items: [], itemTotals: {}, activities: [], changes: 0 }
+    return { mode, scope, replace, counts: {}, items: [], itemTotals: {}, replaceable: 0, activities: [], changes: 0 }
   }
   const processed = (step: PeriodRecordStep) => Object.values(step.counts).reduce((sum, count) => sum + count, 0)
 

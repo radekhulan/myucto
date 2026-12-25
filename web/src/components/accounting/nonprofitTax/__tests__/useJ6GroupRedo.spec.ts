@@ -28,6 +28,13 @@ describe('useJ6GroupRedo', () => {
     expect(mocks.sourceGroupRows.mock.calls.map(call => call.slice(3))).toEqual([['g', false, null], ['g', false, 'x']])
   })
 
+  it('decided exceptions stay in the draft and do not count as lost', async () => {
+    mocks.sourceGroupRows.mockResolvedValue({ revision: 4, after: null, rows: [{ source_id: 'line:1', decision_hash: 'a', exception: null }, { source_id: 'line:2', decision_hash: 'b', exception: 'issue' }] })
+    mocks.plan.mockResolvedValueOnce({ counts: { new: 2 }, items: [], next: null, head: 9 }).mockResolvedValueOnce({ counts: { new: 1 }, items: [], next: null, head: 9 })
+    expect(await host().prepare('g', 4)).toEqual({ group: 'g', revision: 4, ids: ['line:1'], unsaved: 1 })
+    expect(mocks.plan.mock.calls.map(call => call[4])).toEqual([{ group: 'g', revision: 4, replace: false }, { source_ids: ['line:2'], revision: 4, replace: false }])
+  })
+
   it('a manual draft without a documented identity has nothing saved, other errors stop', async () => {
     mocks.sourceGroupRows.mockResolvedValue({ revision: 4, after: null, rows: [{ source_id: 'line:1', decision_hash: 'a', exception: null }] })
     const refused = (code: string) => ({ response: { data: { error: { code, message: 'Syntetická chyba' } } } })

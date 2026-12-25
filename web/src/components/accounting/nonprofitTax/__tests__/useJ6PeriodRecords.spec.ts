@@ -18,7 +18,7 @@ function host(period: { id: number } = { id: 7 }) {
 }
 const step = (over: Record<string, unknown> = {}) => ({ counts: {}, items: [], activities: [], changes: 0, next: null, revision: 4, head: 9, posture: 'rules:non_vpp', check: null, invalidated: null, ...over })
 const activity = (kind: string, name: string) => ({ activity_kind_id: kind, class: name, saved: null })
-const planOf = (over: Partial<PeriodRecordPlan>): PeriodRecordPlan => ({ mode: 'save', scope: {}, replace: false, counts: {}, items: [], itemTotals: {}, activities: [], changes: 0, revision: 4, head: 9, check: 'c', invalidated: [], ...over })
+const planOf = (over: Partial<PeriodRecordPlan>): PeriodRecordPlan => ({ mode: 'save', scope: {}, replace: false, counts: {}, items: [], itemTotals: {}, replaceable: 0, activities: [], changes: 0, revision: 4, head: 9, check: 'c', invalidated: [], ...over })
 
 beforeEach(() => { vi.resetAllMocks() })
 
@@ -138,7 +138,8 @@ describe('plan rules', () => {
     expect([writtenCount('save', { new_with_activity: 2 }, false), writtenCount('save', { new_with_activity: 2 }, true)]).toEqual([0, 2])
   })
   it('offers replacing manual decisions and removes adopted ones that no longer hold', () => {
-    const manual = planOf({ mode: 'apply', counts: { manual: 1 } })
+    const manual = planOf({ mode: 'apply', counts: { manual: 1 }, replaceable: 1 })
+    expect(offersReplace(planOf({ mode: 'apply', counts: { manual: 1 } }))).toBe(false)
     expect([offersReplace(manual), writesSomething(manual, false)]).toEqual([true, false])
     expect(writesSomething(planOf({ mode: 'apply', changes: 1, activities: [activity('5', 'removed')] }), false)).toBe(true)
     // Řádek k potvrzení, který v konceptu převzaté rozhodnutí nemá, nic nezapíše.

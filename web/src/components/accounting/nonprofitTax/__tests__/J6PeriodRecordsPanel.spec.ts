@@ -63,7 +63,7 @@ describe('J6PeriodRecordsPanel', () => {
   })
 
   it('replacing manual decisions computes the plan again', async () => {
-    mocks.plan.mockResolvedValueOnce(step({ counts: { manual: 1 } })).mockResolvedValueOnce(step({ counts: { replace: 1 } }))
+    mocks.plan.mockResolvedValueOnce(step({ counts: { manual: 1 }, items: [{ source_id: 'line:1', class: 'manual', row, title: 'business', saved: decision(1), error: null }] })).mockResolvedValueOnce(step({ counts: { replace: 1 } }))
     const wrapper = panel()
     await wrapper.find(at('period-records-apply')).trigger('click')
     await flushPromises()
@@ -309,6 +309,9 @@ describe('J6PeriodRecordsPanel', () => {
     expect(changed!.find(at('period-records-saved-for')).text()).toContain('100,00')
     expect(own!.text()).toContain('Uložené rozhodnutí někdo zrušil, vaše ruční zůstává.')
     expect(own!.find('button').exists()).toBe(false)
+    // Zrušeným nahradit nejde: volba se nenabízí a text odkáže na vypsané řádky.
+    expect(wrapper.find(at('period-records-replace')).exists()).toBe(false)
+    expect(wrapper.find(at('period-records-nothing')).text()).toBe('Automaticky není co doplnit. Co zbývá vyřešit nebo ověřit, je vypsané výše.')
     expect(wrapper.find(at('period-records-activity')).text()).toContain('uložené doložení někdo zrušil, vaše zůstává.')
   })
 

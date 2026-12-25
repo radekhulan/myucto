@@ -2,7 +2,7 @@ import { onBeforeUnmount, ref } from 'vue'
 import { apiErrorCode } from '@/api/errors'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6DraftEnvelope } from '@/api/nonprofitTaxJ6Types'
-import { nonprofitTaxPeriodRecordsApi, type PeriodRecordStep } from '@/api/nonprofitTaxPeriodRecords'
+import { nonprofitTaxPeriodRecordsApi, type PeriodRecordScope, type PeriodRecordStep } from '@/api/nonprofitTaxPeriodRecords'
 
 const MAX_BATCH = 500
 
@@ -30,27 +30,39 @@ export function useJ6GroupRedo(context: { supplierId: () => number; periodId: ()
   async function prepare(group: string, revision: number): Promise<J6GroupRedoPlan | null> {
     const at = scope()
     const ids: string[] = []
+    const exceptions: string[] = []
     let after: string | null = null
     do {
       const page = await nonprofitTaxJ6Api.sourceGroupRows(at.supplier, at.period, at.draft, group, false, after)
       if (at.left()) return null
       if (page.revision !== revision) throw new Error('nonprofitTaxJ6.groupRevisionChanged')
-      for (const row of page.rows) if (row.decision_hash !== null && row.exception === null) ids.push(row.source_id)
+      for (const row of page.rows) if (row.decision_hash !== null) (row.exception === null ? ids : exceptions).push(row.source_id)
       after = page.after !== after ? page.after : null
     } while (after)
+    if (!ids.length) return { group, revision, ids, unsaved: 0 }
+    try {
+      let unsaved = await countUnsaved(at, revision, { group })
+      // Řádky výjimek skupina obsahuje, ale nemažou se.
+      for (let index = 0; index < exceptions.length && unsaved !== null; index += MAX_BATCH) {
+        const kept = await countUnsaved(at, revision, { source_ids: exceptions.slice(index, index + MAX_BATCH) })
+        unsaved = kept === null ? null : unsaved - kept
+      }
+      return unsaved === null ? null : { group, revision, ids, unsaved }
+    } catch (value) {
+      // Ruční koncept bez doloženého postavení k období ukládat nemůže: uložené tam není nic, mazat ale jde.
+      if (!at.left() && apiErrorCode(value) === 'nonprofit_tax_period_records_posture') return { group, revision, ids, unsaved: ids.length }
+      throw value
+    }
+  }
+
+  /** Kolik rozhodnutí rozsahu není u období uložených ve stejné podobě; null = plocha mezitím přešla jinam. */
+  async function countUnsaved(at: ReturnType<typeof scope>, revision: number, rows: PeriodRecordScope): Promise<number | null> {
     let unsaved = 0
     let step: number | null = null
     let head = 0
     do {
-      let plan: PeriodRecordStep
-      try {
-        plan = await nonprofitTaxPeriodRecordsApi.plan(at.supplier, at.period, at.draft, 'save',
-          { group, revision, replace: false, ...(step === null ? {} : { after: step, expected_head: head }) })
-      } catch (value) {
-        // Ruční koncept bez doloženého postavení k období ukládat nemůže: uložené tam není nic, mazat ale jde.
-        if (!at.left() && apiErrorCode(value) === 'nonprofit_tax_period_records_posture') return { group, revision, ids, unsaved: ids.length }
-        throw value
-      }
+      const plan: PeriodRecordStep = await nonprofitTaxPeriodRecordsApi.plan(at.supplier, at.period, at.draft, 'save',
+        { ...rows, revision, replace: false, ...(step === null ? {} : { after: step, expected_head: head }) })
       if (at.left()) return null
       for (const [name, count] of Object.entries(plan.counts)) if (name !== 'same' && name !== 'undecided') unsaved += count
       // Uložené shodně, jen je dnes pravidla odmítají.
@@ -58,7 +70,7 @@ export function useJ6GroupRedo(context: { supplierId: () => number; periodId: ()
       head = plan.head
       step = plan.next
     } while (step !== null)
-    return { group, revision, ids, unsaved }
+    return unsaved
   }
 
   async function run(plan: J6GroupRedoPlan): Promise<J6GroupRedoRun> {

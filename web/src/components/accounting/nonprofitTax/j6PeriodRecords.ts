@@ -17,7 +17,7 @@ const sum = (counts: Record<string, number>, names: readonly string[]) => names.
 /** Liší se něco, co přepíše (uložení) nebo nahradí (použití) až výslovná volba uživatele? */
 export function offersReplace(plan: PeriodRecordPlan): boolean {
   return plan.mode === 'save' ? sum(plan.counts, ['overwrite']) > 0 || plan.activities.some(item => item.class === 'overwrite')
-    : plan.replace || sum(plan.counts, ['manual', 'manual_refused']) > 0
+    : plan.replace || plan.replaceable > 0
 }
 /** Zapíše spuštění s touto volbou něco? */
 export function writesSomething(plan: PeriodRecordPlan, replace: boolean): boolean {

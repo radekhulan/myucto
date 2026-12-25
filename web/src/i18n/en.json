@@ -48621,7 +48621,7 @@
       "resultTitle": "Added to the draft",
       "stoppedTitle": "Applying did not finish",
       "run": "Apply",
-      "replace": "Replace manual decisions with the saved ones where the row has not changed since saving. Your activity evidence is kept.",
+      "replace": "Replace manual decisions with the saved ones where the row has not changed since saving. Your activity evidence that differs from the saved one is kept.",
       "nothingListed": "Nothing can be added automatically. What remains to be resolved or checked is listed above.",
       "nothing": "The draft already contains the saved decisions, or none usable are saved for the period.",
       "done": "Done, no saved decision was added to the draft. | {count} saved decision added to the draft. | {count} saved decisions added to the draft.",
@@ -48631,7 +48631,7 @@
         "write": "Add: {count} row | Add: {count} rows",
         "update": "Update to a newer version: {count} row | Update to a newer version: {count} rows",
         "replace": "Replace manual decision: {count} row | Replace manual decision: {count} rows",
-        "link": "Manual decision identical to the saved one: {count} row | Manual decision identical to the saved one: {count} rows",
+        "link": "Manual decision identical to the saved one, follows the saved version from now on: {count} row | Manual decision identical to the saved one, follows the saved version from now on: {count} rows",
         "removed": "Remove cancelled: {count} row | Remove cancelled: {count} rows",
         "cancelled": "Saved decision was cancelled: {count} row | Saved decision was cancelled: {count} rows",
         "confirm": "Changed, needs confirmation: {count} row | Changed, needs confirmation: {count} rows",
@@ -48655,6 +48655,7 @@
         "manual": "Your manual decision differs from the saved one and is kept."
       },
       "activities": {
+        "link": "your evidence is identical to the saved one and follows the saved version from now on.",
         "write": "evidence will be added.",
         "update": "evidence will be updated.",
         "cancelled": "someone cancelled the saved evidence and the draft has none, complete it on the Activities tab of the draft.",
