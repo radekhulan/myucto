@@ -83,7 +83,7 @@ async function loadExtras(returned = false) {
     if (ticket !== extrasTicket) return
     acceptance.value = null
     // Po návratu zůstává poslední načtený profil, příští návrat ho porovná znovu.
-    if (profileRead || returned) return
+    if (profileRead || (returned && legal.value)) return
     legal.value = null
     legalFailed.value = true
   }
@@ -96,8 +96,8 @@ useReturnRefresh(async () => {
   const before = legal.value, place = supplierId.value + ':' + periodId.value
   await loadExtras(true)
   if (!canManage.value || !legal.value || place !== supplierId.value + ':' + periodId.value) return
-  // Bez dřívějšího čtení rozhodne stav z přehledu.
-  if (before ? before.latest?.id === legal.value.latest?.id : progress.value?.profile === 'confirmed' || !legal.value.latest) return
+  // Bez dřívějšího čtení není revizi s čím porovnat, jistá je jen změna z nepotvrzeného profilu.
+  if (before ? before.latest?.id === legal.value.latest?.id : progress.value?.profile !== 'missing' || !legal.value.latest) return
   profileOutdated.value = true
   if (progress.value?.draft === 'none') reloadKey.value += 1
 })

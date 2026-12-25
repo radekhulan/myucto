@@ -49795,7 +49795,7 @@
     "reverse": "Připravit storno"
   },
   "nonprofitDppo": {
-    "outdated": "Podklady se mezitím změnily na jiné stránce, rozepsané údaje tu zatím zůstávají. Platný stav ukáže až Obnovit podklady, které je zahodí.",
+    "outdated": "Podklady se mezitím změnily na jiné stránce, rozepsané údaje tu zatím zůstávají. Uložte je, nebo je zrušte a stránka se načte znovu; Obnovit podklady je zahodí hned.",
     "missingYear": "Účetní období roku {year} jsme nenašli, proto se zobrazuje jiné. Zkontrolujte vybrané období.",
     "checkReadiness": "Ověřit připravenost výpočtu",
     "readinessPending": "Podklady DPPO se sestaví až po stisknutí tlačítka Ověřit připravenost výpočtu.",

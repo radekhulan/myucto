@@ -525,6 +525,10 @@ describe('stav pro stránku nad plochou', () => {
       j6.history.mockRejectedValue(new Error('offline'))
       await open(); await back()
       expect(status()).toMatchObject({ assessment: null, outdated: false, loading: false })
+      // Další návrat ho doplní, i když se mezitím potvrdilo jinde.
+      j6.history.mockResolvedValue(head('confirmed'))
+      await back()
+      expect(status()).toMatchObject({ assessment: { status: 'confirmed' }, outdated: false })
     })
     it('vlastní akceptaci odeslanou před návratem nepovažuje za cizí změnu', async () => {
       await open(); await check(ready())
@@ -646,6 +650,47 @@ describe('souběhy a ztracené odpovědi', () => {
   const reviewSaving = async () => { api.savings.mockResolvedValue(savings(saving(2024, { eligible_costs: [cost] }))); api.previewUse.mockResolvedValue(plan) }
   const reviewProfile = async () => { await click('nonprofitDppo.editProfile'); await w.get('[data-field=profile-reason]').setValue('Synthetic change'); await click('nonprofitDppo.reviewProfile') }
 
+  const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await flushPromises() }
+  it('potvrzení úspory se zeptá, než po změně profilu jinde nahradí rozepsaný profil', async () => {
+    await reviewSaving(); await open()
+    await click('nonprofitDppo.editProfile'); await w.get('[data-field=profile-reason]').setValue('Rozepsaný důvod')
+    await fillSaving(); await click('nonprofitDppo.previewUse')
+    api.profile.mockResolvedValue(overview(period(2025), { ...profile, id: 9 }))
+    await back()
+    expect(status().outdated).toBe(true)
+    api.confirmUse.mockResolvedValue({ id: 1 }); discard.mockResolvedValue(false)
+    await w.get('[data-field=acknowledged]').setValue(true); await click('nonprofitDppo.confirm')
+    expect(discard).toHaveBeenCalledTimes(1)
+    expect(api.confirmUse).not.toHaveBeenCalled()
+    expect((w.get('[data-field=profile-reason]').element as HTMLTextAreaElement).value).toBe('Rozepsaný důvod')
+  })
+  it('vlastní uložení snížení během porovnání není cizí změna', async () => {
+    api.acceptance.mockResolvedValue(acceptance({ accepted: true }))
+    await open(); await check(ready({ filing_ready: true, preparation_findings: [], operations: operations(YES) }))
+    expect(status().filingReady).toBe(true)
+    await w.get('[data-field=reduction]').setValue('5000'); await w.get('[data-field=reduction-evidence]').setValue('Synthetic')
+    const slow = later(), saved = nativeState({ return: { type: 'po', year: 2025, inputs: {}, status: 'draft', row_version: 5 } })
+    api.native.mockReturnValueOnce(slow.promise).mockResolvedValue(saved)
+    await back()
+    api.saveReduction.mockResolvedValue(saved)
+    api.periods.mockClear()
+    await click('nonprofitDppo.saveReduction')
+    slow.resolve(saved); await flushPromises()
+    expect(api.saveReduction).toHaveBeenCalledTimes(1)
+    expect(status()).toMatchObject({ outdated: false, readiness: { checked: true } })
+    expect(api.periods).not.toHaveBeenCalled()
+  })
+  it('pozdní posouzení jiného období se zahodí a nové načtení ho zapomene', async () => {
+    const slow = later(); j6.history.mockReturnValueOnce(slow.promise).mockResolvedValue(head(null))
+    await open()
+    expect(status().assessment).toBeNull()
+    await w.get('[data-field=period]').setValue('2026'); await flushPromises()
+    slow.resolve(head('confirmed')); await flushPromises()
+    expect(status()).toMatchObject({ period: { id: 2026 }, assessment: { status: null } })
+    j6.history.mockReturnValue(new Promise(() => undefined))
+    await click('nonprofitDppo.refresh')
+    expect(status()).toMatchObject({ loading: false, assessment: null })
+  })
   it('rekapitulace profilu přežije pozdní příchod úspor', async () => {
     const late = later(); api.savings.mockReturnValue(late.promise)
     await open(); await reviewProfile(); await w.get('[data-field=acknowledged]').setValue(true)

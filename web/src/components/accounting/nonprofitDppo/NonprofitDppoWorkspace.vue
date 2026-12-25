@@ -336,6 +336,8 @@ async function compareWithServer() {
    changed = now.status !== shown.native.return.status || now.row_version !== shown.native.return.row_version
   }
   if (changed) outdated.value = true
+  // Napoprvé nepřečtená hlava posouzení: není s čím porovnat, jen se doplní.
+  else if (!shown.assessment) void loadAssessment()
  } catch { /* zůstává poslední načtený stav */ }
 }
 /** Hlava historie daňového posouzení období; null = neznámá (čte se nebo selhala). Čte se s profilem a se začátkem ověření. */
@@ -376,6 +378,8 @@ async function reviewSaving(reverse = false) {
 async function confirm() {
  const request = pending.value; if (!request || busy.value || reductionState.value.locked || !props.canManage || (!uncertain.value && !acknowledged.value) || request.supplier !== props.supplier || (request.kind === 'profile' ? !profileWritable.value : !savingsWritable.value)) return
  if (!uncertain.value && (!await mayDropReduction() || pending.value !== request || busy.value)) return
+ // Po změně profilu jinde ho načtení po zápisu nahradí i s rozepsaným formulářem.
+ if (!uncertain.value && request.kind !== 'profile' && outdated.value && profileDirty.value && (!await confirmDiscardChanges() || pending.value !== request || busy.value)) return
  const supplier = props.supplier, ticket = ++generation; busy.value = true; sending.value = true; error.value = ''; notice.value = ''
  try {
   if (request.kind === 'profile') await api.confirmProfile(request.supplier, request.period, request.body); else if (request.kind === 'use') await api.confirmUse(request.supplier, request.source, request.body); else await api.confirmReverse(request.supplier, request.source, request.event, request.body)

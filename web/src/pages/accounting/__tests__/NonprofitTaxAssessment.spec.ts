@@ -628,6 +628,13 @@ describe('Nonprofit tax assessment progress box', () => {
     await back()
     expect(step(manager, 'profile').attributes('data-status')).toBe('unknown')
     manager.unmount()
+    // Napoprvé nepřečtená revize není změna: důvod odmítnutí profilu zůstane vidět.
+    mocks.readerProfile.mockRejectedValueOnce(new Error('offline'))
+    const unread = render()
+    await flushPromises()
+    await back()
+    expect(step(unread, 'profile').attributes('data-status')).toBe('todo')
+    unread.unmount()
     mocks.can.mockImplementation((_permission: string, level?: string) => level !== 'write')
     mocks.readerProfile.mockResolvedValue(profile(null))
     const reader = render()
@@ -641,6 +648,13 @@ describe('Nonprofit tax assessment progress box', () => {
     await back()
     expect(step(reader, 'profile').attributes('data-status')).toBe('done')
     reader.unmount()
+    // Výpadek při návratu, který předběhl první čtení, se ohlásí.
+    mocks.readerProfile.mockReturnValueOnce(new Promise(() => undefined)).mockRejectedValue(new Error('offline'))
+    const early = render()
+    await flushPromises()
+    await back()
+    expect(early.find('[data-test="progress-unavailable"]').exists()).toBe(true)
+    early.unmount()
   })
 
   it('asks for the acceptance of the form of this period, not of another year', async () => {

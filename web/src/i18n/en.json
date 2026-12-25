@@ -50887,7 +50887,7 @@
     }
   },
   "nonprofitDppo": {
-    "outdated": "The source data has changed on another page in the meantime; your unsaved entries are kept for now. Refresh evidence shows the current state and discards them.",
+    "outdated": "The source data has changed on another page in the meantime; your unsaved entries are kept for now. Save or cancel them and the page loads again; Refresh evidence discards them right away.",
     "missingYear": "We could not find an accounting period for {year}, so a different one is shown. Check the selected period.",
     "checkReadiness": "Check calculation readiness",
     "readinessPending": "The DPPO data is assembled only after you press Check calculation readiness.",
