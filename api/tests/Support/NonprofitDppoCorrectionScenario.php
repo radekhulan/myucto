@@ -12,6 +12,9 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Reports\StatementNotesService;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CorrectedCalculation;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6Correction;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoAssessmentSource;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
 use MyInvoice\Service\Tenant\TenantDomainContext;
@@ -32,6 +35,8 @@ trait NonprofitDppoCorrectionScenario
     private int $vendor;
     private int $currency;
     private int $grant = 0;
+    /** `grant` byla přijatá v dřívějším roce. */
+    private bool $priorGrant = false;
     /** @var list<int> další dotace vedle `grant` */
     private array $otherGrants = [];
     /** Zdrojem je dar uplatněný jako osvobozený místo dotace. */
@@ -118,6 +123,8 @@ trait NonprofitDppoCorrectionScenario
     {
         [$status, $body] = $this->assess($funding, $pools, $deductible);
         self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        $stored = $this->property('container')->get(NonprofitDppoAssessmentSource::class)->historicalView($this->supplier, $this->assessmentId())['result'];
+        self::assertSame(J6CorrectedCalculation::total($stored, []), $this->recalculated([], []), 'Přepočet beze změn musí vyjít stejně jako potvrzené posouzení.');
         NonprofitDppoAcceptanceFixture::accept($this->property('db'), $this->supplier, $this->actor);
         $notes = $this->property('container')->get(StatementNotesService::class);
         foreach ($notes->build($this->supplier, $this->period)['sections'] as $section) {
@@ -159,6 +166,11 @@ trait NonprofitDppoCorrectionScenario
             $steps[] = ['funding-pools', [['pool_kind' => 'expense', 'anchor' => $id($pool[0]), 'payload' => ['evidence' => 'Synthetic pool']]]];
             $steps[] = ['funding-pools/expense/line%3A' . $pool[0] . '/members', array_map($id, $pool)];
         }
+        // Zdroj z dřívějšího roku mezi letošními řádky není, posouzení ho zná až z fondu příjmů.
+        if ($this->priorGrant && $funding !== []) {
+            $steps[] = ['funding-pools', [['pool_kind' => 'revenue', 'anchor' => $id($this->grant), 'payload' => ['evidence' => 'Synthetic prior grant']]]];
+            $steps[] = ['funding-pools/revenue/line%3A' . $this->grant . '/members', [$id($this->grant)]];
+        }
         if ($funding !== []) $steps[] = ['funding-links', array_map(static fn (array $link): array => ['source_id' => $id($link[0]), 'cost_id' => $id($link[1]),
             'payload' => ['amount_cents' => $link[2], 'evidence' => 'Synthetic grant use'] + (isset($link[3]) ? ['deductible_funded_cents' => $link[3]] : [])], $funding)];
         foreach ($steps as [$collection, $upserts]) {
@@ -169,12 +181,29 @@ trait NonprofitDppoCorrectionScenario
         $preview = $this->http('POST', $path . '/preview', ['expected_revision' => $revision]);
         if ($preview[0] !== 200) return $preview;
 
+        return $this->http('POST', $path . '/confirm', ['expected_revision' => $revision, 'expected_assessment_id' => $this->assessmentId() ?: null,
+            'expected_preview_hash' => $preview[1]['preview_hash'], 'reason' => 'Synthetic review', 'idempotency_key' => 'confirm-' . bin2hex(random_bytes(8))]);
+    }
+
+    /** Potvrzené posouzení období, 0 = žádné. */
+    private function assessmentId(): int
+    {
         $head = $this->pdo->prepare("SELECT MAX(id) FROM nonprofit_tax_assessments WHERE supplier_id=? AND period_id=? AND status='confirmed'");
         $head->execute([$this->supplier, $this->period]);
-        $previous = $head->fetchColumn();
 
-        return $this->http('POST', $path . '/confirm', ['expected_revision' => $revision, 'expected_assessment_id' => $previous === null ? null : (int) $previous,
-            'reason' => 'Synthetic review', 'idempotency_key' => 'confirm-' . bin2hex(random_bytes(8))]);
+        return (int) $head->fetchColumn();
+    }
+
+    /**
+     * Posouzený výsledek po změně zadání, jak ho počítá kontrola; null = takové zadání posouzení nepřijme.
+     *
+     * @param array<string,array<string,mixed>> $decisions
+     * @param array<string,true> $moved
+     */
+    private function recalculated(array $decisions, array $moved): ?int
+    {
+        return $this->property('container')->get(J6CorrectedCalculation::class)
+            ->result($this->supplier, $this->assessmentId(), new J6Correction($decisions, [], $moved), [])['cents'] ?? null;
     }
 
     private function previousPeriod(): int

@@ -166,6 +166,35 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertSame([[], [], true], [$this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
     }
 
+    /** Dotace přijatá loni a čerpaná letos: chybná oprava dokončení zastaví, vyčerpaný fond jen upozorní a dokončení projde. */
+    public function testGrantOfPriorYearWithCostCorrection(): void
+    {
+        $current = $this->period;
+        $this->period = $this->previousPeriod();
+        $invoice = $this->purchase();
+        $first = $this->post('518', '100.00', '2025-06-01', $invoice);
+        $this->grant = $this->post('602', '150.00', '2025-06-01');
+        $this->priorGrant = true;
+        [$status, $body] = $this->assess([], [], [$first => 10000]);
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        $this->period = $current;
+        $this->post('602', '1000.00');
+        $cost = $this->post('518', '100.00');
+        $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
+
+        $this->post('602', '50.00');
+        $this->confirm([[$this->grant, $cost, 10000]], [[$this->post('518', '50.00'), $credit]], [$credit => 0]);
+        self::assertSame([1000, [$credit => NonprofitDppoCorrectionCheck::LOWERED], false], [$this->taxBase(), $this->reasons(), $this->check()['can_finalize']]);
+        $this->assertFinalizationStopped();
+
+        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        self::assertSame([1000, [], [$credit], true], [$this->taxBase(), $this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
+        // Neuznaná oprava ve vlastním fondu: zbytek loňské dotace i čerpání zůstanou, výsledek klesne právě o opravu.
+        $line = 'line:' . $credit;
+        self::assertSame($this->recalculated([], []) - 3000, $this->recalculated([$line => ['deductible_cents' => 0]], [$line => true]));
+        self::assertSame('final', $this->finalize($this->draft())['return']['status']);
+    }
+
     /** Spolufinancování: fond vyplnila celá první dotace, druhá zůstala nenavázaná, protože se na náklad nevešla. */
     public function testPoolFilledByOneGrantWhileAnotherRemains(): void
     {
