@@ -310,7 +310,7 @@ final readonly class NonprofitDppoCorrectionCheck
         // Storno letošní opravy přebírá její správné zacházení, ne to zadané: posuzuje se až po ní.
         $chained = array_filter($originals, static fn (array $original): bool => array_intersect_key(array_flip(array_column($original['lines'], 'line_id')), $originals) !== []);
         $out = self::targets($rows, $candidates, array_diff_key($originals, $chained), $known);
-        foreach ($out as $line => $target) if ($target['certain'] && isset($known['line:' . $line])) $known['line:' . $line][0] = $target['cents'];
+        foreach ($out as $line => $target) if ($target['certain'] && isset($known['line:' . $line])) $known['line:' . $line] = [$target['cents'], $known['line:' . $line][1], $target['title'] ?? $known['line:' . $line][2]];
 
         return $out + self::targets($rows, $candidates, $chained, $known);
     }
@@ -344,8 +344,9 @@ final readonly class NonprofitDppoCorrectionCheck
             $out[$line] = ['cents' => $ratio, 'certain' => $certain && ($deductible === 0 || $deductible === $amount), 'title' => $title];
             if (!$certain || $original['basis'] !== CostCorrections::CREDIT_NOTE || $deductible === $amount) continue;
             $key = implode(',', array_column($original['lines'], 'line_id'));
-            $notes[$key] ??= ['deductible' => $deductible, 'nondeductible' => $amount - $deductible, 'corrected' => 0, 'comparable' => $original['total_cents'] === $amount, 'lines' => []];
+            $notes[$key] ??= ['deductible' => $deductible, 'nondeductible' => $amount - $deductible, 'corrected' => 0, 'standing' => true, 'comparable' => $original['total_cents'] === $amount, 'lines' => []];
             $notes[$key]['corrected'] = max($notes[$key]['corrected'], $original['corrected_cents']);
+            $notes[$key]['standing'] = $notes[$key]['standing'] && $original['standing'];
             $notes[$key]['lines'][] = $line;
         }
         foreach ($notes as $note) {
@@ -356,9 +357,10 @@ final readonly class NonprofitDppoCorrectionCheck
                 $sum -= $rows[$candidates[$line]]['amount_cents'];
                 $entered -= $rows[$candidates[$line]]['decision']['deductible_cents'];
             }
-            // Z dokladu uznaného jen zčásti už něco opravil dřívější rok: co z něj zbylo neuznané, vazby neříkají.
-            if ($note['deductible'] !== 0 && $note['corrected'] !== $sum) continue;
-            $least = min($sum, max(0, $note['corrected'] - $note['nondeductible']));
+            // Zrušený dobropis dokladu uznaného jen zčásti nic neopravuje, meze pro něj neplatí.
+            if ($note['deductible'] !== 0 && !$note['standing']) continue;
+            // Co z neuznané části zčásti uznaného dokladu vyčerpal dřívější rok, vazby neříkají; víc než celá zbýt nemohla.
+            $least = min($sum, max(0, ($note['deductible'] !== 0 ? $sum : $note['corrected']) - $note['nondeductible']));
             $most = max($least, min($sum, $note['deductible']));
             $move = $entered < $least ? $least - $entered : min(0, $most - $entered);
             if ($note['deductible'] !== 0 && $move === 0) continue;

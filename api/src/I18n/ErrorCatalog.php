@@ -350,6 +350,7 @@ final class ErrorCatalog
         'Nejprve úplně stornujte předchozí předpis.' => 'Fully reverse the previous charge first.',
         'Nový předpis vyžaduje účinný potvrzený profil SVJ.' => 'A new charge requires an effective confirmed owners association profile.',
         'Období musí odpovídat potvrzené četnosti. Automatická poměrná část se nepočítá.' => 'The period must match the confirmed frequency. No prorated amount is calculated automatically.',
+        'Přiznání nejde finalizovat.' => 'The tax return cannot be finalized.',
         'Odstranění složky opravte úplným stornem a novým předpisem.' => 'Remove a component through a full reversal followed by a new charge.',
         'Oprava musí navazovat na poslední revizi.' => 'The correction must follow the latest revision.',
         'Osoba nepatří do této firmy.' => 'The party does not belong to this company.',

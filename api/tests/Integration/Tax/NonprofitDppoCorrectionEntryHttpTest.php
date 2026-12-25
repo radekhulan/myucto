@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Tax;
 
 use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\JointAllocationKeyRepository;
 use MyInvoice\Repository\JointAllocationReadRepository;
@@ -340,6 +341,36 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $this->assertFinalizationStopped();
         $this->confirm([], [], [$credit => -9000]);
         self::assertSame([[], true], [array_diff($this->reasons(), [NonprofitDppoCorrectionCheck::PARTIAL]), $this->check()['can_finalize']]);
+    }
+
+    /** Část téhož dokladu opravil už loňský dobropis: neuznané může být nejvýš tolik, kolik měl neuznaného celý doklad. */
+    public function testSecondCreditNoteOfPartlyDeductibleInvoice(): void
+    {
+        $period = $this->period;
+        $this->period = $this->previousPeriod();
+        $invoice = $this->purchase();
+        $costs = $this->postLines([['518', '100.00'], ['518', '10.00']], '2025-06-01', $invoice);
+        $first = $this->post('518', '-10.00', '2025-06-02', $this->purchase($invoice));
+        [$status, $body] = $this->assess([], [], [$costs[0] => 10000, $costs[1] => 0, $first => 0]);
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        $this->period = $period;
+        $this->post('602', '1000.00');
+        $credit = $this->post('518', '-90.00', source: $this->purchase($invoice));
+        $this->confirm([], [], [$credit => 0]);
+        self::assertSame([$credit => NonprofitDppoCorrectionCheck::LOWERED], $this->reasons());
+        $this->confirm([], [], [$credit => -8000]);
+        self::assertSame([[$credit => NonprofitDppoCorrectionCheck::PARTIAL], true], [$this->reasons(), $this->check()['can_finalize']]);
+    }
+
+    /** Dobropis zrušený do konce období nic neopravuje, ze zčásti uznaného dokladu proto nic neprokazuje. */
+    public function testCancelledCreditNoteOfPartlyDeductibleInvoiceProvesNothing(): void
+    {
+        $row = static fn (int $cents, int $deductible): array => ['kind' => 'expense', 'account_code' => '518', 'amount_cents' => $cents, 'decision' => ['deductible_cents' => $deductible, 'title' => 'cost']];
+        $rows = ['line:1' => $row(10000, 10000), 'line:2' => $row(1000, 0), 'line:3' => $row(-9000, 0)];
+        $certain = fn (bool $standing): bool => (new \ReflectionMethod(NonprofitDppoCorrectionCheck::class, 'expected'))->invoke($this->property('container')->get(NonprofitDppoCorrectionCheck::class),
+            $this->supplier, $this->period, $rows, [], [3 => 'line:3'], [3 => ['basis' => CostCorrections::CREDIT_NOTE, 'lines' => [['line_id' => 1, 'period_id' => $this->period], ['line_id' => 2, 'period_id' => $this->period]],
+                'total_cents' => 11000, 'corrected_cents' => 1000, 'standing' => $standing]])[3]['certain'];
+        self::assertSame([true, false], [$certain(true), $certain(false)]);
     }
 
     /** Oprava uznaného nákladu zadaná titulem „vyloučený náklad“: dopad jde spočítat a hláška je přesná. */
@@ -821,11 +852,14 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     {
         $row = static fn (int $cents, int $deductible): array => ['kind' => 'expense', 'account_code' => '518', 'amount_cents' => $cents, 'decision' => ['deductible_cents' => $deductible, 'title' => 'cost']];
         $rows = ['line:1' => $row(10000, $original), 'line:2' => $row(-10000, -$entered), 'line:3' => $row(10000, $entered)];
-        $from = fn (int $line, string $basis): array => ['basis' => $basis, 'lines' => [['line_id' => $line, 'period_id' => $this->period]], 'total_cents' => 10000, 'corrected_cents' => $basis === CostCorrections::REVERSAL ? 10000 : 0];
+        if ($entered === 0) $rows['line:2']['decision']['title'] = $rows['line:3']['decision']['title'] = 'excluded_cost';
+        $from = fn (int $line, string $basis): array => ['basis' => $basis, 'lines' => [['line_id' => $line, 'period_id' => $this->period]], 'total_cents' => 10000, 'corrected_cents' => $basis === CostCorrections::REVERSAL ? 10000 : 0, 'standing' => true];
         $expected = (new \ReflectionMethod(NonprofitDppoCorrectionCheck::class, 'expected'))->invoke($this->property('container')->get(NonprofitDppoCorrectionCheck::class),
             $this->supplier, $this->period, $rows, [], [3 => 'line:3', 2 => 'line:2'], [3 => $from(2, CostCorrections::REVERSAL), 2 => $from(1, CostCorrections::CREDIT_NOTE)]);
         self::assertSame([-$original, $original], [$expected[2]['cents'], $expected[3]['cents']]);
         self::assertSame([true, true], [$expected[2]['certain'], $expected[3]['certain']]);
+        // Titul původního nákladu převezme i storno, s „vyloučeným nákladem“ by přepočet uznatelnou část odmítl.
+        if ($original !== 0) self::assertSame(['cost', 'cost'], [$expected[2]['title'], $expected[3]['title']]);
     }
 
     /** @return array<string, array{int, int}> uznatelná část původního nákladu a zadaná u opravy a jejího storna */
@@ -901,6 +935,14 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $messages = array_filter(array_merge(...array_map(static fn (mixed $value): array => array_values((array) $value), array_values($texts))), static fn (string $text): bool => str_contains($text, ' '));
         self::assertGreaterThanOrEqual(12, count($messages));
         foreach ($messages as $message) self::assertNotSame($message, ErrorCatalog::lookup($message, 'en'));
+        $locale = Locale::current();
+        Locale::set('en');
+        try {
+            $message = (new \ReflectionMethod(TaxReturnService::class, 'blockingMessage'))->invoke(null, [['key' => 'cost_corrections', 'value' => ['issues' => ['Synthetic issue.']]]]);
+        } finally {
+            Locale::set($locale);
+        }
+        self::assertSame('The tax return cannot be finalized. Synthetic issue.', $message);
     }
 
     /** Neosvobozený dar přijatý na fond se zdaní mimo výsledek J6 (ř. 30): rozhoduje základ včetně něj. */

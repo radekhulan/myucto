@@ -2397,7 +2397,11 @@ final class TaxReturnService
                             ? implode(' ', (array) ($value['issues'] ?? []))
                             : 'Předfinalizační kontrola ' . $check['key'] . ' blokuje finalizaci.')));
         }
-        return 'Přiznání nejde finalizovat. ' . implode(' ', $parts);
+        // Jen hlášky oprav nákladů jsou přeložené, ostatní zůstávají i s úvodem česky.
+        $intro = 'Přiznání nejde finalizovat.';
+        if (array_column($checks, 'key') === ['cost_corrections']) $intro = \MyInvoice\I18n\ErrorCatalog::lookup($intro, \MyInvoice\I18n\Locale::current());
+
+        return $intro . ' ' . implode(' ', $parts);
     }
 
     /**
