@@ -420,12 +420,17 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
         $this->period = $period;
         $this->post('602', '1000.00');
-        [$main, $economic] = $this->postLines([['518', '-60.00'], ['518', '-40.00', ['activity' => 'economic']]], source: $this->purchase($invoice));
+        $main = $this->post('518', '-60.00', source: $this->purchase($invoice));
+        [$economic] = $this->postLines([['518', '-40.00', ['activity' => 'economic']]], source: $this->purchase($invoice));
         $this->nonbusiness = [$this->post('602', '100.00'), $this->post('518', '300.00'), $main];
         $this->confirm([], [], [$economic => 0]);
         self::assertSame([1000, [$economic => NonprofitDppoCorrectionCheck::PARTIAL], true], [$this->taxBase(), $this->reasons(), $this->check()['can_finalize']]);
         $this->confirm([], []);
         self::assertSame([1040, []], [$this->taxBase(), $this->reasons()]);
+        // Hospodářský řádek na nedaňovém dokladu: uznaná část opravy v činnosti mimo předmět daně do základu nic nevrací.
+        $this->pdo->prepare('UPDATE purchase_invoices SET tax_deductible=0 WHERE id=(SELECT e.source_id FROM journal_entries e JOIN journal_entry_lines l ON l.entry_id=e.id WHERE l.id=?)')->execute([$economic]);
+        $this->confirm([], [], [$economic => 0]);
+        self::assertSame([1000, [$economic => NonprofitDppoCorrectionCheck::PARTIAL]], [$this->taxBase(), $this->reasons()]);
     }
 
     /**
