@@ -50576,6 +50576,7 @@
         "confirmed": "potvrzeno, revize {revision}",
         "withdrawn": "odvoláno, potvrďte znovu",
         "conversion": "převeďte na nový formát",
+        "rejected": "přiznání nebo uzávěrka posouzení odmítly, ověřte aktuálnost",
         "sourcesSame": "podklady tohoto období beze změny",
         "sourcesChanged": "podklady se nejspíš změnily, ověřte aktuálnost",
         "unverified": "potvrzeno, aktuálnost neověřena",
@@ -50604,6 +50605,7 @@
       },
       "readinessReload": "výpočet se nenačetl, ověřte znovu",
       "readinessFailed": "ověření našlo nedostatky",
+      "priorYears": "nejdřív znovu potvrďte dřívější roky, od nejstaršího: {years}",
       "unsaved": "neuložené změny"
     },
     "who": {
@@ -50624,6 +50626,7 @@
       "count": "Spočítat",
       "preview": "Připravit náhled",
       "confirm": "Potvrdit posouzení",
+      "priorYear": "Otevřít dřívější rok",
       "history": "Otevřít historii",
       "verify": "Ověřit aktuálnost",
       "retry": "Zkusit znovu",

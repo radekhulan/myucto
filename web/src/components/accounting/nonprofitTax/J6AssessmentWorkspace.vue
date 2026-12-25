@@ -41,7 +41,7 @@ import type { NonprofitTaxDraftState, NonprofitTaxGroupsState, NonprofitTaxProfi
 import { useJ6SourceGroups } from './useJ6SourceGroups'
 import type { J6WorkspaceProgress } from './j6WorkspaceProgress'
 
-const props = defineProps<{ supplierId: number; periodId: number; canManage: boolean; reloadKey: number; showFindings?: boolean; showBulk?: boolean }>()
+const props = defineProps<{ supplierId: number; periodId: number; canManage: boolean; reloadKey: number; showFindings?: boolean; showBulk?: boolean; /** Seznam kroků ví, že náhled teď server odmítne. */ previewBlocked?: boolean }>()
 /** Stav pro box „Postup“; null = přehled se načítá nebo selhal. */
 const emit = defineEmits<{ progress: [state: J6WorkspaceProgress | null] }>()
 defineSlots<{ progress?(): unknown }>()
@@ -399,7 +399,7 @@ function report(value: unknown) {
   const joint = jointChange.value
   const message = joint
     ? t('nonprofitTaxJ6.jointChange.' + (joint.remedy === 'rebook' ? 'rebookIntro' : joint.reason === 'missing' ? 'missingIntro' : 'changedIntro'))
-    : code === 'nonprofit_tax_facts_incomplete' || (code === 'nonprofit_tax_review_required' && rowId) || listsPeriods
+    : code === 'nonprofit_tax_facts_incomplete' || code === 'nonprofit_tax_review_required' || listsPeriods
       ? apiErrorMessage(value, translated) + (rowId ? ' ' + t('nonprofitTaxJ6.errorRow', { id: sourceLabel(rowId) }) : '')
       : (translated ?? apiErrorMessage(value))
         + (code === 'nonprofit_tax_funding_native_credit_note' || code === 'nonprofit_funding_cost_overcovered' ? fundingRowsOf(value) : '')
@@ -1105,7 +1105,7 @@ function money(cents: number | null | undefined) {
 const previewDisabled = computed(() => !capabilities.value?.can_preview || sourceStale.value || stale.value || busy.value
   || legalState.value === 'conflict' || legalUnavailable.value)
 /** Před náhledem ještě něco chybí (zjištění, druhy činnosti, rozhodnutí): náhled zůstává dostupný, ale není hlavní krok. */
-const previewWaits = computed(() => (current.value?.finding_count ?? 0) > 0 || !!progress.value?.draft && progress.value.draft !== 'none' && progress.value.draft.issue !== null
+const previewWaits = computed(() => props.previewBlocked || (current.value?.finding_count ?? 0) > 0 || !!progress.value?.draft && progress.value.draft !== 'none' && progress.value.draft.issue !== null
   || (groupsProgress.value?.state === 'complete' && (groupsProgress.value.missingKinds > 0 || groupsProgress.value.decided < groupsProgress.value.rows)))
 const actions = computed<ActionItem[]>(() => [
   { key: 'open', label: t('nonprofitTaxJ6.openDraft'), icon: 'plus', tier: stale.value || !profileValid.value || (current.value?.finding_count ?? 0) > 0 || latest.value?.status === 'confirmed' ? 'secondary' : 'primary', variant: 'primary',
@@ -1186,7 +1186,7 @@ const progress = computed<J6WorkspaceProgress | null>(() => {
     draft: draftProgress.value,
     groups: groupsProgress.value,
     preview: !!preview.value,
-    assessment: failed ? null : { revision: latest.value?.revision_no ?? 0, status: latest.value?.status ?? null, conversionRequired: !!latest.value?.conversion_required,
+    assessment: failed ? null : { id: latest.value?.id ?? null, revision: latest.value?.revision_no ?? 0, status: latest.value?.status ?? null, conversionRequired: !!latest.value?.conversion_required,
       sameSources: latest.value ? latest.value.snapshot_input_hash === source.input_hash : null },
     // Pořadí načtení: po obnově přehledu dřívější ověření neplatí, i když se otisky nezměnily (třeba jiný právní profil).
     signature: [overviewRuns.value, source.input_hash, latest.value?.id, latest.value?.status, draft.value?.id, draft.value?.revision_no].join(':'),

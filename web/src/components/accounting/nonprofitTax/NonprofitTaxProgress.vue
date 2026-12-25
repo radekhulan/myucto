@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onActivated, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RouteLocationRaw } from 'vue-router'
 import { closingApi } from '@/api/closing'
@@ -8,7 +8,7 @@ import CollapsibleSection from '@/components/ui/CollapsibleSection.vue'
 import StepList, { type StepListItem } from '@/components/ui/StepList.vue'
 import { ICONS, btnOutlineSmWrap } from '@/components/ui/buttonStyles'
 import { useIsPhone } from '@/composables/useIsPhone'
-import { useNonprofitTaxFindingText } from '../nonprofitTaxFindingText'
+import { priorYearLabel, useNonprofitTaxFindingText, type NonprofitTaxPriorYear } from '../nonprofitTaxFindingText'
 import {
   currentStepIndex, nonprofitTaxSteps, nonprofitTaxStepPlace, verificationStep,
   type NonprofitDppoStepKey, type NonprofitTaxProgressState, type NonprofitTaxStep, type NonprofitTaxStepAction, type NonprofitTaxStepKey, type NonprofitTaxStepNote, type NonprofitTaxStepPlace, type NonprofitTaxVerification,
@@ -33,7 +33,7 @@ const props = defineProps<{
  * Na daňovém posouzení `go` = udělat krok a `open` = jen ukázat jeho místo, ostatní kroky vedou odkazem na DPPO.
  * Na DPPO má každý krok svůj panel i s akcí: klik ho otevře (`select`) a tlačítka v seznamu nejsou.
  */
-const emit = defineEmits<{ go: [action: NonprofitTaxStepAction]; open: [place: NonprofitTaxStepPlace]; select: [key: NonprofitTaxStepKey] }>()
+const emit = defineEmits<{ go: [action: NonprofitTaxStepAction]; open: [place: NonprofitTaxStepPlace]; select: [key: NonprofitTaxStepKey]; /** Náhled teď nemá smysl: nejdřív odvolání nebo dřívější roky. */ previewBlocked: [blocked: boolean] }>()
 const { t, te, locale } = useI18n()
 
 const verification = ref<NonprofitTaxVerification | null>(null)
@@ -41,6 +41,10 @@ const verifying = ref(false)
 const verifyError = ref('')
 /** Výsledek, který nepatří k žádnému kroku (smíšené rámce, období bez posouzení). */
 const banner = ref('')
+/** Změněné dřívější roky z posledního ověření. Přežijí odvolání, po kterém je kontrola už nevrací, a platí do návratu na stránku, náhledu nebo nového potvrzení. */
+const priorYears = ref<{ id: number | null; text: string } | null>(null)
+onActivated(() => { priorYears.value = null })
+watch(() => props.state.preview || props.state.assessment?.status === 'confirmed', done => { if (done) priorYears.value = null })
 let ticket = 0
 function resetVerification() {
   ticket++
@@ -61,6 +65,7 @@ function codes(value: unknown): string[] {
 async function verify() {
   if (verifying.value) return
   resetVerification()
+  priorYears.value = null
   const current = ticket
   verifying.value = true
   try {
@@ -79,7 +84,11 @@ async function verify() {
       const step = verificationStep(code)
       if (step === 'mixed') { mixed = true; banner.value = findingText(finding) }
       else next[step].push(findingText(finding))
-      if (code === 'assessment_prior_year_stale') next.withdrawFirst = true
+      if (code !== 'assessment_prior_year_stale') continue
+      next.withdrawFirst = true
+      // Znovu se potvrzuje od nejstaršího roku.
+      const years = [...(finding as { prior_years?: NonprofitTaxPriorYear[] }).prior_years ?? []].sort((a, b) => a.starts_on.localeCompare(b.starts_on))
+      if (years.length) priorYears.value = { id: years[0]!.period_id ?? null, text: years.map(priorYearLabel).join('; ') }
     }
     // Smíšené rámce server dál neposuzuje: o aktuálnosti revize výsledek nic neříká.
     if (!mixed) verification.value = next
@@ -92,7 +101,8 @@ async function verify() {
   }
 }
 
-const steps = computed(() => nonprofitTaxSteps({ ...props.state, verification: verification.value }))
+const steps = computed(() => nonprofitTaxSteps({ ...props.state, verification: verification.value, priorYears: priorYears.value?.text }))
+watch(() => verification.value?.withdrawFirst === true || (priorYears.value !== null && props.state.assessment?.status === 'withdrawn'), blocked => emit('previewBlocked', blocked))
 function noteText(note: NonprofitTaxStepNote | null): string {
   if (!note) return ''
   if ('text' in note) return note.text
@@ -121,6 +131,10 @@ function dppoLink(step: NonprofitDppoStepKey): RouteLocationRaw {
   // Profil, který server odmítl použít, by druhá stránka bez ověření připravenosti ukázala jako hotový a poslala zpět.
   const rejected = step === 'profile' && props.state.profileRevision !== null && (props.state.profile === 'unavailable' || (verification.value?.profile.length ?? 0) > 0)
   return { name: 'accounting-nonprofit-dppo', query: { period: String(props.periodId), step, ...(rejected ? { rejected_profile: String(props.state.profileRevision) } : {}) } }
+}
+function actionLink(action: NonprofitTaxStepAction): RouteLocationRaw | null {
+  if (action === 'priorYear') return priorYears.value?.id ? { name: 'accounting-nonprofit-tax', params: { id: String(priorYears.value.id) } } : { name: 'accounting-periods' }
+  return LINKS[action] ? dppoLink(LINKS[action]!) : null
 }
 /** Místo kroku na stránce DPPO; undefined = je tady. */
 function stepLink(key: NonprofitTaxStepKey, action: NonprofitTaxStepAction | null): RouteLocationRaw | undefined {
@@ -154,7 +168,7 @@ const isPhone = useIsPhone()
 const title = computed(() => {
   const step = items.value[current.value]
   if (!isPhone.value || !step) return t('nonprofitTaxProgress.title')
-  return t('nonprofitTaxProgress.stepOf', { step: current.value + 1, total: items.value.length }) + ' ' + step.label + (step.note ? ' · ' + step.note : '')
+  return t('nonprofitTaxProgress.stepOf', { step: current.value + 1, total: items.value.length }) + ' ' + step.label + (step.note ? ' · ' + (step.note.length > 80 ? step.statusLabel : step.note) : '')
 })
 </script>
 
@@ -167,7 +181,7 @@ const title = computed(() => {
       <template #action="{ step }">
         <template v-for="action in [actionOf.get(step.key)]" :key="action ?? ''">
           <div v-if="action" class="pb-2.5 pl-12 pr-3">
-            <RouterLink v-if="LINKS[action] && !loading" :to="dppoLink(LINKS[action]!)" :data-action="action" :class="buttonClass(step.status, action)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS[ACTION_ICON[action] ?? 'chevronRight']" /></svg>{{ actionLabel(action) }}</RouterLink>
+            <RouterLink v-if="actionLink(action) && !loading" :to="actionLink(action)!" :data-action="action" :class="buttonClass(step.status, action)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS[ACTION_ICON[action] ?? 'chevronRight']" /></svg>{{ actionLabel(action) }}</RouterLink>
             <button v-else type="button" :data-action="action" :class="buttonClass(step.status, action)" :disabled="loading || (action === 'verify' && verifying)" @click="run(action)">
               <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS[ACTION_ICON[action] ?? 'chevronRight']" /></svg>{{ action === 'verify' && verifying ? t('nonprofitTaxProgress.verifying') : actionLabel(action) }}
             </button>

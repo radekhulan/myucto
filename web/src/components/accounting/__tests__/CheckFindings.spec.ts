@@ -131,6 +131,10 @@ it('nedokončené daňové posouzení vede odkazem na stránku svého období', 
   }).find('[data-test="nonprofit-tax-link"]')
   const open = { applicable: true, complete: false, findings: [{ code: 'assessment_missing' }] }
   expect(JSON.parse(link(open).attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '7' } })
+  // Odmítnutou revizi odkaz pojmenuje, stránka posouzení ji sama nepozná.
+  const refused = { ...open, assessment_id: 9, findings: [{ code: 'assessment_prior_year_stale' }] }
+  expect(JSON.parse(link(refused).attributes('data-to')!).query).toEqual({ rejected_assessment: '9' })
+  expect(JSON.parse(link({ ...refused, findings: [{ code: 'sources_incomplete' }] }).attributes('data-to')!).query).toBeUndefined()
   expect(link({ ...open, complete: true }).exists()).toBe(false)
   expect(link({ ...open, applicable: false }).exists()).toBe(false)
   expect(link(open, null).exists()).toBe(false)

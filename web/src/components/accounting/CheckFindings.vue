@@ -282,9 +282,11 @@ const nonprofitTaxFindings = computed<string[]>(() => {
 })
 /** Nedokončené posouzení vede rovnou na svou stránku; období, kterého se netýká, odkaz nemá. */
 const assessmentLink = computed<RouteLocationRaw | null>(() => {
-  const v = props.value as { applicable?: boolean; complete?: boolean } | null
+  const v = props.value as { applicable?: boolean; complete?: boolean; assessment_id?: number | null; findings?: { code?: unknown }[] } | null
   if (props.checkKey !== 'nonprofit_tax_assessment' || !props.periodId || !v || v.applicable === false || v.complete) return null
-  return { name: 'accounting-nonprofit-tax', params: { id: String(props.periodId) } }
+  // Odmítnutou revizi stránka posouzení sama nepozná, když se změnil jen dřívější rok.
+  const rejected = v.assessment_id && Array.isArray(v.findings) && v.findings.some(f => String(f?.code).startsWith('assessment_'))
+  return { name: 'accounting-nonprofit-tax', params: { id: String(props.periodId) }, ...(rejected ? { query: { rejected_assessment: String(v.assessment_id) } } : {}) }
 })
 
 /** Upozornění kontroly posouzení J6 bez blokace (uzamčené období potvrzené podle pravidel bez fondu). */

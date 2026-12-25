@@ -67,6 +67,23 @@ describe('nonprofitTaxSteps', () => {
     expect(step(state({ locked: true, assessment: confirmedRevision, draft: 'none', verification }), 'assessment')).toMatchObject({ status: 'unavailable', action: 'verify' })
   })
 
+  it('keeps the period behind the earlier years after the withdrawal', () => {
+    const withdrawn = { ...confirmedRevision, status: 'withdrawn' as const }
+    const s = state({ assessment: withdrawn, priorYears: '2024' })
+    expect(step(s, 'preview')).toMatchObject({ status: 'todo', action: 'priorYear', note: { code: 'priorYears', params: { years: '2024' } } })
+    expect(step(s, 'assessment').status).toBe('waiting')
+    // Připravený náhled znamená, že server dřívější roky už přijal.
+    expect(step({ ...s, preview: true }, 'assessment')).toMatchObject({ status: 'todo', action: 'confirm' })
+    expect(step({ ...s, priorYears: null }, 'preview').action).toBe('preview')
+  })
+
+  it('does not call a revision refused elsewhere done until it is checked', () => {
+    const s = state({ draft: 'none', assessment: { ...confirmedRevision, rejected: true } })
+    expect(step(s, 'assessment')).toMatchObject({ status: 'todo', action: 'verify', note: { code: 'assessment.rejected' } })
+    expect(step(s, 'acceptance').status).toBe('waiting')
+    expect(step({ ...s, verification: verified() }, 'assessment').status).toBe('done')
+  })
+
   it.each([['sourceStale', 'restore'], ['rulesChanged', 'restore'], ['notCaptured', 'restore'], ['profileConflict', 'restore'], ['proposals', 'proposals']] as [NonprofitTaxDraftIssue, string][])(
     'stops at the draft with %s and holds the counted steps', (issue, action) => {
       const s = state({ draft: { issue, unchangedSinceRevision: false }, preview: true })

@@ -1,6 +1,6 @@
 import { useI18n } from 'vue-i18n'
 
-interface NonprofitTaxPriorYear { starts_on: string; ends_on: string; entry_ids: number[]; source_count: number; entry_count?: number }
+export interface NonprofitTaxPriorYear { period_id?: number; starts_on: string; ends_on: string; entry_ids: number[]; source_count: number; entry_count?: number }
 interface NonprofitTaxFinding { code?: unknown; asserted?: unknown; expected?: unknown; message?: unknown; prior_years?: unknown }
 
 function day(value: string): string {
@@ -8,7 +8,7 @@ function day(value: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('cs-CZ')
 }
 /** Dřívější rok, na jehož zdroj posouzení navazuje, a účetní zápisy zdroje. */
-function priorYearLabel(year: NonprofitTaxPriorYear): string {
+export function priorYearLabel(year: NonprofitTaxPriorYear): string {
   const period = day(year.starts_on) + '–' + day(year.ends_on)
   if (year.entry_ids.length === 0) return period
   return period + ' (' + year.entry_ids.map(id => '#' + id).join(', ') + ((year.entry_count ?? year.source_count) > year.entry_ids.length ? ', …' : '') + ')'

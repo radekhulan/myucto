@@ -69,6 +69,23 @@ describe('NonprofitTaxProgress', () => {
     expect(w.emitted('go')).toEqual([['history']])
   })
 
+  it('remembers the earlier years after the withdrawal until a preview succeeds', async () => {
+    const drafted = { ...base, draft: { issue: null, unchangedSinceRevision: true } } as const
+    const w = render(drafted)
+    await verify(w, { applicable: true, complete: false, findings: [{ code: 'assessment_prior_year_stale', prior_years: [
+      { period_id: 6, starts_on: '2025-01-01', ends_on: '2025-12-31', entry_ids: [], source_count: 0 },
+      { period_id: 5, starts_on: '2024-01-01', ends_on: '2024-12-31', entry_ids: [11], source_count: 1 }] }] })
+    const withdrawn = { ...drafted, draft: { issue: null, unchangedSinceRevision: false }, assessment: { ...base.assessment!, status: 'withdrawn' as const } }
+    await w.setProps({ signature: 'b', state: withdrawn })
+    expect(row(w, 'preview').text()).toMatch(/2024 \(#11\); .*2025/)
+    expect(JSON.parse(row(w, 'preview').get('[data-action="priorYear"]').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '5' } })
+    expect(w.emitted('previewBlocked')).toEqual([[true]])
+    await w.setProps({ signature: 'c', state: { ...withdrawn, preview: true } })
+    await w.setProps({ signature: 'd', state: withdrawn })
+    expect(row(w, 'preview').find('[data-action="priorYear"]').exists()).toBe(false)
+    expect(w.emitted('previewBlocked')).toEqual([[true], [false]])
+  })
+
   it('never reports a mixed, exempt or failed check as current', async () => {
     const w = render()
     await verify(w, { applicable: true, complete: false, findings: [{ code: 'mixed_framework' }] })
@@ -205,6 +222,16 @@ describe('NonprofitTaxProgress', () => {
     mocks.phone.value = true
     const w = render({ draft: { issue: null, unchangedSinceRevision: false }, groups: { state: 'complete', rows: 267, decided: 120, missingKinds: 0 }, assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null } })
     expect(w.get('button').text()).toContain('nonprofitTaxProgress.notes.decided {"decided":120,"rows":267}')
+  })
+
+  it('keeps a long finding out of the collapsed title on a phone', async () => {
+    mocks.phone.value = true
+    const w = render({ page: 'assessment' })
+    await w.get('button').trigger('click')
+    await verify(w, { applicable: true, complete: false, findings: [{ code: 'x'.repeat(90) }] })
+    expect(w.get('button').text()).toContain('nonprofitTaxProgress.status.todo')
+    expect(w.get('button').text()).not.toContain('xxx')
+    expect(row(w, 'dimensions').text()).toContain('xxx')
   })
 
   it('is open on a computer and collapsed to the current step on a phone', async () => {

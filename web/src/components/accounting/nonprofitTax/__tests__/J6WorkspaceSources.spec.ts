@@ -1100,6 +1100,15 @@ describe('J6 workspace preview and confirmation', () => {
     w.unmount()
   })
 
+  it('shows why the server refused the preview even without a row', async () => {
+    const w = await render()
+    api.preview.mockRejectedValueOnce({ response: { status: 422, data: { error: { code: 'nonprofit_tax_review_required', message: 'Synthetic earlier year reason' } } } })
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text()).toContain('Synthetic earlier year reason')
+    w.unmount()
+  })
+
   it('identifies the unlinked refund and shows its remedy instead of a generic review error', async () => {
     const w = await render()
     const message = 'Vratku přidejte do fondu s původním řádkem.'

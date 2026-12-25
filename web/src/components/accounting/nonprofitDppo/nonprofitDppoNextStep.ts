@@ -4,6 +4,8 @@ import { PENDING_RESULT_CODE } from '@/utils/resultDecisionLink'
 
 export const NOT_ACCEPTED_CODE = 'nonprofit_dppo_calculation_not_accepted'
 export const SOURCES_INCOMPLETE_CODE = 'nonprofit_dppo_sources_incomplete'
+/** Potvrzené posouzení už neodpovídá podkladům, i když jde jen o dřívější rok, na který navazuje. */
+export const RECEIPT_INVALID_CODE = 'nonprofit_dppo_j6_receipt_invalid'
 
 /** Výpočet přiznání: `mismatch` = důkaz nesouhlasí s obdobím, `rejected` = server ho odmítl (4xx), `forbidden` = chybí právo číst výkazy. */
 export type NativeResult = 'none' | 'ok' | 'preliminary' | 'mismatch' | 'network' | 'rejected' | 'forbidden'
@@ -14,11 +16,12 @@ export function firstFailedStep(steps: readonly ReadinessStep[] | undefined): Re
   return failed.find(step => step.step === 'legal_profile') ?? failed[0] ?? null
 }
 
-/** Kde se v daňovém posouzení opraví to, co ověření odmítlo; stejně u řádku připravenosti i v kroku posouzení. */
-export function assessmentFix(period: number, step: Pick<ReadinessStep, 'step' | 'code'>, canWriteAccounting: boolean): { to: RouteLocationRaw; label: string } {
+/** Kde se v daňovém posouzení opraví to, co ověření odmítlo; stejně u řádku připravenosti i v kroku posouzení. `assessmentId` = revize, kterou ověření odmítlo: druhá stránka ji sama od platné nepozná. */
+export function assessmentFix(period: number, step: Pick<ReadinessStep, 'step' | 'code'>, canWriteAccounting: boolean, assessmentId?: number | null): { to: RouteLocationRaw; label: string } {
   const to = { name: 'accounting-nonprofit-tax', params: { id: String(period) } }
   if (step.code === SOURCES_INCOMPLETE_CODE) return { to: { ...to, query: { findings: '1', ...(canWriteAccounting ? { bulk: '1' } : {}) } }, label: canWriteAccounting ? 'nonprofitDppo.readiness.links.complete' : 'nonprofitDppo.readiness.links.show_lines' }
-  return { to: step.step === 'sources' ? { ...to, query: { findings: '1' } } : to, label: 'nonprofitDppo.readiness.links.sources' }
+  const query = { ...(step.step === 'sources' ? { findings: '1' } : {}), ...(step.code === RECEIPT_INVALID_CODE && assessmentId ? { rejected_assessment: String(assessmentId) } : {}) }
+  return { to: Object.keys(query).length ? { ...to, query } : to, label: 'nonprofitDppo.readiness.links.sources' }
 }
 
 export interface NextStepState {

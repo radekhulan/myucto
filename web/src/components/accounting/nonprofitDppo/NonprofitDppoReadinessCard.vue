@@ -11,7 +11,7 @@ import type { LegalOverview, ReadinessStep } from '@/api/nonprofitDppoTypes'
 import { PENDING_RESULT_CODE, resultDecisionLink } from '@/utils/resultDecisionLink'
 import { SOURCES_INCOMPLETE_CODE, assessmentFix, firstFailedStep, type NextStep } from './nonprofitDppoNextStep'
 import { periodLocked } from './nonprofitDppoPeriod'
-const props = defineProps<{ legal: LegalOverview; supported: boolean; canManage: boolean; canWriteAccounting: boolean; /** Hlavní akce obrazovky: ověření, nebo oprava u řádku, který ověření zastavil. */ nextStep: NextStep; locked: boolean; loading: boolean; /** Počet řádků se zjištěním; null = nezjištěn. */ findingCount: number | null; /** Počet zjištění na těch řádcích, jak ho uvádí daňové posouzení. */ findingTotal: number; /** Použití úspory změnilo základ daně. */ recheck: boolean; error?: string; notice?: string }>()
+const props = defineProps<{ legal: LegalOverview; /** Poslední revize daňového posouzení období. */ assessmentId?: number | null; supported: boolean; canManage: boolean; canWriteAccounting: boolean; /** Hlavní akce obrazovky: ověření, nebo oprava u řádku, který ověření zastavil. */ nextStep: NextStep; locked: boolean; loading: boolean; /** Počet řádků se zjištěním; null = nezjištěn. */ findingCount: number | null; /** Počet zjištění na těch řádcích, jak ho uvádí daňové posouzení. */ findingTotal: number; /** Použití úspory změnilo základ daně. */ recheck: boolean; error?: string; notice?: string }>()
 const emit = defineEmits<{ check: []; profile: [] }>()
 const { t } = useI18n()
 const caps = computed(() => props.legal.capabilities)
@@ -51,7 +51,7 @@ const closing = computed(() => ({ name: 'accounting-period-closing', params: { i
 function link(step: ReadinessStep): { to: RouteLocationRaw; label: string } | null {
  if (step.step === 'return_data') return step.code === PENDING_RESULT_CODE && props.canManage ? { to: resultDecisionLink(props.legal.period.id), label: t('nonprofitDppo.readiness.links.return_data') } : null
  if (!isAssessment(step) || closed.value) return null
- const fix = assessmentFix(props.legal.period.id, step, props.canWriteAccounting)
+ const fix = assessmentFix(props.legal.period.id, step, props.canWriteAccounting, props.assessmentId)
  return { to: fix.to, label: t(fix.label) }
 }
 const actions = computed<ActionItem[]>(() => [{ key: 'check-readiness', label: t(checked.value ? 'nonprofitDppo.checkAgain' : 'nonprofitDppo.checkReadiness'), icon: 'search', variant: props.nextStep === 'check' ? 'primary' : 'neutral', tier: props.nextStep === 'check' ? 'primary' : 'secondary', disabled: props.locked, loading: props.loading, run: () => emit('check') }])

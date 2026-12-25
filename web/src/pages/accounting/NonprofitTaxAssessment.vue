@@ -26,6 +26,10 @@ const showFindings = computed(() => route.query?.findings === '1')
 /** `?bulk=1` otevře rovnou hromadné doplnění členění podkladů. */
 const showBulk = computed(() => route.query?.bulk === '1')
 
+/** Revize, kterou odmítla obrazovka DPPO nebo uzávěrka (`?rejected_assessment=`). */
+const rejectedAssessment = computed(() => Number(route.query?.rejected_assessment) || null)
+const previewBlocked = ref(false)
+
 let activationCount = 0
 
 watch([periodId, supplierId], () => { reloadKey.value += 1 })
@@ -49,6 +53,7 @@ watch([periodId, supplierId], () => {
   legal.value = null
   legalFailed.value = false
   profileOutdated.value = false
+  previewBlocked.value = false
   extrasTicket++
 }, { flush: 'sync' })
 function progressChanged(state: J6WorkspaceProgress | null) {
@@ -120,7 +125,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     draft: state.draft,
     groups: state.groups,
     preview: state.preview,
-    assessment: state.assessment,
+    assessment: state.assessment && { ...state.assessment, rejected: rejectedAssessment.value !== null && state.assessment.id === rejectedAssessment.value },
     acceptance: acceptance.value ? { accepted: acceptance.value.accepted, stale: acceptance.value.stale, canChange: acceptance.value.can_change } : null,
     returnBlock: profile ? nonprofitDppoReturnBlock(profile.capabilities) : null,
     filing: null,
@@ -138,11 +143,12 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     :reload-key="reloadKey"
     :show-findings="showFindings"
     :show-bulk="showBulk"
+    :preview-blocked="previewBlocked"
     @progress="progressChanged"
   >
     <template #progress>
       <NonprofitTaxProgress v-if="boxState" :key="supplierId + ':' + periodId" :period-id="periodId" :state="boxState" :signature="progress?.signature + (profileOutdated ? ':profile' : '')"
-        :loading="progressLoading" @go="action => workspace?.goToStep(action)" @open="place => workspace?.openStep(place)" />
+        :loading="progressLoading" @go="action => workspace?.goToStep(action)" @open="place => workspace?.openStep(place)" @preview-blocked="blocked => previewBlocked = blocked" />
       <p v-else-if="legalFailed" role="alert" data-test="progress-unavailable" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ t('nonprofitTaxProgress.loadFailed') }}</p>
     </template>
   </J6AssessmentWorkspace>

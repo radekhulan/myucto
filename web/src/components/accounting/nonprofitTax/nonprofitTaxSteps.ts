@@ -11,7 +11,7 @@ export type NonprofitTaxStepPlace = 'sources' | 'draft' | 'activities' | 'decisi
 export const NONPROFIT_DPPO_STEPS = ['profile', 'assessment', 'readiness', 'reduction', 'savings', 'acceptance', 'return'] as const satisfies readonly NonprofitTaxStepKey[]
 export type NonprofitDppoStepKey = typeof NONPROFIT_DPPO_STEPS[number]
 export type NonprofitTaxStepAction = 'profile' | 'findings' | 'openDraft' | 'restore' | 'proposals' | 'activities' | 'decisions' | 'count' | 'preview'
-  | 'confirm' | 'history' | 'verify' | 'readiness' | 'acceptance' | 'filing'
+  | 'confirm' | 'history' | 'priorYear' | 'verify' | 'readiness' | 'acceptance' | 'filing'
 /** Kód poznámky (`nonprofitTaxProgress.notes.<code>`), nebo hotový text ze serveru či z číselníku nálezů. */
 export type NonprofitTaxStepNote = { code: string; params?: Record<string, string | number>; count?: number } | { text: string }
 /** Kdo krok dělá, když ho přihlášený uživatel dělat nesmí (`nonprofitTaxProgress.who.<code>`). */
@@ -42,6 +42,9 @@ export interface NonprofitTaxAssessmentState {
   conversionRequired: boolean
   /** Otisk dnešních podkladů proti otisku revize; null = stránka ho nezná. */
   sameSources: boolean | null
+  id?: number | null
+  /** DPPO nebo uzávěrka tuto revizi odmítly: do ověření není hotová, i když podklady období sedí. */
+  rejected?: boolean
 }
 /** Výsledek kontroly „Ověřit aktuálnost“ (`checks/nonprofit_tax_assessment`), už rozdělený podle kroků. */
 export interface NonprofitTaxVerification {
@@ -80,6 +83,8 @@ export interface NonprofitTaxProgressState {
   /** Jen stránka DPPO: `problem` = krok, u kterého ověření připravenosti selhalo; hlášku serveru nese tabulka připravenosti, seznam kroků jen krátkou poznámku. `savings` = krok použití úspory se ukazuje. */
   filing: { checked: boolean; /** Výpočet přiznání se po ověření nenačetl, ověřuje se znovu. */ reload: boolean; calculationReady: boolean; ready: boolean; /** Přiznání je dokončené; bez načteného přiznání false. */ finalized: boolean; /** Přiznání neblokuje jiný důvod než chybějící akceptace. */ acceptanceHelps: boolean; /** Uložené snížení základu daně k zobrazení; prázdné = žádné, null = přiznání se zatím nenačetlo. */ reduction: string | null; savings: boolean; /** Úspory se nenačetly. */ savingsFailed?: boolean; /** Použitá úspora a prázdný nebo zbývající zůstatek k zobrazení; null = nic se nepoužilo. */ savingsUsed: { used: string; remaining: string } | null; problem: 'profile' | 'dimensions' | 'assessment' | 'readiness' | null } | null
   verification: NonprofitTaxVerification | null
+  /** Dřívější roky, kvůli kterým se posouzení odvolalo: dokud se znovu nepotvrdí, server náhled ani potvrzení nepustí. */
+  priorYears?: string | null
 }
 
 type Raw = Omit<NonprofitTaxStep, 'status' | 'action'> & { state: 'done' | 'ready' | 'open' | 'optional' | 'unknown' | 'unavailable'; action: NonprofitTaxStepAction | null; allowed: boolean }
@@ -153,6 +158,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   function preview(): Raw {
     if (covered) return raw('preview', 'done', { note: part })
     if (s.preview && draftReady) return raw('preview', 'done')
+    if (s.priorYears && s.assessment?.status === 'withdrawn' && !s.locked) return raw('preview', 'open', { note: note('priorYears', { years: s.priorYears }), action: 'priorYear', allowed: true })
     return raw('preview', s.draft === null ? 'unknown' : 'open', { action: 'preview' })
   }
   function assessment(): Raw {
@@ -172,6 +178,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     const verify = { action: 'verify', allowed: true } as const
     // V uzavřeném období potvrdit nejde, ale důvod i nové ověření zůstanou.
     if (refused) return raw('assessment', 'open', { note: texts(check!.assessment), ...(s.locked ? verify : { action: withdrawFirst ? 'history' as const : 'confirm' as const }) })
+    if (a.rejected && !check) return raw('assessment', 'open', { ...verify, note: note('assessment.rejected') })
     if (ownChanges && s.preview && draftReady) return raw('assessment', 'open', { note: note('assessment.ownChanges'), action: 'confirm' })
     if (check) {
       // Nález u podkladů nebo profilu není potvrzení aktuálnosti revize.
