@@ -114,6 +114,15 @@ describe('TaxIsdsSendDialog', () => {
     expect(wrapper.find('[data-test="tax-isds-sent"]').exists()).toBe(false)
   })
 
+  it('připomene otevřený formulář EPO, ale nabídne odeslání', async () => {
+    m.enqueueIsds.mockResolvedValue(queued())
+    const wrapper = mountDialog()
+    await wrapper.setProps({ epoPreview: true })
+    await flushPromises()
+    expect(wrapper.get('[data-test="tax-isds-preview"]').text()).toBe('reports.submissions.isds.preview_warning')
+    expect(wrapper.findComponent(IsdsSendMethodsStub).exists()).toBe(true)
+  })
+
   it('zprávu ve frontě zruší přes daňový endpoint podle ID podání', async () => {
     m.enqueueIsds.mockResolvedValue(queued())
     m.cancelIsds.mockResolvedValue({ id: 12 })

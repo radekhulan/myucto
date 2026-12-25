@@ -4363,6 +4363,7 @@ final class Routes
         $app->post   ('/api/reports/submissions/isds-gateway/callback', [\MyInvoice\Action\Submission\IsdsGatewayAction::class, 'taxComplete']);
         $app->post   ('/api/reports/submissions/{id:[0-9]+}/isds', [\MyInvoice\Action\Report\TaxSubmissionIsdsAction::class, 'enqueue']);
         $app->post   ('/api/reports/submissions/{id:[0-9]+}/isds-cancel', [\MyInvoice\Action\Report\TaxSubmissionIsdsAction::class, 'cancel']);
+        $app->post   ('/api/reports/submissions/{id:[0-9]+}/isds-resolve-not-sent', [\MyInvoice\Action\Report\TaxSubmissionIsdsAction::class, 'resolveAsNotSent']);
         $app->post   ('/api/reports/submissions/{id:[0-9]+}/isds-receipt', [\MyInvoice\Action\Report\TaxSubmissionIsdsAction::class, 'uploadReceipt']);
         $app->get    ('/api/reports/submissions/{id:[0-9]+}/isds-inbox', [\MyInvoice\Action\Report\TaxSubmissionIsdsAction::class, 'inboxCandidates']);
         $app->post   ('/api/reports/submissions/{id:[0-9]+}/isds-inbox/{messageId:[0-9]+}', [\MyInvoice\Action\Report\TaxSubmissionIsdsAction::class, 'linkInbox']);
@@ -4371,6 +4372,7 @@ final class Routes
         $app->get    ('/api/reports/submissions/{id:[0-9]+}/pdf', [\MyInvoice\Action\Report\TaxSubmissionAction::class, 'downloadPdf']);
         $app->get    ('/api/reports/submissions/{id:[0-9]+}/payment', [\MyInvoice\Action\Report\TaxSubmissionAction::class, 'payment']);
         $app->post   ('/api/reports/submissions/{id:[0-9]+}/epo-handoff', [\MyInvoice\Action\Report\TaxSubmissionEpoAction::class, 'handoff']);
+        $app->post   ('/api/reports/submissions/{id:[0-9]+}/epo-handoff-check', [\MyInvoice\Action\Report\TaxSubmissionEpoAction::class, 'checkHandoff']);
         $app->post   ('/api/reports/submissions/{id:[0-9]+}/epo-test', [\MyInvoice\Action\Report\EpoDirectSubmissionAction::class, 'test']);
         $app->post   ('/api/reports/submissions/{id:[0-9]+}/epo-submit', [\MyInvoice\Action\Report\EpoDirectSubmissionAction::class, 'submit']);
         $app->post   ('/api/reports/submissions/{id:[0-9]+}/epo-status', [\MyInvoice\Action\Report\EpoDirectSubmissionAction::class, 'refreshStatus']);

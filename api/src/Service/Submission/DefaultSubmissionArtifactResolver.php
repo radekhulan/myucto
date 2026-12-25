@@ -4,14 +4,19 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Submission;
 
+use MyInvoice\Service\Tax\Return\TaxReturnBusy;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
+use MyInvoice\Repository\TaxSubmissionEpoRepository;
 use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Service\Document\DocumentStorage;
 use MyInvoice\Service\Payroll\Garnishment\EnforcementTerminationNoticeDocument;
 use MyInvoice\Service\Payroll\Garnishment\Xmlzam\XmlzamCooperationArtifactStore;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionService;
 use MyInvoice\Service\Report\VatAnnualFilingGuard;
+use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
 use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
+use MyInvoice\Service\Tax\Return\TaxReturnException;
 use PDO;
 use Psr\Log\LoggerInterface;
 
@@ -37,8 +42,73 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
 
     public function resolve(int $supplierId, string $artifactKind, int $artifactId): ?array
     {
+        return $this->read($supplierId, $artifactKind, $artifactId, true);
+    }
+
+    public function resolveForRecord(int $supplierId, string $artifactKind, int $artifactId): ?array
+    {
+        return $this->read($supplierId, $artifactKind, $artifactId, false);
+    }
+
+    public function assertStillDispatchable(int $supplierId, string $artifactKind, int $artifactId, ?int $ownMessageId = null): void
+    {
+        if ($artifactKind !== 'tax_submission') {
+            return;
+        }
+        $pdo = $this->db->pdo();
+        // Druh formuláře se nemění a čte se ještě mimo transakci, aby její první čtení bylo zamykací.
+        $form = $pdo->prepare('SELECT form_code FROM tax_submissions WHERE id = ? AND supplier_id = ?');
+        $form->execute([$artifactId, $supplierId]);
+        $formCode = $form->fetchColumn();
+        if ($formCode !== false && !IncomeTaxSubmissionGate::covers((string) $formCode)) {
+            return;
+        }
+        $ownsTransaction = !$pdo->inTransaction();
+        if ($ownsTransaction) {
+            $pdo->beginTransaction();
+        }
+        try {
+            $this->gated(function () use ($pdo, $supplierId, $artifactId, $ownMessageId): void {
+                $stmt = $pdo->prepare('SELECT id, form_code, period_year, xml_content FROM tax_submissions WHERE id = ? AND supplier_id = ? FOR UPDATE');
+                $stmt->execute([$artifactId, $supplierId]);
+                $row = $stmt->fetch(PDO::FETCH_ASSOC);
+                if ($row === false) {
+                    throw new SubmissionChannelException('artifact_missing', 'Podklad k odeslání už v aplikaci není. Vygenerujte ho znovu.', 409);
+                }
+                (new IncomeTaxSubmissionGate($this->db))->assertStillCurrent($supplierId, $row, 'isds', $ownMessageId);
+            });
+            if ($ownsTransaction) {
+                $pdo->commit();
+            }
+        } catch (\Throwable $e) {
+            if ($ownsTransaction && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Převede odmítnutí brány i souběh zámků na chybu kanálu. Holá výjimka databáze by nechala zprávu
+     * ve stavu `sending`, přestože nic neodešlo.
+     */
+    private function gated(\Closure $check): void
+    {
+        try {
+            $check();
+        } catch (TaxReturnException $e) {
+            throw new SubmissionChannelException($e->errorCode, $e->getMessage(), $e->httpStatus, $e);
+        } catch (\PDOException $e) {
+            throw TransactionFailure::lockConflict($e)
+                ? new SubmissionChannelException(TaxReturnBusy::CODE, TaxReturnBusy::MESSAGE, 409, $e)
+                : $e;
+        }
+    }
+
+    private function read(int $supplierId, string $artifactKind, int $artifactId, bool $forDispatch): ?array
+    {
         return match ($artifactKind) {
-            'tax_submission' => $this->taxSubmission($supplierId, $artifactId),
+            'tax_submission' => $this->taxSubmission($supplierId, $artifactId, $forDispatch),
             'payroll_submission' => $this->payrollArtifact($supplierId, $artifactId),
             'payroll_xmlzam' => $this->xmlzam->resolve($supplierId, $artifactId),
             'document' => $this->document($supplierId, $artifactId),
@@ -57,29 +127,19 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
      *   }
      * }|null
      */
-    private function taxSubmission(int $supplierId, int $id): ?array
+    private function taxSubmission(int $supplierId, int $id, bool $forDispatch): ?array
     {
         if (!$this->db->hasTable('tax_submissions')) {
             return null;
         }
         (new AnonymizedCloneSubmissionProvenance($this->db))->assertDispatchable($supplierId, $id);
-        // `epo_attempt_active` kopíruje podmínku TaxSubmissionEpoRepository::activeAttempt()
-        // pro ostré prostředí: rozpracované asistované předání, nedořešený nebo potvrzený
-        // přímý pokus. Jeden snapshot jde ven jen jednou cestou.
         $stmt = $this->db->pdo()->prepare(
-            "SELECT s.form_code, s.period_year, s.period_month, s.period_quarter, s.form_variant, s.summary_json,
+            "SELECT s.id, s.form_code, s.period_year, s.period_month, s.period_quarter, s.form_variant, s.summary_json,
                     s.xml_content, s.xml_sha256, s.status, s.validation_status,
                     EXISTS(
                         SELECT 1 FROM tax_submission_attempts a
                          WHERE a.tax_submission_id = s.id AND a.supplier_id = s.supplier_id
-                           AND a.epo_environment = 'production'
-                           AND (
-                             (a.channel = 'epo_assisted'
-                               AND a.status IN ('prepared','handoff_created','awaiting_confirmation')
-                               AND (a.handoff_expires_at IS NULL OR a.handoff_expires_at > CURRENT_TIMESTAMP))
-                             OR (a.channel = 'epo_direct'
-                               AND a.status IN ('submitting','processing','uncertain','confirmed'))
-                           )
+                           AND " . TaxSubmissionEpoRepository::BLOCKS_ISDS_SQL . "
                     ) AS epo_attempt_active
                FROM tax_submissions s WHERE s.id = ? AND s.supplier_id = ?"
         );
@@ -89,10 +149,8 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
             return null;
         }
 
-        try {
-            (new IncomeTaxSubmissionGate($this->db))->assertReady($supplierId, $row);
-        } catch (\MyInvoice\Service\Tax\Return\TaxReturnException $e) {
-            throw new \MyInvoice\Service\Submission\Channel\SubmissionChannelException($e->errorCode, $e->getMessage(), $e->httpStatus);
+        if ($forDispatch) {
+            $this->gated(fn () => (new IncomeTaxSubmissionGate($this->db))->assertReady($supplierId, $row));
         }
 
         $period = (string) $row['period_year'];

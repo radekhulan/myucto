@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Submission;
 
+use MyInvoice\Action\Tax\Return\TaxReturnBusyResponse;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Middleware\AuthMiddleware;
@@ -20,6 +21,7 @@ use MyInvoice\Service\Payroll\Submission\Isds\PayrollIsdsAgendaCatalog;
 use MyInvoice\Service\Submission\Channel\Isds\Gateway\IsdsGatewayDispatchService;
 use MyInvoice\Service\Submission\Channel\Isds\Gateway\IsdsGatewayRegistrationService;
 use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
+use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Message\UploadedFileInterface;
@@ -137,6 +139,9 @@ final class IsdsGatewayAction
             );
         } catch (SubmissionChannelException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        } catch (\PDOException $e) {
+            $row = $this->outbox->find($supplierId, $id);
+            return ($row !== null && IncomeTaxSubmissionGate::coversMessage($row) ? TaxReturnBusyResponse::from($response, $e) : null) ?? throw $e;
         } catch (\DomainException $e) {
             return Json::error($response, 'submission_conflict', $e->getMessage(), 409);
         }
@@ -220,6 +225,10 @@ final class IsdsGatewayAction
             $result = $this->dispatch->complete($supplierId, $userId, $appToken, $sessionId);
         } catch (SubmissionChannelException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        } catch (\PDOException $e) {
+            $session = $this->sessions->findByAppToken($appToken);
+            $row = $session !== null ? $this->outbox->find($supplierId, (int) $session['outbox_id']) : null;
+            return ($row !== null && IncomeTaxSubmissionGate::coversMessage($row) ? TaxReturnBusyResponse::from($response, $e) : null) ?? throw $e;
         } catch (\DomainException $e) {
             return Json::error($response, 'submission_conflict', $e->getMessage(), 409);
         }

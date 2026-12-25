@@ -13,6 +13,7 @@ use MyInvoice\Service\Submission\Channel\ChannelStatus;
 use MyInvoice\Service\Submission\Channel\DispatchState;
 use MyInvoice\Service\Submission\Channel\Isds\IsdsTransport;
 use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
+use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -117,6 +118,9 @@ final readonly class DeliveryReceiptService
     ): array {
         $this->assertEnvironment($environment);
         $receipt = $this->reader->read($bytes);
+        if ($outboxId !== null) {
+            $outboxId = $this->receiptTarget($supplierId, $outboxId, $receipt);
+        }
 
         // ── Zámek idempotence č. 1 ──
         // Kontrola PŘED uložením do DMS. Kdyby byla až za ním, druhé nahrání
@@ -130,6 +134,7 @@ final readonly class DeliveryReceiptService
                 $receipt,
                 $userId,
                 $matchedBy,
+                $outboxId,
             );
         }
 
@@ -491,11 +496,14 @@ final readonly class DeliveryReceiptService
                 409,
             );
         }
+        $receipt = self::receiptFromMessage($message);
+        if ($this->receiptTarget($supplierId, $outboxId, $receipt) !== $outboxId) {
+            throw new SubmissionChannelException('receipt_not_attached', 'Doručenka patří jiné zprávě tohoto podání.', 409);
+        }
         if ($alreadyLinked === null) {
             $this->inbox->linkToOutbox($supplierId, $inboxMessageId, $outboxId);
         }
 
-        $receipt = self::receiptFromMessage($message);
         try {
             $applied = $this->applyToSubmission(
                 $supplierId,
@@ -593,18 +601,32 @@ final readonly class DeliveryReceiptService
         if ($submission === null) {
             throw new SubmissionChannelException('submission_not_found', 'Podání ve frontě není.', 404);
         }
+        $numberDiffers = false;
+        if (IncomeTaxSubmissionGate::coversMessage($submission)) {
+            if ($this->receiptTarget($supplierId, $outboxId, $receipt) !== $outboxId) {
+                throw new SubmissionChannelException('receipt_not_attached', 'Doručenka patří jiné zprávě tohoto podání.', 409);
+            }
+            // Doručenka je jednorázová: cizí by zabrala místo té pravé a přepsala čas doručení. Naše značka ale vazbu
+            // dokládá sama, číslo mohl uživatel u ručně odeslané zprávy opsat špatně a opravit ho nejde.
+            $known = $submission['external_message_id'] ?? $this->outbox->knownMessageId($supplierId, $outboxId);
+            $numberDiffers = $known !== null && (string) $known !== $receipt->messageId;
+            if ($numberDiffers && $receipt->senderIdent !== (string) $submission['correlation_reference']) {
+                throw new SubmissionChannelException('receipt_not_attached', 'Doručenka nepatří k odeslané zprávě s tímto přiznáním, která má číslo: ' . $known . '.', 409);
+            }
+        }
 
         $validation = null;
         $sentAt = $receipt->sentAt() ?? $receipt->deliveredAt();
         $state = (string) $submission['dispatch_state'];
-
         // 1) Odeslání. Ručně odeslané podání se o svém odchodu dozví právě teď.
         if (in_array($state, [
             DispatchState::Ready->value,
             DispatchState::Sending->value,
             DispatchState::SendUncertain->value,
-        ], true)) {
-            if ($sentAt === null) {
+        ], true) || (in_array($state, [DispatchState::Failed->value, DispatchState::Cancelled->value], true)
+            && IncomeTaxSubmissionGate::coversMessage($submission) && !$numberDiffers)) {
+            // Doručenka vyvrací i přiznání uzavřené jako neodeslané nebo zrušené. Bez zápisu by šlo podat podruhé.
+            if ($sentAt === null && !IncomeTaxSubmissionGate::coversMessage($submission)) {
                 // Bez času nejde `sent_at` zapsat tak, aby neodporoval doručení.
                 // Radši doručenku jen připojíme jako důkaz a stav necháme být,
                 // než abychom si čas domysleli.
@@ -620,6 +642,7 @@ final readonly class DeliveryReceiptService
                     $userId,
                     $receipt->messageId,
                     $sentAt,
+                    fromReceipt: true,
                 );
                 $validation = $marked['validation'];
                 $submission = $marked['row'];
@@ -679,7 +702,8 @@ final readonly class DeliveryReceiptService
             'submission' => $submission,
             'validation' => $validation,
             'delivery_recorded' => $deliveryRecorded,
-            'message' => $this->outcomeSentence($submission, $deliveryRecorded, $validation),
+            'message' => $this->outcomeSentence($submission, $deliveryRecorded, $validation)
+                . ($sentAt === null && $validation !== null ? ' Doručenka neobsahuje čas. V odeslaných zprávách ověřte datum a čas podání a doplňte je ve frontě.' : ''),
         ];
     }
 
@@ -704,6 +728,33 @@ final readonly class DeliveryReceiptService
         }
 
         return $sentence;
+    }
+
+    /**
+     * Přiznání k dani z příjmů může mít víc zpráv: první uzavřenou jako neodeslanou a druhou poslanou znovu.
+     * Nahraná doručenka patří té, kterou určuje naše značka nebo číslo zprávy, ne té, u které ji uživatel nahrál.
+     */
+    private function receiptTarget(int $supplierId, int $targetId, DeliveryReceipt $receipt): int
+    {
+        $target = $this->outbox->find($supplierId, $targetId);
+        if ($target === null || !IncomeTaxSubmissionGate::coversMessage($target)) {
+            return $targetId;
+        }
+        $reference = $receipt->hasSenderIdent() ? $this->outbox->findByCorrelation($supplierId, (string) $receipt->senderIdent) : null;
+        $owners = $this->outbox->isdsMessageOwners($supplierId, (string) $target['environment'], $receipt->messageId);
+        if (count($owners) > 1 || ($reference !== null && ($reference['environment'] !== $target['environment']
+            || $reference['channel'] !== self::CHANNEL || ($owners !== [] && (int) $owners[0]['id'] !== (int) $reference['id'])))) {
+            throw new SubmissionChannelException('receipt_not_attached', 'Číslo zprávy a spisová značka neurčují jednoznačně stejné podání. Zkontrolujte doručenku.', 409);
+        }
+        $owner = $reference ?? $owners[0] ?? null;
+        if ($owner === null) {
+            return $targetId;
+        }
+        if ((string) $owner['artifact_kind'] !== (string) $target['artifact_kind'] || (int) $owner['artifact_id'] !== (int) $target['artifact_id']) {
+            throw new SubmissionChannelException('receipt_not_attached', 'Doručenka už patří k jinému podání, k tomuto přiznání se nepřipojila.', 409);
+        }
+
+        return (int) $owner['id'];
     }
 
     /**
@@ -772,6 +823,7 @@ final readonly class DeliveryReceiptService
         DeliveryReceipt $receipt,
         int $userId,
         ?string $matchedBy,
+        ?int $targetId = null,
     ): array {
         $outboxId = $existing['matched_outbox_id'] !== null ? (int) $existing['matched_outbox_id'] : null;
         $documentId = $existing['document_id'] !== null ? (int) $existing['document_id'] : null;
@@ -782,6 +834,15 @@ final readonly class DeliveryReceiptService
             $existing,
             $documentId,
         );
+
+        $target = $outboxId === null && $targetId !== null ? $this->outbox->find($supplierId, $targetId) : null;
+        if ($target !== null && IncomeTaxSubmissionGate::coversMessage($target)) {
+            // Doručenka leží v nezařazených a uživatel ji teď nahrál přímo u přiznání: tím vazbu určil.
+            return array_merge($this->confirmMatch($supplierId, (int) $existing['id'], (int) $target['id'], $userId), [
+                'status' => self::STATUS_ALREADY_PROCESSED,
+                'reason' => 'duplicate_upload_completed',
+            ]);
+        }
 
         if ($outboxId === null) {
             return $result + [

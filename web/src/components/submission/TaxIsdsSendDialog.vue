@@ -19,6 +19,7 @@ const props = defineProps<{
   submissionId: number
   title: string
   clientMode?: boolean
+  epoPreview?: boolean
 }>()
 const emit = defineEmits<{ close: []; sent: []; changed: [] }>()
 const { t, locale } = useI18n()
@@ -118,6 +119,9 @@ onMounted(() => { void enqueue() })
         </div>
 
         <template v-else-if="queued">
+          <p v-if="epoPreview" data-test="tax-isds-preview" class="rounded-lg border border-warning-500/30 bg-warning-50 p-3 text-sm text-warning-800">
+            {{ t('reports.submissions.isds.preview_warning') }}
+          </p>
           <div class="rounded-lg border border-primary-500/25 bg-primary-50 p-3 text-sm text-primary-900">
             <p>{{ t('reports.submissions.isds.receipt_note') }}</p>
             <p class="mt-1 text-primary-800">{{ t('reports.submissions.isds.defects_note') }}</p>

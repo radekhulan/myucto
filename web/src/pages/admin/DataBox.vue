@@ -19,6 +19,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { IsdsStoredAccess } from '@/api/isdsAccess'
 import { isAxiosError } from 'axios'
+import { epoSubmissionsApi } from '@/api/epoSubmissions'
+import { EPO_XML_UPLOAD_URL, INCOME_TAX_FORMS } from '@/utils/epoAttemptState'
 import { navigateFullPage } from '@/workspace/fullPageNavigation'
 import { pageLocation, replacePageLocation } from '@/workspace/pageLocation'
 import {
@@ -89,6 +91,9 @@ const { t } = useI18n()
 const toast = useToast()
 const supplierStore = useSupplierStore()
 const auth = useAuthStore()
+const canDownloadTaxXml = computed(() => auth.isClientRole || !auth.canRead('reports')
+  ? auth.canRead('reports.submissions')
+  : auth.canRead('reports.export'))
 
 type Tab = 'access' | 'outbox' | 'inbox' | 'notices' | 'recipients'
 const tab = ref<Tab>('access')
@@ -100,6 +105,7 @@ const tab = ref<Tab>('access')
  * zprávy stejné, a musela svou hledat podle názvu souboru.
  */
 const focusOutboxId = ref<number | null>(null)
+let focusIncomeTax = false
 const deletingCredential = ref(false)
 
 async function removeCredential() {
@@ -179,7 +185,7 @@ function ensureDefaultYears(): boolean {
   defaultYearsApplied.value = true
   let changed = false
   const outboxDefault = pickDefaultYear(outboxYears.value)
-  if (outboxYear.value === null && outboxDefault !== null) {
+  if (!focusIncomeTax && outboxYear.value === null && outboxDefault !== null) {
     outboxYear.value = outboxDefault
     changed = true
   }
@@ -438,6 +444,8 @@ const receiptInput = ref<HTMLInputElement | null>(null)
 const uploadTargetId = ref<number | null>(null)
 const markSentFor = ref<number | null>(null)
 const markSentMessageId = ref('')
+const markSentAt = ref('')
+const localTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
 // ── Přístup konkrétní firmy ──────────────────────────────────────────────────
 // Odesílací brána nechává volbu přihlášení na oficiální stránce ISDS. Uložený
@@ -628,6 +636,11 @@ function acceptanceTone(state: AcceptanceState): string {
   }
 }
 
+/** Uzavřená zpráva s přiznáním, jejíž odeslání se doložilo až dodatečně. Stav fronty už změnit nejde. */
+function provenSent(row: OutboxSubmission): boolean {
+  return row.resend_blocked === true && !!row.external_message_id && ['failed', 'cancelled'].includes(row.dispatch_state)
+}
+
 /** Dodáním splněná povinnost: úřad se nevyjádří a nikdo na něj nečeká. */
 function settledByDelivery(row: OutboxSubmission): boolean {
   return row.settles_on_delivery === true
@@ -660,11 +673,13 @@ function scrollToReceiptsBatch() {
  * outline.
  */
 function primaryAction(row: OutboxSubmission): 'send' | 'confirm' | 'resolve' | 'uploadReceipt' | null {
+  if (row.sent_at_required) return null
   if (row.dispatch_state === 'send_uncertain' || row.dispatch_state === 'sending') return 'resolve'
   // `failed` nabízí totéž co `ready`: neúspěšný pokus není konec cesty. Chyby,
   // na kterých odesílání padá, nastávají před zpracováním u úřadu, takže tam nic
   // neleží a zpráva je pořád platná. Bez toho zůstala připravená zpráva viset
   // bez jediného tlačítka.
+  if (row.resend_blocked) return null
   if (row.dispatch_state === 'ready' || row.dispatch_state === 'failed') {
     return row.channel === 'isds' ? 'send' : 'confirm'
   }
@@ -672,9 +687,24 @@ function primaryAction(row: OutboxSubmission): 'send' | 'confirm' | 'resolve' | 
   return null
 }
 
+function isIncomeTaxMessage(row: OutboxSubmission): boolean {
+  return row.channel === 'isds' && row.artifact_kind === 'tax_submission' && INCOME_TAX_FORMS.includes(row.agenda_code.toLowerCase())
+}
+
+/** Přiznání, které znovu poslat nejde, může přesto dostat číslo zprávy: je to důkaz, že odešlo. */
+function canMarkSent(row: OutboxSubmission): boolean {
+  if (isIncomeTaxMessage(row)) {
+    if (row.sent_at_required) return true
+    return !row.external_message_id && ['ready', 'send_uncertain', 'failed', 'cancelled'].includes(row.dispatch_state)
+  }
+  return primaryAction(row) === 'send'
+    || (row.channel === 'isds' && row.resend_blocked === true && !row.external_message_id)
+}
+
 /** Ukazuje se u připraveného ISDS podání: konkrétní postup, ne obecná nápověda. */
 function needsManualSteps(row: OutboxSubmission): boolean {
   return row.channel === 'isds'
+    && !row.resend_blocked && !row.sent_at_required
     && (row.dispatch_state === 'ready' || row.dispatch_state === 'failed')
 }
 
@@ -1042,25 +1072,37 @@ async function submitAnswer(notice: DefectNotice) {
 
 function startMarkSent(row: OutboxSubmission) {
   markSentFor.value = markSentFor.value === row.id ? null : row.id
-  markSentMessageId.value = ''
+  markSentMessageId.value = row.sent_at_required ? row.external_message_id ?? '' : ''
+  markSentAt.value = ''
 }
 
 async function submitMarkSent(row: OutboxSubmission) {
+  if (!canMarkSent(row) || busyId.value === row.id) return
   const messageId = markSentMessageId.value.trim()
   if (messageId === '') {
     toast.error(t('databox.outbox.messageIdRequired'))
     return
   }
+  const sentAt = isIncomeTaxMessage(row) ? new Date(markSentAt.value) : null
+  if (sentAt && (!Number.isFinite(sentAt.getTime()) || sentAt.getTime() > Date.now())) {
+    toast.error(t('databox.outbox.sentAtInvalid'))
+    return
+  }
   busyId.value = row.id
   try {
-    const result = await dataBoxApi.markSentManually(row.id, messageId)
+    const result = sentAt
+      ? await dataBoxApi.markSentManually(row.id, messageId, sentAt.toISOString())
+      : await dataBoxApi.markSentManually(row.id, messageId)
     if (result.validation?.status === 'failed') {
-      toast.error(t('databox.outbox.validationFailed'))
+      // Uzavřený zůstává po zápisu čísla jen řádek s přiznáním, viz provenSent().
+      const proven = ['failed', 'cancelled'].includes(result.row.dispatch_state)
+      toast.error(t(proven ? 'databox.outbox.provenValidationFailed' : 'databox.outbox.validationFailed'))
     } else {
-      toast.success(t('databox.outbox.markedSent'))
+      toast.success(t(row.sent_at_required ? 'databox.outbox.sentAtSaved' : 'databox.outbox.markedSent'))
     }
     markSentFor.value = null
     markSentMessageId.value = ''
+    markSentAt.value = ''
     await loadAll()
   } catch (e) {
     toast.error(apiErrorMessage(e))
@@ -1211,10 +1253,12 @@ async function resolveUncertain(row: OutboxSubmission, access?: IsdsStoredAccess
       : await dataBoxApi.resolve(row.id, environment.value)
     if (!isCurrent()) return
     if (updated.dispatch_state !== 'send_uncertain' && updated.dispatch_state !== 'sending') resolveRowId.value = null
-    if (updated.dispatch_state === 'sent') {
+    if (updated.dispatch_state === 'sent' || updated.lookup === 'found') {
       toast.success(t('databox.outbox.resolvedSent'))
     } else if (updated.dispatch_state === 'failed') {
       toast.success(t('databox.outbox.resolvedNotSent'))
+    } else if (updated.lookup === 'not_found') {
+      toast.warning(t('databox.outbox.resolveNotFoundYet'))
     } else {
       toast.error(t('databox.outbox.resolveInconclusive'))
     }
@@ -1427,7 +1471,8 @@ function toggleReceiptRow(id: number) {
 }
 
 function toggleResolve(row: OutboxSubmission) {
-  if (!row.isds_sender_box_id) {
+  // Známé číslo zprávy server jen dopíše, přístup do schránky k tomu nepotřebuje.
+  if (!row.isds_sender_box_id || row.external_message_id) {
     void resolveUncertain(row)
     return
   }
@@ -1906,6 +1951,28 @@ async function handleGatewayReturn(): Promise<boolean> {
   return true
 }
 
+async function locateIncomeTaxMessage(id: number) {
+  const scope = inboxAccess.scope.value
+  const initialPage = outbox.value
+  let first = 1
+  let last = Math.ceil(outboxTotal.value / outboxPageSize) - 1
+  while (first <= last) {
+    const pageIndex = Math.floor((first + last) / 2)
+    const offset = pageIndex * outboxPageSize
+    const page = await dataBoxApi.outbox(environment.value, outboxPageSize, offset, null, null)
+    if (scope !== inboxAccess.scope.value || outbox.value !== initialPage || outboxYear.value || outboxMonth.value) return
+    if (page.items.some(row => row.id === id)) {
+      outbox.value = page.items
+      outboxOffset.value = offset
+      outboxTotal.value = page.total
+      return
+    }
+    if (!page.items.length || page.items[0].id < id) last = pageIndex - 1
+    else first = pageIndex + 1
+  }
+  toast.info(t('databox.outbox.notFound'))
+}
+
 onMounted(async () => {
   const params = pageLocation(route).searchParams
   const requestedTab = params.get('tab') ?? (inboxFromUrl ? 'inbox' : null)
@@ -1915,6 +1982,7 @@ onMounted(async () => {
   const requestedOutbox = Number(params.get('outbox'))
   if (Number.isInteger(requestedOutbox) && requestedOutbox > 0) {
     focusOutboxId.value = requestedOutbox
+    focusIncomeTax = params.get('income_tax') === '1'
   }
   await loadGatewayRegistrations()
   const returning = await handleGatewayReturn()
@@ -1923,7 +1991,19 @@ onMounted(async () => {
   if (!returning || gatewayNotice.value?.state !== 'awaiting_approval') await loadAll()
   // Odkaz na konkrétní podání (z daní nebo mezd) vede k jeho odeslání, ne
   // jen k řádku v seznamu.
+  if (focusIncomeTax && !returning && !outbox.value.some(row => row.id === requestedOutbox)) {
+    try {
+      await locateIncomeTaxMessage(requestedOutbox)
+    } catch (e) {
+      toast.error(apiErrorMessage(e))
+    }
+  }
   const focused = outbox.value.find(row => row.id === focusOutboxId.value)
+  if (focused && focusIncomeTax && focused.sent_at_required && canMarkSent(focused)) startMarkSent(focused)
+  if (focused && focusIncomeTax) {
+    await nextTick()
+    document.querySelector('[data-test="outbox-focused"]')?.scrollIntoView?.({ block: 'center' })
+  }
   if (focused && primaryAction(focused) === 'send') sendOpenFor.value = focused.id
   // Bez výslovné záložky v adrese se otevřou Odchozí podání, když v nich něco
   // čeká na odeslání nebo na doručenku — to je důvod, proč sem účetní jde.
@@ -1931,7 +2011,7 @@ onMounted(async () => {
 })
 
 const outboxNeedsAttention = computed(() => outbox.value.some(row =>
-  ['ready', 'sending', 'send_uncertain'].includes(String(row.dispatch_state))
+  row.sent_at_required || ['ready', 'sending', 'send_uncertain'].includes(String(row.dispatch_state))
   || (String(row.dispatch_state) === 'sent' && row.receipt_document_id === null),
 ))
 
@@ -1959,7 +2039,7 @@ async function refreshLists() {
 }
 
 useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLoading.value
-  && !receiptsBusy.value && !assignBusy.value && busyId.value === null && sendOpenFor.value === null)
+  && !receiptsBusy.value && !assignBusy.value && busyId.value === null && sendOpenFor.value === null && markSentFor.value === null)
 </script>
 
 <template>
@@ -2406,8 +2486,8 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
 
           <!-- DVĚ osy vedle sebe. Nikdy jeden sloučený štítek. -->
           <div class="flex flex-wrap items-center gap-2">
-            <span class="rounded-full px-2 py-0.5 text-xs font-medium" :class="dispatchTone(row.dispatch_state)">
-              {{ t(`databox.dispatch.${row.dispatch_state}`) }}
+            <span class="rounded-full px-2 py-0.5 text-xs font-medium" :class="dispatchTone(provenSent(row) ? 'delivered' : row.dispatch_state)" data-test="outbox-dispatch">
+              {{ provenSent(row) ? t('databox.outbox.provenSentState') : t(`databox.dispatch.${row.dispatch_state}`) }}
             </span>
             <span class="rounded-full px-2 py-0.5 text-xs font-medium" :class="outboxAcceptanceTone(row)" data-test="outbox-acceptance">
               {{ outboxAcceptanceLabel(row) }}
@@ -2417,7 +2497,13 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
 
         <!-- Věta, podle které se dá jednat -->
         <p
-          v-if="settledByDelivery(row)"
+          v-if="row.sent_at_required"
+          class="mt-3 rounded-md bg-warning-50 p-2 text-sm text-warning-800 dark:bg-warning-900/20 dark:text-warning-200"
+        >
+          {{ t('databox.outbox.sentAtRequired') }}
+        </p>
+        <p
+          v-else-if="settledByDelivery(row)"
           class="mt-3 rounded-md bg-neutral-50 p-2 text-sm text-neutral-600"
           data-test="outbox-settled-by-delivery"
         >
@@ -2436,18 +2522,35 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
           {{ t('databox.outbox.uncertainHint') }}
         </p>
         <p
-          v-else-if="row.last_error_message"
+          v-else-if="row.last_error_message && !provenSent(row)"
           class="mt-3 rounded-md bg-danger-50 p-2 text-sm text-danger-700 dark:bg-danger-900/20 dark:text-danger-200"
         >
           {{ row.last_error_message }}
         </p>
+        <p
+          v-if="row.resend_blocked && ['failed', 'cancelled'].includes(row.dispatch_state)"
+          data-test="outbox-resend-blocked"
+          class="mt-3 rounded-md bg-neutral-50 p-2 text-sm text-neutral-600"
+        >
+          {{ provenSent(row) ? t('databox.outbox.provenSent') : t('databox.outbox.resendInArchive') }}
+        </p>
+
+        <div v-if="isIncomeTaxMessage(row)" class="mt-3 flex flex-wrap items-center gap-2 text-xs text-neutral-600">
+          <a v-if="canDownloadTaxXml" :href="epoSubmissionsApi.xmlUrl(row.artifact_id)" data-test="outbox-archive-xml" class="font-medium text-primary-700 underline">
+            {{ t('databox.outbox.archiveXml') }}
+          </a>
+          <a :href="EPO_XML_UPLOAD_URL" target="_blank" rel="noopener noreferrer" class="font-medium text-primary-700 underline">
+            {{ t('databox.outbox.xmlPortal') }}
+          </a>
+          <span>{{ t('databox.outbox.xmlPortalHint') }}</span>
+        </div>
 
         <!-- ── Zrušená zpráva ≠ smazané podání ──
              Kořen zmatku: „Zrušit" ruší odchozí zprávu, ale hlášení dál čeká
              na odeslání a jiná obrazovka ho poctivě ukazuje jako připravené.
              Obě mají pravdu o něčem jiném; tady se to říká nahlas. -->
         <p
-          v-if="row.dispatch_state === 'cancelled' && row.source_obligation?.pending"
+          v-if="row.dispatch_state === 'cancelled' && row.source_obligation?.pending && !provenSent(row)"
           class="mt-3 rounded-md bg-warning-50 p-2 text-sm text-warning-800 dark:bg-warning-900/20 dark:text-warning-200"
           data-test="outbox-source-still-pending"
         >
@@ -2521,7 +2624,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
           v-if="row.artifact_validation_status === 'failed'"
           class="mt-3 rounded-md bg-danger-50 p-2 text-sm text-danger-700 dark:bg-danger-900/20 dark:text-danger-200"
         >
-          {{ t('databox.outbox.validationFailed') }}
+          {{ provenSent(row) ? t('databox.outbox.provenValidationFailed') : t('databox.outbox.validationFailed') }}
         </p>
 
         <div
@@ -2538,19 +2641,27 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
 
         <!-- „Odeslal jsem to" — ID zprávy je přesný identifikátor, ne formalita. -->
         <div
-          v-if="markSentFor === row.id"
+          v-if="markSentFor === row.id && canMarkSent(row)"
           class="mt-3 rounded-md border border-neutral-200 p-3"
         >
           <label class="block">
             <span class="text-sm font-medium">{{ t('databox.outbox.messageIdLabel') }}</span>
-            <input v-model="markSentMessageId" type="text" maxlength="64" class="form-input mt-1 w-full sm:w-72" />
+            <input v-model="markSentMessageId" data-test="outbox-message-id" :readonly="!!row.sent_at_required && !!row.external_message_id" type="text" maxlength="64" class="form-input mt-1 w-full sm:w-72" />
             <span class="mt-1 block text-xs text-neutral-500">
               {{ t('databox.outbox.messageIdHint') }}
+            </span>
+          </label>
+          <label v-if="isIncomeTaxMessage(row)" class="mt-3 block">
+            <span class="text-sm font-medium">{{ t('databox.outbox.sentAtLabel') }}</span>
+            <input v-model="markSentAt" type="datetime-local" step="1" required data-test="outbox-sent-at" class="form-input mt-1 block w-full sm:w-72" />
+            <span class="mt-1 block text-xs text-neutral-500">
+              {{ t('databox.outbox.sentAtHint', { zone: localTimeZone }) }}
             </span>
           </label>
           <div class="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
+              data-test="outbox-mark-sent-confirm"
               :class="btnFilled('primary')"
               :disabled="busyId === row.id"
               @click="submitMarkSent(row)"
@@ -2558,7 +2669,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
               <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" />
               </svg>
-              {{ t('databox.outbox.markSentConfirm') }}
+              {{ t(row.sent_at_required ? 'databox.outbox.saveSentAt' : 'databox.outbox.markSentConfirm') }}
             </button>
             <button type="button" :class="btnOutline('neutral')" @click="markSentFor = null">
               {{ t('common.cancel') }}
@@ -2583,7 +2694,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
             {{ sendOpenFor === row.id ? t('databox.outbox.sendHide') : t('databox.outbox.send') }}
           </button>
           <button
-            v-if="primaryAction(row) === 'send' && markSentFor !== row.id"
+            v-if="canMarkSent(row) && markSentFor !== row.id"
             type="button"
             class="whitespace-nowrap"
             :class="btnOutline('neutral')"
@@ -2594,7 +2705,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
             <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" />
             </svg>
-            {{ t('databox.outbox.markSent') }}
+            {{ t(row.sent_at_required ? 'databox.outbox.addSentAt' : 'databox.outbox.markSent') }}
           </button>
           <button
             v-if="primaryAction(row) === 'uploadReceipt'"
@@ -2609,7 +2720,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
             {{ t('databox.outbox.uploadReceipt') }}
           </button>
           <button
-            v-else-if="row.channel === 'isds' && !row.receipt_document_id && row.dispatch_state !== 'cancelled'"
+            v-else-if="row.channel === 'isds' && !row.receipt_document_id && (row.dispatch_state !== 'cancelled' || isIncomeTaxMessage(row))"
             type="button"
             :class="btnOutline('neutral')"
             :disabled="saving"

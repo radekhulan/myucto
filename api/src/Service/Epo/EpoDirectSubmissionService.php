@@ -237,6 +237,14 @@ final class EpoDirectSubmissionService
         $pdo = $this->db->pdo();
         $pdo->beginTransaction();
         try {
+            // Mezi kontrolou výš a zabráním pokusu mohl někdo přiznání znovu otevřít. První čtení transakce
+            // musí zamykat, jinak by kontrola viděla starý stav.
+            if (IncomeTaxSubmissionGate::covers((string) $submission['form_code'])) {
+                $this->epo->lockSubmission($submissionId, $supplierId);
+                (new IncomeTaxSubmissionGate($this->db))->assertStillCurrent($supplierId, $submission, 'epo');
+                // Zpráva se mohla zařadit až po kontrole výš a odesílací brána z ní může právě vkládat koncept.
+                $this->assertNoIsdsDispatch($submissionId, $supplierId);
+            }
             $superseded = $supersedeHandoff
                 ? $this->direct->cancelOpenAssistedAttempts($submissionId, $supplierId, $environment)
                 : [];
@@ -253,7 +261,9 @@ final class EpoDirectSubmissionService
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            throw $e;
+            throw $e instanceof \MyInvoice\Service\Tax\Return\TaxReturnException
+                ? new EpoSubmissionException($e->errorCode, $e->getMessage(), $e->httpStatus)
+                : (EpoSubmissionException::busy($e, (string) $submission['form_code']) ?? $e);
         }
         if (!$claimed) {
             throw new EpoSubmissionException(
@@ -1658,6 +1668,8 @@ final class EpoDirectSubmissionService
                 (new VatAnnualFilingGuard($this->submissions))->assertCurrent($supplierId, $submission);
             } catch (\MyInvoice\Service\Tax\Return\TaxReturnException|PostingException $e) {
                 throw new EpoSubmissionException($e->errorCode, $e->getMessage(), $e->httpStatus);
+            } catch (\PDOException $e) {
+                throw EpoSubmissionException::busy($e, $formCode) ?? $e;
             }
         }
         if (in_array($formCode, self::MOSS_OSS_FORMS, true)) {
@@ -1702,22 +1714,13 @@ final class EpoDirectSubmissionService
         ) {
             throw new EpoSubmissionException(
                 'already_submitted',
-                'Tento XML snapshot už byl podán.',
+                IncomeTaxSubmissionGate::alreadyMarkedMessage((string) $submission['form_code'], 'Tento XML snapshot už byl podán.'),
                 409,
             );
         }
         // Neúčinný test `test=1` nic nepodává, takže ho fronta datové schránky neblokuje.
-        if (
-            !$allowSubmitted
-            && !$epoTest
-            && $this->epo->activeIsdsDispatch($submissionId, $supplierId) !== null
-        ) {
-            throw new EpoSubmissionException(
-                'isds_dispatch_active',
-                'Tento snapshot je zařazený k odeslání datovou schránkou nebo jí už odešel.'
-                    . ' Jedno podání se posílá jen jednou cestou — zprávu ve frontě nejdřív zrušte.',
-                409,
-            );
+        if (!$allowSubmitted && !$epoTest) {
+            $this->assertNoIsdsDispatch($submissionId, $supplierId);
         }
         if ((string) $submission['validation_status'] !== 'passed') {
             throw new EpoSubmissionException(
@@ -1736,6 +1739,18 @@ final class EpoDirectSubmissionService
             );
         }
         return $submission;
+    }
+
+    private function assertNoIsdsDispatch(int $submissionId, int $supplierId): void
+    {
+        if ($this->epo->activeIsdsDispatch($submissionId, $supplierId) !== null) {
+            throw new EpoSubmissionException(
+                'isds_dispatch_active',
+                'Tento snapshot je zařazený k odeslání datovou schránkou nebo jí už odešel.'
+                    . ' Jedno podání se posílá jen jednou cestou — zprávu ve frontě nejdřív zrušte.',
+                409,
+            );
+        }
     }
 
     private function fail(

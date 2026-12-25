@@ -27,6 +27,8 @@ const m = vi.hoisted(() => ({
   defectNotices: vi.fn(),
   gatewayCapabilities: vi.fn(),
   gatewayStart: vi.fn(),
+  resolve: vi.fn(),
+  toastWarning: vi.fn(),
   gatewayComplete: vi.fn(),
   gatewayCompletePayroll: vi.fn(),
   toastSuccess: vi.fn(),
@@ -45,6 +47,7 @@ vi.mock('@/api/dataBox', () => ({
     defectNotices: m.defectNotices,
     gatewayCapabilities: m.gatewayCapabilities,
     gatewayStart: m.gatewayStart,
+    resolve: m.resolve,
     gatewayComplete: m.gatewayComplete,
     gatewayCompletePayroll: m.gatewayCompletePayroll,
   },
@@ -63,7 +66,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'cs' }, t: (key:
 vi.mock('@/composables/useFormat', () => ({ formatUtcDateTime: (value: string) => value }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (e: unknown) => String(e) }))
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ success: m.toastSuccess, error: m.toastError, info: m.toastInfo }),
+  useToast: () => ({ success: m.toastSuccess, error: m.toastError, info: m.toastInfo, warning: m.toastWarning }),
 }))
 vi.mock('@/stores/supplier', () => ({
   useSupplierStore: () => ({ currentSupplier: { company_name: 'Testovací firma' } }),
@@ -276,6 +279,42 @@ describe('odesílací brána na obrazovce datové schránky', () => {
     await continueButton!.trigger('click')
     expect(assign).toHaveBeenCalledWith(expect.stringContaining('/as/login'))
   })
+
+  it('zpráva, kterou nejde poslat znovu, řekne u řádku, co dělat', async () => {
+    m.outbox.mockResolvedValue({
+      items: [
+        submission({ id: 91, dispatch_state: 'failed', resend_blocked: true }),
+        submission({ id: 92, dispatch_state: 'failed', resend_blocked: true, external_message_id: 'DM-1' }),
+        submission({ id: 93, dispatch_state: 'failed' }),
+      ],
+      total: 3,
+    })
+    const wrapper = await mountPage()
+    expect(wrapper.findAll('[data-test="outbox-resend-blocked"]').map(hint => hint.text()))
+      .toEqual(['databox.outbox.resendInArchive', 'databox.outbox.provenSent'])
+  })
+
+  it('doložené odeslání neukazuje jako neodeslané, neúspěšná zpráva bez dokladu chybu dál ukazuje', async () => {
+    const pending = { kind: 'tax_submission', status: 'downloaded', agenda_code: 'DPPDP9', period: '2024', pending: true } as OutboxSubmission['source_obligation']
+    m.outbox.mockResolvedValue({
+      items: [
+        submission({ id: 91, dispatch_state: 'failed', resend_blocked: true, external_message_id: 'DM-1', last_error_message: 'Stará chyba', artifact_validation_status: 'failed' }),
+        submission({ id: 92, dispatch_state: 'cancelled', resend_blocked: true, external_message_id: 'DM-2', source_obligation: pending }),
+        submission({ id: 93, dispatch_state: 'failed', last_error_message: 'Platná chyba', artifact_validation_status: 'failed' }),
+        submission({ id: 94, dispatch_state: 'cancelled', source_obligation: pending }),
+      ],
+      total: 4,
+    })
+    const wrapper = await mountPage()
+    expect(wrapper.findAll('[data-test="outbox-dispatch"]').map(badge => badge.text()))
+      .toEqual(['databox.outbox.provenSentState', 'databox.outbox.provenSentState', 'databox.dispatch.failed', 'databox.dispatch.cancelled'])
+    expect(wrapper.text()).not.toContain('Stará chyba')
+    expect(wrapper.text()).toContain('Platná chyba')
+    expect(wrapper.text().split('databox.outbox.provenValidationFailed')).toHaveLength(2)
+    expect(wrapper.text().split('databox.outbox.validationFailed')).toHaveLength(2)
+    expect(wrapper.findAll('[data-test="outbox-source-still-pending"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-test="outbox-send"]')).toHaveLength(1)
+  })
 })
 
 describe('návrat z datové schránky', () => {
@@ -334,6 +373,27 @@ describe('návrat z datové schránky', () => {
     await mountPage()
 
     expect(assign).toHaveBeenCalledWith(expect.stringContaining('/as/koncept/view'))
+  })
+
+  it('nenalezené přiznání nehlásí jako nedostupnou schránku a neúspěšné z brány nenabídne odeslat', async () => {
+    const row = submission({ dispatch_state: 'send_uncertain' })
+    m.resolve.mockResolvedValue({ ...row, lookup: 'not_found' })
+    const wrapper = mount(DataBox, { shallow: true })
+    await flushPromises()
+    const vm = wrapper.vm as any
+    await vm.resolveUncertain(row)
+    expect(m.toastWarning).toHaveBeenCalledWith('databox.outbox.resolveNotFoundYet')
+    expect(m.toastError).not.toHaveBeenCalled()
+    m.resolve.mockResolvedValue({ ...row, dispatch_state: 'failed', lookup: 'found' })
+    await vm.resolveUncertain(row)
+    expect(m.toastSuccess).toHaveBeenCalledWith('databox.outbox.resolvedSent')
+    expect(vm.primaryAction(submission({ dispatch_state: 'failed' }))).not.toBeNull()
+    expect(vm.primaryAction(submission({ dispatch_state: 'failed', resend_blocked: true }))).toBeNull()
+    expect(vm.canMarkSent(submission({ dispatch_state: 'failed', resend_blocked: true }))).toBe(true)
+    m.resolve.mockClear()
+    vm.toggleResolve({ ...row, isds_sender_box_id: 'abcdefg', external_message_id: 'DM-1' })
+    expect(m.resolve).toHaveBeenCalledTimes(1)
+    expect(vm.canMarkSent(submission({ dispatch_state: 'failed', resend_blocked: true, external_message_id: 'DM-1' }))).toBe(false)
   })
 
   /**

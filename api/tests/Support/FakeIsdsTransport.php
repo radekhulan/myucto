@@ -48,6 +48,9 @@ final class FakeIsdsTransport implements IsdsTransport
     /** Co udělá další volání findSentBySenderIdent(): 'auto'|'fail' */
     public string $probeBehaviour = 'auto';
 
+    /** Co se stane jinde, zatímco se zpráva odesílá. */
+    public ?\Closure $duringSend = null;
+
     /** @var list<array<string,mixed>> */
     public array $inboxMessages = [];
 
@@ -98,6 +101,10 @@ final class FakeIsdsTransport implements IsdsTransport
         array $files,
     ): IsdsSendReceipt {
         $this->callLog[] = 'createMessage';
+        [$during, $this->duringSend] = [$this->duringSend, null];
+        if ($during !== null) {
+            $during();
+        }
 
         switch ($this->sendBehaviour) {
             case 'timeout':

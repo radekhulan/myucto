@@ -276,6 +276,17 @@ final class DirectIsdsInboxTransport implements IsdsTransport
         return IsdsSendReceipt::accepted($messageId, $code);
     }
 
+    public static function probeCoversAttempt(?string $confirmedAt, int $probeStarted): bool
+    {
+        if ($confirmedAt === null) {
+            return false;
+        }
+        $attempt = new \DateTimeImmutable($confirmedAt);
+        $now = new \DateTimeImmutable();
+        return $attempt > $now->modify(self::PROBE_LOOKBACK)
+            && $attempt->getTimestamp() <= $probeStarted - 15 * 60;
+    }
+
     public function findSentBySenderIdent(ChannelContext $context, string $senderIdent, string $lookback = self::PROBE_LOOKBACK): ?string
     {
         $senderIdent = trim($senderIdent);

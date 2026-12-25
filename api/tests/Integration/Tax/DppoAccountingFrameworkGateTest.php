@@ -241,10 +241,28 @@ final class DppoAccountingFrameworkGateTest extends TestCase
         }
     }
 
+    public function testHandoffRejectsFalse500XmlForActual504Period(): void
+    {
+        $xml = '<Pisemnost><DPPDP9><VetaD zdobd_od="01.07.2026" zdobd_do="30.06.2027" uv_vyhl="500" typ_dapdpp="A"/></DPPDP9></Pisemnost>';
+        $id = (new TaxSubmissionRepository($this->db))->archive($this->supplierId, 'dppdp9', 2027, null, null, $xml, [], 'passed', [], null);
+        try {
+            $this->container->get(\MyInvoice\Service\Epo\EpoSubmissionService::class)->createHandoff($id, $this->supplierId, null);
+            self::fail('Předání DPPO 504 nesmí vzniknout.');
+        } catch (EpoSubmissionException $e) {
+            self::assertSame('dppo_accounting_framework_not_supported', $e->errorCode);
+            self::assertSame(422, $e->httpStatus);
+        }
+    }
+
     public function testHistorical500SubmissionStillPassesTransportGuard(): void
     {
         $xml = '<Pisemnost><DPPDP9><VetaD zdobd_od="01.07.2025" zdobd_do="30.06.2026" uv_vyhl="500"/></DPPDP9></Pisemnost>';
         $id = (new TaxSubmissionRepository($this->db))->archive($this->supplierId, 'dppdp9', 2026, null, null, $xml, [], 'passed', [], null);
+        $returns = new TaxReturnRepository($this->db);
+        $row = $returns->create($this->supplierId, 2026, 'po', [], null);
+        $userId = (int) $this->db->pdo()->query('SELECT id FROM users ORDER BY id LIMIT 1')->fetchColumn();
+        $snapshotId = $returns->createSnapshot((int) $row['id'], $this->supplierId, [], [], $xml, 'passed', [], $userId);
+        $returns->finalize($this->supplierId, 2026, 'po', [], 1, snapshotId: $snapshotId);
         $method = new \ReflectionMethod(EpoDirectSubmissionService::class, 'validatedSubmission');
         self::assertSame($id, $method->invoke($this->container->get(EpoDirectSubmissionService::class), $id, $this->supplierId)['id']);
         self::assertSame($xml, $this->container->get(DefaultSubmissionArtifactResolver::class)->resolve($this->supplierId, 'tax_submission', $id)['bytes']);

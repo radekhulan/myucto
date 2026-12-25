@@ -105,6 +105,30 @@ final class TaxSubmissionEpoAction
         return Json::ok($response, $this->settingsPayload($supplierId));
     }
 
+    public function checkHandoff(Request $request, Response $response, array $args): Response
+    {
+        $response = $response->withHeader('Cache-Control', 'no-store');
+        if (($denied = $this->guard($request, $response, AccessLevel::WRITE)) !== null) {
+            return $denied;
+        }
+        $supplierId = SupplierGuard::currentId($request);
+        $submissionId = (int) ($args['id'] ?? 0);
+        if (($denied = $this->deniedSubmission($request, $response, $submissionId, $supplierId)) !== null) {
+            return $denied;
+        }
+        $body = (array) ($request->getParsedBody() ?? []);
+        $attemptId = $body['attempt_id'] ?? null;
+        if (!is_int($attemptId) || $attemptId <= 0) {
+            return Json::error($response, 'invalid_attempt_id', 'Vyberte platné předání do EPO.', 400);
+        }
+        try {
+            $this->service->checkHandoff($submissionId, $supplierId, $attemptId);
+        } catch (EpoSubmissionException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->details);
+        }
+        return Json::ok($response, ['ready' => true]);
+    }
+
     public function handoff(Request $request, Response $response, array $args): Response
     {
         if (($denied = $this->guard($request, $response, AccessLevel::WRITE)) !== null) {

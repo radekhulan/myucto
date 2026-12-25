@@ -10,10 +10,24 @@ use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Middleware\TenantDomainMiddleware;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\Submission\SubmissionOutboxAttemptRepository;
+use MyInvoice\Repository\Submission\SubmissionOutboxRepository;
+use MyInvoice\Repository\Submission\SubmissionRecipientRepository;
 use MyInvoice\Repository\TaxReturnRepository;
+use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Reports\StatementNotesService;
+use MyInvoice\Service\Epo\Isds\TaxSubmissionDispatchProjection;
+use MyInvoice\Service\Payroll\Submission\PayrollSubmissionDispatchProjection;
+use MyInvoice\Service\Submission\Channel\ChannelContext;
+use MyInvoice\Service\Submission\Channel\ChannelCredentials;
+use MyInvoice\Service\Submission\Channel\Epo\EpoChannel;
+use MyInvoice\Service\Submission\Channel\Isds\IsdsChannel;
+use MyInvoice\Service\Submission\SubmissionArtifactResolver;
+use MyInvoice\Service\Submission\SubmissionArtifactValidator;
+use MyInvoice\Service\Submission\SubmissionChannelRegistry;
+use MyInvoice\Service\Submission\SubmissionOutboxService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoArchiveBuilder;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoClassificationBridge;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoComputation;
@@ -32,9 +46,11 @@ use MyInvoice\Service\Tax\Return\TaxReturnReportBuilder;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
 use MyInvoice\Service\Tenant\TenantDomainContext;
 use MyInvoice\Service\Validation\XmlSchemaValidator;
+use MyInvoice\Tests\Support\FakeIsdsTransport;
 use MyInvoice\Tests\Support\NonprofitDppoAcceptanceFixture;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
 
@@ -218,6 +234,52 @@ final class NonprofitDppoNegativeExclusionHttpTest extends TestCase
         $again = $service->buildXml($this->supplier, 2026, 'po')['xml'];
         self::assertStringContainsString('kc_ii72_62="19"', $again);
         self::assertArrayHasKey('filing_proof_hash', $gate->submission($this->supplier, ['xml_content' => $again] + $submission, true));
+    }
+
+    /** Zpráva zařazená dřív, než se záporný ř. 40 přestal podávat, zůstane neodeslaná: kontrola se opakuje i při odeslání z fronty. */
+    public function testQueuedReturnWithNegativeLine40IsNotSent(): void
+    {
+        $db = $this->property('db');
+        $container = $this->property('container');
+        $this->profile('narrow_vpp');
+        $this->invoke('post', '602', '1000.00');
+        $this->flip($this->invoke('post', '518', '19.00'));
+        $this->confirm('narrow_vpp');
+        $this->acceptAndDescribe();
+        $service = $container->get(TaxReturnService::class);
+        $draft = $service->getReturn($this->supplier, 2026, 'po', $this->actor);
+        $final = $service->finalize($this->supplier, 2026, 'po', $draft['return']['row_version'], $this->actor,
+            expectedNonprofitFilingProofHash: $draft['nonprofit_filing_proof_hash']);
+        $xml = $this->rewriteAsStoredBefore((int) $final['return']['final_snapshot_id']);
+        self::assertStringContainsString('kc_ii50_40="-19"', $xml);
+
+        $artifactId = (new TaxSubmissionRepository($db))->archive($this->supplier, 'dppdp9', 2026, null, null, $xml, [], 'passed', [], $this->actor);
+        $outbox = new SubmissionOutboxRepository($db);
+        $id = (int) $outbox->enqueue([
+            'supplier_id' => $this->supplier, 'environment' => 'test', 'channel' => 'isds',
+            'agenda_code' => 'DPPDP9', 'recipient_id' => null, 'recipient_box_id' => 'abcdefg',
+            'subject' => 'Syntetické DPPO', 'artifact_kind' => 'tax_submission', 'artifact_id' => $artifactId,
+            'artifact_filename' => 'synthetic-dppo.xml', 'artifact_sha256' => hash('sha256', $xml),
+            'correlation_reference' => 'TEST-DPPO-' . $artifactId, 'created_by' => $this->actor,
+        ], 'synthetic-line-40-' . $artifactId)['row']['id'];
+        $transport = new FakeIsdsTransport();
+        $sender = new SubmissionOutboxService(
+            $outbox,
+            new SubmissionOutboxAttemptRepository($db),
+            new SubmissionRecipientRepository($db),
+            new SubmissionChannelRegistry($container->get(EpoChannel::class), new IsdsChannel($transport)),
+            $container->get(SubmissionArtifactResolver::class),
+            $container->get(SubmissionArtifactValidator::class),
+            new NullLogger(),
+            $container->get(PayrollSubmissionDispatchProjection::class),
+            $container->get(TaxSubmissionDispatchProjection::class),
+        );
+
+        $result = $sender->confirmAndSend($this->supplier, $id, $this->actor,
+            new ChannelContext($this->supplier, 'test', new ChannelCredentials('zzzzzzz', 'certificate')));
+        self::assertSame([], $transport->sentMessages);
+        self::assertFalse($result['dispatched']);
+        self::assertSame(['failed', 'nonprofit_dppo_filing_negative_line'], [$result['row']['dispatch_state'], $result['row']['last_error_code']]);
     }
 
     /** Podklady se porovnají i se záznamy starších verzí důkazu, jinak by nezměněné přiznání vyšlo jako změněné. */

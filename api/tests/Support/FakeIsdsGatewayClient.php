@@ -37,8 +37,17 @@ final class FakeIsdsGatewayClient implements IsdsGatewayClient
     /** 'ok' | 'timeout' | 'refuse' */
     public string $conceptBehaviour = 'ok';
 
+    /** Co se stane jinde, zatímco se koncept vkládá. */
+    public ?\Closure $duringConcept = null;
+
+    /** Co se stane jinde, zatímco se vyměňuje přihlášení. */
+    public ?\Closure $duringExchange = null;
+
     public string $nextConceptId = 'KONCEPT-1';
     public string $nextMessageId = 'DM-9000';
+
+    /** Nestandardní odpověď: jednoprvkové pole s číslem zprávy bez ohledu na stav, null = podle stavu. */
+    public ?array $outcomeMessageId = null;
 
     /** Co vrátí druhé volání `exchangeSession` (po schválení uživatelem). */
     public ?string $outcomeStatusCode = IsdsGatewayCredential::STATUS_OK;
@@ -49,6 +58,10 @@ final class FakeIsdsGatewayClient implements IsdsGatewayClient
 
     public function exchangeSession(IsdsGatewayRegistration $registration, string $sessionId): IsdsGatewayCredential
     {
+        [$during, $this->duringExchange] = [$this->duringExchange, null];
+        if ($during !== null) {
+            $during();
+        }
         // „Získání informací (timeLimitedId) z ISDS za pomocí tohoto daného
         // sessionId je možné pouze jednou." (kap. 2.6 bod 5) — dvojník to
         // vynucuje, protože právě na tom stojí bezpečnost při obnovení stránky.
@@ -79,9 +92,8 @@ final class FakeIsdsGatewayClient implements IsdsGatewayClient
         return new IsdsGatewayCredential(
             timeLimitedId: SensitiveValue::fromProducer(static fn (): string => 'T01-tajne'),
             appToken: null,
-            conceptDmId: $resolved && $this->outcomeStatusCode === IsdsGatewayCredential::STATUS_OK
-                ? $this->nextMessageId
-                : null,
+            conceptDmId: $resolved && $this->outcomeMessageId !== null ? $this->outcomeMessageId[0]
+                : ($resolved && $this->outcomeStatusCode === IsdsGatewayCredential::STATUS_OK ? $this->nextMessageId : null),
             conceptStatusCode: $resolved ? $this->outcomeStatusCode : null,
             conceptStatusMessage: $resolved ? $this->outcomeStatusMessage : null,
         );
@@ -94,6 +106,15 @@ final class FakeIsdsGatewayClient implements IsdsGatewayClient
     ): string {
         if ($this->conceptBehaviour === 'timeout') {
             throw new IsdsTransportTimeout('isds_gateway_concept_unavailable', 'Spojení se přerušilo.');
+        }
+        if ($this->conceptBehaviour === 'unreadable') {
+            throw new SubmissionChannelException('isds_gateway_concept_malformed', 'Odpověď datové schránky se nepodařilo přečíst jako XML.', 502);
+        }
+        if ($this->conceptBehaviour === 'status_missing') {
+            throw new SubmissionChannelException('isds_gateway_concept_status_missing', 'Datová schránka koncept nepřijala (bez uvedení důvodu).', 409);
+        }
+        if ($this->conceptBehaviour === 'too_large') {
+            throw new SubmissionChannelException('isds_gateway_concept_response_too_large', 'Datová schránka vrátila nečekaně velkou odpověď.', 502);
         }
         if ($this->conceptBehaviour === 'refuse') {
             throw new SubmissionChannelException(
@@ -110,6 +131,10 @@ final class FakeIsdsGatewayClient implements IsdsGatewayClient
             'sender_ident' => $message->senderIdent,
             'sha256' => $message->payloadSha256(),
         ];
+
+        if ($this->duringConcept !== null) {
+            ($this->duringConcept)();
+        }
 
         return $this->nextConceptId;
     }

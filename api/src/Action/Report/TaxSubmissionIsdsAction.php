@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Report;
 
+use MyInvoice\Action\Tax\Return\TaxReturnBusyResponse;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Middleware\AuthMiddleware;
@@ -14,6 +15,8 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Document\DocumentException;
+use MyInvoice\Service\Epo\EpoStepUpService;
+use MyInvoice\Service\Epo\EpoSubmissionException;
 use MyInvoice\Service\Epo\Isds\TaxIsdsRouting;
 use MyInvoice\Service\Epo\Isds\TaxSubmissionDispatchProjection;
 use MyInvoice\Service\Epo\Isds\TaxSubmissionIsdsService;
@@ -23,6 +26,7 @@ use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
 use MyInvoice\Service\Submission\DeliveryReceiptService;
 use MyInvoice\Service\Submission\InboxMessageClassifier;
 use MyInvoice\Service\Submission\SubmissionOutboxService;
+use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Message\UploadedFileInterface;
@@ -49,6 +53,7 @@ final class TaxSubmissionIsdsAction
         private readonly SubmissionOutboxService $outbox,
         private readonly CommercialFeatureAccess $commercial,
         private readonly ActivityLogger $logger,
+        private readonly EpoStepUpService $stepUp,
     ) {}
 
     public function routes(Request $request, Response $response): Response
@@ -100,6 +105,9 @@ final class TaxSubmissionIsdsAction
             $result = $this->service->enqueue($supplierId, $id, $this->userId($request));
         } catch (SubmissionChannelException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        } catch (\PDOException $e) {
+            $form = (string) ($this->submissions->find($id, $supplierId)['form_code'] ?? '');
+            return (IncomeTaxSubmissionGate::covers($form) ? TaxReturnBusyResponse::from($response, $e) : null) ?? throw $e;
         } catch (\DomainException $e) {
             return Json::error($response, 'submission_conflict', $e->getMessage(), 409);
         }
@@ -158,6 +166,56 @@ final class TaxSubmissionIsdsAction
     }
 
     /**
+     * Uživatel ověřil v odeslaných zprávách, že nejistá zpráva s přiznáním k dani z příjmů neodešla.
+     * Oprávnění, ověření identity i výslovné potvrzení jsou stejné jako u nejistého pokusu EPO.
+     *
+     * @param array<string,string> $args
+     */
+    public function resolveAsNotSent(Request $request, Response $response, array $args): Response
+    {
+        if (!RequestAuthorization::canManageTaxSubmissionEvidence($request)) {
+            return Json::error($response, 'forbidden', 'Nemáte oprávnění.', 403);
+        }
+        if (!RequestAuthorization::actsAsSession($request)) {
+            return Json::sessionRequired($response, 'Nejistou zprávu lze uzavřít jen z webového rozhraní.');
+        }
+        $supplierId = SupplierGuard::currentId($request);
+        $id = (int) ($args['id'] ?? 0);
+        if (($denied = $this->deniedSubmission($request, $supplierId, $id, $response)) !== null) {
+            return $denied;
+        }
+        $body = (array) ($request->getParsedBody() ?? []);
+        $userId = (int) $this->userId($request);
+        try {
+            $this->stepUp->verify($request, $userId, $body, 'isds_dispatch_resolution');
+            if (($body['verified_not_sent'] ?? false) !== true) {
+                throw new SubmissionChannelException('resolution_confirmation_required', 'Potvrďte, že jste výsledek ověřili v odeslaných zprávách datové schránky.', 400);
+            }
+            $outboxId = (int) filter_var($body['outbox_id'] ?? null, FILTER_VALIDATE_INT);
+            $version = (int) filter_var($body['row_version'] ?? null, FILTER_VALIDATE_INT);
+            $note = is_string($body['note'] ?? null) ? mb_substr(mb_trim($body['note']), 0, 400) : '';
+            $this->outbox->resolveAsNotSent($supplierId, $id, $outboxId, $note, $version);
+        } catch (EpoSubmissionException|SubmissionChannelException $e) {
+            $this->logger->log('report.submission_isds_resolution_failed', $userId, 'tax_submission', $id, [
+                'submission_id' => $id,
+                'error_code' => $e->errorCode,
+            ], null, null, $supplierId);
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        } catch (\PDOException $e) {
+            // Relaci téže zprávy právě uzavírá návrat z datové schránky.
+            return TaxReturnBusyResponse::from($response, $e) ?? throw $e;
+        }
+        $this->logger->log('report.submission_isds_resolved_not_sent', $userId, 'tax_submission', $id, [
+            'submission_id' => $id,
+            'outbox_id' => $outboxId,
+            'resolution_note' => $note,
+        ], null, null, $supplierId);
+
+        $row = $this->submissions->find($id, $supplierId);
+        return Json::ok($response, $row !== null ? $this->epo->enrich([$row], $supplierId)[0] : null);
+    }
+
+    /**
      * Doručenka (ZFO) k podání, které odešlo datovou schránkou. Párování
      * i promítnutí dělá sdílená služba doručenek; tady se jen určí zpráva fronty.
      *
@@ -174,7 +232,8 @@ final class TaxSubmissionIsdsAction
         if (($denied = $this->deniedSubmission($request, $supplierId, $id, $response)) !== null) {
             return $denied;
         }
-        $dispatch = $this->epo->activeIsdsDispatch($id, $supplierId);
+        // Doručenka patří i ke zprávě, kterou uživatel uzavřel jako neodeslanou nebo zrušil.
+        $dispatch = $this->epo->activeIsdsDispatch($id, $supplierId) ?? $this->epo->closedIncomeTaxDispatch($id, $supplierId);
         if ($dispatch === null) {
             return Json::error(
                 $response,
@@ -209,6 +268,14 @@ final class TaxSubmissionIsdsAction
             return Json::error($response, 'receipt_conflict', $e->getMessage(), 409);
         }
 
+        if (IncomeTaxSubmissionGate::covers((string) ($this->submissions->find($id, $supplierId)['form_code'] ?? ''))
+            && ((int) ($result['submission']['artifact_id'] ?? 0) !== $id || ($result['submission']['receipt_document_id'] ?? null) === null)) {
+            // Bez vazby na toto přiznání se odeslání nezapsalo a hlášený úspěch by svedl k dalšímu podání.
+            return Json::error($response, 'receipt_not_attached', $result['outbox_id'] === null || (int) ($result['submission']['artifact_id'] ?? 0) === $id
+                ? (string) $result['message']
+                : 'Doručenka už patří k jinému podání, k tomuto přiznání se nepřipojila.', 409);
+        }
+
         return Json::ok($response, $result);
     }
 
@@ -228,7 +295,7 @@ final class TaxSubmissionIsdsAction
         if (($denied = $this->deniedSubmission($request, $supplierId, $id, $response)) !== null) {
             return $denied;
         }
-        $dispatch = $this->epo->activeIsdsDispatch($id, $supplierId);
+        $dispatch = $this->epo->activeIsdsDispatch($id, $supplierId) ?? $this->epo->closedIncomeTaxDispatch($id, $supplierId);
         $items = array_map(
             static fn (array $row): array => [
                 'id' => (int) $row['id'],
@@ -286,7 +353,7 @@ final class TaxSubmissionIsdsAction
             );
         }
 
-        $dispatch = $this->epo->activeIsdsDispatch($id, $supplierId);
+        $dispatch = $this->epo->activeIsdsDispatch($id, $supplierId) ?? $this->epo->closedIncomeTaxDispatch($id, $supplierId);
         $matched = $message['matched_outbox_id'] !== null ? (int) $message['matched_outbox_id'] : null;
         if ($dispatch !== null && $matched === null) {
             $this->inbox->reclassify(

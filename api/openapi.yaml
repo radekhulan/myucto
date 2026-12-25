@@ -14828,6 +14828,37 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { description: Podání není podané kontrolní hlášení }
 
+  /api/v1/reports/submissions/{id}/epo-handoff-check:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    post:
+      tags: [Reports]
+      summary: Ověří platnost existujícího odkazu před návratem do EPO
+      description: Znovu ověří pokus, stav archivního XML a podání dalších kopií přiznání. Žádné XML neodesílá a nezakládá nový pokus.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [attempt_id]
+              properties:
+                attempt_id: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Předání je stále aktuální.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ready: { type: boolean }
+        '400': { description: Chybné číslo pokusu }
+        '403': { description: Chybí oprávnění k podání }
+        '404': { description: Podání nenalezeno }
+        '409': { description: Předání již není aktuální nebo je podání rozpracované či podané }
+        '422': { description: XML nesplňuje podmínky pro předání do EPO }
   /api/v1/reports/submissions/{id}/epo-handoff:
     parameters:
       - { in: path, name: id, required: true, schema: { type: integer } }
@@ -14843,6 +14874,8 @@ paths:
         `otevriFormular=1`. Krátkodobé návratové URL se vrací pouze v odpovědi,
         server je neukládá do databáze ani logu; klient je může ponechat pouze
         do uvedeného času expirace. Operace sama podání neodesílá.
+        Náhled nebrání odeslání téhož XML datovou schránkou ani podání
+        certifikátem po testu a případném potvrzení přes supersede_handoff.
         Asistovaný handoff vždy používá ostrý interaktivní formulář bez ohledu
         na konfiguraci zkušebního prostředí přímého podepsaného API.
         Pokud klient odkaz ztratí, může vědomě zrušit aktivní pokus a vytvořit
@@ -14872,7 +14905,14 @@ paths:
               schema: { $ref: '#/components/schemas/EpoHandoffResult' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: Aktivní předání již existuje nebo je snapshot podaný }
+        '409':
+          description: |
+            Aktivní předání již existuje, snapshot je podaný,
+            přiznání k dani z příjmů neodpovídá aktuálnímu finálnímu přiznání (`income_tax_filing_not_current`),
+            je podaná pozdější varianta (`income_tax_filing_superseded`) nebo jiný obsah téže varianty
+            (`income_tax_filing_variant_filed`), totéž XML už je podané z jiného záznamu (`already_submitted`),
+            jiné odeslání téhož nebo pozdějšího přiznání běží či má nejistý výsledek (`submission_outcome_unresolved`, `isds_dispatch_active`),
+            nebo podklady právě mění jiná operace (`tax_return_busy`, akci lze zopakovat)
         '422': { description: 'Snapshot není podporovaný, XSD-validní nebo se změnil jeho hash' }
         '502': { description: EPO endpoint vrátil neplatnou odpověď }
         '503': { description: EPO endpoint není dostupný }
@@ -14918,6 +14958,14 @@ paths:
         '401': { description: Step-up autentizace selhala }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: Snapshot nebo certifikát není dostupný }
+        '409':
+          description: |
+            Snapshot nejde odeslat: už je podaný nebo má nevyřešený pokus,
+            přiznání k dani z příjmů neodpovídá aktuálnímu finálnímu přiznání (`income_tax_filing_not_current`),
+            je podaná pozdější varianta (`income_tax_filing_superseded`) nebo jiný obsah téže varianty
+            (`income_tax_filing_variant_filed`), totéž XML už je podané z jiného záznamu (`already_submitted`),
+            jiné odeslání téhož nebo pozdějšího přiznání běží či má nejistý výsledek (`submission_outcome_unresolved`, `isds_dispatch_active`),
+            nebo podklady právě mění jiná operace (`tax_return_busy`, akci lze zopakovat)
         '422': { description: Neplatný snapshot nebo certifikát }
         '502': { description: Neplatná odpověď EPO }
         '503': { description: EPO nebo kryptografická konfigurace není dostupná }
@@ -14948,6 +14996,10 @@ paths:
               required: [attempt_id, password]
               properties:
                 attempt_id: { type: integer, format: int64 }
+                supersede_handoff:
+                  type: boolean
+                  default: false
+                  description: Potvrzuje, že uživatel formulář v EPO neodeslal. Umožňuje nahradit otevřený odkaz podáním certifikátem. Nevyřešený přímý pokus se tím neruší.
                 password: { type: string, format: password }
                 totp_code: { type: string, pattern: '^[0-9]{6}$' }
       responses:
@@ -14958,7 +15010,14 @@ paths:
               schema: { $ref: '#/components/schemas/EpoDirectSubmissionResult' }
         '401': { description: Step-up autentizace selhala }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: 'Chybí úspěšný test, snapshot už byl podán nebo se změnilo aktivní EPO prostředí' }
+        '409':
+          description: |
+            Chybí úspěšný test, snapshot už byl podán, změnilo se aktivní EPO prostředí,
+            přiznání k dani z příjmů neodpovídá aktuálnímu finálnímu přiznání (`income_tax_filing_not_current`),
+            je podaná pozdější varianta (`income_tax_filing_superseded`) nebo jiný obsah téže varianty
+            (`income_tax_filing_variant_filed`), totéž XML už je podané z jiného záznamu (`already_submitted`),
+            jiné odeslání téhož nebo pozdějšího přiznání běží či má nejistý výsledek (`submission_outcome_unresolved`, `isds_dispatch_active`),
+            nebo podklady právě mění jiná operace (`tax_return_busy`, akci lze zopakovat)
         '422': { description: EPO podání odmítlo; odpověď obsahuje messages }
         '502': { description: Potvrzení EPO nelze bezpečně ověřit }
         '503': { description: Výsledek odeslání je nejistý nebo EPO nedostupné }
@@ -15063,6 +15122,46 @@ paths:
         '401': { description: Step-up autentizace selhala }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: Pokus není bezpečně uvolnitelný }
+
+  /api/v1/reports/submissions/{id}/isds-resolve-not-sent:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    post:
+      tags: [Reports]
+      summary: Auditovaně uzavře nejistou datovou zprávu ověřenou jako neodeslanou
+      description: |
+        Jen interní role s právem `reports.submit` a jen ve webové session, API token ho nenahrazuje.
+        Platí pro přiznání k dani z příjmů (DPPO, DPFO), jehož zpráva má nejistý výsledek (`send_uncertain`),
+        nebo uvázla při odesílání déle než 15 minut. Zpráva odesílací brány až po skončení její platnosti.
+        Předem to ukazuje `isds_dispatch.not_sent_resolvable`.
+        Neprojde, je-li známé číslo odeslané zprávy. Nikdy nekontaktuje datovou schránku. Vyžaduje nové
+        ověření identity, výslovné potvrzení a poznámku. `row_version` je verze zprávy z `isds_dispatch`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [outbox_id, row_version, verified_not_sent, note]
+              properties:
+                outbox_id: { type: integer, format: int64 }
+                row_version: { type: integer }
+                verified_not_sent: { type: boolean, enum: [true] }
+                note: { type: string, minLength: 1, maxLength: 400 }
+                password: { type: string, format: password }
+                totp_code: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        '200':
+          description: Zpráva je uzavřená jako neodeslaná a přiznání lze znovu odeslat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaxSubmission' }
+        '400': { description: Chybí výslovné potvrzení nebo poznámka }
+        '401': { description: Ověření identity selhalo }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Podání nebo jeho zpráva neexistuje }
+        '409': { description: 'Zpráva ještě může odejít, její odeslání je doložené, nebo se mezitím změnila (`isds_dispatch_not_resolvable`); přiznání právě zpracovává jiná akce (`tax_return_busy`)' }
 
   /api/v1/reports/submissions/{id}/artifacts:
     parameters:
@@ -67448,7 +67547,9 @@ components:
           oneOf:
             - { $ref: '#/components/schemas/TaxIsdsDispatch' }
             - { type: 'null' }
-          description: Poslední zpráva datové schránky, kterou se snapshot podává (i zrušená nebo neúspěšná).
+          description: |
+            Poslední zpráva datové schránky, kterou se snapshot podává (i zrušená nebo neúspěšná).
+            U daně z příjmů má přednost zpráva, která se odesílá nebo má nejistý výsledek.
         receipt_evidence: { $ref: '#/components/schemas/TaxSubmissionReceiptEvidence' }
     TaxSubmissionReceiptEvidence:
       type: object
@@ -67480,16 +67581,23 @@ components:
       required: [id, dispatch_state, recipient_box_id, correlation_reference]
       properties:
         id: { type: integer, format: int64 }
+        row_version: { type: integer, description: Verze zprávy pro uzavření nejistého výsledku }
+        sent_at_required: { type: boolean, description: Číslo zprávy je doložené a v archivu chybí čas podání. }
+        not_sent_resolvable: { type: boolean, description: 'Zprávu s přiznáním k dani z příjmů lze po ověření uzavřít jako neodeslanou' }
+        gateway_resumable: { type: boolean, description: Zpráva čeká v datové schránce na schválení a lze se k ní vrátit }
+        gateway_user_id: { type: [integer, "null"], format: int64, description: 'Uživatel, který odeslání bránou zahájil; vrátit se ke zprávě může jen on' }
         dispatch_state:
           type: string
           enum: [ready, sending, send_uncertain, sent, delivered, failed, cancelled]
+          description: U daně z příjmů je `send_uncertain` i zpráva odesílací brány, jejíž platnost vypršela bez návratu.
         dispatch_mode: { type: [string, "null"] }
         recipient_id: { type: [integer, "null"], format: int64 }
         recipient_box_id: { type: [string, "null"], pattern: '^[a-z0-9]{7}$' }
         recipient_name: { type: [string, "null"] }
         subject: { type: string, description: Věc datové zprávy }
         correlation_reference: { type: string, description: Naše spisová značka (dmSenderIdent) }
-        external_message_id: { type: [string, "null"], description: ID odeslané datové zprávy }
+        external_message_id: { type: [string, "null"], description: 'ID odeslané datové zprávy. U daně z příjmů ho může mít i zpráva `failed` nebo `cancelled`: odeslání se doložilo až dodatečně a přiznání je podané' }
+        confirmed_at: { type: [string, "null"], format: date-time }
         sent_at: { type: [string, "null"], format: date-time }
         delivered_at: { type: [string, "null"], format: date-time }
         receipt_document_id: { type: [integer, "null"], format: int64 }

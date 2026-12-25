@@ -889,6 +889,10 @@ final class SubmissionOutboxAction
         $body = (array) ($request->getParsedBody() ?? []);
 
         try {
+            $known = $this->outbox->adoptKnownMessage($supplierId, (int) ($args['id'] ?? 0));
+            if ($known !== null) {
+                return Json::ok($response, $known);
+            }
             $environment = IsdsAccessService::environment($body['environment'] ?? 'production');
             if (array_key_exists('access_id', $body)) {
                 $context = $this->access->useSelected($request, $supplierId, $this->userId($request), 'send', $body)['context'];
@@ -898,6 +902,9 @@ final class SubmissionOutboxAction
             $row = $this->outbox->resolveUncertain($supplierId, (int) ($args['id'] ?? 0), $context);
         } catch (SubmissionChannelException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        } catch (\PDOException $e) {
+            $busy = $this->outbox->busyFor($supplierId, (int) ($args['id'] ?? 0), $e) ?? throw $e;
+            return Json::error($response, $busy->errorCode, $busy->getMessage(), $busy->httpStatus);
         } catch (\DomainException $e) {
             return Json::error($response, 'submission_conflict', $e->getMessage(), 409);
         }

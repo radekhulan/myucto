@@ -620,7 +620,9 @@ final class EpoDirectSubmissionRepositoryTest extends TestCase
      * Odkaz do EPO založený po úspěšném testu podání blokuje. Vědomé přebití ho
      * zruší (jen otevřené předání, uzavřené pokusy nechá být) a claim pak projde.
      */
-    public function testOpenHandoffCanBeSupersededByDirectSubmission(): void
+    #[\PHPUnit\Framework\Attributes\TestWith(['handoff_created'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['awaiting_confirmation'])]
+    public function testOpenHandoffCanBeSupersededByDirectSubmission(string $previewStatus): void
     {
         $pdo = $this->db->pdo();
         $xml = '<Pisemnost><DPHDP3/></Pisemnost>';
@@ -671,7 +673,7 @@ final class EpoDirectSubmissionRepositoryTest extends TestCase
                  request_sha256, requested_by, handoff_expires_at)
              VALUES (?, ?, 'epo_assisted', ?, ?, ?, ?, CURRENT_TIMESTAMP + INTERVAL 20 MINUTE)"
         );
-        $insertAssisted->execute([$this->supplierId, $submissionId, 'handoff_created', bin2hex(random_bytes(16)), $sha256, $this->userId]);
+        $insertAssisted->execute([$this->supplierId, $submissionId, $previewStatus, bin2hex(random_bytes(16)), $sha256, $this->userId]);
         $openId = (int) $pdo->lastInsertId();
         $insertAssisted->execute([$this->supplierId, $submissionId, 'expired', bin2hex(random_bytes(16)), $sha256, $this->userId]);
         $expiredId = (int) $pdo->lastInsertId();

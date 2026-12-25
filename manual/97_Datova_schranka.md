@@ -126,6 +126,9 @@ podání a archív a mzdová podání, takže zprávu odešlete stejně odkudkol
 Samotné přesměrování ani návrat na callback není potvrzením odeslání. Pokud je výsledek neurčitý, zprávu neposílejte
 znovu, dokud neověříte stav v datové schránce.
 
+Přiznání k dani z příjmů aplikace po dobu schvalování drží jako odesílané, aby neodešlo dvakrát. Když ho v datové
+schránce zamítnete, zařaďte ho k odeslání znovu v `Daně → EPO podání a archív`.
+
 **Mobilní klíč eGovernmentu:**
 
 1. Zvolte **Mobilní klíč eGovernmentu**.
@@ -251,7 +254,10 @@ klíčem sleduje jen právě zahájený požadavek, nejde o automatické sledov�
 
 1. Na záložce **Odchozí podání** najděte podání se stavem **Nevíme, jestli odešlo**.
 2. Klikněte na **Dohledat, jestli odešlo**.
-3. Podle výsledku: zpráva v odeslaných našla (podání je odesláno), nebo tam není (podání neodešlo a můžete ho bezpečně zařadit znovu), nebo se nepodařilo dovolat (zkuste později).
+3. Pokud se zpráva našla, podání je odeslané. Při výpadku spojení to zkuste později. U přiznání k dani z příjmů ponechá aplikace výsledek nejistý i tehdy, když hledání nepokrývá dobu pokusu. To platí například po více než 90 dnech nebo během prvních 15 minut. Samotné nenalezení zprávy v těchto případech k opakování nestačí.
+4. Nemáte-li uložený přístup ani systémový certifikát, dohledání neproběhne. U zprávy odeslané branou je potřeba systémový certifikát, uložený přístup nestačí. Přiznání k dani z příjmů, které se ještě odesílá nebo čeká v datové schránce na schválení, dohledání jako neodeslané neoznačí. Totéž platí pro přiznání odeslané bránou, protože aplikace neví, ze které schránky odešlo. Zkontrolujte pak odeslané zprávy přímo v datové schránce. Když mezi nimi přiznání k dani z příjmů je, nahrajte jeho doručenku v detailu podání v archivu. Přiznání k dani z příjmů, které mezi nimi není, označíte v `Daně → EPO podání a archív` akcí **Zpráva neodešla**.
+
+U přiznání k dani z příjmů můžete ve frontě ručně zaznamenat číslo zprávy a skutečný čas odeslání ze schránky. Pokud doručenka obsahuje pouze číslo, zvolte **Doplnit čas odeslání**. Čas nahrání souboru se za čas podání nepovažuje. Patří-li číslo jiné zprávě, zkontrolujte spisovou značku a vyberte správnou doručenku.
 
 **Jak poznáte, že je hotovo:** Stav podání je jednoznačný (odesláno, nebo neodesláno).
 

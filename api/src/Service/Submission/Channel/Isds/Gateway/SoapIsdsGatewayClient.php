@@ -151,7 +151,8 @@ final class SoapIsdsGatewayClient implements IsdsGatewayClient
         // u podání to nejdražší, co se může stát.
         if ($statusCode !== IsdsGatewayCredential::STATUS_OK) {
             throw new SubmissionChannelException(
-                'isds_gateway_concept_rejected',
+                // Bez stavového kódu nejde o doložené odmítnutí.
+                $statusCode === null || $statusCode === '' ? 'isds_gateway_concept_status_missing' : 'isds_gateway_concept_rejected',
                 'Datová schránka koncept nepřijala ('
                 . ($this->firstValue($document, 'dmStatusMessage') ?? 'bez uvedení důvodu')
                 . ').',

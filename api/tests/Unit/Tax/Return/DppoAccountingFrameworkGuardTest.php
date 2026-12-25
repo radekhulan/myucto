@@ -4,19 +4,11 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Tax\Return;
 
-use GuzzleHttp\Client;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
-use MyInvoice\Repository\TaxSubmissionEpoRepository;
-use MyInvoice\Service\Epo\EpoClient;
-use MyInvoice\Service\Epo\EpoSubmissionException;
-use MyInvoice\Service\Epo\EpoSubmissionService;
 use MyInvoice\Service\Tax\Return\AccountingDecreeService;
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
 use MyInvoice\Service\Tax\Return\DppoXmlBuilder;
-use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Tax\Return\UnsupportedCaseDetector;
 use PHPUnit\Framework\TestCase;
@@ -39,29 +31,6 @@ final class DppoAccountingFrameworkGuardTest extends TestCase
         (new \ReflectionProperty(Connection::class, 'pdo'))->setValue($this->db, $pdo);
     }
 
-    public function testHandoffRejectsFalse500XmlForActual504Period(): void
-    {
-        $repo = $this->createMock(TaxSubmissionEpoRepository::class);
-        $repo->expects(self::once())->method('lockSubmission')->willReturn($this->submission('01.07.2026', '30.06.2027'));
-        $service = (new \ReflectionClass(EpoSubmissionService::class))->newInstanceWithoutConstructor();
-        foreach ([
-            'db' => $this->db,
-            'repo' => $repo,
-            'client' => new EpoClient(new Client(['handler' => HandlerStack::create(new MockHandler([]))])),
-        ] as $name => $value) {
-            (new \ReflectionProperty($service, $name))->setValue($service, $value);
-        }
-
-        try {
-            $service->createHandoff(1, 1, null);
-            self::fail('Předání DPPO 504 nesmí vzniknout.');
-        } catch (EpoSubmissionException $e) {
-            self::assertSame('dppo_accounting_framework_not_supported', $e->errorCode);
-            self::assertSame(422, $e->httpStatus);
-        }
-        self::assertFalse($this->db->pdo()->inTransaction());
-    }
-
     public function testSubmissionUsesXmlPeriodInsteadOfCurrentFrameworkOrYearLabel(): void
     {
         $guard = new AccountingDecreeService($this->db);
@@ -74,15 +43,14 @@ final class DppoAccountingFrameworkGuardTest extends TestCase
     public function testArchivedDppdp9ForPeriodStartingIn2026CanBeExportedButRequiresDppd10ToSend(): void
     {
         $guard = new AccountingDecreeService($this->db);
-        $gate = new IncomeTaxSubmissionGate($this->db);
         $old = $this->submission('01.01.2026', '30.06.2026');
         $new = $old;
         $new['xml_content'] = str_replace(['DPPDP9', '<VetaD '], ['DPPD10', '<VetaD dokument="D10" '], $old['xml_content']);
 
         $guard->assertDppoExportSupported(1, $old);
-        $gate->assertReady(1, $new);
+        $guard->assertDppoSubmissionSupported(1, $new, true);
         try {
-            $gate->assertReady(1, $old);
+            $guard->assertDppoSubmissionSupported(1, $old, true);
             self::fail('Transport accepted the obsolete form for a period starting in 2026.');
         } catch (TaxReturnException $e) {
             self::assertSame('dppo_form_generation_mismatch', $e->errorCode);
@@ -90,7 +58,7 @@ final class DppoAccountingFrameworkGuardTest extends TestCase
 
         $new['xml_content'] = str_replace('dokument="D10"', 'dokument="DP9"', $new['xml_content']);
         try {
-            $gate->assertReady(1, $new);
+            $guard->assertDppoSubmissionSupported(1, $new, true);
             self::fail('Transport accepted the incorrect DPPD10 document code.');
         } catch (TaxReturnException $e) {
             self::assertSame('dppo_form_generation_mismatch', $e->errorCode);

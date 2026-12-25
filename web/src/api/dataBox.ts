@@ -193,6 +193,11 @@ export interface OutboxSubmission {
    * by se nabídlo i tam, kde by mazání skončilo chybou.
    */
   deletable?: boolean
+  /** Zpráva neprošla odesílací branou a znovu ji poslat nejde, podává se novým zařazením. */
+  resend_blocked?: boolean
+  sent_at_required?: boolean
+  /** Odpověď na dohledání: zpráva mezi odeslanými není, ale nedokazuje to, že neodešla. */
+  lookup?: 'found' | 'not_found'
   /** Proč se mazat nesmí — překládá se přes `databox.outbox.deleteBlocked.*`. */
   delete_blocked_reason?: OutboxDeleteBlockedReason | null
   /**

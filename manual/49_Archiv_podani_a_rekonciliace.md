@@ -83,7 +83,7 @@ Asistované podání předvyplní formulář na portálu MOJE daně. Odeslání 
 **Jak poznáte, že je hotovo:** Snapshot má stav podaný, u něj je podací číslo a nahraná dodejka.
 
 > [!TIP]
-> Pro vizuální kontrolu můžete předvyplněný formulář EPO nejdřív jen otevřít a zavřít bez odeslání. Otevřená asistovaná relace ale do svého vypršení blokuje přímé ostré odeslání (viz [§ 49.9.8](#4998-zkusebni-prostredi-pro-vyvoj)).
+> Formulář EPO můžete otevřít jen pro kontrolu a zavřít bez odeslání. U stejného záznamu v archivu pak můžete rovnou zvolit **Odeslat datovou schránkou** nebo po úspěšném testu **Podepsat a podat** certifikátem. Na vypršení odkazu nečekáte. Obě cesty použijí původní XML z archivu. Ruční úpravy provedené pouze na portálu se do něj nepřenesou. Pokud jste podání na portálu už odeslali, doložte ho v archivu a znovu je neposílejte.
 
 > [!WARNING]
 > **OSS přiznání (OSSEI1) se přes EPO podat nedá, žádnou z obou cest.** Portál písemnost rozpozná, ale odmítne ji s tím, že musíte být přihlášeni v samostatné aplikaci **MOSS/OSS**. Přímé podepsané podání míří na týž endpoint jako asistované předání, takže dopadne stejně, jen po zbytečném odemčení klíče. MyÚčto proto u OSS snapshotu nenabízí ani asistované předání, ani přímé podání (a obě cesty odmítá i přes API). Stáhněte XML a nahrajte ho v aplikaci MOSS/OSS na Daňovém portálu, viz [Kde se OSS přiznání podává](45_OSS.md#451014-kde-se-oss-priznani-podava).
@@ -492,8 +492,9 @@ prostředí uloženému u pokusu. Zkušební prostředí může být dočasně n
 servisu nebo aktualizaci. Technické struktury a rozhraní popisuje
 [dokumentace MOJE daně](https://mojedane.gov.cz/pmd/dokumentace).
 
-Otevřená asistovaná relace neblokuje neúčinný datový test, ale do svého vypršení
-blokuje skutečné odeslání proti duplicitě. Testovací podepsaný balíček je uložen
+Po kontrole formuláře v EPO lze ihned spustit datový test a po jeho úspěšném
+dokončení podat stejné XML certifikátem. Pokud vás aplikace vyzve, potvrďte,
+že jste formulář přes odkaz neodeslali. Testovací podepsaný balíček je uložen
 jen šifrovaně a nelze jej stáhnout ani znovu použít mimo řízený tok. Kontrolní
 hlášení DPH MyÚčto před podpisem automaticky vloží jako jediný XML soubor do ZIP
 archivu, jak vyžaduje rozhraní Finanční správy; zdrojový XML snapshot i jeho
@@ -603,6 +604,38 @@ portálu.
 Před vytvořením další varianty vždy určujte poslední účinné podání podle potvrzení
 správce daně, ne podle nejnovějšího souboru v archivu. Vygenerovaný, ale
 neodeslaný soubor se poslední známou daní nestává.
+
+#### Které přiznání k dani z příjmů lze odeslat
+
+Archiv uchovává všechna stažená XML, i ta, která přiznání mezitím překonalo. Přes EPO ani datovou schránku proto odejde jen XML, které odpovídá aktuálnímu uzamčenému přiznání svého druhu (řádné, opravné, dodatečné č. N). Totéž XML po odemčení a novém uzamčení projde, pokud se jeho obsah nezměnil.
+
+Aplikace odeslání odmítne, když:
+
+- přiznání je znovu odemčené nebo má novější obsah: přiznání uzamkněte, stáhněte nové XML a odešlete to,
+- za stejný rok už je podané pozdější opravné nebo dodatečné přiznání,
+- stejný druh přiznání už je podaný s jiným obsahem: podejte opravné, po lhůtě dodatečné přiznání. Znovu uzamčené opravné přiznání smí nahradit dřív podané opravné,
+- totéž XML už je podané z jiného záznamu archivu, nebo se právě odesílá či má jeho odeslání nejistý výsledek,
+- za stejný rok se právě odesílá pozdější opravné nebo dodatečné přiznání, nebo má jeho odeslání nejistý výsledek. Úřadu by jinak mohlo dřívější přiznání dojít až po něm. Když se potvrdí, že pozdější podané nebylo, dřívější odeslat půjde.
+
+Za odesílanou se považuje i zpráva, která po odeslání bránou čeká v datové schránce na schválení. Zrušit ve frontě ji nejde. Kdo odeslání zahájil, vrátí se k ní v detailu podání tlačítkem **Pokračovat ke schválení**. Když ji v datové schránce zamítnete, zařaďte přiznání k odeslání znovu. Když její platnost vyprší dřív, než se do aplikace vrátíte, aplikace neví, jestli jste ji schválili, a výsledek je nejistý.
+
+Nejistou datovou zprávu nejdřív nechte dohledat tlačítkem **Dohledat, jestli odešlo** ve frontě datové schránky ([§ 97.6](97_Datova_schranka.md)). Dohledání potřebuje uložený přístup ke stejné schránce nebo systémový certifikát firmy, u zprávy odeslané bránou jen systémový certifikát. Když ho nemáte, zkontrolujte odeslané zprávy přímo v datové schránce. Když mezi nimi zpráva je, stáhněte si její doručenku a nahrajte ji v detailu podání. Není-li zpráva mezi nimi, zvolte v archivu u podání **Zpráva neodešla**. Akce vyžaduje nové ověření identity, výslovné potvrzení a poznámku a zapíše se do auditu. Nejde použít, pokud aplikace zná číslo odeslané zprávy nebo zpráva ještě může odejít. U odesílací brány proto počkejte, až platnost zprávy v datové schránce vyprší. Zprávu, která uvázla při odesílání, uzavřete stejně po 15 minutách. Když se později ukáže, že zpráva odešla, nahrajte k ní doručenku v detailu podání. Stejně postupujte, když jste zprávu ve frontě zrušili a přiznání poslali ručně. Aplikace pak přiznání označí jako podané.
+
+Za podané se považuje přiznání s podacím číslem, s ručně zapsaným podáním, s potvrzením EPO nebo s ID odeslané datové zprávy. Odmítnuté, zrušené a zkušební podání novému odeslání nebrání. Podání, které už odešlo jinou cestou, zapíšete vždy, i když je přiznání mezitím odemčené.
+
+U přiznání převedeného z jiné instalace se historie verzí nepřenáší. Odeslat proto jde jen naposledy stažené XML. Aplikaci chybí i to? Vraťte přiznání do rozpracovaného stavu, znovu ho uzamkněte a stáhněte nové XML.
+
+Starší záznam může být označený jako podaný, i když jste ho nepodali. Aplikace ho znovu neodešle. Podejte XML na daňovém portálu. Když aplikace nemá o podání žádný důkaz (podací číslo, potvrzení ani odeslanou datovou zprávu), můžete také stáhnout XML znovu a odeslat nový záznam.
+
+Otevřený odkaz do EPO u jiného záznamu odeslání nebrání, protože aplikace nepozná, zda jste podání na portálu dokončili. Pokud ano, nejdřív ho označte jako podané.
+
+**Jak pokračovat, když odeslání z aplikace není dostupné**
+
+1. V detailu přiznání vyberte **Stáhnout XML**. S oprávněním k exportu získáte přesně uložený soubor i při nejistém výsledku, po podání nebo po změně přiznání.
+2. Ověřte, že máte správnou verzi a že dosavadní pokus neodešel ani nečeká na zpracování. Před opětovným otevřením uloženého odkazu do EPO aplikace ověří jeho platnost a podání dalších kopií. Již otevřený formulář na portálu nemůže zavřít.
+3. Zvolte **Načíst XML na portálu MOJE daně**, nahrajte soubor, zkontrolujte údaje a dokončete podání. V archivu potom podání zaznamenejte a přiložte potvrzení.
+
+Pokud jste podali opravné přiznání, následně jiné opravné přiznání a teď se vracíte k původním hodnotám, znovu finalizujte aktuální opravu a stáhněte nové XML. Aplikace rozliší novou opravu od kopie posledního podání podle doloženého pořadí a času podání.
 
 ### 49.9.12 Co systém nenahrazuje
 

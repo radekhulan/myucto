@@ -171,6 +171,63 @@ final class NonprofitDppoNativeWorkflowTest extends TestCase
         $resolver=$this->container->get(\MyInvoice\Service\Submission\DefaultSubmissionArtifactResolver::class);self::assertSame($built['xml'],$resolver->resolve($this->supplier,'tax_submission',$artifact)['bytes']);$this->db->pdo()->prepare('UPDATE supplier SET company_name=? WHERE id=?')->execute(['Synthetic changed after finalization',$this->supplier]);
         try{$resolver->resolve($this->supplier,'tax_submission',$artifact);self::fail('Queued DPPO 504 ignored changed current proof');}catch(\MyInvoice\Service\Submission\Channel\SubmissionChannelException $e){self::assertSame('nonprofit_dppo_filing_sources_changed',$e->errorCode);self::assertSame(409,$e->httpStatus);}
     }
+    /** Lehká kontrola při zabrání pokusu: znovuotevřené přiznání 504 ani totéž XML z jiného řádku neodejde. */
+    public function testRecheckBeforeDispatchRejectsReopenedAndAlreadyFiled504():void
+    {
+        $draft = $this->draft();
+        $service = $this->container->get(TaxReturnService::class);
+        $service->finalize($this->supplier, 2026, 'po', $draft['return']['row_version'], $this->actor, expectedNonprofitFilingProofHash: $draft['nonprofit_filing_proof_hash']);
+        $xml = $service->buildXml($this->supplier, 2026, 'po')['xml'];
+        $archive = new \MyInvoice\Repository\TaxSubmissionRepository($this->db);
+        [$first, $second] = [
+            $archive->archive($this->supplier, 'dppdp9', 2026, null, null, $xml, [], 'passed', [], null),
+            $archive->archive($this->supplier, 'dppdp9', 2026, null, null, $xml, [], 'passed', [], null),
+        ];
+        $gate = new \MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate($this->db);
+        $row = $archive->find($second, $this->supplier);
+        $gate->assertReady($this->supplier, $row);
+        $gate->assertStillCurrent($this->supplier, $row, 'epo');
+        $rejected = function (callable $check, string $code): void {
+            try {
+                $check();
+                self::fail('Přiznání 504 nesmí odejít.');
+            } catch (TaxReturnException $e) {
+                self::assertSame($code, $e->errorCode);
+            }
+        };
+
+        $attempt = fn (int $id) => $this->db->pdo()->prepare("INSERT INTO tax_submission_attempts (supplier_id, tax_submission_id, idempotency_key, request_sha256, channel, status, epo_environment)
+            SELECT supplier_id, id, CONCAT('f15-504-', id), xml_sha256, 'epo_direct', 'uncertain', 'production' FROM tax_submissions WHERE id = ?")->execute([$id]);
+        $attempt($second);
+        $gate->assertStillCurrent($this->supplier, $row, 'epo');
+        $rejected(fn () => $gate->assertStillCurrent($this->supplier, $row, 'isds'), 'submission_outcome_unresolved');
+        $this->db->pdo()->prepare("UPDATE tax_submission_attempts SET status = 'cancelled' WHERE tax_submission_id = ?")->execute([$second]);
+        // Nejisté opravné vrácené do konceptu: účinné je zase řádné, přesto nesmí předběhnout.
+        $later = $archive->archive($this->supplier, 'dppdp9', 2026, null, null, str_replace('dapdpp_forma="B"', 'dapdpp_forma="O"', $xml), [], 'passed', [], null);
+        self::assertNotSame($xml, $archive->find($later, $this->supplier)['xml_content']);
+        $attempt($later);
+        $rejected(fn () => $gate->assertReady($this->supplier, $row), 'submission_outcome_unresolved');
+        $rejected(fn () => $gate->assertStillCurrent($this->supplier, $row, 'epo'), 'submission_outcome_unresolved');
+        $this->db->pdo()->prepare("UPDATE tax_submission_attempts SET status = 'cancelled' WHERE tax_submission_id = ?")->execute([$later]);
+        $gate->assertStillCurrent($this->supplier, $row, 'epo');
+        // Podané opravné vrácené do konceptu a jiné XML podaného řádného: pro rámec 504 platí totéž co pro 500.
+        $other = $archive->archive($this->supplier, 'dppdp9', 2026, null, null, $xml . "\n", [], 'passed', [], null);
+        foreach ([$later => 'income_tax_filing_superseded', $other => 'income_tax_filing_variant_filed'] as $filed => $code) {
+            $this->db->pdo()->exec('SAVEPOINT f15_filed');
+            $archive->markSubmitted($filed, $this->supplier, '2026-10-01 10:00:00', 'TEST-2', $this->actor);
+            $rejected(fn () => $gate->assertReady($this->supplier, $row), $code);
+            $rejected(fn () => $gate->assertStillCurrent($this->supplier, $row, 'epo'), $code);
+            $this->db->pdo()->exec('ROLLBACK TO SAVEPOINT f15_filed');
+        }
+
+        $archive->markSubmitted($first, $this->supplier, '2026-10-01 10:00:00', 'TEST-1', $this->actor);
+        $rejected(fn () => $gate->assertReady($this->supplier, $row), 'already_submitted');
+        $rejected(fn () => $gate->assertStillCurrent($this->supplier, $row, 'epo'), 'already_submitted');
+
+        $version = (int) (new TaxReturnRepository($this->db))->find($this->supplier, 2026, 'po')['row_version'];
+        $service->reopen($this->supplier, 2026, 'po', $version, $this->actor);
+        $rejected(fn () => $gate->assertStillCurrent($this->supplier, $row, 'epo'), 'nonprofit_dppo_filing_snapshot_stale');
+    }
     public function testSameMoneyLegalRefreshRejectsStaleFilingConsentWithoutPartialWrite():void
     {
         $draft=$this->draft();$legal=new \MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService($this->db);$record=$legal->read($this->supplier,$this->period)['latest'];$p=$record['profile'];unset($p['ruleset'],$p['reduction_band']);$legal->confirm($this->supplier,$this->period,['expected_revision'=>1,'idempotency_key'=>'refresh-legal','reason'=>'Synthetic second legal review','profile'=>$p],$this->actor);
