@@ -28,7 +28,7 @@ export function writesSomething(plan: PeriodRecordPlan, replace: boolean): boole
 export function touchesOtherRows(plan: PeriodRecordPlan): boolean {
   return plan.mode === 'apply' && !!(plan.scope.group || plan.scope.source_ids) && plan.activities.some(item => ['update', 'removed'].includes(item.class))
 }
-/** Třídy, které zápis vyřídil: ve výsledku se už jmenovitě nevypisují, zůstávají jen řádky a činnosti, u nichž je co řešit. */
+/** Třídy, které zápis vyřídil: ve výsledku se řádky už jmenovitě nevypisují, zůstávají jen ty, u nichž je co řešit. */
 export function settledClasses(mode: PeriodRecordMode, replace: boolean): readonly string[] {
   if (mode === 'apply') return ['write', 'update', 'replace', 'link']
   return replace ? ['new', 'new_with_activity', 'overwrite', 'link'] : ['new', 'link']

@@ -79,7 +79,41 @@ describe('J6PeriodRecordsPanel', () => {
     await flushPromises()
     expect(wrapper.findAll(at('period-records-item-overwriteOne'))).toHaveLength(left.length)
     expect(wrapper.findAll(at('period-records-item'))).toHaveLength(left.length)
-    expect(wrapper.find(at('period-records-activity')).exists()).toBe(false)
+    expect(wrapper.find(at('period-records-count-new')).text()).toContain('Uloženo: 1')
+    expect(wrapper.find(at('period-records-count-overwrite')).text()).toContain(replace ? 'Přepsáno: 1' : 'Liší se od uloženého: 1')
+    expect(wrapper.find(at('period-records-activity')).text()).toContain('doložení je spojené s uloženým')
+  })
+
+  it('applying tells what it removed and keeps those rows and activities listed', async () => {
+    const saved = decision(1)
+    const names = ['update', 'replace', 'removed', 'confirm_removed', 'refused_removed', 'confirm', 'kept']
+    const answer = { counts: Object.fromEntries(names.map(name => [name, 1])), changes: 5,
+      items: names.map((name, index) => ({ source_id: 'line:' + index, class: name, row, title: 'business', saved, error: null })),
+      activities: [{ activity_kind_id: '5', class: 'update', saved: null }, { activity_kind_id: '6', class: 'removed', saved: null }] }
+    mocks.plan.mockResolvedValue(step(answer))
+    mocks.write.mockResolvedValue(step({ ...answer, revision: 5, head: 10 }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(at('period-records-items')).text()).toContain('z konceptu se odebere')
+    await wrapper.find(at('period-records-run')).trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll(at('period-records-item'))).toHaveLength(5)
+    expect(wrapper.find(at('period-records-items')).text()).toContain('z konceptu je odebrané')
+    expect(wrapper.find(at('period-records-items')).text()).not.toContain('se odebere')
+    expect(wrapper.findAll(at('period-records-activity')).map(item => item.text().split(': ')[1])).toEqual(['doložení je aktualizované.', 'doložení bylo u období zrušené, z konceptu je odebrané.'])
+  })
+
+  it('points to the replacing option, and tells decisions that are invalid already from those the run invalidates', async () => {
+    mocks.plan.mockResolvedValueOnce(step({ counts: { manual: 1 }, changes: 0, items: [{ source_id: 'line:1', class: 'manual', row, title: 'business', saved: decision(1), error: null }] }))
+      .mockResolvedValueOnce(step({ counts: { same: 1 }, invalidated: [{ activity_kind_id: '5', decisions: 1, pending: false }] }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(at('period-records-nothing')).text()).toContain('jen když zaškrtnete volbu výše')
+    await wrapper.find(at('period-records-save')).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(at('period-records-invalidated')).text()).toContain('už teď kvůli doložení činnosti neplatí 1 uložené rozhodnutí')
   })
 
   it('an unchanged decision of a changed row is explained without a shortcut that might not work', async () => {
@@ -147,6 +181,7 @@ describe('J6PeriodRecordsPanel', () => {
     await flushPromises()
     expect(wrapper.emitted('changed')).toEqual([[envelope]])
     expect(wrapper.emitted('started')).toHaveLength(2)
+    expect(wrapper.find(at('period-records-empty')).text()).toBe('Nepotvrdilo se zapsání žádného řádku. Obnovte náhled a zkuste to znovu.')
   })
 
   it('a write that fails after leaving reports what was written and why it stopped', async () => {

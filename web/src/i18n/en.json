@@ -48559,12 +48559,50 @@
       "left": "Deleting the group decisions was interrupted when you left; {deleted} of {total} deleted."
     },
     "stopped": "Writing stopped. Everything written so far is kept. Run the action again; finished rows are skipped.",
+    "stoppedEmpty": "No row was confirmed as written. Refresh the preview and try again.",
+    "result": {
+      "save": {
+        "classes": {
+          "new": "Saved: {count} row | Saved: {count} rows",
+          "new_with_activity": "Saved together with the activity evidence: {count} row | Saved together with the activity evidence: {count} rows",
+          "overwrite": "Overwritten: {count} row | Overwritten: {count} rows",
+          "link": "Linked to the saved one, follows the saved version: {count} row | Linked to the saved one, follows the saved version: {count} rows"
+        },
+        "activities": {
+          "new": "the evidence is saved.",
+          "overwrite": "the evidence is overwritten.",
+          "link": "the evidence is linked to the saved one and follows the saved version."
+        }
+      },
+      "apply": {
+        "classes": {
+          "write": "Added: {count} row | Added: {count} rows",
+          "update": "Updated to the newer version: {count} row | Updated to the newer version: {count} rows",
+          "replace": "Manual decision replaced: {count} row | Manual decision replaced: {count} rows",
+          "link": "Linked to the saved one, follows the saved version: {count} row | Linked to the saved one, follows the saved version: {count} rows",
+          "removed": "Cancelled ones removed: {count} row | Cancelled ones removed: {count} rows",
+          "confirm_removed": "Changed rows, previous decision removed: {count} row | Changed rows, previous decision removed: {count} rows",
+          "refused_removed": "Saved decision failed the check, removed from the draft: {count} row | Saved decision failed the check, removed from the draft: {count} rows"
+        },
+        "activities": {
+          "write": "the evidence is added.",
+          "update": "the evidence is updated.",
+          "link": "the evidence is linked to the saved one and follows the saved version.",
+          "removed": "the evidence was cancelled for the period and is removed from the draft."
+        },
+        "reasons": {
+          "removed": "The saved decision was cancelled and is removed from the draft.",
+          "confirm_removed": "The row has changed since saving; its previous decision is removed from the draft. Decide it and save it for the period again.",
+          "refused_removed": "The saved decision failed the calculation rules and is removed from the draft."
+        }
+      }
+    },
     "noRows": "There are no rows in this scope.",
     "items": "Rows to resolve",
     "renewed": "Decisions cancelled earlier that will be valid again once saved: {count}",
     "kept": "Someone cancelled the saved decision, your manual one is kept: {count}",
     "moreItems": "Showing {shown} of {total} rows.",
-    "removedCohorts": "Missing compared with the saved one, price cohorts: {cohorts}.",
+    "removedCohorts": "Price cohorts missing compared with the saved version: {cohorts}.",
     "draftDecision": "In the draft: {title}",
     "savedDecision": "Saved for the period: {title} ({author}, {time})",
     "cancelledDecision": "The saved decision was cancelled: {title} ({author}, {time})",
@@ -48581,6 +48619,7 @@
       "writing": "Writing, {count} row so far. | Writing, {count} rows so far."
     },
     "save": {
+      "invalidatedNow": "{kind}: {count} saved decision for the period is already invalid because of the activity evidence. | {kind}: {count} saved decisions for the period are already invalid because of the activity evidence.",
       "action": "Save for the period",
       "planTitle": "What will be saved for the period",
       "resultTitle": "Saved for the period",
@@ -48619,6 +48658,7 @@
       }
     },
     "apply": {
+      "nothingReplace": "Nothing can be added automatically. Manual decisions are replaced only if you tick the option above.",
       "otherRows": "The activity evidence also applies to rows outside this selection. Your manual decisions based on it are checked by the calculation preview.",
       "action": "Apply saved",
       "planTitle": "What will be added to the draft",
@@ -48629,7 +48669,7 @@
       "nothingListed": "Nothing can be added automatically. What remains to be resolved or checked is listed above.",
       "nothing": "The draft already contains the saved decisions, or none usable are saved for the period.",
       "done": "Done, no saved decision was added to the draft. | {count} saved decision added to the draft. | {count} saved decisions added to the draft.",
-      "invalidated": "{kind}: {count} adopted decision in the draft is invalid because of the activity evidence. | {kind}: {count} adopted decisions in the draft are invalid because of the activity evidence.",
+      "invalidated": "{kind}: {count} adopted decision in the draft is invalid because of the activity evidence (including rows this run is about to update). | {kind}: {count} adopted decisions in the draft are invalid because of the activity evidence (including rows this run is about to update).",
       "classes": {
         "confirm_removed": "Changed rows, current decision is removed: {count} row | Changed rows, current decision is removed: {count} rows",
         "refused_removed": "Saved decision fails the check, removed from the draft: {count} row | Saved decision fails the check, removed from the draft: {count} rows",
@@ -48660,7 +48700,7 @@
         "confirm": "The row has changed since saving. Decide it and save it for the period again.",
         "refused_removed": "The saved decision fails the calculation rules and will be removed from the draft.",
         "refused": "The saved decision fails the calculation rules and will not be added to the draft.",
-        "resave": "The content is the same, but the row has changed since saving. The decision stays in the draft; save it again with Save for the period.",
+        "resave": "The content is the same, but the row has changed since saving. The decision stays in the draft; save it again with Save for the period and the overwrite option.",
         "manual_refused": "Your manual decision fails the calculation rules. It is kept; correct it.",
         "manual": "Your manual decision differs from the saved one and is kept."
       },

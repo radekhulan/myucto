@@ -51433,6 +51433,44 @@
       "left": "Mazání rozhodnutí skupiny se odchodem přerušilo, smazáno {deleted} z {total}."
     },
     "stopped": "Zápis se zastavil. Co se do té chvíle zapsalo, platí. Spusťte akci znovu, hotové řádky se přeskočí.",
+    "stoppedEmpty": "Nepotvrdilo se zapsání žádného řádku. Obnovte náhled a zkuste to znovu.",
+    "result": {
+      "save": {
+        "classes": {
+          "new": "Uloženo: {count} řádků | Uloženo: {count} řádek | Uloženo: {count} řádky | Uloženo: {count} řádků",
+          "new_with_activity": "Uloženo i s doložením činnosti: {count} řádků | Uloženo i s doložením činnosti: {count} řádek | Uloženo i s doložením činnosti: {count} řádky | Uloženo i s doložením činnosti: {count} řádků",
+          "overwrite": "Přepsáno: {count} řádků | Přepsáno: {count} řádek | Přepsáno: {count} řádky | Přepsáno: {count} řádků",
+          "link": "Spojeno s uloženým, dál se řídí uloženou verzí: {count} řádků | Spojeno s uloženým, dál se řídí uloženou verzí: {count} řádek | Spojeno s uloženým, dál se řídí uloženou verzí: {count} řádky | Spojeno s uloženým, dál se řídí uloženou verzí: {count} řádků"
+        },
+        "activities": {
+          "new": "doložení je uložené.",
+          "overwrite": "doložení je přepsané.",
+          "link": "doložení je spojené s uloženým a dál se řídí uloženou verzí."
+        }
+      },
+      "apply": {
+        "classes": {
+          "write": "Doplněno: {count} řádků | Doplněno: {count} řádek | Doplněno: {count} řádky | Doplněno: {count} řádků",
+          "update": "Aktualizováno na novější verzi: {count} řádků | Aktualizováno na novější verzi: {count} řádek | Aktualizováno na novější verzi: {count} řádky | Aktualizováno na novější verzi: {count} řádků",
+          "replace": "Ruční rozhodnutí nahrazeno: {count} řádků | Ruční rozhodnutí nahrazeno: {count} řádek | Ruční rozhodnutí nahrazeno: {count} řádky | Ruční rozhodnutí nahrazeno: {count} řádků",
+          "link": "Spojeno s uloženým, dál se řídí uloženou verzí: {count} řádků | Spojeno s uloženým, dál se řídí uloženou verzí: {count} řádek | Spojeno s uloženým, dál se řídí uloženou verzí: {count} řádky | Spojeno s uloženým, dál se řídí uloženou verzí: {count} řádků",
+          "removed": "Odebráno zrušené: {count} řádků | Odebráno zrušené: {count} řádek | Odebráno zrušené: {count} řádky | Odebráno zrušené: {count} řádků",
+          "confirm_removed": "Změněné řádky, dosavadní rozhodnutí odebráno: {count} řádků | Změněné řádky, dosavadní rozhodnutí odebráno: {count} řádek | Změněné řádky, dosavadní rozhodnutí odebráno: {count} řádky | Změněné řádky, dosavadní rozhodnutí odebráno: {count} řádků",
+          "refused_removed": "Uložené rozhodnutí neprošlo kontrolou, z konceptu odebráno: {count} řádků | Uložené rozhodnutí neprošlo kontrolou, z konceptu odebráno: {count} řádek | Uložené rozhodnutí neprošlo kontrolou, z konceptu odebráno: {count} řádky | Uložené rozhodnutí neprošlo kontrolou, z konceptu odebráno: {count} řádků"
+        },
+        "activities": {
+          "write": "doložení je doplněné.",
+          "update": "doložení je aktualizované.",
+          "link": "doložení je spojené s uloženým a dál se řídí uloženou verzí.",
+          "removed": "doložení bylo u období zrušené, z konceptu je odebrané."
+        },
+        "reasons": {
+          "removed": "Uložené rozhodnutí bylo zrušeno, z konceptu je odebrané.",
+          "confirm_removed": "Řádek se od uložení změnil, dosavadní rozhodnutí je z konceptu odebrané. Rozhodněte ho a uložte k období znovu.",
+          "refused_removed": "Uložené rozhodnutí neprošlo pravidly výpočtu, z konceptu je odebrané."
+        }
+      }
+    },
     "noRows": "V tomto rozsahu nejsou žádné řádky.",
     "items": "Řádky k řešení",
     "renewed": "Dříve zrušená rozhodnutí, uložením začnou znovu platit: {count}",
@@ -51455,6 +51493,7 @@
       "writing": "Zapisuje se, zatím {count} řádků. | Zapisuje se, zatím {count} řádek. | Zapisuje se, zatím {count} řádky. | Zapisuje se, zatím {count} řádků."
     },
     "save": {
+      "invalidatedNow": "{kind}: u období už teď kvůli doložení činnosti neplatí {count} uložených rozhodnutí. | {kind}: u období už teď kvůli doložení činnosti neplatí {count} uložené rozhodnutí. | {kind}: u období už teď kvůli doložení činnosti neplatí {count} uložená rozhodnutí. | {kind}: u období už teď kvůli doložení činnosti neplatí {count} uložených rozhodnutí.",
       "action": "Uložit k období",
       "planTitle": "Co se uloží k období",
       "resultTitle": "Uloženo k období",
@@ -51493,6 +51532,7 @@
       }
     },
     "apply": {
+      "nothingReplace": "Automaticky není co doplnit. Ruční rozhodnutí se nahradí, jen když zaškrtnete volbu výše.",
       "otherRows": "Doložení činnosti platí i pro řádky mimo tento výběr. Vaše ruční rozhodnutí na něm ověří až náhled výpočtu.",
       "action": "Použít uložená",
       "planTitle": "Co se doplní do konceptu",
@@ -51503,7 +51543,7 @@
       "nothingListed": "Automaticky není co doplnit. Co zbývá vyřešit nebo ověřit, je vypsané výše.",
       "nothing": "Koncept už uložená rozhodnutí obsahuje, nebo k období žádná použitelná nejsou.",
       "done": "Hotovo, do konceptu nepřibylo žádné uložené rozhodnutí. | Do konceptu je doplněno {count} uložené rozhodnutí. | Do konceptu jsou doplněna {count} uložená rozhodnutí. | Do konceptu je doplněno {count} uložených rozhodnutí.",
-      "invalidated": "{kind}: kvůli doložení činnosti neplatí {count} převzatých rozhodnutí v konceptu. | {kind}: kvůli doložení činnosti neplatí {count} převzaté rozhodnutí v konceptu. | {kind}: kvůli doložení činnosti neplatí {count} převzatá rozhodnutí v konceptu. | {kind}: kvůli doložení činnosti neplatí {count} převzatých rozhodnutí v konceptu.",
+      "invalidated": "{kind}: kvůli doložení činnosti neplatí {count} převzatých rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: kvůli doložení činnosti neplatí {count} převzaté rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: kvůli doložení činnosti neplatí {count} převzatá rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: kvůli doložení činnosti neplatí {count} převzatých rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje).",
       "classes": {
         "confirm_removed": "Změněné řádky, dosavadní rozhodnutí se odebere: {count} řádků | Změněné řádky, dosavadní rozhodnutí se odebere: {count} řádek | Změněné řádky, dosavadní rozhodnutí se odebere: {count} řádky | Změněné řádky, dosavadní rozhodnutí se odebere: {count} řádků",
         "refused_removed": "Uložené rozhodnutí neprojde kontrolou, z konceptu se odebere: {count} řádků | Uložené rozhodnutí neprojde kontrolou, z konceptu se odebere: {count} řádek | Uložené rozhodnutí neprojde kontrolou, z konceptu se odebere: {count} řádky | Uložené rozhodnutí neprojde kontrolou, z konceptu se odebere: {count} řádků",
@@ -51534,7 +51574,7 @@
         "confirm": "Řádek se od uložení změnil. Rozhodněte ho a uložte k období znovu.",
         "refused_removed": "Uložené rozhodnutí neprojde pravidly výpočtu, z konceptu se odebere.",
         "refused": "Uložené rozhodnutí neprojde pravidly výpočtu, do konceptu se nedoplní.",
-        "resave": "Obsah je stejný, ale řádek se od uložení změnil. V konceptu rozhodnutí zůstává, k období ho znovu uložíte přes Uložit k období.",
+        "resave": "Obsah je stejný, ale řádek se od uložení změnil. V konceptu rozhodnutí zůstává, k období ho znovu uložíte přes Uložit k období s volbou přepsat.",
         "manual_refused": "Vaše ruční rozhodnutí neprojde pravidly výpočtu. Zůstává, opravte ho.",
         "manual": "Vaše ruční rozhodnutí se od uloženého liší a zůstává."
       },
