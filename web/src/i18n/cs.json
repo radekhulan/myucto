@@ -51408,7 +51408,7 @@
   "nonprofitTaxPeriodRecords": {
     "restoreKept": "U období zůstává uložených záznamů, které se do konceptu nepřevezmou: {count}. Změněné řádky vám k potvrzení vypíše Použít uložená, zaniklé najdete v Zobrazit uložená.",
     "restoreConfirm": "Obnovit koncept podle náhledu? Návrhy přenosu nevzniknou.",
-    "outdated": "Koncept nebo uložená rozhodnutí se od náhledu změnily. Řádky můžete dál vyřizovat, před zápisem náhled obnovte.",
+    "outdated": "Koncept nebo uložená rozhodnutí se od náhledu změnily. Obnovte náhled, ukáže, co zbývá.",
     "refresh": "Obnovit náhled",
     "groupOpen": "Nejdřív zavřete otevřený panel skupiny.",
     "proposalSuperseded": "U období je mezitím novější verze, nebo byla uložená verze zrušena. Než návrh použijete, porovnejte ho s uloženým.",
@@ -51417,6 +51417,7 @@
     "partialScope": "Týká se jen vybraných řádků.",
     "groupScope": "Týká se jen skupiny {group}.",
     "left": "Práce s rozhodnutími uloženými k období se odchodem přerušila. Potvrzených změn: {count} (uložené, doplněné, odebrané i spojené záznamy). Potvrzené změny platí a po opakování se hotové řádky přeskočí.",
+    "leftStopped": "Zápis rozhodnutí období se zastavil. Potvrzených změn: {count} (uložené, doplněné, odebrané i spojené záznamy). Potvrzené změny platí a po opakování se hotové řádky přeskočí.",
     "itemActions": {
       "assess": "Rozhodnout řádek",
       "overwriteOne": "Uložit tento řádek",
@@ -51540,7 +51541,8 @@
       "nothingListed": "Automaticky není co doplnit. Co zbývá vyřešit nebo ověřit, je vypsané výše.",
       "nothing": "Koncept už uložená rozhodnutí obsahuje, nebo k období žádná použitelná nejsou.",
       "done": "Hotovo, do konceptu nepřibylo žádné uložené rozhodnutí. | Do konceptu je doplněno {count} uložené rozhodnutí. | Do konceptu jsou doplněna {count} uložená rozhodnutí. | Do konceptu je doplněno {count} uložených rozhodnutí.",
-      "invalidated": "{kind}: kvůli doložení činnosti neplatí {count} převzatých rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: kvůli doložení činnosti neplatí {count} převzaté rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: kvůli doložení činnosti neplatí {count} převzatá rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: kvůli doložení činnosti neplatí {count} převzatých rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje).",
+      "invalidated": "{kind}: po použití přestane kvůli doložení činnosti platit {count} převzatých rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: po použití přestane kvůli doložení činnosti platit {count} převzaté rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: po použití přestanou kvůli doložení činnosti platit {count} převzatá rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: po použití přestane kvůli doložení činnosti platit {count} převzatých rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje).",
+      "invalidatedNow": "{kind}: kvůli doložení činnosti neplatí {count} převzatých rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: kvůli doložení činnosti neplatí {count} převzaté rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: kvůli doložení činnosti neplatí {count} převzatá rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: kvůli doložení činnosti neplatí {count} převzatých rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje).",
       "classes": {
         "confirm_removed": "Změněné řádky, dosavadní rozhodnutí se odebere: {count} řádků | Změněné řádky, dosavadní rozhodnutí se odebere: {count} řádek | Změněné řádky, dosavadní rozhodnutí se odebere: {count} řádky | Změněné řádky, dosavadní rozhodnutí se odebere: {count} řádků",
         "refused_removed": "Uložené rozhodnutí neprojde kontrolou, z konceptu se odebere: {count} řádků | Uložené rozhodnutí neprojde kontrolou, z konceptu se odebere: {count} řádek | Uložené rozhodnutí neprojde kontrolou, z konceptu se odebere: {count} řádky | Uložené rozhodnutí neprojde kontrolou, z konceptu se odebere: {count} řádků",

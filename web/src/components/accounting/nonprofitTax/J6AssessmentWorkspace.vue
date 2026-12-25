@@ -915,7 +915,16 @@ const recordsPanel = ref<InstanceType<typeof J6PeriodRecordsPanel> | null>(null)
 const recordsLocked = computed(() => serverAction(draft.value ? 'group' : 'open')?.code === LOCKED)
 /** Proč teď nejde uložit ani použít rozhodnutí období. */
 const recordsReason = computed(() => groupOpen.value ? t('nonprofitTaxPeriodRecords.groupOpen')
-  : outdatedView.value ? t('nonprofitTaxJ6.stale') : serverReason('group'))
+  : outdatedView.value ? t('nonprofitTaxJ6.stale')
+  // Změnu, na kterou narazil až zápis, nese jen příznak konceptu, ne oprávnění akcí.
+  : sourceStale.value ? t('nonprofitTaxJ6.errors.nonprofit_tax_draft_source_stale')
+  : rulesChanged.value ? t('nonprofitTaxJ6.errors.nonprofit_tax_draft_rules_changed') : serverReason('group'))
+const recordsBlocked = computed(() => !editable.value || outdatedView.value || groupOpen.value || sourceStale.value || rulesChanged.value || !serverAllows('group'))
+/** Po zastaveném použití plocha drží koncept načtený až po chybě: souběžnou změnu konceptu už obsahuje. */
+function recordsFailed(value: unknown, current = false) {
+  report(value)
+  if (current && codeOf(value) === 'nonprofit_tax_draft_changed') stale.value = false
+}
 /** Řádek změněný od uložení: editor ho předvyplní uloženým; `decided` = v konceptu je ještě dřívější převzaté rozhodnutí. */
 function assessSaved(target: { source_id: string; payload: J6TaxDecision; decided: boolean }) {
   editorTarget.value = { source_id: target.source_id, payload: target.payload, prefilled: !target.decided, view: sourceViewList.value.find(candidate => candidate.row.id === target.source_id) ?? null }
@@ -1420,8 +1429,8 @@ onMounted(() => {
     </StepPanel>
 
     <J6PeriodRecordsPanel v-if="current && !loading" ref="recordsPanel" :key="props.supplierId + ':' + props.periodId" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
-      :can-manage="props.canManage" :disabled="!editable || outdatedView || groupOpen || !serverAllows('group')" :disabled-reason="recordsReason" :busy="busy" :locked="recordsLocked" :leave-report="groupLeaveReport"
-      @changed="adoptChanged" @started="clearError" @failed="report" @busy="(value: boolean) => { recordsBusy = value }" @writing="recordsWritingChanged" @cancelled="proposalsPanel?.reload()" @assess="assessSaved" />
+      :can-manage="props.canManage" :disabled="recordsBlocked" :disabled-reason="recordsReason" :busy="busy" :locked="recordsLocked" :leave-report="groupLeaveReport"
+      @changed="adoptChanged" @started="clearError" @failed="recordsFailed" @busy="(value: boolean) => { recordsBusy = value }" @writing="recordsWritingChanged" @cancelled="proposalsPanel?.reload()" @assess="assessSaved" />
     <template v-if="draft">
       <StepPanel ref="draftPanel" tabindex="-1" :title="t('nonprofitTaxJ6.draft', { id: draft.id })" :description="t('nonprofitTaxJ6.revision', { revision: draft.revision_no })">
         <template #aside><StatusBadge :tone="capabilities?.source_complete ? 'success' : 'warning'">{{ capabilities?.source_complete ? t('nonprofitTaxJ6.sourceComplete') : t('nonprofitTaxJ6.sourceIncomplete') }}</StatusBadge></template>

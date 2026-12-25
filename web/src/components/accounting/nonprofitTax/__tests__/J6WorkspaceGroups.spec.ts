@@ -582,6 +582,35 @@ describe('J6 workspace progress', () => {
     expect(w.get('[data-test=period-records-reason]').text()).toBe('nonprofitTaxJ6.stale')
   })
 
+  it.each([['nonprofit_tax_draft_changed', true], ['nonprofit_tax_assessment_changed', false]])('a stopped apply goes on from the reloaded draft (%s)', async (code, goesOn) => {
+    const w = render()
+    const groups = await groupsMode(w)
+    const plan = { counts: { write: 2 }, items: [], activities: [], changes: 2, next: null, revision: 3, head: 9, posture: 'rules:narrow_vpp', check: 'token', invalidated: [] }
+    records.plan.mockResolvedValue(plan)
+    records.write.mockResolvedValueOnce({ counts: { write: 1 }, items: [], activities: [], changes: 1, next: 500, revision: 4, head: 9 })
+      .mockRejectedValueOnce({ response: { status: 409, data: { error: { code, message: 'Syntetická změna' } } } })
+    api.getDraft.mockResolvedValue({ draft: { ...draft, revision_no: 6 }, capabilities, legal_profile: legal, decision_schema: {} })
+    groups.vm.$emit('period-records', 'apply', 'g', '602')
+    await flushPromises()
+    await w.get('[data-test=period-records-run]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text()).toContain('nonprofitTaxJ6.errors.' + code)
+    expect(w.get('[data-test=period-records-rest]').attributes('disabled') === undefined).toBe(goesOn)
+    await w.get('[data-test=period-records-rest]').trigger('click')
+    await flushPromises()
+    expect(records.plan.mock.calls.length).toBe(goesOn ? 2 : 1)
+    if (goesOn) expect(records.plan.mock.calls[1]![4]).toMatchObject({ group: 'g', revision: 6 })
+  })
+
+  it('sources changed since the draft was loaded hold saving and applying until the draft is restored', async () => {
+    const w = render()
+    await groupsMode(w)
+    w.getComponent({ name: 'J6PeriodRecordsPanel' }).vm.$emit('failed', { response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_source_stale', message: 'Syntetická změna' } } } })
+    await flushPromises()
+    expect(w.get('[data-test=period-records-apply]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-test=period-records-reason]').text()).toBe('nonprofitTaxJ6.errors.nonprofit_tax_draft_source_stale')
+  })
+
   it('a change on another page holds the saved records until the overview is reloaded, the groups stay open', async () => {
     const w = render()
     const groups = await groupsMode(w)

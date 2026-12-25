@@ -48534,7 +48534,7 @@
   "nonprofitTaxPeriodRecords": {
     "restoreKept": "Records that are not carried over into the draft but stay saved for the period: {count}. Apply saved lists the changed rows for confirmation; missing rows are under Show saved.",
     "restoreConfirm": "Restore the draft as previewed? No carry-over proposals will be created.",
-    "outdated": "The draft or the saved decisions have changed since the preview. You can keep resolving the rows; refresh the preview before writing.",
+    "outdated": "The draft or the saved decisions have changed since the preview. Refresh the preview to see what is left.",
     "refresh": "Refresh preview",
     "groupOpen": "Close the open group panel first.",
     "proposalSuperseded": "A newer version is saved for the period, or the saved version was cancelled. Compare the proposal with the saved one before applying it.",
@@ -48543,6 +48543,7 @@
     "partialScope": "Applies to the selected rows only.",
     "groupScope": "Applies to group {group} only.",
     "left": "Work with the decisions saved for the period was interrupted when you left. Confirmed changes: {count} (records saved, added, removed or linked). Confirmed changes are kept; finished rows are skipped when you repeat it.",
+    "leftStopped": "Writing the decisions saved for the period stopped. Confirmed changes: {count} (records saved, added, removed or linked). Confirmed changes are kept; finished rows are skipped when you repeat it.",
     "itemActions": {
       "assess": "Decide the row",
       "overwriteOne": "Save this row",
@@ -48666,7 +48667,8 @@
       "nothingListed": "Nothing can be added automatically. What remains to be resolved or checked is listed above.",
       "nothing": "The draft already contains the saved decisions, or none usable are saved for the period.",
       "done": "Done, no saved decision was added to the draft. | {count} saved decision added to the draft. | {count} saved decisions added to the draft.",
-      "invalidated": "{kind}: {count} adopted decision in the draft is invalid because of the activity evidence (including rows this run is about to update). | {kind}: {count} adopted decisions in the draft are invalid because of the activity evidence (including rows this run is about to update).",
+      "invalidated": "{kind}: after applying, {count} adopted decision in the draft will no longer be valid because of the activity evidence (including rows this run is about to update). | {kind}: after applying, {count} adopted decisions in the draft will no longer be valid because of the activity evidence (including rows this run is about to update).",
+      "invalidatedNow": "{kind}: {count} adopted decision in the draft is invalid because of the activity evidence (including rows this run is about to update). | {kind}: {count} adopted decisions in the draft are invalid because of the activity evidence (including rows this run is about to update).",
       "classes": {
         "confirm_removed": "Changed rows, current decision is removed: {count} row | Changed rows, current decision is removed: {count} rows",
         "refused_removed": "Saved decision fails the check, removed from the draft: {count} row | Saved decision fails the check, removed from the draft: {count} rows",

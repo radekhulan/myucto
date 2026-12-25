@@ -177,19 +177,23 @@ describe('J6PeriodRecordsPanel', () => {
     expect((wrapper.find(at('period-records-replace')).element as HTMLInputElement).checked).toBe(true)
   })
 
-  it('keeps the rows but not the write when the draft changes, drops all for another draft', async () => {
-    mocks.plan.mockResolvedValue(step({ counts: { new: 1 } }))
+  it('a plan of an older draft offers only a new one or closing, another draft drops it', async () => {
+    mocks.plan.mockResolvedValue(step({ counts: { write: 1, confirm: 1 }, items: [{ source_id: 'line:1', class: 'confirm', row, title: null, saved: decision(1), error: null }] }))
     const wrapper = panel()
-    await wrapper.find(at('period-records-save')).trigger('click')
+    await wrapper.find(at('period-records-apply')).trigger('click')
     await flushPromises()
-    await wrapper.setProps({ draft: { ...draft, revision_no: 5 } })
-    expect([wrapper.find(at('period-records-count-new')).exists(), wrapper.find(at('period-records-run')).exists()]).toEqual([true, false])
+    await wrapper.find(at('period-records-item-assess')).trigger('click')
+    // Řádek je rozhodnutý: druhé kliknutí by editor předvyplnilo dřívějším uloženým obsahem.
+    await wrapper.setProps({ draft: { ...draft, revision_no: 5 }, disabled: true })
+    expect(['item', 'item-assess', 'count-write', 'run'].map(name => wrapper.find(at('period-records-' + name)).exists())).toEqual([false, false, false, false])
+    expect(wrapper.find(at('period-records-close')).attributes('disabled')).toBeUndefined()
+    await wrapper.setProps({ disabled: false })
     await wrapper.find(at('period-records-refresh')).trigger('click')
     await flushPromises()
     expect(mocks.plan.mock.calls.at(-1)![4]).toMatchObject({ revision: 5 })
     expect(wrapper.find(at('period-records-run')).exists()).toBe(true)
     await wrapper.setProps({ draft: { ...draft, id: 12 } })
-    expect(wrapper.find(at('period-records-summary')).exists()).toBe(false)
+    expect([wrapper.find(at('period-records-summary')).exists(), wrapper.find(at('period-records-outdated')).exists()]).toEqual([false, false])
   })
 
   it('a stopped run keeps the written part and reports the error', async () => {
@@ -204,7 +208,7 @@ describe('J6PeriodRecordsPanel', () => {
     await flushPromises()
     expect(wrapper.find(at('period-records-stopped')).exists()).toBe(true)
     expect(wrapper.find(at('period-records-error')).text()).toBe('conflict')
-    expect(wrapper.emitted('failed')).toEqual([[failure]])
+    expect(wrapper.emitted('failed')).toEqual([[failure, true]])
     expect(wrapper.emitted('changed')).toHaveLength(1)
     expect(mocks.success).not.toHaveBeenCalled()
   })
@@ -222,6 +226,28 @@ describe('J6PeriodRecordsPanel', () => {
     expect(wrapper.emitted('changed')).toEqual([[envelope]])
     expect(wrapper.emitted('started')).toHaveLength(2)
     expect(wrapper.find(at('period-records-empty')).text()).toBe('Nepotvrdilo se zapsání žádného záznamu.')
+  })
+
+  it.each([[true, 'po použití přestanou'], [false, 'kvůli doložení činnosti neplatí']])('applying tells decisions it invalidates from those invalid already (%s)', async (pending, text) => {
+    mocks.plan.mockResolvedValue(step({ activities: [{ activity_kind_id: '5', class: 'update', saved: null }], invalidated: [{ activity_kind_id: '5', decisions: 3, pending }] }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(at('period-records-invalidated')).text()).toContain(text)
+  })
+
+  it('a finished run whose draft could not be reloaded keeps the result and reports why', async () => {
+    const failure = new Error('Syntetický výpadek')
+    mocks.plan.mockResolvedValue(step({ counts: { write: 1 } }))
+    mocks.write.mockResolvedValue(step({ counts: { write: 1 }, revision: 5 }))
+    mocks.getDraft.mockRejectedValue(failure)
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    await wrapper.find(at('period-records-run')).trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('failed')).toEqual([[failure]])
+    expect(wrapper.find(at('period-records-count-write')).text()).toContain('Doplněno: 1')
   })
 
   it.each([true, false])('a stopped run keeps its reason until the draft is reloaded, also when the user leaves meanwhile (%s)', async (leaves) => {
@@ -243,8 +269,8 @@ describe('J6PeriodRecordsPanel', () => {
     }
     loaded({ draft: { ...draft, revision_no: 5 } })
     await flushPromises()
-    expect(left.mock.calls).toEqual(leaves ? [[expect.stringMatching(/Potvrzených změn: 2.*Syntetická chyba/)]] : [])
-    if (!leaves) expect(wrapper.emitted('failed')).toEqual([[failure]])
+    expect(left.mock.calls).toEqual(leaves ? [[expect.stringMatching(/^Zápis rozhodnutí období se zastavil.*Potvrzených změn: 2.*Syntetická chyba/)]] : [])
+    if (!leaves) expect(wrapper.emitted('failed')).toEqual([[failure, true]])
   })
 
   it('a write that fails after leaving reports what was written and why it stopped', async () => {
