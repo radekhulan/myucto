@@ -33,7 +33,7 @@ const props = defineProps<{
  * Na daňovém posouzení `go` = udělat krok a `open` = jen ukázat jeho místo, ostatní kroky vedou odkazem na DPPO.
  * Na DPPO má každý krok svůj panel i s akcí: klik ho otevře (`select`) a tlačítka v seznamu nejsou.
  */
-const emit = defineEmits<{ go: [action: NonprofitTaxStepAction]; open: [place: NonprofitTaxStepPlace]; select: [key: NonprofitTaxStepKey]; /** Náhled teď nemá smysl: nejdřív odvolání nebo dřívější roky. */ previewBlocked: [blocked: boolean] }>()
+const emit = defineEmits<{ go: [action: NonprofitTaxStepAction]; open: [place: NonprofitTaxStepPlace]; select: [key: NonprofitTaxStepKey]; /** Náhled teď nemá smysl: nejdřív odvolání nebo dřívější roky. */ previewBlocked: [blocked: boolean]; /** Kontrola proběhla bez nálezu. */ verified: [] }>()
 const { t, te, locale } = useI18n()
 
 const verification = ref<NonprofitTaxVerification | null>(null)
@@ -86,12 +86,13 @@ async function verify() {
       else next[step].push(findingText(finding))
       if (code !== 'assessment_prior_year_stale') continue
       next.withdrawFirst = true
-      // Znovu se potvrzuje od nejstaršího roku.
+      // Vede na nejnovější z nich: navazuje-li sám na dřívější, musí se odvolat dřív než on. Odtud stejná kontrola vede dál.
       const years = [...(finding as { prior_years?: NonprofitTaxPriorYear[] }).prior_years ?? []].sort((a, b) => a.starts_on.localeCompare(b.starts_on))
-      if (years.length) priorYears.value = { id: years[0]!.period_id ?? null, text: years.map(priorYearLabel).join('; ') }
+      if (years.length) priorYears.value = { id: years.at(-1)!.period_id ?? null, text: years.map(priorYearLabel).join('; ') }
     }
     // Smíšené rámce server dál neposuzuje: o aktuálnosti revize výsledek nic neříká.
     if (!mixed) verification.value = next
+    if (result.complete === true && !mixed) emit('verified')
   } catch (error) {
     if (current !== ticket) return
     if ((error as { response?: { status?: number } })?.response?.status === 404) banner.value = t('nonprofitTaxProgress.notRequired')
@@ -133,7 +134,7 @@ function dppoLink(step: NonprofitDppoStepKey): RouteLocationRaw {
   return { name: 'accounting-nonprofit-dppo', query: { period: String(props.periodId), step, ...(rejected ? { rejected_profile: String(props.state.profileRevision) } : {}) } }
 }
 function actionLink(action: NonprofitTaxStepAction): RouteLocationRaw | null {
-  if (action === 'priorYear') return priorYears.value?.id ? { name: 'accounting-nonprofit-tax', params: { id: String(priorYears.value.id) } } : { name: 'accounting-periods' }
+  if (action === 'priorYear') return priorYears.value?.id ? { name: 'accounting-nonprofit-tax', params: { id: String(priorYears.value.id) }, query: { verify: '1' } } : { name: 'accounting-periods' }
   return LINKS[action] ? dppoLink(LINKS[action]!) : null
 }
 /** Místo kroku na stránce DPPO; undefined = je tady. */

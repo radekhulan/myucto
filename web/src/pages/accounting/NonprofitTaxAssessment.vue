@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { nonprofitDppoApi } from '@/api/nonprofitDppo'
 import type { AcceptanceState, LegalOverview } from '@/api/nonprofitDppoTypes'
 import { useReturnRefresh } from '@/composables/useReturnRefresh'
@@ -14,6 +14,7 @@ import type { J6WorkspaceProgress } from '@/components/accounting/nonprofitTax/j
 import type { NonprofitTaxProgressState } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
 
 const route = useRoute()
+const router = useRouter()
 const { t } = useI18n()
 const auth = useAuthStore()
 const supplier = useSupplierStore()
@@ -26,8 +27,11 @@ const showFindings = computed(() => route.query?.findings === '1')
 /** `?bulk=1` otevře rovnou hromadné doplnění členění podkladů. */
 const showBulk = computed(() => route.query?.bulk === '1')
 
-/** Revize, kterou odmítla obrazovka DPPO nebo uzávěrka (`?rejected_assessment=`). */
-const rejectedAssessment = computed(() => Number(route.query?.rejected_assessment) || null)
+/** `?verify=1`: odkaz z DPPO, uzávěrky nebo pozdějšího roku ví, že potvrzená revize nemusí platit. Vyřešený příznak z adresy zmizí. */
+const verifyRequested = computed(() => route.query?.verify === '1')
+function verifyDone() {
+  if (verifyRequested.value) void router.replace({ query: { ...route.query, verify: undefined } })
+}
 const previewBlocked = ref(false)
 
 let activationCount = 0
@@ -62,6 +66,8 @@ function progressChanged(state: J6WorkspaceProgress | null) {
   progressLoading.value = state === null
   if (state === null) return
   progress.value = state
+  // Odvolání nebo přijatý náhled: staré revize se odkaz už netýká.
+  if (state.preview || state.assessment?.status === 'withdrawn') verifyDone()
   if (loaded) profileOutdated.value = false
   if (loaded) void loadExtras()
 }
@@ -125,7 +131,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     draft: state.draft,
     groups: state.groups,
     preview: state.preview,
-    assessment: state.assessment && { ...state.assessment, rejected: rejectedAssessment.value !== null && state.assessment.id === rejectedAssessment.value },
+    assessment: state.assessment && { ...state.assessment, rejected: verifyRequested.value },
     acceptance: acceptance.value ? { accepted: acceptance.value.accepted, stale: acceptance.value.stale, canChange: acceptance.value.can_change } : null,
     returnBlock: profile ? nonprofitDppoReturnBlock(profile.capabilities) : null,
     filing: null,
@@ -148,7 +154,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
   >
     <template #progress>
       <NonprofitTaxProgress v-if="boxState" :key="supplierId + ':' + periodId" :period-id="periodId" :state="boxState" :signature="progress?.signature + (profileOutdated ? ':profile' : '')"
-        :loading="progressLoading" @go="action => workspace?.goToStep(action)" @open="place => workspace?.openStep(place)" @preview-blocked="blocked => previewBlocked = blocked" />
+        :loading="progressLoading" @go="action => workspace?.goToStep(action)" @open="place => workspace?.openStep(place)" @preview-blocked="blocked => previewBlocked = blocked" @verified="verifyDone" />
       <p v-else-if="legalFailed" role="alert" data-test="progress-unavailable" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ t('nonprofitTaxProgress.loadFailed') }}</p>
     </template>
   </J6AssessmentWorkspace>

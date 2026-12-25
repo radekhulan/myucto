@@ -16,11 +16,11 @@ export function firstFailedStep(steps: readonly ReadinessStep[] | undefined): Re
   return failed.find(step => step.step === 'legal_profile') ?? failed[0] ?? null
 }
 
-/** Kde se v daňovém posouzení opraví to, co ověření odmítlo; stejně u řádku připravenosti i v kroku posouzení. `assessmentId` = revize, kterou ověření odmítlo: druhá stránka ji sama od platné nepozná. */
-export function assessmentFix(period: number, step: Pick<ReadinessStep, 'step' | 'code'>, canWriteAccounting: boolean, assessmentId?: number | null): { to: RouteLocationRaw; label: string } {
+/** Kde se v daňovém posouzení opraví to, co ověření odmítlo; stejně u řádku připravenosti i v kroku posouzení. Odmítnutou revizi druhá stránka od platné nepozná, proto si ji má ověřit (`verify`). */
+export function assessmentFix(period: number, step: Pick<ReadinessStep, 'step' | 'code'>, canWriteAccounting: boolean): { to: RouteLocationRaw; label: string } {
   const to = { name: 'accounting-nonprofit-tax', params: { id: String(period) } }
   if (step.code === SOURCES_INCOMPLETE_CODE) return { to: { ...to, query: { findings: '1', ...(canWriteAccounting ? { bulk: '1' } : {}) } }, label: canWriteAccounting ? 'nonprofitDppo.readiness.links.complete' : 'nonprofitDppo.readiness.links.show_lines' }
-  const query = { ...(step.step === 'sources' ? { findings: '1' } : {}), ...(step.code === RECEIPT_INVALID_CODE && assessmentId ? { rejected_assessment: String(assessmentId) } : {}) }
+  const query = { ...(step.step === 'sources' ? { findings: '1' } : {}), ...(step.code === RECEIPT_INVALID_CODE ? { verify: '1' } : {}) }
   return { to: Object.keys(query).length ? { ...to, query } : to, label: 'nonprofitDppo.readiness.links.sources' }
 }
 

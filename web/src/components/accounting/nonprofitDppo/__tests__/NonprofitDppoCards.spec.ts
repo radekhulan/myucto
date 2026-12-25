@@ -489,9 +489,9 @@ describe('stav pro stránku nad plochou', () => {
     await w.setProps({ stepTodo: null })
     expect(filled()).toEqual(['nonprofitDppo.checkReadiness'])
   })
-  it('odkaz na odmítnuté posouzení nese jeho revizi', async () => {
+  it('odkaz na odmítnuté posouzení chce jeho ověření', async () => {
     await open(); await check(failure('sources', 'nonprofit_dppo_j6_receipt_invalid'))
-    expect(JSON.parse(w.get('[data-test=readiness-link]').attributes('data-to')!).query).toEqual({ findings: '1', rejected_assessment: '4' })
+    expect(JSON.parse(w.get('[data-test=readiness-link]').attributes('data-to')!).query).toEqual({ findings: '1', verify: '1' })
   })
   it('předběžný výpočet akceptovat nenabízí ani seznam, ani karta', async () => {
     api.native.mockResolvedValue(nativeState({ preliminary: true }))

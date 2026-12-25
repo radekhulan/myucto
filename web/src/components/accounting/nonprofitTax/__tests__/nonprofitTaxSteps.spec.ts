@@ -82,6 +82,12 @@ describe('nonprofitTaxSteps', () => {
     expect(step(s, 'assessment')).toMatchObject({ status: 'todo', action: 'verify', note: { code: 'assessment.rejected' } })
     expect(step(s, 'acceptance').status).toBe('waiting')
     expect(step({ ...s, verification: verified() }, 'assessment').status).toBe('done')
+    // Připravený náhled vlastních změn vede rovnou na potvrzení.
+    expect(step({ ...s, draft: { issue: null, unchangedSinceRevision: false }, preview: true }, 'assessment')).toMatchObject({ status: 'todo', action: 'confirm' })
+    // Uzavřené období důvod řekne a akceptaci nezdrží.
+    const closed = { ...s, locked: true }
+    expect(step(closed, 'assessment')).toMatchObject({ status: 'unknown', action: 'verify', note: { code: 'assessment.rejected' } })
+    expect(step(closed, 'acceptance').status).toBe('todo')
   })
 
   it.each([['sourceStale', 'restore'], ['rulesChanged', 'restore'], ['notCaptured', 'restore'], ['profileConflict', 'restore'], ['proposals', 'proposals']] as [NonprofitTaxDraftIssue, string][])(

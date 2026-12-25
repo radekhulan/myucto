@@ -129,12 +129,11 @@ it('nedokončené daňové posouzení vede odkazem na stránku svého období', 
     props: { checkKey: 'nonprofit_tax_assessment', label: 'Tax', value, periodId },
     global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } },
   }).find('[data-test="nonprofit-tax-link"]')
-  const open = { applicable: true, complete: false, findings: [{ code: 'assessment_missing' }] }
+  const open = { applicable: true, complete: false, findings: [{ code: 'missing_activity' }] }
   expect(JSON.parse(link(open).attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '7' } })
-  // Odmítnutou revizi odkaz pojmenuje, stránka posouzení ji sama nepozná.
-  const refused = { ...open, assessment_id: 9, findings: [{ code: 'assessment_prior_year_stale' }] }
-  expect(JSON.parse(link(refused).attributes('data-to')!).query).toEqual({ rejected_assessment: '9' })
-  expect(JSON.parse(link({ ...refused, findings: [{ code: 'sources_incomplete' }] }).attributes('data-to')!).query).toBeUndefined()
+  // Odmítnutou revizi stránka posouzení sama nepozná, má ji ověřit.
+  for (const code of ['assessment_prior_year_stale', 'svj_income_unclassified']) expect(JSON.parse(link({ ...open, findings: [{ code }] }).attributes('data-to')!).query, code).toEqual({ verify: '1' })
+  expect(JSON.parse(link({ ...open, findings: [{ code: 'sources_incomplete' }] }).attributes('data-to')!).query).toBeUndefined()
   expect(link({ ...open, complete: true }).exists()).toBe(false)
   expect(link({ ...open, applicable: false }).exists()).toBe(false)
   expect(link(open, null).exists()).toBe(false)

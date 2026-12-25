@@ -47704,7 +47704,7 @@
         "confirmed": "confirmed, revision {revision}",
         "withdrawn": "withdrawn, confirm again",
         "conversion": "convert to the new format",
-        "rejected": "the return or the closing refused the assessment, check if it is up to date",
+        "rejected": "the assessment may no longer be valid, check if it is up to date",
         "sourcesSame": "sources of this period unchanged",
         "sourcesChanged": "the sources have probably changed, check if up to date",
         "unverified": "confirmed, not checked against current sources",
@@ -47733,7 +47733,7 @@
       },
       "readinessReload": "the calculation was not loaded, check again",
       "readinessFailed": "the check found issues",
-      "priorYears": "first confirm the earlier years again, starting with the oldest: {years}",
+      "priorYears": "resolve the earlier years first, starting with the latest of them: {years}",
       "unsaved": "unsaved changes"
     },
     "who": {

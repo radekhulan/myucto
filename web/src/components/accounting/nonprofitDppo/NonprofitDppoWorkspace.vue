@@ -380,8 +380,8 @@ async function defaultPeriod(available: AccountingPeriod[], supplier: number): P
 }
 async function reload(followYear = false, keepProfile = false) {
  if (uncertain.value) return
- // Hned na začátku: po výpadku zůstane chyba s tlačítkem a obnova se neopakuje sama.
- outdated.value = false
+ // Hned na začátku: po výpadku zůstane chyba s tlačítkem a obnova se neopakuje sama. Ponechaný profil je starý, dokud se nenačte nový.
+ if (!keepProfile) outdated.value = false
  const supplier = props.supplier, ticket = ++generation; busy.value = true; error.value = ''; periodsFailed.value = false; profileFailed.value = false
  void loadSavings()
  if (!keepProfile) { legal.value = null; native.value = null }
@@ -656,7 +656,7 @@ const actions = computed<ActionItem[]>(() => {
 /** V panelu připravenosti je hlavní oprava u řádku i tehdy, když formulář profilu stojí ve vedlejším kroku. Panely pod sebou mají plné tlačítko jen v profilu. */
 const readinessNext = computed(() => nextStep.value !== 'profileForm' && nextStep.value !== 'editProfile' ? nextStep.value : shownStep.value ? 'editProfile' as const : 'none' as const)
 const assessmentActions = computed<ActionItem[]>(() => {
- const period = legal.value?.period.id ?? 0, fix = assessmentProblem.value ? assessmentFix(period, assessmentProblem.value, props.canWriteAccounting, assessment.value?.assessment_id) : null
+ const period = legal.value?.period.id ?? 0, fix = assessmentProblem.value ? assessmentFix(period, assessmentProblem.value, props.canWriteAccounting) : null
  return [{ key: 'open-assessment', label: t(fix?.label ?? 'nonprofitDppo.readiness.links.sources'), icon: 'clipboardCheck', variant: 'primary', tier: ['assessment', 'findings'].includes(nextStep.value) && (shownStep.value === 'assessment' || !legal.value?.capabilities.readiness_checked) ? 'primary' : 'secondary', disabled: locked.value,
   to: fix?.to ?? { name: 'accounting-nonprofit-tax', params: { id: String(period) } } }]
 })
@@ -825,7 +825,7 @@ watch(status, value => emit('status', value), { immediate: true })
     <p v-else-if="assessmentState !== 'confirmed' && !canManage" class="text-sm text-neutral-500">{{ t('nonprofitDppo.readiness.assessmentNoRight') }}</p>
     <ActionBar align-start :actions="assessmentActions" />
    </StepPanel>
-   <NonprofitDppoReadinessCard v-show="visible('readiness')" :legal="legal" :assessment-id="assessment?.assessment_id" :supported="supported" :can-manage="canManage" :can-write-accounting="canWriteAccounting" :next-step="readinessNext" :locked="locked" :loading="checking" :error="cardError('readiness')" :notice="noticeFor('readiness')" :finding-count="findingCount" :finding-total="findingTotal" :recheck="recheckAfterSaving" @check="checkReadiness" @profile="focusCard('profile')" />
+   <NonprofitDppoReadinessCard v-show="visible('readiness')" :legal="legal" :supported="supported" :can-manage="canManage" :can-write-accounting="canWriteAccounting" :next-step="readinessNext" :locked="locked" :loading="checking" :error="cardError('readiness')" :notice="noticeFor('readiness')" :finding-count="findingCount" :finding-total="findingTotal" :recheck="recheckAfterSaving" @check="checkReadiness" @profile="focusCard('profile')" />
    <StepPanel v-show="visible('reduction')" data-step="reduction" :title="t('nonprofitTaxProgress.steps.reduction')" :description="t('nonprofitDppo.reductionHelp')" :error="cardError('reduction')" :notice="noticeFor('reduction')">
     <p v-if="reductionBlock" class="text-sm text-neutral-500" data-test="reduction-block">{{ reductionBlock }}</p>
     <p v-if="native?.return.status === 'final'" class="text-sm text-neutral-500" data-test="reduction-final">{{ t('nonprofitDppo.reductionState.final') }}</p>

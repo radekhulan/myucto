@@ -1186,7 +1186,7 @@ const progress = computed<J6WorkspaceProgress | null>(() => {
     draft: draftProgress.value,
     groups: groupsProgress.value,
     preview: !!preview.value,
-    assessment: failed ? null : { id: latest.value?.id ?? null, revision: latest.value?.revision_no ?? 0, status: latest.value?.status ?? null, conversionRequired: !!latest.value?.conversion_required,
+    assessment: failed ? null : { revision: latest.value?.revision_no ?? 0, status: latest.value?.status ?? null, conversionRequired: !!latest.value?.conversion_required,
       sameSources: latest.value ? latest.value.snapshot_input_hash === source.input_hash : null },
     // Pořadí načtení: po obnově přehledu dřívější ověření neplatí, i když se otisky nezměnily (třeba jiný právní profil).
     signature: [overviewRuns.value, source.input_hash, latest.value?.id, latest.value?.status, draft.value?.id, draft.value?.revision_no].join(':'),

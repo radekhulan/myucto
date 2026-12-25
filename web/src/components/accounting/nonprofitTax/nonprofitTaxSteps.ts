@@ -42,8 +42,7 @@ export interface NonprofitTaxAssessmentState {
   conversionRequired: boolean
   /** Otisk dnešních podkladů proti otisku revize; null = stránka ho nezná. */
   sameSources: boolean | null
-  id?: number | null
-  /** DPPO nebo uzávěrka tuto revizi odmítly: do ověření není hotová, i když podklady období sedí. */
+  /** Odkaz odjinud ví, že revize nemusí platit: do ověření není hotová, i když podklady období sedí. */
   rejected?: boolean
 }
 /** Výsledek kontroly „Ověřit aktuálnost“ (`checks/nonprofit_tax_assessment`), už rozdělený podle kroků. */
@@ -83,7 +82,7 @@ export interface NonprofitTaxProgressState {
   /** Jen stránka DPPO: `problem` = krok, u kterého ověření připravenosti selhalo; hlášku serveru nese tabulka připravenosti, seznam kroků jen krátkou poznámku. `savings` = krok použití úspory se ukazuje. */
   filing: { checked: boolean; /** Výpočet přiznání se po ověření nenačetl, ověřuje se znovu. */ reload: boolean; calculationReady: boolean; ready: boolean; /** Přiznání je dokončené; bez načteného přiznání false. */ finalized: boolean; /** Přiznání neblokuje jiný důvod než chybějící akceptace. */ acceptanceHelps: boolean; /** Uložené snížení základu daně k zobrazení; prázdné = žádné, null = přiznání se zatím nenačetlo. */ reduction: string | null; savings: boolean; /** Úspory se nenačetly. */ savingsFailed?: boolean; /** Použitá úspora a prázdný nebo zbývající zůstatek k zobrazení; null = nic se nepoužilo. */ savingsUsed: { used: string; remaining: string } | null; problem: 'profile' | 'dimensions' | 'assessment' | 'readiness' | null } | null
   verification: NonprofitTaxVerification | null
-  /** Dřívější roky, kvůli kterým se posouzení odvolalo: dokud se znovu nepotvrdí, server náhled ani potvrzení nepustí. */
+  /** Dřívější roky, kvůli kterým se posouzení odvolalo: dokud se nevyřeší, server náhled ani potvrzení nepustí. */
   priorYears?: string | null
 }
 
@@ -178,8 +177,9 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     const verify = { action: 'verify', allowed: true } as const
     // V uzavřeném období potvrdit nejde, ale důvod i nové ověření zůstanou.
     if (refused) return raw('assessment', 'open', { note: texts(check!.assessment), ...(s.locked ? verify : { action: withdrawFirst ? 'history' as const : 'confirm' as const }) })
-    if (a.rejected && !check) return raw('assessment', 'open', { ...verify, note: note('assessment.rejected') })
     if (ownChanges && s.preview && draftReady) return raw('assessment', 'open', { note: note('assessment.ownChanges'), action: 'confirm' })
+    // Připravený náhled výše má přednost: server ho nad neplatnými podklady nevydá. Uzavřené období další kroky neblokuje.
+    if (a.rejected && !check) return raw('assessment', s.locked ? 'unknown' : 'open', { ...verify, note: note('assessment.rejected') })
     if (check) {
       // Nález u podkladů nebo profilu není potvrzení aktuálnosti revize.
       const clean = !check.dimensions.length && !check.profile.length

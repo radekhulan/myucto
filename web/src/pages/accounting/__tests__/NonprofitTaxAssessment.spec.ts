@@ -6,7 +6,7 @@ import type { J6DecisionSchema } from '@/api/nonprofitTaxJ6Types'
 import { useToast } from '@/composables/useToast'
 
 const mocks = vi.hoisted(() => ({
-  query: {} as Record<string, string>,
+  query: {} as Record<string, string>, replace: vi.fn(),
   currentSource: vi.fn(), openDraft: vi.fn(), getDraft: vi.fn(), resetDraft: vi.fn(), draftSource: vi.fn(),
   decisions: vi.fn(), activities: vi.fn(), fundingPools: vi.fn(), fundingLinks: vi.fn(), fundingMembers: vi.fn(),
   patchDecisions: vi.fn(), patchActivities: vi.fn(), patchFundingPools: vi.fn(), patchFundingLinks: vi.fn(),
@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: mocks }))
 vi.mock('@/api/closing', async original => ({ ...(await original<object>()), closingApi: { checkFindings: mocks.checkFindings } }))
 vi.mock('@/api/nonprofitDppo', () => ({ nonprofitDppoApi: { acceptance: mocks.acceptance, profile: mocks.readerProfile } }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ params: { id: '7' }, query: mocks.query }), useRouter: () => ({ replace: () => Promise.resolve() }) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ params: { id: '7' }, query: mocks.query }), useRouter: () => ({ replace: mocks.replace }) }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
 vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null, types: [], values: [] }) } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => mocks.translations[key] ?? key, te: (key: string) => key in mocks.translations, locale: ref('cs') }) }))
@@ -100,6 +100,7 @@ function toastTexts(): string[] {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.query = {}
+  mocks.replace.mockResolvedValue(undefined)
   useToast().toasts.value.splice(0)
   mocks.translations = {}
   mocks.can.mockReturnValue(true)
@@ -538,17 +539,25 @@ describe('bounded nonprofit J6 assessment workspace', () => {
 describe('Nonprofit tax assessment progress box', () => {
   const step = (wrapper: ReturnType<typeof render>, key: string) => wrapper.get(`[data-test="nonprofit-tax-progress"] [data-step="${key}"]`)
 
-  it('asks to check the revision refused by the return and no other', async () => {
-    mocks.periodSummary.mockResolvedValue({ source: header, latest: pagedRevision })
+  it('asks to check a revision that another page doubts and forgets it after a clean check', async () => {
+    mocks.periodSummary.mockResolvedValue({ source: { ...header, input_hash: pagedRevision.snapshot_input_hash }, latest: pagedRevision })
     mocks.history.mockResolvedValue({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed' }, rows: [pagedRevision], after: null })
     mocks.currentDraft.mockResolvedValue({ draft: null, capabilities: null, legal_profile: { state: 'manual', current: { id: 1 }, pinned: null, pinnable: false } })
-    for (const [id, status] of [['9', 'todo'], ['8', 'unknown']] as const) {
-      mocks.query = { rejected_assessment: id }
-      const wrapper = render()
-      await flushPromises()
-      expect(step(wrapper, 'assessment').attributes('data-status'), id).toBe(status)
-      wrapper.unmount()
-    }
+    mocks.checkFindings.mockResolvedValue({ value: { applicable: true, complete: true, findings: [], warnings: [] } })
+    const plain = render()
+    await flushPromises()
+    expect(step(plain, 'assessment').attributes('data-status')).toBe('done')
+    plain.unmount()
+    mocks.query = { verify: '1', findings: '1' }
+    const wrapper = render()
+    await flushPromises()
+    expect(step(wrapper, 'assessment').attributes('data-status')).toBe('todo')
+    expect(mocks.replace).not.toHaveBeenCalled()
+    await step(wrapper, 'assessment').get('[data-action="verify"]').trigger('click')
+    await flushPromises()
+    expect(step(wrapper, 'assessment').attributes('data-status')).toBe('done')
+    expect(mocks.replace).toHaveBeenCalledWith({ query: { findings: '1', verify: undefined } })
+    wrapper.unmount()
   })
 
   it('returns to the preview step when the server refuses the confirmation because the preview changed', async () => {

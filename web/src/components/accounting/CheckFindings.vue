@@ -7,6 +7,7 @@ import { btnOutline } from '../ui/buttonStyles'
 import { closingApi } from '../../api/closing'
 import { useAccountBalance } from '../../composables/useAccountBalance'
 import FindingRemedyModal from './FindingRemedyModal.vue'
+import { verificationStep } from './nonprofitTax/nonprofitTaxSteps'
 import { useNonprofitTaxFindingText } from './nonprofitTaxFindingText'
 import VatClearingReviewModal from './VatClearingReviewModal.vue'
 import type { VatClearingRange } from '../../api/vatClearing'
@@ -282,11 +283,11 @@ const nonprofitTaxFindings = computed<string[]>(() => {
 })
 /** Nedokončené posouzení vede rovnou na svou stránku; období, kterého se netýká, odkaz nemá. */
 const assessmentLink = computed<RouteLocationRaw | null>(() => {
-  const v = props.value as { applicable?: boolean; complete?: boolean; assessment_id?: number | null; findings?: { code?: unknown }[] } | null
+  const v = props.value as { applicable?: boolean; complete?: boolean; findings?: { code?: unknown }[] } | null
   if (props.checkKey !== 'nonprofit_tax_assessment' || !props.periodId || !v || v.applicable === false || v.complete) return null
   // Odmítnutou revizi stránka posouzení sama nepozná, když se změnil jen dřívější rok.
-  const rejected = v.assessment_id && Array.isArray(v.findings) && v.findings.some(f => String(f?.code).startsWith('assessment_'))
-  return { name: 'accounting-nonprofit-tax', params: { id: String(props.periodId) }, ...(rejected ? { query: { rejected_assessment: String(v.assessment_id) } } : {}) }
+  const rejected = Array.isArray(v.findings) && v.findings.some(f => verificationStep(String(f?.code)) === 'assessment')
+  return { name: 'accounting-nonprofit-tax', params: { id: String(props.periodId) }, ...(rejected ? { query: { verify: '1' } } : {}) }
 })
 
 /** Upozornění kontroly posouzení J6 bez blokace (uzamčené období potvrzené podle pravidel bez fondu). */
