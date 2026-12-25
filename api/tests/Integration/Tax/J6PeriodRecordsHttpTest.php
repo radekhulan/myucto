@@ -130,13 +130,13 @@ final class J6PeriodRecordsHttpTest extends TestCase
 
     /** Vratka dotace nebo daru převezme uložené rozhodnutí; bez fondu s původním řádkem ji náhled odmítne a řádek uvede. */
     #[\PHPUnit\Framework\Attributes\TestWith(['public_operating_grant', ['public_budget' => true]])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['gift', null])]
-    public function testRefundFromThePeriodStillNeedsItsFund(string $title, ?array $facts): void
+    #[\PHPUnit\Framework\Attributes\TestWith(['gift', ['claim_exemption' => false, 'income_attribution_evidence' => 'Syntetické přiřazení', 'income_treatment' => 'separate_taxable_income']])]
+    public function testRefundFromThePeriodStillNeedsItsFund(string $title, array $facts): void
     {
         $source = $this->line('648', '100.00');
         $refund = $this->line('648', '40.00', 'debit');
-        $payload = ['title' => $title, 'evidence' => 'Syntetická smlouva'] + ($facts === null ? [] : ['facts' => $facts]);
-        $this->walk('save', $this->alenaDraft([$source => $payload, $refund => $payload]));
+        $payload = ['title' => $title, 'evidence' => 'Syntetická smlouva', 'facts' => $facts];
+        self::assertSame(['new' => 2], $this->walk('save', $this->alenaDraft([$source => $payload, $refund => $payload]))['counts']);
         $this->actor = $this->borek;
         $other = $this->open();
         $applied = $this->walk('apply', $other);
