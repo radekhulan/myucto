@@ -823,7 +823,8 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   prokazatelně chybí jeho uznatelná část; má-li doklad řádky více činností, porovnejte dobropis s řádkem stejné činnosti;
   dobropis na nedaňovém účtu nebo dokladu je v pořádku, dokud se neuznané části všech dobropisů
   faktury dohromady vejdou do její neuznané části; dobropis z dřívějšího roku se počítá celý jako neuznaný;
-  náklad činnosti mimo předmět daně i jeho oprava se berou jako neuznané, pokud ji oprava do předmětu daně nevrátí) a oprava, u které účetnictví původní náklad neprokazuje. Patří sem i oprava loňského
+  náklad činnosti mimo předmět daně základ nesnížil, a bere se proto jako neuznaný, pokud ji oprava do předmětu
+  daně nevrátí) a oprava, u které účetnictví původní náklad neprokazuje. Patří sem i oprava loňského
   nákladu ve stejném fondu nákladů s letošním nákladem hrazeným z dotace nebo daru, když fond je čerpáním vyplněný a některá dotace
   nebo dar v letošním posouzení má ještě zbytek. Příklad: na náklad 100 Kč je dotace 100 Kč, dobropis 30 Kč k loňsku je ve stejném fondu a zadat jde
   jen 70 Kč. Zaplatilo-li se z dotace celých 100 Kč, přesuňte opravu do fondu jiného letošního nákladu téže činnosti a čerpání

@@ -327,16 +327,8 @@ final readonly class NonprofitDppoCorrectionCheck
      */
     private static function targets(array $rows, array $candidates, array $originals, array $known): array
     {
-        $out = $notes = $returned = [];
-        // Kolik vrací letošní platné dobropisy dokladu dohromady: jen v předmětu daně (0) a podle zadání včetně činností mimo něj (1).
-        foreach ($originals as $line => $original) {
-            if (!$original['standing']) continue;
-            $row = $rows[$candidates[$line]];
-            $key = implode(',', array_column($original['document'], 'line_id'));
-            $returned[$key] ??= [0, 0];
-            if (($row['classification']['regime'] ?? null) !== 'out_of_scope') $returned[$key][0] -= $row['decision']['deductible_cents'];
-            $returned[$key][1] -= $row['decision']['deductible_cents'];
-        }
+        $out = $notes = [];
+        $fitting = self::fitting($rows, $candidates, $originals, $known);
         foreach ($originals as $line => $original) {
             $row = $rows[$candidates[$line]];
             $sources = self::sources($original['lines'], $known);
@@ -347,9 +339,6 @@ final readonly class NonprofitDppoCorrectionCheck
             [$deductible, $amount] = self::sums($document ?? []);
             $provable = $document !== null && !str_starts_with((string) $row['account_code'], '551');
             $certain = $provable && ($deductible === 0 || $deductible === $amount);
-            // Zacházení s dobropisy z dřívějších let vazby neříkají, počítají se proto jako neuznané. Storno opravuje jeden řádek.
-            $fits = $original['basis'] === CostCorrections::CREDIT_NOTE && $original['standing']
-                && $original['corrected_cents'] - $returned[implode(',', array_column($original['document'], 'line_id'))][$outside ? 1 : 0] <= $amount - $deductible;
             if (!$certain) [$deductible, $amount] = self::sums($sources);
             if ($deductible !== 0 && $deductible !== $amount) {
                 // Řádky stejné činnosti jsou nejbližší odhad.
@@ -358,7 +347,7 @@ final readonly class NonprofitDppoCorrectionCheck
             }
             if ($amount === 0) continue;
             $out[$line] = ['cents' => $deductible === $amount ? $row['amount_cents'] : (int) round($row['amount_cents'] * $deductible / $amount),
-                'certain' => $certain, 'fits' => $fits,
+                'certain' => $certain, 'fits' => $original['standing'] && ($fitting[implode(',', array_column($original['document'], 'line_id'))] ?? false),
                 'title' => array_column(array_filter([...$sources, ...($document ?? [])], static fn (array $source): bool => $source[0] !== 0), 2)[0] ?? null];
             if (!$provable || $original['basis'] !== CostCorrections::CREDIT_NOTE || !self::whole($document)) continue;
             [$deductible, $amount] = self::sums($document);
@@ -409,6 +398,40 @@ final readonly class NonprofitDppoCorrectionCheck
         }
 
         return $out;
+    }
+
+    /**
+     * Doklady, u nichž se neuznaná část všech platných dobropisů vejde do neuznané části dokladu, obojí podle zadání. Zacházení
+     * s dobropisy z dřívějších let vazby neříkají, počítají se proto jako neuznané. Storno opravuje jeden řádek a nepatří sem.
+     *
+     * @param array<string,array<string,mixed>> $rows
+     * @param array<int,string> $candidates
+     * @param array<int,array<string,mixed>> $originals
+     * @param array<string,array{int,int,?string,string,bool}> $known
+     * @return array<string,bool> řádky dokladu => vejde se
+     */
+    private static function fitting(array $rows, array $candidates, array $originals, array $known): array
+    {
+        $notes = [];
+        foreach ($originals as $line => $original) {
+            if ($original['basis'] !== CostCorrections::CREDIT_NOTE || !$original['standing']) continue;
+            $row = $rows[$candidates[$line]];
+            $key = implode(',', array_column($original['document'], 'line_id'));
+            $notes[$key] ??= ['document' => self::sources($original['document'], $known) ?? [], 'corrected' => 0, 'returned' => 0, 'outside' => []];
+            $notes[$key]['corrected'] = max($notes[$key]['corrected'], $original['corrected_cents']);
+            if (($row['classification']['regime'] ?? null) !== 'out_of_scope') $notes[$key]['returned'] -= $row['decision']['deductible_cents'];
+            else $notes[$key]['outside'][self::activity($row)] = ($notes[$key]['outside'][self::activity($row)] ?? 0) - $row['decision']['deductible_cents'];
+        }
+
+        return array_map(static function (array $note): bool {
+            // Oprava v činnosti mimo předmět daně vrací nejvýš to, co v této činnosti měl uznané doklad.
+            foreach ($note['outside'] as $activity => $cents) {
+                $note['returned'] += min($cents, self::sums(array_filter($note['document'], static fn (array $source): bool => $source[3] === $activity))[0]);
+            }
+            [$deductible, $amount] = self::sums($note['document']);
+
+            return $note['corrected'] - $note['returned'] <= $amount - $deductible;
+        }, $notes);
     }
 
     /**
