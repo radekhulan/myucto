@@ -138,7 +138,7 @@ final class CostCorrectionOriginalsTest extends TestCase
         self::assertSame(array_keys($this->costLines($entry)), array_column($this->find([$id])[$id]['lines'] ?? [], 'line_id'));
     }
 
-    /** Dobropis platí, dokud ho do konce období nic nezrušilo; zrušení až v dalším roce ani druhý dobropis téhož dokladu nevadí. */
+    /** Dobropis platí, dokud ho do konce období nic nezrušilo; zrušení až v dalším roce nevadí, obnovení zrušeného ano. */
     public function testCreditNoteStandsUntilCancelled(): void
     {
         $this->periodIds[2093] = (new AccountingPeriodRepository($this->db))->create($this->supplierId, 2093, '2093-01-01', '2093-12-31');
@@ -150,9 +150,12 @@ final class CostCorrectionOriginalsTest extends TestCase
             if ($cancelled !== null) $this->link($note, $this->entry($cancelled, 'manual', null, [['518', 'debit', 20], ['321', 'credit', 20]]));
             $lines[] = array_key_first($this->costLines($note));
         }
+        $note = $this->entry(2092, 'purchase_invoice', $this->purchase('credit_note', $invoice), [['321', 'debit', 20], ['518', 'credit', 20]]);
+        $this->link($note, $cancel = $this->entry(2092, 'manual', null, [['518', 'debit', 20], ['321', 'credit', 20]]));
+        $this->link($cancel, $this->entry(2092, 'manual', null, [['321', 'debit', 20], ['518', 'credit', 20]]));
+        $lines[] = array_key_first($this->costLines($note));
         $found = $this->find($lines);
-        self::assertSame([false, true, true], array_map(static fn (int $line): bool => $found[$line]['standing'], $lines));
-        self::assertCount(1, array_unique(array_map(static fn (int $line): int => $found[$line]['document'], $lines)));
+        self::assertSame([false, true, true, false], array_map(static fn (int $line): bool => $found[$line]['standing'], $lines));
     }
 
     private function link(int $entry, int $reversal): void

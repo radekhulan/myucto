@@ -200,7 +200,7 @@ trait NonprofitDppoCorrectionScenario
         $lines = [];
         foreach ($rows as $row) {
             [$account, $amount] = $row;
-            $dimensions = [$catalog['activity']['id'] => $catalog['activity']['values']['main'],
+            $dimensions = [$catalog['activity']['id'] => $catalog['activity']['values'][$row[2]['activity'] ?? 'main'],
                 $catalog['activity_kind']['id'] => $row[2]['kind'] ?? $this->property('kind'),
                 $catalog['tax_regime']['id'] => $catalog['tax_regime']['values']['subject']];
             $side = str_starts_with($account, '5') ? 'debit' : 'credit';

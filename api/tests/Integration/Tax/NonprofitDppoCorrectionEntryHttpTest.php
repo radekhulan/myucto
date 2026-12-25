@@ -379,7 +379,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
             $rows["line:$line"] = $row($account, $cents, $deductible, in_array($line, $forced, true));
             $candidates[$line] = "line:$line";
             $originals[$line] = ['basis' => CostCorrections::CREDIT_NOTE, 'lines' => [['line_id' => 1, 'period_id' => $this->period, 'account_code' => '518'], ['line_id' => 2, 'period_id' => $this->period, 'account_code' => '513']],
-                'total_cents' => 11000, 'corrected_cents' => 11000, 'standing' => $standing, 'document' => 1];
+                'total_cents' => 11000, 'corrected_cents' => 11000, 'standing' => $standing];
         }
         $found = (new \ReflectionMethod(NonprofitDppoCorrectionCheck::class, 'expected'))->invoke($this->property('container')->get(NonprofitDppoCorrectionCheck::class), $this->supplier, $this->period, $rows, [], $candidates, $originals);
         self::assertSame($expected, array_map(static fn (array $target): int => $target['cents'], array_filter($found,
@@ -396,12 +396,99 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
             'dva dobropisy se sčítají' => [[3 => ['518', -6000, 0, true], 4 => ['518', -5000, -5000, true]], [3 => -5000]],
             'uznané víc, než doklad měl' => [[3 => ['518', -10500, -10500, true]], [3 => -10000]],
             'opraví se řádek s účtem uznané části' => [[3 => ['518', -10000, -9000, true], 4 => ['513', -1000, 0, true]], [3 => -10000]],
+            'změnitelný řádek má přednost před účtem' => [[3 => ['513', -10000, -9000, true], 4 => ['518', -1000, 0, true]], [3 => -10000], [4]],
             'ubere se řádku s jiným účtem' => [[3 => ['513', -1000, -1000, true], 4 => ['518', -10000, -10000, true]], [3 => 0]],
             'nedaňový řádek je až poslední' => [[3 => ['518', -10000, -9000, true], 4 => ['518', -1000, 0, true]], [3 => -10000], [4]],
         ];
     }
 
-    /** Faktura i dobropis rozdělené společnou alokací: meze platí pro součet dílů, ne pro každou činnost zvlášť. */
+    /**
+     * Faktura s řádky hlavní činnosti (mimo předmět daně) a hospodářské: dobropis se porovná s řádkem stejné činnosti. Loni
+     * vyřazený náklad hlavní činnosti proto z hospodářské nedělá zčásti uznanou.
+     */
+    public function testCreditNoteFollowsTheActivityOfTheInvoiceLine(): void
+    {
+        $split = [['518', '60.00'], ['518', '40.00', ['activity' => 'economic']]];
+        $period = $this->period;
+        $this->period = $this->previousPeriod();
+        $invoice = $this->purchase();
+        [$mission] = $this->postLines($split, '2025-06-01', $invoice);
+        $this->post('602', '1000.00', '2025-06-01');
+        $this->nonbusiness = [$this->post('602', '100.00', '2025-06-01'), $this->post('518', '300.00', '2025-06-01'), $mission];
+        [$status, $body] = $this->assess([], []);
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        $this->period = $period;
+        $this->post('602', '1000.00');
+        [$main, $economic] = $this->postLines([['518', '-60.00'], ['518', '-40.00', ['activity' => 'economic']]], source: $this->purchase($invoice));
+        $this->nonbusiness = [$this->post('602', '100.00'), $this->post('518', '300.00'), $main];
+        $this->confirm([], [], [$economic => 0]);
+        self::assertSame([1000, [$economic => NonprofitDppoCorrectionCheck::LOWERED]], [$this->taxBase(), $this->reasons()]);
+        $this->assertFinalizationStopped();
+        $this->confirm([], []);
+        self::assertSame([1040, []], [$this->taxBase(), $this->reasons()]);
+    }
+
+    /**
+     * Doklad 518 100 Kč uznaných v hlavní činnosti a 518 10 Kč neuznaných v hospodářské. Rozdíl nepřipadne jiné činnosti;
+     * dobropis větší než díl své činnosti se porovná s celým dokladem.
+     *
+     * @param list<array{string,int,int}> $notes činnost, částka a zadaná uznatelná část
+     * @param array<int,int> $expected řádky s prokázaným rozporem => správná uznatelná část
+     */
+    #[DataProvider('activities')]
+    public function testCreditNotesOfInvoiceWithTwoActivities(array $notes, array $expected): void
+    {
+        $row = static fn (string $activity, int $cents, int $deductible): array => ['kind' => 'expense', 'account_code' => '518', 'amount_cents' => $cents, 'activity' => $activity,
+            'activity_kind_id' => 1, 'decision' => ['deductible_cents' => $deductible, 'title' => 'cost']];
+        $rows = ['line:1' => $row('main', 10000, 10000), 'line:2' => $row('economic', 1000, 0)];
+        $candidates = $originals = [];
+        foreach ($notes as $index => [$activity, $cents, $deductible]) {
+            $line = 3 + $index;
+            $rows["line:$line"] = $row($activity, $cents, $deductible);
+            $candidates[$line] = "line:$line";
+            $originals[$line] = ['basis' => CostCorrections::CREDIT_NOTE, 'lines' => [['line_id' => 1, 'period_id' => $this->period, 'account_code' => '518'], ['line_id' => 2, 'period_id' => $this->period, 'account_code' => '518']],
+                'total_cents' => 11000, 'corrected_cents' => 11000, 'standing' => true];
+        }
+        $found = (new \ReflectionMethod(NonprofitDppoCorrectionCheck::class, 'expected'))->invoke($this->property('container')->get(NonprofitDppoCorrectionCheck::class), $this->supplier, $this->period, $rows, [], $candidates, $originals);
+        self::assertSame($expected, array_map(static fn (array $target): int => $target['cents'], array_filter($found,
+            static fn (array $target, int $line): bool => $target['certain'] && $target['cents'] !== $notes[$line - 3][2], ARRAY_FILTER_USE_BOTH)));
+    }
+
+    /** @return array<string, array{list<array{string,int,int}>, array<int,int>}> */
+    public static function activities(): array
+    {
+        return [
+            'rozdíl patří hlavní činnosti' => [[['main', -10000, 0], ['economic', -1000, 0]], [3 => -10000]],
+            'větší než díl činnosti' => [[['economic', -5000, 0]], [3 => -4000]],
+            'dva dobropisy dohromady větší než díl činnosti' => [[['economic', -800, -800], ['economic', -800, -800]], []],
+            'činnost, kterou doklad nemá' => [[['other', -5000, 0]], [3 => -4000]],
+        ];
+    }
+
+    /** Loni byla hlavní činnost mimo předmět daně: její díl alokované faktury meze hospodářské činnosti neruší. */
+    public function testAllocatedCreditNoteWithActivityOutOfScope(): void
+    {
+        $period = $this->period;
+        $this->period = $this->previousPeriod();
+        $invoice = $this->purchase();
+        $costs = $this->postLines([['518', '100.00'], ['518', '10.00']], '2025-06-01', $invoice);
+        [$main, $economic] = $this->allocate($costs[0], '2025-06-01');
+        [$mainRest, $economicRest] = $this->allocate($costs[1], '2025-06-01');
+        $this->post('602', '1000.00', '2025-06-01');
+        $this->nonbusiness = [$this->post('602', '100.00', '2025-06-01'), $this->post('518', '300.00', '2025-06-01'), $main, $mainRest];
+        [$status, $body] = $this->assess([], [], [$mainRest => 0, $economicRest => 0]);
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        $this->period = $period;
+        $this->post('602', '1000.00');
+        [$main, $economic] = $this->allocate($this->post('518', '-100.00', source: $this->purchase($invoice)));
+        $this->nonbusiness = [$this->post('602', '100.00'), $this->post('518', '300.00'), $main];
+        $this->confirm([], [], [$economic => 0]);
+        self::assertSame([$economic => NonprofitDppoCorrectionCheck::LOWERED], $this->reasons());
+        $this->confirm([], [], [$economic => -3600]);
+        self::assertSame([[$economic => NonprofitDppoCorrectionCheck::PARTIAL], true], [$this->reasons(), $this->check()['can_finalize']]);
+    }
+
+    /** Faktura i dobropis rozdělené společnou alokací: meze platí v každé činnosti pro její díl dokladu. */
     public function testAllocatedCreditNoteOfPartlyDeductibleInvoice(): void
     {
         $period = $this->period;
@@ -900,7 +987,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $row = static fn (int $cents, int $deductible): array => ['kind' => 'expense', 'account_code' => '518', 'amount_cents' => $cents, 'decision' => ['deductible_cents' => $deductible, 'title' => 'cost']];
         $rows = ['line:1' => $row(10000, $original), 'line:2' => $row(-10000, -$entered), 'line:3' => $row(10000, $entered)];
         if ($entered === 0) $rows['line:2']['decision']['title'] = $rows['line:3']['decision']['title'] = 'excluded_cost';
-        $from = fn (int $line, string $basis): array => ['basis' => $basis, 'lines' => [['line_id' => $line, 'period_id' => $this->period, 'account_code' => '518']], 'total_cents' => 10000, 'corrected_cents' => $basis === CostCorrections::REVERSAL ? 10000 : 0, 'standing' => true, 'document' => 1];
+        $from = fn (int $line, string $basis): array => ['basis' => $basis, 'lines' => [['line_id' => $line, 'period_id' => $this->period, 'account_code' => '518']], 'total_cents' => 10000, 'corrected_cents' => $basis === CostCorrections::REVERSAL ? 10000 : 0, 'standing' => true];
         $expected = (new \ReflectionMethod(NonprofitDppoCorrectionCheck::class, 'expected'))->invoke($this->property('container')->get(NonprofitDppoCorrectionCheck::class),
             $this->supplier, $this->period, $rows, [], [3 => 'line:3', 2 => 'line:2'], [3 => $from(2, CostCorrections::REVERSAL), 2 => $from(1, CostCorrections::CREDIT_NOTE)]);
         self::assertSame([-$original, $original], [$expected[2]['cents'], $expected[3]['cents']]);
