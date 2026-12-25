@@ -99,6 +99,8 @@ onMounted(async () => {
   try { kinds.value = await loadActivityKinds() } catch { /* Bez číselníku zůstane číslo druhu činnosti. */ }
 })
 
+/** Vlastní rozhodnutí nebo doložení zůstává a u období není s čím ho srovnat: uložené někdo zrušil. */
+const ownOverCancelled = (item: { class: string; saved: { state: string } | null }) => item.class === 'manual' && item.saved?.state === 'cancelled'
 const cancelledText = (saved: { author: string | null; created_at: string; note: string | null }) => t('nonprofitTaxPeriodRecords.cancelledActivity',
   { author: saved.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: utcDateTimeLabel(locale.value, saved.created_at) }) + (saved.note ? ' ' + t('nonprofitTaxPeriodRecords.cancelNote', { note: saved.note }) : '')
 const kindLabel = (id: string) => activityKindLabel(t, kinds.value.find(kind => String(kind.id) === id), id)
@@ -227,7 +229,7 @@ defineExpose({ open })
       <p v-else>{{ t('nonprofitTaxPeriodRecords.noRows') }}</p>
       <ul v-if="shown.activities.length" class="space-y-1 border-t border-neutral-200 pt-2">
         <li v-for="item in shown.activities" :key="item.activity_kind_id" data-test="period-records-activity">
-          <span class="font-medium">{{ kindLabel(item.activity_kind_id) }}</span>: {{ t(`nonprofitTaxPeriodRecords.${shown.mode}.activities.${item.class}`) }}
+          <span class="font-medium">{{ kindLabel(item.activity_kind_id) }}</span>: {{ t(ownOverCancelled(item) ? 'nonprofitTaxPeriodRecords.ownActivityKept' : `nonprofitTaxPeriodRecords.${shown.mode}.activities.${item.class}`) }}
           <p v-if="item.saved?.state === 'cancelled'" data-test="period-records-activity-cancelled" class="text-xs text-warning-700">{{ cancelledText(item.saved) }}</p>
           <p v-if="item.removed_cohorts?.length" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.removedCohorts', { cohorts: item.removed_cohorts.join(', ') }) }}</p>
         </li>
@@ -241,14 +243,14 @@ defineExpose({ open })
         <ul class="space-y-2 sm:max-h-96 sm:overflow-y-auto">
           <li v-for="item in list.rows" :key="item.source_id" data-test="period-records-item" class="rounded border border-neutral-200 p-2">
             <p class="font-medium">{{ periodRowLabel(t, locale, item.row, item.source_id) }}</p>
-            <p class="text-xs text-neutral-600">{{ t(`nonprofitTaxPeriodRecords.${shown.mode}.reasons.${item.class}`) }}</p>
+            <p class="text-xs text-neutral-600">{{ t(ownOverCancelled(item) ? 'nonprofitTaxPeriodRecords.ownDecisionKept' : `nonprofitTaxPeriodRecords.${shown.mode}.reasons.${item.class}`) }}</p>
             <p v-if="item.own_refused" data-test="period-records-own-refused" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.apply.reasons.manual_refused') }}</p>
             <p v-if="item.error" class="text-xs text-warning-700">{{ item.error.message }}</p>
             <p v-if="item.title" class="text-xs">{{ t('nonprofitTaxPeriodRecords.draftDecision', { title: titleLabel(t, te, item.title) }) }}</p>
             <template v-if="item.saved">
               <p class="text-xs">{{ t(item.saved.state === 'cancelled' ? 'nonprofitTaxPeriodRecords.cancelledDecision' : 'nonprofitTaxPeriodRecords.savedDecision', { title: titleLabel(t, te, item.saved.payload.title), author: item.saved.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: utcDateTimeLabel(locale, item.saved.created_at) }) }}</p>
               <p v-if="item.saved.state === 'cancelled' && item.saved.note" data-test="period-records-cancel-note" class="text-xs">{{ t('nonprofitTaxPeriodRecords.cancelNote', { note: item.saved.note }) }}</p>
-              <p v-if="item.class === 'confirm' && item.saved.row" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.savedFor', { row: periodRowLabel(t, locale, item.saved.row, item.source_id) }) }}</p>
+              <p v-if="(item.class === 'confirm' || item.row_changed) && item.saved.row" data-test="period-records-saved-for" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.savedFor', { row: periodRowLabel(t, locale, item.saved.row, item.source_id) }) }}</p>
             </template>
             <button v-if="itemAction(shown.mode, item)" type="button" :data-test="'period-records-item-' + itemAction(shown.mode, item)!.label" class="mt-2 whitespace-nowrap" :class="btnOutline('neutral')" :disabled="blocked" @click="itemAction(shown.mode, item)!.run()">
               <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="itemAction(shown.mode, item)!.icon" /></svg>{{ t('nonprofitTaxPeriodRecords.itemActions.' + itemAction(shown.mode, item)!.label) }}

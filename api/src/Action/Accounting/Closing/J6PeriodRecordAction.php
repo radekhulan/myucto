@@ -24,7 +24,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
 /**
  * Rozhodnutí daňového posouzení uložená k období (#402 bod 8); jen přihlášená relace.
  *
- *   GET  …/nonprofit-tax/period-records                             platné záznamy období
+ *   GET  …/nonprofit-tax/period-records                             platné záznamy období, `state=cancelled` zrušené
  *   GET  …/nonprofit-tax/period-records/{recordId}/history          verze jednoho záznamu
  *   POST …/nonprofit-tax/period-records/cancel                      zrušení (koncept není potřeba)
  *   POST …/nonprofit-tax/drafts/{draftId}/period-records/{mode}-plan  krok náhledu uložení nebo použití
@@ -51,6 +51,8 @@ final class J6PeriodRecordAction
             $limit = self::queryInt($request, 'limit', 100, 1, 500);
             $kind = $request->getQueryParams()['kind'] ?? null;
             if ($kind !== null && !is_string($kind)) throw new \InvalidArgumentException('Record kind is invalid.');
+            $state = $request->getQueryParams()['state'] ?? 'active';
+            if (!in_array($state, ['active', 'cancelled'], true)) throw new \InvalidArgumentException('Record state is invalid.');
             $posture = self::filter($request, 'posture');
             $group = self::filter($request, 'group');
             if ($group !== null) {
@@ -59,7 +61,7 @@ final class J6PeriodRecordAction
             }
             // Stav období před řádky: novější stav, než jaký nesou řádky, by dovolil přepsat neviděnou změnu.
             $head = $this->records->head($supplier, $period);
-            $rows = $this->records->page($supplier, $period, $posture, $kind, self::queryInt($request, 'after', 0, 0, PHP_INT_MAX), $limit, $group);
+            $rows = $this->records->page($supplier, $period, $posture, $kind, self::queryInt($request, 'after', 0, 0, PHP_INT_MAX), $limit, $group, $state);
             return ['head' => $head, 'rows' => $this->service->views($supplier, $period, $rows),
                 'next' => count($rows) === $limit ? $rows[array_key_last($rows)]['id'] : null];
         });

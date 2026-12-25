@@ -47827,7 +47827,7 @@
     "methodEvidence": "Evidence for the method",
     "openDraft": "Open draft",
     "resetDraft": "Start over",
-    "resetWarning": "Starting over discards all decisions, activities, funding and carry-over proposals of the draft and captures the current sources. \"Restore draft\" keeps the data that still applies. Continue?",
+    "resetWarning": "Starting over discards all decisions, activities, funding and carry-over proposals of the draft and captures the current sources. Decisions saved for the period stay and can be applied again; unsaved ones are lost. \"Restore draft\" keeps the data that still applies. Continue?",
     "reload": "Refresh overview",
     "stale": "The draft or page changed in the meantime. Refresh the overview and continue from the current revision.",
     "draft": "Draft #{id}",
@@ -48539,7 +48539,7 @@
     "groupOpen": "Close the open group panel first.",
     "proposalSuperseded": "A newer version is saved for the period, or the saved version was cancelled. Compare the proposal with the saved one before applying it.",
     "title": "Decisions saved for the period",
-    "help": "Saved decisions and activity evidence can be used by everyone preparing the assessment for this period. They survive a draft reset. A new or changed row is never decided from them automatically.",
+    "help": "Saved decisions and activity evidence can be used by everyone preparing the assessment for this period. They survive a draft reset. What you save for the period then follows the saved version in your draft. A new or changed row is never decided from them automatically.",
     "partialScope": "Applies to the selected rows only.",
     "groupScope": "Applies to group {group} only.",
     "left": "Work with the decisions saved for the period was interrupted when you left; {count} written. What was written is kept; finished rows are skipped when you repeat it.",
@@ -48568,6 +48568,8 @@
     "savedDecision": "Saved for the period: {title} ({author}, {time})",
     "cancelledDecision": "The saved decision was cancelled: {title} ({author}, {time})",
     "cancelledActivity": "Cancelled for the period earlier: {author}, {time}.",
+    "ownDecisionKept": "Someone cancelled the saved decision; your manual one is kept.",
+    "ownActivityKept": "someone cancelled the saved evidence, yours is kept.",
     "cancelNote": "Reason for cancelling: {note}",
     "savedFor": "Saved for this state of the row: {row}",
     "unknownAuthor": "unknown user",
@@ -48668,16 +48670,20 @@
       "views": {
         "decision": "Decisions",
         "activity": "Activities",
-        "vanished": "Missing rows"
+        "vanished": "Missing rows",
+        "cancelled": "Cancelled"
       },
       "vanishedHelp": "Saved records whose row or activity type is no longer in the sources, for example after reposting. They have no effect and can be cancelled.",
+      "cancelledHelp": "Records someone cancelled for the period that have not been saved again. The assessment does not use them; they are kept for reference only.",
+      "cancelledBy": "Cancelled: {author}, {time}",
       "groupOnly": "This group only: {group}",
       "allGroups": "All groups",
       "narrow": "This group only",
       "empty": {
         "decision": "No decision is saved for the period.",
         "activity": "No activity evidence is saved for the period.",
-        "vanished": "Every saved record still has its row or activity type in the sources."
+        "vanished": "Every saved record still has its row or activity type in the sources.",
+        "cancelled": "Nothing is cancelled for the period."
       },
       "version": "Version {version}, {author}, {time}",
       "versionCancelled": "cancelled: {note}",

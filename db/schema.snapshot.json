@@ -11570,6 +11570,7 @@
                 "fk_ntpr_author": "BTREE (created_by)",
                 "ix_ntpr_activity": "BTREE (supplier_id, period_id, activity_kind_id, id)",
                 "ix_ntpr_head": "BTREE (supplier_id, period_id, id)",
+                "ix_ntpr_state": "BTREE (supplier_id, period_id, state, id)",
                 "uq_ntpr_tenant": "UNIQUE BTREE (supplier_id, id)",
                 "uq_ntpr_version": "UNIQUE BTREE (supplier_id, period_id, posture_key, record_kind, record_key, version_no)"
             },

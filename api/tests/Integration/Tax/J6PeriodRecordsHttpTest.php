@@ -183,6 +183,34 @@ final class J6PeriodRecordsHttpTest extends TestCase
     }
 
     /**
+     * Rozhodnutí uložené k období se i v konceptu jeho autora řídí uloženou verzí: cizí změnu použití převezme a cizí zrušení ho odebere,
+     * obojí bez volby „nahradit ruční“. Náhled to předem vypíše i s obsahem a autorem a sám nic nezmění.
+     */
+    public function testOwnSavedDecisionFollowsTheSavedVersionAfterAPreview(): void
+    {
+        $line = $this->line('602', '100.00');
+        $draft = $this->alenaDraft([$line => $this->business()]);
+        $this->walk('save', $draft);
+        $this->actor = $this->borek;
+        $this->walk('save', $this->alenaDraft([$line => $this->business('Bořkův doklad')]), replace: true);
+        $this->actor = $this->alena;
+        $plan = $this->plan('apply', $draft);
+        self::assertSame([['update' => 1], 'update', 'Uživatel borek', 'Bořkův doklad'],
+            [$plan['counts'], $plan['items'][0]['class'], $plan['items'][0]['saved']['author'], $plan['items'][0]['saved']['payload']['evidence']]);
+        self::assertSame('Syntetická faktura', $this->payload($draft['id'], $line)['evidence'], 'Náhled koncept nemění.');
+        $draft['revision_no'] = $this->walk('apply', $draft)['revision'];
+        self::assertSame('Bořkův doklad', $this->payload($draft['id'], $line)['evidence']);
+        $this->actor = $this->borek;
+        $this->cancelLine($line);
+        $this->actor = $this->alena;
+        $plan = $this->plan('apply', $draft);
+        self::assertSame([['removed' => 1], 'cancelled', 'Uživatel borek'], [$plan['counts'], $plan['items'][0]['saved']['state'], $plan['items'][0]['saved']['author']]);
+        self::assertNotNull($this->payload($draft['id'], $line), 'Náhled koncept nemění.');
+        $this->walk('apply', $draft);
+        self::assertSame([], $this->decisions($draft['id']));
+    }
+
+    /**
      * T4: změněná částka řádek pošle k potvrzení. Stejné rozhodnutí výnosu má po opravě částky týž otisk obsahu, přesto se
      * uloží jako nová verze a druhý autor ho pak převezme.
      */
@@ -279,15 +307,65 @@ final class J6PeriodRecordsHttpTest extends TestCase
         $this->actor = $this->borek;
         $draft = $this->open();
         $page = fn (array $query): array => $this->http('GET', $this->path($draft) . '/period-records/vanished', query: $query);
-        // Záznamy v pořadí uložení: činnost, pak rozhodnutí řádků.
-        [$status, $first] = $page(['limit' => '2']);
+        [$status, $first] = $page(['limit' => '1']);
         self::assertSame([200, ['line:' . $lines[0]]], [$status, array_column($first['rows'], 'record_key')], json_encode($first));
         $this->line('602', '400.00');
-        $next = ['limit' => '2', 'after' => (string) $first['next']];
+        $next = ['limit' => '1', 'after' => (string) $first['next']];
         self::assertSame([409, 'nonprofit_tax_draft_source_stale'], $this->codes($page($next)));
         [$status, $second] = $page($next + ['check' => $first['check']]);
         self::assertSame([200, ['line:' . $lines[1]]], [$status, array_column($second['rows'], 'record_key')], json_encode($second));
         self::assertSame(400, $page(['check' => 'neplatny!'])[0]);
+    }
+
+    /** Zaniklé činnosti nese celé první stránka, i uložené později než její rozhodnutí: další stránky už snímek kvůli druhům neprocházejí. */
+    public function testVanishedActivitiesComeWithTheFirstPage(): void
+    {
+        $kinds = [$this->kind, $this->dimension('K8-DRUHA')];
+        $lines = [$this->line('602', '100.00'), $this->line('602', '200.00', kind: $kinds[1])];
+        $draft = $this->alenaDraft(array_fill_keys($lines, $this->business()), $kinds);
+        foreach ($lines as $line) self::assertSame(['new' => 1], $this->walk('save', $draft, ['source_ids' => ['line:' . $line]])['counts']);
+        foreach ($lines as $line) $this->deleteEntryOf($line);
+        $draft = $this->restore($draft);
+        $page = fn (array $query): array => $this->http('GET', $this->path($draft) . '/period-records/vanished', query: ['limit' => '1'] + $query)[1];
+        $first = $page([]);
+        self::assertSame([(string) $kinds[0], (string) $kinds[1], 'line:' . $lines[0]], array_column($first['rows'], 'record_key'), json_encode($first));
+        self::assertSame(['line:' . $lines[1]], array_column($page(['after' => (string) $first['next'], 'check' => $first['check']])['rows'], 'record_key'));
+    }
+
+    /** Vlastní rozhodnutí a doložení po zrušení uložených zůstávají, náhled ale řekne, kdo je u období zrušil a proč. */
+    public function testOwnDecisionsAreKeptAndTellWhoCancelledTheSaved(): void
+    {
+        $line = $this->line('602', '100.00');
+        $this->walk('save', $this->alenaDraft([$line => $this->business()]));
+        [, $list] = $this->http('GET', $this->base() . '/period-records');
+        self::assertSame(200, $this->http('POST', $this->base() . '/period-records/cancel',
+            ['ids' => array_column($list['rows'], 'id'), 'note' => 'Syntetický důvod', 'expected_head' => $list['head']])[0]);
+        $this->actor = $this->borek;
+        $plan = $this->plan('apply', $this->alenaDraft([$line => $this->business('Vlastní faktura')]));
+        self::assertSame([['manual' => 1], 0], [$plan['counts'], $plan['changes']]);
+        foreach ([$plan['items'][0] ?? null, $plan['activities'][0] ?? null] as $item) {
+            self::assertSame(['manual', 'cancelled', 'Uživatel alena', 'Syntetický důvod'],
+                [$item['class'] ?? null, $item['saved']['state'] ?? null, $item['saved']['author'] ?? null, $item['saved']['note'] ?? null]);
+        }
+    }
+
+    /** Zrušený záznam řádku, který v podkladech už není, zůstává dohledatelný i pro čtenáře; po novém uložení ze zrušených zmizí. */
+    public function testCancelledRecordsStayListed(): void
+    {
+        $lines = [$this->line('602', '100.00'), $this->line('602', '200.00')];
+        $draft = $this->alenaDraft(array_fill_keys($lines, $this->business()));
+        $this->walk('save', $draft);
+        foreach ($lines as $line) $this->cancelLine($line);
+        $this->deleteEntryOf($lines[0]);
+        $cancelled = fn (array $query = []): array => $this->http('GET', $this->base() . '/period-records', permissions: ['accounting' => 1], query: ['state' => 'cancelled'] + $query)[1];
+        $first = $cancelled(['limit' => '1']);
+        self::assertSame(['line:' . $lines[0], 'cancelled', 'Uživatel alena', 'Syntetický důvod', 'Syntetická faktura'], [$first['rows'][0]['record_key'], $first['rows'][0]['state'],
+            $first['rows'][0]['author'], $first['rows'][0]['note'], $first['rows'][0]['payload']['evidence']]);
+        self::assertSame(['line:' . $lines[1]], array_column($cancelled(['after' => (string) $first['next']])['rows'], 'record_key'));
+        $this->actor = $this->borek;
+        self::assertSame(['new' => 1], $this->walk('save', $this->alenaDraft([$lines[1] => $this->business()]))['counts']);
+        self::assertSame(['line:' . $lines[0]], array_column($cancelled()['rows'], 'record_key'));
+        self::assertSame(400, $this->http('GET', $this->base() . '/period-records', query: ['state' => 'neplatny'])[0]);
     }
 
     /** Návrh přenosu z verze, kterou u období mezitím nahradila novější, to řekne u rozhodnutí i u činnosti. */
@@ -391,6 +469,7 @@ final class J6PeriodRecordsHttpTest extends TestCase
         self::assertSame(['line:' . $line], array_column($saved['items'], 'source_id'));
         self::assertSame(['cancelled', 'Uživatel alena', 'Syntetický důvod'],
             [$saved['items'][0]['saved']['state'], $saved['items'][0]['saved']['author'], $saved['items'][0]['saved']['note']]);
+        self::assertArrayNotHasKey('row_changed', $saved['items'][0]);
         [, $list] = $this->http('GET', $this->base() . '/period-records', query: ['kind' => 'decision']);
         self::assertSame([1, 3], $this->sorted(array_column($list['rows'], 'version_no')));
     }
@@ -724,6 +803,7 @@ final class J6PeriodRecordsHttpTest extends TestCase
         $applied = $this->walk('apply', $draft);
         self::assertSame([['cancelled' => 1], $draft['revision_no']], [$applied['counts'], $applied['revision']]);
         $item = $applied['items'][0];
+        self::assertTrue($item['row_changed'] ?? false, 'Zrušené rozhodnutí vzniklo pro částku 100 Kč.');
         self::assertSame(['line:' . $line, null, 'cancelled', 'Uživatel borek', 'Syntetický důvod', 'Syntetická faktura'],
             [$item['source_id'], $item['title'], $item['saved']['state'], $item['saved']['author'], $item['saved']['note'], $item['saved']['payload']['evidence']]);
         $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $line, 'payload' => $item['saved']['payload']]]);

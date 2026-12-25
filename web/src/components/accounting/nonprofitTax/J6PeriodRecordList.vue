@@ -14,7 +14,7 @@ import { activityKindLabel, titleLabel, utcDateTimeLabel } from './j6Labels'
 import { periodErrorMessage, periodPosture, periodRowLabel } from './j6PeriodRecords'
 
 /**
- * Seznam rozhodnutí a činností uložených k období, jejich historie a zrušení. Zobrazí i záznamy, jejichž řádek nebo druh činnosti
+ * Seznam rozhodnutí a činností uložených k období, jejich historie a zrušení; zrušené zůstávají dohledatelné i pro čtenáře. Zobrazí i záznamy, jejichž řádek nebo druh činnosti
  * už v podkladech konceptu není. Zrušení vyžaduje důvod; koncepty zrušené rozhodnutí odeberou až dalším použitím uložených.
  */
 const props = defineProps<{ supplierId: number; periodId: number; draftId: number | null; kinds: DimensionValue[]; editable: boolean; reloadToken: number
@@ -26,9 +26,10 @@ const emit = defineEmits<{ failed: [error: unknown]; started: []; writing: [valu
 const { t, te, locale } = useI18n()
 const toast = useToast()
 const MAX_CANCEL = 500
-type View = 'decision' | 'activity' | 'vanished'
+type View = 'decision' | 'activity' | 'vanished' | 'cancelled'
+const TAB_ICONS: Record<View, string> = { decision: ICONS.clipboardCheck, activity: ICONS.tag, vanished: ICONS.link, cancelled: ICONS.trash }
 /** Zaniklé řádky se poznají podle podkladů konceptu. */
-const VIEWS = computed<View[]>(() => props.draftId === null ? ['decision', 'activity'] : ['decision', 'activity', 'vanished'])
+const VIEWS = computed<View[]>(() => props.draftId === null ? ['decision', 'activity', 'cancelled'] : ['decision', 'activity', 'vanished', 'cancelled'])
 
 const view = ref<View>('decision')
 /** Skupina řádku, na kterou je seznam zúžený (jen rozhodnutí téhož postavení). */
@@ -61,6 +62,7 @@ const offersBulk = computed(() => (view.value === 'vanished' || group.value !== 
 
 function request(after: number | null): Promise<PeriodRecordPage> {
   if (view.value === 'vanished' && props.draftId !== null) return nonprofitTaxPeriodRecordsApi.vanished(props.supplierId, props.periodId, props.draftId, after, check)
+  if (view.value === 'cancelled') return nonprofitTaxPeriodRecordsApi.list(props.supplierId, props.periodId, { state: 'cancelled' }, after)
   const filter: PeriodRecordFilter = { kind: view.value === 'activity' ? 'activity' : 'decision', ...(group.value ? { group: group.value.group, posture: group.value.posture } : {}) }
   return nonprofitTaxPeriodRecordsApi.list(props.supplierId, props.periodId, filter, after)
 }
@@ -182,11 +184,11 @@ async function confirmCancel() {
       <button v-for="name in VIEWS" :key="name" type="button" v-bind="tabs.tab(name)" :data-test="'period-record-view-' + name"
         class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition"
         :class="view === name ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'" @click="select(name)" @keydown="tabs.onKeydown">
-        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="name === 'decision' ? ICONS.clipboardCheck : name === 'activity' ? ICONS.tag : ICONS.link" /></svg>{{ t('nonprofitTaxPeriodRecords.list.views.' + name) }}
+        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="TAB_ICONS[name]" /></svg>{{ t('nonprofitTaxPeriodRecords.list.views.' + name) }}
       </button>
     </div>
     <div v-bind="tabs.panel(view)" class="space-y-3">
-    <p v-if="view === 'vanished'" class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.list.vanishedHelp') }}</p>
+    <p v-if="view === 'vanished' || view === 'cancelled'" class="text-xs text-neutral-600">{{ t(`nonprofitTaxPeriodRecords.list.${view}Help`) }}</p>
     <div v-if="group" data-test="period-record-group" class="flex flex-wrap items-center gap-2 text-sm">
       <span>{{ t('nonprofitTaxPeriodRecords.list.groupOnly', { group: group.label }) }}</span>
       <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" @click="widen">
@@ -201,9 +203,13 @@ async function confirmCancel() {
           <div class="min-w-0">
             <p class="font-medium">{{ label(row) }}</p>
             <p class="break-words">{{ content(row) }}</p>
-            <p class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.list.version', { version: row.version_no, author: row.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: utcDateTimeLabel(locale, row.created_at) }) }}</p>
+            <template v-if="row.state === 'cancelled'">
+              <p data-test="period-record-cancelled-by" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.list.cancelledBy', { author: row.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: utcDateTimeLabel(locale, row.created_at) }) }}</p>
+              <p v-if="row.note" class="break-words text-xs">{{ t('nonprofitTaxPeriodRecords.cancelNote', { note: row.note }) }}</p>
+            </template>
+            <p v-else class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.list.version', { version: row.version_no, author: row.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: utcDateTimeLabel(locale, row.created_at) }) }}</p>
             <p class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.list.posture', { posture: posture(row) }) }}</p>
-            <p v-if="row.record_kind === 'activity' && row.dependents" class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.list.dependents', { count: row.dependents }, row.dependents) }}</p>
+            <p v-if="row.record_kind === 'activity' && row.state === 'active' && row.dependents" class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.list.dependents', { count: row.dependents }, row.dependents) }}</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button v-if="row.record_kind === 'decision' && view === 'decision' && !group" type="button" data-test="period-record-narrow" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading" @click="narrow(row)">
@@ -212,7 +218,7 @@ async function confirmCancel() {
             <button type="button" data-test="period-record-history" class="whitespace-nowrap" :class="btnOutline('neutral')" :aria-expanded="history?.id === row.id" @click="toggleHistory(row)">
               <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.clock" /></svg>{{ t('nonprofitTaxPeriodRecords.list.history') }}
             </button>
-            <button v-if="props.editable" type="button" data-test="period-record-cancel" class="whitespace-nowrap" :class="btnOutline('danger')" :disabled="loading" @click="askCancel([row])">
+            <button v-if="props.editable && row.state === 'active'" type="button" data-test="period-record-cancel" class="whitespace-nowrap" :class="btnOutline('danger')" :disabled="loading" @click="askCancel([row])">
               <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxPeriodRecords.list.cancel') }}
             </button>
           </div>

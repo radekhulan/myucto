@@ -50701,7 +50701,7 @@
     "methodEvidence": "Důkaz použité metody",
     "openDraft": "Otevřít koncept",
     "resetDraft": "Začít znovu",
-    "resetWarning": "Začít znovu zahodí všechna rozhodnutí, činnosti, financování i návrhy přenosu konceptu a zachytí aktuální podklady. Použitelná data zachová „Obnovit koncept“. Pokračovat?",
+    "resetWarning": "Začít znovu zahodí všechna rozhodnutí, činnosti, financování i návrhy přenosu konceptu a zachytí aktuální podklady. Rozhodnutí uložená k období zůstanou a půjdou znovu použít, neuložená zaniknou. Použitelná data zachová „Obnovit koncept“. Pokračovat?",
     "reload": "Obnovit přehled",
     "stale": "Koncept nebo stránka se mezitím změnily. Obnovte přehled a pokračujte z aktuální revize.",
     "draft": "Koncept #{id}",
@@ -51413,7 +51413,7 @@
     "groupOpen": "Nejdřív zavřete otevřený panel skupiny.",
     "proposalSuperseded": "U období je mezitím novější verze, nebo byla uložená verze zrušena. Než návrh použijete, porovnejte ho s uloženým.",
     "title": "Rozhodnutí uložená k období",
-    "help": "Uložená rozhodnutí a doložení činností může v tomto období použít každý, kdo posouzení připravuje. Zůstanou i po resetu konceptu. Nový nebo změněný řádek se podle nich nikdy nerozhodne sám.",
+    "help": "Uložená rozhodnutí a doložení činností může v tomto období použít každý, kdo posouzení připravuje. Zůstanou i po resetu konceptu. Co k období uložíte, se pak ve vašem konceptu řídí uloženou verzí. Nový nebo změněný řádek se podle nich nikdy nerozhodne sám.",
     "partialScope": "Týká se jen vybraných řádků.",
     "groupScope": "Týká se jen skupiny {group}.",
     "left": "Práce s rozhodnutími uloženými k období se odchodem přerušila, zapsáno {count}. Zapsané platí; po opakování se hotové řádky přeskočí.",
@@ -51442,6 +51442,8 @@
     "savedDecision": "Uloženo k období: {title} ({author}, {time})",
     "cancelledDecision": "Uložené rozhodnutí bylo zrušeno: {title} ({author}, {time})",
     "cancelledActivity": "Dřív zrušeno u období: {author}, {time}.",
+    "ownDecisionKept": "Uložené rozhodnutí někdo zrušil, vaše ruční zůstává.",
+    "ownActivityKept": "uložené doložení někdo zrušil, vaše zůstává.",
     "cancelNote": "Důvod zrušení: {note}",
     "savedFor": "Uloženo pro stav řádku: {row}",
     "unknownAuthor": "neznámý uživatel",
@@ -51542,16 +51544,20 @@
       "views": {
         "decision": "Rozhodnutí",
         "activity": "Činnosti",
-        "vanished": "Zaniklé řádky"
+        "vanished": "Zaniklé řádky",
+        "cancelled": "Zrušené"
       },
       "vanishedHelp": "Uložené záznamy, jejichž řádek nebo druh činnosti už v podkladech není, například po přeúčtování. Nic neovlivňují a můžete je zrušit.",
+      "cancelledHelp": "Co u období někdo zrušil a znovu uložené není. V posouzení se nepoužije, zůstává jen k dohledání.",
+      "cancelledBy": "Zrušeno: {author}, {time}",
       "groupOnly": "Jen skupina: {group}",
       "allGroups": "Všechny skupiny",
       "narrow": "Jen tato skupina",
       "empty": {
         "decision": "K období není uložené žádné rozhodnutí.",
         "activity": "K období není uložené žádné doložení činnosti.",
-        "vanished": "Všechny uložené záznamy mají v podkladech svůj řádek nebo druh činnosti."
+        "vanished": "Všechny uložené záznamy mají v podkladech svůj řádek nebo druh činnosti.",
+        "cancelled": "U období není nic zrušeného."
       },
       "version": "Verze {version}, {author}, {time}",
       "versionCancelled": "zrušeno: {note}",

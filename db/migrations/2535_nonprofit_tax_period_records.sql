@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS nonprofit_tax_period_records (
  UNIQUE KEY uq_ntpr_tenant(supplier_id,id),
  UNIQUE KEY uq_ntpr_version(supplier_id,period_id,posture_key,record_kind,record_key,version_no),
  KEY ix_ntpr_head(supplier_id,period_id,id),
+ KEY ix_ntpr_state(supplier_id,period_id,state,id),
  KEY ix_ntpr_activity(supplier_id,period_id,activity_kind_id,id),
  CONSTRAINT fk_ntpr_supplier FOREIGN KEY(supplier_id) REFERENCES supplier(id) ON DELETE CASCADE,
  CONSTRAINT fk_ntpr_period FOREIGN KEY(supplier_id,period_id) REFERENCES accounting_periods(supplier_id,id) ON DELETE RESTRICT,

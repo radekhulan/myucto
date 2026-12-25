@@ -31,8 +31,11 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
             self::assertStringContainsString('nonprofit_tax_period_records r FORCE INDEX (ix_ntpr_activity) WHERE r.supplier_id=? AND r.period_id=?',
                 self::sqlOf(new \ReflectionMethod(\MyInvoice\Repository\NonprofitTaxPeriodRecordRepository::class, $method)), $method);
         }
-        self::assertStringContainsString('nonprofit_tax_period_records r FORCE INDEX (ix_ntpr_head)',
-            self::sqlOf(new \ReflectionMethod(\MyInvoice\Repository\NonprofitTaxPeriodRecordRepository::class, 'page')), 'page');
+        self::assertStringContainsString('nonprofit_tax_period_records r FORCE INDEX (ix_ntpr_head) WHERE r.supplier_id=? AND r.period_id=?',
+            self::sqlOf(new \ReflectionMethod(\MyInvoice\Repository\NonprofitTaxPeriodRecordRepository::class, 'head')), 'head');
+        $page = self::sqlOf(new \ReflectionMethod(\MyInvoice\Repository\NonprofitTaxPeriodRecordRepository::class, 'page'));
+        self::assertMatchesRegularExpression('/nonprofit_tax_period_records r FORCE INDEX \(.*\) LEFT JOIN/', $page, 'page');
+        foreach (['ix_ntpr_head', 'ix_ntpr_state'] as $index) self::assertStringContainsString($index, $page, 'page');
     }
 
     /** Pravidlo „platí nejvyšší verze klíče“ má jediné znění v úložišti záznamů; opis jinde by se při změně klíče nebo stavů rozešel. */

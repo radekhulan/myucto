@@ -292,8 +292,24 @@ describe('J6PeriodRecordsPanel', () => {
     await flushPromises()
     expect(wrapper.find(at('period-records-count-cancelled')).text()).toBe('Uložené rozhodnutí někdo zrušil: 1 řádek')
     expect(wrapper.find(at('period-records-activity')).text()).toContain('Důvod zrušení: Syntetický důvod')
+    expect(wrapper.find(at('period-records-saved-for')).exists()).toBe(false)
     await wrapper.find(at('period-records-item-assess')).trigger('click')
     expect(wrapper.emitted('assess')).toEqual([[{ source_id: 'line:1', payload, decided: false }]])
+  })
+
+  it('says that a cancelled decision was made for another state of the row and that own ones are kept', async () => {
+    const saved = { id: 3, version_no: 2, state: 'cancelled', payload: { title: 'business', evidence: 'Syntetická faktura' }, row, author: 'Alena', created_at: '2026-12-24 10:00:00.000000', note: 'Syntetický důvod' }
+    mocks.plan.mockResolvedValue(step({ counts: { cancelled: 1, manual: 1 }, changes: 0, activities: [{ activity_kind_id: '5', class: 'manual', saved }],
+      items: [{ source_id: 'line:1', class: 'cancelled', row: { ...row, amount_cents: 15000 }, title: null, saved, error: null, row_changed: true },
+        { source_id: 'line:2', class: 'manual', row, title: 'business', saved, error: null }] }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    const [changed, own] = wrapper.findAll(at('period-records-item'))
+    expect(changed!.find(at('period-records-saved-for')).text()).toContain('100,00')
+    expect(own!.text()).toContain('Uložené rozhodnutí někdo zrušil, vaše ruční zůstává.')
+    expect(own!.find('button').exists()).toBe(false)
+    expect(wrapper.find(at('period-records-activity')).text()).toContain('uložené doložení někdo zrušil, vaše zůstává.')
   })
 
   it('keeps the keyboard focus in the panel after closing the plan and after writing', async () => {
@@ -403,6 +419,20 @@ describe('J6PeriodRecordList', () => {
     await flushPromises()
     await wrapper.find(at('period-record-cancel')).trigger('click')
     expect(wrapper.find(at('period-record-dependents')).text()).toContain('2 uložená rozhodnutí')
+  })
+
+  it('cancelled records stay readable with their reason and offer no cancelling', async () => {
+    mocks.list.mockResolvedValue({ head: 9, rows: [], next: null })
+    const wrapper = list({ draftId: null, editable: true })
+    await flushPromises()
+    mocks.list.mockResolvedValue({ head: 9, rows: [{ ...decision(1), state: 'cancelled', author: 'Bořek', note: 'Syntetický důvod' }], next: null })
+    await wrapper.find(at('period-record-view-cancelled')).trigger('click')
+    await flushPromises()
+    expect(mocks.list).toHaveBeenLastCalledWith(22, 7, { state: 'cancelled' }, null)
+    const text = wrapper.find(at('period-record')).text()
+    for (const part of ['Syntetická faktura', 'Zrušeno: Bořek', 'Důvod zrušení: Syntetický důvod']) expect(text).toContain(part)
+    expect(wrapper.find(at('period-record-cancel')).exists()).toBe(false)
+    expect(wrapper.find(at('period-record-history')).exists()).toBe(true)
   })
 
   it('the views are tabs switched by arrows', async () => {

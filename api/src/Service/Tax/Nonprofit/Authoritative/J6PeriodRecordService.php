@@ -163,7 +163,7 @@ final readonly class J6PeriodRecordService
 
     /**
      * Uložená rozhodnutí a činnosti, které v podkladech konceptu už nejsou (řádek smazaný nebo přeúčtovaný na nové id).
-     * Stránka projde nejvýš $limit uložených záznamů v pořadí uložení, takže čte jen chunky, ve kterých leží.
+     * Stránka projde nejvýš $limit uložených rozhodnutí v pořadí uložení, takže čte jen chunky, ve kterých leží; první přidá činnosti.
      *
      * Podklady se ověří nejvýš jednou za průchod seznamem: další stránky nesou `check` první, která zaniklý záznam našla.
      *
@@ -173,17 +173,13 @@ final readonly class J6PeriodRecordService
     {
         $draft = $this->queries->get($context->supplierId, $context->periodId, $context->draftId, $context->actor);
         $chunks = $this->queries->sourceChunks($context);
-        $records = $this->records->page($context->supplierId, $context->periodId, self::posture($draft['header']), null, $after, $limit);
-        $lines = [];
-        foreach ($records as $record) if ($record['record_kind'] === 'decision') $lines[] = self::line($record['record_key']);
+        $posture = self::posture($draft['header']);
+        // Činnosti patří celé na první stránku: jejich druhy se hledají v celém snímku, a ten se smí projít jen jednou za seznam.
+        $gone = $after === 0 ? $this->vanishedActivities($context, $posture, $chunks) : [];
+        $records = $this->records->page($context->supplierId, $context->periodId, $posture, 'decision', $after, $limit);
+        $lines = array_map(static fn (array $record): int => self::line($record['record_key']), $records);
         $found = $this->scan->rowsByLine($chunks, $context->supplierId, $draft['source_manifest_id'], $lines);
-        $kinds = null;
-        $gone = [];
-        foreach ($records as $record) {
-            if ($record['record_kind'] === 'decision' ? isset($found[self::line($record['record_key'])])
-                : isset(($kinds ??= $this->activityKinds($chunks))[$record['record_key']])) continue;
-            $gone[] = $record;
-        }
+        foreach ($records as $record) if (!isset($found[self::line($record['record_key'])])) $gone[] = $record;
         // Zaniklý řádek nebo činnost smí vypsat jen koncept podle dnešního deníku (řádku se mohlo změnit datum nebo druh).
         if ($check !== null && !$this->isChecked($context, $check)) $check = null;
         if ($gone !== [] && $check === null) {
@@ -214,7 +210,22 @@ final readonly class J6PeriodRecordService
             'author', 'created_at', 'activity_kind_id', 'posture_key']));
     }
 
-    /** Druhy činnosti v podkladech konceptu (průchod snímkem, jen když stránka nese uloženou činnost). @return array<string,true> */
+    /** @return list<array<string,mixed>> uložené činnosti, jejichž druh v podkladech není */
+    private function vanishedActivities(J6DraftContext $context, string $posture, callable $chunks): array
+    {
+        $activities = [];
+        $after = 0;
+        do {
+            $page = $this->records->page($context->supplierId, $context->periodId, $posture, 'activity', $after, NonprofitTaxPeriodRecordRepository::MAX_BATCH);
+            foreach ($page as $record) $activities[] = $record;
+            $after = $page === [] ? 0 : $page[array_key_last($page)]['id'];
+        } while (count($page) === NonprofitTaxPeriodRecordRepository::MAX_BATCH);
+        if ($activities === []) return [];
+        $kinds = $this->activityKinds($chunks);
+        return array_values(array_filter($activities, static fn (array $record): bool => !isset($kinds[$record['record_key']])));
+    }
+
+    /** Druhy činnosti v podkladech konceptu (průchod celým snímkem). @return array<string,true> */
     private function activityKinds(callable $chunks): array
     {
         $kinds = [];
@@ -421,7 +432,8 @@ final readonly class J6PeriodRecordService
                 $step['activity_items'][] = ['activity_kind_id' => $kind, 'class' => $active ? 'update' : 'removed', 'saved' => self::savedView($theirs)];
             } elseif ($active && hash_equals($theirs['record_hash'], $mine['record_hash'])) {
                 $step['activity_links'][$kind] = $theirs['id'];
-            } elseif ($active) {
+            } elseif ($theirs !== null) {
+                // I zrušené: vlastní doložení zůstává, ale autor má vědět, kdo a proč uložené zrušil.
                 $step['activity_items'][] = ['activity_kind_id' => $kind, 'class' => 'manual', 'saved' => self::savedView($theirs)];
             }
         }
@@ -444,12 +456,12 @@ final readonly class J6PeriodRecordService
                 continue;
             }
             if ($mine === null && $theirs !== null && !$active) {
-                // Zrušené rozhodnutí jinde na ploše není (seznam vypisuje jen platná), jeho obsah se proto ukáže tady.
+                // Bez rozhodnutí v konceptu: jeho obsah a důvod zrušení se ukáže u řádku.
                 self::add($step, 'cancelled', $id, $row, null, $theirs);
                 continue;
             }
             if (!$active) {
-                self::add($step, match (true) { $mine === null => 'undecided', $broken === null => 'manual', default => 'manual_refused' }, $id, $row, $mine, null, $broken);
+                self::add($step, match (true) { $mine === null => 'undecided', $broken === null => 'manual', default => 'manual_refused' }, $id, $row, $mine, $theirs, $broken);
                 continue;
             }
             $fits = hash_equals((string) $theirs['fact_hash'], J6SourceFactProjection::hash($row));
@@ -609,7 +621,9 @@ final readonly class J6PeriodRecordService
         $cancelled = $theirs !== null && $theirs['state'] === 'cancelled';
         if ((in_array($class, self::SILENT, true) && !$cancelled) || ($class === 'manual' && $theirs === null)) return;
         $step['items'][] = ['source_id' => $id, 'class' => $class, 'row' => self::summary($row), 'title' => $mine['payload']['title'] ?? null,
-            'saved' => self::savedView($theirs), 'error' => $error] + ($same ? ['same' => true] : []);
+            'saved' => self::savedView($theirs), 'error' => $error] + ($same ? ['same' => true] : [])
+            // Obsah zrušeného jde převzít do editoru: řekne se, že vznikl pro jiný stav řádku.
+            + ($cancelled && !hash_equals((string) $theirs['fact_hash'], J6SourceFactProjection::hash($row)) ? ['row_changed' => true] : []);
     }
 
     private static function savedView(?array $record): ?array

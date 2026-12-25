@@ -36,7 +36,7 @@ final class NonprofitTaxPeriodRecordRepository
     public function head(int $supplierId, int $periodId, bool $currentRead = false): int
     {
         if ($currentRead) $this->transactionRequired();
-        $stmt = $this->db->pdo()->prepare('SELECT id FROM nonprofit_tax_period_records WHERE supplier_id=? AND period_id=? ORDER BY id DESC LIMIT 1'
+        $stmt = $this->db->pdo()->prepare('SELECT r.id FROM nonprofit_tax_period_records r FORCE INDEX (ix_ntpr_head) WHERE r.supplier_id=? AND r.period_id=? ORDER BY r.id DESC LIMIT 1'
             . ($currentRead ? ' FOR UPDATE' : ''));
         $stmt->execute([$supplierId, $periodId]);
         return (int) $stmt->fetchColumn();
@@ -88,17 +88,20 @@ final class NonprofitTaxPeriodRecordRepository
     }
 
     /**
-     * Platné záznamy období v pořadí uložení (id). Uložení jde po chuncích podkladu, sousední záznamy proto leží v týchž chuncích.
+     * Platné záznamy období v pořadí uložení (id), nebo klíče, jejichž nejvyšší verze je zrušená. Uložení jde po chuncích podkladu, sousední záznamy proto leží v týchž chuncích.
      * Index se vynucuje: kvůli řazení a LIMIT by optimalizátor (12.3) šel po primárním klíči přes záznamy všech období a firem.
      *
      * @param ?string $group klíč skupiny řádku v době uložení
+     * @param 'active'|'cancelled' $state
      * @return list<array<string,mixed>>
      */
-    public function page(int $supplierId, int $periodId, ?string $posture, ?string $kind, int $after, int $limit, ?string $group = null): array
+    public function page(int $supplierId, int $periodId, ?string $posture, ?string $kind, int $after, int $limit, ?string $group = null, string $state = 'active'): array
     {
         if ($limit < 1 || $limit > self::MAX_BATCH || $after < 0) throw new \InvalidArgumentException('Period record page is invalid.');
         $where = $posture === null ? '' : ' AND r.posture_key=?';
-        $params = [$supplierId, $periodId, $after];
+        $params = [$supplierId, $periodId, $state, $after];
+        // Zrušených bývá málo: bez stavu v indexu by jejich stránka četla všechny záznamy období.
+        $index = $state === 'active' ? 'ix_ntpr_head' : 'ix_ntpr_state';
         if ($posture !== null) $params[] = $posture;
         if ($kind !== null) {
             $where .= ' AND r.record_kind=?';
@@ -108,8 +111,8 @@ final class NonprofitTaxPeriodRecordRepository
             $where .= " AND r.record_kind='decision' AND JSON_VALUE(r.row_json,'$.group') COLLATE utf8mb4_nopad_bin=?";
             $params[] = $group;
         }
-        $stmt = $this->db->pdo()->prepare('SELECT ' . self::COLUMNS . self::AUTHOR . " FROM nonprofit_tax_period_records r FORCE INDEX (ix_ntpr_head) LEFT JOIN users u ON u.id=r.created_by
-            WHERE r.supplier_id=? AND r.period_id=? AND r.id>?{$where} AND r.state='active' AND " . self::LATEST . " ORDER BY r.id LIMIT {$limit}");
+        $stmt = $this->db->pdo()->prepare('SELECT ' . self::COLUMNS . self::AUTHOR . " FROM nonprofit_tax_period_records r FORCE INDEX ({$index}) LEFT JOIN users u ON u.id=r.created_by
+            WHERE r.supplier_id=? AND r.period_id=? AND r.state=? AND r.id>?{$where} AND " . self::LATEST . " ORDER BY r.id LIMIT {$limit}");
         $stmt->execute($params);
         return array_map(self::decode(...), $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
