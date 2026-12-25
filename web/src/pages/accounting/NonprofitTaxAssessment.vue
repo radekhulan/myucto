@@ -65,9 +65,10 @@ function progressChanged(state: J6WorkspaceProgress | null) {
   const loaded = state !== null && progressLoading.value
   progressLoading.value = state === null
   if (state === null) return
+  // Odvolání nebo nová revize: té staré se odkaz už netýká. Samotný náhled nestačí, dá se zahodit.
+  const before = progress.value?.assessment, after = state.assessment
   progress.value = state
-  // Odvolání nebo přijatý náhled: staré revize se odkaz už netýká.
-  if (state.preview || state.assessment?.status === 'withdrawn') verifyDone()
+  if (after && (after.status === 'withdrawn' || (before && before.revision !== after.revision))) verifyDone()
   if (loaded) profileOutdated.value = false
   if (loaded) void loadExtras()
 }

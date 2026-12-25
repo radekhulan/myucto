@@ -426,7 +426,8 @@ async function refreshBlockedSavings() {
 }
 /** Podklady se změnily na jiné stránce. Načtou se znovu celé, ale nikdy přes rozepsané údaje. */
 const outdated = ref(false)
-watch(() => outdated.value && !dirty.value && !locked.value && !pending.value, due => {
+// Po výpadku s ponechaným profilem zůstane upozornění i tlačítko; sama se obnova neopakuje.
+watch(() => outdated.value && !(periodsFailed.value && legal.value) && !dirty.value && !locked.value && !pending.value, due => {
  if (due) void reload()
 })
 /** Návrat do záložky žádá porovnání se serverem. Běží jen v klidu a proti tomu, co je právě vidět, takže vlastní zápis není cizí změna. */
@@ -643,7 +644,7 @@ const nextStep = computed(() => {
 })
 const actions = computed<ActionItem[]>(() => {
  const step = nextStep.value, id = String(legal.value?.period.id ?? '')
- const assessment = { name: 'accounting-nonprofit-tax', params: { id } }
+ const assessment = assessmentProblem.value ? assessmentFix(Number(id), assessmentProblem.value, props.canWriteAccounting).to : { name: 'accounting-nonprofit-tax', params: { id } }
  const refreshAction: ActionItem = { key: 'refresh', label: t('nonprofitDppo.refresh'), icon: 'cycle', variant: step === 'refresh' ? 'primary' : 'neutral', tier: step === 'refresh' ? 'primary' : 'secondary', disabled: locked.value, run: () => { void refresh() } }
  const primary: Partial<Record<typeof step, ActionItem>> = {
   createPeriod: { key: 'create-period', label: t('nonprofitDppo.createPeriod'), icon: 'calendar', variant: 'primary', to: { name: 'accounting-periods' } },

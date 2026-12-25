@@ -493,6 +493,10 @@ describe('stav pro stránku nad plochou', () => {
     await open(); await check(failure('sources', 'nonprofit_dppo_j6_receipt_invalid'))
     expect(JSON.parse(w.get('[data-test=readiness-link]').attributes('data-to')!).query).toEqual({ findings: '1', verify: '1' })
   })
+  it('nesoulad posouzení s profilem chce ověření ze všech odkazů', async () => {
+    await open({ canManage: false }); await check(failure('profile_match', 'nonprofit_dppo_profile_conflict'))
+    for (const link of [w.get('[data-test=readiness-link]'), button('nonprofitDppo.assessment', bar())!]) expect(JSON.parse(link.attributes('data-to')!).query).toEqual({ verify: '1' })
+  })
   it('předběžný výpočet akceptovat nenabízí ani seznam, ani karta', async () => {
     api.native.mockResolvedValue(nativeState({ preliminary: true }))
     await open(); await check(ready())
@@ -860,6 +864,17 @@ describe('souběhy a ztracené odpovědi', () => {
     expect(status()).toMatchObject({ filingReady: false, readiness: { checked: false, steps: [] } })
     expect(w.find('[data-test=readiness-recheck]').exists()).toBe(true)
     expect(status()).toMatchObject({ profile: { id: 3 }, profileError: false })
+  })
+  it('po výpadku obnovy za použitím úspory zůstane upozornění na změnu odjinud a obnova se sama neopakuje', async () => {
+    await reviewSaving(); await open(); await fillSaving()
+    j6.history.mockResolvedValue(head('withdrawn')); await back()
+    await click('nonprofitDppo.previewUse')
+    api.confirmUse.mockResolvedValue({ id: 1 }); api.periods.mockClear(); api.periods.mockRejectedValue(new Error('x'))
+    await w.get('[data-field=acknowledged]').setValue(true); await click('nonprofitDppo.confirm')
+    expect(api.confirmUse).toHaveBeenCalledTimes(1)
+    expect(api.periods).toHaveBeenCalledTimes(1)
+    expect(status()).toMatchObject({ profile: { id: 3 }, outdated: true })
+    expect(w.find('[data-test=outdated]').exists()).toBe(true)
   })
   it('po potvrzení úspory zaměří nadpis její karty, i když se úspory teprve načítají', async () => {
     await reviewSaving(); await open(); await fillSaving(); await click('nonprofitDppo.previewUse')

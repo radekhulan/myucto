@@ -6,7 +6,7 @@ import type { J6DecisionSchema } from '@/api/nonprofitTaxJ6Types'
 import { useToast } from '@/composables/useToast'
 
 const mocks = vi.hoisted(() => ({
-  query: {} as Record<string, string>, replace: vi.fn(),
+  route: { query: {} as Record<string, string | undefined> }, replace: vi.fn(),
   currentSource: vi.fn(), openDraft: vi.fn(), getDraft: vi.fn(), resetDraft: vi.fn(), draftSource: vi.fn(),
   decisions: vi.fn(), activities: vi.fn(), fundingPools: vi.fn(), fundingLinks: vi.fn(), fundingMembers: vi.fn(),
   patchDecisions: vi.fn(), patchActivities: vi.fn(), patchFundingPools: vi.fn(), patchFundingLinks: vi.fn(),
@@ -19,7 +19,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: mocks }))
 vi.mock('@/api/closing', async original => ({ ...(await original<object>()), closingApi: { checkFindings: mocks.checkFindings } }))
 vi.mock('@/api/nonprofitDppo', () => ({ nonprofitDppoApi: { acceptance: mocks.acceptance, profile: mocks.readerProfile } }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ params: { id: '7' }, query: mocks.query }), useRouter: () => ({ replace: mocks.replace }) }))
+vi.mock('vue-router', async () => {
+  const { reactive } = await import('vue')
+  mocks.route = reactive({ params: { id: '7' }, query: {} as Record<string, string | undefined> })
+  return { useRoute: () => mocks.route, useRouter: () => ({ replace: mocks.replace }) }
+})
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
 vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null, types: [], values: [] }) } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => mocks.translations[key] ?? key, te: (key: string) => key in mocks.translations, locale: ref('cs') }) }))
@@ -99,8 +103,8 @@ function toastTexts(): string[] {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.query = {}
-  mocks.replace.mockResolvedValue(undefined)
+  mocks.route.query = {}
+  mocks.replace.mockImplementation((to: { query: Record<string, string | undefined> }) => { mocks.route.query = to.query; return Promise.resolve() })
   useToast().toasts.value.splice(0)
   mocks.translations = {}
   mocks.can.mockReturnValue(true)
@@ -548,7 +552,7 @@ describe('Nonprofit tax assessment progress box', () => {
     await flushPromises()
     expect(step(plain, 'assessment').attributes('data-status')).toBe('done')
     plain.unmount()
-    mocks.query = { verify: '1', findings: '1' }
+    mocks.route.query = { verify: '1', findings: '1' }
     const wrapper = render()
     await flushPromises()
     expect(step(wrapper, 'assessment').attributes('data-status')).toBe('todo')
@@ -557,6 +561,38 @@ describe('Nonprofit tax assessment progress box', () => {
     await flushPromises()
     expect(step(wrapper, 'assessment').attributes('data-status')).toBe('done')
     expect(mocks.replace).toHaveBeenCalledWith({ query: { findings: '1', verify: undefined } })
+    wrapper.unmount()
+  })
+
+  it.each([true, false])('keeps the doubt over a dropped preview until the revision changes (doubt %s)', async doubt => {
+    const envelopeNow = { ...envelope, legal_profile: { state: 'pinned_current', current: { id: 1, revision_no: 1, kind: 'narrow_vpp', entity_type: null }, pinned: { id: 1, revision_no: 1 }, pinnable: false } }
+    mocks.openDraft.mockResolvedValue(envelopeNow)
+    mocks.periodSummary.mockResolvedValue({ source: { ...header, input_hash: pagedRevision.snapshot_input_hash }, latest: pagedRevision })
+    mocks.history.mockResolvedValue({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed' }, rows: [pagedRevision], after: null })
+    if (doubt) mocks.route.query = { verify: '1' }
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await wrapper.get('[data-action="preview"]').trigger('click')
+    await flushPromises()
+    expect(step(wrapper, 'assessment').find('[data-action="confirm"]').exists()).toBe(true)
+    await wrapper.get('[data-test="confirm-reason"]').setValue('Reviewed evidence')
+    await wrapper.get('[data-test="confirm-ack"]').setValue(true)
+    mocks.confirm.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_preview_changed' } } } })
+    await wrapper.get('[data-test="confirm"]').trigger('click')
+    await flushPromises()
+    // Se zpochybněnou revizí je na řadě nový náhled a posouzení na něj čeká.
+    expect(['preview', 'assessment'].map(key => step(wrapper, key).attributes('data-status'))).toEqual(doubt ? ['todo', 'waiting'] : [expect.any(String), 'done'])
+    expect(mocks.replace).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="preview-again"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="confirm-reason"]').setValue('Reviewed evidence')
+    await wrapper.get('[data-test="confirm-ack"]').setValue(true)
+    const next = { ...pagedRevision, id: 10, revision_no: 2 }
+    mocks.periodSummary.mockResolvedValue({ source: { ...header, input_hash: pagedRevision.snapshot_input_hash }, latest: next })
+    await wrapper.get('[data-test="confirm"]').trigger('click')
+    await flushPromises()
+    expect(mocks.replace).toHaveBeenCalledTimes(doubt ? 1 : 0)
     wrapper.unmount()
   })
 

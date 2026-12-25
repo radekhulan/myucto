@@ -123,7 +123,7 @@ describe('Nonprofit DPPO workspace', () => {
   const items = w.findAll('[data-test=readiness-steps] [data-check]')
   expect(items.map(i => [i.attributes('data-check'), i.attributes('data-severity')])).toEqual([['sources', 'error'], ['legal_profile', 'error'], ['profile_match', 'pending'], ['return_data', 'pending'], ['synthetic_other', 'error']])
   expect(items[0]!.text()).toContain('Synthetic missing assessment')
-  expect(JSON.parse(items[0]!.get('[data-test=readiness-link]').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '7' }, query: { findings: '1' } })
+  expect(JSON.parse(items[0]!.get('[data-test=readiness-link]').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '7' }, query: { findings: '1', verify: '1' } })
   expect(items[1]!.find('[data-test=readiness-link]').exists()).toBe(false)
   expect(w.text().match(/Synthetic missing profile/g)).toHaveLength(1)
   expect(w.text()).toContain('Synthetic other finding')
