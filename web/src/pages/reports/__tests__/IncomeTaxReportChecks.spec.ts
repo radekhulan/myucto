@@ -424,7 +424,7 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     expect(m.replace).toHaveBeenCalledWith({ query: expect.objectContaining({ tab: 'upravy' }) })
   })
 
-  it.each([['cost_corrections', 'blocker'], ['cost_corrections_review', 'warning']])('lists cost corrections of %s under their message and links to the tax assessment', async (key, severity) => {
+  it.each([['cost_corrections', 'blocker'], ['cost_corrections_review', 'warning']] as const)('lists cost corrections of %s under their message and links to the tax assessment', async (key, severity) => {
     const w = await mountPage({ ...makeState('po'), prefinalize_check: checks([
       { key, severity, ok: false, value: { issues: ['Nastavte uznatelnou část podle původního nákladu.', 'Opravte účet dokladu.', 'Období je uzavřené.'], period_id: 77, items: [
         { reason: 'forced', issue: 'Opravte účet dokladu.', line_id: 6, document: 'PF-2', date: '2025-08-02', account_code: '518', amount: -50 },
