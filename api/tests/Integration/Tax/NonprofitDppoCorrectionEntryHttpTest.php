@@ -17,8 +17,6 @@ use MyInvoice\Service\Accounting\Allocation\JointAllocationService;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Accounting\Funding\CostCorrections;
 use MyInvoice\Service\Accounting\PostingService;
-use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CorrectedCalculation;
-use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6Correction;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoCorrectionCheck;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
@@ -189,7 +187,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
 
         $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
         self::assertSame([1000, [], [$credit], true], [$this->taxBase(), $this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
-        // Neuznaná oprava ve vlastním fondu: zbytek loňské dotace i čerpání zůstanou, výsledek klesne právě o opravu.
+        // Neuznaná oprava ve vlastním fondu vedle čerpání loňské dotace: výsledek klesne právě o opravu.
         $line = 'line:' . $credit;
         self::assertSame($this->recalculated([], []) - 3000, $this->recalculated([$line => ['deductible_cents' => 0]], [$line => true]));
         self::assertSame('final', $this->finalize($this->draft())['return']['status']);
@@ -1199,6 +1197,20 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         return ['zdaněný dar' => [true], 'dotace' => [false]];
     }
 
+    /**
+     * Rozhodnutí: loňské posouzení dokládá, jak se náklad loni uplatnil, i když se podklady loňského roku potom změnily.
+     * Jiná změna loňska by jinak kontrolu vypnula.
+     */
+    public function testLaterChangeOfPriorYearKeepsItsAssessmentAsEvidence(): void
+    {
+        [$invoice] = $this->priorInvoices([10000]);
+        $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
+        $this->post('518', '1.00', '2025-06-02');
+        $this->confirm([], [], [$credit => 0]);
+        self::assertSame([$credit => NonprofitDppoCorrectionCheck::LOWERED], $this->reasons());
+        $this->assertFinalizationStopped();
+    }
+
     /** Rozhodnutí: dotaci z dřívějšího roku bez vazby letošní posouzení neobsahuje, na její zbytek kontrola neupozorní. */
     public function testUnlinkedPriorYearGrantIsNotPartOfTheAssessment(): void
     {
@@ -1253,18 +1265,32 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
             'funding_sources' => [['anchor' => 'line:1', 'members' => ['line:1'], 'evidence' => 'Synthetic source']],
             'funding_costs' => [['anchor' => 'line:2', 'members' => ['line:2', 'line:3'], 'evidence' => 'Synthetic pool']],
             'funding' => [['source_id' => 'line:1', 'cost_id' => 'line:2', 'amount_cents' => 7000, 'evidence' => 'Synthetic use']]];
+        $gift = $this->assertUnpagedRecalculation($snapshot, $assessment, 99);
+
+        // Tentýž dar z dřívějšího roku, ze kterého už se 30 čerpalo: letošních 70 ho vyčerpá přesně.
+        array_shift($snapshot['sources']);
+        $snapshot['accounting_result_cents'] = -7000;
+        $snapshot['funding_reference_sources'] = [$gift + ['reference_current' => true]];
+        $snapshot['funding_history'] = [['status' => 'confirmed', 'current' => true, 'usage' => [['anchor' => 'line:1', 'members' => ['line:1'], 'drawdown_cents' => 3000]]]];
+        unset($snapshot['input_hash'], $assessment['decisions']['line:1']);
+        $snapshot['input_hash'] = NonprofitTaxRules::hash($snapshot);
+        $this->assertUnpagedRecalculation($snapshot, $assessment, 100);
+    }
+
+    /** @return array<string,mixed> posouzený řádek daru, je-li letošní */
+    private function assertUnpagedRecalculation(array $snapshot, array $assessment, int $revision): array
+    {
         $stored = J6CalculatorFactory::legacy()->calculate($snapshot, $assessment);
         $this->pdo->prepare("INSERT INTO nonprofit_tax_assessments(supplier_id,period_id,revision_no,status,reason,ruleset,storage_version,input_hash,request_hash,idempotency_key,
-            snapshot_json,assessment_json,result_json,created_by) VALUES(?,?,99,'confirmed','Synthetic',?,'legacy_json_v1',?,?,'unpaged',?,?,?,?)")
-            ->execute([$this->supplier, $this->period, NonprofitTaxRules::VERSION, $snapshot['input_hash'], hash('sha256', 'unpaged'), NonprofitTaxRules::canonicalJson($snapshot),
-                NonprofitTaxRules::canonicalJson($assessment), NonprofitTaxRules::canonicalJson($stored), $this->actor]);
-        $id = (int) $this->pdo->lastInsertId();
-        $result = fn (array $decisions, array $moved): ?array => $this->property('container')->get(J6CorrectedCalculation::class)
-            ->result($this->supplier, $id, new J6Correction($decisions, [], $moved), []);
-        self::assertSame($stored['assessed_result_cents'], $result([], [])['cents']);
+            snapshot_json,assessment_json,result_json,created_by) VALUES(?,?,?,'confirmed','Synthetic',?,'legacy_json_v1',?,?,?,?,?,?,?)")
+            ->execute([$this->supplier, $this->period, $revision, NonprofitTaxRules::VERSION, $snapshot['input_hash'], hash('sha256', 'unpaged' . $revision), 'unpaged' . $revision,
+                NonprofitTaxRules::canonicalJson($snapshot), NonprofitTaxRules::canonicalJson($assessment), NonprofitTaxRules::canonicalJson($stored), $this->actor]);
+        self::assertSame($stored['assessed_result_cents'], $this->recalculated([], []));
         $correct = ['line:3' => ['deductible_cents' => 0]];
-        self::assertNull($result($correct, []));
-        self::assertSame($stored['assessed_result_cents'] - 3000, $result($correct, ['line:3' => true])['cents']);
+        self::assertNull($this->recalculated($correct, []));
+        self::assertSame($stored['assessed_result_cents'] - 3000, $this->recalculated($correct, ['line:3' => true]));
+
+        return array_column($stored['rows'], null, 'id')['line:1'] ?? [];
     }
 
     /** Běžný dobropis ztrátové činnosti, která není předmětem daně loni ani letos, není nález ani vedle skutečné chyby jinde. */
