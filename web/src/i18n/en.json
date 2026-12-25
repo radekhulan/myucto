@@ -47679,6 +47679,7 @@
       "locked": "the period is closed",
       "lockedWithdrawn": "the assessment is withdrawn and the period is closed",
       "profile": {
+        "outdated": "changed on another page, choose Refresh overview",
         "missing": "not confirmed",
         "unavailable": "the confirmed profile cannot be used, review it and confirm it again"
       },
@@ -50886,7 +50887,7 @@
     }
   },
   "nonprofitDppo": {
-    "outdated": "The source data has changed on another page in the meantime. Your unsaved entries are still here; Refresh evidence shows the current state and discards them.",
+    "outdated": "The source data has changed on another page in the meantime; your unsaved entries are kept for now. Refresh evidence shows the current state and discards them.",
     "missingYear": "We could not find an accounting period for {year}, so a different one is shown. Check the selected period.",
     "checkReadiness": "Check calculation readiness",
     "readinessPending": "The DPPO data is assembled only after you press Check calculation readiness.",

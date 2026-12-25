@@ -1244,8 +1244,8 @@ právo uzavírat období, najde tam ověření připravenosti. Kroky posouzení 
 v [§ 72.13](72_Uzaverka.md#7213-danove-posouzeni-cinnosti-v-ramci-504).
 
 Když se posouzení, profil, akceptace nebo přiznání mezitím změní v jiné záložce prohlížeče, obrazovka se po návratu načte znovu
-a připravenost je potřeba ověřit znovu. Máte-li na ní rozepsané údaje, zůstanou a Postup se skryje, dokud nezvolíte
-**Obnovit podklady**.
+a připravenost je potřeba ověřit znovu. Máte-li na ní rozepsané údaje, zůstanou a Postup se skryje. Platný stav ukáže, až údaje
+uložíte, zrušíte, nebo zvolíte **Obnovit podklady**.
 
 Karty jdou v pořadí, ve kterém přiznání připravujete:
 

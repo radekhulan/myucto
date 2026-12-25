@@ -82,18 +82,22 @@ async function loadExtras(returned = false) {
     // Nenačtený údaj je null, tedy neověřený. Výpadek samotné akceptace nesmí zahodit právě načtený profil.
     if (ticket !== extrasTicket) return
     acceptance.value = null
-    if (profileRead) return
+    // Po návratu zůstává poslední načtený profil, příští návrat ho porovná znovu.
+    if (profileRead || returned) return
     legal.value = null
     legalFailed.value = true
   }
 }
 // Profil i akceptace se potvrzují na obrazovce DPPO, třeba v jiné záložce. Celý přehled se kvůli novému profilu načte
-// znovu, jen když není otevřený koncept s rozepsanými údaji; jinak profil zůstane neověřený, dokud ho uživatel neobnoví.
+// znovu, jen když není otevřený koncept s rozepsanými údaji; jinak Postup řekne, že je potřeba obnovit.
+// Kdo koncept nemá, vidí profil rovnou z nového čtení.
 useReturnRefresh(async () => {
   if (progressLoading.value) return
   const before = legal.value, place = supplierId.value + ':' + periodId.value
   await loadExtras(true)
-  if (!before || !legal.value || place !== supplierId.value + ':' + periodId.value || before.latest?.id === legal.value.latest?.id) return
+  if (!canManage.value || !legal.value || place !== supplierId.value + ':' + periodId.value) return
+  // Bez dřívějšího čtení rozhodne stav z přehledu.
+  if (before ? before.latest?.id === legal.value.latest?.id : progress.value?.profile === 'confirmed' || !legal.value.latest) return
   profileOutdated.value = true
   if (progress.value?.draft === 'none') reloadKey.value += 1
 })
@@ -110,7 +114,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     canReadReports: auth.can('reports'),
     canFinalizeReturn: auth.can('reports.finalize', 'write'),
     locked: state.locked || (profile !== null && !['open', 'closing'].includes(profile.period.status)),
-    profile: profileOutdated.value ? null : state.profile ?? (profile && !canManage.value ? (profile.latest ? 'confirmed' : 'missing') : null),
+    profile: profileOutdated.value ? 'outdated' : state.profile ?? (profile && !canManage.value ? (profile.latest ? 'confirmed' : 'missing') : null),
     profileRevision: profile?.latest?.id ?? null,
     findings: state.findings,
     draft: state.draft,

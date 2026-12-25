@@ -6,7 +6,7 @@ import Workspace from '../NonprofitDppoWorkspace.vue'
 import type { NonprofitDppoStatus } from '../nonprofitDppoStatus'
 
 const api = vi.hoisted(() => ({ periods: vi.fn(), profile: vi.fn(), savings: vi.fn(), native: vi.fn(), confirmProfile: vi.fn(), previewUse: vi.fn(), confirmUse: vi.fn(), readiness: vi.fn(), acceptance: vi.fn(), changeAcceptance: vi.fn(), saveReduction: vi.fn(), previewReverse: vi.fn(), saveInputs: vi.fn() }))
-const j6 = vi.hoisted(() => ({ sourceFindings: vi.fn() }))
+const j6 = vi.hoisted(() => ({ sourceFindings: vi.fn(), history: vi.fn() }))
 const discard = vi.hoisted(() => vi.fn())
 vi.mock('@/api/nonprofitDppo', () => ({ nonprofitDppoApi: api }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: j6 }))
@@ -28,6 +28,7 @@ const acceptance = (over: object = {}) => ({ accepted: false, stale: false, head
 const nativeState = (over: object = {}, addback = 0) => ({ return: { type: 'po', year: 2025, inputs: {}, status: 'draft', row_version: 4 }, podklady: { accounting_decree: '504', period: period(2025) }, nonprofit_filing_proof_hash: 'proof', computed: { nonprofit: { filing_obligation: { required: true, legal_basis: 'Synthetic law', unused_reduction_addback_kc: addback }, saving: { saving_kc: 21000 } } }, ...over })
 const saving = (from: number, over: object = {}) => ({ source: { id: from * 10, period_id: from, snapshot_id: 1, reduction_kc: 1000, saving_cents: '21000', basis: { period: period(from), legal_profile: { profile: { kind: 'narrow_vpp', entity_type: 'association' } } }, record_hash: 's' }, events: [], remaining_cents: '21000', void: false, head_hash: 'head', next_period: period(from + 1), eligibility: { ready: true, code: null, message: null }, eligible_costs: [], ...over })
 const savings = (...sources: object[]) => ({ capabilities: { can_confirm: true, session_only: true }, sources })
+const head = (state: string | null, revision = 1) => ({ head: { assessment_id: state && 4, revision_no: revision, status: state }, rows: [], after: null })
 const RouterLink = { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' }
 const props = { supplier: 1, canManage: true, canEditReturn: true, canWriteAccounting: true, canReadReports: true, canCreatePeriod: true }
 let w: VueWrapper
@@ -53,6 +54,7 @@ beforeEach(() => {
   api.acceptance.mockResolvedValue(acceptance())
   api.native.mockResolvedValue(nativeState())
   j6.sourceFindings.mockResolvedValue({ line_count: 0, groups: [] })
+  j6.history.mockResolvedValue(head('confirmed'))
 })
 afterEach(() => { w?.unmount(); vi.useRealTimers() })
 
@@ -500,7 +502,8 @@ describe('stav pro stránku nad plochou', () => {
   })
   describe('po změně na jiné stránce', () => {
     const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await flushPromises() }
-    const outside = async () => { (w.vm as unknown as { outsideChanged: () => void }).outsideChanged(); await flushPromises() }
+    const outside = async () => { j6.history.mockResolvedValue(head('withdrawn')); await back() }
+    const later = <T,>() => { let done!: (value: T) => void; return { promise: new Promise<T>(resolve => { done = resolve }), done: async (value: T) => { done(value); await flushPromises() } } }
     const reduction = () => (w.get('[data-field=reduction]').element as HTMLInputElement).value
 
     it('beze změny po návratu nic znovu nenačítá', async () => {
@@ -509,6 +512,45 @@ describe('stav pro stránku nad plochou', () => {
       await back()
       expect(api.periods).not.toHaveBeenCalled()
       expect(status().readiness.checked).toBe(true)
+      expect(j6.history).toHaveBeenLastCalledWith(1, 2025, null, 1)
+    })
+    it('výsledek ověření po změně posouzení odjinud nezahodí', async () => {
+      j6.history.mockResolvedValue(head(null))
+      await open()
+      j6.history.mockResolvedValue(head('confirmed'))
+      await check(ready()); await back()
+      expect(status()).toMatchObject({ assessment: { status: 'confirmed' }, readiness: { checked: true } })
+    })
+    it('bez načteného posouzení ho nechá neověřené a nic nehlásí', async () => {
+      j6.history.mockRejectedValue(new Error('offline'))
+      await open(); await back()
+      expect(status()).toMatchObject({ assessment: null, outdated: false, loading: false })
+    })
+    it('vlastní akceptaci odeslanou před návratem nepovažuje za cizí změnu', async () => {
+      await open(); await check(ready())
+      await click('nonprofitDppo.acceptance.accept', bar()); await fillAcceptance()
+      const sent = later<object>()
+      api.changeAcceptance.mockReturnValueOnce(sent.promise)
+      await click('nonprofitDppo.acceptance.accept')
+      expect(api.changeAcceptance).toHaveBeenCalledTimes(1)
+      api.periods.mockClear(); api.profile.mockClear()
+      await back()
+      expect(api.profile).not.toHaveBeenCalled()
+      api.acceptance.mockResolvedValue(acceptance({ accepted: true }))
+      await sent.done(acceptance({ accepted: true }))
+      expect(status().acceptance?.accepted).toBe(true)
+      expect(api.periods).not.toHaveBeenCalled()
+    })
+    it('porovnání přerušené ověřením po něm zopakuje', async () => {
+      await open()
+      const slow = later<object>()
+      api.profile.mockReturnValueOnce(slow.promise)
+      await back()
+      const newer = overview(period(2025), { ...profile, id: 9 })
+      api.profile.mockResolvedValue(newer)
+      await check(ready())
+      await slow.done(newer)
+      expect(status()).toMatchObject({ profile: { id: 9 }, readiness: { checked: false } })
     })
     it.each<[string, () => void]>([
       ['novou revizi profilu', () => { api.profile.mockResolvedValue(overview(period(2025), { ...profile, id: 9 })) }],
@@ -549,7 +591,6 @@ describe('stav pro stránku nad plochou', () => {
       api.readiness.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
       await click('nonprofitDppo.checkReadiness')
       await outside()
-      expect(status().outdated).toBe(true)
       finish({ period: period(2025), capabilities: ready() }); await flushPromises()
       expect(status()).toMatchObject({ outdated: false, loading: false, readiness: { checked: false } })
     })

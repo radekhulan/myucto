@@ -49795,7 +49795,7 @@
     "reverse": "Připravit storno"
   },
   "nonprofitDppo": {
-    "outdated": "Podklady se mezitím změnily na jiné stránce. Rozepsané údaje tu zůstávají; platný stav ukáže až Obnovit podklady, které je zahodí.",
+    "outdated": "Podklady se mezitím změnily na jiné stránce, rozepsané údaje tu zatím zůstávají. Platný stav ukáže až Obnovit podklady, které je zahodí.",
     "missingYear": "Účetní období roku {year} jsme nenašli, proto se zobrazuje jiné. Zkontrolujte vybrané období.",
     "checkReadiness": "Ověřit připravenost výpočtu",
     "readinessPending": "Podklady DPPO se sestaví až po stisknutí tlačítka Ověřit připravenost výpočtu.",
@@ -50524,6 +50524,7 @@
       "locked": "období je uzavřené",
       "lockedWithdrawn": "posouzení je odvolané a období je uzavřené",
       "profile": {
+        "outdated": "změnil se na jiné stránce, zvolte Obnovit přehled",
         "missing": "není potvrzený",
         "unavailable": "potvrzený profil nejde použít, zkontrolujte ho a potvrďte znovu"
       },

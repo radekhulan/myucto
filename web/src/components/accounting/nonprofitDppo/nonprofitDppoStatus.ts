@@ -1,4 +1,5 @@
 import type { AccountingPeriod } from '@/api/accounting'
+import type { J6HistoryHead } from '@/api/nonprofitTaxJ6Types'
 import type { AcceptanceState, LegalCapabilities, LegalRevision, ReadinessStep } from '@/api/nonprofitDppoTypes'
 
 /** Karty obrazovky DPPO v pořadí postupu; stejný klíč nese `data-step` karty. */
@@ -17,6 +18,8 @@ export interface NonprofitDppoStatus {
   profile: LegalRevision | null
   profileError: boolean
   readiness: { checked: boolean; calculationReady: boolean; steps: ReadinessStep[] }
+  /** Poslední revize daňového posouzení období; null = neznámá. */
+  assessment: J6HistoryHead | null
   acceptance: AcceptanceState | null
   acceptanceError: boolean
   /** Přiznání neblokuje jiný důvod než chybějící akceptace; že akceptovat jde hned, to neříká. Bez načteného období false. */

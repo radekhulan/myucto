@@ -609,7 +609,38 @@ describe('Nonprofit tax assessment progress box', () => {
     expect(step(drafting, 'profile').attributes('data-status')).toBe('unknown')
     expect(drafting.get('[data-test="nonprofit-tax-progress"]').html()).not.toContain('rejected_profile')
     expect(mocks.periodSummary).not.toHaveBeenCalled()
+    expect(step(drafting, 'profile').text()).toContain('nonprofitTaxProgress.notes.profile.outdated')
     drafting.unmount()
+  })
+
+  it('compares the profile again after a failed return and shows it to a reader at once', async () => {
+    const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await flushPromises() }
+    const profile = (id: number | null) => ({ period: { id: 7, status: 'open' }, latest: id && { id }, capabilities: { form_manifest: { form_code: 'dppdp9' } } })
+    mocks.acceptance.mockResolvedValue({ accepted: false, stale: false, can_change: true })
+    mocks.readerProfile.mockResolvedValue(profile(1))
+    mocks.currentDraft.mockResolvedValue({ ...envelope, legal_profile: { state: 'unavailable', current: null, pinned: null, pinnable: false } })
+    const manager = render()
+    await flushPromises()
+    mocks.readerProfile.mockRejectedValueOnce(new Error('offline'))
+    await back()
+    expect(step(manager, 'profile').attributes('data-status')).toBe('todo')
+    mocks.readerProfile.mockResolvedValue(profile(2))
+    await back()
+    expect(step(manager, 'profile').attributes('data-status')).toBe('unknown')
+    manager.unmount()
+    mocks.can.mockImplementation((_permission: string, level?: string) => level !== 'write')
+    mocks.readerProfile.mockResolvedValue(profile(null))
+    const reader = render()
+    await flushPromises()
+    expect(step(reader, 'profile').attributes('data-status')).toBe('todo')
+    mocks.readerProfile.mockResolvedValue(profile(1))
+    await back()
+    expect(step(reader, 'profile').attributes('data-status')).toBe('done')
+    // Výpadek po návratu nesmí Postup schovat.
+    mocks.readerProfile.mockRejectedValueOnce(new Error('offline'))
+    await back()
+    expect(step(reader, 'profile').attributes('data-status')).toBe('done')
+    reader.unmount()
   })
 
   it('asks for the acceptance of the form of this period, not of another year', async () => {

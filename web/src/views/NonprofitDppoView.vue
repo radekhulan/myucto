@@ -3,11 +3,8 @@ import { computed, ref, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSupplierStore } from '@/stores/supplier'
 import { useAuthStore } from '@/stores/auth'
-import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import { reportYearFromQuery } from '@/composables/useReportPeriodQuery'
-import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { ReadinessStep } from '@/api/nonprofitDppoTypes'
-import type { J6AssessmentHistoryPage } from '@/api/nonprofitTaxJ6Types'
 import NonprofitDppoWorkspace from '@/components/accounting/nonprofitDppo/NonprofitDppoWorkspace.vue'
 import { SOURCES_INCOMPLETE_CODE } from '@/components/accounting/nonprofitDppo/nonprofitDppoNextStep'
 import type { NonprofitDppoStatus } from '@/components/accounting/nonprofitDppo/nonprofitDppoStatus'
@@ -32,47 +29,12 @@ const canCreatePeriod = computed(() => auth.can('accounting.periods.manage', 'wr
 
 const workspace = ref<InstanceType<typeof NonprofitDppoWorkspace> | null>(null)
 const status = shallowRef<NonprofitDppoStatus | null>(null)
-/** Potvrzení daňového posouzení období; plocha DPPO ho nečte. null = neznámé (načítá se nebo selhalo). */
-const head = shallowRef<J6AssessmentHistoryPage['head'] | null>(null)
-let headFor = ''
-let headTicket = 0
-/** Revize a stav posouzení z prvního čtení po načtení plochy; jiná znamená, že údaje plochy už neplatí. */
-let headSeen = ''
-async function loadHead() {
-  const current = status.value
-  const ticket = ++headTicket
-  if (!current?.period) return
-  try {
-    const page = await nonprofitTaxJ6Api.history(current.supplier, current.period.id, null, 1)
-    if (ticket !== headTicket) return
-    const seen = [page.head.assessment_id, page.head.revision_no, page.head.status].join(':')
-    if (headSeen && headSeen !== seen) workspace.value?.outsideChanged()
-    headSeen = seen
-    head.value = page.head
-  } catch {
-    if (ticket === headTicket) head.value = null
-  }
-}
 /** Revize profilu, kterou ověření připravenosti už přijalo; platí i po novém načtení. */
 const verifiedProfile = ref(0)
-/** Hlava se čte s každým novým načtením údajů období a s každým ověřením připravenosti, ať se neukazuje dřívější stav. */
 function statusChanged(next: NonprofitDppoStatus) {
-  const previous = status.value
-  if (next.profile && next.readiness.steps.some(step => step.step === 'legal_profile' && step.status === 'ok')) verifiedProfile.value = next.profile.id
   status.value = next
-  const key = next.period ? next.supplier + ':' + next.period.id : ''
-  const changed = key !== headFor
-  // Ani hlava téhož období nepřežije nové načtení: posouzení se mezitím mohlo odvolat.
-  if (changed || next.loading) {
-    headFor = key
-    headTicket++
-    headSeen = ''
-    head.value = null
-  }
-  if (!next.loading && (changed || previous?.loading || (next.readiness.checked && !previous?.readiness.checked))) void loadHead()
+  if (next.profile && next.readiness.steps.some(step => step.step === 'legal_profile' && step.status === 'ok')) verifiedProfile.value = next.profile.id
 }
-// Posouzení se mezitím mohlo potvrdit nebo odvolat v jiné záložce.
-useReturnRefresh(() => { if (status.value && !status.value.loading) void loadHead() })
 
 function problemStep(step: ReadinessStep): 'profile' | 'dimensions' | 'assessment' {
   if (step.step === 'legal_profile') return 'profile'
@@ -103,7 +65,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     draft: null,
     groups: { state: 'none' },
     preview: false,
-    assessment: head.value ? { revision: head.value.revision_no, status: head.value.status, conversionRequired: false, sameSources: null } : null,
+    assessment: s.assessment ? { revision: s.assessment.revision_no, status: s.assessment.status, conversionRequired: false, sameSources: null } : null,
     acceptance: s.acceptance && !s.acceptanceError ? { accepted: s.acceptance.accepted, stale: s.acceptance.stale, canChange: s.acceptance.can_change } : null,
     filing: { checked: s.readiness.checked, calculationReady: s.readiness.calculationReady, ready: s.filingReady, finalized: s.finalized, acceptanceHelps: s.acceptanceHelps,
       // Údaje přiznání (return_data) nemají v boxu vlastní krok, důvod ukazuje karta připravenosti.
