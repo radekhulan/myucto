@@ -22,8 +22,8 @@ use Psr\Log\LoggerInterface;
  */
 final class AresClient
 {
-    /** Verze výkladu registrací DPH, sdílená i s cache výsledků VIES odvozených z ARES. */
-    public const int NORMALIZATION_VERSION = 2;
+    /** Verze normalizace údajů ARES, sdílená i s cache výsledků VIES odvozených z ARES. */
+    public const int NORMALIZATION_VERSION = 3;
 
     /** @var null|callable */
     private $handler;
@@ -113,9 +113,38 @@ final class AresClient
         }
     }
 
+    private static function completeStreet(array $seat): array
+    {
+        $house = (string) ($seat['cisloDomovni'] ?? '');
+        if ($house === '' || ($seat['kodStatu'] ?? 'CZ') !== 'CZ' || empty($seat['textovaAdresa'])) {
+            return $seat;
+        }
+        $line = trim(explode(',', (string) $seat['textovaAdresa'], 2)[0]);
+        if (!preg_match('~^(.+?)\s+([0-9]+)(?:\s*/\s*([1-9][0-9]*)([a-zA-Z]?))?$~uD', $line, $m)
+            || $m[2] !== $house || preg_match('~(?:^|\s)(?:č\.?\s*(?:p|ev)\.?|číslo (?:popisné|evidenční))$~iuD', $m[1])) {
+            return $seat;
+        }
+        $street = trim((string) ($seat['nazevUlice'] ?? ''));
+        $orientation = (string) ($seat['cisloOrientacni'] ?? '');
+        if (($street !== '' && mb_strtolower($street) !== mb_strtolower($m[1]))
+            || ($orientation !== '' && isset($m[3]) && $orientation !== $m[3])) {
+            return $seat;
+        }
+        if ($street === '') {
+            $seat['nazevUlice'] = $m[1];
+        }
+        if (isset($m[3]) && $orientation === '') {
+            $seat['cisloOrientacni'] = $m[3];
+        }
+        if (!empty($m[4]) && empty($seat['cisloOrientacniPismeno'])) {
+            $seat['cisloOrientacniPismeno'] = $m[4];
+        }
+        return $seat;
+    }
+
     private function normalize(array $raw): array
     {
-        $sidlo = $raw['sidlo'] ?? [];
+        $sidlo = self::completeStreet($raw['sidlo'] ?? []);
         $regs  = $raw['seznamRegistraci'] ?? [];
         $individualVatActive = ($regs['stavZdrojeDph'] ?? '') === 'AKTIVNI';
         $groupVatActive = ($regs['stavZdrojeSkDph'] ?? '') === 'AKTIVNI';
