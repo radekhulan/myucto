@@ -1040,7 +1040,8 @@ async function createPreview() {
     active.value = 'preview'
     // Náhled stojí hluboko pod tlačítkem, které ho připravilo.
     await nextTick()
-    focusTarget(mainTabList.value?.querySelector<HTMLElement>('[data-test=tab-preview]'))
+    // Píše-li uživatel mezitím v jiném panelu, klávesnici mu nebere.
+    if (document.hasFocus()) focusTarget(mainTabList.value?.querySelector<HTMLElement>('[data-test=tab-preview]'))
   } catch (value) {
     if (scope.foreign()) return
     // Odmítnutí se týká konceptu, který plocha mezitím vyměnila za novější.

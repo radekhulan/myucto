@@ -1050,10 +1050,16 @@ describe('J6 workspace bulk classification races and failures', () => {
     w.unmount()
   })
   it('moves to the preview after preparing it', async () => {
-    const w = await render()
+    const w = await render(), here = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    // Uživatel mezitím píše v jiném panelu: klávesnici mu náhled nevezme.
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).not.toBe(w.get('[data-test=tab-preview]').element)
+    here.mockReturnValue(true)
     await w.get('[data-action=preview]').trigger('click')
     await flushPromises()
     expect(document.activeElement).toBe(w.get('[data-test=tab-preview]').element)
+    here.mockRestore()
     w.unmount()
   })
   it('refreshes only the header for a reader', async () => {

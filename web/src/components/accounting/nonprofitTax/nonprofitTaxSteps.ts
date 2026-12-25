@@ -76,7 +76,7 @@ export interface NonprofitTaxProgressState {
   /** Období bez akceptace a přiznání podle serveru; `message` = nejde ani spočítat. */
   returnBlock: { message: string | null } | null
   /** Jen stránka DPPO: `problem` = krok, u kterého ověření připravenosti selhalo; hlášku serveru nese tabulka připravenosti, seznam kroků jen krátkou poznámku. `savings` = krok použití úspory se ukazuje. */
-  filing: { checked: boolean; /** Výpočet přiznání se po ověření nenačetl, ověřuje se znovu. */ reload: boolean; calculationReady: boolean; ready: boolean; /** Přiznání je dokončené; bez načteného přiznání false. */ finalized: boolean; /** Přiznání neblokuje jiný důvod než chybějící akceptace. */ acceptanceHelps: boolean; /** Uložené snížení základu daně k zobrazení; prázdné = žádné, null = přiznání se zatím nenačetlo. */ reduction: string | null; savings: boolean; /** Použitá úspora a prázdný nebo zbývající zůstatek k zobrazení; null = nic se nepoužilo. */ savingsUsed: { used: string; remaining: string } | null; problem: 'profile' | 'dimensions' | 'assessment' | 'readiness' | null } | null
+  filing: { checked: boolean; /** Výpočet přiznání se po ověření nenačetl, ověřuje se znovu. */ reload: boolean; calculationReady: boolean; ready: boolean; /** Přiznání je dokončené; bez načteného přiznání false. */ finalized: boolean; /** Přiznání neblokuje jiný důvod než chybějící akceptace. */ acceptanceHelps: boolean; /** Uložené snížení základu daně k zobrazení; prázdné = žádné, null = přiznání se zatím nenačetlo. */ reduction: string | null; savings: boolean; /** Úspory se nenačetly. */ savingsFailed?: boolean; /** Použitá úspora a prázdný nebo zbývající zůstatek k zobrazení; null = nic se nepoužilo. */ savingsUsed: { used: string; remaining: string } | null; problem: 'profile' | 'dimensions' | 'assessment' | 'readiness' | null } | null
   verification: NonprofitTaxVerification | null
 }
 
@@ -199,6 +199,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     return s.filing?.reduction ? raw('reduction', 'done', { note: { text: s.filing.reduction } }) : raw('reduction', 'optional')
   }
   function savings(): Raw {
+    if (s.filing?.savingsFailed) return raw('savings', 'unknown', { allowed: true })
     const used = s.filing?.savingsUsed
     if (!used) return raw('savings', 'optional')
     return used.remaining ? raw('savings', 'optional', { note: note('savings.partly', used) }) : raw('savings', 'done', { note: note('savings.used', { used: used.used }) })

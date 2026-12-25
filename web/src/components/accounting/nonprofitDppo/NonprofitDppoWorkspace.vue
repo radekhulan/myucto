@@ -48,15 +48,6 @@ const findingCount = ref<number | null>(null), findingTotal = ref(0), recheckAft
 /** Krok, který si uživatel otevřel; null = panel ukazuje krok na řadě a po dokončení přejde na další, jako průvodce uzávěrkou. */
 const selected = ref<NonprofitDppoStepKey | null>(props.step)
 watch(selected, value => { if (value !== props.step) emit('step', value) })
-/** Krok z odkazu, který přišel během zápisu nebo s nejistým výsledkem: opakování musí zůstat na očích, otevře se až potom. */
-let pendingStep: NonprofitDppoStepKey | null | undefined
-function followStep(value: NonprofitDppoStepKey | null) { pendingStep = undefined; if (value !== selected.value) { selected.value = value; notice.value = '' } }
-/** Odkaz na krok jiného období platí, jen když se období opravdu přepne. */
-let periodAsked = false
-watch(() => props.step, value => {
- if (value !== selected.value && period.value) { const next = linkedPeriod(periods.value); periodAsked = Boolean(next && next !== period.value) }
- if (locked.value || periodAsked) pendingStep = value; else followStep(value)
-})
 const plan = ref<SavingPlan | null>(null), root = ref<HTMLElement | null>(null)
 type Pending = { kind: 'profile'; supplier: number; period: number; body: LegalConfirm } | { kind: 'use'; supplier: number; source: number; body: SavingConfirm } | { kind: 'reverse'; supplier: number; source: number; event: number; body: SavingReverseConfirm }
 const pending = ref<Pending | null>(null)
@@ -70,21 +61,22 @@ let alive = true, generation = 0, savingsTicket = 0, revision = 0
 let preloaded: LegalOverview | null = null
 const selectedPeriod = computed(() => periods.value.find(p => p.id === period.value))
 const locked = computed(() => busy.value || uncertain.value || reductionState.value.locked)
-/** Dokončený zápis teprve přejde na další krok; odkaz, který během něj přišel, platí až po něm. */
-let settling = false
-function settled() { settling = false; if (!locked.value && !periodAsked && pendingStep !== undefined) followStep(pendingStep) }
-watch(locked, value => { if (!value && !settling && !periodAsked && pendingStep !== undefined) followStep(pendingStep) }, { flush: 'sync' })
-
 // Rozepsaná práce: změna období, obnova a odchod ze stránky se na ni zeptají.
 const profileDirty = computed(() => Boolean(legal.value) && differs(profileForm, profileFormOf(legal.value?.latest)))
 const savingsDirty = computed(() => differs(savingsForm, emptySavingsForm(), ['sourceId']))
 const dirty = computed(() => uncertain.value || profileDirty.value || savingsDirty.value || reductionState.value.dirty || differs(acceptanceForm, emptyAcceptanceForm()))
 const guard = useUnsavedGuard(dirty)
 
-// Opakovaný proklik z daňového posouzení jiného období u už otevřené obrazovky přepne období. Proklik během rozpracované
-// nebo nejisté operace (výběr je pak vypnutý) počká a přepne až po ní; vybrané období se zrcadlí do adresy (emit period),
-// takže proklik na období, ze kterého uživatel ručně odešel, změnu adresy vyvolá.
-let pendingLink = 0
+/**
+ * Odkaz na období a krok u už otevřené obrazovky. Během zápisu, s nejistým výsledkem a při dotazu na rozepsané údaje počká;
+ * je jen jeden, poslední nahradí předchozí. Období se čte až při otevření z adresy (`period`: patří k odkazu i ono).
+ */
+let link: { step: NonprofitDppoStepKey | null; period: boolean; /** Co se mezitím uložilo. */ done?: string } | null = null
+/** Dotaz na rozepsané údaje je otevřený. */
+let asking = false
+/** Dokončený zápis teprve přechází na další krok; odkaz platí až po něm. */
+let settling = false
+function settled() { settling = false; void followLink() }
 /** Rok z odkazu, ke kterému období není: plocha ukazuje jiné období a musí to říct. Tlačítko obnovení na období roku přepne, jakmile přibude. */
 const unresolvedYear = ref(0)
 /** Vlastní výběr, který se teprve vrátí v adrese; bez něj by nešel odlišit od odkazu na stejné období. */
@@ -94,30 +86,38 @@ function report(value: number) {
   emit('period', value)
 }
 const missingYear = computed(() => period.value && !periods.value.some(p => p.fiscal_year === unresolvedYear.value) ? unresolvedYear.value : 0)
-function followLink(next: number | undefined) {
-  if (!next || !periods.value.some(p => p.id === next)) return
-  if (locked.value) { pendingLink = next; return }
-  pendingLink = 0
-  if (next !== period.value) void switchPeriod(next, true).then(switched => {
-    // Odmítnutý odkaz nechá i původní krok; čeká-li přepnutí na konec zápisu, čeká krok s ním.
-    if (pendingLink) return
-    periodAsked = false
-    if (switched) { if (pendingStep !== undefined) followStep(pendingStep) }
-    else if (pendingStep !== undefined) { pendingStep = undefined; emit('step', selected.value) }
-  })
-  else {
-    periodAsked = false
-    if (next !== props.initialPeriod) report(next)
-  }
+async function followLink() {
+  const goal = link, shown = period.value
+  if (!goal || asking || settling || locked.value) return
+  // Rok bez období nic nepřepíná a v adrese zůstane.
+  const next = goal.period ? linkedPeriod(periods.value) : undefined
+  if (next && next !== period.value) {
+    if (dirty.value) {
+      asking = true
+      const leave = await guard.confirmLeave()
+      asking = false
+      if (!alive) return
+      if (link !== goal) { void followLink(); return }
+      if (!leave) {
+        // Odmítnutý odkaz vrátí do adresy, co obrazovka ukazuje.
+        link = null; report(period.value)
+        if (selected.value !== props.step) emit('step', selected.value)
+        return
+      }
+      if (locked.value) return
+    }
+    unresolvedYear.value = 0
+    clearDrafts()
+    period.value = next
+  } else if (next && next !== props.initialPeriod) report(next)
+  link = null
+  if (goal.step !== selected.value) { selected.value = goal.step; notice.value = '' }
+  if (goal.done && period.value === shown) notice.value = goal.done
 }
-/** Přepnutí období; bez rozepsané práce hned, jinak až po souhlasu. Odmítnutý odkaz vrátí do adresy zobrazené období. */
-async function switchPeriod(next: number, fromLink = false): Promise<boolean> {
-  if (dirty.value) {
-    if (!await guard.confirmLeave()) { if (alive && fromLink) report(period.value); return false }
-    if (!alive || !periods.value.some(p => p.id === next)) return false
-    if (locked.value) { pendingLink = next; return false }
-  }
-  unresolvedYear.value = 0
+/** Vlastní výběr období: bez rozepsané práce hned, jinak až po souhlasu. */
+async function switchPeriod(next: number): Promise<boolean> {
+  if ((dirty.value && !await guard.confirmLeave()) || !alive || locked.value || !periods.value.some(p => p.id === next)) return false
+  link = null; unresolvedYear.value = 0
   clearDrafts()
   period.value = next
   return true
@@ -131,16 +131,22 @@ async function choosePeriod(event: Event) {
 function linkedPeriod(list: AccountingPeriod[]): number | undefined {
   return (list.find(p => p.id === props.initialPeriod) ?? list.find(p => p.fiscal_year === props.initialYear))?.id
 }
-watch(() => [props.initialPeriod, props.initialYear], () => {
-  const next = linkedPeriod(periods.value)
-  // Poslední odkaz platí: rok bez období upozornění zapne, odkaz na existující období ho zruší. Ozvěna vlastního výběru ho nemění.
-  const own = !props.initialYear && props.initialPeriod === echo
-  echo = 0
-  if (props.initialYear) { unresolvedYear.value = next ? 0 : props.initialYear; if (!next) pendingLink = 0 }
-  else if (next && !own) unresolvedYear.value = 0
-  followLink(next)
+watch(() => [props.initialPeriod, props.initialYear, props.step] as const, ([linked, year, step], [linkedBefore, yearBefore]) => {
+  const moved = linked !== linkedBefore || year !== yearBefore, own = moved && !year && linked === echo
+  if (moved) {
+    const next = linkedPeriod(periods.value)
+    echo = 0
+    // Rok bez období upozornění zapne, odkaz na existující období ho zruší. Ozvěna vlastního výběru ho nemění.
+    if (year) unresolvedYear.value = next ? 0 : year
+    else if (next && !own) unresolvedYear.value = 0
+  }
+  // Vlastní změna, která se vrátila v adrese.
+  if ((!moved || own) && step === (link ? link.step : selected.value)) return
+  // Dokud se vlastní výběr období nevrátil, je v adrese ještě předchozí.
+  link = { step, period: moved ? !own : !echo }
+  void followLink()
 })
-watch(locked, value => { if (!value && pendingLink) followLink(pendingLink) })
+watch(locked, value => { if (!value) void followLink() })
 
 // Úspora se použije nebo dodaní v období, které začíná dnem po konci období snížení (i zkráceném).
 const followingStart = (s: { source: { basis: { period: { ends_on: string } } } }) => dayAfter(s.source.basis.period.ends_on)
@@ -364,9 +370,10 @@ async function compareWithServer() {
   // Přiznání se dokončuje na své stránce a snížení v něm jde změnit i před akceptací; seznam kroků i akceptace ho ukazují.
   // Otisk podkladů pozná i úsporu použitou jinde, revize přiznání ne.
   if (!changed && shown.native) {
-   const { return: now, nonprofit_filing_proof_hash: proof } = await api.native(supplier, shown.native.return.year)
+   // Přiznání, které server po cizí změně odmítne spočítat, je také změna; výpadek není.
+   const fresh = await api.native(supplier, shown.native.return.year).catch((e: unknown) => { if ([404, 409, 422].includes(httpStatus(e) ?? 0)) return null; throw e })
    if (!settled()) return
-   changed = now.status !== shown.native.return.status || now.row_version !== shown.native.return.row_version || proof !== shown.native.nonprofit_filing_proof_hash
+   changed = !fresh || fresh.return.status !== shown.native.return.status || fresh.return.row_version !== shown.native.return.row_version || fresh.nonprofit_filing_proof_hash !== shown.native.nonprofit_filing_proof_hash
   }
   if (changed) outdated.value = true
   // Napoprvé nepřečtená hlava posouzení: není s čím porovnat, jen se doplní.
@@ -622,6 +629,8 @@ function openStep(card: NonprofitDppoStepKey) { if (locked.value) return; notice
 /** Dokončený krok potvrdí a ukáže další na řadě, stejně jako průvodce uzávěrkou. */
 const DONE_STEP = { profile: 'profile', readiness: 'readiness', reduction: 'reduction', use: 'savings', reverse: 'savings', accept: 'acceptance', revoke: 'acceptance' } as const
 async function advance(done: keyof typeof DONE_STEP) {
+  // Čeká-li odkaz, otevře se jeho krok, ne další v pořadí; co se uložilo, řekne tam.
+  if (link) { link.done = t(`nonprofitDppo.done.${done}`); return }
  const shown = period.value
  notice.value = t(`nonprofitDppo.done.${done}`); selected.value = null
  await assessmentLoad; await nextTick(); await nextTick()
@@ -636,8 +645,9 @@ function reductionUpdated(state: NonprofitDppoState, saved: boolean) {
 /** Chybu akce ukáže v kartě, ze které vzešla, a přesune na ni stránku i fokus: hláška mimo obrazovku vypadá, jako by se nic nestalo. */
 function showError(card: NonprofitDppoStepKey | null) {
  if (!error.value) return
- errorCard.value = card
- if (card) selected.value = card
+ // Čekající odkaz hned otevře jiný krok: chyba pak patří nad kroky. S nejistým výsledkem krok zůstává kvůli opakování.
+ errorCard.value = link && !uncertain.value ? null : card
+ if (errorCard.value) selected.value = errorCard.value
  void nextTick(() => {
   const element = root.value?.querySelector<HTMLElement>('[data-action-error]')
   element?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
@@ -670,7 +680,7 @@ const status = computed<NonprofitDppoStatus>(() => {
   loading: assessmentLoading.value || (!own && !periodsFailed.value && !profileFailed.value && (busy.value || !periodsLoaded.value || period.value !== 0)),
   profile: own?.latest ?? null, profileError: !own && (periodsFailed.value || profileFailed.value),
   readiness: { checked, reload: checked && ['network', 'mismatch'].includes(nativeResult.value), calculationReady: checked && caps?.calculation_ready === true, steps: checked ? caps?.readiness_steps ?? [] : [] },
-  acceptance: own ? acceptance.value : null, acceptanceError: acceptanceFailed.value, acceptanceHelps: Boolean(own) && acceptanceHelps.value, outdated: outdated.value, assessment: own ? assessment.value : null, filingReady: Boolean(own) && filingReady.value, finalized: Boolean(own) && native.value?.return.status === 'final', reduction: savedReduction.value, savings: savingsShown.value, savingsUsed: savingsUsed.value, unsaved: unsaved.value,
+  acceptance: own ? acceptance.value : null, acceptanceError: acceptanceFailed.value, acceptanceHelps: Boolean(own) && acceptanceHelps.value, outdated: outdated.value, assessment: own ? assessment.value : null, filingReady: Boolean(own) && filingReady.value, finalized: Boolean(own) && native.value?.return.status === 'final', reduction: savedReduction.value, savings: savingsShown.value, savingsFailed: savingsFailed.value, savingsUsed: savingsUsed.value, unsaved: unsaved.value,
   formPeriodUnsupported: Boolean(own) && formPeriodUnsupported.value,
   returnBlock: caps ? nonprofitDppoReturnBlock(caps) : null,
  }
