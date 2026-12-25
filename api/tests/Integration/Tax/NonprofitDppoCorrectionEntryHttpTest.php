@@ -561,6 +561,46 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertSame([array_fill_keys($credits, NonprofitDppoCorrectionCheck::PARTIAL), true], [$this->reasons(), $this->check()['can_finalize']]);
     }
 
+    /** Neuznanou část vyčerpal už loňský dobropis, letošní nedaňový se do ní proto nevejde. */
+    public function testForcedCreditNoteAfterPriorCreditNoteWarns(): void
+    {
+        $period = $this->period;
+        $this->period = $this->previousPeriod();
+        $invoice = $this->purchase();
+        $costs = $this->postLines([['518', '100.00'], ['518', '10.00']], '2025-06-01', $invoice);
+        $first = $this->post('518', '-10.00', '2025-06-02', $this->purchase($invoice));
+        [$status, $body] = $this->assess([], [], [$costs[1] => 0, $first => 0]);
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        $this->period = $period;
+        $this->post('602', '1000.00');
+        $credit = $this->nonDeductibleCredit($invoice, '-10.00');
+        $this->confirm([], [], [$credit => 0]);
+        self::assertSame([[$credit => NonprofitDppoCorrectionCheck::PARTIAL], true], [$this->reasons(), $this->check()['can_finalize']]);
+    }
+
+    /** Storno zčásti uznaného nákladu na dokladu mezitím označeném jako nedaňový: nula správně být nemůže. */
+    public function testForcedReversalOfPartlyDeductibleCostWarns(): void
+    {
+        [$invoice] = $this->priorInvoices([4000]);
+        $cost = (int) $this->pdo->query("SELECT l.id FROM journal_entry_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN chart_of_accounts a ON a.id=l.account_id
+            WHERE e.supplier_id={$this->supplier} AND e.source_type='purchase_invoice' AND e.source_id=$invoice AND a.account_code='518'")->fetchColumn();
+        $cancel = $this->nonDeductibleCredit(null, '-100.00');
+        $this->reverse($cost, $cancel);
+        $this->confirm([], [], [$cancel => 0]);
+        self::assertSame([[$cancel => NonprofitDppoCorrectionCheck::PARTIAL], true], [$this->reasons(), $this->check()['can_finalize']]);
+    }
+
+    /** Uznaná část zrušeného dobropisu se s neuznanou částí platného nevyrovná. */
+    public function testCancelledCreditNoteDoesNotMakeRoomForForcedOne(): void
+    {
+        $row = static fn (int $cents, int $deductible): array => ['kind' => 'expense', 'account_code' => '518', 'amount_cents' => $cents, 'decision' => ['deductible_cents' => $deductible, 'title' => 'cost']];
+        $line = [['line_id' => 1, 'period_id' => $this->period, 'account_code' => '518']];
+        $note = ['basis' => CostCorrections::CREDIT_NOTE, 'lines' => $line, 'document' => $line, 'total_cents' => 10000, 'corrected_cents' => 7000];
+        $fits = fn (int $credit): bool => (new \ReflectionMethod(NonprofitDppoCorrectionCheck::class, 'expected'))->invoke($this->property('container')->get(NonprofitDppoCorrectionCheck::class), $this->supplier, $this->period,
+            ['line:1' => $row(10000, 4000), 'line:3' => $row(-7000, $credit), 'line:4' => $row(-2000, -2000)], [], [3 => 'line:3', 4 => 'line:4'], [3 => $note + ['standing' => true], 4 => $note + ['standing' => false]])[3]['fits'];
+        self::assertSame([false, true], [$fits(0), $fits(-1000)]);
+    }
+
     /** Faktura celá uznaná v obou činnostech: dobropis vrátí hlavní činnost do předmětu daně, zadání nulou proto zastaví. */
     public function testCorrectionReturningActivityIntoScopeOnSharedInvoice(): void
     {
@@ -1660,7 +1700,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         return [$cost, $credit, $gift];
     }
 
-    private function nonDeductibleCredit(int $invoice, string $amount): int
+    private function nonDeductibleCredit(?int $invoice, string $amount): int
     {
         $credit = $this->post('518', $amount, source: $note = $this->purchase($invoice));
         $this->pdo->prepare('UPDATE purchase_invoices SET tax_deductible=0 WHERE id=?')->execute([$note]);

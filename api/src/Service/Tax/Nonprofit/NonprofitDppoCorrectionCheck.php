@@ -162,7 +162,7 @@ final readonly class NonprofitDppoCorrectionCheck
             } elseif ($row['decision']['deductible_cents'] !== $target['cents']) {
                 if ($target['certain']) $changes[$id] = $target;
                 // Vyšší uznatelný náklad ztrátovou činnost do předmětu daně nevrátí, základ se nezmění. Nižší ji vrátit může.
-                // Nedaňový účet nebo doklad je v pořádku, když se neuznané opravy vejdou do neuznané části dokladu.
+                // Nedaňový účet nebo doklad je v pořádku, když se neuznaná část všech dobropisů vejde do neuznané části dokladu.
                 elseif ((NonprofitTaxRules::deductibleZeroReason($row) === null || !$target['fits']) && ($row['classification']['regime'] !== 'out_of_scope' || $target['cents'] < $row['decision']['deductible_cents'])) $reasons[$id] = self::PARTIAL;
             }
         }
@@ -300,7 +300,7 @@ final readonly class NonprofitDppoCorrectionCheck
      * @param list<array<string,mixed>> $adjustments
      * @param array<int,string> $candidates
      * @param array<int,array<string,mixed>> $originals
-     * @return array<int,array{cents:int,certain:bool,fits:bool,title:?string}> `fits` = co je z oprav zadané jako neuznané, se vejde do neuznané části dokladu
+     * @return array<int,array{cents:int,certain:bool,fits:bool,title:?string}> `fits` = neuznaná část všech dobropisů se vejde do neuznané části dokladu
      */
     private function expected(int $supplierId, int $periodId, array $rows, array $adjustments, array $candidates, array $originals): array
     {
@@ -323,15 +323,15 @@ final readonly class NonprofitDppoCorrectionCheck
      * @param array<int,string> $candidates
      * @param array<int,array<string,mixed>> $originals
      * @param array<string,array{int,int,?string,string,bool}> $known uznatelná část, částka, titul, činnost původních nákladů a letos mimo předmět daně
-     * @return array<int,array{cents:int,certain:bool,fits:bool,title:?string}> `fits` = co je z oprav zadané jako neuznané, se vejde do neuznané části dokladu
+     * @return array<int,array{cents:int,certain:bool,fits:bool,title:?string}> `fits` = neuznaná část všech dobropisů se vejde do neuznané části dokladu
      */
     private static function targets(array $rows, array $candidates, array $originals, array $known): array
     {
-        $out = $notes = $excluded = [];
-        // Kolik z platných dobropisů dokladu je zadáno jako neuznané.
+        $out = $notes = $returned = [];
+        // Kolik do základu vrací letošní platné dobropisy dokladu dohromady.
         foreach ($originals as $line => $original) {
             $key = implode(',', array_column($original['document'], 'line_id'));
-            if ($original['standing']) $excluded[$key] = ($excluded[$key] ?? 0) + $rows[$candidates[$line]]['decision']['deductible_cents'] - $rows[$candidates[$line]]['amount_cents'];
+            if ($original['standing']) $returned[$key] = ($returned[$key] ?? 0) - $rows[$candidates[$line]]['decision']['deductible_cents'];
         }
         foreach ($originals as $line => $original) {
             $row = $rows[$candidates[$line]];
@@ -343,7 +343,9 @@ final readonly class NonprofitDppoCorrectionCheck
             [$deductible, $amount] = self::sums($document ?? []);
             $provable = $document !== null && !str_starts_with((string) $row['account_code'], '551');
             $certain = $provable && ($deductible === 0 || $deductible === $amount);
-            $fits = ($excluded[implode(',', array_column($original['document'], 'line_id'))] ?? 0) <= $amount - $deductible;
+            // Zacházení s dobropisy z dřívějších let vazby neříkají, počítají se proto jako neuznané. Storno opravuje jeden řádek.
+            $fits = $original['basis'] === CostCorrections::CREDIT_NOTE && $original['standing']
+                && $original['corrected_cents'] - $returned[implode(',', array_column($original['document'], 'line_id'))] <= $amount - $deductible;
             if (!$certain) [$deductible, $amount] = self::sums($sources);
             if ($deductible !== 0 && $deductible !== $amount) {
                 // Řádky stejné činnosti jsou nejbližší odhad.
