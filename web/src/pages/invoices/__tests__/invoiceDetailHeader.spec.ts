@@ -1,3 +1,4 @@
+import { setLoadedDisplayPrefs } from '@/composables/useDisplayPrefs'
 import { describe, expect, it, vi } from 'vitest'
 import { shallowMount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -6,6 +7,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 // není „Faktura") a lišta akcí s nejvýš třemi tlačítky.
 
 const m = vi.hoisted(() => ({
+  issue: vi.fn(),
   invoice: {
     id: 9, supplier_id: 1, status: 'sent', invoice_type: 'invoice', payment_status: null, is_simplified: false,
     varsymbol: '2610001', currency: 'CZK', language: 'cs', amount_to_pay: 1210, paid_total: 0, advance_paid_amount: 0,
@@ -22,7 +24,7 @@ function emptyApi(overrides: Record<string, unknown> = {}) {
   })
 }
 
-vi.mock('@/api/invoices', () => ({ invoicesApi: emptyApi({ get: vi.fn(async () => m.invoice), getWorkReport: vi.fn(async () => null), pdfUrl: (id: number) => `/api/invoices/${id}/pdf` }) }))
+vi.mock('@/api/invoices', () => ({ invoicesApi: emptyApi({ issue: m.issue, get: vi.fn(async () => m.invoice), getWorkReport: vi.fn(async () => null), pdfUrl: (id: number) => `/api/invoices/${id}/pdf` }) }))
 vi.mock('@/api/settings', () => ({ settingsApi: emptyApi() }))
 vi.mock('@/api/admin', () => ({ adminApi: emptyApi() }))
 vi.mock('@/api/stock', () => ({ stockApi: emptyApi() }))
@@ -95,5 +97,33 @@ describe('hlavička detailu vydané faktury', () => {
     const wrapper = await mountDetail(m.invoice)
     expect(wrapper.get('[data-test="detail-header"]').findComponent(ActionBar).props('desktopInline')).toBe(3)
     wrapper.unmount()
+  })
+})
+
+describe('potvrzení vystavení jednotlivého dokladu', () => {
+  it.each(['invoice', 'proforma', 'credit_note'])('respektuje jen vlastní předvolbu pro %s', async type => {
+    const base = m.invoice
+    const draft = { ...base, status: 'draft', invoice_type: type }
+    const wrapper = await mountDetail(draft)
+    const issue = wrapper.get('[data-test="detail-header"]').findComponent(ActionBar).props('actions').find(a => a.key === 'issue')!
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    m.issue.mockReset().mockResolvedValue({ ...draft, status: 'issued' })
+    try {
+      await issue.run!()
+      expect(confirm).toHaveBeenCalledTimes(1)
+      setLoadedDisplayPrefs({ [type === 'invoice' ? 'skip_issue_credit_note' : 'skip_issue_invoice']: true })
+      await issue.run!()
+      expect(confirm).toHaveBeenCalledTimes(2)
+      expect(m.issue).not.toHaveBeenCalled()
+      setLoadedDisplayPrefs({ ['skip_issue_' + type]: true })
+      await Promise.all([issue.run!(), issue.run!()])
+      expect(confirm).toHaveBeenCalledTimes(2)
+      expect(m.issue).toHaveBeenCalledExactlyOnceWith(9)
+    } finally {
+      confirm.mockRestore()
+      setLoadedDisplayPrefs(null)
+      wrapper.unmount()
+      m.invoice = base
+    }
   })
 })

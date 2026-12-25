@@ -38,6 +38,9 @@ export interface NavOrderPrefs {
  * stránkami. Ruční změna na stránce je dál věcí té stránky; tohle je jen výchozí stav.
  */
 export interface DisplayPrefs {
+  skip_issue_invoice?: boolean
+  skip_issue_proforma?: boolean
+  skip_issue_credit_note?: boolean
   /** Sekce Zaúčtování v detailu dokladů rozbalená. */
   posting_open?: boolean
   /** Sekce Dimenze v detailu dokladů rozbalená. */

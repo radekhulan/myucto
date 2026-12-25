@@ -245,6 +245,7 @@ rozpadem odhadu do konce roku.
 |---|---|
 | Rozbalovat sekci Zaúčtování v detailu dokladů | Kontace se na detailu vydané a přijaté faktury a ostatní položky ukáže hned, bez rozkliknutí. Výchozí stav je sbalená sekce. |
 | Rozbalovat sekci Dimenze v detailu dokladů | Dimenze hlavičky dokladu jsou na detailu faktury hned vidět. Chybí-li povinná dimenze, sekce se rozbalí vždy. |
+| Vystavování dokladů | Pro běžnou fakturu, zálohovou fakturu a dobropis můžete zvlášť zapnout vystavení bez potvrzení. Ve výchozím stavu se aplikace vždy zeptá. Po zapnutí stačí v detailu konceptu kliknout na **Vystavit**. Povinné schválení dokladu i potvrzení hromadného vystavení zůstávají v platnosti. |
 | Otevírat náhled automaticky | Náhled originálu (PDF) se v detailu a editoru přijaté a vydané faktury a pokladního dokladu otevře sám. |
 | Umístění náhledu | **Vedle formuláře**, nebo **Pod formulářem**. Když se náhled vedle formuláře nevejde, ukáže se pod ním. |
 | Výchozí záložka výkazů | Na které záložce se rozvaha a výsledovka otevřou z nabídky: **Výkaz**, nebo **Po účtech** (účet 702 a 710, u vyhlášky 504 průběžný účetní přehled). |

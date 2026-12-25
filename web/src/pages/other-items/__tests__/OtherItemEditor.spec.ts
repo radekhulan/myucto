@@ -13,7 +13,7 @@ const m = vi.hoisted(() => ({
   dimsLoad: vi.fn(),
   toastError: vi.fn(),
   toastInfo: vi.fn(),
-  auth: { isDemo: false, documents: true } as { isDemo: boolean; documents: boolean; move?: boolean },
+  auth: { isDemo: false, documents: true } as { isDemo: boolean; documents: boolean; move?: boolean; create?: boolean },
   params: { id: '42' } as Record<string, string>,
   supplier: { accounting_mode: 'tax_evidence' },
 }))
@@ -30,7 +30,7 @@ vi.mock('@/stores/supplier', () => ({
   useSupplierStore: () => ({ currentSupplier: m.supplier }),
 }))
 
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: (key: string) => key !== 'documents.move' || m.auth.move !== false,
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: (key: string) => key === 'clients.create' ? m.auth.create !== false : key !== 'documents.move' || m.auth.move !== false,
   canRead: (key: string) => key !== 'documents' || m.auth.documents, get isDemo() { return m.auth.isDemo } }) }))
 vi.mock('@/api/otherItemSettings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/otherItemSettings')>()),
@@ -354,6 +354,39 @@ describe('OtherItemEditor partner', () => {
       partner_id: null,
       partner_name: 'Jiná protistrana',
     }))
+  })
+
+  it.each(['payable', 'receivable'])('založí kontakt pro %s bez ztráty rozepsané položky', async side => {
+    const item = await m.get()
+    m.get.mockResolvedValue({ ...item, side, kind: 'other' })
+    const wrapper = shallowMount(OtherItemEditor)
+    await flushPromises()
+    await wrapper.get('[data-test="editor-title"]').setValue('Rozepsáno')
+    await wrapper.get('[data-test="new-partner"]').trigger('click')
+    const modal = wrapper.getComponent({ name: 'ClientFormModal' })
+    expect(modal.props('defaults')).toMatchObject({ is_vendor: side === 'payable', is_customer: side === 'receivable' })
+    modal.vm.$emit('close')
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'ClientSearchSelect' }).props('modelValue')).toBe(17)
+    await wrapper.get('[data-test="new-partner"]').trigger('click')
+    wrapper.getComponent({ name: 'ClientFormModal' }).vm.$emit('created', { id: 25, company_name: 'Nový kontakt' })
+    await flushPromises()
+    const picker = wrapper.getComponent({ name: 'ClientSearchSelect' })
+    expect(picker.props('modelValue')).toBe(25)
+    expect(picker.props('selectedLabel')).toBe('Nový kontakt')
+    expect(wrapper.findComponent({ name: 'ClientFormModal' }).exists()).toBe(false)
+    expect(m.update).not.toHaveBeenCalled()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(m.update).toHaveBeenCalledWith(42, expect.objectContaining({ partner_id: 25, partner_name: 'Nový kontakt', title: 'Rozepsáno' }))
+  })
+
+  it('bez práva založit kontakt ponechá výběr existujících protistran', async () => {
+    m.auth.create = false
+    const wrapper = shallowMount(OtherItemEditor)
+    await flushPromises()
+    expect(wrapper.find('[data-test="new-partner"]').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'ClientSearchSelect' }).exists()).toBe(true)
   })
 
   it('výběr protistrany z adresáře uloží její identifikátor i název', async () => {

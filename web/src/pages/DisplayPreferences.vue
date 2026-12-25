@@ -75,7 +75,7 @@ function resetAppearance(): void {
   }
 }
 
-type BoolKey = 'posting_open' | 'dimensions_open' | 'preview_open' | 'statement_hide_zero' | 'statement_analytics' | 'estimate_open' | 'statement_accrual_spread' | 'statement_inventory_valuation'
+type BoolKey = 'skip_issue_invoice' | 'skip_issue_proforma' | 'skip_issue_credit_note' | 'posting_open' | 'dimensions_open' | 'preview_open' | 'statement_hide_zero' | 'statement_analytics' | 'estimate_open' | 'statement_accrual_spread' | 'statement_inventory_valuation'
 
 type ChoiceKey = 'preview_placement' | 'statement_unit' | 'statement_view'
 
@@ -94,6 +94,16 @@ const sections = computed(() => [
     toggles: [
       { key: 'posting_open', label: t('display_prefs.posting_open'), hint: t('display_prefs.posting_open_hint') },
       { key: 'dimensions_open', label: t('display_prefs.dimensions_open'), hint: t('display_prefs.dimensions_open_hint') },
+    ] as ToggleRow[],
+    choices: [] as ChoiceRow<ChoiceKey>[],
+  },
+  {
+    key: 'issuing',
+    title: t('display_prefs.section_issuing'),
+    toggles: [
+      { key: 'skip_issue_invoice', label: t('display_prefs.skip_issue_invoice'), hint: t('display_prefs.skip_issue_invoice_hint') },
+      { key: 'skip_issue_proforma', label: t('display_prefs.skip_issue_proforma'), hint: t('display_prefs.skip_issue_proforma_hint') },
+      { key: 'skip_issue_credit_note', label: t('display_prefs.skip_issue_credit_note'), hint: t('display_prefs.skip_issue_credit_note_hint') },
     ] as ToggleRow[],
     choices: [] as ChoiceRow<ChoiceKey>[],
   },

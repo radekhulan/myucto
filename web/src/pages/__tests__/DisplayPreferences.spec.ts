@@ -105,6 +105,15 @@ describe('Předvolby zobrazení', () => {
     expect(m.resetDisplayPrefs).not.toHaveBeenCalled()
   })
 
+  it.each(['invoice', 'proforma', 'credit_note'])('potvrzení vystavení %s se přeskočí až po zapnutí volby', async type => {
+    const wrapper = await mountPage()
+    const key = 'skip_issue_' + type
+    const toggle = wrapper.get('[data-test="display-prefs-' + key + '"]')
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    await toggle.trigger('click')
+    expect(m.patchDisplayPrefs).toHaveBeenCalledWith({ [key]: true })
+  })
+
   it('přepínač rozbalení Zaúčtování a Dimenzí uloží předvolbu', async () => {
     const wrapper = await mountPage()
     await wrapper.get('[data-test="display-prefs-posting_open"]').trigger('click')

@@ -15,6 +15,7 @@ import DocumentPreviewSplit from '@/components/documents/DocumentPreviewSplit.vu
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useDisplayPrefs } from '@/composables/useDisplayPrefs'
 import { invoicesApi, type Invoice, type InvoiceCashDocument, type WorkReport, type ApprovalStatus, type InvoiceAttachment, type AdvanceCandidate, type AdvanceDrawdownCandidate, type AdvanceDrawdownSuggestions, type InvoiceAdvanceDrawdown, type InvoicePayment, type PenaltyPreview, type RelatedBankTransaction } from '@/api/invoices'
 import {
   ADVANCE_DRAWDOWN_TABS, allRemainingSelection, defaultDrawdownAmount, defaultWholeSelection, uncoveredSupply,
@@ -100,6 +101,7 @@ const RuleFormModal = defineAsyncComponent(() => import('@/components/bank/RuleF
 const InvoiceBankMatchModal = defineAsyncComponent(() => import('@/components/bank/InvoiceBankMatchModal.vue'))
 
 const { t, locale } = useI18n()
+const displayPrefs = useDisplayPrefs()
 const toast = useToast()
 // Chybějící účetní období = nejčastější důvod, proč „Zaúčtovat" neprojde (import
 // historie). Toast k němu nese proklik na Uzávěrku, ne jen konstatování.
@@ -1305,7 +1307,7 @@ async function deleteCancellationParent() {
 }
 
 async function issue() {
-  if (!invoice.value || invoice.value.status !== 'draft') return
+  if (busy.value || !invoice.value || invoice.value.status !== 'draft') return
   if (invoice.value.items.length === 0) {
     toast.error( t('invoice.issue_no_items'))
     return
@@ -1314,7 +1316,10 @@ async function issue() {
     toast.error(t('invoice.amount_positive_required'))
     return
   }
-  if (!confirm(t(invoice.value.invoice_type === 'credit_note' ? 'invoice.issue_confirm_cn' : 'invoice.issue_confirm'))) return
+  const type = invoice.value.invoice_type
+  const skipConfirm = (type === 'invoice' || type === 'proforma' || type === 'credit_note')
+    && displayPrefs.value[`skip_issue_${type}`]
+  if (!skipConfirm && !confirm(t(type === 'credit_note' ? 'invoice.issue_confirm_cn' : 'invoice.issue_confirm'))) return
   busy.value = 'issue'
   try {
     invoice.value = await invoicesApi.issue(invoice.value.id)

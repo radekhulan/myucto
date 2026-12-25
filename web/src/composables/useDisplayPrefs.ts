@@ -24,6 +24,9 @@ export function setLoadedDisplayPrefs(value: DisplayPrefs | null | undefined): v
 
 /** Výchozí hodnoty = chování aplikace bez nastavené předvolby. */
 export const DISPLAY_DEFAULTS: ResolvedDisplayPrefs = {
+  skip_issue_invoice: false,
+  skip_issue_proforma: false,
+  skip_issue_credit_note: false,
   posting_open: false,
   dimensions_open: false,
   preview_open: true,
@@ -41,7 +44,7 @@ export const DISPLAY_DEFAULTS: ResolvedDisplayPrefs = {
 export function resolveDisplayPrefs(stored: DisplayPrefs | null | undefined): ResolvedDisplayPrefs {
   const out: ResolvedDisplayPrefs = { ...DISPLAY_DEFAULTS }
   const src = stored ?? {}
-  for (const key of ['posting_open', 'dimensions_open', 'preview_open', 'statement_hide_zero', 'statement_analytics', 'estimate_open', 'statement_accrual_spread', 'statement_inventory_valuation'] as const) {
+  for (const key of ['skip_issue_invoice', 'skip_issue_proforma', 'skip_issue_credit_note', 'posting_open', 'dimensions_open', 'preview_open', 'statement_hide_zero', 'statement_analytics', 'estimate_open', 'statement_accrual_spread', 'statement_inventory_valuation'] as const) {
     if (typeof src[key] === 'boolean') out[key] = src[key] as boolean
   }
   if (src.preview_placement === 'side' || src.preview_placement === 'below') out.preview_placement = src.preview_placement

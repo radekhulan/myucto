@@ -21,6 +21,7 @@ import DateInput from '@/components/ui/DateInput.vue'
 import FieldNote from '@/components/ui/FieldNote.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import RequiredMark from '@/components/ui/RequiredMark.vue'
+import ClientFormModal from '@/components/modals/ClientFormModal.vue'
 import ClientSearchSelect from '@/components/ui/ClientSearchSelect.vue'
 import ChartAccountSelect from '@/components/accounting/ChartAccountSelect.vue'
 import OtherItemPostingLines from '@/components/accounting/OtherItemPostingLines.vue'
@@ -48,6 +49,7 @@ const docDims = useDocumentDimensions('other-items')
 const dimsReady = ref(false)
 const loading = ref(false)
 const saving = ref(false)
+const partnerModalOpen = ref(false)
 const splitPosting = ref(false)
 const postingLines = ref<OtherItemPostingLine[]>([])
 const kinds = ref<OtherItemKind[]>([])
@@ -113,7 +115,11 @@ watch(() => Object.keys(fieldErrors).length, count => {
 })
 
 useWindowTitle(() => t(isEdit.value ? 'other_items.edit' : 'other_items.new'), () => form.title.trim() || null)
-useHotkey('ctrl+s', event => { event.preventDefault(); editorForm.value?.requestSubmit() })
+useHotkey('ctrl+s', event => {
+  if (partnerModalOpen.value) return
+  event.preventDefault()
+  editorForm.value?.requestSubmit()
+})
 
 const BUILTIN_KINDS = ['rent', 'deposit', 'loan', 'insurance', 'fee', 'claim'] as const
 // Vlastní druh se ve výběru odliší předponou, vestavěné druhy zůstávají kódem.
@@ -261,6 +267,11 @@ function stopSplitPosting() {
 function onPartnerNameInput() {
   form.partner_id = null
 }
+function onPartnerCreated(client: Client) {
+  partnerModalOpen.value = false
+  form.partner_id = client.id
+  onPartnerSelected(client)
+}
 function onPartnerSelected(client: Client | null) {
   form.partner_name = client?.company_name || ''
 }
@@ -380,7 +391,7 @@ function validate(): boolean {
 }
 
 async function save() {
-  if (saving.value || blockDemoMutation()) return
+  if (saving.value || partnerModalOpen.value || blockDemoMutation()) return
   formError.value = ''
   if (!validate()) {
     formError.value = t('other_items.errors.form_invalid')
@@ -482,9 +493,18 @@ onMounted(async () => {
             <input v-model="form.title" maxlength="255" :aria-invalid="!!fieldErrors.title" :class="['mt-1 block', formInput, fieldErrors.title ? 'border-danger-500' : '']" data-test="editor-title" />
             <FieldNote :error="fieldErrors.title" />
           </label>
-          <label class="text-sm font-medium sm:col-span-2">{{ t('other_items.partner_directory') }}
-            <ClientSearchSelect v-model="form.partner_id" :selected-label="form.partner_name" :role="form.side === 'payable' ? 'vendors' : 'customers'" class="mt-1 block" @selected="onPartnerSelected" />
-          </label>
+          <div class="text-sm font-medium sm:col-span-2">
+            <div class="flex items-end gap-2">
+              <label class="min-w-0 flex-1">{{ t('other_items.partner_directory') }}
+                <ClientSearchSelect v-model="form.partner_id" :selected-label="form.partner_name" :role="form.side === 'payable' ? 'vendors' : 'customers'" class="mt-1 block" @selected="onPartnerSelected" />
+              </label>
+              <button v-if="auth.canWrite('clients.create')" type="button" :class="[btnOutline('primary'), 'shrink-0']" :disabled="saving"
+                data-test="new-partner" :aria-label="t('other_items.new_partner')" :title="t('other_items.new_partner')" @click="partnerModalOpen = true">
+                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
+                <span class="hidden sm:inline">{{ t('other_items.new_partner') }}</span>
+              </button>
+            </div>
+          </div>
           <label class="text-sm font-medium sm:col-span-2">{{ t('other_items.partner') }}
             <input v-model="form.partner_name" maxlength="190" :class="['mt-1 block', formInput]" @input="onPartnerNameInput" />
           </label>
@@ -629,5 +649,8 @@ onMounted(async () => {
         </RouterLink>
       </div>
     </form>
+    <ClientFormModal v-if="partnerModalOpen"
+      :defaults="{ is_vendor: form.side === 'payable', is_customer: form.side === 'receivable' }"
+      @created="onPartnerCreated" @close="partnerModalOpen = false" />
   </div>
 </template>

@@ -774,9 +774,14 @@
       "accrual_suggest",
       "dimensions",
       "documents",
+      "errors",
       "linked_documents",
+      "number_template",
       "other_items",
-      "pending_documents"
+      "payment_method",
+      "pending_documents",
+      "purchase_invoice",
+      "settings"
     ],
     "other-item-detail": [
       "accrual_period",
@@ -793,9 +798,14 @@
       "accrual_suggest",
       "dimensions",
       "documents",
+      "errors",
       "linked_documents",
+      "number_template",
       "other_items",
-      "pending_documents"
+      "payment_method",
+      "pending_documents",
+      "purchase_invoice",
+      "settings"
     ],
     "document-requests": [
       "company_message_context",
