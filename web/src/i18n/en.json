@@ -48542,7 +48542,7 @@
     "help": "Saved decisions and activity evidence can be used by everyone preparing the assessment for this period. They survive a draft reset. What you save for the period then follows the saved version in your draft. A new or changed row is never decided from them automatically.",
     "partialScope": "Applies to the selected rows only.",
     "groupScope": "Applies to group {group} only.",
-    "left": "Work with the decisions saved for the period was interrupted when you left. Changes made: {count} (records saved, added, removed or linked). They are kept; finished rows are skipped when you repeat it.",
+    "left": "Work with the decisions saved for the period was interrupted when you left. Confirmed changes: {count} (records saved, added, removed or linked). Confirmed changes are kept; finished rows are skipped when you repeat it.",
     "itemActions": {
       "assess": "Decide the row",
       "overwriteOne": "Save this row",
@@ -48559,7 +48559,8 @@
       "left": "Deleting the group decisions was interrupted when you left; {deleted} of {total} deleted."
     },
     "stopped": "Writing stopped. Everything written so far is kept. Run the action again; finished rows are skipped.",
-    "stoppedEmpty": "No row was confirmed as written.",
+    "stoppedEmpty": "No record was confirmed as written.",
+    "showRest": "Show what is left",
     "result": {
       "save": {
         "classes": {
@@ -48570,7 +48571,7 @@
         },
         "activities": {
           "new": "the evidence is saved.",
-          "overwrite": "the evidence is overwritten. The next save preview lists the period decisions that are not valid with it.",
+          "overwrite": "the evidence is overwritten. A new save preview says how many period decisions are not valid with it.",
           "link": "the evidence is linked to the saved one and follows the saved version."
         }
       },
@@ -48589,11 +48590,6 @@
           "update": "the evidence is updated.",
           "link": "the evidence is linked to the saved one and follows the saved version.",
           "removed": "the evidence was cancelled for the period and is removed from the draft."
-        },
-        "reasons": {
-          "removed": "The saved decision was cancelled and is removed from the draft.",
-          "confirm_removed": "The row has changed since saving; its previous decision is removed from the draft. Decide it and save it for the period again.",
-          "refused_removed": "The saved decision failed the calculation rules and is removed from the draft."
         }
       }
     },
@@ -48619,16 +48615,16 @@
       "writing": "Writing, {count} row so far. | Writing, {count} rows so far."
     },
     "save": {
-      "nothingReplace": "Nothing can be saved without ticking the option above. The decisions differ from the saved ones or wait for the activity evidence to be overwritten.",
+      "nothingReplace": "Nothing can be saved without ticking the option above. The decisions or the activity evidence differ from the saved ones, or the decisions wait for the evidence to be overwritten.",
       "invalidatedNow": "{kind}: {count} saved decision for the period is already invalid because of the activity evidence. | {kind}: {count} saved decisions for the period are already invalid because of the activity evidence.",
       "action": "Save for the period",
       "planTitle": "What will be saved for the period",
-      "resultTitle": "Saved for the period",
+      "resultTitle": "Saving for the period is finished",
       "stoppedTitle": "Saving did not finish",
       "run": "Save",
       "replace": "Overwrite saved decisions and activity evidence that differ from the draft. Previous versions stay in the history.",
       "nothingListed": "There is nothing to save yet. What needs to be resolved first is listed above.",
-      "nothing": "Nothing to save. There are no decisions here, they are already saved, or they differ and need to be overwritten explicitly.",
+      "nothing": "Nothing to save. There are no decisions here, or they are already saved.",
       "done": "Done, no decision was added for the period. | {count} decision saved for the period. | {count} decisions saved for the period.",
       "invalidated": "{kind}: the new activity evidence invalidates {count} decision saved so far (including rows you are saving now). | {kind}: the new activity evidence invalidates {count} decisions saved so far (including rows you are saving now).",
       "classes": {
@@ -48663,7 +48659,7 @@
       "otherRows": "The activity evidence also applies to rows outside this selection. Your manual decisions based on it are checked by the calculation preview.",
       "action": "Apply saved",
       "planTitle": "What will be added to the draft",
-      "resultTitle": "Added to the draft",
+      "resultTitle": "Applying the saved decisions is finished",
       "stoppedTitle": "Applying did not finish",
       "run": "Apply",
       "replace": "Replace manual decisions with the saved ones where the row has not changed since saving. Your activity evidence that differs from the saved one is kept.",

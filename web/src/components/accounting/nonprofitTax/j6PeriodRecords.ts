@@ -28,13 +28,11 @@ export function writesSomething(plan: PeriodRecordPlan, replace: boolean): boole
 export function touchesOtherRows(plan: PeriodRecordSummary): boolean {
   return plan.mode === 'apply' && !!(plan.scope.group || plan.scope.source_ids) && plan.activities.some(item => ['update', 'removed'].includes(item.class))
 }
-/** Třídy, které zápis vyřídil: ve výsledku se řádky už jmenovitě nevypisují, zůstávají jen ty, u nichž je co řešit. */
-export function settledClasses(mode: PeriodRecordMode, replace: boolean): readonly string[] {
-  if (mode === 'apply') return ['write', 'update', 'replace', 'link']
+/** Třídy, které zápis s touto volbou provedl; ostatní počty výsledku říkají jen, co zůstalo beze změny. */
+export function performedClasses(mode: PeriodRecordMode, replace: boolean): readonly string[] {
+  if (mode === 'apply') return ['write', 'update', 'replace', 'link', 'removed', 'confirm_removed', 'refused_removed']
   return replace ? ['new', 'new_with_activity', 'overwrite', 'link'] : ['new', 'link']
 }
-/** Třídy, jejichž rozhodnutí použití z konceptu odebere. */
-export const PERIOD_RECORD_REMOVED: readonly string[] = ['removed', 'confirm_removed', 'refused_removed']
 /** Dopad jen těch činností, které průchod s touto volbou zapíše, a rozhodnutí neplatných už teď. */
 export function invalidatedByPlan(plan: PeriodRecordPlan, replace: boolean): PeriodRecordInvalidated[] {
   const classes = ['new', 'write', 'update', 'removed', ...(replace ? ['overwrite'] : [])]

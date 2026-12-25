@@ -64,47 +64,54 @@ describe('J6PeriodRecordsPanel', () => {
     expect([mocks.getDraft.mock.calls.length, wrapper.emitted('changed')]).toEqual([0, undefined])
   })
 
-  it.each([[true, []], [false, ['line:1']]])('after writing only what is left is listed (replace %s)', async (replace, left) => {
-    const saved = decision(1)
-    const answer = { counts: { new: 1, overwrite: 1 }, items: [{ source_id: 'line:1', class: 'overwrite', row, title: 'business', saved, error: null }],
-      activities: [{ activity_kind_id: '5', class: 'link', saved: null }] }
+  it.each([[true, ['new', 'overwrite'], 2], [false, ['new'], 1]])('the result tells only what was done, what is left comes from a new plan (replace %s)', async (replace, done, activities) => {
+    const answer = { counts: { new: 1, overwrite: 1, undecided: 4, activity_conflict: 2 }, items: [{ source_id: 'line:1', class: 'overwrite', row, title: 'business', saved: decision(1), error: null }],
+      activities: [{ activity_kind_id: '5', class: 'link', saved: null }, { activity_kind_id: '6', class: 'overwrite', saved: null, removed_cohorts: ['member'] }] }
     mocks.plan.mockResolvedValue(step(answer))
     mocks.write.mockResolvedValue(step({ ...answer, head: 10 }))
     const wrapper = panel()
-    await wrapper.find(at('period-records-save')).trigger('click')
+    await (wrapper.vm as unknown as { open: (mode: string, scope: object) => Promise<void> }).open('save', { group: 'g' })
     await flushPromises()
-    expect([wrapper.findAll(at('period-records-item')).length, wrapper.findAll(at('period-records-activity')).length]).toEqual([1, 1])
+    expect(wrapper.findAll(at('period-records-item'))).toHaveLength(1)
     if (replace) await wrapper.find(at('period-records-replace')).setValue(true)
     await wrapper.find(at('period-records-run')).trigger('click')
     await flushPromises()
-    expect(wrapper.findAll(at('period-records-item-overwriteOne'))).toHaveLength(left.length)
-    expect(wrapper.findAll(at('period-records-item'))).toHaveLength(left.length)
-    expect(wrapper.find(at('period-records-count-new')).text()).toContain('Uloženo: 1')
-    expect(wrapper.find(at('period-records-count-overwrite')).text()).toContain(replace ? 'Přepsáno: 1' : 'Liší se od uloženého: 1')
-    expect(wrapper.find(at('period-records-activity')).text()).toContain('doložení je spojené s uloženým')
+    expect(wrapper.find(at('period-records-result')).findAll('[data-test^="period-records-count-"]').map(item => item.attributes('data-test')!.replace('period-records-count-', ''))).toEqual(done)
+    expect(wrapper.find(at('period-records-count-new')).text()).toBe('Uloženo: 1 řádek')
+    expect(wrapper.findAll(at('period-records-activity'))).toHaveLength(activities)
+    expect(wrapper.find(at('period-records-result')).text()).not.toContain('member')
+    expect(wrapper.findAll(at('period-records-item'))).toHaveLength(0)
+    await wrapper.find(at('period-records-rest')).trigger('click')
+    await flushPromises()
+    expect(mocks.plan).toHaveBeenCalledTimes(2)
+    expect(mocks.plan.mock.calls[1]!.slice(3)).toEqual(['save', { group: 'g', revision: 4, replace: false }])
+    expect(wrapper.findAll(at('period-records-item'))).toHaveLength(1)
   })
 
-  it('applying tells what it removed and keeps those rows and activities listed', async () => {
-    const saved = decision(1)
+  it('after applying nothing claims the state of the draft, the rest is planned from its current revision', async () => {
     const names = ['update', 'replace', 'removed', 'confirm_removed', 'refused_removed', 'confirm', 'kept']
     const answer = { counts: Object.fromEntries(names.map(name => [name, 1])), changes: 5,
-      items: names.map((name, index) => ({ source_id: 'line:' + index, class: name, row, title: 'business', saved, error: null })),
-      activities: [{ activity_kind_id: '5', class: 'update', saved: null }, { activity_kind_id: '6', class: 'removed', saved: null }] }
-    mocks.plan.mockResolvedValue(step(answer))
+      items: names.map((name, index) => ({ source_id: 'line:' + index, class: name, row, title: 'business', saved: decision(1), error: null })),
+      activities: [{ activity_kind_id: '5', class: 'update', saved: null }, { activity_kind_id: '6', class: 'removed', saved: null }, { activity_kind_id: '7', class: 'kept', saved: null }] }
+    mocks.plan.mockResolvedValueOnce(step(answer)).mockResolvedValueOnce(step({ counts: { cancelled: 1 }, changes: 0, invalidated: [{ activity_kind_id: '5', decisions: 3, pending: false }],
+      items: [{ source_id: 'line:2', class: 'cancelled', row, title: null, saved: { ...decision(1), state: 'cancelled' }, error: null }] }))
     mocks.write.mockResolvedValue(step({ ...answer, revision: 5, head: 10 }))
     const wrapper = panel()
     await wrapper.find(at('period-records-apply')).trigger('click')
     await flushPromises()
-    expect(wrapper.find(at('period-records-items')).text()).toContain('z konceptu se odebere')
-    expect(wrapper.findAll(at('period-records-draft-decision'))).toHaveLength(7)
     await wrapper.find(at('period-records-run')).trigger('click')
     await flushPromises()
-    expect(wrapper.findAll(at('period-records-item'))).toHaveLength(5)
-    expect(wrapper.find(at('period-records-items')).text()).toContain('z konceptu je odebrané')
-    expect(wrapper.find(at('period-records-items')).text()).not.toContain('se odebere')
-    // Odebrané už v konceptu není; k potvrzení a vlastní ano.
-    expect(wrapper.findAll(at('period-records-item')).map(item => item.find(at('period-records-draft-decision')).exists())).toEqual([false, false, false, true, true])
-    expect(wrapper.findAll(at('period-records-activity')).map(item => item.text().split(': ')[1])).toEqual(['doložení je aktualizované.', 'doložení bylo u období zrušené, z konceptu je odebrané.'])
+    const result = wrapper.find(at('period-records-result'))
+    expect(result.findAll('[data-test^="period-records-count-"]').map(item => item.attributes('data-test')!.replace('period-records-count-', ''))).toEqual(names.slice(0, 5))
+    expect(result.text()).not.toContain('V konceptu')
+    expect(result.findAll(at('period-records-activity')).map(item => item.text().split(': ')[1])).toEqual(['doložení je aktualizované.', 'doložení bylo u období zrušené, z konceptu je odebrané.'])
+    // Koncept se mezitím změnil (třeba reset): náhled zbytku vychází z jeho nové revize.
+    await wrapper.setProps({ draft: { ...draft, revision_no: 9 } as never })
+    await wrapper.find(at('period-records-rest')).trigger('click')
+    await flushPromises()
+    expect(mocks.plan.mock.calls[1]![4]).toMatchObject({ revision: 9 })
+    expect(wrapper.find(at('period-records-invalidated')).text()).toContain('3')
+    expect(wrapper.find(at('period-records-item-assess')).exists()).toBe(true)
   })
 
   it('points to the replacing option, and tells decisions that are invalid already from those the run invalidates', async () => {
@@ -119,14 +126,14 @@ describe('J6PeriodRecordsPanel', () => {
     expect(wrapper.find(at('period-records-invalidated')).text()).toContain('už teď kvůli doložení činnosti neplatí 1 uložené rozhodnutí')
   })
 
-  it('new rows waiting for the activity evidence point to the option, the overwritten evidence no longer misses cohorts', async () => {
+  it('new rows waiting for the activity evidence point to the option, after overwriting the evidence it is said', async () => {
     const answer = { counts: { new_with_activity: 2 }, activities: [{ activity_kind_id: '5', class: 'overwrite', saved: null, removed_cohorts: ['member'] }] }
     mocks.plan.mockResolvedValue(step(answer))
     mocks.write.mockResolvedValue(step({ ...answer, head: 10 }))
     const wrapper = panel()
     await wrapper.find(at('period-records-save')).trigger('click')
     await flushPromises()
-    expect(wrapper.find(at('period-records-nothing')).text()).toContain('čekají na přepsání doložení činnosti')
+    expect(wrapper.find(at('period-records-nothing')).text()).toContain('čekají na přepsání doložení.')
     expect(wrapper.find(at('period-records-activity')).text()).toContain('chybí cenové kohorty: member')
     await wrapper.find(at('period-records-replace')).setValue(true)
     await wrapper.find(at('period-records-run')).trigger('click')
@@ -138,7 +145,7 @@ describe('J6PeriodRecordsPanel', () => {
   it.each([['cs', cs], ['en', en]])('every written class has its own text of the result (%s)', (_, messages) => {
     const texts = messages.nonprofitTaxPeriodRecords as unknown as Record<string, Record<string, Record<string, string>>> & { result: Record<string, Record<string, Record<string, string>>> }
     const written = { save: { classes: ['new', 'new_with_activity', 'overwrite', 'link'], activities: ['new', 'overwrite', 'link'] },
-      apply: { classes: ['write', 'update', 'replace', 'link', 'removed', 'confirm_removed', 'refused_removed'], activities: ['write', 'update', 'link', 'removed'], reasons: ['removed', 'confirm_removed', 'refused_removed'] } }
+      apply: { classes: ['write', 'update', 'replace', 'link', 'removed', 'confirm_removed', 'refused_removed'], activities: ['write', 'update', 'link', 'removed'] } }
     for (const [mode, kinds] of Object.entries(written)) for (const [kind, names] of Object.entries(kinds)) for (const name of names) {
       const text = texts.result[mode]?.[kind]?.[name]
       expect(text, `${mode}.${kind}.${name}`).toBeTruthy()
@@ -211,7 +218,7 @@ describe('J6PeriodRecordsPanel', () => {
     await flushPromises()
     expect(wrapper.emitted('changed')).toEqual([[envelope]])
     expect(wrapper.emitted('started')).toHaveLength(2)
-    expect(wrapper.find(at('period-records-empty')).text()).toBe('Nepotvrdilo se zapsání žádného řádku.')
+    expect(wrapper.find(at('period-records-empty')).text()).toBe('Nepotvrdilo se zapsání žádného záznamu.')
   })
 
   it('a write that fails after leaving reports what was written and why it stopped', async () => {
@@ -228,7 +235,7 @@ describe('J6PeriodRecordsPanel', () => {
     fail(new Error('Syntetická chyba'))
     await flushPromises()
     expect(left).toHaveBeenCalledTimes(1)
-    expect(left.mock.calls[0]![0]).toContain('Provedených změn: 2')
+    expect(left.mock.calls[0]![0]).toContain('Potvrzených změn: 2')
     expect(left.mock.calls[0]![0]).toContain('Syntetická chyba')
   })
 
