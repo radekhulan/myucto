@@ -490,12 +490,14 @@ const acceptanceHelps = computed(() => Boolean(legal.value) && nonprofitDppoAcce
 const canSubmitAcceptance = computed(() => Boolean(legal.value && calculationReady(legal.value.capabilities) && !nativeReason.value))
 /** Období ani profil ještě nedorazily; do té doby stránka karty nemá. */
 const loading = computed(() => !legal.value && !periodsFailed.value && !profileFailed.value && (busy.value || !periodsLoaded.value))
+/** Formulář rozepsaný ve skrytém kroku nebere hlavní tlačítko kroku, který je na obrazovce. */
+const formShown = computed(() => !shownStep.value || shownStep.value === (activeForm.value === 'profile' ? 'profile' : 'acceptance'))
 const nextStep = computed(() => {
  const caps = legal.value?.capabilities, finalize = caps?.operations?.finalize
  return nonprofitDppoNextStep({
   loading: loading.value,
   uncertain: uncertain.value || reductionState.value.uncertain, loadFailed: periodsFailed.value || profileFailed.value, outdated: outdated.value, hasPeriods: periods.value.length > 0, periodSelected: Boolean(legal.value),
-  reviewOpen: Boolean(pending.value), form: activeForm.value === 'accept' && !canSubmitAcceptance.value ? null : activeForm.value, supported: supported.value, hasProfile: Boolean(legal.value?.latest), periodLocked: Boolean(legal.value && periodLocked(legal.value.period)),
+  reviewOpen: Boolean(pending.value), form: !formShown.value || (activeForm.value === 'accept' && !canSubmitAcceptance.value) ? null : activeForm.value, supported: supported.value, hasProfile: Boolean(legal.value?.latest), periodLocked: Boolean(legal.value && periodLocked(legal.value.period)),
   stepTodo: props.stepTodo,
   readinessChecked: caps?.readiness_checked === true || Boolean(caps && calculationReady(caps)), calculationReady: Boolean(caps && calculationReady(caps)),
   failedStep: caps?.readiness_steps?.find(step => step.status === 'failed') ?? null, native: nativeResult.value,

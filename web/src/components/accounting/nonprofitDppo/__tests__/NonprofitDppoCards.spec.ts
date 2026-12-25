@@ -1311,6 +1311,16 @@ describe('jeden krok na obrazovce', () => {
     await fix.trigger('click'); await flushPromises()
     expect(keys()).toEqual(['profile'])
   })
+  it('rozepsaný profil ve skrytém kroku nevezme hlavní tlačítko akceptaci', async () => {
+    await open({ currentStep: 'readiness', step: null }); await check(ready())
+    await w.setProps({ currentStep: 'acceptance' }); await step('profile')
+    await click('nonprofitDppo.editProfile')
+    expect(filled()).toEqual(['nonprofitDppo.reviewProfile'])
+    await step('acceptance')
+    expect(filled()).toEqual(['nonprofitDppo.acceptance.accept'])
+    await step('profile')
+    expect(filled()).toEqual(['nonprofitDppo.reviewProfile'])
+  })
   it('uložené snížení se potvrdí', async () => {
     await open({ currentStep: 'readiness', step: null }); await check(ready())
     await w.setProps({ currentStep: 'acceptance' }); await step('reduction')
