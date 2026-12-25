@@ -337,6 +337,23 @@ final class J6LegalProfileAdoptionTest extends TestCase
         self::assertSame([['code' => 'assessment_legal_profile_conflict', 'asserted' => 'narrow_vpp', 'expected' => 'broad_vpp']], $check['findings']);
     }
 
+    /** Přehled období říká o potvrzené revizi totéž co kontrola před uzávěrkou, bez ohledu na koncept uživatele. */
+    public function testPeriodSummaryReportsConflictOfConfirmedRevision(): void
+    {
+        $conflict = fn (): ?bool => $this->container->get(J6AssessmentReadService::class)->periodSummary($this->supplier, $this->period)['latest']['legal_profile_conflict'];
+        $this->legal('narrow_vpp', 'association', 0);
+        $this->confirm($this->drafts()->openCurrent($this->supplier, $this->period, null, null, $this->actor), 'summary-conflict');
+        self::assertFalse($conflict());
+        $this->legal('narrow_vpp', 'association', 1, 'Synthetic amended statutes');
+        self::assertFalse($conflict());
+        $this->legal('broad_vpp', 'public_benefit_company', 2);
+        self::assertTrue($conflict());
+        self::assertSame(['assessment_legal_profile_conflict'], array_column($this->closingCheck()['findings'], 'code'));
+        // Profil, který po zapnutí modulu SVJ nejde doložit, přehled neshodí.
+        $this->svjModule('2026-01-01');
+        self::assertNull($conflict());
+    }
+
     /** Potvrzená ruční revize bez doložené identity nedokládá postavení pozdějšího profilu ani modulu SVJ. */
     public function testClosingGuardBlocksConfirmedManualRevisionWithoutIdentity(): void
     {

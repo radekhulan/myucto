@@ -269,19 +269,44 @@ describe('J6 workspace progress', () => {
     expect(last(w)).toMatchObject({ profile: 'confirmed', draft: { issue: 'profileConflict' } })
   })
 
+  const conflictOf = (value: boolean | null) => ({ source: { header: { period, ruleset: 'r' }, input_hash: draft.source_input_hash, row_count: 12, finding_count: 0 },
+    latest: { id: 4, revision_no: 2, status: 'confirmed', created_by: 1, created_at: '2026-12-02 10:00:00', snapshot_input_hash: draft.source_input_hash, legal_profile: null, legal_profile_conflict: value } })
+  const profileOf = (kind: string, state: string) => ({ state, current: { id: 2, revision_no: 2, kind, entity_type: null }, pinned: null, pinnable: false })
   it.each([
-    ['same profile', 1, 1, 99, true], ['newer profile confirmed by a colleague', 1, 2, 99, false],
-    ['own revision without a profile', null, null, 1, true], ['foreign revision without a profile', null, null, 99, false],
-  ] as const)('tells whether the conflict concerns the confirmed revision too: %s', async (_name, pin, revisionPin, author, conflict) => {
-    const profile = (id: number | null) => id === null ? null : { id, revision_no: id, record_hash: 'f'.repeat(64) }
+    ['own draft in conflict, revision of a colleague valid', 'conflict', false, false], ['restored draft, revision still in conflict', 'pinned_current', true, true],
+    ['the server cannot tell', 'conflict', null, null], ['matching profile', 'pinned_current', false, false],
+  ] as const)('takes the conflict of the confirmed revision from the server only: %s', async (_name, own, server, conflict) => {
     api.sourceGroups.mockResolvedValue(summary)
-    api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: draft.source_input_hash, row_count: 12, finding_count: 0 },
-      latest: { id: 4, revision_no: 2, status: 'confirmed', created_by: author, created_at: '2026-12-02 10:00:00', snapshot_input_hash: draft.source_input_hash, legal_profile: profile(revisionPin) } })
-    api.currentDraft.mockResolvedValue({ draft: { ...draft, header: { ...draft.header, ...(pin === null ? {} : { legal_profile: profile(pin) }) } }, capabilities,
-      legal_profile: { state: 'conflict', current: { id: 2, revision_no: 2, kind: 'broad_vpp', entity_type: null }, pinned: null, pinnable: false }, decision_schema: {} })
+    api.periodSummary.mockResolvedValue(conflictOf(server))
+    api.currentDraft.mockResolvedValue({ draft, capabilities, legal_profile: profileOf('broad_vpp', own), decision_schema: {} })
     const w = render()
     await flushPromises()
-    expect(last(w)).toMatchObject({ draft: { issue: 'profileConflict', unchangedSinceRevision: true }, assessment: { status: 'confirmed', profileConflict: conflict } })
+    expect(last(w).assessment).toMatchObject({ status: 'confirmed', profileConflict: conflict, rejected: false })
+  })
+
+  it.each([true, false])('knows the conflict without a draft of its own (manages: %s)', async canManage => {
+    api.periodSummary.mockResolvedValue(conflictOf(true))
+    api.currentDraft.mockResolvedValue({ draft: null, capabilities: null, legal_profile: { ...profileOf('broad_vpp', 'none'), state: null }, decision_schema: null })
+    const w = render()
+    await w.setProps({ canManage, reloadKey: 1 })
+    await flushPromises()
+    expect(last(w).assessment).toMatchObject({ profileConflict: true, rejected: false })
+  })
+
+  it('drops an earlier check and doubts the revision when a refused preview finds another profile', async () => {
+    api.sourceGroups.mockResolvedValue(summary)
+    api.periodSummary.mockResolvedValue(conflictOf(false))
+    api.currentDraft.mockResolvedValue({ draft, capabilities, legal_profile: profileOf('narrow_vpp', 'manual'), decision_schema: {} })
+    const w = render()
+    await flushPromises()
+    const before = last(w)
+    expect(before.assessment).toMatchObject({ rejected: false })
+    api.currentDraft.mockResolvedValue({ draft, capabilities, legal_profile: profileOf('broad_vpp', 'conflict'), decision_schema: {} })
+    api.preview.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_legal_profile_conflict', message: 'Synthetic conflict' } } } })
+    await (w.vm as unknown as { goToStep: (action: string) => Promise<void> }).goToStep('preview')
+    await flushPromises()
+    expect(last(w)).toMatchObject({ draft: { issue: 'profileConflict' }, assessment: { rejected: true } })
+    expect(last(w).signature).not.toBe(before.signature)
   })
 
   it('keeps the page working when the count fails', async () => {

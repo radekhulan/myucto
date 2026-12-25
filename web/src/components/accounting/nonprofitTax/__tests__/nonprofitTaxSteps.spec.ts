@@ -104,7 +104,18 @@ describe('nonprofitTaxSteps', () => {
     expect(statuses(s)).toMatchObject({ decisions: 'waiting', preview: 'waiting', acceptance: 'waiting' })
     // Čisté ověření serveru je novější než načtený koncept; v uzavřeném období platí revize.
     expect(statuses({ ...s, verification: verified() })).toMatchObject({ draft: 'done', assessment: 'done', acceptance: 'todo' })
-    expect(statuses({ ...s, locked: true })).toMatchObject({ draft: 'done', assessment: 'done', acceptance: 'todo' })
+    // V uzavřeném období se posouzení nepředělává, ale hotové se neukáže a další kroky neblokuje.
+    expect(statuses({ ...s, locked: true })).toMatchObject({ draft: 'done', assessment: 'unknown', acceptance: 'todo' })
+    // Server shodu nezjistil: neověřeno, nikdy hotovo.
+    for (const locked of [false, true]) {
+      expect(step({ ...s, locked, assessment: { ...confirmedRevision, profileConflict: null } }, 'assessment')).toMatchObject({ status: 'unknown', action: 'verify' })
+    }
+    // Nález u profilu shodu neposoudil, konflikt trvá.
+    expect(step({ ...s, verification: verified({ profile: ['unprovable'] }) }, 'draft').status).toBe('waiting')
+    // Bez vlastního konceptu se zakládá nový; čtenáři zbývá ověření. Obnovený koncept revizi neopraví.
+    expect(step({ ...s, draft: 'none' }, 'draft')).toMatchObject({ status: 'todo', action: 'openDraft' })
+    expect(step({ ...s, canManage: false, draft: null }, 'assessment')).toMatchObject({ status: 'todo', action: 'verify' })
+    expect(step({ ...s, draft: { issue: null, unchangedSinceRevision: false } }, 'assessment').status).not.toBe('done')
     // Nesoulad jen vlastního konceptu revizi kolegy nezpochybní.
     expect(statuses({ ...s, assessment: confirmedRevision })).toMatchObject({ draft: 'done', assessment: 'done', acceptance: 'todo' })
   })

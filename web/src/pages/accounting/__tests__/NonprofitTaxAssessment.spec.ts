@@ -90,7 +90,7 @@ const pagedRevision = {
   reason: 'Prior review', ruleset: 'j6-2027', storage_version: 'paged_v2', created_by: 3,
   created_at: '2027-01-01T00:00:00Z', summary: { accounting_result_cents: 100, excluded_revenue_cents: 0,
     cost_addbacks_cents: 0, assessed_result_cents: 100, source_row_count: 1 },
-  source_input_hash: 'a'.repeat(64), snapshot_input_hash: 'b'.repeat(64), receipt_hash: 'c'.repeat(64),
+  source_input_hash: 'a'.repeat(64), snapshot_input_hash: 'b'.repeat(64), receipt_hash: 'c'.repeat(64), legal_profile_conflict: false,
 }
 
 const ActionBar = defineComponent({ props: ['actions'], template: '<div><button v-for="action in actions" :key="action.key" :data-action="action.key" :disabled="action.disabled" @click="action.run">{{ action.label }}</button></div>' })
@@ -567,6 +567,7 @@ describe('Nonprofit tax assessment progress box', () => {
   it.each([true, false])('keeps the doubt over a dropped preview until the revision changes (doubt %s)', async doubt => {
     const envelopeNow = { ...envelope, legal_profile: { state: 'pinned_current', current: { id: 1, revision_no: 1, kind: 'narrow_vpp', entity_type: null }, pinned: { id: 1, revision_no: 1 }, pinnable: false } }
     mocks.openDraft.mockResolvedValue(envelopeNow)
+    mocks.currentDraft.mockResolvedValue({ draft: null, capabilities: null, legal_profile: { ...envelopeNow.legal_profile, state: null, pinned: null } })
     mocks.periodSummary.mockResolvedValue({ source: { ...header, input_hash: pagedRevision.snapshot_input_hash }, latest: pagedRevision })
     mocks.history.mockResolvedValue({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed' }, rows: [pagedRevision], after: null })
     if (doubt) mocks.route.query = { verify: '1' }

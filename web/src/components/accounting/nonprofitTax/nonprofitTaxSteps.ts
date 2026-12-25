@@ -42,10 +42,10 @@ export interface NonprofitTaxAssessmentState {
   conversionRequired: boolean
   /** Otisk dnešních podkladů proti otisku revize; null = stránka ho nezná. */
   sameSources: boolean | null
-  /** Odkaz odjinud ví, že revize nemusí platit: do ověření není hotová, i když podklady období sedí. */
+  /** Odkaz odjinud nebo změna profilu od načtení říká, že revize nemusí platit: do ověření není hotová, i když podklady období sedí. */
   rejected?: boolean
-  /** Postavení revize prokazatelně nesouhlasí s dnešním právním profilem; nesoulad vlastního konceptu sám nestačí. */
-  profileConflict?: boolean
+  /** Podle serveru postavení revize nesouhlasí s dnešním právním profilem; nesoulad vlastního konceptu to neznamená. null = server neví, tedy neověřeno. */
+  profileConflict?: boolean | null
 }
 /** Výsledek kontroly „Ověřit aktuálnost“ (`checks/nonprofit_tax_assessment`), už rozdělený podle kroků. */
 export interface NonprofitTaxVerification {
@@ -112,9 +112,9 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   // Kroky 2–6 potvrzené revize platí i pro kolegu bez konceptu a čtenáře; vlastní změny a odmítnutá revize jdou podle konceptu.
   // Změna dřívějšího roku podklady tohoto období nemění: koncept ani rozhodnutí se kvůli ní nedělají znovu.
   const withdrawFirst = confirmed && !s.locked && check?.withdrawFirst === true
-  // Novější ověření serveru má přednost; v uzavřeném období platí revize.
-  const profileConflict = confirmed && !s.locked && !check && s.assessment?.profileConflict === true
-  const covered = confirmed && (withdrawFirst || !ownChanges && !refused && !profileConflict)
+  // Přednost má ověření, které shodu posoudilo (s nálezem u profilu ji server neposuzuje).
+  const profileConflict = confirmed && !(check && !check.profile.length) && s.assessment?.profileConflict === true
+  const covered = confirmed && (withdrawFirst || !ownChanges && !refused && (s.locked || !profileConflict))
   const part = note('partOfRevision', { revision: s.assessment?.revision ?? 0 })
   const raw = (key: NonprofitTaxStepKey, state: Raw['state'], extra: { note?: NonprofitTaxStepNote | null; action?: NonprofitTaxStepAction | null; allowed?: boolean; who?: NonprofitTaxStepRight } = {}): Raw =>
     ({ key, state, note: extra.note ?? null, action: extra.action ?? null, allowed: extra.allowed ?? s.canManage, who: extra.who ?? 'close' })
@@ -190,6 +190,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
       return clean ? raw('assessment', 'done', { ...verify, note: note(ownChanges ? 'assessment.verifiedOwnChanges' : 'assessment.verified', { time: check.at }) })
         : raw('assessment', 'unknown', { ...verify, note: note('assessment.checkFindings') })
     }
+    if (a.profileConflict === null) return raw('assessment', 'unknown', { ...verify, note: note('assessment.unverified') })
     if (a.sameSources === false && !s.locked) return raw('assessment', 'unknown', { ...verify, note: note('assessment.sourcesChanged') })
     return raw('assessment', 'done', { ...verify,
       note: note(ownChanges ? 'assessment.ownChanges' : a.sameSources ? 'assessment.sourcesSame' : 'assessment.unverified') })

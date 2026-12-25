@@ -465,6 +465,8 @@ export interface J6AssessmentSummary {
   snapshot_input_hash: string | null
   receipt_hash: string | null
   legal_profile?: J6LegalProfilePin | null
+  /** Jen v přehledu období: postavení revize nesouhlasí s dnešním profilem; null = server neví. */
+  legal_profile_conflict?: boolean | null
   conversion_required?: boolean
 }
 export interface J6HistoryHead { assessment_id: number | null; revision_no: number; status: J6AssessmentStatus | null }

@@ -713,6 +713,7 @@ async function loadOverview() {
     latest.value = summary.latest
     history.value = firstHistory
     legalProfile.value = mine?.legal_profile ?? null
+    overviewProfile.value = { kind: legalProfile.value?.current?.kind ?? null, conflict: legalState.value === 'conflict' }
     legalKnown.value = !!mine
     noDraftActions.value = mine?.actions ?? null
     if (mine?.draft && mine.capabilities) {
@@ -1145,16 +1146,11 @@ watch([groupsCountable, groupsShown, () => draft.value?.id, () => draft.value?.r
 /** Koncept se od potvrzení poslední revize nezměnil. Časy po sekundách: starší záznam nemusí mít zlomky. */
 const unchangedSinceRevision = computed(() => !!draft.value && latest.value?.status === 'confirmed'
   && draft.value.updated_at.slice(0, 19) <= latest.value.created_at.slice(0, 19))
-/**
- * Nesouhlasí s profilem i potvrzená revize? Stav konceptu to říká jen o něm: kolega už mohl potvrdit posouzení s novým
- * postavením. Platí tedy pro revizi připnutou ke stejnému profilu, bez připnutí jen pro revizi z tohoto konceptu.
- */
-const revisionProfileConflict = computed(() => {
-  const mine = draft.value, revision = latest.value
-  if (!mine || revision?.status !== 'confirmed' || stale.value || unverified.value || legalState.value !== 'conflict') return false
-  const pin = mine.header.legal_profile?.id ?? null, revisionPin = revision.legal_profile?.id ?? null
-  return pin === revisionPin && (pin !== null || (unchangedSinceRevision.value && revision.created_by === mine.created_by))
-})
+/** Profil, proti kterému server v přehledu období posoudil potvrzenou revizi. */
+const overviewProfile = ref<{ kind: string | null; conflict: boolean }>({ kind: null, conflict: false })
+/** Postavení profilu se od přehledu změnilo (zjistila to odmítnutá akce): odpověď o revizi ani dřívější ověření už neplatí. */
+const profileMoved = computed(() => legalKnown.value && ((legalProfile.value?.current?.kind ?? null) !== overviewProfile.value.kind
+  || (legalState.value === 'conflict' && !overviewProfile.value.conflict)))
 const LOCKED = 'nonprofit_tax_period_locked'
 const draftProgress = computed<NonprofitTaxDraftState | 'none' | null>(() => {
   // Čtenář koncept nedostane a neověřený nebo zastaralý koncept o krocích nic nedokládá.
@@ -1197,9 +1193,9 @@ const progress = computed<J6WorkspaceProgress | null>(() => {
     groups: groupsProgress.value,
     preview: !!preview.value,
     assessment: failed ? null : { revision: latest.value?.revision_no ?? 0, status: latest.value?.status ?? null, conversionRequired: !!latest.value?.conversion_required,
-      sameSources: latest.value ? latest.value.snapshot_input_hash === source.input_hash : null, profileConflict: revisionProfileConflict.value },
+      sameSources: latest.value ? latest.value.snapshot_input_hash === source.input_hash : null, profileConflict: latest.value?.legal_profile_conflict ?? null, rejected: profileMoved.value },
     // Pořadí načtení: po obnově přehledu dřívější ověření neplatí, i když se otisky nezměnily (třeba jiný právní profil).
-    signature: [overviewRuns.value, source.input_hash, latest.value?.id, latest.value?.status, draft.value?.id, draft.value?.revision_no].join(':'),
+    signature: [overviewRuns.value, source.input_hash, latest.value?.id, latest.value?.status, draft.value?.id, draft.value?.revision_no, profileMoved.value, legalProfile.value?.current?.kind].join(':'),
   }
 })
 watch(progress, value => emit('progress', value), { immediate: true })

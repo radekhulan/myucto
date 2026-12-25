@@ -51283,6 +51283,11 @@ components:
               record_hash:
                 type: string
           - type: 'null'
+        legal_profile_conflict:
+          description: Jen v přehledu období (summary). True = postavení potvrzené revize nesouhlasí s aktuálním právním profilem nebo modulem SVJ, uzávěrka ani DPPO ji nepoužijí. Null = nejde určit (odvolání, starší formát nebo profil, který nejde doložit).
+          type:
+          - boolean
+          - 'null'
         conversion_required:
           type: boolean
     NonprofitTaxPeriodSummary:

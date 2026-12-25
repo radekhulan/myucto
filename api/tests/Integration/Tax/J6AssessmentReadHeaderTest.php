@@ -66,6 +66,8 @@ final class J6AssessmentReadHeaderTest extends TestCase
         // OpenAPI NonprofitTaxPagedAssessment vyžaduje legal_profile i u staršího formátu (null).
         self::assertArrayHasKey('legal_profile', $summary['latest']);
         self::assertNull($summary['latest']['legal_profile']);
+        self::assertArrayHasKey('legal_profile_conflict', $summary['latest']);
+        self::assertNull($summary['latest']['legal_profile_conflict']);
         self::assertNull($summary['latest']['summary']);
         self::assertSame($period, $summary['source']['header']['period']['id']);
     }

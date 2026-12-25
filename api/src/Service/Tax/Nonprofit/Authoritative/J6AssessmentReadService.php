@@ -10,6 +10,7 @@ use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\SnapshotCursor;
+use MyInvoice\Service\Tax\Return\TaxReturnException;
 
 final readonly class J6AssessmentReadService
 {
@@ -22,6 +23,7 @@ final readonly class J6AssessmentReadService
         private J6CalculationPageHasher $calculationHasher,
         private J6SourceEvidencePageHasher $evidenceHasher,
         private J6AuthoritativeCalculator $calculator,
+        private J6LegalProfileMatch $legalMatch,
     ) {}
 
     public function currentSourceHeader(int $supplierId, int $periodId): array
@@ -35,7 +37,8 @@ final readonly class J6AssessmentReadService
         $latest = null;
         if ($head['assessment_id'] !== null) {
             if ($head['storage_version'] === 'paged_v2') {
-                $latest = $this->summaryById($supplierId, $head['assessment_id']);
+                $assessment = $this->ownedById($supplierId, $head['assessment_id']);
+                $latest = $this->view($assessment) + ['legal_profile_conflict' => $this->legalProfileConflict($assessment)];
             } else {
                 $latest = ['id' => $head['assessment_id'], 'supplier_id' => $supplierId,
                     'period_id' => $periodId, 'revision_no' => $head['revision_no'],
@@ -45,10 +48,25 @@ final readonly class J6AssessmentReadService
                     'created_at' => $head['created_at'], 'summary' => null,
                     'source_input_hash' => $head['source_input_hash'],
                     'snapshot_input_hash' => $head['source_input_hash'], 'receipt_hash' => null,
-                    'conversion_required' => true, 'legal_profile' => null];
+                    'conversion_required' => true, 'legal_profile' => null, 'legal_profile_conflict' => null];
             }
         }
         return ['source' => $this->currentSourceHeader($supplierId, $periodId), 'latest' => $latest];
+    }
+
+    /**
+     * Nesouhlasí postavení potvrzené revize s dnešním profilem nebo modulem SVJ? Stejné pravidlo jako kontrola před
+     * uzávěrkou; null = nejde říct (odvolání, revize bez hlavičky rozhodnutí, profil, který nejde doložit).
+     */
+    private function legalProfileConflict(array $assessment): ?bool
+    {
+        if ($assessment['status'] !== 'confirmed' || ($assessment['decision_header'] ?? null) === null) return null;
+        try {
+            $context = $this->legalMatch->context($assessment['supplier_id'], $assessment['period_id']);
+        } catch (TaxReturnException | NonprofitTaxAssessmentException) {
+            return null;
+        }
+        return J6LegalProfileMatch::confirmedConflict($assessment['decision_header'], $context) !== null;
     }
 
     public function currentSourcePage(int $supplierId, int $periodId, ?array $after = null, int $limit = 500): array

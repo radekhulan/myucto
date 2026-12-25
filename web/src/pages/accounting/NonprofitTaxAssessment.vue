@@ -138,7 +138,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     draft: state.draft,
     groups: state.groups,
     preview: state.preview,
-    assessment: state.assessment && { ...state.assessment, rejected: verifyRequested.value },
+    assessment: state.assessment && { ...state.assessment, rejected: verifyRequested.value || state.assessment.rejected },
     acceptance: acceptance.value ? { accepted: acceptance.value.accepted, stale: acceptance.value.stale, canChange: acceptance.value.can_change } : null,
     returnBlock: profile ? nonprofitDppoReturnBlock(profile.capabilities) : null,
     filing: null,
