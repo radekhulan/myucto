@@ -14,6 +14,7 @@ use MyInvoice\Service\Accounting\AccountingFrameworkService;
 use MyInvoice\Service\Accounting\AccountingRoleProfile;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationException;
 use MyInvoice\Service\Accounting\Closing\AccrualDeferralService;
+use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Accounting\Funding\CostCorrections;
 use MyInvoice\Service\Accounting\Funding\CostCoverage;
 use MyInvoice\Service\Accounting\PostingException;
@@ -62,12 +63,12 @@ final readonly class NonprofitDppoCorrectionCheck
 
     /** @var array<string,string> důvod => co s nálezem udělat */
     private const array MESSAGES = [
-        self::LOWERED => 'Oprava nákladu má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad, a základ daně kvůli uvedeným opravám vychází nižší. Nastavte u všech v daňovém posouzení uznatelnou část podle původního nákladu a posouzení znovu potvrďte. Odmítne-li posouzení opravenou část, protože je oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, přesuňte ji nejdřív do fondu jiného letošního nákladu téže činnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar (fond nákladů ponechte), jako uznatelnou zadejte jen část, kterou dotace nebo dar nepokryje, a zdroj uveďte v jeho doložení.',
+        self::LOWERED => 'Oprava nákladu má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad, a základ daně kvůli uvedeným opravám vychází nižší. Nastavte u všech v daňovém posouzení uznatelnou část podle původního nákladu a posouzení znovu potvrďte. Odmítne-li posouzení opravenou část, protože je oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, přesuňte ji nejdřív do fondu jiného letošního nákladu téže činnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar (fond nákladů ponechte), jako uznatelnou zadejte jen část, kterou nepokryje dotace nebo nezdaněný dar, a zdroj uveďte v jeho doložení. Použitou část zdroje pak další rok znovu nečerpejte.',
         self::FORCED => 'Oprava uznaného nákladu je na daňově neuznatelném účtu nebo dokladu. Základ daně kvůli tomu vychází nižší, nebo to nejde vyloučit. Opravte účet nebo daňovou uznatelnost dokladu, pak v daňovém posouzení načtěte aktuální podklady a znovu ho potvrďte.',
-        self::UNKNOWN => 'Zadání opravy nákladu neodpovídá původnímu nákladu a program neumí spočítat, jak by základ daně vyšel se správným zadáním. Nižší základ proto nejde vyloučit. V daňovém posouzení nastavte uznatelnou část opravy podle původního nákladu. Je-li oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, přesuňte ji do fondu jiného letošního nákladu téže činnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar (fond nákladů ponechte), jako uznatelnou zadejte jen část, kterou dotace nebo dar nepokryje, a zdroj uveďte v jeho doložení.',
-        self::DIFFERENT => 'Oprava nákladu má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad. Uvedené opravy dohromady základ daně nesnižují, může být ale zbytečně vyšší. Opravte v daňovém posouzení všechny najednou: po opravě jen některých může základ vyjít nižší a přiznání pak nepůjde finalizovat. Odmítne-li posouzení opravenou část, protože je oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, přesuňte ji nejdřív do fondu jiného letošního nákladu téže činnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar (fond nákladů ponechte), jako uznatelnou zadejte jen část, kterou dotace nebo dar nepokryje, a zdroj uveďte v jeho doložení.',
+        self::UNKNOWN => 'Zadání opravy nákladu neodpovídá původnímu nákladu a program neumí spočítat, jak by základ daně vyšel se správným zadáním. Nižší základ proto nejde vyloučit. V daňovém posouzení nastavte uznatelnou část opravy podle původního nákladu. Je-li oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, přesuňte ji do fondu jiného letošního nákladu téže činnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar (fond nákladů ponechte), jako uznatelnou zadejte jen část, kterou nepokryje dotace nebo nezdaněný dar, a zdroj uveďte v jeho doložení. Použitou část zdroje pak další rok znovu nečerpejte.',
+        self::DIFFERENT => 'Oprava nákladu má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad. Uvedené opravy dohromady základ daně nesnižují, může být ale zbytečně vyšší. Opravte v daňovém posouzení všechny najednou: po opravě jen některých může základ vyjít nižší a přiznání pak nepůjde finalizovat. Odmítne-li posouzení opravenou část, protože je oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, přesuňte ji nejdřív do fondu jiného letošního nákladu téže činnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar (fond nákladů ponechte), jako uznatelnou zadejte jen část, kterou nepokryje dotace nebo nezdaněný dar, a zdroj uveďte v jeho doložení. Použitou část zdroje pak další rok znovu nečerpejte.',
         self::FORCED_OFFSET => 'Oprava uznaného nákladu je na daňově neuznatelném účtu nebo dokladu. Uvedené opravy dohromady základ daně nesnižují, může být ale zbytečně vyšší. Opravte účet nebo daňovou uznatelnost dokladu, pak v daňovém posouzení načtěte aktuální podklady a opravte zároveň i ostatní uvedené opravy: po opravě jen některých může základ vyjít nižší a přiznání pak nepůjde finalizovat.',
-        self::POOLED => 'Oprava nákladu z dřívějšího roku je ve stejném fondu nákladů jako letošní náklad hrazený z dotace nebo daru a snížila částku, kterou na něj jde čerpat. Ověřte, kolik se z dotace nebo daru na tento náklad opravdu použilo. Bylo-li to víc, než kolik je zadáno, přesuňte opravu v daňovém posouzení do fondu jiného letošního nákladu téže činnosti a čerpání doplňte podle skutečnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar (fond nákladů ponechte), jako uznatelnou zadejte jen část, kterou dotace nebo dar nepokryje, a zdroj uveďte v jeho doložení. Je-li zadané čerpání správné, například protože se oprava započetla proti letošní platbě, základ daně se nemění: posouzení můžete ponechat, nebo jen přesuňte opravu a čerpání neměňte.',
+        self::POOLED => 'Oprava nákladu z dřívějšího roku je ve stejném fondu nákladů jako letošní náklad hrazený z dotace nebo daru a snížila částku, kterou na něj jde čerpat. Ověřte, kolik se z dotace nebo daru na tento náklad opravdu použilo. Bylo-li to víc, než kolik je zadáno, přesuňte opravu v daňovém posouzení do fondu jiného letošního nákladu téže činnosti a čerpání doplňte podle skutečnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar (fond nákladů ponechte), jako uznatelnou zadejte jen část, kterou nepokryje dotace nebo nezdaněný dar, a zdroj uveďte v jeho doložení. Použitou část zdroje pak další rok znovu nečerpejte. Je-li zadané čerpání správné, například protože se oprava započetla proti letošní platbě, základ daně se nemění: posouzení můžete ponechat, nebo jen přesuňte opravu a čerpání neměňte.',
         self::PARTIAL => 'Původní náklad byl daňově uznaný jen zčásti nebo jde o odpis a uznatelná část opravy neodpovídá jeho poměru. Ověřte ji v daňovém posouzení podle toho, které části nákladu se oprava týká.',
         self::UNLINKED => 'Účetnictví neprokazuje, ke kterému nákladu oprava patří nebo jak byl daňově uznaný. Ověřte v daňovém posouzení, že uznatelná část opravy odpovídá původnímu nákladu.',
     ];
@@ -163,6 +164,7 @@ final readonly class NonprofitDppoCorrectionCheck
                 else $reasons[$id] = self::PARTIAL;
             }
         }
+        $reasons = $this->withoutDeferrals($supplierId, $rows, $reasons);
         $addbacks = [];
         foreach ($nonprofit['adjustments'] ?? [] as $adjustment) {
             if ($adjustment['kind'] === 'expense_addback') $addbacks[$adjustment['source_id']] = ($addbacks[$adjustment['source_id']] ?? 0) + $adjustment['amount_cents'];
@@ -216,7 +218,7 @@ final readonly class NonprofitDppoCorrectionCheck
         $skipped = ['56', '57', $roles->account('reserve.legal.expense'), $roles->account('provision.legal.expense')];
         $costs = [];
         foreach ($rows as $id => $row) {
-            if ($row['kind'] !== 'expense' || ($row['line_id'] ?? null) === null || in_array($row['origin']['type'] ?? null, AccrualDeferralService::CLOSING_SOURCE_TYPES, true)) continue;
+            if ($row['kind'] !== 'expense' || ($row['line_id'] ?? null) === null || self::closing($row['origin'] ?? [])) continue;
             // Náklad správy SVJ mimo předmět daně je neuznatelný ze zákona, zadání na něm nic nemění.
             if (($row['svj_owner_facts'] ?? null) !== null) continue;
             foreach ($skipped as $prefix) if (str_starts_with((string) $row['account_code'], $prefix)) continue 2;
@@ -234,6 +236,39 @@ final readonly class NonprofitDppoCorrectionCheck
         }
 
         return $out;
+    }
+
+    /**
+     * Zápis uzávěrky. Rozpuštění odloženého nákladu je letošní náklad, u odloženého dobropisu tedy oprava, a posuzuje se dál.
+     *
+     * @param array<string,mixed> $origin
+     */
+    private static function closing(array $origin): bool
+    {
+        return in_array($origin['type'] ?? null, AccrualDeferralService::CLOSING_SOURCE_TYPES, true)
+            && !($origin['type'] === 'prepaid_expense_accrual' && (int) ($origin['id'] ?? 0) >= ClosingSourceId::PREPAID_EXPENSE_RELEASE_BASE);
+    }
+
+    /**
+     * Bez ručních odkladů nákladu na příští období (MD 381 nebo 382), které účtuje i asistent uzávěrky: opravou nákladu nejsou.
+     *
+     * @param array<string,array<string,mixed>> $rows
+     * @param array<string,string> $reasons
+     * @return array<string,string>
+     */
+    private function withoutDeferrals(int $supplierId, array $rows, array $reasons): array
+    {
+        $manual = [];
+        foreach ($reasons as $id => $reason) if ($reason === self::UNLINKED && ($rows[$id]['origin']['type'] ?? null) === 'manual') $manual[(int) $rows[$id]['line_id']] = $id;
+        foreach (array_chunk(array_keys($manual), 500) as $lines) {
+            $stmt = $this->db->pdo()->prepare("SELECT l.id FROM journal_entry_lines l WHERE l.supplier_id=? AND l.id IN (" . implode(',', array_fill(0, count($lines), '?')) . ")
+                AND EXISTS (SELECT 1 FROM journal_entry_lines d JOIN chart_of_accounts a ON a.id=d.account_id WHERE d.supplier_id=l.supplier_id AND d.entry_id=l.entry_id
+                    AND (a.account_code LIKE '381%' OR a.account_code LIKE '382%') AND (d.side='debit')<>(d.is_red_storno=1))");
+            $stmt->execute([$supplierId, ...$lines]);
+            foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $line) unset($reasons[$manual[(int) $line]]);
+        }
+
+        return $reasons;
     }
 
     /**

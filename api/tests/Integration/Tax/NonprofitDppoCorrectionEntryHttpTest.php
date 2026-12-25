@@ -13,6 +13,7 @@ use MyInvoice\Repository\NonprofitTaxAssessmentRepository;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationPreviewService;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationService;
+use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Accounting\Funding\CostCorrections;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculatorFactory;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CorrectedCalculation;
@@ -478,7 +479,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $this->assertFinalizationStopped();
     }
 
-    /** Počet dotazů kontroly nezávisí na počtu oprav. */
+    /** Počet dotazů kontroly nezávisí na počtu oprav a chybně zadané se přepočtou všechny najednou. */
     public function testQueryCountDoesNotGrowWithCorrections(): void
     {
         $invoices = $this->priorInvoices(array_fill(0, 8, 10000));
@@ -495,6 +496,19 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
             $counts[] = $asked() - $before;
         }
         self::assertGreaterThan(1, $counts[0]);
+        self::assertSame($counts[0], $counts[1]);
+        $credits = array_map(intval(...), $this->pdo->query("SELECT l.id FROM journal_entry_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN chart_of_accounts a ON a.id=l.account_id
+            WHERE l.supplier_id=" . $this->supplier . ' AND e.period_id=' . $this->period . " AND a.account_code='518' AND l.is_red_storno=1")->fetchAll(\PDO::FETCH_COLUMN));
+        self::assertCount(8, $credits);
+        $counts = [];
+        foreach ([1, 8] as $wrong) {
+            $this->confirm([], [], array_fill_keys(array_slice($credits, 0, $wrong), 0));
+            $nonprofit = $this->nonprofit();
+            $check->findings($this->supplier, $nonprofit);
+            $before = $asked();
+            self::assertCount($wrong, $check->findings($this->supplier, $nonprofit));
+            $counts[] = $asked() - $before;
+        }
         self::assertSame($counts[0], $counts[1]);
     }
 
@@ -1067,6 +1081,24 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $value = array_column($check['checks'], null, 'key')['cost_corrections_review']['value'];
         self::assertSame([['reason' => NonprofitDppoCorrectionCheck::UNLINKED, 'line_id' => $credit, 'document' => $document, 'date' => '2025-08-01', 'account_code' => '518', 'amount' => -30,
             'issue' => $value['issues'][0]]], $value['items']);
+    }
+
+    /** Odklad nákladu na příští období (MD 381) opravou není. Zrušení dohadu a rozpuštění odloženého dobropisu ano. */
+    public function testDeferredCostIsNotCorrection(): void
+    {
+        $this->post('602', '1000.00');
+        $posted = [];
+        foreach (['381', '389'] as $account) {
+            $this->account($account, 'asset');
+            $posted[$account] = $this->post('518', '-50.00');
+            $this->pdo->prepare("UPDATE journal_entry_lines d JOIN journal_entry_lines l ON l.entry_id=d.entry_id AND l.id=?
+                SET d.account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code=?) WHERE d.id<>l.id")->execute([$posted[$account], $this->supplier, $account]);
+        }
+        $release = $this->post('518', '-20.00');
+        $this->pdo->prepare("UPDATE journal_entries SET source_type='prepaid_expense_accrual', source_id=? WHERE id=(SELECT entry_id FROM journal_entry_lines WHERE id=?)")
+            ->execute([ClosingSourceId::PREPAID_EXPENSE_RELEASE_BASE + $this->period, $release]);
+        $this->confirm([], []);
+        self::assertSame(array_fill_keys([$posted['389'], $release], NonprofitDppoCorrectionCheck::UNLINKED), $this->reasons());
     }
 
     /** V uzavřeném období hláška pošle nejdřív období otevřít, po otevření a opravě zadání přiznání projde. */
