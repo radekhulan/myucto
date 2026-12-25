@@ -164,7 +164,7 @@ final readonly class NonprofitDppoCorrectionCheck
                 else $reasons[$id] = self::PARTIAL;
             }
         }
-        $reasons = $this->withoutDeferrals($supplierId, $rows, $reasons);
+        $reasons = $this->withoutDeferrals($supplierId, $rows, $originals, $reasons);
         $addbacks = [];
         foreach ($nonprofit['adjustments'] ?? [] as $adjustment) {
             if ($adjustment['kind'] === 'expense_addback') $addbacks[$adjustment['source_id']] = ($addbacks[$adjustment['source_id']] ?? 0) + $adjustment['amount_cents'];
@@ -252,29 +252,34 @@ final readonly class NonprofitDppoCorrectionCheck
     /**
      * Bez ručních odkladů nákladu na příští období (MD 381 nebo 382), které účtuje i asistent uzávěrky, a jejich storen:
      * opravou nákladu nejsou. Protiúčet se hledá u původního řádku, protože společná alokace ho v zápisu nemá, a jen ve stejné
-     * dvojici. Ve složeném zápisu musí pokrýt všechny snížené náklady, jinak nejde poznat, ke kterému patří.
+     * dvojici. Musí pokrýt všechny snížené náklady a jiný protiúčet (třeba 389) na jeho straně být nesmí, jinak nejde poznat,
+     * ke kterému náklad patří.
      *
      * Ruční rozpuštění odloženého dobropisu má tytéž účty i strany, a proto se nevypíše. Odklad na jiném účtu se jen vypíše
-     * k ověření.
+     * k ověření, stejně jako storno loňského nákladu.
      *
      * @param array<string,array<string,mixed>> $rows
+     * @param array<int,array<string,mixed>> $originals
      * @param array<string,string> $reasons
      * @return array<string,string>
      */
-    private function withoutDeferrals(int $supplierId, array $rows, array $reasons): array
+    private function withoutDeferrals(int $supplierId, array $rows, array $originals, array $reasons): array
     {
         $manual = [];
         foreach ($reasons as $id => $reason) {
+            if ($rows[$id]['amount_cents'] < 0 && isset($originals[(int) $rows[$id]['line_id']])) continue;
             if ($reason === self::UNLINKED && ($rows[$id]['origin']['type'] ?? null) === 'manual') $manual[(int) ($rows[$id]['origin']['line_id'] ?? $rows[$id]['line_id'])][] = $id;
         }
         foreach (array_chunk(array_keys($manual), 500) as $lines) {
-            $net = "IF((d.side='debit')=(d.is_red_storno=0),d.amount,-d.amount)";
-            $sign = "IF((l.side='debit')=(l.is_red_storno=0),-1,1)";
+            // Částka na straně odkladu, tedy proti sníženému nákladu; na jeho straně je záporná.
+            $amount = "IF((l.side='debit')=(l.is_red_storno=0),-1,1)*IF((d.side='debit')=(d.is_red_storno=0),d.amount,-d.amount)";
+            $deferral = "(a.account_code LIKE '381%' OR a.account_code LIKE '382%')";
             $stmt = $this->db->pdo()->prepare("SELECT l.id FROM journal_entry_lines l
-                JOIN journal_entry_lines d FORCE INDEX (idx_jel_supplier_entry) ON d.supplier_id=l.supplier_id AND d.entry_id=l.entry_id AND d.pair_no<=>l.pair_no
-                JOIN chart_of_accounts a ON a.id=d.account_id
+                STRAIGHT_JOIN journal_entry_lines d FORCE INDEX (idx_jel_supplier_entry_pair) ON d.supplier_id=l.supplier_id AND d.entry_id=l.entry_id AND d.pair_no<=>l.pair_no
+                STRAIGHT_JOIN chart_of_accounts a ON a.id=d.account_id
                 WHERE l.supplier_id=? AND l.id IN (" . implode(',', array_fill(0, count($lines), '?')) . ") GROUP BY l.id
-                HAVING SUM(IF(a.account_code LIKE '381%' OR a.account_code LIKE '382%',$sign*$net,0))>=SUM(IF(a.account_code LIKE '5%',GREATEST(-$sign*$net,0),0))");
+                HAVING SUM(IF($deferral,GREATEST($amount,0),0))>=SUM(IF(a.account_code LIKE '5%',GREATEST(-($amount),0),0))
+                    AND SUM(IF($deferral OR a.account_code LIKE '5%',0,GREATEST($amount,0)))=0");
             $stmt->execute([$supplierId, ...$lines]);
             foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $line) $reasons = array_diff_key($reasons, array_flip($manual[(int) $line]));
         }

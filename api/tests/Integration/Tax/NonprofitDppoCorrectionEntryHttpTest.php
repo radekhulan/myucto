@@ -15,6 +15,7 @@ use MyInvoice\Service\Accounting\Allocation\JointAllocationPreviewService;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationService;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Accounting\Funding\CostCorrections;
+use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CorrectedCalculation;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6Correction;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoCorrectionCheck;
@@ -1120,6 +1121,55 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $pair->execute([null, $deferred, 1, 4]);
         $this->confirm([], []);
         self::assertSame(array_fill_keys([$deferred, $estimate], NonprofitDppoCorrectionCheck::UNLINKED), $this->reasons());
+    }
+
+    /**
+     * Složený ruční zápis: strana => účet a částka. Vypíše se jen to, co nejde přiřadit k odkladu.
+     *
+     * @param list<array{string,string,string}> $lines
+     */
+    #[DataProvider('compoundEntries')]
+    public function testCompoundEntryWithDeferral(array $lines, bool $reported): void
+    {
+        $this->post('602', '5000.00');
+        foreach (['381', '389'] as $account) $this->account($account, 'asset');
+        $catalog = $this->property('catalog');
+        $dimensions = [$catalog['activity']['id'] => $catalog['activity']['values']['main'], $catalog['activity_kind']['id'] => $this->property('kind'),
+            $catalog['tax_regime']['id'] => $catalog['tax_regime']['values']['subject']];
+        $entry = (int) $this->property('container')->get(PostingService::class)->postDocument($this->supplier, 'manual', null, array_map(static fn (array $line): array => ['side' => $line[0],
+            'account_code' => $line[1], 'amount' => $line[2], 'dimensions' => $dimensions, 'dimension_origins' => array_fill_keys(array_keys($dimensions), ['origin' => 'explicit', 'ref' => null])], $lines),
+            ['entry_date' => '2025-08-01', 'posted_by' => $this->actor, 'description' => 'Synthetic entry']);
+        $credit = (int) $this->pdo->query("SELECT l.id FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id=l.account_id WHERE l.entry_id=$entry AND l.side='credit' AND a.account_code='518'")->fetchColumn();
+        self::assertGreaterThan(0, $credit);
+        $this->confirm([], []);
+        self::assertSame($reported ? [$credit => NonprofitDppoCorrectionCheck::UNLINKED] : [], $this->reasons());
+    }
+
+    /** @return array<string, array{list<array{string,string,string}>, bool}> */
+    public static function compoundEntries(): array
+    {
+        return [
+            'odklad i rozpuštění loňského' => [[['debit', '381', '100.00'], ['debit', '518', '80.00'], ['credit', '518', '100.00'], ['credit', '381', '80.00']], false],
+            'odklad i stejné rozpuštění' => [[['debit', '381', '100.00'], ['debit', '518', '100.00'], ['credit', '518', '100.00'], ['credit', '381', '100.00']], false],
+            'přebytek dohadu vedle zálohy na příští rok' => [[['debit', '389', '500.00'], ['debit', '381', '900.00'], ['credit', '221', '1300.00'], ['credit', '518', '100.00']], true],
+        ];
+    }
+
+    /** Storno loňského ručního rozpuštění má původní náklad: při neznámém zacházení se vypíše, i když má účty odkladu. */
+    public function testCancelledReleaseIsReported(): void
+    {
+        $period = $this->period;
+        $this->period = $this->previousPeriod();
+        $this->account('381', 'asset');
+        $release = $this->post('518', '50.00', '2025-06-01');
+        $this->contra($release, '381');
+        $this->period = $period;
+        $this->post('602', '1000.00');
+        $cancel = $this->post('518', '-50.00');
+        $this->contra($cancel, '381');
+        $this->reverse($release, $cancel);
+        $this->confirm([], []);
+        self::assertSame([$cancel => NonprofitDppoCorrectionCheck::UNLINKED], $this->reasons());
     }
 
     /** Ruční odklad rozdělený společnou alokací: protiúčet 381 je jen v původním zápisu. */
