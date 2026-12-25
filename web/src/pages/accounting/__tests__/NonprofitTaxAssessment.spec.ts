@@ -590,9 +590,35 @@ describe('Nonprofit tax assessment progress box', () => {
     await wrapper.get('[data-test="confirm-ack"]').setValue(true)
     const next = { ...pagedRevision, id: 10, revision_no: 2 }
     mocks.periodSummary.mockResolvedValue({ source: { ...header, input_hash: pagedRevision.snapshot_input_hash }, latest: next })
+    // Výpadek přehledu po potvrzení poslední známou revizi nesmaže.
+    mocks.periodSummary.mockRejectedValueOnce(new Error('offline'))
     await wrapper.get('[data-test="confirm"]').trigger('click')
     await flushPromises()
+    expect(mocks.replace).not.toHaveBeenCalled()
+    await wrapper.get('[data-action="refresh"]').trigger('click')
+    await flushPromises()
     expect(mocks.replace).toHaveBeenCalledTimes(doubt ? 1 : 0)
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['withdrawn revision', { latest: { ...pagedRevision, status: 'withdrawn' } }, null, 1],
+    ['check with a finding', { latest: pagedRevision }, () => mocks.checkFindings.mockResolvedValue({ value: { applicable: true, complete: false, findings: [{ code: 'assessment_stale' }], warnings: [] } }), 0],
+    ['failed check', { latest: pagedRevision }, () => mocks.checkFindings.mockRejectedValue(new Error('offline')), 0],
+  ] as const)('drops the doubt only once it is settled: %s', async (_name, summary, check, calls) => {
+    mocks.periodSummary.mockResolvedValue({ source: { ...header, input_hash: pagedRevision.snapshot_input_hash }, ...summary })
+    mocks.history.mockResolvedValue({ head: { assessment_id: 9, revision_no: 1, status: summary.latest.status }, rows: [summary.latest], after: null })
+    mocks.currentDraft.mockResolvedValue({ draft: null, capabilities: null, legal_profile: { state: 'manual', current: { id: 1 }, pinned: null, pinnable: false } })
+    mocks.route.query = { verify: '1' }
+    const wrapper = render()
+    await flushPromises()
+    if (check) {
+      check()
+      await step(wrapper, 'assessment').get('[data-action="verify"]').trigger('click')
+      await flushPromises()
+      expect(mocks.checkFindings).toHaveBeenCalled()
+    }
+    expect(mocks.replace).toHaveBeenCalledTimes(calls)
     wrapper.unmount()
   })
 

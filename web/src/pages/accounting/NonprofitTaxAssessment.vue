@@ -33,6 +33,8 @@ function verifyDone() {
   if (verifyRequested.value) void router.replace({ query: { ...route.query, verify: undefined } })
 }
 const previewBlocked = ref(false)
+/** Poslední načtená revize období; výpadek přehledu ji nesmaže. */
+let knownRevision: number | null = null
 
 let activationCount = 0
 
@@ -58,6 +60,7 @@ watch([periodId, supplierId], () => {
   legalFailed.value = false
   profileOutdated.value = false
   previewBlocked.value = false
+  knownRevision = null
   extrasTicket++
 }, { flush: 'sync' })
 function progressChanged(state: J6WorkspaceProgress | null) {
@@ -66,9 +69,12 @@ function progressChanged(state: J6WorkspaceProgress | null) {
   progressLoading.value = state === null
   if (state === null) return
   // Odvolání nebo nová revize: té staré se odkaz už netýká. Samotný náhled nestačí, dá se zahodit.
-  const before = progress.value?.assessment, after = state.assessment
   progress.value = state
-  if (after && (after.status === 'withdrawn' || (before && before.revision !== after.revision))) verifyDone()
+  if (state.assessment) {
+    const { status, revision } = state.assessment
+    if (status === 'withdrawn' || (knownRevision !== null && knownRevision !== revision)) verifyDone()
+    knownRevision = revision
+  }
   if (loaded) profileOutdated.value = false
   if (loaded) void loadExtras()
 }

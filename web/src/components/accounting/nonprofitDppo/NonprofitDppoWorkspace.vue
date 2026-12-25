@@ -644,7 +644,7 @@ const nextStep = computed(() => {
 })
 const actions = computed<ActionItem[]>(() => {
  const step = nextStep.value, id = String(legal.value?.period.id ?? '')
- const assessment = assessmentProblem.value ? assessmentFix(Number(id), assessmentProblem.value, props.canWriteAccounting).to : { name: 'accounting-nonprofit-tax', params: { id } }
+ const assessment = assessmentProblem.value ? assessmentFix(Number(id), assessmentProblem.value, false).to : { name: 'accounting-nonprofit-tax', params: { id } }
  const refreshAction: ActionItem = { key: 'refresh', label: t('nonprofitDppo.refresh'), icon: 'cycle', variant: step === 'refresh' ? 'primary' : 'neutral', tier: step === 'refresh' ? 'primary' : 'secondary', disabled: locked.value, run: () => { void refresh() } }
  const primary: Partial<Record<typeof step, ActionItem>> = {
   createPeriod: { key: 'create-period', label: t('nonprofitDppo.createPeriod'), icon: 'calendar', variant: 'primary', to: { name: 'accounting-periods' } },
@@ -657,7 +657,7 @@ const actions = computed<ActionItem[]>(() => {
 /** V panelu připravenosti je hlavní oprava u řádku i tehdy, když formulář profilu stojí ve vedlejším kroku. Panely pod sebou mají plné tlačítko jen v profilu. */
 const readinessNext = computed(() => nextStep.value !== 'profileForm' && nextStep.value !== 'editProfile' ? nextStep.value : shownStep.value ? 'editProfile' as const : 'none' as const)
 const assessmentActions = computed<ActionItem[]>(() => {
- const period = legal.value?.period.id ?? 0, fix = assessmentProblem.value ? assessmentFix(period, assessmentProblem.value, props.canWriteAccounting) : null
+ const period = legal.value?.period.id ?? 0, fix = assessmentProblem.value ? assessmentFix(period, assessmentProblem.value, props.canWriteAccounting && !!legal.value && !periodLocked(legal.value.period)) : null
  return [{ key: 'open-assessment', label: t(fix?.label ?? 'nonprofitDppo.readiness.links.sources'), icon: 'clipboardCheck', variant: 'primary', tier: ['assessment', 'findings'].includes(nextStep.value) && (shownStep.value === 'assessment' || !legal.value?.capabilities.readiness_checked) ? 'primary' : 'secondary', disabled: locked.value,
   to: fix?.to ?? { name: 'accounting-nonprofit-tax', params: { id: String(period) } } }]
 })

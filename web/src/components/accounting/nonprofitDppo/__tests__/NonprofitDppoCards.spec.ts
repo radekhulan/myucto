@@ -493,6 +493,20 @@ describe('stav pro stránku nad plochou', () => {
     await open(); await check(failure('sources', 'nonprofit_dppo_j6_receipt_invalid'))
     expect(JSON.parse(w.get('[data-test=readiness-link]').attributes('data-to')!).query).toEqual({ findings: '1', verify: '1' })
   })
+  it('hromadné doplnění otevře jen tlačítko, které ho slibuje, a jen v otevřeném období', async () => {
+    const bulk = () => w.findAll('a[data-to]').map(a => a.attributes('data-to')!).filter(to => to.includes('bulk')).length
+    const failed = () => failure('sources', 'nonprofit_dppo_sources_incomplete')
+    await open({ canManage: false }); await check(failed())
+    expect(bulk()).toBeGreaterThan(0)
+    const general = button('nonprofitDppo.assessment', bar())
+    if (general) expect(general.attributes('data-to')).not.toContain('bulk')
+    w.unmount()
+    api.periods.mockResolvedValue([period(2025, 'closed')])
+    api.profile.mockResolvedValue(overview(period(2025, 'closed')))
+    await open(); api.readiness.mockResolvedValueOnce({ period: period(2025, 'closed'), capabilities: failed() })
+    await click('nonprofitDppo.checkReadiness')
+    expect(bulk()).toBe(0)
+  })
   it('nesoulad posouzení s profilem chce ověření ze všech odkazů', async () => {
     await open({ canManage: false }); await check(failure('profile_match', 'nonprofit_dppo_profile_conflict'))
     for (const link of [w.get('[data-test=readiness-link]'), button('nonprofitDppo.assessment', bar())!]) expect(JSON.parse(link.attributes('data-to')!).query).toEqual({ verify: '1' })
@@ -875,6 +889,11 @@ describe('souběhy a ztracené odpovědi', () => {
     expect(api.periods).toHaveBeenCalledTimes(1)
     expect(status()).toMatchObject({ profile: { id: 3 }, outdated: true })
     expect(w.find('[data-test=outdated]').exists()).toBe(true)
+    await back()
+    expect(api.periods).toHaveBeenCalledTimes(1)
+    api.periods.mockResolvedValue([period(2026), period(2025), period(2024, 'closed')])
+    await click('nonprofitDppo.refresh', bar())
+    expect(w.find('[data-test=outdated]').exists()).toBe(false)
   })
   it('po potvrzení úspory zaměří nadpis její karty, i když se úspory teprve načítají', async () => {
     await reviewSaving(); await open(); await fillSaving(); await click('nonprofitDppo.previewUse')
