@@ -71,7 +71,7 @@ const recap = computed(() => props.review ? [
     <label :class="formLabel">{{ t('nonprofitDppo.entity') }}<select :value="form.entity" data-field="entity" :class="input" @change="change({ entity: ($event.target as HTMLSelectElement).value })"><option value="">{{ t('nonprofitDppo.choose') }}</option><option v-for="value in entities" :key="value" :value="value">{{ t(`nonprofitDppo.entities.${value}`) }}</option></select></label>
     <label :class="formLabel">{{ t('nonprofitDppo.kind') }}<select :value="form.kind" data-field="kind" :class="input" @change="change({ kind: ($event.target as HTMLSelectElement).value as LegalKind | '' })"><option value="">{{ t('nonprofitDppo.choose') }}</option><option v-if="form.kind && !kinds.includes(form.kind)" :value="form.kind" disabled>{{ t(`nonprofitDppo.kinds.${form.kind}`) }}</option><option v-for="value in kinds" :key="value" :value="value">{{ t(`nonprofitDppo.kinds.${value}`) }}</option></select></label>
     <p v-if="choiceReset" role="status" class="text-sm text-warning-700 md:col-span-2" data-test="profile-choice-reset">{{ t('nonprofitDppo.profileChoiceReset') }}</p>
-    <label class="flex items-start gap-2 md:col-span-2"><input v-model="form.nonbusiness" data-field="main-activity" type="checkbox" class="mt-1" />{{ t('nonprofitDppo.nonbusiness') }}</label>
+    <label class="flex items-start gap-2 text-sm md:col-span-2"><input v-model="form.nonbusiness" data-field="main-activity" type="checkbox" class="mt-1" />{{ t('nonprofitDppo.nonbusiness') }}</label>
     <div class="space-y-3">
      <label v-if="bases.length" :class="formLabel">{{ t('nonprofitDppo.legalBasis') }}<select :value="basisChoice" data-field="legal-basis-choice" :class="input" @change="chooseBasis(($event.target as HTMLSelectElement).value)"><option value="">{{ t('nonprofitDppo.choose') }}</option><option v-for="value in bases" :key="value" :value="value">{{ value }}</option><option :value="OTHER">{{ t('nonprofitDppo.legalBasisOther') }}</option></select></label>
      <label v-if="!bases.length || basisChoice === OTHER" :class="formLabel">{{ t(bases.length ? 'nonprofitDppo.legalBasisOwn' : 'nonprofitDppo.legalBasis') }}<textarea v-model="form.legalBasis" data-field="legal-basis" :class="textarea" /></label>
@@ -82,7 +82,7 @@ const recap = computed(() => props.review ? [
    </fieldset>
    <p v-if="incomplete" role="status" class="text-sm text-warning-700" data-test="profile-incomplete">{{ t('nonprofitDppo.profileIncomplete') }}</p>
   </template>
-  <ActionBar :actions="actions" />
+  <ActionBar align-start :actions="actions" />
   <NonprofitDppoReview v-if="review" v-model:acknowledged="acknowledged" :busy="busy" :locked="locked" :uncertain="uncertain" :primary="confirmPrimary" :can-confirm="canManage" @confirm="emit('confirm')">
    <dl class="space-y-2 text-sm" data-test="profile-recap">
     <div v-for="row in recap" :key="row.key" :data-recap="row.key" class="sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:gap-3"><dt class="text-neutral-500">{{ row.label }}</dt><dd class="break-words">{{ row.value }}</dd></div>

@@ -43,7 +43,7 @@ const retry = computed<ActionItem[]>(() => [{ key: 'retry-savings', label: t('no
 </script>
 <template>
  <StepPanel data-step="savings" :title="t('nonprofitTaxProgress.steps.savings')" :description="sources.length ? t('nonprofitDppo.savingsHelp') : undefined" :error="error" :notice="notice">
-  <template v-if="failed"><p role="alert" class="text-sm text-danger-700" data-test="savings-failed">{{ t('nonprofitDppo.savingsFailed') }}</p><ActionBar :actions="retry" /></template>
+  <template v-if="failed"><p role="alert" class="text-sm text-danger-700" data-test="savings-failed">{{ t('nonprofitDppo.savingsFailed') }}</p><ActionBar align-start :actions="retry" /></template>
   <template v-if="sources.length">
    <p v-if="source && usable && source.next_period && Number(source.remaining_cents) > 0" class="text-sm text-warning-700" data-test="saving-use-now">{{ t('nonprofitDppo.savingUseNow', { from: range(source.source.basis.period), to: range(source.next_period) }) }}</p>
    <fieldset :disabled="locked || stale" class="min-w-0 space-y-4">
@@ -76,7 +76,7 @@ const retry = computed<ActionItem[]>(() => [{ key: 'retry-savings', label: t('no
     </template>
    </fieldset>
    <p v-if="incompleteText" role="status" class="text-sm text-warning-700" data-test="saving-incomplete">{{ incompleteText }}</p>
-   <ActionBar :actions="actions" />
+   <ActionBar align-start :actions="actions" />
    <p v-if="source && !canManage" class="text-sm text-neutral-500">{{ t('nonprofitDppo.savingsNoRight') }}</p>
    <ul v-if="source?.cost_findings?.length" class="list-disc space-y-1 pl-5"><li v-for="finding in source.cost_findings" :key="`${finding.cost_line_id}:${finding.code}`">{{ finding.message }}</li></ul>
    <NonprofitDppoReview v-if="reviewOpen" v-model:acknowledged="acknowledged" :busy="busy" :locked="locked" :uncertain="uncertain" :primary="confirmPrimary" :can-confirm="canManage" @confirm="emit('confirm')">

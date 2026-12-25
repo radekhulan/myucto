@@ -45,6 +45,6 @@ const actions = computed<ActionItem[]>(() => [{ key: 'save-reduction', label: t(
   <fieldset :disabled="!editable || busy || uncertain" class="grid gap-3 sm:grid-cols-2"><label :class="formLabel">{{ t('nonprofitDppo.reductionAmount') }}<input v-model="reduction" data-field="reduction" inputmode="numeric" :class="input" /></label><label :class="formLabel">{{ t('nonprofitDppo.reductionEvidence') }}<textarea v-model="evidence" data-field="reduction-evidence" :class="textarea" /></label></fieldset>
   <p v-if="nextPeriodMissing && Number(reduction) > 0" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="reduction-next-period">{{ t('nonprofitDppo.reductionNextPeriod') }}</p>
   <p v-if="incomplete" role="status" class="text-sm text-warning-700" data-test="reduction-incomplete">{{ t('nonprofitDppo.reductionIncomplete') }}</p>
-  <ActionBar :actions="actions" />
+  <ActionBar align-start :actions="actions" />
  </section>
 </template>

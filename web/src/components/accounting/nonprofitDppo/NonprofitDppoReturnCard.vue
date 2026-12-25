@@ -35,7 +35,7 @@ const reason = computed(() => {
 <template>
  <StepPanel data-step="return" :title="t('nonprofitTaxProgress.steps.return')" :description="t('nonprofitDppo.returnHelp')" :notice="notice">
   <p v-if="native?.return.status === 'final'" class="text-sm text-success-600 dark:text-success-800" data-test="return-final">{{ t('nonprofitDppo.returnFinal') }}</p>
-  <ActionBar :actions="filingActions" />
+  <ActionBar align-start :actions="filingActions" />
   <section v-if="operations.length || formManifest" class="space-y-2" data-test="operations">
    <h3 class="font-semibold">{{ t('nonprofitDppo.operations.title') }}</h3>
    <p v-if="formManifest" class="text-sm text-neutral-500" data-test="form-manifest">{{ t('nonprofitDppo.operations.form', { code: formManifest.form_code, version: formManifest.form_version, date: formatDate(formManifest.form_date) }) }}</p>

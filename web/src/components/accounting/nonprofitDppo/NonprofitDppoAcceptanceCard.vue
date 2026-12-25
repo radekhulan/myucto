@@ -39,21 +39,21 @@ const reductionAction = computed<ActionItem[]>(() => [{ key: 'to-reduction', lab
 </script>
 <template>
  <StepPanel data-step="acceptance" :title="t('nonprofitTaxProgress.steps.acceptance')" :description="t('nonprofitDppo.acceptance.help')" :error="error" :notice="notice">
-  <div v-if="acceptanceFailed" class="space-y-2" data-test="acceptance-failed"><p role="alert" class="text-sm text-danger-700">{{ t('nonprofitDppo.acceptance.loadFailed') }}</p><ActionBar :actions="retry" /></div>
+  <div v-if="acceptanceFailed" class="space-y-2" data-test="acceptance-failed"><p role="alert" class="text-sm text-danger-700">{{ t('nonprofitDppo.acceptance.loadFailed') }}</p><ActionBar align-start :actions="retry" /></div>
   <section v-if="acceptance" class="space-y-3" data-test="acceptance">
    <p data-test="acceptance-state" class="flex flex-wrap items-center gap-2"><StatusBadge :tone="acceptance.accepted ? 'success' : 'warning'">{{ t(acceptance.accepted ? 'nonprofitDppo.acceptance.accepted' : acceptance.stale ? 'nonprofitDppo.acceptance.stale' : 'nonprofitDppo.acceptance.notAccepted') }}</StatusBadge> <span class="text-sm text-neutral-500">{{ t('nonprofitDppo.acceptance.binding', { ruleset: acceptance.binding.ruleset, version: acceptance.binding.form_version }) }}</span></p>
    <p v-if="acceptance.head" class="break-words text-sm">{{ t('nonprofitDppo.acceptance.last', { date: formatDate(acceptance.head.created_at) }) }} · {{ acceptance.head.verification_reference || acceptance.head.reason }}</p>
    <p v-if="acceptBlock && !(acceptBlock === 'notReady' && acceptance.can_change)" class="text-sm text-neutral-500" data-test="acceptance-block">{{ t(`nonprofitDppo.acceptance.${acceptBlock}`) }}</p>
    <p v-if="uselessReason" class="text-sm text-neutral-500" data-test="acceptance-useless">{{ uselessReason }}</p>
-   <div v-if="nextStep === 'accept' || nextStep === 'acceptForm'" class="flex flex-wrap items-center gap-3 text-sm text-neutral-500" data-test="reduction-before-acceptance"><span>{{ t('nonprofitDppo.reductionState.beforeAcceptance') }}</span><ActionBar :actions="reductionAction" /></div>
-   <ActionBar v-if="!open" :actions="acceptanceActions" />
+   <div v-if="nextStep === 'accept' || nextStep === 'acceptForm'" class="flex flex-wrap items-center gap-3 text-sm text-neutral-500" data-test="reduction-before-acceptance"><span>{{ t('nonprofitDppo.reductionState.beforeAcceptance') }}</span><ActionBar align-start :actions="reductionAction" /></div>
+   <ActionBar align-start v-if="!open" :actions="acceptanceActions" />
    <div v-else class="space-y-3" data-test="acceptance-form">
     <fieldset :disabled="locked" class="min-w-0 space-y-3">
      <label v-if="open === 'accept'" :class="formLabel">{{ t('nonprofitDppo.acceptance.reference') }}<textarea v-model="form.reference" data-field="acceptance-reference" maxlength="500" :class="textarea" /></label>
      <label :class="formLabel">{{ t('nonprofitDppo.reason') }}<textarea v-model="form.reason" data-field="acceptance-reason" maxlength="2000" :class="textarea" /></label>
      <label class="flex items-start gap-2 text-sm"><input v-model="form.confirmed" data-field="acceptance-confirmed" type="checkbox" class="mt-1" />{{ t(open === 'revoke' ? 'nonprofitDppo.acceptance.revokeConfirm' : 'nonprofitDppo.acceptance.confirm') }}</label>
     </fieldset>
-    <ActionBar :actions="formActions" />
+    <ActionBar align-start :actions="formActions" />
    </div>
   </section>
  </StepPanel>

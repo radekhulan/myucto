@@ -515,6 +515,8 @@ const actions = computed<ActionItem[]>(() => {
   { key: 'assessment', label: t('nonprofitDppo.assessment'), icon: 'clipboardCheck', variant: 'neutral', tier: 'secondary', show: Boolean(legal.value) && step !== 'assessment', disabled: locked.value, to: assessment }]
 })
 /** Potvrzení posouzení je hlavní akce, jen dokud ho neověřila připravenost; pak stojí u jejího řádku. */
+/** V panelu připravenosti je hlavní oprava u řádku i tehdy, když formulář profilu stojí ve vedlejším kroku. Panely pod sebou mají plné tlačítko jen v profilu. */
+const readinessNext = computed(() => nextStep.value !== 'profileForm' && nextStep.value !== 'editProfile' ? nextStep.value : shownStep.value ? 'editProfile' as const : 'none' as const)
 const assessmentActions = computed<ActionItem[]>(() => [{ key: 'open-assessment', label: t('nonprofitDppo.readiness.links.sources'), icon: 'clipboardCheck', variant: 'primary', tier: nextStep.value === 'assessment' && (shownStep.value === 'assessment' || !legal.value?.capabilities.readiness_checked) ? 'primary' : 'secondary', disabled: locked.value,
  to: { name: 'accounting-nonprofit-tax', params: { id: String(legal.value?.period.id ?? '') } } }])
 const assessmentState = computed(() => assessment.value ? assessment.value.status ?? 'missing' : 'unknown')
@@ -642,9 +644,9 @@ watch(status, value => emit('status', value), { immediate: true })
     <p data-test="assessment-state"><StatusBadge :tone="assessmentState === 'confirmed' ? 'success' : assessmentState === 'unknown' ? 'neutral' : 'warning'">{{ t(`nonprofitDppo.assessmentState.${assessmentState}`, { revision: assessment?.revision_no ?? 0 }) }}</StatusBadge></p>
     <p v-if="assessmentState !== 'confirmed' && periodLocked(legal.period)" class="text-sm text-warning-700">{{ t(String(legal.period.status) === 'approved' ? 'nonprofitDppo.readiness.approvedPeriod' : 'nonprofitDppo.readiness.closedPeriod') }}</p>
     <p v-else-if="assessmentState !== 'confirmed' && !canManage" class="text-sm text-neutral-500">{{ t('nonprofitDppo.readiness.assessmentNoRight') }}</p>
-    <ActionBar :actions="assessmentActions" />
+    <ActionBar align-start :actions="assessmentActions" />
    </StepPanel>
-   <NonprofitDppoReadinessCard v-show="visible('readiness')" :legal="legal" :supported="supported" :can-manage="canManage" :can-write-accounting="canWriteAccounting" :next-step="shownStep || nextStep !== 'editProfile' ? nextStep : 'none'" :locked="locked" :loading="checking" :error="cardError('readiness')" :notice="noticeFor('readiness')" :finding-count="findingCount" :recheck="recheckAfterSaving" @check="checkReadiness" @profile="focusCard('profile')" />
+   <NonprofitDppoReadinessCard v-show="visible('readiness')" :legal="legal" :supported="supported" :can-manage="canManage" :can-write-accounting="canWriteAccounting" :next-step="readinessNext" :locked="locked" :loading="checking" :error="cardError('readiness')" :notice="noticeFor('readiness')" :finding-count="findingCount" :recheck="recheckAfterSaving" @check="checkReadiness" @profile="focusCard('profile')" />
    <StepPanel v-show="visible('reduction')" data-step="reduction" :title="t('nonprofitTaxProgress.steps.reduction')" :description="t('nonprofitDppo.reductionHelp')" :error="cardError('reduction')" :notice="noticeFor('reduction')">
     <p v-if="reductionBlock" class="text-sm text-neutral-500" data-test="reduction-block">{{ reductionBlock }}</p>
     <p v-if="native?.return.status === 'final'" class="text-sm text-neutral-500" data-test="reduction-final">{{ t('nonprofitDppo.reductionState.final') }}</p>

@@ -54,7 +54,7 @@ const actions = computed<ActionItem[]>(() => [{ key: 'check-readiness', label: t
 </script>
 <template>
  <StepPanel data-step="readiness" :error="error" :notice="notice" :title="t('nonprofitTaxProgress.steps.readiness')" :description="t('nonprofitDppo.readiness.help')">
-  <ActionBar :actions="actions" />
+  <ActionBar align-start :actions="actions" />
   <p v-if="!supported" class="text-sm text-warning-700" data-test="period-unsupported">{{ caps.operations?.compute?.message }}</p>
   <p v-else-if="recheck && !checked" role="status" class="text-sm text-warning-700" data-test="readiness-recheck">{{ t('nonprofitDppo.readiness.recheckSavings') }}</p>
   <EmptyState v-else-if="caps.readiness_checked === false && caps.native_dppo" dense accent="neutral" icon="clipboardCheck" :title="t('nonprofitDppo.readinessPending')" data-test="readiness-pending" />

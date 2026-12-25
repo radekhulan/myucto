@@ -16,6 +16,6 @@ const actions = computed<ActionItem[]>(() => [{ key: 'confirm', label: t(props.u
  <section class="space-y-3 rounded-lg border border-primary-300 p-4" data-test="confirmation">
   <h3 ref="heading" tabindex="-1" class="font-semibold focus:outline-none">{{ t('nonprofitDppo.review') }}</h3>
   <slot />
-  <div class="flex flex-wrap items-center gap-3"><label class="flex items-start gap-2"><input v-model="acknowledged" data-field="acknowledged" type="checkbox" class="mt-1" :disabled="busy || locked || uncertain" />{{ t('nonprofitDppo.acknowledge') }}</label><ActionBar :actions="actions" /></div>
+  <div class="flex flex-wrap items-center gap-3"><label class="flex items-start gap-2"><input v-model="acknowledged" data-field="acknowledged" type="checkbox" class="mt-1" :disabled="busy || locked || uncertain" />{{ t('nonprofitDppo.acknowledge') }}</label><ActionBar align-start :actions="actions" /></div>
  </section>
 </template>

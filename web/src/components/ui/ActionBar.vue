@@ -78,6 +78,8 @@ const props = defineProps<{
   desktopInline?: number
   // Popisek místo samotných teček, když jde o samostatný seznam funkcí stránky.
   moreLabel?: string
+  // Tlačítka uvnitř panelu vlevo jako v kroku uzávěrky; v hlavičce stránky zůstávají vpravo.
+  alignStart?: boolean
 }>()
 
 const { t } = useI18n()
@@ -287,8 +289,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-1.5 md:shrink-0 md:items-end">
-  <div class="flex flex-wrap md:flex-nowrap md:shrink-0 gap-2 md:justify-end items-center">
+  <div class="flex flex-col gap-1.5 md:shrink-0" :class="alignStart ? '' : 'md:items-end'">
+  <div class="flex flex-wrap gap-2 items-center" :class="alignStart ? '' : 'md:flex-nowrap md:shrink-0 md:justify-end'">
     <!-- PRIMARY: vždy inline, plné -->
     <component :is="tagOf(a)" v-for="a in primary" :key="a.key" v-bind="attrsOf(a)"
       :class="[inlineBase, FILLED[a.variant ?? 'primary']]"
@@ -475,7 +477,7 @@ onBeforeUnmount(() => {
       i čtečka obrazovky.
     -->
     <p v-for="note in blockedNotes" :key="note" data-test="action-disabled-reason"
-      class="max-w-prose text-xs leading-snug text-warning-700 md:text-right">
+      class="max-w-prose text-xs leading-snug text-warning-700" :class="alignStart ? '' : 'md:text-right'">
       {{ note }}
     </p>
   </div>

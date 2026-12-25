@@ -1302,6 +1302,15 @@ describe('jeden krok na obrazovce', () => {
     expect(keys()).toEqual(['acceptance'])
     expect(notice('acceptance').text()).toBe('nonprofitDppo.done.readiness')
   })
+  it('u chybějícího profilu nabídne ověření jako hlavní opravu přechod na profil', async () => {
+    api.profile.mockResolvedValue(overview(period(2025), null))
+    await open({ currentStep: 'profile', step: 'readiness' })
+    await check(failure('legal_profile', 'nonprofit_dppo_legal_profile_required'))
+    const fix = card('readiness').get('[data-test=readiness-profile]')
+    expect(fix.classes()).toContain('bg-primary-600')
+    await fix.trigger('click'); await flushPromises()
+    expect(keys()).toEqual(['profile'])
+  })
   it('uložené snížení se potvrdí', async () => {
     await open({ currentStep: 'readiness', step: null }); await check(ready())
     await w.setProps({ currentStep: 'acceptance' }); await step('reduction')
