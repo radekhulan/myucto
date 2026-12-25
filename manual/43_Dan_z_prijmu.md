@@ -1229,38 +1229,42 @@ V nabídce Účetnictví otevřete **DPPO neziskové organizace**. Obrazovka př
 ukončené období, které ještě není uzavřené. Uzavřené období předvybere, jen když má potvrzený
 právní profil. Jinak otevře období, které právě běží, stejně jako když poslední ukončené období
 má jiný účetní rámec nebo leží mimo podporovaná pravidla. Odkaz z jiné stránky otevře své období
-a jiné období vyberete v poli **Účetní období**. Máte-li na stránce rozepsané údaje, změna období
+a jiné období vyberete přímo pod nadpisem, vedle stavu období. Máte-li na stránce rozepsané údaje, změna období
 i **Obnovit podklady** se nejdřív zeptá, zda je zahodit.
 
-Seznam **Postup** vlevo vedle karet, stejný jako v průvodci uzávěrkou, ukazuje celý postup od právního profilu přes daňové
-posouzení až po přiznání: co je hotové, co udělat teď a co stránka zatím neověřila. Dokud posouzení není
-potvrzené, zastupuje jeho dílčí kroky jediný krok **Daňové posouzení**. Klik na krok ukáže jeho kartu nebo daňové
-posouzení stejného období. Tlačítko pod krokem na řadě vede rovnou k jeho akci: **Otevřít akceptaci** otevře její formulář
-a **Otevřít přiznání a podání** přejde na přiznání za rok období. **Ověřit připravenost výpočtu** ověření rovnou spustí;
-když najde nedostatky, **Zobrazit nedostatky** vede na kartu s důvody. Krok **Přiznání DPPO** je **připraveno**, když
-přiznání jde dokončit a podat, a **hotovo**, až je dokončené; stránka to pozná po ověření připravenosti. Dokud je na řadě
-daňové posouzení, vede k němu i hlavní tlačítko nahoře, a když posouzení odmítlo právní profil, vede ke změně profilu. Kdo nemá
-právo uzavírat období, najde tam ověření připravenosti. Kroky posouzení jsou popsané
-v [§ 72.13](72_Uzaverka.md#7213-danove-posouzeni-cinnosti-v-ramci-504).
+Obrazovka se ovládá stejně jako průvodce uzávěrkou: vlevo je seznam kroků **Postup**, vpravo jen vybraný krok.
+Po otevření je vybraný krok, který je na řadě. Kliknutím otevřete kterýkoli jiný, i hotový nebo zatím nedostupný;
+nedostupný krok řekne proč. Přepnutím kroku se rozepsaný formulář neztratí, seznam u něj uvede **neuložené změny**.
+Po dokončení kroku obrazovka potvrdí, co se uložilo, a přejde na další. Dokud má uložení nejistý výsledek, zůstane
+u svého kroku a nabídne **Ověřit a zopakovat stejné potvrzení**.
+
+1. **Právní profil:** výběr právní formy, daňového postavení a právního základu, viz níže. Potvrzený profil ukáže souhrn
+   a upravíte ho přes **Změnit profil**. V uzavřeném období profil změnit nejde.
+2. **Daňové posouzení:** stav posouzení období a odkaz na něj. Jeho dílčí kroky jsou popsané
+   v [§ 72.13](72_Uzaverka.md#7213-danove-posouzeni-cinnosti-v-ramci-504).
+3. **Připravenost výpočtu:** kontrola podkladů, viz níže.
+4. **Snížení podle § 20:** nepovinné. Dokud výpočet není k dispozici, krok řekne proč. Uložené snížení obrazovka
+   zná až po ověření připravenosti, do té doby je krok **neověřeno**.
+5. **Použití daňové úspory:** ukáže se, jen když nějaká úspora existuje, viz níže.
+6. **Akceptace výpočtu:** potvrzení správce firmy, viz níže.
+7. **Přiznání DPPO:** dostupné operace a odkaz na přiznání. Krok je **připraveno**, když přiznání jde dokončit
+   a podat, a **hotovo**, až je dokončené; stránka to pozná po ověření připravenosti.
+
+Plné tlačítko je v panelu kroku nejvýš jedno a ukazuje, co udělat teď. Když k němu nemáte právo, krok řekne, kdo ho udělá.
+V hlavičce zůstávají **Obnovit podklady** a **Daňové posouzení**.
+
+V právním profilu nabídne pole **Daňové postavení** jen možnosti přípustné pro zvolenou právní formu; jedinou možnost
+vyplní samo. **Právní základ rozhodnutí** vyberete ze seznamu ustanovení pro danou formu, jiný text zapíšete přes
+**Jiné ustanovení**. Když změna právní formy zruší volbu, která k ní nepatří, obrazovka na to upozorní. Před potvrzením
+profilu i použití úspory se pod formulářem ukáže rekapitulace po položkách.
+
+Krok **Použití daňové úspory** nabídne formulář v období, ve kterém se úspora používá, u ostatních úspor nabídne přepnutí
+na toto období. Seznam kroků uvádí, kolik je použito a kolik zbývá, a krok vypíše náklady, na které jste úsporu použili.
+Úsporu použijte před dokončením přiznání, jinak se její nevyužitá část přičte k základu daně.
 
 Když se posouzení, profil, akceptace nebo přiznání mezitím změní v jiné záložce prohlížeče, obrazovka se po návratu načte znovu
-a připravenost je potřeba ověřit znovu. Máte-li na ní rozepsané údaje, zůstanou a Postup se skryje. Platný stav ukáže, až údaje
-uložíte, zrušíte, nebo zvolíte **Obnovit podklady**.
-
-Karty jdou v pořadí, ve kterém přiznání připravujete:
-
-1. **Právní profil poplatníka:** potvrzený profil je sbalený do souhrnu, upravíte ho přes **Změnit profil**. Rekapitulace
-   s potvrzením se ukáže přímo pod formulářem. V uzavřeném období profil změnit nejde.
-2. **Připravenost výpočtu:** kontrola podkladů, viz níže.
-3. **Snížení základu daně podle § 20:** nepovinné. Dokud výpočet není k dispozici, karta řekne proč.
-4. **Přiznání:** akceptace výpočtu, dostupné operace a odkaz na přiznání.
-
-Karta **Použití daňové úspory podle § 20** se mezi snížením a přiznáním ukáže, jen když nějaká úspora existuje. Formulář nabídne
-v období, ve kterém se úspora používá, u ostatních úspor nabídne přepnutí na toto období. Úsporu použijte před
-dokončením přiznání, jinak se její nevyužitá část přičte k základu daně.
-
-Plné tlačítko je na stránce nejvýš jedno a ukazuje další krok. Když k němu nemáte právo,
-karta řekne, kdo ho udělá. Odkaz **Daňové posouzení** otevře posouzení stejného období.
+a připravenost je potřeba ověřit znovu. Máte-li na ní rozepsané údaje, zůstanou a všechny kroky jsou **neověřeno**. Platný stav
+ukáže, až údaje uložíte, zrušíte, nebo zvolíte **Obnovit podklady**.
 
 Právní profil obsahuje výslovně zvolené postavení poplatníka, druh organizace a doložené
 rozhodné skutečnosti. Oprávněný uživatel jej může potvrdit; předchozí potvrzení zůstávají
@@ -1283,13 +1287,13 @@ podmínky; před odesláním musí odpovídat také aktuální finální podklad
 
 Načtení obrazovky podklady DPPO nesestavuje. Připravenost výpočtu ověříte
 tlačítkem **Ověřit připravenost výpočtu**. Obrazovka pak v části **Připravenost
-výpočtu** ukáže samostatně čtyři kroky se stavem a důvodem:
+výpočtu** ukáže v tabulce čtyři kontroly se závažností a důvodem; opravu nabídne tlačítko u příslušného řádku:
 
 - **Podklady a daňové posouzení:** podklady bez zjištění a aktuální potvrzené
-  posouzení. Odkaz vede do daňového posouzení období. U neúplných podkladů krok ukáže i počet
-  řádků, které nejde použít. V uzavřeném období posouzení změnit nejde a krok to vysvětlí. Přibude-li po potvrzení řádek bez
+  posouzení. Odkaz vede do daňového posouzení období. U neúplných podkladů kontrola ukáže počet
+  řádků, které nejde použít, i počet zjištění na nich; jeden řádek jich může mít víc. V uzavřeném období posouzení změnit nejde a krok to vysvětlí. Přibude-li po potvrzení řádek bez
   úplného členění, krok žádá nejdřív opravu podkladů, nové potvrzení by s nimi neprošlo.
-- **Právní profil:** potvrzený profil vybraného období. Chybí-li, odkaz vede na první kartu.
+- **Právní profil:** potvrzený profil vybraného období. Chybí-li, tlačítko přejde na první krok a začíná se u něj.
 - **Shoda profilu s posouzením:** postavení v posouzení odpovídá právnímu profilu.
   Krok ukáže také revizi profilu připnutou potvrzeným posouzením a aktuální revizi;
   jiná revize se stejným postavením chybou není. Odkaz vede do daňového posouzení.
@@ -1330,7 +1334,7 @@ současně. Chyba, která nepatří žádnému kroku (například jiný účetn�
 období nebo období mimo podporovaná pravidla), se ukáže samostatně pod kroky.
 
 Teprve po úspěšné kontrole jde zadat snížení a akceptovat výpočet. Akceptaci provede správce firmy
-v kartě **Přiznání**; odvolat ji může kdykoli. Akceptace ani její odvolání výsledek kontroly nemění,
+v kroku **Akceptace výpočtu**; odvolat ji může kdykoli. Akceptace ani její odvolání výsledek kontroly nemění,
 použití úspory ano a připravenost je pak potřeba ověřit znovu. Akceptované a připravené přiznání otevře
 **Otevřít přiznání a podání**. Samotný výpočet otevře už před akceptací odkaz **Zobrazit výpočet daně**.
 
@@ -1391,10 +1395,10 @@ Stejně se ověřuje i rozpracovaný koncept posouzení. Koncept rozepsaný podl
 Daňové posouzení sleduje dary přijaté na fond (účet 911). Dar zaúčtovaný přes výnosy příštích období (účet 384) nebo jiný rozvahový účet posouzení jako přijetí daru nerozpozná; jeho zacházení posuďte a zadejte samostatně.
 
 Finalizace, export XML a podání DPPO 504 jsou dostupné až po **akceptaci výpočtu**.
-Akceptaci zapíná pouze správce firmy v sekci **Akceptace výpočtu DPPO 504**:
-výslovně potvrdí, že výpočet ověřil, a uvede odkaz na provedené ověření (například
-protokol porovnání s nezávislým výpočtem). Výchozí stav je vypnutý. Akceptace platí
-pro konkrétní verzi pravidel a formuláře; po jejich změně je potřeba ji potvrdit znovu.
+Akceptaci zapíná pouze správce firmy v kroku **Akceptace výpočtu**: výslovně potvrdí, že výpočet
+ověřil, a do pole **Jak jste výpočet ověřili** způsob popíše (například porovnání s ručním výpočtem
+a kde je uložené). Výchozí stav je vypnutý. Akceptace platí pro firmu a konkrétní verzi pravidel
+a formuláře, ne pro jeden rok; po jejich změně je potřeba ji potvrdit znovu.
 Správce ji může kdykoli odvolat, záznamy akceptací zůstávají v historii.
 
 Příloha daňových ztrát používá doložená kalendářní období, přesné částky
