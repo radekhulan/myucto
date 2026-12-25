@@ -9,11 +9,16 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\JointAllocationKeyRepository;
 use MyInvoice\Repository\JointAllocationReadRepository;
 use MyInvoice\Repository\JournalEntryRepository;
+use MyInvoice\Repository\NonprofitTaxAssessmentRepository;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationPreviewService;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationService;
 use MyInvoice\Service\Accounting\Funding\CostCorrections;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculatorFactory;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CorrectedCalculation;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6Correction;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoCorrectionCheck;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
 use MyInvoice\Tests\Support\NonprofitDppoCorrectionScenario;
@@ -182,10 +187,26 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $limited = fn (array $rows): array => array_keys((new \ReflectionMethod($check, 'pools'))->invoke($check, $this->supplier, $assessment['id'], $period, $rows,
             [$credit => ['lines' => [['period_id' => 0]]]])['limited']);
         self::assertSame([], $limited($rows));
-        $rows['line:0'] = ['kind' => 'fund_decrease', 'amount_cents' => 2000, 'fund_release' => ['mode' => 'capital', 'cost_line_id' => $cost]];
+        $release = ['kind' => 'revenue', 'amount_cents' => 2000, 'decision' => ['title' => 'gift'], 'classification' => ['regime' => 'exempt']];
+        $rows['line:0'] = $release + ['fund_release' => ['mode' => 'capital', 'cost_line_id' => $cost]];
         self::assertSame(['line:' . $credit], $limited($rows));
-        $rows['line:' . $cost]['deductible_cents'] = 0;
-        self::assertSame([], $limited($rows));
+        $excluded = $rows;
+        $excluded['line:' . $cost]['deductible_cents'] = 0;
+        self::assertSame([], $limited($excluded));
+    }
+
+    /** Zúčtování modulu fondů na jiný náklad není zdroj se zbytkem. */
+    public function testFundModuleReleaseIsNotRemainingSource(): void
+    {
+        [$cost, $credit] = $this->ledger(10000, '70.00');
+        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        $assessment = $this->nonprofit()['assessment'];
+        $rows = array_column($assessment['result']['rows'], null, 'id');
+        $rows['line:0'] = ['kind' => 'revenue', 'amount_cents' => 1000, 'decision' => ['title' => 'gift'], 'classification' => ['regime' => 'exempt'],
+            'fund_release' => ['mode' => 'capital', 'cost_line_id' => 0]];
+        $check = $this->property('container')->get(NonprofitDppoCorrectionCheck::class);
+        $revision = $this->property('container')->get(NonprofitTaxAssessmentRepository::class)->find($this->supplier, $assessment['id']);
+        self::assertFalse((new \ReflectionMethod($check, 'restrictingRemainder'))->invoke($check, $revision, $rows));
     }
 
     /** Oprava neuznaného nákladu ve společném fondu: neuznatelná část už čerpání nepokryje a J6 posouzení odmítne. */
@@ -599,37 +620,97 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $this->reverse($cancel, $lines['storno storna'] = $post());
         $check = $this->property('container')->get(NonprofitDppoCorrectionCheck::class);
         $period = $this->property('container')->get(AccountingPeriodRepository::class)->findById($this->supplier, $this->period);
-        $corrections = CostCorrections::forLines($this->property('db'), $this->supplier, array_values($lines), $period, false);
-        $covered = (new \ReflectionMethod($check, 'outside'))->invoke($check, $this->supplier, array_values($lines), $corrections);
+        $covered = (new \ReflectionMethod($check, 'outside'))->invoke($check, $this->supplier, array_values($lines), $period);
         self::assertSame(['platí' => 4000, 'storno v období' => 0, 'storno po období' => 4000, 'dvojice v období' => 0, 'dvojice po období' => 4000, 'obnovený' => 4000, 'storno storna' => 0],
             array_map(static fn (int $line): int => $covered[$line] ?? 0, $lines));
     }
 
-    /** Zdroj z dřívějšího roku: rozhoduje jeho režim v dřívějším posouzení. */
-    #[DataProvider('priorSources')]
-    public function testPoolFundedByPriorYearSource(bool $taxed): void
+    /** Režim zdroje, který mezi letošními řádky není, se čte z uloženého posouzení; chybějící řádek je tu odebraný. */
+    #[DataProvider('storedSources')]
+    public function testRegimeOfSourceOutsideCurrentRowsComesFromTheAssessment(bool $taxed): void
+    {
+        [$cost, $credit] = $this->ledger(10000);
+        $source = $this->grant;
+        if ($taxed) {
+            $this->taxedGifts = [$source => 'separate_taxable_income'];
+            $this->grant = 0;
+        }
+        $this->confirm([[$source, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        $assessment = $this->nonprofit()['assessment'];
+        $rows = array_column($assessment['result']['rows'], null, 'id');
+        unset($rows['line:' . $source]);
+        $check = $this->property('container')->get(NonprofitDppoCorrectionCheck::class);
+        $revision = $this->property('container')->get(NonprofitTaxAssessmentRepository::class)->find($this->supplier, $assessment['id']);
+        self::assertSame(!$taxed, (new \ReflectionMethod($check, 'restrictingRemainder'))->invoke($check, $revision, $rows));
+    }
+
+    /** @return array<string, array{bool}> */
+    public static function storedSources(): array
+    {
+        return ['zdaněný dar' => [true], 'dotace' => [false]];
+    }
+
+    /** Rozhodnutí: dotaci z dřívějšího roku bez vazby letošní posouzení neobsahuje, na její zbytek kontrola neupozorní. */
+    public function testUnlinkedPriorYearGrantIsNotPartOfTheAssessment(): void
     {
         $current = $this->period;
         $this->period = $this->previousPeriod();
         $this->post('518', '100.00', '2025-06-01', $invoice = $this->purchase());
-        $source = $this->post('602', '100.00', '2025-06-01');
-        if ($taxed) $this->taxedGifts = [$source => 'separate_taxable_income'];
-        else $this->grant = $source;
+        $this->grant = $this->post('602', '50.00', '2025-06-01');
         [$status, $body] = $this->assess([], []);
         self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
         $this->period = $current;
         $this->post('602', '1000.00');
+        $this->grant = $this->post('602', '70.00');
         $cost = $this->post('518', '100.00');
         $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
-        $this->priorSource = $source;
-        $this->confirm([[$source, $cost, 7000]], [[$cost, $credit]]);
-        self::assertSame([[], $taxed ? [] : [$credit], true], [$this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
+        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]]);
+        self::assertSame([[], [], true], [$this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
     }
 
-    /** @return array<string, array{bool}> */
-    public static function priorSources(): array
+    /** Hrazený náklad je v činnosti jediný, opravu není kam přesunout: i náhradní postup z hlášky jde potvrdit. */
+    public function testAdviceWithoutAnotherCostCanBeFollowed(): void
     {
-        return ['zdaněný dar' => [true], 'dotace' => [false]];
+        [$cost, $credit] = $this->ledger(0, '70.00');
+        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        self::assertSame([$credit => NonprofitDppoCorrectionCheck::DIFFERENT], $this->reasons());
+        $item = array_column($this->check()['checks'], null, 'key')['cost_corrections_review']['value']['items'][0];
+        self::assertStringContainsString('zrušte u hrazeného nákladu vazbu na dotaci nebo dar', $item['issue']);
+        $this->confirm([], [], [$cost => 3000, $credit => 0]);
+        self::assertSame([970, [], []], [$this->taxBase(), $this->reasons(), $this->pooled()]);
+        self::assertSame('final', $this->finalize($this->draft())['return']['status']);
+    }
+
+    /** Starší nestránkované posouzení: přepočet dá totéž co uložený výsledek a opravu přesune mimo fond hrazeného nákladu. */
+    public function testCorrectedCalculationOfUnpagedAssessment(): void
+    {
+        $row = static fn (int $id, string $kind, int $cents): array => ['id' => 'line:' . $id, 'line_id' => $id, 'kind' => $kind, 'amount_cents' => $cents, 'activity' => 'main',
+            'activity_kind_id' => 1, 'tax_regime' => 'subject', 'mandatory_non_deductible' => false, 'module_facts' => []];
+        $snapshot = ['supplier_id' => $this->supplier, 'period' => ['id' => $this->period, 'fiscal_year' => 2026, 'starts_on' => '2025-07-01', 'ends_on' => '2026-06-30'],
+            'frameworks' => ['cz_504'], 'ruleset' => NonprofitTaxRules::VERSION, 'assessment_support' => ['automatic' => true, 'documented_manual' => false,
+                'automatic_from' => NonprofitTaxRules::AUTOMATIC_FROM, 'automatic_to' => NonprofitTaxRules::AUTOMATIC_TO],
+            'sources' => [$row(1, 'revenue', 10000), $row(2, 'expense', 10000), $row(3, 'expense', -3000)], 'findings' => [], 'accounting_result_cents' => 3000, 'ledger' => [],
+            'dimensions' => [], 'joint_projections' => [], 'source_references' => [], 'neutral_line_ids' => [], 'funding_history' => [], 'funding_reference_sources' => []];
+        $snapshot['input_hash'] = NonprofitTaxRules::hash($snapshot);
+        $cost = static fn (int $cents): array => ['title' => 'cost', 'evidence' => 'Synthetic cost', 'deductible_cents' => $cents, 'legal_basis' => 'zdp_24_1'];
+        $assessment = ['profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Synthetic statutes'], 'activities' => ['1' => ['evidence' => 'Synthetic activity']],
+            'decisions' => ['line:1' => ['title' => 'gift', 'evidence' => 'Synthetic gift', 'deductible_cents' => 10000, 'legal_basis' => 'zdp_19b_2_b',
+                'facts' => ['claim_exemption' => true, 'qualifying_purpose' => true, 'election_evidence' => 'Synthetic election']], 'line:2' => $cost(10000), 'line:3' => $cost(-3000)],
+            'funding_sources' => [['anchor' => 'line:1', 'members' => ['line:1'], 'evidence' => 'Synthetic source']],
+            'funding_costs' => [['anchor' => 'line:2', 'members' => ['line:2', 'line:3'], 'evidence' => 'Synthetic pool']],
+            'funding' => [['source_id' => 'line:1', 'cost_id' => 'line:2', 'amount_cents' => 7000, 'evidence' => 'Synthetic use']]];
+        $stored = J6CalculatorFactory::legacy()->calculate($snapshot, $assessment);
+        $this->pdo->prepare("INSERT INTO nonprofit_tax_assessments(supplier_id,period_id,revision_no,status,reason,ruleset,storage_version,input_hash,request_hash,idempotency_key,
+            snapshot_json,assessment_json,result_json,created_by) VALUES(?,?,99,'confirmed','Synthetic',?,'legacy_json_v1',?,?,'unpaged',?,?,?,?)")
+            ->execute([$this->supplier, $this->period, NonprofitTaxRules::VERSION, $snapshot['input_hash'], hash('sha256', 'unpaged'), NonprofitTaxRules::canonicalJson($snapshot),
+                NonprofitTaxRules::canonicalJson($assessment), NonprofitTaxRules::canonicalJson($stored), $this->actor]);
+        $id = (int) $this->pdo->lastInsertId();
+        $result = fn (array $decisions, array $moved): ?array => $this->property('container')->get(J6CorrectedCalculation::class)
+            ->result($this->supplier, $id, new J6Correction($decisions, [], $moved), []);
+        self::assertSame($stored['assessed_result_cents'], $result([], [])['cents']);
+        $correct = ['line:3' => ['deductible_cents' => 0]];
+        self::assertNull($result($correct, []));
+        self::assertSame($stored['assessed_result_cents'] - 3000, $result($correct, ['line:3' => true])['cents']);
     }
 
     /** Běžný dobropis ztrátové činnosti, která není předmětem daně loni ani letos, není nález ani vedle skutečné chyby jinde. */
@@ -849,20 +930,23 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertSame([], $this->reasons());
         $nonprofit = $this->nonprofit();
         $columns = $this->pdo->query("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='nonprofit_tax_assessments' AND column_name<>'id'")->fetchAll(\PDO::FETCH_COLUMN);
-        $damage = function (string $receipt, string $key) use ($columns): void {
+        $damage = function (string $receipt, string $key) use ($columns, &$valid): void {
             $values = array_map(static fn (string $column): string => match ($column) {
-                'idempotency_key' => "'$key'", 'revision_no' => 'revision_no+1', 'j6_receipt_json' => $receipt, default => "`$column`",
+                'idempotency_key' => "'$key'", 'revision_no' => '(SELECT MAX(r.revision_no)+1 FROM nonprofit_tax_assessments r WHERE r.supplier_id=a.supplier_id AND r.period_id=a.period_id)', 'j6_receipt_json' => $receipt, default => "`$column`",
             }, $columns);
             $this->pdo->prepare('INSERT INTO nonprofit_tax_assessments(`' . implode('`,`', $columns) . '`) SELECT ' . implode(',', $values)
-                . ' FROM nonprofit_tax_assessments WHERE supplier_id=? AND period_id<>? ORDER BY id DESC LIMIT 1')->execute([$this->supplier, $this->period]);
+                . ' FROM nonprofit_tax_assessments a WHERE id=?')->execute([$valid]);
         };
+        $valid = (int) $this->pdo->query('SELECT MAX(id) FROM nonprofit_tax_assessments WHERE supplier_id=' . $this->supplier . ' AND period_id<>' . $this->period)->fetchColumn();
         $damage('NULL', 'damaged');
         $check = array_column($this->check()['checks'], null, 'key')['cost_corrections_review'];
         self::assertSame([false, 'warning', 'check_failed'], [$check['ok'], $check['severity'], $check['value']['reason']]);
         self::assertStringContainsString('nepodařilo zkontrolovat', $check['value']['issues'][0]);
         self::assertSame(930, $this->taxBase());
-        $damage("'{}'", 'invalid');
-        self::assertSame(['check_failed'], array_column(array_column($this->property('container')->get(NonprofitDppoCorrectionCheck::class)->checks($this->supplier, $nonprofit), 'value'), 'reason'));
+        foreach (['schema' => "'{}'", 'manifest' => "JSON_SET(j6_receipt_json,'$.snapshot.manifest_id',0)"] as $key => $receipt) {
+            $damage($receipt, $key);
+            self::assertSame(['check_failed'], array_column(array_column($this->property('container')->get(NonprofitDppoCorrectionCheck::class)->checks($this->supplier, $nonprofit), 'value'), 'reason'));
+        }
     }
 
     /** Vazby storen poškozené až po potvrzení posouzení: kontrola nespadne a nesvítí jako splněná. */

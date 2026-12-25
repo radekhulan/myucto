@@ -32,8 +32,6 @@ trait NonprofitDppoCorrectionScenario
     private int $vendor;
     private int $currency;
     private int $grant = 0;
-    /** Zdroj z dřívějšího roku: do letošního posouzení vstupuje jen vlastním fondem příjmů. */
-    private ?int $priorSource = null;
     /** @var list<int> další dotace vedle `grant` */
     private array $otherGrants = [];
     /** Zdrojem je dar uplatněný jako osvobozený místo dotace. */
@@ -160,10 +158,6 @@ trait NonprofitDppoCorrectionScenario
         foreach ($pools as $pool) {
             $steps[] = ['funding-pools', [['pool_kind' => 'expense', 'anchor' => $id($pool[0]), 'payload' => ['evidence' => 'Synthetic pool']]]];
             $steps[] = ['funding-pools/expense/line%3A' . $pool[0] . '/members', array_map($id, $pool)];
-        }
-        if ($this->priorSource !== null) {
-            $steps[] = ['funding-pools', [['pool_kind' => 'revenue', 'anchor' => $id($this->priorSource), 'payload' => ['evidence' => 'Synthetic prior source']]]];
-            $steps[] = ['funding-pools/revenue/line%3A' . $this->priorSource . '/members', [$id($this->priorSource)]];
         }
         if ($funding !== []) $steps[] = ['funding-links', array_map(static fn (array $link): array => ['source_id' => $id($link[0]), 'cost_id' => $id($link[1]),
             'payload' => ['amount_cents' => $link[2], 'evidence' => 'Synthetic grant use'] + (isset($link[3]) ? ['deductible_funded_cents' => $link[3]] : [])], $funding)];

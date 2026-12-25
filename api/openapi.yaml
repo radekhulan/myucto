@@ -37178,7 +37178,7 @@ paths:
         kvůli tomu vychází nižší, nebo to nejde vyloučit. Kontrola cost_corrections_review je upozornění na opravy k ověření;
         value.reason=check_failed znamená, že kontrolu nešlo provést.
         U obou value.period_id je účetní období posouzení, value.issues říká, co opravit, a value.items vyjmenuje opravy
-        (reason, line_id, document, date, account_code, amount). Hodnoty reason v cost_corrections: lowered, forced (účet
+        (reason, issue, line_id, document, date, account_code, amount); issue je hláška z value.issues, která k opravě patří. Hodnoty reason v cost_corrections: lowered, forced (účet
         nebo doklad je nedaňový), unknown (dopad nejde spočítat);
         v cost_corrections_review: different, forced_offset (základ dohromady nesnižují), pooled (oprava omezila čerpání
         dotace nebo daru, skutečné použití ověřte), partial, unlinked.

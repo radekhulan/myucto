@@ -1392,9 +1392,13 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
               <ul class="space-y-0.5"><li v-for="(issue, i) in ((c.value?.issues as string[]) || [])" :key="i">{{ issue }}</li></ul>
             </template>
             <template v-else-if="(c.key === 'cost_corrections' || c.key === 'cost_corrections_review') && !c.ok">
-              <ul class="space-y-0.5"><li v-for="issue in ((c.value?.issues as string[]) || [])" :key="issue">{{ issue }}</li></ul>
-              <ul class="mt-1 space-y-0.5" data-testid="cost-corrections-items">
-                <li v-for="(item, i) in ((c.value?.items as any[]) || [])" :key="i">{{ [item.document, formatDate(item.date), item.account_code].filter(Boolean).join(' · ') }} · {{ formatMoney(item.amount, 'CZK') }}</li>
+              <ul class="space-y-1">
+                <li v-for="issue in ((c.value?.issues as string[]) || [])" :key="issue" data-testid="cost-corrections-issue">
+                  {{ issue }}
+                  <ul class="space-y-0.5">
+                    <li v-for="(item, i) in ((c.value?.items as any[]) || []).filter((item) => item.issue === issue)" :key="i">{{ [item.document, formatDate(item.date), item.account_code].filter(Boolean).join(' · ') }} · {{ formatMoney(item.amount, 'CZK') }}</li>
+                  </ul>
+                </li>
               </ul>
               <div class="mt-1">
                 <RouterLink :to="{ name: 'accounting-nonprofit-tax', params: { id: String(c.value?.period_id) } }" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="cost-corrections-open">

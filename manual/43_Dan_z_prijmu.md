@@ -819,10 +819,10 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
 - **Opravy nákladů k ověření** (upozornění, jen režim 504) - rozpory, které dohromady základ nesnižují
   (opravte je všechny najednou), oprava zčásti uznaného
   nákladu nebo odpisu a oprava, u které účetnictví původní náklad neprokazuje. Patří sem i oprava loňského
-  nákladu ve stejném fondu nákladů s letošním nákladem hrazeným z dotace nebo daru, když fond je čerpáním vyplněný a některý
-  zdroj má ještě zbytek. Příklad: na náklad 100 Kč je dotace 100 Kč, dobropis 30 Kč k loňsku je ve stejném fondu a zadat jde
+  nákladu ve stejném fondu nákladů s letošním nákladem hrazeným z dotace nebo daru, když fond je čerpáním vyplněný a některá dotace
+  nebo dar v letošním posouzení má ještě zbytek. Příklad: na náklad 100 Kč je dotace 100 Kč, dobropis 30 Kč k loňsku je ve stejném fondu a zadat jde
   jen 70 Kč. Zaplatilo-li se z dotace celých 100 Kč, přesuňte opravu do fondu jiného letošního nákladu téže činnosti a čerpání
-  doplňte. Použilo-li se jen 70 Kč, protože se dobropis započetl proti platbě, je posouzení správné. Upozornění se ukáže i tehdy, když kontrolu
+  doplňte. Není-li takový náklad, zrušte vazbu na dotaci a jako uznatelnou zadejte jen část, kterou dotace nepokryje. Použilo-li se jen 70 Kč, protože se dobropis započetl proti platbě, je posouzení správné. Upozornění se ukáže i tehdy, když kontrolu
   nejde provést kvůli poškozeným vazbám zápisů nebo dřívějšího posouzení. Rezerv, opravných položek, aktivace
   a změny stavu zásob se kontrola netýká.
 - **Právní forma firmy** (jen DPPO) - bez právní formy přiznání nepozná osobní společnost (ř. 201)

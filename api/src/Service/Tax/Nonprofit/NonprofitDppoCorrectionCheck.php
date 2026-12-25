@@ -61,10 +61,10 @@ final readonly class NonprofitDppoCorrectionCheck
 
     /** @var array<string,string> důvod => co s nálezem udělat */
     private const array MESSAGES = [
-        self::LOWERED => 'Oprava nákladu má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad, a základ daně kvůli uvedeným opravám vychází nižší. Nastavte u všech v daňovém posouzení uznatelnou část podle původního nákladu a posouzení znovu potvrďte. Je-li oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, nejdřív ji přesuňte do fondu jiného letošního nákladu téže činnosti.',
+        self::LOWERED => 'Oprava nákladu má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad, a základ daně kvůli uvedeným opravám vychází nižší. Nastavte u všech v daňovém posouzení uznatelnou část podle původního nákladu a posouzení znovu potvrďte. Odmítne-li posouzení opravenou část, protože je oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, přesuňte ji nejdřív do fondu jiného letošního nákladu téže činnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar, jako uznatelnou zadejte jen část, kterou dotace nebo dar nepokryje, a zdroj uveďte v jeho doložení.',
         self::FORCED => 'Oprava uznaného nákladu je na daňově neuznatelném účtu nebo dokladu. Základ daně kvůli tomu vychází nižší, nebo to nejde vyloučit. Opravte účet nebo daňovou uznatelnost dokladu, pak v daňovém posouzení načtěte aktuální podklady a znovu ho potvrďte.',
         self::UNKNOWN => 'Zadání opravy nákladu neodpovídá původnímu nákladu a program neumí spočítat, jak by základ daně vyšel se správným zadáním. Nižší základ proto nejde vyloučit. V daňovém posouzení nastavte uznatelnou část opravy podle původního nákladu. Je-li oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, přesuňte ji do fondu jiného letošního nákladu téže činnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar, jako uznatelnou zadejte jen část, kterou dotace nebo dar nepokryje, a zdroj uveďte v jeho doložení.',
-        self::DIFFERENT => 'Oprava nákladu má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad. Uvedené opravy dohromady základ daně nesnižují, může být ale zbytečně vyšší. Opravte v daňovém posouzení všechny najednou: po opravě jen některých může základ vyjít nižší a přiznání pak nepůjde finalizovat. Je-li oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, nejdřív ji přesuňte do fondu jiného letošního nákladu téže činnosti.',
+        self::DIFFERENT => 'Oprava nákladu má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad. Uvedené opravy dohromady základ daně nesnižují, může být ale zbytečně vyšší. Opravte v daňovém posouzení všechny najednou: po opravě jen některých může základ vyjít nižší a přiznání pak nepůjde finalizovat. Odmítne-li posouzení opravenou část, protože je oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, přesuňte ji nejdřív do fondu jiného letošního nákladu téže činnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar, jako uznatelnou zadejte jen část, kterou dotace nebo dar nepokryje, a zdroj uveďte v jeho doložení.',
         self::FORCED_OFFSET => 'Oprava uznaného nákladu je na daňově neuznatelném účtu nebo dokladu. Uvedené opravy dohromady základ daně nesnižují, může být ale zbytečně vyšší. Opravte účet nebo daňovou uznatelnost dokladu, pak v daňovém posouzení načtěte aktuální podklady a opravte zároveň i ostatní uvedené opravy: po opravě jen některých může základ vyjít nižší a přiznání pak nepůjde finalizovat.',
         self::POOLED => 'Oprava nákladu z dřívějšího roku je ve stejném fondu nákladů jako letošní náklad hrazený z dotace nebo daru a snížila částku, kterou na něj jde čerpat. Ověřte, kolik se z dotace nebo daru na tento náklad opravdu použilo. Bylo-li to víc, než kolik je zadáno, přesuňte opravu v daňovém posouzení do fondu jiného letošního nákladu téže činnosti a čerpání doplňte podle skutečnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar, jako uznatelnou zadejte jen část, kterou dotace nebo dar nepokryje, a zdroj uveďte v jeho doložení. Je-li zadané čerpání správné, například protože se oprava započetla proti letošní platbě, základ daně se nemění: posouzení můžete ponechat, nebo jen přesuňte opravu a čerpání neměňte.',
         self::PARTIAL => 'Původní náklad byl daňově uznaný jen zčásti nebo jde o odpis a uznatelná část opravy neodpovídá jeho poměru. Ověřte ji v daňovém posouzení podle toho, které části nákladu se oprava týká.',
@@ -107,8 +107,11 @@ final readonly class NonprofitDppoCorrectionCheck
         foreach ([self::BLOCKED => true, self::REVIEW => false] as $key => $blocking) {
             $items = array_values(array_filter($findings, static fn (array $item): bool => in_array($item['reason'], self::BLOCKING, true) === $blocking));
             if ($items === [] && !$blocking) continue;
-            $issues = [];
-            foreach (array_intersect_key(self::MESSAGES, array_flip(array_column($items, 'reason'))) as $message) $issues[] = ErrorCatalog::lookup($message, $locale);
+            $messages = array_map(static fn (string $message): string => ErrorCatalog::lookup($message, $locale), array_intersect_key(self::MESSAGES, array_flip(array_column($items, 'reason'))));
+            $issues = array_values($messages);
+            // Každá oprava nese svou hlášku, jinak by nešlo poznat, co opravit u které.
+            foreach ($items as &$item) $item['issue'] = $messages[$item['reason']];
+            unset($item);
             if ($items !== [] && $locked !== null) $issues[] = ErrorCatalog::lookup($locked, $locale);
             if ($items !== [] && $blocking && $locked === self::CLOSED_FOR_GOOD) $issues[] = ErrorCatalog::lookup(self::OUTSIDE, $locale);
             $out[] = ['key' => $key, 'severity' => $blocking ? PreFinalizeCheckService::BLOCKING : 'warning', 'ok' => $items === [],
@@ -409,7 +412,6 @@ final readonly class NonprofitDppoCorrectionCheck
         $full = [];
         foreach ($pools as $members) {
             $funded = array_filter($members, static fn (string $id): bool => ($used[$id] ?? 0) > 0);
-            if ($funded === []) continue;
             $own = array_intersect_key($prior, array_flip($members));
             $out['moved'] += $own;
             $net = 0;
@@ -422,8 +424,9 @@ final readonly class NonprofitDppoCorrectionCheck
     }
 
     /**
-     * Má některý zdroj, který náklady krátí, nepoužitý zbytek? Letošní zdroj bez vazby má zbytek celý. Rozhoduje režim
-     * v uloženém výsledku, tedy po ročním testu.
+     * Má některý zdroj letošního posouzení, který náklady krátí, nepoužitý zbytek? Letošní zdroj bez vazby má zbytek celý.
+     * Rozhoduje režim v uloženém výsledku, tedy po ročním testu. Zúčtování modulu fondů je použité celé a zdroj z dřívějšího
+     * období bez vazby v letošním posouzení není.
      *
      * @param array<string,mixed> $revision
      * @param array<string,array<string,mixed>> $rows
@@ -436,7 +439,8 @@ final readonly class NonprofitDppoCorrectionCheck
             if ($usage['remaining_cents'] > 0) $open[$usage['member_id']] = true;
         }
         foreach (array_diff_key($rows, $drawn) as $id => $row) {
-            if ($row['kind'] === 'revenue' && $row['amount_cents'] > 0 && in_array($row['decision']['title'] ?? null, NonprofitTaxRules::FUNDING_SOURCE_TITLES, true)) $open[$id] = true;
+            if ($row['kind'] === 'revenue' && $row['amount_cents'] > 0 && in_array($row['decision']['title'] ?? null, NonprofitTaxRules::FUNDING_SOURCE_TITLES, true)
+                && NonprofitTaxRules::fundingSourceOwned($row)) $open[$id] = true;
         }
         // Zdroj z dřívějšího období mezi letošními řádky není, jeho režim nese dřívější posouzení.
         $sources = array_intersect_key($rows, $open) + $this->funding->rows($revision, array_map(strval(...), array_keys(array_diff_key($open, $rows))));
