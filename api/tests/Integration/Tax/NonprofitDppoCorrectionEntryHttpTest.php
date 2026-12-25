@@ -1205,6 +1205,24 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertSame([], $this->reasons());
     }
 
+    /** Storno loňského přeúčtování mezi náklady odkladem není: bez účtu 381 se vypíšou oba řádky. */
+    public function testCancelledReclassificationIsReported(): void
+    {
+        $period = $this->period;
+        $this->period = $this->previousPeriod();
+        $this->account('511', 'expense');
+        $moved = $this->post('518', '-50.00', '2025-06-01');
+        $this->contra($moved, '511');
+        $this->period = $period;
+        $this->post('602', '1000.00');
+        $cancel = $this->post('518', '50.00');
+        $this->contra($cancel, '511');
+        $this->reverse($moved, $cancel);
+        $this->confirm([], []);
+        self::assertArrayHasKey($cancel, $this->reasons());
+        self::assertSame([NonprofitDppoCorrectionCheck::UNLINKED, NonprofitDppoCorrectionCheck::UNLINKED], array_values($this->reasons()));
+    }
+
     /** Náhradní postup z upozornění na fond: uznaný původní náklad, opravu není kam přesunout. */
     public function testPooledAdviceWithoutAnotherCostCanBeFollowed(): void
     {
