@@ -31,11 +31,11 @@ beforeEach(() => { vi.resetAllMocks(); mocks.query = {}; mocks.can.mockReturnVal
 it('reads only the head of the history, again after a reload or a readiness check', async () => {
   mocks.history.mockResolvedValue(head('confirmed'))
   const { send, state } = await render(status(7))
-  await send(status(7, { filingReady: true, readiness: { checked: true, calculationReady: true, steps: [] } }))
-  await send(status(7, { filingReady: true, readiness: { checked: true, calculationReady: true, steps: [] } }))
+  await send(status(7, { filingReady: true, acceptance: { accepted: true, stale: false, can_change: true } as never, readiness: { checked: true, calculationReady: true, steps: [] } }))
+  await send(status(7, { filingReady: true, acceptance: { accepted: true, stale: false, can_change: true } as never, readiness: { checked: true, calculationReady: true, steps: [] } }))
   expect(mocks.history.mock.calls).toEqual([[22, 7, null, 1], [22, 7, null, 1]])
   expect([state('assessment'), state('return')]).toEqual(['done', 'ready'])
-  await send(status(7, { filingReady: true, finalized: true, readiness: { checked: true, calculationReady: true, steps: [] } }))
+  await send(status(7, { filingReady: true, acceptance: { accepted: true, stale: false, can_change: true } as never, finalized: true, readiness: { checked: true, calculationReady: true, steps: [] } }))
   expect(state('return')).toBe('done')
   // Mezitím odvolané posouzení se po Obnovit podklady nesmí tvářit jako platné.
   mocks.history.mockResolvedValue(head(null))

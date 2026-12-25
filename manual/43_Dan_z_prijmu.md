@@ -1237,8 +1237,8 @@ posouzení až po přiznání: co je hotové, co udělat teď a co stránka zat�
 posouzení stejného období. Tlačítko pod krokem na řadě vede rovnou k jeho akci: **Otevřít akceptaci** otevře její formulář
 a **Otevřít přiznání a podání** přejde na přiznání za rok období. **Ověřit připravenost výpočtu** ověření rovnou spustí;
 když najde nedostatky, **Zobrazit nedostatky** vede na kartu s důvody. Krok **Přiznání DPPO** je **připraveno**, když
-přiznání jde dokončit a podat, a **hotovo**, až je dokončené. Dokud je na řadě daňové posouzení, vede k němu i hlavní tlačítko
-nahoře. Kroky posouzení jsou popsané v [§ 72.13](72_Uzaverka.md#7213-danove-posouzeni-cinnosti-v-ramci-504).
+přiznání jde dokončit a podat, a **hotovo**, až je dokončené; stránka to pozná po ověření připravenosti. Dokud je na řadě daňové posouzení,
+vede k němu i hlavní tlačítko nahoře; kdo nemá právo uzavírat období, najde tam ověření připravenosti. Kroky posouzení jsou popsané v [§ 72.13](72_Uzaverka.md#7213-danove-posouzeni-cinnosti-v-ramci-504).
 
 Karty jdou v pořadí, ve kterém přiznání připravujete:
 

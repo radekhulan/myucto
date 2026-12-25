@@ -14,7 +14,7 @@ export interface StepListItem<Key extends string = string> {
   /** Místo kroku na této stránce: klik pošle událost `open`. */
   open?: boolean
 }
-withDefaults(defineProps<{ steps: StepListItem<K>[]; /** false = bez čísel, když stránka vedle čísluje vlastní karty. */ numbered?: boolean; disabled?: boolean }>(), { numbered: true })
+withDefaults(defineProps<{ steps: StepListItem<K>[]; /** false = bez čísel, když stránka vedle čísluje vlastní karty. */ numbered?: boolean; /** Stránka právě pracuje: řádky zatím nikam nevedou. */ disabled?: boolean }>(), { numbered: true })
 const emit = defineEmits<{ open: [key: K] }>()
 defineSlots<{ action?(props: { step: StepListItem<K> }): unknown }>()
 
@@ -28,8 +28,8 @@ function mark(status: StepListStatus, index: number, numbered: boolean): string 
 <template>
   <ol>
     <li v-for="(step, index) in steps" :key="step.key" :data-step="step.key" :data-status="step.status" :aria-current="current(step.status) ? 'step' : undefined"
-      class="rounded-md" :class="current(step.status) ? 'bg-primary-50' : step.to || step.open ? 'hover:bg-neutral-50' : ''">
-      <RouterLink v-if="step.to" :to="step.to" data-row :class="ROW"><StepListLabel :step="step" :mark="mark(step.status, index, numbered)" /></RouterLink>
+      class="rounded-md" :class="current(step.status) ? 'bg-primary-50' : !disabled && (step.to || step.open) ? 'hover:bg-neutral-50' : ''">
+      <RouterLink v-if="step.to && !disabled" :to="step.to" data-row :class="ROW"><StepListLabel :step="step" :mark="mark(step.status, index, numbered)" /></RouterLink>
       <button v-else-if="step.open" type="button" data-row :class="[ROW, 'cursor-pointer disabled:cursor-not-allowed']" :disabled="disabled" @click="emit('open', step.key)">
         <StepListLabel :step="step" :mark="mark(step.status, index, numbered)" />
       </button>

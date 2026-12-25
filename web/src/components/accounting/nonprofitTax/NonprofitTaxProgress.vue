@@ -170,7 +170,7 @@ const title = computed(() => {
       <template #action="{ step }">
         <template v-for="action in [actionOf.get(step.key)]" :key="action ?? ''">
           <div v-if="action" class="pb-2.5 pl-12 pr-3">
-            <RouterLink v-if="linkOf(action)" :to="linkOf(action)!" :data-action="action" :class="buttonClass(step.status, action)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS[ACTION_ICON[action] ?? 'chevronRight']" /></svg>{{ actionLabel(action) }}</RouterLink>
+            <RouterLink v-if="linkOf(action) && !loading" :to="linkOf(action)!" :data-action="action" :class="buttonClass(step.status, action)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS[ACTION_ICON[action] ?? 'chevronRight']" /></svg>{{ actionLabel(action) }}</RouterLink>
             <button v-else type="button" :data-action="action" :class="buttonClass(step.status, action)" :disabled="loading || (action === 'verify' && verifying)" @click="run(action)">
               <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS[ACTION_ICON[action] ?? 'chevronRight']" /></svg>{{ action === 'verify' && verifying ? t('nonprofitTaxProgress.verifying') : actionLabel(action) }}
             </button>

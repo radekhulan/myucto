@@ -198,10 +198,12 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     if (!f.checked) return raw('return', 'unknown', { action: 'readiness', allowed: true })
     // Důvod neúspěšného ověření ukazuje karta připravenosti, ne karta přiznání.
     if (!f.calculationReady) return raw('return', 'open', { allowed: true, note: readinessNote(true), action: 'readinessIssues' })
-    // Dokončené přiznání už znovu dokončit nejde, server to hlásí jako blokaci.
+    // Dokončení pozná stránka jen z načteného přiznání, operace serveru ho nerozlišují.
     if (f.finalized) return raw('return', 'done', { note: note('return.final') })
     // Jiný důvod než chybějící akceptace stojí na kartě Přiznání a vidí ho i role bez výkazů.
     if (!f.ready && !f.acceptanceHelps) return raw('return', 'open', { action: 'filing', allowed: true })
+    // Bez práva číst výkazy se přiznání nenačte: s platnou akceptací může být i dokončené.
+    if (!s.canReadReports && s.acceptance?.accepted && !s.acceptance.stale) return raw('return', 'unknown', { ...reader, action: 'filing' })
     // Připravené přiznání ještě hotové není: zbývá ho dokončit a podat.
     return raw('return', f.ready ? 'ready' : 'open', { ...reader, action: 'filing', note: f.ready ? note('return.ready') : null })
   }
@@ -224,6 +226,8 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     const reason = step.note !== null && 'text' in step.note
     let status: NonprofitTaxStepStatus
     if (locked) status = 'unavailable'
+    // Připravené přiznání nepředběhne dřívější krok, který se mezitím znovu otevřel.
+    else if (step.state === 'ready') status = blocked ? 'waiting' : 'ready'
     else if (step.state !== 'open') status = step.state
     else status = blocked ? 'waiting' : 'todo'
     if (step.state === 'open' && !locked) blocked = true
@@ -231,9 +235,9 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     // Stejnou akci nabídne jen první krok, který ji potřebuje.
     const action = offered && step.allowed && step.action && !offeredActions.has(step.action) ? step.action : null
     if (action) offeredActions.add(action)
-    return { key: step.key, status, note: locked && !reason ? note(step.key === 'assessment' && s.assessment?.status === 'withdrawn' ? 'lockedWithdrawn' : 'locked') : step.note,
+    return { key: step.key, status, note: locked && !reason ? note(step.key === 'assessment' && s.assessment?.status === 'withdrawn' ? 'lockedWithdrawn' : 'locked') : step.state === 'ready' && status === 'waiting' ? null : step.note,
       action,
-      who: (status === 'todo' || status === 'ready' || status === 'waiting') && !step.allowed ? step.who : null }
+      who: (status === 'todo' || status === 'ready' || status === 'waiting' || (status === 'unknown' && step.key === 'return')) && !step.allowed ? step.who : null }
   })
 }
 
@@ -243,8 +247,10 @@ export function nonprofitTaxStepPlace(key: NonprofitTaxStepKey, s: Pick<Nonprofi
   if (key === 'acceptance' || key === 'return') return 'filing'
   if (s.page === 'dppo') return 'assessment'
   if (key === 'dimensions') return 'sources'
-  if (key === 'assessment') return s.assessment?.status ? 'history' : null
-  return s.draft !== null && s.draft !== 'none' ? key : null
+  const drafted = s.draft !== null && s.draft !== 'none'
+  // První potvrzení je pod náhledem, historie bez revize nic neukáže.
+  if (key === 'assessment') return s.assessment?.status ? 'history' : drafted ? 'preview' : null
+  return drafted ? key : null
 }
 
 /** Krok pro sbalený box na telefonu: první k udělání, jinak první neověřený nebo nedostupný, jinak poslední. */

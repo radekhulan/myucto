@@ -192,8 +192,15 @@ describe('nonprofitTaxSteps', () => {
     const ready = { ...confirmed, filing: { ...filing, checked: true, calculationReady: true, ready: true } }
     expect(step(ready, 'return')).toMatchObject({ status: 'ready', action: 'filing', note: { code: 'return.ready' } })
     expect(currentStepIndex(nonprofitTaxSteps(ready))).toBe(8)
-    expect(step({ ...ready, canReadReports: false }, 'return')).toMatchObject({ status: 'ready', action: null, who: 'reports' })
-    expect(step({ ...ready, filing: { ...ready.filing, finalized: true, ready: false, acceptanceHelps: false } }, 'return')).toMatchObject({ status: 'done', action: null, note: { code: 'return.final' } })
+    // Bez práva na výkazy se dokončení nepozná, s neakceptovaným výpočtem ale jisté je.
+    const noReports = { ...ready, canReadReports: false, filing: { ...ready.filing, ready: false } }
+    expect(step(noReports, 'return')).toMatchObject({ status: 'unknown', action: null, who: 'reports' })
+    expect(step({ ...noReports, acceptance: { accepted: false, stale: false, canChange: false } }, 'return').status).toBe('waiting')
+    // Odvolané posouzení vrátí postup zpátky, na řadě je vždy jen jeden krok.
+    const withdrawn = nonprofitTaxSteps({ ...ready, assessment: { ...confirmedRevision, status: 'withdrawn' } })
+    expect(withdrawn.filter(item => item.status === 'todo' || item.status === 'ready').map(item => item.key)).toEqual(['assessment'])
+    expect(withdrawn.at(-1)).toMatchObject({ status: 'waiting', action: null, note: null })
+    expect(step({ ...ready, filing: { ...ready.filing, finalized: true } }, 'return')).toMatchObject({ status: 'done', action: null, note: { code: 'return.final' } })
     // Ověřit připravenost smí i role bez výkazů, stejně jako v liště.
     expect(step({ ...confirmed, canReadReports: false, filing }, 'return')).toMatchObject({ action: 'readiness', who: null })
     // Neúspěšné ověření zneplatní i kroky 2–6, které jinak dokládá revize.
@@ -229,7 +236,7 @@ describe('nonprofitTaxSteps', () => {
     // Bez konceptu nemají jeho kroky na stránce žádnou kartu a bez revize není co ukázat v historii.
     expect(places({ draft: 'none' })).toEqual(['profile', 'sources', null, null, null, null, null, 'filing', 'filing'])
     expect(places({ draft: null, assessment: confirmedRevision })).toEqual(['profile', 'sources', null, null, null, null, 'history', 'filing', 'filing'])
-    expect(places({})).toEqual(['profile', 'sources', 'draft', 'activities', 'decisions', 'preview', null, 'filing', 'filing'])
+    expect(places({})).toEqual(['profile', 'sources', 'draft', 'activities', 'decisions', 'preview', 'preview', 'filing', 'filing'])
     expect(places({ page: 'dppo', draft: null, assessment: confirmedRevision })).toEqual(['profile', ...Array(6).fill('assessment'), 'filing', 'filing'])
   })
 

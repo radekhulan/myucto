@@ -16,5 +16,7 @@ describe('StepListLayout', () => {
     const w = mount({ components: { StepListLayout }, props: ['shown'], template: '<StepListLayout><template #steps><p v-if="shown">kroky</p></template>obsah</StepListLayout>' }, { props: { shown: false } })
     expect(w.get('[data-steps]').element.matches(':empty')).toBe(true)
     expect(w.text()).toBe('obsah')
+    // Bez této třídy by obsah spadl do úzkého sloupce kroků.
+    expect(w.get('div').classes()).toContain('lg:has-[>[data-steps]:empty]:grid-cols-1')
   })
 })

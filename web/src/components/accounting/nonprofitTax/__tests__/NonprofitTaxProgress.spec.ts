@@ -119,6 +119,15 @@ describe('NonprofitTaxProgress', () => {
     expect(row(w, 'dimensions').findAll('button').map(button => button.attributes('disabled'))).toEqual(['', ''])
   })
 
+  it('leads nowhere while the page is working', async () => {
+    const w = render({ page: 'dppo', assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null } })
+    expect(row(w, 'assessment').findAll('a')).toHaveLength(2)
+    await w.setProps({ loading: true })
+    expect(w.findAll('a')).toEqual([])
+    expect(row(w, 'assessment').get('[data-action]').attributes('disabled')).toBeDefined()
+    expect(row(w, 'assessment').text()).toContain('nonprofitTaxProgress.steps.assessment')
+  })
+
   it('opens the place of a step by its row and keeps the rows without one plain', async () => {
     const w = render({ draft: 'none' })
     const kinds = (keys: string[]) => keys.map(key => row(w, key).find('[data-row]').exists() ? row(w, key).get('[data-row]').element.tagName : null)

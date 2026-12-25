@@ -25,15 +25,15 @@ vi.mock('../J6SourceGroups.vue', async () => {
 })
 
 const RouterLink = { props: ['to'], template: '<a><slot /></a>' }
-const ActionBar = { props: ['actions'], template: '<div />' }
+const ActionBar = { name: 'ActionBar', props: ['actions'], template: '<div />' }
 const period = { id: 7, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31' }
 const draft = { id: 11, supplier_id: 1, period_id: 7, revision_no: 3, source_manifest_id: 5, source_input_hash: 'a'.repeat(64),
   header: { profile: { kind: 'narrow_vpp', evidence: 'Synthetic statutes' } }, created_by: 1, created_at: '2026-12-01', updated_at: '2026-12-01' }
 const capabilities = { can_edit: true, can_preview: true, can_confirm: true, source_complete: true, reason_code: null }
 const legal = { state: 'manual', current: null, pinned: null, pinnable: false }
 
-function render(attach = false) {
-  return mount(J6AssessmentWorkspace, { props: { supplierId: 1, periodId: 7, canManage: true, reloadKey: 0 },
+function render(attach = false, progress = '') {
+  return mount(J6AssessmentWorkspace, { props: { supplierId: 1, periodId: 7, canManage: true, reloadKey: 0 }, slots: progress ? { progress } : {},
     global: { stubs: { RouterLink, ActionBar, J6SourceFindings: true } }, ...(attach ? { attachTo: document.body } : {}) })
 }
 async function groupsMode(w: ReturnType<typeof render>) {
@@ -359,6 +359,17 @@ describe('J6 workspace progress', () => {
     const colleague = render()
     await flushPromises()
     expect(tier(colleague, 'open')).toBe('secondary')
+  })
+
+  it('keeps the steps beside the content and the heading with the actions above both', async () => {
+    api.sourceGroups.mockResolvedValue(summary)
+    const w = render(false, '<p data-test="kroky">kroky</p>')
+    await flushPromises()
+    const [steps, content] = [w.get('[data-steps]').element, w.get('[data-steps] + div').element]
+    expect(steps.querySelector('[data-test=kroky]')).not.toBeNull()
+    for (const selector of ['[data-test=sources-state]', '[data-test=tab-source]']) expect(content.contains(w.get(selector).element), selector).toBe(true)
+    expect(content.contains(w.get('[data-test=workspace-title]').element)).toBe(false)
+    expect(content.contains(w.getComponent({ name: 'ActionBar' }).element)).toBe(false)
   })
 
   it('only shows the place of a step opened from the progress box', async () => {
