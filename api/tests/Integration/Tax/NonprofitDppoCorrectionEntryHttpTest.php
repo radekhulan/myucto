@@ -531,7 +531,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertSame([-2000, 0], [$found[3]['cents'], $found[4]['cents']]);
     }
 
-    /** Nedaňový dobropis smíšené faktury: vejde-li se do neuznané části, je v pořádku. Větší ukáže upozornění. */
+    /** Nedaňový dobropis smíšené faktury: vejde-li se do neuznané části, je v pořádku. Co přesahuje, do základu patří. */
     public function testForcedCreditNoteOfPartlyDeductibleInvoice(): void
     {
         $period = $this->period;
@@ -545,6 +545,33 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $credit = $this->nonDeductibleCredit($invoice, '-5.00');
         $this->confirm([], [], [$credit => 0]);
         self::assertSame([[], true], [$this->reasons(), $this->check()['can_finalize']]);
+        $large = $this->nonDeductibleCredit($invoice, '-50.00');
+        $this->confirm([], [], [$credit => 0, $large => 0]);
+        self::assertContains(NonprofitDppoCorrectionCheck::FORCED, $this->reasons());
+        $this->assertFinalizationStopped();
+    }
+
+    /** Loni byl náklad uznaný ze 40 %: každý řádek nedaňového dobropisu se do neuznané části vejde, dohromady ne. */
+    public function testForcedCreditNoteLinesAreAddedUp(): void
+    {
+        [$invoice] = $this->priorInvoices([4000]);
+        $credits = $this->postLines([['518', '-60.00'], ['518', '-40.00']], source: $note = $this->purchase($invoice));
+        $this->pdo->prepare('UPDATE purchase_invoices SET tax_deductible=0 WHERE id=?')->execute([$note]);
+        $this->confirm([], [], array_fill_keys($credits, 0));
+        self::assertSame([array_fill_keys($credits, NonprofitDppoCorrectionCheck::PARTIAL), true], [$this->reasons(), $this->check()['can_finalize']]);
+    }
+
+    /** Faktura celá uznaná v obou činnostech: dobropis vrátí hlavní činnost do předmětu daně, zadání nulou proto zastaví. */
+    public function testCorrectionReturningActivityIntoScopeOnSharedInvoice(): void
+    {
+        $this->post('602', '1000.00');
+        $invoice = $this->purchase();
+        [$main] = $this->postLines([['518', '150.00'], ['518', '10.00', ['activity' => 'economic']]], source: $invoice);
+        $credit = $this->post('518', '-100.00', source: $this->purchase($invoice));
+        $this->nonbusiness = [$this->post('602', '100.00'), $main, $credit];
+        $this->confirm([], [], [$credit => 0]);
+        self::assertSame([$credit => NonprofitDppoCorrectionCheck::LOWERED], $this->reasons());
+        $this->assertFinalizationStopped();
     }
 
     /** Nedaňový dobropis celého nákladu, který byl loni uznaný z 80 %: nula správně být nemůže. */

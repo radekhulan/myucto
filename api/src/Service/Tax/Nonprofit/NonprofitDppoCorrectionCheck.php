@@ -66,7 +66,7 @@ final readonly class NonprofitDppoCorrectionCheck
         self::LOWERED => 'Oprava nákladu má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad, a základ daně kvůli uvedeným opravám vychází nižší. Nastavte u všech v daňovém posouzení uznatelnou část podle původního nákladu a posouzení znovu potvrďte. Odmítne-li posouzení opravenou část, protože je oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, přesuňte ji nejdřív do fondu jiného letošního nákladu téže činnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar (fond nákladů ponechte), jako uznatelnou zadejte jen část, kterou nepokryje dotace nebo nezdaněný dar, a zdroj uveďte v jeho doložení. Použitou část zdroje pak další rok znovu nečerpejte.',
         self::FORCED => 'Oprava uznaného nákladu je na daňově neuznatelném účtu nebo dokladu. Základ daně kvůli tomu vychází nižší, nebo to nejde vyloučit. Opravte účet nebo daňovou uznatelnost dokladu, pak v daňovém posouzení načtěte aktuální podklady a znovu ho potvrďte.',
         self::UNKNOWN => 'Zadání opravy nákladu neodpovídá původnímu nákladu a program neumí spočítat, jak by základ daně vyšel se správným zadáním. Nižší základ proto nejde vyloučit. V daňovém posouzení nastavte uznatelnou část opravy podle původního nákladu. Je-li oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, přesuňte ji do fondu jiného letošního nákladu téže činnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar (fond nákladů ponechte), jako uznatelnou zadejte jen část, kterou nepokryje dotace nebo nezdaněný dar, a zdroj uveďte v jeho doložení. Použitou část zdroje pak další rok znovu nečerpejte.',
-        self::DIFFERENT => 'Oprava nákladu má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad. Uvedené opravy dohromady základ daně nesnižují, může být ale zbytečně vyšší. Opravte v daňovém posouzení všechny najednou: po opravě jen některých může základ vyjít nižší a přiznání pak nepůjde finalizovat. Odmítne-li posouzení opravenou část, protože je oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, přesuňte ji nejdřív do fondu jiného letošního nákladu téže činnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar (fond nákladů ponechte), jako uznatelnou zadejte jen část, kterou nepokryje dotace nebo nezdaněný dar, a zdroj uveďte v jeho doložení. Použitou část zdroje pak další rok znovu nečerpejte.',
+        self::DIFFERENT => 'Oprava nákladu má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad. Uvedené opravy dohromady základ daně nesnižují, může být ale zbytečně vyšší. Náklad činnosti mimo předmět daně základ nesnížil, i jeho oprava v jiné činnosti má proto uznatelnou část nulovou. Opravte v daňovém posouzení všechny najednou: po opravě jen některých může základ vyjít nižší a přiznání pak nepůjde finalizovat. Odmítne-li posouzení opravenou část, protože je oprava nákladu z dřívějšího roku ve fondu nákladu hrazeného z dotace nebo daru, přesuňte ji nejdřív do fondu jiného letošního nákladu téže činnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar (fond nákladů ponechte), jako uznatelnou zadejte jen část, kterou nepokryje dotace nebo nezdaněný dar, a zdroj uveďte v jeho doložení. Použitou část zdroje pak další rok znovu nečerpejte.',
         self::FORCED_OFFSET => 'Oprava uznaného nákladu je na daňově neuznatelném účtu nebo dokladu. Uvedené opravy dohromady základ daně nesnižují, může být ale zbytečně vyšší. Opravte účet nebo daňovou uznatelnost dokladu, pak v daňovém posouzení načtěte aktuální podklady a opravte zároveň i ostatní uvedené opravy: po opravě jen některých může základ vyjít nižší a přiznání pak nepůjde finalizovat.',
         self::POOLED => 'Oprava nákladu z dřívějšího roku je ve stejném fondu nákladů jako letošní náklad hrazený z dotace nebo daru a snížila částku, kterou na něj jde čerpat. Ověřte, kolik se z dotace nebo daru na tento náklad opravdu použilo. Bylo-li to víc, než kolik je zadáno, přesuňte opravu v daňovém posouzení do fondu jiného letošního nákladu téže činnosti a čerpání doplňte podle skutečnosti. Není-li takový náklad, zrušte u hrazeného nákladu vazbu na dotaci nebo dar (fond nákladů ponechte), jako uznatelnou zadejte jen část, kterou nepokryje dotace nebo nezdaněný dar, a zdroj uveďte v jeho doložení. Použitou část zdroje pak další rok znovu nečerpejte. Je-li zadané čerpání správné, například protože se oprava započetla proti letošní platbě, základ daně se nemění: posouzení můžete ponechat, nebo jen přesuňte opravu a čerpání neměňte.',
         self::PARTIAL => 'Původní náklad byl daňově uznaný jen zčásti nebo jde o odpis a uznatelná část opravy neodpovídá jeho poměru. Ověřte ji v daňovém posouzení podle toho, které části nákladu se oprava týká. Je-li oprava na daňově neuznatelném účtu nebo dokladu a část z ní má být uznaná, opravte nejdřív účet nebo daňovou uznatelnost dokladu.',
@@ -162,7 +162,7 @@ final readonly class NonprofitDppoCorrectionCheck
             } elseif ($row['decision']['deductible_cents'] !== $target['cents']) {
                 if ($target['certain']) $changes[$id] = $target;
                 // Vyšší uznatelný náklad ztrátovou činnost do předmětu daně nevrátí, základ se nezmění. Nižší ji vrátit může.
-                // Nedaňový účet nebo doklad je v pořádku, když se oprava celá vejde do neuznané části nákladu.
+                // Nedaňový účet nebo doklad je v pořádku, když se neuznané opravy vejdou do neuznané části dokladu.
                 elseif ((NonprofitTaxRules::deductibleZeroReason($row) === null || !$target['fits']) && ($row['classification']['regime'] !== 'out_of_scope' || $target['cents'] < $row['decision']['deductible_cents'])) $reasons[$id] = self::PARTIAL;
             }
         }
@@ -300,7 +300,7 @@ final readonly class NonprofitDppoCorrectionCheck
      * @param list<array<string,mixed>> $adjustments
      * @param array<int,string> $candidates
      * @param array<int,array<string,mixed>> $originals
-     * @return array<int,array{cents:int,certain:bool,fits:bool,title:?string}> `fits` = oprava se vejde do neuznané části nákladu
+     * @return array<int,array{cents:int,certain:bool,fits:bool,title:?string}> `fits` = co je z oprav zadané jako neuznané, se vejde do neuznané části dokladu
      */
     private function expected(int $supplierId, int $periodId, array $rows, array $adjustments, array $candidates, array $originals): array
     {
@@ -323,11 +323,16 @@ final readonly class NonprofitDppoCorrectionCheck
      * @param array<int,string> $candidates
      * @param array<int,array<string,mixed>> $originals
      * @param array<string,array{int,int,?string,string,bool}> $known uznatelná část, částka, titul, činnost původních nákladů a letos mimo předmět daně
-     * @return array<int,array{cents:int,certain:bool,fits:bool,title:?string}> `fits` = oprava se vejde do neuznané části nákladu
+     * @return array<int,array{cents:int,certain:bool,fits:bool,title:?string}> `fits` = co je z oprav zadané jako neuznané, se vejde do neuznané části dokladu
      */
     private static function targets(array $rows, array $candidates, array $originals, array $known): array
     {
-        $out = $notes = [];
+        $out = $notes = $excluded = [];
+        // Kolik z platných dobropisů dokladu je zadáno jako neuznané.
+        foreach ($originals as $line => $original) {
+            $key = implode(',', array_column($original['document'], 'line_id'));
+            if ($original['standing']) $excluded[$key] = ($excluded[$key] ?? 0) + $rows[$candidates[$line]]['decision']['deductible_cents'] - $rows[$candidates[$line]]['amount_cents'];
+        }
         foreach ($originals as $line => $original) {
             $row = $rows[$candidates[$line]];
             $sources = self::sources($original['lines'], $known);
@@ -338,6 +343,7 @@ final readonly class NonprofitDppoCorrectionCheck
             [$deductible, $amount] = self::sums($document ?? []);
             $provable = $document !== null && !str_starts_with((string) $row['account_code'], '551');
             $certain = $provable && ($deductible === 0 || $deductible === $amount);
+            $fits = ($excluded[implode(',', array_column($original['document'], 'line_id'))] ?? 0) <= $amount - $deductible;
             if (!$certain) [$deductible, $amount] = self::sums($sources);
             if ($deductible !== 0 && $deductible !== $amount) {
                 // Řádky stejné činnosti jsou nejbližší odhad.
@@ -346,7 +352,7 @@ final readonly class NonprofitDppoCorrectionCheck
             }
             if ($amount === 0) continue;
             $out[$line] = ['cents' => $deductible === $amount ? $row['amount_cents'] : (int) round($row['amount_cents'] * $deductible / $amount),
-                'certain' => $certain, 'fits' => $amount - $deductible >= -$row['amount_cents'],
+                'certain' => $certain, 'fits' => $fits,
                 'title' => array_column(array_filter([...$sources, ...($document ?? [])], static fn (array $source): bool => $source[0] !== 0), 2)[0] ?? null];
             if (!$provable || $original['basis'] !== CostCorrections::CREDIT_NOTE || !self::whole($document)) continue;
             [$deductible, $amount] = self::sums($document);
@@ -418,15 +424,15 @@ final readonly class NonprofitDppoCorrectionCheck
     }
 
     /**
-     * Doklad v hranicích předmětu daně: letošní řádky činnosti mimo předmět základ nesnížily a uznané nejsou. Jen je-li mimo
-     * předmět celý doklad i jeho oprava, zůstává, jak je zadaný: oprava může činnost do předmětu vrátit.
+     * Doklad v hranicích předmětu daně: letošní řádky činnosti mimo předmět základ nesnížily a uznané nejsou. U opravy, která
+     * je sama mimo předmět, zůstává jako zadaný doklad celý uznaný nebo celý mimo předmět: oprava může činnost do předmětu vrátit.
      *
      * @param ?array<int,array{int,int,?string,string,bool,string}> $document
      * @return ?array<int,array{int,int,?string,string,bool,string}>
      */
     private static function taxed(?array $document, bool $outside): ?array
     {
-        if ($document === null || ($outside && !in_array(false, array_column($document, 4), true))) return $document;
+        if ($document === null || ($outside && (!in_array(false, array_column($document, 4), true) || self::sums($document)[0] === self::sums($document)[1]))) return $document;
 
         return array_map(static fn (array $source): array => $source[4] ? [0] + $source : $source, $document);
     }
