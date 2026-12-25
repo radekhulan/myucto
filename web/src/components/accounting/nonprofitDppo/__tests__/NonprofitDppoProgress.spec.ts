@@ -18,7 +18,7 @@ function status(period: number, extra: Partial<NonprofitDppoStatus> = {}): Nonpr
     readiness: { reload: false, checked: false, calculationReady: false, steps: [] }, acceptance: { accepted: false, stale: false, can_change: true } as never, acceptanceError: false, acceptanceHelps: true,
     filingReady: false, assessment: mocks.assessment as never, outdated: false, finalized: false, reduction: 0, savings: false, savingsFailed: false, savingsUsed: null, unsaved: [], formPeriodUnsupported: false, returnBlock: null, ...extra }
 }
-const head = (value: 'confirmed' | 'withdrawn' | null) => ({ assessment_id: value && 4, revision_no: value ? 2 : 0, status: value }) as NonprofitDppoStatus['assessment']
+const head = (value: 'confirmed' | 'withdrawn' | null) => ({ assessment_id: value && 4, revision_no: value ? 2 : 0, status: value, legal_status: { kind: null, unprovable: false, conflict: value === 'confirmed' ? false : null, manual: false } }) as NonprofitDppoStatus['assessment']
 async function render(first: NonprofitDppoStatus) {
   const w = mount(View, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } } })
   const send = async (value: NonprofitDppoStatus) => { w.getComponent({ name: 'WorkspaceStub' }).vm.$emit('status', value); await flushPromises() }
@@ -92,6 +92,10 @@ it('gives the page the assessment to do exactly when the box shows it', async ()
   expect(await load(null)).toEqual([null, 'unknown'])
   expect(await load(head(null))).toEqual(['assessment', 'todo'])
   expect(await load(head('confirmed'))).toEqual([null, 'done'])
+  const legal = (extra: object) => { const value = head('confirmed') as unknown as { legal_status: object }; return { ...value, legal_status: { ...value.legal_status, ...extra } } as unknown as ReturnType<typeof head> }
+  expect(await load(legal({ conflict: true }))).toEqual(['assessment', 'todo'])
+  expect(await load(legal({ conflict: null }))).toEqual([null, 'unknown'])
+  expect(await load(legal({ conflict: null, unprovable: true }))).toEqual(['profile', 'unknown'])
   expect(await load(head('withdrawn'))).toEqual(['assessment', 'todo'])
   // V uzavřeném období potvrdit nejde a bez profilu je dřív na řadě profil.
   expect(await load(head(null), { period: { id: 7, status: 'closed', fiscal_year: 2025 } as never })).toEqual([null, 'unavailable'])

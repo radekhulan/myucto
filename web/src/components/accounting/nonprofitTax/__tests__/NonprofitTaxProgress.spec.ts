@@ -19,7 +19,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('cs'), t: (key: strin
 
 const base: Omit<NonprofitTaxProgressState, 'verification'> = { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, canFinalizeReturn: true, locked: false,
   profile: 'confirmed', profileRevision: 31, returnBlock: null, findings: 0, draft: 'none', groups: { state: 'none' }, preview: false,
-  assessment: { revision: 2, status: 'confirmed', conversionRequired: false, sameSources: true }, acceptance: null, filing: null }
+  assessment: { revision: 2, status: 'confirmed', conversionRequired: false, sameSources: true, profileConflict: false }, acceptance: null, filing: null }
 const filing = { reload: false, checked: false, calculationReady: false, ready: false, finalized: false, acceptanceHelps: true, reduction: '', savings: false, savingsUsed: null, problem: null }
 function render(state: Partial<typeof base> = {}) {
   return mount(NonprofitTaxProgress, { props: { periodId: 7, state: { ...base, ...state }, signature: 'a' },
@@ -139,14 +139,14 @@ describe('NonprofitTaxProgress', () => {
   })
 
   it('asks the page for its own steps and links the steps of the DPPO page with the period', async () => {
-    const w = render({ findings: 3, assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null } })
+    const w = render({ findings: 3, assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null, profileConflict: false } })
     expect(row(w, 'dimensions').get('[data-row]').attributes('aria-current')).toBe('step')
     await row(w, 'dimensions').get('[data-action]').trigger('click')
     expect(w.emitted('go')).toEqual([['findings']])
     expect(JSON.parse(row(w, 'return').get('a').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-dppo', query: { period: '7', step: 'return' } })
     expect(JSON.parse(row(w, 'acceptance').get('a').attributes('data-to')!).query.step).toBe('acceptance')
     // Akceptovat jde až po ověření připravenosti, odkaz proto vede na něj.
-    await w.setProps({ state: { ...w.props('state'), findings: 0, assessment: { revision: 1, status: 'confirmed', conversionRequired: false, sameSources: true }, draft: 'none', acceptance: { accepted: false, stale: false, canChange: false } } })
+    await w.setProps({ state: { ...w.props('state'), findings: 0, assessment: { revision: 1, status: 'confirmed', conversionRequired: false, sameSources: true, profileConflict: false }, draft: 'none', acceptance: { accepted: false, stale: false, canChange: false } } })
     for (const link of row(w, 'acceptance').findAll('a')) expect(JSON.parse(link.attributes('data-to')!).query.step).toBe('readiness')
     expect(row(w, 'acceptance').find('[data-action=readiness]').exists()).toBe(true)
     await w.setProps({ state: { ...w.props('state'), findings: 3 } })
@@ -155,7 +155,7 @@ describe('NonprofitTaxProgress', () => {
   })
 
   it('leads nowhere while the page is working', async () => {
-    const w = render({ profile: 'missing', assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null } })
+    const w = render({ profile: 'missing', assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null, profileConflict: false } })
     expect(row(w, 'profile').findAll('a')).toHaveLength(2)
     await w.setProps({ loading: true })
     expect(w.findAll('a')).toEqual([])
@@ -179,11 +179,11 @@ describe('NonprofitTaxProgress', () => {
   it('has a button only under the step to do and where a check has to be started', () => {
     const buttons = (state: Partial<typeof base>) => render(state).findAll('[data-action]').map(item => item.attributes('data-action'))
     expect(buttons({})).toEqual(['verify'])
-    expect(buttons({ findings: 2, assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null } })).toEqual(['findings'])
+    expect(buttons({ findings: 2, assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null, profileConflict: false } })).toEqual(['findings'])
   })
 
   it('only switches the panels on the DPPO page, where every step opens and none has a button', async () => {
-    const w = render({ page: 'dppo', profile: 'missing', assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null }, filing })
+    const w = render({ page: 'dppo', profile: 'missing', assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null, profileConflict: false }, filing })
     expect(w.findAll('[data-action], a')).toHaveLength(0)
     const keys = ['profile', 'assessment', 'readiness', 'reduction', 'acceptance', 'return']
     for (const key of keys) await row(w, key).get('[data-row]').trigger('click')
@@ -222,7 +222,7 @@ describe('NonprofitTaxProgress', () => {
 
   it('shows the count of the current step in the collapsed heading', async () => {
     mocks.phone.value = true
-    const w = render({ draft: { issue: null, unchangedSinceRevision: false }, groups: { state: 'complete', rows: 267, decided: 120, missingKinds: 0 }, assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null } })
+    const w = render({ draft: { issue: null, unchangedSinceRevision: false }, groups: { state: 'complete', rows: 267, decided: 120, missingKinds: 0 }, assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null, profileConflict: false } })
     expect(w.get('button').text()).toContain('nonprofitTaxProgress.notes.decided {"decided":120,"rows":267}')
   })
 

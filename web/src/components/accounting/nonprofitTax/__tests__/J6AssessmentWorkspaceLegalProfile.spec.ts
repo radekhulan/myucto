@@ -69,7 +69,7 @@ function render(canManage = true) {
 beforeEach(() => {
   vi.resetAllMocks()
   api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 0, finding_count: 0 }, latest: null })
-  api.history.mockResolvedValue({ head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: null })
+  api.history.mockResolvedValue({ head: { assessment_id: null, revision_no: 0, status: null, legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }, rows: [], after: null })
   api.draftSource.mockResolvedValue({ draft: {}, rows: [], findings: [], after: null })
 })
 
@@ -719,7 +719,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
   it('keeps the history reload notice when an earlier profile refresh finishes later', async () => {
     let rejectRefresh: (value: unknown) => void = () => {}
     // Selhaná obnova po nesouladu nepřepíše novější hlášku o přenačtené historii.
-    api.history.mockResolvedValueOnce({ head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: 'cursor-1' })
+    api.history.mockResolvedValueOnce({ head: { assessment_id: null, revision_no: 0, status: null, legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }, rows: [], after: 'cursor-1' })
       .mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_cursor_stale', message: 'x' } } } })
     api.currentDraft.mockResolvedValueOnce({ draft: null, capabilities: null, legal_profile: status({}) })
       .mockImplementationOnce(() => new Promise((_, reject) => { rejectRefresh = reject }))
@@ -740,7 +740,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
 
   it('applies a profile refresh that finishes after paging the history', async () => {
     let resolveRefresh: (value: unknown) => void = () => {}
-    api.history.mockResolvedValueOnce({ head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: 'cursor-1' })
+    api.history.mockResolvedValueOnce({ head: { assessment_id: null, revision_no: 0, status: null, legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }, rows: [], after: 'cursor-1' })
       .mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_cursor_stale', message: 'x' } } } })
     api.currentDraft.mockResolvedValueOnce({ draft: null, capabilities: null, legal_profile: status({}) })
       .mockImplementationOnce(() => new Promise((resolve) => { resolveRefresh = resolve }))

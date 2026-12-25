@@ -47705,6 +47705,8 @@
         "withdrawn": "withdrawn, confirm again",
         "conversion": "convert to the new format",
         "rejected": "the assessment may no longer be valid, check if it is up to date",
+        "profileConflict": "does not match the legal profile, confirm it again",
+        "manual": "the corporate income tax return cannot use a manual assessment, an assessment by the application's method is needed",
         "sourcesSame": "sources of this period unchanged",
         "sourcesChanged": "the sources have probably changed, check if up to date",
         "unverified": "confirmed, not checked against current sources",

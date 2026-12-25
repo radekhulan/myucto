@@ -37,8 +37,7 @@ final readonly class J6AssessmentReadService
         $latest = null;
         if ($head['assessment_id'] !== null) {
             if ($head['storage_version'] === 'paged_v2') {
-                $assessment = $this->ownedById($supplierId, $head['assessment_id']);
-                $latest = $this->view($assessment) + ['legal_profile_conflict' => $this->legalProfileConflict($assessment)];
+                $latest = $this->summaryById($supplierId, $head['assessment_id']);
             } else {
                 $latest = ['id' => $head['assessment_id'], 'supplier_id' => $supplierId,
                     'period_id' => $periodId, 'revision_no' => $head['revision_no'],
@@ -48,25 +47,10 @@ final readonly class J6AssessmentReadService
                     'created_at' => $head['created_at'], 'summary' => null,
                     'source_input_hash' => $head['source_input_hash'],
                     'snapshot_input_hash' => $head['source_input_hash'], 'receipt_hash' => null,
-                    'conversion_required' => true, 'legal_profile' => null, 'legal_profile_conflict' => null];
+                    'conversion_required' => true, 'legal_profile' => null];
             }
         }
         return ['source' => $this->currentSourceHeader($supplierId, $periodId), 'latest' => $latest];
-    }
-
-    /**
-     * Nesouhlasí postavení potvrzené revize s dnešním profilem nebo modulem SVJ? Stejné pravidlo jako kontrola před
-     * uzávěrkou; null = nejde říct (odvolání, revize bez hlavičky rozhodnutí, profil, který nejde doložit).
-     */
-    private function legalProfileConflict(array $assessment): ?bool
-    {
-        if ($assessment['status'] !== 'confirmed' || ($assessment['decision_header'] ?? null) === null) return null;
-        try {
-            $context = $this->legalMatch->context($assessment['supplier_id'], $assessment['period_id']);
-        } catch (TaxReturnException | NonprofitTaxAssessmentException) {
-            return null;
-        }
-        return J6LegalProfileMatch::confirmedConflict($assessment['decision_header'], $context) !== null;
     }
 
     public function currentSourcePage(int $supplierId, int $periodId, ?array $after = null, int $limit = 500): array
@@ -117,6 +101,29 @@ final readonly class J6AssessmentReadService
     public function historyHeader(int $supplierId, int $periodId): array
     {
         return $this->assessments->historyHeader($supplierId, $periodId);
+    }
+
+    /**
+     * Právní profil období a shoda poslední potvrzené revize s ním: stejné pravidlo jako kontrola před uzávěrkou, bez
+     * čtení deníku. `conflict` null = nejde říct (bez potvrzené revize, starší formát, profil, který nejde doložit);
+     * `manual` = ruční posouzení, které DPPO 504 nepřevezme, i když postavení odpovídá.
+     *
+     * @param array{assessment_id: ?int, status: ?string, storage_version: ?string} $head hlava historie období
+     * @return array{kind: ?string, unprovable: bool, conflict: ?bool, manual: bool}
+     */
+    public function legalStatus(int $supplierId, int $periodId, array $head): array
+    {
+        $decision = $head['assessment_id'] !== null && $head['status'] === 'confirmed' && $head['storage_version'] === 'paged_v2'
+            ? $this->ownedById($supplierId, $head['assessment_id'])['decision_header'] ?? null : null;
+        $manual = $decision !== null && array_key_exists('method', $decision);
+        try {
+            $context = $this->legalMatch->context($supplierId, $periodId);
+        } catch (TaxReturnException | NonprofitTaxAssessmentException) {
+            return ['kind' => null, 'unprovable' => true, 'conflict' => null, 'manual' => $manual];
+        }
+        return ['kind' => $context['legal_profile']['profile']['kind'] ?? null, 'unprovable' => false,
+            'conflict' => $decision === null ? null : J6LegalProfileMatch::confirmedConflict($decision, $context) !== null,
+            'manual' => $manual];
     }
 
     public function calculationPage(int $supplierId, int $periodId, int $assessmentId, string $kind,

@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest'
 import cs from '@/i18n/cs.json'
 import en from '@/i18n/en.json'
 import {
-  currentStepIndex, nonprofitTaxSteps, nonprofitTaxStepPlace, verificationStep,
+  currentStepIndex, nonprofitTaxAssessmentState, nonprofitTaxSteps, nonprofitTaxStepPlace, verificationStep,
   type NonprofitTaxDraftIssue, type NonprofitTaxProgressState, type NonprofitTaxStep, type NonprofitTaxStepKey, type NonprofitTaxVerification,
 } from '../nonprofitTaxSteps'
 
-const none = { revision: 0, status: null, conversionRequired: false, sameSources: null }
-const confirmedRevision = { revision: 3, status: 'confirmed' as const, conversionRequired: false, sameSources: true }
+const none = { revision: 0, status: null, conversionRequired: false, sameSources: null, profileConflict: null }
+const confirmedRevision = { revision: 3, status: 'confirmed' as const, conversionRequired: false, sameSources: true, profileConflict: false }
 /** Nový uživatel s právem uzávěrky na začátku období. */
 function state(extra: Partial<NonprofitTaxProgressState> = {}): NonprofitTaxProgressState {
   return { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, canFinalizeReturn: true, locked: false, profile: 'confirmed', profileRevision: 31, returnBlock: null, findings: 0,
@@ -100,7 +100,7 @@ describe('nonprofitTaxSteps', () => {
   it('does not call a confirmed revision done that contradicts the legal profile', () => {
     const s = state({ assessment: { ...confirmedRevision, profileConflict: true }, draft: { issue: 'profileConflict', unchangedSinceRevision: true } })
     expect(step(s, 'draft')).toMatchObject({ status: 'todo', action: 'restore', note: { code: 'draft.profileConflict' } })
-    expect(step(s, 'assessment')).toMatchObject({ status: 'waiting', note: { code: 'assessment.rejected' } })
+    expect(step(s, 'assessment')).toMatchObject({ status: 'waiting', note: { code: 'assessment.profileConflict' } })
     expect(statuses(s)).toMatchObject({ decisions: 'waiting', preview: 'waiting', acceptance: 'waiting' })
     // Čisté ověření serveru je novější než načtený koncept; v uzavřeném období platí revize.
     expect(statuses({ ...s, verification: verified() })).toMatchObject({ draft: 'done', assessment: 'done', acceptance: 'todo' })
@@ -118,6 +118,53 @@ describe('nonprofitTaxSteps', () => {
     expect(step({ ...s, draft: { issue: null, unchangedSinceRevision: false } }, 'assessment').status).not.toBe('done')
     // Nesoulad jen vlastního konceptu revizi kolegy nezpochybní.
     expect(statuses({ ...s, assessment: confirmedRevision })).toMatchObject({ draft: 'done', assessment: 'done', acceptance: 'todo' })
+  })
+
+  it('tells on the DPPO page whether the revision can be used before the readiness is checked', () => {
+    const filing = { checked: false, reload: false, calculationReady: false, ready: false, finalized: false, acceptanceHelps: true, reduction: null, savings: false, savingsUsed: null, problem: null }
+    const dppo = (assessment: object, extra: object = {}) => state({ page: 'dppo', findings: null, draft: null, groups: { state: 'none' }, assessment: { ...confirmedRevision, sameSources: null, ...assessment }, filing: { ...filing, ...extra } as never })
+    expect(step(dppo({ profileConflict: false }), 'assessment').status).toBe('done')
+    expect(step(dppo({ profileConflict: true }), 'assessment')).toMatchObject({ status: 'todo', note: { code: 'assessment.profileConflict' } })
+    expect(step(dppo({ profileConflict: true }), 'readiness').status).toBe('waiting')
+    // Neznámá shoda ověření nebrání, to ji zjistí.
+    expect(step(dppo({ profileConflict: null }), 'assessment').status).toBe('unknown')
+    expect(step(dppo({ profileConflict: null }), 'readiness').status).toBe('todo')
+    expect(step(dppo({ profileConflict: null }, { checked: true, calculationReady: true }), 'assessment').status).toBe('done')
+    expect(statuses(dppo({ profileConflict: false, manual: true }))).toMatchObject({ assessment: 'done', readiness: 'unavailable', acceptance: 'unavailable', return: 'unavailable' })
+  })
+
+  it('shows the assessment the same on both pages and done only when the server proves the match', () => {
+    const filing = { checked: false, reload: false, calculationReady: false, ready: false, finalized: false, acceptanceHelps: true, reduction: null, savings: false, savingsUsed: null, problem: null }
+    const roles: [string, Partial<NonprofitTaxProgressState>][] = [
+      ['accountant with a draft', { draft: { issue: null, unchangedSinceRevision: true } }],
+      ['accountant with an older draft', { draft: { issue: 'profileConflict', unchangedSinceRevision: true } }],
+      ['colleague without a draft', { draft: 'none' }],
+      ['reader', { draft: null, canManage: false, canClassify: false, canFinalizeReturn: false, groups: { state: 'none' } }],
+    ]
+    let done = 0
+    for (const kind of ['narrow_vpp', null]) for (const unprovable of [false, true]) for (const conflict of [false, true, null]) for (const manual of [false, true])
+      for (const rejected of [false, true]) for (const locked of [false, true]) for (const [role, rights] of roles) {
+        // Nedoložitelný profil shodu nikdy nedokládá.
+        if (unprovable && conflict !== null) continue
+        const name = JSON.stringify({ kind, unprovable, conflict, manual, rejected, locked, role })
+        const assessment = { ...nonprofitTaxAssessmentState({ assessment_id: 4, revision_no: 3, status: 'confirmed', legal_status: { kind, unprovable, conflict, manual } }), rejected }
+        const profile = unprovable ? 'unavailable' as const : 'confirmed' as const
+        const here = nonprofitTaxSteps(state({ ...rights, locked, profile, assessment: { ...assessment, sameSources: true } }))
+        const there = nonprofitTaxSteps(state({ ...rights, page: 'dppo', locked, profile, findings: null, draft: null, groups: { state: 'none' }, assessment, filing: filing as never }))
+        const [own, dppo] = [here, there].map(steps => steps.find(item => item.key === 'assessment')!) as [NonprofitTaxStep, NonprofitTaxStep]
+        const proven = conflict === false && !rejected
+        expect([own.status === 'done', dppo.status === 'done'], name).toEqual([proven, proven])
+        if (!proven && !locked) expect(own.note, name).toEqual(dppo.note)
+        for (const steps of [here, there]) expect(steps.filter(item => item.status === 'todo').length, name).toBeLessThanOrEqual(1)
+        if (proven) done++
+      }
+    expect(done).toBe(2 * 2 * 2 * roles.length)
+  })
+
+  it('does not send a manual assessment back to the readiness that always refuses it', () => {
+    const s = state({ assessment: { ...confirmedRevision, profileConflict: false, manual: true, rejected: true }, draft: 'none', verification: verified() })
+    expect(statuses(s)).toMatchObject({ assessment: 'done', acceptance: 'unavailable', return: 'unavailable' })
+    expect(step(s, 'acceptance').note).toEqual({ code: 'assessment.manual' })
   })
 
   it('counts the steps of a confirmed revision as done for a colleague and a reader', () => {
@@ -205,7 +252,7 @@ describe('nonprofitTaxSteps', () => {
     expect(step(state({ assessment: confirmedRevision, draft: 'none' }), 'assessment')).toMatchObject({ status: 'done', action: 'verify', note: { code: 'assessment.sourcesSame' } })
     const changed = state({ draft: 'none', assessment: { ...confirmedRevision, sameSources: false } })
     expect(step(changed, 'assessment')).toMatchObject({ status: 'unknown', action: 'verify', note: { code: 'assessment.sourcesChanged' } })
-    expect(step({ ...changed, locked: true }, 'assessment')).toMatchObject({ status: 'done', note: { code: 'assessment.unverified' } })
+    expect(step({ ...changed, locked: true }, 'assessment')).toMatchObject({ status: 'unknown', note: { code: 'assessment.unverified' } })
   })
 
   it('maps the currency check to the steps', () => {

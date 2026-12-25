@@ -3,6 +3,8 @@ import { computed, onActivated, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { nonprofitDppoApi } from '@/api/nonprofitDppo'
+import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
+import type { J6HistoryHead } from '@/api/nonprofitTaxJ6Types'
 import type { AcceptanceState, LegalOverview } from '@/api/nonprofitDppoTypes'
 import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import { useAuthStore } from '@/stores/auth'
@@ -51,6 +53,8 @@ const legal = shallowRef<LegalOverview | null>(null)
 const legalFailed = ref(false)
 /** Profil se potvrdil jinde a přehled plochy o něm ještě neví: jeho stav i dřívější ověření aktuálnosti jsou neznámé. */
 const profileOutdated = ref(false)
+/** Hlava historie po návratu na stránku, liší-li se od načteného přehledu: revize nebo její shoda s profilem se změnily jinde. */
+const returnedHead = shallowRef<J6HistoryHead | null>(null)
 let extrasTicket = 0
 
 watch([periodId, supplierId], () => {
@@ -59,6 +63,7 @@ watch([periodId, supplierId], () => {
   legal.value = null
   legalFailed.value = false
   profileOutdated.value = false
+  returnedHead.value = null
   previewBlocked.value = false
   knownRevision = null
   extrasTicket++
@@ -75,7 +80,10 @@ function progressChanged(state: J6WorkspaceProgress | null) {
     if (status === 'withdrawn' || (knownRevision !== null && knownRevision !== revision)) verifyDone()
     knownRevision = revision
   }
-  if (loaded) profileOutdated.value = false
+  if (loaded) {
+    profileOutdated.value = false
+    returnedHead.value = null
+  }
   if (loaded) void loadExtras()
 }
 /** Údaje, které plocha nemá; po každém načtení přehledu, aby se ukázala i změna z jiné stránky. Chyba = krok zůstane neověřený. */
@@ -112,7 +120,16 @@ async function loadExtras(returned = false) {
 useReturnRefresh(async () => {
   if (progressLoading.value) return
   const before = legal.value, place = supplierId.value + ':' + periodId.value
-  await loadExtras(true)
+  const [, head] = await Promise.all([loadExtras(true),
+    nonprofitTaxJ6Api.history(supplierId.value, periodId.value, null, 1).then(page => page.head, () => null)])
+  if (place !== supplierId.value + ':' + periodId.value || progressLoading.value) return
+  const shown = progress.value?.head
+  if (head && shown) {
+    const changed = head.assessment_id !== shown.assessment_id || JSON.stringify(head.legal_status) !== JSON.stringify(shown.legal_status)
+    // Bez vlastního konceptu není o co přijít, přehled se načte celý.
+    if (changed && (!canManage.value || progress.value?.draft === 'none')) return void (reloadKey.value += 1)
+    returnedHead.value = changed ? head : null
+  }
   if (!canManage.value || !legal.value || place !== supplierId.value + ':' + periodId.value) return
   // Bez dřívějšího čtení není revizi s čím porovnat, jistá je jen změna z nepotvrzeného profilu.
   if (before ? before.latest?.id === legal.value.latest?.id : progress.value?.profile !== 'missing' || !legal.value.latest) return
@@ -122,7 +139,7 @@ useReturnRefresh(async () => {
 const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null>(() => {
   const state = progress.value
   if (!state) return null
-  const profile = legal.value
+  const profile = legal.value, moved = returnedHead.value
   // Kdo nemá koncept, pozná uzavřené období jen z profilu. Bez něj by box nabízel, co server odmítne.
   if (!canManage.value && !profile) return null
   return {
@@ -132,13 +149,15 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     canReadReports: auth.can('reports'),
     canFinalizeReturn: auth.can('reports.finalize', 'write'),
     locked: state.locked || (profile !== null && !['open', 'closing'].includes(profile.period.status)),
-    profile: profileOutdated.value ? 'outdated' : state.profile ?? (profile && !canManage.value ? (profile.latest ? 'confirmed' : 'missing') : null),
+    profile: profileOutdated.value ? 'outdated' : state.profile ?? (profile && !canManage.value ? (!profile.latest ? 'missing' : state.head.legal_status.unprovable ? 'unavailable' : 'confirmed') : null),
     profileRevision: profile?.latest?.id ?? null,
     findings: state.findings,
-    draft: state.draft,
+    // Vlastní koncept se posuzoval proti dřívějšímu profilu; dokud se přehled neobnoví, nic nedokládá.
+    draft: moved && state.draft !== 'none' ? null : state.draft,
     groups: state.groups,
     preview: state.preview,
-    assessment: state.assessment && { ...state.assessment, rejected: verifyRequested.value || state.assessment.rejected },
+    assessment: state.assessment && { ...state.assessment, ...(moved ? { profileConflict: moved.legal_status.conflict } : {}),
+      rejected: verifyRequested.value || state.assessment.rejected || (moved !== null && moved.assessment_id !== state.head.assessment_id) },
     acceptance: acceptance.value ? { accepted: acceptance.value.accepted, stale: acceptance.value.stale, canChange: acceptance.value.can_change } : null,
     returnBlock: profile ? nonprofitDppoReturnBlock(profile.capabilities) : null,
     filing: null,
@@ -160,7 +179,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     @progress="progressChanged"
   >
     <template #progress>
-      <NonprofitTaxProgress v-if="boxState" :key="supplierId + ':' + periodId" :period-id="periodId" :state="boxState" :signature="progress?.signature + (profileOutdated ? ':profile' : '')"
+      <NonprofitTaxProgress v-if="boxState" :key="supplierId + ':' + periodId" :period-id="periodId" :state="boxState" :signature="progress?.signature + (profileOutdated ? ':profile' : '') + (returnedHead ? JSON.stringify(returnedHead) : '')"
         :loading="progressLoading" @go="action => workspace?.goToStep(action)" @open="place => workspace?.openStep(place)" @preview-blocked="blocked => previewBlocked = blocked" @verified="verifyDone" />
       <p v-else-if="legalFailed" role="alert" data-test="progress-unavailable" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ t('nonprofitTaxProgress.loadFailed') }}</p>
     </template>

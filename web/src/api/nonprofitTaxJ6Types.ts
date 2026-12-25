@@ -465,11 +465,11 @@ export interface J6AssessmentSummary {
   snapshot_input_hash: string | null
   receipt_hash: string | null
   legal_profile?: J6LegalProfilePin | null
-  /** Jen v přehledu období: postavení revize nesouhlasí s dnešním profilem; null = server neví. */
-  legal_profile_conflict?: boolean | null
   conversion_required?: boolean
 }
-export interface J6HistoryHead { assessment_id: number | null; revision_no: number; status: J6AssessmentStatus | null }
+/** Dnešní profil období a shoda poslední potvrzené revize s ním; conflict null = server neví, manual = DPPO 504 posouzení nepřevezme. */
+export interface J6LegalStatus { kind: string | null; unprovable: boolean; conflict: boolean | null; manual: boolean }
+export interface J6HistoryHead { assessment_id: number | null; revision_no: number; status: J6AssessmentStatus | null; legal_status: J6LegalStatus }
 export interface J6AssessmentHistoryPage { head: J6HistoryHead; rows: J6AssessmentSummary[]; after: string | null }
 export interface J6PeriodSummary { source: J6CurrentSourceHeader; latest: J6AssessmentSummary | null }
 export interface J6CurrentDraft {

@@ -54,7 +54,7 @@ describe('J6 joint allocation change notice', () => {
 describe('J6 workspace with a changed joint allocation source', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    api.history.mockResolvedValue({ head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: null })
+    api.history.mockResolvedValue({ head: { assessment_id: null, revision_no: 0, status: null, legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }, rows: [], after: null })
     api.currentDraft.mockResolvedValue({ draft: null, capabilities: null, legal_profile: null })
   })
 

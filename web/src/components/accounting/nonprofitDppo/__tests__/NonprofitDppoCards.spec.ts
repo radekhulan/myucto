@@ -30,7 +30,7 @@ const acceptance = (over: object = {}) => ({ accepted: false, stale: false, head
 const nativeState = (over: object = {}, addback = 0) => ({ return: { type: 'po', year: 2025, inputs: {}, status: 'draft', row_version: 4 }, podklady: { accounting_decree: '504', period: period(2025) }, nonprofit_filing_proof_hash: 'proof', computed: { nonprofit: { filing_obligation: { required: true, legal_basis: 'Synthetic law', unused_reduction_addback_kc: addback }, saving: { saving_kc: 21000 } } }, ...over })
 const saving = (from: number, over: object = {}) => ({ source: { id: from * 10, period_id: from, snapshot_id: 1, reduction_kc: 1000, saving_cents: '21000', basis: { period: period(from), legal_profile: { profile: { kind: 'narrow_vpp', entity_type: 'association' } } }, record_hash: 's' }, events: [], remaining_cents: '21000', void: false, head_hash: 'head', next_period: period(from + 1), eligibility: { ready: true, code: null, message: null }, eligible_costs: [], ...over })
 const savings = (...sources: object[]) => ({ capabilities: { can_confirm: true, session_only: true }, sources })
-const head = (state: string | null, revision = 1) => ({ head: { assessment_id: state && 4, revision_no: revision, status: state }, rows: [], after: null })
+const head = (state: string | null, revision = 1) => ({ head: { assessment_id: state && 4, revision_no: revision, status: state, legal_status: { kind: null, unprovable: false, conflict: state === 'confirmed' ? false : null, manual: false } }, rows: [], after: null })
 const RouterLink = { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' }
 const props = { supplier: 1, canManage: true, canEditReturn: true, canWriteAccounting: true, canReadReports: true, canCreatePeriod: true }
 let w: VueWrapper

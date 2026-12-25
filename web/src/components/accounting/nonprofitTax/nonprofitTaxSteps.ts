@@ -1,3 +1,5 @@
+import type { J6HistoryHead } from '@/api/nonprofitTaxJ6Types'
+
 /**
  * Kroky boxu „Postup“ daňového posouzení a DPPO 504 (#402 bod 7). Čistá funkce: stránky dodají stav, který už mají načtený,
  * a dostanou kódy stavů, poznámek a akcí (texty skládá NonprofitTaxProgress). Co stránka neví, je `unknown`, nikdy `done`.
@@ -45,7 +47,9 @@ export interface NonprofitTaxAssessmentState {
   /** Odkaz odjinud nebo změna profilu od načtení říká, že revize nemusí platit: do ověření není hotová, i když podklady období sedí. */
   rejected?: boolean
   /** Podle serveru postavení revize nesouhlasí s dnešním právním profilem; nesoulad vlastního konceptu to neznamená. null = server neví, tedy neověřeno. */
-  profileConflict?: boolean | null
+  profileConflict: boolean | null
+  /** Ruční posouzení: pro uzávěrku platí, DPPO 504 ho nepřevezme. */
+  manual?: boolean
 }
 /** Výsledek kontroly „Ověřit aktuálnost“ (`checks/nonprofit_tax_assessment`), už rozdělený podle kroků. */
 export interface NonprofitTaxVerification {
@@ -88,6 +92,23 @@ export interface NonprofitTaxProgressState {
   priorYears?: string | null
 }
 
+/** Stav posouzení z hlavy historie; jediný převod pro stránku posouzení i DPPO, stránky k němu jen přidávají, co vědí navíc. */
+export function nonprofitTaxAssessmentState(head: J6HistoryHead): NonprofitTaxAssessmentState {
+  return { revision: head.revision_no, status: head.status, conversionRequired: false, sameSources: null,
+    profileConflict: head.legal_status.conflict, manual: head.legal_status.manual }
+}
+/**
+ * Dá se potvrzené revizi věřit? Společné pravidlo obou stránek: `valid` jen při shodě, kterou doložil server
+ * (`proven` = novější ověření, které ji posoudilo), všechno ostatní znamená, že krok není hotový.
+ */
+export function revisionStanding(a: NonprofitTaxAssessmentState, proven: boolean): 'valid' | 'conflict' | 'doubted' | 'unknown' {
+  if (proven) return 'valid'
+  if (a.profileConflict === true) return 'conflict'
+  if (a.rejected) return 'doubted'
+  return a.profileConflict === false ? 'valid' : 'unknown'
+}
+const STANDING_NOTES = { conflict: 'assessment.profileConflict', doubted: 'assessment.rejected', unknown: 'assessment.unverified' } as const
+
 type Raw = Omit<NonprofitTaxStep, 'status' | 'action'> & { state: 'done' | 'ready' | 'open' | 'optional' | 'unknown' | 'unavailable'; action: NonprofitTaxStepAction | null; allowed: boolean }
 
 const DRAFT_ACTIONS: Record<NonprofitTaxDraftIssue, NonprofitTaxStepAction> = {
@@ -113,8 +134,11 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   // Změna dřívějšího roku podklady tohoto období nemění: koncept ani rozhodnutí se kvůli ní nedělají znovu.
   const withdrawFirst = confirmed && !s.locked && check?.withdrawFirst === true
   // Přednost má ověření, které shodu posoudilo (s nálezem u profilu ji server neposuzuje).
-  const profileConflict = confirmed && !(check && !check.profile.length) && s.assessment?.profileConflict === true
-  const covered = confirmed && (withdrawFirst || !ownChanges && !refused && (s.locked || !profileConflict))
+  const proven = check ? !check.profile.length : s.filing?.calculationReady === true
+  const standing = confirmed ? revisionStanding(s.assessment!, proven) : 'valid'
+  const covered = confirmed && (withdrawFirst || !ownChanges && !refused && (s.locked || standing !== 'conflict'))
+  // Ověření připravenosti by ruční posouzení vždy odmítlo a poslalo zpátky na posouzení, které je v pořádku.
+  const manual = confirmed && s.assessment?.manual === true
   const part = note('partOfRevision', { revision: s.assessment?.revision ?? 0 })
   const raw = (key: NonprofitTaxStepKey, state: Raw['state'], extra: { note?: NonprofitTaxStepNote | null; action?: NonprofitTaxStepAction | null; allowed?: boolean; who?: NonprofitTaxStepRight } = {}): Raw =>
     ({ key, state, note: extra.note ?? null, action: extra.action ?? null, allowed: extra.allowed ?? s.canManage, who: extra.who ?? 'close' })
@@ -173,8 +197,9 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     if (problem === 'assessment') return raw('assessment', 'open', { note: note('problem') })
     if (a === null) return raw('assessment', 'unknown', { allowed: true })
     if (s.page === 'dppo') {
-      return problem === 'profile' ? raw('assessment', 'unknown', { note: note('assessment.checkFindings') })
-        : raw('assessment', 'done', { note: note('assessment.confirmed', { revision: a.revision }) })
+      if (problem === 'profile') return raw('assessment', 'unknown', { note: note('assessment.checkFindings') })
+      if (standing !== 'valid') return raw('assessment', standing === 'unknown' ? 'unknown' : 'open', { note: note(STANDING_NOTES[standing]) })
+      return raw('assessment', 'done', { note: note('assessment.confirmed', { revision: a.revision }) })
     }
     if (a.conversionRequired) return raw('assessment', 'open', { note: note('assessment.conversion'), action: 'history' })
     // Ověření spustí i čtenář: kontrola jen čte.
@@ -183,15 +208,14 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     if (refused) return raw('assessment', 'open', { note: texts(check!.assessment), ...(s.locked ? verify : { action: withdrawFirst ? 'history' as const : 'confirm' as const }) })
     if (ownChanges && s.preview && draftReady) return raw('assessment', 'open', { note: note('assessment.ownChanges'), action: 'confirm' })
     // Připravený náhled výše má přednost: server ho nad neplatnými podklady nevydá. Uzavřené období další kroky neblokuje.
-    if ((a.rejected || profileConflict) && !check) return raw('assessment', s.locked ? 'unknown' : 'open', { ...verify, note: note('assessment.rejected') })
+    if (!check && standing !== 'valid') return raw('assessment', s.locked || standing === 'unknown' ? 'unknown' : 'open', { ...verify, note: note(STANDING_NOTES[standing]) })
     if (check) {
       // Nález u podkladů nebo profilu není potvrzení aktuálnosti revize.
       const clean = !check.dimensions.length && !check.profile.length
       return clean ? raw('assessment', 'done', { ...verify, note: note(ownChanges ? 'assessment.verifiedOwnChanges' : 'assessment.verified', { time: check.at }) })
         : raw('assessment', 'unknown', { ...verify, note: note('assessment.checkFindings') })
     }
-    if (a.profileConflict === null) return raw('assessment', 'unknown', { ...verify, note: note('assessment.unverified') })
-    if (a.sameSources === false && !s.locked) return raw('assessment', 'unknown', { ...verify, note: note('assessment.sourcesChanged') })
+    if (a.sameSources === false) return raw('assessment', 'unknown', { ...verify, note: note(s.locked ? 'assessment.unverified' : 'assessment.sourcesChanged') })
     return raw('assessment', 'done', { ...verify,
       note: note(ownChanges ? 'assessment.ownChanges' : a.sameSources ? 'assessment.sourcesSame' : 'assessment.unverified') })
   }
@@ -202,6 +226,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   /** Ověření jen čte, spustí ho každá role. */
   function readiness(): Raw {
     const f = s.filing
+    if (manual) return raw('readiness', 'unavailable', { note: note('assessment.manual') })
     if (s.returnBlock?.message) return raw('readiness', 'unavailable', { note: blockNote(s.returnBlock) })
     if (f?.calculationReady) return raw('readiness', 'done')
     // Co se v uzavřeném období nedá opravit, na tom neprojde ani ověření.
@@ -223,6 +248,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   function acceptance(): Raw {
     // Akceptace se vede k formuláři; bez něj by se ukázala ta, která patří staršímu.
     if (s.returnBlock) return raw('acceptance', 'unavailable', { note: blockNote(s.returnBlock) })
+    if (manual) return raw('acceptance', 'unavailable', { note: note('assessment.manual') })
     const a = s.acceptance
     // Výpočet na akceptaci čeká, ale její stav se nenačetl: náprava je v tomto kroku.
     if (a === null && s.filing?.calculationReady && s.filing.acceptanceHelps && !s.filing.ready) return raw('acceptance', 'open', { note: note('acceptance.loadFailed'), action: 'acceptance', allowed: true })
@@ -238,6 +264,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
   }
   function filing(): Raw {
     const f = s.filing
+    if (manual) return raw('return', 'unavailable', { note: note('assessment.manual') })
     const reader = { allowed: s.canReadReports, who: 'reports' } as const
     if (s.returnBlock) return raw('return', 'unavailable', { note: blockNote(s.returnBlock) })
     if (f === null) return raw('return', 'unknown', { ...reader, action: 'filing' })
@@ -274,7 +301,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     const locked = s.locked && !convert && (step.state === 'open' ? closed || (!['readiness', 'acceptance', 'return'].includes(step.key))
       : step.state === 'unknown' && DRAFT_STEPS.has(step.key) && s.assessment !== null && !confirmed)
     if (locked && step.state === 'open') closed = true
-    const reason = step.note !== null && ('text' in step.note || step.note.code === 'problem')
+    const reason = step.note !== null && ('text' in step.note || step.note.code === 'problem' || step.note.code === STANDING_NOTES.conflict)
     let status: NonprofitTaxStepStatus
     if (locked) status = 'unavailable'
     // Připravené přiznání nepředběhne dřívější krok, který se mezitím znovu otevřel.

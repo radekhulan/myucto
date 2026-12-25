@@ -336,7 +336,8 @@ final class J6NonprofitTaxHttpTest extends TestCase
         [$status, $first] = $confirm('synthetic-http-life-1-' . $this->supplier, null);
         self::assertSame(200, $status, json_encode($first));
         [$status, $page] = $this->http('GET', $this->base() . '/history', query: ['limit' => 1]);
-        self::assertSame(['assessment_id' => $first['assessment_id'], 'revision_no' => 1, 'status' => 'confirmed'], $page['head']);
+        self::assertSame(['assessment_id' => $first['assessment_id'], 'revision_no' => 1, 'status' => 'confirmed',
+            'legal_status' => ['kind' => null, 'unprovable' => false, 'conflict' => false, 'manual' => false]], $page['head']);
         [$status, $tail] = $this->http('GET', $this->base() . '/history', query: ['limit' => 1, 'after' => $page['after']]);
         self::assertSame(200, $status, json_encode($tail));
         self::assertSame([], $tail['rows']);

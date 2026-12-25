@@ -10,7 +10,7 @@ import NonprofitDppoWorkspace from '@/components/accounting/nonprofitDppo/Nonpro
 import { SOURCES_INCOMPLETE_CODE, firstFailedStep } from '@/components/accounting/nonprofitDppo/nonprofitDppoNextStep'
 import type { NonprofitDppoStatus } from '@/components/accounting/nonprofitDppo/nonprofitDppoStatus'
 import NonprofitTaxProgress from '@/components/accounting/nonprofitTax/NonprofitTaxProgress.vue'
-import { currentStepIndex, NONPROFIT_DPPO_STEPS, nonprofitTaxSteps, type NonprofitDppoStepKey, type NonprofitTaxProgressState, type NonprofitTaxStepKey } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
+import { currentStepIndex, NONPROFIT_DPPO_STEPS, nonprofitTaxAssessmentState, nonprofitTaxSteps, type NonprofitDppoStepKey, type NonprofitTaxProgressState, type NonprofitTaxStepKey } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
 const supplier = useSupplierStore(), auth = useAuthStore(), route = useRoute(), router = useRouter(), { locale } = useI18n()
 // Odkaz z daňového posouzení J6 předvybere jeho období (?period=ID).
 const initialPeriod = computed(() => Number(route.query.period) || 0)
@@ -81,14 +81,14 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     canReadReports: canReadReports.value,
     canFinalizeReturn: auth.can('reports.finalize', 'write'),
     locked: !['open', 'closing'].includes(s.period.status),
-    profile: !s.profile ? 'missing' : rejected ? 'unavailable' : 'confirmed',
+    profile: !s.profile ? 'missing' : rejected || (s.assessment?.legal_status.unprovable && !s.readiness.calculationReady) ? 'unavailable' : 'confirmed',
     profileRevision: s.profile?.id ?? null,
     returnBlock: s.returnBlock,
     findings: null,
     draft: null,
     groups: { state: 'none' },
     preview: false,
-    assessment: s.assessment ? { revision: s.assessment.revision_no, status: s.assessment.status, conversionRequired: false, sameSources: null } : null,
+    assessment: s.assessment && nonprofitTaxAssessmentState(s.assessment),
     acceptance: s.acceptance && !s.acceptanceError ? { accepted: s.acceptance.accepted, stale: s.acceptance.stale, canChange: s.acceptance.can_change } : null,
     filing: { checked: s.readiness.checked, reload: s.readiness.reload, calculationReady: s.readiness.calculationReady && !s.readiness.reload, ready: s.filingReady, finalized: s.finalized, acceptanceHelps: s.acceptanceHelps, savings: s.savings, savingsFailed: s.savingsFailed,
       reduction: s.reduction === null ? null : s.reduction > 0 ? money(s.reduction) : '',

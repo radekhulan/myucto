@@ -84,13 +84,13 @@ const sourcePage = { draft, rows: [{ id: 'line:1', line_id: 1, entry_id: 2, line
   activity_kind_id: null, tax_regime: 'subject', mandatory_non_deductible: false, neutral: false, axes: [],
   provenance: {}, origin: { line_id: 1, type: 'journal', id: 2 }, source_type: 'journal', source_id: 2,
   allocation: null, module_facts: [] }], findings: [], after: 'opaque-next-source', decision_kinds: { 'line:1': { decision_kind: 'revenue' } } }
-const emptyHead = { assessment_id: null, revision_no: 0, status: null }
+const emptyHead = { assessment_id: null, revision_no: 0, status: null, legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }
 const pagedRevision = {
   id: 9, supplier_id: 22, period_id: 7, revision_no: 1, previous_id: null, status: 'confirmed',
   reason: 'Prior review', ruleset: 'j6-2027', storage_version: 'paged_v2', created_by: 3,
   created_at: '2027-01-01T00:00:00Z', summary: { accounting_result_cents: 100, excluded_revenue_cents: 0,
     cost_addbacks_cents: 0, assessed_result_cents: 100, source_row_count: 1 },
-  source_input_hash: 'a'.repeat(64), snapshot_input_hash: 'b'.repeat(64), receipt_hash: 'c'.repeat(64), legal_profile_conflict: false,
+  source_input_hash: 'a'.repeat(64), snapshot_input_hash: 'b'.repeat(64), receipt_hash: 'c'.repeat(64),
 }
 
 const ActionBar = defineComponent({ props: ['actions'], template: '<div><button v-for="action in actions" :key="action.key" :data-action="action.key" :disabled="action.disabled" @click="action.run">{{ action.label }}</button></div>' })
@@ -382,7 +382,7 @@ describe('bounded nonprofit J6 assessment workspace', () => {
   })
 
   it('confirms with the current draft and the confirmed history head as CAS without sending the preview token', async () => {
-    mocks.history.mockResolvedValueOnce({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed' }, rows: [pagedRevision], after: null })
+    mocks.history.mockResolvedValueOnce({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed', legal_status: { kind: null, unprovable: false, conflict: false, manual: false } }, rows: [pagedRevision], after: null })
     const wrapper = render()
     await flushPromises()
     await openNewDraft(wrapper)
@@ -457,7 +457,7 @@ describe('bounded nonprofit J6 assessment workspace', () => {
   })
 
   it('does not use a withdrawn head as confirmation CAS', async () => {
-    mocks.history.mockResolvedValueOnce({ head: { assessment_id: 12, revision_no: 2, status: 'withdrawn' },
+    mocks.history.mockResolvedValueOnce({ head: { assessment_id: 12, revision_no: 2, status: 'withdrawn', legal_status: { kind: null, unprovable: false, conflict: null, manual: false } },
       rows: [pagedRevision, { ...pagedRevision, id: 12, revision_no: 2, previous_id: 9, status: 'withdrawn' }], after: null })
     const wrapper = render()
     await flushPromises()
@@ -473,7 +473,7 @@ describe('bounded nonprofit J6 assessment workspace', () => {
   })
 
   it('withdraws only the confirmed head with reason and acknowledgement next to the button', async () => {
-    mocks.history.mockResolvedValueOnce({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed' }, rows: [pagedRevision], after: null })
+    mocks.history.mockResolvedValueOnce({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed', legal_status: { kind: null, unprovable: false, conflict: false, manual: false } }, rows: [pagedRevision], after: null })
     const wrapper = render()
     await flushPromises()
     await wrapper.get('[data-test="withdraw"]').trigger('click')
@@ -494,7 +494,7 @@ describe('bounded nonprofit J6 assessment workspace', () => {
   it('offers explicit conversion of an older revision with its stored CAS and never on load', async () => {
     const legacy = { ...pagedRevision, storage_version: 'legacy_json_v1', summary: null, snapshot_input_hash: null,
       receipt_hash: null, source_input_hash: 'e'.repeat(64) }
-    mocks.history.mockResolvedValueOnce({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed' }, rows: [legacy], after: null })
+    mocks.history.mockResolvedValueOnce({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed', legal_status: { kind: null, unprovable: false, conflict: false, manual: false } }, rows: [legacy], after: null })
     const wrapper = render()
     await flushPromises()
     expect(mocks.convert).not.toHaveBeenCalled()
@@ -512,9 +512,9 @@ describe('bounded nonprofit J6 assessment workspace', () => {
 
   it('reloads history from the start when its cursor belongs to an older head', async () => {
     mocks.history
-      .mockResolvedValueOnce({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed' }, rows: [pagedRevision], after: 'page-2' })
+      .mockResolvedValueOnce({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed', legal_status: { kind: null, unprovable: false, conflict: false, manual: false } }, rows: [pagedRevision], after: 'page-2' })
       .mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_cursor_stale' } } } })
-      .mockResolvedValueOnce({ head: { assessment_id: 12, revision_no: 2, status: 'withdrawn' }, rows: [pagedRevision], after: null })
+      .mockResolvedValueOnce({ head: { assessment_id: 12, revision_no: 2, status: 'withdrawn', legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }, rows: [pagedRevision], after: null })
     const wrapper = render()
     await flushPromises()
     const next = wrapper.findAll('button').find(button => button.text() === 'nonprofitTaxJ6.next')!
@@ -545,7 +545,7 @@ describe('Nonprofit tax assessment progress box', () => {
 
   it('asks to check a revision that another page doubts and forgets it after a clean check', async () => {
     mocks.periodSummary.mockResolvedValue({ source: { ...header, input_hash: pagedRevision.snapshot_input_hash }, latest: pagedRevision })
-    mocks.history.mockResolvedValue({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed' }, rows: [pagedRevision], after: null })
+    mocks.history.mockResolvedValue({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed', legal_status: { kind: null, unprovable: false, conflict: false, manual: false } }, rows: [pagedRevision], after: null })
     mocks.currentDraft.mockResolvedValue({ draft: null, capabilities: null, legal_profile: { state: 'manual', current: { id: 1 }, pinned: null, pinnable: false } })
     mocks.checkFindings.mockResolvedValue({ value: { applicable: true, complete: true, findings: [], warnings: [] } })
     const plain = render()
@@ -569,7 +569,7 @@ describe('Nonprofit tax assessment progress box', () => {
     mocks.openDraft.mockResolvedValue(envelopeNow)
     mocks.currentDraft.mockResolvedValue({ draft: null, capabilities: null, legal_profile: { ...envelopeNow.legal_profile, state: null, pinned: null } })
     mocks.periodSummary.mockResolvedValue({ source: { ...header, input_hash: pagedRevision.snapshot_input_hash }, latest: pagedRevision })
-    mocks.history.mockResolvedValue({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed' }, rows: [pagedRevision], after: null })
+    mocks.history.mockResolvedValue({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed', legal_status: { kind: 'narrow_vpp', unprovable: false, conflict: false, manual: false } }, rows: [pagedRevision], after: null })
     if (doubt) mocks.route.query = { verify: '1' }
     const wrapper = render()
     await flushPromises()
@@ -608,7 +608,7 @@ describe('Nonprofit tax assessment progress box', () => {
     ['failed check', { latest: pagedRevision }, () => mocks.checkFindings.mockRejectedValue(new Error('offline')), 0],
   ] as const)('drops the doubt only once it is settled: %s', async (_name, summary, check, calls) => {
     mocks.periodSummary.mockResolvedValue({ source: { ...header, input_hash: pagedRevision.snapshot_input_hash }, ...summary })
-    mocks.history.mockResolvedValue({ head: { assessment_id: 9, revision_no: 1, status: summary.latest.status }, rows: [summary.latest], after: null })
+    mocks.history.mockResolvedValue({ head: { assessment_id: 9, revision_no: 1, status: summary.latest.status, legal_status: { kind: null, unprovable: false, conflict: summary.latest.status === 'confirmed' ? false : null, manual: false } }, rows: [summary.latest], after: null })
     mocks.currentDraft.mockResolvedValue({ draft: null, capabilities: null, legal_profile: { state: 'manual', current: { id: 1 }, pinned: null, pinnable: false } })
     mocks.route.query = { verify: '1' }
     const wrapper = render()
@@ -719,6 +719,35 @@ describe('Nonprofit tax assessment progress box', () => {
     expect(mocks.periodSummary).not.toHaveBeenCalled()
     expect(step(drafting, 'profile').text()).toContain('nonprofitTaxProgress.notes.profile.outdated')
     drafting.unmount()
+  })
+
+  it.each([[true, true], [true, false], [false, false]] as const)('takes a conflict found on return over the loaded overview (manages %s, own draft %s)', async (manages, drafted) => {
+    const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await flushPromises() }
+    const head = (kind: string, conflict: boolean) => ({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed', legal_status: { kind, unprovable: false, conflict, manual: false } }, rows: [pagedRevision], after: null })
+    const profile = (id: number) => ({ period: { id: 7, status: 'open' }, latest: { id }, capabilities: { form_manifest: { form_code: 'dppdp9' } } })
+    mocks.can.mockImplementation((right: string) => manages || right !== 'accounting.periods.close')
+    mocks.readerProfile.mockResolvedValue(profile(1))
+    mocks.acceptance.mockResolvedValue({ accepted: false, stale: false, can_change: true })
+    mocks.periodSummary.mockResolvedValue({ source: { ...header, input_hash: pagedRevision.snapshot_input_hash }, latest: pagedRevision })
+    const legal = { state: 'pinned_current', current: { id: 1, revision_no: 1, kind: 'narrow_vpp', entity_type: null }, pinned: null, pinnable: false }
+    mocks.currentDraft.mockResolvedValue(drafted ? { ...envelope, legal_profile: legal } : { draft: null, capabilities: null, legal_profile: { ...legal, state: null } })
+    mocks.history.mockResolvedValue(head('narrow_vpp', false))
+    const wrapper = render()
+    await flushPromises()
+    expect(step(wrapper, 'assessment').attributes('data-status')).toBe('done')
+    // Nová revize profilu stejného postavení posouzení nezpochybní.
+    mocks.readerProfile.mockResolvedValue(profile(2))
+    await back()
+    expect(step(wrapper, 'assessment').attributes('data-status')).toBe('done')
+    mocks.readerProfile.mockResolvedValue(profile(3))
+    mocks.history.mockResolvedValue(head('broad_vpp', true))
+    mocks.periodSummary.mockClear()
+    await back()
+    // Rozepsaný koncept se nenačítá znovu, bez něj ano.
+    expect(mocks.periodSummary).toHaveBeenCalledTimes(manages && drafted ? 0 : 1)
+    expect(step(wrapper, 'assessment').attributes('data-status')).not.toBe('done')
+    expect(step(wrapper, 'assessment').text()).toContain('nonprofitTaxProgress.notes.assessment.profileConflict')
+    wrapper.unmount()
   })
 
   it('compares the profile again after a failed return and shows it to a reader at once', async () => {

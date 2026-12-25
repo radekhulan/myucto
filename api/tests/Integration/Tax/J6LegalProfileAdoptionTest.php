@@ -337,21 +337,39 @@ final class J6LegalProfileAdoptionTest extends TestCase
         self::assertSame([['code' => 'assessment_legal_profile_conflict', 'asserted' => 'narrow_vpp', 'expected' => 'broad_vpp']], $check['findings']);
     }
 
-    /** Přehled období říká o potvrzené revizi totéž co kontrola před uzávěrkou, bez ohledu na koncept uživatele. */
-    public function testPeriodSummaryReportsConflictOfConfirmedRevision(): void
+    /** Hlava historie říká o potvrzené revizi totéž co kontrola před uzávěrkou, bez ohledu na koncept uživatele. */
+    public function testHistoryHeadReportsConflictOfConfirmedRevision(): void
     {
-        $conflict = fn (): ?bool => $this->container->get(J6AssessmentReadService::class)->periodSummary($this->supplier, $this->period)['latest']['legal_profile_conflict'];
         $this->legal('narrow_vpp', 'association', 0);
-        $this->confirm($this->drafts()->openCurrent($this->supplier, $this->period, null, null, $this->actor), 'summary-conflict');
-        self::assertFalse($conflict());
+        self::assertSame(['kind' => 'narrow_vpp', 'unprovable' => false, 'conflict' => null, 'manual' => false], $this->legalStatus());
+        $this->confirm($this->drafts()->openCurrent($this->supplier, $this->period, null, null, $this->actor), 'head-conflict');
+        self::assertFalse($this->legalStatus()['conflict']);
         $this->legal('narrow_vpp', 'association', 1, 'Synthetic amended statutes');
-        self::assertFalse($conflict());
+        self::assertFalse($this->legalStatus()['conflict']);
         $this->legal('broad_vpp', 'public_benefit_company', 2);
-        self::assertTrue($conflict());
+        self::assertSame(['kind' => 'broad_vpp', 'unprovable' => false, 'conflict' => true, 'manual' => false], $this->legalStatus());
         self::assertSame(['assessment_legal_profile_conflict'], array_column($this->closingCheck()['findings'], 'code'));
-        // Profil, který po zapnutí modulu SVJ nejde doložit, přehled neshodí.
+        // Profil, který po zapnutí modulu SVJ nejde doložit, historii neshodí.
         $this->svjModule('2026-01-01');
-        self::assertNull($conflict());
+        self::assertSame(['kind' => null, 'unprovable' => true, 'conflict' => null, 'manual' => false], $this->legalStatus());
+    }
+
+    /** Ruční posouzení pro uzávěrku platí, DPPO 504 ho ale nepřevezme (testDppoRejectsManualAssessmentEvenWithAdoptedIdentity). */
+    public function testHistoryHeadMarksManualAssessment(): void
+    {
+        $period = $this->period(2023);
+        $this->legal('narrow_vpp', 'association', 0, 'Synthetic statutes', $period);
+        $method = ['mode' => 'documented_manual', 'valid_from' => '2023-01-01', 'valid_to' => '2023-12-31',
+            'legal_basis' => 'Syntetický právní rozbor', 'evidence' => 'Syntetický podklad metody'];
+        $this->confirm($this->drafts()->openCurrent($this->supplier, $period, null, $method, $this->actor), 'head-manual');
+        self::assertSame(['kind' => 'narrow_vpp', 'unprovable' => false, 'conflict' => false, 'manual' => true], $this->legalStatus($period));
+    }
+
+    private function legalStatus(?int $period = null): array
+    {
+        $service = $this->container->get(J6AssessmentReadService::class);
+        $period ??= $this->period;
+        return $service->legalStatus($this->supplier, $period, $service->historyHeader($this->supplier, $period));
     }
 
     /** Potvrzená ruční revize bez doložené identity nedokládá postavení pozdějšího profilu ani modulu SVJ. */

@@ -527,7 +527,8 @@ final class J6NonprofitTaxAction
             $after = $this->after($request, $binding);
             if ($after !== null && (!is_int($after) || $after < 0)) throw new \InvalidArgumentException('History cursor is invalid.');
             return ['head' => ['assessment_id' => $head['assessment_id'], 'revision_no' => $head['revision_no'],
-                'status' => $head['status']]] + $this->page($this->assessments->history($supplier, $period, $after ?? 0, $limit), $binding);
+                'status' => $head['status'], 'legal_status' => $this->assessments->legalStatus($supplier, $period, $head)]]
+                + $this->page($this->assessments->history($supplier, $period, $after ?? 0, $limit), $binding);
         });
     }
 

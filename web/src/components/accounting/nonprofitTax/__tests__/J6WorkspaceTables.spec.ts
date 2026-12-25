@@ -61,7 +61,7 @@ function render() {
 beforeEach(() => {
   vi.resetAllMocks()
   api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 12, finding_count: 0 }, latest: null })
-  api.history.mockResolvedValue({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed' }, rows: [confirmed], after: null })
+  api.history.mockResolvedValue({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed', legal_status: { kind: null, unprovable: false, conflict: false, manual: false } }, rows: [confirmed], after: null })
   api.currentDraft.mockResolvedValue({ draft, capabilities, legal_profile: legal, decision_schema: decisionSchema })
   api.activities.mockResolvedValue({ rows: [], after: null })
   api.draftSource.mockResolvedValue({ draft, rows: [], findings: [], after: null, entries: [], activity_kinds: [], decisions: [] })

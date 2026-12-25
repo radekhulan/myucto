@@ -53,7 +53,7 @@ beforeEach(() => {
   i18n.global.setLocaleMessage('en', { nonprofitTaxJ6: en.nonprofitTaxJ6, nonprofitTax: en.nonprofitTax } as never)
   ;(i18n.global.locale as unknown as { value: string }).value = 'cs'
   api.periodSummary.mockResolvedValue({ source: source(8), latest: null })
-  api.history.mockResolvedValue({ head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: null })
+  api.history.mockResolvedValue({ head: { assessment_id: null, revision_no: 0, status: null, legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }, rows: [], after: null })
   api.currentDraft.mockResolvedValue(mine(false))
   api.draftSource.mockResolvedValue({ draft: draft(), rows: [], findings: [], after: null })
   api.sourceFindings.mockResolvedValue(findings(2))
@@ -629,7 +629,7 @@ describe('J6 workspace bulk classification races and failures', () => {
 
   const confirmed = { id: 31, revision_no: 1, status: 'confirmed', storage_version: 'paged_v2', created_at: '2026-12-01', source_input_hash: 'a'.repeat(64) }
   it.each([[true, 'withdraw'], [false, 'withdraw'], [true, 'convert'], [false, 'convert']] as const)('waits with the reload for a running change of the history (success %s, %s)', async (success, kind) => {
-    api.history.mockResolvedValue({ head: { assessment_id: 31, revision_no: 1, status: 'confirmed' },
+    api.history.mockResolvedValue({ head: { assessment_id: 31, revision_no: 1, status: 'confirmed', legal_status: { kind: null, unprovable: false, conflict: false, manual: false } },
       rows: [{ ...confirmed, storage_version: kind === 'withdraw' ? 'paged_v2' : 'legacy_v1' }], after: null })
     const w = await render()
     await w.get('[data-test=tab-history]').trigger('click')

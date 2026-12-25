@@ -38,6 +38,7 @@ import { ACTIVITY_KIND_FIELD, dateLabel, journalLineLabel, loadActivityKinds, re
 import { contextMap, sourceFilterToQuery, type J6SourceView } from './j6SourceView'
 import type { J6GroupBlock } from './j6SourceGroups'
 import type { NonprofitTaxDraftState, NonprofitTaxGroupsState, NonprofitTaxProfileState, NonprofitTaxStepAction, NonprofitTaxStepPlace } from './nonprofitTaxSteps'
+import { nonprofitTaxAssessmentState } from './nonprofitTaxSteps'
 import { useJ6SourceGroups } from './useJ6SourceGroups'
 import type { J6WorkspaceProgress } from './j6WorkspaceProgress'
 
@@ -71,7 +72,7 @@ const jointChange = ref<J6JointChange | null>(null)
 const stale = ref(false)
 const current = ref<J6CurrentSourceHeader | null>(null)
 const envelope = ref<J6DraftEnvelope | null>(null)
-const history = ref<J6AssessmentHistoryPage>({ head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: null })
+const history = ref<J6AssessmentHistoryPage>({ head: { assessment_id: null, revision_no: 0, status: null, legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }, rows: [], after: null })
 const latest = ref<J6AssessmentSummary | null>(null)
 /** Nové načtení přehledu vrátí panel historie na začátek (kurzor, rozepsaná akce, otevřený důkaz). */
 const historyKey = ref(0)
@@ -275,7 +276,7 @@ const pendingProposals = computed(() => capabilities.value?.pending_proposals ??
 // Tlačítko je jen v liště akcí, varování u podkladů a profilu jsou text.
 const restoreRecommended = computed(() => legalState.value === 'conflict' || sourceStale.value || rulesChanged.value)
 /** Obnova je hlavní krok plochy; ne u zastaralé plochy (nejdřív načíst přehled) ani když ji teď nejde provést (nevyřízené návrhy, nedoplněné postavení). */
-const restorePrimary = computed(() => restoreRecommended.value && restoreReady.value && profileValid.value)
+const restorePrimary = computed(() => restoreRecommended.value && !revisionHolds.value && restoreReady.value && profileValid.value)
 const restoreReady = computed(() => !!draft.value && editable.value && !legalUnavailable.value && resetFixesConflict.value && serverAllows('restore'))
 const canRestore = computed(() => restoreReady.value && !busy.value)
 // Konflikt s modulem SVJ bez potvrzeného profilu: reset převezme jen postavení vybrané ve formuláři.
@@ -370,6 +371,9 @@ function report(value: unknown) {
   errorField.value = fieldOf(value)
   undeclaredActivity.value = false
   errorCode.value = code
+  // Jen nová zpráva: co už přehled o konceptu hlásil, o potvrzené revizi nic nedokládá.
+  if (code && (code === 'nonprofit_tax_assessment_changed' || (code === 'nonprofit_tax_draft_source_stale' && !sourceStale.value)
+    || (code === 'nonprofit_tax_draft_rules_changed' && !rulesChanged.value) || legalProfileErrors.has(code))) refusedSinceOverview.value = true
   jointChange.value = code === 'nonprofit_tax_joint_changed' ? jointOf(value) : null
   // Koncept smazaný v jiné záložce (draft_not_found) je zastaralá plocha stejně jako změněný koncept: úpravy se zamknou.
   if (code === 'nonprofit_tax_cursor_stale' || code === 'nonprofit_tax_draft_changed' || code === 'nonprofit_tax_assessment_changed'
@@ -713,7 +717,7 @@ async function loadOverview() {
     latest.value = summary.latest
     history.value = firstHistory
     legalProfile.value = mine?.legal_profile ?? null
-    overviewProfile.value = { kind: legalProfile.value?.current?.kind ?? null, conflict: legalState.value === 'conflict' }
+    refusedSinceOverview.value = false
     legalKnown.value = !!mine
     noDraftActions.value = mine?.actions ?? null
     if (mine?.draft && mine.capabilities) {
@@ -1146,11 +1150,14 @@ watch([groupsCountable, groupsShown, () => draft.value?.id, () => draft.value?.r
 /** Koncept se od potvrzení poslední revize nezměnil. Časy po sekundách: starší záznam nemusí mít zlomky. */
 const unchangedSinceRevision = computed(() => !!draft.value && latest.value?.status === 'confirmed'
   && draft.value.updated_at.slice(0, 19) <= latest.value.created_at.slice(0, 19))
-/** Profil, proti kterému server v přehledu období posoudil potvrzenou revizi. */
-const overviewProfile = ref<{ kind: string | null; conflict: boolean }>({ kind: null, conflict: false })
-/** Postavení profilu se od přehledu změnilo (zjistila to odmítnutá akce): odpověď o revizi ani dřívější ověření už neplatí. */
-const profileMoved = computed(() => legalKnown.value && ((legalProfile.value?.current?.kind ?? null) !== overviewProfile.value.kind
-  || (legalState.value === 'conflict' && !overviewProfile.value.conflict)))
+const legalStatus = computed(() => history.value.head.legal_status)
+/** Odmítnutá akce ukázala změnu, o které přehled neví. Drží do dalšího načtení, obnova konceptu na revizi nic nemění. */
+const refusedSinceOverview = ref(false)
+const revisionDoubted = computed(() => refusedSinceOverview.value
+  || (legalKnown.value && !legalUnavailable.value && (legalProfile.value?.current?.kind ?? null) !== legalStatus.value.kind))
+/** Potvrzená revize podle přehledu platí, i když vlastní koncept je starší. */
+const revisionHolds = computed(() => coveredByRevision.value && !revisionDoubted.value && legalStatus.value.conflict === false
+  && latest.value?.snapshot_input_hash === current.value?.input_hash)
 const LOCKED = 'nonprofit_tax_period_locked'
 const draftProgress = computed<NonprofitTaxDraftState | 'none' | null>(() => {
   // Čtenář koncept nedostane a neověřený nebo zastaralý koncept o krocích nic nedokládá.
@@ -1192,10 +1199,11 @@ const progress = computed<J6WorkspaceProgress | null>(() => {
     draft: draftProgress.value,
     groups: groupsProgress.value,
     preview: !!preview.value,
-    assessment: failed ? null : { revision: latest.value?.revision_no ?? 0, status: latest.value?.status ?? null, conversionRequired: !!latest.value?.conversion_required,
-      sameSources: latest.value ? latest.value.snapshot_input_hash === source.input_hash : null, profileConflict: latest.value?.legal_profile_conflict ?? null, rejected: profileMoved.value },
+    assessment: failed ? null : { ...nonprofitTaxAssessmentState(history.value.head), revision: latest.value?.revision_no ?? 0, status: latest.value?.status ?? null, conversionRequired: !!latest.value?.conversion_required,
+      sameSources: latest.value ? latest.value.snapshot_input_hash === source.input_hash : null, rejected: revisionDoubted.value },
+    head: history.value.head,
     // Pořadí načtení: po obnově přehledu dřívější ověření neplatí, i když se otisky nezměnily (třeba jiný právní profil).
-    signature: [overviewRuns.value, source.input_hash, latest.value?.id, latest.value?.status, draft.value?.id, draft.value?.revision_no, profileMoved.value, legalProfile.value?.current?.kind].join(':'),
+    signature: [overviewRuns.value, source.input_hash, latest.value?.id, latest.value?.status, draft.value?.id, draft.value?.revision_no, revisionDoubted.value, legalProfile.value?.current?.kind].join(':'),
   }
 })
 watch(progress, value => emit('progress', value), { immediate: true })

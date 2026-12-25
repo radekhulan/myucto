@@ -211,8 +211,8 @@ describe('J6 funding and activities without typed identifiers', () => {
 
   it('picks a revenue line of an earlier period from its confirmed assessment, never the cost of a link', async () => {
     api.history.mockImplementation((_s: number, period: number) => Promise.resolve(period === 6
-      ? { head: { assessment_id: 41, revision_no: 1, status: 'confirmed' }, rows: [], after: null }
-      : { head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: null }))
+      ? { head: { assessment_id: 41, revision_no: 1, status: 'confirmed', legal_status: { kind: null, unprovable: false, conflict: false, manual: false } }, rows: [], after: null }
+      : { head: { assessment_id: null, revision_no: 0, status: null, legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }, rows: [], after: null }))
     api.assessmentSource.mockResolvedValue({ ...sourcePage, rows: [{ ...sourcePage.rows[0], id: 'line:4711' }] })
     const w = funding('links')
     await flushPromises()

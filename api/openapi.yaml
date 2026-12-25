@@ -51283,11 +51283,6 @@ components:
               record_hash:
                 type: string
           - type: 'null'
-        legal_profile_conflict:
-          description: Jen v přehledu období (summary). True = postavení potvrzené revize nesouhlasí s aktuálním právním profilem nebo modulem SVJ, uzávěrka ani DPPO ji nepoužijí. Null = nejde určit (odvolání, starší formát nebo profil, který nejde doložit).
-          type:
-          - boolean
-          - 'null'
         conversion_required:
           type: boolean
     NonprofitTaxPeriodSummary:
@@ -51322,6 +51317,31 @@ components:
               anyOf:
               - type: string
               - type: 'null'
+            legal_status:
+              type: object
+              description: Právní profil období a shoda poslední potvrzené revize s ním podle stejného pravidla jako kontrola před uzávěrkou.
+              required:
+              - kind
+              - unprovable
+              - conflict
+              - manual
+              properties:
+                kind:
+                  description: Postavení z potvrzeného právního profilu; null = profil chybí nebo ho nejde doložit.
+                  type:
+                  - string
+                  - 'null'
+                unprovable:
+                  description: Profil nejde doložit, například po zapnutí modulu SVJ nad profilem jiného postavení.
+                  type: boolean
+                conflict:
+                  description: True = postavení revize nesouhlasí s profilem nebo modulem SVJ. Null = nejde určit (bez potvrzené revize, starší formát, profil, který nejde doložit).
+                  type:
+                  - boolean
+                  - 'null'
+                manual:
+                  description: Potvrzené ruční posouzení, které DPPO 504 nepřevezme.
+                  type: boolean
         rows:
           type: array
           maxItems: 100
