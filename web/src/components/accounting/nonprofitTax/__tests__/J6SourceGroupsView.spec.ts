@@ -138,6 +138,10 @@ describe('J6SourceGroups', () => {
     expect(actions.map(items => items.map(item => item.key))).toEqual([['apply', 'save', 'redo'], ['apply']])
     actions[0]![1]!.run!()
     expect(wrapper.emitted('period-records')![0]!.slice(0, 2)).toEqual(['save', 'expense|41|main|77|subject'])
+    // Přehled čeká na obnovení: panel plochy by akci odmítl beze slova, skupinu ale jde dál rozhodovat.
+    const outdated = render({ outdated: true })
+    await flushPromises()
+    expect(all(outdated, 'group-row')[0]!.getComponent(RowActionsMenu).props('actions').map(item => [item.key, item.disabled])).toEqual([['apply', true], ['save', true], ['redo', false]])
     const readOnly = render({ editable: false })
     await flushPromises()
     expect(readOnly.findComponent(RowActionsMenu).exists()).toBe(false)

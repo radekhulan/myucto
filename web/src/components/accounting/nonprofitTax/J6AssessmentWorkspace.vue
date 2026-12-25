@@ -915,7 +915,7 @@ const recordsPanel = ref<InstanceType<typeof J6PeriodRecordsPanel> | null>(null)
 const recordsLocked = computed(() => serverAction(draft.value ? 'group' : 'open')?.code === LOCKED)
 /** Proč teď nejde uložit ani použít rozhodnutí období. */
 const recordsReason = computed(() => groupOpen.value ? t('nonprofitTaxPeriodRecords.groupOpen')
-  : stale.value ? t('nonprofitTaxJ6.stale') : serverReason('group'))
+  : outdatedView.value ? t('nonprofitTaxJ6.stale') : serverReason('group'))
 /** Řádek změněný od uložení: editor ho předvyplní uloženým; `decided` = v konceptu je ještě dřívější převzaté rozhodnutí. */
 function assessSaved(target: { source_id: string; payload: J6TaxDecision; decided: boolean }) {
   editorTarget.value = { source_id: target.source_id, payload: target.payload, prefilled: !target.decided, view: sourceViewList.value.find(candidate => candidate.row.id === target.source_id) ?? null }
@@ -1420,7 +1420,7 @@ onMounted(() => {
     </StepPanel>
 
     <J6PeriodRecordsPanel v-if="current && !loading" ref="recordsPanel" :key="props.supplierId + ':' + props.periodId" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
-      :can-manage="props.canManage" :disabled="!editable || groupOpen || !serverAllows('group')" :disabled-reason="recordsReason" :busy="busy" :locked="recordsLocked" :leave-report="groupLeaveReport"
+      :can-manage="props.canManage" :disabled="!editable || outdatedView || groupOpen || !serverAllows('group')" :disabled-reason="recordsReason" :busy="busy" :locked="recordsLocked" :leave-report="groupLeaveReport"
       @changed="adoptChanged" @started="clearError" @failed="report" @busy="(value: boolean) => { recordsBusy = value }" @writing="recordsWritingChanged" @cancelled="proposalsPanel?.reload()" @assess="assessSaved" />
     <template v-if="draft">
       <StepPanel ref="draftPanel" tabindex="-1" :title="t('nonprofitTaxJ6.draft', { id: draft.id })" :description="t('nonprofitTaxJ6.revision', { revision: draft.revision_no })">
@@ -1442,7 +1442,7 @@ onMounted(() => {
         </button>
       </div>
       <J6SourceGroups v-if="active === 'source' && !stale && sourceMode === 'groups'" v-bind="sourceTabs.panel('groups')" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
-        :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :busy="busy" :source="groups" :reload-token="sourceKey"
+        :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :outdated="outdatedView" :busy="busy" :source="groups" :reload-token="sourceKey"
         :resolvable="groupResolvable" :restore-disabled="!canRestore || !profileValid" :restore-reason="restoreReason"
         @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @open="groupOpenChanged" :leave-report="groupLeaveReport" @started="clearError" @period-records="(mode, group, label) => recordsPanel?.open(mode, { group }, false, label)" @show-rows="showGroupRows" @resolve="resolveGroupBlock" @declare-activity="openActivities" />
       <J6SourceTable v-else-if="active === 'source' && !stale" v-bind="sourceTabs.panel('rows')" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"

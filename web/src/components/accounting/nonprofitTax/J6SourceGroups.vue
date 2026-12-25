@@ -36,6 +36,8 @@ const props = defineProps<{
   schema: J6DecisionSchema | null
   editable: boolean
   busy: boolean
+  /** Přehled čeká na obnovení: rozhodnutí období teď nejde uložit ani použít, důvod uvádí jejich panel. */
+  outdated?: boolean
   /** Souhrn skupin sdílený s boxem „Postup“ (jedno místo načtení). */
   source: J6SourceGroupsStore
   /** Změna = koncept se změnil jinde (uložení, obnova): souhrn se načte znovu, během zápisu skupiny až po jeho konci. */
@@ -228,8 +230,8 @@ function recordActions(group: J6MergedGroup): RowAction[] {
   if (!props.editable) return []
   const disabled = !!block.value || props.busy || running.value || loading.value
   return [
-    { key: 'apply', label: t('nonprofitTaxPeriodRecords.apply.action'), icon: 'download', variant: 'primary', disabled, run: () => emit('period-records', 'apply', group.key, groupLabel(group)) },
-    { key: 'save', label: t('nonprofitTaxPeriodRecords.save.action'), icon: 'archive', variant: 'success', disabled, show: group.decided > 0, run: () => emit('period-records', 'save', group.key, groupLabel(group)) },
+    { key: 'apply', label: t('nonprofitTaxPeriodRecords.apply.action'), icon: 'download', variant: 'primary', disabled: disabled || !!props.outdated, run: () => emit('period-records', 'apply', group.key, groupLabel(group)) },
+    { key: 'save', label: t('nonprofitTaxPeriodRecords.save.action'), icon: 'archive', variant: 'success', disabled: disabled || !!props.outdated, show: group.decided > 0, run: () => emit('period-records', 'save', group.key, groupLabel(group)) },
     { key: 'redo', label: t('nonprofitTaxPeriodRecords.redo.action'), icon: 'cycle', variant: 'warning', disabled, show: group.decided > 0 && !ROW_ONLY_BRANCHES.has(group.branch), run: () => { void askRedo(group) } },
   ]
 }

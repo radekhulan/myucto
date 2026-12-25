@@ -20,7 +20,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({
 vi.mock('../J6SourceGroups.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return { default: defineComponent({
-    name: 'GroupsStub', props: ['draft', 'capabilities', 'editable', 'busy', 'reloadToken', 'resolvable', 'restoreDisabled', 'restoreReason'],
+    name: 'GroupsStub', props: ['draft', 'capabilities', 'editable', 'outdated', 'busy', 'reloadToken', 'resolvable', 'restoreDisabled', 'restoreReason'],
     emits: ['changed', 'failed', 'running', 'open', 'show-rows', 'resolve', 'declare-activity', 'period-records', 'started'],
     setup: props => () => h('div', { 'data-test': 'groups-stub', 'data-token': props.reloadToken, 'data-revision': (props.draft as { revision_no: number }).revision_no }),
   }) }
@@ -580,6 +580,17 @@ describe('J6 workspace progress', () => {
     w.getComponent({ name: 'J6PeriodRecordsPanel' }).vm.$emit('failed', { response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed', message: 'Syntetická změna' } } } })
     await flushPromises()
     expect(w.get('[data-test=period-records-reason]').text()).toBe('nonprofitTaxJ6.stale')
+  })
+
+  it('a change on another page holds the saved records until the overview is reloaded, the groups stay open', async () => {
+    const w = render()
+    const groups = await groupsMode(w)
+    expect([groups.props('outdated'), w.find('[data-test=period-records-reason]').exists()]).toEqual([false, false])
+    ;(w.vm as unknown as { markChanged: () => void }).markChanged()
+    await flushPromises()
+    expect(w.get('[data-test=period-records-apply]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-test=period-records-reason]').text()).toBe('nonprofitTaxJ6.stale')
+    expect([groups.props('outdated'), groups.props('editable')]).toEqual([true, true])
   })
 
   it('says why saving and applying is off while a group panel is open', async () => {
