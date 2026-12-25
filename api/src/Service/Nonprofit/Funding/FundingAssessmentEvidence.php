@@ -48,8 +48,9 @@ final readonly class FundingAssessmentEvidence
      */
     public function receipts(int $supplier, bool $lock): array
     {
-        return array_map(fn (array $row): array => $this->receipt($supplier, $row, $lock),
-            $this->legacy->latestOfConfirmedPeriods($supplier, $lock));
+        $memo = $receipts = [];
+        foreach ($this->legacy->latestOfConfirmedPeriods($supplier, $lock) as $row) $receipts[] = $this->receipt($supplier, $row, $lock, $memo);
+        return $receipts;
     }
 
     /** Poslední revize období (i odvolaná) s příznakem aktuálnosti, nebo null. */
@@ -103,7 +104,7 @@ final readonly class FundingAssessmentEvidence
         return self::options($catalog, $pools);
     }
 
-    private function receipt(int $supplier, array $row, bool $lock): array
+    private function receipt(int $supplier, array $row, bool $lock, array &$memo = []): array
     {
         $base = ['id' => $row['id'], 'period_id' => $row['period_id'], 'status' => $row['status'],
             'ruleset' => $row['ruleset'], 'input_hash' => $row['input_hash']];
@@ -116,7 +117,7 @@ final readonly class FundingAssessmentEvidence
         $graph = $paged['graph_receipt'];
         if (!$graph instanceof J6AssessmentGraphReceipt) self::changed();
         return $base + ['storage' => 'paged', 'legacy' => null, 'paged' => $paged,
-            'usage_count' => (int) ($graph->counts['usage'] ?? 0), 'current' => $this->projection->pagedCurrent($paged, $lock)];
+            'usage_count' => (int) ($graph->counts['usage'] ?? 0), 'current' => $this->projection->pagedCurrent($paged, $lock, $memo)];
     }
 
     private function legacyCurrent(int $supplier, array $row, bool $lock): bool

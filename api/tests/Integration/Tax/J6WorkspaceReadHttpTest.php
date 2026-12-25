@@ -1250,7 +1250,7 @@ final class J6WorkspaceReadHttpTest extends TestCase
         $real = $this->container->get(J6CurrentProviderFactory::class);
         $fingerprints = 0;
         $factory = $this->createStub(J6CurrentProviderFactory::class);
-        foreach (['create', 'header', 'page', 'rules', 'draftRules', 'outdated', 'revisionFingerprint'] as $method) {
+        foreach (['create', 'header', 'page', 'rules', 'draftRules', 'outdated'] as $method) {
             $factory->method($method)->willReturnCallback(static fn (mixed ...$arguments): mixed => $real->$method(...$arguments));
         }
         $factory->method('fingerprint')->willReturnCallback(static function (mixed ...$arguments) use ($real, &$fingerprints): mixed {

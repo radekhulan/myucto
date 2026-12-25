@@ -390,6 +390,7 @@ export interface J6PreviewReceipt {
   evidence_counts: Record<'funding_reference' | 'funding_history', number>
   summary: Record<string, number | string | boolean | null>
   preview_token: string
+  preview_hash: string
   expires_in: 900
   warnings?: J6PreviewWarning[]
   /** Doklady řádků vyjmenovaných v upozorněních. */
@@ -530,7 +531,7 @@ export interface J6FrozenCalculationPage { kind: J6FrozenKind; rows: Record<stri
 export interface J6DraftOpenRequest { profile?: J6Profile; method?: J6Method }
 export interface J6PinLegalProfileRequest { expected_revision: number }
 export interface J6DraftResetRequest extends J6DraftOpenRequest { expected_revision: number }
-export interface J6ConfirmRequest { expected_revision: number; expected_assessment_id: number | null; reason: string; idempotency_key: string }
+export interface J6ConfirmRequest { expected_revision: number; expected_assessment_id: number | null; expected_preview_hash: string; reason: string; idempotency_key: string }
 
 /** Stav řádku společné alokace v alokaci a v deníku (`error.joint` u 409 nonprofit_tax_joint_changed). */
 export interface J6JointLineState {

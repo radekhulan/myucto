@@ -46,16 +46,19 @@ final readonly class J6AssessmentConfirmationService
         private J6DraftGate $gate,
     ) {}
 
-    public function confirm(J6DraftContext $context, string $idempotencyKey, string $reason, ?int $expectedAssessmentId): J6AssessmentCompletion
+    public function confirm(J6DraftContext $context, string $idempotencyKey, string $reason, ?int $expectedAssessmentId,
+        ?string $expectedPreviewHash = null): J6AssessmentCompletion
     {
-        if ($idempotencyKey === '' || strlen($idempotencyKey) > 80 || $reason === '') {
+        if ($idempotencyKey === '' || strlen($idempotencyKey) > 80 || $reason === ''
+            || ($expectedPreviewHash !== null && preg_match('/^[a-f0-9]{64}$/D', $expectedPreviewHash) !== 1)) {
             throw new \InvalidArgumentException('J6 confirmation request is invalid.');
         }
         $requestHash = NonprofitTaxRules::hash(['domain' => 'J6CONFIRM1', 'supplier_id' => $context->supplierId,
             'period_id' => $context->periodId, 'draft_id' => $context->draftId, 'draft_revision' => $context->revision,
             'source_input_hash' => $context->sourceInputHash, 'actor_id' => $context->actor,
-            'idempotency_key' => $idempotencyKey, 'reason' => $reason, 'expected_assessment_id' => $expectedAssessmentId]);
-        return $this->periods->transaction(function () use ($context, $idempotencyKey, $reason, $requestHash, $expectedAssessmentId): J6AssessmentCompletion {
+            'idempotency_key' => $idempotencyKey, 'reason' => $reason, 'expected_assessment_id' => $expectedAssessmentId]
+            + ($expectedPreviewHash !== null ? ['expected_preview_hash' => $expectedPreviewHash] : []));
+        return $this->periods->transaction(function () use ($context, $idempotencyKey, $reason, $requestHash, $expectedAssessmentId, $expectedPreviewHash): J6AssessmentCompletion {
             $statuses = $this->periods->lockPeriods($context->supplierId);
             if (!isset($statuses[$context->periodId])) {
                 throw new NonprofitTaxAssessmentException('nonprofit_tax_period_not_found', 'Účetní období nebylo nalezeno.', 404);
@@ -96,7 +99,10 @@ final readonly class J6AssessmentConfirmationService
                     sourceManifestId: $snapshot->id, currentRead: true), $this->funding);
             $sink = new J6ImmutableManifestSink($this->calculationManifests, $this->calculationHasher,
                 $this->evidenceManifests, $this->evidenceHasher);
-            $calculation = $this->calculator->calculate($source, new DraftJ6DecisionProvider($this->drafts, $context), $sink);
+            $calculation = $this->calculator->calculate($source, new DraftJ6DecisionProvider($this->drafts, $context), $sink, $expectedPreviewHash);
+            if ($expectedPreviewHash === null && $calculation->header->fundingInputHash !== null) {
+                throw NonprofitTaxAssessmentException::previewChanged();
+            }
             $snapshotManifest = $this->snapshots->manifest($context->supplierId, $snapshot->id, true);
             $receipt = J6AssessmentGraphReceipt::fromCalculation($snapshot, $snapshotManifest['finding_count'], $calculation);
             $assessment = $this->assessments->appendConfirmed($context->supplierId, $context->periodId, $previous,

@@ -60,7 +60,7 @@ beforeEach(() => {
   api.sourceFindingLines.mockResolvedValue({ rows: [], after: null })
   api.activities.mockResolvedValue({ rows: [], after: null })
   api.decisions.mockResolvedValue({ draft: draft(), rows: [], after: null })
-  api.preview.mockResolvedValue({ summary: { assessed_result_cents: 0 }, preview_token: 'f'.repeat(64), expires_in: 900 })
+  api.preview.mockResolvedValue({ summary: { assessed_result_cents: 0 }, preview_token: 'f'.repeat(64), preview_hash: 'b'.repeat(64), expires_in: 900 })
   api.previewPage.mockResolvedValue({ kind: 'result', rows: [], next_page: null })
 })
 
@@ -402,7 +402,7 @@ describe('J6 workspace bulk classification races and failures', () => {
     api.currentDraft.mockRejectedValueOnce(new Error('timeout')).mockResolvedValue(mine(true))
     await classify(w)
     // Náhled vznikl nad podklady před doplněním.
-    pending.release({ summary: { assessed_result_cents: 0 }, preview_token: 'f'.repeat(64), expires_in: 900 })
+    pending.release({ summary: { assessed_result_cents: 0 }, preview_token: 'f'.repeat(64), preview_hash: 'b'.repeat(64), expires_in: 900 })
     await flushPromises()
     expect(api.currentDraft).toHaveBeenCalledTimes(3)
     expect(w.find('[data-test=source-stale]').exists()).toBe(true)
@@ -418,7 +418,7 @@ describe('J6 workspace bulk classification races and failures', () => {
     api.sourceFindings.mockResolvedValue(findings(1, 'after'))
     api.currentDraft.mockResolvedValue(mine(true))
     await classify(w)
-    pending.release({ summary: { assessed_result_cents: 0 }, preview_token: 'f'.repeat(64), expires_in: 900 })
+    pending.release({ summary: { assessed_result_cents: 0 }, preview_token: 'f'.repeat(64), preview_hash: 'b'.repeat(64), expires_in: 900 })
     await flushPromises()
     expect(w.find('[data-test=source-stale]').exists()).toBe(true)
     expect(api.previewPage).not.toHaveBeenCalled()
@@ -546,7 +546,7 @@ describe('J6 workspace bulk classification races and failures', () => {
     api.currentDraft.mockResolvedValue(kind === 'open' ? none : mine(false, 9))
     await w.setProps({ periodId: 8, reloadKey: 1 })
     await flushPromises()
-    pending.release(kind === 'preview' ? { summary: { assessed_result_cents: 0 }, preview_token: 'f'.repeat(64), expires_in: 900 } : mine(false, 4))
+    pending.release(kind === 'preview' ? { summary: { assessed_result_cents: 0 }, preview_token: 'f'.repeat(64), preview_hash: 'b'.repeat(64), expires_in: 900 } : mine(false, 4))
     await flushPromises()
     expect(api.periodSummary).toHaveBeenCalledTimes(2)
     expect(api.previewPage).not.toHaveBeenCalled()
@@ -574,7 +574,7 @@ describe('J6 workspace bulk classification races and failures', () => {
   it('keeps a preview finished after a return to the page and says when it had to be dropped', async () => {
     const w = await render()
     const first = hold<unknown>()
-    const receipt = { summary: { assessed_result_cents: 0 }, preview_token: 'f'.repeat(64), expires_in: 900 }
+    const receipt = { summary: { assessed_result_cents: 0 }, preview_token: 'f'.repeat(64), preview_hash: 'b'.repeat(64), expires_in: 900 }
     api.preview.mockImplementationOnce(() => first.promise)
     await w.get('[data-action=preview]').trigger('click')
     await w.setProps({ reloadKey: 1 })
@@ -1077,6 +1077,41 @@ describe('J6 workspace preview and confirmation', () => {
     await flushPromises()
     expect(api.preview).toHaveBeenCalledWith(1, 7, 11, 3)
     expect(w.find('[data-test=no-preview]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('identifies the unlinked refund and shows its remedy instead of a generic review error', async () => {
+    const w = await render()
+    const message = 'Vratku přidejte do fondu s původním řádkem.'
+    api.preview.mockRejectedValueOnce({ response: { status: 422, data: { error: { code: 'nonprofit_tax_review_required', message, source_id: 'line:42' } } } })
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text()).toContain(message)
+    expect(w.get('[role=alert]').text()).toContain('42')
+    w.unmount()
+  })
+
+  it('requires a new preview and acknowledgement after an earlier funding revision changes', async () => {
+    const w = await render()
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    await w.get('[data-test=confirm-reason]').setValue('Synthetic review')
+    await w.get('[data-test=confirm-ack]').setValue(true)
+    api.confirm.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_preview_changed' } } } })
+    await w.get('[data-test=confirm]').trigger('click')
+    await flushPromises()
+    expect(api.confirm).toHaveBeenCalledWith(1, 7, 11, expect.objectContaining({ expected_preview_hash: 'b'.repeat(64) }))
+    expect(w.get('[role=alert]').text()).toContain(cs.nonprofitTaxJ6.errors.nonprofit_tax_preview_changed)
+    expect(w.find('[data-test=confirm]').exists()).toBe(false)
+    api.preview.mockResolvedValueOnce({ summary: { assessed_result_cents: 7000 }, preview_token: 'a'.repeat(64), preview_hash: 'c'.repeat(64), expires_in: 900 })
+    await w.get('[data-test=preview-again]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test=confirm]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-test=confirm-retry]').exists()).toBe(false)
+    await w.get('[data-test=confirm-ack]').setValue(true)
+    await w.get('[data-test=confirm]').trigger('click')
+    await flushPromises()
+    expect(api.confirm).toHaveBeenLastCalledWith(1, 7, 11, expect.objectContaining({ expected_preview_hash: 'c'.repeat(64) }))
     w.unmount()
   })
 

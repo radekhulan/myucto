@@ -46,6 +46,7 @@ final class NonprofitTaxDocumentRenderer extends ReportPdfRendererBase
             ['Kontrola aktuálních podkladů', $payload['current_check']['complete'] ? 'Bez zjištěných nedostatků' : implode('; ', array_map(static fn (array $finding): string => $finding['message'] ?? match ($finding['code']) {
                 'assessment_stale' => 'Potvrzení neodpovídá současným podkladům', 'assessment_withdrawn' => 'Posouzení bylo odvoláno', 'assessment_missing' => 'Chybí potvrzené posouzení', 'mixed_framework' => 'Smíšené účetní rámce',
                 'assessment_legal_profile_conflict' => 'Postavení potvrzeného posouzení nesouhlasí s právním profilem nebo modulem SVJ',
+                'assessment_prior_year_stale' => 'Změnil se dřívější rok, na jehož zdroj posouzení navazuje',
                 'legal_profile_unavailable' => 'Právní profil období nejde doložit', default => $finding['code'],
             }, $payload['current_check']['findings']))],
         ];

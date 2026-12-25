@@ -467,7 +467,7 @@ final class J6NonprofitTaxAction
             return ['header' => $receipt->header->toArray(), 'root_hashes' => $receipt->rootHashes,
                 'counts' => $receipt->counts, 'evidence_root_hashes' => $receipt->evidenceRootHashes,
                 'evidence_counts' => $receipt->evidenceCounts, 'summary' => $receipt->summary,
-                'preview_token' => $receipt->previewToken, 'expires_in' => 900,
+                'preview_token' => $receipt->previewToken, 'preview_hash' => $receipt->header->previewHash(), 'expires_in' => 900,
                 // Upozornění a doklady jejich řádků jdou jen do odpovědi: do spoolu, otisků ani potvrzení nevstupují.
                 'warnings' => $receipt->warnings,
                 'lines' => $this->lines($request, $supplier, array_merge(...array_column($receipt->warnings, 'rows')), ['source_id'])];
@@ -501,14 +501,15 @@ final class J6NonprofitTaxAction
     public function confirm(Request $request, Response $response, array $args): Response
     {
         return $this->draftHandle($request, $response, true, function(int $supplier) use ($request, $args): array {
-            $body = $this->body($request, ['expected_revision', 'expected_assessment_id', 'reason', 'idempotency_key'],
+            $body = $this->body($request, ['expected_revision', 'expected_assessment_id', 'reason', 'idempotency_key', 'expected_preview_hash'],
                 ['expected_revision', 'expected_assessment_id', 'reason', 'idempotency_key']);
             if (!is_string($body['reason']) || !is_string($body['idempotency_key'])
+                || (array_key_exists('expected_preview_hash', $body) && !is_string($body['expected_preview_hash']))
                 || ($body['expected_assessment_id'] !== null && (!is_int($body['expected_assessment_id']) || $body['expected_assessment_id'] <= 0))) {
                 throw new \InvalidArgumentException('Confirmation identity is invalid.');
             }
             return $this->confirmation->confirm($this->context($request, $this->draft($request, $supplier, $args), $this->positive($body['expected_revision'])),
-                $body['idempotency_key'], $body['reason'], $body['expected_assessment_id'])->toArray();
+                $body['idempotency_key'], $body['reason'], $body['expected_assessment_id'], $body['expected_preview_hash'] ?? null)->toArray();
         });
     }
 

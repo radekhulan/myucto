@@ -57,6 +57,15 @@ final class NonprofitTaxDocumentRendererTest extends TestCase
         self::assertStringContainsString('dary přes fond', array_column($renderer->tables($payload)['Posouzení'][1], 1, 0)['Upozornění']);
     }
 
+    /** Změněný dřívější rok dokument pojmenuje stejně jako uzávěrka, i když ho posouzení jen vracelo a nečerpalo. */
+    public function testExportNamesStalePriorYear(): void
+    {
+        $payload = self::payload();
+        $payload['current_check'] = ['complete' => false, 'findings' => [['code' => 'assessment_prior_year_stale', 'prior_years' => []]]] + $payload['current_check'];
+        self::assertSame('Změnil se dřívější rok, na jehož zdroj posouzení navazuje',
+            array_column((new NonprofitTaxDocumentRenderer())->tables($payload)['Posouzení'][1], 1, 0)['Kontrola aktuálních podkladů']);
+    }
+
     public function testManualExportClearlyDisclosesItsEvidenceAndUnverifiedTaxRegime(): void
     {
         $payload = self::payload();

@@ -125,7 +125,7 @@ final readonly class J6FundingResolver
         ) ENGINE=InnoDB");
         if (!$hasFunding) return;
         $this->declaredPools();
-        $this->implicitPools($hasFunding);
+        $this->implicitPools();
         $this->history();
         $this->links();
         $this->capacities();
@@ -437,19 +437,19 @@ final readonly class J6FundingResolver
         }
     }
 
-    private function implicitPools(bool $hasFunding): void
+    private function implicitPools(): void
     {
-        $negative = $this->store->scalar("SELECT 1 FROM {sources} s LEFT JOIN {funding_members} m
+        $revenue = "s.kind='revenue' AND s.title IN ('gift','public_operating_grant','public_investment_grant')";
+        $negative = $this->store->scalar("SELECT s.source_id FROM {sources} s LEFT JOIN {funding_members} m
             ON m.pool_kind=s.kind AND m.member_id=s.source_id
-            WHERE m.member_id IS NULL AND s.amount_cents<0 AND s.kind<>'receipt' AND (s.kind='revenue' OR ?=1) LIMIT 1", [$hasFunding ? 1 : 0]);
-        if ($negative !== false) {
-            $this->review('Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování.');
-        }
+            WHERE s.current_row=1 AND m.member_id IS NULL AND s.amount_cents<0
+                AND (s.kind='expense' OR $revenue) ORDER BY s.source_id LIMIT 1");
+        if ($negative !== false) throw NonprofitTaxAssessmentException::unlinkedFundingCorrection((string) $negative);
         $this->store->exec("INSERT INTO {resolved_pools}(pool_kind,anchor,amount_cents,deductible_cents,payload_json)
             SELECT s.kind,s.source_id,s.amount_cents,s.deductible_cents,'{}'
             FROM {sources} s LEFT JOIN {funding_members} m ON m.pool_kind=s.kind AND m.member_id=s.source_id
             WHERE m.member_id IS NULL AND s.current_row=1 AND s.amount_cents>0
-                AND (s.kind='expense' OR s.kind='revenue' AND s.funding_owner=1 AND s.title IN ('gift','public_operating_grant','public_investment_grant'))");
+                AND (s.kind='expense' OR s.funding_owner=1 AND $revenue)");
         $this->store->exec('INSERT INTO {resolved_pool_members}(pool_kind,anchor,member_id)
             SELECT r.pool_kind,r.anchor,r.anchor FROM {resolved_pools} r
             WHERE NOT EXISTS(SELECT 1 FROM {funding_members} m WHERE m.pool_kind=r.pool_kind AND m.anchor=r.anchor)');

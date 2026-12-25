@@ -11,6 +11,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentGraphReceipt;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HistoricProviderFactory;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReadMode;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6RevisionCurrency;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 
@@ -26,6 +27,9 @@ final readonly class NonprofitDppoAssessmentSource
     /** Strop řádků výsledku, které DPPO přebírá do jednoho výpočtu a důkazu. */
     public const int MAX_RESULT_ROWS = 100000;
 
+    /** Hláška končí výčtem období a čísel zápisů zdroje, v katalogu překladů je jen její začátek. */
+    private const string PRIOR_YEAR_STALE = 'Potvrzené posouzení J6 navazuje na zdroj z dřívějšího roku, který se od svého potvrzení změnil nebo už potvrzený není. Od nejnovějšího roku odvolejte všechna posouzení, která na uvedené roky navazují čerpáním nebo vratkou, přímo nebo přes jiný rok, včetně uvedených let, pokud sama navazují na dřívější. Potom posouzení znovu potvrďte od nejstaršího roku. Uzavřené období je potřeba nejdřív otevřít; když už otevřít nejde, opravu řeší dodatečné přiznání připravené mimo tento výpočet. Dotčené roky a zápisy zdroje: ';
+
     public function __construct(
         private NonprofitTaxAssessmentRepository $legacy,
         private NonprofitTaxPagedAssessmentRepository $paged,
@@ -34,6 +38,7 @@ final readonly class NonprofitDppoAssessmentSource
         private J6HistoricProviderFactory $historic,
         private \MyInvoice\Infrastructure\Database\Connection $db,
         private NonprofitTaxSourceRepository $sources,
+        private J6RevisionCurrency $currency,
     ) {}
 
     /**
@@ -112,6 +117,8 @@ final readonly class NonprofitDppoAssessmentSource
         $fingerprint = $this->current->fingerprint($supplierId, $periodId, true, rules: $rules);
         if ($this->current->sourcesIncomplete($supplierId, $periodId, $fingerprint, $rules, $receipt->snapshotInputHash, true)) throw self::sourcesIncomplete();
         if ($fingerprint->findingCount !== 0 || !hash_equals($fingerprint->inputHash, $receipt->snapshotInputHash)) self::stale();
+        $priorYears = $this->currency->stalePriorYears($row, true);
+        if ($priorYears !== []) self::priorYearStale($priorYears);
         return $this->pagedView($row, $receipt);
     }
 
@@ -222,6 +229,16 @@ final readonly class NonprofitDppoAssessmentSource
             'assessed_result_cents' => $summary['assessed_result_cents'],
             'scope' => 'classification_bridge_before_general_adjustments', 'dppo_supported' => false,
             'rows' => $rows, 'external_adjustments' => []];
+    }
+
+    /** @param list<array{starts_on:string,ends_on:string,entry_ids:list<int>,source_count:int,entry_count?:int}> $priorYears */
+    private static function priorYearStale(array $priorYears): never
+    {
+        $date = static fn (string $value): string => (new \DateTimeImmutable($value))->format('d.m.Y');
+        $years = array_map(static fn (array $year): string => $date($year['starts_on']) . '–' . $date($year['ends_on'])
+            . ($year['entry_ids'] === [] ? '' : ' (' . implode(', ', array_map(static fn (int $id): string => '#' . $id, $year['entry_ids']))
+                . (($year['entry_count'] ?? $year['source_count']) > count($year['entry_ids']) ? ', …' : '') . ')'), $priorYears);
+        throw new TaxReturnException('nonprofit_dppo_j6_receipt_invalid', self::PRIOR_YEAR_STALE . implode('; ', $years), 409);
     }
 
     private static function stale(): never

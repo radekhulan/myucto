@@ -264,6 +264,7 @@ final class J6NonprofitTaxHttpTest extends TestCase
         [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $draft['revision_no']]);
         self::assertSame(200, $status, json_encode($preview));
         self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/D', $preview['preview_token']);
+        self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/D', $preview['preview_hash']);
         $this->previewTokens[] = $preview['preview_token'];
         foreach (['decision', 'result', 'coverage', 'usage', 'funding_reference', 'funding_history'] as $kind) {
             [$status, $page] = $this->http('GET', $path . '/previews/' . $preview['preview_token'] . '/' . $kind);
@@ -271,12 +272,18 @@ final class J6NonprofitTaxHttpTest extends TestCase
             self::assertSame([], $page['rows']);
         }
         $body = ['expected_revision' => $draft['revision_no'], 'expected_assessment_id' => null,
+            'expected_preview_hash' => $preview['preview_hash'],
             'reason' => 'Synthetic HTTP confirmation', 'idempotency_key' => 'synthetic-http-confirm-' . $this->supplier];
+        $changed = array_replace($body, ['expected_preview_hash' => str_repeat('0', 64)]);
+        [$status, $stale] = $this->http('POST', $path . '/confirm', $changed);
+        self::assertSame([409, 'nonprofit_tax_preview_changed'], [$status, $stale['error']['code'] ?? null]);
         [$status, $confirmed] = $this->http('POST', $path . '/confirm', $body);
         self::assertSame(200, $status, json_encode($confirmed));
         [$status, $retry] = $this->http('POST', $path . '/confirm', $body);
         self::assertSame(200, $status);
         self::assertSame($confirmed, $retry);
+        [$status, $conflict] = $this->http('POST', $path . '/confirm', $changed);
+        self::assertSame([409, 'nonprofit_tax_idempotency_conflict'], [$status, $conflict['error']['code'] ?? null]);
         [$status] = $this->http('POST', $path . '/confirm', array_replace($body, ['idempotency_key' => $body['idempotency_key'] . '-stale']));
         self::assertSame(409, $status);
         $base = '/nonprofit-tax-assessments/' . $confirmed['assessment_id'];

@@ -50525,7 +50525,8 @@ components:
             Kód zjištění. Kontrola posouzení před uzávěrkou (NonprofitTaxClosingCheck) používá mimo jiné
             assessment_missing, assessment_withdrawn, assessment_stale, sources_incomplete, mixed_framework,
             svj_income_unclassified, assessment_legal_profile_conflict (postavení potvrzené revize nesouhlasí
-            s aktuálním právním profilem nebo modulem SVJ; revize je jinak aktuální) a legal_profile_unavailable
+            s aktuálním právním profilem nebo modulem SVJ; revize je jinak aktuální), assessment_prior_year_stale
+            (změnil se dřívější rok, na jehož zdroj posouzení navazuje; roky v prior_years) a legal_profile_unavailable
             (právní profil období nejde doložit, důvod v message).
         line_id:
           type: integer
@@ -50539,6 +50540,34 @@ components:
         expected:
           description: Jen u assessment_legal_profile_conflict. Postavení podle aktuálního právního profilu nebo modulu SVJ.
           type: string
+        prior_years:
+          description: Jen u assessment_prior_year_stale. Dřívější roky, které je potřeba znovu potvrdit, od nejstaršího.
+          type: array
+          items:
+            type: object
+            required: [period_id, starts_on, ends_on, entry_ids, source_count]
+            properties:
+              period_id:
+                type: integer
+              starts_on:
+                type: string
+                format: date
+              ends_on:
+                type: string
+                format: date
+              entry_ids:
+                description: Účetní zápisy čerpaných zdrojů, nejvýše pět. Prázdné, když žádný ze zdrojů nebyl v tomto roce přijat (rok ze zdroje čerpal nebo ho vracel).
+                type: array
+                items:
+                  type: integer
+              source_count:
+                description: Počet čerpaných zdrojů přijatých v tomto roce.
+                type: integer
+                minimum: 0
+              entry_count:
+                description: Počet různých účetních zápisů zdrojů, pokud se liší od počtu zdrojů.
+                type: integer
+                minimum: 0
     NonprofitTaxSource:
       type: object
       required:

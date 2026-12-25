@@ -111,7 +111,7 @@ beforeEach(() => {
     counts: { decision: 1, result: 1, coverage: 1, usage: 1 },
     evidence_root_hashes: { funding_reference: 'e', funding_history: 'f' },
     evidence_counts: { funding_reference: 1, funding_history: 1 },
-    summary: { assessed_result_cents: 0 }, preview_token: 'f'.repeat(64), expires_in: 900,
+    summary: { assessed_result_cents: 0 }, preview_token: 'f'.repeat(64), preview_hash: 'b'.repeat(64), expires_in: 900,
   })
   mocks.previewPage.mockResolvedValue({ kind: 'result', rows: [], next_page: null })
   mocks.confirm.mockResolvedValue({ assessment_id: 10, supplier_id: 22, period_id: 7, revision: 2,
@@ -386,6 +386,7 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     expect(mocks.confirm).toHaveBeenCalledWith(22, 7, 11, expect.objectContaining({
       expected_revision: 1,
       expected_assessment_id: 9,
+      expected_preview_hash: 'b'.repeat(64),
       reason: 'Reviewed evidence',
       idempotency_key: expect.any(String),
     }))

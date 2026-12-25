@@ -60,7 +60,28 @@ final class NonprofitTaxSourceRepository
         });
     }
 
-    private function buildSnapshot(int $supplierId, int $periodId, bool $currentRead, array &$memo, string $rules): array
+    /**
+     * Odpovídají dnešní podklady období snímku legacy revize, bez historie financování a právního profilu? Dřívější
+     * roky a profil posoudí volající ({@see \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6RevisionCurrency}):
+     * otisk celého snímku by zneplatnil i změna roku, ze kterého revize nečerpá.
+     *
+     * @param array<string,mixed> $revision potvrzená revize s legacy snímkem
+     */
+    public function ownSourcesMatch(array $revision): bool
+    {
+        $guard = new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db);
+        return $guard->transaction(function () use ($guard, $revision): bool {
+            $guard->lockPeriods((int) $revision['supplier_id']);
+            $memo = [];
+            $current = $this->buildSnapshot((int) $revision['supplier_id'], (int) $revision['period_id'], true, $memo,
+                $this->revisionRules($revision, true), false);
+            $own = static fn (array $snapshot): string => NonprofitTaxRules::hash(array_diff_key($snapshot,
+                array_flip(['input_hash', 'funding_history', 'funding_reference_sources', 'legal_profile', 'svj_module_proof'])));
+            return hash_equals($own($revision['snapshot']), $own($current));
+        });
+    }
+
+    private function buildSnapshot(int $supplierId, int $periodId, bool $currentRead, array &$memo, string $rules, bool $history = true): array
     {
         $memoKey = $periodId . '|' . $rules;
         if (isset($memo[$memoKey])) return $memo[$memoKey];
@@ -162,7 +183,8 @@ final class NonprofitTaxSourceRepository
             $findings[] = ['line_id' => (int) $line['id'], 'code' => (bool) $line['is_release'] ? 'fund_release_requires_paged'
                 : ($line['side'] === 'debit' && !(bool) $line['is_reversal'] ? 'fund_debit_requires_paged' : 'fund_receipt_requires_paged')];
         }
-        [$historical, $fundingReferences] = $this->fundingHistory($supplierId, $periodId, $period['starts_on'], $period['ends_on'], $currentRead, $memo);
+        [$historical, $fundingReferences] = $history
+            ? $this->fundingHistory($supplierId, $periodId, $period['starts_on'], $period['ends_on'], $currentRead, $memo) : [[], []];
         $snapshot = ['supplier_id' => $supplierId, 'period' => $period, 'frameworks' => $frameworks,
             'ruleset' => NonprofitTaxRules::VERSION,
             'assessment_support' => ['automatic' => NonprofitTaxRules::supportsPeriod($period), 'documented_manual' => !NonprofitTaxRules::supportsPeriod($period),

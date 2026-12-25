@@ -22,7 +22,7 @@ describe('bounded nonprofit J6 HTTP v2 client', () => {
     await nonprofitTaxJ6Api.patchFundingMembers(4, 7, 11, 'revenue', 'line:41', { expected_revision: 3, upserts: ['line:41'], deletes: [] })
     await nonprofitTaxJ6Api.preview(4, 7, 11, 4)
     await nonprofitTaxJ6Api.previewPage(4, 7, 11, 'a'.repeat(64), 'funding_history', 2)
-    await nonprofitTaxJ6Api.confirm(4, 7, 11, { expected_revision: 4, expected_assessment_id: null, reason: 'Synthetic review', idempotency_key: 'synthetic-confirm' })
+    await nonprofitTaxJ6Api.confirm(4, 7, 11, { expected_revision: 4, expected_assessment_id: null, expected_preview_hash: 'c'.repeat(64), reason: 'Synthetic review', idempotency_key: 'synthetic-confirm' })
     await nonprofitTaxJ6Api.history(4, 7, 'opaque-history', 100)
     await nonprofitTaxJ6Api.frozenSource(4, 13, 'opaque-frozen')
 
@@ -38,7 +38,7 @@ describe('bounded nonprofit J6 HTTP v2 client', () => {
     expect(calls.post.mock.calls.map(call => [call[0], call[1]])).toEqual([
       ['/accounting/periods/7/nonprofit-tax/draft', { profile: { kind: 'narrow_vpp', evidence: 'Synthetic statutes' } }],
       ['/accounting/periods/7/nonprofit-tax/drafts/11/preview', { expected_revision: 4 }],
-      ['/accounting/periods/7/nonprofit-tax/drafts/11/confirm', { expected_revision: 4, expected_assessment_id: null, reason: 'Synthetic review', idempotency_key: 'synthetic-confirm' }],
+      ['/accounting/periods/7/nonprofit-tax/drafts/11/confirm', { expected_revision: 4, expected_assessment_id: null, expected_preview_hash: 'c'.repeat(64), reason: 'Synthetic review', idempotency_key: 'synthetic-confirm' }],
     ])
     expect(calls.patch.mock.calls[0]?.slice(0, 2)).toEqual([
       '/accounting/periods/7/nonprofit-tax/drafts/11/funding-pools/revenue/line%3A41/members',

@@ -65,7 +65,7 @@ beforeEach(() => {
   api.currentDraft.mockResolvedValue({ draft, capabilities, legal_profile: legal, decision_schema: decisionSchema })
   api.activities.mockResolvedValue({ rows: [], after: null })
   api.draftSource.mockResolvedValue({ draft, rows: [], findings: [], after: null, entries: [], activity_kinds: [], decisions: [] })
-  api.preview.mockResolvedValue({ header: {}, root_hashes: {}, counts: {}, evidence_root_hashes: {}, evidence_counts: {}, summary, preview_token: 'f'.repeat(64), expires_in: 900 })
+  api.preview.mockResolvedValue({ header: {}, root_hashes: {}, counts: {}, evidence_root_hashes: {}, evidence_counts: {}, summary, preview_token: 'f'.repeat(64), preview_hash: 'b'.repeat(64), expires_in: 900 })
   api.previewPage.mockImplementation((_s: number, _p: number, _d: number, _t: string, kind: string) => Promise.resolve({ kind, rows: kind === 'activity' ? groups : [], next_page: null }))
   api.assessment.mockResolvedValue(confirmed)
   api.assessmentSource.mockResolvedValue({ rows: [], findings: [], after: null, entries: [], activity_kinds: [] })

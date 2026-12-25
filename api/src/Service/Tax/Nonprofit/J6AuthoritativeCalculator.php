@@ -23,7 +23,8 @@ final class J6AuthoritativeCalculator
 {
     public function __construct(private readonly Connection $db) {}
 
-    public function calculate(J6AuthoritativeSourceProvider $sources, J6AssessmentDecisionProvider $decisions, J6CalculationSink $sink): J6CalculationReceipt
+    public function calculate(J6AuthoritativeSourceProvider $sources, J6AssessmentDecisionProvider $decisions, J6CalculationSink $sink,
+        ?string $expectedPreviewHash = null): J6CalculationReceipt
     {
         $queues = [];
         $working = new J6WorkingStore($this->db->pdo());
@@ -147,7 +148,11 @@ final class J6AuthoritativeCalculator
                 'source_input_hash' => $sourceInputHash, 'decision_input_hash' => $decisionInputHash]);
             $header = new J6CalculationHeader($sourceHeader->data['supplier_id'], $sourceHeader->data['period_id'],
                 NonprofitTaxRules::VERSION, $sourceInputHash, $decisionInputHash, $calculationInputHash,
-                $sources->context()->sourceManifestId, null, $assessment, $snapshotInputHash);
+                $sources->context()->sourceManifestId, null, $assessment, $snapshotInputHash,
+                $hasFunding ? $working->relevantFundingHash() : null);
+            if ($expectedPreviewHash !== null && !hash_equals($expectedPreviewHash, $header->previewHash())) {
+                throw NonprofitTaxAssessmentException::previewChanged();
+            }
             $sink->begin($header);
 
             foreach ($working->fundingReferenceEvidencePages(500) as $page) $sink->appendFundingReferencePage($page);
@@ -211,6 +216,11 @@ final class J6AuthoritativeCalculator
                 // o řádku nevědí), chyba pole navíc cestu pole pro editor. Chyby celku a vazeb čerpání na náklad vznikají mimo.
                 $row = NonprofitTaxAssessmentException::atSource($sourceId, static fn (): array => self::classifyRow($source, $decision, $profile,
                     $manual, $assertedProfile, static fn (string $kind): ?array => $working->activity($kind)));
+                if (!$hasFunding && $row['kind'] === 'revenue' && $row['amount_cents'] < 0 && !isset($row['fund_release'])
+                    && in_array($decision['title'] ?? null, NonprofitTaxRules::FUNDING_SOURCE_TITLES, true)
+                    && $sources->context()->currentRead) {
+                    throw NonprofitTaxAssessmentException::unlinkedFundingCorrection($sourceId);
+                }
                 if ($row['kind'] === 'receipt' && $row['classification']['regime'] === 'pending') $pendingReceipts[(string) $row['id']] = (string) $row['group'];
                 if (!in_array($source['kind'] ?? null, ['receipt', 'fund_decrease'], true)) {
                     $release = $source['fund_release'] ?? null;

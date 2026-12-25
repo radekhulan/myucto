@@ -236,6 +236,25 @@ final class J6WorkingStore
             $row['drawdown_cents'], $row['remaining_cents'], $hash, NonprofitTaxRules::canonicalJson($row)]);
     }
 
+    public function relevantFundingHash(): ?string
+    {
+        $hash = hash_init('sha256');
+        $found = false;
+        foreach ($this->stream("SELECT s.source_id,s.row_json FROM {sources} s
+            JOIN {funding_members} m ON m.pool_kind='revenue' AND m.member_id=s.source_id
+            WHERE s.current_row=0", [], 'source_id') as $row) {
+            hash_update($hash, "reference\0" . $row['row_json'] . "\0");
+            $found = true;
+        }
+        if (!$found) return null;
+        foreach ($this->stream("SELECT h.assessment_id,h.anchor,h.member_id,h.row_json FROM {funding_history} h
+            JOIN {funding_members} m ON m.pool_kind='revenue' AND m.member_id=h.member_id",
+            [], 'assessment_id,anchor,member_id') as $row) {
+            hash_update($hash, "history\0" . $row['row_json'] . "\0");
+        }
+        return hash_final($hash);
+    }
+
     public function fundingReferenceEvidencePages(int $limit = 500): iterable
     {
         $this->pageLimit($limit);

@@ -9,6 +9,7 @@ use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\Reports\StatementNotesService;
 use MyInvoice\Service\Tax\Nonprofit\{NonprofitLegalProfileService,NonprofitTaxAssessmentService,NonprofitDppoDataProvider,NonprofitDppoComputation};
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoAcceptanceService;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoFilingGate;
 use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
@@ -94,6 +95,62 @@ final class NonprofitDppoDataProviderTest extends TestCase
         ]);
     }
 
+
+    /** Finální přiznání se po změně roku přijetí dotace čte beze změny; podat ho jde až po novém posouzení. */
+    public function testFinalReturnIsNotFiledAfterGrantYearChanges(): void
+    {
+        $current = $this->period;
+        $this->period = $previous = (new AccountingPeriodRepository($this->db))->create($this->supplier, 2025, '2025-01-01', '2025-06-30');
+        (new NonprofitLegalProfileService($this->db))->confirm($this->supplier, $previous, ['expected_revision' => 0, 'idempotency_key' => 'legal-previous',
+            'reason' => 'Synthetic review', 'profile' => ['kind' => 'narrow_vpp', 'entity_type' => 'association', 'main_activity_nonbusiness' => true,
+                'legal_basis' => 'zdp_17a', 'evidence' => 'Synthetic statutes']], $this->actor);
+        $grant = 'line:' . $this->post('602', '100.00', '2025-06-01');
+        $assess = fn (int $period, string $key, array $funding = [], array $pools = []): int => $this->confirmPagedJ6($this->container, $this->supplier,
+            $period, $this->actor, ['kind' => 'narrow_vpp', 'evidence' => 'Synthetic profile'], null, [$this->kind => ['evidence' => 'Synthetic activity']],
+            static fn (array $row): array => match (true) {
+                $row['id'] === $grant => ['title' => 'public_operating_grant', 'evidence' => 'Synthetic grant', 'facts' => ['public_budget' => true]],
+                $row['kind'] === 'revenue' => ['title' => 'rent', 'evidence' => 'Synthetic lease'],
+                default => ['title' => 'cost', 'evidence' => 'Synthetic cost', 'legal_basis' => 'zdp_24_1', 'deductible_cents' => 0],
+            }, $key, $funding, [], $pools);
+        $assess($previous, 'grant-year');
+        $this->period = $current;
+        $this->profile();
+        $this->post('602', '800000.00');
+        $cost = 'line:' . $this->post('518', '100.00');
+        $assess($current, 'drawing-year', [['source_id' => $grant, 'cost_id' => $cost, 'amount_cents' => 7000, 'evidence' => 'Synthetic grant use']],
+            [['anchor' => $grant, 'members' => [$grant], 'evidence' => 'Synthetic pool']]);
+
+        NonprofitDppoAcceptanceFixture::accept($this->db, $this->supplier, $this->actor);
+        $notes = $this->container->get(StatementNotesService::class);
+        foreach ($notes->build($this->supplier, $current)['sections'] as $section) {
+            $notes->saveSection($this->supplier, 2026, $section['key'], 'Synthetic reviewed disclosure', $this->actor);
+        }
+        $service = $this->container->get(TaxReturnService::class);
+        $draft = $service->getReturn($this->supplier, 2026, 'po', $this->actor);
+        $final = $service->finalize($this->supplier, 2026, 'po', $draft['return']['row_version'], $this->actor,
+            expectedNonprofitFilingProofHash: $draft['nonprofit_filing_proof_hash']);
+        self::assertSame('final', $final['return']['status']);
+        $xml = $service->buildXml($this->supplier, 2026, 'po')['xml'];
+        $submission = ['form_code' => 'dppdp9', 'period_year' => 2026, 'xml_content' => $xml];
+        $gate = new NonprofitDppoFilingGate($this->db);
+        self::assertArrayHasKey('filing_proof_hash', $gate->submission($this->supplier, $submission, true));
+
+        $this->period = $previous;
+        $this->post('518', '1.00', '2025-06-02');
+        $read = $service->getReturn($this->supplier, 2026, 'po', $this->actor);
+        self::assertSame('final', $read['return']['status']);
+        self::assertSame($final['computed']['tax'], $read['computed']['tax']);
+        self::assertSame($xml, $service->buildXml($this->supplier, 2026, 'po')['xml']);
+        foreach ([true, false] as $filing) {
+            try {
+                $gate->submission($this->supplier, $submission, true, $filing);
+                self::fail('Přiznání prošlo i po změně roku přijetí dotace.');
+            } catch (TaxReturnException $error) {
+                self::assertSame('nonprofit_dppo_j6_receipt_invalid', $error->errorCode);
+                self::assertStringContainsString('01.01.2025–30.06.2025', $error->getMessage());
+            }
+        }
+    }
 
     public static function notesSources(): array
     {

@@ -7,7 +7,7 @@ import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { DimensionValue } from '@/api/dimensions'
 import type {
   J6AssessmentHistoryPage, J6AssessmentSummary, J6CurrentSourceHeader, J6DecisionRow, J6LineContext, J6DraftEnvelope,
-  J6DraftOpenRequest, J6LegalProfileStatus, J6PreviewKind,
+  J6DraftOpenRequest, J6LegalProfileStatus, J6PreviewKind, J6ConfirmRequest,
   J6PreviewPage, J6PreviewReceipt, J6ProfileKind, J6TaxDecision, J6CurrentDraft, J6DraftAction, J6JointChange,
   J6DraftSourcePage, J6SourceFilter,
 } from '@/api/nonprofitTaxJ6Types'
@@ -200,11 +200,12 @@ const preview = ref<J6PreviewReceipt | null>(null)
 const previewKind = ref<J6PreviewKind>('result')
 const previewPage = ref<J6PreviewPage | null>(null)
 const previewPageNo = ref(0)
+let previewPageRequest = 0
 const reason = ref('')
 const acknowledged = ref(false)
 /** Potvrzení běží na serveru desítky sekund bez průběžné odpovědi. */
 const confirming = ref(false)
-const confirmRetry = ref<{ draftId: number; body: { expected_revision: number; expected_assessment_id: number | null; reason: string; idempotency_key: string } } | null>(null)
+const confirmRetry = ref<{ draftId: number; body: J6ConfirmRequest } | null>(null)
 
 const draft = computed(() => envelope.value?.draft ?? null)
 /** Konec období: k tomuto datu nabízejí filtry podkladů účty. */
@@ -294,7 +295,7 @@ const knownErrors = new Set([
   'nonprofit_tax_legacy_history_requires_migration', 'nonprofit_tax_sources_incomplete',
   'nonprofit_tax_reconciliation_failed', 'nonprofit_tax_review_required', 'nonprofit_tax_gift_election_locked',
   'nonprofit_tax_facts_incomplete', 'nonprofit_tax_framework_unsupported', 'nonprofit_tax_preview_not_found',
-  'nonprofit_tax_draft_rules_changed',
+  'nonprofit_tax_draft_rules_changed', 'nonprofit_tax_preview_changed',
   'nonprofit_tax_legal_profile_conflict', 'nonprofit_tax_legal_profile_mismatch', 'nonprofit_tax_legal_profile_missing',
   'nonprofit_tax_draft_proposals_pending', 'nonprofit_tax_draft_source_stale', 'nonprofit_tax_restore_plan_changed',
   'nonprofit_tax_restore_preview_not_found', 'nonprofit_tax_draft_proposal_not_applicable', 'nonprofit_tax_draft_proposal_not_found',
@@ -372,7 +373,7 @@ function report(value: unknown) {
   if (code === 'nonprofit_tax_draft_source_stale' && envelope.value) {
     envelope.value = { ...envelope.value, capabilities: { ...envelope.value.capabilities, source_stale: true } }
   }
-  if (code === 'nonprofit_tax_preview_not_found') dropPreview()
+  if (code === 'nonprofit_tax_preview_not_found' || code === 'nonprofit_tax_preview_changed') dropPreview()
   // Chyba z klienta API bez odpovědi serveru nese klíč překladu (např. strop stránky): ukázat text, ne klíč.
   const local = !code && value instanceof Error && value.message.startsWith('nonprofitTaxJ6.') && te(value.message) ? t(value.message) : undefined
   const translated = local ?? (code && knownErrors.has(code) ? t('nonprofitTaxJ6.errors.' + code) : undefined)
@@ -385,7 +386,7 @@ function report(value: unknown) {
   const joint = jointChange.value
   const message = joint
     ? t('nonprofitTaxJ6.jointChange.' + (joint.remedy === 'rebook' ? 'rebookIntro' : joint.reason === 'missing' ? 'missingIntro' : 'changedIntro'))
-    : code === 'nonprofit_tax_facts_incomplete' || listsPeriods
+    : code === 'nonprofit_tax_facts_incomplete' || (code === 'nonprofit_tax_review_required' && rowId) || listsPeriods
       ? apiErrorMessage(value, translated) + (rowId ? ' ' + t('nonprofitTaxJ6.errorRow', { id: sourceLabel(rowId) }) : '')
       : (translated ?? apiErrorMessage(value))
         + (code === 'nonprofit_tax_funding_native_credit_note' || code === 'nonprofit_funding_cost_overcovered' ? fundingRowsOf(value) : '')
@@ -533,6 +534,8 @@ function invalidatePages(keepSource = false) {
   dropPreview()
 }
 function dropPreview() {
+  previewPageRequest++
+  confirmRetry.value = null
   preview.value = null
   previewPage.value = null
   previewPageNo.value = 0
@@ -544,7 +547,6 @@ function adopt(next: J6DraftEnvelope, keepSource = false) {
   legalProfile.value = next.legal_profile
   legalKnown.value = true
   stale.value = false
-  confirmRetry.value = null
   invalidatePages(keepSource)
 }
 /** Hláška bez chyby serveru (kurzor historie, koncept změněný jinde): nahradí i pole a upozornění dřívější chyby. */
@@ -982,6 +984,7 @@ function deleteDecision(sourceId: string) {
 }
 async function createPreview() {
   if (!draft.value || busy.value) return
+  dropPreview()
   working.value = true
   clearError()
   const checked = unverified.value
@@ -996,6 +999,7 @@ async function createPreview() {
       if (!sourceStale.value) notice(t('nonprofitTaxJ6.previewDropped'))
       return
     }
+    if (!/^[a-f0-9]{64}$/.test(receipt.preview_hash)) throw new Error('nonprofitTaxJ6.errors.nonprofit_tax_preview_changed')
     preview.value = receipt
     // Náhled server vydal nad aktuálními podklady, starší ověření není potřeba. Doplnění během náhledu ale ověřit musí.
     if (unverified.value === checked) unverified.value = null
@@ -1024,7 +1028,6 @@ function selectPreviewKind(kind: J6PreviewKind) {
   void loadPreviewPage()
 }
 // Rychlé přepínání záložek nebo stránek náhledu: starší odpověď nesmí přepsat novější.
-let previewPageRequest = 0
 async function loadPreviewPage() {
   if (!draft.value || !preview.value) return
   const request = ++previewPageRequest
@@ -1037,10 +1040,11 @@ async function loadPreviewPage() {
   } catch (value) { if (current()) report(value) }
 }
 async function confirmAssessment(retry = false) {
-  if (!draft.value || !acknowledged.value || !reason.value.trim() || busy.value) return
+  if (!draft.value || !preview.value || !acknowledged.value || !reason.value.trim() || busy.value) return
   if (!retry || !confirmRetry.value || confirmRetry.value.draftId !== draft.value.id) {
     confirmRetry.value = { draftId: draft.value.id, body: { expected_revision: draft.value.revision_no,
-      expected_assessment_id: headConfirmedId.value, reason: reason.value.trim(), idempotency_key: idempotencyKey() } }
+      expected_assessment_id: headConfirmedId.value, expected_preview_hash: preview.value.preview_hash,
+      reason: reason.value.trim(), idempotency_key: idempotencyKey() } }
   }
   working.value = true
   confirming.value = true

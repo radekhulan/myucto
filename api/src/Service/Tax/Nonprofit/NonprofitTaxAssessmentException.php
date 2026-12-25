@@ -32,6 +32,19 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
         parent::__construct($message, 0, $previous);
     }
 
+    public static function unlinkedFundingCorrection(string $sourceId): self
+    {
+        return new self('nonprofit_tax_review_required',
+            'Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování. Přidejte vratku do fondu s původním řádkem.',
+            sourceId: $sourceId);
+    }
+
+    public static function previewChanged(): self
+    {
+        return new self('nonprofit_tax_preview_changed',
+            'Náhled neodpovídá aktuálním podkladům financování. Vytvořte nový náhled a výsledek znovu zkontrolujte.', 409);
+    }
+
     /**
      * Spustí zpracování řádku podkladu a chybě řádku bez řádku doplní řádek (`sourceId`), viz {@see forSource()}.
      *
