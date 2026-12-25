@@ -579,6 +579,28 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertSame([[], true], [$this->reasons(), $this->check()['can_finalize']]);
     }
 
+    /** Hlavní činnost byla mimo předmět daně loni i letos: její dobropis zadaný jako uznaný do základu nic nevrací, neuznanou část proto vyčerpá. */
+    public function testForcedCreditNoteBesideCreditNoteOutOfScopeWarns(): void
+    {
+        $economic = ['activity' => 'economic'];
+        $period = $this->period;
+        $this->period = $this->previousPeriod();
+        $invoice = $this->purchase();
+        $costs = $this->postLines([['518', '60.00'], ['518', '40.00', $economic], ['518', '1.00', $economic]], '2025-06-01', $invoice);
+        $this->post('602', '1000.00', '2025-06-01');
+        $this->nonbusiness = [$this->post('602', '100.00', '2025-06-01'), $this->post('518', '300.00', '2025-06-01'), $costs[0]];
+        [$status, $body] = $this->assess([], [], [$costs[2] => 0]);
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        $this->period = $period;
+        $this->post('602', '1000.00');
+        $main = $this->post('518', '-60.00', source: $this->purchase($invoice));
+        [$forced] = $this->postLines([['518', '-40.00', $economic]], source: $note = $this->purchase($invoice));
+        $this->pdo->prepare('UPDATE purchase_invoices SET tax_deductible=0 WHERE id=?')->execute([$note]);
+        $this->nonbusiness = [$this->post('602', '100.00'), $this->post('518', '300.00'), $main];
+        $this->confirm([], [], [$forced => 0]);
+        self::assertSame([[$forced => NonprofitDppoCorrectionCheck::PARTIAL], true], [$this->reasons(), $this->check()['can_finalize']]);
+    }
+
     /** Hospodářská činnost má na faktuře vše uznané: neuznaná část hlavní činnosti nulu jejího dobropisu nevysvětlí. */
     public function testForcedCreditNoteOfFullyDeductibleActivityWarns(): void
     {
