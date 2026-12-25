@@ -108,6 +108,49 @@ final class J6PeriodRecordsHttpTest extends TestCase
         self::assertSame($hashes, $this->decisions($draft['id']));
     }
 
+    /** Použití uložených rozhodnutí zneplatní dřívější náhled: posouzení se s jeho otiskem nepotvrdí, s novým ano. */
+    public function testAppliedDecisionsInvalidateTheEarlierPreview(): void
+    {
+        $line = $this->line('602', '100.00');
+        $this->walk('save', $this->alenaDraft([$line => $this->business()]));
+        $this->actor = $this->borek;
+        $other = $this->patch($this->open(), 'activities', [$this->activity($this->kind)]);
+        $other = $this->patch($other, 'decisions', [['source_id' => 'line:' . $line, 'payload' => $this->business('Bořkův doklad')]]);
+        $old = $this->preview($other);
+        $applied = $this->walk('apply', $other, replace: true);
+        self::assertSame(['replace' => 1], $applied['counts']);
+        $other['revision_no'] = $applied['revision'];
+        $body = ['expected_revision' => $other['revision_no'], 'expected_assessment_id' => null, 'reason' => 'Syntetické potvrzení', 'idempotency_key' => 'k8-stary-nahled'];
+        self::assertSame([409, 'nonprofit_tax_preview_changed'], $this->codes($this->http('POST', $this->path($other) . '/confirm', $body + ['expected_preview_hash' => $old['preview_hash']])));
+        $new = $this->preview($other);
+        self::assertNotSame($old['preview_hash'], $new['preview_hash']);
+        [$status, $confirmed] = $this->http('POST', $this->path($other) . '/confirm', $body + ['expected_preview_hash' => $new['preview_hash']]);
+        self::assertSame(200, $status, json_encode($confirmed));
+    }
+
+    /** Vratka dotace nebo daru převezme uložené rozhodnutí; bez fondu s původním řádkem ji náhled odmítne a řádek uvede. */
+    #[\PHPUnit\Framework\Attributes\TestWith(['public_operating_grant', ['public_budget' => true]])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['gift', null])]
+    public function testRefundFromThePeriodStillNeedsItsFund(string $title, ?array $facts): void
+    {
+        $source = $this->line('648', '100.00');
+        $refund = $this->line('648', '40.00', 'debit');
+        $payload = ['title' => $title, 'evidence' => 'Syntetická smlouva'] + ($facts === null ? [] : ['facts' => $facts]);
+        $this->walk('save', $this->alenaDraft([$source => $payload, $refund => $payload]));
+        $this->actor = $this->borek;
+        $other = $this->open();
+        $applied = $this->walk('apply', $other);
+        self::assertSame(['write' => 2], $applied['counts']);
+        $other['revision_no'] = $applied['revision'];
+        [$status, $error] = $this->http('POST', $this->path($other) . '/preview', ['expected_revision' => $other['revision_no']]);
+        self::assertSame([422, 'nonprofit_tax_review_required', 'line:' . $refund],
+            [$status, $error['error']['code'] ?? null, $error['error']['source_id'] ?? null], json_encode($error));
+        $anchor = 'line:' . $source;
+        $other = $this->patch($other, 'funding-pools', [['pool_kind' => 'revenue', 'anchor' => $anchor, 'payload' => ['evidence' => 'Syntetická vratka']]]);
+        $other = $this->patch($other, 'funding-pools/revenue/' . rawurlencode($anchor) . '/members', [$anchor, 'line:' . $refund]);
+        $this->preview($other);
+    }
+
     /** T2: zastaralý stav období je 409, starší původ se neuloží ani s aktuálním stavem, přepsání chce příznak. */
     public function testConcurrentAuthorsDoNotOverwriteEachOther(): void
     {
@@ -1006,6 +1049,13 @@ final class J6PeriodRecordsHttpTest extends TestCase
         [$status, $body] = $this->http('POST', $this->base() . '/draft', ['profile' => $profile ?? $this->profile()]);
         self::assertSame(200, $status, json_encode($body));
         return $body['draft'];
+    }
+
+    private function preview(array $draft): array
+    {
+        [$status, $preview] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame(200, $status, json_encode($preview));
+        return $preview;
     }
 
     private function restore(array $draft): array
