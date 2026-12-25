@@ -162,7 +162,7 @@ final readonly class NonprofitDppoCorrectionCheck
             } elseif ($row['decision']['deductible_cents'] !== $target['cents']) {
                 if ($target['certain']) $changes[$id] = $target;
                 // Vyšší uznatelný náklad ztrátovou činnost do předmětu daně nevrátí, základ se nezmění. Nižší ji vrátit může.
-                // Nedaňový účet nebo doklad je v pořádku, když se neuznaná část všech dobropisů vejde do neuznané části dokladu.
+                // Nedaňový účet nebo doklad je v pořádku, když nulu vysvětluje neuznaná část dokladu.
                 elseif ((NonprofitTaxRules::deductibleZeroReason($row) === null || !$target['fits']) && ($row['classification']['regime'] !== 'out_of_scope' || $target['cents'] < $row['decision']['deductible_cents'])) $reasons[$id] = self::PARTIAL;
             }
         }

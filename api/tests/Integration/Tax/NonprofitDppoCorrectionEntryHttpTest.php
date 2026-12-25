@@ -595,8 +595,11 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     public function testForcedCreditNoteOfUnknownCostIsNotReported(): void
     {
         $this->post('602', '1000.00');
-        $forced = $this->nonDeductibleCredit(null, '-10.00');
-        $this->confirm([], [], [$forced => 0]);
+        $period = $this->period;
+        $this->period = $this->previousPeriod();
+        $this->post('518', '100.00', '2025-06-01', $invoice = $this->purchase());
+        $this->period = $period;
+        $this->confirm([], [], [$this->nonDeductibleCredit(null, '-10.00') => 0, $this->nonDeductibleCredit($invoice, '-10.00') => 0]);
         self::assertSame([[], true], [$this->reasons(), $this->check()['can_finalize']]);
     }
 
