@@ -51441,11 +51441,12 @@
     "draftDecision": "V konceptu: {title}",
     "savedDecision": "Uloženo k období: {title} ({author}, {time})",
     "cancelledDecision": "Uložené rozhodnutí bylo zrušeno: {title} ({author}, {time})",
-    "cancelledActivity": "Dřív bylo u období zrušeno ({author}, {time}).",
+    "cancelledActivity": "Dřív zrušeno u období: {author}, {time}.",
     "cancelNote": "Důvod zrušení: {note}",
     "savedFor": "Uloženo pro stav řádku: {row}",
     "unknownAuthor": "neznámý uživatel",
     "progress": {
+      "planned": "Náhled je připravený.",
       "planning": "Porovnává se, zatím {count} řádků. | Porovnává se, zatím {count} řádek. | Porovnává se, zatím {count} řádky. | Porovnává se, zatím {count} řádků.",
       "writing": "Zapisuje se, zatím {count} řádků. | Zapisuje se, zatím {count} řádek. | Zapisuje se, zatím {count} řádky. | Zapisuje se, zatím {count} řádků."
     },
@@ -51456,6 +51457,7 @@
       "stoppedTitle": "Uložení se nedokončilo",
       "run": "Uložit",
       "replace": "Přepsat uložená rozhodnutí a doložení činností, která se od konceptu liší. Původní verze zůstanou v historii.",
+      "nothingListed": "Zatím není co uložit. Co je potřeba nejdřív vyřešit, je vypsané výše.",
       "nothing": "Není co uložit. Buď je vše uložené, nebo se liší jen záznamy, které je potřeba výslovně přepsat.",
       "done": "Hotovo, k období nepřibylo žádné rozhodnutí. | K období je uloženo {count} rozhodnutí. | K období jsou uložena {count} rozhodnutí. | K období je uloženo {count} rozhodnutí.",
       "invalidated": "{kind}: kvůli novému doložení činnosti přestane platit {count} dosud uložených rozhodnutí (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestane platit {count} rozhodnutí uložené k období (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestanou platit {count} dosud uložená rozhodnutí (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestane platit {count} dosud uložených rozhodnutí (počítají se i řádky, které teď ukládáte).",
@@ -51478,10 +51480,10 @@
         "refused": "Rozhodnutí neprojde pravidly výpočtu."
       },
       "activities": {
-        "new": "doložení se uloží",
-        "overwrite": "doložení se liší od uloženého",
-        "stale": "doložení u období mezitím někdo změnil, nejdřív použijte uložená rozhodnutí",
-        "refused": "doložení není úplné, doplňte ho v záložce Činnosti"
+        "new": "doložení se uloží.",
+        "overwrite": "doložení se liší od uloženého.",
+        "stale": "doložení u období mezitím někdo změnil, nejdřív použijte uložená rozhodnutí.",
+        "refused": "doložení není úplné, doplňte ho v záložce Činnosti konceptu."
       }
     },
     "apply": {
@@ -51492,6 +51494,7 @@
       "stoppedTitle": "Použití se nedokončilo",
       "run": "Použít",
       "replace": "Nahradit ruční rozhodnutí uloženými, pokud se řádek od uložení nezměnil. Vaše doložení činností zůstane.",
+      "nothingListed": "Automaticky není co doplnit. Co zbývá vyřešit nebo ověřit, je vypsané výše.",
       "nothing": "Koncept už uložená rozhodnutí obsahuje, nebo k období žádná použitelná nejsou.",
       "done": "Hotovo, do konceptu nepřibylo žádné uložené rozhodnutí. | Do konceptu je doplněno {count} uložené rozhodnutí. | Do konceptu jsou doplněna {count} uložená rozhodnutí. | Do konceptu je doplněno {count} uložených rozhodnutí.",
       "invalidated": "{kind}: kvůli doložení činnosti neplatí {count} převzatých rozhodnutí v konceptu. | {kind}: kvůli doložení činnosti neplatí {count} převzaté rozhodnutí v konceptu. | {kind}: kvůli doložení činnosti neplatí {count} převzatá rozhodnutí v konceptu. | {kind}: kvůli doložení činnosti neplatí {count} převzatých rozhodnutí v konceptu.",
@@ -51512,7 +51515,7 @@
         "undecided": "Nerozhodnuto, nic uloženého: {count} řádků | Nerozhodnuto, nic uloženého: {count} řádek | Nerozhodnuto, nic uloženého: {count} řádky | Nerozhodnuto, nic uloženého: {count} řádků"
       },
       "reasons": {
-        "saved_refused": "Uložené rozhodnutí neprojde pravidly výpočtu, zůstává vaše ruční. Je-li důvodem doložení činnosti, upravte ho na kartě Činnosti.",
+        "saved_refused": "Uložené rozhodnutí neprojde pravidly výpočtu, zůstává vaše ruční. Je-li důvodem doložení činnosti, upravte ho v záložce Činnosti konceptu.",
         "update": "U období je novější verze.",
         "replace": "Ruční rozhodnutí se nahradí uloženým.",
         "removed": "Uložené rozhodnutí bylo zrušeno, z konceptu se odebere.",
@@ -51524,11 +51527,11 @@
         "manual": "Vaše ruční rozhodnutí se od uloženého liší a zůstává."
       },
       "activities": {
-        "write": "doložení se doplní",
-        "update": "doložení se aktualizuje",
-        "cancelled": "doložení u období někdo zrušil a v konceptu není, doplňte ho v záložce Činnosti",
-        "removed": "doložení bylo zrušeno, z konceptu se odebere",
-        "manual": "vaše doložení se od uloženého liší a zůstává"
+        "write": "doložení se doplní.",
+        "update": "doložení se aktualizuje.",
+        "cancelled": "doložení u období někdo zrušil a v konceptu není, doplňte ho v záložce Činnosti konceptu.",
+        "removed": "doložení bylo zrušeno, z konceptu se odebere.",
+        "manual": "vaše doložení se od uloženého liší a zůstává."
       }
     },
     "list": {

@@ -79,6 +79,8 @@ const itemLists = computed(() => shown.value ? (['items', 'renewed'] as const).m
 }).filter(list => list.rows.length) : [])
 const replaceable = computed(() => !!plan.value && offersReplace(plan.value))
 const invalidated = computed(() => plan.value ? invalidatedByPlan(plan.value) : [])
+/** Zapsat nejde nic, ale náhled vypisuje, co má uživatel vyřešit (přepsání nabízí zaškrtávátko pod ním). */
+const listed = computed(() => !!plan.value && !replaceable.value && (plan.value.items.length > 0 || plan.value.activities.length > 0))
 const runnable = computed(() => !!plan.value && writesSomething(plan.value, replace.value))
 /** Zapsat jde jen náhled revize, ze které vznikl. */
 watch(() => [props.draft?.id, props.draft?.revision_no], ([id], [previous]) => {
@@ -190,7 +192,7 @@ defineExpose({ open })
 
 <template>
   <!-- Obal nese fokus po zavření náhledu, vzhled panelu je sdílený se sousedními bloky plochy. -->
-  <div ref="section" data-test="period-records" tabindex="-1" class="focus:outline-none">
+  <div ref="section" data-test="period-records" tabindex="-1" role="region" :aria-label="t('nonprofitTaxPeriodRecords.title')" class="rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400">
   <StepPanel class="text-sm" :title="t('nonprofitTaxPeriodRecords.title')" :description="t('nonprofitTaxPeriodRecords.help')">
     <template #aside>
       <div class="flex flex-wrap gap-2">
@@ -208,7 +210,11 @@ defineExpose({ open })
       </div>
     </template>
     <p v-if="props.canManage && props.draft && !props.locked && props.disabled && props.disabledReason" data-test="period-records-reason" :class="BTN_DISABLED_NOTE">{{ props.disabledReason }}</p>
-    <p v-if="phase === 'planning' || phase === 'writing'" data-test="period-records-progress" role="status" class="text-neutral-600">{{ t('nonprofitTaxPeriodRecords.progress.' + phase, { count: done }, done) }}</p>
+    <!-- Oznamovací oblast je v dokumentu trvale, jinak čtečka její první obsah nemusí ohlásit. -->
+    <div role="status" data-test="period-records-status" class="text-neutral-600" :class="{ 'sr-only': phase !== 'planning' && phase !== 'writing' }">
+      <p v-if="phase === 'planning' || phase === 'writing'" data-test="period-records-progress">{{ t('nonprofitTaxPeriodRecords.progress.' + phase, { count: done }, done) }}</p>
+      <template v-else-if="phase === 'planned'">{{ t('nonprofitTaxPeriodRecords.progress.planned') }}</template>
+    </div>
 
     <p v-if="phase === 'stopped' && failure" data-test="period-records-error" class="text-danger-700">{{ periodErrorMessage(t, te, failure) }}</p>
     <div v-if="shown" data-test="period-records-summary" :class="formSubBox">
@@ -222,8 +228,8 @@ defineExpose({ open })
       <ul v-if="shown.activities.length" class="space-y-1 border-t border-neutral-200 pt-2">
         <li v-for="item in shown.activities" :key="item.activity_kind_id" data-test="period-records-activity">
           <span class="font-medium">{{ kindLabel(item.activity_kind_id) }}</span>: {{ t(`nonprofitTaxPeriodRecords.${shown.mode}.activities.${item.class}`) }}
-          <span v-if="item.saved?.state === 'cancelled'" data-test="period-records-activity-cancelled" class="text-warning-700">{{ cancelledText(item.saved) }}</span>
-          <span v-if="item.removed_cohorts?.length" class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.removedCohorts', { cohorts: item.removed_cohorts.join(', ') }) }}</span>
+          <p v-if="item.saved?.state === 'cancelled'" data-test="period-records-activity-cancelled" class="text-xs text-warning-700">{{ cancelledText(item.saved) }}</p>
+          <p v-if="item.removed_cohorts?.length" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.removedCohorts', { cohorts: item.removed_cohorts.join(', ') }) }}</p>
         </li>
       </ul>
       <ul v-if="plan && invalidated.length" class="space-y-1 text-warning-700">
@@ -232,7 +238,7 @@ defineExpose({ open })
       <p v-if="plan && touchesOtherRows(plan)" data-test="period-records-other-rows" class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.apply.otherRows') }}</p>
       <div v-for="list in itemLists" :key="list.name" :data-test="'period-records-' + list.name" class="space-y-2 border-t border-neutral-200 pt-2">
         <h4 class="font-medium">{{ t('nonprofitTaxPeriodRecords.' + list.name, { count: list.total }, list.total) }}</h4>
-        <ul class="max-h-96 space-y-2 overflow-y-auto">
+        <ul class="space-y-2 sm:max-h-96 sm:overflow-y-auto">
           <li v-for="item in list.rows" :key="item.source_id" data-test="period-records-item" class="rounded border border-neutral-200 p-2">
             <p class="font-medium">{{ periodRowLabel(t, locale, item.row, item.source_id) }}</p>
             <p class="text-xs text-neutral-600">{{ t(`nonprofitTaxPeriodRecords.${shown.mode}.reasons.${item.class}`) }}</p>
@@ -267,10 +273,10 @@ defineExpose({ open })
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t(`nonprofitTaxPeriodRecords.${plan.mode}.run`) }}
           </button>
           <button type="button" data-test="period-records-close" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="acting" @click="close">
-            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t('common.cancel') }}
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t(runnable ? 'common.cancel' : 'common.close') }}
           </button>
         </div>
-        <p v-if="!runnable" data-test="period-records-nothing" class="text-xs text-neutral-600">{{ t(`nonprofitTaxPeriodRecords.${plan.mode}.nothing`) }}</p>
+        <p v-if="!runnable" data-test="period-records-nothing" class="text-xs text-neutral-600">{{ t(`nonprofitTaxPeriodRecords.${plan.mode}.` + (listed ? 'nothingListed' : 'nothing')) }}</p>
       </template>
       <button v-else type="button" data-test="period-records-close" class="whitespace-nowrap" :class="btnOutline('neutral')" @click="close">
         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t('common.close') }}

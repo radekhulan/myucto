@@ -311,6 +311,30 @@ describe('J6PeriodRecordsPanel', () => {
     wrapper.unmount()
   })
 
+  it('a plan with nothing to write points to the listed rows and announces itself', async () => {
+    const wrapper = panel()
+    const status = wrapper.find(at('period-records-status'))
+    expect(status.attributes('role')).toBe('status')
+    expect(status.text()).toBe('')
+    const open = async (over: Record<string, unknown>) => {
+      mocks.plan.mockResolvedValue(step({ changes: 0, ...over }))
+      await wrapper.find(at('period-records-apply')).trigger('click')
+      await flushPromises()
+      return [wrapper.find(at('period-records-nothing')).text(), wrapper.find(at('period-records-close')).text()]
+    }
+    expect(await open({ counts: { refused: 1 }, items: [{ source_id: 'line:1', class: 'refused', row, title: null, saved: null, error: null }] }))
+      .toEqual(['Automaticky není co doplnit. Co zbývá vyřešit nebo ověřit, je vypsané výše.', 'Zavřít'])
+    expect(wrapper.find(at('period-records-status')).element).toBe(status.element)
+    expect(status.text()).toBe('Náhled je připravený.')
+    expect(await open({ counts: { same: 1 } })).toEqual(['Koncept už uložená rozhodnutí obsahuje, nebo k období žádná použitelná nejsou.', 'Zavřít'])
+  })
+
+  it('texts about an activity are finished sentences in both languages', () => {
+    for (const messages of [cs, en] as unknown as { nonprofitTaxPeriodRecords: Record<'save' | 'apply', { activities: Record<string, string> }> }[]) {
+      for (const mode of ['save', 'apply'] as const) for (const text of Object.values(messages.nonprofitTaxPeriodRecords[mode].activities)) expect(text).toMatch(/\.$/)
+    }
+  })
+
   it('every class of the server has a text in both languages', () => {
     for (const messages of [cs, en] as unknown as { nonprofitTaxPeriodRecords: Record<'save' | 'apply', { classes: Record<string, string>; reasons: Record<string, string> }> }[]) {
       for (const mode of ['save', 'apply'] as const) {
@@ -328,17 +352,24 @@ describe('J6PeriodRecordList', () => {
   it('cancelling needs a reason and the period state of the shown rows', async () => {
     mocks.list.mockResolvedValue({ head: 9, rows: [decision(1)], next: null })
     mocks.cancel.mockResolvedValue({ head: 10 })
-    const wrapper = list()
+    const wrapper = mount(J6PeriodRecordList, { props: { supplierId: 22, periodId: 7, draftId: 11, kinds: [], editable: true, reloadToken: 0 }, global: { plugins: [i18n], stubs }, attachTo: document.body })
     await flushPromises()
     await wrapper.find(at('period-record-cancel')).trigger('click')
+    // Dialog zakrývá seznam, proto sám říká, který záznam se zruší.
+    expect(wrapper.find(at('period-record-cancel-what')).text()).toMatch(/602.*Syntetická faktura/)
     await wrapper.find(at('dialog-ok')).trigger('click')
     expect(mocks.cancel).not.toHaveBeenCalled()
     expect(wrapper.find(at('field-note-error')).text()).toBe('Uveďte důvod zrušení.')
+    const field = wrapper.find(at('period-record-note'))
+    expect(document.activeElement).toBe(field.element)
+    expect(field.attributes('aria-invalid')).toBe('true')
+    expect(document.getElementById(field.attributes('aria-describedby')!)?.textContent).toBe('Uveďte důvod zrušení.')
     await wrapper.find(at('period-record-note')).setValue(' Syntetický důvod ')
     await wrapper.find(at('dialog-ok')).trigger('click')
     await flushPromises()
     expect(mocks.cancel).toHaveBeenCalledWith(22, 7, { ids: [1], note: 'Syntetický důvod', expected_head: 9 })
     expect(mocks.list).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
   })
 
   it('narrows to the group of a row and offers cancelling it as a whole', async () => {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DimensionValue } from '@/api/dimensions'
 import { nonprofitTaxPeriodRecordsApi, type PeriodRecord, type PeriodRecordFilter, type PeriodRecordPage } from '@/api/nonprofitTaxPeriodRecords'
@@ -42,6 +42,8 @@ const history = ref<{ id: number; versions: PeriodRecord[] } | null>(null)
 const cancelling = ref<PeriodRecord[] | null>(null)
 const note = ref('')
 const noteMissing = ref(false)
+const noteField = ref<HTMLTextAreaElement | null>(null)
+const noteErrorId = useId()
 const saving = ref(false)
 let ticket = 0
 let historyTicket = 0
@@ -144,7 +146,10 @@ async function confirmCancel() {
   const records = cancelling.value
   if (!records || saving.value) return
   noteMissing.value = note.value.trim() === ''
-  if (noteMissing.value) return
+  if (noteMissing.value) {
+    noteField.value?.focus()
+    return
+  }
   saving.value = true
   emit('started')
   emit('writing', true)
@@ -232,10 +237,11 @@ async function confirmCancel() {
     <ConfirmDialog v-if="cancelling" data-test="period-record-cancel-dialog" variant="danger" :busy="saving" :title="t('nonprofitTaxPeriodRecords.list.cancelTitle')"
       :message="t('nonprofitTaxPeriodRecords.list.cancelConfirm', { count: cancelling.length }, cancelling.length)" :confirm-label="t('nonprofitTaxPeriodRecords.list.cancelRun')" :cancel-label="t('nonprofitTaxPeriodRecords.list.keep')"
       @confirm="confirmCancel" @cancel="closeCancel">
+      <p v-if="cancelling.length === 1" data-test="period-record-cancel-what" class="mt-2 text-sm"><span class="font-medium">{{ label(cancelling[0]!) }}</span><br />{{ content(cancelling[0]!) }}</p>
       <p v-if="dependents > 0" data-test="period-record-dependents" class="mt-2 text-sm text-warning-700">{{ t('nonprofitTaxPeriodRecords.list.dependentsLost', { count: dependents }, dependents) }}</p>
       <label class="mt-3" :class="formLabel"><span>{{ t('nonprofitTaxPeriodRecords.list.reason') }}<RequiredMark /></span>
-        <textarea v-model="note" data-test="period-record-note" rows="2" maxlength="500" :class="formTextarea" @input="noteMissing = false" />
-        <FieldNote :error="noteMissing ? t('nonprofitTaxPeriodRecords.list.reasonRequired') : null" />
+        <textarea ref="noteField" v-model="note" data-test="period-record-note" :aria-invalid="noteMissing" :aria-describedby="noteMissing ? noteErrorId : undefined" rows="2" maxlength="500" :class="formTextarea" @input="noteMissing = false" />
+        <FieldNote :id="noteErrorId" :error="noteMissing ? t('nonprofitTaxPeriodRecords.list.reasonRequired') : null" />
       </label>
     </ConfirmDialog>
   </div>
