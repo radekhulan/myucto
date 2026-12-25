@@ -1038,6 +1038,9 @@ async function createPreview() {
       return
     }
     active.value = 'preview'
+    // Náhled stojí hluboko pod tlačítkem, které ho připravilo.
+    await nextTick()
+    focusTarget(mainTabList.value?.querySelector<HTMLElement>('[data-test=tab-preview]'))
   } catch (value) {
     if (scope.foreign()) return
     // Odmítnutí se týká konceptu, který plocha mezitím vyměnila za novější.
@@ -1351,13 +1354,13 @@ onMounted(() => {
         @busy="(value: boolean) => { proposalsBusy = value }" @writing="proposalsWritingChanged" />
       <div ref="profileSection" tabindex="-1" class="grid gap-3 md:grid-cols-2">
         <label :class="formLabel">{{ t('nonprofitTaxJ6.profile') }}
-          <select ref="profileSelect" v-model="profileKind" data-test="profile-kind" :class="formInput" class="mt-1" :disabled="profileLocked || (!!draft && !editable)">
+          <select ref="profileSelect" v-model="profileKind" data-test="profile-kind" :class="formInput" class="mt-1" :disabled="!canManage || profileLocked || (!!draft && !editable)">
             <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
             <option v-for="kind in ['narrow_vpp','broad_vpp','non_vpp','svj','documented']" :key="kind" :value="kind">{{ t('nonprofitTaxJ6.profiles.' + kind) }}</option>
           </select>
         </label>
         <label v-if="profileKind === 'documented'" class="text-sm">{{ t('nonprofitTaxJ6.entityKind') }}
-          <input v-if="profileLocked" :value="entityKindLabel" data-test="entity-kind" :class="formInput" class="mt-1" disabled />
+          <input v-if="profileLocked || !canManage" :value="entityKindLabel" data-test="entity-kind" :class="formInput" class="mt-1" disabled />
           <select v-else v-model="entityKind" data-test="entity-kind" :class="formInput" class="mt-1">
             <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
             <option v-for="kind in ['narrow_vpp','broad_vpp','non_vpp','svj']" :key="kind" :value="kind">{{ t('nonprofitTaxJ6.profiles.' + kind) }}</option>
@@ -1365,14 +1368,14 @@ onMounted(() => {
         </label>
         <label :class="formLabel" class="md:col-span-2">{{ t('nonprofitTaxJ6.profileEvidence') }}
           <textarea v-model="profileEvidence" data-test="profile-evidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1"
-            :disabled="profileLocked" :placeholder="profileLocked && !profileEvidence ? t('nonprofitTaxJ6.legalProfile.evidenceFromProfile') : undefined" />
+            :disabled="!canManage || profileLocked" :placeholder="profileLocked && !profileEvidence ? t('nonprofitTaxJ6.legalProfile.evidenceFromProfile') : undefined" />
         </label>
         <label class="inline-flex items-center gap-2 text-sm text-neutral-700 md:col-span-2">
-          <ToggleSwitch v-model="manualMethod" data-test="manual-method" :label="t('nonprofitTaxJ6.manualMethod')" />{{ t('nonprofitTaxJ6.manualMethod') }}
+          <ToggleSwitch v-model="manualMethod" data-test="manual-method" :disabled="!canManage" :label="t('nonprofitTaxJ6.manualMethod')" />{{ t('nonprofitTaxJ6.manualMethod') }}
         </label>
         <template v-if="manualMethod">
-          <label :class="formLabel">{{ t('nonprofitTaxJ6.methodBasis') }}<textarea v-model="methodBasis" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
-          <label :class="formLabel">{{ t('nonprofitTaxJ6.methodEvidence') }}<textarea v-model="methodEvidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
+          <label :class="formLabel">{{ t('nonprofitTaxJ6.methodBasis') }}<textarea v-model="methodBasis" :disabled="!canManage" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
+          <label :class="formLabel">{{ t('nonprofitTaxJ6.methodEvidence') }}<textarea v-model="methodEvidence" :disabled="!canManage" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
         </template>
       </div>
     </StepPanel>

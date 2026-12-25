@@ -26,7 +26,9 @@ const otherFindings = computed(() => {
  const shown = new Set(steps.value.filter(step => step.status === 'failed').map(step => step.code))
  // Důvod nepodporovaného období stojí už v úvodu karty.
  const intro = props.supported ? null : caps.value.operations?.compute?.message
- return caps.value.preparation_findings.filter(finding => !shown.has(finding.code) && finding.message !== intro)
+ // Chybějící akceptace nebo formulář výpočtu nebrání, brzdí až dokončení: důvod nese krok Přiznání.
+ const later = props.supported ? caps.value.operations?.finalize?.code : null
+ return caps.value.preparation_findings.filter(finding => !shown.has(finding.code) && (!later || finding.code !== later) && finding.message !== intro)
 })
 type Row = CheckTableRow & { step: ReadinessStep | null }
 const SEVERITY = { ok: 'ok', failed: 'error', not_evaluated: 'pending' } as const

@@ -5,7 +5,7 @@ defineProps<{ tone: StatusTone }>()
 const TONES: Record<StatusTone, string> = {
   success: 'bg-success-50 text-success-600 dark:text-success-800',
   warning: 'bg-warning-50 text-warning-700',
-  danger: 'bg-danger-50 text-danger-600',
+  danger: 'bg-danger-50 text-danger-600 dark:text-danger-700',
   neutral: 'bg-neutral-100 text-neutral-600',
 }
 </script>

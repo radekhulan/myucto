@@ -173,6 +173,8 @@ describe('J6 bulk classification', () => {
   it('sends typed dates in the application format and stops on a date that does not exist', async () => {
     const w = mount(J6BulkClassification, { props: { supplierId: 1, periodId: 7, account: '602' }, global: { stubs: { RouterLink, ClientSearchSelect } }, attachTo: document.body })
     await flushPromises()
+    // Bez společného stylu pole nemělo rámeček a vypadalo jako text.
+    for (const field of ['bulk-accounts', 'bulk-date-from', 'bulk-value-activity']) expect(w.get(`[data-test=${field}]`).classes(), field).toContain('border')
     const from = w.get('[data-test=bulk-date-from]')
     await from.setValue('01.02.2026'); await w.get('[data-test=bulk-date-to]').setValue('28.02.2026')
     await w.get('[data-test=bulk-preview]').trigger('click'); await flushPromises()

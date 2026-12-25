@@ -8,6 +8,7 @@ import type { J6ClassificationAxis, J6ClassificationMode, J6ClassificationPrevie
 import ClientSearchSelect from '@/components/ui/ClientSearchSelect.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
+import { formControl, formInput, formTextarea } from '@/components/ui/formStyles'
 import { journalEntryLink } from '@/utils/journalSourceLink'
 
 /**
@@ -172,7 +173,7 @@ onMounted(loadDimensions)
       <legend class="mb-1 text-sm font-medium">{{ t('nonprofitTaxJ6.bulk.filter') }}</legend>
       <label class="text-sm">
         <span class="text-neutral-600">{{ t('nonprofitTaxJ6.bulk.accounts') }}</span>
-        <input v-model="form.accounts" type="text" data-test="bulk-accounts" class="mt-1 block w-full rounded-md border-neutral-300 text-sm" :placeholder="t('nonprofitTaxJ6.bulk.accountsPlaceholder')">
+        <input v-model="form.accounts" type="text" data-test="bulk-accounts" :class="formInput" class="mt-1" :placeholder="t('nonprofitTaxJ6.bulk.accountsPlaceholder')">
       </label>
       <label class="text-sm">
         <span class="text-neutral-600">{{ t('nonprofitTaxJ6.bulk.partner') }}</span>
@@ -180,11 +181,11 @@ onMounted(loadDimensions)
       </label>
       <label class="text-sm">
         <span class="text-neutral-600">{{ t('nonprofitTaxJ6.bulk.dateFrom') }}</span>
-        <DateInput v-model="form.dateFrom" data-test="bulk-date-from" class="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+        <DateInput v-model="form.dateFrom" data-test="bulk-date-from" :class="formInput" />
       </label>
       <label class="text-sm">
         <span class="text-neutral-600">{{ t('nonprofitTaxJ6.bulk.dateTo') }}</span>
-        <DateInput v-model="form.dateTo" data-test="bulk-date-to" class="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+        <DateInput v-model="form.dateTo" data-test="bulk-date-to" :class="formInput" />
       </label>
       <div class="text-sm sm:col-span-2 lg:col-span-4">
         <span class="text-neutral-600">{{ t('nonprofitTaxJ6.bulk.sources') }}</span>
@@ -221,7 +222,7 @@ onMounted(loadDimensions)
       <legend class="mb-1 text-sm font-medium">{{ t('nonprofitTaxJ6.bulk.values') }}</legend>
       <label v-for="axis in AXES" :key="axis" class="text-sm">
         <span class="text-neutral-600">{{ t('nonprofitTaxJ6.bulk.axis.' + axis) }}</span>
-        <select v-model="form.values[axis]" :data-test="'bulk-value-' + axis" class="mt-1 block w-full rounded-md border-neutral-300 text-sm" :disabled="!typeByAxis[axis]">
+        <select v-model="form.values[axis]" :data-test="'bulk-value-' + axis" :class="formInput" class="mt-1" :disabled="!typeByAxis[axis]">
           <option :value="null">{{ t('nonprofitTaxJ6.bulk.keep') }}</option>
           <option v-for="value in options(axis)" :key="value.id" :value="value.id">{{ value.name }}</option>
         </select>
@@ -231,9 +232,9 @@ onMounted(loadDimensions)
       <p>{{ t('nonprofitTaxJ6.bulk.kindMissing') }}</p>
       <div class="mt-2 flex flex-wrap items-end gap-2">
         <label class="text-sm"><span class="block text-neutral-600">{{ t('nonprofitTaxJ6.bulk.kindCode') }}</span>
-          <input v-model="newKind.code" type="text" maxlength="50" data-test="bulk-kind-code" class="mt-1 rounded-md border-neutral-300 text-sm"></label>
+          <input v-model="newKind.code" type="text" maxlength="50" data-test="bulk-kind-code" :class="formControl" class="mt-1"></label>
         <label class="text-sm"><span class="block text-neutral-600">{{ t('nonprofitTaxJ6.bulk.kindName') }}</span>
-          <input v-model="newKind.name" type="text" maxlength="100" data-test="bulk-kind-name" class="mt-1 rounded-md border-neutral-300 text-sm"></label>
+          <input v-model="newKind.name" type="text" maxlength="100" data-test="bulk-kind-name" :class="formControl" class="mt-1"></label>
         <button type="button" class="whitespace-nowrap" :class="btnOutline('primary')" data-test="bulk-kind-create" :disabled="loading || !newKind.code.trim() || !newKind.name.trim()" @click="createKind">
           <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.plus" /></svg>{{ t('nonprofitTaxJ6.bulk.kindCreate') }}
         </button>
@@ -288,7 +289,7 @@ onMounted(loadDimensions)
       <template v-if="previewCurrent && !preview.blocked && preview.line_count > 0">
         <label class="block text-sm">
           <span class="text-neutral-600">{{ t('nonprofitTaxJ6.bulk.reason') }}</span>
-          <textarea v-model="form.reason" rows="2" maxlength="500" data-test="bulk-reason" class="mt-1 block w-full rounded-md border-neutral-300 text-sm" :placeholder="t('nonprofitTaxJ6.bulk.reasonPlaceholder')" />
+          <textarea v-model="form.reason" rows="2" maxlength="500" data-test="bulk-reason" :class="formTextarea" class="mt-1" :placeholder="t('nonprofitTaxJ6.bulk.reasonPlaceholder')" />
         </label>
         <label class="flex items-start gap-2 text-sm">
           <input v-model="form.confirmed" type="checkbox" class="mt-0.5" data-test="bulk-confirm">

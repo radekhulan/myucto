@@ -103,7 +103,7 @@ function describe(step: NonprofitTaxStep): string {
 }
 const onDppo = computed(() => props.state.page === 'dppo')
 const items = computed<StepListItem<NonprofitTaxStepKey>[]>(() => steps.value.map(step => {
-  const to = onDppo.value ? undefined : stepLink(step.key)
+  const to = onDppo.value ? undefined : stepLink(step.key, step.action)
   return { key: step.key, label: t('nonprofitTaxProgress.steps.' + step.key), status: step.status,
     statusLabel: t('nonprofitTaxProgress.status.' + step.status), note: describe(step), to, open: onDppo.value || (!to && nonprofitTaxStepPlace(step.key, props.state) !== null) }
 }))
@@ -114,14 +114,15 @@ const actionOf = computed(() => new Map(steps.value.map(step =>
 const current = computed(() => { const open = steps.value.findIndex(step => step.key === props.selected); return open >= 0 ? open : currentStepIndex(steps.value) })
 
 /** Akce, které se dělají na DPPO, a krok, který se tam má otevřít. */
-const LINKS: Partial<Record<NonprofitTaxStepAction, NonprofitDppoStepKey>> = { profile: 'profile', acceptance: 'acceptance', filing: 'return' }
+const LINKS: Partial<Record<NonprofitTaxStepAction, NonprofitDppoStepKey>> = { profile: 'profile', readiness: 'readiness', acceptance: 'acceptance', filing: 'return' }
 function dppoLink(step: NonprofitDppoStepKey): RouteLocationRaw {
   // Profil, který server odmítl použít, by druhá stránka bez ověření připravenosti ukázala jako hotový a poslala zpět.
   const rejected = step === 'profile' && props.state.profileRevision !== null && (props.state.profile === 'unavailable' || (verification.value?.profile.length ?? 0) > 0)
   return { name: 'accounting-nonprofit-dppo', query: { period: String(props.periodId), step, ...(rejected ? { rejected_profile: String(props.state.profileRevision) } : {}) } }
 }
 /** Místo kroku na stránce DPPO; undefined = je tady. */
-function stepLink(key: NonprofitTaxStepKey): RouteLocationRaw | undefined {
+function stepLink(key: NonprofitTaxStepKey, action: NonprofitTaxStepAction | null): RouteLocationRaw | undefined {
+  if (key === 'acceptance' && action === 'readiness') return dppoLink('readiness')
   return key === 'profile' || key === 'acceptance' || key === 'return' ? dppoLink(key) : undefined
 }
 function openStep(key: NonprofitTaxStepKey) {
@@ -156,7 +157,7 @@ const title = computed(() => {
 </script>
 
 <template>
-  <component :is="isPhone ? CollapsibleSection : 'section'" :key="String(isPhone)" data-test="nonprofit-tax-progress" :aria-busy="loading || undefined"
+  <component :is="isPhone ? CollapsibleSection : 'section'" :key="isPhone ? `phone:${selected ?? ''}` : ''" data-test="nonprofit-tax-progress" :aria-busy="loading || undefined"
     v-bind="isPhone ? { variant: 'card', title } : { 'aria-label': title, class: 'h-fit rounded-lg border border-neutral-200 bg-surface p-2 shadow-sm' }">
     <p v-if="banner" role="status" data-test="progress-banner" class="mb-2 rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">{{ banner }}</p>
     <p v-if="verifyError" role="alert" data-test="progress-error" class="mb-2 rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ verifyError }}</p>

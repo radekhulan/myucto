@@ -1044,6 +1044,18 @@ describe('J6 workspace bulk classification races and failures', () => {
     w.unmount()
   })
 
+  it('shows the reader fields that cannot be edited', async () => {
+    const w = await render({ canManage: false })
+    for (const field of ['profile-kind', 'profile-evidence', 'manual-method']) expect(w.get(`[data-test=${field}]`).attributes('disabled'), field).toBeDefined()
+    w.unmount()
+  })
+  it('moves to the preview after preparing it', async () => {
+    const w = await render()
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(w.get('[data-test=tab-preview]').element)
+    w.unmount()
+  })
   it('refreshes only the header for a reader', async () => {
     const w = await render({ canManage: false })
     api.sourceFindings.mockResolvedValue(findings(1, 'after'))

@@ -134,7 +134,9 @@ describe('nonprofitTaxSteps', () => {
 
   it('says on the assessment page what the acceptance needs first', () => {
     const open = state({ draft: 'none', assessment: confirmedRevision, acceptance: { accepted: false, stale: false, canChange: true } })
-    expect(step(open, 'acceptance')).toMatchObject({ status: 'todo', action: 'acceptance', note: { code: 'acceptance.afterReadiness' } })
+    expect(step(open, 'acceptance')).toMatchObject({ status: 'todo', action: 'readiness', note: { code: 'acceptance.afterReadiness' } })
+    // Ověřit připravenost smí každá role.
+    expect(step({ ...open, acceptance: { accepted: false, stale: false, canChange: false } }, 'acceptance')).toMatchObject({ status: 'todo', action: 'readiness', who: null })
   })
 
   it('says why a period that cannot be calculated has no return', () => {
@@ -174,7 +176,7 @@ describe('nonprofitTaxSteps', () => {
     expect(step(state({ ...reader, findings: 2 }), 'dimensions')).toMatchObject({ status: 'todo', action: null, who: 'classify' })
     expect(step(state({ ...reader }), 'draft')).toMatchObject({ status: 'todo', action: null, who: 'close' })
     expect(step(state({ assessment: confirmedRevision, draft: 'none', acceptance: { accepted: true, stale: true, canChange: false } }), 'acceptance'))
-      .toMatchObject({ status: 'todo', action: null, who: 'admin', note: { code: 'acceptance.stale' } })
+      .toMatchObject({ status: 'todo', action: 'readiness', who: null, note: { code: 'acceptance.staleAfterReadiness' } })
   })
 
   it('has steps of its own on the DPPO page, with the draft steps collapsed into the assessment', () => {

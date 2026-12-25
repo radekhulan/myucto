@@ -47713,6 +47713,7 @@
         "checkFindings": "the check found problems in an earlier step"
       },
       "acceptance": {
+        "staleAfterReadiness": "the form or the rules have changed: check the readiness of the calculation and accept it again",
         "afterReadiness": "check the readiness of the calculation first",
         "blockedElsewhere": "something else is holding up the return, see the return step for the reason",
         "stale": "the form or the rules have changed, accept again"
@@ -47753,6 +47754,7 @@
       "convert": "Open history",
       "verify": "Check if up to date",
       "retry": "Try again",
+      "readiness": "Check readiness",
       "acceptance": "Open acceptance",
       "filing": "Open the return"
     }
@@ -50902,6 +50904,9 @@
     "readinessPending": "The DPPO data is assembled only after you press Check calculation readiness.",
     "usedCost": "Used cost",
     "acceptance": {
+      "revokeReason": "Reason for withdrawal",
+      "incomplete": "Describe how you verified the calculation, state the reason and tick the confirmation.",
+      "revokeIncomplete": "State the reason for the withdrawal and tick the confirmation.",
       "help": "Finalization, XML export and filing of DPPO 504 become available only after the company administrator explicitly accepts the calculation. The acceptance applies to the company and the listed version of the rules and the form, not to a single year.",
       "accepted": "The calculation is accepted",
       "stale": "The acceptance belongs to an older version of the rules or the form",
@@ -50921,6 +50926,7 @@
       "blockedElsewhere": "Accepting would not unlock anything now. Something else is holding up the return, see the return step for the reason."
     },
     "operations": {
+      "notAccepted": "The calculation has not been accepted yet. The company administrator accepts it in the Acceptance step.",
       "title": "Available return operations",
       "form": "Current form {code}, version {version} dated {date}",
       "form_period_title": "The return structure for this period has not been published yet",
@@ -51073,8 +51079,8 @@
     "profileNoRight": "The profile is not confirmed yet. A user with the right to close periods can confirm it.",
     "profileActivity": "Framework 504 requires the main activity to be nonbusiness. Confirm it, or check the accounting framework of the organization.",
     "profileIncomplete": "Fill in the legal form, tax status, legal basis, supporting documents and reason.",
-    "savingIncomplete": "Select the cost and purpose, enter an amount greater than zero (no spaces, at most two decimal places) and add the supporting evidence.",
-    "savingIncompleteActivity": "Select the cost and purpose, enter an amount greater than zero (no spaces, at most two decimal places), add the supporting evidence, confirm the non-business activity and explain it.",
+    "savingIncomplete": "Select the cost and purpose, enter an amount greater than zero (at most two decimal places) and add the supporting evidence.",
+    "savingIncompleteActivity": "Select the cost and purpose, enter an amount greater than zero (at most two decimal places), add the supporting evidence, confirm the non-business activity and explain it.",
     "reverseIncomplete": "Select the use to reverse and enter the reason.",
     "reverseNone": "All uses of this saving have already been reversed.",
     "filingBasis": {
@@ -51082,7 +51088,7 @@
       "zdp_38mb_a": "Section 38mb(a) of the Income Tax Act",
       "zdp_38mb_b": "Section 38mb(b) of the Income Tax Act"
     },
-    "reductionIncomplete": "Enter the reduction in whole CZK (0 or more, no spaces) and the evidence of entitlement and purpose.",
+    "reductionIncomplete": "Enter the reduction in whole CZK (0 or more) and the evidence of entitlement and purpose.",
     "savingsFailed": "The tax savings could not be loaded. The rest of the page is valid.",
     "savingsRetry": "Try again",
     "savingsNoRight": "A user with the right to close periods confirms the use of the saving.",

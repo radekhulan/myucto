@@ -5,6 +5,7 @@ import type { DimensionValue } from '@/api/dimensions'
 import type { J6Capabilities, J6DecisionSchema, J6Draft, J6DraftEnvelope, J6SourceFilter } from '@/api/nonprofitTaxJ6Types'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import FilterBar, { type FilterChip } from '@/components/ui/FilterBar.vue'
+import StatusBadge, { type StatusTone } from '@/components/ui/StatusBadge.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput } from '@/components/ui/formStyles'
 import { useToast } from '@/composables/useToast'
@@ -121,12 +122,7 @@ function titlesText(group: J6MergedGroup): string {
 function exceptionsText(group: J6MergedGroup): string {
   return Object.entries(group.exceptions).map(([reason, count]) => `${codeLabel(t, te, 'nonprofitTaxJ6.groups.exceptions', reason)} (${count})`).join(', ')
 }
-const STATE_CLASS: Record<J6GroupState, string> = {
-  decided: 'bg-success-50 text-success-700',
-  partial: 'bg-warning-50 text-warning-700',
-  open: 'bg-neutral-100 text-neutral-700',
-  rowOnly: 'bg-neutral-100 text-neutral-600',
-}
+const STATE_TONE: Record<J6GroupState, StatusTone> = { decided: 'success', partial: 'warning', open: 'neutral', rowOnly: 'neutral' }
 /** Skupinu jde rozhodnout až po načtení celého souhrnu: počty z části souhrnu jsou jen dílčí. */
 function canDecide(group: J6MergedGroup): boolean {
   return !block.value && !props.busy && !running.value && !loading.value && group.writable > 0
@@ -233,7 +229,7 @@ onMounted(() => {
         </div>
         <p v-if="axes(group)" class="text-xs text-neutral-600">{{ axes(group) }}</p>
         <p class="mt-1 flex flex-wrap items-center gap-2 text-xs">
-          <span class="rounded-full px-2 py-0.5" :class="STATE_CLASS[groupState(group)]">{{ t('nonprofitTaxJ6.groups.states.' + groupState(group)) }}</span>
+          <StatusBadge :tone="STATE_TONE[groupState(group)]">{{ t('nonprofitTaxJ6.groups.states.' + groupState(group)) }}</StatusBadge>
           <span>{{ t('nonprofitTaxJ6.groups.decidedOf', { decided: group.decided, rows: group.rows }) }}</span>
         </p>
         <p v-if="titlesText(group)" class="mt-1 text-xs text-neutral-600">{{ titlesText(group) }}</p>
@@ -276,7 +272,7 @@ onMounted(() => {
             <td class="px-3 py-2 text-right whitespace-nowrap">{{ t('nonprofitTaxJ6.groups.decidedOf', { decided: group.decided, rows: group.rows }) }}</td>
             <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ money(locale, group.amount_cents) }}</td>
             <td class="px-3 py-2">
-              <span class="rounded-full px-2 py-0.5 text-xs" data-test="group-state" :class="STATE_CLASS[groupState(group)]">{{ t('nonprofitTaxJ6.groups.states.' + groupState(group)) }}</span>
+              <StatusBadge data-test="group-state" :tone="STATE_TONE[groupState(group)]">{{ t('nonprofitTaxJ6.groups.states.' + groupState(group)) }}</StatusBadge>
               <div v-if="titlesText(group)" class="mt-1 text-xs text-neutral-600">{{ titlesText(group) }}</div>
               <div v-if="exceptionCount(group)" class="text-xs text-warning-700" data-test="group-exceptions">{{ exceptionsText(group) }}</div>
             </td>

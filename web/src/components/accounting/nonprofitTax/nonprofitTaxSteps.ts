@@ -11,7 +11,7 @@ export type NonprofitTaxStepPlace = 'sources' | 'draft' | 'activities' | 'decisi
 export const NONPROFIT_DPPO_STEPS = ['profile', 'assessment', 'readiness', 'reduction', 'savings', 'acceptance', 'return'] as const satisfies readonly NonprofitTaxStepKey[]
 export type NonprofitDppoStepKey = typeof NONPROFIT_DPPO_STEPS[number]
 export type NonprofitTaxStepAction = 'profile' | 'findings' | 'openDraft' | 'restore' | 'proposals' | 'activities' | 'decisions' | 'count' | 'preview'
-  | 'confirm' | 'convert' | 'verify' | 'acceptance' | 'filing'
+  | 'confirm' | 'convert' | 'verify' | 'readiness' | 'acceptance' | 'filing'
 /** Kód poznámky (`nonprofitTaxProgress.notes.<code>`), nebo hotový text ze serveru či z číselníku nálezů. */
 export type NonprofitTaxStepNote = { code: string; params?: Record<string, string | number>; count?: number } | { text: string }
 /** Kdo krok dělá, když ho přihlášený uživatel dělat nesmí (`nonprofitTaxProgress.who.<code>`). */
@@ -213,7 +213,9 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     if (s.filing && !s.filing.calculationReady) return raw('acceptance', 'open', { allowed: true })
     // Přiznání stojí na něčem jiném: akceptace by nic neodemkla, na řadě je důvod u kroku přiznání.
     if (s.filing && !s.filing.acceptanceHelps) return raw('acceptance', 'unavailable', { note: note('acceptance.blockedElsewhere') })
-    return raw('acceptance', 'open', { note: a.stale ? note('acceptance.stale') : s.filing ? null : note('acceptance.afterReadiness'), action: 'acceptance', allowed: a.canChange, who: 'admin' })
+    // Posouzení o ověření neví: akceptovat jde až po něm a ověřit smí každá role.
+    if (!s.filing) return raw('acceptance', 'open', { note: note(a.stale ? 'acceptance.staleAfterReadiness' : 'acceptance.afterReadiness'), action: 'readiness', allowed: true })
+    return raw('acceptance', 'open', { note: a.stale ? note('acceptance.stale') : null, action: 'acceptance', allowed: a.canChange, who: 'admin' })
   }
   function filing(): Raw {
     const f = s.filing

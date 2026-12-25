@@ -6,14 +6,19 @@ import CheckTable, { type CheckTableRow } from '@/components/ui/CheckTable.vue'
 import StepPanel from '@/components/ui/StepPanel.vue'
 import { formatDate } from '@/composables/useFormat'
 import type { LegalOverview, NonprofitDppoState, NonprofitOperationKey } from '@/api/nonprofitDppoTypes'
-import { type NativeResult, type NextStep } from './nonprofitDppoNextStep'
+import { NOT_ACCEPTED_CODE, type NativeResult, type NextStep } from './nonprofitDppoNextStep'
 const props = defineProps<{ legal: LegalOverview; native: NonprofitDppoState | null; nativeResult: NativeResult; /** Proč se výpočet po ověření nenačetl. */ nativeReason: string; filingReady: boolean; formPeriodUnsupported: boolean; canReadReports: boolean; nextStep: NextStep; notice?: string }>()
 const { t, locale } = useI18n()
 const caps = computed(() => props.legal.capabilities), ready = computed(() => caps.value.calculation_ready === true)
 const preliminary = computed(() => props.nativeResult === 'preliminary')
 const operationKeys: NonprofitOperationKey[] = ['compute', 'finalize', 'export_xml', 'submit']
 const operations = computed(() => operationKeys.flatMap(key => { const op = caps.value.operations?.[key]; return op ? [{ key, ...op, ...(preliminary.value && key !== 'compute' && op.allowed ? { allowed: false, message: t('nonprofitDppo.preliminaryBlocked') } : {}) }] : [] }))
-const operationRows = computed(() => operations.value.map((op): CheckTableRow & { message: string } => ({ key: op.key, label: t(`nonprofitDppo.operations.labels.${op.key}`), severity: op.allowed ? 'ok' : 'warning', message: op.allowed ? '' : op.message ?? '' })))
+const operationRows = computed(() => operations.value.map((op): CheckTableRow & { message: string } => {
+ const row = { key: op.key, label: t(`nonprofitDppo.operations.labels.${op.key}`) }, notAccepted = op.code === NOT_ACCEPTED_CODE
+ // Bez ověřeného výpočtu server ví jen to, co dovolují pravidla a akceptace; důvod stojí pod tabulkou.
+ if (!ready.value && (op.allowed || notAccepted)) return { ...row, severity: 'pending', message: '' }
+ return { ...row, severity: op.allowed ? 'ok' : 'warning', message: op.allowed ? '' : notAccepted ? t('nonprofitDppo.operations.notAccepted') : op.message ?? '' }
+}))
 /** Období mimo podporovaná pravidla: důvod nesou operace, ověření ani akceptace nic nezmění. */
 const supported = computed(() => caps.value.operations?.compute?.allowed !== false)
 const formManifest = computed(() => caps.value.form_manifest || null)

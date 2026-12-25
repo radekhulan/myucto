@@ -49802,6 +49802,9 @@
     "readinessPending": "Podklady DPPO se sestaví až po stisknutí tlačítka Ověřit připravenost výpočtu.",
     "usedCost": "Použitý náklad",
     "acceptance": {
+      "revokeReason": "Důvod odvolání",
+      "incomplete": "Popište, jak jste výpočet ověřili, uveďte důvod a zaškrtněte potvrzení.",
+      "revokeIncomplete": "Uveďte důvod odvolání a zaškrtněte potvrzení.",
       "help": "Finalizace, export XML a podání DPPO 504 jsou dostupné až po výslovné akceptaci výpočtu správcem firmy. Akceptace platí pro firmu a uvedenou verzi pravidel a formuláře, ne pro jeden rok.",
       "accepted": "Výpočet je akceptovaný",
       "stale": "Akceptace patří starší verzi pravidel nebo formuláře",
@@ -49821,6 +49824,7 @@
       "blockedElsewhere": "Akceptace by teď nic neodemkla. Přiznání brání něco jiného, důvod je v kroku Přiznání DPPO."
     },
     "operations": {
+      "notAccepted": "Výpočet ještě není akceptovaný. Akceptuje ho správce firmy v kroku Akceptace.",
       "title": "Dostupné operace přiznání",
       "form": "Aktuální formulář {code}, verze {version} ze dne {date}",
       "form_period_title": "Struktura přiznání pro toto období ještě není zveřejněná",
@@ -49973,8 +49977,8 @@
     "profileNoRight": "Profil zatím není potvrzený. Potvrdí ho uživatel s právem uzavírat období.",
     "profileActivity": "Rámec 504 vyžaduje, aby hlavní činnost nebyla podnikáním. Potvrďte to, nebo zkontrolujte účetní rámec organizace.",
     "profileIncomplete": "Vyplňte právní formu, daňové postavení, právní základ, podklady a důvod.",
-    "savingIncomplete": "Vyberte náklad a účel, zadejte částku větší než nula (bez mezer, nejvýš dvě desetinná místa) a doplňte podklady.",
-    "savingIncompleteActivity": "Vyberte náklad a účel, zadejte částku větší než nula (bez mezer, nejvýš dvě desetinná místa), doplňte podklady, potvrďte nepodnikatelskou činnost a zdůvodněte ji.",
+    "savingIncomplete": "Vyberte náklad a účel, zadejte částku větší než nula (nejvýš dvě desetinná místa) a doplňte podklady.",
+    "savingIncompleteActivity": "Vyberte náklad a účel, zadejte částku větší než nula (nejvýš dvě desetinná místa), doplňte podklady, potvrďte nepodnikatelskou činnost a zdůvodněte ji.",
     "reverseIncomplete": "Vyberte použití ke zrušení a napište důvod.",
     "reverseNone": "Všechna použití této úspory už jsou zrušená.",
     "filingBasis": {
@@ -49982,7 +49986,7 @@
       "zdp_38mb_a": "§ 38mb písm. a) ZDP",
       "zdp_38mb_b": "§ 38mb písm. b) ZDP"
     },
-    "reductionIncomplete": "Zadejte snížení v celých korunách (0 nebo víc, bez mezer) a doložte nárok a účel.",
+    "reductionIncomplete": "Zadejte snížení v celých korunách (0 nebo víc) a doložte nárok a účel.",
     "savingsFailed": "Daňové úspory se nepodařilo načíst. Ostatní části stránky platí.",
     "savingsRetry": "Zkusit znovu",
     "savingsNoRight": "Použití úspory potvrdí uživatel s právem uzavírat období.",
@@ -50576,6 +50580,7 @@
         "checkFindings": "kontrola našla nedostatky v dřívějším kroku"
       },
       "acceptance": {
+        "staleAfterReadiness": "změnil se formulář nebo pravidla: ověřte připravenost výpočtu a akceptujte znovu",
         "afterReadiness": "nejdřív ověřte připravenost výpočtu",
         "blockedElsewhere": "přiznání teď brání něco jiného, důvod je v kroku Přiznání DPPO",
         "stale": "změnil se formulář nebo pravidla, akceptujte znovu"
@@ -50616,6 +50621,7 @@
       "convert": "Otevřít historii",
       "verify": "Ověřit aktuálnost",
       "retry": "Zkusit znovu",
+      "readiness": "Ověřit připravenost",
       "acceptance": "Otevřít akceptaci",
       "filing": "Otevřít DPPO"
     }

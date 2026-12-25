@@ -27,13 +27,13 @@ function mark(status: StepListStatus, index: number): string {
 
 <template>
   <ol>
-    <li v-for="(step, index) in steps" :key="step.key" :data-step="step.key" :data-status="step.status" :aria-current="highlighted(step) ? 'step' : undefined"
+    <li v-for="(step, index) in steps" :key="step.key" :data-step="step.key" :data-status="step.status"
       class="rounded-md" :class="highlighted(step) ? 'bg-primary-50' : !disabled && (step.to || step.open) ? 'hover:bg-neutral-50' : ''">
-      <RouterLink v-if="step.to && !disabled" :to="step.to" data-row :class="ROW"><StepListLabel :step="step" :mark="mark(step.status, index)" /></RouterLink>
-      <button v-else-if="step.open" type="button" data-row :class="[ROW, 'cursor-pointer disabled:cursor-not-allowed']" :disabled="disabled" @click="emit('open', step.key)">
+      <RouterLink v-if="step.to && !disabled" :to="step.to" data-row :aria-current="highlighted(step) ? 'step' : undefined" :class="ROW"><StepListLabel :step="step" :mark="mark(step.status, index)" /></RouterLink>
+      <button v-else-if="step.open" type="button" data-row :aria-current="highlighted(step) ? 'step' : undefined" :class="[ROW, 'cursor-pointer disabled:cursor-not-allowed']" :disabled="disabled" @click="emit('open', step.key)">
         <StepListLabel :step="step" :mark="mark(step.status, index)" />
       </button>
-      <div v-else :class="ROW"><StepListLabel :step="step" :mark="mark(step.status, index)" /></div>
+      <div v-else :class="ROW" :aria-current="highlighted(step) ? 'step' : undefined"><StepListLabel :step="step" :mark="mark(step.status, index)" /></div>
       <slot name="action" :step="step" />
     </li>
   </ol>

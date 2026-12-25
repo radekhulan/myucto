@@ -3,6 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import StepPanel from '@/components/ui/StepPanel.vue'
+import FieldNote from '@/components/ui/FieldNote.vue'
+import RequiredMark from '@/components/ui/RequiredMark.vue'
 import { formInput as input, formLabel, formTextarea as textarea } from '@/components/ui/formStyles'
 import type { LegalKind, LegalOverview, LegalProfile } from '@/api/nonprofitDppoTypes'
 import NonprofitDppoReview from './NonprofitDppoReview.vue'
@@ -48,6 +50,9 @@ function chooseBasis(value: string) {
  if (value !== OTHER) form.value.legalBasis = value
  else if (bases.value.includes(form.value.legalBasis)) form.value.legalBasis = ''
 }
+/** Uložené postavení, které už server pro formu nepřijme, je potřeba vybrat znovu. */
+const missingKind = computed(() => props.incomplete === 'fields' && (!form.value.kind || !kinds.value.includes(form.value.kind)))
+const missing = (value: string) => props.incomplete === 'fields' && !value.trim()
 /** Rekapitulace před potvrzením, včetně hodnot, které formulář jen zaškrtává. */
 const recap = computed(() => props.review ? [
  { key: 'entity', label: t('nonprofitDppo.entity'), value: t(`nonprofitDppo.entities.${props.review.profile.entity_type}`) },
@@ -68,17 +73,17 @@ const recap = computed(() => props.review ? [
   <p v-else-if="!canManage && !legal.latest" class="text-sm text-neutral-500" data-test="profile-no-right">{{ t('nonprofitDppo.profileNoRight') }}</p>
   <template v-if="formShown">
    <fieldset :disabled="locked || !writable" class="grid min-w-0 gap-4 md:grid-cols-2">
-    <label :class="formLabel">{{ t('nonprofitDppo.entity') }}<select :value="form.entity" data-field="entity" :class="input" @change="change({ entity: ($event.target as HTMLSelectElement).value })"><option value="">{{ t('nonprofitDppo.choose') }}</option><option v-for="value in entities" :key="value" :value="value">{{ t(`nonprofitDppo.entities.${value}`) }}</option></select></label>
-    <label :class="formLabel">{{ t('nonprofitDppo.kind') }}<select :value="form.kind" data-field="kind" :class="input" @change="change({ kind: ($event.target as HTMLSelectElement).value as LegalKind | '' })"><option value="">{{ t('nonprofitDppo.choose') }}</option><option v-if="form.kind && !kinds.includes(form.kind)" :value="form.kind" disabled>{{ t(`nonprofitDppo.kinds.${form.kind}`) }}</option><option v-for="value in kinds" :key="value" :value="value">{{ t(`nonprofitDppo.kinds.${value}`) }}</option></select></label>
+    <label :class="formLabel"><span>{{ t('nonprofitDppo.entity') }}<RequiredMark /></span><select :value="form.entity" data-field="entity" :aria-invalid="missing(form.entity) || undefined" :class="input" @change="change({ entity: ($event.target as HTMLSelectElement).value })"><option value="">{{ t('nonprofitDppo.choose') }}</option><option v-for="value in entities" :key="value" :value="value">{{ t(`nonprofitDppo.entities.${value}`) }}</option></select><FieldNote :error="missing(form.entity) ? t('nonprofitTaxJ6.fieldRequired') : null" /></label>
+    <label :class="formLabel"><span>{{ t('nonprofitDppo.kind') }}<RequiredMark /></span><select :value="form.kind" data-field="kind" :aria-invalid="missingKind || undefined" :class="input" @change="change({ kind: ($event.target as HTMLSelectElement).value as LegalKind | '' })"><option value="">{{ t('nonprofitDppo.choose') }}</option><option v-if="form.kind && !kinds.includes(form.kind)" :value="form.kind" disabled>{{ t(`nonprofitDppo.kinds.${form.kind}`) }}</option><option v-for="value in kinds" :key="value" :value="value">{{ t(`nonprofitDppo.kinds.${value}`) }}</option></select><FieldNote :error="missingKind ? t('nonprofitTaxJ6.fieldRequired') : null" /></label>
     <p v-if="choiceReset" role="status" class="text-sm text-warning-700 md:col-span-2" data-test="profile-choice-reset">{{ t('nonprofitDppo.profileChoiceReset') }}</p>
-    <label class="flex items-start gap-2 text-sm md:col-span-2"><input v-model="form.nonbusiness" data-field="main-activity" type="checkbox" class="mt-1" />{{ t('nonprofitDppo.nonbusiness') }}</label>
+    <label class="flex items-start gap-2 text-sm md:col-span-2"><input v-model="form.nonbusiness" data-field="main-activity" type="checkbox" class="mt-1" :aria-invalid="incomplete === 'activity' || undefined" /><span>{{ t('nonprofitDppo.nonbusiness') }}<RequiredMark /></span></label>
     <div class="space-y-3">
-     <label v-if="bases.length" :class="formLabel">{{ t('nonprofitDppo.legalBasis') }}<select :value="basisChoice" data-field="legal-basis-choice" :class="input" @change="chooseBasis(($event.target as HTMLSelectElement).value)"><option value="">{{ t('nonprofitDppo.choose') }}</option><option v-for="value in bases" :key="value" :value="value">{{ value }}</option><option :value="OTHER">{{ t('nonprofitDppo.legalBasisOther') }}</option></select></label>
-     <label v-if="!bases.length || basisChoice === OTHER" :class="formLabel">{{ t(bases.length ? 'nonprofitDppo.legalBasisOwn' : 'nonprofitDppo.legalBasis') }}<textarea v-model="form.legalBasis" data-field="legal-basis" :class="textarea" /></label>
+     <label v-if="bases.length" :class="formLabel"><span>{{ t('nonprofitDppo.legalBasis') }}<RequiredMark /></span><select :value="basisChoice" data-field="legal-basis-choice" :aria-invalid="basisChoice !== OTHER && missing(form.legalBasis) || undefined" :class="input" @change="chooseBasis(($event.target as HTMLSelectElement).value)"><option value="">{{ t('nonprofitDppo.choose') }}</option><option v-for="value in bases" :key="value" :value="value">{{ value }}</option><option :value="OTHER">{{ t('nonprofitDppo.legalBasisOther') }}</option></select><FieldNote :error="basisChoice !== OTHER && missing(form.legalBasis) ? t('nonprofitTaxJ6.fieldRequired') : null" /></label>
+     <label v-if="!bases.length || basisChoice === OTHER" :class="formLabel"><span>{{ t(bases.length ? 'nonprofitDppo.legalBasisOwn' : 'nonprofitDppo.legalBasis') }}<RequiredMark /></span><textarea v-model="form.legalBasis" data-field="legal-basis" :aria-invalid="missing(form.legalBasis) || undefined" :class="textarea" /><FieldNote :error="missing(form.legalBasis) ? t('nonprofitTaxJ6.fieldRequired') : null" /></label>
      <p v-if="dependsOnContributions(form.entity)" class="text-sm text-neutral-500" data-test="legal-basis-contributions">{{ t('nonprofitDppo.legalBasisContributions') }}</p>
     </div>
-    <label :class="formLabel">{{ t('nonprofitDppo.evidence') }}<textarea v-model="form.evidence" data-field="profile-evidence" :class="textarea" /></label>
-    <label :class="[formLabel, 'md:col-span-2']">{{ t('nonprofitDppo.reason') }}<textarea v-model="form.reason" data-field="profile-reason" :class="textarea" /></label>
+    <label :class="formLabel"><span>{{ t('nonprofitDppo.evidence') }}<RequiredMark /></span><textarea v-model="form.evidence" data-field="profile-evidence" :aria-invalid="missing(form.evidence) || undefined" :class="textarea" /><FieldNote :error="missing(form.evidence) ? t('nonprofitTaxJ6.fieldRequired') : null" /></label>
+    <label :class="[formLabel, 'md:col-span-2']"><span>{{ t('nonprofitDppo.reason') }}<RequiredMark /></span><textarea v-model="form.reason" data-field="profile-reason" :aria-invalid="missing(form.reason) || undefined" :class="textarea" /><FieldNote :error="missing(form.reason) ? t('nonprofitTaxJ6.fieldRequired') : null" /></label>
    </fieldset>
    <p v-if="incomplete" role="status" class="text-sm text-warning-700" data-test="profile-incomplete">{{ t(incomplete === 'activity' ? 'nonprofitDppo.profileActivity' : 'nonprofitDppo.profileIncomplete') }}</p>
   </template>

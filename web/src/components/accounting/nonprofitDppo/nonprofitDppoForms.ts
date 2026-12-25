@@ -1,3 +1,4 @@
+import { nextTick } from 'vue'
 import type { LegalKind, LegalRevision } from '@/api/nonprofitDppoTypes'
 
 export interface ProfileForm { kind: LegalKind | ''; entity: string; nonbusiness: boolean; legalBasis: string; evidence: string; reason: string }
@@ -23,6 +24,14 @@ export function legalBasisOptions(entity: string, kind: LegalKind | ''): string[
 export const dependsOnContributions = (entity: string): boolean => entity === 'professional_chamber' || entity === 'business_interest_body'
 export const emptyAcceptanceForm = (): AcceptanceForm => ({ reference: '', reason: '', confirmed: false })
 export const emptySavingsForm = (sourceId = 0): SavingsForm => ({ sourceId, costId: 0, purpose: '', amount: '', evidence: '', activityConfirmed: false, activityReason: '', eventId: 0, reverseReason: '' })
+
+/** Částka v haléřích; mezery mezi tisíci nevadí. Null = nečitelná nebo nulová. */
+export function centsOf(value: string): string | null { const m = /^(\d+)(?:[,.](\d{1,2}))?$/.exec(value.replace(/\s/g, '')); if (!m) return null; const n = BigInt(m[1]!) * 100n + BigInt((m[2] || '').padEnd(2, '0')); return n > 0n ? String(n) : null }
+/** Po neúplném odeslání převezme fokus první pole, které je potřeba doplnit. */
+export async function focusFirstInvalid(root: ParentNode | null | undefined) {
+  await nextTick()
+  root?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus()
+}
 
 /** Rozepsaný = liší se od výchozí podoby; výběr zdroje úspory sám o sobě rozepsaná práce není. */
 export function differs<T extends object>(form: T, base: T, ignore: Array<keyof T> = []): boolean {

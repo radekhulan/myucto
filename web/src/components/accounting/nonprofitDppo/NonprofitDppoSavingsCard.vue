@@ -6,12 +6,14 @@ import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import StepPanel from '@/components/ui/StepPanel.vue'
+import FieldNote from '@/components/ui/FieldNote.vue'
+import RequiredMark from '@/components/ui/RequiredMark.vue'
 import { formInput as input, formLabel, formTextarea as textarea } from '@/components/ui/formStyles'
 import { formatDate } from '@/composables/useFormat'
 import type { AccountingPeriod } from '@/api/accounting'
 import type { SavingCost, SavingEvent, SavingPlan, SavingSource } from '@/api/nonprofitDppoTypes'
 import NonprofitDppoReview from './NonprofitDppoReview.vue'
-import type { SavingsForm } from './nonprofitDppoForms'
+import { centsOf, type SavingsForm } from './nonprofitDppoForms'
 import { dayAfter } from './nonprofitDppoPeriod'
 const props = defineProps<{ /** Zdroje použitelné ve vybraném období a zdroje bez navazujícího období. */ sources: SavingSource[]; /** Zdroje, jejichž úspora se používá v jiném existujícím období. */ elsewhere: SavingSource[]; periods: AccountingPeriod[]; source?: SavingSource; cost?: SavingCost; reversible: SavingEvent[]; plan: SavingPlan | null; reviewOpen: boolean; writable: boolean; canManage: boolean; confirmPrimary: boolean; /** Zobrazené úspory čekají na nové načtení, nejde s nimi nic dělat. */ stale: boolean; locked: boolean; busy: boolean; uncertain: boolean; failed: boolean; /** Akce, které chybí údaje. */ incomplete: 'use' | 'reverse' | null; error?: string; notice?: string }>()
 const form = defineModel<SavingsForm>('form', { required: true }), acknowledged = defineModel<boolean>('acknowledged', { required: true })
@@ -36,6 +38,7 @@ const incompleteText = computed(() => {
  if (props.incomplete === 'use' && usable.value) return t(props.cost?.requires_nonbusiness_confirmation ? 'nonprofitDppo.savingIncompleteActivity' : 'nonprofitDppo.savingIncomplete')
  return props.incomplete === 'reverse' && used.value ? t('nonprofitDppo.reverseIncomplete') : ''
 })
+const missing = (action: 'use' | 'reverse', value: string | number | boolean) => props.incomplete === action && (typeof value === 'string' ? !value.trim() : !value)
 const following = (s: SavingSource) => props.periods.find(p => p.starts_on === dayAfter(s.source.basis.period.ends_on))
 const actions = computed<ActionItem[]>(() => [
  { key: 'preview-use', label: t('nonprofitDppo.previewUse'), icon: 'eye', variant: 'primary', tier: 'secondary', show: Boolean(props.source) && !exhausted.value, disabled: props.locked || props.stale || !props.writable || !usable.value, run: () => emit('review', false) },
@@ -78,17 +81,17 @@ const retry = computed<ActionItem[]>(() => [{ key: 'retry-savings', label: t('no
       </div>
      </div>
      <div v-if="usable" class="grid gap-4 md:grid-cols-2" data-test="saving-use-form">
-      <div :class="[formLabel, 'md:col-span-2']"><span>{{ t('nonprofitDppo.cost') }}</span><SearchableSelect :model-value="form.costId || null" :options="costs" data-field="cost" class="mt-1" :aria-label="t('nonprofitDppo.cost')" :placeholder="t('nonprofitDppo.choose')" :no-results-label="t('nonprofitDppo.costNone')" :clear-label="t('nonprofitDppo.costClear')" :disabled="locked || stale" wrap-options @update:model-value="value => { form.costId = value ?? 0 }" /></div>
-      <label :class="formLabel">{{ t('nonprofitDppo.amount') }}<input v-model="form.amount" data-field="amount" inputmode="decimal" :class="input" /></label>
-      <label :class="formLabel">{{ t('nonprofitDppo.purpose') }}<select v-model="form.purpose" data-field="purpose" :class="input"><option value="">{{ t('nonprofitDppo.choose') }}</option><option v-for="value in cost?.allowed_purposes || []" :key="value" :value="value">{{ t(`nonprofitDppo.purposes.${value}`) }}</option></select></label>
-      <label :class="[formLabel, 'md:col-span-2']">{{ t('nonprofitDppo.evidence') }}<textarea v-model="form.evidence" data-field="use-evidence" :class="textarea" /></label>
+      <div :class="[formLabel, 'md:col-span-2']"><span>{{ t('nonprofitDppo.cost') }}<RequiredMark /></span><SearchableSelect :model-value="form.costId || null" :options="costs" data-field="cost" class="mt-1" :aria-label="t('nonprofitDppo.cost')" :placeholder="t('nonprofitDppo.choose')" :no-results-label="t('nonprofitDppo.costNone')" :clear-label="t('nonprofitDppo.costClear')" :disabled="locked || stale" wrap-options @update:model-value="value => { form.costId = value ?? 0 }" /><FieldNote :error="missing('use', form.costId) ? t('nonprofitTaxJ6.fieldRequired') : null" /></div>
+      <label :class="formLabel"><span>{{ t('nonprofitDppo.amount') }}<RequiredMark /></span><input v-model="form.amount" data-field="amount" inputmode="decimal" :aria-invalid="incomplete === 'use' && !centsOf(form.amount) || undefined" :class="input" /></label>
+      <label :class="formLabel"><span>{{ t('nonprofitDppo.purpose') }}<RequiredMark /></span><select v-model="form.purpose" data-field="purpose" :aria-invalid="missing('use', form.purpose) || undefined" :class="input"><option value="">{{ t('nonprofitDppo.choose') }}</option><option v-for="value in cost?.allowed_purposes || []" :key="value" :value="value">{{ t(`nonprofitDppo.purposes.${value}`) }}</option></select></label>
+      <label :class="[formLabel, 'md:col-span-2']"><span>{{ t('nonprofitDppo.evidence') }}<RequiredMark /></span><textarea v-model="form.evidence" data-field="use-evidence" :aria-invalid="missing('use', form.evidence) || undefined" :class="textarea" /><FieldNote :error="missing('use', form.evidence) ? t('nonprofitTaxJ6.fieldRequired') : null" /></label>
       <div v-if="cost?.requires_nonbusiness_confirmation" class="space-y-3 rounded-md bg-warning-50 px-3 py-2 md:col-span-2" data-test="activity-confirmation">
        <p class="text-sm text-warning-800">{{ t('nonprofitDppo.activityConfirmation.help') }}</p>
-       <label class="flex items-start gap-2 text-sm"><input v-model="form.activityConfirmed" data-field="activity-confirmed" type="checkbox" class="mt-1" />{{ t('nonprofitDppo.activityConfirmation.confirm') }}</label>
-       <label :class="formLabel">{{ t('nonprofitDppo.activityConfirmation.reason') }}<textarea v-model="form.activityReason" data-field="activity-reason" maxlength="2000" :class="textarea" /></label>
+       <label class="flex items-start gap-2 text-sm"><input v-model="form.activityConfirmed" data-field="activity-confirmed" type="checkbox" class="mt-1" :aria-invalid="missing('use', form.activityConfirmed) || undefined" /><span>{{ t('nonprofitDppo.activityConfirmation.confirm') }}<RequiredMark /></span></label>
+       <label :class="formLabel"><span>{{ t('nonprofitDppo.activityConfirmation.reason') }}<RequiredMark /></span><textarea v-model="form.activityReason" data-field="activity-reason" maxlength="2000" :aria-invalid="missing('use', form.activityReason) || undefined" :class="textarea" /><FieldNote :error="missing('use', form.activityReason) ? t('nonprofitTaxJ6.fieldRequired') : null" /></label>
       </div>
      </div>
-     <div v-if="used" class="grid gap-4 md:grid-cols-2"><label :class="formLabel">{{ t('nonprofitDppo.reverseEvent') }}<select v-model.number="form.eventId" data-field="event" :class="input"><option :value="0">{{ t('nonprofitDppo.choose') }}</option><option v-for="e in reversible" :key="e.id" :value="e.id">{{ eventLabel(e) }}</option></select></label><label :class="formLabel">{{ t('nonprofitDppo.reverseReason') }}<textarea v-model="form.reverseReason" data-field="reverse-reason" :class="textarea" /></label></div>
+     <div v-if="used" class="grid gap-4 md:grid-cols-2"><label :class="formLabel"><span>{{ t('nonprofitDppo.reverseEvent') }}<RequiredMark /></span><select v-model.number="form.eventId" data-field="event" :aria-invalid="missing('reverse', form.eventId) || undefined" :class="input"><option :value="0">{{ t('nonprofitDppo.choose') }}</option><option v-for="e in reversible" :key="e.id" :value="e.id">{{ eventLabel(e) }}</option></select></label><label :class="formLabel"><span>{{ t('nonprofitDppo.reverseReason') }}<RequiredMark /></span><textarea v-model="form.reverseReason" data-field="reverse-reason" :aria-invalid="missing('reverse', form.reverseReason) || undefined" :class="textarea" /><FieldNote :error="missing('reverse', form.reverseReason) ? t('nonprofitTaxJ6.fieldRequired') : null" /></label></div>
     </template>
    </fieldset>
    <p v-if="incompleteText" role="status" class="text-sm text-warning-700" data-test="saving-incomplete">{{ incompleteText }}</p>

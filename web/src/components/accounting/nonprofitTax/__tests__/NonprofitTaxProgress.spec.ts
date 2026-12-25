@@ -112,11 +112,16 @@ describe('NonprofitTaxProgress', () => {
 
   it('asks the page for its own steps and links the steps of the DPPO page with the period', async () => {
     const w = render({ findings: 3, assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null } })
-    expect(row(w, 'dimensions').attributes('aria-current')).toBe('step')
+    expect(row(w, 'dimensions').get('[data-row]').attributes('aria-current')).toBe('step')
     await row(w, 'dimensions').get('[data-action]').trigger('click')
     expect(w.emitted('go')).toEqual([['findings']])
     expect(JSON.parse(row(w, 'return').get('a').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-dppo', query: { period: '7', step: 'return' } })
     expect(JSON.parse(row(w, 'acceptance').get('a').attributes('data-to')!).query.step).toBe('acceptance')
+    // Akceptovat jde až po ověření připravenosti, odkaz proto vede na něj.
+    await w.setProps({ state: { ...w.props('state'), findings: 0, assessment: { revision: 1, status: 'confirmed', conversionRequired: false, sameSources: true }, draft: 'none', acceptance: { accepted: false, stale: false, canChange: false } } })
+    for (const link of row(w, 'acceptance').findAll('a')) expect(JSON.parse(link.attributes('data-to')!).query.step).toBe('readiness')
+    expect(row(w, 'acceptance').find('[data-action=readiness]').exists()).toBe(true)
+    await w.setProps({ state: { ...w.props('state'), findings: 3 } })
     await w.setProps({ loading: true })
     expect(row(w, 'dimensions').findAll('button').map(button => button.attributes('disabled'))).toEqual(['', ''])
   })
@@ -160,7 +165,7 @@ describe('NonprofitTaxProgress', () => {
 
   it('marks the open step, not the next one, and the steps with unsaved work', async () => {
     const w = render({ page: 'dppo', profile: 'missing', filing })
-    const marked = () => w.findAll('[data-step][aria-current]').map(item => item.attributes('data-step'))
+    const marked = () => w.findAll('[data-step]').filter(item => item.find('[data-row][aria-current=step]').exists()).map(item => item.attributes('data-step'))
     await w.setProps({ selected: 'reduction', unsaved: ['reduction'] })
     expect(marked()).toEqual(['reduction'])
     expect(row(w, 'reduction').text()).toContain('nonprofitTaxProgress.notes.unsaved')
@@ -203,5 +208,8 @@ describe('NonprofitTaxProgress', () => {
     expect((w.get('ol').element.closest('[style]') as HTMLElement).style.display).toBe('none')
     await toggle.trigger('click')
     expect(w.get('ol').element.closest('[style*="none"]')).toBeNull()
+    // Vybraný krok se ukáže pod seznamem, ten se proto zase sbalí.
+    await w.setProps({ selected: 'return' })
+    expect((w.get('ol').element.closest('[style]') as HTMLElement).style.display).toBe('none')
   })
 })

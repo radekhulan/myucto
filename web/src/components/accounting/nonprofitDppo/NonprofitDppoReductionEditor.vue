@@ -2,9 +2,12 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
+import FieldNote from '@/components/ui/FieldNote.vue'
+import RequiredMark from '@/components/ui/RequiredMark.vue'
 import { formInput as input, formLabel, formTextarea as textarea } from '@/components/ui/formStyles'
 import { nonprofitDppoApi as api } from '@/api/nonprofitDppo'
 import type { NonprofitDppoState } from '@/api/nonprofitDppoTypes'
+import { focusFirstInvalid } from './nonprofitDppoForms'
 const props = defineProps<{ supplier: number; state: NonprofitDppoState; canEdit: boolean; nextPeriodMissing?: boolean }>()
 /** `state`: plocha podle něj zamkne ostatní zápisy a hlídá rozepsané snížení. */
 /** `updated`: `saved` = zadané snížení je uložené; false = přišel jen novější stav, který mezitím uložil někdo jiný. */
@@ -23,11 +26,14 @@ watch(() => props.state, (state, previous) => {
  // Uložení jiného údaje téhož přiznání nesmí zahodit rozepsané snížení.
  if (before && boundSupplier.value === props.supplier && previous.return.year === state.return.year && before.reduction_kc === current.reduction_kc && before.reduction_evidence === current.reduction_evidence) { pending = null; return }
  boundSupplier.value = props.supplier; reduction.value = String(current.reduction_kc ?? 0); evidence.value = String(current.reduction_evidence ?? ''); pending = null }, { immediate: true })
-const dirty = computed(() => { const saved = nonprofit(props.state); return boundSupplier.value === props.supplier && (reduction.value !== String(saved.reduction_kc ?? 0) || evidence.value !== String(saved.reduction_evidence ?? '')) })
+const dirty = computed(() => { const saved = nonprofit(props.state); return boundSupplier.value === props.supplier && (reduction.value.replace(/\s/g, '') !== String(saved.reduction_kc ?? 0) || evidence.value !== String(saved.reduction_evidence ?? '')) })
 watch([busy, uncertain, dirty], () => emit('state', { locked: busy.value || uncertain.value, uncertain: uncertain.value, dirty: dirty.value || uncertain.value }), { flush: 'sync' })
 watch([reduction, evidence, () => props.supplier, () => props.state], () => { incomplete.value = false }, { flush: 'sync' })
 onBeforeUnmount(() => { alive = false; generation++ })
-const alert = ref<HTMLElement | null>(null)
+/** Částky aplikace píše s mezerami, zadat je tak jde taky. */
+const typed = computed(() => reduction.value.replace(/\s/g, ''))
+const amountValid = computed(() => /^(?:0|[1-9][0-9]*)$/.test(typed.value) && Number.isSafeInteger(Number(typed.value)))
+const root = ref<HTMLElement | null>(null), alert = ref<HTMLElement | null>(null)
 /** Stejně jako u ostatních kroků; píše-li uživatel mezitím v jiném panelu, klávesnici mu nebere. */
 async function focusError() {
  await nextTick()
@@ -37,7 +43,7 @@ async function focusError() {
 }
 async function save() {
  if (!editable.value || busy.value) return
- if (!uncertain.value) { const amount = Number(reduction.value); if (!/^(?:0|[1-9][0-9]*)$/.test(reduction.value) || !Number.isSafeInteger(amount) || !evidence.value.trim()) { incomplete.value = true; return } pending = { supplier: props.supplier, year: props.state.return.year, rowVersion: props.state.return.row_version, nonprofit: { ...JSON.parse(JSON.stringify(nonprofit(props.state))), reduction_kc: amount, reduction_evidence: evidence.value.trim() } } }
+ if (!uncertain.value) { const amount = Number(typed.value); if (!amountValid.value || !evidence.value.trim()) { incomplete.value = true; void focusFirstInvalid(root.value); return } pending = { supplier: props.supplier, year: props.state.return.year, rowVersion: props.state.return.row_version, nonprofit: { ...JSON.parse(JSON.stringify(nonprofit(props.state))), reduction_kc: amount, reduction_evidence: evidence.value.trim() } } }
  const request = pending; if (!request || request.supplier !== props.supplier) return
  const ticket = ++generation; busy.value = true; error.value = ''
  const accept = (result: NonprofitDppoState) => { if (!alive || ticket !== generation || request.supplier !== props.supplier) return; uncertain.value = false; pending = null; emit('updated', result, true) }
@@ -49,10 +55,10 @@ async function save() {
 const actions = computed<ActionItem[]>(() => [{ key: 'save-reduction', label: t(uncertain.value ? 'nonprofitDppo.retryReduction' : 'nonprofitDppo.saveReduction'), icon: 'check', variant: 'success', tier: uncertain.value ? 'primary' : 'secondary', disabled: busy.value || !editable.value, run: save }])
 </script>
 <template>
- <section class="space-y-3">
+ <section ref="root" class="space-y-3">
   <p v-if="error" ref="alert" role="alert" tabindex="-1" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-danger-700 focus:outline-none">{{ error }}</p>
-  <fieldset :disabled="!editable || busy || uncertain" class="grid gap-3 sm:grid-cols-2"><label :class="formLabel">{{ t('nonprofitDppo.reductionAmount') }}<input v-model="reduction" data-field="reduction" inputmode="numeric" :class="input" /></label><label :class="formLabel">{{ t('nonprofitDppo.reductionEvidence') }}<textarea v-model="evidence" data-field="reduction-evidence" :class="textarea" /></label></fieldset>
-  <p v-if="nextPeriodMissing && Number(reduction) > 0" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="reduction-next-period">{{ t('nonprofitDppo.reductionNextPeriod') }}</p>
+  <fieldset :disabled="!editable || busy || uncertain" class="grid gap-3 sm:grid-cols-2"><label :class="formLabel"><span>{{ t('nonprofitDppo.reductionAmount') }}<RequiredMark /></span><input v-model="reduction" data-field="reduction" inputmode="numeric" :aria-invalid="incomplete && !amountValid || undefined" :class="input" /></label><label :class="formLabel"><span>{{ t('nonprofitDppo.reductionEvidence') }}<RequiredMark /></span><textarea v-model="evidence" data-field="reduction-evidence" :aria-invalid="incomplete && !evidence.trim() || undefined" :class="textarea" /><FieldNote :error="incomplete && !evidence.trim() ? t('nonprofitTaxJ6.fieldRequired') : null" /></label></fieldset>
+  <p v-if="nextPeriodMissing && Number(typed) > 0" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="reduction-next-period">{{ t('nonprofitDppo.reductionNextPeriod') }}</p>
   <p v-if="incomplete" role="status" class="text-sm text-warning-700" data-test="reduction-incomplete">{{ t('nonprofitDppo.reductionIncomplete') }}</p>
   <ActionBar align-start :actions="actions" />
  </section>

@@ -27,7 +27,7 @@ import type { AcceptanceState, LegalConfirm, LegalOverview, NonprofitDppoState, 
 import type { J6HistoryHead } from '@/api/nonprofitTaxJ6Types'
 import type { NonprofitDppoStepKey } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
 import { nonprofitDppoReturnBlock, type NonprofitDppoStatus } from './nonprofitDppoStatus'
-import { differs, emptyAcceptanceForm, emptySavingsForm, profileFormOf } from './nonprofitDppoForms'
+import { centsOf, focusFirstInvalid, differs, emptyAcceptanceForm, emptySavingsForm, profileFormOf } from './nonprofitDppoForms'
 import { nonprofitDppoAcceptanceHelps, NOT_ACCEPTED_CODE, SOURCES_INCOMPLETE_CODE, firstFailedStep, nonprofitDppoNextStep, type NativeResult } from './nonprofitDppoNextStep'
 import { dayAfter, fallbackPeriod, lastEndedPeriod, periodLocked, usableAsDefault } from './nonprofitDppoPeriod'
 const props = withDefaults(defineProps<{ supplier: number; canManage: boolean; canEditReturn?: boolean; canWriteAccounting?: boolean; canReadReports?: boolean; canCreatePeriod?: boolean; initialPeriod?: number; initialYear?: number; /** Krok před ověřením, který má box Postup na řadě. */ stepTodo?: 'profile' | 'assessment' | null; /** Krok na řadě ze seznamu kroků; `loading` = teprve se zjišťuje, null = seznam není a panely stojí pod sebou. */ currentStep?: NonprofitDppoStepKey | 'loading' | null; /** Krok z adresy: otevřel ho odkaz, nebo uživatel. */ step?: NonprofitDppoStepKey | null }>(), { stepTodo: null, currentStep: null, step: null, canReadReports: true })
@@ -150,7 +150,6 @@ function calculationReady(c: Capabilities) { return (c.calculation_ready ?? c.fi
 function canLoadNative(c: Capabilities) { return props.canReadReports && c.native_dppo === true && calculationReady(c) && c.operations?.compute?.allowed !== false }
 function canFinalize(c: Capabilities) { return c.operations?.finalize ? c.operations.finalize.allowed === true : true }
 function kc(value: number) { return new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'CZK' }).format(value) }
-function cents(value: string): string | null { const m = /^(\d+)(?:[,.](\d{1,2}))?$/.exec(value.trim()); if (!m) return null; const n = BigInt(m[1]!) * 100n + BigInt((m[2] || '').padEnd(2, '0')); return n > 0n ? String(n) : null }
 function httpStatus(e: unknown) { return (e as { response?: { status?: number } }).response?.status }
 function message(e: unknown) { const r = (e as { response?: { status?: number; data?: { error?: { message?: string } } } }).response; return r?.data?.error?.message || (r?.status === 409 ? t('nonprofitDppo.stale') : t('nonprofitDppo.error')) }
 /** Změna formuláře ruší jen svou rekapitulaci; `form` vynechá, kdo ruší kteroukoli. */
@@ -258,6 +257,8 @@ async function checkReadiness() {
   await loadNativeIfReady(ticket, supplier)
   // Výsledek k opravě zůstává na očích; hotový krok pustí na další. Nenačtený výpočet se ověřuje znovu tady.
   if (current(ticket, supplier) && !error.value && calculationReady(data.capabilities) && !['network', 'mismatch'].includes(nativeResult.value)) { busy.value = false; await advance('readiness') }
+  // Tlačítko se během ověření vypnulo a fokus spadl na začátek stránky.
+  else if (current(ticket, supplier) && !error.value) { await nextTick(); scrollToCard('readiness', false, document.hasFocus()) }
  } catch (e) { if (current(ticket, supplier)) { error.value = message(e); showError('readiness') } } finally { if (current(ticket, supplier)) { busy.value = false; checking.value = false } }
 }
 /** Jen doplněk k hlášce: bez počtu (chyba, souběžná změna, nula) zůstává text serveru. */
@@ -377,18 +378,18 @@ function profileReview() {
  profileIncomplete.value = null
  if (!f.kind || !kinds.includes(f.kind) || !legal.value.entity_types.includes(f.entity) || !f.legalBasis.trim() || !f.evidence.trim() || !f.reason.trim()) profileIncomplete.value = 'fields'
  else if (!f.nonbusiness) profileIncomplete.value = 'activity'
- if (profileIncomplete.value) { if (errorCard.value === 'profile') error.value = ''; return }
+ if (profileIncomplete.value) { void focusFirstInvalid(panelOf('profile')); if (errorCard.value === 'profile') error.value = ''; return }
  plan.value = null; acknowledged.value = false
  pending.value = { kind: 'profile', supplier: props.supplier, period: period.value, body: { expected_revision: legal.value.latest?.revision_no || 0, profile: { kind: f.kind, entity_type: f.entity, main_activity_nonbusiness: f.nonbusiness, legal_basis: f.legalBasis.trim(), evidence: f.evidence.trim() }, reason: f.reason.trim(), idempotency_key: crypto.randomUUID() } }
 }
 async function reviewSaving(reverse = false) {
- const f = savingsForm, selected = source.value, amountCents = cents(f.amount)
+ const f = savingsForm, selected = source.value, amountCents = centsOf(f.amount)
  if (!selected || !savingsWritable.value || locked.value || (!reverse && (selected.void || !selected.eligibility.ready))) return
  const complete = reverse ? reversible.value.some(e => e.id === f.eventId) && Boolean(f.reverseReason.trim())
   : Boolean(cost.value?.allowed_purposes.includes(f.purpose) && amountCents && f.evidence.trim() && (!cost.value.requires_nonbusiness_confirmation || (f.activityConfirmed && f.activityReason.trim())))
  savingIncomplete.value = complete ? null : reverse ? 'reverse' : 'use'
  // Stará chyba serveru patří k minulému pokusu, vedle výzvy by mátla.
- if (!complete) { if (errorCard.value === 'savings') error.value = ''; return }
+ if (!complete) { void focusFirstInvalid(panelOf('savings')); if (errorCard.value === 'savings') error.value = ''; return }
  const supplier = props.supplier, ticket = ++generation, edit = revision; busy.value = true; error.value = ''; notice.value = ''; pending.value = null; acknowledged.value = false
  const use: SavingUseInput = { cost_line_id: f.costId, amount_cents: amountCents || '0', purpose: f.purpose, evidence: f.evidence.trim(), ...(cost.value?.requires_nonbusiness_confirmation ? { nonbusiness_confirmed: true as const, nonbusiness_reason: f.activityReason.trim() } : {}) }, why = f.reverseReason.trim(), selectedEvent = f.eventId
  try { const preview = reverse ? await api.previewReverse(supplier, selected.source.id, selectedEvent, why) : await api.previewUse(supplier, selected.source.id, use); if (!current(ticket, supplier) || edit !== revision) return; if (preview.source_id !== selected.source.id || preview.head_hash !== selected.head_hash || preview.operation !== (reverse ? 'reverse_use' : 'use') || (!reverse && (preview.cost_line_id !== use.cost_line_id || preview.amount_cents !== use.amount_cents || preview.period_id !== cost.value?.period_id))) throw new Error('preview_changed'); plan.value = preview
@@ -577,8 +578,9 @@ function focusCard(card: NonprofitDppoStepKey, field = false) {
  selected.value = card
  void nextTick(() => scrollToCard(card, field, true))
 }
+const panelOf = (card: NonprofitDppoStepKey) => root.value?.querySelector<HTMLElement>(`article[data-step="${card}"]`)
 function scrollToCard(card: NonprofitDppoStepKey, field: boolean, focus: boolean) {
- const element = root.value?.querySelector<HTMLElement>(`article[data-step="${card}"]`)
+ const element = panelOf(card)
  if (!element) return
  element.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
  const target = (field && element.querySelector<HTMLElement>('fieldset:not(:disabled) select, fieldset:not(:disabled) textarea')) || element.querySelector<HTMLElement>('h2')
