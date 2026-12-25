@@ -15,13 +15,13 @@ use MyInvoice\Service\Accounting\Allocation\JointAllocationPreviewService;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationService;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Accounting\Funding\CostCorrections;
-use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculatorFactory;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CorrectedCalculation;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6Correction;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoCorrectionCheck;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
+use MyInvoice\Tests\Support\J6CalculatorFactory;
 use MyInvoice\Tests\Support\NonprofitDppoCorrectionScenario;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -476,7 +476,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $this->confirm([], [], [$credit => 0]);
         self::assertSame(-100000, $this->nonprofit()['assessment']['result']['assessed_result_cents']);
         self::assertSame([$credit => NonprofitDppoCorrectionCheck::LOWERED], $this->reasons());
-        $this->assertFinalizationStopped();
+        self::assertFalse($this->check()['can_finalize']);
     }
 
     /** Počet dotazů kontroly nezávisí na počtu oprav a chybně zadané se přepočtou všechny najednou. */
