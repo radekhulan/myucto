@@ -70,7 +70,6 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
   if (!s?.period || s.loading || s.profileError) return null
   // Období v jiném účetním rámci: postup pro neziskové organizace se ho netýká, důvod píše stránka.
   if (s.returnBlock?.code === 'nonprofit_legal_profile_framework_required') return null
-  const legalStep = s.readiness.steps.find(step => step.step === 'legal_profile')
   // Odkaz z posouzení nese revizi profilu, kterou server odmítl; nová revize nebo ověřený profil ho přebije.
   const rejected = s.profile !== null && Number(route.query.rejected_profile) === s.profile.id && verifiedProfile.value !== s.profile.id
   const failed = firstFailedStep(s.readiness.steps)
