@@ -53,13 +53,42 @@ describe('J6PeriodRecordsPanel', () => {
     const wrapper = panel()
     await wrapper.find(at('period-records-save')).trigger('click')
     await flushPromises()
-    expect(wrapper.find(at('period-records-invalidated')).text()).toContain('SPORT – Syntetický sport: kvůli novému doložení činnosti přestanou platit 3')
+    // Bez volby se doložení nepřepíše, dopad se proto neohlašuje.
+    expect(wrapper.find(at('period-records-invalidated')).exists()).toBe(false)
     expect(wrapper.find(at('period-records-run')).attributes('disabled')).toBeDefined()
     await wrapper.find(at('period-records-replace')).setValue(true)
+    expect(wrapper.find(at('period-records-invalidated')).text()).toContain('SPORT – Syntetický sport: kvůli novému doložení činnosti přestanou platit 3')
     await wrapper.find(at('period-records-run')).trigger('click')
     await flushPromises()
     expect(mocks.write.mock.calls[0]![4]).toMatchObject({ replace: true })
     expect([mocks.getDraft.mock.calls.length, wrapper.emitted('changed')]).toEqual([0, undefined])
+  })
+
+  it.each([[true, []], [false, ['line:1']]])('after writing only what is left is listed (replace %s)', async (replace, left) => {
+    const saved = decision(1)
+    const answer = { counts: { new: 1, overwrite: 1 }, items: [{ source_id: 'line:1', class: 'overwrite', row, title: 'business', saved, error: null }],
+      activities: [{ activity_kind_id: '5', class: 'link', saved: null }] }
+    mocks.plan.mockResolvedValue(step(answer))
+    mocks.write.mockResolvedValue(step({ ...answer, head: 10 }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-save')).trigger('click')
+    await flushPromises()
+    expect([wrapper.findAll(at('period-records-item')).length, wrapper.findAll(at('period-records-activity')).length]).toEqual([1, 1])
+    if (replace) await wrapper.find(at('period-records-replace')).setValue(true)
+    await wrapper.find(at('period-records-run')).trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll(at('period-records-item-overwriteOne'))).toHaveLength(left.length)
+    expect(wrapper.findAll(at('period-records-item'))).toHaveLength(left.length)
+    expect(wrapper.find(at('period-records-activity')).exists()).toBe(false)
+  })
+
+  it('an unchanged decision of a changed row is explained without a shortcut that might not work', async () => {
+    mocks.plan.mockResolvedValue(step({ counts: { resave: 1 }, items: [{ source_id: 'line:1', class: 'resave', row, title: 'business', saved: decision(1), error: null }] }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(at('period-records-item')).text()).toContain('k období ho znovu uložíte přes Uložit k období')
+    expect(wrapper.find(at('period-records-item')).find('button').exists()).toBe(false)
   })
 
   it('replacing manual decisions computes the plan again', async () => {

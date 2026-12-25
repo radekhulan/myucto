@@ -28,9 +28,15 @@ export function writesSomething(plan: PeriodRecordPlan, replace: boolean): boole
 export function touchesOtherRows(plan: PeriodRecordPlan): boolean {
   return plan.mode === 'apply' && !!(plan.scope.group || plan.scope.source_ids) && plan.activities.some(item => ['update', 'removed'].includes(item.class))
 }
-/** Dopad jen těch činností, které průchod zapíše, a rozhodnutí neplatných už teď. */
-export function invalidatedByPlan(plan: PeriodRecordPlan): PeriodRecordInvalidated[] {
-  const written = plan.activities.filter(item => ['new', 'overwrite', 'write', 'update', 'removed'].includes(item.class)).map(item => item.activity_kind_id)
+/** Třídy, které zápis vyřídil: ve výsledku se už jmenovitě nevypisují, zůstávají jen řádky a činnosti, u nichž je co řešit. */
+export function settledClasses(mode: PeriodRecordMode, replace: boolean): readonly string[] {
+  if (mode === 'apply') return ['write', 'update', 'replace', 'link']
+  return replace ? ['new', 'new_with_activity', 'overwrite', 'link'] : ['new', 'link']
+}
+/** Dopad jen těch činností, které průchod s touto volbou zapíše, a rozhodnutí neplatných už teď. */
+export function invalidatedByPlan(plan: PeriodRecordPlan, replace: boolean): PeriodRecordInvalidated[] {
+  const classes = ['new', 'write', 'update', 'removed', ...(replace ? ['overwrite'] : [])]
+  const written = plan.activities.filter(item => classes.includes(item.class)).map(item => item.activity_kind_id)
   return plan.invalidated.filter(item => !item.pending || written.includes(item.activity_kind_id))
 }
 /** Počet rozhodnutí, která běh uložil nebo zapsal do konceptu. */

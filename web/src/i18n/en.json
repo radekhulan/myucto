@@ -48564,7 +48564,7 @@
     "renewed": "Decisions cancelled earlier that will be valid again once saved: {count}",
     "kept": "Someone cancelled the saved decision, your manual one is kept: {count}",
     "moreItems": "Showing {shown} of {total} rows.",
-    "removedCohorts": "Removed price cohorts: {cohorts}.",
+    "removedCohorts": "Missing compared with the saved one, price cohorts: {cohorts}.",
     "draftDecision": "In the draft: {title}",
     "savedDecision": "Saved for the period: {title} ({author}, {time})",
     "cancelledDecision": "The saved decision was cancelled: {title} ({author}, {time})",
@@ -48588,7 +48588,7 @@
       "run": "Save",
       "replace": "Overwrite saved decisions and activity evidence that differ from the draft. Previous versions stay in the history.",
       "nothingListed": "There is nothing to save yet. What needs to be resolved first is listed above.",
-      "nothing": "There is nothing to save. Either everything is saved, or only records that must be explicitly overwritten differ.",
+      "nothing": "Nothing to save. There are no decisions here, they are already saved, or they differ and need to be overwritten explicitly.",
       "done": "Done, no decision was added for the period. | {count} decision saved for the period. | {count} decisions saved for the period.",
       "invalidated": "{kind}: the new activity evidence invalidates {count} decision saved so far (including rows you are saving now). | {kind}: the new activity evidence invalidates {count} decisions saved so far (including rows you are saving now).",
       "classes": {
@@ -48660,7 +48660,7 @@
         "confirm": "The row has changed since saving. Decide it and save it for the period again.",
         "refused_removed": "The saved decision fails the calculation rules and will be removed from the draft.",
         "refused": "The saved decision fails the calculation rules and will not be added to the draft.",
-        "resave": "The content is the same, but the row has changed since saving. Save it for the period again.",
+        "resave": "The content is the same, but the row has changed since saving. The decision stays in the draft; save it again with Save for the period.",
         "manual_refused": "Your manual decision fails the calculation rules. It is kept; correct it.",
         "manual": "Your manual decision differs from the saved one and is kept."
       },

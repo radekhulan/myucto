@@ -51438,7 +51438,7 @@
     "renewed": "Dříve zrušená rozhodnutí, uložením začnou znovu platit: {count}",
     "kept": "Uložené rozhodnutí někdo zrušil, vaše ruční zůstává: {count}",
     "moreItems": "Zobrazeno {shown} z {total} řádků.",
-    "removedCohorts": "Odebrané cenové kohorty: {cohorts}.",
+    "removedCohorts": "Proti uloženému chybí cenové kohorty: {cohorts}.",
     "draftDecision": "V konceptu: {title}",
     "savedDecision": "Uloženo k období: {title} ({author}, {time})",
     "cancelledDecision": "Uložené rozhodnutí bylo zrušeno: {title} ({author}, {time})",
@@ -51462,7 +51462,7 @@
       "run": "Uložit",
       "replace": "Přepsat uložená rozhodnutí a doložení činností, která se od konceptu liší. Původní verze zůstanou v historii.",
       "nothingListed": "Zatím není co uložit. Co je potřeba nejdřív vyřešit, je vypsané výše.",
-      "nothing": "Není co uložit. Buď je vše uložené, nebo se liší jen záznamy, které je potřeba výslovně přepsat.",
+      "nothing": "Není co uložit. Rozhodnutí tu buď žádná nejsou, nebo jsou už uložená, nebo se liší a je potřeba je výslovně přepsat.",
       "done": "Hotovo, k období nepřibylo žádné rozhodnutí. | K období je uloženo {count} rozhodnutí. | K období jsou uložena {count} rozhodnutí. | K období je uloženo {count} rozhodnutí.",
       "invalidated": "{kind}: kvůli novému doložení činnosti přestane platit {count} dosud uložených rozhodnutí (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestane platit {count} rozhodnutí uložené k období (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestanou platit {count} dosud uložená rozhodnutí (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestane platit {count} dosud uložených rozhodnutí (počítají se i řádky, které teď ukládáte).",
       "classes": {
@@ -51534,7 +51534,7 @@
         "confirm": "Řádek se od uložení změnil. Rozhodněte ho a uložte k období znovu.",
         "refused_removed": "Uložené rozhodnutí neprojde pravidly výpočtu, z konceptu se odebere.",
         "refused": "Uložené rozhodnutí neprojde pravidly výpočtu, do konceptu se nedoplní.",
-        "resave": "Obsah je stejný, ale řádek se od uložení změnil. Uložte ho k období znovu.",
+        "resave": "Obsah je stejný, ale řádek se od uložení změnil. V konceptu rozhodnutí zůstává, k období ho znovu uložíte přes Uložit k období.",
         "manual_refused": "Vaše ruční rozhodnutí neprojde pravidly výpočtu. Zůstává, opravte ho.",
         "manual": "Vaše ruční rozhodnutí se od uloženého liší a zůstává."
       },

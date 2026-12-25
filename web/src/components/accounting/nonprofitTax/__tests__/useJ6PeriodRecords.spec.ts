@@ -124,7 +124,8 @@ describe('useJ6PeriodRecords', () => {
 describe('plan rules', () => {
   it('reports invalidated decisions only for activities the run writes, or those already invalid', () => {
     const invalidated = [{ activity_kind_id: '5', decisions: 1, pending: true }, { activity_kind_id: '6', decisions: 2, pending: true }, { activity_kind_id: '7', decisions: 3, pending: false }]
-    expect(invalidatedByPlan(planOf({ invalidated, activities: [activity('5', 'overwrite'), activity('6', 'refused')] })).map(item => item.activity_kind_id)).toEqual(['5', '7'])
+    const plan = planOf({ invalidated, activities: [activity('5', 'overwrite'), activity('6', 'refused')] })
+    expect([true, false].map(replace => invalidatedByPlan(plan, replace).map(item => item.activity_kind_id))).toEqual([['5', '7'], ['7']])
   })
   it('writes differing saved records only when explicitly asked to', () => {
     const plan = planOf({ counts: { overwrite: 2, same: 1 } })

@@ -11,7 +11,7 @@ import StepPanel from '@/components/ui/StepPanel.vue'
 import { useToast } from '@/composables/useToast'
 import J6PeriodRecordList from './J6PeriodRecordList.vue'
 import { activityKindLabel, loadActivityKinds, titleLabel, utcDateTimeLabel } from './j6Labels'
-import { PERIOD_RECORD_CLASSES, PERIOD_RECORD_RENEWED, invalidatedByPlan, offersReplace, periodErrorMessage, periodRowLabel, savedForLabel, touchesOtherRows, writesSomething, writtenCount } from './j6PeriodRecords'
+import { PERIOD_RECORD_CLASSES, PERIOD_RECORD_RENEWED, invalidatedByPlan, offersReplace, periodErrorMessage, periodRowLabel, savedForLabel, settledClasses, touchesOtherRows, writesSomething, writtenCount } from './j6PeriodRecords'
 import { useJ6PeriodRecords } from './useJ6PeriodRecords'
 
 /**
@@ -73,13 +73,16 @@ const shown = computed(() => plan.value ?? result.value)
 const classes = computed(() => shown.value ? PERIOD_RECORD_CLASSES[shown.value.mode].filter(name => (shown.value!.counts[name] ?? 0) > 0) : [])
 /** Řádky k řešení a zvlášť ty pro informaci: uložení znovu zavede dřív zrušené, nebo vlastní rozhodnutí po zrušení uloženého zůstává. */
 const listOf = (item: string) => PERIOD_RECORD_RENEWED.includes(item) ? 'renewed' : item === 'kept' ? 'kept' : 'items'
+/** Po zápisu: co se provedlo, říkají počty; vypisuje se jen, co zbývá. */
+const settled = computed(() => !plan.value && result.value ? settledClasses(result.value.mode, result.value.replace) : [])
+const shownActivities = computed(() => (shown.value?.activities ?? []).filter(item => !settled.value.includes(item.class)))
 const itemLists = computed(() => shown.value ? (['items', 'renewed', 'kept'] as const).map(name => {
-  const belongs = (item: string) => listOf(item) === name
+  const belongs = (item: string) => listOf(item) === name && !settled.value.includes(item)
   return { name, rows: shown.value!.items.filter(item => belongs(item.class)),
     total: Object.entries(shown.value!.itemTotals).reduce((total, [item, count]) => total + (belongs(item) ? count : 0), 0) }
 }).filter(list => list.rows.length) : [])
 const replaceable = computed(() => !!plan.value && offersReplace(plan.value))
-const invalidated = computed(() => plan.value ? invalidatedByPlan(plan.value) : [])
+const invalidated = computed(() => plan.value ? invalidatedByPlan(plan.value, replace.value) : [])
 /** Zapsat nejde nic, ale náhled vypisuje, co má uživatel vyřešit (přepsání nabízí zaškrtávátko pod ním). */
 const listed = computed(() => !!plan.value && !replaceable.value && (plan.value.items.length > 0 || plan.value.activities.length > 0))
 const runnable = computed(() => !!plan.value && writesSomething(plan.value, replace.value))
@@ -123,7 +126,6 @@ function itemAction(mode: PeriodRecordMode, item: PeriodRecordItem) {
     const payload = item.saved.payload
     return { label: 'assess', icon: ICONS.edit, run: () => emit('assess', { source_id: item.source_id, payload, decided: plan.value !== null && item.title !== null }) }
   }
-  if (item.class === 'resave') return { label: 'overwriteOne', icon: ICONS.archive, run: () => open('save', scope, true) }
   if ((item.class === 'manual' || item.class === 'manual_refused') && item.saved?.state === 'active' && !item.row_changed) return { label: 'revert', icon: ICONS.uturn, run: () => open('apply', scope, true) }
   return null
 }
@@ -226,8 +228,8 @@ defineExpose({ open })
         <li v-for="name in classes" :key="name" :data-test="'period-records-count-' + name">{{ t(`nonprofitTaxPeriodRecords.${shown.mode}.classes.${name}`, { count: shown.counts[name] ?? 0 }, shown.counts[name] ?? 0) }}</li>
       </ul>
       <p v-else>{{ t('nonprofitTaxPeriodRecords.noRows') }}</p>
-      <ul v-if="shown.activities.length" class="space-y-1 border-t border-neutral-200 pt-2">
-        <li v-for="item in shown.activities" :key="item.activity_kind_id" data-test="period-records-activity">
+      <ul v-if="shownActivities.length" class="space-y-1 border-t border-neutral-200 pt-2">
+        <li v-for="item in shownActivities" :key="item.activity_kind_id" data-test="period-records-activity">
           <span class="font-medium">{{ kindLabel(item.activity_kind_id) }}</span>: {{ t(`nonprofitTaxPeriodRecords.${shown.mode}.activities.${item.class}`) }}
           <p v-if="item.saved?.state === 'cancelled'" data-test="period-records-activity-cancelled" class="text-xs text-warning-700">{{ cancelledText(item.saved) }}</p>
           <p v-if="item.removed_cohorts?.length" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.removedCohorts', { cohorts: item.removed_cohorts.join(', ') }) }}</p>
