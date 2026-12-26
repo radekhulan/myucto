@@ -1323,7 +1323,7 @@ export const invoicesApi = {
   markPaid: (id: number, paidAt?: string, opts?: {
     sendThanks?: boolean
     thanksTrigger?: 'manual' | 'bulk'
-    /** Okolnosti vrácení peněz k dobropisu pro EET (channel, contact_context, eet_device_id, eet_context). */
+    /** Okolnosti úhrady nebo vrácení peněz k dobropisu pro EET (channel, contact_context, eet_device_id, eet_context). */
     eet?: Record<string, string | number>
   }) =>
     api.post<Invoice & { eet?: EetCreditNoteRefundResult }>(`/invoices/${id}/mark-paid`, {
