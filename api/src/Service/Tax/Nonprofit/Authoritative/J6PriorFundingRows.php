@@ -34,9 +34,10 @@ final readonly class J6PriorFundingRows
         $lines = [];
         foreach ($sourceIds as $id) if (preg_match('/^line:([1-9][0-9]{0,17})$/D', $id, $match) === 1) $lines[] = (int) $match[1];
         $out = [];
+        // Pevné pořadí od zadaných řádků: optimalizátor by u malého počtu období četl deník celé firmy.
         foreach (J6InBatch::fetchAll($this->db->pdo(), 'SELECT l.id,p.id AS period_id FROM journal_entry_lines l
-            JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
-            JOIN accounting_periods p ON p.supplier_id=e.supplier_id AND e.entry_date BETWEEN p.starts_on AND p.ends_on
+            STRAIGHT_JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
+            STRAIGHT_JOIN accounting_periods p ON p.supplier_id=e.supplier_id AND e.entry_date BETWEEN p.starts_on AND p.ends_on
             WHERE l.supplier_id=? AND l.id IN ({in})', [$supplierId], $lines) as $row) $out['line:' . $row['id']] = (int) $row['period_id'];
         return $out;
     }
