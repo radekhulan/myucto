@@ -47860,6 +47860,7 @@
     },
     "title": "Nonprofit corporate income tax",
     "errorRow": "Affected row: {row}.",
+    "errorPool": "It is also in the pool with the anchor: {row}.",
     "errorRowGone": "The affected row is no longer in the journal.",
     "fundedCostRow": "Funded cost: {row}.",
     "missingCorrectionRows": "Correction rows outside the pool: {rows}.",

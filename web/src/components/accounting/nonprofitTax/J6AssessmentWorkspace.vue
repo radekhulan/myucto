@@ -385,23 +385,27 @@ function fundingRowsOf(value: unknown): string {
     + (missing.length ? ' ' + t('nonprofitTaxJ6.missingCorrectionRows', { rows: missing.map(label).join('; ') }) : '')
     + (typeof data.missing_count === 'number' && data.missing_count > missing.length ? ' ' + t('nonprofitTaxJ6.missingCorrectionMore', { count: data.missing_count - missing.length }) : '')
 }
-/**
- * Řádek chyby (`error.source_id`) podle dokladu, popisu a data z odpovědi serveru (`error.lines`) nebo z načtených podkladů.
- * Bez nich null: číslo řádku deníku by uživateli nic neřeklo. Řádek, který server v deníku nenašel, hláška označí za zaniklý.
- */
-function errorRowOf(value: unknown): { label: string; entry: number } | null {
-  const id = sourceIdOf(value)
-  if (id === null) return null
-  const lines = (value as { response: { data: { error: { lines?: Record<string, J6LineContext> | [] } } } }).response.data.error.lines
-  const line = contextMap(lines)[id]
-  if (line) return { label: [line.document_no, line.description, line.line_text === line.description ? null : line.line_text, dateLabel(locale.value, line.date)].filter(Boolean).join(' · '), entry: line.entry_id }
-  const view = sourceView(id)
-  return view ? { label: viewLabel(view), entry: view.row.entry_id } : null
+type ErrorRow = { label: string; entry: number }
+/** Doklad, popis zápisu a text řádku bez opakování; účet a částka odliší řádky jednoho zápisu. */
+function errorLineLabel(line: J6LineContext): string {
+  const texts = [line.document_no, line.description, line.line_text].map(text => text?.trim() ?? '')
+  const named = texts.filter((text, index) => text !== '' && !texts.slice(index + 1).some(next => next === text || next.startsWith(text + ' ')))
+  return [...named, line.account_code, line.amount_cents === undefined ? null : money(line.amount_cents), dateLabel(locale.value, line.date)].filter(Boolean).join(' · ')
 }
-function errorRowText(value: unknown, row: { label: string } | null): string {
-  if (row) return ' ' + t('nonprofitTaxJ6.errorRow', { row: row.label })
-  const lines = (value as { response?: { data?: { error?: { lines?: unknown } } } } | null)?.response?.data?.error?.lines
-  return sourceIdOf(value) !== null && lines ? ' ' + t('nonprofitTaxJ6.errorRowGone') : ''
+/**
+ * Řádek chyby (`error.source_id`) podle dokladu z odpovědi serveru (`error.lines`), bez ní z načtených podkladů. Řádek, který
+ * server v deníku nenašel, je zaniklý; číslo řádku by uživateli nic neřeklo.
+ */
+function errorRowOf(value: unknown): { row: ErrorRow | null; text: string } {
+  const id = sourceIdOf(value)
+  if (id === null) return { row: null, text: '' }
+  const data = (value as { response: { data: { error: { pool_anchor?: unknown; lines?: Record<string, J6LineContext> | [] } } } }).response.data.error
+  const lines = contextMap(data.lines), line = lines[id]
+  const view = data.lines ? null : sourceView(id)
+  const row = line ? { label: errorLineLabel(line), entry: line.entry_id } : view ? { label: viewLabel(view), entry: view.row.entry_id } : null
+  const pool = typeof data.pool_anchor === 'string' ? lines[data.pool_anchor] : undefined
+  return { row, text: (row ? ' ' + t('nonprofitTaxJ6.errorRow', { row: row.label }) : data.lines ? ' ' + t('nonprofitTaxJ6.errorRowGone') : '')
+    + (pool ? ' ' + t('nonprofitTaxJ6.errorPool', { row: errorLineLabel(pool) }) : '') }
 }
 function report(value: unknown) {
   const code = codeOf(value)
@@ -436,14 +440,14 @@ function report(value: unknown) {
   const listsPeriods = code === 'nonprofit_tax_gift_election_locked' && /\d{4}-\d{2}-\d{2}/.test(apiErrorMessage(value, ''))
   // Chyba řádku (`error.source_id`) z náhledu nebo potvrzení: k hlášce serveru připojit, kterého řádku podkladu se týká.
   const namesRow = code === 'nonprofit_tax_facts_incomplete' || code === 'nonprofit_tax_review_required' || listsPeriods
-  const row = namesRow ? errorRowOf(value) : null
-  errorEntry.value = row?.entry ?? null
+  const named = namesRow ? errorRowOf(value) : null
+  errorEntry.value = named?.row?.entry ?? null
   // Nesouhlas se společnou alokací: náprava v jazyce uživatele, alokaci a řádek s odkazy ukáže J6JointChangeNotice.
   const joint = jointChange.value
   const message = joint
     ? t('nonprofitTaxJ6.jointChange.' + (joint.remedy === 'rebook' ? 'rebookIntro' : joint.reason === 'missing' ? 'missingIntro' : 'changedIntro'))
     : namesRow
-      ? apiErrorMessage(value, translated) + errorRowText(value, row)
+      ? apiErrorMessage(value, translated) + named!.text
       : (translated ?? apiErrorMessage(value))
         + (code === 'nonprofit_tax_funding_native_credit_note' || code === 'nonprofit_funding_cost_overcovered' ? fundingRowsOf(value) : '')
   // Nová hláška nahrazuje výsledky dřívějších obnov stavu profilu.

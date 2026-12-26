@@ -210,7 +210,13 @@ final class J6WorkingStore
         }
         $stmt = $this->prepare('INSERT IGNORE INTO {funding_members}(pool_kind,anchor,member_id) VALUES(?,?,?)');
         $stmt->execute([$kind, $anchor, $this->identifier($memberId)]);
-        if ($stmt->rowCount() !== 1) throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', 'Člen fondu financování smí být uveden právě jednou.', sourceId: $memberId);
+        if ($stmt->rowCount() !== 1) {
+            // Řádek už drží jiný fond. Pojmenovat ten, ze kterého ho jde odebrat: z fondu, jehož je kotvou, to nejde.
+            $holder = (string) $this->scalar('SELECT anchor FROM {funding_members} WHERE pool_kind=? AND member_id=?', [$kind, $memberId]);
+            throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete',
+                'Řádek je členem dvou fondů téhož druhu, smí být jen v jednom. Odeberte ho z fondu, kam nepatří.',
+                sourceId: $memberId, context: ['pool_anchor' => $holder === $memberId ? $anchor : $holder]);
+        }
     }
 
     public function appendLink(string $sourceId, string $costId, array $payload, string $recordHash): void

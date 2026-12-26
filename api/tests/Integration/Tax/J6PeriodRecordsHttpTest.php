@@ -203,9 +203,14 @@ final class J6PeriodRecordsHttpTest extends TestCase
         $this->pdo->exec((string) file_get_contents(dirname(__DIR__, 4) . '/db/migrations/2541_nonprofit_tax_draft_pool_anchor_members.sql'));
         $this->pdo->prepare('UPDATE journal_entry_lines SET line_text=? WHERE id=?')->execute(['Syntetický řádek dotace', $first]);
         [$status, $body] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']]);
-        self::assertSame([422, 'line:' . $first, 'Člen fondu financování smí být uveden právě jednou.'], [$status, $body['error']['source_id'] ?? null, $body['error']['message']]);
-        self::assertSame([$this->entryOf($first), 'Syntetický řádek dotace'], [$body['error']['lines']['line:' . $first]['entry_id'], $body['error']['lines']['line:' . $first]['line_text']]);
-        self::assertSame('A funding pool member may be listed only once.', \MyInvoice\I18n\ErrorCatalog::lookup($body['error']['message'], 'en'));
+        self::assertSame([422, 'line:' . $first, 'line:' . $second], [$status, $body['error']['source_id'] ?? null, $body['error']['pool_anchor'] ?? null]);
+        self::assertSame($this->entryOf($second), $body['error']['lines']['line:' . $second]['entry_id'], 'Druhý fond pojmenuje doklad jeho kotvy.');
+        $line = $body['error']['lines']['line:' . $first];
+        self::assertSame([$this->entryOf($first), 'Syntetický řádek dotace', '648', 10000], [$line['entry_id'], $line['line_text'], $line['account_code'], $line['amount_cents']]);
+        // Popis deníku jde jen do rozhraní, API token dostane chybu bez něj.
+        [$status, $token] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']], auth: 'bearer', systemWrite: true);
+        self::assertSame([422, 'line:' . $first, false], [$status, $token['error']['source_id'] ?? null, isset($token['error']['lines'])], json_encode($token));
+        self::assertStringContainsString('two funding pools', \MyInvoice\I18n\ErrorCatalog::lookup($body['error']['message'], 'en'));
         [$status, $body] = $this->http('PATCH', $this->path($draft) . '/' . $members, ['expected_revision' => $draft['revision_no'], 'upserts' => [], 'deletes' => ['line:' . $first]]);
         self::assertSame(200, $status, json_encode($body));
         $this->preview($body['draft']);
@@ -1553,11 +1558,11 @@ final class J6PeriodRecordsHttpTest extends TestCase
 
     private function path(array $draft): string { return $this->base() . '/drafts/' . $draft['id']; }
 
-    private function http(string $method, string $path, array $body = [], string $auth = 'session', ?array $permissions = null, array $query = []): array
+    private function http(string $method, string $path, array $body = [], string $auth = 'session', ?array $permissions = null, array $query = [], bool $systemWrite = false): array
     {
         $request = (new ServerRequestFactory())->createServerRequest($method, '/api/accounting' . $path)
             ->withParsedBody($body)->withQueryParams($query)->withAttribute(AuthMiddleware::ATTR_METHOD, $auth)
-            ->withAttribute(AuthMiddleware::ATTR_API_TOKEN, null)
+            ->withAttribute(AuthMiddleware::ATTR_API_TOKEN, $systemWrite ? ['scope' => 'read_write', 'system_write' => true] : null)
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->actor, 'role' => 'accountant'])
             ->withAttribute(AuthMiddleware::ATTR_SESSION, ['csrf_token' => 'synthetic-j6-records-csrf'])
             ->withAttribute('auth.effective_role', new EffectiveRole(126, 'Synthetic J6 records', 'staff', true,

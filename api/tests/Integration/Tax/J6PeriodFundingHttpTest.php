@@ -594,6 +594,17 @@ final class J6PeriodFundingHttpTest extends TestCase
         self::assertSame($reviewed ? ['drawdowns_changed'] : [], $this->changes(['revision_no' => $plan['revision']] + $other, 'pool'));
     }
 
+    /** Uložení rozhodnutí, fondů i vazby k období připravený náhled nezneplatní. */
+    public function testSavingFundingToThePeriodKeepsThePreviewValid(): void
+    {
+        $draft = $this->example();
+        $preview = $this->preview($draft);
+        $this->saveAll($draft);
+        self::assertSame($preview['preview_hash'], $this->preview($draft)['preview_hash']);
+        [$status, $body] = $this->confirm($draft, $preview);
+        self::assertSame(200, $status, json_encode($body));
+    }
+
     /** Fond konceptu, kterému kotvu doplnila až migrace, se od fondu uloženého k období neliší. */
     public function testMigratedPoolMatchesTheSavedOne(): void
     {

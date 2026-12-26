@@ -309,7 +309,9 @@ export interface J6PoolRow { pool_kind: J6PoolKind; anchor: string; payload: J6T
 export interface J6LinkRow { source_id: string; cost_id: string; payload: J6TaxFundingLink; record_hash: string }
 export interface J6MemberRow { member_id: string }
 /** Kontext řádku deníku zmíněného v kolekci konceptu (kotva, člen, vazba, rozhodnutí) podle současného deníku. */
-export interface J6LineContext { entry_id: number; date: string | null; document_no: string | null; description: string | null; partner: string | null; line_text?: string | null }
+export interface J6LineContext { entry_id: number; date: string | null; document_no: string | null; description: string | null; partner: string | null;
+  /** Jen řádek, kterého se týká chyba. */
+  line_text?: string | null; account_code?: string; amount_cents?: number }
 /** Fond nebo vazba konceptu proti období: jen v konceptu, převzatý (platný, zastaralý), nebo ruční (stejný, odlišný, uložený zrušen). */
 export type J6PeriodState = 'none' | 'same' | 'outdated' | 'equal' | 'differs' | 'cancelled'
 /** Stránka kolekce konceptu; `lines` popisuje řádky deníku zmíněné na stránce (PHP prázdnou mapu posílá jako []). */

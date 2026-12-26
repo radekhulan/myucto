@@ -155,25 +155,41 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     await flushPromises()
     const text = w.get('[role=alert]').text()
     expect(text).toContain('Synthetic remedy. nonprofitTaxJ6.errorRow {"row":"SYN-5 · Synthetic refund · ')
-    expect(w.getComponent('[data-test=error-entry]').props('to')).toEqual(journalEntryLink(3))
+    expect(w.findAllComponents(RouterLink).find(link => link.attributes('data-test') === 'error-entry')?.props()).toEqual({ to: journalEntryLink(3) })
     // Text řádku rozliší řádky jednoho zápisu; shodný s popisem se neopakuje.
-    for (const [text, label] of [['Synthetic part', 'SYN-5 · Synthetic refund · Synthetic part · '], ['Synthetic refund', 'SYN-5 · Synthetic refund · 31.']] as const) {
-      refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: 'SYN-5', description: 'Synthetic refund', partner: null, line_text: text } })
+    for (const [text, label] of [['Synthetic part', 'SYN-5 · Synthetic refund · Synthetic part · 518 · 80,00'], ['Synthetic refund', 'SYN-5 · Synthetic refund · 518 · 80,00'],
+      ['Synthetic refund of part B', 'SYN-5 · Synthetic refund of part B · 518'], [null, 'SYN-5 · Synthetic refund · 518 · 80,00']] as const) {
+      refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: 'SYN-5', description: 'Synthetic refund', partner: null, line_text: text, account_code: '518', amount_cents: 8000 } })
       await w.get('[data-action=preview]').trigger('click')
       await flushPromises()
       expect(w.get('[role=alert]').text()).toContain('{"row":"' + label)
     }
+    refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: 'SYN-5', description: 'SYN-5 Refund', partner: null } })
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text()).toContain('{"row":"SYN-5 Refund · ')
+    // Řádek ve dvou fondech: hláška pojmenuje i druhý fond.
+    api.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic conflict.', source_id: 'line:1', pool_anchor: 'line:2',
+      lines: { 'line:1': { entry_id: 3, date: null, document_no: 'SYN-1', description: null, partner: null }, 'line:2': { entry_id: 4, date: null, document_no: 'SYN-2', description: null, partner: null } } } } } })
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text()).toMatch(/errorRow \{"row":"SYN-1.*errorPool \{"row":"SYN-2/)
     // Zápis bez čísla dokladu ani řádek, který už v deníku není, číslo řádku neukáže.
     refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: null, description: 'Synthetic refund', partner: null } })
     await w.get('[data-action=preview]').trigger('click')
     await flushPromises()
     expect(w.get('[role=alert]').text()).toContain('{"row":"Synthetic refund · ')
+    // Zaniklý řádek zůstává na načtené stránce podkladů; odkaz na smazaný zápis se nenabídne.
+    api.draftSource.mockResolvedValue({ draft, rows: [{ id: 'line:26159', line_id: 26159, entry_id: 3, line_no: 1, account_id: 41, account_code: '602', date: '2026-03-04', kind: 'revenue', amount_cents: 1000, activity: 'main', activity_kind_id: 77, tax_regime: 'subject', mandatory_non_deductible: false, neutral: false, axes: [], provenance: {}, origin: {}, source_type: 'manual', source_id: null, allocation: null, module_facts: [] }], findings: [], after: null, activity_kinds: [], decisions: [],
+      entries: { 3: { document_no: 'SYN-5', description: 'Synthetic refund', partner: null } } })
+    await w.get('[data-action=refresh]').trigger('click')
+    await flushPromises()
     refuse([])
     await w.get('[data-action=preview]').trigger('click')
     await flushPromises()
     expect(w.get('[role=alert]').text()).toBe('Synthetic remedy. nonprofitTaxJ6.errorRowGone')
     expect(w.find('[data-test=error-entry]').exists()).toBe(false)
-    for (const messages of [cs, en]) expect(messages.nonprofitTaxJ6.errorRow).toContain('{row}')
+    for (const messages of [cs, en]) for (const key of ['errorRow', 'errorPool'] as const) expect(messages.nonprofitTaxJ6[key]).toContain('{row}')
   })
 
   it('takes the confirm step to the confirmation form and gives it the keyboard', async () => {
