@@ -9,6 +9,7 @@ use MyInvoice\Http\Json;
 use MyInvoice\I18n\ErrorCatalog;
 use MyInvoice\I18n\Locale;
 use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\NonprofitTaxPeriodRecordRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentConfirmationService;
@@ -28,6 +29,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegacyAssessmentConversionService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegalProfileMatch;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodFundingService;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodRecordService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFindingService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilter;
@@ -89,6 +91,7 @@ final class J6NonprofitTaxAction
         private readonly J6GroupTemplateCheck $groupCheck,
         private readonly J6ReceiptCandidates $receiptCandidates,
         private readonly J6PeriodFundingService $periodFunding,
+        private readonly NonprofitTaxPeriodRecordRepository $periodRecords,
         private readonly \MyInvoice\Infrastructure\Database\Connection $db,
     ) {}
 
@@ -267,7 +270,7 @@ final class J6NonprofitTaxAction
                 return $page;
             }, $filter, $supplier, $draft['id'], $position, $limit, $binding, $draft['source_manifest_id'] ?? null);
             return ['draft' => $view] + $slice + $this->rowContext($request, $supplier, $slice['rows'], $draft['id'])
-                + ['title_suggestions' => self::titleSuggestions($slice['rows'], $this->suggestibleTitles($draft))];
+                + ['title_suggestions' => $this->titleSuggestions($draft, $slice['rows'])];
         });
     }
 
@@ -285,14 +288,19 @@ final class J6NonprofitTaxAction
             $binding = $this->binding($request, $draft, 'draft', 'source_groups', J6SourceGroupScan::SCAN_CHUNKS);
             $after = $this->after($request, $binding) ?? -1;
             if (!is_int($after) || $after < -1) throw new \InvalidArgumentException('Source group cursor is invalid.');
-            $summary = $this->groupScan->summary($this->queries->sourceChunks($context), $supplier, $draft['id'], $after);
-            $this->queries->assertCurrent($context);
-            // Mapy skupiny vždy jako JSON objekt: kohorta pojmenovaná „0“, „1“ … by se jinak serializovala jako seznam.
             // Návrh titulu podle účtu: řádky skupiny mají stejnou větev i účet, takže je jeden.
             $titles = $this->suggestibleTitles($draft);
+            $suggest = static fn (array $group): ?string => NonprofitTaxTitleSuggestion::forBranch($group['branch'], $group['account_code'], $titles);
+            $summary = $this->groupScan->summary($this->queries->sourceChunks($context), $supplier, $draft['id'], $after,
+                static fn (array $group): bool => $suggest($group) !== null);
+            $this->queries->assertCurrent($context);
+            // Skupina s řádkem rozhodnutým k období návrh nemá. Platí za tuto část souhrnu, klient části spojí (mergeGroupPage).
+            $saved = $this->savedForPeriod($draft, array_merge(...array_values($summary['watched'])));
+            $blocked = array_filter($summary['watched'], static fn (array $ids): bool => array_intersect_key(array_flip($ids), $saved) !== []);
+            // Mapy skupiny vždy jako JSON objekt: kohorta pojmenovaná „0“, „1“ … by se jinak serializovala jako seznam.
             $groups = array_map(static fn (array $group): array => ['exceptions' => (object) $group['exceptions'], 'titles' => (object) $group['titles'],
                 'cohorts' => (object) $group['cohorts'],
-                'title_suggested' => NonprofitTaxTitleSuggestion::forBranch($group['branch'], $group['account_code'], $titles)] + $group, $summary['groups']);
+                'title_suggested' => isset($blocked[$group['key']]) ? null : $suggest($group)] + $group, $summary['groups']);
             return ['revision' => $draft['revision_no'], 'groups' => $groups, 'declared_cohorts' => $summary['declared_cohorts'],
                 'after' => $summary['next'] === null ? null : $this->cursors->encode($binding, $summary['next'])];
         });
@@ -896,21 +904,34 @@ final class J6NonprofitTaxAction
     }
 
     /**
-     * Mapa `id řádku` => navržený právní titul podle účtu ({@see NonprofitTaxTitleSuggestion}), jen řádky s návrhem. Jen
-     * nabídka editoru vedle řádků (jako `decision_kinds`), nic se neukládá. Prázdná mapa je v JSON `[]`.
+     * Návrh právního titulu podle účtu k řádkům stránky (id řádku => titul), jen řádky s návrhem. Není součástí podkladu ani
+     * rozhodnutí: nabídka editoru vedle řádků (jako `decision_kinds`), nic se neukládá. Prázdná mapa je v JSON `[]`.
      *
      * @param list<array<string,mixed>> $rows
-     * @param list<string> $titles
      * @return array<string,string>
      */
-    private static function titleSuggestions(array $rows, array $titles): array
+    private function titleSuggestions(array $draft, array $rows): array
     {
+        $titles = $this->suggestibleTitles($draft);
         $out = [];
         foreach ($rows as $row) {
             $title = NonprofitTaxTitleSuggestion::forBranch(NonprofitTaxRules::decisionBranch($row)['decision_kind'], $row['account_code'] ?? null, $titles);
             if ($title !== null) $out[(string) $row['id']] = $title;
         }
-        return $out;
+        return array_diff_key($out, $this->savedForPeriod($draft, array_keys($out)));
+    }
+
+    /**
+     * Řádky s platným rozhodnutím uloženým k období pro postavení konceptu, i když se řádek od uložení změnil nebo ho koncept
+     * nepoužil: účetní je už rozhodl, návrh podle účtu by sváděl k jinému titulu. Nabízí je panel uložených rozhodnutí.
+     *
+     * @param list<string> $sourceIds
+     * @return array<string,true>
+     */
+    private function savedForPeriod(array $draft, array $sourceIds): array
+    {
+        $posture = J6PeriodRecordService::postureKey($draft['header']);
+        return $posture === null ? [] : $this->periodRecords->active($draft['supplier_id'], $draft['period_id'], $posture, 'decision', $sourceIds);
     }
 
     /**

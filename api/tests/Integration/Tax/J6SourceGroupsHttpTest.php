@@ -778,6 +778,32 @@ final class J6SourceGroupsHttpTest extends TestCase
         }
     }
 
+    /** Řádek rozhodnutý k období leží až v další části souhrnu: ta návrh skupiny nemá (klient části spojí), stránka s jinými řádky ano. */
+    public function testDecisionOfThePeriodInALaterPartStopsTheSuggestionOfTheGroup(): void
+    {
+        $this->container->set(J6SourceGroupScan::class, new J6SourceGroupScan($this->db, 1));
+        $this->boot();
+        $this->accounts['682'] = (int) $this->pdo->query("SELECT id FROM chart_of_accounts WHERE supplier_id={$this->supplier} AND account_code='682'")->fetchColumn();
+        $this->bulk(400, fn (int $index): array => ['682', $this->kind]);
+        $path = $this->base() . '/drafts/' . $this->open()['draft']['id'];
+        $parts = function () use ($path): array {
+            [, $first] = $this->http('GET', $path . '/source-groups');
+            [$status, $second] = $this->http('GET', $path . '/source-groups', query: ['after' => $first['after']]);
+            self::assertSame([200, null], [$status, $second['after']], json_encode($second));
+            return [...array_column($first['groups'], 'title_suggested'), ...array_column($second['groups'], 'title_suggested')];
+        };
+        self::assertSame(['gift', 'gift'], $parts());
+        $ids = array_column($this->walkSource($path), 'id');
+        self::assertCount(400, $ids);
+        $record = ['payload' => ['title' => 'public_operating_grant', 'evidence' => 'Syntetická dotace'], 'record_hash' => str_repeat('a', 64),
+            'fact_hash' => str_repeat('b', 64), 'row' => ['line_id' => (int) substr($ids[399], 5)]];
+        $this->container->get(\MyInvoice\Repository\NonprofitTaxPeriodRecordRepository::class)
+            ->append($this->supplier, $this->period, 'rules:narrow_vpp', 'decision', $ids[399], $record, null, $this->actor);
+        self::assertSame(['gift', null], $parts());
+        [, $page] = $this->http('GET', $path . '/source');
+        self::assertCount(count($page['rows']), $page['title_suggestions'], 'Řádky první stránky k období uložené nejsou.');
+    }
+
     /**
      * Obnova konceptu: rozhodnutí s jiným titulem, než navrhuje účet, se převezme beze změny. Dokud čeká návrh přenosu, server
      * nenavrhuje nic (řádek je nerozhodnutý, ale účetní ho už rozhodl jinak); po použití přenosu platí původní titul.

@@ -347,6 +347,62 @@ final class J6PeriodRecordsHttpTest extends TestCase
         self::assertSame([['same' => 2], [], 0], [$again['counts'], $again['activities'], $again['changes']]);
     }
 
+    /**
+     * Návrh titulu podle účtu ustoupí platnému rozhodnutí období: nepoužitému, „k potvrzení“ i použitému, u řádku i u skupiny.
+     * Zrušené rozhodnutí a rozhodnutí jiného postavení ho neblokují; ruční koncept bez doložené identity uložená rozhodnutí nemá.
+     */
+    public function testDecisionOfThePeriodStopsTheTitleSuggestion(): void
+    {
+        $this->pdo->prepare('INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,?,?,?)')->execute([$this->supplier, '682', 'Syntetický účet 682', 'revenue']);
+        $this->accounts['682'] = (int) $this->pdo->lastInsertId();
+        $grant = ['title' => 'public_operating_grant', 'evidence' => 'Syntetická dotace', 'facts' => ['public_budget' => true]];
+        $unused = $this->line('682', '100.00');
+        $changed = $this->line('682', '200.00');
+        $free = $this->line('682', '300.00', kind: $this->camp);
+        $this->walk('save', $this->alenaDraft([$unused => $grant, $changed => $grant]));
+        $this->amount($changed, '250.00');
+        $stored = $this->pdo->query("SELECT * FROM nonprofit_tax_period_records WHERE supplier_id={$this->supplier} ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+        // Řádky s návrhem a návrh skupiny podle druhu činnosti.
+        $offered = function (array $draft): array {
+            [$status, $page] = $this->http('GET', $this->path($draft) . '/source');
+            self::assertSame(200, $status, json_encode($page));
+            [$status, $summary] = $this->http('GET', $this->path($draft) . '/source-groups');
+            self::assertSame(200, $status, json_encode($summary));
+            $groups = array_column(array_filter($summary['groups'], static fn (array $group): bool => $group['branch'] === 'revenue'), 'title_suggested', 'activity_kind_id');
+            return [$this->sorted(array_map(static fn (string $id): int => (int) substr($id, 5), array_keys($page['title_suggestions']))), $groups[$this->kind], $groups[$this->camp]];
+        };
+        $this->actor = $this->borek;
+        $other = $this->open();
+        self::assertSame(['confirm' => 1, 'undecided' => 1, 'write' => 1], $this->sorted($this->plan('apply', $other)['counts']));
+        self::assertSame([[$free], null, 'gift'], $offered($other));
+        $other['revision_no'] = $this->walk('apply', $other)['revision'];
+        self::assertSame([[$free], null, 'gift'], $offered($other));
+        self::assertSame($grant['title'], $this->payload($other['id'], $unused)['title']);
+        self::assertSame($stored, $this->pdo->query("SELECT * FROM nonprofit_tax_period_records WHERE supplier_id={$this->supplier} ORDER BY id")->fetchAll(PDO::FETCH_ASSOC));
+
+        // Zrušení jednoho řádku uvolní jen jeho; skupina má pořád druhý.
+        $this->cancelLine($changed);
+        self::assertSame([[$changed, $free], null, 'gift'], $offered($other));
+
+        // Jiné postavení: uložená rozhodnutí pro něj neplatí.
+        [$status, $body] = $this->http('POST', $this->path($other) . '/reset', ['expected_revision' => $other['revision_no'],
+            'profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']]);
+        self::assertSame(200, $status, json_encode($body));
+        $other = $body['draft'];
+        self::assertSame([[$unused, $changed, $free], 'gift', 'gift'], $offered($other));
+        // Ruční koncept bez doložené identity uložená rozhodnutí použít nemůže, čtení ho proto neodmítne a nic nenajde.
+        $saved = new \ReflectionMethod(\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'savedForPeriod');
+        $action = $this->container->get(\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class);
+        foreach ([[['profile' => $this->profile()], ['line:' . $unused => true]],
+            [['profile' => ['kind' => 'documented'], 'method' => ['mode' => 'documented_manual']], []]] as [$header, $expected]) {
+            self::assertSame($expected, $saved->invoke($action, ['header' => $header, 'supplier_id' => $this->supplier, 'period_id' => $this->period], ['line:' . $unused]));
+        }
+        $this->cancelLine($unused);
+        [$status, $body] = $this->http('POST', $this->path($other) . '/reset', ['expected_revision' => $other['revision_no'], 'profile' => $this->profile()]);
+        self::assertSame(200, $status, json_encode($body));
+        self::assertSame([[$unused, $changed, $free], 'gift', 'gift'], $offered($body['draft']));
+    }
+
     /** Ruční rozhodnutí řádku změněného od uložení nahradit nejde a náhled to řekne. */
     public function testManualDecisionOfAChangedRowIsMarked(): void
     {

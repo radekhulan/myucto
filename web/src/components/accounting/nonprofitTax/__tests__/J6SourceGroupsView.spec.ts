@@ -58,6 +58,22 @@ describe('J6SourceGroups', () => {
     expect(rows[0]!.find('[data-test="group-exceptions"]').text()).toContain('nonprofitTaxJ6.groups.exceptions.finding (1)')
   })
 
+  it('keeps the suggested title only when every part of the summary was read and has it', async () => {
+    const part = (title_suggested: string | null, after: string | null) => ({ revision: 4, declared_cohorts: {}, after,
+      groups: [group({ key: 'revenue|60|main|77|subject', branch: 'revenue', rows: 2, writable: 2, title_suggested })] })
+    const suggested = async (last: () => void) => {
+      mocks.sourceGroups.mockReset().mockResolvedValueOnce(part('gift', 'part-1'))
+      last()
+      const wrapper = render()
+      await flushPromises()
+      await all(wrapper, 'group-decide')[0]!.trigger('click')
+      return (wrapper.getComponent({ name: 'PanelStub' }).props('group') as { title_suggested: string | null }).title_suggested
+    }
+    expect(await suggested(() => mocks.sourceGroups.mockResolvedValueOnce(part('gift', null)))).toBe('gift')
+    expect(await suggested(() => mocks.sourceGroups.mockResolvedValueOnce(part(null, null)))).toBeNull()
+    expect(await suggested(() => mocks.sourceGroups.mockRejectedValueOnce(new Error('Synthetic')))).toBeNull()
+  })
+
   it('offers a group decision only for groups decided as a whole and with rows to write', async () => {
     const wrapper = render()
     await flushPromises()

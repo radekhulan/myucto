@@ -67,12 +67,15 @@ final readonly class J6PeriodRecordService
     /** Klíč postavení konceptu; ruční koncept bez doložené identity uložená rozhodnutí používat nemůže. */
     public static function posture(array $header): string
     {
+        return self::postureKey($header) ?? throw new NonprofitTaxAssessmentException('nonprofit_tax_period_records_posture',
+            'Ruční koncept nemá doložené postavení poplatníka. Doplňte právní profil a koncept obnovte.', 409);
+    }
+
+    /** Totéž bez výjimky; null = koncept bez doložené identity, uložená rozhodnutí pro něj neplatí. */
+    public static function postureKey(array $header): ?string
+    {
         $posture = J6DraftRestorePlanner::posture($header);
-        if ($posture['identity'] === null || $posture['identity'] === '') {
-            throw new NonprofitTaxAssessmentException('nonprofit_tax_period_records_posture',
-                'Ruční koncept nemá doložené postavení poplatníka. Doplňte právní profil a koncept obnovte.', 409);
-        }
-        return $posture['key'];
+        return $posture['identity'] === null || $posture['identity'] === '' ? null : $posture['key'];
     }
 
     /**

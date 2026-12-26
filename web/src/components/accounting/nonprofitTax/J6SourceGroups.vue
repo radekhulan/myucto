@@ -145,7 +145,8 @@ function declared(groups: J6MergedGroups, group: J6MergedGroup): string[] {
 /** Kohorty otevřené skupiny z úplného souhrnu; nové načtení souhrnu (po zápisu, po konfliktu) je do dočtení nemaže. */
 const openCohorts = ref<string[]>([])
 function openPanel(group: J6MergedGroup) {
-  openGroup.value = group
+  // Nedočtený souhrn neví, zda skupina nemá v další části řádek rozhodnutý k období: návrh titulu bez něj neplatí.
+  openGroup.value = failed.value ? { ...group, title_suggested: null } : group
   openCohorts.value = declared(merged.value, group)
 }
 function clearChip(key: string) {

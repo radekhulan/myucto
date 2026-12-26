@@ -79,6 +79,25 @@ final class NonprofitTaxPeriodRecordRepository
         return $out;
     }
 
+    /**
+     * Které ze zadaných klíčů mají platný záznam (nejvyšší verze není zrušená); jen klíče, bez obsahu. Klíče jdou jedním
+     * dotazem jako JSON, každý se hledá zvlášť v indexu verzí: část souhrnu skupin jich má až 20 000 a spojení začaté
+     * záznamy by četlo všechna rozhodnutí období.
+     *
+     * @param list<string> $keys
+     * @return array<string,true>
+     */
+    public function active(int $supplierId, int $periodId, string $posture, string $kind, array $keys): array
+    {
+        if ($keys === []) return [];
+        $stmt = $this->db->pdo()->prepare("SELECT r.record_key FROM JSON_TABLE(?, '$[*]' COLUMNS(record_key VARCHAR(160) CHARACTER SET ascii COLLATE ascii_bin PATH '$')) k
+            STRAIGHT_JOIN nonprofit_tax_period_records r FORCE INDEX (uq_ntpr_version) ON r.supplier_id=? AND r.period_id=? AND r.posture_key=? AND r.record_kind=?
+              AND r.record_key=k.record_key
+            WHERE r.state='active' AND " . self::LATEST);
+        $stmt->execute([json_encode($keys, JSON_THROW_ON_ERROR), $supplierId, $periodId, $posture, self::kind($kind)]);
+        return array_fill_keys($stmt->fetchAll(PDO::FETCH_COLUMN), true);
+    }
+
     /** @param list<?int> $ids @return array<int,string> */
     private function authors(array $ids): array
     {
