@@ -132,6 +132,12 @@ describe('J6GroupDecisionPanel title suggested by account', () => {
     expect(chosen(wrapper)).toBe('')
   })
 
+  it('takes no suggestion which comes only after the panel was opened', async () => {
+    const wrapper = render({ group: revenue({ title_suggested: null }) })
+    await wrapper.setProps({ group: revenue({ title_suggested: 'membership' }) } as never)
+    expect([chosen(wrapper), find(wrapper, 'group-title-suggested').exists()]).toEqual(['', false])
+  })
+
   it('suggests nothing when a row of the group is already decided with another title', () => {
     const other = render({ group: revenue({ title_suggested: 'membership', decided: 1, titles: { membership: 2, public_operating_grant: 1 } }) })
     expect([chosen(other), find(other, 'group-title-suggested').exists()]).toEqual(['', false])
