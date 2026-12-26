@@ -262,11 +262,20 @@ final class NonprofitTaxDraftRepository
         $stmt->execute([$supplierId, $draftId, $poolKind, $anchor]);
         if ($stmt->fetchColumn() === false) throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_pool_not_found', 'Fond financování nebyl nalezen.', 404);
         $insert = $this->db->pdo()->prepare('INSERT IGNORE INTO nonprofit_tax_draft_funding_members(supplier_id,draft_id,pool_kind,anchor,member_id) VALUES(?,?,?,?,?)');
-        foreach ($upserts as $member) $insert->execute([$supplierId, $draftId, $poolKind, $anchor, $this->identifier($member, 'member_id')]);
+        $changed = 0;
+        foreach ($upserts as $member) {
+            $insert->execute([$supplierId, $draftId, $poolKind, $anchor, $this->identifier($member, 'member_id')]);
+            $changed += $insert->rowCount();
+        }
         $delete = $this->db->pdo()->prepare('DELETE FROM nonprofit_tax_draft_funding_members WHERE supplier_id=? AND draft_id=? AND pool_kind=? AND anchor=? AND member_id=?');
-        foreach ($deletes as $member) $delete->execute([$supplierId, $draftId, $poolKind, $anchor, $this->identifier($member, 'member_id')]);
-        // Odebrat jde jen ostatní členy; kotva odchází s celým fondem.
+        foreach ($deletes as $member) {
+            // Odebrat jde jen ostatní členy; kotva odchází s celým fondem.
+            if ($this->identifier($member, 'member_id') === $anchor) continue;
+            $delete->execute([$supplierId, $draftId, $poolKind, $anchor, $member]);
+            $changed += $delete->rowCount();
+        }
         $this->keepAnchor($supplierId, $draftId, $poolKind, $anchor);
+        if ($changed === 0) return $this->find($supplierId, $draftId, true);
         // Členové patří k obsahu fondu uloženého k období: jejich úprava je ruční, i když se otisk fondu v konceptu nemění.
         $this->db->pdo()->prepare('UPDATE nonprofit_tax_draft_funding_pools SET period_record_id=NULL WHERE supplier_id=? AND draft_id=? AND pool_kind=? AND anchor=?')
             ->execute([$supplierId, $draftId, $poolKind, $anchor]);

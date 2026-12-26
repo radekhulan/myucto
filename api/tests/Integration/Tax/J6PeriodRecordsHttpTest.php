@@ -185,6 +185,32 @@ final class J6PeriodRecordsHttpTest extends TestCase
             ->verify($this->supplier, $this->period, (int) $confirmed['assessment_id']);
     }
 
+    /** Kotva, kterou drží i jiný fond: výpočet řádek pojmenuje dokladem a po odebrání z druhého fondu náhled projde. */
+    public function testAnchorHeldByAnotherFundIsNamedAndCanBeResolved(): void
+    {
+        [$first, $refund, $second] = [$this->line('648', '100.00'), $this->line('648', '40.00', 'debit'), $this->line('648', '70.00')];
+        $payload = ['title' => 'public_operating_grant', 'evidence' => 'Syntetická smlouva', 'facts' => ['public_budget' => true]];
+        $draft = $this->alenaDraft([$first => $payload, $refund => $payload, $second => $payload]);
+        foreach ([$first, $second] as $anchor) {
+            $draft = $this->patch($draft, 'funding-pools', [['pool_kind' => 'revenue', 'anchor' => 'line:' . $anchor, 'payload' => ['evidence' => 'Syntetický fond']]]);
+        }
+        $draft = $this->patch($draft, 'funding-pools/revenue/' . rawurlencode('line:' . $first) . '/members', ['line:' . $refund]);
+        $members = 'funding-pools/revenue/' . rawurlencode('line:' . $second) . '/members';
+        $draft = $this->patch($draft, $members, ['line:' . $first]);
+        // Starší koncept: první fond kotvu nemá, drží ji druhý.
+        $this->pdo->prepare('DELETE FROM nonprofit_tax_draft_funding_members WHERE supplier_id=? AND draft_id=? AND anchor=? AND member_id=anchor')
+            ->execute([$this->supplier, $draft['id'], 'line:' . $first]);
+        $this->pdo->exec((string) file_get_contents(dirname(__DIR__, 4) . '/db/migrations/2541_nonprofit_tax_draft_pool_anchor_members.sql'));
+        $this->pdo->prepare('UPDATE journal_entry_lines SET line_text=? WHERE id=?')->execute(['Syntetický řádek dotace', $first]);
+        [$status, $body] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame([422, 'line:' . $first, 'Člen fondu financování smí být uveden právě jednou.'], [$status, $body['error']['source_id'] ?? null, $body['error']['message']]);
+        self::assertSame([$this->entryOf($first), 'Syntetický řádek dotace'], [$body['error']['lines']['line:' . $first]['entry_id'], $body['error']['lines']['line:' . $first]['line_text']]);
+        self::assertSame('A funding pool member may be listed only once.', \MyInvoice\I18n\ErrorCatalog::lookup($body['error']['message'], 'en'));
+        [$status, $body] = $this->http('PATCH', $this->path($draft) . '/' . $members, ['expected_revision' => $draft['revision_no'], 'upserts' => [], 'deletes' => ['line:' . $first]]);
+        self::assertSame(200, $status, json_encode($body));
+        $this->preview($body['draft']);
+    }
+
     /** Koncept z doby, kdy fond kotvu mezi členy nedostal: migrace ji doplní, náhled projde a nic dalšího se nezmění. */
     public function testMigrationAddsTheAnchorToAnOlderFund(): void
     {

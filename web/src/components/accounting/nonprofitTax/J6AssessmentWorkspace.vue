@@ -387,16 +387,21 @@ function fundingRowsOf(value: unknown): string {
 }
 /**
  * Řádek chyby (`error.source_id`) podle dokladu, popisu a data z odpovědi serveru (`error.lines`) nebo z načtených podkladů.
- * Bez nich null: číslo řádku deníku by uživateli nic neřeklo.
+ * Bez nich null: číslo řádku deníku by uživateli nic neřeklo. Řádek, který server v deníku nenašel, hláška označí za zaniklý.
  */
 function errorRowOf(value: unknown): { label: string; entry: number } | null {
   const id = sourceIdOf(value)
   if (id === null) return null
   const lines = (value as { response: { data: { error: { lines?: Record<string, J6LineContext> | [] } } } }).response.data.error.lines
   const line = contextMap(lines)[id]
-  if (line) return { label: [line.document_no, line.description, dateLabel(locale.value, line.date)].filter(Boolean).join(' · '), entry: line.entry_id }
+  if (line) return { label: [line.document_no, line.description, line.line_text === line.description ? null : line.line_text, dateLabel(locale.value, line.date)].filter(Boolean).join(' · '), entry: line.entry_id }
   const view = sourceView(id)
   return view ? { label: viewLabel(view), entry: view.row.entry_id } : null
+}
+function errorRowText(value: unknown, row: { label: string } | null): string {
+  if (row) return ' ' + t('nonprofitTaxJ6.errorRow', { row: row.label })
+  const lines = (value as { response?: { data?: { error?: { lines?: unknown } } } } | null)?.response?.data?.error?.lines
+  return sourceIdOf(value) !== null && lines ? ' ' + t('nonprofitTaxJ6.errorRowGone') : ''
 }
 function report(value: unknown) {
   const code = codeOf(value)
@@ -438,7 +443,7 @@ function report(value: unknown) {
   const message = joint
     ? t('nonprofitTaxJ6.jointChange.' + (joint.remedy === 'rebook' ? 'rebookIntro' : joint.reason === 'missing' ? 'missingIntro' : 'changedIntro'))
     : namesRow
-      ? apiErrorMessage(value, translated) + (row ? ' ' + t('nonprofitTaxJ6.errorRow', { row: row.label }) : '')
+      ? apiErrorMessage(value, translated) + errorRowText(value, row)
       : (translated ?? apiErrorMessage(value))
         + (code === 'nonprofit_tax_funding_native_credit_note' || code === 'nonprofit_funding_cost_overcovered' ? fundingRowsOf(value) : '')
   // Nová hláška nahrazuje výsledky dřívějších obnov stavu profilu.

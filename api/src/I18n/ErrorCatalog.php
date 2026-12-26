@@ -487,6 +487,7 @@ final class ErrorCatalog
         'Financovaná uznatelná část nákladu se nesmí překrývat mezi zdroji.' => 'The funded deductible expense portion must not overlap across sources.',
         'Financovaná uznatelná část překračuje čistý uznatelný náklad po opravách.' => 'The funded deductible portion exceeds the net deductible expense after corrections.',
         'Financovaný náklad nemá průkazný čistý základ po opravách.' => 'The funded expense has no documented net basis after corrections.',
+        'Člen fondu financování smí být uveden právě jednou.' => 'A funding pool member may be listed only once.',
         'Financování vyžaduje jednoznačný původní kladný řádek a doložené členy včetně oprav.' => 'Funding requires an unambiguous original positive line and documented members including corrections.',
         'Historický zdroj financování nemá aktuálně ověřený účetní podklad.' => 'The historical funding source has no currently verified accounting evidence.',
         'Jednotlivé podklady posouzení musí být strukturované.' => 'Individual assessment evidence must be structured.',

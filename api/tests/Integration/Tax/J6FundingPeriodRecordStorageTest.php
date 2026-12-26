@@ -129,15 +129,28 @@ final class J6FundingPeriodRecordStorageTest extends TestCase
         $this->drafts->patchMembers($this->supplier, $this->draft, $this->revision(), 'revenue', 'line:1', ['line:2'], []);
         $this->drafts->patchMembers($this->supplier, $this->draft, $this->revision(), 'revenue', 'line:1', [], ['line:1', 'line:2']);
         self::assertSame(['line:1'], $this->members()['revenue|line:1']);
-        // Starší návrh přenosu nebo záznam bez kotvy.
+        // Záznam období bez kotvy.
         $this->copy(['pool' => ['revenue|line:5' => ['id' => null, 'payload' => ['payload' => ['evidence' => 'Starší podklad'], 'members' => ['line:6']]]]]);
         self::assertSame(['line:5', 'line:6'], $this->members()['revenue|line:5']);
         $this->drafts->patchRecords($this->supplier, $this->draft, $this->revision(), 'pool', [], [['pool_kind' => 'revenue', 'anchor' => 'line:1']]);
         self::assertSame([], $this->members()['revenue|line:1']);
     }
 
-    /** Kotvu, kterou drží jiný fond téhož druhu, migrace do dvou fondů nedá: střet dál odmítne výpočet. */
-    public function testMigrationLeavesAnAnchorHeldByAnotherFund(): void
+    /** Opakované přidání kotvy ani pokus ji odebrat obsah fondu nemění, původ z období proto zůstane. */
+    public function testUnchangedMembersKeepTheOriginOfTheirPool(): void
+    {
+        $this->pool('revenue', 'line:1', ['line:2']);
+        $id = $this->save('pool', 'revenue|line:1', []);
+        $this->drafts->linkPeriodRecords($this->supplier, $this->draft, 'pool', ['revenue|line:1' => $id]);
+        $this->drafts->patchMembers($this->supplier, $this->draft, $this->revision(), 'revenue', 'line:1', ['line:1', 'line:2'], []);
+        $this->drafts->patchMembers($this->supplier, $this->draft, $this->revision(), 'revenue', 'line:1', [], ['line:1']);
+        self::assertSame(['revenue|line:1' => $id], array_slice($this->origins(), 0, 1));
+        $this->drafts->patchMembers($this->supplier, $this->draft, $this->revision(), 'revenue', 'line:1', [], ['line:2']);
+        self::assertSame(['revenue|line:1' => null], array_slice($this->origins(), 0, 1));
+    }
+
+    /** Kotvu doplní migrace každému fondu zvlášť podle druhu, i když ji jako člena drží jiný fond; ostatní členy nemění. */
+    public function testMigrationAddsAnAnchorHeldByAnotherFund(): void
     {
         $this->pool('revenue', 'line:1', ['line:2']);
         $this->pool('revenue', 'line:5', ['line:1']);
@@ -145,7 +158,7 @@ final class J6FundingPeriodRecordStorageTest extends TestCase
         $this->pdo->prepare("DELETE FROM nonprofit_tax_draft_funding_members WHERE supplier_id=? AND draft_id=? AND member_id=anchor AND anchor='line:1'")
             ->execute([$this->supplier, $this->draft]);
         $this->pdo->exec((string) file_get_contents(dirname(__DIR__, 4) . '/db/migrations/2541_nonprofit_tax_draft_pool_anchor_members.sql'));
-        self::assertSame(['revenue|line:1' => ['line:2'], 'revenue|line:5' => ['line:1', 'line:5'], 'expense|line:1' => ['line:1']], $this->members());
+        self::assertSame(['revenue|line:1' => ['line:1', 'line:2'], 'revenue|line:5' => ['line:1', 'line:5'], 'expense|line:1' => ['line:1']], $this->members());
     }
 
     private function save(string $kind, string $key, array $payload): int

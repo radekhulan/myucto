@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use PDO;
 
@@ -209,7 +210,7 @@ final class J6WorkingStore
         }
         $stmt = $this->prepare('INSERT IGNORE INTO {funding_members}(pool_kind,anchor,member_id) VALUES(?,?,?)');
         $stmt->execute([$kind, $anchor, $this->identifier($memberId)]);
-        if ($stmt->rowCount() !== 1) NonprofitTaxRules::invalid('Člen fondu financování smí být uveden právě jednou.');
+        if ($stmt->rowCount() !== 1) throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', 'Člen fondu financování smí být uveden právě jednou.', sourceId: $memberId);
     }
 
     public function appendLink(string $sourceId, string $costId, array $payload, string $recordHash): void

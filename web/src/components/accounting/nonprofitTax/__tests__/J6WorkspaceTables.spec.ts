@@ -156,6 +156,13 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     const text = w.get('[role=alert]').text()
     expect(text).toContain('Synthetic remedy. nonprofitTaxJ6.errorRow {"row":"SYN-5 · Synthetic refund · ')
     expect(w.getComponent('[data-test=error-entry]').props('to')).toEqual(journalEntryLink(3))
+    // Text řádku rozliší řádky jednoho zápisu; shodný s popisem se neopakuje.
+    for (const [text, label] of [['Synthetic part', 'SYN-5 · Synthetic refund · Synthetic part · '], ['Synthetic refund', 'SYN-5 · Synthetic refund · 31.']] as const) {
+      refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: 'SYN-5', description: 'Synthetic refund', partner: null, line_text: text } })
+      await w.get('[data-action=preview]').trigger('click')
+      await flushPromises()
+      expect(w.get('[role=alert]').text()).toContain('{"row":"' + label)
+    }
     // Zápis bez čísla dokladu ani řádek, který už v deníku není, číslo řádku neukáže.
     refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: null, description: 'Synthetic refund', partner: null } })
     await w.get('[data-action=preview]').trigger('click')
@@ -164,7 +171,7 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     refuse([])
     await w.get('[data-action=preview]').trigger('click')
     await flushPromises()
-    expect(w.get('[role=alert]').text()).toBe('Synthetic remedy.')
+    expect(w.get('[role=alert]').text()).toBe('Synthetic remedy. nonprofitTaxJ6.errorRowGone')
     expect(w.find('[data-test=error-entry]').exists()).toBe(false)
     for (const messages of [cs, en]) expect(messages.nonprofitTaxJ6.errorRow).toContain('{row}')
   })

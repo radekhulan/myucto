@@ -50734,6 +50734,7 @@
     },
     "title": "DPPO neziskové organizace",
     "errorRow": "Týká se řádku: {row}.",
+    "errorRowGone": "Řádek, kterého se chyba týká, už v deníku není.",
     "fundedCostRow": "Financovaný náklad: {row}.",
     "missingCorrectionRows": "Řádky opravy mimo fond: {rows}.",
     "missingCorrectionMore": "Další řádky: {count}.",
