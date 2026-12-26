@@ -750,6 +750,12 @@ final class J6SourceGroupsHttpTest extends TestCase
         [, $page] = $this->http('GET', $path . '/source');
         self::assertSame('public_operating_grant', $page['decisions'][$ids['682']]['title']);
         self::assertEquals($gift, $page['decisions'][$ids['682100']]);
+        self::assertArrayNotHasKey($ids['682'], $page['title_suggestions']);
+        self::assertArrayNotHasKey($ids['682100'], $page['title_suggestions']);
+        self::assertSame('membership', $page['title_suggestions'][$ids['684']]);
+        self::assertSame('public_operating_grant', $page['title_suggestions'][$ids['691']]);
+        $groups = array_column($this->summary($path), 'title_suggested', 'account_code');
+        self::assertNull($groups['682']);
     }
 
     /** Návrh se řídí postavením konceptu: SVJ na 684 členský příspěvek nenabídne (řádek ani skupina), dar na 682 ano. */

@@ -269,8 +269,9 @@ final class J6NonprofitTaxAction
                 $view ??= $page['draft'];
                 return $page;
             }, $filter, $supplier, $draft['id'], $position, $limit, $binding, $draft['source_manifest_id'] ?? null);
-            return ['draft' => $view] + $slice + $this->rowContext($request, $supplier, $slice['rows'], $draft['id'])
-                + ['title_suggestions' => $this->titleSuggestions($draft, $slice['rows'])];
+            $rowContext = $this->rowContext($request, $supplier, $slice['rows'], $draft['id']);
+            return ['draft' => $view] + $slice + $rowContext
+                + ['title_suggestions' => $this->titleSuggestions($draft, $slice['rows'], $rowContext['decisions'])];
         });
     }
 
@@ -290,7 +291,10 @@ final class J6NonprofitTaxAction
             if (!is_int($after) || $after < -1) throw new \InvalidArgumentException('Source group cursor is invalid.');
             // Návrh titulu podle účtu: řádky skupiny mají stejnou větev i účet, takže je jeden.
             $titles = $this->suggestibleTitles($draft);
-            $suggest = static fn (array $group): ?string => NonprofitTaxTitleSuggestion::forBranch($group['branch'], $group['account_code'], $titles);
+            $suggest = static function (array $group) use ($titles): ?string {
+                $title = NonprofitTaxTitleSuggestion::forBranch($group['branch'], $group['account_code'], $titles);
+                return $title !== null && array_diff(array_keys($group['titles']), [$title]) === [] ? $title : null;
+            };
             $summary = $this->groupScan->summary($this->queries->sourceChunks($context), $supplier, $draft['id'], $after,
                 static fn (array $group): bool => $suggest($group) !== null);
             $this->queries->assertCurrent($context);
@@ -908,13 +912,15 @@ final class J6NonprofitTaxAction
      * rozhodnutí: nabídka editoru vedle řádků (jako `decision_kinds`), nic se neukládá. Prázdná mapa je v JSON `[]`.
      *
      * @param list<array<string,mixed>> $rows
+     * @param array<string,array<string,mixed>> $decisions
      * @return array<string,string>
      */
-    private function titleSuggestions(array $draft, array $rows): array
+    private function titleSuggestions(array $draft, array $rows, array $decisions): array
     {
         $titles = $this->suggestibleTitles($draft);
         $out = [];
         foreach ($rows as $row) {
+            if (isset($decisions[$row['id']])) continue;
             $title = NonprofitTaxTitleSuggestion::forBranch(NonprofitTaxRules::decisionBranch($row)['decision_kind'], $row['account_code'] ?? null, $titles);
             if ($title !== null) $out[(string) $row['id']] = $title;
         }

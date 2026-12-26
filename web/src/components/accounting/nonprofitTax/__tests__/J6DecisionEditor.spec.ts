@@ -95,6 +95,25 @@ describe('J6DecisionEditor title suggested by account', () => {
     expect(mocks.patchDecisions).not.toHaveBeenCalled()
   })
 
+  it('requires explicit public funding confirmation for an operating grant suggested on 691', async () => {
+    const grant: J6DecisionTitleFields = { top: revenueTop, facts: [{ key: 'public_budget', type: 'boolean', required: true, values: [true] }] }
+    const revenue = kindSchema(['gift', 'public_operating_grant'], { gift, public_operating_grant: grant })
+    const proposal = target('line:5', 'public_operating_grant')
+    proposal.view.row = sourceRow({ account_code: '691' })
+    const wrapper = render(proposal.view.row, null, { target: proposal, schema: { ...schema, revenue } })
+    await flushPromises()
+    expect([chosen(wrapper), marked(wrapper)]).toEqual(['public_operating_grant', true])
+    await field(wrapper, 'decision-evidence').setValue('Synthetic grant')
+    await field(wrapper, 'decision-cohort').setValue('members')
+    expect((field(wrapper, 'fact-public_budget').element as HTMLSelectElement).value).toBe('')
+    await field(wrapper, 'decision-save').trigger('click')
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    await field(wrapper, 'fact-public_budget').setValue('true')
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions).toHaveBeenCalledTimes(1)
+  })
+
   it('saves a confirmed suggestion exactly as the same title chosen by hand', async () => {
     const bodies: unknown[] = []
     for (const suggested of ['membership', undefined]) {
