@@ -468,6 +468,81 @@ final class J6PeriodFundingHttpTest extends TestCase
         self::assertSame([['pool', 'support'], ['link', 'support']], $this->reasons($this->http('GET', $this->path($draft) . '/period-funding/missing')[1]));
     }
 
+    /**
+     * Doložená úprava schodku dřívějších let stojí i na dřívějším čerpání zdroje, které výpočet proti její částce neověřuje.
+     * Fond bez úpravy na něm nestojí, přečerpání u něj odmítne výpočet.
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith([true, 'confirm'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false, 'write'])]
+    public function testReviewedPoolStandsOnEarlierDrawdowns(bool $reviewed, string $class): void
+    {
+        [$draft, $year, $assessment] = $this->priorYear();
+        if ($reviewed) {
+            $draft = $this->patch($draft, 'funding-pools', [['pool_kind' => 'revenue', 'anchor' => 'line:' . $this->grant, 'payload' => ['evidence' => 'Syntetický zůstatek dotace',
+                'prior_period_review' => ['evidence' => 'Syntetické vyúčtování', 'legal_basis' => 'zdp_24', 'adjustment_cents' => 0]]]]);
+            self::assertSame(['overwrite' => 1], $this->funding('pool', 'save', $draft, true)['counts']);
+        }
+        [$cost, $later] = [$this->cost, $this->period];
+        [$status, $body] = $this->http('POST', '/periods/' . $year . '/nonprofit-tax/assessments/' . $assessment['assessment_id'] . '/withdraw', ['reason' => 'Syntetické odvolání', 'idempotency_key' => 'odvolani']);
+        self::assertSame(200, $status, json_encode($body));
+        [$this->period, $this->date] = [$year, '2025-06-01'];
+        $this->cost = $this->line('518', '10000.00', 'debit');
+        $first = $this->patch($this->patch($this->restore($this->open()), 'activities', [$this->activity($this->kind)]), 'decisions',
+            [['source_id' => 'line:' . $this->grant, 'payload' => $this->grantPayload()], ['source_id' => 'line:' . $this->cost, 'payload' => $this->cost(1000000)]]);
+        $first = $this->patch($first, 'funding-links', [$this->link(1000000)]);
+        [$status, $body] = $this->confirm($first, $this->preview($first), key: 'doplneny-rok');
+        self::assertSame(200, $status, json_encode($body));
+        [$this->cost, $this->period, $this->date] = [$cost, $later, '2026-05-01'];
+
+        $this->actor = $this->borek;
+        $plan = $this->funding('pool', 'apply', $this->decisionsOnly($this->open()));
+        self::assertSame([$class => 1], $plan['counts'], json_encode($plan['plan']['items']));
+    }
+
+    /** Složení, které výpočet nepřijme, se k období neuloží: kotvou fondu musí být kladný zdroj. */
+    public function testPoolTheCalculationRefusesIsNotSaved(): void
+    {
+        $draft = $this->example();
+        $anchor = 'line:' . $this->refund;
+        $draft = $this->patch($draft, 'funding-pools/revenue/' . rawurlencode('line:' . $this->grant) . '/members', [], ['line:' . $this->grant, $anchor]);
+        $draft = $this->patch($draft, 'funding-pools', [['pool_kind' => 'revenue', 'anchor' => $anchor, 'payload' => ['evidence' => 'Obrácený fond']]], [['pool_kind' => 'revenue', 'anchor' => 'line:' . $this->grant]]);
+        $draft = $this->patch($draft, 'funding-pools/revenue/' . rawurlencode($anchor) . '/members', [$anchor, 'line:' . $this->grant]);
+        $this->walk('save', $draft);
+        $saved = $this->funding('pool', 'save', $draft);
+        self::assertSame(['new' => 1, 'refused' => 1], $this->sorted($saved['counts']));
+        self::assertSame(['expense|line:' . $this->cost], array_column($this->records('pool'), 'record_key'));
+        [$status, $preview] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame([422, $preview['error']['code']], [$status, $saved['plan']['items'][0]['error']['code']], 'Uložení odmítne fond se stejným kódem jako výpočet.');
+    }
+
+    /** Fond nad velikost dávky se uloží i použije celý; menší fondy jdou do další dávky. */
+    public function testPoolLargerThanABatchIsWrittenWhole(): void
+    {
+        $draft = $this->example();
+        $members = [];
+        for ($i = 0; $i < 510; $i++) $members[] = 'line:' . $this->line('648', '1.00', 'debit');
+        $draft = $this->restore($draft);
+        foreach (array_chunk($members, 500) as $part) {
+            $draft = $this->patch($draft, 'decisions', array_map(fn (string $id): array => ['source_id' => $id, 'payload' => $this->grantPayload()], $part));
+            $draft = $this->patch($draft, 'funding-pools/revenue/' . rawurlencode('line:' . $this->grant) . '/members', $part);
+        }
+        $this->walk('save', $draft);
+        self::assertSame(['new' => 2], $this->funding('pool', 'save', $draft)['counts']);
+        $this->actor = $this->borek;
+        $other = $this->decisionsOnly($this->open());
+        [, $plan] = $this->http('POST', $this->path($other) . '/period-funding/pool/apply-plan', ['revision' => $other['revision_no']]);
+        $steps = [];
+        $body = $plan;
+        do {
+            [$status, $body] = $this->http('POST', $this->path($other) . '/period-funding/pool/apply', ['revision' => $body['revision'], 'expected_head' => $body['head'], 'check' => $plan['check']]);
+            self::assertSame(200, $status, json_encode($body));
+            $steps[] = [$body['done'], $body['remaining']];
+        } while ($body['remaining'] > 0);
+        self::assertSame([[1, 1], [1, 0]], $steps);
+        self::assertSame([$this->contents($draft)['pools'], $this->contents($draft)['members']], [$this->contents($other)['pools'], $this->contents($other)['members']]);
+        self::assertSame(512, $this->record('pool', 'revenue|line:' . $this->grant)['row']['member_count']);
+    }
+
     /** Uložení a použití jednoho fondu z panelu ostatních se netýká; člen v jiném uloženém fondu ho zastaví. */
     public function testSinglePoolFromThePanel(): void
     {
@@ -779,9 +854,9 @@ final class J6PeriodFundingHttpTest extends TestCase
         return $body['draft'];
     }
 
-    private function patch(array $draft, string $collection, array $upserts): array
+    private function patch(array $draft, string $collection, array $upserts, array $deletes = []): array
     {
-        [$status, $body] = $this->http('PATCH', $this->path($draft) . '/' . $collection, ['expected_revision' => $draft['revision_no'], 'upserts' => $upserts, 'deletes' => []]);
+        [$status, $body] = $this->http('PATCH', $this->path($draft) . '/' . $collection, ['expected_revision' => $draft['revision_no'], 'upserts' => $upserts, 'deletes' => $deletes]);
         self::assertSame(200, $status, json_encode($body));
         return $body['draft'];
     }
