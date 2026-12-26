@@ -8,7 +8,7 @@ import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { formSubBox } from '@/components/ui/formStyles'
 import { useToast } from '@/composables/useToast'
 import { money } from './j6Labels'
-import { fundingContent, fundingKeyLabel, fundingLineLabel, fundingReasonText, waitsForOthers } from './j6PeriodFunding'
+import { fundingContent, fundingKeyLabel, fundingLineLabel, fundingReasonText } from './j6PeriodFunding'
 import { periodErrorMessage } from './j6PeriodRecords'
 
 /**
@@ -117,7 +117,7 @@ async function run() {
 
     <p v-if="idle" role="alert" data-test="period-funding-step-idle" class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.funding.unchanged') }}</p>
     <template v-if="plan">
-      <p v-if="name" data-test="period-funding-step-class">{{ t(props.mode === 'apply' && name === 'confirm' && waitsForOthers(item?.reasons ?? []) ? 'nonprofitTaxPeriodRecords.funding.waits' : `nonprofitTaxPeriodRecords.funding.${props.mode}.one.${name}`) }}</p>
+      <p v-if="name" data-test="period-funding-step-class">{{ t(`nonprofitTaxPeriodRecords.funding.${props.mode}.one.${name}`) }}</p>
       <p v-if="item?.error" class="text-warning-700">{{ item.error.message }}</p>
       <ul v-if="item?.reasons.length" class="list-disc space-y-0.5 pl-4 text-xs">
         <li v-for="(reason, index) in item.reasons" :key="index">{{ fundingReasonText(t, reason, entries) }}</li>
@@ -131,8 +131,8 @@ async function run() {
       <template v-if="taking.change_count">
         <p>{{ t('nonprofitTaxPeriodRecords.funding.take.changes', { count: taking.change_count }) }}</p>
         <ul data-test="period-funding-changes" class="list-disc space-y-0.5 pl-4 text-xs">
-          <li v-for="change in taking.changes" :key="change.source_id">{{ fundingReasonText(t, change, entries) }}
-            <span class="font-mono">{{ amount(change.saved_cents) }} → {{ amount(change.current_cents) }}</span></li>
+          <li v-for="(change, index) in taking.changes" :key="index">{{ fundingReasonText(t, change, entries) }}
+            <span v-if="change.source_id" class="font-mono">{{ amount(change.saved_cents) }} → {{ amount(change.current_cents) }}</span></li>
         </ul>
         <p v-if="taking.change_count > taking.changes.length" class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.moreItems', { shown: taking.changes.length, total: taking.change_count }) }}</p>
       </template>

@@ -51691,7 +51691,9 @@
         "pool_unsaved": "fond není uložený k období v této podobě",
         "pool_missing": "fond v konceptu není v poslední uložené podobě",
         "supports_changed": "změnilo se to, na čem záznam stojí",
-        "added": "nové čerpání fondu na tento náklad"
+        "added": "nové čerpání fondu na tento náklad",
+        "drawdowns_changed": "čerpání zdroje v dřívějších letech se od uložení změnilo, zkontrolujte doloženou úpravu",
+        "pool_cancelled": "fond u období někdo zrušil"
       },
       "save": {
         "action": "Uložit k období",
@@ -51762,7 +51764,7 @@
           "removed": "U období byl zrušen, z konceptu se odebere.",
           "confirm_removed": "Změnilo se to, na čem záznam stojí, proto se z konceptu odebere. Pokud platí dál, převezměte ho k úpravě a uložte znovu.",
           "conflict_removed": "Některý řádek teď drží jiný fond, starší převzatá verze se odebere.",
-          "confirm": "Změnilo se to, na čem záznam stojí. Použít sám nejde, převezměte ho k úpravě.",
+          "confirm": "Samotný záznam použít nejde, důvod je níže. Chybí-li konceptu jen uložená rozhodnutí nebo fond, použijte uložená s celým konceptem, jinak ho převezměte k úpravě.",
           "conflict": "Nepoužije se, některý řádek drží jiný fond. Nejdřív ho z něj odeberte.",
           "cancelled": "U období byl zrušen a do konceptu se nedoplní.",
           "resave": "Obsah je shodný, ale změnilo se to, na čem stojí. Uložte ho k období znovu.",

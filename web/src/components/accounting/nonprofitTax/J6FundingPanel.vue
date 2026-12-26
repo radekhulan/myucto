@@ -190,7 +190,6 @@ function periodDone() {
   reloadPeriod()
   emit('stored')
 }
-watch(() => props.periodToken, reloadPeriod)
 async function mutate(run: () => Promise<J6DraftEnvelope>, done?: () => void, notice?: string) {
   if (props.busy) return
   emit('busy', true)
@@ -287,8 +286,10 @@ async function changeMember(id: string, remove = false) {
 }
 
 // Nová revize konceptu (i po vlastní změně): seznamy znovu od začátku, vybrané řádky a jejich popisy zůstanou.
-watch(() => props.draft.revision_no, () => {
+// Změna uložených záznamů shora revizi nemění: seznam zůstane na své stránce, rozevřený krok stojí na dřívějším stavu.
+watch(() => [props.draft.revision_no, props.periodToken], ([revision], [previous]) => {
   step.value = null
+  if (revision === previous) return reloadPeriod()
   back.value = []
   void load(null)
   if (memberPool.value) {

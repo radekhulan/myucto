@@ -256,10 +256,42 @@ final class J6PeriodFundingHttpTest extends TestCase
         $other['revision_no'] = $pools['revision'];
         $links = $this->funding('link', 'apply', $other);
         self::assertSame(['confirm_removed' => 1], $links['counts']);
+        self::assertSame(['pool_cancelled'], $this->changes(['revision_no' => $links['revision']] + $other, 'link'));
         // Poslední obsah zrušeného fondu jde převzít a znovu uložit.
         $other['revision_no'] = $links['revision'];
         $other = $this->take($other, $this->record('pool', 'revenue|line:' . $this->grant, 'cancelled'));
         self::assertSame(['new' => 1, 'same' => 1], $this->sorted($this->funding('pool', 'save', $other)['counts']));
+    }
+
+    /** Seznam nepoužitých radí použít uložená jen tomu, komu to pomůže: ručně změněnému fondu by použití vazbu odebralo. */
+    public function testListSaysWhatTheWholeDraftWouldSettle(): void
+    {
+        $this->saveAll($this->example());
+        $this->actor = $this->borek;
+        $other = $this->open();
+        self::assertSame(['pool' => ['undecided', true], 'link' => ['undecided', true]], $this->settles($other));
+        $other = $this->applyAll($other);
+        self::assertSame([], $this->settles($other));
+        $other = $this->patch($other, 'funding-pools', [['pool_kind' => 'revenue', 'anchor' => 'line:' . $this->grant, 'payload' => ['evidence' => 'Bořkův popis']]]);
+        self::assertSame(['link' => ['pool_missing', false]], $this->settles($other));
+        self::assertSame(['overwrite' => 1, 'same' => 1], $this->sorted($this->funding('pool', 'save', $other, true)['counts']));
+        self::assertSame([], $this->settles($other), 'Po uložení fondu platí i vazba.');
+    }
+
+    /** Při změně postavení uložený fond v konceptu nedrží nic, proto z něj vznikne návrh přenosu. */
+    public function testPostureChangeKeepsFundingAsProposals(): void
+    {
+        $draft = $this->example();
+        $this->saveAll($draft);
+        $this->amount($this->refund, '30000.00');
+        $body = ['expected_revision' => $draft['revision_no'], 'profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']];
+        [$status, $preview] = $this->http('POST', $this->path($draft) . '/restore-preview', $body);
+        self::assertSame(200, $status, json_encode($preview));
+        self::assertSame(0, $preview['counts']['period_kept']);
+        self::assertSame(200, $this->http('POST', $this->path($draft) . '/restore', $body + ['plan_hash' => $preview['plan_hash']])[0]);
+        $kinds = array_count_values(array_column($this->container->get(NonprofitTaxDraftRepository::class)->proposalPage($this->supplier, $draft['id']), 'record_kind'));
+        self::assertSame([$preview['counts']['pool_review'], $preview['counts']['link_review']], [$kinds['pool'] ?? 0, $kinds['link'] ?? 0], json_encode($preview['counts']));
+        self::assertGreaterThan(0, $kinds['pool'] ?? 0);
     }
 
     /** Fondy uložené pod jiným postavením se ukážou a jdou převzít i zrušit; ruční koncept bez identity je převezme také. */
@@ -434,6 +466,7 @@ final class J6PeriodFundingHttpTest extends TestCase
         $links = $this->funding('link', 'apply', $other);
         self::assertSame(['confirm' => 1], $links['counts']);
         self::assertSame([['source_id' => 'line:' . $release, 'reason' => 'undecided']], $links['plan']['items'][0]['reasons']);
+        self::assertSame(['link' => ['undecided', false]], $this->settles($other), 'Nové čerpání u období rozhodnutí nemá, použití celého konceptu nepomůže.');
         [$status, $plan] = $this->http('POST', $this->path($other) . '/period-funding/take-plan', ['revision' => $other['revision_no'], 'record_id' => $this->record('link')['id']]);
         self::assertSame(200, $status, json_encode($plan));
         self::assertSame([['source_id' => 'line:' . $release, 'reason' => 'added', 'saved_cents' => null, 'current_cents' => 1000000]], $plan['changes']);
@@ -534,8 +567,10 @@ final class J6PeriodFundingHttpTest extends TestCase
         [$this->cost, $this->period, $this->date] = [$cost, $later, '2026-05-01'];
 
         $this->actor = $this->borek;
-        $plan = $this->funding('pool', 'apply', $this->decisionsOnly($this->open()));
+        $other = $this->decisionsOnly($this->open());
+        $plan = $this->funding('pool', 'apply', $other);
         self::assertSame([$class => 1], $plan['counts'], json_encode($plan['plan']['items']));
+        self::assertSame($reviewed ? ['drawdowns_changed'] : [], $this->changes(['revision_no' => $plan['revision']] + $other, 'pool'));
     }
 
     /** Složení, které výpočet nepřijme, se k období neuloží: kotvou fondu musí být kladný zdroj. */
@@ -918,6 +953,24 @@ final class J6PeriodFundingHttpTest extends TestCase
         [$status, $body] = $this->http('POST', $this->path($draft) . '/period-funding/take', ['revision' => $draft['revision_no'], 'record_id' => $record['id'], 'replace' => $replace, 'expected_head' => $this->head()]);
         self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
         return ['revision_no' => $body['revision']] + $draft;
+    }
+
+    /** @return list<string> důvody výpisu před převzetím */
+    private function changes(array $draft, string $kind): array
+    {
+        [$status, $plan] = $this->http('POST', $this->path($draft) . '/period-funding/take-plan', ['revision' => $draft['revision_no'], 'record_id' => $this->record($kind)['id']]);
+        self::assertSame(200, $status, json_encode($plan));
+        return array_column($plan['changes'], 'reason');
+    }
+
+    /** @return array<string,array{0:string, 1:bool}> první důvod seznamu nepoužitých a zda ho vyřeší použití celého konceptu */
+    private function settles(array $draft): array
+    {
+        [$status, $body] = $this->http('GET', $this->path($draft) . '/period-funding/missing');
+        self::assertSame(200, $status, json_encode($body));
+        $out = [];
+        foreach ($body['rows'] as $row) $out[$row['record_kind']] = [$row['reasons'][0]['reason'], $row['settles']];
+        return $out;
     }
 
     private function states(array $draft, string $collection): array

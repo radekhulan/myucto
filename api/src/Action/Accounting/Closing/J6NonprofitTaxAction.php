@@ -478,7 +478,7 @@ final class J6NonprofitTaxAction
                 // Upozornění a doklady jejich řádků jdou jen do odpovědi: do spoolu, otisků ani potvrzení nevstupují.
                 'warnings' => $receipt->warnings,
                 // Uložené fondy a vazby, které koncept platně nepoužívá: potvrzení vyžaduje souhlas s tímto seznamem.
-                'missing_funding' => $this->periodFunding->missingPage($context, $this->periodFunding->missing($context, $draft, false), 0),
+                'missing_funding' => $this->periodFunding->missingPage($context, $draft, $this->periodFunding->missing($context, $draft, false), 0),
                 'lines' => $this->lines($request, $supplier, array_merge(...array_column($receipt->warnings, 'rows')), ['source_id'])];
         });
     }

@@ -30,7 +30,7 @@ const savedPool = { ...base, id: 31, record_kind: 'pool' as const, record_key: P
 const savedLink = { ...base, id: 32, record_kind: 'link' as const, record_key: LINK, state: 'active' as const, payload: { amount_cents: 6000000, evidence: 'Syntetické použití' }, row: { pools: [POOL], deductible_cents: 7000000, released_cents: 0 } }
 const step = (over: Record<string, unknown> = {}) => ({ counts: {}, items: [], entries, item_count: 0, changes: 0, replaceable: 0, revision: 4, head: 9, check: 'f', ...over })
 const decisions = (over: Record<string, unknown> = {}) => ({ counts: {}, items: [], activities: [], changes: 0, next: null, revision: 4, head: 9, posture: 'rules:non_vpp', check: 'd', invalidated: [], ...over })
-const unused = (over: Partial<PeriodFundingUnused> = {}): PeriodFundingUnused => ({ record_kind: 'link', record_key: LINK, reason: 'missing', reasons: [], reason_count: 0, saved: savedLink, ...over })
+const unused = (over: Partial<PeriodFundingUnused> = {}): PeriodFundingUnused => ({ record_kind: 'link', record_key: LINK, reason: 'missing', reasons: [], reason_count: 0, settles: false, saved: savedLink, ...over })
 const missing = (rows: PeriodFundingUnused[]) => ({ count: rows.length, hash: rows.length ? 'h' : null, rows, entries, next: null, head: 9 })
 const stubs = { ConfirmDialog: { props: ['title', 'message', 'busy'], emits: ['confirm', 'cancel'], template: '<div data-test="dialog"><p>{{ message }}</p><slot /><button data-test="dialog-ok" @click="$emit(\'confirm\')" /></div>' }, RouterLink: true }
 const at = (name: string) => `[data-test="${name}"]`
@@ -133,9 +133,9 @@ describe('saved funding the draft does not use', () => {
     expect(actions({})).toEqual(['apply', 'take', 'cancel'])
     expect(actions({ reason: 'outdated', saved: { ...savedLink, state: 'cancelled' } })).toEqual(['apply', 'take'])
     expect(actions({ reason: 'support', reasons: [{ source_id: 'line:7', reason: 'changed' }] })).toEqual(['save', 'cancel'])
-    expect(actions({ reason: 'support', reasons: [{ source_id: 'line:7', reason: 'not_applied' }] })).toEqual(['cancel'])
+    expect(actions({ reason: 'support', settles: true, reasons: [{ source_id: 'line:7', reason: 'not_applied' }] })).toEqual(['cancel'])
     expect(actions({ reasons: [{ source_id: 'line:7', reason: 'undecided' }] })).toEqual(['take', 'cancel'])
-    expect(actions({ reason: 'support', reasons: [{ pool: POOL, reason: 'pool_missing' }] })).toEqual(['cancel'])
+    expect(actions({ reason: 'support', reasons: [{ pool: POOL, reason: 'pool_missing' }] })).toEqual(['save', 'cancel'])
     expect(actions({ reason: 'other_posture' })).toEqual(['take', 'cancel'])
     const item = (name: string): PeriodFundingItem => ({ record_kind: 'link', record_key: LINK, class: name, conflicts: [], reasons: [], reason_count: 0, error: null, saved: savedLink })
     expect(planActions('save', item('absent'))).toEqual(['take', 'cancel'])
@@ -305,10 +305,28 @@ describe('funding panel and the list of the period', () => {
     expect(funding.missing).toHaveBeenCalledTimes(2)
   })
 
+  it('a new revision with a changed period loads the first page once and closes the open step', async () => {
+    const page = (after: string | null) => ({ draft, after, rows: [{ pool_kind: 'revenue', anchor: 'line:1', payload: { evidence: 'a' }, record_hash: 'h' }], period_states: { [POOL]: 'none' } })
+    j6.fundingPools.mockResolvedValueOnce(page('dál')).mockResolvedValue(page(null))
+    const w = pools()
+    await flushPromises()
+    await w.findAll('button').find(button => button.text() === cs.nonprofitTaxJ6.next)!.trigger('click')
+    await flushPromises()
+    await w.get(at('period-save')).trigger('click')
+    await flushPromises()
+    await w.setProps({ draft: { ...draft, revision_no: 5 }, periodToken: 1 })
+    await flushPromises()
+    expect(j6.fundingPools.mock.calls.map(call => call[3])).toEqual([null, 'dál', null])
+    expect(w.find(at('period-funding-step')).exists()).toBe(false)
+  })
+
   it('says to use the decisions first when a record only waits for them', async () => {
-    funding.missing.mockResolvedValue(missing([unused({ reasons: [{ source_id: 'line:7', reason: 'undecided' }], reason_count: 1 })]))
+    funding.missing.mockResolvedValue(missing([unused({ settles: true, reasons: [{ source_id: 'line:7', reason: 'undecided' }], reason_count: 1 }),
+      unused({ reason: 'support', reasons: [{ pool: POOL, reason: 'pool_missing' }], reason_count: 1 })]))
     const w = list()
     await flushPromises()
+    // Ručně změněnému fondu by použití vazbu odebralo: rada u ní být nesmí.
+    expect(w.findAll(at('period-funding-hint'))).toHaveLength(1)
     expect(w.get(at('period-funding-hint')).text()).toContain('Nejdřív použijte uložená rozhodnutí')
     expect(w.find(at('period-funding-apply')).exists()).toBe(false)
   })
@@ -332,6 +350,6 @@ describe('funding panel and the list of the period', () => {
       expect(Object.keys(own[mode].many).sort()).toEqual([...PERIOD_FUNDING_CLASSES[mode]].sort())
       expect(Object.keys(own[mode].one).sort()).toEqual([...PERIOD_FUNDING_CLASSES[mode]].sort())
     }
-    expect(Object.keys(own.why).sort()).toEqual(['added', 'changed', 'differs', 'not_anchor', 'not_applied', 'pool_missing', 'pool_unsaved', 'prior_missing', 'prior_unconfirmed', 'prior_unproven', 'prior_without_pool', 'supports_changed', 'undecided', 'unsaved', 'vanished'])
+    expect(Object.keys(own.why).sort()).toEqual(['added', 'changed', 'differs', 'drawdowns_changed', 'not_anchor', 'not_applied', 'pool_cancelled', 'pool_missing', 'pool_unsaved', 'prior_missing', 'prior_unconfirmed', 'prior_unproven', 'prior_without_pool', 'supports_changed', 'undecided', 'unsaved', 'vanished'])
   })
 })

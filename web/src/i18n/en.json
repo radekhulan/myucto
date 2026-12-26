@@ -48817,7 +48817,9 @@
         "pool_unsaved": "the pool is not saved for the period in this form",
         "pool_missing": "the pool in the draft is not in its latest saved form",
         "supports_changed": "what the record is based on has changed",
-        "added": "new drawdown of a fund for this cost"
+        "added": "new drawdown of a fund for this cost",
+        "drawdowns_changed": "drawdowns of the source in earlier years changed since saving, check the documented adjustment",
+        "pool_cancelled": "the pool was cancelled for the period"
       },
       "save": {
         "action": "Save for the period",
@@ -48888,7 +48890,7 @@
           "removed": "Cancelled for the period, will be removed from the draft.",
           "confirm_removed": "What the record is based on has changed, so it will be removed from the draft. If it still applies, take it over to edit and save it again.",
           "conflict_removed": "Another pool now holds one of the lines, the older version will be removed.",
-          "confirm": "What the record is based on has changed. It cannot be used as is, take it over to edit.",
+          "confirm": "The record cannot be used on its own, see the reason below. If the draft only lacks saved decisions or a pool, apply the saved records to the whole draft, otherwise take it over to edit.",
           "conflict": "Will not be used, another pool holds one of the lines. Remove it from that pool first.",
           "cancelled": "Cancelled for the period and will not be added to the draft.",
           "resave": "The content is the same, but what it is based on has changed. Save it for the period again.",

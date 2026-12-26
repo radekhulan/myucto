@@ -29,6 +29,8 @@ export interface PeriodFundingWrite extends PeriodFundingStep { done: number; re
 export interface PeriodFundingUnused {
   record_kind: PeriodFundingKind; record_key: string; reason: 'missing' | 'outdated' | 'support' | 'other_posture'
   reasons: PeriodFundingReason[]; reason_count: number; saved: PeriodRecordFunding | null
+  /** Opory teď nesedí, ale použití uložených s celým konceptem záznam vyřeší. */
+  settles: boolean
 }
 export interface PeriodFundingMissing {
   count: number
@@ -40,7 +42,7 @@ export interface PeriodFundingCost { deductible_cents: number | null; released_c
 /** Co se od uložení změnilo; částky nese i zaniklý řádek. */
 export interface PeriodFundingTakePlan {
   record: PeriodRecordFunding
-  changes: { source_id: string; reason: string; saved_cents: number | null; current_cents: number | null }[]
+  changes: (PeriodFundingReason & { saved_cents: number | null; current_cents: number | null })[]
   change_count: number; entries: PeriodFundingEntries
   conflicts: string[]
   /** Převzetí nahradí odlišný ruční záznam konceptu. */

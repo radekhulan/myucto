@@ -138,12 +138,34 @@ final readonly class J6PeriodFundingService
             };
             if ($state !== null) $changes[] = ['source_id' => $id, 'reason' => $state, 'saved_cents' => $before['amount_cents'] ?? null, 'current_cents' => $now['amount_cents'] ?? null];
         }
+        array_push($changes, ...array_map(static fn (array $reason): array => $reason + ['saved_cents' => null, 'current_cents' => null], $isLink
+            ? $this->cancelledPools($context, $record) : self::changedDrawdowns($record, $supports)));
         $page = array_slice($changes, $offset, self::ITEMS);
         $conflicts = $this->takeConflicts($context, $record);
         $this->queries->assertCurrent($context);
         return ['record' => J6PeriodRecordService::view($record), 'changes' => $page, 'change_count' => count($changes), 'entries' => $this->entries($context->supplierId, [['record_key' => $key, 'reasons' => $page, 'conflicts' => $conflicts]]),
             'conflicts' => $conflicts, 'replaces' => $this->takeReplaces($context, $record), 'revision' => $context->revision, 'head' => $head]
             + ($isLink ? ['cost' => ['saved' => array_intersect_key($record['row'], ['deductible_cents' => 1, 'released_cents' => 1]), 'current' => self::costOf($key, $releases, $found)]] : []);
+    }
+
+    /** Fondy, na kterých uložená vazba stojí a které u období už nikdo nemá uložené. @return list<array{pool:string, reason:string}> */
+    private function cancelledPools(J6DraftContext $context, array $record): array
+    {
+        $pools = $record['row']['pools'];
+        $saved = $pools === [] ? [] : $this->records->latest($context->supplierId, $context->periodId, $record['posture_key'], 'pool', $pools);
+        return array_map(static fn (string $pool): array => ['pool' => $pool, 'reason' => 'pool_cancelled'],
+            array_values(array_filter($pools, static fn (string $pool): bool => ($saved[$pool]['state'] ?? null) !== 'active')));
+    }
+
+    /** Dřívější čerpání zdroje pod doloženou úpravou: opory členů jako při uložení, čerpání dnešní. @return list<array{reason:string}> */
+    private static function changedDrawdowns(array $record, array $supports): array
+    {
+        if (!isset($record['payload']['payload']['prior_period_review'])) return [];
+        $drawdowns = ($supports['drawdowns'])();
+        if ($drawdowns === false) return [['reason' => 'prior_unproven']];
+        $list = array_column($record['row']['supports'], 'support');
+        foreach ($record['payload']['members'] as $member) array_push($list, ...($drawdowns[$member] ?? []));
+        return hash_equals($record['fact_hash'], J6FundingPeriodPlan::supportHash($list)) ? [] : [['reason' => 'drawdowns_changed']];
     }
 
     /** Zapíše obsah uloženého záznamu do konceptu celý jako ruční kopii bez původu. @param bool $replace nahradit odlišný ruční záznam */
@@ -249,13 +271,22 @@ final readonly class J6PeriodFundingService
         return ['count' => count($rows), 'hash' => NonprofitTaxRules::hash(['domain' => 'J6PERIOD.missing', 'rows' => $identity]), 'rows' => $rows];
     }
 
-    /** Stránka seznamu {@see missing()} pro odpověď; `head` potřebuje zrušení uloženého záznamu přímo ze seznamu. */
-    public function missingPage(J6DraftContext $context, array $missing, int $offset): array
+    /**
+     * Stránka seznamu {@see missing()} pro odpověď; `head` potřebuje zrušení uloženého záznamu přímo ze seznamu. `settles` říká,
+     * že záznam, jehož opory teď nesedí, vyřeší použití uložených s celým konceptem (bez nahrazení ručních).
+     */
+    public function missingPage(J6DraftContext $context, array $draft, array $missing, int $offset): array
     {
         $listed = array_slice($missing['rows'], $offset, self::ITEMS);
+        $after = [];
+        if (array_filter($listed, static fn (array $row): bool => $row['reasons'] !== []) !== []) {
+            $view = $this->evaluate('link', 'apply', $context, $draft, false, null, true, ['prior' => null, 'unproven' => []], false);
+            $after = ['pool' => $view['pool_view']['classes'], 'link' => $view['classes']];
+        }
         $shown = $this->savedViews($context, array_column($listed, 'saved'), true);
         $rows = array_map(static fn (array $row): array => ['record_kind' => $row['record_kind'], 'record_key' => $row['record_key'], 'reason' => $row['reason'],
             'reasons' => array_slice($row['reasons'], 0, self::REASONS), 'reason_count' => count($row['reasons']),
+            'settles' => $row['reasons'] !== [] && in_array($after[$row['record_kind']][$row['record_key']]['class'] ?? null, self::SETTLED['apply'], true),
             'saved' => $row['saved'] === null ? null : $shown[$row['saved']['id']]], $listed);
         return ['count' => $missing['count'], 'hash' => $missing['hash'], 'rows' => $rows, 'entries' => $this->entries($context->supplierId, $rows),
             'next' => $offset + self::ITEMS < $missing['count'] ? $offset + self::ITEMS : null, 'head' => $this->records->head($context->supplierId, $context->periodId)];

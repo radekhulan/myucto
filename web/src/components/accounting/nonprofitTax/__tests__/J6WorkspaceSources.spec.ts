@@ -10,9 +10,11 @@ const api = vi.hoisted(() => ({
   periodSummary: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), sourceFindings: vi.fn(), sourceFindingLines: vi.fn(), restorePreview: vi.fn(), restorePreviewPage: vi.fn(),
   preview: vi.fn(), previewPage: vi.fn(), confirm: vi.fn(), activities: vi.fn(), decisions: vi.fn(), patchDecisions: vi.fn(), sourceGroups: vi.fn(), openDraft: vi.fn(), resetDraft: vi.fn(), pinLegalProfile: vi.fn(), restore: vi.fn(), withdraw: vi.fn(), convert: vi.fn(), fundingPools: vi.fn(),
 }))
+const periodRecords = vi.hoisted(() => ({ list: vi.fn() }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
+vi.mock('@/api/nonprofitTaxPeriodRecords', () => ({ nonprofitTaxPeriodRecordsApi: periodRecords }))
 vi.mock('@/api/nonprofitTaxPeriodFunding', () => ({ nonprofitTaxPeriodFundingApi: { missing: () => Promise.resolve({ count: 0, hash: null, rows: [], entries: [], next: null, head: 0 }) } }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
 vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null, types: [], values: [] }) } }))
@@ -63,6 +65,7 @@ beforeEach(() => {
   api.decisions.mockResolvedValue({ draft: draft(), rows: [], after: null })
   api.preview.mockResolvedValue({ summary: { assessed_result_cents: 0 }, preview_token: 'f'.repeat(64), preview_hash: 'b'.repeat(64), expires_in: 900 })
   api.previewPage.mockResolvedValue({ kind: 'result', rows: [], next_page: null })
+  periodRecords.list.mockResolvedValue({ rows: [], next: null, head: 0 })
 })
 
 describe('J6 workspace source state', () => {
@@ -90,6 +93,15 @@ describe('J6 workspace source state', () => {
     panel.vm.$emit('cancelled')
     await flushPromises()
     expect(api.fundingPools).toHaveBeenCalledTimes(3)
+    // Opačný směr: změna z karty zneplatní náhled a seznam uložených nahoře.
+    const loaded = () => periodRecords.list.mock.calls.length
+    await w.get('[data-test=period-records-list-toggle]').trigger('click')
+    await flushPromises()
+    const before = loaded()
+    expect(before).toBeGreaterThan(0)
+    w.getComponent({ name: 'J6FundingPanel' }).vm.$emit('stored')
+    await flushPromises()
+    expect(loaded()).toBe(before + 1)
     w.unmount()
   })
 
@@ -1184,6 +1196,11 @@ describe('J6 workspace preview and confirmation', () => {
     await w.get('[data-test=preview-again]').trigger('click')
     await flushPromises()
     expect((w.get('[data-test=confirm-unused]').element as HTMLInputElement).checked).toBe(false)
+    // Uložený záznam zrušil někdo v panelu období: odsouhlasit starý seznam už nejde.
+    w.getComponent({ name: 'J6PeriodRecordsPanel' }).vm.$emit('cancelled')
+    await flushPromises()
+    expect(w.find('[data-test=confirm]').exists()).toBe(false)
+    expect(w.find('[data-test=preview-again]').exists()).toBe(true)
     w.unmount()
   })
 
