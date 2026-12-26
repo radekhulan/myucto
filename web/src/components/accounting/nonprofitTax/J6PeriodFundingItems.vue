@@ -37,8 +37,10 @@ onBeforeUnmount(() => {
   if (saving.value) emit('busy', false)
 })
 
-// Rozevřený krok stojí na dřívějším stavu období, zápis by server odmítl.
-watch(() => props.head, () => { step.value = null })
+watch([() => props.head, () => props.draft.id, () => props.draft.revision_no, () => props.editable], () => {
+  step.value = null
+  cancelling.value = null
+})
 
 function act(item: FundingListItem, action: FundingAction) {
   if (action === 'cancel') cancelling.value = item

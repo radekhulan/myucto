@@ -72,13 +72,15 @@ final readonly class J6PriorFundingRows
      * @param list<int> $periods
      * @return list<int>
      */
-    public function unproven(array $heads, array $periods): array
+    public function unproven(array $heads, array $periods, bool $verifyLedger): array
     {
         $memo = [];
         $out = [];
         foreach (array_unique($periods) as $period) {
             $head = $heads[$period] ?? null;
-            if ($head !== null && self::usable($head) && !$this->currency->proven($head, false, $memo)) $out[] = $period;
+            if ($head === null || !self::usable($head)) continue;
+            if ($head['storage_version'] !== 'paged_v2' || $head['graph_receipt'] === null
+                || ($verifyLedger && !$this->currency->proven($head, false, $memo))) $out[] = $period;
         }
         return $out;
     }

@@ -437,7 +437,16 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     expect(forced).toContain('Opravte účet dokladu.')
     expect(forced).toContain('PF-2')
     expect(locked).toBe('Období je uzavřené.')
-    expect(w.find('[data-testid="cost-corrections-open"]').exists()).toBe(true)
+    expect(w.get('[data-testid="cost-corrections-open"]').attributes('target')).toBe('_blank')
+  })
+
+  it('keeps the cost correction finding visible without linking to inaccessible accounting', async () => {
+    m.denied = 'accounting'
+    const w = await mountPage({ ...makeState('po'), prefinalize_check: checks([
+      { key: 'cost_corrections', severity: 'blocker', ok: false, value: { issues: ['Opravte původní náklad.'], period_id: 77 } },
+    ]) })
+    expect(w.text()).toContain('Opravte původní náklad.')
+    expect(w.find('[data-testid="cost-corrections-open"]').exists()).toBe(false)
   })
 
   it('records a loss from the years before MyÚčto in the loss register', async () => {

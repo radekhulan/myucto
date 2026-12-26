@@ -191,7 +191,7 @@ final class J6PeriodRecordAction
     private static function body(Request $request, array $allowed, array $required): array
     {
         $body = $request->getParsedBody();
-        if (!is_array($body) || array_diff(array_keys($body), $allowed) !== [] || array_diff($required, array_keys($body)) !== []) {
+        if (!is_array($body) || array_diff(array_keys($body), $allowed) !== [] || array_any($required, static fn (string $field): bool => !isset($body[$field]))) {
             throw new \InvalidArgumentException('Request fields are invalid.');
         }
         return $body;

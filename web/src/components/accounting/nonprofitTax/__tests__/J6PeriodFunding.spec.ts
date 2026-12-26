@@ -320,6 +320,20 @@ describe('funding panel and the list of the period', () => {
     expect(w.find(at('period-funding-step')).exists()).toBe(false)
   })
 
+  it('drops the old plan when the draft revision changes without changing the saved period', async () => {
+    funding.missing.mockResolvedValue(missing([unused()]))
+    funding.plan.mockResolvedValue(step({ counts: { write: 1 }, changes: 1 }))
+    const w = list()
+    await flushPromises()
+    await w.get(at('period-funding-apply')).trigger('click')
+    await flushPromises()
+    expect(w.find(at('period-funding-run')).exists()).toBe(true)
+    await w.setProps({ draft: { ...draft, revision_no: 5 } })
+    await flushPromises()
+    expect(w.find(at('period-funding-step')).exists()).toBe(false)
+    expect(w.find(at('period-funding-apply')).exists()).toBe(true)
+  })
+
   it('closes an open step of the list when the period changes', async () => {
     funding.missing.mockResolvedValue(missing([unused()]))
     const w = list()

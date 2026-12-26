@@ -1400,8 +1400,8 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   </ul>
                 </li>
               </ul>
-              <div class="mt-1">
-                <RouterLink :to="{ name: 'accounting-nonprofit-tax', params: { id: String(c.value?.period_id) } }" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="cost-corrections-open">
+              <div v-if="auth.canRead('accounting') && c.value?.period_id" class="mt-1">
+                <RouterLink :to="{ name: 'accounting-nonprofit-tax', params: { id: String(c.value.period_id) } }" :target="nonprofitLinkTarget" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="cost-corrections-open">
                   <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
                   {{ t('taxReturn.check_cost_corrections_open') }}
                 </RouterLink>

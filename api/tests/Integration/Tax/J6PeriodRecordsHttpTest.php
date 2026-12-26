@@ -1101,6 +1101,16 @@ final class J6PeriodRecordsHttpTest extends TestCase
             $this->codes($this->http('POST', $path, ['revision' => $draft['revision_no'], 'after' => 0, 'expected_head' => $head])));
     }
 
+    public function testNullRevisionCannotBypassTheDraftCheck(): void
+    {
+        $draft = $this->alenaDraft([$this->line('602', '100.00') => $this->business()]);
+        $path = $this->path($draft) . '/period-records/save';
+        $plan = $this->plan('save', $draft);
+        self::assertSame(400, $this->http('POST', $path, ['revision' => null, 'expected_head' => $plan['head'], 'check' => $plan['check']])[0]);
+        self::assertSame(400, $this->http('POST', $path . '-plan', ['revision' => null])[0]);
+        self::assertSame($plan['head'], $this->head());
+    }
+
     public function testInvalidInputIsRejectedBeforeTheDatabase(): void
     {
         $draft = $this->alenaDraft([$this->line('602', '100.00') => $this->business()]);

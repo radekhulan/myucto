@@ -203,6 +203,26 @@ final class J6PeriodFundingHttpTest extends TestCase
         self::assertSame(0, $this->preview($other)['missing_funding']['count']);
     }
 
+    public function testSavingAChangedPoolAloneDoesNotRevalidateItsOldLink(): void
+    {
+        $this->saveAll($this->example());
+        $this->amount($this->refund, '30000.00');
+        $this->actor = $this->borek;
+        $other = $this->decisionsOnly($this->open());
+        $other = $this->patch($other, 'decisions', [['source_id' => 'line:' . $this->refund, 'payload' => $this->grantPayload()]]);
+        $this->walk('save', $other, replace: true);
+        $other['revision_no'] = $this->funding('pool', 'apply', $other)['revision'];
+        $other = $this->take($other, $this->record('pool', 'revenue|line:' . $this->grant));
+        self::assertSame(['overwrite' => 1, 'same' => 1], $this->sorted($this->funding('pool', 'save', $other, true)['counts']));
+        self::assertSame(['confirm' => 1], $this->funding('link', 'apply', $other)['counts']);
+        self::assertSame([], $this->contents($other)['links']);
+        self::assertSame(['supports_changed'], $this->changes($other, 'link'));
+        $other = $this->take($other, $this->record('link'));
+        self::assertSame([['link', 'support']], $this->reasons($this->preview($other)));
+        self::assertSame(['overwrite' => 1], $this->funding('link', 'save', $other, true)['counts']);
+        self::assertSame(0, $this->preview($other)['missing_funding']['count']);
+    }
+
     /** Přijde o člena: fond i vazba k potvrzení, převzetí funguje, ale výpočet zaniklý řádek nepustí. */
     public function testTakenRecordWithAVanishedMemberDoesNotCalculate(): void
     {
@@ -762,6 +782,9 @@ final class J6PeriodFundingHttpTest extends TestCase
             ->execute([$this->supplier, $year, NonprofitTaxRules::VERSION, str_repeat('a', 64), str_repeat('b', 64), $this->alena]);
         $plan = $this->http('POST', $this->path($draft) . '/period-funding/pool/save-plan', ['revision' => $draft['revision_no']]);
         self::assertSame([200, ['refused' => 1], 'prior_unproven'], [$plan[0], $plan[1]['counts'] ?? $plan[1], $plan[1]['items'][0]['reasons'][0]['reason'] ?? null]);
+        [$status, $missing] = $this->http('GET', $this->path($draft) . '/period-funding/missing');
+        self::assertSame(200, $status, json_encode($missing));
+        self::assertSame(2, $missing['count']);
     }
 
     /** Token z náhledu, který dřívější rok neověřoval, zápis s tímto rokem nepustí. */
@@ -805,6 +828,17 @@ final class J6PeriodFundingHttpTest extends TestCase
         $other = $this->patch($other, 'funding-pools/expense/' . rawurlencode($anchor) . '/members', [$anchor, 'line:' . $this->credit]);
         $refused = $one('save', $other, 'expense|' . $anchor);
         self::assertSame([['conflict' => 1], [$key]], [$refused['counts'], $refused['items'][0]['conflicts']]);
+    }
+
+    public function testNullRevisionCannotBypassTheDraftCheck(): void
+    {
+        $draft = $this->example();
+        $this->walk('save', $draft);
+        $path = $this->path($draft) . '/period-funding/pool/save';
+        $plan = $this->http('POST', $path . '-plan', ['revision' => $draft['revision_no']])[1];
+        self::assertSame(400, $this->http('POST', $path, ['revision' => null, 'expected_head' => $plan['head'], 'check' => $plan['check']])[0]);
+        self::assertSame(400, $this->http('POST', $path . '-plan', ['revision' => null])[0]);
+        self::assertSame($plan['head'], $this->head());
     }
 
     public function testFundingRoutesRequireSessionCloseRightAndValidBody(): void

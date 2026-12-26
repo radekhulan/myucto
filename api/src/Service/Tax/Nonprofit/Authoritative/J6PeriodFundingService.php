@@ -142,6 +142,9 @@ final readonly class J6PeriodFundingService
         }
         array_push($changes, ...array_map(static fn (array $reason): array => $reason + ['saved_cents' => null, 'current_cents' => null], $isLink
             ? array_map(static fn (string $pool): array => ['pool' => $pool, 'reason' => 'pool_cancelled'], array_map('strval', array_keys($pools, null, true))) : self::changedDrawdowns($record, $supports)));
+        if ($isLink && $changes === [] && !hash_equals($record['fact_hash'], self::linkSupportHash(array_column($record['row']['supports'], 'support'), $record['row']['pools'], $pools))) {
+            $changes[] = ['reason' => 'supports_changed', 'saved_cents' => null, 'current_cents' => null];
+        }
         $page = array_slice($changes, $offset, self::ITEMS);
         $conflicts = $this->takeConflicts($context, $record);
         $this->queries->assertCurrent($context);
@@ -403,16 +406,26 @@ final readonly class J6PeriodFundingService
         foreach ($pools + $savedPools as $id => $_) {
             $settled[$id] = in_array($classes[$id]['class'] ?? null, $assumed ? [...self::SETTLED[$mode], ...($mode === 'save' && $replace ? self::OVERWRITTEN : [])] : ($mode === 'save' ? ['same'] : ['same', 'link']), true);
         }
-        return $base + ['kind' => 'link', 'pool_view' => $view] + $this->evaluateLinks($mode, $links, $savedLinks, $pools, $settled, $releases, $supports, $replace, $key);
+        return $base + ['kind' => 'link', 'pool_view' => $view] + $this->evaluateLinks($mode, $links, $savedLinks, $mode === 'save' ? $mine : $theirs, $settled, $releases, $supports, $replace, $key);
+    }
+
+    private static function linkSupportHash(array $lines, array $poolKeys, array $pools): string
+    {
+        foreach ($poolKeys as $pool) {
+            $lines[] = ['pool', $pool, $pools[$pool]['fact_hash'] ?? null];
+        }
+        return J6FundingPeriodPlan::supportHash($lines);
     }
 
     /** Vazby stojí na zdroji, nákladu, čerpáních modulu fondů na týž náklad (mění uznatelnou část) a na fondech obou konců. */
     private function evaluateLinks(string $mode, array $links, array $saved, array $pools, array $settled, array $releases, array $supports, bool $replace, ?string $key): array
     {
         $holders = [];
-        foreach ($pools as $id => $pool) foreach ($pool['members'] as $member) $holders[strstr((string) $id, '|', true) . '|' . $member][] = (string) $id;
+        if ($mode === 'save') {
+            foreach ($pools as $id => $pool) foreach ($pool['members'] as $member) $holders[strstr((string) $id, '|', true) . '|' . $member][] = (string) $id;
+        }
         $mine = $theirs = $notes = $lists = [];
-        $support = static function (string $id, array $poolKeys) use ($releases, $supports): array {
+        $support = static function (string $id, array $poolKeys) use ($releases, $supports, $pools): array {
             [$source, $cost] = explode('|', $id);
             $list = $reasons = [];
             foreach (array_unique([$source, $cost, ...($releases[$cost] ?? [])]) as $line) {
@@ -420,8 +433,7 @@ final readonly class J6PeriodFundingService
                 if ($item['support'] === null) $reasons[] = ['source_id' => $line, 'reason' => $item['reason']];
                 else $list[] = $item['support'];
             }
-            foreach ($poolKeys as $pool) $list[] = ['pool', $pool];
-            return [$reasons === [] ? J6FundingPeriodPlan::supportHash($list) : null, $reasons];
+            return [$reasons === [] ? self::linkSupportHash($list, $poolKeys, $pools) : null, $reasons];
         };
         foreach ($links as $id => $link) {
             $mine[$id] = ['record_hash' => $link['record_hash'], 'origin' => $link['origin']];
@@ -496,7 +508,7 @@ final readonly class J6PeriodFundingService
         $years = array_values(array_unique(array_values($earlier)));
         // Token jiného druhu nebo jiného obsahu konceptu nemusel ověřit všechny roky, na kterých zápis stojí.
         if (($checked['prior'] ?? null) !== null && array_diff($years, $checked['years'] ?? []) !== []) throw self::expired();
-        $unproven = $checked !== null ? $checked['unproven'] : $this->prior->unproven($heads, array_values($earlier));
+        $unproven = ($checked['prior'] ?? null) !== null ? $checked['unproven'] : $this->prior->unproven($heads, $years, verifyLedger: $checked === null);
         // Neplatný rok se už nečte: starší formát posouzení by místo důvodu u fondu skončil chybou celého náhledu.
         $rows = $this->prior->rows($heads, array_filter($earlier, static fn (int $period): bool => !in_array($period, $unproven, true)));
         foreach ($earlier as $id => $period) {
