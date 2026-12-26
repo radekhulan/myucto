@@ -320,6 +320,19 @@ describe('funding panel and the list of the period', () => {
     expect(w.find(at('period-funding-step')).exists()).toBe(false)
   })
 
+  it('closes an open step of the list when the period changes', async () => {
+    funding.missing.mockResolvedValue(missing([unused()]))
+    const w = list()
+    await flushPromises()
+    await w.get(at('period-funding-apply')).trigger('click')
+    await flushPromises()
+    expect(w.find(at('period-funding-step')).exists()).toBe(true)
+    funding.missing.mockResolvedValue({ ...missing([unused()]), head: 10 })
+    await w.setProps({ reloadToken: 1 })
+    await flushPromises()
+    expect(w.find(at('period-funding-step')).exists()).toBe(false)
+  })
+
   it('says to use the decisions first when a record only waits for them', async () => {
     funding.missing.mockResolvedValue(missing([unused({ settles: true, reasons: [{ source_id: 'line:7', reason: 'undecided' }], reason_count: 1 }),
       unused({ reason: 'support', reasons: [{ pool: POOL, reason: 'pool_missing' }], reason_count: 1 })]))

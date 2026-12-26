@@ -48882,6 +48882,10 @@
           "kept": "Saved record cancelled, manual stays: {count}",
           "same": "No change: {count}"
         },
+        "single": {
+          "confirm": "The record cannot be used on its own, see the reason below. If the draft only lacks saved decisions or a pool, apply the saved records to the whole draft, otherwise take it over to edit.",
+          "conflict": "The record cannot be used on its own, another pool holds one of the lines. If that pool also has a newer saved version, apply the saved records to the whole draft, otherwise remove the line from it first."
+        },
         "one": {
           "write": "Will be added to the draft as a whole.",
           "update": "Will be replaced with the newer saved version.",
@@ -48890,7 +48894,7 @@
           "removed": "Cancelled for the period, will be removed from the draft.",
           "confirm_removed": "What the record is based on has changed, so it will be removed from the draft. If it still applies, take it over to edit and save it again.",
           "conflict_removed": "Another pool now holds one of the lines, the older version will be removed.",
-          "confirm": "The record cannot be used on its own, see the reason below. If the draft only lacks saved decisions or a pool, apply the saved records to the whole draft, otherwise take it over to edit.",
+          "confirm": "What the record is based on has changed. It cannot be used as is, take it over to edit.",
           "conflict": "Will not be used, another pool holds one of the lines. Remove it from that pool first.",
           "cancelled": "Cancelled for the period and will not be added to the draft.",
           "resave": "The content is the same, but what it is based on has changed. Save it for the period again.",

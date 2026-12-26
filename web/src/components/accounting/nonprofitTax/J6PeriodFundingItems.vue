@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, useTemplateRef } from 'vue'
+import { nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { J6Draft, J6DraftEnvelope } from '@/api/nonprofitTaxJ6Types'
 import type { PeriodFundingEntries, PeriodFundingKind, PeriodFundingReason } from '@/api/nonprofitTaxPeriodFunding'
@@ -36,6 +36,9 @@ onBeforeUnmount(() => {
   gone = true
   if (saving.value) emit('busy', false)
 })
+
+// Rozevřený krok stojí na dřívějším stavu období, zápis by server odmítl.
+watch(() => props.head, () => { step.value = null })
 
 function act(item: FundingListItem, action: FundingAction) {
   if (action === 'cancel') cancelling.value = item

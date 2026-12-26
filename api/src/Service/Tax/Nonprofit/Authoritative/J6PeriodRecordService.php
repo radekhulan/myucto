@@ -541,9 +541,11 @@ final readonly class J6PeriodRecordService
                 hash_equals($theirs['record_hash'], $mine['record_hash']) => 'not_applied',
                 default => 'differs',
             }];
-            if ($row !== null) $present[] = $id;
+            if ($row !== null) $present[self::line($id)] = $id;
         }
         if (!$assumed) return $out;
+        // V pořadí podkladů: dávka pak čte jen své sousední části, ne skoro všechny.
+        $present = array_values(array_intersect_key(array_replace($rows, $present), $present));
         foreach (array_chunk($present, NonprofitTaxPeriodRecordRepository::MAX_BATCH) as $batch) {
             $step = $this->step($mode, $context, $draft, $chunks, ['group' => null, 'source_ids' => $batch], null, $replace, $replace, $lock);
             foreach ($step['links'] as $id => $_) $out[$id] = ['support' => [(string) $id, $saved[$id]['record_hash'], (string) $saved[$id]['fact_hash']], 'reason' => null, 'record' => $saved[$id]['id']];

@@ -189,6 +189,7 @@ final class J6PeriodFundingHttpTest extends TestCase
         [$status, $plan] = $this->http('POST', $this->path($other) . '/period-funding/take-plan', ['revision' => $other['revision_no'], 'record_id' => $pool['id']]);
         self::assertSame(200, $status, json_encode($plan));
         self::assertSame([['source_id' => 'line:' . $this->refund, 'reason' => 'changed', 'saved_cents' => -2000000, 'current_cents' => -4500000]], $plan['changes']);
+        self::assertSame(['changed'], $this->changes($other, 'link'), 'Změněný člen fondu zastavil i vazbu, výpis ho proto uvede.');
         $other = $this->take($other, $pool);
         $other = $this->take($other, $this->record('link'));
         self::assertSame([[null], [null]], [array_values(array_filter($this->originsOf($other, 'pools'), 'is_null')), array_values($this->originsOf($other, 'links'))]);

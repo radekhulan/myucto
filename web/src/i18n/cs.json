@@ -51756,6 +51756,10 @@
           "kept": "Uložené někdo zrušil, ruční zůstává: {count}",
           "same": "Beze změny: {count}"
         },
+        "single": {
+          "confirm": "Samotný záznam použít nejde, důvod je níže. Chybí-li konceptu jen uložená rozhodnutí nebo fond, použijte uložená s celým konceptem, jinak ho převezměte k úpravě.",
+          "conflict": "Samotný záznam se použít nedá, některý řádek drží jiný fond. Má-li i ten novější uloženou verzi, použijte uložená s celým konceptem, jinak z něj řádek nejdřív odeberte."
+        },
         "one": {
           "write": "Doplní se do konceptu celý.",
           "update": "Nahradí se novější uloženou verzí.",
@@ -51764,7 +51768,7 @@
           "removed": "U období byl zrušen, z konceptu se odebere.",
           "confirm_removed": "Změnilo se to, na čem záznam stojí, proto se z konceptu odebere. Pokud platí dál, převezměte ho k úpravě a uložte znovu.",
           "conflict_removed": "Některý řádek teď drží jiný fond, starší převzatá verze se odebere.",
-          "confirm": "Samotný záznam použít nejde, důvod je níže. Chybí-li konceptu jen uložená rozhodnutí nebo fond, použijte uložená s celým konceptem, jinak ho převezměte k úpravě.",
+          "confirm": "Změnilo se to, na čem záznam stojí. Použít sám nejde, převezměte ho k úpravě.",
           "conflict": "Nepoužije se, některý řádek drží jiný fond. Nejdřív ho z něj odeberte.",
           "cancelled": "U období byl zrušen a do konceptu se nedoplní.",
           "resave": "Obsah je shodný, ale změnilo se to, na čem stojí. Uložte ho k období znovu.",

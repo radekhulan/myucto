@@ -115,7 +115,9 @@ final readonly class J6PeriodFundingService
         $key = $record['record_key'];
         $isLink = $record['record_kind'] === 'link';
         $releases = $isLink ? $this->releases($context, $draft, [explode('|', $key)[1]]) : [];
-        $was = array_column($record['row']['supports'], null, 'source_id');
+        $pools = $isLink ? $this->linkPools($context, $record) : [];
+        // U vazby i členové fondů, na kterých stojí: jejich změna ji zastaví také.
+        $was = array_column(array_merge($record['row']['supports'], ...array_map(static fn (array $pool): array => $pool['row']['supports'], array_values(array_filter($pools)))), null, 'source_id');
         $ids = array_map('strval', array_keys($was));
         foreach ($releases as $lines) array_push($ids, ...$lines);
         $ids = array_values(array_unique($ids));
@@ -139,7 +141,7 @@ final readonly class J6PeriodFundingService
             if ($state !== null) $changes[] = ['source_id' => $id, 'reason' => $state, 'saved_cents' => $before['amount_cents'] ?? null, 'current_cents' => $now['amount_cents'] ?? null];
         }
         array_push($changes, ...array_map(static fn (array $reason): array => $reason + ['saved_cents' => null, 'current_cents' => null], $isLink
-            ? $this->cancelledPools($context, $record) : self::changedDrawdowns($record, $supports)));
+            ? array_map(static fn (string $pool): array => ['pool' => $pool, 'reason' => 'pool_cancelled'], array_map('strval', array_keys($pools, null, true))) : self::changedDrawdowns($record, $supports)));
         $page = array_slice($changes, $offset, self::ITEMS);
         $conflicts = $this->takeConflicts($context, $record);
         $this->queries->assertCurrent($context);
@@ -148,13 +150,14 @@ final readonly class J6PeriodFundingService
             + ($isLink ? ['cost' => ['saved' => array_intersect_key($record['row'], ['deductible_cents' => 1, 'released_cents' => 1]), 'current' => self::costOf($key, $releases, $found)]] : []);
     }
 
-    /** Fondy, na kterých uložená vazba stojí a které u období už nikdo nemá uložené. @return list<array{pool:string, reason:string}> */
-    private function cancelledPools(J6DraftContext $context, array $record): array
+    /** Uložené fondy, na kterých vazba stojí; null = u období ho někdo zrušil. @return array<string,?array<string,mixed>> */
+    private function linkPools(J6DraftContext $context, array $record): array
     {
-        $pools = $record['row']['pools'];
-        $saved = $pools === [] ? [] : $this->records->latest($context->supplierId, $context->periodId, $record['posture_key'], 'pool', $pools);
-        return array_map(static fn (string $pool): array => ['pool' => $pool, 'reason' => 'pool_cancelled'],
-            array_values(array_filter($pools, static fn (string $pool): bool => ($saved[$pool]['state'] ?? null) !== 'active')));
+        $keys = $record['row']['pools'];
+        $saved = $keys === [] ? [] : $this->records->latest($context->supplierId, $context->periodId, $record['posture_key'], 'pool', $keys);
+        $out = [];
+        foreach ($keys as $key) $out[$key] = ($saved[$key]['state'] ?? null) === 'active' ? $saved[$key] : null;
+        return $out;
     }
 
     /** Dřívější čerpání zdroje pod doloženou úpravou: opory členů jako při uložení, čerpání dnešní. @return list<array{reason:string}> */

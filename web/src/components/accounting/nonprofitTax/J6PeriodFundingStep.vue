@@ -37,6 +37,8 @@ const root = useTemplateRef<HTMLElement>('root')
 let gone = false
 
 const item = computed(() => plan.value?.items.find(row => row.record_key === props.recordKey) ?? null)
+/** Třídy, u kterých samotný záznam radí jinak než náhled celého konceptu. */
+const SINGLE = ['apply:confirm', 'apply:conflict']
 const name = computed(() => item.value?.class ?? Object.keys(plan.value?.counts ?? {})[0] ?? '')
 const entries = computed(() => plan.value?.entries ?? taking.value?.entries)
 const runnable = computed(() => props.mode === 'take' ? !!taking.value && !taking.value.conflicts.length : (plan.value?.changes ?? 0) > 0)
@@ -117,7 +119,7 @@ async function run() {
 
     <p v-if="idle" role="alert" data-test="period-funding-step-idle" class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.funding.unchanged') }}</p>
     <template v-if="plan">
-      <p v-if="name" data-test="period-funding-step-class">{{ t(`nonprofitTaxPeriodRecords.funding.${props.mode}.one.${name}`) }}</p>
+      <p v-if="name" data-test="period-funding-step-class">{{ t(`nonprofitTaxPeriodRecords.funding.${props.mode}.${SINGLE.includes(props.mode + ':' + name) ? 'single' : 'one'}.${name}`) }}</p>
       <p v-if="item?.error" class="text-warning-700">{{ item.error.message }}</p>
       <ul v-if="item?.reasons.length" class="list-disc space-y-0.5 pl-4 text-xs">
         <li v-for="(reason, index) in item.reasons" :key="index">{{ fundingReasonText(t, reason, entries) }}</li>
