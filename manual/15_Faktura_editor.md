@@ -1245,7 +1245,8 @@ Se zapnutou volbou:
 - Nulová faktura bez základu a daně nemá v podvojném účetnictví co zaúčtovat, proto se nehlásí
   mezi doklady k zaúčtování. Když na nulu opravíte už zaúčtovanou fakturu, její zápis se stornuje.
 
-Pravidelná fakturace a převod nabídky na fakturu nulový doklad nevytvoří ani se zapnutou volbou.
+Volba platí i pro fakturu z nabídky a z prodejní objednávky, kterou odečet srazil na nulu.
+Pravidelná fakturace nulový doklad nevytvoří ani se zapnutou volbou.
 
 > [!WARNING]
 > Zboží nebo služba zdarma může podléhat DPH, i když zákazník nic neplatí (například obchodní

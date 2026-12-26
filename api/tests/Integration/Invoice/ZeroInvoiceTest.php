@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Invoice;
 
+use MyInvoice\Action\Invoice\CancelInvoiceAction;
 use MyInvoice\Action\Invoice\CreateInvoiceAction;
 use MyInvoice\Action\Invoice\IssueInvoiceAction;
 use MyInvoice\Action\Invoice\MarkPaidAction;
@@ -23,6 +24,9 @@ use MyInvoice\Service\Export\IsdocExporter;
 use MyInvoice\Service\Invoice\AutoIssueAndSendService;
 use MyInvoice\Service\Mail\InvoiceEmailVarsBuilder;
 use MyInvoice\Service\Pdf\InvoicePdfRenderer;
+use MyInvoice\Service\Stock\SalesOrderException;
+use MyInvoice\Service\Stock\SalesOrderInvoiceService;
+use MyInvoice\Service\Stock\SalesOrderService;
 use MyInvoice\Tests\Integration\Stock\StockTestCase;
 use PHPUnit\Framework\Attributes\Group;
 use Slim\Psr7\Factory\ServerRequestFactory;
@@ -42,6 +46,7 @@ final class ZeroInvoiceTest extends StockTestCase
     {
         foreach ($this->supplierIds as $sid) {
             $this->db->pdo()->prepare('DELETE FROM invoice_counters WHERE supplier_id = ?')->execute([$sid]);
+            $this->db->pdo()->prepare('DELETE FROM sales_orders WHERE supplier_id = ?')->execute([$sid]);
         }
         parent::tearDown();
     }
@@ -114,6 +119,44 @@ final class ZeroInvoiceTest extends StockTestCase
         self::assertSame(200, $res['status'], json_encode($res['body'], JSON_UNESCAPED_UNICODE));
         self::assertSame(8000, $this->level($sid, $whId, $itemId)['qtyT']);
         self::assertSame('paid', $this->row($id)['status']);
+    }
+
+    public function testCancelledZeroInvoiceReturnsGoodsToStock(): void
+    {
+        $sid = $this->createSupplier();
+        $this->allowZero($sid);
+        $whId = $this->warehouse($sid);
+        $itemId = $this->item($sid, 'ZERO-CANCEL');
+        $this->receiveStock($sid, $whId, $itemId, '10.000', 100.0);
+        $id = (int) $this->create($sid, [0], [], ['stock_item_id' => $itemId, 'warehouse_id' => $whId])['body']['id'];
+        self::assertSame(200, $this->call(IssueInvoiceAction::class, $sid, $id)['status']);
+        self::assertSame(9000, $this->level($sid, $whId, $itemId)['qtyT']);
+
+        $res = $this->call(CancelInvoiceAction::class, $sid, $id, ['mode' => 'internal', 'reason' => 'Omyl']);
+
+        self::assertSame(200, $res['status'], json_encode($res['body'], JSON_UNESCAPED_UNICODE));
+        self::assertSame('cancelled', $this->row($id)['status']);
+        self::assertSame(10000, $this->level($sid, $whId, $itemId)['qtyT']);
+    }
+
+    /** Objednávka srazená odečtem na nulu smí vzniknout jen tam, kde půjde vystavit i její faktura. */
+    public function testSalesOrderReducedToZeroCanBeInvoiced(): void
+    {
+        $sid = $this->createSupplier(stockEnabled: false);
+        $this->assertOrderRejected($sid, -12000);
+
+        $this->allowZero($sid);
+        $this->assertOrderRejected($sid, -15000);
+        $orders = $this->container->get(SalesOrderService::class);
+        $orderId = (int) $orders->create($sid, $this->order($sid, -12000), $this->userId)['id'];
+        $orders->confirm($sid, $orderId, 'zero-confirm-' . $orderId . '-0123456789');
+        $draft = $this->container->get(SalesOrderInvoiceService::class)
+            ->createDraft($sid, $orderId, $this->userId, 'zero-invoice-' . $orderId . '-0123456789');
+
+        $res = $this->call(IssueInvoiceAction::class, $sid, (int) $draft['id']);
+
+        self::assertSame(200, $res['status'], json_encode($res['body'], JSON_UNESCAPED_UNICODE));
+        self::assertSame('paid', $this->row((int) $draft['id'])['status']);
     }
 
     public function testCorrectionOfIssuedInvoiceKeepsPaidStateHonest(): void
@@ -310,6 +353,28 @@ final class ZeroInvoiceTest extends StockTestCase
     private function allowZero(int $supplierId, bool $on = true): void
     {
         $this->db->pdo()->prepare('UPDATE supplier SET allow_zero_invoices = ? WHERE id = ?')->execute([(int) $on, $supplierId]);
+    }
+
+    /** @return array<string,mixed> */
+    private function order(int $supplierId, int $deduction): array
+    {
+        return [
+            'client_id' => $this->client($supplierId),
+            'currency_id' => $this->currencyIdFor($supplierId),
+            'lines' => array_map(fn (int $price): array => [
+                'description' => 'Řádek', 'quantity' => '1', 'unit_price' => (string) $price, 'vat_rate_id' => $this->vatRateId,
+            ], [12000, $deduction]),
+        ];
+    }
+
+    private function assertOrderRejected(int $supplierId, int $deduction): void
+    {
+        try {
+            $this->container->get(SalesOrderService::class)->create($supplierId, $this->order($supplierId, $deduction), $this->userId);
+            self::fail('Objednávka neměla projít.');
+        } catch (SalesOrderException $e) {
+            self::assertSame('total_not_positive', $e->errorCode);
+        }
     }
 
     private function doubleEntrySupplier(): int

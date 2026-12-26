@@ -222,6 +222,23 @@ final class QuoteInvoiceServiceTest extends StockTestCase
         self::assertSame(2.0, $conversion->summary($supplierId, $quote['id'], $quote)['quantities'][self::GOODS]['billed_quantity']);
     }
 
+    /** Nabídka na věc zdarma dá nulovou fakturu, tu smí mít jen firma s volbou supplier.allow_zero_invoices. */
+    public function testFreeItemsConvertOnlyWithZeroInvoiceOption(): void
+    {
+        [$supplierId, $quote] = $this->offer(stockEnabled: false);
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE sales_quote_versions SET data_json = JSON_SET(data_json, '$.sections[0].items[0].discount_percent', 100) WHERE quote_id = ?")
+            ->execute([$quote['id']]);
+        $conversion = $this->container->get(QuoteInvoiceService::class);
+        $request = ['type' => 'invoice', 'idempotency_key' => 'free-one', 'items' => [['id' => self::GOODS, 'quantity' => 1]]];
+        $this->assertConversionRejected($conversion, $supplierId, $quote, 'invalid_invoice_draft', $request);
+
+        $pdo->prepare('UPDATE supplier SET allow_zero_invoices = 1 WHERE id = ?')->execute([$supplierId]);
+        $invoiceId = $conversion->convert($supplierId, $this->userId, $quote['id'], $request);
+
+        self::assertSame(0.0, (float) $this->container->get(InvoiceRepository::class)->find($invoiceId)['amount_to_pay']);
+    }
+
     private function offer(bool $stockEnabled = true): array
     {
         $supplierId = $this->createSupplier(stockEnabled: $stockEnabled);
