@@ -54,15 +54,17 @@ describe('J6PeriodRecordsPanel', () => {
       item(1, { differences: [{ field: 'evidence', draft: 'Faktura 2', saved: 'Faktura 1' }, { field: 'cohort', draft: 'member' }] }),
       item(2, { differences: [], row_changed: true }),
       item(3, { saved: { ...saved, state: 'cancelled' }, differences: [{ field: 'evidence', draft: 'Faktura 2', saved: 'Faktura 1' }] }),
+      item(4, { saved: { ...saved, state: 'cancelled' }, differences: [] }),
     ], activities: [{ activity_kind_id: '5', class: name, saved, differences: [{ field: 'cohorts.member', saved: 'Ceník' }] }] }))
     const wrapper = panel()
     await wrapper.find(at('period-records-' + mode)).trigger('click')
     await flushPromises()
     const rows = wrapper.findAll(at('period-records-item'))
-    expect(rows.map(one => one.find(at('period-record-entry')).text())).toEqual(['T-1 · Syntetická operace', 'T-2 · Syntetická operace', 'T-3 · Syntetická operace'])
+    expect(rows.map(one => one.find(at('period-record-entry')).text())).toEqual(['T-1 · Syntetická operace', 'T-2 · Syntetická operace', 'T-3 · Syntetická operace', 'T-4 · Syntetická operace'])
     expect(rows[0]!.findAll(at('period-records-differences') + ' li').map(one => one.text())).toEqual(['Důkaz: v konceptu „Faktura 2“, uloženo „Faktura 1“', 'Skupina činnosti: v konceptu „member“, uloženo neuvedeno'])
     expect([rows[1]!.find(at('period-records-no-differences')).exists(), rows[1]!.find(at('period-records-saved-for')).exists()]).toEqual([true, true])
     expect(rows[2]!.find(at('period-records-differences')).text()).toBe('Důkaz: v konceptu „Faktura 2“, ve zrušené verzi „Faktura 1“')
+    expect(rows[3]!.find(at('period-records-no-differences')).text()).toBe('Obsah je stejný jako ve zrušené verzi.')
     expect(wrapper.find(at('period-records-activity')).text()).toContain('Skupina činnosti member: v konceptu neuvedeno, uloženo „Ceník“')
   })
 
@@ -70,9 +72,15 @@ describe('J6PeriodRecordsPanel', () => {
     const t = i18n.global.t as never
     const te = ((key: string) => i18n.global.te(key, 'cs')) as (key: string) => boolean
     const prefix = 'Stejný začátek. '.repeat(20)
-    const [draftText, savedText] = differingExcerpts(prefix + 'A' + 'x'.repeat(300), prefix + 'B' + 'x'.repeat(300))
+    const { texts: [draftText, savedText], more } = differingExcerpts(prefix + 'A' + 'x'.repeat(300), prefix + 'B' + 'x'.repeat(300))
     expect([draftText.includes('A'), savedText.includes('B'), draftText.length <= 162, draftText.startsWith('…'), draftText.endsWith('…')]).toEqual([true, true, true, true, true])
-    expect(differingExcerpts(prefix, prefix + 'navíc')[1]).toContain('navíc')
+    expect(more).toBe(false)
+    expect(differingExcerpts(prefix, prefix + 'navíc')).toMatchObject({ texts: [expect.anything(), expect.stringContaining('navíc')], more: false })
+    // Druhý rozdíl za zobrazenou částí se přizná; posun textu vložením slova rozdílem není.
+    expect([differingExcerpts('A' + prefix + 'A', 'B' + prefix + 'B').more, differingExcerpts(prefix, 'navíc ' + prefix).more]).toEqual([true, false])
+    const [line] = differenceTexts(t, te, 'cs', [{ field: 'facts.receipt.line_id', draft: 12, saved: 13, draft_entry: { document_no: 'T-1', description: 'Dar' }, saved_entry: null }])
+    expect(line).toMatchObject({ draft: '„Řádek deníku 12 · T-1 · Dar“', saved: '„Řádek deníku 13“' })
+    expect(differenceTexts(t, te, 'cs', [{ field: 'facts', draft: [] }])[0]).toEqual({ field: 'Rozhodné skutečnosti', draft: 'prázdné', saved: 'neuvedeno', more: false })
     const pairs = [[0, '0'], [true, 'Ano'], ['', undefined], ['', ' '], [100, 200], ['business', 'cost'], [[], undefined], [prefix + 'A', prefix + 'B']]
     for (const field of ['title', 'evidence', 'deductible_cents', 'final_regime', 'final_method', 'cohorts.member', 'facts.claim_exemption', 'facts.receipt.line_id', 'facts.receipt.regime', 'facts.income_treatment']) {
       for (const [draftValue, savedValue] of pairs) {

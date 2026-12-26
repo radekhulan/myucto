@@ -13,8 +13,8 @@ export interface PeriodRecordRow {
 }
 /** Doklad a popis zápisu podle dnešního deníku; null = řádek v deníku už není. */
 export interface PeriodRecordEntry { document_no: string | null; description: string | null }
-/** Pole, ve kterém se obsah konceptu liší od uloženého; chybějící strana = pole v záznamu není. */
-export interface PeriodRecordDifference { field: string; draft?: unknown; saved?: unknown }
+/** Pole, ve kterém se obsah konceptu liší od uloženého; chybějící strana = pole v záznamu není. `*_entry` = doklad odkazovaného řádku přijetí. */
+export interface PeriodRecordDifference { field: string; draft?: unknown; saved?: unknown; draft_entry?: PeriodRecordEntry | null; saved_entry?: PeriodRecordEntry | null }
 interface PeriodRecordBase {
   id: number; record_key: string; version_no: number; state: 'active' | 'cancelled'
   note: string | null; author: string | null; created_at: string; posture_key: string
@@ -36,7 +36,7 @@ export interface PeriodRecordItem {
   differences?: PeriodRecordDifference[]
   /** Odmítnuté rozhodnutí, které je u období uložené ve stejné podobě. */
   same?: boolean
-  /** Zrušené rozhodnutí, uložené vedle ručního nebo přepisované vzniklo pro jiný stav řádku, než je dnes. */
+  /** Uložené nebo zrušené rozhodnutí vzniklo pro jiný stav řádku, než je dnes. */
   row_changed?: boolean
   /** Uložené nejde použít a pravidly neprojde ani ponechané ruční rozhodnutí. */
   own_refused?: boolean

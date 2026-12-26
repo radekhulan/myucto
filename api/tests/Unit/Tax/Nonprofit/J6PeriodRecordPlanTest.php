@@ -74,7 +74,7 @@ final class J6PeriodRecordPlanTest extends TestCase
             if ($item === null || $case[$own] === null || $case[$saved] === null) continue;
             $equal = $case[$own]['record_hash'] === $case[$saved]['record_hash'];
             self::assertSame($equal, $item['differences'] === [], "Rozdíly odpovídají otisku ({$own}): {$label}");
-            if ($own === 'own' && $equal && in_array($item['class'], ['overwrite', 'stale'], true) && $case['saved']['fact_hash'] !== $case['fact']) {
+            if ($own === 'own' && $equal && $case['saved']['fact_hash'] !== $case['fact']) {
                 self::assertTrue($item['row_changed'] ?? false, "Shodný obsah jiného stavu řádku: {$label}");
             }
         }
@@ -94,12 +94,18 @@ final class J6PeriodRecordPlanTest extends TestCase
             [['facts' => ['claim_exemption' => false, 'receipt' => ['line_id' => 7]]] + $base,
                 [['field' => 'facts.claim_exemption', 'draft' => true, 'saved' => false], ['field' => 'facts.receipt.regime', 'draft' => 'subject']]],
             [['facts' => []] + $base, [['field' => 'facts.claim_exemption', 'draft' => true], ['field' => 'facts.receipt.line_id', 'draft' => 7],
-                ['field' => 'facts.receipt.regime', 'draft' => 'subject'], ['field' => 'facts', 'saved' => []]]],
+                ['field' => 'facts.receipt.regime', 'draft' => 'subject']]],
+            [array_diff_key($base, ['facts' => 1]) + ['facts' => ['claim_exemption' => true, 'receipt' => []]],
+                [['field' => 'facts.receipt.line_id', 'draft' => 7], ['field' => 'facts.receipt.regime', 'draft' => 'subject']]],
         ];
         foreach ($cases as $index => [$saved, $expected]) {
             self::assertSame($expected, $differences->invoke(null, $base, $saved), "Případ {$index}");
             self::assertSame($expected === [], NonprofitTaxRules::hash($base) === NonprofitTaxRules::hash($saved), "Otisk případu {$index}");
         }
+        // Prázdná část proti chybějící je pro otisk rozdíl, i když je jediný.
+        self::assertSame([['field' => 'facts', 'draft' => []]], $differences->invoke(null, ['title' => 'business', 'facts' => []], ['title' => 'business']));
+        // Skupina pojmenovaná číslem dělá z mapy v PHP seznam.
+        self::assertSame([['field' => 'cohorts.member', 'saved' => 'B']], $differences->invoke(null, ['cohorts' => ['A']], ['cohorts' => ['0' => 'A', 'member' => 'B']]));
     }
 
     /** Každá třída má v náhledu svůj text v obou jazycích. */

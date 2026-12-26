@@ -46,6 +46,8 @@ final readonly class J6PeriodRecordService
     ];
 
     /** Tyto řádky odpověď jen počítá, ostatní jmenuje. Nové uložení se jmenuje, když rozhodnutí u období předtím někdo zrušil. */
+    /** Pole rozhodnutí s řádkem přijetí daru na fond. */
+    private const string RECEIPT_LINE = 'facts.receipt.line_id';
     private const array SILENT = ['undecided', 'same', 'new', 'new_with_activity', 'write', 'link'];
 
     public function __construct(
@@ -93,9 +95,7 @@ final readonly class J6PeriodRecordService
         if ($expectedHead !== null && $head !== $expectedHead) throw NonprofitTaxPeriodRecordRepository::changed();
         $step = $this->step($mode, $context, $draft, $chunks, $scope, $after, $replace, true, false);
         $this->queries->assertCurrent($context);
-        $entries = $this->entries($context->supplierId, array_column($step['items'], 'source_id'));
-        foreach ($step['items'] as &$item) $item['entry'] = $entries[$item['source_id']] ?? null;
-        unset($item);
+        $step['items'] = $this->withEntries($context->supplierId, $step['items']);
         return $this->result($step) + ['revision' => $context->revision, 'head' => $head, 'posture' => $step['posture'],
             'invalidated' => $after === null ? $this->invalidated($mode, $context, $step['posture']) : null,
             'check' => $after === null ? $this->cursors->encode(self::checkBinding($context), time()) : null];
@@ -226,6 +226,27 @@ final readonly class J6PeriodRecordService
             + ($r['record_kind'] === 'activity' ? ['dependents' => $dependents[$r['posture_key']][$r['record_key']] ?? 0] : ['entry' => $entries[$r['record_key']] ?? null]), $records);
     }
 
+    /** Řádky náhledu s dokladem; doklad dostane i řádek přijetí, na který rozdílné hodnoty odkazují. */
+    private function withEntries(int $supplierId, array $items): array
+    {
+        $ids = array_column($items, 'source_id');
+        foreach ($items as $item) foreach ($item['differences'] ?? [] as $difference) {
+            if ($difference['field'] === self::RECEIPT_LINE) array_push($ids, ...array_map(self::sourceId(...), array_values(array_intersect_key($difference, ['draft' => 1, 'saved' => 1]))));
+        }
+        $entries = $this->entries($supplierId, array_values(array_unique($ids)));
+        foreach ($items as &$item) {
+            $item['entry'] = $entries[$item['source_id']] ?? null;
+            foreach ($item['differences'] ?? [] as $index => $difference) {
+                if ($difference['field'] !== self::RECEIPT_LINE) continue;
+                foreach (['draft', 'saved'] as $side) $item['differences'][$index][$side . '_entry'] = $entries[self::sourceId($difference[$side] ?? null)] ?? null;
+            }
+        }
+        unset($item);
+        return $items;
+    }
+
+    private static function sourceId(mixed $line): string { return is_int($line) ? 'line:' . $line : ''; }
+
     /**
      * Doklad a popis zápisu řádků podle dnešního deníku, stejně jako v tabulce podkladů; smazaný řádek v mapě chybí.
      *
@@ -255,6 +276,9 @@ final readonly class J6PeriodRecordService
         foreach (array_keys($draft + $saved) as $field) {
             $sides = (array_key_exists($field, $draft) ? ['draft' => $draft[$field]] : []) + (array_key_exists($field, $saved) ? ['saved' => $saved[$field]] : []);
             if (count($sides) === 2 && NonprofitTaxRules::canonicalJson([$sides['draft']]) === NonprofitTaxRules::canonicalJson([$sides['saved']])) continue;
+            // Prázdná část (`facts: []`) proti vyplněné: rozdíl říkají její pole.
+            if (count($sides) === 1 && current($sides) === []
+                && array_any(array_keys(isset($sides['draft']) ? $saved : $draft), static fn (int|string $other): bool => str_starts_with((string) $other, $field . '.'))) continue;
             $out[] = ['field' => (string) $field] + $sides;
         }
         return $out;
@@ -265,7 +289,7 @@ final readonly class J6PeriodRecordService
     {
         $out = [];
         foreach ($payload as $key => $value) {
-            if (is_array($value) && $value !== [] && !array_is_list($value)) $out += self::fields($value, $prefix . $key . '.');
+            if (is_array($value) && $value !== []) $out += self::fields($value, $prefix . $key . '.');
             else $out[$prefix . $key] = $value;
         }
         return $out;
@@ -688,8 +712,8 @@ final readonly class J6PeriodRecordService
             'saved' => self::savedView($theirs), 'error' => $error] + ($same ? ['same' => true] : [])
             + ($mine !== null && $theirs !== null ? ['differences' => self::differences($mine['payload'], $theirs['payload'])] : [])
             // Zrušené jde převzít do editoru a ručním rozhodnutím nahradit uložené pro jiný stav řádku nejde: řekne se to předem.
-            // Uložení se může od uloženého lišit jen stavem řádku.
-            + (($cancelled || ($theirs !== null && in_array($class, ['manual', 'manual_refused', 'overwrite', 'stale'], true))) && !hash_equals((string) $theirs['fact_hash'], J6SourceFactProjection::hash($row)) ? ['row_changed' => true] : []);
+            // Od uloženého se rozhodnutí konceptu může lišit i jen stavem řádku.
+            + ($theirs !== null && ($cancelled || $mine !== null) && !hash_equals((string) $theirs['fact_hash'], J6SourceFactProjection::hash($row)) ? ['row_changed' => true] : []);
     }
 
     private static function addActivity(array &$step, string $class, string $kind, ?array $mine, ?array $theirs, array $more = []): void

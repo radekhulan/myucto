@@ -48538,7 +48538,10 @@
       "quoted": "“{value}”",
       "withSaved": "draft {draft}, saved {saved}",
       "withCancelled": "draft {draft}, cancelled version {saved}",
-      "none": "The content is the same as in the saved version."
+      "none": "The content is the same as in the saved version.",
+      "noneCancelled": "The content is the same as in the cancelled version.",
+      "facts": "Decisive facts",
+      "more": "The text also differs beyond the part shown."
     },
     "restoreKept": "Records that are not carried over into the draft but stay saved for the period: {count}. Apply saved lists the changed rows for confirmation; missing rows are under Show saved.",
     "restoreConfirm": "Restore the draft as previewed? No carry-over proposals will be created.",

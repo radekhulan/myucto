@@ -61,21 +61,27 @@ export const periodEntryLabel = (entry: PeriodRecordEntry | null | undefined): s
 
 const EXCERPT = 160
 const LEAD = 40
-/** Dlouhé texty zkrácené kolem prvního rozdílu, aby byl na obou stranách vidět. */
-export function differingExcerpts(first: string, second: string): [string, string] {
+/** Dlouhé texty zkrácené kolem prvního rozdílu, aby byl na obou stranách vidět; `more` = liší se i za zobrazenou částí. */
+export function differingExcerpts(first: string, second: string): { texts: [string, string]; more: boolean } {
   const [a, b] = [Array.from(first), Array.from(second)]
+  const shorter = Math.min(a.length, b.length)
   let same = 0
-  while (same < a.length && a[same] === b[same]) same++
+  while (same < shorter && a[same] === b[same]) same++
+  let tail = 0
+  while (tail < shorter - same && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++
   const start = Math.max(a.length, b.length) <= EXCERPT ? 0 : Math.max(0, same - LEAD)
   const cut = (text: string[]) => (start > 0 ? '…' : '') + text.slice(start, start + EXCERPT).join('') + (text.length > start + EXCERPT ? '…' : '')
-  return [cut(a), cut(b)]
+  return { texts: [cut(a), cut(b)], more: Math.max(a.length, b.length) - tail > start + EXCERPT }
 }
-const FACT_LABELS: Record<string, string> = { 'facts.receipt.line_id': 'receiptLine', 'facts.receipt.regime': 'receiptRegime', 'facts.receipt.treatment_evidence': 'receiptTreatmentEvidence' }
+const RECEIPT_LINE = 'facts.receipt.line_id'
+const FACT_LABELS: Record<string, string> = { [RECEIPT_LINE]: 'receiptLine', 'facts.receipt.regime': 'receiptRegime', 'facts.receipt.treatment_evidence': 'receiptTreatmentEvidence' }
 function differenceField(t: Translate, te: (key: string) => boolean, field: string): string {
   if (field === 'cohorts' || field.startsWith('cohorts.')) return [t('nonprofitTaxJ6.cohort'), field.slice('cohorts.'.length)].filter(Boolean).join(' ')
+  if (field === 'facts' || field === 'facts.receipt') return t('nonprofitTaxPeriodRecords.differences.facts')
   return FACT_LABELS[field] ? t('nonprofitTaxJ6.' + FACT_LABELS[field]) : decisionFieldLabel(t, te, field)
 }
-function differenceValue(t: Translate, te: (key: string) => boolean, locale: string, field: string, value: unknown): string {
+function differenceValue(t: Translate, te: (key: string) => boolean, locale: string, field: string, value: unknown, entry?: PeriodRecordEntry | null): string {
+  if (field === RECEIPT_LINE && typeof value === 'number') return [t('nonprofitTaxJ6.source.lineLabel', { line: value }), periodEntryLabel(entry)].filter(Boolean).join(' · ')
   if (typeof value === 'boolean') return t(value ? 'nonprofitTaxJ6.yes' : 'nonprofitTaxJ6.no')
   if (typeof value === 'number' && field.endsWith('_cents')) return money(locale, value)
   if (typeof value !== 'string') return JSON.stringify(value)
@@ -86,15 +92,15 @@ function differenceValue(t: Translate, te: (key: string) => boolean, locale: str
   return value
 }
 /** Rozdíly mezi konceptem a uloženým: název pole a obě hodnoty. Dvě různé hodnoty se nikdy nevypíšou stejně. */
-export function differenceTexts(t: Translate, te: (key: string) => boolean, locale: string, items: readonly PeriodRecordDifference[]): { field: string; draft: string; saved: string }[] {
+export function differenceTexts(t: Translate, te: (key: string) => boolean, locale: string, items: readonly PeriodRecordDifference[]): { field: string; draft: string; saved: string; more: boolean }[] {
   return items.map(item => {
     const sides = [item.draft, item.saved]
-    let texts = sides.map(value => value === undefined ? '' : differenceValue(t, te, locale, item.field, value))
+    let texts = sides.map((value, index) => value === undefined ? '' : differenceValue(t, te, locale, item.field, value, index ? item.saved_entry : item.draft_entry))
     if (texts[0] === texts[1]) texts = sides.map(value => value === undefined ? '' : JSON.stringify(value))
     const shown = differingExcerpts(texts[0]!, texts[1]!)
     const [draft, saved] = sides.map((value, index) => value === undefined ? t('nonprofitTaxPeriodRecords.differences.missing')
-      : value === '' ? t('nonprofitTaxPeriodRecords.differences.empty') : t('nonprofitTaxPeriodRecords.differences.quoted', { value: shown[index] }))
-    return { field: differenceField(t, te, item.field), draft: draft!, saved: saved! }
+      : value === '' || (Array.isArray(value) && !value.length) ? t('nonprofitTaxPeriodRecords.differences.empty') : t('nonprofitTaxPeriodRecords.differences.quoted', { value: shown.texts[index] }))
+    return { field: differenceField(t, te, item.field), draft: draft!, saved: saved!, more: shown.more }
   })
 }
 /** Uloženo pro jiný stav řádku: tehdejší popis a rozdíl, který z data, účtu a částky vidět není. */
