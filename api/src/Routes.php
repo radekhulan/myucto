@@ -3661,6 +3661,11 @@ final class Routes
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/period-records/vanished', [\MyInvoice\Action\Accounting\Closing\J6PeriodRecordAction::class, 'vanished']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/period-records/{mode:save|apply}-plan', [\MyInvoice\Action\Accounting\Closing\J6PeriodRecordAction::class, 'plan']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/period-records/{mode:save|apply}', [\MyInvoice\Action\Accounting\Closing\J6PeriodRecordAction::class, 'write']);
+            $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/period-funding/missing', [\MyInvoice\Action\Accounting\Closing\J6PeriodFundingAction::class, 'missing']);
+            $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/period-funding/take-plan', [\MyInvoice\Action\Accounting\Closing\J6PeriodFundingAction::class, 'takePlan']);
+            $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/period-funding/take', [\MyInvoice\Action\Accounting\Closing\J6PeriodFundingAction::class, 'take']);
+            $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/period-funding/{kind:pool|link}/{mode:save|apply}-plan', [\MyInvoice\Action\Accounting\Closing\J6PeriodFundingAction::class, 'plan']);
+            $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/period-funding/{kind:pool|link}/{mode:save|apply}', [\MyInvoice\Action\Accounting\Closing\J6PeriodFundingAction::class, 'write']);
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/source', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'draftSource']);
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/source-groups', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'sourceGroups']);
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/source-groups/rows', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'sourceGroupRows']);

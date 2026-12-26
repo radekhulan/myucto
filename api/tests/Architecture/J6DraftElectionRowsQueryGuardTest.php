@@ -79,7 +79,7 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
         }
         foreach ($sites as &$files) sort($files);
         unset($files);
-        self::assertSame(['new J6DraftElectionRows(' => ['J6ReceiptCandidates.php'], '->rowsByLine(' => ['J6DraftElectionRows.php', 'J6GroupTemplateCheck.php', 'J6PeriodRecordService.php', 'J6ReceiptCandidates.php']], $sites);
+        self::assertSame(['new J6DraftElectionRows(' => ['J6ReceiptCandidates.php'], '->rowsByLine(' => ['J6DraftElectionRows.php', 'J6GroupTemplateCheck.php', 'J6PeriodFundingService.php', 'J6PeriodRecordService.php', 'J6ReceiptCandidates.php']], $sites);
 
         $missing = 'if (count($found) !== count($lines)) $this->staleness->assertCurrent($draft);';
         // Výpis zaniklých ověří podklady jednou za průchod: další stránky nesou ověření v lhůtě, neplatné se zahodí před podmínkou.
@@ -89,6 +89,18 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
             [\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodRecordService::class, 'rows', $missing],
             [\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodRecordService::class, 'vanished', $listed]] as [$class, $method, $check]) {
             $this->assertRechecksMissingRows($class, $method, $check);
+        }
+
+        // Fondy a vazby období chybějící řádek neodmítají, ale vypíší jako zaniklý: podklady proto ověří vstup služby před čtením.
+        // Zápis místo toho přijme jen ověření z náhledu v lhůtě. Seznam k odsouhlasení (missing) počítá náhled a potvrzení, které
+        // deník porovnávají se snímkem samy.
+        $funding = \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodFundingService::class;
+        foreach (['plan' => ['$this->staleness->assertCurrent($draft);', '$this->evaluate('], 'takePlan' => ['$this->staleness->assertCurrent($draft);', '$this->supports('],
+            'write' => ['throw self::expired();', '$this->evaluate(']] as $method => [$check, $reads]) {
+            $body = $this->method($funding, $method);
+            self::assertNotFalse(strpos($body, $check), $method);
+            self::assertNotFalse(strpos($body, $reads), $method);
+            self::assertLessThan(strpos($body, $reads), strpos($body, $check), $method . ' ověří podklady dřív, než je čte.');
         }
 
         $read = new \ReflectionMethod(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates::class, 'read');
@@ -105,12 +117,18 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
         self::assertLessThan($rows, $run);
     }
 
-    /** Metoda čte řádky podle rozsahu jednou a chybějící řádek hned ověří proti dnešnímu deníku. */
-    private function assertRechecksMissingRows(string $class, string $method, string $check): void
+    /** Kód jedné metody bez komentářů. */
+    private function method(string $class, string $method): string
     {
         $reflection = new \ReflectionMethod($class, $method);
         $lines = file((string) $reflection->getFileName());
-        $code = self::code("<?php\n" . implode('', array_slice($lines, $reflection->getStartLine() - 1, $reflection->getEndLine() - $reflection->getStartLine() + 1)));
+        return self::code("<?php\n" . implode('', array_slice($lines, $reflection->getStartLine() - 1, $reflection->getEndLine() - $reflection->getStartLine() + 1)));
+    }
+
+    /** Metoda čte řádky podle rozsahu jednou a chybějící řádek hned ověří proti dnešnímu deníku. */
+    private function assertRechecksMissingRows(string $class, string $method, string $check): void
+    {
+        $code = $this->method($class, $method);
         $found = strpos($code, '$found = $this->scan->rowsByLine(');
         $recheck = strpos($code, $check);
         self::assertNotFalse($found, $class . '::' . $method);

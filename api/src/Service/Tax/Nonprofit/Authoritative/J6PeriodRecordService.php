@@ -99,6 +99,8 @@ final readonly class J6PeriodRecordService
         $step['items'] = $this->withEntries($context->supplierId, $step['items']);
         return $this->result($step) + ['revision' => $context->revision, 'head' => $head, 'posture' => $step['posture'],
             'invalidated' => $after === null ? $this->invalidated($mode, $context, $step['posture']) : null,
+            'affected_funding' => $mode === 'save' && ($scope['group'] !== null || $scope['source_ids'] !== null)
+                ? $this->affectedFunding($context, $step['posture'], $step['writes']) : ['pool' => [], 'link' => []],
             'check' => $after === null ? $this->cursors->encode(self::checkBinding($context), time()) : null];
     }
 
@@ -223,8 +225,54 @@ final readonly class J6PeriodRecordService
         $kinds = array_values(array_unique(array_column(array_filter($records, static fn (array $r): bool => $r['record_kind'] === 'activity'), 'record_key')));
         $dependents = $this->records->dependents($supplierId, $periodId, $kinds);
         $entries = $this->entries($supplierId, array_column(array_filter($records, static fn (array $r): bool => $r['record_kind'] === 'decision'), 'record_key'));
-        return array_map(static fn (array $r): array => self::view($r)
+        $funding = $this->fundingViews($supplierId, $periodId, array_filter($records, static fn (array $r): bool => in_array($r['record_kind'], ['pool', 'link'], true)));
+        return array_map(static fn (array $r): array => $funding[$r['id']] ?? self::view($r)
             + ($r['record_kind'] === 'activity' ? ['dependents' => $dependents[$r['posture_key']][$r['record_key']] ?? 0] : ['entry' => $entries[$r['record_key']] ?? null]), $records);
+    }
+
+    /**
+     * Platné fondy a vazby období, které stojí na jiné podobě ukládaných rozhodnutí. Počítá je jen uložení části řádků: s celým
+     * konceptem se ukládají i fondy a vazby a jejich náhled to řekne sám.
+     *
+     * @param array<string,array> $writes
+     * @return array{pool:list<string>, link:list<string>}
+     */
+    private function affectedFunding(J6DraftContext $context, string $posture, array $writes): array
+    {
+        $support = [];
+        foreach ($writes as $id => [$mine, $previous, $fact]) if ($previous !== null) $support[(string) $id] = [(string) $id, $mine['record_hash'], $fact];
+        $out = ['pool' => [], 'link' => []];
+        if ($support === []) return $out;
+        foreach (['pool', 'link'] as $kind) {
+            foreach ($this->records->all($context->supplierId, $context->periodId, $posture, $kind) as $key => $record) {
+                if ($record['state'] !== 'active') continue;
+                $hit = array_intersect($record['row']['pools'] ?? [], $out['pool']) !== [];
+                foreach ($record['row']['supports'] as $saved) $hit = $hit || (isset($support[$saved['source_id']]) && $support[$saved['source_id']] !== $saved['support']);
+                if ($hit) $out[$kind][] = (string) $key;
+            }
+        }
+        return $out;
+    }
+
+    /** Fondy a vazby s doklady klíče; fond i s počtem platných vazeb, které na něm stojí (zrušením fondu přestanou platit). */
+    private function fundingViews(int $supplierId, int $periodId, array $records): array
+    {
+        if ($records === []) return [];
+        $ids = [];
+        foreach ($records as $record) foreach (explode('|', $record['record_key']) as $part) if (str_starts_with($part, 'line:')) $ids[$part] = true;
+        $entries = $this->entries($supplierId, array_map('strval', array_keys($ids)));
+        $links = [];
+        foreach (array_unique(array_column(array_filter($records, static fn (array $r): bool => $r['record_kind'] === 'pool'), 'posture_key')) as $posture) {
+            foreach ($this->records->all($supplierId, $periodId, $posture, 'link') as $link) {
+                if ($link['state'] === 'active') foreach ($link['row']['pools'] as $pool) $links[$posture][$pool] = ($links[$posture][$pool] ?? 0) + 1;
+            }
+        }
+        $out = [];
+        foreach ($records as $record) {
+            $out[$record['id']] = self::view($record) + ['entries' => array_intersect_key($entries, array_flip(explode('|', $record['record_key'])))]
+                + ($record['record_kind'] === 'pool' ? ['dependents' => $links[$record['posture_key']][$record['record_key']] ?? 0] : []);
+        }
+        return $out;
     }
 
     /** Řádky náhledu s dokladem; doklad dostane i řádek přijetí, na který rozdílné hodnoty odkazují. */
@@ -254,7 +302,7 @@ final readonly class J6PeriodRecordService
      * @param list<string> $sourceIds
      * @return array<string,array{document_no:?string, description:?string}>
      */
-    private function entries(int $supplierId, array $sourceIds): array
+    public function entries(int $supplierId, array $sourceIds): array
     {
         $out = [];
         foreach (array_chunk($sourceIds, 4 * J6SourcePageContext::MAX_ROWS) as $batch) {
@@ -296,9 +344,11 @@ final readonly class J6PeriodRecordService
         return $out;
     }
 
-    /** Uložený záznam pro odpověď. */
+    /** Uložený záznam pro odpověď; fond a vazba nesou jen počty a částky, seznam členů a opor ne. */
     public static function view(array $record): array
     {
+        if ($record['record_kind'] === 'pool') $record['payload'] = $record['payload']['payload'];
+        if (in_array($record['record_kind'], ['pool', 'link'], true)) unset($record['row']['supports']);
         return array_intersect_key($record, array_flip(['id', 'record_kind', 'record_key', 'version_no', 'state', 'payload', 'row', 'note',
             'author', 'created_at', 'activity_kind_id', 'posture_key']));
     }
@@ -411,6 +461,62 @@ final readonly class J6PeriodRecordService
         return $mode === 'save'
             ? self::planSave($step, $rules, $rows, $own, $saved, $ownActivities, $savedActivities, $overwrite)
             : self::planApply($step, $rules, $rows, $own, $saved, $ownActivities, $savedActivities, $replace);
+    }
+
+    /**
+     * Rozhodnutí řádků, na kterých stojí fondy a vazby: `support` = otisky rozhodnutí uloženého k období, když ho koncept nese
+     * převzaté v poslední platné verzi, jinak `reason`. S $assumed se počítá stav po předchozím kroku (uložení nebo použití
+     * rozhodnutí), který se teprve provede: posoudí ho totéž rozřazení, jaké pak zapisuje.
+     *
+     * @param list<string> $ids
+     * @return array<string,array{support:?list<string>, reason:?string, record:?int}>
+     */
+    public function settle(string $mode, J6DraftContext $context, array $draft, array $ids, bool $assumed, bool $replace, bool $lock): array
+    {
+        $posture = self::posture($draft['header']);
+        $own = $this->drafts->records($context->supplierId, $context->draftId, 'decision', $ids);
+        $saved = $this->records->latest($context->supplierId, $context->periodId, $posture, 'decision', $ids, $lock);
+        $out = [];
+        $open = [];
+        foreach ($ids as $id) {
+            $mine = $own[$id] ?? null;
+            $theirs = $saved[$id] ?? null;
+            if ($mine !== null && $mine['period_record_id'] !== null && $theirs !== null && $theirs['state'] === 'active' && $mine['period_record_id'] === $theirs['id']) {
+                $out[$id] = ['support' => [$id, $theirs['record_hash'], (string) $theirs['fact_hash']], 'reason' => null, 'record' => $theirs['id']];
+            } else {
+                $open[] = $id;
+            }
+        }
+        if ($open === []) return $out;
+        $chunks = $this->queries->sourceChunks($context);
+        $rows = $this->scan->rowsByLine($chunks, $context->supplierId, $draft['source_manifest_id'], array_map(self::line(...), $open));
+        $present = [];
+        foreach ($open as $id) {
+            $row = $rows[self::line($id)]['row'] ?? null;
+            $mine = $own[$id] ?? null;
+            $theirs = $saved[$id] ?? null;
+            $out[$id] = ['support' => null, 'record' => null, 'reason' => match (true) {
+                $row === null => 'vanished',
+                $theirs !== null && $theirs['state'] === 'active' && !hash_equals((string) $theirs['fact_hash'], J6SourceFactProjection::hash($row)) => 'changed',
+                $mine === null => 'undecided',
+                $theirs === null || $theirs['state'] !== 'active' => 'unsaved',
+                hash_equals($theirs['record_hash'], $mine['record_hash']) => 'not_applied',
+                default => 'differs',
+            }];
+            if ($row !== null) $present[] = $id;
+        }
+        if (!$assumed) return $out;
+        foreach (array_chunk($present, NonprofitTaxPeriodRecordRepository::MAX_BATCH) as $batch) {
+            $step = $this->step($mode, $context, $draft, $chunks, ['group' => null, 'source_ids' => $batch], null, $replace, true, $lock);
+            foreach ($step['links'] as $id => $_) $out[$id] = ['support' => [(string) $id, $saved[$id]['record_hash'], (string) $saved[$id]['fact_hash']], 'reason' => null, 'record' => $saved[$id]['id']];
+            foreach ($step['writes'] as $id => $write) {
+                $out[$id] = $mode === 'save' ? ['support' => [(string) $id, $write[0]['record_hash'], $write[2]], 'reason' => null, 'record' => null]
+                    : ['support' => [(string) $id, $write['record_hash'], (string) $write['fact_hash']], 'reason' => null, 'record' => $write['id']];
+            }
+            // Převzaté rozhodnutí, které krok odebere, oporou nezůstane.
+            foreach ($step['deletes'] as $id) $out[$id] = ['support' => null, 'record' => null, 'reason' => $out[$id]['reason'] ?? 'differs'];
+        }
+        return $out;
     }
 
     /** @return array{0:array<string,array<string,mixed>>, 1:?int} řádky kroku podle source_id a pokračování */

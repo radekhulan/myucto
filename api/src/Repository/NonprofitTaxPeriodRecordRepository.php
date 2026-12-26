@@ -105,9 +105,11 @@ final class NonprofitTaxPeriodRecordRepository
         $where = $posture === null ? '' : ' AND r.posture_key=?';
         $params = [$supplierId, $periodId, $state, $after];
         // Pár činností se vybere už v položkách klíče verzí; přes index stavu by se kvůli nim četly celé řádky všech rozhodnutí období.
-        $index = $kind === 'activity' ? 'uq_ntpr_version' : 'ix_ntpr_state';
+        $index = in_array($kind, ['activity', 'pool', 'link'], true) ? 'uq_ntpr_version' : 'ix_ntpr_state';
         if ($posture !== null) $params[] = $posture;
-        if ($kind !== null) {
+        // Bez druhu jen rozhodnutí a činnosti: fondy a vazby mají vlastní seznam, `all` vrátí vše (zrušené).
+        if ($kind === null) $where .= " AND r.record_kind IN ('decision','activity')";
+        elseif ($kind !== 'all') {
             $where .= ' AND r.record_kind=?';
             $params[] = self::kind($kind);
         }
@@ -119,6 +121,48 @@ final class NonprofitTaxPeriodRecordRepository
             WHERE r.supplier_id=? AND r.period_id=? AND r.state=? AND r.id>?{$where} AND " . self::LATEST . " ORDER BY r.id LIMIT {$limit}");
         $stmt->execute($params);
         return array_map(self::decode(...), $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    /**
+     * Nejvyšší verze všech klíčů druhu, i zrušené, v pořadí klíče. Fondů a vazeb jsou nejvýš tisíce a střety členů se posuzují
+     * přes všechny; čtou se po stránkách klíčů, aby optimalizátor nečetl rozhodnutí celého období.
+     *
+     * @return array<string,array<string,mixed>>
+     */
+    public function all(int $supplierId, int $periodId, string $posture, string $kind, bool $currentRead = false): array
+    {
+        if ($currentRead) $this->transactionRequired();
+        $stmt = $this->db->pdo()->prepare('SELECT ' . self::COLUMNS . ' FROM nonprofit_tax_period_records r FORCE INDEX (uq_ntpr_version)
+            WHERE r.supplier_id=? AND r.period_id=? AND r.posture_key=? AND r.record_kind=? AND r.record_key>? AND ' . self::LATEST . '
+            ORDER BY r.record_key LIMIT ' . self::MAX_BATCH . ($currentRead ? ' LOCK IN SHARE MODE' : ''));
+        $out = [];
+        $after = '';
+        do {
+            $stmt->execute([$supplierId, $periodId, $posture, self::kind($kind), $after]);
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($rows as $row) $out[$after = (string) $row['record_key']] = self::decode($row);
+        } while (count($rows) === self::MAX_BATCH);
+        $names = $this->authors(array_column($out, 'created_by'));
+        foreach ($out as &$record) $record['author'] = $names[$record['created_by']] ?? null;
+        return $out;
+    }
+
+    /** Postavení, pod kterými má období uložený fond nebo vazbu, i zrušené. @return list<string> */
+    public function fundingPostures(int $supplierId, int $periodId, bool $currentRead = false): array
+    {
+        if ($currentRead) $this->transactionRequired();
+        $stmt = $this->db->pdo()->prepare("SELECT DISTINCT r.posture_key FROM nonprofit_tax_period_records r FORCE INDEX (uq_ntpr_version)
+            WHERE r.supplier_id=? AND r.period_id=? AND r.record_kind IN ('pool','link') ORDER BY r.posture_key" . ($currentRead ? ' LOCK IN SHARE MODE' : ''));
+        $stmt->execute([$supplierId, $periodId]);
+        return $stmt->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    /** Záznam, který je nejvyšší verzí svého klíče, i zrušený; starší verze znamená souběžnou změnu (409). */
+    public function current(int $supplierId, int $periodId, int $id): array
+    {
+        $record = $this->byIds($supplierId, $periodId, [$id])[$id] ?? throw self::notFound();
+        if (!$record['latest']) throw self::changed();
+        return $record;
     }
 
     /** Verze klíče záznamu $id od nejnovější. @return list<array<string,mixed>> */
