@@ -79,6 +79,19 @@ beforeEach(() => {
   mocks.patchDecisions.mockResolvedValue({ draft: { id: 11, revision_no: 5 } })
 })
 
+describe('J6GroupDecisionPanel cost shared by price groups', () => {
+  it('explains the split only for a cost group with more price groups', async () => {
+    const shown = async (extra: Record<string, unknown>, title: string) => {
+      const wrapper = render(extra)
+      await find(wrapper, 'group-title').setValue(title)
+      return find(wrapper, 'group-cohort-shared').exists()
+    }
+    expect(await shown({ declaredCohorts: ['members', 'public'] }, 'cost')).toBe(true)
+    expect(await shown({ declaredCohorts: ['members'] }, 'cost')).toBe(false)
+    expect(await shown({ declaredCohorts: ['members', 'public'], group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }) }, 'membership')).toBe(false)
+  })
+})
+
 describe('J6GroupDecisionPanel title suggested by account', () => {
   const revenue = (extra: Record<string, unknown> = {}) => group({ branch: 'revenue', key: 'revenue|60|main|77|subject', ...extra })
   const chosen = (wrapper: ReturnType<typeof render>) => (find(wrapper, 'group-title').element as HTMLSelectElement).value

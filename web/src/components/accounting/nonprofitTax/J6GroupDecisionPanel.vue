@@ -395,6 +395,7 @@ const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error =
               <FieldNote :error="problem('cohort')" />
             </label>
             <p v-if="cohortRequired" class="text-xs text-neutral-500">{{ t('nonprofitTaxJ6.groups.cohortSplit') }}</p>
+            <p v-if="expense && cohortField && declaredCohorts.length > 1" data-test="group-cohort-shared" class="text-xs text-neutral-500">{{ t('nonprofitTaxJ6.cohortSharedCost') }}</p>
           </template>
         </J6DecisionFields>
 

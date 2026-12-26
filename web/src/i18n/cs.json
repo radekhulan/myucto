@@ -51263,6 +51263,7 @@
     "evidencePlaceholder": "Např. smlouva o dotaci č. …, usnesení výboru ze dne …",
     "evidenceHint": "Důkaz popisuje, čím je rozhodnutí doložené (smlouva, rozhodnutí, stanovy). Zůstane v důkazu posouzení.",
     "cohortNone": "Bez cenové skupiny",
+    "cohortSharedCost": "Patří-li náklad více skupinám, rozdělte ho nejdřív v deníku na samostatné řádky.",
     "close": "Zavřít",
     "factFields": {
       "asset_purpose": "Je dar účelově určen na pořízení hmotného majetku?"

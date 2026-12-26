@@ -527,6 +527,7 @@ function close() {
                 </select>
                 <FieldNote :error="problem('cohort')" />
               </label>
+              <p v-if="kind === 'expense' && cohortField && cohorts.length > 1" data-test="decision-cohort-shared" class="text-xs text-neutral-500">{{ t('nonprofitTaxJ6.cohortSharedCost') }}</p>
             </template>
           </J6DecisionFields>
         </template>

@@ -55,6 +55,22 @@ beforeEach(() => {
   mocks.patchDecisions.mockResolvedValue({ draft: { ...draft, revision_no: 5 } })
 })
 
+describe('J6DecisionEditor cost shared by price groups', () => {
+  it('explains the split only for a cost of an activity with more price groups', async () => {
+    const shown = async (row: J6SourceRow, title: string, cohorts: Record<string, string>) => {
+      mocks.activities.mockResolvedValue({ rows: [{ activity_kind_id: '77', payload: { evidence: 'x', cohorts }, record_hash: 'h' }], after: null })
+      const wrapper = render(row)
+      await flushPromises()
+      await field(wrapper, 'decision-title').setValue(title)
+      return field(wrapper, 'decision-cohort-shared').exists()
+    }
+    const cost = sourceRow({ kind: 'expense', account_code: '518' })
+    expect(await shown(cost, 'cost', { members: 'Member prices', public: 'List' })).toBe(true)
+    expect(await shown(cost, 'cost', { members: 'Member prices' })).toBe(false)
+    expect(await shown(sourceRow(), 'membership', { members: 'Member prices', public: 'List' })).toBe(false)
+  })
+})
+
 describe('J6DecisionEditor title suggested by account', () => {
   const target = (id: string, titleSuggested?: string, payload: Record<string, unknown> | null = null) => ({ source_id: id, payload,
     view: { row: sourceRow({ id }), entry: null, activityKind: null, decisionKind: { decision_kind: 'revenue' }, titleSuggested } })

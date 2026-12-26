@@ -48389,6 +48389,7 @@
     "evidencePlaceholder": "E.g. grant agreement no. …, board resolution of …",
     "evidenceHint": "Evidence describes what supports the decision (contract, ruling, statutes). It stays in the assessment evidence.",
     "cohortNone": "No price group",
+    "cohortSharedCost": "If a cost belongs to more than one group, first split it into separate journal lines.",
     "close": "Close",
     "factFields": {
       "asset_purpose": "Is the gift earmarked for acquiring tangible assets?"
