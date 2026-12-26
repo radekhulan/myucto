@@ -107,6 +107,23 @@ describe('J6GroupDecisionPanel title suggested by account', () => {
     expect(mocks.patchDecisions).not.toHaveBeenCalled()
   })
 
+  it('checks and writes a confirmed suggestion exactly as the same title chosen by hand', async () => {
+    const calls: unknown[] = []
+    for (const title_suggested of ['membership', null]) {
+      const wrapper = render({ group: revenue({ title_suggested }) })
+      if (!title_suggested) await find(wrapper, 'group-title').setValue('membership')
+      await find(wrapper, 'decision-evidence').setValue('Synthetic evidence')
+      await find(wrapper, 'fact-qualifying_membership').setValue('true')
+      await find(wrapper, 'group-check').trigger('click')
+      await flushPromises()
+      await find(wrapper, 'group-write').trigger('click')
+      await flushPromises()
+      calls.push([mocks.sourceGroupCheck.mock.lastCall![3], mocks.patchDecisions.mock.lastCall![3]])
+    }
+    expect([mocks.sourceGroupCheck, mocks.patchDecisions].map(mock => mock.mock.calls.length)).toEqual([2, 2])
+    expect(calls[0]).toEqual(calls[1])
+  })
+
   it('drops the mark for good once the user changes the title, even when the group is loaded again', async () => {
     const wrapper = render({ group: revenue({ title_suggested: 'membership' }) })
     await find(wrapper, 'group-title').setValue('')

@@ -204,10 +204,10 @@ function presetReceipt() {
   if (receiptLine.value === '' && release?.mode === 'capital') receiptLine.value = String(release.receipt_line_id)
 }
 
-/** Návrh podle účtu jen u řádku bez rozhodnutí a jen titul, který schéma nabízí; volá se při otevření řádku. */
+/** Návrh podle účtu jen při otevření řádku bez rozhodnutí a jen titul, který schéma nabízí. */
 function suggestTitle() {
   const code = view.value?.titleSuggested
-  if (!code || props.target.payload || view.value?.decision || title.value || !titles.value.includes(code)) return
+  if (!code || props.target.payload || !titles.value.includes(code)) return
   title.value = code
   titleSuggested.value = true
 }
@@ -227,7 +227,6 @@ async function loadSource(id: string) {
       if (found) {
         view.value = found
         presetReceipt()
-        suggestTitle()
         return
       }
       // Stejný kurzor znovu by znamenal zacyklení; řádek pak považovat za nenalezený.
@@ -527,7 +526,7 @@ function close() {
                 </select>
                 <FieldNote :error="problem('cohort')" />
               </label>
-              <p v-if="kind === 'expense' && cohortField && cohorts.length > 1" data-test="decision-cohort-shared" class="text-xs text-neutral-500">{{ t('nonprofitTaxJ6.cohortSharedCost') }}</p>
+              <p v-if="kind === 'expense' && cohortField && declaredCohorts.length > 1" data-test="decision-cohort-shared" class="text-xs text-neutral-500">{{ t('nonprofitTaxJ6.cohortSharedCost') }}</p>
             </template>
           </J6DecisionFields>
         </template>

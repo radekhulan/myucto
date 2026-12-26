@@ -752,6 +752,32 @@ final class J6SourceGroupsHttpTest extends TestCase
         self::assertEquals($gift, $page['decisions'][$ids['682100']]);
     }
 
+    /** Návrh se řídí postavením konceptu: SVJ na 684 členský příspěvek nenabídne (řádek ani skupina), dar na 682 ano. */
+    public function testTitleSuggestionFollowsThePostureOfTheDraft(): void
+    {
+        foreach (['682', '684'] as $code) {
+            $this->accounts[$code] = (int) $this->pdo->query("SELECT id FROM chart_of_accounts WHERE supplier_id={$this->supplier} AND account_code='{$code}'")->fetchColumn();
+        }
+        $this->bulk(2, fn (int $index): array => [['682', '684'][$index % 2], $this->kind]);
+        $draft = $this->open()['draft'];
+        foreach (['narrow_vpp' => ['682' => 'gift', '684' => 'membership'], 'svj' => ['682' => 'gift']] as $kind => $expected) {
+            [$status, $body] = $this->http('POST', $this->base() . '/drafts/' . $draft['id'] . '/reset',
+                ['expected_revision' => $draft['revision_no'], 'profile' => ['kind' => $kind, 'evidence' => 'Syntetické stanovy']]);
+            self::assertSame(200, $status, json_encode($body));
+            $draft = $body['draft'];
+            $path = $this->base() . '/drafts/' . $draft['id'];
+            [, $page] = $this->http('GET', $path . '/source');
+            $codes = array_column($page['rows'], 'account_code', 'id');
+            $offered = [];
+            foreach ($page['title_suggestions'] as $id => $title) $offered[substr($codes[$id], 0, 3)] = $title;
+            ksort($offered);
+            self::assertSame($expected, $offered, $kind);
+            $groups = array_filter(array_column(array_values($this->summary($path)), 'title_suggested', 'account_code'));
+            ksort($groups);
+            self::assertSame($expected, $groups, $kind);
+        }
+    }
+
     /**
      * Obnova konceptu: rozhodnutí s jiným titulem, než navrhuje účet, se převezme beze změny. Dokud čeká návrh přenosu, server
      * nenavrhuje nic (řádek je nerozhodnutý, ale účetní ho už rozhodl jinak); po použití přenosu platí původní titul.

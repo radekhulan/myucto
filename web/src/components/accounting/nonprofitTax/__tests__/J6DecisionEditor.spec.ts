@@ -67,6 +67,11 @@ describe('J6DecisionEditor cost shared by price groups', () => {
     const cost = sourceRow({ kind: 'expense', account_code: '518' })
     expect(await shown(cost, 'cost', { members: 'Member prices', public: 'List' })).toBe(true)
     expect(await shown(cost, 'cost', { members: 'Member prices' })).toBe(false)
+    // Skupina, kterou činnost už nedokládá (nese ji jen uložené rozhodnutí), se nepočítá.
+    mocks.activities.mockResolvedValue({ rows: [{ activity_kind_id: '77', payload: { evidence: 'x', cohorts: { members: 'Member prices' } }, record_hash: 'h' }], after: null })
+    const removed = render(cost, { title: 'cost', evidence: 'Synthetic', cohort: 'public' })
+    await flushPromises()
+    expect(field(removed, 'decision-cohort-shared').exists()).toBe(false)
     expect(await shown(sourceRow(), 'membership', { members: 'Member prices', public: 'List' })).toBe(false)
   })
 })
@@ -138,28 +143,17 @@ describe('J6DecisionEditor title suggested by account', () => {
     expect([chosen(wrapper), marked(wrapper)]).toEqual(['', false])
   })
 
-  it('ignores a late answer for the previous row', async () => {
-    let answer: (page: unknown) => void = () => undefined
-    mocks.draftSource.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
-    const wrapper = render(null)
-    await flushPromises()
-    await wrapper.setProps({ target: target('line:6') } as never)
-    answer({ rows: [sourceRow()], after: null, decisions: {}, decision_kinds: { 'line:5': { decision_kind: 'revenue' } }, title_suggestions: { 'line:5': 'gift' } })
-    await flushPromises()
-    expect([chosen(wrapper), marked(wrapper)]).toEqual(['', false])
-  })
-
-  it('suggests for a row loaded by the editor unless the loaded page says it is decided', async () => {
-    const page = (decisions: Record<string, unknown>) => ({ rows: [sourceRow()], after: null, decisions,
-      decision_kinds: { 'line:5': { decision_kind: 'revenue' } }, title_suggestions: { 'line:5': 'gift' } })
-    mocks.draftSource.mockResolvedValueOnce(page({}))
-    const open1 = render(null)
-    await flushPromises()
-    expect([chosen(open1), marked(open1)]).toEqual(['gift', true])
-    mocks.draftSource.mockResolvedValueOnce(page({ 'line:5': { title: 'membership', evidence: 'Synthetic' } }))
-    const open2 = render(null)
-    await flushPromises()
-    expect([chosen(open2), marked(open2)]).toEqual(['', false])
+  it('suggests nothing but the title, by the rules as well as by the manual method', async () => {
+    const regime = { required: true, allowed: true, type: 'enum' as const }
+    const manual = { ...schema, revenue: kindSchema(['gift'], { gift: { ...gift, top: { ...revenueTop, final_regime: { ...regime, values: ['exempt', 'taxable'] }, legal_basis: text } } }) }
+    for (const posture of [schema, manual]) {
+      const wrapper = render(sourceRow(), null, { target: target('line:5', 'gift'), schema: posture })
+      await flushPromises()
+      expect([chosen(wrapper), marked(wrapper)]).toEqual(['gift', true])
+      const others = wrapper.findAll('select, input, textarea').filter(input => input.attributes('data-test') !== 'decision-title')
+      expect(others.length).toBeGreaterThan(posture === manual ? 4 : 2)
+      expect(others.map(input => (input.element as HTMLInputElement).value).filter(Boolean)).toEqual([])
+    }
   })
 })
 
