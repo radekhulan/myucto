@@ -90,6 +90,8 @@ describe('whole draft and the funding of the period', () => {
     await w.get(at('period-records-run')).trigger('click')
     await flushPromises()
     expect(w.get(at('period-records-funding-refused')).text()).toContain('změnil: 1.')
+    expect(toast.success).toHaveBeenCalledWith('Uložené fondy: 1')
+    expect(w.emitted('stored')).toHaveLength(1)
   })
 
   it('a group saves decisions only and says which saved funding stops applying', async () => {
@@ -132,6 +134,7 @@ describe('saved funding the draft does not use', () => {
     expect(actions({ reason: 'outdated', saved: { ...savedLink, state: 'cancelled' } })).toEqual(['apply', 'take'])
     expect(actions({ reason: 'support', reasons: [{ source_id: 'line:7', reason: 'changed' }] })).toEqual(['save', 'cancel'])
     expect(actions({ reason: 'support', reasons: [{ source_id: 'line:7', reason: 'not_applied' }] })).toEqual(['cancel'])
+    expect(actions({ reasons: [{ source_id: 'line:7', reason: 'undecided' }] })).toEqual(['take', 'cancel'])
     expect(actions({ reason: 'support', reasons: [{ pool: POOL, reason: 'pool_missing' }] })).toEqual(['cancel'])
     expect(actions({ reason: 'other_posture' })).toEqual(['take', 'cancel'])
     const item = (name: string): PeriodFundingItem => ({ record_kind: 'link', record_key: LINK, class: name, conflicts: [], reasons: [], reason_count: 0, error: null, saved: savedLink })
@@ -288,6 +291,26 @@ describe('funding panel and the list of the period', () => {
     // Obsah konceptu se nezměnil, znovu se načte jen stav proti období.
     expect(w.emitted('changed')).toBeUndefined()
     expect([j6.fundingPools.mock.calls.length, funding.missing.mock.calls.length]).toEqual([2, 2])
+  })
+
+  it('a change of the period made elsewhere reloads the states without a new draft revision', async () => {
+    j6.fundingPools.mockResolvedValue({ draft, after: null, rows: [{ pool_kind: 'revenue', anchor: 'line:1', payload: { evidence: 'a' }, record_hash: 'h' }], period_states: { [POOL]: 'none' } })
+    const w = pools()
+    await flushPromises()
+    expect(w.get(at('period-state')).text()).toBe('Neuloženo k období')
+    j6.fundingPools.mockResolvedValue({ draft, after: null, rows: [{ pool_kind: 'revenue', anchor: 'line:1', payload: { evidence: 'a' }, record_hash: 'h' }], period_states: { [POOL]: 'same' } })
+    await w.setProps({ periodToken: 1 })
+    await flushPromises()
+    expect(w.get(at('period-state')).text()).toBe('Uloženo k období')
+    expect(funding.missing).toHaveBeenCalledTimes(2)
+  })
+
+  it('says to use the decisions first when a record only waits for them', async () => {
+    funding.missing.mockResolvedValue(missing([unused({ reasons: [{ source_id: 'line:7', reason: 'undecided' }], reason_count: 1 })]))
+    const w = list()
+    await flushPromises()
+    expect(w.get(at('period-funding-hint')).text()).toContain('Nejdřív použijte uložená rozhodnutí')
+    expect(w.find(at('period-funding-apply')).exists()).toBe(false)
   })
 
   it('lists saved pools with source, refunds and net amount and warns about links on cancelling', async () => {

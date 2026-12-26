@@ -36,12 +36,14 @@ export function fundingContent(t: Translate, locale: string, record: PeriodRecor
 }
 
 export type FundingAction = 'apply' | 'save' | 'take' | 'cancel'
+/** Stačí použít uložená rozhodnutí nebo vyřešit fond; krok jen pro tento záznam by nic nespravil. */
+export const waitsForOthers = (reasons: PeriodFundingReason[]) => reasons.some(item => ['not_applied', 'undecided', 'pool_missing'].includes(item.reason))
 /** Co s nepoužitým záznamem: použít, převzít k úpravě, uložit znovu; zrušit jde každý platný. */
 export function unusedActions(row: PeriodFundingUnused): FundingAction[] {
   const active = row.saved?.state === 'active'
-  // Nejdřív je potřeba použít uložená rozhodnutí nebo vyřešit fond; krok jen pro tento záznam by nic nespravil a důvod to říká.
-  const waits = row.reasons.some(item => item.reason === 'not_applied' || item.reason === 'pool_missing')
-  const steps: FundingAction[] = row.reason === 'other_posture' ? ['take'] : row.reason === 'support' ? (waits ? [] : ['save']) : ['apply', ...(row.saved ? ['take' as const] : [])]
+  // Samotný platný záznam jde použít, jen když jeho opory sedí.
+  const usable = !active || !row.reasons.length
+  const steps: FundingAction[] = row.reason === 'other_posture' ? ['take'] : row.reason === 'support' ? (waitsForOthers(row.reasons) ? [] : ['save']) : [...(usable ? ['apply' as const] : []), ...(row.saved ? ['take' as const] : [])]
   return active ? [...steps, 'cancel'] : steps
 }
 /** Akce u řádku náhledu celého konceptu; co jde provést hromadně, tlačítko u řádku nemá. */

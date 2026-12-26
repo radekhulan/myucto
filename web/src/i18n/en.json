@@ -48786,6 +48786,7 @@
       "dependentFunding": "Saved pools ({pool}) and links ({link}) that rely on the decisions will no longer apply. Save them again afterwards.",
       "affected": "Overwriting the decisions invalidates the pools ({pool}) and links ({link}) saved for the period that rely on them. Save them again with the whole draft.",
       "unchanged": "Nothing was written, the state changed since the preview. The reason is shown below.",
+      "waits": "The record relies on decisions or a pool that the draft does not have in the saved form. First use the saved decisions for the whole draft (the Apply saved button).",
       "refusedAfter": "Pool and link changes not made because the state changed since the preview: {count}. Prepare the preview again.",
       "actions": {
         "apply": "Use saved",

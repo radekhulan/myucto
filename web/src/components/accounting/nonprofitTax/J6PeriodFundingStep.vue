@@ -8,7 +8,7 @@ import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { formSubBox } from '@/components/ui/formStyles'
 import { useToast } from '@/composables/useToast'
 import { money } from './j6Labels'
-import { fundingContent, fundingKeyLabel, fundingLineLabel, fundingReasonText } from './j6PeriodFunding'
+import { fundingContent, fundingKeyLabel, fundingLineLabel, fundingReasonText, waitsForOthers } from './j6PeriodFunding'
 import { periodErrorMessage } from './j6PeriodRecords'
 
 /**
@@ -117,7 +117,7 @@ async function run() {
 
     <p v-if="idle" role="alert" data-test="period-funding-step-idle" class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.funding.unchanged') }}</p>
     <template v-if="plan">
-      <p data-test="period-funding-step-class">{{ t(`nonprofitTaxPeriodRecords.funding.${props.mode}.one.${name}`) }}</p>
+      <p v-if="name" data-test="period-funding-step-class">{{ t(props.mode === 'apply' && name === 'confirm' && waitsForOthers(item?.reasons ?? []) ? 'nonprofitTaxPeriodRecords.funding.waits' : `nonprofitTaxPeriodRecords.funding.${props.mode}.one.${name}`) }}</p>
       <p v-if="item?.error" class="text-warning-700">{{ item.error.message }}</p>
       <ul v-if="item?.reasons.length" class="list-disc space-y-0.5 pl-4 text-xs">
         <li v-for="(reason, index) in item.reasons" :key="index">{{ fundingReasonText(t, reason, entries) }}</li>

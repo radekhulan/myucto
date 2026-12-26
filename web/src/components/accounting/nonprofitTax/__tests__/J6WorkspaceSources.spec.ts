@@ -8,7 +8,7 @@ import J6AssessmentWorkspace from '../J6AssessmentWorkspace.vue'
 /** Hlavička podkladů, obnova po hromadném doplnění, náhled a průběh potvrzení se skutečnými texty (#402 krok 7). */
 const api = vi.hoisted(() => ({
   periodSummary: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), sourceFindings: vi.fn(), sourceFindingLines: vi.fn(), restorePreview: vi.fn(), restorePreviewPage: vi.fn(),
-  preview: vi.fn(), previewPage: vi.fn(), confirm: vi.fn(), activities: vi.fn(), decisions: vi.fn(), patchDecisions: vi.fn(), sourceGroups: vi.fn(), openDraft: vi.fn(), resetDraft: vi.fn(), pinLegalProfile: vi.fn(), restore: vi.fn(), withdraw: vi.fn(), convert: vi.fn(),
+  preview: vi.fn(), previewPage: vi.fn(), confirm: vi.fn(), activities: vi.fn(), decisions: vi.fn(), patchDecisions: vi.fn(), sourceGroups: vi.fn(), openDraft: vi.fn(), resetDraft: vi.fn(), pinLegalProfile: vi.fn(), restore: vi.fn(), withdraw: vi.fn(), convert: vi.fn(), fundingPools: vi.fn(),
 }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
@@ -74,6 +74,22 @@ describe('J6 workspace source state', () => {
     expect(api.sourceFindings).not.toHaveBeenCalled()
     expect(api.sourceFindingLines).not.toHaveBeenCalled()
     expect(api.preview).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('an open funding card follows records saved or cancelled in the period panel', async () => {
+    api.fundingPools.mockResolvedValue({ draft: draft(), rows: [], after: null, period_states: {} })
+    const w = await render()
+    await w.get('[data-test=tab-pools]').trigger('click')
+    await flushPromises()
+    expect(api.fundingPools).toHaveBeenCalledTimes(1)
+    const panel = w.getComponent({ name: 'J6PeriodRecordsPanel' })
+    panel.vm.$emit('stored')
+    await flushPromises()
+    expect(api.fundingPools).toHaveBeenCalledTimes(2)
+    panel.vm.$emit('cancelled')
+    await flushPromises()
+    expect(api.fundingPools).toHaveBeenCalledTimes(3)
     w.unmount()
   })
 

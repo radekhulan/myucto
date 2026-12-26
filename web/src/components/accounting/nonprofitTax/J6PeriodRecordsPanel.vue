@@ -49,6 +49,8 @@ const emit = defineEmits<{
   started: []
   /** Zrušena uložená rozhodnutí období. */
   cancelled: []
+  /** Zápis k období proběhl, celý nebo zčásti. */
+  stored: []
   busy: [value: boolean]
   /** Běží zápis: plocha zatím nenačte přehled. */
   writing: [value: boolean]
@@ -172,6 +174,11 @@ function cancelled() {
   outdated.value = true
   emit('cancelled')
 }
+/** Fond nebo vazbu změnila karta Financování: seznam uložených i náhled ukazují starší stav období. */
+function periodChanged() {
+  outdated.value = true
+  listToken.value++
+}
 /** Převzetí nebo zrušení jednoho záznamu ze seznamu náhledu. */
 function fundingChanged(value: J6DraftEnvelope | null) {
   listToken.value++
@@ -219,15 +226,20 @@ async function run() {
       }
     }
     if (left()) return interrupted()
+    // Uložení revizi konceptu nemění, karty Financování by jinak dál ukazovaly dřívější stav.
+    emit('stored')
     if (!out.complete) emit('failed', out.failure)
-    else toast.success(t(`nonprofitTaxPeriodRecords.${mode}.done`, { count }, count))
+    else {
+      const written = performed.value.funding.map(item => t(`nonprofitTaxPeriodRecords.funding.${mode}.written.${item.kind}`, { count: item.count }))
+      toast.success([...(count || !written.length ? [t(`nonprofitTaxPeriodRecords.${mode}.done`, { count }, count)] : []), ...written].join(' '))
+    }
     if (uncertain) emit('outdated')
   } finally {
     acting.value = false
     void keepFocus()
   }
 }
-defineExpose({ open })
+defineExpose({ open, periodChanged })
 </script>
 
 <template>

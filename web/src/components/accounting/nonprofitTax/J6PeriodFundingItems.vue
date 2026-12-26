@@ -14,7 +14,7 @@ import { fundingContent, fundingKeyLabel, fundingReasonText, type FundingAction 
 /** Fondy a vazby s důvodem a nápravou: použít, uložit znovu, převzít k úpravě, zrušit. */
 export interface FundingListItem {
   kind: PeriodFundingKind; key: string; text: string; reasons: PeriodFundingReason[]; reasonCount: number
-  conflicts?: string[]; error?: string; saved: PeriodRecordFunding | null; actions: FundingAction[]
+  conflicts?: string[]; error?: string; hint?: string; saved: PeriodRecordFunding | null; actions: FundingAction[]
 }
 const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; items: FundingListItem[]; entries: PeriodFundingEntries
   /** Stav období, ze kterého seznam vznikl; zrušení ho ověří. */
@@ -78,6 +78,7 @@ async function cancel(note: string) {
       </ul>
       <p v-if="item.reasonCount > item.reasons.length" class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.moreItems', { shown: item.reasons.length, total: item.reasonCount }) }}</p>
       <p v-for="key in item.conflicts ?? []" :key="key" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.funding.conflictWith', { pool: fundingKeyLabel(t, 'pool', key, props.entries) }) }}</p>
+      <p v-if="item.hint" data-test="period-funding-hint" class="text-xs text-neutral-700">{{ item.hint }}</p>
       <template v-if="item.saved">
         <p class="break-words text-xs">{{ t(item.saved.state === 'cancelled' ? 'nonprofitTaxPeriodRecords.funding.cancelledContent' : 'nonprofitTaxPeriodRecords.funding.savedContent', { content: fundingContent(t, locale, item.saved) }) }}
           ({{ item.saved.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor') }}, {{ utcDateTimeLabel(locale, item.saved.created_at) }})</p>

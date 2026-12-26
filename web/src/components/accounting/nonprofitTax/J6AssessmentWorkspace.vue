@@ -916,6 +916,9 @@ function assessSource(view: J6SourceView) {
   editorTarget.value = { source_id: view.row.id, payload: view.decision ?? null, view }
 }
 const recordsPanel = ref<InstanceType<typeof J6PeriodRecordsPanel> | null>(null)
+/** Změna uložených záznamů období z horního panelu: otevřená karta Financování si načte stav znovu. */
+const periodToken = ref(0)
+function periodStored() { periodToken.value++ }
 /** Uzavřené období: uložená rozhodnutí se jen zobrazí. */
 const recordsLocked = computed(() => serverAction(draft.value ? 'group' : 'open')?.code === LOCKED)
 /** Proč teď nejde uložit ani použít rozhodnutí období. */
@@ -1441,7 +1444,7 @@ onMounted(() => {
 
     <J6PeriodRecordsPanel v-if="current && !loading" ref="recordsPanel" :key="props.supplierId + ':' + props.periodId" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
       :can-manage="props.canManage" :disabled="recordsBlocked" :disabled-reason="recordsReason" :busy="busy" :locked="recordsLocked" :leave-report="groupLeaveReport"
-      @changed="adoptChanged" @started="clearError" @failed="report" @outdated="recordsOutdated" @busy="(value: boolean) => { recordsBusy = value }" @writing="recordsWritingChanged" @cancelled="proposalsPanel?.reload()" @assess="assessSaved" />
+      @changed="adoptChanged" @started="clearError" @failed="report" @outdated="recordsOutdated" @busy="(value: boolean) => { recordsBusy = value }" @writing="recordsWritingChanged" @cancelled="periodStored(); proposalsPanel?.reload()" @stored="periodStored" @assess="assessSaved" />
     <template v-if="draft">
       <StepPanel ref="draftPanel" tabindex="-1" :title="t('nonprofitTaxJ6.draft', { id: draft.id })" :description="t('nonprofitTaxJ6.revision', { revision: draft.revision_no })">
         <template #aside><StatusBadge :tone="capabilities?.source_complete ? 'success' : 'warning'">{{ capabilities?.source_complete ? t('nonprofitTaxJ6.sourceComplete') : t('nonprofitTaxJ6.sourceIncomplete') }}</StatusBadge></template>
@@ -1480,7 +1483,7 @@ onMounted(() => {
       <J6ActivitiesPanel v-else-if="active === 'activities'" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft" :editable="editable" :busy="busy"
         @changed="adoptPanel" @failed="report" @busy="childBusy" />
       <J6FundingPanel v-else-if="active === 'pools' || active === 'links'" :key="active" :as-of="periodEnd" :section="active" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
-        :editable="editable" :busy="busy" @changed="adoptPanel" @failed="report" @busy="childBusy" />
+        :editable="editable" :busy="busy" :period-token="periodToken" @changed="adoptPanel" @failed="report" @busy="childBusy" @stored="recordsPanel?.periodChanged()" />
 
       <section v-else-if="active === 'preview'" class="space-y-4">
         <div v-if="!preview" data-test="no-preview" class="space-y-3 rounded-lg border border-neutral-200 bg-surface p-4 text-sm text-neutral-600">

@@ -51660,6 +51660,7 @@
       "dependentFunding": "Zrušením přestanou platit i uložené fondy (počet: {pool}) a vazby (počet: {link}), které na rozhodnutích stojí. Uložte je pak znovu.",
       "affected": "Přepsáním rozhodnutí přestanou platit fondy (počet: {pool}) a vazby (počet: {link}) uložené k období, které na nich stojí. Uložte je znovu s celým konceptem.",
       "unchanged": "Nic se nezapsalo, stav se od náhledu změnil. Důvod je uvedený níže.",
+      "waits": "Záznam stojí na rozhodnutích nebo fondu, které koncept nemá v uložené podobě. Nejdřív použijte uložená rozhodnutí s celým konceptem (tlačítko Použít uložená).",
       "refusedAfter": "Neprovedené změny fondů a vazeb, stav se od náhledu změnil: {count}. Připravte náhled znovu.",
       "actions": {
         "apply": "Použít uložené",

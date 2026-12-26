@@ -127,8 +127,10 @@ final readonly class J6PeriodFundingService
             $now = $found[$id] ?? null;
             $state = match (true) {
                 $before === null => 'added',
+                // Důvod, proč rok neplatí, má přednost: jeho řádky se pak ani nečtou.
+                $before['prior'] && $supports['lines'][$id]['reason'] !== null => $supports['lines'][$id]['reason'],
                 $now === null => $supports['lines'][$id]['prior'] ? 'prior_missing' : 'vanished',
-                $before['prior'] => $supports['lines'][$id]['reason'] ?? ($before['support'][2] === $now['fact_hash'] ? null : 'changed'),
+                $before['prior'] => ($before['support'][2] === $now['fact_hash'] ? null : 'changed'),
                 $before['support'][2] !== $now['fact_hash'] => 'changed',
                 $now['decision'] === null => 'undecided',
                 $before['support'][1] !== $now['decision'] => 'differs',

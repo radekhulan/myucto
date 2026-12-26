@@ -5,7 +5,7 @@ import type { J6Draft, J6DraftEnvelope } from '@/api/nonprofitTaxJ6Types'
 import { nonprofitTaxPeriodFundingApi, type PeriodFundingMissing } from '@/api/nonprofitTaxPeriodFunding'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import J6PeriodFundingItems, { type FundingListItem } from './J6PeriodFundingItems.vue'
-import { unusedActions } from './j6PeriodFunding'
+import { unusedActions, waitsForOthers } from './j6PeriodFunding'
 
 /**
  * Fondy a vazby uložené k období, které koncept nepoužívá v platné podobě. Výpočet by je mlčky vynechal, proto je ukazuje
@@ -24,6 +24,7 @@ let ticket = 0
 
 const items = computed<FundingListItem[]>(() => (list.value?.rows ?? []).map(row => ({ kind: row.record_kind, key: row.record_key,
   text: t('nonprofitTaxPeriodRecords.funding.unused.' + (row.reason === 'outdated' && row.saved?.state !== 'active' ? 'outdated_cancelled' : row.reason)),
+  hint: waitsForOthers(row.reasons) ? t('nonprofitTaxPeriodRecords.funding.waits') : undefined,
   reasons: row.reasons, reasonCount: row.reason_count, saved: row.saved, actions: unusedActions(row) })))
 
 async function load(offset = 0) {

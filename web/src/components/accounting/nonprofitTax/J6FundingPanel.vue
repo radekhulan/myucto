@@ -22,8 +22,12 @@ import { contextMap, type J6SourceView } from './j6SourceView'
  * (vazba výnosu na náklad). Řádky podkladu se vybírají z tabulky podkladů konceptu, ne zápisem
  * identifikátoru; částky se zadávají v Kč. Každá změna jde na server jednou dávkou a vrací nový koncept.
  */
-const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; editable: boolean; busy: boolean; section: 'pools' | 'links'; asOf?: string | null }>()
-const emit = defineEmits<{ changed: [envelope: J6DraftEnvelope]; failed: [error: unknown]; busy: [value: boolean] }>()
+const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; editable: boolean; busy: boolean; section: 'pools' | 'links'; asOf?: string | null
+  /** Změnou se stav záznamů proti období načte znovu; revize konceptu se při uložení k období nemění. */
+  periodToken?: number }>()
+const emit = defineEmits<{ changed: [envelope: J6DraftEnvelope]; failed: [error: unknown]; busy: [value: boolean]
+  /** Karta změnila záznam uložený k období. */
+  stored: [] }>()
 const { t, locale } = useI18n()
 const toast = useToast()
 // Fond a vazba mají vlastní chybu částky i její id: hláška jednoho formuláře se nesmí ukázat ani odkázat u druhého.
@@ -178,10 +182,15 @@ async function previous() {
   await load(position)
 }
 /** Uložení k období obsah konceptu nemění, jen stav proti období: seznam zůstane na své stránce. */
-function periodDone() {
+function reloadPeriod() {
   missingToken.value++
   void load(cursor.value)
 }
+function periodDone() {
+  reloadPeriod()
+  emit('stored')
+}
+watch(() => props.periodToken, reloadPeriod)
 async function mutate(run: () => Promise<J6DraftEnvelope>, done?: () => void, notice?: string) {
   if (props.busy) return
   emit('busy', true)
@@ -314,7 +323,7 @@ onMounted(() => { void load(null) })
 
     <template v-else>
     <J6PeriodFundingMissing :supplier-id="supplierId" :period-id="periodId" :draft="draft" :editable="editable" :busy="busy" :reload-token="missingToken"
-      @changed="value => emit('changed', value)" @done="load(cursor)" @failed="(value: unknown) => emit('failed', value)" @busy="value => emit('busy', value)" />
+      @changed="value => emit('changed', value)" @done="load(cursor); emit('stored')" @failed="(value: unknown) => emit('failed', value)" @busy="value => emit('busy', value)" />
     <template v-if="section === 'pools'">
       <div class="grid gap-3 rounded-lg border border-neutral-200 bg-surface p-4 md:grid-cols-2">
         <label :class="formLabel">{{ t('nonprofitTaxJ6.poolKind') }}

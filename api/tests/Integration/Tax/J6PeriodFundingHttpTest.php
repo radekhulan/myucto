@@ -482,6 +482,31 @@ final class J6PeriodFundingHttpTest extends TestCase
         self::assertSame([['pool', 'support'], ['link', 'support']], $this->reasons($this->http('GET', $this->path($draft) . '/period-funding/missing')[1]));
     }
 
+    /** Změna řádku dřívějšího roku: nejdřív neplatí jeho posouzení, po novém posouzení čeká fond na potvrzení kvůli změněnému řádku. Výpis před převzetím říká totéž. */
+    public function testChangedPriorRowIsNamedInEveryState(): void
+    {
+        [, $year, $assessment] = $this->priorYear();
+        $record = $this->record('pool');
+        $this->actor = $this->borek;
+        $other = $this->decisionsOnly($this->open());
+        $states = function () use ($other, $record): array {
+            $pool = $this->http('POST', $this->path($other) . '/period-funding/pool/apply-plan', ['revision' => $other['revision_no']])[1];
+            [$status, $take] = $this->http('POST', $this->path($other) . '/period-funding/take-plan', ['revision' => $other['revision_no'], 'record_id' => $record['id']]);
+            self::assertSame([200, ['confirm' => 1]], [$status, $pool['counts']]);
+            return [$pool['items'][0]['reasons'][0]['reason'], $take['changes'][0]['reason'], $take['changes'][0]['current_cents']];
+        };
+        $this->amount($this->grant, '90000.00');
+        self::assertSame(['prior_unproven', 'prior_unproven', null], $states());
+        self::assertSame(200, $this->http('POST', '/periods/' . $year . '/nonprofit-tax/assessments/' . $assessment['assessment_id'] . '/withdraw', ['reason' => 'Syntetické odvolání', 'idempotency_key' => 'odvolani'])[0]);
+        self::assertSame(['prior_unconfirmed', 'prior_unconfirmed', null], $states());
+        [$this->period, $later] = [$year, $this->period];
+        $first = $this->patch($this->patch($this->restore($this->open()), 'activities', [$this->activity($this->kind)]), 'decisions', [['source_id' => 'line:' . $this->grant, 'payload' => $this->grantPayload()]]);
+        [$status, $body] = $this->confirm($first, $this->preview($first), key: 'opraveny-rok');
+        self::assertSame(200, $status, json_encode($body));
+        $this->period = $later;
+        self::assertSame(['changed', 'changed', 9000000], $states());
+    }
+
     /**
      * Doložená úprava schodku dřívějších let stojí i na dřívějším čerpání zdroje, které výpočet proti její částce neověřuje.
      * Fond bez úpravy na něm nestojí, přečerpání u něj odmítne výpočet.
