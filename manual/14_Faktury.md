@@ -95,7 +95,14 @@ Typický začátek měsíce:
 **Označit za zaplacené:**
 
 1. V seznamu zaškrtněte vystavené, odeslané nebo upomínkované faktury.
-2. Klikněte na **Označit za zaplacené (N)** a potvrďte. Použije se dnešní datum.
+2. Klikněte na **Označit za zaplacené (N)**.
+3. Zkontrolujte **Datum úhrady** (předvyplněné je dnešní) a potvrďte. Datum platí pro všechny vybrané faktury.
+
+Pokud firma eviduje tržby (EET), potvrzením zároveň říkáte, že zákazníci zaplatili na dálku:
+převodem, inkasem, platební bránou nebo na poštovní dobírku. Takové platby se do EET neposílají.
+Faktury s jinou formou úhrady (například **Hotově** nebo **Platební karta**) akce vynechá a vypíše
+jejich čísla. Platbu u nich přijměte jednotlivě přes **Přijmout platbu**, viz [121. EET](121_EET.md).
+Zásilku, kterou zákazník nepřevzal a dobírku nezaplatil, z výběru vyřaďte.
 
 **Odeslat upomínky:**
 
@@ -570,7 +577,7 @@ vidět. Na telefonu je součet v nabídce, kterou otevře tlačítko **Akce**.
 | **Vystavit (N)** | Hromadně vystaví vybrané koncepty. Koncept s ručně vyplněným číslem si ho ponechá, koncept bez čísla dostane číslo z číselné řady. Potvrzení ukáže počty obou skupin, akce je nevratná | Koncepty |
 | **Vystavit znovu (N)** | Vytvoří klony jako nové koncepty s posunutým měsícem v popiscích položek (`3/2026 → 4/2026`). Žádný se nevystaví ani neodešle automaticky | Faktury libovolného stavu |
 | **Odeslat klientovi (N)** | Hromadně odešle e-mail s PDF přílohou na hlavní adresu klienta a fakturační e-maily zakázky | Vystavené, neodeslané |
-| **Označit za zaplacené (N)** | Ručně označí jako zaplacené dnešním datem | Vystavené / odeslané / upomínkované |
+| **Označit za zaplacené (N)** | Ručně označí jako zaplacené ke zvolenému datu, se zapnutou EET jen platby na dálku | Vystavené / odeslané / upomínkované |
 | **Odeslat upomínky (N)** | Pošle upomínkový e-mail (hromadná akce neuplatňuje ochrannou lhůtu, ta platí jen u automatiky, viz [22. Upomínky](22_Upominky.md)) | Po splatnosti, nezaplacené |
 | **PDF export (N)** | Sloučí PDF vybraných vystavených dokladů do jednoho souboru, volitelně jej elektronicky podepíše nastaveným profilem | Vystavené faktury a dobropisy, maximálně 100 dokladů |
 | **Zaúčtovat (N)** | Zaúčtuje vybrané do deníku jednu po druhé (chyba jedné neblokuje ostatní), na konci souhrn. Max 500 dokladů na dávku | Vystavené a dosud nezaúčtované, jen podvojné účetnictví, viz [§ 16.10.3](16_Faktura_PDF.md#16103-zauctovani-do-deniku) |

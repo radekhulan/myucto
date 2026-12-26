@@ -3,13 +3,16 @@ import { computed, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { accountingApi, type AccountingPeriod } from '@/api/accounting'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
-import type { J6Draft, J6DraftEnvelope, J6LineContext, J6LinkRow, J6MemberRow, J6PoolKind, J6PoolRow, J6SourceRow } from '@/api/nonprofitTaxJ6Types'
+import type { J6Draft, J6DraftEnvelope, J6LineContext, J6LinkRow, J6MemberRow, J6PeriodState, J6PoolKind, J6PoolRow, J6SourceRow } from '@/api/nonprofitTaxJ6Types'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import StatusBadge from '@/components/ui/StatusBadge.vue'
 import FieldNote from '@/components/ui/FieldNote.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput, formLabel, formTextarea } from '@/components/ui/formStyles'
 import { useToast } from '@/composables/useToast'
 import { centsText, parseCents } from '@/utils/nonprofitTaxDraft'
+import J6PeriodFundingMissing from './J6PeriodFundingMissing.vue'
+import J6PeriodFundingStep from './J6PeriodFundingStep.vue'
 import J6SourceTable from './J6SourceTable.vue'
 import { journalLineLabel, money } from './j6Labels'
 import { contextMap, type J6SourceView } from './j6SourceView'
@@ -19,8 +22,12 @@ import { contextMap, type J6SourceView } from './j6SourceView'
  * (vazba výnosu na náklad). Řádky podkladu se vybírají z tabulky podkladů konceptu, ne zápisem
  * identifikátoru; částky se zadávají v Kč. Každá změna jde na server jednou dávkou a vrací nový koncept.
  */
-const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; editable: boolean; busy: boolean; section: 'pools' | 'links'; asOf?: string | null }>()
-const emit = defineEmits<{ changed: [envelope: J6DraftEnvelope]; failed: [error: unknown]; busy: [value: boolean] }>()
+const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; editable: boolean; busy: boolean; section: 'pools' | 'links'; asOf?: string | null
+  /** Změnou se stav záznamů proti období načte znovu; revize konceptu se při uložení k období nemění. */
+  periodToken?: number }>()
+const emit = defineEmits<{ changed: [envelope: J6DraftEnvelope]; failed: [error: unknown]; busy: [value: boolean]
+  /** Karta změnila záznam uložený k období. */
+  stored: [] }>()
 const { t, locale } = useI18n()
 const toast = useToast()
 // Fond a vazba mají vlastní chybu částky i její id: hláška jednoho formuláře se nesmí ukázat ani odkázat u druhého.
@@ -32,6 +39,19 @@ type PickTarget = 'anchor' | 'member' | 'source' | 'cost'
 
 const pools = ref<J6PoolRow[]>([])
 const links = ref<J6LinkRow[]>([])
+/** Stav řádků stránky proti období a rozpracované uložení nebo použití jednoho z nich. */
+const states = ref<Record<string, J6PeriodState>>({})
+const step = ref<{ key: string; mode: 'save' | 'apply' } | null>(null)
+const missingToken = ref(0)
+/** PHP prázdnou mapu posílá jako []. */
+const stateMap = (map: Record<string, J6PeriodState> | [] | undefined): Record<string, J6PeriodState> => !map || Array.isArray(map) ? {} : map
+const stateOf = (key: string): J6PeriodState => states.value[key] ?? 'none'
+const STATE_TONES = { none: 'neutral', same: 'success', equal: 'success', differs: 'warning', outdated: 'warning', cancelled: 'warning' } as const
+/** Shodný převzatý záznam nemá co ukládat; zastaralý převzatý jde jen znovu použít. */
+const periodSteps = (key: string): ('save' | 'apply')[] => {
+  const state = stateOf(key)
+  return state === 'same' ? [] : state === 'outdated' ? ['apply'] : state === 'none' || state === 'cancelled' ? ['save'] : ['save', 'apply']
+}
 const after = ref<string | null>(null)
 /** Seznam fondů nebo vazeb se aspoň jednou načetl: do té doby se prázdný stav neukazuje. */
 const loaded = ref(false)
@@ -137,12 +157,14 @@ async function load(position: string | null) {
       if (current !== ticket) return
       remember(page)
       pools.value = page.rows
+      states.value = stateMap(page.period_states)
       after.value = page.after
     } else {
       const page = await nonprofitTaxJ6Api.fundingLinks(props.supplierId, props.periodId, props.draft.id, position, PAGE_LIMIT)
       if (current !== ticket) return
       remember(page)
       links.value = page.rows
+      states.value = stateMap(page.period_states)
       after.value = page.after
     }
     cursor.value = position
@@ -158,6 +180,15 @@ async function previous() {
   const position = back.value.pop()
   if (position === undefined) return
   await load(position)
+}
+/** Uložení k období obsah konceptu nemění, jen stav proti období: seznam zůstane na své stránce. */
+function reloadPeriod() {
+  missingToken.value++
+  void load(cursor.value)
+}
+function periodDone() {
+  reloadPeriod()
+  emit('stored')
 }
 async function mutate(run: () => Promise<J6DraftEnvelope>, done?: () => void, notice?: string) {
   if (props.busy) return
@@ -255,7 +286,10 @@ async function changeMember(id: string, remove = false) {
 }
 
 // Nová revize konceptu (i po vlastní změně): seznamy znovu od začátku, vybrané řádky a jejich popisy zůstanou.
-watch(() => props.draft.revision_no, () => {
+// Změna uložených záznamů shora revizi nemění: seznam zůstane na své stránce, rozevřený krok stojí na dřívějším stavu.
+watch(() => [props.draft.revision_no, props.periodToken], ([revision], [previous]) => {
+  step.value = null
+  if (revision === previous) return reloadPeriod()
   back.value = []
   void load(null)
   if (memberPool.value) {
@@ -288,7 +322,10 @@ onMounted(() => { void load(null) })
       </div>
     </template>
 
-    <template v-else-if="section === 'pools'">
+    <template v-else>
+    <J6PeriodFundingMissing :supplier-id="supplierId" :period-id="periodId" :draft="draft" :editable="editable" :busy="busy" :reload-token="missingToken"
+      @changed="value => emit('changed', value)" @done="load(cursor); emit('stored')" @failed="(value: unknown) => emit('failed', value)" @busy="value => emit('busy', value)" />
+    <template v-if="section === 'pools'">
       <div class="grid gap-3 rounded-lg border border-neutral-200 bg-surface p-4 md:grid-cols-2">
         <label :class="formLabel">{{ t('nonprofitTaxJ6.poolKind') }}
           <select v-model="poolDraft.pool_kind" data-test="pool-kind" :class="formInput" class="mt-1" @change="poolDraft.anchor = ''">
@@ -322,15 +359,19 @@ onMounted(() => { void load(null) })
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div>
             <strong>{{ t('nonprofitTaxJ6.funding.poolKinds.' + row.pool_kind) }} · {{ sourceLabel(row.anchor) }}</strong>
+            <StatusBadge :tone="STATE_TONES[stateOf(row.pool_kind + '|' + row.anchor)]" class="ml-2" data-test="period-state">{{ t('nonprofitTaxPeriodRecords.funding.states.' + stateOf(row.pool_kind + '|' + row.anchor)) }}</StatusBadge>
             <p class="text-sm text-neutral-600">{{ row.payload.evidence }}</p>
             <p v-if="row.payload.prior_period_review" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.funding.adjustment') }}: <span class="font-mono">{{ money(lang, row.payload.prior_period_review.adjustment_cents) }}</span></p>
           </div>
           <div class="flex flex-wrap gap-2">
+            <button v-for="mode in periodSteps(row.pool_kind + '|' + row.anchor)" :key="mode" type="button" :data-test="'period-' + mode" class="whitespace-nowrap" :class="btnOutline(mode === 'save' ? 'success' : 'primary')" :disabled="!editable || busy" @click="step = { key: row.pool_kind + '|' + row.anchor, mode }"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="mode === 'save' ? ICONS.archive : ICONS.download" /></svg>{{ t(`nonprofitTaxPeriodRecords.funding.${mode}.action`) }}</button>
             <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="pool-members" @click="showMembers(row)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.eye" /></svg>{{ t('nonprofitTaxJ6.funding.members') }}</button>
             <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" @click="editPool(row)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.edit" /></svg>{{ t('nonprofitTaxJ6.edit') }}</button>
-            <button type="button" class="whitespace-nowrap" :class="btnOutline('danger')" :disabled="!editable || busy" @click="deletePool(row)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.remove') }}</button>
+            <button type="button" class="whitespace-nowrap" data-test="pool-delete" :class="btnOutline('danger')" :disabled="!editable || busy" @click="deletePool(row)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.remove') }}</button>
           </div>
         </div>
+        <J6PeriodFundingStep v-if="step?.key === row.pool_kind + '|' + row.anchor" :key="step.mode" :supplier-id="supplierId" :period-id="periodId" :draft="draft" kind="pool" :record-key="step.key" :mode="step.mode" :disabled="busy"
+          @changed="value => emit('changed', value)" @done="periodDone" @failed="(value: unknown) => emit('failed', value)" @busy="value => emit('busy', value)" @close="step = null" />
       </article>
       <EmptyState v-if="loaded && !pools.length && !back.length" data-test="pools-empty" icon="archive" :title="t('nonprofitTaxJ6.funding.noPools')" :message="t('nonprofitTaxJ6.funding.noPoolsHint')" dense boxed />
       <div v-if="memberPool" data-test="pool-member-list" class="space-y-3 rounded-lg border border-neutral-200 bg-surface p-4">
@@ -378,12 +419,19 @@ onMounted(() => { void load(null) })
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div>
             <strong>{{ sourceLabel(row.source_id) }} → {{ sourceLabel(row.cost_id) }}</strong>
+            <StatusBadge :tone="STATE_TONES[stateOf(row.source_id + '|' + row.cost_id)]" class="ml-2" data-test="period-state">{{ t('nonprofitTaxPeriodRecords.funding.states.' + stateOf(row.source_id + '|' + row.cost_id)) }}</StatusBadge>
             <p class="text-sm"><span class="font-mono">{{ money(lang, row.payload.amount_cents) }}</span> · {{ row.payload.evidence }}</p>
           </div>
-          <button type="button" class="whitespace-nowrap" :class="btnOutline('danger')" :disabled="!editable || busy" @click="deleteLink(row)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.remove') }}</button>
+          <div class="flex flex-wrap gap-2">
+            <button v-for="mode in periodSteps(row.source_id + '|' + row.cost_id)" :key="mode" type="button" :data-test="'period-' + mode" class="whitespace-nowrap" :class="btnOutline(mode === 'save' ? 'success' : 'primary')" :disabled="!editable || busy" @click="step = { key: row.source_id + '|' + row.cost_id, mode }"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="mode === 'save' ? ICONS.archive : ICONS.download" /></svg>{{ t(`nonprofitTaxPeriodRecords.funding.${mode}.action`) }}</button>
+            <button type="button" class="whitespace-nowrap" :class="btnOutline('danger')" :disabled="!editable || busy" @click="deleteLink(row)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.remove') }}</button>
+          </div>
         </div>
+        <J6PeriodFundingStep v-if="step?.key === row.source_id + '|' + row.cost_id" :key="step.mode" :supplier-id="supplierId" :period-id="periodId" :draft="draft" kind="link" :record-key="step.key" :mode="step.mode" :disabled="busy"
+          @changed="value => emit('changed', value)" @done="periodDone" @failed="(value: unknown) => emit('failed', value)" @busy="value => emit('busy', value)" @close="step = null" />
       </article>
       <EmptyState v-if="loaded && !links.length && !back.length" data-test="links-empty" icon="link" :title="t('nonprofitTaxJ6.funding.noLinks')" :message="t('nonprofitTaxJ6.funding.noLinksHint')" dense boxed />
+    </template>
     </template>
 
     <div v-if="!picking" class="flex flex-wrap gap-2">

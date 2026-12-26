@@ -316,6 +316,7 @@ final class PreFinalizeCheckServiceTest extends TestCase
             $statements,
             $this->container->get(\MyInvoice\Repository\TaxConstantsRepository::class),
             $this->container->get(\MyInvoice\Service\Tax\Return\UnsupportedCaseDetector::class),
+            $this->container->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoCorrectionCheck::class),
         );
         $previous = ini_set('error_log', '/dev/null');
         try {
@@ -448,6 +449,7 @@ final class PreFinalizeCheckServiceTest extends TestCase
                 $statements,
                 $this->container->get(\MyInvoice\Repository\TaxConstantsRepository::class),
                 $this->container->get(\MyInvoice\Service\Tax\Return\UnsupportedCaseDetector::class),
+                $this->container->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoCorrectionCheck::class),
             );
             $computation = $this->computation(0.0);
             $computation['podklady'] = $podklady + $computation['podklady'];

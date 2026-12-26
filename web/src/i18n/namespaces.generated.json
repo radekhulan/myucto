@@ -139,6 +139,8 @@
     "nonprofitTax",
     "nonprofitTaxJ6",
     "nonprofitTaxNative",
+    "nonprofitTaxPeriodRecords",
+    "nonprofitTaxProgress",
     "number_series",
     "number_template",
     "openingXlsx",
@@ -1037,10 +1039,13 @@
       "dimensions"
     ],
     "accounting-nonprofit-tax": [
+      "checks",
       "dimensions",
       "nonprofitTax",
       "nonprofitTaxJ6",
-      "nonprofitTaxNative"
+      "nonprofitTaxNative",
+      "nonprofitTaxPeriodRecords",
+      "nonprofitTaxProgress"
     ],
     "accounting-statement-mapping": [
       "settings"
@@ -1067,7 +1072,8 @@
     ],
     "accounting-monthly-check": [
       "accruals",
-      "checks"
+      "checks",
+      "nonprofitTaxJ6"
     ],
     "accounting-tax-base-adjustments": [
       "taxReturn"
@@ -1097,6 +1103,7 @@
       "dimensions",
       "fx504",
       "nonprofitTax",
+      "nonprofitTaxJ6",
       "securities504",
       "stock"
     ],
@@ -1591,6 +1598,10 @@
       "taxReturn"
     ],
     "accounting-nonprofit-dppo": [
+      "checks",
+      "nonprofitTax",
+      "nonprofitTaxJ6",
+      "nonprofitTaxProgress",
       "taxReturn"
     ],
     "reports-cnb-rate-audit": [

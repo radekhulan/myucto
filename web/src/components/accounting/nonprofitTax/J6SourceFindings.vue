@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RouteLocationRaw } from 'vue-router'
 import { apiErrorMessage } from '@/api/errors'
@@ -144,9 +144,16 @@ async function previous() {
   await loadLines(back.value[back.value.length - 1]!, back.value.slice(0, -1))
 }
 
+const bulkPanel = ref<{ $el?: HTMLElement } | null>(null)
+/** Formulář je pod seznamem skupin, na úzké obrazovce i mimo ni: posune se na něj a předá mu fokus. */
 function openBulk(account: string | null) {
   bulkAccount.value = account
   bulkOpen.value = true
+  void nextTick(() => {
+    const panel = bulkPanel.value?.$el
+    panel?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+    if (document.hasFocus()) panel?.querySelector?.<HTMLElement>('input, select')?.focus({ preventScroll: true })
+  })
 }
 /** Po rozhodnutí se souhrn spočítá znovu, aby bylo vidět, co zbývá; plocha z něj převezme hlavičku podkladů. */
 async function onClassified() {
@@ -230,7 +237,7 @@ watch(() => [props.supplierId, props.periodId], () => {
         </button>
       </div>
     </div>
-    <J6BulkClassification v-if="bulkOpen" :supplier-id="supplierId" :period-id="periodId" :account="bulkAccount" @applied="onClassified" @uncertain="onClassified" @running="value => { applying = value }" @close="closeBulk" />
+    <J6BulkClassification v-if="bulkOpen" ref="bulkPanel" :supplier-id="supplierId" :period-id="periodId" :account="bulkAccount" @applied="onClassified" @uncertain="onClassified" @running="value => { applying = value }" @close="closeBulk" />
     <p v-if="error" role="alert" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ error }}</p>
     <p v-if="loading" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.loading') }}</p>
 

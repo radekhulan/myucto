@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6Draft, J6DraftEnvelope, J6DraftOpenRequest, J6RestoreKind, J6RestorePreview, J6RestoreRow } from '@/api/nonprofitTaxJ6Types'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import StatusBadge from '@/components/ui/StatusBadge.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { useToast } from '@/composables/useToast'
 import { j6FieldLabel, j6MethodLabel } from '@/utils/nonprofitTaxRestore'
@@ -12,7 +13,7 @@ import { j6FieldLabel, j6MethodLabel } from '@/utils/nonprofitTaxRestore'
  * Obnova konceptu J6 (#451): náhled, co z rozpracovaných dat platí pro aktuální podklady a postavení,
  * a obnova podle něj. Náhled do konceptu nezapisuje; obnova pošle otisk plánu z náhledu a server ji
  * odmítne, když se mezitím změnily podklady, postavení nebo koncept. Nepřevzatá data se neztratí,
- * čekají jako návrhy přenosu. Chyby hlásí pracovní plocha (failed → report), která podle kódu
+ * čekají jako návrhy přenosu, nebo zůstávají uložená k období. Chyby hlásí pracovní plocha (failed → report), která podle kódu
  * zneplatní zastaralý koncept nebo obnoví stav profilu; během požadavku hlásí busy.
  */
 const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; body: () => J6DraftOpenRequest; disabled: boolean }>()
@@ -43,6 +44,11 @@ function setWriting(value: boolean) {
 
 const visible = computed(() => CLASSES.filter(kind => (preview.value?.counts[kind] ?? 0) > 0))
 const proposalCount = computed(() => preview.value?.counts.proposals ?? 0)
+/** Nepřevzaté záznamy, které zůstávají jen mezi rozhodnutími uloženými k období. */
+const keptCount = computed(() => preview.value?.counts.period_kept ?? 0)
+const keptText = computed(() => keptCount.value > 0 ? t('nonprofitTaxPeriodRecords.restoreKept', { count: keptCount.value }) : '')
+const confirmMessage = computed(() => [proposalCount.value > 0 ? t('nonprofitTaxJ6.restore.confirm', { count: proposalCount.value })
+  : t(keptCount.value > 0 ? 'nonprofitTaxPeriodRecords.restoreConfirm' : 'nonprofitTaxJ6.restore.confirmAll'), keptText.value].filter(Boolean).join(' '))
 // Tělo obnovy (postavení a metoda z formuláře); jeho změna po náhledu náhled zneplatní.
 const bodyKey = computed(() => {
   try { return JSON.stringify(props.body()) } catch { return '' }
@@ -178,7 +184,7 @@ async function confirmRestore() {
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span :class="WARNING.includes(kind) ? 'text-warning-800' : ''">
               <span class="font-medium">{{ t('nonprofitTaxJ6.restore.classes.' + kind) }}</span>
-              <span class="ml-2 rounded-full bg-neutral-100 px-2 py-0.5 text-xs" data-test="restore-count">{{ preview.counts[kind] }}</span>
+              <StatusBadge tone="neutral" class="ml-2" data-test="restore-count">{{ preview.counts[kind] }}</StatusBadge>
             </span>
             <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading" data-test="restore-toggle" @click="toggle(kind)">
               <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="expanded === kind ? ICONS.eyeOff : ICONS.eye" /></svg>{{ expanded === kind ? t('nonprofitTaxJ6.restore.hide') : t('nonprofitTaxJ6.restore.show') }}
@@ -201,7 +207,8 @@ async function confirmRestore() {
           </ul>
         </li>
       </ul>
-      <p class="text-sm text-neutral-600" data-test="restore-proposals-note">{{ proposalCount > 0
+      <p v-if="keptText" class="text-sm text-warning-700" data-test="restore-kept-note">{{ keptText }}</p>
+      <p v-if="proposalCount > 0 || !keptText" class="text-sm text-neutral-600" data-test="restore-proposals-note">{{ proposalCount > 0
         ? t('nonprofitTaxJ6.restore.proposalsNote', { count: proposalCount }) : t('nonprofitTaxJ6.restore.proposalsNone') }}</p>
       <div class="flex flex-wrap gap-2">
         <button type="button" data-test="restore-apply" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="loading || props.disabled" @click="restore">
@@ -213,7 +220,7 @@ async function confirmRestore() {
       </div>
     </template>
     <ConfirmDialog v-if="asking && preview" data-test="restore-dialog" :title="t('nonprofitTaxJ6.restore.title')"
-      :message="proposalCount > 0 ? t('nonprofitTaxJ6.restore.confirm', { count: proposalCount }) : t('nonprofitTaxJ6.restore.confirmAll')"
+      :message="confirmMessage"
       :confirm-label="t('nonprofitTaxJ6.restore.apply')" variant="warning" :busy="loading" @confirm="confirmRestore" @cancel="asking = false" />
   </section>
 </template>

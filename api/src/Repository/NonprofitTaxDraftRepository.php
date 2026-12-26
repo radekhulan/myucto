@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6InBatch;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use PDO;
@@ -92,11 +93,39 @@ final class NonprofitTaxDraftRepository
         $stmt = $this->db->pdo()->prepare("SELECT record_kind,record_key,candidate_key,reason,payload_json,detail_json,created_revision
             FROM nonprofit_tax_draft_carry_proposals WHERE supplier_id=? AND draft_id=?{$cursor} ORDER BY record_kind,record_key LIMIT {$limit}");
         $stmt->execute($params);
-        return array_map(static fn (array $row): array => ['record_kind' => $row['record_kind'], 'record_key' => $row['record_key'],
+        return $this->withPeriodRecordState($supplierId, array_map(static fn (array $row): array => ['record_kind' => $row['record_kind'], 'record_key' => $row['record_key'],
             'candidate_key' => $row['candidate_key'], 'reason' => $row['reason'],
             'payload' => json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR),
             'detail' => json_decode($row['detail_json'], true, flags: JSON_THROW_ON_ERROR),
-            'created_revision' => (int) $row['created_revision']], $stmt->fetchAll(PDO::FETCH_ASSOC));
+            'created_revision' => (int) $row['created_revision']], $stmt->fetchAll(PDO::FETCH_ASSOC)));
+    }
+
+    /**
+     * Dnešní stav rozhodnutí období, ze kterého návrh vznikl: `period_record` = `current` (platná verze), nebo `superseded`
+     * (mezitím novější nebo zrušená). Změní se i po obnově, proto se čte s návrhem a neukládá do něj.
+     *
+     * @param list<array<string,mixed>> $proposals
+     * @return list<array<string,mixed>>
+     */
+    private function withPeriodRecordState(int $supplierId, array $proposals): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map(static fn (array $row): ?int => $row['detail']['period_record_id'] ?? null, $proposals))));
+        $states = [];
+        if ($ids !== []) {
+            $stmt = $this->db->pdo()->prepare("SELECT r.id,r.record_kind,r.record_key," . NonprofitTaxPeriodRecordRepository::ORIGIN_STATE . " AS record_state
+                FROM nonprofit_tax_period_records r WHERE r.supplier_id=? AND r.id IN (" . implode(',', array_fill(0, count($ids), '?')) . ')');
+            $stmt->execute([$supplierId, ...$ids]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $states[(int) $row['id']] = $row;
+        }
+        foreach ($proposals as &$proposal) {
+            $state = $states[$proposal['detail']['period_record_id'] ?? 0] ?? null;
+            unset($proposal['detail']['period_record_id']);
+            if ($state !== null && $state['record_kind'] === $proposal['record_kind'] && $state['record_key'] === $proposal['record_key']) {
+                $proposal['detail']['period_record'] = $state['record_state'];
+            }
+        }
+        unset($proposal);
+        return $proposals;
     }
 
     /**
@@ -166,12 +195,12 @@ final class NonprofitTaxDraftRepository
         return $hash === false ? null : (string) $hash;
     }
 
-    private function applyPool(int $supplierId, int $draftId, array $parts, array $payload): void
+    private function applyPool(int $supplierId, int $draftId, array $parts, array $payload, ?int $periodRecord = null): void
     {
         if (count($parts) !== 2 || !is_array($payload['payload'] ?? null) || !is_array($payload['members'] ?? null)) {
             throw new \UnexpectedValueException('Funding pool proposal is invalid.');
         }
-        $this->upsert('pool', $parts, $supplierId, $draftId, $payload['payload']);
+        $this->upsert('pool', $parts, $supplierId, $draftId, $payload['payload'], $periodRecord);
         $insert = $this->db->pdo()->prepare('INSERT IGNORE INTO nonprofit_tax_draft_funding_members(supplier_id,draft_id,pool_kind,anchor,member_id) VALUES(?,?,?,?,?)');
         foreach ($payload['members'] as $member) $insert->execute([$supplierId, $draftId, $this->poolKind($parts[0]), $this->identifier($parts[1], 'anchor'), $this->identifier($member, 'member_id')]);
     }
@@ -236,6 +265,9 @@ final class NonprofitTaxDraftRepository
         foreach ($upserts as $member) $insert->execute([$supplierId, $draftId, $poolKind, $anchor, $this->identifier($member, 'member_id')]);
         $delete = $this->db->pdo()->prepare('DELETE FROM nonprofit_tax_draft_funding_members WHERE supplier_id=? AND draft_id=? AND pool_kind=? AND anchor=? AND member_id=?');
         foreach ($deletes as $member) $delete->execute([$supplierId, $draftId, $poolKind, $anchor, $this->identifier($member, 'member_id')]);
+        // Členové patří k obsahu fondu uloženého k období: jejich úprava je ruční, i když se otisk fondu v konceptu nemění.
+        $this->db->pdo()->prepare('UPDATE nonprofit_tax_draft_funding_pools SET period_record_id=NULL WHERE supplier_id=? AND draft_id=? AND pool_kind=? AND anchor=?')
+            ->execute([$supplierId, $draftId, $poolKind, $anchor]);
         return $this->find($supplierId, $draftId, true);
     }
 
@@ -251,10 +283,11 @@ final class NonprofitTaxDraftRepository
             $cursor = " AND {$key}>?";
             $params[] = $this->identifier($after, $key);
         }
-        $stmt = $this->db->pdo()->prepare("SELECT {$key},payload_json,record_hash FROM {$definition['table']} WHERE supplier_id=? AND draft_id=?{$cursor} ORDER BY {$key} LIMIT {$limit}");
+        $stmt = $this->db->pdo()->prepare("SELECT {$key},payload_json,record_hash,period_record_id FROM {$definition['table']} WHERE supplier_id=? AND draft_id=?{$cursor} ORDER BY {$key} LIMIT {$limit}");
         $stmt->execute($params);
         return array_map(static function (array $row) use ($key): array {
-            return [$key => $row[$key], 'payload' => json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR), 'record_hash' => $row['record_hash']];
+            return [$key => $row[$key], 'payload' => json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR), 'record_hash' => $row['record_hash'],
+                'period_record_id' => $row['period_record_id'] === null ? null : (int) $row['period_record_id']];
         }, $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
@@ -267,10 +300,11 @@ final class NonprofitTaxDraftRepository
             $cursor = ' AND (pool_kind>? OR (pool_kind=? AND anchor>?))';
             array_push($params, $this->poolKind($after['pool_kind'] ?? ''), $this->poolKind($after['pool_kind'] ?? ''), $this->identifier($after['anchor'] ?? null, 'anchor'));
         }
-        $stmt = $this->db->pdo()->prepare("SELECT pool_kind,anchor,payload_json,record_hash FROM nonprofit_tax_draft_funding_pools WHERE supplier_id=? AND draft_id=?{$cursor} ORDER BY pool_kind,anchor LIMIT {$limit}");
+        $stmt = $this->db->pdo()->prepare("SELECT pool_kind,anchor,payload_json,record_hash,period_record_id FROM nonprofit_tax_draft_funding_pools WHERE supplier_id=? AND draft_id=?{$cursor} ORDER BY pool_kind,anchor LIMIT {$limit}");
         $stmt->execute($params);
         return array_map(static fn (array $row): array => ['pool_kind' => $row['pool_kind'], 'anchor' => $row['anchor'],
-            'payload' => json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR), 'record_hash' => $row['record_hash']], $stmt->fetchAll(PDO::FETCH_ASSOC));
+            'payload' => json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR), 'record_hash' => $row['record_hash'],
+            'period_record_id' => $row['period_record_id'] === null ? null : (int) $row['period_record_id']], $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
     public function fundingMemberPoolPage(int $supplierId, int $draftId, string $poolKind, string $anchor,
@@ -308,6 +342,26 @@ final class NonprofitTaxDraftRepository
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    /**
+     * Členové zadaných fondů konceptu seřazení podle klíče.
+     *
+     * @param list<string> $pools klíče `pool_kind|anchor`
+     * @return array<string,list<string>>
+     */
+    public function poolMembers(int $supplierId, int $draftId, array $pools): array
+    {
+        $definition = $this->definition('pool');
+        $out = array_fill_keys($pools, []);
+        foreach (J6InBatch::chunks($pools) as $batch) {
+            [$where, $params] = $this->keysIn($definition, $batch);
+            $stmt = $this->db->pdo()->prepare("SELECT pool_kind,anchor,member_id FROM nonprofit_tax_draft_funding_members
+                WHERE supplier_id=? AND draft_id=? AND {$where} ORDER BY pool_kind,anchor,member_id");
+            $stmt->execute([$supplierId, $draftId, ...$params]);
+            foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$kind, $anchor, $member]) $out[$kind . '|' . $anchor][] = (string) $member;
+        }
+        return $out;
+    }
+
     public function fundingLinkPage(int $supplierId, int $draftId, ?array $after = null, int $limit = 500): array
     {
         if ($limit < 1 || $limit > self::MAX_BATCH) throw new \InvalidArgumentException('Draft page limit is invalid.');
@@ -318,10 +372,11 @@ final class NonprofitTaxDraftRepository
             $source = $this->identifier($after['source_id'] ?? null, 'source_id');
             array_push($params, $source, $source, $this->identifier($after['cost_id'] ?? null, 'cost_id'));
         }
-        $stmt = $this->db->pdo()->prepare("SELECT source_id,cost_id,payload_json,record_hash FROM nonprofit_tax_draft_funding_links WHERE supplier_id=? AND draft_id=?{$cursor} ORDER BY source_id,cost_id LIMIT {$limit}");
+        $stmt = $this->db->pdo()->prepare("SELECT source_id,cost_id,payload_json,record_hash,period_record_id FROM nonprofit_tax_draft_funding_links WHERE supplier_id=? AND draft_id=?{$cursor} ORDER BY source_id,cost_id LIMIT {$limit}");
         $stmt->execute($params);
         return array_map(static fn (array $row): array => ['source_id' => $row['source_id'], 'cost_id' => $row['cost_id'],
-            'payload' => json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR), 'record_hash' => $row['record_hash']], $stmt->fetchAll(PDO::FETCH_ASSOC));
+            'payload' => json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR), 'record_hash' => $row['record_hash'],
+            'period_record_id' => $row['period_record_id'] === null ? null : (int) $row['period_record_id']], $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
     private function advance(int $supplierId, int $draftId, int $expectedRevision, array $fields = []): void
@@ -341,8 +396,105 @@ final class NonprofitTaxDraftRepository
         if ($stmt->rowCount() !== 1) throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_changed', 'Koncept posouzení mezitím změnila jiná operace.', 409);
     }
 
-    /** Zápis jednoho záznamu konceptu s otiskem (jediné místo pro PATCH i použití návrhu přenosu). */
-    private function upsert(string $kind, array $rawKeys, int $supplierId, int $draftId, array $payload): void
+    /**
+     * Záznamy konceptu podle klíčů i s původem v záznamech uložených k období. Fond vrací bez členů ({@see poolMembers()}).
+     *
+     * @param 'decision'|'activity'|'pool'|'link' $kind
+     * @param list<string> $ids
+     * @return array<string,array{payload:array<string,mixed>, record_hash:string, period_record_id:?int}>
+     */
+    public function records(int $supplierId, int $draftId, string $kind, array $ids): array
+    {
+        $definition = $this->definition($kind);
+        $columns = implode(',', $definition['keys']);
+        $out = [];
+        foreach (J6InBatch::chunks($ids) as $batch) {
+            [$where, $params] = $this->keysIn($definition, $batch);
+            $stmt = $this->db->pdo()->prepare("SELECT {$columns},payload_json,record_hash,period_record_id FROM {$definition['table']}
+                WHERE supplier_id=? AND draft_id=? AND {$where}");
+            $stmt->execute([$supplierId, $draftId, ...$params]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $key = implode('|', array_map(static fn (string $column): string => (string) $row[$column], $definition['keys']));
+                $out[$key] = ['payload' => json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR), 'record_hash' => $row['record_hash'],
+                    'period_record_id' => $row['period_record_id'] === null ? null : (int) $row['period_record_id']];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Zkopíruje do konceptu záznamy uložené k období i s původem a odebere záznamy, které uložené už neplatí (revize +1).
+     *
+     * @param array<string,array<string,array<string,mixed>>> $writes druh => klíč => uložený záznam (id, payload, record_hash); id null = převzetí k úpravě, zapíše se jako ruční
+     * @param array<string,list<string>> $deletes druh => klíče
+     */
+    public function copyPeriodRecords(int $supplierId, int $draftId, int $expectedRevision, array $writes, array $deletes): array
+    {
+        $this->advance($supplierId, $draftId, $expectedRevision);
+        foreach ($deletes as $kind => $ids) {
+            $definition = $this->definition($kind);
+            foreach (J6InBatch::chunks($ids) as $batch) {
+                [$where, $params] = $this->keysIn($definition, $batch);
+                $this->db->pdo()->prepare("DELETE FROM {$definition['table']} WHERE supplier_id=? AND draft_id=? AND {$where}")
+                    ->execute([$supplierId, $draftId, ...$params]);
+            }
+        }
+        foreach ($writes as $kind => $records) {
+            foreach ($records as $key => $record) {
+                $parts = $this->keyParts($definition = $this->definition($kind), (string) $key);
+                if ($kind === 'pool') {
+                    // Fond se zapisuje celý: členové předchozí podoby se nesmějí smíchat s uloženými.
+                    [$where, $params] = $this->keysIn($definition, [(string) $key]);
+                    $this->db->pdo()->prepare("DELETE FROM {$definition['table']} WHERE supplier_id=? AND draft_id=? AND {$where}")
+                        ->execute([$supplierId, $draftId, ...$params]);
+                    $this->applyPool($supplierId, $draftId, $parts, $record['payload'], $record['id']);
+                    continue;
+                }
+                $hash = $this->upsert($kind, $parts, $supplierId, $draftId, $record['payload'], $record['id']);
+                if (!hash_equals($record['record_hash'], $hash)) throw new \UnexpectedValueException('Period record hash is invalid.');
+            }
+        }
+        return $this->find($supplierId, $draftId, true);
+    }
+
+    /**
+     * Připíše původ záznamům konceptu, jejichž obsah se s uloženým k období shoduje. Obsah ani revizi nemění.
+     *
+     * @param array<string,int> $origins klíč záznamu => id uloženého záznamu
+     */
+    public function linkPeriodRecords(int $supplierId, int $draftId, string $kind, array $origins): void
+    {
+        $this->transactionRequired();
+        $definition = $this->definition($kind);
+        $stmt = $this->db->pdo()->prepare("UPDATE {$definition['table']} SET period_record_id=? WHERE supplier_id=? AND draft_id=? AND "
+            . implode(' AND ', array_map(static fn (string $key): string => $key . '=?', $definition['keys'])));
+        foreach ($origins as $key => $record) $stmt->execute([$record, $supplierId, $draftId, ...$this->keyParts($definition, (string) $key)]);
+    }
+
+    /** Klíč záznamu v uložených k období: identifikátory konceptu spojené `|`, který v nich být nemůže ({@see identifier()}). @return list<string> */
+    private function keyParts(array $definition, string $key): array
+    {
+        $parts = explode('|', $key);
+        if (count($parts) !== count($definition['keys'])) throw new \InvalidArgumentException('Draft identity is invalid.');
+        return array_map($this->identifier(...), $parts, $definition['keys']);
+    }
+
+    /** Podmínka na celé klíče dávky a její parametry. @param list<string> $keys @return array{0:string, 1:list<string>} */
+    private function keysIn(array $definition, array $keys): array
+    {
+        $params = [];
+        foreach ($keys as $key) array_push($params, ...$this->keyParts($definition, (string) $key));
+        if (count($definition['keys']) === 1) return ["{$definition['keys'][0]} IN (" . J6InBatch::marks($keys) . ')', $params];
+        // Porovnání n-tic `(a,b) IN (…)` MariaDB na rozsahy indexu nerozloží a četla by všechny záznamy konceptu.
+        $row = '(' . implode(' AND ', array_map(static fn (string $key): string => $key . '=?', $definition['keys'])) . ')';
+        return ['(' . implode(' OR ', array_fill(0, count($keys), $row)) . ')', $params];
+    }
+
+    /**
+     * Zápis jednoho záznamu konceptu s otiskem (jediné místo pro PATCH, použití návrhu přenosu i kopii uloženého k období).
+     * Původ v uložených rozhodnutích zapíše jen kopie; každý jiný zápis ho smaže, i se shodným obsahem.
+     */
+    private function upsert(string $kind, array $rawKeys, int $supplierId, int $draftId, array $payload, ?int $periodRecord = null): string
     {
         $definition = $this->definition($kind);
         if (count($rawKeys) !== count($definition['keys'])) throw new \InvalidArgumentException('Draft identity is invalid.');
@@ -350,10 +502,12 @@ final class NonprofitTaxDraftRepository
         foreach ($definition['keys'] as $index => $key) $keys[] = $this->identifier($rawKeys[$index] ?? null, $key);
         $hash = NonprofitTaxRules::hash(['domain' => 'J6DRAFT.' . $kind, 'keys' => $keys, 'payload' => $payload]);
         $columns = implode(',', $definition['keys']);
-        $marks = implode(',', array_fill(0, count($definition['keys']) + 4, '?'));
-        $updates = 'payload_json=VALUES(payload_json),record_hash=VALUES(record_hash)';
-        $stmt = $this->db->pdo()->prepare("INSERT INTO {$definition['table']}(supplier_id,draft_id,{$columns},payload_json,record_hash) VALUES({$marks}) ON DUPLICATE KEY UPDATE {$updates}");
-        $stmt->execute([$supplierId, $draftId, ...$keys, NonprofitTaxRules::canonicalJson($payload), $hash]);
+        $values = [$supplierId, $draftId, ...$keys, NonprofitTaxRules::canonicalJson($payload), $hash, $periodRecord];
+        $updates = 'payload_json=VALUES(payload_json),record_hash=VALUES(record_hash),period_record_id=VALUES(period_record_id)';
+        $stmt = $this->db->pdo()->prepare("INSERT INTO {$definition['table']}(supplier_id,draft_id,{$columns},payload_json,record_hash,period_record_id) VALUES("
+            . J6InBatch::marks($values) . ") ON DUPLICATE KEY UPDATE {$updates}");
+        $stmt->execute($values);
+        return $hash;
     }
 
     private function definition(string $kind): array

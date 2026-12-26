@@ -238,6 +238,8 @@ final class AnonymizationPolicy
         'nonprofit_tax_calculation_manifest_chunks' => ['chunk_hash'=>'keep'],
         'nonprofit_tax_drafts' => ['source_input_hash'=>'keep','header_json'=>'keep'],
         'nonprofit_tax_draft_activities' => ['activity_kind_id'=>'keep','payload_json'=>'keep','record_hash'=>'keep'],
+        'nonprofit_tax_period_records' => ['posture_key'=>'keep','record_kind'=>'keep','record_key'=>'keep','state'=>'keep','payload_json'=>'keep','record_hash'=>'keep',
+            'fact_hash'=>'keep','activity_kind_id'=>'keep','row_json'=>'keep','note'=>'text'],
         'nonprofit_tax_draft_decisions' => ['source_id'=>'keep','payload_json'=>'keep','record_hash'=>'keep'],
         'nonprofit_tax_draft_carry_proposals' => ['record_kind'=>'keep','record_key'=>'keep','candidate_key'=>'keep','reason'=>'keep','payload_json'=>'keep','detail_json'=>'keep'],
         'nonprofit_tax_draft_funding_links' => ['source_id'=>'keep','cost_id'=>'keep','payload_json'=>'keep','record_hash'=>'keep'],

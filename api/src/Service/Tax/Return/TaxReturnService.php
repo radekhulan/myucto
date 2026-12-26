@@ -603,7 +603,7 @@ final class TaxReturnService
             'podklady' => $computation['podklady'],
             'warnings' => $computation['warnings'],
             // E10: předfinalizační kontrolní checklist uložený spolu se snapshotem přiznání.
-            'prefinalize_check' => $preFinalize,
+            'prefinalize_check' => PreFinalizeCheckService::stored($preFinalize),
             'finalized_year' => $year,
             'variant' => $variant,
             'variant_seq' => $seq,
@@ -2393,11 +2393,15 @@ final class TaxReturnService
                     : ($check['key'] === 'period_status'
                         ? 'Pro rok přiznání neexistuje účetní období, přiznání by neslo nuly nepodložené účetnictvím. '
                             . 'Založte účetní období roku, nebo přiznání podané jinde převezměte (záložka Export, Rekonciliace proti podanému přiznání).'
-                        : ($check['key'] === 'deduction_deadline'
+                        : (in_array($check['key'], ['deduction_deadline', 'cost_corrections'], true)
                             ? implode(' ', (array) ($value['issues'] ?? []))
                             : 'Předfinalizační kontrola ' . $check['key'] . ' blokuje finalizaci.')));
         }
-        return 'Přiznání nejde finalizovat. ' . implode(' ', $parts);
+        // Jen hlášky oprav nákladů jsou přeložené, ostatní zůstávají i s úvodem česky.
+        $intro = 'Přiznání nejde finalizovat.';
+        if (array_column($checks, 'key') === ['cost_corrections']) $intro = \MyInvoice\I18n\ErrorCatalog::lookup($intro, \MyInvoice\I18n\Locale::current());
+
+        return $intro . ' ' . implode(' ', $parts);
     }
 
     /**

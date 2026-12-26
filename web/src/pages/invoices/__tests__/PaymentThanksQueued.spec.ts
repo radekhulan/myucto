@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   markPaid: vi.fn(),
   success: vi.fn(),
+  warning: vi.fn(),
   defaultQuery: null as Record<string, string> | null,
   apply: null as ((query: Record<string, string>) => void) | null,
 }))
@@ -16,7 +17,7 @@ vi.mock('@/api/codebooks', () => ({ codebooksApi: { currencies: async () => [] }
 vi.mock('@/api/revenueCategories', () => ({ revenueCategoriesApi: { list: async () => [] } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { payment_thanks_enabled: true } }) }))
-vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn(), warning: vi.fn(), success: mocks.success }) }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn(), warning: mocks.warning, success: mocks.success }) }))
 vi.mock('@/composables/useYearOptions', () => ({ useYearOptions: () => [] }))
 vi.mock('@/composables/useListKeyboard', () => ({ useListKeyboard: () => ({ activeIndex: -1 }) }))
 vi.mock('@/composables/useUserPrefs', () => ({ ensurePrefsLoaded: vi.fn().mockResolvedValue(undefined), getPagePrefs: () => ref({}) }))
@@ -50,24 +51,54 @@ async function open(query: Record<string, string> = {}) {
   return { wrapper, router }
 }
 
+type BulkState = {
+  groups: unknown[]
+  selectedIds: number[]
+  bulkMarkPaidRows: { id: number }[] | null
+  bulkMarkPaid: () => void
+  runBulkMarkPaid: (payload: {
+    paidAt: string; sendThanks: boolean; payments: { id: number; eet?: Record<string, string> }[]
+  }) => Promise<void>
+}
+
 describe('payment thanks queued response', () => {
-  afterEach(() => { vi.unstubAllGlobals() })
+  afterEach(() => { mocks.markPaid.mockReset(); mocks.success.mockReset(); mocks.warning.mockReset() })
 
   it('counts queued thanks separately from sent messages', async () => {
     mocks.list.mockResolvedValue({ data: [], meta: { total: 0, pages: 1 } })
     mocks.markPaid.mockResolvedValue({ payment_thanks: { status: 'queued', reason: 'awaiting_commit' } })
-    vi.stubGlobal('confirm', () => true)
     const { wrapper } = await open()
-    const vm = wrapper.vm as unknown as {
-      groups: unknown[]; selectedIds: number[]; bulkMarkPaid: () => Promise<void>
-    }
+    const vm = wrapper.vm as unknown as BulkState
     vm.groups = [{ invoices: [{ id: 101, status: 'issued', invoice_type: 'invoice', amount_to_pay: 49.99, total_with_vat: 49.99 }] }]
     vm.selectedIds = [101]
     await nextTick()
-    await vm.bulkMarkPaid()
+    vm.bulkMarkPaid()
+    await vm.runBulkMarkPaid({ paidAt: '2026-12-22', sendThanks: true, payments: [{ id: 101 }] })
     expect(mocks.markPaid).toHaveBeenCalledTimes(1)
     expect(mocks.success).toHaveBeenCalledWith(expect.stringContaining('invoice.bulk_thanks_queued{"n":1}'))
     expect(mocks.success).toHaveBeenCalledWith(expect.stringContaining('invoice.bulk_thanks_summary{"sent":0,"failed":0}'))
+    wrapper.unmount()
+  })
+
+  it('hromadné označení nejdřív otevře okno a teprve potvrzení zapíše datum a okolnosti', async () => {
+    mocks.list.mockResolvedValue({ data: [], meta: { total: 0, pages: 1 } })
+    mocks.markPaid.mockResolvedValueOnce({}).mockRejectedValueOnce({ response: { data: { error: { message: 'Uzamčeno' } } } })
+    const { wrapper } = await open()
+    const vm = wrapper.vm as unknown as BulkState
+    const row = { status: 'issued', invoice_type: 'invoice', amount_to_pay: 100, total_with_vat: 100 }
+    vm.groups = [{ invoices: [{ ...row, id: 101, varsymbol: '2601001' }, { ...row, id: 102, varsymbol: '2601002' }, { ...row, id: 103, status: 'paid' }] }]
+    vm.selectedIds = [101, 102, 103]
+    await nextTick()
+    vm.bulkMarkPaid()
+    expect(vm.bulkMarkPaidRows?.map(r => r.id)).toEqual([101, 102])
+    expect(mocks.markPaid).not.toHaveBeenCalled()
+
+    const eet = { channel: 'cash_on_delivery', contact_context: 'remote' }
+    await vm.runBulkMarkPaid({ paidAt: '2026-12-22', sendThanks: false, payments: [{ id: 101, eet }, { id: 102 }] })
+    expect(mocks.markPaid.mock.calls).toEqual([[101, '2026-12-22', { eet }], [102, '2026-12-22', {}]])
+    expect(vm.bulkMarkPaidRows).toBeNull()
+    expect(vm.selectedIds).toEqual([])
+    expect(mocks.warning).toHaveBeenCalledWith(expect.stringContaining('2601002: Uzamčeno'))
     wrapper.unmount()
   })
 })

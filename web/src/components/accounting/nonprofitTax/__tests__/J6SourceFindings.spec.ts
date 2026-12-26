@@ -9,7 +9,7 @@ vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => auth.wr
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key, locale: { value: 'cs' } }) }))
 
 const RouterLink = { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' }
-const Bulk = { props: ['supplierId', 'periodId', 'account'], emits: ['applied', 'close', 'running', 'uncertain'], template: '<div data-test="bulk-stub" :data-account="account ?? \'\'" @click="$emit(\'applied\', {})" />' }
+const Bulk = { props: ['supplierId', 'periodId', 'account'], emits: ['applied', 'close', 'running', 'uncertain'], template: '<div data-test="bulk-stub" :data-account="account ?? \'\'" @click="$emit(\'applied\', {})"><input data-test="bulk-first" /></div>' }
 const summary = {
   source: { header: {}, input_hash: 'h', root_hash: 'r', row_count: 40, finding_count: 5, chunk_count: 1 },
   line_count: 3,
@@ -225,7 +225,11 @@ describe('J6 source findings', () => {
   it('opens the bulk classification for a group and recomputes the summary after the decision', async () => {
     const w = render()
     await showAll(w)
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus'), active = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     await w.findAll('[data-test=source-finding-bulk]')[1]!.trigger('click')
+    await flushPromises()
+    expect(focus.mock.contexts).toContain(w.get('[data-test=bulk-first]').element)
+    focus.mockRestore(); active.mockRestore()
     expect(w.get('[data-test=bulk-stub]').attributes('data-account')).toBe('602')
     await w.get('[data-test=bulk-stub]').trigger('click')
     await flushPromises()

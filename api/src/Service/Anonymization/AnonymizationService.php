@@ -188,7 +188,7 @@ final class AnonymizationService
             $membershipInputs = MembershipCloneScrubber::capture($captureConnection);
             // Stránkované posouzení J6 nemá typový přepis grafu; kopie se zastaví dřív,
             // než by jeho otisky zůstaly k pseudonymizovaným podkladům neplatné.
-            foreach (['nonprofit_tax_drafts', 'nonprofit_tax_snapshot_manifests', 'nonprofit_tax_calculation_manifests', 'nonprofit_tax_source_evidence_manifests'] as $pagedTable) {
+            foreach (['nonprofit_tax_drafts', 'nonprofit_tax_period_records', 'nonprofit_tax_snapshot_manifests', 'nonprofit_tax_calculation_manifests', 'nonprofit_tax_source_evidence_manifests'] as $pagedTable) {
                 if ($captureConnection->pdo()->query('SELECT 1 FROM ' . $pagedTable . ' LIMIT 1')->fetchColumn() !== false) {
                     throw new \RuntimeException('Anonymizace stránkovaného daňového posouzení neziskové organizace není podporována. Zdrojová databáze zůstala zachovaná.');
                 }

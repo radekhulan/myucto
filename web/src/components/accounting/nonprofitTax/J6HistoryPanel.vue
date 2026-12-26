@@ -5,6 +5,7 @@ import { apiErrorCode } from '@/api/errors'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6AssessmentHistoryPage, J6AssessmentSummary, J6DocumentFormat } from '@/api/nonprofitTaxJ6Types'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import StatusBadge from '@/components/ui/StatusBadge.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formLabel, formTextarea } from '@/components/ui/formStyles'
 import { useToast } from '@/composables/useToast'
@@ -144,8 +145,8 @@ async function downloadExport(id: number) {
         <div class="space-y-1">
           <div class="flex flex-wrap items-center gap-2">
             <strong>{{ t('nonprofitTaxJ6.revision', { revision: row.revision_no }) }}</strong>
-            <span :class="row.status === 'confirmed' ? 'rounded-full bg-success-50 px-2 py-0.5 text-xs text-success-700' : 'rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700'">{{ t('nonprofitTaxJ6.status.' + row.status) }}</span>
-            <span v-if="!isPaged(row)" class="rounded-full bg-warning-50 px-2 py-0.5 text-xs text-warning-800">{{ t('nonprofitTaxJ6.conversionRequired') }}</span>
+            <StatusBadge :tone="row.status === 'confirmed' ? 'success' : 'neutral'">{{ t('nonprofitTaxJ6.status.' + row.status) }}</StatusBadge>
+            <StatusBadge v-if="!isPaged(row)" tone="warning">{{ t('nonprofitTaxJ6.conversionRequired') }}</StatusBadge>
           </div>
           <p class="text-sm text-neutral-600">{{ row.created_at }} · {{ row.reason }}</p>
           <p v-if="row.summary" class="text-sm">{{ t('nonprofitTaxJ6.assessedResult') }}: <span class="font-mono">{{ money(locale, row.summary.assessed_result_cents) }}</span></p>

@@ -10,6 +10,7 @@ use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\SnapshotCursor;
+use MyInvoice\Service\Tax\Return\TaxReturnException;
 
 final readonly class J6AssessmentReadService
 {
@@ -22,6 +23,7 @@ final readonly class J6AssessmentReadService
         private J6CalculationPageHasher $calculationHasher,
         private J6SourceEvidencePageHasher $evidenceHasher,
         private J6AuthoritativeCalculator $calculator,
+        private J6LegalProfileMatch $legalMatch,
     ) {}
 
     public function currentSourceHeader(int $supplierId, int $periodId): array
@@ -99,6 +101,29 @@ final readonly class J6AssessmentReadService
     public function historyHeader(int $supplierId, int $periodId): array
     {
         return $this->assessments->historyHeader($supplierId, $periodId);
+    }
+
+    /**
+     * Právní profil období a shoda poslední potvrzené revize s ním: stejné pravidlo jako kontrola před uzávěrkou, bez
+     * čtení deníku. `conflict` null = nejde říct (bez potvrzené revize, starší formát, profil, který nejde doložit);
+     * `manual` = ruční posouzení, které DPPO 504 nepřevezme, i když postavení odpovídá.
+     *
+     * @param array{assessment_id: ?int, status: ?string, storage_version: ?string} $head hlava historie období
+     * @return array{kind: ?string, unprovable: bool, conflict: ?bool, manual: bool}
+     */
+    public function legalStatus(int $supplierId, int $periodId, array $head): array
+    {
+        $decision = $head['assessment_id'] !== null && $head['status'] === 'confirmed' && $head['storage_version'] === 'paged_v2'
+            ? $this->ownedById($supplierId, $head['assessment_id'])['decision_header'] ?? null : null;
+        $manual = $decision !== null && array_key_exists('method', $decision);
+        try {
+            $context = $this->legalMatch->context($supplierId, $periodId);
+        } catch (TaxReturnException | NonprofitTaxAssessmentException) {
+            return ['kind' => null, 'unprovable' => true, 'conflict' => null, 'manual' => $manual];
+        }
+        return ['kind' => $context['legal_profile']['profile']['kind'] ?? null, 'unprovable' => false,
+            'conflict' => $decision === null ? null : J6LegalProfileMatch::confirmedConflict($decision, $context) !== null,
+            'manual' => $manual];
     }
 
     public function calculationPage(int $supplierId, int $periodId, int $assessmentId, string $kind,

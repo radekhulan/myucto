@@ -66,7 +66,7 @@ import InvoiceEditor from '../InvoiceEditor.vue'
 
 const CURRENCIES = [{ id: 1, code: 'CZK', is_default: true }, { id: 2, code: 'EUR', is_default: false }]
 
-async function mountEditor(path: string, gatewayName?: string) {
+async function mountEditor(path: string, gatewayName?: string, supplier: Partial<SupplierBrief> = {}) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -80,7 +80,7 @@ async function mountEditor(path: string, gatewayName?: string) {
   const pinia = createPinia()
   setActivePinia(pinia)
   useSupplierStore().setAvailable(
-    [{ id: 1, company_name: 'Syntetická firma', accounting_mode: 'double_entry', payment_gateway_name: gatewayName } as unknown as SupplierBrief],
+    [{ id: 1, company_name: 'Syntetická firma', accounting_mode: 'double_entry', payment_gateway_name: gatewayName, ...supplier } as unknown as SupplierBrief],
     1,
     true,
   )
@@ -175,5 +175,27 @@ describe('InvoiceEditor.vue (vydané) - souběžné načtení při otevření', 
     expect(m.priceList).toHaveBeenCalledTimes(1)
     expect(m.priceList).toHaveBeenCalledWith(expect.objectContaining({ currency: 'EUR', client_id: 3 }))
     wrapper.unmount()
+  })
+
+  it.each([
+    { setting: true, type: 'invoice', simplified: true, blocked: true },
+    { setting: true, type: 'invoice', simplified: false, blocked: false },
+    { setting: true, type: 'credit_note', simplified: true, blocked: false },
+    { setting: false, type: 'invoice', simplified: true, blocked: false },
+  ])('zjednodušený doklad bez převodu: volba $setting, $type, zjednodušený $simplified', async ({ setting, type, simplified, blocked }) => {
+    m.get.mockResolvedValue({
+      id: 7, status: 'draft', invoice_type: type, client_id: 3, currency_id: 1, currency: 'CZK', is_simplified: simplified,
+      issue_date: '2026-11-02', tax_date: '2026-11-02', due_date: '2026-11-16', items: [], payment_method: 'bank_transfer',
+    })
+    m.currencies.mockResolvedValue(CURRENCIES)
+
+    const wrapper = await mountEditor('/invoices/7/edit', undefined, { simplified_no_bank_transfer: setting })
+    await flushPromises()
+    try {
+      expect(wrapper.get<HTMLOptionElement>('option[value="bank_transfer"]').element.disabled).toBe(blocked)
+      expect(wrapper.find('[data-test="simplified-transfer-blocked"]').exists()).toBe(blocked)
+    } finally {
+      wrapper.unmount()
+    }
   })
 })

@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   restorePreview: vi.fn(), restorePreviewPage: vi.fn(), restore: vi.fn(), proposals: vi.fn(), resolveProposals: vi.fn(),
 }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
+vi.mock('@/api/nonprofitTaxPeriodFunding', () => ({ nonprofitTaxPeriodFundingApi: { missing: () => Promise.resolve({ count: 0, hash: null, rows: [], entries: [], next: null, head: 0 }) } }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
 vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null, types: [], values: [] }) } }))
@@ -54,7 +55,7 @@ describe('J6 joint allocation change notice', () => {
 describe('J6 workspace with a changed joint allocation source', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    api.history.mockResolvedValue({ head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: null })
+    api.history.mockResolvedValue({ head: { assessment_id: null, revision_no: 0, status: null, legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }, rows: [], after: null })
     api.currentDraft.mockResolvedValue({ draft: null, capabilities: null, legal_profile: null })
   })
 

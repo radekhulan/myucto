@@ -5,6 +5,8 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, RouterLink, type RouteLocationRaw } from 'vue-router'
 import { accountingApi, postingErrorI18nKey, type ChartAccount } from '@/api/accounting'
 import { apiErrorCode, apiErrorMessage } from '@/api/errors'
+import { assessmentCheckRefused } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
+import { ASSESSMENT_REFUSED_CODES } from '@/components/accounting/nonprofitDppo/nonprofitDppoNextStep'
 import { PENDING_RESULT_CODE } from '@/utils/resultDecisionLink'
 import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import {
@@ -769,6 +771,13 @@ function runProvisions() {
 
 // ── D11: splatná daň z příjmů (591/341) ────────────────────────────────────
 const incomeTaxPreview = ref<IncomeTaxPreview | null>(null)
+/**
+ * Odmítnutí daňového posouzení, o kterém průvodce už ví; kvůli odkazu se nic nenačítá. Uložený snímek kontrol
+ * nerozhoduje, posouzení se potvrzuje i mění po něm. Bez živých kontrol platí aktuální blokace uzavření.
+ */
+const assessmentRefused = computed(() => ASSESSMENT_REFUSED_CODES.includes(incomeTaxPreview.value?.suggested_unavailable?.code ?? '')
+  || (liveChecks.value ? liveChecks.value.some(c => c.key === 'nonprofit_tax_assessment' && !c.ok && assessmentCheckRefused(c.value))
+    : state.value?.close_blockers?.includes('nonprofit_tax_assessment') === true))
 /** Důvody, které řeší oprava podkladů nebo (nové) potvrzení daňového posouzení; u ostatních `nonprofit_*` by taková rada nepomohla. */
 const assessmentHintCodes = ['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_assessment_required', 'nonprofit_dppo_j6_receipt_invalid']
 const incomeTaxAmount = ref<number | null>(null)
@@ -1082,7 +1091,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
           {{ t('common.back') }}
         </RouterLink>
         <RouterLink v-if="state?.accounting_framework === 'cz_504' && auth.can('accounting')"
-          :to="{ name: 'accounting-nonprofit-tax', params: { id: periodId } }" :class="btnOutline('neutral')">
+          data-test="tax-assessment-link" :to="{ name: 'accounting-nonprofit-tax', params: { id: periodId }, query: assessmentRefused ? { verify: '1' } : {} }" :class="btnOutline('neutral')">
           <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.chart" /></svg>
           {{ t('nonprofitTax.title') }}
         </RouterLink>
@@ -1952,7 +1961,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                   <p v-if="assessmentHintCodes.includes(incomeTaxPreview.suggested_unavailable.code)" class="text-sm" data-test="income-tax-unavailable-hint">{{ t(incomeTaxPreview.suggested_unavailable.code === 'nonprofit_dppo_sources_incomplete'
                     ? 'accounting.closing.income_tax.nonprofit_sources_hint' : 'accounting.closing.income_tax.nonprofit_assessment_hint') }}</p>
                   <RouterLink data-test="income-tax-unavailable-fix" class="whitespace-nowrap" :class="btnOutline('primary')"
-                    :to="{ name: 'accounting-nonprofit-tax', params: { id: periodId }, query: incomeTaxPreview.suggested_unavailable.code === 'nonprofit_dppo_sources_incomplete' ? { findings: '1' } : {} }">
+                    :to="{ name: 'accounting-nonprofit-tax', params: { id: periodId }, query: incomeTaxPreview.suggested_unavailable.code === 'nonprofit_dppo_sources_incomplete' ? { findings: '1' } : ASSESSMENT_REFUSED_CODES.includes(incomeTaxPreview.suggested_unavailable.code) ? { verify: '1' } : {} }">
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.search" /></svg>
                     {{ t(incomeTaxPreview.suggested_unavailable.code === 'nonprofit_dppo_sources_incomplete'
                       ? 'accounting.closing.income_tax.nonprofit_sources_fix' : 'accounting.closing.income_tax.nonprofit_assessment_fix') }}

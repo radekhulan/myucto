@@ -91,6 +91,9 @@ final class MeAction
             $simplifiedSelect = $this->db->hasColumn('supplier', 'simplified_hide_customer_default')
                 ? 'simplified_hide_customer_default'
                 : '0 AS simplified_hide_customer_default';
+            // Zjednodušený doklad bez převodu (migrace 2538), bez migrace vypnuto.
+            $simplifiedSelect .= ', ' . ($this->db->hasColumn('supplier', 'simplified_no_bank_transfer')
+                ? 'simplified_no_bank_transfer' : '0 AS simplified_no_bank_transfer');
             // Rozpis slevy z ceníku na PDF (migrace 2035), stejná pojistka pro instalaci pozadu s migrací.
             $lineDiscountSelect = $this->db->hasColumn('supplier', 'invoice_pdf_show_line_discount')
                 ? 'invoice_pdf_show_line_discount'
@@ -130,7 +133,7 @@ final class MeAction
             // vede na jiný klíč a starou odpověď nemůže vrátit.
             $cacheKey = 'me:suppliers:' . ($allowed === [] ? 'all' : implode(',', $allowed))
                 . ':' . ($ossSelect === 'oss_enabled' ? '1' : '0') . ':client-ai'
-                . ':' . ($simplifiedSelect === 'simplified_hide_customer_default' ? '1' : '0')
+                . ':simplified:' . $simplifiedSelect
                 . ':legal-form:work-report-display:' . $workReportSelect
                 . ':hourly-rate:' . $hourlyRateSelect
                 . ':dashboard-work-reports:' . $dashboardWorkReportsSelect
@@ -268,6 +271,7 @@ final class MeAction
             // Zjednodušený doklad (migrace 2037), editor podle ní předvyplní „netisknout
             // odběratele" při zaškrtnutí zjednodušeného dokladu.
             $s['simplified_hide_customer_default'] = (bool) ($s['simplified_hide_customer_default'] ?? false);
+            $s['simplified_no_bank_transfer'] = (bool) ($s['simplified_no_bank_transfer'] ?? false);
             // Rozpis slevy z ceníku na PDF (migrace 2035), editor podle ní ukáže u řádku pole „Sleva %".
             $s['work_report_display_options'] = \MyInvoice\Service\WorkReport\WorkReportDisplayOptions::resolve($s['work_report_display_options'] ?? null);
             // Výkazy práce na úvodní stránce (migrace 2312), výchozí zapnuto.

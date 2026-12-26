@@ -569,6 +569,8 @@ Jedna faktura odečítá vždy jen jednu zálohu.
   zůstane, jen se nevytiskne na PDF ani webové faktuře (ISDOC, i ten vložený do PDF, odběratele
   nese dál). Výchozí hodnotu nastavíte ve
   `Firma → Nastavení` na záložce **Fakturace** (viz [§ 40.9.10](40_Fakturujeme.md#40910-zjednoduseny-danovy-doklad-30-zdph)).
+  Tamtéž můžete zapnout **Zjednodušený daňový doklad bez bankovního převodu**: editor pak u něj
+  převod nenabídne a doklad s převodem nejde vystavit.
 - **Drobný zákazník bez adresy** (viz [§ 18.3.1](18_Klienti.md#1831-drobny-zakaznik-bez-adresy)): po výběru
   takového klienta editor u plátce rovnou zaškrtne **Zjednodušený daňový doklad** a pod ním
   připomene limit 10 000 Kč včetně DPH. Zrušíte-li zaškrtnutí, změníte typ na zálohovou fakturu

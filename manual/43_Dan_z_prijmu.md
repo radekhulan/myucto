@@ -804,6 +804,35 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   uplatňuje nebo převádí po lhůtě § 34 odst. 4. Tlačítko **Otevřít tabulku F** vede k opravě:
   částku **Uplatněno nyní** vynulujte a zaškrtněte **Nárok na zbytek zanikl**
   (viz [Odečty § 34 odst. 4](#odecty-34-odst-4-dppo)).
+- **Opravy nákladů proti původnímu nákladu** (blokující, jen nezisková organizace v režimu 504) - dobropis nebo
+  storno má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad, a základ daně kvůli tomu
+  vychází nižší. Příklad: ostatní zdanitelný výsledek je 1 000 Kč, letošní neuznaný náklad 500 Kč a dobropis 119 Kč k nákladu
+  loni uznanému. Zadáte-li dobropis jako neuznaný, vyjde základ 1 000 Kč, správně je 1 119 Kč. Původní náklad
+  kontrola najde podle vazby dobropisu na fakturu, storna zápisu nebo společné alokace, dřívější rok čte z finálního přiznání, bez něj
+  z potvrzeného daňového posouzení. Tlačítko **Otevřít daňové posouzení** vede
+  k opravě, posouzení pak znovu potvrďte. V uzavřeném období ho nejdřív v uzávěrce znovu otevřete
+  (u zkontrolovaného období před tím zrušte kontrolu, uzavřené následující období otevřete jako první). Schválené období
+  a období po lhůtě pro znovuotevření knih otevřít nejde, opravu pak řeší přiznání připravené mimo tento výpočet.
+  Rozhoduje společný výsledek: kontrola opraví všechny prokázané rozpory najednou a zastaví, jen když by
+  základ vyšel vyšší. Zastaví i tehdy, když dopad opravené uznatelné části nejde spočítat.
+  Opravy v činnosti, která není předmětem daně v uloženém posouzení ani po opravě, základ nemění a finalizaci nezastaví. K ověření se vypíše jen oprava bez doloženého původu
+  nebo taková, která by ztrátu činnosti zmenšila.
+- **Opravy nákladů k ověření** (upozornění, jen režim 504) - rozpory, které dohromady základ nesnižují
+  (opravte je všechny najednou), oprava zčásti uznaného
+  nákladu nebo odpisu (dobropis dokladu s uznanými i neuznanými řádky finalizaci zastaví, jen když do základu
+  prokazatelně chybí jeho uznatelná část; má-li doklad řádky více činností, porovnejte dobropis s řádkem stejné činnosti;
+  u dobropisu na nedaňovém účtu nebo dokladu je nula v pořádku, dokud se neuznané části všech dobropisů
+  faktury dohromady vejdou do její neuznané části a faktura nemá stejnou činnost uznanou celou; dobropis z dřívějšího roku se
+  počítá celý jako neuznaný a oprava v činnosti mimo předmět daně jako uznaná nejvýš do výše, v jaké byla tato činnost na faktuře uznaná)
+  a oprava, u které účetnictví původní náklad neprokazuje (kromě oprav na nedaňovém účtu nebo dokladu). Patří sem i oprava loňského
+  nákladu ve stejném fondu nákladů s letošním nákladem hrazeným z dotace nebo daru, když fond je čerpáním vyplněný a některá dotace
+  nebo dar v letošním posouzení má ještě zbytek. Příklad: na náklad 100 Kč je dotace 100 Kč, dobropis 30 Kč k loňsku je ve stejném fondu a zadat jde
+  jen 70 Kč. Zaplatilo-li se z dotace celých 100 Kč, přesuňte opravu do fondu jiného letošního nákladu téže činnosti a čerpání
+  doplňte. Není-li takový náklad, zrušte vazbu na dotaci a jako uznatelnou zadejte jen část, kterou dotace nepokryje;
+  dotace se pak v posouzení dál ukazuje jako nevyčerpaná, další rok ji proto znovu nečerpejte. Použilo-li se jen 70 Kč, protože se dobropis započetl proti platbě, je posouzení správné. Upozornění se ukáže i tehdy, když kontrolu
+  nejde provést kvůli poškozeným vazbám zápisů nebo dřívějšího posouzení. Rezerv, opravných položek, aktivace,
+  změny stavu zásob a odkladu nákladů na příští období se kontrola netýká. Ruční odklad v jednom zápisu s dalšími
+  protiúčty (třeba 389 nebo 321) vypíše k ověření, protože v něm nejde poznat, co k čemu patří.
 - **Právní forma firmy** (jen DPPO) - bez právní formy přiznání nepozná osobní společnost (ř. 201)
   ani obecně prospěšnou společnost. Tlačítko otevře **Nastavení → Firma**.
 - **Oprávněná osoba podepisující přiznání** (jen DPPO) - jméno, příjmení a vztah k firmě (např. jednatel).
@@ -1225,7 +1254,49 @@ ještě před podáním.
 
 ### 43.11.20 Právní profil organizace v režimu 504
 
-V nabídce Účetnictví otevřete **DPPO neziskové organizace** a vyberte účetní období.
+V nabídce Účetnictví otevřete **DPPO neziskové organizace**. Obrazovka předvybere poslední
+ukončené období, které ještě není uzavřené. Uzavřené období předvybere, jen když má potvrzený
+právní profil. Jinak otevře období, které právě běží, stejně jako když poslední ukončené období
+má jiný účetní rámec nebo leží mimo podporovaná pravidla. Odkaz z jiné stránky otevře své období
+a jiné období vyberete přímo pod nadpisem, vedle stavu období. Máte-li na stránce rozepsané údaje, změna období
+i **Obnovit podklady** se nejdřív zeptá, zda je zahodit.
+
+Obrazovka se ovládá stejně jako průvodce uzávěrkou: vlevo je seznam kroků **Postup**, vpravo jen vybraný krok.
+Po otevření je vybraný krok, který je na řadě. Kliknutím otevřete kterýkoli jiný, i hotový nebo zatím nedostupný;
+nedostupný krok řekne proč. Přepnutím kroku se rozepsaný formulář neztratí, seznam u něj uvede **neuložené změny**.
+Po dokončení kroku obrazovka potvrdí, co se uložilo, a přejde na další. Když se uložení nepovede, zůstane u svého
+kroku i s hláškou. Je-li výsledek nejistý, například po výpadku spojení, nabídne u profilu a úspor **Ověřit a zopakovat
+stejné potvrzení** a u snížení **Ověřit výsledek uložení návrhu**. Akceptaci a odstranění neplatného vstupu ověří sama;
+když se to nepovede, zvolte **Obnovit podklady**.
+
+1. **Právní profil:** výběr právní formy, daňového postavení a právního základu, viz níže. Potvrzený profil ukáže souhrn
+   a upravíte ho přes **Změnit profil**. V uzavřeném období profil změnit nejde.
+2. **Daňové posouzení:** stav posouzení období a odkaz na něj. Jeho dílčí kroky jsou popsané
+   v [§ 72.13](72_Uzaverka.md#7213-danove-posouzeni-cinnosti-v-ramci-504).
+3. **Připravenost výpočtu:** kontrola podkladů, viz níže.
+4. **Snížení podle § 20:** nepovinné. Dokud výpočet není k dispozici, krok řekne proč. Uložené snížení obrazovka
+   zná až po ověření připravenosti, do té doby je krok **neověřeno**.
+5. **Použití daňové úspory:** ukáže se, jen když nějaká úspora existuje, viz níže.
+6. **Akceptace výpočtu:** potvrzení správce firmy, viz níže.
+7. **Přiznání DPPO:** dostupné operace a odkaz na přiznání. Krok je **připraveno**, když přiznání jde dokončit
+   a podat, a **hotovo**, až je dokončené; stránka to pozná po ověření připravenosti.
+
+Plné tlačítko je v panelu kroku nejvýš jedno a ukazuje, co udělat teď. Když k němu nemáte právo, krok řekne, kdo ho udělá.
+V hlavičce zůstávají **Obnovit podklady** a **Daňové posouzení**.
+
+V právním profilu nabídne pole **Daňové postavení** jen možnosti přípustné pro zvolenou právní formu; jedinou možnost
+vyplní samo. **Právní základ rozhodnutí** vyberete ze seznamu ustanovení pro danou formu, jiný text zapíšete přes
+**Jiné ustanovení**. Když změna právní formy zruší volbu, která k ní nepatří, obrazovka na to upozorní. Před potvrzením
+profilu i použití úspory se pod formulářem ukáže rekapitulace po položkách.
+
+Krok **Použití daňové úspory** nabídne formulář v období, ve kterém se úspora používá, u ostatních úspor nabídne přepnutí
+na toto období. Seznam kroků uvádí, kolik je použito a kolik zbývá, a krok vypíše náklady, na které jste úsporu použili.
+Úsporu použijte před dokončením přiznání, jinak se její nevyužitá část přičte k základu daně.
+
+Když se posouzení, profil, akceptace nebo přiznání mezitím změní v jiné záložce prohlížeče, obrazovka se po návratu načte znovu
+a připravenost je potřeba ověřit znovu. Máte-li na ní rozepsané údaje, zůstanou a všechny kroky jsou **neověřeno**. Platný stav
+ukáže, až údaje uložíte, zrušíte, nebo zvolíte **Obnovit podklady**.
+
 Právní profil obsahuje výslovně zvolené postavení poplatníka, druh organizace a doložené
 rozhodné skutečnosti. Oprávněný uživatel jej může potvrdit; předchozí potvrzení zůstávají
 v historii. Změna podkladů vyžaduje nové potvrzení profilu. Daňové posouzení přebírá postavení
@@ -1247,12 +1318,13 @@ podmínky; před odesláním musí odpovídat také aktuální finální podklad
 
 Načtení obrazovky podklady DPPO nesestavuje. Připravenost výpočtu ověříte
 tlačítkem **Ověřit připravenost výpočtu**. Obrazovka pak v části **Připravenost
-výpočtu** ukáže samostatně čtyři kroky se stavem a důvodem:
+výpočtu** ukáže v tabulce čtyři kontroly se závažností a důvodem; opravu nabídne tlačítko u příslušného řádku:
 
 - **Podklady a daňové posouzení:** podklady bez zjištění a aktuální potvrzené
-  posouzení. Odkaz vede do daňového posouzení období. Přibude-li po potvrzení řádek bez
+  posouzení. Odkaz vede do daňového posouzení období. U neúplných podkladů kontrola ukáže počet
+  řádků, které nejde použít, i počet zjištění na nich; jeden řádek jich může mít víc. V uzavřeném období posouzení změnit nejde a krok to vysvětlí. Přibude-li po potvrzení řádek bez
   úplného členění, krok žádá nejdřív opravu podkladů, nové potvrzení by s nimi neprošlo.
-- **Právní profil:** potvrzený profil vybraného období.
+- **Právní profil:** potvrzený profil vybraného období. Chybí-li, tlačítko přejde na první krok a začíná se u něj.
 - **Shoda profilu s posouzením:** postavení v posouzení odpovídá právnímu profilu.
   Krok ukáže také revizi profilu připnutou potvrzeným posouzením a aktuální revizi;
   jiná revize se stejným postavením chybou není. Odkaz vede do daňového posouzení.
@@ -1290,8 +1362,12 @@ někdo jiný, stránka načte jeho aktuální verzi. Odkazy vidí uživatel s p�
 Výpočet se zastaví na první chybě; kroky, ke kterým se nedostal, zůstanou
 neověřené. Chybějící právní profil a chybějící potvrzené posouzení se ale ukážou
 současně. Chyba, která nepatří žádnému kroku (například jiný účetní rámec v části
-období nebo období mimo podporovaná pravidla), se ukáže samostatně pod tlačítkem.
-Teprve po úspěšné kontrole obrazovka nabídne převzetí do přiznání.
+období nebo období mimo podporovaná pravidla), se ukáže samostatně pod kroky.
+
+Teprve po úspěšné kontrole jde zadat snížení a akceptovat výpočet. Akceptaci provede správce firmy
+v kroku **Akceptace výpočtu**; odvolat ji může kdykoli. Akceptace ani její odvolání výsledek kontroly nemění,
+použití úspory ano a připravenost je pak potřeba ověřit znovu. Akceptované a připravené přiznání otevře
+**Otevřít přiznání a podání**. Samotný výpočet otevře už před akceptací odkaz **Zobrazit výpočet daně**.
 
 V **Uzávěrka → Daňové posouzení** zvolte u řádku podkladů **Posoudit**. Rozhodnutí se otevře v bočním panelu nad seznamem, takže v podkladech zůstanete na stejném místě. **Právní titul** vyberete ze seznamu titulů, které pravidla pro daný řádek a postavení poplatníka připouštějí. Podle titulu a dalších odpovědí panel nabídne jen rozhodné skutečnosti, které pravidla čtou; povinná pole mají hvězdičku a chybějící hodnotu aplikace označí přímo u pole. Skutečnosti, které nový titul nepoužívá, se po změně titulu neuloží. U nákladu zadejte **Uznatelnou část nákladu před vyloučením financování** v Kč. U záporného nákladu zadejte zápornou uznatelnou část nebo nulu. U povinně neuznatelného nebo vyloučeného nákladu aplikace nastaví nulu, stejně jako u nákladu, u kterého nulu určuje podklad (například náklad společenství vlastníků jednotek s podkladem z modulu nemovitostí), a u ruční metody při konečném režimu **Osvobozeno** nebo **Mimo předmět daně**. Má-li druh činnosti řádku na záložce **Činnosti** doložené cenové skupiny, je **Skupina činnosti** povinná u příjmu, nákladu i zúčtování fondu a u daru přijatého na fond, který vstupuje do ročního testu činnosti (viz níže); bez doložených skupin se neuvádí. U ruční metody panel nabídne jen **Způsob zdanění**, který pravidla ke zvolenému konečnému režimu připouštějí; má-li režim jediný způsob, doplní ho sám. Po uložení zůstanete na stejné stránce podkladů a uložené rozhodnutí uvidíte u řádku. Pak spusťte **Náhled**.
 
@@ -1312,7 +1388,29 @@ Sraženou daň zaúčtovanou na účtu 591 krok **Daň z příjmů** v uzávěrc
 
 Úrok i daň posuďte stejným titulem se stejnými odpověďmi, jinak by daň zůstala v základu daně a snížila ho. **Náhled** na to upozorní, když je na jednom účtu samostatný řádek úroku nebo daně s konečnou srážkou a záporný řádek téhož účtu zůstal v základu daně, nebo když má konečnou srážku sražená daň, žádný úrok v období ji nemá a na účtu daně zůstal v základu kladný výnos. Jsou-li úrok a daň na různých účtech, náhled rozdílné posouzení poznat nemusí. Upozornění vyjmenuje řádky s částkou a potvrzení neblokuje: storno jiného výnosu na stejném účtu je v pořádku. Máte-li řádek daně rozhodnutý jako záporný hrubý úrok s nulovou daní, výsledek posouzení je stejný, ale doložený údaj neodpovídá skutečnosti. Rozhodnutí opravte v editoru řádku; u potvrzeného posouzení se oprava projeví až novým potvrzením.
 
-Mnoho stejných řádků (například členské příspěvky na jednom účtu nebo náklady jedné činnosti) rozhodnete najednou přepínačem **Skupiny** nad podklady. Skupinu tvoří řádky se stejnou větví pravidel (výnos, náklad, povinně neuznatelný náklad), stejným účtem, činností, druhem činnosti a daňovým režimem. U skupiny vidíte počet rozhodnutých řádků, částku, uložené tituly a výjimky. Výjimky se skupinově nezapisují a rozhodnete je po řádku: řádky se zjištěním v podkladech, zúčtování a úbytek fondu, přijetí na fond, platby vlastníků jednotek a řádky neznámého druhu. **Zobrazit řádky** otevře tabulku podkladů s filtrem skupiny, která ukáže právě řádky skupiny; filtr zrušíte jako ostatní filtry tabulky. Skupina řádků se zjištěním, jejíž činnost nebo daňový režim nejsou v číselníku, otevře tabulku s filtrem účtu (čip ukazuje účet). **Rozhodnout skupinu** otevře panel se šablonou rozhodnutí: titul, rozhodné skutečnosti, odůvodnění a u nákladu uznatelnou část jako **Celá částka řádku**, nebo **Nula** (u povinně neuznatelného nákladu a vyloučeného nákladu je nula pevná). U titulu, který chce hrubý úrok a sraženou daň, zvolte, co vybrané řádky jsou: **Hrubý úrok (sražená daň je zaúčtovaná jinde, nebo se zaokrouhlila na nulu)**, nebo **Sražená daň**. Částky doplní aplikace podle řádku. Jsou-li ve skupině úroky i daň, omezte výběr řádků na jeden druh a pak rozhodněte druhý. Řádky s opačným znaménkem (záporný úrok, kladná daň) ověření vypíše i s částkou. Řádky, které do volby nepatří (daň mezi úroky, úrok mezi daní), označte a tlačítkem **Vyřadit označené řádky z ověření** vynechte; storna do volby patří a před zápisem je potvrdíte. Čistý úrok v jedné částce skupinově zapsat nejde, rozhodněte ho po řádcích. Šablona se použije na všechny nerozhodnuté řádky skupiny bez výjimky. Přes **Vybrat řádky** ji omezíte jen na vybrané řádky (výběr ukazuje jen řádky skupiny; do 1 000 nerozhodnutých řádků hledá podle dokladu, protistrany a popisu a řadí v celé skupině, u větší skupiny na stránce), takže skupinu rozdělíte například podle cenové skupiny činnosti nebo podle dárce, protože protistrana ani cenová skupina součástí skupiny nejsou. **Ověřit šablonu** projde pravidla výpočtu u každého řádku a ukáže, kolik řádků se zapíše, kolik jich pravidla odmítla a u prvních odmítnutých i pole a důvod. Dokud pravidla některý řádek odmítají, zapsat nejde: upravte šablonu, nebo **Vyřadit odmítnuté řádky z ověření** odmítnuté řádky vynechá a ověří znovu; odmítnuté řádky pak rozhodnete po řádku. Výběr řádků se tím nemění a změna šablony nebo výběru vyřazení zruší; **Pokračovat** po přerušeném zápisu vyřazení ponechá, pokud se mezitím nezměnila pole šablony. Zapsat jde jen šablonu, kterou pravidla neodmítla u žádného řádku. Po zápisu aplikace řekne, kolik řádků skupiny zůstalo nerozhodnutých (výjimky, nevybrané a vyřazené řádky). Vazby mezi řádky (financování, roční test činnosti, volbu u daru) ověří až **Náhled**. Zápis probíhá po dávkách. Přerušíte-li ho, nebo se koncept mezitím změní (jiná záložka, obnova konceptu), aplikace ukáže, kolik rozhodnutí už zapsala, a **Pokračovat** znovu ověří jen řádky, které ještě rozhodnuté nejsou; zápis pak spustíte znovu tlačítkem **Zapsat rozhodnutí**. Byl-li koncept mezitím obnoven nad novými podklady, aplikace to řekne zvlášť: pokračování ověří šablonu nad novým snímkem, proto zkontrolujte počty ve skupině. Změna šablony nebo výběru po přerušení hlášku i **Pokračovat** zruší a šablonu ověříte znovu. Skupinové rozhodnutí je dostupné jen u úplného podkladu, bez nevyřízených návrhů z obnovy konceptu, nad aktuálními podklady a pravidly, v otevřeném období a bez rozporu s potvrzeným právním profilem. Úplnost podkladu, návrhy obnovy, profil, právo úprav a otevřené období ověří i server při **Ověřit šablonu**; změnu pravidel a podkladů od načtení konceptu zachytí nejpozději **Náhled**. Když některá podmínka chybí, souhrn skupin řekne proč a kde to jde, nabídne nápravu: obnovu konceptu, zjištění v podkladech, nevyřízené návrhy obnovy nebo volbu daňového postavení. Po resetu konceptu rozhodněte skupiny znovu.
+Mnoho stejných řádků (například členské příspěvky na jednom účtu nebo náklady jedné činnosti) rozhodnete najednou přepínačem **Skupiny** nad podklady. Skupinu tvoří řádky se stejnou větví pravidel (výnos, náklad, povinně neuznatelný náklad), stejným účtem, činností, druhem činnosti a daňovým režimem. U skupiny vidíte počet rozhodnutých řádků, částku, uložené tituly a výjimky. Výjimky se skupinově nezapisují a rozhodnete je po řádku: řádky se zjištěním v podkladech, zúčtování a úbytek fondu, přijetí na fond, platby vlastníků jednotek a řádky neznámého druhu. **Zobrazit řádky** otevře tabulku podkladů s filtrem skupiny, která ukáže právě řádky skupiny; filtr zrušíte jako ostatní filtry tabulky. Skupina řádků se zjištěním, jejíž činnost nebo daňový režim nejsou v číselníku, otevře tabulku s filtrem účtu (čip ukazuje účet). **Rozhodnout skupinu** otevře panel se šablonou rozhodnutí: titul, rozhodné skutečnosti, odůvodnění a u nákladu uznatelnou část jako **Celá částka řádku**, nebo **Nula** (u povinně neuznatelného nákladu a vyloučeného nákladu je nula pevná). U titulu, který chce hrubý úrok a sraženou daň, zvolte, co vybrané řádky jsou: **Hrubý úrok (sražená daň je zaúčtovaná jinde, nebo se zaokrouhlila na nulu)**, nebo **Sražená daň**. Částky doplní aplikace podle řádku. Jsou-li ve skupině úroky i daň, omezte výběr řádků na jeden druh a pak rozhodněte druhý. Řádky s opačným znaménkem (záporný úrok, kladná daň) ověření vypíše i s částkou. Řádky, které do volby nepatří (daň mezi úroky, úrok mezi daní), označte a tlačítkem **Vyřadit označené řádky z ověření** vynechte; storna do volby patří a před zápisem je potvrdíte. Čistý úrok v jedné částce skupinově zapsat nejde, rozhodněte ho po řádcích. Šablona se použije na všechny nerozhodnuté řádky skupiny bez výjimky. Přes **Vybrat řádky** ji omezíte jen na vybrané řádky (výběr ukazuje jen řádky skupiny; do 1 000 nerozhodnutých řádků hledá podle dokladu, protistrany a popisu a řadí v celé skupině, u větší skupiny na stránce), takže skupinu rozdělíte například podle cenové skupiny činnosti nebo podle dárce, protože protistrana ani cenová skupina součástí skupiny nejsou. **Ověřit šablonu** projde pravidla výpočtu u každého řádku a ukáže, kolik řádků se zapíše, kolik jich pravidla odmítla a u prvních odmítnutých i pole a důvod. Dokud pravidla některý řádek odmítají, zapsat nejde: upravte šablonu, nebo **Vyřadit odmítnuté řádky z ověření** odmítnuté řádky vynechá a ověří znovu; odmítnuté řádky pak rozhodnete po řádku. Výběr řádků se tím nemění a změna šablony nebo výběru vyřazení zruší; **Pokračovat** po přerušeném zápisu vyřazení ponechá, pokud se mezitím nezměnila pole šablony. Zapsat jde jen šablonu, kterou pravidla neodmítla u žádného řádku. Po zápisu aplikace řekne, kolik řádků skupiny zůstalo nerozhodnutých (výjimky, nevybrané a vyřazené řádky). Vazby mezi řádky (financování, roční test činnosti, volbu u daru) ověří až **Náhled**. Zápis probíhá po dávkách. Přerušíte-li ho, nebo se koncept mezitím změní (jiná záložka, obnova konceptu), aplikace ukáže, kolik rozhodnutí už zapsala, a **Pokračovat** znovu ověří jen řádky, které ještě rozhodnuté nejsou; zápis pak spustíte znovu tlačítkem **Zapsat rozhodnutí**. Byl-li koncept mezitím obnoven nad novými podklady, aplikace to řekne zvlášť: pokračování ověří šablonu nad novým snímkem, proto zkontrolujte počty ve skupině. Změna šablony nebo výběru po přerušení hlášku i **Pokračovat** zruší a šablonu ověříte znovu. Skupinové rozhodnutí je dostupné jen u úplného podkladu, bez nevyřízených návrhů z obnovy konceptu, nad aktuálními podklady a pravidly, v otevřeném období a bez rozporu s potvrzeným právním profilem. Úplnost podkladu, návrhy obnovy, profil, právo úprav a otevřené období ověří i server při **Ověřit šablonu**; změnu pravidel a podkladů od načtení konceptu zachytí nejpozději **Náhled**. Když některá podmínka chybí, souhrn skupin řekne proč a kde to jde, nabídne nápravu: obnovu konceptu, zjištění v podkladech, nevyřízené návrhy obnovy nebo volbu daňového postavení. Po resetu konceptu skupiny rozhodněte znovu, nebo použijte rozhodnutí uložená k období (níže).
+
+Rozhodnutí, fondy financování a vazby na náklady z konceptu můžete **uložit k období**, aby je mohli použít i kolegové a aby zůstaly po resetu konceptu. Oddíl **Posouzení uložené k období** najdete nad konceptem. Uložit a použít jde celý koncept, nebo jedna skupina z nabídky **…** na kartě **Skupiny** (jen rozhodnutí a doložení činností):
+
+- **Uložit k období** nejdřív ukáže, co se uloží, a zapíše to až po potvrzení. Spolu s rozhodnutím se uloží i doložení činnosti, na které stojí. Liší-li se něco od uloženého, přepíše se to jen se zaškrtnutou volbou **Přepsat uložená rozhodnutí, doložení činností, fondy a vazby**. Zrušil-li někdo rozhodnutí nebo doložení činnosti u období už dřív, náhled uvede kdo, kdy a proč; uložením ho zavedete znovu. Změní-li se doložení činnosti nebo její cenové skupiny, náhled uvede, kolika dosud uložených rozhodnutí se to týká; počítá i řádky, které právě ukládáte.
+- **Použít uložená** doplní uložená rozhodnutí do vašeho konceptu. Vaše ruční rozhodnutí zůstanou, pokud nezaškrtnete jejich nahrazení. Rozhodnutí nebo doložení činnosti, které jste sami k období uložili, už ruční není a řídí se uloženou verzí: změní-li ji kolega, další použití ho aktualizuje, zruší-li ji, odebere ho. Totéž platí pro ruční rozhodnutí a doložení shodné s uloženým od chvíle, kdy uložená použijete nebo koncept uložíte k období. Náhled to vypíše dřív, než se cokoli zapíše. Vlastní doložení činnosti, které se od uloženého liší, zůstane vždy; chcete-li uložené, svoje nejdřív na kartě **Činnosti** odeberte. Rozhodnutí, které u období mezitím někdo zrušil, se z konceptu odebere. Náhled ho vypíše i s tím, kdo, kdy a proč ho zrušil, a tlačítko **Rozhodnout řádek** nabídne jeho původní obsah; stejně vypíše i zrušená rozhodnutí řádků, které v konceptu rozhodnuté nemáte. Máte-li vlastní rozhodnutí, zůstane a náhled jen řekne, kdo a proč uložené zrušil.
+- Liší-li se rozhodnutí nebo doložení činnosti v konceptu od uloženého, náhled vypíše každé rozdílné pole s oběma hodnotami, například **Důkaz**. Je-li obsah stejný a změnil se jen řádek nebo verze, řekne to. Řádky se stejným datem, účtem a částkou rozlišíte podle dokladu a popisu; u řádku, který v deníku už není, chybí.
+- Po zápisu panel shrne provedené změny. **Zobrazit, co zbývá** otevře nový náhled téhož rozsahu s řádky, které je ještě potřeba vyřešit. Změníte-li při otevřeném náhledu koncept nebo zrušíte uložené rozhodnutí (třeba když z náhledu rozhodnete řádek), nabídne se **Obnovit náhled**. Změnu od kolegy zjistí až zápis: zastaví se a zbytek ukáže nový náhled.
+- **Zobrazit uložená** otevře seznam rozhodnutí, činností, fondů a vazeb s autorem, verzí a historií. **Zrušit uložené** vyžaduje důvod. U jedné skupiny (tlačítko **Jen tato skupina**) a na kartě **Zaniklé řádky**, kde jsou záznamy, jejichž řádek už v podkladech není, můžete zrušit všechny zobrazené záznamy najednou, nejvýš 500. Další načte **Načíst další**. Karta **Zrušené** ukazuje, co kdo u období zrušil a proč, i když řádek už v podkladech není.
+
+Chcete-li skupinu rozhodnout jinak, zvolte v nabídce **…** u skupiny **Rozhodnout znovu**. Aplikace řekne, kolik rozhodnutí z konceptu smaže a kolik z nich k období uloženo není, a po potvrzení otevře panel skupiny. Uložené k období se tím nezmění, dokud skupinu neuložíte znovu.
+
+Nový řádek se podle uložených rozhodnutí nikdy nerozhodne sám. Změnila-li se u řádku po uložení částka, datum, účet nebo dimenze, použití ho podle uloženého nerozhodne a vypíše ho k potvrzení. Převzal-li koncept rozhodnutí takového řádku z dřívější verze, použití ho odebere; stejně odebere převzaté rozhodnutí, které už neprojde pravidly výpočtu. Náhled obojí řekne předem. Tlačítko **Rozhodnout řádek** otevře editor předvyplněný uloženým rozhodnutím; po kontrole ho uložte a pak uložte k období znovu. Uložená rozhodnutí platí pro postavení poplatníka, pod kterým vznikla; po změně postavení se nepoužijí. Potvrzené posouzení jejich změna ani zrušení neovlivní. V uzavřeném období uložená rozhodnutí jen zobrazíte.
+
+**Fondy financování a vazby na náklady** se ukládají a používají až po rozhodnutích, na kterých stojí:
+
+- Fond se ukládá i použije vždy celý, se všemi členy včetně vratek. Všechny jeho řádky musí mít rozhodnutí uložené k období ve stejné podobě jako v konceptu; při uložení celého konceptu se o to postará pořadí kroků. Stejně vazba potřebuje uložené rozhodnutí výnosu i nákladu a fond, ze kterého čerpá. Řádek smí být jen v jednom fondu výnosů a jednom fondu nákladů. Drží-li ho už jiný uložený fond, náhled oba fondy vypíše a nic nepřesune.
+- Uložený fond nebo vazba platí, dokud se nezmění to, na čem stojí: částka nebo rozhodnutí některého řádku, u vazby i uznatelná část nákladu a čerpání z modulu fondů na týž náklad. Potom použití záznam nedoplní, vypíše důvod a nabídne **Převzít k úpravě**. Ukáže, co se od uložení změnilo, s částkami tehdy a dnes, a po potvrzení zapíše uložený obsah do konceptu jako váš ruční záznam. Upravte ho a uložte k období znovu. Částku vazby aplikace sama nikdy nezmění.
+- Výnos z dřívějšího roku (dotace čerpaná i letos) se opírá o potvrzené posouzení svého roku. Je-li odvolané, neplatí-li už jeho podklady nebo se v něm řádek změnil, fond i vazba čekají na potvrzení.
+- Karty **Fondy a skupiny** a **Použití prostředků** v konceptu ukazují u každého záznamu jeho stav proti období a jednotlivě ho uloží nebo použijí. V seznamu uložených vidíte u fondu zdroj, vratky a čistou částku.
+- Zrušíte-li uložený fond, přestanou platit i uložené vazby, které na něm stojí. Zrušíte-li uložené rozhodnutí, přestanou platit fondy a vazby, které se o něj opírají. Potvrzovací okno uvede jejich počet.
+
+Chybí-li v konceptu některý uložený fond nebo vazba, výpočet s ním nepočítá a náklad hrazený dotací by zůstal daňově uznatelný celý. Má-li koncept jeho starší nebo už neplatnou podobu, počítá výpočet s ní. Proto karty **Fondy a skupiny** a **Použití prostředků** i náhled posouzení takové záznamy vypíšou s důvodem a nápravou: **Použít uložené**, **Uložit znovu k období**, **Převzít k úpravě** nebo **Zrušit u období**. U záznamu, kterému chybí jen uložená rozhodnutí nebo fond, poradí použít uložená s celým konceptem. Patří mezi ně i záznamy uložené pro jiné postavení poplatníka. Zbude-li v náhledu některý, posouzení jde potvrdit jen s výslovným zaškrtnutím, že ho nepoužívá v platné uložené podobě. Změní-li seznam mezitím kolega, aplikace potvrzení odmítne a chce nový náhled.
 
 Dar přijatý na fond (kredit účtu **911**) se posuzuje v roce přijetí, i když se o něm účtuje mimo výnosy. Mezi podklady je jako řádek **přijetí na fond**. Rozhodněte, zda jde o dar (titul **Bezúplatný příjem (dar)** a volba **Uplatnit osvobození daru**), nebo o částku, která není příjmem (titul **Není příjmem**, například převod jiného vlastního zdroje). U neosvobozeného daru odpovězte také na otázku **Je dar účelově určen na pořízení hmotného majetku?**, a není-li, uveďte **Příslušnost neosvobozeného příjmu** (samostatně zdanitelný příjem, nebo příjem nepodnikatelské činnosti pro roční test) s **Doložením příslušnosti příjmu k činnosti**. U osvobozeného daru odpovězte na otázku **Je splněn zákonný účel osvobození?** a vyplňte **Doložení volby osvobození**. Neosvobozený dar se přičte k výsledku hospodaření na řádek 30 přiznání podle § 23 odst. 3 písm. a) bodu 14 ZDP. Dar účelově určený na pořízení hmotného majetku se v roce přijetí nepřičítá, zdaní se až při zúčtování z fondu do výnosů. U úzce vymezeného veřejně prospěšného poplatníka vstupuje neosvobozený dar do nepodnikatelské činnosti do ročního testu činnosti stejně jako dar zaúčtovaný do výnosů; řádek fondu proto musí mít dimenzi druhu činnosti, a má-li druh činnosti doložené cenové skupiny, uveďte u daru také povinnou **Skupinu činnosti**. Vyjde-li činnost mimo předmět daně, dar se nepřičítá. Přijetím nejsou rozdělení zisku do fondu, počáteční stavy (i zápis otevření účtů převzatý z jiného programu, s účtem 961 k prvnímu dni období bez účtů tříd 5 a 6), zápisy modulu fondů, vrácení zúčtování do fondu (kredit 911 proti debetu 648) ani kredit 911 proti účtu třídy 9 (příděl z výsledku hospodaření 931 nebo 932, převod mezi fondy, převod z vlastního jmění). U zápisu rozděleného na dvojice se posuzuje protistrana dvojice: přeúčtování dvojice daru zaúčtovaného omylem do výnosů (648) na fond je přijetím a zrcadlový debet 648 opravuje výnos. Storno přijetí se odečte a posuzuje se stejně jako stornované přijetí; u zápisu s více řádky fondu se páruje po řádcích.
 
@@ -1350,10 +1448,10 @@ Stejně se ověřuje i rozpracovaný koncept posouzení. Koncept rozepsaný podl
 Daňové posouzení sleduje dary přijaté na fond (účet 911). Dar zaúčtovaný přes výnosy příštích období (účet 384) nebo jiný rozvahový účet posouzení jako přijetí daru nerozpozná; jeho zacházení posuďte a zadejte samostatně.
 
 Finalizace, export XML a podání DPPO 504 jsou dostupné až po **akceptaci výpočtu**.
-Akceptaci zapíná pouze správce firmy v sekci **Akceptace výpočtu DPPO 504**:
-výslovně potvrdí, že výpočet ověřil, a uvede odkaz na provedené ověření (například
-protokol porovnání s nezávislým výpočtem). Výchozí stav je vypnutý. Akceptace platí
-pro konkrétní verzi pravidel a formuláře; po jejich změně je potřeba ji potvrdit znovu.
+Akceptaci zapíná pouze správce firmy v kroku **Akceptace výpočtu**: výslovně potvrdí, že výpočet
+ověřil, a do pole **Jak jste výpočet ověřili** způsob popíše (například porovnání s ručním výpočtem
+a kde je uložené). Výchozí stav je vypnutý. Akceptace platí pro firmu a konkrétní verzi pravidel
+a formuláře, ne pro jeden rok; po jejich změně je potřeba ji potvrdit znovu.
 Správce ji může kdykoli odvolat, záznamy akceptací zůstávají v historii.
 
 Příloha daňových ztrát používá doložená kalendářní období, přesné částky

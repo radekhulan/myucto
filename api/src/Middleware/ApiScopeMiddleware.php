@@ -190,6 +190,7 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         '#^/api/purchase-invoices/[0-9]+/stock-(?:(?:return-)?matches|price-credits)(/|$)#',
         '#^/api/reports/oss/threshold/items(/|$)#',
         '#^/api/accounting/periods/[0-9]+/nonprofit-tax/drafts?(/|$)#',
+        '#^/api/accounting/periods/[0-9]+/nonprofit-tax/period-records(/|$)#',
         // Zjištění podkladů vypisují řádky deníku s popisem zápisu; jen pro pracovní plochu v aplikaci.
         '#^/api/accounting/periods/[0-9]+/nonprofit-tax/source-findings(/|$)#',
         // Podklad potvrzeného posouzení s kontextem pracovní plochy (popis zápisu, protistrana, filtr); veřejná

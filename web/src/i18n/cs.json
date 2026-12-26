@@ -26081,7 +26081,8 @@
         "error": "Chyba",
         "warning": "Varování",
         "info": "Info",
-        "ok": "OK"
+        "ok": "OK",
+        "pending": "Neověřeno"
       },
       "steps": {
         "precheck": {
@@ -29726,6 +29727,7 @@
         "income_unclassified": "některý příjem nemá doloženou daňovou kategorii"
       }
     },
+    "open_nonprofit_tax": "Otevřít daňové posouzení",
     "nonprofit_tax_findings": {
       "assessment_missing": "chybí potvrzené posouzení",
       "assessment_withdrawn": "posouzení bylo odvoláno",
@@ -30277,7 +30279,6 @@
     "bulk_thanks_queued": "Poděkování ve frontě: {n}.",
     "payment_thanks_failed": "Označeno jako zaplacené, ale poděkování se nepodařilo odeslat.",
     "payment_thanks_no_recipient": "Označeno jako zaplacené; poděkování neodesláno (chybí e-mail příjemce).",
-    "bulk_send_thanks_confirm": "Odeslat i poděkování za úhradu pro {n} faktur?",
     "bulk_thanks_summary": "Poděkování: odesláno {sent}, selhalo {failed}.",
     "unmark_paid": "Nezaplacené",
     "unmark_paid_confirm": "Vrátit fakturu {varsymbol} ze stavu zaplacené zpět? Datum úhrady se vyčistí.",
@@ -30450,7 +30451,10 @@
     "bulk_send_success": "Odesláno {n} faktur klientům.",
     "bulk_send_no_eligible": "Žádná z vybraných faktur není ve stavu vystaveno/odesláno/zaplaceno.",
     "bulk_mark_paid": "Označit za zaplacené ({n})",
-    "bulk_mark_paid_confirm": "Označit {n} faktur jako zaplacené (k dnešnímu datu)?",
+    "bulk_mark_paid_title": "Označit za zaplacené",
+    "bulk_mark_paid_date": "Datum úhrady",
+    "bulk_mark_paid_eet": "Firma eviduje tržby (EET). Potvrzením říkáte, že tyto faktury ({n}) zákazníci zaplatili na dálku: převodem, platební bránou nebo na poštovní dobírku. Takové platby se do EET neposílají. Kdo zaplatil osobně nebo vašemu řidiči, toho z výběru vyřaďte a použijte „Přijmout platbu“ v detailu faktury.",
+    "bulk_mark_paid_skipped": "Vynechají se faktury s jinou formou úhrady (například hotově nebo kartou na místě): {list}. Platbu u nich přijměte jednotlivě přes „Přijmout platbu“ v detailu faktury.",
     "bulk_mark_paid_no_eligible": "Žádná z vybraných faktur není ve stavu vystaveno/odesláno.",
     "bulk_mark_paid_success": "Označeno {n} faktur jako zaplacené.",
     "bulk_mark_paid_partial": "Označeno {ok}, chyby: {err}",
@@ -31082,6 +31086,7 @@
     "simplified_document": "Zjednodušený daňový doklad (§ 30 ZDPH)",
     "simplified_document_hint": "Do 10 000 Kč včetně daně; nemusí obsahovat údaje o odběrateli, základ ani výši daně (§ 30a).",
     "simplified_document_walk_in_hint": "Bez odběratele: doklad se vystaví pro koncového zákazníka a odběratel se na něm netiskne.",
+    "simplified_transfer_blocked": "Zjednodušený doklad má firma nastavený bez převodu. Vyberte jiný způsob úhrady, jinak ho nepůjde vystavit.",
     "allow_without_customer": "Povolit vystavení bez odběratele",
     "without_customer": "Bez odběratele",
     "hide_customer_on_pdf": "Netisknout odběratele na dokladu",
@@ -34652,6 +34657,8 @@
     "simplified_number_format_hint": "Prázdné = zjednodušené doklady se číslují řadou faktur. Vyplněná řada má přednost i před řadou klienta a kategorie tržby.",
     "simplified_hide_customer_default": "Na zjednodušeném daňovém dokladu netisknout odběratele",
     "simplified_hide_customer_default_hint": "Výchozí hodnota pro nové zjednodušené doklady, v dokladu ji lze změnit. Zjednodušený doklad údaje odběratele nevyžaduje (§ 30a ZDPH), běžná faktura je nést musí. Klient na dokladu zůstává kvůli statistikám a cenové hladině.",
+    "simplified_no_bank_transfer": "Zjednodušený daňový doklad bez bankovního převodu",
+    "simplified_no_bank_transfer_hint": "Doklad s převodem nejde vystavit, uživatel musí zvolit jiný způsob úhrady nebo běžnou fakturu. Zákon převod nezakazuje, volba jen hlídá, aby prodej na místě nezůstal omylem neuhrazený. Dobropisů se netýká.",
     "purchase_invoice_number_format": "Šablona pro přijatou fakturu",
     "purchase_invoice_number_format_hint": "Interní číslo přijatých faktur. {'{PP}'} = daňový prefix (PF/PN/KU/KN/NU/NN). Prázdné = výchozí {'{PP}'}{'{YY}'}{'{MM}'}{'{CCC}'} (např. PF2605001); legacy formát zadáte jako PF-{'{YYYY}'}{'{MM}'}-{'{CCCC}'} (např. PF-202605-0001).",
     "fiscal_year_start": {
@@ -38815,6 +38822,9 @@
       }
     },
     "check_loss_allocation": "Odečet daňové ztráty proti evidenci",
+    "check_cost_corrections": "Opravy nákladů proti původnímu nákladu",
+    "check_cost_corrections_review": "Opravy nákladů k ověření",
+    "check_cost_corrections_open": "Otevřít daňové posouzení",
     "check_deduction_deadline": "Lhůta pro odpočty na výzkum, vývoj a vzdělávání",
     "check_deduction_deadline_open": "Otevřít tabulku F",
     "check_loss_allocation_open": "Otevřít evidenci daňových ztrát",
@@ -49801,30 +49811,44 @@
     "reverse": "Připravit storno"
   },
   "nonprofitDppo": {
+    "outdated": "Podklady se mezitím změnily na jiné stránce, rozepsané údaje tu zatím zůstávají. Uložte je, nebo je zrušte a stránka se načte znovu; Obnovit podklady je zahodí hned.",
+    "inputRemoved": "Neplatný vstup je z návrhu přiznání odstraněný.",
+    "inputUnknown": "Neznáme výsledek: odstranění vstupu se nepodařilo ověřit. Obnovte podklady, než budete pokračovat.",
+    "unknownPeriod": "Období z odkazu jsme nenašli, proto se zobrazuje jiné. Zkontrolujte vybrané období.",
+    "doneInPeriod": "Období {year}: {text}",
     "missingYear": "Účetní období roku {year} jsme nenašli, proto se zobrazuje jiné. Zkontrolujte vybrané období.",
     "checkReadiness": "Ověřit připravenost výpočtu",
+    "checkingReadiness": "Ověřuji výpočet…",
+    "checkingReadinessHint": "U velkého účetnictví to může trvat i minutu. Stránku nechte otevřenou.",
     "readinessPending": "Podklady DPPO se sestaví až po stisknutí tlačítka Ověřit připravenost výpočtu.",
     "usedCost": "Použitý náklad",
     "acceptance": {
-      "title": "Akceptace výpočtu DPPO 504",
-      "help": "Finalizace, export XML a podání DPPO 504 jsou dostupné až po výslovné akceptaci výpočtu správcem firmy. Akceptace platí pro uvedenou verzi pravidel a formuláře.",
+      "revokeReason": "Důvod odvolání",
+      "incomplete": "Popište, jak jste výpočet ověřili, uveďte důvod a zaškrtněte potvrzení.",
+      "revokeIncomplete": "Uveďte důvod odvolání a zaškrtněte potvrzení.",
+      "help": "Finalizace, export XML a podání DPPO 504 jsou dostupné až po výslovné akceptaci výpočtu správcem firmy. Akceptace platí pro firmu a uvedenou verzi pravidel a formuláře, ne pro jeden rok.",
       "accepted": "Výpočet je akceptovaný",
       "stale": "Akceptace patří starší verzi pravidel nebo formuláře",
       "notAccepted": "Výpočet není akceptovaný",
       "binding": "Pravidla {ruleset}, formulář {version}",
       "last": "Poslední změna {date}",
-      "reference": "Odkaz na provedené ověření",
-      "confirm": "Výslovně potvrzuji, že jsem výpočet ověřil(a) a odkaz vede na doklad o ověření.",
+      "reference": "Jak jste výpočet ověřili",
+      "referenceExample": "Např. porovnání s ručním výpočtem z 20. 3. 2026, uloženo v dokumentech.",
+      "confirm": "Výslovně potvrzuji, že jsem výpočet ověřil(a) uvedeným způsobem.",
       "revokeConfirm": "Potvrzuji odvolání akceptace; finalizace, XML a podání se zablokují.",
       "accept": "Akceptovat výpočet",
       "revoke": "Odvolat akceptaci",
-      "adminOnly": "Akceptaci mění pouze správce firmy."
+      "adminOnly": "Výpočet musí akceptovat správce firmy.",
+      "notReady": "Akceptovat lze až ověřený výpočet.",
+      "uselessNow": "Akceptace teď nic neodemkne. Vrátíte se k ní, až finanční správa zveřejní novou strukturu.",
+      "unknownResult": "Neznáme výsledek: změnu akceptace se nepodařilo ověřit. Načtěte její stav znovu, než budete pokračovat.",
+      "loadFailed": "Stav akceptace se nepodařilo načíst.",
+      "blockedElsewhere": "Akceptace by teď nic neodemkla. Přiznání brání něco jiného, důvod je v kroku Přiznání DPPO."
     },
     "operations": {
+      "notAccepted": "Výpočet ještě není akceptovaný. Akceptuje ho správce firmy v kroku Akceptace.",
       "title": "Dostupné operace přiznání",
       "form": "Aktuální formulář {code}, verze {version} ze dne {date}",
-      "supported": "Podporováno",
-      "blocked": "Nedostupné",
       "form_period_title": "Struktura přiznání pro toto období ještě není zveřejněná",
       "form_period_hint": "Pro vybrané období nelze použít formulář {code} ve verzi {version} ze dne {date}. Výpočet daně a zaúčtování zůstávají dostupné. Před podáním ověřte období a správný vzor v EPO.",
       "form_period_link": "Zveřejněná struktura {code} na daňovém portálu",
@@ -49833,15 +49857,13 @@
         "finalize": "Dokončení přiznání",
         "export_xml": "Export XML",
         "submit": "Podání"
-      }
+      },
+      "unknown": "Dostupnost se nepodařilo ověřit. Obnovte podklady."
     },
     "title": "DPPO neziskové organizace",
-    "intro": "Právní profil období, ověřené podklady přiznání a použití daňové úspory.",
+    "intro": "Postup od právního profilu období přes ověření výpočtu k přiznání.",
     "period": "Účetní období",
     "choose": "Vyberte",
-    "from": "Začátek období",
-    "to": "Konec období",
-    "profile": "Právní profil poplatníka",
     "profileHelp": "Zvolte právní formu a daňové postavení podle doložených skutečností. Profil potvrzujete pro konkrétní období.",
     "revision": "Potvrzená revize {n}",
     "entity": "Právní forma nebo typ poplatníka",
@@ -49852,20 +49874,17 @@
     "reason": "Důvod potvrzení nebo změny",
     "reviewProfile": "Zkontrolovat právní profil",
     "openFiling": "Otevřít přiznání a podání",
-    "notReady": "Přiznání bude dostupné po ověření právního profilu a daňových podkladů serverem.",
-    "notReadyPreliminary": "Výpočet je jen předběžný a přiznání zatím nejde dokončit. Důvody a další postup jsou níže.",
+    "notReady": "Přiznání odtud půjde otevřít po ověření připravenosti výpočtu. Už dokončené najdete v Dani z příjmů.",
+    "notReadyPreliminary": "Výpočet je jen předběžný a přiznání zatím nejde dokončit. Důvody a další postup jsou v kroku Snížení podle § 20.",
     "openPreliminary": "Otevřít přiznání",
-    "preliminaryBlocked": "Přiznání nejde dokončit z důvodů uvedených níže.",
+    "preliminaryBlocked": "Přiznání nejde dokončit z důvodů uvedených v kroku Snížení podle § 20.",
     "filingObligation": "Povinnost podat přiznání",
     "required": "Podání je povinné",
     "notRequired": "Podání není podle ověřených podkladů povinné",
     "taxSaving": "Daňová úspora podle přiznání",
     "taxSavingPreliminary": "Daňová úspora podle předběžného výpočtu",
-    "savings": "Použití daňové úspory podle § 20",
     "savingsHelp": "Přiřaďte doložený účel k již zaúčtovanému způsobilému nákladu. Nabídku nákladů i dostupnou částku ověřuje server.",
-    "noSavings": "Dosud není evidována daňová úspora.",
     "savingSource": "Zdrojová úspora a zbývající částka",
-    "nextPeriod": "Následující účetní období",
     "savingSourcesPeriod": "Podklady k opravě jsou v období {from} až {to}.",
     "nextPeriodMissing": {
       "title": "Chybí navazující účetní období od {date}. Nevyužitá úspora se bez něj do základu daně nepřičte.",
@@ -49893,7 +49912,6 @@
     "confirm": "Potvrdit rozhodnutí",
     "retry": "Ověřit a zopakovat stejné potvrzení",
     "refresh": "Obnovit podklady",
-    "saved": "Rozhodnutí bylo uloženo.",
     "stale": "Podklady se změnily. Obnovte je a zkontrolujte nové rozhodnutí.",
     "error": "Podklady se nepodařilo načíst nebo uložit.",
     "uncertain": "Výsledek potvrzení není známý. Zopakujte stejný požadavek; jeho identifikátor i původní podklady zůstávají zachovány.",
@@ -49936,7 +49954,6 @@
       "development": "Vývojová činnost",
       "art": "Umělecká činnost"
     },
-    "reduction": "Snížení základu daně podle § 20",
     "reductionHelp": "Zadejte doložené snížení do návrhu přiznání. Nárok, zákonné meze, daň a skutečnou úsporu přepočítá server.",
     "reductionNextPeriod": "Navazující účetní období zatím není založené. Úsporu je nutné použít v bezprostředně následujícím zdaňovacím období, jinak se nevyužitá část přičte k základu daně. Pokud činnost v tomto období skončila, snížení neuplatňujte.",
     "reductionAmount": "Požadované snížení v celých Kč",
@@ -49945,7 +49962,6 @@
     "retryReduction": "Ověřit výsledek uložení návrhu",
     "reductionUncertain": "Výsledek uložení není známý. Ověřte aktuální návrh. Stejný požadavek lze opakovat pouze nad původní nezměněnou revizí.",
     "readiness": {
-      "title": "Připravenost výpočtu",
       "profileRevisions": "posouzení vychází z revize profilu {pinned}, aktuální je revize {current}",
       "steps": {
         "sources": "Podklady a daňové posouzení",
@@ -49953,17 +49969,107 @@
         "profile_match": "Shoda profilu s posouzením",
         "return_data": "Návaznost na výkazy"
       },
-      "status": {
-        "ok": "v pořádku",
-        "failed": "vyžaduje opravu",
-        "not_evaluated": "neověřeno"
-      },
       "links": {
         "sources": "Otevřít daňové posouzení",
-        "profile_match": "Otevřít daňové posouzení",
-        "return_data": "Zapsat rozhodnutí o výsledku"
-      }
-    }
+        "return_data": "Zapsat rozhodnutí o výsledku",
+        "complete": "Doplnit členění",
+        "show_lines": "Zobrazit řádky",
+        "legal_profile": "Přejít na právní profil"
+      },
+      "findingTotal": "Daňové posouzení na nich hlásí {count} zjištění, jeden řádek jich může mít víc.",
+      "findingCount": "0 řádků | {n} účetní řádek nejde použít pro daňové posouzení. | {n} účetní řádky nejdou použít pro daňové posouzení. | {n} účetních řádků nejde použít pro daňové posouzení.",
+      "again": "Po úpravě podkladů připravenost ověřte znovu.",
+      "recheckSavings": "Změna v použití úspory ovlivnila základ daně. Ověřte připravenost výpočtu znovu.",
+      "closedPeriod": "Období je uzavřené. Posouzení jde změnit až po jeho znovuotevření v uzávěrce.",
+      "approvedPeriod": "Období je schválené, posouzení už změnit nejde.",
+      "openClosing": "Otevřít uzávěrku",
+      "assessmentNoRight": "Posouzení potvrdí uživatel s právem uzavírat období.",
+      "finalReturnHint": "Je-li přiznání už dokončené, změna podkladů ho nezmění. Najdete ho v Dani z příjmů.",
+      "help": "Kontrola podkladů, profilu a výkazů, ze kterých se přiznání počítá. Nic nemění."
+    },
+    "editProfile": "Změnit profil",
+    "checkAgain": "Ověřit znovu",
+    "assessment": "Daňové posouzení",
+    "createPeriod": "Založit účetní období",
+    "noPeriods": "Firma zatím nemá účetní období. Nejdřív ho založte.",
+    "noPeriodsNoRight": "Firma zatím nemá účetní období. Založí ho uživatel s právem spravovat účetní období.",
+    "periodRunning": "Období ještě neskončilo, výpočet se může změnit.",
+    "openCalculation": "Zobrazit výpočet daně",
+    "profileClosed": "Období je uzavřené, právní profil už nejde změnit.",
+    "profileNoRight": "Profil zatím není potvrzený. Potvrdí ho uživatel s právem uzavírat období.",
+    "profileActivity": "Rámec 504 vyžaduje, aby hlavní činnost nebyla podnikáním. Potvrďte to, nebo zkontrolujte účetní rámec organizace.",
+    "profileIncomplete": "Vyplňte právní formu, daňové postavení, právní základ, podklady a důvod.",
+    "savingIncomplete": "Vyberte náklad a účel, zadejte částku větší než nula (nejvýš dvě desetinná místa) a doplňte podklady.",
+    "savingIncompleteActivity": "Vyberte náklad a účel, zadejte částku větší než nula (nejvýš dvě desetinná místa), doplňte podklady, potvrďte nepodnikatelskou činnost a zdůvodněte ji.",
+    "reverseIncomplete": "Vyberte použití ke zrušení a napište důvod.",
+    "reverseNone": "Všechna použití této úspory už jsou zrušená.",
+    "filingBasis": {
+      "zdp_38m": "§ 38m ZDP",
+      "zdp_38mb_a": "§ 38mb písm. a) ZDP",
+      "zdp_38mb_b": "§ 38mb písm. b) ZDP"
+    },
+    "reductionIncomplete": "Zadejte snížení v celých korunách (0 nebo víc) a doložte nárok a účel.",
+    "savingsFailed": "Daňové úspory se nepodařilo načíst. Ostatní části stránky platí.",
+    "savingsRetry": "Zkusit znovu",
+    "savingsNoRight": "Použití úspory potvrdí uživatel s právem uzavírat období.",
+    "savingUseNow": "Úspora z období {from}. Použijte ji na náklady období {to}, jinak se nevyužitá část přičte k základu daně.",
+    "savingElsewhere": "Úspora z období {from} se používá v období {to}.",
+    "savingSwitch": "Přepnout období",
+    "reductionState": {
+      "profile": "Nejdřív potvrďte právní profil.",
+      "profileClosed": "Období je uzavřené a nemá potvrzený právní profil, snížení v něm proto nejde zadat.",
+      "check": "Nejdřív ověřte připravenost výpočtu.",
+      "fixFirst": "Nejdřív vyřešte: {step}.",
+      "noRight": "Výpočet vidí uživatel s právem ke čtení výkazů.",
+      "noWrite": "Snížení mění uživatel s právem zápisu výkazů.",
+      "mismatch": "Načtený výpočet neodpovídá vybranému období. Ověřte připravenost znovu.",
+      "final": "Přiznání je dokončené, snížení už nejde změnit.",
+      "beforeAcceptance": "Chcete-li snížení uplatnit, zadejte ho před akceptací výpočtu.",
+      "inAcceptance": "Výpočet zahrnuje uložené snížení {amount}."
+    },
+    "filing": {
+      "unusedSaving": "K základu daně se přičítá {amount} nevyužité úspory. Po dokončení přiznání už ji použít nepůjde.",
+      "unusedSavingFinal": "K základu daně se přičetlo {amount} nevyužité úspory. Přiznání je dokončené, použít ji už nejde.",
+      "noRight": "Přiznání otevře uživatel s právem ke čtení výkazů."
+    },
+    "profileChanged": "Právní profil mezitím změnil jiný uživatel. Načetl se nový, připravenost výpočtu ověřte znovu.",
+    "done": {
+      "profile": "Právní profil je potvrzený.",
+      "readiness": "Výpočet je ověřený a připravený.",
+      "reduction": "Snížení je uložené do návrhu přiznání.",
+      "use": "Použití úspory je uložené. Ověřte připravenost výpočtu znovu.",
+      "reverse": "Použití úspory je zrušené. Ověřte připravenost výpočtu znovu.",
+      "accept": "Výpočet je akceptovaný.",
+      "revoke": "Akceptace výpočtu je odvolaná."
+    },
+    "assessmentHelp": "Rozdělení výnosů a nákladů podle daňového režimu. Potvrzuje se na samostatné stránce.",
+    "assessmentState": {
+      "confirmed": "Potvrzeno, revize {revision}",
+      "withdrawn": "Odvoláno",
+      "missing": "Nepotvrzeno",
+      "unknown": "Stav se nepodařilo zjistit"
+    },
+    "returnHelp": "Přiznání se dokončuje a podává v Dani z příjmů. Tady vidíte, co je pro něj dostupné.",
+    "returnFinal": "Přiznání je dokončené.",
+    "savingsUsed": "Použito na náklady",
+    "recap": {
+      "operation": "Operace",
+      "use": "Použití daňové úspory",
+      "reverse": "Zrušení použití daňové úspory",
+      "source": "Úspora z období",
+      "cost": "Náklad",
+      "amount": "Částka"
+    },
+    "toReduction": "Zadat snížení",
+    "changeReduction": "Změnit snížení",
+    "mainActivity": "Hlavní činnost",
+    "mainActivityNonbusiness": "není podnikáním",
+    "legalBasisOther": "Jiné ustanovení",
+    "legalBasisOwn": "Jiné ustanovení, vlastní text",
+    "legalBasisContributions": "Zařazení závisí na tom, zda jsou členské příspěvky osvobozené od daně (§ 17a odst. 2 písm. c) ZDP). Ověřte to před výběrem.",
+    "profileChoiceReset": "Dřívější volba se k nové kombinaci nehodí, proto jsme ji zrušili. Zkontrolujte daňové postavení a právní základ.",
+    "costNone": "Žádný náklad neodpovídá hledání.",
+    "costClear": "Zrušit výběr nákladu"
   },
   "jointAllocations": {
     "actions": {
@@ -50429,6 +50535,125 @@
       "debt_no_change": "K tomuto dni není co zaúčtovat."
     }
   },
+  "nonprofitTaxProgress": {
+    "title": "Postup",
+    "stepOf": "Krok {step} z {total}:",
+    "verifying": "Ověřuje se…",
+    "loadFailed": "Postup se nepodařilo načíst. Zkuste údaje načíst znovu.",
+    "checkFailed": "Kontrolu se nepodařilo dokončit, zkuste to znovu.",
+    "notRequired": "Období daňové posouzení nevyžaduje.",
+    "steps": {
+      "profile": "Právní profil",
+      "dimensions": "Podklady bez zjištění",
+      "draft": "Koncept posouzení",
+      "activities": "Doložené druhy činnosti",
+      "decisions": "Rozhodnuté řádky",
+      "preview": "Náhled",
+      "assessment": "Daňové posouzení",
+      "acceptance": "Akceptace výpočtu",
+      "return": "Přiznání DPPO",
+      "readiness": "Připravenost výpočtu",
+      "reduction": "Snížení podle § 20",
+      "savings": "Použití daňové úspory"
+    },
+    "status": {
+      "done": "hotovo",
+      "todo": "udělat teď",
+      "ready": "připraveno",
+      "waiting": "čeká na dřívější krok",
+      "unknown": "neověřeno",
+      "unavailable": "nedostupné",
+      "optional": "nepovinné"
+    },
+    "notes": {
+      "partOfRevision": "součást revize {revision}",
+      "findings": "žádné zjištění | 1 zjištění | {count} zjištění | {count} zjištění",
+      "missingKinds": "není co doložit | zbývá doložit 1 druh | zbývá doložit {count} druhy | zbývá doložit {count} druhů",
+      "decided": "{decided} z {rows}",
+      "locked": "období je uzavřené",
+      "lockedWithdrawn": "posouzení je odvolané a období je uzavřené",
+      "profile": {
+        "missing": "není potvrzený",
+        "unavailable": "potvrzený profil nejde použít, zkontrolujte ho a potvrďte znovu"
+      },
+      "draft": {
+        "sourceStale": "podklady se od založení změnily, obnovte koncept",
+        "rulesChanged": "pravidla se změnila, obnovte koncept",
+        "notCaptured": "koncept nemá zachycené podklady, obnovte ho",
+        "proposals": "čekají návrhy z obnovy",
+        "profileConflict": "postavení nesouhlasí s profilem, obnovte koncept"
+      },
+      "groups": {
+        "loading": "počítá se",
+        "partial": "rozsáhlé podklady, spočítejte na vyžádání",
+        "failed": "počet se nepodařilo zjistit"
+      },
+      "assessment": {
+        "confirmed": "potvrzeno, revize {revision}",
+        "withdrawn": "odvoláno, potvrďte znovu",
+        "conversion": "převeďte na nový formát",
+        "rejected": "posouzení už nemusí platit, ověřte aktuálnost",
+        "profileConflict": "nesouhlasí s právním profilem, potvrďte ho znovu",
+        "profileConflictLocked": "nesouhlasí s právním profilem a období je uzavřené",
+        "manual": "ruční posouzení DPPO nepřevezme, je potřeba posouzení podle metodiky aplikace",
+        "sourcesSame": "podklady tohoto období beze změny",
+        "sourcesChanged": "podklady se nejspíš změnily, ověřte aktuálnost",
+        "unverified": "potvrzeno, aktuálnost neověřena",
+        "ownChanges": "potvrzeno, máte rozpracované změny",
+        "verified": "aktuální, ověřeno v {time}",
+        "verifiedOwnChanges": "aktuální, ověřeno v {time}; máte rozpracované změny",
+        "checkFindings": "kontrola našla nedostatky v dřívějším kroku"
+      },
+      "acceptance": {
+        "staleAfterReadiness": "změnil se formulář nebo pravidla: ověřte připravenost výpočtu a akceptujte znovu",
+        "loadFailed": "stav akceptace se nepodařilo načíst",
+        "afterReadiness": "nejdřív ověřte připravenost výpočtu",
+        "blockedElsewhere": "přiznání teď brání něco jiného, důvod je v kroku Přiznání DPPO",
+        "stale": "změnil se formulář nebo pravidla, akceptujte znovu"
+      },
+      "return": {
+        "ready": "k dokončení a podání",
+        "final": "přiznání je dokončené",
+        "unavailable": "období teď nejde spočítat, důvod je v panelu kroku",
+        "unsupported": "výpočet je dostupný, podání zatím ne"
+      },
+      "problem": "ověření našlo nedostatek, viz Připravenost výpočtu",
+      "savings": {
+        "used": "použito {used}",
+        "partly": "použito {used}, zbývá {remaining}"
+      },
+      "readinessReload": "výpočet se nenačetl, ověřte znovu",
+      "readinessFailed": "ověření našlo nedostatky",
+      "priorYears": "nejdřív vyřešte dřívější roky, začněte nejnovějším z nich: {years}",
+      "unsaved": "neuložené změny"
+    },
+    "who": {
+      "close": "dělá uživatel s právem uzavírat období",
+      "classify": "dělá uživatel s právem zápisu v účetnictví",
+      "admin": "dělá správce firmy",
+      "reports": "dělá uživatel s přístupem k výkazům",
+      "finalize": "dokončí uživatel s právem dokončit daňové přiznání"
+    },
+    "actions": {
+      "profile": "Otevřít právní profil",
+      "findings": "Zobrazit řádky",
+      "openDraft": "Otevřít koncept",
+      "restore": "Obnovit koncept",
+      "proposals": "Vyřídit návrhy",
+      "activities": "Doložit druhy činnosti",
+      "decisions": "Zobrazit nerozhodnuté",
+      "count": "Spočítat",
+      "preview": "Připravit náhled",
+      "confirm": "Potvrdit posouzení",
+      "priorYear": "Otevřít dřívější rok",
+      "history": "Otevřít historii",
+      "verify": "Ověřit aktuálnost",
+      "retry": "Zkusit znovu",
+      "readiness": "Ověřit připravenost",
+      "acceptance": "Otevřít akceptaci",
+      "filing": "Otevřít DPPO"
+    }
+  },
   "nonprofitTaxJ6": {
     "factHints": {
       "gross_interest_cents": "Hrubý úrok mínus sražená daň musí dát částku řádku. Je-li na řádku jen sražená daň, zadejte 0.",
@@ -50491,7 +50716,7 @@
     "methodEvidence": "Důkaz použité metody",
     "openDraft": "Otevřít koncept",
     "resetDraft": "Začít znovu",
-    "resetWarning": "Začít znovu zahodí všechna rozhodnutí, činnosti, financování i návrhy přenosu konceptu a zachytí aktuální podklady. Použitelná data zachová „Obnovit koncept“. Pokračovat?",
+    "resetWarning": "Začít znovu zahodí všechna rozhodnutí, činnosti, financování i návrhy přenosu konceptu a zachytí aktuální podklady. Rozhodnutí uložená k období zůstanou a u nezměněných řádků je půjde znovu použít, neuložená zaniknou. Použitelná data zachová „Obnovit koncept“. Pokračovat?",
     "reload": "Obnovit přehled",
     "stale": "Koncept nebo stránka se mezitím změnily. Obnovte přehled a pokračujte z aktuální revize.",
     "draft": "Koncept #{id}",
@@ -50623,6 +50848,10 @@
       "nonprofit_legal_profile_invalid": "Právní profil vyžaduje platné podklady právní formy, revizi a identitu uživatele.",
       "nonprofit_legal_profile_proof_invalid": "Historické potvrzení právního profilu není průkazné.",
       "nonprofit_legal_profile_period_not_found": "Účetní období nebylo nalezeno.",
+      "nonprofit_tax_period_records_changed": "Rozhodnutí uložená k období mezitím někdo změnil. Zkontrolujte je a akci zopakujte.",
+      "nonprofit_tax_period_records_check_expired": "Ověření podkladů vypršelo. Vytvořte náhled znovu, hotové řádky se přeskočí.",
+      "nonprofit_tax_period_records_posture": "Koncept s ruční metodou nemá doložené postavení poplatníka. Doplňte právní profil a koncept obnovte.",
+      "nonprofit_tax_period_rows_invalid": "Řádek v podkladech konceptu není. Načtěte podklady znovu.",
       "nonprofit_tax_period_locked": "Účetní období je uzamčené.",
       "nonprofit_tax_draft_changed": "Koncept byl změněn v jiné relaci.",
       "nonprofit_tax_draft_source_not_captured": "Koncept nemá úplně zachycené zdrojové podklady.",
@@ -50735,7 +50964,7 @@
     "restore": {
       "open": "Obnovit koncept",
       "title": "Obnova konceptu",
-      "help": "Obnova zachytí aktuální podklady a postavení a převezme z konceptu rozhodnutí, činnosti a financování, která pro ně dál platí. Nic se neztratí: co převzít nejde, uvidíte jako návrh, který můžete použít, nebo zahodit.",
+      "help": "Obnova zachytí aktuální podklady a postavení a převezme z konceptu rozhodnutí, činnosti a financování, která pro ně dál platí. Nic se neztratí: co převzít nejde, uvidíte jako návrh, který můžete použít, nebo zahodit. Změněné a zaniklé řádky, jejichž rozhodnutí jste z konceptu uložili k období nebo z období převzali a které tam stále platí, při stejném postavení návrh nemají; rozhodnutí zůstává u období.",
       "preview": "Zobrazit náhled obnovy",
       "apply": "Převzít a obnovit",
       "refresh": "Přepočítat náhled",
@@ -50792,12 +51021,12 @@
         "carried_result_changed": "Rozhodnutí obsahuje jen fakta a platí, pravidla nového postavení ale dají jiný režim.",
         "review": "Převezmou se fakta (titul, doklad); volby a závěry závislé na postavení čekají jako návrh.",
         "invalid": "Titul nebo fakta nové postavení nepřipouští; rozhodnutí čeká jako návrh.",
-        "changed": "Řádek se věcně změnil (částka, účet, datum, členění nebo původ); původní rozhodnutí čeká jako návrh.",
-        "vanished": "Řádek už v podkladech není; původní rozhodnutí lze jen zahodit.",
+        "changed": "Řádek se věcně změnil (částka, účet, datum, členění nebo původ); původní rozhodnutí čeká jako návrh, nebo zůstává uložené u období.",
+        "vanished": "Řádek už v podkladech není; původní rozhodnutí lze jen zahodit, nebo zůstává uložené u období.",
         "unverified": "Koncept nemá neměnný snímek podkladů k porovnání; všechna rozhodnutí čekají jako návrhy.",
         "new": "Řádek v podkladech přibyl, rozhodnutí doplníte v konceptu.",
         "activity_carried": "Druh činnosti se v podkladech vyskytuje.",
-        "activity_vanished": "Druh činnosti už v podkladech není; doložení čeká jako návrh.",
+        "activity_vanished": "Druh činnosti už v podkladech není; doložení čeká jako návrh, nebo zůstává uložené u období.",
         "pool_carried": "Všichni členové fondu z období jsou převzatí beze změny.",
         "pool_review": "Některý člen se změnil nebo se mění postavení; fond čeká celý jako návrh.",
         "link_carried": "Příjem, náklad i nákladový fond jsou převzaté.",
@@ -51190,6 +51419,401 @@
       "pickDone": "Použít výběr"
     },
     "groupRevisionChanged": "Koncept se mezitím změnil."
+  },
+  "nonprofitTaxPeriodRecords": {
+    "differences": {
+      "missing": "neuvedeno",
+      "empty": "prázdné",
+      "quoted": "„{value}“",
+      "withSaved": "v konceptu {draft}, uloženo {saved}",
+      "withCancelled": "v konceptu {draft}, ve zrušené verzi {saved}",
+      "none": "Obsah je stejný jako v uložené verzi.",
+      "other": "Jiný údaj",
+      "noneCancelled": "Obsah je stejný jako ve zrušené verzi.",
+      "facts": "Rozhodné skutečnosti",
+      "more": "Text se liší i dál, za zobrazenou částí."
+    },
+    "restoreKept": "U období zůstává uložených záznamů, které se do konceptu nepřevezmou: {count}. Změněné řádky vám k potvrzení vypíše Použít uložená, zaniklé najdete v Zobrazit uložená.",
+    "restoreConfirm": "Obnovit koncept podle náhledu? Návrhy přenosu nevzniknou.",
+    "outdated": "Koncept nebo uložená rozhodnutí se od náhledu změnily. Obnovte náhled, ukáže, co zbývá.",
+    "refresh": "Obnovit náhled",
+    "groupOpen": "Nejdřív zavřete otevřený panel skupiny.",
+    "proposalSuperseded": "U období je mezitím novější verze, nebo byla uložená verze zrušena. Než návrh použijete, porovnejte ho s uloženým.",
+    "title": "Posouzení uložené k období",
+    "help": "Uložená rozhodnutí, doložení činností, fondy a vazby může v tomto období použít každý, kdo posouzení připravuje. Zůstanou i po resetu konceptu. Co k období uložíte, se pak ve vašem konceptu řídí uloženou verzí. Nový nebo změněný řádek se podle nich nikdy nerozhodne sám.",
+    "partialScope": "Týká se jen vybraných řádků.",
+    "groupScope": "Týká se jen skupiny {group}.",
+    "left": "Práce s rozhodnutími uloženými k období se odchodem přerušila. Potvrzených změn: {count} (uložené, doplněné, odebrané i spojené záznamy). Potvrzené změny platí a po opakování se hotové řádky přeskočí.",
+    "leftStopped": "Zápis rozhodnutí období se zastavil. Potvrzených změn: {count} (uložené, doplněné, odebrané i spojené záznamy). Potvrzené změny platí a po opakování se hotové řádky přeskočí.",
+    "itemActions": {
+      "assess": "Rozhodnout řádek",
+      "overwriteOne": "Uložit tento řádek",
+      "revert": "Vrátit uložené"
+    },
+    "redo": {
+      "action": "Rozhodnout znovu",
+      "title": "Rozhodnout skupinu znovu",
+      "counting": "Počítají se rozhodnutí skupiny.",
+      "deleting": "Mažou se rozhodnutí skupiny z konceptu.",
+      "run": "Smazat a rozhodnout znovu",
+      "confirm": "Smazat z konceptu {count} rozhodnutí skupiny {group}? Zmizí i částky zadané po řádcích. Uložené k období zůstane. | Smazat z konceptu {count} rozhodnutí skupiny {group}? Zmizí i částky zadané po řádcích. Uložené k období zůstane. | Smazat z konceptu {count} rozhodnutí skupiny {group}? Zmizí i částky zadané po řádcích. Uložené k období zůstane. | Smazat z konceptu {count} rozhodnutí skupiny {group}? Zmizí i částky zadané po řádcích. Uložené k období zůstane.",
+      "unsaved": "Pozor: {count} rozhodnutí skupiny není v této podobě k období uloženo. | Pozor: {count} rozhodnutí skupiny není v této podobě k období uložené. | Pozor: {count} rozhodnutí skupiny nejsou v této podobě k období uložená. | Pozor: {count} rozhodnutí skupiny není v této podobě k období uloženo.",
+      "left": "Mazání rozhodnutí skupiny se odchodem přerušilo, smazáno {deleted} z {total}."
+    },
+    "stopped": "Zápis se zastavil. Co se do té chvíle zapsalo, platí. Spusťte akci znovu, hotové řádky se přeskočí.",
+    "stoppedEmpty": "Nepotvrdilo se zapsání žádného záznamu.",
+    "showRest": "Zobrazit, co zbývá",
+    "result": {
+      "save": {
+        "classes": {
+          "new": "Uloženo: {count} řádků | Uloženo: {count} řádek | Uloženo: {count} řádky | Uloženo: {count} řádků",
+          "new_with_activity": "Uloženo i s doložením činnosti: {count} řádků | Uloženo i s doložením činnosti: {count} řádek | Uloženo i s doložením činnosti: {count} řádky | Uloženo i s doložením činnosti: {count} řádků",
+          "overwrite": "Přepsáno: {count} řádků | Přepsáno: {count} řádek | Přepsáno: {count} řádky | Přepsáno: {count} řádků",
+          "link": "Spojeno s uloženým, dál se řídí uloženou verzí: {count} řádků | Spojeno s uloženým, dál se řídí uloženou verzí: {count} řádek | Spojeno s uloženým, dál se řídí uloženou verzí: {count} řádky | Spojeno s uloženým, dál se řídí uloženou verzí: {count} řádků"
+        },
+        "activities": {
+          "new": "doložení je uložené.",
+          "overwrite": "doložení je přepsané. Kolik rozhodnutí u období s ním neplatí, řekne nový náhled uložení.",
+          "link": "doložení je spojené s uloženým a dál se řídí uloženou verzí."
+        }
+      },
+      "apply": {
+        "classes": {
+          "write": "Doplněno: {count} řádků | Doplněno: {count} řádek | Doplněno: {count} řádky | Doplněno: {count} řádků",
+          "update": "Aktualizováno na novější verzi: {count} řádků | Aktualizováno na novější verzi: {count} řádek | Aktualizováno na novější verzi: {count} řádky | Aktualizováno na novější verzi: {count} řádků",
+          "replace": "Ruční rozhodnutí nahrazeno: {count} řádků | Ruční rozhodnutí nahrazeno: {count} řádek | Ruční rozhodnutí nahrazeno: {count} řádky | Ruční rozhodnutí nahrazeno: {count} řádků",
+          "link": "Spojeno s uloženým, dál se řídí uloženou verzí: {count} řádků | Spojeno s uloženým, dál se řídí uloženou verzí: {count} řádek | Spojeno s uloženým, dál se řídí uloženou verzí: {count} řádky | Spojeno s uloženým, dál se řídí uloženou verzí: {count} řádků",
+          "removed": "Odebráno zrušené: {count} řádků | Odebráno zrušené: {count} řádek | Odebráno zrušené: {count} řádky | Odebráno zrušené: {count} řádků",
+          "confirm_removed": "Změněné řádky, dosavadní rozhodnutí odebráno: {count} řádků | Změněné řádky, dosavadní rozhodnutí odebráno: {count} řádek | Změněné řádky, dosavadní rozhodnutí odebráno: {count} řádky | Změněné řádky, dosavadní rozhodnutí odebráno: {count} řádků",
+          "refused_removed": "Uložené rozhodnutí neprošlo kontrolou, z konceptu odebráno: {count} řádků | Uložené rozhodnutí neprošlo kontrolou, z konceptu odebráno: {count} řádek | Uložené rozhodnutí neprošlo kontrolou, z konceptu odebráno: {count} řádky | Uložené rozhodnutí neprošlo kontrolou, z konceptu odebráno: {count} řádků"
+        },
+        "activities": {
+          "write": "doložení je doplněné.",
+          "update": "doložení je aktualizované.",
+          "link": "doložení je spojené s uloženým a dál se řídí uloženou verzí.",
+          "removed": "doložení bylo u období zrušené, z konceptu je odebrané."
+        }
+      }
+    },
+    "noRows": "V tomto rozsahu nejsou žádné řádky.",
+    "items": "Řádky k řešení",
+    "renewed": "Dříve zrušená rozhodnutí: {count}",
+    "kept": "Uložené rozhodnutí někdo zrušil, vaše ruční zůstává: {count}",
+    "moreItems": "Zobrazeno {shown} z {total} řádků.",
+    "removedCohorts": "Proti uloženému chybí cenové kohorty: {cohorts}.",
+    "draftDecision": "V konceptu: {title}",
+    "savedDecision": "Uloženo k období: {title} ({author}, {time})",
+    "cancelledDecision": "Uložené rozhodnutí bylo zrušeno: {title} ({author}, {time})",
+    "cancelledActivity": "Dřív zrušeno u období: {author}, {time}.",
+    "cancelNote": "Důvod zrušení: {note}",
+    "savedFor": "Uloženo pro stav řádku: {row}",
+    "savedForKind": "Tehdejší druh činnosti: {kind}.",
+    "savedForOther": "Liší se jiný údaj řádku, například daňový režim nebo rozdělení na střediska.",
+    "noKind": "žádný",
+    "unknownAuthor": "neznámý uživatel",
+    "progress": {
+      "planned": "Náhled je připravený.",
+      "planning": "Porovnává se, zatím {count} řádků. | Porovnává se, zatím {count} řádek. | Porovnává se, zatím {count} řádky. | Porovnává se, zatím {count} řádků.",
+      "writing": "Zapisuje se, zatím {count} řádků. | Zapisuje se, zatím {count} řádek. | Zapisuje se, zatím {count} řádky. | Zapisuje se, zatím {count} řádků."
+    },
+    "save": {
+      "nothingReplace": "Bez zaškrtnuté volby výše není co uložit. Rozhodnutí nebo doložení činnosti se od uložených liší, nebo rozhodnutí čekají na přepsání doložení.",
+      "invalidatedNow": "{kind}: u období už teď kvůli doložení činnosti neplatí {count} uložených rozhodnutí. | {kind}: u období už teď kvůli doložení činnosti neplatí {count} uložené rozhodnutí. | {kind}: u období už teď kvůli doložení činnosti neplatí {count} uložená rozhodnutí. | {kind}: u období už teď kvůli doložení činnosti neplatí {count} uložených rozhodnutí.",
+      "action": "Uložit k období",
+      "planTitle": "Co se uloží k období",
+      "resultTitle": "Uložení k období je dokončené",
+      "stoppedTitle": "Uložení se nedokončilo",
+      "run": "Uložit",
+      "replace": "Přepsat uložená rozhodnutí, doložení činností, fondy a vazby, které se od konceptu liší. Původní verze zůstanou v historii.",
+      "nothingListed": "Zatím není co uložit. Co je potřeba nejdřív vyřešit, je vypsané výše.",
+      "nothing": "Není co uložit. Koncept tu buď nic nemá, nebo je to už uložené.",
+      "done": "Hotovo, k období nepřibylo žádné rozhodnutí. | K období je uloženo {count} rozhodnutí. | K období jsou uložena {count} rozhodnutí. | K období je uloženo {count} rozhodnutí.",
+      "invalidated": "{kind}: kvůli novému doložení činnosti přestane platit {count} dosud uložených rozhodnutí (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestane platit {count} rozhodnutí uložené k období (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestanou platit {count} dosud uložená rozhodnutí (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestane platit {count} dosud uložených rozhodnutí (počítají se i řádky, které teď ukládáte).",
+      "classes": {
+        "link": "Už uloženo, vaše ruční se dál řídí uloženou verzí: {count} řádků | Už uloženo, vaše ruční se dál řídí uloženou verzí: {count} řádek | Už uloženo, vaše ruční se dál řídí uloženou verzí: {count} řádky | Už uloženo, vaše ruční se dál řídí uloženou verzí: {count} řádků",
+        "new_with_activity": "Uložit jen s přepsáním doložení činnosti: {count} řádků | Uložit jen s přepsáním doložení činnosti: {count} řádek | Uložit jen s přepsáním doložení činnosti: {count} řádky | Uložit jen s přepsáním doložení činnosti: {count} řádků",
+        "new": "Nově uložit: {count} řádků | Nově uložit: {count} řádek | Nově uložit: {count} řádky | Nově uložit: {count} řádků",
+        "overwrite": "Liší se od uloženého: {count} řádků | Liší se od uloženého: {count} řádek | Liší se od uloženého: {count} řádky | Liší se od uloženého: {count} řádků",
+        "stale": "Mezitím změněno u období: {count} řádků | Mezitím změněno u období: {count} řádek | Mezitím změněno u období: {count} řádky | Mezitím změněno u období: {count} řádků",
+        "activity_conflict": "Čeká na doložení činnosti: {count} řádků | Čeká na doložení činnosti: {count} řádek | Čekají na doložení činnosti: {count} řádky | Čeká na doložení činnosti: {count} řádků",
+        "refused": "Rozhodnutí neprojde kontrolou: {count} řádků | Rozhodnutí neprojde kontrolou: {count} řádek | Rozhodnutí neprojde kontrolou: {count} řádky | Rozhodnutí neprojde kontrolou: {count} řádků",
+        "same": "Už uloženo: {count} řádků | Už uloženo: {count} řádek | Už uloženo: {count} řádky | Už uloženo: {count} řádků",
+        "undecided": "Nerozhodnuto: {count} řádků | Nerozhodnuto: {count} řádek | Nerozhodnuto: {count} řádky | Nerozhodnuto: {count} řádků"
+      },
+      "reasons": {
+        "new": "Rozhodnutí bylo u období zrušené, uložení z konceptu ho znovu zavádí.",
+        "new_with_activity": "Rozhodnutí bylo u období zrušené. Znovu se zavede jen s přepsáním doložení činnosti.",
+        "overwrite": "U období je uložené jiné rozhodnutí nebo jiný stav řádku.",
+        "stale": "Rozhodnutí u období mezitím někdo změnil. Nejdřív použijte uložená rozhodnutí.",
+        "activity_conflict": "Řádek stojí na činnosti, jejíž doložení se k období neuloží.",
+        "refused": "Rozhodnutí neprojde pravidly výpočtu."
+      },
+      "activities": {
+        "link": "vaše doložení je shodné s uloženým a dál se řídí uloženou verzí.",
+        "new": "doložení se uloží.",
+        "overwrite": "doložení se liší od uloženého.",
+        "stale": "doložení u období mezitím někdo změnil, nejdřív použijte uložená rozhodnutí.",
+        "refused": "doložení není úplné, doplňte ho v záložce Činnosti konceptu."
+      }
+    },
+    "apply": {
+      "nothingReplace": "Automaticky není co doplnit. Ruční rozhodnutí se nahradí, jen když zaškrtnete volbu výše.",
+      "otherRows": "Doložení činnosti platí i pro řádky mimo tento výběr. Vaše ruční rozhodnutí na něm ověří až náhled výpočtu.",
+      "action": "Použít uložená",
+      "planTitle": "Co se doplní do konceptu",
+      "resultTitle": "Použití uložených je dokončené",
+      "stoppedTitle": "Použití se nedokončilo",
+      "run": "Použít",
+      "replace": "Nahradit ruční rozhodnutí, fondy a vazby uloženými, pokud se od uložení nezměnilo to, na čem stojí. Vaše doložení činností, které se od uloženého liší, zůstane.",
+      "nothingListed": "Automaticky není co doplnit. Co zbývá vyřešit nebo ověřit, je vypsané výše.",
+      "nothing": "Koncept už uložená rozhodnutí obsahuje, nebo k období žádná použitelná nejsou.",
+      "done": "Hotovo, do konceptu nepřibylo žádné uložené rozhodnutí. | Do konceptu je doplněno {count} uložené rozhodnutí. | Do konceptu jsou doplněna {count} uložená rozhodnutí. | Do konceptu je doplněno {count} uložených rozhodnutí.",
+      "invalidated": "{kind}: po použití přestane kvůli doložení činnosti platit {count} převzatých rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: po použití přestane kvůli doložení činnosti platit {count} převzaté rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: po použití přestanou kvůli doložení činnosti platit {count} převzatá rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: po použití přestane kvůli doložení činnosti platit {count} převzatých rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje).",
+      "invalidatedNow": "{kind}: kvůli doložení činnosti neplatí {count} převzatých rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: kvůli doložení činnosti neplatí {count} převzaté rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: kvůli doložení činnosti neplatí {count} převzatá rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje). | {kind}: kvůli doložení činnosti neplatí {count} převzatých rozhodnutí v konceptu (počítají se i řádky, které použití teprve aktualizuje).",
+      "classes": {
+        "confirm_removed": "Změněné řádky, dosavadní rozhodnutí se odebere: {count} řádků | Změněné řádky, dosavadní rozhodnutí se odebere: {count} řádek | Změněné řádky, dosavadní rozhodnutí se odebere: {count} řádky | Změněné řádky, dosavadní rozhodnutí se odebere: {count} řádků",
+        "refused_removed": "Uložené rozhodnutí neprojde kontrolou, z konceptu se odebere: {count} řádků | Uložené rozhodnutí neprojde kontrolou, z konceptu se odebere: {count} řádek | Uložené rozhodnutí neprojde kontrolou, z konceptu se odebere: {count} řádky | Uložené rozhodnutí neprojde kontrolou, z konceptu se odebere: {count} řádků",
+        "kept": "Uložené někdo zrušil, ruční zůstává: {count} řádků | Uložené někdo zrušil, ruční zůstává: {count} řádek | Uložené někdo zrušil, ruční zůstává: {count} řádky | Uložené někdo zrušil, ruční zůstává: {count} řádků",
+        "saved_refused": "Uložené rozhodnutí nejde použít, ruční zůstává: {count} řádků | Uložené rozhodnutí nejde použít, ruční zůstává: {count} řádek | Uložené rozhodnutí nejde použít, ruční zůstává: {count} řádky | Uložené rozhodnutí nejde použít, ruční zůstává: {count} řádků",
+        "write": "Doplnit: {count} řádků | Doplnit: {count} řádek | Doplnit: {count} řádky | Doplnit: {count} řádků",
+        "update": "Aktualizovat na novější verzi: {count} řádků | Aktualizovat na novější verzi: {count} řádek | Aktualizovat na novější verzi: {count} řádky | Aktualizovat na novější verzi: {count} řádků",
+        "replace": "Nahradit ruční rozhodnutí: {count} řádků | Nahradit ruční rozhodnutí: {count} řádek | Nahradit ruční rozhodnutí: {count} řádky | Nahradit ruční rozhodnutí: {count} řádků",
+        "link": "Ruční rozhodnutí shodné s uloženým, dál se řídí uloženou verzí: {count} řádků | Ruční rozhodnutí shodné s uloženým, dál se řídí uloženou verzí: {count} řádek | Ruční rozhodnutí shodné s uloženým, dál se řídí uloženou verzí: {count} řádky | Ruční rozhodnutí shodné s uloženým, dál se řídí uloženou verzí: {count} řádků",
+        "removed": "Odebrat zrušené: {count} řádků | Odebrat zrušené: {count} řádek | Odebrat zrušené: {count} řádky | Odebrat zrušené: {count} řádků",
+        "cancelled": "Uložené rozhodnutí někdo zrušil: {count} řádků | Uložené rozhodnutí někdo zrušil: {count} řádek | Uložené rozhodnutí někdo zrušil: {count} řádky | Uložené rozhodnutí někdo zrušil: {count} řádků",
+        "confirm": "Změněné řádky k potvrzení: {count} řádků | Změněný řádek k potvrzení: {count} řádek | Změněné řádky k potvrzení: {count} řádky | Změněné řádky k potvrzení: {count} řádků",
+        "refused": "Uložené rozhodnutí neprojde kontrolou: {count} řádků | Uložené rozhodnutí neprojde kontrolou: {count} řádek | Uložené rozhodnutí neprojde kontrolou: {count} řádky | Uložené rozhodnutí neprojde kontrolou: {count} řádků",
+        "resave": "Uložit k období znovu: {count} řádků | Uložit k období znovu: {count} řádek | Uložit k období znovu: {count} řádky | Uložit k období znovu: {count} řádků",
+        "manual_refused": "Ruční rozhodnutí neprojde kontrolou: {count} řádků | Ruční rozhodnutí neprojde kontrolou: {count} řádek | Ruční rozhodnutí neprojde kontrolou: {count} řádky | Ruční rozhodnutí neprojde kontrolou: {count} řádků",
+        "manual": "Ruční rozhodnutí zůstává: {count} řádků | Ruční rozhodnutí zůstává: {count} řádek | Ruční rozhodnutí zůstává: {count} řádky | Ruční rozhodnutí zůstává: {count} řádků",
+        "same": "Beze změny: {count} řádků | Beze změny: {count} řádek | Beze změny: {count} řádky | Beze změny: {count} řádků",
+        "undecided": "Nerozhodnuto, nic uloženého: {count} řádků | Nerozhodnuto, nic uloženého: {count} řádek | Nerozhodnuto, nic uloženého: {count} řádky | Nerozhodnuto, nic uloženého: {count} řádků"
+      },
+      "reasons": {
+        "kept": "Uložené rozhodnutí někdo zrušil, vaše ruční zůstává.",
+        "confirm_removed": "Řádek se od uložení změnil, dosavadní rozhodnutí se z konceptu odebere. Rozhodněte ho a uložte k období znovu.",
+        "saved_refused": "Uložené rozhodnutí neprojde pravidly výpočtu, zůstává vaše ruční. Je-li důvodem doložení činnosti, upravte ho v záložce Činnosti konceptu.",
+        "update": "U období je novější verze.",
+        "replace": "Ruční rozhodnutí se nahradí uloženým.",
+        "removed": "Uložené rozhodnutí bylo zrušeno, z konceptu se odebere.",
+        "cancelled": "Rozhodnutí u období někdo zrušil a v konceptu žádné není. Rozhodněte řádek; můžete vyjít ze zrušeného obsahu.",
+        "confirm": "Řádek se od uložení změnil. Rozhodněte ho a uložte k období znovu.",
+        "refused_removed": "Uložené rozhodnutí neprojde pravidly výpočtu, z konceptu se odebere.",
+        "refused": "Uložené rozhodnutí neprojde pravidly výpočtu, do konceptu se nedoplní.",
+        "resave": "Obsah je stejný, ale řádek se od uložení změnil. V konceptu rozhodnutí zůstává, k období ho znovu uložíte přes Uložit k období s volbou přepsat.",
+        "manual_refused": "Vaše ruční rozhodnutí neprojde pravidly výpočtu. Zůstává, opravte ho.",
+        "manual": "Vaše ruční rozhodnutí se od uloženého liší a zůstává."
+      },
+      "activities": {
+        "kept": "uložené doložení někdo zrušil, vaše zůstává.",
+        "link": "vaše doložení je shodné s uloženým a dál se řídí uloženou verzí.",
+        "write": "doložení se doplní.",
+        "update": "doložení se aktualizuje.",
+        "cancelled": "doložení u období někdo zrušil a v konceptu není, doplňte ho v záložce Činnosti konceptu.",
+        "removed": "doložení bylo zrušeno, z konceptu se odebere.",
+        "manual": "vaše doložení se od uloženého liší a zůstává."
+      }
+    },
+    "list": {
+      "leftCancel": "Zrušení uložených záznamů se nepodařilo.",
+      "show": "Zobrazit uložená",
+      "hide": "Skrýt uložená",
+      "view": "Co zobrazit",
+      "views": {
+        "decision": "Rozhodnutí",
+        "activity": "Činnosti",
+        "pool": "Fondy",
+        "link": "Vazby",
+        "vanished": "Zaniklé řádky",
+        "cancelled": "Zrušené"
+      },
+      "vanishedHelp": "Uložené záznamy, jejichž řádek nebo druh činnosti už v podkladech není, například po přeúčtování. Nic neovlivňují a můžete je zrušit.",
+      "cancelledHelp": "Co u období někdo zrušil a znovu uložené není. V posouzení se nepoužije, zůstává jen k dohledání.",
+      "cancelledBy": "Zrušeno: {author}, {time}",
+      "groupOnly": "Jen skupina: {group}",
+      "allGroups": "Všechny skupiny",
+      "narrow": "Jen tato skupina",
+      "empty": {
+        "decision": "K období není uložené žádné rozhodnutí.",
+        "activity": "K období není uložené žádné doložení činnosti.",
+        "pool": "U období nejsou uložené žádné fondy.",
+        "link": "U období nejsou uložené žádné vazby.",
+        "vanished": "Všechny uložené záznamy mají v podkladech svůj řádek nebo druh činnosti.",
+        "cancelled": "U období není nic zrušeného."
+      },
+      "version": "Verze {version}, {author}, {time}",
+      "versionCancelled": "zrušeno: {note}",
+      "posture": "Platí pro postavení: {posture}",
+      "manualPosture": "{posture}, ruční metoda",
+      "dependents": "Stojí na něm {count} uložených rozhodnutí. | Stojí na něm {count} uložené rozhodnutí. | Stojí na něm {count} uložená rozhodnutí. | Stojí na něm {count} uložených rozhodnutí.",
+      "dependentsLost": "Zrušením přestane platit {count} uložených rozhodnutí, která na doložení činnosti stojí. | Zrušením přestane platit {count} uložené rozhodnutí, které na doložení činnosti stojí. | Zrušením přestanou platit {count} uložená rozhodnutí, která na doložení činnosti stojí. | Zrušením přestane platit {count} uložených rozhodnutí, která na doložení činnosti stojí.",
+      "history": "Historie",
+      "more": "Načíst další",
+      "cancel": "Zrušit uložené",
+      "cancelShown": "Zrušit zobrazené ({count})",
+      "cancelTitle": "Zrušit uložené k období",
+      "cancelConfirm": "Zrušit {count} uložených záznamů? Z konceptů zmizí až dalším použitím uložených rozhodnutí. Historie zůstane. | Zrušit {count} uložený záznam? Z konceptů zmizí až dalším použitím uložených rozhodnutí. Historie zůstane. | Zrušit {count} uložené záznamy? Z konceptů zmizí až dalším použitím uložených rozhodnutí. Historie zůstane. | Zrušit {count} uložených záznamů? Z konceptů zmizí až dalším použitím uložených rozhodnutí. Historie zůstane.",
+      "cancelRun": "Zrušit uložené",
+      "keep": "Ponechat",
+      "reason": "Důvod zrušení",
+      "reasonRequired": "Uveďte důvod zrušení.",
+      "cancelled": "Zrušeno {count} uložených záznamů. | Zrušen {count} uložený záznam. | Zrušeny {count} uložené záznamy. | Zrušeno {count} uložených záznamů."
+    },
+    "funding": {
+      "kinds": {
+        "pool": "Fondy financování",
+        "link": "Vazby na náklady"
+      },
+      "poolAmounts": "členů {members}, zdroj {source}, vratky a snížení {refund}, čistě {net}",
+      "noAmount": "nezjištěno",
+      "savedContent": "Uloženo k období: {content}",
+      "cancelledContent": "Zrušeno u období: {content}",
+      "conflictWith": "Některý řádek už drží jiný fond: {pool}",
+      "cancelPool": "Vazby uložené k období, které na fondu stojí, přestanou platit.",
+      "dependents": "Uložených vazeb, které na fondu stojí: {count}",
+      "dependentLinks": "Zrušením přestanou platit i uložené vazby, které na fondu stojí: {count}. Uložte je pak znovu.",
+      "dependentFunding": "Zrušením přestanou platit i uložené fondy (počet: {pool}) a vazby (počet: {link}), které na rozhodnutích stojí. Uložte je pak znovu.",
+      "affected": "Přepsáním rozhodnutí přestanou platit fondy (počet: {pool}) a vazby (počet: {link}) uložené k období, které na nich stojí. Uložte je znovu s celým konceptem.",
+      "unchanged": "Nic se nezapsalo, stav se od náhledu změnil. Důvod je uvedený níže.",
+      "waits": "Záznam stojí na rozhodnutích nebo fondu, které koncept nemá v uložené podobě. Nejdřív použijte uložená rozhodnutí s celým konceptem (tlačítko Použít uložená).",
+      "refusedAfter": "Neprovedené změny fondů a vazeb, stav se od náhledu změnil: {count}. Připravte náhled znovu.",
+      "actions": {
+        "apply": "Použít uložené",
+        "save": "Uložit znovu k období",
+        "take": "Převzít k úpravě",
+        "cancel": "Zrušit u období"
+      },
+      "states": {
+        "none": "Neuloženo k období",
+        "same": "Uloženo k období",
+        "equal": "Shodné s uloženým",
+        "differs": "Liší se od uloženého",
+        "outdated": "U období je novější stav",
+        "cancelled": "Uložené bylo zrušeno"
+      },
+      "why": {
+        "vanished": "řádek už v podkladech není",
+        "changed": "řádek nebo rozhodnutí se od uložení změnilo",
+        "undecided": "v konceptu není rozhodnutý",
+        "unsaved": "rozhodnutí není uložené k období",
+        "not_applied": "rozhodnutí je shodné s uloženým, nejdřív použijte uložená rozhodnutí",
+        "differs": "v konceptu je jiné rozhodnutí než uložené",
+        "prior_unconfirmed": "dřívější rok nemá platné potvrzené posouzení",
+        "prior_missing": "v potvrzeném posouzení dřívějšího roku řádek není",
+        "prior_unproven": "podklady dřívějšího roku se od potvrzení změnily",
+        "prior_without_pool": "výnos z dřívějšího roku musí mít fond",
+        "not_anchor": "řádek je členem fondu, použití se zadává ke zdroji fondu",
+        "pool_unsaved": "fond není uložený k období v této podobě",
+        "pool_missing": "fond v konceptu není v poslední uložené podobě",
+        "supports_changed": "změnilo se to, na čem záznam stojí",
+        "added": "nové čerpání fondu na tento náklad",
+        "drawdowns_changed": "čerpání zdroje v dřívějších letech se od uložení změnilo, zkontrolujte doloženou úpravu",
+        "pool_cancelled": "fond u období někdo zrušil"
+      },
+      "save": {
+        "action": "Uložit k období",
+        "title": "Uložit k období",
+        "run": "Uložit",
+        "runReplace": "Přepsat uložené",
+        "done": "Uloženo k období.",
+        "written": {
+          "pool": "Uložené fondy: {count}",
+          "link": "Uložené vazby: {count}"
+        },
+        "many": {
+          "new": "Nově uložit: {count}",
+          "new_with_overwrite": "Uložit jen s přepsáním jiného fondu: {count}",
+          "overwrite": "Liší se od uloženého: {count}",
+          "stale": "Mezitím změněno u období: {count}",
+          "conflict": "Řádek je ve více fondech: {count}",
+          "refused": "Nejde uložit: {count}",
+          "absent": "Uloženo k období, v konceptu chybí: {count}",
+          "link": "Už uloženo, váš záznam se dál řídí uloženou verzí: {count}",
+          "same": "Už uloženo: {count}"
+        },
+        "one": {
+          "new": "Uloží se k období.",
+          "new_with_overwrite": "Uloží se jen s přepsáním jiného fondu, který teď drží některý z řádků.",
+          "overwrite": "U období je uložená jiná podoba, uložením se přepíše. Původní verze zůstane v historii.",
+          "stale": "Záznam u období mezitím někdo změnil. Nejdřív použijte uložené.",
+          "conflict": "Některý řádek drží jiný uložený fond. Uložte celý koncept, nebo druhý fond zrušte.",
+          "refused": "Uložit nejde, dokud se nevyřeší uvedené důvody.",
+          "absent": "U období uložený je, v konceptu ne. Uložením se nezmění; není-li už potřeba, zrušte ho.",
+          "link": "Už je uložený ve stejné podobě, dál se řídí uloženou verzí.",
+          "same": "Už je uložený ve stejné podobě."
+        }
+      },
+      "apply": {
+        "action": "Použít uložené",
+        "title": "Použít uložené",
+        "run": "Použít",
+        "runReplace": "Nahradit uloženým",
+        "runRemove": "Odebrat z konceptu",
+        "done": "Koncept používá uložený záznam.",
+        "doneRemoved": "Zrušený záznam je z konceptu odebraný.",
+        "written": {
+          "pool": "Změny fondů v konceptu: {count}",
+          "link": "Změny vazeb v konceptu: {count}"
+        },
+        "many": {
+          "write": "Doplnit: {count}",
+          "update": "Aktualizovat na novější verzi: {count}",
+          "replace": "Nahradit ruční: {count}",
+          "link": "Ruční shodné s uloženým, dál se řídí uloženou verzí: {count}",
+          "removed": "Odebrat zrušené: {count}",
+          "confirm_removed": "Změnilo se to, na čem stojí, z konceptu se odeberou: {count}",
+          "conflict_removed": "Střet s jiným fondem, starší verze se odebere: {count}",
+          "confirm": "K potvrzení: {count}",
+          "conflict": "Střet s jiným fondem: {count}",
+          "cancelled": "Uložené někdo zrušil: {count}",
+          "resave": "Uložit k období znovu: {count}",
+          "manual": "Ruční zůstává: {count}",
+          "kept": "Uložené někdo zrušil, ruční zůstává: {count}",
+          "same": "Beze změny: {count}"
+        },
+        "single": {
+          "confirm": "Samotný záznam použít nejde, důvod je níže. Chybí-li konceptu jen uložená rozhodnutí nebo fond, použijte uložená s celým konceptem, jinak ho převezměte k úpravě.",
+          "conflict": "Samotný záznam se použít nedá, některý řádek drží jiný fond. Má-li i ten novější uloženou verzi, použijte uložená s celým konceptem, jinak z něj řádek nejdřív odeberte."
+        },
+        "one": {
+          "write": "Doplní se do konceptu celý.",
+          "update": "Nahradí se novější uloženou verzí.",
+          "replace": "Váš ruční záznam se nahradí uloženým.",
+          "link": "Ruční záznam je shodný s uloženým, dál se řídí uloženou verzí.",
+          "removed": "U období byl zrušen, z konceptu se odebere.",
+          "confirm_removed": "Změnilo se to, na čem záznam stojí, proto se z konceptu odebere. Pokud platí dál, převezměte ho k úpravě a uložte znovu.",
+          "conflict_removed": "Některý řádek teď drží jiný fond, starší převzatá verze se odebere.",
+          "confirm": "Změnilo se to, na čem záznam stojí. Použít sám nejde, převezměte ho k úpravě.",
+          "conflict": "Nepoužije se, některý řádek drží jiný fond. Nejdřív ho z něj odeberte.",
+          "cancelled": "U období byl zrušen a do konceptu se nedoplní.",
+          "resave": "Obsah je shodný, ale změnilo se to, na čem stojí. Uložte ho k období znovu.",
+          "manual": "Váš ruční záznam zůstává, od uloženého se liší.",
+          "kept": "Uložený někdo zrušil, váš ruční záznam zůstává.",
+          "same": "Koncept už uložený záznam používá."
+        }
+      },
+      "take": {
+        "title": "Převzít k úpravě",
+        "run": "Převzít",
+        "runReplace": "Převzít a nahradit ruční",
+        "done": "Uložený obsah je v konceptu k úpravě.",
+        "changes": "Od uložení se změnilo ({count}), uvedené jsou částky tehdy a dnes:",
+        "noChanges": "Od uložení se nezměnilo nic, na čem záznam stojí.",
+        "cost": "Uznatelná část nákladu při uložení {deductible}, dnes {deductibleNow}. Už kryto čerpáním fondů: při uložení {released}, dnes {releasedNow}.",
+        "replaces": "Koncept má na tomto místě vlastní ruční záznam. Převzetí ho nahradí."
+      },
+      "unused": {
+        "title": "Uložené fondy a vazby, které koncept nepoužívá: {count}",
+        "help": "Chybějící výpočet vynechá, u ostatních počítá s podobou, která je teď v konceptu. Náklad hrazený dotací by tak mohl zůstat daňově uznatelný v nesprávné výši. Použijte je, převezměte k úpravě, nebo zrušte ty, které už neplatí.",
+        "missing": "V konceptu chybí.",
+        "outdated": "Koncept používá starší verzi, u období je novější.",
+        "outdated_cancelled": "Koncept používá verzi, kterou u období někdo zrušil.",
+        "support": "Obsah je stejný, ale změnilo se to, na čem stojí.",
+        "other_posture": "Uloženo pro jiné postavení poplatníka.",
+        "accept": "Vím, že posouzení nepoužívá uvedené uložené fondy a vazby v jejich platné podobě (počet: {count}), a chci ho tak potvrdit.",
+        "previewDropped": "Uložené záznamy období se změnily. Připravte náhled znovu."
+      }
+    }
   },
   "propertyServiceLifecycle": {
     "title": "Dohady a konečné náklady služeb",

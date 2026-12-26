@@ -26081,7 +26081,8 @@
         "error": "Error",
         "warning": "Warning",
         "info": "Info",
-        "ok": "OK"
+        "ok": "OK",
+        "pending": "Not checked"
       },
       "steps": {
         "precheck": {
@@ -29726,6 +29727,7 @@
         "income_unclassified": "some income has no documented tax category"
       }
     },
+    "open_nonprofit_tax": "Open tax assessment",
     "nonprofit_tax_findings": {
       "assessment_missing": "no confirmed assessment",
       "assessment_withdrawn": "the assessment was withdrawn",
@@ -30277,7 +30279,6 @@
     "bulk_thanks_queued": "Thank-you e-mails queued: {n}.",
     "payment_thanks_failed": "Marked as paid, but the thank-you e-mail could not be sent.",
     "payment_thanks_no_recipient": "Marked as paid; thank-you not sent (no recipient e-mail).",
-    "bulk_send_thanks_confirm": "Also send a payment thank-you for {n} invoices?",
     "bulk_thanks_summary": "Thank-you e-mails: {sent} sent, {failed} failed.",
     "unmark_paid": "Unpay",
     "unmark_paid_confirm": "Revert invoice {varsymbol} from paid back to issued? The payment date will be cleared.",
@@ -30450,7 +30451,10 @@
     "bulk_send_success": "Sent {n} invoices to clients.",
     "bulk_send_no_eligible": "None of the selected invoices is in issued/sent/paid state.",
     "bulk_mark_paid": "Mark as paid ({n})",
-    "bulk_mark_paid_confirm": "Mark {n} invoices as paid (today's date)?",
+    "bulk_mark_paid_title": "Mark as paid",
+    "bulk_mark_paid_date": "Payment date",
+    "bulk_mark_paid_eet": "The company records sales (EET). By confirming, you state that customers paid these invoices ({n}) remotely: by bank transfer, payment gateway or postal cash on delivery. Such payments are not sent to EET. If a customer paid in person or to your driver, remove the invoice from the selection and use \"Accept payment\" in the invoice detail.",
+    "bulk_mark_paid_skipped": "Invoices with another payment method (such as cash or card on site) will be skipped: {list}. Accept those payments one by one using \"Accept payment\" in the invoice detail.",
     "bulk_mark_paid_no_eligible": "None of the selected invoices is in issued/sent state.",
     "bulk_mark_paid_success": "Marked {n} invoices as paid.",
     "bulk_mark_paid_partial": "Marked {ok}, errors: {err}",
@@ -31082,6 +31086,7 @@
     "simplified_document": "Simplified tax document (§ 30 VAT Act)",
     "simplified_document_hint": "Up to CZK 10,000 including VAT; need not state the customer, the tax base or the tax amount (§ 30a).",
     "simplified_document_walk_in_hint": "No customer: the document is issued to an end customer and no customer is printed on it.",
+    "simplified_transfer_blocked": "The company does not allow bank transfer on simplified documents. Select another payment method, otherwise it cannot be issued.",
     "allow_without_customer": "Allow issue without a customer",
     "without_customer": "Without a customer",
     "hide_customer_on_pdf": "Do not print the customer on the document",
@@ -34652,6 +34657,8 @@
     "simplified_number_format_hint": "Empty = simplified documents use the invoice series. A filled-in series takes precedence even over client and revenue category series.",
     "simplified_hide_customer_default": "Do not print the customer on simplified tax documents",
     "simplified_hide_customer_default_hint": "Default for new simplified documents; it can be changed on the document. A simplified document does not require customer details (§ 30a VAT Act), a regular invoice must state them. The client stays on the document for statistics and the price level.",
+    "simplified_no_bank_transfer": "Simplified tax document without bank transfer",
+    "simplified_no_bank_transfer_hint": "A document paid by bank transfer cannot be issued; the user must select another payment method or a regular invoice. The law does not prohibit bank transfer, this only prevents an on-site sale from being left unpaid by mistake. Credit notes are not affected.",
     "purchase_invoice_number_format": "Received invoice template",
     "purchase_invoice_number_format_hint": "Internal number of received invoices. {'{PP}'} = tax-type prefix (PF/PN/KU/KN/NU/NN). Empty = default {'{PP}'}{'{YY}'}{'{MM}'}{'{CCC}'} (e.g. PF2605001); for the legacy format use PF-{'{YYYY}'}{'{MM}'}-{'{CCCC}'} (e.g. PF-202605-0001).",
     "fiscal_year_start": {
@@ -38815,6 +38822,9 @@
       }
     },
     "check_loss_allocation": "Loss deduction against the loss register",
+    "check_cost_corrections": "Cost corrections against the original cost",
+    "check_cost_corrections_review": "Cost corrections to check",
+    "check_cost_corrections_open": "Open tax assessment",
     "check_deduction_deadline": "Deadline for R&D and education deductions",
     "check_deduction_deadline_open": "Open table F",
     "check_loss_allocation_open": "Open the tax loss register",
@@ -47651,6 +47661,125 @@
       "migrated": "Taken over from existing cases"
     }
   },
+  "nonprofitTaxProgress": {
+    "title": "Progress",
+    "stepOf": "Step {step} of {total}:",
+    "verifying": "Checking…",
+    "loadFailed": "The steps could not be loaded. Try loading the data again.",
+    "checkFailed": "The check could not be completed, try again.",
+    "notRequired": "This period does not require a tax assessment.",
+    "steps": {
+      "profile": "Legal profile",
+      "dimensions": "Complete source data",
+      "draft": "Assessment draft",
+      "activities": "Documented activity types",
+      "decisions": "Decided rows",
+      "preview": "Preview",
+      "assessment": "Tax assessment",
+      "acceptance": "Calculation acceptance",
+      "return": "Corporate income tax return",
+      "readiness": "Calculation readiness",
+      "reduction": "Reduction under Section 20",
+      "savings": "Use of the tax saving"
+    },
+    "status": {
+      "done": "done",
+      "todo": "do now",
+      "ready": "ready",
+      "waiting": "waiting for an earlier step",
+      "unknown": "not verified",
+      "unavailable": "unavailable",
+      "optional": "optional"
+    },
+    "notes": {
+      "partOfRevision": "part of revision {revision}",
+      "findings": "{count} finding | {count} findings",
+      "missingKinds": "{count} activity type left to document | {count} activity types left to document",
+      "decided": "{decided} of {rows}",
+      "locked": "the period is closed",
+      "lockedWithdrawn": "the assessment is withdrawn and the period is closed",
+      "profile": {
+        "missing": "not confirmed",
+        "unavailable": "the confirmed profile cannot be used, review it and confirm it again"
+      },
+      "draft": {
+        "sourceStale": "the sources have changed, restore the draft",
+        "rulesChanged": "the rules have changed, restore the draft",
+        "notCaptured": "the draft has no captured sources, restore it",
+        "proposals": "restore proposals are pending",
+        "profileConflict": "the status does not match the profile, restore the draft"
+      },
+      "groups": {
+        "loading": "counting",
+        "partial": "large sources, count on request",
+        "failed": "the count could not be determined"
+      },
+      "assessment": {
+        "confirmed": "confirmed, revision {revision}",
+        "withdrawn": "withdrawn, confirm again",
+        "conversion": "convert to the new format",
+        "rejected": "the assessment may no longer be valid, check if it is up to date",
+        "profileConflict": "does not match the legal profile, confirm it again",
+        "profileConflictLocked": "does not match the legal profile and the period is closed",
+        "manual": "the corporate income tax return cannot use a manual assessment, an assessment by the application's method is needed",
+        "sourcesSame": "sources of this period unchanged",
+        "sourcesChanged": "the sources have probably changed, check if up to date",
+        "unverified": "confirmed, not checked against current sources",
+        "ownChanges": "confirmed, you have changes in progress",
+        "verified": "current, checked at {time}",
+        "verifiedOwnChanges": "current, checked at {time}; you have changes in progress",
+        "checkFindings": "the check found problems in an earlier step"
+      },
+      "acceptance": {
+        "staleAfterReadiness": "the form or the rules have changed: check the readiness of the calculation and accept it again",
+        "loadFailed": "the acceptance status could not be loaded",
+        "afterReadiness": "check the readiness of the calculation first",
+        "blockedElsewhere": "something else is holding up the return, see the return step for the reason",
+        "stale": "the form or the rules have changed, accept again"
+      },
+      "return": {
+        "ready": "to be finished and filed",
+        "final": "the return is finished",
+        "unavailable": "the period cannot be calculated now, the reason is in the step panel",
+        "unsupported": "the calculation is available, filing is not yet"
+      },
+      "problem": "the check found an issue, see Calculation readiness",
+      "savings": {
+        "used": "used {used}",
+        "partly": "used {used}, {remaining} left"
+      },
+      "readinessReload": "the calculation was not loaded, check again",
+      "readinessFailed": "the check found issues",
+      "priorYears": "resolve the earlier years first, starting with the latest of them: {years}",
+      "unsaved": "unsaved changes"
+    },
+    "who": {
+      "close": "done by a user allowed to close periods",
+      "classify": "done by a user with write access to accounting",
+      "admin": "done by a company administrator",
+      "reports": "done by a user with access to reports",
+      "finalize": "finished by a user with the right to finalize the tax return"
+    },
+    "actions": {
+      "profile": "Open legal profile",
+      "findings": "Show lines",
+      "openDraft": "Open draft",
+      "restore": "Restore draft",
+      "proposals": "Resolve proposals",
+      "activities": "Document activity types",
+      "decisions": "Show undecided",
+      "count": "Count",
+      "preview": "Prepare preview",
+      "confirm": "Confirm assessment",
+      "priorYear": "Open the earlier year",
+      "history": "Open history",
+      "verify": "Check if up to date",
+      "retry": "Try again",
+      "readiness": "Check readiness",
+      "acceptance": "Open acceptance",
+      "filing": "Open the return"
+    }
+  },
   "nonprofitTaxJ6": {
     "factHints": {
       "gross_interest_cents": "Gross interest minus the withheld tax must equal the row amount. If the row holds only the withheld tax, enter 0.",
@@ -47713,7 +47842,7 @@
     "methodEvidence": "Evidence for the method",
     "openDraft": "Open draft",
     "resetDraft": "Start over",
-    "resetWarning": "Starting over discards all decisions, activities, funding and carry-over proposals of the draft and captures the current sources. \"Restore draft\" keeps the data that still applies. Continue?",
+    "resetWarning": "Starting over discards all decisions, activities, funding and carry-over proposals of the draft and captures the current sources. Decisions saved for the period stay and can be applied again to unchanged rows; unsaved ones are lost. \"Restore draft\" keeps the data that still applies. Continue?",
     "reload": "Refresh overview",
     "stale": "The draft or page changed in the meantime. Refresh the overview and continue from the current revision.",
     "draft": "Draft #{id}",
@@ -47845,6 +47974,10 @@
       "nonprofit_legal_profile_invalid": "The legal profile requires valid legal form documents, a revision and the user identity.",
       "nonprofit_legal_profile_proof_invalid": "The historical confirmation of the legal profile is not conclusive.",
       "nonprofit_legal_profile_period_not_found": "The accounting period was not found.",
+      "nonprofit_tax_period_records_changed": "Someone changed the decisions saved for the period meanwhile. Check them and repeat the action.",
+      "nonprofit_tax_period_records_check_expired": "The source check has expired. Create the preview again; finished lines are skipped.",
+      "nonprofit_tax_period_records_posture": "The draft with the manual method has no documented taxpayer status. Complete the legal profile and restore the draft.",
+      "nonprofit_tax_period_rows_invalid": "The line is not in the draft sources. Load the sources again.",
       "nonprofit_tax_period_locked": "The accounting period is locked.",
       "nonprofit_tax_draft_changed": "The draft was changed in another session.",
       "nonprofit_tax_draft_source_not_captured": "The draft does not have a complete captured source.",
@@ -47957,7 +48090,7 @@
     "restore": {
       "open": "Restore draft",
       "title": "Draft restore",
-      "help": "Restoring captures the current sources and position and keeps the decisions, activities and funding of the draft that still apply. Nothing is lost: whatever cannot be carried over is shown as a proposal you can apply or discard.",
+      "help": "Restoring captures the current sources and position and keeps the decisions, activities and funding of the draft that still apply. Nothing is lost: whatever cannot be carried over is shown as a proposal you can apply or discard. With the position unchanged, changed and vanished rows whose decision you saved from the draft for the period or adopted from it, and which is still valid there, have no proposal; the decision stays saved for the period.",
       "preview": "Show restore preview",
       "apply": "Carry over and restore",
       "refresh": "Recalculate preview",
@@ -48014,12 +48147,12 @@
         "carried_result_changed": "The decision contains facts only and applies, but the rules of the new position give a different regime.",
         "review": "Facts (title, document) are carried over; position-dependent choices and conclusions wait as a proposal.",
         "invalid": "The new position does not allow the title or facts; the decision waits as a proposal.",
-        "changed": "The row changed in substance (amount, account, date, breakdown or origin); the original decision waits as a proposal.",
-        "vanished": "The row is no longer in the sources; the original decision can only be discarded.",
+        "changed": "The row changed in substance (amount, account, date, breakdown or origin); the original decision waits as a proposal or stays saved for the period.",
+        "vanished": "The row is no longer in the sources; the original decision can only be discarded, or stays saved for the period.",
         "unverified": "The draft has no immutable source snapshot to compare with; all decisions wait as proposals.",
         "new": "The row was added to the sources; add its decision in the draft.",
         "activity_carried": "The activity type occurs in the sources.",
-        "activity_vanished": "The activity type is no longer in the sources; its evidence waits as a proposal.",
+        "activity_vanished": "The activity type is no longer in the sources; its evidence waits as a proposal or stays saved for the period.",
         "pool_carried": "All period members of the pool are carried over unchanged.",
         "pool_review": "A member changed or the position changes; the whole pool waits as a proposal.",
         "link_carried": "The revenue, the cost and the cost pool are carried over.",
@@ -48412,6 +48545,401 @@
       "pickDone": "Use selection"
     },
     "groupRevisionChanged": "The draft has changed in the meantime."
+  },
+  "nonprofitTaxPeriodRecords": {
+    "differences": {
+      "missing": "not stated",
+      "empty": "empty",
+      "quoted": "“{value}”",
+      "withSaved": "draft {draft}, saved {saved}",
+      "withCancelled": "draft {draft}, cancelled version {saved}",
+      "none": "The content is the same as in the saved version.",
+      "other": "Other detail",
+      "noneCancelled": "The content is the same as in the cancelled version.",
+      "facts": "Decisive facts",
+      "more": "The text also differs beyond the part shown."
+    },
+    "restoreKept": "Records that are not carried over into the draft but stay saved for the period: {count}. Apply saved lists the changed rows for confirmation; missing rows are under Show saved.",
+    "restoreConfirm": "Restore the draft as previewed? No carry-over proposals will be created.",
+    "outdated": "The draft or the saved decisions have changed since the preview. Refresh the preview to see what is left.",
+    "refresh": "Refresh preview",
+    "groupOpen": "Close the open group panel first.",
+    "proposalSuperseded": "A newer version is saved for the period, or the saved version was cancelled. Compare the proposal with the saved one before applying it.",
+    "title": "Assessment saved for the period",
+    "help": "Saved decisions, activity evidence, funding pools and links can be used by everyone preparing the assessment for this period. They survive a draft reset. What you save for the period then follows the saved version in your draft. A new or changed row is never decided from them automatically.",
+    "partialScope": "Applies to the selected rows only.",
+    "groupScope": "Applies to group {group} only.",
+    "left": "Work with the decisions saved for the period was interrupted when you left. Confirmed changes: {count} (records saved, added, removed or linked). Confirmed changes are kept; finished rows are skipped when you repeat it.",
+    "leftStopped": "Writing the decisions saved for the period stopped. Confirmed changes: {count} (records saved, added, removed or linked). Confirmed changes are kept; finished rows are skipped when you repeat it.",
+    "itemActions": {
+      "assess": "Decide the row",
+      "overwriteOne": "Save this row",
+      "revert": "Return to saved"
+    },
+    "redo": {
+      "action": "Decide again",
+      "title": "Decide the group again",
+      "counting": "Counting the group decisions.",
+      "deleting": "Deleting the group decisions from the draft.",
+      "run": "Delete and decide again",
+      "confirm": "Delete {count} decision of group {group} from the draft? Amounts entered per row are lost too. Records saved for the period stay. | Delete {count} decisions of group {group} from the draft? Amounts entered per row are lost too. Records saved for the period stay.",
+      "unsaved": "Note: {count} decision of the group is not saved for the period in this form. | Note: {count} decisions of the group are not saved for the period in this form.",
+      "left": "Deleting the group decisions was interrupted when you left; {deleted} of {total} deleted."
+    },
+    "stopped": "Writing stopped. Everything written so far is kept. Run the action again; finished rows are skipped.",
+    "stoppedEmpty": "No record was confirmed as written.",
+    "showRest": "Show what is left",
+    "result": {
+      "save": {
+        "classes": {
+          "new": "Saved: {count} row | Saved: {count} rows",
+          "new_with_activity": "Saved together with the activity evidence: {count} row | Saved together with the activity evidence: {count} rows",
+          "overwrite": "Overwritten: {count} row | Overwritten: {count} rows",
+          "link": "Linked to the saved one, follows the saved version: {count} row | Linked to the saved one, follows the saved version: {count} rows"
+        },
+        "activities": {
+          "new": "the evidence is saved.",
+          "overwrite": "the evidence is overwritten. A new save preview says how many period decisions are not valid with it.",
+          "link": "the evidence is linked to the saved one and follows the saved version."
+        }
+      },
+      "apply": {
+        "classes": {
+          "write": "Added: {count} row | Added: {count} rows",
+          "update": "Updated to the newer version: {count} row | Updated to the newer version: {count} rows",
+          "replace": "Manual decision replaced: {count} row | Manual decision replaced: {count} rows",
+          "link": "Linked to the saved one, follows the saved version: {count} row | Linked to the saved one, follows the saved version: {count} rows",
+          "removed": "Cancelled ones removed: {count} row | Cancelled ones removed: {count} rows",
+          "confirm_removed": "Changed rows, previous decision removed: {count} row | Changed rows, previous decision removed: {count} rows",
+          "refused_removed": "Saved decision failed the check, removed from the draft: {count} row | Saved decision failed the check, removed from the draft: {count} rows"
+        },
+        "activities": {
+          "write": "the evidence is added.",
+          "update": "the evidence is updated.",
+          "link": "the evidence is linked to the saved one and follows the saved version.",
+          "removed": "the evidence was cancelled for the period and is removed from the draft."
+        }
+      }
+    },
+    "noRows": "There are no rows in this scope.",
+    "items": "Rows to resolve",
+    "renewed": "Decisions cancelled earlier: {count}",
+    "kept": "Someone cancelled the saved decision, your manual one is kept: {count}",
+    "moreItems": "Showing {shown} of {total} rows.",
+    "removedCohorts": "Price cohorts missing compared with the saved version: {cohorts}.",
+    "draftDecision": "In the draft: {title}",
+    "savedDecision": "Saved for the period: {title} ({author}, {time})",
+    "cancelledDecision": "The saved decision was cancelled: {title} ({author}, {time})",
+    "cancelledActivity": "Cancelled for the period earlier: {author}, {time}.",
+    "cancelNote": "Reason for cancelling: {note}",
+    "savedFor": "Saved for this state of the row: {row}",
+    "savedForKind": "Activity type at that time: {kind}.",
+    "savedForOther": "Another detail of the row differs, for example its tax regime or cost centre split.",
+    "noKind": "none",
+    "unknownAuthor": "unknown user",
+    "progress": {
+      "planned": "The preview is ready.",
+      "planning": "Comparing, {count} row so far. | Comparing, {count} rows so far.",
+      "writing": "Writing, {count} row so far. | Writing, {count} rows so far."
+    },
+    "save": {
+      "nothingReplace": "Nothing can be saved without ticking the option above. The decisions or the activity evidence differ from the saved ones, or the decisions wait for the evidence to be overwritten.",
+      "invalidatedNow": "{kind}: {count} saved decision for the period is already invalid because of the activity evidence. | {kind}: {count} saved decisions for the period are already invalid because of the activity evidence.",
+      "action": "Save for the period",
+      "planTitle": "What will be saved for the period",
+      "resultTitle": "Saving for the period is finished",
+      "stoppedTitle": "Saving did not finish",
+      "run": "Save",
+      "replace": "Overwrite saved decisions, activity evidence, funding pools and links that differ from the draft. Previous versions stay in the history.",
+      "nothingListed": "There is nothing to save yet. What needs to be resolved first is listed above.",
+      "nothing": "Nothing to save. The draft has nothing here, or it is already saved.",
+      "done": "Done, no decision was added for the period. | {count} decision saved for the period. | {count} decisions saved for the period.",
+      "invalidated": "{kind}: the new activity evidence invalidates {count} decision saved so far (including rows you are saving now). | {kind}: the new activity evidence invalidates {count} decisions saved so far (including rows you are saving now).",
+      "classes": {
+        "link": "Already saved, your manual decision follows the saved version from now on: {count} row | Already saved, your manual decision follows the saved version from now on: {count} rows",
+        "new_with_activity": "Save only when activity evidence is overwritten: {count} row | Save only when activity evidence is overwritten: {count} rows",
+        "new": "Save as new: {count} row | Save as new: {count} rows",
+        "overwrite": "Differs from the saved decision: {count} row | Differs from the saved decision: {count} rows",
+        "stale": "Changed for the period meanwhile: {count} row | Changed for the period meanwhile: {count} rows",
+        "activity_conflict": "Waiting for activity evidence: {count} row | Waiting for activity evidence: {count} rows",
+        "refused": "Decision fails the check: {count} row | Decision fails the check: {count} rows",
+        "same": "Already saved: {count} row | Already saved: {count} rows",
+        "undecided": "Undecided: {count} row | Undecided: {count} rows"
+      },
+      "reasons": {
+        "new": "The decision was cancelled for the period; saving from the draft introduces it again.",
+        "new_with_activity": "The decision was cancelled for the period. It is introduced again only when activity evidence is overwritten.",
+        "overwrite": "A different decision or row state is saved for the period.",
+        "stale": "Someone changed the decision saved for the period. Apply the saved decisions first.",
+        "activity_conflict": "The row relies on an activity whose evidence will not be saved for the period.",
+        "refused": "The decision fails the calculation rules."
+      },
+      "activities": {
+        "link": "your evidence is identical to the saved one and follows the saved version from now on.",
+        "new": "evidence will be saved.",
+        "overwrite": "evidence differs from the saved one.",
+        "stale": "someone changed the saved evidence, apply the saved decisions first.",
+        "refused": "evidence is incomplete, complete it on the Activities tab of the draft."
+      }
+    },
+    "apply": {
+      "nothingReplace": "Nothing can be added automatically. Manual decisions are replaced only if you tick the option above.",
+      "otherRows": "The activity evidence also applies to rows outside this selection. Your manual decisions based on it are checked by the calculation preview.",
+      "action": "Apply saved",
+      "planTitle": "What will be added to the draft",
+      "resultTitle": "Applying the saved decisions is finished",
+      "stoppedTitle": "Applying did not finish",
+      "run": "Apply",
+      "replace": "Replace manual decisions, funding pools and links with the saved ones where nothing they are based on has changed since saving. Your activity evidence that differs from the saved one is kept.",
+      "nothingListed": "Nothing can be added automatically. What remains to be resolved or checked is listed above.",
+      "nothing": "The draft already contains the saved decisions, or none usable are saved for the period.",
+      "done": "Done, no saved decision was added to the draft. | {count} saved decision added to the draft. | {count} saved decisions added to the draft.",
+      "invalidated": "{kind}: after applying, {count} adopted decision in the draft will no longer be valid because of the activity evidence (including rows this run is about to update). | {kind}: after applying, {count} adopted decisions in the draft will no longer be valid because of the activity evidence (including rows this run is about to update).",
+      "invalidatedNow": "{kind}: {count} adopted decision in the draft is invalid because of the activity evidence (including rows this run is about to update). | {kind}: {count} adopted decisions in the draft are invalid because of the activity evidence (including rows this run is about to update).",
+      "classes": {
+        "confirm_removed": "Changed rows, current decision is removed: {count} row | Changed rows, current decision is removed: {count} rows",
+        "refused_removed": "Saved decision fails the check, removed from the draft: {count} row | Saved decision fails the check, removed from the draft: {count} rows",
+        "kept": "Saved one cancelled, manual kept: {count} row | Saved one cancelled, manual kept: {count} rows",
+        "saved_refused": "Saved decision cannot be used, manual kept: {count} row | Saved decision cannot be used, manual kept: {count} rows",
+        "write": "Add: {count} row | Add: {count} rows",
+        "update": "Update to a newer version: {count} row | Update to a newer version: {count} rows",
+        "replace": "Replace manual decision: {count} row | Replace manual decision: {count} rows",
+        "link": "Manual decision identical to the saved one, follows the saved version from now on: {count} row | Manual decision identical to the saved one, follows the saved version from now on: {count} rows",
+        "removed": "Remove cancelled: {count} row | Remove cancelled: {count} rows",
+        "cancelled": "Saved decision was cancelled: {count} row | Saved decision was cancelled: {count} rows",
+        "confirm": "Changed, needs confirmation: {count} row | Changed, needs confirmation: {count} rows",
+        "refused": "Saved decision fails the check: {count} row | Saved decision fails the check: {count} rows",
+        "resave": "Save for the period again: {count} row | Save for the period again: {count} rows",
+        "manual_refused": "Manual decision fails the check: {count} row | Manual decision fails the check: {count} rows",
+        "manual": "Manual decision kept: {count} row | Manual decision kept: {count} rows",
+        "same": "No change: {count} row | No change: {count} rows",
+        "undecided": "Undecided, nothing saved: {count} row | Undecided, nothing saved: {count} rows"
+      },
+      "reasons": {
+        "kept": "Someone cancelled the saved decision; your manual one is kept.",
+        "confirm_removed": "The row has changed since saving; its current decision will be removed from the draft. Decide it and save it for the period again.",
+        "saved_refused": "The saved decision fails the calculation rules, so your manual one is kept. If the activity evidence is the reason, change it on the Activities tab of the draft.",
+        "update": "A newer version is saved for the period.",
+        "replace": "The manual decision will be replaced by the saved one.",
+        "removed": "The saved decision was cancelled and will be removed from the draft.",
+        "cancelled": "Someone cancelled the decision saved for the period and the draft has none. Decide the row; you can start from the cancelled content.",
+        "confirm": "The row has changed since saving. Decide it and save it for the period again.",
+        "refused_removed": "The saved decision fails the calculation rules and will be removed from the draft.",
+        "refused": "The saved decision fails the calculation rules and will not be added to the draft.",
+        "resave": "The content is the same, but the row has changed since saving. The decision stays in the draft; save it again with Save for the period and the overwrite option.",
+        "manual_refused": "Your manual decision fails the calculation rules. It is kept; correct it.",
+        "manual": "Your manual decision differs from the saved one and is kept."
+      },
+      "activities": {
+        "kept": "someone cancelled the saved evidence, yours is kept.",
+        "link": "your evidence is identical to the saved one and follows the saved version from now on.",
+        "write": "evidence will be added.",
+        "update": "evidence will be updated.",
+        "cancelled": "someone cancelled the saved evidence and the draft has none, complete it on the Activities tab of the draft.",
+        "removed": "evidence was cancelled and will be removed from the draft.",
+        "manual": "your evidence differs from the saved one and is kept."
+      }
+    },
+    "list": {
+      "leftCancel": "Cancelling the saved records failed.",
+      "show": "Show saved",
+      "hide": "Hide saved",
+      "view": "What to show",
+      "views": {
+        "decision": "Decisions",
+        "activity": "Activities",
+        "pool": "Pools",
+        "link": "Links",
+        "vanished": "Missing rows",
+        "cancelled": "Cancelled"
+      },
+      "vanishedHelp": "Saved records whose row or activity type is no longer in the sources, for example after reposting. They have no effect and can be cancelled.",
+      "cancelledHelp": "Records someone cancelled for the period that have not been saved again. The assessment does not use them; they are kept for reference only.",
+      "cancelledBy": "Cancelled: {author}, {time}",
+      "groupOnly": "This group only: {group}",
+      "allGroups": "All groups",
+      "narrow": "This group only",
+      "empty": {
+        "decision": "No decision is saved for the period.",
+        "activity": "No activity evidence is saved for the period.",
+        "pool": "No pools are saved for the period.",
+        "link": "No links are saved for the period.",
+        "vanished": "Every saved record still has its row or activity type in the sources.",
+        "cancelled": "Nothing is cancelled for the period."
+      },
+      "version": "Version {version}, {author}, {time}",
+      "versionCancelled": "cancelled: {note}",
+      "posture": "Valid for taxpayer posture: {posture}",
+      "manualPosture": "{posture}, manual method",
+      "dependents": "{count} saved decision relies on it. | {count} saved decisions rely on it.",
+      "dependentsLost": "Cancelling invalidates {count} saved decision that relies on the activity evidence. | Cancelling invalidates {count} saved decisions that rely on the activity evidence.",
+      "history": "History",
+      "more": "Load more",
+      "cancel": "Cancel saved",
+      "cancelShown": "Cancel shown ({count})",
+      "cancelTitle": "Cancel records saved for the period",
+      "cancelConfirm": "Cancel {count} saved record? Existing drafts keep it until saved decisions are applied again. The history is kept. | Cancel {count} saved records? Existing drafts keep them until saved decisions are applied again. The history is kept.",
+      "cancelRun": "Cancel saved",
+      "keep": "Keep",
+      "reason": "Reason for cancelling",
+      "reasonRequired": "Enter a reason for cancelling.",
+      "cancelled": "{count} saved record cancelled. | {count} saved records cancelled."
+    },
+    "funding": {
+      "kinds": {
+        "pool": "Funding pools",
+        "link": "Links to costs"
+      },
+      "poolAmounts": "{members} members, source {source}, refunds and reductions {refund}, net {net}",
+      "noAmount": "not available",
+      "savedContent": "Saved for the period: {content}",
+      "cancelledContent": "Cancelled for the period: {content}",
+      "conflictWith": "Another pool already holds one of the lines: {pool}",
+      "cancelPool": "Links saved for the period that rely on this pool will no longer apply.",
+      "dependents": "Saved links that rely on this pool: {count}",
+      "dependentLinks": "Saved links that rely on the pool will no longer apply: {count}. Save them again afterwards.",
+      "dependentFunding": "Saved pools ({pool}) and links ({link}) that rely on the decisions will no longer apply. Save them again afterwards.",
+      "affected": "Overwriting the decisions invalidates the pools ({pool}) and links ({link}) saved for the period that rely on them. Save them again with the whole draft.",
+      "unchanged": "Nothing was written, the state changed since the preview. The reason is shown below.",
+      "waits": "The record relies on decisions or a pool that the draft does not have in the saved form. First use the saved decisions for the whole draft (the Apply saved button).",
+      "refusedAfter": "Pool and link changes not made because the state changed since the preview: {count}. Prepare the preview again.",
+      "actions": {
+        "apply": "Use saved",
+        "save": "Save for the period again",
+        "take": "Take over to edit",
+        "cancel": "Cancel for the period"
+      },
+      "states": {
+        "none": "Not saved for the period",
+        "same": "Saved for the period",
+        "equal": "Same as saved",
+        "differs": "Differs from saved",
+        "outdated": "The period has a newer state",
+        "cancelled": "Saved record was cancelled"
+      },
+      "why": {
+        "vanished": "the line is no longer in the source data",
+        "changed": "the line or its decision changed since saving",
+        "undecided": "has no decision in the draft",
+        "unsaved": "its decision is not saved for the period",
+        "not_applied": "the decision matches the saved one, use the saved decisions first",
+        "differs": "the draft decision differs from the saved one",
+        "prior_unconfirmed": "the earlier year has no valid confirmed assessment",
+        "prior_missing": "the line is not in the confirmed assessment of the earlier year",
+        "prior_unproven": "the source data of the earlier year changed since confirmation",
+        "prior_without_pool": "income from an earlier year must have a pool",
+        "not_anchor": "the line is a pool member, enter the use for the pool source",
+        "pool_unsaved": "the pool is not saved for the period in this form",
+        "pool_missing": "the pool in the draft is not in its latest saved form",
+        "supports_changed": "what the record is based on has changed",
+        "added": "new drawdown of a fund for this cost",
+        "drawdowns_changed": "drawdowns of the source in earlier years changed since saving, check the documented adjustment",
+        "pool_cancelled": "the pool was cancelled for the period"
+      },
+      "save": {
+        "action": "Save for the period",
+        "title": "Save for the period",
+        "run": "Save",
+        "runReplace": "Overwrite saved",
+        "done": "Saved for the period.",
+        "written": {
+          "pool": "Pools saved: {count}",
+          "link": "Links saved: {count}"
+        },
+        "many": {
+          "new": "Save as new: {count}",
+          "new_with_overwrite": "Save only when overwriting another pool: {count}",
+          "overwrite": "Differs from saved: {count}",
+          "stale": "Changed for the period meanwhile: {count}",
+          "conflict": "A line is in several pools: {count}",
+          "refused": "Cannot be saved: {count}",
+          "absent": "Saved for the period, missing in the draft: {count}",
+          "link": "Already saved, your record will follow the saved version: {count}",
+          "same": "Already saved: {count}"
+        },
+        "one": {
+          "new": "Will be saved for the period.",
+          "new_with_overwrite": "Will be saved only when another pool that now holds one of the lines is overwritten.",
+          "overwrite": "A different version is saved for the period and will be overwritten. The original version stays in the history.",
+          "stale": "Someone changed the saved record meanwhile. Use the saved record first.",
+          "conflict": "Another saved pool holds one of the lines. Save the whole draft or cancel the other pool.",
+          "refused": "Cannot be saved until the reasons listed are resolved.",
+          "absent": "Saved for the period but not in the draft. Saving does not change it; cancel it if it is no longer needed.",
+          "link": "Already saved in the same form and will follow the saved version.",
+          "same": "Already saved in the same form."
+        }
+      },
+      "apply": {
+        "action": "Use saved",
+        "title": "Use saved",
+        "run": "Use",
+        "runReplace": "Replace with saved",
+        "runRemove": "Remove from the draft",
+        "done": "The draft uses the saved record.",
+        "doneRemoved": "The cancelled record was removed from the draft.",
+        "written": {
+          "pool": "Pool changes in the draft: {count}",
+          "link": "Link changes in the draft: {count}"
+        },
+        "many": {
+          "write": "Add: {count}",
+          "update": "Update to a newer version: {count}",
+          "replace": "Replace manual: {count}",
+          "link": "Manual, same as saved, will follow the saved version: {count}",
+          "removed": "Remove cancelled: {count}",
+          "confirm_removed": "What they are based on changed, to be removed from the draft: {count}",
+          "conflict_removed": "Conflict with another pool, older version to be removed: {count}",
+          "confirm": "To be confirmed: {count}",
+          "conflict": "Conflict with another pool: {count}",
+          "cancelled": "Saved record cancelled: {count}",
+          "resave": "Save for the period again: {count}",
+          "manual": "Manual stays: {count}",
+          "kept": "Saved record cancelled, manual stays: {count}",
+          "same": "No change: {count}"
+        },
+        "single": {
+          "confirm": "The record cannot be used on its own, see the reason below. If the draft only lacks saved decisions or a pool, apply the saved records to the whole draft, otherwise take it over to edit.",
+          "conflict": "The record cannot be used on its own, another pool holds one of the lines. If that pool also has a newer saved version, apply the saved records to the whole draft, otherwise remove the line from it first."
+        },
+        "one": {
+          "write": "Will be added to the draft as a whole.",
+          "update": "Will be replaced with the newer saved version.",
+          "replace": "Your manual record will be replaced with the saved one.",
+          "link": "The manual record matches the saved one and will follow the saved version.",
+          "removed": "Cancelled for the period, will be removed from the draft.",
+          "confirm_removed": "What the record is based on has changed, so it will be removed from the draft. If it still applies, take it over to edit and save it again.",
+          "conflict_removed": "Another pool now holds one of the lines, the older version will be removed.",
+          "confirm": "What the record is based on has changed. It cannot be used as is, take it over to edit.",
+          "conflict": "Will not be used, another pool holds one of the lines. Remove it from that pool first.",
+          "cancelled": "Cancelled for the period and will not be added to the draft.",
+          "resave": "The content is the same, but what it is based on has changed. Save it for the period again.",
+          "manual": "Your manual record stays, it differs from the saved one.",
+          "kept": "The saved record was cancelled, your manual record stays.",
+          "same": "The draft already uses the saved record."
+        }
+      },
+      "take": {
+        "title": "Take over to edit",
+        "run": "Take over",
+        "runReplace": "Take over and replace manual",
+        "done": "The saved content is in the draft for editing.",
+        "changes": "Changed since saving ({count}), with amounts then and now:",
+        "noChanges": "Nothing the record is based on has changed since saving.",
+        "cost": "Deductible part of the cost when saved {deductible}, now {deductibleNow}. Already covered by fund drawdowns: when saved {released}, now {releasedNow}.",
+        "replaces": "The draft has its own manual record here. Taking over replaces it."
+      },
+      "unused": {
+        "title": "Saved pools and links the draft does not use: {count}",
+        "help": "The calculation leaves out the missing ones and uses the form now in the draft for the others. A cost paid from a grant could then stay deductible in the wrong amount. Use them, take them over to edit, or cancel those that no longer apply.",
+        "missing": "Missing in the draft.",
+        "outdated": "The draft uses an older version, the period has a newer one.",
+        "outdated_cancelled": "The draft uses a version that was cancelled for the period.",
+        "support": "The content is the same, but what it is based on has changed.",
+        "other_posture": "Saved for a different taxpayer status.",
+        "accept": "I understand that the assessment does not use the saved pools and links listed above in their valid form ({count}) and want to confirm it that way.",
+        "previewDropped": "The records saved for the period changed. Prepare the preview again."
+      }
+    }
   },
   "propertyPayments": {
     "abo": {
@@ -50790,30 +51318,44 @@
     }
   },
   "nonprofitDppo": {
+    "outdated": "The source data has changed on another page in the meantime; your unsaved entries are kept for now. Save or cancel them and the page loads again; Refresh evidence discards them right away.",
+    "inputRemoved": "The invalid input is removed from the draft return.",
+    "inputUnknown": "The outcome is unknown: the removal of the input could not be verified. Refresh the data before you continue.",
+    "unknownPeriod": "The period from the link was not found, so another one is shown. Check the selected period.",
+    "doneInPeriod": "Period {year}: {text}",
     "missingYear": "We could not find an accounting period for {year}, so a different one is shown. Check the selected period.",
     "checkReadiness": "Check calculation readiness",
+    "checkingReadiness": "Checking the calculation…",
+    "checkingReadinessHint": "With a large ledger this can take a minute. Keep the page open.",
     "readinessPending": "The DPPO data is assembled only after you press Check calculation readiness.",
     "usedCost": "Used cost",
     "acceptance": {
-      "title": "DPPO 504 calculation acceptance",
-      "help": "Finalization, XML export and filing of DPPO 504 become available only after the company administrator explicitly accepts the calculation. The acceptance applies to the listed version of the rules and the form.",
+      "revokeReason": "Reason for withdrawal",
+      "incomplete": "Describe how you verified the calculation, state the reason and tick the confirmation.",
+      "revokeIncomplete": "State the reason for the withdrawal and tick the confirmation.",
+      "help": "Finalization, XML export and filing of DPPO 504 become available only after the company administrator explicitly accepts the calculation. The acceptance applies to the company and the listed version of the rules and the form, not to a single year.",
       "accepted": "The calculation is accepted",
       "stale": "The acceptance belongs to an older version of the rules or the form",
       "notAccepted": "The calculation is not accepted",
       "binding": "Rules {ruleset}, form {version}",
       "last": "Last change {date}",
-      "reference": "Reference to the performed verification",
-      "confirm": "I explicitly confirm that I verified the calculation and that the reference points to the verification record.",
+      "reference": "How you verified the calculation",
+      "referenceExample": "E.g. comparison with a manual calculation from 20 March 2026, stored in Documents.",
+      "confirm": "I explicitly confirm that I verified the calculation as described.",
       "revokeConfirm": "I confirm the withdrawal of the acceptance; finalization, XML and filing will be blocked.",
       "accept": "Accept the calculation",
       "revoke": "Withdraw acceptance",
-      "adminOnly": "Only the company administrator can change the acceptance."
+      "adminOnly": "The calculation must be accepted by the company administrator.",
+      "notReady": "Only a checked calculation can be accepted.",
+      "uselessNow": "Acceptance would not unlock anything now. Come back to it once the tax administration publishes the new structure.",
+      "unknownResult": "The outcome is unknown: the acceptance change could not be verified. Load its status again before you continue.",
+      "loadFailed": "The acceptance status could not be loaded.",
+      "blockedElsewhere": "Accepting would not unlock anything now. Something else is holding up the return, see the return step for the reason."
     },
     "operations": {
+      "notAccepted": "The calculation has not been accepted yet. The company administrator accepts it in the Acceptance step.",
       "title": "Available return operations",
       "form": "Current form {code}, version {version} dated {date}",
-      "supported": "Supported",
-      "blocked": "Unavailable",
       "form_period_title": "The return structure for this period has not been published yet",
       "form_period_hint": "Form {code} version {version} dated {date} is unavailable for this period. Calculation and posting remain available. Verify the period and form in EPO before filing.",
       "form_period_link": "Published {code} structure on the tax portal",
@@ -50822,15 +51364,13 @@
         "finalize": "Finalising the return",
         "export_xml": "XML export",
         "submit": "Filing"
-      }
+      },
+      "unknown": "The availability could not be verified. Use Refresh evidence."
     },
     "title": "Nonprofit corporate income tax",
-    "intro": "Period legal profile, verified return evidence and use of tax savings.",
+    "intro": "From the legal profile of the period through the calculation check to the tax return.",
     "period": "Accounting period",
     "choose": "Choose",
-    "from": "Period start",
-    "to": "Period end",
-    "profile": "Taxpayer legal profile",
     "profileHelp": "Select the legal entity type and tax status supported by evidence. Confirmation applies to the selected period.",
     "revision": "Confirmed revision {n}",
     "entity": "Legal form or taxpayer type",
@@ -50841,20 +51381,17 @@
     "reason": "Reason for confirmation or change",
     "reviewProfile": "Review legal profile",
     "openFiling": "Open return and filing",
-    "notReady": "The return becomes available after the server verifies the legal profile and tax evidence.",
-    "notReadyPreliminary": "The calculation is only preliminary and the return cannot be completed yet. The reasons and next steps are below.",
+    "notReady": "The return can be opened from here once the calculation readiness is checked. A finalized return is in Income tax.",
+    "notReadyPreliminary": "The calculation is only preliminary and the return cannot be completed yet. The reasons and next steps are in the Reduction under Section 20 step.",
     "openPreliminary": "Open the return",
-    "preliminaryBlocked": "The return cannot be completed for the reasons listed below.",
+    "preliminaryBlocked": "The return cannot be completed for the reasons listed in the Reduction under Section 20 step.",
     "filingObligation": "Return filing obligation",
     "required": "Filing is required",
     "notRequired": "Verified evidence does not require filing",
     "taxSaving": "Tax saving calculated by the return",
     "taxSavingPreliminary": "Tax saving in the preliminary calculation",
-    "savings": "Use of tax savings under section 20",
     "savingsHelp": "Assign an evidenced purpose to an eligible posted cost. The server verifies the cost selection and available amount.",
-    "noSavings": "No tax savings have been recorded.",
     "savingSource": "Source tax saving and remaining amount",
-    "nextPeriod": "Next accounting period",
     "savingSourcesPeriod": "The sources to correct are in the period {from} to {to}.",
     "nextPeriodMissing": {
       "title": "The following accounting period starting {date} is missing. Without it, the unused saving is not added back to the tax base.",
@@ -50882,7 +51419,6 @@
     "confirm": "Confirm decision",
     "retry": "Verify and retry the same confirmation",
     "refresh": "Refresh evidence",
-    "saved": "The decision was saved.",
     "stale": "The evidence has changed. Refresh it and review the new decision.",
     "error": "Could not load or save the evidence.",
     "uncertain": "The confirmation outcome is unknown. Retry the same request; its identifier and original evidence are preserved.",
@@ -50925,7 +51461,6 @@
       "development": "Development activity",
       "art": "Artistic activity"
     },
-    "reduction": "Tax base reduction under section 20",
     "reductionHelp": "Enter an evidenced reduction in the return draft. The server recalculates entitlement, statutory limits, tax and the actual saving.",
     "reductionNextPeriod": "The following accounting period has not been created yet. The saving must be used in the immediately following tax period, otherwise the unused part is added back to the tax base. If the activity ended in this period, do not claim the reduction.",
     "reductionAmount": "Requested reduction in whole CZK",
@@ -50934,7 +51469,6 @@
     "retryReduction": "Verify the draft save outcome",
     "reductionUncertain": "The save outcome is unknown. Verify the current draft. The same request can only be repeated against the original unchanged revision.",
     "readiness": {
-      "title": "Calculation readiness",
       "profileRevisions": "the assessment relies on profile revision {pinned}, the current revision is {current}",
       "steps": {
         "sources": "Sources and tax assessment",
@@ -50942,17 +51476,107 @@
         "profile_match": "Profile matches the assessment",
         "return_data": "Link to financial statements"
       },
-      "status": {
-        "ok": "OK",
-        "failed": "needs fixing",
-        "not_evaluated": "not checked"
-      },
       "links": {
         "sources": "Open the tax assessment",
-        "profile_match": "Open the tax assessment",
-        "return_data": "Record the result decision"
-      }
-    }
+        "return_data": "Record the result decision",
+        "complete": "Complete the classification",
+        "show_lines": "Show lines",
+        "legal_profile": "Go to the legal profile"
+      },
+      "findingTotal": "The tax assessment reports {count} findings on them; one line can have several.",
+      "findingCount": "{n} accounting line cannot be used for the tax assessment. | {n} accounting lines cannot be used for the tax assessment.",
+      "again": "After correcting the source data, check the readiness again.",
+      "recheckSavings": "A change in the use of the saving affected the tax base. Check the calculation readiness again.",
+      "closedPeriod": "The period is closed. The assessment can only be changed after the period is reopened in the closing.",
+      "approvedPeriod": "The period is approved, so the assessment can no longer be changed.",
+      "openClosing": "Open closing",
+      "assessmentNoRight": "A user with the right to close periods confirms the assessment.",
+      "finalReturnHint": "If the return is already finalized, changes to the source data will not affect it. You can find it under Income tax.",
+      "help": "Checks the sources, the profile and the statements the return is calculated from. It changes nothing."
+    },
+    "editProfile": "Change profile",
+    "checkAgain": "Check again",
+    "assessment": "Tax assessment",
+    "createPeriod": "Create accounting period",
+    "noPeriods": "The company has no accounting period yet. Create one first.",
+    "noPeriodsNoRight": "The company has no accounting period yet. A user with the right to manage accounting periods can create one.",
+    "periodRunning": "The period has not ended yet, so the calculation may change.",
+    "openCalculation": "Show tax calculation",
+    "profileClosed": "The period is closed, so the legal profile can no longer be changed.",
+    "profileNoRight": "The profile is not confirmed yet. A user with the right to close periods can confirm it.",
+    "profileActivity": "Framework 504 requires the main activity to be nonbusiness. Confirm it, or check the accounting framework of the organization.",
+    "profileIncomplete": "Fill in the legal form, tax status, legal basis, supporting documents and reason.",
+    "savingIncomplete": "Select the cost and purpose, enter an amount greater than zero (at most two decimal places) and add the supporting evidence.",
+    "savingIncompleteActivity": "Select the cost and purpose, enter an amount greater than zero (at most two decimal places), add the supporting evidence, confirm the non-business activity and explain it.",
+    "reverseIncomplete": "Select the use to reverse and enter the reason.",
+    "reverseNone": "All uses of this saving have already been reversed.",
+    "filingBasis": {
+      "zdp_38m": "Section 38m of the Income Tax Act",
+      "zdp_38mb_a": "Section 38mb(a) of the Income Tax Act",
+      "zdp_38mb_b": "Section 38mb(b) of the Income Tax Act"
+    },
+    "reductionIncomplete": "Enter the reduction in whole CZK (0 or more) and the evidence of entitlement and purpose.",
+    "savingsFailed": "The tax savings could not be loaded. The rest of the page is valid.",
+    "savingsRetry": "Try again",
+    "savingsNoRight": "A user with the right to close periods confirms the use of the saving.",
+    "savingUseNow": "Saving from the period {from}. Use it for costs of the period {to}, otherwise the unused part is added to the tax base.",
+    "savingElsewhere": "The saving from the period {from} is used in the period {to}.",
+    "savingSwitch": "Switch period",
+    "reductionState": {
+      "profile": "Confirm the legal profile first.",
+      "profileClosed": "The period is closed and has no confirmed legal profile, so a reduction cannot be entered in it.",
+      "check": "Check the calculation readiness first.",
+      "fixFirst": "Resolve this first: {step}.",
+      "noRight": "The calculation is visible to users with the right to read reports.",
+      "noWrite": "The reduction can be changed by a user with the right to edit reports.",
+      "mismatch": "The loaded calculation does not match the selected period. Check the readiness again.",
+      "final": "The return is finalized, so the reduction can no longer be changed.",
+      "beforeAcceptance": "If you want to claim a reduction, enter it before accepting the calculation.",
+      "inAcceptance": "The calculation includes the saved reduction of {amount}."
+    },
+    "filing": {
+      "unusedSaving": "Unused savings of {amount} are added to the tax base. Once the return is finalized, they can no longer be used.",
+      "unusedSavingFinal": "Unused savings of {amount} were added to the tax base. The return is finalized, so they can no longer be used.",
+      "noRight": "A user with the right to read reports can open the return."
+    },
+    "profileChanged": "Another user has changed the legal profile in the meantime. The new one has been loaded, check the calculation readiness again.",
+    "done": {
+      "profile": "The legal profile is confirmed.",
+      "readiness": "The calculation is checked and ready.",
+      "reduction": "The reduction is saved to the draft return.",
+      "use": "The use of the saving is recorded. Check the calculation readiness again.",
+      "reverse": "The use of the saving is reversed. Check the calculation readiness again.",
+      "accept": "The calculation is accepted.",
+      "revoke": "The acceptance of the calculation is revoked."
+    },
+    "assessmentHelp": "The split of revenue and costs by tax regime. It is confirmed on a separate page.",
+    "assessmentState": {
+      "confirmed": "Confirmed, revision {revision}",
+      "withdrawn": "Withdrawn",
+      "missing": "Not confirmed",
+      "unknown": "The status could not be read"
+    },
+    "returnHelp": "The return is finalised and filed in Income tax. Here you can see what is available for it.",
+    "returnFinal": "The return is final.",
+    "savingsUsed": "Used for costs",
+    "recap": {
+      "operation": "Operation",
+      "use": "Use of tax savings",
+      "reverse": "Reversal of the use of tax savings",
+      "source": "Tax saving from period",
+      "cost": "Cost",
+      "amount": "Amount"
+    },
+    "toReduction": "Enter a reduction",
+    "changeReduction": "Change the reduction",
+    "mainActivity": "Main activity",
+    "mainActivityNonbusiness": "is not a business",
+    "legalBasisOther": "Another provision",
+    "legalBasisOwn": "Another provision, own text",
+    "legalBasisContributions": "The status depends on whether the membership fees are exempt from tax (Section 17a(2)(c) of the Income Tax Act). Check it before choosing.",
+    "profileChoiceReset": "The earlier choice does not fit the new combination, so it was cleared. Check the tax status and the legal basis.",
+    "costNone": "No cost matches the search.",
+    "costClear": "Clear the cost"
   },
   "nonprofitTaxNative": {
     "svjProfile": "Unit owners association (SVJ)",

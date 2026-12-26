@@ -266,6 +266,23 @@ final class SimplifiedDocumentWalkInTest extends TestCase
         self::assertFalse($this->invoices->find($id)['hide_customer_on_pdf'], 'Běžná faktura volbu neuloží.');
     }
 
+    /** Volba firmy (migrace 2538), zákon převod nezakazuje: bez ní se zjednodušený doklad vystaví jako dřív. */
+    public function testCompanyCanForbidBankTransferOnSimplifiedDocument(): void
+    {
+        self::assertSame(200, $this->issueDraft($this->draft(simplified: true))['status']);
+        $this->db->pdo()->prepare('UPDATE supplier SET simplified_no_bank_transfer = 1 WHERE id = ?')->execute([$this->supplierId]);
+
+        $transfer = $this->draft(simplified: true);
+        $rejected = $this->issueDraft($transfer);
+
+        self::assertSame([422, 'simplified_bank_transfer_not_allowed'], [$rejected['status'], $rejected['code']]);
+        self::assertSame('draft', $this->invoices->find($transfer)['status']);
+        $this->db->pdo()->prepare("UPDATE invoices SET payment_method = 'card' WHERE id = ?")->execute([$transfer]);
+        self::assertSame(200, $this->issueDraft($transfer)['status'], 'S jiným způsobem úhrady vystavit jde.');
+        self::assertSame(200, $this->issueDraft($this->draft(simplified: false, clientId: $this->regularClient()))['status'],
+            'Běžné faktury se volba netýká.');
+    }
+
     // ── fixtures ─────────────────────────────────────────────────────────────
 
     private function regularClient(): int

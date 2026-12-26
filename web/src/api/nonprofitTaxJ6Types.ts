@@ -1,4 +1,5 @@
 import type { JournalSourceRef } from '@/utils/journalSourceLink'
+import type { PeriodFundingMissing } from './nonprofitTaxPeriodFunding'
 export type J6ProfileKind = 'narrow_vpp' | 'broad_vpp' | 'non_vpp' | 'svj' | 'documented'
 export type J6PoolKind = 'revenue' | 'expense'
 export type J6PreviewKind = 'decision' | 'result' | 'coverage' | 'usage' | 'funding_reference' | 'funding_history' | 'activity'
@@ -309,8 +310,10 @@ export interface J6LinkRow { source_id: string; cost_id: string; payload: J6TaxF
 export interface J6MemberRow { member_id: string }
 /** Kontext řádku deníku zmíněného v kolekci konceptu (kotva, člen, vazba, rozhodnutí) podle současného deníku. */
 export interface J6LineContext { entry_id: number; date: string | null; document_no: string | null; description: string | null; partner: string | null }
+/** Fond nebo vazba konceptu proti období: jen v konceptu, převzatý (platný, zastaralý), nebo ruční (stejný, odlišný, uložený zrušen). */
+export type J6PeriodState = 'none' | 'same' | 'outdated' | 'equal' | 'differs' | 'cancelled'
 /** Stránka kolekce konceptu; `lines` popisuje řádky deníku zmíněné na stránce (PHP prázdnou mapu posílá jako []). */
-export interface J6DraftCollectionPage<T> { draft: J6Draft; rows: T[]; after: string | null; lines?: Record<string, J6LineContext> | []; assessments?: Record<string, J6AssessmentRef> | [] }
+export interface J6DraftCollectionPage<T> { draft: J6Draft; rows: T[]; after: string | null; period_states?: Record<string, J6PeriodState> | []; lines?: Record<string, J6LineContext> | []; assessments?: Record<string, J6AssessmentRef> | [] }
 
 export interface J6PatchRequest<TUpsert, TDelete> { expected_revision: number; upserts: TUpsert[]; deletes: TDelete[] }
 /**
@@ -393,6 +396,8 @@ export interface J6PreviewReceipt {
   preview_hash: string
   expires_in: 900
   warnings?: J6PreviewWarning[]
+  /** Fondy a vazby uložené k období, které koncept nepoužívá v platné podobě; potvrzení je nechá odsouhlasit. */
+  missing_funding?: PeriodFundingMissing
   /** Doklady řádků vyjmenovaných v upozorněních. */
   lines?: Record<string, J6LineContext> | []
 }
@@ -467,7 +472,9 @@ export interface J6AssessmentSummary {
   legal_profile?: J6LegalProfilePin | null
   conversion_required?: boolean
 }
-export interface J6HistoryHead { assessment_id: number | null; revision_no: number; status: J6AssessmentStatus | null }
+/** Dnešní profil období a shoda poslední potvrzené revize s ním; conflict null = server neví, manual = DPPO 504 posouzení nepřevezme. */
+export interface J6LegalStatus { kind: string | null; unprovable: boolean; conflict: boolean | null; manual: boolean }
+export interface J6HistoryHead { assessment_id: number | null; revision_no: number; status: J6AssessmentStatus | null; /** null = server ho nevydal (API token): shoda je neověřená. */ legal_status: J6LegalStatus | null }
 export interface J6AssessmentHistoryPage { head: J6HistoryHead; rows: J6AssessmentSummary[]; after: string | null }
 export interface J6PeriodSummary { source: J6CurrentSourceHeader; latest: J6AssessmentSummary | null }
 export interface J6CurrentDraft {
@@ -480,7 +487,8 @@ export type J6RestoreKind = 'carried' | 'carried_result_changed' | 'review' | 'i
 export interface J6RestorePreview {
   preview_token: string
   plan_hash: string
-  counts: Record<J6RestoreKind | 'proposals', number>
+  /** `period_kept` = nepřevzaté záznamy bez návrhu, jejich obsah drží rozhodnutí uložená k období. */
+  counts: Record<J6RestoreKind | 'proposals' | 'period_kept', number>
   posture_changed: boolean
   source_changed: boolean
   target: { profile: J6Profile; legal_profile: J6LegalProfilePin | null; method: boolean }
@@ -513,7 +521,9 @@ export interface J6Proposal {
   candidate_key: string | null
   reason: string
   payload: Record<string, unknown>
-  detail: { row?: J6RestoreRowSummary | null; title?: string | null; review_fields?: string[]; message?: string }
+  detail: { row?: J6RestoreRowSummary | null; title?: string | null; review_fields?: string[]; message?: string
+    /** Verze uložená k období, ze které záznam konceptu vznikl: platná, nebo mezitím nahrazená či zrušená. */
+    period_record?: 'current' | 'superseded' }
   created_revision: number
 }
 export interface J6ProposalIdentity { record_kind: J6ProposalKind; record_key: string }
@@ -531,7 +541,7 @@ export interface J6FrozenCalculationPage { kind: J6FrozenKind; rows: Record<stri
 export interface J6DraftOpenRequest { profile?: J6Profile; method?: J6Method }
 export interface J6PinLegalProfileRequest { expected_revision: number }
 export interface J6DraftResetRequest extends J6DraftOpenRequest { expected_revision: number }
-export interface J6ConfirmRequest { expected_revision: number; expected_assessment_id: number | null; expected_preview_hash: string; reason: string; idempotency_key: string }
+export interface J6ConfirmRequest { expected_revision: number; expected_assessment_id: number | null; expected_preview_hash: string; reason: string; idempotency_key: string; missing_funding_hash?: string }
 
 /** Stav řádku společné alokace v alokaci a v deníku (`error.joint` u 409 nonprofit_tax_joint_changed). */
 export interface J6JointLineState {

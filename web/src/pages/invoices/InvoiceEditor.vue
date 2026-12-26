@@ -1768,6 +1768,11 @@ function onSimplifiedToggle() {
   }
 }
 
+// Volba firmy: zjednodušený doklad jen s platbou na místě. Vybraný převod se sám nemění,
+// hotově a kartou se účtují jinak, takže způsob úhrady musí určit uživatel.
+const simplifiedTransferBlocked = computed(() => form.value.invoice_type === 'invoice' && form.value.is_simplified
+  && !!supplierStore.currentSupplier?.simplified_no_bank_transfer)
+
 // Při změně Vystaveno přepočti Splatnost — priorita zakázka → klient → dodavatel
 // řeší resolveDueDate. Jen pro draft / nový (po `loaded`), abys nepřepsal uloženou
 // hodnotu při hydrataci nebo u vystavených dokladů.
@@ -3912,7 +3917,7 @@ const tipDismissed = ref(false)
                 class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface">
                 <!-- Stejná sada jako ENUM v DB (přijaté faktury nemají jen `card_online`). Kdyby tu chyběly,
                      doklad s nově povolenou hodnotou by vykreslil PRÁZDNÝ select. -->
-                <option value="bank_transfer">{{ t('payment_method.bank_transfer') }}</option>
+                <option value="bank_transfer" :disabled="simplifiedTransferBlocked">{{ t('payment_method.bank_transfer') }}</option>
                 <option value="direct_debit">{{ t('payment_method.direct_debit') }}</option>
                 <option value="card">{{ t('payment_method.card') }}</option>
                 <option value="card_online">{{ invoicePaymentMethodLabel(t, 'card_online', paymentGatewayName) }}</option>
@@ -3923,6 +3928,9 @@ const tipDismissed = ref(false)
               </select>
               <p v-if="form.payment_method !== 'bank_transfer'" class="text-xs text-warning-600 mt-1">
                 {{ t('payment_method.hint') }}
+              </p>
+              <p v-else-if="simplifiedTransferBlocked" class="text-xs text-danger-600 mt-1" data-test="simplified-transfer-blocked">
+                {{ t('invoice.simplified_transfer_blocked') }}
               </p>
             </div>
             <!-- Hotovostní vyrovnání (migrace 1327): pokladna k formě úhrady „Hotově".

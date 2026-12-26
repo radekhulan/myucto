@@ -74,7 +74,7 @@ final class J6NonprofitTaxHttpTest extends TestCase
     }
 
     private function http(string $method, string $path, array $body = [], array $query = [], string $auth = 'session',
-        ?array $permissions = null, ?int $actor = null, bool $csrf = true): array
+        ?array $permissions = null, ?int $actor = null, bool $csrf = true, bool $systemWrite = false): array
     {
         $request = (new ServerRequestFactory())->createServerRequest($method, new \Slim\Psr7\Uri('', '', null, '/api/accounting' . $path))
             ->withParsedBody($body)->withQueryParams($query)->withAttribute(AuthMiddleware::ATTR_METHOD, $auth)
@@ -86,6 +86,7 @@ final class J6NonprofitTaxHttpTest extends TestCase
             ->withAttribute(TenantDomainMiddleware::ATTR_CONTEXT, new TenantDomainContext('canonical', 'example.test', 'https://example.test'))
             ->withHeader('Origin', 'https://example.test');
         if ($csrf) $request = $request->withHeader('X-CSRF-Token', 'synthetic-j6-http-csrf');
+        if ($systemWrite) $request = $request->withAttribute(AuthMiddleware::ATTR_API_TOKEN, ['scope' => 'read_write', 'system_write' => true]);
         $response = $this->app->handle($request);
         $content = (string) $response->getBody();
         return [$response->getStatusCode(), str_starts_with($response->getHeaderLine('Content-Type'), 'application/x-ndjson')
@@ -336,7 +337,20 @@ final class J6NonprofitTaxHttpTest extends TestCase
         [$status, $first] = $confirm('synthetic-http-life-1-' . $this->supplier, null);
         self::assertSame(200, $status, json_encode($first));
         [$status, $page] = $this->http('GET', $this->base() . '/history', query: ['limit' => 1]);
-        self::assertSame(['assessment_id' => $first['assessment_id'], 'revision_no' => 1, 'status' => 'confirmed'], $page['head']);
+        self::assertSame(['assessment_id' => $first['assessment_id'], 'revision_no' => 1, 'status' => 'confirmed',
+            'legal_status' => ['kind' => null, 'unprovable' => false, 'conflict' => false, 'manual' => false]], $page['head']);
+        // Routu právního profilu běžný token volat nesmí: neprozradí ho ani historie, její zbytek zůstává stejný.
+        [$status, $viaToken] = $this->http('GET', $this->base() . '/history', query: ['limit' => 1], auth: 'bearer');
+        self::assertSame(200, $status, json_encode($viaToken));
+        self::assertArrayHasKey('legal_status', $viaToken['head']);
+        self::assertNull($viaToken['head']['legal_status']);
+        self::assertSame(array_diff_key($page['head'], ['legal_status' => 1]), array_diff_key($viaToken['head'], ['legal_status' => 1]));
+        self::assertSame($page['rows'], $viaToken['rows']);
+        // Token s plným zápisem čte právní profil přímo, historie mu ho tedy nezatajuje.
+        self::assertFalse(\MyInvoice\Middleware\ApiScopeMiddleware::isSystemWriteForbidden('/api/accounting/periods/1/nonprofit-legal-profile'));
+        [$status, $viaSystemToken] = $this->http('GET', $this->base() . '/history', query: ['limit' => 1], auth: 'bearer', systemWrite: true);
+        self::assertSame(200, $status, json_encode($viaSystemToken));
+        self::assertSame($page['head'], $viaSystemToken['head']);
         [$status, $tail] = $this->http('GET', $this->base() . '/history', query: ['limit' => 1, 'after' => $page['after']]);
         self::assertSame(200, $status, json_encode($tail));
         self::assertSame([], $tail['rows']);

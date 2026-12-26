@@ -47,7 +47,7 @@ final class AccrualDeferralService
      * Zdroje zápisů, které účtuje uzávěrka a otevření dalšího roku ({@see ClosingService}).
      * Vazba „Souvisí" na takový zápis neznamená, že doklad nese odklad sám.
      */
-    private const CLOSING_SOURCE_TYPES = [
+    public const CLOSING_SOURCE_TYPES = [
         'closing', 'opening', 'deferred_revenue_accrual', 'prepaid_expense_accrual', 'small_asset_accrual',
         'fx_revaluation', 'income_tax', 'deferred_tax', 'partner_share', 'provision', 'profit_distribution',
     ];

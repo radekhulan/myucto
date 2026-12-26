@@ -424,6 +424,22 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     expect(m.replace).toHaveBeenCalledWith({ query: expect.objectContaining({ tab: 'upravy' }) })
   })
 
+  it.each([['cost_corrections', 'blocker'], ['cost_corrections_review', 'warning']] as const)('lists cost corrections of %s under their message and links to the tax assessment', async (key, severity) => {
+    const w = await mountPage({ ...makeState('po'), prefinalize_check: checks([
+      { key, severity, ok: false, value: { issues: ['Nastavte uznatelnou část podle původního nákladu.', 'Opravte účet dokladu.', 'Období je uzavřené.'], period_id: 77, items: [
+        { reason: 'forced', issue: 'Opravte účet dokladu.', line_id: 6, document: 'PF-2', date: '2025-08-02', account_code: '518', amount: -50 },
+        { reason: 'lowered', issue: 'Nastavte uznatelnou část podle původního nákladu.', line_id: 5, document: 'PF-1', date: '2025-08-01', account_code: '518', amount: -119 },
+      ] } },
+    ]) })
+    const [lowered, forced, locked] = w.findAll('[data-testid="cost-corrections-issue"]').map((issue) => issue.text())
+    for (const part of ['Nastavte uznatelnou část podle původního nákladu.', 'PF-1', '518', '119']) expect(lowered).toContain(part)
+    expect(lowered).not.toContain('PF-2')
+    expect(forced).toContain('Opravte účet dokladu.')
+    expect(forced).toContain('PF-2')
+    expect(locked).toBe('Období je uzavřené.')
+    expect(w.find('[data-testid="cost-corrections-open"]').exists()).toBe(true)
+  })
+
   it('records a loss from the years before MyÚčto in the loss register', async () => {
     m.saveOpeningLoss.mockResolvedValue({ losses: [], available_total: 0, suggested: 0, carry_years: 5 })
     const w = await mountPage(makeState('po'))

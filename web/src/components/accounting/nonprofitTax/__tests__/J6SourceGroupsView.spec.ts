@@ -2,9 +2,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import type { J6Capabilities, J6SourceGroup } from '@/api/nonprofitTaxJ6Types'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import RowActionsMenu from '@/components/ui/RowActionsMenu.vue'
 import J6SourceGroups from '../J6SourceGroups.vue'
+import { useJ6SourceGroups } from '../useJ6SourceGroups'
 
-const mocks = vi.hoisted(() => ({ sourceGroups: vi.fn(), toast: vi.fn() }))
+const mocks = vi.hoisted(() => ({ sourceGroups: vi.fn(), sourceGroupRows: vi.fn(), patchDecisions: vi.fn(), plan: vi.fn(), toast: vi.fn() }))
+vi.mock('@/api/nonprofitTaxPeriodRecords', () => ({ nonprofitTaxPeriodRecordsApi: mocks }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: mocks }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: mocks.toast }) }))
 vi.mock('../j6Labels', async original => ({ ...(await original<typeof import('../j6Labels')>()), loadActivityKinds: () => Promise.resolve([]) }))
@@ -27,7 +31,8 @@ function group(extra: Partial<J6SourceGroup> = {}): J6SourceGroup {
 const capabilities = (extra: Partial<J6Capabilities> = {}): J6Capabilities => ({
   can_edit: true, can_preview: true, can_confirm: false, source_complete: true, source_stale: false, pending_proposals: 0, reason_code: null, ...extra })
 function render(extra: Record<string, unknown> = {}) {
-  return mount(J6SourceGroups, { props: { supplierId: 22, periodId: 7, draft: { id: 11, revision_no: 4 }, capabilities: capabilities(), schema: {},
+  const draft = { id: 11, revision_no: 4 }
+  return mount(J6SourceGroups, { props: { supplierId: 22, periodId: 7, draft, source: useJ6SourceGroups(() => ({ supplierId: 22, periodId: 7, draft })), capabilities: capabilities(), schema: {},
     editable: true, busy: false, reloadToken: 0, ...extra } as never })
 }
 const all = (wrapper: ReturnType<typeof render>, name: string) => wrapper.findAll(`[data-test="${name}"]`)
@@ -124,6 +129,80 @@ describe('J6SourceGroups', () => {
     expect(proposals.find('[data-test="groups-blocked-reason"]').exists()).toBe(false)
   })
 
+  it('saves and applies the records of one group through the workspace panel', async () => {
+    mocks.sourceGroups.mockReset()
+    mocks.sourceGroups.mockResolvedValue({ revision: 4, groups: [group({ rows: 2, decided: 2 }), group({ key: 'fund_release|91|main||', branch: 'fund_release', account_id: 91, account_code: '911000', activity_kind_id: null, rows: 1 })], declared_cohorts: [], after: null })
+    const wrapper = render()
+    await flushPromises()
+    const actions = all(wrapper, 'group-row').map(row => row.getComponent(RowActionsMenu).props('actions').filter(item => item.show !== false))
+    expect(actions.map(items => items.map(item => item.key))).toEqual([['apply', 'save', 'redo'], ['apply']])
+    actions[0]![1]!.run!()
+    expect(wrapper.emitted('period-records')![0]!.slice(0, 2)).toEqual(['save', 'expense|41|main|77|subject'])
+    // Přehled čeká na obnovení: panel plochy by akci odmítl beze slova, skupinu ale jde dál rozhodovat.
+    const outdated = render({ outdated: true })
+    await flushPromises()
+    expect(all(outdated, 'group-row')[0]!.getComponent(RowActionsMenu).props('actions').map(item => [item.key, item.disabled, item.disabledReason])).toEqual([['apply', true, 'nonprofitTaxJ6.stale'], ['save', true, 'nonprofitTaxJ6.stale'], ['redo', false, undefined]])
+    const stale = render({ capabilities: capabilities({ source_stale: true }) })
+    await flushPromises()
+    expect(all(stale, 'group-row')[0]!.getComponent(RowActionsMenu).props('actions').slice(0, 2).map(item => [item.disabled, item.disabledReason])).toEqual(Array(2).fill([true, 'nonprofitTaxJ6.groups.blocked.sourceStale']))
+    const readOnly = render({ editable: false })
+    await flushPromises()
+    expect(readOnly.findComponent(RowActionsMenu).exists()).toBe(false)
+  })
+
+  it('deciding a group again deletes its decisions only after a confirmation with the counts', async () => {
+    mocks.sourceGroups.mockReset()
+    mocks.sourceGroups.mockResolvedValue({ revision: 4, groups: [group({ rows: 3, decided: 3 })], declared_cohorts: [], after: null })
+    mocks.sourceGroupRows.mockResolvedValue({ revision: 4, after: null, rows: [{ source_id: 'line:1', decision_hash: 'a', exception: null },
+      { source_id: 'line:2', decision_hash: 'b', exception: 'finding' }, { source_id: 'line:3', decision_hash: 'c', exception: null }] })
+    // Druhý dotaz je na výjimku, která v konceptu zůstává.
+    mocks.plan.mockResolvedValueOnce({ counts: { new: 1, same: 2 }, items: [], next: null, head: 9 }).mockResolvedValueOnce({ counts: { same: 1 }, items: [], next: null, head: 9 })
+    mocks.patchDecisions.mockResolvedValue({ draft: { id: 11, revision_no: 5 } })
+    const wrapper = render()
+    await flushPromises()
+    all(wrapper, 'group-row')[0]!.getComponent(RowActionsMenu).props('actions').find(item => item.key === 'redo')!.run!()
+    await flushPromises()
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    const dialog = wrapper.getComponent(ConfirmDialog)
+    expect(dialog.props('message')).toContain('"count":2')
+    expect(dialog.props('message')).toContain('nonprofitTaxPeriodRecords.redo.unsaved {"count":1}')
+    let finish!: (value: unknown) => void
+    mocks.patchDecisions.mockReset().mockReturnValue(new Promise(resolve => { finish = resolve }))
+    dialog.vm.$emit('confirm')
+    await flushPromises()
+    // Během mazání dialog zavřít nejde a stav říká, co se děje.
+    dialog.vm.$emit('cancel')
+    await flushPromises()
+    expect(wrapper.findComponent(ConfirmDialog).exists()).toBe(true)
+    expect(wrapper.get('[data-test="group-redo-running"]').text()).toBe('nonprofitTaxPeriodRecords.redo.deleting')
+    expect(wrapper.emitted('started')).toHaveLength(2)
+    finish({ draft: { id: 11, revision_no: 5 } })
+    await flushPromises()
+    expect(mocks.patchDecisions).toHaveBeenCalledWith(22, 7, 11, { expected_revision: 4, upserts: [], deletes: [{ source_id: 'line:1' }, { source_id: 'line:3' }] })
+    expect(wrapper.emitted('changed')).toHaveLength(1)
+    expect(wrapper.emitted('running')!.at(-1)).toEqual([false])
+    expect(wrapper.find('[data-test="panel-stub"]').exists()).toBe(true)
+  })
+
+  it('says how much was deleted and why it stopped when the user leaves', async () => {
+    mocks.sourceGroups.mockReset()
+    mocks.sourceGroups.mockResolvedValue({ revision: 4, groups: [group({ rows: 1, decided: 1 })], declared_cohorts: [], after: null })
+    mocks.sourceGroupRows.mockResolvedValue({ revision: 4, after: null, rows: [{ source_id: 'line:1', decision_hash: 'a', exception: null }] })
+    mocks.plan.mockResolvedValue({ counts: { same: 1 }, items: [], next: null, head: 9 })
+    const left = vi.fn()
+    const wrapper = render({ leaveReport: () => left })
+    await flushPromises()
+    all(wrapper, 'group-row')[0]!.getComponent(RowActionsMenu).props('actions').find(item => item.key === 'redo')!.run!()
+    await flushPromises()
+    let fail!: (value: unknown) => void
+    mocks.patchDecisions.mockReturnValue(new Promise((_, reject) => { fail = reject }))
+    wrapper.getComponent(ConfirmDialog).vm.$emit('confirm')
+    wrapper.unmount()
+    fail(new Error('Syntetická chyba'))
+    await flushPromises()
+    expect(left).toHaveBeenCalledWith('nonprofitTaxPeriodRecords.redo.left {"deleted":0,"total":1} Syntetická chyba')
+  })
+
   it('filters groups to undecided ones and opens the rows of a group in the source table', async () => {
     mocks.sourceGroups.mockReset()
     mocks.sourceGroups.mockResolvedValueOnce({ revision: 4, groups: [group({ rows: 2, decided: 2 }), group({ key: 'revenue|60|main|77|subject', branch: 'revenue', account_id: 60, account_code: '602000', rows: 1 })], declared_cohorts: [], after: null })
@@ -206,6 +285,17 @@ describe('J6SourceGroups', () => {
     expect(mocks.toast).toHaveBeenCalledWith('nonprofitTaxJ6.groups.writtenAll')
     expect(wrapper.find('[data-test="panel-stub"]').exists()).toBe(false)
     expect(all(wrapper, 'group-row')[0]!.find('[data-test="group-state"]').text()).toBe('nonprofitTaxJ6.groups.states.decided')
+  })
+
+  it('releases the postponed summary when it goes away during a group write', async () => {
+    const wrapper = render()
+    await flushPromises()
+    await all(wrapper, 'group-row')[0]!.find('[data-test="group-decide"]').trigger('click')
+    wrapper.findComponent({ name: 'PanelStub' }).vm.$emit('running', true)
+    await wrapper.setProps({ reloadToken: 1 } as never)
+    const before = mocks.sourceGroups.mock.calls.length
+    wrapper.unmount()
+    expect(mocks.sourceGroups.mock.calls.length).toBe(before + 1)
   })
 
   it('says how many rows are left for a row-by-row decision after the template is written', async () => {

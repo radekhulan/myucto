@@ -8,11 +8,14 @@ import J6AssessmentWorkspace from '../J6AssessmentWorkspace.vue'
 /** Hlavička podkladů, obnova po hromadném doplnění, náhled a průběh potvrzení se skutečnými texty (#402 krok 7). */
 const api = vi.hoisted(() => ({
   periodSummary: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), sourceFindings: vi.fn(), sourceFindingLines: vi.fn(), restorePreview: vi.fn(), restorePreviewPage: vi.fn(),
-  preview: vi.fn(), previewPage: vi.fn(), confirm: vi.fn(), activities: vi.fn(), decisions: vi.fn(), patchDecisions: vi.fn(), sourceGroups: vi.fn(), openDraft: vi.fn(), resetDraft: vi.fn(), pinLegalProfile: vi.fn(), restore: vi.fn(), withdraw: vi.fn(), convert: vi.fn(),
+  preview: vi.fn(), previewPage: vi.fn(), confirm: vi.fn(), activities: vi.fn(), decisions: vi.fn(), patchDecisions: vi.fn(), sourceGroups: vi.fn(), openDraft: vi.fn(), resetDraft: vi.fn(), pinLegalProfile: vi.fn(), restore: vi.fn(), withdraw: vi.fn(), convert: vi.fn(), fundingPools: vi.fn(),
 }))
+const periodRecords = vi.hoisted(() => ({ list: vi.fn() }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
+vi.mock('@/api/nonprofitTaxPeriodRecords', () => ({ nonprofitTaxPeriodRecordsApi: periodRecords }))
+vi.mock('@/api/nonprofitTaxPeriodFunding', () => ({ nonprofitTaxPeriodFundingApi: { missing: () => Promise.resolve({ count: 0, hash: null, rows: [], entries: [], next: null, head: 0 }) } }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
 vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null, types: [], values: [] }) } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => true }) }))
@@ -53,7 +56,7 @@ beforeEach(() => {
   i18n.global.setLocaleMessage('en', { nonprofitTaxJ6: en.nonprofitTaxJ6, nonprofitTax: en.nonprofitTax } as never)
   ;(i18n.global.locale as unknown as { value: string }).value = 'cs'
   api.periodSummary.mockResolvedValue({ source: source(8), latest: null })
-  api.history.mockResolvedValue({ head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: null })
+  api.history.mockResolvedValue({ head: { assessment_id: null, revision_no: 0, status: null, legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }, rows: [], after: null })
   api.currentDraft.mockResolvedValue(mine(false))
   api.draftSource.mockResolvedValue({ draft: draft(), rows: [], findings: [], after: null })
   api.sourceFindings.mockResolvedValue(findings(2))
@@ -62,6 +65,7 @@ beforeEach(() => {
   api.decisions.mockResolvedValue({ draft: draft(), rows: [], after: null })
   api.preview.mockResolvedValue({ summary: { assessed_result_cents: 0 }, preview_token: 'f'.repeat(64), preview_hash: 'b'.repeat(64), expires_in: 900 })
   api.previewPage.mockResolvedValue({ kind: 'result', rows: [], next_page: null })
+  periodRecords.list.mockResolvedValue({ rows: [], next: null, head: 0 })
 })
 
 describe('J6 workspace source state', () => {
@@ -73,6 +77,31 @@ describe('J6 workspace source state', () => {
     expect(api.sourceFindings).not.toHaveBeenCalled()
     expect(api.sourceFindingLines).not.toHaveBeenCalled()
     expect(api.preview).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('an open funding card follows records saved or cancelled in the period panel', async () => {
+    api.fundingPools.mockResolvedValue({ draft: draft(), rows: [], after: null, period_states: {} })
+    const w = await render()
+    await w.get('[data-test=tab-pools]').trigger('click')
+    await flushPromises()
+    expect(api.fundingPools).toHaveBeenCalledTimes(1)
+    const panel = w.getComponent({ name: 'J6PeriodRecordsPanel' })
+    panel.vm.$emit('stored')
+    await flushPromises()
+    expect(api.fundingPools).toHaveBeenCalledTimes(2)
+    panel.vm.$emit('cancelled')
+    await flushPromises()
+    expect(api.fundingPools).toHaveBeenCalledTimes(3)
+    // Opačný směr: změna z karty zneplatní náhled a seznam uložených nahoře.
+    const loaded = () => periodRecords.list.mock.calls.length
+    await w.get('[data-test=period-records-list-toggle]').trigger('click')
+    await flushPromises()
+    const before = loaded()
+    expect(before).toBeGreaterThan(0)
+    w.getComponent({ name: 'J6FundingPanel' }).vm.$emit('stored')
+    await flushPromises()
+    expect(loaded()).toBe(before + 1)
     w.unmount()
   })
 
@@ -277,6 +306,8 @@ describe('J6 workspace bulk classification races and failures', () => {
     await classify(w)
     expect(w.find('[data-test=confirm]').exists()).toBe(false)
     expect(w.get('[data-test=draft-unverified]').attributes('role')).toBe('alert')
+    // Box Postup o neověřeném konceptu nic netvrdí.
+    expect(w.emitted('progress')!.at(-1)![0]).toMatchObject({ draft: null, groups: { state: 'none' } })
     w.unmount()
   })
 
@@ -627,7 +658,7 @@ describe('J6 workspace bulk classification races and failures', () => {
 
   const confirmed = { id: 31, revision_no: 1, status: 'confirmed', storage_version: 'paged_v2', created_at: '2026-12-01', source_input_hash: 'a'.repeat(64) }
   it.each([[true, 'withdraw'], [false, 'withdraw'], [true, 'convert'], [false, 'convert']] as const)('waits with the reload for a running change of the history (success %s, %s)', async (success, kind) => {
-    api.history.mockResolvedValue({ head: { assessment_id: 31, revision_no: 1, status: 'confirmed' },
+    api.history.mockResolvedValue({ head: { assessment_id: 31, revision_no: 1, status: 'confirmed', legal_status: { kind: null, unprovable: false, conflict: false, manual: false } },
       rows: [{ ...confirmed, storage_version: kind === 'withdraw' ? 'paged_v2' : 'legacy_v1' }], after: null })
     const w = await render()
     await w.get('[data-test=tab-history]').trigger('click')
@@ -1042,6 +1073,24 @@ describe('J6 workspace bulk classification races and failures', () => {
     w.unmount()
   })
 
+  it('shows the reader fields that cannot be edited', async () => {
+    const w = await render({ canManage: false })
+    for (const field of ['profile-kind', 'profile-evidence', 'manual-method']) expect(w.get(`[data-test=${field}]`).attributes('disabled'), field).toBeDefined()
+    w.unmount()
+  })
+  it('moves to the preview after preparing it', async () => {
+    const w = await render(), here = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    // Uživatel mezitím píše v jiném panelu: klávesnici mu náhled nevezme.
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).not.toBe(w.get('[data-test=tab-preview]').element)
+    here.mockReturnValue(true)
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(w.get('[data-test=tab-preview]').element)
+    here.mockRestore()
+    w.unmount()
+  })
   it('refreshes only the header for a reader', async () => {
     const w = await render({ canManage: false })
     api.sourceFindings.mockResolvedValue(findings(1, 'after'))
@@ -1080,6 +1129,15 @@ describe('J6 workspace preview and confirmation', () => {
     w.unmount()
   })
 
+  it('shows why the server refused the preview even without a row', async () => {
+    const w = await render()
+    api.preview.mockRejectedValueOnce({ response: { status: 422, data: { error: { code: 'nonprofit_tax_review_required', message: 'Synthetic earlier year reason' } } } })
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text()).toContain('Synthetic earlier year reason')
+    w.unmount()
+  })
+
   it('identifies the unlinked refund and shows its remedy instead of a generic review error', async () => {
     const w = await render()
     const message = 'Vratku přidejte do fondu s původním řádkem.'
@@ -1112,6 +1170,37 @@ describe('J6 workspace preview and confirmation', () => {
     await w.get('[data-test=confirm]').trigger('click')
     await flushPromises()
     expect(api.confirm).toHaveBeenLastCalledWith(1, 7, 11, expect.objectContaining({ expected_preview_hash: 'c'.repeat(64) }))
+    w.unmount()
+  })
+
+  it('saved funding the draft does not use has to be accepted for the listed state before confirming', async () => {
+    const unused = (hash: string) => ({ count: 1, hash, next: null, head: 9, entries: [], rows: [{ record_kind: 'link', record_key: 'line:1|line:2', reason: 'missing', reasons: [], reason_count: 0,
+      saved: { id: 5, record_kind: 'link', record_key: 'line:1|line:2', version_no: 1, state: 'active', payload: { amount_cents: 6000000, evidence: 'Synthetic' }, row: { pools: [], deductible_cents: null, released_cents: 0 }, note: null, author: 'A', created_at: '2026-12-24 10:00:00', posture_key: 'rules:non_vpp' } }] })
+    const receipt = (hash: string) => ({ summary: { assessed_result_cents: 0 }, preview_token: hash.repeat(64), preview_hash: 'b'.repeat(64), expires_in: 900, missing_funding: unused(hash) })
+    api.preview.mockResolvedValueOnce(receipt('d'))
+    const w = await render()
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.findAll('[data-test=period-funding-item]')).toHaveLength(1)
+    await w.get('[data-test=confirm-reason]').setValue('Synthetic review')
+    await w.get('[data-test=confirm-ack]').setValue(true)
+    expect(w.get('[data-test=confirm]').attributes('disabled')).toBeDefined()
+    await w.get('[data-test=confirm-unused]').setValue(true)
+    api.confirm.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_period_funding_unused', message: 'x' } } } })
+    await w.get('[data-test=confirm]').trigger('click')
+    await flushPromises()
+    expect(api.confirm).toHaveBeenLastCalledWith(1, 7, 11, expect.objectContaining({ missing_funding_hash: 'd' }))
+    // Jiný seznam: souhlas se dává znovu nad novým náhledem.
+    expect(w.find('[data-test=confirm]').exists()).toBe(false)
+    api.preview.mockResolvedValueOnce(receipt('e'))
+    await w.get('[data-test=preview-again]').trigger('click')
+    await flushPromises()
+    expect((w.get('[data-test=confirm-unused]').element as HTMLInputElement).checked).toBe(false)
+    // Uložený záznam zrušil někdo v panelu období: odsouhlasit starý seznam už nejde.
+    w.getComponent({ name: 'J6PeriodRecordsPanel' }).vm.$emit('cancelled')
+    await flushPromises()
+    expect(w.find('[data-test=confirm]').exists()).toBe(false)
+    expect(w.find('[data-test=preview-again]').exists()).toBe(true)
     w.unmount()
   })
 

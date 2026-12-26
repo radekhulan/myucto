@@ -316,6 +316,8 @@ export interface Supplier {
   simplified_number_format?: string | null
   /** Výchozí „netisknout odběratele" na novém zjednodušeném dokladu (migrace 2037). */
   simplified_hide_customer_default?: boolean
+  /** Zjednodušený doklad nejde vystavit s bankovním převodem (migrace 2538). */
+  simplified_no_bank_transfer?: boolean
   // Šablona interního čísla přijaté faktury (migrace 0095). null = vestavěný
   // default '{PP}{YY}{MM}{CCC}'. {PP} = daňový prefix (PF/PN/KU/KN/NU/NN).
   purchase_invoice_number_format: string | null

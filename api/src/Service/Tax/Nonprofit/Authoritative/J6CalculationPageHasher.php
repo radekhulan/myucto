@@ -38,6 +38,15 @@ final readonly class J6CalculationPageHasher
         return $chunk['descriptor'];
     }
 
+    /**
+     * Totéž ověření pro čtení mnoha stránek naráz. Shoda otisku kanonického zápisu v paměti obsah dokazuje stejně;
+     * proudová kanonizace, která je u velkých stránek o dva řády pomalejší, rozhodne jen při neshodě.
+     */
+    public function verifyRead(array $payload, string $expectedHash): void
+    {
+        if (!hash_equals($expectedHash, NonprofitTaxRules::hash($payload))) $this->verify($payload, $expectedHash);
+    }
+
     public function startRoot(J6CalculationHeader $header, string $kind): \HashContext
     {
         self::kind($kind);

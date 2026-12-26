@@ -26,6 +26,13 @@ final class ErrorCatalogTest extends TestCase
         );
     }
 
+    public function testDppoAcceptanceErrorHasEnglishTranslation(): void
+    {
+        $service = (string) file_get_contents(dirname(__DIR__, 3) . '/src/Service/Tax/Nonprofit/NonprofitDppoAcceptanceService.php');
+        self::assertSame(1, preg_match("/'nonprofit_dppo_acceptance_confirmation_required',\\s*'([^']+)'/", $service, $match));
+        self::assertNotSame($match[1], ErrorCatalog::lookup($match[1], 'en'));
+    }
+
     public function testGenericPermissionErrorUsesFormalAddressAndHasEnglishTranslation(): void
     {
         self::assertSame('You do not have permission for this action.',

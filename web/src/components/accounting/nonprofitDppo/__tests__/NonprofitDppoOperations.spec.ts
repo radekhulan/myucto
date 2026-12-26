@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import Workspace from '../NonprofitDppoWorkspace.vue'
 const api = vi.hoisted(() => ({ periods: vi.fn(), profile: vi.fn(), savings: vi.fn(), native: vi.fn(), saveReduction: vi.fn(), saveInputs: vi.fn(), readiness: vi.fn(), acceptance: vi.fn(), changeAcceptance: vi.fn() }))
 vi.mock('@/api/nonprofitDppo', () => ({ nonprofitDppoApi: api }))
-vi.mock('@/composables/useFormat', () => ({ formatMoney: String, formatDate: String }))
+vi.mock('@/composables/useFormat', () => ({ formatMoney: String, formatMoneyWhole: String, formatDate: String }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ te: () => false, t: (key: string, params?: Record<string, unknown>) => params ? `${key}:${JSON.stringify(params)}` : key, locale: ref('cs') }) }))
 const period = { id: 7, supplier_id: 1, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31', status: 'open', closed_at: null, created_at: '' }
 const blocked = (message: string) => ({ allowed: false, code: 'synthetic_blocked', message })
@@ -43,7 +43,7 @@ describe('Nonprofit DPPO operation-specific capabilities', () => {
   // Oprava je v přiznání: odkaz tam vede a přehled netvrdí, že podání je podporované.
   expect(w.get('[data-action=open-preliminary]').attributes('data-to')).toContain('reports-income-tax')
   expect(w.get('[data-test=not-ready]').text()).toBe('nonprofitDppo.notReadyPreliminary')
-  expect(w.findAll('[data-operation]').map(row => row.attributes('data-allowed'))).toEqual(['true', 'false', 'false', 'false'])
+  expect(w.findAll('[data-test=operations] [data-check]').map(row => row.attributes('data-severity'))).toEqual(['ok', 'warning', 'warning', 'warning'])
   // Snížení jde uložit i v předběžném stavu.
   api.saveReduction.mockResolvedValue(nativeState({ preliminary: false, invalid_inputs: [] }))
   await w.get('[data-field=reduction]').setValue('80000'); await w.get('[data-field=reduction-evidence]').setValue('Synthetic plan')
@@ -69,12 +69,12 @@ describe('Nonprofit DPPO operation-specific capabilities', () => {
   expect(w.find('[data-field=reduction]').exists()).toBe(true)
   expect(w.get('[data-action=save-reduction]').attributes('disabled')).toBeUndefined()
   expect(w.find('[data-action=open-filing]').exists()).toBe(false)
-  expect(w.get('[data-operation=compute]').attributes('data-allowed')).toBe('true')
-  for (const key of ['finalize', 'export_xml', 'submit']) expect(w.get(`[data-operation=${key}]`).attributes('data-allowed')).toBe('false')
-  expect(w.get('[data-operation=finalize]').text()).toContain('Synthetic finalize blocked')
-  expect(w.get('[data-operation=export_xml]').text()).toContain('Synthetic export blocked')
-  expect(w.get('[data-operation=submit]').text()).toContain('Synthetic submit blocked')
-  expect(w.get('[data-operation=compute]').text()).toContain('nonprofitDppo.operations.labels.compute')
+  expect(w.get('[data-check=compute]').attributes('data-severity')).toBe('ok')
+  for (const key of ['finalize', 'export_xml', 'submit']) expect(w.get(`[data-check=${key}]`).attributes('data-severity')).not.toBe('ok')
+  expect(w.get('[data-check=finalize]').text()).toContain('Synthetic finalize blocked')
+  expect(w.get('[data-check=export_xml]').text()).toContain('Synthetic export blocked')
+  expect(w.get('[data-check=submit]').text()).toContain('Synthetic submit blocked')
+  expect(w.get('[data-check=compute]').text()).toContain('nonprofitDppo.operations.labels.compute')
   expect(w.find('[data-test=operation-message]').exists()).toBe(true)
   w.unmount()
  })
@@ -118,8 +118,8 @@ describe('Nonprofit DPPO operation-specific capabilities', () => {
  it('shows the server message of a blocked compute operation', async () => {
   api.profile.mockResolvedValue(legal({ operations: operations({ compute: blocked('Synthetic compute blocked') }) }))
   const w = render(); await flushPromises()
-  expect(w.get('[data-operation=compute]').attributes('data-allowed')).toBe('false')
-  expect(w.get('[data-operation=compute]').text()).toContain('Synthetic compute blocked')
+  expect(w.get('[data-check=compute]').attributes('data-severity')).not.toBe('ok')
+  expect(w.get('[data-check=compute]').text()).toContain('Synthetic compute blocked')
   w.unmount()
  })
  it.each([

@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   patchFundingPools: vi.fn(), patchFundingLinks: vi.fn(), patchFundingMembers: vi.fn(), patchActivities: vi.fn(),
 }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
+vi.mock('@/api/nonprofitTaxPeriodFunding', () => ({ nonprofitTaxPeriodFundingApi: { missing: () => Promise.resolve({ count: 0, hash: null, rows: [], entries: [], next: null, head: 0 }) } }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 const PERIODS = [
@@ -211,8 +212,8 @@ describe('J6 funding and activities without typed identifiers', () => {
 
   it('picks a revenue line of an earlier period from its confirmed assessment, never the cost of a link', async () => {
     api.history.mockImplementation((_s: number, period: number) => Promise.resolve(period === 6
-      ? { head: { assessment_id: 41, revision_no: 1, status: 'confirmed' }, rows: [], after: null }
-      : { head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: null }))
+      ? { head: { assessment_id: 41, revision_no: 1, status: 'confirmed', legal_status: { kind: null, unprovable: false, conflict: false, manual: false } }, rows: [], after: null }
+      : { head: { assessment_id: null, revision_no: 0, status: null, legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }, rows: [], after: null }))
     api.assessmentSource.mockResolvedValue({ ...sourcePage, rows: [{ ...sourcePage.rows[0], id: 'line:4711' }] })
     const w = funding('links')
     await flushPromises()
@@ -264,7 +265,7 @@ describe('J6 funding and activities without typed identifiers', () => {
     await flushPromises()
     await w.get('[data-test=pool-members]').trigger('click')
     await flushPromises()
-    await w.get('[data-test=pool-row]').findAll('button')[2]!.trigger('click')
+    await w.get('[data-test=pool-delete]').trigger('click')
     await flushPromises()
     api.fundingMembers.mockClear()
     await w.setProps({ draft: { ...draft, revision_no: 4 } })

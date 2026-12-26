@@ -14,6 +14,9 @@ import type {
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import StatusBadge from '@/components/ui/StatusBadge.vue'
+import StepListLayout from '@/components/ui/StepListLayout.vue'
+import StepPanel from '@/components/ui/StepPanel.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { useToast } from '@/composables/useToast'
@@ -26,16 +29,25 @@ import J6FundingPanel from './J6FundingPanel.vue'
 import J6HistoryPanel from './J6HistoryPanel.vue'
 import J6JointChangeNotice from './J6JointChangeNotice.vue'
 import { useTabList } from '@/composables/useTabList'
+import J6PeriodFundingMissing from './J6PeriodFundingMissing.vue'
 import J6PreviewTables from './J6PreviewTables.vue'
 import J6SourceFindings from './J6SourceFindings.vue'
+import J6PeriodRecordsPanel from './J6PeriodRecordsPanel.vue'
 import J6SourceGroups from './J6SourceGroups.vue'
 import J6SourceTable from './J6SourceTable.vue'
 import { mergeJ6Envelope } from './j6Envelope'
 import { ACTIVITY_KIND_FIELD, dateLabel, journalLineLabel, loadActivityKinds, regimeLabel, titleLabel } from './j6Labels'
 import { contextMap, sourceFilterToQuery, type J6SourceView } from './j6SourceView'
 import type { J6GroupBlock } from './j6SourceGroups'
+import type { NonprofitTaxDraftState, NonprofitTaxGroupsState, NonprofitTaxProfileState, NonprofitTaxStepAction, NonprofitTaxStepPlace } from './nonprofitTaxSteps'
+import { nonprofitTaxAssessmentState } from './nonprofitTaxSteps'
+import { useJ6SourceGroups } from './useJ6SourceGroups'
+import type { J6WorkspaceProgress } from './j6WorkspaceProgress'
 
-const props = defineProps<{ supplierId: number; periodId: number; canManage: boolean; reloadKey: number; showFindings?: boolean; showBulk?: boolean }>()
+const props = defineProps<{ supplierId: number; periodId: number; canManage: boolean; reloadKey: number; showFindings?: boolean; showBulk?: boolean; /** Seznam kroků ví, že náhled teď server odmítne. */ previewBlocked?: boolean }>()
+/** Stav pro box „Postup“; null = přehled se načítá nebo selhal. */
+const emit = defineEmits<{ progress: [state: J6WorkspaceProgress | null] }>()
+defineSlots<{ progress?(): unknown }>()
 const { t, te, locale } = useI18n()
 const toast = useToast()
 const lang = computed(() => locale.value)
@@ -50,6 +62,7 @@ const working = ref(false)
 const childActing = ref(false)
 const restoreBusy = ref(false)
 const proposalsBusy = ref(false)
+const recordsBusy = ref(false)
 const error = ref('')
 /** Pole rozhodnutí, ke kterému server poslední chybu přiřadil (`error.field`); editor ji ukáže u pole místo obecného boxu. */
 const errorField = ref<{ field: string; source_id: string | null } | null>(null)
@@ -60,9 +73,12 @@ const errorCode = ref<string | null>(null)
 /** Řádek společné alokace, který v deníku nesouhlasí s alokací (409 nonprofit_tax_joint_changed s `error.joint`). */
 const jointChange = ref<J6JointChange | null>(null)
 const stale = ref(false)
+/** Revize, její shoda s profilem, profil nebo stav období se změnily na jiné stránce. Formuláře zůstanou, akce plochy čekají na Obnovit přehled. */
+const changedElsewhere = ref(false)
+const outdatedView = computed(() => stale.value || changedElsewhere.value)
 const current = ref<J6CurrentSourceHeader | null>(null)
 const envelope = ref<J6DraftEnvelope | null>(null)
-const history = ref<J6AssessmentHistoryPage>({ head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: null })
+const history = ref<J6AssessmentHistoryPage>({ head: { assessment_id: null, revision_no: 0, status: null, legal_status: null }, rows: [], after: null })
 const latest = ref<J6AssessmentSummary | null>(null)
 /** Nové načtení přehledu vrátí panel historie na začátek (kurzor, rozepsaná akce, otevřený důkaz). */
 const historyKey = ref(0)
@@ -91,7 +107,7 @@ const SOURCE_MODES = ['rows', 'groups'] as const
 const sourceMode = ref<(typeof SOURCE_MODES)[number]>('rows')
 /** Probíhá ověření nebo zápis skupiny: obnova přehledu (návrat do záložky) počká na jeho konec. */
 const groupRunning = ref(false)
-const busy = computed(() => working.value || groupRunning.value || childActing.value || restoreBusy.value || proposalsBusy.value)
+const busy = computed(() => working.value || groupRunning.value || childActing.value || restoreBusy.value || proposalsBusy.value || recordsBusy.value)
 /** Otevřený panel skupiny drží šablonu i hlášku zastaveného zápisu: přehled počká na jeho zavření. */
 const groupOpen = ref(false)
 let overviewPending = false
@@ -99,8 +115,9 @@ let overviewPending = false
 const overviewHeld = ref(false)
 const restoreWriting = ref(false)
 const proposalsWriting = ref(false)
+const recordsWriting = ref(false)
 /** Běžící zápis panelu činností, financování, historie, editoru, obnovy nebo návrhů: odpojená komponenta by výsledek zápisu ani chybu neohlásila. */
-const childWriting = computed(() => childActing.value || restoreWriting.value || proposalsWriting.value)
+const childWriting = computed(() => childActing.value || restoreWriting.value || proposalsWriting.value || recordsWriting.value)
 const sameContext = () => loadedContext === props.supplierId + ':' + props.periodId
 function childBusy(value: boolean) {
   childActing.value = value
@@ -112,6 +129,10 @@ function restoreWritingChanged(value: boolean) {
 }
 function proposalsWritingChanged(value: boolean) {
   proposalsWriting.value = value
+  childWritingChanged()
+}
+function recordsWritingChanged(value: boolean) {
+  recordsWriting.value = value
   childWritingChanged()
 }
 function childWritingChanged() {
@@ -136,6 +157,10 @@ function overviewAfterGroup() {
   if (sameContext() && groupOpen.value) return
   if (sameContext() && stale.value) { overviewPending = false; return }
   void requestOverview()
+}
+/** Proč teď přehled nejde načíst znovu; stejný důvod ukáže lišta i box Postup. */
+function refreshBlock(): string | undefined {
+  return busy.value || childWriting.value || groupRunning.value ? t('nonprofitTaxJ6.refreshAfterWrite') : groupOpen.value ? t('nonprofitTaxJ6.refreshAfterGroup') : undefined
 }
 /** Nové načtení odpojí panely i editor, proto počká na konec zápisu a na zavření panelu skupiny. */
 function requestOverview() {
@@ -193,7 +218,7 @@ const collectionCursor = ref<string | null>(null)
 const collectionBack = ref<(string | null)[]>([])
 
 /** Řádek otevřený v editoru rozhodnutí (boční panel nad podklady); null = editor zavřený. */
-const editorTarget = ref<{ source_id: string; payload: J6TaxDecision | null; view: J6SourceView | null } | null>(null)
+const editorTarget = ref<{ source_id: string; payload: J6TaxDecision | null; view: J6SourceView | null; prefilled?: boolean } | null>(null)
 
 const activityKinds = ref<DimensionValue[]>([])
 const preview = ref<J6PreviewReceipt | null>(null)
@@ -205,6 +230,9 @@ const reason = ref('')
 const acknowledged = ref(false)
 /** Potvrzení běží na serveru desítky sekund bez průběžné odpovědi. */
 const confirming = ref(false)
+/** Souhlas s uloženými fondy a vazbami, které koncept nepoužívá; platí jen pro seznam zobrazeného náhledu. */
+const unusedAccepted = ref(false)
+const unused = computed(() => preview.value?.missing_funding?.count ? preview.value.missing_funding : null)
 const confirmRetry = ref<{ draftId: number; body: J6ConfirmRequest } | null>(null)
 
 const draft = computed(() => envelope.value?.draft ?? null)
@@ -262,7 +290,7 @@ const pendingProposals = computed(() => capabilities.value?.pending_proposals ??
 // Tlačítko je jen v liště akcí, varování u podkladů a profilu jsou text.
 const restoreRecommended = computed(() => legalState.value === 'conflict' || sourceStale.value || rulesChanged.value)
 /** Obnova je hlavní krok plochy; ne u zastaralé plochy (nejdřív načíst přehled) ani když ji teď nejde provést (nevyřízené návrhy, nedoplněné postavení). */
-const restorePrimary = computed(() => restoreRecommended.value && restoreReady.value && profileValid.value)
+const restorePrimary = computed(() => restoreRecommended.value && !changedElsewhere.value && !revisionHolds.value && restoreReady.value && profileValid.value)
 const restoreReady = computed(() => !!draft.value && editable.value && !legalUnavailable.value && resetFixesConflict.value && serverAllows('restore'))
 const canRestore = computed(() => restoreReady.value && !busy.value)
 // Konflikt s modulem SVJ bez potvrzeného profilu: reset převezme jen postavení vybrané ve formuláři.
@@ -300,6 +328,8 @@ const knownErrors = new Set([
   'nonprofit_tax_draft_proposals_pending', 'nonprofit_tax_draft_source_stale', 'nonprofit_tax_restore_plan_changed',
   'nonprofit_tax_restore_preview_not_found', 'nonprofit_tax_draft_proposal_not_applicable', 'nonprofit_tax_draft_proposal_not_found',
   'nonprofit_tax_draft_proposal_conflict',
+  'nonprofit_tax_period_records_changed', 'nonprofit_tax_period_records_check_expired',
+  'nonprofit_tax_period_records_posture', 'nonprofit_tax_period_rows_invalid',
 ])
 // Generace hlášky (každá nová hláška) a generace stavu obrazovky (přehled, akce); obě zneplatní čekající obnovu profilu.
 let errorGeneration = 0
@@ -357,6 +387,9 @@ function report(value: unknown) {
   errorField.value = fieldOf(value)
   undeclaredActivity.value = false
   errorCode.value = code
+  // Jen nová zpráva: co už přehled o konceptu hlásil, o potvrzené revizi nic nedokládá.
+  if (code && (code === 'nonprofit_tax_assessment_changed' || (code === 'nonprofit_tax_draft_source_stale' && !sourceStale.value)
+    || (code === 'nonprofit_tax_draft_rules_changed' && !rulesChanged.value) || legalProfileErrors.has(code))) refusedSinceOverview.value = true
   jointChange.value = code === 'nonprofit_tax_joint_changed' ? jointOf(value) : null
   // Koncept smazaný v jiné záložce (draft_not_found) je zastaralá plocha stejně jako změněný koncept: úpravy se zamknou.
   if (code === 'nonprofit_tax_cursor_stale' || code === 'nonprofit_tax_draft_changed' || code === 'nonprofit_tax_assessment_changed'
@@ -373,7 +406,7 @@ function report(value: unknown) {
   if (code === 'nonprofit_tax_draft_source_stale' && envelope.value) {
     envelope.value = { ...envelope.value, capabilities: { ...envelope.value.capabilities, source_stale: true } }
   }
-  if (code === 'nonprofit_tax_preview_not_found' || code === 'nonprofit_tax_preview_changed') dropPreview()
+  if (code === 'nonprofit_tax_preview_not_found' || code === 'nonprofit_tax_preview_changed' || code === 'nonprofit_tax_period_funding_unused') dropPreview()
   // Chyba z klienta API bez odpovědi serveru nese klíč překladu (např. strop stránky): ukázat text, ne klíč.
   const local = !code && value instanceof Error && value.message.startsWith('nonprofitTaxJ6.') && te(value.message) ? t(value.message) : undefined
   const translated = local ?? (code && knownErrors.has(code) ? t('nonprofitTaxJ6.errors.' + code) : undefined)
@@ -386,7 +419,7 @@ function report(value: unknown) {
   const joint = jointChange.value
   const message = joint
     ? t('nonprofitTaxJ6.jointChange.' + (joint.remedy === 'rebook' ? 'rebookIntro' : joint.reason === 'missing' ? 'missingIntro' : 'changedIntro'))
-    : code === 'nonprofit_tax_facts_incomplete' || (code === 'nonprofit_tax_review_required' && rowId) || listsPeriods
+    : code === 'nonprofit_tax_facts_incomplete' || code === 'nonprofit_tax_review_required' || listsPeriods
       ? apiErrorMessage(value, translated) + (rowId ? ' ' + t('nonprofitTaxJ6.errorRow', { id: sourceLabel(rowId) }) : '')
       : (translated ?? apiErrorMessage(value))
         + (code === 'nonprofit_tax_funding_native_credit_note' || code === 'nonprofit_funding_cost_overcovered' ? fundingRowsOf(value) : '')
@@ -540,6 +573,7 @@ function dropPreview() {
   previewPage.value = null
   previewPageNo.value = 0
   acknowledged.value = false
+  unusedAccepted.value = false
 }
 function adopt(next: J6DraftEnvelope, keepSource = false) {
   // Odpověď úpravy nezjišťuje zastarání podkladů ani změnu pravidel; u téhož snímku platí dříve zjištěný stav.
@@ -650,6 +684,10 @@ async function verifyDraft() {
 
 let loadedContext = ''
 let overviewRun = 0
+/** Poslední načtení přehledu selhalo: hodnoty z předchozího už nemusí platit. */
+const overviewFailed = ref(false)
+/** Číslo posledního načtení přehledu pro box. */
+const overviewRuns = ref(0)
 async function loadOverview() {
   const supplier = props.supplierId
   const period = props.periodId
@@ -667,11 +705,15 @@ async function loadOverview() {
     methodEvidence.value = ''
   }
   loading.value = true
+  overviewRuns.value = run
+  groups.clear()
+  overviewFailed.value = false
   // Nový přehled koncept ověří sám.
   unverified.value = null
   overviewHeld.value = false
   clearError()
   stale.value = false
+  changedElsewhere.value = false
   envelope.value = null
   editorTarget.value = null
   invalidatePages()
@@ -693,14 +735,19 @@ async function loadOverview() {
     latest.value = summary.latest
     history.value = firstHistory
     legalProfile.value = mine?.legal_profile ?? null
+    refusedSinceOverview.value = false
     legalKnown.value = !!mine
     noDraftActions.value = mine?.actions ?? null
     if (mine?.draft && mine.capabilities) {
       adoptLoaded(mine)
       reloadDecisions()
     } else syncProfileFields()
-  } catch (value) { if (run === overviewRun) report(value) }
-  finally { if (run === overviewRun) loading.value = false }
+  } catch (value) {
+    if (run === overviewRun) {
+      overviewFailed.value = true
+      report(value)
+    }
+  } finally { if (run === overviewRun) loading.value = false }
 }
 const headConfirmedId = computed(() => history.value.head.status === 'confirmed' ? history.value.head.assessment_id : null)
 async function openDraft() {
@@ -868,9 +915,40 @@ function editDecision(row: J6DecisionRow) {
 function assessSource(view: J6SourceView) {
   editorTarget.value = { source_id: view.row.id, payload: view.decision ?? null, view }
 }
+const recordsPanel = ref<InstanceType<typeof J6PeriodRecordsPanel> | null>(null)
+/** Změna uložených záznamů období z horního panelu: otevřená karta Financování si načte stav znovu. */
+const periodToken = ref(0)
+function periodStored() {
+  periodToken.value++
+  if (preview.value?.missing_funding?.count) unusedChanged()
+}
+/** Fond nebo vazbu u období změnila karta Financování. */
+function fundingStored() {
+  recordsPanel.value?.periodChanged()
+  void proposalsPanel.value?.reload()
+}
+/** Uzavřené období: uložená rozhodnutí se jen zobrazí. */
+const recordsLocked = computed(() => serverAction(draft.value ? 'group' : 'open')?.code === LOCKED)
+/** Proč teď nejde uložit ani použít rozhodnutí období. */
+const recordsReason = computed(() => groupOpen.value ? t('nonprofitTaxPeriodRecords.groupOpen')
+  : outdatedView.value ? t('nonprofitTaxJ6.stale')
+  // Změnu, na kterou narazil až zápis, nese jen příznak konceptu, ne oprávnění akcí.
+  : sourceStale.value ? t('nonprofitTaxJ6.errors.nonprofit_tax_draft_source_stale')
+  : rulesChanged.value ? t('nonprofitTaxJ6.errors.nonprofit_tax_draft_rules_changed') : serverReason('group'))
+const recordsBlocked = computed(() => !editable.value || outdatedView.value || groupOpen.value || sourceStale.value || rulesChanged.value || !serverAllows('group'))
+/** Panel po zápisu neví, zda plocha drží aktuální koncept: srovná ji jen Obnovit přehled. */
+function recordsOutdated() {
+  stale.value = true
+  invalidatePages()
+}
+/** Řádek změněný od uložení: editor ho předvyplní uloženým; `decided` = v konceptu je ještě dřívější převzaté rozhodnutí. */
+function assessSaved(target: { source_id: string; payload: J6TaxDecision; decided: boolean }) {
+  editorTarget.value = { source_id: target.source_id, payload: target.payload, prefilled: !target.decided, view: sourceViewList.value.find(candidate => candidate.row.id === target.source_id) ?? null }
+}
 /** Uložené rozhodnutí: převzít koncept, zavřít editor a obnovit seznam, ze kterého se otevřel. */
 async function decisionSaved(next: J6DraftEnvelope) {
   clearError()
+  groups.decided(editorTarget.value?.payload && !editorTarget.value.prefilled ? 0 : 1, next.draft)
   // Podklady zůstanou na stejné stránce: řádky snímku se uložením nemění, tabulka znovu načte stránku týmž kurzorem.
   const table = active.value === 'source' ? sourceTable.value : null
   // Seznam rozhodnutí zůstane na stejné stránce i s historií listování: kurzor je keyset podle řádku podkladu
@@ -931,10 +1009,8 @@ function showFindingRows() {
 }
 const mainTabList = ref<HTMLElement | null>(null)
 /** Záložka Činnosti je pod hlavičkou a zjištěními: přepnout, posunout na ni stránku a předat jí fokus. */
-async function openActivities() {
-  await selectTab('activities')
-  await nextTick()
-  focusTarget(mainTabList.value?.querySelector<HTMLElement>('[aria-selected="true"]'))
+function openActivities() {
+  return openTab('activities')
 }
 const proposalsPanel = ref<InstanceType<typeof J6CarryProposals> | null>(null)
 const profileSelect = ref<HTMLSelectElement | null>(null)
@@ -962,7 +1038,7 @@ async function resolveGroupBlock(block: J6GroupBlock) {
   if (block === 'noSchema') return canRestore.value && profileValid.value ? openRestore() : focusTarget(profileSelect.value)
 }
 /** @returns true, když změna proběhla */
-async function mutate(run: () => Promise<J6DraftEnvelope>, reload: Tab): Promise<boolean> {
+async function mutate(run: () => Promise<J6DraftEnvelope>, reload: Tab, applied?: (next: J6DraftEnvelope) => void): Promise<boolean> {
   if (!draft.value || busy.value) return false
   working.value = true
   clearError()
@@ -970,6 +1046,7 @@ async function mutate(run: () => Promise<J6DraftEnvelope>, reload: Tab): Promise
   try {
     const next = await run()
     if (scope.late()) return true
+    applied?.(next)
     adopt(next)
     active.value = reload
     await loadCollection(reload, null)
@@ -980,7 +1057,7 @@ async function mutate(run: () => Promise<J6DraftEnvelope>, reload: Tab): Promise
 function deleteDecision(sourceId: string) {
   if (!draft.value) return
   const body = { expected_revision: draft.value.revision_no, upserts: [], deletes: [{ source_id: sourceId }] }
-  void mutate(() => nonprofitTaxJ6Api.patchDecisions(props.supplierId, props.periodId, draft.value!.id, body), 'decisions')
+  void mutate(() => nonprofitTaxJ6Api.patchDecisions(props.supplierId, props.periodId, draft.value!.id, body), 'decisions', next => groups.decided(-1, next.draft))
 }
 async function createPreview() {
   if (!draft.value || busy.value) return
@@ -1014,6 +1091,10 @@ async function createPreview() {
       return
     }
     active.value = 'preview'
+    // Náhled stojí hluboko pod tlačítkem, které ho připravilo.
+    await nextTick()
+    // Píše-li uživatel mezitím v jiném panelu, klávesnici mu nebere.
+    if (document.hasFocus()) focusTarget(mainTabList.value?.querySelector<HTMLElement>('[data-test=tab-preview]'))
   } catch (value) {
     if (scope.foreign()) return
     // Odmítnutí se týká konceptu, který plocha mezitím vyměnila za novější.
@@ -1039,12 +1120,18 @@ async function loadPreviewPage() {
     if (current()) previewPage.value = page
   } catch (value) { if (current()) report(value) }
 }
+/** Změnily se jen uložené záznamy období: náhled i seznam k odsouhlasení je potřeba připravit znovu. */
+function unusedChanged() {
+  dropPreview()
+  notice(t('nonprofitTaxPeriodRecords.funding.unused.previewDropped'))
+}
 async function confirmAssessment(retry = false) {
-  if (!draft.value || !preview.value || !acknowledged.value || !reason.value.trim() || busy.value) return
+  if (!draft.value || !preview.value || !acknowledged.value || !reason.value.trim() || (unused.value && !unusedAccepted.value) || busy.value) return
   if (!retry || !confirmRetry.value || confirmRetry.value.draftId !== draft.value.id) {
     confirmRetry.value = { draftId: draft.value.id, body: { expected_revision: draft.value.revision_no,
       expected_assessment_id: headConfirmedId.value, expected_preview_hash: preview.value.preview_hash,
-      reason: reason.value.trim(), idempotency_key: idempotencyKey() } }
+      reason: reason.value.trim(), idempotency_key: idempotencyKey(),
+      ...(unused.value?.hash ? { missing_funding_hash: unused.value.hash } : {}) } }
   }
   working.value = true
   confirming.value = true
@@ -1074,27 +1161,166 @@ function money(cents: number | null | undefined) {
   return new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'CZK' }).format(cents / 100)
 }
 
-const previewDisabled = computed(() => !capabilities.value?.can_preview || sourceStale.value || stale.value || busy.value
+const previewDisabled = computed(() => !capabilities.value?.can_preview || sourceStale.value || outdatedView.value || busy.value
   || legalState.value === 'conflict' || legalUnavailable.value)
+/** Před náhledem ještě něco chybí (zjištění, druhy činnosti, rozhodnutí): náhled zůstává dostupný, ale není hlavní krok. */
+const previewWaits = computed(() => props.previewBlocked || (current.value?.finding_count ?? 0) > 0 || !!progress.value?.draft && progress.value.draft !== 'none' && progress.value.draft.issue !== null
+  || (groupsProgress.value?.state === 'complete' && (groupsProgress.value.missingKinds > 0 || groupsProgress.value.decided < groupsProgress.value.rows)))
 const actions = computed<ActionItem[]>(() => [
-  { key: 'open', label: t('nonprofitTaxJ6.openDraft'), icon: 'plus', tier: stale.value ? 'secondary' : 'primary', variant: 'primary',
-    show: !draft.value, disabled: stale.value || !profileValid.value || busy.value || !props.canManage || legalUnavailable.value || !serverAllows('open') || openNeedsSvj.value,
+  { key: 'open', label: t('nonprofitTaxJ6.openDraft'), icon: 'plus', tier: outdatedView.value || !profileValid.value || (current.value?.finding_count ?? 0) > 0 || latest.value?.status === 'confirmed' ? 'secondary' : 'primary', variant: 'primary',
+    show: !draft.value, disabled: outdatedView.value || !profileValid.value || busy.value || !props.canManage || legalUnavailable.value || !serverAllows('open') || openNeedsSvj.value,
     disabledReason: serverReason('open') ?? (openNeedsSvj.value ? t('nonprofitTaxJ6.restore.needsSvj') : undefined), run: openDraft },
   // Po připraveném náhledu je hlavním krokem Potvrdit ve formuláři pod náhledem (důvod a zaškrtnutí), nový náhled je vedlejší.
-  { key: 'preview', label: t('nonprofitTaxJ6.preview'), icon: 'eye', tier: preview.value || restorePrimary.value || stale.value ? 'secondary' : 'primary', variant: 'primary',
+  { key: 'preview', label: t('nonprofitTaxJ6.preview'), icon: 'eye', tier: preview.value || restorePrimary.value || outdatedView.value || coveredByRevision.value || previewWaits.value ? 'secondary' : 'primary', variant: 'primary',
     show: !!draft.value, disabled: previewDisabled.value,
     disabledReason: serverReason('preview'), run: createPreview },
   { key: 'restore', label: t('nonprofitTaxJ6.restore.open'), icon: 'uturn', tier: restorePrimary.value ? 'primary' : restoreRecommended.value ? 'secondary' : 'overflow', variant: restorePrimary.value ? 'primary' : 'warning',
-    show: !!draft.value && props.canManage, disabled: !canRestore.value || !profileValid.value, disabledReason: restoreReason.value,
+    show: !!draft.value && props.canManage, disabled: !canRestore.value || !profileValid.value || changedElsewhere.value, disabledReason: restoreReason.value,
     run: () => { void openRestore() } },
   { key: 'reset', label: t('nonprofitTaxJ6.resetDraft'), icon: 'trash', tier: 'overflow', variant: 'danger',
-    show: !!draft.value && props.canManage, disabled: !editable.value || busy.value || !profileValid.value || !resetFixesConflict.value || legalUnavailable.value || !serverAllows('reset'),
+    show: !!draft.value && props.canManage, disabled: !editable.value || changedElsewhere.value || busy.value || !profileValid.value || !resetFixesConflict.value || legalUnavailable.value || !serverAllows('reset'),
     disabledReason: serverReason('reset') ?? (editable.value && !resetFixesConflict.value ? t('nonprofitTaxJ6.restore.needsSvj') : undefined), run: askReset },
   // Zastaralá plocha úpravy nepustí: jediný další krok je nové načtení.
-  { key: 'refresh', label: t('nonprofitTaxJ6.reload'), icon: 'cycle', tier: stale.value ? 'primary' : 'secondary', ...(stale.value ? { variant: 'primary' as const } : {}),
+  { key: 'refresh', label: t('nonprofitTaxJ6.reload'), icon: 'cycle', tier: outdatedView.value ? 'primary' : 'secondary', ...(outdatedView.value ? { variant: 'primary' as const } : {}),
     disabled: busy.value || childWriting.value || groupRunning.value || groupOpen.value,
-    disabledReason: busy.value || childWriting.value || groupRunning.value ? t('nonprofitTaxJ6.refreshAfterWrite') : groupOpen.value ? t('nonprofitTaxJ6.refreshAfterGroup') : undefined, run: () => { void requestOverview() } },
+    disabledReason: refreshBlock(), run: () => { void requestOverview() } },
 ])
+
+const groups = useJ6SourceGroups(() => ({ supplierId: props.supplierId, periodId: props.periodId, draft: draft.value }))
+/** Nad tolik řádků trvá první část souhrnu kolem sekundy: spočítá se až tlačítkem v boxu. */
+const AUTO_COUNT_ROWS = 10_000
+const tooLargeToCount = computed(() => (current.value?.row_count ?? 0) > AUTO_COUNT_ROWS)
+const groupsShown = computed(() => active.value === 'source' && sourceMode.value === 'groups')
+/** Souhrn skupin pro box: jen nad aktuálním zachyceným snímkem, jinak by počty patřily starým podkladům. */
+const groupsCountable = computed(() => props.canManage && !!draft.value && !loading.value && !stale.value && !unverified.value && !sourceStale.value && !rulesChanged.value
+  && capabilities.value?.reason_code !== 'nonprofit_tax_draft_source_not_captured')
+/** Potvrzená revize a koncept od potvrzení beze změny: kroky dokládá revize, počty box neukazuje. */
+const coveredByRevision = computed(() => latest.value?.status === 'confirmed' && unchangedSinceRevision.value)
+// Až po vykreslení plochy; otevřená karta Skupiny si celý souhrn načte sama.
+watch([groupsCountable, groupsShown, () => draft.value?.id, () => draft.value?.revision_no], () => {
+  if (groupsCountable.value && !groupsShown.value && !tooLargeToCount.value && !coveredByRevision.value) groups.ensureFirst()
+}, { flush: 'post' })
+
+/** Koncept se od potvrzení poslední revize nezměnil. Časy po sekundách: starší záznam nemusí mít zlomky. */
+const unchangedSinceRevision = computed(() => !!draft.value && latest.value?.status === 'confirmed'
+  && draft.value.updated_at.slice(0, 19) <= latest.value.created_at.slice(0, 19))
+const legalStatus = computed(() => history.value.head.legal_status)
+/** Odmítnutá akce ukázala změnu, o které přehled neví. Drží do dalšího načtení, obnova konceptu na revizi nic nemění. */
+const refusedSinceOverview = ref(false)
+const revisionDoubted = computed(() => refusedSinceOverview.value
+  || (legalKnown.value && !legalUnavailable.value && legalStatus.value !== null && (legalProfile.value?.current?.kind ?? null) !== legalStatus.value.kind))
+/** Potvrzená revize podle přehledu platí, i když vlastní koncept je starší. */
+const revisionHolds = computed(() => coveredByRevision.value && !revisionDoubted.value && legalStatus.value?.conflict === false
+  && latest.value?.snapshot_input_hash === current.value?.input_hash)
+const LOCKED = 'nonprofit_tax_period_locked'
+const draftProgress = computed<NonprofitTaxDraftState | 'none' | null>(() => {
+  // Čtenář koncept nedostane a neověřený nebo zastaralý koncept o krocích nic nedokládá.
+  if (!props.canManage || stale.value || unverified.value) return null
+  const mine = draft.value
+  if (!mine) return legalKnown.value ? 'none' : null
+  const reasonCode = capabilities.value?.reason_code
+  return {
+    issue: pendingProposals.value > 0 ? 'proposals'
+      : legalState.value === 'conflict' ? 'profileConflict'
+      : reasonCode === 'nonprofit_tax_draft_source_not_captured' ? 'notCaptured'
+      : rulesChanged.value ? 'rulesChanged' : sourceStale.value ? 'sourceStale' : null,
+    unchangedSinceRevision: unchangedSinceRevision.value,
+  }
+})
+const profileProgress = computed<NonprofitTaxProfileState | null>(() => {
+  if (!legalKnown.value) return null
+  if (legalUnavailable.value) return 'unavailable'
+  // Nesoulad konceptu s potvrzeným profilem se řeší obnovou konceptu, profil sám je v pořádku.
+  return legalProfile.value?.current ? 'confirmed' : 'missing'
+})
+const groupsProgress = computed<NonprofitTaxGroupsState>(() => {
+  if (!groupsCountable.value) return { state: 'none' }
+  const totals = groups.totals.value
+  if (totals) return { state: 'complete', ...totals }
+  if (!groups.isLoaded.value) return { state: tooLargeToCount.value ? 'partial' : 'none' }
+  return { state: groups.loading.value ? 'loading' : groups.error.value !== null ? 'failed' : 'partial' }
+})
+const progress = computed<J6WorkspaceProgress | null>(() => {
+  const source = current.value
+  if (loading.value || !source || source.header.period.id !== props.periodId) return null
+  const failed = overviewFailed.value
+  return {
+    supplierId: props.supplierId,
+    periodId: props.periodId,
+    outdated: outdatedView.value,
+    locked: serverAction('open')?.code === LOCKED,
+    profile: profileProgress.value,
+    findings: failed ? null : source.finding_count,
+    draft: draftProgress.value,
+    groups: groupsProgress.value,
+    preview: !!preview.value,
+    assessment: failed ? null : { ...nonprofitTaxAssessmentState(history.value.head), revision: latest.value?.revision_no ?? 0, status: latest.value?.status ?? null, conversionRequired: !!latest.value?.conversion_required,
+      sameSources: latest.value ? latest.value.snapshot_input_hash === source.input_hash : null, rejected: revisionDoubted.value },
+    head: history.value.head,
+    // Pořadí načtení: po obnově přehledu dřívější ověření neplatí, i když se otisky nezměnily (třeba jiný právní profil).
+    signature: [overviewRuns.value, outdatedView.value, source.input_hash, latest.value?.id, latest.value?.status, draft.value?.id, draft.value?.revision_no, revisionDoubted.value, legalProfile.value?.current?.kind].join(':'),
+  }
+})
+watch(progress, value => emit('progress', value), { immediate: true })
+
+/** Přejde na místo, kde se krok boxu „Postup“ dělá. */
+async function goToStep(action: NonprofitTaxStepAction) {
+  if (action === 'count') return groups.ensureAll()
+  if (action === 'findings') {
+    // Zjištění našla až kontrola aktuálnosti: načtený přehled o nich ještě neví.
+    if (!current.value?.finding_count) {
+      const reason = refreshBlock()
+      // Zápis a otevřený panel obnovu odloží. Běžící náhled nebo potvrzení by zahodila, proto se při nich vůbec nespustí.
+      const postponed = childWriting.value || groupRunning.value || groupOpen.value
+      if (!reason || postponed) await requestOverview()
+      if (reason && (overviewPending || !postponed)) return void toast.info(reason)
+    }
+    return current.value?.finding_count ? showFindingRows() : undefined
+  }
+  if (action === 'proposals') return resolveGroupBlock('proposals')
+  if ((action === 'restore' || action === 'openDraft') && busy.value) return void toast.info(t('nonprofitTaxJ6.refreshAfterWrite'))
+  if (action === 'restore') return canRestore.value && profileValid.value ? openRestore() : focusTarget(profileSection.value)
+  // Bez doloženého postavení se koncept založit nedá: nejdřív pole postavení.
+  if (action === 'openDraft') {
+    const open = actions.value.find(item => item.key === 'open')
+    return open && !open.disabled ? openDraft() : focusTarget(profileSection.value)
+  }
+  if (tabsLocked()) return void toast.info(t('nonprofitTaxJ6.refreshAfterWrite'))
+  if (action === 'activities') return openActivities()
+  if (action === 'decisions') return showUndecided()
+  if (action === 'preview' && !previewDisabled.value) return createPreview()
+  if (action === 'preview' || action === 'confirm') return openTab('preview')
+  if (action === 'history') return draft.value ? openTab('history') : focusTarget(historySection.value)
+}
+/** Během zápisu se záložky nepřepínají: klik v boxu to řekne, místo aby nic neudělal. */
+const tabsLocked = () => (groupRunning.value || childWriting.value) && draft.value !== null
+/** Ukáže místo kroku a nic nespustí. */
+async function openStep(place: NonprofitTaxStepPlace) {
+  if (place === 'sources') return focusTarget(sourcesSection.value)
+  if (place === 'draft') return focusTarget(draftSection.value)
+  if (tabsLocked()) return void toast.info(t('nonprofitTaxJ6.refreshAfterWrite'))
+  if (place === 'activities') return openActivities()
+  if (place === 'decisions') return openTab('source')
+  if (place === 'preview') return openTab('preview')
+  if (place === 'history') return draft.value ? openTab('history') : focusTarget(historySection.value)
+}
+const sourcesPanel = ref<{ $el: HTMLElement } | null>(null), sourcesSection = computed(() => sourcesPanel.value?.$el ?? null)
+const draftPanel = ref<{ $el: HTMLElement } | null>(null), draftSection = computed(() => draftPanel.value?.$el ?? null)
+const profileSection = ref<HTMLElement | null>(null)
+const historySection = ref<HTMLElement | null>(null)
+async function openTab(tab: Tab) {
+  await selectTab(tab)
+  await nextTick()
+  focusTarget(mainTabList.value?.querySelector<HTMLElement>('[aria-selected="true"]'))
+}
+/** Podklady po řádcích jen s nerozhodnutými řádky (filtr tabulky žije v adrese). */
+async function showUndecided() {
+  if (groupRunning.value || childWriting.value) return
+  await router.replace({ query: sourceFilterToQuery(route.query, { decided: 'no' }) }).catch(() => {})
+  sourceMode.value = 'rows'
+  await openTab('source')
+}
+defineExpose({ goToStep, openStep, markChanged: () => { changedElsewhere.value = true } })
 
 watch(manualMethod, () => {
   // Bez konceptu nebo se zamčeným profilem ukáže výběr, co převezme založení nebo reset s ruční metodou.
@@ -1130,20 +1356,19 @@ onMounted(() => {
       {{ t('nonprofitTaxJ6.declareActivity') }} →
     </button>
     <J6JointChangeNotice v-if="error && jointChange" :joint="jointChange" />
-    <p v-if="stale" class="rounded-lg border border-warning-300 bg-warning-50 p-4 text-warning-800">{{ t('nonprofitTaxJ6.stale') }}</p>
-    <p v-if="overviewHeld && !stale" data-test="overview-held" role="status" class="rounded-lg border border-warning-300 bg-warning-50 p-4 text-warning-800">{{ t('nonprofitTaxJ6.overviewHeld') }}</p>
-    <p v-if="rulesChanged && !stale" data-test="rules-changed" class="rounded-lg border border-warning-300 bg-warning-50 p-4 text-warning-800">{{ t('nonprofitTaxJ6.rulesChanged') }}</p>
+    <p v-if="outdatedView" class="rounded-lg border border-warning-300 bg-warning-50 p-4 text-warning-800">{{ t('nonprofitTaxJ6.stale') }}</p>
+    <p v-if="overviewHeld && !outdatedView" data-test="overview-held" role="status" class="rounded-lg border border-warning-300 bg-warning-50 p-4 text-warning-800">{{ t('nonprofitTaxJ6.overviewHeld') }}</p>
+    <p v-if="rulesChanged && !outdatedView" data-test="rules-changed" class="rounded-lg border border-warning-300 bg-warning-50 p-4 text-warning-800">{{ t('nonprofitTaxJ6.rulesChanged') }}</p>
 
-    <section v-if="current" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 class="text-lg font-semibold">{{ t('nonprofitTaxJ6.currentSource') }}</h2>
-          <p class="text-sm text-neutral-600">{{ dateLabel(lang, current.header.period.starts_on) }} – {{ dateLabel(lang, current.header.period.ends_on) }} · {{ current.header.ruleset }}</p>
-        </div>
+    <StepListLayout>
+    <template #steps><slot name="progress" /></template>
+    <StepPanel v-if="current" ref="sourcesPanel" tabindex="-1" :title="t('nonprofitTaxJ6.currentSource')"
+      :description="`${dateLabel(lang, current.header.period.starts_on)} – ${dateLabel(lang, current.header.period.ends_on)} · ${current.header.ruleset}`">
+      <template #aside>
         <div class="flex flex-wrap items-center gap-2 text-sm" data-test="sources-state" role="status">
           <template v-if="sourcesComplete">
-            <span class="rounded-full bg-neutral-100 px-3 py-1">{{ t('nonprofitTaxJ6.rows', { count: sourceRows }, sourceRows) }}</span>
-            <span class="rounded-full bg-success-50 px-3 py-1 text-success-800">{{ t('nonprofitTaxJ6.sourceComplete') }}</span>
+            <StatusBadge tone="neutral">{{ t('nonprofitTaxJ6.rows', { count: sourceRows }, sourceRows) }}</StatusBadge>
+            <StatusBadge tone="success">{{ t('nonprofitTaxJ6.sourceComplete') }}</StatusBadge>
           </template>
           <template v-else>
             <span class="text-warning-800">{{ sourcesText }}</span>
@@ -1152,7 +1377,7 @@ onMounted(() => {
             </button>
           </template>
         </div>
-      </div>
+      </template>
       <p v-if="latest" data-test="latest" class="text-sm">
         {{ t('nonprofitTaxJ6.latestRevision', { revision: latest.revision_no }) }} · {{ t('nonprofitTaxJ6.status.' + latest.status) }}
         <template v-if="latest.summary"> · {{ t('nonprofitTaxJ6.assessedResult') }}: <span class="font-mono">{{ money(latest.summary.assessed_result_cents) }}</span></template>
@@ -1176,7 +1401,7 @@ onMounted(() => {
           <button v-if="canPinLegalProfile" type="button" data-test="legal-profile-pin" :class="btnOutline('success')" class="whitespace-nowrap" :disabled="busy || !serverAllows('pin')" @click="pinLegalProfile">
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.legalProfile.pin') }}
           </button>
-          <RouterLink :to="{ name: 'accounting-nonprofit-dppo', query: { period: String(props.periodId) } }" data-test="legal-profile-link" class="whitespace-nowrap text-xs font-medium text-primary-600 hover:underline">
+          <RouterLink :to="{ name: 'accounting-nonprofit-dppo', query: { period: String(props.periodId), step: 'profile' } }" data-test="legal-profile-link" class="whitespace-nowrap text-xs font-medium text-primary-600 hover:underline">
             {{ profileLocked ? t('nonprofitTaxJ6.legalProfile.open') : t('nonprofitTaxJ6.legalProfile.confirm') }} →
           </RouterLink>
         </div>
@@ -1197,15 +1422,15 @@ onMounted(() => {
       <J6CarryProposals v-if="props.canManage && draft && pendingProposals > 0" ref="proposalsPanel" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
         :count="pendingProposals" :disabled="!editable || busy || !serverAllows('resolve')" :disabled-reason="serverReason('resolve')" @resolved="adoptChanged" @failed="report"
         @busy="(value: boolean) => { proposalsBusy = value }" @writing="proposalsWritingChanged" />
-      <div class="grid gap-3 md:grid-cols-2">
+      <div ref="profileSection" tabindex="-1" class="grid gap-3 md:grid-cols-2">
         <label :class="formLabel">{{ t('nonprofitTaxJ6.profile') }}
-          <select ref="profileSelect" v-model="profileKind" data-test="profile-kind" :class="formInput" class="mt-1" :disabled="profileLocked || (!!draft && !editable)">
+          <select ref="profileSelect" v-model="profileKind" data-test="profile-kind" :class="formInput" class="mt-1" :disabled="!canManage || profileLocked || (!!draft && !editable)">
             <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
             <option v-for="kind in ['narrow_vpp','broad_vpp','non_vpp','svj','documented']" :key="kind" :value="kind">{{ t('nonprofitTaxJ6.profiles.' + kind) }}</option>
           </select>
         </label>
         <label v-if="profileKind === 'documented'" class="text-sm">{{ t('nonprofitTaxJ6.entityKind') }}
-          <input v-if="profileLocked" :value="entityKindLabel" data-test="entity-kind" :class="formInput" class="mt-1" disabled />
+          <input v-if="profileLocked || !canManage" :value="entityKindLabel" data-test="entity-kind" :class="formInput" class="mt-1" disabled />
           <select v-else v-model="entityKind" data-test="entity-kind" :class="formInput" class="mt-1">
             <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
             <option v-for="kind in ['narrow_vpp','broad_vpp','non_vpp','svj']" :key="kind" :value="kind">{{ t('nonprofitTaxJ6.profiles.' + kind) }}</option>
@@ -1213,25 +1438,25 @@ onMounted(() => {
         </label>
         <label :class="formLabel" class="md:col-span-2">{{ t('nonprofitTaxJ6.profileEvidence') }}
           <textarea v-model="profileEvidence" data-test="profile-evidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1"
-            :disabled="profileLocked" :placeholder="profileLocked && !profileEvidence ? t('nonprofitTaxJ6.legalProfile.evidenceFromProfile') : undefined" />
+            :disabled="!canManage || profileLocked" :placeholder="profileLocked && !profileEvidence ? t('nonprofitTaxJ6.legalProfile.evidenceFromProfile') : undefined" />
         </label>
         <label class="inline-flex items-center gap-2 text-sm text-neutral-700 md:col-span-2">
-          <ToggleSwitch v-model="manualMethod" data-test="manual-method" :label="t('nonprofitTaxJ6.manualMethod')" />{{ t('nonprofitTaxJ6.manualMethod') }}
+          <ToggleSwitch v-model="manualMethod" data-test="manual-method" :disabled="!canManage" :label="t('nonprofitTaxJ6.manualMethod')" />{{ t('nonprofitTaxJ6.manualMethod') }}
         </label>
         <template v-if="manualMethod">
-          <label :class="formLabel">{{ t('nonprofitTaxJ6.methodBasis') }}<textarea v-model="methodBasis" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
-          <label :class="formLabel">{{ t('nonprofitTaxJ6.methodEvidence') }}<textarea v-model="methodEvidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
+          <label :class="formLabel">{{ t('nonprofitTaxJ6.methodBasis') }}<textarea v-model="methodBasis" :disabled="!canManage" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
+          <label :class="formLabel">{{ t('nonprofitTaxJ6.methodEvidence') }}<textarea v-model="methodEvidence" :disabled="!canManage" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
         </template>
       </div>
-    </section>
+    </StepPanel>
 
+    <J6PeriodRecordsPanel v-if="current && !loading" ref="recordsPanel" :key="props.supplierId + ':' + props.periodId" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
+      :can-manage="props.canManage" :disabled="recordsBlocked" :disabled-reason="recordsReason" :busy="busy" :locked="recordsLocked" :leave-report="groupLeaveReport"
+      @changed="adoptChanged" @started="clearError" @failed="report" @outdated="recordsOutdated" @busy="(value: boolean) => { recordsBusy = value }" @writing="recordsWritingChanged" @cancelled="periodStored(); proposalsPanel?.reload()" @stored="periodStored" @assess="assessSaved" />
     <template v-if="draft">
-      <section class="rounded-lg border border-neutral-200 bg-surface p-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 class="font-semibold">{{ t('nonprofitTaxJ6.draft', { id: draft.id }) }}</h2><p class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.revision', { revision: draft.revision_no }) }}</p></div>
-          <span :class="capabilities?.source_complete ? 'text-success-800' : 'text-warning-700'">{{ capabilities?.source_complete ? t('nonprofitTaxJ6.sourceComplete') : t('nonprofitTaxJ6.sourceIncomplete') }}</span>
-        </div>
-      </section>
+      <StepPanel ref="draftPanel" tabindex="-1" :title="t('nonprofitTaxJ6.draft', { id: draft.id })" :description="t('nonprofitTaxJ6.revision', { revision: draft.revision_no })">
+        <template #aside><StatusBadge :tone="capabilities?.source_complete ? 'success' : 'warning'">{{ capabilities?.source_complete ? t('nonprofitTaxJ6.sourceComplete') : t('nonprofitTaxJ6.sourceIncomplete') }}</StatusBadge></template>
+      </StepPanel>
       <div ref="mainTabList" role="tablist" class="flex gap-1 overflow-x-auto border-b border-neutral-200" :aria-label="t('nonprofitTaxJ6.sections')">
         <button v-for="tab in TABS" :key="tab" type="button" v-bind="mainTabs.tab(tab)" :data-test="'tab-' + tab"
           class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition" :class="tabClass(active === tab)" @click="selectTab(tab)" @keydown="mainTabs.onKeydown">
@@ -1248,9 +1473,9 @@ onMounted(() => {
         </button>
       </div>
       <J6SourceGroups v-if="active === 'source' && !stale && sourceMode === 'groups'" v-bind="sourceTabs.panel('groups')" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
-        :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :busy="busy" :reload-token="sourceKey"
+        :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :outdated="outdatedView" :busy="busy" :source="groups" :reload-token="sourceKey"
         :resolvable="groupResolvable" :restore-disabled="!canRestore || !profileValid" :restore-reason="restoreReason"
-        @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @open="groupOpenChanged" :leave-report="groupLeaveReport" @show-rows="showGroupRows" @resolve="resolveGroupBlock" @declare-activity="openActivities" />
+        @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @open="groupOpenChanged" :leave-report="groupLeaveReport" @started="clearError" @period-records="(mode, group, label) => recordsPanel?.open(mode, { group }, false, label)" @show-rows="showGroupRows" @resolve="resolveGroupBlock" @declare-activity="openActivities" />
       <J6SourceTable v-else-if="active === 'source' && !stale" v-bind="sourceTabs.panel('rows')" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
         :as-of="periodEnd" :editable="editable" @assess="assessSource" @rows="sourceLoaded" @failed="report" />
 
@@ -1266,7 +1491,7 @@ onMounted(() => {
       <J6ActivitiesPanel v-else-if="active === 'activities'" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft" :editable="editable" :busy="busy"
         @changed="adoptPanel" @failed="report" @busy="childBusy" />
       <J6FundingPanel v-else-if="active === 'pools' || active === 'links'" :key="active" :as-of="periodEnd" :section="active" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
-        :editable="editable" :busy="busy" @changed="adoptPanel" @failed="report" @busy="childBusy" />
+        :editable="editable" :busy="busy" :period-token="periodToken" @changed="adoptPanel" @failed="report" @busy="childBusy" @stored="fundingStored" />
 
       <section v-else-if="active === 'preview'" class="space-y-4">
         <div v-if="!preview" data-test="no-preview" class="space-y-3 rounded-lg border border-neutral-200 bg-surface p-4 text-sm text-neutral-600">
@@ -1277,10 +1502,7 @@ onMounted(() => {
           <p v-if="previewDisabled && serverReason('preview')" class="text-xs">{{ serverReason('preview') }}</p>
         </div>
         <template v-else>
-          <div class="space-y-3 rounded-lg border border-neutral-200 bg-surface p-4">
-            <h2 class="font-semibold">{{ t('nonprofitTaxJ6.previewSummary') }}</h2>
-            <J6PreviewTables :kind="previewKind" :rows="[]" :summary="preview.summary" summary-only />
-          </div>
+          <StepPanel :title="t('nonprofitTaxJ6.previewSummary')"><J6PreviewTables :kind="previewKind" :rows="[]" :summary="preview.summary" summary-only /></StepPanel>
           <div v-for="warning in preview.warnings ?? []" :key="warning.code + warning.account_code" role="status" data-test="preview-warning" class="space-y-2 rounded-lg border border-warning-300 bg-warning-50 p-4 text-sm text-warning-800">
             <p>{{ t('nonprofitTaxJ6.previewWarnings.' + warning.code, { account: warning.account_code, count: warning.count, amount: money(warning.amount_cents) }) }}</p>
             <ul class="space-y-1">
@@ -1296,19 +1518,22 @@ onMounted(() => {
           <J6PreviewTables :kind="previewKind" :rows="previewPage?.rows ?? []" :activity-kinds="activityKinds" :lines="contextMap(previewPage?.lines)" :assessments="contextMap(previewPage?.assessments)" />
           <div class="flex flex-wrap gap-2"><button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="previewPageNo === 0" @click="previewPageNo--; loadPreviewPage()"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="previewPage?.next_page == null" @click="previewPageNo = previewPage?.next_page ?? previewPageNo; loadPreviewPage()"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div>
           </div>
-          <div v-if="props.canManage" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-3"><p class="text-sm text-warning-700">{{ t('nonprofitTaxJ6.freshConfirm') }}</p><label :class="formLabel">{{ t('nonprofitTaxJ6.reason') }}<textarea v-model="reason" data-test="confirm-reason" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label><label class="flex items-start gap-2 text-sm"><input v-model="acknowledged" data-test="confirm-ack" type="checkbox" class="mt-1" /><span>{{ t('nonprofitTaxJ6.acknowledge') }}</span></label><div class="flex flex-wrap gap-2"><button type="button" data-test="confirm" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!reason.trim() || !acknowledged || busy || sourceStale || !serverAllows('confirm')" @click="confirmAssessment(false)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.confirm') }}</button><button v-if="confirmRetry" type="button" data-test="confirm-retry" class="whitespace-nowrap" :class="btnOutline('warning')" @click="confirmAssessment(true)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxJ6.retryExact') }}</button></div><p v-if="confirming" role="status" data-test="confirm-running" class="text-sm text-neutral-700">{{ t('nonprofitTaxJ6.confirmRunning') }}</p></div>
+          <J6PeriodFundingMissing v-if="unused" :key="preview.preview_token" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft" :initial="unused" :editable="editable && !sourceStale && !outdatedView" :busy="busy"
+            @changed="adoptPanel" @done="unusedChanged(); fundingStored()" @failed="report" @busy="childBusy" />
+          <div v-if="props.canManage" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-3"><p class="text-sm text-warning-700">{{ t('nonprofitTaxJ6.freshConfirm') }}</p><label :class="formLabel">{{ t('nonprofitTaxJ6.reason') }}<textarea v-model="reason" data-test="confirm-reason" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label><label class="flex items-start gap-2 text-sm"><input v-model="acknowledged" data-test="confirm-ack" type="checkbox" class="mt-1" /><span>{{ t('nonprofitTaxJ6.acknowledge') }}</span></label><label v-if="unused" class="flex items-start gap-2 text-sm"><input v-model="unusedAccepted" data-test="confirm-unused" type="checkbox" class="mt-1" /><span>{{ t('nonprofitTaxPeriodRecords.funding.unused.accept', { count: unused.count }) }}</span></label><div class="flex flex-wrap gap-2"><button type="button" data-test="confirm" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!reason.trim() || !acknowledged || (!!unused && !unusedAccepted) || busy || sourceStale || outdatedView || !serverAllows('confirm')" @click="confirmAssessment(false)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.confirm') }}</button><button v-if="confirmRetry" type="button" data-test="confirm-retry" class="whitespace-nowrap" :class="btnOutline('warning')" @click="confirmAssessment(true)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxJ6.retryExact') }}</button></div><p v-if="confirming" role="status" data-test="confirm-running" class="text-sm text-neutral-700">{{ t('nonprofitTaxJ6.confirmRunning') }}</p></div>
         </template>
       </section>
       </div>
     </template>
 
-    <div v-if="active === 'history' || !draft" v-bind="draft ? mainTabs.panel('history') : {}">
+    <div v-if="active === 'history' || !draft" ref="historySection" tabindex="-1" v-bind="draft ? mainTabs.panel('history') : {}">
     <J6HistoryPanel :key="historyKey" :supplier-id="props.supplierId" :period-id="props.periodId"
       :history="history" :can-manage="props.canManage" :busy="busy" :as-of="periodEnd"
       @update:history="value => { history = value }" @notice="notice" @started="clearError" @changed="requestOverview" @failed="report" @writing="childBusy" />
     </div>
 
     <p v-if="loading" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.loading') }}</p>
+    </StepListLayout>
     <J6DecisionEditor v-if="draft && editorTarget" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
       :schema="envelope?.decision_schema ?? null" :editable="editable" :busy="busy" :target="editorTarget" :error="error" :error-field="errorField" :error-code="errorCode" :can-restore="canRestore && profileValid" @restore="restoreFromEditor"
       @saved="decisionSaved" @failed="report" @busy="childBusy" @close="editorTarget = null" />

@@ -27,6 +27,19 @@ final class NonprofitDppoLegalRulesTest extends TestCase
     public function testLegalEntityCannotBeRelabelledToObtainVppBenefits(string $kind,string $type):void
     {$this->expectException(TaxReturnException::class);NonprofitDppoLegalRules::profile($this->profile($kind,$type));}
 
+    public function testOfferedKindsAreExactlyThoseTheRulesAccept():void
+    {
+        foreach(NonprofitDppoLegalRules::ENTITY_TYPES as $type)foreach([false,true]as$svjModule)foreach(NonprofitDppoLegalRules::KINDS as $kind){
+            try{NonprofitDppoLegalRules::profile($this->profile($kind,$type),$svjModule);$accepted=true;}catch(TaxReturnException){$accepted=false;}
+            self::assertSame($accepted,in_array($kind,NonprofitDppoLegalRules::kindsFor($type,$svjModule),true),"$type/$kind");
+        }
+        self::assertSame(['narrow_vpp','non_vpp'],NonprofitDppoLegalRules::kindsFor('association'));
+        self::assertSame(['broad_vpp','non_vpp'],NonprofitDppoLegalRules::kindsFor('ustav'));
+        self::assertSame(['svj'],NonprofitDppoLegalRules::kindsFor('svj'));
+        self::assertSame(['non_vpp'],NonprofitDppoLegalRules::kindsFor('family_foundation'));
+        self::assertSame([],NonprofitDppoLegalRules::kindsFor('association',true));
+    }
+
     public function testAnActiveOrPreviouslyConfirmedSvjModuleConflictsWithVpp():void
     {$this->expectException(TaxReturnException::class);NonprofitDppoLegalRules::profile($this->profile(),true);}
 

@@ -222,6 +222,24 @@ final class EetPaymentPathsTest extends TestCase
         self::assertSame(1, $this->rows('invoice_payments'));
     }
 
+    /** Hromadné „Označit za zaplacené“: platba na dálku zapíše zadané datum a tržbu nezakládá. */
+    public function testMarkPaidWithRemoteContextKeepsChosenDateWithoutSale(): void
+    {
+        foreach (['bank_transfer', 'card_online', 'cash_on_delivery'] as $channel) {
+            $response = $this->container->get(MarkPaidAction::class)(
+                $this->request('POST', ['paid_at' => '2026-10-20', 'channel' => $channel, 'contact_context' => 'remote']),
+                new Psr7Response(), ['id' => (string) $this->invoice(1210)]);
+            self::assertSame(200, $response->getStatusCode(), $channel . ': ' . $response->getBody());
+            $json = $this->json($response);
+            self::assertSame('paid', $json['status'], $channel);
+            self::assertSame('not_subject', $json['eet_decision']['decision'], $channel);
+        }
+        self::assertSame(['2026-10-20', '2026-10-20', '2026-10-20'], $this->db->pdo()->query(
+            'SELECT paid_on FROM invoice_payments WHERE supplier_id = ' . $this->supplierId)->fetchAll(PDO::FETCH_COLUMN));
+        self::assertSame(0, $this->rows('payment_events'));
+        self::assertSame(0, $this->rows('eet_records'));
+    }
+
     /** Zakázková záloha a doplatek přes ruční úhradu: dvě tržby, finální částka se nehlásí celá. */
     public function testProformaAndFinalPaymentThroughActionAreTwoSales(): void
     {

@@ -38,7 +38,7 @@ beforeEach(() => {
   mocks.can.mockReturnValue(true)
   mocks.periodSummary.mockResolvedValue({ source: header, latest: null })
   mocks.currentDraft.mockResolvedValue({ draft: null, capabilities: null })
-  mocks.history.mockResolvedValue({ head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: null })
+  mocks.history.mockResolvedValue({ head: { assessment_id: null, revision_no: 0, status: null, legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }, rows: [], after: null })
   mocks.openDraft.mockResolvedValue(envelope)
   mocks.draftSource.mockResolvedValue({ draft, rows: [], findings: [], after: null })
 })

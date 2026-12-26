@@ -17,7 +17,11 @@ final class NonprofitLegalProfileService
     public function read(int $supplier,int $period):array
     {
         $row=$this->period($supplier,$period);
-        return ['period'=>$row,'latest'=>$this->latest($supplier,$period),'entity_types'=>array_values(array_diff(NonprofitDppoLegalRules::ENTITY_TYPES,['commercial_corporation','municipality','region','health_insurance_company'])),'kinds'=>NonprofitDppoLegalRules::KINDS];
+        $types=array_values(array_diff(NonprofitDppoLegalRules::ENTITY_TYPES,['commercial_corporation','municipality','region','health_insurance_company']));
+        // Modul SVJ i dřívější profil SVJ jiné postavení při uložení odmítnou, nabídka ho proto nesmí obsahovat.
+        $svjOnly=$this->svjProof($supplier,$row,false)!==[]||$this->hasSvjProfile($supplier);
+        return ['period'=>$row,'latest'=>$this->latest($supplier,$period),'entity_types'=>$types,'kinds'=>NonprofitDppoLegalRules::KINDS,
+            'allowed_kinds'=>array_combine($types,array_map(static fn(string $type):array=>NonprofitDppoLegalRules::kindsFor($type,$svjOnly),$types))];
     }
 
     public function latest(int $supplier,int $period,bool $currentRead=false):?array
@@ -88,6 +92,12 @@ final class NonprofitLegalProfileService
         $proof=$this->snapshotProof($supplier,$period,$currentRead);
         $module=$this->svjProof($supplier,$this->period($supplier,$period),$currentRead);
         $context=[];if($proof!==null)$context['legal_profile']=$proof;if($module!==[])$context['svj_module_proof']=$module;return$context;
+    }
+
+    private function hasSvjProfile(int $supplier):bool
+    {
+        $s=$this->db->pdo()->prepare("SELECT 1 FROM nonprofit_legal_profiles WHERE supplier_id=? AND JSON_VALUE(profile_json,'$.kind')='svj' LIMIT 1");$s->execute([$supplier]);
+        return $s->fetchColumn()!==false;
     }
 
     private function svjProof(int $supplier,array $period,bool $currentRead):array

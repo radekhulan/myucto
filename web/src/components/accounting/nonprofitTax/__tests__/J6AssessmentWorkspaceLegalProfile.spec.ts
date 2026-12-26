@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   restorePreview: vi.fn(), restorePreviewPage: vi.fn(), restore: vi.fn(), proposals: vi.fn(), resolveProposals: vi.fn(),
 }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
+vi.mock('@/api/nonprofitTaxPeriodFunding', () => ({ nonprofitTaxPeriodFundingApi: { missing: () => Promise.resolve({ count: 0, hash: null, rows: [], entries: [], next: null, head: 0 }) } }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
@@ -69,7 +70,7 @@ function render(canManage = true) {
 beforeEach(() => {
   vi.resetAllMocks()
   api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 0, finding_count: 0 }, latest: null })
-  api.history.mockResolvedValue({ head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: null })
+  api.history.mockResolvedValue({ head: { assessment_id: null, revision_no: 0, status: null, legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }, rows: [], after: null })
   api.draftSource.mockResolvedValue({ draft: {}, rows: [], findings: [], after: null })
 })
 
@@ -85,7 +86,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     expect(select.attributes('disabled')).toBeDefined()
     expect(w.get('[data-test=profile-evidence]').attributes('disabled')).toBeDefined()
     expect(w.get('[data-test=legal-profile-status]').text()).toContain('nonprofitTaxJ6.legalProfile.adopted {"revision":2}')
-    expect(w.get('[data-test=legal-profile-link]').attributes('data-to')).toBe(JSON.stringify({ name: 'accounting-nonprofit-dppo', query: { period: '7' } }))
+    expect(w.get('[data-test=legal-profile-link]').attributes('data-to')).toBe(JSON.stringify({ name: 'accounting-nonprofit-dppo', query: { period: '7', step: 'profile' } }))
     expect(w.get('[data-action=open]').attributes('disabled')).toBeUndefined()
 
     await w.get('[data-action=open]').trigger('click')
@@ -520,7 +521,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
 
   it('shows the profile revision of the latest confirmed assessment and an unavailable profile', async () => {
     api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 0, finding_count: 0 },
-      latest: { id: 9, revision_no: 1, status: 'confirmed', summary: null, legal_profile: { id: 31, revision_no: 2, record_hash: 'c'.repeat(64) } } })
+      latest: { id: 9, revision_no: 1, status: 'confirmed', created_at: '2026-12-01 10:00:00', summary: null, legal_profile: { id: 31, revision_no: 2, record_hash: 'c'.repeat(64) } } })
     api.currentDraft.mockResolvedValue(envelope(status({ state: 'unavailable', error: { code: 'nonprofit_dppo_legal_profile_invalid', message: 'Synthetic invalid.' } })))
     const w = render()
     await flushPromises()
@@ -719,7 +720,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
   it('keeps the history reload notice when an earlier profile refresh finishes later', async () => {
     let rejectRefresh: (value: unknown) => void = () => {}
     // Selhaná obnova po nesouladu nepřepíše novější hlášku o přenačtené historii.
-    api.history.mockResolvedValueOnce({ head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: 'cursor-1' })
+    api.history.mockResolvedValueOnce({ head: { assessment_id: null, revision_no: 0, status: null, legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }, rows: [], after: 'cursor-1' })
       .mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_cursor_stale', message: 'x' } } } })
     api.currentDraft.mockResolvedValueOnce({ draft: null, capabilities: null, legal_profile: status({}) })
       .mockImplementationOnce(() => new Promise((_, reject) => { rejectRefresh = reject }))
@@ -740,7 +741,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
 
   it('applies a profile refresh that finishes after paging the history', async () => {
     let resolveRefresh: (value: unknown) => void = () => {}
-    api.history.mockResolvedValueOnce({ head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: 'cursor-1' })
+    api.history.mockResolvedValueOnce({ head: { assessment_id: null, revision_no: 0, status: null, legal_status: { kind: null, unprovable: false, conflict: null, manual: false } }, rows: [], after: 'cursor-1' })
       .mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_cursor_stale', message: 'x' } } } })
     api.currentDraft.mockResolvedValueOnce({ draft: null, capabilities: null, legal_profile: status({}) })
       .mockImplementationOnce(() => new Promise((resolve) => { resolveRefresh = resolve }))

@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   assessment: vi.fn(), assessmentSource: vi.fn(), frozenSource: vi.fn(), frozenPage: vi.fn(), decisions: vi.fn(), activities: vi.fn(),
 }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
+vi.mock('@/api/nonprofitTaxPeriodFunding', () => ({ nonprofitTaxPeriodFundingApi: { missing: () => Promise.resolve({ count: 0, hash: null, rows: [], entries: [], next: null, head: 0 }) } }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
 vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null,
   types: [{ id: 5, system_key: 'activity_kind' }], values: [{ id: 77, type_id: 5, code: 'TAB', name: 'Tábor', is_active: true }, { id: 78, type_id: 5, code: 'OLD', name: 'Zrušený', is_active: false }] }) } }))
@@ -61,7 +62,7 @@ function render() {
 beforeEach(() => {
   vi.resetAllMocks()
   api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 12, finding_count: 0 }, latest: null })
-  api.history.mockResolvedValue({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed' }, rows: [confirmed], after: null })
+  api.history.mockResolvedValue({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed', legal_status: { kind: null, unprovable: false, conflict: false, manual: false } }, rows: [confirmed], after: null })
   api.currentDraft.mockResolvedValue({ draft, capabilities, legal_profile: legal, decision_schema: decisionSchema })
   api.activities.mockResolvedValue({ rows: [], after: null })
   api.draftSource.mockResolvedValue({ draft, rows: [], findings: [], after: null, entries: [], activity_kinds: [], decisions: [] })

@@ -27,6 +27,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6GroupTemplateCheck;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegacyAssessmentConversionService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegalProfileMatch;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodFundingService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFindingService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilter;
@@ -86,6 +87,7 @@ final class J6NonprofitTaxAction
         private readonly J6SourceGroupScan $groupScan,
         private readonly J6GroupTemplateCheck $groupCheck,
         private readonly J6ReceiptCandidates $receiptCandidates,
+        private readonly J6PeriodFundingService $periodFunding,
         private readonly \MyInvoice\Infrastructure\Database\Connection $db,
     ) {}
 
@@ -420,7 +422,10 @@ final class J6NonprofitTaxAction
             // kurzor stránku za stejným řádkem v nové revizi. Vazba na snímek (`source_input_hash`) zůstává.
             if ($kind === 'decisions') unset($binding['revision']);
             $page = $this->queries->$method($this->context($request, $draft), $this->after($request, $binding), $limit);
-            return $lines === null ? $this->page($page, $binding) : $this->page($page, $binding) + ['lines' => $this->lines($request, $supplier, $page['rows'], $lines)];
+            if ($lines === null) return $this->page($page, $binding);
+            $funding = ['funding-pools' => 'pool', 'funding-links' => 'link'][$kind] ?? null;
+            return $this->page($page, $binding) + ['lines' => $this->lines($request, $supplier, $page['rows'], $lines)]
+                + ($funding === null ? [] : ['period_states' => $this->periodFunding->pageStates($this->context($request, $draft), $draft, $funding, $page['rows'])]);
         });
     }
 
@@ -463,13 +468,17 @@ final class J6NonprofitTaxAction
     {
         return $this->draftHandle($request, $response, true, function(int $supplier) use ($request, $args): array {
             $body = $this->body($request, ['expected_revision'], ['expected_revision']);
-            $receipt = $this->previews->prepare($this->context($request, $this->draft($request, $supplier, $args), $this->positive($body['expected_revision'])));
+            $draft = $this->draft($request, $supplier, $args);
+            $context = $this->context($request, $draft, $this->positive($body['expected_revision']));
+            $receipt = $this->previews->prepare($context);
             return ['header' => $receipt->header->toArray(), 'root_hashes' => $receipt->rootHashes,
                 'counts' => $receipt->counts, 'evidence_root_hashes' => $receipt->evidenceRootHashes,
                 'evidence_counts' => $receipt->evidenceCounts, 'summary' => $receipt->summary,
                 'preview_token' => $receipt->previewToken, 'preview_hash' => $receipt->header->previewHash(), 'expires_in' => 900,
                 // Upozornění a doklady jejich řádků jdou jen do odpovědi: do spoolu, otisků ani potvrzení nevstupují.
                 'warnings' => $receipt->warnings,
+                // Uložené fondy a vazby, které koncept platně nepoužívá: potvrzení vyžaduje souhlas s tímto seznamem.
+                'missing_funding' => $this->periodFunding->missingPage($context, $draft, $this->periodFunding->missing($context, $draft, false), 0),
                 'lines' => $this->lines($request, $supplier, array_merge(...array_column($receipt->warnings, 'rows')), ['source_id'])];
         });
     }
@@ -501,15 +510,17 @@ final class J6NonprofitTaxAction
     public function confirm(Request $request, Response $response, array $args): Response
     {
         return $this->draftHandle($request, $response, true, function(int $supplier) use ($request, $args): array {
-            $body = $this->body($request, ['expected_revision', 'expected_assessment_id', 'reason', 'idempotency_key', 'expected_preview_hash'],
+            $body = $this->body($request, ['expected_revision', 'expected_assessment_id', 'reason', 'idempotency_key', 'expected_preview_hash', 'missing_funding_hash'],
                 ['expected_revision', 'expected_assessment_id', 'reason', 'idempotency_key']);
             if (!is_string($body['reason']) || !is_string($body['idempotency_key'])
                 || (array_key_exists('expected_preview_hash', $body) && !is_string($body['expected_preview_hash']))
+                || (array_key_exists('missing_funding_hash', $body) && !is_string($body['missing_funding_hash']))
                 || ($body['expected_assessment_id'] !== null && (!is_int($body['expected_assessment_id']) || $body['expected_assessment_id'] <= 0))) {
                 throw new \InvalidArgumentException('Confirmation identity is invalid.');
             }
             return $this->confirmation->confirm($this->context($request, $this->draft($request, $supplier, $args), $this->positive($body['expected_revision'])),
-                $body['idempotency_key'], $body['reason'], $body['expected_assessment_id'], $body['expected_preview_hash'] ?? null)->toArray();
+                $body['idempotency_key'], $body['reason'], $body['expected_assessment_id'], $body['expected_preview_hash'] ?? null,
+                $body['missing_funding_hash'] ?? null)->toArray();
         });
     }
 
@@ -526,8 +537,12 @@ final class J6NonprofitTaxAction
                 'revision' => $head['revision_no'] ?? 0, 'kind' => 'history', 'limit' => $limit];
             $after = $this->after($request, $binding);
             if ($after !== null && (!is_int($after) || $after < 0)) throw new \InvalidArgumentException('History cursor is invalid.');
+            // Routu právního profilu běžný API token volat nesmí (ApiScopeMiddleware), historie k ní proto nepřidává náhradní cestu.
+            // Token s plným zápisem čte profil přímo, platí pro něj totéž co pro přihlášeného uživatele.
+            $legal = RequestAuthorization::actsAsSession($request) ? $this->assessments->legalStatus($supplier, $period, $head) : null;
             return ['head' => ['assessment_id' => $head['assessment_id'], 'revision_no' => $head['revision_no'],
-                'status' => $head['status']]] + $this->page($this->assessments->history($supplier, $period, $after ?? 0, $limit), $binding);
+                'status' => $head['status'], 'legal_status' => $legal]]
+                + $this->page($this->assessments->history($supplier, $period, $after ?? 0, $limit), $binding);
         });
     }
 

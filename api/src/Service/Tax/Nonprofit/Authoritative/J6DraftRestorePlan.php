@@ -74,7 +74,7 @@ final class J6DraftRestorePlan
         $this->store->run("DELETE d FROM nonprofit_tax_draft_decisions d JOIN {decisions} c ON c.source_id=d.source_id
             WHERE d.supplier_id=? AND d.draft_id=? AND (c.class IN ({$dropped}) OR (c.class='review' AND c.carry_payload IS NULL))", $key);
         $this->store->run("UPDATE nonprofit_tax_draft_decisions d JOIN {decisions} c ON c.source_id=d.source_id
-            SET d.payload_json=c.carry_payload,d.record_hash=c.carry_hash
+            SET d.payload_json=c.carry_payload,d.record_hash=c.carry_hash,d.period_record_id=NULL
             WHERE d.supplier_id=? AND d.draft_id=? AND c.class='review' AND c.carry_payload IS NOT NULL", $key);
         $this->store->run("DELETE a FROM nonprofit_tax_draft_activities a JOIN {activities} c ON c.activity_kind_id=a.activity_kind_id
             WHERE a.supplier_id=? AND a.draft_id=? AND c.class='activity_vanished'", $key);
@@ -84,6 +84,15 @@ final class J6DraftRestorePlan
             WHERE p.supplier_id=? AND p.draft_id=? AND c.class='pool_review'", $key);
         $this->store->run("DELETE l FROM nonprofit_tax_draft_funding_links l JOIN {links} c ON c.source_id=l.source_id AND c.cost_id=l.cost_id
             WHERE l.supplier_id=? AND l.draft_id=? AND c.class='link_review'", $key);
+        if ($this->postureChanged) $this->clearPeriodOrigins($key);
+    }
+
+    /** Záznamy uložené k období platí jen pro své postavení: po jeho změně zůstanou převzaté záznamy v konceptu jako ruční. */
+    private function clearPeriodOrigins(array $key): void
+    {
+        foreach (['nonprofit_tax_draft_decisions', 'nonprofit_tax_draft_activities', 'nonprofit_tax_draft_funding_pools', 'nonprofit_tax_draft_funding_links'] as $table) {
+            $this->store->run("UPDATE {$table} SET period_record_id=NULL WHERE supplier_id=? AND draft_id=? AND period_record_id IS NOT NULL", $key);
+        }
     }
 
     public function close(): void

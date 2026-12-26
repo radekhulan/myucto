@@ -58,6 +58,7 @@ import { useListKeyboard } from '@/composables/useListKeyboard'
 import WorkReportModal from '@/components/modals/WorkReportModal.vue'
 import OriginalPdfBulkUploadModal from '@/components/invoices/OriginalPdfBulkUploadModal.vue'
 import AdvanceVsBulkModal from '@/components/invoices/AdvanceVsBulkModal.vue'
+import BulkMarkPaidModal, { type BulkMarkPaidPayload } from '@/components/invoices/BulkMarkPaidModal.vue'
 import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
 import { useTableColors } from '@/composables/useTableColors'
 import { useColumnDrag } from '@/composables/useColumnDrag'
@@ -818,16 +819,20 @@ async function bulkSendReminders() {
   }
 }
 
-async function bulkMarkPaid() {
+const bulkMarkPaidRows = ref<InvoiceListItem[] | null>(null)
+
+function bulkMarkPaid() {
   const list = markPayableSelected.value
   if (list.length === 0) {
     toast.warning(t('invoice.bulk_mark_paid_no_eligible'))
     return
   }
-  if (!confirm(t('invoice.bulk_mark_paid_confirm', { n: list.length }))) return
-  // Volitelně i poděkování za úhradu (issue #57) — jen pokud má dodavatel funkci zapnutou.
-  const sendThanks = thanksEnabled.value && confirm(t('invoice.bulk_send_thanks_confirm', { n: list.length }))
-  const today = appIsoDate()
+  bulkMarkPaidRows.value = list
+}
+
+async function runBulkMarkPaid({ paidAt, sendThanks, payments }: BulkMarkPaidPayload) {
+  const numbers = new Map(bulkMarkPaidRows.value?.map(inv => [inv.id, inv.varsymbol]))
+  bulkMarkPaidRows.value = null
   bulkBusy.value = true
   let okCount = 0
   let thanksSent = 0
@@ -835,19 +840,22 @@ async function bulkMarkPaid() {
   let thanksQueued = 0
   const errors: string[] = []
   try {
-    for (const inv of list) {
+    for (const { id, eet } of payments) {
       try {
-        const updated = await invoicesApi.markPaid(inv.id, today, sendThanks ? { sendThanks: true, thanksTrigger: 'bulk' } : undefined)
+        const updated = await invoicesApi.markPaid(id, paidAt, {
+          ...(sendThanks ? { sendThanks: true, thanksTrigger: 'bulk' as const } : {}),
+          ...(eet ? { eet } : {}),
+        })
         okCount++
         const pt = updated.payment_thanks
         if (pt?.status === 'sent') thanksSent++
         else if (pt?.status === 'failed') thanksFailed++
         else if (pt?.status === 'queued') thanksQueued++
       } catch (e: any) {
-        errors.push(`${inv.varsymbol || `#${inv.id}`}: ${e?.response?.data?.error?.message || 'chyba'}`)
+        errors.push(`${numbers.get(id) || `#${id}`}: ${e?.response?.data?.error?.message || 'chyba'}`)
       }
     }
-    markRowsTouched('invoice', list.map(i => i.id))
+    markRowsTouched('invoice', payments.map(p => p.id))
     selectedIds.value = []
     let msg = errors.length
       ? t('invoice.bulk_mark_paid_partial', { ok: okCount, err: errors.length })
@@ -2430,6 +2438,8 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
       :invoice-id="wrModalInvoiceId"
       @saved="load(true)" />
     <OriginalPdfBulkUploadModal v-if="originalPdfBulkOpen" @close="originalPdfBulkOpen = false" />
+    <BulkMarkPaidModal v-if="bulkMarkPaidRows" :invoices="bulkMarkPaidRows" :thanks-enabled="thanksEnabled"
+      @close="bulkMarkPaidRows = null" @confirm="runBulkMarkPaid" />
     <AdvanceVsBulkModal v-if="advanceVsBulkIds" :invoice-ids="advanceVsBulkIds"
       @close="advanceVsBulkIds = null" @applied="onAdvanceVsApplied" />
   </div>

@@ -58,6 +58,12 @@ export function dateLabel(locale: string, value: string | null | undefined): str
   if (!value) return ''
   return new Intl.DateTimeFormat(locale).format(new Date(value + 'T00:00:00'))
 }
+/** Okamžik záznamu, který server vrací v UTC bez zóny, v místním čase. */
+export function utcDateTimeLabel(locale: string, value: string): string {
+  const at = new Date(value.slice(0, 19).replace(' ', 'T') + 'Z')
+  if (Number.isNaN(at.getTime())) return value
+  return new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(at)
+}
 
 /**
  * Uložený odkaz na řádek deníku (`line:<id>`) jako doklad, popis a datum podle současného deníku (mapa `lines` stránky);
