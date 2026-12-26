@@ -1586,6 +1586,10 @@ const canLinkTaxDocumentAdvance = computed(() => {
     && documentSupplierIsVatPayer.value && !inv.reverse_charge
     && (inv.invoice_type === 'proforma' || (inv.invoice_type === 'tax_document' && !inv.parent_invoice_id))
 })
+const hasIssuedFinalInvoice = computed(() => {
+  const final = invoice.value?.final_invoice
+  return !!final && final.status !== 'draft' && final.status !== 'cancelled'
+})
 const canUnlinkTaxDocumentAdvance = computed(() => {
   const latest = fetchedTaxDocumentLinks.value
   return auth.canWrite('invoices') && latest?.can_unlink_tax_document_advance === true
@@ -2713,6 +2717,9 @@ const invoiceActions = computed<ActionItem[]>(() => {
       show: canTakeClientFromCard.value, disabled: b || !!clientFromCardBlocked.value,
       disabledReason: clientFromCardBlocked.value ?? undefined, run: () => { partnerFromCardOpen.value = true } },
     // ── nabídka „…“ po skupinách: Platby a párování ──
+    { key: 'link-tax-document', label: t('invoice.tax_document_advance.link_tax_document'), icon: 'link', tier: 'overflow', group: groups.payments, variant: 'primary',
+      show: isProforma.value && hasIssuedFinalInvoice.value && canLinkTaxDocumentAdvance.value && advanceTaxDocuments.value.length === 0,
+      disabled: b || linkingAdvance.value, run: () => openPairModal('tax-document') },
     { key: 'advance-drawdown-remove', label: t('invoice.advance_drawdown.remove'), icon: 'uturn', tier: 'overflow', group: groups.payments, variant: 'neutral',
       show: isDraft.value && inv.invoice_type === 'invoice' && (inv.parent_invoice?.invoice_type === 'proforma' || drawdownList.value.length > 0)
         && w && !lockedForMe.value,
@@ -3320,7 +3327,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
         </button>
       </div>
       <!-- Daňové doklady k přijatým platbám zálohy (#89) — viditelný cross-link -->
-      <div v-if="isProforma && (advanceTaxDocuments.length > 0 || canLinkTaxDocumentAdvance)"
+      <div v-if="isProforma && (advanceTaxDocuments.length > 0 || (canLinkTaxDocumentAdvance && !hasIssuedFinalInvoice))"
         class="flex flex-wrap items-center justify-between gap-3 bg-amber-50 border border-amber-500/30 rounded-lg px-4 py-2.5 text-sm mb-4"
         data-test="advance-tax-documents">
         <span v-if="advanceTaxDocuments.length > 0" class="text-amber-700 min-w-0">

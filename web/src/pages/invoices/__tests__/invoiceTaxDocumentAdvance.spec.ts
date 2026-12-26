@@ -3,6 +3,7 @@ import { shallowMount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { api } from '@/api/client'
 import type { Invoice } from '@/api/invoices'
+import type { ActionItem } from '@/components/ui/ActionBar.vue'
 
 const m = vi.hoisted(() => ({
   invoice: {} as Partial<Invoice>,
@@ -134,6 +135,52 @@ describe('vazba daňového dokladu k přijaté platbě na zálohu', () => {
     await flushPromises()
     expect(m.link).toHaveBeenCalledWith(4, 9)
     expect(wrapper.get('[data-test="advance-tax-documents"]').text()).toContain('DD-4')
+    wrapper.unmount()
+  })
+
+  it.each(['issued', 'sent', 'reminded', 'paid'] as const)('u konečné faktury ve stavu %s přesune navázání do nabídky bez varování', async status => {
+    m.invoice = { ...m.invoice, invoice_type: 'proforma', status: 'paid',
+      final_invoice: { id: 5, varsymbol: 'FV-5', status }, advance_tax_documents: [] }
+    m.candidates.mockResolvedValueOnce([{ id: 4, varsymbol: 'DD-4', currency: 'CZK', total_with_vat: 1210 }])
+    const wrapper = await detail()
+    expect(wrapper.text()).toContain('FV-5')
+    expect(wrapper.find('[data-test="advance-tax-documents"]').exists()).toBe(false)
+    const actions = (wrapper.vm as unknown as { invoiceActions: ActionItem[] }).invoiceActions
+    const link = actions.find(a => a.key === 'link-tax-document')
+    expect(link?.show).toBe(true)
+    expect(link?.tier).toBe('overflow')
+    await link?.run?.()
+    await flushPromises()
+    expect(m.candidates).toHaveBeenCalledWith(9)
+    expect(wrapper.get('[data-test="tax-document-advance-modal"]').text()).toContain('DD-4')
+    wrapper.unmount()
+  })
+
+  it('bez práva zápisu nenabídne navázání ani v nabídce u vyúčtované zálohy', async () => {
+    m.writable = false
+    m.invoice = { ...m.invoice, invoice_type: 'proforma', status: 'paid', final_invoice: { id: 5, varsymbol: 'FV-5', status: 'issued' } }
+    const wrapper = await detail()
+    const actions = (wrapper.vm as unknown as { invoiceActions: ActionItem[] }).invoiceActions
+    expect(actions.some(a => a.key === 'link-tax-document' && a.show)).toBe(false)
+    expect(wrapper.find('[data-test="advance-tax-documents"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each(['draft', 'cancelled'] as const)('konečná faktura ve stavu %s neschová výzvu k navázání', async status => {
+    m.invoice = { ...m.invoice, invoice_type: 'proforma', status: 'paid', final_invoice: { id: 5, varsymbol: 'FV-5', status } }
+    const wrapper = await detail()
+    expect(wrapper.get('[data-test="advance-tax-documents"]').text()).toContain('invoice.tax_document_advance.no_tax_documents')
+    wrapper.unmount()
+  })
+
+  it('zachová odkazy na konečnou fakturu i existující daňový doklad k platbě', async () => {
+    m.invoice = { ...m.invoice, invoice_type: 'proforma', status: 'paid',
+      final_invoice: { id: 5, varsymbol: 'FV-5', status: 'paid' },
+      advance_tax_documents: [{ id: 4, varsymbol: 'DD-4', status: 'issued' }] }
+    const wrapper = await detail()
+    expect(wrapper.text()).toContain('FV-5')
+    expect(wrapper.get('[data-test="advance-tax-documents"]').text()).toContain('DD-4')
+    expect(wrapper.text()).not.toContain('invoice.tax_document_advance.no_tax_documents')
     wrapper.unmount()
   })
 
