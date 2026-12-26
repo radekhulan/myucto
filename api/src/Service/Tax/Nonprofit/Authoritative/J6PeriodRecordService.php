@@ -215,7 +215,8 @@ final readonly class J6PeriodRecordService
     }
 
     /**
-     * Uložené záznamy pro odpověď; činnost nese `dependents`, počet rozhodnutí, která na ní stojí, rozhodnutí `entry`, doklad řádku.
+     * Uložené záznamy pro odpověď; činnost nese `dependents`, počet rozhodnutí, která na ní stojí, rozhodnutí `entry`, doklad řádku,
+     * a `funding`, klíče platných fondů a vazeb, které jeho zrušením přestanou platit.
      *
      * @param list<array<string,mixed>> $records
      * @return list<array<string,mixed>>
@@ -225,9 +226,39 @@ final readonly class J6PeriodRecordService
         $kinds = array_values(array_unique(array_column(array_filter($records, static fn (array $r): bool => $r['record_kind'] === 'activity'), 'record_key')));
         $dependents = $this->records->dependents($supplierId, $periodId, $kinds);
         $entries = $this->entries($supplierId, array_column(array_filter($records, static fn (array $r): bool => $r['record_kind'] === 'decision'), 'record_key'));
+        $standing = $this->fundingOn($supplierId, $periodId, array_filter($records, static fn (array $r): bool => $r['record_kind'] === 'decision'));
         $funding = $this->fundingViews($supplierId, $periodId, array_filter($records, static fn (array $r): bool => in_array($r['record_kind'], ['pool', 'link'], true)));
         return array_map(static fn (array $r): array => $funding[$r['id']] ?? self::view($r)
-            + ($r['record_kind'] === 'activity' ? ['dependents' => $dependents[$r['posture_key']][$r['record_key']] ?? 0] : ['entry' => $entries[$r['record_key']] ?? null]), $records);
+            + ($r['record_kind'] === 'activity' ? ['dependents' => $dependents[$r['posture_key']][$r['record_key']] ?? 0]
+                : ['entry' => $entries[$r['record_key']] ?? null, 'funding' => $standing[$r['posture_key']][$r['record_key']] ?? ['pool' => [], 'link' => []]]), $records);
+    }
+
+    /**
+     * Platné fondy a vazby, které stojí na zadaných rozhodnutích, i vazby přes fond.
+     *
+     * @return array<string,array<string,array{pool:list<string>, link:list<string>}>> postavení => řádek => klíče
+     */
+    private function fundingOn(int $supplierId, int $periodId, array $decisions): array
+    {
+        $wanted = [];
+        foreach ($decisions as $record) if ($record['state'] === 'active') $wanted[$record['posture_key']][$record['record_key']] = true;
+        $out = [];
+        foreach ($wanted === [] ? [] : array_intersect($this->records->fundingPostures($supplierId, $periodId), array_map('strval', array_keys($wanted))) as $posture) {
+            $byPool = [];
+            foreach (['pool', 'link'] as $kind) {
+                foreach ($this->records->all($supplierId, $periodId, $posture, $kind) as $key => $record) {
+                    if ($record['state'] !== 'active') continue;
+                    $lines = array_intersect_key(array_fill_keys(array_column($record['row']['supports'], 'source_id'), true), $wanted[$posture]);
+                    foreach ($record['row']['pools'] ?? [] as $pool) $lines += $byPool[$pool] ?? [];
+                    if ($kind === 'pool') $byPool[$key] = $lines;
+                    foreach ($lines as $line => $_) {
+                        $out[$posture][$line] ??= ['pool' => [], 'link' => []];
+                        $out[$posture][$line][$kind][] = (string) $key;
+                    }
+                }
+            }
+        }
+        return $out;
     }
 
     /**

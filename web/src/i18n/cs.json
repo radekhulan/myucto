@@ -51657,6 +51657,7 @@
       "cancelPool": "Vazby uložené k období, které na fondu stojí, přestanou platit.",
       "dependents": "Uložených vazeb, které na fondu stojí: {count}",
       "dependentLinks": "Zrušením přestanou platit i uložené vazby, které na fondu stojí: {count}. Uložte je pak znovu.",
+      "dependentFunding": "Zrušením přestanou platit i uložené fondy (počet: {pool}) a vazby (počet: {link}), které na rozhodnutích stojí. Uložte je pak znovu.",
       "affected": "Přepsáním rozhodnutí přestanou platit fondy (počet: {pool}) a vazby (počet: {link}) uložené k období, které na nich stojí. Uložte je znovu s celým konceptem.",
       "unchanged": "Nic se nezapsalo, stav se od náhledu změnil. Důvod je uvedený níže.",
       "refusedAfter": "Neprovedené změny fondů a vazeb, stav se od náhledu změnil: {count}. Připravte náhled znovu.",
@@ -51729,7 +51730,9 @@
         "title": "Použít uložené",
         "run": "Použít",
         "runReplace": "Nahradit uloženým",
+        "runRemove": "Odebrat z konceptu",
         "done": "Koncept používá uložený záznam.",
+        "doneRemoved": "Zrušený záznam je z konceptu odebraný.",
         "written": {
           "pool": "Změny fondů v konceptu: {count}",
           "link": "Změny vazeb v konceptu: {count}"

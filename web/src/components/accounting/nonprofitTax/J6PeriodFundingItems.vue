@@ -94,6 +94,6 @@ async function cancel(note: string) {
   </ul>
   <J6PeriodCancelDialog v-if="cancelling" :count="1" :busy="saving" @confirm="cancel" @cancel="saving ? undefined : cancelling = null">
     <p class="mt-2 text-sm font-medium">{{ fundingKeyLabel(t, cancelling.kind, cancelling.key, props.entries) }}</p>
-    <p v-if="cancelling.kind === 'pool'" class="mt-2 text-sm text-warning-700">{{ t('nonprofitTaxPeriodRecords.funding.cancelPool') }}</p>
+    <p v-if="cancelling.kind === 'pool'" data-test="period-funding-cancel-links" class="mt-2 text-sm text-warning-700">{{ cancelling.saved?.record_kind === 'pool' && cancelling.saved.dependents ? t('nonprofitTaxPeriodRecords.funding.dependentLinks', { count: cancelling.saved.dependents }) : t('nonprofitTaxPeriodRecords.funding.cancelPool') }}</p>
   </J6PeriodCancelDialog>
 </template>

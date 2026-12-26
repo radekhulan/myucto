@@ -131,7 +131,8 @@ describe('saved funding the draft does not use', () => {
     expect(actions({})).toEqual(['apply', 'take', 'cancel'])
     expect(actions({ reason: 'outdated', saved: { ...savedLink, state: 'cancelled' } })).toEqual(['apply', 'take'])
     expect(actions({ reason: 'support', reasons: [{ source_id: 'line:7', reason: 'changed' }] })).toEqual(['save', 'cancel'])
-    expect(actions({ reason: 'support', reasons: [{ source_id: 'line:7', reason: 'not_applied' }] })).toEqual(['apply', 'cancel'])
+    expect(actions({ reason: 'support', reasons: [{ source_id: 'line:7', reason: 'not_applied' }] })).toEqual(['cancel'])
+    expect(actions({ reason: 'support', reasons: [{ pool: POOL, reason: 'pool_missing' }] })).toEqual(['cancel'])
     expect(actions({ reason: 'other_posture' })).toEqual(['take', 'cancel'])
     const item = (name: string): PeriodFundingItem => ({ record_kind: 'link', record_key: LINK, class: name, conflicts: [], reasons: [], reason_count: 0, error: null, saved: savedLink })
     expect(planActions('save', item('absent'))).toEqual(['take', 'cancel'])
@@ -174,6 +175,35 @@ describe('saved funding the draft does not use', () => {
     expect(w.get(at('period-funding-step')).text()).toContain('Nic se nezapsalo')
     expect(w.get(at('period-funding-step')).text()).toContain('řádek už v podkladech není')
     expect(w.find(at('period-funding-run')).exists()).toBe(false)
+  })
+
+  it('removing a cancelled record says so instead of claiming it is used', async () => {
+    funding.missing.mockResolvedValue(missing([unused({ reason: 'outdated', saved: { ...savedLink, state: 'cancelled' } })]))
+    funding.plan.mockResolvedValue(step({ counts: { removed: 1 }, changes: 1 }))
+    funding.write.mockResolvedValue(step({ counts: { removed: 1 }, revision: 5, done: 1, remaining: 0 }))
+    const w = list()
+    await flushPromises()
+    await w.get(at('period-funding-apply')).trigger('click')
+    await flushPromises()
+    expect(w.get(at('period-funding-run')).text()).toBe('Odebrat z konceptu')
+    await w.get(at('period-funding-run')).trigger('click')
+    await flushPromises()
+    expect(toast.success).toHaveBeenCalledWith('Zrušený záznam je z konceptu odebraný.')
+  })
+
+  it('cancelling says how many pools and links stop applying', async () => {
+    funding.missing.mockResolvedValue(missing([unused({ record_kind: 'pool', record_key: POOL, saved: { ...savedPool, dependents: 3 } })]))
+    const w = list()
+    await flushPromises()
+    await w.get(at('period-funding-cancel')).trigger('click')
+    expect(w.get(at('period-funding-cancel-links')).text()).toContain('stojí: 3')
+
+    const decision = (id: number, link: string[]) => ({ ...base, id, record_kind: 'decision', record_key: 'line:' + id, state: 'active', payload: { title: 'cost', evidence: 'x' }, row: null, entry: null, funding: { pool: [POOL], link } })
+    records.list.mockResolvedValue({ head: 9, next: null, rows: [decision(1, [LINK]), decision(2, [LINK, 'line:1|line:8'])] })
+    const l = mount(J6PeriodRecordList, { props: { supplierId: 22, periodId: 7, draftId: 11, kinds: [], editable: true, reloadToken: 0 }, global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    await l.findAll(at('period-record-cancel'))[1]!.trigger('click')
+    expect(text(l.get(at('period-record-dependent-funding')).text())).toContain('fondy (počet: 1) a vazby (počet: 2)')
   })
 
   it('a write that failed halfway still hands over the new revision', async () => {

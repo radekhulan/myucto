@@ -26,7 +26,8 @@ export type PeriodRecordFunding = PeriodRecordBase & { entries?: Record<string, 
   | { record_kind: 'link'; payload: J6TaxFundingLink; row: { pools: string[]; deductible_cents: number | null; released_cents: number } })
 export type PeriodRecord =
   | PeriodRecordFunding
-  | PeriodRecordBase & { record_kind: 'decision'; payload: J6TaxDecision; row: PeriodRecordRow; entry?: PeriodRecordEntry | null }
+  /** `funding` = klíče platných fondů a vazeb, které na rozhodnutí stojí (historie je nenese). */
+  | PeriodRecordBase & { record_kind: 'decision'; payload: J6TaxDecision; row: PeriodRecordRow; entry?: PeriodRecordEntry | null; funding?: { pool: string[]; link: string[] } }
   /** `dependents` = kolik platných rozhodnutí období na doložení činnosti stojí (historie ho nenese). */
   | PeriodRecordBase & { record_kind: 'activity'; payload: J6TaxActivity; row: null; dependents?: number }
 /** `check` = ověření podkladů seznamu zaniklých pro další stránku. */

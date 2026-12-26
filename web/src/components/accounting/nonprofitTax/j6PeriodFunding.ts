@@ -39,9 +39,9 @@ export type FundingAction = 'apply' | 'save' | 'take' | 'cancel'
 /** Co s nepoužitým záznamem: použít, převzít k úpravě, uložit znovu; zrušit jde každý platný. */
 export function unusedActions(row: PeriodFundingUnused): FundingAction[] {
   const active = row.saved?.state === 'active'
-  // Rozhodnutí shodné s uloženým, jen bez původu, spraví použití, ne nové uložení.
-  const adopt = row.reasons.some(item => item.reason === 'not_applied')
-  const steps: FundingAction[] = row.reason === 'other_posture' ? ['take'] : row.reason === 'support' ? [adopt ? 'apply' : 'save'] : ['apply', ...(row.saved ? ['take' as const] : [])]
+  // Nejdřív je potřeba použít uložená rozhodnutí nebo vyřešit fond; krok jen pro tento záznam by nic nespravil a důvod to říká.
+  const waits = row.reasons.some(item => item.reason === 'not_applied' || item.reason === 'pool_missing')
+  const steps: FundingAction[] = row.reason === 'other_posture' ? ['take'] : row.reason === 'support' ? (waits ? [] : ['save']) : ['apply', ...(row.saved ? ['take' as const] : [])]
   return active ? [...steps, 'cancel'] : steps
 }
 /** Akce u řádku náhledu celého konceptu; co jde provést hromadně, tlačítko u řádku nemá. */

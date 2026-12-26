@@ -68,7 +68,7 @@ final readonly class J6PeriodFundingService
         $head = $this->records->head($context->supplierId, $context->periodId);
         $view = $this->evaluate($kind, $mode, $context, $draft, $replace, $key, $key === null, null, false);
         $this->queries->assertCurrent($context);
-        return $this->response($context->supplierId, $view, $mode, $replace, $offset) + ['revision' => $context->revision, 'head' => $head,
+        return $this->response($context, $view, $mode, $replace, $offset, true) + ['revision' => $context->revision, 'head' => $head,
             'check' => $this->cursors->encode(self::binding($context), ['at' => time(), 'prior' => $view['prior'], 'unproven' => $view['unproven'], 'years' => $view['years']])];
     }
 
@@ -92,7 +92,7 @@ final readonly class J6PeriodFundingService
             $this->records->assertHead($context->supplierId, $context->periodId, $expectedHead);
             $view = $this->evaluate($kind, $mode, $context, $draft, $replace, $key, false, $checked, true);
             [$revision, $done] = $mode === 'save' ? $this->store($context, $draft, $view, $replace) : $this->copy($context, $view);
-            return $this->response($context->supplierId, $view, $mode, $replace, 0) + ['revision' => $revision, 'done' => $done,
+            return $this->response($context, $view, $mode, $replace, 0, false) + ['revision' => $revision, 'done' => $done,
                 'remaining' => count(self::pending($view, $mode, $replace)) - $done,
                 'head' => $this->records->head($context->supplierId, $context->periodId, true)];
         });
@@ -250,9 +250,11 @@ final readonly class J6PeriodFundingService
     /** Stránka seznamu {@see missing()} pro odpověď; `head` potřebuje zrušení uloženého záznamu přímo ze seznamu. */
     public function missingPage(J6DraftContext $context, array $missing, int $offset): array
     {
+        $listed = array_slice($missing['rows'], $offset, self::ITEMS);
+        $shown = $this->savedViews($context, array_column($listed, 'saved'), true);
         $rows = array_map(static fn (array $row): array => ['record_kind' => $row['record_kind'], 'record_key' => $row['record_key'], 'reason' => $row['reason'],
             'reasons' => array_slice($row['reasons'], 0, self::REASONS), 'reason_count' => count($row['reasons']),
-            'saved' => $row['saved'] === null ? null : J6PeriodRecordService::view($row['saved'])], array_slice($missing['rows'], $offset, self::ITEMS));
+            'saved' => $row['saved'] === null ? null : $shown[$row['saved']['id']]], $listed);
         return ['count' => $missing['count'], 'hash' => $missing['hash'], 'rows' => $rows, 'entries' => $this->entries($context->supplierId, $rows),
             'next' => $offset + self::ITEMS < $missing['count'] ? $offset + self::ITEMS : null, 'head' => $this->records->head($context->supplierId, $context->periodId)];
     }
@@ -287,6 +289,13 @@ final readonly class J6PeriodFundingService
             };
         }
         return $out;
+    }
+
+    /** Uložené záznamy stránky pro odpověď. @param list<?array> $records @return array<int,array<string,mixed>> podle id */
+    private function savedViews(J6DraftContext $context, array $records, bool $dependents): array
+    {
+        $records = array_values(array_filter($records));
+        return array_column($dependents ? $this->decisions->views($context->supplierId, $context->periodId, $records) : array_map(J6PeriodRecordService::view(...), $records), null, 'id');
     }
 
     /** Doklady řádků, o kterých odpověď mluví. @return array<string,array{document_no:?string, description:?string}> */
@@ -419,6 +428,10 @@ final readonly class J6PeriodFundingService
             foreach ($saved as $id => &$record) if ($id !== $key) $record['fits'] = false;
             unset($record);
             $classes = J6FundingPeriodPlan::apply($mine, $saved, $replace);
+            // Jeden záznam se použitím z konceptu neodebere, i když jeho opory nesedí: nápravou jsou často jen rozhodnutí členů,
+            // která tento krok nepoužívá. Odebere se jen zrušený. Do té doby ho vypisuje seznam nepoužitých.
+            $kept = ['confirm_removed' => 'confirm', 'conflict_removed' => 'conflict'][$classes[$key]['class'] ?? ''] ?? null;
+            if ($kept !== null) $classes[$key]['class'] = $kept;
         }
         return array_intersect_key($classes, [$key => 1]);
     }
@@ -448,15 +461,22 @@ final readonly class J6PeriodFundingService
         // Token jiného druhu nebo jiného obsahu konceptu nemusel ověřit všechny roky, na kterých zápis stojí.
         if (($checked['prior'] ?? null) !== null && array_diff($years, $checked['years'] ?? []) !== []) throw self::expired();
         $unproven = $checked !== null ? $checked['unproven'] : $this->prior->unproven($heads, array_values($earlier));
-        $rows = $this->prior->rows($heads, $earlier);
+        // Neplatný rok se už nečte: starší formát posouzení by místo důvodu u fondu skončil chybou celého náhledu.
+        $rows = $this->prior->rows($heads, array_filter($earlier, static fn (int $period): bool => !in_array($period, $unproven, true)));
         foreach ($earlier as $id => $period) {
             $row = $rows[$id] ?? null;
-            $reason = match (true) { $heads[$period]['status'] !== 'confirmed' => 'prior_unconfirmed', $row === null => 'prior_missing', in_array($period, $unproven, true) => 'prior_unproven', default => null };
+            $reason = match (true) { $heads[$period]['status'] !== 'confirmed' => 'prior_unconfirmed', in_array($period, $unproven, true) => 'prior_unproven', $row === null => 'prior_missing', default => null };
             $lines[$id] = ['support' => $reason === null ? [$id, 'prior', $row['fact_hash']] : null, 'reason' => $reason, 'record' => null, 'prior' => true, 'row' => $row['row'] ?? null];
         }
         $memo = null;
         // Čerpání dřívějších let čte jen fond s doloženou úpravou; pro všechny takové fondy najednou.
-        $drawdowns = function () use (&$memo, $heads, $ids): array { return $memo ??= $this->prior->drawdowns($heads, $ids); };
+        $drawdowns = function () use (&$memo, $heads, $ids): array|false {
+            try {
+                return $memo ??= $this->prior->drawdowns($heads, $ids);
+            } catch (NonprofitTaxAssessmentException) {
+                return $memo = false; // Rok ve starším formátu posouzení: čerpání nejde ověřit, fond tedy nestojí na doloženém stavu.
+            }
+        };
         return ['lines' => $lines, 'drawdowns' => $drawdowns, 'prior' => $digest, 'unproven' => $unproven, 'years' => $years];
     }
 
@@ -471,7 +491,11 @@ final readonly class J6PeriodFundingService
         }
         if ($reasons !== []) return [null, $reasons];
         // Částku doložené úpravy výpočet proti schodku neověřuje, zastaralá by se použila mlčky.
-        if (isset($payload['prior_period_review'])) foreach ($members as $member) array_push($list, ...(($supports['drawdowns'])()[$member] ?? []));
+        if (isset($payload['prior_period_review'])) {
+            $drawdowns = ($supports['drawdowns'])();
+            if ($drawdowns === false) return [null, [['reason' => 'prior_unproven']]];
+            foreach ($members as $member) array_push($list, ...($drawdowns[$member] ?? []));
+        }
         return [J6FundingPeriodPlan::supportHash($list), []];
     }
 
@@ -712,7 +736,8 @@ final readonly class J6PeriodFundingService
     }
 
     /** `changes` = zásahy s touto volbou; `replaceable` = odlišné ruční záznamy, které by volba nahradila. */
-    private function response(int $supplierId, array $view, string $mode, bool $replace, int $offset): array
+    /** @param bool $dependents u uložených fondů i počet vazeb, které na nich stojí; potřebuje ho náhled, ze kterého jde fond zrušit */
+    private function response(J6DraftContext $context, array $view, string $mode, bool $replace, int $offset, bool $dependents): array
     {
         $counts = $items = [];
         $replaceable = 0;
@@ -724,15 +749,17 @@ final readonly class J6PeriodFundingService
             if ($item['class'] === 'manual' && $saved === null) continue;
             $items[] = [(string) $id, $item, $saved];
         }
-        $page = array_map(static function (array $entry) use ($view): array {
+        $listed = array_slice($items, $offset, self::ITEMS);
+        $shown = $this->savedViews($context, array_column($listed, 2), $dependents);
+        $page = array_map(static function (array $entry) use ($view, $shown): array {
             [$id, $item, $saved] = $entry;
             $reasons = $view['notes'][$id] ?? [];
             $error = $view['mine'][$id]['error'] ?? null;
             return ['record_kind' => $view['kind'], 'record_key' => $id, 'class' => $item['class'], 'conflicts' => $item['conflicts'] ?? [],
                 'reasons' => array_slice($reasons, 0, self::REASONS), 'reason_count' => count($reasons), 'error' => $item['class'] === 'refused' ? $error : null,
-                'saved' => $saved === null ? null : J6PeriodRecordService::view($saved)];
-        }, array_slice($items, $offset, self::ITEMS));
-        return ['counts' => $counts, 'items' => $page, 'entries' => $this->entries($supplierId, $page), 'item_count' => count($items), 'replaceable' => $replaceable,
+                'saved' => $saved === null ? null : $shown[$saved['id']]];
+        }, $listed);
+        return ['counts' => $counts, 'items' => $page, 'entries' => $this->entries($context->supplierId, $page), 'item_count' => count($items), 'replaceable' => $replaceable,
             'changes' => count(self::pending($view, $mode, $replace))];
     }
 

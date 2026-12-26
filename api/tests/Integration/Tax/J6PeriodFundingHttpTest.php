@@ -21,6 +21,7 @@ use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Nonprofit\Capital\CapitalService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodRecordService;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Service\Tenant\TenantDomainContext;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
@@ -80,8 +81,11 @@ final class J6PeriodFundingHttpTest extends TestCase
     }
 
     /** Druhý autor dostane fondy i vazbu celé, výsledek je stejný a posouzení jde potvrdit bez souhlasu. */
-    public function testFundingReachesAnotherAuthorAndConfirms(): void
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testFundingReachesAnotherAuthorAndConfirms(bool $gift): void
     {
+        $this->gift = $gift;
         $draft = $this->example();
         $before = $this->preview($draft);
         $this->saveAll($draft);
@@ -94,6 +98,14 @@ final class J6PeriodFundingHttpTest extends TestCase
         $after = $this->preview($other);
         self::assertSame($before['summary'], $after['summary']);
         self::assertSame(['count' => 0, 'hash' => null, 'rows' => [], 'entries' => [], 'next' => null, 'head' => $this->head()], $after['missing_funding']);
+        // Vlastní koncept po resetu: použití vrátí totéž.
+        [$status, $reset] = $this->http('POST', $this->path($other) . '/reset', ['expected_revision' => $other['revision_no'], 'profile' => $this->profile()]);
+        self::assertSame(200, $status, json_encode($reset));
+        self::assertSame([], $this->contents($reset['draft'])['pools']);
+        $other = $this->applyAll($reset['draft']);
+        self::assertSame($this->contents($draft), $this->contents($other));
+        $after = $this->preview($other);
+        self::assertSame($before['summary'], $after['summary']);
         self::assertSame(200, $this->confirm($other, $after)[0]);
     }
 
@@ -587,6 +599,110 @@ final class J6PeriodFundingHttpTest extends TestCase
         self::assertSame(['confirm_removed' => 2], $this->funding('pool', 'apply', ['revision_no' => $applied['revision']] + $other)['counts'], 'Zápis provede, co náhled slíbil.');
     }
 
+    /** Rozhodnutí, které přišlo jen o původ, spraví použití rozhodnutí. Použití samotného fondu ho z konceptu neodebere. */
+    public function testSingleApplyNeverRemovesAValidRecord(): void
+    {
+        $this->saveAll($this->example());
+        $this->actor = $this->borek;
+        $other = $this->applyAll($this->open());
+        $before = $this->contents($other);
+        $other = $this->patch($other, 'decisions', [['source_id' => 'line:' . $this->refund, 'payload' => $this->grantPayload()]]);
+        $keys = ['pool' => 'revenue|line:' . $this->grant, 'link' => 'line:' . $this->grant . '|line:' . $this->cost];
+        self::assertSame([['pool', 'support'], ['link', 'support']], $this->reasons($this->preview($other)));
+        foreach ($keys as $kind => $key) {
+            $path = $this->path($other) . '/period-funding/' . $kind . '/apply';
+            $plan = $this->http('POST', $path . '-plan', ['revision' => $other['revision_no'], 'key' => $key])[1];
+            self::assertSame([['confirm' => 1], 0], [$plan['counts'], $plan['changes']], $kind);
+            [$status, $write] = $this->http('POST', $path, ['revision' => $other['revision_no'], 'key' => $key, 'expected_head' => $plan['head'], 'check' => $plan['check']]);
+            self::assertSame([200, 0, $other['revision_no']], [$status, $write['done'], $write['revision']]);
+        }
+        self::assertSame($before, $this->contents($other));
+        $other = $this->decisionsOnly($other);
+        self::assertSame(0, $this->preview($other)['missing_funding']['count'], 'Použití rozhodnutí vrátí platnost fondu i vazbě.');
+    }
+
+    /** Vratka zaúčtovaná až po uložení vazby: výpočet ji ohlásí, po zařazení do fondu vazbu nezkrátí a potvrdit nejde. */
+    public function testRefundPostedAfterTheLinkWasSaved(): void
+    {
+        $draft = $this->example();
+        $this->saveAll($draft);
+        $this->actor = $this->borek;
+        $other = $this->applyAll($this->open());
+        $late = 'line:' . $this->line('648', '30000.00', 'debit');
+        $other = $this->restore($other);
+        $preview = fn (array $draft): array => $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertNotSame(200, $preview($other)[0], 'Vratka bez rozhodnutí.');
+        $other = $this->patch($other, 'decisions', [['source_id' => $late, 'payload' => $this->grantPayload()]]);
+        $other = $this->patch($other, 'funding-pools/revenue/' . rawurlencode('line:' . $this->grant) . '/members', [$late]);
+        $link = $this->contents($other)['links'];
+        self::assertSame(6000000, $this->http('GET', $this->path($other) . '/funding-links')[1]['rows'][0]['payload']['amount_cents']);
+        [$status, $refused] = $preview($other);
+        self::assertSame(422, $status, 'Vazba 60 000 nad čistých 50 000 Kč.');
+        $this->walk('save', $other);
+        self::assertSame(['overwrite' => 1, 'same' => 1], $this->sorted($this->funding('pool', 'save', $other, true)['counts']));
+        self::assertSame($link, $this->contents($other)['links']);
+        self::assertSame([422, $refused['error']['code']], [$preview($other)[0], $preview($other)[1]['error']['code']], 'Uložení vazbu nezkrátilo.');
+    }
+
+    /** Uzavřené období, cizí firma a změna jiného autora mezi náhledem a zápisem. */
+    public function testFundingWritesAreGuarded(): void
+    {
+        $draft = $this->example();
+        $this->saveAll($draft);
+        $pool = $this->record('pool', 'revenue|line:' . $this->grant);
+        $this->actor = $this->borek;
+        $other = $this->decisionsOnly($this->open());
+        $path = $this->path($other) . '/period-funding/';
+        $plans = [];
+        foreach (['pool/save', 'pool/apply', 'link/save', 'link/apply'] as $step) $plans[$step] = $this->http('POST', $path . $step . '-plan', ['revision' => $other['revision_no']])[1];
+        $write = fn (string $step): array => $this->http('POST', $path . $step, ['revision' => $other['revision_no'], 'expected_head' => $plans[$step]['head'], 'check' => $plans[$step]['check']]);
+        $take = ['revision' => $other['revision_no'], 'record_id' => $pool['id'], 'expected_head' => $plans['pool/save']['head']];
+
+        $this->cancel('link');
+        foreach (array_keys($plans) as $step) self::assertSame([409, 'nonprofit_tax_period_records_changed'], $this->codes($write($step)), $step);
+        self::assertSame([409, 'nonprofit_tax_period_records_changed'], $this->codes($this->http('POST', $path . 'take', $take)));
+
+        [$own, $period] = [$this->supplier, $this->period];
+        [$this->supplier, $this->period] = $this->company();
+        self::assertSame(404, $this->http('POST', $this->path($other) . '/period-funding/pool/apply-plan', ['revision' => $other['revision_no']])[0]);
+        $foreign = $this->open();
+        self::assertSame([404, 'nonprofit_tax_period_record_not_found'], $this->codes($this->http('POST', $this->path($foreign) . '/period-funding/take-plan', ['revision' => $foreign['revision_no'], 'record_id' => $pool['id']])));
+        self::assertSame([404, 'nonprofit_tax_period_record_not_found'], $this->codes($this->http('POST', $this->path($foreign) . '/period-funding/take', ['revision' => $foreign['revision_no'], 'record_id' => $pool['id'], 'expected_head' => 0])));
+        [$this->supplier, $this->period] = [$own, $period];
+
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE id=?")->execute([$this->period]);
+        foreach (array_keys($plans) as $step) {
+            self::assertSame([409, 'nonprofit_tax_period_locked'], $this->codes($write($step)), $step);
+            self::assertSame([409, 'nonprofit_tax_period_locked'], $this->codes($this->http('POST', $path . $step . '-plan', ['revision' => $other['revision_no']])), $step);
+        }
+        self::assertSame([409, 'nonprofit_tax_period_locked'], $this->codes($this->http('POST', $path . 'take', $take)));
+        self::assertSame([], $this->contents($other)['pools']);
+    }
+
+    /** Zrušení rozhodnutí nebo fondu předem řekne, které fondy a vazby tím přestanou platit. */
+    public function testCancellingNamesTheFundingThatStandsOnTheRecord(): void
+    {
+        $this->saveAll($this->example());
+        $rows = array_column($this->http('GET', $this->base() . '/period-records')[1]['rows'], null, 'record_key');
+        $pool = 'revenue|line:' . $this->grant;
+        $link = 'line:' . $this->grant . '|line:' . $this->cost;
+        self::assertSame(['pool' => [$pool], 'link' => [$link]], $rows['line:' . $this->refund]['funding'], 'Vazba přes fond.');
+        $this->actor = $this->borek;
+        $missing = $this->http('GET', $this->path($this->open()) . '/period-funding/missing')[1]['rows'];
+        self::assertSame(1, array_column($missing, null, 'record_key')[$pool]['saved']['dependents']);
+    }
+
+    /** Dřívější rok ve starším formátu posouzení: fond k uložení není, rozhodnutí a ostatní ano. */
+    public function testLegacyEarlierYearRefusesOnlyTheFunding(): void
+    {
+        [$draft, $year] = $this->priorYear();
+        $this->pdo->prepare("INSERT INTO nonprofit_tax_assessments(supplier_id,period_id,revision_no,status,reason,ruleset,storage_version,input_hash,request_hash,idempotency_key,snapshot_json,assessment_json,result_json,created_by)
+            VALUES(?,?,2,'confirmed','Syntetické starší posouzení',?,'legacy_json_v1',?,?,'starsi','{}','{}','{}',?)")
+            ->execute([$this->supplier, $year, NonprofitTaxRules::VERSION, str_repeat('a', 64), str_repeat('b', 64), $this->alena]);
+        $plan = $this->http('POST', $this->path($draft) . '/period-funding/pool/save-plan', ['revision' => $draft['revision_no']]);
+        self::assertSame([200, ['refused' => 1], 'prior_unproven'], [$plan[0], $plan[1]['counts'] ?? $plan[1], $plan[1]['items'][0]['reasons'][0]['reason'] ?? null]);
+    }
+
     /** Token z náhledu, který dřívější rok neověřoval, zápis s tímto rokem nepustí. */
     public function testCheckCoversOnlyTheYearsItProved(): void
     {
@@ -647,6 +763,8 @@ final class J6PeriodFundingHttpTest extends TestCase
         self::assertSame(['decision'], array_values(array_unique(array_diff(array_column($this->http('GET', $this->base() . '/period-records')[1]['rows'], 'record_kind'), ['activity']))), 'Seznam bez druhu fondy nevrací.');
     }
 
+    /** Zdroj příkladu je dar místo dotace. */
+    private bool $gift = false;
     private int $grant;
     private int $refund;
     private int $cost;
@@ -723,6 +841,8 @@ final class J6PeriodFundingHttpTest extends TestCase
 
     private function grantPayload(): array
     {
+        if ($this->gift) return ['title' => 'gift', 'evidence' => 'Syntetická darovací smlouva', 'facts' => ['claim_exemption' => false, 'asset_purpose' => false,
+            'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => 'Syntetické doložení příslušnosti']];
         return ['title' => 'public_operating_grant', 'evidence' => 'Syntetická smlouva', 'facts' => ['public_budget' => true]];
     }
 

@@ -136,6 +136,11 @@ function askCancel(records: PeriodRecord[]) {
 }
 const dependentLinks = computed(() => (cancelling.value ?? []).reduce((total, row) => total + (row.record_kind === 'pool' ? row.dependents ?? 0 : 0), 0))
 const dependents = computed(() => (cancelling.value ?? []).reduce((total, row) => total + (row.record_kind === 'activity' ? row.dependents ?? 0 : 0), 0))
+/** Fondy a vazby, které stojí na rušených rozhodnutích; jeden záznam jich může mít víc společných. */
+const dependentFunding = computed(() => {
+  const count = (kind: 'pool' | 'link') => new Set((cancelling.value ?? []).flatMap(row => row.record_kind === 'decision' ? row.funding?.[kind] ?? [] : [])).size
+  return { pool: count('pool'), link: count('link') }
+})
 /** Rozběhnuté zrušení už zastavit nejde, dialog proto počká na jeho výsledek. */
 function closeCancel() {
   if (!saving.value) cancelling.value = null
@@ -236,6 +241,7 @@ async function confirmCancel(note: string) {
     <J6PeriodCancelDialog v-if="cancelling" :count="cancelling.length" :busy="saving" @confirm="confirmCancel" @cancel="closeCancel">
       <p v-if="cancelling.length === 1" data-test="period-record-cancel-what" class="mt-2 text-sm"><span class="font-medium">{{ label(cancelling[0]!) }}</span><br /><template v-if="entry(cancelling[0]!)">{{ entry(cancelling[0]!) }}<br /></template>{{ content(cancelling[0]!) }}</p>
       <p v-if="dependents > 0" data-test="period-record-dependents" class="mt-2 text-sm text-warning-700">{{ t('nonprofitTaxPeriodRecords.list.dependentsLost', { count: dependents }, dependents) }}</p>
+      <p v-if="dependentFunding.pool || dependentFunding.link" data-test="period-record-dependent-funding" class="mt-2 text-sm text-warning-700">{{ t('nonprofitTaxPeriodRecords.funding.dependentFunding', dependentFunding) }}</p>
       <p v-if="dependentLinks > 0" data-test="period-record-dependent-links" class="mt-2 text-sm text-warning-700">{{ t('nonprofitTaxPeriodRecords.funding.dependentLinks', { count: dependentLinks }) }}</p>
     </J6PeriodCancelDialog>
   </div>

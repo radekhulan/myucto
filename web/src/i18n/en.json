@@ -48783,6 +48783,7 @@
       "cancelPool": "Links saved for the period that rely on this pool will no longer apply.",
       "dependents": "Saved links that rely on this pool: {count}",
       "dependentLinks": "Saved links that rely on the pool will no longer apply: {count}. Save them again afterwards.",
+      "dependentFunding": "Saved pools ({pool}) and links ({link}) that rely on the decisions will no longer apply. Save them again afterwards.",
       "affected": "Overwriting the decisions invalidates the pools ({pool}) and links ({link}) saved for the period that rely on them. Save them again with the whole draft.",
       "unchanged": "Nothing was written, the state changed since the preview. The reason is shown below.",
       "refusedAfter": "Pool and link changes not made because the state changed since the preview: {count}. Prepare the preview again.",
@@ -48855,7 +48856,9 @@
         "title": "Use saved",
         "run": "Use",
         "runReplace": "Replace with saved",
+        "runRemove": "Remove from the draft",
         "done": "The draft uses the saved record.",
+        "doneRemoved": "The cancelled record was removed from the draft.",
         "written": {
           "pool": "Pool changes in the draft: {count}",
           "link": "Link changes in the draft: {count}"

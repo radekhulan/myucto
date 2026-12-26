@@ -94,7 +94,7 @@ async function run() {
     }
     written = true
     if (gone) return
-    toast.success(t(`nonprofitTaxPeriodRecords.funding.${mode}.done`))
+    toast.success(t(`nonprofitTaxPeriodRecords.funding.${mode}.` + (name.value === 'removed' ? 'doneRemoved' : 'done')))
     await reload()
     emit('close')
   } catch (value) {
@@ -144,7 +144,7 @@ async function run() {
 
     <div class="flex flex-wrap gap-2">
       <button v-if="runnable" type="button" data-test="period-funding-run" class="whitespace-nowrap" :class="btnFilled(props.mode === 'save' ? 'success' : 'primary')" :disabled="running || props.disabled" @click="run">
-        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t(`nonprofitTaxPeriodRecords.funding.${props.mode}.` + (name === 'overwrite' || name === 'replace' || taking?.replaces ? 'runReplace' : 'run')) }}
+        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t(`nonprofitTaxPeriodRecords.funding.${props.mode}.` + (name === 'removed' ? 'runRemove' : name === 'overwrite' || name === 'replace' || taking?.replaces ? 'runReplace' : 'run')) }}
       </button>
       <button type="button" data-test="period-funding-close" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="running" @click="emit('close')">
         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t(runnable ? 'common.cancel' : 'common.close') }}
