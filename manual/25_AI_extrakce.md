@@ -449,7 +449,11 @@ AI extrakce neběží natvrdo nad jedním modelem, MyÚčto.cz nabízí **AI br�
 vybere podle toho, co už používá, kde chce mít API klíč a jaké má požadavky na rezidenci dat:
 
 - **Anthropic Claude** - vlastní klíč z Claude Console. Výchozí je `claude-sonnet-5-5`. Claude čte PDF přímo jako dokument.
-  V nabídce jsou i `claude-haiku-5-5`, `claude-opus-5-5` a `claude-fable-5-2`.
+  V nabídce jsou i `claude-haiku-5-5`, `claude-sonnet-5-6`, `claude-opus-5-5`, `claude-opus-5-6` a `claude-fable-5-2`.
+  Sonnet 5.6 a Opus 5.6 vyberete ručně ve **Firma → AI nastavení**. Přidání těchto modelů nemění uloženou volbu firmy.
+  U [Opus 5.6](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide) vyžaduje Anthropic uchování dat
+  po dobu 30 dnů, pokud vaše organizace nemá pro tento model povolený režim bez uchovávání dat (ZDR).
+  Před odesláním dokladů ověřte podmínky svého účtu a nastavení pracovního prostoru u poskytovatele.
 - **Azure OpenAI** - zadáte název vlastního nasazeného modelu a adresu Azure. Azure se hodí, pokud firma využívá vlastní
   smlouvu s Microsoftem nebo potřebuje provoz v evropském regionu.
 - **OpenAI** (přímé API) - vlastní klíč z platformy OpenAI. Výchozí je `gpt-6-luna`, pro náročné doklady lze zvolit

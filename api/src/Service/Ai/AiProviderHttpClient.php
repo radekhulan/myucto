@@ -706,22 +706,22 @@ final class AiProviderHttpClient
             if ($response->getStatusCode() !== 200) {
                 return ['ok' => false, 'error' => $this->httpError($response->getStatusCode(), $body)];
             }
-            $data = null;
-            foreach (($body['content'] ?? []) as $part) {
-                if (!$structuredOutput && ($part['type'] ?? null) === 'tool_use' && is_array($part['input'] ?? null)) {
-                    $data = $part['input'];
-                    break;
-                }
-                if ($structuredOutput && ($part['type'] ?? null) === 'text' && is_string($part['text'] ?? null)) {
-                    $data = json_decode($part['text'], true);
-                    break;
-                }
-            }
             if (($body['stop_reason'] ?? '') === 'refusal') {
                 return ['ok' => false, 'error' => 'refusal'];
             }
-            if ($structuredOutput && ($body['stop_reason'] ?? '') === 'max_tokens') {
+            if (($body['stop_reason'] ?? '') === 'max_tokens') {
                 return ['ok' => false, 'error' => 'max_tokens'];
+            }
+            $data = null;
+            if ($structuredOutput) {
+                $data = json_decode(AnthropicClient::responseText(is_array($body) ? $body : null), true);
+            } else {
+                foreach (($body['content'] ?? []) as $part) {
+                    if (($part['type'] ?? null) === 'tool_use' && is_array($part['input'] ?? null)) {
+                        $data = $part['input'];
+                        break;
+                    }
+                }
             }
             $usage = ['input_tokens' => (int) ($body['usage']['input_tokens'] ?? 0), 'output_tokens' => (int) ($body['usage']['output_tokens'] ?? 0)];
             $model = (string) ($body['model'] ?? $ctx['model']);

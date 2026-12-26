@@ -738,6 +738,60 @@ final class AiProviderContractTest extends TestCase
         self::assertSame(16384, $payload['max_tokens']);
     }
 
+    public function testClaude56ModelsAreOptionalAndReadSplitTextBlocks(): void
+    {
+        foreach (['claude-sonnet-5-6', 'claude-opus-5-6'] as $model) {
+            self::assertContains($model, LlmProviderCapabilities::anthropic()->models);
+            self::assertSame($model, LlmProviderCapabilities::resolveModel('anthropic', $model));
+            [$client, $history] = $this->anthropicClient([
+                'content' => [
+                    ['type' => 'thinking', 'thinking' => 'ignored'],
+                    ['type' => 'text', 'text' => '{"total_with_vat":15'],
+                    ['type' => 'tool_use', 'text' => 'ignored'],
+                    ['type' => 'text', 'text' => '02.5}'],
+                ],
+                'stop_reason' => 'end_turn',
+            ]);
+            $result = $client->extractPdfTotal(1, '%PDF-1.4', $model);
+            self::assertSame(1502.5, $result['total'] ?? null);
+            $payload = json_decode((string) $history[0]['request']->getBody(), true);
+            self::assertSame($model, $payload['model']);
+            self::assertSame(4000, $payload['max_tokens']);
+            self::assertSame('low', $payload['output_config']['effort']);
+        }
+    }
+
+    public function testClaudeFuelStatementAndLegacyAccountExtraction(): void
+    {
+        [$client, $history] = $this->anthropicClient(['content' => [
+            ['type' => 'text', 'text' => '{"transactions":[{"litres":13}],"bank_account":"123'],
+            ['type' => 'text', 'text' => '456/0100"}'],
+        ]]);
+        $fuel = $client->extractFuelTransactions(1, '%PDF-1.4', 'claude-sonnet-5-6');
+        self::assertSame([['litres' => 13]], $fuel['transactions'] ?? null);
+        self::assertSame(16384, json_decode((string) $history[0]['request']->getBody(), true)['max_tokens']);
+        $account = $client->extractPaymentAccount(1, '%PDF-1.4', 'claude-haiku-4-5-20251001');
+        self::assertSame('123456/0100', $account['bank_account'] ?? null);
+        $legacy = json_decode((string) $history[1]['request']->getBody(), true);
+        self::assertSame(200, $legacy['max_tokens']);
+        self::assertArrayNotHasKey('output_config', $legacy);
+    }
+
+    public function testClaudeNeverAcceptsTruncatedOrRefusedExtractionEvenWithValidJson(): void
+    {
+        foreach (['max_tokens' => 'limit', 'refusal' => 'odmítl'] as $stop => $message) {
+            foreach (['extractInvoice', 'extractFuelTransactions', 'extractPaymentAccount', 'extractPdfTotal'] as $method) {
+                [$client] = $this->anthropicClient([
+                    'content' => [['type' => 'text', 'text' => '{"transactions":[],"total_with_vat":20}']],
+                    'stop_reason' => $stop,
+                ]);
+                $result = $client->$method(1, '%PDF-1.4', 'claude-sonnet-5-6');
+                self::assertFalse($result['ok'], $method);
+                self::assertStringContainsString($message, $result['error']);
+            }
+        }
+    }
+
     public function testAnthropicInvoice_truncatedOutputReportsLimitInsteadOfInvalidJson(): void
     {
         [$client] = $this->anthropicClient([

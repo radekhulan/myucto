@@ -99,7 +99,8 @@ final class AiProviderHttpClientAttachmentsTest extends TestCase
         $history = [];
         $json = new Response(200, [], json_encode([
             'model' => 'claude-sonnet-5-5', 'stop_reason' => 'end_turn',
-            'content' => [['type' => 'thinking', 'thinking' => '', 'signature' => 'x'], ['type' => 'text', 'text' => '{"answer":"ok"}']],
+            'content' => [['type' => 'thinking', 'thinking' => '', 'signature' => 'x'],
+                ['type' => 'text', 'text' => '{"answer":"o'], ['type' => 'text', 'text' => 'k"}']],
             'usage' => ['input_tokens' => 10, 'output_tokens' => 2],
         ]));
         $client = FakeAiProviderHttpClientFactory::create($this, 'anthropic', [$json, self::anthropicOk()], $history);
@@ -135,7 +136,7 @@ final class AiProviderHttpClientAttachmentsTest extends TestCase
         self::assertTrue(LlmProviderCapabilities::anthropicThinksByDefault('claude-sonnet-5'));
         self::assertFalse(LlmProviderCapabilities::anthropicThinksByDefault('claude-opus-4-8'));
         self::assertFalse(LlmProviderCapabilities::anthropicThinksByDefault('claude-haiku-4-5-20251001'));
-        foreach (['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'] as $m) {
+        foreach (['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2'] as $m) {
             self::assertTrue(LlmProviderCapabilities::anthropicRejectsForcedToolChoice($m), $m);
         }
         foreach (['claude-haiku-5-5', 'claude-haiku-4-5', 'claude-sonnet-5', 'claude-opus-5', 'claude-fable-5', 'claude-opus-4-8'] as $m) {

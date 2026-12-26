@@ -27,7 +27,7 @@ final class AnthropicClient implements LlmGatewayInterface, PdfBundleBoundaryGat
     public const WORKSPACE_ID_MAX = 128;
     private const TIMEOUT = 300; // PDF extraction trvá 10-30s typicky, doklad s desítkami položek i přes 2 minuty
     // Stejný strop jako OpenAI/Gemini/Azure. S 4096 se faktura s ~40+ položkami usekla uprostřed JSON.
-    private const INVOICE_MAX_TOKENS = 16384;
+    private const EXTRACTION_MAX_TOKENS = 16384;
     private const MAX_PDF_BYTES = 32 * 1024 * 1024; // 32 MiB hard limit (Anthropic limit)
     private const MAX_RETRIES = 3;
     private const MAX_RETRY_SLEEP = 65; // seconds — pokrývá 1-minute token bucket reset
@@ -750,7 +750,7 @@ EOT . "\n\n" . InvoiceExtractionPrompt::exchangeRateFieldRules() . "\n\n" . Invo
         try {
             ['code' => $code, 'body' => $body] = $this->postWithRetry([
                 'model' => $model,
-                'max_tokens' => self::INVOICE_MAX_TOKENS,
+                'max_tokens' => self::EXTRACTION_MAX_TOKENS,
                 'system' => $systemPrompt,
                 'messages' => [[
                     'role' => 'user',
@@ -784,10 +784,6 @@ EOT . "\n\n" . InvoiceExtractionPrompt::exchangeRateFieldRules() . "\n\n" . Invo
             $text = preg_replace('/^```(?:json)?\s*|\s*```\s*$/m', '', $text);
             $data = json_decode((string) $text, true);
             if (!is_array($data)) {
-                if (($body['stop_reason'] ?? null) === 'max_tokens') {
-                    return ['ok' => false, 'error' => 'Claude nestihl vrátit celý doklad (limit ' . self::INVOICE_MAX_TOKENS
-                        . ' výstupních tokenů), doklad má nejspíš příliš mnoho položek.'];
-                }
                 return ['ok' => false, 'error' => 'Claude vrátil invalid JSON: ' . substr($text, 0, 200)];
             }
 
@@ -863,7 +859,7 @@ EOT;
         try {
             ['code' => $code, 'body' => $body] = $this->postWithRetry([
                 'model'      => $model,
-                'max_tokens' => 8192,
+                'max_tokens' => self::EXTRACTION_MAX_TOKENS,
                 'system'     => $systemPrompt,
                 'messages'   => [[
                     'role'    => 'user',
@@ -1238,6 +1234,10 @@ EOT;
             if ($code === 200 && is_array($body) && ($body['stop_reason'] ?? null) === 'refusal') {
                 return ['code' => 422, 'body' => ['error' => ['message' => 'Claude požadavek odmítl (bezpečnostní filtr poskytovatele).']]];
             }
+            if ($supplierId !== null && $code === 200 && ($body['stop_reason'] ?? null) === 'max_tokens') {
+                return ['code' => 422, 'body' => ['error' => ['message' => 'Claude nestihl vrátit celý doklad (limit '
+                    . $payload['max_tokens'] . ' výstupních tokenů). Zkuste jiný model nebo kratší výpis.']]];
+            }
             if ($code !== 429 || $attempt >= self::MAX_RETRIES) {
                 return ['code' => $code, 'body' => is_array($body) ? $body : null];
             }
@@ -1252,20 +1252,15 @@ EOT;
         }
     }
 
-    /**
-     * Text odpovědi. Generace 5 může začít blokem `thinking`, proto se bere první
-     * textový blok, ne `content[0]`.
-     *
-     * @param array<string,mixed>|null $body
-     */
-    private static function responseText(?array $body): string
+    public static function responseText(?array $body): string
     {
-        foreach (($body['content'] ?? []) as $part) {
-            if (($part['type'] ?? null) === 'text' && is_string($part['text'] ?? null)) {
-                return $part['text'];
+        $text = '';
+        foreach ((array) ($body['content'] ?? []) as $part) {
+            if (is_array($part) && ($part['type'] ?? null) === 'text' && is_string($part['text'] ?? null)) {
+                $text .= $part['text'];
             }
         }
-        return '';
+        return $text;
     }
 
     /**

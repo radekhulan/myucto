@@ -1426,6 +1426,10 @@ onMounted(() => {
                 </button>
               </div>
               <p v-if="catalogMessage" role="status" class="text-xs text-warning-600 mt-1">{{ catalogMessage }}</p>
+              <p v-if="aiProvider === 'anthropic' && /^claude-opus-5-6(?:-\d{8})?$/.test(credForm.default_model)"
+                 role="status" class="text-xs text-warning-600 mt-1">
+                {{ t('aiGateway.opus_56_retention') }}
+              </p>
             </div>
           </div>
 

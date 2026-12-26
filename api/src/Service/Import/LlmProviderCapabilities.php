@@ -19,8 +19,10 @@ final readonly class LlmProviderCapabilities
     public const ANTHROPIC_DEFAULT_MODEL = self::ANTHROPIC_SONNET_MODEL;
     public const ANTHROPIC_MODELS = [
         self::ANTHROPIC_DEFAULT_MODEL,
+        'claude-sonnet-5-6',
         'claude-haiku-5-5',
         'claude-opus-5-5',
+        'claude-opus-5-6',
         'claude-fable-5-2',
         'claude-fable-5-1',
         'claude-fable-5',
@@ -486,8 +488,7 @@ final readonly class LlmProviderCapabilities
     }
 
     /**
-     * První model whitelistu, který patří právě do daného stupně. Whitelist je seřazený
-     * nejnovějším napřed, takže v rámci stupně padne volba na aktuální generaci.
+     * První model daného stupně v seznamu určuje cíl automatického opakování.
      *
      * @param list<list<string>|null> $ladder
      */

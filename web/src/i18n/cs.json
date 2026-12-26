@@ -38060,6 +38060,7 @@
     "invalid_settings": "Zkontrolujte nastavení poskytovatele AI.",
     "model_not_listed": "{model} (mimo dostupnou nabídku)",
     "model_system_default": "Výchozí model ({model})",
+    "opus_56_retention": "U Opus 5.6 vyžaduje Anthropic uchování dat po dobu 30 dnů, pokud vaše organizace nemá pro tento model povolený režim bez uchovávání dat (ZDR). Před použitím ověřte nastavení svého účtu.",
     "model_replaced": "Model {previous} byl vyřazen z vytěžování. Používá se náhrada {current}. V nastavení můžete uložit tuto náhradu nebo vybrat jiný model.",
     "anthropic_workspace_id": "ID workspace",
     "anthropic_workspace_id_hint": "Nepovinné. Vyplňte jen u klíče, který není přiřazený k žádnému workspace. ID najdete v Claude Console, začíná wrkspc_.",

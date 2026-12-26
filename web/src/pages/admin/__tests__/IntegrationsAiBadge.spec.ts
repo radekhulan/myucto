@@ -197,6 +197,25 @@ describe('Externí integrace → AI extrakce', () => {
     w.unmount()
   })
 
+  it('upozorní na uchování dat pouze při výběru Opus 5.6', async () => {
+    const status = creds('anthropic', { anthropic: true })
+    Object.assign(status.providers.anthropic, {
+      default_model: 'claude-sonnet-5-5',
+      models: ['claude-sonnet-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-opus-5-6-20261222'],
+    })
+    m.getAiCredentials.mockResolvedValue(status)
+    const w = await mountPage()
+    const select = w.get<HTMLSelectElement>('#ai-extraction-default-model')
+    expect(w.text()).not.toContain('aiGateway.opus_56_retention')
+    for (const model of ['claude-opus-5-6', 'claude-opus-5-6-20261222']) {
+      await select.setValue(model)
+      expect(w.text()).toContain('aiGateway.opus_56_retention')
+    }
+    await select.setValue('claude-sonnet-5-6')
+    expect(w.text()).not.toContain('aiGateway.opus_56_retention')
+    w.unmount()
+  })
+
   it('nabídne výchozí model a umí zrušit uloženou volbu', async () => {
     const status = creds('anthropic', { anthropic: true })
     Object.assign(status.providers.anthropic, {
