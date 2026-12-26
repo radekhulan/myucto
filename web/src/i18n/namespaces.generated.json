@@ -400,7 +400,8 @@
       "time_billing",
       "vat_classifications",
       "workReportDisplay",
-      "work_report_billing"
+      "work_report_billing",
+      "zeroInvoice"
     ],
     "sales-quotes": [
       "sales_quotes"
@@ -1455,8 +1456,7 @@
       "stock",
       "users",
       "vendor",
-      "workReportDisplay",
-      "zeroInvoice"
+      "workReportDisplay"
     ],
     "accounting-activation": [
       "activation",

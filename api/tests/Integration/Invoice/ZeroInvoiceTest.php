@@ -35,9 +35,7 @@ use Twig\Environment;
 use Twig\Loader\FilesystemLoader;
 
 /**
- * Nulová faktura (supplier.allow_zero_invoices): zboží 12 000 Kč a záporný řádek −12 000 Kč.
- * Bez volby ji editor ani vystavení nepustí (dosavadní chování), s volbou se vystaví, vydá
- * zboží ze skladu a je rovnou uhrazená, protože na ní není co platit.
+ * Nulová faktura: zboží 12 000 Kč a záporný řádek −12 000 Kč.
  */
 #[Group('integration')]
 final class ZeroInvoiceTest extends StockTestCase
@@ -51,27 +49,21 @@ final class ZeroInvoiceTest extends StockTestCase
         parent::tearDown();
     }
 
-    public function testDraftAndIssueAreRejectedWithoutSwitch(): void
+    public function testZeroInvoiceRequiresExplicitConfirmationBeforeIssuing(): void
     {
         $sid = $this->createSupplier(stockEnabled: false);
-
-        $res = $this->create($sid, [12000, -12000]);
-        self::assertSame(400, $res['status'], json_encode($res['body'], JSON_UNESCAPED_UNICODE));
-        self::assertArrayHasKey('amount_to_pay', $res['body']['error']['details']['fields'] ?? $res['body']['error']['fields'] ?? []);
-
-        $this->allowZero($sid);
         $id = $this->zeroDraft($sid);
-        $this->allowZero($sid, false);
-        $res = $this->call(IssueInvoiceAction::class, $sid, $id);
-        self::assertSame(409, $res['status'], json_encode($res['body'], JSON_UNESCAPED_UNICODE));
-        self::assertSame('invalid_amount', $res['body']['error']['code'] ?? null);
-        self::assertSame('draft', $this->row($id)['status']);
+        foreach ([[], ['confirm_zero_invoice' => false], ['confirm_zero_invoice' => 'true']] as $body) {
+            $res = $this->request(IssueInvoiceAction::class, 'POST', $sid, ['id' => (string) $id], $body);
+            self::assertSame(409, $res['status']);
+            self::assertSame('zero_invoice_confirmation_required', $res['body']['error']['code'] ?? null);
+            self::assertSame('draft', $this->row($id)['status']);
+        }
     }
 
     public function testZeroInvoiceIsPaidOnIssueWithoutPaymentRecord(): void
     {
         $sid = $this->createSupplier(stockEnabled: false);
-        $this->allowZero($sid);
         $id = $this->zeroDraft($sid);
 
         $res = $this->call(IssueInvoiceAction::class, $sid, $id);
@@ -83,12 +75,18 @@ final class ZeroInvoiceTest extends StockTestCase
         self::assertSame(0.0, (float) $row['amount_to_pay']);
         self::assertSame(0, $this->rowsFor('invoice_payments', $id), 'Nic nebylo zaplaceno, platba se neeviduje.');
         self::assertSame('zero_amount', $this->paidTrigger($id));
+        $repo = $this->container->get(InvoiceRepository::class);
+        $listed = $repo->listGroupedByMonth(['supplier_id' => $sid])['data'][0]['invoices'][0];
+        foreach ([$repo->find($id), $listed] as $document) {
+            self::assertTrue($document['is_zero_invoice']);
+            self::assertTrue($document['nothing_to_pay']);
+            self::assertTrue($document['nothing_to_post']);
+        }
     }
 
     public function testCashZeroInvoiceCreatesNoCashDocument(): void
     {
         $sid = $this->createSupplier(stockEnabled: false);
-        $this->allowZero($sid);
         $this->db->pdo()->prepare(
             "INSERT INTO cash_registers (supplier_id, name) VALUES (?, 'Pokladna')"
         )->execute([$sid]);
@@ -106,7 +104,6 @@ final class ZeroInvoiceTest extends StockTestCase
     public function testStockIsIssuedForFreeGoods(): void
     {
         $sid = $this->createSupplier();
-        $this->allowZero($sid);
         $whId = $this->warehouse($sid);
         $itemId = $this->item($sid, 'ZERO-GIFT');
         $this->receiveStock($sid, $whId, $itemId, '10.000', 100.0);
@@ -124,7 +121,6 @@ final class ZeroInvoiceTest extends StockTestCase
     public function testCancelledZeroInvoiceReturnsGoodsToStock(): void
     {
         $sid = $this->createSupplier();
-        $this->allowZero($sid);
         $whId = $this->warehouse($sid);
         $itemId = $this->item($sid, 'ZERO-CANCEL');
         $this->receiveStock($sid, $whId, $itemId, '10.000', 100.0);
@@ -143,9 +139,7 @@ final class ZeroInvoiceTest extends StockTestCase
     public function testSalesOrderReducedToZeroCanBeInvoiced(): void
     {
         $sid = $this->createSupplier(stockEnabled: false);
-        $this->assertOrderRejected($sid, -12000);
 
-        $this->allowZero($sid);
         $this->assertOrderRejected($sid, -15000);
         $orders = $this->container->get(SalesOrderService::class);
         $orderId = (int) $orders->create($sid, $this->order($sid, -12000), $this->userId)['id'];
@@ -162,7 +156,6 @@ final class ZeroInvoiceTest extends StockTestCase
     public function testCorrectionOfIssuedInvoiceKeepsPaidStateHonest(): void
     {
         $sid = $this->createSupplier(stockEnabled: false);
-        $this->allowZero($sid);
         $id = $this->zeroDraft($sid);
         self::assertSame(200, $this->call(IssueInvoiceAction::class, $sid, $id)['status']);
 
@@ -173,6 +166,9 @@ final class ZeroInvoiceTest extends StockTestCase
         self::assertNull($row['paid_at']);
         self::assertSame(12100.0, (float) $row['amount_to_pay']);
 
+        $rejected = $this->edit($sid, $id, [12000, -12000], ['confirm_zero_invoice' => false]);
+        self::assertSame(409, $rejected['status']);
+        self::assertSame(12100.0, (float) $this->row($id)['amount_to_pay']);
         $res = $this->edit($sid, $id, [12000, -12000]);
         self::assertSame(200, $res['status'], json_encode($res['body'], JSON_UNESCAPED_UNICODE));
         self::assertSame('paid', $this->row($id)['status']);
@@ -182,7 +178,6 @@ final class ZeroInvoiceTest extends StockTestCase
     public function testCorrectionToZeroKeepsRecordedPaymentUntouched(): void
     {
         $sid = $this->createSupplier(stockEnabled: false);
-        $this->allowZero($sid);
         $res = $this->create($sid, [1000]);
         $id = (int) $res['body']['id'];
         self::assertSame(200, $this->call(IssueInvoiceAction::class, $sid, $id)['status']);
@@ -198,15 +193,11 @@ final class ZeroInvoiceTest extends StockTestCase
     public function testUnmarkedZeroInvoiceCanBeMarkedPaidAgain(): void
     {
         $sid = $this->createSupplier(stockEnabled: false);
-        $this->allowZero($sid);
         $id = $this->zeroDraft($sid);
         self::assertSame(200, $this->call(IssueInvoiceAction::class, $sid, $id)['status']);
         self::assertSame(200, $this->call(UnmarkPaidAction::class, $sid, $id)['status']);
         self::assertSame('issued', $this->row($id)['status']);
 
-        $this->allowZero($sid, false);
-        self::assertSame(409, $this->call(MarkPaidAction::class, $sid, $id, ['paid_at' => '2099-06-10'])['status']);
-        $this->allowZero($sid);
         $res = $this->call(MarkPaidAction::class, $sid, $id, ['paid_at' => '2099-06-10']);
 
         self::assertSame(200, $res['status'], json_encode($res['body'], JSON_UNESCAPED_UNICODE));
@@ -217,18 +208,17 @@ final class ZeroInvoiceTest extends StockTestCase
     public function testAutomaticIssueMarksZeroInvoicePaid(): void
     {
         $sid = $this->createSupplier(stockEnabled: false);
-        $id = $this->draftWithSwitch($sid);
+        $id = $this->zeroDraft($sid);
         $this->db->pdo()->prepare('UPDATE clients SET main_email = "" WHERE supplier_id = ?')->execute([$sid]);
 
-        $this->allowZero($sid, false);
         try {
             $this->container->get(AutoIssueAndSendService::class)->run($id, $this->userId, '127.0.0.1', 'test');
-            self::fail('Bez volby se nulová faktura vystavit nesmí.');
+            self::fail('Bez schválení se nulová faktura vystavit nesmí.');
         } catch (\DomainException) {
             self::assertSame('draft', $this->row($id)['status']);
         }
 
-        $this->allowZero($sid);
+        $this->db->pdo()->prepare("UPDATE invoices SET approval_status='approved' WHERE id=?")->execute([$id]);
         $this->container->get(AutoIssueAndSendService::class)->run($id, $this->userId, '127.0.0.1', 'test');
         self::assertSame('paid', $this->row($id)['status']);
         self::assertSame('2099-06-10', $this->row($id)['paid_at']);
@@ -237,7 +227,6 @@ final class ZeroInvoiceTest extends StockTestCase
     public function testOutputsSayNothingIsDueInsteadOfPaid(): void
     {
         $sid = $this->createSupplier(stockEnabled: false);
-        $this->allowZero($sid);
         $id = $this->zeroDraft($sid, ['payment_method' => 'cash']);
         self::assertSame(200, $this->call(IssueInvoiceAction::class, $sid, $id)['status']);
         $inv = $this->container->get(InvoiceRepository::class)->find($id);
@@ -297,6 +286,14 @@ final class ZeroInvoiceTest extends StockTestCase
 
         self::assertSame(0, $this->logged($id, 'accounting.auto_post_failed'));
         self::assertSame(['343 credit 2520.00', '602 debit 2520.00'], $this->journal($id), 'Daň z přiznání musí být i v deníku.');
+        $dph = $this->container->get(\MyInvoice\Service\Report\DphPriznaniBuilder::class)->build($sid, 2099, 6, 'monthly');
+        $kh = $this->container->get(\MyInvoice\Service\Report\KontrolniHlaseniBuilder::class)->build($sid, 2099, 6, 'monthly');
+        $vat = simplexml_load_string($dph['xml'])->xpath('//Veta1')[0];
+        $control = simplexml_load_string($kh['xml'])->xpath('//VetaA4 | //VetaA5')[0];
+        self::assertSame(12000.0, (float) $vat['obrat23']);
+        self::assertSame(2520.0, (float) $vat['dan23']);
+        self::assertSame(12000.0, (float) $control['zakl_dane1']);
+        self::assertSame(2520.0, (float) $control['dan1']);
         self::assertSame([], $this->unposted($sid));
     }
 
@@ -350,11 +347,6 @@ final class ZeroInvoiceTest extends StockTestCase
 
     // ── pomocníci ────────────────────────────────────────────────────────────
 
-    private function allowZero(int $supplierId, bool $on = true): void
-    {
-        $this->db->pdo()->prepare('UPDATE supplier SET allow_zero_invoices = ? WHERE id = ?')->execute([(int) $on, $supplierId]);
-    }
-
     /** @return array<string,mixed> */
     private function order(int $supplierId, int $deduction): array
     {
@@ -380,7 +372,6 @@ final class ZeroInvoiceTest extends StockTestCase
     private function doubleEntrySupplier(): int
     {
         $sid = $this->createSupplier('double_entry', stockEnabled: false);
-        $this->allowZero($sid);
         $pdo = $this->db->pdo();
         $pdo->prepare('UPDATE supplier SET auto_post_invoices = 1, accounting_enabled = 1 WHERE id = ?')->execute([$sid]);
         $pdo->prepare(
@@ -435,12 +426,6 @@ final class ZeroInvoiceTest extends StockTestCase
         return (int) $stmt->fetchColumn();
     }
 
-    private function draftWithSwitch(int $supplierId): int
-    {
-        $this->allowZero($supplierId);
-        return $this->zeroDraft($supplierId);
-    }
-
     /** @param array<string,mixed> $header */
     private function zeroDraft(int $supplierId, array $header = []): int
     {
@@ -476,7 +461,7 @@ final class ZeroInvoiceTest extends StockTestCase
     {
         // Zámky si služba pamatuje po dobu procesu, v aplikaci je každý požadavek nový.
         $this->container->get(DocumentLockService::class)->reset();
-        return $this->request(UpdateInvoiceAction::class, 'PUT', $supplierId, ['id' => (string) $id], $body + ['items' => $this->lines($prices)], ['force' => '1']);
+        return $this->request(UpdateInvoiceAction::class, 'PUT', $supplierId, ['id' => (string) $id], $body + ['confirm_zero_invoice' => true, 'items' => $this->lines($prices)], ['force' => '1']);
     }
 
     /**
@@ -486,6 +471,9 @@ final class ZeroInvoiceTest extends StockTestCase
      */
     private function call(string $action, int $supplierId, int $id, array $body = []): array
     {
+        if ($action === IssueInvoiceAction::class) {
+            $body += ['confirm_zero_invoice' => true];
+        }
         return $this->request($action, 'POST', $supplierId, ['id' => (string) $id], $body);
     }
 

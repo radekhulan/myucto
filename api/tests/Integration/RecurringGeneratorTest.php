@@ -1056,7 +1056,7 @@ final class RecurringGeneratorTest extends TestCase
         ]);
 
         $this->expectException(\DomainException::class);
-        $this->expectExceptionMessage('Výsledná částka k úhradě musí být větší než 0. Pro čistě záporný nebo nulový doklad použij dobropis.');
+        $this->expectExceptionMessage('Pro tento doklad musí být částka k úhradě kladná. Pro opravu původní faktury použijte dobropis.');
 
         try {
             $this->generator->generate($tplId, $today, $this->userId, '127.0.0.1', 'phpunit');

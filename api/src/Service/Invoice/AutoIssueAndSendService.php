@@ -78,7 +78,7 @@ final class AutoIssueAndSendService
                 throw new \DomainException(InvoiceAmountPolicy::MANUAL_PRICE_MISSING_MESSAGE);
             }
             $zeroInvoice = InvoiceAmountPolicy::isZeroInvoice($invoice)
-                && $this->repo->zeroInvoicesEnabled((int) $invoice['supplier_id']);
+                && ($invoice['approval_status'] ?? null) === 'approved';
             if (
                 InvoiceAmountPolicy::requiresPositiveDraftAmountToPay(
                     (string) ($invoice['invoice_type'] ?? 'invoice'),
@@ -105,8 +105,12 @@ final class AutoIssueAndSendService
             if ($stockEnabled && $ownTransaction) $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
             if ($ownTransaction) $pdo->beginTransaction();
             try {
-                $billingLock = $pdo->prepare('SELECT id FROM invoices WHERE supplier_id = ? AND id = ? FOR UPDATE');
+                $billingLock = $pdo->prepare('SELECT amount_to_pay FROM invoices WHERE supplier_id = ? AND id = ? FOR UPDATE');
                 $billingLock->execute([$supplierId, $invoiceId]);
+                $lockedAmount = $billingLock->fetchColumn();
+                if ($lockedAmount === false || (float) $lockedAmount !== (float) $invoice['amount_to_pay']) {
+                    throw new \DomainException('Částka se změnila. Načtěte fakturu znovu.');
+                }
                 // Stejně jako ruční vystavení (IssueInvoiceAction): hned po zámku dobropisu.
                 if (($invoice['invoice_type'] ?? '') === 'credit_note'
                     && ($rejected = $this->creditNoteLimit->rejection($supplierId, $invoiceId)) !== null) {

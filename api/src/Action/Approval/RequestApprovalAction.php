@@ -69,6 +69,10 @@ final class RequestApprovalAction
         if (InvoiceAmountPolicy::hasMissingManualPrice((array) ($invoice['items'] ?? []))) {
             return Json::error($response, 'manual_price_missing', InvoiceAmountPolicy::MANUAL_PRICE_MISSING_MESSAGE, 422);
         }
+        $zeroInvoice = InvoiceAmountPolicy::isZeroInvoice($invoice);
+        if ($zeroInvoice && (((array) $request->getParsedBody())['confirm_zero_invoice'] ?? false) !== true) {
+            return Json::error($response, 'zero_invoice_confirmation_required', InvoiceAmountPolicy::ZERO_CONFIRMATION_MESSAGE, 409);
+        }
         if (
             InvoiceAmountPolicy::requiresPositiveDraftAmountToPay(
                 (string) ($invoice['invoice_type'] ?? 'invoice'),
@@ -77,8 +81,7 @@ final class RequestApprovalAction
             && !InvoiceAmountPolicy::hasPositiveAmountToPay($invoice)
             && !(InvoiceAmountPolicy::isAllowedRefundInvoice($invoice)
                 && $this->repo->refundInvoicesEnabled((int) $invoice['supplier_id']))
-            && !(InvoiceAmountPolicy::isZeroInvoice($invoice)
-                && $this->repo->zeroInvoicesEnabled((int) $invoice['supplier_id']))
+            && !$zeroInvoice
         ) {
             return Json::error($response, 'invalid_amount', InvoiceAmountPolicy::NON_POSITIVE_DRAFT_MESSAGE, 409);
         }

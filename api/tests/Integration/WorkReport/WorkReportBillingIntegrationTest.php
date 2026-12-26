@@ -569,7 +569,7 @@ final class WorkReportBillingIntegrationTest extends TestCase
         self::assertSame($actual->query('SELECT DATABASE()')->fetchColumn(), $other->query('SELECT DATABASE()')->fetchColumn());
         $interleaved = false;
         $proxy = new BillingIssueObservedPdo($actual, function (string $sql) use ($other, &$interleaved): void {
-            if (!$interleaved && str_contains($sql, 'SELECT id FROM invoices WHERE supplier_id = ? AND id = ? FOR UPDATE')) {
+            if (!$interleaved && str_contains($sql, 'FROM invoices WHERE supplier_id = ? AND id = ? FOR UPDATE')) {
                 $interleaved = true;
                 // Druhý request commituje po první kontrole, ještě před získáním zámku vystavení.
                 $other->prepare('UPDATE work_reports SET billing_period = ? WHERE invoice_id = ?')
@@ -612,7 +612,7 @@ final class WorkReportBillingIntegrationTest extends TestCase
         $interleaved = false;
         $proxy = new BillingIssueObservedPdo($actual, function (string $sql) use ($other, &$interleaved): void {
             if (str_contains($sql, 'UPDATE invoices SET status = "issued"')) self::fail('Zastaralý výkaz se dostal až k vydání dokladu.');
-            if (!$interleaved && str_contains($sql, 'SELECT id FROM invoices WHERE supplier_id = ? AND id = ? FOR UPDATE')) {
+            if (!$interleaved && str_contains($sql, 'FROM invoices WHERE supplier_id = ? AND id = ? FOR UPDATE')) {
                 $interleaved = true;
                 $other->prepare('UPDATE work_reports SET billing_period = ? WHERE invoice_id = ?')->execute(['2026-12', $this->invoice]);
             }

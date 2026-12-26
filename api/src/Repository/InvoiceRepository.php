@@ -345,6 +345,9 @@ final class InvoiceRepository
         unset($row['approval_token'], $row['approval_receipt_hash'], $row['pdf_payment_breakdown_hash']);
         $hasImportedCzk = isset($row['import_total_with_vat_czk']);
         $row['items'] = $this->itemsFor($id, $includeImportedCzk || $hasImportedCzk);
+        $row['is_zero_invoice'] = \MyInvoice\Service\Validation\InvoiceAmountPolicy::isZeroInvoice($row);
+        $row['nothing_to_pay'] = $row['is_zero_invoice'] && \MyInvoice\Service\Invoice\InvoicePaidState::nothingToPay($row);
+        $row['nothing_to_post'] = $row['is_zero_invoice'] && isset($this->zeroInvoicesWithoutPosting([$id])[$id]);
 
         // Fakturační emaily projektu (jen popisky, používané v UI hlavičce)
         if (!empty($row['project_id'])) {
@@ -1500,11 +1503,35 @@ final class InvoiceRepository
         $stmt->execute();
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+        $zeroItems = [];
+        foreach ($rows as $candidate) {
+            if ($candidate['invoice_type'] === 'invoice' && (float) $candidate['amount_to_pay'] === 0.0
+                && empty($candidate['parent_invoice_id']) && (float) $candidate['advance_paid_amount'] === 0.0) {
+                $zeroItems[(int) $candidate['id']] = [];
+            }
+        }
+        if ($zeroItems) {
+            $zeroLines = $this->db->pdo()->prepare('SELECT invoice_id, item_kind, quantity, unit_price_without_vat'
+                . ($this->supportsManualPrice() ? ', manual_price' : '')
+                . ($this->supportsAdvanceDraw() ? ', advance_invoice_id' : '')
+                . ' FROM invoice_items WHERE invoice_id IN (' . implode(',', array_fill(0, count($zeroItems), '?')) . ')');
+            $zeroLines->execute(array_keys($zeroItems));
+            while ($item = $zeroLines->fetch(PDO::FETCH_ASSOC)) {
+                $zeroItems[(int) $item['invoice_id']][] = $item;
+            }
+        }
+
+        $withoutPosting = $this->zeroInvoicesWithoutPosting(array_keys($zeroItems));
+
         // Grupování po měsíci
         $grouped = [];
         $pageIds = [];
         foreach ($rows as $row) {
             $row = $this->castInvoice($row);
+            $row['is_zero_invoice'] = isset($zeroItems[$row['id']])
+                && \MyInvoice\Service\Validation\InvoiceAmountPolicy::isZeroInvoice($row + ['items' => $zeroItems[$row['id']]]);
+            $row['nothing_to_pay'] = $row['is_zero_invoice'] && \MyInvoice\Service\Invoice\InvoicePaidState::nothingToPay($row);
+            $row['nothing_to_post'] = $row['is_zero_invoice'] && isset($withoutPosting[$row['id']]);
             $row['payment_varsymbol'] = VariableSymbolNormalizer::forInvoicePayment($row);
             $month = $groupByMonth ? (string) $row['month_bucket'] : '';
             if (!isset($grouped[$month])) {
@@ -3400,15 +3427,13 @@ final class InvoiceRepository
         return \MyInvoice\Service\Invoice\RefundDocument::enabledForSupplier($this->db->pdo(), $supplierId);
     }
 
-    /** `supplier.allow_zero_invoices` — viz {@see \MyInvoice\Service\Validation\InvoiceAmountPolicy::isZeroInvoice()}. */
-    public function zeroInvoicesEnabled(int $supplierId): bool
+    private function zeroInvoicesWithoutPosting(array $ids): array
     {
-        if (!$this->db->hasColumn('supplier', 'allow_zero_invoices')) {
-            return false;
-        }
-        $stmt = $this->db->pdo()->prepare('SELECT allow_zero_invoices FROM supplier WHERE id = ?');
-        $stmt->execute([$supplierId]);
-        return (bool) $stmt->fetchColumn();
+        if (!$ids) return [];
+        $check = $this->db->pdo()->prepare('SELECT i.id FROM invoices i WHERE i.id IN ('
+            . implode(',', array_fill(0, count($ids), '?')) . ') AND ' . \MyInvoice\Support\Sql\NothingToPostSql::issued('i'));
+        $check->execute($ids);
+        return array_fill_keys($check->fetchAll(PDO::FETCH_COLUMN), true);
     }
 
     public function currencyCode(mixed $currencyId): ?string

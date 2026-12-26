@@ -13,6 +13,7 @@ use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\StockPriceLevelService;
 use MyInvoice\Http\GuardsDocumentLock;
 use MyInvoice\Http\Json;
+use MyInvoice\Service\Validation\InvoiceAmountPolicy;
 use MyInvoice\Http\SessionOnlyAccountingAct;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Http\TenantReferenceGuard;
@@ -170,6 +171,9 @@ final class UpdateInvoiceAction
             // Příznak „cenu zadá člověk" patří jen konceptu: u vystavené faktury by obešel
             // kontrolu kladné částky ({@see \MyInvoice\Service\Validation\InvoiceAmountPolicy}).
             if ($existing['status'] !== 'draft') {
+                if (InvoiceAmountPolicy::hasMissingManualPrice($body['items'])) {
+                    return Json::error($response, 'manual_price_missing', InvoiceAmountPolicy::MANUAL_PRICE_MISSING_MESSAGE, 400);
+                }
                 $body['items'] = array_map(static function (mixed $item): mixed {
                     if (is_array($item)) {
                         unset($item['manual_price']);
@@ -590,18 +594,31 @@ final class UpdateInvoiceAction
         // Dvě různá tuzemska by u dodavatele identifikovaného mimo ČR znamenala, že
         // validace zakáže sazbu, kterou import a výkazy považují za domácí.
         $allowRefund = $this->repo->refundInvoicesEnabled(SupplierGuard::currentId($request));
-        $allowZero = $this->repo->zeroInvoicesEnabled(SupplierGuard::currentId($request));
         $errors = InvoiceValidation::invoice(
             $body,
             $this->repo->vatRateMap(),
             $this->repo->vatRateCountryMap(),
             $this->ossDeriver->domesticCountry(SupplierGuard::currentId($request)),
             $allowRefund,
-            $allowRefund || $allowZero ? $this->repo->currencyCode($body['currency_id'] ?? $existing['currency_id'] ?? null) : null,
-            $allowZero,
+            $this->repo->currencyCode($body['currency_id'] ?? $existing['currency_id'] ?? null),
+            allowZeroInvoice: true,
         );
         if (!empty($errors)) {
             return Json::error($response, 'validation_failed', 'Validace selhala', 400, ['fields' => $errors]);
+        }
+
+        if ($isIssued && !$importedCzk && ($body['confirm_zero_invoice'] ?? false) !== true
+            && ($body['invoice_type'] ?? $existing['invoice_type']) === 'invoice'
+            && (float) $existing['amount_to_pay'] !== 0.0
+            && (float) ($body['advance_paid_amount'] ?? $existing['advance_paid_amount'] ?? 0) === 0.0
+            && InvoiceAmountPolicy::advanceLinkId($body + $existing) === null
+            && (DocumentItemsPayload::replaces($body) || !empty($existing['items']))
+            && array_intersect_key((array) $request->getParsedBody(), array_flip([
+                'items', 'discount_percent', 'currency', 'currency_id', 'rounding_mode', 'payment_method',
+                'reverse_charge', 'prices_include_vat', 'advance_paid_amount', 'invoice_type',
+            ])) !== []
+            && round($this->previewRoundedTotal($body, $existing, $this->repo->currencyCode($body['currency_id'] ?? $existing['currency_id'])), 2) === 0.0) {
+            return Json::error($response, 'zero_invoice_confirmation_required', InvoiceAmountPolicy::ZERO_CONFIRMATION_MESSAGE, 409);
         }
 
         // Auto-default VAT klasifikace pokud user nezadal (s multi-tenant scope)
@@ -1349,6 +1366,19 @@ final class UpdateInvoiceAction
         return $changed;
     }
 
+    private function previewRoundedTotal(array $body, array $existing, ?string $currency): float
+    {
+        $type = (string) ($body['invoice_type'] ?? $existing['invoice_type'] ?? 'invoice');
+        $totals = $this->previewTotals($body, $existing);
+        return $totals['with_vat'] + \MyInvoice\Service\Invoice\InvoiceRounding::adjustment(
+            $totals['with_vat'] - (float) ($body['advance_paid_amount'] ?? 0),
+            (string) ($body['rounding_mode'] ?? $existing['rounding_mode'] ?? 'auto'),
+            (string) $currency,
+            (string) ($body['payment_method'] ?? $existing['payment_method'] ?? ''),
+            $type,
+        );
+    }
+
     /**
      * Důvod, proč doklad v podobě PO úpravě nemůže být zjednodušeným daňovým dokladem;
      * `null` = může, nebo zjednodušený není. Částka se počítá z položek, které se uloží
@@ -1367,18 +1397,11 @@ final class UpdateInvoiceAction
             return null;
         }
 
-        $totals = $this->previewTotals($body, $existing);
         $reverseCharge = !empty($body['reverse_charge']);
         $type = (string) ($body['invoice_type'] ?? $existing['invoice_type'] ?? 'invoice');
         $currencyId = $body['currency_id'] ?? $existing['currency_id'] ?? null;
         $currency = $this->repo->currencyCode($currencyId);
-        $withVat = $totals['with_vat'] + \MyInvoice\Service\Invoice\InvoiceRounding::adjustment(
-            $totals['with_vat'] - (float) ($body['advance_paid_amount'] ?? 0),
-            (string) ($body['rounding_mode'] ?? $existing['rounding_mode'] ?? 'auto'),
-            (string) $currency,
-            (string) ($body['payment_method'] ?? $existing['payment_method'] ?? ''),
-            $type,
-        );
+        $withVat = $this->previewRoundedTotal($body, $existing, $currency);
 
         $userRate = $body['exchange_rate'] ?? null;
         $rate = is_numeric($userRate) && (float) $userRate > 0

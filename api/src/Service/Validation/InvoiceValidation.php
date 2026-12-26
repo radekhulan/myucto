@@ -39,7 +39,7 @@ final class InvoiceValidation
      *                                K čemu slouží, viz komentář u kontroly cizí sazby níž
      * @param bool                    $allowRefundInvoice `supplier.allow_refund_invoices`
      * @param ?string                 $currencyCode kód měny dokladu (zaokrouhlení částky k vyplacení a nulové faktury)
-     * @param bool                    $allowZeroInvoice `supplier.allow_zero_invoices`
+     * @param bool                    $allowZeroInvoice
      * @return array<string, string[]>
      */
     public static function invoice(

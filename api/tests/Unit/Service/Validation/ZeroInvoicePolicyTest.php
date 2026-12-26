@@ -9,10 +9,6 @@ use MyInvoice\Service\Validation\InvoiceAmountPolicy;
 use MyInvoice\Service\Validation\InvoiceValidation;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Nulová faktura (supplier.allow_zero_invoices): zboží zdarma, plnění celé kryté slevou
- * nebo dřívější platbou zadanou záporným řádkem. Bez volby se nemění nic.
- */
 final class ZeroInvoicePolicyTest extends TestCase
 {
     private const VAT_RATES = [1 => 21.0, 2 => 0.0];
@@ -41,7 +37,7 @@ final class ZeroInvoicePolicyTest extends TestCase
         return InvoiceAmountPolicy::validatePositiveAmountToPay($data, self::VAT_RATES, $allowRefund, 'CZK', $allowZero);
     }
 
-    public function testZeroInvoiceIsAllowedOnlyWithSwitch(): void
+    public function testInteractiveDraftAllowsZeroWhileAutomaticValidationRemainsStrict(): void
     {
         $data = self::invoice([12000, -12000]);
 
@@ -59,7 +55,7 @@ final class ZeroInvoicePolicyTest extends TestCase
     {
         self::assertNull(self::error(self::invoice([0]), true), 'Zboží zdarma za 0 Kč.');
         self::assertNull(self::error(self::invoice([500], ['discount_percent' => 100]), true), 'Sleva 100 % na doklad.');
-        self::assertNull(self::error(self::invoice([1000], ['advance_paid_amount' => 1210]), true), 'Celé uhrazeno předem.');
+        self::assertNotNull(self::error(self::invoice([1000], ['advance_paid_amount' => 1210]), true), 'Celé uhrazeno předem.');
     }
 
     public function testNegativeAmountNeedsItsOwnSwitch(): void
@@ -105,6 +101,9 @@ final class ZeroInvoicePolicyTest extends TestCase
         $stored = self::invoice([12000, -12000], ['amount_to_pay' => 0.0, 'parent_invoice_id' => null]);
 
         self::assertTrue(InvoiceAmountPolicy::isZeroInvoice($stored));
+        self::assertFalse(InvoiceAmountPolicy::isZeroInvoice(['advance_paid_amount' => 100] + $stored));
+        self::assertFalse(InvoiceAmountPolicy::isZeroInvoice(['items' => [['manual_price' => true] + self::invoice([0])['items'][0]]] + $stored));
+        self::assertFalse(InvoiceAmountPolicy::isZeroInvoice(self::invoice([0])));
         self::assertFalse(InvoiceAmountPolicy::isZeroInvoice(['amount_to_pay' => 0.01] + $stored));
         self::assertFalse(InvoiceAmountPolicy::isZeroInvoice(['amount_to_pay' => -5.0] + $stored));
         self::assertFalse(InvoiceAmountPolicy::isZeroInvoice(['invoice_type' => 'proforma'] + $stored));

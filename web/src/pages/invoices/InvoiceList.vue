@@ -731,6 +731,7 @@ function rowNumber(inv: InvoiceListItem): string {
 }
 
 function rowStatus(inv: InvoiceListItem): string {
+  if (inv.status === 'paid' && inv.nothing_to_pay) return 'no_payment'
   return displayStatus(inv.status, inv.payment_status, inv.invoice_type)
 }
 
@@ -889,6 +890,9 @@ async function bulkIssue() {
     return
   }
   if (!confirm(bulkIssueConfirmMessage(list, t))) return
+  const zeros = list.filter(inv => inv.is_zero_invoice)
+  if (zeros.length && !confirm(t('zeroInvoice.confirm_bulk', { numbers: zeros.map(rowNumber).join(', ') })
+    + '\n\n' + t('zeroInvoice.warning'))) return
   bulkBusy.value = true
   let okCount = 0
   const errors: string[] = []
@@ -896,7 +900,8 @@ async function bulkIssue() {
   try {
     for (const inv of list) {
       try {
-        await invoicesApi.issue(inv.id)
+        if (inv.is_zero_invoice) await invoicesApi.issue(inv.id, { confirm_zero_invoice: true })
+        else await invoicesApi.issue(inv.id)
         okCount++
       } catch (e: any) {
         if (numberingSettingsTarget(e) !== null) numberingMissing = true
@@ -950,6 +955,7 @@ const postableSelected = computed(() => {
     .filter(inv =>
       ids.has(inv.id)
       && !inv.booked_at
+      && !inv.nothing_to_post
       && ['issued', 'sent', 'reminded', 'paid'].includes(inv.status)
       && inv.invoice_type !== 'cancellation'
       && !isCalendarType(inv.invoice_type)
@@ -1275,7 +1281,7 @@ function mobileExtraFields(inv: InvoiceListItem): Array<{ key: string; label: st
     issue_date: inv.issue_date ? formatDate(inv.issue_date) : '—',
     payment_vs: inv.payment_varsymbol || '—',
     order_number: inv.supplier_order_number || '—',
-    paid_at: inv.paid_at ? formatDate(inv.paid_at) : '—',
+    paid_at: inv.paid_at && !inv.nothing_to_pay ? formatDate(inv.paid_at) : '—',
     payment_method: invoicePaymentMethodLabel(t, inv.payment_method, inv.payment_gateway_name),
     booked_at: inv.booked_at ? formatDate(inv.booked_at) : '—',
     exchange_rate: inv.currency !== 'CZK' && inv.exchange_rate ? formatRate(inv.exchange_rate) : '—',
@@ -1993,7 +1999,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                   <span v-else class="text-neutral-300">—</span>
                 </td>
                 <td v-else-if="c.key === 'paid_at'" :data-custom-color="!!colors.color('paid_at')" :style="colors.cellStyle('paid_at')" class="px-3 py-2.5 text-center text-xs text-neutral-600">
-                  <span v-if="inv.paid_at">{{ formatDate(inv.paid_at) }}</span>
+                  <span v-if="inv.paid_at && !inv.nothing_to_pay">{{ formatDate(inv.paid_at) }}</span>
                   <span v-else class="text-neutral-300">—</span>
                 </td>
                 <td v-else-if="c.key === 'payment_method'" :data-custom-color="!!colors.color('payment_method')" :style="colors.cellStyle('payment_method')" class="px-3 py-2.5 text-center text-xs text-neutral-600">

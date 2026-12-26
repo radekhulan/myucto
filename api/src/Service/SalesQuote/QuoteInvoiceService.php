@@ -584,14 +584,13 @@ final class QuoteInvoiceService
         if ($this->unitPrecision->check($payload['items']) !== []) {
             throw new QuoteException('invalid_quantity_precision', UnitPrecision::ERROR_MESSAGE);
         }
-        $allowZero = $this->invoices->zeroInvoicesEnabled($supplierId);
         $errors = InvoiceValidation::invoice(
             $payload,
             $this->invoices->vatRateMap(),
             $this->invoices->vatRateCountryMap(),
             $this->vatPlanner->domesticCountry($supplierId),
-            currencyCode: $allowZero ? $this->invoices->currencyCode($payload['currency_id'] ?? null) : null,
-            allowZeroInvoice: $allowZero,
+            currencyCode: $this->invoices->currencyCode($payload['currency_id'] ?? null),
+            allowZeroInvoice: true,
         );
         if ($errors !== []) {
             throw new QuoteException('invalid_invoice_draft', implode(' ', array_merge(...array_values($errors))));

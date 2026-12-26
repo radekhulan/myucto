@@ -13,7 +13,7 @@ use MyInvoice\Service\Invoice\TimeBilling;
 final class InvoiceAmountPolicy
 {
     public const MANUAL_PRICE_MISSING_MESSAGE = 'Některé řádky čekají na zadání ceny. Doplňte je, než fakturu vystavíte.';
-    public const NON_POSITIVE_DRAFT_MESSAGE = 'Výsledná částka k úhradě musí být větší než 0. Pro čistě záporný nebo nulový doklad použij dobropis.';
+    public const NON_POSITIVE_DRAFT_MESSAGE = 'Pro tento doklad musí být částka k úhradě kladná. Pro opravu původní faktury použijte dobropis.';
     public const NON_POSITIVE_MARK_PAID_MESSAGE = 'Fakturu s částkou k úhradě 0 nebo méně nelze označit jako zaplacenou.';
     public const NON_POSITIVE_REMINDER_MESSAGE = 'Upomínat lze jen faktury s kladnou částkou k úhradě.';
 
@@ -59,6 +59,8 @@ final class InvoiceAmountPolicy
         return null;
     }
 
+    public const ZERO_CONFIRMATION_MESSAGE = 'Potvrďte prosím nulovou částku faktury (confirm_zero_invoice = true).';
+
     public static function requiresPositiveAmountToPay(string $invoiceType): bool
     {
         return in_array($invoiceType, ['invoice', 'proforma'], true);
@@ -69,7 +71,7 @@ final class InvoiceAmountPolicy
      * @param bool    $allowRefundInvoice `supplier.allow_refund_invoices`: faktura s aspoň
      *                jedním kladným řádkem smí skončit zápornou částkou (doklad k vyplacení)
      * @param ?string $currency kód měny dokladu; bez něj se k vyplacení nezaokrouhluje
-     * @param bool    $allowZeroInvoice `supplier.allow_zero_invoices`: faktura smí mít po
+     * @param bool    $allowZeroInvoice faktura smí mít po
      *                zaokrouhlení nulovou částku k úhradě, nejde-li jen o záporné řádky
      */
     public static function validatePositiveAmountToPay(
@@ -159,7 +161,7 @@ final class InvoiceAmountPolicy
             if ($allowRefundInvoice && $amountToPay < 0 && self::hasPositiveItem($items)) {
                 return null;
             }
-            if ($allowZeroInvoice && $amountToPay === 0.0) {
+            if ($allowZeroInvoice && $advance === 0.0 && $amountToPay === 0.0) {
                 return null;
             }
         }
@@ -208,7 +210,14 @@ final class InvoiceAmountPolicy
      */
     private static function hasNonNegativeItem(array $items): bool
     {
-        return self::maxItemAmount($items) >= 0;
+        foreach ($items as $item) {
+            if (is_array($item) && InvoiceItemKind::of($item) === InvoiceItemKind::STANDARD
+                && is_numeric($item['quantity'] ?? null) && (float) $item['quantity'] > 0
+                && is_numeric($item['unit_price_without_vat'] ?? null) && (float) $item['unit_price_without_vat'] >= 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** @param array<mixed> $items */
@@ -238,14 +247,15 @@ final class InvoiceAmountPolicy
     }
 
     /**
-     * Uložená nulová faktura, kterou smí vystavit dodavatel se zapnutým `allow_zero_invoices`
-     * (volající to ověří sám). Není na ní co platit, takže je po vystavení rovnou uhrazená.
      * Fakturu krytou zálohou řeší {@see shouldAutoMarkPaidOnIssue()}.
      */
     public static function isZeroInvoice(array $invoice): bool
     {
         return (string) ($invoice['invoice_type'] ?? 'invoice') === 'invoice'
             && self::advanceLinkId($invoice) === null
+            && isset($invoice['amount_to_pay'])
+            && (float) ($invoice['advance_paid_amount'] ?? 0) === 0.0
+            && !self::hasMissingManualPrice((array) ($invoice['items'] ?? []))
             && round((float) ($invoice['amount_to_pay'] ?? 0), 2) === 0.0
             && self::hasNonNegativeItem((array) ($invoice['items'] ?? []));
     }

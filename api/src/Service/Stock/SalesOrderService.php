@@ -6,7 +6,6 @@ namespace MyInvoice\Service\Stock;
 
 use MyInvoice\Service\Integration\WebhookEvents;
 use MyInvoice\Infrastructure\Database\Connection;
-use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Repository\StockItemRepository;
 use MyInvoice\Service\Integration\IntegrationEventPublisher;
 use PDO;
@@ -23,7 +22,6 @@ final class SalesOrderService
         private readonly StockCommitmentService $commitments,
         private readonly IntegrationEventPublisher $events,
         private readonly StockItemRepository $items,
-        private readonly InvoiceRepository $invoices,
     ) {}
 
     /** @return array{items:list<array<string,mixed>>,total:int,limit:int,offset:int} */
@@ -884,15 +882,10 @@ final class SalesOrderService
             ];
             if ($lines[array_key_last($lines)]['description'] === '') throw new SalesOrderException('description_required', 'Popis řádku je povinný.');
         }
-        // Slevové řádky smí objednávku snížit, ne srazit na nulu nebo pod ni: taková
-        // objednávka není prodej a faktura z ní by byla nekladný doklad, který vystavení
-        // odmítne. Objednávka za nulu BEZ záporných řádků (vzorek zdarma) projde jako dřív.
-        // Na nulu smí jen u firmy, která nulovou fakturu vystaví (supplier.allow_zero_invoices).
-        $orderTotal = round($totalGross, 2);
-        if ($hasNegativeLine && ($orderTotal < 0.0 || ($orderTotal === 0.0 && !$this->invoices->zeroInvoicesEnabled($supplierId)))) {
+        if ($hasNegativeLine && round($totalGross, 2) < 0.0) {
             throw new SalesOrderException(
                 'total_not_positive',
-                'Celková částka objednávky po slevách musí být kladná. Slevy a kupóny ji srazily na nulu nebo pod ni.',
+                'Celková částka objednávky po slevách nesmí být záporná.',
             );
         }
         $expires = trim((string) ($data['reservation_expires_at'] ?? ''));

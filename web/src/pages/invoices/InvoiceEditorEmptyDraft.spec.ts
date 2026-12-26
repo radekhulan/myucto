@@ -60,11 +60,11 @@ describe('InvoiceEditor prázdný koncept', () => {
     wrapper.unmount()
   })
 
-  it.each(['invoice', 'proforma'])('stále blokuje neprázdnou %s s nulovou částkou', async (type) => {
+  it.each(['invoice', 'proforma'])('u neprázdné %s vyžaduje kladnou částku jen u zálohy', async (type) => {
     const { wrapper, vm } = await mountEditor(type)
     vm.form.items = [{ ...zeroItem }]
     expect(vm.computed_totals.amount_to_pay).toBe(0)
-    expect(vm.hasNonPositiveAmountToPay).toBe(true)
+    expect(vm.hasNonPositiveAmountToPay).toBe(type === 'proforma')
     wrapper.unmount()
   })
 

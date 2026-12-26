@@ -28504,11 +28504,18 @@
     "settings_hint": "An invoice whose deductions (e.g. returned packaging or an overpayment) exceed the supply may end with a negative amount. Refunds are then offered in payment orders and in the cash register."
   },
   "zeroInvoice": {
-    "editor_info": "There will be nothing to pay on this invoice, it will be marked as paid right after issuing.",
+    "resolve": "Mark as resolved",
+    "resolve_confirm": "Mark this zero invoice as resolved without a payment?",
+    "resolved": "Invoice resolved without a payment.",
+    "editor_info": "The total is zero. Check VAT and any stock movements.",
     "negative_item_hint": "Enter a discount as a negative quantity or a negative unit price. The final amount due may be zero, but not negative.",
     "nothing_to_pay": "There is nothing to pay on this invoice.",
-    "settings_label": "Allow zero invoices",
-    "settings_hint": "An invoice for free goods, or one whose full price is deducted by a discount or a negative line, may end with 0 to pay. It is marked as paid right after issuing and no cash document or EET receipt is created."
+    "confirm_issue": "Issue the invoice for {amount}?",
+    "confirm_approval": "The invoice for {amount} may be issued and sent automatically upon approval. Continue?",
+    "confirm_edit": "Change the issued invoice amount to {amount}?",
+    "confirm_bulk": "Also issue the following invoices with a zero total?\n{numbers}",
+    "warning": "Check VAT. A stock issue may be created automatically even for a zero invoice. Previous payments may result in an overpayment.",
+    "nothing_to_post": "There are no amounts to post to the journal for this invoice."
   },
   "monthly_report": {
     "title": "Monthly report",
@@ -30241,7 +30248,7 @@
     "varsymbol_placeholder": "auto-generated per settings",
     "varsymbol_hint": "Optional manual override. Empty → generated on Issue per Supplier settings → Invoice numbering.",
     "negative_item_hint": "Enter a discount as a negative quantity or a negative unit price. The final amount due must stay positive.",
-    "amount_positive_required": "Amount due must be greater than 0. Use a credit note for a zero or negative document.",
+    "amount_positive_required": "Check the amount due. A proforma must be positive. Use a credit note for an entirely negative document.",
     "quantity_decimals_warning": "Unit {unit} allows at most this many decimal places: {n}. Correct the quantity, nothing is rounded.",
     "quantity_decimals_blocked": "Some quantities have more decimal places than their unit allows. Correct the highlighted rows.",
     "varsymbol_no_template": "No format set — go to Settings → Invoice numbering, or fill in manually.",
@@ -31462,6 +31469,7 @@
     }
   },
   "status": {
+    "no_payment": "No payment due",
     "draft": "Draft",
     "issued": "Issued",
     "sent": "Sent",

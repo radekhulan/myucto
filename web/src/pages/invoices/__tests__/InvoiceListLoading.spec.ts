@@ -5,16 +5,17 @@ import { nextTick, ref } from 'vue'
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
+  issue: vi.fn(),
   defaultQuery: null as Record<string, string> | null,
   apply: null as ((query: Record<string, string>) => void) | null,
 }))
-vi.mock('@/api/invoices', () => ({ invoicesApi: { listGrouped: mocks.list } }))
+vi.mock('@/api/invoices', () => ({ invoicesApi: { listGrouped: mocks.list, issue: mocks.issue } }))
 vi.mock('@/api/clients', () => ({ clientsApi: { list: async () => ({ data: [] }) } }))
 vi.mock('@/api/codebooks', () => ({ codebooksApi: { currencies: async () => [] } }))
 vi.mock('@/api/revenueCategories', () => ({ revenueCategoriesApi: { list: async () => [] } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true, canWrite: () => false }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({}) }))
-vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn() }) }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }) }))
 vi.mock('@/composables/useYearOptions', () => ({ useYearOptions: () => [] }))
 vi.mock('@/composables/useListKeyboard', () => ({ useListKeyboard: () => ({ activeIndex: -1 }) }))
 vi.mock('@/composables/useUserPrefs', () => ({ ensurePrefsLoaded: vi.fn().mockResolvedValue(undefined), getPagePrefs: () => ref({}) }))
@@ -55,6 +56,38 @@ describe('invoice list loading', () => {
     mocks.list.mockReset().mockResolvedValue({ data: [], meta: { total: 0, pages: 1 } })
   })
   afterEach(() => { vi.useRealTimers() })
+
+  it('requires explicit consent before issuing any rows in a batch with a zero invoice', async () => {
+    const { wrapper } = await open()
+    const prompt = vi.spyOn(window, 'confirm')
+    try {
+      const vm = wrapper.vm as unknown as {
+        groups: { invoices: Record<string, unknown>[] }[]
+        selectedIds: number[]
+        bulkIssue(): Promise<void>
+        rowStatus(row: Record<string, unknown>): string
+      }
+      vm.groups = [{ invoices: [
+        { id: 1, status: 'draft', invoice_type: 'invoice', amount_to_pay: 100 },
+        { id: 2, status: 'draft', invoice_type: 'invoice', amount_to_pay: 0, is_zero_invoice: true },
+        { id: 3, status: 'draft', invoice_type: 'invoice', amount_to_pay: 0, parent_invoice_id: 7, is_zero_invoice: false },
+      ] }]
+      vm.selectedIds = [1, 2, 3]
+      prompt.mockReturnValueOnce(true).mockReturnValueOnce(false)
+      await vm.bulkIssue()
+      expect(prompt).toHaveBeenLastCalledWith(expect.stringContaining('zeroInvoice.confirm_bulk'))
+      expect(mocks.issue).not.toHaveBeenCalled()
+      prompt.mockReturnValue(true)
+      await vm.bulkIssue()
+      expect(mocks.issue.mock.calls).toEqual([[1], [2, { confirm_zero_invoice: true }], [3]])
+      expect(vm.rowStatus({ status: 'paid', nothing_to_pay: true })).toBe('no_payment')
+      expect(vm.rowStatus({ status: 'paid', nothing_to_pay: false, payment_status: 'overpaid' })).toBe('overpaid')
+      expect(vm.rowStatus({ status: 'draft', nothing_to_pay: true })).toBe('draft')
+    } finally {
+      prompt.mockRestore()
+      wrapper.unmount()
+    }
+  })
 
   it.each<Record<string, string>>([{}, { q: 'synthetic', revenue_category: '7', month: '2' }])('hydrates URL once without a delayed search request: %j', async query => {
     const { wrapper } = await open(query)

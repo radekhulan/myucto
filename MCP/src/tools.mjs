@@ -1902,9 +1902,12 @@ export const TOOLS = [
       'Vystaví koncept — přidělí číslo dokladu a uzamkne ho pro editaci. '
       + 'NEVRATNÝ KROK: vystavený doklad už nelze prostě smazat, jen stornovat nebo dobropisovat. '
       + 'Vystavuj až po potvrzení uživatelem.',
-    inputSchema: schema({ id: int('ID konceptu faktury.') }, ['id']),
+    inputSchema: schema({
+      id: int('ID konceptu faktury.'),
+      confirm_zero_invoice: bool('Pouze po výslovném potvrzení uživatele, že jde o fakturu na nulu. Vystavení může vydat zboží ze skladu.'),
+    }, ['id']),
     write: true,
-    run: (c, a, tool) => c.post(`/invoices/${seg(a.id)}/issue`, {}, tool),
+    run: (c, a, tool) => c.post(`/invoices/${seg(a.id)}/issue`, a.confirm_zero_invoice === true ? { confirm_zero_invoice: true } : {}, tool),
   },
   {
     name: 'update_invoice',

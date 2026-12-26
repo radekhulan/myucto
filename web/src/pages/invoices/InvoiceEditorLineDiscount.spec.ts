@@ -151,7 +151,7 @@ describe('InvoiceEditor: sleva v % zadaná u řádku', () => {
     }
   })
 
-  it('rozepsaná stoprocentní sleva se použije před kontrolou kladné částky', async () => {
+  it('rozepsaná stoprocentní sleva se uloží do nulového konceptu', async () => {
     createInvoice.mockClear()
     const { wrapper, vm } = await mountEditor(true)
     try {
@@ -163,8 +163,9 @@ describe('InvoiceEditor: sleva v % zadaná u řádku', () => {
       await field.trigger('input')
       await wrapper.find('form').trigger('submit')
       expect(vm.form.items[0].unit_price_without_vat).toBe(0)
-      expect(vm.error).toBe('invoice.amount_positive_required')
-      expect(createInvoice).not.toHaveBeenCalled()
+      expect(createInvoice).toHaveBeenCalledTimes(1)
+      expect(createInvoice.mock.calls[0][0].items[0]).toMatchObject({ unit_price_without_vat: 0, list_unit_price: 1000 })
+      expect(createInvoice.mock.calls[0][0]).not.toHaveProperty('confirm_zero_invoice')
     } finally {
       wrapper.unmount()
     }

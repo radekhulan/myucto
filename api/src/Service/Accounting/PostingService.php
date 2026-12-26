@@ -2215,7 +2215,8 @@ final class PostingService
 
         // Po složkách, ne součtem: zboží s daní minus řádek bez daně dá dohromady nulu, daň ale
         // do přiznání vstupuje a v deníku být musí.
-        if (array_filter([$net, $vat, $ossNet, $ossVat, $voucherNet], static fn (float $v): bool => self::cents($v) !== 0) === []) {
+        $zeroInvoice = $invoiceType === 'invoice' && self::cents($totalCzk) === 0;
+        if (!$zeroInvoice && array_filter([$net, $vat, $ossNet, $ossVat, $voucherNet], static fn (float $v): bool => self::cents($v) !== 0) === []) {
             throw new PostingException('document_not_postable', 'Faktura #' . $invoiceId . ' nemá DPH řádky k zaúčtování (proforma/storno?).');
         }
 
@@ -2289,7 +2290,21 @@ final class PostingService
         // Výnos je výnos bez ohledu na to, kterému státu patří daň — OSS základ jde na
         // TÝŽ výnosový účet (a do téhož rozpadu; revenueWeights počítá váhy ze VŠECH
         // položek dokladu, tedy i z těch OSS, takže by rozpad jinak nesouhlasil).
-        $this->appendSplit($lines, $weights, $revenue, self::sideBySign($net + $ossNet + $voucherNet, $otherSide, $isCreditNote), $net + $ossNet + $voucherNet, $cc);
+        $revenueTotal = $net + $ossNet + $voucherNet;
+        if ($zeroInvoice && self::cents($revenueTotal) === 0) {
+            if ($weights !== null && self::cents(array_sum($weights)) === 0) {
+                foreach ($weights as $code => $amount) {
+                    if (self::cents($amount) !== 0) {
+                        $lines[] = $this->line((string) $code, $amount < 0 ? 'debit' : 'credit', abs($amount), $cc);
+                    }
+                }
+            }
+        } else {
+            if ($weights !== null && count($weights) > 1 && self::cents(array_sum($weights)) === 0) {
+                $weights = null;
+            }
+            $this->appendSplit($lines, $weights, $revenue, self::sideBySign($revenueTotal, $otherSide, $isCreditNote), $revenueTotal, $cc);
+        }
         $outputAccounts = $this->vatPostingCodes($supplierId, 'output');
         $this->appendVatLines($lines, $vatByRate, $outputAccounts, $vat, $otherSide, $isCreditNote, $cc);
         // Daň odváděná do jiného členského státu na vlastní účet (kontace oss.output.vat,
@@ -2299,7 +2314,11 @@ final class PostingService
             $ossAccount = $this->ruleCode($supplierId, 'oss.output.vat', 'credit', self::OSS_OUTPUT_VAT_ACCOUNT);
             $lines[] = $this->line($ossAccount, $vatSide($ossVat), abs($ossVat), $cc);
         }
-        $this->appendRounding($lines, $supplierId, $totalCzk, $net + $vat + $ossNet + $ossVat + $voucherNet, $cc, $isCreditNote);
+        if ($lines === []) {
+            throw new PostingException('document_not_postable', 'Faktura #' . $invoiceId . ' nemá žádné částky k zaúčtování.');
+        }
+        $ledgerTotal = $net + $vat + $ossNet + $ossVat + $voucherNet;
+        $this->appendRounding($lines, $supplierId, $totalCzk, $ledgerTotal, $cc, $isCreditNote || ($zeroInvoice && $ledgerTotal < 0));
 
         // Vyúčtovací faktura z proformy (parent_invoice_id → proforma): DOPLŇ zúčtování
         // skutečně přijaté zálohy 324 MD / 311 D (self-balanced pár — nemění vyváženost
@@ -3101,8 +3120,7 @@ final class PostingService
      *   účet položky / produktu / kategorie (F1, migrace 1948) → ten účet
      *   bez vazby      → $defaultAccount (hlavičkový revenue_rule_key, default 602)
      *
-     * Vrací NULL (tedy dosavadní jedna noha) když doklad nemá položky, žádná položka není
-     * navázaná, nebo |Σ vah| ≈ 0 (podíly by dělily nulou).
+     * Vrací NULL, když doklad nemá položky nebo žádná položka není navázaná.
      *
      * SLEVOVÉ ŘÁDKY (item_kind='discount') se generují z hlavičky po sazbě DPH a kódu
      * a rozpouštějí se poměrně do zlevněných položek téže sazby ({@see IssuedDiscountAllocation},
@@ -3128,19 +3146,7 @@ final class PostingService
             $this->itemAccountTrace['invoice|' . $invoiceId][$itemId] = $account;
         }
 
-        if (!$anyClassified) {
-            return null;
-        }
-        if (count($weights) === 1) {
-            // Celý doklad na jeden účet → rozpad vyrobí tutéž jedinou nohu. Váhy se vrací i tak:
-            // účet z klasifikace se MUSÍ prosadit proti $defaultAccount (jinak by prodej majetku
-            // na samostatné faktuře spadl na 602).
-            return $weights;
-        }
-        if (abs(array_sum($weights)) < 0.005) {
-            return null;
-        }
-        return $weights;
+        return $anyClassified ? $weights : null;
     }
 
     /**
@@ -3166,22 +3172,33 @@ final class PostingService
             $items,
             static fn (array $row): bool => ($row['item_kind'] ?? 'standard') !== 'discount' || $row['item_revenue_account'] === null,
         )));
+        $splitZero = $discounts !== [] && self::cents(array_sum($itemWeights)) === 0;
+        $precision = $splitZero ? 10 : 2;
         $weights = [];
         foreach ($itemAccounts as $itemId => $account) {
             $shares = $discounts[$itemId] ?? null;
             if ($shares === null) {
-                $weights[$account] = round(($weights[$account] ?? 0.0) + $itemWeights[$itemId], 2);
+                $weights[$account] = round(($weights[$account] ?? 0.0) + $itemWeights[$itemId], $precision);
                 continue;
             }
             $main = null;
             foreach ($shares as $targetId => $share) {
                 $target = $itemAccounts[$targetId];
-                $weights[$target] = round(($weights[$target] ?? 0.0) + $itemWeights[$itemId] * $share, 2);
+                $weights[$target] = round(($weights[$target] ?? 0.0) + $itemWeights[$itemId] * $share, $precision);
                 if ($main === null || $share > $shares[$main]) {
                     $main = $targetId;
                 }
             }
             $itemAccounts[$itemId] = $itemAccounts[$main];
+        }
+        if ($splitZero) {
+            $weights = array_map(static fn (float $weight): float => round($weight, 2), $weights);
+            $residual = self::cents(array_sum($weights));
+            if ($residual !== 0) {
+                $absolute = array_map('abs', $weights);
+                $largest = array_search(max($absolute), $absolute, true);
+                $weights[$largest] = round($weights[$largest] - $residual / 100, 2);
+            }
         }
         return [$itemAccounts, $weights, $anyClassified];
     }

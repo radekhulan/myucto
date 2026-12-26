@@ -267,6 +267,7 @@ export function statusBadgeClass(status: string): string {
     issued:    'badge badge-quiet badge-issued',
     sent:      'badge badge-quiet badge-sent',
     paid:      'badge badge-quiet badge-paid',
+    no_payment: 'badge badge-quiet badge-paid',
     cancelled: 'badge badge-quiet badge-cancelled',
     reminded:        'badge badge-loud badge-reminded bg-warning-50 text-warning-700',
     // Odvozený platební stav (#89) — zobrazuje se místo lifecycle badge, když nese informaci.

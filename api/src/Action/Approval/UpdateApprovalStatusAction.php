@@ -6,6 +6,7 @@ namespace MyInvoice\Action\Approval;
 
 use MyInvoice\Http\GuardsDocumentLock;
 use MyInvoice\Http\Json;
+use MyInvoice\Service\Validation\InvoiceAmountPolicy;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\InvoiceRepository;
@@ -95,6 +96,11 @@ final class UpdateApprovalStatusAction
         if (($invoice['status'] ?? '') === 'draft'
             && ($deny = $this->denyIfLocked($request, $response, $this->locks->forInvoice($invoice), 'invoice', $id))) {
             return $deny;
+        }
+
+        if ($invoice['status'] === 'draft' && InvoiceAmountPolicy::isZeroInvoice($invoice)
+            && ($body['confirm_zero_invoice'] ?? false) !== true) {
+            return Json::error($response, 'zero_invoice_confirmation_required', InvoiceAmountPolicy::ZERO_CONFIRMATION_MESSAGE, 409);
         }
 
         // approved → uložit status (volitelný komentář sdílí sloupec rejection_reason),

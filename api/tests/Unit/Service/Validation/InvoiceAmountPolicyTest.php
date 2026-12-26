@@ -36,7 +36,7 @@ final class InvoiceAmountPolicyTest extends TestCase
             ],
         ], [1 => 0.0]);
 
-        self::assertSame('Výsledná částka k úhradě musí být větší než 0. Pro čistě záporný nebo nulový doklad použij dobropis.', $err);
+        self::assertSame('Pro tento doklad musí být částka k úhradě kladná. Pro opravu původní faktury použijte dobropis.', $err);
     }
 
     public function testProformaRejectsNegativeAmountToPayAfterAdvance(): void
@@ -50,7 +50,7 @@ final class InvoiceAmountPolicyTest extends TestCase
             ],
         ], [1 => 0.0]);
 
-        self::assertSame('Výsledná částka k úhradě musí být větší než 0. Pro čistě záporný nebo nulový doklad použij dobropis.', $err);
+        self::assertSame('Pro tento doklad musí být částka k úhradě kladná. Pro opravu původní faktury použijte dobropis.', $err);
     }
 
     public function testCreditNoteCanStayNonPositive(): void
@@ -124,7 +124,7 @@ final class InvoiceAmountPolicyTest extends TestCase
         ], [1 => 0.0]);
 
         // Validní řádek (-1000) sám o sobě = nekladná částka → musí se reportnout.
-        self::assertSame('Výsledná částka k úhradě musí být větší než 0. Pro čistě záporný nebo nulový doklad použij dobropis.', $err);
+        self::assertSame('Pro tento doklad musí být částka k úhradě kladná. Pro opravu původní faktury použijte dobropis.', $err);
     }
 
     public function testAllItemsMalformedSkipsAmountCheck(): void

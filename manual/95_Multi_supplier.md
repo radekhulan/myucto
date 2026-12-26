@@ -329,11 +329,8 @@ Se zapnutou volbou smí faktura s aspoň jedním kladným řádkem skončit záp
 [Vyúčtování s částkou k vyplacení](15_Faktura_editor.md#vyuctovani-s-castkou-k-vyplaceni)), vratky faktur i dobropisů se nabízí
 v [Platebních příkazech](26_Platebni_prikazy.md) a doklad placený hotově se zvolenou pokladnou se vyplatí
 výdajovým pokladním dokladem; v [Pokladně](32_Pokladna.md) jde výdajový doklad s účelem „Úhrada faktury"
-navázat na doklad k vyplacení. Bez volby se nic z toho nenabízí a editor dál vyžaduje kladnou částku k úhradě.
-
-**Nulová faktura** (ve výchozím stavu vypnutá): zapněte **Povolit nulovou fakturu** na záložce **Fakturace**,
-když vystavujete doklady na zboží zdarma nebo s celou cenou odečtenou slevou či zápornou položkou. Faktura pak
-smí mít k úhradě 0 a po vystavení je rovnou uhrazená (viz [Nulová faktura](15_Faktura_editor.md#nulova-faktura)).
+navázat na doklad k vyplacení. Bez volby se nic z toho nenabízí a částka k úhradě nesmí být záporná.
+[Nulovou fakturu](15_Faktura_editor.md#nulova-faktura) můžete vystavit vždy po potvrzení.
 
 **Výkazy práce na úvodní stránce** (ve výchozím stavu zapnuté):
 

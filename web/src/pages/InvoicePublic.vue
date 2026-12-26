@@ -75,7 +75,7 @@ const isOverdue = computed(() => {
 
 const statusBadge = computed(() => {
   if (isCancelled.value) return { text: tt('Stornováno', 'Cancelled'), cls: 'bg-neutral-100 text-neutral-600' }
-  if (inv.value?.nothing_to_pay) return { text: tt('Není co platit', 'Nothing to pay'), cls: 'bg-success-50 text-success-600' }
+  if (inv.value?.nothing_to_pay) return { text: tt('Bez úhrady', 'No payment due'), cls: 'bg-success-50 text-success-600' }
   if (isPaid.value)      return { text: tt('Uhrazeno', 'Paid'), cls: 'bg-success-50 text-success-600' }
   if (isOverdue.value)   return { text: tt('Po splatnosti', 'Overdue'), cls: 'bg-danger-50 text-danger-500' }
   if (inv.value?.payment_status === 'partially_paid' || (inv.value?.paid_total ?? 0) > 0)
@@ -300,7 +300,7 @@ onMounted(async () => {
           <div v-if="showPayPanel" class="bg-surface border rounded-xl p-6 shadow-sm"
             :class="isPaid ? 'border-success-500/40' : 'border-neutral-200'">
             <div class="flex flex-col sm:flex-row gap-6 items-start">
-              <div v-if="data.qr_data_uri && !isPaid && !usesPaymentGateway" class="shrink-0 text-center mx-auto sm:mx-0">
+              <div v-if="data.qr_data_uri && !isPaid && !inv.nothing_to_pay && !usesPaymentGateway" class="shrink-0 text-center mx-auto sm:mx-0">
                 <img :src="data.qr_data_uri" alt="QR" class="w-36 h-36 border border-neutral-200 rounded-lg bg-white" />
                 <div class="text-[11px] text-neutral-500 uppercase tracking-wide mt-1">{{ tt('QR platba', 'QR payment') }}</div>
               </div>

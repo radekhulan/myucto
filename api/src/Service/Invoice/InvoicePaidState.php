@@ -72,7 +72,7 @@ final class InvoicePaidState
     }
 
     /**
-     * Nulová faktura (`supplier.allow_zero_invoices`): klient nic neplatil ani platit nemá, takže
+     * Nulová faktura: klient nic neplatil ani platit nemá, takže
      * výstupy místo „uhrazeno v hotovosti" říkají, že není co platit. Faktura krytá zálohou nebo
      * platbou předem sem nepatří, tu klient opravdu zaplatil.
      *

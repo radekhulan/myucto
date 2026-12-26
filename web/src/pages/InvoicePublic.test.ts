@@ -70,23 +70,25 @@ describe('public invoice paid state', () => {
 
 describe('public invoice with nothing to pay', () => {
   it.each([
-    { language: 'cs', text: 'Na faktuře není co platit.', wrong: 'Uhrazeno' },
-    { language: 'en', text: 'There is nothing to pay on this invoice.', wrong: 'Paid' },
-  ])('says so instead of a cash payment ($language)', async ({ language, text, wrong }) => {
+    { language: 'cs', text: 'Na faktuře není co platit.', wrong: 'Uhrazeno', badge: 'Bez úhrady', paid: true },
+    { language: 'en', text: 'There is nothing to pay on this invoice.', wrong: 'Paid', badge: 'No payment due', paid: false },
+  ])('says so instead of a cash payment ($language)', async ({ language, text, wrong, badge, paid }) => {
     api.get.mockResolvedValue({
       invoice: {
-        invoice_type: 'invoice', status: 'paid', is_paid: true, nothing_to_pay: true, language, currency: 'CZK',
+        invoice_type: 'invoice', status: 'paid', is_paid: paid, nothing_to_pay: true, language, currency: 'CZK',
         amount_to_pay: 0, paid_total: 0, paid_at: '2099-01-01', due_date: '2099-01-01', prices_include_vat: false,
         payment_method: 'cash',
         totals: { without_vat: 0, vat: 0, with_vat: 0, amount_to_pay: 0 },
         vat_breakdown: [], items: [],
       },
-      supplier: { is_vat_payer: false }, client: {}, bank: null, attachments: [], oss_clause: null, qr_data_uri: null,
+      supplier: { is_vat_payer: false }, client: {}, bank: null, attachments: [], oss_clause: null, qr_data_uri: 'data:image/png;base64,QR',
     })
     const wrapper = mount(InvoicePublic, { global: { plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs, en } })] } })
     await flushPromises()
     try {
       expect(wrapper.text()).toContain(text)
+      expect(wrapper.text()).toContain(badge)
+      expect(wrapper.find('img[alt="QR"]').exists()).toBe(false)
       expect(wrapper.text()).not.toContain(wrong)
       expect(wrapper.text()).not.toContain('Platba proběhla')
     } finally {

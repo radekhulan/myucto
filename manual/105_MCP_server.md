@@ -901,6 +901,11 @@ Koncept, který asistent připravil, nemusíte opravovat ručně v editoru. Sta�
 | `remove_invoice_item` | odebere jednu položku, jen s potvrzením ([§ 105.8.9.4](#105894-potvrzovani-nevratnych-kroku)) |
 | `set_invoice_dimensions` | nastaví dimenze (středisko, zakázku) hlavičce nebo položkám konceptu |
 
+Pokud má [faktura na nulu](15_Faktura_editor.md#nulova-faktura) vzniknout záměrně, potvrďte
+asistentovi částku i případný výdej ze skladu. Až potom použije `issue_invoice` s parametrem
+`confirm_zero_invoice: true`. Bez něj zůstane doklad konceptem. U faktury plně kryté
+navázanou zálohou se toto potvrzení nevyžaduje.
+
 Čísla a kódy k těmto polím asistent vezme z číselníků: `list_invoice_number_series`,
 `list_revenue_categories`,
 `list_vat_classifications`, `list_posting_rules`, `list_branding_profiles`,

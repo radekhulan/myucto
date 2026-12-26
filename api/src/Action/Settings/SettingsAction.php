@@ -784,8 +784,6 @@ final class SettingsAction
             'proforma_payment_document',
             // Vyúčtování s výsledkem k vyplacení (migrace 1937), viz RefundDocument.
             'allow_refund_invoices',
-            // Nulová faktura (migrace 2541), viz InvoiceAmountPolicy::isZeroInvoice(), výchozí vypnuto.
-            'allow_zero_invoices',
             // Automatický zápočet dobropisu i v podvojném účetnictví (migrace 2410).
             'credit_note_auto_offset',
             // Sklad (Epic SKLAD, migrace 1023) — opt-in modul evidence zásob + auto-výdejka
@@ -1330,16 +1328,15 @@ final class SettingsAction
             }
             $paymentQrBody[$field] = (bool) $body[$field];
         }
-        foreach (['simplified_no_bank_transfer', 'allow_zero_invoices'] as $field) {
-            if (!array_key_exists($field, $body)) continue;
-            if (!in_array($body[$field], [true, false, 1, 0], true)) {
-                return Json::error($response, 'validation_failed', "$field musí mít logickou hodnotu.", 400);
+        if (array_key_exists('simplified_no_bank_transfer', $body)) {
+            if (!in_array($body['simplified_no_bank_transfer'], [true, false, 1, 0], true)) {
+                return Json::error($response, 'validation_failed', 'simplified_no_bank_transfer musí mít logickou hodnotu.', 400);
             }
-            if (!$this->db->hasColumn('supplier', $field)) {
-                if ($body[$field]) {
+            if (!$this->db->hasColumn('supplier', 'simplified_no_bank_transfer')) {
+                if ($body['simplified_no_bank_transfer']) {
                     return Json::error($response, 'migration_required', 'Nejdřív dokončete aktualizaci databáze.', 409);
                 }
-                unset($body[$field]);
+                unset($body['simplified_no_bank_transfer']);
             }
         }
         $sets = [];
@@ -1357,7 +1354,7 @@ final class SettingsAction
             }
             if (array_key_exists($f, $body)) {
                 $sets[] = "$f = ?";
-                $params[] = in_array($f, ['is_vat_payer', 'simplified_hide_customer_default', 'simplified_no_bank_transfer', 'is_identified', 'oss_enabled', 'auto_send_reminders', 'auto_generate_recurring', 'embed_isdoc', 'public_isdoc_enabled', 'email_attach_isdoc', 'default_prices_include_vat', 'email_branding_enabled', 'pdf_logo_show_name', 'invoice_pdf_monochrome', 'branding_profiles_enabled', 'payment_thanks_enabled', 'payment_thanks_auto_send', 'payment_thanks_default_checked', 'payment_thanks_attach_paid_pdf', 'stock_enabled', 'stock_auto_issue', 'invoice_pdf_show_base_qty', 'invoice_pdf_show_issued_by', 'invoice_pdf_show_line_discount', 'invoice_pdf_compact_items', 'invoice_pdf_compact_header', 'invoice_pdf_bank_in_footer', 'invoice_pdf_bank_always', 'invoice_pdf_payment_breakdown', 'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat', 'dimensions_enabled', 'accounting_enabled', 'payroll_enabled', 'auto_post_invoices', 'auto_post_purchases', 'auto_match_other_items', 'ai_eu_residency_required', 'client_ai_extraction_enabled', 'tax_investment_incentive', 'tax_atad_cfc', 'tax_public_benefit', 'tax_cooperating_person', 'tax_foreign_income_credit', 'allow_refund_invoices', 'allow_zero_invoices', 'credit_note_auto_offset', 'dashboard_work_reports', 'tags_enabled', 'invoice_internal_note_enabled', 'invoice_pdf_show_ean', 'invoice_pdf_show_unit_price_with_vat', 'invoice_item_description_suggest', DefaultInvoiceNote::ENABLED_COLUMN], true)
+                $params[] = in_array($f, ['is_vat_payer', 'simplified_hide_customer_default', 'simplified_no_bank_transfer', 'is_identified', 'oss_enabled', 'auto_send_reminders', 'auto_generate_recurring', 'embed_isdoc', 'public_isdoc_enabled', 'email_attach_isdoc', 'default_prices_include_vat', 'email_branding_enabled', 'pdf_logo_show_name', 'invoice_pdf_monochrome', 'branding_profiles_enabled', 'payment_thanks_enabled', 'payment_thanks_auto_send', 'payment_thanks_default_checked', 'payment_thanks_attach_paid_pdf', 'stock_enabled', 'stock_auto_issue', 'invoice_pdf_show_base_qty', 'invoice_pdf_show_issued_by', 'invoice_pdf_show_line_discount', 'invoice_pdf_compact_items', 'invoice_pdf_compact_header', 'invoice_pdf_bank_in_footer', 'invoice_pdf_bank_always', 'invoice_pdf_payment_breakdown', 'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat', 'dimensions_enabled', 'accounting_enabled', 'payroll_enabled', 'auto_post_invoices', 'auto_post_purchases', 'auto_match_other_items', 'ai_eu_residency_required', 'client_ai_extraction_enabled', 'tax_investment_incentive', 'tax_atad_cfc', 'tax_public_benefit', 'tax_cooperating_person', 'tax_foreign_income_credit', 'allow_refund_invoices', 'credit_note_auto_offset', 'dashboard_work_reports', 'tags_enabled', 'invoice_internal_note_enabled', 'invoice_pdf_show_ean', 'invoice_pdf_show_unit_price_with_vat', 'invoice_item_description_suggest', DefaultInvoiceNote::ENABLED_COLUMN], true)
                     ? ((int) (bool) $body[$f])
                     : $body[$f];
             }
@@ -1793,7 +1790,6 @@ final class SettingsAction
             true,
         ) ? (string) $row['proforma_payment_document'] : ProformaPaymentDocuments::MODE_ALWAYS_TAX_DOCUMENT;
         $row['allow_refund_invoices']    = (bool) ($row['allow_refund_invoices'] ?? false);
-        $row['allow_zero_invoices']      = (bool) ($row['allow_zero_invoices'] ?? false);
         $row['credit_note_auto_offset']  = (bool) ($row['credit_note_auto_offset'] ?? false);
         $row['dashboard_work_reports']   = (bool) ($row['dashboard_work_reports'] ?? true);
         $row['tags_enabled']             = (bool) ($row['tags_enabled'] ?? false);

@@ -134,8 +134,10 @@ final class IssueInvoiceAction
         if (InvoiceAmountPolicy::hasMissingManualPrice((array) $invoice['items'])) {
             return Json::error($response, 'manual_price_missing', InvoiceAmountPolicy::MANUAL_PRICE_MISSING_MESSAGE, 422);
         }
-        $zeroInvoice = InvoiceAmountPolicy::isZeroInvoice($invoice)
-            && $this->repo->zeroInvoicesEnabled((int) $invoice['supplier_id']);
+        $zeroInvoice = InvoiceAmountPolicy::isZeroInvoice($invoice);
+        if ($zeroInvoice && (((array) $request->getParsedBody())['confirm_zero_invoice'] ?? false) !== true) {
+            return Json::error($response, 'zero_invoice_confirmation_required', InvoiceAmountPolicy::ZERO_CONFIRMATION_MESSAGE, 409);
+        }
         if (
             InvoiceAmountPolicy::requiresPositiveDraftAmountToPay(
                 (string) ($invoice['invoice_type'] ?? 'invoice'),
@@ -328,7 +330,7 @@ final class IssueInvoiceAction
         // proformu), jinak by zbytečně visel jako nezaplacený/po splatnosti a reálné
         // inkaso by chybělo v kasových reportech (cash-flow, limit paušální daně), které
         // sčítají daňové doklady, ne proformy. Detail podmínky viz InvoiceAmountPolicy.
-        // Na nulové faktuře (volba firmy) není co platit, uhrazená je taky hned.
+        // Na nulové faktuře není co platit, uhrazená je taky hned.
         $autoPaid = $zeroInvoice || InvoiceAmountPolicy::shouldAutoMarkPaidOnIssue($invoice);
 
         $pdo = $this->db->pdo();
@@ -396,8 +398,13 @@ final class IssueInvoiceAction
             }
         };
         try {
-            $billingLock = $pdo->prepare('SELECT id FROM invoices WHERE supplier_id = ? AND id = ? FOR UPDATE');
+            $billingLock = $pdo->prepare('SELECT amount_to_pay FROM invoices WHERE supplier_id = ? AND id = ? FOR UPDATE');
             $billingLock->execute([$supplierId, $id]);
+            $lockedAmount = $billingLock->fetchColumn();
+            if ($lockedAmount === false || (float) $lockedAmount !== (float) $invoice['amount_to_pay']) {
+                if ($ownTransaction) $pdo->rollBack();
+                return Json::error($response, 'invoice_changed', 'Částka se změnila. Načtěte fakturu znovu.', 409);
+            }
             // Dobropisy nesmí přesáhnout opravovaný doklad. Hned po zámku dobropisu a před
             // přidělením čísla: zamkne opravovaný doklad, souběžné dobropisy k němu projdou postupně.
             if ($invoice['invoice_type'] === 'credit_note'

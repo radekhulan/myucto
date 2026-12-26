@@ -163,11 +163,9 @@ final class PartialUpdateItemsTest extends TestCase
         self::assertSame('draft', $stmt->fetchColumn());
     }
 
-    /** Výjimka pro prázdný koncept nesmí obejít kladnou částku při vystavení. */
-    public function testZeroAmountDraftCannotBeIssued(): void
+    public function testZeroAmountDraftCannotBeIssuedWithoutConfirmation(): void
     {
         $id = $this->createInvoice();
-        // Simulace staršího uloženého konceptu; nový nulový řádek validace odmítá už při POST.
         $this->db->pdo()->prepare('UPDATE invoice_items SET unit_price_without_vat = 0 WHERE invoice_id = ?')->execute([$id]);
         $this->calculator->recompute($id);
         self::assertSame(2, $this->itemCount($id));
@@ -175,7 +173,7 @@ final class PartialUpdateItemsTest extends TestCase
 
         $res = self::decode(($this->issue)($this->request('POST', []), new Psr7Response(), ['id' => (string) $id]));
         self::assertSame(409, $res['status'], json_encode($res['body'], JSON_UNESCAPED_UNICODE));
-        self::assertSame('invalid_amount', $res['body']['error']['code'] ?? null);
+        self::assertSame('zero_invoice_confirmation_required', $res['body']['error']['code'] ?? null);
         $stmt = $this->db->pdo()->prepare('SELECT status FROM invoices WHERE id = ?');
         $stmt->execute([$id]);
         self::assertSame('draft', $stmt->fetchColumn());

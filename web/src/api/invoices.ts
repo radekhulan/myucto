@@ -563,6 +563,9 @@ export interface InvoicePublicLink {
 }
 
 export interface Invoice {
+  is_zero_invoice?: boolean
+  nothing_to_pay?: boolean
+  nothing_to_post?: boolean
   tags?: EntityTag[]
   id: number
   varsymbol: string | null
@@ -824,6 +827,9 @@ export interface ExchangeRateMeta {
 }
 
 export interface InvoiceListItem {
+  nothing_to_post?: boolean
+  is_zero_invoice?: boolean
+  nothing_to_pay?: boolean
   is_simplified?: boolean
   tags?: EntityTag[]
   country?: string | null
@@ -918,7 +924,10 @@ export interface MonthGroup {
   invoices: InvoiceListItem[]
 }
 
+export type ZeroInvoiceConfirmation = { confirm_zero_invoice: true }
+
 export interface InvoicePayload {
+  confirm_zero_invoice?: true
   tags?: string[]
   invoice_type?: InvoiceType
   /** Řada z číselníku (jen koncept); vynechané = beze změny, null = výchozí řada druhu. */
@@ -1319,7 +1328,7 @@ export const invoicesApi = {
     }).then(r => r.data),
 
   // Akce nad fakturou
-  issue:    (id: number) => api.post<Invoice>(`/invoices/${id}/issue`).then(r => r.data),
+  issue:    (id: number, confirmation?: ZeroInvoiceConfirmation) => api.post<Invoice>(`/invoices/${id}/issue`, confirmation).then(r => r.data),
   markPaid: (id: number, paidAt?: string, opts?: {
     sendThanks?: boolean
     thanksTrigger?: 'manual' | 'bulk'
@@ -1576,10 +1585,10 @@ export const invoicesApi = {
     ).then(r => r.data),
 
   // Schvalování výkazu zákazníkem
-  requestApproval: (id: number) =>
+  requestApproval: (id: number, confirmation?: ZeroInvoiceConfirmation) =>
     api.post<{ sent_to: string[]; sent_at: string; invoice: Invoice }>(
       `/invoices/${id}/request-approval`,
-      {},
+      confirmation ?? {},
     ).then(r => r.data),
 
   requestApprovalTest: (id: number) =>
@@ -1601,14 +1610,14 @@ export const invoicesApi = {
       {},
     ).then(r => r.data),
 
-  updateApprovalStatus: (id: number, status: ApprovalStatus, rejectionReason?: string) =>
+  updateApprovalStatus: (id: number, status: ApprovalStatus, rejectionReason?: string, confirmation?: ZeroInvoiceConfirmation) =>
     api.put<{
       invoice: Invoice
       auto_send?: { issued: boolean; sent_to: string[]; varsymbol: string | null }
       auto_send_error?: string
     }>(
       `/invoices/${id}/approval-status`,
-      { status, rejection_reason: rejectionReason || null },
+      { status, rejection_reason: rejectionReason || null, ...confirmation },
     ).then(r => r.data),
 
   // Volitelné přílohy k dokladu (přibalí se při odeslání faktury / proformy / dobropisu)

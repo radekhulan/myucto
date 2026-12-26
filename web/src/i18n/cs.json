@@ -28504,11 +28504,18 @@
     "settings_hint": "Faktura, u které odpočty (např. vrácené obaly nebo přeplatek) převáží plnění, smí skončit zápornou částkou. Vratky se pak nabízí v platebních příkazech a v pokladně."
   },
   "zeroInvoice": {
-    "editor_info": "Na faktuře nebude co platit, po vystavení bude rovnou uhrazená.",
+    "resolve": "Označit jako vyřízené",
+    "resolve_confirm": "Označit nulovou fakturu jako vyřízenou bez platby?",
+    "resolved": "Faktura je vyřízená bez platby.",
+    "editor_info": "Výsledná částka je nulová. Zkontrolujte DPH a případný výdej ze skladu.",
     "negative_item_hint": "Slevu zadejte záporným množstvím nebo zápornou cenou. Výsledná částka dokladu smí být nula, ne záporná.",
     "nothing_to_pay": "Na faktuře není co platit.",
-    "settings_label": "Povolit nulovou fakturu",
-    "settings_hint": "Faktura za zboží zdarma, nebo když celou cenu odečte sleva či záporná položka, smí mít k úhradě 0. Po vystavení je rovnou uhrazená a nevzniká k ní pokladní doklad ani účtenka EET."
+    "confirm_issue": "Vystavit fakturu na {amount}?",
+    "confirm_approval": "Po schválení se faktura na {amount} může automaticky vystavit a odeslat zákazníkovi. Pokračovat?",
+    "confirm_edit": "Změnit částku vystavené faktury na {amount}?",
+    "confirm_bulk": "Opravdu vystavit i faktury s nulovou částkou?\n{numbers}",
+    "warning": "Zkontrolujte DPH. I u nulové faktury může vzniknout automatická výdejka. Dřívější úhrady mohou vytvořit přeplatek.",
+    "nothing_to_post": "Faktura nemá částky k zaúčtování do deníku."
   },
   "monthly_report": {
     "title": "Měsíční přehled",
@@ -30241,7 +30248,7 @@
     "varsymbol_placeholder": "automaticky podle nastavení",
     "varsymbol_hint": "Volitelný ruční override. Prázdné → vygeneruje se při Vystavení dle Nastavení dodavatele → Číslování faktur.",
     "negative_item_hint": "Slevu zadejte záporným množstvím nebo zápornou cenou. Výsledná částka dokladu musí zůstat kladná.",
-    "amount_positive_required": "Výsledná částka k úhradě musí být větší než 0. Pro čistě záporný nebo nulový doklad použijte dobropis.",
+    "amount_positive_required": "Zkontrolujte částku k úhradě. Záloha musí být kladná. Pro čistě záporný doklad použijte dobropis.",
     "quantity_decimals_warning": "Jednotka {unit} dovoluje nejvýš tento počet desetinných míst: {n}. Opravte množství, nic se nezaokrouhluje.",
     "quantity_decimals_blocked": "Některé množství má víc desetinných míst, než dovoluje jeho jednotka. Opravte zvýrazněné řádky.",
     "varsymbol_no_template": "Není nastaven žádný formát - jdi do Nastavení → Číslování faktur, nebo vyplňte ručně.",
@@ -31462,6 +31469,7 @@
     }
   },
   "status": {
+    "no_payment": "Bez úhrady",
     "draft": "Koncept",
     "issued": "Vystaveno",
     "sent": "Odesláno",

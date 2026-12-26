@@ -23,7 +23,7 @@ import {
 } from './invoiceAdvanceDrawdown'
 import BulkJobTabs from '@/components/accounting/BulkJobTabs.vue'
 import { hasPaymentSchedule, isCalendarType } from '@/utils/invoiceCalendar'
-import { amountItems } from '@/utils/invoiceTextRow'
+import { hasAdvanceLink, zeroInvoice } from './invoiceZero'
 import { invoiceVatStatusFromSnapshot } from '@/utils/invoiceVatStatus'
 import {
   settingsApi,
@@ -1320,10 +1320,14 @@ async function issue() {
   const type = invoice.value.invoice_type
   const skipConfirm = (type === 'invoice' || type === 'proforma' || type === 'credit_note')
     && displayPrefs.value[`skip_issue_${type}`]
-  if (!skipConfirm && !confirm(t(type === 'credit_note' ? 'invoice.issue_confirm_cn' : 'invoice.issue_confirm'))) return
+  if (isZeroInvoice.value) {
+    if (!confirmZero('confirm_issue')) return
+  } else if (!skipConfirm && !confirm(t(type === 'credit_note' ? 'invoice.issue_confirm_cn' : 'invoice.issue_confirm'))) return
   busy.value = 'issue'
   try {
-    invoice.value = await invoicesApi.issue(invoice.value.id)
+    invoice.value = isZeroInvoice.value
+      ? await invoicesApi.issue(invoice.value.id, { confirm_zero_invoice: true })
+      : await invoicesApi.issue(invoice.value.id)
     toast.success( t('invoice.issued_as', { varsymbol: invoice.value.varsymbol }))
     if (pendingEet.value) await eet.reload()
     // Prodej majetku (1177): faktura je vystavená, ale karta zůstala v užívání (zavřené
@@ -1391,8 +1395,13 @@ useHotkey('escape', () => {
 const sendThanks = ref(false)
 const thanksEnabled = computed(() => supplierStore.currentSupplier?.payment_thanks_enabled ?? false)
 const thanksHasRecipient = computed(() => !!invoice.value?.client_main_email)
-function openMarkPaid() {
+async function openMarkPaid() {
   paidAtInput.value = appIsoDate()
+  if (hasNothingToPay.value) {
+    sendThanks.value = false
+    if (confirm(t('zeroInvoice.resolve_confirm'))) await markPaid()
+    return
+  }
   sendThanks.value = thanksEnabled.value && thanksHasRecipient.value
     && (supplierStore.currentSupplier?.payment_thanks_default_checked ?? false)
   markPaidOpen.value = true
@@ -1407,7 +1416,7 @@ async function markPaid() {
     })
     loadPayments() // mark-paid vytváří platbu na zbytek (#89) — box Platby bez reloadu
     markPaidOpen.value = false
-    toast.success( t('invoice.marked_paid_at', { date: paidAtInput.value }))
+    toast.success(hasNothingToPay.value ? t('zeroInvoice.resolved') : t('invoice.marked_paid_at', { date: paidAtInput.value }))
     const pt = invoice.value.payment_thanks
     if (pt?.status === 'sent') toast.success(t('invoice.payment_thanks_sent'))
     else if (pt?.status === 'queued') toast.success(t('invoice.payment_thanks_queued'))
@@ -2123,14 +2132,19 @@ async function regeneratePublicLink() {
   }
 }
 
-// Nulová faktura (zrcadlí backend InvoiceAmountPolicy::isZeroInvoice); vystavit ji smí jen firma s volbou.
-const hasNothingToPay = computed(() => {
+const isZeroInvoice = computed(() => !!invoice.value && zeroInvoice(invoice.value, invoice.value.amount_to_pay))
+const hasNothingToPay = computed(() => invoice.value?.nothing_to_pay
+  ?? (isZeroInvoice.value && Number(invoice.value?.paid_total ?? 0) === 0))
+const invoiceStatus = computed(() => {
   const inv = invoice.value
-  return !!inv && inv.invoice_type === 'invoice' && !inv.parent_invoice_id
-    && Number(inv.amount_to_pay ?? 0) === 0
-    && amountItems(inv.items).some(it => Math.round(Number(it.quantity) * Number(it.unit_price_without_vat) * 100) >= 0)
+  if (!inv) return ''
+  if (inv.status === 'paid' && hasNothingToPay.value) return 'no_payment'
+  return displayStatus(inv.status, inv.payment_status, inv.invoice_type)
 })
-const isZeroInvoice = computed(() => hasNothingToPay.value && (supplierStore.currentSupplier?.allow_zero_invoices ?? false))
+function confirmZero(action: 'confirm_issue' | 'confirm_approval'): boolean {
+  const amount = formatMoney(0, invoice.value?.currency)
+  return confirm(t(`zeroInvoice.${action}`, { amount }) + '\n\n' + t('zeroInvoice.warning'))
+}
 const settledWithoutPaymentText = computed(() => hasNothingToPay.value
   ? t('zeroInvoice.nothing_to_pay')
   : t('invoice.payments.imported_without_details', { date: invoice.value?.paid_at ? formatDate(invoice.value.paid_at) : '—' }))
@@ -2139,7 +2153,7 @@ const canIssueDraft = computed(() => {
   if (invoice.value.invoice_type === 'proforma') {
     return Number(invoice.value.amount_to_pay ?? 0) > 0
   }
-  if (invoice.value.invoice_type === 'invoice' && invoice.value.parent_invoice_id) {
+  if (invoice.value.invoice_type === 'invoice' && hasAdvanceLink(invoice.value)) {
     return true
   }
   if (invoice.value.invoice_type !== 'invoice') return true
@@ -2264,7 +2278,7 @@ const hasPositiveAmountToPay = computed(() => {
 const canMarkPaid = computed(() => {
   if (!invoice.value) return false
   if (invoice.value.invoice_type === 'invoice' && invoice.value.parent_invoice_id) return true
-  return hasPositiveAmountToPay.value || isZeroInvoice.value
+  return hasPositiveAmountToPay.value || hasNothingToPay.value
 })
 // Doklad k vyplacení (zrcadlí backend RefundDocument::isOpenRefund): jen se zapnutým
 // vyplácením přeplatků u firmy, jinak dobropis zůstává u dosavadního „Uhradit".
@@ -2471,10 +2485,12 @@ const approvalBadgeClass = computed(() => {
 
 async function requestApproval() {
   if (!invoice.value) return
-  if (!confirm(t('invoice.approval.request_confirm'))) return
+  if (isZeroInvoice.value ? !confirmZero('confirm_approval') : !confirm(t('invoice.approval.request_confirm'))) return
   busy.value = 'approval-request'
   try {
-    const r = await invoicesApi.requestApproval(invoice.value.id)
+    const r = isZeroInvoice.value
+      ? await invoicesApi.requestApproval(invoice.value.id, { confirm_zero_invoice: true })
+      : await invoicesApi.requestApproval(invoice.value.id)
     invoice.value = r.invoice
     toast.success(t('invoice.approval.request_sent', { recipients: r.sent_to.join(', ') }))
     invoicesApi.activity(invoice.value.id).then(a => { activity.value = a }).catch(() => {})
@@ -2512,6 +2528,8 @@ async function updateApprovalStatus() {
     toast.error(t('invoice.approval.reason_required'))
     return
   }
+  const approveZero = approvalStatusDraft.value === 'approved' && invoice.value.status === 'draft' && isZeroInvoice.value
+  if (approveZero && !confirmZero('confirm_approval')) return
   busy.value = 'approval-status'
   try {
     // approved: komentář volitelný, rejected: reason povinný, none: nic neposílat (reset)
@@ -2522,6 +2540,7 @@ async function updateApprovalStatus() {
       invoice.value.id,
       approvalStatusDraft.value,
       text,
+      approveZero ? { confirm_zero_invoice: true } : undefined,
     )
     invoice.value = r.invoice
     approvalStatusOpen.value = false
@@ -2557,6 +2576,7 @@ const canUnmarkOpeningBalance = computed(() => openingBalance.canManage.value &&
 const canPostToJournal = computed(() =>
   !!invoice.value
   && isDoubleEntry.value
+  && !invoice.value.nothing_to_post
   && !openingBalance.inOpening.value
   && !invoice.value.locked?.journal_entry_id
   && !invoice.value.other_item_id
@@ -2676,7 +2696,7 @@ const invoiceActions = computed<ActionItem[]>(() => {
       run: issue },
     { key: 'issue-final', label: t('invoice.issue_final'), icon: 'doc', tier: 'primary', variant: 'primary',
       show: canIssueFinal.value && canIssue, disabled: b, loading: busy.value === 'issue-final', run: issueFinalFromProforma },
-    { key: 'mark-paid', label: t('invoice.mark_paid'), icon: 'checkCircle',
+    { key: 'mark-paid', label: t(hasNothingToPay.value ? 'zeroInvoice.resolve' : 'invoice.mark_paid'), icon: 'checkCircle',
       tier: markPaidPrimary ? 'primary' : 'secondary', group: groups.payments, variant: 'success',
       show: isIssued.value && canMarkPaid.value && canMarkPaidPermission && !lockedForMe.value && !isOpenRefund.value && !eetPayAvailable.value, disabled: b, run: openMarkPaid },
     { key: 'eet-accept', label: t('eet.pay.action'), icon: 'checkCircle',
@@ -2784,7 +2804,7 @@ const invoiceActions = computed<ActionItem[]>(() => {
       to: { name: 'recurring-new', query: { from_invoice: inv.id } } },
     // ── Pokročilé (sbalené): vzácné a správcovské zásahy ──
     { key: 'unmark-paid', label: t('invoice.unmark_paid'), icon: 'uturn', tier: 'advanced', variant: 'warning',
-      show: isAdmin.value && inv.status === 'paid' && inv.invoice_type !== 'cancellation', disabled: b, loading: busy.value === 'unmark-paid', run: unmarkPaid },
+      show: isAdmin.value && inv.status === 'paid' && !hasNothingToPay.value && inv.invoice_type !== 'cancellation', disabled: b, loading: busy.value === 'unmark-paid', run: unmarkPaid },
     { key: 'rebuild-snapshots', label: t('invoice.rebuild_snapshots'), icon: 'cycle', tier: 'advanced', variant: 'warning',
       show: isAdmin.value && !isDraft.value && inv.status !== 'cancelled',
       disabled: b, loading: busy.value === 'rebuild-snapshots', run: rebuildSnapshots },
@@ -2868,8 +2888,8 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
         <h1 data-density-title class="text-2xl font-semibold flex items-center gap-x-3 gap-y-2 flex-wrap min-w-0 flex-[1_1_20rem] *:whitespace-nowrap *:max-w-full">
           <span v-if="invoice.varsymbol" class="font-mono">{{ invoice.varsymbol }}</span>
           <span v-else class="text-neutral-400 font-mono">{{ t(invoice.invoice_type === 'cancellation' ? 'invoice.cancellation_id' : 'invoice.draft_id', { id: invoice.id }) }}</span>
-          <span class="text-xs px-2 py-0.5 rounded font-normal" :class="statusBadgeClass(displayStatus(invoice.status, invoice.payment_status, invoice.invoice_type))">
-            {{ statusLabel(displayStatus(invoice.status, invoice.payment_status, invoice.invoice_type)) }}
+          <span class="text-xs px-2 py-0.5 rounded font-normal" :class="statusBadgeClass(invoiceStatus)">
+            {{ statusLabel(invoiceStatus) }}
           </span>
           <span class="text-xs px-2 py-0.5 rounded font-normal bg-neutral-100 text-neutral-600" data-test="invoice-type-badge">
             {{ invoiceTypeLabel(invoice.invoice_type, !!invoice.is_simplified) }}
@@ -2983,8 +3003,8 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
             <div class="text-sm text-neutral-600 mt-0.5">{{ t('invoice.due_date') }}: {{ formatDate(invoice.due_date) }}</div>
           </div>
           <span class="shrink-0 text-sm font-medium px-3 py-1 rounded-full" data-test="invoice-phone-status"
-            :class="statusBadgeClass(displayStatus(invoice.status, invoice.payment_status, invoice.invoice_type))">
-            {{ statusLabel(displayStatus(invoice.status, invoice.payment_status, invoice.invoice_type)) }}
+            :class="statusBadgeClass(invoiceStatus)">
+            {{ statusLabel(invoiceStatus) }}
           </span>
         </div>
         <div v-if="canPdf" class="flex flex-wrap gap-2">
@@ -3792,7 +3812,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
               <dt class="text-neutral-500">{{ t('invoice.issued_by') }}</dt>
               <dd class="text-right">{{ invoiceIssuedBy(invoice) }}</dd>
             </div>
-            <div v-if="invoice.paid_at" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('status.paid') }}</dt><dd>{{ formatDate(invoice.paid_at) }}</dd></div>
+            <div v-if="invoice.paid_at && !hasNothingToPay" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('status.paid') }}</dt><dd>{{ formatDate(invoice.paid_at) }}</dd></div>
           </dl>
         </div>
 
@@ -4268,7 +4288,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
         {{ settledWithoutPaymentText }}
       </div>
 
-      <div v-if="pendingEet && isDraft && eet.enabled.value" class="rounded-lg border border-primary-600/30 bg-primary-50 px-5 py-3 text-sm text-primary-700" data-test="eet-pending-hint">
+      <div v-if="pendingEet && isDraft && !isZeroInvoice && eet.enabled.value" class="rounded-lg border border-primary-600/30 bg-primary-50 px-5 py-3 text-sm text-primary-700" data-test="eet-pending-hint">
         {{ t(pendingEet === 'qr' ? 'eet.invoice.pending_qr' : 'eet.invoice.pending_accept') }}
       </div>
 

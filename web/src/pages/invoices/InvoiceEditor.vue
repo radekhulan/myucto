@@ -103,6 +103,7 @@ import NumberSeriesSelect from '@/components/numberSeries/NumberSeriesSelect.vue
 import { useDocumentDimensions, applyPrefill } from '@/composables/useDocumentDimensions'
 import { durationTotal, isPreciseUnitPrice, isTimeItem, itemAmount, itemQuantity, syncCreditNoteItemSign, timeItemTotals, unitPriceForAmount, validateDurationInputs, workHours, workRowTotal } from '@/utils/timeBilling'
 import ConvertToTextItem from '@/components/invoice/ConvertToTextItem.vue'
+import { hasAdvanceLink, zeroInvoice } from './invoiceZero'
 import { amountItems, blankTextItem, canConvertToTextItem, isTextItem, textItemPayload } from '@/utils/invoiceTextRow'
 import { groupInvoiceStockAvailability, invoiceStockAvailabilityKey, stockSearchBadge } from './invoiceStockAvailability'
 import { useReturnRefresh } from '@/composables/useReturnRefresh'
@@ -169,6 +170,8 @@ const queryDocType = computed<'proforma' | 'credit_note' | null>(() => {
   return q === 'proforma' || q === 'credit_note' ? q : null
 })
 const editedStatus = ref<string>('draft')
+const editedZero = ref(false)
+const editedNothingToPay = ref(false)
 const issuedPaymentGatewayName = ref<string | null>(null)
 const paymentGatewayName = computed(() => editedStatus.value === 'draft'
   ? supplierStore.currentSupplier?.payment_gateway_name
@@ -1235,7 +1238,7 @@ onMounted(() => { void editorPosting.load() })
 /** Druhy dokladu, které se účtují do deníku (PostingService::POSTABLE_ISSUED_INVOICE_TYPES). */
 const POSTABLE_TYPES = ['invoice', 'credit_note', 'tax_document', 'penalty']
 const editorPostable = computed(() => editorPosting.enabled.value && POSTABLE_TYPES.includes(form.value.invoice_type))
-const canSaveAndPost = computed(() => editorPostable.value && editorPosting.canPost.value
+const canSaveAndPost = computed(() => editorPostable.value && editorPosting.canPost.value && !onlyFreeItems.value
   && (editedStatus.value !== 'draft' || auth.canWrite('invoices.issue')))
 /**
  * Pohledávka, která platí bez volby na řádku — nápověda v poli protiúčtu: účet pohledávky
@@ -1951,6 +1954,8 @@ onMounted(async () => {
     }
     setLoadedProjectBillingContext(inv)
     editedStatus.value = inv.status
+    editedZero.value = zeroInvoice(inv, inv.amount_to_pay)
+    editedNothingToPay.value = !!inv.nothing_to_pay
     issuedPaymentGatewayName.value = inv.payment_gateway_name ?? null
     editedVarsymbol.value = inv.varsymbol
     storedItemQuantities.value = inv.items.filter(i => i.item_kind !== 'discount').map(i => ({ quantity: i.quantity, unit: i.unit }))
@@ -2665,7 +2670,7 @@ function nextMonth(date: string): string {
 const requiresPositiveAmountToPay = computed(() => {
   if (form.value.invoice_type === 'proforma') return true
   if (form.value.invoice_type !== 'invoice') return false
-  return !form.value.parent_invoice_id
+  return !hasAdvanceLink(form.value)
 })
 
 // Vyúčtování s výsledkem k vyplacení (supplier.allow_refund_invoices): faktura, ve které
@@ -2682,22 +2687,13 @@ const isRefundInvoice = computed(() =>
   && form.value.items.some(it => round2((Number(it.quantity) || 0) * (Number(it.unit_price_without_vat) || 0)) > 0)
 )
 
-// Nulová faktura (supplier.allow_zero_invoices), zrcadlo InvoiceAmountPolicy: aspoň jeden
-// řádek, který není záporný, stačí i zboží za 0 Kč.
-const zeroInvoiceAllowed = computed(() =>
-  supplierStore.currentSupplier?.allow_zero_invoices === true
-  && form.value.invoice_type === 'invoice'
-  && !form.value.parent_invoice_id
-)
-const isZeroInvoice = computed(() =>
-  zeroInvoiceAllowed.value
-  && computed_totals.value.amount_to_pay === 0
-  && amountItems(form.value.items).some(it => round2((Number(it.quantity) || 0) * (Number(it.unit_price_without_vat) || 0)) >= 0)
-)
+const isZeroInvoice = computed(() => zeroInvoice(form.value, computed_totals.value.amount_to_pay))
+const onlyFreeItems = computed(() => isZeroInvoice.value
+  && amountItems(form.value.items).every(item => Number(item.unit_price_without_vat) === 0))
 
 const negativeItemHint = computed(() => {
   if (refundInvoiceAllowed.value) return 'refundInvoice.negative_item_hint'
-  return zeroInvoiceAllowed.value ? 'zeroInvoice.negative_item_hint' : 'invoice.negative_item_hint'
+  return form.value.invoice_type === 'invoice' ? 'zeroInvoice.negative_item_hint' : 'invoice.negative_item_hint'
 })
 
 const hasNonPositiveAmountToPay = computed(() =>
@@ -3354,7 +3350,12 @@ async function submit() {
   submitting.value = true
   error.value = ''
   try {
-    await saveDocument(buildPayload(form.value.items))
+    const payload = buildPayload(form.value.items)
+    if (editedStatus.value !== 'draft' && !editedZero.value && isZeroInvoice.value) {
+      if (!confirm(t('zeroInvoice.confirm_edit', { amount: formatMoney(0, form.value.currency) }) + '\n\n' + t('zeroInvoice.warning'))) return
+      payload.confirm_zero_invoice = true
+    }
+    await saveDocument(payload)
   } catch (e: any) {
     error.value = apiErrorMessage(e, t('common.save_failed'))
     retentionServerErr.value = retentionServerErrors(e)
@@ -3500,6 +3501,10 @@ async function saveDocument(payload: InvoicePayload): Promise<void> {
       if (wrBillingSnapshot.value) billingDraftId.value = saved.id
     }
     // Editor může po uložení zůstat otevřený (selže výkaz), další uložení porovnává s tímto stavem.
+    if (saved.status !== 'draft') {
+      editedZero.value = zeroInvoice(saved, saved.amount_to_pay)
+      editedNothingToPay.value = !!saved.nothing_to_pay
+    }
     if (saved.tags) storedTagNames.value = saved.tags.map(tag => tag.name)
     if (wrBillingSnapshot.value) {
       if (legacyItemIndex >= 0) wrBillingLegacyItemId.value = saved.items[legacyItemIndex]?.id ?? null
@@ -3629,11 +3634,11 @@ async function saveDocument(payload: InvoicePayload): Promise<void> {
     }
 }
 
-/**
- * Náhled zápisu pod položkami: jen u účtovaného druhu dokladu a jen když doklad jde
- * uložit. Prázdné řádky vynechá stejně jako uložení; rozepsaná položka (bez popisu
- * nebo s nulovou cenou) náhled odloží, server by ji odmítl validací.
- */
+function previewItemReady(item: InvoiceItem): boolean {
+  return !!item.description?.trim() && (Number(item.unit_price_without_vat) !== 0
+    || (form.value.invoice_type === 'invoice' && !item.manual_price && item.unit_price_without_vat != null
+      && String(item.unit_price_without_vat).trim() !== ''))
+}
 /** Co chybí, aby šel doklad pro náhled zápisu uložit (klíče `accounting.editor_posting.missing_*`). */
 const previewMissing = computed<string[]>(() => {
   const missing: string[] = []
@@ -3642,7 +3647,7 @@ const previewMissing = computed<string[]>(() => {
   const filled = form.value.items.filter(it => !isTextItem(it)
     && ((it.description || '').trim() !== '' || (Number(it.unit_price_without_vat) || 0) !== 0))
   if (filled.length === 0) missing.push('items')
-  else if (!filled.every(it => (it.description || '').trim() !== '' && (Number(it.unit_price_without_vat) || 0) !== 0)) missing.push('item_detail')
+  else if (!filled.every(previewItemReady)) missing.push('item_detail')
   return missing
 })
 const previewItems = computed(() => form.value.items.filter(it =>
@@ -3651,7 +3656,7 @@ const previewPayload = computed<InvoicePayload | null>(() => {
   if (!editorPostable.value || !form.value.currency_id || (!form.value.client_id && !form.value.is_simplified)) return null
   const items = previewItems.value
   const amounts = items.filter(it => !isTextItem(it))
-  const complete = amounts.every(it => (it.description || '').trim() !== '' && (Number(it.unit_price_without_vat) || 0) !== 0)
+  const complete = amounts.every(previewItemReady)
   return amounts.length > 0 && complete ? buildPayload(items) : null
 })
 
@@ -3673,7 +3678,19 @@ async function saveAndPost() {
  */
 async function postSavedInvoice(saved: Invoice): Promise<void> {
   try {
-    const issued = saved.status === 'draft' ? await invoicesApi.issue(saved.id) : saved
+    let issued = saved
+    if (saved.status === 'draft') {
+      if (zeroInvoice(saved, saved.amount_to_pay)) {
+        if (!confirm(t('zeroInvoice.confirm_issue', { amount: formatMoney(0, saved.currency) }) + '\n\n' + t('zeroInvoice.warning'))) return
+        issued = await invoicesApi.issue(saved.id, { confirm_zero_invoice: true })
+      } else {
+        issued = await invoicesApi.issue(saved.id)
+      }
+    }
+    if (issued.nothing_to_post) {
+      toast.info(t('zeroInvoice.nothing_to_post'))
+      return
+    }
     await accountingApi.postInvoice(issued.id)
     toast.success(t('accounting.editor_posting.posted_toast'))
   } catch (e: any) {
@@ -3686,7 +3703,7 @@ async function postSavedInvoice(saved: Invoice): Promise<void> {
 const eetCaps = useEetCapabilities()
 const eetOnSave = ref<'none' | 'accept' | 'qr'>('none')
 const eetChoiceVisible = computed(() =>
-  eetCaps.canAccept.value && form.value.invoice_type === 'invoice' && (!isEdit.value || editedStatus.value === 'draft'))
+  eetCaps.canAccept.value && form.value.invoice_type === 'invoice' && !isZeroInvoice.value && (!isEdit.value || editedStatus.value === 'draft'))
 
 async function deleteDraft() {
   if (!invoiceId.value) return
@@ -3734,7 +3751,7 @@ const tipDismissed = ref(false)
           <span class="text-sm font-normal text-neutral-500 ml-2">
             <span v-if="form.invoice_type === 'proforma'" class="px-2 py-0.5 bg-accent-100 text-accent-600 rounded">{{ t('type.proforma') }}</span>
             <span v-else-if="form.invoice_type === 'credit_note'" class="px-2 py-0.5 bg-danger-50 text-danger-500 rounded">{{ t('type.credit_note') }}</span>
-            <span v-else-if="editedStatus !== 'draft'" class="px-2 py-0.5 bg-warning-50 text-warning-600 rounded">{{ t(`status.${editedStatus}`) }}</span>
+            <span v-else-if="editedStatus !== 'draft'" class="px-2 py-0.5 bg-warning-50 text-warning-600 rounded">{{ t(editedStatus === 'paid' && editedNothingToPay ? 'status.no_payment' : `status.${editedStatus}`) }}</span>
             <span v-else class="px-2 py-0.5 bg-neutral-100 text-neutral-600 rounded">{{ t('status.draft') }}</span>
           </span>
         </h1>
@@ -4895,7 +4912,10 @@ const tipDismissed = ref(false)
       </div>
 
       <!-- Náhled zápisu (zaúčtování už při zadání): tentýž výpočet jako Zaúčtovat. -->
-      <DraftPostingPreviewPanel v-if="editorPostable && accountingView" source="invoices"
+      <p v-if="editorPostable && accountingView && onlyFreeItems" class="text-sm text-neutral-500">
+        {{ t('zeroInvoice.nothing_to_post') }}
+      </p>
+      <DraftPostingPreviewPanel v-else-if="editorPostable && accountingView" source="invoices"
         :doc-id="invoiceId ?? null" :payload="previewPayload" :missing="previewMissing"
         @loaded="(p: DraftPostingPreview | null) => editorPosting.setItemDefaults(p)" />
 
