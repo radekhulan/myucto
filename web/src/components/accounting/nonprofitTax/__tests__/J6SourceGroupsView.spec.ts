@@ -58,6 +58,24 @@ describe('J6SourceGroups', () => {
     expect(rows[0]!.find('[data-test="group-exceptions"]').text()).toContain('nonprofitTaxJ6.groups.exceptions.finding (1)')
   })
 
+  it('keeps the suggested title only when every part of the summary was read and has it', async () => {
+    const part = (title_suggested: string | null, after: string | null) => ({ revision: 4, declared_cohorts: {}, after,
+      groups: [group({ key: 'revenue|60|main|77|subject', branch: 'revenue', rows: 2, writable: 2, title_suggested })] })
+    const suggested = async (last: () => void, props = {}) => {
+      mocks.sourceGroups.mockReset().mockResolvedValueOnce(part('gift', 'part-1'))
+      last()
+      const wrapper = render(props)
+      await flushPromises()
+      await all(wrapper, 'group-decide')[0]!.trigger('click')
+      return (wrapper.getComponent({ name: 'PanelStub' }).props('group') as { title_suggested: string | null }).title_suggested
+    }
+    expect(await suggested(() => mocks.sourceGroups.mockResolvedValueOnce(part('gift', null)))).toBe('gift')
+    expect(await suggested(() => mocks.sourceGroups.mockResolvedValueOnce(part(null, null)))).toBeNull()
+    expect(await suggested(() => mocks.sourceGroups.mockRejectedValueOnce(new Error('Synthetic')))).toBeNull()
+    // Rozhodnutí uložená k období se od načtení souhrnu mohla změnit.
+    expect(await suggested(() => mocks.sourceGroups.mockResolvedValueOnce(part('gift', null)), { noSuggestions: true })).toBeNull()
+  })
+
   it('offers a group decision only for groups decided as a whole and with rows to write', async () => {
     const wrapper = render()
     await flushPromises()
@@ -182,6 +200,20 @@ describe('J6SourceGroups', () => {
     expect(wrapper.emitted('changed')).toHaveLength(1)
     expect(wrapper.emitted('running')!.at(-1)).toEqual([false])
     expect(wrapper.find('[data-test="panel-stub"]').exists()).toBe(true)
+  })
+
+  it('does not offer a title suggested before the deletion when the group is decided again', async () => {
+    mocks.sourceGroups.mockReset().mockResolvedValue({ revision: 4, groups: [group({ branch: 'revenue', rows: 1, decided: 1, title_suggested: 'gift' })], declared_cohorts: [], after: null })
+    mocks.sourceGroupRows.mockResolvedValue({ revision: 4, after: null, rows: [{ source_id: 'line:1', decision_hash: 'a', exception: null }] })
+    mocks.plan.mockResolvedValue({ counts: { same: 1 }, items: [], next: null, head: 9 })
+    mocks.patchDecisions.mockResolvedValue({ draft: { id: 11, revision_no: 5 } })
+    const wrapper = render()
+    await flushPromises()
+    all(wrapper, 'group-row')[0]!.getComponent(RowActionsMenu).props('actions').find(item => item.key === 'redo')!.run!()
+    await flushPromises()
+    wrapper.getComponent(ConfirmDialog).vm.$emit('confirm')
+    await flushPromises()
+    expect((wrapper.getComponent({ name: 'PanelStub' }).props('group') as { title_suggested: string | null }).title_suggested).toBeNull()
   })
 
   it('says how much was deleted and why it stopped when the user leaves', async () => {

@@ -9,6 +9,7 @@ use MyInvoice\Http\Json;
 use MyInvoice\I18n\ErrorCatalog;
 use MyInvoice\I18n\Locale;
 use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\NonprofitTaxPeriodRecordRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentConfirmationService;
@@ -28,6 +29,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegacyAssessmentConversionService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegalProfileMatch;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodFundingService;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodRecordService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFindingService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilter;
@@ -38,6 +40,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxDecisionSchema;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxTitleSuggestion;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\SnapshotCursor;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -88,6 +91,7 @@ final class J6NonprofitTaxAction
         private readonly J6GroupTemplateCheck $groupCheck,
         private readonly J6ReceiptCandidates $receiptCandidates,
         private readonly J6PeriodFundingService $periodFunding,
+        private readonly NonprofitTaxPeriodRecordRepository $periodRecords,
         private readonly \MyInvoice\Infrastructure\Database\Connection $db,
     ) {}
 
@@ -265,7 +269,9 @@ final class J6NonprofitTaxAction
                 $view ??= $page['draft'];
                 return $page;
             }, $filter, $supplier, $draft['id'], $position, $limit, $binding, $draft['source_manifest_id'] ?? null);
-            return ['draft' => $view] + $slice + $this->rowContext($request, $supplier, $slice['rows'], $draft['id']);
+            $rowContext = $this->rowContext($request, $supplier, $slice['rows'], $draft['id']);
+            return ['draft' => $view] + $slice + $rowContext
+                + ['title_suggestions' => $this->titleSuggestions($draft, $slice['rows'], $rowContext['decisions'])];
         });
     }
 
@@ -283,11 +289,22 @@ final class J6NonprofitTaxAction
             $binding = $this->binding($request, $draft, 'draft', 'source_groups', J6SourceGroupScan::SCAN_CHUNKS);
             $after = $this->after($request, $binding) ?? -1;
             if (!is_int($after) || $after < -1) throw new \InvalidArgumentException('Source group cursor is invalid.');
-            $summary = $this->groupScan->summary($this->queries->sourceChunks($context), $supplier, $draft['id'], $after);
+            // Návrh titulu podle účtu: řádky skupiny mají stejnou větev i účet, takže je jeden.
+            $titles = $this->suggestibleTitles($draft);
+            $suggest = static function (array $group) use ($titles): ?string {
+                $title = NonprofitTaxTitleSuggestion::forBranch($group['branch'], $group['account_code'], $titles);
+                return $title !== null && array_diff(array_keys($group['titles']), [$title]) === [] ? $title : null;
+            };
+            $summary = $this->groupScan->summary($this->queries->sourceChunks($context), $supplier, $draft['id'], $after,
+                static fn (array $group): bool => $suggest($group) !== null);
             $this->queries->assertCurrent($context);
+            // Skupina s řádkem rozhodnutým k období návrh nemá. Platí za tuto část souhrnu, klient části spojí (mergeGroupPage).
+            $saved = $this->savedForPeriod($draft, array_merge(...array_values($summary['watched'])));
+            $blocked = array_filter($summary['watched'], static fn (array $ids): bool => array_intersect_key(array_flip($ids), $saved) !== []);
             // Mapy skupiny vždy jako JSON objekt: kohorta pojmenovaná „0“, „1“ … by se jinak serializovala jako seznam.
             $groups = array_map(static fn (array $group): array => ['exceptions' => (object) $group['exceptions'], 'titles' => (object) $group['titles'],
-                'cohorts' => (object) $group['cohorts']] + $group, $summary['groups']);
+                'cohorts' => (object) $group['cohorts'],
+                'title_suggested' => isset($blocked[$group['key']]) ? null : $suggest($group)] + $group, $summary['groups']);
             return ['revision' => $draft['revision_no'], 'groups' => $groups, 'declared_cohorts' => $summary['declared_cohorts'],
                 'after' => $summary['next'] === null ? null : $this->cursors->encode($binding, $summary['next'])];
         });
@@ -725,9 +742,28 @@ final class J6NonprofitTaxAction
      */
     private static function decisionSchema(array $header): ?array
     {
+        $posture = self::rulesPosture($header);
+        return $posture === null ? null : NonprofitTaxDecisionSchema::forPosture($posture['profile'], $posture['manual'], $posture['asserted']);
+    }
+
+    /**
+     * Tituly, které jde u konceptu navrhnout podle účtu; bez postavení žádné. Dokud čekají návrhy přenosu po obnově, také
+     * žádné: nerozhodnutý řádek může mít dřívější rozhodnutí s jiným titulem, které se teprve převezme.
+     *
+     * @return list<string>
+     */
+    private function suggestibleTitles(array $draft): array
+    {
+        $posture = self::rulesPosture($draft['header']);
+        return $posture === null || $this->gate->pendingProposals($draft['supplier_id'], $draft['id']) > 0 ? []
+            : NonprofitTaxTitleSuggestion::titles($posture['profile'], $posture['asserted']);
+    }
+
+    /** Postavení konceptu, které pravidla znají; null = nezvolené. */
+    private static function rulesPosture(array $header): ?array
+    {
         $posture = J6DraftRestorePlanner::posture($header);
-        if (!$posture['manual'] && !in_array($posture['profile'], NonprofitTaxRules::PROFILES, true)) return null;
-        return NonprofitTaxDecisionSchema::forPosture($posture['profile'], $posture['manual'], $posture['asserted']);
+        return !$posture['manual'] && !in_array($posture['profile'], NonprofitTaxRules::PROFILES, true) ? null : $posture;
     }
 
     /**
@@ -872,6 +908,39 @@ final class J6NonprofitTaxAction
     }
 
     /**
+     * Návrh právního titulu podle účtu k řádkům stránky (id řádku => titul), jen řádky s návrhem. Není součástí podkladu ani
+     * rozhodnutí: nabídka editoru vedle řádků (jako `decision_kinds`), nic se neukládá. Prázdná mapa je v JSON `[]`.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @param array<string,array<string,mixed>> $decisions
+     * @return array<string,string>
+     */
+    private function titleSuggestions(array $draft, array $rows, array $decisions): array
+    {
+        $titles = $this->suggestibleTitles($draft);
+        $out = [];
+        foreach ($rows as $row) {
+            if (isset($decisions[$row['id']])) continue;
+            $title = NonprofitTaxTitleSuggestion::forBranch(NonprofitTaxRules::decisionBranch($row)['decision_kind'], $row['account_code'] ?? null, $titles);
+            if ($title !== null) $out[(string) $row['id']] = $title;
+        }
+        return array_diff_key($out, $this->savedForPeriod($draft, array_keys($out)));
+    }
+
+    /**
+     * Řádky s platným rozhodnutím uloženým k období pro postavení konceptu, i když se řádek od uložení změnil nebo ho koncept
+     * nepoužil: účetní je už rozhodl, návrh podle účtu by sváděl k jinému titulu. Nabízí je panel uložených rozhodnutí.
+     *
+     * @param list<string> $sourceIds
+     * @return array<string,true>
+     */
+    private function savedForPeriod(array $draft, array $sourceIds): array
+    {
+        $posture = J6PeriodRecordService::postureKey($draft['header']);
+        return $posture === null ? [] : $this->periodRecords->active($draft['supplier_id'], $draft['period_id'], $posture, 'decision', $sourceIds);
+    }
+
+    /**
      * Mapa `line:<id>` => datum, doklad, popis a protistrana zápisu pro řádky deníku zmíněné na stránce kolekce.
      * Prázdná mapa je v JSON `[]` stejně jako `entries` u stránky podkladů.
      *
@@ -991,7 +1060,7 @@ final class J6NonprofitTaxAction
                 $error = \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6JointChangeDetails::describe($this->db, $this->currentSupplierId($request), $error);
             }
             $details = $error instanceof NonprofitTaxAssessmentException ? $error->details() : [];
-            if (self::journalContext($request)) $details = $this->sourceContext->withFundingLines($this->currentSupplierId($request), $error->errorCode, $details);
+            if (self::journalContext($request)) $details = $this->sourceContext->withErrorLines($this->currentSupplierId($request), $error->errorCode, $details);
             return Json::error($response, $error->errorCode, $error->getMessage(), $error->httpStatus, $details);
         } catch (\InvalidArgumentException $error) {
             return Json::error($response, 'invalid_input', 'Požadavek na daňové posouzení není platný.', 400);

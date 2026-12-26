@@ -79,12 +79,16 @@ final class J6WorkingStoreTest extends TestCase
             $store->appendPool('revenue', 'line:1', ['evidence' => 'First'], $hash);
             $store->appendPool('revenue', 'line:2', ['evidence' => 'Second'], $hash);
             $store->appendMember('revenue', 'line:1', 'line:3');
-            foreach ([['line:2', 'line:3'], ['line:9', 'line:4']] as [$anchor, $member]) {
+            $store->appendMember('revenue', 'line:2', 'line:2');
+            $store->appendMember('revenue', 'line:2', 'line:1');
+            foreach ([['line:2', 'line:3', ['line:1', 'line:2']], ['line:1', 'line:2', ['line:2', 'line:1']],
+                ['line:1', 'line:1', ['line:1', 'line:2']], ['line:9', 'line:4', null]] as [$anchor, $member, $pools]) {
                 try {
                     $store->appendMember('revenue', $anchor, $member);
                     self::fail('Expected funding member refusal.');
                 } catch (NonprofitTaxAssessmentException $failure) {
                     self::assertSame('nonprofit_tax_facts_incomplete', $failure->errorCode);
+                    self::assertSame($pools, $failure->context['pool_anchors'] ?? null);
                 }
             }
         } finally {

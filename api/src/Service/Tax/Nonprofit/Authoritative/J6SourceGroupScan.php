@@ -41,15 +41,18 @@ final readonly class J6SourceGroupScan
      * Skupina: `key` ({@see J6SourceGroupKey::encode()}) a jeho pole, `account_code`, `rows`, `amount_cents` (součet
      * částek řádků), `decided` (řádky s rozhodnutím konceptu), `writable` (nerozhodnuté bez výjimky = co skupinový zápis
      * zapíše), `exceptions` (důvod => počet řádků), `titles` a `cohorts` (rozhodnutý titul / kohorta => počet řádků).
+     * `$watch` vybere skupiny (podle klíče a účtu), jejichž id řádků chce volající znát: `watched` (klíč skupiny => id řádků části).
      * `declared_cohorts` = doložené kohorty druhů činnosti skupin této části (druh činnosti => seznam kohort konceptu).
      *
      * @param callable(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int} $chunk
-     * @return array{groups:list<array<string,mixed>>, declared_cohorts:array<int,list<string>>, next:?int}
+     * @param ?callable(array<string,mixed>):bool $watch
+     * @return array{groups:list<array<string,mixed>>, declared_cohorts:array<int,list<string>>, watched:array<string,list<string>>, next:?int}
      */
-    public function summary(callable $chunk, int $supplierId, int $draftId, int $after): array
+    public function summary(callable $chunk, int $supplierId, int $draftId, int $after, ?callable $watch = null): array
     {
         if ($after < -1) throw new \InvalidArgumentException('Source group cursor is invalid.');
         $groups = [];
+        $watched = [];
         $read = 0;
         while (true) {
             $page = $chunk($after);
@@ -59,8 +62,12 @@ final readonly class J6SourceGroupScan
             foreach ($page['rows'] as $row) {
                 $key = J6SourceGroupKey::of($row);
                 $encoded = J6SourceGroupKey::encode($key);
-                $groups[$encoded] ??= ['key' => $encoded] + $key + ['account_code' => $row['account_code'] ?? null, 'rows' => 0,
-                    'amount_cents' => 0, 'decided' => 0, 'writable' => 0, 'exceptions' => [], 'titles' => [], 'cohorts' => []];
+                if (!isset($groups[$encoded])) {
+                    $groups[$encoded] = ['key' => $encoded] + $key + ['account_code' => $row['account_code'] ?? null, 'rows' => 0,
+                        'amount_cents' => 0, 'decided' => 0, 'writable' => 0, 'exceptions' => [], 'titles' => [], 'cohorts' => []];
+                    if ($watch !== null && $watch($groups[$encoded])) $watched[$encoded] = [];
+                }
+                if (isset($watched[$encoded])) $watched[$encoded][] = (string) $row['id'];
                 $group = &$groups[$encoded];
                 ++$group['rows'];
                 $group['amount_cents'] += (int) $row['amount_cents'];
@@ -82,7 +89,8 @@ final readonly class J6SourceGroupScan
         }
         ksort($groups, SORT_STRING);
         $kinds = array_values(array_unique(array_filter(array_column($groups, 'activity_kind_id'), 'is_int')));
-        return ['groups' => array_values($groups), 'declared_cohorts' => $this->declaredCohorts($supplierId, $draftId, $kinds), 'next' => $next];
+        return ['groups' => array_values($groups), 'declared_cohorts' => $this->declaredCohorts($supplierId, $draftId, $kinds),
+            'watched' => $watched, 'next' => $next];
     }
 
     /**

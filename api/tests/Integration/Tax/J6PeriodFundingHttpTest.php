@@ -594,6 +594,36 @@ final class J6PeriodFundingHttpTest extends TestCase
         self::assertSame($reviewed ? ['drawdowns_changed'] : [], $this->changes(['revision_no' => $plan['revision']] + $other, 'pool'));
     }
 
+    /** Uložení rozhodnutí, fondů i vazby k období připravený náhled nezneplatní. */
+    public function testSavingFundingToThePeriodKeepsThePreviewValid(): void
+    {
+        $draft = $this->example();
+        $preview = $this->preview($draft);
+        $this->saveAll($draft);
+        self::assertSame($preview['preview_hash'], $this->preview($draft)['preview_hash']);
+        [$status, $body] = $this->confirm($draft, $preview);
+        self::assertSame(200, $status, json_encode($body));
+    }
+
+    /** Fond konceptu, kterému kotvu doplnila až migrace, se od fondu uloženého k období neliší. */
+    public function testMigratedPoolMatchesTheSavedOne(): void
+    {
+        $draft = $this->example();
+        $this->saveAll($draft);
+        // Bez vazby na uložený záznam se fondy porovnávají obsahem.
+        $this->pdo->prepare('UPDATE nonprofit_tax_draft_funding_pools SET period_record_id=NULL WHERE supplier_id=? AND draft_id=?')->execute([$this->supplier, $draft['id']]);
+        $plan = function () use ($draft): array {
+            [$status, $body] = $this->http('POST', $this->path($draft) . '/period-funding/pool/apply-plan', ['revision' => $draft['revision_no'], 'replace' => false]);
+            self::assertSame(200, $status, json_encode($body));
+            return array_column($body['items'], 'class', 'key');
+        };
+        $before = $plan();
+        $this->pdo->prepare('DELETE FROM nonprofit_tax_draft_funding_members WHERE supplier_id=? AND draft_id=? AND member_id=anchor')->execute([$this->supplier, $draft['id']]);
+        self::assertNotSame($before, $plan(), 'Bez kotvy se fond liší.');
+        $this->pdo->exec((string) file_get_contents(dirname(__DIR__, 4) . '/db/migrations/2541_nonprofit_tax_draft_pool_anchor_members.sql'));
+        self::assertSame($before, $plan());
+    }
+
     /** Složení, které výpočet nepřijme, se k období neuloží: kotvou fondu musí být kladný zdroj. */
     public function testPoolTheCalculationRefusesIsNotSaved(): void
     {

@@ -1141,11 +1141,13 @@ describe('J6 workspace preview and confirmation', () => {
   it('identifies the unlinked refund and shows its remedy instead of a generic review error', async () => {
     const w = await render()
     const message = 'Vratku přidejte do fondu s původním řádkem.'
-    api.preview.mockRejectedValueOnce({ response: { status: 422, data: { error: { code: 'nonprofit_tax_review_required', message, source_id: 'line:42' } } } })
+    api.preview.mockRejectedValueOnce({ response: { status: 422, data: { error: { code: 'nonprofit_tax_review_required', message, source_id: 'line:42',
+      lines: { 'line:42': { entry_id: 9, date: '2026-05-31', document_no: 'SYN-7', description: 'Syntetická vratka', partner: null } } } } } })
     await w.get('[data-action=preview]').trigger('click')
     await flushPromises()
-    expect(w.get('[role=alert]').text()).toContain(message)
-    expect(w.get('[role=alert]').text()).toContain('42')
+    const alert = w.get('[role=alert]').text()
+    expect(alert).toContain(message + ' Týká se řádku: SYN-7 · Syntetická vratka · ')
+    expect(alert).not.toContain('42')
     w.unmount()
   })
 

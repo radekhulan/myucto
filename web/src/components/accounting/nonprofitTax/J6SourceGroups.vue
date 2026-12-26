@@ -42,6 +42,8 @@ const props = defineProps<{
   source: J6SourceGroupsStore
   /** Změna = koncept se změnil jinde (uložení, obnova): souhrn se načte znovu, během zápisu skupiny až po jeho konci. */
   reloadToken: number
+  /** Rozhodnutí uložená k období se od načtení souhrnu mohla změnit: návrh titulu podle účtu se nenabízí. */
+  noSuggestions?: boolean
   /** Důvody blokace, u kterých plocha nabízí nápravu (cíl je na ploše vidět). */
   resolvable?: readonly J6GroupBlock[]
   /** Obnova konceptu (náprava zastaralého snímku a pravidel) teď nejde; důvod ze serveru nebo null. */
@@ -145,7 +147,8 @@ function declared(groups: J6MergedGroups, group: J6MergedGroup): string[] {
 /** Kohorty otevřené skupiny z úplného souhrnu; nové načtení souhrnu (po zápisu, po konfliktu) je do dočtení nemaže. */
 const openCohorts = ref<string[]>([])
 function openPanel(group: J6MergedGroup) {
-  openGroup.value = group
+  // Nedočtený souhrn neví, zda skupina nemá v další části řádek rozhodnutý k období: návrh titulu bez něj neplatí.
+  openGroup.value = failed.value || props.noSuggestions ? { ...group, title_suggested: null } : group
   openCohorts.value = declared(merged.value, group)
 }
 function clearChip(key: string) {
@@ -217,7 +220,8 @@ async function runRedo() {
     }
     if (out.envelope) emit('changed', out.envelope)
     if (out.failure) emit('failed', out.failure)
-    else openPanel(pending.group)
+    // Skupina je ze souhrnu před smazáním a nový se teprve čte: její návrh titulu už nemusí platit.
+    else openPanel({ ...pending.group, title_suggested: null })
   } finally {
     redoing.value = null
     setRunning(false)

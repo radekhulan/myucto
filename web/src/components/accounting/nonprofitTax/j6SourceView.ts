@@ -11,6 +11,8 @@ export interface J6SourceView {
   decision?: J6TaxDecision | null
   /** Větev schématu rozhodnutí podle serveru; undefined = stránka ji nenese. */
   decisionKind?: J6DecisionKindRef
+  /** Návrh právního titulu podle účtu řádku; undefined = bez návrhu. */
+  titleSuggested?: string
 }
 
 const SOURCE_KINDS: J6SourceRow['kind'][] = ['revenue', 'expense', 'receipt', 'fund_decrease']
@@ -30,8 +32,10 @@ export function sourceViews(page: {
   activity_kinds?: Record<string, J6ActivityKindRef> | []
   decisions?: Record<string, J6TaxDecision> | []
   decision_kinds?: Record<string, J6DecisionKindRef> | []
+  title_suggestions?: Record<string, string> | []
 }): J6SourceView[] {
   const decisionKinds = contextMap(page.decision_kinds)
+  const suggestions = contextMap(page.title_suggestions)
   const entries = contextMap(page.entries)
   const kinds = contextMap(page.activity_kinds)
   const decisions = page.decisions === undefined ? null : contextMap(page.decisions)
@@ -41,6 +45,7 @@ export function sourceViews(page: {
     activityKind: row.activity_kind_id !== null ? kinds[String(row.activity_kind_id)] ?? null : null,
     ...(decisions ? { decision: decisions[row.id] ?? null } : {}),
     ...(decisionKinds[row.id] ? { decisionKind: decisionKinds[row.id] } : {}),
+    ...(suggestions[row.id] ? { titleSuggested: suggestions[row.id] } : {}),
   }))
 }
 

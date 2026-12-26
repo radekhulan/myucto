@@ -257,14 +257,28 @@ final class NonprofitTaxDraftRepository
         $this->assertBatch($upserts, $deletes);
         $poolKind = $this->poolKind($poolKind);
         $anchor = $this->identifier($anchor, 'anchor');
-        $this->advance($supplierId, $draftId, $expectedRevision);
+        if ($expectedRevision <= 0) throw new \InvalidArgumentException('Draft expected revision is invalid.');
+        $draft = $this->find($supplierId, $draftId, true);
+        if ($draft['revision_no'] !== $expectedRevision) throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_changed', 'Koncept posouzení mezitím změnila jiná operace.', 409);
         $stmt = $this->db->pdo()->prepare('SELECT 1 FROM nonprofit_tax_draft_funding_pools WHERE supplier_id=? AND draft_id=? AND pool_kind=? AND anchor=? FOR UPDATE');
         $stmt->execute([$supplierId, $draftId, $poolKind, $anchor]);
         if ($stmt->fetchColumn() === false) throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_pool_not_found', 'Fond financování nebyl nalezen.', 404);
         $insert = $this->db->pdo()->prepare('INSERT IGNORE INTO nonprofit_tax_draft_funding_members(supplier_id,draft_id,pool_kind,anchor,member_id) VALUES(?,?,?,?,?)');
-        foreach ($upserts as $member) $insert->execute([$supplierId, $draftId, $poolKind, $anchor, $this->identifier($member, 'member_id')]);
+        $changed = 0;
+        foreach ($upserts as $member) {
+            $insert->execute([$supplierId, $draftId, $poolKind, $anchor, $this->identifier($member, 'member_id')]);
+            $changed += $insert->rowCount();
+        }
         $delete = $this->db->pdo()->prepare('DELETE FROM nonprofit_tax_draft_funding_members WHERE supplier_id=? AND draft_id=? AND pool_kind=? AND anchor=? AND member_id=?');
-        foreach ($deletes as $member) $delete->execute([$supplierId, $draftId, $poolKind, $anchor, $this->identifier($member, 'member_id')]);
+        foreach ($deletes as $member) {
+            // Odebrat jde jen ostatní členy; kotva odchází s celým fondem.
+            if ($this->identifier($member, 'member_id') === $anchor) continue;
+            $delete->execute([$supplierId, $draftId, $poolKind, $anchor, $member]);
+            $changed += $delete->rowCount();
+        }
+        $changed += $this->keepAnchor($supplierId, $draftId, $poolKind, $anchor);
+        if ($changed === 0) return $draft;
+        $this->advance($supplierId, $draftId, $expectedRevision);
         // Členové patří k obsahu fondu uloženého k období: jejich úprava je ruční, i když se otisk fondu v konceptu nemění.
         $this->db->pdo()->prepare('UPDATE nonprofit_tax_draft_funding_pools SET period_record_id=NULL WHERE supplier_id=? AND draft_id=? AND pool_kind=? AND anchor=?')
             ->execute([$supplierId, $draftId, $poolKind, $anchor]);
@@ -507,7 +521,16 @@ final class NonprofitTaxDraftRepository
         $stmt = $this->db->pdo()->prepare("INSERT INTO {$definition['table']}(supplier_id,draft_id,{$columns},payload_json,record_hash,period_record_id) VALUES("
             . J6InBatch::marks($values) . ") ON DUPLICATE KEY UPDATE {$updates}");
         $stmt->execute($values);
+        if ($kind === 'pool') $this->keepAnchor($supplierId, $draftId, $keys[0], $keys[1]);
         return $hash;
+    }
+
+    /** Kotva je členem svého fondu vždy: bez ní výpočet fond odmítne ({@see \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6FundingResolver::assertPoolComposition()}). */
+    private function keepAnchor(int $supplierId, int $draftId, string $poolKind, string $anchor): int
+    {
+        $statement = $this->db->pdo()->prepare('INSERT IGNORE INTO nonprofit_tax_draft_funding_members(supplier_id,draft_id,pool_kind,anchor,member_id) VALUES(?,?,?,?,?)');
+        $statement->execute([$supplierId, $draftId, $poolKind, $anchor, $anchor]);
+        return $statement->rowCount();
     }
 
     private function definition(string $kind): array

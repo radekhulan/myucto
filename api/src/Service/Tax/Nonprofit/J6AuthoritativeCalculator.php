@@ -122,7 +122,9 @@ final class J6AuthoritativeCalculator
                 foreach ($page as $record) {
                     $id = $record['source_id'] ?? null;
                     if (!is_string($id) || $id === '' || !is_array($record['payload'] ?? null)) NonprofitTaxRules::invalid('Rozhodnutí nemá jednoznačný zdrojový řádek.');
-                    self::updateInputHash($decisionHash, $record);
+                    // Jen obsah rozhodnutí jako u fondů a vazeb: odkaz na záznam uložený k období výsledek nemění a zmrazené rozhodnutí ho nenese.
+                    self::updateInputHash($decisionHash, ['source_id' => $id, 'payload' => $record['payload'],
+                        'record_hash' => (string) ($record['record_hash'] ?? '')]);
                     $decisionQueue->append($id, $record);
                 }
             }

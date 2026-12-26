@@ -47875,7 +47875,9 @@
       "withholding_cents": "If the tax is posted on another row or account, or was rounded down to zero, enter 0. On a row that holds only the tax, enter it as a positive amount, for a reversal of the tax as a negative one."
     },
     "title": "Nonprofit corporate income tax",
-    "errorRow": "(Source row {id}.)",
+    "errorRow": "Affected row: {row}.",
+    "errorPools": "It is in the pools with the anchor: {rows}.",
+    "errorRowGone": "The affected row is no longer in the journal.",
     "fundedCostRow": "Funded cost: {row}.",
     "missingCorrectionRows": "Correction rows outside the pool: {rows}.",
     "missingCorrectionMore": "Further rows: {count}.",
@@ -47956,6 +47958,7 @@
     "next": "Next page",
     "decisionEditor": "Tax decision for a row",
     "titleField": "Legal title",
+    "titleSuggested": "Suggested by account. Check it; it applies only after you save the decision.",
     "deductibleBeforeFunding": "Deductible expense before the funding exclusion (CZK)",
     "deductibleRequired": "Enter the deductible expense. If it is zero, enter 0.",
     "deductibleInvalid": "Enter an amount in the supported range with at most two decimal places.",
@@ -48366,6 +48369,7 @@
       "priorMissing": "The selected period has no confirmed J6 assessment. Revenue from an earlier period can only be picked from the source of a confirmed assessment.",
       "poolSaved": "The fund is saved.",
       "linkSaved": "The use of funds is saved.",
+      "membersUnchanged": "The fund members have not changed.",
       "memberAdded": "The row is added to the fund.",
       "noPoolsHint": "Create a fund by choosing its anchor, documenting it and saving.",
       "noLinksHint": "Choose the revenue and the cost, enter the amount and the evidence.",
@@ -48473,6 +48477,7 @@
     "evidencePlaceholder": "E.g. grant agreement no. …, board resolution of …",
     "evidenceHint": "Evidence describes what supports the decision (contract, ruling, statutes). It stays in the assessment evidence.",
     "cohortNone": "No price group",
+    "cohortSharedCost": "If a cost belongs to more than one group, first split it into separate journal lines.",
     "close": "Close",
     "factFields": {
       "asset_purpose": "Is the gift earmarked for acquiring tangible assets?"

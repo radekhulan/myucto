@@ -39,7 +39,8 @@ function add(target: Record<string, number>, source: Record<string, number> | []
 
 /**
  * Přičte část souhrnu: počty a částky se podle klíče skupiny sčítají, nic se nepočítá z řádků. Skupina, jejíž řádky
- * leží ve více částech, přijde v každé z nich se součty své části.
+ * leží ve více částech, přijde v každé z nich se součty své části. Návrh titulu platí, jen když ho má každá část: část
+ * s řádkem rozhodnutým k období ho nemá.
  */
 export function mergeGroupPage(merged: J6MergedGroups, page: Pick<J6SourceGroupPage, 'groups' | 'declared_cohorts'>): J6MergedGroups {
   for (const group of page.groups) {
@@ -48,6 +49,7 @@ export function mergeGroupPage(merged: J6MergedGroups, page: Pick<J6SourceGroupP
       target = { ...group, rows: 0, amount_cents: 0, decided: 0, writable: 0, exceptions: {}, titles: {}, cohorts: {} }
       merged.groups.set(group.key, target)
     }
+    if (group.title_suggested !== target.title_suggested) target.title_suggested = null
     target.rows += group.rows
     target.amount_cents += group.amount_cents
     target.decided += group.decided

@@ -79,6 +79,81 @@ beforeEach(() => {
   mocks.patchDecisions.mockResolvedValue({ draft: { id: 11, revision_no: 5 } })
 })
 
+describe('J6GroupDecisionPanel cost shared by price groups', () => {
+  it('explains the split only for a cost group with more price groups', async () => {
+    const shown = async (extra: Record<string, unknown>, title: string) => {
+      const wrapper = render(extra)
+      await find(wrapper, 'group-title').setValue(title)
+      return find(wrapper, 'group-cohort-shared').exists()
+    }
+    expect(await shown({ declaredCohorts: ['members', 'public'] }, 'cost')).toBe(true)
+    expect(await shown({ declaredCohorts: ['members'] }, 'cost')).toBe(false)
+    expect(await shown({ declaredCohorts: ['members', 'public'], group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }) }, 'membership')).toBe(false)
+  })
+})
+
+describe('J6GroupDecisionPanel title suggested by account', () => {
+  const revenue = (extra: Record<string, unknown> = {}) => group({ branch: 'revenue', key: 'revenue|60|main|77|subject', ...extra })
+  const chosen = (wrapper: ReturnType<typeof render>) => (find(wrapper, 'group-title').element as HTMLSelectElement).value
+
+  it('prefills the title with a mark but checks nothing without evidence and facts', async () => {
+    const wrapper = render({ group: revenue({ title_suggested: 'membership' }) })
+    expect(chosen(wrapper)).toBe('membership')
+    expect(find(wrapper, 'group-title-suggested').exists()).toBe(true)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupCheck).not.toHaveBeenCalled()
+    wrapper.unmount()
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+  })
+
+  it('checks and writes a confirmed suggestion exactly as the same title chosen by hand', async () => {
+    const calls: unknown[] = []
+    for (const title_suggested of ['membership', null]) {
+      const wrapper = render({ group: revenue({ title_suggested }) })
+      if (!title_suggested) await find(wrapper, 'group-title').setValue('membership')
+      await find(wrapper, 'decision-evidence').setValue('Synthetic evidence')
+      await find(wrapper, 'fact-qualifying_membership').setValue('true')
+      await find(wrapper, 'group-check').trigger('click')
+      await flushPromises()
+      await find(wrapper, 'group-write').trigger('click')
+      await flushPromises()
+      calls.push([mocks.sourceGroupCheck.mock.lastCall![3], mocks.patchDecisions.mock.lastCall![3]])
+    }
+    expect([mocks.sourceGroupCheck, mocks.patchDecisions].map(mock => mock.mock.calls.length)).toEqual([2, 2])
+    expect(calls[0]).toEqual(calls[1])
+  })
+
+  it('drops the mark for good once the user changes the title, even when the group is loaded again', async () => {
+    const wrapper = render({ group: revenue({ title_suggested: 'membership' }) })
+    await find(wrapper, 'group-title').setValue('')
+    expect(find(wrapper, 'group-title-suggested').exists()).toBe(false)
+    await wrapper.setProps({ group: revenue({ title_suggested: 'membership', decided: 1 }) } as never)
+    expect(chosen(wrapper)).toBe('')
+  })
+
+  it('takes no suggestion which comes only after the panel was opened', async () => {
+    const wrapper = render({ group: revenue({ title_suggested: null }) })
+    await wrapper.setProps({ group: revenue({ title_suggested: 'membership' }) } as never)
+    expect([chosen(wrapper), find(wrapper, 'group-title-suggested').exists()]).toEqual(['', false])
+  })
+
+  it('suggests nothing when a row of the group is already decided with another title', () => {
+    const other = render({ group: revenue({ title_suggested: 'membership', decided: 1, titles: { membership: 2, public_operating_grant: 1 } }) })
+    expect([chosen(other), find(other, 'group-title-suggested').exists()]).toEqual(['', false])
+    const same = render({ group: revenue({ title_suggested: 'membership', decided: 2, titles: { membership: 2 } }) })
+    expect(chosen(same)).toBe('membership')
+  })
+
+  it('suggests nothing without a suggestion or with a title the posture does not offer', () => {
+    for (const title_suggested of [null, undefined, 'not_offered']) {
+      const wrapper = render({ group: revenue({ title_suggested }) })
+      expect(chosen(wrapper)).toBe('')
+      expect(find(wrapper, 'group-title-suggested').exists()).toBe(false)
+    }
+  })
+})
+
 describe('J6GroupDecisionPanel', () => {
   it('sends the template without a deductible amount and writes exactly the decisions the check returned', async () => {
     const wrapper = render()

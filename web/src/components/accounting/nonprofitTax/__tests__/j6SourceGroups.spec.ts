@@ -36,6 +36,15 @@ describe('source group summary', () => {
     expect(['a', 'b', 'c', 'd', 'e'].map(key => groupState(merged.groups.get(key)!))).toEqual(['decided', 'partial', 'open', 'rowOnly', 'decided'])
   })
 
+  it('keeps the suggested title of a group only when every part suggests it', () => {
+    const suggested = (...parts: (string | null)[]) => {
+      const merged = emptyGroups()
+      for (const title_suggested of parts) mergeGroupPage(merged, { groups: [group({ rows: 1, title_suggested })], declared_cohorts: [] })
+      return merged.groups.get(group().key)!.title_suggested
+    }
+    expect([suggested('gift', 'gift'), suggested('gift', null), suggested(null, 'gift'), suggested('gift', null, 'gift')]).toEqual(['gift', null, null, null])
+  })
+
   it('allows group decisions only on a complete, current, editable draft without pending proposals and with a posture', () => {
     expect(groupBlock(capabilities(), true, true)).toBeNull()
     expect(groupBlock(capabilities(), false, true)).toBe('readOnly')

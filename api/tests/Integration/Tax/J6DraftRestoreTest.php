@@ -471,6 +471,9 @@ final class J6DraftRestoreTest extends TestCase
         self::assertSame([1, 1, 0], [$preview['counts']['pool_review'], $preview['counts']['link_review'], $preview['counts']['link_carried']]);
         $restored = $this->restore($draft, $preview);
         self::assertSame([], $this->repository()->fundingLinkPage($this->supplier, $draft['id']));
+        // Návrh uložený dřív, než byla kotva členem fondu sama: použitím ji fond dostane.
+        $this->pdo->prepare("UPDATE nonprofit_tax_draft_carry_proposals SET payload_json=JSON_SET(payload_json,'$.members',JSON_ARRAY(?)) WHERE supplier_id=? AND draft_id=? AND record_kind='pool'")
+            ->execute(['line:' . $refund, $this->supplier, $draft['id']]);
         $restored = $this->drafts()->resolveProposals($this->supplier, $this->period, $draft['id'], $restored['revision_no'],
             [['record_kind' => 'decision', 'record_key' => 'line:' . $refund], ['record_kind' => 'pool', 'record_key' => 'revenue|line:' . $gift],
                 ['record_kind' => 'link', 'record_key' => 'line:' . $gift . '|line:' . $cost]], [], $this->actor);

@@ -166,6 +166,8 @@ export interface J6DraftSourcePage extends J6SourcePageContext {
   after: string | null
   /** Rozhodnutí konceptu k řádkům stránky podle `id` řádku (`line:<id>`). */
   decisions: Record<string, J6TaxDecision> | []
+  /** Návrh právního titulu podle účtu, jen řádky s návrhem (NonprofitTaxTitleSuggestion); platí až po uložení. */
+  title_suggestions?: Record<string, string> | []
 }
 /** Filtr podkladů přes celý snímek; `decided` jen u konceptu. Stránka může být prázdná a přesto mít `after`. */
 export interface J6SourceFilter {
@@ -309,7 +311,9 @@ export interface J6PoolRow { pool_kind: J6PoolKind; anchor: string; payload: J6T
 export interface J6LinkRow { source_id: string; cost_id: string; payload: J6TaxFundingLink; record_hash: string }
 export interface J6MemberRow { member_id: string }
 /** Kontext řádku deníku zmíněného v kolekci konceptu (kotva, člen, vazba, rozhodnutí) podle současného deníku. */
-export interface J6LineContext { entry_id: number; date: string | null; document_no: string | null; description: string | null; partner: string | null }
+export interface J6LineContext { entry_id: number; date: string | null; document_no: string | null; description: string | null; partner: string | null;
+  /** Jen řádky z odpovědi s chybou. */
+  line_text?: string | null; account_code?: string; side?: 'debit' | 'credit'; amount_cents?: number }
 /** Fond nebo vazba konceptu proti období: jen v konceptu, převzatý (platný, zastaralý), nebo ruční (stejný, odlišný, uložený zrušen). */
 export type J6PeriodState = 'none' | 'same' | 'outdated' | 'equal' | 'differs' | 'cancelled'
 /** Stránka kolekce konceptu; `lines` popisuje řádky deníku zmíněné na stránce (PHP prázdnou mapu posílá jako []). */
@@ -343,6 +347,8 @@ export interface J6SourceGroup {
   exceptions: Partial<Record<J6SourceGroupException, number>> | []
   titles: Record<string, number> | []
   cohorts: Record<string, number> | []
+  /** Návrh právního titulu podle účtu skupiny; null = bez návrhu. */
+  title_suggested?: string | null
 }
 export interface J6SourceGroupPage {
   revision: number

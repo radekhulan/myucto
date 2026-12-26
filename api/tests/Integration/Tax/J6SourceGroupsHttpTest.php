@@ -700,6 +700,168 @@ final class J6SourceGroupsHttpTest extends TestCase
             + ($deductible === null ? [] : ['deductible' => $deductible]) + ($interest === null ? [] : ['interest' => $interest]) + ['source_ids' => $ids], permissions: $permissions);
     }
 
+    /**
+     * Návrh titulu podle účtu (#402) jde vedle řádků a u skupiny. Čtení nic nezapíše (revize, otisk podkladů, žádné rozhodnutí),
+     * rozhodnutí s jiným titulem zůstane a uložené rozhodnutí je přesně to, co poslal klient: o návrhu nic nenese a otisk je stejný,
+     * jako když titul přišel až po ruční změně.
+     */
+    public function testTitleSuggestionByAccountIsOnlyAnOffer(): void
+    {
+        $stmt = $this->pdo->prepare("SELECT account_code,id FROM chart_of_accounts WHERE supplier_id=? AND account_code IN ('682','684','691')");
+        $stmt->execute([$this->supplier]);
+        $this->accounts += array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
+        // Analytika účtu darů: návrh se bere podle nadřazeného účtu.
+        $this->accounts['682100'] = (new \MyInvoice\Repository\ChartOfAccountsRepository($this->db))->insert($this->supplier, ['account_code' => '682100',
+            'name' => 'Syntetické dary', 'account_type' => 'revenue', 'normal_side' => 'credit', 'is_synthetic' => false, 'parent_id' => $this->accounts['682']], '2026-01-01');
+        $codes = ['682', '682100', '684', '691', '602', '644', '501'];
+        $this->bulk(count($codes), fn (int $index): array => [(string) $codes[$index], $this->kind]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        $expected = ['682' => 'gift', '682100' => 'gift', '684' => 'membership', '691' => 'public_operating_grant'];
+
+        [$status, $page] = $this->http('GET', $path . '/source');
+        self::assertSame(200, $status, json_encode($page));
+        $ids = array_column($page['rows'], 'id', 'account_code');
+        $byAccount = [];
+        foreach ($expected as $code => $title) $byAccount[$ids[$code]] = $title;
+        ksort($byAccount);
+        $suggested = $page['title_suggestions'];
+        ksort($suggested);
+        self::assertSame($byAccount, $suggested);
+        $groups = array_column($this->summary($path), 'title_suggested', 'account_code');
+        foreach ($codes as $code) self::assertSame($expected[$code] ?? null, $groups[$code], (string) $code);
+
+        // Otevření podkladů i skupin nic neuložilo a řádky zůstaly neposouzené.
+        [, $after] = $this->http('GET', $path);
+        self::assertSame([$draft['revision_no'], $draft['source_input_hash']], [$after['draft']['revision_no'], $after['draft']['source_input_hash']]);
+        self::assertSame([], $this->hashes($draft['id']));
+
+        // Dotace na účtu darů: uživatel titul změnil a ten zůstane. Potvrzený návrh = ruční výběr téhož titulu.
+        $gift = ['title' => 'gift', 'evidence' => 'Syntetický dar', 'facts' => ['claim_exemption' => false,
+            'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => 'Syntetické přiřazení']];
+        $grant = ['title' => 'public_operating_grant', 'evidence' => 'Syntetická dotace obce', 'facts' => ['public_budget' => true]];
+        $revision = $this->patch($path, 'decisions', $draft['revision_no'], [['source_id' => $ids['682'], 'payload' => $grant],
+            ['source_id' => $ids['682100'], 'payload' => $gift]]);
+        $hashes = $this->hashes($draft['id']);
+        $revision = $this->patch($path, 'decisions', $revision, [['source_id' => $ids['682100'], 'payload' => $grant]]);
+        self::assertNotSame($hashes, $this->hashes($draft['id']));
+        $this->patch($path, 'decisions', $revision, [['source_id' => $ids['682100'], 'payload' => $gift]]);
+        self::assertSame($hashes, $this->hashes($draft['id']));
+        [, $page] = $this->http('GET', $path . '/source');
+        self::assertSame('public_operating_grant', $page['decisions'][$ids['682']]['title']);
+        self::assertEquals($gift, $page['decisions'][$ids['682100']]);
+        self::assertArrayNotHasKey($ids['682'], $page['title_suggestions']);
+        self::assertArrayNotHasKey($ids['682100'], $page['title_suggestions']);
+        self::assertSame('membership', $page['title_suggestions'][$ids['684']]);
+        self::assertSame('public_operating_grant', $page['title_suggestions'][$ids['691']]);
+        $groups = array_column($this->summary($path), 'title_suggested', 'account_code');
+        self::assertNull($groups['682']);
+    }
+
+    /** Návrh se řídí postavením konceptu: SVJ na 684 členský příspěvek nenabídne (řádek ani skupina), dar na 682 ano. */
+    public function testTitleSuggestionFollowsThePostureOfTheDraft(): void
+    {
+        foreach (['682', '684'] as $code) {
+            $this->accounts[$code] = (int) $this->pdo->query("SELECT id FROM chart_of_accounts WHERE supplier_id={$this->supplier} AND account_code='{$code}'")->fetchColumn();
+        }
+        $this->bulk(2, fn (int $index): array => [['682', '684'][$index % 2], $this->kind]);
+        $draft = $this->open()['draft'];
+        foreach (['narrow_vpp' => ['682' => 'gift', '684' => 'membership'], 'svj' => ['682' => 'gift']] as $kind => $expected) {
+            [$status, $body] = $this->http('POST', $this->base() . '/drafts/' . $draft['id'] . '/reset',
+                ['expected_revision' => $draft['revision_no'], 'profile' => ['kind' => $kind, 'evidence' => 'Syntetické stanovy']]);
+            self::assertSame(200, $status, json_encode($body));
+            $draft = $body['draft'];
+            $path = $this->base() . '/drafts/' . $draft['id'];
+            [, $page] = $this->http('GET', $path . '/source');
+            $codes = array_column($page['rows'], 'account_code', 'id');
+            $offered = [];
+            foreach ($page['title_suggestions'] as $id => $title) $offered[substr($codes[$id], 0, 3)] = $title;
+            ksort($offered);
+            self::assertSame($expected, $offered, $kind);
+            $groups = array_filter(array_column(array_values($this->summary($path)), 'title_suggested', 'account_code'));
+            ksort($groups);
+            self::assertSame($expected, $groups, $kind);
+        }
+    }
+
+    /** Řádek rozhodnutý k období leží až v další části souhrnu: ta návrh skupiny nemá (klient části spojí), stránka s jinými řádky ano. */
+    public function testDecisionOfThePeriodInALaterPartStopsTheSuggestionOfTheGroup(): void
+    {
+        $this->container->set(J6SourceGroupScan::class, new J6SourceGroupScan($this->db, 1));
+        $this->boot();
+        $this->accounts['682'] = (int) $this->pdo->query("SELECT id FROM chart_of_accounts WHERE supplier_id={$this->supplier} AND account_code='682'")->fetchColumn();
+        $this->bulk(400, fn (int $index): array => ['682', $this->kind]);
+        $path = $this->base() . '/drafts/' . $this->open()['draft']['id'];
+        $parts = function () use ($path): array {
+            [, $first] = $this->http('GET', $path . '/source-groups');
+            [$status, $second] = $this->http('GET', $path . '/source-groups', query: ['after' => $first['after']]);
+            self::assertSame([200, null], [$status, $second['after']], json_encode($second));
+            return [...array_column($first['groups'], 'title_suggested'), ...array_column($second['groups'], 'title_suggested')];
+        };
+        self::assertSame(['gift', 'gift'], $parts());
+        $ids = array_column($this->walkSource($path), 'id');
+        self::assertCount(400, $ids);
+        $record = ['payload' => ['title' => 'public_operating_grant', 'evidence' => 'Syntetická dotace'], 'record_hash' => str_repeat('a', 64),
+            'fact_hash' => str_repeat('b', 64), 'row' => ['line_id' => (int) substr($ids[399], 5)]];
+        $this->container->get(\MyInvoice\Repository\NonprofitTaxPeriodRecordRepository::class)
+            ->append($this->supplier, $this->period, 'rules:narrow_vpp', 'decision', $ids[399], $record, null, $this->actor);
+        self::assertSame(['gift', null], $parts());
+        [, $page] = $this->http('GET', $path . '/source');
+        self::assertCount(count($page['rows']), $page['title_suggestions'], 'Řádky první stránky k období uložené nejsou.');
+    }
+
+    /**
+     * Obnova konceptu: rozhodnutí s jiným titulem, než navrhuje účet, se převezme beze změny. Dokud čeká návrh přenosu, server
+     * nenavrhuje nic (řádek je nerozhodnutý, ale účetní ho už rozhodl jinak); po použití přenosu platí původní titul.
+     */
+    public function testRestoredDecisionsWinOverTheTitleSuggestion(): void
+    {
+        $this->accounts['682'] = (int) $this->pdo->query("SELECT id FROM chart_of_accounts WHERE supplier_id={$this->supplier} AND account_code='682'")->fetchColumn();
+        $this->bulk(3, fn (int $index): array => ['682', $this->kind]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        [$kept, $changed, $open] = array_column($this->walkSource($path), 'id');
+        $grant = ['title' => 'public_operating_grant', 'evidence' => 'Syntetická dotace obce', 'facts' => ['public_budget' => true]];
+        $revision = $this->patch($path, 'decisions', $draft['revision_no'], [['source_id' => $kept, 'payload' => $grant], ['source_id' => $changed, 'payload' => $grant]]);
+        $entry = (int) $this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id=' . (int) substr($changed, 5))->fetchColumn();
+        $this->pdo->prepare("UPDATE journal_entry_lines SET amount='25.00' WHERE supplier_id=? AND entry_id=?")->execute([$this->supplier, $entry]);
+
+        [$status, $plan] = $this->http('POST', $path . '/restore-preview', ['expected_revision' => $revision]);
+        self::assertSame(200, $status, json_encode($plan));
+        [$status, $restored] = $this->http('POST', $path . '/restore', ['expected_revision' => $revision, 'plan_hash' => $plan['plan_hash']]);
+        self::assertSame([200, 1], [$status, $restored['capabilities']['pending_proposals'] ?? null], json_encode($restored));
+        [, $page] = $this->http('GET', $path . '/source');
+        self::assertSame([[], [$kept]], [$page['title_suggestions'], array_keys($page['decisions'])]);
+        self::assertSame([null], array_column(array_values($this->summary($path)), 'title_suggested'));
+
+        [$status, $resolved] = $this->http('POST', $path . '/proposals/resolve', ['expected_revision' => $restored['draft']['revision_no'],
+            'apply' => [['record_kind' => 'decision', 'record_key' => $changed]]]);
+        self::assertSame(200, $status, json_encode($resolved));
+        [, $page] = $this->http('GET', $path . '/source');
+        self::assertSame(['public_operating_grant', 'public_operating_grant', 'gift'],
+            [$page['decisions'][$kept]['title'], $page['decisions'][$changed]['title'], $page['title_suggestions'][$open]]);
+
+        // Skupina: zápis šablony s navrženým darem doplní jen nerozhodnutý řádek, otisky ostatních zůstanou.
+        $hashes = $this->hashes($draft['id']);
+        $revision = $this->patch($path, 'activities', $resolved['draft']['revision_no'], [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Syntetická činnost']]]);
+        $group = array_key_first($this->summary($path));
+        $ids = array_column($this->rows($path, $group, true), 'source_id');
+        self::assertSame([$open], $ids);
+        [$status, $check] = $this->check($path, $revision, $group, ['title' => 'gift', 'evidence' => 'Syntetický dar', 'facts' => ['claim_exemption' => false,
+            'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => 'Syntetické přiřazení']], null, $ids);
+        self::assertSame([200, 0], [$status, $check['refused'] ?? null], json_encode($check));
+        $this->patch($path, 'decisions', $revision, $check['decisions']);
+        self::assertSame($hashes, array_diff_key($this->hashes($draft['id']), [$open => true]));
+    }
+
+    /** @return array<string,string> řádek podkladu => otisk uloženého rozhodnutí */
+    private function hashes(int $draftId): array
+    {
+        $stmt = $this->pdo->prepare('SELECT source_id, record_hash FROM nonprofit_tax_draft_decisions WHERE supplier_id=? AND draft_id=? ORDER BY source_id');
+        $stmt->execute([$this->supplier, $draftId]);
+        return $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+    }
+
     /** @return int nová revize konceptu */
     private function patch(string $path, string $collection, int $revision, array $upserts, array $deletes = []): int
     {
@@ -786,7 +948,7 @@ final class J6SourceGroupsHttpTest extends TestCase
             $lines = $dimensions = [];
             foreach ($chunk as $position => $index) {
                 $account = $shape($index)[0];
-                $side = in_array($account, ['602', '644'], true) ? 'credit' : 'debit';
+                $side = str_starts_with($account, '6') ? 'credit' : 'debit';
                 array_push($lines, $this->supplier, $first + $position, 1, $this->accounts[$account], $side, '10.00');
                 array_push($lines, $this->supplier, $first + $position, 2, $this->accounts['221'], $side === 'debit' ? 'credit' : 'debit', '10.00');
             }

@@ -19,6 +19,7 @@ use MyInvoice\Security\RoutePermissionMap;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodRecordService;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Service\Tenant\TenantDomainContext;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
@@ -145,10 +146,111 @@ final class J6PeriodRecordsHttpTest extends TestCase
         [$status, $error] = $this->http('POST', $this->path($other) . '/preview', ['expected_revision' => $other['revision_no']]);
         self::assertSame([422, 'nonprofit_tax_review_required', 'line:' . $refund],
             [$status, $error['error']['code'] ?? null, $error['error']['source_id'] ?? null], json_encode($error));
+        self::assertSame($this->entryOf($refund), $error['error']['lines']['line:' . $refund]['entry_id'] ?? null, 'Hláška řádek pojmenuje dokladem.');
+        self::assertSame('debit', $error['error']['lines']['line:' . $refund]['side'], 'Vratku odliší strana.');
         $anchor = 'line:' . $source;
         $other = $this->patch($other, 'funding-pools', [['pool_kind' => 'revenue', 'anchor' => $anchor, 'payload' => ['evidence' => 'Syntetická vratka']]]);
+        // Postup z manuálu: kotva, uložit fond, přidat jen vratku. Fond s kotvou přidanou i ručně dá týž výsledek.
+        $other = $this->patch($other, 'funding-pools/revenue/' . rawurlencode($anchor) . '/members', ['line:' . $refund]);
+        $byManual = $this->preview($other);
         $other = $this->patch($other, 'funding-pools/revenue/' . rawurlencode($anchor) . '/members', [$anchor, 'line:' . $refund]);
-        $this->preview($other);
+        $twice = $this->preview($other);
+        self::assertSame([$byManual['summary'], $byManual['counts']], [$twice['summary'], $twice['counts']]);
+    }
+
+    /** Uložení k období obsah konceptu nemění: hotový náhled platí dál a posouzení se s ním potvrdí; změna rozhodnutí ho zneplatní. */
+    public function testSavingToThePeriodKeepsThePreviewValid(): void
+    {
+        $lines = [$this->line('602', '100.00'), $this->line('518', '80.00', 'debit')];
+        $draft = $this->alenaDraft([$lines[0] => $this->business(), $lines[1] => $this->cost(5000)]);
+        $preview = $this->preview($draft);
+        self::assertSame(['new' => 2], $this->walk('save', $draft)['counts']);
+        self::assertNotContains(null, $this->origins($draft['id']), 'Rozhodnutí odkazují na uložené záznamy.');
+        self::assertNotContains(null, $this->origins($draft['id'], 'activity'), 'Činnosti také.');
+        self::assertSame($preview['preview_hash'], $this->preview($draft)['preview_hash']);
+        $confirm = fn (array $draft, string $key): array => $this->http('POST', $this->path($draft) . '/confirm', ['expected_revision' => $draft['revision_no'],
+            'expected_assessment_id' => null, 'reason' => 'Syntetické potvrzení', 'idempotency_key' => $key, 'expected_preview_hash' => $preview['preview_hash']]);
+        // Obsah rozhodnutí otisk mění i při stejné revizi konceptu.
+        $write = function (array $payload) use ($draft, $lines): void {
+            $hash = NonprofitTaxRules::hash(['domain' => 'J6DRAFT.decision', 'keys' => ['line:' . $lines[1]], 'payload' => $payload]);
+            $this->pdo->prepare('UPDATE nonprofit_tax_draft_decisions SET payload_json=?,record_hash=? WHERE supplier_id=? AND draft_id=? AND source_id=?')
+                ->execute([NonprofitTaxRules::canonicalJson($payload), $hash, $this->supplier, $draft['id'], 'line:' . $lines[1]]);
+        };
+        $write($this->cost(4000));
+        self::assertSame([409, 'nonprofit_tax_preview_changed'], $this->codes($confirm($draft, 'synthetic-changed-decision')));
+        $write($this->cost(5000));
+        [$status, $confirmed] = $confirm($draft, 'synthetic-saved-decision');
+        self::assertSame(200, $status, json_encode($confirmed));
+        // Nezměnitelná revize se přepočte ze svých podkladů na týž otisk.
+        $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentReadService::class)
+            ->verify($this->supplier, $this->period, (int) $confirmed['assessment_id']);
+    }
+
+    /** Kotva, kterou drží i jiný fond: výpočet řádek pojmenuje dokladem a po odebrání z druhého fondu náhled projde. */
+    public function testAnchorHeldByAnotherFundIsNamedAndCanBeResolved(): void
+    {
+        [$first, $refund, $second] = [$this->line('648', '100.00'), $this->line('648', '40.00', 'debit'), $this->line('648', '70.00')];
+        $payload = ['title' => 'public_operating_grant', 'evidence' => 'Syntetická smlouva', 'facts' => ['public_budget' => true]];
+        $draft = $this->alenaDraft([$first => $payload, $refund => $payload, $second => $payload]);
+        foreach ([$first, $second] as $anchor) {
+            $draft = $this->patch($draft, 'funding-pools', [['pool_kind' => 'revenue', 'anchor' => 'line:' . $anchor, 'payload' => ['evidence' => 'Syntetický fond']]]);
+        }
+        $draft = $this->patch($draft, 'funding-pools/revenue/' . rawurlencode('line:' . $first) . '/members', ['line:' . $refund]);
+        $members = 'funding-pools/revenue/' . rawurlencode('line:' . $second) . '/members';
+        $draft = $this->patch($draft, $members, ['line:' . $first]);
+        // Starší koncept: první fond kotvu nemá, drží ji druhý.
+        $this->pdo->prepare('DELETE FROM nonprofit_tax_draft_funding_members WHERE supplier_id=? AND draft_id=? AND anchor=? AND member_id=anchor')
+            ->execute([$this->supplier, $draft['id'], 'line:' . $first]);
+        $this->pdo->exec((string) file_get_contents(dirname(__DIR__, 4) . '/db/migrations/2541_nonprofit_tax_draft_pool_anchor_members.sql'));
+        $this->pdo->prepare('UPDATE journal_entry_lines SET line_text=? WHERE id=?')->execute(['Syntetický řádek dotace', $first]);
+        [$status, $body] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame([422, 'line:' . $first, ['line:' . $first, 'line:' . $second]], [$status, $body['error']['source_id'] ?? null, $body['error']['pool_anchors'] ?? null]);
+        $other = $body['error']['lines']['line:' . $second];
+        self::assertSame([$this->entryOf($second), '648', 'credit', 7000], [$other['entry_id'], $other['account_code'], $other['side'], $other['amount_cents']], 'Druhý fond pojmenuje doklad jeho kotvy.');
+        $line = $body['error']['lines']['line:' . $first];
+        self::assertSame([$this->entryOf($first), 'Syntetický řádek dotace', '648', 10000], [$line['entry_id'], $line['line_text'], $line['account_code'], $line['amount_cents']]);
+        // Popis deníku jde jen do rozhraní, API token dostane chybu bez něj.
+        [$status, $token] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']], auth: 'bearer', systemWrite: true);
+        self::assertSame([422, 'line:' . $first, false], [$status, $token['error']['source_id'] ?? null, isset($token['error']['lines'])], json_encode($token));
+        self::assertStringContainsString('two funding pools', \MyInvoice\I18n\ErrorCatalog::lookup($body['error']['message'], 'en'));
+        [$status, $body] = $this->http('PATCH', $this->path($draft) . '/' . $members, ['expected_revision' => $draft['revision_no'], 'upserts' => [], 'deletes' => ['line:' . $first]]);
+        self::assertSame(200, $status, json_encode($body));
+        $this->preview($body['draft']);
+        // Červené storno má v deníku částku kladnou, hláška ji ukáže se záporným znaménkem.
+        $this->pdo->prepare('UPDATE journal_entry_lines SET is_red_storno=1 WHERE id=?')->execute([$second]);
+        $line = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext::class)
+            ->withErrorLines($this->supplier, 'nonprofit_tax_review_required', ['source_id' => 'line:' . $second])['lines']['line:' . $second];
+        self::assertSame(['credit', -7000], [$line['side'], $line['amount_cents']]);
+    }
+
+    /** Koncept z doby, kdy fond kotvu mezi členy nedostal: migrace ji doplní, náhled projde a nic dalšího se nezmění. */
+    public function testMigrationAddsTheAnchorToAnOlderFund(): void
+    {
+        [$source, $refund, $grant] = [$this->line('648', '100.00'), $this->line('648', '40.00', 'debit'), $this->line('648', '70.00')];
+        $payload = ['title' => 'public_operating_grant', 'evidence' => 'Syntetická smlouva', 'facts' => ['public_budget' => true]];
+        $draft = $this->alenaDraft([$source => $payload, $refund => $payload, $grant => $payload]);
+        foreach ([$source, $grant] as $anchor) {
+            $draft = $this->patch($draft, 'funding-pools', [['pool_kind' => 'revenue', 'anchor' => 'line:' . $anchor, 'payload' => ['evidence' => 'Syntetický fond']]]);
+        }
+        $draft = $this->patch($draft, 'funding-pools/revenue/' . rawurlencode('line:' . $source) . '/members', ['line:' . $refund]);
+        $state = function () use ($draft): array {
+            $out = [];
+            foreach (['nonprofit_tax_drafts' => 'id', 'nonprofit_tax_draft_funding_pools' => 'draft_id', 'nonprofit_tax_draft_decisions' => 'draft_id', 'nonprofit_tax_draft_funding_members' => 'draft_id'] as $table => $key) {
+                $stmt = $this->pdo->prepare("SELECT * FROM {$table} WHERE supplier_id=? AND {$key}=? ORDER BY 1,2,3,4,5");
+                $stmt->execute([$this->supplier, $draft['id']]);
+                $out[$table] = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            }
+            return $out;
+        };
+        $expected = $state();
+        $this->pdo->prepare('DELETE FROM nonprofit_tax_draft_funding_members WHERE supplier_id=? AND draft_id=? AND member_id=?')->execute([$this->supplier, $draft['id'], 'line:' . $source]);
+        self::assertSame([422, 'nonprofit_tax_review_required'], $this->codes($this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']])));
+        $sql = (string) file_get_contents(dirname(__DIR__, 4) . '/db/migrations/2541_nonprofit_tax_draft_pool_anchor_members.sql');
+        foreach (['první spuštění', 'opakované spuštění'] as $run) {
+            $this->pdo->exec($sql);
+            self::assertSame($expected, $state(), $run);
+        }
+        $this->preview($draft);
     }
 
     /** T2: zastaralý stav období je 409, starší původ se neuloží ani s aktuálním stavem, přepsání chce příznak. */
@@ -345,6 +447,62 @@ final class J6PeriodRecordsHttpTest extends TestCase
         $this->walk('save', $draft);
         $again = $this->plan('save', $draft);
         self::assertSame([['same' => 2], [], 0], [$again['counts'], $again['activities'], $again['changes']]);
+    }
+
+    /**
+     * Návrh titulu podle účtu ustoupí platnému rozhodnutí období: nepoužitému, „k potvrzení“ i použitému, u řádku i u skupiny.
+     * Zrušené rozhodnutí a rozhodnutí jiného postavení ho neblokují; ruční koncept bez doložené identity uložená rozhodnutí nemá.
+     */
+    public function testDecisionOfThePeriodStopsTheTitleSuggestion(): void
+    {
+        $this->pdo->prepare('INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,?,?,?)')->execute([$this->supplier, '682', 'Syntetický účet 682', 'revenue']);
+        $this->accounts['682'] = (int) $this->pdo->lastInsertId();
+        $grant = ['title' => 'public_operating_grant', 'evidence' => 'Syntetická dotace', 'facts' => ['public_budget' => true]];
+        $unused = $this->line('682', '100.00');
+        $changed = $this->line('682', '200.00');
+        $free = $this->line('682', '300.00', kind: $this->camp);
+        $this->walk('save', $this->alenaDraft([$unused => $grant, $changed => $grant]));
+        $this->amount($changed, '250.00');
+        $stored = $this->pdo->query("SELECT * FROM nonprofit_tax_period_records WHERE supplier_id={$this->supplier} ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+        // Řádky s návrhem a návrh skupiny podle druhu činnosti.
+        $offered = function (array $draft): array {
+            [$status, $page] = $this->http('GET', $this->path($draft) . '/source');
+            self::assertSame(200, $status, json_encode($page));
+            [$status, $summary] = $this->http('GET', $this->path($draft) . '/source-groups');
+            self::assertSame(200, $status, json_encode($summary));
+            $groups = array_column(array_filter($summary['groups'], static fn (array $group): bool => $group['branch'] === 'revenue'), 'title_suggested', 'activity_kind_id');
+            return [$this->sorted(array_map(static fn (string $id): int => (int) substr($id, 5), array_keys($page['title_suggestions']))), $groups[$this->kind], $groups[$this->camp]];
+        };
+        $this->actor = $this->borek;
+        $other = $this->open();
+        self::assertSame(['confirm' => 1, 'undecided' => 1, 'write' => 1], $this->sorted($this->plan('apply', $other)['counts']));
+        self::assertSame([[$free], null, 'gift'], $offered($other));
+        $other['revision_no'] = $this->walk('apply', $other)['revision'];
+        self::assertSame([[$free], null, 'gift'], $offered($other));
+        self::assertSame($grant['title'], $this->payload($other['id'], $unused)['title']);
+        self::assertSame($stored, $this->pdo->query("SELECT * FROM nonprofit_tax_period_records WHERE supplier_id={$this->supplier} ORDER BY id")->fetchAll(PDO::FETCH_ASSOC));
+
+        // Zrušení jednoho řádku uvolní jen jeho; skupina má pořád druhý.
+        $this->cancelLine($changed);
+        self::assertSame([[$changed, $free], null, 'gift'], $offered($other));
+
+        // Jiné postavení: uložená rozhodnutí pro něj neplatí.
+        [$status, $body] = $this->http('POST', $this->path($other) . '/reset', ['expected_revision' => $other['revision_no'],
+            'profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']]);
+        self::assertSame(200, $status, json_encode($body));
+        $other = $body['draft'];
+        self::assertSame([[$unused, $changed, $free], 'gift', 'gift'], $offered($other));
+        // Ruční koncept bez doložené identity uložená rozhodnutí použít nemůže, čtení ho proto neodmítne a nic nenajde.
+        $saved = new \ReflectionMethod(\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'savedForPeriod');
+        $action = $this->container->get(\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class);
+        foreach ([[['profile' => $this->profile()], ['line:' . $unused => true]],
+            [['profile' => ['kind' => 'documented'], 'method' => ['mode' => 'documented_manual']], []]] as [$header, $expected]) {
+            self::assertSame($expected, $saved->invoke($action, ['header' => $header, 'supplier_id' => $this->supplier, 'period_id' => $this->period], ['line:' . $unused]));
+        }
+        $this->cancelLine($unused);
+        [$status, $body] = $this->http('POST', $this->path($other) . '/reset', ['expected_revision' => $other['revision_no'], 'profile' => $this->profile()]);
+        self::assertSame(200, $status, json_encode($body));
+        self::assertSame([[$unused, $changed, $free], 'gift', 'gift'], $offered($body['draft']));
     }
 
     /** Ruční rozhodnutí řádku změněného od uložení nahradit nejde a náhled to řekne. */
@@ -1463,11 +1621,11 @@ final class J6PeriodRecordsHttpTest extends TestCase
 
     private function path(array $draft): string { return $this->base() . '/drafts/' . $draft['id']; }
 
-    private function http(string $method, string $path, array $body = [], string $auth = 'session', ?array $permissions = null, array $query = []): array
+    private function http(string $method, string $path, array $body = [], string $auth = 'session', ?array $permissions = null, array $query = [], bool $systemWrite = false): array
     {
         $request = (new ServerRequestFactory())->createServerRequest($method, '/api/accounting' . $path)
             ->withParsedBody($body)->withQueryParams($query)->withAttribute(AuthMiddleware::ATTR_METHOD, $auth)
-            ->withAttribute(AuthMiddleware::ATTR_API_TOKEN, null)
+            ->withAttribute(AuthMiddleware::ATTR_API_TOKEN, $systemWrite ? ['scope' => 'read_write', 'system_write' => true] : null)
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->actor, 'role' => 'accountant'])
             ->withAttribute(AuthMiddleware::ATTR_SESSION, ['csrf_token' => 'synthetic-j6-records-csrf'])
             ->withAttribute('auth.effective_role', new EffectiveRole(126, 'Synthetic J6 records', 'staff', true,

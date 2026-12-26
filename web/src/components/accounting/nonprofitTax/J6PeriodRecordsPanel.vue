@@ -51,6 +51,8 @@ const emit = defineEmits<{
   cancelled: []
   /** Zápis k období proběhl, celý nebo zčásti. */
   stored: []
+  /** Náhled je hotový: ukazuje dnešní stav období, podklady na ploše můžou být starší. */
+  planned: []
   busy: [value: boolean]
   /** Běží zápis: plocha zatím nenačte přehled. */
   writing: [value: boolean]
@@ -139,7 +141,8 @@ async function open(mode: PeriodRecordMode, scope: PeriodRecordScope = {}, repla
   emit('started')
   section.value?.scrollIntoView?.({ block: 'nearest' })
   section.value?.focus({ preventScroll: true })
-  if (await records.prepare(mode, scope, props.draft.revision_no, replacing) === null && records.failure.value) emit('failed', records.failure.value)
+  if (await records.prepare(mode, scope, props.draft.revision_no, replacing)) emit('planned')
+  else if (records.failure.value) emit('failed', records.failure.value)
 }
 /** Akce jednoho vypsaného řádku: rozhodnout změněný, přepsat uložené, nebo se k uloženému vrátit. */
 function itemAction(mode: PeriodRecordMode, item: PeriodRecordItem) {
