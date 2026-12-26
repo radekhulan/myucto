@@ -155,7 +155,7 @@ final class J6FundingPeriodRecordStorageTest extends TestCase
         $this->pool('revenue', 'line:1', ['line:2']);
         $this->pool('revenue', 'line:5', ['line:1']);
         $this->pool('expense', 'line:1', []);
-        $this->pdo->prepare("DELETE FROM nonprofit_tax_draft_funding_members WHERE supplier_id=? AND draft_id=? AND member_id=anchor AND anchor='line:1'")
+        $this->pdo->prepare("DELETE FROM nonprofit_tax_draft_funding_members WHERE supplier_id=? AND draft_id=? AND member_id=anchor AND anchor='line:1' AND pool_kind='revenue'")
             ->execute([$this->supplier, $this->draft]);
         $this->pdo->exec((string) file_get_contents(dirname(__DIR__, 4) . '/db/migrations/2541_nonprofit_tax_draft_pool_anchor_members.sql'));
         self::assertSame(['revenue|line:1' => ['line:1', 'line:2'], 'revenue|line:5' => ['line:1', 'line:5'], 'expense|line:1' => ['line:1']], $this->members());
