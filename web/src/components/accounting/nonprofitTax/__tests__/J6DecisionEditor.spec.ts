@@ -143,6 +143,17 @@ describe('J6DecisionEditor title suggested by account', () => {
     expect([chosen(wrapper), marked(wrapper)]).toEqual(['', false])
   })
 
+  it('ignores a late answer for the previous row', async () => {
+    let answer: (page: unknown) => void = () => undefined
+    mocks.draftSource.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    const wrapper = render(null)
+    await flushPromises()
+    await wrapper.setProps({ target: target('line:6') } as never)
+    answer({ rows: [sourceRow()], after: null, decisions: {}, decision_kinds: { 'line:5': { decision_kind: 'revenue' } }, title_suggestions: { 'line:5': 'gift' } })
+    await flushPromises()
+    expect([chosen(wrapper), marked(wrapper)]).toEqual(['', false])
+  })
+
   it('suggests nothing but the title, by the rules as well as by the manual method', async () => {
     const regime = { required: true, allowed: true, type: 'enum' as const }
     const manual = { ...schema, revenue: kindSchema(['gift'], { gift: { ...gift, top: { ...revenueTop, final_regime: { ...regime, values: ['exempt', 'taxable'] }, legal_basis: text } } }) }

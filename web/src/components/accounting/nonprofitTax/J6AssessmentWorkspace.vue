@@ -920,7 +920,21 @@ const recordsPanel = ref<InstanceType<typeof J6PeriodRecordsPanel> | null>(null)
 const periodToken = ref(0)
 function periodStored() {
   periodToken.value++
+  refreshSuggestions()
   if (preview.value?.missing_funding?.count) unusedChanged()
+}
+/** Návrh titulu podle účtu ustupuje rozhodnutím období, revize konceptu je ale nehlídá: podklady i souhrn skupin načíst znovu. */
+function refreshSuggestions() {
+  groups.expire()
+  sourceKey.value++
+  sourceViewList.value = []
+}
+/** Stav období, který naposledy ukázal náhled (0 = nic uloženého); jiný mohl vzniknout u kolegy po načtení podkladů. */
+let plannedHead = 0
+function periodPlanned(head: number) {
+  if (head === plannedHead) return
+  plannedHead = head
+  refreshSuggestions()
 }
 /** Fond nebo vazbu u období změnila karta Financování. */
 function fundingStored() {
@@ -1452,7 +1466,7 @@ onMounted(() => {
 
     <J6PeriodRecordsPanel v-if="current && !loading" ref="recordsPanel" :key="props.supplierId + ':' + props.periodId" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
       :can-manage="props.canManage" :disabled="recordsBlocked" :disabled-reason="recordsReason" :busy="busy" :locked="recordsLocked" :leave-report="groupLeaveReport"
-      @changed="adoptChanged" @started="clearError" @failed="report" @outdated="recordsOutdated" @busy="(value: boolean) => { recordsBusy = value }" @writing="recordsWritingChanged" @cancelled="periodStored(); proposalsPanel?.reload()" @stored="periodStored" @assess="assessSaved" />
+      @changed="adoptChanged" @started="clearError" @failed="report" @outdated="recordsOutdated" @busy="(value: boolean) => { recordsBusy = value }" @writing="recordsWritingChanged" @cancelled="periodStored(); proposalsPanel?.reload()" @stored="periodStored" @planned="periodPlanned" @assess="assessSaved" />
     <template v-if="draft">
       <StepPanel ref="draftPanel" tabindex="-1" :title="t('nonprofitTaxJ6.draft', { id: draft.id })" :description="t('nonprofitTaxJ6.revision', { revision: draft.revision_no })">
         <template #aside><StatusBadge :tone="capabilities?.source_complete ? 'success' : 'warning'">{{ capabilities?.source_complete ? t('nonprofitTaxJ6.sourceComplete') : t('nonprofitTaxJ6.sourceIncomplete') }}</StatusBadge></template>

@@ -45,7 +45,7 @@ final class NonprofitTaxTitleSuggestionTest extends TestCase
 
     /**
      * Navrhne se jen titul, který schéma postavení nabízí (pravidla i ruční metoda). SVJ nemá členský příspěvek: příspěvek
-     * vlastníka na správu domu není předmětem daně a titul by ho zdanil.
+     * vlastníka na správu domu není předmětem daně a titul by ho zdanil. Ruční koncept bez doloženého druhu organizace také ne.
      */
     public function testSuggestionFollowsThePosture(): void
     {
@@ -56,7 +56,7 @@ final class NonprofitTaxTitleSuggestionTest extends TestCase
             $offered = NonprofitTaxDecisionSchema::forPosture($profile, $manual, $asserted)['revenue']['titles'];
             $titles = NonprofitTaxTitleSuggestion::titles($profile, $asserted);
             self::assertSame([], array_diff($titles, $offered));
-            foreach (['682' => 'gift', '684' => $asserted === 'svj' ? null : 'membership', '691' => 'public_operating_grant'] as $code => $title) {
+            foreach (['682' => 'gift', '684' => in_array($asserted, ['svj', 'documented'], true) ? null : 'membership', '691' => 'public_operating_grant'] as $code => $title) {
                 self::assertSame($title, NonprofitTaxTitleSuggestion::forBranch('revenue', (string) $code, $titles), "{$profile}/{$asserted}: {$code}");
             }
         }

@@ -34,13 +34,13 @@ final class NonprofitTaxTitleSuggestion
      * Výnosové tituly, které jde v postavení konceptu (J6DraftRestorePlanner::posture) navrhnout: ty, které připouštějí pravidla
      * ({@see NonprofitTaxRules::decisionTitles()}). SVJ nemá navržený členský příspěvek: § 19 odst. 1 písm. a) ZDP ho mezi
      * příjemci neuvádí a příspěvek vlastníka na správu domu na účtu 684 není předmětem daně (§ 18 odst. 2 písm. f)), titul
-     * členského příspěvku by ho zdanil.
+     * členského příspěvku by ho zdanil. Totéž platí pro ruční koncept bez doloženého druhu organizace (`documented`): SVJ být může.
      *
      * @return list<string>
      */
     public static function titles(string $profile, string $asserted): array
     {
-        return array_values(array_diff(NonprofitTaxRules::decisionTitles($profile, $asserted)['revenue'], $asserted === 'svj' ? ['membership'] : []));
+        return array_values(array_diff(NonprofitTaxRules::decisionTitles($profile, $asserted)['revenue'], in_array($asserted, ['svj', 'documented'], true) ? ['membership'] : []));
     }
 
     /**

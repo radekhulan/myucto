@@ -29,6 +29,18 @@ beforeAll(() => { i18n.global.setLocaleMessage('cs', cs as never) })
 beforeEach(() => { vi.resetAllMocks() })
 
 describe('J6PeriodRecordsPanel', () => {
+  it('tells the state of the period of the plan, not of a failed one', async () => {
+    mocks.plan.mockResolvedValueOnce(step({ counts: { confirm: 1 }, changes: 0 })).mockRejectedValueOnce(new Error('Synthetic'))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('planned')).toEqual([[9]])
+    await wrapper.find(at('period-records-save')).trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('planned')).toHaveLength(1)
+    expect(wrapper.emitted('failed')).toHaveLength(1)
+  })
+
   it('writes only after the plan is confirmed and hands over the reloaded draft', async () => {
     const envelope = { draft: { ...draft, revision_no: 5 } }
     mocks.plan.mockResolvedValue(step({ counts: { write: 2 } }))

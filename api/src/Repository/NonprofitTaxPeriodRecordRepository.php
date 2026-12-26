@@ -90,7 +90,7 @@ final class NonprofitTaxPeriodRecordRepository
     public function active(int $supplierId, int $periodId, string $posture, string $kind, array $keys): array
     {
         if ($keys === []) return [];
-        $stmt = $this->db->pdo()->prepare("SELECT r.record_key FROM JSON_TABLE(?, '$[*]' COLUMNS(record_key VARCHAR(160) CHARACTER SET ascii COLLATE ascii_bin PATH '$')) k
+        $stmt = $this->db->pdo()->prepare("SELECT r.record_key FROM JSON_TABLE(?, '$[*]' COLUMNS(record_key VARCHAR(330) CHARACTER SET ascii COLLATE ascii_bin PATH '$')) k
             STRAIGHT_JOIN nonprofit_tax_period_records r FORCE INDEX (uq_ntpr_version) ON r.supplier_id=? AND r.period_id=? AND r.posture_key=? AND r.record_kind=?
               AND r.record_key=k.record_key
             WHERE r.state='active' AND " . self::LATEST);

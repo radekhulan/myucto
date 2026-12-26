@@ -33,6 +33,21 @@ describe('useJ6SourceGroups', () => {
     expect(api.sourceGroups).toHaveBeenCalledTimes(2)
   })
 
+  it('reads the summary again when the card opens after the saved records of the period changed', async () => {
+    api.sourceGroups.mockResolvedValueOnce(page([group({ title_suggested: 'gift' })])).mockResolvedValueOnce(page([group({ title_suggested: null })]))
+    const { groups } = store()
+    groups.ensureAll()
+    await flushPromises()
+    groups.expire()
+    // Počty řádků se uložením k období nemění, box Postup je nečte znovu.
+    groups.ensureFirst()
+    expect(groups.totals.value).toMatchObject({ rows: 4, decided: 1 })
+    expect(api.sourceGroups).toHaveBeenCalledTimes(1)
+    groups.ensureAll()
+    await flushPromises()
+    expect([...groups.merged.value.groups.values()].map(item => item.title_suggested)).toEqual([null])
+  })
+
   it('never shows totals of a partial summary and reads the rest from the cursor on request', async () => {
     api.sourceGroups.mockResolvedValueOnce(page([group()], 'next')).mockResolvedValueOnce(page([group({ rows: 6, decided: 6 })]))
     const { groups } = store()

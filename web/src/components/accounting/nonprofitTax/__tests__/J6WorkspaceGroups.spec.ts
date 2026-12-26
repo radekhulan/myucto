@@ -564,6 +564,32 @@ describe('J6 workspace progress', () => {
     }
   })
 
+  it('reads the source again when the saved records of the period changed, the revision of the draft does not tell it', async () => {
+    const w = render()
+    await flushPromises()
+    const panel = () => w.getComponent({ name: 'J6PeriodRecordsPanel' })
+    const reads = async (event: string, ...args: unknown[]) => {
+      const before = api.draftSource.mock.calls.length
+      panel().vm.$emit(event, ...args)
+      await flushPromises()
+      return api.draftSource.mock.calls.length - before
+    }
+    // Uložení, zrušení a náhled nad novějším stavem období, než jaký už náhled ukázal; nic uloženého nebo týž stav nečte.
+    expect([await reads('stored'), await reads('cancelled'), await reads('planned', 0), await reads('planned', 9), await reads('planned', 9), await reads('planned', 12)])
+      .toEqual([1, 1, 0, 1, 0, 1])
+    const stub = await groupsMode(w)
+    const token = stub.props('reloadToken')
+    // Souhrn, který karta dostává, se po uložení k období čte znovu, i když revize konceptu zůstala.
+    const source = stub.vm.$attrs.source as { ensureAll: () => void }
+    const summaries = async () => { source.ensureAll(); await flushPromises(); return api.sourceGroups.mock.calls.length }
+    const before = await summaries()
+    expect(await summaries()).toBe(before)
+    panel().vm.$emit('stored')
+    await flushPromises()
+    expect(stub.props('reloadToken')).toBe(token + 1)
+    expect(await summaries()).toBe(before + 1)
+  })
+
   it('locks the saved records in a closed period', async () => {
     const w = render()
     await groupsMode(w)
