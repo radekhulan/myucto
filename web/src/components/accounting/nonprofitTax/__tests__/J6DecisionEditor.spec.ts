@@ -122,6 +122,17 @@ describe('J6DecisionEditor title suggested by account', () => {
     expect([chosen(wrapper), marked(wrapper)]).toEqual(['', false])
   })
 
+  it('ignores a late answer for the previous row', async () => {
+    let answer: (page: unknown) => void = () => undefined
+    mocks.draftSource.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    const wrapper = render(null)
+    await flushPromises()
+    await wrapper.setProps({ target: target('line:6') } as never)
+    answer({ rows: [sourceRow()], after: null, decisions: {}, decision_kinds: { 'line:5': { decision_kind: 'revenue' } }, title_suggestions: { 'line:5': 'gift' } })
+    await flushPromises()
+    expect([chosen(wrapper), marked(wrapper)]).toEqual(['', false])
+  })
+
   it('suggests for a row loaded by the editor unless the loaded page says it is decided', async () => {
     const page = (decisions: Record<string, unknown>) => ({ rows: [sourceRow()], after: null, decisions,
       decision_kinds: { 'line:5': { decision_kind: 'revenue' } }, title_suggestions: { 'line:5': 'gift' } })

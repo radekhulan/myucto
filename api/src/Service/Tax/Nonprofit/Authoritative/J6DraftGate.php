@@ -59,6 +59,12 @@ final readonly class J6DraftGate
         return ['draft' => $draft, 'legal_context' => $state['legal_context']];
     }
 
+    /** Nevyřízené návrhy přenosu po obnově konceptu (tentýž údaj jako `pending_proposals` ve {@see state()}). */
+    public function pendingProposals(int $supplierId, int $draftId): int
+    {
+        return $this->drafts->pendingProposals($supplierId, $draftId);
+    }
+
     /**
      * Stav pro J6DraftAvailability. Pod zámkem ($currentRead) předá akce stavy období z lockPeriods;
      * pro příznaky v odpovědi se čte bez zámku. Chyba čtení profilu se stane důvodem, ne výjimkou.

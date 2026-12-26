@@ -36,36 +36,37 @@ final class NonprofitTaxTitleSuggestionTest extends TestCase
 
     public function testOnlyThePlainRevenueBranchGetsASuggestion(): void
     {
-        $titles = NonprofitTaxRules::decisionTitles('svj', 'svj');
+        $titles = NonprofitTaxTitleSuggestion::titles('svj', 'svj');
         self::assertSame('gift', NonprofitTaxTitleSuggestion::forBranch('revenue', '682', $titles));
         foreach (['fund_release', 'svj_owner', 'expense', 'expense:zero', 'receipt', 'fund_decrease', 'unknown', null] as $branch) {
             self::assertNull(NonprofitTaxTitleSuggestion::forBranch($branch, '682', $titles), (string) $branch);
         }
     }
 
-    /** Navrhne se jen titul, který schéma daného postavení nabízí: pravidla i ruční metoda. */
-    public function testSuggestionIsAlwaysOfferedByTheSchemaOfThePosture(): void
+    /**
+     * Navrhne se jen titul, který schéma postavení nabízí (pravidla i ruční metoda). SVJ nemá členský příspěvek: příspěvek
+     * vlastníka na správu domu není předmětem daně a titul by ho zdanil.
+     */
+    public function testSuggestionFollowsThePosture(): void
     {
         $postures = [];
         foreach (NonprofitTaxRules::PROFILES as $profile) $postures[] = [$profile, false, $profile];
         foreach ([...NonprofitTaxRules::PROFILES, 'documented'] as $asserted) $postures[] = ['documented', true, $asserted];
         foreach ($postures as [$profile, $manual, $asserted]) {
             $offered = NonprofitTaxDecisionSchema::forPosture($profile, $manual, $asserted)['revenue']['titles'];
-            $titles = NonprofitTaxRules::decisionTitles($profile, $asserted);
-            foreach (['682' => 'gift', '684' => 'membership', '691' => 'public_operating_grant'] as $code => $title) {
-                self::assertSame(in_array($title, $offered, true) ? $title : null,
-                    NonprofitTaxTitleSuggestion::forBranch('revenue', (string) $code, $titles), "{$profile}/{$asserted}: {$code}");
+            $titles = NonprofitTaxTitleSuggestion::titles($profile, $asserted);
+            self::assertSame([], array_diff($titles, $offered));
+            foreach (['682' => 'gift', '684' => $asserted === 'svj' ? null : 'membership', '691' => 'public_operating_grant'] as $code => $title) {
+                self::assertSame($title, NonprofitTaxTitleSuggestion::forBranch('revenue', (string) $code, $titles), "{$profile}/{$asserted}: {$code}");
             }
         }
     }
 
-    /** Postavení, které titul nemá, nebo koncept bez postavení (žádné tituly) návrh nedostane. */
+    /** Titul mimo nabídku postavení ani koncept bez postavení (žádné tituly) návrh nedostane. */
     public function testTitleOutsideThePostureIsNotSuggested(): void
     {
-        $titles = NonprofitTaxRules::decisionTitles('narrow_vpp', 'narrow_vpp');
-        $titles['revenue'] = array_values(array_diff($titles['revenue'], ['gift']));
-        self::assertNull(NonprofitTaxTitleSuggestion::forBranch('revenue', '682', $titles));
-        self::assertSame('membership', NonprofitTaxTitleSuggestion::forBranch('revenue', '684', $titles));
+        self::assertNull(NonprofitTaxTitleSuggestion::forBranch('revenue', '682', ['membership']));
+        self::assertSame('membership', NonprofitTaxTitleSuggestion::forBranch('revenue', '684', ['membership']));
         self::assertNull(NonprofitTaxTitleSuggestion::forBranch('revenue', '684', []));
     }
 }

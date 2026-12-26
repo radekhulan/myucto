@@ -93,8 +93,12 @@ const form = ref<HTMLElement | null>(null)
 const kind = computed(() => groupDecisionKind(props.group))
 const expense = computed(() => kind.value === 'expense')
 const titles = computed(() => titlesFor(props.schema, kind.value))
-/** Návrh podle účtu skupiny předvyplní titul jen při otevření panelu; změna titulu uživatelem označení zruší. */
-const titleSuggested = ref(!!props.group.title_suggested && titles.value.includes(props.group.title_suggested))
+/**
+ * Návrh podle účtu skupiny předvyplní titul jen při otevření panelu; změna titulu uživatelem označení zruší. Skupina, ve které
+ * už je řádek rozhodnutý jiným titulem, návrh nedostane: účetní na tomto účtu návrhu nedal za pravdu.
+ */
+const titleSuggested = ref(!!props.group.title_suggested && titles.value.includes(props.group.title_suggested)
+  && Object.keys(props.group.titles).every(code => code === props.group.title_suggested))
 if (titleSuggested.value) title.value = props.group.title_suggested!
 const fields = computed(() => fieldsFor(props.schema, kind.value, title.value))
 const facts = computed(() => activeFacts(fields.value, values.value, null))

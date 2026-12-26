@@ -31,16 +31,29 @@ final class NonprofitTaxTitleSuggestion
     }
 
     /**
-     * Návrh pro větev pravidel ({@see NonprofitTaxRules::decisionBranch()}), jen když ho postavení konceptu připouští
-     * (`$titles` = {@see NonprofitTaxRules::decisionTitles()}). Zúčtování fondu, platba SVJ, přijetí, úbytek fondu a náklad
-     * návrh nemají. Podklad J6 vzniká jen pro období celé v rámci 504 (NonprofitTaxSnapshotBatchReader jiný odmítne).
+     * Výnosové tituly, které jde v postavení konceptu (J6DraftRestorePlanner::posture) navrhnout: ty, které připouštějí pravidla
+     * ({@see NonprofitTaxRules::decisionTitles()}). SVJ nemá navržený členský příspěvek: § 19 odst. 1 písm. a) ZDP ho mezi
+     * příjemci neuvádí a příspěvek vlastníka na správu domu na účtu 684 není předmětem daně (§ 18 odst. 2 písm. f)), titul
+     * členského příspěvku by ho zdanil.
      *
-     * @param array<string, array<mixed>> $titles
+     * @return list<string>
+     */
+    public static function titles(string $profile, string $asserted): array
+    {
+        return array_values(array_diff(NonprofitTaxRules::decisionTitles($profile, $asserted)['revenue'], $asserted === 'svj' ? ['membership'] : []));
+    }
+
+    /**
+     * Návrh pro větev pravidel ({@see NonprofitTaxRules::decisionBranch()}), jen titul z `$titles` ({@see titles()}). Zúčtování
+     * fondu, platba SVJ, přijetí, úbytek fondu a náklad návrh nemají. Podklad J6 vzniká jen pro období celé v rámci 504
+     * (NonprofitTaxSnapshotBatchReader jiný odmítne).
+     *
+     * @param list<string> $titles
      */
     public static function forBranch(?string $branch, ?string $accountCode, array $titles): ?string
     {
         if ($branch !== 'revenue') return null;
         $title = self::forAccount(AccountingFrameworkService::CZ_504, $accountCode);
-        return in_array($title, $titles['revenue'] ?? [], true) ? $title : null;
+        return in_array($title, $titles, true) ? $title : null;
     }
 }

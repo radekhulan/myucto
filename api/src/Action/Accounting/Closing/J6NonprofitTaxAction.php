@@ -267,7 +267,7 @@ final class J6NonprofitTaxAction
                 return $page;
             }, $filter, $supplier, $draft['id'], $position, $limit, $binding, $draft['source_manifest_id'] ?? null);
             return ['draft' => $view] + $slice + $this->rowContext($request, $supplier, $slice['rows'], $draft['id'])
-                + ['title_suggestions' => self::titleSuggestions($slice['rows'], self::decisionTitles($draft['header']))];
+                + ['title_suggestions' => self::titleSuggestions($slice['rows'], $this->suggestibleTitles($draft))];
         });
     }
 
@@ -289,7 +289,7 @@ final class J6NonprofitTaxAction
             $this->queries->assertCurrent($context);
             // Mapy skupiny vždy jako JSON objekt: kohorta pojmenovaná „0“, „1“ … by se jinak serializovala jako seznam.
             // Návrh titulu podle účtu: řádky skupiny mají stejnou větev i účet, takže je jeden.
-            $titles = self::decisionTitles($draft['header']);
+            $titles = $this->suggestibleTitles($draft);
             $groups = array_map(static fn (array $group): array => ['exceptions' => (object) $group['exceptions'], 'titles' => (object) $group['titles'],
                 'cohorts' => (object) $group['cohorts'],
                 'title_suggested' => NonprofitTaxTitleSuggestion::forBranch($group['branch'], $group['account_code'], $titles)] + $group, $summary['groups']);
@@ -734,11 +734,17 @@ final class J6NonprofitTaxAction
         return $posture === null ? null : NonprofitTaxDecisionSchema::forPosture($posture['profile'], $posture['manual'], $posture['asserted']);
     }
 
-    /** Tituly, které pravidla pro postavení konceptu připouštějí (stejné jako v `decision_schema`); bez postavení žádné. */
-    private static function decisionTitles(array $header): array
+    /**
+     * Tituly, které jde u konceptu navrhnout podle účtu; bez postavení žádné. Dokud čekají návrhy přenosu po obnově, také
+     * žádné: nerozhodnutý řádek může mít dřívější rozhodnutí s jiným titulem, které se teprve převezme.
+     *
+     * @return list<string>
+     */
+    private function suggestibleTitles(array $draft): array
     {
-        $posture = self::rulesPosture($header);
-        return $posture === null ? [] : NonprofitTaxRules::decisionTitles($posture['profile'], $posture['asserted']);
+        $posture = self::rulesPosture($draft['header']);
+        return $posture === null || $this->gate->pendingProposals($draft['supplier_id'], $draft['id']) > 0 ? []
+            : NonprofitTaxTitleSuggestion::titles($posture['profile'], $posture['asserted']);
     }
 
     /** Postavení konceptu, které pravidla znají; null = nezvolené. */
@@ -894,7 +900,7 @@ final class J6NonprofitTaxAction
      * nabídka editoru vedle řádků (jako `decision_kinds`), nic se neukládá. Prázdná mapa je v JSON `[]`.
      *
      * @param list<array<string,mixed>> $rows
-     * @param array<string, array<mixed>> $titles
+     * @param list<string> $titles
      * @return array<string,string>
      */
     private static function titleSuggestions(array $rows, array $titles): array

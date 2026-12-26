@@ -102,6 +102,13 @@ describe('J6GroupDecisionPanel title suggested by account', () => {
     expect(chosen(wrapper)).toBe('')
   })
 
+  it('suggests nothing when a row of the group is already decided with another title', () => {
+    const other = render({ group: revenue({ title_suggested: 'membership', decided: 1, titles: { membership: 2, public_operating_grant: 1 } }) })
+    expect([chosen(other), find(other, 'group-title-suggested').exists()]).toEqual(['', false])
+    const same = render({ group: revenue({ title_suggested: 'membership', decided: 2, titles: { membership: 2 } }) })
+    expect(chosen(same)).toBe('membership')
+  })
+
   it('suggests nothing without a suggestion or with a title the posture does not offer', () => {
     for (const title_suggested of [null, undefined, 'not_offered']) {
       const wrapper = render({ group: revenue({ title_suggested }) })
