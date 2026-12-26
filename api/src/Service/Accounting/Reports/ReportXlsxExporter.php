@@ -1115,6 +1115,7 @@ final class ReportXlsxExporter
             'Převody'            => (float) ($t['prevody'] ?? 0),
             'Soukromé'           => (float) ($t['private'] ?? 0),
             'Nezařazeno'         => (float) ($t['nezarazeno'] ?? 0),
+            ...(!empty($data['balance_changes']) ? ['Změny počátečních stavů' => (float) $data['balance_adjustment']] : []),
             'Konečný zůstatek'   => (float) ($data['closing_balance'] ?? 0),
         ] as $label => $val) {
             $tr++;
@@ -1127,6 +1128,24 @@ final class ReportXlsxExporter
         $sheet->setCellValue("B{$tr}", (float) ($t['net'] ?? 0));
         $sheet->getStyle("A{$tr}:B{$tr}")->getFont()->setBold(true);
         $sheet->getStyle("B{$tr}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+
+        if (!empty($data['balance_changes'])) {
+            $head = $tr + 2;
+            $sheet->setCellValue("A{$head}", 'Změny počátečních stavů mimo příjmy a výdaje');
+            $sheet->getStyle("A{$head}")->getFont()->setBold(true);
+            $this->headerRow($sheet, ++$head, ['Platí od', 'Účet nebo pokladna', 'Měna', 'Původní stav v Kč', 'Nový stav v Kč', 'Rozdíl v Kč']);
+            $r = $head;
+            foreach ($data['balance_changes'] as $change) {
+                ++$r;
+                $sheet->setCellValue([1, $r], $this->czDate($change['effective_on']));
+                $sheet->setCellValueExplicit([2, $r], $change['label'], DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit([3, $r], $change['currency'], DataType::TYPE_STRING);
+                $sheet->setCellValue([4, $r], $change['previous_czk']);
+                $sheet->setCellValue([5, $r], $change['amount_czk']);
+                $sheet->setCellValue([6, $r], $change['difference_czk']);
+            }
+            $this->finishTable($sheet, $head, $r, 6, 4);
+        }
 
         return $this->out($ss, 'penezni-denik-' . $year . '.xlsx');
     }

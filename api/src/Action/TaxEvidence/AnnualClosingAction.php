@@ -10,6 +10,7 @@ use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\TaxEvidence\AnnualClosingService;
+use MyInvoice\Service\TaxEvidence\CashJournalOpeningService;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -21,11 +22,18 @@ final class AnnualClosingAction
     public function __construct(
         private readonly AnnualClosingService $service,
         private readonly Connection $db,
+        private readonly CashJournalOpeningService $openings,
     ) {}
 
     public function get(Request $request, Response $response, array $args): Response
     {
-        return $this->run($request, $response, $args, fn (int $sid, int $year) => $this->service->get($sid, $year));
+        return $this->run($request, $response, $args, function (int $sid, int $year): array {
+            $closing = $this->service->get($sid, $year);
+            if ($closing['status'] === 'draft' && ($values = $this->openings->closingSuggestions($sid, $year))) {
+                $closing['journal_suggestions'] = $values;
+            }
+            return $closing;
+        });
     }
 
     public function save(Request $request, Response $response, array $args): Response

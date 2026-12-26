@@ -9,7 +9,10 @@ const { api, toast } = vi.hoisted(() => ({
 }))
 vi.mock('@/api/taxEvidence', () => ({ taxEvidenceApi: api }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
-vi.mock('@/composables/useFormat', () => ({ formatMoney: (n: number) => String(n) }))
+vi.mock('@/composables/useFormat', () => ({ formatMoney: (n: number) => String(n), formatDate: (d: string) => d }))
+vi.mock('@/components/tax-evidence/CashJournalOpenings.vue', () => ({
+  default: { props: ['initialDate'], emits: ['changed'], template: '<div data-test="opening-date" @click="$emit(\'changed\')">{{ initialDate }}</div>' },
+}))
 vi.mock('@/composables/useTablePrefs', () => ({ useTablePrefs: () => ({ isVisible: () => true, densityClass: { value: '' } }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'cs' }, t: (key: string, params?: object) => key + (params ? JSON.stringify(params) : '') }) }))
 
@@ -59,6 +62,35 @@ beforeEach(() => {
 })
 
 describe('cash journal classification filter', () => {
+  it('uses the opening tab without loading movements, then restores the selected dates and filter', async () => {
+    const { wrapper, router } = await setup('?tab=opening-balances&year=2026&from=2026-03-01&to=2026-04-30&classification=private')
+    expect(api.cashJournal).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-test=opening-date]').text()).toBe('2026-03-01')
+    await wrapper.get('[role=tab]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.tab).toBeUndefined()
+    expect(api.cashJournal).toHaveBeenLastCalledWith({ from: '2026-03-01', to: '2026-04-30', classification: 'private' })
+    await wrapper.findAll('[role=tab]')[1]!.trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test=opening-date]').trigger('click')
+    await wrapper.get('[role=tab]').trigger('click')
+    await flushPromises()
+    expect(api.cashJournal).toHaveBeenCalledTimes(2)
+  })
+
+  it('explains mid-period opening changes separately from movements and the tax base', async () => {
+    api.cashJournal.mockResolvedValue(report({
+      balance_adjustment: 10000,
+      balance_changes: [{ effective_on: '2026-04-01', instrument: 'bank', account_key: 'bank:7', label: 'SYNTH', currency: 'CZK', previous_czk: 2000, amount_czk: 12000, difference_czk: 10000 }],
+      balances: [{ instrument: 'bank', opening: 2000, movement: 500, balance_adjustment: 10000, closing: 12500 }],
+    }))
+    const { wrapper } = await setup()
+    const summary = wrapper.get('[data-test=balance-changes]').text()
+    for (const amount of ['2026-04-01', 'SYNTH', '2000', '12000', '10000']) expect(summary).toContain(amount)
+    expect(wrapper.get('[data-test=balance-adjustment]').text()).toBe('10000')
+    expect(wrapper.text()).toContain('777')
+  })
+
   it('places the source detail action in the final actions column, separately from the document', async () => {
     const { wrapper } = await setup()
     expect(wrapper.findAll('thead th').at(-1)?.text()).toBe('')

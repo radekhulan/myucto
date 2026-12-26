@@ -1441,7 +1441,10 @@
         "2535_api_token_profile_origin.sql",
         "2536_nonprofit_tax_period_records.sql",
         "2537_nonprofit_period_funding_records.sql",
-        "2538_supplier_simplified_no_bank_transfer.sql"
+        "2538_supplier_simplified_no_bank_transfer.sql",
+        "2539_tax_evidence_openings.sql",
+        "2540_supplier_invoice_pdf_payment_breakdown.sql",
+        "2541_nonprofit_tax_draft_pool_anchor_members.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -8360,6 +8363,7 @@
                 "fk_invpay_user": "BTREE (created_by)",
                 "idx_invpay_invoice": "BTREE (invoice_id)",
                 "idx_invpay_supplier": "BTREE (supplier_id)",
+                "idx_invpay_supplier_invoice_date": "BTREE (supplier_id, invoice_id, paid_on, id)",
                 "idx_invpay_taxdoc": "BTREE (tax_document_invoice_id)",
                 "uq_invoice_payments_tax_document": "UNIQUE BTREE (tax_document_invoice_id)",
                 "uq_invpay_bank_tx_invoice": "UNIQUE BTREE (bank_transaction_id, invoice_id)"
@@ -8539,6 +8543,7 @@
                 "payment_variable_symbol_match_key": "varchar(10) NULL DEFAULT NULL STORED GENERATED AS (nullif(trim(leading '0' from regexp_replace(`payment_variable_symbol`,'[^0-9]','')),''))",
                 "pdf_generated_at": "timestamp NULL DEFAULT NULL",
                 "pdf_path": "varchar(255) NULL DEFAULT NULL",
+                "pdf_payment_breakdown_hash": "char(64) NULL DEFAULT NULL COLLATE ascii_general_ci",
                 "penalty_covered_through": "date NULL DEFAULT NULL",
                 "price_level_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "prices_include_vat": "tinyint(1) NOT NULL DEFAULT 0",
@@ -32033,6 +32038,7 @@
                 "invoice_pdf_compact_items": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_hide_item_with_vat": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_monochrome": "tinyint(1) NOT NULL DEFAULT 0",
+                "invoice_pdf_payment_breakdown": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_show_base_qty": "tinyint(1) NOT NULL DEFAULT 1",
                 "invoice_pdf_show_ean": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_show_issued_by": "tinyint(1) NOT NULL DEFAULT 0",
@@ -32656,6 +32662,48 @@
                 "fk_te_adjustment_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
+        },
+        "tax_evidence_openings": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "account_key": "varchar(100) NOT NULL COLLATE ascii_bin",
+                "active": "tinyint(1) NOT NULL DEFAULT 1",
+                "amount": "decimal(17,2) NOT NULL",
+                "amount_czk": "decimal(17,2) NOT NULL",
+                "cancelled": "tinyint(1) NOT NULL DEFAULT 0",
+                "created_at": "datetime(6) NOT NULL DEFAULT utc_timestamp(6)",
+                "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "currency": "char(3) NOT NULL COLLATE ascii_general_ci",
+                "current_key": "tinyint(4) NULL DEFAULT NULL STORED GENERATED AS (if(`active` = 1,1,NULL))",
+                "effective_on": "date NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "instrument": "varchar(8) NOT NULL COLLATE ascii_general_ci",
+                "label": "varchar(255) NOT NULL",
+                "note": "varchar(500) NOT NULL DEFAULT ''",
+                "proof_content": "mediumblob NULL DEFAULT NULL",
+                "proof_mime": "varchar(32) NULL DEFAULT NULL",
+                "proof_name": "varchar(255) NULL DEFAULT NULL",
+                "proof_ref": "bigint(20) unsigned NULL DEFAULT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_teo_user": "BTREE (created_by)",
+                "ix_teo_history": "BTREE (supplier_id, id)",
+                "ix_teo_period": "BTREE (supplier_id, active, effective_on)",
+                "uq_teo_current": "UNIQUE BTREE (supplier_id, account_key, effective_on, current_key)"
+            },
+            "foreign_keys": {
+                "fk_teo_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_teo_user": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL"
+            },
+            "checks": {
+                "CONSTRAINT_1": "`instrument` in ('cash','bank')",
+                "CONSTRAINT_2": "`active` in (0,1) and `cancelled` in (0,1) and (`active` = 0 or `cancelled` = 0)",
+                "CONSTRAINT_3": "`currency` <> 'CZK' or `amount` = `amount_czk`"
+            }
         },
         "tax_loss_applications": {
             "type": "BASE TABLE",

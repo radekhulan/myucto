@@ -11498,6 +11498,7 @@ paths:
         `invoice_pdf_compact_header`,
         `invoice_pdf_show_issued_by`, `invoice_pdf_show_line_discount`,
         `invoice_pdf_show_base_qty`, `invoice_pdf_bank_in_footer`, `invoice_pdf_bank_always`,
+        `invoice_pdf_payment_breakdown`,
         `invoice_pdf_show_item_code`, `invoice_pdf_show_ean`, `invoice_pdf_show_unit_price_with_vat`,
         `invoice_pdf_hide_item_with_vat` a `work_report_display_options`.
         Samotné `settings.company.write` toto oprávnění nenahrazuje; změna bez něj
@@ -36145,6 +36146,72 @@ paths:
               schema: { $ref: '#/components/schemas/TaxEvidenceCashJournal' }
         '422':
           $ref: '#/components/responses/ValidationFailed'
+  /api/v1/tax-evidence/cash-journal/openings:
+    get:
+      tags: [Tax]
+      summary: Počáteční stavy bank a pokladen a historie jejich změn
+      description: Hodnoty platí k začátku dne. Import, opravy a rušení stavů jsou dostupné v aplikaci.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { name: effective_on, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: Účty a pokladny firmy s původním stavem a historií
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  effective_on: { type: string, format: date }
+                  revision: { type: integer }
+                  locked: { type: boolean }
+                  lock_reason: { type: [string, 'null'] }
+                  prior_closing: { type: [object, 'null'], properties: { bank: { type: number }, cash: { type: number } } }
+                  accounts:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/CashJournalAccount'
+                        - type: object
+                          properties:
+                            previous_czk: { type: number }
+                            statement_amount: { type: [number, 'null'] }
+                            statement_date: { type: [string, 'null'], format: date }
+                  history:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/CashJournalAccount'
+                        - type: object
+                          properties:
+                            id: { type: integer }
+                            effective_on: { type: string, format: date }
+                            active: { type: boolean }
+                            cancelled: { type: boolean }
+                            amount: { type: number }
+                            amount_czk: { type: number }
+                            note: { type: string }
+                            created_at: { type: string }
+                            created_by: { type: [integer, 'null'] }
+                            proof_name: { type: [string, 'null'] }
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /api/v1/tax-evidence/cash-journal/openings/{id}/proof:
+    get:
+      tags: [Tax]
+      summary: Stáhnout přílohu k verzi počátečního stavu
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: Doložení zůstatku
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+        '404':
+          description: Příloha nebyla nalezena
   /api/v1/tax-evidence/cash-journal/notes/{source}/{id}:
     get:
       tags: [Tax]
@@ -65096,6 +65163,7 @@ components:
         invoice_pdf_compact_header: { type: boolean, default: false, description: "Kompaktní hlavička PDF faktury: označení a číslo dokladu na jednom řádku, název firmy jen v bloku Dodavatel, menší strany a údaje dokladu; hlavička zabere zhruba čtvrtinu strany místo poloviny (migrace 2366)." }
         invoice_pdf_bank_in_footer: { type: boolean, default: false, description: "Bankovní spojení (číslo účtu, IBAN, BIC, banka) v patičce každé strany PDF faktury, platební panel u součtu ukáže jen QR. Uhrazeno, hotově, kartou a vratka beze změny (migrace 2200)." }
         invoice_pdf_bank_always: { type: boolean, default: false, description: "Bankovní spojení na každém PDF faktury bez ohledu na formu úhrady: vždy v údajích dokladu pod řádkem Úhrada (panel převodu k úhradě pak nese jen QR a VS), s invoice_pdf_bank_in_footer v patičce každé strany. QR jen u převodu k úhradě. Online faktura a e-mail volbu nepoužívají (migrace 2367)." }
+        invoice_pdf_payment_breakdown: { type: boolean, default: false, description: "Tisknout rozpis částečných úhrad na PDF vydaných faktur a zálohových faktur. Lze měnit i s oprávněním settings.branding." }
         invoice_pdf_show_item_code: { type: boolean, default: false, description: "První sloupec „Kód\" v tabulce položek PDF faktury s kódem položky: kód z importu (`seller_item_code`), jinak snímek kódu skladové karty (`stock_item_code`, u řádku bez snímku dnešní kód karty) (migrace 2385)." }
         invoice_pdf_hide_item_with_vat: { type: boolean, default: false, description: "Plátce DPH netiskne u položek PDF faktury sloupec „S DPH\"; součty a rekapitulace DPH zůstávají (migrace 2385)." }
         invoice_pdf_show_ean: { type: boolean, default: false, description: "Sloupec „EAN\" v tabulce položek PDF faktury, se zapnutým `invoice_pdf_show_item_code` společný sloupec „Kód / EAN\" s EAN pod kódem: snímek EAN řádku (`stock_item_ean`, u řádku bez snímku dnešní EAN karty). Řádek bez skladové karty má sloupec prázdný (migrace 2480)." }
@@ -65301,6 +65369,7 @@ components:
         invoice_pdf_compact_header: { type: boolean, default: false, description: "Kompaktní hlavička PDF faktury: označení a číslo dokladu na jednom řádku, název firmy jen v bloku Dodavatel, menší strany a údaje dokladu; hlavička zabere zhruba čtvrtinu strany místo poloviny (migrace 2366)." }
         invoice_pdf_bank_in_footer: { type: boolean, default: false, description: "Bankovní spojení (číslo účtu, IBAN, BIC, banka) v patičce každé strany PDF faktury, platební panel u součtu ukáže jen QR. Uhrazeno, hotově, kartou a vratka beze změny (migrace 2200)." }
         invoice_pdf_bank_always: { type: boolean, default: false, description: "Bankovní spojení na každém PDF faktury bez ohledu na formu úhrady: vždy v údajích dokladu pod řádkem Úhrada (panel převodu k úhradě pak nese jen QR a VS), s invoice_pdf_bank_in_footer v patičce každé strany. QR jen u převodu k úhradě. Online faktura a e-mail volbu nepoužívají (migrace 2367)." }
+        invoice_pdf_payment_breakdown: { type: boolean, default: false, description: "Tisknout rozpis částečných úhrad na PDF vydaných faktur a zálohových faktur. Lze měnit i s oprávněním settings.branding." }
         invoice_pdf_show_item_code: { type: boolean, default: false, description: "První sloupec „Kód\" v tabulce položek PDF faktury s kódem položky: kód z importu (`seller_item_code`), jinak snímek kódu skladové karty (`stock_item_code`, u řádku bez snímku dnešní kód karty) (migrace 2385)." }
         invoice_pdf_hide_item_with_vat: { type: boolean, default: false, description: "Plátce DPH netiskne u položek PDF faktury sloupec „S DPH\"; součty a rekapitulace DPH zůstávají (migrace 2385)." }
         invoice_pdf_show_ean: { type: boolean, default: false, description: "Sloupec „EAN\" v tabulce položek PDF faktury, se zapnutým `invoice_pdf_show_item_code` společný sloupec „Kód / EAN\" s EAN pod kódem: snímek EAN řádku (`stock_item_ean`, u řádku bez snímku dnešní EAN karty). Řádek bez skladové karty má sloupec prázdný (migrace 2480)." }
@@ -66824,6 +66893,13 @@ components:
       type: string
       enum: [income_taxable, income_exempt, income_nontax, expense_taxable, expense_nontax, transfer, private, nezarazeno]
 
+    CashJournalAccount:
+      type: object
+      properties:
+        account_key: { type: string }
+        instrument: { type: string, enum: [cash, bank] }
+        label: { type: string }
+        currency: { type: string }
     TaxEvidenceCashJournal:
       type: object
       required: [from, to, year, is_vat_payer, opening_balance, closing_balance, balances, rows, totals, checks, warnings, classification, total_rows, filtered_rows, blocking_unclassified_count]
@@ -66834,6 +66910,18 @@ components:
         is_vat_payer: { type: boolean }
         opening_balance: { type: number, description: Počáteční zůstatek celého deníku }
         closing_balance: { type: number, description: Konečný zůstatek celého deníku }
+        balance_adjustment: { type: number, description: Součet změn zůstatků mimo obrat v průběhu období v Kč }
+        balance_changes:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/CashJournalAccount'
+              - type: object
+                properties:
+                  effective_on: { type: string, format: date }
+                  previous_czk: { type: number }
+                  amount_czk: { type: number }
+                  difference_czk: { type: number }
         balances:
           type: array
           description: Zůstatky podle platebních prostředků za celé období
@@ -66843,6 +66931,7 @@ components:
               instrument: { type: string }
               opening: { type: number }
               movement: { type: number }
+              balance_adjustment: { type: number }
               closing: { type: number }
         classification:
           description: Aktivní filtr; null = všechny klasifikace

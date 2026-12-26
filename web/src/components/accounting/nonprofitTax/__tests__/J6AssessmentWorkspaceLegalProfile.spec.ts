@@ -608,16 +608,17 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
   it('shows the server message of a row error together with the source row it refers to', async () => {
     api.currentDraft.mockResolvedValue(envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } })))
     api.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_facts_incomplete',
-      message: 'Druh činnosti řádku nemá v konceptu doložení.', source_id: 'line:42', field: 'activity_kind_id' } } } })
+      message: 'Druh činnosti řádku nemá v konceptu doložení.', source_id: 'line:42', field: 'activity_kind_id',
+      lines: { 'line:42': { entry_id: 9, date: '2026-05-31', document_no: 'SYN-42', description: 'Synthetic', partner: null } } } } } })
     const w = render()
     await flushPromises()
     await w.get('[data-action=preview]').trigger('click')
     await flushPromises()
     const alert = w.get('[role=alert]').text()
     expect(alert).toContain('Druh činnosti řádku nemá v konceptu doložení.')
-    // Řádek se označí čitelně (doklad, popis, datum; mimo načtenou stránku číslem řádku deníku), ne interním `line:42`.
-    expect(alert).toContain('nonprofitTaxJ6.errorRow')
-    expect(alert).toContain('nonprofitTaxJ6.source.lineLabel {\\"line\\":\\"42\\"}')
+    // Řádek se označí čitelně (doklad, popis, datum), ne interním `line:42`.
+    expect(alert).toContain('nonprofitTaxJ6.errorRow {"row":"SYN-42 · Synthetic · ')
+    expect(alert).not.toContain('42"')
   })
 
   it('marks the draft stale instead of showing a profile state of a newer draft revision', async () => {

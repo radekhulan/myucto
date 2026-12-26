@@ -383,6 +383,7 @@ export interface Supplier {
   invoice_pdf_bank_in_footer?: boolean
   /** Bankovní spojení na všech dokladech bez ohledu na formu úhrady (migrace 2367). Výchozí vypnuto. */
   invoice_pdf_bank_always?: boolean
+  invoice_pdf_payment_breakdown?: boolean
   /** Sloupec „Kód" s kódem položky v tabulce položek PDF faktury (migrace 2385). Výchozí vypnuto. */
   invoice_pdf_show_item_code?: boolean
   /** Plátce DPH netiskne u položek PDF faktury sloupec „S DPH" (migrace 2385). Výchozí vypnuto. */
@@ -568,6 +569,7 @@ export interface OperationalBrandingSettings {
   invoice_pdf_compact_header?: boolean
   invoice_pdf_bank_in_footer?: boolean
   invoice_pdf_bank_always?: boolean
+  invoice_pdf_payment_breakdown?: boolean
   invoice_pdf_show_item_code?: boolean
   invoice_pdf_hide_item_with_vat?: boolean
   invoice_pdf_show_ean?: boolean

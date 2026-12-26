@@ -4,6 +4,7 @@ import { defineComponent, h } from 'vue'
 import type { J6DecisionSchema } from '@/api/nonprofitTaxJ6Types'
 import cs from '@/i18n/cs.json'
 import en from '@/i18n/en.json'
+import { journalEntryLink } from '@/utils/journalSourceLink'
 import J6AssessmentWorkspace from '../J6AssessmentWorkspace.vue'
 import J6PreviewTables from '../J6PreviewTables.vue'
 import J6DecisionEditor from '../J6DecisionEditor.vue'
@@ -132,16 +133,102 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
   })
 
   it('names the funded cost and the missing rows of its credit note instead of internal ids', async () => {
-    const context = (document_no: string) => ({ entry_id: 3, date: '2026-05-31', document_no, description: 'Synthetic', partner: null })
+    const context = (document_no: string) => ({ entry_id: 3, date: '2026-05-31', document_no, description: 'Synthetic', partner: null, account_code: '518', side: 'debit', amount_cents: 8000 })
     api.preview.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_funding_native_credit_note', message: 'Synthetic remedy.',
       source_id: 'line:5', missing_source_ids: ['line:6'], missing_count: 3, lines: { 'line:5': context('SYN-5'), 'line:6': context('SYN-6') } } } } })
     const w = render()
     await flushPromises()
     await w.get('[data-action=preview]').trigger('click')
     await flushPromises()
-    expect(w.text()).toContain('Synthetic remedy. nonprofitTaxJ6.fundedCostRow {"row":"SYN-5')
+    expect(w.text()).toContain('Synthetic remedy. nonprofitTaxJ6.fundedCostRow {"row":"SYN-5 · Synthetic · 518 nonprofitTaxJ6.jointChange.sides.debit · 80,00')
     expect(w.text()).toContain('nonprofitTaxJ6.missingCorrectionRows {"rows":"SYN-6')
     expect(w.text()).toContain('nonprofitTaxJ6.missingCorrectionMore {"count":2}')
+  })
+
+  it('names the row of an error by its document with a link to the entry, never by an internal id', async () => {
+    const refuse = (lines: unknown) => api.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_review_required',
+      message: 'Synthetic remedy.', source_id: 'line:26159', lines } } } })
+    refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: 'SYN-5', description: 'Synthetic refund', partner: null } })
+    const w = render()
+    await flushPromises()
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    const text = w.get('[role=alert]').text()
+    expect(text).toContain('Synthetic remedy. nonprofitTaxJ6.errorRow {"row":"SYN-5 · Synthetic refund · ')
+    expect(w.findAllComponents(RouterLink).find(link => link.attributes('data-test') === 'error-entry')?.props()).toEqual({ to: journalEntryLink(3) })
+    // Text řádku rozliší řádky jednoho zápisu; shodný s popisem se neopakuje.
+    for (const [text, label] of [['Synthetic part', 'SYN-5 · Synthetic refund · Synthetic part · 518 nonprofitTaxJ6.jointChange.sides.debit · 80,00'], ['Synthetic refund', 'SYN-5 · Synthetic refund · 518 nonprofitTaxJ6.jointChange.sides.debit · 80,00'],
+      ['Synthetic refund of part B', 'SYN-5 · Synthetic refund of part B · 518 '], [null, 'SYN-5 · Synthetic refund · 518 nonprofitTaxJ6.jointChange.sides.debit · 80,00']] as const) {
+      refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: 'SYN-5', description: 'Synthetic refund', partner: null, line_text: text, account_code: '518', side: 'debit', amount_cents: 8000 } })
+      await w.get('[data-action=preview]').trigger('click')
+      await flushPromises()
+      expect(w.get('[role=alert]').text()).toContain('{"row":"' + label)
+    }
+    for (const [description, text, label] of [['SYN-5 Refund', null, 'SYN-5 Refund · 31.'], ['Refund SYN-5', null, 'Refund SYN-5 · 31.'], ['SYN-5: refund', null, 'SYN-5: refund · 31.'],
+      ['Refund part B', 'Refund', 'SYN-5 · Refund part B · Refund · 31.'], ['Refund SYN-55', null, 'SYN-5 · Refund SYN-55 · 31.'], ['Refund, part B', 'Refund part B', 'SYN-5 · Refund part B · 31.']] as const) {
+      refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: 'SYN-5', description, partner: null, line_text: text } })
+      await w.get('[data-action=preview]').trigger('click')
+      await flushPromises()
+      expect(w.get('[role=alert]').text()).toContain('{"row":"' + label)
+    }
+    for (const [description, label] of [['12 Refund', '12 Refund · 31.'], ['Refund 12', '12 · Refund 12 · 31.']] as const) {
+      refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: '12', description, partner: null } })
+      await w.get('[data-action=preview]').trigger('click')
+      await flushPromises()
+      expect(w.get('[role=alert]').text()).toContain('{"row":"' + label)
+    }
+    // Řádek ve dvou fondech: hláška pojmenuje i druhý fond.
+    api.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic conflict.', source_id: 'line:1', pool_anchors: ['line:2', 'line:3'],
+      lines: { 'line:1': { entry_id: 3, date: null, document_no: 'SYN-1', description: null, partner: null }, 'line:2': { entry_id: 4, date: null, document_no: 'SYN-2', description: null, partner: null, account_code: '648', side: 'debit', amount_cents: 4000 }, 'line:3': { entry_id: 4, date: null, document_no: 'SYN-2', description: null, partner: null, account_code: '648', side: 'credit', amount_cents: 7000 } } } } } })
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text()).toMatch(/errorRow \{"row":"SYN-1.*errorPools \{"rows":"SYN-2 · 648 \S+debit · 40,00.*; SYN-2 · 648 \S+credit · 70,00/)
+    // Zápis bez čísla dokladu ani řádek, který už v deníku není, číslo řádku neukáže.
+    refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: null, description: 'Synthetic refund', partner: null } })
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text()).toContain('{"row":"Synthetic refund · ')
+    // Zaniklý řádek zůstává na načtené stránce podkladů; odkaz na smazaný zápis se nenabídne.
+    api.draftSource.mockResolvedValue({ draft, rows: [{ id: 'line:26159', line_id: 26159, entry_id: 3, line_no: 1, account_id: 41, account_code: '602', date: '2026-03-04', kind: 'revenue', amount_cents: 1000, activity: 'main', activity_kind_id: 77, tax_regime: 'subject', mandatory_non_deductible: false, neutral: false, axes: [], provenance: {}, origin: {}, source_type: 'manual', source_id: null, allocation: null, module_facts: [] }], findings: [], after: null, activity_kinds: [], decisions: [],
+      entries: { 3: { document_no: 'SYN-5', description: 'Synthetic refund', partner: null } } })
+    await w.get('[data-action=refresh]').trigger('click')
+    await flushPromises()
+    refuse([])
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text()).toBe('Synthetic remedy. nonprofitTaxJ6.errorRowGone')
+    expect(w.find('[data-test=error-entry]').exists()).toBe(false)
+    for (const messages of [cs, en]) {
+      expect(messages.nonprofitTaxJ6.errorRow).toContain('{row}')
+      expect(messages.nonprofitTaxJ6.errorPools).toContain('{rows}')
+    }
+  })
+
+  it('takes the confirm step to the confirmation form and gives it the keyboard', async () => {
+    const scroll = vi.fn()
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: scroll, configurable: true, writable: true })
+    const w = mount(J6AssessmentWorkspace, { props: { supplierId: 1, periodId: 7, canManage: true, reloadKey: 0 }, attachTo: document.body,
+      global: { stubs: { RouterLink, ActionBar, J6SourceFindings: true } } })
+    try {
+      const go = (action: string) => (w.vm as unknown as { goToStep: (action: string) => Promise<void> }).goToStep(action)
+      await flushPromises()
+      // Bez náhledu formulář není: krok ukáže záložku, kde se náhled připraví.
+      await go('confirm')
+      expect((document.activeElement as HTMLElement).dataset.test).toBe('tab-preview')
+      await w.get('[data-action=preview]').trigger('click')
+      await flushPromises()
+      await w.get('[data-test=tab-source]').trigger('click')
+      scroll.mockClear()
+      await go('confirm')
+      const reason = w.get('[data-test=confirm-reason]').element
+      expect(document.activeElement).toBe(reason)
+      expect((scroll.mock.contexts[0] as HTMLElement).contains(reason)).toBe(true)
+    } finally {
+      w.unmount()
+      if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original)
+      else delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
   })
 
   it('opens the frozen evidence with the source through the workspace route and calculation pages as tables', async () => {

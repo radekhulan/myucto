@@ -557,6 +557,17 @@ describe('Nastavení — osobní údaje podnikatele', () => {
 
 
 describe('Nastavení — sdílená podoba PDF', () => {
+  it('rozpis úhrad je výchozím stavem vypnutý a zapíná se pro firmu', async () => {
+    const wrapper = await mountSettings('documents')
+    const toggle = wrapper.get<HTMLInputElement>('[data-test="invoice-pdf-payment-breakdown"]')
+    expect(toggle.element.checked).toBe(false)
+    await toggle.setValue(true)
+    await wrapper.findAll('button').find(b => b.text() === 'settings.save_supplier')!.trigger('click')
+    await flushPromises()
+    expect(m.updateSupplier).toHaveBeenCalledWith(expect.objectContaining({ invoice_pdf_payment_breakdown: true }))
+    wrapper.unmount()
+  })
+
   it('uloží kompaktní položky společně s formulářem', async () => {
     const wrapper = await mountSettings('documents')
     await wrapper.get('[data-test="invoice-pdf-compact-items"]').setValue(true)
@@ -596,7 +607,7 @@ describe('Nastavení — sdílená podoba PDF', () => {
     await flushPromises()
     const payload = m.updateSupplier.mock.calls[0]![0]
     for (const key of ['invoice_pdf_compact_items', 'invoice_pdf_compact_header', 'invoice_pdf_monochrome', 'invoice_pdf_show_issued_by',
-      'invoice_pdf_show_line_discount', 'invoice_pdf_show_base_qty', 'invoice_pdf_bank_in_footer', 'invoice_pdf_bank_always', 'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat',
+      'invoice_pdf_show_line_discount', 'invoice_pdf_show_base_qty', 'invoice_pdf_bank_in_footer', 'invoice_pdf_bank_always', 'invoice_pdf_payment_breakdown', 'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat',
       'invoice_pdf_show_ean', 'invoice_pdf_show_unit_price_with_vat', 'work_report_display_options']) {
       expect(payload).not.toHaveProperty(key)
     }

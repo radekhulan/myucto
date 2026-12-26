@@ -801,6 +801,41 @@
   </tr>
 </table>
 
+{% if payment_breakdown|default(null) %}
+{% set payment_columns = payment_breakdown.has_vs ? 4 : 3 %}
+<table class="schedule-table">
+  <thead>
+    <tr>
+      <td class="schedule-title" colspan="{{ payment_columns }}">{{ t('Rozpis úhrad', 'Payment breakdown') }}</td>
+    </tr>
+    <tr>
+      <th class="schedule-th">{{ t('Datum', 'Date') }}</th>
+      <th class="schedule-th">{{ t('Druh úhrady', 'Type') }}</th>
+      {% if payment_breakdown.has_vs %}<th class="schedule-th">{{ t('Variabilní symbol', 'Variable symbol') }}</th>{% endif %}
+      <th class="schedule-th" style="text-align:right">{{ t('Částka', 'Amount') }}</th>
+    </tr>
+  </thead>
+  {% for row in payment_breakdown.rows %}
+  <tr>
+    <td class="schedule-td nowrap">{{ row.paid_on|date(date_format) }}</td>
+    <td class="schedule-td">{{ row.kind == 'offset' ? t('Zápočet', 'Offset') : (row.kind == 'credit' ? t('Dobropis', 'Credit note') : t('Platba', 'Payment')) }}</td>
+    {% if payment_breakdown.has_vs %}<td class="schedule-td">{{ row.vs }}</td>{% endif %}
+    <td class="schedule-td nowrap" style="text-align:right">{{ row.amount|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</td>
+  </tr>
+  {% endfor %}
+  {% if is_paid %}
+  <tr class="schedule-total">
+    <td class="schedule-td" colspan="{{ payment_columns - 1 }}">{{ t('Celkem uhrazeno', 'Total paid') }}</td>
+    <td class="schedule-td nowrap" style="text-align:right">{{ invoice.paid_total|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</td>
+  </tr>
+  <tr class="schedule-total">
+    <td class="schedule-td" colspan="{{ payment_columns - 1 }}">{{ payment_breakdown.balance < 0 ? t('Přeplatek', 'Overpayment') : t('Zbývá uhradit', 'Remaining amount due') }}</td>
+    <td class="schedule-td nowrap" style="text-align:right">{{ payment_breakdown.balance|abs|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</td>
+  </tr>
+  {% endif %}
+</table>
+{% endif %}
+
 {% if invoice.czk_recap and not hide_pdf_czk_recap %}
 <table class="czk-recap">
   <tr>

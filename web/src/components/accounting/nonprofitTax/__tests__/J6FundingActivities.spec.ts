@@ -11,7 +11,7 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
 vi.mock('@/api/nonprofitTaxPeriodFunding', () => ({ nonprofitTaxPeriodFundingApi: { missing: () => Promise.resolve({ count: 0, hash: null, rows: [], entries: [], next: null, head: 0 }) } }))
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 const PERIODS = [
   { id: 7, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31' },
@@ -111,6 +111,36 @@ describe('J6 funding and activities without typed identifiers', () => {
     await pick(w, 'pick-member', 0)
     expect(api.patchFundingMembers).toHaveBeenCalledWith(1, 7, 11, 'revenue', 'line:1', { expected_revision: 3, upserts: ['line:1'], deletes: [] })
     expect(toast.success).toHaveBeenCalledWith('nonprofitTaxJ6.funding.memberAdded')
+  })
+
+  it('keeps the preview when reselecting a member leaves the revision unchanged', async () => {
+    api.fundingPools.mockResolvedValue({ draft, rows: [{ pool_kind: 'revenue', anchor: 'line:1', payload: { evidence: 'x' }, record_hash: 'h' }], after: null })
+    api.patchFundingMembers.mockResolvedValueOnce({ ...envelope, draft })
+    const w = funding('pools')
+    await flushPromises()
+    await w.get('[data-test=pool-members]').trigger('click')
+    await flushPromises()
+    await pick(w, 'pick-member', 0)
+    expect(w.emitted('changed')).toBeUndefined()
+    expect(toast.info).toHaveBeenCalledWith('nonprofitTaxJ6.funding.membersUnchanged')
+  })
+
+  it('marks the anchor among the members and leaves it without a remove button', async () => {
+    const pool = { pool_kind: 'revenue' as const, anchor: 'line:1', payload: { evidence: 'Synthetic grant' }, record_hash: 'h' }
+    api.fundingPools.mockResolvedValue({ draft, rows: [pool], after: null })
+    api.fundingMembers.mockResolvedValue({ draft, rows: [{ member_id: 'line:1' }], after: null })
+    const w = funding('pools')
+    await flushPromises()
+    await w.get('[data-test=pool-members]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test=member-anchor]').text()).toBe('nonprofitTaxJ6.anchor')
+    expect(w.find('[data-test=member-remove]').exists()).toBe(false)
+    expect(w.find('[data-test=members-empty]').exists()).toBe(true)
+    api.fundingMembers.mockResolvedValue({ draft, rows: [{ member_id: 'line:1' }, { member_id: 'line:2' }], after: null })
+    await w.setProps({ draft: { ...draft, revision_no: 4 } })
+    await flushPromises()
+    expect(w.findAll('[data-test=member-remove]')).toHaveLength(1)
+    expect(w.find('[data-test=members-empty]').exists()).toBe(false)
   })
 
   it('links a revenue to a cost chosen from the sources with amounts in CZK', async () => {

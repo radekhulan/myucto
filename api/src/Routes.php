@@ -5503,6 +5503,10 @@ final class Routes
         $app->group('/api/tax-evidence', function ($g) {
             $g->get('/cash-journal',                 [\MyInvoice\Action\TaxEvidence\CashJournalAction::class, 'get']);
             $g->get('/cash-journal/export',          [\MyInvoice\Action\TaxEvidence\CashJournalAction::class, 'export']);
+            $g->get('/cash-journal/openings',         [\MyInvoice\Action\TaxEvidence\CashJournalOpeningAction::class, 'get']);
+            $g->post('/cash-journal/openings',        [\MyInvoice\Action\TaxEvidence\CashJournalOpeningAction::class, 'save']);
+            $g->post('/cash-journal/openings/import', [\MyInvoice\Action\TaxEvidence\CashJournalOpeningAction::class, 'preview']);
+            $g->get('/cash-journal/openings/{id:[0-9]+}/proof', [\MyInvoice\Action\TaxEvidence\CashJournalOpeningAction::class, 'proof']);
             // Poznámky k pohybům peněžního deníku (migrace 1993); přílohy přes document_links.
             $g->get   ('/cash-journal/notes/{source:cash|bank|invoice_payment|purchase_invoice|gopay|credit_note_offset}/{id:[0-9]+}',                     [\MyInvoice\Action\TaxEvidence\CashJournalNoteAction::class, 'list']);
             $g->post  ('/cash-journal/notes/{source:cash|bank|invoice_payment|purchase_invoice|gopay|credit_note_offset}/{id:[0-9]+}',                     [\MyInvoice\Action\TaxEvidence\CashJournalNoteAction::class, 'create']);

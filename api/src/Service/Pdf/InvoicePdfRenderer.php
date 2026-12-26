@@ -17,6 +17,7 @@ use MyInvoice\Repository\WorkReportRepository;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
 use MyInvoice\Service\Branding\AccentColor;
 use MyInvoice\Service\Export\IsdocExporter;
+use MyInvoice\Service\Invoice\InvoicePaidState;
 use MyInvoice\Service\Invoice\InvoiceRetention;
 use MyInvoice\Service\Invoice\InvoiceCalendar;
 use MyInvoice\Service\Invoice\SimplifiedDocumentPolicy;
@@ -90,7 +91,10 @@ final class InvoicePdfRenderer
         }
 
         $cachedPath = $this->cachePath($invoice);
-        $supplierData = $this->getSupplierData((int) ($invoice['supplier_id'] ?? 0));
+        $supplierData = $this->getSupplierData((int) ($invoice['supplier_id'] ?? 0), $invoiceId);
+        $breakdown = $this->paymentBreakdown($invoice, $supplierData);
+        $breakdownHash = $breakdown === [] ? null : hash('sha256', json_encode($breakdown, JSON_THROW_ON_ERROR));
+        $sameBreakdown = ($supplierData['pdf_payment_breakdown_hash'] ?? null) === $breakdownHash;
         $signatureCacheDependsOnUser = $this->pdfSigning->outputDependsOnUserProfile(
             $supplierData,
             'invoice',
@@ -121,7 +125,7 @@ final class InvoicePdfRenderer
         // pdf_path je uložený RELATIVNĚ ke storage/invoices (N-016) — na disk se
         // sahá až přes resolvePdfPath(), která snese i legacy absolutní hodnoty.
         $storedPdf = self::resolvePdfPath($invoice['pdf_path'] ?? null);
-        if (!$forceRegenerate && !$signatureCacheDependsOnUser && $storedPdf !== null && $isFresh($storedPdf)) {
+        if (!$forceRegenerate && !$signatureCacheDependsOnUser && $sameBreakdown && $storedPdf !== null && $isFresh($storedPdf)) {
             return $storedPdf;
         }
         // cachePath fallback je orphan-recovery (pdf_path je null, ale soubor leží na
@@ -132,11 +136,12 @@ final class InvoicePdfRenderer
         if (
             !$forceRegenerate
             && !$signatureCacheDependsOnUser
+            && $sameBreakdown
             && (!$persist || !empty($invoice['pdf_generated_at']))
             && $isFresh($cachedPath)
         ) {
             if ($persist) {
-                $this->updatePdfPath($invoiceId, $cachedPath);
+                $this->updatePdfPath($invoiceId, $cachedPath, $breakdownHash);
             }
             return $cachedPath;
         }
@@ -177,7 +182,7 @@ final class InvoicePdfRenderer
             }
         }
 
-        $rendered = $this->renderHtmlAndCss($invoice, $isdocXml !== null, showEet: $eetVisibility['show']);
+        $rendered = $this->renderHtmlAndCss($invoice, $isdocXml !== null, showEet: $eetVisibility['show'], paymentBreakdown: $breakdown);
 
         $mpdf = $this->newMpdf($tmpDir, $this->bankInFooter($invoice));
         // PDF metadata — bez Title/Author, aby Chrome viewer nezobrazoval text nad PDF.
@@ -221,7 +226,8 @@ final class InvoicePdfRenderer
             $userId,
         );
 
-        if ($eetVisibility !== $eetRecords->invoicePdfVisibility($eetSupplierId)
+        if ((!$persist && !$sameBreakdown)
+            || $eetVisibility !== $eetRecords->invoicePdfVisibility($eetSupplierId)
             || ($eetVisibility['show'] && $eetChangedAt !== $eetRecords->lastChangeForInvoice($eetSupplierId, $eetInvoiceId))
         ) {
             touch($tmpPath, 0);
@@ -236,7 +242,7 @@ final class InvoicePdfRenderer
         }
 
         if ($persist) {
-            $this->updatePdfPath($invoiceId, $cachedPath);
+            $this->updatePdfPath($invoiceId, $cachedPath, $breakdownHash);
         }
 
         return $cachedPath;
@@ -298,6 +304,7 @@ final class InvoicePdfRenderer
         bool $hasIsdocAttachment = false,
         bool $includeWorkReport = true,
         ?bool $showEet = null,
+        ?array $paymentBreakdown = null,
     ): array
     {
         $cssPath = Bootstrap::rootDir() . '/styles/invoice.css';
@@ -311,6 +318,7 @@ final class InvoicePdfRenderer
             hasIsdocAttachment: $hasIsdocAttachment,
             includeWorkReport: $includeWorkReport,
             showEet: $showEet,
+            paymentBreakdown: $paymentBreakdown,
         );
         return ['body' => $body, 'css' => $css];
     }
@@ -322,6 +330,7 @@ final class InvoicePdfRenderer
         bool $includeWorkReport = true,
         ?bool $showEet = null,
         ?array $posPayment = null,
+        ?array $paymentBreakdown = null,
     ): string
     {
         // Použij snapshots pokud jsou (issued+), jinak živá data
@@ -357,7 +366,7 @@ final class InvoicePdfRenderer
         $hasVs = VariableSymbolNormalizer::forInvoicePayment($invoice) !== '';
         // Stejné „zaplaceno" jako e-mail a web faktura: zaplacená faktura s dodatečně
         // přidanými položkami nesmí tvrdit „Neplaťte, prosím, znovu" a skrýt QR doplatku.
-        $isPaid = \MyInvoice\Service\Invoice\InvoicePaidState::isEffectivelyPaid($invoice);
+        $isPaid = InvoicePaidState::isEffectivelyPaid($invoice);
         $paymentMethod = (string) ($invoice['payment_method'] ?? 'bank_transfer');
         $isBankTransfer = $paymentMethod === 'bank_transfer';
         // Platební kalendář QR kód nedostane. Žádná jedna platba se na něm nekoná —
@@ -480,6 +489,7 @@ final class InvoicePdfRenderer
             // řádku tiskneme validní VS (shodné s QR a párováním).
             'payment_varsymbol' => VariableSymbolNormalizer::forInvoicePayment($invoice),
             'is_paid'           => $isPaid,
+            'payment_breakdown' => $posPayment === null ? ($paymentBreakdown ?? $this->paymentBreakdown($invoice, $supplierData)) : [],
             'payment_method'    => $paymentMethod,
             'payment_gateway_name' => \MyInvoice\Support\PaymentMethods::gatewayName($invoice),
             // Vyúčtování s výsledkem k vyplacení: místo výzvy k úhradě „K vrácení"
@@ -827,6 +837,7 @@ final class InvoicePdfRenderer
             $decoded = is_string($invoice['supplier_snapshot']) ? json_decode($invoice['supplier_snapshot'], true) : $invoice['supplier_snapshot'];
             if (is_array($decoded)) {
                 $snap = $decoded;
+                unset($snap['invoice_pdf_payment_breakdown']);
             }
         }
         // Defensive merge: snapshot je primární (zachovává historické údaje), ale chybějící
@@ -1195,14 +1206,71 @@ final class InvoicePdfRenderer
         return (int) $flag->fetchColumn() === 1 ? $name : null;
     }
 
-    private function getSupplierData(int $supplierId): array
+    private function paymentBreakdown(array $invoice, array $supplier): array
+    {
+        if (empty($supplier['invoice_pdf_payment_breakdown']) || empty($invoice['id']) || empty($invoice['supplier_id'])
+            || !in_array($invoice['invoice_type'] ?? '', ['invoice', 'proforma'], true)
+            || in_array($invoice['status'] ?? 'draft', ['draft', 'cancelled'], true)
+            || !empty($invoice['calendar_id']) || (float) ($invoice['amount_to_pay'] ?? 0) <= 0
+            || (float) ($invoice['paid_total'] ?? 0) <= 0
+        ) {
+            return [];
+        }
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT paid_on, amount, currency, variable_symbol, source
+               FROM invoice_payments WHERE supplier_id = ? AND invoice_id = ? ORDER BY paid_on, id'
+        );
+        $stmt->execute([$invoice['supplier_id'], $invoice['id']]);
+        $rows = [];
+        $total = 0;
+        $hasVs = false;
+        while ($payment = $stmt->fetch(\PDO::FETCH_ASSOC)) {
+            if ($payment['currency'] !== $invoice['currency'] || (float) $payment['amount'] <= 0) {
+                return [];
+            }
+            $total += (int) round((float) $payment['amount'] * 100);
+            $vs = trim((string) $payment['variable_symbol']);
+            if (!preg_match('/^[0-9]{1,10}$/D', $vs)) {
+                $vs = '';
+            }
+            $hasVs = $hasVs || $vs !== '';
+            $rows[] = [
+                'paid_on' => $payment['paid_on'],
+                'amount' => $payment['amount'],
+                'vs' => $vs,
+                'kind' => match ($payment['source']) {
+                    'settlement' => 'offset',
+                    'credit_note' => 'credit',
+                    default => 'payment',
+                },
+            ];
+        }
+        $balance = (int) round((float) $invoice['amount_to_pay'] * 100) - $total;
+        $paid = InvoicePaidState::isEffectivelyPaid($invoice);
+        if ($total !== (int) round((float) $invoice['paid_total'] * 100)
+            || (count($rows) < 2 && ($paid || $balance <= 0))
+        ) {
+            return [];
+        }
+        return [
+            'rows' => $rows,
+            'has_vs' => $hasVs,
+            'currency' => $invoice['currency'],
+            'paid' => $paid,
+            'balance' => $paid ? min(0, $balance) / 100 : $balance / 100,
+        ];
+    }
+
+    private function getSupplierData(int $supplierId, ?int $invoiceId = null): array
     {
         if ($supplierId <= 0) return [];
+        $cacheField = $invoiceId === null ? '' :
+            ', (SELECT i.pdf_payment_breakdown_hash FROM invoices i WHERE i.supplier_id = s.id AND i.id = ?) AS pdf_payment_breakdown_hash';
         $stmt = $this->db->pdo()->prepare(
-            'SELECT s.*, co.iso2 AS country_iso2, co.name_cs AS country_name_cs, co.name_en AS country_name_en
-               FROM supplier s JOIN countries co ON co.id = s.country_id WHERE s.id = ?'
+            'SELECT s.*, co.iso2 AS country_iso2, co.name_cs AS country_name_cs, co.name_en AS country_name_en'
+            . $cacheField . ' FROM supplier s JOIN countries co ON co.id = s.country_id WHERE s.id = ?'
         );
-        $stmt->execute([$supplierId]);
+        $stmt->execute($invoiceId === null ? [$supplierId] : [$invoiceId, $supplierId]);
         return $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
     }
 
@@ -1524,11 +1592,11 @@ final class InvoicePdfRenderer
         return "$dir/$type-$vs.pdf";
     }
 
-    private function updatePdfPath(int $invoiceId, string $path): void
+    private function updatePdfPath(int $invoiceId, string $path, ?string $breakdownHash): void
     {
         $this->db->pdo()->prepare(
-            'UPDATE invoices SET pdf_path = ?, pdf_generated_at = NOW() WHERE id = ?'
-        )->execute([self::toRelativePdfPath($path), $invoiceId]);
+            'UPDATE invoices SET pdf_path = ?, pdf_generated_at = NOW(), pdf_payment_breakdown_hash = ? WHERE id = ?'
+        )->execute([self::toRelativePdfPath($path), $breakdownHash, $invoiceId]);
     }
 
     /**

@@ -12,6 +12,8 @@ use MyInvoice\Service\Bank\BankNoticeLifecycle;
 use MyInvoice\Service\Bank\EmailNoticeReconciler;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\Vat\VatStatusService;
+use MyInvoice\Service\TaxEvidence\CashJournalAccounts;
+use MyInvoice\Service\TaxEvidence\CashJournalBalances;
 use MyInvoice\Service\TaxEvidence\PaymentCoverage;
 use MyInvoice\Support\Sql\CreditNoteOffsetRemainderExpr;
 use PDO;
@@ -40,7 +42,7 @@ use PDO;
  *
  * Klasifikace §7b/§23 probíhá v CashJournalService — repo vrací jen surové vstupy
  * (purpose, DPH split z cash_document_vat_lines, invoice/PF vazby, override z 1027).
- * Běžný zůstatek přes SQL window nad UNIONem; opening_balance = pohyby před `from`.
+ * Běžný zůstatek přes SQL window nad UNIONem; počáteční stavy případně nahrazují starší pohyby.
  */
 final class CashJournalRepository
 {
@@ -58,7 +60,7 @@ final class CashJournalRepository
 
     /**
      * Řádky deníku v rozsahu [from, to] s běžnou deltou (running_delta) přes SQL window.
-     * running_balance = openingBalance(from) + running_delta (dopočítá service).
+     * running_balance = openingBalance(from) + running_delta + změny stavů (dopočítá service).
      *
      * @return list<array<string,mixed>>
      */
@@ -88,41 +90,77 @@ final class CashJournalRepository
         return array_map([$this, 'castRow'], $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
-    /**
-     * Otevírací zůstatek k datu `from` = signed součet všech pohybů (tří noh) s
-     * movement_date < from. Tentýž tenant scoping i dedup jako movements().
-     */
     public function openingBalance(int $supplierId, string $from, bool $isVatPayer = false): float
     {
-        $union = $this->unionSql($supplierId, $this->beforePredicate($from), $isVatPayer);
-        if ($union === null) {
-            return 0.0;
-        }
-        $sql = "SELECT COALESCE(SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END), 0)
-                  FROM ( {$union} ) t";
-        return round((float) $this->db->pdo()->query($sql)->fetchColumn(), 2);
+        return round(array_sum($this->openingBalancesByInstrument($supplierId, $from, $isVatPayer)), 2);
     }
 
-    /**
-     * Otevírací zůstatek k datu `from` po peněžních prostředcích (cash, bank, gopay,
-     * virtual = úhrady bez fyzického pohybu). Součet hodnot = openingBalance().
-     *
-     * @return array<string,float>
-     */
+    /** @return array<string,float> */
     public function openingBalancesByInstrument(int $supplierId, string $from, bool $isVatPayer = false): array
     {
-        $union = $this->unionSql($supplierId, $this->beforePredicate($from), $isVatPayer);
-        if ($union === null) {
-            return [];
+        $balances = $this->balancePlan($supplierId, $from, $from);
+        $this->loadHistory($supplierId, $from, $isVatPayer, $balances);
+        return $balances->opening();
+    }
+
+    /** @return array<string,float> */
+    public function accountBalancesBefore(int $supplierId, string $day): array
+    {
+        $balances = $this->balancePlan($supplierId, $day, $day, true);
+        $this->loadHistory($supplierId, $day, false, $balances);
+        return $balances->accounts();
+    }
+
+    public function balancePlan(int $supplierId, string $from, string $to, bool $preview = false): CashJournalBalances
+    {
+        $states = [];
+        if ($this->db->hasTable('tax_evidence_openings')) {
+            $stmt = $this->db->pdo()->prepare(
+                'SELECT effective_on, instrument, account_key, label, currency, amount_czk
+                   FROM tax_evidence_openings
+                  WHERE supplier_id = ? AND active = 1 AND effective_on <= ?
+                  ORDER BY effective_on, account_key'
+            );
+            $stmt->execute([$supplierId, $to]);
+            $states = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
-        $sql = "SELECT t.instrument, COALESCE(SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END), 0) AS balance
+        $keys = [];
+        if ($preview || in_array('bank', array_column($states, 'instrument'), true)) {
+            $keys = (new CashJournalAccounts($this->db))->statementKeys($supplierId, $this->matchingStatementIds($supplierId));
+        }
+        return new CashJournalBalances($from, $states, $keys, $preview);
+    }
+
+    public function loadHistory(int $supplierId, string $from, bool $isVatPayer, CashJournalBalances $balances): void
+    {
+        $union = $this->unionSql($supplierId, $this->beforePredicate($from), $isVatPayer, history: $balances);
+        if ($union === null) return;
+        $ref = $balances->needsAccountHistory() ? 't.balance_ref' : 'NULL';
+        $sql = "SELECT t.instrument, {$ref} AS balance_ref,
+                       COALESCE(SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END), 0) AS balance
                   FROM ( {$union} ) t
-                 GROUP BY t.instrument";
-        $out = [];
-        foreach ($this->db->pdo()->query($sql)->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $out[(string) $row['instrument']] = round((float) $row['balance'], 2);
+                 GROUP BY t.instrument, {$ref}";
+        $stmt = $this->db->pdo()->query($sql);
+        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $balances->addHistory($row['instrument'], (int) $row['balance_ref'], (float) $row['balance']);
         }
-        return $out;
+    }
+
+    private function supersededSql(?CashJournalBalances $history, string $instrument): string
+    {
+        $parts = [];
+        [$ref, $date] = $instrument === 'cash' ? ['cd.register_id', 'cd.issue_date'] : ['bt.statement_id', 'bt.posted_at'];
+        foreach ($history?->cutoffs($instrument) ?? [] as $day => $ids) {
+            $in = implode(',', array_map('intval', $ids));
+            $parts[] = "({$ref} IN ({$in}) AND {$date} < '" . $this->assertDate($day) . "')";
+        }
+        return implode(' OR ', $parts);
+    }
+
+    private function historySql(?CashJournalBalances $history, string $instrument): string
+    {
+        $superseded = $this->supersededSql($history, $instrument);
+        return $superseded === '' ? '' : " AND NOT ({$superseded})";
     }
 
     /** Počet řádků deníku v rozsahu (pro stránkování). */
@@ -145,7 +183,7 @@ final class CashJournalRepository
      * je false, tak se vyhýbáme reuse pojmenovaných parametrů. Vrací NULL, pokud by
      * union neměl žádnou nohu (nemělo by nastat — leg A/C jsou vždy přítomné).
      */
-    private function unionSql(int $supplierId, string $datePredicate, bool $isVatPayer = false, ?array $bankTransactionIds = null): ?string
+    private function unionSql(int $supplierId, string $datePredicate, bool $isVatPayer = false, ?array $bankTransactionIds = null, ?CashJournalBalances $history = null): ?string
     {
         $sid = $supplierId; // int, bezpečné pro inline
         $vp = $isVatPayer ? 1 : 0; // literál pro DPH prorata v agregacích (R7)
@@ -211,7 +249,7 @@ final class CashJournalRepository
                     ccls.tax_bucket AS override_bucket, 0 AS override_from_rule,
                     " . self::otherItemKindSql($sid, 'cash_document_id', 'cd.id') . " AS other_item_kind,
                     " . self::otherItemAllocatedSql($sid, 'cash_document_id', 'cd.id') . " AS other_item_allocated,
-                    'cash' AS instrument, NULL AS gopay_clearing_id, NULL AS gopay_type,
+                    'cash' AS instrument, cd.register_id AS balance_ref, NULL AS gopay_clearing_id, NULL AS gopay_type,
                     " . self::NO_BANK_ALLOCATION . "
                FROM cash_documents cd
                LEFT JOIN (SELECT cash_document_id,
@@ -245,7 +283,7 @@ final class CashJournalRepository
                LEFT JOIN de_movement_classification ccls
                       ON ccls.supplier_id = {$sid} AND ccls.source_type = 'cash' AND ccls.cash_document_id = cd.id
               WHERE cd.supplier_id = {$sid} AND cd.status = 'posted'
-                AND " . sprintf($datePredicate, 'cd.issue_date');
+                AND " . sprintf($datePredicate, 'cd.issue_date') . $this->historySql($history, 'cash');
 
         // ── Noha B — banka (tenant scoping přes account-number match, R4) ─────
         // Příjem/výdaj se počítá AGREGOVANĚ per bank_transaction_id (jeden bankovní pohyb =
@@ -328,7 +366,7 @@ final class CashJournalRepository
                         bcls.tax_bucket AS override_bucket, COALESCE(bcls.from_bank_rule, 0) AS override_from_rule,
                         " . self::otherItemKindSql($sid, 'bank_transaction_id', 'bt.id') . " AS other_item_kind,
                         " . self::otherItemAllocatedSql($sid, 'bank_transaction_id', 'bt.id') . " AS other_item_allocated,
-                        'bank' AS instrument,
+                        'bank' AS instrument, bt.statement_id AS balance_ref,
                         (SELECT MIN(gc.id) FROM gopay_clearings gc
                           WHERE gc.supplier_id = {$sid} AND gc.bank_transaction_id = bt.id) AS gopay_clearing_id,
                         NULL AS gopay_type,
@@ -423,7 +461,7 @@ final class CashJournalRepository
                     )
                     AND " . BankNoticeLifecycle::activeSql('bt') . "
                     " . ($bankIds === null ? $this->provisionalMovementExclusionSql($stmtIds) : '') . "
-                    AND " . sprintf($datePredicate, 'bt.posted_at');
+                    AND " . sprintf($datePredicate, 'bt.posted_at') . $this->historySql($history, 'bank');
             $bankLeg = $legs[array_key_last($legs)];
         }
 
@@ -455,7 +493,7 @@ final class CashJournalRepository
                     CASE WHEN ip.bank_reference LIKE BINARY '" . \MyInvoice\Service\Accounting\GoPay\GoPayPendingService::REFERENCE_PREFIX . "%'
                               AND EXISTS (SELECT 1 FROM gopay_settings gs
                                            WHERE gs.supplier_id = {$sid} AND gs.currency = ip.currency)
-                         THEN 'gopay' ELSE 'virtual' END AS instrument,
+                         THEN 'gopay' ELSE 'virtual' END AS instrument, NULL AS balance_ref,
                     NULL AS gopay_clearing_id, NULL AS gopay_type,
                     " . self::NO_BANK_ALLOCATION . "
                FROM invoice_payments ip
@@ -495,7 +533,7 @@ final class CashJournalRepository
                     pi.vat_deduction_percent AS pi_vat_deduction_percent,
                     pi.is_fixed_asset AS pi_is_fixed_asset, NULL AS override_bucket, 0 AS override_from_rule,
                     NULL AS other_item_kind, NULL AS other_item_allocated,
-                    'virtual' AS instrument, NULL AS gopay_clearing_id, NULL AS gopay_type,
+                    'virtual' AS instrument, NULL AS balance_ref, NULL AS gopay_clearing_id, NULL AS gopay_type,
                     " . self::NO_BANK_ALLOCATION . "
                FROM purchase_invoices pi
                LEFT JOIN currencies pcur ON pcur.id = pi.currency_id
@@ -548,7 +586,7 @@ final class CashJournalRepository
                     NULL AS pi_deductible, NULL AS pi_kind, NULL AS pi_vat_deduction,
                     NULL AS pi_vat_deduction_percent, NULL AS pi_is_fixed_asset, NULL AS override_bucket, 0 AS override_from_rule,
                     NULL AS other_item_kind, NULL AS other_item_allocated,
-                    'gopay' AS instrument, gc.id AS gopay_clearing_id, gm.movement_type AS gopay_type,
+                    'gopay' AS instrument, NULL AS balance_ref, gc.id AS gopay_clearing_id, gm.movement_type AS gopay_type,
                     " . self::NO_BANK_ALLOCATION . "
                FROM gopay_movements gm
                JOIN gopay_clearings gc ON gc.id = gm.clearing_id AND gc.supplier_id = {$sid}
@@ -580,7 +618,7 @@ final class CashJournalRepository
                     NULL AS pi_deductible, NULL AS pi_kind, NULL AS pi_vat_deduction,
                     NULL AS pi_vat_deduction_percent, NULL AS pi_is_fixed_asset, NULL AS override_bucket, 0 AS override_from_rule,
                     NULL AS other_item_kind, NULL AS other_item_allocated,
-                    'virtual' AS instrument, NULL AS gopay_clearing_id, NULL AS gopay_type,
+                    'virtual' AS instrument, NULL AS balance_ref, NULL AS gopay_clearing_id, NULL AS gopay_type,
                     " . self::NO_BANK_ALLOCATION . "
                FROM credit_note_offsets o
                JOIN invoices oi  ON oi.id = o.invoice_id AND oi.supplier_id = {$sid} AND oi.status <> 'cancelled'
@@ -602,7 +640,7 @@ final class CashJournalRepository
                     opi.tax_deductible AS pi_deductible, opi.document_kind AS pi_kind, NULL AS pi_vat_deduction,
                     NULL AS pi_vat_deduction_percent, NULL AS pi_is_fixed_asset, NULL AS override_bucket, 0 AS override_from_rule,
                     NULL AS other_item_kind, NULL AS other_item_allocated,
-                    'virtual' AS instrument, NULL AS gopay_clearing_id, NULL AS gopay_type,
+                    'virtual' AS instrument, NULL AS balance_ref, NULL AS gopay_clearing_id, NULL AS gopay_type,
                     " . self::NO_BANK_ALLOCATION . "
                FROM credit_note_offsets o
                JOIN purchase_invoices opi ON opi.id = o.invoice_id AND opi.supplier_id = {$sid} AND opi.status <> 'cancelled'
@@ -1229,21 +1267,39 @@ final class CashJournalRepository
      *
      * @return list<array{currency:string, date:string, forward_date:?string}>
      */
-    public function unpricedCurrencyDays(int $supplierId, string $to, int $limit = 25): array
+    public function unpricedCurrencyDays(int $supplierId, string $to, int $limit = 25, ?CashJournalBalances $history = null): array
     {
         $sid = $supplierId;
         $toDate = $this->assertDate($to);
         $lim = max(1, min(self::MAX_LIMIT, $limit));
 
+        $income = $expense = '';
+        $bank = $this->supersededSql($history, 'bank');
+        if ($bank !== '') {
+            $income .= " AND NOT EXISTS (SELECT 1 FROM bank_transactions bt
+                                         WHERE bt.id = ip.bank_transaction_id AND ({$bank}))";
+            $expense .= " AND NOT EXISTS (SELECT 1 FROM payment_matches pm
+                                           JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
+                                          WHERE pm.supplier_id = pi.supplier_id AND pm.purchase_invoice_id = pi.id AND ({$bank}))";
+        }
+        $cash = $this->supersededSql($history, 'cash');
+        if ($cash !== '') {
+            $income .= " AND NOT EXISTS (SELECT 1 FROM cash_documents cd
+                                         WHERE cd.supplier_id = ip.supplier_id AND cd.invoice_payment_id = ip.id
+                                           AND cd.status = 'posted' AND ({$cash}))";
+            $expense .= " AND NOT EXISTS (SELECT 1 FROM cash_documents cd
+                                          WHERE cd.supplier_id = pi.supplier_id AND cd.purchase_invoice_id = pi.id
+                                            AND cd.status = 'posted' AND ({$cash}))";
+        }
         $sources = [
             "SELECT COALESCE(NULLIF(ip.currency, ''), 'CZK') AS c, ip.paid_on AS d
                FROM invoice_payments ip
-              WHERE ip.supplier_id = {$sid} AND ip.paid_on <= '{$toDate}'",
+              WHERE ip.supplier_id = {$sid} AND ip.paid_on <= '{$toDate}'{$income}",
             "SELECT COALESCE(pcur.code, 'CZK') AS c, pi.paid_at AS d
                FROM purchase_invoices pi
                LEFT JOIN currencies pcur ON pcur.id = pi.currency_id
               WHERE pi.supplier_id = {$sid} AND pi.paid_at IS NOT NULL AND pi.paid_at <= '{$toDate}'
-                AND pi.status <> 'cancelled'",
+                AND pi.status <> 'cancelled'{$expense}",
             "SELECT gc.currency AS c, gm.performed_on AS d
                FROM gopay_movements gm
                JOIN gopay_clearings gc ON gc.id = gm.clearing_id AND gc.supplier_id = {$sid}
@@ -1256,7 +1312,7 @@ final class CashJournalRepository
                             FROM bank_transactions bt
                            WHERE bt.statement_id IN ({$inList}) AND bt.posted_at <= '{$toDate}'
                              AND " . BankNoticeLifecycle::activeSql('bt') . "
-                             " . $this->provisionalMovementExclusionSql($stmtIds);
+                             " . $this->provisionalMovementExclusionSql($stmtIds) . $this->historySql($history, 'bank');
         }
 
         $sql = 'SELECT k.c AS currency, k.d AS `date`,

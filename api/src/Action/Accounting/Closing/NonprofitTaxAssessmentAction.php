@@ -106,7 +106,7 @@ final class NonprofitTaxAssessmentAction
         } catch (NonprofitTaxAssessmentException $e) {
             $e = \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6JointChangeDetails::describe($this->db, $this->currentSupplierId($request), $e);
             $details = $e->details();
-            if (!\MyInvoice\Security\RequestAuthorization::isBearerAuth($request)) $details = $this->sourceContext->withFundingLines($this->currentSupplierId($request), $e->errorCode, $details);
+            if (!\MyInvoice\Security\RequestAuthorization::isBearerAuth($request)) $details = $this->sourceContext->withErrorLines($this->currentSupplierId($request), $e->errorCode, $details);
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $details);
         }
     }

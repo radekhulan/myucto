@@ -740,6 +740,7 @@ final class RbacHttpRoleMatrixTest extends TestCase
             'invoice_pdf_show_base_qty' => false,
             'invoice_pdf_bank_in_footer' => true,
             'invoice_pdf_bank_always' => true,
+            'invoice_pdf_payment_breakdown' => true,
             'invoice_pdf_show_item_code' => true,
             'invoice_pdf_show_ean' => true,
             'invoice_pdf_show_unit_price_with_vat' => true,
@@ -778,6 +779,7 @@ final class RbacHttpRoleMatrixTest extends TestCase
             [['accounting_mode' => 'double_entry'], 403, 'field_not_delegable'],
             [['default_rounding_mode' => 'whole_czk'], 403, 'field_not_delegable'],
             [['invoice_pdf_show_issued_by' => 'yes'], 400, 'validation_failed'],
+            [['invoice_pdf_payment_breakdown' => 'false'], 400, 'validation_failed'],
             [['work_report_display_options' => ['rate' => 'false']], 400, 'validation_failed'],
             [['work_report_display_options' => ['unknown' => true]], 400, 'validation_failed'],
         ] as [$invalid, $status, $code]) {
@@ -1072,6 +1074,7 @@ final class RbacHttpRoleMatrixTest extends TestCase
     {
         $stmt = $this->db->pdo()->prepare('SELECT invoice_pdf_compact_items, invoice_pdf_compact_header, invoice_pdf_show_issued_by,
             invoice_pdf_show_line_discount, invoice_pdf_show_base_qty, invoice_pdf_bank_in_footer, invoice_pdf_bank_always,
+            invoice_pdf_payment_breakdown,
             invoice_pdf_show_item_code, invoice_pdf_show_ean, invoice_pdf_show_unit_price_with_vat, invoice_pdf_hide_item_with_vat,
             work_report_display_options FROM supplier WHERE id = ?');
         $stmt->execute([$supplierId]);

@@ -14,7 +14,10 @@ import {
 import { usePaneDom } from '@/composables/usePaneDom'
 import { requestSupplierId } from '@/workspace/supplierContext'
 import { useToast } from '@/composables/useToast'
-import { formatMoney } from '@/composables/useFormat'
+import { formatDate, formatMoney } from '@/composables/useFormat'
+import LocalTabs from '@/components/ui/LocalTabs.vue'
+import CashJournalOpenings from '@/components/tax-evidence/CashJournalOpenings.vue'
+import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import FilterBar, { type FilterChip } from '@/components/ui/FilterBar.vue'
 import ColumnPicker from '@/components/ui/ColumnPicker.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
@@ -31,6 +34,14 @@ const toast = useToast()
 const route = useRoute()
 const router = useRouter()
 const paneDom = usePaneDom()
+const tabs = computed(() => [
+  { key: 'journal', label: t('tax_evidence.openings.journal'), icon: 'book' },
+  { key: 'opening-balances', label: t('tax_evidence.openings.title'), icon: 'coin' },
+] as const)
+const tab = computed<'journal' | 'opening-balances'>({
+  get: () => route.query.tab === 'opening-balances' ? 'opening-balances' : 'journal',
+  set: (value) => { void router.replace({ query: { ...route.query, tab: value === 'journal' ? undefined : value } }) },
+})
 let disposed = false
 onBeforeUnmount(() => { disposed = true; ++loadSeq })
 
@@ -150,7 +161,7 @@ const filterChips = computed<FilterChip[]>(() => [
 ])
 
 let requestedParams = ''
-watch(() => JSON.stringify([route.query.year, route.query.from, route.query.to, route.query.classification, focusedSource.value]), () => {
+watch(() => JSON.stringify([tab.value, route.query.year, route.query.from, route.query.to, route.query.classification, focusedSource.value]), () => {
   const year = Number(route.query.year)
   filters.year = Number.isInteger(year) && year >= 1900 && year <= 9999 ? year : currentYear
   filters.from = typeof route.query.from === 'string' ? route.query.from : ''
@@ -167,12 +178,20 @@ watch(() => JSON.stringify([route.query.year, route.query.from, route.query.to, 
       void router.replace({ query: { ...route.query, from: undefined, to: undefined, classification: undefined } })
     }
   }
+  if (tab.value === 'opening-balances') {
+    ++loadSeq
+    loading.value = false
+    requestedParams = ''
+    return
+  }
   const params = JSON.stringify(queryParams())
   if (params !== requestedParams || (!loading.value && (!report.value || params !== JSON.stringify(loadedParams.value)))) {
     requestedParams = params
     void load()
   }
 }, { immediate: true })
+
+useReturnRefresh(() => { if (tab.value === 'journal' && !loading.value && !movementRow.value && !classifyingKey.value) void load() })
 
 watch([report, focusedSource, loading], async () => {
   const target = focusedSource.value
@@ -344,7 +363,7 @@ function onNotesChanged(notes: CashJournalNote[]) {
         <h1 class="text-2xl font-semibold">{{ t('tax_evidence.cash_journal.title') }}</h1>
         <p class="text-sm text-neutral-500 mt-0.5">{{ t('tax_evidence.cash_journal.subtitle') }}</p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
+      <div v-if="tab === 'journal'" class="flex flex-wrap items-center gap-2">
         <ColumnPicker class="hidden md:block" :ctrl="tbl" />
         <DensityToggle class="hidden md:block" :ctrl="tbl" />
         <button :disabled="!report || exporting || loading || classifyingKey !== null" @click="exportFile('pdf')" :class="btnOutline('primary')">
@@ -358,6 +377,9 @@ function onNotesChanged(notes: CashJournalNote[]) {
       </div>
     </div>
 
+    <LocalTabs v-model="tab" :items="tabs" :label="t('tax_evidence.cash_journal.title')">
+    <CashJournalOpenings v-if="tab === 'opening-balances'" :initial-date="filters.from || `${filters.year}-01-01`" class="mt-4" />
+    <div v-else class="mt-4">
     <div v-if="focusMissing" role="status" class="mb-4 rounded-lg border border-primary-200 bg-primary-50 p-3 text-sm text-primary-700">
       {{ t('tax_evidence.cash_journal.source_not_found') }}
     </div>
@@ -464,7 +486,7 @@ function onNotesChanged(notes: CashJournalNote[]) {
     </div>
 
     <!-- Zůstatky po peněžních prostředcích (pokladna, banka, GoPay, úhrady bez pohybu) -->
-    <div v-if="report && report.balances && report.balances.length > 1" class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 mb-4 transition-opacity" :class="{ 'opacity-60': loading }">
+    <div v-if="report && (report.balances?.length > 1 || report.balance_changes?.length)" class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 mb-4 transition-opacity" :class="{ 'opacity-60': loading }">
       <div class="text-xs text-neutral-500 uppercase tracking-wide font-medium mb-2">{{ t('tax_evidence.cash_journal.balances_title') }}</div>
       <div class="overflow-x-auto">
         <table class="w-full text-sm">
@@ -473,6 +495,7 @@ function onNotesChanged(notes: CashJournalNote[]) {
               <th class="py-1 pr-3 font-medium">{{ t('tax_evidence.cash_journal.balances_instrument') }}</th>
               <th class="py-1 pr-3 font-medium text-right">{{ t('tax_evidence.cash_journal.opening_balance') }}</th>
               <th class="py-1 pr-3 font-medium text-right">{{ t('tax_evidence.cash_journal.balances_movement') }}</th>
+              <th v-if="report.balance_changes?.length" class="py-1 pr-3 font-medium text-right">{{ t('tax_evidence.openings.adjustment') }}</th>
               <th class="py-1 font-medium text-right">{{ t('tax_evidence.cash_journal.closing_balance') }}</th>
             </tr>
           </thead>
@@ -481,11 +504,19 @@ function onNotesChanged(notes: CashJournalNote[]) {
               <td class="py-1.5 pr-3 whitespace-nowrap">{{ instrumentLabel(b.instrument) }}</td>
               <td class="py-1.5 pr-3 text-right font-mono whitespace-nowrap">{{ formatMoney(b.opening) }}</td>
               <td class="py-1.5 pr-3 text-right font-mono whitespace-nowrap">{{ formatMoney(b.movement) }}</td>
+              <td v-if="report.balance_changes?.length" class="py-1.5 pr-3 text-right font-mono whitespace-nowrap" data-test="balance-adjustment">{{ formatMoney(b.balance_adjustment ?? 0) }}</td>
               <td class="py-1.5 text-right font-mono font-medium whitespace-nowrap">{{ formatMoney(b.closing) }}</td>
             </tr>
           </tbody>
         </table>
       </div>
+      <details v-if="report.balance_changes?.length" class="mt-2 text-sm" data-test="balance-changes">
+        <summary class="cursor-pointer text-primary-700">{{ t('tax_evidence.openings.changes', { amount: formatMoney(report.balance_adjustment) }) }}</summary>
+        <p class="my-2 text-neutral-600">{{ t('tax_evidence.openings.balance_hint') }}</p>
+        <p v-for="change in report.balance_changes" :key="change.effective_on + change.account_key" class="break-words">
+          {{ formatDate(change.effective_on) }} · {{ instrumentLabel(change.instrument) }} · {{ change.label }} · {{ formatMoney(change.previous_czk) }} → {{ formatMoney(change.amount_czk) }} ({{ formatMoney(change.difference_czk) }})
+        </p>
+      </details>
       <p v-if="report.balances.some(b => b.instrument === 'gopay')" class="mt-2 text-xs text-neutral-500">{{ t('tax_evidence.cash_journal.balances_gopay_hint') }}</p>
     </div>
 
@@ -610,5 +641,7 @@ function onNotesChanged(notes: CashJournalNote[]) {
       </div>
     </div>
     <CashJournalMovementModal v-if="movementRow" :row="movementRow" @changed="onNotesChanged" @close="movementRow = null; load()" />
+    </div>
+    </LocalTabs>
   </div>
 </template>

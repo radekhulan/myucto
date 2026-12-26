@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use PDO;
 
@@ -209,7 +210,13 @@ final class J6WorkingStore
         }
         $stmt = $this->prepare('INSERT IGNORE INTO {funding_members}(pool_kind,anchor,member_id) VALUES(?,?,?)');
         $stmt->execute([$kind, $anchor, $this->identifier($memberId)]);
-        if ($stmt->rowCount() !== 1) NonprofitTaxRules::invalid('Člen fondu financování smí být uveden právě jednou.');
+        if ($stmt->rowCount() !== 1) {
+            // Řádek už drží jiný fond: chyba nese kotvy obou, aby šlo poznat, ze kterého ho odebrat.
+            $holder = (string) $this->scalar('SELECT anchor FROM {funding_members} WHERE pool_kind=? AND member_id=?', [$kind, $memberId]);
+            throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete',
+                'Řádek je členem dvou fondů téhož druhu, smí být jen v jednom. Odeberte ho z fondu, kam nepatří; fond, jehož je kotvou, jde jen zrušit celý.',
+                sourceId: $memberId, context: ['pool_anchors' => $memberId === $anchor ? [$anchor, $holder] : [$holder, $anchor]]);
+        }
     }
 
     public function appendLink(string $sourceId, string $costId, array $payload, string $recordHash): void

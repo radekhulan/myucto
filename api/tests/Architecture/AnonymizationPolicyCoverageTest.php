@@ -67,6 +67,11 @@ final class AnonymizationPolicyCoverageTest extends TestCase
         self::assertStringContainsString('supplier.secret_nickname', implode("\n", AnonymizationPolicyAudit::problems($tables, $foreignKeys, true)));
     }
 
+    public function testInvoicePaymentBreakdownFingerprintIsCleared(): void
+    {
+        self::assertSame('wipe', AnonymizationPolicy::COLUMNS['invoices']['pdf_payment_breakdown_hash']);
+    }
+
     public function testBooleanWorkReportDisplayOptionsArePreserved(): void
     {
         self::assertSame('keep', AnonymizationPolicy::COLUMNS['supplier']['work_report_display_options']);

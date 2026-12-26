@@ -35,6 +35,7 @@ import J6SourceFindings from './J6SourceFindings.vue'
 import J6PeriodRecordsPanel from './J6PeriodRecordsPanel.vue'
 import J6SourceGroups from './J6SourceGroups.vue'
 import J6SourceTable from './J6SourceTable.vue'
+import { journalEntryLink } from '@/utils/journalSourceLink'
 import { mergeJ6Envelope } from './j6Envelope'
 import { ACTIVITY_KIND_FIELD, dateLabel, journalLineLabel, loadActivityKinds, regimeLabel, titleLabel } from './j6Labels'
 import { contextMap, sourceFilterToQuery, type J6SourceView } from './j6SourceView'
@@ -72,6 +73,8 @@ const undeclaredActivity = ref(false)
 const errorCode = ref<string | null>(null)
 /** Řádek společné alokace, který v deníku nesouhlasí s alokací (409 nonprofit_tax_joint_changed s `error.joint`). */
 const jointChange = ref<J6JointChange | null>(null)
+/** Zápis řádku, který hláška pojmenovala dokladem: proklik pod hláškou. */
+const errorEntry = ref<number | null>(null)
 const stale = ref(false)
 /** Revize, její shoda s profilem, profil nebo stav období se změnily na jiné stránce. Formuláře zůstanou, akce plochy čekají na Obnovit přehled. */
 const changedElsewhere = ref(false)
@@ -376,11 +379,39 @@ function fundingRowsOf(value: unknown): string {
   const id = sourceIdOf(value)
   if (id === null) return ''
   const data = (value as { response: { data: { error: { missing_source_ids?: unknown; missing_count?: unknown; lines?: Record<string, J6LineContext> | [] } } } }).response.data.error
-  const label = (row: string) => journalLineLabel(t, locale.value, row, contextMap(data.lines)[row])
+  const lines = contextMap(data.lines)
+  const label = (row: string) => lines[row] ? errorLineLabel(lines[row]) : journalLineLabel(t, locale.value, row, null)
   const missing = Array.isArray(data.missing_source_ids) ? data.missing_source_ids.filter((row): row is string => typeof row === 'string') : []
   return ' ' + t('nonprofitTaxJ6.fundedCostRow', { row: label(id) })
     + (missing.length ? ' ' + t('nonprofitTaxJ6.missingCorrectionRows', { rows: missing.map(label).join('; ') }) : '')
     + (typeof data.missing_count === 'number' && data.missing_count > missing.length ? ' ' + t('nonprofitTaxJ6.missingCorrectionMore', { count: data.missing_count - missing.length }) : '')
+}
+type ErrorRow = { label: string; entry: number }
+/** Doklad, popis zápisu a text řádku bez opakování; účet, strana a částka odliší řádky jednoho zápisu. */
+function errorLineLabel(line: J6LineContext): string {
+  const words = (text: string | null | undefined) => (text ?? '').replace(/[^\p{L}\p{N}/_-]+/gu, ' ').trim()
+  const [number, description, text] = [words(line.document_no), words(line.description), words(line.line_text)]
+  const starts = (other: string, start: string) => (other + ' ').startsWith(start + ' ')
+  // Krátké číslo dokladu („1“) se uvnitř textu najde i náhodou, proto se tam hledá až delší.
+  const repeated = [description, text].some(other => starts(other, number) || (number.length > 3 && (' ' + other + ' ').includes(' ' + number + ' ')))
+  return [repeated ? null : line.document_no, starts(text, description) ? null : line.description, text ? line.line_text : null,
+    line.account_code && line.side ? line.account_code + ' ' + t('nonprofitTaxJ6.jointChange.sides.' + line.side) : line.account_code,
+    line.amount_cents === undefined ? null : money(line.amount_cents), dateLabel(locale.value, line.date)].filter(Boolean).join(' · ')
+}
+/**
+ * Řádek chyby (`error.source_id`) podle dokladu z odpovědi serveru (`error.lines`), bez ní z načtených podkladů. Řádek, který
+ * server v deníku nenašel, je zaniklý; číslo řádku by uživateli nic neřeklo.
+ */
+function errorRowOf(value: unknown): { row: ErrorRow | null; text: string } {
+  const id = sourceIdOf(value)
+  if (id === null) return { row: null, text: '' }
+  const data = (value as { response: { data: { error: { pool_anchors?: unknown; lines?: Record<string, J6LineContext> | [] } } } }).response.data.error
+  const lines = contextMap(data.lines), line = lines[id]
+  const view = data.lines ? null : sourceView(id)
+  const row = line ? { label: errorLineLabel(line), entry: line.entry_id } : view ? { label: viewLabel(view), entry: view.row.entry_id } : null
+  const pools = (Array.isArray(data.pool_anchors) ? data.pool_anchors : []).flatMap(anchor => typeof anchor === 'string' && lines[anchor] ? [errorLineLabel(lines[anchor])] : [])
+  return { row, text: (row ? ' ' + t('nonprofitTaxJ6.errorRow', { row: row.label }) : data.lines ? ' ' + t('nonprofitTaxJ6.errorRowGone') : '')
+    + (pools.length ? ' ' + t('nonprofitTaxJ6.errorPools', { rows: pools.join('; ') }) : '') }
 }
 function report(value: unknown) {
   const code = codeOf(value)
@@ -414,13 +445,15 @@ function report(value: unknown) {
   // Hlášku bez seznamu období nahradí překlad.
   const listsPeriods = code === 'nonprofit_tax_gift_election_locked' && /\d{4}-\d{2}-\d{2}/.test(apiErrorMessage(value, ''))
   // Chyba řádku (`error.source_id`) z náhledu nebo potvrzení: k hlášce serveru připojit, kterého řádku podkladu se týká.
-  const rowId = sourceIdOf(value)
+  const namesRow = code === 'nonprofit_tax_facts_incomplete' || code === 'nonprofit_tax_review_required' || listsPeriods
+  const named = namesRow ? errorRowOf(value) : null
+  errorEntry.value = named?.row?.entry ?? null
   // Nesouhlas se společnou alokací: náprava v jazyce uživatele, alokaci a řádek s odkazy ukáže J6JointChangeNotice.
   const joint = jointChange.value
   const message = joint
     ? t('nonprofitTaxJ6.jointChange.' + (joint.remedy === 'rebook' ? 'rebookIntro' : joint.reason === 'missing' ? 'missingIntro' : 'changedIntro'))
-    : code === 'nonprofit_tax_facts_incomplete' || code === 'nonprofit_tax_review_required' || listsPeriods
-      ? apiErrorMessage(value, translated) + (rowId ? ' ' + t('nonprofitTaxJ6.errorRow', { id: sourceLabel(rowId) }) : '')
+    : namesRow
+      ? apiErrorMessage(value, translated) + named!.text
       : (translated ?? apiErrorMessage(value))
         + (code === 'nonprofit_tax_funding_native_credit_note' || code === 'nonprofit_funding_cost_overcovered' ? fundingRowsOf(value) : '')
   // Nová hláška nahrazuje výsledky dřívějších obnov stavu profilu.
@@ -471,6 +504,7 @@ function clearError() {
   errorField.value = null
   errorCode.value = null
   jointChange.value = null
+  errorEntry.value = null
 }
 function requestBody(): J6DraftOpenRequest {
   let body: J6DraftOpenRequest = {}
@@ -590,6 +624,7 @@ function notice(message: string) {
   errorField.value = null
   errorCode.value = null
   jointChange.value = null
+  errorEntry.value = null
 }
 function idempotencyKey() {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
@@ -841,10 +876,16 @@ const noSuggestions = computed(() => suggestionsOff.value === draftRevision())
 function stopSuggestions() {
   suggestionsOff.value = draftRevision()
 }
+function sourceView(id: string): J6SourceView | null {
+  return editorTarget.value?.view?.row.id === id ? editorTarget.value.view : sourceViewList.value.find(candidate => candidate.row.id === id) ?? null
+}
+function viewLabel(view: J6SourceView): string {
+  return [view.entry?.document_no || view.row.account_code, view.entry?.description, dateLabel(locale.value, view.row.date)].filter(Boolean).join(' · ')
+}
 /** Popis řádku podkladu pro rozhodnutí: doklad a popis, bez načteného kontextu jen číslo řádku deníku. */
 function sourceLabel(id: string): string {
-  const view = editorTarget.value?.view?.row.id === id ? editorTarget.value.view : sourceViewList.value.find(candidate => candidate.row.id === id) ?? null
-  if (view) return [view.entry?.document_no || view.row.account_code, view.entry?.description, dateLabel(locale.value, view.row.date)].filter(Boolean).join(' · ')
+  const view = sourceView(id)
+  if (view) return viewLabel(view)
   return journalLineLabel(t, locale.value, id, decisionLines.value[id])
 }
 /** Změna konceptu z panelu činností nebo financování: panel zůstane, jen znovu načte svůj seznam. */
@@ -1303,7 +1344,8 @@ async function goToStep(action: NonprofitTaxStepAction) {
   if (action === 'activities') return openActivities()
   if (action === 'decisions') return showUndecided()
   if (action === 'preview' && !previewDisabled.value) return createPreview()
-  if (action === 'preview' || action === 'confirm') return openTab('preview')
+  if (action === 'confirm') return openConfirm()
+  if (action === 'preview') return openTab('preview')
   if (action === 'history') return draft.value ? openTab('history') : focusTarget(historySection.value)
 }
 /** Během zápisu se záložky nepřepínají: klik v boxu to řekne, místo aby nic neudělal. */
@@ -1326,6 +1368,16 @@ async function openTab(tab: Tab) {
   await selectTab(tab)
   await nextTick()
   focusTarget(mainTabList.value?.querySelector<HTMLElement>('[aria-selected="true"]'))
+}
+const confirmForm = ref<HTMLElement | null>(null)
+const confirmReason = ref<HTMLTextAreaElement | null>(null)
+/** Formulář potvrzení je až pod tabulkou výsledku: posunout na něj a klávesnici předat prvnímu poli. Bez náhledu jen záložka. */
+async function openConfirm() {
+  await selectTab('preview')
+  await nextTick()
+  if (!confirmForm.value) return openTab('preview')
+  confirmForm.value.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  confirmReason.value?.focus({ preventScroll: true })
 }
 /** Podklady po řádcích jen s nerozhodnutými řádky (filtr tabulky žije v adrese). */
 async function showUndecided() {
@@ -1369,6 +1421,9 @@ onMounted(() => {
     <button v-if="error && errorField && undeclaredActivity" type="button" data-test="error-declare-activity" class="text-sm font-medium text-primary-600 hover:underline" @click="openActivities">
       {{ t('nonprofitTaxJ6.declareActivity') }} →
     </button>
+    <RouterLink v-if="error && errorEntry" :to="journalEntryLink(errorEntry)" data-test="error-entry" class="inline-block text-sm font-medium text-primary-600 hover:underline">
+      {{ t('nonprofitTaxJ6.sourceFindings.openEntry') }} →
+    </RouterLink>
     <J6JointChangeNotice v-if="error && jointChange" :joint="jointChange" />
     <p v-if="outdatedView" class="rounded-lg border border-warning-300 bg-warning-50 p-4 text-warning-800">{{ t('nonprofitTaxJ6.stale') }}</p>
     <p v-if="overviewHeld && !outdatedView" data-test="overview-held" role="status" class="rounded-lg border border-warning-300 bg-warning-50 p-4 text-warning-800">{{ t('nonprofitTaxJ6.overviewHeld') }}</p>
@@ -1534,7 +1589,7 @@ onMounted(() => {
           </div>
           <J6PeriodFundingMissing v-if="unused" :key="preview.preview_token" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft" :initial="unused" :editable="editable && !sourceStale && !outdatedView" :busy="busy"
             @changed="adoptPanel" @done="unusedChanged(); fundingStored()" @failed="report" @busy="childBusy" />
-          <div v-if="props.canManage" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-3"><p class="text-sm text-warning-700">{{ t('nonprofitTaxJ6.freshConfirm') }}</p><label :class="formLabel">{{ t('nonprofitTaxJ6.reason') }}<textarea v-model="reason" data-test="confirm-reason" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label><label class="flex items-start gap-2 text-sm"><input v-model="acknowledged" data-test="confirm-ack" type="checkbox" class="mt-1" /><span>{{ t('nonprofitTaxJ6.acknowledge') }}</span></label><label v-if="unused" class="flex items-start gap-2 text-sm"><input v-model="unusedAccepted" data-test="confirm-unused" type="checkbox" class="mt-1" /><span>{{ t('nonprofitTaxPeriodRecords.funding.unused.accept', { count: unused.count }) }}</span></label><div class="flex flex-wrap gap-2"><button type="button" data-test="confirm" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!reason.trim() || !acknowledged || (!!unused && !unusedAccepted) || busy || sourceStale || outdatedView || !serverAllows('confirm')" @click="confirmAssessment(false)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.confirm') }}</button><button v-if="confirmRetry" type="button" data-test="confirm-retry" class="whitespace-nowrap" :class="btnOutline('warning')" @click="confirmAssessment(true)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxJ6.retryExact') }}</button></div><p v-if="confirming" role="status" data-test="confirm-running" class="text-sm text-neutral-700">{{ t('nonprofitTaxJ6.confirmRunning') }}</p></div>
+          <div v-if="props.canManage" ref="confirmForm" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-3"><p class="text-sm text-warning-700">{{ t('nonprofitTaxJ6.freshConfirm') }}</p><label :class="formLabel">{{ t('nonprofitTaxJ6.reason') }}<textarea ref="confirmReason" v-model="reason" data-test="confirm-reason" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label><label class="flex items-start gap-2 text-sm"><input v-model="acknowledged" data-test="confirm-ack" type="checkbox" class="mt-1" /><span>{{ t('nonprofitTaxJ6.acknowledge') }}</span></label><label v-if="unused" class="flex items-start gap-2 text-sm"><input v-model="unusedAccepted" data-test="confirm-unused" type="checkbox" class="mt-1" /><span>{{ t('nonprofitTaxPeriodRecords.funding.unused.accept', { count: unused.count }) }}</span></label><div class="flex flex-wrap gap-2"><button type="button" data-test="confirm" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!reason.trim() || !acknowledged || (!!unused && !unusedAccepted) || busy || sourceStale || outdatedView || !serverAllows('confirm')" @click="confirmAssessment(false)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.confirm') }}</button><button v-if="confirmRetry" type="button" data-test="confirm-retry" class="whitespace-nowrap" :class="btnOutline('warning')" @click="confirmAssessment(true)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxJ6.retryExact') }}</button></div><p v-if="confirming" role="status" data-test="confirm-running" class="text-sm text-neutral-700">{{ t('nonprofitTaxJ6.confirmRunning') }}</p></div>
         </template>
       </section>
       </div>
