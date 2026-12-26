@@ -33,6 +33,7 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
  *
  * Činnost se převezme, když se její druh v podkladech vyskytuje. Fond a vazba financování se převezmou
  * jen celé (všichni členové z období převzatí beze změny) a jen beze změny postavení; jinak jdou k revizi.
+ * Fond a vazba převzaté z platné verze uložené k období návrh nedostanou, stejně jako rozhodnutí.
  * Členy a zdroje z dřívějších období obnova nemění, jejich platnost ověří běžný náhled výpočtu.
  */
 final readonly class J6DraftRestorePlanner
@@ -46,6 +47,8 @@ final readonly class J6DraftRestorePlanner
     /** Původ záznamu v rozhodnutích uložených k období: `current` platná verze, `superseded` starší nebo zrušená, null ručně. */
     private const string PERIOD_RECORD_DECISION = "(SELECT " . NonprofitTaxPeriodRecordRepository::ORIGIN_STATE . " FROM nonprofit_tax_period_records r WHERE r.supplier_id=d.supplier_id AND r.id=d.period_record_id) AS period_record";
     private const string PERIOD_RECORD_ACTIVITY = "(SELECT " . NonprofitTaxPeriodRecordRepository::ORIGIN_STATE . " FROM nonprofit_tax_period_records r WHERE r.supplier_id=a.supplier_id AND r.id=a.period_record_id) AS period_record";
+    private const string PERIOD_RECORD_POOL = "(SELECT " . NonprofitTaxPeriodRecordRepository::ORIGIN_STATE . " FROM nonprofit_tax_period_records r WHERE r.supplier_id=p.supplier_id AND r.id=p.period_record_id) AS period_record";
+    private const string PERIOD_RECORD_LINK = "(SELECT " . NonprofitTaxPeriodRecordRepository::ORIGIN_STATE . " FROM nonprofit_tax_period_records r WHERE r.supplier_id=l.supplier_id AND r.id=l.period_record_id) AS period_record";
 
     public function __construct(
         private Connection $db,
@@ -323,7 +326,7 @@ final readonly class J6DraftRestorePlanner
             FROM nonprofit_tax_draft_funding_pools p WHERE p.supplier_id=? AND p.draft_id=?", [$carry, $postureChanged ? 1 : 0, $supplierId, $draftId]);
         $after = ['', ''];
         do {
-            $rows = $store->rows("SELECT p.pool_kind,p.anchor,p.payload_json FROM nonprofit_tax_draft_funding_pools p
+            $rows = $store->rows("SELECT p.pool_kind,p.anchor,p.payload_json,p.period_record_id," . self::PERIOD_RECORD_POOL . " FROM nonprofit_tax_draft_funding_pools p
                 JOIN {pools} c ON c.pool_kind=p.pool_kind AND c.anchor=p.anchor AND c.class='pool_review'
                 WHERE p.supplier_id=? AND p.draft_id=? AND (p.pool_kind>? OR (p.pool_kind=? AND p.anchor>?))
                 ORDER BY p.pool_kind,p.anchor LIMIT 100", [$supplierId, $draftId, $after[0], $after[0], $after[1]]);
@@ -337,10 +340,11 @@ final readonly class J6DraftRestorePlanner
             }
             foreach ($rows as $row) {
                 $after = [(string) $row['pool_kind'], (string) $row['anchor']];
+                if (self::keptForPeriod($row, $oldKnown, $postureChanged)) continue;
                 $key = $after[0] . '|' . $after[1];
                 $proposals[] = ['pool', $key, $key, $postureChanged ? 'posture_review' : ($oldKnown ? 'pool_member_changed' : 'unverified'),
                     NonprofitTaxRules::canonicalJson(['payload' => json_decode((string) $row['payload_json'], true, flags: JSON_THROW_ON_ERROR),
-                        'members' => $members[$key] ?? []]), '{"target_hash":null}'];
+                        'members' => $members[$key] ?? []]), NonprofitTaxRules::canonicalJson(['target_hash' => null] + self::origin($row, $postureChanged))];
             }
             if ($proposals !== []) $store->insert('proposals', ['record_kind', 'record_key', 'candidate_key', 'reason', 'payload_json', 'detail_json'], $proposals);
         } while (count($rows) === 100);
@@ -370,18 +374,25 @@ final readonly class J6DraftRestorePlanner
             FROM nonprofit_tax_draft_funding_links l WHERE l.supplier_id=? AND l.draft_id=?", [$carry, $postureChanged ? 1 : 0, $supplierId, $draftId]);
         $after = ['', ''];
         do {
-            $rows = $store->rows("SELECT l.source_id,l.cost_id,l.payload_json FROM nonprofit_tax_draft_funding_links l
+            $rows = $store->rows("SELECT l.source_id,l.cost_id,l.payload_json,l.period_record_id," . self::PERIOD_RECORD_LINK . " FROM nonprofit_tax_draft_funding_links l
                 JOIN {links} c ON c.source_id=l.source_id AND c.cost_id=l.cost_id AND c.class='link_review'
                 WHERE l.supplier_id=? AND l.draft_id=? AND (l.source_id>? OR (l.source_id=? AND l.cost_id>?))
                 ORDER BY l.source_id,l.cost_id LIMIT 500", [$supplierId, $draftId, $after[0], $after[0], $after[1]]);
             $proposals = [];
             foreach ($rows as $row) {
                 $after = [(string) $row['source_id'], (string) $row['cost_id']];
+                if (self::keptForPeriod($row, $oldKnown, $postureChanged)) continue;
                 $key = $after[0] . '|' . $after[1];
-                $proposals[] = ['link', $key, $key, $postureChanged ? 'posture_review' : ($oldKnown ? 'link_endpoint_changed' : 'unverified'), (string) $row['payload_json'], '{"target_hash":null}'];
+                $proposals[] = ['link', $key, $key, $postureChanged ? 'posture_review' : ($oldKnown ? 'link_endpoint_changed' : 'unverified'), (string) $row['payload_json'], NonprofitTaxRules::canonicalJson(['target_hash' => null] + self::origin($row, $postureChanged))];
             }
             if ($proposals !== []) $store->insert('proposals', ['record_kind', 'record_key', 'candidate_key', 'reason', 'payload_json', 'detail_json'], $proposals);
         } while (count($rows) === 500);
+    }
+
+    /** Nepřevzatý fond nebo vazba, jejichž obsah drží platná verze uložená k období; návrh pak nemají, stejně jako rozhodnutí. */
+    private static function keptForPeriod(array $row, bool $oldKnown, bool $postureChanged): bool
+    {
+        return $oldKnown && !$postureChanged && $row['period_record'] === 'current';
     }
 
     /** Původ návrhu v rozhodnutích období; jeho dnešní stav doplní až čtení návrhů. Pro jiné postavení uložené rozhodnutí neplatí. */
@@ -403,7 +414,8 @@ final readonly class J6DraftRestorePlanner
         // Nepřevzaté záznamy bez návrhu: jejich obsah drží platná verze uložená k období.
         $proposed = array_column($store->rows('SELECT record_kind,COUNT(*) AS c FROM {proposals} GROUP BY record_kind'), 'c', 'record_kind');
         $counts['period_kept'] = $counts['review'] + $counts['invalid'] + $counts['changed'] + $counts['vanished'] + $counts['unverified']
-            - (int) ($proposed['decision'] ?? 0) + $counts['activity_vanished'] - (int) ($proposed['activity'] ?? 0);
+            - (int) ($proposed['decision'] ?? 0) + $counts['activity_vanished'] - (int) ($proposed['activity'] ?? 0)
+            + $counts['pool_review'] - (int) ($proposed['pool'] ?? 0) + $counts['link_review'] - (int) ($proposed['link'] ?? 0);
         return $counts;
     }
 

@@ -27,6 +27,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6GroupTemplateCheck;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegacyAssessmentConversionService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegalProfileMatch;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodFundingService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFindingService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilter;
@@ -86,6 +87,7 @@ final class J6NonprofitTaxAction
         private readonly J6SourceGroupScan $groupScan,
         private readonly J6GroupTemplateCheck $groupCheck,
         private readonly J6ReceiptCandidates $receiptCandidates,
+        private readonly J6PeriodFundingService $periodFunding,
         private readonly \MyInvoice\Infrastructure\Database\Connection $db,
     ) {}
 
@@ -463,13 +465,17 @@ final class J6NonprofitTaxAction
     {
         return $this->draftHandle($request, $response, true, function(int $supplier) use ($request, $args): array {
             $body = $this->body($request, ['expected_revision'], ['expected_revision']);
-            $receipt = $this->previews->prepare($this->context($request, $this->draft($request, $supplier, $args), $this->positive($body['expected_revision'])));
+            $draft = $this->draft($request, $supplier, $args);
+            $context = $this->context($request, $draft, $this->positive($body['expected_revision']));
+            $receipt = $this->previews->prepare($context);
             return ['header' => $receipt->header->toArray(), 'root_hashes' => $receipt->rootHashes,
                 'counts' => $receipt->counts, 'evidence_root_hashes' => $receipt->evidenceRootHashes,
                 'evidence_counts' => $receipt->evidenceCounts, 'summary' => $receipt->summary,
                 'preview_token' => $receipt->previewToken, 'preview_hash' => $receipt->header->previewHash(), 'expires_in' => 900,
                 // Upozornění a doklady jejich řádků jdou jen do odpovědi: do spoolu, otisků ani potvrzení nevstupují.
                 'warnings' => $receipt->warnings,
+                // Uložené fondy a vazby, které koncept platně nepoužívá: potvrzení vyžaduje souhlas s tímto seznamem.
+                'missing_funding' => $this->periodFunding->missingPage($supplier, $this->periodFunding->missing($context, $draft, false), 0),
                 'lines' => $this->lines($request, $supplier, array_merge(...array_column($receipt->warnings, 'rows')), ['source_id'])];
         });
     }
@@ -501,15 +507,17 @@ final class J6NonprofitTaxAction
     public function confirm(Request $request, Response $response, array $args): Response
     {
         return $this->draftHandle($request, $response, true, function(int $supplier) use ($request, $args): array {
-            $body = $this->body($request, ['expected_revision', 'expected_assessment_id', 'reason', 'idempotency_key', 'expected_preview_hash'],
+            $body = $this->body($request, ['expected_revision', 'expected_assessment_id', 'reason', 'idempotency_key', 'expected_preview_hash', 'missing_funding_hash'],
                 ['expected_revision', 'expected_assessment_id', 'reason', 'idempotency_key']);
             if (!is_string($body['reason']) || !is_string($body['idempotency_key'])
                 || (array_key_exists('expected_preview_hash', $body) && !is_string($body['expected_preview_hash']))
+                || (array_key_exists('missing_funding_hash', $body) && !is_string($body['missing_funding_hash']))
                 || ($body['expected_assessment_id'] !== null && (!is_int($body['expected_assessment_id']) || $body['expected_assessment_id'] <= 0))) {
                 throw new \InvalidArgumentException('Confirmation identity is invalid.');
             }
             return $this->confirmation->confirm($this->context($request, $this->draft($request, $supplier, $args), $this->positive($body['expected_revision'])),
-                $body['idempotency_key'], $body['reason'], $body['expected_assessment_id'], $body['expected_preview_hash'] ?? null)->toArray();
+                $body['idempotency_key'], $body['reason'], $body['expected_assessment_id'], $body['expected_preview_hash'] ?? null,
+                $body['missing_funding_hash'] ?? null)->toArray();
         });
     }
 
