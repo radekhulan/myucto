@@ -1438,7 +1438,8 @@
         "2532_procurement_invoice_matching.sql",
         "2533_procurement_remainders.sql",
         "2534_sales_quotes_idoklad_id.sql",
-        "2535_nonprofit_tax_period_records.sql"
+        "2535_nonprofit_tax_period_records.sql",
+        "2536_nonprofit_period_funding_records.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -11425,16 +11426,19 @@
                 "cost_id": "varchar(160) NOT NULL COLLATE ascii_bin",
                 "draft_id": "bigint(20) unsigned NOT NULL",
                 "payload_json": "longtext NOT NULL",
+                "period_record_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "record_hash": "char(64) NOT NULL COLLATE ascii_bin",
                 "source_id": "varchar(160) NOT NULL COLLATE ascii_bin",
                 "supplier_id": "int(10) unsigned NOT NULL"
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (supplier_id, draft_id, source_id, cost_id)",
-                "ix_ntdfl_cost": "BTREE (supplier_id, draft_id, cost_id, source_id)"
+                "ix_ntdfl_cost": "BTREE (supplier_id, draft_id, cost_id, source_id)",
+                "ix_ntdfl_period_record": "BTREE (supplier_id, period_record_id)"
             },
             "foreign_keys": {
-                "1": "(supplier_id, draft_id) -> nonprofit_tax_drafts (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(supplier_id, draft_id) -> nonprofit_tax_drafts (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_ntdfl_period_record": "(supplier_id, period_record_id) -> nonprofit_tax_period_records (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "payload_json": "json_valid(`payload_json`)"
@@ -11468,15 +11472,18 @@
                 "anchor": "varchar(160) NOT NULL COLLATE ascii_bin",
                 "draft_id": "bigint(20) unsigned NOT NULL",
                 "payload_json": "longtext NOT NULL",
+                "period_record_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "pool_kind": "varchar(16) NOT NULL COLLATE ascii_bin",
                 "record_hash": "char(64) NOT NULL COLLATE ascii_bin",
                 "supplier_id": "int(10) unsigned NOT NULL"
             },
             "indexes": {
-                "PRIMARY": "UNIQUE BTREE (supplier_id, draft_id, pool_kind, anchor)"
+                "PRIMARY": "UNIQUE BTREE (supplier_id, draft_id, pool_kind, anchor)",
+                "ix_ntdfp_period_record": "BTREE (supplier_id, period_record_id)"
             },
             "foreign_keys": {
-                "1": "(supplier_id, draft_id) -> nonprofit_tax_drafts (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(supplier_id, draft_id) -> nonprofit_tax_drafts (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_ntdfp_period_record": "(supplier_id, period_record_id) -> nonprofit_tax_period_records (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`pool_kind` in ('revenue','expense')",
@@ -11558,7 +11565,7 @@
                 "period_id": "bigint(20) unsigned NOT NULL",
                 "posture_key": "varchar(80) NOT NULL COLLATE ascii_bin",
                 "record_hash": "char(64) NOT NULL COLLATE ascii_bin",
-                "record_key": "varchar(160) NOT NULL COLLATE ascii_bin",
+                "record_key": "varchar(330) NOT NULL COLLATE ascii_bin",
                 "record_kind": "varchar(16) NOT NULL COLLATE ascii_bin",
                 "row_json": "longtext NULL DEFAULT NULL",
                 "state": "varchar(16) NOT NULL COLLATE ascii_bin",
@@ -11579,9 +11586,10 @@
             },
             "checks": {
                 "CONSTRAINT_1": "`version_no` > 0",
-                "CONSTRAINT_2": "`record_kind` in ('decision','activity')",
                 "CONSTRAINT_3": "`state` in ('active','cancelled')",
                 "CONSTRAINT_4": "`record_kind` <> 'decision' or `fact_hash` is not null and `row_json` is not null",
+                "chk_ntpr_funding": "`record_kind` not in ('pool','link') or `fact_hash` is not null and `row_json` is not null",
+                "chk_ntpr_kind": "`record_kind` in ('decision','activity','pool','link')",
                 "payload_json": "json_valid(`payload_json`)",
                 "row_json": "`row_json` is null or json_valid(`row_json`)"
             }

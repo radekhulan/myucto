@@ -232,7 +232,7 @@ final class NonprofitTaxPeriodRecordRepository
 
     private static function kind(string $kind): string
     {
-        return in_array($kind, ['decision', 'activity'], true) ? $kind : throw new \InvalidArgumentException('Period record kind is invalid.');
+        return in_array($kind, ['decision', 'activity', 'pool', 'link'], true) ? $kind : throw new \InvalidArgumentException('Period record kind is invalid.');
     }
 
     private function transactionRequired(): void

@@ -87,10 +87,10 @@ final class J6DraftRestorePlan
         if ($this->postureChanged) $this->clearPeriodOrigins($key);
     }
 
-    /** Rozhodnutí uložená k období platí jen pro své postavení: po jeho změně zůstanou převzaté záznamy v konceptu jako ruční. */
+    /** Záznamy uložené k období platí jen pro své postavení: po jeho změně zůstanou převzaté záznamy v konceptu jako ruční. */
     private function clearPeriodOrigins(array $key): void
     {
-        foreach (['nonprofit_tax_draft_decisions', 'nonprofit_tax_draft_activities'] as $table) {
+        foreach (['nonprofit_tax_draft_decisions', 'nonprofit_tax_draft_activities', 'nonprofit_tax_draft_funding_pools', 'nonprofit_tax_draft_funding_links'] as $table) {
             $this->store->run("UPDATE {$table} SET period_record_id=NULL WHERE supplier_id=? AND draft_id=? AND period_record_id IS NOT NULL", $key);
         }
     }
