@@ -1043,11 +1043,15 @@ final class J6PeriodRecordsHttpTest extends TestCase
         }
         self::assertSame([$difference], array_column($this->plan('apply', $draft, ['source_ids' => ['line:' . $lines[0]], 'replace' => true])['items'], 'differences'), 'Potvrzení po Vrátit uložené.');
 
-        // Odkaz na řádek přijetí se ukáže s dokladem, smazaný bez něj.
-        $items = [['source_id' => 'line:' . $lines[0], 'differences' => [['field' => 'facts.receipt.line_id', 'draft' => $lines[1], 'saved' => PHP_INT_MAX]]]];
+        // Odkaz na řádek přijetí se ukáže s dokladem; smazaný a řádek cizí firmy (číslo jde z těla požadavku) bez něj.
         $service = $this->container->get(J6PeriodRecordService::class);
-        $shown = new \ReflectionMethod($service, 'withEntries')->invoke($service, $this->supplier, $items)[0];
-        self::assertSame([$entries[0], $entries[1], null], [$shown['entry'], $shown['differences'][0]['draft_entry'], $shown['differences'][0]['saved_entry']]);
+        $shown = function (int $supplier, int $saved) use ($service, $lines): array {
+            $items = [['source_id' => 'line:' . $lines[0], 'differences' => [['field' => 'facts.receipt.line_id', 'draft' => $lines[1], 'saved' => $saved]]]];
+            $item = new \ReflectionMethod($service, 'withEntries')->invoke($service, $supplier, $items)[0];
+            return [$item['entry'], $item['differences'][0]['draft_entry'], $item['differences'][0]['saved_entry']];
+        };
+        self::assertSame([$entries[0], $entries[1], null], $shown($this->supplier, PHP_INT_MAX));
+        self::assertSame([null, null, null], $shown($this->company()[0], $lines[0]));
 
         $this->cancelLine($lines[1]);
         $listed = fn (array $query): array => array_column($this->http('GET', $this->base() . '/period-records', query: $query)[1]['rows'], 'entry', 'record_key');
@@ -1070,7 +1074,7 @@ final class J6PeriodRecordsHttpTest extends TestCase
         $draft = $this->patch($draft, 'decisions', array_map(fn (int $line): array => ['source_id' => 'line:' . $line, 'payload' => $this->business('Ruční')], $lines));
         $items = $this->plan('apply', $draft, ['source_ids' => array_map(static fn (int $line): string => 'line:' . $line, $lines)])['items'];
         self::assertCount(401, $items);
-        self::assertSame(['Syntetický zápis'], array_values(array_unique(array_column(array_column($items, 'entry'), 'description'))));
+        self::assertSame(array_fill(0, 401, ['document_no' => null, 'description' => 'Syntetický zápis']), array_column($items, 'entry'));
     }
 
     /** Rozhodnutí platí jen pro postavení, pod kterým vzniklo. */

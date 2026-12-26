@@ -48539,6 +48539,7 @@
       "withSaved": "draft {draft}, saved {saved}",
       "withCancelled": "draft {draft}, cancelled version {saved}",
       "none": "The content is the same as in the saved version.",
+      "other": "Other detail",
       "noneCancelled": "The content is the same as in the cancelled version.",
       "facts": "Decisive facts",
       "more": "The text also differs beyond the part shown."

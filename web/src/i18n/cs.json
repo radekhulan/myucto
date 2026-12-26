@@ -51413,6 +51413,7 @@
       "withSaved": "v konceptu {draft}, uloženo {saved}",
       "withCancelled": "v konceptu {draft}, ve zrušené verzi {saved}",
       "none": "Obsah je stejný jako v uložené verzi.",
+      "other": "Jiný údaj",
       "noneCancelled": "Obsah je stejný jako ve zrušené verzi.",
       "facts": "Rozhodné skutečnosti",
       "more": "Text se liší i dál, za zobrazenou částí."

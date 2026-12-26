@@ -80,6 +80,7 @@ describe('J6PeriodRecordsPanel', () => {
     expect([differingExcerpts('A' + prefix + 'A', 'B' + prefix + 'B').more, differingExcerpts(prefix, 'navíc ' + prefix).more]).toEqual([true, false])
     const [line] = differenceTexts(t, te, 'cs', [{ field: 'facts.receipt.line_id', draft: 12, saved: 13, draft_entry: { document_no: 'T-1', description: 'Dar' }, saved_entry: null }])
     expect(line).toMatchObject({ draft: '„Řádek deníku 12 · T-1 · Dar“', saved: '„Řádek deníku 13“' })
+    expect(differenceTexts(t, te, 'cs', [{ field: 'facts.saving_qualified_purpose', draft: 'education' }, { field: 'facts.unknown', saved: true }]).map(one => one.field)).toEqual(['Jiný údaj', 'Jiný údaj'])
     expect(differenceTexts(t, te, 'cs', [{ field: 'facts', draft: [] }])[0]).toEqual({ field: 'Rozhodné skutečnosti', draft: 'prázdné', saved: 'neuvedeno', more: false })
     const pairs = [[0, '0'], [true, 'Ano'], ['', undefined], ['', ' '], [100, 200], ['business', 'cost'], [[], undefined], [prefix + 'A', prefix + 'B']]
     for (const field of ['title', 'evidence', 'deductible_cents', 'final_regime', 'final_method', 'cohorts.member', 'facts.claim_exemption', 'facts.receipt.line_id', 'facts.receipt.regime', 'facts.income_treatment']) {

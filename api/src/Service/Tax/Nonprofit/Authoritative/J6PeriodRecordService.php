@@ -45,9 +45,10 @@ final readonly class J6PeriodRecordService
         'apply' => ['write' => 'write', 'update' => 'write', 'link' => 'link', 'removed' => 'delete', 'manual' => null, 'kept' => null, 'cancelled' => null],
     ];
 
-    /** Tyto řádky odpověď jen počítá, ostatní jmenuje. Nové uložení se jmenuje, když rozhodnutí u období předtím někdo zrušil. */
     /** Pole rozhodnutí s řádkem přijetí daru na fond. */
     private const string RECEIPT_LINE = 'facts.receipt.line_id';
+
+    /** Tyto řádky odpověď jen počítá, ostatní jmenuje. Nové uložení se jmenuje, když rozhodnutí u období předtím někdo zrušil. */
     private const array SILENT = ['undecided', 'same', 'new', 'new_with_activity', 'write', 'link'];
 
     public function __construct(

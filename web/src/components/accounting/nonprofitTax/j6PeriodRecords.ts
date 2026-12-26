@@ -78,7 +78,9 @@ const FACT_LABELS: Record<string, string> = { [RECEIPT_LINE]: 'receiptLine', 'fa
 function differenceField(t: Translate, te: (key: string) => boolean, field: string): string {
   if (field === 'cohorts' || field.startsWith('cohorts.')) return [t('nonprofitTaxJ6.cohort'), field.slice('cohorts.'.length)].filter(Boolean).join(' ')
   if (field === 'facts' || field === 'facts.receipt') return t('nonprofitTaxPeriodRecords.differences.facts')
-  return FACT_LABELS[field] ? t('nonprofitTaxJ6.' + FACT_LABELS[field]) : decisionFieldLabel(t, te, field)
+  const label = FACT_LABELS[field] ? t('nonprofitTaxJ6.' + FACT_LABELS[field]) : decisionFieldLabel(t, te, field)
+  // Pole, které editor nezná, nemá popisek a vrátil by se jeho interní klíč.
+  return label === field || label === field.slice('facts.'.length) ? t('nonprofitTaxPeriodRecords.differences.other') : label
 }
 function differenceValue(t: Translate, te: (key: string) => boolean, locale: string, field: string, value: unknown, entry?: PeriodRecordEntry | null): string {
   if (field === RECEIPT_LINE && typeof value === 'number') return [t('nonprofitTaxJ6.source.lineLabel', { line: value }), periodEntryLabel(entry)].filter(Boolean).join(' · ')
