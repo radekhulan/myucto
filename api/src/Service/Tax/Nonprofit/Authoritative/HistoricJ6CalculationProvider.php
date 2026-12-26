@@ -44,6 +44,27 @@ final readonly class HistoricJ6CalculationProvider
         if ($buffer !== []) yield $buffer;
     }
 
+    /** Všechny řádky druhu pro vyhledávání v paměti, se stejným ověřením vazby a otisku stránek jako {@see pages()}. @return iterable<array<string,mixed>> */
+    public function rows(string $kind): iterable
+    {
+        J6CalculationPageHasher::kind($kind);
+        $manifest = $this->manifest($kind);
+        $ordinal = -1;
+        do {
+            $chunks = $this->manifests->chunkPage($this->binding->supplierId, $manifest['id'], $ordinal, 4);
+            foreach ($chunks as $chunk) {
+                if ($chunk['chunk_kind'] !== $kind || $chunk['schema_version'] !== J6CalculationPageHasher::SCHEMA
+                    || !hash_equals((string) $chunk['link_hash'], (string) $chunk['chunk_hash'])) {
+                    throw new \UnexpectedValueException('Historic J6 calculation chunk binding is invalid.');
+                }
+                $payload = json_decode($chunk['payload_json'], true, flags: JSON_THROW_ON_ERROR);
+                $this->hasher->verifyRead($payload, (string) $chunk['chunk_hash']);
+                $ordinal = (int) $chunk['ordinal'];
+                yield from $payload['rows'];
+            }
+        } while (count($chunks) === 4);
+    }
+
     public function page(string $kind, int $afterOrdinal = -1): array
     {
         $manifest = $this->manifest($kind);

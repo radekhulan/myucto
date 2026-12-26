@@ -95,7 +95,7 @@ final readonly class J6PriorFundingRows
         $out = [];
         foreach (self::byPeriod($wanted) as $period => $ids) {
             if (!isset($heads[$period]) || !self::usable($heads[$period])) continue;
-            foreach ($this->pages($heads[$period], 'result') as $row) {
+            foreach ($this->resultRows($heads[$period], 'result') as $row) {
                 $id = (string) ($row['id'] ?? '');
                 if (!isset($ids[$id])) continue;
                 unset($ids[$id]);
@@ -123,7 +123,7 @@ final readonly class J6PriorFundingRows
         if ($wanted === []) return $out;
         foreach ($heads as $period => $head) {
             if (!self::usable($head)) continue;
-            foreach ($this->pages($head, 'usage') as $row) {
+            foreach ($this->resultRows($head, 'usage') as $row) {
                 if (!isset($wanted[$row['member_id']])) continue;
                 $out[$row['member_id']][] = ['drawdown', (string) $period, $row['anchor'], $row['member_id'], (string) $row['drawdown_cents']];
             }
@@ -137,10 +137,9 @@ final readonly class J6PriorFundingRows
     }
 
     /** @return iterable<array<string,mixed>> */
-    private function pages(array $assessment, string $kind): iterable
+    private function resultRows(array $assessment, string $kind): iterable
     {
-        $calculation = $this->historic->create($this->assessments->binding($assessment), J6ReadMode::HISTORIC)->calculation;
-        foreach ($calculation->pages($kind) as $page) yield from $page;
+        return $this->historic->create($this->assessments->binding($assessment), J6ReadMode::HISTORIC)->calculation->rows($kind);
     }
 
     /** @param array<string,int> $wanted @return array<int,array<string,true>> */
