@@ -1264,12 +1264,13 @@ final class InvoicePdfRenderer
     private function getSupplierData(int $supplierId, ?int $invoiceId = null): array
     {
         if ($supplierId <= 0) return [];
+        $cacheField = $invoiceId === null ? '' :
+            ', (SELECT i.pdf_payment_breakdown_hash FROM invoices i WHERE i.supplier_id = s.id AND i.id = ?) AS pdf_payment_breakdown_hash';
         $stmt = $this->db->pdo()->prepare(
-            'SELECT s.*, co.iso2 AS country_iso2, co.name_cs AS country_name_cs, co.name_en AS country_name_en,
-                    (SELECT i.pdf_payment_breakdown_hash FROM invoices i WHERE i.id = ? AND i.supplier_id = s.id) AS pdf_payment_breakdown_hash
-               FROM supplier s JOIN countries co ON co.id = s.country_id WHERE s.id = ?'
+            'SELECT s.*, co.iso2 AS country_iso2, co.name_cs AS country_name_cs, co.name_en AS country_name_en'
+            . $cacheField . ' FROM supplier s JOIN countries co ON co.id = s.country_id WHERE s.id = ?'
         );
-        $stmt->execute([$invoiceId, $supplierId]);
+        $stmt->execute($invoiceId === null ? [$supplierId] : [$invoiceId, $supplierId]);
         return $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
     }
 
