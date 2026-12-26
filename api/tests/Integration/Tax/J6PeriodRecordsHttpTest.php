@@ -19,6 +19,7 @@ use MyInvoice\Security\RoutePermissionMap;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodRecordService;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Service\Tenant\TenantDomainContext;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
@@ -145,10 +146,73 @@ final class J6PeriodRecordsHttpTest extends TestCase
         [$status, $error] = $this->http('POST', $this->path($other) . '/preview', ['expected_revision' => $other['revision_no']]);
         self::assertSame([422, 'nonprofit_tax_review_required', 'line:' . $refund],
             [$status, $error['error']['code'] ?? null, $error['error']['source_id'] ?? null], json_encode($error));
+        self::assertSame($this->entryOf($refund), $error['error']['lines']['line:' . $refund]['entry_id'] ?? null, 'Hláška řádek pojmenuje dokladem.');
         $anchor = 'line:' . $source;
         $other = $this->patch($other, 'funding-pools', [['pool_kind' => 'revenue', 'anchor' => $anchor, 'payload' => ['evidence' => 'Syntetická vratka']]]);
+        // Postup z manuálu: kotva, uložit fond, přidat jen vratku. Fond s kotvou přidanou i ručně dá týž výsledek.
+        $other = $this->patch($other, 'funding-pools/revenue/' . rawurlencode($anchor) . '/members', ['line:' . $refund]);
+        $byManual = $this->preview($other);
         $other = $this->patch($other, 'funding-pools/revenue/' . rawurlencode($anchor) . '/members', [$anchor, 'line:' . $refund]);
-        $this->preview($other);
+        $twice = $this->preview($other);
+        self::assertSame([$byManual['summary'], $byManual['counts']], [$twice['summary'], $twice['counts']]);
+    }
+
+    /** Uložení k období obsah konceptu nemění: hotový náhled platí dál a posouzení se s ním potvrdí; změna rozhodnutí ho zneplatní. */
+    public function testSavingToThePeriodKeepsThePreviewValid(): void
+    {
+        $lines = [$this->line('602', '100.00'), $this->line('518', '80.00', 'debit')];
+        $draft = $this->alenaDraft([$lines[0] => $this->business(), $lines[1] => $this->cost(5000)]);
+        $preview = $this->preview($draft);
+        self::assertSame(['new' => 2], $this->walk('save', $draft)['counts']);
+        self::assertNotContains(null, $this->origins($draft['id']), 'Rozhodnutí odkazují na uložené záznamy.');
+        self::assertNotContains(null, $this->origins($draft['id'], 'activity'), 'Činnosti také.');
+        self::assertSame($preview['preview_hash'], $this->preview($draft)['preview_hash']);
+        $confirm = fn (array $draft, string $key): array => $this->http('POST', $this->path($draft) . '/confirm', ['expected_revision' => $draft['revision_no'],
+            'expected_assessment_id' => null, 'reason' => 'Syntetické potvrzení', 'idempotency_key' => $key, 'expected_preview_hash' => $preview['preview_hash']]);
+        // Obsah rozhodnutí otisk mění i při stejné revizi konceptu.
+        $write = function (array $payload) use ($draft, $lines): void {
+            $hash = NonprofitTaxRules::hash(['domain' => 'J6DRAFT.decision', 'keys' => ['line:' . $lines[1]], 'payload' => $payload]);
+            $this->pdo->prepare('UPDATE nonprofit_tax_draft_decisions SET payload_json=?,record_hash=? WHERE supplier_id=? AND draft_id=? AND source_id=?')
+                ->execute([NonprofitTaxRules::canonicalJson($payload), $hash, $this->supplier, $draft['id'], 'line:' . $lines[1]]);
+        };
+        $write($this->cost(4000));
+        self::assertSame([409, 'nonprofit_tax_preview_changed'], $this->codes($confirm($draft, 'synthetic-changed-decision')));
+        $write($this->cost(5000));
+        [$status, $confirmed] = $confirm($draft, 'synthetic-saved-decision');
+        self::assertSame(200, $status, json_encode($confirmed));
+        // Nezměnitelná revize se přepočte ze svých podkladů na týž otisk.
+        $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentReadService::class)
+            ->verify($this->supplier, $this->period, (int) $confirmed['assessment_id']);
+    }
+
+    /** Koncept z doby, kdy fond kotvu mezi členy nedostal: migrace ji doplní, náhled projde a nic dalšího se nezmění. */
+    public function testMigrationAddsTheAnchorToAnOlderFund(): void
+    {
+        [$source, $refund, $grant] = [$this->line('648', '100.00'), $this->line('648', '40.00', 'debit'), $this->line('648', '70.00')];
+        $payload = ['title' => 'public_operating_grant', 'evidence' => 'Syntetická smlouva', 'facts' => ['public_budget' => true]];
+        $draft = $this->alenaDraft([$source => $payload, $refund => $payload, $grant => $payload]);
+        foreach ([$source, $grant] as $anchor) {
+            $draft = $this->patch($draft, 'funding-pools', [['pool_kind' => 'revenue', 'anchor' => 'line:' . $anchor, 'payload' => ['evidence' => 'Syntetický fond']]]);
+        }
+        $draft = $this->patch($draft, 'funding-pools/revenue/' . rawurlencode('line:' . $source) . '/members', ['line:' . $refund]);
+        $state = function () use ($draft): array {
+            $out = [];
+            foreach (['nonprofit_tax_drafts' => 'id', 'nonprofit_tax_draft_funding_pools' => 'draft_id', 'nonprofit_tax_draft_decisions' => 'draft_id', 'nonprofit_tax_draft_funding_members' => 'draft_id'] as $table => $key) {
+                $stmt = $this->pdo->prepare("SELECT * FROM {$table} WHERE supplier_id=? AND {$key}=? ORDER BY 1,2,3,4,5");
+                $stmt->execute([$this->supplier, $draft['id']]);
+                $out[$table] = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            }
+            return $out;
+        };
+        $expected = $state();
+        $this->pdo->prepare('DELETE FROM nonprofit_tax_draft_funding_members WHERE supplier_id=? AND draft_id=? AND member_id=?')->execute([$this->supplier, $draft['id'], 'line:' . $source]);
+        self::assertSame([422, 'nonprofit_tax_review_required'], $this->codes($this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']])));
+        $sql = (string) file_get_contents(dirname(__DIR__, 4) . '/db/migrations/2541_nonprofit_tax_draft_pool_anchor_members.sql');
+        foreach (['první spuštění', 'opakované spuštění'] as $run) {
+            $this->pdo->exec($sql);
+            self::assertSame($expected, $state(), $run);
+        }
+        $this->preview($draft);
     }
 
     /** T2: zastaralý stav období je 409, starší původ se neuloží ani s aktuálním stavem, přepsání chce příznak. */

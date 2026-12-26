@@ -1443,7 +1443,8 @@
         "2537_nonprofit_period_funding_records.sql",
         "2538_supplier_simplified_no_bank_transfer.sql",
         "2539_tax_evidence_openings.sql",
-        "2540_supplier_invoice_pdf_payment_breakdown.sql"
+        "2540_supplier_invoice_pdf_payment_breakdown.sql",
+        "2541_nonprofit_tax_draft_pool_anchor_members.sql"
     ],
     "tables": {
         "abra_flexi_connections": {

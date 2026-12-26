@@ -121,6 +121,33 @@ final class J6FundingPeriodRecordStorageTest extends TestCase
         self::assertSame(['revenue|line:1' => null, 'revenue|line:5' => $ids['revenue|line:5']], array_slice($this->origins(), 0, 2));
     }
 
+    /** Kotva je členem fondu od uložení a odebrání členů ji nechá; zanikne jen s fondem. */
+    public function testAnchorIsAlwaysAMember(): void
+    {
+        $this->patch('pool', ['pool_kind' => 'revenue', 'anchor' => 'line:1', 'payload' => ['evidence' => 'Syntetický podklad']]);
+        self::assertSame(['line:1'], $this->members()['revenue|line:1']);
+        $this->drafts->patchMembers($this->supplier, $this->draft, $this->revision(), 'revenue', 'line:1', ['line:2'], []);
+        $this->drafts->patchMembers($this->supplier, $this->draft, $this->revision(), 'revenue', 'line:1', [], ['line:1', 'line:2']);
+        self::assertSame(['line:1'], $this->members()['revenue|line:1']);
+        // Starší návrh přenosu nebo záznam bez kotvy.
+        $this->copy(['pool' => ['revenue|line:5' => ['id' => null, 'payload' => ['payload' => ['evidence' => 'Starší podklad'], 'members' => ['line:6']]]]]);
+        self::assertSame(['line:5', 'line:6'], $this->members()['revenue|line:5']);
+        $this->drafts->patchRecords($this->supplier, $this->draft, $this->revision(), 'pool', [], [['pool_kind' => 'revenue', 'anchor' => 'line:1']]);
+        self::assertSame([], $this->members()['revenue|line:1']);
+    }
+
+    /** Kotvu, kterou drží jiný fond téhož druhu, migrace do dvou fondů nedá: střet dál odmítne výpočet. */
+    public function testMigrationLeavesAnAnchorHeldByAnotherFund(): void
+    {
+        $this->pool('revenue', 'line:1', ['line:2']);
+        $this->pool('revenue', 'line:5', ['line:1']);
+        $this->pool('expense', 'line:1', []);
+        $this->pdo->prepare("DELETE FROM nonprofit_tax_draft_funding_members WHERE supplier_id=? AND draft_id=? AND member_id=anchor AND anchor='line:1'")
+            ->execute([$this->supplier, $this->draft]);
+        $this->pdo->exec((string) file_get_contents(dirname(__DIR__, 4) . '/db/migrations/2541_nonprofit_tax_draft_pool_anchor_members.sql'));
+        self::assertSame(['revenue|line:1' => ['line:2'], 'revenue|line:5' => ['line:1', 'line:5'], 'expense|line:1' => ['line:1']], $this->members());
+    }
+
     private function save(string $kind, string $key, array $payload): int
     {
         return $this->records->append($this->supplier, $this->period, self::POSTURE, $kind, $key,

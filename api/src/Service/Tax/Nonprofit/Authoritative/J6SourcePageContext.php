@@ -20,6 +20,9 @@ final readonly class J6SourcePageContext
 {
     /** Strop řádků jedné stránky (meze stránkování podkladů v J6NonprofitTaxAction). */
     public const MAX_ROWS = 100;
+    /** Chyby, jejichž hláška pojmenuje řádek dokladem ({@see withErrorLines()}). */
+    private const array NAMED_ROW_ERRORS = ['nonprofit_tax_facts_incomplete', 'nonprofit_tax_review_required',
+        'nonprofit_tax_funding_native_credit_note', 'nonprofit_funding_cost_overcovered'];
 
     public function __construct(private Connection $db, private JournalEntryRepository $journal) {}
 
@@ -87,15 +90,15 @@ final readonly class J6SourcePageContext
     }
 
     /**
-     * Podrobnosti chyby krytí nákladu ({@see \MyInvoice\Service\Tax\Nonprofit\J6FundingCapacity}) doplněné o doklady nákladu
-     * a chybějících řádků jeho opravy, aby hláška řekla, co do fondu přidat. Ostatní chyby se vrací beze změny.
+     * Podrobnosti chyby, u které hláška pojmenuje řádek, doplněné o doklady: řádek k doplnění nebo posouzení, u krytí nákladu
+     * ({@see \MyInvoice\Service\Tax\Nonprofit\J6FundingCapacity}) i chybějící řádky jeho opravy. Ostatní chyby se vrací beze změny.
      *
      * @param array<string,mixed> $details
      * @return array<string,mixed>
      */
-    public function withFundingLines(int $supplierId, string $code, array $details): array
+    public function withErrorLines(int $supplierId, string $code, array $details): array
     {
-        if (!isset($details['source_id']) || !in_array($code, ['nonprofit_tax_funding_native_credit_note', 'nonprofit_funding_cost_overcovered'], true)) return $details;
+        if (!isset($details['source_id']) || !in_array($code, self::NAMED_ROW_ERRORS, true)) return $details;
         return $details + ['lines' => $this->forLines($supplierId, [$details['source_id'], ...$details['missing_source_ids'] ?? []])];
     }
 

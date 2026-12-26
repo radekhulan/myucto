@@ -50733,7 +50733,7 @@
       "withholding_cents": "Je-li daň zaúčtovaná na jiném řádku nebo účtu, nebo se zaokrouhlila na nulu, zadejte 0. Na řádku, který nese jen daň, zadejte její výši kladně, u storna daně záporně."
     },
     "title": "DPPO neziskové organizace",
-    "errorRow": "(Řádek podkladu {id}.)",
+    "errorRow": "Týká se řádku: {row}.",
     "fundedCostRow": "Financovaný náklad: {row}.",
     "missingCorrectionRows": "Řádky opravy mimo fond: {rows}.",
     "missingCorrectionMore": "Další řádky: {count}.",

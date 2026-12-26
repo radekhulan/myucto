@@ -47859,7 +47859,7 @@
       "withholding_cents": "If the tax is posted on another row or account, or was rounded down to zero, enter 0. On a row that holds only the tax, enter it as a positive amount, for a reversal of the tax as a negative one."
     },
     "title": "Nonprofit corporate income tax",
-    "errorRow": "(Source row {id}.)",
+    "errorRow": "Affected row: {row}.",
     "fundedCostRow": "Funded cost: {row}.",
     "missingCorrectionRows": "Correction rows outside the pool: {rows}.",
     "missingCorrectionMore": "Further rows: {count}.",

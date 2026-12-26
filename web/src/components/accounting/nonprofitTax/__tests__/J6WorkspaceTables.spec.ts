@@ -4,6 +4,7 @@ import { defineComponent, h } from 'vue'
 import type { J6DecisionSchema } from '@/api/nonprofitTaxJ6Types'
 import cs from '@/i18n/cs.json'
 import en from '@/i18n/en.json'
+import { journalEntryLink } from '@/utils/journalSourceLink'
 import J6AssessmentWorkspace from '../J6AssessmentWorkspace.vue'
 import J6PreviewTables from '../J6PreviewTables.vue'
 import J6DecisionEditor from '../J6DecisionEditor.vue'
@@ -142,6 +143,57 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     expect(w.text()).toContain('Synthetic remedy. nonprofitTaxJ6.fundedCostRow {"row":"SYN-5')
     expect(w.text()).toContain('nonprofitTaxJ6.missingCorrectionRows {"rows":"SYN-6')
     expect(w.text()).toContain('nonprofitTaxJ6.missingCorrectionMore {"count":2}')
+  })
+
+  it('names the row of an error by its document with a link to the entry, never by an internal id', async () => {
+    const refuse = (lines: unknown) => api.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_review_required',
+      message: 'Synthetic remedy.', source_id: 'line:26159', lines } } } })
+    refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: 'SYN-5', description: 'Synthetic refund', partner: null } })
+    const w = render()
+    await flushPromises()
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    const text = w.get('[role=alert]').text()
+    expect(text).toContain('Synthetic remedy. nonprofitTaxJ6.errorRow {"row":"SYN-5 · Synthetic refund · ')
+    expect(w.getComponent('[data-test=error-entry]').props('to')).toEqual(journalEntryLink(3))
+    // Zápis bez čísla dokladu ani řádek, který už v deníku není, číslo řádku neukáže.
+    refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: null, description: 'Synthetic refund', partner: null } })
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text()).toContain('{"row":"Synthetic refund · ')
+    refuse([])
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text()).toBe('Synthetic remedy.')
+    expect(w.find('[data-test=error-entry]').exists()).toBe(false)
+    for (const messages of [cs, en]) expect(messages.nonprofitTaxJ6.errorRow).toContain('{row}')
+  })
+
+  it('takes the confirm step to the confirmation form and gives it the keyboard', async () => {
+    const scroll = vi.fn()
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: scroll, configurable: true, writable: true })
+    const w = mount(J6AssessmentWorkspace, { props: { supplierId: 1, periodId: 7, canManage: true, reloadKey: 0 }, attachTo: document.body,
+      global: { stubs: { RouterLink, ActionBar, J6SourceFindings: true } } })
+    try {
+      const go = (action: string) => (w.vm as unknown as { goToStep: (action: string) => Promise<void> }).goToStep(action)
+      await flushPromises()
+      // Bez náhledu formulář není: krok ukáže záložku, kde se náhled připraví.
+      await go('confirm')
+      expect((document.activeElement as HTMLElement).dataset.test).toBe('tab-preview')
+      await w.get('[data-action=preview]').trigger('click')
+      await flushPromises()
+      await w.get('[data-test=tab-source]').trigger('click')
+      scroll.mockClear()
+      await go('confirm')
+      const reason = w.get('[data-test=confirm-reason]').element
+      expect(document.activeElement).toBe(reason)
+      expect((scroll.mock.contexts[0] as HTMLElement).contains(reason)).toBe(true)
+    } finally {
+      w.unmount()
+      if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original)
+      else delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
   })
 
   it('opens the frozen evidence with the source through the workspace route and calculation pages as tables', async () => {

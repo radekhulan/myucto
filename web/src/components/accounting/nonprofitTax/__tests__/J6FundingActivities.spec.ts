@@ -113,6 +113,24 @@ describe('J6 funding and activities without typed identifiers', () => {
     expect(toast.success).toHaveBeenCalledWith('nonprofitTaxJ6.funding.memberAdded')
   })
 
+  it('marks the anchor among the members and leaves it without a remove button', async () => {
+    const pool = { pool_kind: 'revenue' as const, anchor: 'line:1', payload: { evidence: 'Synthetic grant' }, record_hash: 'h' }
+    api.fundingPools.mockResolvedValue({ draft, rows: [pool], after: null })
+    api.fundingMembers.mockResolvedValue({ draft, rows: [{ member_id: 'line:1' }], after: null })
+    const w = funding('pools')
+    await flushPromises()
+    await w.get('[data-test=pool-members]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test=member-anchor]').text()).toBe('nonprofitTaxJ6.anchor')
+    expect(w.find('[data-test=member-remove]').exists()).toBe(false)
+    expect(w.find('[data-test=members-empty]').exists()).toBe(true)
+    api.fundingMembers.mockResolvedValue({ draft, rows: [{ member_id: 'line:1' }, { member_id: 'line:2' }], after: null })
+    await w.setProps({ draft: { ...draft, revision_no: 4 } })
+    await flushPromises()
+    expect(w.findAll('[data-test=member-remove]')).toHaveLength(1)
+    expect(w.find('[data-test=members-empty]').exists()).toBe(false)
+  })
+
   it('links a revenue to a cost chosen from the sources with amounts in CZK', async () => {
     const w = funding('links')
     await flushPromises()

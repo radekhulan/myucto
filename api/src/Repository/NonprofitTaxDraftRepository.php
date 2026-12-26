@@ -265,6 +265,8 @@ final class NonprofitTaxDraftRepository
         foreach ($upserts as $member) $insert->execute([$supplierId, $draftId, $poolKind, $anchor, $this->identifier($member, 'member_id')]);
         $delete = $this->db->pdo()->prepare('DELETE FROM nonprofit_tax_draft_funding_members WHERE supplier_id=? AND draft_id=? AND pool_kind=? AND anchor=? AND member_id=?');
         foreach ($deletes as $member) $delete->execute([$supplierId, $draftId, $poolKind, $anchor, $this->identifier($member, 'member_id')]);
+        // Odebrat jde jen ostatní členy; kotva odchází s celým fondem.
+        $this->keepAnchor($supplierId, $draftId, $poolKind, $anchor);
         // Členové patří k obsahu fondu uloženého k období: jejich úprava je ruční, i když se otisk fondu v konceptu nemění.
         $this->db->pdo()->prepare('UPDATE nonprofit_tax_draft_funding_pools SET period_record_id=NULL WHERE supplier_id=? AND draft_id=? AND pool_kind=? AND anchor=?')
             ->execute([$supplierId, $draftId, $poolKind, $anchor]);
@@ -507,7 +509,15 @@ final class NonprofitTaxDraftRepository
         $stmt = $this->db->pdo()->prepare("INSERT INTO {$definition['table']}(supplier_id,draft_id,{$columns},payload_json,record_hash,period_record_id) VALUES("
             . J6InBatch::marks($values) . ") ON DUPLICATE KEY UPDATE {$updates}");
         $stmt->execute($values);
+        if ($kind === 'pool') $this->keepAnchor($supplierId, $draftId, $keys[0], $keys[1]);
         return $hash;
+    }
+
+    /** Kotva je členem svého fondu vždy: bez ní výpočet fond odmítne ({@see \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6FundingResolver::assertPoolComposition()}). */
+    private function keepAnchor(int $supplierId, int $draftId, string $poolKind, string $anchor): void
+    {
+        $this->db->pdo()->prepare('INSERT IGNORE INTO nonprofit_tax_draft_funding_members(supplier_id,draft_id,pool_kind,anchor,member_id) VALUES(?,?,?,?,?)')
+            ->execute([$supplierId, $draftId, $poolKind, $anchor, $anchor]);
     }
 
     private function definition(string $kind): array

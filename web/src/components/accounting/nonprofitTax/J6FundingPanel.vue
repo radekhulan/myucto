@@ -84,6 +84,9 @@ const memberAfter = ref<string | null>(null)
 const memberCursor = ref<string | null>(null)
 const memberBack = ref<(string | null)[]>([])
 
+/** Kotva je členem fondu vždy; fond bez dalších řádků to má říct. */
+const onlyAnchor = computed(() => !memberBack.value.length && !memberAfter.value && members.value.every(row => row.member_id === memberPool.value?.anchor))
+
 const pickSpec = computed(() => {
   const target = picking.value
   if (!target) return null
@@ -382,10 +385,10 @@ onMounted(() => { void load(null) })
           </button>
         </div>
         <div v-for="row in members" :key="row.member_id" class="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 py-2">
-          <span class="text-sm">{{ sourceLabel(row.member_id) }}</span>
-          <button type="button" class="whitespace-nowrap" :class="btnOutline('danger')" :disabled="!editable || busy" @click="changeMember(row.member_id, true)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.remove') }}</button>
+          <span class="text-sm">{{ sourceLabel(row.member_id) }}<StatusBadge v-if="row.member_id === memberPool.anchor" tone="neutral" class="ml-2" data-test="member-anchor">{{ t('nonprofitTaxJ6.anchor') }}</StatusBadge></span>
+          <button v-if="row.member_id !== memberPool.anchor" type="button" data-test="member-remove" class="whitespace-nowrap" :class="btnOutline('danger')" :disabled="!editable || busy" @click="changeMember(row.member_id, true)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.remove') }}</button>
         </div>
-        <EmptyState v-if="!members.length" data-test="members-empty" icon="inbox" :title="t('nonprofitTaxJ6.funding.noMembers')" dense />
+        <EmptyState v-if="onlyAnchor" data-test="members-empty" icon="inbox" :title="t('nonprofitTaxJ6.funding.noMembers')" dense />
         <div class="flex flex-wrap gap-2">
           <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!memberBack.length" @click="membersPrevious"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button>
           <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!memberAfter" @click="membersNext"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button>
