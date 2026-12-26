@@ -137,7 +137,10 @@ async function load(position: string | null) {
     cursor.value = position
     emit('rows', views.value)
   } catch (value) {
-    if (current === ticket) emit('failed', value)
+    if (current !== ticket) return
+    // Zobrazená zůstává dřívější stránka: další načtení patří jí.
+    target = cursor.value
+    emit('failed', value)
   } finally {
     if (current === ticket) loading.value = false
   }

@@ -591,12 +591,21 @@ describe('J6 workspace progress', () => {
       expect(w.get('[data-test=source-previous]').attributes('disabled')).toBeUndefined()
     })
 
-    it('reads nothing when no suggestion is shown, except after a cancellation which may bring one back', async () => {
+    it('reads nothing after an own write when no suggestion is shown, other changes of the period may bring one back', async () => {
       pages(false)
       const w = render()
       await flushPromises()
       const emit = emitter(w)
-      expect([await emit('stored', 9), await emit('planned', 12), await emit('cancelled')]).toEqual([[], [], [null]])
+      expect([await emit('stored', 9), await emit('planned', 12), await emit('cancelled')]).toEqual([[], [null], [null]])
+    })
+
+    it('tries again with the next plan when the source could not be read', async () => {
+      pages(true)
+      const w = render()
+      await flushPromises()
+      const emit = emitter(w)
+      api.draftSource.mockRejectedValueOnce(new Error('Synthetic'))
+      expect([await emit('planned', 12), await emit('planned', 12), await emit('planned', 12)]).toEqual([[null], [null], []])
     })
 
     it('reads the source once when the records were applied to the draft', async () => {

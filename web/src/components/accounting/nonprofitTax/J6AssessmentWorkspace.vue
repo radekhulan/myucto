@@ -928,8 +928,8 @@ function periodStored(head?: number) {
 /** Obnova souhrnu skupin mimo změnu konceptu; tabulka řádků se obnoví na své stránce. */
 const groupsToken = ref(0)
 /**
- * Návrh titulu podle účtu ustupuje rozhodnutím období, revize konceptu je ale nehlídá. Načte znovu jen to, co nějaký návrh
- * ukazuje (`all` = i bez návrhu); stránka a filtr tabulky zůstanou.
+ * Návrh titulu podle účtu ustupuje rozhodnutím období, revize konceptu je ale nehlídá. Po vlastním zápisu stačí načíst
+ * znovu to, co návrh ukazuje; zrušení a změna od kolegy (`all`) můžou návrh i vrátit. Stránka a filtr tabulky zůstanou.
  */
 function refreshSuggestions(all: boolean) {
   if (all || groups.loading.value || [...groups.merged.value.groups.values()].some(group => group.title_suggested)) {
@@ -943,7 +943,12 @@ let plannedHead = 0
 function periodPlanned(head: number) {
   if (head === plannedHead) return
   plannedHead = head
-  refreshSuggestions(false)
+  refreshSuggestions(true)
+}
+/** Podklady se nepodařilo načíst: další náhled období je zkusí znovu, i když se stav období nezměnil. */
+function sourceFailed(value: unknown) {
+  plannedHead = -1
+  report(value)
 }
 /** Fond nebo vazbu u období změnila karta Financování. */
 function fundingStored() {
@@ -1500,7 +1505,7 @@ onMounted(() => {
         :resolvable="groupResolvable" :restore-disabled="!canRestore || !profileValid" :restore-reason="restoreReason"
         @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @open="groupOpenChanged" :leave-report="groupLeaveReport" @started="clearError" @period-records="(mode, group, label) => recordsPanel?.open(mode, { group }, false, label)" @show-rows="showGroupRows" @resolve="resolveGroupBlock" @declare-activity="openActivities" />
       <J6SourceTable v-else-if="active === 'source' && !stale" v-bind="sourceTabs.panel('rows')" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
-        :as-of="periodEnd" :editable="editable" @assess="assessSource" @rows="sourceLoaded" @failed="report" />
+        :as-of="periodEnd" :editable="editable" @assess="assessSource" @rows="sourceLoaded" @failed="sourceFailed" />
 
       <section v-else-if="active === 'decisions'" class="space-y-4">
         <p v-if="collectionState === 'loading' && !decisions.length" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.loading') }}</p>

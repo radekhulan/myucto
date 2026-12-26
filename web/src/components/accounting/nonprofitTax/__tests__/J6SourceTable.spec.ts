@@ -166,6 +166,16 @@ describe('J6 source table', () => {
     expect(w.get('[data-test=source-previous]').attributes('disabled')).toBeUndefined()
   })
 
+  it('reloads the shown page when the page being loaded failed', async () => {
+    api.draftSource.mockResolvedValueOnce(page({ after: 'page-2' })).mockRejectedValueOnce(new Error('Synthetic')).mockResolvedValueOnce(page({ after: 'page-2' }))
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=source-next]').trigger('click')
+    await flushPromises()
+    await (w.vm as unknown as { reload: () => Promise<void> }).reload()
+    expect(api.draftSource.mock.calls.map(call => call[3])).toEqual([null, 'page-2', null])
+  })
+
   it('reads the confirmed assessment through the workspace route without the decision filter or URL', async () => {
     state.route.query = { j6_kind: 'expense', j6_decided: 'yes' }
     const w = render({ assessmentId: 13 })
