@@ -59,6 +59,8 @@ final class ScanInboxAction
 
         $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());
         $this->logger->log('purchase_invoice.inbox_scanned', $userId, 'purchase_invoice', null, [
+            'already_running' => $result['already_running'],
+            'moved' => $result['moved'],
             'created' => $result['created'],
             'skipped' => $result['skipped'],
             'failed'  => $result['failed'],

@@ -103,7 +103,7 @@ $container = Bootstrap::buildContainer();
 $scanner   = $container->get(PurchaseInvoiceInboxScanner::class);
 
 $started      = microtime(true);
-$totalSummary = ['suppliers' => 0, 'created' => 0, 'queued' => 0, 'skipped' => 0, 'failed' => 0, 'details' => []];
+$totalSummary = ['suppliers' => 0, 'already_running' => 0, 'moved' => 0, 'created' => 0, 'queued' => 0, 'skipped' => 0, 'failed' => 0, 'details' => []];
 // Selhání celého skenu (výjimka) je chyba úlohy. Jednotlivý vadný soubor ne: zůstane
 // v přehledu non_imported, jinak by jedna rozbitá PDF shazovala každý běh cronu.
 $scanErrors = 0;
@@ -149,6 +149,8 @@ foreach ($supplierIds as $sid) {
         continue;
     }
     $totalSummary['suppliers']++;
+    $totalSummary['already_running'] += (int) $result['already_running'];
+    $totalSummary['moved'] += $result['moved'];
     $totalSummary['created'] += (int) ($result['created'] ?? 0);
     $totalSummary['queued']  += (int) ($result['queued'] ?? 0);
     $totalSummary['skipped'] += (int) ($result['skipped'] ?? 0);
@@ -157,6 +159,7 @@ foreach ($supplierIds as $sid) {
     // které vznikly, ale nesou varování ke spárovanému PDF (ty chce člověk vidět).
     foreach ($result['details'] ?? [] as $d) {
         $status = (string) ($d['status'] ?? '');
+        if ($status === 'failed' && empty($d['file'])) $scanErrors++;
         if (!in_array($status, ['imported', 'created', 'queued'], true) || !empty($d['warning'])) {
             $totalSummary['details'][] = ['supplier_id' => $sid] + $d;
         }
@@ -167,6 +170,8 @@ $ms = (int) ((microtime(true) - $started) * 1000);
 echo "[" . date('Y-m-d H:i:s') . "] scan-purchase-inbox ({$ms} ms): "
     . json_encode([
         'suppliers' => $totalSummary['suppliers'],
+        'already_running' => $totalSummary['already_running'],
+        'moved' => $totalSummary['moved'],
         'created'   => $totalSummary['created'],
         'queued'    => $totalSummary['queued'],
         'skipped'   => $totalSummary['skipped'],
@@ -210,6 +215,8 @@ $detailsForReport = array_slice(array_map(static function (array $d) use ($inbox
 
 $run->finish($scanErrors > 0 ? 'error' : 'ok', [
     'suppliers'           => $totalSummary['suppliers'],
+    'already_running'     => $totalSummary['already_running'],
+    'moved'               => $totalSummary['moved'],
     'created'             => $totalSummary['created'],
     'queued'              => $totalSummary['queued'],
     'skipped'             => $totalSummary['skipped'],

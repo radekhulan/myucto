@@ -83,13 +83,14 @@ const clear = () => {
 }
 const statusBadge = (s: string) => {
   if (s === 'queued') return 'bg-primary-50 text-primary-700 border-primary-500/40'
-  if (s === 'created') return 'bg-success-50 text-success-600 border-success-500/40'
+  if (s === 'created' || s === 'imported') return 'bg-success-50 text-success-600 border-success-500/40'
   if (s === 'skipped') return 'bg-warning-50 text-warning-600 border-warning-500/40'
   return 'bg-danger-50 text-danger-500 border-danger-500/40'
 }
 
 // ── Přijaté (scan inbox flow) ──────────────────────────────────────────────
 const scanRunning = ref(false)
+const scanTimedOut = ref(false)
 const scanResult = ref<InboxScanResult | null>(null)
 const scanDryRun = ref(false)
 
@@ -98,7 +99,7 @@ const scanDryRun = ref(false)
 // ty potřebují oko uživatele stejně jako selhání, jen z jiného důvodu.
 const notImportedItems = computed(() => {
   if (!scanResult.value) return []
-  return scanResult.value.details.filter(d => d.status === 'skipped' || d.status === 'failed' || !!d.warning)
+  return scanResult.value.details.filter(d => !['created', 'imported', 'queued'].includes(d.status) || !!d.warning)
 })
 
 // AI integration status — load při mount aby uživatel věděl, zda PDF bez ISDOC
@@ -117,14 +118,16 @@ onMounted(() => { void loadAiStatus(); void refreshApprovalMode() })
 // Kontrola vytěžených dokladů po skenu — okno přeskočí doklady bez hlášení.
 const reviewIds = ref<number[] | null>(null)
 const createdIds = computed(() => (scanResult.value?.details ?? [])
-  .filter(d => d.status === 'created' && d.purchase_invoice_id)
+  .filter(d => (d.status === 'created' || d.status === 'imported') && d.purchase_invoice_id)
   .map(d => d.purchase_invoice_id as number))
 
 async function runScan() {
   scanRunning.value = true
+  scanTimedOut.value = false
   scanResult.value = null
   try {
     scanResult.value = await purchaseInvoicesApi.scanInbox(scanDryRun.value)
+    if (scanResult.value.already_running) return
     toast.success(t('purchase_invoice.scan_inbox.result_summary', {
       created: scanResult.value.created,
       skipped: scanResult.value.skipped,
@@ -133,7 +136,9 @@ async function runScan() {
     if (scanResult.value.queued) toast.info(t('flow_setup.intake_scan_queued', { n: scanResult.value.queued }))
     if (createdIds.value.length) reviewIds.value = createdIds.value
   } catch (e) {
-    toast.error(apiErrorMessage(e))
+    const err = e as { response?: { status?: number }, code?: string }
+    scanTimedOut.value = err?.response?.status === 504 || err?.code === 'ECONNABORTED' || err?.code === 'ETIMEDOUT'
+    if (!scanTimedOut.value) toast.error(apiErrorMessage(e))
   } finally {
     scanRunning.value = false
   }
@@ -296,9 +301,13 @@ async function runScan() {
         </div>
 
         <!-- Scan result -->
-        <div v-if="scanResult" class="mt-4 bg-surface border border-neutral-200 rounded-lg p-4">
+        <p v-if="scanResult?.already_running || scanTimedOut" role="status" class="mt-4 rounded-md border border-warning-500/40 bg-warning-50 p-3 text-sm text-warning-700">
+          {{ scanTimedOut ? t('purchase_invoice.scan_inbox.timeout') : t('purchase_invoice.scan_inbox.already_running') }}
+        </p>
+        <div v-else-if="scanResult" class="mt-4 bg-surface border border-neutral-200 rounded-lg p-4">
           <div class="flex flex-wrap items-center gap-4 mb-3 text-sm">
             <div><span class="font-semibold text-success-600">{{ scanResult.created }}</span> {{ t('imports.summary_created') }}</div>
+            <div v-if="scanResult.moved">{{ t('purchase_invoice.scan_inbox.moved', { n: scanResult.moved }) }}</div>
             <div v-if="scanResult.queued" class="text-primary-700">{{ t('flow_setup.intake_scan_queued', { n: scanResult.queued }) }}</div>
             <div><span class="font-semibold text-warning-600">{{ scanResult.skipped }}</span> {{ t('imports.summary_skipped') }}</div>
             <div><span class="font-semibold text-danger-500">{{ scanResult.failed }}</span> {{ t('imports.summary_failed') }}</div>

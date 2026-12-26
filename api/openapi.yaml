@@ -14100,12 +14100,12 @@ paths:
       tags: [Purchase invoices]
       summary: Scan adresáře s PDF/ISDOC pro automatický import (admin/accountant only)
       description: |
-        Rekurzivně projde adresář nastavený v `cfg.purchase_invoice.inbox_dir`,
-        deduplikuje přes SHA-256 (vůči `purchase_invoices.pdf_hash`; stornovaný doklad se
-        za duplikát nepovažuje a soubor se naimportuje znovu jako nový doklad). Z PDF s embedded
-        ISDOC rozpozná data a automaticky vytvoří draft přijaté faktury. Pure PDF bez
-        ISDOC se přeskakují — pro AI extrakci použij endpoint
-        `POST /api/integrations/anthropic/extract` (BYOK).
+        Projde adresář `purchase_invoice.inbox_dir`. ISDOC má přednost, samostatné PDF
+        nebo fotografie může vytěžit nastavená AI. Duplicitní soubory rozpozná podle SHA-256
+        v `pdf_hash` či `source_hash` aktivních dokladů. Stornovaný doklad nový import neblokuje.
+        Pokud už sken této firmy běží (včetně cronu), vrátí ihned HTTP 200 s `already_running: true`.
+        Volitelný podadresář `purchase_invoice.move_processed_to` je ze skenu vyloučen.
+        Mimo zkušební režim se tam přesunou ověřené originály včetně dříve importovaných.
       parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
       requestBody:
         content:
@@ -67126,6 +67126,9 @@ components:
     InboxScanResult:
       type: object
       properties:
+        already_running: { type: boolean, description: Současně běží jiný sken stejné firmy. }
+        moved: { type: integer, description: Počet přesunutých souborů včetně dříve importovaných. }
+        queued: { type: integer }
         created: { type: integer }
         skipped: { type: integer }
         failed: { type: integer }
@@ -67139,8 +67142,11 @@ components:
               file: { type: string }
               status:
                 type: string
-                enum: [created, skipped, failed, rejected, mapper_pending, config_missing, inbox_missing, limit_reached]
+                enum: [created, imported, queued, skipped, failed, rejected, mapper_pending, config_missing, inbox_missing, limit_reached]
               reason: { type: [string, "null"] }
+              warning: { type: [string, "null"] }
+              paired_pdf: { type: [string, "null"] }
+              submission_id: { type: [integer, "null"] }
               purchase_invoice_id: { type: [integer, "null"] }
               isdoc_invoice_count: { type: [integer, "null"] }
               supplier_ic: { type: [string, "null"] }

@@ -406,7 +406,7 @@ Vazbu zrušíte tlačítkem **Zrušit vazbu** v detailu DDKP, dokud zálohu nevy
 Tento postup je pro správce. Dodavatelé vám posílají PDF e-mailem nebo máte sdílenou složku dokladů.
 
 1. V konfiguračním souboru `cfg.php` nastavte inbox adresář (viz [§ 23.11.20](#231120-scan-inbox-automaticky-import-z-adresare)).
-2. V seznamu `Nákup → Přijaté faktury` klikněte na **Nascanovat inbox**.
+2. V `Nákup → Import` ověřte vybranou firmu a klikněte na **Spustit scan**.
 3. Po skončení si přečtěte přehled: vytvořeno, přeskočeno, chyby a detail po souborech.
 
 **Jak poznáte, že je hotovo:** z nových souborů vznikly koncepty přijatých faktur.
@@ -1620,12 +1620,13 @@ v `cfg.php`:
 'purchase_invoice' => [
     'inbox_dir'         => 'C:/inetpub/wwwroot/myucto.cz/inbox',
     'inbox_recursive'   => true,
+    'move_processed_to' => '',
     'allowed_exts'      => ['pdf', 'isdoc', 'isdocx', 'xml', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'],
     'archive_storage'   => __DIR__ . '/storage/purchase-invoices',
 ],
 ```
 
-V seznamu Přijaté faktury klikněte na **Nascanovat inbox**:
+V `Nákup → Import` zkontrolujte vybranou firmu a klikněte na **Spustit scan**.
 
 - Aplikace rekurzivně projde nakonfigurovaný adresář.
 - **Soubory se shodným základem jména bere jako jednu zásilku.** Dorazí-li faktura obvyklou dvojicí `faktura.pdf` +
@@ -1634,7 +1635,7 @@ V seznamu Přijaté faktury klikněte na **Nascanovat inbox**:
   téhož adresáře a bez ohledu na velikost písmen.
 - Pro každý soubor spočte SHA-256. Pokud už některý soubor zásilky v systému je (archivované PDF nebo strojový originál),
   přeskočí se celá zásilka.
-- Soubory v adresáři po importu zůstávají. **Smažete-li koncept** (třeba soukromou fakturu, která do účetnictví nepatří),
+- Ve výchozím nastavení soubory v adresáři po importu zůstávají. **Smažete-li koncept** (třeba soukromou fakturu, která do účetnictví nepatří),
   aplikace si soubor zapamatuje a další sken ho přeskočí s důvodem „Koncept z tohoto souboru byl smazán". Totéž platí
   po odebrání PDF z dokladu. Chcete-li takový soubor přesto zpracovat, nahrajte ho ručně přes import.
 - Z PDF s vloženým ISDOC rozpozná data dodavatele a obsah.
@@ -1652,11 +1653,32 @@ V seznamu Přijaté faktury klikněte na **Nascanovat inbox**:
   tedy AI extrakce, nebo archivace k dokladu, leží-li vedle datový sourozenec. `HEIC`/`HEIF` z iPhonu potřebuje na
   serveru Imagick; bez něj se fotka v reportu ohlásí jako chyba s návodem převést ji do JPEG.
 
-Okno po skončení zobrazí přehled: vytvořeno, přeskočeno, chyby a detail po souborech.
+**Přesun zpracovaných originálů.** Prázdné `move_processed_to` ponechá soubory na místě.
+Pokud správce nastaví například `'move_processed_to' => 'zpracovano'`, sken přesune
+`inbox/dodavatel/faktura.pdf` do `inbox/zpracovano/dodavatel/faktura.pdf`. Cílovou složku
+při příštím procházení vynechá včetně jejích podsložek. Použijte relativní cestu pod inboxem
+bez `..` a symbolických odkazů. Neplatná cesta zastaví sken před importem. Ověřte oprávnění
+k vytváření podsložek, zápisu do cíle a odstranění zpracovaných souborů ze zdroje.
+
+- Při prvním běhu po zapnutí se přesunou i **dříve importované** soubory, pokud sken ověří jejich
+  kopie u aktivních faktur vybrané firmy. U dvojice ISDOC a PDF ověřuje obě přílohy.
+  Přesun nemění přílohy uložené na faktuře v `archive_storage`.
+- **Zkušební běh (bez zápisu)** nic nepřesouvá. Neúspěšné importy, odmítnuté doklady,
+  smazané koncepty a položky čekající ve frontě zůstávají na místě.
+- Jiný soubor stejného jména v cíli sken nepřepíše. Při kolizi nebo chybě kopírování
+  zkontrolujte upozornění v detailu. Po opravě spusťte sken znovu. Pokud v cíli už leží
+  identická kopie, sken ji ověří a dokončí přesun. Přehled počítá přesunuté soubory
+  samostatně, takže dvojice PDF a ISDOC znamená jeden doklad a dva soubory.
+
+**Souběh a dlouhé dávky.** Ruční i plánovaný sken sdílejí zámek pro každou firmu.
+Pokud už sken běží, další pokus to ihned oznámí a nezpracuje žádný soubor.
+Při vypršení času v prohlížeči (HTTP 504) může server dál pracovat. Nejdříve ověřte
+výsledek v přijatých fakturách. Na velké dávky, zvláště při vytěžování pomocí AI,
+používejte plánovaný sken na serveru.
 
 **Automatický sken cronem** (`api/bin/cron-scan-purchase-inbox.php`) potřebuje jednoznačnou vlastní firmu inboxu.
 V instalaci s více firmami nastavte v sekci `purchase_invoice` klíč `cron_supplier_id` na kladné ID existující
-firmy. Toto nastavení platí pouze pro automatický sken; ruční **Nascanovat inbox** importuje do firmy vybrané v UI.
+firmy. Toto nastavení platí pouze pro automatický sken. Ruční sken importuje do firmy vybrané v aplikaci.
 `inbox_dir` je společný pro celou instalaci a podadresáře nerozdělují doklady mezi firmy.
 
 Pokud `cron_supplier_id` chybí nebo je `null`, použije cron výslovně nastavené `app.default_supplier_id`,

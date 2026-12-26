@@ -15,6 +15,7 @@ use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionUploadService;
 use MyInvoice\Service\Invoice\PurchaseInvoiceCalculator;
 use PDO;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\NamedLockName;
 
 /**
  * Scan adresáře s PDF / ISDOC / fotkami pro automatické vytváření přijatých faktur.
@@ -95,6 +96,9 @@ final class PurchaseInvoiceInboxScanner
     /**
      * @return array{
      *     created: int,
+     *     queued: int,
+     *     moved: int,
+     *     already_running: bool,
      *     skipped: int,
      *     failed: int,
      *     dry_run: bool,
@@ -159,6 +163,35 @@ final class PurchaseInvoiceInboxScanner
             ]]);
         }
 
+        $pdo = $this->db->pdo();
+        $lock = NamedLockName::for($this->db, 'purchase_inbox_scan', $supplierId);
+        $stmt = $pdo->prepare('SELECT IF(IS_USED_LOCK(?) = CONNECTION_ID(), 0, GET_LOCK(?, 0))');
+        $stmt->execute([$lock, $lock]);
+        $acquired = $stmt->fetchColumn();
+        if ((string) $acquired === '0') {
+            $detail = ['file' => '', 'status' => 'skipped', 'reason' => 'Skenování inboxu této firmy už probíhá.'];
+            if ($progress !== null) $progress(['phase' => 'result'] + $detail);
+            return ['already_running' => true, 'skipped' => 1] + $this->emptyResult($inboxReal, $dryRun, [$detail]);
+        }
+        if ((string) $acquired !== '1') {
+            throw new \RuntimeException('Nelze získat zámek pro skenování inboxu.');
+        }
+        try {
+            return $this->scanLocked($inboxReal, $supplierId, $userId, $dryRun, $progress);
+        } finally {
+            $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
+        }
+    }
+
+    private function scanLocked(string $inboxReal, int $supplierId, int $userId, bool $dryRun, ?callable $progress): array
+    {
+        $destination = (string) $this->config->get('purchase_invoice.move_processed_to', '');
+        try {
+            $processed = $destination !== '' ? new InboxProcessedFiles($inboxReal, $destination) : null;
+        } catch (\InvalidArgumentException $e) {
+            $detail = ['file' => '', 'status' => 'failed', 'reason' => $e->getMessage()];
+            return ['failed' => 1] + $this->emptyResult($inboxReal, $dryRun, [$detail]);
+        }
         $recursive = (bool) $this->config->get('purchase_invoice.inbox_recursive', true);
         $allowedExts = (array) $this->config->get('purchase_invoice.allowed_exts', self::DEFAULT_ALLOWED_EXTS);
         $allowedExts = array_map('strtolower', $allowedExts);
@@ -166,7 +199,7 @@ final class PurchaseInvoiceInboxScanner
         $details = [];
         $counters = ['created' => 0, 'queued' => 0, 'skipped' => 0, 'failed' => 0];
 
-        $groups = InboxFileGrouper::group($this->listFiles($inboxReal, $recursive, $allowedExts));
+        $groups = InboxFileGrouper::group($this->listFiles($inboxReal, $recursive, $allowedExts, $processed));
         $totalGroups = count($groups);
 
         // Helper closure — wrap detail push + počítadlo + progress callback (pokud existuje).
@@ -227,6 +260,9 @@ final class PurchaseInvoiceInboxScanner
                 continue;
             }
             $filesProcessed += count($members);
+            if ($processed !== null && !$dryRun && count($members) === count($group->members())) {
+                $processed->remember($members[$primary]['real'], $members);
+            }
 
             // 2) Dedup — stačí, aby už systém znal KTERÝKOLIV soubor zásilky.
             $known = null;
@@ -311,7 +347,10 @@ final class PurchaseInvoiceInboxScanner
             $this->emitExtras($group, $members, $emit, 'Duplicitní sourozenec téže zásilky');
         }
 
+        $moved = $processed?->moveImported($this->db, $supplierId, $this->pdfArchiver, $details) ?? 0;
         return [
+            'already_running' => false,
+            'moved'     => $moved,
             'created'   => $counters['created'],
             'queued'    => $counters['queued'],
             'skipped'   => $counters['skipped'],
@@ -378,6 +417,11 @@ final class PurchaseInvoiceInboxScanner
         $bytes = @file_get_contents($real);
         if ($bytes === false) {
             $emit(['file' => $real, 'status' => 'rejected', 'reason' => 'Nelze načíst obsah souboru']);
+            return true;
+        }
+
+        if (hash('sha256', $bytes) !== $members[$dataPath]['sha']) {
+            $emit(['file' => $real, 'status' => 'skipped', 'reason' => 'Soubor se během skenu změnil']);
             return true;
         }
 
@@ -491,7 +535,10 @@ final class PurchaseInvoiceInboxScanner
         }
         // Bajty souboru z inboxu: podle nich se pozná změna souboru během skenu (u fotky
         // `$bytes` níže nese převedené PDF, ale identitou zůstává soubor z inboxu).
-        $original = $bytes;
+        if (hash('sha256', $bytes) !== $pdf['sha']) {
+            $emit(['file' => $real, 'status' => 'skipped', 'reason' => $reasonPrefix . 'Soubor se během skenu změnil']);
+            return;
+        }
 
         // Fotka dokladu → normalizuj na PDF ještě před rozhodováním, stejně jako to
         // dělá nahrávací cesta (issue #75). Od téhle chvíle je v `$bytes` PDF, takže
@@ -521,7 +568,7 @@ final class PurchaseInvoiceInboxScanner
         // AI fallback jde jen pro nakonfigurovaného tenanta a mimo dry-run.
         if ($decision->useLlm) {
             if (!$dryRun && $this->isAiConfigured($supplierId)) {
-                $this->processAiPdf($real, $pdf['sha'], $original, $bytes, $isPhoto, $supplierId, $userId, $emit, $reasonPrefix);
+                $this->processAiPdf($real, $pdf['sha'], $bytes, $isPhoto, $supplierId, $userId, $emit, $reasonPrefix);
                 return;
             }
 
@@ -582,7 +629,6 @@ final class PurchaseInvoiceInboxScanner
     private function processAiPdf(
         string $file,
         string $sha256,
-        string $original,
         string $bytes,
         bool $isPhoto,
         int $supplierId,
@@ -590,11 +636,6 @@ final class PurchaseInvoiceInboxScanner
         callable $emit,
         string $reasonPrefix,
     ): void {
-        if (hash('sha256', $original) !== $sha256) {
-            $emit(['file' => $file, 'status' => 'skipped', 'reason' => $reasonPrefix . 'Soubor se během skenu změnil']);
-            return;
-        }
-
         $lock = $this->aiAttempts->tryLock($supplierId, $sha256);
         if ($lock === null) {
             $emit(['file' => $file, 'status' => 'skipped', 'reason' => $reasonPrefix . 'AI extrakci už zpracovává jiný sken']);
@@ -708,7 +749,7 @@ final class PurchaseInvoiceInboxScanner
     /**
      * @return list<string>
      */
-    private function listFiles(string $dir, bool $recursive, array $allowedExts): array
+    private function listFiles(string $dir, bool $recursive, array $allowedExts, ?InboxProcessedFiles $processed): array
     {
         $out = [];
         $stack = [$dir];
@@ -719,8 +760,9 @@ final class PurchaseInvoiceInboxScanner
             foreach ($entries as $entry) {
                 if ($entry === '.' || $entry === '..') continue;
                 $path = $current . DIRECTORY_SEPARATOR . $entry;
+                if (is_link($path) || $processed?->excludes($path)) continue;
                 if (is_dir($path)) {
-                    if ($recursive) $stack[] = $path;
+                    if ($recursive && InboxProcessedFiles::canonical($path)) $stack[] = $path;
                     continue;
                 }
                 $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
@@ -747,8 +789,9 @@ final class PurchaseInvoiceInboxScanner
     private function archivePdf(int $purchaseInvoiceId, int $supplierId, string $sourcePath, string $sha256, int $size): void
     {
         $bytes = @file_get_contents($sourcePath);
-        $mime  = $bytes === false ? null : $this->images->detectImageMime($bytes);
-        if ($bytes !== false && $mime !== null) {
+        if ($bytes === false || hash('sha256', $bytes) !== $sha256) return;
+        $mime = $this->images->detectImageMime($bytes);
+        if ($mime !== null) {
             try {
                 $this->pdfArchiver->archiveBytes(
                     $purchaseInvoiceId, $supplierId, $this->images->convert($bytes, $mime),
@@ -798,6 +841,9 @@ final class PurchaseInvoiceInboxScanner
     private function emptyResult(string $inboxDir, bool $dryRun, array $details): array
     {
         return [
+            'already_running' => false,
+            'moved'     => 0,
+            'queued'    => 0,
             'created'   => 0,
             'skipped'   => 0,
             'failed'    => 0,

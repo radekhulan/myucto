@@ -156,9 +156,11 @@ final class PurchaseInboxAiRetryTest extends StockTestCase
     private function scanner(AiPdfExtractor $extractor): PurchaseInvoiceInboxScanner
     {
         $config = $this->container->get(Config::class);
+        $defaults = $config->all();
+        unset($defaults['purchase_invoice']['allowed_exts']);
         return $this->container->make(PurchaseInvoiceInboxScanner::class, [
-            'config' => new Config(array_replace_recursive($config->all(), [
-                'purchase_invoice' => ['inbox_dir' => $this->inbox],
+            'config' => new Config(array_replace_recursive($defaults, [
+                'purchase_invoice' => ['inbox_dir' => $this->inbox, 'move_processed_to' => ''],
             ]), $config->dataDir()),
             'aiExtractor' => $extractor,
         ]);

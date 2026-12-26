@@ -9,6 +9,7 @@ use MyInvoice\Action\PurchaseInvoice\DeletePurchaseInvoiceAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\NamedLockName;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\ClientRepository;
@@ -70,9 +71,11 @@ final class PurchaseInboxPdfIsdocPairingTest extends TestCase
             $this->container = $c;
             $this->db = $c->get(Connection::class);
             // Config je immutable → scanner sestavíme ručně s inbox_dir mířícím do tempu.
+            $defaults = $c->get(Config::class)->all();
+            unset($defaults['purchase_invoice']['allowed_exts']);
             $config = new Config(
-                array_replace_recursive($c->get(Config::class)->all(), [
-                    'purchase_invoice' => ['inbox_dir' => $this->inboxDir, 'inbox_recursive' => true],
+                array_replace_recursive($defaults, [
+                    'purchase_invoice' => ['inbox_dir' => $this->inboxDir, 'inbox_recursive' => true, 'move_processed_to' => ''],
                 ]),
                 $c->get(Config::class)->dataDir(),
             );
@@ -136,11 +139,189 @@ final class PurchaseInboxPdfIsdocPairingTest extends TestCase
             $this->db->close();
         }
         if ($this->inboxDir !== '' && is_dir($this->inboxDir)) {
-            foreach ((array) glob($this->inboxDir . DIRECTORY_SEPARATOR . '*') as $f) {
-                @unlink((string) $f);
+            $files = new \RecursiveDirectoryIterator($this->inboxDir, \FilesystemIterator::SKIP_DOTS);
+            foreach (new \RecursiveIteratorIterator($files, \RecursiveIteratorIterator::CHILD_FIRST) as $f) {
+                if ($f->isDir() && !$f->isLink()) {
+                    rmdir($f->getPathname());
+                } else {
+                    unlink($f->getPathname());
+                }
             }
             @rmdir($this->inboxDir);
         }
+    }
+
+    private function scannerWithMove(string $destination = 'processed'): PurchaseInvoiceInboxScanner
+    {
+        $config = $this->container->get(Config::class);
+        $defaults = $config->all();
+        unset($defaults['purchase_invoice']['allowed_exts']);
+        return $this->container->make(PurchaseInvoiceInboxScanner::class, [
+            'config' => new Config(array_replace_recursive($defaults, [
+                'purchase_invoice' => ['inbox_dir' => $this->inboxDir, 'inbox_recursive' => true, 'move_processed_to' => $destination],
+            ]), $config->dataDir()),
+        ]);
+    }
+
+    public function testSupplierLockCoversIsdocAndIsReleasedEvenOnException(): void
+    {
+        $vs = $this->vsPrefix . '1';
+        $this->write('doc.isdoc', $this->minimalIsdoc($vs, '1210.00'));
+        $other = Connection::withoutSharedTestConnection(fn () => new Connection($this->container->get(Config::class)));
+        $name = NamedLockName::for($other, 'purchase_inbox_scan', $this->supplierId);
+        $lock = $other->pdo()->prepare('SELECT GET_LOCK(?, 0)');
+        $lock->execute([$name]);
+        self::assertSame(1, (int) $lock->fetchColumn());
+        try {
+            $result = $this->scanner->scan($this->supplierId, $this->userId);
+            self::assertTrue($result['already_running']);
+            self::assertSame(1, $result['skipped']);
+            self::assertStringContainsString('už probíhá', $result['details'][0]['reason']);
+            self::assertNull($this->loadCreated($vs));
+            self::assertFalse($this->scanner->scan($this->supplierId + 1, $this->userId, true)['already_running']);
+        } finally {
+            $other->pdo()->prepare('SELECT RELEASE_LOCK(?)')->execute([$name]);
+            $other->close();
+        }
+
+        try {
+            $this->scanner->scan($this->supplierId, $this->userId, progress: function () {
+                self::assertTrue($this->scanner->scan($this->supplierId, $this->userId)['already_running']);
+                throw new \RuntimeException('interrupt');
+            });
+            self::fail('Sken měl být přerušen.');
+        } catch (\RuntimeException $e) {
+            self::assertSame('interrupt', $e->getMessage());
+        }
+        self::assertSame(1, $this->scanner->scan($this->supplierId, $this->userId)['created']);
+        self::assertSame(1, $this->scanner->scan($this->supplierId, $this->userId)['skipped']);
+    }
+
+    public function testIndependentScanCannotImportEmbeddedIsdocAndIsdocxAgain(): void
+    {
+        $vs = $this->vsPrefix . '1';
+        $mpdf = new Mpdf(['tempDir' => sys_get_temp_dir(), 'default_font' => 'dejavusans']);
+        $mpdf->SetAssociatedFiles([[
+            'content' => $this->minimalIsdoc($vs, '1210.00'),
+            'name' => 'invoice.isdoc', 'mime' => 'application/x-isdoc',
+            'description' => 'ISDOC', 'AFRelationship' => 'Source',
+        ]]);
+        $mpdf->WriteHTML('<p>' . $vs . '</p>');
+        $pdf = $mpdf->Output('', \Mpdf\Output\Destination::STRING_RETURN);
+        $this->write('embedded.pdf', $pdf);
+
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($this->inboxDir . '/package.isdocx', \ZipArchive::CREATE));
+        $zip->addFromString('invoice.isdoc', $this->minimalIsdoc($this->vsPrefix . '2', '1210.00'));
+        $zip->addFromString('invoice.pdf', $this->pdfBytes($this->vsPrefix . '2'));
+        $zip->close();
+        $package = file_get_contents($this->inboxDir . '/package.isdocx');
+
+        $config = $this->container->get(Config::class);
+        $other = Connection::withoutSharedTestConnection(fn () => new Connection($config));
+        $manualScan = $this->container->make(PurchaseInvoiceInboxScanner::class, [
+            'db' => $other,
+            'config' => new Config(['purchase_invoice' => ['inbox_dir' => $this->inboxDir]], $config->dataDir()),
+        ]);
+        $contended = [];
+        try {
+            $result = $this->scannerWithMove()->scan($this->supplierId, $this->userId, progress: function ($event) use ($manualScan, &$contended) {
+                if ($event['phase'] === 'start') {
+                    $contended[] = $manualScan->scan($this->supplierId, $this->userId)['already_running'];
+                }
+            });
+        } finally {
+            $other->close();
+        }
+        self::assertSame([true, true], $contended);
+        self::assertSame(2, $result['created'], json_encode($result, JSON_UNESCAPED_UNICODE));
+        self::assertSame(2, $result['moved'], json_encode($result, JSON_UNESCAPED_UNICODE));
+        self::assertSame($pdf, file_get_contents($this->inboxDir . '/processed/embedded.pdf'));
+        self::assertSame($package, file_get_contents($this->inboxDir . '/processed/package.isdocx'));
+        $stmt = $this->db->pdo()->prepare('SELECT count(*) FROM purchase_invoices WHERE supplier_id = ? AND pdf_hash = ?');
+        $stmt->execute([$this->supplierId, hash('sha256', $pdf)]);
+        self::assertSame(1, (int) $stmt->fetchColumn());
+    }
+
+    public function testMovePreservesPairsAndSubdirectoriesAndSkipsProcessedTree(): void
+    {
+        mkdir($this->inboxDir . '/incoming');
+        $vs = $this->vsPrefix . '1';
+        $xml = $this->minimalIsdoc($vs, '1210.00');
+        $pdf = $this->pdfBytes("Variabilní symbol: {$vs}<br>Celkem k úhradě 1 210,00 Kč");
+        $this->write('incoming/doc.isdoc', $xml);
+        $this->write('incoming/doc.pdf', $pdf);
+        $scanner = $this->scannerWithMove('archive/processed/');
+        self::assertSame(0, $scanner->scan($this->supplierId, $this->userId, true)['moved']);
+        self::assertDirectoryDoesNotExist($this->inboxDir . '/archive');
+        $result = $scanner->scan($this->supplierId, $this->userId);
+        self::assertSame(1, $result['created']);
+        self::assertSame(2, $result['moved'], json_encode($result, JSON_UNESCAPED_UNICODE));
+        foreach (['isdoc' => $xml, 'pdf' => $pdf] as $ext => $bytes) {
+            self::assertFileDoesNotExist($this->inboxDir . '/incoming/doc.' . $ext);
+            self::assertSame($bytes, file_get_contents($this->inboxDir . '/archive/processed/incoming/doc.' . $ext));
+        }
+        $this->write('archive/processed/invalid.isdoc', 'invalid');
+        self::assertSame([], $scanner->scan($this->supplierId, $this->userId)['details']);
+    }
+
+    public function testPreviouslyImportedMovesOnlyIfMatchingInternalCopyExists(): void
+    {
+        $vs = $this->vsPrefix . '1';
+        $this->write('old.xml', $this->minimalIsdoc($vs, '1210.00'));
+        $first = $this->scanner->scan($this->supplierId, $this->userId);
+        self::assertSame(0, $first['moved']);
+        self::assertFileExists($this->inboxDir . '/old.xml');
+        $scanner = $this->scannerWithMove();
+        $result = $scanner->scan($this->supplierId, $this->userId);
+        self::assertSame(1, $result['skipped']);
+        self::assertSame(1, $result['moved']);
+        self::assertFileExists($this->inboxDir . '/processed/old.xml');
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET source_path = 'missing-file' WHERE supplier_id = ? AND id = ?")
+            ->execute([$this->supplierId, $first['details'][0]['purchase_invoice_id']]);
+        $this->write('again.xml', $this->minimalIsdoc($vs, '1210.00'));
+        $result = $scanner->scan($this->supplierId, $this->userId);
+        self::assertSame(0, $result['moved']);
+        self::assertArrayHasKey('warning', $result['details'][0]);
+        self::assertFileExists($this->inboxDir . '/again.xml');
+    }
+
+    public function testCollisionChangedFileAndInvalidImportStayInInbox(): void
+    {
+        mkdir($this->inboxDir . '/processed');
+        $this->write('processed/doc.isdoc', 'original');
+        $this->write('doc.isdoc', $this->minimalIsdoc($this->vsPrefix . '1', '1210.00'));
+        $this->write('changed.isdoc', $this->minimalIsdoc($this->vsPrefix . '2', '1210.00'));
+        $this->write('invalid.xml', 'bad');
+        $result = $this->scannerWithMove()->scan($this->supplierId, $this->userId, progress: function ($event) {
+            if ($event['phase'] === 'result' && basename($event['file']) === 'changed.isdoc') {
+                $this->write('changed.isdoc', 'another document');
+            }
+        });
+        self::assertSame(2, $result['created']);
+        self::assertSame(1, $result['failed']);
+        self::assertSame(0, $result['moved']);
+        self::assertCount(2, array_column($result['details'], 'warning'));
+        self::assertSame('original', file_get_contents($this->inboxDir . '/processed/doc.isdoc'));
+        self::assertSame('another document', file_get_contents($this->inboxDir . '/changed.isdoc'));
+        self::assertFileExists($this->inboxDir . '/doc.isdoc');
+        self::assertFileExists($this->inboxDir . '/invalid.xml');
+    }
+
+    public function testInvalidOrLinkedDestinationNeverMovesSources(): void
+    {
+        $this->write('doc.isdoc', $this->minimalIsdoc($this->vsPrefix . '1', '1210.00'));
+        $destinations = ['../out', '.', 'a/../b', '/tmp', 'C:\\outside'];
+        if (DIRECTORY_SEPARATOR === '/' && symlink($this->inboxDir, $this->inboxDir . '/loop')) {
+            $destinations[] = 'loop/another';
+        }
+        foreach ($destinations as $destination) {
+            $result = $this->scannerWithMove($destination)->scan($this->supplierId, $this->userId);
+            self::assertSame(1, $result['failed'], $destination);
+            self::assertSame(0, $result['created']);
+            self::assertFileExists($this->inboxDir . '/doc.isdoc');
+        }
+        self::assertSame(1, $this->scannerWithMove()->scan($this->supplierId, $this->userId)['moved']);
     }
 
     /**
@@ -365,6 +546,9 @@ final class PurchaseInboxPdfIsdocPairingTest extends TestCase
 
         $second = $this->scanner->scan($this->supplierId, $this->userId);
         self::assertSame(0, $second['created'], 'druhý běh fotku nenaimportuje znovu');
+        $moved = $this->scannerWithMove()->scan($this->supplierId, $this->userId);
+        self::assertSame(2, $moved['moved']);
+        self::assertSame($jpeg, file_get_contents($this->inboxDir . '/processed/faktura-foto.jpg'));
         self::assertSame('Již importováno', $second['details'][0]['reason'] ?? '');
     }
 
@@ -376,7 +560,6 @@ final class PurchaseInboxPdfIsdocPairingTest extends TestCase
         ob_start();
         imagejpeg($img, null, 85);
         $bytes = (string) ob_get_clean();
-        imagedestroy($img);
         return $bytes;
     }
 

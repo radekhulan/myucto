@@ -982,7 +982,7 @@ export interface PurchaseListMeta {
 
 export interface InboxScanResultDetail {
   file: string
-  status: 'created' | 'queued' | 'skipped' | 'failed' | 'rejected' | 'mapper_pending' | 'config_missing' | 'inbox_missing' | 'limit_reached'
+  status: 'created' | 'imported' | 'queued' | 'skipped' | 'failed' | 'rejected' | 'mapper_pending' | 'config_missing' | 'inbox_missing' | 'limit_reached'
   reason?: string
   purchase_invoice_id?: number
   submission_id?: number
@@ -990,11 +990,13 @@ export interface InboxScanResultDetail {
   supplier_ic?: string | null
   /** PDF spárované s ISDOC podle shodného základu jména (bez volání AI). */
   paired_pdf?: string | null
-  /** Měkké varování: spárované PDF si s daty nesedí (doklad přesto vznikl i s přílohou). */
+  /** Upozornění na nesoulad PDF s daty nebo problém při přesunu originálů. */
   warning?: string
 }
 
 export interface InboxScanResult {
+  already_running?: boolean
+  moved?: number
   created: number
   queued?: number
   skipped: number

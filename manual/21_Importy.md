@@ -915,9 +915,11 @@ tlačítkem **Spustit scan**. Volba **Zkušební běh (bez zápisu)** vrátí re
 vytvoření dokladů. Nezpracované a chybné soubory zůstávají v samostatném seznamu
 s důvodem, aby se neztratily v souhrnných počtech. Adresář se nastavuje v
 konfiguraci instalace; u spravované instalace ho nastavuje provozovatel a scan
-nejde spustit z aplikace.
+nejde spustit z aplikace. Ruční sken i cron pro stejnou firmu používají společný
+zámek. Pokud už sken běží, druhý se nespustí. Pro složku platí limit 500 souborů
+na běh a 20 MiB na soubor. Volitelný přesun zpracovaných originálů popisuje § 23.11.20.
 
-**Limity.** Platí stejné limity jako u ostatních importů: nejvýše 5000 souborů,
+**Limity nahrávání přes formulář.** Platí stejné limity jako u ostatních importů: nejvýše 5000 souborů,
 40 MiB na soubor a 128 MiB na dávku (viz [§ 21.9.1](#2191-limity-nahravani-a-beh-na-pozadi)); právě velké dávky jsou důvod, proč import běží na pozadí. Zápis
 vyžaduje oprávnění k importu; všechny výsledky jsou omezené na aktuální firmu.
 Souběžně běží nejvýše jeden import na firmu; pokus o druhý skončí odkazem na ten

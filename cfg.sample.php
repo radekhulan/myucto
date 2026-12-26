@@ -820,7 +820,7 @@ return [
             'private_key_file' => '',
             'broker_connections' => [],
         ]],
-        'move_processed_to' => '',                   // volitelný podadresář (např. 'processed'); prázdné = soubory zůstanou na místě a budou skipnuté při dalším scanu díky pdf_hash dedup
+        'move_processed_to' => '',                   // relativní podadresář inboxu (např. 'processed') pro ověřené importy včetně starších, se zachováním podsložek. Prázdné = bez přesunu.
         'archive_storage'   => __DIR__ . '/storage/purchase-invoices', // kam přesouvat originální PDF po importu (mimo webroot)
     ],
 
