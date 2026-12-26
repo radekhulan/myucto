@@ -214,7 +214,7 @@ final class J6WorkingStore
             // Řádek už drží jiný fond: chyba nese kotvy obou, aby šlo poznat, ze kterého ho odebrat.
             $holder = (string) $this->scalar('SELECT anchor FROM {funding_members} WHERE pool_kind=? AND member_id=?', [$kind, $memberId]);
             throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete',
-                'Řádek je členem dvou fondů téhož druhu, smí být jen v jednom. Odeberte ho z fondu, kam nepatří.',
+                'Řádek je členem dvou fondů téhož druhu, smí být jen v jednom. Odeberte ho z fondu, kam nepatří; fond, jehož je kotvou, jde jen zrušit celý.',
                 sourceId: $memberId, context: ['pool_anchors' => [$holder, $anchor]]);
         }
     }

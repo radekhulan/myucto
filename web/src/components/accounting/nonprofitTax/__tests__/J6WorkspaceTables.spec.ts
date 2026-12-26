@@ -133,14 +133,14 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
   })
 
   it('names the funded cost and the missing rows of its credit note instead of internal ids', async () => {
-    const context = (document_no: string) => ({ entry_id: 3, date: '2026-05-31', document_no, description: 'Synthetic', partner: null, account_code: '518', amount_cents: 8000 })
+    const context = (document_no: string) => ({ entry_id: 3, date: '2026-05-31', document_no, description: 'Synthetic', partner: null, account_code: '518', side: 'debit', amount_cents: 8000 })
     api.preview.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_funding_native_credit_note', message: 'Synthetic remedy.',
       source_id: 'line:5', missing_source_ids: ['line:6'], missing_count: 3, lines: { 'line:5': context('SYN-5'), 'line:6': context('SYN-6') } } } } })
     const w = render()
     await flushPromises()
     await w.get('[data-action=preview]').trigger('click')
     await flushPromises()
-    expect(w.text()).toContain('Synthetic remedy. nonprofitTaxJ6.fundedCostRow {"row":"SYN-5 · Synthetic · 518 · 80,00')
+    expect(w.text()).toContain('Synthetic remedy. nonprofitTaxJ6.fundedCostRow {"row":"SYN-5 · Synthetic · 518 nonprofitTaxJ6.jointChange.sides.debit · 80,00')
     expect(w.text()).toContain('nonprofitTaxJ6.missingCorrectionRows {"rows":"SYN-6')
     expect(w.text()).toContain('nonprofitTaxJ6.missingCorrectionMore {"count":2}')
   })
@@ -157,26 +157,32 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     expect(text).toContain('Synthetic remedy. nonprofitTaxJ6.errorRow {"row":"SYN-5 · Synthetic refund · ')
     expect(w.findAllComponents(RouterLink).find(link => link.attributes('data-test') === 'error-entry')?.props()).toEqual({ to: journalEntryLink(3) })
     // Text řádku rozliší řádky jednoho zápisu; shodný s popisem se neopakuje.
-    for (const [text, label] of [['Synthetic part', 'SYN-5 · Synthetic refund · Synthetic part · 518 · 80,00'], ['Synthetic refund', 'SYN-5 · Synthetic refund · 518 · 80,00'],
-      ['Synthetic refund of part B', 'SYN-5 · Synthetic refund of part B · 518'], [null, 'SYN-5 · Synthetic refund · 518 · 80,00']] as const) {
-      refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: 'SYN-5', description: 'Synthetic refund', partner: null, line_text: text, account_code: '518', amount_cents: 8000 } })
+    for (const [text, label] of [['Synthetic part', 'SYN-5 · Synthetic refund · Synthetic part · 518 nonprofitTaxJ6.jointChange.sides.debit · 80,00'], ['Synthetic refund', 'SYN-5 · Synthetic refund · 518 nonprofitTaxJ6.jointChange.sides.debit · 80,00'],
+      ['Synthetic refund of part B', 'SYN-5 · Synthetic refund of part B · 518 '], [null, 'SYN-5 · Synthetic refund · 518 nonprofitTaxJ6.jointChange.sides.debit · 80,00']] as const) {
+      refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: 'SYN-5', description: 'Synthetic refund', partner: null, line_text: text, account_code: '518', side: 'debit', amount_cents: 8000 } })
       await w.get('[data-action=preview]').trigger('click')
       await flushPromises()
       expect(w.get('[role=alert]').text()).toContain('{"row":"' + label)
     }
     for (const [description, text, label] of [['SYN-5 Refund', null, 'SYN-5 Refund · 31.'], ['Refund SYN-5', null, 'Refund SYN-5 · 31.'], ['SYN-5: refund', null, 'SYN-5: refund · 31.'],
-      ['Refund part B', 'Refund', 'SYN-5 · Refund part B · 31.'], ['Refund SYN-55', null, 'SYN-5 · Refund SYN-55 · 31.']] as const) {
+      ['Refund part B', 'Refund', 'SYN-5 · Refund part B · Refund · 31.'], ['Refund SYN-55', null, 'SYN-5 · Refund SYN-55 · 31.'], ['Refund, part B', 'Refund part B', 'SYN-5 · Refund part B · 31.']] as const) {
       refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: 'SYN-5', description, partner: null, line_text: text } })
+      await w.get('[data-action=preview]').trigger('click')
+      await flushPromises()
+      expect(w.get('[role=alert]').text()).toContain('{"row":"' + label)
+    }
+    for (const [description, label] of [['12 Refund', '12 Refund · 31.'], ['Refund 12', '12 · Refund 12 · 31.']] as const) {
+      refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: '12', description, partner: null } })
       await w.get('[data-action=preview]').trigger('click')
       await flushPromises()
       expect(w.get('[role=alert]').text()).toContain('{"row":"' + label)
     }
     // Řádek ve dvou fondech: hláška pojmenuje i druhý fond.
     api.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic conflict.', source_id: 'line:1', pool_anchors: ['line:2', 'line:3'],
-      lines: { 'line:1': { entry_id: 3, date: null, document_no: 'SYN-1', description: null, partner: null }, 'line:2': { entry_id: 4, date: null, document_no: 'SYN-2', description: null, partner: null, account_code: '648', amount_cents: -4000 }, 'line:3': { entry_id: 4, date: null, document_no: 'SYN-2', description: null, partner: null, account_code: '648', amount_cents: 7000 } } } } } })
+      lines: { 'line:1': { entry_id: 3, date: null, document_no: 'SYN-1', description: null, partner: null }, 'line:2': { entry_id: 4, date: null, document_no: 'SYN-2', description: null, partner: null, account_code: '648', side: 'debit', amount_cents: 4000 }, 'line:3': { entry_id: 4, date: null, document_no: 'SYN-2', description: null, partner: null, account_code: '648', side: 'credit', amount_cents: 7000 } } } } } })
     await w.get('[data-action=preview]').trigger('click')
     await flushPromises()
-    expect(w.get('[role=alert]').text()).toMatch(/errorRow \{"row":"SYN-1.*errorPools \{"rows":"SYN-2 · 648 · -40,00.*; SYN-2 · 648 · 70,00/)
+    expect(w.get('[role=alert]').text()).toMatch(/errorRow \{"row":"SYN-1.*errorPools \{"rows":"SYN-2 · 648 \S+debit · 40,00.*; SYN-2 · 648 \S+credit · 70,00/)
     // Zápis bez čísla dokladu ani řádek, který už v deníku není, číslo řádku neukáže.
     refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: null, description: 'Synthetic refund', partner: null } })
     await w.get('[data-action=preview]').trigger('click')

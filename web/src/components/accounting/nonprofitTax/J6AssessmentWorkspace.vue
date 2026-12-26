@@ -387,13 +387,16 @@ function fundingRowsOf(value: unknown): string {
     + (typeof data.missing_count === 'number' && data.missing_count > missing.length ? ' ' + t('nonprofitTaxJ6.missingCorrectionMore', { count: data.missing_count - missing.length }) : '')
 }
 type ErrorRow = { label: string; entry: number }
-/** Doklad, popis zápisu a text řádku bez opakování; účet a částka odliší řádky jednoho zápisu. */
+/** Doklad, popis zápisu a text řádku bez opakování; účet, strana a částka odliší řádky jednoho zápisu. */
 function errorLineLabel(line: J6LineContext): string {
-  const texts = [line.document_no, line.description, line.line_text].map(text => text?.trim() ?? '')
-  // Krátký text (číslo dokladu „1“) se v delším najde i náhodou, vynechá se jen při úplné shodě.
-  const inside = (text: string, other: string) => text.length > 3 && (' ' + other.replace(/[^\p{L}\p{N}/_-]+/gu, ' ') + ' ').includes(' ' + text.replace(/[^\p{L}\p{N}/_-]+/gu, ' ') + ' ')
-  const named = texts.filter((text, index) => text !== '' && !texts.some((other, at) => at !== index && (other === text ? at > index : inside(text, other))))
-  return [...named, line.account_code, line.amount_cents === undefined ? null : money(line.amount_cents), dateLabel(locale.value, line.date)].filter(Boolean).join(' · ')
+  const words = (text: string | null | undefined) => (text ?? '').replace(/[^\p{L}\p{N}/_-]+/gu, ' ').trim()
+  const [number, description, text] = [words(line.document_no), words(line.description), words(line.line_text)]
+  const starts = (other: string, start: string) => (other + ' ').startsWith(start + ' ')
+  // Krátké číslo dokladu („1“) se uvnitř textu najde i náhodou, proto se tam hledá až delší.
+  const repeated = [description, text].some(other => starts(other, number) || (number.length > 3 && (' ' + other + ' ').includes(' ' + number + ' ')))
+  return [repeated ? null : line.document_no, starts(text, description) ? null : line.description, text ? line.line_text : null,
+    line.account_code && line.side ? line.account_code + ' ' + t('nonprofitTaxJ6.jointChange.sides.' + line.side) : line.account_code,
+    line.amount_cents === undefined ? null : money(line.amount_cents), dateLabel(locale.value, line.date)].filter(Boolean).join(' · ')
 }
 /**
  * Řádek chyby (`error.source_id`) podle dokladu z odpovědi serveru (`error.lines`), bez ní z načtených podkladů. Řádek, který

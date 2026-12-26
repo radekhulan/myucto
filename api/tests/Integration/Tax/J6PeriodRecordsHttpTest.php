@@ -147,7 +147,7 @@ final class J6PeriodRecordsHttpTest extends TestCase
         self::assertSame([422, 'nonprofit_tax_review_required', 'line:' . $refund],
             [$status, $error['error']['code'] ?? null, $error['error']['source_id'] ?? null], json_encode($error));
         self::assertSame($this->entryOf($refund), $error['error']['lines']['line:' . $refund]['entry_id'] ?? null, 'Hláška řádek pojmenuje dokladem.');
-        self::assertLessThan(0, $error['error']['lines']['line:' . $refund]['amount_cents'], 'Vratka má znaménko jako v podkladech.');
+        self::assertSame('debit', $error['error']['lines']['line:' . $refund]['side'], 'Vratku odliší strana.');
         $anchor = 'line:' . $source;
         $other = $this->patch($other, 'funding-pools', [['pool_kind' => 'revenue', 'anchor' => $anchor, 'payload' => ['evidence' => 'Syntetická vratka']]]);
         // Postup z manuálu: kotva, uložit fond, přidat jen vratku. Fond s kotvou přidanou i ručně dá týž výsledek.
@@ -206,7 +206,7 @@ final class J6PeriodRecordsHttpTest extends TestCase
         [$status, $body] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']]);
         self::assertSame([422, 'line:' . $first, ['line:' . $first, 'line:' . $second]], [$status, $body['error']['source_id'] ?? null, $body['error']['pool_anchors'] ?? null]);
         $other = $body['error']['lines']['line:' . $second];
-        self::assertSame([$this->entryOf($second), '648', 7000], [$other['entry_id'], $other['account_code'], $other['amount_cents']], 'Druhý fond pojmenuje doklad jeho kotvy.');
+        self::assertSame([$this->entryOf($second), '648', 'credit', 7000], [$other['entry_id'], $other['account_code'], $other['side'], $other['amount_cents']], 'Druhý fond pojmenuje doklad jeho kotvy.');
         $line = $body['error']['lines']['line:' . $first];
         self::assertSame([$this->entryOf($first), 'Syntetický řádek dotace', '648', 10000], [$line['entry_id'], $line['line_text'], $line['account_code'], $line['amount_cents']]);
         // Popis deníku jde jen do rozhraní, API token dostane chybu bez něj.
@@ -216,6 +216,11 @@ final class J6PeriodRecordsHttpTest extends TestCase
         [$status, $body] = $this->http('PATCH', $this->path($draft) . '/' . $members, ['expected_revision' => $draft['revision_no'], 'upserts' => [], 'deletes' => ['line:' . $first]]);
         self::assertSame(200, $status, json_encode($body));
         $this->preview($body['draft']);
+        // Červené storno má v deníku částku kladnou, hláška ji ukáže se záporným znaménkem.
+        $this->pdo->prepare('UPDATE journal_entry_lines SET is_red_storno=1 WHERE id=?')->execute([$second]);
+        $line = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext::class)
+            ->withErrorLines($this->supplier, 'nonprofit_tax_review_required', ['source_id' => 'line:' . $second])['lines']['line:' . $second];
+        self::assertSame(['credit', -7000], [$line['side'], $line['amount_cents']]);
     }
 
     /** Koncept z doby, kdy fond kotvu mezi členy nedostal: migrace ji doplní, náhled projde a nic dalšího se nezmění. */
