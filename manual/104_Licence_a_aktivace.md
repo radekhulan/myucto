@@ -281,6 +281,16 @@ změně rozsahu Mezd účtuje poměrný doplatek do konce období.
 Stav licence se počítá při každém přihlášeném požadavku a promítá se do banneru
 v aplikaci i do karty stavu na stránce `Systém → Zakoupení`.
 
+Na vlastní instalaci můžete po skončení zkušebního období dál vystavovat
+faktury zdarma. Není třeba nic potvrzovat. Informační proužek **Fakturace
+zůstává zdarma** zůstane viditelný i na telefonu. Přes **Placené moduly**
+otevře správce zakoupení a aktivaci. Po vypršení placené licence se odkaz
+změní na **Obnovit licenci**.
+
+U hostované instalace vyžaduje samotný provoz platné předplatné. Při
+neuhrazení se nahoře zobrazí červená lišta s možností úhrady. Uvádí také
+termín dalšího pokusu o platbu nebo uchování dat, pokud je známý.
+
 <!-- cols: 24 40 36 -->
 | Stav | Význam | Provoz |
 |---|---|---|

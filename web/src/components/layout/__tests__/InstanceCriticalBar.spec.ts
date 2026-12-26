@@ -22,10 +22,12 @@ import { startPreview, stopPreview } from '@/api/instancePreview'
 
 const auth = reactive({
   isManagedInstallation: true,
-  license: null as { state: string } | null,
+  license: null as { state: string; subscription_state?: string; trial_ends_at?: number; max_companies?: number | null } | null,
+  isDemo: false,
 })
 
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+vi.mock('@/api/license', () => ({ licenseApi: { dunning: async () => null } }))
 
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-i18n')>()),
@@ -43,6 +45,17 @@ vi.mock('vue-i18n', async (importOriginal) => ({
 // Dynamický import až tady: mock výše se odkazuje na `auth`, které musí být
 // inicializované dřív, než se komponenta (a s ní store) natáhne.
 const InstanceCriticalBar = (await import('../InstanceCriticalBar.vue')).default
+const LicenseBanner = (await import('../LicenseBanner.vue')).default
+
+function mountLicense(canManage = true) {
+  return mount(LicenseBanner, {
+    props: { canManage },
+    global: { stubs: { WorkspaceNavLink: {
+      props: ['to', 'external'],
+      template: '<a :href="to" :data-external="external"><slot /></a>',
+    } } },
+  })
+}
 
 async function mountBar() {
   const router = createRouter({
@@ -66,8 +79,70 @@ const BAR = '[data-instance-critical-bar]'
 beforeEach(() => {
   readStorageQuotaHeaders({})
   auth.isManagedInstallation = true
+  auth.isDemo = false
   auth.license = null
   stopPreview()
+})
+
+describe('Licenční upozornění', () => {
+  it.each(['trial_expired', 'degraded'])('vlastní instalace %s ukáže jediný odkaz a informaci o fakturaci zdarma', async state => {
+    auth.isManagedInstallation = false
+    auth.license = { state }
+    const wrapper = mountLicense()
+    expect((await mountBar()).find(BAR).exists()).toBe(false)
+    expect(wrapper.get('[data-license-free] strong').text()).toBe(cs.license.banner_free)
+    expect(wrapper.findAll('a')).toHaveLength(1)
+    expect(wrapper.get('a').attributes('href')).toBe('/activation/purchase')
+    expect(wrapper.get('a').text()).toBe(state === 'trial_expired' ? cs.license.banner_modules : cs.license.banner_renew)
+    expect(wrapper.find('button').exists()).toBe(false)
+    const external = mountLicense(false).get('a')
+    expect(external.attributes('data-external')).toBe('true')
+    expect(external.attributes('href')).toBe('https://myucto.cz/objednavka')
+  })
+
+  it.each(['trial_expired', 'degraded'])('hosting %s zobrazí jen horní výzvu k úhradě', async state => {
+    auth.license = { state }
+    expect((await mountBar()).findAll('[data-instance-critical-reason="unpaid"]')).toHaveLength(1)
+    expect(mountLicense().text()).toBe('')
+  })
+
+  it('při neúspěšné platbě rozliší dosud přístupné moduly i bez detailu platby', async () => {
+    auth.license = { state: 'active', subscription_state: 'past_due' }
+    const wrapper = await mountBar()
+    expect(wrapper.text()).toContain(cs.instance_alert.unpaid_desc_open)
+    expect(wrapper.text()).not.toContain(cs.instance_alert.unpaid_desc)
+    expect(mountLicense().text()).toBe('')
+  })
+
+  it('při vypršení předplatného zachová termín uchování dat a přímou platbu', async () => {
+    startPreview('expired')
+    const wrapper = await mountBar()
+    expect(wrapper.text()).toContain(cs.instance_alert.expired_title)
+    expect(wrapper.text()).not.toContain(cs.hosting.phase.happened_expired)
+    expect(wrapper.text()).toContain(cs.hosting.phase.next_data_end)
+    expect(wrapper.find('[data-instance-critical-pay]').exists()).toBe(true)
+  })
+
+  it('zachová odpočet, posledních pět dní, překročení limitu a skrytí po aktivaci', async () => {
+    auth.isManagedInstallation = false
+    const now = Math.floor(Date.now() / 1000)
+    auth.license = { state: 'trial', trial_ends_at: now + 6 * 86400 }
+    const wrapper = mountLicense()
+    expect(wrapper.classes()).toContain('bg-primary-50')
+    auth.license.trial_ends_at = now + 5 * 86400
+    await nextTick()
+    expect(wrapper.classes()).toContain('bg-warning-50')
+    auth.license = { state: 'overage', max_companies: null }
+    await nextTick()
+    expect(wrapper.text()).toContain(cs.license.banner_overage_nodeadline)
+    auth.license = { state: 'active' }
+    await nextTick()
+    expect(wrapper.text()).toBe('')
+    auth.isDemo = true
+    auth.license = { state: 'trial_expired' }
+    await nextTick()
+    expect(wrapper.text()).toBe('')
+  })
 })
 
 describe('InstanceCriticalBar', () => {

@@ -37,6 +37,7 @@ import MobileNavSheet, { type SheetAction, type SheetLink } from './MobileNavShe
 // Stav účtů a pokladen se načítá až s nabídkou Peníze, ne s layoutem.
 const MobileMoneySummary = defineAsyncComponent(() => import('./MobileMoneySummary.vue'))
 import StorageQuotaBanner from './StorageQuotaBanner.vue'
+import LicenseBanner from './LicenseBanner.vue'
 import InstanceCriticalBar from './InstanceCriticalBar.vue'
 import MaintenanceNoticeBanner from './MaintenanceNoticeBanner.vue'
 import MyeetSubscriptionNotice from './MyeetSubscriptionNotice.vue'
@@ -1840,40 +1841,6 @@ watch([() => workspace.activeFullPath, () => workspace.layoutRevision], () => {
   syncActivePaneTitle()
 }, { immediate: true })
 
-// Licenční banner (E4) — trial odpočet (od 3. dne), overage výzva s deadline,
-// degradovaný / prošlý-trial stav. Řídí se stavem z auth store (/auth/me).
-const BANNER_CLASS: Record<'primary' | 'warning' | 'danger', string> = {
-  primary: 'border-primary-200 bg-primary-50 text-primary-800',
-  warning: 'border-warning-300 bg-warning-50 text-warning-800',
-  danger:  'border-danger-300 bg-danger-50 text-danger-700',
-}
-const licenseBanner = computed<{ variant: 'primary' | 'warning' | 'danger'; text: string } | null>(() => {
-  const lic = auth.license
-  if (!lic || auth.isDemo) return null
-  const now = Math.floor(Date.now() / 1000)
-  if (lic.state === 'trial') {
-    if (!lic.trial_ends_at) return null
-    const daysLeft = Math.max(Math.ceil((lic.trial_ends_at - now) / 86400), 0)
-    // Bez licence je banner vidět po celé zkušební období, ke konci jako varování.
-    return { variant: daysLeft <= 5 ? 'warning' : 'primary', text: t('license.banner_trial', { days: daysLeft }, daysLeft) }
-  }
-  if (lic.state === 'overage') {
-    const daysLeft = lic.overage_deadline ? Math.max(Math.ceil((lic.overage_deadline - now) / 86400), 0) : null
-    const base = daysLeft !== null ? t('license.banner_overage', { days: daysLeft }) : t('license.banner_overage_nodeadline')
-    // Zpřehlednění: kolik aktivních uživatelů / firem vs. licencováno.
-    const parts: string[] = []
-    if (lic.users_licensed > 0) parts.push(t('license.counts_users', { active: lic.users_active, licensed: lic.users_licensed }))
-    if (lic.max_companies !== null) parts.push(t('license.counts_companies', { active: lic.companies_active, licensed: lic.max_companies }))
-    return { variant: 'warning', text: parts.length ? `${base} ${parts.join(' · ')}` : base }
-  }
-  if (lic.state === 'trial_expired') return { variant: 'danger', text: t('license.banner_trial_expired') }
-  if (lic.state === 'degraded') return { variant: 'danger', text: t('license.banner_degraded') }
-  return null
-})
-
-/** První věta textu banneru (před pomlčkou) pro telefon. */
-const licenseBannerShort = computed(() => licenseBanner.value?.text.split(/ [-—] /)[0].replace(/[.\s]+$/, '') ?? '')
-
 const versionInfo = ref<PublicVersion | null>(null)
 
 /*
@@ -2440,23 +2407,7 @@ onBeforeUnmount(() => {
           <!-- Přihlášení záložním kódem a docházející záložní kódy: navede
                k obnově přístupového klíče nebo TOTP. Data jen z auth store. -->
           <MfaRecoveryBanner />
-          <div
-            v-if="licenseBanner"
-            class="mb-3 sm:mb-5 rounded-lg border px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-x-2 gap-y-1"
-            :class="BANNER_CLASS[licenseBanner.variant]"
-          >
-            <span class="max-md:hidden">{{ licenseBanner.text }}</span>
-            <!-- Telefon: jen první věta, celé znění by zabralo čtvrtinu obrazovky. -->
-            <span class="hidden max-md:inline font-medium">{{ licenseBannerShort }}</span>
-            <span class="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <a v-if="['trial', 'trial_expired', 'degraded'].includes(auth.license?.state ?? '')" href="https://myucto.cz/objednavka" target="_blank" rel="noopener" class="font-medium underline whitespace-nowrap" data-license-buy>
-                {{ t('license.banner_buy_web') }}
-              </a>
-              <WorkspaceNavLink v-if="auth.isSuperadmin && !clientExperience" to="/activation/purchase" class="font-medium underline whitespace-nowrap max-md:hidden">
-                {{ auth.license?.state === 'overage' ? t('license.banner_upgrade_cta') : t('license.banner_cta') }}
-              </WorkspaceNavLink>
-            </span>
-          </div>
+          <LicenseBanner :can-manage="auth.isSuperadmin && !clientExperience" />
           <WorkspaceHost :accent-for="sectionAccent" :agenda-for="sectionAgenda" :menu-items="searchMenuItems" @data-mutation="refreshNavigationAfterMutation" />
         </main>
 

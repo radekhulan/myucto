@@ -115,21 +115,11 @@ const nextText = computed(() => {
   return t(n.nextKey, { date: fmtDate(n.nextAt) })
 })
 
-/**
- * Popis u neuhrazení.
- *
- * ⚠️ Nesmí tvrdit, že jsou moduly zavřené, když zavřené NEJSOU. Po první
- * neúspěšné platbě (`past_due`) licence pořád běží a účetnictví i mzdy fungují
- * dál — kdo si v tu chvíli přečte „účetnictví je zavřené", buď zpanikaří,
- * nebo (hůř) zjistí, že linka lže, a přestane jí věřit i ve chvíli, kdy má
- * pravdu. O tom, co je zavřené, rozhoduje stav licence, ne dluh.
- */
+const expired = computed(() => narrative.value?.phase === 'expired')
 const unpaidDescKey = computed(() => {
-  const n = narrative.value
-  // Stav neznáme (klientský účet, spadlý dotaz) → původní, obecná formulace.
-  if (!n) return 'instance_alert.unpaid_desc'
-
-  return n.featuresLocked ? 'instance_alert.unpaid_desc' : 'instance_alert.unpaid_desc_open'
+  const locked = narrative.value?.featuresLocked
+    ?? (auth.license?.state === 'degraded' || auth.license?.state === 'trial_expired')
+  return locked ? 'instance_alert.unpaid_desc' : 'instance_alert.unpaid_desc_open'
 })
 
 /**
@@ -162,17 +152,6 @@ const payLabel = computed(() => (
     ? t('instance_alert.pay_cta')
     : t('instance_alert.pay_cta_amount', { amount: amountDueText.value })
 ))
-
-/**
- * Má tenhle důvod konkrétní vyprávění (co se stalo / co bude)?
- *
- * Když ano, obecné vysvětlení se na mobilu schová — konkrétní fakta jsou
- * užitečnější než věta, kterou uživatel zná z minula. Když ne, obecný text
- * je jediné, co má, a zůstává i na mobilu.
- */
-function hasNarrative(reason: string): boolean {
-  return reason === 'unpaid' && !!happenedText.value
-}
 
 /** Kam vede „co s tím". Obojí je vnitřní stránka s vysvětlením i cestou k nápravě. */
 const TARGET: Record<InstanceAlertReason, string> = {
@@ -237,32 +216,26 @@ onBeforeUnmount(() => {
       v-for="reason in reasons"
       :key="reason"
       class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm border-b border-white/20 last:border-b-0"
+      :class="{ 'max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-x-2 max-sm:px-3': reason === 'unpaid' }"
       :data-instance-critical-reason="reason"
     >
-      <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
-        <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.bell" />
-      </svg>
-      <span
-        v-if="previewing"
-        class="shrink-0 rounded bg-white/25 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider"
-      >{{ t('hosting.preview_badge') }}</span>
-      <span class="font-semibold whitespace-nowrap">{{ t(`instance_alert.${reason}_title`) }}</span>
-      <!-- ⚠️ Na mobilu jen KONKRÉTNÍ fakta, obecné vysvětlení až na širším
-           displeji. Linka sedí uvnitř připnuté lišty, takže celý odstavec
-           ukousne třetinu obrazovky a odsune aplikaci pod okraj — a zrovna
-           obecná věta je ta část, kterou uživatel při druhém zobrazení
-           přeskakuje. Co se stalo a kdy to zhasne, zůstává vždycky.
-           Celé znění je na obrazovce, kam vede tlačítko vedle. -->
-      <span class="min-w-0 flex-1 text-white/90 line-clamp-3 sm:line-clamp-none">
-        <span :class="hasNarrative(reason) ? 'hidden sm:inline' : ''">
-          {{ reason === 'unpaid' ? t(unpaidDescKey) : t(`instance_alert.${reason}_desc`) }}
-        </span>
-        <!-- Co se stalo a co bude — jen u neuhrazení a jen když to server řekl.
-             Bez dat se tu nesmí objevit žádný termín. -->
-        <template v-if="hasNarrative(reason)">
-          <span class="sm:ml-1">{{ happenedText }}</span>
-          <span class="ml-1">{{ nextText }}</span>
-        </template>
+      <span class="flex flex-wrap items-center gap-2 font-semibold">
+        <svg class="w-5 h-5 shrink-0 max-[360px]:hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.bell" />
+        </svg>
+        <span
+          v-if="previewing"
+          class="shrink-0 rounded bg-white/25 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider"
+        >{{ t('hosting.preview_badge') }}</span>
+        {{ reason === 'unpaid' && expired ? t('instance_alert.expired_title') : t(`instance_alert.${reason}_title`) }}
+      </span>
+      <span v-if="reason === 'storage_exhausted'" class="min-w-0 flex-1 text-white/90 line-clamp-3 sm:line-clamp-none">
+        {{ t('instance_alert.storage_exhausted_desc') }}
+      </span>
+      <span v-else class="min-w-0 flex-1 text-white max-sm:row-start-2 max-sm:col-start-1 max-sm:text-xs">
+        <span :class="{ 'max-sm:sr-only': !!nextText }">{{ t(unpaidDescKey) }}</span>
+        <span v-if="narrative?.phase && !expired" class="sm:ml-1">{{ happenedText }}</span>
+        <span v-if="nextText" :class="narrative?.phase && !expired ? 'ml-1' : 'sm:ml-1'">{{ nextText }}</span>
       </span>
       <!-- ⚠️ U dluhu vede HLAVNÍ tlačítko rovnou na platbu, ne na obrazovku,
            odkud se teprve odchází na web. Doplatit z aplikace byla dosud cesta
@@ -273,13 +246,14 @@ onBeforeUnmount(() => {
         :href="payUrl"
         target="_blank"
         rel="noopener"
-        class="shrink-0 whitespace-nowrap rounded-md bg-white px-3 py-1 font-semibold text-danger-700 hover:bg-white/90"
+        class="shrink-0 rounded-md bg-white px-3 py-1 font-semibold text-[#992f2f] hover:bg-white/90 max-sm:col-start-2 max-sm:row-start-1 max-sm:justify-self-end max-sm:text-xs max-sm:max-w-40"
         data-instance-critical-pay
       >
         {{ payLabel }}
       </a>
       <RouterLink
         :to="TARGET[reason]"
+        :class="{ 'max-sm:col-start-2 max-sm:justify-self-end max-sm:text-xs': reason === 'unpaid' }"
         class="shrink-0 whitespace-nowrap rounded-md bg-white/15 px-3 py-1 font-medium underline underline-offset-2 hover:bg-white/25"
       >
         {{ reason === 'unpaid' && payUrl ? t('instance_alert.unpaid_detail') : t(`instance_alert.${reason}_cta`) }}
