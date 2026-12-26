@@ -147,6 +147,7 @@ final class J6PeriodRecordsHttpTest extends TestCase
         self::assertSame([422, 'nonprofit_tax_review_required', 'line:' . $refund],
             [$status, $error['error']['code'] ?? null, $error['error']['source_id'] ?? null], json_encode($error));
         self::assertSame($this->entryOf($refund), $error['error']['lines']['line:' . $refund]['entry_id'] ?? null, 'Hláška řádek pojmenuje dokladem.');
+        self::assertLessThan(0, $error['error']['lines']['line:' . $refund]['amount_cents'], 'Vratka má znaménko jako v podkladech.');
         $anchor = 'line:' . $source;
         $other = $this->patch($other, 'funding-pools', [['pool_kind' => 'revenue', 'anchor' => $anchor, 'payload' => ['evidence' => 'Syntetická vratka']]]);
         // Postup z manuálu: kotva, uložit fond, přidat jen vratku. Fond s kotvou přidanou i ručně dá týž výsledek.
@@ -203,8 +204,9 @@ final class J6PeriodRecordsHttpTest extends TestCase
         $this->pdo->exec((string) file_get_contents(dirname(__DIR__, 4) . '/db/migrations/2541_nonprofit_tax_draft_pool_anchor_members.sql'));
         $this->pdo->prepare('UPDATE journal_entry_lines SET line_text=? WHERE id=?')->execute(['Syntetický řádek dotace', $first]);
         [$status, $body] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']]);
-        self::assertSame([422, 'line:' . $first, 'line:' . $second], [$status, $body['error']['source_id'] ?? null, $body['error']['pool_anchor'] ?? null]);
-        self::assertSame($this->entryOf($second), $body['error']['lines']['line:' . $second]['entry_id'], 'Druhý fond pojmenuje doklad jeho kotvy.');
+        self::assertSame([422, 'line:' . $first, ['line:' . $first, 'line:' . $second]], [$status, $body['error']['source_id'] ?? null, $body['error']['pool_anchors'] ?? null]);
+        $other = $body['error']['lines']['line:' . $second];
+        self::assertSame([$this->entryOf($second), '648', 7000], [$other['entry_id'], $other['account_code'], $other['amount_cents']], 'Druhý fond pojmenuje doklad jeho kotvy.');
         $line = $body['error']['lines']['line:' . $first];
         self::assertSame([$this->entryOf($first), 'Syntetický řádek dotace', '648', 10000], [$line['entry_id'], $line['line_text'], $line['account_code'], $line['amount_cents']]);
         // Popis deníku jde jen do rozhraní, API token dostane chybu bez něj.

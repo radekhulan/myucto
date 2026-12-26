@@ -211,11 +211,11 @@ final class J6WorkingStore
         $stmt = $this->prepare('INSERT IGNORE INTO {funding_members}(pool_kind,anchor,member_id) VALUES(?,?,?)');
         $stmt->execute([$kind, $anchor, $this->identifier($memberId)]);
         if ($stmt->rowCount() !== 1) {
-            // Řádek už drží jiný fond. Pojmenovat ten, ze kterého ho jde odebrat: z fondu, jehož je kotvou, to nejde.
+            // Řádek už drží jiný fond: chyba nese kotvy obou, aby šlo poznat, ze kterého ho odebrat.
             $holder = (string) $this->scalar('SELECT anchor FROM {funding_members} WHERE pool_kind=? AND member_id=?', [$kind, $memberId]);
             throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete',
                 'Řádek je členem dvou fondů téhož druhu, smí být jen v jednom. Odeberte ho z fondu, kam nepatří.',
-                sourceId: $memberId, context: ['pool_anchor' => $holder === $memberId ? $anchor : $holder]);
+                sourceId: $memberId, context: ['pool_anchors' => [$holder, $anchor]]);
         }
     }
 

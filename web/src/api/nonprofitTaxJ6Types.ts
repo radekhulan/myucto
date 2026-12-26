@@ -310,7 +310,7 @@ export interface J6LinkRow { source_id: string; cost_id: string; payload: J6TaxF
 export interface J6MemberRow { member_id: string }
 /** Kontext řádku deníku zmíněného v kolekci konceptu (kotva, člen, vazba, rozhodnutí) podle současného deníku. */
 export interface J6LineContext { entry_id: number; date: string | null; document_no: string | null; description: string | null; partner: string | null;
-  /** Jen řádek, kterého se týká chyba. */
+  /** Jen řádky z odpovědi s chybou. */
   line_text?: string | null; account_code?: string; amount_cents?: number }
 /** Fond nebo vazba konceptu proti období: jen v konceptu, převzatý (platný, zastaralý), nebo ruční (stejný, odlišný, uložený zrušen). */
 export type J6PeriodState = 'none' | 'same' | 'outdated' | 'equal' | 'differs' | 'cancelled'

@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\JournalEntryRepository;
+use MyInvoice\Service\Accounting\JournalLineAmount;
 use PDO;
 
 /**
@@ -99,14 +100,17 @@ final readonly class J6SourcePageContext
     public function withErrorLines(int $supplierId, string $code, array $details): array
     {
         if (!isset($details['source_id']) || !in_array($code, self::NAMED_ROW_ERRORS, true)) return $details;
-        $lines = $this->forLines($supplierId, array_values(array_filter([$details['source_id'], $details['pool_anchor'] ?? null, ...$details['missing_source_ids'] ?? []])));
-        if (isset($lines[$details['source_id']])) {
-            // Zápis s více řádky: text, účet a částka řeknou, kterého z nich se chyba týká.
-            $stmt = $this->db->pdo()->prepare('SELECT l.line_text, a.account_code, CAST(l.amount*100 AS SIGNED) amount_cents FROM journal_entry_lines l
-                JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id WHERE l.supplier_id=? AND l.id=?');
-            $stmt->execute([$supplierId, (int) substr($details['source_id'], 5)]);
-            $row = $stmt->fetch(PDO::FETCH_ASSOC);
-            if ($row !== false) $lines[$details['source_id']] += ['line_text' => $row['line_text'], 'account_code' => (string) $row['account_code'], 'amount_cents' => (int) $row['amount_cents']];
+        $lines = $this->forLines($supplierId, [$details['source_id'], ...$details['pool_anchors'] ?? [], ...$details['missing_source_ids'] ?? []]);
+        if ($lines === []) return $details + ['lines' => []];
+        // Zápis s více řádky: text, účet a částka se znaménkem jako v podkladech řeknou, který z nich to je.
+        $stmt = $this->db->pdo()->prepare('SELECT l.id, l.line_text, l.side, l.amount, l.is_red_storno, a.account_code, a.account_type FROM journal_entry_lines l
+            JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
+            WHERE l.supplier_id=? AND l.id IN (' . implode(',', array_fill(0, count($lines), '?')) . ')');
+        $stmt->execute([$supplierId, ...array_map(static fn (string $id): int => (int) substr($id, 5), array_keys($lines))]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $sign = $row['side'] === ($row['account_type'] === 'revenue' ? 'credit' : 'debit') ? 1 : -1;
+            $lines['line:' . $row['id']] += ['line_text' => $row['line_text'], 'account_code' => (string) $row['account_code'],
+                'amount_cents' => $sign * JournalLineAmount::signedCents(['amount' => $row['amount'], 'is_red_storno' => !empty($row['is_red_storno'])])];
         }
         return $details + ['lines' => $lines];
     }

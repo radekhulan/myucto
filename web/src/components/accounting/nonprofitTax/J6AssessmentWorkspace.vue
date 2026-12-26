@@ -379,7 +379,8 @@ function fundingRowsOf(value: unknown): string {
   const id = sourceIdOf(value)
   if (id === null) return ''
   const data = (value as { response: { data: { error: { missing_source_ids?: unknown; missing_count?: unknown; lines?: Record<string, J6LineContext> | [] } } } }).response.data.error
-  const label = (row: string) => journalLineLabel(t, locale.value, row, contextMap(data.lines)[row])
+  const lines = contextMap(data.lines)
+  const label = (row: string) => lines[row] ? errorLineLabel(lines[row]) : journalLineLabel(t, locale.value, row, null)
   const missing = Array.isArray(data.missing_source_ids) ? data.missing_source_ids.filter((row): row is string => typeof row === 'string') : []
   return ' ' + t('nonprofitTaxJ6.fundedCostRow', { row: label(id) })
     + (missing.length ? ' ' + t('nonprofitTaxJ6.missingCorrectionRows', { rows: missing.map(label).join('; ') }) : '')
@@ -389,7 +390,9 @@ type ErrorRow = { label: string; entry: number }
 /** Doklad, popis zápisu a text řádku bez opakování; účet a částka odliší řádky jednoho zápisu. */
 function errorLineLabel(line: J6LineContext): string {
   const texts = [line.document_no, line.description, line.line_text].map(text => text?.trim() ?? '')
-  const named = texts.filter((text, index) => text !== '' && !texts.slice(index + 1).some(next => next === text || next.startsWith(text + ' ')))
+  // Krátký text (číslo dokladu „1“) se v delším najde i náhodou, vynechá se jen při úplné shodě.
+  const inside = (text: string, other: string) => text.length > 3 && (' ' + other.replace(/[^\p{L}\p{N}/_-]+/gu, ' ') + ' ').includes(' ' + text.replace(/[^\p{L}\p{N}/_-]+/gu, ' ') + ' ')
+  const named = texts.filter((text, index) => text !== '' && !texts.some((other, at) => at !== index && (other === text ? at > index : inside(text, other))))
   return [...named, line.account_code, line.amount_cents === undefined ? null : money(line.amount_cents), dateLabel(locale.value, line.date)].filter(Boolean).join(' · ')
 }
 /**
@@ -399,13 +402,13 @@ function errorLineLabel(line: J6LineContext): string {
 function errorRowOf(value: unknown): { row: ErrorRow | null; text: string } {
   const id = sourceIdOf(value)
   if (id === null) return { row: null, text: '' }
-  const data = (value as { response: { data: { error: { pool_anchor?: unknown; lines?: Record<string, J6LineContext> | [] } } } }).response.data.error
+  const data = (value as { response: { data: { error: { pool_anchors?: unknown; lines?: Record<string, J6LineContext> | [] } } } }).response.data.error
   const lines = contextMap(data.lines), line = lines[id]
   const view = data.lines ? null : sourceView(id)
   const row = line ? { label: errorLineLabel(line), entry: line.entry_id } : view ? { label: viewLabel(view), entry: view.row.entry_id } : null
-  const pool = typeof data.pool_anchor === 'string' ? lines[data.pool_anchor] : undefined
+  const pools = (Array.isArray(data.pool_anchors) ? data.pool_anchors : []).flatMap(anchor => typeof anchor === 'string' && lines[anchor] ? [errorLineLabel(lines[anchor])] : [])
   return { row, text: (row ? ' ' + t('nonprofitTaxJ6.errorRow', { row: row.label }) : data.lines ? ' ' + t('nonprofitTaxJ6.errorRowGone') : '')
-    + (pool ? ' ' + t('nonprofitTaxJ6.errorPool', { row: errorLineLabel(pool) }) : '') }
+    + (pools.length ? ' ' + t('nonprofitTaxJ6.errorPools', { rows: pools.join('; ') }) : '') }
 }
 function report(value: unknown) {
   const code = codeOf(value)

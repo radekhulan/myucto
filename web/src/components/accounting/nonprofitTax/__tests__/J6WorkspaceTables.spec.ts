@@ -133,14 +133,14 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
   })
 
   it('names the funded cost and the missing rows of its credit note instead of internal ids', async () => {
-    const context = (document_no: string) => ({ entry_id: 3, date: '2026-05-31', document_no, description: 'Synthetic', partner: null })
+    const context = (document_no: string) => ({ entry_id: 3, date: '2026-05-31', document_no, description: 'Synthetic', partner: null, account_code: '518', amount_cents: 8000 })
     api.preview.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_funding_native_credit_note', message: 'Synthetic remedy.',
       source_id: 'line:5', missing_source_ids: ['line:6'], missing_count: 3, lines: { 'line:5': context('SYN-5'), 'line:6': context('SYN-6') } } } } })
     const w = render()
     await flushPromises()
     await w.get('[data-action=preview]').trigger('click')
     await flushPromises()
-    expect(w.text()).toContain('Synthetic remedy. nonprofitTaxJ6.fundedCostRow {"row":"SYN-5')
+    expect(w.text()).toContain('Synthetic remedy. nonprofitTaxJ6.fundedCostRow {"row":"SYN-5 · Synthetic · 518 · 80,00')
     expect(w.text()).toContain('nonprofitTaxJ6.missingCorrectionRows {"rows":"SYN-6')
     expect(w.text()).toContain('nonprofitTaxJ6.missingCorrectionMore {"count":2}')
   })
@@ -164,16 +164,19 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
       await flushPromises()
       expect(w.get('[role=alert]').text()).toContain('{"row":"' + label)
     }
-    refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: 'SYN-5', description: 'SYN-5 Refund', partner: null } })
-    await w.get('[data-action=preview]').trigger('click')
-    await flushPromises()
-    expect(w.get('[role=alert]').text()).toContain('{"row":"SYN-5 Refund · ')
+    for (const [description, text, label] of [['SYN-5 Refund', null, 'SYN-5 Refund · 31.'], ['Refund SYN-5', null, 'Refund SYN-5 · 31.'], ['SYN-5: refund', null, 'SYN-5: refund · 31.'],
+      ['Refund part B', 'Refund', 'SYN-5 · Refund part B · 31.'], ['Refund SYN-55', null, 'SYN-5 · Refund SYN-55 · 31.']] as const) {
+      refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: 'SYN-5', description, partner: null, line_text: text } })
+      await w.get('[data-action=preview]').trigger('click')
+      await flushPromises()
+      expect(w.get('[role=alert]').text()).toContain('{"row":"' + label)
+    }
     // Řádek ve dvou fondech: hláška pojmenuje i druhý fond.
-    api.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic conflict.', source_id: 'line:1', pool_anchor: 'line:2',
-      lines: { 'line:1': { entry_id: 3, date: null, document_no: 'SYN-1', description: null, partner: null }, 'line:2': { entry_id: 4, date: null, document_no: 'SYN-2', description: null, partner: null } } } } } })
+    api.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic conflict.', source_id: 'line:1', pool_anchors: ['line:2', 'line:3'],
+      lines: { 'line:1': { entry_id: 3, date: null, document_no: 'SYN-1', description: null, partner: null }, 'line:2': { entry_id: 4, date: null, document_no: 'SYN-2', description: null, partner: null, account_code: '648', amount_cents: -4000 }, 'line:3': { entry_id: 4, date: null, document_no: 'SYN-2', description: null, partner: null, account_code: '648', amount_cents: 7000 } } } } } })
     await w.get('[data-action=preview]').trigger('click')
     await flushPromises()
-    expect(w.get('[role=alert]').text()).toMatch(/errorRow \{"row":"SYN-1.*errorPool \{"row":"SYN-2/)
+    expect(w.get('[role=alert]').text()).toMatch(/errorRow \{"row":"SYN-1.*errorPools \{"rows":"SYN-2 · 648 · -40,00.*; SYN-2 · 648 · 70,00/)
     // Zápis bez čísla dokladu ani řádek, který už v deníku není, číslo řádku neukáže.
     refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: null, description: 'Synthetic refund', partner: null } })
     await w.get('[data-action=preview]').trigger('click')
@@ -189,7 +192,10 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     await flushPromises()
     expect(w.get('[role=alert]').text()).toBe('Synthetic remedy. nonprofitTaxJ6.errorRowGone')
     expect(w.find('[data-test=error-entry]').exists()).toBe(false)
-    for (const messages of [cs, en]) for (const key of ['errorRow', 'errorPool'] as const) expect(messages.nonprofitTaxJ6[key]).toContain('{row}')
+    for (const messages of [cs, en]) {
+      expect(messages.nonprofitTaxJ6.errorRow).toContain('{row}')
+      expect(messages.nonprofitTaxJ6.errorPools).toContain('{rows}')
+    }
   })
 
   it('takes the confirm step to the confirmation form and gives it the keyboard', async () => {
