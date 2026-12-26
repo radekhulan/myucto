@@ -918,32 +918,31 @@ function assessSource(view: J6SourceView) {
 const recordsPanel = ref<InstanceType<typeof J6PeriodRecordsPanel> | null>(null)
 /** Změna uložených záznamů období z horního panelu: otevřená karta Financování si načte stav znovu. */
 const periodToken = ref(0)
-/** @param head stav období po zápisu; bez něj šlo o zrušení, které návrhy titulu naopak vrací */
+/** @param head stav období po zápisu; zrušení ho nehlásí */
 function periodStored(head?: number) {
   periodToken.value++
   if (head !== undefined) plannedHead = head
-  refreshSuggestions(head === undefined)
+  refreshSuggestions()
   if (preview.value?.missing_funding?.count) unusedChanged()
 }
 /** Obnova souhrnu skupin mimo změnu konceptu; tabulka řádků se obnoví na své stránce. */
 const groupsToken = ref(0)
-/**
- * Návrh titulu podle účtu ustupuje rozhodnutím období, revize konceptu je ale nehlídá. Po vlastním zápisu stačí načíst
- * znovu to, co návrh ukazuje; zrušení a změna od kolegy (`all`) můžou návrh i vrátit. Stránka a filtr tabulky zůstanou.
- */
-function refreshSuggestions(all: boolean) {
-  if (all || groups.loading.value || [...groups.merged.value.groups.values()].some(group => group.title_suggested)) {
-    groups.expire()
-    groupsToken.value++
-  }
-  if (all || sourceViewList.value.some(view => view.titleSuggested)) void sourceTable.value?.reload()
+/** Klíč vykreslené tabulky: jiný `sourceKey` znamená převzatý koncept, podklady i skupiny se s ním načtou celé. */
+let shownSourceKey = sourceKey.value
+watch(sourceKey, value => { shownSourceKey = value }, { flush: 'post' })
+/** Návrh titulu podle účtu ustupuje rozhodnutím období, revize konceptu je ale nehlídá: načíst znovu zobrazenou stránku podkladů i souhrn skupin. */
+function refreshSuggestions() {
+  if (shownSourceKey !== sourceKey.value) return
+  groups.expire()
+  groupsToken.value++
+  void sourceTable.value?.reload()
 }
 /** Stav období, který plocha naposledy viděla (0 = nic uloženého); jiný mohl vzniknout u kolegy po načtení podkladů. */
 let plannedHead = 0
 function periodPlanned(head: number) {
   if (head === plannedHead) return
   plannedHead = head
-  refreshSuggestions(true)
+  refreshSuggestions()
 }
 /** Podklady se nepodařilo načíst: další náhled období je zkusí znovu, i když se stav období nezměnil. */
 function sourceFailed(value: unknown) {

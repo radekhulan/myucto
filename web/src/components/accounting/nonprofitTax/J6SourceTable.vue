@@ -113,17 +113,16 @@ function setFilter(next: J6SourceFilter) {
   if (sameSourceFilter(clean, filter.value)) return
   filter.value = clean
   if (syncUrl.value) void router.replace({ query: sourceFilterToQuery(route.query, clean) }).catch(() => {})
-  back.value = []
-  void load(null)
+  restart()
 }
 function clearFilter(key: string) {
   setFilter({ ...filter.value, [key]: undefined })
 }
 
-/** Stránka, na kterou tabulka míří; během načítání jiná než zobrazená (`cursor`). */
-let target: string | null = null
-async function load(position: string | null) {
-  target = position
+/** Stránka a historie, na které tabulka míří; zobrazené (`cursor`, `back`) se jimi stanou až po úspěšném načtení. */
+let target: { position: string | null; history: (string | null)[] } = { position: null, history: [] }
+async function load(position: string | null, history: (string | null)[] = []) {
+  target = { position, history }
   const current = ++ticket
   loading.value = true
   try {
@@ -135,20 +134,27 @@ async function load(position: string | null) {
     findings.value = page.findings
     after.value = page.after
     cursor.value = position
+    back.value = history
     emit('rows', views.value)
   } catch (value) {
     if (current !== ticket) return
-    // Zobrazená zůstává dřívější stránka: další načtení patří jí.
-    target = cursor.value
+    // Zobrazená zůstává dřívější stránka i s historií: další načtení patří jí.
+    target = { position: cursor.value, history: back.value }
     emit('failed', value)
   } finally {
     if (current === ticket) loading.value = false
   }
 }
+/** Jiný filtr: kurzory a historie dřívějšího k němu nepatří, ani když se první stránku nepodaří načíst. */
+function restart() {
+  cursor.value = null
+  after.value = null
+  back.value = []
+  void load(null)
+}
 async function next() {
   if (!after.value) return
-  back.value.push(cursor.value)
-  await load(after.value)
+  await load(after.value, [...back.value, cursor.value])
 }
 /**
  * Znovu načte zobrazenou (nebo právě načítanou) stránku týmž kurzorem (po uložení rozhodnutí): kurzor podkladů konceptu je vázaný na snímek
@@ -156,13 +162,11 @@ async function next() {
  * snímku server odmítne (`nonprofit_tax_cursor_stale`) a plocha nabídne obnovu jako u jiného zastarání.
  */
 async function reload() {
-  await load(target)
+  await load(target.position, target.history)
 }
 defineExpose({ reload })
 async function previous() {
-  const position = back.value.pop()
-  if (position === undefined) return
-  await load(position)
+  if (back.value.length) await load(back.value.at(-1)!, back.value.slice(0, -1))
 }
 
 function documentLink(view: J6SourceView): { to: RouteLocationRaw; document: boolean } {
@@ -217,8 +221,7 @@ watch(() => route.query, (query) => {
   const next = sourceFilterFromQuery(query, true)
   if (sameSourceFilter(next, filter.value)) return
   filter.value = next
-  back.value = []
-  void load(null)
+  restart()
 })
 onMounted(() => {
   void load(null)

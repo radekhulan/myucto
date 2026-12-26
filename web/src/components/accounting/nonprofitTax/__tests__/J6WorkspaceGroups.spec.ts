@@ -591,12 +591,12 @@ describe('J6 workspace progress', () => {
       expect(w.get('[data-test=source-previous]').attributes('disabled')).toBeUndefined()
     })
 
-    it('reads nothing after an own write when no suggestion is shown, other changes of the period may bring one back', async () => {
+    it('reads the source even without a shown suggestion, a change of the period may bring one back', async () => {
       pages(false)
       const w = render()
       await flushPromises()
       const emit = emitter(w)
-      expect([await emit('stored', 9), await emit('planned', 12), await emit('cancelled')]).toEqual([[], [null], [null]])
+      expect([await emit('stored', 9), await emit('planned', 12), await emit('cancelled')]).toEqual([[null], [null], [null]])
     })
 
     it('tries again with the next plan when the source could not be read', async () => {
@@ -623,7 +623,7 @@ describe('J6 workspace progress', () => {
     it('reads the summary of the groups again', async () => {
       pages(false)
       api.sourceGroups.mockResolvedValue({ revision: 3, declared_cohorts: [], after: null, groups: [{ key: 'revenue|60|main|77|subject', branch: 'revenue', account_id: 60, activity: 'main',
-        activity_kind_id: 77, tax_regime: 'subject', account_code: '682', rows: 1, amount_cents: 0, decided: 0, writable: 1, exceptions: [], titles: [], cohorts: [], title_suggested: 'gift' }] })
+        activity_kind_id: 77, tax_regime: 'subject', account_code: '682', rows: 1, amount_cents: 0, decided: 0, writable: 1, exceptions: [], titles: [], cohorts: [], title_suggested: null }] })
       const w = render()
       const stub = await groupsMode(w)
       const source = stub.vm.$attrs.source as { ensureAll: () => void }
@@ -634,6 +634,9 @@ describe('J6 workspace progress', () => {
       await emitter(w)('stored', 9)
       expect(stub.props('reloadToken')).toBe(token + 1)
       expect(await summaries()).toBe(before + 1)
+      await emitter(w)('planned', 12)
+      expect(stub.props('reloadToken')).toBe(token + 2)
+      expect(await summaries()).toBe(before + 2)
     })
   })
 
