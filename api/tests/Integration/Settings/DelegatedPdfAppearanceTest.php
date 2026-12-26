@@ -32,6 +32,7 @@ final class DelegatedPdfAppearanceTest extends TestCase
                 'invoice_pdf_show_base_qty' => false,
                 'invoice_pdf_bank_in_footer' => true,
                 'invoice_pdf_bank_always' => true,
+                'invoice_pdf_payment_breakdown' => true,
                 'invoice_pdf_show_item_code' => true,
                 'invoice_pdf_show_ean' => true,
                 'invoice_pdf_show_unit_price_with_vat' => true,

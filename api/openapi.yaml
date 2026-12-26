@@ -11498,6 +11498,7 @@ paths:
         `invoice_pdf_compact_header`,
         `invoice_pdf_show_issued_by`, `invoice_pdf_show_line_discount`,
         `invoice_pdf_show_base_qty`, `invoice_pdf_bank_in_footer`, `invoice_pdf_bank_always`,
+        `invoice_pdf_payment_breakdown`,
         `invoice_pdf_show_item_code`, `invoice_pdf_show_ean`, `invoice_pdf_show_unit_price_with_vat`,
         `invoice_pdf_hide_item_with_vat` a `work_report_display_options`.
         Samotné `settings.company.write` toto oprávnění nenahrazuje; změna bez něj
@@ -65162,6 +65163,7 @@ components:
         invoice_pdf_compact_header: { type: boolean, default: false, description: "Kompaktní hlavička PDF faktury: označení a číslo dokladu na jednom řádku, název firmy jen v bloku Dodavatel, menší strany a údaje dokladu; hlavička zabere zhruba čtvrtinu strany místo poloviny (migrace 2366)." }
         invoice_pdf_bank_in_footer: { type: boolean, default: false, description: "Bankovní spojení (číslo účtu, IBAN, BIC, banka) v patičce každé strany PDF faktury, platební panel u součtu ukáže jen QR. Uhrazeno, hotově, kartou a vratka beze změny (migrace 2200)." }
         invoice_pdf_bank_always: { type: boolean, default: false, description: "Bankovní spojení na každém PDF faktury bez ohledu na formu úhrady: vždy v údajích dokladu pod řádkem Úhrada (panel převodu k úhradě pak nese jen QR a VS), s invoice_pdf_bank_in_footer v patičce každé strany. QR jen u převodu k úhradě. Online faktura a e-mail volbu nepoužívají (migrace 2367)." }
+        invoice_pdf_payment_breakdown: { type: boolean, default: false, description: "Tisknout rozpis částečných úhrad na PDF vydaných faktur a zálohových faktur. Lze měnit i s oprávněním settings.branding." }
         invoice_pdf_show_item_code: { type: boolean, default: false, description: "První sloupec „Kód\" v tabulce položek PDF faktury s kódem položky: kód z importu (`seller_item_code`), jinak snímek kódu skladové karty (`stock_item_code`, u řádku bez snímku dnešní kód karty) (migrace 2385)." }
         invoice_pdf_hide_item_with_vat: { type: boolean, default: false, description: "Plátce DPH netiskne u položek PDF faktury sloupec „S DPH\"; součty a rekapitulace DPH zůstávají (migrace 2385)." }
         invoice_pdf_show_ean: { type: boolean, default: false, description: "Sloupec „EAN\" v tabulce položek PDF faktury, se zapnutým `invoice_pdf_show_item_code` společný sloupec „Kód / EAN\" s EAN pod kódem: snímek EAN řádku (`stock_item_ean`, u řádku bez snímku dnešní EAN karty). Řádek bez skladové karty má sloupec prázdný (migrace 2480)." }
@@ -65367,6 +65369,7 @@ components:
         invoice_pdf_compact_header: { type: boolean, default: false, description: "Kompaktní hlavička PDF faktury: označení a číslo dokladu na jednom řádku, název firmy jen v bloku Dodavatel, menší strany a údaje dokladu; hlavička zabere zhruba čtvrtinu strany místo poloviny (migrace 2366)." }
         invoice_pdf_bank_in_footer: { type: boolean, default: false, description: "Bankovní spojení (číslo účtu, IBAN, BIC, banka) v patičce každé strany PDF faktury, platební panel u součtu ukáže jen QR. Uhrazeno, hotově, kartou a vratka beze změny (migrace 2200)." }
         invoice_pdf_bank_always: { type: boolean, default: false, description: "Bankovní spojení na každém PDF faktury bez ohledu na formu úhrady: vždy v údajích dokladu pod řádkem Úhrada (panel převodu k úhradě pak nese jen QR a VS), s invoice_pdf_bank_in_footer v patičce každé strany. QR jen u převodu k úhradě. Online faktura a e-mail volbu nepoužívají (migrace 2367)." }
+        invoice_pdf_payment_breakdown: { type: boolean, default: false, description: "Tisknout rozpis částečných úhrad na PDF vydaných faktur a zálohových faktur. Lze měnit i s oprávněním settings.branding." }
         invoice_pdf_show_item_code: { type: boolean, default: false, description: "První sloupec „Kód\" v tabulce položek PDF faktury s kódem položky: kód z importu (`seller_item_code`), jinak snímek kódu skladové karty (`stock_item_code`, u řádku bez snímku dnešní kód karty) (migrace 2385)." }
         invoice_pdf_hide_item_with_vat: { type: boolean, default: false, description: "Plátce DPH netiskne u položek PDF faktury sloupec „S DPH\"; součty a rekapitulace DPH zůstávají (migrace 2385)." }
         invoice_pdf_show_ean: { type: boolean, default: false, description: "Sloupec „EAN\" v tabulce položek PDF faktury, se zapnutým `invoice_pdf_show_item_code` společný sloupec „Kód / EAN\" s EAN pod kódem: snímek EAN řádku (`stock_item_ean`, u řádku bez snímku dnešní EAN karty). Řádek bez skladové karty má sloupec prázdný (migrace 2480)." }

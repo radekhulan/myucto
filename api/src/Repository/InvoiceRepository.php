@@ -341,7 +341,7 @@ final class InvoiceRepository
         // pro čtení a token se scope `read`, proto token ani jeho otisk z detailu
         // nevychází. Zákazník ho dostane e-mailem, volající request-approval
         // v odpovědi; připomínky si ho čtou vlastním dotazem.
-        unset($row['approval_token'], $row['approval_receipt_hash']);
+        unset($row['approval_token'], $row['approval_receipt_hash'], $row['pdf_payment_breakdown_hash']);
         $hasImportedCzk = isset($row['import_total_with_vat_czk']);
         $row['items'] = $this->itemsFor($id, $includeImportedCzk || $hasImportedCzk);
 

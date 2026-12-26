@@ -1442,7 +1442,8 @@
         "2536_nonprofit_tax_period_records.sql",
         "2537_nonprofit_period_funding_records.sql",
         "2538_supplier_simplified_no_bank_transfer.sql",
-        "2539_tax_evidence_openings.sql"
+        "2539_tax_evidence_openings.sql",
+        "2540_supplier_invoice_pdf_payment_breakdown.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -8361,6 +8362,7 @@
                 "fk_invpay_user": "BTREE (created_by)",
                 "idx_invpay_invoice": "BTREE (invoice_id)",
                 "idx_invpay_supplier": "BTREE (supplier_id)",
+                "idx_invpay_supplier_invoice_date": "BTREE (supplier_id, invoice_id, paid_on, id)",
                 "idx_invpay_taxdoc": "BTREE (tax_document_invoice_id)",
                 "uq_invoice_payments_tax_document": "UNIQUE BTREE (tax_document_invoice_id)",
                 "uq_invpay_bank_tx_invoice": "UNIQUE BTREE (bank_transaction_id, invoice_id)"
@@ -8540,6 +8542,7 @@
                 "payment_variable_symbol_match_key": "varchar(10) NULL DEFAULT NULL STORED GENERATED AS (nullif(trim(leading '0' from regexp_replace(`payment_variable_symbol`,'[^0-9]','')),''))",
                 "pdf_generated_at": "timestamp NULL DEFAULT NULL",
                 "pdf_path": "varchar(255) NULL DEFAULT NULL",
+                "pdf_payment_breakdown_hash": "char(64) NULL DEFAULT NULL COLLATE ascii_general_ci",
                 "penalty_covered_through": "date NULL DEFAULT NULL",
                 "price_level_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "prices_include_vat": "tinyint(1) NOT NULL DEFAULT 0",
@@ -32034,6 +32037,7 @@
                 "invoice_pdf_compact_items": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_hide_item_with_vat": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_monochrome": "tinyint(1) NOT NULL DEFAULT 0",
+                "invoice_pdf_payment_breakdown": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_show_base_qty": "tinyint(1) NOT NULL DEFAULT 1",
                 "invoice_pdf_show_ean": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_show_issued_by": "tinyint(1) NOT NULL DEFAULT 0",

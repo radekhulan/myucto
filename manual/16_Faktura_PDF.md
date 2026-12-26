@@ -119,6 +119,26 @@ nebo Zaplaceno a v sumaci jsou řádky **Uhrazeno** a **Zbývá uhradit**.
 U zálohové faktury a plátce DPH vzniká při částečné úhradě i daňový doklad
 k přijaté platbě, viz [§ 16.10.2](#16102-platby-a-castecne-uhrady).
 
+### 16.5.1 Rozpis částečných úhrad na PDF
+
+V **Firma → Nastavení → Fakturace → Vzhled PDF dokladů** zapněte
+**Tisknout rozpis částečných úhrad na faktuře** a uložte nastavení firmy.
+Ve výchozím nastavení je volba pro každou firmu vypnutá.
+
+Od první částečné úhrady obsahuje PDF vydané nebo zálohové faktury přehled
+úhrad podle data. U každé uvidíte částku v měně faktury a variabilní symbol,
+pokud je u úhrady evidován. Zápočet a dobropis mají vlastní označení.
+Účet plátce, interní poznámky a bankovní reference se netisknou.
+
+Například u faktury na 12 100 Kč po úhradách 5 000 Kč a 3 000 Kč uvidí
+odběratel obě platby, celkem uhrazených 8 000 Kč a zbývajících 4 100 Kč.
+Na tuto částku zní i QR platba. U pozastávky QR kód dál respektuje částku
+splatnou nyní. Po doplacení ve více platbách rozpis zůstane. Při jediné
+úhradě celé faktury se nezobrazí.
+
+Volba platí i při novém stažení PDF dříve vystavené faktury, včetně stažení
+z odkazu pro odběratele. Už odeslané přílohy se nemění.
+
 ## 16.6 Krok za krokem: Zaúčtovat fakturu do deníku
 
 Vystavení a zaúčtování jsou dva oddělené kroky. Tlačítko **Zaúčtovat** vidí jen

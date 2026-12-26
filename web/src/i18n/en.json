@@ -34093,6 +34093,8 @@
     "invoice_pdf_show_issued_by": "Print who issued the invoice",
     "invoice_pdf_show_issued_by_hint": "The PDF gets an “Issued by” line with the name of the user who issued the document. Older documents without this record show the document's author. On already issued documents the line appears only after their PDF is regenerated.",
     "pdf_specific_title": "Special PDF document layouts",
+    "invoice_pdf_payment_breakdown": "Print a breakdown of partial payments on invoices",
+    "invoice_pdf_payment_breakdown_hint": "From the first partial payment, invoice and pro forma PDFs list the date, amount and variable symbol (if available) of each payment. The breakdown remains after payment in multiple instalments. The payer’s account number is omitted.",
     "invoice_pdf_line_discount": "Show the discount from the list price on the invoice PDF",
     "invoice_pdf_line_discount_hint": "Items with a discount get the columns Unit price before discount, Discount and Unit price after discount. Only when the invoice has at least one such item; a markup is not itemised. The list price comes from pricing the stock card. The invoice editor then offers a Discount % field on each item.",
     "invoice_pdf_compact_items": "Compact item rows on the invoice PDF (non-standard layout)",

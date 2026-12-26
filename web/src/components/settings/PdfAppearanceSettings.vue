@@ -3,12 +3,13 @@ import { useI18n } from 'vue-i18n'
 import WorkReportDisplaySettings from '@/components/invoices/WorkReportDisplaySettings.vue'
 import type { Supplier } from '@/api/settings'
 
-type PdfSettings = Pick<Supplier, 'invoice_pdf_monochrome' | 'invoice_pdf_show_issued_by' | 'invoice_pdf_show_line_discount' | 'invoice_pdf_compact_items' | 'invoice_pdf_compact_header' | 'invoice_pdf_bank_in_footer' | 'invoice_pdf_bank_always' | 'invoice_pdf_show_item_code' | 'invoice_pdf_show_ean' | 'invoice_pdf_show_unit_price_with_vat' | 'invoice_pdf_hide_item_with_vat' | 'invoice_pdf_show_base_qty' | 'work_report_display_options'>
+type PdfSettings = Pick<Supplier, 'invoice_pdf_monochrome' | 'invoice_pdf_show_issued_by' | 'invoice_pdf_show_line_discount' | 'invoice_pdf_compact_items' | 'invoice_pdf_compact_header' | 'invoice_pdf_bank_in_footer' | 'invoice_pdf_bank_always' | 'invoice_pdf_payment_breakdown' | 'invoice_pdf_show_item_code' | 'invoice_pdf_show_ean' | 'invoice_pdf_show_unit_price_with_vat' | 'invoice_pdf_hide_item_with_vat' | 'invoice_pdf_show_base_qty' | 'work_report_display_options'>
 /** `main` = běžné volby a výkaz, `nonstandard` = jen nestandardní volby, výchozí obojí. */
 const props = withDefaults(defineProps<{ modelValue: PdfSettings; part?: 'all' | 'main' | 'nonstandard' }>(), { part: 'all' })
 const emit = defineEmits<{ change: [patch: Partial<PdfSettings>] }>()
 const { t } = useI18n()
 const options = [
+  { key: 'invoice_pdf_payment_breakdown', label: 'settings.invoice_pdf_payment_breakdown', hint: 'settings.invoice_pdf_payment_breakdown_hint', test: 'invoice-pdf-payment-breakdown', fallback: false },
   { key: 'invoice_pdf_show_line_discount', label: 'settings.invoice_pdf_line_discount', hint: 'settings.invoice_pdf_line_discount_hint', test: 'invoice-pdf-line-discount', fallback: false },
   { key: 'invoice_pdf_show_base_qty', label: 'stock.settings.pdf_base_qty_label', hint: 'stock.settings.pdf_base_qty_hint', test: 'invoice-pdf-base-qty', fallback: true },
 ] as const
