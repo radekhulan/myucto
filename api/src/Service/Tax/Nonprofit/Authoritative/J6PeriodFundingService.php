@@ -29,8 +29,9 @@ final readonly class J6PeriodFundingService
     private const int REASONS = 100;
     public const int ITEMS = 100;
 
-    /** Třídy, po kterých je záznam konceptu v poslední uložené podobě. */
-    private const array SETTLED = ['save' => ['same', 'link', 'new', 'overwrite', 'new_with_overwrite'], 'apply' => ['same', 'link', 'write', 'update', 'replace']];
+    /** Třídy, po kterých je záznam konceptu v poslední uložené podobě; uložení s přepsáním k nim přidá {@see OVERWRITTEN}. */
+    private const array SETTLED = ['save' => ['same', 'link', 'new'], 'apply' => ['same', 'link', 'write', 'update', 'replace']];
+    private const array OVERWRITTEN = ['overwrite', 'new_with_overwrite'];
     /** Tyto třídy odpověď jen počítá. */
     private const array SILENT = ['same', 'new', 'write', 'link'];
 
@@ -68,7 +69,7 @@ final readonly class J6PeriodFundingService
         $view = $this->evaluate($kind, $mode, $context, $draft, $replace, $key, $key === null, null, false);
         $this->queries->assertCurrent($context);
         return $this->response($context->supplierId, $view, $mode, $replace, $offset) + ['revision' => $context->revision, 'head' => $head,
-            'check' => $this->cursors->encode(self::binding($context), ['at' => time(), 'prior' => $view['prior'], 'unproven' => $view['unproven']])];
+            'check' => $this->cursors->encode(self::binding($context), ['at' => time(), 'prior' => $view['prior'], 'unproven' => $view['unproven'], 'years' => $view['years']])];
     }
 
     /**
@@ -136,9 +137,10 @@ final readonly class J6PeriodFundingService
             if ($state !== null) $changes[] = ['source_id' => $id, 'reason' => $state, 'saved_cents' => $before['amount_cents'] ?? null, 'current_cents' => $now['amount_cents'] ?? null];
         }
         $page = array_slice($changes, $offset, self::ITEMS);
+        $conflicts = $this->takeConflicts($context, $record);
         $this->queries->assertCurrent($context);
-        return ['record' => J6PeriodRecordService::view($record), 'changes' => $page, 'change_count' => count($changes), 'entries' => $this->entries($context->supplierId, [['record_key' => $key, 'reasons' => $page]]),
-            'conflicts' => $this->takeConflicts($context, $record), 'replaces' => $this->takeReplaces($context, $record), 'revision' => $context->revision, 'head' => $head]
+        return ['record' => J6PeriodRecordService::view($record), 'changes' => $page, 'change_count' => count($changes), 'entries' => $this->entries($context->supplierId, [['record_key' => $key, 'reasons' => $page, 'conflicts' => $conflicts]]),
+            'conflicts' => $conflicts, 'replaces' => $this->takeReplaces($context, $record), 'revision' => $context->revision, 'head' => $head]
             + ($isLink ? ['cost' => ['saved' => array_intersect_key($record['row'], ['deductible_cents' => 1, 'released_cents' => 1]), 'current' => self::costOf($key, $releases, $found)]] : []);
     }
 
@@ -305,7 +307,7 @@ final readonly class J6PeriodFundingService
      * Rozřazení všech záznamů druhu i s oporami.
      *
      * @param bool $assumed počítat s výsledkem předchozích kroků, které se teprve provedou
-     * @param ?array{prior:?string, unproven:list<int>} $checked dřívější roky ověřené náhledem (`prior` null = bez ověření); null = ověřit teď
+     * @param ?array{prior:?string, unproven:list<int>, years?:list<int>} $checked dřívější roky ověřené náhledem (`prior` null = bez ověření); null = ověřit teď
      */
     private function evaluate(string $kind, string $mode, J6DraftContext $context, array $draft, bool $replace, ?string $key, bool $assumed, ?array $checked, bool $lock): array
     {
@@ -348,13 +350,13 @@ final readonly class J6PeriodFundingService
             $notes[$id] = $theirs[$id]['fits'] || $reasons !== [] ? $reasons : self::changedSupports($record, $supports);
         }
         $classes = $this->classify($mode, $mine, $theirs, $replace, $kind === 'pool' ? $key : null);
-        $base = ['prior' => $supports['prior'], 'unproven' => $supports['unproven'], 'supports' => $supports];
+        $base = ['prior' => $supports['prior'], 'unproven' => $supports['unproven'], 'years' => $supports['years'], 'supports' => $supports];
         $view = $base + ['kind' => 'pool', 'classes' => $classes, 'mine' => $mine, 'draft' => $pools, 'saved' => $savedPools, 'notes' => $notes];
         if ($kind === 'pool') return $view;
 
         $settled = [];
         foreach ($pools + $savedPools as $id => $_) {
-            $settled[$id] = in_array($classes[$id]['class'] ?? null, $assumed ? self::SETTLED[$mode] : ($mode === 'save' ? ['same'] : ['same', 'link']), true);
+            $settled[$id] = in_array($classes[$id]['class'] ?? null, $assumed ? [...self::SETTLED[$mode], ...($mode === 'save' && $replace ? self::OVERWRITTEN : [])] : ($mode === 'save' ? ['same'] : ['same', 'link']), true);
         }
         return $base + ['kind' => 'link', 'pool_view' => $view] + $this->evaluateLinks($mode, $links, $savedLinks, $pools, $settled, $releases, $supports, $replace, $key);
     }
@@ -424,7 +426,7 @@ final readonly class J6PeriodFundingService
     /**
      * Opory řádků: rozhodnutí uložené k období, u dřívějších let řádek posledního potvrzeného posouzení.
      *
-     * @return array{lines:array<string,array{support:?list<string>, reason:?string, record:?int, prior:bool, row?:array}>, drawdowns:\Closure, prior:string, unproven:list<int>}
+     * @return array{lines:array<string,array{support:?list<string>, reason:?string, record:?int, prior:bool, row?:array}>, drawdowns:\Closure, prior:string, unproven:list<int>, years:list<int>}
      */
     private function supports(string $mode, J6DraftContext $context, array $draft, array $ids, bool $assumed, bool $replace, ?array $checked, bool $lock, bool $settle = true): array
     {
@@ -442,6 +444,9 @@ final readonly class J6PeriodFundingService
         // Převzetí k úpravě uložená rozhodnutí nečte: koncept bez doložené identity je používat nemůže, a přesto převzít smí.
         if (!$settle) foreach ($current as $id) $lines[$id] = ['support' => null, 'reason' => null, 'record' => null, 'prior' => false];
         else foreach ($this->decisions->settle($mode, $context, $draft, $current, $assumed, $replace, $lock) as $id => $item) $lines[$id] = $item + ['prior' => false];
+        $years = array_values(array_unique(array_values($earlier)));
+        // Token jiného druhu nebo jiného obsahu konceptu nemusel ověřit všechny roky, na kterých zápis stojí.
+        if (($checked['prior'] ?? null) !== null && array_diff($years, $checked['years'] ?? []) !== []) throw self::expired();
         $unproven = $checked !== null ? $checked['unproven'] : $this->prior->unproven($heads, array_values($earlier));
         $rows = $this->prior->rows($heads, $earlier);
         foreach ($earlier as $id => $period) {
@@ -452,7 +457,7 @@ final readonly class J6PeriodFundingService
         $memo = null;
         // Čerpání dřívějších let čte jen fond s doloženou úpravou; pro všechny takové fondy najednou.
         $drawdowns = function () use (&$memo, $heads, $ids): array { return $memo ??= $this->prior->drawdowns($heads, $ids); };
-        return ['lines' => $lines, 'drawdowns' => $drawdowns, 'prior' => $digest, 'unproven' => $unproven];
+        return ['lines' => $lines, 'drawdowns' => $drawdowns, 'prior' => $digest, 'unproven' => $unproven, 'years' => $years];
     }
 
     /** @return array{0:?string, 1:list<array<string,string>>} otisk opor fondu a důvody, proč nesedí */

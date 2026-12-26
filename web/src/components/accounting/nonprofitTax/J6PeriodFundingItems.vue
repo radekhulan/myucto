@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { J6Draft, J6DraftEnvelope } from '@/api/nonprofitTaxJ6Types'
 import type { PeriodFundingEntries, PeriodFundingKind, PeriodFundingReason } from '@/api/nonprofitTaxPeriodFunding'
@@ -30,6 +30,7 @@ const id = (item: FundingListItem) => item.kind + ':' + item.key + ':' + (item.s
 const step = ref<{ id: string; mode: 'save' | 'apply' | 'take' } | null>(null)
 const cancelling = ref<FundingListItem | null>(null)
 const saving = ref(false)
+const list = useTemplateRef<HTMLElement>('list')
 let gone = false
 onBeforeUnmount(() => {
   gone = true
@@ -39,6 +40,13 @@ onBeforeUnmount(() => {
 function act(item: FundingListItem, action: FundingAction) {
   if (action === 'cancel') cancelling.value = item
   else step.value = { id: id(item), mode: action }
+}
+/** Fokus zpět na tlačítko, které krok otevřelo; po zápisu už záznam v seznamu být nemusí. */
+async function close(index: number) {
+  const mode = step.value?.mode
+  step.value = null
+  await nextTick()
+  list.value?.children[index]?.querySelector<HTMLElement>(`[data-test="period-funding-${mode}"]`)?.focus()
 }
 async function cancel(note: string) {
   const record = cancelling.value?.saved
@@ -60,13 +68,13 @@ async function cancel(note: string) {
 </script>
 
 <template>
-  <ul class="space-y-2">
-    <li v-for="item in props.items" :key="id(item)" data-test="period-funding-item" class="rounded border border-neutral-200 p-2 text-sm">
+  <ul ref="list" class="space-y-2">
+    <li v-for="(item, index) in props.items" :key="id(item)" data-test="period-funding-item" class="rounded border border-neutral-200 p-2 text-sm">
       <p class="break-words font-medium">{{ fundingKeyLabel(t, item.kind, item.key, props.entries) }}</p>
       <p class="text-xs text-neutral-600">{{ item.text }}</p>
       <p v-if="item.error" class="text-xs text-warning-700">{{ item.error }}</p>
       <ul v-if="item.reasons.length" data-test="period-funding-reasons" class="list-disc space-y-0.5 pl-4 text-xs">
-        <li v-for="(reason, index) in item.reasons" :key="index" class="break-words">{{ fundingReasonText(t, reason, props.entries) }}</li>
+        <li v-for="(reason, at) in item.reasons" :key="at" class="break-words">{{ fundingReasonText(t, reason, props.entries) }}</li>
       </ul>
       <p v-if="item.reasonCount > item.reasons.length" class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.moreItems', { shown: item.reasons.length, total: item.reasonCount }) }}</p>
       <p v-for="key in item.conflicts ?? []" :key="key" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.funding.conflictWith', { pool: fundingKeyLabel(t, 'pool', key, props.entries) }) }}</p>
@@ -81,7 +89,7 @@ async function cancel(note: string) {
         </button>
       </div>
       <J6PeriodFundingStep v-if="step?.id === id(item)" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="props.draft" :kind="item.kind" :record-key="item.key" :mode="step.mode" :record-id="item.saved?.id"
-        :disabled="props.busy" @changed="value => emit('changed', value)" @done="emit('done')" @failed="value => emit('failed', value)" @busy="value => emit('busy', value)" @close="step = null" />
+        :disabled="props.busy" @changed="value => emit('changed', value)" @done="emit('done')" @failed="value => emit('failed', value)" @busy="value => emit('busy', value)" @close="close(index)" />
     </li>
   </ul>
   <J6PeriodCancelDialog v-if="cancelling" :count="1" :busy="saving" @confirm="cancel" @cancel="saving ? undefined : cancelling = null">

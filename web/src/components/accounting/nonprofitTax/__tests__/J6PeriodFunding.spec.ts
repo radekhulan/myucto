@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/i18n'
 import cs from '@/i18n/cs.json'
+import en from '@/i18n/en.json'
 import type { J6Draft } from '@/api/nonprofitTaxJ6Types'
 import type { PeriodFundingItem, PeriodFundingUnused } from '@/api/nonprofitTaxPeriodFunding'
 import J6FundingPanel from '../J6FundingPanel.vue'
@@ -12,12 +13,13 @@ import { PERIOD_FUNDING_CLASSES, planActions, unusedActions } from '../j6PeriodF
 
 const records = vi.hoisted(() => ({ plan: vi.fn(), write: vi.fn(), list: vi.fn(), cancel: vi.fn() }))
 const funding = vi.hoisted(() => ({ plan: vi.fn(), write: vi.fn(), takePlan: vi.fn(), take: vi.fn(), missing: vi.fn() }))
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 const j6 = vi.hoisted(() => ({ getDraft: vi.fn(), fundingPools: vi.fn(), fundingLinks: vi.fn() }))
 vi.mock('@/api/nonprofitTaxPeriodRecords', () => ({ nonprofitTaxPeriodRecordsApi: records }))
 vi.mock('@/api/nonprofitTaxPeriodFunding', () => ({ nonprofitTaxPeriodFundingApi: funding }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: j6 }))
 vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ types: [], values: [] }) } }))
-vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 
 const draft = { id: 11, revision_no: 4 } as J6Draft
 const POOL = 'revenue|line:1'
@@ -77,6 +79,17 @@ describe('whole draft and the funding of the period', () => {
     expect(funding.write).toHaveBeenCalledTimes(1)
     expect(w.find(at('period-records-stopped')).exists()).toBe(true)
     expect(w.emitted('failed')).toHaveLength(1)
+  })
+
+  it('a write that did less than the plan promised is reported', async () => {
+    funding.plan.mockImplementation((_s, _p, _d, kind: string) => Promise.resolve(kind === 'pool' ? step({ counts: { new: 2 }, changes: 2 }) : step()))
+    funding.write.mockResolvedValue(step({ counts: { new: 1, refused: 1 }, done: 1, remaining: 0 }))
+    const w = panel()
+    await w.get(at('period-records-save')).trigger('click')
+    await flushPromises()
+    await w.get(at('period-records-run')).trigger('click')
+    await flushPromises()
+    expect(w.get(at('period-records-funding-refused')).text()).toContain('změnil: 1.')
   })
 
   it('a group saves decisions only and says which saved funding stops applying', async () => {
@@ -145,6 +158,56 @@ describe('saved funding the draft does not use', () => {
     expect(funding.take).toHaveBeenCalledWith(22, 7, 11, { revision: 4, record_id: 32, replace: true, expected_head: 12 })
     expect(w.emitted('changed')).toEqual([[{ draft: { ...draft, revision_no: 8 } }]])
     expect(w.emitted('busy')).toEqual([[true], [false]])
+  })
+
+  it('a single write that did nothing shows the reason instead of success', async () => {
+    funding.missing.mockResolvedValue(missing([unused()]))
+    funding.plan.mockResolvedValue(step({ counts: { write: 1 }, changes: 1 }))
+    funding.write.mockResolvedValue(step({ counts: { confirm: 1 }, changes: 0, done: 0, remaining: 0, items: [{ record_key: LINK, class: 'confirm', reasons: [{ source_id: 'line:7', reason: 'vanished' }], reason_count: 1, conflicts: [], error: null, saved: savedLink }] }))
+    const w = list()
+    await flushPromises()
+    await w.get(at('period-funding-apply')).trigger('click')
+    await flushPromises()
+    await w.get(at('period-funding-run')).trigger('click')
+    await flushPromises()
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(w.get(at('period-funding-step')).text()).toContain('Nic se nezapsalo')
+    expect(w.get(at('period-funding-step')).text()).toContain('řádek už v podkladech není')
+    expect(w.find(at('period-funding-run')).exists()).toBe(false)
+  })
+
+  it('a write that failed halfway still hands over the new revision', async () => {
+    funding.missing.mockResolvedValue(missing([unused()]))
+    funding.plan.mockResolvedValue(step({ counts: { replace: 1 }, changes: 1 }))
+    funding.write.mockResolvedValueOnce(step({ revision: 5, done: 0, remaining: 1 })).mockRejectedValueOnce(new Error('network'))
+    const w = list()
+    await flushPromises()
+    await w.get(at('period-funding-apply')).trigger('click')
+    await flushPromises()
+    await w.get(at('period-funding-run')).trigger('click')
+    await flushPromises()
+    expect(w.emitted('failed')).toHaveLength(1)
+    expect(w.emitted('changed')).toEqual([[{ draft: { ...draft, revision_no: 8 } }]])
+  })
+
+  it('the keyboard follows the opened step and returns to its button', async () => {
+    funding.missing.mockResolvedValue(missing([unused()]))
+    const w = mount(J6PeriodFundingMissing, { attachTo: document.body, props: { supplierId: 22, periodId: 7, draft, editable: true, busy: false }, global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    await w.get(at('period-funding-apply')).trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(w.get(at('period-funding-step')).element)
+    await w.get(at('period-funding-close')).trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(w.get(at('period-funding-apply')).element)
+    w.unmount()
+  })
+
+  it('the consent is true for records the draft still uses in an old form', () => {
+    for (const messages of [cs, en]) {
+      const { help, accept } = messages.nonprofitTaxPeriodRecords.funding.unused
+      expect(help + accept).not.toMatch(/nepočítá|ignores/)
+    }
   })
 
   it('a member held by another pool blocks taking over', async () => {

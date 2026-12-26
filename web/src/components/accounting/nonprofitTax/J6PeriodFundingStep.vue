@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6Draft, J6DraftEnvelope } from '@/api/nonprofitTaxJ6Types'
@@ -28,9 +28,12 @@ const emit = defineEmits<{
 const { t, te, locale } = useI18n()
 const toast = useToast()
 const plan = shallowRef<PeriodFundingPlan | null>(null)
+/** Zápis nic neprovedl. */
+const idle = ref(false)
 const taking = shallowRef<PeriodFundingTakePlan | null>(null)
 const failure = shallowRef<unknown>(null)
 const running = ref(false)
+const root = useTemplateRef<HTMLElement>('root')
 let gone = false
 
 const item = computed(() => plan.value?.items.find(row => row.record_key === props.recordKey) ?? null)
@@ -44,6 +47,8 @@ const cost = computed(() => {
 const amount = (cents: number | null) => cents === null ? t('nonprofitTaxPeriodRecords.funding.noAmount') : money(locale.value, cents)
 
 onMounted(async () => {
+  // Tlačítko, které krok otevřelo, zmizelo; bez přesunu by klávesnice začínala od začátku stránky.
+  root.value?.focus()
   try {
     const { supplierId, periodId, draft, kind, recordKey, mode, recordId } = props
     if (mode === 'take') taking.value = await nonprofitTaxPeriodFundingApi.takePlan(supplierId, periodId, draft.id, { revision: draft.revision_no, record_id: recordId! })
@@ -61,8 +66,12 @@ async function run() {
   running.value = true
   emit('busy', true)
   let written = false
+  let revision = draft.revision_no
+  const reload = async () => {
+    if (revision !== draft.revision_no) emit('changed', await nonprofitTaxJ6Api.getDraft(supplierId, periodId, draft.id))
+    else emit('done')
+  }
   try {
-    let revision = draft.revision_no
     if (mode === 'take') {
       revision = (await nonprofitTaxPeriodFundingApi.take(supplierId, periodId, draft.id, { revision, record_id: recordId!, replace: taking.value!.replaces, expected_head: taking.value!.head })).revision
     } else {
@@ -70,7 +79,14 @@ async function run() {
       let left: number
       do {
         const step = await nonprofitTaxPeriodFundingApi.write(supplierId, periodId, draft.id, kind, mode, { revision, replace: true, key, expected_head: head, check: plan.value!.check })
-        if (!step.done && step.revision === revision) break
+        if (!step.done && step.revision === revision) {
+          // Podklady se od náhledu změnily a zápis nic neprovedl: místo hlášení o úspěchu ukázat důvod.
+          if (gone) return
+          plan.value = { ...step, changes: 0, check: plan.value!.check }
+          idle.value = !written
+          if (written) await reload()
+          return
+        }
         ;({ revision, head } = step)
         written = true
         left = step.remaining
@@ -79,14 +95,13 @@ async function run() {
     written = true
     if (gone) return
     toast.success(t(`nonprofitTaxPeriodRecords.funding.${mode}.done`))
-    if (revision !== draft.revision_no) emit('changed', await nonprofitTaxJ6Api.getDraft(supplierId, periodId, draft.id))
-    else emit('done')
+    await reload()
     emit('close')
   } catch (value) {
     failure.value = value
     emit('failed', value)
     // Část zápisu platí: další pokus potřebuje dnešní stav.
-    if (written && !gone) emit('done')
+    if (written && !gone) await reload().catch(() => emit('done'))
   } finally {
     running.value = false
     if (!gone) emit('busy', false)
@@ -95,11 +110,12 @@ async function run() {
 </script>
 
 <template>
-  <div data-test="period-funding-step" class="mt-2 space-y-2 text-sm" :class="formSubBox">
+  <div ref="root" tabindex="-1" data-test="period-funding-step" class="mt-2 space-y-2 text-sm focus:outline-none" :class="formSubBox">
     <p class="font-medium">{{ t(`nonprofitTaxPeriodRecords.funding.${props.mode}.title`) }}: {{ fundingKeyLabel(t, props.kind, props.recordKey, entries) }}</p>
-    <p v-if="!plan && !taking && !failure" class="text-neutral-600">{{ t('nonprofitTaxJ6.loading') }}</p>
+    <p v-if="!plan && !taking && !failure" role="status" class="text-neutral-600">{{ t('nonprofitTaxJ6.loading') }}</p>
     <p v-if="failure" role="alert" data-test="period-funding-step-error" class="text-danger-700">{{ periodErrorMessage(t, te, failure) }}</p>
 
+    <p v-if="idle" role="alert" data-test="period-funding-step-idle" class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.funding.unchanged') }}</p>
     <template v-if="plan">
       <p data-test="period-funding-step-class">{{ t(`nonprofitTaxPeriodRecords.funding.${props.mode}.one.${name}`) }}</p>
       <p v-if="item?.error" class="text-warning-700">{{ item.error.message }}</p>

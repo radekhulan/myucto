@@ -351,6 +351,7 @@ defineExpose({ open })
       <ul v-if="performed.activities.length" class="space-y-1 border-t border-neutral-200 pt-2">
         <li v-for="item in performed.activities" :key="item.activity_kind_id" data-test="period-records-activity"><span class="font-medium">{{ kindLabel(item.activity_kind_id) }}</span>: {{ t(`nonprofitTaxPeriodRecords.result.${result.mode}.activities.${item.class}`) }}</li>
       </ul>
+      <p v-if="result.refused" data-test="period-records-funding-refused" class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.funding.refusedAfter', { count: result.refused }) }}</p>
       <p v-if="touchesOtherRows(result)" data-test="period-records-other-rows" class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.apply.otherRows') }}</p>
       <div class="flex flex-wrap gap-2">
         <button type="button" data-test="period-records-rest" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="blocked" @click="showRest">

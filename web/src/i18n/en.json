@@ -48784,6 +48784,8 @@
       "dependents": "Saved links that rely on this pool: {count}",
       "dependentLinks": "Saved links that rely on the pool will no longer apply: {count}. Save them again afterwards.",
       "affected": "Overwriting the decisions invalidates the pools ({pool}) and links ({link}) saved for the period that rely on them. Save them again with the whole draft.",
+      "unchanged": "Nothing was written, the state changed since the preview. The reason is shown below.",
+      "refusedAfter": "Pool and link changes not made because the state changed since the preview: {count}. Prepare the preview again.",
       "actions": {
         "apply": "Use saved",
         "save": "Save for the period again",
@@ -48903,13 +48905,13 @@
       },
       "unused": {
         "title": "Saved pools and links the draft does not use: {count}",
-        "help": "The calculation ignores them. A cost paid from a grant would then stay fully deductible. Use them, take them over to edit, or cancel those that no longer apply.",
+        "help": "The calculation leaves out the missing ones and uses the form now in the draft for the others. A cost paid from a grant could then stay deductible in the wrong amount. Use them, take them over to edit, or cancel those that no longer apply.",
         "missing": "Missing in the draft.",
         "outdated": "The draft uses an older version, the period has a newer one.",
         "outdated_cancelled": "The draft uses a version that was cancelled for the period.",
         "support": "The content is the same, but what it is based on has changed.",
         "other_posture": "Saved for a different taxpayer status.",
-        "accept": "I understand that the assessment ignores the saved pools and links listed above ({count}) and want to confirm it that way.",
+        "accept": "I understand that the assessment does not use the saved pools and links listed above in their valid form ({count}) and want to confirm it that way.",
         "previewDropped": "The records saved for the period changed. Prepare the preview again."
       }
     }

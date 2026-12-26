@@ -31,7 +31,9 @@ export interface PeriodRecordPlan extends PeriodRecordSummary {
   affected: { pool: number; link: number }
 }
 /** `revision` je poslední zapsaná revize konceptu, i při zastavení; `left` = plocha mezitím přešla jinam nebo se panel odpojil. */
-export interface PeriodRecordRun extends PeriodRecordSummary { funding: Partial<Record<PeriodFundingKind, number>>; complete: boolean; revision: number; steps: number; left: boolean; failure: unknown }
+export interface PeriodRecordRun extends PeriodRecordSummary { funding: Partial<Record<PeriodFundingKind, number>>
+  /** Fondy a vazby, které náhled ohlásil a zápis nakonec neprovedl. */
+  refused: number; complete: boolean; revision: number; steps: number; left: boolean; failure: unknown }
 export type PeriodRecordPhase = 'idle' | 'planning' | 'planned' | 'writing' | 'done' | 'stopped'
 
 function add(out: PeriodRecordSummary, step: PeriodRecordStep) {
@@ -127,7 +129,7 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
     const from = plan.value
     if (!from || phase.value !== 'planned') return null
     const at = start('writing')
-    const out: PeriodRecordRun = { ...summary(from.mode, from.scope, replace), funding: {}, complete: false, revision: from.revision, steps: 0, left: false, failure: null }
+    const out: PeriodRecordRun = { ...summary(from.mode, from.scope, replace), funding: {}, refused: 0, complete: false, revision: from.revision, steps: 0, left: false, failure: null }
     try {
       const funding = from.funding.filter(item => item.plan.changes > 0)
       let after: number | null = null
@@ -144,7 +146,7 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
         done.value += processed(step)
         after = step.next
       } while (after !== null)
-      for (const [index, { kind, plan: { check } }] of funding.entries()) {
+      for (const [index, { kind, plan: { check, changes } }] of funding.entries()) {
         let remaining: number
         do {
           const step = await nonprofitTaxPeriodFundingApi.write(at.supplier, at.period, at.draft, kind, from.mode,
@@ -158,6 +160,7 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
           if (at.ended()) return { ...out, left: true, complete: !remaining && index === funding.length - 1 }
           done.value += step.done
         } while (remaining > 0)
+        out.refused += Math.max(0, changes - (out.funding[kind] ?? 0))
       }
       out.complete = true
       phase.value = 'done'

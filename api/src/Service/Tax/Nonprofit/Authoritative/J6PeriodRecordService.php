@@ -482,11 +482,14 @@ final readonly class J6PeriodRecordService
         $saved = $this->records->latest($context->supplierId, $context->periodId, $posture, 'decision', $ids, $lock);
         $out = [];
         $open = [];
+        // Krok použití smí odebrat i rozhodnutí v poslední verzi (změněné doložení činnosti), proto projde rozřazením také.
+        $recheck = $assumed && $mode === 'apply';
         foreach ($ids as $id) {
             $mine = $own[$id] ?? null;
             $theirs = $saved[$id] ?? null;
             if ($mine !== null && $mine['period_record_id'] !== null && $theirs !== null && $theirs['state'] === 'active' && $mine['period_record_id'] === $theirs['id']) {
                 $out[$id] = ['support' => [$id, $theirs['record_hash'], (string) $theirs['fact_hash']], 'reason' => null, 'record' => $theirs['id']];
+                if ($recheck) $open[] = $id;
             } else {
                 $open[] = $id;
             }
@@ -499,7 +502,7 @@ final readonly class J6PeriodRecordService
             $row = $rows[self::line($id)]['row'] ?? null;
             $mine = $own[$id] ?? null;
             $theirs = $saved[$id] ?? null;
-            $out[$id] = ['support' => null, 'record' => null, 'reason' => match (true) {
+            $out[$id] ??= ['support' => null, 'record' => null, 'reason' => match (true) {
                 $row === null => 'vanished',
                 $theirs !== null && $theirs['state'] === 'active' && !hash_equals((string) $theirs['fact_hash'], J6SourceFactProjection::hash($row)) => 'changed',
                 $mine === null => 'undecided',
@@ -511,14 +514,14 @@ final readonly class J6PeriodRecordService
         }
         if (!$assumed) return $out;
         foreach (array_chunk($present, NonprofitTaxPeriodRecordRepository::MAX_BATCH) as $batch) {
-            $step = $this->step($mode, $context, $draft, $chunks, ['group' => null, 'source_ids' => $batch], null, $replace, true, $lock);
+            $step = $this->step($mode, $context, $draft, $chunks, ['group' => null, 'source_ids' => $batch], null, $replace, $replace, $lock);
             foreach ($step['links'] as $id => $_) $out[$id] = ['support' => [(string) $id, $saved[$id]['record_hash'], (string) $saved[$id]['fact_hash']], 'reason' => null, 'record' => $saved[$id]['id']];
             foreach ($step['writes'] as $id => $write) {
                 $out[$id] = $mode === 'save' ? ['support' => [(string) $id, $write[0]['record_hash'], $write[2]], 'reason' => null, 'record' => null]
                     : ['support' => [(string) $id, $write['record_hash'], (string) $write['fact_hash']], 'reason' => null, 'record' => $write['id']];
             }
             // Převzaté rozhodnutí, které krok odebere, oporou nezůstane.
-            foreach ($step['deletes'] as $id) $out[$id] = ['support' => null, 'record' => null, 'reason' => $out[$id]['reason'] ?? 'differs'];
+            foreach ($step['deletes'] as $id) $out[$id] = ['support' => null, 'record' => null, 'reason' => $out[$id]['reason'] ?? 'changed'];
         }
         return $out;
     }

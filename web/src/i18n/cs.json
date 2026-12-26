@@ -51658,6 +51658,8 @@
       "dependents": "Uložených vazeb, které na fondu stojí: {count}",
       "dependentLinks": "Zrušením přestanou platit i uložené vazby, které na fondu stojí: {count}. Uložte je pak znovu.",
       "affected": "Přepsáním rozhodnutí přestanou platit fondy (počet: {pool}) a vazby (počet: {link}) uložené k období, které na nich stojí. Uložte je znovu s celým konceptem.",
+      "unchanged": "Nic se nezapsalo, stav se od náhledu změnil. Důvod je uvedený níže.",
+      "refusedAfter": "Neprovedené změny fondů a vazeb, stav se od náhledu změnil: {count}. Připravte náhled znovu.",
       "actions": {
         "apply": "Použít uložené",
         "save": "Uložit znovu k období",
@@ -51777,13 +51779,13 @@
       },
       "unused": {
         "title": "Uložené fondy a vazby, které koncept nepoužívá: {count}",
-        "help": "Výpočet s nimi nepočítá. Náklad hrazený dotací by tak zůstal daňově uznatelný celý. Použijte je, převezměte k úpravě, nebo zrušte ty, které už neplatí.",
+        "help": "Chybějící výpočet vynechá, u ostatních počítá s podobou, která je teď v konceptu. Náklad hrazený dotací by tak mohl zůstat daňově uznatelný v nesprávné výši. Použijte je, převezměte k úpravě, nebo zrušte ty, které už neplatí.",
         "missing": "V konceptu chybí.",
         "outdated": "Koncept používá starší verzi, u období je novější.",
         "outdated_cancelled": "Koncept používá verzi, kterou u období někdo zrušil.",
         "support": "Obsah je stejný, ale změnilo se to, na čem stojí.",
         "other_posture": "Uloženo pro jiné postavení poplatníka.",
-        "accept": "Vím, že posouzení nepočítá s uloženými fondy a vazbami uvedenými výše (počet: {count}), a chci ho tak potvrdit.",
+        "accept": "Vím, že posouzení nepoužívá uvedené uložené fondy a vazby v jejich platné podobě (počet: {count}), a chci ho tak potvrdit.",
         "previewDropped": "Uložené záznamy období se změnily. Připravte náhled znovu."
       }
     }
