@@ -41,6 +41,19 @@ describe('J6PeriodRecordsPanel', () => {
     expect(wrapper.emitted('failed')).toHaveLength(1)
   })
 
+  it('does not store by a plan older than the last decision of the draft', async () => {
+    mocks.plan.mockResolvedValue(step({ counts: { new: 2 }, changes: 2 }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-save')).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(at('period-records-run')).exists()).toBe(true)
+    // Rozhodnutí řádku uložené mezitím: nová revize vrací na ploše návrhy titulu, starý náhled se zapsat nedá.
+    await wrapper.setProps({ draft: { ...draft, revision_no: 5 } })
+    expect(wrapper.find(at('period-records-run')).exists()).toBe(false)
+    expect(wrapper.find(at('period-records-refresh')).exists()).toBe(true)
+    expect(mocks.write).not.toHaveBeenCalled()
+  })
+
   it('writes only after the plan is confirmed and hands over the reloaded draft', async () => {
     const envelope = { draft: { ...draft, revision_no: 5 } }
     mocks.plan.mockResolvedValue(step({ counts: { write: 2 } }))
