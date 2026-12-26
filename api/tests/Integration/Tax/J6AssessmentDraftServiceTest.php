@@ -84,9 +84,10 @@ final class J6AssessmentDraftServiceTest extends TestCase
         $members = array_map(static fn (int $id): string => 'line:' . $id, range(1, 500));
         $draft = $this->service->patchFundingMembers($this->supplier, $this->period, $draft['id'], $draft['revision_no'],
             'revenue', 'line:1', $members, [], $this->actor);
-        $draft = $this->service->patchFundingMembers($this->supplier, $this->period, $draft['id'], $draft['revision_no'],
+        self::assertSame(4, $draft['revision_no']);
+        $repeated = $this->service->patchFundingMembers($this->supplier, $this->period, $draft['id'], $draft['revision_no'],
             'revenue', 'line:501', ['line:501'], [], $this->actor);
-        self::assertSame(5, $draft['revision_no']);
+        self::assertSame($draft['revision_no'], $repeated['revision_no'], 'Opětovný výběr kotvy nemění členy fondu.');
 
         $provider = new DraftJ6DecisionProvider($this->repository,
             new J6DraftContext($this->supplier, $this->period, $draft['id'], $draft['revision_no'], $this->actor, $this->sourceHash));
