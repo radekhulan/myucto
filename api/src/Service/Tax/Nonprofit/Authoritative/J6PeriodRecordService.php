@@ -58,6 +58,7 @@ final readonly class J6PeriodRecordService
         private J6DraftSourceStaleness $staleness,
         private J6HttpCursor $cursors,
         private Connection $db,
+        private J6SourcePageContext $lines,
     ) {}
 
     /** Klíč postavení konceptu; ruční koncept bez doložené identity uložená rozhodnutí používat nemůže. */
@@ -92,6 +93,9 @@ final readonly class J6PeriodRecordService
         if ($expectedHead !== null && $head !== $expectedHead) throw NonprofitTaxPeriodRecordRepository::changed();
         $step = $this->step($mode, $context, $draft, $chunks, $scope, $after, $replace, true, false);
         $this->queries->assertCurrent($context);
+        $entries = $this->entries($context->supplierId, array_column($step['items'], 'source_id'));
+        foreach ($step['items'] as &$item) $item['entry'] = $entries[$item['source_id']] ?? null;
+        unset($item);
         return $this->result($step) + ['revision' => $context->revision, 'head' => $head, 'posture' => $step['posture'],
             'invalidated' => $after === null ? $this->invalidated($mode, $context, $step['posture']) : null,
             'check' => $after === null ? $this->cursors->encode(self::checkBinding($context), time()) : null];
@@ -208,7 +212,7 @@ final readonly class J6PeriodRecordService
     }
 
     /**
-     * Uložené záznamy pro odpověď; činnost nese `dependents`, počet rozhodnutí, která na ní stojí.
+     * Uložené záznamy pro odpověď; činnost nese `dependents`, počet rozhodnutí, která na ní stojí, rozhodnutí `entry`, doklad řádku.
      *
      * @param list<array<string,mixed>> $records
      * @return list<array<string,mixed>>
@@ -217,8 +221,54 @@ final readonly class J6PeriodRecordService
     {
         $kinds = array_values(array_unique(array_column(array_filter($records, static fn (array $r): bool => $r['record_kind'] === 'activity'), 'record_key')));
         $dependents = $this->records->dependents($supplierId, $periodId, $kinds);
+        $entries = $this->entries($supplierId, array_column(array_filter($records, static fn (array $r): bool => $r['record_kind'] === 'decision'), 'record_key'));
         return array_map(static fn (array $r): array => self::view($r)
-            + ($r['record_kind'] === 'activity' ? ['dependents' => $dependents[$r['posture_key']][$r['record_key']] ?? 0] : []), $records);
+            + ($r['record_kind'] === 'activity' ? ['dependents' => $dependents[$r['posture_key']][$r['record_key']] ?? 0] : ['entry' => $entries[$r['record_key']] ?? null]), $records);
+    }
+
+    /**
+     * Doklad a popis zápisu řádků podle dnešního deníku, stejně jako v tabulce podkladů; smazaný řádek v mapě chybí.
+     *
+     * @param list<string> $sourceIds
+     * @return array<string,array{document_no:?string, description:?string}>
+     */
+    private function entries(int $supplierId, array $sourceIds): array
+    {
+        $out = [];
+        foreach (array_chunk($sourceIds, 4 * J6SourcePageContext::MAX_ROWS) as $batch) {
+            foreach ($this->lines->forLines($supplierId, $batch) as $id => $line) $out[$id] = ['document_no' => $line['document_no'], 'description' => $line['description']];
+        }
+        return $out;
+    }
+
+    /**
+     * Pole, ve kterých se obsah konceptu liší od uloženého. Hodnoty se porovnávají kanonickým zápisem, ze kterého vzniká `record_hash`:
+     * prázdný výsledek proto znamená shodný otisk a naopak. Chybějící strana znamená, že pole v záznamu není.
+     *
+     * @return list<array{field:string, draft?:mixed, saved?:mixed}>
+     */
+    private static function differences(array $mine, array $theirs): array
+    {
+        $draft = self::fields($mine);
+        $saved = self::fields($theirs);
+        $out = [];
+        foreach (array_keys($draft + $saved) as $field) {
+            $sides = (array_key_exists($field, $draft) ? ['draft' => $draft[$field]] : []) + (array_key_exists($field, $saved) ? ['saved' => $saved[$field]] : []);
+            if (count($sides) === 2 && NonprofitTaxRules::canonicalJson([$sides['draft']]) === NonprofitTaxRules::canonicalJson([$sides['saved']])) continue;
+            $out[] = ['field' => (string) $field] + $sides;
+        }
+        return $out;
+    }
+
+    /** Obsah záznamu rozepsaný na pole s tečkovou cestou, stejnou jako u chyb pravidel (`facts.receipt.regime`). @return array<string,mixed> */
+    private static function fields(array $payload, string $prefix = ''): array
+    {
+        $out = [];
+        foreach ($payload as $key => $value) {
+            if (is_array($value) && $value !== [] && !array_is_list($value)) $out += self::fields($value, $prefix . $key . '.');
+            else $out[$prefix . $key] = $value;
+        }
+        return $out;
     }
 
     /** Uložený záznam pro odpověď. */
@@ -636,13 +686,16 @@ final readonly class J6PeriodRecordService
         if ((in_array($class, self::SILENT, true) && !$cancelled) || ($class === 'manual' && $theirs === null)) return;
         $step['items'][] = ['source_id' => $id, 'class' => $class, 'row' => self::summary($row), 'title' => $mine['payload']['title'] ?? null,
             'saved' => self::savedView($theirs), 'error' => $error] + ($same ? ['same' => true] : [])
+            + ($mine !== null && $theirs !== null ? ['differences' => self::differences($mine['payload'], $theirs['payload'])] : [])
             // Zrušené jde převzít do editoru a ručním rozhodnutím nahradit uložené pro jiný stav řádku nejde: řekne se to předem.
-            + (($cancelled || ($theirs !== null && in_array($class, ['manual', 'manual_refused'], true))) && !hash_equals((string) $theirs['fact_hash'], J6SourceFactProjection::hash($row)) ? ['row_changed' => true] : []);
+            // Uložení se může od uloženého lišit jen stavem řádku.
+            + (($cancelled || ($theirs !== null && in_array($class, ['manual', 'manual_refused', 'overwrite', 'stale'], true))) && !hash_equals((string) $theirs['fact_hash'], J6SourceFactProjection::hash($row)) ? ['row_changed' => true] : []);
     }
 
     private static function addActivity(array &$step, string $class, string $kind, ?array $mine, ?array $theirs, array $more = []): void
     {
-        $step['activity_items'][] = ['activity_kind_id' => $kind, 'class' => $class, 'saved' => self::savedView($theirs)] + $more;
+        $step['activity_items'][] = ['activity_kind_id' => $kind, 'class' => $class, 'saved' => self::savedView($theirs)] + $more
+            + ($mine !== null && $theirs !== null ? ['differences' => self::differences($mine['payload'], $theirs['payload'])] : []);
         switch (self::effect(self::ACTIVITY_EFFECTS, $step, $class)) {
             case 'write': $step['activities'][$kind] = $step['mode'] === 'save' ? [$mine, $theirs] : $theirs; break;
             case 'link': $step['activity_links'][$kind] = $theirs['id']; break;

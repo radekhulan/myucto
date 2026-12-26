@@ -1,6 +1,6 @@
 import { apiErrorCode, apiErrorMessage } from '@/api/errors'
-import type { PeriodRecord, PeriodRecordInvalidated, PeriodRecordMode, PeriodRecordRow } from '@/api/nonprofitTaxPeriodRecords'
-import { dateLabel, money } from './j6Labels'
+import type { PeriodRecord, PeriodRecordDifference, PeriodRecordEntry, PeriodRecordInvalidated, PeriodRecordMode, PeriodRecordRow } from '@/api/nonprofitTaxPeriodRecords'
+import { dateLabel, decisionFieldLabel, methodLabel, money, regimeLabel, titleLabel } from './j6Labels'
 import type { PeriodRecordPlan, PeriodRecordSummary } from './useJ6PeriodRecords'
 
 type Translate = (key: string, params?: Record<string, unknown>) => string
@@ -55,6 +55,47 @@ export function periodErrorMessage(t: Translate, te: (key: string) => boolean, v
 export function periodRowLabel(t: Translate, locale: string, row: PeriodRecordRow | null, sourceId: string): string {
   const parts = row ? [dateLabel(locale, row.date), row.account_code, row.amount_cents === null ? '' : money(locale, row.amount_cents)].filter(Boolean) : []
   return parts.length ? parts.join(' · ') : t('nonprofitTaxJ6.source.lineLabel', { line: sourceId.replace(/^line:/, '') })
+}
+/** Doklad a popis zápisu, které rozliší řádky se stejným datem, účtem a částkou. */
+export const periodEntryLabel = (entry: PeriodRecordEntry | null | undefined): string => entry ? [entry.document_no, entry.description].filter(Boolean).join(' · ') : ''
+
+const EXCERPT = 160
+const LEAD = 40
+/** Dlouhé texty zkrácené kolem prvního rozdílu, aby byl na obou stranách vidět. */
+export function differingExcerpts(first: string, second: string): [string, string] {
+  const [a, b] = [Array.from(first), Array.from(second)]
+  let same = 0
+  while (same < a.length && a[same] === b[same]) same++
+  const start = Math.max(a.length, b.length) <= EXCERPT ? 0 : Math.max(0, same - LEAD)
+  const cut = (text: string[]) => (start > 0 ? '…' : '') + text.slice(start, start + EXCERPT).join('') + (text.length > start + EXCERPT ? '…' : '')
+  return [cut(a), cut(b)]
+}
+const FACT_LABELS: Record<string, string> = { 'facts.receipt.line_id': 'receiptLine', 'facts.receipt.regime': 'receiptRegime', 'facts.receipt.treatment_evidence': 'receiptTreatmentEvidence' }
+function differenceField(t: Translate, te: (key: string) => boolean, field: string): string {
+  if (field === 'cohorts' || field.startsWith('cohorts.')) return [t('nonprofitTaxJ6.cohort'), field.slice('cohorts.'.length)].filter(Boolean).join(' ')
+  return FACT_LABELS[field] ? t('nonprofitTaxJ6.' + FACT_LABELS[field]) : decisionFieldLabel(t, te, field)
+}
+function differenceValue(t: Translate, te: (key: string) => boolean, locale: string, field: string, value: unknown): string {
+  if (typeof value === 'boolean') return t(value ? 'nonprofitTaxJ6.yes' : 'nonprofitTaxJ6.no')
+  if (typeof value === 'number' && field.endsWith('_cents')) return money(locale, value)
+  if (typeof value !== 'string') return JSON.stringify(value)
+  if (field === 'title') return titleLabel(t, te, value)
+  if (field === 'final_regime' || field === 'facts.receipt.regime') return regimeLabel(t, te, value)
+  if (field === 'final_method') return methodLabel(t, te, value)
+  if (field === 'facts.income_treatment' && te('nonprofitTaxJ6.incomeTreatments.' + value)) return t('nonprofitTaxJ6.incomeTreatments.' + value)
+  return value
+}
+/** Rozdíly mezi konceptem a uloženým: název pole a obě hodnoty. Dvě různé hodnoty se nikdy nevypíšou stejně. */
+export function differenceTexts(t: Translate, te: (key: string) => boolean, locale: string, items: readonly PeriodRecordDifference[]): { field: string; draft: string; saved: string }[] {
+  return items.map(item => {
+    const sides = [item.draft, item.saved]
+    let texts = sides.map(value => value === undefined ? '' : differenceValue(t, te, locale, item.field, value))
+    if (texts[0] === texts[1]) texts = sides.map(value => value === undefined ? '' : JSON.stringify(value))
+    const shown = differingExcerpts(texts[0]!, texts[1]!)
+    const [draft, saved] = sides.map((value, index) => value === undefined ? t('nonprofitTaxPeriodRecords.differences.missing')
+      : value === '' ? t('nonprofitTaxPeriodRecords.differences.empty') : t('nonprofitTaxPeriodRecords.differences.quoted', { value: shown[index] }))
+    return { field: differenceField(t, te, item.field), draft: draft!, saved: saved! }
+  })
 }
 /** Uloženo pro jiný stav řádku: tehdejší popis a rozdíl, který z data, účtu a částky vidět není. */
 export function savedForLabel(t: Translate, locale: string, saved: PeriodRecordRow, row: PeriodRecordRow, sourceId: string, kindLabel: (id: string) => string): string {

@@ -10,9 +10,10 @@ import { BTN_DISABLED_NOTE, ICONS, btnFilled, btnOutline } from '@/components/ui
 import { formSubBox } from '@/components/ui/formStyles'
 import StepPanel from '@/components/ui/StepPanel.vue'
 import { useToast } from '@/composables/useToast'
+import J6PeriodRecordDifferences from './J6PeriodRecordDifferences.vue'
 import J6PeriodRecordList from './J6PeriodRecordList.vue'
 import { activityKindLabel, loadActivityKinds, titleLabel, utcDateTimeLabel } from './j6Labels'
-import { PERIOD_RECORD_CLASSES, PERIOD_RECORD_RENEWED, invalidatedByPlan, offersReplace, periodErrorMessage, periodRowLabel, savedForLabel, performedClasses, touchesOtherRows, writesSomething, writtenCount } from './j6PeriodRecords'
+import { PERIOD_RECORD_CLASSES, PERIOD_RECORD_RENEWED, invalidatedByPlan, offersReplace, periodEntryLabel, periodErrorMessage, periodRowLabel, savedForLabel, performedClasses, touchesOtherRows, writesSomething, writtenCount } from './j6PeriodRecords'
 import { useJ6PeriodRecords } from './useJ6PeriodRecords'
 
 /**
@@ -264,6 +265,7 @@ defineExpose({ open })
         <li v-for="item in plan.activities" :key="item.activity_kind_id" data-test="period-records-activity">
           <span class="font-medium">{{ kindLabel(item.activity_kind_id) }}</span>: {{ t(`nonprofitTaxPeriodRecords.${plan.mode}.activities.${item.class}`) }}
           <p v-if="item.saved?.state === 'cancelled'" data-test="period-records-activity-cancelled" class="text-xs text-warning-700">{{ cancelledText(item.saved) }}</p>
+          <J6PeriodRecordDifferences v-if="item.differences && item.class !== 'link'" :items="item.differences" :cancelled="item.saved?.state === 'cancelled'" />
           <p v-if="item.removed_cohorts?.length" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.removedCohorts', { cohorts: item.removed_cohorts.join(', ') }) }}</p>
         </li>
       </ul>
@@ -276,6 +278,7 @@ defineExpose({ open })
         <ul class="space-y-2 sm:max-h-96 sm:overflow-y-auto">
           <li v-for="item in list.rows" :key="item.source_id" data-test="period-records-item" class="rounded border border-neutral-200 p-2">
             <p class="font-medium">{{ periodRowLabel(t, locale, item.row, item.source_id) }}</p>
+            <p v-if="periodEntryLabel(item.entry)" data-test="period-record-entry" class="break-words text-xs">{{ periodEntryLabel(item.entry) }}</p>
             <p class="text-xs text-neutral-600">{{ t(`nonprofitTaxPeriodRecords.${plan.mode}.reasons.${item.class}`) }}</p>
             <p v-if="item.own_refused" data-test="period-records-own-refused" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.apply.reasons.manual_refused') }}</p>
             <p v-if="item.error" class="text-xs text-warning-700">{{ item.error.message }}</p>
@@ -283,6 +286,7 @@ defineExpose({ open })
             <template v-if="item.saved">
               <p class="text-xs">{{ t(item.saved.state === 'cancelled' ? 'nonprofitTaxPeriodRecords.cancelledDecision' : 'nonprofitTaxPeriodRecords.savedDecision', { title: titleLabel(t, te, item.saved.payload.title), author: item.saved.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: utcDateTimeLabel(locale, item.saved.created_at) }) }}</p>
               <p v-if="item.saved.state === 'cancelled' && item.saved.note" data-test="period-records-cancel-note" class="text-xs">{{ t('nonprofitTaxPeriodRecords.cancelNote', { note: item.saved.note }) }}</p>
+              <J6PeriodRecordDifferences v-if="item.differences && item.class !== 'resave'" :items="item.differences" :cancelled="item.saved.state === 'cancelled'" />
               <p v-if="(['confirm', 'confirm_removed'].includes(item.class) || item.row_changed) && item.saved.row" data-test="period-records-saved-for" class="text-xs text-warning-700">{{ savedForLabel(t, locale, item.saved.row, item.row, item.source_id, kindLabel) }}</p>
             </template>
             <button v-if="itemAction(plan.mode, item)" type="button" :data-test="'period-records-item-' + itemAction(plan.mode, item)!.label" class="mt-2 whitespace-nowrap" :class="btnOutline('neutral')" :disabled="blocked" @click="itemAction(plan.mode, item)!.run()">

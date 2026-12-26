@@ -1023,6 +1023,58 @@ final class J6PeriodRecordsHttpTest extends TestCase
         self::assertSame([], $this->decisions($other['id']));
     }
 
+    /** Náhled řekne, v čem se rozhodnutí liší, a řádky se stejným datem, účtem a částkou rozliší doklad a popis. */
+    public function testPreviewAndListNameTheDocumentAndTheDifference(): void
+    {
+        $lines = [$this->line('602', '100.00'), $this->line('602', '100.00')];
+        foreach ($lines as $index => $line) {
+            $this->pdo->prepare('UPDATE journal_entries SET document_no=?,description=? WHERE id=?')->execute(['T-' . $index, 'Syntetická operace ' . $index, $this->entryOf($line)]);
+        }
+        $entries = [['document_no' => 'T-0', 'description' => 'Syntetická operace 0'], ['document_no' => 'T-1', 'description' => 'Syntetická operace 1']];
+        $draft = $this->alenaDraft(array_fill_keys($lines, $this->business()));
+        $this->walk('save', $draft);
+        $draft = $this->patch($draft, 'decisions', array_map(fn (int $line): array => ['source_id' => 'line:' . $line, 'payload' => $this->business('Ruční doklad')], $lines));
+        $difference = [['field' => 'evidence', 'draft' => 'Ruční doklad', 'saved' => 'Syntetická faktura']];
+        foreach (['apply' => 'manual', 'save' => 'overwrite'] as $mode => $class) {
+            $items = $this->plan($mode, $draft)['items'];
+            self::assertSame([$class, $class], array_column($items, 'class'));
+            self::assertSame($entries, array_column($items, 'entry'), $mode);
+            self::assertSame([$difference, $difference], array_column($items, 'differences'), $mode);
+        }
+        self::assertSame([$difference], array_column($this->plan('apply', $draft, ['source_ids' => ['line:' . $lines[0]], 'replace' => true])['items'], 'differences'), 'Potvrzení po Vrátit uložené.');
+
+        $this->cancelLine($lines[1]);
+        $listed = fn (array $query): array => array_column($this->http('GET', $this->base() . '/period-records', query: $query)[1]['rows'], 'entry', 'record_key');
+        self::assertSame(['line:' . $lines[0] => $entries[0]], $listed(['kind' => 'decision']));
+        self::assertSame(['line:' . $lines[1] => $entries[1]], $listed(['state' => 'cancelled']));
+
+        $this->deleteEntryOf($lines[0]);
+        self::assertSame(['line:' . $lines[0] => null], $listed(['kind' => 'decision']), 'Smazaný řádek doklad nemá.');
+        $gone = $this->http('GET', $this->path($this->restore($draft)) . '/period-records/vanished')[1]['rows'];
+        self::assertSame([null], array_column(array_filter($gone, static fn (array $row): bool => $row['record_kind'] === 'decision'), 'entry'));
+    }
+
+    /** Doklady se čtou po nejvýš 400 řádcích, krok náhledu jich vypíše až 500. */
+    public function testPreviewNamesTheDocumentsOfAFullStep(): void
+    {
+        $lines = [];
+        for ($i = 0; $i < 401; $i++) $lines[] = $this->line('602', '100.00');
+        $draft = $this->alenaDraft(array_fill_keys($lines, $this->business()));
+        $this->walk('save', $draft);
+        $draft = $this->patch($draft, 'decisions', array_map(fn (int $line): array => ['source_id' => 'line:' . $line, 'payload' => $this->business('Ruční')], $lines));
+        $items = [];
+        $after = $head = null;
+        do {
+            [$status, $step] = $this->http('POST', $this->path($draft) . '/period-records/apply-plan', ['revision' => $draft['revision_no']] + ($after === null ? [] : ['after' => $after, 'expected_head' => $head]));
+            self::assertSame(200, $status, json_encode($step, JSON_UNESCAPED_UNICODE));
+            array_push($items, ...$step['items']);
+            $after = $step['next'];
+            $head = $step['head'];
+        } while ($after !== null);
+        self::assertCount(401, $items);
+        self::assertSame(['Syntetický zápis'], array_values(array_unique(array_column(array_column($items, 'entry'), 'description'))));
+    }
+
     /** Rozhodnutí platí jen pro postavení, pod kterým vzniklo. */
     public function testOtherPostureDoesNotSeeTheDecisions(): void
     {

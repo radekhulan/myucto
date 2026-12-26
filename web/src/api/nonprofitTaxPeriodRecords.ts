@@ -11,12 +11,16 @@ export interface PeriodRecordRow {
   line_id: number | null; account_code: string | null; date: string | null; kind: string | null; amount_cents: number | null
   activity: string | null; activity_kind_id: number | string | null; tax_regime: string | null; group: string
 }
+/** Doklad a popis zápisu podle dnešního deníku; null = řádek v deníku už není. */
+export interface PeriodRecordEntry { document_no: string | null; description: string | null }
+/** Pole, ve kterém se obsah konceptu liší od uloženého; chybějící strana = pole v záznamu není. */
+export interface PeriodRecordDifference { field: string; draft?: unknown; saved?: unknown }
 interface PeriodRecordBase {
   id: number; record_key: string; version_no: number; state: 'active' | 'cancelled'
   note: string | null; author: string | null; created_at: string; posture_key: string
 }
 export type PeriodRecord =
-  | PeriodRecordBase & { record_kind: 'decision'; payload: J6TaxDecision; row: PeriodRecordRow }
+  | PeriodRecordBase & { record_kind: 'decision'; payload: J6TaxDecision; row: PeriodRecordRow; entry?: PeriodRecordEntry | null }
   /** `dependents` = kolik platných rozhodnutí období na doložení činnosti stojí (historie ho nenese). */
   | PeriodRecordBase & { record_kind: 'activity'; payload: J6TaxActivity; row: null; dependents?: number }
 /** `check` = ověření podkladů seznamu zaniklých pro další stránku. */
@@ -28,14 +32,16 @@ export interface PeriodRecordSaved<P> {
 export interface PeriodRecordItem {
   source_id: string; class: string; row: PeriodRecordRow; title: string | null; saved: PeriodRecordSaved<J6TaxDecision> | null
   error: { code: string; field: string | null; message: string } | null
+  entry?: PeriodRecordEntry | null
+  differences?: PeriodRecordDifference[]
   /** Odmítnuté rozhodnutí, které je u období uložené ve stejné podobě. */
   same?: boolean
-  /** Zrušené rozhodnutí, nebo uložené vedle ručního, vzniklo pro jiný stav řádku, než je dnes. */
+  /** Zrušené rozhodnutí, uložené vedle ručního nebo přepisované vzniklo pro jiný stav řádku, než je dnes. */
   row_changed?: boolean
   /** Uložené nejde použít a pravidly neprojde ani ponechané ruční rozhodnutí. */
   own_refused?: boolean
 }
-export interface PeriodRecordActivityItem { activity_kind_id: string; class: string; saved: PeriodRecordSaved<J6TaxActivity> | null; removed_cohorts?: string[] }
+export interface PeriodRecordActivityItem { activity_kind_id: string; class: string; saved: PeriodRecordSaved<J6TaxActivity> | null; removed_cohorts?: string[]; differences?: PeriodRecordDifference[] }
 /** Výsledek jednoho kroku; `next` = pokračování, null = hotovo. */
 export interface PeriodRecordStep {
   counts: Record<string, number>; items: PeriodRecordItem[]; activities: PeriodRecordActivityItem[]; next: number | null; revision: number; head: number

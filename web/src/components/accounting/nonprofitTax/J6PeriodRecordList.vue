@@ -11,7 +11,7 @@ import { useTabList } from '@/composables/useTabList'
 import { formLabel, formTextarea } from '@/components/ui/formStyles'
 import { useToast } from '@/composables/useToast'
 import { activityKindLabel, titleLabel, utcDateTimeLabel } from './j6Labels'
-import { periodErrorMessage, periodPosture, periodRowLabel } from './j6PeriodRecords'
+import { periodEntryLabel, periodErrorMessage, periodPosture, periodRowLabel } from './j6PeriodRecords'
 
 /**
  * Seznam rozhodnutí a činností uložených k období, jejich historie a zrušení; zrušené zůstávají dohledatelné i pro čtenáře. Zobrazí i záznamy, jejichž řádek nebo druh činnosti
@@ -116,6 +116,7 @@ function widen() {
 }
 const kindLabel = (id: string | number | null) => activityKindLabel(t, props.kinds.find(kind => String(kind.id) === String(id)), id)
 const label = (row: PeriodRecord) => row.record_kind === 'activity' ? kindLabel(row.record_key) : periodRowLabel(t, locale.value, row.row, row.record_key)
+const entry = (row: PeriodRecord) => row.record_kind === 'activity' ? '' : periodEntryLabel(row.entry)
 function content(row: PeriodRecord): string {
   return row.record_kind === 'activity' ? row.payload.evidence : [titleLabel(t, te, row.payload.title), row.payload.evidence].filter(Boolean).join(' · ')
 }
@@ -202,6 +203,7 @@ async function confirmCancel() {
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div class="min-w-0">
             <p class="font-medium">{{ label(row) }}</p>
+            <p v-if="entry(row)" data-test="period-record-entry" class="break-words text-xs">{{ entry(row) }}</p>
             <p class="break-words">{{ content(row) }}</p>
             <template v-if="row.state === 'cancelled'">
               <p data-test="period-record-cancelled-by" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.list.cancelledBy', { author: row.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: utcDateTimeLabel(locale, row.created_at) }) }}</p>
@@ -243,7 +245,7 @@ async function confirmCancel() {
     <ConfirmDialog v-if="cancelling" data-test="period-record-cancel-dialog" variant="danger" :busy="saving" :title="t('nonprofitTaxPeriodRecords.list.cancelTitle')"
       :message="t('nonprofitTaxPeriodRecords.list.cancelConfirm', { count: cancelling.length }, cancelling.length)" :confirm-label="t('nonprofitTaxPeriodRecords.list.cancelRun')" :cancel-label="t('nonprofitTaxPeriodRecords.list.keep')"
       @confirm="confirmCancel" @cancel="closeCancel">
-      <p v-if="cancelling.length === 1" data-test="period-record-cancel-what" class="mt-2 text-sm"><span class="font-medium">{{ label(cancelling[0]!) }}</span><br />{{ content(cancelling[0]!) }}</p>
+      <p v-if="cancelling.length === 1" data-test="period-record-cancel-what" class="mt-2 text-sm"><span class="font-medium">{{ label(cancelling[0]!) }}</span><br /><template v-if="entry(cancelling[0]!)">{{ entry(cancelling[0]!) }}<br /></template>{{ content(cancelling[0]!) }}</p>
       <p v-if="dependents > 0" data-test="period-record-dependents" class="mt-2 text-sm text-warning-700">{{ t('nonprofitTaxPeriodRecords.list.dependentsLost', { count: dependents }, dependents) }}</p>
       <label class="mt-3" :class="formLabel"><span>{{ t('nonprofitTaxPeriodRecords.list.reason') }}<RequiredMark /></span>
         <textarea ref="noteField" v-model="note" data-test="period-record-note" :aria-invalid="noteMissing" :aria-describedby="noteMissing ? noteErrorId : undefined" rows="2" maxlength="500" :class="formTextarea" @input="noteMissing = false" />

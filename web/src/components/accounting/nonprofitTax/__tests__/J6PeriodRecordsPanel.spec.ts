@@ -6,7 +6,7 @@ import en from '@/i18n/en.json'
 import type { J6Draft } from '@/api/nonprofitTaxJ6Types'
 import J6PeriodRecordList from '../J6PeriodRecordList.vue'
 import J6PeriodRecordsPanel from '../J6PeriodRecordsPanel.vue'
-import { PERIOD_RECORD_CLASSES, performedClasses } from '../j6PeriodRecords'
+import { PERIOD_RECORD_CLASSES, differenceTexts, differingExcerpts, performedClasses } from '../j6PeriodRecords'
 
 const mocks = vi.hoisted(() => ({ plan: vi.fn(), write: vi.fn(), list: vi.fn(), vanished: vi.fn(), history: vi.fn(), cancel: vi.fn(), getDraft: vi.fn(), success: vi.fn() }))
 vi.mock('@/api/nonprofitTaxPeriodRecords', () => ({ nonprofitTaxPeriodRecordsApi: mocks }))
@@ -44,6 +44,43 @@ describe('J6PeriodRecordsPanel', () => {
     expect(wrapper.emitted('busy')!.at(-1)).toEqual([false])
     expect(wrapper.emitted('writing')).toEqual([[true], [false]])
     expect(mocks.success).toHaveBeenCalledWith('Do konceptu jsou doplněna 2 uložená rozhodnutí.')
+  })
+
+  it.each(['save', 'apply'] as const)('the plan says what differs from the saved version and which document it is (%s)', async mode => {
+    const name = mode === 'save' ? 'overwrite' : 'manual'
+    const saved = { id: 1, version_no: 1, state: 'active', payload: { title: 'business', evidence: 'Faktura 1' }, row, author: 'Bořek', created_at: '2026-12-24 10:00:00', note: null }
+    const item = (id: number, over: Record<string, unknown>) => ({ source_id: 'line:' + id, class: name, row, title: 'business', saved, error: null, entry: { document_no: 'T-' + id, description: 'Syntetická operace' }, ...over })
+    mocks.plan.mockResolvedValue(step({ counts: { [name]: 3 }, items: [
+      item(1, { differences: [{ field: 'evidence', draft: 'Faktura 2', saved: 'Faktura 1' }, { field: 'cohort', draft: 'member' }] }),
+      item(2, { differences: [], row_changed: true }),
+      item(3, { saved: { ...saved, state: 'cancelled' }, differences: [{ field: 'evidence', draft: 'Faktura 2', saved: 'Faktura 1' }] }),
+    ], activities: [{ activity_kind_id: '5', class: name, saved, differences: [{ field: 'cohorts.member', saved: 'Ceník' }] }] }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-' + mode)).trigger('click')
+    await flushPromises()
+    const rows = wrapper.findAll(at('period-records-item'))
+    expect(rows.map(one => one.find(at('period-record-entry')).text())).toEqual(['T-1 · Syntetická operace', 'T-2 · Syntetická operace', 'T-3 · Syntetická operace'])
+    expect(rows[0]!.findAll(at('period-records-differences') + ' li').map(one => one.text())).toEqual(['Důkaz: v konceptu „Faktura 2“, uloženo „Faktura 1“', 'Skupina činnosti: v konceptu „member“, uloženo neuvedeno'])
+    expect([rows[1]!.find(at('period-records-no-differences')).exists(), rows[1]!.find(at('period-records-saved-for')).exists()]).toEqual([true, true])
+    expect(rows[2]!.find(at('period-records-differences')).text()).toBe('Důkaz: v konceptu „Faktura 2“, ve zrušené verzi „Faktura 1“')
+    expect(wrapper.find(at('period-records-activity')).text()).toContain('Skupina činnosti member: v konceptu neuvedeno, uloženo „Ceník“')
+  })
+
+  it('two different values never read the same', () => {
+    const t = i18n.global.t as never
+    const te = ((key: string) => i18n.global.te(key, 'cs')) as (key: string) => boolean
+    const prefix = 'Stejný začátek. '.repeat(20)
+    const [draftText, savedText] = differingExcerpts(prefix + 'A' + 'x'.repeat(300), prefix + 'B' + 'x'.repeat(300))
+    expect([draftText.includes('A'), savedText.includes('B'), draftText.length <= 162, draftText.startsWith('…'), draftText.endsWith('…')]).toEqual([true, true, true, true, true])
+    expect(differingExcerpts(prefix, prefix + 'navíc')[1]).toContain('navíc')
+    const pairs = [[0, '0'], [true, 'Ano'], ['', undefined], ['', ' '], [100, 200], ['business', 'cost'], [[], undefined], [prefix + 'A', prefix + 'B']]
+    for (const field of ['title', 'evidence', 'deductible_cents', 'final_regime', 'final_method', 'cohorts.member', 'facts.claim_exemption', 'facts.receipt.line_id', 'facts.receipt.regime', 'facts.income_treatment']) {
+      for (const [draftValue, savedValue] of pairs) {
+        const [text] = differenceTexts(t, te, 'cs', [{ field, draft: draftValue, saved: savedValue }])
+        expect(text!.draft, `${field}: ${JSON.stringify([draftValue, savedValue])}`).not.toBe(text!.saved)
+        expect(text!.field).not.toContain('nonprofitTax')
+      }
+    }
   })
 
   it('saving leaves the draft alone and overwrites only on request', async () => {
@@ -704,6 +741,20 @@ describe('J6PeriodRecordList', () => {
       expect(wrapper.emitted('failed')).toEqual(leaves ? undefined : [[failure]])
       expect(left.mock.calls).toEqual(leaves ? [['Zrušení uložených záznamů se nepodařilo. Syntetická chyba']] : [])
     }
+  })
+
+  it('rows of the same date, account and amount are told apart by the document, also when cancelled', async () => {
+    mocks.list.mockResolvedValue({ head: 9, rows: [{ ...decision(1), entry: { document_no: 'T-1', description: 'Syntetická operace' } }, { ...decision(2), entry: null }], next: null })
+    const wrapper = list()
+    await flushPromises()
+    const rows = wrapper.findAll(at('period-record'))
+    expect(rows[0]!.find(at('period-record-entry')).text()).toBe('T-1 · Syntetická operace')
+    expect(rows[1]!.find(at('period-record-entry')).exists()).toBe(false)
+    await wrapper.find(at('period-record-cancel')).trigger('click')
+    expect(wrapper.find(at('period-record-cancel-what')).text()).toContain('T-1 · Syntetická operace')
+    await wrapper.find(at('period-record-view-cancelled')).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(at('period-record-entry')).text()).toBe('T-1 · Syntetická operace')
   })
 
   it('a reader cannot cancel', async () => {

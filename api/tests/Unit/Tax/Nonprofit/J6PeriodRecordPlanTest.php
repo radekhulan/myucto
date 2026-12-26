@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Unit\Tax\Nonprofit;
 
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodRecordService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFactProjection;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -54,6 +55,7 @@ final class J6PeriodRecordPlanTest extends TestCase
                 if (!$chosen && in_array($activity, self::CHOICE[$mode], true)) $says = null;
                 self::assertSame($says, self::effect($step, 'activities', 'activity_links', 'activity_deletes', self::KIND), "Zásah do činnosti ({$activity}): {$label}");
 
+                self::assertDifferencesShown($case, $step, $label);
                 $mode === 'apply' ? self::assertDraftAfterwards($case, $step, $chosen, $label) : self::assertPeriodAfterwards($case, $step, $chosen, $label);
             }
             if ($mode === 'save') self::assertChoiceOnlyAdds($plans, $name);
@@ -63,6 +65,41 @@ final class J6PeriodRecordPlanTest extends TestCase
             self::assertSame([], array_diff(array_keys(J6PeriodRecordService::ACTIVITY_EFFECTS[$mode]), array_keys($seenActivities[$mode])), "Kombinace pokryjí každou třídu činnosti: {$mode}");
         }
         self::assertGreaterThan(1000, $cases);
+    }
+
+    /** Co se podle otisku liší, má v náhledu vypsané rozdíly; shodný obsah žádné, a liší-li se pak jen řádek, náhled to řekne. */
+    private static function assertDifferencesShown(array $case, array $step, string $label): void
+    {
+        foreach ([['own', 'saved', $step['items'][0] ?? null], ['ownActivity', 'savedActivity', $step['activity_items'][0] ?? null]] as [$own, $saved, $item]) {
+            if ($item === null || $case[$own] === null || $case[$saved] === null) continue;
+            $equal = $case[$own]['record_hash'] === $case[$saved]['record_hash'];
+            self::assertSame($equal, $item['differences'] === [], "Rozdíly odpovídají otisku ({$own}): {$label}");
+            if ($own === 'own' && $equal && in_array($item['class'], ['overwrite', 'stale'], true) && $case['saved']['fact_hash'] !== $case['fact']) {
+                self::assertTrue($item['row_changed'] ?? false, "Shodný obsah jiného stavu řádku: {$label}");
+            }
+        }
+    }
+
+    /** Rozdíl se pozná stejně jako otisk: podle pole i typu hodnoty, ne podle pořadí klíčů. */
+    public function testDifferencesNameEveryFieldTheHashSees(): void
+    {
+        $base = ['title' => 'donation', 'evidence' => 'Smlouva', 'deductible_cents' => 0, 'facts' => ['claim_exemption' => true, 'receipt' => ['line_id' => 7, 'regime' => 'subject']]];
+        $differences = new \ReflectionMethod(J6PeriodRecordService::class, 'differences');
+        $cases = [
+            [$base, []],
+            [array_reverse($base, true), []],
+            [['evidence' => 'Jiná smlouva'] + $base, [['field' => 'evidence', 'draft' => 'Smlouva', 'saved' => 'Jiná smlouva']]],
+            [['cohort' => ''] + $base, [['field' => 'cohort', 'saved' => '']]],
+            [['deductible_cents' => '0'] + $base, [['field' => 'deductible_cents', 'draft' => 0, 'saved' => '0']]],
+            [['facts' => ['claim_exemption' => false, 'receipt' => ['line_id' => 7]]] + $base,
+                [['field' => 'facts.claim_exemption', 'draft' => true, 'saved' => false], ['field' => 'facts.receipt.regime', 'draft' => 'subject']]],
+            [['facts' => []] + $base, [['field' => 'facts.claim_exemption', 'draft' => true], ['field' => 'facts.receipt.line_id', 'draft' => 7],
+                ['field' => 'facts.receipt.regime', 'draft' => 'subject'], ['field' => 'facts', 'saved' => []]]],
+        ];
+        foreach ($cases as $index => [$saved, $expected]) {
+            self::assertSame($expected, $differences->invoke(null, $base, $saved), "Případ {$index}");
+            self::assertSame($expected === [], NonprofitTaxRules::hash($base) === NonprofitTaxRules::hash($saved), "Otisk případu {$index}");
+        }
     }
 
     /** Každá třída má v náhledu svůj text v obou jazycích. */

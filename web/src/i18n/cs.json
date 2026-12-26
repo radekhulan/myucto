@@ -51406,6 +51406,14 @@
     "groupRevisionChanged": "Koncept se mezitím změnil."
   },
   "nonprofitTaxPeriodRecords": {
+    "differences": {
+      "missing": "neuvedeno",
+      "empty": "prázdné",
+      "quoted": "„{value}“",
+      "withSaved": "v konceptu {draft}, uloženo {saved}",
+      "withCancelled": "v konceptu {draft}, ve zrušené verzi {saved}",
+      "none": "Obsah je stejný jako v uložené verzi."
+    },
     "restoreKept": "U období zůstává uložených záznamů, které se do konceptu nepřevezmou: {count}. Změněné řádky vám k potvrzení vypíše Použít uložená, zaniklé najdete v Zobrazit uložená.",
     "restoreConfirm": "Obnovit koncept podle náhledu? Návrhy přenosu nevzniknou.",
     "outdated": "Koncept nebo uložená rozhodnutí se od náhledu změnily. Obnovte náhled, ukáže, co zbývá.",

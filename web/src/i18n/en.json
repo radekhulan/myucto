@@ -48532,6 +48532,14 @@
     "groupRevisionChanged": "The draft has changed in the meantime."
   },
   "nonprofitTaxPeriodRecords": {
+    "differences": {
+      "missing": "not stated",
+      "empty": "empty",
+      "quoted": "“{value}”",
+      "withSaved": "draft {draft}, saved {saved}",
+      "withCancelled": "draft {draft}, cancelled version {saved}",
+      "none": "The content is the same as in the saved version."
+    },
     "restoreKept": "Records that are not carried over into the draft but stay saved for the period: {count}. Apply saved lists the changed rows for confirmation; missing rows are under Show saved.",
     "restoreConfirm": "Restore the draft as previewed? No carry-over proposals will be created.",
     "outdated": "The draft or the saved decisions have changed since the preview. Refresh the preview to see what is left.",
