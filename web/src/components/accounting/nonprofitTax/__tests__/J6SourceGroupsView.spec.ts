@@ -202,6 +202,20 @@ describe('J6SourceGroups', () => {
     expect(wrapper.find('[data-test="panel-stub"]').exists()).toBe(true)
   })
 
+  it('does not offer a title suggested before the deletion when the group is decided again', async () => {
+    mocks.sourceGroups.mockReset().mockResolvedValue({ revision: 4, groups: [group({ branch: 'revenue', rows: 1, decided: 1, title_suggested: 'gift' })], declared_cohorts: [], after: null })
+    mocks.sourceGroupRows.mockResolvedValue({ revision: 4, after: null, rows: [{ source_id: 'line:1', decision_hash: 'a', exception: null }] })
+    mocks.plan.mockResolvedValue({ counts: { same: 1 }, items: [], next: null, head: 9 })
+    mocks.patchDecisions.mockResolvedValue({ draft: { id: 11, revision_no: 5 } })
+    const wrapper = render()
+    await flushPromises()
+    all(wrapper, 'group-row')[0]!.getComponent(RowActionsMenu).props('actions').find(item => item.key === 'redo')!.run!()
+    await flushPromises()
+    wrapper.getComponent(ConfirmDialog).vm.$emit('confirm')
+    await flushPromises()
+    expect((wrapper.getComponent({ name: 'PanelStub' }).props('group') as { title_suggested: string | null }).title_suggested).toBeNull()
+  })
+
   it('says how much was deleted and why it stopped when the user leaves', async () => {
     mocks.sourceGroups.mockReset()
     mocks.sourceGroups.mockResolvedValue({ revision: 4, groups: [group({ rows: 1, decided: 1 })], declared_cohorts: [], after: null })

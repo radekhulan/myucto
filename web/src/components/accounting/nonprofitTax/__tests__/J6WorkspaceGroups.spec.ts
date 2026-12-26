@@ -629,6 +629,17 @@ describe('J6 workspace progress', () => {
       await flushPromises()
       expect(await offered(w)).toBe('gift')
     })
+
+    it('do not return to the rows when the page of the new revision could not be read', async () => {
+      const { w, emit } = await workspace()
+      await emit('planned')
+      api.draftSource.mockRejectedValueOnce(new Error('Synthetic'))
+      w.getComponent({ name: 'J6SourceTable' }).vm.$emit('assess', sourceViews(source as never)[0])
+      await flushPromises()
+      editor(w).vm.$emit('saved', next(4))
+      await flushPromises()
+      expect(await offered(w)).toBeUndefined()
+    })
   })
 
   it('locks the saved records in a closed period', async () => {

@@ -220,7 +220,8 @@ async function runRedo() {
     }
     if (out.envelope) emit('changed', out.envelope)
     if (out.failure) emit('failed', out.failure)
-    else openPanel(pending.group)
+    // Skupina je ze souhrnu před smazáním a nový se teprve čte: její návrh titulu už nemusí platit.
+    else openPanel({ ...pending.group, title_suggested: null })
   } finally {
     redoing.value = null
     setRunning(false)
