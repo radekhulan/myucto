@@ -130,10 +130,11 @@ export const tokensApi = {
   list: () => api.get<{ tokens: ApiToken[] }>('/auth/tokens').then((r) => r.data.tokens),
 
   /** Tokeny a to, zda instance povoluje plný zápis (`api.allow_system_write_tokens`). */
-  overview: () => api.get<{ tokens: ApiToken[]; system_write_available?: boolean; roles?: TokenRole[] }>('/auth/tokens')
+  overview: () => api.get<{ tokens: ApiToken[]; system_write_available?: boolean; write_tokens_counted?: boolean; roles?: TokenRole[] }>('/auth/tokens')
     .then((r) => ({
       tokens: r.data.tokens,
       systemWriteAvailable: r.data.system_write_available === true,
+      writeTokensCounted: r.data.write_tokens_counted === true,
       roles: r.data.roles ?? [],
     })),
 

@@ -246,7 +246,10 @@ final class MobileOidcAccess
     public function issueToken(\PDO $pdo, array $grant, string $device): string
     {
         $expires = (new \DateTimeImmutable())->modify('+' . ApiTokenService::DEFAULT_EXPIRY_DAYS . ' days');
-        $token = $this->tokens->generateInTransaction($pdo, (int) $grant['user_id'], (int) $grant['supplier_id'], $device, 'read_write', $expires);
+        $token = $this->tokens->generateInTransaction(
+            $pdo, (int) $grant['user_id'], (int) $grant['supplier_id'], $device, 'read_write', $expires,
+            createdInProfile: false,
+        );
         $pdo->prepare('UPDATE api_tokens SET issued_auth_method = ?, issued_external_identity_id = ? WHERE id = ?')
             ->execute(['oidc:' . $grant['provider'], (int) $grant['external_identity_id'], $token['id']]);
         return $token['plaintext'];

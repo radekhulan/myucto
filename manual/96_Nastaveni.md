@@ -130,6 +130,11 @@ s licenčním místem rozdělí na **uživatele jedné firmy** (přiřazené pr�
 (přiřazené k více firmám nebo bez přiřazené firmy) a u obou skupin vypíše jméno, e-mail, roli a počet firem. Stejný
 přehled vrací veřejné API `GET /api/v1/license-usage` a nástroj MCP `license_usage`, obojí jen pro superadmina.
 
+**Místa za API tokeny** ukazují, kolik míst se skutečně přičítá k uživatelským účtům.
+Podrobný seznam uvádí i počet jednotlivých tokenů. V účetní kanceláři patří tokeny
+s omezením na konkrétní firmu k uživatelům jedné firmy a tokeny bez omezení na firmu
+k pracovníkům kanceláře. Připojení MCP další místo nezabírá.
+
 **Role a oprávnění:** `Systém → Role a oprávnění`. Superadmin může vytvořit interní roli typu **staff** nebo externí
 roli typu **client** a pro každou nastavit oprávnění po modulech a významných akcích (viz [§ 96.16.4](#96164-role-a-opravneni)).
 

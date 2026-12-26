@@ -75,7 +75,7 @@ describe('Přehled licence', () => {
       write_tokens: {
         counted: true, tokens: 4, seats: 3, payroll_users: 1,
         companies: [{ supplier_id: 1, supplier_name: 'Synthetic A', tokens: 2, payroll: true }, { supplier_id: 2, supplier_name: 'Synthetic B', tokens: 1, payroll: false }],
-        multi: [{ kind: 'mcp', id: 9, name: 'Synthetic client', user_name: 'Synthetic user', user_email: 'u@example.test', companies: 0, payroll: false }],
+        multi: [{ kind: 'api', id: 9, name: 'Synthetic client', user_name: 'Synthetic user', user_email: 'u@example.test', companies: 0, payroll: false }],
       },
     })
     const wrapper = mount(LicenseUsageOverview)
@@ -83,10 +83,23 @@ describe('Přehled licence', () => {
     expect(wrapper.get('[data-licence-tile="write_tokens"]').text()).toContain('3')
     const section = wrapper.get('[data-licence-write-tokens]')
     expect(section.text()).toContain('users.licence.write_tokens_counted')
+    expect(section.text()).toContain('users.licence.write_tokens_multi')
     expect(section.get('[data-licence-token-company="1"]').text()).toContain('users.licence.write_tokens_payroll')
     expect(section.get('[data-licence-token-company="2"]').text()).not.toContain('users.licence.write_tokens_payroll')
     expect(section.get('[data-licence-token-multi="9"]').text()).toContain('users.licence.write_tokens_all_companies')
     expect(wrapper.get('[data-licence-bucket="single_company"] [data-licence-bucket-tokens]').text()).toContain('{"n":2}')
+    wrapper.unmount()
+  })
+
+  it('při vypnutém parametru ukáže nulu obsazených míst a skutečný počet tokenů', async () => {
+    m.licenseUsage.mockResolvedValue({ ...base, write_tokens: {
+      ...base.write_tokens, seats: 1, tokens: 2,
+      companies: [{ supplier_id: 1, supplier_name: 'A', tokens: 2, payroll: false }],
+    } })
+    const wrapper = mount(LicenseUsageOverview)
+    await flushPromises()
+    expect(wrapper.get('[data-licence-tile="write_tokens"] dd').text()).toBe('0')
+    expect(wrapper.get('[data-licence-write-tokens]').text()).toContain('users.licence.write_tokens_total:{"n":2}')
     wrapper.unmount()
   })
 

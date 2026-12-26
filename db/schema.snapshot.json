@@ -1437,7 +1437,8 @@
         "2531_procurement_approval.sql",
         "2532_procurement_invoice_matching.sql",
         "2533_procurement_remainders.sql",
-        "2534_sales_quotes_idoklad_id.sql"
+        "2534_sales_quotes_idoklad_id.sql",
+        "2535_api_token_profile_origin.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -2987,6 +2988,7 @@
                 "allow_system_write": "tinyint(1) NOT NULL DEFAULT 0",
                 "audience": "enum('api','mcp') NOT NULL DEFAULT 'api'",
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "created_in_profile": "tinyint(1) NOT NULL DEFAULT 0",
                 "eet_external_by_default": "tinyint(1) NOT NULL DEFAULT 0",
                 "expires_at": "datetime NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
@@ -3005,6 +3007,7 @@
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_apitok_profile_scope": "BTREE (created_in_profile, scope, revoked_at, expires_at)",
                 "idx_apitok_supplier": "BTREE (supplier_id)",
                 "idx_apitok_user": "BTREE (user_id)",
                 "uq_apitok_hash": "UNIQUE BTREE (token_hash)"

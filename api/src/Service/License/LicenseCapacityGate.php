@@ -69,7 +69,7 @@ final class LicenseCapacityGate
     }
 
     /**
-     * Vytvoření přístupu se zápisem (API token, MCP oprávnění).
+     * Vytvoření osobního API tokenu se zápisem v profilu.
      *
      * Brána se uplatní jen tehdy, když parametr licence započítává tokeny se
      * zápisem do míst. Jinak se mutace provede přímo, bez zámku, a chování

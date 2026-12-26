@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Auth;
 
-use MyInvoice\Action\Auth\Tokens\CreateTokenAction;
 use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
@@ -23,7 +22,6 @@ use MyInvoice\Service\Auth\SensitiveOperationReauth;
 use MyInvoice\Service\Auth\StepUpOperationException;
 use MyInvoice\Service\Auth\LoginPolicyService;
 use MyInvoice\Service\IpMatcher;
-use MyInvoice\Service\License\LicenseSeatLimitExceeded;
 use MyInvoice\Service\OAuth\Pkce;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -318,8 +316,6 @@ final class MobileOidcAction
             $pdo->prepare('UPDATE mobile_oidc_codes SET used_at = UTC_TIMESTAMP(6) WHERE code_hash = ?')->execute([$hash]);
             $pdo->commit();
             return Json::ok($response, ['token' => $token], 201);
-        } catch (LicenseSeatLimitExceeded) {
-            return CreateTokenAction::seatLimitError($response);
         } finally {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();

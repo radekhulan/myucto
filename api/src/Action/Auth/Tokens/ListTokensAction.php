@@ -6,10 +6,12 @@ namespace MyInvoice\Action\Auth\Tokens;
 
 use MyInvoice\Http\Json;
 use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\LicenseMiddleware;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Auth\ApiTokenService;
 use MyInvoice\Service\Auth\SystemWriteTokenFeature;
+use MyInvoice\Service\License\LicenseState;
 use MyInvoice\Service\Tenant\SupplierAccessResolver;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -46,6 +48,7 @@ final class ListTokensAction
         return Json::ok($response, [
             'tokens' => $tokens,
             'system_write_available' => $this->systemWrite->isEnabled(),
+            'write_tokens_counted' => LicenseMiddleware::state($request)?->boolParam(LicenseState::PARAM_COUNT_WRITE_TOKENS_AS_SEATS) ?? false,
             'roles' => RequestAuthorization::allows($request, 'profile.tokens', AccessLevel::WRITE)
                 ? $this->tokens->assignableRoles() : [],
         ]);

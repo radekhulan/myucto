@@ -138,7 +138,8 @@ final class PasswordTokenTest extends TestCase
 
     public function testNewLoginOfSameDeviceReplacesItsPreviousToken(): void
     {
-        [, $email] = $this->createUser();
+        [$user, $email] = $this->createUser();
+        $manual = (new ApiTokenService($this->db, $this->redis))->generate($user, null, 'iPhone', 'read_write');
 
         $first = $this->decode($this->invoke(['email' => $email, 'password' => self::PASSWORD, 'device_name' => 'iPhone']));
         $other = $this->decode($this->invoke(['email' => $email, 'password' => self::PASSWORD, 'device_name' => 'iPad']));
@@ -147,6 +148,7 @@ final class PasswordTokenTest extends TestCase
         self::assertNotNull($this->tokenRow((int) $first['id'])['revoked_at'], 'Předchozí token zařízení je zrušený');
         self::assertNull($this->tokenRow((int) $other['id'])['revoked_at'], 'Token jiného zařízení zůstává');
         self::assertNull($this->tokenRow((int) $second['id'])['revoked_at']);
+        self::assertNull($this->tokenRow($manual['id'])['revoked_at'], 'Shoda názvu zařízení nesmí zrušit ruční token.');
     }
 
     public function testTokenCreationLimitPerUserIsSharedWithWeb(): void
@@ -201,6 +203,7 @@ final class PasswordTokenTest extends TestCase
         $row = $this->tokenRow((int) $body['id']);
         self::assertSame('MyÚčto iPhone (test)', $row['name'], 'Token je ve webu vidět pod názvem zařízení');
         self::assertSame('password', $row['issued_auth_method']);
+        self::assertSame(0, (int) $row['created_in_profile']);
         $days = (strtotime((string) $row['expires_at']) - time()) / 86400;
         self::assertEqualsWithDelta(ApiTokenService::DEFAULT_EXPIRY_DAYS, $days, 1.0, 'Platnost jako u tokenu z webu');
 

@@ -12,13 +12,14 @@ const m = vi.hoisted(() => ({
   tokens: [] as Array<Record<string, unknown>>,
   roles: [] as Array<{ id: number; name: string }>,
   available: true,
+  counted: false,
   payrollDisabled: false,
 }))
 
 vi.mock('@/api/tokens', () => ({
   tokensApi: {
     list: m.list,
-    overview: async () => ({ tokens: await m.list(), systemWriteAvailable: m.available, roles: m.roles }),
+    overview: async () => ({ tokens: await m.list(), systemWriteAvailable: m.available, writeTokensCounted: m.counted, roles: m.roles }),
     create: m.create,
     revoke: vi.fn(),
     purge: vi.fn(),
@@ -79,12 +80,29 @@ beforeEach(() => {
   m.tokens = []
   m.roles = []
   m.available = true
+  m.counted = false
   m.payrollDisabled = false
   m.list.mockImplementation(async () => m.tokens)
   m.create.mockResolvedValue({ token: 'mi_pat_x', id: 1, prefix: 'mi_pat_x', warning: '' })
 })
 
 describe('ApiTokens — plný zápis přes API', () => {
+  it.each([true, false])('ukáže dopad zápisu podle rozsahu a parametru licence %s', async counted => {
+    m.counted = counted
+    const wrapper = await openForm()
+    expect(wrapper.find('[data-token-seat-hint]').exists()).toBe(false)
+    await wrapper.get('input[value="read_write"]').setValue(true)
+    expect(wrapper.find('[data-token-seat-hint]').exists()).toBe(counted)
+    if (counted) {
+      expect(wrapper.get('[data-token-seat-hint]').text()).toBe('api_tokens.seat_company')
+      const supplier = wrapper.get('select')
+      supplier.element.selectedIndex = 0
+      await supplier.trigger('change')
+      expect(wrapper.get('[data-token-seat-hint]').text()).toBe('api_tokens.seat_all')
+    }
+    wrapper.unmount()
+  })
+
   it('vybraná role nahradí scope a dříve zaškrtnutý plný zápis', async () => {
     m.roles = [{ id: 8, name: 'Příjem faktur' }]
     const wrapper = await openForm()

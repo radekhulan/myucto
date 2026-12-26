@@ -140,6 +140,9 @@ final class MobileOidcAuthorizationTest extends TestCase
         self::assertSame((int) $this->suppliers[1], $token['supplier_id']);
         self::assertSame('oidc:google', $token['issued_auth_method']);
         self::assertSame($this->identity, (int) $token['issued_external_identity_id']);
+        $source = $this->app->getContainer()->get(Connection::class)->pdo()->prepare('SELECT created_in_profile FROM api_tokens WHERE id = ?');
+        $source->execute([$token['id']]);
+        self::assertSame(0, (int) $source->fetchColumn());
         self::assertSame(400, $this->exchange($code, $this->verifier)->getStatusCode());
         self::assertSame(403, $this->request('POST', self::AUTHORIZE, ['authorization' => $id])->getStatusCode());
     }

@@ -4594,12 +4594,14 @@ paths:
       description: |
         Jen ke čtení a jen pro superadmina (jiná role dostane `403 forbidden_permission`).
         Vrací počet aktivních uživatelů, kolik z nich zabírá licenční místo, kolik je
-        jen pro čtení (místo nezabírají) a počty pro Mzdy. Součet `seats` a `read_only`
-        je `active_users`.
+        jen pro čtení (místo nezabírají) a počty pro Mzdy. Platí `seats + read_only = active_users` plus
+        `write_tokens.seats`, pokud je `write_tokens.counted` zapnuté.
 
         Při nastavení instalace `accounting_office` (hostovaná účetní kancelář)
         rozdělí `seat_split` uživatele s místem na členy právě jedné firmy
-        (`single_company`) a ostatní (`office`), včetně seznamu uživatelů. Bez
+        (`single_company`) a ostatní (`office`), včetně seznamu uživatelů.
+        Místa za tokeny vázané na firmu jsou v první skupině, společné místo za tokeny
+        bez omezení na firmu ve druhé skupině. Bez
         nastavení je `seat_split` `null`. Hlavička `X-Supplier-Id` se nepoužije.
       responses:
         '200':
@@ -4712,7 +4714,6 @@ paths:
                 properties:
                   token: { type: string }
         '400': { description: Neplatný nebo použitý kód }
-        '403': { description: Vydání tokenu nepovoluje licence }
         '404': { description: Mobilní OIDC přihlášení je vypnuté }
         '402': { description: Přístup k vybrané firmě MyEET mezitím skončil (`myeet_license_expired`). }
   /api/public/mobile-auth/identity:
@@ -5014,7 +5015,7 @@ paths:
         Bez metod vydá token rovnou. S metodami a bez důkazu vrátí `403 step_up_required`
         s `error.methods` a autorizace zůstane platná. Po pěti chybných ověřeních
         autorizace propadne. Token má stejné vlastnosti jako z
-        `/api/public/mobile-auth/token` (firma, `device_name`, licence a kapacita).
+        `/api/public/mobile-auth/token` (firma, `device_name`, stav licence MyEET).
 
         Limit na IP sdílený s přihlášením webu a výměnou hesla za token.
       security: []
@@ -5056,8 +5057,7 @@ paths:
         '403':
           description: |
             `step_up_required` (s `error.methods`), `sign_in_method_not_allowed`,
-            `mobile_company_unavailable`, `mfa_setup_required`, `second_factor_unsupported`
-            nebo kapacita licence.
+            `mobile_company_unavailable`, `mfa_setup_required`, `second_factor_unsupported`.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -5166,8 +5166,7 @@ paths:
             z e-mailu, pole `methods`), `mfa_setup_required` (vynucené MFA, účet
             nemá silný faktor), `sso_required` (vynucený poskytovatel identity, pole
             `provider`), `forbidden` (role bez práva vytvářet API tokeny, klientský
-            účet nebo technický správce instalace), `license_user_limit` (token se
-            zápisem by překročil počet uživatelů licence), `origin_mismatch`
+            účet nebo technický správce instalace), `origin_mismatch`
             (hlavička `Origin` z jiné adresy), `demo_read_only` (ukázková instalace,
             účet není v `demo.password_token_emails`), `app_demo_unavailable`
             (účet mobilní ukázky, ukázka na této adrese nebo databázi neběží).
@@ -61433,12 +61432,12 @@ components:
                 office: { $ref: '#/components/schemas/LicenseUsageBucket' }
         write_tokens:
           type: object
-          description: "Platné API tokeny a MCP oprávnění se zápisem uživatelů, kteří zabírají místo. Všechny tokeny jedné firmy jsou jedno místo, token s přístupem k více firmám je místo sám za sebe."
+          description: "Platné API tokeny se zápisem vytvořené v profilu. Tokeny vázané na stejnou firmu sdílejí jedno místo, všechny bez omezení na firmu jedno další místo. Připojení MCP ani automaticky vydané tokeny zařízení se nepočítají."
           required: [counted, tokens, seats, payroll_users, companies, multi]
           properties:
             counted: { type: boolean, description: "Parametr licence `count_write_tokens_as_seats`: tokeny se přičítají k místům a k uživatelům Mezd." }
             tokens: { type: integer, minimum: 0, description: "Počet tokenů se zápisem." }
-            seats: { type: integer, minimum: 0, description: "Kolik míst tokeny zabírají (firmy s tokenem + tokeny pro více firem)." }
+            seats: { type: integer, minimum: 0, description: "Počet různých firem s vázaným tokenem plus jedno místo, pokud existuje token bez omezení na firmu. Při vypnutém parametru jde jen o informativní údaj." }
             payroll_users: { type: integer, minimum: 0, description: "Kolik uživatelů Mezd tokeny se zápisem do Mezd přidávají." }
             companies:
               type: array
@@ -61452,6 +61451,7 @@ components:
                   payroll: { type: boolean, description: "Aspoň jeden token firmy smí zapisovat do Mezd." }
             multi:
               type: array
+              description: "Tokeny bez omezení na firmu. Počet členství vlastníka nemění jejich zařazení."
               items:
                 type: object
                 required: [kind, id, name, user_name, user_email, companies, payroll]
@@ -61469,7 +61469,7 @@ components:
       required: [count, tokens, users]
       properties:
         count: { type: integer, minimum: 0, description: "Uživatelé a s parametrem licence i místa tokenů se zápisem." }
-        tokens: { type: integer, minimum: 0, description: "Kolik z `count` tvoří tokeny se zápisem." }
+        tokens: { type: integer, minimum: 0, description: "Kolik z `count` tvoří místa za tokeny se zápisem." }
         users:
           type: array
           items:

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Auth;
 
-use MyInvoice\Action\Auth\Tokens\CreateTokenAction;
 use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
@@ -25,7 +24,6 @@ use MyInvoice\Service\Auth\PasswordLoginVerifier;
 use MyInvoice\Service\Demo\AppDemoAccess;
 use MyInvoice\Service\Demo\DemoMode;
 use MyInvoice\Service\IpMatcher;
-use MyInvoice\Service\License\LicenseSeatLimitExceeded;
 use MyInvoice\Service\Tenant\SupplierAccessResolver;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -252,11 +250,7 @@ final class PasswordTokenAction
         $expiresAt = $demoSupplierId === null
             ? $now->modify('+' . ApiTokenService::DEFAULT_EXPIRY_DAYS . ' days')
             : $now->add(new \DateInterval('PT24H'));
-        try {
-            $token = $this->tokens->generate($userId, $demoSupplierId, $deviceName, 'read_write', $expiresAt);
-        } catch (LicenseSeatLimitExceeded) {
-            return CreateTokenAction::seatLimitError($response);
-        }
+        $token = $this->tokens->generate($userId, $demoSupplierId, $deviceName, 'read_write', $expiresAt, createdInProfile: false);
         // Způsob ověření při vydání: politika přihlášení (AuthMiddleware,
         // LoginPolicyService::authMethodAllowed) podle něj token později odmítne.
         $this->db->pdo()->prepare('UPDATE api_tokens SET issued_auth_method = ? WHERE id = ?')
@@ -329,7 +323,7 @@ final class PasswordTokenAction
         $stmt = $this->db->pdo()->prepare(
             "UPDATE api_tokens SET revoked_at = NOW()
               WHERE user_id = ? AND name = ? AND id <> ? AND supplier_id IS NULL
-                AND scope = 'read_write' AND revoked_at IS NULL"
+                AND scope = 'read_write' AND revoked_at IS NULL AND audience = 'api' AND created_in_profile = 0"
         );
         $stmt->execute([$userId, $deviceName, $keepId]);
         return $stmt->rowCount();

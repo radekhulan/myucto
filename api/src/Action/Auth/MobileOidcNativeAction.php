@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Auth;
 
-use MyInvoice\Action\Auth\Tokens\CreateTokenAction;
 use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
@@ -25,7 +24,6 @@ use MyInvoice\Service\Auth\Oidc\OidcProviderRegistry;
 use MyInvoice\Service\Auth\ReauthException;
 use MyInvoice\Service\Auth\SensitiveOperationReauth;
 use MyInvoice\Service\IpMatcher;
-use MyInvoice\Service\License\LicenseSeatLimitExceeded;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -353,8 +351,6 @@ final class MobileOidcNativeAction
             $this->store->markUsed($pdo, (string) $grant['id_hash'], $verified);
             $pdo->commit();
             return Json::ok($response, ['token' => $token], 201);
-        } catch (LicenseSeatLimitExceeded) {
-            return CreateTokenAction::seatLimitError($response);
         } finally {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();

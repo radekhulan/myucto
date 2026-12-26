@@ -304,6 +304,24 @@ Deaktivované účty se nepočítají. Vedle uživatelů se hlídá i **počet f
 Aktuální počty uživatelů s licenčním místem, uživatelů jen pro čtení a mzdových uživatelů ukazuje záložka
 `Systém → Uživatelé → Licence` (viz [§ 96.4](96_Nastaveni.md#964-krok-za-krokem-uzivatele-role-a-pristup-k-firmam)).
 
+**Místa za API tokeny.** Pokud licence započítává tokeny, rozhoduje nastavení firmy
+při ručním vytvoření tokenu v `Uživatel → API tokeny`. Počítají se jen platné tokeny,
+se kterými lze zapisovat. Tokeny pouze pro čtení, připojení MCP a tokeny vzniklé při
+přihlášení z aplikace žádné další místo nezabírají. Samotný účet uživatele se řídí pravidly výše.
+
+| Nastavení tokenů se zápisem | Místa navíc |
+|---|---:|
+| Tři tokeny omezené na firmu A, třeba i od různých uživatelů | 1 |
+| K nim jeden token omezený na firmu B | 2 celkem |
+| K nim dva tokeny bez omezení na firmu | 3 celkem |
+
+Token bez omezení na firmu se počítá samostatně od firemních tokenů, i když má
+jeho vlastník právě přístup jen k jedné firmě. Přístupová práva se tím nemění.
+Místo se uvolní, když poslední token dané skupiny ztratí platnost nebo právo zápisu.
+Pro Mzdy se stejné skupiny počítají jen z tokenů, které mohou zapisovat do Mezd
+alespoň v jedné firmě se zapnutými Mzdami. Při vypnutém parametru se žádné místo
+za tokeny nepřičítá.
+
 **Překročení rozsahu (overage).** Když aktivních uživatelů nebo firem přibude
 nad rámec klíče, aplikace na to upozorní a poskytne lhůtu 14 dní na rozšíření
 předplatného (nebo srovnání počtů). Provoz zůstává plný, jen nejde zakládat

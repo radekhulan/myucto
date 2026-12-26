@@ -225,6 +225,7 @@ final class CreateTokenStepUpTest extends TestCase
         $readonly = (int) $pdo->query("SELECT id FROM roles WHERE system_key = 'readonly'")->fetchColumn();
         $body = [
             'name' => 'Synthetic role token',
+            'created_in_profile' => false,
             'password' => self::PASSWORD,
             'scope' => 'read',
             'allow_payroll_submission_docs' => true,
@@ -238,6 +239,9 @@ final class CreateTokenStepUpTest extends TestCase
         $token = (new ApiTokenService($this->db, new RedisFactory($this->config)))
             ->validate($this->decode($res)['token']);
         self::assertSame($readonly, $token['role_id']);
+        $source = $pdo->prepare('SELECT created_in_profile FROM api_tokens WHERE id = ?');
+        $source->execute([$token['id']]);
+        self::assertSame(1, (int) $source->fetchColumn());
         self::assertSame('read_write', $token['scope']);
         self::assertFalse((bool) $token['allow_payroll_submission_docs']);
         self::assertFalse($token['allow_issued_invoice_edit']);

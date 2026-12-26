@@ -581,7 +581,14 @@ final class McpOAuthGrantTest extends TestCase
                 $writeCallback['code'], $client, $params['redirect_uri'], str_repeat('c', 64), $params['resource'],
             );
             self::assertIsArray($writeGrant);
-            self::assertSame('read_write', $this->tokens->validate($writeGrant['access_token'])['scope']);
+            $access = $this->tokens->validate($writeGrant['access_token']);
+            self::assertSame('read_write', $access['scope']);
+            self::assertSame('mcp', $access['audience']);
+            $profile = $this->db->pdo()->prepare('SELECT created_in_profile FROM api_tokens WHERE id = ?');
+            $profile->execute([$access['id']]);
+            self::assertSame(0, (int) $profile->fetchColumn());
+            $seats = new \MyInvoice\Service\License\SeatPolicy($this->db);
+            self::assertNotContains($this->userId, array_column($seats->activeWriteTokens(), 'user_id'));
 
             $form['scope'] = 'read';
             $invalidApproval = $app->handle($post->withParsedBody($form)

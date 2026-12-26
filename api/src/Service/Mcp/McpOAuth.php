@@ -105,6 +105,7 @@ final class McpOAuth
                 $pdo, (int) $row['user_id'], $row['supplier_id'] !== null ? (int) $row['supplier_id'] : null,
                 'MCP OAuth ' . substr($clientId, 0, 20), (string) $row['scope'],
                 new \DateTimeImmutable('+1 hour'),
+                createdInProfile: false,
             );
             $pdo->prepare("UPDATE api_tokens SET audience = 'mcp', issued_auth_method = ? WHERE id = ?")
                 ->execute([$row['issued_auth_method'] ?? null, $access['id']]);
@@ -163,7 +164,7 @@ final class McpOAuth
                 $pdo, (int) $row['user_id'], $row['supplier_id'] !== null ? (int) $row['supplier_id'] : null,
                 'MCP OAuth ' . substr($clientId, 0, 20), (string) $row['scope'],
                 new \DateTimeImmutable('+1 hour'),
-                seatGate: false,
+                createdInProfile: false,
             );
             $pdo->prepare('DELETE FROM api_tokens WHERE id = ?')->execute([$access['id']]);
             $rotate = $pdo->prepare(

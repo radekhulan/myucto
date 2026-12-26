@@ -68,6 +68,7 @@ final class ApiTokenService
         bool $allowIssuedInvoiceEdit = false,
         bool $allowSystemWrite = false,
         ?int $roleId = null,
+        bool $createdInProfile = true,
     ): array {
         $pdo = $this->db->pdo();
         $pdo->beginTransaction();
@@ -83,6 +84,7 @@ final class ApiTokenService
                 allowIssuedInvoiceEdit: $allowIssuedInvoiceEdit,
                 allowSystemWrite: $allowSystemWrite,
                 roleId: $roleId,
+                createdInProfile: $createdInProfile,
             );
             $pdo->commit();
             return $token;
@@ -109,6 +111,7 @@ final class ApiTokenService
         bool $allowIssuedInvoiceEdit = false,
         bool $allowSystemWrite = false,
         ?int $roleId = null,
+        bool $createdInProfile = true,
     ): array {
         if (!$pdo->inTransaction() || $userId < 1) {
             throw new \LogicException('Vytvoření API tokenu vyžaduje aktivní transakci a uživatele.');
@@ -140,8 +143,8 @@ final class ApiTokenService
         $expiresSql = $expiresAt !== null ? 'FROM_UNIXTIME(?)' : 'NULL';
         $stmt = $pdo->prepare(
             'INSERT INTO api_tokens (user_id, supplier_id, name, token_hash, prefix, scope, role_id,
-                                     allow_payroll_submission_docs, allow_issued_invoice_edit, allow_system_write, expires_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ' . $expiresSql . ')'
+                                     allow_payroll_submission_docs, allow_issued_invoice_edit, allow_system_write, created_in_profile, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ' . $expiresSql . ')'
         );
         $params = [
             $userId,
@@ -154,18 +157,17 @@ final class ApiTokenService
             $allowPayrollSubmissionDocs ? 1 : 0,
             $allowIssuedInvoiceEdit ? 1 : 0,
             $allowSystemWrite ? 1 : 0,
+            $createdInProfile ? 1 : 0,
         ];
         if ($expiresAt !== null) {
             $params[] = $expiresAt->getTimestamp();
         }
         // ⚠️ Token se zápisem může podle parametru licence zabírat místo.
-        // `$seatGate = false` smí předat jen cesta, která počet přístupů
-        // nemění (obnova MCP oprávnění vytváří token jen dočasně).
         $insert = static function () use ($stmt, $params, $pdo): int {
             $stmt->execute($params);
             return (int) $pdo->lastInsertId();
         };
-        $id = $seatGate && $scope === 'read_write' && $this->capacity !== null
+        $id = $createdInProfile && $seatGate && $scope === 'read_write' && $this->capacity !== null
             ? $this->capacity->mutateWriteTokens($insert)
             : $insert();
         if ($id < 1) {

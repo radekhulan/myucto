@@ -128,22 +128,24 @@ final class LicenseUsageOverviewTest extends TestCase
         [$a, $b] = $this->suppliers;
         $owner = $this->user('accountant', [[$a, null], [$b, null]]);
         $reader = $this->user('readonly', [[$a, null]]);
+        $one = $this->user('accountant', [[$a, null]]);
+        $mixed = $this->user('accountant', [[$a, null], [$b, $this->roles['readonly']]]);
         $before = $this->overview(false)['write_tokens'];
         $service = new ApiTokenService($this->db, new RedisFactory($this->config));
-        foreach ([[$owner, $a], [$owner, $a], [$owner, $b], [$owner, null], [$reader, $a]] as [$userId, $supplierId]) {
+        foreach ([[$owner, $a], [$owner, $a], [$owner, $b], [$owner, null], [$one, null], [$reader, $a], [$mixed, $b]] as [$userId, $supplierId]) {
             $this->tokens[] = (int) $service->generate($userId, $supplierId, 'licence-zapis-' . bin2hex(random_bytes(4)), 'read_write', null)['id'];
         }
         $this->tokens[] = (int) $service->generate($owner, $b, 'licence-cteni', 'read', null)['id'];
 
         $after = $this->overview(false)['write_tokens'];
-        self::assertSame($before['tokens'] + 4, $after['tokens'], 'Token účtu jen pro čtení ani token jen pro čtení se nepočítá.');
+        self::assertSame($before['tokens'] + 5, $after['tokens'], 'Token účtu jen pro čtení ani token jen pro čtení se nepočítá.');
         self::assertSame($before['seats'] + 3, $after['seats'], 'Firma A, firma B a token pro obě firmy.');
         $companyA = array_values(array_filter($after['companies'], fn (array $c): bool => $c['supplier_id'] === $a))[0];
         $beforeA = array_values(array_filter($before['companies'], fn (array $c): bool => $c['supplier_id'] === $a))[0]['tokens'] ?? 0;
         self::assertSame($beforeA + 2, $companyA['tokens']);
         $multi = array_values(array_filter($after['multi'], fn (array $t): bool => in_array($t['id'], $this->tokens, true)));
-        self::assertCount(1, $multi);
-        self::assertSame(2, $multi[0]['companies']);
+        self::assertCount(2, $multi);
+        self::assertSame([2, 1], array_column($multi, 'companies'));
         $this->assertMatchesOpenApi(json_decode(json_encode($this->overview(true), JSON_THROW_ON_ERROR), flags: JSON_THROW_ON_ERROR));
     }
 

@@ -17,7 +17,7 @@ const tiles = computed(() => usage.value === null ? [] : [
     { key: 'payroll_users', value: usage.value.payroll.users, label: 'users.licence.payroll_users', hint: 'users.licence.payroll_users_hint' },
     { key: 'payroll_employees', value: usage.value.payroll.employees, label: 'users.licence.payroll_employees', hint: 'users.licence.payroll_employees_hint' },
   ] : []),
-  { key: 'write_tokens', value: usage.value.write_tokens.seats, label: 'users.licence.write_tokens', hint: 'users.licence.write_tokens_hint' },
+  { key: 'write_tokens', value: usage.value.write_tokens.counted ? usage.value.write_tokens.seats : 0, label: 'users.licence.write_tokens_seats', hint: usage.value.write_tokens.counted ? 'users.licence.write_tokens_hint' : 'users.licence.write_tokens_not_counted' },
 ])
 
 const buckets = computed(() => {
@@ -98,6 +98,9 @@ onMounted(load)
           <span v-if="payrollModuleAvailable && company.payroll" class="rounded bg-neutral-100 px-2 py-1 text-xs text-neutral-700">{{ t('users.licence.write_tokens_payroll') }}</span>
           <span class="whitespace-nowrap text-xs text-neutral-500">{{ t('users.licence.write_tokens_total', { n: company.tokens }) }}</span>
         </div>
+        <h4 v-if="usage.write_tokens.multi.length" class="bg-neutral-50 px-3 py-2 text-sm font-medium">
+          {{ t('users.licence.write_tokens_multi') }}
+        </h4>
         <div v-for="token in usage.write_tokens.multi" :key="`${token.kind}${token.id}`" class="flex flex-wrap items-center gap-3 border-b border-neutral-100 p-3 last:border-b-0" :data-licence-token-multi="token.id">
           <div class="min-w-0 flex-1"><div class="truncate font-medium">{{ token.name }}</div><div class="truncate font-mono text-xs text-neutral-500">{{ token.user_name }} · {{ token.user_email }}</div></div>
           <span class="rounded bg-neutral-100 px-2 py-1 text-xs uppercase text-neutral-700">{{ token.kind }}</span>

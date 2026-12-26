@@ -20,6 +20,7 @@ const toast = useToast()
 
 const list = ref<ApiToken[]>([])
 const tokenRoles = ref<TokenRole[]>([])
+const writeTokensCounted = ref(false)
 const loading = ref(false)
 const error = ref('')
 
@@ -94,6 +95,7 @@ async function load() {
     const overview = await tokensApi.overview()
     list.value = overview.tokens
     tokenRoles.value = overview.roles ?? []
+    writeTokensCounted.value = overview.writeTokensCounted
     systemWriteInstance.value = overview.systemWriteAvailable
   } catch (e: any) {
     error.value = e?.response?.data?.error?.message || t('common.error')
@@ -665,6 +667,11 @@ onMounted(() => {
               </label>
             </div>
           </fieldset>
+
+          <p v-if="writeTokensCounted && (form.scope === 'read_write' || form.role_id !== null)"
+            class="text-xs text-neutral-600" data-token-seat-hint>
+            {{ t(form.supplier_id === null ? 'api_tokens.seat_all' : 'api_tokens.seat_company') }}
+          </p>
 
           <!-- ⚠️ Jediná mzdová evidence, kterou jde tokenu odemknout. Zdravotní
                údaje, exekuce, insolvence a výplatní pásky zůstávají jen pro

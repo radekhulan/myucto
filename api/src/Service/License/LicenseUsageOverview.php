@@ -58,7 +58,7 @@ final class LicenseUsageOverview
                 }
             }
             $singleTokens = $counted ? count($tokens['companies']) : 0;
-            $officeTokens = $counted ? count($tokens['multi']) : 0;
+            $officeTokens = $counted ? $tokens['seats'] - $singleTokens : 0;
             $split = [
                 'single_company' => ['count' => count($single) + $singleTokens, 'tokens' => $singleTokens, 'users' => $single],
                 'office' => ['count' => count($office) + $officeTokens, 'tokens' => $officeTokens, 'users' => $office],
@@ -80,9 +80,6 @@ final class LicenseUsageOverview
     }
 
     /**
-     * Tokeny se zápisem: všechny tokeny jedné firmy jsou jedno místo, token
-     * s přístupem k více firmám jedno místo sám za sebe ({@see SeatPolicy::seatUnits()}).
-     *
      * @return array{counted:bool,tokens:int,seats:int,payroll_users:int,companies:list<array<string,mixed>>,multi:list<array<string,mixed>>}
      */
     private function writeTokens(): array
@@ -91,7 +88,7 @@ final class LicenseUsageOverview
         $companies = [];
         $multi = [];
         foreach ($all as $token) {
-            if ($token['companies'] === 1 && $token['supplier_id'] !== null) {
+            if ($token['supplier_id'] !== null) {
                 $id = $token['supplier_id'];
                 $companies[$id] ??= ['supplier_id' => $id, 'supplier_name' => $token['supplier_name'], 'tokens' => 0, 'payroll' => false];
                 $companies[$id]['tokens']++;

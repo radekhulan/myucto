@@ -17,6 +17,7 @@ use MyInvoice\Service\Auth\OneTimeTokenException;
 use MyInvoice\Service\Auth\PasswordHasher;
 use MyInvoice\Service\Auth\StepUpOperationException;
 use MyInvoice\Service\IpMatcher;
+use MyInvoice\Service\License\LicensePayrollLimitExceeded;
 use MyInvoice\Service\License\LicenseSeatLimitExceeded;
 use MyInvoice\Repository\UserSupplierRepository;
 use MyInvoice\Security\RequestAuthorization;
@@ -270,10 +271,10 @@ final class CreateTokenAction
                     'Step-up ověření je neplatné nebo již bylo použito.',
                     403,
                 );
+            } catch (LicenseSeatLimitExceeded|LicensePayrollLimitExceeded $e) {
+                return self::seatLimitError($response, $e);
             } catch (\DomainException) {
                 return Json::error($response, 'session_expired', 'Session vypršela.', 401);
-            } catch (LicenseSeatLimitExceeded) {
-                return self::seatLimitError($response);
             }
         } elseif ($this->loginPolicy->isEnforced()) {
             // Vynucený poskytovatel identity: heslo ani přímý TOTP kód neplatí,
@@ -339,8 +340,8 @@ final class CreateTokenAction
                 $allowSystemWrite,
                 $roleId,
             );
-        } catch (LicenseSeatLimitExceeded) {
-            return self::seatLimitError($response);
+        } catch (LicenseSeatLimitExceeded|LicensePayrollLimitExceeded $e) {
+            return self::seatLimitError($response, $e);
         }
 
         // Firma vyžadující poskytovatele identity přijme jen token vydaný ze sezení
@@ -380,17 +381,19 @@ final class CreateTokenAction
 
     /**
      * Token se zápisem by podle parametru licence zabral další licenční místo.
-     * Token jen pro čtení jde vytvořit vždy. Sdílí ji výměna hesla za token
-     * (PasswordTokenAction).
+     * Token jen pro čtení jde vytvořit vždy.
      */
-    public static function seatLimitError(Response $response): Response
+    private static function seatLimitError(Response $response, LicenseSeatLimitExceeded|LicensePayrollLimitExceeded $e): Response
     {
+        if ($e instanceof LicensePayrollLimitExceeded) {
+            return Json::error($response, 'license_payroll_user_limit',
+                'Token by obsadil další místo ve Mzdách. Zvolte roli bez zápisu do Mezd nebo rozšiřte mzdový doplněk.', 403);
+        }
         return Json::error(
             $response,
             'license_user_limit',
-            'Token s právem zápisu se podle vaší licence započítává jako aktivní uživatel '
-                . 'a počet uživatelů podle licence je vyčerpaný. Vytvořte token jen pro čtení, '
-                . 'zrušte jiný token se zápisem, nebo rozšiřte předplatné.',
+            'Pro tento rozsah už není volné licenční místo. Vytvořte token jen pro čtení, '
+                . 'vyberte firmu, která už má token se zápisem, nebo rozšiřte předplatné.',
             403,
         );
     }

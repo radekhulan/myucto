@@ -19,6 +19,7 @@ use MyInvoice\Service\License\LicenseSeatLimitExceeded;
 use MyInvoice\Service\License\LicenseService;
 use MyInvoice\Service\License\LicenseState;
 use MyInvoice\Service\License\LicenseTokenVerifier;
+use MyInvoice\Service\License\LicenseUsageOverview;
 use MyInvoice\Service\License\PayrollUsagePolicy;
 use MyInvoice\Service\License\SeatPolicy;
 use MyInvoice\Service\License\SessionConcurrencyPolicy;
@@ -213,12 +214,57 @@ final class LicenseParamsTest extends TestCase
         self::assertSame($payroll + 1, $this->license->current()->payrollUsersActive, 'Firma bez Mezd uživatele Mezd nepřidá.');
 
         $tokens->generateInTransaction($pdo, $userId, null, 'všechny firmy', 'read_write');
+        $tokens->generateInTransaction($pdo, $userId, null, 'další integrace', 'read_write');
         $this->license->forgetCachedRow();
         self::assertSame($seats + 3, $this->license->current()->usersActive, 'Token pro všechny firmy je místo sám za sebe.');
         self::assertSame($payroll + 2, $this->license->current()->payrollUsersActive);
 
         $this->setToken(['count_write_tokens_as_seats' => false], ['users' => 0] + $payrollLicence);
         self::assertSame($payroll, $this->license->current()->payrollUsersActive, 'Bez parametru se tokeny do Mezd nepočítají.');
+    }
+
+    public function testCompanyAndUnboundScopesAreSharedEvenAtCapacity(): void
+    {
+        $pdo = $this->db->pdo();
+        $owner = $this->createWriteUser();
+        $other = $this->createWriteUser();
+        [$a, $b] = array_map('intval', $pdo->query('SELECT id FROM supplier ORDER BY id LIMIT 2')->fetchAll(\PDO::FETCH_COLUMN));
+        $pdo->exec('UPDATE supplier SET payroll_enabled = 0');
+        $pdo->prepare('INSERT INTO user_suppliers (user_id, supplier_id) VALUES (?, ?)')->execute([$owner, $a]);
+        $this->setToken(['count_write_tokens_as_seats' => true], ['users' => 0]);
+        $baseline = $this->license->current()->usersActive;
+        $this->setToken(['count_write_tokens_as_seats' => true], ['users' => $baseline + 2]);
+        $tokens = $this->tokens();
+        $tokens->generateInTransaction($pdo, $owner, $a, 'A', 'read_write');
+        $first = $tokens->generateInTransaction($pdo, $owner, null, 'všechny', 'read_write');
+        $tokens->generateInTransaction($pdo, $other, $a, 'A pod dalším účtem', 'read_write');
+        $second = $tokens->generateInTransaction($pdo, $other, null, 'další neomezený', 'read_write');
+        $tokens->generateInTransaction($pdo, $owner, $b, 'zařízení', 'read_write', createdInProfile: false);
+        $tokens->generateInTransaction($pdo, $owner, $b, 'expirováno', 'read_write', new \DateTimeImmutable('-1 day'));
+        $readonly = (int) $pdo->query("SELECT id FROM roles WHERE system_key = 'readonly'")->fetchColumn();
+        $tokens->generateInTransaction($pdo, $owner, $b, 'čtecí role', 'read_write', roleId: $readonly);
+        $usage = (new LicenseUsageOverview($this->db, new Config(['accounting_office' => true]),
+            new SeatPolicy($this->db), new PayrollUsagePolicy($this->db), $this->license))->overview();
+        self::assertSame($baseline + 2, $usage['seats']);
+        self::assertSame(4, $usage['write_tokens']['tokens']);
+        self::assertSame(2, $usage['write_tokens']['seats']);
+        self::assertSame(1, $usage['seat_split']['single_company']['tokens']);
+        self::assertSame(1, $usage['seat_split']['office']['tokens']);
+        self::assertSame($usage['seats'], array_sum(array_column($usage['seat_split'], 'count')));
+        self::assertSame([$first['id'], $second['id']], array_column($usage['write_tokens']['multi'], 'id'));
+
+        try {
+            $tokens->generateInTransaction($pdo, $owner, $b, 'B nad limit', 'read_write');
+            self::fail('Další firma musí vyžadovat volné místo.');
+        } catch (LicenseSeatLimitExceeded $e) {
+            self::assertSame($baseline + 3, $e->after);
+        }
+        $tokens->revoke($first['id'], $owner);
+        self::assertSame($baseline + 2, $this->license->countActiveUsers(true));
+        $tokens->revoke($second['id'], $other);
+        self::assertSame($baseline + 1, $this->license->countActiveUsers(true));
+        $tokens->generateInTransaction($pdo, $owner, $b, 'B po uvolnění', 'read_write');
+        self::assertSame($baseline + 2, $this->license->countActiveUsers(true));
     }
 
     public function testWriteTokenOverSeatLimitIsRejectedButReadTokenPasses(): void
