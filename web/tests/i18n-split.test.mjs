@@ -29,6 +29,7 @@ function fixture(t) {
   })
   return {
     sent, errors, messages,
+    build: plugin.buildStart,
     file: locale => join(i18nDir, `${locale}.json`),
     change: file => changed(file),
     chunk: locale => JSON.parse(readFileSync(join(i18nDir, 'chunks', locale, 'client_mcp.json'), 'utf8')),
@@ -36,6 +37,14 @@ function fixture(t) {
 }
 
 for (const locale of ['cs', 'en']) {
+  test(`rebuilding removes obsolete ${locale} namespaces`, t => {
+    const f = fixture(t)
+    writeFileSync(f.file(locale), JSON.stringify({ common: { ready: 'Ready' } }))
+    f.build()
+    assert.throws(() => f.chunk(locale), { code: 'ENOENT' })
+    assert.equal(f.chunk(locale === 'cs' ? 'en' : 'cs').client_mcp.title, 'MCP')
+  })
+
   test(`updated ${locale} messages regenerate chunks and refresh already loaded translations`, t => {
     const f = fixture(t)
     writeFileSync(f.file(locale), f.messages('Updated hint'))

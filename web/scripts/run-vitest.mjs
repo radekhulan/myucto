@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { join } from 'node:path'
+import i18nSplit from '../plugins/i18n-split.mjs'
 
 const cwd = realpathSync(process.cwd()).replace(
   /^[a-z]:/u,
@@ -21,6 +22,7 @@ for (let index = 0; index < args.length; index++) {
     process.exit(2)
   }
 }
+i18nSplit({ srcDir: join(cwd, 'src') }).buildStart()
 const result = spawnSync(process.execPath, [vitest, ...args], {
   cwd,
   env: {

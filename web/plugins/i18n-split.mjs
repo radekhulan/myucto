@@ -11,7 +11,7 @@
  * načíst přes `import.meta.glob` a udělal z nich samostatné chunky bez další
  * konfigurace.
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const LOCALES = ['cs', 'en']
@@ -42,20 +42,20 @@ export default function i18nSplit({ srcDir }) {
     mkdirSync(chunksDir, { recursive: true })
     for (const { locale, messages } of locales) {
       const dir = join(chunksDir, locale)
-      // Smazat a vytvořit znovu: po odstranění prostoru z cs.json by tu jinak
-      // zůstal osiřelý kousek a `import.meta.glob` by ho pořád nabízel.
-      rmSync(dir, { recursive: true, force: true })
       mkdirSync(dir, { recursive: true })
+      const stale = new Set(readdirSync(dir).filter(name => name.endsWith('.json') && name !== '__core.json'))
 
       const coreMessages = {}
       for (const ns of Object.keys(messages)) {
         if (core.has(ns)) {
           coreMessages[ns] = messages[ns]
         } else {
+          stale.delete(`${ns}.json`)
           writeIfChanged(join(dir, `${ns}.json`), JSON.stringify({ [ns]: messages[ns] }))
         }
       }
       writeIfChanged(join(dir, '__core.json'), JSON.stringify(coreMessages))
+      for (const file of stale) rmSync(join(dir, file), { force: true })
     }
   }
 
