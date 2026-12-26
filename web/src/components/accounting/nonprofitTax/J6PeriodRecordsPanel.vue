@@ -49,8 +49,8 @@ const emit = defineEmits<{
   started: []
   /** Zrušena uložená rozhodnutí období. */
   cancelled: []
-  /** Zápis k období proběhl, celý nebo zčásti. */
-  stored: []
+  /** Zápis k období proběhl, celý nebo zčásti; `head` = stav období po něm (id posledního záznamu). */
+  stored: [head: number]
   /** Náhled je hotový nad tímto stavem období (id posledního záznamu). */
   planned: [head: number]
   busy: [value: boolean]
@@ -231,7 +231,7 @@ async function run() {
     }
     if (left()) return interrupted()
     // Uložení revizi konceptu nemění, karty Financování by jinak dál ukazovaly dřívější stav.
-    emit('stored')
+    emit('stored', out.head)
     if (!out.complete) emit('failed', out.failure)
     else {
       const written = performed.value.funding.map(item => t(`nonprofitTaxPeriodRecords.funding.${mode}.written.${item.kind}`, { count: item.count }))

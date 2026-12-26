@@ -918,23 +918,32 @@ function assessSource(view: J6SourceView) {
 const recordsPanel = ref<InstanceType<typeof J6PeriodRecordsPanel> | null>(null)
 /** Změna uložených záznamů období z horního panelu: otevřená karta Financování si načte stav znovu. */
 const periodToken = ref(0)
-function periodStored() {
+/** @param head stav období po zápisu; bez něj šlo o zrušení, které návrhy titulu naopak vrací */
+function periodStored(head?: number) {
   periodToken.value++
-  refreshSuggestions()
+  if (head !== undefined) plannedHead = head
+  refreshSuggestions(head === undefined)
   if (preview.value?.missing_funding?.count) unusedChanged()
 }
-/** Návrh titulu podle účtu ustupuje rozhodnutím období, revize konceptu je ale nehlídá: podklady i souhrn skupin načíst znovu. */
-function refreshSuggestions() {
-  groups.expire()
-  sourceKey.value++
-  sourceViewList.value = []
+/** Obnova souhrnu skupin mimo změnu konceptu; tabulka řádků se obnoví na své stránce. */
+const groupsToken = ref(0)
+/**
+ * Návrh titulu podle účtu ustupuje rozhodnutím období, revize konceptu je ale nehlídá. Načte znovu jen to, co nějaký návrh
+ * ukazuje (`all` = i bez návrhu); stránka a filtr tabulky zůstanou.
+ */
+function refreshSuggestions(all: boolean) {
+  if (all || groups.loading.value || [...groups.merged.value.groups.values()].some(group => group.title_suggested)) {
+    groups.expire()
+    groupsToken.value++
+  }
+  if (all || sourceViewList.value.some(view => view.titleSuggested)) void sourceTable.value?.reload()
 }
-/** Stav období, který naposledy ukázal náhled (0 = nic uloženého); jiný mohl vzniknout u kolegy po načtení podkladů. */
+/** Stav období, který plocha naposledy viděla (0 = nic uloženého); jiný mohl vzniknout u kolegy po načtení podkladů. */
 let plannedHead = 0
 function periodPlanned(head: number) {
   if (head === plannedHead) return
   plannedHead = head
-  refreshSuggestions()
+  refreshSuggestions(false)
 }
 /** Fond nebo vazbu u období změnila karta Financování. */
 function fundingStored() {
@@ -1487,7 +1496,7 @@ onMounted(() => {
         </button>
       </div>
       <J6SourceGroups v-if="active === 'source' && !stale && sourceMode === 'groups'" v-bind="sourceTabs.panel('groups')" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
-        :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :outdated="outdatedView" :busy="busy" :source="groups" :reload-token="sourceKey"
+        :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :outdated="outdatedView" :busy="busy" :source="groups" :reload-token="sourceKey + groupsToken"
         :resolvable="groupResolvable" :restore-disabled="!canRestore || !profileValid" :restore-reason="restoreReason"
         @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @open="groupOpenChanged" :leave-report="groupLeaveReport" @started="clearError" @period-records="(mode, group, label) => recordsPanel?.open(mode, { group }, false, label)" @show-rows="showGroupRows" @resolve="resolveGroupBlock" @declare-activity="openActivities" />
       <J6SourceTable v-else-if="active === 'source' && !stale" v-bind="sourceTabs.panel('rows')" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"

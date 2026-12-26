@@ -41,6 +41,17 @@ describe('J6PeriodRecordsPanel', () => {
     expect(wrapper.emitted('failed')).toHaveLength(1)
   })
 
+  it('hands over the state of the period after the write', async () => {
+    mocks.plan.mockResolvedValue(step({ counts: { new: 1 } }))
+    mocks.write.mockResolvedValue(step({ counts: { new: 1 }, head: 10 }))
+    const wrapper = panel()
+    await wrapper.find(at('period-records-save')).trigger('click')
+    await flushPromises()
+    await wrapper.find(at('period-records-run')).trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('stored')).toEqual([[10]])
+  })
+
   it('writes only after the plan is confirmed and hands over the reloaded draft', async () => {
     const envelope = { draft: { ...draft, revision_no: 5 } }
     mocks.plan.mockResolvedValue(step({ counts: { write: 2 } }))

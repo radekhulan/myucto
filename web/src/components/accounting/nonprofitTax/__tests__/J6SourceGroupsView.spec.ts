@@ -58,6 +58,21 @@ describe('J6SourceGroups', () => {
     expect(rows[0]!.find('[data-test="group-exceptions"]').text()).toContain('nonprofitTaxJ6.groups.exceptions.finding (1)')
   })
 
+  it('keeps an open group panel when the summary is read again', async () => {
+    const wrapper = render()
+    await flushPromises()
+    await all(wrapper, 'group-decide')[0]!.trigger('click')
+    const panel = wrapper.getComponent({ name: 'PanelStub' }).vm
+    const reads = mocks.sourceGroups.mock.calls.length
+    mocks.sourceGroups.mockResolvedValue({ revision: 4, groups: [group({ rows: 7, writable: 2 })], declared_cohorts: {}, after: null })
+    await wrapper.setProps({ reloadToken: 1 } as never)
+    await flushPromises()
+    expect(mocks.sourceGroups.mock.calls.length).toBe(reads + 1)
+    expect(wrapper.getComponent({ name: 'PanelStub' }).vm).toBe(panel)
+    expect(all(wrapper, 'panel-stub')[0]!.attributes('data-rows')).toBe('7')
+    expect(wrapper.emitted('open')).toEqual([[true]])
+  })
+
   it('keeps the suggested title only when every part of the summary was read and has it', async () => {
     const part = (title_suggested: string | null, after: string | null) => ({ revision: 4, declared_cohorts: {}, after,
       groups: [group({ key: 'revenue|60|main|77|subject', branch: 'revenue', rows: 2, writable: 2, title_suggested })] })

@@ -120,7 +120,10 @@ function clearFilter(key: string) {
   setFilter({ ...filter.value, [key]: undefined })
 }
 
+/** Stránka, na kterou tabulka míří; během načítání jiná než zobrazená (`cursor`). */
+let target: string | null = null
 async function load(position: string | null) {
+  target = position
   const current = ++ticket
   loading.value = true
   try {
@@ -145,12 +148,12 @@ async function next() {
   await load(after.value)
 }
 /**
- * Znovu načte zobrazenou stránku týmž kurzorem (po uložení rozhodnutí): kurzor podkladů konceptu je vázaný na snímek
+ * Znovu načte zobrazenou (nebo právě načítanou) stránku týmž kurzorem (po uložení rozhodnutí): kurzor podkladů konceptu je vázaný na snímek
  * podkladu, ne na revizi konceptu, takže uživatel zůstane na stejné stránce a uvidí nové rozhodnutí. Kurzor změněného
  * snímku server odmítne (`nonprofit_tax_cursor_stale`) a plocha nabídne obnovu jako u jiného zastarání.
  */
 async function reload() {
-  await load(cursor.value)
+  await load(target)
 }
 defineExpose({ reload })
 async function previous() {
