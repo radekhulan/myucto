@@ -156,56 +156,6 @@ describe('J6 source table', () => {
     expect(api.draftSource).toHaveBeenLastCalledWith(1, 7, 11, null, 100, { kind: 'revenue' })
   })
 
-  it('reloads the page being loaded, not the one shown before it', async () => {
-    api.draftSource.mockResolvedValueOnce(page({ after: 'page-2' })).mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValueOnce(page({ after: null }))
-    const w = render()
-    await flushPromises()
-    await w.get('[data-test=source-next]').trigger('click')
-    await (w.vm as unknown as { reload: () => Promise<void> }).reload()
-    expect(api.draftSource.mock.calls.map(call => call[3])).toEqual([null, 'page-2', 'page-2'])
-    expect(w.get('[data-test=source-previous]').attributes('disabled')).toBeUndefined()
-  })
-
-  it('reloads the shown page when the page being loaded failed', async () => {
-    api.draftSource.mockResolvedValueOnce(page({ after: 'page-2' })).mockRejectedValueOnce(new Error('Synthetic')).mockResolvedValueOnce(page({ after: 'page-2' }))
-    const w = render()
-    await flushPromises()
-    await w.get('[data-test=source-next]').trigger('click')
-    await flushPromises()
-    await (w.vm as unknown as { reload: () => Promise<void> }).reload()
-    expect(api.draftSource.mock.calls.map(call => call[3])).toEqual([null, 'page-2', null])
-  })
-
-  it('keeps the page and the history when going back failed', async () => {
-    api.draftSource.mockResolvedValueOnce(page({ after: 'page-2' })).mockResolvedValueOnce(page({ after: null })).mockRejectedValueOnce(new Error('Synthetic')).mockResolvedValue(page({ after: null }))
-    const w = render()
-    await flushPromises()
-    await w.get('[data-test=source-next]').trigger('click')
-    await flushPromises()
-    await w.get('[data-test=source-previous]').trigger('click')
-    await flushPromises()
-    expect(w.get('[data-test=source-previous]').attributes('disabled')).toBeUndefined()
-    await (w.vm as unknown as { reload: () => Promise<void> }).reload()
-    await w.get('[data-test=source-previous]').trigger('click')
-    await flushPromises()
-    expect(api.draftSource.mock.calls.map(call => call[3])).toEqual([null, 'page-2', null, 'page-2', null])
-    expect(w.get('[data-test=source-previous]').attributes('disabled')).toBeDefined()
-  })
-
-  it('reloads the first page of the new filter when its page being loaded failed', async () => {
-    api.draftSource.mockResolvedValueOnce(page({ after: 'page-2' })).mockResolvedValueOnce(page({ after: 'page-3' })).mockRejectedValueOnce(new Error('Synthetic')).mockResolvedValueOnce(page({ after: null }))
-    const w = render()
-    await flushPromises()
-    await w.get('[data-test=source-next]').trigger('click')
-    await flushPromises()
-    await w.get('[data-test=source-filter-kind]').setValue('revenue')
-    await flushPromises()
-    // Kurzory dřívějšího filtru by server odmítl.
-    expect(['source-next', 'source-previous'].map(name => w.get(`[data-test=${name}]`).attributes('disabled') !== undefined)).toEqual([true, true])
-    await (w.vm as unknown as { reload: () => Promise<void> }).reload()
-    expect(api.draftSource).toHaveBeenLastCalledWith(1, 7, 11, null, 100, { kind: 'revenue' })
-  })
-
   it('reads the confirmed assessment through the workspace route without the decision filter or URL', async () => {
     state.route.query = { j6_kind: 'expense', j6_decided: 'yes' }
     const w = render({ assessmentId: 13 })

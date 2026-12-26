@@ -2,6 +2,7 @@ import { useToast } from '@/composables/useToast'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import J6AssessmentWorkspace from '../J6AssessmentWorkspace.vue'
+import { sourceViews } from '../j6SourceView'
 
 const api = vi.hoisted(() => ({
   periodSummary: vi.fn(), preview: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), activities: vi.fn(), decisions: vi.fn(), proposals: vi.fn(), sourceGroups: vi.fn(), getDraft: vi.fn(),
@@ -21,7 +22,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({
 vi.mock('../J6SourceGroups.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return { default: defineComponent({
-    name: 'GroupsStub', props: ['draft', 'capabilities', 'editable', 'outdated', 'busy', 'reloadToken', 'resolvable', 'restoreDisabled', 'restoreReason'],
+    name: 'GroupsStub', props: ['draft', 'capabilities', 'editable', 'outdated', 'busy', 'reloadToken', 'resolvable', 'restoreDisabled', 'restoreReason', 'noSuggestions'],
     emits: ['changed', 'failed', 'running', 'open', 'show-rows', 'resolve', 'declare-activity', 'period-records', 'started'],
     setup: props => () => h('div', { 'data-test': 'groups-stub', 'data-token': props.reloadToken, 'data-revision': (props.draft as { revision_no: number }).revision_no }),
   }) }
@@ -564,79 +565,69 @@ describe('J6 workspace progress', () => {
     }
   })
 
-  describe('saved records of the period changed', () => {
-    const line = (id: string) => ({ id, account_code: '682', date: '2026-03-01', kind: 'revenue', amount_cents: 1000, activity: null, activity_kind_id: null, tax_regime: null,
-      mandatory_non_deductible: false, neutral: false, axes: [], provenance: {}, origin: { line_id: 1, type: 'journal', id: null }, source_type: 'journal', source_id: null, allocation: null, module_facts: [] })
-    const pages = (suggested: boolean) => api.draftSource.mockImplementation((...args: unknown[]) => Promise.resolve({ draft, rows: [line(args[3] ? 'line:2' : 'line:1')], findings: [],
-      after: args[3] ? null : 'page-2', entries: [], activity_kinds: [], decisions: [], title_suggestions: suggested ? { 'line:1': 'gift', 'line:2': 'gift' } : [] }))
-    const emitter = (w: ReturnType<typeof render>) => async (event: string, ...args: unknown[]) => {
-      const before = api.draftSource.mock.calls.length
-      w.getComponent({ name: 'J6PeriodRecordsPanel' }).vm.$emit(event, ...args)
+  describe('title suggestions after a change of the decisions saved for the period', () => {
+    const line = { id: 'line:1', account_code: '682', date: '2026-03-01', kind: 'revenue', amount_cents: 1000, activity: null, activity_kind_id: null, tax_regime: null,
+      mandatory_non_deductible: false, neutral: false, axes: [], provenance: {}, origin: { line_id: 1, type: 'journal', id: null }, source_type: 'journal', source_id: null, allocation: null, module_facts: [] }
+    const source = { draft, rows: [line], findings: [], after: null, entries: [], activity_kinds: [], decisions: [], title_suggestions: { 'line:1': 'gift' } }
+    const next = (revision_no: number) => ({ draft: { ...draft, revision_no }, capabilities, legal_profile: legal, decision_schema: {} })
+    const editor = (w: ReturnType<typeof render>) => w.findComponent({ name: 'J6DecisionEditor' })
+    /** Návrh, se kterým se řádek otevře v editoru. */
+    async function offered(w: ReturnType<typeof render>) {
+      w.getComponent({ name: 'J6SourceTable' }).vm.$emit('assess', { ...sourceViews(source as never)[0] })
       await flushPromises()
-      return api.draftSource.mock.calls.slice(before).map(call => call[3])
+      const title = (editor(w).props('target') as { view: { titleSuggested?: string } }).view.titleSuggested
+      editor(w).vm.$emit('close')
+      await flushPromises()
+      return title
+    }
+    async function workspace() {
+      api.draftSource.mockResolvedValue(source)
+      const w = render()
+      await flushPromises()
+      return { w, emit: async (event: string, ...args: unknown[]) => { w.getComponent({ name: 'J6PeriodRecordsPanel' }).vm.$emit(event, ...args); await flushPromises() } }
     }
 
-    it('reads the shown page of the source again, the revision of the draft does not tell it', async () => {
-      pages(true)
-      const w = render()
-      await flushPromises()
-      await w.get('[data-test=source-next]').trigger('click')
-      await flushPromises()
-      const table = w.get('[data-test=j6-source-table]').element
-      const emit = emitter(w)
-      // Uložení, zrušení a náhled nad novějším stavem období, než jaký plocha viděla; týž stav (i po vlastním uložení) nečte.
-      expect([await emit('planned', 0), await emit('stored', 9), await emit('planned', 9), await emit('planned', 12), await emit('planned', 12), await emit('cancelled')])
-        .toEqual([[], ['page-2'], [], ['page-2'], [], ['page-2']])
-      expect(w.get('[data-test=j6-source-table]').element === table).toBe(true)
-      expect(w.get('[data-test=source-previous]').attributes('disabled')).toBeUndefined()
-    })
-
-    it('reads the source even without a shown suggestion, a change of the period may bring one back', async () => {
-      pages(false)
-      const w = render()
-      await flushPromises()
-      const emit = emitter(w)
-      expect([await emit('stored', 9), await emit('planned', 12), await emit('cancelled')]).toEqual([[null], [null], [null]])
-    })
-
-    it('tries again with the next plan when the source could not be read', async () => {
-      pages(true)
-      const w = render()
-      await flushPromises()
-      const emit = emitter(w)
-      api.draftSource.mockRejectedValueOnce(new Error('Synthetic'))
-      expect([await emit('planned', 12), await emit('planned', 12), await emit('planned', 12)]).toEqual([[null], [null], []])
-    })
-
-    it('reads the source once when the records were applied to the draft', async () => {
-      pages(true)
-      const w = render()
-      await flushPromises()
-      const panel = w.getComponent({ name: 'J6PeriodRecordsPanel' }).vm
-      const before = api.draftSource.mock.calls.length
-      panel.$emit('changed', { draft: { ...draft, revision_no: 4 }, capabilities, legal_profile: legal, decision_schema: {} })
-      panel.$emit('stored', 9)
-      await flushPromises()
-      expect(api.draftSource.mock.calls.length - before).toBe(1)
-    })
-
-    it('reads the summary of the groups again', async () => {
-      pages(false)
-      api.sourceGroups.mockResolvedValue({ revision: 3, declared_cohorts: [], after: null, groups: [{ key: 'revenue|60|main|77|subject', branch: 'revenue', account_id: 60, activity: 'main',
-        activity_kind_id: 77, tax_regime: 'subject', account_code: '682', rows: 1, amount_cents: 0, decided: 0, writable: 1, exceptions: [], titles: [], cohorts: [], title_suggested: null }] })
-      const w = render()
+    it.each(['planned', 'cancelled'])('stop with "%s" and return with the next revision of the draft', async event => {
+      const { w, emit } = await workspace()
+      expect(await offered(w)).toBe('gift')
+      const reads = api.draftSource.mock.calls.length
+      await emit(event)
+      expect(await offered(w)).toBeUndefined()
+      // Uložení k období přijde vždy až po náhledu a revizi nemění.
+      await emit('stored')
+      expect(await offered(w)).toBeUndefined()
+      expect(api.draftSource.mock.calls.length).toBe(reads)
       const stub = await groupsMode(w)
-      const source = stub.vm.$attrs.source as { ensureAll: () => void }
-      const summaries = async () => { source.ensureAll(); await flushPromises(); return api.sourceGroups.mock.calls.length }
-      const token = stub.props('reloadToken')
-      const before = await summaries()
-      expect(await summaries()).toBe(before)
-      await emitter(w)('stored', 9)
-      expect(stub.props('reloadToken')).toBe(token + 1)
-      expect(await summaries()).toBe(before + 1)
-      await emitter(w)('planned', 12)
-      expect(stub.props('reloadToken')).toBe(token + 2)
-      expect(await summaries()).toBe(before + 2)
+      expect(stub.props('noSuggestions')).toBe(true)
+      await emit('changed', next(4))
+      expect(stub.props('noSuggestions')).toBe(false)
+      await w.get('[data-test=source-mode-rows]').trigger('click')
+      await flushPromises()
+      expect(await offered(w)).toBe('gift')
+    })
+
+    it('stay after the saved decisions were applied, the draft has a new revision', async () => {
+      const { w, emit } = await workspace()
+      await emit('planned')
+      await emit('changed', next(4))
+      await emit('stored')
+      expect(await offered(w)).toBe('gift')
+    })
+
+    it('return to the rows only when the page of the new revision was read', async () => {
+      const { w, emit } = await workspace()
+      await emit('planned')
+      let answer: (page: unknown) => void = () => undefined
+      api.draftSource.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+      w.getComponent({ name: 'J6SourceTable' }).vm.$emit('assess', sourceViews(source as never)[0])
+      await flushPromises()
+      editor(w).vm.$emit('saved', next(4))
+      await flushPromises()
+      // Tabulka zůstala na stránce s dřívějšími návrhy, nová odpověď ještě nepřišla.
+      expect(await offered(w)).toBeUndefined()
+      answer(source)
+      await flushPromises()
+      expect(await offered(w)).toBe('gift')
     })
   })
 

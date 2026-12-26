@@ -33,7 +33,7 @@ export interface PeriodRecordPlan extends PeriodRecordSummary {
 /** `revision` je poslední zapsaná revize konceptu, i při zastavení; `left` = plocha mezitím přešla jinam nebo se panel odpojil. */
 export interface PeriodRecordRun extends PeriodRecordSummary { funding: Partial<Record<PeriodFundingKind, number>>
   /** Fondy a vazby, které náhled ohlásil a zápis nakonec neprovedl. */
-  refused: number; complete: boolean; revision: number; head: number; steps: number; left: boolean; failure: unknown }
+  refused: number; complete: boolean; revision: number; steps: number; left: boolean; failure: unknown }
 export type PeriodRecordPhase = 'idle' | 'planning' | 'planned' | 'writing' | 'done' | 'stopped'
 
 function add(out: PeriodRecordSummary, step: PeriodRecordStep) {
@@ -129,7 +129,7 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
     const from = plan.value
     if (!from || phase.value !== 'planned') return null
     const at = start('writing')
-    const out: PeriodRecordRun = { ...summary(from.mode, from.scope, replace), funding: {}, refused: 0, complete: false, revision: from.revision, head: from.head, steps: 0, left: false, failure: null }
+    const out: PeriodRecordRun = { ...summary(from.mode, from.scope, replace), funding: {}, refused: 0, complete: false, revision: from.revision, steps: 0, left: false, failure: null }
     try {
       const funding = from.funding.filter(item => item.plan.changes > 0)
       let after: number | null = null
@@ -139,7 +139,7 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
           { ...from.scope, revision: out.revision, replace, expected_head: head, check: from.check, ...(after === null ? {} : { after }) })
         out.revision = step.revision
         out.steps++
-        out.head = head = step.head
+        head = step.head
         add(out, step)
         // Odchod během poslední dávky: zápis je celý, jen ho už nemá kdo ukázat.
         if (at.ended()) return { ...out, left: true, complete: step.next === null && !funding.length }
@@ -154,7 +154,7 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
           remaining = step.done || step.revision !== out.revision ? step.remaining : 0
           out.revision = step.revision
           out.steps++
-          out.head = head = step.head
+          head = step.head
           out.changes += step.done
           out.funding[kind] = (out.funding[kind] ?? 0) + step.done
           if (at.ended()) return { ...out, left: true, complete: !remaining && index === funding.length - 1 }

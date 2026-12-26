@@ -49,10 +49,10 @@ const emit = defineEmits<{
   started: []
   /** Zrušena uložená rozhodnutí období. */
   cancelled: []
-  /** Zápis k období proběhl, celý nebo zčásti; `head` = stav období po něm (id posledního záznamu). */
-  stored: [head: number]
-  /** Náhled je hotový nad tímto stavem období (id posledního záznamu). */
-  planned: [head: number]
+  /** Zápis k období proběhl, celý nebo zčásti. */
+  stored: []
+  /** Náhled je hotový: ukazuje dnešní stav období, podklady na ploše můžou být starší. */
+  planned: []
   busy: [value: boolean]
   /** Běží zápis: plocha zatím nenačte přehled. */
   writing: [value: boolean]
@@ -141,8 +141,7 @@ async function open(mode: PeriodRecordMode, scope: PeriodRecordScope = {}, repla
   emit('started')
   section.value?.scrollIntoView?.({ block: 'nearest' })
   section.value?.focus({ preventScroll: true })
-  const prepared = await records.prepare(mode, scope, props.draft.revision_no, replacing)
-  if (prepared) emit('planned', prepared.head)
+  if (await records.prepare(mode, scope, props.draft.revision_no, replacing)) emit('planned')
   else if (records.failure.value) emit('failed', records.failure.value)
 }
 /** Akce jednoho vypsaného řádku: rozhodnout změněný, přepsat uložené, nebo se k uloženému vrátit. */
@@ -231,7 +230,7 @@ async function run() {
     }
     if (left()) return interrupted()
     // Uložení revizi konceptu nemění, karty Financování by jinak dál ukazovaly dřívější stav.
-    emit('stored', out.head)
+    emit('stored')
     if (!out.complete) emit('failed', out.failure)
     else {
       const written = performed.value.funding.map(item => t(`nonprofitTaxPeriodRecords.funding.${mode}.written.${item.kind}`, { count: item.count }))

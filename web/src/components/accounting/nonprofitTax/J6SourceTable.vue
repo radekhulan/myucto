@@ -113,16 +113,14 @@ function setFilter(next: J6SourceFilter) {
   if (sameSourceFilter(clean, filter.value)) return
   filter.value = clean
   if (syncUrl.value) void router.replace({ query: sourceFilterToQuery(route.query, clean) }).catch(() => {})
-  restart()
+  back.value = []
+  void load(null)
 }
 function clearFilter(key: string) {
   setFilter({ ...filter.value, [key]: undefined })
 }
 
-/** Stránka a historie, na které tabulka míří; zobrazené (`cursor`, `back`) se jimi stanou až po úspěšném načtení. */
-let target: { position: string | null; history: (string | null)[] } = { position: null, history: [] }
-async function load(position: string | null, history: (string | null)[] = []) {
-  target = { position, history }
+async function load(position: string | null) {
   const current = ++ticket
   loading.value = true
   try {
@@ -134,39 +132,31 @@ async function load(position: string | null, history: (string | null)[] = []) {
     findings.value = page.findings
     after.value = page.after
     cursor.value = position
-    back.value = history
     emit('rows', views.value)
   } catch (value) {
-    if (current !== ticket) return
-    // Zobrazená zůstává dřívější stránka i s historií: další načtení patří jí.
-    target = { position: cursor.value, history: back.value }
-    emit('failed', value)
+    if (current === ticket) emit('failed', value)
   } finally {
     if (current === ticket) loading.value = false
   }
 }
-/** Jiný filtr: kurzory a historie dřívějšího k němu nepatří, ani když se první stránku nepodaří načíst. */
-function restart() {
-  cursor.value = null
-  after.value = null
-  back.value = []
-  void load(null)
-}
 async function next() {
   if (!after.value) return
-  await load(after.value, [...back.value, cursor.value])
+  back.value.push(cursor.value)
+  await load(after.value)
 }
 /**
- * Znovu načte zobrazenou (nebo právě načítanou) stránku týmž kurzorem (po uložení rozhodnutí): kurzor podkladů konceptu je vázaný na snímek
+ * Znovu načte zobrazenou stránku týmž kurzorem (po uložení rozhodnutí): kurzor podkladů konceptu je vázaný na snímek
  * podkladu, ne na revizi konceptu, takže uživatel zůstane na stejné stránce a uvidí nové rozhodnutí. Kurzor změněného
  * snímku server odmítne (`nonprofit_tax_cursor_stale`) a plocha nabídne obnovu jako u jiného zastarání.
  */
 async function reload() {
-  await load(target.position, target.history)
+  await load(cursor.value)
 }
 defineExpose({ reload })
 async function previous() {
-  if (back.value.length) await load(back.value.at(-1)!, back.value.slice(0, -1))
+  const position = back.value.pop()
+  if (position === undefined) return
+  await load(position)
 }
 
 function documentLink(view: J6SourceView): { to: RouteLocationRaw; document: boolean } {
@@ -221,7 +211,8 @@ watch(() => route.query, (query) => {
   const next = sourceFilterFromQuery(query, true)
   if (sameSourceFilter(next, filter.value)) return
   filter.value = next
-  restart()
+  back.value = []
+  void load(null)
 })
 onMounted(() => {
   void load(null)

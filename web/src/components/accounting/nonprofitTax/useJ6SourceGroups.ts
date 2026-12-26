@@ -93,10 +93,6 @@ export function useJ6SourceGroups(context: () => { supplierId: number; periodId:
   function reload() {
     return read('all')
   }
-  /** Změnil se stav období mimo koncept (uložená rozhodnutí): počty platí dál, další zobrazení karty si souhrn načte znovu. */
-  function expire() {
-    if (isLoaded.value) outdated.value = true
-  }
   /** Zápis skupiny běží: načítání počká na jeho konec. */
   function hold(value: boolean) {
     held = value
@@ -128,6 +124,6 @@ export function useJ6SourceGroups(context: () => { supplierId: number; periodId:
     }
     return { rows, decided: decidedRows, missingKinds: missing.size }
   })
-  return { merged, loading, parts, error, after, isLoaded, totals, clear, ensureFirst, ensureAll, reload, expire, hold, decided }
+  return { merged, loading, parts, error, after, isLoaded, totals, clear, ensureFirst, ensureAll, reload, hold, decided }
 }
 export type J6SourceGroupsStore = ReturnType<typeof useJ6SourceGroups>

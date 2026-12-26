@@ -827,6 +827,19 @@ async function pinLegalProfile() {
 }
 function sourceLoaded(views: J6SourceView[]) {
   sourceViewList.value = views
+  rowsRevision.value = draftRevision()
+}
+/**
+ * Návrh titulu podle účtu ustupuje rozhodnutím uloženým k období, jejich změnu ale revize konceptu nehlídá. Po náhledu a zrušení
+ * se proto návrhy u této revize přestanou nabízet; vrátí se s další revizí, ke které se podklady i skupiny načtou znovu.
+ */
+const suggestionsOff = ref<string | null>(null)
+/** Revize, při které přišla zobrazená stránka řádků: po uložení rozhodnutí na ploše do nového načtení zůstává dřívější. */
+const rowsRevision = ref<string | null>(null)
+const draftRevision = () => draft.value ? draft.value.id + ':' + draft.value.revision_no : null
+const noSuggestions = computed(() => suggestionsOff.value === draftRevision())
+function stopSuggestions() {
+  suggestionsOff.value = draftRevision()
 }
 /** Popis řádku podkladu pro rozhodnutí: doklad a popis, bez načteného kontextu jen číslo řádku deníku. */
 function sourceLabel(id: string): string {
@@ -913,41 +926,15 @@ function editDecision(row: J6DecisionRow) {
 }
 /** „Posoudit“ v podkladech otevře editor nad seznamem; řádek s rozhodnutím se otevře k úpravě, ne prázdný. */
 function assessSource(view: J6SourceView) {
-  editorTarget.value = { source_id: view.row.id, payload: view.decision ?? null, view }
+  const suggest = !noSuggestions.value && rowsRevision.value === draftRevision()
+  editorTarget.value = { source_id: view.row.id, payload: view.decision ?? null, view: suggest ? view : { ...view, titleSuggested: undefined } }
 }
 const recordsPanel = ref<InstanceType<typeof J6PeriodRecordsPanel> | null>(null)
 /** Změna uložených záznamů období z horního panelu: otevřená karta Financování si načte stav znovu. */
 const periodToken = ref(0)
-/** @param head stav období po zápisu; zrušení ho nehlásí */
-function periodStored(head?: number) {
+function periodStored() {
   periodToken.value++
-  if (head !== undefined) plannedHead = head
-  refreshSuggestions()
   if (preview.value?.missing_funding?.count) unusedChanged()
-}
-/** Obnova souhrnu skupin mimo změnu konceptu; tabulka řádků se obnoví na své stránce. */
-const groupsToken = ref(0)
-/** Klíč vykreslené tabulky: jiný `sourceKey` znamená převzatý koncept, podklady i skupiny se s ním načtou celé. */
-let shownSourceKey = sourceKey.value
-watch(sourceKey, value => { shownSourceKey = value }, { flush: 'post' })
-/** Návrh titulu podle účtu ustupuje rozhodnutím období, revize konceptu je ale nehlídá: načíst znovu zobrazenou stránku podkladů i souhrn skupin. */
-function refreshSuggestions() {
-  if (shownSourceKey !== sourceKey.value) return
-  groups.expire()
-  groupsToken.value++
-  void sourceTable.value?.reload()
-}
-/** Stav období, který plocha naposledy viděla (0 = nic uloženého); jiný mohl vzniknout u kolegy po načtení podkladů. */
-let plannedHead = 0
-function periodPlanned(head: number) {
-  if (head === plannedHead) return
-  plannedHead = head
-  refreshSuggestions()
-}
-/** Podklady se nepodařilo načíst: další náhled období je zkusí znovu, i když se stav období nezměnil. */
-function sourceFailed(value: unknown) {
-  plannedHead = -1
-  report(value)
 }
 /** Fond nebo vazbu u období změnila karta Financování. */
 function fundingStored() {
@@ -1479,7 +1466,7 @@ onMounted(() => {
 
     <J6PeriodRecordsPanel v-if="current && !loading" ref="recordsPanel" :key="props.supplierId + ':' + props.periodId" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
       :can-manage="props.canManage" :disabled="recordsBlocked" :disabled-reason="recordsReason" :busy="busy" :locked="recordsLocked" :leave-report="groupLeaveReport"
-      @changed="adoptChanged" @started="clearError" @failed="report" @outdated="recordsOutdated" @busy="(value: boolean) => { recordsBusy = value }" @writing="recordsWritingChanged" @cancelled="periodStored(); proposalsPanel?.reload()" @stored="periodStored" @planned="periodPlanned" @assess="assessSaved" />
+      @changed="adoptChanged" @started="clearError" @failed="report" @outdated="recordsOutdated" @busy="(value: boolean) => { recordsBusy = value }" @writing="recordsWritingChanged" @cancelled="stopSuggestions(); periodStored(); proposalsPanel?.reload()" @planned="stopSuggestions" @stored="periodStored" @assess="assessSaved" />
     <template v-if="draft">
       <StepPanel ref="draftPanel" tabindex="-1" :title="t('nonprofitTaxJ6.draft', { id: draft.id })" :description="t('nonprofitTaxJ6.revision', { revision: draft.revision_no })">
         <template #aside><StatusBadge :tone="capabilities?.source_complete ? 'success' : 'warning'">{{ capabilities?.source_complete ? t('nonprofitTaxJ6.sourceComplete') : t('nonprofitTaxJ6.sourceIncomplete') }}</StatusBadge></template>
@@ -1500,11 +1487,11 @@ onMounted(() => {
         </button>
       </div>
       <J6SourceGroups v-if="active === 'source' && !stale && sourceMode === 'groups'" v-bind="sourceTabs.panel('groups')" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
-        :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :outdated="outdatedView" :busy="busy" :source="groups" :reload-token="sourceKey + groupsToken"
+        :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :outdated="outdatedView" :busy="busy" :source="groups" :reload-token="sourceKey" :no-suggestions="noSuggestions"
         :resolvable="groupResolvable" :restore-disabled="!canRestore || !profileValid" :restore-reason="restoreReason"
         @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @open="groupOpenChanged" :leave-report="groupLeaveReport" @started="clearError" @period-records="(mode, group, label) => recordsPanel?.open(mode, { group }, false, label)" @show-rows="showGroupRows" @resolve="resolveGroupBlock" @declare-activity="openActivities" />
       <J6SourceTable v-else-if="active === 'source' && !stale" v-bind="sourceTabs.panel('rows')" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
-        :as-of="periodEnd" :editable="editable" @assess="assessSource" @rows="sourceLoaded" @failed="sourceFailed" />
+        :as-of="periodEnd" :editable="editable" @assess="assessSource" @rows="sourceLoaded" @failed="report" />
 
       <section v-else-if="active === 'decisions'" class="space-y-4">
         <p v-if="collectionState === 'loading' && !decisions.length" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.loading') }}</p>
