@@ -1,0 +1,221 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { i18n } from '@/i18n'
+import cs from '@/i18n/cs.json'
+import type { J6Draft } from '@/api/nonprofitTaxJ6Types'
+import type { PeriodFundingItem, PeriodFundingUnused } from '@/api/nonprofitTaxPeriodFunding'
+import J6FundingPanel from '../J6FundingPanel.vue'
+import J6PeriodFundingMissing from '../J6PeriodFundingMissing.vue'
+import J6PeriodRecordList from '../J6PeriodRecordList.vue'
+import J6PeriodRecordsPanel from '../J6PeriodRecordsPanel.vue'
+import { PERIOD_FUNDING_CLASSES, planActions, unusedActions } from '../j6PeriodFunding'
+
+const records = vi.hoisted(() => ({ plan: vi.fn(), write: vi.fn(), list: vi.fn(), cancel: vi.fn() }))
+const funding = vi.hoisted(() => ({ plan: vi.fn(), write: vi.fn(), takePlan: vi.fn(), take: vi.fn(), missing: vi.fn() }))
+const j6 = vi.hoisted(() => ({ getDraft: vi.fn(), fundingPools: vi.fn(), fundingLinks: vi.fn() }))
+vi.mock('@/api/nonprofitTaxPeriodRecords', () => ({ nonprofitTaxPeriodRecordsApi: records }))
+vi.mock('@/api/nonprofitTaxPeriodFunding', () => ({ nonprofitTaxPeriodFundingApi: funding }))
+vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: j6 }))
+vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ types: [], values: [] }) } }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
+
+const draft = { id: 11, revision_no: 4 } as J6Draft
+const POOL = 'revenue|line:1'
+const LINK = 'line:1|line:7'
+const entries = { 'line:1': { document_no: 'DOT-1', description: 'Syntetická dotace' }, 'line:2': { document_no: 'VR-1', description: 'Syntetická vratka' }, 'line:7': { document_no: 'PF-7', description: 'Syntetický nákup' } }
+const base = { version_no: 1, note: null, author: 'Alena', created_at: '2026-12-24 10:00:00.000000', posture_key: 'rules:non_vpp' }
+const savedPool = { ...base, id: 31, record_kind: 'pool' as const, record_key: POOL, state: 'active' as const, payload: { evidence: 'Syntetický fond' }, row: { member_count: 2, source_cents: 10000000, refund_cents: -2000000, net_cents: 8000000 } }
+const savedLink = { ...base, id: 32, record_kind: 'link' as const, record_key: LINK, state: 'active' as const, payload: { amount_cents: 6000000, evidence: 'Syntetické použití' }, row: { pools: [POOL], deductible_cents: 7000000, released_cents: 0 } }
+const step = (over: Record<string, unknown> = {}) => ({ counts: {}, items: [], entries, item_count: 0, changes: 0, replaceable: 0, revision: 4, head: 9, check: 'f', ...over })
+const decisions = (over: Record<string, unknown> = {}) => ({ counts: {}, items: [], activities: [], changes: 0, next: null, revision: 4, head: 9, posture: 'rules:non_vpp', check: 'd', invalidated: [], ...over })
+const unused = (over: Partial<PeriodFundingUnused> = {}): PeriodFundingUnused => ({ record_kind: 'link', record_key: LINK, reason: 'missing', reasons: [], reason_count: 0, saved: savedLink, ...over })
+const missing = (rows: PeriodFundingUnused[]) => ({ count: rows.length, hash: rows.length ? 'h' : null, rows, entries, next: null, head: 9 })
+const stubs = { ConfirmDialog: { props: ['title', 'message', 'busy'], emits: ['confirm', 'cancel'], template: '<div data-test="dialog"><p>{{ message }}</p><slot /><button data-test="dialog-ok" @click="$emit(\'confirm\')" /></div>' }, RouterLink: true }
+const at = (name: string) => `[data-test="${name}"]`
+const text = (value: string) => value.replace(/\s/g, ' ')
+const panel = () => mount(J6PeriodRecordsPanel, { props: { supplierId: 22, periodId: 7, draft, canManage: true, disabled: false }, global: { plugins: [i18n], stubs } })
+const list = () => mount(J6PeriodFundingMissing, { props: { supplierId: 22, periodId: 7, draft, editable: true, busy: false }, global: { plugins: [i18n], stubs } })
+const pools = (section: 'pools' | 'links' = 'pools') => mount(J6FundingPanel, { props: { supplierId: 22, periodId: 7, draft, editable: true, busy: false, section }, global: { plugins: [i18n], stubs } })
+
+beforeAll(() => { i18n.global.setLocaleMessage('cs', cs as never) })
+beforeEach(() => {
+  vi.resetAllMocks()
+  records.plan.mockResolvedValue(decisions())
+  records.write.mockResolvedValue(decisions())
+  funding.plan.mockResolvedValue(step())
+  funding.missing.mockResolvedValue(missing([]))
+  j6.getDraft.mockResolvedValue({ draft: { ...draft, revision_no: 8 } })
+})
+
+describe('whole draft and the funding of the period', () => {
+  it('writes decisions, then pools, then links with one chained revision and period state', async () => {
+    records.write.mockResolvedValue(decisions({ counts: { write: 2 }, changes: 2, revision: 5, head: 9 }))
+    funding.plan.mockImplementation((_s, _p, _d, kind: string) => Promise.resolve(step({ counts: { write: 1 }, changes: 1, check: kind })))
+    funding.write
+      .mockResolvedValueOnce(step({ revision: 6, head: 9, done: 0, remaining: 1 }))
+      .mockResolvedValueOnce(step({ revision: 7, head: 9, done: 1, remaining: 0 }))
+      .mockResolvedValueOnce(step({ revision: 8, head: 9, done: 1, remaining: 0 }))
+    const w = panel()
+    await w.get(at('period-records-apply')).trigger('click')
+    await flushPromises()
+    expect(w.get(at('period-funding-count-pool-write')).text()).toBe('Doplnit: 1')
+    await w.get(at('period-records-run')).trigger('click')
+    await flushPromises()
+    expect(funding.write.mock.calls.map(call => [call[3], call[5].revision, call[5].expected_head, call[5].check])).toEqual([['pool', 5, 9, 'pool'], ['pool', 6, 9, 'pool'], ['link', 7, 9, 'link']])
+    expect(w.emitted('changed')).toEqual([[{ draft: { ...draft, revision_no: 8 } }]])
+    expect(w.get(at('period-records-funding-done-link')).text()).toBe('Změny vazeb v konceptu: 1')
+  })
+
+  it('stops at a failed pool, says so and does not touch the links', async () => {
+    funding.plan.mockResolvedValue(step({ counts: { new: 1 }, changes: 1 }))
+    funding.write.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_period_records_changed' } } } })
+    const w = panel()
+    await w.get(at('period-records-save')).trigger('click')
+    await flushPromises()
+    await w.get(at('period-records-run')).trigger('click')
+    await flushPromises()
+    expect(funding.write).toHaveBeenCalledTimes(1)
+    expect(w.find(at('period-records-stopped')).exists()).toBe(true)
+    expect(w.emitted('failed')).toHaveLength(1)
+  })
+
+  it('a group saves decisions only and says which saved funding stops applying', async () => {
+    records.plan.mockResolvedValue(decisions({ counts: { overwrite: 1 }, affected_funding: { pool: [POOL], link: [LINK] } }))
+    const w = panel()
+    await (w.vm as unknown as { open: (mode: string, scope: object) => Promise<void> }).open('save', { group: 'g' })
+    await flushPromises()
+    expect(funding.plan).not.toHaveBeenCalled()
+    expect(w.find(at('period-records-affected-funding')).exists()).toBe(false)
+    await w.get(at('period-records-replace')).setValue(true)
+    expect(w.get(at('period-records-affected-funding')).text()).toContain('fondy (počet: 1) a vazby (počet: 1)')
+  })
+
+  it('overwriting recalculates the plan, because pools stand on the decisions it overwrites', async () => {
+    funding.plan.mockImplementation((_s, _p, _d, kind: string, _m, body: { replace: boolean }) => Promise.resolve(step(kind === 'pool' ? { counts: { overwrite: 1 }, changes: body.replace ? 1 : 0 } : {})))
+    const w = panel()
+    await w.get(at('period-records-save')).trigger('click')
+    await flushPromises()
+    expect(w.get(at('period-records-run')).attributes('disabled')).toBeDefined()
+    await w.get(at('period-records-replace')).setValue(true)
+    await flushPromises()
+    expect(funding.plan.mock.calls.at(-1)![5]).toEqual({ revision: 4, replace: true })
+    expect(w.get(at('period-records-run')).attributes('disabled')).toBeUndefined()
+  })
+
+  it('a plan put together from two states of the period is not shown', async () => {
+    funding.plan.mockResolvedValue(step({ head: 10 }))
+    const w = panel()
+    await w.get(at('period-records-save')).trigger('click')
+    await flushPromises()
+    expect(w.find(at('period-records-summary')).exists()).toBe(false)
+    expect(w.get(at('period-records-error')).text()).toBe(cs.nonprofitTaxJ6.errors.nonprofit_tax_period_records_changed)
+  })
+})
+
+describe('saved funding the draft does not use', () => {
+  it('offers the remedy that fits the reason', () => {
+    const actions = (over: Partial<PeriodFundingUnused>) => unusedActions(unused(over))
+    expect(actions({})).toEqual(['apply', 'take', 'cancel'])
+    expect(actions({ reason: 'outdated', saved: { ...savedLink, state: 'cancelled' } })).toEqual(['apply', 'take'])
+    expect(actions({ reason: 'support', reasons: [{ source_id: 'line:7', reason: 'changed' }] })).toEqual(['save', 'cancel'])
+    expect(actions({ reason: 'support', reasons: [{ source_id: 'line:7', reason: 'not_applied' }] })).toEqual(['apply', 'cancel'])
+    expect(actions({ reason: 'other_posture' })).toEqual(['take', 'cancel'])
+    const item = (name: string): PeriodFundingItem => ({ record_kind: 'link', record_key: LINK, class: name, conflicts: [], reasons: [], reason_count: 0, error: null, saved: savedLink })
+    expect(planActions('save', item('absent'))).toEqual(['take', 'cancel'])
+    expect(planActions('apply', item('confirm'))).toEqual(['take', 'cancel'])
+    expect(planActions('apply', item('update'))).toEqual([])
+  })
+
+  it('taking over shows what changed since saving and only then writes', async () => {
+    funding.missing.mockResolvedValue(missing([unused({ reasons: [{ source_id: 'line:7', reason: 'changed' }], reason_count: 1 })]))
+    funding.takePlan.mockResolvedValue({ record: savedLink, changes: [{ source_id: 'line:7', reason: 'changed', saved_cents: 7000000, current_cents: 5000000 }], change_count: 1, entries, conflicts: [], replaces: true,
+      cost: { saved: { deductible_cents: 7000000, released_cents: 0 }, current: { deductible_cents: 5000000, released_cents: 1000000 } }, revision: 4, head: 12 })
+    funding.take.mockResolvedValue({ revision: 5, head: 12 })
+    const w = list()
+    await flushPromises()
+    expect(w.get(at('period-funding-reasons')).text()).toBe('PF-7 · Syntetický nákup: řádek nebo rozhodnutí se od uložení změnilo')
+    await w.get(at('period-funding-take')).trigger('click')
+    await flushPromises()
+    expect(text(w.get(at('period-funding-changes')).text())).toContain('70 000,00 Kč → 50 000,00 Kč')
+    expect(text(w.get(at('period-funding-cost')).text())).toContain('dnes 10 000,00 Kč')
+    expect(w.find(at('period-funding-take-replaces')).exists()).toBe(true)
+    expect(funding.take).not.toHaveBeenCalled()
+    await w.get(at('period-funding-run')).trigger('click')
+    await flushPromises()
+    expect(funding.take).toHaveBeenCalledWith(22, 7, 11, { revision: 4, record_id: 32, replace: true, expected_head: 12 })
+    expect(w.emitted('changed')).toEqual([[{ draft: { ...draft, revision_no: 8 } }]])
+    expect(w.emitted('busy')).toEqual([[true], [false]])
+  })
+
+  it('a member held by another pool blocks taking over', async () => {
+    funding.missing.mockResolvedValue(missing([unused({ record_kind: 'pool', record_key: POOL, saved: savedPool })]))
+    funding.takePlan.mockResolvedValue({ record: savedPool, changes: [], change_count: 0, entries, conflicts: ['revenue|line:2'], replaces: false, revision: 4, head: 9 })
+    const w = list()
+    await flushPromises()
+    await w.get(at('period-funding-take')).trigger('click')
+    await flushPromises()
+    expect(w.get(at('period-funding-take-conflict')).text()).toContain('VR-1')
+    expect(w.find(at('period-funding-run')).exists()).toBe(false)
+  })
+
+  it('cancelling needs a reason and the state the list came from', async () => {
+    funding.missing.mockResolvedValue(missing([unused()]))
+    records.cancel.mockResolvedValue({ head: 10 })
+    const w = list()
+    await flushPromises()
+    await w.get(at('period-funding-cancel')).trigger('click')
+    await w.get(at('dialog-ok')).trigger('click')
+    expect(records.cancel).not.toHaveBeenCalled()
+    await w.get(at('period-record-note')).setValue('Syntetický důvod')
+    await w.get(at('dialog-ok')).trigger('click')
+    await flushPromises()
+    expect(records.cancel).toHaveBeenCalledWith(22, 7, { ids: [32], note: 'Syntetický důvod', expected_head: 9 })
+    expect(funding.missing).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('funding panel and the list of the period', () => {
+  it('shows how each pool relates to the period and saves one of them', async () => {
+    j6.fundingPools.mockResolvedValue({ draft, after: null, rows: [
+      { pool_kind: 'revenue', anchor: 'line:1', payload: { evidence: 'a' }, record_hash: 'h' }, { pool_kind: 'expense', anchor: 'line:7', payload: { evidence: 'b' }, record_hash: 'h' }],
+    period_states: { [POOL]: 'differs', 'expense|line:7': 'same' } })
+    funding.plan.mockResolvedValue(step({ counts: { overwrite: 1 }, changes: 1, items: [{ record_kind: 'pool', record_key: POOL, class: 'overwrite', conflicts: [], reasons: [], reason_count: 0, error: null, saved: savedPool }] }))
+    funding.write.mockResolvedValue(step({ done: 1, remaining: 0, head: 10 }))
+    const w = pools()
+    await flushPromises()
+    expect(w.findAll(at('period-state')).map(state => state.text())).toEqual(['Liší se od uloženého', 'Uloženo k období'])
+    expect(w.findAll(at('period-save'))).toHaveLength(1)
+    await w.get(at('period-save')).trigger('click')
+    await flushPromises()
+    expect(text(w.get(at('period-funding-step')).text())).toContain('členů 2, zdroj 100 000,00 Kč, vratky a snížení -20 000,00 Kč, čistě 80 000,00 Kč')
+    expect(w.get(at('period-funding-run')).text()).toBe('Přepsat uložené')
+    await w.get(at('period-funding-run')).trigger('click')
+    await flushPromises()
+    expect(funding.write).toHaveBeenCalledWith(22, 7, 11, 'pool', 'save', { revision: 4, replace: true, key: POOL, expected_head: 9, check: 'f' })
+    // Obsah konceptu se nezměnil, znovu se načte jen stav proti období.
+    expect(w.emitted('changed')).toBeUndefined()
+    expect([j6.fundingPools.mock.calls.length, funding.missing.mock.calls.length]).toEqual([2, 2])
+  })
+
+  it('lists saved pools with source, refunds and net amount and warns about links on cancelling', async () => {
+    records.list.mockResolvedValue({ head: 9, next: null, rows: [{ ...savedPool, entries, dependents: 2 }] })
+    const w = mount(J6PeriodRecordList, { props: { supplierId: 22, periodId: 7, draftId: 11, kinds: [], editable: true, reloadToken: 0 }, global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    await w.get(at('period-record-view-pool')).trigger('click')
+    await flushPromises()
+    expect(records.list).toHaveBeenLastCalledWith(22, 7, { kind: 'pool' }, null)
+    expect(text(w.get(at('period-record')).text())).toContain('Fond výnosů · DOT-1 · Syntetická dotace')
+    expect(text(w.get(at('period-record')).text())).toContain('čistě 80 000,00 Kč')
+    await w.get(at('period-record-cancel')).trigger('click')
+    expect(w.get(at('period-record-dependent-links')).text()).toContain('2')
+  })
+
+  it('every class and reason the server can return has a text', () => {
+    const own = cs.nonprofitTaxPeriodRecords.funding
+    for (const mode of ['save', 'apply'] as const) {
+      expect(Object.keys(own[mode].many).sort()).toEqual([...PERIOD_FUNDING_CLASSES[mode]].sort())
+      expect(Object.keys(own[mode].one).sort()).toEqual([...PERIOD_FUNDING_CLASSES[mode]].sort())
+    }
+    expect(Object.keys(own.why).sort()).toEqual(['added', 'changed', 'differs', 'not_anchor', 'not_applied', 'pool_missing', 'pool_unsaved', 'prior_missing', 'prior_unconfirmed', 'prior_unproven', 'prior_without_pool', 'supports_changed', 'undecided', 'unsaved', 'vanished'])
+  })
+})

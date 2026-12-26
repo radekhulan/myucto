@@ -16,11 +16,13 @@ const sum = (counts: Record<string, number>, names: readonly string[]) => names.
 
 /** Liší se něco, co přepíše (uložení) nebo nahradí (použití) až výslovná volba uživatele? */
 export function offersReplace(plan: PeriodRecordPlan): boolean {
+  if (plan.funding.some(({ plan: funding }) => plan.mode === 'save' ? sum(funding.counts, ['overwrite', 'new_with_overwrite']) > 0 : funding.replaceable > 0)) return true
   return plan.mode === 'save' ? sum(plan.counts, ['overwrite']) > 0 || plan.activities.some(item => item.class === 'overwrite')
     : plan.replace || plan.replaceable > 0
 }
 /** Zapíše spuštění s touto volbou něco? */
 export function writesSomething(plan: PeriodRecordPlan, replace: boolean): boolean {
+  if (plan.funding.some(item => item.plan.changes > 0)) return true
   if (plan.mode === 'save') return sum(plan.counts, ['new', 'link']) > 0 || plan.activities.some(item => ['new', 'link'].includes(item.class)) || (replace && offersReplace(plan))
   return plan.changes > 0
 }

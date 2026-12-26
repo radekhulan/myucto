@@ -93,7 +93,7 @@ final class J6PeriodFundingHttpTest extends TestCase
         self::assertSame($this->contents($draft), $this->contents($other));
         $after = $this->preview($other);
         self::assertSame($before['summary'], $after['summary']);
-        self::assertSame(['count' => 0, 'hash' => null, 'rows' => [], 'entries' => [], 'next' => null], $after['missing_funding']);
+        self::assertSame(['count' => 0, 'hash' => null, 'rows' => [], 'entries' => [], 'next' => null, 'head' => $this->head()], $after['missing_funding']);
         self::assertSame(200, $this->confirm($other, $after)[0]);
     }
 
@@ -304,6 +304,29 @@ final class J6PeriodFundingHttpTest extends TestCase
         [, $plan] = $this->http('POST', $this->path($other) . '/period-funding/take-plan', ['revision' => $other['revision_no'], 'record_id' => $this->record('link')['id']]);
         self::assertSame([['source_id' => 'line:' . $this->cost, 'reason' => 'differs', 'saved_cents' => 7000000, 'current_cents' => 7000000]], $plan['changes']);
         self::assertSame([7000000, 3000000], [$plan['cost']['saved']['deductible_cents'], $plan['cost']['current']['deductible_cents']]);
+    }
+
+    /** Panel Financování u každého fondu a vazby ukáže stav proti období. */
+    public function testDraftPagesSayHowTheyRelateToThePeriod(): void
+    {
+        $draft = $this->example();
+        $pool = 'revenue|line:' . $this->grant;
+        self::assertSame('none', $this->states($draft, 'funding-pools')[$pool]);
+        $this->saveAll($draft);
+        self::assertSame('same', $this->states($draft, 'funding-pools')[$pool]);
+        self::assertSame(['same'], array_values($this->states($draft, 'funding-links')));
+        $draft = $this->patch($draft, 'funding-links', [$this->link(1000000)]);
+        self::assertSame(['differs'], array_values($this->states($draft, 'funding-links')));
+        $draft = $this->take($draft, $this->record('link'), true);
+        self::assertSame(['equal'], array_values($this->states($draft, 'funding-links')));
+        $draft = $this->take($draft, $this->record('pool', $pool));
+        self::assertSame('equal', $this->states($draft, 'funding-pools')[$pool]);
+        foreach (['pool', 'link'] as $kind) $this->cancel($kind);
+        self::assertSame(['cancelled'], array_values($this->states($draft, 'funding-links')));
+        $states = $this->states($draft, 'funding-pools');
+        self::assertSame('cancelled', $states[$pool]);
+        unset($states[$pool]);
+        self::assertSame(['outdated'], array_values(array_unique($states)));
     }
 
     /** Uložení jen části řádků předem řekne, které uložené fondy a vazby tím přestanou platit. */
@@ -617,6 +640,13 @@ final class J6PeriodFundingHttpTest extends TestCase
         [$status, $body] = $this->http('POST', $this->path($draft) . '/period-funding/take', ['revision' => $draft['revision_no'], 'record_id' => $record['id'], 'replace' => $replace, 'expected_head' => $this->head()]);
         self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
         return ['revision_no' => $body['revision']] + $draft;
+    }
+
+    private function states(array $draft, string $collection): array
+    {
+        [$status, $page] = $this->http('GET', $this->path($draft) . '/' . $collection);
+        self::assertSame(200, $status, json_encode($page));
+        return $page['period_states'];
     }
 
     private function records(string $kind, string $state = 'active'): array

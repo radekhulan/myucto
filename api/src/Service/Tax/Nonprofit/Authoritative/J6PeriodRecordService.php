@@ -348,6 +348,10 @@ final readonly class J6PeriodRecordService
     public static function view(array $record): array
     {
         if ($record['record_kind'] === 'pool') $record['payload'] = $record['payload']['payload'];
+        if ($record['record_kind'] === 'pool') {
+            $cents = array_column($record['row']['supports'], 'amount_cents');
+            $record['row'] += ['source_cents' => array_sum(array_filter($cents, static fn (int $c): bool => $c > 0)), 'refund_cents' => array_sum(array_filter($cents, static fn (int $c): bool => $c < 0))];
+        }
         if (in_array($record['record_kind'], ['pool', 'link'], true)) unset($record['row']['supports']);
         return array_intersect_key($record, array_flip(['id', 'record_kind', 'record_key', 'version_no', 'state', 'payload', 'row', 'note',
             'author', 'created_at', 'activity_kind_id', 'posture_key']));

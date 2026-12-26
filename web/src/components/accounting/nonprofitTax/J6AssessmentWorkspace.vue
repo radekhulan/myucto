@@ -29,6 +29,7 @@ import J6FundingPanel from './J6FundingPanel.vue'
 import J6HistoryPanel from './J6HistoryPanel.vue'
 import J6JointChangeNotice from './J6JointChangeNotice.vue'
 import { useTabList } from '@/composables/useTabList'
+import J6PeriodFundingMissing from './J6PeriodFundingMissing.vue'
 import J6PreviewTables from './J6PreviewTables.vue'
 import J6SourceFindings from './J6SourceFindings.vue'
 import J6PeriodRecordsPanel from './J6PeriodRecordsPanel.vue'
@@ -229,6 +230,9 @@ const reason = ref('')
 const acknowledged = ref(false)
 /** Potvrzení běží na serveru desítky sekund bez průběžné odpovědi. */
 const confirming = ref(false)
+/** Souhlas s uloženými fondy a vazbami, které koncept nepoužívá; platí jen pro seznam zobrazeného náhledu. */
+const unusedAccepted = ref(false)
+const unused = computed(() => preview.value?.missing_funding?.count ? preview.value.missing_funding : null)
 const confirmRetry = ref<{ draftId: number; body: J6ConfirmRequest } | null>(null)
 
 const draft = computed(() => envelope.value?.draft ?? null)
@@ -402,7 +406,7 @@ function report(value: unknown) {
   if (code === 'nonprofit_tax_draft_source_stale' && envelope.value) {
     envelope.value = { ...envelope.value, capabilities: { ...envelope.value.capabilities, source_stale: true } }
   }
-  if (code === 'nonprofit_tax_preview_not_found' || code === 'nonprofit_tax_preview_changed') dropPreview()
+  if (code === 'nonprofit_tax_preview_not_found' || code === 'nonprofit_tax_preview_changed' || code === 'nonprofit_tax_period_funding_unused') dropPreview()
   // Chyba z klienta API bez odpovědi serveru nese klíč překladu (např. strop stránky): ukázat text, ne klíč.
   const local = !code && value instanceof Error && value.message.startsWith('nonprofitTaxJ6.') && te(value.message) ? t(value.message) : undefined
   const translated = local ?? (code && knownErrors.has(code) ? t('nonprofitTaxJ6.errors.' + code) : undefined)
@@ -569,6 +573,7 @@ function dropPreview() {
   previewPage.value = null
   previewPageNo.value = 0
   acknowledged.value = false
+  unusedAccepted.value = false
 }
 function adopt(next: J6DraftEnvelope, keepSource = false) {
   // Odpověď úpravy nezjišťuje zastarání podkladů ani změnu pravidel; u téhož snímku platí dříve zjištěný stav.
@@ -1104,12 +1109,18 @@ async function loadPreviewPage() {
     if (current()) previewPage.value = page
   } catch (value) { if (current()) report(value) }
 }
+/** Změnily se jen uložené záznamy období: náhled i seznam k odsouhlasení je potřeba připravit znovu. */
+function unusedChanged() {
+  dropPreview()
+  notice(t('nonprofitTaxPeriodRecords.funding.unused.previewDropped'))
+}
 async function confirmAssessment(retry = false) {
-  if (!draft.value || !preview.value || !acknowledged.value || !reason.value.trim() || busy.value) return
+  if (!draft.value || !preview.value || !acknowledged.value || !reason.value.trim() || (unused.value && !unusedAccepted.value) || busy.value) return
   if (!retry || !confirmRetry.value || confirmRetry.value.draftId !== draft.value.id) {
     confirmRetry.value = { draftId: draft.value.id, body: { expected_revision: draft.value.revision_no,
       expected_assessment_id: headConfirmedId.value, expected_preview_hash: preview.value.preview_hash,
-      reason: reason.value.trim(), idempotency_key: idempotencyKey() } }
+      reason: reason.value.trim(), idempotency_key: idempotencyKey(),
+      ...(unused.value?.hash ? { missing_funding_hash: unused.value.hash } : {}) } }
   }
   working.value = true
   confirming.value = true
@@ -1496,7 +1507,9 @@ onMounted(() => {
           <J6PreviewTables :kind="previewKind" :rows="previewPage?.rows ?? []" :activity-kinds="activityKinds" :lines="contextMap(previewPage?.lines)" :assessments="contextMap(previewPage?.assessments)" />
           <div class="flex flex-wrap gap-2"><button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="previewPageNo === 0" @click="previewPageNo--; loadPreviewPage()"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="previewPage?.next_page == null" @click="previewPageNo = previewPage?.next_page ?? previewPageNo; loadPreviewPage()"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div>
           </div>
-          <div v-if="props.canManage" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-3"><p class="text-sm text-warning-700">{{ t('nonprofitTaxJ6.freshConfirm') }}</p><label :class="formLabel">{{ t('nonprofitTaxJ6.reason') }}<textarea v-model="reason" data-test="confirm-reason" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label><label class="flex items-start gap-2 text-sm"><input v-model="acknowledged" data-test="confirm-ack" type="checkbox" class="mt-1" /><span>{{ t('nonprofitTaxJ6.acknowledge') }}</span></label><div class="flex flex-wrap gap-2"><button type="button" data-test="confirm" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!reason.trim() || !acknowledged || busy || sourceStale || outdatedView || !serverAllows('confirm')" @click="confirmAssessment(false)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.confirm') }}</button><button v-if="confirmRetry" type="button" data-test="confirm-retry" class="whitespace-nowrap" :class="btnOutline('warning')" @click="confirmAssessment(true)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxJ6.retryExact') }}</button></div><p v-if="confirming" role="status" data-test="confirm-running" class="text-sm text-neutral-700">{{ t('nonprofitTaxJ6.confirmRunning') }}</p></div>
+          <J6PeriodFundingMissing v-if="unused" :key="preview.preview_token" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft" :initial="unused" :editable="editable && !sourceStale && !outdatedView" :busy="busy"
+            @changed="adoptPanel" @done="unusedChanged" @failed="report" @busy="childBusy" />
+          <div v-if="props.canManage" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-3"><p class="text-sm text-warning-700">{{ t('nonprofitTaxJ6.freshConfirm') }}</p><label :class="formLabel">{{ t('nonprofitTaxJ6.reason') }}<textarea v-model="reason" data-test="confirm-reason" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label><label class="flex items-start gap-2 text-sm"><input v-model="acknowledged" data-test="confirm-ack" type="checkbox" class="mt-1" /><span>{{ t('nonprofitTaxJ6.acknowledge') }}</span></label><label v-if="unused" class="flex items-start gap-2 text-sm"><input v-model="unusedAccepted" data-test="confirm-unused" type="checkbox" class="mt-1" /><span>{{ t('nonprofitTaxPeriodRecords.funding.unused.accept', { count: unused.count }) }}</span></label><div class="flex flex-wrap gap-2"><button type="button" data-test="confirm" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!reason.trim() || !acknowledged || (!!unused && !unusedAccepted) || busy || sourceStale || outdatedView || !serverAllows('confirm')" @click="confirmAssessment(false)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.confirm') }}</button><button v-if="confirmRetry" type="button" data-test="confirm-retry" class="whitespace-nowrap" :class="btnOutline('warning')" @click="confirmAssessment(true)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxJ6.retryExact') }}</button></div><p v-if="confirming" role="status" data-test="confirm-running" class="text-sm text-neutral-700">{{ t('nonprofitTaxJ6.confirmRunning') }}</p></div>
         </template>
       </section>
       </div>

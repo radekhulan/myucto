@@ -10,9 +10,11 @@ import { BTN_DISABLED_NOTE, ICONS, btnFilled, btnOutline } from '@/components/ui
 import { formSubBox } from '@/components/ui/formStyles'
 import StepPanel from '@/components/ui/StepPanel.vue'
 import { useToast } from '@/composables/useToast'
+import J6PeriodFundingItems, { type FundingListItem } from './J6PeriodFundingItems.vue'
 import J6PeriodRecordDifferences from './J6PeriodRecordDifferences.vue'
 import J6PeriodRecordList from './J6PeriodRecordList.vue'
 import { activityKindLabel, loadActivityKinds, titleLabel, utcDateTimeLabel } from './j6Labels'
+import { PERIOD_FUNDING_CLASSES, planActions } from './j6PeriodFunding'
 import { PERIOD_RECORD_CLASSES, PERIOD_RECORD_RENEWED, invalidatedByPlan, offersReplace, periodEntryLabel, periodErrorMessage, periodRowLabel, savedForLabel, performedClasses, touchesOtherRows, writesSomething, writtenCount } from './j6PeriodRecords'
 import { useJ6PeriodRecords } from './useJ6PeriodRecords'
 
@@ -71,15 +73,16 @@ const cancelling = ref(false)
 const outdated = ref(false)
 const replaceBox = ref<HTMLInputElement | null>(null)
 
-const running = computed(() => phase.value === 'planning' || acting.value || cancelling.value)
+const running = computed(() => phase.value === 'planning' || acting.value || cancelling.value || fundingBusy.value)
 const blocked = computed(() => props.disabled || !!props.busy || running.value)
 const classes = computed(() => plan.value ? PERIOD_RECORD_CLASSES[plan.value.mode].filter(name => (plan.value!.counts[name] ?? 0) > 0) : [])
 /** Výsledek uvádí jen provedené změny. Stav konceptu a co zbývá, může za chvíli být jiné, ukáže je nový náhled. */
 const performed = computed(() => {
-  if (!result.value) return { classes: [], activities: [] }
-  const { mode, replace: replaced, counts, activities } = result.value
+  if (!result.value) return { classes: [], activities: [], funding: [] }
+  const { mode, replace: replaced, counts, activities, funding: written } = result.value
   const names = performedClasses(mode, replaced)
-  return { classes: names.filter(name => (counts[name] ?? 0) > 0), activities: activities.filter(item => names.includes(item.class)) }
+  return { classes: names.filter(name => (counts[name] ?? 0) > 0), activities: activities.filter(item => names.includes(item.class)),
+    funding: (['pool', 'link'] as const).map(kind => ({ kind, count: written[kind] ?? 0 })).filter(item => item.count > 0) }
 })
 /** Řádky k řešení a zvlášť ty pro informaci: uložení znovu zavede dřív zrušené, nebo vlastní rozhodnutí po zrušení uloženého zůstává. */
 const listOf = (item: string) => PERIOD_RECORD_RENEWED.includes(item) ? 'renewed' : item === 'kept' ? 'kept' : 'items'
@@ -93,8 +96,15 @@ const invalidated = computed(() => plan.value ? invalidatedByPlan(plan.value, re
 const nothingKey = computed(() => {
   if (!plan.value) return ''
   if (replaceable.value && !replace.value) return 'nothingReplace'
-  return plan.value.items.length || plan.value.activities.length ? 'nothingListed' : 'nothing'
+  return plan.value.items.length || plan.value.activities.length || plan.value.funding.some(item => item.plan.item_count) ? 'nothingListed' : 'nothing'
 })
+/** Fondy a vazby celého konceptu: počty tříd a záznamy k řešení. */
+const funding = computed(() => (plan.value?.funding ?? []).map(({ kind, plan: step }) => ({ kind, step,
+  classes: PERIOD_FUNDING_CLASSES[plan.value!.mode].filter(name => (step.counts[name] ?? 0) > 0),
+  items: step.items.map((item): FundingListItem => ({ kind, key: item.record_key, text: t(`nonprofitTaxPeriodRecords.funding.${plan.value!.mode}.one.${item.class}`),
+    reasons: item.reasons, reasonCount: item.reason_count, conflicts: item.conflicts, error: item.error?.message, saved: item.saved, actions: planActions(plan.value!.mode, item) })),
+})).filter(item => item.classes.length))
+const fundingBusy = ref(false)
 const runnable = computed(() => !!plan.value && writesSomething(plan.value, replace.value))
 /** Zapsat jde jen náhled revize, ze které vznikl. */
 watch(() => [props.draft?.id, props.draft?.revision_no], ([id], [previous]) => {
@@ -102,12 +112,12 @@ watch(() => [props.draft?.id, props.draft?.revision_no], ([id], [previous]) => {
   else if (phase.value === 'planned') outdated.value = true
 })
 watch(running, value => emit('busy', value))
-watch(() => acting.value || cancelling.value, value => emit('writing', value))
+watch(() => acting.value || cancelling.value || fundingBusy.value, value => emit('writing', value))
 let gone = false
 onBeforeUnmount(() => {
   gone = true
   if (running.value) emit('busy', false)
-  if (acting.value || cancelling.value) emit('writing', false)
+  if (acting.value || cancelling.value || fundingBusy.value) emit('writing', false)
 })
 onMounted(async () => {
   try { kinds.value = await loadActivityKinds() } catch { /* Bez číselníku zůstane číslo druhu činnosti. */ }
@@ -141,10 +151,10 @@ function itemAction(mode: PeriodRecordMode, item: PeriodRecordItem) {
   if ((item.class === 'manual' || item.class === 'manual_refused') && item.saved?.state === 'active' && !item.row_changed) return { label: 'revert', icon: ICONS.uturn, run: () => open('apply', scope, true) }
   return null
 }
-/** Nahrazení ručních rozhodnutí mění rozřazení řádků, náhled se proto spočítá znovu. */
+/** Nahrazení ručních rozhodnutí mění rozřazení řádků a přepsání rozhodnutí to, které fondy jde uložit: náhled se spočítá znovu. */
 async function toggleReplace() {
-  if (plan.value?.mode !== 'apply') return
-  await open('apply', plan.value.scope, replace.value, group.value)
+  if (!plan.value || (plan.value.mode === 'save' && !funding.value.length)) return
+  await open(plan.value.mode, plan.value.scope, replace.value, group.value)
   await nextTick()
   replaceBox.value?.focus()
 }
@@ -161,6 +171,12 @@ function close() {
 function cancelled() {
   outdated.value = true
   emit('cancelled')
+}
+/** Převzetí nebo zrušení jednoho záznamu ze seznamu náhledu. */
+function fundingChanged(value: J6DraftEnvelope | null) {
+  listToken.value++
+  if (value) emit('changed', value)
+  else cancelled()
 }
 function refresh() {
   if (plan.value) void open(plan.value.mode, plan.value.scope, replace.value, group.value)
@@ -296,6 +312,16 @@ defineExpose({ open })
         </ul>
         <p v-if="list.total > list.rows.length" class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.moreItems', { shown: list.rows.length, total: list.total }) }}</p>
       </div>
+      <div v-for="part in funding" :key="part.kind" :data-test="'period-records-funding-' + part.kind" class="space-y-2 border-t border-neutral-200 pt-2">
+        <h4 class="font-medium">{{ t('nonprofitTaxPeriodRecords.funding.kinds.' + part.kind) }}</h4>
+        <ul class="space-y-1">
+          <li v-for="name in part.classes" :key="name" :data-test="`period-funding-count-${part.kind}-${name}`">{{ t(`nonprofitTaxPeriodRecords.funding.${plan.mode}.many.${name}`, { count: part.step.counts[name] ?? 0 }) }}</li>
+        </ul>
+        <J6PeriodFundingItems v-if="part.items.length && props.draft" class="sm:max-h-96 sm:overflow-y-auto" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="props.draft" :items="part.items" :entries="part.step.entries" :head="part.step.head"
+          :editable="props.canManage && !props.locked && !props.disabled" :busy="!!props.busy || running" @changed="fundingChanged" @done="fundingChanged(null)" @failed="value => emit('failed', value)" @busy="value => { fundingBusy = value }" />
+        <p v-if="part.step.item_count > part.items.length" class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.moreItems', { shown: part.items.length, total: part.step.item_count }) }}</p>
+      </div>
+      <p v-if="replace && (plan.affected.pool || plan.affected.link)" data-test="period-records-affected-funding" class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.funding.affected', plan.affected) }}</p>
       <label v-if="replaceable" class="flex items-start gap-2">
         <input ref="replaceBox" v-model="replace" type="checkbox" data-test="period-records-replace" class="mt-0.5" :disabled="blocked" @change="toggleReplace" />
         <span>{{ t(`nonprofitTaxPeriodRecords.${plan.mode}.replace`) }}</span>
@@ -315,9 +341,12 @@ defineExpose({ open })
       <h3 class="font-medium">{{ t(`nonprofitTaxPeriodRecords.${result.mode}.` + (result.complete ? 'resultTitle' : 'stoppedTitle')) }}</h3>
       <p v-if="result.scope.group || result.scope.source_ids" class="text-xs text-neutral-600">{{ group ? t('nonprofitTaxPeriodRecords.groupScope', { group }) : t('nonprofitTaxPeriodRecords.partialScope') }}</p>
       <p v-if="!result.complete" data-test="period-records-stopped" class="text-warning-700">{{ t('nonprofitTaxPeriodRecords.stopped') }}</p>
-      <p v-if="!performed.classes.length && !performed.activities.length" data-test="period-records-empty">{{ t('nonprofitTaxPeriodRecords.stoppedEmpty') }}</p>
+      <p v-if="!performed.classes.length && !performed.activities.length && !performed.funding.length" data-test="period-records-empty">{{ t('nonprofitTaxPeriodRecords.stoppedEmpty') }}</p>
       <ul v-if="performed.classes.length" class="space-y-1">
         <li v-for="name in performed.classes" :key="name" :data-test="'period-records-count-' + name">{{ t(`nonprofitTaxPeriodRecords.result.${result.mode}.classes.${name}`, { count: result.counts[name] ?? 0 }, result.counts[name] ?? 0) }}</li>
+      </ul>
+      <ul v-if="performed.funding.length" class="space-y-1">
+        <li v-for="item in performed.funding" :key="item.kind" :data-test="'period-records-funding-done-' + item.kind">{{ t(`nonprofitTaxPeriodRecords.funding.${result.mode}.written.${item.kind}`, { count: item.count }) }}</li>
       </ul>
       <ul v-if="performed.activities.length" class="space-y-1 border-t border-neutral-200 pt-2">
         <li v-for="item in performed.activities" :key="item.activity_kind_id" data-test="period-records-activity"><span class="font-medium">{{ kindLabel(item.activity_kind_id) }}</span>: {{ t(`nonprofitTaxPeriodRecords.result.${result.mode}.activities.${item.class}`) }}</li>

@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   assessment: vi.fn(), assessmentSource: vi.fn(), frozenSource: vi.fn(), frozenPage: vi.fn(), decisions: vi.fn(), activities: vi.fn(),
 }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
+vi.mock('@/api/nonprofitTaxPeriodFunding', () => ({ nonprofitTaxPeriodFundingApi: { missing: () => Promise.resolve({ count: 0, hash: null, rows: [], entries: [], next: null, head: 0 }) } }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
 vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null,
   types: [{ id: 5, system_key: 'activity_kind' }], values: [{ id: 77, type_id: 5, code: 'TAB', name: 'Tábor', is_active: true }, { id: 78, type_id: 5, code: 'OLD', name: 'Zrušený', is_active: false }] }) } }))

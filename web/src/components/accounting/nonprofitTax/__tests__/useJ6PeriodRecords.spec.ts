@@ -6,6 +6,7 @@ import { PERIOD_RECORD_ITEM_LIMIT, useJ6PeriodRecords, type PeriodRecordPlan } f
 
 const mocks = vi.hoisted(() => ({ plan: vi.fn(), write: vi.fn() }))
 vi.mock('@/api/nonprofitTaxPeriodRecords', () => ({ nonprofitTaxPeriodRecordsApi: mocks }))
+vi.mock('@/api/nonprofitTaxPeriodFunding', () => ({ nonprofitTaxPeriodFundingApi: { plan: () => Promise.resolve({ counts: {}, items: [], entries: [], item_count: 0, changes: 0, replaceable: 0, revision: 4, head: 9, check: 'f' }) } }))
 
 type Records = ReturnType<typeof useJ6PeriodRecords>
 function host(period: { id: number } = { id: 7 }) {
@@ -18,7 +19,7 @@ function host(period: { id: number } = { id: 7 }) {
 }
 const step = (over: Record<string, unknown> = {}) => ({ counts: {}, items: [], activities: [], changes: 0, next: null, revision: 4, head: 9, posture: 'rules:non_vpp', check: null, invalidated: null, ...over })
 const activity = (kind: string, name: string) => ({ activity_kind_id: kind, class: name, saved: null })
-const planOf = (over: Partial<PeriodRecordPlan>): PeriodRecordPlan => ({ mode: 'save', scope: {}, replace: false, counts: {}, items: [], itemTotals: {}, replaceable: 0, activities: [], changes: 0, revision: 4, head: 9, check: 'c', invalidated: [], ...over })
+const planOf = (over: Partial<PeriodRecordPlan>): PeriodRecordPlan => ({ mode: 'save', scope: {}, replace: false, counts: {}, items: [], itemTotals: {}, replaceable: 0, activities: [], changes: 0, revision: 4, head: 9, check: 'c', invalidated: [], funding: [], affected: { pool: 0, link: 0 }, ...over })
 
 beforeEach(() => { vi.resetAllMocks() })
 

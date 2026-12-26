@@ -1,4 +1,5 @@
 import type { JournalSourceRef } from '@/utils/journalSourceLink'
+import type { PeriodFundingMissing } from './nonprofitTaxPeriodFunding'
 export type J6ProfileKind = 'narrow_vpp' | 'broad_vpp' | 'non_vpp' | 'svj' | 'documented'
 export type J6PoolKind = 'revenue' | 'expense'
 export type J6PreviewKind = 'decision' | 'result' | 'coverage' | 'usage' | 'funding_reference' | 'funding_history' | 'activity'
@@ -309,8 +310,10 @@ export interface J6LinkRow { source_id: string; cost_id: string; payload: J6TaxF
 export interface J6MemberRow { member_id: string }
 /** Kontext řádku deníku zmíněného v kolekci konceptu (kotva, člen, vazba, rozhodnutí) podle současného deníku. */
 export interface J6LineContext { entry_id: number; date: string | null; document_no: string | null; description: string | null; partner: string | null }
+/** Fond nebo vazba konceptu proti období: jen v konceptu, převzatý (platný, zastaralý), nebo ruční (stejný, odlišný, uložený zrušen). */
+export type J6PeriodState = 'none' | 'same' | 'outdated' | 'equal' | 'differs' | 'cancelled'
 /** Stránka kolekce konceptu; `lines` popisuje řádky deníku zmíněné na stránce (PHP prázdnou mapu posílá jako []). */
-export interface J6DraftCollectionPage<T> { draft: J6Draft; rows: T[]; after: string | null; lines?: Record<string, J6LineContext> | []; assessments?: Record<string, J6AssessmentRef> | [] }
+export interface J6DraftCollectionPage<T> { draft: J6Draft; rows: T[]; after: string | null; period_states?: Record<string, J6PeriodState> | []; lines?: Record<string, J6LineContext> | []; assessments?: Record<string, J6AssessmentRef> | [] }
 
 export interface J6PatchRequest<TUpsert, TDelete> { expected_revision: number; upserts: TUpsert[]; deletes: TDelete[] }
 /**
@@ -393,6 +396,8 @@ export interface J6PreviewReceipt {
   preview_hash: string
   expires_in: 900
   warnings?: J6PreviewWarning[]
+  /** Fondy a vazby uložené k období, které koncept nepoužívá v platné podobě; potvrzení je nechá odsouhlasit. */
+  missing_funding?: PeriodFundingMissing
   /** Doklady řádků vyjmenovaných v upozorněních. */
   lines?: Record<string, J6LineContext> | []
 }
@@ -536,7 +541,7 @@ export interface J6FrozenCalculationPage { kind: J6FrozenKind; rows: Record<stri
 export interface J6DraftOpenRequest { profile?: J6Profile; method?: J6Method }
 export interface J6PinLegalProfileRequest { expected_revision: number }
 export interface J6DraftResetRequest extends J6DraftOpenRequest { expected_revision: number }
-export interface J6ConfirmRequest { expected_revision: number; expected_assessment_id: number | null; expected_preview_hash: string; reason: string; idempotency_key: string }
+export interface J6ConfirmRequest { expected_revision: number; expected_assessment_id: number | null; expected_preview_hash: string; reason: string; idempotency_key: string; missing_funding_hash?: string }
 
 /** Stav řádku společné alokace v alokaci a v deníku (`error.joint` u 409 nonprofit_tax_joint_changed). */
 export interface J6JointLineState {

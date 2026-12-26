@@ -10,6 +10,7 @@ import { PERIOD_RECORD_CLASSES, differenceTexts, differingExcerpts, performedCla
 
 const mocks = vi.hoisted(() => ({ plan: vi.fn(), write: vi.fn(), list: vi.fn(), vanished: vi.fn(), history: vi.fn(), cancel: vi.fn(), getDraft: vi.fn(), success: vi.fn() }))
 vi.mock('@/api/nonprofitTaxPeriodRecords', () => ({ nonprofitTaxPeriodRecordsApi: mocks }))
+vi.mock('@/api/nonprofitTaxPeriodFunding', () => ({ nonprofitTaxPeriodFundingApi: { plan: () => Promise.resolve({ counts: {}, items: [], entries: [], item_count: 0, changes: 0, replaceable: 0, revision: 4, head: 9, check: 'f' }) } }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: { getDraft: mocks.getDraft } }))
 vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ types: [{ id: 1, system_key: 'activity_kind' }], values: [{ id: 5, type_id: 1, code: 'SPORT', name: 'Syntetický sport', is_active: true }] }) } }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: mocks.success, error: vi.fn() }) }))
@@ -680,7 +681,7 @@ describe('J6PeriodRecordList', () => {
     mocks.list.mockResolvedValue({ head: 9, rows: [{ ...decision(1), state: 'cancelled', author: 'Bořek', note: 'Syntetický důvod' }], next: null })
     await wrapper.find(at('period-record-view-cancelled')).trigger('click')
     await flushPromises()
-    expect(mocks.list).toHaveBeenLastCalledWith(22, 7, { state: 'cancelled' }, null)
+    expect(mocks.list).toHaveBeenLastCalledWith(22, 7, { kind: 'all', state: 'cancelled' }, null)
     const text = wrapper.find(at('period-record')).text()
     for (const part of ['Syntetická faktura', 'Zrušeno: Bořek', 'Důvod zrušení: Syntetický důvod']) expect(text).toContain(part)
     expect(wrapper.find(at('period-record-cancel')).exists()).toBe(false)

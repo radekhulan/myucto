@@ -422,7 +422,10 @@ final class J6NonprofitTaxAction
             // kurzor stránku za stejným řádkem v nové revizi. Vazba na snímek (`source_input_hash`) zůstává.
             if ($kind === 'decisions') unset($binding['revision']);
             $page = $this->queries->$method($this->context($request, $draft), $this->after($request, $binding), $limit);
-            return $lines === null ? $this->page($page, $binding) : $this->page($page, $binding) + ['lines' => $this->lines($request, $supplier, $page['rows'], $lines)];
+            if ($lines === null) return $this->page($page, $binding);
+            $funding = ['funding-pools' => 'pool', 'funding-links' => 'link'][$kind] ?? null;
+            return $this->page($page, $binding) + ['lines' => $this->lines($request, $supplier, $page['rows'], $lines)]
+                + ($funding === null ? [] : ['period_states' => $this->periodFunding->pageStates($this->context($request, $draft), $draft, $funding, $page['rows'])]);
         });
     }
 
@@ -475,7 +478,7 @@ final class J6NonprofitTaxAction
                 // Upozornění a doklady jejich řádků jdou jen do odpovědi: do spoolu, otisků ani potvrzení nevstupují.
                 'warnings' => $receipt->warnings,
                 // Uložené fondy a vazby, které koncept platně nepoužívá: potvrzení vyžaduje souhlas s tímto seznamem.
-                'missing_funding' => $this->periodFunding->missingPage($supplier, $this->periodFunding->missing($context, $draft, false), 0),
+                'missing_funding' => $this->periodFunding->missingPage($context, $this->periodFunding->missing($context, $draft, false), 0),
                 'lines' => $this->lines($request, $supplier, array_merge(...array_column($receipt->warnings, 'rows')), ['source_id'])];
         });
     }

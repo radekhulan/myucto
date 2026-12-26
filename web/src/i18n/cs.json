@@ -51424,8 +51424,8 @@
     "refresh": "Obnovit náhled",
     "groupOpen": "Nejdřív zavřete otevřený panel skupiny.",
     "proposalSuperseded": "U období je mezitím novější verze, nebo byla uložená verze zrušena. Než návrh použijete, porovnejte ho s uloženým.",
-    "title": "Rozhodnutí uložená k období",
-    "help": "Uložená rozhodnutí a doložení činností může v tomto období použít každý, kdo posouzení připravuje. Zůstanou i po resetu konceptu. Co k období uložíte, se pak ve vašem konceptu řídí uloženou verzí. Nový nebo změněný řádek se podle nich nikdy nerozhodne sám.",
+    "title": "Posouzení uložené k období",
+    "help": "Uložená rozhodnutí, doložení činností, fondy a vazby může v tomto období použít každý, kdo posouzení připravuje. Zůstanou i po resetu konceptu. Co k období uložíte, se pak ve vašem konceptu řídí uloženou verzí. Nový nebo změněný řádek se podle nich nikdy nerozhodne sám.",
     "partialScope": "Týká se jen vybraných řádků.",
     "groupScope": "Týká se jen skupiny {group}.",
     "left": "Práce s rozhodnutími uloženými k období se odchodem přerušila. Potvrzených změn: {count} (uložené, doplněné, odebrané i spojené záznamy). Potvrzené změny platí a po opakování se hotové řádky přeskočí.",
@@ -51509,9 +51509,9 @@
       "resultTitle": "Uložení k období je dokončené",
       "stoppedTitle": "Uložení se nedokončilo",
       "run": "Uložit",
-      "replace": "Přepsat uložená rozhodnutí a doložení činností, která se od konceptu liší. Původní verze zůstanou v historii.",
+      "replace": "Přepsat uložená rozhodnutí, doložení činností, fondy a vazby, které se od konceptu liší. Původní verze zůstanou v historii.",
       "nothingListed": "Zatím není co uložit. Co je potřeba nejdřív vyřešit, je vypsané výše.",
-      "nothing": "Není co uložit. Rozhodnutí tu buď žádná nejsou, nebo jsou už uložená.",
+      "nothing": "Není co uložit. Koncept tu buď nic nemá, nebo je to už uložené.",
       "done": "Hotovo, k období nepřibylo žádné rozhodnutí. | K období je uloženo {count} rozhodnutí. | K období jsou uložena {count} rozhodnutí. | K období je uloženo {count} rozhodnutí.",
       "invalidated": "{kind}: kvůli novému doložení činnosti přestane platit {count} dosud uložených rozhodnutí (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestane platit {count} rozhodnutí uložené k období (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestanou platit {count} dosud uložená rozhodnutí (počítají se i řádky, které teď ukládáte). | {kind}: kvůli novému doložení činnosti přestane platit {count} dosud uložených rozhodnutí (počítají se i řádky, které teď ukládáte).",
       "classes": {
@@ -51549,7 +51549,7 @@
       "resultTitle": "Použití uložených je dokončené",
       "stoppedTitle": "Použití se nedokončilo",
       "run": "Použít",
-      "replace": "Nahradit ruční rozhodnutí uloženými, pokud se řádek od uložení nezměnil. Vaše doložení činností, které se od uloženého liší, zůstane.",
+      "replace": "Nahradit ruční rozhodnutí, fondy a vazby uloženými, pokud se od uložení nezměnilo to, na čem stojí. Vaše doložení činností, které se od uloženého liší, zůstane.",
       "nothingListed": "Automaticky není co doplnit. Co zbývá vyřešit nebo ověřit, je vypsané výše.",
       "nothing": "Koncept už uložená rozhodnutí obsahuje, nebo k období žádná použitelná nejsou.",
       "done": "Hotovo, do konceptu nepřibylo žádné uložené rozhodnutí. | Do konceptu je doplněno {count} uložené rozhodnutí. | Do konceptu jsou doplněna {count} uložená rozhodnutí. | Do konceptu je doplněno {count} uložených rozhodnutí.",
@@ -51607,6 +51607,8 @@
       "views": {
         "decision": "Rozhodnutí",
         "activity": "Činnosti",
+        "pool": "Fondy",
+        "link": "Vazby",
         "vanished": "Zaniklé řádky",
         "cancelled": "Zrušené"
       },
@@ -51619,6 +51621,8 @@
       "empty": {
         "decision": "K období není uložené žádné rozhodnutí.",
         "activity": "K období není uložené žádné doložení činnosti.",
+        "pool": "U období nejsou uložené žádné fondy.",
+        "link": "U období nejsou uložené žádné vazby.",
         "vanished": "Všechny uložené záznamy mají v podkladech svůj řádek nebo druh činnosti.",
         "cancelled": "U období není nic zrušeného."
       },
@@ -51639,6 +51643,149 @@
       "reason": "Důvod zrušení",
       "reasonRequired": "Uveďte důvod zrušení.",
       "cancelled": "Zrušeno {count} uložených záznamů. | Zrušen {count} uložený záznam. | Zrušeny {count} uložené záznamy. | Zrušeno {count} uložených záznamů."
+    },
+    "funding": {
+      "kinds": {
+        "pool": "Fondy financování",
+        "link": "Vazby na náklady"
+      },
+      "poolAmounts": "členů {members}, zdroj {source}, vratky a snížení {refund}, čistě {net}",
+      "noAmount": "nezjištěno",
+      "savedContent": "Uloženo k období: {content}",
+      "cancelledContent": "Zrušeno u období: {content}",
+      "conflictWith": "Některý řádek už drží jiný fond: {pool}",
+      "cancelPool": "Vazby uložené k období, které na fondu stojí, přestanou platit.",
+      "dependents": "Uložených vazeb, které na fondu stojí: {count}",
+      "dependentLinks": "Zrušením přestanou platit i uložené vazby, které na fondu stojí: {count}. Uložte je pak znovu.",
+      "affected": "Přepsáním rozhodnutí přestanou platit fondy (počet: {pool}) a vazby (počet: {link}) uložené k období, které na nich stojí. Uložte je znovu s celým konceptem.",
+      "actions": {
+        "apply": "Použít uložené",
+        "save": "Uložit znovu k období",
+        "take": "Převzít k úpravě",
+        "cancel": "Zrušit u období"
+      },
+      "states": {
+        "none": "Neuloženo k období",
+        "same": "Uloženo k období",
+        "equal": "Shodné s uloženým",
+        "differs": "Liší se od uloženého",
+        "outdated": "U období je novější stav",
+        "cancelled": "Uložené bylo zrušeno"
+      },
+      "why": {
+        "vanished": "řádek už v podkladech není",
+        "changed": "řádek nebo rozhodnutí se od uložení změnilo",
+        "undecided": "v konceptu není rozhodnutý",
+        "unsaved": "rozhodnutí není uložené k období",
+        "not_applied": "rozhodnutí je shodné s uloženým, nejdřív použijte uložená rozhodnutí",
+        "differs": "v konceptu je jiné rozhodnutí než uložené",
+        "prior_unconfirmed": "dřívější rok nemá platné potvrzené posouzení",
+        "prior_missing": "v potvrzeném posouzení dřívějšího roku řádek není",
+        "prior_unproven": "podklady dřívějšího roku se od potvrzení změnily",
+        "prior_without_pool": "výnos z dřívějšího roku musí mít fond",
+        "not_anchor": "řádek je členem fondu, použití se zadává ke zdroji fondu",
+        "pool_unsaved": "fond není uložený k období v této podobě",
+        "pool_missing": "fond v konceptu není v poslední uložené podobě",
+        "supports_changed": "změnilo se to, na čem záznam stojí",
+        "added": "nové čerpání fondu na tento náklad"
+      },
+      "save": {
+        "action": "Uložit k období",
+        "title": "Uložit k období",
+        "run": "Uložit",
+        "runReplace": "Přepsat uložené",
+        "done": "Uloženo k období.",
+        "written": {
+          "pool": "Uložené fondy: {count}",
+          "link": "Uložené vazby: {count}"
+        },
+        "many": {
+          "new": "Nově uložit: {count}",
+          "new_with_overwrite": "Uložit jen s přepsáním jiného fondu: {count}",
+          "overwrite": "Liší se od uloženého: {count}",
+          "stale": "Mezitím změněno u období: {count}",
+          "conflict": "Řádek je ve více fondech: {count}",
+          "refused": "Nejde uložit: {count}",
+          "absent": "Uloženo k období, v konceptu chybí: {count}",
+          "link": "Už uloženo, váš záznam se dál řídí uloženou verzí: {count}",
+          "same": "Už uloženo: {count}"
+        },
+        "one": {
+          "new": "Uloží se k období.",
+          "new_with_overwrite": "Uloží se jen s přepsáním jiného fondu, který teď drží některý z řádků.",
+          "overwrite": "U období je uložená jiná podoba, uložením se přepíše. Původní verze zůstane v historii.",
+          "stale": "Záznam u období mezitím někdo změnil. Nejdřív použijte uložené.",
+          "conflict": "Některý řádek drží jiný uložený fond. Uložte celý koncept, nebo druhý fond zrušte.",
+          "refused": "Uložit nejde, dokud se nevyřeší uvedené důvody.",
+          "absent": "U období uložený je, v konceptu ne. Uložením se nezmění; není-li už potřeba, zrušte ho.",
+          "link": "Už je uložený ve stejné podobě, dál se řídí uloženou verzí.",
+          "same": "Už je uložený ve stejné podobě."
+        }
+      },
+      "apply": {
+        "action": "Použít uložené",
+        "title": "Použít uložené",
+        "run": "Použít",
+        "runReplace": "Nahradit uloženým",
+        "done": "Koncept používá uložený záznam.",
+        "written": {
+          "pool": "Změny fondů v konceptu: {count}",
+          "link": "Změny vazeb v konceptu: {count}"
+        },
+        "many": {
+          "write": "Doplnit: {count}",
+          "update": "Aktualizovat na novější verzi: {count}",
+          "replace": "Nahradit ruční: {count}",
+          "link": "Ruční shodné s uloženým, dál se řídí uloženou verzí: {count}",
+          "removed": "Odebrat zrušené: {count}",
+          "confirm_removed": "Změnilo se to, na čem stojí, z konceptu se odeberou: {count}",
+          "conflict_removed": "Střet s jiným fondem, starší verze se odebere: {count}",
+          "confirm": "K potvrzení: {count}",
+          "conflict": "Střet s jiným fondem: {count}",
+          "cancelled": "Uložené někdo zrušil: {count}",
+          "resave": "Uložit k období znovu: {count}",
+          "manual": "Ruční zůstává: {count}",
+          "kept": "Uložené někdo zrušil, ruční zůstává: {count}",
+          "same": "Beze změny: {count}"
+        },
+        "one": {
+          "write": "Doplní se do konceptu celý.",
+          "update": "Nahradí se novější uloženou verzí.",
+          "replace": "Váš ruční záznam se nahradí uloženým.",
+          "link": "Ruční záznam je shodný s uloženým, dál se řídí uloženou verzí.",
+          "removed": "U období byl zrušen, z konceptu se odebere.",
+          "confirm_removed": "Změnilo se to, na čem záznam stojí, proto se z konceptu odebere. Pokud platí dál, převezměte ho k úpravě a uložte znovu.",
+          "conflict_removed": "Některý řádek teď drží jiný fond, starší převzatá verze se odebere.",
+          "confirm": "Změnilo se to, na čem záznam stojí. Použít sám nejde, převezměte ho k úpravě.",
+          "conflict": "Nepoužije se, některý řádek drží jiný fond. Nejdřív ho z něj odeberte.",
+          "cancelled": "U období byl zrušen a do konceptu se nedoplní.",
+          "resave": "Obsah je shodný, ale změnilo se to, na čem stojí. Uložte ho k období znovu.",
+          "manual": "Váš ruční záznam zůstává, od uloženého se liší.",
+          "kept": "Uložený někdo zrušil, váš ruční záznam zůstává.",
+          "same": "Koncept už uložený záznam používá."
+        }
+      },
+      "take": {
+        "title": "Převzít k úpravě",
+        "run": "Převzít",
+        "runReplace": "Převzít a nahradit ruční",
+        "done": "Uložený obsah je v konceptu k úpravě.",
+        "changes": "Od uložení se změnilo ({count}), uvedené jsou částky tehdy a dnes:",
+        "noChanges": "Od uložení se nezměnilo nic, na čem záznam stojí.",
+        "cost": "Uznatelná část nákladu při uložení {deductible}, dnes {deductibleNow}. Už kryto čerpáním fondů: při uložení {released}, dnes {releasedNow}.",
+        "replaces": "Koncept má na tomto místě vlastní ruční záznam. Převzetí ho nahradí."
+      },
+      "unused": {
+        "title": "Uložené fondy a vazby, které koncept nepoužívá: {count}",
+        "help": "Výpočet s nimi nepočítá. Náklad hrazený dotací by tak zůstal daňově uznatelný celý. Použijte je, převezměte k úpravě, nebo zrušte ty, které už neplatí.",
+        "missing": "V konceptu chybí.",
+        "outdated": "Koncept používá starší verzi, u období je novější.",
+        "outdated_cancelled": "Koncept používá verzi, kterou u období někdo zrušil.",
+        "support": "Obsah je stejný, ale změnilo se to, na čem stojí.",
+        "other_posture": "Uloženo pro jiné postavení poplatníka.",
+        "accept": "Vím, že posouzení nepočítá s uloženými fondy a vazbami uvedenými výše (počet: {count}), a chci ho tak potvrdit.",
+        "previewDropped": "Uložené záznamy období se změnily. Připravte náhled znovu."
+      }
     }
   },
   "propertyServiceLifecycle": {

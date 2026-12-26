@@ -1,6 +1,8 @@
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
+import { nonprofitTaxPeriodFundingApi, type PeriodFundingKind, type PeriodFundingPlan } from '@/api/nonprofitTaxPeriodFunding'
 import { nonprofitTaxPeriodRecordsApi, type PeriodRecordActivityItem, type PeriodRecordInvalidated, type PeriodRecordItem, type PeriodRecordMode, type PeriodRecordScope, type PeriodRecordStep } from '@/api/nonprofitTaxPeriodRecords'
 
+const FUNDING: readonly PeriodFundingKind[] = ['pool', 'link']
 /** Nejvýše tolik řádků každé třídy ukáže panel jmenovitě, aby jedna početná nevytlačila ostatní; počty jsou vždy úplné. */
 export const PERIOD_RECORD_ITEM_LIMIT = 100
 
@@ -23,9 +25,13 @@ export interface PeriodRecordPlan extends PeriodRecordSummary {
   head: number
   check: string
   invalidated: PeriodRecordInvalidated[]
+  /** Fondy a vazby; jen s celým konceptem, protože stojí na rozhodnutích napříč skupinami. */
+  funding: { kind: PeriodFundingKind; plan: PeriodFundingPlan }[]
+  /** Uložení části řádků: kolik platných fondů a vazeb stojí na dosavadní podobě rozhodnutí. */
+  affected: { pool: number; link: number }
 }
 /** `revision` je poslední zapsaná revize konceptu, i při zastavení; `left` = plocha mezitím přešla jinam nebo se panel odpojil. */
-export interface PeriodRecordRun extends PeriodRecordSummary { complete: boolean; revision: number; steps: number; left: boolean; failure: unknown }
+export interface PeriodRecordRun extends PeriodRecordSummary { funding: Partial<Record<PeriodFundingKind, number>>; complete: boolean; revision: number; steps: number; left: boolean; failure: unknown }
 export type PeriodRecordPhase = 'idle' | 'planning' | 'planned' | 'writing' | 'done' | 'stopped'
 
 function add(out: PeriodRecordSummary, step: PeriodRecordStep) {
@@ -43,7 +49,7 @@ function add(out: PeriodRecordSummary, step: PeriodRecordStep) {
 
 /**
  * Uložení rozhodnutí konceptu k období a jejich použití: 1) náhled po krocích (nejvýš 500 řádků), 2) zápis po týchž krocích se
- * zřetězenou revizí konceptu a stavem období. Chyba nebo souběžná změna zápis zastaví; hotové kroky platí a nový náhled je přeskočí.
+ * zřetězenou revizí konceptu a stavem období. S celým konceptem následují fondy a po nich vazby, které na nich stojí. Chyba nebo souběžná změna zápis zastaví; hotové kroky platí a nový náhled je přeskočí.
  */
 export function useJ6PeriodRecords(context: { supplierId: () => number; periodId: () => number; draftId: () => number }) {
   const phase = ref<PeriodRecordPhase>('idle')
@@ -79,6 +85,7 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
       let head = 0
       let check = ''
       let invalidated: PeriodRecordPlan['invalidated'] = []
+      const affected = { pool: new Set<string>(), link: new Set<string>() }
       do {
         const step = await nonprofitTaxPeriodRecordsApi.plan(at.supplier, at.period, at.draft, mode,
           { ...scope, revision, replace, ...(after === null ? {} : { after, expected_head: head }) })
@@ -88,11 +95,22 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
           invalidated = step.invalidated ?? []
         }
         head = step.head
+        for (const kind of FUNDING) for (const key of step.affected_funding?.[kind] ?? []) affected[kind].add(key)
         add(out, step)
         done.value += processed(step)
         after = step.next
       } while (after !== null)
-      plan.value = { ...out, revision, head, check, invalidated }
+      const funding: PeriodRecordPlan['funding'] = []
+      if (!scope.group && !scope.source_ids) {
+        for (const kind of FUNDING) {
+          const step = await nonprofitTaxPeriodFundingApi.plan(at.supplier, at.period, at.draft, kind, mode, { revision, replace })
+          if (at.ended()) return null
+          if (step.head !== head) throw new Error('nonprofitTaxJ6.errors.nonprofit_tax_period_records_changed')
+          out.changes += step.changes
+          funding.push({ kind, plan: step })
+        }
+      }
+      plan.value = { ...out, revision, head, check, invalidated, funding, affected: { pool: affected.pool.size, link: affected.link.size } }
       phase.value = 'planned'
       return plan.value
     } catch (value) {
@@ -109,8 +127,9 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
     const from = plan.value
     if (!from || phase.value !== 'planned') return null
     const at = start('writing')
-    const out: PeriodRecordRun = { ...summary(from.mode, from.scope, replace), complete: false, revision: from.revision, steps: 0, left: false, failure: null }
+    const out: PeriodRecordRun = { ...summary(from.mode, from.scope, replace), funding: {}, complete: false, revision: from.revision, steps: 0, left: false, failure: null }
     try {
+      const funding = from.funding.filter(item => item.plan.changes > 0)
       let after: number | null = null
       let head = from.head
       do {
@@ -121,10 +140,25 @@ export function useJ6PeriodRecords(context: { supplierId: () => number; periodId
         head = step.head
         add(out, step)
         // Odchod během poslední dávky: zápis je celý, jen ho už nemá kdo ukázat.
-        if (at.ended()) return { ...out, left: true, complete: step.next === null }
+        if (at.ended()) return { ...out, left: true, complete: step.next === null && !funding.length }
         done.value += processed(step)
         after = step.next
       } while (after !== null)
+      for (const [index, { kind, plan: { check } }] of funding.entries()) {
+        let remaining: number
+        do {
+          const step = await nonprofitTaxPeriodFundingApi.write(at.supplier, at.period, at.draft, kind, from.mode,
+            { revision: out.revision, replace, expected_head: head, check })
+          remaining = step.done || step.revision !== out.revision ? step.remaining : 0
+          out.revision = step.revision
+          out.steps++
+          head = step.head
+          out.changes += step.done
+          out.funding[kind] = (out.funding[kind] ?? 0) + step.done
+          if (at.ended()) return { ...out, left: true, complete: !remaining && index === funding.length - 1 }
+          done.value += step.done
+        } while (remaining > 0)
+      }
       out.complete = true
       phase.value = 'done'
     } catch (value) {

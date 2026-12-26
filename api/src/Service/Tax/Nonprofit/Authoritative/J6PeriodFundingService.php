@@ -67,7 +67,7 @@ final readonly class J6PeriodFundingService
         $head = $this->records->head($context->supplierId, $context->periodId);
         $view = $this->evaluate($kind, $mode, $context, $draft, $replace, $key, $key === null, null, false);
         $this->queries->assertCurrent($context);
-        return $this->response($context->supplierId, $view, $mode, true, $offset) + ['revision' => $context->revision, 'head' => $head,
+        return $this->response($context->supplierId, $view, $mode, $replace, $offset) + ['revision' => $context->revision, 'head' => $head,
             'check' => $this->cursors->encode(self::binding($context), ['at' => time(), 'prior' => $view['prior'], 'unproven' => $view['unproven']])];
     }
 
@@ -245,14 +245,46 @@ final readonly class J6PeriodFundingService
         return ['count' => count($rows), 'hash' => NonprofitTaxRules::hash(['domain' => 'J6PERIOD.missing', 'rows' => $identity]), 'rows' => $rows];
     }
 
-    /** Stránka seznamu {@see missing()} pro odpověď. */
-    public function missingPage(int $supplierId, array $missing, int $offset): array
+    /** Stránka seznamu {@see missing()} pro odpověď; `head` potřebuje zrušení uloženého záznamu přímo ze seznamu. */
+    public function missingPage(J6DraftContext $context, array $missing, int $offset): array
     {
         $rows = array_map(static fn (array $row): array => ['record_kind' => $row['record_kind'], 'record_key' => $row['record_key'], 'reason' => $row['reason'],
             'reasons' => array_slice($row['reasons'], 0, self::REASONS), 'reason_count' => count($row['reasons']),
             'saved' => $row['saved'] === null ? null : J6PeriodRecordService::view($row['saved'])], array_slice($missing['rows'], $offset, self::ITEMS));
-        return ['count' => $missing['count'], 'hash' => $missing['hash'], 'rows' => $rows, 'entries' => $this->entries($supplierId, $rows),
-            'next' => $offset + self::ITEMS < $missing['count'] ? $offset + self::ITEMS : null];
+        return ['count' => $missing['count'], 'hash' => $missing['hash'], 'rows' => $rows, 'entries' => $this->entries($context->supplierId, $rows),
+            'next' => $offset + self::ITEMS < $missing['count'] ? $offset + self::ITEMS : null, 'head' => $this->records->head($context->supplierId, $context->periodId)];
+    }
+
+    /**
+     * Stav fondů nebo vazeb jedné stránky konceptu proti období: `none` jen v konceptu, `same` převzatý v poslední verzi,
+     * `outdated` převzatý ve starší nebo zrušené verzi, `equal` ruční se stejným obsahem, `differs` ruční odlišný,
+     * `cancelled` ruční, uložený někdo zrušil. Platnost opor neříká, tu vypisuje {@see missing()}.
+     *
+     * @param list<array<string,mixed>> $rows řádky stránky {@see NonprofitTaxDraftRepository::fundingPoolPage()} nebo fundingLinkPage()
+     * @return array<string,string> podle klíče záznamu
+     */
+    public function pageStates(J6DraftContext $context, array $draft, string $kind, array $rows): array
+    {
+        $own = [];
+        foreach ($rows as $row) $own[$kind === 'pool' ? $row['pool_kind'] . '|' . $row['anchor'] : $row['source_id'] . '|' . $row['cost_id']] = $row;
+        $posture = J6DraftRestorePlanner::posture($draft['header']);
+        if ($own === [] || ($posture['identity'] ?? '') === '') return array_fill_keys(array_keys($own), 'none');
+        $keys = array_map('strval', array_keys($own));
+        $saved = $this->records->latest($context->supplierId, $context->periodId, $posture['key'], $kind, $keys);
+        $members = $kind === 'pool' && $saved !== [] ? $this->drafts->poolMembers($context->supplierId, $context->draftId, array_map('strval', array_keys($saved))) : [];
+        $out = [];
+        foreach ($own as $key => $row) {
+            $theirs = $saved[$key] ?? null;
+            $active = ($theirs['state'] ?? null) === 'active';
+            $out[$key] = match (true) {
+                $row['period_record_id'] !== null => $active && $row['period_record_id'] === $theirs['id'] ? 'same' : 'outdated',
+                $theirs === null => 'none',
+                !$active => 'cancelled',
+                hash_equals($theirs['record_hash'], $kind === 'pool' ? J6FundingPeriodPlan::poolHash((string) $key, $row['payload'], $members[$key]) : $row['record_hash']) => 'equal',
+                default => 'differs',
+            };
+        }
+        return $out;
     }
 
     /** Doklady řádků, o kterých odpověď mluví. @return array<string,array{document_no:?string, description:?string}> */
@@ -674,12 +706,15 @@ final readonly class J6PeriodFundingService
         return $out;
     }
 
-    private function response(int $supplierId, array $view, string $mode, bool $chosen, int $offset): array
+    /** `changes` = zásahy s touto volbou; `replaceable` = odlišné ruční záznamy, které by volba nahradila. */
+    private function response(int $supplierId, array $view, string $mode, bool $replace, int $offset): array
     {
         $counts = $items = [];
+        $replaceable = 0;
         foreach ($view['classes'] as $id => $item) {
             $counts[$item['class']] = ($counts[$item['class']] ?? 0) + 1;
             $saved = $view['saved'][$id] ?? null;
+            if ($item['class'] === 'manual' && ($saved['state'] ?? null) === 'active' && ($view['notes'][$id] ?? []) === []) $replaceable++;
             if (in_array($item['class'], self::SILENT, true) && ($saved['state'] ?? null) !== 'cancelled') continue;
             if ($item['class'] === 'manual' && $saved === null) continue;
             $items[] = [(string) $id, $item, $saved];
@@ -692,7 +727,8 @@ final readonly class J6PeriodFundingService
                 'reasons' => array_slice($reasons, 0, self::REASONS), 'reason_count' => count($reasons), 'error' => $item['class'] === 'refused' ? $error : null,
                 'saved' => $saved === null ? null : J6PeriodRecordService::view($saved)];
         }, array_slice($items, $offset, self::ITEMS));
-        return ['counts' => $counts, 'items' => $page, 'entries' => $this->entries($supplierId, $page), 'item_count' => count($items), 'changes' => count(self::pending($view, $mode, $chosen))];
+        return ['counts' => $counts, 'items' => $page, 'entries' => $this->entries($supplierId, $page), 'item_count' => count($items), 'replaceable' => $replaceable,
+            'changes' => count(self::pending($view, $mode, $replace))];
     }
 
     /** @return array<string,array{payload:array, origin:?int, members:list<string>}> */

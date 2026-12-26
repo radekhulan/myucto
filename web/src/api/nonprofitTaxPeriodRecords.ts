@@ -1,6 +1,6 @@
 import { api } from './client'
 import { options } from './nonprofitTaxJ6'
-import type { J6TaxActivity, J6TaxDecision } from './nonprofitTaxJ6Types'
+import type { J6TaxActivity, J6TaxDecision, J6TaxFundingLink, J6TaxPool } from './nonprofitTaxJ6Types'
 
 /** Uložit rozhodnutí konceptu k období, nebo použít uložená v konceptu. */
 export type PeriodRecordMode = 'save' | 'apply'
@@ -19,7 +19,13 @@ interface PeriodRecordBase {
   id: number; record_key: string; version_no: number; state: 'active' | 'cancelled'
   note: string | null; author: string | null; created_at: string; posture_key: string
 }
+/** Fond nebo vazba financování; doklady podle `line:<id>`, prázdnou mapu posílá PHP jako []. */
+export type PeriodRecordFunding = PeriodRecordBase & { entries?: Record<string, PeriodRecordEntry> | [] } & (
+  /** `dependents` = kolik platných vazeb na fondu stojí. */
+  | { record_kind: 'pool'; payload: J6TaxPool; row: { member_count: number; net_cents: number; source_cents: number; refund_cents: number }; dependents?: number }
+  | { record_kind: 'link'; payload: J6TaxFundingLink; row: { pools: string[]; deductible_cents: number | null; released_cents: number } })
 export type PeriodRecord =
+  | PeriodRecordFunding
   | PeriodRecordBase & { record_kind: 'decision'; payload: J6TaxDecision; row: PeriodRecordRow; entry?: PeriodRecordEntry | null }
   /** `dependents` = kolik platných rozhodnutí období na doložení činnosti stojí (historie ho nenese). */
   | PeriodRecordBase & { record_kind: 'activity'; payload: J6TaxActivity; row: null; dependents?: number }
@@ -53,10 +59,12 @@ export interface PeriodRecordInvalidated { activity_kind_id: string; decisions: 
 /** Krok náhledu; ověření podkladů a dotčená rozhodnutí nese jen první. */
 export interface PeriodRecordPlanStep extends PeriodRecordStep {
   posture: string; check: string | null; invalidated: PeriodRecordInvalidated[] | null
+  /** Uložení části řádků: klíče platných fondů a vazeb, které stojí na dosavadní podobě rozhodnutí. */
+  affected_funding?: { pool: string[]; link: string[] }
 }
 export interface PeriodRecordPlanRequest extends PeriodRecordScope { revision: number; replace: boolean; after?: number; expected_head?: number }
 export interface PeriodRecordWriteRequest extends PeriodRecordScope { revision: number; replace: boolean; after?: number; expected_head: number; check: string }
-export interface PeriodRecordFilter { kind?: 'decision' | 'activity'; group?: string; posture?: string; state?: 'cancelled' }
+export interface PeriodRecordFilter { kind?: 'decision' | 'activity' | 'pool' | 'link' | 'all'; group?: string; posture?: string; state?: 'cancelled' }
 
 const base = (period: number) => `/accounting/periods/${period}/nonprofit-tax`
 

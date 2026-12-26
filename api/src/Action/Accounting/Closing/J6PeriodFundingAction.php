@@ -81,7 +81,7 @@ final class J6PeriodFundingAction
             $offset = $request->getQueryParams()['offset'] ?? '0';
             if (!is_string($offset) || preg_match('/^(0|[1-9][0-9]{0,8})$/D', $offset) !== 1) throw new \InvalidArgumentException('Page bounds are invalid.');
             [$context, $draft] = $this->context($request, $supplier, $args, null);
-            return $this->service->missingPage($supplier, $this->service->missing($context, $draft, false), (int) $offset);
+            return $this->service->missingPage($context, $this->service->missing($context, $draft, false), (int) $offset);
         });
     }
 

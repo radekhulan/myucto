@@ -1,20 +1,18 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DimensionValue } from '@/api/dimensions'
 import { nonprofitTaxPeriodRecordsApi, type PeriodRecord, type PeriodRecordFilter, type PeriodRecordPage } from '@/api/nonprofitTaxPeriodRecords'
-import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
-import FieldNote from '@/components/ui/FieldNote.vue'
-import RequiredMark from '@/components/ui/RequiredMark.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { useTabList } from '@/composables/useTabList'
-import { formLabel, formTextarea } from '@/components/ui/formStyles'
 import { useToast } from '@/composables/useToast'
+import J6PeriodCancelDialog from './J6PeriodCancelDialog.vue'
 import { activityKindLabel, titleLabel, utcDateTimeLabel } from './j6Labels'
+import { fundingContent, fundingKeyLabel } from './j6PeriodFunding'
 import { periodEntryLabel, periodErrorMessage, periodPosture, periodRowLabel } from './j6PeriodRecords'
 
 /**
- * Seznam rozhodnutí a činností uložených k období, jejich historie a zrušení; zrušené zůstávají dohledatelné i pro čtenáře. Zobrazí i záznamy, jejichž řádek nebo druh činnosti
+ * Seznam rozhodnutí, činností, fondů a vazeb uložených k období, jejich historie a zrušení; zrušené zůstávají dohledatelné i pro čtenáře. Zobrazí i záznamy, jejichž řádek nebo druh činnosti
  * už v podkladech konceptu není. Zrušení vyžaduje důvod; koncepty zrušené rozhodnutí odeberou až dalším použitím uložených.
  */
 const props = defineProps<{ supplierId: number; periodId: number; draftId: number | null; kinds: DimensionValue[]; editable: boolean; reloadToken: number
@@ -26,10 +24,10 @@ const emit = defineEmits<{ failed: [error: unknown]; started: []; writing: [valu
 const { t, te, locale } = useI18n()
 const toast = useToast()
 const MAX_CANCEL = 500
-type View = 'decision' | 'activity' | 'vanished' | 'cancelled'
-const TAB_ICONS: Record<View, string> = { decision: ICONS.clipboardCheck, activity: ICONS.tag, vanished: ICONS.link, cancelled: ICONS.trash }
+type View = 'decision' | 'activity' | 'pool' | 'link' | 'vanished' | 'cancelled'
+const TAB_ICONS: Record<View, string> = { decision: ICONS.clipboardCheck, activity: ICONS.tag, pool: ICONS.archive, link: ICONS.swap, vanished: ICONS.link, cancelled: ICONS.trash }
 /** Zaniklé řádky se poznají podle podkladů konceptu. */
-const VIEWS = computed<View[]>(() => props.draftId === null ? ['decision', 'activity', 'cancelled'] : ['decision', 'activity', 'vanished', 'cancelled'])
+const VIEWS = computed<View[]>(() => props.draftId === null ? ['decision', 'activity', 'pool', 'link', 'cancelled'] : ['decision', 'activity', 'pool', 'link', 'vanished', 'cancelled'])
 
 const view = ref<View>('decision')
 /** Skupina řádku, na kterou je seznam zúžený (jen rozhodnutí téhož postavení). */
@@ -41,10 +39,6 @@ const loading = ref(false)
 const loaded = ref(false)
 const history = ref<{ id: number; versions: PeriodRecord[] } | null>(null)
 const cancelling = ref<PeriodRecord[] | null>(null)
-const note = ref('')
-const noteMissing = ref(false)
-const noteField = ref<HTMLTextAreaElement | null>(null)
-const noteErrorId = useId()
 const saving = ref(false)
 let ticket = 0
 let historyTicket = 0
@@ -62,8 +56,8 @@ const offersBulk = computed(() => (view.value === 'vanished' || group.value !== 
 
 function request(after: number | null): Promise<PeriodRecordPage> {
   if (view.value === 'vanished' && props.draftId !== null) return nonprofitTaxPeriodRecordsApi.vanished(props.supplierId, props.periodId, props.draftId, after, check)
-  if (view.value === 'cancelled') return nonprofitTaxPeriodRecordsApi.list(props.supplierId, props.periodId, { state: 'cancelled' }, after)
-  const filter: PeriodRecordFilter = { kind: view.value === 'activity' ? 'activity' : 'decision', ...(group.value ? { group: group.value.group, posture: group.value.posture } : {}) }
+  if (view.value === 'cancelled') return nonprofitTaxPeriodRecordsApi.list(props.supplierId, props.periodId, { kind: 'all', state: 'cancelled' }, after)
+  const filter: PeriodRecordFilter = { kind: view.value === 'vanished' ? 'decision' : view.value, ...(group.value ? { group: group.value.group, posture: group.value.posture } : {}) }
   return nonprofitTaxPeriodRecordsApi.list(props.supplierId, props.periodId, filter, after)
 }
 async function load(after: number | null = null) {
@@ -115,9 +109,11 @@ function widen() {
   void load()
 }
 const kindLabel = (id: string | number | null) => activityKindLabel(t, props.kinds.find(kind => String(kind.id) === String(id)), id)
-const label = (row: PeriodRecord) => row.record_kind === 'activity' ? kindLabel(row.record_key) : periodRowLabel(t, locale.value, row.row, row.record_key)
-const entry = (row: PeriodRecord) => row.record_kind === 'activity' ? '' : periodEntryLabel(row.entry)
+const label = (row: PeriodRecord) => row.record_kind === 'activity' ? kindLabel(row.record_key)
+  : row.record_kind === 'decision' ? periodRowLabel(t, locale.value, row.row, row.record_key) : fundingKeyLabel(t, row.record_kind, row.record_key, row.entries)
+const entry = (row: PeriodRecord) => row.record_kind === 'decision' ? periodEntryLabel(row.entry) : ''
 function content(row: PeriodRecord): string {
+  if (row.record_kind === 'pool' || row.record_kind === 'link') return fundingContent(t, locale.value, row)
   return row.record_kind === 'activity' ? row.payload.evidence : [titleLabel(t, te, row.payload.title), row.payload.evidence].filter(Boolean).join(' · ')
 }
 function posture(row: PeriodRecord): string {
@@ -136,29 +132,23 @@ async function toggleHistory(row: PeriodRecord) {
 }
 function askCancel(records: PeriodRecord[]) {
   if (!props.editable || loading.value || !records.length) return
-  note.value = ''
-  noteMissing.value = false
   cancelling.value = records
 }
+const dependentLinks = computed(() => (cancelling.value ?? []).reduce((total, row) => total + (row.record_kind === 'pool' ? row.dependents ?? 0 : 0), 0))
 const dependents = computed(() => (cancelling.value ?? []).reduce((total, row) => total + (row.record_kind === 'activity' ? row.dependents ?? 0 : 0), 0))
 /** Rozběhnuté zrušení už zastavit nejde, dialog proto počká na jeho výsledek. */
 function closeCancel() {
   if (!saving.value) cancelling.value = null
 }
-async function confirmCancel() {
+async function confirmCancel(note: string) {
   const records = cancelling.value
   if (!records || saving.value) return
-  noteMissing.value = note.value.trim() === ''
-  if (noteMissing.value) {
-    noteField.value?.focus()
-    return
-  }
   saving.value = true
   emit('started')
   emit('writing', true)
   const report = props.leaveReport?.()
   try {
-    await nonprofitTaxPeriodRecordsApi.cancel(props.supplierId, props.periodId, { ids: records.map(row => row.id), note: note.value.trim(), expected_head: head.value })
+    await nonprofitTaxPeriodRecordsApi.cancel(props.supplierId, props.periodId, { ids: records.map(row => row.id), note, expected_head: head.value })
     if (gone) return
     toast.success(t('nonprofitTaxPeriodRecords.list.cancelled', { count: records.length }, records.length))
     cancelling.value = null
@@ -211,6 +201,7 @@ async function confirmCancel() {
             </template>
             <p v-else class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.list.version', { version: row.version_no, author: row.author ?? t('nonprofitTaxPeriodRecords.unknownAuthor'), time: utcDateTimeLabel(locale, row.created_at) }) }}</p>
             <p class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.list.posture', { posture: posture(row) }) }}</p>
+            <p v-if="row.record_kind === 'pool' && row.state === 'active' && row.dependents" class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.funding.dependents', { count: row.dependents }) }}</p>
             <p v-if="row.record_kind === 'activity' && row.state === 'active' && row.dependents" class="text-xs text-neutral-600">{{ t('nonprofitTaxPeriodRecords.list.dependents', { count: row.dependents }, row.dependents) }}</p>
           </div>
           <div class="flex flex-wrap gap-2">
@@ -242,15 +233,10 @@ async function confirmCancel() {
       </button>
     </div>
     </div>
-    <ConfirmDialog v-if="cancelling" data-test="period-record-cancel-dialog" variant="danger" :busy="saving" :title="t('nonprofitTaxPeriodRecords.list.cancelTitle')"
-      :message="t('nonprofitTaxPeriodRecords.list.cancelConfirm', { count: cancelling.length }, cancelling.length)" :confirm-label="t('nonprofitTaxPeriodRecords.list.cancelRun')" :cancel-label="t('nonprofitTaxPeriodRecords.list.keep')"
-      @confirm="confirmCancel" @cancel="closeCancel">
+    <J6PeriodCancelDialog v-if="cancelling" :count="cancelling.length" :busy="saving" @confirm="confirmCancel" @cancel="closeCancel">
       <p v-if="cancelling.length === 1" data-test="period-record-cancel-what" class="mt-2 text-sm"><span class="font-medium">{{ label(cancelling[0]!) }}</span><br /><template v-if="entry(cancelling[0]!)">{{ entry(cancelling[0]!) }}<br /></template>{{ content(cancelling[0]!) }}</p>
       <p v-if="dependents > 0" data-test="period-record-dependents" class="mt-2 text-sm text-warning-700">{{ t('nonprofitTaxPeriodRecords.list.dependentsLost', { count: dependents }, dependents) }}</p>
-      <label class="mt-3" :class="formLabel"><span>{{ t('nonprofitTaxPeriodRecords.list.reason') }}<RequiredMark /></span>
-        <textarea ref="noteField" v-model="note" data-test="period-record-note" :aria-invalid="noteMissing" :aria-describedby="noteMissing ? noteErrorId : undefined" rows="2" maxlength="500" :class="formTextarea" @input="noteMissing = false" />
-        <FieldNote :id="noteErrorId" :error="noteMissing ? t('nonprofitTaxPeriodRecords.list.reasonRequired') : null" />
-      </label>
-    </ConfirmDialog>
+      <p v-if="dependentLinks > 0" data-test="period-record-dependent-links" class="mt-2 text-sm text-warning-700">{{ t('nonprofitTaxPeriodRecords.funding.dependentLinks', { count: dependentLinks }) }}</p>
+    </J6PeriodCancelDialog>
   </div>
 </template>

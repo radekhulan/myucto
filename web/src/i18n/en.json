@@ -48550,8 +48550,8 @@
     "refresh": "Refresh preview",
     "groupOpen": "Close the open group panel first.",
     "proposalSuperseded": "A newer version is saved for the period, or the saved version was cancelled. Compare the proposal with the saved one before applying it.",
-    "title": "Decisions saved for the period",
-    "help": "Saved decisions and activity evidence can be used by everyone preparing the assessment for this period. They survive a draft reset. What you save for the period then follows the saved version in your draft. A new or changed row is never decided from them automatically.",
+    "title": "Assessment saved for the period",
+    "help": "Saved decisions, activity evidence, funding pools and links can be used by everyone preparing the assessment for this period. They survive a draft reset. What you save for the period then follows the saved version in your draft. A new or changed row is never decided from them automatically.",
     "partialScope": "Applies to the selected rows only.",
     "groupScope": "Applies to group {group} only.",
     "left": "Work with the decisions saved for the period was interrupted when you left. Confirmed changes: {count} (records saved, added, removed or linked). Confirmed changes are kept; finished rows are skipped when you repeat it.",
@@ -48635,9 +48635,9 @@
       "resultTitle": "Saving for the period is finished",
       "stoppedTitle": "Saving did not finish",
       "run": "Save",
-      "replace": "Overwrite saved decisions and activity evidence that differ from the draft. Previous versions stay in the history.",
+      "replace": "Overwrite saved decisions, activity evidence, funding pools and links that differ from the draft. Previous versions stay in the history.",
       "nothingListed": "There is nothing to save yet. What needs to be resolved first is listed above.",
-      "nothing": "Nothing to save. There are no decisions here, or they are already saved.",
+      "nothing": "Nothing to save. The draft has nothing here, or it is already saved.",
       "done": "Done, no decision was added for the period. | {count} decision saved for the period. | {count} decisions saved for the period.",
       "invalidated": "{kind}: the new activity evidence invalidates {count} decision saved so far (including rows you are saving now). | {kind}: the new activity evidence invalidates {count} decisions saved so far (including rows you are saving now).",
       "classes": {
@@ -48675,7 +48675,7 @@
       "resultTitle": "Applying the saved decisions is finished",
       "stoppedTitle": "Applying did not finish",
       "run": "Apply",
-      "replace": "Replace manual decisions with the saved ones where the row has not changed since saving. Your activity evidence that differs from the saved one is kept.",
+      "replace": "Replace manual decisions, funding pools and links with the saved ones where nothing they are based on has changed since saving. Your activity evidence that differs from the saved one is kept.",
       "nothingListed": "Nothing can be added automatically. What remains to be resolved or checked is listed above.",
       "nothing": "The draft already contains the saved decisions, or none usable are saved for the period.",
       "done": "Done, no saved decision was added to the draft. | {count} saved decision added to the draft. | {count} saved decisions added to the draft.",
@@ -48733,6 +48733,8 @@
       "views": {
         "decision": "Decisions",
         "activity": "Activities",
+        "pool": "Pools",
+        "link": "Links",
         "vanished": "Missing rows",
         "cancelled": "Cancelled"
       },
@@ -48745,6 +48747,8 @@
       "empty": {
         "decision": "No decision is saved for the period.",
         "activity": "No activity evidence is saved for the period.",
+        "pool": "No pools are saved for the period.",
+        "link": "No links are saved for the period.",
         "vanished": "Every saved record still has its row or activity type in the sources.",
         "cancelled": "Nothing is cancelled for the period."
       },
@@ -48765,6 +48769,149 @@
       "reason": "Reason for cancelling",
       "reasonRequired": "Enter a reason for cancelling.",
       "cancelled": "{count} saved record cancelled. | {count} saved records cancelled."
+    },
+    "funding": {
+      "kinds": {
+        "pool": "Funding pools",
+        "link": "Links to costs"
+      },
+      "poolAmounts": "{members} members, source {source}, refunds and reductions {refund}, net {net}",
+      "noAmount": "not available",
+      "savedContent": "Saved for the period: {content}",
+      "cancelledContent": "Cancelled for the period: {content}",
+      "conflictWith": "Another pool already holds one of the lines: {pool}",
+      "cancelPool": "Links saved for the period that rely on this pool will no longer apply.",
+      "dependents": "Saved links that rely on this pool: {count}",
+      "dependentLinks": "Saved links that rely on the pool will no longer apply: {count}. Save them again afterwards.",
+      "affected": "Overwriting the decisions invalidates the pools ({pool}) and links ({link}) saved for the period that rely on them. Save them again with the whole draft.",
+      "actions": {
+        "apply": "Use saved",
+        "save": "Save for the period again",
+        "take": "Take over to edit",
+        "cancel": "Cancel for the period"
+      },
+      "states": {
+        "none": "Not saved for the period",
+        "same": "Saved for the period",
+        "equal": "Same as saved",
+        "differs": "Differs from saved",
+        "outdated": "The period has a newer state",
+        "cancelled": "Saved record was cancelled"
+      },
+      "why": {
+        "vanished": "the line is no longer in the source data",
+        "changed": "the line or its decision changed since saving",
+        "undecided": "has no decision in the draft",
+        "unsaved": "its decision is not saved for the period",
+        "not_applied": "the decision matches the saved one, use the saved decisions first",
+        "differs": "the draft decision differs from the saved one",
+        "prior_unconfirmed": "the earlier year has no valid confirmed assessment",
+        "prior_missing": "the line is not in the confirmed assessment of the earlier year",
+        "prior_unproven": "the source data of the earlier year changed since confirmation",
+        "prior_without_pool": "income from an earlier year must have a pool",
+        "not_anchor": "the line is a pool member, enter the use for the pool source",
+        "pool_unsaved": "the pool is not saved for the period in this form",
+        "pool_missing": "the pool in the draft is not in its latest saved form",
+        "supports_changed": "what the record is based on has changed",
+        "added": "new drawdown of a fund for this cost"
+      },
+      "save": {
+        "action": "Save for the period",
+        "title": "Save for the period",
+        "run": "Save",
+        "runReplace": "Overwrite saved",
+        "done": "Saved for the period.",
+        "written": {
+          "pool": "Pools saved: {count}",
+          "link": "Links saved: {count}"
+        },
+        "many": {
+          "new": "Save as new: {count}",
+          "new_with_overwrite": "Save only when overwriting another pool: {count}",
+          "overwrite": "Differs from saved: {count}",
+          "stale": "Changed for the period meanwhile: {count}",
+          "conflict": "A line is in several pools: {count}",
+          "refused": "Cannot be saved: {count}",
+          "absent": "Saved for the period, missing in the draft: {count}",
+          "link": "Already saved, your record will follow the saved version: {count}",
+          "same": "Already saved: {count}"
+        },
+        "one": {
+          "new": "Will be saved for the period.",
+          "new_with_overwrite": "Will be saved only when another pool that now holds one of the lines is overwritten.",
+          "overwrite": "A different version is saved for the period and will be overwritten. The original version stays in the history.",
+          "stale": "Someone changed the saved record meanwhile. Use the saved record first.",
+          "conflict": "Another saved pool holds one of the lines. Save the whole draft or cancel the other pool.",
+          "refused": "Cannot be saved until the reasons listed are resolved.",
+          "absent": "Saved for the period but not in the draft. Saving does not change it; cancel it if it is no longer needed.",
+          "link": "Already saved in the same form and will follow the saved version.",
+          "same": "Already saved in the same form."
+        }
+      },
+      "apply": {
+        "action": "Use saved",
+        "title": "Use saved",
+        "run": "Use",
+        "runReplace": "Replace with saved",
+        "done": "The draft uses the saved record.",
+        "written": {
+          "pool": "Pool changes in the draft: {count}",
+          "link": "Link changes in the draft: {count}"
+        },
+        "many": {
+          "write": "Add: {count}",
+          "update": "Update to a newer version: {count}",
+          "replace": "Replace manual: {count}",
+          "link": "Manual, same as saved, will follow the saved version: {count}",
+          "removed": "Remove cancelled: {count}",
+          "confirm_removed": "What they are based on changed, to be removed from the draft: {count}",
+          "conflict_removed": "Conflict with another pool, older version to be removed: {count}",
+          "confirm": "To be confirmed: {count}",
+          "conflict": "Conflict with another pool: {count}",
+          "cancelled": "Saved record cancelled: {count}",
+          "resave": "Save for the period again: {count}",
+          "manual": "Manual stays: {count}",
+          "kept": "Saved record cancelled, manual stays: {count}",
+          "same": "No change: {count}"
+        },
+        "one": {
+          "write": "Will be added to the draft as a whole.",
+          "update": "Will be replaced with the newer saved version.",
+          "replace": "Your manual record will be replaced with the saved one.",
+          "link": "The manual record matches the saved one and will follow the saved version.",
+          "removed": "Cancelled for the period, will be removed from the draft.",
+          "confirm_removed": "What the record is based on has changed, so it will be removed from the draft. If it still applies, take it over to edit and save it again.",
+          "conflict_removed": "Another pool now holds one of the lines, the older version will be removed.",
+          "confirm": "What the record is based on has changed. It cannot be used as is, take it over to edit.",
+          "conflict": "Will not be used, another pool holds one of the lines. Remove it from that pool first.",
+          "cancelled": "Cancelled for the period and will not be added to the draft.",
+          "resave": "The content is the same, but what it is based on has changed. Save it for the period again.",
+          "manual": "Your manual record stays, it differs from the saved one.",
+          "kept": "The saved record was cancelled, your manual record stays.",
+          "same": "The draft already uses the saved record."
+        }
+      },
+      "take": {
+        "title": "Take over to edit",
+        "run": "Take over",
+        "runReplace": "Take over and replace manual",
+        "done": "The saved content is in the draft for editing.",
+        "changes": "Changed since saving ({count}), with amounts then and now:",
+        "noChanges": "Nothing the record is based on has changed since saving.",
+        "cost": "Deductible part of the cost when saved {deductible}, now {deductibleNow}. Already covered by fund drawdowns: when saved {released}, now {releasedNow}.",
+        "replaces": "The draft has its own manual record here. Taking over replaces it."
+      },
+      "unused": {
+        "title": "Saved pools and links the draft does not use: {count}",
+        "help": "The calculation ignores them. A cost paid from a grant would then stay fully deductible. Use them, take them over to edit, or cancel those that no longer apply.",
+        "missing": "Missing in the draft.",
+        "outdated": "The draft uses an older version, the period has a newer one.",
+        "outdated_cancelled": "The draft uses a version that was cancelled for the period.",
+        "support": "The content is the same, but what it is based on has changed.",
+        "other_posture": "Saved for a different taxpayer status.",
+        "accept": "I understand that the assessment ignores the saved pools and links listed above ({count}) and want to confirm it that way.",
+        "previewDropped": "The records saved for the period changed. Prepare the preview again."
+      }
     }
   },
   "propertyPayments": {

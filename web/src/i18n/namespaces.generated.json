@@ -1072,7 +1072,8 @@
     ],
     "accounting-monthly-check": [
       "accruals",
-      "checks"
+      "checks",
+      "nonprofitTaxJ6"
     ],
     "accounting-tax-base-adjustments": [
       "taxReturn"
@@ -1102,6 +1103,7 @@
       "dimensions",
       "fx504",
       "nonprofitTax",
+      "nonprofitTaxJ6",
       "securities504",
       "stock"
     ],
