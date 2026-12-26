@@ -38,7 +38,7 @@ final class EmailTemplateCatalog
         $common = ['supplier.company_name', 'supplier.display_name', 'supplier.email', 'supplier.phone', 'supplier.web', 'subject'];
         $invoice = ['invoice.varsymbol', 'invoice.currency', 'invoice.issue_date', 'invoice.due_date', 'client_name', 'amount_to_pay', 'payment_varsymbol', 'is_test', 'is_paid', 'payment_method', 'payment_gateway_name', 'qr_data_uri'];
         $specific = match ($code) {
-            'invoice_send' => [...$invoice, 'greeting', 'intro_prefix', 'intro', 'note_lines', 'paid_amount', 'refund_amount', 'public_url'],
+            'invoice_send' => [...$invoice, 'greeting', 'intro_prefix', 'intro', 'note_lines', 'paid_amount', 'refund_amount', 'nothing_to_pay', 'public_url'],
             'quote_send' => ['quote_number', 'quote_title', 'client_name', 'valid_until', 'message'],
             'invoice_payment_thanks' => [...$invoice, 'paid_at', 'amount_paid', 'currency', 'is_proforma'],
             'invoice_reminder', 'proforma_reminder' => [...$invoice, 'days_overdue'],

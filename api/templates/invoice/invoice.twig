@@ -27,14 +27,14 @@
    jinak tiskl platební panel (převod k úhradě), panel pak ukáže jen QR. Uhrazeno,
    forma úhrady bez převodu a vratka zůstávají beze změny. #}
 {% set bank_in_footer = supplier.invoice_pdf_bank_in_footer|default(false) and bank and refund_amount is null
-     and not is_paid and not pays_without_bank %}
+     and not is_paid and not nothing_to_pay and not pays_without_bank %}
 {# Bankovní spojení na všech dokladech (volba firmy invoice_pdf_bank_always): s volbou patičky
    v patičce každé strany u všech dokladů, jinak vždy v údajích dokladu pod řádkem Úhrada
    (platební panel převodu pak účet neopakuje, nechá QR a VS). #}
 {% set bank_always = supplier.invoice_pdf_bank_always|default(false) and bank %}
 {% set footer_bank = bank_in_footer or (bank_always and supplier.invoice_pdf_bank_in_footer|default(false)) %}
 {% set header_bank = bank_always and not supplier.invoice_pdf_bank_in_footer|default(false) %}
-{% set bank_details_label = bank_always and (is_paid or pays_without_bank or refund_amount is not null)
+{% set bank_details_label = bank_always and (is_paid or nothing_to_pay or pays_without_bank or refund_amount is not null)
      ? t('Bankovní spojení (informativně)', 'Bank account (for information only)')
      : t('Bankovní spojení', 'Bank account') %}
 {# ─── PAGE FOOTER (každá stránka) — attribution ─── #}
@@ -565,7 +565,7 @@
     <td class="left">
       {# QR + bankovní spojení sloučené do jednoho podbarveného „platebního" panelu —
          vizuální kotva dokladu. Renderuje se jen když je co platit/ukázat. #}
-      {% set _has_pay = qr_data_uri or is_paid or pays_without_bank or (bank and not bank_in_footer) or refund_amount is not null %}
+      {% set _has_pay = qr_data_uri or is_paid or nothing_to_pay or pays_without_bank or (bank and not bank_in_footer) or refund_amount is not null %}
       {% if _has_pay %}
       <table class="pay-panel{% if is_paid %} pay-panel-paid{% endif %}{% if bank_in_footer %} pay-panel-qr{% endif %}">
         <tr>
@@ -603,6 +603,13 @@
               {% if is_paid and invoice.paid_at %}
                 <div class="bank-meta-line">{{ t('Datum vrácení', 'Refunded on') }}: {{ invoice.paid_at|date(date_format) }}</div>
               {% endif %}
+            {% elseif nothing_to_pay %}
+              {# Nulová faktura: nikdo nic neplatil, takže ani „uhrazeno", ani platební údaje. #}
+              <div class="bank-label">{{ t('K úhradě', 'Amount due') }}</div>
+              <div class="spacer-3">&nbsp;</div>
+              <div class="bank-value">{{ 0|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</div>
+              <div class="spacer-2">&nbsp;</div>
+              <div class="bank-meta-line">{{ t('Na faktuře není co platit.', 'There is nothing to pay on this invoice.') }}</div>
             {% elseif is_paid %}
               <div class="bank-label paid-mark" style="margin-bottom:1.5mm;">{{ t('UHRAZENO', 'PAID') }}</div>
               <div class="bank-value paid-mark">

@@ -1443,7 +1443,8 @@
         "2537_nonprofit_period_funding_records.sql",
         "2538_supplier_simplified_no_bank_transfer.sql",
         "2539_tax_evidence_openings.sql",
-        "2540_supplier_invoice_pdf_payment_breakdown.sql"
+        "2540_supplier_invoice_pdf_payment_breakdown.sql",
+        "2541_supplier_allow_zero_invoices.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -31951,6 +31952,7 @@
                 "ai_provider": "enum('anthropic','azure_openai','openai','gemini','ollama') NOT NULL DEFAULT 'anthropic'",
                 "ai_pseudo_salt": "varbinary(32) NULL DEFAULT NULL",
                 "allow_refund_invoices": "tinyint(1) NOT NULL DEFAULT 0",
+                "allow_zero_invoices": "tinyint(1) NOT NULL DEFAULT 0",
                 "anthropic_api_key_enc": "varbinary(512) NULL DEFAULT NULL",
                 "anthropic_default_model": "varchar(64) NULL DEFAULT NULL",
                 "anthropic_extractions_count": "int(10) unsigned NOT NULL DEFAULT 0",

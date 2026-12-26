@@ -134,6 +134,8 @@ final class IssueInvoiceAction
         if (InvoiceAmountPolicy::hasMissingManualPrice((array) $invoice['items'])) {
             return Json::error($response, 'manual_price_missing', InvoiceAmountPolicy::MANUAL_PRICE_MISSING_MESSAGE, 422);
         }
+        $zeroInvoice = InvoiceAmountPolicy::isZeroInvoice($invoice)
+            && $this->repo->zeroInvoicesEnabled((int) $invoice['supplier_id']);
         if (
             InvoiceAmountPolicy::requiresPositiveDraftAmountToPay(
                 (string) ($invoice['invoice_type'] ?? 'invoice'),
@@ -142,6 +144,7 @@ final class IssueInvoiceAction
             && !InvoiceAmountPolicy::hasPositiveAmountToPay($invoice)
             && !(InvoiceAmountPolicy::isAllowedRefundInvoice($invoice)
                 && $this->repo->refundInvoicesEnabled((int) $invoice['supplier_id']))
+            && !$zeroInvoice
         ) {
             return Json::error($response, 'invalid_amount', InvoiceAmountPolicy::NON_POSITIVE_DRAFT_MESSAGE, 409);
         }
@@ -325,7 +328,8 @@ final class IssueInvoiceAction
         // proformu), jinak by zbytečně visel jako nezaplacený/po splatnosti a reálné
         // inkaso by chybělo v kasových reportech (cash-flow, limit paušální daně), které
         // sčítají daňové doklady, ne proformy. Detail podmínky viz InvoiceAmountPolicy.
-        $autoPaid = InvoiceAmountPolicy::shouldAutoMarkPaidOnIssue($invoice);
+        // Na nulové faktuře (volba firmy) není co platit, uhrazená je taky hned.
+        $autoPaid = $zeroInvoice || InvoiceAmountPolicy::shouldAutoMarkPaidOnIssue($invoice);
 
         $pdo = $this->db->pdo();
         $stmt = $pdo->prepare(
@@ -426,7 +430,7 @@ final class IssueInvoiceAction
             }
             $this->varsymbol->recordSeries($id, $invoice, $usedSeriesId);
             InvoiceWebhookEvents::publish($pdo, $id, InvoiceWebhookEvents::ISSUED);
-            if ($autoPaid && $invoice['invoice_type'] === 'invoice') {
+            if ($autoPaid && !$zeroInvoice && $invoice['invoice_type'] === 'invoice') {
                 InvoiceWebhookEvents::publish($pdo, $id, InvoiceWebhookEvents::PAID, InvoiceWebhookEvents::ADVANCE);
             }
             // Koncept může mít úhrady už před potvrzením. Výstupy obnoví běžná větev po commitu.
@@ -489,7 +493,7 @@ final class IssueInvoiceAction
         if ($autoPaid) {
             $this->logger->log('invoice.paid', $user['id'] ?? null, 'invoice', $id, [
                 'paid_at' => $invoice['issue_date'],
-                'trigger' => 'advance_fully_covered',
+                'trigger' => $zeroInvoice ? 'zero_amount' : 'advance_fully_covered',
             ], $ip, $request->getHeaderLine('User-Agent'));
         }
 

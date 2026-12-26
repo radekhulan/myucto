@@ -14,9 +14,11 @@ Variabilní symbol: {{ payment_varsymbol|default(invoice.varsymbol) }}
 Datum vystavení:   {{ invoice.issue_date|date('j.n.Y') }}
 Splatnost:         {{ invoice.due_date|date('j.n.Y') }}
 {% if refund_amount is defined and refund_amount is not null %}{% if is_paid %}Vráceno:           {{ refund_amount|number_format(2, ',', ' ') }} {{ invoice.currency }} ✓{% else %}K vrácení:         {{ refund_amount|number_format(2, ',', ' ') }} {{ invoice.currency }}{% endif %}
-{% elseif is_paid %}Uhrazeno:          {{ paid_amount|number_format(2, ',', ' ') }} {{ invoice.currency }} ✓{% else %}K úhradě:          {{ amount_to_pay|number_format(2, ',', ' ') }} {{ invoice.currency }}{% endif %}
+{% elseif is_paid and not nothing_to_pay|default(false) %}Uhrazeno:          {{ paid_amount|number_format(2, ',', ' ') }} {{ invoice.currency }} ✓{% else %}K úhradě:          {{ amount_to_pay|number_format(2, ',', ' ') }} {{ invoice.currency }}{% endif %}
 
 {% if refund_amount is defined and refund_amount is not null %}>>> {% if payment_method == 'cash' %}{% if is_paid %}Vyplaceno v hotovosti.{% else %}Částku vám vyplatíme v hotovosti.{% endif %}{% elseif payment_method == 'card_online' %}Platební brána{% if payment_gateway_name|default('') %} ({{ payment_gateway_name }}){% endif %}. {% elseif is_paid %}Částka vám byla vrácena převodem.{% else %}Částku vám vrátíme převodem pod variabilním symbolem {{ payment_varsymbol|default(invoice.varsymbol) }}.{% endif %}
+
+{% elseif nothing_to_pay|default(false) %}>>> Na faktuře není co platit.
 
 {% elseif is_paid %}>>> Faktura již byla uhrazena{% if payment_method == 'card_online' %}. Platební brána{% if payment_gateway_name|default('') %} ({{ payment_gateway_name }}){% endif %}. Neplaťte, prosím, znovu{% elseif payment_method == 'card' %} platební kartou — neplaťte, prosím, znovu{% elseif payment_method == 'cash' %} v hotovosti{% else %} — neplaťte, prosím, znovu{% endif %}.
 

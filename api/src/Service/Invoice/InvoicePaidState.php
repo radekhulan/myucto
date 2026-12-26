@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Invoice;
 
+use MyInvoice\Service\Validation\InvoiceAmountPolicy;
+
 /**
  * „Je faktura pro klienta zaplacená?" pro výstupy, které to klientovi tvrdí:
  * e-mail, PDF, veřejná stránka faktury a QR platba. Jeden zdroj pravdy, aby
@@ -67,6 +69,27 @@ final class InvoicePaidState
         }
 
         return 0.0;
+    }
+
+    /**
+     * Nulová faktura (`supplier.allow_zero_invoices`): klient nic neplatil ani platit nemá, takže
+     * výstupy místo „uhrazeno v hotovosti" říkají, že není co platit. Faktura krytá zálohou nebo
+     * platbou předem sem nepatří, tu klient opravdu zaplatil.
+     *
+     * @param array<string,mixed> $invoice
+     */
+    public static function nothingToPay(array $invoice): bool
+    {
+        if (($invoice['invoice_type'] ?? '') !== 'invoice' || InvoiceAmountPolicy::advanceLinkId($invoice) !== null) {
+            return false;
+        }
+        foreach (['total_with_vat', 'amount_to_pay', 'paid_total'] as $key) {
+            if (abs((float) ($invoice[$key] ?? 0)) >= 0.005) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** @param array<string,mixed> $invoice */

@@ -16,6 +16,7 @@ use MyInvoice\Service\Accounting\JournalLineComparison;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Support\Sql\AdvanceDrawSql;
 use MyInvoice\Support\Sql\LinkedManualSettlementSql;
+use MyInvoice\Support\Sql\NothingToPostSql;
 use MyInvoice\Support\Sql\StockTransitSql;
 use PDO;
 
@@ -1869,7 +1870,8 @@ final class ClosingRepository
      *
      * Vyloučeny typy, které nemají VLASTNÍ účetní předpis a hlásily by se
      * jako trvalé false-positives: proforma (účtuje se až vyúčtovací doklad)
-     * a cancellation (interní storno, žádný samostatný zápis).
+     * a cancellation (interní storno, žádný samostatný zápis). Stejně tak nulová
+     * faktura, která nemá co zaúčtovat ({@see NothingToPostSql}).
      *
      * @return list<array{id:int, varsymbol:?string}>
      */
@@ -1882,6 +1884,7 @@ final class ClosingRepository
                 AND i.status NOT IN ('draft','cancelled')
                 AND i.invoice_type NOT IN ('proforma','cancellation','rent_calendar','advance_calendar')
                 AND i.effective_tax_date BETWEEN ? AND ?
+                AND NOT " . NothingToPostSql::issued('i') . "
                 AND " . OpeningBalanceDocuments::notInOpeningSql('invoice', 'i') . "
                 AND NOT " . DocumentPostingGroup::activePostingExistsSql("'invoice'", 'i.id', 'i.supplier_id') . "
               ORDER BY i.id"

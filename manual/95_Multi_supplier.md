@@ -331,6 +331,10 @@ v [Platebních příkazech](26_Platebni_prikazy.md) a doklad placený hotově se
 výdajovým pokladním dokladem; v [Pokladně](32_Pokladna.md) jde výdajový doklad s účelem „Úhrada faktury"
 navázat na doklad k vyplacení. Bez volby se nic z toho nenabízí a editor dál vyžaduje kladnou částku k úhradě.
 
+**Nulová faktura** (ve výchozím stavu vypnutá): zapněte **Povolit nulovou fakturu** na záložce **Fakturace**,
+když vystavujete doklady na zboží zdarma nebo s celou cenou odečtenou slevou či zápornou položkou. Faktura pak
+smí mít k úhradě 0 a po vystavení je rovnou uhrazená (viz [Nulová faktura](15_Faktura_editor.md#nulova-faktura)).
+
 **Výkazy práce na úvodní stránce** (ve výchozím stavu zapnuté):
 
 1. Na záložce **Fakturace** v sekci **Fakturace a e-maily** vypněte **Zobrazovat na úvodní stránce Výkazy práce**, pokud koncepty vystavených faktur nepoužíváte jako rozpracované výkazy.

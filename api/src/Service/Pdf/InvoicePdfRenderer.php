@@ -495,6 +495,7 @@ final class InvoicePdfRenderer
             // Vyúčtování s výsledkem k vyplacení: místo výzvy k úhradě „K vrácení"
             // s kladnou částkou. Dobropis má vlastní texty a sem nepatří.
             'refund_amount'     => self::refundInvoiceAmount($invoice),
+            'nothing_to_pay'    => InvoicePaidState::nothingToPay($invoice),
             // Pozastávka pod součty: Celkem beze změny, pozastávka a „K úhradě nyní".
             'retention'         => $hasRetention ? self::retentionView($invoice, $remaining) : null,
             'locale'            => $locale,

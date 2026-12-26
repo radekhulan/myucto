@@ -14,9 +14,11 @@ Variable symbol: {{ payment_varsymbol|default(invoice.varsymbol) }}
 Issue date:      {{ invoice.issue_date|date('M j, Y') }}
 Due date:        {{ invoice.due_date|date('M j, Y') }}
 {% if refund_amount is defined and refund_amount is not null %}{% if is_paid %}Refunded:        {{ refund_amount|number_format(2, '.', ',') }} {{ invoice.currency }} ✓{% else %}To be refunded:  {{ refund_amount|number_format(2, '.', ',') }} {{ invoice.currency }}{% endif %}
-{% elseif is_paid %}Paid:            {{ paid_amount|number_format(2, '.', ',') }} {{ invoice.currency }} ✓{% else %}Amount due:      {{ amount_to_pay|number_format(2, '.', ',') }} {{ invoice.currency }}{% endif %}
+{% elseif is_paid and not nothing_to_pay|default(false) %}Paid:            {{ paid_amount|number_format(2, '.', ',') }} {{ invoice.currency }} ✓{% else %}Amount due:      {{ amount_to_pay|number_format(2, '.', ',') }} {{ invoice.currency }}{% endif %}
 
 {% if refund_amount is defined and refund_amount is not null %}>>> {% if payment_method == 'cash' %}{% if is_paid %}Paid out in cash.{% else %}We will pay the amount out to you in cash.{% endif %}{% elseif payment_method == 'card_online' %}Payment gateway{% if payment_gateway_name|default('') %} ({{ payment_gateway_name }}){% endif %}. {% elseif is_paid %}The amount has been refunded to you by bank transfer.{% else %}We will refund the amount by bank transfer under variable symbol {{ payment_varsymbol|default(invoice.varsymbol) }}.{% endif %}
+
+{% elseif nothing_to_pay|default(false) %}>>> There is nothing to pay on this invoice.
 
 {% elseif is_paid %}>>> This invoice has been paid{% if payment_method == 'card_online' %}. Payment gateway{% if payment_gateway_name|default('') %} ({{ payment_gateway_name }}){% endif %}. Please do not pay again{% elseif payment_method == 'card' %} by card — please do not pay again{% elseif payment_method == 'cash' %} in cash{% else %} — please do not pay again{% endif %}.
 

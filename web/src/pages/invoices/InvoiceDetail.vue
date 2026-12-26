@@ -23,6 +23,7 @@ import {
 } from './invoiceAdvanceDrawdown'
 import BulkJobTabs from '@/components/accounting/BulkJobTabs.vue'
 import { hasPaymentSchedule, isCalendarType } from '@/utils/invoiceCalendar'
+import { amountItems } from '@/utils/invoiceTextRow'
 import { invoiceVatStatusFromSnapshot } from '@/utils/invoiceVatStatus'
 import {
   settingsApi,
@@ -2122,6 +2123,17 @@ async function regeneratePublicLink() {
   }
 }
 
+// Nulová faktura (zrcadlí backend InvoiceAmountPolicy::isZeroInvoice); vystavit ji smí jen firma s volbou.
+const hasNothingToPay = computed(() => {
+  const inv = invoice.value
+  return !!inv && inv.invoice_type === 'invoice' && !inv.parent_invoice_id
+    && Number(inv.amount_to_pay ?? 0) === 0
+    && amountItems(inv.items).some(it => Math.round(Number(it.quantity) * Number(it.unit_price_without_vat) * 100) >= 0)
+})
+const isZeroInvoice = computed(() => hasNothingToPay.value && (supplierStore.currentSupplier?.allow_zero_invoices ?? false))
+const settledWithoutPaymentText = computed(() => hasNothingToPay.value
+  ? t('zeroInvoice.nothing_to_pay')
+  : t('invoice.payments.imported_without_details', { date: invoice.value?.paid_at ? formatDate(invoice.value.paid_at) : '—' }))
 const canIssueDraft = computed(() => {
   if (!invoice.value) return false
   if (invoice.value.invoice_type === 'proforma') {
@@ -2131,7 +2143,7 @@ const canIssueDraft = computed(() => {
     return true
   }
   if (invoice.value.invoice_type !== 'invoice') return true
-  if (Number(invoice.value.amount_to_pay ?? 0) > 0) return true
+  if (Number(invoice.value.amount_to_pay ?? 0) > 0 || isZeroInvoice.value) return true
   // Faktura k vyplacení (zrcadlí backend InvoiceAmountPolicy::isAllowedRefundInvoice).
   return (supplierStore.currentSupplier?.allow_refund_invoices ?? false)
     && Number(invoice.value.amount_to_pay ?? 0) < 0
@@ -2252,7 +2264,7 @@ const hasPositiveAmountToPay = computed(() => {
 const canMarkPaid = computed(() => {
   if (!invoice.value) return false
   if (invoice.value.invoice_type === 'invoice' && invoice.value.parent_invoice_id) return true
-  return hasPositiveAmountToPay.value
+  return hasPositiveAmountToPay.value || isZeroInvoice.value
 })
 // Doklad k vyplacení (zrcadlí backend RefundDocument::isOpenRefund): jen se zapnutým
 // vyplácením přeplatků u firmy, jinak dobropis zůstává u dosavadního „Uhradit".
@@ -4253,7 +4265,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
 
       <div v-else-if="paymentsLoaded && paymentsRelevant() && invoice.status === 'paid' && payments.length === 0 && !invoice.cash_documents?.length"
         class="bg-neutral-50 border border-neutral-200 rounded-lg px-5 py-4 text-sm text-neutral-600">
-        {{ t('invoice.payments.imported_without_details', { date: invoice.paid_at ? formatDate(invoice.paid_at) : '—' }) }}
+        {{ settledWithoutPaymentText }}
       </div>
 
       <div v-if="pendingEet && isDraft && eet.enabled.value" class="rounded-lg border border-primary-600/30 bg-primary-50 px-5 py-3 text-sm text-primary-700" data-test="eet-pending-hint">

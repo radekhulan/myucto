@@ -29,6 +29,7 @@ use MyInvoice\Support\Sql\AdvanceDrawSql;
 use MyInvoice\Support\Sql\AdvanceSettledSql;
 use MyInvoice\Support\Sql\RetentionSql;
 use MyInvoice\Service\Accounting\Dimension\DimensionFilter;
+use MyInvoice\Support\Sql\NothingToPostSql;
 
 
 /**
@@ -1305,7 +1306,7 @@ final class InvoiceRepository
             } else {
                 $types = PostingService::POSTABLE_ISSUED_INVOICE_TYPES;
                 $where[] = 'i.booked_at IS NULL AND i.invoice_type IN ('
-                    . implode(',', array_fill(0, count($types), '?')) . ')';
+                    . implode(',', array_fill(0, count($types), '?')) . ') AND NOT ' . NothingToPostSql::issued('i');
                 foreach ($types as $t) {
                     $params[] = $t;
                 }
@@ -3397,6 +3398,17 @@ final class InvoiceRepository
     public function refundInvoicesEnabled(int $supplierId): bool
     {
         return \MyInvoice\Service\Invoice\RefundDocument::enabledForSupplier($this->db->pdo(), $supplierId);
+    }
+
+    /** `supplier.allow_zero_invoices` — viz {@see \MyInvoice\Service\Validation\InvoiceAmountPolicy::isZeroInvoice()}. */
+    public function zeroInvoicesEnabled(int $supplierId): bool
+    {
+        if (!$this->db->hasColumn('supplier', 'allow_zero_invoices')) {
+            return false;
+        }
+        $stmt = $this->db->pdo()->prepare('SELECT allow_zero_invoices FROM supplier WHERE id = ?');
+        $stmt->execute([$supplierId]);
+        return (bool) $stmt->fetchColumn();
     }
 
     public function currencyCode(mixed $currencyId): ?string

@@ -10,6 +10,7 @@ use MyInvoice\Service\Accounting\Expense\ExpenseAutoClassifier;
 use MyInvoice\Service\Ai\AiPostingOverrideResolver;
 use MyInvoice\Service\Ai\EmbeddingWriter;
 use MyInvoice\Service\License\CommercialFeatureAccess;
+use MyInvoice\Support\Sql\NothingToPostSql;
 
 /**
  * Zaúčtování dokladu (vydaná/přijatá faktura) z jednoho místa — sdílená logika pro
@@ -276,14 +277,14 @@ final class DocumentAutoPoster
     private function isPostableKind(int $supplierId, string $sourceType, int $docId): bool
     {
         $stmt = $this->db->pdo()->prepare($sourceType === 'invoice'
-            ? 'SELECT invoice_type AS kind, other_item_id FROM invoices WHERE id = ? AND supplier_id = ?'
-            : 'SELECT document_kind AS kind, NULL AS other_item_id FROM purchase_invoices WHERE id = ? AND supplier_id = ?');
+            ? 'SELECT invoice_type AS kind, other_item_id, ' . NothingToPostSql::issued('invoices') . ' AS nothing_to_post FROM invoices WHERE id = ? AND supplier_id = ?'
+            : 'SELECT document_kind AS kind, NULL AS other_item_id, 0 AS nothing_to_post FROM purchase_invoices WHERE id = ? AND supplier_id = ?');
         $stmt->execute([$docId, $supplierId]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);
         if ($row === false) {
             return true; // neexistující doklad ohlásí post() jako dosud
         }
-        if ($row['other_item_id'] !== null) {
+        if ($row['other_item_id'] !== null || (bool) $row['nothing_to_post']) {
             return false;
         }
         return $sourceType === 'invoice'

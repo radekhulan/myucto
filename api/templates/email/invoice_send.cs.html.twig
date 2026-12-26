@@ -1,6 +1,7 @@
 {% extends '_layout.html.twig' %}
 
 {% block content %}
+{% set shows_paid = is_paid and not nothing_to_pay|default(false) %}
 <h1 style="margin:0 0 16px;font-size:22px;font-weight:600;color:#15131D;">
   {% if is_test %}<span style="color:#E8A547;">[TEST] </span>{% endif %}{{ greeting }}
 </h1>
@@ -38,9 +39,9 @@
         </tr>
         {% else %}
         <tr>
-          <td style="padding:8px 0 0;color:#7A748C;border-top:1px solid #E5E0F4;">{% if is_paid %}Uhrazeno{% else %}K úhradě{% endif %}</td>
-          <td style="padding:8px 0 0;border-top:1px solid #E5E0F4;font-size:18px;font-weight:700;color:{% if is_paid %}#2E7D32{% else %}{{ accent }}{% endif %};font-family:monospace;">
-            {% if is_paid %}{{ paid_amount|number_format(2, ',', ' ') }} {{ invoice.currency }} ✓{% else %}{{ amount_to_pay|number_format(2, ',', ' ') }} {{ invoice.currency }}{% endif %}
+          <td style="padding:8px 0 0;color:#7A748C;border-top:1px solid #E5E0F4;">{% if shows_paid %}Uhrazeno{% else %}K úhradě{% endif %}</td>
+          <td style="padding:8px 0 0;border-top:1px solid #E5E0F4;font-size:18px;font-weight:700;color:{% if shows_paid %}#2E7D32{% else %}{{ accent }}{% endif %};font-family:monospace;">
+            {% if shows_paid %}{{ paid_amount|number_format(2, ',', ' ') }} {{ invoice.currency }} ✓{% else %}{{ amount_to_pay|number_format(2, ',', ' ') }} {{ invoice.currency }}{% endif %}
           </td>
         </tr>
         {% endif %}
@@ -61,6 +62,8 @@
     </td>
   </tr>
 </table>
+{% elseif nothing_to_pay|default(false) %}
+<p style="margin:24px 0 8px;font-size:14px;color:#403B52;">Na faktuře není co platit.</p>
 {% elseif is_paid %}
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:24px 0 8px;">
   <tr>

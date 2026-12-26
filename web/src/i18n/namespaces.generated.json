@@ -220,7 +220,8 @@
     "vendor",
     "workReportDisplay",
     "workReportTracking",
-    "work_report_billing"
+    "work_report_billing",
+    "zeroInvoice"
   ],
   "routes": {
     "instance-admin": [
@@ -441,7 +442,8 @@
       "time_billing",
       "vat_classifications",
       "workReportDisplay",
-      "work_report_billing"
+      "work_report_billing",
+      "zeroInvoice"
     ],
     "invoice-detail": [
       "accrual_period",
@@ -470,7 +472,8 @@
       "stock",
       "time_billing",
       "workReportDisplay",
-      "work_report_billing"
+      "work_report_billing",
+      "zeroInvoice"
     ],
     "invoice-edit": [
       "accounting_view",
@@ -494,7 +497,8 @@
       "time_billing",
       "vat_classifications",
       "workReportDisplay",
-      "work_report_billing"
+      "work_report_billing",
+      "zeroInvoice"
     ],
     "invoices-export": [
       "aiGateway",
@@ -1451,7 +1455,8 @@
       "stock",
       "users",
       "vendor",
-      "workReportDisplay"
+      "workReportDisplay",
+      "zeroInvoice"
     ],
     "accounting-activation": [
       "activation",

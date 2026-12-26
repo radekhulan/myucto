@@ -77,6 +77,8 @@ final class RequestApprovalAction
             && !InvoiceAmountPolicy::hasPositiveAmountToPay($invoice)
             && !(InvoiceAmountPolicy::isAllowedRefundInvoice($invoice)
                 && $this->repo->refundInvoicesEnabled((int) $invoice['supplier_id']))
+            && !(InvoiceAmountPolicy::isZeroInvoice($invoice)
+                && $this->repo->zeroInvoicesEnabled((int) $invoice['supplier_id']))
         ) {
             return Json::error($response, 'invalid_amount', InvoiceAmountPolicy::NON_POSITIVE_DRAFT_MESSAGE, 409);
         }

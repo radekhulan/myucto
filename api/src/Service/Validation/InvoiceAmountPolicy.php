@@ -69,12 +69,15 @@ final class InvoiceAmountPolicy
      * @param bool    $allowRefundInvoice `supplier.allow_refund_invoices`: faktura s aspoň
      *                jedním kladným řádkem smí skončit zápornou částkou (doklad k vyplacení)
      * @param ?string $currency kód měny dokladu; bez něj se k vyplacení nezaokrouhluje
+     * @param bool    $allowZeroInvoice `supplier.allow_zero_invoices`: faktura smí mít po
+     *                zaokrouhlení nulovou částku k úhradě, nejde-li jen o záporné řádky
      */
     public static function validatePositiveAmountToPay(
         array $data,
         array $vatRates,
         bool $allowRefundInvoice = false,
         ?string $currency = null,
+        bool $allowZeroInvoice = false,
     ): ?string {
         $type = (string) ($data['invoice_type'] ?? 'invoice');
         if (!self::requiresPositiveDraftAmountToPay($type, self::advanceLinkId($data))) {
@@ -142,7 +145,7 @@ final class InvoiceAmountPolicy
         if ($amountToPay > 0) {
             return null;
         }
-        if ($allowRefundInvoice && $amountToPay < 0 && $type === 'invoice' && self::hasPositiveItem($items)) {
+        if (($allowRefundInvoice || $allowZeroInvoice) && $type === 'invoice' && self::hasNonNegativeItem($items)) {
             $mode = (string) ($data['rounding_mode'] ?? 'auto');
             if ($currency !== null && in_array($mode, InvoiceRounding::MODES, true)) {
                 $amountToPay = round($amountToPay + InvoiceRounding::adjustment(
@@ -153,7 +156,10 @@ final class InvoiceAmountPolicy
                     $type,
                 ), 2);
             }
-            if ($amountToPay < 0) {
+            if ($allowRefundInvoice && $amountToPay < 0 && self::hasPositiveItem($items)) {
+                return null;
+            }
+            if ($allowZeroInvoice && $amountToPay === 0.0) {
                 return null;
             }
         }
@@ -191,15 +197,32 @@ final class InvoiceAmountPolicy
      */
     public static function hasPositiveItem(array $items): bool
     {
+        return self::maxItemAmount($items) > 0;
+    }
+
+    /**
+     * Aspoň jeden řádek, který není záporný (stačí i zboží za 0 Kč). Doklad jen ze záporných
+     * řádků, který se na nulu teprve zaokrouhlí, patří na dobropis.
+     *
+     * @param array<mixed> $items
+     */
+    private static function hasNonNegativeItem(array $items): bool
+    {
+        return self::maxItemAmount($items) >= 0;
+    }
+
+    /** @param array<mixed> $items */
+    private static function maxItemAmount(array $items): float
+    {
+        $max = -INF;
         foreach ($items as $item) {
-            if (!is_array($item) || !is_numeric($item['quantity'] ?? null) || !is_numeric($item['unit_price_without_vat'] ?? null)) {
+            if (!is_array($item) || InvoiceItemKind::isText($item)
+                || !is_numeric($item['quantity'] ?? null) || !is_numeric($item['unit_price_without_vat'] ?? null)) {
                 continue;
             }
-            if (round((float) $item['quantity'] * (float) $item['unit_price_without_vat'], 2) > 0) {
-                return true;
-            }
+            $max = max($max, round((float) $item['quantity'] * (float) $item['unit_price_without_vat'], 2));
         }
-        return false;
+        return $max;
     }
 
     /**
@@ -212,6 +235,19 @@ final class InvoiceAmountPolicy
         return (string) ($invoice['invoice_type'] ?? 'invoice') === 'invoice'
             && round((float) ($invoice['amount_to_pay'] ?? 0), 2) < 0
             && self::hasPositiveItem((array) ($invoice['items'] ?? []));
+    }
+
+    /**
+     * Uložená nulová faktura, kterou smí vystavit dodavatel se zapnutým `allow_zero_invoices`
+     * (volající to ověří sám). Není na ní co platit, takže je po vystavení rovnou uhrazená.
+     * Fakturu krytou zálohou řeší {@see shouldAutoMarkPaidOnIssue()}.
+     */
+    public static function isZeroInvoice(array $invoice): bool
+    {
+        return (string) ($invoice['invoice_type'] ?? 'invoice') === 'invoice'
+            && self::advanceLinkId($invoice) === null
+            && round((float) ($invoice['amount_to_pay'] ?? 0), 2) === 0.0
+            && self::hasNonNegativeItem((array) ($invoice['items'] ?? []));
     }
 
     /**

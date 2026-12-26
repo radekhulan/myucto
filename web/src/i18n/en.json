@@ -481,6 +481,7 @@
       "supplier_web": "Company website",
       "is_test": "Whether this is a test message",
       "is_paid": "Whether the document is fully paid",
+      "nothing_to_pay": "Whether it is a zero invoice with nothing to pay",
       "payment_method": "Document payment method (for example card or cash)",
       "payment_gateway_name": "Payment gateway name saved on the document, if provided",
       "intro": "Message introduction prepared for the HTML body",
@@ -28501,6 +28502,13 @@
     "negative_item_hint": "Enter a discount or a return as a negative quantity or a negative price. When deductions exceed the supply, the document ends with an amount to refund to the customer.",
     "settings_label": "Allow settlements with an amount to refund",
     "settings_hint": "An invoice whose deductions (e.g. returned packaging or an overpayment) exceed the supply may end with a negative amount. Refunds are then offered in payment orders and in the cash register."
+  },
+  "zeroInvoice": {
+    "editor_info": "There will be nothing to pay on this invoice, it will be marked as paid right after issuing.",
+    "negative_item_hint": "Enter a discount as a negative quantity or a negative unit price. The final amount due may be zero, but not negative.",
+    "nothing_to_pay": "There is nothing to pay on this invoice.",
+    "settings_label": "Allow zero invoices",
+    "settings_hint": "An invoice for free goods, or one whose full price is deducted by a discount or a negative line, may end with 0 to pay. It is marked as paid right after issuing and no cash document or EET receipt is created."
   },
   "monthly_report": {
     "title": "Monthly report",

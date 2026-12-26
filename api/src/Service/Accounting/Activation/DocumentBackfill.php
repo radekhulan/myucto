@@ -11,6 +11,7 @@ use MyInvoice\Service\Accounting\DocumentPostingGroup;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\TakenOverRecord;
+use MyInvoice\Support\Sql\NothingToPostSql;
 use PDO;
 
 final class DocumentBackfill
@@ -363,6 +364,7 @@ final class DocumentBackfill
             'invoice' => "{$alias}.status NOT IN ('draft','cancelled')
                 AND {$alias}.other_item_id IS NULL
                 AND {$alias}.invoice_type IN ('" . implode("','", PostingService::POSTABLE_ISSUED_INVOICE_TYPES) . "')
+                AND NOT " . NothingToPostSql::issued($alias) . "
                 AND " . OpeningBalanceDocuments::notInOpeningSql('invoice', $alias),
             'purchase_invoice' => "{$alias}.status IN ('received','booked','paid')
                 AND {$alias}.document_kind <> 'advance'

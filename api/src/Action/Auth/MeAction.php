@@ -94,6 +94,9 @@ final class MeAction
             // Zjednodušený doklad bez převodu (migrace 2538), bez migrace vypnuto.
             $simplifiedSelect .= ', ' . ($this->db->hasColumn('supplier', 'simplified_no_bank_transfer')
                 ? 'simplified_no_bank_transfer' : '0 AS simplified_no_bank_transfer');
+            // Nulová faktura (migrace 2541), výchozí vypnuto i bez migrace.
+            $simplifiedSelect .= ', ' . ($this->db->hasColumn('supplier', 'allow_zero_invoices')
+                ? 'allow_zero_invoices' : '0 AS allow_zero_invoices');
             // Rozpis slevy z ceníku na PDF (migrace 2035), stejná pojistka pro instalaci pozadu s migrací.
             $lineDiscountSelect = $this->db->hasColumn('supplier', 'invoice_pdf_show_line_discount')
                 ? 'invoice_pdf_show_line_discount'
@@ -268,6 +271,8 @@ final class MeAction
             $s['default_rounding_mode'] = InvoiceRounding::orDefault($s['default_rounding_mode'] ?? null);
             // Vyúčtování s výsledkem k vyplacení (migrace 1937) — editor povolí zápornou fakturu.
             $s['allow_refund_invoices']    = (bool) ($s['allow_refund_invoices'] ?? false);
+            // Nulová faktura (migrace 2541), editor ji podle volby pustí.
+            $s['allow_zero_invoices']      = (bool) ($s['allow_zero_invoices'] ?? false);
             // Zjednodušený doklad (migrace 2037), editor podle ní předvyplní „netisknout
             // odběratele" při zaškrtnutí zjednodušeného dokladu.
             $s['simplified_hide_customer_default'] = (bool) ($s['simplified_hide_customer_default'] ?? false);

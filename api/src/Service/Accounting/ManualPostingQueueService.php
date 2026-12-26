@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Accounting;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\BankPostingSuggestionRepository;
+use MyInvoice\Support\Sql\NothingToPostSql;
 use PDO;
 
 /**
@@ -135,6 +136,7 @@ final class ManualPostingQueueService
                 WHERE i.supplier_id = ? AND i.booked_at IS NULL
                   AND i.status NOT IN ('draft','cancelled')
                   AND i.invoice_type IN ('invoice','credit_note','tax_document','penalty')
+                  AND NOT " . NothingToPostSql::issued('i') . "
                 ORDER BY i.issue_date DESC, i.id DESC";
         $stmt = $this->db->pdo()->prepare($sql);
         $stmt->execute([$supplierId]);

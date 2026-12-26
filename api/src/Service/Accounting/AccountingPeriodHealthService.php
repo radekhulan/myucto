@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Support\Sql\NothingToPostSql;
 use PDO;
 
 /**
@@ -164,7 +165,7 @@ final class AccountingPeriodHealthService
             'SELECT COUNT(*) AS cnt, MIN(d.issue_date) AS min_date, MAX(d.issue_date) AS max_date
                FROM (
                     SELECT issue_date FROM invoices
-                     WHERE supplier_id = :sid AND ' . self::INVOICE_SCOPE . '
+                     WHERE supplier_id = :sid AND ' . self::INVOICE_SCOPE . ' AND NOT ' . NothingToPostSql::issued('invoices') . '
                     UNION ALL
                     SELECT issue_date FROM purchase_invoices
                      WHERE supplier_id = :sid2 AND ' . self::PURCHASE_SCOPE . '

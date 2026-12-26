@@ -280,6 +280,8 @@ export interface Supplier {
    * v platebních příkazech a výplatu v hotovosti.
    */
   allow_refund_invoices: boolean
+  /** Nulová faktura (migrace 2541): faktura smí mít k úhradě 0 a po vystavení je rovnou uhrazená, výchozí vypnuto. */
+  allow_zero_invoices: boolean
   /** Vydaný dobropis k nezaplacené faktuře se při vystavení hned započte i v podvojném účetnictví (migrace 2410), výchozí vypnuto. */
   credit_note_auto_offset: boolean
   /** Výkazy práce (rozpracované koncepty) na úvodní stránce, výchozí zapnuto. */

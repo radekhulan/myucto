@@ -13,6 +13,7 @@ use MyInvoice\Service\Accounting\GoPay\GoPayPendingService;
 use MyInvoice\Service\Eet\PaymentEventReconciliation;
 use MyInvoice\Service\Pdf\InvoicePdfRenderer;
 use MyInvoice\Service\Stats\StatsRecomputer;
+use MyInvoice\Service\Validation\InvoiceAmountPolicy;
 use PDO;
 
 /**
@@ -461,6 +462,25 @@ final class InvoicePaymentService
             }
             throw $e;
         }
+    }
+
+    /**
+     * Stav uhrazenosti po opravě vystaveného dokladu, která fakturu vynulovala, nebo z nulové
+     * udělala kladnou či zápornou. Na nulové není co platit (uhrazená ke dni vystavení),
+     * jinak se znovu otevře. Doklady s platbou řídí {@see recomputeLocked()}.
+     *
+     * @param array<string,mixed> $before doklad před opravou
+     * @param array<string,mixed> $after  týž doklad po uložení a přepočtu
+     */
+    public function syncZeroInvoice(array $before, array $after): void
+    {
+        $isZero = InvoiceAmountPolicy::isZeroInvoice($after);
+        if ($isZero === InvoiceAmountPolicy::isZeroInvoice($before)
+            || abs((float) ($after['paid_total'] ?? 0)) >= 0.005
+            || (!$isZero && InvoiceAmountPolicy::shouldAutoMarkPaidOnIssue($after))) {
+            return;
+        }
+        $this->setSettledStatus((int) $after['id'], (int) $after['supplier_id'], $isZero ? (string) $after['issue_date'] : null, null);
     }
 
     /** @deprecated Použij {@see markRefunded()}; zůstává kvůli volajícím z doby jen dobropisů. */

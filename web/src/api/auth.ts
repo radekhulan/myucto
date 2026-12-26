@@ -73,6 +73,8 @@ export interface SupplierBrief {
   payment_gateway_name?: string | null
   /** Vyúčtování s výsledkem k vyplacení (migrace 1937): editor povolí zápornou fakturu. */
   allow_refund_invoices: boolean
+  /** Nulová faktura (migrace 2541): editor povolí částku k úhradě 0. */
+  allow_zero_invoices?: boolean
   /** Výkazy práce (rozpracované koncepty) na úvodní stránce, výchozí zapnuto. */
   dashboard_work_reports?: boolean
   /** Interní štítky na fakturách a šablonách pravidelné fakturace (migrace 2349), výchozí vypnuto. */

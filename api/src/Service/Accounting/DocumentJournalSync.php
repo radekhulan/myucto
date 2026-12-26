@@ -10,6 +10,7 @@ use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Service\Ai\AiPostingOverrideResolver;
 use MyInvoice\Service\PurchaseInvoice\PurchaseItemReferences;
+use MyInvoice\Support\Sql\NothingToPostSql;
 
 /**
  * DocumentJournalSync — konzistenční brána mezi dokladem a účetním deníkem (audit
@@ -108,7 +109,8 @@ final class DocumentJournalSync
      *
      * @param 'invoice'|'purchase_invoice' $sourceType
      * @param array{posted_by?:?int, user_id?:?int, ip?:?string, user_agent?:?string} $meta
-     * @return array{reversed_entry_id:int, reversal_entry_id:int, new_entry_id:int}|null
+     * @return array{reversed_entry_id:int, reversal_entry_id:int, new_entry_id:?int}|null new_entry_id je null,
+     *         když po opravě na nulu není co zaúčtovat ({@see NothingToPostSql})
      *
      * @throws PostingException storno/re-post nelze zaúčtovat (dnešek zamčený / bez období) → volající to vrátí jako chybu
      */
@@ -138,6 +140,11 @@ final class DocumentJournalSync
                     // Nativní větev zachovává dosavadní odpojení opraveného originálu.
                     // Převzatá skupina si uchová historické vlastnictví pro smír i audit.
                     $this->journal->detachSource($entryId, $supplierId);
+                }
+
+                if ($this->nothingToPost($supplierId, $sourceType, $sourceId)) {
+                    $this->clearBooked($supplierId, $sourceId);
+                    return ['reversed_entry_id' => $entryId, 'reversal_entry_id' => $reversalId, 'new_entry_id' => null];
                 }
 
                 // Znovu zaúčtuj opravený doklad do AKTUÁLNÍHO otevřeného období (dnešek).
@@ -188,6 +195,11 @@ final class DocumentJournalSync
             (new DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $sourceType, $sourceId, $meta): ?int {
                 $members = (new DocumentPostingGroup($this->db))->active($supplierId, $sourceType, $sourceId, true);
                 if ($members === []) return null;
+                if ($this->nothingToPost($supplierId, $sourceType, $sourceId)) {
+                    $this->reverseActive($supplierId, $sourceType, $sourceId, ['description' => 'Storno zápisu při opravě dokladu na nulu'] + $meta, detachRemaining: false);
+                    $this->clearBooked($supplierId, $sourceId);
+                    return null;
+                }
                 $existing = $members[0];
 
                 $lines = $sourceType === 'invoice'
@@ -221,6 +233,23 @@ final class DocumentJournalSync
                 return $this->posting->postDocument($supplierId, $sourceType, $sourceId, $lines, $postMeta);
             }),
         );
+    }
+
+    private function clearBooked(int $supplierId, int $invoiceId): void
+    {
+        $this->db->pdo()->prepare('UPDATE invoices SET booked_at = NULL, booked_by = NULL WHERE id = ? AND supplier_id = ?')
+            ->execute([$invoiceId, $supplierId]);
+    }
+
+    /** Faktura opravená na nulu: starý zápis se jen stornuje, nový nemá z čeho vzniknout. */
+    private function nothingToPost(int $supplierId, string $sourceType, int $sourceId): bool
+    {
+        if ($sourceType !== 'invoice') {
+            return false;
+        }
+        $stmt = $this->db->pdo()->prepare('SELECT 1 FROM invoices WHERE id = ? AND supplier_id = ? AND ' . NothingToPostSql::issued('invoices'));
+        $stmt->execute([$sourceId, $supplierId]);
+        return $stmt->fetchColumn() !== false;
     }
 
     /**

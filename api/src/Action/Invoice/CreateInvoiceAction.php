@@ -171,13 +171,15 @@ final class CreateInvoiceAction
         // Dvě různá tuzemska by u dodavatele identifikovaného mimo ČR znamenala, že
         // validace zakáže sazbu, kterou import a výkazy považují za domácí.
         $allowRefund = $this->repo->refundInvoicesEnabled(SupplierGuard::currentId($request));
+        $allowZero = $this->repo->zeroInvoicesEnabled(SupplierGuard::currentId($request));
         $errors = InvoiceValidation::invoice(
             $body,
             $this->repo->vatRateMap(),
             $this->repo->vatRateCountryMap(),
             $this->ossDeriver->domesticCountry(SupplierGuard::currentId($request)),
             $allowRefund,
-            $allowRefund ? $this->repo->currencyCode($body['currency_id'] ?? null) : null,
+            $allowRefund || $allowZero ? $this->repo->currencyCode($body['currency_id'] ?? null) : null,
+            $allowZero,
         );
         if (!empty($errors)) {
             return Json::error($response, 'validation_failed', 'Validace selhala', 400, ['fields' => $errors]);

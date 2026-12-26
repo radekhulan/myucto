@@ -38,7 +38,8 @@ final class InvoiceValidation
      *                                aby validace a derivace OSS mluvily o témž tuzemsku.
      *                                K čemu slouží, viz komentář u kontroly cizí sazby níž
      * @param bool                    $allowRefundInvoice `supplier.allow_refund_invoices`
-     * @param ?string                 $currencyCode kód měny dokladu (zaokrouhlení částky k vyplacení)
+     * @param ?string                 $currencyCode kód měny dokladu (zaokrouhlení částky k vyplacení a nulové faktury)
+     * @param bool                    $allowZeroInvoice `supplier.allow_zero_invoices`
      * @return array<string, string[]>
      */
     public static function invoice(
@@ -48,6 +49,7 @@ final class InvoiceValidation
         ?string $domesticCountry = null,
         bool $allowRefundInvoice = false,
         ?string $currencyCode = null,
+        bool $allowZeroInvoice = false,
     ): array {
         $err = [];
         $domestic = self::normalizedCountry($domesticCountry) ?? self::FALLBACK_DOMESTIC_COUNTRY;
@@ -228,7 +230,7 @@ final class InvoiceValidation
         }
 
         if ($vatRates !== null) {
-            $amountError = InvoiceAmountPolicy::validatePositiveAmountToPay($data, $vatRates, $allowRefundInvoice, $currencyCode);
+            $amountError = InvoiceAmountPolicy::validatePositiveAmountToPay($data, $vatRates, $allowRefundInvoice, $currencyCode, $allowZeroInvoice);
             if ($amountError !== null) {
                 $err['amount_to_pay'][] = $amountError;
             }

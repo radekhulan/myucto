@@ -10,6 +10,7 @@ use MyInvoice\Repository\UserSupplierRepository;
 use MyInvoice\Service\Accounting\Bank\BankPostingPreview;
 use MyInvoice\Service\Accounting\Bank\BankRuleMatcher;
 use MyInvoice\Service\Accounting\Learning\LearningStatsProvider;
+use MyInvoice\Support\Sql\NothingToPostSql;
 use PDO;
 
 final class AutomationFeedService
@@ -542,7 +543,7 @@ final class AutomationFeedService
     private function unbookedInvoices(array $ids, FeedQuery $query, array $canWrite): array
     {
         [$in, $params] = $this->inClause($ids);
-        $where = ["i.supplier_id IN ($in)", "i.booked_at IS NULL", "i.status NOT IN ('draft','cancelled')", "i.invoice_type IN ('invoice','credit_note','tax_document','penalty')"];
+        $where = ["i.supplier_id IN ($in)", "i.booked_at IS NULL", "i.status NOT IN ('draft','cancelled')", "i.invoice_type IN ('invoice','credit_note','tax_document','penalty')", 'NOT ' . NothingToPostSql::issued('i')];
         if ($query->from !== null) { $where[] = 'i.issue_date >= ?'; $params[] = $query->from; }
         if ($query->to !== null) { $where[] = 'i.issue_date <= ?'; $params[] = $query->to; }
         $stmt = $this->db->pdo()->prepare(
@@ -663,7 +664,7 @@ final class AutomationFeedService
     private function unbookedDocumentCount(int $supplierId): int
     {
         $stmt = $this->db->pdo()->prepare(
-            "SELECT (SELECT COUNT(*) FROM invoices WHERE supplier_id=? AND booked_at IS NULL AND status NOT IN ('draft','cancelled') AND invoice_type IN ('invoice','credit_note','tax_document','penalty'))
+            "SELECT (SELECT COUNT(*) FROM invoices WHERE supplier_id=? AND booked_at IS NULL AND status NOT IN ('draft','cancelled') AND invoice_type IN ('invoice','credit_note','tax_document','penalty') AND NOT " . NothingToPostSql::issued('invoices') . ")
                   +(SELECT COUNT(*) FROM purchase_invoices WHERE supplier_id=? AND booked_at IS NULL AND status NOT IN ('draft','cancelled') AND document_kind <> 'advance')"
         );
         $stmt->execute([$supplierId, $supplierId]); return (int) $stmt->fetchColumn();

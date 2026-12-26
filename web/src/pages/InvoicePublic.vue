@@ -75,6 +75,7 @@ const isOverdue = computed(() => {
 
 const statusBadge = computed(() => {
   if (isCancelled.value) return { text: tt('Stornováno', 'Cancelled'), cls: 'bg-neutral-100 text-neutral-600' }
+  if (inv.value?.nothing_to_pay) return { text: tt('Není co platit', 'Nothing to pay'), cls: 'bg-success-50 text-success-600' }
   if (isPaid.value)      return { text: tt('Uhrazeno', 'Paid'), cls: 'bg-success-50 text-success-600' }
   if (isOverdue.value)   return { text: tt('Po splatnosti', 'Overdue'), cls: 'bg-danger-50 text-danger-500' }
   if (inv.value?.payment_status === 'partially_paid' || (inv.value?.paid_total ?? 0) > 0)
@@ -158,7 +159,7 @@ const supplierWebHref = computed<string | null>(() => {
 
 const showPayPanel = computed(() =>
   !!inv.value && !isCancelled.value
-  && (isPaid.value || inv.value.payment_method !== 'bank_transfer' || !!data.value?.bank))
+  && (isPaid.value || inv.value.nothing_to_pay || inv.value.payment_method !== 'bank_transfer' || !!data.value?.bank))
 
 const pdfUrl = computed(() => publicInvoiceApi.pdfUrl(token.value, true))
 const isdocUrl = computed(() => publicInvoiceApi.isdocUrl(token.value))
@@ -304,7 +305,11 @@ onMounted(async () => {
                 <div class="text-[11px] text-neutral-500 uppercase tracking-wide mt-1">{{ tt('QR platba', 'QR payment') }}</div>
               </div>
               <div class="flex-1 w-full">
-                <template v-if="isPaid">
+                <template v-if="inv.nothing_to_pay">
+                  <h2 class="text-lg font-semibold text-success-600 mb-1">{{ fmtMoney(0) }}</h2>
+                  <p class="text-sm text-neutral-600">{{ tt('Na faktuře není co platit.', 'There is nothing to pay on this invoice.') }}</p>
+                </template>
+                <template v-else-if="isPaid">
                   <h2 class="text-lg font-semibold text-success-600 mb-1">✓ {{ tt('Uhrazeno', 'Paid') }}</h2>
                   <p class="text-sm text-neutral-600">
                     {{ inv.payment_method === 'card' ? tt('Platba proběhla kartou.', 'Paid by card.')

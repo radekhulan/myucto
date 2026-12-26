@@ -2213,7 +2213,9 @@ final class PostingService
         $net = round($net + $deduction['base'], 2);
         $totalCzk = round($totalCzk + $deduction['base'], 2);
 
-        if ($net + $vat + $ossNet + $ossVat + $voucherNet === 0.0) {
+        // Po složkách, ne součtem: zboží s daní minus řádek bez daně dá dohromady nulu, daň ale
+        // do přiznání vstupuje a v deníku být musí.
+        if (array_filter([$net, $vat, $ossNet, $ossVat, $voucherNet], static fn (float $v): bool => self::cents($v) !== 0) === []) {
             throw new PostingException('document_not_postable', 'Faktura #' . $invoiceId . ' nemá DPH řádky k zaúčtování (proforma/storno?).');
         }
 
@@ -2276,12 +2278,14 @@ final class PostingService
         $lines = [];
         // Saldokonto 311 nese i cizí měnu/kurz/částku (§4/12 — přecenění §24/6). U vyúčtování
         // zálohy s DDKP je předpis vyšší o vrácený základ, cizoměnová stopa musí sedět s ním.
-        $lines[] = $this->withForeign(
-            $this->line($receivable, $receivableSide, abs($totalCzk), $cc),
-            $inv,
-            $rate,
-            $deduction['active'] ? (float) $inv['total_with_vat'] + $deduction['foreign_base'] : null,
-        );
+        if (self::cents($totalCzk) !== 0) {
+            $lines[] = $this->withForeign(
+                $this->line($receivable, $receivableSide, abs($totalCzk), $cc),
+                $inv,
+                $rate,
+                $deduction['active'] ? (float) $inv['total_with_vat'] + $deduction['foreign_base'] : null,
+            );
+        }
         // Výnos je výnos bez ohledu na to, kterému státu patří daň — OSS základ jde na
         // TÝŽ výnosový účet (a do téhož rozpadu; revenueWeights počítá váhy ze VŠECH
         // položek dokladu, tedy i z těch OSS, takže by rozpad jinak nesouhlasil).

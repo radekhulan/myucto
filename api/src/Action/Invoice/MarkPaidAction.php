@@ -52,7 +52,8 @@ final class MarkPaidAction
         if (!in_array($invoice['status'], ['issued', 'sent', 'reminded'], true)) {
             return Json::error($response, 'invalid_state', 'Lze označit jako zaplacené jen vystavenou nebo odeslanou fakturu.', 409);
         }
-        if (!InvoiceAmountPolicy::canBeMarkedPaid($invoice)) {
+        if (!InvoiceAmountPolicy::canBeMarkedPaid($invoice)
+            && !(InvoiceAmountPolicy::isZeroInvoice($invoice) && $this->repo->zeroInvoicesEnabled((int) $invoice['supplier_id']))) {
             return Json::error($response, 'invalid_amount', InvoiceAmountPolicy::NON_POSITIVE_MARK_PAID_MESSAGE, 409);
         }
 

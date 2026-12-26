@@ -481,6 +481,7 @@
       "supplier_web": "Webové stránky firmy",
       "is_test": "Příznak testovací zprávy",
       "is_paid": "Příznak plně uhrazeného dokladu",
+      "nothing_to_pay": "Příznak nulové faktury, na které není co platit",
       "payment_method": "Způsob úhrady dokladu (např. card nebo cash)",
       "payment_gateway_name": "Název platební brány uložený na dokladu, pokud byl vyplněn",
       "intro": "Úvodní text zprávy připravený pro HTML tělo",
@@ -28501,6 +28502,13 @@
     "negative_item_hint": "Slevu nebo vratku zadejte záporným množstvím nebo zápornou cenou. Když odpočty převáží plnění, doklad skončí částkou k vrácení zákazníkovi.",
     "settings_label": "Povolit vyúčtování s částkou k vyplacení",
     "settings_hint": "Faktura, u které odpočty (např. vrácené obaly nebo přeplatek) převáží plnění, smí skončit zápornou částkou. Vratky se pak nabízí v platebních příkazech a v pokladně."
+  },
+  "zeroInvoice": {
+    "editor_info": "Na faktuře nebude co platit, po vystavení bude rovnou uhrazená.",
+    "negative_item_hint": "Slevu zadejte záporným množstvím nebo zápornou cenou. Výsledná částka dokladu smí být nula, ne záporná.",
+    "nothing_to_pay": "Na faktuře není co platit.",
+    "settings_label": "Povolit nulovou fakturu",
+    "settings_hint": "Faktura za zboží zdarma, nebo když celou cenu odečte sleva či záporná položka, smí mít k úhradě 0. Po vystavení je rovnou uhrazená a nevzniká k ní pokladní doklad ani účtenka EET."
   },
   "monthly_report": {
     "title": "Měsíční přehled",

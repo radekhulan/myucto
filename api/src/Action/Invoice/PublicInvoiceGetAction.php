@@ -134,6 +134,7 @@ final class PublicInvoiceGetAction
         // „Zaplaceno" stejně jako PDF a e-mail; holý status 'paid' by u faktury
         // s dodatečně přidanými položkami zatajil doplatek.
         $publicInvoice['is_paid'] = \MyInvoice\Service\Invoice\InvoicePaidState::isEffectivelyPaid($invoice);
+        $publicInvoice['nothing_to_pay'] = \MyInvoice\Service\Invoice\InvoicePaidState::nothingToPay($invoice);
         // Pozastávka: stejné rozdělení úhrady jako v PDF (Celkem, pozastávka, K úhradě nyní).
         $publicInvoice['retention'] = \MyInvoice\Service\Invoice\InvoiceRetention::has($invoice)
             ? \MyInvoice\Service\Pdf\InvoicePdfRenderer::retentionView($invoice)

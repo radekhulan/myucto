@@ -59,6 +59,7 @@ function syncSupplierStore(s: Supplier) {
     default_rounding_mode: s.default_rounding_mode ?? 'auto',
     payment_gateway_name: s.payment_gateway_name ?? null,
     allow_refund_invoices: s.allow_refund_invoices ?? false,
+    allow_zero_invoices: s.allow_zero_invoices ?? false,
     simplified_hide_customer_default: s.simplified_hide_customer_default ?? false,
     simplified_no_bank_transfer: s.simplified_no_bank_transfer ?? false,
     invoice_pdf_show_line_discount: s.invoice_pdf_show_line_discount ?? false,
@@ -607,6 +608,7 @@ async function saveSupplier() {
       default_rounding_mode: supplier.value.default_rounding_mode ?? 'auto',
       payment_gateway_name: supplier.value.payment_gateway_name?.trim() || null,
       allow_refund_invoices: supplier.value.allow_refund_invoices ?? false,
+      allow_zero_invoices: supplier.value.allow_zero_invoices ?? false,
       credit_note_auto_offset: supplier.value.credit_note_auto_offset ?? false,
       dashboard_work_reports: supplier.value.dashboard_work_reports ?? true,
       tags_enabled: supplier.value.tags_enabled ?? false,
@@ -1294,6 +1296,13 @@ async function confirmTaxRepDelete() {
               <span class="font-medium">{{ t('refundInvoice.settings_label') }}</span>
             </label>
             <p class="text-xs text-neutral-500 mt-1 ml-6">{{ t('refundInvoice.settings_hint') }}</p>
+          </div>
+          <div class="md:col-span-2">
+            <label class="flex items-center gap-2 text-sm">
+              <input v-model="supplier.allow_zero_invoices" type="checkbox" class="rounded border-neutral-300 text-primary-600" data-test="allow-zero-invoices" />
+              <span class="font-medium">{{ t('zeroInvoice.settings_label') }}</span>
+            </label>
+            <p class="text-xs text-neutral-500 mt-1 ml-6">{{ t('zeroInvoice.settings_hint') }}</p>
           </div>
           <div class="md:col-span-2">
             <label class="flex items-center gap-2 text-sm">

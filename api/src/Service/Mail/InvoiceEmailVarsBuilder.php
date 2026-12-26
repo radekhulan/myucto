@@ -147,6 +147,8 @@ final class InvoiceEmailVarsBuilder
             // Vyúčtování s výsledkem k vyplacení: šablona místo „K úhradě" tiskne
             // „K vrácení" s kladnou částkou (stejné pravidlo jako PDF).
             'refund_amount'  => InvoicePdfRenderer::refundInvoiceAmount($invoice),
+            // Nulová faktura: „není co platit" místo „uhrazeno v hotovosti" (stejně jako PDF).
+            'nothing_to_pay' => InvoicePaidState::nothingToPay($invoice),
             // Trvalý odkaz na web fakturu do e-mailu; token vzniká lazy při
             // prvním odeslání. Null pro draft (test e-mail), bez app.url a při
             // vypnuté web faktuře (InvoicePublicLinkFeature).

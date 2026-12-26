@@ -433,7 +433,7 @@ Rozdíl mezi stornem a dobropisem a zaúčtování dobropisu viz [§ 15.9.9](#15
 | Co vidíte | Proč | Co udělat |
 |---|---|---|
 | „Faktura musí mít aspoň jednu položku.“ | Vystavit nelze doklad bez položek; textové řádky se mezi položky nepočítají. Koncept bez položek uložit lze | Před vystavením přidejte položku tlačítkem **+ Přidat položku** |
-| „Výsledná částka k úhradě musí být větší než 0. Pro čistě záporný nebo nulový doklad použij dobropis.“ | Faktura nesmí skončit zápornou částkou | Vystavte dobropis, nebo zapněte vyúčtování s částkou k vyplacení ([§ 15.9.4](#1594-sumar-vpravo)) |
+| „Výsledná částka k úhradě musí být větší než 0. Pro čistě záporný nebo nulový doklad použij dobropis.“ | Faktura nesmí skončit nulou ani zápornou částkou | Vystavte dobropis, nebo zapněte nulovou fakturu či vyúčtování s částkou k vyplacení ([§ 15.9.4](#1594-sumar-vpravo)) |
 | „Pozastávka musí být menší než částka k úhradě dokladu.“ | Po změně položek nebo odečtu zálohy je pozastávka stejně velká nebo větší než K úhradě | Snižte pozastávku nebo ji odeberte v **Dalším nastavení dokladu** ([§ 15.9.4](#1594-sumar-vpravo)) |
 | Upomínka: „Zbývá uhradit jen pozastávka, která ještě není splatná.“ | Část k úhradě nyní je uhrazená a pozastávka ještě není splatná nebo nemá datum | Po předání díla nastavte v detailu faktury splatnost pozastávky; upomínat jde až po ní |
 | Chyba „Číslo už existuje…“ | Ručně zadané číslo už je u jiné faktury téhož dodavatele | Číslo změňte, nebo pole nechte prázdné |
@@ -1222,6 +1222,35 @@ hotovosti.“. Dobropisy si ponechávají své texty.
 
 Stejně se se zapnutou volbou vyplácí i **dobropis** placený hotově. Peníze vrácené mimo
 aplikaci označíte akcí **Označit jako vyplaceno**.
+
+#### Nulová faktura
+
+Někdy má faktura skončit na 0 Kč: zákazník dostane zboží zdarma, nebo celou cenu odečtete
+slevou či zápornou položkou. Takový doklad vystavíte jako běžnou fakturu, zákazník na něm
+uvidí položky i odečet a sklad se vydá jako obvykle.
+
+Funkci zapnete v `Nastavení`, záložce **Fakturace**, volbou **Povolit nulovou fakturu**. Bez ní
+editor dál vyžaduje kladnou částku k úhradě.
+
+Se zapnutou volbou:
+
+- Faktura (ne zálohová) smí mít **K úhradě** přesně 0, pokud má aspoň jeden řádek, který není
+  záporný. Stačí i zboží za 0 Kč. Doklad **jen se zápornými řádky** patří na dobropis.
+- Po vystavení je rovnou **Zaplaceno** s datem vystavení. Nevzniká k ní pokladní doklad ani
+  účtenka EET a na PDF, v e-mailu i na webové faktuře stojí „Na faktuře není co platit.“
+- Když vystavenou nulovou fakturu upravíte a částka už nulová není, vrátí se mezi neuhrazené.
+  Úprava zpět na nulu ji zase uhradí.
+- DPH se počítá po řádcích jako u každé faktury. Když má odečet jinou sazbu než zboží, součet
+  je sice nula, ale daň zůstává a vstupuje do přiznání, kontrolního hlášení i do deníku.
+- Nulová faktura bez základu a daně nemá v podvojném účetnictví co zaúčtovat, proto se nehlásí
+  mezi doklady k zaúčtování. Když na nulu opravíte už zaúčtovanou fakturu, její zápis se stornuje.
+
+Pravidelná fakturace a převod nabídky na fakturu nulový doklad nevytvoří ani se zapnutou volbou.
+
+> [!WARNING]
+> Zboží nebo služba zdarma může podléhat DPH, i když zákazník nic neplatí (například obchodní
+> dárek s pořizovací cenou nad 500 Kč bez daně). Aplikace takovou daň sama nedoplní, postup
+> proberte s účetní.
 
 #### Pozastávka
 

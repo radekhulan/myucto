@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Accounting;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\BankPostingSuggestionRepository;
+use MyInvoice\Support\Sql\NothingToPostSql;
 
 /**
  * Jediné místo, které říká „co ještě není zaúčtované" — a KAM na to uživatel klikne.
@@ -81,7 +82,8 @@ final class UnbookedDocumentsCounter
               WHERE supplier_id = ?
                 AND booked_at IS NULL
                 AND status NOT IN ('draft', 'cancelled')
-                AND invoice_type IN ({$placeholders})"
+                AND invoice_type IN ({$placeholders})
+                AND NOT " . NothingToPostSql::issued('invoices')
         );
         $stmt->execute(array_merge([$supplierId], $types));
 

@@ -77,6 +77,8 @@ final class AutoIssueAndSendService
             if (InvoiceAmountPolicy::hasMissingManualPrice((array) ($invoice['items'] ?? []))) {
                 throw new \DomainException(InvoiceAmountPolicy::MANUAL_PRICE_MISSING_MESSAGE);
             }
+            $zeroInvoice = InvoiceAmountPolicy::isZeroInvoice($invoice)
+                && $this->repo->zeroInvoicesEnabled((int) $invoice['supplier_id']);
             if (
                 InvoiceAmountPolicy::requiresPositiveDraftAmountToPay(
                     (string) ($invoice['invoice_type'] ?? 'invoice'),
@@ -85,6 +87,7 @@ final class AutoIssueAndSendService
                 && !InvoiceAmountPolicy::hasPositiveAmountToPay($invoice)
                 && !(InvoiceAmountPolicy::isAllowedRefundInvoice($invoice)
                     && $this->repo->refundInvoicesEnabled((int) $invoice['supplier_id']))
+                && !$zeroInvoice
             ) {
                 throw new \DomainException(InvoiceAmountPolicy::NON_POSITIVE_DRAFT_MESSAGE);
             }
@@ -120,6 +123,7 @@ final class AutoIssueAndSendService
                 InvoiceWebhookEvents::publish($pdo, $invoiceId, InvoiceWebhookEvents::ISSUED);
                 // I dříve otevřený koncept může mít platby; PDF/statistiky obnoví stávající tok po commitu.
                 $this->payments->recompute($invoiceId, refreshOutputs: false);
+                if ($zeroInvoice) $this->payments->setSettledStatus($invoiceId, $supplierId, (string) $invoice['issue_date'], null);
                 InvoiceIssuer::record($pdo, $invoiceId, $userIsIssuer ? $userId : null);
                 if ($stockEnabled) $this->stockIssue->issueForInvoice($supplierId, $invoice, $userId);
                 $this->clients->markAsCustomer((int) $invoice['client_id'], $supplierId);

@@ -2682,8 +2682,26 @@ const isRefundInvoice = computed(() =>
   && form.value.items.some(it => round2((Number(it.quantity) || 0) * (Number(it.unit_price_without_vat) || 0)) > 0)
 )
 
+// Nulová faktura (supplier.allow_zero_invoices), zrcadlo InvoiceAmountPolicy: aspoň jeden
+// řádek, který není záporný, stačí i zboží za 0 Kč.
+const zeroInvoiceAllowed = computed(() =>
+  supplierStore.currentSupplier?.allow_zero_invoices === true
+  && form.value.invoice_type === 'invoice'
+  && !form.value.parent_invoice_id
+)
+const isZeroInvoice = computed(() =>
+  zeroInvoiceAllowed.value
+  && computed_totals.value.amount_to_pay === 0
+  && amountItems(form.value.items).some(it => round2((Number(it.quantity) || 0) * (Number(it.unit_price_without_vat) || 0)) >= 0)
+)
+
+const negativeItemHint = computed(() => {
+  if (refundInvoiceAllowed.value) return 'refundInvoice.negative_item_hint'
+  return zeroInvoiceAllowed.value ? 'zeroInvoice.negative_item_hint' : 'invoice.negative_item_hint'
+})
+
 const hasNonPositiveAmountToPay = computed(() =>
-  requiresPositiveAmountToPay.value && computed_totals.value.amount_to_pay <= 0 && !isRefundInvoice.value
+  requiresPositiveAmountToPay.value && computed_totals.value.amount_to_pay <= 0 && !isRefundInvoice.value && !isZeroInvoice.value
   // Prázdný koncept smí zůstat uložený; připravený přenos ale položky doplní, proto ho posuzuje níž.
   && !(editedStatus.value === 'draft' && amountItems(form.value.items).length === 0 && !wrBillingPending.value)
   // Připravený kladný přenos doplní položky až po uložení konceptu.
@@ -4269,7 +4287,7 @@ const tipDismissed = ref(false)
           </div>
         </div>
         <div v-if="requiresPositiveAmountToPay" class="px-5 py-3 border-b border-neutral-100 text-xs text-neutral-500">
-          {{ t(refundInvoiceAllowed ? 'refundInvoice.negative_item_hint' : 'invoice.negative_item_hint') }}
+          {{ t(negativeItemHint) }}
           <template v-if="showLineDiscountInput">{{ t('invoice.line_discount.table_hint') }}</template>
         </div>
         <div v-if="recyclingFeeMissing.length > 0" data-test="recycling-fee-missing"
@@ -5011,6 +5029,9 @@ const tipDismissed = ref(false)
             </div>
             <div v-if="isRefundInvoice" class="rounded-md bg-primary-50 border border-primary-200 px-3 py-2 text-xs text-primary-700 mt-3" data-test="refund-info">
               {{ t('refundInvoice.editor_info', { amount: formatMoney(-computed_totals.amount_to_pay, form.currency) }) }}
+            </div>
+            <div v-if="isZeroInvoice" class="rounded-md bg-primary-50 border border-primary-200 px-3 py-2 text-xs text-primary-700 mt-3" data-test="zero-info">
+              {{ t('zeroInvoice.editor_info') }}
             </div>
             <div v-if="hasNonPositiveAmountToPay" class="rounded-md bg-warning-50 border border-warning-200 px-3 py-2 text-xs text-warning-700 mt-3">
               {{ t('invoice.amount_positive_required') }}

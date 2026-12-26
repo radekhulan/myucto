@@ -58,6 +58,8 @@ export interface PublicInvoiceHeader {
   paid_total: number
   /** Zaplaceno pro klienta (InvoicePaidState) — status 'paid' s reálným doplatkem dává false. */
   is_paid?: boolean
+  /** Nulová faktura (InvoicePaidState): klient nic neplatil ani platit nemá. */
+  nothing_to_pay?: boolean
   /** Pozastávka (zádržné); null = doklad ji nemá. */
   retention?: PublicInvoiceRetention | null
   totals: {
