@@ -63055,6 +63055,9 @@ components:
             Číslo dostane z vlastní řady firmy (`simplified_number_format`), je-li nastavená.
             Úprava vystaveného dokladu (`?force=1`) ověří § 30 stejně jako vystavení
             (limit, přenesená povinnost, ř. 20/25); odmítnutí vrací 422 `simplified_document_not_allowed`.
+            Volitelná firemní kontrola `simplified_no_bank_transfer` při vystavení a úpravě
+            nepovolí novou kombinaci zjednodušené faktury a převodu (422 `simplified_bank_transfer_not_allowed`).
+            Dříve vystavenou fakturu s touto kombinací lze upravit bez změny způsobu úhrady.
         hide_customer_on_pdf:
           type: boolean
           default: false

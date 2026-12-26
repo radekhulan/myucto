@@ -178,6 +178,7 @@ const editedVarsymbol = ref<string | null>(null)
 // která backend přečísluje (uvolní staré číslo z řady, přidělí nové v řadě cílového typu).
 const editedType = ref<string>('invoice')
 const editedSimplified = ref(false)
+const editedTransfer = ref(false)
 // True, když u VYSTAVENÉ faktury (force-edit) uživatel přepnul typ → backend přečísluje.
 const typeWillRenumber = computed(() =>
   isForce.value && editedStatus.value !== 'draft' && form.value.invoice_type !== editedType.value)
@@ -1768,10 +1769,9 @@ function onSimplifiedToggle() {
   }
 }
 
-// Volba firmy: zjednodušený doklad jen s platbou na místě. Vybraný převod se sám nemění,
-// hotově a kartou se účtují jinak, takže způsob úhrady musí určit uživatel.
-const simplifiedTransferBlocked = computed(() => form.value.invoice_type === 'invoice' && form.value.is_simplified
-  && !!supplierStore.currentSupplier?.simplified_no_bank_transfer)
+const simplifiedTransferBlocked = computed(() => supplierIsVatPayer.value && form.value.invoice_type === 'invoice'
+  && form.value.is_simplified && !!supplierStore.currentSupplier?.simplified_no_bank_transfer
+  && !(editedStatus.value !== 'draft' && editedType.value === 'invoice' && editedSimplified.value && editedTransfer.value))
 
 // Při změně Vystaveno přepočti Splatnost — priorita zakázka → klient → dodavatel
 // řeší resolveDueDate. Jen pro draft / nový (po `loaded`), abys nepřepsal uloženou
@@ -1956,6 +1956,7 @@ onMounted(async () => {
     storedItemQuantities.value = inv.items.filter(i => i.item_kind !== 'discount').map(i => ({ quantity: i.quantity, unit: i.unit }))
     editedType.value = inv.invoice_type
     editedSimplified.value = inv.is_simplified === true
+    editedTransfer.value = (inv.payment_method ?? 'bank_transfer') === 'bank_transfer'
     clientSimplifiedOnly.value = inv.client_simplified_only === true
     Object.assign(form.value, {
       invoice_type: (inv.invoice_type === 'proforma' || inv.invoice_type === 'credit_note'

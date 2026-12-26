@@ -152,6 +152,25 @@ final class SimplifiedDocumentForceEditTest extends TestCase
         )->fetch(PDO::FETCH_ASSOC);
     }
 
+    public function testForceEditRejectsNewSimplifiedTransferButKeepsHistoricalOne(): void
+    {
+        $pdo = $this->db->pdo();
+        $old = (int) $pdo->query("SELECT simplified_no_bank_transfer FROM supplier WHERE id = {$this->supplierId}")->fetchColumn();
+        $setting = $pdo->prepare('UPDATE supplier SET simplified_no_bank_transfer = ? WHERE id = ?');
+        $setting->execute([1, $this->supplierId]);
+        try {
+            $id = $this->issued('P7FE-TR', simplified: true);
+            $result = $this->forcePut($id, $this->body(101, ['payment_method' => 'bank_transfer']));
+            self::assertSame(200, $result['status'], $result['body']);
+            $pdo->prepare("UPDATE invoices SET payment_method = 'card' WHERE id = ?")->execute([$id]);
+            $result = $this->forcePut($id, $this->body(101, ['payment_method' => 'bank_transfer']));
+            self::assertSame([422, 'simplified_bank_transfer_not_allowed'], [$result['status'], $result['code']]);
+            self::assertSame('card', $pdo->query("SELECT payment_method FROM invoices WHERE id = {$id}")->fetchColumn());
+        } finally {
+            $setting->execute([$old, $this->supplierId]);
+        }
+    }
+
     public function testForceEditCannotTurnOverLimitDocumentIntoSimplified(): void
     {
         $id = $this->issued('P7FE-0001', simplified: false);

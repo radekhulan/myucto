@@ -342,7 +342,7 @@ final class InvoicePaymentService
             $pdo->beginTransaction();
         }
         try {
-            $locked = $pdo->prepare('SELECT status, other_item_id FROM invoices WHERE id = ? FOR UPDATE');
+            $locked = $pdo->prepare('SELECT status, other_item_id, amount_to_pay, paid_total FROM invoices WHERE id = ? FOR UPDATE');
             $locked->execute([$invoiceId]);
             $current = $locked->fetch(PDO::FETCH_ASSOC);
             if ($current === false || !in_array((string) $current['status'], self::PAYABLE_STATUSES, true)) {
@@ -352,6 +352,11 @@ final class InvoicePaymentService
             // ji jen zrcadlí ({@see InvoiceOtherItemPayments}). Jiná platba by ji přeplatila.
             if ($current['other_item_id'] !== null) {
                 throw new \RuntimeException('Faktura je navázaná na ostatní pohledávku. Úhradu spárujte s pohledávkou, faktura ji převezme.');
+            }
+            if (($opts['source'] ?? '') === 'mark_paid'
+                && ($current['status'] === 'paid' || round((float) $current['amount_to_pay'] - (float) $current['paid_total'], 2) !== $amount)
+            ) {
+                throw new \RuntimeException('Mezitím se změnila zbývající částka k úhradě. Obnovte seznam faktur.');
             }
             if (($opts['source'] ?? '') === 'bank') {
                 $amount = $this->settleableBankAmount($pdo, $invoiceId, $amount);

@@ -120,6 +120,13 @@ final class EetCapabilitiesLastSaleTest extends TestCase
         $this->db->close();
     }
 
+    public function testCapabilitiesExposeEndOfRecordingPeriod(): void
+    {
+        $this->db->pdo()->prepare('UPDATE eet_settings SET active_to = ? WHERE supplier_id = ?')
+            ->execute(['2026-12-31', $this->supplierId]);
+        self::assertSame('2026-12-31', $this->capabilities()['active_to']);
+    }
+
     public function testDeviceWithoutSaleHasNullLastSale(): void
     {
         $devices = $this->devices();
@@ -257,8 +264,7 @@ final class EetCapabilitiesLastSaleTest extends TestCase
 
     // ── pomocníci ───────────────────────────────────────────────────────────
 
-    /** @return array<string, array<string,mixed>> zařízení ze schopností podle klíče */
-    private function devices(): array
+    private function capabilities(): array
     {
         $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/eet/capabilities')
             ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
@@ -266,7 +272,13 @@ final class EetCapabilitiesLastSaleTest extends TestCase
         $response = $this->container->get(EetCapabilitiesAction::class)($request, new Psr7Response());
         self::assertSame(200, $response->getStatusCode());
         $response->getBody()->rewind();
-        $body = (array) json_decode((string) $response->getBody(), true);
+        return (array) json_decode((string) $response->getBody(), true);
+    }
+
+    /** @return array<string, array<string,mixed>> zařízení ze schopností podle klíče */
+    private function devices(): array
+    {
+        $body = $this->capabilities();
         $byId = array_column($body['devices'], null, 'id');
         $out = [];
         foreach ($this->devices as $key => $id) {

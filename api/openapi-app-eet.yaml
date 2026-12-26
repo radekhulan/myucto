@@ -1519,6 +1519,11 @@ components:
           - string
           - 'null'
           format: date
+        active_to:
+          type:
+          - string
+          - 'null'
+          format: date
         supported_scenarios:
           type: array
           items:

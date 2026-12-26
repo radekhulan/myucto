@@ -191,11 +191,39 @@ final class DraftExistingPaymentsConfirmationTest extends TestCase
             VALUES (?,?,60,"CZK","2025-01-10","legacy"),(?,?,61,"CZK","2025-01-20","legacy")')
             ->execute([$this->supplierId, $id, $this->supplierId, $id]);
         $before = $this->sideEffects();
+        $this->issueVia($id, $path);
+        $invoice = $this->document('invoices', $id);
+        self::assertSame('paid', $invoice['status']);
+        self::assertSame('2025-01-20', $invoice['paid_at']);
+        self::assertEquals(121, $invoice['paid_total']);
+        self::assertSame($before, $this->sideEffects());
+    }
+
+    public function testAutomaticIssueHonoursSimplifiedTransferSettingBeforeAllocatingNumber(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE supplier SET simplified_no_bank_transfer = 1 WHERE id = ?')->execute([$this->supplierId]);
+        foreach (['auto', 'recurring'] as $path) {
+            $id = $this->invoice(0);
+            $pdo->prepare("UPDATE invoices SET is_simplified = 1, payment_method = 'bank_transfer' WHERE id = ?")->execute([$id]);
+            $before = $this->document('invoices', $id);
+            try {
+                $this->issueVia($id, $path);
+                self::fail($path);
+            } catch (\DomainException $error) {
+                self::assertStringContainsString('bez bankovního převodu', $error->getMessage());
+            }
+            self::assertSame($before, $this->document('invoices', $id));
+        }
+    }
+
+    private function issueVia(int $id, string $path): void
+    {
         if ($path === 'http') {
             $this->action(IssueInvoiceAction::class, $id);
         } else {
             $this->db->pdo()->prepare('UPDATE clients SET main_email="" WHERE id=?')->execute([$this->clientId]);
-            $renderer = $this->createMock(\MyInvoice\Service\Pdf\InvoicePdfRenderer::class);
+            $renderer = $this->createStub(\MyInvoice\Service\Pdf\InvoicePdfRenderer::class);
             $renderer->method('render')->willReturn('synthetic.pdf');
             $this->container->set(\MyInvoice\Service\Pdf\InvoicePdfRenderer::class, $renderer);
             if ($path === 'auto') {
@@ -207,11 +235,6 @@ final class DraftExistingPaymentsConfirmationTest extends TestCase
                     ->invoke($generator, $id, $this->userId, $this->userId, '127.0.0.1', 'synthetic');
             }
         }
-        $invoice = $this->document('invoices', $id);
-        self::assertSame('paid', $invoice['status']);
-        self::assertSame('2025-01-20', $invoice['paid_at']);
-        self::assertEquals(121, $invoice['paid_total']);
-        self::assertSame($before, $this->sideEffects());
     }
 
     public static function issueEntrypoints(): array

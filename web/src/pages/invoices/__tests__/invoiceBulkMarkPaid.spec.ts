@@ -4,8 +4,6 @@ import { eetActiveOn, remotePaymentContext } from '@/pages/invoices/invoiceBulkM
 describe('okolnosti úhrady podle formy na faktuře', () => {
   it.each([
     ['bank_transfer', 'bank_transfer'],
-    [null, 'bank_transfer'],
-    [undefined, 'bank_transfer'],
     ['direct_debit', 'bank_transfer'],
     ['card_online', 'card_online'],
     ['cash_on_delivery', 'cash_on_delivery'],
@@ -13,7 +11,7 @@ describe('okolnosti úhrady podle formy na faktuře', () => {
     expect(remotePaymentContext(method)).toEqual({ channel, contact_context: 'remote' })
   })
 
-  it.each(['cash', 'card', 'offset', 'other'] as const)('forma %s se hromadně potvrdit nedá', method => {
+  it.each(['cash', 'card', 'offset', 'other', null, undefined] as const)('forma %s se hromadně potvrdit nedá', method => {
     expect(remotePaymentContext(method)).toBeNull()
   })
 })
@@ -24,6 +22,9 @@ describe('eviduje firma tržby k danému dni', () => {
   it('až ode dne zahájení evidence', () => {
     expect(eetActiveOn(caps, '2026-12-31')).toBe(false)
     expect(eetActiveOn(caps, '2027-01-01')).toBe(true)
+    const ended = { ...caps, active_to: '2027-01-31' }
+    expect(eetActiveOn(ended, '2027-01-31')).toBe(true)
+    expect(eetActiveOn(ended, '2027-02-01')).toBe(false)
     expect(eetActiveOn({ ...caps, active_from: null }, '2026-12-31')).toBe(true)
   })
 

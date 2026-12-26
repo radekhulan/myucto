@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Service\Report\KontrolniHlaseniBuilder;
 use MyInvoice\Service\Vat\VatStatusService;
+use MyInvoice\Support\PaymentMethods;
 
 /**
  * Daňové brány vystavení vydaného dokladu (§ 29, § 30, § 108 ZDPH).
@@ -280,6 +281,30 @@ final class InvoiceIssueTaxGate
             $limit,
         );
         return $reason === null ? null : self::rejection('simplified_document_not_allowed', $reason);
+    }
+
+    public function simplifiedInvoiceRejection(array $invoice, ?array $original = null): ?array
+    {
+        $rejection = $this->simplifiedRejection($invoice);
+        if ($rejection !== null || empty($invoice['is_simplified']) || ($invoice['invoice_type'] ?? '') !== 'invoice'
+            || !PaymentMethods::isBankTransfer($invoice['payment_method'] ?? null)
+        ) {
+            return $rejection;
+        }
+        if (($original['status'] ?? 'draft') !== 'draft' && ($original['invoice_type'] ?? '') === 'invoice'
+            && !empty($original['is_simplified']) && PaymentMethods::isBankTransfer($original['payment_method'] ?? null)
+        ) {
+            return null;
+        }
+        if (!$this->db->hasColumn('supplier', 'simplified_no_bank_transfer')) {
+            return null;
+        }
+        $stmt = $this->db->pdo()->prepare('SELECT simplified_no_bank_transfer FROM supplier WHERE id = ?');
+        $stmt->execute([(int) $invoice['supplier_id']]);
+        return $stmt->fetchColumn() && $this->isVatPayerForDocument($invoice) ? self::rejection(
+            'simplified_bank_transfer_not_allowed',
+            'Zjednodušený daňový doklad má firma nastavený bez bankovního převodu. Vyberte jiný způsob úhrady, nebo vystavte běžnou fakturu.',
+        ) : null;
     }
 
     /**

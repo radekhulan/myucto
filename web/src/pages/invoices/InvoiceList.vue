@@ -821,7 +821,10 @@ async function bulkSendReminders() {
 
 const bulkMarkPaidRows = ref<InvoiceListItem[] | null>(null)
 
+watch(() => supplierStore.currentSupplier?.id, () => { bulkMarkPaidRows.value = null })
+
 function bulkMarkPaid() {
+  if (bulkBusy.value) return
   const list = markPayableSelected.value
   if (list.length === 0) {
     toast.warning(t('invoice.bulk_mark_paid_no_eligible'))
@@ -831,7 +834,9 @@ function bulkMarkPaid() {
 }
 
 async function runBulkMarkPaid({ paidAt, sendThanks, payments }: BulkMarkPaidPayload) {
-  const numbers = new Map(bulkMarkPaidRows.value?.map(inv => [inv.id, inv.varsymbol]))
+  if (bulkBusy.value || !bulkMarkPaidRows.value) return
+  const supplierId = supplierStore.currentSupplier?.id
+  const numbers = new Map(bulkMarkPaidRows.value.map(inv => [inv.id, inv.varsymbol]))
   bulkMarkPaidRows.value = null
   bulkBusy.value = true
   let okCount = 0
@@ -841,6 +846,7 @@ async function runBulkMarkPaid({ paidAt, sendThanks, payments }: BulkMarkPaidPay
   const errors: string[] = []
   try {
     for (const { id, eet } of payments) {
+      if (supplierStore.currentSupplier?.id !== supplierId) return
       try {
         const updated = await invoicesApi.markPaid(id, paidAt, {
           ...(sendThanks ? { sendThanks: true, thanksTrigger: 'bulk' as const } : {}),
@@ -855,6 +861,7 @@ async function runBulkMarkPaid({ paidAt, sendThanks, payments }: BulkMarkPaidPay
         errors.push(`${numbers.get(id) || `#${id}`}: ${e?.response?.data?.error?.message || 'chyba'}`)
       }
     }
+    if (supplierStore.currentSupplier?.id !== supplierId) return
     markRowsTouched('invoice', payments.map(p => p.id))
     selectedIds.value = []
     let msg = errors.length

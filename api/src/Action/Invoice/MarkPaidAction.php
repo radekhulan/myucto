@@ -57,8 +57,9 @@ final class MarkPaidAction
         }
 
         $body = (array) ($request->getParsedBody() ?? []);
-        $paidAt = (string) ($body['paid_at'] ?? InvoicePaidDateDefault::forInvoice($invoice));
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $paidAt)) {
+        $paidAt = $body['paid_at'] ?? InvoicePaidDateDefault::forInvoice($invoice);
+        if (!is_string($paidAt) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $paidAt, $parts)
+            || !checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
             return Json::error($response, 'invalid_date', 'Neplatné datum.', 400);
         }
 

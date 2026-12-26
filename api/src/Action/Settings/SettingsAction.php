@@ -1327,6 +1327,17 @@ final class SettingsAction
             }
             $paymentQrBody[$field] = (bool) $body[$field];
         }
+        if (array_key_exists('simplified_no_bank_transfer', $body)) {
+            if (!in_array($body['simplified_no_bank_transfer'], [true, false, 1, 0], true)) {
+                return Json::error($response, 'validation_failed', 'simplified_no_bank_transfer musí mít logickou hodnotu.', 400);
+            }
+            if (!$this->db->hasColumn('supplier', 'simplified_no_bank_transfer')) {
+                if ($body['simplified_no_bank_transfer']) {
+                    return Json::error($response, 'migration_required', 'Nejdřív dokončete aktualizaci databáze.', 409);
+                }
+                unset($body['simplified_no_bank_transfer']);
+            }
+        }
         $sets = [];
         $params = [];
         foreach ($allowed as $f) {

@@ -41,6 +41,7 @@ export interface EetCapabilities {
   regime: EetRegime
   eic: string | null
   active_from: string | null
+  active_to?: string | null
   supported_scenarios: string[]
   unsupported_scenarios: string[]
   permissions: Record<string, EetPermissionLevel>

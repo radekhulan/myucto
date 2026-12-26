@@ -90,6 +90,7 @@ final class EetCapabilitiesAction
             'regime' => $settings['regime'],
             'eic' => $settings['eic'],
             'active_from' => $settings['active_from'],
+            'active_to' => $settings['active_to'] ?? null,
             'supported_scenarios' => self::SUPPORTED_SCENARIOS,
             'mobile_receipt_channels' => $receiptChannels,
             'mobile_receipt_cancel' => $canManageReceiptQr,

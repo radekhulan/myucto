@@ -183,6 +183,30 @@ final class PaymentConcurrencyTest extends TestCase
         self::assertTrue($result['became_paid']);
     }
 
+    public function testMarkPaidRejectsStaleBalanceAfterWaitingForPartialPayment(): void
+    {
+        $invoiceId = $this->issuedInvoice();
+        $this->background($this->dbB, implode('; ', [
+            'START TRANSACTION',
+            "UPDATE invoices SET paid_total = 100 WHERE id = {$invoiceId}",
+            "INSERT INTO invoice_payments (supplier_id, invoice_id, paid_on, amount, currency, source)
+             VALUES ({$this->supplierId}, {$invoiceId}, '2099-06-20', 100.00, 'CZK', 'manual')",
+            'DO SLEEP(1)',
+            'COMMIT',
+        ]));
+        $this->waitUntilSleeping($this->threadB);
+        $reason = null;
+        try {
+            $this->payments->recordPayment($invoiceId, 1210, '2099-06-20', ['source' => 'mark_paid']);
+        } catch (\RuntimeException $error) {
+            $reason = $error->getMessage();
+        }
+        self::assertNull($this->drainPending());
+        self::assertStringContainsString('zbývající', (string) $reason);
+        self::assertSame(1, $this->paymentCount($invoiceId));
+        self::assertSame(1, $this->paymentCount($invoiceId, 100));
+    }
+
     public function testPaymentRejectsInvoiceCancelledWhileWaitingForItsLock(): void
     {
         $invoiceId = $this->issuedInvoice();

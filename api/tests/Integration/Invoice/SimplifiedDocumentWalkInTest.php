@@ -13,6 +13,7 @@ use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\ClientRepository;
 use MyInvoice\Repository\InvoiceRepository;
+use MyInvoice\Service\Invoice\InvoiceIssueTaxGate;
 use MyInvoice\Service\Pdf\InvoicePdfRenderer;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\Group;
@@ -37,6 +38,7 @@ final class SimplifiedDocumentWalkInTest extends TestCase
     private ClientRepository $clients;
     private InvoiceRepository $invoices;
     private IssueInvoiceAction $issue;
+    private InvoiceIssueTaxGate $taxGate;
     private CreateInvoiceAction $create;
     private InvoicePdfRenderer $pdf;
 
@@ -56,6 +58,7 @@ final class SimplifiedDocumentWalkInTest extends TestCase
             $this->db       = $c->get(Connection::class);
             $this->clients  = $c->get(ClientRepository::class);
             $this->invoices = $c->get(InvoiceRepository::class);
+            $this->taxGate = $c->get(InvoiceIssueTaxGate::class);
             $this->issue    = $c->get(IssueInvoiceAction::class);
             $this->create   = $c->get(CreateInvoiceAction::class);
             $this->pdf      = $c->get(InvoicePdfRenderer::class);
@@ -281,6 +284,30 @@ final class SimplifiedDocumentWalkInTest extends TestCase
         self::assertSame(200, $this->issueDraft($transfer)['status'], 'S jiným způsobem úhrady vystavit jde.');
         self::assertSame(200, $this->issueDraft($this->draft(simplified: false, clientId: $this->regularClient()))['status'],
             'Běžné faktury se volba netýká.');
+    }
+
+    public function testSimplifiedTransferGuardAlsoAppliesToAutomaticIssueAndChangesToIssuedDocuments(): void
+    {
+        $invoice = $this->invoices->find($this->draft(simplified: true));
+        $this->db->pdo()->prepare('UPDATE supplier SET simplified_no_bank_transfer = 1 WHERE id = ?')->execute([$this->supplierId]);
+        $invoice['payment_method'] = 'bank_transfer';
+        self::assertNull($this->taxGate->simplifiedRejection($invoice), 'Samostatná kontrola rychlé účtenky s QR na místě zůstává beze změny.');
+        self::assertSame('simplified_bank_transfer_not_allowed', $this->taxGate->simplifiedInvoiceRejection($invoice)['code'] ?? null);
+        $original = ['status' => 'issued'] + $invoice;
+        self::assertNull($this->taxGate->simplifiedInvoiceRejection($invoice, $original));
+        foreach ([['payment_method' => 'cash'], ['is_simplified' => false], ['status' => 'draft']] as $before) {
+            self::assertSame('simplified_bank_transfer_not_allowed',
+                $this->taxGate->simplifiedInvoiceRejection($invoice, $before + $original)['code'] ?? null);
+        }
+        self::assertNull($this->taxGate->simplifiedInvoiceRejection(['invoice_type' => 'credit_note'] + $invoice));
+    }
+
+    public function testNonVatWalkInIsUnaffectedBySimplifiedTransferPreference(): void
+    {
+        $this->setVatPayerAt($this->db->pdo(), $this->supplierId, '1900-01-01', false);
+        $this->db->pdo()->prepare('UPDATE supplier SET simplified_no_bank_transfer = 1 WHERE id = ?')->execute([$this->supplierId]);
+        $invoice = $this->invoices->find($this->draft(simplified: true));
+        self::assertNull($this->taxGate->simplifiedInvoiceRejection($invoice));
     }
 
     // ── fixtures ─────────────────────────────────────────────────────────────

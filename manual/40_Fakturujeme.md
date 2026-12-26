@@ -333,6 +333,13 @@ odběratele. Aplikace zjednodušený doklad **odmítne** ve třech případech, 
 | Doklad je v **přenesené daňové povinnosti** | § 30 odst. 2, odběratel potřebuje na dokladu své DIČ, jinak plnění vypadne z kontrolního hlášení |
 | Jde o **dodání zboží do jiného členského státu** | § 30 odst. 2, bez identifikace odběratele nelze plnění vykázat v souhrnném hlášení |
 
+**Bankovní převod.** V části **Firma → Nastavení → Fakturace** může plátce zapnout volbu
+**Zjednodušený daňový doklad bez bankovního převodu**. Ve výchozím stavu je vypnutá.
+Jde o firemní pravidlo. Platí také pro vystavení přes API, automatické vystavení a změnu
+způsobu úhrady na převod u již vydaného zjednodušeného dokladu. Pokud byl doklad s převodem
+vystaven dříve, můžete nadále opravit jiné údaje bez změny úhrady. Dobropisů ani kontaktní
+QR platby u rychlé účtenky se pravidlo netýká.
+
 **Vlastní číselná řada.** Zjednodušené doklady se standardně číslují řadou faktur. Chcete-li je
 číslovat zvlášť (například účtenky z pokladního prodeje), vyplňte v `Firma → Nastavení` na záložce
 **Číslování faktur** pole **Šablona pro zjednodušený daňový doklad**. Řada má vlastní počítadlo

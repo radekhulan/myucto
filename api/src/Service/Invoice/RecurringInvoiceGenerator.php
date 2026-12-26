@@ -772,7 +772,7 @@ final class RecurringInvoiceGenerator
             throw new \RuntimeException("Invoice #$invoiceId not found after generation");
         }
         if (($rejected = $this->taxGate->simplifiedOnlyClientRejection($invoice)
-            ?? $this->taxGate->simplifiedRejection($invoice)) !== null) {
+            ?? $this->taxGate->simplifiedInvoiceRejection($invoice)) !== null) {
             throw new \DomainException($rejected['message']);
         }
 

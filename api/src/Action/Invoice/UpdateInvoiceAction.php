@@ -615,7 +615,7 @@ final class UpdateInvoiceAction
         if ($existing['status'] !== 'draft'
             && ($reason = $this->simplifiedRejection($body, $existing)) !== null
         ) {
-            return Json::error($response, 'simplified_document_not_allowed', $reason, 422);
+            return Json::error($response, $reason['code'], $reason['message'], $reason['status']);
         }
         // Drobný zákazník bez adresy (#310): vystavený doklad nesmí úpravou přestat být
         // zjednodušeným ani přejít na takovou kartu jako běžná faktura. Limit hlídá
@@ -1352,7 +1352,7 @@ final class UpdateInvoiceAction
      * @param array<string,mixed> $body     tělo po sloučení s uloženou hlavičkou a defaulty
      * @param array<string,mixed> $existing
      */
-    private function simplifiedRejection(array $body, array $existing): ?string
+    private function simplifiedRejection(array $body, array $existing): ?array
     {
         $simplified = array_key_exists('is_simplified', $body)
             ? filter_var($body['is_simplified'], FILTER_VALIDATE_BOOLEAN)
@@ -1378,7 +1378,7 @@ final class UpdateInvoiceAction
         $rate = is_numeric($userRate) && (float) $userRate > 0
             ? (float) $userRate
             : ((int) $currencyId === (int) $existing['currency_id'] ? ($existing['exchange_rate'] ?? null) : null);
-        $rejected = $this->taxGate->simplifiedRejection([
+        return $this->taxGate->simplifiedInvoiceRejection([
             'is_simplified' => true,
             'supplier_id' => (int) $existing['supplier_id'],
             'invoice_type' => $type,
@@ -1387,9 +1387,7 @@ final class UpdateInvoiceAction
             'reverse_charge' => $reverseCharge,
             'currency' => $currency,
             'exchange_rate' => $rate,
-        ] + $body + $existing);
-
-        return $rejected['message'] ?? null;
+        ] + $body + $existing, $existing);
     }
 
     /**

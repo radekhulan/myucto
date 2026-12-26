@@ -73,7 +73,8 @@ describe('payment thanks queued response', () => {
     vm.selectedIds = [101]
     await nextTick()
     vm.bulkMarkPaid()
-    await vm.runBulkMarkPaid({ paidAt: '2026-12-22', sendThanks: true, payments: [{ id: 101 }] })
+    const payload = { paidAt: '2026-12-22', sendThanks: true, payments: [{ id: 101 }] }
+    await Promise.all([vm.runBulkMarkPaid(payload), vm.runBulkMarkPaid(payload)])
     expect(mocks.markPaid).toHaveBeenCalledTimes(1)
     expect(mocks.success).toHaveBeenCalledWith(expect.stringContaining('invoice.bulk_thanks_queued{"n":1}'))
     expect(mocks.success).toHaveBeenCalledWith(expect.stringContaining('invoice.bulk_thanks_summary{"sent":0,"failed":0}'))

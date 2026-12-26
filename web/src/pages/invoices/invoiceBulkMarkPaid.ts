@@ -1,5 +1,6 @@
 import type { EetCapabilities } from '@/api/eet'
 import type { PaymentMethod } from '@/api/invoices'
+import { isCalendarIsoDate } from '@/utils/date'
 
 export type RemotePaymentContext = {
   channel: 'bank_transfer' | 'card_online' | 'cash_on_delivery'
@@ -12,7 +13,7 @@ export type RemotePaymentContext = {
  * hromadně potvrdit nejde (hotovost, karta na terminálu, zápočet), patří do „Přijmout platbu“.
  */
 export function remotePaymentContext(method?: PaymentMethod | null): RemotePaymentContext | null {
-  switch (method ?? 'bank_transfer') {
+  switch (method) {
     case 'bank_transfer':
     case 'direct_debit':
       return { channel: 'bank_transfer', contact_context: 'remote' }
@@ -25,12 +26,19 @@ export function remotePaymentContext(method?: PaymentMethod | null): RemotePayme
   }
 }
 
-/** Eviduje firma tržby k danému dni? Rozhoduje server, tady jde jen o to, na co se okno zeptá. */
-export function eetActiveOn(
-  capabilities: Pick<EetCapabilities, 'enabled' | 'regime' | 'active_from'> | null,
-  day: string,
-): boolean {
+type EetPeriod = Pick<EetCapabilities, 'enabled' | 'regime' | 'active_from' | 'active_to'>
+
+export function validEetPeriod(caps: EetPeriod): boolean {
+  const { enabled, regime, active_from: from, active_to: to } = caps
+  return typeof enabled === 'boolean' && ['standard', 'exempt', 'eet_off'].includes(regime)
+    && (from === null || (typeof from === 'string' && isCalendarIsoDate(from)))
+    && (to == null || (typeof to === 'string' && isCalendarIsoDate(to)))
+    && (!from || !to || from <= to)
+}
+
+export function eetActiveOn(capabilities: EetPeriod | null, day: string): boolean {
   return capabilities?.enabled === true
     && capabilities.regime === 'standard'
-    && (!capabilities.active_from || day >= capabilities.active_from.slice(0, 10))
+    && (!capabilities.active_from || day >= capabilities.active_from)
+    && (!capabilities.active_to || day <= capabilities.active_to)
 }

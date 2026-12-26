@@ -98,6 +98,10 @@ final class SimplifiedDocumentSettingsTest extends TestCase
         $data = $this->supplier();
         self::assertNull($data['simplified_number_format'], 'Prázdné pole = zpět na řadu faktur.');
         self::assertFalse($data['simplified_hide_customer_default']);
+        self::assertTrue($data['simplified_no_bank_transfer']);
+        self::assertSame(400, $this->save(['simplified_no_bank_transfer' => 'false'])->getStatusCode());
+        self::assertSame(200, $this->save(['simplified_no_bank_transfer' => false])->getStatusCode());
+        self::assertFalse($this->supplier()['simplified_no_bank_transfer']);
     }
 
     public function testTemplateWithoutCounterIsRejected(): void

@@ -96,13 +96,18 @@ Typický začátek měsíce:
 
 1. V seznamu zaškrtněte vystavené, odeslané nebo upomínkované faktury.
 2. Klikněte na **Označit za zaplacené (N)**.
-3. Zkontrolujte **Datum úhrady** (předvyplněné je dnešní) a potvrďte. Datum platí pro všechny vybrané faktury.
+3. Zkontrolujte **Datum úhrady**. Výchozí je dnešek. Platby z různých dnů zpracujte v samostatných dávkách.
+4. Pokud firma eviduje tržby (EET), zaškrtněte potvrzení o platbách na dálku jen tehdy, když zákazníci
+   skutečně platili mimo vaši provozovnu i vozidlo a bez osobního kontaktu s vámi. Může jít o převod,
+   inkaso, platební bránu nebo dobírku, kterou vybrala poštovní služba a převedla na váš účet.
+   Takové platby se do EET neposílají. Doklady za zásilky, které zákazník nepřevzal, z výběru odeberte.
+5. Potvrďte úhrady. U částečně zaplacených faktur se doplní zbývající částka. Pokud se během zápisu
+   změnila, obnovte seznam a ověřte, kolik ještě zbývá uhradit.
 
-Pokud firma eviduje tržby (EET), potvrzením zároveň říkáte, že zákazníci zaplatili na dálku:
-převodem, inkasem, platební bránou nebo na poštovní dobírku. Takové platby se do EET neposílají.
-Faktury s jinou formou úhrady (například **Hotově** nebo **Platební karta**) akce vynechá a vypíše
-jejich čísla. Platbu u nich přijměte jednotlivě přes **Přijmout platbu**, viz [121. EET](121_EET.md).
-Zásilku, kterou zákazník nepřevzal a dobírku nezaplatil, z výběru vyřaďte.
+Při zapnuté EET se vypíšou a vynechají doklady s jinou nebo neznámou formou úhrady.
+Pokud zákazník zaplatil při osobním převzetí, vašemu řidiči nebo na místě přes QR kód, vyřaďte
+fakturu z dávky i tehdy, když je na ní uveden převod nebo dobírka. Skutečné okolnosti úhrady
+zadejte jednotlivě přes **Přijmout platbu** v detailu faktury, viz [121. EET](121_EET.md).
 
 **Odeslat upomínky:**
 

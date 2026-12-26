@@ -13,30 +13,43 @@ export function useEetCapabilities() {
   const supplierStore = useSupplierStore()
   const capabilities = ref<EetCapabilities | null>(null)
   const loaded = ref(false)
+  const loadFailed = ref(false)
+  let request = 0
 
   async function load(): Promise<void> {
+    const current = ++request
+    loadFailed.value = false
+    loaded.value = false
     if (!auth.canRead('eet')) {
       capabilities.value = null
       loaded.value = true
       return
     }
     try {
-      capabilities.value = await eetApi.capabilities()
+      const response = await eetApi.capabilities()
+      if (current !== request) return
+      capabilities.value = response
+      loadFailed.value = !response
     } catch {
+      if (current !== request) return
       capabilities.value = null
+      loadFailed.value = true
     } finally {
-      loaded.value = true
+      if (current === request) loaded.value = true
     }
   }
 
   onMounted(() => { void load() })
   onActivated(() => { if (loaded.value) void load() })
-  watch(() => supplierStore.currentSupplier?.id, () => { void load() })
+  watch(() => supplierStore.currentSupplier?.id, () => {
+    capabilities.value = null
+    void load()
+  })
 
   const enabled = computed(() => capabilities.value?.enabled === true)
   const canAccept = computed(() => enabled.value && auth.canWrite('eet.accept_payment'))
 
-  return { capabilities, loaded, enabled, canAccept, reload: load }
+  return { capabilities, loaded, loadFailed, enabled, canAccept, reload: load }
 }
 
 export function eetPaymentDevices(devices: readonly EetCapabilityDevice[] | undefined): EetCapabilityDevice[] {

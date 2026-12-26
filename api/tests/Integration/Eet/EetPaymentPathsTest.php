@@ -222,6 +222,34 @@ final class EetPaymentPathsTest extends TestCase
         self::assertSame(1, $this->rows('invoice_payments'));
     }
 
+    public function testInvalidMarkPaidDateDoesNotWritePayment(): void
+    {
+        $response = $this->container->get(MarkPaidAction::class)(
+            $this->request('POST', ['paid_at' => '2026-02-29', 'channel' => 'bank_transfer', 'contact_context' => 'remote']),
+            new Psr7Response(), ['id' => (string) $this->invoice(1210)]);
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame(0, $this->rows('invoice_payments'));
+    }
+
+    public function testStaleMarkPaidDoesNotOverpayInvoiceAfterConcurrentPayment(): void
+    {
+        $id = $this->invoice(1210);
+        $payments = $this->container->get(InvoicePaymentService::class);
+        $payments->recordPayment($id, 210, '2026-10-20', ['source' => 'manual']);
+        foreach ([1210, 1000] as $staleAmount) {
+            try {
+                $payments->recordPayment($id, $staleAmount, '2026-10-20', ['source' => 'mark_paid']);
+                self::fail('Předchozí úhrada nesmí vést k přeplatku.');
+            } catch (\RuntimeException $error) {
+                self::assertStringContainsString('zbývající', $error->getMessage());
+            }
+            if ($staleAmount === 1210) {
+                $payments->recordPayment($id, 1000, '2026-10-20', ['source' => 'mark_paid']);
+            }
+        }
+        self::assertSame(2, $this->rows('invoice_payments'));
+    }
+
     /** Hromadné „Označit za zaplacené“: platba na dálku zapíše zadané datum a tržbu nezakládá. */
     public function testMarkPaidWithRemoteContextKeepsChosenDateWithoutSale(): void
     {

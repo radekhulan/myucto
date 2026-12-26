@@ -89,7 +89,7 @@ final class AutoIssueAndSendService
                 throw new \DomainException(InvoiceAmountPolicy::NON_POSITIVE_DRAFT_MESSAGE);
             }
             if (($rejected = $this->taxGate->simplifiedOnlyClientRejection($invoice)
-                ?? $this->taxGate->simplifiedRejection($invoice)) !== null) {
+                ?? $this->taxGate->simplifiedInvoiceRejection($invoice)) !== null) {
                 throw new \DomainException($rejected['message']);
             }
             // VS + snapshoty — pokud už nebyly alokované předem (request-approval flow),
