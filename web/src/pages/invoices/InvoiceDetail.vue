@@ -2680,6 +2680,8 @@ const invoiceActions = computed<ActionItem[]>(() => {
   const canApprovalPermission = auth.canWrite('invoices.approval')
   const b = busy.value !== null
   const approvalPending = requiresApproval.value && approvalStatus.value !== 'approved'
+  const firstSend = inv.invoice_type === 'invoice' && !inv.sent_at && canSend && !inv.calendar_id
+    && (inv.status === 'issued' || inv.status === 'paid')
   const markPaidPrimary = !canSendReminder.value
   const groups = documentActionGroups(t)
   const actions: ActionItem[] = [
@@ -2712,7 +2714,8 @@ const invoiceActions = computed<ActionItem[]>(() => {
       title: t('invoice.reminder_tooltip', { days: daysOverdue.value }) as string, run: openReminderModal },
     // ── secondary ── Odeslání klientovi hned za úhradou, ať je v hlavičce vidět vedle hlavního kroku.
     // Skupina určuje, kam akce spadne v „…“, když se do hlavičky nevejde.
-    { key: 'send', label: t('invoice.send_to_client'), icon: 'send', tier: 'secondary', group: groups.communication, variant: 'primary',
+    { key: 'send', label: t('invoice.send_to_client'), icon: 'send',
+      tier: firstSend && isPhone.value ? 'primary' : 'secondary', group: groups.communication, variant: 'primary',
       show: canSendEmail.value && canSend, disabled: b, run: openSendModal },
     { key: 'bank-match', label: t('bank.invoice_match.action'), icon: 'link', tier: 'secondary', group: groups.payments, variant: 'success',
       show: canMatchBankPayment.value, disabled: b, run: openBankMatch },
@@ -2830,7 +2833,6 @@ const invoiceActions = computed<ActionItem[]>(() => {
       show: isAdmin.value && canDeletePermission && (inv.status === 'cancelled' || (inv.invoice_type === 'cancellation' && !!inv.parent_invoice_id)),
       disabled: b, loading: busy.value === 'delete', run: deleteInvoice },
   ]
-  const firstSend = inv.invoice_type === 'invoice' && inv.status === 'issued' && !inv.sent_at && canSend && !inv.calendar_id
   const ordered = inv.status === 'paid' ? actions
     : prioritizeAfterPayment(actions, ['mark-paid', 'eet-accept'], firstSend ? 'send' : 'bank-match')
   if (isCalendar.value && !isDraft.value) return [...ordered.filter(a => ISSUED_CALENDAR_ACTIONS.has(a.key)), ...messageActions.value]

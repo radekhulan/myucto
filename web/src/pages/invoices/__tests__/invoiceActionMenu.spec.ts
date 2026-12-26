@@ -9,6 +9,7 @@ import type { ActionItem } from '@/components/ui/ActionBar.vue'
 
 const m = vi.hoisted(() => ({
   isCompanyAdmin: false,
+  phone: false,
   accounting: false,
   doubleEntry: false,
   isClientRole: false,
@@ -30,7 +31,11 @@ function emptyApi(overrides: Record<string, unknown> = {}) {
   })
 }
 
-vi.mock('@/api/invoices', () => ({ invoicesApi: emptyApi({ get: vi.fn(async () => m.invoice), listPayments: m.listPayments }) }))
+vi.mock('@/composables/useIsPhone', () => ({ useIsPhone: () => ({ get value() { return m.phone } }) }))
+vi.mock('@/api/invoices', () => ({ invoicesApi: emptyApi({
+  get: vi.fn(async () => m.invoice), listPayments: m.listPayments,
+  issue: vi.fn(async () => ({ ...m.invoice, status: 'issued', sent_at: null })),
+}) }))
 vi.mock('@/api/settings', () => ({ settingsApi: emptyApi() }))
 vi.mock('@/api/admin', () => ({ adminApi: emptyApi() }))
 vi.mock('@/api/stock', () => ({ stockApi: emptyApi() }))
@@ -103,7 +108,8 @@ async function renderedMenu(items: ActionItem[]) {
   const buttons = entries.map(b => b.textContent?.trim())
   // Položky, které jsou na širší ploše inline v hlavičce a v nabídce jen na úzkém displeji.
   const mobileOnly = entries.filter(b => b.closest('.sm\\:hidden')).map(b => b.textContent?.trim())
-  const inline = wrapper.findAll(':scope > div > button, :scope > div > a').map(b => b.text())
+  const inline = wrapper.findAll(':scope > div > button, :scope > div > a')
+    .filter(b => !m.phone || !b.classes().includes('hidden')).map(b => b.text())
   wrapper.unmount()
   return { groups, buttons, mobileOnly, inline }
 }
@@ -111,6 +117,7 @@ async function renderedMenu(items: ActionItem[]) {
 describe('nabídka akcí detailu vydané faktury', () => {
   beforeEach(() => {
     m.isCompanyAdmin = true
+    m.phone = false
     m.isClientRole = false
     m.writable = new Set(['invoices', 'invoices.send', 'invoices.cancel', 'invoices.clone', 'invoices.delete', 'invoices.mark_paid'])
     m.accounting = false
@@ -165,6 +172,49 @@ describe('nabídka akcí detailu vydané faktury', () => {
     const { inline, buttons } = await renderedMenu(await invoiceActions())
     expect(inline).toEqual(expected)
     expect(buttons).toContain('bank.invoice_match.action')
+  })
+
+  it.each([false, true])('hned po vystavení konceptu lze odeslat bez otevření nabídky (telefon %s)', async phone => {
+    m.phone = phone
+    m.invoice.status = 'draft'
+    m.invoice.items = [{ id: 1 }]
+    m.writable.add('invoices.issue')
+    m.writable.add('bank.match')
+    const router = makeRouter()
+    await router.push('/invoices/9')
+    const wrapper = mount({ ...InvoiceDetail, render: () => null }, { global: { plugins: [router] } })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as unknown as { invoiceActions: ActionItem[] }
+      await vm.invoiceActions.find(a => a.key === 'issue')!.run!()
+      await flushPromises()
+      const { inline, buttons } = await renderedMenu(vm.invoiceActions)
+      expect(inline).toEqual(phone ? ['invoice.send_to_client', '']
+        : ['invoice.mark_paid', 'invoice.send_to_client', 'invoice.edit_admin', ''])
+      expect(buttons).toContain('bank.invoice_match.action')
+      expect(buttons).not.toContain('invoice.send_to_client')
+      if (phone) expect(buttons).toContain('invoice.mark_paid')
+    } finally {
+      confirm.mockRestore()
+      wrapper.unmount()
+      m.invoice.items = []
+    }
+  })
+
+  it.each([
+    ['issued', true, true, 'invoice.mark_paid'],
+    ['issued', false, false, 'invoice.mark_paid'],
+    ['paid', false, true, 'invoice.send_to_client'],
+    ['paid', true, true, 'invoice.edit_admin'],
+  ] as const)('telefon respektuje stav %s, odeslání %s a oprávnění %s', async (status, sent, allowed, expected) => {
+    m.phone = true
+    m.invoice.status = status
+    if (sent) m.invoice.sent_at = '2026-10-01 09:00:00'
+    if (!allowed) m.writable.delete('invoices.send')
+    const { inline, buttons } = await renderedMenu(await invoiceActions())
+    expect(inline).toEqual([expected, ''])
+    if (!allowed) expect(buttons).not.toContain('invoice.send_to_client')
   })
 
   it.each(['sent_at', 'permission'])('při zaznamenaném odeslání nebo bez oprávnění zůstává párování v liště (%s)', async mode => {
