@@ -401,20 +401,7 @@ final readonly class J6FundingResolver
         foreach ($rows as $row) {
             $payload = json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR);
             NonprofitTaxRules::evidence($payload['evidence'] ?? null);
-            $count = (int) $row['member_count'];
-            if ((int) $row['unowned_count'] !== 0) NonprofitTaxRules::fundingSourceNotOwned();
-            if ($count === 0 || (int) $row['anchor_count'] !== 1 || (int) $row['valid_anchor_count'] !== 1) {
-                $this->review('Financování vyžaduje jednoznačný původní kladný řádek a doložené členy včetně oprav.');
-            }
-            if ((int) $row['source_count'] !== $count || (int) $row['eligible_count'] !== $count) {
-                NonprofitTaxRules::invalid('Fond financování nemá jednoznačný původní kladný řádek a doložené členy včetně oprav.');
-            }
-            if ((int) $row['current_count'] !== $count) {
-                $this->review('Historický zdroj financování nemá aktuálně ověřený účetní podklad.');
-            }
-            if ((int) $row['activity_count'] !== 1 || ($row['pool_kind'] === 'revenue' && (int) $row['title_count'] !== 1)) {
-                $this->review(self::MIXED_POOL);
-            }
+            self::assertPoolComposition($row);
             $insertPool->execute([$row['pool_kind'], $row['anchor'], (int) $row['amount_cents'],
                 (int) $row['deductible_cents'], $row['payload_json']]);
         }
@@ -424,17 +411,46 @@ final readonly class J6FundingResolver
     }
 
     /**
+     * Složení fondu ze souhrnu jeho členů ({@see declaredPools()}): totéž pravidlo a tytéž chyby má výpočet i uložení
+     * fondu k období. Doložení fondu a shodu režimů ({@see assertPoolRegimes()}) kontroluje volající zvlášť.
+     *
+     * @param array<string,mixed> $row
+     */
+    public static function assertPoolComposition(array $row): void
+    {
+        $count = (int) $row['member_count'];
+        if ((int) $row['unowned_count'] !== 0) NonprofitTaxRules::fundingSourceNotOwned();
+        if ($count === 0 || (int) $row['anchor_count'] !== 1 || (int) $row['valid_anchor_count'] !== 1) {
+            self::review('Financování vyžaduje jednoznačný původní kladný řádek a doložené členy včetně oprav.');
+        }
+        if ((int) $row['source_count'] !== $count || (int) $row['eligible_count'] !== $count) {
+            NonprofitTaxRules::invalid('Fond financování nemá jednoznačný původní kladný řádek a doložené členy včetně oprav.');
+        }
+        if ((int) $row['current_count'] !== $count) {
+            self::review('Historický zdroj financování nemá aktuálně ověřený účetní podklad.');
+        }
+        if ((int) $row['activity_count'] !== 1 || ($row['pool_kind'] === 'revenue' && (int) $row['title_count'] !== 1)) {
+            self::review(self::MIXED_POOL);
+        }
+    }
+
+    /** Členové fondu příjmů smějí mít nejvýš jeden právní režim; zástupný režim zúčtování v testu se nepočítá. */
+    public static function assertPoolRegimes(int $distinct): void
+    {
+        if ($distinct > 1) self::review(self::MIXED_POOL);
+    }
+
+    /**
      * Členové fondu příjmů musí mít týž právní režim: fond krátí financované náklady podle režimu kotvy
      * ({@see resolvedFunding()}). Zúčtování s přijetím v ročním testu ({@see deferReceiptTests()}) má před testem jen
      * zástupný režim a porovná se až s převzatým výsledkem: kontrola běží při sestavení fondů a znovu po převzetí.
      */
     private function assertRevenuePoolRegimes(): void
     {
-        if ($this->store->scalar("SELECT 1 FROM {funding_members} m JOIN {sources} s ON s.source_id=m.member_id
+        self::assertPoolRegimes((int) $this->store->scalar("SELECT COUNT(DISTINCT s.regime) FROM {funding_members} m
+            JOIN {sources} s ON s.source_id=m.member_id
             WHERE m.pool_kind='revenue' AND s.regime<>'" . self::RECEIPT_TEST . "'
-            GROUP BY m.anchor HAVING COUNT(DISTINCT s.regime)>1 LIMIT 1") !== false) {
-            $this->review(self::MIXED_POOL);
-        }
+            GROUP BY m.anchor HAVING COUNT(DISTINCT s.regime)>1 LIMIT 1"));
     }
 
     private function implicitPools(): void
@@ -868,7 +884,7 @@ final readonly class J6FundingResolver
         $this->review('Kruhová závislost financování nebo čerpání fondu a ročního testu nemá doložené jediné řešení a vyžaduje samostatné posouzení.');
     }
 
-    private function review(string $message): never
+    private static function review(string $message): never
     {
         throw new NonprofitTaxAssessmentException('nonprofit_tax_review_required', $message);
     }
