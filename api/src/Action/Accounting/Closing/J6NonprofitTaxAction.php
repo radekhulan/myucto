@@ -38,6 +38,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxDecisionSchema;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxTitleSuggestion;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\SnapshotCursor;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -265,7 +266,8 @@ final class J6NonprofitTaxAction
                 $view ??= $page['draft'];
                 return $page;
             }, $filter, $supplier, $draft['id'], $position, $limit, $binding, $draft['source_manifest_id'] ?? null);
-            return ['draft' => $view] + $slice + $this->rowContext($request, $supplier, $slice['rows'], $draft['id']);
+            return ['draft' => $view] + $slice + $this->rowContext($request, $supplier, $slice['rows'], $draft['id'])
+                + ['title_suggestions' => self::titleSuggestions($slice['rows'], self::decisionTitles($draft['header']))];
         });
     }
 
@@ -286,8 +288,11 @@ final class J6NonprofitTaxAction
             $summary = $this->groupScan->summary($this->queries->sourceChunks($context), $supplier, $draft['id'], $after);
             $this->queries->assertCurrent($context);
             // Mapy skupiny vždy jako JSON objekt: kohorta pojmenovaná „0“, „1“ … by se jinak serializovala jako seznam.
+            // Návrh titulu podle účtu: řádky skupiny mají stejnou větev i účet, takže je jeden.
+            $titles = self::decisionTitles($draft['header']);
             $groups = array_map(static fn (array $group): array => ['exceptions' => (object) $group['exceptions'], 'titles' => (object) $group['titles'],
-                'cohorts' => (object) $group['cohorts']] + $group, $summary['groups']);
+                'cohorts' => (object) $group['cohorts'],
+                'title_suggested' => NonprofitTaxTitleSuggestion::forBranch($group['branch'], $group['account_code'], $titles)] + $group, $summary['groups']);
             return ['revision' => $draft['revision_no'], 'groups' => $groups, 'declared_cohorts' => $summary['declared_cohorts'],
                 'after' => $summary['next'] === null ? null : $this->cursors->encode($binding, $summary['next'])];
         });
@@ -725,9 +730,22 @@ final class J6NonprofitTaxAction
      */
     private static function decisionSchema(array $header): ?array
     {
+        $posture = self::rulesPosture($header);
+        return $posture === null ? null : NonprofitTaxDecisionSchema::forPosture($posture['profile'], $posture['manual'], $posture['asserted']);
+    }
+
+    /** Tituly, které pravidla pro postavení konceptu připouštějí (stejné jako v `decision_schema`); bez postavení žádné. */
+    private static function decisionTitles(array $header): array
+    {
+        $posture = self::rulesPosture($header);
+        return $posture === null ? [] : NonprofitTaxRules::decisionTitles($posture['profile'], $posture['asserted']);
+    }
+
+    /** Postavení konceptu, které pravidla znají; null = nezvolené. */
+    private static function rulesPosture(array $header): ?array
+    {
         $posture = J6DraftRestorePlanner::posture($header);
-        if (!$posture['manual'] && !in_array($posture['profile'], NonprofitTaxRules::PROFILES, true)) return null;
-        return NonprofitTaxDecisionSchema::forPosture($posture['profile'], $posture['manual'], $posture['asserted']);
+        return !$posture['manual'] && !in_array($posture['profile'], NonprofitTaxRules::PROFILES, true) ? null : $posture;
     }
 
     /**
@@ -869,6 +887,24 @@ final class J6NonprofitTaxAction
         $kinds = [];
         foreach ($rows as $row) $kinds[(string) $row['id']] = NonprofitTaxRules::decisionBranch($row);
         return $kinds;
+    }
+
+    /**
+     * Mapa `id řádku` => navržený právní titul podle účtu ({@see NonprofitTaxTitleSuggestion}), jen řádky s návrhem. Jen
+     * nabídka editoru vedle řádků (jako `decision_kinds`), nic se neukládá. Prázdná mapa je v JSON `[]`.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @param array<string, array<mixed>> $titles
+     * @return array<string,string>
+     */
+    private static function titleSuggestions(array $rows, array $titles): array
+    {
+        $out = [];
+        foreach ($rows as $row) {
+            $title = NonprofitTaxTitleSuggestion::forBranch(NonprofitTaxRules::decisionBranch($row)['decision_kind'], $row['account_code'] ?? null, $titles);
+            if ($title !== null) $out[(string) $row['id']] = $title;
+        }
+        return $out;
     }
 
     /**

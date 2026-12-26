@@ -93,6 +93,9 @@ const form = ref<HTMLElement | null>(null)
 const kind = computed(() => groupDecisionKind(props.group))
 const expense = computed(() => kind.value === 'expense')
 const titles = computed(() => titlesFor(props.schema, kind.value))
+/** Návrh podle účtu skupiny předvyplní titul jen při otevření panelu; změna titulu uživatelem označení zruší. */
+const titleSuggested = ref(!!props.group.title_suggested && titles.value.includes(props.group.title_suggested))
+if (titleSuggested.value) title.value = props.group.title_suggested!
 const fields = computed(() => fieldsFor(props.schema, kind.value, title.value))
 const facts = computed(() => activeFacts(fields.value, values.value, null))
 /** Titul, u kterého jde čistý úrok rozhodnout jen po řádcích, to řekne už ve výběru, ne až po vyplnění šablony. */
@@ -353,10 +356,11 @@ const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error =
       <template v-else>
         <p class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.groups.panelHint') }}</p>
         <label :class="formLabel"><span>{{ t('nonprofitTaxJ6.titleField') }}<RequiredMark /></span>
-          <select v-model="title" data-test="group-title" :class="formInput" class="mt-1" :disabled="!editable || running || titles.length === 1" :aria-invalid="problem('title') ? 'true' : undefined">
+          <select v-model="title" data-test="group-title" :class="formInput" class="mt-1" :disabled="!editable || running || titles.length === 1" :aria-invalid="problem('title') ? 'true' : undefined" @change="titleSuggested = false">
             <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
             <option v-for="code in titles" :key="code" :value="code">{{ titleOption(code) }}</option>
           </select>
+          <span v-if="titleSuggested" data-test="group-title-suggested" class="mt-1 block text-xs text-neutral-500">{{ t('nonprofitTaxJ6.titleSuggested') }}</span>
           <FieldNote :error="problem('title')" />
         </label>
         <J6DecisionFields v-if="fields" v-model:values="values" :facts="plainFacts" :legal-basis="legalBasis" :final-regime="finalRegime" :final-method="finalMethod"

@@ -47871,6 +47871,7 @@
     "next": "Next page",
     "decisionEditor": "Tax decision for a row",
     "titleField": "Legal title",
+    "titleSuggested": "Suggested by account. Check it; it applies only after you save the decision.",
     "deductibleBeforeFunding": "Deductible expense before the funding exclusion (CZK)",
     "deductibleRequired": "Enter the deductible expense. If it is zero, enter 0.",
     "deductibleInvalid": "Enter an amount in the supported range with at most two decimal places.",

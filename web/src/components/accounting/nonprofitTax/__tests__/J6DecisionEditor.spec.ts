@@ -55,6 +55,87 @@ beforeEach(() => {
   mocks.patchDecisions.mockResolvedValue({ draft: { ...draft, revision_no: 5 } })
 })
 
+describe('J6DecisionEditor title suggested by account', () => {
+  const target = (id: string, titleSuggested?: string, payload: Record<string, unknown> | null = null) => ({ source_id: id, payload,
+    view: { row: sourceRow({ id }), entry: null, activityKind: null, decisionKind: { decision_kind: 'revenue' }, titleSuggested } })
+  const open = (value: ReturnType<typeof target>) => render(sourceRow(), null, { target: value })
+  const chosen = (wrapper: ReturnType<typeof render>) => (field(wrapper, 'decision-title').element as HTMLSelectElement).value
+  const marked = (wrapper: ReturnType<typeof render>) => field(wrapper, 'decision-title-suggested').exists()
+
+  it('prefills the title with a mark and saves nothing until the user confirms with facts and evidence', async () => {
+    const wrapper = open(target('line:5', 'membership'))
+    await flushPromises()
+    expect([chosen(wrapper), marked(wrapper)]).toEqual(['membership', true])
+    // Členský příspěvek mimo osvobození: skutečnosti návrh nevyplní a jejich chybění uložení zastaví.
+    expect((field(wrapper, 'fact-qualifying_membership').element as HTMLSelectElement).value).toBe('')
+    await field(wrapper, 'decision-save').trigger('click')
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    wrapper.unmount()
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+  })
+
+  it('saves a confirmed suggestion exactly as the same title chosen by hand', async () => {
+    const bodies: unknown[] = []
+    for (const suggested of ['membership', undefined]) {
+      const wrapper = open(target('line:5', suggested))
+      await flushPromises()
+      if (!suggested) await field(wrapper, 'decision-title').setValue('membership')
+      await field(wrapper, 'fact-qualifying_membership').setValue('false')
+      await field(wrapper, 'decision-evidence').setValue('Synthetic evidence')
+      await field(wrapper, 'decision-cohort').setValue('members')
+      await field(wrapper, 'decision-save').trigger('click')
+      await flushPromises()
+      bodies.push(mocks.patchDecisions.mock.lastCall![3])
+    }
+    expect(mocks.patchDecisions).toHaveBeenCalledTimes(2)
+    expect(bodies[0]).toEqual(bodies[1])
+  })
+
+  it('drops the mark for good once the user changes the title', async () => {
+    const wrapper = open(target('line:5', 'gift'))
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('membership')
+    expect([chosen(wrapper), marked(wrapper)]).toEqual(['membership', false])
+    await field(wrapper, 'decision-title').setValue('')
+    await wrapper.setProps({ draft: { ...draft, revision_no: 5 }, schema: { ...schema } } as never)
+    await flushPromises()
+    expect([chosen(wrapper), marked(wrapper)]).toEqual(['', false])
+    await field(wrapper, 'decision-title').setValue('gift')
+    expect(marked(wrapper)).toBe(false)
+  })
+
+  it('never replaces a stored decision and never carries the suggestion to another row', async () => {
+    const wrapper = open(target('line:5', 'gift'))
+    await flushPromises()
+    await wrapper.setProps({ target: target('line:6') } as never)
+    expect([chosen(wrapper), marked(wrapper)]).toEqual(['', false])
+    await wrapper.setProps({ target: target('line:7', 'gift', { title: 'membership', evidence: 'Synthetic' }) } as never)
+    expect([chosen(wrapper), marked(wrapper)]).toEqual(['membership', false])
+    // Uložené rozhodnutí bez titulu je pořád rozhodnutí.
+    await wrapper.setProps({ target: target('line:8', 'gift', { evidence: 'Synthetic' }) } as never)
+    expect([chosen(wrapper), marked(wrapper)]).toEqual(['', false])
+  })
+
+  it('ignores a title the posture does not offer', async () => {
+    const wrapper = open(target('line:5', 'public_operating_grant'))
+    await flushPromises()
+    expect([chosen(wrapper), marked(wrapper)]).toEqual(['', false])
+  })
+
+  it('suggests for a row loaded by the editor unless the loaded page says it is decided', async () => {
+    const page = (decisions: Record<string, unknown>) => ({ rows: [sourceRow()], after: null, decisions,
+      decision_kinds: { 'line:5': { decision_kind: 'revenue' } }, title_suggestions: { 'line:5': 'gift' } })
+    mocks.draftSource.mockResolvedValueOnce(page({}))
+    const open1 = render(null)
+    await flushPromises()
+    expect([chosen(open1), marked(open1)]).toEqual(['gift', true])
+    mocks.draftSource.mockResolvedValueOnce(page({ 'line:5': { title: 'membership', evidence: 'Synthetic' } }))
+    const open2 = render(null)
+    await flushPromises()
+    expect([chosen(open2), marked(open2)]).toEqual(['', false])
+  })
+})
+
 describe('J6DecisionEditor', () => {
   it('asks for withheld interest only until the public collection question is answered yes', async () => {
     const taxed = { when: [{ requires: { public_collection: null }, required: true }, { requires: { public_collection: false }, required: true }] }

@@ -56,6 +56,8 @@ const row = computed<J6SourceRow | null>(() => view.value?.row ?? null)
 const sourceLoading = ref(false)
 const sourceMissing = ref(false)
 const title = ref(props.target.payload?.title ?? '')
+/** Titul je návrh podle účtu, který uživatel zatím nezměnil. Změna označení zruší a návrh se vrátí až s otevřením řádku. */
+const titleSuggested = ref(false)
 const values = ref<J6FormValues>({})
 const receiptLine = ref('')
 const receiptEvidence = ref('')
@@ -202,6 +204,14 @@ function presetReceipt() {
   if (receiptLine.value === '' && release?.mode === 'capital') receiptLine.value = String(release.receipt_line_id)
 }
 
+/** Návrh podle účtu jen u řádku bez rozhodnutí a jen titul, který schéma nabízí; volá se při otevření řádku. */
+function suggestTitle() {
+  const code = view.value?.titleSuggested
+  if (!code || props.target.payload || view.value?.decision || title.value || !titles.value.includes(code)) return
+  title.value = code
+  titleSuggested.value = true
+}
+
 let ticket = 0
 /** Řádek podkladu mimo načtenou stránku: dočte ho filtr `source_id` (průchod snímku po dávkách). */
 async function loadSource(id: string) {
@@ -217,6 +227,7 @@ async function loadSource(id: string) {
       if (found) {
         view.value = found
         presetReceipt()
+        suggestTitle()
         return
       }
       // Stejný kurzor znovu by znamenal zacyklení; řádek pak považovat za nenalezený.
@@ -252,8 +263,10 @@ function start() {
   sourceLoading.value = false
   sourceMissing.value = false
   problems.value = {}
+  titleSuggested.value = false
   fill(props.target.payload)
   presetReceipt()
+  suggestTitle()
   presetTitle()
   presetFixedTop()
   if (!view.value) void loadSource(props.target.source_id)
@@ -459,10 +472,11 @@ function close() {
       <template v-if="row && schema && !svjUnassessable">
         <label :class="formLabel"><span>{{ t('nonprofitTaxJ6.titleField') }}<RequiredMark /></span>
           <select v-model="title" data-test="decision-title" :class="formInput" class="mt-1" :disabled="!editable || titles.length === 1"
-            :aria-invalid="problem('title') ? 'true' : undefined">
+            :aria-invalid="problem('title') ? 'true' : undefined" @change="titleSuggested = false">
             <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
             <option v-for="code in titles" :key="code" :value="code">{{ titleLabel(t, te, code) }}</option>
           </select>
+          <span v-if="titleSuggested" data-test="decision-title-suggested" class="mt-1 block text-xs text-neutral-500">{{ t('nonprofitTaxJ6.titleSuggested') }}</span>
           <FieldNote :error="problem('title')" />
         </label>
         <p v-if="kind === 'fund_decrease'" data-test="fund-decrease-hint" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.fundDecreaseHint') }}</p>

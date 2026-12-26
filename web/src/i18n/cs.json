@@ -50745,6 +50745,7 @@
     "next": "Další stránka",
     "decisionEditor": "Daňové rozhodnutí k řádku",
     "titleField": "Právní titul",
+    "titleSuggested": "Návrh podle účtu. Zkontrolujte ho, platí až po uložení rozhodnutí.",
     "deductibleBeforeFunding": "Uznatelná část nákladu před vyloučením financování (Kč)",
     "deductibleRequired": "Zadejte uznatelnou část nákladu. Pokud je nulová, zadejte 0.",
     "deductibleInvalid": "Zadejte částku s nejvýše dvěma desetinnými místy v podporovaném rozsahu.",

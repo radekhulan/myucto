@@ -166,6 +166,8 @@ export interface J6DraftSourcePage extends J6SourcePageContext {
   after: string | null
   /** Rozhodnutí konceptu k řádkům stránky podle `id` řádku (`line:<id>`). */
   decisions: Record<string, J6TaxDecision> | []
+  /** Návrh právního titulu podle účtu, jen řádky s návrhem (NonprofitTaxTitleSuggestion); platí až po uložení. */
+  title_suggestions?: Record<string, string> | []
 }
 /** Filtr podkladů přes celý snímek; `decided` jen u konceptu. Stránka může být prázdná a přesto mít `after`. */
 export interface J6SourceFilter {
@@ -343,6 +345,8 @@ export interface J6SourceGroup {
   exceptions: Partial<Record<J6SourceGroupException, number>> | []
   titles: Record<string, number> | []
   cohorts: Record<string, number> | []
+  /** Návrh právního titulu podle účtu skupiny; null = bez návrhu. */
+  title_suggested?: string | null
 }
 export interface J6SourceGroupPage {
   revision: number
