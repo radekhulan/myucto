@@ -1441,7 +1441,8 @@
         "2535_api_token_profile_origin.sql",
         "2536_nonprofit_tax_period_records.sql",
         "2537_nonprofit_period_funding_records.sql",
-        "2538_supplier_simplified_no_bank_transfer.sql"
+        "2538_supplier_simplified_no_bank_transfer.sql",
+        "2539_tax_evidence_openings.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -32656,6 +32657,48 @@
                 "fk_te_adjustment_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
+        },
+        "tax_evidence_openings": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "account_key": "varchar(100) NOT NULL COLLATE ascii_bin",
+                "active": "tinyint(1) NOT NULL DEFAULT 1",
+                "amount": "decimal(17,2) NOT NULL",
+                "amount_czk": "decimal(17,2) NOT NULL",
+                "cancelled": "tinyint(1) NOT NULL DEFAULT 0",
+                "created_at": "datetime(6) NOT NULL DEFAULT utc_timestamp(6)",
+                "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "currency": "char(3) NOT NULL COLLATE ascii_general_ci",
+                "current_key": "tinyint(4) NULL DEFAULT NULL STORED GENERATED AS (if(`active` = 1,1,NULL))",
+                "effective_on": "date NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "instrument": "varchar(8) NOT NULL COLLATE ascii_general_ci",
+                "label": "varchar(255) NOT NULL",
+                "note": "varchar(500) NOT NULL DEFAULT ''",
+                "proof_content": "mediumblob NULL DEFAULT NULL",
+                "proof_mime": "varchar(32) NULL DEFAULT NULL",
+                "proof_name": "varchar(255) NULL DEFAULT NULL",
+                "proof_ref": "bigint(20) unsigned NULL DEFAULT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_teo_user": "BTREE (created_by)",
+                "ix_teo_history": "BTREE (supplier_id, id)",
+                "ix_teo_period": "BTREE (supplier_id, active, effective_on)",
+                "uq_teo_current": "UNIQUE BTREE (supplier_id, account_key, effective_on, current_key)"
+            },
+            "foreign_keys": {
+                "fk_teo_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_teo_user": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL"
+            },
+            "checks": {
+                "CONSTRAINT_1": "`instrument` in ('cash','bank')",
+                "CONSTRAINT_2": "`active` in (0,1) and `cancelled` in (0,1) and (`active` = 0 or `cancelled` = 0)",
+                "CONSTRAINT_3": "`currency` <> 'CZK' or `amount` = `amount_czk`"
+            }
         },
         "tax_loss_applications": {
             "type": "BASE TABLE",

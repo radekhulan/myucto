@@ -949,6 +949,7 @@ final class AnonymizationPolicy
         'tax_constants' => ['data' => 'keep'],
         'tax_evidence_closings' => ['checklist' => 'json', 'closing_balances' => 'keep', 'opening_balances' => 'keep', 'source_hash' => 'keep', 'source_snapshot' => 'json', 'unsupported_cases' => 'json'],
         'tax_evidence_non_cash_adjustments' => ['description' => 'text', 'evidence_ref' => 'text'],
+        'tax_evidence_openings' => ['account_key' => 'keep', 'currency' => 'keep', 'instrument' => 'keep', 'label' => 'text', 'note' => 'text', 'proof_content' => 'wipe', 'proof_mime' => 'wipe', 'proof_name' => 'wipe'],
         'tax_profile_activities' => ['allocation_note' => 'text', 'nace_code' => 'keep', 'name' => 'text'],
         'tax_profile_children' => ['birth_number' => 'birth_number', 'birth_number_ciphertext' => 'sealed:tax_family_identifier:birth_number_hash:birth_number_masked:id', 'birth_number_hash' => 'sealed_companion', 'birth_number_masked' => 'sealed_companion', 'evidence_ref' => 'text', 'first_name' => 'first_name', 'last_name' => 'last_name'],
         'tax_profile_spouse_claims' => ['birth_number' => 'birth_number', 'birth_number_ciphertext' => 'sealed:tax_family_identifier:birth_number_hash:birth_number_masked:id', 'birth_number_hash' => 'sealed_companion', 'birth_number_masked' => 'sealed_companion', 'evidence_ref' => 'text', 'first_name' => 'first_name', 'last_name' => 'last_name'],

@@ -16,7 +16,7 @@ use MyInvoice\Service\Vat\VatStatusService;
  *
  * Orchestruje {@see CashJournalRepository} (READ-ONLY UNION tří noh + dedup + tenant
  * scoping banky přes account-number, R4), aplikuje daňový klasifikátor (§5 spec),
- * dopočítá běžný zůstatek (opening + SQL window running_delta) a totály per §7b kbelík.
+ * dopočítá běžný zůstatek (opening + SQL window running_delta + změny stavů) a totály per §7b kbelík.
  *
  * Klasifikátor je čistá funkce nad řádkem unionu:
  *  - R7  DPH rozpad per-movement: u plátce základ = amount × (bez_dph / s_dph), zbytek → nedaňový.
@@ -64,9 +64,10 @@ final class CashJournalService
 
         // #28: chybějící kurz dotáhneme JEŠTĚ PŘED dotazem na pohyby, ať je řádek
         // rovnou oceněný správně a ne jen nouzově sousedním dnem.
-        $rateWarnings = $this->ensureExchangeRates($supplierId, $to);
-
-        $opening = $this->repo->openingBalance($supplierId, $from, $isVatPayer);
+        $balances = $this->repo->balancePlan($supplierId, $from, $to);
+        $rateWarnings = $this->ensureExchangeRates($supplierId, $to, $balances);
+        $this->repo->loadHistory($supplierId, $from, $isVatPayer, $balances);
+        $opening = round(array_sum($balances->opening()), 2);
         $raw = $this->repo->movements($supplierId, $from, $to, $isVatPayer); // vše v rozsahu (totály se počítají nad celkem)
         $batch = $this->batch($supplierId, $raw);
 
@@ -243,7 +244,9 @@ final class CashJournalService
                 }
             }
 
-            $running = round($opening + (float) ($r['running_delta'] ?? 0.0), 2);
+            $signed = $r['direction'] === 'in' ? (float) $r['amount'] : -(float) $r['amount'];
+            $balances->movement($r, $signed);
+            $running = round($opening + (float) ($r['running_delta'] ?? 0.0) + $balances->adjustment(), 2);
             $rows[] = [
                 'source_type'         => (string) $r['source_type'],
                 'source_id'           => (int) $r['source_id'],
@@ -268,7 +271,6 @@ final class CashJournalService
                 'instrument'          => (string) ($r['instrument'] ?? 'virtual'),
                 'gopay_clearing_id'   => $r['gopay_clearing_id'] ?? null,
             ];
-            $signed = $r['direction'] === 'in' ? (float) $r['amount'] : -(float) $r['amount'];
             $instrument = (string) ($r['instrument'] ?? 'virtual');
             $instrumentMoves[$instrument] = round(($instrumentMoves[$instrument] ?? 0.0) + $signed, 2);
         }
@@ -292,7 +294,8 @@ final class CashJournalService
         }
 
         $totals['net'] = round($totals['prijem_danovy'] - $totals['vydaj_danovy'], 2);
-        $closing = round($opening + $this->sumSigned($raw), 2);
+        $balances->advanceTo($to);
+        $closing = round($opening + $this->sumSigned($raw) + $balances->adjustment(), 2);
 
         return [
             'from'            => $from,
@@ -301,7 +304,9 @@ final class CashJournalService
             'is_vat_payer'    => $isVatPayer,
             'opening_balance' => $opening,
             'closing_balance' => $closing,
-            'balances'        => $this->instrumentBalances($supplierId, $from, $isVatPayer, $instrumentMoves),
+            'balance_adjustment' => $balances->adjustment(),
+            'balance_changes' => $balances->changes(),
+            'balances'        => $this->instrumentBalances($balances, $instrumentMoves),
             'rows'            => $rows,
             'totals'          => $totals,
             'checks'          => $this->reconciliation($supplierId, $year, $isVatPayer, $totals, $variance),
@@ -347,9 +352,9 @@ final class CashJournalService
      *
      * @return list<array<string,mixed>> varování do `warnings[]`
      */
-    private function ensureExchangeRates(int $supplierId, string $to): array
+    private function ensureExchangeRates(int $supplierId, string $to, CashJournalBalances $balances): array
     {
-        $gaps = $this->repo->unpricedCurrencyDays($supplierId, $to, self::RATE_FETCH_LIMIT + 1);
+        $gaps = $this->repo->unpricedCurrencyDays($supplierId, $to, self::RATE_FETCH_LIMIT + 1, $balances);
         if ($gaps === []) {
             return [];
         }
@@ -380,7 +385,7 @@ final class CashJournalService
         // Bez pokusu o dotažení se nemohlo nic změnit — druhý dotaz by jen opsal ten první.
         $remaining = $fetchable === []
             ? array_slice($gaps, 0, self::RATE_FETCH_LIMIT)
-            : $this->repo->unpricedCurrencyDays($supplierId, $to, self::RATE_FETCH_LIMIT);
+            : $this->repo->unpricedCurrencyDays($supplierId, $to, self::RATE_FETCH_LIMIT, $balances);
 
         $warnings = [];
         foreach ($remaining as $gap) {
@@ -1447,23 +1452,26 @@ final class CashJournalService
      * se zůstatkem obchodního účtu GoPay.
      *
      * @param array<string,float> $moves
-     * @return list<array{instrument:string, opening:float, movement:float, closing:float}>
+     * @return list<array{instrument:string, opening:float, movement:float, balance_adjustment:float, closing:float}>
      */
-    private function instrumentBalances(int $supplierId, string $from, bool $isVatPayer, array $moves): array
+    private function instrumentBalances(CashJournalBalances $balances, array $moves): array
     {
-        $opening = $this->repo->openingBalancesByInstrument($supplierId, $from, $isVatPayer);
+        $opening = $balances->opening();
+        $adjustments = $balances->adjustments();
         $out = [];
         foreach (['cash', 'bank', 'gopay', 'virtual'] as $instrument) {
             $open = $opening[$instrument] ?? 0.0;
             $move = $moves[$instrument] ?? 0.0;
-            if ($open == 0.0 && $move == 0.0 && !array_key_exists($instrument, $opening) && !array_key_exists($instrument, $moves)) {
+            $adjustment = $adjustments[$instrument] ?? 0.0;
+            if (!isset($opening[$instrument]) && !isset($moves[$instrument]) && !isset($adjustments[$instrument])) {
                 continue;
             }
             $out[] = [
                 'instrument' => $instrument,
                 'opening'    => round($open, 2),
                 'movement'   => round($move, 2),
-                'closing'    => round($open + $move, 2),
+                'balance_adjustment' => $adjustment,
+                'closing'    => round($open + $move + $adjustment, 2),
             ];
         }
         return $out;

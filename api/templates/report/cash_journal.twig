@@ -145,7 +145,7 @@
 </table>
 {% endif %}
 
-{% if rows is not empty or classification|default(null) is not null %}
+{% if rows is not empty or classification|default(null) is not null or balances|default([]) is not empty %}
 <div class="totals-title">{{ classification|default(null) is not null ? 'Souhrn za celé období' : 'Součty za období' }}</div>
 <table class="totals">
     <tr><td>Počáteční zůstatek</td><td class="num">{{ opening_balance|cz_money }}</td></tr>
@@ -157,7 +157,33 @@
     <tr><td>Převody</td><td class="num">{{ totals.prevody|cz_money }}</td></tr>
     <tr><td>Soukromé</td><td class="num">{{ totals.private|cz_money }}</td></tr>
     <tr><td>Nezařazeno (mimo základ)</td><td class="num">{{ totals.nezarazeno|cz_money }}</td></tr>
+    {% if balance_changes|default([]) is not empty %}
+    <tr><td>Změny počátečních stavů</td><td class="num">{{ balance_adjustment|cz_money }}</td></tr>
+    {% endif %}
+    {% if rows is empty %}
+    <tr><td>Konečný zůstatek</td><td class="num">{{ closing_balance|cz_money }}</td></tr>
+    {% endif %}
     <tr class="net"><td>Daňový základ (příjmy − výdaje)</td><td class="num">{{ totals.net|cz_money }}</td></tr>
+</table>
+{% endif %}
+
+{% if balance_changes|default([]) is not empty %}
+<div class="totals-title">Změny počátečních stavů mimo příjmy a výdaje</div>
+<table class="book">
+    <thead><tr>
+        <th class="thl">Platí od</th><th class="thl">Účet nebo pokladna</th><th class="thl">Měna</th>
+        <th>Původní stav v Kč</th><th>Nový stav v Kč</th><th>Rozdíl v Kč</th>
+    </tr></thead>
+    <tbody>
+    {% for change in balance_changes %}
+        <tr>
+            <td>{{ change.effective_on|cz_date }}</td><td>{{ change.label }}</td><td>{{ change.currency }}</td>
+            <td class="num">{{ change.previous_czk|cz_money }}</td>
+            <td class="num">{{ change.amount_czk|cz_money }}</td>
+            <td class="num">{{ change.difference_czk|cz_money }}</td>
+        </tr>
+    {% endfor %}
+    </tbody>
 </table>
 {% endif %}
 

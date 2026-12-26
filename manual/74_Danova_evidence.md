@@ -225,6 +225,53 @@ nevyplatil na bankovní účet (viz [§ 74.9.17](#74917-gopay-v-danove-evidenci)
 nedaňová odpočitatelná DPH 1 260 Kč. Konečné DPFO provede vlastní formulářová zaokrouhlení popsaná v
 [kapitole Daň z příjmů](43_Dan_z_prijmu.md#43116-jak-se-pocita-dpfo).
 
+#### Přechod z jiného programu nebo ze souběžné evidence
+
+V **Daňové evidenci → Peněžní deník → Počáteční stavy** můžete zadat doložený zůstatek každého účtu a pokladny.
+Pro zápis potřebujete oprávnění k zápisu do daňové evidence. Samotné zadání konečného zůstatku na výpisu nebo v roční
+uzávěrce výpočet v deníku nemění.
+
+1. Zvolte **Stav k začátku dne**. Pro přechod od nového roku zadejte 1. ledna a použijte konečný stav z 31. prosince.
+2. Vyplňte celý skutečný zůstatek. Pokud má aplikace jednoznačný konečný stav z výpisu za předchozí den, můžete ho
+   převzít tlačítkem **Převzít z výpisu**. Případný rozdíl zkontrolujte podle dokladu. U cizí měny doplňte také
+   odpovídající hodnotu v Kč. Deník dál pracuje s korunovou hodnotou.
+3. U dosud nenastaveného účtu ponechte pole prázdné, má-li se použít součet dosavadních pohybů. Nula výslovně
+   nastaví nulový stav. Každá měna účtu a každá pokladna se posuzuje zvlášť. GoPay a virtuální úhrady se nemění.
+4. Volitelně připojte poznámku a doklad v PDF, JPG nebo PNG do 5 MiB. V jedné dávce lze uložit až 100 stavů
+   a 20 příloh o celkové velikosti nejvýše 20 MiB.
+5. Zvolte **Zkontrolovat změny**, porovnejte rozdíly a potvrďte **Uložit změny**. K 1. lednu se ukáže také
+   porovnání s konečným stavem banky a pokladny z dokončené uzávěrky minulého roku, je-li k dispozici.
+
+**Příklad**. Z pohybů do prosince vychází 2 000 Kč, výpis k 31. prosinci potvrzuje 12 000 Kč. K 1. lednu zadejte
+12 000 Kč. Po první přijaté platbě 500 Kč bude zůstatek 12 500 Kč. Prosincový deník i vazby na doklady zůstanou
+zachované. Nevytvářejte dorovnávací platbu. Rozdíl 10 000 Kč nevstupuje do obratu, daňových příjmů, výdajů ani DPH.
+
+**Hromadné načtení**. V části **Načíst stavy z CSV nebo XLSX** si stáhněte vzor CSV. Soubor do 5 MiB může obsahovat
+nejvýše 100 řádků pod hlavičkou. V XLSX použijte jeden list bez vzorců a čísla účtů formátujte jako text.
+Uveďte přesný název pokladny nebo číslo účtu s kódem banky. Každý účet v dané měně uveďte jen jednou.
+
+```csv
+Typ;Účet/pokladna;Měna;Zůstatek;Hodnota v CZK
+Banka;123456789/0800;CZK;12000,00;12000,00
+Pokladna;Hlavní;EUR;100,00;2510,00
+```
+
+Načtením se vyplní formulář. Uložení následuje až po kontrole. Pokud se účet nebo pokladnu nepodaří
+jednoznačně přiřadit, ověřte měnu a údaje ve firmě. Import nové účty ani pokladny nezakládá.
+
+**Oprava a historie**. Vyberte původní den a opravte částku, nebo použijte **Zrušit stav**. Po zrušení se uplatní
+předchozí platný stav a navazující pohyby. Starší verze včetně příloh zůstávají v historii. Změny v uzamčeném
+období ani změny zasahující do dokončené roční uzávěrky nelze uložit.
+
+Při přechodu uprostřed zobrazovaného období uvidíte v deníku i v PDF a XLSX rozdíl jako samostatnou úpravu
+zůstatku. Pohyby ze dne přechodu se započítají už z nového stavu. Úprava nenahradí chybějící daňové doklady.
+Při přechodu během roku zvlášť ověřte úplnost příjmů a výdajů za celý rok.
+
+V rozpracované roční uzávěrce u DPFO můžete použít **Převzít z deníku**. Zkontrolujte součet za všechny bankovní
+účty nebo pokladny včetně těch, u nichž počáteční stav nezadáváte. Převzaté hodnoty potvrďte uložením uzávěrky.
+Pokud první stav zadáte až během roku, deník pro daný druh prostředků nabídne jen konečný stav. Záporné hodnoty
+se nenabízejí. Po opravě deníku zkontrolujte rozpracovanou uzávěrku znovu.
+
 ### 74.9.4 Tabulka pohybů
 
 Hlavní tabulka řadí všechny pohyby chronologicky a pro každý zobrazuje běžný zůstatek po daném řádku:

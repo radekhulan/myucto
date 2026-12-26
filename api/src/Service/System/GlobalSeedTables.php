@@ -621,7 +621,7 @@ final class GlobalSeedTables
         'submission_inbox_purge_manifest', 'submission_isds_auth_flows', 'submission_outbox',
         'submission_outbox_attempts',
         'supplier_domain_login_requests',
-        'tax_advance_schedules', 'tax_evidence_closings', 'tax_evidence_non_cash_adjustments',
+        'tax_advance_schedules', 'tax_evidence_closings', 'tax_evidence_non_cash_adjustments', 'tax_evidence_openings',
         'tax_loss_applications', 'tax_losses', 'tax_related_party_adjustments', 'tax_submission_artifacts',
         'tax_submission_attempts', 'tax_submission_status_events', 'tax_submissions',
         'tax_unpaid_liability_addbacks',

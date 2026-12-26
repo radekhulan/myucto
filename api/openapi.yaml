@@ -36145,6 +36145,72 @@ paths:
               schema: { $ref: '#/components/schemas/TaxEvidenceCashJournal' }
         '422':
           $ref: '#/components/responses/ValidationFailed'
+  /api/v1/tax-evidence/cash-journal/openings:
+    get:
+      tags: [Tax]
+      summary: Počáteční stavy bank a pokladen a historie jejich změn
+      description: Hodnoty platí k začátku dne. Import, opravy a rušení stavů jsou dostupné v aplikaci.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { name: effective_on, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: Účty a pokladny firmy s původním stavem a historií
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  effective_on: { type: string, format: date }
+                  revision: { type: integer }
+                  locked: { type: boolean }
+                  lock_reason: { type: [string, 'null'] }
+                  prior_closing: { type: [object, 'null'], properties: { bank: { type: number }, cash: { type: number } } }
+                  accounts:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/CashJournalAccount'
+                        - type: object
+                          properties:
+                            previous_czk: { type: number }
+                            statement_amount: { type: [number, 'null'] }
+                            statement_date: { type: [string, 'null'], format: date }
+                  history:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/CashJournalAccount'
+                        - type: object
+                          properties:
+                            id: { type: integer }
+                            effective_on: { type: string, format: date }
+                            active: { type: boolean }
+                            cancelled: { type: boolean }
+                            amount: { type: number }
+                            amount_czk: { type: number }
+                            note: { type: string }
+                            created_at: { type: string }
+                            created_by: { type: [integer, 'null'] }
+                            proof_name: { type: [string, 'null'] }
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /api/v1/tax-evidence/cash-journal/openings/{id}/proof:
+    get:
+      tags: [Tax]
+      summary: Stáhnout přílohu k verzi počátečního stavu
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: Doložení zůstatku
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+        '404':
+          description: Příloha nebyla nalezena
   /api/v1/tax-evidence/cash-journal/notes/{source}/{id}:
     get:
       tags: [Tax]
@@ -66824,6 +66890,13 @@ components:
       type: string
       enum: [income_taxable, income_exempt, income_nontax, expense_taxable, expense_nontax, transfer, private, nezarazeno]
 
+    CashJournalAccount:
+      type: object
+      properties:
+        account_key: { type: string }
+        instrument: { type: string, enum: [cash, bank] }
+        label: { type: string }
+        currency: { type: string }
     TaxEvidenceCashJournal:
       type: object
       required: [from, to, year, is_vat_payer, opening_balance, closing_balance, balances, rows, totals, checks, warnings, classification, total_rows, filtered_rows, blocking_unclassified_count]
@@ -66834,6 +66907,18 @@ components:
         is_vat_payer: { type: boolean }
         opening_balance: { type: number, description: Počáteční zůstatek celého deníku }
         closing_balance: { type: number, description: Konečný zůstatek celého deníku }
+        balance_adjustment: { type: number, description: Součet změn zůstatků mimo obrat v průběhu období v Kč }
+        balance_changes:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/CashJournalAccount'
+              - type: object
+                properties:
+                  effective_on: { type: string, format: date }
+                  previous_czk: { type: number }
+                  amount_czk: { type: number }
+                  difference_czk: { type: number }
         balances:
           type: array
           description: Zůstatky podle platebních prostředků za celé období
@@ -66843,6 +66928,7 @@ components:
               instrument: { type: string }
               opening: { type: number }
               movement: { type: number }
+              balance_adjustment: { type: number }
               closing: { type: number }
         classification:
           description: Aktivní filtr; null = všechny klasifikace
