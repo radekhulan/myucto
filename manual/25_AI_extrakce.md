@@ -130,12 +130,22 @@ Po importu se otevře okno kontroly (viz [§ 25.5](#255-krok-za-krokem-zkontrolo
 **Potvrdit a označit jako uhrazenou** doklad přijme a uhradí k datu vystavení. Výjimkou je účtenka zaplacená kartou, když má firma
 zapnuté vypořádání plateb kartou: při importu pracovníkem se hned uhradí, spáruje s pohybem karty a zaúčtuje.
 
+**Kontrola odběratele.** MyÚčto u přijaté faktury porovná vytěženého odběratele s aktivní firmou. Pokud se liší obě známá IČO,
+doklad v této firmě nezaloží. Když nesouhlasí DIČ nebo při chybějících identifikátorech název, zobrazí varování. U čitelného PDF
+kontroluje také přímo označené údaje v textové vrstvě. Kontrola nepokrývá všechna rozložení hlaviček ani skeny bez textu.
+Při nesrovnalosti nebo opravě prohozených stran zůstane i kartová účtenka konceptem ke kontrole.
+Samotná absence odběratele na účtence není důvodem k varování.
+
 **Klientský import** vytváří nové doklady vždy jako koncepty v právě vybrané firmě, i u zaplacených účtenek.
 Klient zkontroluje údaje a na detailu použije **Označit jako přijaté**, stejně jako u ručního zadání. Vyžaduje-li firma
 schválení, doklad nejprve projde schvalováním. Koncept se do souhrnu nákladů nezapočítává; přijatý doklad se zahrne podle
 stejných pravidel jako ručně zadaná faktura. Doklad jiné firmy se při klientském importu automaticky nepřesouvá.
 
 **Více dokladů v jednom PDF.** Pro balík nezávislých faktur nebo účtenek použijte samostatný panel na stránce AI importu. MyÚčto nabídne rozsahy stránek. U skenu si můžete výslovně vyžádat AI návrh od poskytovatele nastaveného pro danou firmu, nebo rozsahy nastavit sami. Zkontrolujte je v náhledu a potvrďte vytěžení. Fakturu a její soupis tankování či jinou přílohu ponechte ve stejném rozsahu. Každý potvrzený rozsah vytvoří vlastní koncept ke kontrole ve zvolené firmě. Při opakování stejné dávky se úspěšné části znovu nevytěžují.
+
+**Přílohy e-mailů.** Při vytěžení z Příchozích dokladů dostane AI přílohu jako přijatou fakturu.
+Předmět a text zprávy se do zadání nepřidávají. Pokud jednoznačně označené údaje odběratele v PDF odporují
+navržené firmě, rozdělování pošty nechá přílohu u původní schránky.
 
 Stejná volba **Rozdělit PDF** je při zpracování předaných a e-mailových příloh v příchozích dokladech. Původní PDF zůstane u předání. Jednotlivé doklady pracují se svými vybranými stránkami.
 
@@ -645,8 +655,10 @@ použije aktivního poskytovatele a model z [§ 25.9.13](#25913-poskytovatele-ai
 
 Z jednoho souboru aplikace vytěží odběratele, data dokladu, měnu, platební údaje a položky. Odběratele vyhledá nebo založí,
 vytvoří koncept stejnou interní cestou jako ruční editor a přepočítá jeho součty. Číslo z dokladu převezme jen tehdy, pokud
-v aktuální firmě nekoliduje, jinak dostane koncept nové číslo až při vystavení. U ISDOC navíc ověří, že dodavatelem je aktuálně
-zvolená firma. Existující ISDOC se stejným variabilním symbolem vrátí jako duplicita místo založení druhé faktury.
+v aktuální firmě nekoliduje, jinak dostane koncept nové číslo až při vystavení. U AI i ISDOC se známé IČO dodavatele
+porovnává s IČO aktuální firmy. Při neshodě koncept nevznikne. Pokud MyÚčto opraví prohozené strany z AI nebo
+zjistí nesrovnalost v DIČ, názvu či textu hlavičky, upozorní na to ve výsledku importu.
+Existující ISDOC se stejným variabilním symbolem vrátí jako duplicita místo založení druhé faktury.
 
 Při přetažení více souborů vznikne dávka. Zpracovává se **postupně po jednom**, aby nepřetížila limit poskytovatele. U každého
 řádku je samostatný výsledek a odkaz na vytvořený koncept. Maximální velikost jednoho uploadu je 32 MiB, konkrétní poskytovatel

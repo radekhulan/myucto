@@ -18,12 +18,23 @@ use MyInvoice\Infrastructure\Database\Connection;
  */
 final class InvoiceExtractionPrompt
 {
+    public static function ollamaInvoiceSupplement(?string $text): string
+    {
+        if ($text === null || !preg_match('/\(\h*RECFEE\h*\)/iu', $text) || !preg_match('/recyklační\s+příspěvek/iu', $text)) {
+            return '';
+        }
+        return "\n\n" . 'Pokud je u zboží v závorce informativní rozpis recyklačního příspěvku a stejný příspěvek je také samostatně účtován, do items přenes pouze účtovaný řádek jednou. Rozpis v závorce (RECFEE) není sleva. Použij sloupec Základ bez DPH. Součet základů zboží a příspěvků zkontroluj proti rekapitulaci, skutečné záporné položky zachovej.';
+    }
+
     /**
      * Hlavní systémový prompt pro extrakci faktury (bez tenant-context hlavičky —
      * tu přidává {@see self::tenantContext()} zvlášť, aby šla vynechat při chybě DB).
      */
     public static function invoiceSystem(bool $forOllama = false): string
     {
+        $identifiers = $forOllama
+            ? '- Pro obě strany opiš IČO do `ic` jen ze samostatného IČ nebo IČO, včetně úvodních nul. IČO neodvozuj z DIČ. Je-li uvedeno jen DIČ, VAT ID nebo IČ DPH, vrať `ic` null a do `dic` opiš celý údaj včetně předpony země a všech písmen.'
+            : '- IČ/DIČ ořež na čísla (CZ12345678 → "12345678"), pokud má prefix země ponech v `dic` jak je.';
         $paymentStatus = $forOllama ? <<<'EOT'
 Pro already_paid rozhoduje výslovné potvrzení, že tento doklad byl plně uhrazen. Vrať true při potvrzení „Zaplaceno“, „Uhrazeno“, „Paid“ nebo při doloženém započtení celé zaplacené zálohy. Samotné uvedení karty, Google Pay, inkasa, data splatnosti, obchodních podmínek či nulové dosavadní platby nestačí. Bez potvrzení vrať false. Způsob platby uveď samostatně v payment.method.
 EOT
@@ -74,7 +85,7 @@ PRAVIDLA:
 - Popisný řádek mezi položkami bez množství a částky zahrň v původním pořadí s popisem a nulovým množstvím i cenou. Nezapočítej ho do rekapitulace DPH.
 - Datumy ve formátu ISO YYYY-MM-DD.
 - Částky čísla bez měny (přidej zvlášť do `currency`).
-- IČ/DIČ ořež na čísla (CZ12345678 → "12345678"), pokud má prefix země ponech v `dic` jak je.
+EOT . "\n" . $identifiers . "\n" . <<<'EOT'
 - VAT rate jako desetinné číslo (21.0, 15.0, 12.0, 10.0, 0.0).
 
 JSON schema:

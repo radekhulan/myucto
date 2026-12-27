@@ -81,6 +81,18 @@ final class EmailDistributionAcrossSuppliersTest extends TestCase
         self::assertSame($this->other, (int) $log->fetchColumn(), 'Log schránky ukáže, kam doklad odešel.');
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith(['Odberatel ICO: 12345679'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['Odberatel: Odberatelska firma s.r.o.'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([''])]
+    public function testSellerAloneDoesNotReceiveInvoiceForAnUnrelatedBuyer(string $buyer): void
+    {
+        $this->assign($this->mailbox, null);
+        $this->assign($this->other, null);
+        $this->ingest($this->pdf('FAKTURA Dodavatel ICO: ' . $this->otherIc . ' ' . $buyer));
+        self::assertNull($this->submissionIn($this->other));
+        self::assertNotNull($this->submissionIn($this->mailbox));
+    }
+
     public function testReceiptWithoutIdentityStaysInMailboxCompany(): void
     {
         $this->assign($this->mailbox, null);
@@ -157,6 +169,23 @@ final class EmailDistributionAcrossSuppliersTest extends TestCase
         self::assertNull($resolver->byBuyer('11223344', null, [$this->mailbox, $this->other])['supplier_id']);
         // Firma mimo kandidáty se nenavrhne, ani když IČO sedí.
         self::assertNull($resolver->byBuyer($this->otherIc, null, [$this->mailbox])['supplier_id']);
+    }
+
+    public function testConflictingBuyerIdentifiersDoNotSuggestAnotherCompany(): void
+    {
+        $resolver = $this->container->get(DocumentAddresseeResolver::class);
+        $match = $resolver->byBuyer('11223344', 'CZ' . $this->otherIc, [$this->other]);
+        self::assertNull($match['supplier_id']);
+        self::assertTrue($match['ambiguous']);
+    }
+
+    public function testAiHandoffChecksTheOriginalBeforeForwarding(): void
+    {
+        $resolver = $this->container->get(DocumentAddresseeResolver::class);
+        $pdf = $this->pdf('Odberatel ICO: 11223344');
+        $match = $resolver->byBuyer($this->otherIc, null, [$this->other], $pdf);
+        self::assertNull($match['supplier_id']);
+        self::assertTrue($match['ambiguous']);
     }
 
     private function scope(): EmailDistributionScope

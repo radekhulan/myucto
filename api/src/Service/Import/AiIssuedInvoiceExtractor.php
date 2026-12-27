@@ -55,6 +55,7 @@ final class AiIssuedInvoiceExtractor
         private readonly IsdocParser $isdoc,
         private readonly ImageToPdfConverter $imageToPdf,
         private readonly OssItemPlanner $planner,
+        private readonly PdfTotalExtractor $pdfText,
         ?LoggerInterface $logger = null,
     ) {
         $this->logger = $logger ?? new NullLogger();
@@ -82,7 +83,7 @@ final class AiIssuedInvoiceExtractor
         // Služba může v jednom requestu obsloužit víc souborů — bez resetu by druhý
         // doklad zdědil varování prvního.
         $this->ossWarnings = [];
-        $tenant = $this->fetchTenantIdentity($supplierId);
+        $tenant = InvoiceTenantIdentity::load($this->db, $supplierId);
 
         // ISDOC-first rozhodnutí (sdílený router se stejnou sémantikou jako přijatá strana).
         $decision = $this->router->decide($bytes);
@@ -90,7 +91,7 @@ final class AiIssuedInvoiceExtractor
         // Validní ISDOC (isdocx balíček / embedded v PDF/A-3) ⇒ AI se NIKDY nevolá.
         if ($decision->isdocPresent && !$decision->useLlm && $decision->parsed !== null) {
             try {
-                return $this->createFromIsdoc((array) $decision->parsed, $supplierId, $userId, $tenant['ic'], (string) $decision->source);
+                return $this->createFromIsdoc((array) $decision->parsed, $supplierId, $userId, $tenant->ic, (string) $decision->source);
             } catch (\Throwable $e) {
                 $this->logger->warning('AI issued import: ISDOC mapování selhalo', [
                     'supplier_id' => $supplierId,
@@ -150,9 +151,9 @@ final class AiIssuedInvoiceExtractor
         }
 
         $customerData = (array) ($data['customer'] ?? []);
-        if ($this->matchesTenant($customerData, $tenant)) {
-            $vendorData = (array) ($data['vendor'] ?? []);
-            if ($this->matchesTenant($vendorData, $tenant) || !$this->hasCustomerIdentity($vendorData)) {
+        $vendorData = (array) ($data['vendor'] ?? []);
+        if ($tenant->matches($customerData)) {
+            if ($tenant->matches($vendorData) || !$this->hasCustomerIdentity($vendorData)) {
                 return [
                     'ok' => false,
                     'error' => 'V poli odběratele je uveden dodavatel. Zkontrolujte odběratele v originále a založte fakturu s jeho údaji.',
@@ -160,8 +161,23 @@ final class AiIssuedInvoiceExtractor
                     'source' => 'no_customer',
                 ];
             }
+            $this->ossWarnings[] = InvoiceTenantIdentity::SWAP_WARNING;
             $data['vendor'] = $customerData;
             $data['customer'] = $customerData = $vendorData;
+        }
+        $seller = (array) ($data['vendor'] ?? []);
+        $sellerIc = $this->normalizeIc((string) ($seller['ic'] ?? ''));
+        if ($tenant->ic !== null && $sellerIc !== null && $sellerIc !== $tenant->ic) {
+            return [
+                'ok' => false,
+                'error' => "IČO dodavatele na vydané faktuře ({$sellerIc}) neodpovídá aktivní firmě ({$tenant->ic}). Zkontrolujte firmu a směr importu.",
+                'ai_data' => $data,
+                'source' => 'wrong_tenant',
+            ];
+        }
+        $warning = $tenant->warning($seller, LlmGatewayInterface::TENANT_ROLE_VENDOR, (string) $this->pdfText->extractText($bytes));
+        if ($warning !== null) {
+            $this->ossWarnings[] = $warning;
         }
         if (!$this->hasCustomerIdentity($customerData)) {
             return ['ok' => false, 'error' => 'AI nevrátila odběratele (customer)', 'ai_data' => $data, 'source' => 'no_customer'];
@@ -469,40 +485,8 @@ final class AiIssuedInvoiceExtractor
         return CompanyIdNormalizer::ic($ic);
     }
 
-    /** @return array{ic:?string,dic:?string,name:?string} */
-    private function fetchTenantIdentity(int $supplierId): array
-    {
-        $stmt = $this->db->pdo()->prepare('SELECT ic, dic, company_name FROM supplier WHERE id = ?');
-        $stmt->execute([$supplierId]);
-        $row = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
-
-        return [
-            'ic' => CompanyIdNormalizer::ic($row['ic'] ?? null),
-            'dic' => CompanyIdNormalizer::dic($row['dic'] ?? null),
-            'name' => CompanyIdNormalizer::nameKey($row['company_name'] ?? null),
-        ];
-    }
-
     private function hasCustomerIdentity(array $party): bool
     {
         return trim((string) ($party['company_name'] ?? '')) !== '' || $this->normalizeIc((string) ($party['ic'] ?? '')) !== null;
-    }
-
-    private function matchesTenant(array $party, array $tenant): bool
-    {
-        $ic = $this->normalizeIc((string) ($party['ic'] ?? ''));
-        if ($ic !== null && $tenant['ic'] !== null) {
-            return $ic === $tenant['ic'];
-        }
-
-        $dic = CompanyIdNormalizer::dic((string) ($party['dic'] ?? ''));
-        if ($dic !== null && $tenant['dic'] !== null) {
-            if (ctype_digit($dic) && str_starts_with($tenant['dic'], 'CZ')) {
-                $dic = 'CZ' . $dic;
-            }
-            return $dic === $tenant['dic'];
-        }
-
-        return $tenant['name'] !== null && $tenant['name'] === CompanyIdNormalizer::nameKey((string) ($party['company_name'] ?? ''));
     }
 }

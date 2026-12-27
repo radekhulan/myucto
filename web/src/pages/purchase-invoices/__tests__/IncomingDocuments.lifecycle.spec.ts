@@ -117,7 +117,9 @@ describe('Příchozí doklady: odmítnutí', () => {
     const blank = { ...submission(2, 'submitted', 'staff'), extraction_status: 'failed', extraction_source: 'ai_invalid',
       extraction_error: 'AI extrakce neprošla validací: na dokladu není čitelný dodavatel' } as PurchaseInvoiceSubmission
     const timedOut = { ...submission(3, 'submitted', 'staff'), extraction_status: 'failed', extraction_source: 'ai_failed' } as PurchaseInvoiceSubmission
-    const wrapper = await mountPage([submission(1, 'submitted', 'staff'), blank, timedOut])
+    const foreign = { ...blank, id: 4, extraction_source: 'wrong_tenant' }
+    const reversed = { ...blank, id: 5, extraction_source: 'vendor_is_tenant' }
+    const wrapper = await mountPage([submission(1, 'submitted', 'staff'), blank, timedOut, foreign, reversed])
     await wrapper.get('[data-testid="inbox-check-all"]').setValue(true)
     m.extract.mockResolvedValue({ purchase_invoice_id: 0, duplicate: false })
     m.list.mockResolvedValueOnce({ items: [] })

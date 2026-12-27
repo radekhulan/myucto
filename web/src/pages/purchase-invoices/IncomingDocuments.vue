@@ -235,7 +235,7 @@ function reportBulk(result: { ok: number; failed: number; lastError: string }, s
  */
 function repeatsFailedExtraction(item: PurchaseInvoiceSubmission): boolean {
   if (item.extraction_status !== 'failed' || item.processing_stale) return false
-  return item.extraction_source === 'ai_invalid' || item.extraction_source === 'changed_duplicate'
+  return ['ai_invalid', 'changed_duplicate', 'wrong_tenant', 'vendor_is_tenant'].includes(item.extraction_source ?? '')
 }
 
 /**

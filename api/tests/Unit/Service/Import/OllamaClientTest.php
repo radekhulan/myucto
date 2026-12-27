@@ -212,6 +212,16 @@ final class OllamaClientTest extends TestCase
         self::assertSame(1, $this->counterWrites());
     }
 
+    public function testInvoiceDistinguishesItemisedRecyclingFeeFromItsBreakdown(): void
+    {
+        $pdf = new Mpdf(['tempDir' => sys_get_temp_dir(), 'default_font' => 'dejavusans']);
+        $pdf->WriteHTML('Faktura 2026001 - zboží (RECFEE) 1 Kč<br>RECFEE Recyklační příspěvek 1 Kč');
+        $c = $this->client([self::show(['vision']), self::chat(['content' => '{"a":1}'])]);
+
+        self::assertTrue($c->extractInvoice(1, $pdf->Output('', Destination::STRING_RETURN))['ok']);
+        self::assertStringContainsString('Rozpis v závorce (RECFEE) není sleva', $this->payload(1)['messages'][0]['content']);
+    }
+
     public function testOnlyReceivedInvoicesOmitExpectedCustomerFromOllamaPrompt(): void
     {
         $row = [
@@ -224,6 +234,8 @@ final class OllamaClientTest extends TestCase
             self::assertTrue($c->extractInvoice(1, self::scanPdf(), tenantRole: $role)['ok']);
             $system = $this->payload(1)['messages'][0]['content'];
             self::assertStringContainsString($row['ai_extraction_notes'], $system);
+            self::assertStringContainsString('IČO neodvozuj z DIČ', $system);
+            self::assertStringNotContainsString('IČ/DIČ ořež na čísla', $system);
             if ($role === LlmGatewayInterface::TENANT_ROLE_BUYER) {
                 self::assertStringNotContainsString($row['company_name'], $system);
                 self::assertStringNotContainsString($row['ic'], $system);

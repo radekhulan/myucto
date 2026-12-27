@@ -81,6 +81,11 @@ final class DocumentAddresseeResolver
         $pool = $byNumber !== [] ? $byNumber : $byName;
         if (count($pool) === 1) {
             $id = (int) array_key_first($pool);
+            $candidate = $identities[$id];
+            $company = InvoiceTenantIdentity::fromCompany($candidate['ic'], $candidate['dic'], $candidate['name']);
+            if ($company->conflictsWithHeader($text, LlmGatewayInterface::TENANT_ROLE_BUYER)) {
+                return ['ambiguous' => true] + $result;
+            }
             return ['supplier_id' => $id, 'matched_by' => (string) $pool[$id]] + $result;
         }
         return ['ambiguous' => count($pool) > 1] + $result;
@@ -92,17 +97,28 @@ final class DocumentAddresseeResolver
      * @param list<int> $candidateIds
      * @return array{supplier_id:?int,matched_by:?string,ambiguous:bool}
      */
-    public function byBuyer(?string $ic, ?string $dic, array $candidateIds): array
+    public function byBuyer(?string $ic, ?string $dic, array $candidateIds, ?string $original = null): array
     {
-        return $this->matchBuyer(CompanyIdNormalizer::ic($ic), CompanyIdNormalizer::dic($dic), $this->identities($candidateIds));
+        $identities = $this->identities($candidateIds);
+        $match = $this->matchBuyer($ic, $dic, $identities);
+        if ($match['supplier_id'] !== null && $original !== null && str_starts_with($original, '%PDF')) {
+            $candidate = $identities[$match['supplier_id']];
+            $company = InvoiceTenantIdentity::fromCompany($candidate['ic'], $candidate['dic'], $candidate['name']);
+            if ($company->conflictsWithHeader((string) $this->pdfText->extractText($original), LlmGatewayInterface::TENANT_ROLE_BUYER)) {
+                return ['supplier_id' => null, 'matched_by' => null, 'ambiguous' => true];
+            }
+        }
+        return $match;
     }
 
     /**
      * @param array<int,array{ic:?string,dic:?string,name:?string}> $identities
      * @return array{supplier_id:?int,matched_by:?string,ambiguous:bool}
      */
-    private function matchBuyer(?string $ic, ?string $dic, array $identities): array
+    public function matchBuyer(?string $ic, ?string $dic, array $identities): array
     {
+        $ic = CompanyIdNormalizer::ic($ic);
+        $dic = CompanyIdNormalizer::dic($dic);
         foreach (['ic' => $ic, 'dic' => $dic] as $key => $value) {
             if ($value === null) {
                 continue;
@@ -115,6 +131,11 @@ final class DocumentAddresseeResolver
                 }
             }
             if (count($hits) === 1) {
+                $candidate = $identities[$hits[0]];
+                $company = InvoiceTenantIdentity::fromCompany($candidate['ic'], $candidate['dic'], $candidate['name']);
+                if ($company->conflictingIdentifiers($ic, $dic)) {
+                    return ['supplier_id' => null, 'matched_by' => null, 'ambiguous' => true];
+                }
                 return ['supplier_id' => $hits[0], 'matched_by' => 'isdoc_' . $key, 'ambiguous' => false];
             }
             if (count($hits) > 1) {

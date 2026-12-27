@@ -276,7 +276,7 @@ final class OllamaClient implements LlmGatewayInterface, PdfBundleBoundaryGatewa
             InvoiceExtractionPrompt::tenantContext($this->db, $supplierId, $tenantRole, forOllama: true)
                 . InvoiceExtractionPrompt::invoiceSystem(forOllama: true),
             'Vytáhni strukturovaná data z této faktury podle JSON schema. Odpověz JEN samotným JSON.',
-            $schema);
+            $schema, invoice: true);
         if (!$r['ok']) return $r;
         $data = InvoiceExtractionPrompt::decodeJsonText($r['text']);
         if ($data === null) {
@@ -390,7 +390,7 @@ final class OllamaClient implements LlmGatewayInterface, PdfBundleBoundaryGatewa
      * @param array<string,mixed>|string $format
      * @return array{ok:true, text:string, model:string, usage:array{input_tokens:int, output_tokens:int}}|array{ok:false, error:string, code?:string}
      */
-    private function chat(int $supplierId, string $pdfBytes, ?string $modelOverride, string $system, string $user, array|string $format, int $requiredPages = 0): array
+    private function chat(int $supplierId, string $pdfBytes, ?string $modelOverride, string $system, string $user, array|string $format, int $requiredPages = 0, bool $invoice = false): array
     {
         $deadline = $this->startBudget();
         $creds = $this->getCredentials($supplierId);
@@ -415,6 +415,9 @@ final class OllamaClient implements LlmGatewayInterface, PdfBundleBoundaryGatewa
                 return ['ok' => false, 'error' => 'pdf_bundle_vision_unavailable'];
             }
             $text = $this->pdfText->extractText($pdfBytes);
+            if ($invoice) {
+                $system .= InvoiceExtractionPrompt::ollamaInvoiceSupplement($text);
+            }
             if ($pages === [] && trim((string) $text) === '') {
                 return $this->fail('ollama_no_input');
             }

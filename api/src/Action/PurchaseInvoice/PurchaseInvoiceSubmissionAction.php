@@ -163,24 +163,21 @@ final class PurchaseInvoiceSubmissionAction
     {
         $flagged = array_filter($items, static fn (array $item): bool => !empty($item['detected_buyer_ic']) || !empty($item['detected_buyer_dic']));
         $targets = $flagged !== [] ? $this->moveTargetIds($request, $supplierId) : [];
-        $names = [];
-        foreach ($this->crossSupplier->describe($targets) as $firm) {
-            $names[$firm['id']] = $firm['name'];
-        }
+        $firms = $targets === [] ? [] : array_column($this->crossSupplier->describe([$supplierId, ...$targets]), null, 'id');
         foreach ($items as &$item) {
             $item['move_suggestion'] = null;
             if ($targets === [] || (empty($item['detected_buyer_ic']) && empty($item['detected_buyer_dic']))
                 || PurchaseInvoiceSubmissionTransferService::blockReason($item) !== null) {
                 continue;
             }
-            $match = $this->addressees->byBuyer(
+            $match = $this->addressees->matchBuyer(
                 isset($item['detected_buyer_ic']) ? (string) $item['detected_buyer_ic'] : null,
                 isset($item['detected_buyer_dic']) ? (string) $item['detected_buyer_dic'] : null,
-                [$supplierId, ...$targets],
+                $firms,
             );
             $target = $match['supplier_id'];
-            if ($target !== null && $target !== $supplierId && isset($names[$target])) {
-                $item['move_suggestion'] = ['supplier_id' => $target, 'supplier_name' => $names[$target]];
+            if ($target !== null && $target !== $supplierId && isset($firms[$target])) {
+                $item['move_suggestion'] = ['supplier_id' => $target, 'supplier_name' => $firms[$target]['name']];
             }
         }
         return $items;

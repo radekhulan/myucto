@@ -242,8 +242,9 @@ final class AiPdfExtractor
         // Extrakci retry provedeme JEN když je návrat non-null; jinak chování identické.
         $modelUsed = (string) ($extracted['model'] ?? '');
         $strongerModel = $allowModelUpgrade ? $this->anthropic->strongerModel($supplierId, $modelUsed) : null;
+        $tenant = InvoiceTenantIdentity::load($this->db, $supplierId);
+        $tenantIc = $tenant->ic;
         if ($strongerModel !== null) {
-            $tenantIc = $this->fetchTenantIc($supplierId);
             $weakness = $this->detectWeakExtraction($extracted['data'], $tenantIc);
             if ($weakness !== null) {
                 $this->logger->info('AI extractor: slabý výsledek, retry silnějším modelem', [
@@ -258,10 +259,11 @@ final class AiPdfExtractor
                 }
             }
         }
+        $documentText = $this->pdfText->extractText($pdfBytes);
         $yearCheck = AiPurchaseDocumentYear::check(
             $extracted['data'],
             $uploadedOn,
-            fn (): ?string => $this->pdfText->extractText($pdfBytes),
+            static fn (): ?string => $documentText,
             $originalFilename,
             $this->accountingStart($supplierId),
         );
@@ -312,7 +314,6 @@ final class AiPdfExtractor
         // Swap detection: AI občas zamění vendor↔customer (tenanta dá jako vendora).
         // Imports jsou vždy purchase faktury (tenant je vždy customer/odběratel),
         // takže pokud vendor.ic == tenant.ic, je to swap → prohodit zpět.
-        $tenantIc = $this->fetchTenantIc($supplierId);
         $customerIc = $this->normalizeIc((string) ($data['customer']['ic'] ?? ''));
         $vendorIc   = $this->normalizeIc((string) ($data['vendor']['ic'] ?? ''));
 
@@ -329,6 +330,8 @@ final class AiPdfExtractor
                 $tmp = $data['vendor'] ?? [];
                 $data['vendor']   = $data['customer'] ?? [];
                 $data['customer'] = $tmp;
+                $data[self::COMPLETION_WARNINGS][] = InvoiceTenantIdentity::SWAP_WARNING;
+                $requireReview = true;
                 // Re-normalize po prohození pro guard níže
                 $customerIc = $this->normalizeIc((string) ($data['customer']['ic'] ?? ''));
             } else {
@@ -361,6 +364,12 @@ final class AiPdfExtractor
                 'ai_data' => $data,
                 'source'  => 'wrong_tenant',
             ];
+        }
+
+        $identityWarning = $tenant->warning((array) ($data['customer'] ?? []), LlmGatewayInterface::TENANT_ROLE_BUYER, (string) $documentText);
+        if ($identityWarning !== null) {
+            $data[self::COMPLETION_WARNINGS][] = $identityWarning;
+            $requireReview = true;
         }
 
         // Resolve vendor (s ARES enrich + create pokud nový)
@@ -2514,15 +2523,6 @@ final class AiPdfExtractor
         }
 
         return null;
-    }
-
-    private function fetchTenantIc(int $supplierId): ?string
-    {
-        $stmt = $this->db->pdo()->prepare('SELECT ic FROM supplier WHERE id = ?');
-        $stmt->execute([$supplierId]);
-        $ic = $stmt->fetchColumn();
-        if ($ic === false || $ic === '' || $ic === null) return null;
-        return $this->normalizeIc((string) $ic);
     }
 
     private function accountingStart(int $supplierId): ?string

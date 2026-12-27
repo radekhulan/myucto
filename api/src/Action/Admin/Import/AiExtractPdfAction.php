@@ -351,7 +351,7 @@ final class AiExtractPdfAction
             $this->crossSupplier->suppliersAllowing($request, ['documents.inbox']),
             static fn (int $id): bool => $id !== $supplierId,
         ));
-        $target = $inbox !== [] ? $this->addressees->byBuyer($ic, $dic, $inbox)['supplier_id'] : null;
+        $target = $inbox !== [] ? $this->addressees->byBuyer($ic, $dic, $inbox, $bytes)['supplier_id'] : null;
         if ($target === null) {
             return null;
         }

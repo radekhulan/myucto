@@ -162,9 +162,9 @@ upravit bez administrátorského zásahu.
    (viz [§ 25.4](25_AI_extrakce.md#254-krok-za-krokem-importovat-prijate-faktury-z-pdf)).
 4. Patří-li doklad jiné vaší firmě, klikněte na **Přesunout do …** u navržené firmy, nebo na **Přesunout do jiné firmy** a firmu vyberte.
 5. Pro více dokladů najednou je zaškrtněte a použijte hromadnou akci, například **Vytěžit označené**.
-   Doklad, na kterém vytěžení už jednou nenašlo použitelné údaje (typicky prázdná zadní strana
-   oboustranného skenu bez dodavatele), hromadná akce znovu neposílá. Otevřete ho jednotlivě
-   a údaje doplňte ručně, nebo ho smažte.
+   Hromadné vytěžení přeskočí doklady, u kterých předchozí pokus nenašel použitelné údaje, narazil na jinou firmu,
+   nejasné strany nebo změněné částky existující faktury. Otevřete je jednotlivě a zkontrolujte důvod. Vytěžení můžete
+   ručně zopakovat. Při dočasném výpadku poskytovatele lze použít i další hromadný pokus.
 
 Originál vybraného dokladu je vedle údajů o dokladu. Tlačítkem **Skrýt originál** ho schováte; umístění a šířku nastavíte stejně jako v editoru faktury (viz [§ 23.11.4](#23114-nahrani-dokladu-drag-and-drop-isdoc-a-limity)).
 
@@ -1649,8 +1649,9 @@ V `Nákup → Import` zkontrolujte vybranou firmu a klikněte na **Spustit scan*
   pro náhled, pokud ale vedle leží PDF od dodavatele, použije se to).
 - Prosté PDF (bez ISDOC a bez datového sourozence) jde na AI extrakci, je-li nakonfigurovaná. Jinak se přeskočí
   a doklad nahrajte přes formulář.
-- Selhání AI extrakce se započítá do chyb skenu. Pokud výsledek neprojde validací,
-  nezměněné PDF se při dalších skenech přeskočí i po přejmenování. Opravené PDF
+- Selhání AI extrakce se započítá do chyb skenu. Pokud výsledek neprojde validací, doklad patří jiné firmě,
+  nelze určit dodavatele kvůli záměně stran nebo se změnily částky existující faktury, sken nezměněný soubor
+  příště přeskočí i po přejmenování. Opravené PDF
   nebo doplněný ISDOC může sken zpracovat. Doklad lze také nahrát ručně.
 - Po dočasné chybě poskytovatele se pokus odloží o 30 minut, 2 hodiny, 8 hodin
   a následně o 24 hodin po každém dalším selhání. Po úspěšném importu přes AI se evidence pokusů vymaže.

@@ -64,6 +64,20 @@ final class PurchaseInboxAiRetryTest extends StockTestCase
         self::assertSame(1, $scanner->scan($supplier, $this->userId)['failed']);
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith(['wrong_tenant'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['vendor_is_tenant'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['changed_duplicate'])]
+    public function testConflictDoesNotScheduleAnotherAttempt(string $source): void
+    {
+        $supplier = $this->configuredSupplier();
+        $extractor = $this->createMock(AiPdfExtractor::class);
+        $extractor->expects(self::once())->method('extractAndCreate')->willReturn(['ok' => false, 'source' => $source]);
+        $scanner = $this->scanner($extractor);
+        self::assertSame(1, $scanner->scan($supplier, $this->userId)['failed']);
+        self::assertSame([1, null], $this->savedAttempt($supplier));
+        self::assertSame(1, $scanner->scan($supplier, $this->userId)['skipped']);
+    }
+
     public function testTemporaryFailureBacksOffAndSuccessClearsTheAttempts(): void
     {
         $supplier = $this->configuredSupplier();
@@ -171,7 +185,7 @@ final class PurchaseInboxAiRetryTest extends StockTestCase
         self::assertSame(strlen($bytes), file_put_contents($this->inbox . '/' . $name, $bytes));
     }
 
-    /** @return array{int, int}|null */
+    /** @return array{int, ?int}|null */
     private function savedAttempt(int $supplier): ?array
     {
         $query = $this->db->pdo()->prepare(
@@ -180,7 +194,7 @@ final class PurchaseInboxAiRetryTest extends StockTestCase
         );
         $query->execute([$supplier, hash('sha256', self::PDF)]);
         $row = $query->fetch(\PDO::FETCH_ASSOC);
-        return $row === false ? null : [(int) $row['attempts'], (int) $row['delay_minutes']];
+        return $row === false ? null : [(int) $row['attempts'], $row['delay_minutes'] === null ? null : (int) $row['delay_minutes']];
     }
 
     private function makeRetryDue(int $supplier): void

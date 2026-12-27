@@ -494,17 +494,49 @@ final class ClientAiExtractionTest extends StockTestCase
         yield 'ISDOCX package' => ['isdocx'];
     }
 
-    public function testStaffKeepsAutomaticPaidCardReceiptBehaviour(): void
+    public static function buyerCases(): iterable
     {
+        yield 'bez odběratele' => [[], null];
+        yield 'odlišný zápis názvu' => [['company_name' => 'FIKTIVNI SPOLECNOST'], null];
+        yield 'jiný název' => [['company_name' => 'Odlišná společnost s.r.o.'], 'odběratele'];
+        yield 'DIČ bez předpony' => [['dic' => '12345679'], null];
+        yield 'jiné DIČ' => [['dic' => 'CZ25596641'], 'DIČ'];
+        yield 'prohozené strany' => [['ic' => '25596641', 'company_name' => 'Synthetic AI vendor'], 'prohodil', true];
+        yield 'shodné IČO' => [['ic' => '12345679'], null];
+        yield 'AI opsala údaje firmy' => [['ic' => '12345679'], 'odběratele', false, 'Odběratel: Odlišná společnost s.r.o.'];
+        yield 'AI přehlédla jiné IČO' => [['ic' => '12345679'], 'odběratele', false, 'Odběratel IČO: 25596641'];
+        yield 'jiný dodavatel je správně' => [['ic' => '12345679'], null, false, 'Dodavatel: Odlišná společnost s.r.o.'];
+    }
+
+    #[DataProvider('buyerCases')]
+    public function testIdentityControlsAutomaticSettlement(array $buyer, ?string $warning, bool $swap = false, ?string $text = null): void
+    {
+        $this->db->pdo()->prepare("UPDATE supplier SET company_name = 'Fiktivní společnost s.r.o.', dic = 'CZ12345679' WHERE id = ?")
+            ->execute([$this->sid]);
+        $data = $this->data();
+        $data['customer'] = $buyer;
+        if ($swap) {
+            $data['vendor'] = ['ic' => '12345679'];
+        }
         $this->client($this->sid, 'Synthetic AI vendor');
         $this->container->get(\MyInvoice\Repository\CardClearingSettingsRepository::class)->save($this->sid, ['enabled' => true], $this->userId);
         $gateway = $this->createMock(LlmGatewayInterface::class);
-        $gateway->expects(self::once())->method('extractInvoice')->willReturn(['ok' => true, 'data' => $this->data()]);
+        $gateway->expects(self::once())->method('extractInvoice')->willReturn(['ok' => true, 'data' => $data]);
         $gateway->method('strongerModel')->willReturn(null);
         $extractor = $this->rebuild($this->container->get(AiPdfExtractor::class), ['anthropic' => $gateway]);
-        $res = $extractor->extractAndCreate($this->sid, $this->userId, '%PDF-1.4 synthetic-staff-document');
+        $bytes = '%PDF-1.4 synthetic-staff-document';
+        if ($text !== null) {
+            $pdf = new \Mpdf\Mpdf(['tempDir' => sys_get_temp_dir(), 'default_font' => 'dejavusans']);
+            $pdf->WriteHTML($text);
+            $bytes = $pdf->Output('', \Mpdf\Output\Destination::STRING_RETURN);
+        }
+        $res = $extractor->extractAndCreate($this->sid, $this->userId, $bytes);
         self::assertTrue($res['ok'], json_encode($res));
-        self::assertSame('paid', $this->invoice((int) $res['purchase_invoice_id'])['status']);
+        $invoice = $this->invoice((int) $res['purchase_invoice_id']);
+        self::assertSame($warning === null ? 'paid' : 'draft', $invoice['status']);
+        if ($warning !== null) {
+            self::assertStringContainsString($warning, (string) $invoice['extraction_warning']);
+        }
     }
 
     public function testForeignBuyerIsRejectedInsteadOfBeingHandedToAnotherCompany(): void

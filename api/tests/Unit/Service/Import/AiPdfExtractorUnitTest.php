@@ -256,7 +256,7 @@ final class AiPdfExtractorUnitTest extends TestCase
         $this->anthropic->expects($allowUpgrade ? self::once() : self::never())->method('strongerModel')
             ->with(42, 'synthetic-default')->willReturn('synthetic-stronger');
         $statement = $this->createStub(\PDOStatement::class);
-        $statement->method('fetchColumn')->willReturn('12345679');
+        $statement->method('fetch')->willReturn(['ic' => '12345679']);
         $pdo = $this->createStub(\PDO::class);
         $pdo->method('prepare')->willReturn($statement);
         $this->conn->method('pdo')->willReturn($pdo);
@@ -292,7 +292,10 @@ final class AiPdfExtractorUnitTest extends TestCase
             $stmt = $this->createStub(\PDOStatement::class);
             $stmt->method('fetchColumn')->willReturn(match (true) {
                 str_contains($sql, 'accounting_starts_on') => '2023-01-01',
-                str_contains($sql, 'SELECT ic FROM supplier') => '12345679',
+                default => false,
+            });
+            $stmt->method('fetch')->willReturn(match (true) {
+                str_contains($sql, 'SELECT ic, dic, company_name FROM supplier') => ['ic' => '12345679'],
                 default => false,
             });
             return $stmt;

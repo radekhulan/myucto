@@ -17756,7 +17756,7 @@
     "phone_prev": "Previous document",
     "phone_next": "Next document",
     "phone_move": "Move",
-    "bulk_skipped_failed": "Skipped {n}: extraction already found no usable data (e.g. a blank page) or the document is a corrected version of an existing invoice. Open them one by one, fill in manually or delete them.",
+    "bulk_skipped_failed": "Skipped {n} documents. The previous attempt found no usable data or requires a review of the company, invoice parties or changed amounts. Open these documents individually.",
     "changed_version_title": "Corrected version of an invoice that is already recorded",
     "changed_version_draft_hint": "The original document is still a draft. Replace it with this version, or delete this submission if the original is valid.",
     "changed_version_posted_hint": "The original document has already been received. Post the difference with a corrective document, or delete this submission if the original is valid.",

@@ -34,9 +34,29 @@ final class AiIssuedInvoiceCustomerIdentityTest extends StockTestCase
         $this->consumerId = $this->client($this->supplierId, self::CONSUMER['company_name']);
     }
 
+    public function testForeignSellerIsRejectedBeforeCreatingDraft(): void
+    {
+        $other = ['company_name' => 'Další prodejce s.r.o.', 'ic' => '25596641', 'dic' => 'CZ25596641'];
+        $out = $this->extract($other, self::CONSUMER);
+
+        self::assertFalse($out['ok']);
+        self::assertSame('wrong_tenant', $out['source']);
+        $stmt = $this->db->pdo()->prepare('SELECT COUNT(*) FROM invoices WHERE supplier_id = ?');
+        $stmt->execute([$this->supplierId]);
+        self::assertSame(0, (int) $stmt->fetchColumn());
+    }
+
+    public function testForeignSellerNameWithoutIdentifiersNeedsReview(): void
+    {
+        $out = $this->extract(['company_name' => 'Další prodejce s.r.o.'], self::CONSUMER);
+        self::assertTrue($out['ok']);
+        self::assertStringContainsString('dodavatele', implode(' ', $out['warnings']));
+    }
+
     public function testSwappedConsumerWithoutCompanyIdentifiersIsRestored(): void
     {
         $out = $this->extract(self::CONSUMER, self::SELLER);
+        self::assertStringContainsString('prohodil', implode(' ', $out['warnings']));
 
         self::assertTrue($out['ok'], $out['error'] ?? '');
         self::assertSame($this->consumerId, $out['client_id']);
@@ -85,13 +105,22 @@ final class AiIssuedInvoiceCustomerIdentityTest extends StockTestCase
         self::assertSame($buyerId, $out['client_id']);
     }
 
-    private function extract(array $vendor, array $customer): array
+    public function testSellerCopiedFromContextConflictsWithPrintedSeller(): void
+    {
+        $pdf = new \Mpdf\Mpdf(['tempDir' => sys_get_temp_dir(), 'default_font' => 'dejavusans']);
+        $pdf->WriteHTML('Dodavatel: Další prodejce s.r.o.');
+        $out = $this->extract(self::SELLER, self::CONSUMER, $pdf->Output('', \Mpdf\Output\Destination::STRING_RETURN));
+        self::assertTrue($out['ok']);
+        self::assertStringContainsString('dodavatele', implode(' ', $out['warnings']));
+    }
+
+    private function extract(array $vendor, array $customer, string $bytes = "%PDF-1.4\n%%EOF"): array
     {
         $gateway = $this->createStub(LlmGatewayInterface::class);
         $gateway->method('extractInvoice')->willReturn(['ok' => true, 'data' => $this->extraction($vendor, $customer)]);
         $this->container->set(LlmGatewayInterface::class, $gateway);
 
-        return $this->container->get(AiIssuedInvoiceExtractor::class)->extractAndCreate($this->supplierId, $this->userId, "%PDF-1.4\n%%EOF");
+        return $this->container->get(AiIssuedInvoiceExtractor::class)->extractAndCreate($this->supplierId, $this->userId, $bytes);
     }
 
     private function extraction(array $vendor, array $customer): array

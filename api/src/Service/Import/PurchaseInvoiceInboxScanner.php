@@ -680,7 +680,9 @@ final class PurchaseInvoiceInboxScanner
                 return;
             }
 
-            $retryDelay = ($result['source'] ?? null) === 'ai_invalid' ? null : $delay;
+            $retryDelay = in_array($result['source'] ?? null, [
+                'ai_invalid', 'changed_duplicate', 'wrong_tenant', 'vendor_is_tenant',
+            ], true) ? null : $delay;
             $this->aiAttempts->failAttempt($supplierId, $sha256, $retryDelay);
             $emit([
                 'file' => $file,
