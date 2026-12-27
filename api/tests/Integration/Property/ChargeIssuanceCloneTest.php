@@ -104,7 +104,12 @@ final class ChargeIssuanceCloneTest extends TestCase
         try { $helper->run([],$versionMap); self::fail('Missing registry proof accepted.'); }
         catch(\RuntimeException $e) { self::assertStringContainsString('registry revision proof',$e->getMessage()); }
         self::assertSame($before,$this->fingerprint($target->pdo()));
-        $line=$target->pdo()->query('SELECT id,amount FROM journal_entry_lines ORDER BY id LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+        $selectLine=$target->pdo()->prepare('SELECT l.id,l.amount FROM journal_entry_lines l
+            JOIN unit_charges c ON c.supplier_id=l.supplier_id AND c.journal_entry_id=l.entry_id
+            WHERE c.supplier_id=? AND c.id=? ORDER BY l.id LIMIT 1');
+        $selectLine->execute([$f['supplier'],$posted['charges'][1]['id']]);
+        $line=$selectLine->fetch(PDO::FETCH_ASSOC);
+        self::assertIsArray($line);
         $target->pdo()->prepare('UPDATE journal_entry_lines SET amount=amount+0.01 WHERE id=?')->execute([$line['id']]);
         $before=$this->fingerprint($target->pdo());
         try { $helper->run($registryMap,$versionMap); self::fail('Changed financial source accepted.'); }
