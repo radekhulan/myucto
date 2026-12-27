@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
-import { reactive } from 'vue'
+import { h, KeepAlive, reactive, ref } from 'vue'
 
 // Předvyplněná poslední známá daň a ztráta se ukládá, jen když ji uživatel změnil.
 const m = vi.hoisted(() => ({
@@ -14,6 +14,7 @@ const m = vi.hoisted(() => ({
   saveProfile: vi.fn(),
   revealFamily: vi.fn(),
   success: vi.fn(),
+  warning: vi.fn(),
 }))
 
 vi.mock('@/api/taxReturn', () => ({
@@ -40,7 +41,7 @@ vi.mock('@/api/errors', () => ({
   accountingPeriodRoute: (fiscalYear?: number) => ({ name: 'accounting-periods', query: { fiscal_year: String(fiscalYear) } }),
 }))
 vi.mock('@/utils/downloadFile', () => ({ downloadApiFile: vi.fn() }))
-vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.success, error: vi.fn(), info: vi.fn() }) }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.success, error: vi.fn(), info: vi.fn(), warning: m.warning }) }))
 vi.mock('@/stores/supplier', () => ({
   useSupplierStore: () => ({ currentSupplier: { taxpayer_type: 'po' } }),
 }))
@@ -105,6 +106,9 @@ async function expectNotice(shown = true) {
   await flushPromises()
   const notice = wrapper!.find('[data-test="last-known-changed"]')
   expect(notice.exists()).toBe(shown)
+  // Box leží pod předfinalizační kontrolou, bez plovoucí hlášky by zastavené uzamčení vypadalo jako nefunkční tlačítko.
+  expect(m.warning.mock.calls).toEqual(shown ? [['taxReturn.last_known_changed']] : [])
+  m.warning.mockClear()
   if (!shown) return
   expect(notice.text()).toBe('taxReturn.last_known_changed')
   expect(notice.classes()).toContain('bg-warning-50')
@@ -116,6 +120,7 @@ describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
   beforeEach(() => {
     m.route = reactive({ query: {} })
     m.get.mockReset()
+    m.warning.mockReset()
     m.finalize.mockReset().mockImplementation(async () => makeState({}, 10000, 0))
     m.prefinalizeCheck.mockReset().mockResolvedValue(null)
     m.saveInputs.mockReset().mockResolvedValue(makeState({}, 12000, 500))
@@ -213,6 +218,34 @@ describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
 
     page.selectVariant('radne')
     await expectNotice(false)
+  })
+
+  it('vrácení přiznání bez známého základu změnu nehlásí', async () => {
+    const page = await mountPage(makeState({}, 0, 0))
+    m.reopen.mockResolvedValue({ ...makeState(), last_known_tax_suggested: null, last_known_loss_suggested: null })
+    await page.reopen()
+    expect(page.inputs.last_known_tax).toBeNull()
+    await expectNotice(false)
+  })
+
+  it('odložená stránka změnu ohlásí až po návratu', async () => {
+    m.get.mockResolvedValue(makeState())
+    const visible = ref(true)
+    wrapper = mount({ render: () => h(KeepAlive, null, () => visible.value ? h(IncomeTaxReport) : null) }, { attachTo: document.body })
+    await flushPromises()
+    ;(wrapper.findComponent(IncomeTaxReport).vm as unknown as Page).selectVariant('dodatecne')
+    await flushPromises()
+    visible.value = false
+    await flushPromises()
+
+    m.get.mockResolvedValue(makeState({}, 12000, 500))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(m.warning).not.toHaveBeenCalled()
+
+    visible.value = true
+    await flushPromises()
+    expect(m.warning.mock.calls).toEqual([['taxReturn.last_known_changed']])
   })
 
   it('změněnou i dřív uloženou částku pošle beze změny', async () => {

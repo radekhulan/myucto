@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
 import { assistantOrigin } from '@/utils/aiAssistantContext'
-import { ref, reactive, onMounted, onActivated, onBeforeUnmount, watch, computed, nextTick, toRaw, useId } from 'vue'
+import { ref, reactive, onMounted, onActivated, onDeactivated, onBeforeUnmount, watch, computed, nextTick, toRaw, useId } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type ReconcileDiff, type FiledImportResult, type FiledImportConflict, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
@@ -351,8 +351,15 @@ function inputsToSave(): Record<string, any> {
   }
   return payload
 }
+/** Částky, proti kterým se počítá rozdíl. Prázdné pole je nula: finální přiznání bez známého základu nulu ukazuje, rozpracované ne. */
 function shownKnown(): string {
-  return JSON.stringify([inputs.last_known_tax, inputs.last_known_loss].map(v => v === '' ? null : v ?? null))
+  return JSON.stringify([inputs.last_known_tax, inputs.last_known_loss].map(v => Number(v) || 0))
+}
+
+/** Ohlásí změnu částky proti té, kterou stránka ukazovala. Trvalé upozornění je pod kontrolou, od tlačítek nemusí být vidět. */
+function noteKnownChange(before: string) {
+  knownChanged.value = variant.value === 'dodatecne' && shownKnown() !== before
+  if (knownChanged.value) toast.warning(t('taxReturn.last_known_changed'))
 }
 
 function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | null = null) {
@@ -526,7 +533,7 @@ async function save(): Promise<boolean> {
     hydrateInputs(s.return.inputs, s.last_known_tax_suggested)
     resetFilingPreview()
     // Základ rozdílu mohlo mezitím změnit zaznamenané podání, uživatel ho musí vidět dřív, než přiznání uzamkne.
-    knownChanged.value = variant.value === 'dodatecne' && shownKnown() !== known
+    noteKnownChange(known)
     return true
   } catch (e: any) {
     if (request !== loadRequest) return false
@@ -584,7 +591,7 @@ async function reopen() {
     const known = shownKnown()
     state.value = await taxReturnApi.reopen(type.value, year.value, state.value.return.row_version, variant.value, seqParam())
     hydrateInputs(state.value.return.inputs, state.value.last_known_tax_suggested)
-    knownChanged.value = variant.value === 'dodatecne' && shownKnown() !== known
+    noteKnownChange(known)
   } catch (e: any) {
     showError(e)
     if (needsReload(e)) await load()
@@ -1105,17 +1112,19 @@ async function refreshPrefinalize() {
       error.value = ''
       errorCode.value = ''
     }
-    if (variant.value === 'dodatecne' && !hasUnsavedEdits() && shownKnown() !== known) knownChanged.value = true
+    if (!hasUnsavedEdits() && shownKnown() !== known) noteKnownChange(known)
   } catch (e) {
     // Kontrola zůstane podle posledního načtení. Skončila-li jiným důvodem, původní už neplatí; výpadek hlášku nemění.
     if (same() && apiErrorCode(e) && ((e as { response?: { status?: number } }).response?.status ?? 400) < 500) showError(e)
   }
 }
 function onVisible() {
-  if (document.visibilityState === 'visible') void refreshPrefinalize()
+  // Odložená stránka (KeepAlive) by hlásila změnu nad cizí obrazovkou, obnoví ji až návrat.
+  if (document.visibilityState === 'visible' && !deactivated) void refreshPrefinalize()
 }
-let activatedOnce = false
-onActivated(() => { if (activatedOnce) void refreshPrefinalize(); activatedOnce = true })
+let deactivated = false
+onDeactivated(() => { deactivated = true })
+onActivated(() => { if (deactivated) void refreshPrefinalize(); deactivated = false })
 watch(activeTab, () => { void refreshPrefinalize() })
 
 type ItemList = 'manual_increase_items' | 'manual_decrease_items' | 'donation_items'
