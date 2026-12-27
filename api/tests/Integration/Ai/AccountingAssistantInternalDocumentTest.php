@@ -93,6 +93,7 @@ final class AccountingAssistantInternalDocumentTest extends TestCase
         self::assertStringContainsString('`internal_documents`', $this->sentSystem());
         self::assertStringContainsString('Účetnictví → Interní doklady', $this->sentSystem());
         self::assertArrayHasKey('internal_documents', $this->sentSchema()['properties']);
+        self::assertArrayNotHasKey('journal_entries', $this->sentSchema()['properties']);
         self::assertCount(1, $out['internal_documents']);
         $proposal = $out['internal_documents'][0];
         self::assertSame([], $proposal['problems']);

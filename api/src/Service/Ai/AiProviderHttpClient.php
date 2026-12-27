@@ -64,10 +64,14 @@ final class AiProviderHttpClient
         int $maxOutputTokens = 500,
         array $attachments = [],
         bool $structuredOutput = false,
+        ?string $expectedProvider = null,
     ): array
     {
         try {
             $ctx = $this->context($supplierId);
+            if ($expectedProvider !== null && $ctx['provider'] !== $expectedProvider) {
+                return ['ok' => false, 'error' => 'provider_changed'];
+            }
             if ($modelOverride !== null && $modelOverride !== '') {
                 $ctx['model'] = $modelOverride;
             }
@@ -861,10 +865,14 @@ final class AiProviderHttpClient
 
     private function httpError(int $code, mixed $body): string
     {
+        $message = is_array($body) ? mb_substr((string) ($body['error']['message'] ?? ''), 0, 500) : '';
         $this->logger->warning('AI provider returned an HTTP error', [
             'status' => $code,
-            'provider_error' => is_array($body) ? mb_substr((string) ($body['error']['message'] ?? ''), 0, 500) : '',
+            'provider_error' => $message,
         ]);
+        if ($code === 400 && preg_match('/\b(?:(?:compiled grammar|schema) (?:is )?too (?:large|complex)|schema complexity (?:limit )?exceeded|too many strict tools)\b/i', $message)) {
+            return 'provider_schema_too_complex';
+        }
         return 'provider_http_' . $code;
     }
 

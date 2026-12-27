@@ -85,6 +85,12 @@ final class AssistantEvidenceTest extends TestCase
             self::assertCount($posted ? 1 : 2, $source->calls);
             self::assertSame('2026-11-13', $e->documentDate);
             self::assertTrue($e->supportsAmounts('−23,42 EUR a 569,99 Kč'));
+            if ($posted) {
+                $rendered = $e->renderReferences('Platba {{f1}} má zápis {{f5}} a částky {{f3}}, {{f4}}.');
+                self::assertStringContainsString('Bankovní pohyb #36', $rendered);
+                self::assertStringContainsString('[Zápis v deníku #381](/accounting/journal?entry_id=381)', $rendered);
+                self::assertTrue($e->supportsAmounts($rendered));
+            }
             self::assertTrue($e->sourceDocument);
         }
     }

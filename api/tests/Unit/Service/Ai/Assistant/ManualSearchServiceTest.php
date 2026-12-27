@@ -108,6 +108,8 @@ MD);
         $manual = new ManualSearchService(dirname(__DIR__, 6) . '/manual', $this->dir . '/cache');
         self::assertSame('29.13.13.2', $manual->search('viz § 29.13.13.2.')[0]['section_number']);
         self::assertSame('95.6.1', $manual->search('/admin/settings?tab=number-series')[0]['section_number']);
+        self::assertSame('86.2.2', $manual->search('Jak u zaměstnance ve mzdách vedu souběh HPP a DPP?')[0]['section_number']);
+        self::assertSame('86.2.2', $manual->search('souběh DPP a HPP')[0]['section_number']);
         $link = self::MANUAL . '60_Saldokonto#6074-srovnani-s-uctem-324-a-314';
         self::assertSame($link, $manual->search('https://server.example.test' . $link)[0]['url']);
         $legal = array_column($manual->search('§ 74b', 3), 'section_number');

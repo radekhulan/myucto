@@ -61,6 +61,18 @@ dolů:
 | **Úplná osobní evidence a historie** (sbalená) | Historie jmen, adres, kontaktů a identifikátorů, výplatní účty, **Vyživované osoby a daňové zvýhodnění**, **Pobytová a pracovní oprávnění**, **Žádosti o potvrzení o zdanitelných příjmech**, **Výzvy a žádosti v důchodovém pojištění** |
 | **Pracovní vztahy** | Podmínky, registrace na ČSSZ, skončení a dokumenty. Docházka, nepřítomnosti a měsíční zadání jsou po ruce, další odkazy rozbalíte přes **Další agendy**. |
 
+### 86.2.2 Souběh HPP a DPP u jednoho zaměstnance
+
+Oba pracovní vztahy veďte na jedné kartě zaměstnance.
+
+1. V **Mzdy → Zaměstnanci** otevřete osobu, u které už evidujete hlavní pracovní poměr (HPP).
+2. Na kartě klikněte na **Přidat pracovní vztah**. Pokud tlačítko chybí, ověřte oprávnění k zápisu pracovních vztahů.
+3. Vyberte **DPP**, vyplňte datum nástupu a sjednané podmínky dohody včetně odměny. Vztah uložte.
+4. V části **Pracovní vztahy** ověřte oba vztahy. Původní HPP ponechte aktivní. Hodiny a odměnu za DPP zadávejte u dohody.
+
+Každý vztah má vlastní historii a registrační údaje. Pokud už u téže osoby evidujete otevřenou DPP,
+aplikace nabídne využití existující dohody. Před založením další ověřte, ke které dohodě práce patří.
+
 ## 86.3 Krok za krokem: nový zaměstnanec
 
 1. Otevřete `Mzdy → Zaměstnanci` a klikněte na **Přidat zaměstnance**

@@ -28,4 +28,11 @@ final class AiToolConversation
         public readonly array $schema,
         public readonly int $maxOutputTokens,
     ) {}
+
+    public function withResponseFormat(string $system, array $schema): self
+    {
+        $copy = new self($this->supplierId, $this->provider, $this->model, $system, $this->tools, $schema, $this->maxOutputTokens);
+        $copy->messages = $this->messages;
+        return $copy;
+    }
 }

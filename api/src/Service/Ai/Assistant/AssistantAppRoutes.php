@@ -54,6 +54,7 @@ final class AssistantAppRoutes
         '/tax' => 'Daňový kalendář a přehledy',
         '/stats' => 'Statistiky tržeb',
         '/payroll' => 'Mzdy',
+        '/payroll/people' => 'Zaměstnanci a pracovní vztahy',
         '/stock/items' => 'Sklad (zboží a zásoby)',
         '/stock/documents' => 'Skladové doklady',
         '/logbook' => 'Kniha jízd',

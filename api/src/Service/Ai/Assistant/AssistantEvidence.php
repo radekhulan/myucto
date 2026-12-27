@@ -460,12 +460,11 @@ final class AssistantEvidence implements AssistantDataSource
         $invalid = false;
         $text = preg_replace_callback('/\{\{f([0-9]+)\}\}/u', function ($match) use (&$invalid) {
             $fact = $this->facts[(int) $match[1] - 1] ?? null;
-            if (!$fact || !preg_match('/^[-\d][\d\h.,]* [A-Z]{3}$/uD', $fact['value'])) {
+            if (!$fact) {
                 $invalid = true;
                 return '';
             }
-            $label = str_replace(['[', ']', "\r", "\n"], ' ', $fact['label']);
-            $value = $label . ' ' . $fact['value'];
+            $value = preg_replace('/[\p{C}\[\]{}\\\\|*<>\x60]+/u', ' ', $fact['label'] . ' ' . $fact['value']);
             return isset($fact['url']) ? '[' . $value . '](' . $fact['url'] . ')' : $value;
         }, $answer);
         return $invalid ? null : $text;

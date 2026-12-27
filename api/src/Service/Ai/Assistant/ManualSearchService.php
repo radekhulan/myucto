@@ -27,7 +27,7 @@ final class ManualSearchService
     private const TITLE_WEIGHT = 3;
     private const K1 = 1.2;
     private const B = 0.75;
-    private const CACHE_VERSION = 3;
+    private const CACHE_VERSION = 4;
 
     private const NAVIGATION = [
         '/accounting/cash' => ['32'],
@@ -44,6 +44,7 @@ final class ManualSearchService
         '/admin/users' => ['96.4'],
         '/stock/items' => ['37'],
         '/payroll/settings' => ['90'],
+        '/payroll/people' => ['86'],
         '/reports/dph' => ['41'],
     ];
 
@@ -58,6 +59,7 @@ final class ManualSearchService
         '96.4' => ['přístup do firmy', 'uživatelské role', 'pozvat účetní', 'oprávnění firmy'],
         '15.7' => ['vystavit dobropis', 'vytvořit dobropis', 'storno faktury', 'opravný daňový doklad'],
         '72.4.8' => ['uzávěrka skladu', 'uzavření zásob', 'blokace skladu', 'blokovaná uzávěrka zásob'],
+        '86.2.2' => ['souběh HPP a DPP', 'HPP DPP', 'pracovní poměr a dohoda', 'přidat pracovní vztah', 'více pracovních vztahů'],
         '90.7.1' => ['účty společníků', 'mzdy společníků', 'zaúčtování odměn společníků'],
         '52.4' => ['řádek deníku', 'přidat zápis do deníku', 'ruční zaúčtování', 'nový účetní zápis'],
     ];

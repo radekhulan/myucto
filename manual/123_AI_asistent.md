@@ -144,6 +144,7 @@ Asistent nespouští zdrojový kód na přání uživatele.
 | U nástroje je v seznamu chyba oprávnění | Vaše role k těm datům nemá přístup | Požádejte správce o právo, nebo se zeptejte uživatele, který přístup má |
 | Model si nedohledá další data | Vybraný model neumí volat nástroje | Otevřete dotaz z konkrétního dokladu, přiložte sestavu nebo zvolte model s podporou nástrojů |
 | Starší odpověď už není dostupná | Změnila se práva k datům nebo dostupnost přílohy | Ověřte přístup ke zdroji a položte dotaz znovu |
+| Asistent upozorní na zjednodušený formát odpovědi | Poskytovatel odmítl příliš složitý formát. Asistent u stejného poskytovatele automaticky zkusí až dva jednodušší formáty. Zachová dotaz, přílohy i načtené podklady. | Dotaz nemusíte posílat znovu. Pokud dostanete jen slovní postup a potřebujete vložitelný návrh, požádejte o konkrétní druh dokladu nebo zápisu. |
 | Odpověď trvá dlouho nebo skončí chybou poskytovatele | Velký dotaz, mnoho příloh nebo přetížený poskytovatel | Zužte dotaz (období, partner, účet) a zkuste to znovu |
 
 ## 123.7 Podrobnosti a pravidla

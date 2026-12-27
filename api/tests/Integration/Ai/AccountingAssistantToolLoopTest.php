@@ -13,6 +13,7 @@ use MyInvoice\Repository\DocumentRepository;
 use MyInvoice\Repository\DocumentViewerContext;
 use MyInvoice\Service\Accounting\OtherItemKindService;
 use MyInvoice\Service\Ai\AccountingAssistantService;
+use MyInvoice\Service\Ai\AccountingAssistantException;
 use MyInvoice\Service\Ai\AiInternalDocumentValidator;
 use MyInvoice\Service\Ai\Assistant\AssistantDataSource;
 use MyInvoice\Service\Ai\Assistant\ManualSearchService;
@@ -96,6 +97,41 @@ final class AccountingAssistantToolLoopTest extends TestCase
         self::assertSame([self::SECTION], array_column($out['manual_sources'], 'section_id'), 'vymyšlený oddíl se necituje');
         self::assertSame('/manual?ch=52_Ucetni_denik#524-krok-za-krokem-rucni-zapis', $out['manual_sources'][0]['url']);
         self::assertSame(['input_tokens' => 2100, 'output_tokens' => 360], $out['usage']);
+    }
+
+    public function testPayrollHowToUsesOnlyExplanationFieldsAndPrefetchesTheRightManualSection(): void
+    {
+        $section = '86_Zamestnanci#8622-soubeh-hpp-a-dpp-u-jednoho-zamestnance';
+        $answer = ['answer'=>'[Přidejte další vztah]( /payroll/people ).', 'warnings'=>[], 'manual_sources'=>[$section]];
+        $service = $this->service('anthropic', [
+            self::anthropic([['type'=>'text','text'=>json_encode($answer)]], 'end_turn'),
+        ]);
+        $out = $service->ask($this->supplierId, DocumentViewerContext::admin(),
+            'Jak u zaměstnance ve mzdách vedu souběh HPP a DPP?', [], [], [], false, null, true);
+        $request = $this->payload(0);
+        $schema = $request['output_config']['format']['schema'];
+        self::assertSame(['answer','warnings','manual_sources'], array_keys($schema['properties']));
+        self::assertSame(array_keys($schema['properties']), $schema['required']);
+        self::assertStringContainsString('Přidat pracovní vztah', $request['messages'][0]['content'][0]['text']);
+        self::assertSame([$section], array_column($out['manual_sources'], 'section_id'));
+        self::assertSame('[Přidejte další vztah](/payroll/people).', $out['answer']);
+        self::assertSame([], $out['journal_entries']);
+        self::assertSame([], $out['internal_documents']);
+    }
+
+    public function testAnthropicDirectJournalRetainsDimensionsAndUsesSameSmallSchemaOnFallback(): void
+    {
+        $service = $this->service('anthropic', [
+            new Response(400, [], (string) json_encode(['error'=>['message'=>'tools not supported']])),
+            self::anthropic([['type'=>'text','text'=>json_encode(self::answer([]))]], 'end_turn'),
+        ]);
+        $service->ask($this->supplierId, DocumentViewerContext::admin(),
+            'Navrhni ruční zápis do deníku.', [], [], [], false, null, true);
+        $schema = $this->payload(0)['output_config']['format']['schema'];
+        self::assertSame($schema, $this->payload(1)['output_config']['format']['schema']);
+        self::assertArrayNotHasKey('internal_documents', $schema['properties']);
+        self::assertArrayNotHasKey('document_suggestions', $schema['properties']);
+        self::assertContains('dimension_value_ids', $schema['properties']['journal_entries']['items']['properties']['lines']['items']['required']);
     }
 
     public function testUnavailableDocumentStopsBeforeSendingToProvider(): void
@@ -217,6 +253,88 @@ final class AccountingAssistantToolLoopTest extends TestCase
         self::assertStringContainsString('Po splatnosti je jedna faktura.', $text);
         self::assertSame('Po splatnosti je FV-SYNT-1.', $out['answer']);
         self::assertCount(1, $out['tool_calls']);
+    }
+
+    private static function complexSchema(): Response
+    {
+        return new Response(400, [], (string) json_encode(['error' => [
+            'message' => 'The compiled grammar is too large, which would cause performance issues. Simplify your tool schemas or reduce the number of strict tools.',
+        ]]));
+    }
+
+    public function testGrammarRecoveryPreservesToolResultsAndJournalSchema(): void
+    {
+        $service = $this->service('anthropic', [
+            self::anthropic([['type' => 'tool_use', 'id' => 'tu_1', 'name' => 'read_manual_section',
+                'input' => ['section_id' => self::SECTION]]], 'tool_use'),
+            self::complexSchema(),
+            self::anthropic([['type' => 'text', 'text' => json_encode(self::answer([self::SECTION]))]], 'end_turn'),
+        ]);
+        $pdf = "%PDF-1.4\nsyntetický zápis";
+        $out = $service->ask($this->supplierId, DocumentViewerContext::admin(),
+            'Navrhni ruční zápis do deníku.', [], [['name'=>'zapis.pdf', 'bytes'=>$pdf]], [], false, null, true);
+        self::assertCount(3, $this->history);
+        $failed = $this->payload(1);
+        $retry = $this->payload(2);
+        self::assertSame(base64_encode($pdf), $retry['messages'][0]['content'][0]['source']['data']);
+        foreach (['messages', 'tools', 'model'] as $key) self::assertSame($failed[$key], $retry[$key]);
+        self::assertNotSame($failed['system'], $retry['system']);
+        $schema = $retry['output_config']['format']['schema'];
+        self::assertSame(['answer','journal_entries','warnings','manual_sources'], $schema['required']);
+        self::assertSame(array_keys($schema['properties']), $schema['required']);
+        self::assertSame($failed['output_config']['format']['schema']['properties']['journal_entries'], $schema['properties']['journal_entries']);
+        self::assertCount(1, $out['tool_calls']);
+        self::assertSame([self::SECTION], array_column($out['manual_sources'], 'section_id'));
+    }
+
+    public function testOpenAiRetriesWithLoanScheduleThenOnlyText(): void
+    {
+        $service = $this->service('openai', [
+            new Response(400, [], '{"error":{"message":"The response schema is too complex"}}'),
+            self::complexSchema(),
+            new Response(200, [], (string) json_encode([
+                'model' => 'gpt-5.4-mini', 'choices' => [['finish_reason' => 'stop', 'message' => [
+                    'role' => 'assistant', 'content' => json_encode(['answer' => 'Postup', 'warnings' => ['Mimo schéma']]),
+                ]]],
+            ])),
+        ], 'gpt-5.4-mini');
+        $out = $service->ask($this->supplierId, DocumentViewerContext::admin(),
+            'Navrhni splátkový plán půjčky.', [], [], [], false, null, true);
+        self::assertCount(3, $this->history);
+        self::assertSame(['answer','other_items','warnings','manual_sources'], $this->payload(1)['response_format']['json_schema']['schema']['required']);
+        self::assertSame(['answer'], $this->payload(2)['response_format']['json_schema']['schema']['required']);
+        self::assertTrue($this->payload(2)['response_format']['json_schema']['strict']);
+        self::assertSame('Postup', $out['answer']);
+        self::assertNotContains('Mimo schéma', $out['warnings']);
+        self::assertStringContainsString('zjednodušený', implode(' ', $out['warnings']));
+        self::assertSame([], $out['other_items']);
+    }
+
+    public function testSimpleCompletionAlsoRecoversWithoutTools(): void
+    {
+        $service = $this->service('anthropic', [
+            new Response(400, [], '{"error":{"message":"tools not supported"}}'),
+            self::complexSchema(),
+            self::anthropic([['type'=>'text', 'text'=>json_encode(['answer'=>'Postup', 'manual_sources'=>[]])]], 'end_turn'),
+        ]);
+        $out = $service->ask($this->supplierId, DocumentViewerContext::admin(), 'Jak vedu HPP a DPP?', [], [], [], false);
+        self::assertSame('Postup', $out['answer']);
+        self::assertArrayNotHasKey('tools', $this->payload(2));
+        self::assertSame(['answer','manual_sources'], $this->payload(2)['output_config']['format']['schema']['required']);
+        self::assertSame($this->payload(1)['messages'], $this->payload(2)['messages']);
+    }
+
+    public function testRepeatedSchemaRejectionStopsAfterTwoReductions(): void
+    {
+        $service = $this->service('anthropic', [self::complexSchema(), self::complexSchema(), self::complexSchema()]);
+        try {
+            $service->ask($this->supplierId, DocumentViewerContext::admin(), 'Jak vedu HPP a DPP?', [], [], [], false);
+            self::fail('Očekáváno odmítnutí minimálního formátu.');
+        } catch (AccountingAssistantException $e) {
+            self::assertStringContainsString('zjednodušený', $e->getMessage());
+        }
+        self::assertCount(3, $this->history);
+        self::assertSame(['answer'], $this->payload(2)['output_config']['format']['schema']['required']);
     }
 
     public function testRejectedToolRequestFallsBackToSingleCall(): void
