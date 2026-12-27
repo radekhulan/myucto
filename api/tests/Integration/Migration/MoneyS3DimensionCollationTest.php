@@ -93,6 +93,9 @@ final class MoneyS3DimensionCollationTest extends MoneyS3ImportTestCase
         yield 'běžná chyba' => ["SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'synteticka chyba'", 1644, ImportOptions::MODE_IMPORT];
         yield 'běžná chyba ve zkoušce nanečisto' => ["SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'synteticka chyba'", 1644, ImportOptions::MODE_DRY_RUN];
         yield 'chyba s kódem odvolané transakce' => ["SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'synteticky deadlock'", 1213, ImportOptions::MODE_IMPORT];
+        foreach ([ImportOptions::MODE_DRY_RUN, ImportOptions::MODE_IMPORT] as $mode) {
+            yield 'souběh při čtení ' . $mode => ["SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1020, MESSAGE_TEXT = 'synteticky soubeh'", 1020, $mode];
+        }
     }
 
     /** Chyba uprostřed kroku nenechá dočasnou tabulku ve spojení a volající dostane původní příčinu. */
@@ -111,7 +114,13 @@ final class MoneyS3DimensionCollationTest extends MoneyS3ImportTestCase
         }
 
         $step = array_column($protocol->toArray()['steps'], null, 'key')['dimensions'];
-        self::assertContains('unexpected', array_column($step['messages'], 'code'), $this->explain($protocol));
+        $code = $errno === 1644 ? 'unexpected' : 'transaction_conflict';
+        self::assertContains($code, array_column($step['messages'], 'code'), $this->explain($protocol));
+        if ($code === 'transaction_conflict') {
+            $message = array_column($step['messages'], 'text', 'code')[$code];
+            self::assertStringContainsString($mode === ImportOptions::MODE_DRY_RUN ? 'zkoušku nanečisto' : 'stejné zálohy', $message);
+            self::assertStringNotContainsString('synteticky', $message);
+        }
         self::assertStringContainsString(' ' . $errno . ' ', $log);
         self::assertFalse($pdo->inTransaction());
         self::assertSame(0, $this->rowCount('dimension_values', $supplierId), 'Hodnoty založené před chybou se vrátily s krokem.');

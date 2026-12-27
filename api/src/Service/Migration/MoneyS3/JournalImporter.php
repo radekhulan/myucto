@@ -17,6 +17,7 @@ use MyInvoice\Service\Accounting\FiscalCalendar;
 use MyInvoice\Service\Accounting\JournalDescriptionBuilder;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Migration\Shared\MigrationPeriods;
 use MyInvoice\Service\Migration\Shared\ReconciliationTolerance;
 use MyInvoice\Service\Migration\Shared\SourceJournalPairs;
@@ -57,6 +58,7 @@ final class JournalImporter
         private readonly MoneyS3ImportRepository $map,
         private readonly EntryFormService $entryForms,
         private readonly InvoiceImporter $invoices,
+        private readonly ActivityLogger $audit,
     ) {
         $this->plans = new \WeakMap();
         $this->refresh = new JournalEntryRefresh($db);
@@ -304,6 +306,7 @@ final class JournalImporter
             $p->info(self::STEP, 'year_end_closing_skipped', "Rok {$year}: uzávěrkové zápisy z Money ({$closingRows} řádků) se nepřebírají, rok uzavře průvodce uzávěrkou MyÚčta.", ['year' => $year]);
         }
         $activity = $this->systemActivity($ctx, $period['starts_on']);
+        $auditEntries = [];
 
         // Klíč zápisu v mapě je `rok|skupina` - stačí zápisy tohoto roku.
         $existing = $this->map->all($ctx->supplierId, MoneyS3ImportRepository::KIND_JOURNAL_ENTRY, $year . '|');
@@ -372,6 +375,7 @@ final class JournalImporter
                         $p->count(self::STEP, 'changed_kept');
                     } else {
                         $refreshed['replaced'][] = $docLabel;
+                        $auditEntries['accounting.reposted'][] = $entryId;
                         $fingerprints[$key] = [$entryId, $decision['source']];
                         $p->count(self::STEP, 'replaced');
                         $stats['existing']++;
@@ -492,6 +496,7 @@ final class JournalImporter
                 'posted_by' => $ctx->userId > 0 ? $ctx->userId : null,
             ], $lines);
             $this->map->put($ctx->supplierId, MoneyS3ImportRepository::KIND_JOURNAL_ENTRY, $key, $entryId, $ctx->runId);
+            $auditEntries['accounting.posted'][] = $entryId;
             $fingerprints[$key] = [$entryId, JournalEntryRefresh::fingerprint(JournalEntryRefresh::net($lines))];
 
             $stats['entries']++;
@@ -513,6 +518,7 @@ final class JournalImporter
                 if (($decisions[$key]['action'] ?? null) === 'delete' && $this->refresh->delete($ctx->supplierId, $entryId)) {
                     $this->map->forget($ctx->supplierId, MoneyS3ImportRepository::KIND_JOURNAL_ENTRY, $key);
                     $refreshed['deleted'][] = $label;
+                    $auditEntries['accounting.entry_deleted'][] = $entryId;
                     $p->count(self::STEP, 'deleted_in_money');
                 } else {
                     $refreshed[($stored[$key] ?? null) === null ? 'differs' : 'kept'][] = $label;
@@ -523,6 +529,11 @@ final class JournalImporter
         }
         if ($fingerprints !== []) {
             $this->map->setFingerprints($ctx->supplierId, MoneyS3ImportRepository::KIND_JOURNAL_ENTRY, $fingerprints);
+        }
+        foreach ($auditEntries as $action => $ids) {
+            $this->audit->logEntities($action, $ctx->userId > 0 ? $ctx->userId : null, 'journal_entry', $ids, [
+                'source' => 'money_s3_import', 'import_run_id' => $ctx->runId, 'fiscal_year' => $year,
+            ], $ctx->supplierId);
         }
         $this->reportRefresh($ctx, $year, $refreshed);
 

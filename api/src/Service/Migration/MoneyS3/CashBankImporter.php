@@ -100,7 +100,14 @@ final class CashBankImporter
             }
         }
 
-        $existing = $this->map->all($ctx->supplierId, MoneyS3ImportRepository::KIND_CASH_DOCUMENT);
+        $mapped = $pdo->prepare(
+            'SELECT m.money_key, m.target_id, d.register_id
+               FROM money_s3_import_map m
+               LEFT JOIN cash_documents d ON d.id = m.target_id AND d.supplier_id = m.supplier_id
+              WHERE m.supplier_id = ? AND m.kind = ?'
+        );
+        $mapped->execute([$ctx->supplierId, MoneyS3ImportRepository::KIND_CASH_DOCUMENT]);
+        $existing = $mapped->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
         $ruleExists = $pdo->prepare('SELECT 1 FROM posting_rules WHERE supplier_id = ? AND rule_key = ? LIMIT 1');
         $insert = $pdo->prepare(
             'INSERT INTO cash_documents
@@ -131,22 +138,26 @@ final class CashBankImporter
             }
             $registerCode = trim((string) ($r['Pokl'] ?? ''));
             $seriesDocs[$registerCode][((int) ($r['Vydej'] ?? 0)) === 1 ? 'cash_out' : 'cash_in'][$year][] = $docNo;
-            $plain = $year . '|' . $docNo;
-            $owner[$plain] ??= $registerCode;
-            $key = $owner[$plain] === $registerCode ? $plain : $plain . '|' . $registerCode;
-            $movementKey = $r['__dir'] . '|' . (int) ($r['Cislo'] ?? 0);
             $register = $registers[$registerCode] ?? null;
+            $plain = $year . '|' . $docNo;
+            $mappedRegister = $existing[$plain]['register_id'] ?? null;
+            if ($mappedRegister === null || (int) $mappedRegister === ($register['id'] ?? null)) {
+                $owner[$plain] ??= $registerCode;
+            }
+            $key = ($owner[$plain] ?? null) === $registerCode ? $plain : $plain . '|' . $registerCode;
+            $movementKey = $r['__dir'] . '|' . (int) ($r['Cislo'] ?? 0);
             if (isset($existing[$key])) {
-                $ctx->cashDocuments[$key] = $existing[$key];
+                $id = (int) $existing[$key]['target_id'];
+                $ctx->cashDocuments[$key] = $id;
                 if ($ctx->taxRecords) {
-                    $ctx->movements['cash'][$movementKey] = $existing[$key];
+                    $ctx->movements['cash'][$movementKey] = $id;
                 }
                 $p->count(self::STEP_CASH, 'existing');
                 // Valuty se doplní i do uzavřeného roku: pohyb v deníku se nemění, jde jen
                 // o souběžnou částku ve valutě, ze které pokladna počítá valutový zůstatek.
                 $fx = $register !== null ? $this->documentForeign($ctx, $r, $register['currency'], $docNo, $year) : null;
                 if ($register !== null && $fx !== null) {
-                    $fillForeign->execute([$fx['currency'], $fx['rate'], $fx['foreign'], $existing[$key], $ctx->supplierId, $register['id'],
+                    $fillForeign->execute([$fx['currency'], $fx['rate'], $fx['foreign'], $id, $ctx->supplierId, $register['id'],
                         $fx['currency'], $fx['rate'], $fx['foreign']]);
                     if ($fillForeign->rowCount() > 0) {
                         $p->count(self::STEP_CASH, 'foreign_filled');
@@ -410,9 +421,8 @@ final class CashBankImporter
 
     public function importBank(ImportContext $ctx): void
     {
-        $p = $ctx->protocol;
         [$accounts, $byStatement] = $this->bankSource($ctx);
-        $txKeys = self::documentKeys($byStatement);
+        $txKeys = self::documentKeys($byStatement, $this->mappedBankDocumentOwners($ctx->supplierId));
         $this->importBankStatements($ctx, $accounts, $byStatement, $txKeys);
     }
 
@@ -986,18 +996,37 @@ final class CashBankImporter
         return ['other', false];
     }
 
+    /** @return array<string,string> krátký klíč pohybu => kód účtu z mapy výpisu */
+    private function mappedBankDocumentOwners(int $supplierId): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT movement.money_key, statement_map.money_key
+               FROM money_s3_import_map movement
+               JOIN bank_transactions t ON t.id = movement.target_id
+               JOIN bank_statements s ON s.id = t.statement_id AND s.supplier_id = movement.supplier_id
+               JOIN money_s3_import_map statement_map ON statement_map.supplier_id = s.supplier_id
+                    AND statement_map.kind = ? AND statement_map.target_id = s.id
+              WHERE movement.supplier_id = ? AND movement.kind = ?'
+        );
+        $stmt->execute([MoneyS3ImportRepository::KIND_BANK_STATEMENT, $supplierId, MoneyS3ImportRepository::KIND_BANK_TRANSACTION]);
+        $owner = [];
+        while (($row = $stmt->fetch(PDO::FETCH_NUM)) !== false) {
+            [$key, $statementKey] = $row;
+            $parts = explode('|', $statementKey, 3);
+            if (substr_count($key, '|') === 1 && isset($parts[1])) {
+                $owner[$key] = $parts[1];
+            }
+        }
+        return $owner;
+    }
+
     /**
-     * Klíč bankovního dokladu v mapě převodu. Každý účet má v Money vlastní číselnou řadu,
-     * takže stejné číslo dokladu na dalším účtu téhož roku je běžné: první účet (podle
-     * kódu) si ponechá klíč „rok|číslo" — mapy dřívějších převodů platí dál — další účet
-     * dostane „rok|číslo|kód účtu".
-     *
      * @param array<string,list<array<string,mixed>>> $byStatement "rok|kód účtu" => řádky
+     * @param array<string,string> $owner krátké klíče a jejich účty z dřívějších převodů
      * @return array<string,array<int,string>>
      */
-    private static function documentKeys(array $byStatement): array
+    private static function documentKeys(array $byStatement, array $owner): array
     {
-        $owner = [];
         $used = [];
         $keys = [];
         foreach ($byStatement as $statementKey => $rows) {

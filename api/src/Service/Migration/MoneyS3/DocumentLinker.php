@@ -121,7 +121,11 @@ final class DocumentLinker
                 }
                 $new = $this->entries->attach($ctx->supplierId, $ctx->userId > 0 ? $ctx->userId : null, $retype ?? $sourceType, $sourceType, $docType, $docId, $entries);
                 foreach ($entries as $entryId) {
-                    $linkedEntries[$entryId] = true;
+                    if ($docType === 'bank') {
+                        $ctx->linkedBankEntries[$entryId] = true;
+                    } else {
+                        $linkedEntries[$entryId] = true;
+                    }
                 }
                 $p->count(self::STEP_LINK, $new ? 'linked' : 'existing');
             }
@@ -383,6 +387,7 @@ final class DocumentLinker
             $p->info(self::STEP_PAYMENTS, 'cash_multi_invoice', count($cashMulti) . ' pokladních dokladů hradí víc faktur; pokladní doklad ukazuje vazbu jen na první, faktury jsou uhrazené podle Money.',
                 ['documents' => array_slice(array_keys($cashMulti), 0, 50)]);
         }
+        $this->entries->refreshDescriptions($ctx->supplierId, $p, self::STEP_PAYMENTS, entryIds: array_keys($ctx->linkedBankEntries));
         $p->finish(self::STEP_PAYMENTS);
     }
 

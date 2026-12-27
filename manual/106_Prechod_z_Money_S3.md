@@ -637,7 +637,11 @@ dalšího roku v MyÚčtu (převzatý z Money nebo zadaný v MyÚčtu). Nemá-li
 otevírací zápis, porovná se saldokonto se zůstatky účtů k poslednímu dni roku
 a protokol to výslovně uvede. Počítá ji stejná sestava jako
 Účetnictví → Saldokonto. Rozdíl znamená zůstatek bez dokladu nebo položky, který
-v dalším roce nepůjde spárovat s úhradou; založte k němu položku ze zůstatku.
+v dalším roce nemusí jít spárovat s úhradou. Nejprve porovnejte rozpis po analytikách
+a partnerech se saldokontem v Money ke stejnému dni. Oddělte počáteční zůstatek
+od pohybů roku a ověřte nespárované platby, zálohy i dobropisy. Ověřenou chybějící
+položku doplňte ze zůstatku až po kontrole, že doklad v MyÚčtu opravdu chybí.
+Shoda obratové předvahy sama o sobě nepotvrzuje shodu otevřených položek.
 
 Doklad, ke kterému v deníku Money není zápis se stejným číslem, protokol vypíše
 jako doklad bez zápisu. Takový doklad není zaúčtovaný. Zaúčtujte ho ručně nebo
@@ -783,6 +787,18 @@ Agenda daňové evidence režim firmy ani automatiku účtování nemění
 Převod si pamatuje, co z které agendy už vzniklo. Opakovaný převod téže nebo
 novější zálohy založí jen to, co ještě chybí, a nic nezdvojí. Převod přerušený
 chybou tak stačí po opravě spustit znovu.
+
+Má-li více bankovních účtů nebo pokladen stejná čísla dokladů, převod zachová
+původní přiřazení i po přidání účtu či pokladny. Popis bankovního zápisu se
+doplní po spárování úhrady. Ruční úpravy popisu zůstanou zachované.
+Převzetí zápisu do deníku, jeho nahrazení i odstranění při aktualizaci se eviduje
+v historii. Zkouška nanečisto ani opakování beze změn nepřidají další záznam
+o zaúčtování. Starší historii aplikace zpětně nedoplňuje.
+
+Pokud databáze přeruší převod kvůli souběhu operací, vyčkejte na dokončení ostatních
+operací. Při ostrém převodu mohou být předchozí kroky uložené. Zkontrolujte protokol
+a zopakujte převod ze stejné zálohy se stejným nastavením. Po přerušené zkoušce
+nanečisto zopakujte nejprve zkoušku.
 
 **Uzavřené roky a zámek k datu.** Do uzavřeného roku převod nic nepřidá:
 deník, doklady, banku ani pokladnu takového roku přeskočí a v uzavřených

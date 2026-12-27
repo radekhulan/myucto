@@ -60,6 +60,38 @@ final class MoneyS3ImportAccountingTest extends MoneyS3ImportTestCase
         self::assertSame('opening_without_dimensions', $payload['taken_over_compare_reason'] ?? null);
     }
 
+    #[Group('fulltext-transactions')]
+    public function testPostingAuditCoversImportedAndOpeningEntriesOnlyOnce(): void
+    {
+        $supplierId = $this->supplier();
+        $preview = $this->import($supplierId, ImportOptions::MODE_DRY_RUN);
+        self::assertFalse($preview->hasErrors(), $this->explain($preview));
+        self::assertSame(0, $this->rowCount('activity_log', $supplierId, "entity_type='journal_entry'"));
+        $statement = $this->db->pdo()->prepare(
+            "SELECT e.id, e.source_type, a.id AS audit_id, a.user_id, a.payload
+               FROM money_s3_import_map m
+               JOIN journal_entries e ON e.id = m.target_id AND e.supplier_id = m.supplier_id
+               LEFT JOIN activity_log a ON a.supplier_id = e.supplier_id AND a.entity_type = 'journal_entry'
+                    AND a.entity_id = e.id AND a.action = 'accounting.posted'
+              WHERE m.supplier_id = ? AND m.kind = 'journal_entry' ORDER BY e.id, a.id"
+        );
+        $read = function () use ($statement, $supplierId): array {
+            $protocol = $this->import($supplierId);
+            self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+            $statement->execute([$supplierId]);
+            return $statement->fetchAll(PDO::FETCH_ASSOC);
+        };
+        $first = $read();
+        self::assertContains('opening', array_column($first, 'source_type'));
+        self::assertCount(count(array_unique(array_column($first, 'id'))), $first);
+        foreach ($first as $row) {
+            self::assertNotNull($row['audit_id']);
+            self::assertSame($this->userId, (int) $row['user_id']);
+            self::assertSame('money_s3_import', json_decode($row['payload'], true)['source']);
+        }
+        self::assertSame($first, $read());
+    }
+
     public function testImportedAccountingPreservesPeriodsBalancesAndClassification(): void
     {
         $supplierId = $this->supplier();

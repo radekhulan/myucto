@@ -962,7 +962,13 @@ final class MoneyS3Importer
                     } else {
                         // Text výjimky (SQL, cesty) do protokolu viditelného v UI nepatří.
                         error_log(sprintf('Money S3: krok %s převodu firmy %d selhal: %s', $key, $supplierId, (string) $e));
-                        $protocol->error($key, 'unexpected', 'Krok převodu selhal na neočekávané chybě, podrobnosti jsou v logu serveru.');
+                        if (TransactionFailure::lockConflict($e)) {
+                            $protocol->error($key, 'transaction_conflict', $dryRun
+                                ? 'Databáze přerušila zkoušku kvůli souběhu operací. Až ostatní operace skončí, zopakujte zkoušku nanečisto.'
+                                : 'Databáze přerušila převod kvůli souběhu operací. Předchozí kroky už mohou být uložené. Zkontrolujte protokol a po skončení ostatních operací zopakujte převod stejné zálohy se stejným nastavením.');
+                        } else {
+                            $protocol->error($key, 'unexpected', 'Krok převodu selhal na neočekávané chybě, podrobnosti jsou v logu serveru.');
+                        }
                     }
                     $protocol->fail($key);
                     break;

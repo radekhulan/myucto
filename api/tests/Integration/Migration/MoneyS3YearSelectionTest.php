@@ -196,6 +196,25 @@ final class MoneyS3YearSelectionTest extends MoneyS3ImportTestCase
         self::assertSame(1, $this->rowCount('journal_entries', $supplierId, "document_no = 'ID25099' AND posted_at IS NOT NULL"), 'Nový zápis Money vedle aktualizovaných.');
         $journal = array_column($protocol->toArray()['steps'], null, 'key')['journal'];
         self::assertSame(1, $journal['counts']['replaced'] ?? 0, $this->explain($protocol));
+        self::assertSame(1, $this->rowCount('activity_log', $supplierId, "entity_type='journal_entry' AND entity_id={$entryId} AND action='accounting.reposted'"));
+    }
+
+    public function testRemovedMoneyEntryHasOneDeletionEvent(): void
+    {
+        $supplierId = $this->supplier();
+        SyntheticAgenda::writeLzFiles($this->tmp . '/agenda.lz', $this->filesWithFp25001On501());
+        self::assertFalse($this->import($supplierId)->hasErrors());
+        $entryId = $this->entryOf($supplierId, 'ID25099');
+        self::assertGreaterThan(0, $entryId);
+        SyntheticAgenda::writeLzFiles($this->tmp . '/agenda.lz', SyntheticAgenda::files());
+        foreach ([1, 0] as $expected) {
+            $protocol = $this->import($supplierId);
+            self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+            $journal = array_column($protocol->toArray()['steps'], null, 'key')['journal'];
+            self::assertSame($expected, $journal['counts']['deleted_in_money'] ?? 0);
+            self::assertSame(0, $this->rowCount('journal_entries', $supplierId, "id={$entryId}"));
+            self::assertSame(1, $this->rowCount('activity_log', $supplierId, "entity_type='journal_entry' AND entity_id={$entryId} AND action='accounting.entry_deleted'"));
+        }
     }
 
     public function testChangedJournalEntryEditedInMyUctoIsKept(): void
@@ -216,6 +235,7 @@ final class MoneyS3YearSelectionTest extends MoneyS3ImportTestCase
         self::assertArrayHasKey('568.000', $this->entryNet($entryId));
         $journal = array_column($protocol->toArray()['steps'], null, 'key')['journal'];
         self::assertContains('journal_changed_kept', array_column($journal['messages'], 'code'), $this->explain($protocol));
+        self::assertSame(0, $this->rowCount('activity_log', $supplierId, "entity_type='journal_entry' AND entity_id={$entryId} AND action='accounting.reposted'"));
     }
 
     public function testChangedDocumentInOpenPeriodIsUpdated(): void
