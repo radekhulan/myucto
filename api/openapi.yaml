@@ -37637,6 +37637,8 @@ paths:
         `effective_to` znamená bez konce platnosti.
         Změna výše, periodicity nebo účinnosti přepočte nezaplacené předpisy dotčených roků, i ty s ručně upravenou
         výší; zaplacené zůstanou. Změna jen `note` nebo `source` předpisy nepřepočte.
+        Rok, jehož předchozí přiznání nejde spočítat, zůstane s původními předpisy a odpověď je přesto 200. Po odstranění
+        příčiny je obnoví `POST /api/v1/tax-return/{type}/{year}/advances/generate-period`.
       requestBody:
         content:
           application/json:
