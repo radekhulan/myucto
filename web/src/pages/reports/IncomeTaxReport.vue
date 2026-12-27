@@ -21,6 +21,8 @@ import DppoDeductions from '@/components/tax/DppoDeductions.vue'
 import DppoForeignIncome from '@/components/tax/DppoForeignIncome.vue'
 import InvalidReturnInputs from '@/components/tax/InvalidReturnInputs.vue'
 import TaxLossLedger from '@/components/tax/TaxLossLedger.vue'
+import TaxAmountInput from '@/components/tax/TaxAmountInput.vue'
+import { amountProblem, returnAmountFields, type AmountKind } from '@/utils/taxReturnAmounts'
 import ClosingEntriesMisclassified from '@/components/accounting/ClosingEntriesMisclassified.vue'
 import { taxApi, type TaxProfile, type TaxActivity, type TaxChild, type SpouseClaim, type OsvcMonth, type TaxFamilyIdentity, type TaxFamilyReveal } from '@/api/tax'
 import { taxEvidenceApi, type TaxEvidenceClosing, type TaxEvidenceAdjustment } from '@/api/taxEvidence'
@@ -384,6 +386,7 @@ function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | n
   }
   for (const k of Object.keys(inputs)) delete inputs[k]
   unreadableItems.clear()
+  unreadableFields.clear()
   if (state.value?.podklady.accounting_decree === '504') { merged.nonprofit = JSON.parse(JSON.stringify(loaded.nonprofit ?? {})); merged.puz_to_registry = false }
   Object.assign(inputs, merged)
   dirty.value = false
@@ -513,8 +516,9 @@ async function save(): Promise<boolean> {
   saving.value = true
   error.value = ''
   errorCode.value = ''
-  if (hasInvalidItems()) {
-    error.value = t('taxReturn.item_error.not_saved')
+  const invalidAmounts = hasInvalidAmounts()
+  if (invalidAmounts || hasInvalidItems()) {
+    error.value = t(invalidAmounts ? 'taxReturn.amount_error.not_saved' : 'taxReturn.item_error.not_saved')
     switchTab('upravy')
     saving.value = false
     return false
@@ -800,7 +804,13 @@ async function loadOverridesOverview() {
     allSchedules.value = res.schedules
   } catch { overridesList.value = []; allSchedules.value = [] } finally { overridesLoading.value = false }
 }
+const overrideUnreadable = ref(false)
+function overrideAmountError(): string {
+  const key = amountProblem('advance', overrideForm.amount, overrideUnreadable.value)
+  return key && t(key)
+}
 function openNewOverride() {
+  overrideUnreadable.value = false
   editingOverrideId.value = 0
   overrideForm.amount = 0
   overrideForm.periodicity = 'quarterly'
@@ -809,6 +819,7 @@ function openNewOverride() {
   overrideForm.note = ''
 }
 function openEditOverride(o: AdvanceOverride) {
+  overrideUnreadable.value = false
   editingOverrideId.value = o.id
   overrideForm.amount = o.amount
   overrideForm.periodicity = o.periodicity
@@ -817,6 +828,7 @@ function openEditOverride(o: AdvanceOverride) {
   overrideForm.note = o.note ?? ''
 }
 async function saveOverrideEntry() {
+  if (overrideAmountError()) return
   overridesBusy.value = true
   overridesMsg.value = ''
   try {
@@ -1155,6 +1167,36 @@ function itemError(list: ItemList, item: { amount?: unknown }): string {
   if (!negative) return t('taxReturn.item_error.too_large')
   return t(({ donation_items: 'taxReturn.item_error.negative_donation', manual_increase_items: 'taxReturn.item_error.negative_increase',
     manual_decrease_items: 'taxReturn.item_error.negative_decrease' } as const)[list])
+}
+/** Pole mimo ruční položky s nečitelným textem: cesta ve vstupech, u § 10 klíč položky a pole. */
+const unreadableFields = reactive(new Set<string>())
+function markUnreadable(key: string, unreadable: boolean) {
+  if (unreadable) unreadableFields.add(key)
+  else unreadableFields.delete(key)
+}
+function amountMessage(kind: AmountKind, value: unknown, key: string): string {
+  const problem = amountProblem(kind, value, unreadableFields.has(key))
+  return problem && t(problem)
+}
+function fieldError(path: string): string {
+  const kind = returnAmountFields(type.value, variant.value)[path]
+  return kind ? amountMessage(kind, path.split('.').reduce<any>((value, key) => value?.[key], inputs), path) : ''
+}
+type S10Part = 'income' | 'expenses'
+type S10Item = { kind_code?: string; code?: string; text?: string; income?: unknown; expenses?: unknown }
+function s10Key(item: S10Item, part: S10Part): string {
+  return `s10:${itemKey(item)}.${part}`
+}
+function s10Error(item: S10Item, part: S10Part): string {
+  return amountMessage(part === 'income' ? 'income' : 'expense', item[part], s10Key(item, part))
+}
+function tooManyS10Items(): boolean {
+  const items = (inputs.s10_items ?? []) as S10Item[]
+  return items.length > MAX_ITEMS && items.filter(item => Number(item.income) || Number(item.expenses) || item.kind_code || item.code || item.text?.trim()).length > MAX_ITEMS
+}
+function hasInvalidAmounts(): boolean {
+  return Object.keys(returnAmountFields(type.value, variant.value)).some(path => fieldError(path) !== '')
+    || (type.value === 'fo' && (tooManyS10Items() || ((inputs.s10_items ?? []) as S10Item[]).some(item => s10Error(item, 'income') || s10Error(item, 'expenses'))))
 }
 /** Prázdné řádky se neukládají, do počtu nepatří. */
 function tooManyItems(list: ItemList): boolean {
@@ -1674,7 +1716,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
             <div class="bg-surface border border-neutral-200 rounded-lg p-4 space-y-3">
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <label class="text-sm">{{ t('taxReturn.loss_carryforward') }}
-                  <input type="number" v-model.number="inputs.loss_carryforward" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                  <TaxAmountInput v-model="inputs.loss_carryforward" :error="fieldError('loss_carryforward')" @unreadable="markUnreadable('loss_carryforward', $event)" /></label>
                 <!-- § 34 odst. 3: o.p.s. ztrátu neodečítá, kromě vysoké školy a poskytovatele zdravotních služeb. -->
                 <label v-if="state?.podklady?.legal_form === '141'" class="text-sm" data-testid="loss-exception-34-3">{{ t('taxReturn.loss_exception_34_3') }}
                   <select v-model="inputs.loss_exception_34_3" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md">
@@ -1684,27 +1726,27 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   </select>
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.loss_exception_34_3_hint') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.donations') }}
-                  <input type="number" v-model.number="inputs.donations" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" :disabled="(inputs.donation_items || []).length > 0" />
+                  <TaxAmountInput v-model="inputs.donations" :error="fieldError('donations')" @unreadable="markUnreadable('donations', $event)" :disabled="(inputs.donation_items || []).length > 0 && !fieldError('donations')" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.donations_hint_po') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.rnd_deduction') }}
-                  <input type="number" v-model.number="inputs.rnd_deduction" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" />
+                  <TaxAmountInput v-model="inputs.rnd_deduction" :error="fieldError('rnd_deduction')" @unreadable="markUnreadable('rnd_deduction', $event)" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.rnd_deduction_hint') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.education_deduction') }}
-                  <input type="number" v-model.number="inputs.education_deduction" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" />
+                  <TaxAmountInput v-model="inputs.education_deduction" :error="fieldError('education_deduction')" @unreadable="markUnreadable('education_deduction', $event)" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.education_deduction_hint') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.disabled_avg') }}
-                  <input type="number" step="0.01" v-model.number="inputs.disabled_employees_avg" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                  <TaxAmountInput step="0.01" v-model="inputs.disabled_employees_avg" :error="fieldError('disabled_employees_avg')" @unreadable="markUnreadable('disabled_employees_avg', $event)" /></label>
                 <label class="text-sm">{{ t('taxReturn.disabled_severe_avg') }}
-                  <input type="number" step="0.01" v-model.number="inputs.disabled_employees_severe_avg" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                  <TaxAmountInput step="0.01" v-model="inputs.disabled_employees_severe_avg" :error="fieldError('disabled_employees_severe_avg')" @unreadable="markUnreadable('disabled_employees_severe_avg', $event)" /></label>
                 <label class="text-sm">{{ t('taxReturn.stopped_execution_credit') }}
-                  <input type="number" v-model.number="inputs.stopped_execution_credit" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" />
+                  <TaxAmountInput v-model="inputs.stopped_execution_credit" :error="fieldError('stopped_execution_credit')" @unreadable="markUnreadable('stopped_execution_credit', $event)" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.stopped_execution_credit_hint') }}</span></label>
                 <label v-if="computed_?.summary?.partnership === 'ks'" class="text-sm">{{ t('taxReturn.general_partner_share_pct') }}
                   <input type="number" min="0" max="100" step="0.01" v-model.number="inputs.general_partner_share_pct" :placeholder="'50'"
                     class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" data-test="general-partner-share" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.general_partner_share_pct_hint') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.tax_paid_advances') }}
-                  <input type="number" v-model.number="inputs.tax_paid_advances" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                  <TaxAmountInput v-model="inputs.tax_paid_advances" :error="fieldError('tax_paid_advances')" @unreadable="markUnreadable('tax_paid_advances', $event)" /></label>
                 <label class="text-sm">{{ t('taxReturn.filing_deadline') }}
                   <DateInput v-model="inputs.filing_deadline" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.filing_deadline_hint') }}</span></label>
@@ -1816,40 +1858,39 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           <template v-else>
             <div class="bg-surface border border-neutral-200 rounded-lg p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
               <label class="text-sm">{{ t('taxReturn.s6_income') }}
-                <input type="number" v-model.number="inputs.s6_employment.income" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <TaxAmountInput v-model="inputs.s6_employment.income" :error="fieldError('s6_employment.income')" @unreadable="markUnreadable('s6_employment.income', $event)" /></label>
               <label class="text-sm">{{ t('taxReturn.s6_withholding') }}
-                <input type="number" v-model.number="inputs.s6_employment.withholding" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <TaxAmountInput v-model="inputs.s6_employment.withholding" :error="fieldError('s6_employment.withholding')" @unreadable="markUnreadable('s6_employment.withholding', $event)" /></label>
               <label class="text-sm">{{ t('taxReturn.s8_base') }}
-                <input type="number" v-model.number="inputs.s8_capital.base" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <TaxAmountInput v-model="inputs.s8_capital.base" :error="fieldError('s8_capital.base')" @unreadable="markUnreadable('s8_capital.base', $event)" /></label>
               <div></div>
               <label class="text-sm">{{ t('taxReturn.s9_income') }}
-                <input type="number" v-model.number="inputs.s9_rental.income" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <TaxAmountInput v-model="inputs.s9_rental.income" :error="fieldError('s9_rental.income')" @unreadable="markUnreadable('s9_rental.income', $event)" /></label>
               <label class="text-sm">{{ t('taxReturn.s9_expenses') }}
-                <input type="number" v-model.number="inputs.s9_rental.expenses" :disabled="inputs.s9_rental.expense_mode === 'pausal'"
-                  class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md disabled:bg-neutral-50 disabled:text-neutral-500" /></label>
+                <TaxAmountInput v-model="inputs.s9_rental.expenses" :error="fieldError('s9_rental.expenses')" @unreadable="markUnreadable('s9_rental.expenses', $event)" :disabled="inputs.s9_rental.expense_mode === 'pausal' && !fieldError('s9_rental.expenses')"
+                  class="disabled:bg-neutral-50 disabled:text-neutral-500" /></label>
               <label class="text-sm">{{ t('taxReturn.s9_expense_mode') }}
                 <select v-model="inputs.s9_rental.expense_mode" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md">
                   <option value="actual">{{ t('taxReturn.s9_expense_mode_actual') }}</option>
                   <option value="pausal">{{ t('taxReturn.s9_expense_mode_pausal') }}</option>
                 </select></label>
               <label class="text-sm">{{ t('taxReturn.s16a_separate_base') }}
-                <input type="number" v-model.number="inputs.s16a_separate_base" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" />
+                <TaxAmountInput v-model="inputs.s16a_separate_base" :error="fieldError('s16a_separate_base')" @unreadable="markUnreadable('s16a_separate_base', $event)" />
                 <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.s16a_separate_base_hint') }}</span></label>
               <div></div>
               <label class="text-sm">{{ t('taxReturn.loss_carryforward') }}
-                <input type="number" v-model.number="inputs.loss_carryforward" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" />
+                <TaxAmountInput v-model="inputs.loss_carryforward" :error="fieldError('loss_carryforward')" @unreadable="markUnreadable('loss_carryforward', $event)" />
                 <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.loss_carryforward_hint_fo') }}</span></label>
               <label class="text-sm">{{ t('taxReturn.tax_paid_advances') }}
-                <input type="number" v-model.number="inputs.tax_paid_advances" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <TaxAmountInput v-model="inputs.tax_paid_advances" :error="fieldError('tax_paid_advances')" @unreadable="markUnreadable('tax_paid_advances', $event)" /></label>
             </div>
             <div class="bg-surface border border-neutral-200 rounded-lg p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
               <label class="text-sm">{{ t('taxReturn.social_paid_advances') }}
-                <input type="number" v-model.number="inputs.social_paid_advances" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <TaxAmountInput v-model="inputs.social_paid_advances" :error="fieldError('social_paid_advances')" @unreadable="markUnreadable('social_paid_advances', $event)" /></label>
               <label class="text-sm">{{ t('taxReturn.health_paid_advances') }}
-                <input type="number" v-model.number="inputs.health_paid_advances" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <TaxAmountInput v-model="inputs.health_paid_advances" :error="fieldError('health_paid_advances')" @unreadable="markUnreadable('health_paid_advances', $event)" /></label>
               <label class="text-sm">{{ t('taxReturn.payroll_gross') }}
-                <input type="number" v-model.number="inputs.s7_payroll_gross" :placeholder="payrollGrossSuggested !== null ? String(payrollGrossSuggested) : ''"
-                  class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" />
+                <TaxAmountInput v-model="inputs.s7_payroll_gross" :error="fieldError('s7_payroll_gross')" @unreadable="markUnreadable('s7_payroll_gross', $event)" :placeholder="payrollGrossSuggested !== null ? String(payrollGrossSuggested) : ''" />
                 <span class="block text-[11px] text-neutral-400 mt-0.5">
                   {{ payrollGrossSuggested !== null
                     ? t('taxReturn.payroll_gross_hint_prefilled', { amount: formatMoney(payrollGrossSuggested, 'CZK') })
@@ -1879,7 +1920,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 <div><div class="text-sm font-semibold">{{ t('taxReturn.s10_items_title') }}</div>
                   <p class="text-xs text-neutral-500">{{ t('taxReturn.s10_items_hint') }}</p></div>
                 <button type="button" @click="addS10Item" class="h-9 px-3 rounded-md bg-primary-600 text-white text-sm whitespace-nowrap"><span aria-hidden="true">＋</span> {{ t('taxReturn.add_item') }}</button></div>
-              <div v-for="(item, index) in (inputs.s10_items || [])" :key="index" class="border border-neutral-200 rounded-md p-3 grid grid-cols-1 md:grid-cols-3 gap-2">
+              <div v-for="(item, index) in (inputs.s10_items || [])" :key="itemKey(item)" class="border border-neutral-200 rounded-md p-3 grid grid-cols-1 md:grid-cols-3 gap-2">
                 <label class="text-xs md:col-span-2">{{ t('taxReturn.s10_kind_code') }}
                   <select v-model="item.kind_code" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface"
                     :class="item.kind_code ? '' : 'border-danger-500'">
@@ -1894,11 +1935,12 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 <label class="text-xs md:col-span-3">{{ t('taxReturn.s10_kind') }}
                   <input v-model="item.text" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" /></label>
                 <label class="text-xs">{{ t('taxReturn.s10_income') }}
-                  <input type="number" v-model.number="item.income" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" /></label>
+                  <TaxAmountInput class="text-sm" v-model="item.income" :error="s10Error(item, 'income')" @unreadable="markUnreadable(s10Key(item, 'income'), $event)" /></label>
                 <label class="text-xs">{{ t('taxReturn.s10_expenses') }}
-                  <input type="number" v-model.number="item.expenses" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" /></label>
+                  <TaxAmountInput class="text-sm" v-model="item.expenses" :error="s10Error(item, 'expenses')" @unreadable="markUnreadable(s10Key(item, 'expenses'), $event)" /></label>
                 <button type="button" @click="inputs.s10_items.splice(index, 1)" class="self-end h-9 px-3 rounded-md border border-danger-500 text-danger-600 text-sm whitespace-nowrap"><span aria-hidden="true">×</span> {{ t('common.delete') }}</button>
               </div>
+              <p v-if="tooManyS10Items()" class="text-xs text-danger-500" data-testid="items-limit-error">{{ t('taxReturn.item_error.too_many') }}</p>
             </div>
 
             <div class="bg-surface border border-neutral-200 rounded-lg p-4 space-y-3">
@@ -1966,9 +2008,10 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           </template>
           <div v-if="variant === 'dodatecne'" class="bg-surface border border-neutral-200 rounded-lg p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
             <label class="text-sm">{{ t('taxReturn.last_known_tax') }}
-              <input type="number" v-model.number="inputs.last_known_tax" @input="delete prefilledKnown.last_known_tax" data-testid="last-known-tax" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+              <TaxAmountInput v-model="inputs.last_known_tax" :error="fieldError('last_known_tax')" @unreadable="markUnreadable('last_known_tax', $event)" @input="delete prefilledKnown.last_known_tax" data-testid="last-known-tax" />
+              <span v-if="type === 'fo'" class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.last_known_bonus_hint') }}</span></label>
             <label v-if="type === 'po'" class="text-sm">{{ t('taxReturn.last_known_loss') }}
-              <input type="number" min="0" v-model.number="inputs.last_known_loss" @input="delete prefilledKnown.last_known_loss" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" data-testid="last-known-loss" />
+              <TaxAmountInput v-model="inputs.last_known_loss" :error="fieldError('last_known_loss')" @unreadable="markUnreadable('last_known_loss', $event)" @input="delete prefilledKnown.last_known_loss" data-testid="last-known-loss" />
               <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.last_known_loss_hint') }}</span></label>
             <label class="text-sm">{{ t('taxReturn.d_zjist') }}
               <DateInput v-model="inputs.d_zjist" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
@@ -2561,11 +2604,11 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
               </select>
             </label>
             <label class="text-xs">{{ t('taxReturn.advance_amount') }}
-              <input type="number" v-model.number="overrideForm.amount" class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm" /></label>
+              <TaxAmountInput small v-model="overrideForm.amount" :error="overrideAmountError()" @unreadable="overrideUnreadable = $event" data-testid="override-amount" /></label>
             <label class="text-xs md:col-span-2">{{ t('taxReturn.advances_override_note') }}
               <input type="text" v-model="overrideForm.note" maxlength="255" class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm" /></label>
             <div class="col-span-2 md:col-span-6 flex gap-2">
-              <button type="button" @click="saveOverrideEntry" :disabled="overridesBusy"
+              <button type="button" @click="saveOverrideEntry" :disabled="overridesBusy || overrideAmountError() !== ''"
                 class="h-8 px-3 rounded-md text-sm bg-primary-600 text-white disabled:opacity-50">{{ t('common.save') }}</button>
               <button type="button" @click="editingOverrideId = null" :disabled="overridesBusy"
                 class="h-8 px-3 rounded-md text-sm border border-neutral-300 disabled:opacity-50">{{ t('common.cancel') }}</button>

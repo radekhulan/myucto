@@ -102,7 +102,7 @@ final class TaxReturnInputsRoundTripTest extends TestCase
         self::assertSame(126000.0, self::line($r['lines'], 290), '600 000 × 21 %.');
     }
 
-    /** Záporný/nesmyslný vstup se ořízne na nulu jako u ostatních částek. */
+    /** Pojistka za kontrolou vstupu: poslaný záporný nebo nečíselný odečet odmítne už uložení (TaxReturnInvalidAmountHttpTest). */
     public function testDeductionsAreCoercedToNonNegativeMoney(): void
     {
         $loaded = $this->saveAndLoad('po', ['rnd_deduction' => -5000, 'education_deduction' => 'abc']);

@@ -390,6 +390,19 @@ odeberte a součet zadejte do souhrnného pole **Dary**. Text položky má nejv�
 Přiznání podle vyhlášky 504 ruční úpravy základu nepřijímá. Ztráta ze zahraniční provozovny se
 v části Zahraniční příjmy dál zadává záporně.
 
+#### Neplatná částka v ostatních polích
+
+Stejně aplikace hlídá všechny ostatní částky na kartě **Úpravy a odpočty**: zápornou, nečitelnou nebo nad
+1 000 000 000 000 Kč označí u pole a přiznání neuloží. Prázdné pole je nula.
+
+- **Ztrátu**, uplatňovanou i poslední známou, zadávejte bez znaménka minus.
+- **Vrácený příjem z minulých let** u § 9 a § 10 zadejte jako výdaj, **vrácený výdaj** jako příjem (§ 5 odst. 6 ZDP).
+- **Sražené zálohy** podle § 6 snižte o přeplatek vrácený z ročního zúčtování.
+- **Poslední známá daň u dodatečného DPFO** smí být záporná: byl-li jí daňový bonus, zadejte ho se znaménkem
+  minus (ř. 78). Rozdíl v přehledu nově zjištěný bonus nezahrnuje, proto ho spočtěte sami a 6. oddíl vyplňte v EPO.
+- **Počet zaměstnanců se zdravotním postižením** je nejvýš 1 000 000.
+- **Položek § 10** může být nejvýš 200.
+
 #### Zahraniční příjmy a samostatný základ daně (DPPO)
 
 Oddíl **Zahraniční příjmy a samostatný základ daně** v kartě **Úpravy a odpočty** vyplňte jen
@@ -750,7 +763,7 @@ Zálohy se **nepárují na doklady**, jen na bankovní pohyby - proto je nutné 
 
 Zálohy OSVČ na sociální a zdravotní pojištění se dál sčítají podle roku předpisu.
 
-Karta **Rozhodnutí FÚ o zálohách** (§ 174 DŘ) umožní zadat rozhodnutí finančního úřadu o změně výše záloh na daň napříč roky. Každé rozhodnutí platí pro zvolené období (**Účinnost OD** až **Účinnost DO**, případně otevřený konec): uvnitř období se zálohy počítají podle rozhodnutí (výše a periodicita), mimo něj podle predikce z přiznání (§ 38a). Rozsahy se nesmí překrývat. Karta ukazuje i předpis placení záloh napříč roky se stavem úhrady, který se určuje automaticky spárováním s bankovními platbami.
+Karta **Rozhodnutí FÚ o zálohách** (§ 174 DŘ) umožní zadat rozhodnutí finančního úřadu o změně výše záloh na daň napříč roky. Každé rozhodnutí platí pro zvolené období (**Účinnost OD** až **Účinnost DO**, případně otevřený konec): uvnitř období se zálohy počítají podle rozhodnutí (výše a periodicita), mimo něj podle predikce z přiznání (§ 38a). Rozsahy se nesmí překrývat. Výši zálohy zadejte kladně; nula znamená, že se zálohy neplatí. Zápornou, nečíselnou nebo příliš vysokou částku aplikace neuloží. Karta ukazuje i předpis placení záloh napříč roky se stavem úhrady, který se určuje automaticky spárováním s bankovními platbami.
 
 > [!TIP]
 > QR platba záloh není součástí. Předpis slouží jako plánovací a párovací pomůcka.

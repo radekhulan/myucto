@@ -270,6 +270,105 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     expect(over.findAll('[data-testid=item-error]').map(e => e.text())).toEqual(['taxReturn.item_error.too_large'])
   })
 
+  // Hlášky u polí hlídá i server (StorableAmount); formulář je ukáže hned a neplatné přiznání neodešle.
+  const amountErrors = (w: VueWrapper) => w.findAll('[data-testid=amount-error]').map(e => e.text())
+  const saveForm = async (w: VueWrapper) => {
+    await (w.vm as unknown as { save: () => Promise<void> }).save()
+    await flushPromises()
+  }
+
+  it('DPPO: zápornou a příliš vysokou částku označí u pole, spojí s hláškou a neuloží', async () => {
+    const base = makeState('po')
+    const w = await mountPage({ ...base, return: { ...base.return, inputs: { loss_carryforward: -5, donations: -1, rnd_deduction: 1_000_000_000_001,
+      education_deduction: 1_000_000_000_000, stopped_execution_credit: -0.004, disabled_employees_avg: -0.5, tax_paid_advances: -3 } } } as never)
+    expect(amountErrors(w)).toEqual(['taxReturn.amount_error.negative_loss', 'taxReturn.amount_error.negative_amount', 'taxReturn.amount_error.too_large',
+      'taxReturn.amount_error.employees', 'taxReturn.amount_error.negative_amount'])
+    const invalid = w.findAll('input[aria-invalid=true]')
+    expect(invalid.map(i => i.attributes('aria-describedby'))).toEqual(w.findAll('[data-testid=amount-error]').map(e => e.attributes('id')))
+    await saveForm(w)
+    expect(m.saveInputs).not.toHaveBeenCalled()
+    expect(w.text()).toContain('taxReturn.amount_error.not_saved')
+    for (const input of invalid) await input.setValue('2')
+    expect(amountErrors(w)).toEqual([])
+    m.saveInputs.mockResolvedValue(base)
+    await saveForm(w)
+    expect(m.saveInputs.mock.calls[0]![2]).toMatchObject({ loss_carryforward: 2, donations: 2, rnd_deduction: 2, disabled_employees_avg: 2, tax_paid_advances: 2 })
+  })
+
+  it('DPFO: hlídá oddíly, položky § 10 i jejich počet', async () => {
+    m.taxpayerType = 'fo'
+    m.route.query.type = 'fo'
+    const base = makeState('fo')
+    const inputs = { s6_employment: { income: -1, withholding: -1 }, s8_capital: { base: -1 }, s9_rental: { income: -1, expenses: -1, expense_mode: 'pausal' }, s16a_separate_base: -1,
+      loss_carryforward: -1, tax_paid_advances: -1, social_paid_advances: -1, health_paid_advances: -1, s7_payroll_gross: -1,
+      s10_items: [{ kind_code: 'A', code: '', text: '', income: 5, expenses: 0 }, { kind_code: 'A', code: '', text: '', income: -5, expenses: -5 }] }
+    const w = await mountPage({ ...base, return: { ...base.return, inputs } } as never)
+    const n = 'taxReturn.amount_error.negative_'
+    expect(amountErrors(w).sort()).toEqual([...Array(7).fill(n + 'amount'), n + 'expense', n + 'expense', n + 'income', n + 'income', n + 'loss', n + 'withholding'].sort())
+    // Paušál zamyká výdaje § 9, neplatnou hodnotu ale musí jít opravit.
+    expect(w.findAll('input[aria-invalid=true]').every(i => !(i.element as HTMLInputElement).disabled)).toBe(true)
+    await saveForm(w)
+    expect(m.saveInputs).not.toHaveBeenCalled()
+    w.unmount()
+    const long = await mountPage({ ...base, return: { ...base.return, inputs: { s10_items: Array.from({ length: 201 }, () => ({ kind_code: 'A', income: 1, expenses: 0 })) } } } as never)
+    expect(long.find('[data-testid=items-limit-error]').text()).toBe('taxReturn.item_error.too_many')
+    await saveForm(long)
+    expect(m.saveInputs).not.toHaveBeenCalled()
+  })
+
+  it('nečitelný text pole neuloží jako nulu, dosazená částka označení zruší', async () => {
+    const base = makeState('po')
+    const w = await mountPage({ ...base, tax_losses: { ...base.tax_losses, suggested: 700 } } as never)
+    const input = w.findAllComponents({ name: 'TaxAmountInput' })[0]!.get('input')
+    Object.defineProperty(input.element, 'validity', { configurable: true, value: { badInput: true } })
+    await input.setValue('')
+    await flushPromises()
+    expect(amountErrors(w)).toEqual(['taxReturn.item_error.not_number'])
+    await saveForm(w)
+    expect(m.saveInputs).not.toHaveBeenCalled()
+    Object.defineProperty(input.element, 'validity', { configurable: true, value: { badInput: false } })
+    ;(w.vm as unknown as { applyLossSuggestion: () => void }).applyLossSuggestion()
+    await flushPromises()
+    expect(amountErrors(w)).toEqual([])
+  })
+
+  it('označení položky § 10 zmizí s jejím odebráním', async () => {
+    m.taxpayerType = 'fo'
+    m.route.query.type = 'fo'
+    const base = makeState('fo')
+    const w = await mountPage({ ...base, return: { ...base.return, inputs: { s10_items: [{ kind_code: 'A', income: -1, expenses: 0 }, { kind_code: 'B', income: 7, expenses: 0 }] } } } as never)
+    expect(amountErrors(w)).toEqual(['taxReturn.amount_error.negative_income'])
+    const second = w.findAllComponents({ name: 'TaxAmountInput' }).map(c => c.get('input').element as HTMLInputElement).find(e => e.value === '7')!
+    await w.findAll('button').find(b => b.text().includes('common.delete'))!.trigger('click')
+    expect(amountErrors(w)).toEqual([])
+    expect(document.body.contains(second)).toBe(true)
+  })
+
+  it('poslední známá daň smí být záporná jen u DPFO (daňový bonus)', async () => {
+    for (const [type, errors] of [['fo', []], ['po', ['taxReturn.amount_error.negative_amount', 'taxReturn.amount_error.negative_loss']]] as const) {
+      m.taxpayerType = type
+      m.route.query.type = type
+      const base = makeState(type)
+      const state = { ...base, variant: 'dodatecne', return: { ...base.return, variant: 'dodatecne', inputs: { last_known_tax: -15000, last_known_loss: -5 } } }
+      const w = await mountPage(state as never)
+      await w.findAll('button').find(b => b.text() === 'taxReturn.variant_dodatecne')!.trigger('click')
+      await flushPromises()
+      expect(amountErrors(w)).toEqual(errors)
+      w.unmount()
+    }
+  })
+
+  it('rozhodnutí o zálohách se zápornou nebo příliš vysokou zálohou nejde uložit', async () => {
+    const w = await mountPage(makeState('po'))
+    ;(w.vm as unknown as { openNewOverride: () => void }).openNewOverride()
+    await flushPromises()
+    const input = w.get('[data-testid=override-amount]')
+    for (const [value, errors] of [['-1', ['taxReturn.amount_error.negative_amount']], ['1000000000000', ['taxReturn.amount_error.too_large_advance']], ['0', []]] as const) {
+      await input.setValue(value)
+      expect(amountErrors(w)).toEqual(errors)
+    }
+  })
+
   it('text, který není číslo, neuloží jako nulu; prázdné pole projde', async () => {
     const base = makeState('po')
     const w = await mountPage({ ...base, return: { ...base.return, inputs: { manual_increase_items: [{ text: 'A', amount: 5 }] } } } as never)

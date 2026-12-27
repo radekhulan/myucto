@@ -37092,6 +37092,12 @@ paths:
         Oprava téhož řádku se zadává snížením původní položky, samostatná opačná úprava základu kladně v druhém seznamu.
         DPPO 504 ruční úpravy základu nepřijímá, místo toho vrátí `nonprofit_dppo_manual_items_unsupported`;
         dříve uložené a nezměněné položky uložení ostatních polí nebrání.
+
+        Stejným kódem 422 se odmítne každá jiná částka, kterou nejde uložit beze změny: záporná, nečíselná a nad 1 000 000 000 000 Kč
+        (počet zaměstnanců se zdravotním postižením nad 1 000 000), oddíl `s6_employment`, `s8_capital`, `s9_rental` nebo `s10_other` v jiném tvaru než objekt
+        a `s10_items` v jiném tvaru než seznam objektů nebo nad 200 položek (`s10_other` se počítá jako položka).
+        `error.fields` má klíč `<pole>`, `<oddíl>.<pole>`, `s10_items.<pořadí od nuly>.income`, `.expenses`, nebo `s10_items`.
+        Prázdná částka a `null` jsou nula. Záporná smí být jen `last_known_tax` u DPFO, znamená poslední známý daňový bonus.
       requestBody:
         required: true
         content:
@@ -37107,8 +37113,22 @@ paths:
                     manual_increase_items: { type: array, nullable: true, maxItems: 200, description: 'Položky zvyšující základ daně (§ 23), částka kladně', items: { type: object, properties: { text: { type: string, maxLength: 255 }, amount: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, kind: { type: string, nullable: true, enum: [null, '', flat_rate_travel], description: Paušální výdaj na dopravu }, line: { type: integer, nullable: true, enum: [null, 20, 30, 40, 61, 62, 65], description: 'DPPO: řádek přiznání; bez něj ř. 62' } } } }
                     manual_decrease_items: { type: array, nullable: true, maxItems: 200, description: 'Položky snižující základ daně (§ 23), částka kladně', items: { type: object, properties: { text: { type: string, maxLength: 255 }, amount: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, kind: { type: string, nullable: true, enum: [null, '', flat_rate_travel], description: Paušální výdaj na dopravu }, line: { type: integer, nullable: true, enum: [null, 100, 101, 109, 110, 111, 112, 120, 130, 140, 160, 161, 162, 165], description: 'DPPO: řádek přiznání; bez něj ř. 162' } } } }
                     donation_items: { type: array, nullable: true, maxItems: 200, description: 'DPPO: dary položkově (§ 20 odst. 8)', items: { type: object, properties: { text: { type: string, maxLength: 255 }, amount: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 } } } }
-                    rnd_deduction: { type: number, minimum: 0, description: Odpočet výzkumu a vývoje na ř. 242 }
-                    education_deduction: { type: number, minimum: 0, description: Odpočet odborného vzdělávání na ř. 243 }
+                    tax_paid_advances: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: Zaplacené zálohy na daň }
+                    loss_carryforward: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "Odečet daňové ztráty minulých let (§ 34 odst. 1), bez znaménka minus" }
+                    donations: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "DPPO: dary souhrnem (§ 20 odst. 8)" }
+                    disabled_employees_avg: { type: number, nullable: true, minimum: 0, maximum: 1000000, description: "DPPO: průměrný přepočtený počet zaměstnanců se zdravotním postižením" }
+                    disabled_employees_severe_avg: { type: number, nullable: true, minimum: 0, maximum: 1000000, description: "DPPO: průměrný přepočtený počet zaměstnanců s těžším zdravotním postižením" }
+                    stopped_execution_credit: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "DPPO: sleva za zastavené exekuce (§ 35 odst. 4)" }
+                    s6_employment: { type: object, nullable: true, description: "DPFO: § 6", properties: { income: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, withholding: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: Sražené zálohy snížené o přeplatek z ročního zúčtování } } }
+                    s8_capital: { type: object, nullable: true, description: "DPFO: § 8", properties: { base: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 } } }
+                    s9_rental: { type: object, nullable: true, description: "DPFO: § 9", properties: { income: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, expenses: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, expense_mode: { type: string, enum: [actual, pausal] } } }
+                    s10_items: { type: array, nullable: true, maxItems: 200, description: "DPFO: příjmy podle § 10", items: { type: object, properties: { kind_code: { type: string, description: Druh příjmu A až H }, code: { type: string, description: "Kód P, S, Z nebo N" }, text: { type: string }, income: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, expenses: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, evidence_ref: { type: string } } } }
+                    s16a_separate_base: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "DPFO: samostatný základ daně (§ 16a)" }
+                    s7_payroll_gross: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "DPFO: úhrn mezd pro přílohu č. 1; null = převzít z modulu Mzdy" }
+                    social_paid_advances: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "DPFO: zaplacené zálohy na sociální pojištění" }
+                    health_paid_advances: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "DPFO: zaplacené zálohy na zdravotní pojištění" }
+                    rnd_deduction: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: Odpočet výzkumu a vývoje na ř. 242 }
+                    education_deduction: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: Odpočet odborného vzdělávání na ř. 243 }
                     rnd_periods: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/DppoDeductionPeriodInput' } }
                     education_periods: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/DppoDeductionPeriodInput' } }
                     rnd_group:
@@ -37159,8 +37179,8 @@ paths:
                           amount: { type: number, minimum: 0, description: Příjem před zdaněním v zahraničí }
                           acquisition_cost: { type: number, minimum: 0, description: Nabývací cena podílu }
                           foreign_tax: { type: number, minimum: 0, description: Zahraniční daň uznatelná k zápočtu }
-                    last_known_tax: { type: number, nullable: true, description: "Dodatečné přiznání: ruční poslední známá daň, má přednost před odvozenou; null = odvodit stejně jako last_known_tax_suggested" }
-                    last_known_loss: { type: number, nullable: true, minimum: 0, description: "Dodatečné DPPO: ruční poslední známá daňová ztráta, má přednost před odvozenou; null = odvodit ze stejného přiznání jako daň" }
+                    last_known_tax: { type: number, nullable: true, minimum: -1000000000000, maximum: 1000000000000, description: "Dodatečné přiznání: ruční poslední známá daň, má přednost před odvozenou; u DPFO záporně, byl-li jí daňový bonus, u DPPO jen nezáporná; null = odvodit stejně jako last_known_tax_suggested" }
+                    last_known_loss: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "Dodatečné DPPO: ruční poslední známá daňová ztráta, má přednost před odvozenou; null = odvodit ze stejného přiznání jako daň" }
                     partner_education: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na odpočet na odborné vzdělávání v Kč (příloha č. 4 DPPD10 ř. 3) }
                     partner_rnd: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na odpočet na výzkum a vývoj v Kč (příloha č. 4 DPPD10 ř. 4) }
                     partner_credits: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na slevy na dani v Kč (příloha č. 4 DPPD10 ř. 7) }
@@ -37171,7 +37191,7 @@ paths:
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: 'Přiznání bylo mezitím změněno (row_version nesedí) nebo evidence nekryje odečet ztráty (`loss_allocation_insufficient`). `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '422': { description: 'Neplatné vstupy (u neplatné ruční položky `tax_return_items_invalid` s `fields`), podklady504 nejsou úplné nebo nejde sestavit výkaz504 (nonprofit_dppo_*, statement_*; viz GET přiznání). Vstupy se neuloží.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'Neplatné vstupy (u neplatné ruční položky nebo částky `tax_return_items_invalid` s `fields`), podklady504 nejsou úplné nebo nejde sestavit výkaz504 (nonprofit_dppo_*, statement_*; viz GET přiznání). Vstupy se neuloží.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/finalize:
     parameters:

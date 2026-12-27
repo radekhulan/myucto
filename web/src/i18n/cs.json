@@ -38822,6 +38822,18 @@
     "puz_to_registry": "Požádat o předání Přílohy účetní závěrky do sbírky listin",
     "puz_to_registry_hint": "Ušetří samostatné podání u rejstříkového soudu - FÚ dokument (musí být přiložen jako soubor, viz Náhled) přepošle do sbírky listin veřejného rejstříku sám. Bez přiložené přílohy se žádost do přiznání nedostane, ať nesměřuje na neexistující dokument.",
     "item_amount": "Částka položky",
+    "last_known_bonus_hint": "Byl-li poslední známou daní daňový bonus, zadejte ho se znaménkem minus (ř. 78).",
+    "amount_error": {
+      "not_saved": "Přiznání se neuložilo. Opravte označená pole.",
+      "negative_amount": "Částku zadejte kladně, nebo nulu.",
+      "negative_loss": "Ztrátu zadejte bez znaménka minus.",
+      "negative_withholding": "Sražené zálohy zadejte kladně. Přeplatek vrácený z ročního zúčtování od nich odečtěte.",
+      "negative_income": "Příjem zadejte kladně. Vrácený příjem z minulých let zadejte jako výdaj.",
+      "negative_expense": "Výdaj zadejte kladně. Vrácený výdaj z minulých let zadejte jako příjem.",
+      "too_large": "Částka je příliš vysoká, nejvyšší možná je 1 000 000 000 000 Kč.",
+      "too_large_advance": "Záloha je příliš vysoká, nejvyšší možná je 999 999 999 999,99 Kč.",
+      "employees": "Počet zaměstnanců zadejte jako číslo od 0 do 1 000 000."
+    },
     "item_error": {
       "negative_increase": "Zvyšující položku zadejte kladnou částkou. Opravujete-li jinou položku, upravte přímo její částku. Samostatnou úpravu, která základ daně snižuje, zadejte kladně mezi snižující položky.",
       "negative_decrease": "Snižující položku zadejte kladnou částkou. Opravujete-li jinou položku, upravte přímo její částku. Samostatnou úpravu, která základ daně zvyšuje, zadejte kladně mezi zvyšující položky.",

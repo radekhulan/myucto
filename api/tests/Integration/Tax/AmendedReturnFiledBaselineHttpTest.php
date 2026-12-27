@@ -440,6 +440,33 @@ final class AmendedReturnFiledBaselineHttpTest extends TestCase
         self::assertStringContainsString('se liší od podaného přiznání', implode("\n", $saved['warnings']));
     }
 
+    /**
+     * Základ z přiznání bonus nezná (daň 0), ruční bonus ho proto vždy „mění“. Aplikace nesmí radit pole vymazat,
+     * na bonus v rozdílu upozorní i po finalizaci a XML bez 6. oddílu projde kontrolou.
+     */
+    public function testManualBonusIsNotAdvisedToBeCleared(): void
+    {
+        $this->prepare('fo');
+        self::assertSame(0.0, $this->finalize('fo', 'radne', 1, 100000));
+        foreach (['bez dokladu', 'podané'] as $evidence) {
+            if ($evidence === 'podané') $this->file('fo', 'radne');
+            $saved = $this->put('fo', 'dodatecne', 1, ['last_known_tax' => -15000, 'd_zjist' => (self::YEAR + 1) . '-09-01', 'amend_reason' => 'Syntetický důvod.']);
+            $warnings = implode("\n", $saved['warnings']);
+            self::assertStringContainsString('poslední známou daní je daňový bonus', $warnings, $evidence);
+            foreach (['Pole vymažte', 'se liší od', 'z finálního přiznání'] as $advice) {
+                self::assertStringNotContainsString($advice, $warnings, $evidence);
+            }
+        }
+        $final = $this->call('finalize', 'POST', 'fo', 'dodatecne', 1, ['row_version' => $saved['return']['row_version']]);
+        self::assertStringContainsString('poslední známou daní je daňový bonus', implode("\n", $final['computed']['amendment']['warnings']));
+        self::assertStringContainsString('poslední známou daní je daňový bonus', $this->warnings('fo', 1));
+        self::assertEquals([-15000, 15000], [$final['computed']['amendment']['last_known_tax'], $final['computed']['amendment']['tax_difference']]);
+        $xml = $this->xml('fo', 'dodatecne', 1);
+        foreach (['kc_pzdp', 'kc_zjidp', 'kc_rozdil_dp', '15000'] as $value) {
+            self::assertStringNotContainsString($value, $xml, 'Do XML nesmí jít rozdíl spočtený bez nového bonusu.');
+        }
+    }
+
     private function prepare(string $type): void
     {
         if ($type === 'po') {

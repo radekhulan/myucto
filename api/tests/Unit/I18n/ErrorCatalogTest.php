@@ -189,9 +189,13 @@ final class ErrorCatalogTest extends TestCase
     /** Hlášky neplatné ruční položky přiznání včetně textů, které jdou do `error.fields`. */
     public function testInvalidTaxReturnItemMessagesAreBilingual(): void
     {
-        $constants = (new \ReflectionClass(\MyInvoice\Service\Tax\Return\TaxReturnService::class))->getConstants();
+        $constants = (new \ReflectionClass(\MyInvoice\Service\Tax\Return\TaxReturnService::class))->getConstants()
+            + (new \ReflectionClass(\MyInvoice\Service\Tax\Return\StorableAmount::class))->getConstants();
         foreach (['INVALID_ITEMS', 'NEGATIVE_INCREASE_ITEM', 'NEGATIVE_DECREASE_ITEM', 'NEGATIVE_DONATION_ITEM',
-            'ITEM_NOT_NUMBER', 'ITEM_TOO_LARGE', 'ITEMS_NOT_LIST', 'ITEM_NOT_OBJECT', 'TOO_MANY_ITEMS', 'TOO_MANY_DONATIONS', 'ITEM_TEXT_INVALID', 'ITEM_LINE_INVALID', 'ITEM_KIND_INVALID'] as $name) {
+            'ITEM_NOT_NUMBER', 'ITEM_TOO_LARGE', 'ITEMS_NOT_LIST', 'ITEM_NOT_OBJECT', 'TOO_MANY_ITEMS', 'TOO_MANY_DONATIONS', 'ITEM_TEXT_INVALID', 'ITEM_LINE_INVALID', 'ITEM_KIND_INVALID',
+            'INVALID_AMOUNTS', 'LOSS_NEGATIVE', 'WITHHOLDING_NEGATIVE', 'INCOME_NEGATIVE',
+            'EXPENSE_NEGATIVE', 'EMPLOYEES_INVALID', 'SECTION_NOT_OBJECT', 'SECTION10_NOT_LIST', 'SECTION10_ITEM_NOT_OBJECT',
+            'INVALID_ADVANCE_DECISION', 'NOT_NUMBER', 'TOO_LARGE', 'NEGATIVE', 'ADVANCE_TOO_LARGE'] as $name) {
             self::assertNotSame($constants[$name], ErrorCatalog::lookup($constants[$name], 'en'), $name);
         }
     }

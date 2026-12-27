@@ -38822,6 +38822,18 @@
     "puz_to_registry": "Request forwarding the financial statement notes to the register's collection of documents",
     "puz_to_registry_hint": "Saves a separate filing with the registry court — the tax office forwards the document (it must be attached as a file, see Preview) to the public register's collection of documents on its own. Without an attached notes file, the request is left out of the return so it does not point at a document that isn't there.",
     "item_amount": "Item amount",
+    "last_known_bonus_hint": "If the last known tax was a tax bonus, enter it with a minus sign (line 78).",
+    "amount_error": {
+      "not_saved": "The tax return was not saved. Correct the marked fields.",
+      "negative_amount": "Enter a positive amount or zero.",
+      "negative_loss": "Enter the loss without a minus sign.",
+      "negative_withholding": "Enter the withheld advances as a positive amount. Subtract any overpayment refunded in the annual settlement.",
+      "negative_income": "Enter income as a positive amount. Enter returned income from previous years as an expense.",
+      "negative_expense": "Enter an expense as a positive amount. Enter a refunded expense from previous years as income.",
+      "too_large": "The amount is too high, the maximum is CZK 1,000,000,000,000.",
+      "too_large_advance": "The advance is too high, the maximum is CZK 999,999,999,999.99.",
+      "employees": "Enter the number of employees as a number from 0 to 1,000,000."
+    },
     "item_error": {
       "negative_increase": "Enter an increasing item as a positive amount. To correct another item, change its amount directly. Enter a separate adjustment that reduces the tax base as a positive amount under the decreasing items.",
       "negative_decrease": "Enter a decreasing item as a positive amount. To correct another item, change its amount directly. Enter a separate adjustment that raises the tax base as a positive amount under the increasing items.",
