@@ -34,6 +34,8 @@ final class ErrorCatalog
         'Údaje oddílu pošlete jako objekt s pojmenovanými částkami.' => 'Send the section data as an object with named amounts.',
         'Příjmy podle § 10 pošlete jako seznam.' => 'Send the Section 10 income as a list.',
         'Položka § 10 musí obsahovat příjem a výdaje.' => 'A Section 10 item must contain income and expenses.',
+        'Ztráta se neuložila, zkontrolujte zadané částky' => 'The loss was not saved, check the amounts',
+        'Částka je příliš vysoká, nejvyšší možná je 999 999 999 999 Kč.' => 'The amount is too high, the maximum is CZK 999,999,999,999.',
         'Rozhodnutí o zálohách se neuložilo, zkontrolujte výši zálohy' => 'The decision on advances was not saved, check the advance amount',
         'Záloha je příliš vysoká, nejvyšší možná je 999 999 999 999,99 Kč.' => 'The advance is too high, the maximum is CZK 999,999,999,999.99.',
         'Částku položky zadejte jako číslo bez mezer, desetinná místa oddělte tečkou.' => 'Enter the item amount as a number without spaces, with a dot as the decimal separator.',

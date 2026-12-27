@@ -101,6 +101,7 @@ final class TaxReturnService
     private const SECTION_NOT_OBJECT = 'Údaje oddílu pošlete jako objekt s pojmenovanými částkami.';
     private const SECTION10_NOT_LIST = 'Příjmy podle § 10 pošlete jako seznam.';
     private const SECTION10_ITEM_NOT_OBJECT = 'Položka § 10 musí obsahovat příjem a výdaje.';
+    private const INVALID_OPENING_LOSS = 'Ztráta se neuložila, zkontrolujte zadané částky';
     private const INVALID_ADVANCE_DECISION = 'Rozhodnutí o zálohách se neuložilo, zkontrolujte výši zálohy';
     /** Částky vstupů přiznání, cesta => hláška u záporné hodnoty. `last_known_*` přidává {@see amountErrors()}. */
     private const AMOUNT_FIELDS = [
@@ -573,9 +574,9 @@ final class TaxReturnService
             throw new TaxReturnException('loss_opening_invalid', 'Ručně se eviduje ztráta z let před přiznáním (rok vzniku před rokem ' . $year . ').', 422);
         }
         foreach (['amount' => self::LOSS_NEGATIVE, 'applied_before' => StorableAmount::NEGATIVE] as $field => $negativeMessage) {
-            $error = StorableAmount::error($body[$field] ?? null, $negativeMessage);
+            $error = StorableAmount::error($body[$field] ?? null, $negativeMessage, tooLarge: StorableAmount::LOSS_TOO_LARGE, max: StorableAmount::MAX_COLUMN);
             if ($error !== null) {
-                throw new TaxReturnException('loss_opening_invalid', $error, 422, fields: [$field => $error]);
+                throw new TaxReturnException('loss_opening_invalid', self::INVALID_OPENING_LOSS, 422, fields: [$field => $error]);
             }
         }
         $date = fn (mixed $v): ?string => is_string($v) && $v !== '' ? $v : null;

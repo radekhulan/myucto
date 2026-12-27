@@ -12,12 +12,13 @@ final class StorableAmount
 {
     /** Horní mez částky přiznání (kc_ii* XSD má totalDigits=14). */
     public const MAX_RETURN = 1_000_000_000_000.0;
-    /** Zálohy se ukládají do DECIMAL(14,2), mez přiznání by se do sloupce nevešla. */
-    public const MAX_ADVANCE = 999_999_999_999.99;
+    /** Zálohy a ztráty se ukládají do DECIMAL(14,2), mez přiznání by se do sloupce nevešla. */
+    public const MAX_COLUMN = 999_999_999_999.99;
 
     public const NOT_NUMBER = 'Částku zadejte jako číslo bez mezer, desetinná místa oddělte tečkou.';
     public const TOO_LARGE = 'Částka je příliš vysoká, nejvyšší možná je 1 000 000 000 000 Kč.';
     public const NEGATIVE = 'Částku zadejte kladně, nebo nulu.';
+    public const LOSS_TOO_LARGE = 'Částka je příliš vysoká, nejvyšší možná je 999 999 999 999 Kč.';
     public const ADVANCE_TOO_LARGE = 'Záloha je příliš vysoká, nejvyšší možná je 999 999 999 999,99 Kč.';
 
     public static function isBlank(mixed $value): bool
@@ -45,6 +46,6 @@ final class StorableAmount
     /** Totéž pro částku zálohy. Nula platí: správce daně může povolit výjimku z povinnosti zálohovat (§ 174 odst. 5 DŘ). */
     public static function advanceError(mixed $amount): ?string
     {
-        return self::error($amount, tooLarge: self::ADVANCE_TOO_LARGE, max: self::MAX_ADVANCE);
+        return self::error($amount, tooLarge: self::ADVANCE_TOO_LARGE, max: self::MAX_COLUMN);
     }
 }

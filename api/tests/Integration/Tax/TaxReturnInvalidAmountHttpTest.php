@@ -322,15 +322,16 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
         $url = '/api/tax-return/po/2026/losses/2024';
         $loss = ['amount' => 1500000, 'applied_before' => 0, 'reason' => 'Podané přiznání 2024.'];
         $stored = fn (): array => $this->pdo->query('SELECT l.origin_year, l.amount, a.amount AS applied FROM tax_losses l LEFT JOIN tax_loss_applications a ON a.loss_id = l.id WHERE l.supplier_id = ' . $this->supplier)->fetchAll(PDO::FETCH_NUM);
-        $invalid = [['amount', '1 500 000', 'jako číslo'], ['amount', 'abc', 'jako číslo'], ['amount', [5], 'jako číslo'], ['amount', -5, 'bez znaménka minus'], ['amount', 1000000000001, 'příliš vysoká'],
-            ['applied_before', 'abc', 'jako číslo'], ['applied_before', -5, 'kladně'], ['applied_before', 1000000000001, 'příliš vysoká']];
+        $invalid = [['amount', '1 500 000', 'jako číslo'], ['amount', 'abc', 'jako číslo'], ['amount', [5], 'jako číslo'], ['amount', -5, 'bez znaménka minus'], ['amount', 1000000000000, 'příliš vysoká'],
+            ['applied_before', 'abc', 'jako číslo'], ['applied_before', -5, 'kladně'], ['applied_before', 1000000000000, 'příliš vysoká']];
         $expect = [];
         foreach ([1500000, '1500000'] as $valid) {
             foreach ($invalid as [$field, $value, $message]) {
                 [$status, $body] = $this->send('PUT', $url, [$field => $value] + $loss);
                 self::assertSame([422, 'loss_opening_invalid'], [$status, $body['error']['code'] ?? null], $field . ' ' . json_encode([$value, $body['error'] ?? null], JSON_UNESCAPED_UNICODE));
                 self::assertStringContainsString($message, $body['error']['fields'][$field][0]);
-                self::assertSame($body['error']['fields'][$field][0], $body['error']['message']);
+                // Klient hlavní zprávu a pole spojuje, stejný text by ukázal dvakrát.
+                self::assertSame('Ztráta se neuložila, zkontrolujte zadané částky', $body['error']['message']);
                 self::assertSame($expect, $stored());
             }
             [$status, $body] = $this->send('PUT', $url, ['amount' => $valid] + $loss);
@@ -342,6 +343,8 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
         self::assertSame(422, $this->send('PUT', $url, ['amount' => ''] + $loss)[0]);
         self::assertSame(200, $this->send('PUT', $url, ['applied_before' => ''] + $loss)[0]);
         self::assertSame($expect, $stored());
+        self::assertSame(200, $this->send('PUT', $url, ['amount' => 999999999999] + $loss)[0]);
+        self::assertSame('999999999999.00', $stored()[0][1]);
     }
 
     public function testErrorFollowsRequestLanguage(): void
