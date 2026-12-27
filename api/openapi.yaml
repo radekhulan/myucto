@@ -37312,7 +37312,7 @@ paths:
         '409': { description: 'DPFO chybí finální XML snapshot. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '413': { description: 'database_packet_limit: databáze nepřijala tak velké přiznání (max_allowed_packet)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '500': { description: Build XML selhal, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '422': { description: "DPPO podle vyhlášky 504 není podporováno (`dppo_accounting_framework_not_supported`).", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "Finalizované DPPO nese v XML jinou účetní vyhlášku (`uv_vyhl`), než jaká firmě platí na začátku zdaňovacího období (`dppo_accounting_framework_not_supported`). Typicky firma bez podvojného účetnictví s ručně zadanou vyhláškou jinou než 500. Další kódy vracejí chyby výpočtu a podmínky rámce 504 (`nonprofit_dppo_*`).", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/statement-pdf:
     parameters:
@@ -44838,7 +44838,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '422': { description: "DPPO podle vyhlášky 504 není podporováno (`dppo_accounting_framework_not_supported`).", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "Finalizované DPPO nese v XML jinou účetní vyhlášku (`uv_vyhl`), než jaká firmě platí na začátku zdaňovacího období (`dppo_accounting_framework_not_supported`). Typicky firma bez podvojného účetnictví s ručně zadanou vyhláškou jinou než 500. Další kódy vracejí chyby výpočtu a podmínky rámce 504 (`nonprofit_dppo_*`).", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/eshop/product-masters/{id}/{operation}:
     post:
