@@ -4,7 +4,7 @@ import { assistantOrigin } from '@/utils/aiAssistantContext'
 import { ref, reactive, onMounted, watch, computed, nextTick, toRaw, useId } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type ReconcileDiff, type FiledImportResult, type FiledImportConflict, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
+import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceGeneratedCounts, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type ReconcileDiff, type FiledImportResult, type FiledImportConflict, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
 import { apiErrorMessage, apiErrorCode, accountingPeriodRoute } from '@/api/errors'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { useYearOptions } from '@/composables/useYearOptions'
@@ -742,29 +742,68 @@ const advances = ref<AdvanceSchedule[]>([])
 const advancesLoading = ref(false)
 const advancesBusy = ref(false)
 const advancesMsg = ref('')
+// Hlášku nemaže: volají ji i akce, které právě ohlásily výsledek. Maže ji každá nová akce sama.
+// Selhání načtení se k hlášce připojí, jinak by vedle úspěchu stálo jen „žádné předpisy“.
 async function loadAdvances() {
+  const current = sameAdvancesScope()
   advancesLoading.value = true
-  advancesMsg.value = ''
   try {
     const res = await taxReturnApi.advances(type.value, year.value)
+    if (!current()) return
     advances.value = res.schedules
     await loadOverridesOverview()
-  } catch { advances.value = [] } finally { advancesLoading.value = false }
+  } catch (e) {
+    if (!current()) return
+    advances.value = []
+    advancesMsg.value = [advancesMsg.value, apiErrorMessage(e)].filter(Boolean).join(' ')
+  } finally { advancesLoading.value = false }
+}
+/** Výsledek akce patří roku a typu, pro který začala; po přepnutí se už neukazuje. */
+function sameAdvancesScope(): () => boolean {
+  const [startedType, startedYear] = [type.value, year.value]
+  return () => type.value === startedType && year.value === startedYear
+}
+/** Společný průběh akcí se zálohami: smaže starou hlášku a chybu ukáže jen u roku, pro který akce začala. */
+async function runAdvancesAction(work: (current: () => boolean) => Promise<void>) {
+  const current = sameAdvancesScope()
+  advancesBusy.value = true
+  advancesMsg.value = ''
+  try {
+    await work(current)
+  } catch (e) { if (current()) advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+}
+async function reloadAdvances() {
+  advancesMsg.value = ''
+  await loadAdvances()
 }
 async function generateAdvances() {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
-    await taxReturnApi.generateAdvances(type.value, year.value)
+  await runAdvancesAction(async current => {
+    // Předpisy vzniknou na následující rok, v tabulce zvoleného roku tedy vidět nejsou.
+    const target = year.value + 1
+    const counts = await taxReturnApi.generateAdvances(type.value, year.value)
+    if (current()) advancesMsg.value = generatedMessage(counts, target)
     await loadAdvances()
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+  })
+}
+function generatedMessage(counts: AdvanceGeneratedCounts, forYear: number): string {
+  // Server vrací počet podle výpočtu, i když jsou některé splatnosti už zaplacené a zůstaly beze změny.
+  const n = counts.tax + counts.social + counts.health
+  return n ? t('taxReturn.advances_generated', { year: forYear, n }) : t('taxReturn.advances_generated_none', { year: forYear })
 }
 async function matchAdvances() {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
+  await runAdvancesAction(async current => {
     const res = await taxReturnApi.matchAdvances(type.value, year.value)
-    const parts = [t('taxReturn.advances_matched', { n: res.matched })]
+    await loadAdvances()
+    if (!current()) return
+    // Zapsaná může být jen chyba obnovy předpisů, patří za výsledek.
+    const loadError = advancesMsg.value
+    const suggested = res.details.filter(d => d.suggested)
+    const banked = advances.value.filter(a => a.status === 'paid' && a.paid_source === 'bank')
+    const parts: string[] = []
+    // Platby páruje už otevření stránky, samotná nula by vypadala jako neúspěch.
+    if (res.matched || loadError) parts.push(t('taxReturn.advances_matched', { n: res.matched }))
+    else if (banked.length) parts.push(t('taxReturn.advances_matched_already', { n: banked.length }))
+    else if (!suggested.length) parts.push(t('taxReturn.advances_matched_none'))
     // F3: existující ruční hodnota se NEpřepisuje — návrh z banky se jen nabídne k ověření.
     if (res.skipped_existing.length) {
       const suggestions = res.skipped_existing
@@ -772,13 +811,22 @@ async function matchAdvances() {
         .join(', ')
       parts.push(t('taxReturn.advances_suggestion_kept', { list: suggestions }))
     }
-    if (res.details.some(d => d.amount_mismatch)) {
+    if (res.details.some(d => d.amount_mismatch && !d.suggested) || banked.some(a => a.match_confidence === 'uncertain')) {
       parts.push(t('taxReturn.advances_amount_mismatch'))
     }
-    advancesMsg.value = parts.join(' ')
-    await loadAdvances()
+    if (suggested.length) {
+      const list = suggested.map(d => t('taxReturn.advances_suggested_item', {
+        due: formatDate(d.due_date), expected: formatMoney(d.expected_amount, 'CZK'), paid: formatMoney(d.paid_amount, 'CZK'),
+      })).join('; ')
+      parts.push(t('taxReturn.advances_suggested', { list }))
+      // První záloha období (u kalendářního roku březnová) může mít předpis v tabulce předchozího roku.
+      if (!loadError && suggested.some(d => !advances.value.some(a => a.id === d.schedule_id))) {
+        parts.push(t('taxReturn.advances_suggested_previous', { previous: year.value - 1, year: year.value }))
+      }
+    }
+    advancesMsg.value = [...parts, loadError].filter(Boolean).join(' ')
     if (res.return_prefilled) await load()
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+  })
 }
 function advanceKindLabel(k: string): string {
   return t(`taxReturn.advance_kind_${k}`)
@@ -831,6 +879,7 @@ async function saveOverrideEntry() {
   if (overrideAmountError()) return
   overridesBusy.value = true
   overridesMsg.value = ''
+  advancesMsg.value = ''
   try {
     const body = {
       amount: overrideForm.amount,
@@ -853,6 +902,7 @@ async function saveOverrideEntry() {
 async function deleteOverrideEntry(o: AdvanceOverride) {
   overridesBusy.value = true
   overridesMsg.value = ''
+  advancesMsg.value = ''
   try {
     const res = await taxReturnApi.deleteAdvanceOverrideEntry(type.value, year.value, o.id)
     overridesList.value = res.overrides
@@ -869,13 +919,12 @@ function scheduleStatusLabel(a: AdvanceSchedule): string {
 
 // #42 — vygenerovat předpisy PRO tento rok (z draftu min. roku / z rozhodnutí FÚ).
 async function generateAdvancesForPeriod() {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
-    await taxReturnApi.generateAdvancesForPeriod(type.value, year.value)
+  await runAdvancesAction(async current => {
+    const target = year.value
+    const counts = await taxReturnApi.generateAdvancesForPeriod(type.value, year.value)
+    if (current()) advancesMsg.value = generatedMessage(counts, target)
     await loadAdvances()
-    advancesMsg.value = t('taxReturn.advances_generated_period')
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+  })
 }
 
 // Ruční úprava výše + potvrzení úhrad.
@@ -886,41 +935,36 @@ function startEditAmount(a: AdvanceSchedule) {
   editAmountValue.value = a.amount
 }
 async function saveEditAmount(a: AdvanceSchedule) {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
+  await runAdvancesAction(async current => {
     const res = await taxReturnApi.updateAdvanceAmount(type.value, year.value, a.id, editAmountValue.value)
+    if (!current()) return
     advances.value = res.schedules
     editingAmountId.value = null
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+  })
 }
 async function confirmAdvance(a: AdvanceSchedule) {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
+  await runAdvancesAction(async current => {
     const res = await taxReturnApi.confirmAdvance(type.value, year.value, a.id)
+    if (!current()) return
     advances.value = res.schedules
     if (res.return_prefilled) await load()
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+  })
 }
 async function unconfirmAdvance(a: AdvanceSchedule) {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
+  await runAdvancesAction(async current => {
     const res = await taxReturnApi.unconfirmAdvance(type.value, year.value, a.id)
-    advances.value = res.schedules
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+    if (current()) advances.value = res.schedules
+  })
 }
 async function confirmAllAdvances() {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
+  await runAdvancesAction(async current => {
     const kind: AdvanceKind | undefined = type.value === 'po' ? 'tax' : undefined
     const res = await taxReturnApi.confirmAllAdvances(type.value, year.value, kind)
+    if (!current()) return
     advances.value = res.schedules
     advancesMsg.value = t('taxReturn.advances_confirmed_all', { n: res.confirmed })
     if (res.return_prefilled) await load()
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+  })
 }
 
 // ── Featura A — rekonciliace proti PODANÉMU přiznání (upload EPO XML DPPDP9) ──
@@ -1079,6 +1123,12 @@ watch(yearSelectOptions, (opts) => {
   if (opts.length > 0 && !opts.some(o => o.value === year.value)) year.value = opts[0].value
 })
 watch([type, year, variant, dodatecneSeq], resetFilingPreview, { flush: 'sync' })
+// Předpisy jiného roku nesmí zůstat na obrazovce: akce nad tabulkou posílají už nový rok.
+watch([type, year], () => {
+  advancesMsg.value = ''
+  advances.value = []
+  editingAmountId.value = null
+})
 watch([type, year, variant], async () => { insurance.value = null; await load(); await loadOverridesOverview() })
 onMounted(async () => {
   try { periods.value = await accountingApi.listPeriods() } catch { /* účetní období nemusí být dostupná (tax_evidence) */ }
@@ -2490,7 +2540,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           <div class="flex items-center justify-between mb-1 flex-wrap gap-2">
             <h3 class="text-sm font-semibold">{{ t('taxReturn.advances_title') }}</h3>
             <div class="flex gap-2 flex-wrap">
-              <button type="button" @click="loadAdvances" :disabled="advancesLoading"
+              <button type="button" @click="reloadAdvances" :disabled="advancesLoading"
                 class="inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-sm border border-neutral-300 disabled:opacity-50 whitespace-nowrap">
                 {{ advances.length ? t('taxReturn.reload') : t('taxReturn.compute') }}
               </button>

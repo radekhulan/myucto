@@ -102,7 +102,7 @@ Pravidla výpočtu poslední známé daně jsou v [§ 43.11.13](#431113-opravne-
 ## 43.5 Krok za krokem: zálohy na daň a pojistné
 
 1. Finalizujte řádné přiznání za rok (viz [§ 43.3](#433-krok-za-krokem-sestaveni-a-podani-priznani)).
-2. Otevřete kartu **Zálohy na daň a pojistné**. Předpisy záloh na příští rok se založí automaticky, případně je vyvoláte tlačítkem **Vygenerovat předpisy**. Zálohy pro rok bez finalizace minulého přiznání vytvoříte tlačítkem v části **Zálohy pro tento rok**.
+2. Otevřete kartu **Zálohy na daň a pojistné**. Předpisy záloh na příští rok se založí automaticky, případně je vyvoláte tlačítkem **Vygenerovat předpisy**. Aplikace ohlásí rok a počet předpisů. Uvidíte je, když na tento rok přepnete a na kartě kliknete na **Spočítat**; u právnické osoby jsou i v přehledu na kartě **Rozhodnutí FÚ o zálohách**. Zálohy pro rok bez finalizace minulého přiznání vytvoříte tlačítkem v části **Zálohy pro tento rok**.
 3. Změnil-li výši záloh finanční úřad rozhodnutím, zadejte ho na kartě **Rozhodnutí FÚ o zálohách** (viz [§ 43.11.8](#43118-zalohy-na-dan-a-pojistne)).
 4. Po úhradě záloh klikněte na **Spárovat platby**. Aplikace v bankovních výpisech najde odchozí úhrady, označí předpisy jako zaplacené a předvyplní zaplacené zálohy do rozpracovaného přiznání nebo přehledu daného roku.
 5. Platbu, kterou párování nenašlo, potvrďte ručně tlačítkem **Potvrdit úhradu** u předpisu. Všechny najednou potvrdíte tlačítkem **Vše zaplaceno**.
@@ -751,7 +751,12 @@ Tlačítko **Spárovat platby** najde v **bankovních výpisech** odchozí úhra
 symbolu**, částky, data a vlastnictví účtu (daň = kmenová část DIČ, sociální = VS ČSSZ,
 zdravotní = číslo pojištěnce), označí
 odpovídající předpisy jako **zaplacené** a **předvyplní** zaplacené zálohy do rozpracovaného
-přiznání / přehledu daného roku. Nejbližší splatnosti ukazuje i **widget na Přehledu** (dashboard).
+přiznání / přehledu daného roku. Výsledek se ukáže nad tabulkou předpisů. Platby se
+párují i samy při otevření rozpracovaného řádného přiznání, aplikace pak ohlásí, kolik jich je v tabulce
+spárovaných. Platbu daně s výrazně jinou částkou, než je předepsaná, jen ohlásí a nespáruje. Patří-li
+k záloze, upravte u předpisu částku na zaplacenou a spárujte platby znovu. Předpis první zálohy
+v období (u kalendářního roku březnové) bývá v tabulce předchozího roku: částku upravte tam a platby párujte v roce, do kterého splatnost patří. Tlačítko **Potvrdit úhradu**
+by zapsalo předepsanou částku. Pojistné s jinou částkou se spáruje, ale do přiznání se nezapočítá. Nejbližší splatnosti ukazuje i **widget na Přehledu** (dashboard).
 Zálohy se **nepárují na doklady**, jen na bankovní pohyby - proto je nutné mít naimportované výpisy.
 
 **Které zálohy na daň se do přiznání započtou** (§ 38a odst. 1 ZDP):

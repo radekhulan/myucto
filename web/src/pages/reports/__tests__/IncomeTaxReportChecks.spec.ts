@@ -2,10 +2,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { h, KeepAlive, reactive, ref } from 'vue'
 import type { PreFinalizeCheckResult, TaxReturnState, taxReturnApi } from '@/api/taxReturn'
+import cs from '@/i18n/cs.json'
+import en from '@/i18n/en.json'
 
 // Každý nález předfinalizační kontroly DPPO má v UI cestu k vyřešení: odkaz nebo akci.
 const m = vi.hoisted(() => ({
   route: { query: {} as Record<string, unknown> },
+  texts: [] as Array<[string, unknown]>,
   listPeriods: vi.fn(),
   canRead: true,
   denied: '',
@@ -24,6 +27,12 @@ const m = vi.hoisted(() => ({
   updateAdvanceAmount: vi.fn(),
   unconfirmAdvance: vi.fn(),
   matchAdvances: vi.fn(),
+  generateAdvancesForPeriod: vi.fn(),
+  confirmAllAdvances: vi.fn(),
+  confirmAdvance: vi.fn(),
+  createAdvanceOverride: vi.fn(),
+  deleteAdvanceOverrideEntry: vi.fn(),
+  advances: vi.fn(),
 }))
 
 vi.mock('@/api/taxReturn', () => ({
@@ -36,6 +45,11 @@ vi.mock('@/api/taxReturn', () => ({
     updateAdvanceAmount: m.updateAdvanceAmount,
     unconfirmAdvance: m.unconfirmAdvance,
     matchAdvances: m.matchAdvances,
+    generateAdvancesForPeriod: m.generateAdvancesForPeriod,
+    confirmAllAdvances: m.confirmAllAdvances,
+    confirmAdvance: m.confirmAdvance,
+    createAdvanceOverride: m.createAdvanceOverride,
+    deleteAdvanceOverrideEntry: m.deleteAdvanceOverrideEntry,
     prefinalizeCheck: m.prefinalizeCheck,
     saveOpeningLoss: m.saveOpeningLoss,
     deleteOpeningLoss: vi.fn(),
@@ -43,7 +57,7 @@ vi.mock('@/api/taxReturn', () => ({
     xmlUrl: () => '/api/tax-return/po/2025/xml',
     previewXmlUrl: () => '/api/tax-return/fo/2025/xml/preview',
     advanceOverrides: vi.fn().mockResolvedValue({ overrides: [], schedules: [] }),
-    advances: vi.fn().mockResolvedValue({ schedules: [] }),
+    advances: m.advances,
     insurance: vi.fn().mockResolvedValue(null),
   },
 }))
@@ -80,7 +94,7 @@ vi.mock('vue-i18n', async (importOriginal) => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string) => key,
+      t: (key: string, params?: unknown) => { m.texts.push([key, params]); return key },
       tm: () => [],
       rt: (v: unknown) => String(v),
       te: () => false,
@@ -137,6 +151,7 @@ function link(w: VueWrapper, testid: string) {
 
 describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
   beforeEach(() => {
+    m.advances.mockReset().mockResolvedValue({ schedules: [] })
     m.route = reactive({ query: { type: 'po', year: '2025' } })
     m.listPeriods.mockReset().mockResolvedValue([])
     m.canRead = true
@@ -727,6 +742,263 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
       expect(page.advancesMsg).toBe('Synthetic busy')
       await page[action]({ id: 1 })
       expect(page.advancesMsg).toBe('')
+    })
+
+    describe('hláška záloh po úspěšné akci', () => {
+      const matched = {
+        matched: 2, suggested: 0, totals: { tax: 100, social: 0, health: 0 }, details: [{ amount_mismatch: true, suggested: false }],
+        applied: [], skipped_existing: ['tax'], conflict: false, return_prefilled: true,
+      }
+      const matchMessage = 'taxReturn.advances_matched taxReturn.advances_suggestion_kept taxReturn.advances_amount_mismatch'
+      const row = (id: number, due: string) => ({ id, advance_kind: 'tax', amount: 100, due_date: due, status: 'planned', paid_amount: 0 })
+      type Page = Record<'matchAdvances' | 'generateAdvances' | 'generateAdvancesForPeriod' | 'confirmAllAdvances' | 'saveOverrideEntry', () => Promise<void>>
+        & { deleteOverrideEntry: (o: { id: number }) => Promise<void>; year: number }
+
+      beforeEach(() => {
+        m.advances.mockReset().mockResolvedValue({ schedules: [{ id: 1, advance_kind: 'tax', amount: 100, due_date: '2025-06-15', status: 'planned', paid_amount: 0 }] })
+        m.matchAdvances.mockReset().mockResolvedValue(matched)
+        m.generateAdvances.mockReset().mockResolvedValue({ tax: 4, social: 0, health: 0 })
+        m.generateAdvancesForPeriod.mockReset().mockResolvedValue({ tax: 1, social: 12, health: 12 })
+        m.texts.length = 0
+        m.confirmAllAdvances.mockReset().mockResolvedValue({ schedules: [], confirmed: 1, return_prefilled: true })
+        m.createAdvanceOverride.mockReset().mockResolvedValue({ overrides: [], schedules: [] })
+        m.deleteAdvanceOverrideEntry.mockReset().mockResolvedValue({ overrides: [], schedules: [] })
+      })
+
+      async function matchedPage() {
+        const w = await mountPage(makeState('po'))
+        m.get.mockClear()
+        const page = w.vm as unknown as Page
+        await page.matchAdvances()
+        await flushPromises()
+        return { w, page }
+      }
+
+      it('výsledek párování zůstane i po obnovení předpisů a přiznání', async () => {
+        const { w } = await matchedPage()
+        expect(m.advances).toHaveBeenCalledTimes(1)
+        expect(m.get).toHaveBeenCalledTimes(1)
+        expect(w.text()).toContain(matchMessage)
+      })
+
+      it.each([
+        ['generateAdvancesForPeriod', 'taxReturn.advances_generated'],
+        ['generateAdvances', 'taxReturn.advances_generated'],
+        ['confirmAllAdvances', 'taxReturn.advances_confirmed_all'],
+      ] as const)('%s nahradí předchozí hlášku vlastní', async (action, message) => {
+        const { w, page } = await matchedPage()
+        await page[action]()
+        await flushPromises()
+        expect(w.text()).toContain(message)
+        expect(w.text()).not.toContain('taxReturn.advances_matched')
+      })
+
+      it.each([
+        ['generateAdvances', { year: 2026, n: 4 }], ['generateAdvancesForPeriod', { year: 2025, n: 25 }],
+      ] as const)('%s ohlásí rok a počet předpisů', async (action, params) => {
+        const w = await mountPage(makeState('po'))
+        await (w.vm as unknown as Page)[action]()
+        await flushPromises()
+        expect(w.text()).toContain('taxReturn.advances_generated')
+        expect(m.texts).toContainEqual(['taxReturn.advances_generated', params])
+      })
+
+      it('bez nové platby ohlásí platby spárované už dřív, ručně potvrzené nepočítá', async () => {
+        const paid = (id: number, source: string) => ({ ...row(id, '2025-06-15'), status: 'paid', paid_source: source })
+        m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, details: [], skipped_existing: [], return_prefilled: false })
+        m.advances.mockResolvedValue({ schedules: [paid(1, 'bank'), paid(2, 'manual'), { ...row(3, '2025-12-15'), paid_source: 'bank' }] })
+        const { w } = await matchedPage()
+        expect(w.text()).toContain('taxReturn.advances_matched_already')
+        expect(m.texts).toContainEqual(['taxReturn.advances_matched_already', { n: 1 }])
+      })
+
+      it.each([
+        ['ručně potvrzený', { status: 'paid', paid_source: 'manual' }], ['nezaplacený', { paid_source: 'bank' }],
+      ])('bez jakékoli platby neohlásí nulu (%s předpis)', async (_, state) => {
+        m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, details: [], skipped_existing: [], return_prefilled: false })
+        m.advances.mockResolvedValue({ schedules: [{ ...row(1, '2025-06-15'), ...state }] })
+        const { w } = await matchedPage()
+        expect(w.text()).toContain('taxReturn.advances_matched_none')
+      })
+
+      it('dřív spárovanou platbu s nesouhlasící částkou nehlásí bez upozornění', async () => {
+        const paid = { ...row(1, '2025-06-15'), status: 'paid', paid_source: 'bank' }
+        m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, details: [], skipped_existing: [], return_prefilled: false })
+        m.advances.mockResolvedValue({ schedules: [{ ...paid, match_confidence: 'uncertain' }] })
+        const { w, page } = await matchedPage()
+        expect(w.text()).toContain('taxReturn.advances_matched_already taxReturn.advances_amount_mismatch')
+        m.advances.mockResolvedValue({ schedules: [{ ...paid, match_confidence: 'exact' }] })
+        await page.matchAdvances()
+        await flushPromises()
+        expect(w.text()).not.toContain('taxReturn.advances_amount_mismatch')
+      })
+
+      it('navrženou platbu nevydává za spárovanou a řekne, o kterou jde', async () => {
+        const suggestion = { amount_mismatch: true, suggested: true, due_date: '2025-06-16', expected_amount: 150000, paid_amount: 60000 }
+        m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, suggested: 1, skipped_existing: [], details: [suggestion] })
+        const { w } = await matchedPage()
+        const item = m.texts.find(([key]) => key === 'taxReturn.advances_suggested_item')?.[1] as Record<string, string>
+        expect(item.due).toContain('2025')
+        expect(item.expected.replace(/\D/g, '')).toContain('150000')
+        expect(item.paid.replace(/\D/g, '')).toContain('60000')
+        expect(m.texts).toContainEqual(['taxReturn.advances_suggested', { list: 'taxReturn.advances_suggested_item' }])
+        expect(w.text()).toContain('taxReturn.advances_suggested')
+        expect(w.text()).not.toContain('taxReturn.advances_matched')
+        expect(w.text()).not.toContain('taxReturn.advances_amount_mismatch')
+      })
+
+      // Server u finálního přiznání vrací zaplacené zálohy jako nezapsané, i když je přiznání už obsahuje.
+      it('u finálního přiznání vyzve k porovnání a netvrdí, že zálohy v přiznání chybí', async () => {
+        m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, details: [], skipped_existing: ['tax'], return_prefilled: false })
+        const w = await mountPage(makeState('po', 'final'))
+        await (w.vm as unknown as Page).matchAdvances()
+        await flushPromises()
+        expect(w.text()).toContain('taxReturn.advances_suggestion_kept')
+        const used = m.texts.filter(([key]) => key.startsWith('taxReturn.advances_')).map(([key]) => key.replace('taxReturn.', ''))
+        const shown = (texts: Record<string, unknown>) => used.map(key => String(texts[key])).join(' ')
+        expect(shown(cs.taxReturn)).toContain('Porovnejte s přiznáním zaplacené zálohy podle evidence')
+        expect(shown(cs.taxReturn)).not.toMatch(/nezapsal|není rozpracované|zůstala zachována/)
+        expect(shown(en.taxReturn)).toContain('Compare the return with the paid advances on record')
+        expect(shown(en.taxReturn)).not.toMatch(/not written|not a draft|was kept/)
+      })
+
+      it('u návrhu mimo tabulku řekne, ve kterém roce předpis upravit', async () => {
+        const suggestion = { schedule_id: 9, amount_mismatch: true, suggested: true, due_date: '2025-03-17', expected_amount: 100, paid_amount: 50 }
+        m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, suggested: 1, skipped_existing: [], details: [suggestion] })
+        const { w, page } = await matchedPage()
+        expect(w.text()).toContain('taxReturn.advances_suggested_previous')
+        expect(m.texts).toContainEqual(['taxReturn.advances_suggested_previous', { previous: 2024, year: 2025 }])
+        m.advances.mockResolvedValue({ schedules: [row(9, '2025-03-17')] })
+        await page.matchAdvances()
+        await flushPromises()
+        expect(w.text()).toContain('taxReturn.advances_suggested')
+        expect(w.text()).not.toContain('taxReturn.advances_suggested_previous')
+      })
+
+      it('bez zálohy ohlásí, že žádný předpis nevznikl', async () => {
+        m.generateAdvances.mockResolvedValue({ tax: 0, social: 0, health: 0 })
+        const w = await mountPage(makeState('po'))
+        await (w.vm as unknown as Page).generateAdvances()
+        await flushPromises()
+        expect(m.texts).toContainEqual(['taxReturn.advances_generated_none', { year: 2026 }])
+      })
+
+      it('když se předpisy neobnoví, netvrdí, že není co párovat', async () => {
+        m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, details: [], skipped_existing: [], return_prefilled: false })
+        m.advances.mockRejectedValue({ message: 'Synthetic load error' })
+        const { w } = await matchedPage()
+        expect(w.text()).toContain('taxReturn.advances_matched Synthetic load error')
+      })
+
+      it('selhání obnovy předpisů po párování není vidět jako prázdný seznam bez vysvětlení', async () => {
+        m.advances.mockRejectedValue({ message: 'Synthetic load error' })
+        const { w } = await matchedPage()
+        expect(w.text()).toContain(`${matchMessage} Synthetic load error`)
+      })
+
+      it.each([
+        ['matchAdvances', 'matchAdvances', matched], ['generateAdvances', 'generateAdvances', { tax: 4, social: 0, health: 0 }],
+        ['generateAdvancesForPeriod', 'generateAdvancesForPeriod', { tax: 4, social: 0, health: 0 }],
+        ['confirmAllAdvances', 'confirmAllAdvances', { schedules: [row(1, '2025-06-15')], confirmed: 1, return_prefilled: true }],
+        ['saveEditAmount', 'updateAdvanceAmount', { schedules: [row(1, '2025-06-15')] }],
+        ['confirmAdvance', 'confirmAdvance', { schedules: [row(1, '2025-06-15')], return_prefilled: true }],
+        ['unconfirmAdvance', 'unconfirmAdvance', { schedules: [row(1, '2025-06-15')] }],
+        ['reloadAdvances', 'advances', { schedules: [row(1, '2025-06-15')] }],
+      ] as const)('pozdní výsledek %s se po přepnutí roku ani typu neukáže', async (action, call, result) => {
+        for (const change of [{ year: 2026 }, { type: 'fo' }]) {
+          for (const fails of [false, true]) {
+            m.advances.mockReset().mockResolvedValue({ schedules: [] })
+            let settle = () => {}
+            m[call].mockReset().mockReturnValueOnce(new Promise((resolve, reject) => {
+              settle = () => fails ? reject({ message: 'Synthetic late error' }) : resolve(result)
+            }))
+            const w = await mountPage(makeState('po'))
+            const page = w.vm as unknown as Record<typeof action, (a: { id: number }) => Promise<void>>
+              & { advancesMsg: string; advancesBusy: boolean; advances: unknown[]; year: number; type: string }
+            const running = page[action]({ id: 1 })
+            Object.assign(page, change)
+            await flushPromises()
+            settle()
+            await running
+            await flushPromises()
+            expect(page.advancesMsg).toBe('')
+            expect(page.advancesBusy).toBe(false)
+            expect(page.advances).toEqual([])
+            w.unmount()
+          }
+        }
+      })
+
+      it.each(['matchAdvances', 'generateAdvancesForPeriod', 'generateAdvances'] as const)('%s po přepnutí roku načte předpisy nového roku', async (action) => {
+        let settle = () => {}
+        m[action].mockReset().mockReturnValue(new Promise(resolve => { settle = () => resolve(matched) }))
+        const w = await mountPage(makeState('po'))
+        m.advances.mockImplementation(async (_type: string, year: number) => ({ schedules: [row(year, `${year}-06-15`)] }))
+        const page = w.vm as unknown as Page & { reloadAdvances: () => Promise<void> }
+        await page.reloadAdvances()
+        expect(w.text()).toContain('2025-06-15')
+        const running = page[action]()
+        page.year = 2026
+        await flushPromises()
+        settle()
+        await running
+        await flushPromises()
+        expect(w.text()).toContain('2026-06-15')
+        expect(w.text()).not.toContain('2025-06-15')
+      })
+
+      it.each([{ year: 2026 }, { type: 'fo' }])('po změně na %o nezůstanou předpisy ani rozepsaná částka předchozího roku', async (change) => {
+        const w = await mountPage(makeState('po'))
+        const page = w.vm as unknown as { reloadAdvances: () => Promise<void>; startEditAmount: (a: object) => void; editingAmountId: number | null }
+        await page.reloadAdvances()
+        page.startEditAmount(row(1, '2025-06-15'))
+        expect(w.text()).toContain('2025-06-15')
+        expect(w.text()).toContain('taxReturn.advances_confirm_all')
+        Object.assign(page, change)
+        await flushPromises()
+        expect(w.text()).not.toContain('2025-06-15')
+        expect(w.text()).not.toContain('taxReturn.advances_confirm_all')
+        expect(page.editingAmountId).toBeNull()
+      })
+
+      it('přepnutí roku během obnovy předpisů nenačte přiznání nového roku podruhé', async () => {
+        const w = await mountPage(makeState('po'))
+        let settle = () => {}
+        m.advances.mockReturnValue(new Promise(resolve => { settle = () => resolve({ schedules: [] }) }))
+        const page = w.vm as unknown as Page
+        const running = page.matchAdvances()
+        await flushPromises()
+        expect(m.advances).toHaveBeenCalledTimes(1)
+        m.get.mockClear()
+        page.year = 2026
+        await flushPromises()
+        settle()
+        await running
+        await flushPromises()
+        expect(m.get).toHaveBeenCalledTimes(1)
+      })
+
+      it.each([
+        ['saveOverrideEntry', 'taxReturn.advances_override_saved'], ['deleteOverrideEntry', 'taxReturn.advances_override_deleted'],
+      ] as const)('%s: vlastní hláška zůstane po obnově předpisů', async (action, message) => {
+        const w = await mountPage(makeState('po'))
+        await (w.vm as unknown as Record<typeof action, (o: { id: number }) => Promise<void>>)[action]({ id: 7 })
+        await flushPromises()
+        expect(m.advances).toHaveBeenCalledTimes(1)
+        expect(w.text()).toContain(message)
+      })
+
+      it.each([
+        ['tlačítko Obnovit', (w: VueWrapper) => w.findAll('button').find(b => b.text() === 'taxReturn.reload')!.trigger('click')],
+        ['uložení rozhodnutí FÚ', (_: VueWrapper, page: Page) => page.saveOverrideEntry()],
+        ['smazání rozhodnutí FÚ', (_: VueWrapper, page: Page) => page.deleteOverrideEntry({ id: 7 })],
+        ['změna roku', (_: VueWrapper, page: Page) => { page.year = 2026 }],
+      ] as const)('%s předchozí hlášku smaže', async (_name, act) => {
+        const { w, page } = await matchedPage()
+        await act(w, page)
+        await flushPromises()
+        expect(w.text()).not.toContain('taxReturn.advances_matched')
+      })
     })
 
     it.each(['finalize', 'reopen'] as const)('clears the busy message when the repeated %s succeeds', async (action) => {
