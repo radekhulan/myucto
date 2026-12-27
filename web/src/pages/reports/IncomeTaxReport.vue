@@ -552,25 +552,16 @@ async function finalize() {
   error.value = ''
   errorCode.value = ''
   const known = shownKnown()
-  const saved = dirty.value || hasUnsavedEdits() || hasInvalidItems()
-  if (saved && !await save()) return
+  // Dodatečné se ukládá vždy: uložení načte aktuální základ rozdílu a odmítne souběžnou změnu konceptu.
+  if ((variant.value === 'dodatecne' || dirty.value || hasUnsavedEdits() || hasInvalidItems()) && !await save()) return
   if (!state.value || isFinal.value || loading.value) return
+  // Základ rozdílu mohlo mezitím změnit zaznamenané podání. Částka, kterou uživatel neviděl, se neuzamkne.
+  if (variant.value === 'dodatecne' && shownKnown() !== known) {
+    error.value = t('taxReturn.last_known_changed')
+    return
+  }
   saving.value = true
   try {
-    if (variant.value === 'dodatecne') {
-      if (!saved) {
-        const request = loadRequest
-        const fresh = await taxReturnApi.get(type.value, year.value, variant.value, seqParam())
-        if (request !== loadRequest) return
-        state.value = fresh
-        hydrateInputs(fresh.return.inputs, fresh.last_known_tax_suggested)
-      }
-      // Základ rozdílu mohlo mezitím změnit zaznamenané podání. Částka, kterou uživatel neviděl, se neuzamkne.
-      if (shownKnown() !== known) {
-        error.value = t('taxReturn.last_known_changed')
-        return
-      }
-    }
     state.value = await taxReturnApi.finalize(type.value, year.value, state.value!.return.row_version, variant.value, seqParam(), state.value!.nonprofit_filing_proof_hash)
     hydrateInputs(state.value.return.inputs, state.value.last_known_tax_suggested)
     resetFilingPreview()
@@ -1095,6 +1086,7 @@ async function refreshPrefinalize() {
     const current = () => cleared ? same() : state.value === draft && !saving.value && !loading.value
     // Kontrola daň znovu spočítala, důvod tedy pominul. Bez rozepsaných změn se načtou i nové částky, jinak vstupy zůstávají.
     // Načítá se bez `loading`, aby se neodpojila stránka s dalšími rozepsanými formuláři.
+    const known = shownKnown()
     if (!hasUnsavedEdits()) {
       const fresh = await taxReturnApi.get(type.value, year.value, variant.value, seqParam())
       if (!current()) return
@@ -1104,9 +1096,11 @@ async function refreshPrefinalize() {
         hydrateProfile((fresh.podklady.profile as Record<string, any>) ?? {})
       }
     }
-    if (!cleared) return
-    error.value = ''
-    errorCode.value = ''
+    if (cleared) {
+      error.value = ''
+      errorCode.value = ''
+    }
+    if (!error.value && variant.value === 'dodatecne' && !hasUnsavedEdits() && shownKnown() !== known) error.value = t('taxReturn.last_known_changed')
   } catch (e) {
     // Kontrola zůstane podle posledního načtení. Skončila-li jiným důvodem, původní už neplatí; výpadek hlášku nemění.
     if (same() && apiErrorCode(e) && ((e as { response?: { status?: number } }).response?.status ?? 400) < 500) showError(e)

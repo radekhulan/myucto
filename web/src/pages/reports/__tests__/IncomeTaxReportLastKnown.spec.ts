@@ -128,11 +128,14 @@ describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
     await wrapper!.get('[data-testid="last-known-tax"]').setValue('10000')
     await page.save()
     expect(m.saveInputs.mock.calls[0][2]).toMatchObject({ last_known_tax: 10000, last_known_loss: null })
+    page.inputs.last_known_tax = null
+    await wrapper!.get('[data-testid="last-known-loss"]').setValue('500')
+    await page.save()
+    expect(m.saveInputs.mock.calls[1][2]).toMatchObject({ last_known_loss: 500 })
   })
 
   it('částku, která se mezitím změnila, nejdřív ukáže a uzamkne až na další pokus', async () => {
     const page = await mountPage(makeState())
-    m.get.mockResolvedValue(makeState({}, 12000, 500))
     await page.finalize()
     expect(m.finalize).not.toHaveBeenCalled()
     expect(page.error).toBe('taxReturn.last_known_changed')
@@ -155,6 +158,17 @@ describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
     m.get.mockResolvedValue(makeState({}, 12000, 500))
     await page.refreshPrefinalize()
     expect(page.inputs.last_known_tax).toBe(12000)
+    expect(page.error).toBe('taxReturn.last_known_changed')
+    page.error = ''
+    await page.refreshPrefinalize()
+    expect(page.error).toBe('')
+
+    // Jiná hláška (třeba z neúspěšného uložení) obnovu přežije a nepřepíše se.
+    page.error = 'jiná chyba'
+    m.get.mockResolvedValue(makeState({}, 13000, 500))
+    await page.refreshPrefinalize()
+    expect(page.inputs.last_known_tax).toBe(13000)
+    expect(page.error).toBe('jiná chyba')
 
     page.inputs.last_known_tax = 7000
     m.get.mockResolvedValue(makeState({}, 15000, 500))

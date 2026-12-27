@@ -38779,7 +38779,7 @@
       "unused": "Not credited: {amount}. Under the conditions of § 24(2)(ch) of the Income Tax Act, this tax can be claimed as an expense of the following period."
     },
     "last_known_loss": "Last known tax loss",
-    "last_known_changed": "The last known tax or loss has changed in the meantime, for example because a filing was recorded. Check the new amounts and finalize again.",
+    "last_known_changed": "The last known tax or loss has changed. Check the new amounts and the difference before finalizing.",
     "last_known_loss_hint": "The loss from the last filed return for this period, without a minus sign. Enter 0 if there was none.",
     "amendment_new_loss": "Newly determined loss",
     "table_a_title": "Non-deductible costs by account group (table A, line 40)",

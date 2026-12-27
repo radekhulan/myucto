@@ -983,6 +983,9 @@ ukáže v přiznání, u DPPO ho přenese i do XML.
 - Aplikace předpokládá, že finanční úřad daň stanovil podle vašeho podání. Stanovil-li ji jinak, přepište
   částku podle jeho rozhodnutí. Ruční hodnota má vždy přednost. Když se liší od podaného přiznání, aplikace na to upozorní.
   K částce z podaného přiznání se vrátíte tak, že pole vymažete a přiznání uložíte.
+- Dokud do pole nic nezapíšete, řídí se předvyplněná částka dalšími zaznamenanými podáními. Zapsaná částka
+  zůstane, i když se s předvyplněnou shoduje. Změní-li se částka od posledního zobrazení, aplikace na to upozorní
+  a přiznání finalizuje až po dalším potvrzení.
 
 U **DPPO** se vyplní celý IV. oddíl: poslední známá a nově zjištěná daň s rozdílem (ř. 1 až 3)
 a poslední známá a nově zjištěná **daňová ztráta** s rozdílem (ř. 4 až 6). Poslední známou
