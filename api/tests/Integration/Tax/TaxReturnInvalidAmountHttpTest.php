@@ -265,14 +265,6 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
         self::assertNotEmpty(array_filter($body['warnings'], static fn (string $w): bool => str_contains($w, 'daňový bonus')));
     }
 
-    /** Zápor zaokrouhlený na 0,00 není bonus a nesmí zůstat zápornou nulou. */
-    public function testRoundedLastKnownTaxIsPlainZero(): void
-    {
-        $this->openReturn('fo');
-        self::assertSame(200, $this->putAdditional('fo', ['last_known_tax' => -0.004])[0]);
-        self::assertSame('0', (string) $this->additionalInputs('fo')['last_known_tax']);
-    }
-
     /** Mezery neznamenají ruční nulu, základ se dál odvozuje. */
     public function testBlankLastKnownIsNotStoredAsManualZero(): void
     {

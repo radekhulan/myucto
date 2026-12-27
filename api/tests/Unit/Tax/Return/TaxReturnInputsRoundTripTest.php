@@ -111,6 +111,17 @@ final class TaxReturnInputsRoundTripTest extends TestCase
         self::assertSame(0.0, (float) $loaded['education_deduction']);
     }
 
+    /** Zápor zaokrouhlený na 0,00 není daňový bonus a nesmí zůstat zápornou nulou. */
+    public function testRoundedLastKnownTaxIsPlainZero(): void
+    {
+        $method = new ReflectionMethod(TaxReturnService::class, 'sanitizeInputs');
+        $service = (new ReflectionClass(TaxReturnService::class))->newInstanceWithoutConstructor();
+        $stored = static fn (float $tax): string => (string) $method->invoke($service, 'fo', ['last_known_tax' => $tax], 'dodatecne')['last_known_tax'];
+
+        self::assertSame('0', $stored(-0.004));
+        self::assertSame('-15000', $stored(-15000.0));
+    }
+
     /**
      * Explicitní druh položky § 23 má u kalkulátoru PŘEDNOST před textem — musí se tedy uložit.
      * Před opravou `kind` ze vstupu vypadl, takže položka bez klíčových slov v textu skončila
