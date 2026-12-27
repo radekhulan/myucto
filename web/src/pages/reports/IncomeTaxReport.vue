@@ -4,7 +4,7 @@ import { assistantOrigin } from '@/utils/aiAssistantContext'
 import { ref, reactive, onMounted, onActivated, onBeforeUnmount, watch, computed, nextTick, toRaw, useId } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type ReconcileDiff, type FiledImportResult, type FiledImportConflict, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
+import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceGeneratedCounts, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type ReconcileDiff, type FiledImportResult, type FiledImportConflict, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
 import { apiErrorMessage, apiErrorCode, accountingPeriodRoute } from '@/api/errors'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { useYearOptions } from '@/composables/useYearOptions'
@@ -738,16 +738,25 @@ async function reloadAdvances() {
   await loadAdvances()
 }
 async function generateAdvances() {
-  await runAdvancesAction(async () => {
-    await taxReturnApi.generateAdvances(type.value, year.value)
+  await runAdvancesAction(async current => {
+    // Předpisy vzniknou na následující rok, v tabulce zvoleného roku tedy vidět nejsou.
+    const target = year.value + 1
+    const counts = await taxReturnApi.generateAdvances(type.value, year.value)
+    if (current()) advancesMsg.value = generatedMessage(counts, target)
     await loadAdvances()
   })
+}
+function generatedMessage(counts: AdvanceGeneratedCounts, forYear: number): string {
+  return t('taxReturn.advances_generated', { year: forYear, n: counts.tax + counts.social + counts.health })
 }
 async function matchAdvances() {
   await runAdvancesAction(async current => {
     const res = await taxReturnApi.matchAdvances(type.value, year.value)
-    if (!current()) return loadAdvances()
-    const parts = [t('taxReturn.advances_matched', { n: res.matched })]
+    await loadAdvances()
+    if (!current()) return
+    // Platby páruje už otevření stránky, samotná nula by vypadala jako neúspěch.
+    const already = res.matched ? 0 : advances.value.filter(a => a.status === 'paid' && a.paid_source === 'bank').length
+    const parts = [already ? t('taxReturn.advances_matched_already', { n: already }) : t('taxReturn.advances_matched', { n: res.matched })]
     // F3: existující ruční hodnota se NEpřepisuje — návrh z banky se jen nabídne k ověření.
     if (res.skipped_existing.length) {
       const suggestions = res.skipped_existing
@@ -755,12 +764,13 @@ async function matchAdvances() {
         .join(', ')
       parts.push(t('taxReturn.advances_suggestion_kept', { list: suggestions }))
     }
-    if (res.details.some(d => d.amount_mismatch)) {
+    if (res.details.some(d => d.amount_mismatch && !d.suggested)) {
       parts.push(t('taxReturn.advances_amount_mismatch'))
     }
-    advancesMsg.value = parts.join(' ')
-    await loadAdvances()
-    if (res.return_prefilled && current()) await load()
+    if (res.suggested) parts.push(t('taxReturn.advances_suggested', { n: res.suggested }))
+    // Zapsaná může být jen chyba obnovy předpisů, patří za výsledek.
+    advancesMsg.value = [...parts, advancesMsg.value].filter(Boolean).join(' ')
+    if (res.return_prefilled) await load()
   })
 }
 function advanceKindLabel(k: string): string {
@@ -847,8 +857,9 @@ function scheduleStatusLabel(a: AdvanceSchedule): string {
 // #42 — vygenerovat předpisy PRO tento rok (z draftu min. roku / z rozhodnutí FÚ).
 async function generateAdvancesForPeriod() {
   await runAdvancesAction(async current => {
-    await taxReturnApi.generateAdvancesForPeriod(type.value, year.value)
-    if (current()) advancesMsg.value = t('taxReturn.advances_generated_period')
+    const target = year.value
+    const counts = await taxReturnApi.generateAdvancesForPeriod(type.value, year.value)
+    if (current()) advancesMsg.value = generatedMessage(counts, target)
     await loadAdvances()
   })
 }

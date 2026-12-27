@@ -37482,7 +37482,7 @@ paths:
       summary: Nadcházející zálohy na daň a pojistné napříč roky (E9)
       responses:
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
-        '200': { description: "OK {schedules}", content: { application/json: { schema: { type: object } } } }
+        '200': { description: 'Nezaplacené předpisy od splatnosti před 30 dny, nejvýš 12', content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvanceUpcoming' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
 
   /api/v1/tax-return/{type}/{year}/advances:
@@ -37508,12 +37508,13 @@ paths:
       - { in: path, name: year, required: true, schema: { type: integer } }
     post:
       tags: [TaxReturn]
-      summary: Vygeneruje předpisy záloh z finalizovaného přiznání
+      summary: Vygeneruje předpisy záloh na následující rok
+      description: 'Z řádného přiznání za `year` (i rozpracovaného) a z rozhodnutí FÚ. Dosud nezaplacené předpisy následujícího roku nahradí.'
       responses:
-        '200': { description: "OK {generated_count}", content: { application/json: { schema: { type: object } } } }
+        '200': { description: Počty vygenerovaných předpisů podle druhu zálohy, content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvanceGeneratedCounts' } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: 'Přiznání není finalizované / předpisy už existují. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: '`no_advance_source`: chybí řádné přiznání za `year` i rozhodnutí FÚ pro následující rok. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/match:
     parameters:
@@ -37539,10 +37540,10 @@ paths:
       summary: Vygeneruje předpisy záloh pro tento rok (z draftu min. roku / rozhodnutí FÚ)
       description: "#42 — použije se, dokud není přiznání předchozího roku finalizované."
       responses:
-        '200': { description: "OK {generated_count}", content: { application/json: { schema: { type: object } } } }
+        '200': { description: Počty vygenerovaných předpisů podle druhu zálohy, content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvanceGeneratedCounts' } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: 'Předpisy pro rok už existují. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: '`no_advance_source`: chybí řádné přiznání za předchozí rok i rozhodnutí FÚ pro `year`. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/overrides:
     parameters:
@@ -37655,12 +37656,12 @@ paths:
             schema:
               type: object
               properties:
-                kind: { type: [string, "null"], description: "Volitelný filtr druhu zálohy (daň / pojistné)" }
+                kind: { type: [string, "null"], description: "Volitelný filtr druhu zálohy: `tax`, `social` nebo `health`. Neznámá hodnota se nepoužije a potvrdí se všechny druhy." }
       responses:
-        '200': { description: "OK {confirmed_count}", content: { application/json: { schema: { type: object } } } }
+        '200': { description: Potvrzené předpisy a předvyplnění přiznání, content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvanceConfirmAllResult' } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: 'Některé zálohy nelze potvrdit. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
 
   /api/v1/tax-return/{type}/{year}/advances/{scheduleId}/amount:
     parameters:
@@ -62807,6 +62808,36 @@ components:
         paid_source: { type: string, enum: [bank, manual], description: 'Spárováno s bankou, nebo ručně potvrzeno. Platí jen u `status: paid`.' }
         source_return_id: { type: [integer, "null"] }
         is_overdue: { type: boolean }
+    TaxAdvanceUpcoming:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/TaxAdvanceSchedule' } }
+    TaxAdvanceGeneratedCounts:
+      type: object
+      required: [tax, social, health]
+      properties:
+        tax: { type: integer }
+        social: { type: integer }
+        health: { type: integer }
+    TaxAdvanceConfirmAllResult:
+      type: object
+      required: [schedules, totals, applied, skipped_existing, conflict, return_prefilled, confirmed]
+      properties:
+        schedules: { type: array, items: { $ref: '#/components/schemas/TaxAdvanceSchedule' } }
+        totals:
+          type: object
+          description: Zaplacené zálohy podle druhu, které se počítají do přiznání.
+          required: [tax, social, health]
+          properties:
+            tax: { type: number }
+            social: { type: number }
+            health: { type: number }
+        applied: { type: array, items: { type: string, enum: [tax, social, health] }, description: Druhy předvyplněné do rozpracovaného přiznání. }
+        skipped_existing: { type: array, items: { type: string, enum: [tax, social, health] }, description: 'Druhy se zaplacenými zálohami, které se do přiznání nezapsaly, protože v něm je ruční hodnota nebo přiznání není rozpracované.' }
+        conflict: { type: boolean }
+        return_prefilled: { type: boolean }
+        confirmed: { type: integer, description: Počet nově potvrzených předpisů. }
     TaxAdvanceOverridesOverview:
       type: object
       required: [overrides, schedules]

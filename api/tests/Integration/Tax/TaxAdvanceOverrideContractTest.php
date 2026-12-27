@@ -23,7 +23,7 @@ use stdClass;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * Rozhodnutí FÚ o zálohách: požadavek sestavený z `openapi.yaml` musí server přijmout a každá
+ * Zálohy na daň a rozhodnutí FÚ: požadavek sestavený z `openapi.yaml` musí server přijmout a každá
  * odpověď musí mít popsaný stavový kód i tvar. Dokumentace dřív uváděla jiné názvy polí než
  * služba, takže požadavek podle ní skončil 422.
  */
@@ -34,6 +34,10 @@ final class TaxAdvanceOverrideContractTest extends TestCase
 
     private const COLLECTION = '/api/v1/tax-return/{type}/{year}/advances/overrides';
     private const ITEM = self::COLLECTION . '/{overrideId}';
+    private const GENERATE = '/api/v1/tax-return/{type}/{year}/advances/generate';
+    private const GENERATE_PERIOD = '/api/v1/tax-return/{type}/{year}/advances/generate-period';
+    private const CONFIRM_ALL = '/api/v1/tax-return/{type}/{year}/advances/confirm-all';
+    private const UPCOMING = '/api/v1/tax-return/advances/upcoming';
     private const YEAR = 2048;
 
     private PDO $pdo;
@@ -127,6 +131,25 @@ final class TaxAdvanceOverrideContractTest extends TestCase
         self::assertSame('invalid_range', $this->send('put', self::ITEM, 422, ['amount' => 1], $second)->error->code, 'Bez uloženého rozhodnutí není odkud vzít začátek.');
     }
 
+    public function testScheduleResponsesMatchTheDocumentation(): void
+    {
+        self::assertSame('no_advance_source', $this->send('post', self::GENERATE, 409)->error->code);
+        self::assertSame('no_advance_source', $this->send('post', self::GENERATE_PERIOD, 409)->error->code);
+        $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'amount' => 1000]);
+
+        // Rok v cestě je u `generate` rok přiznání, předpisy vzniknou na následující.
+        $next = $this->assertDocumentedKeys('post', self::GENERATE, $this->send('post', self::GENERATE, 200, year: self::YEAR - 1));
+        $same = $this->assertDocumentedKeys('post', self::GENERATE_PERIOD, $this->send('post', self::GENERATE_PERIOD, 200));
+        self::assertSame(4, $next->tax);
+        self::assertEquals($next, $same);
+
+        $upcoming = $this->assertDocumentedKeys('get', self::UPCOMING, $this->send('get', self::UPCOMING, 200));
+        self::assertCount(4, $upcoming->items);
+        $confirmed = $this->assertDocumentedKeys('post', self::CONFIRM_ALL, $this->send('post', self::CONFIRM_ALL, 200, ['kind' => 'tax']));
+        self::assertSame(4, $confirmed->confirmed);
+        self::assertSame(['paid'], array_values(array_unique(array_column($confirmed->schedules, 'status'))));
+    }
+
     /** Dílčí úprava: vynechané pole zůstane, výslovné `null` konec účinnosti zruší. */
     public function testPartialUpdateKeepsOmittedFieldsAndNullRemovesTheEnd(): void
     {
@@ -153,6 +176,13 @@ final class TaxAdvanceOverrideContractTest extends TestCase
         self::assertSame('invalid_range', $this->send('post', self::COLLECTION, 422, ['effective_from' => '1.1.2048'])->error->code);
         self::assertSame('validation_failed', $this->send('get', self::COLLECTION, 400, year: 2019)->error->code);
         self::assertSame('validation_failed', $this->send('get', self::COLLECTION, 400, year: 2051)->error->code);
+    }
+
+    private function assertDocumentedKeys(string $method, string $path, stdClass $value): stdClass
+    {
+        $schema = self::openApi()->paths->{$path}->{$method}->responses->{'200'}->content->{'application/json'}->schema;
+        self::assertEqualsCanonicalizing(array_keys($this->schemaParts($schema)['properties']), array_keys(get_object_vars($value)), "$method $path");
+        return $value;
     }
 
     /** @param array<string,mixed> $sent */
@@ -243,9 +273,11 @@ final class TaxAdvanceOverrideContractTest extends TestCase
         if (self::$openApi === null) {
             $source = (string) file_get_contents(dirname(__DIR__, 3) . '/openapi.yaml');
             self::$openApi = Yaml::parse(
-                "paths:\n" . self::sections($source, 2, [self::COLLECTION, self::ITEM])
+                "paths:\n" . self::sections($source, 2, [
+                    self::COLLECTION, self::ITEM, self::GENERATE, self::GENERATE_PERIOD, self::CONFIRM_ALL, self::UPCOMING,
+                ])
                 . "components:\n  schemas:\n" . self::sections($source, 4, [
-                    'Error', 'TaxAdvanceOverride', 'TaxAdvanceOverrideInput', 'TaxAdvanceOverridesOverview', 'TaxAdvanceSchedule',
+                    'Error', 'TaxAdvanceConfirmAllResult', 'TaxAdvanceGeneratedCounts', 'TaxAdvanceOverride', 'TaxAdvanceOverrideInput', 'TaxAdvanceOverridesOverview', 'TaxAdvanceSchedule', 'TaxAdvanceUpcoming',
                 ]),
                 Yaml::PARSE_OBJECT_FOR_MAP,
             );

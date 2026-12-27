@@ -238,8 +238,14 @@ export interface AdvanceOverridesOverview {
   schedules: AdvanceSchedule[]
 }
 
+/** Počet vygenerovaných předpisů podle druhu zálohy. */
+export type AdvanceGeneratedCounts = Record<AdvanceKind, number>
+
 export interface AdvanceMatchResult {
+  /** Jen platby nově spárované tímto voláním. */
   matched: number
+  /** Platby s nesouhlasící částkou, které server jen navrhuje; předpis zůstal nezaplacený. */
+  suggested: number
   /** Součty ze spárovaných bankovních plateb — návrh, ne nutně to, co je v přiznání. */
   totals: { tax: number; social: number; health: number }
   details: Array<{
@@ -252,6 +258,8 @@ export interface AdvanceMatchResult {
     transaction_id: number
     /** Nebyla nalezena transakce se shodnou částkou — spárováno jen dle VS a data (ověřit). */
     amount_mismatch: boolean
+    /** Jen návrh, platba se nespárovala. */
+    suggested: boolean
   }>
   /** Druhy, kde se návrh skutečně zapsal do přiznání (pole bylo prázdné). */
   applied: AdvanceKind[]
@@ -502,14 +510,14 @@ export const taxReturnApi = {
     api.get<{ year: number; schedules: AdvanceSchedule[] }>(`/tax-return/${type}/${year}/advances`).then(r => r.data),
 
   generateAdvances: (type: TaxpayerType, year: number) =>
-    api.post<Record<string, number>>(`/tax-return/${type}/${year}/advances/generate`, {}).then(r => r.data),
+    api.post<AdvanceGeneratedCounts>(`/tax-return/${type}/${year}/advances/generate`, {}).then(r => r.data),
 
   matchAdvances: (type: TaxpayerType, year: number) =>
     api.post<AdvanceMatchResult>(`/tax-return/${type}/${year}/advances/match`, {}).then(r => r.data),
 
   // #42 — vygenerovat předpisy PRO tento rok (z draftu min. roku / z rozhodnutí FÚ).
   generateAdvancesForPeriod: (type: TaxpayerType, year: number) =>
-    api.post<Record<string, number>>(`/tax-return/${type}/${year}/advances/generate-period`, {}).then(r => r.data),
+    api.post<AdvanceGeneratedCounts>(`/tax-return/${type}/${year}/advances/generate-period`, {}).then(r => r.data),
 
   // #46 — rozhodnutí FÚ s rozsahem OD-DO: id-based CRUD napříč roky (globální tabulka).
   // (Starší per-rok varianta `advances/override` byla odstraněna — nahrazena id-based CRUD.)

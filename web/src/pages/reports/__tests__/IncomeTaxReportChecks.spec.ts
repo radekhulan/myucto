@@ -6,6 +6,7 @@ import type { PreFinalizeCheckResult, TaxReturnState, taxReturnApi } from '@/api
 // Každý nález předfinalizační kontroly DPPO má v UI cestu k vyřešení: odkaz nebo akci.
 const m = vi.hoisted(() => ({
   route: { query: {} as Record<string, unknown> },
+  texts: [] as Array<[string, unknown]>,
   listPeriods: vi.fn(),
   canRead: true,
   denied: '',
@@ -91,7 +92,7 @@ vi.mock('vue-i18n', async (importOriginal) => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string) => key,
+      t: (key: string, params?: unknown) => { m.texts.push([key, params]); return key },
       tm: () => [],
       rt: (v: unknown) => String(v),
       te: () => false,
@@ -609,18 +610,20 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
 
     describe('hláška záloh po úspěšné akci', () => {
       const matched = {
-        matched: 2, totals: { tax: 100, social: 0, health: 0 }, details: [{ amount_mismatch: true }],
+        matched: 2, suggested: 0, totals: { tax: 100, social: 0, health: 0 }, details: [{ amount_mismatch: true, suggested: false }],
         applied: [], skipped_existing: ['tax'], conflict: false, return_prefilled: true,
       }
       const matchMessage = 'taxReturn.advances_matched taxReturn.advances_suggestion_kept taxReturn.advances_amount_mismatch'
+      const row = (id: number, due: string) => ({ id, advance_kind: 'tax', amount: 100, due_date: due, status: 'planned', paid_amount: 0 })
       type Page = Record<'matchAdvances' | 'generateAdvances' | 'generateAdvancesForPeriod' | 'confirmAllAdvances' | 'saveOverrideEntry', () => Promise<void>>
         & { deleteOverrideEntry: (o: { id: number }) => Promise<void>; year: number }
 
       beforeEach(() => {
         m.advances.mockReset().mockResolvedValue({ schedules: [{ id: 1, advance_kind: 'tax', amount: 100, due_date: '2025-06-15', status: 'planned', paid_amount: 0 }] })
         m.matchAdvances.mockReset().mockResolvedValue(matched)
-        m.generateAdvances.mockReset().mockResolvedValue({})
-        m.generateAdvancesForPeriod.mockReset().mockResolvedValue({})
+        m.generateAdvances.mockReset().mockResolvedValue({ tax: 4, social: 0, health: 0 })
+        m.generateAdvancesForPeriod.mockReset().mockResolvedValue({ tax: 1, social: 12, health: 12 })
+        m.texts.length = 0
         m.confirmAllAdvances.mockReset().mockResolvedValue({ schedules: [], confirmed: 1, return_prefilled: true })
         m.createAdvanceOverride.mockReset().mockResolvedValue({ overrides: [], schedules: [] })
         m.deleteAdvanceOverrideEntry.mockReset().mockResolvedValue({ overrides: [], schedules: [] })
@@ -643,7 +646,8 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
       })
 
       it.each([
-        ['generateAdvancesForPeriod', 'taxReturn.advances_generated_period'],
+        ['generateAdvancesForPeriod', 'taxReturn.advances_generated'],
+        ['generateAdvances', 'taxReturn.advances_generated'],
         ['confirmAllAdvances', 'taxReturn.advances_confirmed_all'],
       ] as const)('%s nahradí předchozí hlášku vlastní', async (action, message) => {
         const { w, page } = await matchedPage()
@@ -653,17 +657,47 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
         expect(w.text()).not.toContain('taxReturn.advances_matched')
       })
 
+      it.each([
+        ['generateAdvances', { year: 2026, n: 4 }], ['generateAdvancesForPeriod', { year: 2025, n: 25 }],
+      ] as const)('%s ohlásí rok a počet předpisů', async (action, params) => {
+        const w = await mountPage(makeState('po'))
+        await (w.vm as unknown as Page)[action]()
+        await flushPromises()
+        expect(w.text()).toContain('taxReturn.advances_generated')
+        expect(m.texts).toContainEqual(['taxReturn.advances_generated', params])
+      })
+
+      it('bez nové platby ohlásí platby spárované už dřív, ručně potvrzené nepočítá', async () => {
+        const paid = (id: number, source: string) => ({ ...row(id, '2025-06-15'), status: 'paid', paid_source: source })
+        m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, details: [], skipped_existing: [], return_prefilled: false })
+        m.advances.mockResolvedValue({ schedules: [paid(1, 'bank'), paid(2, 'manual'), { ...row(3, '2025-12-15'), paid_source: 'bank' }] })
+        const { w } = await matchedPage()
+        expect(w.text()).toContain('taxReturn.advances_matched_already')
+        expect(m.texts).toContainEqual(['taxReturn.advances_matched_already', { n: 1 }])
+        m.advances.mockResolvedValue({ schedules: [row(3, '2025-12-15')] })
+        await (w.vm as unknown as Page).matchAdvances()
+        await flushPromises()
+        expect(w.text()).not.toContain('taxReturn.advances_matched_already')
+        expect(m.texts).toContainEqual(['taxReturn.advances_matched', { n: 0 }])
+      })
+
+      it('navrženou platbu nevydává za spárovanou', async () => {
+        m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, suggested: 1, details: [{ amount_mismatch: true, suggested: true }] })
+        const { w } = await matchedPage()
+        expect(m.texts).toContainEqual(['taxReturn.advances_suggested', { n: 1 }])
+        expect(w.text()).toContain('taxReturn.advances_suggested')
+        expect(w.text()).not.toContain('taxReturn.advances_amount_mismatch')
+      })
+
       it('selhání obnovy předpisů po párování není vidět jako prázdný seznam bez vysvětlení', async () => {
         m.advances.mockRejectedValue({ message: 'Synthetic load error' })
         const { w } = await matchedPage()
         expect(w.text()).toContain(`${matchMessage} Synthetic load error`)
       })
 
-      const row = (id: number, due: string) => ({ id, advance_kind: 'tax', amount: 100, due_date: due, status: 'planned', paid_amount: 0 })
-
       it.each([
-        ['matchAdvances', 'matchAdvances', matched], ['generateAdvances', 'generateAdvances', {}],
-        ['generateAdvancesForPeriod', 'generateAdvancesForPeriod', {}],
+        ['matchAdvances', 'matchAdvances', matched], ['generateAdvances', 'generateAdvances', { tax: 4, social: 0, health: 0 }],
+        ['generateAdvancesForPeriod', 'generateAdvancesForPeriod', { tax: 4, social: 0, health: 0 }],
         ['confirmAllAdvances', 'confirmAllAdvances', { schedules: [row(1, '2025-06-15')], confirmed: 1, return_prefilled: true }],
         ['saveEditAmount', 'updateAdvanceAmount', { schedules: [row(1, '2025-06-15')] }],
         ['confirmAdvance', 'confirmAdvance', { schedules: [row(1, '2025-06-15')], return_prefilled: true }],
@@ -755,7 +789,6 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
 
       it.each([
         ['tlačítko Obnovit', (w: VueWrapper) => w.findAll('button').find(b => b.text() === 'taxReturn.reload')!.trigger('click')],
-        ['vygenerování předpisů', (_: VueWrapper, page: Page) => page.generateAdvances()],
         ['uložení rozhodnutí FÚ', (_: VueWrapper, page: Page) => page.saveOverrideEntry()],
         ['smazání rozhodnutí FÚ', (_: VueWrapper, page: Page) => page.deleteOverrideEntry({ id: 7 })],
         ['změna roku', (_: VueWrapper, page: Page) => { page.year = 2026 }],
