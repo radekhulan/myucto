@@ -1244,7 +1244,7 @@ function markUnreadable(key: string, unreadable: boolean) {
 /** Datumová pole s nečitelným textem ({@link TaxDateInput}). Uzávěrka se ukládá zvlášť, proto má vlastní sadu. */
 const unreadableDates = reactive(new Set<string>())
 const unreadableClosingDates = reactive(new Set<string>())
-/** Zbylo po opuštění pole nečitelné datum? Uložení zkratkou zastihne kurzor ještě v poli; opuštění doplní dvouciferný rok a ukáže důvod. */
+/** Zbylo po opuštění pole nečitelné datum? Při uložení může být kurzor ještě v poli; opuštění doplní dvouciferný rok a ukáže důvod. */
 async function hasUnreadableDates(fields: Set<string>): Promise<boolean> {
   if (fields.size) (document.activeElement as HTMLElement | null)?.blur()
   if (!fields.size) return false
