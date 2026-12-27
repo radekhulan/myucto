@@ -26,6 +26,16 @@ Co kde najdete:
 | uzavřít rok | [72. Účetní období a uzávěrka](72_Uzaverka.md) |
 | dát klientovi přístup | [9. Klientský portál](09_Klientsky_portal.md) |
 
+### 1.1.1 Jak MyÚčto nahradí Fakturoid, Taxy, SharePoint a Google Disk
+
+**Fakturoid pro vystavování faktur.** V nabídce `Prodej → Vydané faktury` zvolte **Nová faktura**, vyberte odběratele a vyplňte položky. [Fakturu vystavíte](15_Faktura_editor.md#153-krok-za-krokem-vystavit-fakturu) a [odešlete e-mailem](16_Faktura_PDF.md#16108-odesilani-e-mailem) přímo z MyÚčta. Starší faktury můžete [převést z Fakturoidu](21_Importy.md#216-krok-za-krokem-import-z-fakturoidu).
+
+**Taxy pro komunikaci účetní kanceláře s klienty.** V [klientském portálu](09_Klientsky_portal.md) si účetní a klient předávají doklady a [píšou zprávy s přílohami](34_Dokumenty.md#341010-zpravy-mezi-klientem-a-ucetni). Když u platby chybí účtenka, účetní si ji [vyžádá přímo u platby](09_Klientsky_portal.md#96-krok-za-krokem-vyzadani-dokladu-od-klienta). Klient otevře `Dokumenty → Chybějící doklady` a [nahraje účtenku k požadavku](09_Klientsky_portal.md#95-krok-za-krokem-odpoved-na-pozadavek-ucetni).
+
+**SharePoint a Google Disk pro předávání a ukládání dokladů.** Klient v nabídce `Dokumenty → Předat doklady účetní` [nahraje fakturu nebo vyfotí účtenku](09_Klientsky_portal.md#94-krok-za-krokem-predani-dokladu-ucetni). MyÚčto uloží originál do Dokumentů a účetní ho najde v nabídce `Nákup → Příchozí doklady`. Smlouvy a další podklady můžete v Dokumentech [připojit k faktuře, klientovi nebo zakázce](34_Dokumenty.md#345-krok-za-krokem-pripojit-dokument-k-fakture-klientovi-nebo-zakazce).
+
+Pokud už doklady ukládáte na SharePoint nebo Google Disk, můžete [připojit stávající složku](23_Prijate_faktury.md#prijem-z-cloudove-slozky). MyÚčto ji každých 10 minut zkontroluje a nové doklady předá účetní ke zpracování.
+
 ## 1.2 Než začnete
 
 Pro první seznámení nepotřebujete nic. Pro vlastní provoz potřebujete:
