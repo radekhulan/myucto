@@ -45,6 +45,12 @@ final class DppoReconciliationService
         private readonly Connection $db,
     ) {}
 
+    /** Patří podané přiznání jiné firmě? Bez IČO na jedné straně to určit nejde; úvodní nuly nerozhodují. */
+    public static function isOtherCompany(string $filedIc, string $ownIc): bool
+    {
+        return $filedIc !== '' && $ownIc !== '' && ltrim($filedIc, '0') !== ltrim($ownIc, '0');
+    }
+
     /**
      * @return array<string,mixed>
      */
@@ -54,7 +60,7 @@ final class DppoReconciliationService
 
         $supplier = $this->loadSupplierIdentity($supplierId);
         $filedIc = $parsed['supplier']['ic'];
-        $otherCompany = $filedIc !== '' && $supplier['ic'] !== '' && ltrim($filedIc, '0') !== ltrim($supplier['ic'], '0')
+        $otherCompany = self::isOtherCompany($filedIc, $supplier['ic'])
             ? self::OTHER_COMPANY . $filedIc . ($parsed['supplier']['name'] !== '' ? " ({$parsed['supplier']['name']})" : '') . ' / ' . $supplier['ic']
             : null;
         try {

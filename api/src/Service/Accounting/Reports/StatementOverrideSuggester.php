@@ -12,6 +12,7 @@ use MyInvoice\Repository\LedgerReportRepository;
 use MyInvoice\Repository\StatementDefinitionRepository;
 use MyInvoice\Service\Tax\Return\DppoXmlBuilder;
 use MyInvoice\Service\Tax\Return\AccountingDecreeService;
+use MyInvoice\Service\Tax\Return\DppoReconciliationService;
 use MyInvoice\Service\Tax\Return\FiledDppoPeriod;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use PDO;
@@ -38,6 +39,8 @@ final class StatementOverrideSuggester
 
     public const PRIOR_SKIPPED = 'Sloupec minulého období se neporovnal, návrhy se týkají jen vybraného období. Důvod: ';
     public const PRIOR_504 = 'Minulé období je vedené podle vyhlášky č. 504/2002 Sb. a jeho příloha se tu s přiznáním neporovnává.';
+    public const PRIOR_UNBUILDABLE = 'Výkazy minulého období nejdou v aplikaci sestavit. Zkontrolujte výjimky zařazení účtů platné v minulém roce.';
+    public const PRIOR_NOT_DOUBLE_ENTRY = 'V celém minulém období firma nevedla podvojné účetnictví, výkazy k porovnání proto nejsou.';
 
     /** Tolerance rozdílu v tisících — příloha zaokrouhluje každý řádek zvlášť. */
     private const TOLERANCE = 1;
@@ -106,7 +109,8 @@ final class StatementOverrideSuggester
         if ($row === null) {
             throw new ReportException('filed_return_missing', self::FILED_MISSING . $year, 404);
         }
-        $out = $this->suggestFromXml($supplierId, $periodId, (string) $row['xml_content']);
+        // Podání z vlastního archivu patří firmě, i když se jí IČO od té doby opravilo.
+        $out = $this->suggestFromParsed($supplierId, $periodId, $this->parser->parse((string) $row['xml_content']));
         $out['source'] = [
             'type'          => 'filed_return',
             'submission_id' => (int) $row['id'],
@@ -121,6 +125,21 @@ final class StatementOverrideSuggester
     public function suggestFromXml(int $supplierId, int $periodId, string $xml): array
     {
         $parsed = $this->parser->parse($xml);
+        // Nejdřív firma: u cizího přiznání by hláška o období radila upravit období, které je v pořádku.
+        $ownIc = trim((string) $this->loadSupplier($supplierId)['ic']);
+        if (DppoReconciliationService::isOtherCompany($parsed['ic'], $ownIc)) {
+            throw new ReportException('filed_other_company', DppoReconciliationService::OTHER_COMPANY . $parsed['ic'] . ' / ' . $ownIc, 422);
+        }
+
+        return $this->suggestFromParsed($supplierId, $periodId, $parsed);
+    }
+
+    /**
+     * @param array<string,mixed> $parsed výstup {@see DppoAppendixXmlParser::parse()}
+     * @return array<string,mixed>
+     */
+    private function suggestFromParsed(int $supplierId, int $periodId, array $parsed): array
+    {
         $year = self::yearOf($this->period($supplierId, $periodId));
         [$filedYear, $periodNotice] = (new FiledDppoPeriod($this->periods))->resolve($supplierId, $parsed['zdobd_od'], $parsed['zdobd_do']);
         if ($filedYear !== $year) {
@@ -151,11 +170,17 @@ final class StatementOverrideSuggester
         return $out;
     }
 
-    /** Důvod vynechání minulého období. Odmítnutí vyhlášky 504 má víc technických hlášek, uživateli stačí jedna. */
+    /** Důvod vynechání minulého období. Technické hlášky výkazů a daňové vrstvy nahrazuje textem pro uživatele. */
     private function priorObstacle(int $supplierId, int $periodId, ReportException|TaxReturnException $e): string
     {
+        if ($e instanceof ReportException) {
+            return self::PRIOR_UNBUILDABLE;
+        }
+        if ($e->errorCode === 'nonprofit_dppo_accounting_mode_required') {
+            return self::PRIOR_NOT_DOUBLE_ENTRY;
+        }
         $prev = $this->ledger->previousPeriod($supplierId, (string) $this->period($supplierId, $periodId)['starts_on']);
-        $whole504 = $e instanceof TaxReturnException && $e->errorCode !== 'nonprofit_dppo_mixed_framework' && $prev !== null
+        $whole504 = $e->errorCode !== 'nonprofit_dppo_mixed_framework' && $prev !== null
             && (new AccountingDecreeService($this->db))->forDate($supplierId, (string) $prev['starts_on']) === '504';
 
         return $whole504 ? self::PRIOR_504 : $e->getMessage();

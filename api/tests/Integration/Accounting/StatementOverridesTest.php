@@ -20,6 +20,7 @@ use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
 use MyInvoice\Service\Accounting\Reports\StatementMapResolver;
 use MyInvoice\Service\Accounting\Reports\StatementOverrideService;
 use MyInvoice\Service\Accounting\Reports\StatementOverrideSuggester;
+use MyInvoice\Service\Tax\Return\DppoReconciliationService;
 use MyInvoice\Service\Tax\Return\FiledDppoPeriod;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -478,6 +479,37 @@ final class StatementOverridesTest extends TestCase
         self::assertStringEndsWith('. ' . $notice, $both);
     }
 
+    /** Výkaz minulého období nejde sestavit (výjimka tehdy platila jen pro jednu stranu zůstatku): návrhy zůstanou a důvod není technický. */
+    public function testUnbuildablePriorStatementKeepsTheSuggestions(): void
+    {
+        $appendix = $this->longTermAppendix();
+        $appendix['VetaUD'][1]['kc_min'] = 5;
+        $this->periods->create($this->supplierId, self::YEAR - 1, (self::YEAR - 1) . '-01-01', (self::YEAR - 1) . '-12-31');
+        $this->overrides->save($this->supplierId, $this->versionId, [
+            ['account_prefix' => '799', 'row_code' => self::LONG_TERM, 'balance_condition' => 'debit'],
+            ['account_prefix' => '799', 'row_code' => self::LONG_TERM, 'balance_condition' => 'credit', 'valid_from_year' => self::YEAR],
+        ], $this->userId);
+
+        $answer = $this->upload($this->periodId, $this->filedXml($appendix));
+        self::assertSame(200, $answer['status'], json_encode($answer, JSON_UNESCAPED_UNICODE));
+        self::assertContains('365.100', array_column($answer['body']['suggestions'], 'account_code'));
+        self::assertNull($answer['body']['prior_period']);
+        self::assertSame(StatementOverrideSuggester::PRIOR_SKIPPED . StatementOverrideSuggester::PRIOR_UNBUILDABLE, $answer['body']['period_notice']);
+        self::assertNotSame(StatementOverrideSuggester::PRIOR_UNBUILDABLE, ErrorCatalog::lookup(StatementOverrideSuggester::PRIOR_UNBUILDABLE, 'en'));
+
+        // Ruční vyhláška 504 u roku bez podvojného účetnictví: důvodem není vyhláška, ale způsob vedení.
+        $this->overrides->save($this->supplierId, $this->versionId, [], $this->userId);
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET tax_accounting_decree = '504' WHERE id = ?")->execute([$this->supplierId]);
+        $pdo->prepare('DELETE FROM supplier_accounting_modes WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $pdo->prepare("INSERT INTO supplier_accounting_modes (supplier_id, effective_from, accounting_mode) VALUES (?, '1900-01-01', 'tax_evidence'), (?, ?, 'double_entry')")
+            ->execute([$this->supplierId, $this->supplierId, self::YEAR . '-01-01']);
+        $manual = $this->upload($this->periodId, $this->filedXml($appendix));
+        self::assertSame([200, StatementOverrideSuggester::PRIOR_SKIPPED . StatementOverrideSuggester::PRIOR_NOT_DOUBLE_ENTRY],
+            [$manual['status'], $manual['body']['period_notice'] ?? null], json_encode($manual, JSON_UNESCAPED_UNICODE));
+        self::assertNotSame(StatementOverrideSuggester::PRIOR_NOT_DOUBLE_ENTRY, ErrorCatalog::lookup(StatementOverrideSuggester::PRIOR_NOT_DOUBLE_ENTRY, 'en'));
+    }
+
     /** Odmítnutí daňovou vrstvou až při sestavení přílohy (změna rámce uvnitř období) je také 422 s důvodem, ne 500. */
     public function testFrameworkChangeInsideThePeriodIsAnInputError(): void
     {
@@ -508,6 +540,27 @@ final class StatementOverridesTest extends TestCase
         self::assertSame(self::YEAR - 1, $answer['body']['prior_period']['year']);
         $byAccount = array_column($answer['body']['prior_period']['suggestions'], null, 'account_code');
         self::assertSame(self::YEAR - 1, $byAccount['365.100']['overrides'][0]['valid_to_year'] ?? null);
+    }
+
+    /** Nahrané přiznání jiné firmy se odmítne ještě před obdobím; vlastní archiv se podle IČO neposuzuje. */
+    public function testUploadedReturnOfAnotherCompanyIsRefused(): void
+    {
+        $this->db->pdo()->prepare("UPDATE supplier SET ic = '01234567' WHERE id = ?")->execute([$this->supplierId]);
+        $appendix = $this->longTermAppendix();
+        $withIc = fn (string $ic, string $xml): string => str_replace('</DPPDP9>', '<VetaP rod_c="' . $ic . '"/></DPPDP9>', $xml);
+
+        foreach ([$this->filedXml($appendix), $this->filedXml($appendix, ...self::FISCAL_YEAR)] as $xml) {
+            $foreign = $this->upload($this->periodId, $withIc('12345679', $xml));
+            self::assertSame([422, 'filed_other_company', DppoReconciliationService::OTHER_COMPANY . '12345679 / 01234567'],
+                [$foreign['status'], $foreign['body']['error']['code'] ?? null, $foreign['body']['error']['message'] ?? null]);
+        }
+        self::assertSame(200, $this->upload($this->periodId, $withIc('1234567', $this->filedXml($appendix)))['status'], 'Úvodní nula nerozhoduje.');
+
+        $this->db->pdo()->prepare("UPDATE supplier SET ic = '' WHERE id = ?")->execute([$this->supplierId]);
+        self::assertSame(200, $this->upload($this->periodId, $withIc('12345679', $this->filedXml($appendix)))['status'], 'Bez vlastního IČO firmu porovnat nejde.');
+        $this->db->pdo()->prepare("UPDATE supplier SET ic = '01234567' WHERE id = ?")->execute([$this->supplierId]);
+
+        $this->assertSuggestsFrom($this->archiveFiled(self::YEAR, $withIc('12345679', $this->filedXml($appendix))), self::YEAR);
     }
 
     // ── fixtures ─────────────────────────────────────────────────────────────

@@ -309,7 +309,8 @@ přiznání. Přiznání, které v evidenci není, lze nahrát jako XML přes
 
 Přiznání patří k účetnímu období se stejným začátkem a koncem, u hospodářského
 roku tedy k roku, kterým je období označené, ne k roku, ve kterém končí.
-Přiznání za jiné období aplikace odmítne a uvede proč. Liší-li se jen den
+Přiznání za jiné období nebo nahrané přiznání jiné firmy aplikace odmítne
+a uvede proč. Liší-li se jen den
 začátku v témže roce (třeba den vzniku firmy proti 1. lednu), návrh připraví
 a na rozdíl upozorní.
 

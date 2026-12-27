@@ -645,7 +645,7 @@ final class FiledDppoImporter
         }
         $filedIc = trim((string) ($parsed['supplier']['ic'] ?? ''));
         $ic = trim((string) $ic);
-        if ($filedIc !== '' && $ic !== '' && ltrim($filedIc, '0') !== ltrim($ic, '0')) {
+        if (DppoReconciliationService::isOtherCompany($filedIc, $ic)) {
             throw new TaxReturnException('filed_other_company', DppoReconciliationService::OTHER_COMPANY . $filedIc . ' / ' . $ic, 422);
         }
     }
