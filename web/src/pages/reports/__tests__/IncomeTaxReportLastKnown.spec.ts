@@ -98,6 +98,18 @@ async function mountPage(state: ReturnType<typeof makeState>) {
   return page
 }
 
+// Změna částky je upozornění, ne chyba: uložení proběhlo.
+async function expectNotice(shown = true) {
+  await flushPromises()
+  const notice = wrapper!.find('[data-test="last-known-changed"]')
+  expect(notice.exists()).toBe(shown)
+  if (!shown) return
+  expect(notice.text()).toBe('taxReturn.last_known_changed')
+  expect(notice.classes()).toContain('bg-warning-50')
+  expect((wrapper!.vm as unknown as Page).error).toBe('')
+  expect(wrapper!.findAll('.bg-danger-50').some(box => box.text().includes('taxReturn.last_known_changed'))).toBe(false)
+}
+
 describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
   beforeEach(() => {
     m.route = reactive({ query: {} })
@@ -119,7 +131,7 @@ describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
     await flushPromises()
     expect(m.saveInputs.mock.calls[0][2]).toMatchObject({ last_known_tax: null, last_known_loss: null })
     expect(page.inputs).toMatchObject({ last_known_tax: 12000, last_known_loss: 500 })
-    expect(page.error).toBe('taxReturn.last_known_changed')
+    await expectNotice()
   })
 
   it('částku potvrzenou zápisem do pole uloží, i když se shoduje s návrhem', async () => {
@@ -140,10 +152,11 @@ describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
     page.dirty = false // Uložit se musí i bez rozepsaných změn, jinak by se nová částka nenačetla.
     await page.finalize()
     expect(m.finalize).not.toHaveBeenCalled()
-    expect(page.error).toBe('taxReturn.last_known_changed')
+    await expectNotice()
     expect(page.inputs).toMatchObject({ last_known_tax: 12000, last_known_loss: 500 })
     await page.finalize()
     expect(m.finalize).toHaveBeenCalledTimes(1)
+    await expectNotice(false)
   })
 
   it('novou částku ukáže před uzamčením i po uložení rozepsaných změn', async () => {
@@ -160,10 +173,9 @@ describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
     m.get.mockResolvedValue(makeState({}, 12000, 500))
     await page.refreshPrefinalize()
     expect(page.inputs.last_known_tax).toBe(12000)
-    expect(page.error).toBe('taxReturn.last_known_changed')
-    page.error = ''
-    await page.refreshPrefinalize()
-    expect(page.error).toBe('')
+    await expectNotice()
+    await page.save()
+    await expectNotice(false)
 
     // Při jiné hlášce zůstane i původní částka, změnu ohlásí až uložení před finalizací.
     page.error = 'jiná chyba'
@@ -174,7 +186,7 @@ describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
     m.saveInputs.mockResolvedValue(makeState({}, 13000, 500))
     await page.finalize()
     expect(m.finalize).not.toHaveBeenCalled()
-    expect(page.error).toBe('taxReturn.last_known_changed')
+    await expectNotice()
     expect(page.inputs.last_known_tax).toBe(13000)
     page.error = ''
 

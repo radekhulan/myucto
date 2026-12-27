@@ -185,6 +185,8 @@ function cashJournalLink(c: { key: string, value?: Record<string, unknown> | nul
 const isFinal = computed(() => state.value?.return.status === 'final')
 const computed_ = computed(() => state.value?.computed)
 const exportWarning = ref('')
+// Poslední známá daň nebo ztráta se od posledního zobrazení změnila. Uložení proběhlo, nejde o chybu.
+const knownChanged = ref(false)
 const warnings = computed(() => [...(state.value?.warnings ?? []), ...(exportWarning.value ? [exportWarning.value] : [])])
 const taxLosses = computed(() => (state.value as any)?.tax_losses ?? { losses: [], available_total: 0, suggested: 0, carry_years: 5 })
 
@@ -458,6 +460,7 @@ async function load() {
   error.value = ''
   errorCode.value = ''
   exportWarning.value = ''
+  knownChanged.value = false
   try {
     const s = await taxReturnApi.get(type.value, year.value, variant.value, seqParam())
     if (request !== loadRequest) return
@@ -523,7 +526,7 @@ async function save(): Promise<boolean> {
     hydrateInputs(s.return.inputs, s.last_known_tax_suggested)
     resetFilingPreview()
     // Základ rozdílu mohlo mezitím změnit zaznamenané podání, uživatel ho musí vidět dřív, než přiznání uzamkne.
-    if (variant.value === 'dodatecne' && shownKnown() !== known) error.value = t('taxReturn.last_known_changed')
+    knownChanged.value = variant.value === 'dodatecne' && shownKnown() !== known
     return true
   } catch (e: any) {
     if (request !== loadRequest) return false
@@ -558,7 +561,7 @@ async function finalize() {
   if ((variant.value === 'dodatecne' || dirty.value || hasUnsavedEdits() || hasInvalidItems()) && !await save()) return
   if (!state.value || isFinal.value || loading.value) return
   // Uložení ohlásilo změnu základu rozdílu.
-  if (error.value) return
+  if (knownChanged.value) return
   saving.value = true
   try {
     state.value = await taxReturnApi.finalize(type.value, year.value, state.value!.return.row_version, variant.value, seqParam(), state.value!.nonprofit_filing_proof_hash)
@@ -1100,7 +1103,7 @@ async function refreshPrefinalize() {
       error.value = ''
       errorCode.value = ''
     }
-    if (variant.value === 'dodatecne' && !hasUnsavedEdits() && shownKnown() !== known) error.value = t('taxReturn.last_known_changed')
+    if (variant.value === 'dodatecne' && !hasUnsavedEdits() && shownKnown() !== known) knownChanged.value = true
   } catch (e) {
     // Kontrola zůstane podle posledního načtení. Skončila-li jiným důvodem, původní už neplatí; výpadek hlášku nemění.
     if (same() && apiErrorCode(e) && ((e as { response?: { status?: number } }).response?.status ?? 400) < 500) showError(e)
@@ -1550,6 +1553,9 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
       </div>
 
       <!-- Warnings (společné) -->
+      <div v-if="knownChanged" role="status" class="bg-warning-50 border border-warning-500/40 rounded-md p-3 text-sm text-warning-700 mb-4" data-test="last-known-changed">
+        {{ t('taxReturn.last_known_changed') }}
+      </div>
       <div v-if="warnings.length" class="bg-warning-50 border border-warning-500/40 rounded-md p-3 text-sm text-warning-700 mb-4">
         <strong>{{ t('taxReturn.warnings') }}:</strong>
         <ul class="mt-1 list-disc list-inside">
