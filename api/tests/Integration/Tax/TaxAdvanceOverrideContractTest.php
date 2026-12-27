@@ -39,6 +39,8 @@ final class TaxAdvanceOverrideContractTest extends TestCase
     private const GENERATE = '/api/v1/tax-return/{type}/{year}/advances/generate';
     private const GENERATE_PERIOD = '/api/v1/tax-return/{type}/{year}/advances/generate-period';
     private const CONFIRM_ALL = '/api/v1/tax-return/{type}/{year}/advances/confirm-all';
+    private const AMOUNT = self::ADVANCES . '/{scheduleId}/amount';
+    private const CONFIRM = self::ADVANCES . '/{scheduleId}/confirm';
     private const UPCOMING = '/api/v1/tax-return/advances/upcoming';
     private const YEAR = 2048;
 
@@ -88,10 +90,10 @@ final class TaxAdvanceOverrideContractTest extends TestCase
     {
         $required = $this->schemaParts($this->requestSchema(self::COLLECTION, 'post'))['required'];
         $all = $this->documentedBody($this->requestProperties(self::COLLECTION, 'post'), self::YEAR);
-        self::assertSame(['effective_from'], $required);
+        self::assertSame(['effective_from', 'amount'], $required);
         $saved = $this->send('post', self::COLLECTION, 200, array_intersect_key($all, array_flip($required)))->override;
         self::assertNull($saved->effective_to);
-        self::assertEqualsWithDelta(0.0, $saved->amount, 0.001);
+        self::assertEquals($all['amount'], $saved->amount);
         self::assertSame('quarterly', $saved->periodicity);
         self::assertSame('fu_decision', $saved->source);
         self::assertNull($saved->note);
@@ -123,14 +125,14 @@ final class TaxAdvanceOverrideContractTest extends TestCase
         $id = $this->send('post', self::COLLECTION, 200, [
             'effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-06-30', 'amount' => 1000,
         ])->override->id;
-        self::assertSame('override_overlap', $this->send('post', self::COLLECTION, 409, ['effective_from' => self::YEAR . '-06-30'])->error->code);
-        $second = $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-07-01'])->override->id;
+        self::assertSame('override_overlap', $this->send('post', self::COLLECTION, 409, ['effective_from' => self::YEAR . '-06-30', 'amount' => 1000])->error->code);
+        $second = $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-07-01', 'amount' => 1000])->override->id;
         self::assertSame('override_overlap', $this->send('put', self::ITEM, 409, ['effective_from' => self::YEAR . '-06-30'], $second)->error->code);
         self::assertSame('invalid_range', $this->send('put', self::ITEM, 422, ['effective_to' => (self::YEAR - 1) . '-12-31'], $id)->error->code);
         self::assertTrue($this->send('delete', self::ITEM, 200, id: $second)->deleted);
         self::assertFalse($this->send('delete', self::ITEM, 200, id: $second)->deleted, 'Opakované smazání není chyba.');
         self::assertSame('override_not_found', $this->send('put', self::ITEM, 404, ['effective_from' => self::YEAR . '-07-01'], $second)->error->code);
-        self::assertSame('invalid_range', $this->send('put', self::ITEM, 422, ['amount' => 1], $second)->error->code, 'Bez uloženého rozhodnutí není odkud vzít začátek.');
+        self::assertSame('override_not_found', $this->send('put', self::ITEM, 404, ['amount' => 1], $second)->error->code);
     }
 
     public function testScheduleResponsesMatchTheDocumentation(): void
@@ -160,15 +162,7 @@ final class TaxAdvanceOverrideContractTest extends TestCase
     public function testMatchResponseMatchesTheDocumentation(): void
     {
         $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-12-31', 'amount' => 20000]);
-        $this->pdo->prepare("UPDATE supplier SET dic = 'CZ12345678' WHERE id = ?")->execute([$this->supplier]);
-        $this->pdo->prepare("INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, account_number, bank_code)
-            VALUES (?, 'CZK', 'CZK test', 'Kc', 'Koruna', 'Koruna', '1000000005', '0100')")->execute([$this->supplier]);
-        $this->pdo->prepare("INSERT INTO bank_statements (file_name, file_hash, account_number, bank_code, currency, statement_date, transaction_count)
-            VALUES ('test.gpc', ?, '1000000005', '0100', 'CZK', ?, 2)")->execute([hash('sha256', uniqid('contract', true)), self::YEAR . '-12-31']);
-        $statement = (int) $this->pdo->lastInsertId();
-        $payment = $this->pdo->prepare("INSERT INTO bank_transactions (statement_id, posted_at, amount, currency, variable_symbol) VALUES (?, ?, ?, 'CZK', '12345678')");
-        $payment->execute([$statement, self::YEAR . '-06-14', -20000]);
-        $payment->execute([$statement, self::YEAR . '-12-14', -5000]);
+        $this->bankPayments([self::YEAR . '-06-14' => -20000, self::YEAR . '-12-14' => -5000]);
 
         $result = $this->assertDocumentedKeys('post', self::MATCH, $this->send('post', self::MATCH, 200));
         self::assertSame(1, $result->matched);
@@ -229,24 +223,176 @@ final class TaxAdvanceOverrideContractTest extends TestCase
         $this->assertStored(['effective_to' => null] + $body, $this->send('put', self::ITEM, 200, ['effective_to' => null], $id)->override);
     }
 
-    /** Popsané zacházení s hodnotami, které server neodmítá. Zpřísní-li se vstup, změň i popis v `openapi.yaml`. */
-    public function testDocumentedHandlingOfUnusableValues(): void
+    /** Hodnota, která nejde uložit beze změny, skončí chybou u pole a nic nezapíše. */
+    public function testUnusableDecisionValuesAreRejected(): void
     {
-        $saved = $this->send('post', self::COLLECTION, 200, [
-            'effective_from' => '2047-02-31', 'effective_to' => '30.6.2047', 'periodicity' => 'monthly', 'source' => 'synthetic',
-        ])->override;
-        self::assertSame('2047-03-03', $saved->effective_from);
-        self::assertNull($saved->effective_to);
-        self::assertSame('quarterly', $saved->periodicity);
-        self::assertSame('fu_decision', $saved->source);
-        $saved = $this->send('put', self::ITEM, 200, ['effective_to' => '2047-06-31', 'note' => str_repeat('ž', 256)], $saved->id)->override;
-        self::assertSame('2047-07-01', $saved->effective_to);
-        self::assertSame(str_repeat('ž', 255), $saved->note);
-        $saved = $this->send('put', self::ITEM, 200, ['effective_to' => '2047-12-31T00:00:00'], $saved->id)->override;
-        self::assertSame('2047-12-31', $saved->effective_to);
-        self::assertSame('invalid_range', $this->send('post', self::COLLECTION, 422, ['effective_from' => '1.1.2048'])->error->code);
+        $valid = ['effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-12-31', 'amount' => 20000, 'periodicity' => 'semiannual', 'source' => 'manual'];
+        $invalid = [
+            'effective_from' => ['invalid_range', ['2048-02-31', '1.1.2048', '2048-01-01T00:00:00', 20480101, ['2048-01-01']]],
+            'effective_to' => ['invalid_range', ['2048-06-31', '30.6.2048', '2048-12-31T00:00:00', 20481231, ['2048-12-31']]],
+            'periodicity' => ['advance_decision_invalid', ['monthly', '', null, 1, ['quarterly']]],
+            'source' => ['advance_decision_invalid', ['synthetic', '', null, 1, ['manual']]],
+            'amount' => ['advance_amount_invalid', ['', ' ', null, -100, 'abc', 1000000000000, [20000]]],
+        ];
+        $reject = function (string $method, string $path, ?int $id) use ($invalid, $valid): void {
+            foreach ($invalid as $field => [$code, $values]) {
+                foreach ($values as $value) {
+                    $error = $this->send($method, $path, 422, [$field => $value] + ($id === null ? $valid : []), $id)->error;
+                    self::assertSame($code, $error->code, $method . ' ' . $field . ' ' . json_encode($value));
+                    self::assertSame([$field], array_keys(get_object_vars($error->fields)), $method . ' ' . $field);
+                }
+            }
+        };
+        $reject('post', self::COLLECTION, null);
+        self::assertSame('advance_amount_invalid', $this->send('post', self::COLLECTION, 422, array_diff_key($valid, ['amount' => 0]))->error->code);
+        self::assertSame([], $this->rows('tax_advance_overrides'));
+
+        $id = $this->send('post', self::COLLECTION, 200, $valid)->override->id;
+        $before = [$this->rows('tax_advance_overrides'), $this->rows('tax_advance_schedules')];
+        $reject('put', self::ITEM, $id);
+        self::assertSame('invalid_range', $this->send('put', self::ITEM, 422, ['effective_from' => null], $id)->error->code);
+        self::assertSame($before, [$this->rows('tax_advance_overrides'), $this->rows('tax_advance_schedules')]);
+
+        self::assertEquals(20000, $this->send('put', self::ITEM, 200, ['note' => str_repeat('ž', 256)], $id)->override->amount, 'Vynechaná částka zůstane.');
+        self::assertSame(str_repeat('ž', 255), $this->rows('tax_advance_overrides')[0]['note']);
+        self::assertEquals(0, $this->send('put', self::ITEM, 200, ['amount' => 0], $id)->override->amount, 'Výslovná nula platí.');
+        self::assertNull($this->send('put', self::ITEM, 200, ['effective_to' => ''], $id)->override->effective_to);
         self::assertSame('validation_failed', $this->send('get', self::COLLECTION, 400, year: 2019)->error->code);
         self::assertSame('validation_failed', $this->send('get', self::COLLECTION, 400, year: 2051)->error->code);
+    }
+
+    /** Čtení přes API token (i MCP) nespáruje platby ani nepředvyplní přiznání, otevření v aplikaci ano. */
+    public function testReadingWithApiTokenChangesNothing(): void
+    {
+        $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-12-31', 'amount' => 20000]);
+        $this->bankPayments([self::YEAR . '-06-14' => -20000]);
+        $this->pdo->prepare("INSERT INTO income_tax_returns (supplier_id, year, taxpayer_type, status, inputs) VALUES (?, ?, 'po', 'draft', '{}')")
+            ->execute([$this->supplier, self::YEAR]);
+        $state = fn (): array => [$this->rows('tax_advance_schedules'), $this->rows('income_tax_returns')];
+        $before = $state();
+        foreach ([self::COLLECTION, self::ADVANCES] as $path) {
+            $this->send('get', $path, 200, auth: 'bearer');
+            self::assertSame($before, $state(), $path);
+        }
+        $this->send('get', self::COLLECTION, 200);
+        [$schedules, $returns] = $state();
+        self::assertContains('paid', array_column($schedules, 'status'));
+        self::assertEquals(20000, json_decode((string) $returns[0]['inputs'], true)['tax_paid_advances'] ?? null);
+    }
+
+    public function testDecisionOfAnotherTaxpayerTypeIsNotFound(): void
+    {
+        $id = $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-12-31', 'amount' => 20000])->override->id;
+        $before = [$this->rows('tax_advance_overrides'), $this->rows('tax_advance_schedules')];
+        self::assertSame('override_not_found', $this->send('put', self::ITEM, 404, ['amount' => 5000], $id, type: 'fo')->error->code);
+        self::assertSame('override_not_found', $this->send('delete', self::ITEM, 404, id: $id, type: 'fo')->error->code);
+        self::assertSame($before, [$this->rows('tax_advance_overrides'), $this->rows('tax_advance_schedules')]);
+    }
+
+    /** Konec se uloží beze změny, předpisy vzniknou jen pro roky, které jde otevřít. */
+    public function testDistantEndCreatesSchedulesOnlyForYearsThatCanBeOpened(): void
+    {
+        $years = fn (): array => array_values(array_unique(array_map(static fn (array $r): int => (int) $r['period_year'], $this->rows('tax_advance_schedules'))));
+        $id = $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'effective_to' => '2060-12-31', 'amount' => 1000])->override->id;
+        self::assertSame([2048, 2049, 2050], $years());
+        self::assertSame('9999-12-31', $this->send('put', self::ITEM, 200, ['effective_to' => '9999-12-31'], $id)->override->effective_to);
+        self::assertSame([2048, 2049, 2050], $years());
+
+        // Předpisy založené dřív za vzdálený rok se s rozhodnutím přepočtou i zruší.
+        $this->pdo->prepare("INSERT INTO tax_advance_schedules (supplier_id, taxpayer_type, advance_kind, period_year, seq_no, amount, due_date) VALUES (?, 'po', 'tax', 2055, 1, 1000, '2055-03-15')")
+            ->execute([$this->supplier]);
+        $this->send('put', self::ITEM, 200, ['amount' => 3000], $id);
+        self::assertSame([2048, 2049, 2050, 2055], $years());
+        self::assertSame(['3000.00'], array_values(array_unique(array_column($this->rows('tax_advance_schedules'), 'amount'))));
+        $this->send('delete', self::ITEM, 200, id: $id);
+        self::assertSame([], $years());
+
+        // Dávný začátek: první rok jako u otevřeného konce a pak roky, které jde otevřít.
+        $this->send('post', self::COLLECTION, 200, ['effective_from' => '1000-01-01', 'effective_to' => '2021-12-31', 'amount' => 1000]);
+        self::assertSame([1000, 2020, 2021], $years());
+    }
+
+    public function testScheduleAmountIsNeverRewritten(): void
+    {
+        $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-12-31', 'amount' => 20000]);
+        $id = (int) $this->rows('tax_advance_schedules')[0]['id'];
+        $before = $this->rows('tax_advance_schedules');
+        foreach ([-100, '-0.01', 1000000000000, '1e400'] as $amount) {
+            $error = $this->send('post', self::AMOUNT, 422, ['amount' => $amount], $id)->error;
+            self::assertSame(['advance_amount_invalid', ['amount']], [$error->code, array_keys(get_object_vars($error->fields))]);
+        }
+        foreach ([['amount' => 'abc'], []] as $body) {
+            self::assertSame('validation_failed', $this->send('post', self::AMOUNT, 400, $body, $id)->error->code);
+        }
+        self::assertSame($before, $this->rows('tax_advance_schedules'));
+        foreach (['999999999999.99' => 999999999999.99, '0.00' => null, '150.50' => 150.5] as $stored => $amount) {
+            $this->send('post', self::AMOUNT, 200, ['amount' => $amount], $id);
+            self::assertSame((string) $stored, $this->rows('tax_advance_schedules')[0]['amount']);
+        }
+    }
+
+    public function testPaymentConfirmationRejectsUnusableValues(): void
+    {
+        $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-12-31', 'amount' => 20000]);
+        $before = $this->rows('tax_advance_schedules');
+        $ids = array_map(intval(...), array_column($before, 'id'));
+        foreach ([-100, 'abc', 0, '0', 0.004, 1000000000000, [20000], false] as $amount) {
+            $error = $this->send('post', self::CONFIRM, 422, ['amount' => $amount], $ids[0])->error;
+            self::assertSame(['advance_amount_invalid', ['amount']], [$error->code, array_keys(get_object_vars($error->fields))], json_encode($amount));
+        }
+        foreach (['2048-02-31', 'abc', '15.6.2048', 20480615, ['2048-06-15']] as $paidOn) {
+            $error = $this->send('post', self::CONFIRM, 422, ['paid_on' => $paidOn], $ids[0])->error;
+            self::assertSame(['advance_paid_on_invalid', ['paid_on']], [$error->code, array_keys(get_object_vars($error->fields))], json_encode($paidOn));
+        }
+        self::assertSame($before, $this->rows('tax_advance_schedules'));
+
+        foreach ([[], ['amount' => null, 'paid_on' => null], ['amount' => '', 'paid_on' => '']] as $i => $body) {
+            $this->send('post', self::CONFIRM, 200, $body, $ids[$i]);
+            $row = $this->rows('tax_advance_schedules')[$i];
+            self::assertSame(['paid', '20000.00', $row['due_date']], [$row['status'], $row['paid_amount'], $row['paid_on']]);
+        }
+        $this->send('post', self::CONFIRM, 200, ['amount' => 60.5, 'paid_on' => '2048-12-20'], $ids[3]);
+        $row = $this->rows('tax_advance_schedules')[3];
+        self::assertSame(['60.50', '2048-12-20'], [$row['paid_amount'], $row['paid_on']]);
+    }
+
+    /** `GET …/advances` parametry přiznání nečte, dokumentace je nesmí slibovat. */
+    public function testScheduleListDocumentsNoQueryParameters(): void
+    {
+        $names = array_map(static fn (stdClass $p): string => $p->name ?? basename((string) $p->{'$ref'}), self::openApi()->paths->{self::ADVANCES}->parameters);
+        self::assertSame(['SupplierIdHeader', 'type', 'year'], $names);
+    }
+
+    public function testDocumentedAmountLimitsMatchTheServer(): void
+    {
+        $amount = $this->requestProperties(self::COLLECTION, 'post')['amount'];
+        self::assertSame([0, \MyInvoice\Service\Tax\Return\StorableAmount::MAX_COLUMN], [$amount->minimum, $amount->maximum]);
+        foreach ([$amount->minimum, $amount->maximum] as $i => $limit) {
+            $year = self::YEAR + $i;
+            $saved = $this->send('post', self::COLLECTION, 200, ['effective_from' => "$year-01-01", 'effective_to' => "$year-12-31", 'amount' => $limit])->override;
+            self::assertEquals($limit, $saved->amount);
+        }
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function rows(string $table): array
+    {
+        return $this->pdo->query("SELECT * FROM $table WHERE supplier_id = {$this->supplier} ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** @param array<string,int> $payments datum => částka, VS firmy je 12345678 */
+    private function bankPayments(array $payments): void
+    {
+        $this->pdo->prepare("UPDATE supplier SET dic = 'CZ12345678' WHERE id = ?")->execute([$this->supplier]);
+        $this->pdo->prepare("INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, account_number, bank_code)
+            VALUES (?, 'CZK', 'CZK test', 'Kc', 'Koruna', 'Koruna', '1000000005', '0100')")->execute([$this->supplier]);
+        $this->pdo->prepare("INSERT INTO bank_statements (file_name, file_hash, account_number, bank_code, currency, statement_date, transaction_count)
+            VALUES ('test.gpc', ?, '1000000005', '0100', 'CZK', ?, ?)")->execute([hash('sha256', uniqid('contract', true)), self::YEAR . '-12-31', count($payments)]);
+        $statement = (int) $this->pdo->lastInsertId();
+        $payment = $this->pdo->prepare("INSERT INTO bank_transactions (statement_id, posted_at, amount, currency, variable_symbol) VALUES (?, ?, ?, 'CZK', '12345678')");
+        foreach ($payments as $date => $amount) {
+            $payment->execute([$statement, $date, $amount]);
+        }
     }
 
     private function assertDocumentedKeys(string $method, string $path, stdClass $value): stdClass
@@ -294,13 +440,13 @@ final class TaxAdvanceOverrideContractTest extends TestCase
     }
 
     /** @param array<string,mixed> $body */
-    private function send(string $method, string $path, int $status, array $body = [], ?int $id = null, int $year = self::YEAR, string $type = 'po'): stdClass
+    private function send(string $method, string $path, int $status, array $body = [], ?int $id = null, int $year = self::YEAR, string $type = 'po', string $auth = 'session'): stdClass
     {
-        $url = strtr(str_replace('/api/v1/', '/api/', $path), ['{type}' => $type, '{year}' => (string) $year, '{overrideId}' => (string) $id]);
+        $url = strtr(str_replace('/api/v1/', '/api/', $path), ['{type}' => $type, '{year}' => (string) $year, '{overrideId}' => (string) $id, '{scheduleId}' => (string) $id]);
         $request = (new ServerRequestFactory())->createServerRequest(strtoupper($method), $url)
             ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplier)
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => 1, 'role' => 'accountant'])
-            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, $auth)
             ->withParsedBody($body);
         $response = $this->app->handle($request);
         $json = (string) $response->getBody();
@@ -346,7 +492,7 @@ final class TaxAdvanceOverrideContractTest extends TestCase
             self::$openApi = Yaml::parse(
                 "paths:\n" . self::sections($source, 2, [
                     self::COLLECTION, self::ITEM, self::GENERATE, self::GENERATE_PERIOD, self::CONFIRM_ALL, self::UPCOMING,
-                    self::ADVANCES, self::MATCH,
+                    self::ADVANCES, self::MATCH, self::AMOUNT, self::CONFIRM,
                 ])
                 . "components:\n  schemas:\n" . self::sections($source, 4, [
                     'Error', 'TaxAdvanceConfirmAllResult', 'TaxAdvanceExcludedPayment', 'TaxAdvanceGeneratedCounts', 'TaxAdvanceMatchResult', 'TaxAdvanceOverride', 'TaxAdvanceOverrideInput', 'TaxAdvanceOverridesOverview', 'TaxAdvanceSchedule', 'TaxAdvanceUpcoming', 'TaxAdvanceYearSchedules',

@@ -95,6 +95,10 @@ final class TaxAdvanceScheduleService
      */
     private const TAX_AMOUNT_MATCH_RATIO = 0.30;
 
+    private const INVALID_CHOICES = 'Rozhodnutí o zálohách se neuložilo, zkontrolujte periodicitu a zdroj';
+    private const UNKNOWN_PERIODICITY = 'Neznámá periodicita. Použijte quarterly, semiannual, annual nebo none.';
+    private const UNKNOWN_SOURCE = 'Neznámý zdroj. Použijte fu_decision nebo manual.';
+
     /**
      * Předčíslí berních účtů FÚ (číselník daní), kterými banka rozlišuje typ daně na
      * odchozí platbě (protiúčet `counterparty_account`). Pro zálohy §38a nás zajímá jen
@@ -886,8 +890,7 @@ final class TaxAdvanceScheduleService
         string $source,
     ): array {
         $effectiveTo = $this->normalizeTo($effectiveTo);
-        $periodicity = $this->normalizePeriodicity($periodicity);
-        $source = $source === 'manual' ? 'manual' : 'fu_decision';
+        self::assertKnownChoices($periodicity, $source);
         $this->assertValidRange($effectiveFrom, $effectiveTo);
         $this->assertNoOverlap($supplierId, $type, $effectiveFrom, $effectiveTo, null);
         $periodYear = (int) substr($effectiveFrom, 0, 4);
@@ -917,8 +920,7 @@ final class TaxAdvanceScheduleService
         }
         $type = (string) $existing['taxpayer_type'];
         $effectiveTo = $this->normalizeTo($effectiveTo);
-        $periodicity = $this->normalizePeriodicity($periodicity);
-        $source = $source === 'manual' ? 'manual' : 'fu_decision';
+        self::assertKnownChoices($periodicity, $source);
         $this->assertValidRange($effectiveFrom, $effectiveTo);
         $this->assertNoOverlap($supplierId, $type, $effectiveFrom, $effectiveTo, $id);
         $periodYear = (int) substr($effectiveFrom, 0, 4);
@@ -937,9 +939,19 @@ final class TaxAdvanceScheduleService
         return $this->overrides->deleteById($supplierId, $id);
     }
 
-    private function normalizePeriodicity(string $periodicity): string
+    /** @throws TaxReturnException u hodnoty, kterou číselník nezná */
+    private static function assertKnownChoices(string $periodicity, string $source): void
     {
-        return in_array($periodicity, ['quarterly', 'semiannual', 'annual', 'none'], true) ? $periodicity : 'quarterly';
+        $fields = [];
+        if (!in_array($periodicity, ['quarterly', 'semiannual', 'annual', 'none'], true)) {
+            $fields['periodicity'] = self::UNKNOWN_PERIODICITY;
+        }
+        if (!in_array($source, ['fu_decision', 'manual'], true)) {
+            $fields['source'] = self::UNKNOWN_SOURCE;
+        }
+        if ($fields !== []) {
+            throw new TaxReturnException('advance_decision_invalid', self::INVALID_CHOICES, 422, fields: $fields);
+        }
     }
 
     private function normalizeTo(?string $effectiveTo): ?string
@@ -1008,7 +1020,7 @@ final class TaxAdvanceScheduleService
         if ($schedule === null || $schedule['status'] !== 'planned') {
             return false;
         }
-        $amount = $amount !== null && $amount > 0 ? $amount : (float) $schedule['amount'];
+        $amount ??= (float) $schedule['amount'];
         $paidOn = $paidOn !== null && $paidOn !== '' ? $paidOn : (string) $schedule['due_date'];
         return $this->schedules->markPaidManual($supplierId, $id, $amount, $paidOn);
     }

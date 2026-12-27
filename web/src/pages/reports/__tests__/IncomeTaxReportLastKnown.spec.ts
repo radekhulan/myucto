@@ -14,6 +14,8 @@ const m = vi.hoisted(() => ({
   saveProfile: vi.fn(),
   revealFamily: vi.fn(),
   createAdvanceOverride: vi.fn(),
+  updateAdvanceAmount: vi.fn(),
+  advances: vi.fn(),
   success: vi.fn(),
   warning: vi.fn(),
 }))
@@ -26,11 +28,12 @@ vi.mock('@/api/taxReturn', () => ({
     prefinalizeCheck: m.prefinalizeCheck,
     saveInputs: m.saveInputs,
     createAdvanceOverride: m.createAdvanceOverride,
+    updateAdvanceAmount: m.updateAdvanceAmount,
     reportPdfUrl: () => '/api/tax-return/fo/2025/pdf',
     xmlUrl: () => '/api/tax-return/fo/2025/xml',
     previewXmlUrl: () => '/api/tax-return/fo/2025/xml/preview',
     advanceOverrides: vi.fn().mockResolvedValue({ overrides: [], schedules: [] }),
-    advances: vi.fn().mockResolvedValue({ schedules: [] }),
+    advances: m.advances,
     insurance: vi.fn().mockResolvedValue(null),
   },
 }))
@@ -91,6 +94,7 @@ function makeState(inputs: Record<string, unknown> = {}, tax = 10000, loss = 0) 
 }
 
 let wrapper: VueWrapper | null = null
+beforeEach(() => { m.advances.mockReset().mockResolvedValue({ schedules: [] }) })
 type Page = { inputs: Record<string, unknown>; save: () => Promise<boolean>; finalize: () => Promise<void>; reopen: () => Promise<void>; refreshPrefinalize: () => Promise<void>; error: string; dirty: boolean; activeTab: string; selectVariant: (v: string) => void }
 
 async function mountPage(state: ReturnType<typeof makeState>) {
@@ -271,7 +275,7 @@ describe('IncomeTaxReport.vue: částka rozhodnutí FÚ o zálohách', () => {
     await flushPromises()
     const input = wrapper!.get('[data-testid=override-amount]')
     for (const [value, badInput, error] of [['-1', false, 'taxReturn.amount_error.negative_amount'],
-      ['1000000000000', false, 'taxReturn.amount_error.too_large_advance'], ['', true, 'taxReturn.item_error.not_number']] as const) {
+      ['1000000000000', false, 'taxReturn.amount_error.too_large_advance'], ['', false, 'taxReturn.amount_error.required_advance'], ['', true, 'taxReturn.item_error.not_number']] as const) {
       Object.defineProperty(input.element, 'validity', { configurable: true, value: { badInput } })
       await input.setValue(value)
       expect(wrapper!.findAll('[data-testid=amount-error]').map(e => e.text())).toEqual([error])
@@ -283,5 +287,43 @@ describe('IncomeTaxReport.vue: částka rozhodnutí FÚ o zálohách', () => {
     expect(wrapper!.find('[data-testid=amount-error]').exists()).toBe(false)
     await page.saveOverrideEntry()
     expect(m.createAdvanceOverride.mock.calls[0]![2]).toMatchObject({ amount: 0 })
+  })
+
+  it('nečitelné datum účinnosti drží formulář rozhodnutí neplatný, prázdný konec ne', async () => {
+    const page = await mountPage(makeState()) as unknown as { openNewOverride: () => void }
+    page.openNewOverride()
+    await flushPromises()
+    const form = wrapper!.get('[data-testid=override-form]')
+    const valid = () => (form.element as HTMLFormElement).checkValidity()
+    const [from, to] = form.findAll('input[type=text]')
+    expect(valid()).toBe(true)
+    await to!.setValue('31. 2. 2026')
+    expect(valid()).toBe(false)
+    await to!.setValue('')
+    expect(valid()).toBe(true)
+    await from!.setValue('')
+    expect(valid()).toBe(false)
+  })
+
+  it('zápornou a nečitelnou výši předpisu označí a neodešle, prázdná je nula', async () => {
+    m.updateAdvanceAmount.mockReset().mockResolvedValue({ schedules: [] })
+    m.advances.mockResolvedValue({ schedules: [{ id: 7, advance_kind: 'tax', amount: 100, due_date: '2026-06-15', status: 'planned', paid_amount: 0 }] })
+    const page = await mountPage(makeState()) as unknown as { loadAdvances: () => Promise<void>; startEditAmount: (a: object) => void; saveEditAmount: (a: object) => Promise<void> }
+    await page.loadAdvances()
+    page.startEditAmount({ id: 7, amount: 100 })
+    await flushPromises()
+    const input = wrapper!.get('[data-testid=edit-amount]')
+    for (const [value, badInput, error] of [['-1', false, 'taxReturn.amount_error.negative_amount'], ['', true, 'taxReturn.item_error.not_number']] as const) {
+      Object.defineProperty(input.element, 'validity', { configurable: true, value: { badInput } })
+      await input.setValue(value)
+      expect(wrapper!.findAll('[data-testid=amount-error]').map(e => e.text())).toEqual([error])
+      await page.saveEditAmount({ id: 7 })
+      expect(m.updateAdvanceAmount).not.toHaveBeenCalled()
+    }
+    Object.defineProperty(input.element, 'validity', { configurable: true, value: { badInput: false } })
+    await input.setValue('5')
+    await input.setValue('')
+    await page.saveEditAmount({ id: 7 })
+    expect(m.updateAdvanceAmount.mock.calls[0]![3]).toBe(0)
   })
 })

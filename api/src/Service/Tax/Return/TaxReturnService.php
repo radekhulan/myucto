@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Return;
 
+use MyInvoice\Http\IsoDate;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingSupplierSettingsRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
@@ -76,6 +77,10 @@ final class TaxReturnService
         private readonly \MyInvoice\Service\Accounting\Reports\AverageEmployeesService $averageEmployees,
     ) {}
 
+    /** Rozsah roků, za které jde přiznání a zálohy otevřít. */
+    public const MIN_YEAR = 2020;
+    public const MAX_YEAR = 2050;
+
     private const TYPES = ['fo', 'po'];
     private const VARIANTS = ['radne', 'opravne', 'dodatecne'];
     // Bez tečky na konci: formulář za hlášku připojí dvojtečku a texty z `fields`.
@@ -103,6 +108,12 @@ final class TaxReturnService
     private const SECTION10_ITEM_NOT_OBJECT = 'Položka § 10 musí obsahovat příjem a výdaje.';
     private const INVALID_OPENING_LOSS = 'Ztráta se neuložila, zkontrolujte zadané částky';
     private const INVALID_ADVANCE_DECISION = 'Rozhodnutí o zálohách se neuložilo, zkontrolujte výši zálohy';
+    private const ADVANCE_REQUIRED = 'Vyplňte výši zálohy. Neplatí-li se žádná, zadejte 0.';
+    private const INVALID_ADVANCE_RANGE = 'Rozhodnutí o zálohách se neuložilo, zkontrolujte účinnost';
+    private const INVALID_ADVANCE_AMOUNT = 'Výše zálohy se nezměnila, zkontrolujte částku';
+    private const INVALID_ADVANCE_PAYMENT = 'Úhrada zálohy se nepotvrdila, zkontrolujte zadané údaje';
+    private const ADVANCE_PAYMENT_ZERO = 'Zaplacenou částku zadejte větší než nula, nebo ji nevyplňujte a použije se předepsaná.';
+    private const DATE_INVALID = 'Zadejte existující datum ve tvaru RRRR-MM-DD.';
     /** Částky vstupů přiznání, cesta => hláška u záporné hodnoty. `last_known_*` přidává {@see amountErrors()}. */
     private const AMOUNT_FIELDS = [
         'po' => [
@@ -920,13 +931,16 @@ final class TaxReturnService
      * E9/#46 — globální přehled rozhodnutí FÚ (§174) NAPŘÍČ ROKY + předpis placení záloh
      * napříč roky se stavem (zaplaceno/nezaplaceno/po splatnosti). Předpisy se před výpisem
      * auto-spárují s bankou (best-effort) pro každý rok, ať stav sedí bez ručního párování.
+     * Čtení přes API token jen čte, stejně jako {@see advanceScheduleList()}.
      * @return array<string,mixed>
      */
-    public function advanceOverridesOverview(int $supplierId, string $type): array
+    public function advanceOverridesOverview(int $supplierId, string $type, bool $sideEffects = true): array
     {
         $this->assertType($type);
-        foreach ($this->advanceSchedules->scheduleYears($supplierId, $type) as $year) {
-            $this->autoMatchAdvancesQuietly($supplierId, $year, $type);
+        if ($sideEffects) {
+            foreach ($this->advanceSchedules->scheduleYears($supplierId, $type) as $year) {
+                $this->autoMatchAdvancesQuietly($supplierId, $year, $type);
+            }
         }
         return [
             'overrides' => $this->advanceSchedules->listTaxOverrides($supplierId, $type),
@@ -942,18 +956,9 @@ final class TaxReturnService
     public function createAdvanceOverrideEntry(int $supplierId, string $type, array $body): array
     {
         $this->assertType($type);
-        self::assertAdvanceAmount($body['amount'] ?? null);
-        $saved = $this->withAdvanceRebuild($supplierId, function () use ($supplierId, $type, $body): array {
-            $saved = $this->advanceSchedules->createTaxOverride(
-                $supplierId,
-                $type,
-                $this->requireDate($body['effective_from'] ?? ''),
-                $this->optionalDate($body['effective_to'] ?? null),
-                $this->money($body['amount'] ?? 0),
-                (string) ($body['periodicity'] ?? 'quarterly'),
-                $this->text($body['note'] ?? '', 255) ?: null,
-                (string) ($body['source'] ?? 'fu_decision'),
-            );
+        $decision = $this->advanceDecision($body);
+        $saved = $this->withAdvanceRebuild($supplierId, function () use ($supplierId, $type, $decision): array {
+            $saved = $this->advanceSchedules->createTaxOverride($supplierId, $type, ...$decision);
             $this->rebuildOverrideRange($supplierId, $type, $saved);
             return $saved;
         });
@@ -967,29 +972,18 @@ final class TaxReturnService
     public function updateAdvanceOverrideEntry(int $supplierId, string $type, int $id, array $body): array
     {
         $this->assertType($type);
-        self::assertAdvanceAmount($body['amount'] ?? null);
         $saved = $this->withAdvanceRebuild($supplierId, function () use ($supplierId, $type, $id, $body): array {
-            $before = $this->advanceSchedules->findTaxOverride($supplierId, $id);
+            $before = $this->findAdvanceDecision($supplierId, $type, $id);
+            if ($before === null) {
+                throw new TaxReturnException('override_not_found', 'Rozhodnutí FÚ nebylo nalezeno.', 404);
+            }
             // Vynechaný klíč = uložená hodnota (issue #113); explicitní null zůstává nullem.
-            if ($before !== null) {
-                $body += array_intersect_key(
-                    $before,
-                    array_flip(['effective_from', 'effective_to', 'amount', 'periodicity', 'note', 'source']),
-                );
-            }
-            $saved = $this->advanceSchedules->updateTaxOverride(
-                $supplierId,
-                $id,
-                $this->requireDate($body['effective_from'] ?? ''),
-                $this->optionalDate($body['effective_to'] ?? null),
-                $this->money($body['amount'] ?? 0),
-                (string) ($body['periodicity'] ?? 'quarterly'),
-                $this->text($body['note'] ?? '', 255) ?: null,
-                (string) ($body['source'] ?? 'fu_decision'),
+            $body += array_intersect_key(
+                $before,
+                array_flip(['effective_from', 'effective_to', 'amount', 'periodicity', 'note', 'source']),
             );
-            if ($before !== null) {
-                $this->rebuildOverrideRange($supplierId, $type, $before);
-            }
+            $saved = $this->advanceSchedules->updateTaxOverride($supplierId, $id, ...$this->advanceDecision($body));
+            $this->rebuildOverrideRange($supplierId, $type, $before);
             $this->rebuildOverrideRange($supplierId, $type, $saved);
             return $saved;
         });
@@ -1004,7 +998,7 @@ final class TaxReturnService
     {
         $this->assertType($type);
         $deleted = $this->withAdvanceRebuild($supplierId, function () use ($supplierId, $type, $id): bool {
-            $before = $this->advanceSchedules->findTaxOverride($supplierId, $id);
+            $before = $this->findAdvanceDecision($supplierId, $type, $id);
             $deleted = $this->advanceSchedules->deleteTaxOverrideById($supplierId, $id);
             if ($before !== null) {
                 $this->rebuildOverrideRange($supplierId, $type, $before);
@@ -1012,6 +1006,20 @@ final class TaxReturnService
             return $deleted;
         });
         return $this->advanceOverridesOverview($supplierId, $type) + ['deleted' => $deleted];
+    }
+
+    /**
+     * Rozhodnutí podle id, null = neexistuje. Rozhodnutí druhého typu poplatníka se nesmí změnit ani smazat:
+     * přepočetly by se předpisy typu z cesty a předpisy rozhodnutí by zůstaly staré.
+     * @return array<string,mixed>|null
+     */
+    private function findAdvanceDecision(int $supplierId, string $type, int $id): ?array
+    {
+        $decision = $this->advanceSchedules->findTaxOverride($supplierId, $id);
+        if ($decision !== null && $decision['taxpayer_type'] !== $type) {
+            throw new TaxReturnException('override_not_found', 'Rozhodnutí FÚ nebylo nalezeno.', 404);
+        }
+        return $decision;
     }
 
     /**
@@ -1037,6 +1045,11 @@ final class TaxReturnService
      * s hospodářským rokem patří datum k roku, ve kterém období začalo
      * (best-effort — přepočet je pomůcka, nesmí shodit zápis rozhodnutí; výjimkou je souběh,
      * viz {@see withAdvanceRebuild()}).
+     *
+     * Konec účinnosti může být libovolně daleko (9999-12-31), každý rok stojí jeden přepočet v transakci se
+     * zámkem firmy. Nové předpisy proto vzniknou jen pro roky, které jde otevřít ({@see MIN_YEAR}, {@see MAX_YEAR}),
+     * a pro první rok rozhodnutí jako u otevřeného konce. Roky, které už předpisy mají, se přepočtou všechny,
+     * jinak by po zkrácení nebo smazání rozhodnutí zůstaly staré.
      * @param array<string,mixed> $override
      */
     private function rebuildOverrideRange(int $supplierId, string $type, array $override): void
@@ -1052,7 +1065,17 @@ final class TaxReturnService
             $fromYear = $calendar->fiscalYearOfDate((string) $override['effective_from']);
             $toYear = max($toYear, $toRaw ? $calendar->fiscalYearOfDate((string) $toRaw) : $fromYear);
         }
-        for ($year = $fromYear; $year <= $toYear; $year++) {
+        $years = array_filter(
+            $this->advanceSchedules->scheduleYears($supplierId, $type),
+            static fn (int $year): bool => $year >= $fromYear && $year <= $toYear,
+        );
+        $years[] = $fromYear;
+        for ($year = max($fromYear, self::MIN_YEAR); $year <= min($toYear, self::MAX_YEAR); $year++) {
+            $years[] = $year;
+        }
+        $years = array_unique($years);
+        sort($years);
+        foreach ($years as $year) {
             try {
                 $this->rebuildAdvancesForPeriod($supplierId, $year, $type, false);
             } catch (\Throwable $e) {
@@ -1063,29 +1086,58 @@ final class TaxReturnService
         }
     }
 
-    private static function assertAdvanceAmount(mixed $amount): void
+    /**
+     * Rozhodnutí FÚ z požadavku ve tvaru parametrů {@see TaxAdvanceScheduleService::createTaxOverride()}.
+     * Hodnotu, která nejde uložit beze změny, odmítne.
+     *
+     * @param array<string,mixed> $body
+     * @return array{effectiveFrom:string, effectiveTo:?string, amount:float, periodicity:string, note:?string, source:string}
+     */
+    private function advanceDecision(array $body): array
     {
-        $error = StorableAmount::advanceError($amount);
+        $amount = $body['amount'] ?? null;
+        self::assertAdvanceAmount($amount, self::INVALID_ADVANCE_DECISION, self::ADVANCE_REQUIRED);
+        $choice = static fn (string $key, string $default): string => match (true) {
+            !array_key_exists($key, $body) => $default,
+            is_string($body[$key]) => $body[$key],
+            default => '',
+        };
+        return [
+            'effectiveFrom' => $this->requireDate($body['effective_from'] ?? null),
+            'effectiveTo' => $this->optionalDate($body['effective_to'] ?? null, 'effective_to', 'invalid_range', self::INVALID_ADVANCE_RANGE),
+            'amount' => $this->money($amount),
+            'periodicity' => $choice('periodicity', 'quarterly'),
+            'note' => $this->text($body['note'] ?? '', 255) ?: null,
+            'source' => $choice('source', 'fu_decision'),
+        ];
+    }
+
+    /** `$required` = hláška pro prázdnou částku, null prázdnou připouští. */
+    private static function assertAdvanceAmount(mixed $amount, string $message, ?string $required = null): void
+    {
+        $error = StorableAmount::isBlank($amount) ? $required : StorableAmount::advanceError($amount);
         if ($error !== null) {
-            throw new TaxReturnException('advance_amount_invalid', self::INVALID_ADVANCE_DECISION, 422, fields: ['amount' => $error]);
+            throw new TaxReturnException('advance_amount_invalid', $message, 422, fields: ['amount' => $error]);
         }
     }
 
     /** Datum OD je povinné; prázdné/neplatné → TaxReturnException. */
     private function requireDate(mixed $v): string
     {
-        $d = $this->date($v);
-        if ($d === '') {
-            throw new TaxReturnException('invalid_range', 'Účinnost OD je povinná (YYYY-MM-DD).', 422);
-        }
-        return $d;
+        return $this->optionalDate($v, 'effective_from', 'invalid_range', self::INVALID_ADVANCE_RANGE)
+            ?? throw new TaxReturnException('invalid_range', 'Účinnost OD je povinná (YYYY-MM-DD).', 422);
     }
 
-    /** Datum DO je volitelné; prázdné → null (otevřený konec). */
-    private function optionalDate(mixed $v): ?string
+    /** Nepovinné datum: prázdné → null, neexistující nebo nečitelné → TaxReturnException. */
+    private function optionalDate(mixed $v, string $field, string $code, string $message): ?string
     {
-        $d = $this->date($v);
-        return $d === '' ? null : $d;
+        if (IsoDate::isBlank($v)) {
+            return null;
+        }
+        if (!is_string($v) || !IsoDate::isValid($v)) {
+            throw new TaxReturnException($code, $message, 422, fields: [$field => self::DATE_INVALID]);
+        }
+        return $v;
     }
 
     /** E9/#43 — ruční úprava předepsané výše NEzaplaceného předpisu. @return array<string,mixed> */
@@ -1093,6 +1145,7 @@ final class TaxReturnService
     {
         $this->assertType($type);
         $this->assertScheduleBelongs($supplierId, $periodYear, $type, $scheduleId);
+        self::assertAdvanceAmount($amount, self::INVALID_ADVANCE_AMOUNT);
         if (!$this->advanceSchedules->updatePlannedAmount($supplierId, $scheduleId, $amount)) {
             throw new TaxReturnException('not_planned', 'Výši lze upravit jen u dosud nezaplaceného předpisu.', 409);
         }
@@ -1101,15 +1154,22 @@ final class TaxReturnService
 
     /**
      * E9/#43 — ruční potvrzení úhrady předpisu (bez bankovní transakce) + předvyplnění
-     * reálně zaplacených záloh do rozpracovaného přiznání. @return array<string,mixed>
+     * reálně zaplacených záloh do rozpracovaného přiznání. Prázdná částka znamená předepsanou,
+     * prázdné datum splatnost. @return array<string,mixed>
      */
-    public function confirmAdvancePaid(int $supplierId, int $periodYear, string $type, int $scheduleId, ?float $amount, ?string $paidOn): array
+    public function confirmAdvancePaid(int $supplierId, int $periodYear, string $type, int $scheduleId, mixed $amount, mixed $paidOn): array
     {
         $this->assertType($type);
         $this->assertScheduleBelongs($supplierId, $periodYear, $type, $scheduleId);
-        $paidOn = $paidOn !== null && $paidOn !== '' ? $this->date($paidOn) : null;
+        self::assertAdvanceAmount($amount, self::INVALID_ADVANCE_PAYMENT);
+        $amount = StorableAmount::isBlank($amount) ? null : $this->money($amount);
+        // Nulu propustí společná kontrola záloh, zaplacená částka ale nulová být nemůže.
+        if ($amount === 0.0) {
+            throw new TaxReturnException('advance_amount_invalid', self::INVALID_ADVANCE_PAYMENT, 422, fields: ['amount' => self::ADVANCE_PAYMENT_ZERO]);
+        }
+        $paidOn = $this->optionalDate($paidOn, 'paid_on', 'advance_paid_on_invalid', self::INVALID_ADVANCE_PAYMENT);
         return $this->withReturnLock($supplierId, $periodYear, $type, function () use ($supplierId, $periodYear, $type, $scheduleId, $amount, $paidOn): array {
-            if (!$this->advanceSchedules->confirmPaidManual($supplierId, $scheduleId, $amount, $paidOn ?: null)) {
+            if (!$this->advanceSchedules->confirmPaidManual($supplierId, $scheduleId, $amount, $paidOn)) {
                 throw new TaxReturnException('not_planned', 'Potvrdit lze jen dosud nezaplacený předpis.', 409);
             }
             return $this->advancesResultWithPrefill($supplierId, $periodYear, $type);

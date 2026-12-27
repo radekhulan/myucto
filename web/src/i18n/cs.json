@@ -38832,6 +38832,7 @@
       "negative_expense": "Výdaj zadejte kladně. Vrácený výdaj z minulých let zadejte jako příjem.",
       "too_large": "Částka je příliš vysoká, nejvyšší možná je 1 000 000 000 000 Kč.",
       "too_large_advance": "Záloha je příliš vysoká, nejvyšší možná je 999 999 999 999,99 Kč.",
+      "required_advance": "Vyplňte výši zálohy. Neplatí-li se žádná, zadejte 0.",
       "employees": "Počet zaměstnanců zadejte jako číslo od 0 do 1 000 000.",
       "percent": "Podíl komplementářů na zisku zadejte v procentech 0 až 100."
     },

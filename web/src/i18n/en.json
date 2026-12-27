@@ -38832,6 +38832,7 @@
       "negative_expense": "Enter an expense as a positive amount. Enter a refunded expense from previous years as income.",
       "too_large": "The amount is too high, the maximum is CZK 1,000,000,000,000.",
       "too_large_advance": "The advance is too high, the maximum is CZK 999,999,999,999.99.",
+      "required_advance": "Enter the advance amount. If no advance is paid, enter 0.",
       "employees": "Enter the number of employees as a number from 0 to 1,000,000.",
       "percent": "Enter the general partners' share of profit as a percentage from 0 to 100."
     },

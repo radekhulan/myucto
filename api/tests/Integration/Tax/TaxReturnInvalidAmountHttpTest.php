@@ -302,9 +302,13 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
         self::assertSame(['0.00'], $stored());
         self::assertSame(200, $this->send('PUT', $url . '/' . $id, ['amount' => 999999999999.99])[0]);
         self::assertSame(['999999999999.99'], $stored());
-        // Výslovně prázdná částka je nula jako u ostatních částek přiznání, vynechaná se nemění.
-        self::assertSame(200, $this->send('PUT', $url . '/' . $id, ['amount' => ''])[0]);
-        self::assertSame(['0.00'], $stored());
+        // Smazané pole nesmí rozhodnutí přepsat na nulu, tu je potřeba zadat výslovně.
+        foreach (['', null] as $blank) {
+            [$status, $body] = $this->send('PUT', $url . '/' . $id, ['amount' => $blank]);
+            self::assertSame(422, $status);
+            self::assertStringContainsString('zadejte 0', $body['error']['fields']['amount'][0]);
+        }
+        self::assertSame(['999999999999.99'], $stored());
     }
 
     /** Ruční evidence ztráty z let před MyÚčtem: text a částku nad mez odmítne, dřív přetypovala („1 500 000“ na 1 Kč). */

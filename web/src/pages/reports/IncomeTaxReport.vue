@@ -840,7 +840,7 @@ const overridesBusy = ref(false)
 const overridesMsg = ref('')
 // null = žádná editace; 0 = zakládá se nové rozhodnutí; >0 = upravuje se existující dle id.
 const editingOverrideId = ref<number | null>(null)
-const overrideForm = reactive<{ amount: number; periodicity: AdvancePeriodicity; effective_from: string; effective_to: string; note: string }>({
+const overrideForm = reactive<{ amount: number | ''; periodicity: AdvancePeriodicity; effective_from: string; effective_to: string; note: string }>({
   amount: 0, periodicity: 'quarterly', effective_from: '', effective_to: '', note: '',
 })
 async function loadOverridesOverview() {
@@ -855,6 +855,7 @@ async function loadOverridesOverview() {
 const overrideUnreadable = ref(false)
 function overrideAmountError(): string {
   const key = amountProblem('advance', overrideForm.amount, overrideUnreadable.value)
+    || (overrideForm.amount === '' ? 'taxReturn.amount_error.required_advance' : '')
   return key && t(key)
 }
 function openNewOverride() {
@@ -876,7 +877,7 @@ function openEditOverride(o: AdvanceOverride) {
   overrideForm.note = o.note ?? ''
 }
 async function saveOverrideEntry() {
-  if (overrideAmountError()) return
+  if (overrideForm.amount === '' || overrideAmountError()) return
   overridesBusy.value = true
   overridesMsg.value = ''
   advancesMsg.value = ''
@@ -929,14 +930,21 @@ async function generateAdvancesForPeriod() {
 
 // Ruční úprava výše + potvrzení úhrad.
 const editingAmountId = ref<number | null>(null)
-const editAmountValue = ref(0)
+const editAmountValue = ref<number | ''>(0)
+const editAmountUnreadable = ref(false)
+function editAmountError(): string {
+  const key = amountProblem('advance', editAmountValue.value, editAmountUnreadable.value)
+  return key && t(key)
+}
 function startEditAmount(a: AdvanceSchedule) {
   editingAmountId.value = a.id
   editAmountValue.value = a.amount
+  editAmountUnreadable.value = false
 }
 async function saveEditAmount(a: AdvanceSchedule) {
+  if (editAmountError()) return
   await runAdvancesAction(async current => {
-    const res = await taxReturnApi.updateAdvanceAmount(type.value, year.value, a.id, editAmountValue.value)
+    const res = await taxReturnApi.updateAdvanceAmount(type.value, year.value, a.id, editAmountValue.value || 0)
     if (!current()) return
     advances.value = res.schedules
     editingAmountId.value = null
@@ -2588,9 +2596,9 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   <td class="py-1.5 pr-2 font-mono">{{ a.due_date }}</td>
                   <td class="py-1.5 pr-2 text-right font-mono">
                     <template v-if="editingAmountId === a.id">
-                      <input type="number" v-model.number="editAmountValue"
-                        class="w-28 h-7 px-2 border border-neutral-300 rounded-md text-sm text-right" />
-                      <button type="button" @click="saveEditAmount(a)" :disabled="advancesBusy"
+                      <TaxAmountInput small v-model="editAmountValue" :error="editAmountError()" @unreadable="editAmountUnreadable = $event"
+                        class="w-28! text-right" :aria-label="t('taxReturn.advance_amount')" data-testid="edit-amount" />
+                      <button type="button" @click="saveEditAmount(a)" :disabled="advancesBusy || editAmountError() !== ''"
                         class="ml-1 text-xs text-primary-600">{{ t('common.save') }}</button>
                       <button type="button" @click="editingAmountId = null" class="ml-1 text-xs text-neutral-400">×</button>
                     </template>
@@ -2641,9 +2649,10 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           <p v-if="overridesMsg" class="text-xs text-primary-600 mb-2">{{ overridesMsg }}</p>
 
           <!-- Editor rozhodnutí (nové / úprava) -->
-          <div v-if="editingOverrideId !== null" class="mb-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 grid grid-cols-2 md:grid-cols-6 gap-2 items-start">
+          <form v-if="editingOverrideId !== null" class="mb-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 grid grid-cols-2 md:grid-cols-6 gap-2 items-start"
+            data-testid="override-form" @submit.prevent="saveOverrideEntry">
             <label class="text-xs">{{ t('taxReturn.overrides_from') }}
-              <DateInput v-model="overrideForm.effective_from" class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm" /></label>
+              <DateInput v-model="overrideForm.effective_from" required class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm" /></label>
             <label class="text-xs">{{ t('taxReturn.overrides_to') }}
               <DateInput v-model="overrideForm.effective_to" :placeholder="t('taxReturn.overrides_to_open')"
                 class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm" /></label>
@@ -2656,16 +2665,16 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
               </select>
             </label>
             <label class="text-xs">{{ t('taxReturn.advance_amount') }}
-              <TaxAmountInput small v-model="overrideForm.amount" :error="overrideAmountError()" @unreadable="overrideUnreadable = $event" data-testid="override-amount" /></label>
+              <TaxAmountInput small step="any" v-model="overrideForm.amount" :error="overrideAmountError()" @unreadable="overrideUnreadable = $event" data-testid="override-amount" /></label>
             <label class="text-xs md:col-span-2">{{ t('taxReturn.advances_override_note') }}
               <input type="text" v-model="overrideForm.note" maxlength="255" class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm" /></label>
             <div class="col-span-2 md:col-span-6 flex gap-2">
-              <button type="button" @click="saveOverrideEntry" :disabled="overridesBusy || overrideAmountError() !== ''"
+              <button type="submit" :disabled="overridesBusy || overrideAmountError() !== ''"
                 class="h-8 px-3 rounded-md text-sm bg-primary-600 text-white disabled:opacity-50">{{ t('common.save') }}</button>
               <button type="button" @click="editingOverrideId = null" :disabled="overridesBusy"
                 class="h-8 px-3 rounded-md text-sm border border-neutral-300 disabled:opacity-50">{{ t('common.cancel') }}</button>
             </div>
-          </div>
+          </form>
 
           <!-- Tabulka rozhodnutí FÚ napříč roky -->
           <div v-if="overridesList.length" class="overflow-x-auto mb-5">
