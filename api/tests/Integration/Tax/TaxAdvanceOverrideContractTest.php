@@ -128,7 +128,9 @@ final class TaxAdvanceOverrideContractTest extends TestCase
         self::assertSame('override_overlap', $this->send('post', self::COLLECTION, 409, ['effective_from' => self::YEAR . '-06-30', 'amount' => 1000])->error->code);
         $second = $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-07-01', 'amount' => 1000])->override->id;
         self::assertSame('override_overlap', $this->send('put', self::ITEM, 409, ['effective_from' => self::YEAR . '-06-30'], $second)->error->code);
-        self::assertSame('invalid_range', $this->send('put', self::ITEM, 422, ['effective_to' => (self::YEAR - 1) . '-12-31'], $id)->error->code);
+        $error = $this->send('put', self::ITEM, 422, ['effective_to' => (self::YEAR - 1) . '-12-31'], $id)->error;
+        self::assertSame(['invalid_range', ['effective_to']], [$error->code, array_keys(get_object_vars($error->fields))]);
+        self::assertStringNotContainsString($error->fields->effective_to[0], $error->message, 'Klient hlavní zprávu a důvod spojuje.');
         self::assertTrue($this->send('delete', self::ITEM, 200, id: $second)->deleted);
         self::assertFalse($this->send('delete', self::ITEM, 200, id: $second)->deleted, 'Opakované smazání není chyba.');
         self::assertSame('override_not_found', $this->send('put', self::ITEM, 404, ['effective_from' => self::YEAR . '-07-01'], $second)->error->code);
@@ -250,7 +252,8 @@ final class TaxAdvanceOverrideContractTest extends TestCase
         $id = $this->send('post', self::COLLECTION, 200, $valid)->override->id;
         $before = [$this->rows('tax_advance_overrides'), $this->rows('tax_advance_schedules')];
         $reject('put', self::ITEM, $id);
-        self::assertSame('invalid_range', $this->send('put', self::ITEM, 422, ['effective_from' => null], $id)->error->code);
+        $error = $this->send('put', self::ITEM, 422, ['effective_from' => null], $id)->error;
+        self::assertSame(['invalid_range', ['effective_from']], [$error->code, array_keys(get_object_vars($error->fields))]);
         self::assertSame($before, [$this->rows('tax_advance_overrides'), $this->rows('tax_advance_schedules')]);
 
         self::assertEquals(20000, $this->send('put', self::ITEM, 200, ['note' => str_repeat('ž', 256)], $id)->override->amount, 'Vynechaná částka zůstane.');
@@ -310,6 +313,27 @@ final class TaxAdvanceOverrideContractTest extends TestCase
         // Dávný začátek: první rok jako u otevřeného konce a pak roky, které jde otevřít.
         $this->send('post', self::COLLECTION, 200, ['effective_from' => '1000-01-01', 'effective_to' => '2021-12-31', 'amount' => 1000]);
         self::assertSame([1000, 2020, 2021], $years());
+    }
+
+    /** Další roky otevřeného rozhodnutí zakládá uživatel sám, změna i zrušení rozhodnutí je ale musí přepočítat také. */
+    public function testOpenEndedDecisionRebuildsLaterYears(): void
+    {
+        $amounts = fn (): array => array_column($this->pdo->query("SELECT period_year, MIN(amount) FROM tax_advance_schedules
+            WHERE supplier_id = {$this->supplier} AND status = 'planned' GROUP BY period_year ORDER BY period_year")->fetchAll(PDO::FETCH_NUM), 1, 0);
+        $id = $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'amount' => 20000])->override->id;
+        $this->send('post', self::GENERATE_PERIOD, 200, year: self::YEAR + 1);
+        self::assertSame([2048 => '20000.00', 2049 => '20000.00'], $amounts());
+        // Zaplacený předpis dalšího roku zůstane beze změny.
+        $this->pdo->exec("UPDATE tax_advance_schedules SET status = 'paid', paid_amount = 20000, paid_on = due_date, match_confidence = 'exact'
+            WHERE supplier_id = {$this->supplier} AND period_year = 2049 ORDER BY due_date LIMIT 1");
+        $paid = fn (): array => $this->pdo->query("SELECT * FROM tax_advance_schedules WHERE supplier_id = {$this->supplier} AND status = 'paid'")->fetchAll(PDO::FETCH_ASSOC);
+        $before = $paid();
+        self::assertCount(1, $before);
+        $this->send('put', self::ITEM, 200, ['amount' => 5000], $id);
+        self::assertSame([2048 => '5000.00', 2049 => '5000.00'], $amounts());
+        $this->send('delete', self::ITEM, 200, id: $id);
+        self::assertSame([], $amounts());
+        self::assertSame($before, $paid());
     }
 
     public function testScheduleAmountIsNeverRewritten(): void

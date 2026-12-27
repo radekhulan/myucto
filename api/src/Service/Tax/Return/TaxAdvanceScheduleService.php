@@ -966,7 +966,8 @@ final class TaxAdvanceScheduleService
             throw new TaxReturnException('invalid_range', 'Účinnost OD je povinná.', 422);
         }
         if ($effectiveTo !== null && $effectiveTo < $effectiveFrom) {
-            throw new TaxReturnException('invalid_range', 'Konec účinnosti (DO) nesmí být před začátkem (OD).', 422);
+            throw new TaxReturnException('invalid_range', TaxReturnService::INVALID_ADVANCE_RANGE, 422,
+                fields: ['effective_to' => 'Konec účinnosti (DO) nesmí být před začátkem (OD).']);
         }
     }
 

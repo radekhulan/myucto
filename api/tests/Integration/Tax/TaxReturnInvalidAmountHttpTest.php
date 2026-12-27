@@ -178,6 +178,7 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
             $this->storeInputs('po', ['filing_deadline' => '2027-02-31']);
             [$status, $body] = $this->put($url, $inputs);
             self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+            self::assertSame('2027-02-31', $body['return']['inputs']['filing_deadline']);
         }
         $this->storeInputs('po', ['filing_deadline' => '2027-02-31']);
         $this->pdo->prepare("UPDATE income_tax_returns SET status='final', computed='{}' WHERE supplier_id=?")->execute([$this->supplier]);

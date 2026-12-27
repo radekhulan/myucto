@@ -184,6 +184,18 @@ describe('IncomeTaxReport.vue: rodná čísla rodiny', () => {
     expect(m.saveProfile.mock.calls[0]![0].children).toMatchObject([{ id: 12, birth_date: '2019-05-02' }])
   })
 
+  it('smazání dítěte s nečitelným datem uvolní uložení, i když má další dítě stejné datum', async () => {
+    const page = await mountPage()
+    const field = () => page.findAll<HTMLInputElement>('[data-testid="child-birth-date"]')
+    await field()[0]!.setValue('1. 5. 2019')
+    const kept = field()[1]!.element.value
+    await field()[0]!.setValue('31. 2. 2019')
+    field()[0]!.element.closest('.grid')!.querySelector<HTMLButtonElement>('button.border-danger-500')!.click()
+    await flushPromises()
+    expect(field().map(f => f.element.value)).toEqual([kept])
+    expect(await (page.vm as unknown as { save: () => Promise<boolean> }).save()).toBe(true)
+  })
+
   it('nečitelné datum úpravy uzávěrky zastaví jen uzávěrku, smazaný řádek ji uvolní', async () => {
     const state = makeState()
     state.podklady.accounting_mode = 'tax_evidence'

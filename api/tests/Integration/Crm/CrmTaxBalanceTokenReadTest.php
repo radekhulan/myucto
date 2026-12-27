@@ -77,6 +77,13 @@ final class CrmTaxBalanceTokenReadTest extends TestCase
             $this->pdo->query("SELECT * FROM tax_advance_schedules WHERE supplier_id = $supplier")->fetchAll(PDO::FETCH_ASSOC),
             $this->pdo->query("SELECT * FROM income_tax_returns WHERE supplier_id = $supplier")->fetchAll(PDO::FETCH_ASSOC),
         ];
+        // Zaplacenou zálohu, kterou koncept ještě nemá předvyplněnou, doplní čtení bez zápisu jen v paměti.
+        $this->pdo->exec("UPDATE tax_advance_schedules SET status = 'paid', paid_amount = 20000, paid_on = '$year-06-14', match_confidence = 'exact' WHERE supplier_id = $supplier");
+        $paid = $state();
+        self::assertSame(-20000.0, $container->get(TaxReturnService::class)->balanceDuePreview($supplier, $year, 'po', false)['balance_due'] ?? null);
+        self::assertSame($paid, $state());
+        $this->pdo->exec("UPDATE tax_advance_schedules SET status = 'planned', paid_amount = DEFAULT, paid_on = DEFAULT, match_confidence = DEFAULT WHERE supplier_id = $supplier");
+
         $before = $state();
         self::assertSame('planned', $before[0][0]['status']);
 

@@ -109,7 +109,7 @@ final class TaxReturnService
     private const INVALID_OPENING_LOSS = 'Ztráta se neuložila, zkontrolujte zadané částky';
     private const INVALID_ADVANCE_DECISION = 'Rozhodnutí o zálohách se neuložilo, zkontrolujte výši zálohy';
     private const ADVANCE_REQUIRED = 'Vyplňte výši zálohy. Neplatí-li se žádná, zadejte 0.';
-    private const INVALID_ADVANCE_RANGE = 'Rozhodnutí o zálohách se neuložilo, zkontrolujte účinnost';
+    public const INVALID_ADVANCE_RANGE = 'Rozhodnutí o zálohách se neuložilo, zkontrolujte účinnost';
     private const INVALID_ADVANCE_AMOUNT = 'Výše zálohy se nezměnila, zkontrolujte částku';
     private const INVALID_ADVANCE_PAYMENT = 'Úhrada zálohy se nepotvrdila, zkontrolujte zadané údaje';
     private const ADVANCE_PAYMENT_ZERO = 'Zaplacenou částku zadejte větší než nula, nebo ji nevyplňujte a použije se předepsaná.';
@@ -1057,8 +1057,8 @@ final class TaxReturnService
      *
      * Konec účinnosti může být libovolně daleko (9999-12-31), každý rok stojí jeden přepočet v transakci se
      * zámkem firmy. Nové předpisy proto vzniknou jen pro roky, které jde otevřít ({@see MIN_YEAR}, {@see MAX_YEAR}),
-     * a pro první rok rozhodnutí jako u otevřeného konce. Roky, které už předpisy mají, se přepočtou všechny,
-     * jinak by po zkrácení nebo smazání rozhodnutí zůstaly staré.
+     * a pro první rok rozhodnutí jako u otevřeného konce. Roky, které už předpisy mají, se přepočtou všechny
+     * až do konce účinnosti, u otevřeného konce bez omezení. Jinak by po změně nebo smazání rozhodnutí zůstaly staré.
      * @param array<string,mixed> $override
      */
     private function rebuildOverrideRange(int $supplierId, string $type, array $override): void
@@ -1074,9 +1074,10 @@ final class TaxReturnService
             $fromYear = $calendar->fiscalYearOfDate((string) $override['effective_from']);
             $toYear = max($toYear, $toRaw ? $calendar->fiscalYearOfDate((string) $toRaw) : $fromYear);
         }
+        $open = $toRaw === null || $toRaw === '';
         $years = array_filter(
             $this->advanceSchedules->scheduleYears($supplierId, $type),
-            static fn (int $year): bool => $year >= $fromYear && $year <= $toYear,
+            static fn (int $year): bool => $year >= $fromYear && ($open || $year <= $toYear),
         );
         $years[] = $fromYear;
         for ($year = max($fromYear, self::MIN_YEAR); $year <= min($toYear, self::MAX_YEAR); $year++) {
@@ -1134,7 +1135,7 @@ final class TaxReturnService
     private function requireDate(mixed $v): string
     {
         return $this->optionalDate($v, 'effective_from', 'invalid_range', self::INVALID_ADVANCE_RANGE)
-            ?? throw new TaxReturnException('invalid_range', 'Účinnost OD je povinná (YYYY-MM-DD).', 422);
+            ?? throw new TaxReturnException('invalid_range', self::INVALID_ADVANCE_RANGE, 422, fields: ['effective_from' => 'Účinnost OD je povinná (YYYY-MM-DD).']);
     }
 
     /** Nepovinné datum: prázdné → null, neexistující nebo nečitelné → TaxReturnException. */
@@ -2980,7 +2981,7 @@ final class TaxReturnService
                 throw new TaxReturnException('validation_failed', 'Podíl komplementářů na zisku zadejte v procentech 0 až 100.', 422);
             }
             $out['general_partner_share_pct'] = $share === null || $share === '' ? null : round((float) $share, 4);
-            $out['filing_deadline'] = $this->date($inputs['filing_deadline'] ?? '');
+            $out['filing_deadline'] = $this->checkedDate($inputs['filing_deadline'] ?? '');
             $out['nace_code'] = $this->text($inputs['nace_code'] ?? '', 10);
             // Účet pro vrácení přeplatku (VetaNP) — volba poplatníka místo tichého výběru
             // prvního aktivního CZK účtu; viz DppoReturnDataProvider::pickBankAccount().
@@ -3065,7 +3066,7 @@ final class TaxReturnService
             if ($type === 'po' && !StorableAmount::isBlank($inputs['last_known_loss'] ?? null)) {
                 $out['last_known_loss'] = $this->money($inputs['last_known_loss']);
             }
-            $out['d_zjist'] = $this->date($inputs['d_zjist'] ?? '');
+            $out['d_zjist'] = $this->checkedDate($inputs['d_zjist'] ?? '');
         }
 
         return $out;
@@ -3379,6 +3380,14 @@ final class TaxReturnService
     private function text(mixed $v, int $max): string
     {
         return mb_substr(trim((string) $v), 0, $max);
+    }
+
+    /** Datum, které prošlo {@see dateErrors()}. Neplatné tu může být jen dřív uložené a nezměněné, to zůstane, jak je. */
+    private function checkedDate(mixed $v): string
+    {
+        $s = is_scalar($v) ? trim((string) $v) : '';
+        $day = substr($s, 0, 10);
+        return IsoDate::isValid($day) ? $day : $s;
     }
 
     /** Normalizuje datum na ISO YYYY-MM-DD; prázdné/neplatné → ''. */

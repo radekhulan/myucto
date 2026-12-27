@@ -37102,7 +37102,7 @@ paths:
         Z těchto částek smí být záporná jen `last_known_tax` u DPFO, znamená poslední známý daňový bonus.
 
         Stejně se odmítne neexistující nebo nečitelné datum v `filing_deadline` a `d_zjist`. Z data s časem se uloží den,
-        prázdné datum a `null` pole vymažou. Dřív uložená hodnota poslaná beze změny uložení nebrání.
+        prázdné datum a `null` pole vymažou. Dřív uložená neplatná hodnota, která se nemění, uložení nebrání a zůstane.
 
         Zahraniční příjmy, příloha odpočtů a údaje komanditní společnosti mají vlastní kontrolu: neplatnou částku odmítne také 422, ale s kódem
         `validation_failed` nebo `dppo_deduction_appendix_invalid`, bez `fields` a s první nalezenou chybou v `error.message`.
