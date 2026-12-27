@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { h, KeepAlive, reactive, ref } from 'vue'
 import type { PreFinalizeCheckResult, TaxReturnState, taxReturnApi } from '@/api/taxReturn'
+import cs from '@/i18n/cs.json'
+import en from '@/i18n/en.json'
 
 // Každý nález předfinalizační kontroly DPPO má v UI cestu k vyřešení: odkaz nebo akci.
 const m = vi.hoisted(() => ({
@@ -709,6 +711,21 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
         expect(w.text()).toContain('taxReturn.advances_suggested')
         expect(w.text()).not.toContain('taxReturn.advances_matched')
         expect(w.text()).not.toContain('taxReturn.advances_amount_mismatch')
+      })
+
+      // Server u finálního přiznání vrací zaplacené zálohy jako nezapsané, i když je přiznání už obsahuje.
+      it('u finálního přiznání vyzve k porovnání a netvrdí, že zálohy v přiznání chybí', async () => {
+        m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, details: [], skipped_existing: ['tax'], return_prefilled: false })
+        const w = await mountPage(makeState('po', 'final'))
+        await (w.vm as unknown as Page).matchAdvances()
+        await flushPromises()
+        expect(w.text()).toContain('taxReturn.advances_suggestion_kept')
+        const used = m.texts.filter(([key]) => key.startsWith('taxReturn.advances_')).map(([key]) => key.replace('taxReturn.', ''))
+        const shown = (texts: Record<string, unknown>) => used.map(key => String(texts[key])).join(' ')
+        expect(shown(cs.taxReturn)).toContain('Porovnejte s přiznáním zaplacené zálohy podle evidence')
+        expect(shown(cs.taxReturn)).not.toMatch(/nezapsal|není rozpracované|zůstala zachována/)
+        expect(shown(en.taxReturn)).toContain('Compare the return with the paid advances on record')
+        expect(shown(en.taxReturn)).not.toMatch(/not written|not a draft|was kept/)
       })
 
       it('u návrhu mimo tabulku řekne, ve kterém roce předpis upravit', async () => {
