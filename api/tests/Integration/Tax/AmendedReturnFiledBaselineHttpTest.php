@@ -167,6 +167,111 @@ final class AmendedReturnFiledBaselineHttpTest extends TestCase
         // Formulář předvyplněnou částku uloží jako ruční, upozornění přesto zůstane.
         $saved = $this->put($type, 'dodatecne', 1, ['last_known_tax' => $final]);
         self::assertStringContainsString('nemá doklad o podání', implode("\n", $saved['warnings']));
+
+        // Totéž po přepočtu řádného, kdy uložená částka už nesouhlasí.
+        $this->reopen($type, 'radne');
+        $this->finalize($type, 'radne', 1, 700000);
+        self::assertStringContainsString('se liší od finálního přiznání', $this->warnings($type, 1));
+        self::assertStringContainsString('nemá doklad o podání', $this->warnings($type, 1));
+    }
+
+    /** Doložené podání samotného počítaného přiznání doklad o předchozím nenahrazuje. */
+    #[DataProvider('types')]
+    public function testOnlyOwnFilingFallsBackToTheEarlierFinal(string $type): void
+    {
+        $this->prepare($type);
+        $regular = $this->finalize($type, 'radne', 1, 600000);
+        $this->finalize($type, 'dodatecne', 1, 700000);
+        $this->finalize($type, 'dodatecne', 2, 800000);
+        $this->file($type, 'dodatecne', '2048-08-01 10:00:00', 1);
+        $this->reopen($type, 'dodatecne', 1);
+        self::assertSame($regular, (float) $this->get($type, 'dodatecne', 1)['last_known_tax_suggested'], 'Ani finální č. 2 není základem č. 1.');
+        self::assertStringContainsString('nemá doklad o podání', $this->warnings($type, 1));
+    }
+
+    #[DataProvider('types')]
+    public function testDifferenceNoticeIgnoresFinalReturnsReplacedByTheFiledOne(string $type): void
+    {
+        $this->prepare($type);
+        $this->finalize($type, 'radne', 1, 600000);
+        $this->file($type, 'radne');
+        $corrective = $this->finalize($type, 'opravne', 1, 700000);
+        $this->file($type, 'opravne', '2048-03-20 10:00:00');
+        $this->reopen($type, 'opravne');
+        self::assertSame($corrective, (float) $this->get($type, 'dodatecne', 1)['last_known_tax_suggested']);
+        self::assertStringNotContainsString('jiné částky než podané', $this->warnings($type, 1));
+
+        // Pozdější finální dodatečné přepočtené opravné nezakryje.
+        $this->finalize($type, 'opravne', 1, 750000);
+        $this->finalize($type, 'dodatecne', 1, 700000);
+        $this->finalize($type, 'dodatecne', 2, 800000);
+        $this->reopen($type, 'dodatecne', 1);
+        self::assertStringContainsString('jiné částky než podané', $this->warnings($type, 1));
+    }
+
+    /** Nové opravné nahrazuje předchozí opravné: rozhoduje čas podání, bez něj se pořadí neodhaduje. */
+    #[DataProvider('types')]
+    public function testLaterOfTwoFiledCorrectivesWins(string $type): void
+    {
+        $this->prepare($type);
+        $this->finalize($type, 'opravne', 1, 600000);
+        $first = $this->file($type, 'opravne', '2048-03-20 10:00:00');
+        $this->reopen($type, 'opravne');
+        $later = $this->finalize($type, 'opravne', 1, 700000);
+        $this->file($type, 'opravne', '2048-03-10 10:00:00');
+        self::assertNotSame($later, (float) $this->get($type, 'dodatecne', 1)['last_known_tax_suggested'], 'Rozhoduje čas podání, ne pořadí v archivu.');
+        $time = $this->db->pdo()->prepare('UPDATE tax_submissions SET submitted_at = ? WHERE id = ?');
+        $time->execute(['2048-03-01 10:00:00', $first]);
+        self::assertSame($later, (float) $this->get($type, 'dodatecne', 1)['last_known_tax_suggested']);
+        $time->execute([null, $first]);
+        self::assertNull($this->get($type, 'dodatecne', 1)['last_known_tax_suggested']);
+    }
+
+    /** Finální přiznání bez uloženého výpočtu se dopočítává, základ rozdílu mu ale pozdější podání nemění. */
+    public function testFinalWithoutStoredComputationKeepsItsBaseline(): void
+    {
+        $this->finalize('po', 'radne', 1, 600000);
+        $this->file('po', 'radne');
+        $this->reopen('po', 'radne');
+        $recalculated = $this->finalize('po', 'radne', 1, 700000);
+        $this->finalize('po', 'dodatecne', 1, 800000);
+        $this->db->pdo()->prepare("UPDATE income_tax_returns SET computed = NULL, final_snapshot_id = NULL WHERE supplier_id = ? AND variant = 'dodatecne'")
+            ->execute([$this->supplierId]);
+        self::assertSame($recalculated, (float) $this->get('po', 'dodatecne', 1)['computed']['amendment']['last_known_tax']);
+    }
+
+    public function testFilingOfAnotherCompanyIsIgnored(): void
+    {
+        $final = $this->finalize('po', 'radne', 1, 600000);
+        $xml = $this->xml('po', 'radne', 1);
+        $other = (int) $this->db->pdo()->query('SELECT id FROM supplier ORDER BY id LIMIT 1')->fetchColumn();
+        self::assertNotSame($this->supplierId, $other);
+        $id = $this->submissions->archive($other, 'dppdp9', self::YEAR, null, null, $xml, [], 'passed', [], $this->userId);
+        $this->submissions->markSubmitted($id, $other, '2048-03-01 10:00:00', 'TEST-O', $this->userId);
+        $draft = $this->get('po', 'dodatecne', 1);
+        self::assertSame($final, (float) $draft['last_known_tax_suggested']);
+        self::assertStringContainsString('nemá doklad o podání', implode("\n", $draft['warnings']));
+    }
+
+    public static function foreignXml(): array
+    {
+        return [
+            'jen ř. 220' => ['kc_ii_220="-5000"', [0.0, 5000.0]],
+            'ztráta se samostatným základem bez ř. 340' => ['kc_ii200_200="-5000" kc_ii_335="7500"', null],
+            'zisk bez ř. 340' => ['kc_ii200_200="5000"', null],
+            'zisk' => ['kc_ii200_200="5000" kc_ii_340="1050"', [1050.0, 0.0]],
+        ];
+    }
+
+    #[DataProvider('foreignXml')]
+    public function testForeignDppoXmlIsReadOnlyWhenComplete(string $lines, ?array $expected): void
+    {
+        $xml = '<Pisemnost><DPPDP9><VetaD dokument="DP9" dapdpp_forma="B"/><VetaO ' . $lines . '/></DPPDP9></Pisemnost>';
+        $id = $this->submissions->archive($this->supplierId, 'dppdp9', self::YEAR, null, null, $xml, [], 'passed', [], $this->userId);
+        $this->submissions->markSubmitted($id, $this->supplierId, '2048-03-01 10:00:00', 'TEST-F', $this->userId);
+        $draft = $this->get('po', 'dodatecne', 1);
+        $expected === null ? self::assertNull($draft['last_known_tax_suggested'])
+            : self::assertSame($expected, [(float) $draft['last_known_tax_suggested'], (float) $draft['last_known_loss_suggested']]);
     }
 
     #[DataProvider('types')]
@@ -221,7 +326,10 @@ final class AmendedReturnFiledBaselineHttpTest extends TestCase
             $draft = $this->get($type, 'dodatecne', 1);
             self::assertNull($draft['last_known_tax_suggested']);
             self::assertStringContainsString('nejde spolehlivě určit', implode("\n", $draft['warnings']));
+            $this->put($type, 'dodatecne', 1, ['last_known_tax' => 1000] + ($type === 'po' ? ['last_known_loss' => 0] : []));
+            self::assertStringContainsString('nejde ověřit', $this->warnings($type, 1));
             $this->db->pdo()->prepare('DELETE FROM tax_submissions WHERE id = ?')->execute([$id]);
+            $this->db->pdo()->prepare("DELETE FROM income_tax_returns WHERE supplier_id = ? AND variant = 'dodatecne'")->execute([$this->supplierId]);
         }
     }
 

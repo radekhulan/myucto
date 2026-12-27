@@ -386,8 +386,8 @@ final class TaxReturnRepository
      * průvodce uzávěrkou pak navrhne daň dopočtenou z aktuálních knih. Rozdíl VH, který
      * zaokrouhlený základ ani daň nemění, přiznání nezneplatní. Dodatečné přiznání podle
      * § 141 DŘ potřebuje naopak naposledy stanovenou daň bez ohledu na pozdější změny
-     * účetnictví; vychází ale z podaného přiznání ({@see \MyInvoice\Service\Tax\Return\LastKnownTaxBaseline})
-     * a tuhle metodu s false volá jen tehdy, když žádné podání doložené není.
+     * účetnictví a vychází z podaného přiznání ({@see \MyInvoice\Service\Tax\Return\LastKnownTaxBaseline}).
+     * S false tuhle metodu volá už jen dopočet finálního přiznání bez uloženého výpočtu.
      *
      * @param 'fo'|'po'|string $type
      */
@@ -506,6 +506,23 @@ final class TaxReturnRepository
               LIMIT 1"
         );
         $stmt->execute([$supplierId, $year, $this->normType($type)]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row === false ? null : $this->cast($row);
+    }
+
+    /** @return array<string,mixed>|null Poslední finalizované přiznání, které předchází dodatečnému č. `$seq`. */
+    public function findLastFinalizedBefore(int $supplierId, int $year, string $type, int $seq): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT ' . self::COLS . "
+               FROM income_tax_returns
+              WHERE supplier_id = ? AND year = ? AND taxpayer_type = ?
+                AND status = 'final' AND computed IS NOT NULL
+                AND (variant IN ('radne','opravne') OR variant_seq < ?)
+              ORDER BY FIELD(variant,'radne','opravne','dodatecne') DESC, variant_seq DESC, id DESC
+              LIMIT 1"
+        );
+        $stmt->execute([$supplierId, $year, $this->normType($type), $seq]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row === false ? null : $this->cast($row);
     }

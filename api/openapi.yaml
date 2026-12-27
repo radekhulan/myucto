@@ -37039,7 +37039,8 @@ paths:
                           new_loss: { type: number }
                           last_known_loss: { type: number }
                           loss_difference: { type: number }
-                  last_known_loss_suggested: { type: [number, 'null'], readOnly: true, description: "Dodatečné DPPO: poslední známá daňová ztráta z posledního doloženě podaného přiznání za období; bez dokladu o podání z finálního, null = nejde určit." }
+                  last_known_tax_suggested: { type: [number, 'null'], readOnly: true, description: "Dodatečné přiznání: poslední známá daň z posledního doloženě podaného přiznání, které mu předchází; bez dokladu o podání z finálního, null = nejde určit. U finálního přiznání hodnota uložená při finalizaci." }
+                  last_known_loss_suggested: { type: [number, 'null'], readOnly: true, description: "Dodatečné DPPO: poslední známá daňová ztráta ze stejného přiznání jako last_known_tax_suggested." }
                   warnings: { type: array, items: { type: string }, description: Poradní nálezy včetně rekonstrukce nebo neúspěšné validace; finalizaci ani export nezakazují. }
                   podklady:
                     type: object
@@ -37158,7 +37159,7 @@ paths:
                           amount: { type: number, minimum: 0, description: Příjem před zdaněním v zahraničí }
                           acquisition_cost: { type: number, minimum: 0, description: Nabývací cena podílu }
                           foreign_tax: { type: number, minimum: 0, description: Zahraniční daň uznatelná k zápočtu }
-                    last_known_loss: { type: number, nullable: true, minimum: 0, description: "Dodatečné DPPO: poslední známá daňová ztráta; null = převzít z předchozího přiznání" }
+                    last_known_loss: { type: number, nullable: true, minimum: 0, description: "Dodatečné DPPO: poslední známá daňová ztráta; null = převzít z posledního podaného přiznání" }
                     partner_education: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na odpočet na odborné vzdělávání v Kč (příloha č. 4 DPPD10 ř. 3) }
                     partner_rnd: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na odpočet na výzkum a vývoj v Kč (příloha č. 4 DPPD10 ř. 4) }
                     partner_credits: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na slevy na dani v Kč (příloha č. 4 DPPD10 ř. 7) }

@@ -974,8 +974,8 @@ se promítne do formuláře.
 - Podané je přiznání, jehož podání je doložené v archivu podání. Přiznání, které je jen finalizované,
   základ nemění. Když podané přiznání vrátíte, přepočtete a znovu finalizujete, rozdíl se dál počítá
   proti částkám, které jste skutečně podali.
-- Pokud v archivu není doložené žádné podání (podávali jste mimo aplikaci), předvyplní se částka
-  z posledního finálního přiznání a aplikace na to upozorní. Podání v archivu zaznamenejte, nebo částku ověřte.
+- Pokud v archivu není doložené podání žádného předchozího přiznání (podávali jste mimo aplikaci),
+  předvyplní se částka z posledního předchozího finálního a aplikace na to upozorní. Podání v archivu zaznamenejte, nebo částku ověřte.
 - Pokud částky z podaných přiznání nejde spolehlivě určit, aplikace je neodhaduje a vyzve vás k ručnímu zadání.
 - Aplikace předpokládá, že finanční úřad daň stanovil podle vašeho podání. Stanovil-li ji jinak, přepište
   částku podle jeho rozhodnutí. Ruční hodnota má vždy přednost. Když se liší od podaného přiznání, aplikace na to upozorní.

@@ -19,7 +19,7 @@ final class LastKnownTaxBaseline
 {
     /** Částky podaného přiznání. */
     public const FILED = 'filed';
-    /** Žádné podání doložené není, částky jsou z posledního finálního přiznání. */
+    /** Podání předchozího přiznání doložené není, částky jsou z posledního předchozího finálního. */
     public const FINAL = 'final';
     /** Podání doložené je, jeho částky nebo pořadí ale určit nejde. */
     public const UNKNOWN = 'unknown';
@@ -52,28 +52,25 @@ final class LastKnownTaxBaseline
                 $before[] = $row;
             }
         }
+        $final = $this->returns->findLastFinalizedBefore($supplierId, $year, $type, $seq);
+        $finalAmounts = $final === null ? null : self::fromSnapshot((array) $final['computed'], $type);
         if ($before === []) {
-            if ($filed !== []) {
-                return self::result(self::UNKNOWN);
-            }
-            $tax = $this->returns->findLastKnownTax($supplierId, $year, $type, false);
-            return $tax === null ? self::result(self::NONE)
-                : self::result(self::FINAL, $tax, $type === 'po' ? $this->returns->findLastKnownLoss($supplierId, $year) : null);
+            return $finalAmounts === null ? self::result(self::NONE) : self::result(self::FINAL, $finalAmounts['tax'], $finalAmounts['loss']);
         }
 
-        $amounts = $this->lastAmounts($supplierId, $year, $type, $before);
+        $last = max(array_map(self::position(...), $before));
+        $amounts = $this->lastAmounts($supplierId, $year, $type, array_values(array_filter($before, static fn (array $row): bool => self::position($row) === $last)));
         if ($amounts === null) {
             return self::result(self::UNKNOWN);
         }
-        $final = $this->returns->findLastFinalized($supplierId, $year, $type);
-        $differs = $final !== null && ($final['variant'] !== 'dodatecne' || $final['variant_seq'] < $seq)
-            && self::fromSnapshot((array) $final['computed'], $type) !== $amounts;
+        // Finální přiznání dřívější než podané už nahradilo podání, jeho částky nic neznamenají.
+        $differs = $final !== null && self::position($final) >= $last && $finalAmounts !== $amounts;
 
         return self::result(self::FILED, $amounts['tax'], $amounts['loss'], $differs);
     }
 
     /**
-     * Částky posledního podání. Stejnou variantu lze podat víckrát (nové opravné nahrazuje předchozí), pak
+     * Částky posledního podání téže varianty a pořadí. Stejnou variantu lze podat víckrát (nové opravné nahrazuje předchozí), pak
      * rozhoduje čas podání. Chybí-li a částky se liší, pořadí se neodhaduje.
      *
      * @param non-empty-list<array{id:int,sha:string,variant:string,variant_seq:?int,submitted_at:?string}> $filed
@@ -81,10 +78,6 @@ final class LastKnownTaxBaseline
      */
     private function lastAmounts(int $supplierId, int $year, string $type, array $filed): ?array
     {
-        $position = static fn (array $row): array => [self::ORDER[$row['variant']], $row['variant'] === 'dodatecne' ? $row['variant_seq'] : 1];
-        $last = max(array_map($position, $filed));
-        $filed = array_values(array_filter($filed, static fn (array $row): bool => $position($row) === $last));
-
         $times = array_column($filed, 'submitted_at');
         if (!in_array(null, $times, true)) {
             $filed = array_values(array_filter($filed, static fn (array $row): bool => $row['submitted_at'] === max($times)));
@@ -98,6 +91,12 @@ final class LastKnownTaxBaseline
             $found = $amounts;
         }
         return $found;
+    }
+
+    /** Místo v řetězu řádné → opravné → dodatečné č. 1 → č. 2. @return array{int,int} */
+    private static function position(array $row): array
+    {
+        return [self::ORDER[$row['variant']], $row['variant'] === 'dodatecne' ? (int) $row['variant_seq'] : 1];
     }
 
     /** @return array{tax:float,loss:?float}|null */
@@ -121,16 +120,17 @@ final class LastKnownTaxBaseline
     {
         if ($type === 'po') {
             try {
-                $lines = (new DppoEpoXmlParser())->parse($xml)['lines'];
+                $form = (new DppoEpoXmlParser())->parse($xml);
             } catch (TaxReturnException) {
                 return null;
             }
-            if (!isset($lines[200]) && !isset($lines[220])) {
+            $lines = $form['lines'];
+            $base = $form['extra']['kc_ii_220']['value'] ?? (isset($lines[200]) ? DppoXmlBuilder::line220($lines) : null);
+            if ($base === null) {
                 return null;
             }
-            $base = DppoXmlBuilder::line220($lines);
-            // Při ztrátě se ř. 340 nevyplňuje, má-li být nulový.
-            $tax = $lines[340] ?? ($base < 0 ? 0.0 : null);
+            // Při ztrátě se nulový ř. 340 nevyplňuje. Se samostatným základem (ř. 331 až 335) by nula byla dohad.
+            $tax = $lines[340] ?? ($base < 0 && array_intersect_key($lines, array_flip(range(331, 335))) === [] ? 0.0 : null);
             return $tax === null ? null : ['tax' => round((float) $tax, 2), 'loss' => round(max(0.0, -$base), 2)];
         }
         $header = SafeXmlLoader::tryLoad($xml)?->getElementsByTagName('VetaD')->item(0);
