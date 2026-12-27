@@ -45,6 +45,9 @@ final class AssistantRuleCatalogTest extends TestCase
         $expected = require $root . '/api/resources/assistant/message-sources.php';
         self::assertSame($expected, AssistantCodeMessages::fingerprints($root),
             'Po ověření chybových hlášení obnovte otisky pomocí php tools/generateAssistantRuleCatalog.php --print-messages.');
+        self::assertSame([], AssistantCodeMessages::lookup('validation_failed, not_found, version_conflict'));
+        self::assertSame(['Účetní zápis nemá žádné řádky.'],
+            array_column(AssistantCodeMessages::lookup('validation_failed, EMPTY_ENTRY'), 'message'));
         $rows = AssistantCodeMessages::lookup('Jak mám vyřešit receipt_locked?');
         self::assertCount(1, $rows);
         self::assertSame(['code','area','message','route'], array_keys($rows[0]));

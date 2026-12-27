@@ -9,7 +9,7 @@ use MyInvoice\Bootstrap;
 final class AssistantCodeMessages
 {
     private const FILES = [
-        'Accounting/ManualJournalEntryService.php' => ['ManualJournalEntryException', 'Ruční zápis', '/accounting/journal'],
+        'Accounting/PostingService.php' => ['PostingException', 'Účetní deník', '/accounting/journal'],
         'Accounting/Bank/BankPostingService.php' => ['PostingException', 'Účtování banky', '/bank'],
         'Accounting/Closing/ClosingService.php' => ['ClosingException', 'Uzávěrka', '/accounting/periods'],
         'Accounting/Cash/CashReceiptConversionService.php' => ['CashException', 'Převod účtenky', '/accounting/cash'],
@@ -21,15 +21,18 @@ final class AssistantCodeMessages
     public static function lookup(string $question, ?string $root = null): array
     {
         if (!preg_match_all('/(?<![\pL\d_])[a-z][a-z0-9]{1,30}(?:_[a-z0-9]+){1,6}(?![\pL\d_])/iu', mb_substr($question, 0, 1000), $matches)) return [];
-        $codes = array_slice(array_unique(array_map('strtolower', $matches[0])), 0, 3);
+        $codes = array_slice(array_diff(array_unique(array_map('strtolower', $matches[0])), [
+            'validation_failed', 'not_found', 'version_conflict', 'invalid_type', 'invalid_variant',
+        ]), 0, 3);
+        if (!$codes) return [];
         $root ??= Bootstrap::rootDir();
         $hashes = require __DIR__ . '/../../../../resources/assistant/message-sources.php';
         $out = [];
         foreach (self::FILES as $file => [$exception, $area, $route]) {
             $source = self::source($root, $file);
-            if ($source === null || ($hashes[$file] ?? null) !== hash('sha256', $source)) continue;
+            if ($source === null) continue;
             $wanted = array_filter($codes, static fn ($code) => str_contains($source, "'$code'"));
-            if (!$wanted) continue;
+            if (!$wanted || ($hashes[$file] ?? null) !== hash('sha256', $source)) continue;
             $tokens = array_values(array_filter(token_get_all($source), static fn ($t) =>
                 !is_array($t) || !in_array($t[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)));
             foreach ($tokens as $i => $token) {
@@ -42,9 +45,10 @@ final class AssistantCodeMessages
                 $message = substr($tokens[$i+6][1], 1, -1);
                 if (!in_array($code, $wanted, true)
                     || !preg_match('/^\p{Lu}[\pL\pN ,.:()„“%+–\/-]{5,178}[.!?]$/uD', $message)) continue;
-                $out[$area . $message] = compact('code', 'area', 'message', 'route');
+                $out[$code . $area . $message] = compact('code', 'area', 'message', 'route');
                 if (count($out) >= 5) break 2;
             }
+            unset($tokens);
         }
         return array_values($out);
     }

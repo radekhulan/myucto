@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 return array (
-  'Accounting/ManualJournalEntryService.php' => '4d140302ad9298ddb3992bd7d266f7fee06a11010ef5700c7743cadf03b79c84',
+  'Accounting/PostingService.php' => '9a0d683e07595afaf67a4342cb68c0b35599226bb16af2849f5a2b4973b8225a',
   'Accounting/Bank/BankPostingService.php' => 'a226db39a115d793c73c988961b38d039a8792a4286f41dc96f29c76709ea158',
   'Accounting/Closing/ClosingService.php' => 'bc28a896084f5a3e17fa1714aa8f8de107cf2f556c57c8e710ec11c7a04c0c5a',
   'Accounting/Cash/CashReceiptConversionService.php' => 'abca34d9ef295154f53056443ca89920a6d0d73b41fe99e1123d519018cda7f6',
