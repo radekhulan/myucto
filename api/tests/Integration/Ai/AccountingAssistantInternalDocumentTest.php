@@ -241,7 +241,10 @@ final class AccountingAssistantInternalDocumentTest extends TestCase
 
         foreach ([[$read, 0], [$write, 1]] as [$permissions, $expected]) {
             $action = new AiAssistantAction($this->service([self::aiResponse([self::proposal()])]), new AiAssistantHistoryService($this->db),
-                $this->container->get(AssistantDataTools::class), $this->container->get(ActivityLogger::class));
+                $this->container->get(AssistantDataTools::class), $this->container->get(ActivityLogger::class),
+                $this->container->get(\MyInvoice\Service\Ai\Assistant\AssistantRuleDiagnostics::class),
+                $this->container->get(\MyInvoice\Service\Tax\Return\TaxReturnService::class),
+                $this->container->get(\MyInvoice\Service\Ai\AiAssistantHistoryAccess::class));
             $response = $action->ask($this->request($permissions)->withParsedBody(['question' => 'Přeúčtuj 5 000 z 518 na 501.']), new Response());
             self::assertSame(200, $response->getStatusCode());
             $response->getBody()->rewind();

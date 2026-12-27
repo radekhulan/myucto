@@ -52,6 +52,8 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({ can: () => true, canWrite: m.canWrite, canRead: m.canRead, hasCommercialFeatures: true }),
 }))
 
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { accounting_mode: 'double_entry' } }) }))
+
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: m.warning, info: vi.fn() }),
 }))

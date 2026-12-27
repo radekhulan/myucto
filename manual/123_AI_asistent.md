@@ -38,7 +38,9 @@ Asistent je dostupný firmám v podvojném účetnictví.
    Volba **Přiložit účtový rozvrh firmy včetně analytik** pošle asistentovi váš účtový rozvrh, aby navrhoval
    konkrétní analytické účty. Umí-li model pracovat s daty firmy, je volba ve výchozím stavu vypnutá, protože si
    asistent účtový rozvrh přečte sám, jen když ho potřebuje. U modelu bez této schopnosti je zapnutá.
-4. Odešlete tlačítkem **Odeslat** nebo klávesami Ctrl+Enter. Během zpracování se ukazuje, co asistent právě dělá.
+4. Zkontrolujte aktuální firmu, výběr dokladů a dostupnost zdrojů **Manuál**, **Data firmy** a **Přílohy**.
+   Dostupná data znamenají, že server nabízí čtecí nástroje pro vaši roli. Přístup ke konkrétnímu dokladu ověří při načtení.
+   Odešlete tlačítkem **Odeslat** nebo klávesami Ctrl+Enter. Během zpracování se ukazuje, co asistent právě dělá.
    Dotaz nad daty firmy obvykle trvá několik desítek sekund.
 5. Přečtěte odpověď. Pod ní najdete:
    - **Zdroje z manuálu**: oddíly manuálu, ze kterých odpověď vychází; odkaz otevře manuál v nové záložce,
@@ -55,7 +57,8 @@ U návrhu závazku zkontrolujte původní částku v EUR, případný kurz a př
 Vyčíslený kalendář může v návrhu zobrazit zvlášť jistinu, úrok a poplatek.
 Tlačítkem u návrhu uložíte po potvrzení koncept.
 
-Pro rozpis existujícího úvěru použijte v záhlaví asistenta **Importovat EUR splátkový plán**.
+Pro rozpis existujícího úvěru rozbalte vedle příloh u dotazu **Další možnosti příloh** a zvolte
+**Importovat EUR splátkový plán**. Potřebujete právo číst Dokumenty a zapisovat ostatní pohledávky a závazky.
 Vyberte CSV z Dokumentů a zkontrolujte náhled před uložením. Import zachová odkaz na zdroj,
 označení **ODHAD** i nevyčíslené složky. Vzniknou pouze koncepty pro plánování cash flow.
 
@@ -73,9 +76,49 @@ Příklady dotazů:
 
 1. Napište dotaz co nejkonkrétněji: uveďte období, účet nebo partnera.
 2. Asistent si vybere vhodné nástroje (seznamy faktur, saldokonto, výkazy, kontroly DPH…) a přečte z nich data
-   aktuální firmy. Čísla bere jen z výsledků, nic neodhaduje.
+   aktuální firmy. Důležité částky porovnejte s tabulkou **Ověřené podklady** a odkazovanou sestavou.
 3. V seznamu **Použitá data a nástroje** zkontrolujte, z čeho odpověď vychází. U nástroje, ke kterému nemáte právo,
    je uvedena chyba a asistent v odpovědi řekne, že k těm datům přístup nemáte.
+
+### 123.4.1 Vysvětlení rozdílu v saldokontu
+
+1. Otevřete saldokonto, zvolte období, datum a účet. U účtu 324 klikněte na **Vysvětlit rozdíl**.
+2. Zkontrolujte účet a datum ve výběru asistenta. Před odesláním můžete dotaz upravit nebo výběr odebrat.
+3. V podkladech porovnejte hlavní knihu, otevřené položky a rozdíl. U účtů 314 a 324 může asistent
+   doplnit také evidenci nevyúčtovaných záloh. Pokud je přepočet měn orientační, zobrazí upozornění.
+4. U volných částí zápisů otevřete příslušný zápis a ověřte jeho vazby. Samotná shoda částek chybu neprokazuje.
+   Případnou opravu proveďte v původní agendě. Pak se zeptejte znovu, aby se podklady načetly po opravě.
+5. Pro stejný účet můžete navázat otázkou „A ke konci října 2026?“. Zkontrolujte nové datum v odpovědi.
+
+### 123.4.2 Faktury, banka a sestavy
+
+- V seznamu vydaných či přijatých faktur vyberte až deset dokladů pro společnou kontrolu. U každého
+  zkontrolujte identifikaci a stav. Z detailu jedné faktury lze ověřit i navazující zápisy.
+  Výběr slouží ke kontrole, sám neprovádí hromadné zaúčtování.
+- U bankovního pohybu lze porovnat částku v měně účtu a původní částku. U nezaúčtovaného pohybu
+  asistent vyžádá dostupný náhled účtování. Případnou úpravu párování proveďte přímo v bance.
+- U neuhrazených vydaných faktur se zůstatky sčítají v každé měně zvlášť. Ukázka obsahuje
+  nejvýše 20 dokladů. Při chybějící či opakované stránce se celková částka neukáže.
+- U DPH a kontrolního hlášení kontrolujte rok, měsíc a délku období. Náhled se může lišit od podaného XML.
+  U řádného přiznání k dani z příjmů se použije uložený uzavřený výpočet nebo aktuální náhled bez založení konceptu.
+- U měsíční kontroly a uzávěrky otevřete nálezy z podkladů. Výklad vychází z dostupné kontroly.
+  Pokud je výsledek starší než úpravy dokladů, spusťte kontrolu znovu přímo v agendě.
+
+### 123.4.3 Jak použít návrh v účetnictví
+
+1. Uveďte datum, účel a částku nového případu. Podle potřeby přiložte originál z Dokumentů.
+2. U zápisu zkontrolujte jednotlivé strany MD a Dal, analytiky, dimenze a období. Pokud chcete něco
+   změnit, otevřete předvyplněný editor. U interního dokladu lze podle oprávnění zvolit koncept nebo zaúčtování.
+3. Před potvrzením ověřte účetní účinek a přílohy. Server při uložení znovu ověří oprávnění a podklady.
+   Po změně zdroje nebo zámku období si vyžádejte aktuální náhled, případně nový návrh.
+4. Po přerušení spojení otevřete stejnou odpověď v historii. Opakování téhož potvrzeného návrhu vrátí
+   již vytvořený záznam. Pokud se nepřipojil originál, zopakujte jen připojení. Nový dotaz vytváří nový návrh.
+
+Pokud jedna odpověď obsahuje více interních dokladů nebo více ostatních pohledávek a závazků,
+rozbalte **Kontrola konceptů před uložením**. Zkontrolujte jednotlivé návrhy a výslovně zaškrtněte jen ty,
+které chcete uložit. Shodné a neúplné návrhy prověřte samostatně. Po potvrzení vznikají postupně
+jednotlivé koncepty. Pokud některý nelze uložit, zkontrolujte jeho důvod a výsledky ostatních řádků.
+Zápisy do deníku se vždy potvrzují jednotlivě.
 
 ## 123.5 Krok za krokem: jak se v aplikaci dělá…
 
@@ -84,6 +127,14 @@ Příklady dotazů:
    aplikace, kde akci provedete.
 3. Odkazy z odpovědi jsou i v části **Zdroje z manuálu**.
 
+**Hledat v manuálu** funguje i při nedostupné AI. Zkuste název nabídky, číslo oddílu nebo kód chyby.
+Hledání v manuálu probíhá v aplikaci bez odeslání dotazu poskytovateli. U podporovaných dotazů na chování
+aplikace se navíc používají ověřená pravidla dané verze. Například u Automatu a AI účtenek lze zkontrolovat
+i konkrétní podmínky ve firmě. U přesného kódu, například `receipt_locked`, může aplikace místně dohledat
+odpovídající uživatelská hlášení v ověřených částech deníku, banky, uzávěrky, pokladny, skladu a daně
+z příjmů. Model obdrží pouze hlášení a název agendy s odkazem. Jeden kód může označovat několik situací.
+Asistent nespouští zdrojový kód na přání uživatele.
+
 ## 123.6 Když něco nejde
 
 | Příznak | Příčina | Řešení |
@@ -91,7 +142,8 @@ Příklady dotazů:
 | Stránka hlásí, že AI asistent není k dispozici | Chybí poskytovatel, klíč, potvrzení DPA nebo poskytovatel nesplňuje požadavek na zpracování v EU | Doplňte nastavení podle [§ 25.3](25_AI_extrakce.md#253-krok-za-krokem-nastavit-poskytovatele-ai) |
 | Asistent odpovídá jen obecně a data firmy nepoužije | Na serveru chybí Node.js nebo PHP CLI pro katalog nástrojů | Ověřte Node.js a PHP CLI jako u [serverového MCP](105_MCP_server.md#105835-vzdalene-pripojeni-bez-stahovani) |
 | U nástroje je v seznamu chyba oprávnění | Vaše role k těm datům nemá přístup | Požádejte správce o právo, nebo se zeptejte uživatele, který přístup má |
-| Poskytovatel Ollama data firmy nečte | Lokální modely asistent používá jen pro jedno volání bez nástrojů | Pro dotazy nad daty zvolte jiného poskytovatele |
+| Model si nedohledá další data | Vybraný model neumí volat nástroje | Otevřete dotaz z konkrétního dokladu, přiložte sestavu nebo zvolte model s podporou nástrojů |
+| Starší odpověď už není dostupná | Změnila se práva k datům nebo dostupnost přílohy | Ověřte přístup ke zdroji a položte dotaz znovu |
 | Odpověď trvá dlouho nebo skončí chybou poskytovatele | Velký dotaz, mnoho příloh nebo přetížený poskytovatel | Zužte dotaz (období, partner, účet) a zkuste to znovu |
 
 ## 123.7 Podrobnosti a pravidla
@@ -102,7 +154,7 @@ Příklady dotazů:
   interních dokladů a ostatních pohledávek a závazků zaúčtujete nebo založíte sami tlačítkem u návrhu.
 - **Jen aktuální firma.** Čte data firmy, ve které právě pracujete, s právy vaší role v této firmě.
 - **Stejný katalog jako MCP.** Používá stejné čtecí nástroje jako [MCP server](105_MCP_server.md) pro externí AI.
-  Nové nástroje katalogu má asistent k dispozici automaticky.
+  Výběr nástrojů omezuje také nastavení instalace a možnost čtení bez změny dokladů.
 
 ### 123.7.2 Co se posílá poskytovateli AI
 
@@ -123,7 +175,7 @@ pracuje ve více krocích.
 ### 123.7.4 Poskytovatelé
 
 Data firmy a manuál asistent čte u poskytovatelů Anthropic, OpenAI, Azure OpenAI a Google Gemini. U lokální Ollamy
-odpovídá jedním voláním bez nástrojů, jen z kontextu a příloh.
+odpovídá jedním voláním z kontextu, předem načtených podkladů a příloh.
 
 Asistent vychází z modelu uloženého u firmy. U Anthropic pro běžné dotazy asistentovi přepíná z Haiku na `claude-sonnet-5-5`.
 Vyřazený Gemini model řady Pro nahradí modelem stejné třídy, například `gemini-4-carbon`.

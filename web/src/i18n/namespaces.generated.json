@@ -392,6 +392,7 @@
       "document_list_filter",
       "documents",
       "entity_tags",
+      "internal_documents",
       "linked_documents",
       "lock",
       "oss_rates",
@@ -460,6 +461,7 @@
       "dimensions",
       "documents",
       "entity_tags",
+      "internal_documents",
       "linked_documents",
       "list_nav",
       "lock",
@@ -534,6 +536,7 @@
       "dimensions",
       "document_list_filter",
       "documents",
+      "internal_documents",
       "linked_documents",
       "lock",
       "other_items",
@@ -728,6 +731,7 @@
       "flow_inbox",
       "flow_procurement",
       "flow_setup",
+      "internal_documents",
       "linked_documents",
       "list_nav",
       "lock",
@@ -777,6 +781,7 @@
     ],
     "document-detail": [
       "company_message_context",
+      "dimensions",
       "documents",
       "entity_tags",
       "other_items"
@@ -990,6 +995,7 @@
       "accruals"
     ],
     "accounting-ai-assistant": [
+      "dimensions",
       "internal_documents",
       "other_items"
     ],
@@ -1008,11 +1014,15 @@
     ],
     "accounting-general-ledger": [
       "activation",
-      "dimensions"
+      "dimensions",
+      "internal_documents",
+      "other_items"
     ],
     "accounting-trial-balance": [
       "activation",
-      "dimensions"
+      "dimensions",
+      "internal_documents",
+      "other_items"
     ],
     "accounting-account-statement": [
       "dimensions",
@@ -1065,6 +1075,8 @@
       "settings"
     ],
     "accounting-saldo": [
+      "dimensions",
+      "internal_documents",
       "other_items",
       "purchase_invoice"
     ],
@@ -1087,7 +1099,10 @@
     "accounting-monthly-check": [
       "accruals",
       "checks",
-      "nonprofitTaxJ6"
+      "dimensions",
+      "internal_documents",
+      "nonprofitTaxJ6",
+      "other_items"
     ],
     "accounting-tax-base-adjustments": [
       "taxReturn"
@@ -1116,8 +1131,10 @@
       "checks",
       "dimensions",
       "fx504",
+      "internal_documents",
       "nonprofitTax",
       "nonprofitTaxJ6",
+      "other_items",
       "securities504",
       "stock"
     ],
@@ -1136,16 +1153,20 @@
       "capture_photo",
       "dimensions",
       "documents",
+      "internal_documents",
       "linked_documents",
       "number_series",
+      "other_items",
       "purchase_invoice"
     ],
     "accounting-cash-edit": [
       "capture_photo",
       "dimensions",
       "documents",
+      "internal_documents",
       "linked_documents",
       "number_series",
+      "other_items",
       "purchase_invoice"
     ],
     "tax-evidence-cash-journal": [
@@ -1204,10 +1225,14 @@
     ],
     "stock-document-new": [
       "dimensions",
+      "internal_documents",
+      "other_items",
       "stock"
     ],
     "stock-document-detail": [
       "dimensions",
+      "internal_documents",
+      "other_items",
       "stock"
     ],
     "stock-sales-orders": [
@@ -1392,6 +1417,7 @@
       "documents",
       "email_oversized",
       "errors",
+      "internal_documents",
       "kb_plus",
       "linked_documents",
       "number_template",
@@ -1414,6 +1440,7 @@
       "document_requests",
       "documents",
       "errors",
+      "internal_documents",
       "linked_documents",
       "number_template",
       "other_items",
@@ -1578,9 +1605,15 @@
       "vendor"
     ],
     "reports-dph": [
+      "dimensions",
+      "internal_documents",
+      "other_items",
       "reports"
     ],
     "reports-kh": [
+      "dimensions",
+      "internal_documents",
+      "other_items",
       "reports"
     ],
     "reports-dph-book": [
@@ -1610,6 +1643,9 @@
       "reports"
     ],
     "reports-income-tax": [
+      "dimensions",
+      "internal_documents",
+      "other_items",
       "tax",
       "taxReturn"
     ],

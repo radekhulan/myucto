@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
+import { assistantOrigin } from '@/utils/aiAssistantContext'
+import type { AiAssistantContext } from '@/api/aiAssistant'
 import { ref, onMounted, reactive, computed, watch, defineAsyncComponent } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
@@ -176,6 +179,19 @@ const sections = computed(() => {
     })
     .filter(s => s.blocks.length > 0)
 })
+
+function saldoAssistantContext(block: SaldoAccountBlock, source: SaldoReport): AiAssistantContext {
+  return { kind: 'saldo', account: block.account.code, account_match: 'prefix', as_of: source.as_of,
+    period_id: source.period.id, intent: 'explain_difference' }
+}
+
+function saldoAssistantOrigin(block: SaldoAccountBlock, source: SaldoReport): string {
+  return assistantOrigin('/accounting/saldo', {
+    ...route.query, period_id: source.period.id, as_of: source.as_of, account: block.account.code,
+    view: viewMode.value, partner_id: flatFilters.partner_id || undefined,
+    min_overdue_days: flatFilters.min_overdue_days || undefined,
+  })
+}
 
 function showMore(side: string, hidden: number) {
   shown[side] = (shown[side] ?? ROW_CHUNK) + Math.min(hidden, ROW_CHUNK)
@@ -624,6 +640,8 @@ onMounted(async () => {
                   <span>{{ b.matches ? '✓' : '✗' }}</span>
                   <span>{{ formatMoney(b.difference) }}</span>
                 </div>
+                <AiAssistantContextButton v-if="report" class="mt-1" :context="saldoAssistantContext(b, report)"
+                  :origin="saldoAssistantOrigin(b, report)" :action-label="t('accounting.ai_assistant.context.action.explain_difference')" />
               </div>
             </div>
             <div v-if="!b.matches" class="px-4 py-2 text-xs text-danger-600 bg-danger-50 border-t border-danger-500/20 flex flex-wrap items-center gap-2">
@@ -775,6 +793,8 @@ onMounted(async () => {
               <span>{{ b.matches ? '✓' : '✗' }}</span>
               <span>{{ formatMoney(b.difference) }}</span>
             </div>
+            <AiAssistantContextButton v-if="report" class="mt-1" :context="saldoAssistantContext(b, report)"
+              :origin="saldoAssistantOrigin(b, report)" :action-label="t('accounting.ai_assistant.context.action.explain_difference')" />
           </div>
         </div>
 

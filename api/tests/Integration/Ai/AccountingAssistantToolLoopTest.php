@@ -98,6 +98,42 @@ final class AccountingAssistantToolLoopTest extends TestCase
         self::assertSame(['input_tokens' => 2100, 'output_tokens' => 360], $out['usage']);
     }
 
+    public function testUnavailableDocumentStopsBeforeSendingToProvider(): void
+    {
+        $out = $this->service('anthropic', [])->ask($this->supplierId, DocumentViewerContext::admin(),
+            'Vysvětli platbu', [], [], [], false, null, false, self::data(), ['kind'=>'bank_transaction','id'=>42]);
+        self::assertStringContainsString('nepodařilo ověřit', $out['answer']);
+        self::assertSame([], $out['verified']);
+        self::assertSame('error', $out['tool_calls'][0]['status']);
+        self::assertSame([], $this->history);
+    }
+
+    public function testGroundsDocumentAnswerAndSuppressesUnverifiedAmountsAndDuplicatePosting(): void
+    {
+        $source = new class implements AssistantDataSource {
+            public function catalog(): array
+            {
+                return [['name'=>'get_bank_transaction', 'title'=>'Banka','description'=>'Pohyb',
+                    'inputSchema'=>['type'=>'object','properties'=>[]]]];
+            }
+            public function call(string $name, array $arguments): array
+            {
+                return ['ok'=>true,'text'=>'{"id":42,"amount":"-23.42","currency":"EUR","posting":{"journal_entry_id":381}}'];
+            }
+        };
+        $reply = self::answer([]);
+        $reply['answer'] = 'Zbývá uhradit 200 EUR.';
+        $reply['journal_entries'] = [['entry_date'=>'2026-01-02','description'=>'Duplicitní zápis',
+            'lines'=>[['side'=>'debit','account_code'=>'321','amount'=>500],['side'=>'credit','account_code'=>'221','amount'=>500]]]];
+        $service = $this->service('anthropic', [self::anthropic([['type'=>'text','text'=>json_encode($reply)]], 'end_turn')]);
+        $out = $service->ask($this->supplierId, DocumentViewerContext::admin(), 'Proč to nesedí?', [], [], [], false,
+            null, false, $source, ['kind'=>'bank_transaction','id'=>42]);
+        self::assertStringNotContainsString('200 EUR', $out['answer']);
+        self::assertSame([], $out['journal_entries']);
+        self::assertContains('-23,42 EUR', array_column($out['verified'], 'value'));
+        self::assertContains('/accounting/journal?entry_id=381', array_column($out['verified'], 'url'));
+    }
+
     public function testToolCallLimitEndsWithRoundWithoutTools(): void
     {
         $calls = [];

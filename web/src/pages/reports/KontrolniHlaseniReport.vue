@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -197,6 +198,9 @@ onMounted(() => { void initialize() })
             <option v-for="y in yearOptions" :key="y" :value="y">{{ y }}</option>
           </select>
         </template>
+        <AiAssistantContextButton v-if="loadedPeriod && preview && variant === 'radne'" :disabled="loading"
+          :context="{ kind: 'vat_control', ...loadedPeriod, intent: 'diagnose' }"
+          :origin="`/reports/kh?year=${loadedPeriod.year}&month=${loadedPeriod.month}&period=${loadedPeriod.period}&remember=0`" />
         <button v-if="auth.canRead('reports.export')" type="button" @click="downloadXml" :disabled="loading || !preview"
           :class="btnOutline('primary')">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.download" /></svg>

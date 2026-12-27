@@ -103,6 +103,40 @@ MD);
         self::assertCount(1, glob($this->dir . '/cache/manual-index-*.ser') ?: [], 'starý index se smaže');
     }
 
+    public function testDirectNavigationAndLegalParagraphsTakePrecedence(): void
+    {
+        $manual = new ManualSearchService(dirname(__DIR__, 6) . '/manual', $this->dir . '/cache');
+        self::assertSame('29.13.13.2', $manual->search('viz § 29.13.13.2.')[0]['section_number']);
+        self::assertSame('95.6.1', $manual->search('/admin/settings?tab=number-series')[0]['section_number']);
+        $link = self::MANUAL . '60_Saldokonto#6074-srovnani-s-uctem-324-a-314';
+        self::assertSame($link, $manual->search('https://server.example.test' . $link)[0]['url']);
+        $legal = array_column($manual->search('§ 74b', 3), 'section_number');
+        self::assertContains('41.9', $legal);
+        self::assertContains('41.13.18', $legal);
+    }
+
+    public function testSectionUsesMatchedSnippetAndPageOffsetsWithoutGaps(): void
+    {
+        file_put_contents($this->dir . '/31_Polozky.md', "# 31. Položky\n\n## 31.1 Test\n" .
+            str_repeat("Dlouhý odstavec s českými znaky.\n", 600) . "Důležitý text obsahuje ZZMARKER.\n");
+        $manual = $this->service();
+        $hit = $manual->search('zzmarker')[0];
+        self::assertStringContainsString('ZZMARKER', $hit['snippet']);
+        $first = $manual->section($hit['section_id']);
+        self::assertTrue($first['truncated']);
+        self::assertSame(mb_strlen($first['text']), $first['next_offset']);
+        $text = $first['text'];
+        $page = $first;
+        while ($page['next_offset'] !== null) {
+            $page = $manual->section($hit['section_id'], $page['next_offset']);
+            $text .= $page['text'];
+        }
+        self::assertSame($first['total_chars'], mb_strlen($text));
+        self::assertStringEndsWith('Důležitý text obsahuje ZZMARKER.', $text);
+        self::assertNull($manual->section($hit['section_id'], $first['total_chars']));
+        self::assertNull($manual->section('31_Polozky#../../cfg.php'));
+    }
+
     public function testSlugMatchesManualAnchorsInRealManual(): void
     {
         $manual = new ManualSearchService(dirname(__DIR__, 6) . '/manual', $this->dir . '/cache');

@@ -82,7 +82,11 @@ const routeQuery = vi.hoisted(() => ({ value: {} as Record<string, string> }))
 
 vi.mock('vue-router', () => ({
   RouterLink: { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' },
-  useRoute: () => ({ query: routeQuery.value }),
+  useRoute: () => ({ path: '/accounting/saldo', query: routeQuery.value }),
+}))
+
+vi.mock('@/components/ai/AiAssistantContextButton.vue', () => ({
+  default: { name: 'AiAssistantContextButton', props: ['context', 'origin'], template: '<button data-test="assistant-stub" />' },
 }))
 
 import Saldokonto from '@/pages/accounting/Saldokonto.vue'
@@ -151,9 +155,27 @@ describe('Saldokonto.vue', () => {
     prefOptions.value = {}
     prefOptions.set.mockReset()
     authState.write = []
+    routeQuery.value = {}
     m.listPeriods.mockResolvedValue([
       { id: 6, supplier_id: 1, fiscal_year: 2099, starts_on: '2099-01-01', ends_on: '2099-12-31', status: 'open', closed_at: null, created_at: '' },
     ])
+  })
+
+  it('předá konfrontaci účtu 324 ke skutečnému datu sestavy a odkaz se stejnými filtry', async () => {
+    routeQuery.value = { account: '324', as_of: '2099-11-30', min_overdue_days: '5' }
+    const report = makeReport({ as_of: '2099-11-30' })
+    report.accounts[0].account.code = '324'
+    serveSaldo(report)
+    const wrapper = mount(Saldokonto)
+    await flushPromises()
+    const action = wrapper.getComponent({ name: 'AiAssistantContextButton' })
+    expect(action.props('context')).toEqual({ kind: 'saldo', account: '324', account_match: 'prefix',
+      period_id: 6, as_of: '2099-11-30', intent: 'explain_difference' })
+    const origin = new URL(action.props('origin'), 'http://localhost')
+    expect(origin.searchParams.get('min_overdue_days')).toBe('5')
+    expect(origin.searchParams.get('as_of')).toBe('2099-11-30')
+    expect(origin.searchParams.get('account')).toBe('324')
+    wrapper.unmount()
   })
 
   it('ukáže vedle čísla dokladu druhé číslo přijaté faktury, jen když ho položka má', async () => {

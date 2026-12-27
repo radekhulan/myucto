@@ -1,37 +1,23 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { internalDocumentsApi } from '@/api/internalDocuments'
-import { documentsApi } from '@/api/documents'
-import { aiErrorMessage, internalDocumentPayload, type AiInternalDocument } from '@/api/aiAssistant'
+import type { AiInternalDocument } from '@/api/aiAssistant'
+import { useAiProposal, type AiProposalProps } from './useAiProposal'
 import { useAuthStore } from '@/stores/auth'
-import { useToast } from '@/composables/useToast'
-import { useDemoMode } from '@/composables/useDemoMode'
 import { formatDate, formatMoney } from '@/composables/useFormat'
 import { ICONS, btnFilled, btnOutline, disabledTitle, BTN_DISABLED_NOTE } from '@/components/ui/buttonStyles'
 
-/**
- * Návrh interního dokladu od AI. Zakládá se existující cestou ručního interního dokladu
- * (POST /accounting/internal-documents, zaúčtování POST …/{id}/post) se stejnými právy
- * a kontrolami; návrh nemá vlastní endpoint. Nálezy serverové kontroly založení blokují.
- */
-const props = withDefaults(defineProps<{
+const props = defineProps<AiProposalProps & {
   doc: AiInternalDocument
   linkDocumentIds?: number[]
-  /** Id dokladu, který z návrhu vznikl dřív (historie konverzace). */
-  appliedId?: number | null
-}>(), { linkDocumentIds: () => [], appliedId: null })
+}>()
 
 const emit = defineEmits<{ created: [documentId: number] }>()
 
 const { t } = useI18n()
 const auth = useAuthStore()
-const toast = useToast()
-const { blockDemoMutation } = useDemoMode()
-
-const busy = ref(false)
-const createdId = ref<number | null>(props.appliedId ?? null)
-watch(() => props.appliedId, v => { if (v) createdId.value = v })
+const { apply, busy, canRetryAttachments, retryAttachments, targetId: createdId, unavailable } =
+  useAiProposal(props, 'internal_document', id => emit('created', id))
 
 const canWrite = computed(() => auth.canWrite('accounting.journal.write'))
 const canPost = computed(() => canWrite.value && auth.canWrite('accounting.journal.post'))
@@ -44,39 +30,19 @@ const kindLabel = computed(() => {
 })
 
 const blockReason = computed<string | null>(() => {
+  if (unavailable.value) return unavailable.value
   if (!canWrite.value) return t('accounting.ai_assistant.internal_document.no_permission')
   if (!props.doc.postable || problems.value.length) return t('accounting.ai_assistant.internal_document.problems_reason')
   return null
 })
 
-async function create(post: boolean) {
-  if (blockReason.value || busy.value || createdId.value) return
-  if (blockDemoMutation()) return
-  const confirmKey = post ? 'confirm_post' : 'confirm_draft'
-  if (!window.confirm(t(`accounting.ai_assistant.internal_document.${confirmKey}`))) return
-  busy.value = true
-  try {
-    const created = await internalDocumentsApi.create(internalDocumentPayload(props.doc))
-    const newId = Number(created.id)
-    createdId.value = newId
-    emit('created', newId)
-    const links = await Promise.allSettled(props.linkDocumentIds.map(id => documentsApi.addLink(id, 'internal_document', newId)))
-    if (links.some(r => r.status === 'rejected')) toast.warning(t('accounting.ai_assistant.internal_document.link_failed'))
-    if (!post) {
-      toast.success(t('accounting.ai_assistant.internal_document.created'))
-      return
-    }
-    try {
-      const posted = await internalDocumentsApi.post(newId)
-      toast.success(t('accounting.ai_assistant.internal_document.posted', { no: posted.document_no ?? `#${newId}` }))
-    } catch (e) {
-      toast.warning(t('accounting.ai_assistant.internal_document.post_failed', { message: aiErrorMessage(e, t('common.error')) }))
-    }
-  } catch (e) {
-    toast.error(aiErrorMessage(e, t('common.error')))
-  } finally {
-    busy.value = false
-  }
+function create(post: boolean) {
+  if (blockReason.value) return
+  const key = post ? 'confirm_post' : 'confirm_draft'
+  return apply(post ? 'post' : 'draft', t(`accounting.ai_assistant.internal_document.${key}`), result =>
+    result.mode === 'post'
+      ? t('accounting.ai_assistant.internal_document.posted', { no: `#${result.target_id}` })
+      : t('accounting.ai_assistant.internal_document.created'))
 }
 </script>
 
@@ -155,6 +121,10 @@ async function create(post: boolean) {
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.eye" /></svg>
             {{ t('accounting.ai_assistant.internal_document.open') }}
           </RouterLink>
+          <button v-if="canRetryAttachments" type="button" :class="btnOutline('primary')" :disabled="busy" @click="retryAttachments">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.upload" /></svg>
+            {{ t('accounting.ai_assistant.apply.retry_attachments') }}
+          </button>
         </template>
         <template v-else>
           <button v-if="canPost" type="button" :class="btnFilled('success')" :disabled="!!blockReason || busy"

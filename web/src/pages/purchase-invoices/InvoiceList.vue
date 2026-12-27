@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
 import DocumentCloneMenu from '@/components/documents/DocumentCloneMenu.vue'
 import { useDocumentListFilters, type FetchDocumentListInsights } from '@/composables/useDocumentListFilters'
 import DocumentListFilterPanel from '@/components/document-list/DocumentListFilterPanel.vue'
@@ -1254,6 +1255,8 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
          v hlavičce mimo zorné pole (viz BulkActionBar). -->
     <BulkActionBar v-if="workTable" :count="selectedIds.length" @clear="selectedIds = []">
         <template #summary><BulkSelectionTotals :totals="selectedTotals" /></template>
+        <AiAssistantContextButton v-if="selectedIds.length" :context="{ kind: 'purchase_invoice', ids: [...selectedIds], intent: 'explain_document' }"
+          :action-label="t('accounting.ai_assistant.context.batch')" :selection-count="selectedIds.length" />
         <button v-if="selectedIds.length && canUseCashIntake(auth)" type="button" :class="btnOutline('primary')" :disabled="bulkBusy"
           data-test="bulk-cash" @click="cashBatch = { ids: [...selectedIds], source: 'settle' }">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.coin" /></svg>

@@ -127,6 +127,7 @@ final class PostingPairCoverageTest extends TestCase
             'Service/Accounting/Setup/AccountingHistoryReclassificationService.php::applyReplacement::postDocument' => ['shape' => 'builder', 'test' => self::PAIR . 'InvoicePairsTest::testPurchaseInvoiceIsPairedAgainst321'],
             'Service/Accounting/Setup/AccountingHistoryReclassificationService.php::rollback::postDocument' => ['shape' => 'builder', 'test' => self::PAIR . 'InvoicePairsTest::testPurchaseInvoiceIsPairedAgainst321'],
             'Service/Accounting/Vat/VatClearingService.php::postForPeriod::postDocument' => ['shape' => 'grouped', 'test' => self::PAIR . 'ClosingPairsTest::testVatClearingIsTwoPairs'],
+            'Service/Ai/AiAssistantProposalService.php::plan::prepareDocumentLines' => ['shape' => 'out', 'reason' => 'náhled dvojic před potvrzením návrhu, zápis provádí standardní agenda deníku nebo interních dokladů'],
             'Service/Ai/AiInternalDocumentValidator.php::validate::prepareDocumentLines' => ['shape' => 'out', 'reason' => 'kontrola návrhu interního dokladu nanečisto'],
             'Service/Nonprofit/Capital/CapitalService.php::plan::prepareDocumentLines' => ['shape' => 'out', 'reason' => 'neziskovky: vlastní kapitál (typovaný zapisovač)'],
             'Service/Nonprofit/Membership/MembershipChargeService.php::confirmIssue::postDocument' => ['shape' => 'out', 'reason' => 'neziskovky: členské příspěvky'],

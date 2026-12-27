@@ -29,7 +29,7 @@ final class McpAssistantDataSource implements AssistantDataSource
     private const MAX_FETCHES_PER_CALL = 12;
     private const FORWARDED_HEADERS = ['accept', 'x-myucto-client-version', 'x-myucto-tool'];
     /** Nástroje mimo nabídku: binární soubory, diagnostika připojení a výběr firmy. */
-    private const EXCLUDED = ['whoami', 'list_suppliers'];
+    private const EXCLUDED = ['whoami', 'list_suppliers', 'get_tax_return'];
 
     /** @var list<array{name:string, title:string, description:string, inputSchema:array<string,mixed>}>|null */
     private ?array $catalog = null;

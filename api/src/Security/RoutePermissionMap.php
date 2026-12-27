@@ -857,8 +857,9 @@ final class RoutePermissionMap
         ['GET', '#^/api/(documents|document-folders)(/|$)#', 'documents', AccessLevel::READ],
         ['*', '#^/api/(documents|document-folders)(/|$)#', 'documents', AccessLevel::WRITE],
 
-        // AI asistent nic nezapisuje (zaúčtování jde přes /journal s vlastním právem) → stačí čtení.
-        ['GET', '#^/api/accounting/ai-assistant/status$#', 'accounting', AccessLevel::READ],
+        ['GET', '#^/api/accounting/ai-assistant/(status|manual|progress/[a-f0-9-]+)$#', 'accounting', AccessLevel::READ],
+        ['GET', '#^/api/accounting/ai-assistant/messages/[0-9]+/proposals/(journal_entry|internal_document|other_item)/[0-9]+$#', 'accounting', AccessLevel::READ],
+        ['POST', '#^/api/accounting/ai-assistant/messages/[0-9]+/proposals/(journal_entry|internal_document|other_item)/[0-9]+$#', 'accounting', AccessLevel::READ],
         ['POST', '#^/api/accounting/ai-assistant/ask$#', 'accounting', AccessLevel::READ],
         // Historie dotazů je osobní (jen autor), nemění účetní data → také čtení.
         ['GET', '#^/api/accounting/ai-assistant/conversations(/[0-9]+)?$#', 'accounting', AccessLevel::READ],

@@ -17,11 +17,10 @@ final class AiJournalEntryNormalizer
     /**
      * @param mixed                $raw        pole zápisů tak, jak je vrátil model
      * @param array<string,string> $chartNames kód účtu => název (všechny účty firmy)
-     * @return list<array{entry_date:string, description:string, document_no:?string,
-     *   lines:list<array{account_code:string, account_name:?string, side:string, amount:float, note:?string}>,
-     *   balanced:bool, unknown_accounts:list<string>}>
+     * @param array<int,array{type_id:int,label:string}> $dimensionChoices
+     * @return list<array<string,mixed>>
      */
-    public static function normalize(mixed $raw, array $chartNames, string $today): array
+    public static function normalize(mixed $raw, array $chartNames, string $today, array $dimensionChoices = []): array
     {
         if (!is_array($raw)) {
             return [];
@@ -35,6 +34,7 @@ final class AiJournalEntryNormalizer
             $debit = 0;
             $credit = 0;
             $unknown = [];
+            $dimensionProblems = [];
             foreach (array_slice(array_values(is_array($entry['lines'] ?? null) ? $entry['lines'] : []), 0, self::MAX_LINES) as $line) {
                 if (!is_array($line)) {
                     continue;
@@ -42,7 +42,7 @@ final class AiJournalEntryNormalizer
                 $code = preg_replace('/\s+/u', '', (string) ($line['account_code'] ?? '')) ?? '';
                 $side = self::side($line['side'] ?? null);
                 $amount = is_numeric($line['amount'] ?? null) ? round((float) $line['amount'], 2) : 0.0;
-                if ($code === '' || mb_strlen($code) > 20 || $side === null || $amount <= 0) {
+                if ($code === '' || mb_strlen($code) > 20 || $side === null || $amount <= 0 || !is_finite($amount) || $amount >= 1e13) {
                     continue;
                 }
                 $cents = (int) round($amount * 100);
@@ -56,20 +56,41 @@ final class AiJournalEntryNormalizer
                     $unknown[] = $code;
                 }
                 $note = trim((string) ($line['note'] ?? ''));
-                $lines[] = [
+                $output = [
                     'account_code' => $code,
                     'account_name' => $known ? $chartNames[$code] : null,
                     'side' => $side,
                     'amount' => (float) ($cents / 100),
                     'note' => $note !== '' ? mb_substr($note, 0, 255) : null,
                 ];
+                $dimensions = [];
+                $labels = [];
+                foreach (array_slice((array) ($line['dimension_value_ids'] ?? []), 0, 30) as $rawId) {
+                    $id = filter_var($rawId, FILTER_VALIDATE_INT);
+                    $choice = $id !== false ? ($dimensionChoices[$id] ?? null) : null;
+                    if ($choice === null) {
+                        $dimensionProblems[] = 'Účet ' . $code . ': neplatná hodnota dimenze.';
+                        continue;
+                    }
+                    $type = $choice['type_id'];
+                    if (isset($dimensions[$type]) && $dimensions[$type] !== $id) {
+                        $dimensionProblems[] = 'Účet ' . $code . ': zadejte jen jednu hodnotu stejného typu dimenze.';
+                        continue;
+                    }
+                    $dimensions[$type] = $id;
+                    $labels[$type] = $choice['label'];
+                }
+                if ($dimensions !== []) {
+                    $output += ['dimensions' => $dimensions, 'dimension_labels' => array_values($labels)];
+                }
+                $lines[] = $output;
             }
             if ($lines === []) {
                 continue;
             }
             $description = trim((string) ($entry['description'] ?? ''));
             $documentNo = trim((string) ($entry['document_no'] ?? ''));
-            $out[] = [
+            $entry = [
                 'entry_date' => self::date($entry['entry_date'] ?? null, $today),
                 'description' => $description !== '' ? mb_substr($description, 0, 255) : 'Návrh AI asistenta',
                 'document_no' => $documentNo !== '' ? mb_substr($documentNo, 0, 64) : null,
@@ -77,6 +98,10 @@ final class AiJournalEntryNormalizer
                 'balanced' => $debit > 0 && $debit === $credit,
                 'unknown_accounts' => $unknown,
             ];
+            if ($dimensionProblems !== []) {
+                $entry['dimension_problems'] = array_values(array_unique($dimensionProblems));
+            }
+            $out[] = $entry;
         }
         return $out;
     }

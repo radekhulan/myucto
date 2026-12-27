@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AiAssistantContextModal from '@/components/ai/AiAssistantContextModal.vue'
+import { useAssistantEntry } from '@/composables/useAssistantEntry'
 import LandedCostSourcePicker from '@/components/stock/LandedCostSourcePicker.vue'
 import StockDatedCostBreakdown from '@/components/stock/StockDatedCostBreakdown.vue'
 import { ref, reactive, computed, onMounted, onUnmounted, useId, watch } from 'vue'
@@ -883,7 +885,17 @@ async function onReceiptImported() {
   await loadDocument()
 }
 
+const { entry: assistantEntry, canAsk: canAskAssistant, open: openAssistant, close: closeAssistant } = useAssistantEntry()
+function askAboutStockDocument() {
+  const saved = doc.value
+  if (saved) openAssistant({ kind: 'stock', id: saved.id, as_of: saved.doc_date, intent: 'explain_document' }, saved.doc_number || undefined)
+}
+
 const actions = computed<ActionItem[]>(() => [
+  {
+    key: 'ask-assistant', label: t('accounting.ai_assistant.context.document'), icon: 'help', tier: 'overflow', variant: 'primary',
+    show: canAskAssistant.value && !!doc.value && doc.value.id === docId.value, run: askAboutStockDocument,
+  },
   {
     key: 'post', label: t('stock.documents.post'), icon: 'check', tier: 'primary', variant: 'primary',
     show: auth.canWrite('stock.documents.write') && !readOnly.value, loading: posting.value, run: post,
@@ -977,6 +989,7 @@ async function prepareForm() {
           </p>
         </div>
         <ActionBar :actions="actions" />
+        <AiAssistantContextModal v-if="assistantEntry" :entry="assistantEntry" @close="closeAssistant" />
       </div>
 
       <div v-if="!readOnly && !isEdit" class="mb-4">

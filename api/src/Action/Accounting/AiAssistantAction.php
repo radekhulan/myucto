@@ -12,8 +12,13 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Ai\AccountingAssistantException;
 use MyInvoice\Service\Ai\AccountingAssistantService;
 use MyInvoice\Service\Ai\AiAssistantHistoryService;
+use MyInvoice\Service\Ai\AiAssistantHistoryAccess;
 use MyInvoice\Service\Ai\Assistant\AssistantDataTools;
+use MyInvoice\Service\Ai\Assistant\AssistantContext;
+use MyInvoice\Service\Ai\Assistant\AssistantProgress;
+use MyInvoice\Service\Ai\Assistant\AssistantRuleDiagnostics;
 use MyInvoice\Service\Document\DocumentViewerResolver;
+use MyInvoice\Service\Tax\Return\TaxReturnService;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Message\UploadedFileInterface;
@@ -26,12 +31,33 @@ final class AiAssistantAction
         private readonly AiAssistantHistoryService $history,
         private readonly AssistantDataTools $dataTools,
         private readonly ActivityLogger $activity,
+        private readonly AssistantRuleDiagnostics $ruleDiagnostics,
+        private readonly TaxReturnService $taxReturns,
+        private readonly AiAssistantHistoryAccess $access,
     ) {}
 
     /** GET /api/accounting/ai-assistant/status */
     public function status(Request $request, Response $response): Response
     {
-        return Json::ok($response, $this->assistant->status(SupplierGuard::currentId($request)));
+        $model = $request->getQueryParams()['model'] ?? null;
+        $status = $this->assistant->status(SupplierGuard::currentId($request), is_string($model) ? $model : null);
+        $status['sources']['data'] = $status['available'] && ($this->dataTools->forRequest($request)?->catalog() ?? []) !== [];
+        return Json::ok($response->withHeader('Cache-Control', 'no-store'), $status);
+    }
+
+    public function manual(Request $request, Response $response): Response
+    {
+        $q = $request->getQueryParams()['q'] ?? '';
+        return Json::ok($response, ['items' => $this->assistant->manualSearch(is_string($q) ? $q : '')]);
+    }
+
+    public function progress(Request $request, Response $response, array $args): Response
+    {
+        if (!AssistantProgress::valid($args['token'] ?? null)) {
+            return Json::error($response, 'ai_assistant.invalid_input', 'Neplatné ID dotazu.', 422);
+        }
+        return $this->guarded($response->withHeader('Cache-Control', 'no-store'), fn () =>
+            (new AssistantProgress(SupplierGuard::currentId($request), $this->requireUser($request), $args['token']))->read());
     }
 
     /** POST /api/accounting/ai-assistant/ask (multipart/form-data) */
@@ -47,6 +73,7 @@ final class AiAssistantAction
             if ($conversationId === false || ($conversationId !== null && ($conversationId <= 0 || $userId === null))) {
                 throw AccountingAssistantException::invalid('Neplatná konverzace.');
             }
+            $scope = $this->access->forRequest($request);
             $history = [];
             $rawHistory = $body['history'] ?? '';
             if (is_string($rawHistory) && trim($rawHistory) !== '') {
@@ -60,15 +87,37 @@ final class AiAssistantAction
             $documentIds = $body['document_ids'] ?? [];
             $documentIds = is_array($documentIds) ? array_values($documentIds) : [$documentIds];
             $documentIds = array_values(array_filter($documentIds, static fn ($v): bool => $v !== '' && $v !== null));
+            if ($documentIds && !RequestAuthorization::allows($request, 'documents')) {
+                throw new AccountingAssistantException('forbidden', 'K dokumentům nemáte oprávnění.', 403);
+            }
+            $ids = [];
+            foreach ($documentIds as $value) {
+                $id = filter_var($value, FILTER_VALIDATE_INT);
+                if (!$id || $id < 1) throw AccountingAssistantException::invalid('Neplatné ID dokumentu.');
+                $ids[$id] = $id;
+                if (count($ids) > AccountingAssistantService::MAX_DOCUMENTS) {
+                    throw AccountingAssistantException::invalid('Přiložit lze nejvýše 5 dokumentů.');
+                }
+            }
+            $documentIds = array_values($ids);
+            $versions = $scope->activeDocuments($supplierId, $documentIds);
+            if (count($versions) !== count($documentIds)) {
+                throw new AccountingAssistantException('ai_assistant.document_unavailable', 'Některý dokument není dostupný.', 404);
+            }
             // Uložená konverzace je zdroj kontextu: klient nemusí historii posílat znovu.
             if ($conversationId !== null) {
-                $history = $this->history->contextHistory($supplierId, $userId, $conversationId);
+                $history = $this->history->contextHistory($supplierId, $userId, $conversationId, $scope);
             }
             $question = is_string($body['question'] ?? null) ? $body['question'] : '';
             if (isset($body['model']) && !is_string($body['model'])) {
                 throw AccountingAssistantException::invalid('Neplatný model.');
             }
             $files = $this->uploadedFiles($request);
+            $context = array_key_exists('context', $body) ? AssistantContext::parse($body['context'])
+                : ($conversationId !== null ? $this->history->lastContext($supplierId, $userId, $conversationId, $scope) : null);
+            $progress = $userId !== null && AssistantProgress::valid($body['request_id'] ?? null)
+                ? new AssistantProgress($supplierId, $userId, $body['request_id']) : null;
+            $progress?->update('preparing');
 
             $result = $this->assistant->ask(
                 $supplierId,
@@ -81,6 +130,12 @@ final class AiAssistantAction
                 $body['model'] ?? null,
                 RequestAuthorization::canCreateInternalDocument($request),
                 $this->dataTools->forRequest($request),
+                $context,
+                $progress,
+                $this->ruleDiagnostics->catalogForRequest($request),
+                RequestAuthorization::isSessionAuth($request) && RequestAuthorization::allows($request, 'reports')
+                    ? $this->taxReturns : null,
+                RequestAuthorization::allows($request, 'documents'),
             );
             $this->auditToolCalls($supplierId, $userId, $result['tool_calls'] ?? []);
             if ($userId !== null) {
@@ -88,7 +143,7 @@ final class AiAssistantAction
                     ...array_map(static fn (array $f): array => ['kind' => 'file', 'name' => $f['name']], $files),
                     ...array_map(static fn ($id): array => ['kind' => 'document', 'id' => (int) $id], $documentIds),
                 ];
-                $result += $this->history->record($supplierId, $userId, $conversationId, trim($question), $attachments, $result);
+                $result += $this->history->record($supplierId, $userId, $conversationId, trim($question), $attachments, $result, $scope, $versions);
             }
         } catch (AccountingAssistantException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
@@ -107,7 +162,7 @@ final class AiAssistantAction
     public function conversation(Request $request, Response $response, array $args): Response
     {
         return $this->guarded($response, fn () => $this->history->get(
-            SupplierGuard::currentId($request), $this->requireUser($request), (int) $args['id']));
+            SupplierGuard::currentId($request), $this->requireUser($request), (int) $args['id'], $this->access->forRequest($request)));
     }
 
     /** DELETE /api/accounting/ai-assistant/conversations/{id} */
@@ -123,6 +178,9 @@ final class AiAssistantAction
     public function markApplied(Request $request, Response $response, array $args): Response
     {
         $body = (array) ($request->getParsedBody() ?? []);
+        if (($body['kind'] ?? '') !== 'document') {
+            return Json::error($response, 'ai_assistant.invalid_input', 'Účetní návrh potvrďte přímo v jeho náhledu.', 422);
+        }
         return $this->guarded($response, fn () => ['applied' => $this->history->markApplied(
             SupplierGuard::currentId($request), $this->requireUser($request), (int) $args['id'],
             (string) ($body['kind'] ?? ''), (int) ($body['index'] ?? -1), (int) ($body['target_id'] ?? 0))]);

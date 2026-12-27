@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AiAssistantContextModal from '@/components/ai/AiAssistantContextModal.vue'
+import { useAssistantEntry } from '@/composables/useAssistantEntry'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
@@ -1083,6 +1085,8 @@ async function postSettlement(settlementId: number) {
 
 const paymentCalendarOpen = ref(false)
 
+const { entry: assistantEntry, canAsk: canAskAssistant, open: openAssistant, close: closeAssistant } = useAssistantEntry()
+
 const purchaseActions = computed<ActionItem[]>(() => {
   const inv = invoice.value
   if (!inv) return []
@@ -1091,6 +1095,11 @@ const purchaseActions = computed<ActionItem[]>(() => {
   const canDeletePermission = auth.canWrite('purchase_invoices.delete')
   const items: ActionItem[] = []
   const groups = documentActionGroups(t)
+  items.push({
+    key: 'ask-assistant', label: t('accounting.ai_assistant.context.document'), icon: 'help', tier: 'overflow', group: groups.accounting, variant: 'primary',
+      show: canAskAssistant.value, run: () => openAssistant({ kind: 'purchase_invoice', id: inv.id, as_of: inv.tax_date || inv.issue_date,
+        currency: inv.currency || undefined, intent: 'explain_document' }, inv.varsymbol || inv.vendor_invoice_number || undefined)
+  })
 
   // Upravit (koncept) i Upravit (force) jako první sekundární akce: v hlavičce hned vedle hlavního kroku.
   items.push({ key: 'clone', label: t('common.clone_document'), icon: 'copy', tier: 'overflow', group: groups.documents, variant: 'neutral',
@@ -1387,6 +1396,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
             :can-acknowledge="auth.canWrite('purchase_invoices')" />
         </h1>
         <ActionBar :actions="purchaseActions" :desktop-inline="2" />
+        <AiAssistantContextModal v-if="assistantEntry" :entry="assistantEntry" @close="closeAssistant" />
         <button v-if="isPhone && invoice.pdf_path" type="button" data-test="phone-open-pdf"
           :class="btnOutline('primary')" class="h-11 w-full justify-center" @click="phonePdfOpen = true">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.eye" /></svg>

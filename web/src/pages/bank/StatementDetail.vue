@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AiAssistantContextModal from '@/components/ai/AiAssistantContextModal.vue'
+import { useAssistantEntry } from '@/composables/useAssistantEntry'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
@@ -122,6 +124,13 @@ function closeHint() { hintTx.value = null; hintData.value = null }
 // Sdílená akční logika nad transakcí (match/ignore/unmatch/create/request-doc/…) —
 // extrahováno do BankTransactionRow.vue + useBankTransactionActions, ať ji sdílí
 // i „Všechny pohyby" (UnpostedTransactions.vue), #52.
+const { entry: assistantEntry, canAsk: canAskAssistant, open: openAssistant, close: closeAssistant } = useAssistantEntry()
+function askAboutTransaction(tx: BankTransaction) {
+  openAssistant({ kind: 'bank_transaction', id: tx.id, as_of: tx.posted_at.slice(0, 10),
+    currency: tx.currency || statement.value?.currency || undefined, intent: 'explain_document' },
+    undefined, `/bank/${tx.statement_id}?tx=${tx.id}&detail=1`)
+}
+
 const bankActions = useBankTransactionActions({
   reload: () => refreshTransactions(), refresh: () => refreshTransactions(), fallbackCurrency: () => statement.value?.currency,
 })
@@ -638,6 +647,7 @@ provide(bankAppearanceKey, densityControl)
 </script>
 
 <template>
+  <AiAssistantContextModal v-if="assistantEntry" :entry="assistantEntry" @close="closeAssistant" />
   <div v-if="loading" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>
 
   <div v-else-if="statement" :data-document-density="documentDensity">
@@ -815,7 +825,7 @@ provide(bankAppearanceKey, densityControl)
         :class="{ 'p-2 md:p-3': !workTable }" @table-mode="workTable = $event">
         <template #form="{ id }">
           <BankMovementWorkForm v-if="linkedWorkMovement?.id === id" :key="id" :transaction="linkedWorkMovement"
-            :actions="bankActions" :is-double-entry="isDoubleEntry" :fallback-currency="statement.currency" in-statement
+            :actions="bankActions" :ask-assistant="canAskAssistant ? askAboutTransaction : undefined" :is-double-entry="isDoubleEntry" :fallback-currency="statement.currency" in-statement
             @posted="onTxPosted" @changed="refreshTransactions" />
           <p v-else role="status" class="text-sm text-neutral-500">{{ t(workMovementLoading ? 'common.loading' : 'common.document_work.empty_form') }}</p>
         </template>
@@ -840,7 +850,7 @@ provide(bankAppearanceKey, densityControl)
         <tbody class="divide-y divide-neutral-100">
           <BankTransactionRow v-for="tx in filteredTransactions" :key="tx.id"
             layout="desktop" :tx="tx" :is-double-entry="isDoubleEntry" :columns="txColumnKeys"
-            :fallback-currency="statement.currency" :show-counter-account="isDoubleEntry" :colspan="txColumnKeys.length + 1" :actions="bankActions"
+            :fallback-currency="statement.currency" :show-counter-account="isDoubleEntry" :colspan="txColumnKeys.length + 1" :actions="bankActions" :ask-assistant="canAskAssistant ? askAboutTransaction : undefined"
             @posted="onTxPosted" @changed="refreshTransactions" />
         </tbody>
       </table>
@@ -850,7 +860,7 @@ provide(bankAppearanceKey, densityControl)
       <div class="md:hidden divide-y divide-neutral-100">
         <BankTransactionRow v-for="tx in filteredTransactions" :key="`m-${tx.id}`"
           layout="mobile" :tx="tx" :is-double-entry="isDoubleEntry"
-          :fallback-currency="statement.currency" :show-counter-account="isDoubleEntry" :actions="bankActions"
+          :fallback-currency="statement.currency" :show-counter-account="isDoubleEntry" :actions="bankActions" :ask-assistant="canAskAssistant ? askAboutTransaction : undefined"
           @posted="onTxPosted" @changed="refreshTransactions" />
       </div>
 

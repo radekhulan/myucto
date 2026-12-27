@@ -63,6 +63,7 @@ const props = withDefaults(defineProps<{
   /** Viditelné datové sloupce v pořadí z volby sloupců; bez nich výchozí sada podle showAccount/showCounterAccount. */
   columns?: readonly BankTransactionColumnKey[]
   actions: BankTransactionActions
+  askAssistant?: (tx: BankTransaction) => void
   /** Zaškrtávátko výběru pro hromadné akce (seznam pohybů): první buňka řádku, na kartě před částkou. */
   selectable?: boolean
   selectionDisabled?: boolean
@@ -414,6 +415,10 @@ function matchActions(tx: BankTransaction): RowAction[] {
       key: 'repost', label: t('accounting.repost.action'), icon: 'edit', variant: 'warning',
       run: () => { repostProposal.value = null; repostTx.value = tx },
       show: !tx.posting?.payroll_posting_blocked && props.isDoubleEntry && tx.posting?.status === 'posted' && auth.canWrite('accounting'),
+    },
+    {
+      key: 'ask-assistant', label: t('accounting.ai_assistant.context.explain'), icon: 'help', variant: 'primary',
+      show: !!props.askAssistant, menuOnly: true, run: () => props.askAssistant?.(tx),
     },
     ...messageRowActions.value,
   ]

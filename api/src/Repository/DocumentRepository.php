@@ -209,6 +209,28 @@ final class DocumentRepository
         ];
     }
 
+    /**
+     * @param list<int> $documentIds
+     * @return array<int,string>
+     */
+    public function activeVersionsForSupplier(
+        int $supplierId,
+        array $documentIds,
+        DocumentViewerContext $viewer,
+        bool $lock,
+    ): array {
+        if ($documentIds === []) {
+            return [];
+        }
+        [$scopeSql, $scopeParams] = $this->scopeClause($viewer);
+        $in = implode(',', array_fill(0, count($documentIds), '?'));
+        $stmt = $this->db->pdo()->prepare('SELECT id, sha256 FROM documents
+            WHERE supplier_id = ? AND id IN (' . $in . ') AND deleted_at IS NULL'
+            . $scopeSql . ' ORDER BY id' . ($lock ? ' FOR UPDATE' : ''));
+        $stmt->execute([$supplierId, ...$documentIds, ...$scopeParams]);
+        return $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+    }
+
     /** @return array{id:int,sha256:string,filename:string,size_bytes:int,mime_type:string}|null */
     public function findActiveFileReferenceForUpdate(
         int $id,

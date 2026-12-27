@@ -47,6 +47,8 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({ can: () => true, canWrite: () => true, canRead: () => false }),
 }))
 
+vi.mock('@/components/ai/AiAssistantContextButton.vue', () => ({ default: { template: '<span />' } }))
+
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }),
 }))

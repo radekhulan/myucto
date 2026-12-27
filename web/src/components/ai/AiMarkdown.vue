@@ -5,13 +5,14 @@ import { renderMarkdown } from '@/utils/miniMarkdown'
 
 // Odpověď modelu je nedůvěryhodný text: renderMarkdown nejdřív escapuje celý
 // vstup a značky doplňuje až potom, takže v-html dostane jen vlastní HTML.
-const props = defineProps<{ text: string | null | undefined }>()
+const props = defineProps<{ text: string | null | undefined; embedded?: boolean }>()
 const html = computed(() => renderMarkdown(props.text ?? ''))
 const router = useRouter()
 
 // Odkaz na stránku aplikace (cesta od `/`) otevře router v aktuálním okně; manuál,
 // API a cizí adresy zůstávají v nové záložce. Ctrl/Cmd/Shift klik nechá prohlížeči.
 function onClick(e: MouseEvent) {
+  if (props.embedded) return
   if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
   const a = (e.target as HTMLElement | null)?.closest?.('a')
   const href = a?.getAttribute('href') ?? ''

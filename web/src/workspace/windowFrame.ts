@@ -222,6 +222,11 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
         },
         // Běžná navigace zůstává v tomto okně; nové okno otevírá jen výslovný pokyn.
         navigate: async (to: RouteLocationRaw) => { await router.push(to) },
+        openRight: (to: RouteLocationRaw) => {
+          if (!canOpenRightWithSplit.value || paneId.value === null) return false
+          postWindowFrameMessage({ type: 'myucto-window-navigate', id: frame.id, to, placement: 'right' })
+          return true
+        },
         setTitle: (title: string | null, subtitle?: string | null) => {
           suppliedTitle = title ?? ''
           suppliedSubtitle = subtitle ?? null

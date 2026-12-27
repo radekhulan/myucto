@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
+import { assistantOrigin } from '@/utils/aiAssistantContext'
 import { ref, reactive, onMounted, onActivated, onBeforeUnmount, watch, computed, nextTick, toRaw, useId } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -1184,7 +1186,10 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
         <h1 class="text-2xl font-semibold">{{ t('taxReturn.title') }}</h1>
         <p class="text-sm text-neutral-500 mt-0.5">{{ t('taxReturn.subtitle') }}</p>
       </div>
-      <div class="flex items-center gap-2 max-md:flex-wrap">
+      <div class="flex flex-wrap items-center gap-2">
+        <AiAssistantContextButton v-if="state && variant === 'radne'" :disabled="loading" :context="{ kind: 'income_tax', year,
+          date_from: podkladyPeriod?.starts_on, date_to: podkladyPeriod?.ends_on, intent: 'diagnose' }"
+          :origin="assistantOrigin('/reports/income-tax', { ...route.query, year, type })" />
         <div class="inline-flex rounded-md border border-neutral-300 overflow-hidden text-sm">
           <button type="button" @click="type = 'fo'" :disabled="supplierType !== 'fo'" :class="type === 'fo' ? 'bg-primary-600 text-white' : 'bg-surface text-neutral-700'" class="px-3 h-9 disabled:opacity-40">DPFO</button>
           <button type="button" @click="type = 'po'" :disabled="supplierType !== 'po'" :class="type === 'po' ? 'bg-primary-600 text-white' : 'bg-surface text-neutral-700'" class="px-3 h-9 border-l border-neutral-300 disabled:opacity-40">DPPO</button>

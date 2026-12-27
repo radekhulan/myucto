@@ -11,6 +11,44 @@ export interface AiAssistantStatus {
   /** Výchozí model umí volat nástroje (data firmy, manuál). */
   supports_tools?: boolean
   models?: string[]
+  sources?: { manual: boolean; data: boolean; attachments: boolean; rules?: boolean }
+}
+
+export const AI_CONTEXT_KINDS = [
+  'invoice', 'purchase_invoice', 'bank_transaction', 'journal_entry', 'saldo', 'monthly_check',
+  'vat', 'closing', 'stock', 'cash', 'general_ledger', 'trial_balance', 'income_tax', 'vat_control',
+] as const
+
+export interface AiAssistantContext {
+  kind: (typeof AI_CONTEXT_KINDS)[number]
+  id?: number
+  ids?: number[]
+  as_of?: string
+  date_from?: string
+  date_to?: string
+  account?: string
+  year?: number
+  month?: number
+  period_id?: number
+  partner_id?: number
+  period?: 'monthly' | 'quarterly'
+  currency?: string
+  account_match?: 'exact' | 'prefix'
+  intent?: 'explain_difference' | 'explain_document' | 'diagnose' | 'procedure'
+}
+
+export interface AiVerifiedValue {
+  label: string
+  value: string
+  url?: string | null
+  source: string
+}
+
+export type AiProgressStage = 'preparing' | 'reading_data' | 'reading_manual' | 'reasoning' | 'validating' | 'complete'
+
+export interface AiProgress {
+  stage: AiProgressStage
+  step: number
 }
 
 export interface AiJournalLine {
@@ -19,6 +57,8 @@ export interface AiJournalLine {
   side: 'debit' | 'credit'
   amount: number
   note: string | null
+  dimensions?: DimensionMap | []
+  dimension_labels?: string[]
 }
 
 export interface AiJournalEntry {
@@ -28,6 +68,7 @@ export interface AiJournalEntry {
   lines: AiJournalLine[]
   balanced: boolean
   unknown_accounts: string[]
+  dimension_problems?: string[]
 }
 
 export type AiOtherItemKind = 'other' | 'rent' | 'loan' | 'deposit' | 'insurance' | 'fee' | 'claim'
@@ -129,6 +170,10 @@ export interface AiManualSource {
   url: string
 }
 
+export interface AiManualSearchHit extends AiManualSource {
+  snippet: string
+}
+
 export interface AiAskResponse {
   answer: string
   journal_entries: AiJournalEntry[]
@@ -138,6 +183,8 @@ export interface AiAskResponse {
   warnings: string[]
   tool_calls?: AiToolCall[]
   manual_sources?: AiManualSource[]
+  context?: AiAssistantContext | null
+  verified?: AiVerifiedValue[]
   provider: string
   model: string
   usage: { input_tokens: number; output_tokens: number }
@@ -181,6 +228,8 @@ export interface AiStoredMessage {
     warnings?: string[]
     tool_calls?: AiToolCall[]
     manual_sources?: AiManualSource[]
+    context?: AiAssistantContext | null
+    verified?: AiVerifiedValue[]
   } | null
   applied: AiApplied | null
   model: string | null
@@ -193,6 +242,7 @@ export interface AiConversation {
   created_at: string
   updated_at: string
   messages: AiStoredMessage[]
+  context?: AiAssistantContext | null
 }
 
 /** Koncept pro ruční zápis (history.state.aiDraft) — jen JSON-klonovatelná data. */
@@ -213,6 +263,8 @@ export interface AiAskInput {
   model?: string
   /** Navazující dotaz v uložené konverzaci — kontext si server vezme sám. */
   conversationId?: number | null
+  context?: AiAssistantContext | null
+  requestId?: string
 }
 
 export interface AiDocumentSummary {
@@ -259,6 +311,8 @@ export function buildAskForm(input: AiAskInput): FormData {
   const fd = new FormData()
   fd.append('question', input.question)
   if (input.model) fd.append('model', input.model)
+  if (input.context !== undefined) fd.append('context', JSON.stringify(input.context))
+  if (input.requestId) fd.append('request_id', input.requestId)
   if (input.conversationId) fd.append('conversation_id', String(input.conversationId))
   else fd.append('history', JSON.stringify(input.history.slice(-10)))
   for (const f of input.files) fd.append('files[]', f, f.name)
@@ -268,12 +322,18 @@ export function buildAskForm(input: AiAskInput): FormData {
 }
 
 export const aiAssistantApi = {
-  status: () => api.get<AiAssistantStatus>('/accounting/ai-assistant/status').then(r => r.data),
+  status: (model?: string) => api.get<AiAssistantStatus>('/accounting/ai-assistant/status', { params: model ? { model } : undefined }).then(r => r.data),
 
-  ask: (input: AiAskInput) =>
+  ask: (input: AiAskInput, signal?: AbortSignal) =>
     api.post<AiAskResponse>('/accounting/ai-assistant/ask', buildAskForm(input), {
       headers: { 'Content-Type': 'multipart/form-data' },
+      signal,
     }).then(r => r.data),
+
+  progress: (id: string, signal?: AbortSignal) =>
+    api.get<AiProgress>(`/accounting/ai-assistant/progress/${id}`, { signal }).then(r => r.data),
+  manual: (q: string, signal?: AbortSignal) =>
+    api.get<{ items: AiManualSearchHit[] }>('/accounting/ai-assistant/manual', { params: { q }, signal }).then(r => r.data.items ?? []),
 
   conversations: () =>
     api.get<{ items: AiConversationSummary[] }>('/accounting/ai-assistant/conversations').then(r => r.data.items ?? []),

@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
+import { assistantOrigin } from '@/utils/aiAssistantContext'
 import { requestSupplierId } from '@/workspace/supplierContext'
-import { ref, computed, reactive, onMounted } from 'vue'
+import { ref, computed, reactive, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, type RouteLocationRaw } from 'vue-router'
+import { RouterLink, useRoute, type RouteLocationRaw } from 'vue-router'
 import { accountingApi, type AccountingPeriod, type ChartAccount } from '@/api/accounting'
 import { closingApi, periodLockApi, type MonthlyCheckResult, type PrecheckItem } from '@/api/closing'
 import { useAuthStore } from '@/stores/auth'
@@ -20,14 +22,15 @@ const { t } = useI18n()
 const { formatBalance } = useAccountBalance()
 const auth = useAuthStore()
 const toast = useToast()
+const route = useRoute()
 
 const periods = ref<AccountingPeriod[]>([])
 const accounts = ref<ChartAccount[]>([])
 const loadingPeriods = ref(false)
 const running = ref(false)
+let runSeq = 0
 const result = ref<MonthlyCheckResult | null>(null)
-
-const runnablePeriods = computed(() => periods.value.filter(p => p.status === 'open' || p.status === 'closing'))
+const activeCheck = computed(() => typeof route.query.check === 'string' ? route.query.check : '')
 
 const filters = reactive({
   period_id: '' as number | '',
@@ -86,8 +89,9 @@ async function loadPeriods() {
   loadingPeriods.value = true
   try {
     periods.value = await accountingApi.listPeriods()
-    if (!filters.period_id && runnablePeriods.value.length) {
-      filters.period_id = runnablePeriods.value[runnablePeriods.value.length - 1].id
+    if (!filters.period_id) {
+      const current = periods.value.filter(p => p.status === 'open' || p.status === 'closing').at(-1)
+      filters.period_id = (current ?? periods.value.at(-1))?.id ?? ''
     }
   } catch (e: any) {
     toast.error(e?.response?.data?.error?.message || t('common.error'))
@@ -100,11 +104,32 @@ onMounted(async () => {
   await loadPeriods()
   try { accounts.value = await accountingApi.listAccounts() } catch { accounts.value = [] }
   await loadLock()
-  if (selectedPeriod.value) {
-    initRangeDefaults()
-    run()
-  }
+  applyRouteFilters()
 })
+
+watch([() => route.query.period_id, () => route.query.date_from, () => route.query.date_to], applyRouteFilters)
+
+watch([result, activeCheck], ([latest, check]) => {
+  if (latest?.checks.some(item => item.key === check)) {
+    document.getElementById(`monthly-check-${check}`)?.scrollIntoView?.({ block: 'center' })
+  }
+}, { flush: 'post' })
+
+function applyRouteFilters() {
+  const requestedPeriod = Number(route.query.period_id)
+  if (periods.value.some(period => period.id === requestedPeriod)) filters.period_id = requestedPeriod
+  if (!selectedPeriod.value) return
+  filters.granularity = 'month'
+  initRangeDefaults()
+  const from = route.query.date_from
+  const to = route.query.date_to
+  if (typeof from === 'string' && typeof to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to) {
+    filters.granularity = 'custom'
+    filters.from = from
+    filters.to = to
+  }
+  void run()
+}
 
 function initRangeDefaults() {
   if (monthOptions.value.length) filters.month_key = monthOptions.value[monthOptions.value.length - 1].key
@@ -127,14 +152,16 @@ function currentRange(): { from?: string; to?: string } {
 
 async function run() {
   if (!filters.period_id) return
+  const seq = ++runSeq
   running.value = true
   try {
     const { from, to } = currentRange()
-    result.value = await closingApi.monthlyCheck(Number(filters.period_id), from, to)
+    const data = await closingApi.monthlyCheck(Number(filters.period_id), from, to)
+    if (seq === runSeq) result.value = data
   } catch (e: any) {
-    toast.error(e?.response?.data?.error?.message || t('common.error'))
+    if (seq === runSeq) toast.error(e?.response?.data?.error?.message || t('common.error'))
   } finally {
-    running.value = false
+    if (seq === runSeq) running.value = false
   }
 }
 
@@ -296,7 +323,7 @@ async function saveLock() {
           <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.monthly_check.filter_period') }}</label>
           <select v-model.number="filters.period_id" @change="onPeriodChange"
             class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
-            <option v-for="p in runnablePeriods" :key="p.id" :value="p.id">{{ p.fiscal_year }}</option>
+            <option v-for="p in periods" :key="p.id" :value="p.id">{{ p.fiscal_year }}</option>
           </select>
         </div>
         <div>
@@ -343,13 +370,20 @@ async function saveLock() {
       </div>
     </div>
 
-    <p v-if="!loadingPeriods && !runnablePeriods.length" class="text-sm text-neutral-500">{{ t('accounting.monthly_check.no_period') }}</p>
+    <p v-if="!loadingPeriods && !periods.length" class="text-sm text-neutral-500">{{ t('accounting.monthly_check.no_period') }}</p>
 
     <template v-if="result">
-      <p class="text-xs text-neutral-500 mb-2">
-        {{ t('accounting.monthly_check.range_label', { from: formatDate(result.range_from), to: formatDate(result.range_to) }) }}
-        &middot; {{ t('accounting.monthly_check.ran_at', { date: formatDate(result.ran_at) }) }}
-      </p>
+      <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <AiAssistantContextButton v-if="auth.canRead('accounting')" :disabled="running" :context="{ kind: 'monthly_check', period_id: result.period.id,
+          date_from: result.range_from, date_to: result.range_to, intent: 'diagnose' }"
+          :origin="assistantOrigin('/accounting/monthly-check', { period_id: result.period.id, date_from: result.range_from,
+            date_to: result.range_to, check: activeCheck || undefined })"
+          :action-label="t('accounting.ai_assistant.context.action.diagnose')" />
+        <p class="text-xs text-neutral-500">
+          {{ t('accounting.monthly_check.range_label', { from: formatDate(result.range_from), to: formatDate(result.range_to) }) }}
+          &middot; {{ t('accounting.monthly_check.ran_at', { date: formatDate(result.ran_at) }) }}
+        </p>
+      </div>
 
       <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden">
         <div class="overflow-x-auto">
@@ -362,7 +396,7 @@ async function saveLock() {
               </tr>
             </thead>
             <tbody class="divide-y divide-neutral-100">
-              <tr v-for="c in result.checks" :key="c.key">
+              <tr v-for="c in result.checks" :id="`monthly-check-${c.key}`" :key="c.key" :class="{ 'bg-primary-50': c.key === activeCheck }">
                 <td class="px-3 py-2">
                   <svg v-if="c.ok" class="w-4 h-4 text-success-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
                   <svg v-else class="w-4 h-4 text-danger-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>

@@ -12,6 +12,7 @@ import { bankAppearanceKey } from './bankAppearance'
 const props = withDefaults(defineProps<{
   transaction: BankTransaction
   actions: BankTransactionActions
+  askAssistant?: (tx: BankTransaction) => void
   isDoubleEntry: boolean
   fallbackCurrency?: string | null
   inStatement?: boolean
@@ -35,7 +36,7 @@ const appearance = inject(bankAppearanceKey, null)
 <template>
   <div class="min-w-0" data-test="bank-movement-work-form" :data-document-density="appearance?.density.value">
     <BankTransactionRow layout="mobile" :tx="transaction" :is-double-entry="isDoubleEntry" :fallback-currency="fallbackCurrency"
-      :show-account="!inStatement" :show-statement-link="!inStatement" :show-counter-account="isDoubleEntry" :actions="actions"
+      :show-account="!inStatement" :show-statement-link="!inStatement" :show-counter-account="isDoubleEntry" :actions="actions" :ask-assistant="askAssistant"
       @posted="(payload, tx) => emit('posted', payload, tx)" @changed="emit('changed')" />
     <BankMatchModal :actions="actions" :fallback-currency="fallbackCurrency" inline />
     <BankMatchedDocumentPreview :transaction="transaction" />

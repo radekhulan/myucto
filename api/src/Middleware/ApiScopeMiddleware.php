@@ -208,6 +208,7 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         '#^/api/accounting/nonprofit-tax-savings(/|$)#',
         '#^/api/eshop/bulk(/|$)#',
         '#^/api/accounting/payroll(/|$)#',
+        '#^/api/accounting/ai-assistant/(progress|messages|manual)(/|$)#',
         '#^/api/accounting/reports/payroll-sheet$#',
         '#^/api/accounting/periods/[0-9]+/closing/(asset-reserve|legal-provisions)/workspace$#',
         // Přečíslování přijatých dokladů přepisuje čísla i v deníku — jen účetní v aplikaci.

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
 import { useDocumentListFilters, type FetchDocumentListInsights } from '@/composables/useDocumentListFilters'
 import DocumentListFilterPanel from '@/components/document-list/DocumentListFilterPanel.vue'
 import DocumentListFilterActions from '@/components/document-list/DocumentListFilterActions.vue'
@@ -1603,6 +1604,8 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
          navíc při každém výběru odsouvaly tlačítko „Nová faktura". -->
     <BulkActionBar v-if="workTable" :count="selectedIds.length" @clear="selectedIds = []">
         <template #summary><BulkSelectionTotals :totals="selectedTotals" /></template>
+        <AiAssistantContextButton v-if="selectedIds.length" :context="{ kind: 'invoice', ids: [...selectedIds], intent: 'explain_document' }"
+          :action-label="t('accounting.ai_assistant.context.batch')" :selection-count="selectedIds.length" />
         <button v-if="(issuableSelected.length > 0) && auth.canWrite('invoices.issue')"
           @click="bulkIssue"
           :disabled="bulkBusy"

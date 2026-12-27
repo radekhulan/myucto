@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
+import { assistantOrigin } from '@/utils/aiAssistantContext'
 import { ref, onMounted, reactive, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -208,6 +210,9 @@ onMounted(async () => {
         <p class="text-sm text-neutral-500 mt-0.5">{{ t('accounting.trial_balance.subtitle') }}</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <AiAssistantContextButton v-if="report?.period && !report.dimension && !filters.analytics && !filters.after_closing" :disabled="loading" :context="{ kind: 'trial_balance', period_id: report.period.id,
+          date_from: report.from, date_to: report.to, currency: 'CZK', intent: 'diagnose' }"
+          :origin="assistantOrigin('/accounting/trial-balance', { period_id: report.period.id, from: report.from, to: report.to })" />
         <ColumnPicker class="hidden md:block" :ctrl="tbl" />
         <DensityToggle class="hidden md:block" :ctrl="tbl" />
         <button :disabled="!report || exporting" @click="exportFile('pdf')" :class="btnOutline('primary')">

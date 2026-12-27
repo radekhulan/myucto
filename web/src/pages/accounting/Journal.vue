@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
 import { ref, onMounted, reactive, computed, provide, watch, useId, nextTick, onBeforeUnmount } from 'vue'
 import { createReusableTemplate } from '@vueuse/core'
 import DocumentWorkView from '@/components/documents/DocumentWorkView.vue'
@@ -1543,7 +1544,11 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
     </FilterBar>
 
     <DefineJournalDetail v-slot="{ entry, appearanceInHeader }">
-      <DensityToggle v-if="!appearanceInHeader" :ctrl="detailDensityControl" document-appearance class="mb-2" data-test="document-density-toggle" />
+      <div v-if="!appearanceInHeader" class="mb-2 flex flex-wrap items-center gap-2">
+        <AiAssistantContextButton :context="{ kind: 'journal_entry', id: entry.id, as_of: entry.entry_date, intent: 'explain_document' }"
+          :label="entry.document_no || undefined" :origin="`/accounting/journal?entry_id=${entry.id}`" />
+        <DensityToggle :ctrl="detailDensityControl" document-appearance data-test="document-density-toggle" />
+      </div>
       <section v-if="entryHasPairs(entry)" :class="compactDetail ? 'mb-2' : 'mb-3'" data-test="journal-entry-pairs">
         <div class="mb-1 text-xs font-medium text-neutral-600">{{ t('accounting.pairs.title') }}</div>
         <JournalPairsTable :pairs="entry.pairs!" :selectable="pairsEditable(entry)"
@@ -1594,6 +1599,8 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.doc" /></svg>
                 {{ t('accounting.journal.source_drawer.open') }}
               </button>
+              <AiAssistantContextButton :context="{ kind: 'journal_entry', id: workEntry.id, as_of: workEntry.entry_date, intent: 'explain_document' }"
+                :label="workEntry.document_no || undefined" :origin="`/accounting/journal?entry_id=${workEntry.id}`" />
               <DensityToggle :ctrl="detailDensityControl" document-appearance compact-trigger data-test="document-density-toggle" />
             </div>
           </header>

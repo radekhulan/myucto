@@ -22567,6 +22567,109 @@
   },
   "accounting": {
     "ai_assistant": {
+      "batch": {
+        "title": "Kontrola konceptů před uložením",
+        "hint": "Vyberte samostatné doklady, které chcete uložit jako koncepty.",
+        "no_permission": "K uložení konceptu potřebujete právo zápisu do této agendy.",
+        "duplicate": "Návrh se shoduje s jinou položkou výběru. Zkontrolujte jej samostatně.",
+        "incomplete": "Před uložením doplňte nebo ověřte údaje návrhu.",
+        "attachment_permission": "K připojení uvedených příloh potřebujete oprávnění k přesunu dokumentů.",
+        "preview_failed": "Náhled se nepodařilo načíst.",
+        "failed": "Výsledek se nepodařilo ověřit. Obnovte náhled před dalším uložením.",
+        "details": "Podrobnosti návrhu",
+        "installments": "Počet splátek {count}",
+        "ready": "Připraveno k uložení konceptu",
+        "confirm": "Uložit vybrané návrhy jako koncepty? Počet vybraných položek je {count}.",
+        "save": "Uložit vybrané koncepty",
+        "refresh": "Obnovit náhled",
+        "saving": "Ukládám vybrané koncepty…",
+        "selected": "Vybráno {count}",
+        "saved": "Uložen koncept č. {id}",
+        "existing": "Již uloženo pod č. {id}"
+      },
+      "more_attachments": "Další možnosti příloh",
+      "context": {
+        "back": "Zpět na výchozí obrazovku",
+        "explain": "Zeptat se asistenta",
+        "document": "Zeptat se na tento doklad",
+        "remove": "Odebrat kontext agendy",
+        "account": "Účet {account}",
+        "selection": "{kind} · vybráno {count}",
+        "batch": "Zeptat se na vybrané doklady",
+        "batch_limit": "Pro dotaz vyberte nejvýše {count} dokladů.",
+        "kind": {
+          "invoice": "Vydané faktury",
+          "purchase_invoice": "Přijaté doklady",
+          "bank_transaction": "Bankovní pohyb",
+          "journal_entry": "Účetní zápis",
+          "saldo": "Saldokonto",
+          "monthly_check": "Měsíční kontrola",
+          "vat": "DPH",
+          "closing": "Uzávěrka",
+          "stock": "Sklad",
+          "cash": "Pokladna",
+          "general_ledger": "Hlavní kniha",
+          "trial_balance": "Obratová předvaha",
+          "income_tax": "Daň z příjmů",
+          "vat_control": "Kontrolní hlášení"
+        },
+        "action": {
+          "explain_difference": "Vysvětlit rozdíl",
+          "explain_document": "Vysvětlit stav dokladu",
+          "diagnose": "Vysvětlit výsledek",
+          "procedure": "Vysvětlit postup"
+        },
+        "question": {
+          "explain_difference": "Vysvětli rozdíl mezi hlavní knihou a saldokontem v tomto výběru a ukaž dostupné podklady k ověření.",
+          "explain_document": "Vysvětli stav této položky nebo výběru a ukaž, kde ověřit účetní návaznosti.",
+          "diagnose": "Vysvětli výsledek v tomto výběru a uveď, kde se dají ověřit zjištěné odchylky.",
+          "procedure": "Jak mám v této agendě postupovat a kde najdu odpovídající pravidla v manuálu?"
+        }
+      },
+      "availability": {
+        "heading": "Dostupnost zdrojů",
+        "manual": "Manuál",
+        "data": "Data firmy",
+        "attachments": "Přílohy",
+        "available": "dostupné",
+        "unavailable": "nedostupné",
+        "unknown": "neověřeno",
+        "checking": "ověřuji"
+      },
+      "stages": {
+        "preparing": "Ověřuji kontext otázky…",
+        "reading_data": "Načítám data firmy…",
+        "reading_manual": "Procházím manuál…",
+        "reasoning": "Připravuji odpověď…",
+        "validating": "Ověřuji podklady odpovědi…",
+        "complete": "Načítám výsledek…"
+      },
+      "verified": {
+        "heading": "Ověřené podklady",
+        "fact": "Podklad",
+        "value": "Hodnota",
+        "source": "Zdroj",
+        "open": "Otevřít podklad v aplikaci"
+      },
+      "manual_search": {
+        "title": "Hledat v manuálu",
+        "placeholder": "Název agendy, kapitola nebo otázka",
+        "search": "Vyhledat",
+        "open": "Otevřít manuál",
+        "failed": "Vyhledávání se nepodařilo. Manuál můžete otevřít přímo.",
+        "empty": "Pro tento dotaz nebyla nalezena pasáž."
+      },
+      "apply": {
+        "more_lines": "Další účetní řádky ({count})",
+        "legacy_attachment_failed": "Účetní záznam vznikl. Přílohu připojte z jeho detailu.",
+        "source_blocked": "Pokračujte v agendě zdrojového dokladu.",
+        "no_message": "Návrh musí být uložený v historii asistenta.",
+        "attachments": "Po uložení se připojí přílohy ({count}).",
+        "attachment_pending": "Některé přílohy se nepřipojily. Připojení můžete zopakovat u tohoto návrhu.",
+        "attachments_done": "Přílohy byly připojeny.",
+        "retry_attachments": "Zopakovat připojení příloh",
+        "confirm_journal_edit": "Chcete uložit údaje z tohoto formuláře jako účetní zápis z návrhu AI?"
+      },
       "title": "AI asistent",
       "subtitle": "Zeptejte se na zaúčtování, na data firmy nebo na postup v aplikaci. Přiložte doklady a nechte si navrhnout zápisy.",
       "clear_confirm": "Zahodit celou konverzaci? Přiložené soubory a dokumenty zůstanou přiložené.",

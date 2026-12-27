@@ -22567,6 +22567,109 @@
   },
   "accounting": {
     "ai_assistant": {
+      "batch": {
+        "title": "Review drafts before saving",
+        "hint": "Select the independent documents you want to save as drafts.",
+        "no_permission": "You need write permission for this document type to save the draft.",
+        "duplicate": "This proposal matches another item in the selection. Review it individually.",
+        "incomplete": "Complete or verify the proposal details before saving.",
+        "attachment_permission": "Linking the listed attachments requires permission to move documents.",
+        "preview_failed": "The preview could not be loaded.",
+        "failed": "The result could not be verified. Refresh the preview before saving again.",
+        "details": "Proposal details",
+        "installments": "Installments {count}",
+        "ready": "Ready to save as a draft",
+        "confirm": "Save the selected proposals as drafts? You selected {count} items.",
+        "save": "Save selected drafts",
+        "refresh": "Refresh preview",
+        "saving": "Saving the selected drafts…",
+        "selected": "{count} selected",
+        "saved": "Saved draft #{id}",
+        "existing": "Already saved as #{id}"
+      },
+      "more_attachments": "More attachment options",
+      "context": {
+        "back": "Back to the source screen",
+        "explain": "Ask the assistant",
+        "document": "Ask about this document",
+        "remove": "Remove screen context",
+        "account": "Account {account}",
+        "selection": "{kind} · {count} selected",
+        "batch": "Ask about selected documents",
+        "batch_limit": "Select up to {count} documents for one question.",
+        "kind": {
+          "invoice": "Sales invoices",
+          "purchase_invoice": "Purchase documents",
+          "bank_transaction": "Bank transaction",
+          "journal_entry": "Journal entry",
+          "saldo": "Open items",
+          "monthly_check": "Monthly check",
+          "vat": "VAT",
+          "closing": "Period closing",
+          "stock": "Inventory",
+          "cash": "Cash register",
+          "general_ledger": "General ledger",
+          "trial_balance": "Trial balance",
+          "income_tax": "Income tax",
+          "vat_control": "VAT control statement"
+        },
+        "action": {
+          "explain_difference": "Explain the difference",
+          "explain_document": "Explain the document status",
+          "diagnose": "Explain the result",
+          "procedure": "Explain the process"
+        },
+        "question": {
+          "explain_difference": "Explain the difference between the general ledger and open items for this selection and show the available evidence.",
+          "explain_document": "Explain the status of this item or selection and show where to verify the related accounting records.",
+          "diagnose": "Explain the result for this selection and show where I can check the discrepancies.",
+          "procedure": "How should I proceed on this screen and where can I find the relevant rules in the manual?"
+        }
+      },
+      "availability": {
+        "heading": "Source availability",
+        "manual": "Manual",
+        "data": "Company data",
+        "attachments": "Attachments",
+        "available": "available",
+        "unavailable": "unavailable",
+        "unknown": "unconfirmed",
+        "checking": "checking"
+      },
+      "stages": {
+        "preparing": "Checking the question context…",
+        "reading_data": "Loading company data…",
+        "reading_manual": "Reading the manual…",
+        "reasoning": "Preparing the answer…",
+        "validating": "Checking the supporting evidence…",
+        "complete": "Loading the result…"
+      },
+      "verified": {
+        "heading": "Verified evidence",
+        "fact": "Fact",
+        "value": "Value",
+        "source": "Source",
+        "open": "Open evidence in the app"
+      },
+      "manual_search": {
+        "title": "Search the manual",
+        "placeholder": "Screen name, section or question",
+        "search": "Search",
+        "open": "Open the manual",
+        "failed": "Search is unavailable. You can open the manual directly.",
+        "empty": "No passage matched this search."
+      },
+      "apply": {
+        "more_lines": "Additional journal lines ({count})",
+        "legacy_attachment_failed": "The record was created. Link the attachment from its detail page.",
+        "source_blocked": "Continue in the source document’s workspace.",
+        "no_message": "The proposal must be saved in the assistant history.",
+        "attachments": "Attachments will be linked after saving ({count}).",
+        "attachment_pending": "Some attachments could not be linked. You can retry from this proposal.",
+        "attachments_done": "Attachments were linked.",
+        "retry_attachments": "Retry linking attachments",
+        "confirm_journal_edit": "Save the information in this form as a journal entry from the AI proposal?"
+      },
       "title": "AI assistant",
       "subtitle": "Ask about postings, company data or how to do something in the app. Attach documents and get journal entries suggested.",
       "clear_confirm": "Discard the whole conversation? Attached files and documents stay attached.",

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AiAssistantContextModal from '@/components/ai/AiAssistantContextModal.vue'
+import { useAssistantEntry } from '@/composables/useAssistantEntry'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
@@ -2666,6 +2668,8 @@ const CALENDAR_DOCUMENT_HIDDEN_ACTIONS = new Set([
   'send', 'send-test', 'edit', 'edit-admin', 'clone', 'public-link', 'approval', 'approval-test',
   'recurring-from', 'rebuild-snapshots', 'uncancel', 'delete-cancelled',
 ])
+const { entry: assistantEntry, canAsk: canAskAssistant, open: openAssistant, close: closeAssistant } = useAssistantEntry()
+
 const invoiceActions = computed<ActionItem[]>(() => {
   const inv = invoice.value
   if (!inv) return []
@@ -2685,6 +2689,9 @@ const invoiceActions = computed<ActionItem[]>(() => {
   const markPaidPrimary = !canSendReminder.value
   const groups = documentActionGroups(t)
   const actions: ActionItem[] = [
+    { key: 'ask-assistant', label: t('accounting.ai_assistant.context.document'), icon: 'help', tier: 'overflow', group: groups.accounting, variant: 'primary',
+      show: canAskAssistant.value, run: () => openAssistant({ kind: 'invoice', id: inv.id, as_of: inv.tax_date || inv.issue_date,
+        currency: inv.currency || undefined, intent: 'explain_document' }, inv.varsymbol || undefined) },
     // ── Upravit: vždy první sekundární akce, ať je v hlavičce hned vedle hlavního kroku ──
     { key: 'edit', label: t('common.edit'), icon: 'edit', tier: 'secondary', variant: 'success',
       show: isDraft.value && w && !lockedForMe.value, to: `/invoices/${inv.id}/edit` },
@@ -2933,6 +2940,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
           </span>
         </h1>
         <ActionBar :actions="invoiceActions" :desktop-inline="3" />
+        <AiAssistantContextModal v-if="assistantEntry" :entry="assistantEntry" @close="closeAssistant" />
       </div>
 
       <!-- Příznak zaúčtování bez zápisu v deníku (např. převzato z jiného programu nezaúčtované). -->

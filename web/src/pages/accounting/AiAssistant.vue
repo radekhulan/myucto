@@ -4,11 +4,12 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
   aiAssistantApi, aiErrorMessage, appliedId,
-  type AiApplied, type AiAppliedKind, type AiAssistantStatus, type AiConversationSummary,
-  type AiDocumentSuggestion, type AiHistoryTurn, type AiStoredMessage,
+  type AiApplied, type AiAppliedKind, type AiAssistantContext, type AiAssistantStatus, type AiConversationSummary,
+  type AiDocumentSuggestion, type AiHistoryTurn, type AiProgress, type AiStoredMessage,
 } from '@/api/aiAssistant'
 import { documentsApi, type DocFolder, type DocItem } from '@/api/documents'
 import { useAuthStore } from '@/stores/auth'
+import { useSupplierStore } from '@/stores/supplier'
 import { useToast } from '@/composables/useToast'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm, btnIconSm } from '@/components/ui/buttonStyles'
 import { formatBytes } from '@/components/documents/docFormat'
@@ -17,16 +18,37 @@ import AiMarkdown from '@/components/ai/AiMarkdown.vue'
 import AiJournalProposal from '@/components/ai/AiJournalProposal.vue'
 import AiOtherItemProposal from '@/components/ai/AiOtherItemProposal.vue'
 import AiInternalDocumentProposal from '@/components/ai/AiInternalDocumentProposal.vue'
+import AiProposalBatchReview from '@/components/ai/AiProposalBatchReview.vue'
 import AiToolTrace from '@/components/ai/AiToolTrace.vue'
+import AiVerifiedValues from '@/components/ai/AiVerifiedValues.vue'
+import AiAssistantManual from '@/components/ai/AiAssistantManual.vue'
+import AiSourceStatus from '@/components/ai/AiSourceStatus.vue'
 import LoanPlanImport from '@/pages/other-items/LoanPlanImport.vue'
+import { assistantPath, readAssistantEntry, sourceBlocksPosting, type AiAssistantEntry } from '@/utils/aiAssistantContext'
+
+const props = defineProps<{ entry?: AiAssistantEntry }>()
+const emit = defineEmits<{ close: [] }>()
 
 const { t, tm, rt } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const supplier = useSupplierStore()
 const toast = useToast()
+const embedded = computed(() => props.entry !== undefined)
+const scope = computed(() => `${auth.user?.id}:${supplier.currentSupplierId}`)
+const launchEntry = computed(() => props.entry ?? readAssistantEntry(route.query.context, scope.value))
+const activeContext = ref<AiAssistantContext | null>(launchEntry.value?.context ?? null)
+const origin = ref(assistantPath(launchEntry.value?.origin))
 const canImportLoanPlans = computed(() => auth.canWrite('other_items') && auth.canRead('documents'))
 const loanImportOpen = ref(false)
+const loanImportTrigger = ref<HTMLButtonElement | null>(null)
+const manualOpen = ref(false)
+
+function closeLoanImport() {
+  loanImportOpen.value = false
+  void nextTick(() => loanImportTrigger.value?.focus())
+}
 
 const MAX_FILES = 5
 const MAX_DOCS = 5
@@ -37,8 +59,12 @@ const ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.csv,.xml,.isdoc,.json,.doc
 // ── Stav AI ──────────────────────────────────────────────────────────────────
 const status = ref<AiAssistantStatus | null>(null)
 const statusLoading = ref(true)
+const sourceLoading = ref(false)
 const available = computed(() => status.value?.available === true)
 const selectedModel = ref('')
+const defaultModel = ref<string | null>(null)
+let statusSeq = 0
+const attachmentsAvailable = computed(() => status.value?.sources?.attachments !== false)
 const reasonText = computed(() => {
   const code = status.value?.reason
   if (!code) return t('accounting.ai_assistant.reason.unknown')
@@ -59,7 +85,7 @@ const dragOver = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 
 function addFiles(list: FileList | File[] | null | undefined) {
-  if (!list) return
+  if (!list || !attachmentsAvailable.value || sending.value) return
   for (const f of Array.from(list)) {
     if (files.value.length >= MAX_FILES) {
       toast.warning(t('accounting.ai_assistant.too_many_files', { max: MAX_FILES }))
@@ -104,10 +130,10 @@ let pickerSeq = 0
 
 function onPickerInput() {
   if (pickerTimer) clearTimeout(pickerTimer)
+  const seq = ++pickerSeq
   const q = pickerQuery.value.trim()
-  if (q.length < 2) { pickerResults.value = []; return }
+  if (q.length < 2) { pickerResults.value = []; pickerLoading.value = false; return }
   pickerTimer = setTimeout(async () => {
-    const seq = ++pickerSeq
     pickerLoading.value = true
     try {
       const res = await documentsApi.search(q)
@@ -138,8 +164,6 @@ interface ChatMessage {
   sentFiles?: File[]
   /** Názvy souborů dotazu z historie — samotné bajty už v prohlížeči nejsou. */
   historicFileNames?: string[]
-  /** Dokumenty přiložené k tomuto dotazu (navážou se na zaúčtovaný zápis). */
-  sentDocIds?: number[]
   /** Id uložené odpovědi na serveru (značky použitých návrhů). */
   serverId?: number | null
   applied?: Record<string, Record<string, number>>
@@ -149,19 +173,10 @@ const question = ref('')
 const sending = ref(false)
 const transcriptEnd = ref<HTMLElement | null>(null)
 let msgSeq = 0
+let askController: AbortController | null = null
 
 /** Dokumenty nahrané z této konverzace (soubor → id dokumentu). */
 const uploadedDocs = reactive(new Map<File, number>())
-
-function linkIdsFor(m: ChatMessage): number[] {
-  const ids = new Set<number>(m.sentDocIds ?? [])
-  for (const id of uploadedDocs.values()) ids.add(id)
-  // Dokumenty nahrané z návrhů dříve v téže konverzaci (i z historie).
-  for (const msg of messages.value) {
-    for (const id of Object.values(msg.applied?.document ?? {})) ids.add(id)
-  }
-  return [...ids]
-}
 
 /** Značky ze serveru mohou dorazit jako pole (PHP list) — sjednotit na {index: id}. */
 function normalizeApplied(raw: AiApplied | null | undefined): Record<string, Record<string, number>> {
@@ -187,9 +202,10 @@ function appliedFor(m: ChatMessage, kind: AiAppliedKind, index: number): number 
 async function markApplied(m: ChatMessage, kind: AiAppliedKind, index: number, targetId: number) {
   const applied = m.applied ?? (m.applied = {})
   applied[kind] = { ...(applied[kind] ?? {}), [String(index)]: targetId }
-  if (!m.serverId) return
+  if (!m.serverId || kind !== 'document') return
   try {
-    m.applied = normalizeApplied(await aiAssistantApi.markApplied(m.serverId, kind, index, targetId))
+    const saved = normalizeApplied(await aiAssistantApi.markApplied(m.serverId, kind, index, targetId))
+    for (const [type, targets] of Object.entries(saved)) applied[type] = { ...applied[type], ...targets }
   } catch (e) {
     console.warn('AI assistant: applied marker not saved', e)
   }
@@ -203,17 +219,20 @@ const historyOpen = ref(false)
 const loadingConversation = ref(false)
 
 async function loadConversations() {
+  const companyScope = scope.value
   historyLoading.value = true
   try {
-    conversations.value = await aiAssistantApi.conversations()
+    const list = await aiAssistantApi.conversations()
+    if (companyScope === scope.value) conversations.value = list
   } catch {
-    conversations.value = []
+    if (companyScope === scope.value) conversations.value = []
   } finally {
-    historyLoading.value = false
+    if (companyScope === scope.value) historyLoading.value = false
   }
 }
 
 function setConversationQuery(id: number | null) {
+  if (embedded.value) return
   const query = { ...route.query }
   if (id) query.c = String(id)
   else delete query.c
@@ -227,10 +246,13 @@ function resetChat() {
 
 async function loadConversation(id: number) {
   if (sending.value || loadingConversation.value) return
+  const companyScope = scope.value
   loadingConversation.value = true
   try {
     const conv = await aiAssistantApi.conversation(id)
+    if (companyScope !== scope.value) return
     resetChat()
+    activeContext.value = conv.context ?? null
     let lastUser: ChatMessage | null = null
     for (const sm of conv.messages ?? []) {
       const atts = sm.attachments ?? []
@@ -251,11 +273,11 @@ async function loadConversation(id: number) {
           model: sm.model,
           response: sm.response ?? undefined,
           historicFileNames: lastUser?.fileNames ?? [],
-          sentDocIds: (lastUser?.docRefs ?? []).map(d => d.id),
           serverId: sm.id,
           applied: normalizeApplied(sm.applied),
         }
         messages.value.push(msg)
+        if (conv.context === undefined && sm.response?.context !== undefined) activeContext.value = sm.response.context
         initSuggestions(msg)
       }
     }
@@ -264,10 +286,11 @@ async function loadConversation(id: number) {
     historyOpen.value = false
     void scrollToEnd()
   } catch (e) {
+    if (companyScope !== scope.value) return
     toast.error(aiErrorMessage(e, t('accounting.ai_assistant.history.load_failed')))
     if (Number(route.query.c) === id) setConversationQuery(conversationId.value)
   } finally {
-    loadingConversation.value = false
+    if (companyScope === scope.value) loadingConversation.value = false
   }
 }
 
@@ -278,6 +301,16 @@ function newConversation() {
   conversationId.value = null
   setConversationQuery(null)
   historyOpen.value = false
+  activeContext.value = launchEntry.value?.context ?? null
+}
+
+function detachContext() {
+  activeContext.value = null
+  if (!embedded.value && route.query.context) {
+    const query = { ...route.query }
+    delete query.context
+    void router.replace({ query })
+  }
 }
 
 async function deleteConversation(c: AiConversationSummary) {
@@ -317,13 +350,18 @@ async function scrollToEnd() {
 }
 
 const canSend = computed(() =>
-  available.value && !sending.value && question.value.trim() !== '' && question.value.length <= MAX_QUESTION)
+  available.value && !sourceLoading.value && !loadingConversation.value && !sending.value
+    && question.value.trim() !== '' && question.value.length <= MAX_QUESTION)
 
 async function send() {
   if (!canSend.value) return
   const q = question.value.trim()
-  const sentFiles = [...files.value]
-  const sentDocs = [...docs.value]
+  const sentFiles = attachmentsAvailable.value ? [...files.value] : []
+  const sentDocs = attachmentsAvailable.value ? [...docs.value] : []
+  const requestId = status.value?.sources && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : undefined
+  const context = activeContext.value
+  const controller = new AbortController()
+  askController = controller
   const history = buildHistory()
   const userMsg: ChatMessage = {
     id: ++msgSeq,
@@ -335,6 +373,8 @@ async function send() {
   messages.value.push(userMsg)
   question.value = ''
   sending.value = true
+  progress.value = null
+  if (requestId) void watchProgress(requestId, controller.signal)
   void scrollToEnd()
   try {
     const res = await aiAssistantApi.ask({
@@ -345,15 +385,18 @@ async function send() {
       includeChart: includeChart.value,
       model: selectedModel.value || undefined,
       conversationId: conversationId.value,
-    })
+      context,
+      requestId,
+    }, controller.signal)
+    if (controller.signal.aborted) return
+    if (res.context !== undefined) activeContext.value = res.context
     const msg: ChatMessage = {
       id: ++msgSeq,
       role: 'assistant',
       content: res.answer,
       model: res.model,
-      response: res,
+      response: { ...res, context: res.context === undefined ? context : res.context },
       sentFiles,
-      sentDocIds: sentDocs.map(d => d.id),
       serverId: res.message_id ?? null,
       applied: {},
     }
@@ -366,11 +409,15 @@ async function send() {
     void loadConversations()
     void scrollToEnd()
   } catch (e) {
+    if (controller.signal.aborted) return
     messages.value = messages.value.filter(m => m.id !== userMsg.id)
     if (question.value.trim() === '') question.value = q
     toast.error(aiErrorMessage(e, t('accounting.ai_assistant.ask_failed')))
   } finally {
-    sending.value = false
+    if (askController === controller) {
+      cancelAsk()
+      sending.value = false
+    }
   }
 }
 
@@ -382,22 +429,52 @@ function useExample(text: string) {
   void nextTick(() => questionInput.value?.focus())
 }
 
-// Server odpovídá najednou (bez streamování); průběh jen naznačuje kroky, které asistent dělá.
-const progressSteps = computed(() => (tm('accounting.ai_assistant.progress') as unknown[]).map(x => rt(x as never)))
-const progressIndex = ref(0)
-let progressTimer: ReturnType<typeof setInterval> | null = null
-watch(sending, (on) => {
-  if (progressTimer) clearInterval(progressTimer)
-  progressTimer = null
-  progressIndex.value = 0
-  if (on) {
-    progressTimer = setInterval(() => {
-      if (progressIndex.value < progressSteps.value.length - 1) progressIndex.value++
-    }, 4000)
+const progress = ref<AiProgress | null>(null)
+let progressTimer: ReturnType<typeof setTimeout> | null = null
+const progressSteps = new Set(['preparing', 'reading_data', 'reading_manual', 'reasoning', 'validating', 'complete'])
+const progressText = computed(() => progress.value && progressSteps.has(progress.value.stage)
+  ? t(`accounting.ai_assistant.stages.${progress.value.stage}`)
+  : t('accounting.ai_assistant.thinking'))
+
+async function watchProgress(id: string, signal: AbortSignal) {
+  try {
+    const step = await aiAssistantApi.progress(id, signal)
+    if (signal.aborted) return
+    if (progressSteps.has(step.stage) && step.step >= (progress.value?.step ?? -1)) progress.value = step
+    if (step.stage === 'complete') return
+  } catch (e) {
+    const statusCode = (e as { response?: { status?: number } })?.response?.status
+    if (signal.aborted || statusCode === 403 || statusCode === 405) return
   }
+  progressTimer = setTimeout(() => { void watchProgress(id, signal) }, 1000)
+}
+
+function cancelAsk() {
+  if (progressTimer) clearTimeout(progressTimer)
+  progressTimer = null
+  askController?.abort()
+  askController = null
+}
+
+function contextDate(context: AiAssistantContext): string {
+  if (context.date_from && context.date_to && context.date_from !== context.date_to) {
+    return `${formatDate(context.date_from)} – ${formatDate(context.date_to)}`
+  }
+  const date = context.as_of ?? context.date_from ?? context.date_to
+  if (date) return formatDate(date)
+  return context.year ? [context.month && String(context.month).padStart(2, '0'), context.year].filter(Boolean).join('/') : ''
+}
+
+const contextLabel = computed(() => {
+  const context = activeContext.value
+  if (!context) return ''
+  const launch = launchEntry.value
+  if (launch?.label && launch.context.kind === context.kind && launch.context.id === context.id
+      && !context.ids?.length) return launch.label
+  const kind = t(`accounting.ai_assistant.context.kind.${context.kind}`)
+  if (context.ids?.length) return t('accounting.ai_assistant.context.selection', { kind, count: context.ids.length })
+  return context.id ? `${kind} #${context.id}` : kind
 })
-onBeforeUnmount(() => { if (progressTimer) clearInterval(progressTimer) })
-const progressText = computed(() => progressSteps.value[progressIndex.value] ?? t('accounting.ai_assistant.thinking'))
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -487,6 +564,7 @@ function folderLabel(id: number | null): string {
 async function uploadSuggestion(m: ChatMessage, i: number, fileIndex: number, file: File) {
   const st = suggestionState[suggestionKey(m, i)]
   if (!st || st.uploading || st.documentId) return
+  const companyScope = scope.value
   st.uploading = true
   try {
     let folderId: number | null = st.target
@@ -497,12 +575,14 @@ async function uploadSuggestion(m: ChatMessage, i: number, fileIndex: number, fi
         return
       }
       const created = await documentsApi.createFolder(name, st.newFolderParent)
+      if (scope.value !== companyScope) return
       folderId = created.id
       foldersLoaded.value = false
       void loadFolders()
       st.target = created.id
     }
     const res = await documentsApi.upload([file], { folderId })
+    if (scope.value !== companyScope) return
     const rootId = res.root_ids?.[0]
     if (!rootId) {
       const reason = [...(res.errors ?? []), ...(res.skipped ?? [])].map(x => x.reason).join(', ')
@@ -512,6 +592,7 @@ async function uploadSuggestion(m: ChatMessage, i: number, fileIndex: number, fi
     const title = st.title.trim()
     if (title) {
       try { await documentsApi.update(rootId, { title }) } catch { /* název lze upravit v Dokumentech */ }
+      if (scope.value !== companyScope) return
     }
     st.documentId = rootId
     uploadedDocs.set(file, rootId)
@@ -540,60 +621,121 @@ async function uploadSuggestion(m: ChatMessage, i: number, fileIndex: number, fi
   }
 }
 
-// ── Start ────────────────────────────────────────────────────────────────────
-onMounted(async () => {
+async function loadStatus(model = '') {
+  const seq = ++statusSeq
+  sourceLoading.value = true
   try {
-    status.value = await aiAssistantApi.status()
-    if (!includeChartTouched.value && status.value?.supports_tools) {
-      includeChart.value = false
+    const next = await aiAssistantApi.status(model || undefined)
+    if (seq !== statusSeq) return
+    status.value = { ...next, models: next.models ?? status.value?.models }
+    if (!model) defaultModel.value = next.model
+    if (!includeChartTouched.value) {
+      includeChart.value = next.supports_tools !== true
       includeChartTouched.value = false
     }
   } catch (e) {
-    status.value = { available: false, reason: null, provider: null, model: null, supports_files: false }
+    if (seq !== statusSeq) return
+    if (!model) status.value = null
     toast.error(aiErrorMessage(e, t('accounting.ai_assistant.status_failed')))
   } finally {
-    statusLoading.value = false
-  }
-  if (available.value) {
-    void loadConversations()
-    const c = Number(route.query.c || 0)
-    if (Number.isInteger(c) && c > 0) await loadConversation(c)
-  }
-  const docId = Number(route.query.document_id || 0)
-  if (Number.isInteger(docId) && docId > 0) {
-    try {
-      const d = await documentsApi.get(docId)
-      addDoc({ id: d.id, title: d.title })
-    } catch {
-      toast.warning(t('accounting.ai_assistant.document_not_found'))
+    if (seq === statusSeq) {
+      statusLoading.value = false
+      sourceLoading.value = false
     }
   }
+}
+
+onMounted(async () => {
+  await loadStatus()
+  void loadConversations()
+  const c = embedded.value ? 0 : Number(route.query.c || 0)
+  if (Number.isInteger(c) && c > 0) await loadConversation(c)
+  const docId = embedded.value ? 0 : Number(route.query.document_id || 0)
+  if (Number.isInteger(docId) && docId > 0) {
+    const companyScope = scope.value
+    try {
+      const d = await documentsApi.get(docId)
+      if (scope.value === companyScope) addDoc({ id: d.id, title: d.title })
+    } catch {
+      if (scope.value === companyScope) toast.warning(t('accounting.ai_assistant.document_not_found'))
+    }
+  }
+})
+
+watch(selectedModel, model => { void loadStatus(model) })
+watch(() => props.entry ?? route.query.context, () => {
+  const entry = launchEntry.value
+  if (!entry) return
+  cancelAsk()
+  sending.value = false
+  resetChat()
+  conversationId.value = null
+  question.value = ''
+  activeContext.value = entry.context
+  origin.value = assistantPath(entry.origin)
+})
+watch(scope, async () => {
+  cancelAsk()
+  sending.value = false
+  loadingConversation.value = false
+  historyLoading.value = false
+  files.value = []
+  docs.value = []
+  uploadedDocs.clear()
+  folders.value = []
+  foldersLoaded.value = false
+  pickerOpen.value = false
+  pickerResults.value = []
+  pickerQuery.value = ''
+  onPickerInput()
+  resetChat()
+  question.value = ''
+  conversations.value = []
+  conversationId.value = null
+  activeContext.value = null
+  origin.value = null
+  setConversationQuery(null)
+  statusLoading.value = true
+  status.value = null
+  if (selectedModel.value) selectedModel.value = ''
+  else await loadStatus()
+  if (available.value) void loadConversations()
+})
+onBeforeUnmount(() => {
+  cancelAsk()
+  statusSeq++
+  pickerSeq++
+  if (pickerTimer) clearTimeout(pickerTimer)
 })
 </script>
 
 <template>
-  <div class="max-w-6xl space-y-4">
+  <div class="max-w-6xl min-w-0 space-y-4">
     <div class="flex flex-wrap items-start justify-between gap-3">
-      <div class="min-w-0">
+      <div v-if="!embedded" class="min-w-0">
         <h1 class="text-2xl font-semibold">{{ t('accounting.ai_assistant.title') }}</h1>
         <p class="text-sm text-neutral-500 mt-0.5">{{ t('accounting.ai_assistant.subtitle') }}</p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <span v-if="status?.available && status.model" class="text-xs text-neutral-400 whitespace-nowrap">
-          {{ status.provider }} · {{ selectedModel || status.model }}
-        </span>
-        <button v-if="canImportLoanPlans" type="button" :class="btnOutline('neutral')"
-          data-test="ai-assistant-loan-import" @click="loanImportOpen = true">
-          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.upload" /></svg>
-          {{ t('other_items.loan_plan.import') }}
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
+        <button v-if="embedded" type="button" :class="btnOutlineSm('neutral')" @click="emit('close')">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevronLeft" /></svg>
+          {{ t('accounting.ai_assistant.context.back') }}
         </button>
-        <button v-if="available" type="button" :class="btnOutline('primary')" :disabled="sending" data-test="ai-assistant-new" @click="newConversation">
+        <RouterLink v-else-if="origin" :to="origin" :class="btnOutlineSm('neutral')">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevronLeft" /></svg>
+          {{ t('accounting.ai_assistant.context.back') }}
+        </RouterLink>
+        <button v-if="available" type="button" :class="btnOutlineSm('neutral')" :aria-expanded="manualOpen" @click="manualOpen = !manualOpen">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.book" /></svg>
+          {{ t('accounting.ai_assistant.manual_search.title') }}
+        </button>
+        <button v-if="available" type="button" :class="btnOutlineSm('primary')" :disabled="sending" data-test="ai-assistant-new" @click="newConversation">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
           {{ t('accounting.ai_assistant.history.new') }}
         </button>
       </div>
     </div>
-    <LoanPlanImport v-if="loanImportOpen && canImportLoanPlans" @close="loanImportOpen = false" @imported="loanImportOpen = false" />
+    <LoanPlanImport v-if="loanImportOpen && canImportLoanPlans" @close="closeLoanImport" @imported="closeLoanImport" />
 
     <div v-if="statusLoading" class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-8 text-center text-neutral-400">
       {{ t('common.loading') }}
@@ -607,13 +749,15 @@ onMounted(async () => {
         {{ t('accounting.ai_assistant.open_settings') }}
       </RouterLink>
     </div>
+    <AiSourceStatus v-if="!statusLoading && !available" :sources="status?.sources" />
+    <AiAssistantManual v-if="!statusLoading && (manualOpen || !available)" />
 
-    <div v-else class="grid grid-cols-1 lg:grid-cols-[16rem_minmax(0,1fr)] gap-4 items-start">
+    <div v-if="!statusLoading && (available || conversations.length)" class="grid grid-cols-1 xl:grid-cols-[15rem_minmax(0,1fr)] gap-4 items-start">
       <!-- Historie dotazů -->
-      <aside class="bg-surface border border-neutral-200 rounded-lg shadow-sm lg:sticky lg:top-4" data-test="ai-assistant-history">
+      <aside class="bg-surface border border-neutral-200 rounded-lg shadow-sm xl:sticky xl:top-4" data-test="ai-assistant-history">
         <button
           type="button"
-          class="cursor-pointer w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium text-neutral-700 lg:cursor-default"
+          class="cursor-pointer w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium text-neutral-700 xl:cursor-default"
           :aria-expanded="historyOpen"
           @click="historyOpen = !historyOpen"
         >
@@ -622,9 +766,9 @@ onMounted(async () => {
             {{ t('accounting.ai_assistant.history.title') }}
             <span v-if="conversations.length" class="text-xs text-neutral-400 font-normal">({{ conversations.length }})</span>
           </span>
-          <svg class="w-4 h-4 text-neutral-400 transition-transform lg:hidden" :class="historyOpen ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevron" /></svg>
+          <svg class="w-4 h-4 text-neutral-400 transition-transform xl:hidden" :class="historyOpen ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevron" /></svg>
         </button>
-        <div :class="historyOpen ? 'block' : 'hidden lg:block'" class="border-t border-neutral-100">
+        <div :class="historyOpen ? 'block' : 'hidden xl:block'" class="border-t border-neutral-100">
           <p v-if="historyLoading && !conversations.length" class="px-3 py-3 text-xs text-neutral-400">{{ t('common.loading') }}</p>
           <p v-else-if="!conversations.length" class="px-3 py-3 text-xs text-neutral-400">{{ t('accounting.ai_assistant.history.empty') }}</p>
           <ul v-else class="max-h-[60vh] overflow-y-auto py-1">
@@ -666,7 +810,7 @@ onMounted(async () => {
       <div v-if="loadingConversation" class="text-sm text-neutral-400">{{ t('common.loading') }}</div>
       <!-- Přepis konverzace -->
       <div class="space-y-3" data-test="ai-assistant-transcript">
-        <div v-if="!messages.length" class="bg-primary-50 border border-primary-200 rounded-lg p-4 text-sm text-neutral-700">
+        <div v-if="available && !messages.length && !activeContext" class="bg-primary-50 border border-primary-200 rounded-lg p-4 text-sm text-neutral-700">
           <p class="font-medium text-primary-800 mb-1">{{ t('accounting.ai_assistant.intro_title') }}</p>
           <p>{{ t('accounting.ai_assistant.intro_body') }}</p>
           <p class="mt-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">{{ t('accounting.ai_assistant.examples_title') }}</p>
@@ -679,6 +823,12 @@ onMounted(async () => {
               @click="useExample(ex)"
             >{{ ex }}</button>
           </div>
+        </div>
+        <div v-if="available && !messages.length && activeContext?.intent" class="flex flex-wrap gap-2">
+          <button type="button" :class="btnOutlineSm('primary')" @click="useExample(t(`accounting.ai_assistant.context.question.${activeContext.intent}`))">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.help" /></svg>
+            {{ t(`accounting.ai_assistant.context.action.${activeContext.intent}`) }}
+          </button>
         </div>
 
         <template v-for="m in messages" :key="m.id">
@@ -697,8 +847,9 @@ onMounted(async () => {
           </div>
 
           <div v-else class="flex justify-start">
-            <div class="w-full max-w-[95%] rounded-lg rounded-bl-sm bg-surface border border-neutral-200 px-4 py-3 shadow-sm space-y-3">
-              <AiMarkdown :text="m.content" />
+            <div class="w-full min-w-0 rounded-lg rounded-bl-sm bg-surface border border-neutral-200 px-3 py-3 shadow-sm space-y-3">
+              <AiMarkdown :text="m.content" :embedded="embedded" />
+              <AiVerifiedValues :values="m.response?.verified" :embedded="embedded" />
               <AiToolTrace :tool-calls="m.response?.tool_calls" :manual-sources="m.response?.manual_sources" />
               <p v-if="m.model" class="text-xs text-neutral-400">{{ t('accounting.ai_assistant.model') }}: {{ m.model }}</p>
 
@@ -706,14 +857,21 @@ onMounted(async () => {
                 <li v-for="(w, wi) in m.response.warnings" :key="wi" class="text-xs text-warning-700 bg-warning-50 rounded px-2 py-1">{{ w }}</li>
               </ul>
 
+              <AiProposalBatchReview v-if="m.serverId && ((m.response?.other_items?.length ?? 0) > 1 || (m.response?.internal_documents?.length ?? 0) > 1)"
+                :message-id="m.serverId" :other-items="m.response?.other_items ?? []" :internal-documents="m.response?.internal_documents ?? []"
+                :applied="m.applied" :source-blocked="sourceBlocksPosting(m.response?.context)" :embedded="embedded"
+                @applied="(kind, index, id) => markApplied(m, kind, index, id)" />
+
               <div v-if="(m.response?.other_items ?? []).length" class="space-y-2">
                 <h4 class="text-xs font-semibold uppercase tracking-wide text-neutral-500">{{ t('accounting.ai_assistant.other_item.heading') }}</h4>
                 <AiOtherItemProposal
                   v-for="(oi, oii) in m.response?.other_items ?? []"
                   :key="oii"
                   :item="oi"
-                  :link-document-ids="linkIdsFor(m)"
                   :applied-id="appliedFor(m, 'other_item', oii)"
+                  :message-id="m.serverId ?? null"
+                  :proposal-index="oii"
+                  :source-blocked="sourceBlocksPosting(m.response?.context)"
                   @created="id => markApplied(m, 'other_item', oii, id)"
                 />
               </div>
@@ -724,8 +882,10 @@ onMounted(async () => {
                   v-for="(idoc, idi) in m.response?.internal_documents ?? []"
                   :key="idi"
                   :doc="idoc"
-                  :link-document-ids="linkIdsFor(m)"
                   :applied-id="appliedFor(m, 'internal_document', idi)"
+                  :message-id="m.serverId ?? null"
+                  :proposal-index="idi"
+                  :source-blocked="sourceBlocksPosting(m.response?.context)"
                   @created="id => markApplied(m, 'internal_document', idi, id)"
                 />
               </div>
@@ -735,8 +895,10 @@ onMounted(async () => {
                   v-for="(je, ji) in m.response.journal_entries"
                   :key="ji"
                   :entry="je"
-                  :link-document-ids="linkIdsFor(m)"
                   :applied-id="appliedFor(m, 'journal_entry', ji)"
+                  :message-id="m.serverId ?? null"
+                  :proposal-index="ji"
+                  :source-blocked="sourceBlocksPosting(m.response?.context)"
                   @posted="id => markApplied(m, 'journal_entry', ji, id)"
                 />
               </div>
@@ -816,8 +978,9 @@ onMounted(async () => {
 
       <!-- Vstup -->
       <div
+        v-if="available"
         class="bg-surface border rounded-lg shadow-sm p-3 space-y-3 transition-colors"
-        :class="dragOver ? 'border-primary-400 bg-primary-50' : 'border-neutral-200'"
+        :class="dragOver && attachmentsAvailable ? 'border-primary-400 bg-primary-50' : 'border-neutral-200'"
         data-test="ai-assistant-composer"
         @dragover.prevent="dragOver = true"
         @dragleave.prevent="dragOver = false"
@@ -829,10 +992,30 @@ onMounted(async () => {
           rows="4"
           :maxlength="MAX_QUESTION"
           :placeholder="t('accounting.ai_assistant.placeholder')"
+          :aria-label="t('accounting.ai_assistant.placeholder')"
           class="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg focus:ring-2 focus:ring-primary-200 outline-none resize-y"
           :disabled="sending"
           @keydown="onKeydown"
         ></textarea>
+
+        <div class="flex flex-wrap gap-1.5 text-xs" data-test="ai-assistant-context">
+          <span v-if="supplier.currentSupplier?.company_name" class="inline-flex max-w-full items-center gap-1.5 rounded-md bg-neutral-100 px-2 py-1 text-neutral-700">
+            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.building" /></svg>
+            <span class="break-words">{{ supplier.currentSupplier.company_name }}</span>
+          </span>
+          <div v-if="activeContext" class="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-md bg-primary-50 px-2 py-0.5 text-primary-800">
+            <span class="font-medium break-words">{{ contextLabel }}</span>
+            <span v-if="contextDate(activeContext)">{{ contextDate(activeContext) }}</span>
+            <span v-if="activeContext.account">{{ t('accounting.ai_assistant.context.account', { account: activeContext.account }) }}</span>
+            <span v-if="activeContext.kind === 'saldo' || activeContext.currency">{{ activeContext.currency || 'CZK' }}</span>
+            <button type="button" :class="btnIconSm('neutral')" :disabled="sending" :aria-label="t('accounting.ai_assistant.context.remove')"
+              :title="t('accounting.ai_assistant.context.remove')" data-test="ai-context-remove" @click="detachContext">
+              <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
+            </button>
+          </div>
+        </div>
+
+        <AiSourceStatus :sources="status?.sources" :loading="sourceLoading" />
 
         <!-- Přiložené soubory a dokumenty -->
         <div v-if="files.length || docs.length" class="flex flex-wrap gap-1.5">
@@ -856,7 +1039,7 @@ onMounted(async () => {
         <p v-if="status && !status.supports_files" class="text-xs text-warning-700">{{ t('accounting.ai_assistant.no_binary_files') }}</p>
 
         <!-- Výběr z Dokumentů -->
-        <div v-if="pickerOpen" class="border border-neutral-200 rounded-lg p-2 space-y-2">
+        <div v-if="pickerOpen && attachmentsAvailable" class="border border-neutral-200 rounded-lg p-2 space-y-2">
           <div class="flex items-center gap-2">
             <input
               v-model="pickerQuery"
@@ -893,7 +1076,7 @@ onMounted(async () => {
           <label for="assistant-model" class="text-sm text-neutral-700">{{ t('accounting.ai_assistant.model') }}</label>
           <select id="assistant-model" v-model="selectedModel" :disabled="sending" data-test="ai-assistant-model"
                   class="max-w-full px-3 py-1.5 text-sm border border-neutral-300 rounded-md bg-surface">
-            <option value="">{{ t('accounting.ai_assistant.default_model', { model: status.model }) }}</option>
+            <option value="">{{ t('accounting.ai_assistant.default_model', { model: defaultModel }) }}</option>
             <option v-for="model in status.models" :key="model" :value="model">{{ model }}</option>
           </select>
           <span class="text-xs text-neutral-400">{{ t('accounting.ai_assistant.model_hint') }}</span>
@@ -901,16 +1084,26 @@ onMounted(async () => {
 
         <div class="flex flex-wrap items-center gap-2">
           <input ref="fileInput" type="file" multiple :accept="ACCEPT" class="hidden" @change="onFilePick" />
-          <button type="button" :class="btnOutline('neutral')" :disabled="sending" @click="fileInput?.click()">
+          <button type="button" :class="btnOutline('neutral')" :disabled="sending || !attachmentsAvailable" @click="fileInput?.click()">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.upload" /></svg>
             {{ t('accounting.ai_assistant.attach_files') }}
           </button>
-          <button type="button" :class="btnOutline('neutral')" :disabled="sending" @click="pickerOpen = !pickerOpen">
+          <button v-if="auth.canRead('documents')" type="button" :class="btnOutline('neutral')" :disabled="sending || !attachmentsAvailable" @click="pickerOpen = !pickerOpen">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.folderOpen" /></svg>
             {{ t('accounting.ai_assistant.attach_documents') }}
           </button>
-          <label class="inline-flex items-center gap-2 text-sm text-neutral-700 whitespace-nowrap cursor-pointer">
-            <input v-model="includeChart" type="checkbox" class="rounded border-neutral-300" />
+          <details v-if="canImportLoanPlans" class="group min-w-0" data-test="ai-attachment-options">
+            <summary :class="btnOutlineSm('neutral')" class="list-none select-none">
+              <svg class="w-4 h-4 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevron" /></svg>
+              {{ t('accounting.ai_assistant.more_attachments') }}
+            </summary>
+            <button ref="loanImportTrigger" type="button" :class="btnOutlineSm('neutral')" class="mt-1" data-test="ai-assistant-loan-import" @click="loanImportOpen = true">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.upload" /></svg>
+              {{ t('other_items.loan_plan.import') }}
+            </button>
+          </details>
+          <label class="inline-flex items-start gap-2 text-sm text-neutral-700 cursor-pointer">
+            <input v-model="includeChart" type="checkbox" class="mt-0.5 shrink-0 rounded border-neutral-300" />
             {{ t('accounting.ai_assistant.include_chart') }}
           </label>
           <span class="flex-1"></span>

@@ -3116,6 +3116,10 @@ final class Routes
             $g->get('/catalog/nonprofit-capital/{id:[0-9]+}/events', [\MyInvoice\Action\Nonprofit\Catalog\NonprofitResourceCatalogAction::class, 'events']);
             // AI asistent účetní — odpověď a návrhy zápisů, nic se tu nezaúčtuje
             $g->get   ('/ai-assistant/status', [\MyInvoice\Action\Accounting\AiAssistantAction::class, 'status']);
+            $g->get   ('/ai-assistant/manual', [\MyInvoice\Action\Accounting\AiAssistantAction::class, 'manual']);
+            $g->get   ('/ai-assistant/progress/{token:[a-f0-9-]+}', [\MyInvoice\Action\Accounting\AiAssistantAction::class, 'progress']);
+            $g->get   ('/ai-assistant/messages/{id:[0-9]+}/proposals/{kind:journal_entry|internal_document|other_item}/{index:[0-9]+}', [\MyInvoice\Action\Accounting\AiAssistantProposalAction::class, 'preview']);
+            $g->post  ('/ai-assistant/messages/{id:[0-9]+}/proposals/{kind:journal_entry|internal_document|other_item}/{index:[0-9]+}', [\MyInvoice\Action\Accounting\AiAssistantProposalAction::class, 'apply']);
             $g->post  ('/ai-assistant/ask',    [\MyInvoice\Action\Accounting\AiAssistantAction::class, 'ask']);
             $g->get   ('/ai-assistant/conversations', [\MyInvoice\Action\Accounting\AiAssistantAction::class, 'conversations']);
             $g->get   ('/ai-assistant/conversations/{id:[0-9]+}', [\MyInvoice\Action\Accounting\AiAssistantAction::class, 'conversation']);

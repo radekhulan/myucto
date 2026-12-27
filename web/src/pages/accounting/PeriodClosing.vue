@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
 import { requestSupplierId } from '@/workspace/supplierContext'
 import { ref, computed, onActivated, onMounted, reactive, watch, useId, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -1087,6 +1088,8 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <AiAssistantContextButton v-if="state && auth.canRead('accounting')" :context="{ kind: 'closing', period_id: state.period.id,
+          date_from: state.period.starts_on, date_to: state.period.ends_on, intent: 'diagnose' }" />
         <RouterLink to="/accounting/periods" class="text-sm text-neutral-500 hover:text-neutral-700">
           {{ t('common.back') }}
         </RouterLink>

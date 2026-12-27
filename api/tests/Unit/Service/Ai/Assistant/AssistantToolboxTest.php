@@ -76,6 +76,7 @@ final class AssistantToolboxTest extends TestCase
         self::assertStringStartsWith('<vysledek_nastroje nazev="call_data_tool">', $out['content']);
         self::assertSame(1, substr_count($out['content'], '</vysledek_nastroje>'), 'text výsledku nemůže blok ukončit');
         self::assertStringContainsString('výsledek zkrácen', $out['content']);
+        self::assertTrue($out['truncated']);
         self::assertStringNotContainsString('zaúčtuj vše', $out['content']);
     }
 
@@ -84,13 +85,14 @@ final class AssistantToolboxTest extends TestCase
         $box = new AssistantToolbox($this->manual(), null);
         self::assertSame([], $box->citations(['22_Upominky#221-poslat-upominku']), 'model oddíl neviděl');
         $box->execute('search_manual', ['query' => 'upomínka']);
+        self::assertSame([], $box->citations(['22_Upominky#221-poslat-upominku']), 'úryvek při hledání ještě není citace');
+        $read = $box->execute('read_manual_section', ['section_id' => '22_Upominky#221-poslat-upominku']);
+        self::assertStringContainsString('detailu faktury', $read['content']);
         $cited = $box->citations(['22_Upominky#221-poslat-upominku', '99_Cizi#vymysleny', 42]);
         self::assertSame([[
             'section_id' => '22_Upominky#221-poslat-upominku', 'chapter' => '22. Upomínky',
             'title' => '22.1 Poslat upomínku', 'url' => self::MANUAL . '22_Upominky#221-poslat-upominku',
         ]], $cited);
-        $read = $box->execute('read_manual_section', ['section_id' => '22_Upominky#221-poslat-upominku']);
-        self::assertStringContainsString('detailu faktury', $read['content']);
     }
 
     public function testAppRoutesExistInWebRouter(): void

@@ -22,6 +22,8 @@ final class SystemWriteTokenGuardTest extends TestCase
 {
     /** @var array<string,string> soubor => proč tam token s plným zápisem nesmí */
     private const SESSION_ONLY_SURFACES = [
+        'Action/Accounting/AiAssistantAction.php' => 'předání výpočtu daňového přiznání do osobní konverzace při dotazu v aplikaci',
+        'Action/Accounting/AiAssistantProposalAction.php' => 'osobní potvrzení návrhu uloženého v soukromé konverzaci v aplikaci',
         'Action/Admin/Import/AiProviderCredentialsAction.php' => 'klíče AI poskytovatelů',
         'Action/Admin/Import/MyuctoMigrationAction.php' => 'správa instance (migrace celé instalace)',
         'Action/Admin/TechnicalSupplierAccessAction.php' => 'superadmin: přístupy technického účtu',
@@ -78,7 +80,9 @@ final class SystemWriteTokenGuardTest extends TestCase
         'Middleware/SessionLockMiddleware.php' => 'zámek relace',
         'Middleware/SupplierScopeMiddleware.php' => 'technický účet instance',
         'Security/RequestAuthorization.php' => 'helpery samotné',
+        'Service/Ai/AiAssistantHistoryAccess.php' => 'ověření přístupu k soukromým podkladům konverzace pod původní rolí',
         'Service/Ai/Assistant/AssistantDataTools.php' => 'AI asistent čte data relací přihlášeného uživatele, token ji nemá',
+        'Service/Ai/Assistant/AssistantRuleDiagnostics.php' => 'diagnostika skutečných oprávnění a úloh uživatele přihlášeného v aplikaci',
         'Service/Auth/LoginPolicyService.php' => 'politika přihlášení',
         'Service/Auth/MyeetRenewal.php' => 'platební odkaz k vlastnímu předplatnému v přihlášeném webu',
         'Service/Auth/SensitiveOperationReauth.php' => 'opětovné ověření',

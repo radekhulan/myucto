@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
+import { assistantOrigin } from '@/utils/aiAssistantContext'
 import { ref, onMounted, reactive, computed, nextTick, watch, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -678,6 +680,10 @@ onMounted(async () => {
         <p class="text-sm text-neutral-500 mt-0.5">{{ t('accounting.general_ledger.subtitle') }}</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <AiAssistantContextButton v-if="report?.period && !report.analytics && !report.dimension && !report.vendor && !report.client && !report.item
+          && !report.account_from && !report.account_to && !filters.after_closing && !filters.hide_zero" :disabled="loading" :context="{ kind: 'general_ledger', period_id: report.period.id,
+          date_from: report.from, date_to: report.to, currency: 'CZK', intent: 'diagnose' }"
+          :origin="assistantOrigin('/accounting/general-ledger', { period_id: report.period.id, from: report.from, to: report.to })" />
         <SavedFiltersMenu :ctrl="saved" />
         <ColumnPicker class="hidden md:block" :ctrl="tbl" />
         <DensityToggle class="hidden md:block" :ctrl="tbl" />

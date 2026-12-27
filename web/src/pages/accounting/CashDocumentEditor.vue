@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import DocumentFieldHint from '@/components/documents/DocumentFieldHint.vue'
@@ -988,6 +989,8 @@ const tipDismissed = ref(false)
         <p class="text-sm text-neutral-500 mt-0.5">{{ form.doc_type === 'in' ? t('cash.type.in') : t('cash.type.out') }}</p>
       </div>
       <div class="flex flex-wrap items-center gap-3">
+        <AiAssistantContextButton v-if="isEdit && loadedStatus" :context="{ kind: 'cash', id: editId, intent: 'explain_document' }"
+          :action-label="t('accounting.ai_assistant.context.document')" />
         <DensityToggle :ctrl="densityControl" document-appearance data-test="document-density-toggle" />
         <template v-if="!isEdit && canAttachOriginal">
           <input ref="originalInput" type="file" accept="application/pdf,image/*" class="hidden" data-test="cash-original-file" @change="onPickOriginal" />

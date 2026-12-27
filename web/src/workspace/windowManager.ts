@@ -488,6 +488,12 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
         return file
       },
       navigate: to => runtime.state.paneId ? enqueue(() => open(to, runtime.state.paneId!)) : Promise.resolve(),
+      openRight: to => {
+        const sourcePane = runtime.state.paneId
+        if (!sourcePane || !rightPanePlan(sourcePane, workspace.panes, workspace.maximumPaneCount)) return false
+        void enqueue(() => openRight(to, sourcePane, runtime))
+        return true
+      },
       setTitle: (title, subtitle) => {
         if (!runtimes.has(state.id)) return
         runtime.customTitle = title

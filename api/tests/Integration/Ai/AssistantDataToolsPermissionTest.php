@@ -103,11 +103,19 @@ final class AssistantDataToolsPermissionTest extends TestCase
         self::assertContains('list_invoices', array_column($allowed->catalog(), 'name'));
         $ok = $allowed->call('list_invoices', ['per_page' => 5]);
         self::assertTrue($ok['ok'], $ok['text']);
+        $evidence = new \MyInvoice\Service\Ai\Assistant\AssistantEvidence($allowed);
+        $totals = $evidence->call('list_unpaid_invoices', []);
+        self::assertTrue($totals['ok']);
+        $result = json_decode($totals['text'], true, flags: JSON_THROW_ON_ERROR);
+        self::assertArrayHasKey('totals_by_currency', $result);
+        self::assertArrayHasKey('complete', $result);
+        self::assertSame($result['total'] > $result['shown'] ? 20 : $result['total'], $result['shown']);
     }
 
     public function testBridgeSendsOnlyReadRequestsToTheApplication(): void
     {
         $source = $this->unfilteredSource($this->request(['accounting' => 1]));
+        self::assertNotContains('get_tax_return', array_column($source->catalog(), 'name'));
         $base = rtrim((string) $this->config->get('app.url', ''), '/') . '/api/v1';
         self::assertNull($source->apiRequest(['url' => $base . '/clients', 'method' => 'POST', 'body' => '{}']));
         self::assertNull($source->apiRequest(['url' => $base . '/clients', 'method' => 'GET', 'body' => 'x']));

@@ -19864,6 +19864,10 @@ paths:
       description: Dotaz na asistenta (POST /api/accounting/ai-assistant/ask) je jen pro přihlášeného uživatele v aplikaci, API tokenem nejde. Asistent při dotazu čte data firmy čtecími nástroji katalogu MCP s právy přihlášeného uživatele. Volitelné multipart pole model vybere pro dotaz jednu hodnotu z models bez změny nastavení firmy.
       parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: query
+        name: model
+        description: Ověřit podporu nástrojů pro konkrétní model
+        schema: { type: string }
       responses:
         '200':
           description: Stav
@@ -53525,7 +53529,14 @@ components:
         provider: { type: [string, 'null'] }
         model: { type: [string, 'null'], description: Výchozí model pro dotaz bez explicitní volby }
         supports_files: { type: boolean, description: 'false = poskytovatel neumí PDF ani obrázky (Ollama); textové přílohy jdou' }
-        supports_tools: { type: boolean, description: 'Výchozí model umí volat nástroje nad daty firmy a manuálem; účtový rozvrh se pak ve výchozím stavu nepřikládá' }
+        supports_tools: { type: boolean, description: 'Zvolený nebo výchozí model umí volat nástroje' }
+        sources:
+          type: object
+          properties:
+            manual: { type: boolean }
+            data: { type: boolean, description: 'Dostupnost čtecích nástrojů v aktuální relaci aplikace. Pro API token je hodnota false.' }
+            attachments: { type: boolean }
+            rules: { type: boolean }
         models:
           type: array
           items: { type: string }

@@ -177,10 +177,10 @@ onMounted(async () => {
         </ul>
         <div v-if="(analysis.other_items ?? []).length" class="space-y-2">
           <h4 class="text-xs font-semibold uppercase tracking-wide text-neutral-500">{{ t('accounting.ai_assistant.other_item.heading') }}</h4>
-          <AiOtherItemProposal v-for="(oi, i) in analysis.other_items ?? []" :key="i" :item="oi" :link-document-ids="[doc.id]" @created="id => emit('posted', id)" />
+          <AiOtherItemProposal v-for="(oi, i) in analysis.other_items ?? []" :key="i" :item="oi" :document-analysis-id="doc.id" @created="id => emit('posted', id)" />
         </div>
         <div v-if="analysis.journal_entries?.length" class="space-y-2">
-          <AiJournalProposal v-for="(je, i) in analysis.journal_entries" :key="i" :entry="je" :link-document-ids="[doc.id]" @posted="id => emit('posted', id)" />
+          <AiJournalProposal v-for="(je, i) in analysis.journal_entries" :key="i" :entry="je" :document-analysis-id="doc.id" @posted="id => emit('posted', id)" />
         </div>
       </div>
       <p v-else class="text-sm text-neutral-400">{{ t('documents.ai.no_analysis') }}</p>

@@ -55,15 +55,32 @@ final class AssistantAppRoutes
         '/stats' => 'Statistiky tržeb',
         '/payroll' => 'Mzdy',
         '/stock/items' => 'Sklad (zboží a zásoby)',
+        '/stock/documents' => 'Skladové doklady',
         '/logbook' => 'Kniha jízd',
         '/admin/integrations' => 'Nastavení integrací (včetně AI)',
+        '/admin/settings' => 'Nastavení firmy',
+        '/admin/users' => 'Uživatelé a přístup k firmám',
+        '/automation' => 'Automat účtování',
+        '/purchase-invoices/ai-import' => 'AI import přijatých dokladů',
     ];
+
+    public const DEEP_LINKS = [
+        '/admin/settings?tab=accounting' => 'Daně a účetnictví',
+        '/admin/settings?tab=cash-intake' => 'AI a pokladna',
+        '/admin/settings?tab=number-series' => 'Číselník řad',
+        '/purchase-invoices/ai-import?cash=1' => 'AI účtenky',
+    ];
+
+    public static function allows(string $path): bool
+    {
+        return isset(self::ROUTES[$path]) || isset(self::DEEP_LINKS[$path]);
+    }
 
     /** Blok pro systémový prompt. */
     public static function promptBlock(): string
     {
         $lines = [];
-        foreach (self::ROUTES as $path => $label) {
+        foreach (self::ROUTES + self::DEEP_LINKS as $path => $label) {
             $lines[] = '- ' . $label . ': `' . $path . '`';
         }
         return implode("\n", $lines);

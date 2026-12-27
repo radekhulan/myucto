@@ -12,6 +12,7 @@ import {
 import { transferApi } from '@/api/closing'
 import { documentsApi } from '@/api/documents'
 import type { AiManualDraft } from '@/api/aiAssistant'
+import { aiAssistantProposalsApi, type AiProposalReference } from '@/api/aiAssistantProposals'
 import { useToast } from '@/composables/useToast'
 import { useDemoMode } from '@/composables/useDemoMode'
 import { formatDate, formatMoney } from '@/composables/useFormat'
@@ -179,8 +180,9 @@ watch([() => form.entry_date, entryFormHistory], ([date, history]) => {
   }
   draftDate = date
 })
-/** Dokumenty (Dokumenty → soubory), které se na zápis z AI návrhu navážou po uložení. */
-const aiDraftDocumentIds = ref<number[]>([])
+const aiProposal = ref<AiProposalReference | null>(null)
+const hasAiDraft = ref(false)
+const aiDocumentAnalysisIds = ref<number[]>([])
 
 /**
  * Doklady, se kterými zápis souvisí (migrace 1514).
@@ -227,20 +229,30 @@ async function prepareForm() {
 
   // Návrh z AI asistenta („Upravit v ručním zápisu") jede v history.state,
   // ne v URL — částky a popis nemají co dělat v adrese ani v historii prohlížeče.
-  const aiDraft = (window.history.state as { aiDraft?: AiManualDraft } | null)?.aiDraft
+  const state = window.history.state as { aiDraft?: AiManualDraft; aiProposal?: AiProposalReference; aiDocumentAnalysis?: boolean } | null
+  const aiDraft = state?.aiDraft
   if (aiDraft && Array.isArray(aiDraft.lines) && aiDraft.lines.length) {
+    hasAiDraft.value = !state?.aiDocumentAnalysis
+    if (state?.aiDocumentAnalysis) {
+      aiDocumentAnalysisIds.value = (aiDraft.document_ids ?? []).filter(id => Number.isInteger(id) && id > 0)
+    }
+    if (state?.aiProposal?.kind === 'journal_entry') aiProposal.value = state.aiProposal
+    if (hasAiDraft.value && !aiProposal.value) error.value = t('accounting.ai_assistant.apply.no_message')
     if (aiDraft.entry_date) {
       form.entry_date = aiDraft.entry_date
       await nextTick()
     }
     form.description = aiDraft.description ?? ''
     form.document_no = aiDraft.document_no ?? ''
-    lines.value = aiDraft.lines.map(l => ({
+    lines.value = (aiDraft.lines as (AiManualDraft['lines'][number] & Partial<ManualLinePayload>)[]).map(l => ({
       ...emptyLine(l.side === 'credit' ? 'credit' : 'debit'),
       account_code: String(l.account_code ?? ''),
       amount: Number(l.amount) || null,
+      dimensions: l.dimensions ?? {},
+      dimension_splits: l.dimension_splits,
+      cost_center: l.cost_center ?? '',
+      line_text: l.line_text,
     }))
-    aiDraftDocumentIds.value = (aiDraft.document_ids ?? []).filter(id => Number.isInteger(id) && id > 0)
     if (isSingle.value) adoptLinesAsPairs()
     return
   }
@@ -381,16 +393,15 @@ const balanced = computed(() => diff.value === 0 && lines.value.some(l => Number
 const hasEmptyLine = computed(() =>
   lines.value.some(l => !l.account_code.trim() || !(Number(l.amount) > 0)),
 )
-const canSubmit = computed(() => isSingle.value
-  ? !!pairsEditor.value?.complete && !saving.value
-  : balanced.value && !hasEmptyLine.value && !saving.value)
+const canSubmit = computed(() => !saving.value && (!hasAiDraft.value || !!aiProposal.value)
+  && (isSingle.value ? !!pairsEditor.value?.complete : balanced.value && !hasEmptyLine.value))
 
 /**
  * @param andNew Po úspěchu nenaviguje do deníku, ale vyčistí řádky pro další zápis
  *   (datum a text zůstávají — typický případ: víc podobných interních dokladů za sebou).
  */
 async function save(andNew = false) {
-  if (blockDemoMutation()) return
+  if (blockDemoMutation() || saving.value || (hasAiDraft.value && !aiProposal.value)) return
   error.value = ''
   pairErrors.value = {}
   if (!form.entry_date) { error.value = t('accounting.manual.date_required'); return }
@@ -439,25 +450,45 @@ async function save(andNew = false) {
 
   saving.value = true
   try {
-    const entry = await accountingApi.createEntry({
+    const payload = {
       entry_date: form.entry_date,
       description: form.description.trim() || undefined,
       document_no: form.document_no.trim() || undefined,
       ...(isSingle.value ? { pairs: payloadPairs } : { lines: payloadLines }),
       ...(payloadLinks.length ? { links: payloadLinks } : {}),
-    })
-    toast.success(t('accounting.manual.saved', { id: entry.id }))
-    await saveExtras(entry.id)
-    if (aiDraftDocumentIds.value.length) {
-      const docIds = aiDraftDocumentIds.value
-      aiDraftDocumentIds.value = []
-      const results = await Promise.allSettled(docIds.map(id => documentsApi.addLink(id, 'journal_entry', entry.id)))
-      if (results.some(r => r.status === 'rejected')) toast.warning(t('accounting.ai_assistant.proposal.link_failed'))
     }
+    let entry: { id: number; dimension_warnings?: { message: string }[] }
+    const proposal = aiProposal.value
+    if (proposal) {
+      const preview = await aiAssistantProposalsApi.preview(proposal)
+      if (preview.source_blocked) {
+        error.value = t('accounting.ai_assistant.apply.source_blocked')
+        return
+      }
+      if (preview.target_id) {
+        unsaved.markSaved()
+        router.push({ name: 'accounting-journal', query: { entry_id: String(preview.target_id) } })
+        return
+      }
+      if (!window.confirm(t('accounting.ai_assistant.apply.confirm_journal_edit'))) return
+      const result = await aiAssistantProposalsApi.apply(proposal, preview.revision, 'post', payload)
+      if (!result.target_id) throw new Error(t('common.error'))
+      entry = { id: result.target_id, dimension_warnings: result.dimension_warnings }
+      if (result.pending_attachment_ids.length) toast.warning(t('accounting.ai_assistant.apply.attachment_pending'))
+      if (!result.replayed) await saveExtras(entry.id)
+    } else {
+      entry = await accountingApi.createEntry(payload)
+      await saveExtras(entry.id)
+      const docIds = aiDocumentAnalysisIds.value
+      aiDocumentAnalysisIds.value = []
+      const links = await Promise.allSettled(docIds.map(id => documentsApi.addLink(id, 'journal_entry', entry.id)))
+      if (links.some(link => link.status === 'rejected')) toast.warning(t('accounting.ai_assistant.proposal.link_failed'))
+    }
+    toast.success(t('accounting.manual.saved', { id: entry.id }))
     for (const w of entry.dimension_warnings ?? []) {
       toast.warning(t('dimensions.rules.posting_warning', { message: w.message }))
     }
-    if (andNew) {
+    if (andNew && !proposal) {
       form.document_no = ''
       lines.value = [emptyLine('debit'), emptyLine('credit')]
       pairs.value = [emptyPair()]
@@ -465,7 +496,8 @@ async function save(andNew = false) {
       unsaved.markSaved()
     } else {
       unsaved.markSaved()
-      router.push('/accounting/journal')
+      if (proposal) router.push({ name: 'accounting-journal', query: { entry_id: String(entry.id) } })
+      else router.push('/accounting/journal')
     }
   } catch (e: any) {
     const info = apiErrorInfo(e)
@@ -962,7 +994,7 @@ async function submitTransfer(force = false) {
           <span class="whitespace-nowrap">{{ t('accounting.manual.template.save_as') }}</span>
         </button>
         <RouterLink to="/accounting/journal" :class="btnOutline('neutral')">{{ t('common.cancel') }}</RouterLink>
-        <button type="button" @click="save(true)" :disabled="!canSubmit" :class="btnOutline('primary')">
+        <button v-if="!hasAiDraft" type="button" @click="save(true)" :disabled="!canSubmit" :class="btnOutline('primary')">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
           <span class="whitespace-nowrap">{{ t('accounting.manual.save_and_new') }}</span>
         </button>

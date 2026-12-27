@@ -6,17 +6,25 @@ namespace MyInvoice\Tests\Integration\Ai;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Repository\DocumentRepository;
+use MyInvoice\Repository\DocumentViewerContext;
 use MyInvoice\Service\Ai\AccountingAssistantException;
+use MyInvoice\Service\Ai\AiAssistantHistoryAccess;
+use MyInvoice\Service\Ai\AiAssistantHistoryScope;
 use MyInvoice\Service\Ai\AiAssistantHistoryService;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Slim\Psr7\Factory\ServerRequestFactory;
 
 #[Group('integration')]
 final class AiAssistantHistoryServiceTest extends TestCase
 {
     private PDO $pdo;
     private AiAssistantHistoryService $history;
+    private DocumentRepository $documents;
     private int $supplierId;
     private int $userId;
     private int $otherUserId;
@@ -29,6 +37,7 @@ final class AiAssistantHistoryServiceTest extends TestCase
         $c = Bootstrap::buildContainer();
         $this->pdo = $c->get(Connection::class)->pdo();
         $this->history = $c->get(AiAssistantHistoryService::class);
+        $this->documents = $c->get(DocumentRepository::class);
         $this->pdo->beginTransaction();
         $this->supplierId = (int) $this->pdo->query('SELECT MIN(id) FROM supplier')->fetchColumn();
         if ($this->supplierId <= 0) {
@@ -115,5 +124,111 @@ final class AiAssistantHistoryServiceTest extends TestCase
         $left = $this->pdo->prepare('SELECT COUNT(*) FROM ai_assistant_messages WHERE conversation_id = ?');
         $left->execute([$rec['conversation_id']]);
         self::assertSame(0, (int) $left->fetchColumn());
+    }
+
+    public function testRevokedToolPermissionRedactsHistoryAndBlocksStoredProposal(): void
+    {
+        $allowed = $this->scope('allowed', ['get_invoice']);
+        $restricted = $this->scope('restricted', []);
+        $manual = $this->history->record($this->supplierId, $this->userId, null, 'Kde je deník?', [],
+            self::aiResult('Postup z manuálu'), $allowed);
+        $invoice = $this->history->record($this->supplierId, $this->userId, $manual['conversation_id'], 'Jaká je částka?', [], [
+            'context' => ['kind' => 'invoice', 'id' => 999],
+            'verified' => [['label' => 'Celkem', 'value' => '199 Kč']],
+            'tool_calls' => [['kind' => 'data', 'tool' => 'get_invoice', 'status' => 'ok']],
+        ] + self::aiResult('Faktura je na 199 Kč.'), $allowed);
+
+        $before = $this->history->get($this->supplierId, $this->userId, $invoice['conversation_id'], $allowed);
+        self::assertSame('Faktura je na 199 Kč.', $before['messages'][3]['content']);
+        self::assertArrayNotHasKey('_access', $before['messages'][3]['response']);
+        $input = $this->history->contextHistory($this->supplierId, $this->userId, $invoice['conversation_id'], $allowed);
+        self::assertSame(['Kde je deník?', 'Postup z manuálu', 'Jaká je částka?'], array_column($input, 'content'));
+        $after = $this->history->get($this->supplierId, $this->userId, $invoice['conversation_id'], $restricted);
+        self::assertSame('Postup z manuálu', $after['messages'][1]['content']);
+        self::assertStringNotContainsString('199 Kč', $after['messages'][3]['content']);
+        self::assertNull($after['messages'][3]['response']);
+        self::assertNull($this->history->lastContext($this->supplierId, $this->userId, $invoice['conversation_id'], $restricted));
+        self::assertSame(['Kde je deník?', 'Postup z manuálu'], array_column(
+            $this->history->contextHistory($this->supplierId, $this->userId, $invoice['conversation_id'], $restricted), 'content'));
+
+        $this->expectException(AccountingAssistantException::class);
+        $this->history->proposal($this->supplierId, $this->userId, $invoice['message_id'], 'journal_entry', 0, false, $restricted);
+    }
+
+    public function testDmsVisibilityChangesRemoveAttachmentAndItsDerivedText(): void
+    {
+        $documentId = $this->documents->insert([
+            'supplier_id' => $this->supplierId, 'title' => 'Syntetická příloha', 'original_name' => 'scope.pdf',
+            'filename' => 'scope.pdf', 'sha256' => str_repeat('a', 64), 'mime_type' => 'application/pdf', 'size_bytes' => 10,
+            'doc_type' => 'other', 'scope' => 'user', 'owner_user_id' => $this->userId,
+        ]);
+        $scope = $this->scope('allowed', []);
+        $record = $this->history->record($this->supplierId, $this->userId, null, 'Co znamená příloha?',
+            [['kind' => 'document', 'id' => $documentId]], self::aiResult('Citlivý obsah přílohy.'), $scope);
+        self::assertSame('Citlivý obsah přílohy.', $this->history->get($this->supplierId, $this->userId, $record['conversation_id'], $scope)['messages'][1]['content']);
+        $this->pdo->prepare('UPDATE documents SET owner_user_id = ? WHERE id = ? AND supplier_id = ?')
+            ->execute([$this->otherUserId, $documentId, $this->supplierId]);
+        $result = $this->history->get($this->supplierId, $this->userId, $record['conversation_id'], $scope);
+        self::assertSame([], $result['messages'][0]['attachments']);
+        self::assertNull($result['messages'][1]['response']);
+        self::assertSame([], $this->history->contextHistory($this->supplierId, $this->userId, $record['conversation_id'], $scope));
+    }
+
+    public function testNativePreviewUsesItsPublishedToolPermissionAndIgnoresFailedOptionalTool(): void
+    {
+        $allowed = $this->scope('allowed', ['income_tax_analysis']);
+        $data = self::aiResult('Náhled daně') + ['tool_calls' => [
+            ['kind' => 'data', 'tool' => 'income_tax_preview_read_only', 'status' => 'ok'],
+            ['kind' => 'data', 'tool' => 'get_invoice', 'status' => 'error'],
+        ]];
+        $record = $this->history->record($this->supplierId, $this->userId, null, 'Jak vychází náhled?', [], $data, $allowed);
+        $saved = $this->history->get($this->supplierId, $this->userId, $record['conversation_id'], $allowed);
+        self::assertSame('Náhled daně', $saved['messages'][1]['content']);
+        $denied = $this->scope('allowed', []);
+        $saved = $this->history->get($this->supplierId, $this->userId, $record['conversation_id'], $denied);
+        self::assertNull($saved['messages'][1]['response']);
+    }
+
+    public function testSuperadminSessionRetainsPermittedAccountingData(): void
+    {
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/accounting/ai-assistant/conversations/1')
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'is_superadmin' => true])
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId);
+        $factory = Bootstrap::buildContainer()->get(AiAssistantHistoryAccess::class);
+        $scope = $factory->forRequest($request);
+        $data = ['_access' => $scope->stamp, 'tool_calls' => [['kind' => 'data', 'tool' => 'get_invoice', 'status' => 'ok']]];
+        self::assertTrue($scope->permits($data, [], []));
+        self::assertFalse($factory->forRequest($request->withAttribute(AuthMiddleware::ATTR_METHOD, 'api_token'))->permits($data, [], []));
+    }
+
+    public function testSourceVersionFromQuestionRejectsChangedDocumentEvenBeforeFirstPreview(): void
+    {
+        $sha = str_repeat('a', 64);
+        $documentId = $this->documents->insert([
+            'supplier_id' => $this->supplierId, 'title' => 'Syntetický podklad', 'original_name' => 'version.pdf',
+            'filename' => 'version.pdf', 'sha256' => $sha, 'mime_type' => 'application/pdf', 'size_bytes' => 10, 'doc_type' => 'other',
+        ]);
+        $scope = $this->scope('allowed', []);
+        $record = $this->history->record($this->supplierId, $this->userId, null, 'Navrhni ruční zápis.',
+            [['kind' => 'document', 'id' => $documentId]], self::aiResult('Návrh'), $scope, [$documentId => $sha]);
+        $before = $this->history->proposal($this->supplierId, $this->userId, $record['message_id'], 'journal_entry', 0, false, $scope);
+        self::assertSame([$documentId], $before['document_ids']);
+        $history = $this->history->get($this->supplierId, $this->userId, $record['conversation_id'], $scope);
+        self::assertArrayNotHasKey('_source_document_versions', $history['messages'][1]['response']);
+        $this->pdo->prepare('UPDATE documents SET sha256 = ? WHERE id = ? AND supplier_id = ?')
+            ->execute([str_repeat('b', 64), $documentId, $this->supplierId]);
+        try {
+            $this->history->proposal($this->supplierId, $this->userId, $record['message_id'], 'journal_entry', 0, false, $scope);
+            self::fail('Změněná verze podkladu musí návrh zneplatnit.');
+        } catch (AccountingAssistantException $error) {
+            self::assertSame(409, $error->httpStatus);
+            self::assertSame('ai_assistant.proposal_stale', $error->errorCode);
+        }
+    }
+
+    private function scope(string $stamp, array $tools): AiAssistantHistoryScope
+    {
+        return new AiAssistantHistoryScope($this->documents, DocumentViewerContext::forUser($this->userId), true, $stamp, true, $tools);
     }
 }

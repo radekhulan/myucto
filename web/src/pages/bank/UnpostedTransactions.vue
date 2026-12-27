@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import AiAssistantContextModal from '@/components/ai/AiAssistantContextModal.vue'
+import { useAssistantEntry } from '@/composables/useAssistantEntry'
+import type { BankTransaction } from '@/api/bank'
 import { useDocumentListFilters, type FetchDocumentListInsights } from '@/composables/useDocumentListFilters'
 import { useSavedFilters } from '@/composables/useSavedFilters'
 import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
@@ -98,6 +101,13 @@ function accountLabel(a: BankAccountOption): string {
 // Sdílená akční logika nad transakcí (match/ignore/unmatch/create/request-doc/…) —
 // stejná komponenta i logika jako detail výpisu (BankTransactionRow.vue, #52).
 // reload = changed() (přepočítá i county v záložkách bank sekce).
+const { entry: assistantEntry, canAsk: canAskAssistant, open: openAssistant, close: closeAssistant } = useAssistantEntry()
+function askAboutTransaction(tx: BankTransaction) {
+  openAssistant({ kind: 'bank_transaction', id: tx.id, as_of: tx.posted_at.slice(0, 10),
+    currency: tx.currency || 'CZK' || undefined, intent: 'explain_document' },
+    undefined, `/bank/${tx.statement_id}?tx=${tx.id}&detail=1`)
+}
+
 const bankActions = useBankTransactionActions({ reload: () => changed(), refresh: () => changed(true) })
 // „Všechny pohyby" vidí každá firma s výpisy; stav zaúčtování, kontace a akce zaúčtování
 // jen podvojné účetnictví s komerčními funkcemi (stejná podmínka jako detail výpisu).
@@ -426,6 +436,7 @@ const workRows = computed<DocumentWorkRow[]>(() => items.value.map(tx => ({
 </script>
 
 <template>
+  <AiAssistantContextModal v-if="assistantEntry" :entry="assistantEntry" @close="closeAssistant" />
   <div>
     <p class="text-sm text-neutral-500 mb-3">
       {{ scope !== 'all' ? t('bank.posting.unposted_hint') : isDoubleEntry ? t('bank.posting.all_hint') : t('bank.posting.all_hint_evidence') }}
@@ -484,7 +495,7 @@ const workRows = computed<DocumentWorkRow[]>(() => items.value.map(tx => ({
       :next-page="page < totalPages ? loadMore : undefined" @table-mode="workTable = $event">
     <template #form="{ id }">
       <BankMovementWorkForm v-if="linkedWorkMovement?.id === id" :key="id" :transaction="linkedWorkMovement"
-        :actions="bankActions" :is-double-entry="isDoubleEntry" @changed="changed()" />
+        :actions="bankActions" :ask-assistant="canAskAssistant ? askAboutTransaction : undefined" :is-double-entry="isDoubleEntry" @changed="changed()" />
       <p v-else role="status" class="text-sm text-neutral-500">{{ t(workMovementLoading ? 'common.loading' : 'common.document_work.empty_form') }}</p>
     </template>
     </DocumentWorkView>
@@ -520,7 +531,7 @@ const workRows = computed<DocumentWorkRow[]>(() => items.value.map(tx => ({
             <BankTransactionRow v-for="tx in items" :key="tx.id" :filter-controller="documentFilters"
               layout="desktop" :tx="tx" :is-double-entry="isDoubleEntry" :columns="txColumnKeys"
               fallback-currency="CZK" :show-account="scope === 'all'" :show-statement-link="true" :show-counter-account="isDoubleEntry"
-              :colspan="colspan" :actions="bankActions"
+              :colspan="colspan" :actions="bankActions" :ask-assistant="canAskAssistant ? askAboutTransaction : undefined"
               :selectable="showSelection" :selection-disabled="!summaryOpen && !bulkAvailable && !isBatchMatchable(tx)" :selected="selectedIds.includes(tx.id)"
               @changed="changed" @toggle-select="toggleSelected" />
           </tbody>
@@ -531,7 +542,7 @@ const workRows = computed<DocumentWorkRow[]>(() => items.value.map(tx => ({
         <BankTransactionRow v-for="tx in items" :key="`m-${tx.id}`"
           layout="mobile" :tx="tx" :is-double-entry="isDoubleEntry"
           fallback-currency="CZK" :show-account="scope === 'all'" :show-statement-link="true" :show-counter-account="isDoubleEntry"
-          :actions="bankActions"
+          :actions="bankActions" :ask-assistant="canAskAssistant ? askAboutTransaction : undefined"
           :selectable="showSelection" :selection-disabled="!summaryOpen && !bulkAvailable && !isBatchMatchable(tx)" :selected="selectedIds.includes(tx.id)"
           @changed="changed" @toggle-select="toggleSelected" />
       </div>

@@ -48,6 +48,12 @@ final class AiInternalDocumentValidator
      */
     public function dimensionChoices(int $supplierId): array
     {
+        return array_column($this->journalDimensionChoices($supplierId), 'label', 'id');
+    }
+
+    /** @return array<int,array{id:int,type_id:int,label:string}> */
+    public function journalDimensionChoices(int $supplierId): array
+    {
         if (!$this->dimensions->enabled($supplierId)) {
             return [];
         }
@@ -73,7 +79,7 @@ final class AiInternalDocumentValidator
         }
         $out = [];
         foreach ($chosen as $id => $typeId) {
-            $out[$id] = $types[$typeId] . ': ' . $labels[$id];
+            $out[$id] = ['id' => $id, 'type_id' => $typeId, 'label' => $types[$typeId] . ': ' . $labels[$id]];
         }
         return $out;
     }

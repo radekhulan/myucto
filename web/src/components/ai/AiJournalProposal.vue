@@ -1,97 +1,76 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import type { AiJournalEntry, AiManualDraft } from '@/api/aiAssistant'
 import { accountingApi } from '@/api/accounting'
-import { documentsApi } from '@/api/documents'
-import { aiErrorMessage, type AiJournalEntry, type AiManualDraft } from '@/api/aiAssistant'
+import { compactDimensions } from '@/api/dimensions'
+import { useAiProposal, type AiProposalProps } from './useAiProposal'
 import { useAuthStore } from '@/stores/auth'
-import { useToast } from '@/composables/useToast'
-import { useDemoMode } from '@/composables/useDemoMode'
 import { formatDate, formatMoney } from '@/composables/useFormat'
 import { ICONS, btnFilled, btnOutline, disabledTitle, BTN_DISABLED_NOTE } from '@/components/ui/buttonStyles'
 
-/**
- * Návrh zápisu do deníku od AI. Zaúčtuje se existující cestou ručního zápisu
- * (POST /accounting/journal) — návrh nemá vlastní endpoint ani výjimku v právech.
- * Dokumenty z `linkDocumentIds` se na vzniklý zápis navážou až po úspěchu.
- */
-const props = withDefaults(defineProps<{
+const props = withDefaults(defineProps<AiProposalProps & {
   entry: AiJournalEntry
   linkDocumentIds?: number[]
-  /** Návrh už byl použit dřív (historie konverzace) — id vzniklého záznamu. */
-  appliedId?: number | null
-}>(), { linkDocumentIds: () => [], appliedId: null })
+}>(), { linkDocumentIds: () => [] })
 
 const emit = defineEmits<{ posted: [entryId: number] }>()
 
 const { t } = useI18n()
 const router = useRouter()
 const auth = useAuthStore()
-const toast = useToast()
-const { blockDemoMutation } = useDemoMode()
+const { apply, busy: posting, canRetryAttachments, reference, retryAttachments, targetId: postedId, unavailable } =
+  useAiProposal(props, 'journal_entry', id => emit('posted', id), async () => {
+    const entry = await accountingApi.createEntry({
+      entry_date: props.entry.entry_date,
+      description: props.entry.description || undefined,
+      document_no: props.entry.document_no || undefined,
+      lines: props.entry.lines.map(l => ({
+        account_code: l.account_code, side: l.side, amount: Number(l.amount), line_text: l.note ?? undefined,
+        ...(!Array.isArray(l.dimensions) && l.dimensions ? { dimensions: compactDimensions(l.dimensions) } : {}),
+      })),
+    })
+    return entry.id
+  })
 
-const posting = ref(false)
-const postedId = ref<number | null>(props.appliedId ?? null)
-watch(() => props.appliedId, v => { if (v) postedId.value = v })
-
-const canWrite = computed(() => auth.canWrite('accounting.journal.write'))
+const canWrite = computed(() => auth.canWrite('accounting.journal.write') && auth.canWrite('accounting'))
 const totalDebit = computed(() => props.entry.lines.filter(l => l.side === 'debit').reduce((s, l) => s + Number(l.amount || 0), 0))
 const totalCredit = computed(() => props.entry.lines.filter(l => l.side === 'credit').reduce((s, l) => s + Number(l.amount || 0), 0))
 const unknown = computed(() => props.entry.unknown_accounts ?? [])
 
 const blockReason = computed<string | null>(() => {
+  if (unavailable.value) return unavailable.value
   if (!canWrite.value) return t('accounting.ai_assistant.proposal.no_permission')
   if (!props.entry.balanced) return t('accounting.ai_assistant.proposal.not_balanced_reason')
+  if (props.entry.dimension_problems?.length) return props.entry.dimension_problems.join(' ')
   if (unknown.value.length) return t('accounting.ai_assistant.proposal.unknown_reason')
   if (!props.entry.lines.length) return t('accounting.ai_assistant.proposal.no_lines')
   return null
 })
 
-async function post() {
-  if (blockReason.value || posting.value || postedId.value) return
-  if (blockDemoMutation()) return
-  if (!window.confirm(t('accounting.ai_assistant.proposal.confirm'))) return
-  posting.value = true
-  try {
-    const created = await accountingApi.createEntry({
-      entry_date: props.entry.entry_date,
-      description: props.entry.description || undefined,
-      document_no: props.entry.document_no || undefined,
-      lines: props.entry.lines.map(l => ({
-        account_code: l.account_code,
-        side: l.side,
-        amount: Number(l.amount),
-      })),
-    })
-    postedId.value = created.id
-    toast.success(t('accounting.ai_assistant.proposal.posted', { id: created.id }))
-    let linkFailed = false
-    for (const docId of props.linkDocumentIds) {
-      try {
-        await documentsApi.addLink(docId, 'journal_entry', created.id)
-      } catch {
-        linkFailed = true
-      }
-    }
-    if (linkFailed) toast.warning(t('accounting.ai_assistant.proposal.link_failed'))
-    emit('posted', created.id)
-  } catch (e) {
-    toast.error(aiErrorMessage(e, t('common.error')))
-  } finally {
-    posting.value = false
-  }
+function post() {
+  if (blockReason.value) return
+  return apply('post', t('accounting.ai_assistant.proposal.confirm'),
+    result => t('accounting.ai_assistant.proposal.posted', { id: result.target_id }))
 }
 
 function openInManualEntry() {
+  if ((!reference.value && !props.documentAnalysisId) || unavailable.value) return
   const aiDraft: AiManualDraft = {
     entry_date: props.entry.entry_date,
     description: props.entry.description ?? '',
     document_no: props.entry.document_no ?? '',
-    lines: props.entry.lines.map(l => ({ account_code: l.account_code, side: l.side, amount: Number(l.amount) })),
-    document_ids: [...props.linkDocumentIds],
+    lines: props.entry.lines.map(l => ({ ...l, amount: Number(l.amount), line_text: l.note ?? undefined })),
+    document_ids: props.documentAnalysisId ? [props.documentAnalysisId] : [],
   }
-  router.push({ name: 'accounting-journal-new', state: { aiDraft: JSON.parse(JSON.stringify(aiDraft)) } })
+  router.push({
+    name: 'accounting-journal-new',
+    state: {
+      aiDraft: JSON.parse(JSON.stringify(aiDraft)),
+      ...(reference.value ? { aiProposal: { ...reference.value } } : { aiDocumentAnalysis: true }),
+    },
+  })
 }
 </script>
 
@@ -118,6 +97,7 @@ function openInManualEntry() {
               <span class="font-mono" :class="unknown.includes(l.account_code) ? 'text-danger-600 font-semibold' : 'text-neutral-800'">{{ l.account_code }}</span>
               <span v-if="l.account_name" class="text-neutral-600"> · {{ l.account_name }}</span>
               <span v-if="l.note" class="block text-xs text-neutral-400">{{ l.note }}</span>
+              <span v-if="l.dimension_labels?.length" class="block text-xs text-neutral-500">{{ l.dimension_labels.join(' · ') }}</span>
             </td>
             <td class="px-3 py-1.5 text-right tabular-nums whitespace-nowrap">{{ l.side === 'debit' ? formatMoney(l.amount) : '' }}</td>
             <td class="px-3 py-1.5 text-right tabular-nums whitespace-nowrap">{{ l.side === 'credit' ? formatMoney(l.amount) : '' }}</td>
@@ -149,6 +129,10 @@ function openInManualEntry() {
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.eye" /></svg>
             {{ t('accounting.ai_assistant.proposal.open_entry') }}
           </RouterLink>
+          <button v-if="canRetryAttachments" type="button" :class="btnOutline('primary')" :disabled="posting" @click="retryAttachments">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.upload" /></svg>
+            {{ t('accounting.ai_assistant.apply.retry_attachments') }}
+          </button>
         </template>
         <template v-else>
           <button type="button" :class="btnFilled('success')" :disabled="!!blockReason || posting"
@@ -157,7 +141,7 @@ function openInManualEntry() {
             <svg v-else class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
             {{ t('accounting.ai_assistant.proposal.post') }}
           </button>
-          <button v-if="canWrite" type="button" :class="btnOutline('primary')" data-test="ai-proposal-edit" @click="openInManualEntry">
+          <button v-if="canWrite && !unavailable" type="button" :class="btnOutline('primary')" data-test="ai-proposal-edit" @click="openInManualEntry">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
             {{ t('accounting.ai_assistant.proposal.edit') }}
           </button>
