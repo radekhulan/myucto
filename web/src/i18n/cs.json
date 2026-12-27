@@ -34198,10 +34198,10 @@
     },
     "income_tax_profile": {
       "title": "Přiznání k dani z příjmů - povaha poplatníka",
-      "hint": "Údaje, které aplikace z účetnictví odvodit neumí. Nechte je na výchozích hodnotách, pokud jde o běžnou firmu nebo OSVČ. Označená situace přiznání nezastaví - aplikace u něj jen ukáže upozornění a vydá ho, i když ho pro ni neumí sestavit správně. Takové přiznání dokončete v portálu EPO.",
+      "hint": "Údaje, které aplikace z účetnictví odvodit neumí. Nechte je na výchozích hodnotách, pokud jde o běžnou firmu nebo OSVČ. Označená situace přiznání nezastaví - aplikace u něj jen ukáže upozornění, i když ho pro ni neumí sestavit správně. Takové přiznání dokončete v portálu EPO. Výjimkou je ručně zadaná účetní vyhláška jiná než 500/2002 Sb.: s ní konečné XML přiznání DPPO nevznikne.",
       "taxpayer_code": "Typ poplatníka (§ 17 ZDP)",
       "taxpayer_code_unset": "Neurčeno",
-      "taxpayer_code_hint": "Kód z tiskopisu přiznání DPPO (položka „typ poplatníka\"). Aplikace umí sestavit přiznání jen pro typ 1 (ostatní). Dokud typ nepotvrdíte, staví se přiznání jako pro typ 1.",
+      "taxpayer_code_hint": "Kód z tiskopisu přiznání DPPO (položka „typ poplatníka\"). Aplikace umí sestavit přiznání jen pro typ 1 (ostatní). Dokud typ nepotvrdíte, staví se přiznání jako pro typ 1. V účetním rámci 504 se pole nepoužije, typ určí právní profil organizace.",
       "taxpayer_code_0": "nositel příslibu investiční pobídky podle § 35b",
       "taxpayer_code_1": "ostatní (běžná obchodní korporace)",
       "taxpayer_code_2": "daňový nerezident (§ 17 odst. 4)",

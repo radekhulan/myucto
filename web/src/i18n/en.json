@@ -34198,10 +34198,10 @@
     },
     "income_tax_profile": {
       "title": "Income tax return — taxpayer profile",
-      "hint": "Facts the application cannot derive from your bookkeeping. Leave the defaults for an ordinary company or sole trader. A flagged situation does not stop the return — the application only shows a warning and still issues it, even though it cannot compile it correctly. Complete such a return in the EPO portal.",
+      "hint": "Facts the application cannot derive from your bookkeeping. Leave the defaults for an ordinary company or sole trader. A flagged situation does not stop the return — the application only shows a warning, even though it cannot compile it correctly. Complete such a return in the EPO portal. The exception is a manually entered accounting decree other than 500/2002 Coll.: with it, the final corporate income tax return XML is not issued.",
       "taxpayer_code": "Taxpayer type (§ 17 Income Taxes Act)",
       "taxpayer_code_unset": "Not determined",
-      "taxpayer_code_hint": "Code from the corporate income tax form (the \"taxpayer type\" item). The application can only compile a return for type 1 (other). Until you confirm the type, the return is built as if it were type 1.",
+      "taxpayer_code_hint": "Code from the corporate income tax form (the \"taxpayer type\" item). The application can only compile a return for type 1 (other). Until you confirm the type, the return is built as if it were type 1. Under accounting framework 504 this field is not used; the organization's legal profile determines the type.",
       "taxpayer_code_0": "holder of an investment incentive promise under § 35b",
       "taxpayer_code_1": "other (ordinary business corporation)",
       "taxpayer_code_2": "tax non-resident (§ 17(4))",

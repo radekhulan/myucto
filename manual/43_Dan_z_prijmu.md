@@ -886,7 +886,7 @@ v `Nastavení → Daně a účetnictví`, část **Přiznání k dani z příjm�
 <!-- cols: 36 64 -->
 | Pole | K čemu je |
 |---|---|
-| Typ poplatníka (§ 17 ZDP) | Kód z tiskopisu DPPO. Aplikace umí sestavit přiznání jen pro typ **1 (ostatní)**. Dokud typ nepotvrdíte, staví se přiznání jako pro typ 1. |
+| Typ poplatníka (§ 17 ZDP) | Kód z tiskopisu DPPO. Aplikace umí sestavit přiznání jen pro typ **1 (ostatní)**. Dokud typ nepotvrdíte, staví se přiznání jako pro typ 1. V účetním rámci 504 se toto pole nepoužije, typ 1 nebo 3 určí [právní profil](#431120-pravni-profil-organizace-v-rezimu-504). |
 | Účetní vyhláška závěrky | V podvojném účetnictví se odvozuje z účinného účetního rámce, v daňové evidenci se zadává ručně. Při ručně zadané jiné vyhlášce než **500/2002 Sb.** aplikace konečné XML DPPO nevydá. |
 | Stav poplatníka + rozhodný den | Běžný / v likvidaci / v insolvenci / po fúzi nebo přeměně. |
 | Veřejně prospěšný poplatník (§ 17a) | Spolek, nadace, ústav, církev, veřejná vysoká škola. |
