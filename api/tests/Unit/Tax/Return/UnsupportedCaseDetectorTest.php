@@ -54,6 +54,12 @@ final class UnsupportedCaseDetectorTest extends TestCase
         return array_column($findings, 'key');
     }
 
+    /** @param list<array{key:string,action:string}> $findings */
+    private function action(array $findings, string $key): string
+    {
+        return (string) (array_column($findings, 'action', 'key')[$key] ?? '');
+    }
+
     /** @param list<array{key:string,message:string}> $findings */
     private function message(array $findings, string $key): string
     {
@@ -187,7 +193,7 @@ final class UnsupportedCaseDetectorTest extends TestCase
         }
     }
 
-    /** Účetní vyhláška 501/502/503 — aplikace umí jen 500 a do přiznání píše uv_vyhl=500. */
+    /** Účetní vyhláška 501/502/503 — mimo rámec 504 aplikace umí jen 500 a do přiznání píše uv_vyhl=500. */
     public function testForeignAccountingDecreeWarns(): void
     {
         foreach (['501', '502', '503', '504', '325', '410'] as $decree) {
@@ -201,6 +207,10 @@ final class UnsupportedCaseDetectorTest extends TestCase
                 UnsupportedCaseDetector::SEVERITY_WARNING,
                 $this->severity($findings, 'accounting_decree_unsupported'),
             );
+            self::assertStringContainsString('s účetním rámcem 504', $this->message($findings, 'accounting_decree_unsupported'));
+            $action = $this->action($findings, 'accounting_decree_unsupported');
+            self::assertStringContainsString('nevedete podvojné účetnictví, opravte ji v nastavení firmy', $action);
+            self::assertStringContainsString('ruční údaj v nastavení změnit nejde', $action);
         }
     }
 
@@ -215,6 +225,8 @@ final class UnsupportedCaseDetectorTest extends TestCase
         );
         self::assertContains('public_benefit', $this->keys($findings));
         self::assertSame(UnsupportedCaseDetector::SEVERITY_WARNING, $this->severity($findings, 'public_benefit'));
+        self::assertStringContainsString('umí v podvojném účetnictví s účetním rámcem 504', $this->message($findings, 'public_benefit'));
+        self::assertStringContainsString('Vztahuje-li se na vás vyhláška č. 504/2002 Sb.', $this->action($findings, 'public_benefit'));
     }
 
     /** Vypnutý příznak není tichý předpoklad — NACE organizací sdružujících osoby varuje. */
@@ -303,6 +315,31 @@ final class UnsupportedCaseDetectorTest extends TestCase
         self::assertStringContainsString('2025-04-01', $message);
     }
 
+    /** DPFO typy přiznání z číselníku DPPO nemá; insolvenci rozlišují kódy na ř. 04. */
+    public function testSoleTraderStatusDoesNotUseCorporateReturnTypes(): void
+    {
+        foreach (['liquidation', 'insolvency', 'transformation'] as $status) {
+            $findings = UnsupportedCaseDetector::detectForSupplier(
+                $this->ordinaryPo(['tax_entity_status' => $status, 'tax_entity_status_date' => '2025-04-01']),
+                'fo',
+                ['year' => 2025, 'accounting_mode' => 'tax_evidence'],
+            );
+            $message = $this->message($findings, 'entity_status_unsupported');
+            self::assertStringContainsString('2025-04-01', $message, $status);
+            self::assertStringContainsString('za celý kalendářní rok', $message, $status);
+            self::assertStringNotContainsString('typ přiznání', $message, $status);
+            self::assertStringNotContainsString('typ A', $message, $status);
+            $action = $this->action($findings, 'entity_status_unsupported');
+            if ($status === 'insolvency') {
+                self::assertStringContainsString('kód G', $message);
+                self::assertStringContainsString('elektronický formulář podat nejde', $action);
+            } else {
+                self::assertStringContainsString('pro právnické osoby', $message, $status);
+                self::assertStringNotContainsString('EPO', $action, $status);
+            }
+        }
+    }
+
     // ── ATAD / CFC a investiční pobídky ───────────────────────────────────────
 
     public function testAtadCfcWarns(): void
@@ -386,7 +423,11 @@ final class UnsupportedCaseDetectorTest extends TestCase
             ['period' => ['starts_on' => '2026-11-10', 'ends_on' => '2027-12-31', 'is_first' => true]],
         );
         self::assertSame(['tax_period_prolonged_first'], $this->keys($findings));
-        self::assertStringContainsString('Typ přiznání má být „M"', $this->message($findings, 'tax_period_prolonged_first'));
+        // První období v aplikaci nemusí být obdobím vzniku firmy, proto M i L.
+        $text = $this->message($findings, 'tax_period_prolonged_first');
+        self::assertStringContainsString('Vznikla-li firma na začátku tohoto období, má být typ přiznání „M"', $text);
+        self::assertStringContainsString('při změně zdaňovacího období „L"', $text);
+        self::assertStringContainsString('typ přiznání opravte v portálu EPO', $this->action($findings, 'tax_period_prolonged_first'));
         self::assertSame('D', TaxPeriodShape::typZo(TaxPeriodShape::classify('2026-11-10', '2027-12-31')));
         self::assertSame(2026, TaxPeriodShape::constantsYear(['starts_on' => '2026-11-10', 'ends_on' => '2027-12-31'], 2027));
         self::assertSame(2027, TaxPeriodShape::constantsYear(null, 2027));
@@ -424,7 +465,7 @@ final class UnsupportedCaseDetectorTest extends TestCase
         self::assertContains('tax_period_missing', $this->keys($findings));
     }
 
-    /** První (zkrácený) rok nově vzniklého poplatníka je legitimní „A" — nic nehlásit. */
+    /** U prvního období v aplikaci se nic nehlásí, i když typ přiznání má být „M". */
     public function testShortFirstCalendarYearIsClean(): void
     {
         $findings = UnsupportedCaseDetector::detectForSupplier(

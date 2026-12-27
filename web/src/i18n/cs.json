@@ -34222,7 +34222,7 @@
       "accounting_decree_325": "jednoduché účetnictví",
       "accounting_decree_410": "vybrané účetní jednotky",
       "entity_status": "Stav poplatníka",
-      "entity_status_hint": "Likvidace, insolvence i přeměna mění typ přiznání a zdaňovací období. Aplikace posílá vždy přiznání za zdaňovací období, takže přiznání za takové období podejte v portálu EPO ručně.",
+      "entity_status_hint": "Likvidace, insolvence i přeměna mění u právnické osoby typ přiznání a zdaňovací období. Aplikace posílá vždy přiznání za zdaňovací období, takže přiznání za takové období podejte v portálu EPO ručně. U fyzické osoby má zvláštní přiznání insolvence; za část roku ho elektronicky podat nejde.",
       "entity_status_date": "Rozhodný den",
       "entity_status_normal": "Běžný",
       "entity_status_liquidation": "V likvidaci",

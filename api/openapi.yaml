@@ -65470,7 +65470,7 @@ components:
           type: string
           enum: ["500", "501", "502", "503", "504", "325", "410"]
           default: "500"
-          description: "Uložený ruční údaj pro daňovou evidenci. Při přepnutí na podvojné účetnictví zůstává zachován; přiznání se tam řídí účetním rámcem, kontrola přiznání ale na uloženou vyhlášku 501 až 503 dál upozorňuje."
+          description: "Uložený ruční údaj pro daňovou evidenci. Při přepnutí na podvojné účetnictví zůstává zachován; přiznání se tam řídí účetním rámcem, kontrola přiznání ale v rámci 500 na uloženou vyhlášku 501 až 503 dál upozorňuje."
         tax_accounting_decree_effective:
           type: string
           enum: ["500", "501", "502", "503", "504", "325", "410"]

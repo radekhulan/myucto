@@ -61,7 +61,7 @@ final class TaxpayerTypeCodebook
     ];
 
     /**
-     * Stav poplatníka (`supplier.tax_entity_status`) → typy přiznání, které pro něj
+     * Stav poplatníka (`supplier.tax_entity_status`) → typy přiznání DPPO, které pro něj
      * úřad očekává. Aplikace žádný z nich neumí sestavit — mapa slouží k tomu, aby
      * hláška účetní řekla, co má v portálu EPO vybrat, ne jen „nepodporujeme".
      */
