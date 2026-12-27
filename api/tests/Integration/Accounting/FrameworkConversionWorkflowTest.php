@@ -241,5 +241,20 @@ final class FrameworkConversionWorkflowTest extends TestCase
         self::assertArrayHasKey('receipt_hash',$w->cancellationPreview($this->supplier,$this->converted['conversion_id'],$this->actor),'Without pairing and allocation the cancellation is offered again');
     }
     private function dump():string
-    {$out=[];foreach(['chart_of_accounts','accounting_account_definition_history','supplier_accounting_frameworks','journal_entries','journal_entry_lines','journal_entry_line_dimensions','journal_entry_line_dimension_splits','accounting_framework_conversions','accounting_framework_conversion_cells','accounting_framework_conversion_commands','accounting_framework_conversion_decisions','dimension_types','dimension_values'] as $table){$q=$this->db->pdo()->prepare('SELECT * FROM '.$table.' WHERE supplier_id=?');$q->execute([$this->supplier]);$out[$table]=$q->fetchAll(\PDO::FETCH_ASSOC);}return FrameworkConversionRepository::json($out);}
+    {
+        $out=[];
+        foreach(['chart_of_accounts','accounting_account_definition_history','supplier_accounting_frameworks','journal_entries','journal_entry_lines','journal_entry_line_dimensions','journal_entry_line_dimension_splits','accounting_framework_conversions','accounting_framework_conversion_cells','accounting_framework_conversion_commands','accounting_framework_conversion_decisions','dimension_types','dimension_values'] as $table){
+            $order=match($table){
+                'journal_entry_line_dimensions'=>'line_id, dimension_type_id',
+                'journal_entry_line_dimension_splits'=>'line_id, dimension_type_id, dimension_value_id',
+                'accounting_framework_conversion_cells'=>'conversion_id, cell_key',
+                'accounting_framework_conversion_commands'=>'command_token',
+                default=>'id',
+            };
+            $q=$this->db->pdo()->prepare('SELECT * FROM '.$table.' WHERE supplier_id=? ORDER BY '.$order);
+            $q->execute([$this->supplier]);
+            $out[$table]=$q->fetchAll(\PDO::FETCH_ASSOC);
+        }
+        return FrameworkConversionRepository::json($out);
+    }
 }
