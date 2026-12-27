@@ -14,7 +14,8 @@ use MyInvoice\Service\Accounting\FiscalCalendar;
  * (kalendářní rok) i pro období, které kalendářnímu roku vůbec neodpovídá.
  * Přiznání tak o zdaňovacím období tvrdilo nepravdu a nikdo se to nedozvěděl.
  * Klasifikace je teď zavolatelná zvenčí, takže ji vedle mety pro builder používá
- * i {@see UnsupportedCaseDetector} k tomu, aby atypické období zastavilo finalizaci.
+ * i {@see UnsupportedCaseDetector} k tomu, aby na atypické období
+ * upozornil. Finalizaci ani export to nezastaví.
  *
  * Dokumentace atributu `typ_zo` v `api/xsd/dppdp9_epo2.xsd` nese kritickou kontrolu
  * „pokud je hodnota A nebo B, nesmí být ZO delší než 1 rok".
@@ -49,7 +50,7 @@ final class TaxPeriodShape
         self::LONG => 'D',
         // Atypické zkrácené období žádné písmeno § 21a nevystihuje. Posílá se
         // nejbezpečnější „A", ale NIKDY tiše — {@see UnsupportedCaseDetector}
-        // z téhož tvaru dělá blokující nález.
+        // na týž tvar upozorní varováním, přiznání se přesto vydá.
         self::ATYPICAL => 'A',
         self::MISSING => 'A',
     ];

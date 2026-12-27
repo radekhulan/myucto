@@ -65458,12 +65458,12 @@ components:
             poplatník, 4 investiční fond, 5 investiční společnost, 6 penzijní
             společnost, 7 část období základní investiční fond). `null` = účetní typ
             poplatníka nepotvrdila; přiznání se pak staví jako pro typ 1. Aplikace
-            umí sestavit přiznání jen pro typ 1 — u ostatních se finalizace zastaví.
+            umí sestavit přiznání jen pro typ 1 — u ostatních upozorní, finalizaci nezastaví.
         tax_entity_status:
           type: string
           enum: [normal, liquidation, insolvency, transformation]
           default: normal
-          description: "Stav poplatníka. Jiný než `normal` mění typ přiznání (`typ_dapdpp`) a finalizaci zastaví."
+          description: "Stav poplatníka. Jiný než `normal` mění typ přiznání (`typ_dapdpp`), který aplikace neumí; upozorní na to, finalizaci nezastaví."
         tax_entity_status_date: { type: [string, "null"], format: date, description: "Rozhodný den stavu poplatníka" }
         tax_accounting_decree:
           type: string

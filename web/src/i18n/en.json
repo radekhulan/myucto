@@ -34198,7 +34198,7 @@
     },
     "income_tax_profile": {
       "title": "Income tax return — taxpayer profile",
-      "hint": "Facts the application cannot derive from your bookkeeping. Leave the defaults for an ordinary company or sole trader. A flagged situation stops the return — the application cannot compile it correctly and would rather not issue it than state something untrue about you.",
+      "hint": "Facts the application cannot derive from your bookkeeping. Leave the defaults for an ordinary company or sole trader. A flagged situation does not stop the return — the application only shows a warning and still issues it, even though it cannot compile it correctly. Complete such a return in the EPO portal.",
       "taxpayer_code": "Taxpayer type (§ 17 Income Taxes Act)",
       "taxpayer_code_unset": "Not determined",
       "taxpayer_code_hint": "Code from the corporate income tax form (the \"taxpayer type\" item). The application can only compile a return for type 1 (other). Until you confirm the type, the return is built as if it were type 1.",

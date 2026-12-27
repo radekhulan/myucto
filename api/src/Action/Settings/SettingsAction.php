@@ -754,8 +754,8 @@ final class SettingsAction
             'taxpayer_type', 'vat_period', 'financial_office_code', 'workplace_code',
             'cz_nace_code', 'data_box_type', 'data_box_id', 'flat_tax_band',
             // Vědomé příznaky poplatníka pro přiznání k dani z příjmů (migrace 1782).
-            // Aplikace je z účetních dat odvodit neumí; blokují přiznání, které by
-            // o poplatníkovi tvrdilo nepravdu (viz UnsupportedCaseDetector).
+            // Aplikace je z účetních dat odvodit neumí; přiznání podle nich upozorní na
+            // situaci, kterou neumí sestavit správně (viz UnsupportedCaseDetector).
             'epo_taxpayer_code', 'tax_entity_status', 'tax_entity_status_date',
             'tax_accounting_decree', 'tax_investment_incentive', 'tax_atad_cfc',
             'tax_public_benefit', 'tax_cooperating_person', 'tax_foreign_income_credit',

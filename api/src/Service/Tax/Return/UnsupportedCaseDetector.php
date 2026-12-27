@@ -16,7 +16,7 @@ use MyInvoice\Infrastructure\Database\Connection;
  * investiční fond, veřejně prospěšný poplatník nebo FO vedoucí podvojné účetnictví
  * tedy dostal zdánlivě platné přiznání, které o něm tvrdil nepravdu — a nikdo se to
  * nedozvěděl. Zásada projektu zní: aplikace nikdy nesmí vydat podání, o kterém ví,
- * že je neúplné, a mlčet u toho.
+ * že je neúplné, a mlčet u toho. Vydat ho s upozorněním smí.
  *
  * Nálezy mají závažnost `warning`: finalizace i export pokračují a účetní
  * dostane popis chybějících podkladů nebo nepodporované situace.
@@ -31,6 +31,7 @@ use MyInvoice\Infrastructure\Database\Connection;
  */
 final class UnsupportedCaseDetector
 {
+    /** Detektor ji dnes nevrací: nepodporovaný případ finalizaci ani export nezastaví. */
     public const SEVERITY_BLOCKER = 'blocker';
     public const SEVERITY_WARNING = 'warning';
 
@@ -195,7 +196,7 @@ final class UnsupportedCaseDetector
                     . 'a účtují podle vyhlášky 501/502/503, kdežto přiznání se staví natvrdo jako '
                     . 'typ 1 podle vyhlášky 500/2002 Sb. Typ poplatníka zatím nikdo nepotvrdil.',
                 'action' => 'Určete typ poplatníka a účetní vyhlášku v nastavení firmy. '
-                    . 'Jde-li o běžnou obchodní korporaci, zvolte typ 1 (ostatní) — nález se změní na varování.',
+                    . 'Jde-li o běžnou obchodní korporaci, zvolte typ 1 (ostatní) — zůstane jen výzva k ověření vyhlášky.',
             ];
 
             return;

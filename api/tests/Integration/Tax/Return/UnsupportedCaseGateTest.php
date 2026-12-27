@@ -11,7 +11,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
- * P-1 — jednotná BLOKUJÍCÍ brána na nepodporované případy u OBOU přiznání.
+ * P-1 — jednotná kontrola nepodporovaných případů u OBOU přiznání. Jen upozorňuje, finalizaci nezastaví.
  *
  * Dřív existovala jen u DPFO, a to jen jako ruční volný text `unsupported_cases`
  * v roční uzávěrce daňové evidence; u DPPO nebyla vůbec, takže třeba poplatník

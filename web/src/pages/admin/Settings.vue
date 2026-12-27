@@ -2149,8 +2149,8 @@ async function confirmTaxRepDelete() {
             </div>
             <TaxOfficeFields v-model:office="supplier.financial_office_code" v-model:workplace="supplier.workplace_code" />
             <!-- Přiznání k dani z příjmů — údaje, které aplikace z účetnictví odvodit
-                 neumí (migrace 1782). Blokují přiznání, které by o poplatníkovi tvrdilo
-                 nepravdu; nálezy se ukazují u přiznání (UnsupportedCaseDetector). -->
+                 neumí (migrace 1782). Přiznání nezastaví, jen se u něj ukáže upozornění na
+                 situaci, kterou aplikace neumí sestavit správně (UnsupportedCaseDetector). -->
             <div class="md:col-span-2 border border-neutral-200 rounded-md p-3">
               <p class="text-sm font-medium text-neutral-700">{{ t('settings.income_tax_profile.title') }}</p>
               <p class="text-xs text-neutral-500 mt-0.5 mb-3">{{ t('settings.income_tax_profile.hint') }}</p>
