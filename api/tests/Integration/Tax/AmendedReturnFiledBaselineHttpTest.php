@@ -323,12 +323,31 @@ final class AmendedReturnFiledBaselineHttpTest extends TestCase
         $filed = $this->finalize($type, 'dodatecne', 1, 700000);
         $id = $this->file($type, 'dodatecne', '2048-08-01 10:00:00');
         $this->dropSnapshot($id);
-        $this->db->pdo()->prepare('UPDATE tax_submissions SET summary_json = NULL WHERE id = ?')->execute([$id]);
+        $summary = '{"base":1,"warnings":["starší"],"variant":"dodatecne"}';
+        $this->db->pdo()->prepare('UPDATE tax_submissions SET summary_json = ? WHERE id = ?')->execute([$summary, $id]);
         self::assertSame($filed, (float) $this->get($type, 'dodatecne', 2)['last_known_tax_suggested']);
 
         $this->reopen($type, 'dodatecne', 1);
         self::assertGreaterThan($filed, $this->finalize($type, 'dodatecne', 1, 750000));
         $this->xml($type, 'dodatecne', 1);
+        self::assertSame($filed, (float) $this->get($type, 'dodatecne', 2)['last_known_tax_suggested']);
+        $stored = $this->db->pdo()->prepare('SELECT summary_json FROM tax_submissions WHERE id = ?');
+        $stored->execute([$id]);
+        self::assertSame(json_decode($summary, true) + ['variant_seq' => 1], json_decode((string) $stored->fetchColumn(), true));
+    }
+
+    /** Dvě dodatečná se stejným obsahem mají stejný otisk, podané č. 1 se nesmí vydávat za č. 2. */
+    #[DataProvider('types')]
+    public function testFiledReturnIsNotMistakenForItsTwin(string $type): void
+    {
+        $this->prepare($type);
+        $this->finalize($type, 'radne', 1, 600000);
+        $this->file($type, 'radne');
+        $filed = $this->finalize($type, 'dodatecne', 1, 700000);
+        $this->finalize($type, 'dodatecne', 2, 700000);
+        self::assertSame($this->xml($type, 'dodatecne', 1), $this->xml($type, 'dodatecne', 2));
+        $this->file($type, 'dodatecne', '2048-08-01 10:00:00');
+        $this->reopen($type, 'dodatecne', 2);
         self::assertSame($filed, (float) $this->get($type, 'dodatecne', 2)['last_known_tax_suggested']);
     }
 

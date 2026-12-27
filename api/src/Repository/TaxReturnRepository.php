@@ -205,18 +205,26 @@ final class TaxReturnRepository
      */
     public function setLastSubmission(int $supplierId, int $year, string $type, int $submissionId, string $variant = 'radne', int $variantSeq = 1): void
     {
-        $this->db->pdo()->prepare(
-            "UPDATE income_tax_returns r
-               JOIN tax_submissions t ON t.id = r.last_submission_id AND t.supplier_id = r.supplier_id
-                SET t.summary_json = JSON_SET(COALESCE(t.summary_json, '{}'), '$.variant', r.variant, '$.variant_seq', r.variant_seq)
-              WHERE r.supplier_id = ? AND r.year = ? AND r.taxpayer_type = ? AND r.variant = ? AND r.variant_seq = ?
-                AND r.last_submission_id <> ? AND JSON_VALUE(t.summary_json, '$.variant_seq') IS NULL"
-        )->execute([$supplierId, $year, $this->normType($type), $this->normVariant($variant), $this->normSeq($variant, $variantSeq), $submissionId]);
+        $key = [$supplierId, $year, $this->normType($type), $this->normVariant($variant), $this->normSeq($variant, $variantSeq)];
+        $previous = $this->db->pdo()->prepare(
+            'SELECT last_submission_id FROM income_tax_returns
+              WHERE supplier_id = ? AND year = ? AND taxpayer_type = ? AND variant = ? AND variant_seq = ?'
+        );
+        $previous->execute($key);
+        $previousId = (int) $previous->fetchColumn();
+        if ($previousId !== 0 && $previousId !== $submissionId) {
+            // Samostatný příkaz: odeslání zamyká archiv před přiznáním, společný zámek by šel opačně.
+            $this->db->pdo()->prepare(
+                "UPDATE tax_submissions
+                    SET summary_json = JSON_SET(COALESCE(summary_json, '{}'), '$.variant', ?, '$.variant_seq', CAST(? AS INTEGER))
+                  WHERE id = ? AND supplier_id = ? AND JSON_VALUE(summary_json, '$.variant_seq') IS NULL"
+            )->execute([$key[3], $key[4], $previousId, $supplierId]);
+        }
         $stmt = $this->db->pdo()->prepare(
             'UPDATE income_tax_returns SET last_submission_id = ?
               WHERE supplier_id = ? AND year = ? AND taxpayer_type = ? AND variant = ? AND variant_seq = ?'
         );
-        $stmt->execute([$submissionId, $supplierId, $year, $this->normType($type), $this->normVariant($variant), $this->normSeq($variant, $variantSeq)]);
+        $stmt->execute([$submissionId, ...$key]);
     }
 
     /** @param array<string,mixed> $snapshot @param list<array<string,mixed>> $manifest @param list<string> $businessErrors */

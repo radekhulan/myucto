@@ -460,6 +460,19 @@ final class IncomeTaxSubmissionGateTest extends TestCase
         $this->assertRejected($second, 'income_tax_filing_superseded');
     }
 
+    /** Pořadí zapsané u XML v archivu platí i bez snímku a bez vazby na přiznání. */
+    public function testOrderStoredWithTheXmlIsRespected(): void
+    {
+        $orphan = $this->archive('po', $this->xml('po', 'dodatecne', 'A'));
+        $this->submissions->markSubmitted($orphan, $this->supplierId, '2025-08-01 10:00:00', 'TEST-1', $this->userId);
+        $second = $this->finalized('po', 'dodatecne', 'B', 2);
+        $third = $this->finalized('po', 'dodatecne', 'C', 3);
+        $this->assertAllowed($second);
+        $this->db->pdo()->prepare("UPDATE tax_submissions SET summary_json = '{\"variant\":\"dodatecne\",\"variant_seq\":2}' WHERE id = ?")->execute([$orphan]);
+        $this->assertRejected($second, 'income_tax_filing_variant_filed');
+        $this->assertAllowed($third);
+    }
+
     /** Převod MyÚčto → MyÚčto snímek nepřenese, poslední stažené XML ano. */
     public function testFinalWithoutSnapshotNeedsItsLastDownloadedXml(): void
     {
