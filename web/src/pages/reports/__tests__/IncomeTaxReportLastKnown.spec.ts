@@ -296,9 +296,9 @@ describe('IncomeTaxReport.vue: částka rozhodnutí FÚ o zálohách', () => {
     const page = await mountPage(makeState({ filing_deadline: '2026-07-01', d_zjist: '2026-05-01', rnd_periods: [period(), period()] }))
     const errors = () => wrapper!.findAll('[data-testid=date-error]').map(e => e.text())
     const dates = () => wrapper!.findAll<HTMLInputElement>('[data-testid=dppo-deductions] input[type=text]')
-    const refused = async (field: DOMWrapper<Element>) => {
-      // Zkratka ukládá s kurzorem v poli: rozepsaný text ještě chybu nehlásí, odmítnuté uložení ano.
-      ;(field.element as HTMLElement).focus()
+    const refused = async (field: Pick<DOMWrapper<HTMLInputElement>, 'element' | 'setValue'>) => {
+      // Uložení s kurzorem v poli: rozepsaný text ještě chybu nehlásí, odmítnuté uložení ano.
+      field.element.focus()
       await field.setValue('31. 2. 2026')
       expect(errors()).toEqual([])
       expect(await page.save()).toBe(false)
