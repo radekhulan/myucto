@@ -195,7 +195,10 @@ final class CrmDashboardAction
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         $userId = isset($user['id']) ? (int) $user['id'] : null;
 
-        return Json::ok($response, ['item' => $this->crm->taxBalanceDueItem($supplierId, $userId)]);
+        // Zálohy se párují jen v aplikaci; API token jen čte.
+        return Json::ok($response, ['item' => $this->crm->taxBalanceDueItem(
+            $supplierId, $userId, sideEffects: RequestAuthorization::actsAsSession($request),
+        )]);
     }
 
     /**

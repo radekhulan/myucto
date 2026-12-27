@@ -289,10 +289,12 @@ final class TaxReturnService
      * draft se přepočítá živě z aktuálních účetních dat (stejné číslo jako na
      * /reports/income-tax).
      *
+     * Bez `$sideEffects` (API token) se zálohy nepárují a zaplacené se doplní jen v paměti.
+     *
      * @return array{balance_due: float, filing_deadline_input: string, status: string}|null
      *   null = přiznání pro daný rok/typ ještě neexistuje (nic k zobrazení)
      */
-    public function balanceDuePreview(int $supplierId, int $year, string $type): ?array
+    public function balanceDuePreview(int $supplierId, int $year, string $type, bool $sideEffects = true): ?array
     {
         $this->assertType($type);
         $row = $this->returns->find($supplierId, $year, $type, 'radne', 1);
@@ -309,9 +311,15 @@ final class TaxReturnService
             ];
         }
 
-        $this->autoMatchAdvancesQuietly($supplierId, $year, $type);
-        $row = $this->returns->find($supplierId, $year, $type, 'radne', 1) ?? $row;
-        $computation = $this->compute($supplierId, $year, $type, (array) $row['inputs'], 'radne');
+        if ($sideEffects) {
+            $this->autoMatchAdvancesQuietly($supplierId, $year, $type);
+            $row = $this->returns->find($supplierId, $year, $type, 'radne', 1) ?? $row;
+        }
+        $inputs = (array) $row['inputs'];
+        if (!$sideEffects) {
+            $inputs = $this->resolvePaidAdvances($supplierId, $year, $type, $inputs)['inputs'];
+        }
+        $computation = $this->compute($supplierId, $year, $type, $inputs, 'radne');
         return [
             'balance_due' => round((float) ($computation['result']['balance_due'] ?? 0), 2),
             'filing_deadline_input' => trim((string) ($row['inputs']['filing_deadline'] ?? '')),

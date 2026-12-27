@@ -2393,9 +2393,11 @@ final class CrmAggregationService
      * osoba (FO/daňová evidence mají vlastní widget „co mi zbyde"), a jen když si
      * uživatel kartu natrvalo neodklikl.
      *
+     * `$sideEffects = false` je čtení API tokenem: zálohy se nepárují.
+     *
      * @return array<string,mixed>|null
      */
-    public function taxBalanceDueItem(int $supplierId, ?int $userId = null, ?\DateTimeImmutable $now = null): ?array
+    public function taxBalanceDueItem(int $supplierId, ?int $userId = null, ?\DateTimeImmutable $now = null, bool $sideEffects = true): ?array
     {
         $nowDt = $now ?? new \DateTimeImmutable();
 
@@ -2417,16 +2419,18 @@ final class CrmAggregationService
         //
         // Klíč nese datum, ne jen rok: výsledek závisí na „dnešku" (která lhůta
         // je aktuální, kolik dní zbývá), takže o půlnoci musí zestárnout sám.
-        $key = sprintf('crm:tax_balance:%d:%s', $supplierId, $nowDt->format('Y-m-d'));
+        //
+        // Čtení tokenem má vlastní klíč: aplikace by z jeho výsledku zálohy nespárovala.
+        $key = sprintf('crm:tax_balance:%d:%s%s', $supplierId, $nowDt->format('Y-m-d'), $sideEffects ? '' : ':readonly');
 
         return $this->cache->remember(
             EntityCache::GROUP_ACCOUNTING,
             $key,
-            fn (): ?array => $this->dppoBalanceDueItem($supplierId, $nowDt),
+            fn (): ?array => $this->dppoBalanceDueItem($supplierId, $nowDt, $sideEffects),
         );
     }
 
-    private function dppoBalanceDueItem(int $supplierId, \DateTimeImmutable $now): ?array
+    private function dppoBalanceDueItem(int $supplierId, \DateTimeImmutable $now, bool $sideEffects): ?array
     {
         if ($this->taxReturns === null) {
             return null;
@@ -2434,7 +2438,7 @@ final class CrmAggregationService
         $y = (int) $now->format('Y');
         $prevYear = $y - 1;
 
-        $prev = $this->safeBalancePreview($supplierId, $prevYear, 'po');
+        $prev = $this->safeBalancePreview($supplierId, $prevYear, 'po', $sideEffects);
         if ($prev !== null && $prev['balance_due'] > 0.5) {
             $deadline = $this->dppoDeadlineFromInput($supplierId, $prev['filing_deadline_input'], $y);
             return $this->buildDppoBalanceDueItem($prev['balance_due'], $deadline, $now, $prevYear);
@@ -2444,7 +2448,7 @@ final class CrmAggregationService
             return null;
         }
 
-        $current = $this->safeBalancePreview($supplierId, $y, 'po');
+        $current = $this->safeBalancePreview($supplierId, $y, 'po', $sideEffects);
         if ($current !== null && $current['balance_due'] > 0.5) {
             $deadline = $this->dppoDeadlineFromInput($supplierId, $current['filing_deadline_input'], $y + 1);
             return $this->buildDppoBalanceDueItem($current['balance_due'], $deadline, $now, $y);
@@ -2478,13 +2482,13 @@ final class CrmAggregationService
     }
 
     /** Obalí {@see TaxReturnService::balanceDuePreview()} — chyba výpočtu nesmí shodit dashboard. */
-    private function safeBalancePreview(int $supplierId, int $year, string $type): ?array
+    private function safeBalancePreview(int $supplierId, int $year, string $type, bool $sideEffects): ?array
     {
         if ($this->taxReturns === null) {
             return null;
         }
         try {
-            return $this->taxReturns->balanceDuePreview($supplierId, $year, $type);
+            return $this->taxReturns->balanceDuePreview($supplierId, $year, $type, $sideEffects);
         } catch (\Throwable $e) {
             return null;
         }
