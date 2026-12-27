@@ -86,7 +86,7 @@ function makeState(inputs: Record<string, unknown> = {}, tax = 10000, loss = 0) 
 }
 
 let wrapper: VueWrapper | null = null
-type Page = { inputs: Record<string, unknown>; save: () => Promise<boolean>; finalize: () => Promise<void>; refreshPrefinalize: () => Promise<void>; error: string; activeTab: string; selectVariant: (v: string) => void }
+type Page = { inputs: Record<string, unknown>; save: () => Promise<boolean>; finalize: () => Promise<void>; refreshPrefinalize: () => Promise<void>; error: string; dirty: boolean; activeTab: string; selectVariant: (v: string) => void }
 
 async function mountPage(state: ReturnType<typeof makeState>) {
   m.get.mockResolvedValue(state)
@@ -119,6 +119,7 @@ describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
     await flushPromises()
     expect(m.saveInputs.mock.calls[0][2]).toMatchObject({ last_known_tax: null, last_known_loss: null })
     expect(page.inputs).toMatchObject({ last_known_tax: 12000, last_known_loss: 500 })
+    expect(page.error).toBe('taxReturn.last_known_changed')
   })
 
   it('částku potvrzenou zápisem do pole uloží, i když se shoduje s návrhem', async () => {
@@ -136,6 +137,7 @@ describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
 
   it('částku, která se mezitím změnila, nejdřív ukáže a uzamkne až na další pokus', async () => {
     const page = await mountPage(makeState())
+    page.dirty = false // Uložit se musí i bez rozepsaných změn, jinak by se nová částka nenačetla.
     await page.finalize()
     expect(m.finalize).not.toHaveBeenCalled()
     expect(page.error).toBe('taxReturn.last_known_changed')
@@ -163,12 +165,24 @@ describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
     await page.refreshPrefinalize()
     expect(page.error).toBe('')
 
-    // Jiná hláška (třeba z neúspěšného uložení) obnovu přežije a nepřepíše se.
+    // Při jiné hlášce zůstane i původní částka, změnu ohlásí až uložení před finalizací.
     page.error = 'jiná chyba'
     m.get.mockResolvedValue(makeState({}, 13000, 500))
     await page.refreshPrefinalize()
-    expect(page.inputs.last_known_tax).toBe(13000)
+    expect(page.inputs.last_known_tax).toBe(12000)
     expect(page.error).toBe('jiná chyba')
+    m.saveInputs.mockResolvedValue(makeState({}, 13000, 500))
+    await page.finalize()
+    expect(m.finalize).not.toHaveBeenCalled()
+    expect(page.error).toBe('taxReturn.last_known_changed')
+    expect(page.inputs.last_known_tax).toBe(13000)
+    page.error = ''
+
+    // Výpadek načtení nic nezmění.
+    m.get.mockRejectedValueOnce(new Error('výpadek'))
+    await page.refreshPrefinalize()
+    expect(page.inputs.last_known_tax).toBe(13000)
+    expect(page.error).toBe('')
 
     page.inputs.last_known_tax = 7000
     m.get.mockResolvedValue(makeState({}, 15000, 500))

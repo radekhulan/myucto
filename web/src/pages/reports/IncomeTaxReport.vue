@@ -516,11 +516,14 @@ async function save(): Promise<boolean> {
       hydrateProfile(savedProfile as unknown as Record<string, any>)
       toast.success(t('tax.saved_for_year', { year: savedYear }))
     }
+    const known = shownKnown()
     const s = await taxReturnApi.saveInputs(type.value, year.value, inputsToSave(), state.value.return.row_version, variant.value, seqParam())
     if (request !== loadRequest || draft !== state.value) return false
     state.value = s
     hydrateInputs(s.return.inputs, s.last_known_tax_suggested)
     resetFilingPreview()
+    // Základ rozdílu mohlo mezitím změnit zaznamenané podání, uživatel ho musí vidět dřív, než přiznání uzamkne.
+    if (variant.value === 'dodatecne' && shownKnown() !== known) error.value = t('taxReturn.last_known_changed')
     return true
   } catch (e: any) {
     if (request !== loadRequest) return false
@@ -551,15 +554,11 @@ async function finalize() {
   // Hláška předchozího pokusu (např. `tax_return_busy`) nesmí zablokovat opakování.
   error.value = ''
   errorCode.value = ''
-  const known = shownKnown()
   // Dodatečné se ukládá vždy: uložení načte aktuální základ rozdílu a odmítne souběžnou změnu konceptu.
   if ((variant.value === 'dodatecne' || dirty.value || hasUnsavedEdits() || hasInvalidItems()) && !await save()) return
   if (!state.value || isFinal.value || loading.value) return
-  // Základ rozdílu mohlo mezitím změnit zaznamenané podání. Částka, kterou uživatel neviděl, se neuzamkne.
-  if (variant.value === 'dodatecne' && shownKnown() !== known) {
-    error.value = t('taxReturn.last_known_changed')
-    return
-  }
+  // Uložení ohlásilo změnu základu rozdílu.
+  if (error.value) return
   saving.value = true
   try {
     state.value = await taxReturnApi.finalize(type.value, year.value, state.value!.return.row_version, variant.value, seqParam(), state.value!.nonprofit_filing_proof_hash)
@@ -1082,7 +1081,8 @@ async function refreshPrefinalize() {
     draft.prefinalize_check = check
     const cleared = same()
     // Základ dodatečného mění i podání zaznamenané jinde, jeho návrh a upozornění se proto načtou při každém návratu.
-    if (!cleared && variant.value !== 'dodatecne') return
+    // Při jiné hlášce zůstane zobrazená částka, změnu pak ohlásí uložení.
+    if (!cleared && (variant.value !== 'dodatecne' || error.value !== '')) return
     const current = () => cleared ? same() : state.value === draft && !saving.value && !loading.value
     // Kontrola daň znovu spočítala, důvod tedy pominul. Bez rozepsaných změn se načtou i nové částky, jinak vstupy zůstávají.
     // Načítá se bez `loading`, aby se neodpojila stránka s dalšími rozepsanými formuláři.
@@ -1100,7 +1100,7 @@ async function refreshPrefinalize() {
       error.value = ''
       errorCode.value = ''
     }
-    if (!error.value && variant.value === 'dodatecne' && !hasUnsavedEdits() && shownKnown() !== known) error.value = t('taxReturn.last_known_changed')
+    if (variant.value === 'dodatecne' && !hasUnsavedEdits() && shownKnown() !== known) error.value = t('taxReturn.last_known_changed')
   } catch (e) {
     // Kontrola zůstane podle posledního načtení. Skončila-li jiným důvodem, původní už neplatí; výpadek hlášku nemění.
     if (same() && apiErrorCode(e) && ((e as { response?: { status?: number } }).response?.status ?? 400) < 500) showError(e)
