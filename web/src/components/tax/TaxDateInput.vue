@@ -10,7 +10,7 @@ import DateInput from '@/components/ui/DateInput.vue'
 defineOptions({ inheritAttrs: false })
 const props = defineProps<{ unreadable: Set<string> }>()
 const model = defineModel<any>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const root = ref<HTMLElement | null>(null)
 const id = useId()
 const focused = ref(false)
@@ -33,16 +33,20 @@ function leave() {
 }
 // `DateInput` po změně hodnoty zvenčí obnoví platnost až v dalším kroku.
 watch(model, () => { void nextTick(() => nextTick(track)) })
-// Ve skryté záložce `DateInput` nečitelný text nahradí předchozím datem. Po zobrazení se proto vrátí, co uživatel napsal.
+// Ve skryté záložce a po změně jazyka `DateInput` nečitelný text nahradí předchozím datem. Vrátí se proto, co uživatel napsal.
+function restore() {
+  const input = field()
+  if (hidden || !input || !props.unreadable.has(id) || input.value === typed) return
+  input.value = typed
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+watch(() => locale.value, () => { void nextTick(() => nextTick(restore)) })
 let observer: ResizeObserver | null = null
 onMounted(() => {
   if (typeof ResizeObserver === 'undefined' || !root.value) return
   observer = new ResizeObserver((entries) => {
     hidden = !entries[entries.length - 1]?.contentRect.width
-    const input = field()
-    if (hidden || !input || !props.unreadable.has(id) || input.value === typed) return
-    input.value = typed
-    input.dispatchEvent(new Event('input', { bubbles: true }))
+    restore()
   })
   observer.observe(root.value)
 })

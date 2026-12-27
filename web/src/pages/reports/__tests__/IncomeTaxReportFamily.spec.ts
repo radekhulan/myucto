@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   closing: vi.fn(),
   saveClosing: vi.fn(),
   finalizeClosing: vi.fn(),
+  finalize: vi.fn(),
   saveProfile: vi.fn(),
   revealFamily: vi.fn(),
   success: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock('@/api/taxReturn', () => ({
   taxReturnApi: {
     get: m.get,
     saveInputs: m.saveInputs,
+    finalize: m.finalize,
     reportPdfUrl: () => '/api/tax-return/fo/2025/pdf',
     xmlUrl: () => '/api/tax-return/fo/2025/xml',
     previewXmlUrl: () => '/api/tax-return/fo/2025/xml/preview',
@@ -227,6 +229,104 @@ describe('IncomeTaxReport.vue: rodná čísla rodiny', () => {
     await page.saveClosing()
     expect(m.saveClosing).toHaveBeenCalledTimes(1)
     expect(m.saveClosing.mock.calls[0]![1].adjustments).toHaveLength(1)
+  })
+
+  describe('uzávěrka při rozepsaném přiznání', () => {
+    type Page = { inputs: Record<string, unknown>; profile: { ztpp_months?: number }; error: string; state: ReturnType<typeof makeState>
+      save: () => Promise<boolean>; finalize: () => Promise<void>; saveClosing: () => Promise<void>; finalizeClosing: () => Promise<void> }
+    const server = (version: number, inputs: Record<string, unknown> = {}) => {
+      const state = makeState()
+      state.podklady.accounting_mode = 'tax_evidence'
+      return { ...state, return: { ...state.return, row_version: version, inputs }, constants_year: 2020 + version }
+    }
+    const closing = (version: number) => ({ year: 2025, status: 'draft', row_version: version, source_hash: '', checklist: {}, opening_balances: {}, closing_balances: {}, unsupported_cases: [], adjustments: [] })
+    async function open() {
+      m.finalize.mockReset()
+      m.closing.mockReset().mockImplementation(async () => closing(1))
+      m.saveClosing.mockReset().mockImplementation(async () => closing(2))
+      m.finalizeClosing.mockReset().mockImplementation(async () => closing(2))
+      m.get.mockResolvedValue(server(1, { notes: 'původní', health_paid_advances: 10 }))
+      wrapper = mount(IncomeTaxReport, { attachTo: document.body })
+      await flushPromises()
+      return wrapper.vm as unknown as Page
+    }
+
+    it.each(['saveClosing', 'finalizeClosing'] as const)('%s nechá rozepsané změny i nečitelné datum a převezme nové údaje ze serveru', async (action) => {
+      const page = await open()
+      const birth = wrapper!.findAll<HTMLInputElement>('[data-testid="child-birth-date"]')[1]!
+      page.inputs.notes = 'rozepsané'
+      page.profile.ztpp_months = 3
+      await birth.setValue('31. 2. 2019')
+      await birth.trigger('focusout')
+      const fresh = server(2, { notes: 'původní', health_paid_advances: 700, health_paid_advances_auto: 700 })
+      Object.assign(fresh.podklady.profile, { use_actual_expenses: true })
+      m.get.mockResolvedValue(fresh)
+      m.closing.mockImplementation(async () => closing(2))
+      await page[action]()
+      await flushPromises()
+
+      expect(m[action]).toHaveBeenCalledTimes(1)
+      expect(birth.element.isConnected).toBe(true)
+      expect(birth.element.value).toBe('31. 2. 2019')
+      expect(wrapper!.findAll('[data-testid="date-error"]')).toHaveLength(1)
+      expect(await page.save()).toBe(false)
+      await page.finalize()
+      expect(m.saveProfile).not.toHaveBeenCalled()
+      expect(m.finalize).not.toHaveBeenCalled()
+      expect(page.state.constants_year).toBe(2022)
+
+      await birth.setValue('2. 5. 2019')
+      expect(await page.save()).toBe(true)
+      expect(m.saveProfile.mock.calls[0]![0]).toMatchObject({ ztpp_months: 3, use_actual_expenses: true, children: [{ id: 11 }, { id: 12, birth_date: '2019-05-02' }] })
+      expect(m.saveInputs.mock.calls[0]!.slice(2, 4)).toMatchObject([{ notes: 'rozepsané', health_paid_advances: 700, health_paid_advances_auto: 700 }, 2])
+    })
+
+    it('stejné pole změněné jinde nepřepíše, server dostane původní verzi', async () => {
+      const page = await open()
+      page.inputs.notes = 'rozepsané'
+      m.get.mockImplementation(async () => server(2, { notes: 'odjinud' }))
+      await page.saveClosing()
+      // Ani opakovaná akce nesmí střet zapomenout.
+      await page.saveClosing()
+      await page.save()
+      expect(m.saveInputs.mock.calls[0]!.slice(2, 4)).toMatchObject([{ notes: 'rozepsané' }, 1])
+    })
+
+    it('uložení rozběhnuté během obnovy se nezahodí a obnova se zopakuje', async () => {
+      const page = await open()
+      page.inputs.notes = 'rozepsané'
+      let release: (value: unknown) => void = () => {}
+      m.get.mockReset().mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+        .mockResolvedValue(server(3, { notes: 'rozepsané', health_paid_advances: 700 }))
+      m.saveInputs.mockImplementation(async () => server(2, { notes: 'rozepsané' }))
+      const action = page.saveClosing()
+      await flushPromises()
+      expect(await page.save()).toBe(true)
+      release(server(1, { notes: 'původní' }))
+      await action
+      expect(m.get).toHaveBeenCalledTimes(2)
+      expect(page.state.return.row_version).toBe(3)
+      expect(page.inputs).toMatchObject({ notes: 'rozepsané', health_paid_advances: 700 })
+    })
+
+    it('neúspěšná obnova rozepsané změny nechá a chybu ukáže', async () => {
+      const page = await open()
+      page.inputs.notes = 'rozepsané'
+      m.get.mockRejectedValue(new Error('výpadek'))
+      await page.saveClosing()
+      expect(page.error).toBe('výpadek')
+      expect(page.inputs.notes).toBe('rozepsané')
+      expect(wrapper!.find('[data-testid="child-birth-date"]').exists()).toBe(true)
+    })
+
+    it('bez rozepsaných změn se přiznání načte celé', async () => {
+      const page = await open()
+      m.get.mockResolvedValue(server(2, { notes: 'odjinud' }))
+      await page.saveClosing()
+      await flushPromises()
+      expect(page.inputs.notes).toBe('odjinud')
+      expect(page.state.return.row_version).toBe(2)
+    })
   })
 
   it('odhalení zavolá auditovaný endpoint a ukáže plná čísla jen u odpovídajících řádků', async () => {

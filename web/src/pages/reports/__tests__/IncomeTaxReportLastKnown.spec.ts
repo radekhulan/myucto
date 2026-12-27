@@ -14,6 +14,7 @@ const m = vi.hoisted(() => ({
   saveProfile: vi.fn(),
   revealFamily: vi.fn(),
   createAdvanceOverride: vi.fn(),
+  confirmAllAdvances: vi.fn(),
   updateAdvanceAmount: vi.fn(),
   advances: vi.fn(),
   success: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock('@/api/taxReturn', () => ({
     prefinalizeCheck: m.prefinalizeCheck,
     saveInputs: m.saveInputs,
     createAdvanceOverride: m.createAdvanceOverride,
+    confirmAllAdvances: m.confirmAllAdvances,
     updateAdvanceAmount: m.updateAdvanceAmount,
     reportPdfUrl: () => '/api/tax-return/fo/2025/pdf',
     xmlUrl: () => '/api/tax-return/fo/2025/xml',
@@ -348,7 +350,52 @@ describe('IncomeTaxReport.vue: částka rozhodnutí FÚ o zálohách', () => {
     expect(m.saveInputs).not.toHaveBeenCalled()
   })
 
-  it('nečitelné datum v záložce, která byla skrytá, zůstane i s důvodem', async () => {
+  it('potvrzení záloh nezahodí rozepsané změny a předvyplněnou částku převezme, zadanou ručně ne', async () => {
+    m.confirmAllAdvances.mockReset().mockResolvedValue({ schedules: [], confirmed: 1, return_prefilled: true })
+    for (const [typed, expected] of [[undefined, 900], [123, 123]] as const) {
+      m.saveInputs.mockReset().mockResolvedValue(makeState())
+      const page = await mountPage(makeState({ filing_deadline: '2026-07-01', donation_items: [{ text: 'Dar', amount: 5 }] })) as Page & { confirmAllAdvances: () => Promise<void> }
+      const deadline = wrapper!.get<HTMLInputElement>('[data-testid=filing-deadline]')
+      await deadline.setValue('31. 2. 2026')
+      ;(page.inputs.donation_items as { amount: number }[])[0]!.amount = 70
+      if (typed !== undefined) page.inputs.tax_paid_advances = typed
+      const fresh = makeState({ filing_deadline: '2026-07-01', donation_items: [{ text: 'Dar', amount: 5 }], tax_paid_advances: 900, tax_paid_advances_auto: 900 })
+      fresh.return.row_version = 2
+      m.get.mockResolvedValue(fresh)
+      await page.confirmAllAdvances()
+      await flushPromises()
+      expect(deadline.element.isConnected).toBe(true)
+      expect(deadline.element.value).toBe('31. 2. 2026')
+      expect(await page.save()).toBe(false)
+      expect(m.saveInputs).not.toHaveBeenCalled()
+      await deadline.setValue('2. 7. 2026')
+      await page.save()
+      expect(m.saveInputs.mock.calls[0]!.slice(2, 4)).toMatchObject([
+        { filing_deadline: '2026-07-02', tax_paid_advances: expected, last_known_tax: null, donation_items: [{ text: 'Dar', amount: 70 }] }, 2])
+      wrapper!.unmount()
+    }
+  })
+
+  it('nečitelný konec účinnosti rozhodnutí se neuloží jako otevřený a nová úprava ho nepřevezme', async () => {
+    m.createAdvanceOverride.mockReset().mockResolvedValue({ overrides: [], schedules: [] })
+    const page = await mountPage(makeState()) as unknown as { openNewOverride: () => void; saveOverrideEntry: () => Promise<void> }
+    page.openNewOverride()
+    await flushPromises()
+    const to = () => wrapper!.get<HTMLInputElement>('[data-testid=override-to]')
+    await to().setValue('31. 2. 2026')
+    await to().trigger('focusout')
+    expect(wrapper!.get('[data-testid=override-form]').findAll('[data-testid=date-error]')).toHaveLength(1)
+    await page.saveOverrideEntry()
+    expect(m.createAdvanceOverride).not.toHaveBeenCalled()
+    page.openNewOverride()
+    await flushPromises()
+    expect(to().element.value).toBe('')
+    await page.saveOverrideEntry()
+    expect(m.createAdvanceOverride.mock.calls[0]![2]).toMatchObject({ effective_to: null })
+  })
+
+  it.each(['filing-deadline', 'override-to'])('nečitelné datum v záložce, která byla skrytá, zůstane i s důvodem: %s', async (testId) => {
+    m.createAdvanceOverride.mockReset().mockResolvedValue({ overrides: [], schedules: [] })
     const callbacks: { callback: ResizeObserverCallback; element: Element }[] = []
     vi.stubGlobal('ResizeObserver', class {
       constructor(private callback: ResizeObserverCallback) {}
@@ -357,8 +404,15 @@ describe('IncomeTaxReport.vue: částka rozhodnutí FÚ o zálohách', () => {
       disconnect() {}
     })
     try {
-      const page = await mountPage(makeState({ filing_deadline: '2026-07-01' }))
-      const field = wrapper!.get<HTMLInputElement>('[data-testid=filing-deadline]')
+      const page = await mountPage(makeState({ filing_deadline: '2026-07-01' })) as Page & { openNewOverride: () => void; saveOverrideEntry: () => Promise<void> }
+      page.openNewOverride()
+      await flushPromises()
+      const refused = async () => {
+        if (testId === 'filing-deadline') return !await page.save()
+        await page.saveOverrideEntry()
+        return !m.createAdvanceOverride.mock.calls.length
+      }
+      const field = wrapper!.get<HTMLInputElement>(`[data-testid=${testId}]`)
       const resize = async (width: number) => {
         for (const { callback, element } of callbacks.filter(c => c.element.contains(field.element))) {
           callback([{ target: element, contentRect: { width, height: width } } as unknown as ResizeObserverEntry], {} as ResizeObserver)
@@ -370,11 +424,11 @@ describe('IncomeTaxReport.vue: částka rozhodnutí FÚ o zálohách', () => {
       expect(field.element.value).not.toBe('31. 2. 2026')
       // Prohlížeč může opuštění pole ohlásit až po skrytí.
       await field.trigger('focusout')
-      expect(await page.save()).toBe(false)
+      expect(await refused()).toBe(true)
       await resize(100)
       expect(field.element.value).toBe('31. 2. 2026')
       expect(wrapper!.findAll('[data-testid=date-error]')).toHaveLength(1)
-      expect(await page.save()).toBe(false)
+      expect(await refused()).toBe(true)
     } finally { vi.unstubAllGlobals() }
   })
 

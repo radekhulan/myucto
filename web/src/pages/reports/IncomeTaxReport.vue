@@ -31,7 +31,6 @@ import { taxEvidenceApi, type TaxEvidenceClosing, type TaxEvidenceAdjustment } f
 import { downloadApiFile } from '@/utils/downloadFile'
 import { PENDING_RESULT_CODE, resultDecisionLink } from '@/utils/resultDecisionLink'
 import { btnOutline, btnFilled, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
-import DateInput from '@/components/ui/DateInput.vue'
 import { closingProjectionLabelKey, closingProjectionSource, closingProjectionWarningLabelKey, type ClosingProjectionWarning } from '@/utils/closingProjection'
 
 const { t, te } = useI18n()
@@ -129,12 +128,20 @@ const dirty = ref(false)
 let loadedInputs = ''
 let loadedProfile = ''
 function hasUnsavedEdits(): boolean {
-  // Nečitelné datum hodnotu nezmění, ale obnova dat by ho zahodila.
-  return unreadableDates.size > 0 || JSON.stringify(inputsToSave()) !== loadedInputs || (type.value === 'fo' && JSON.stringify(profile) !== loadedProfile)
+  // Nečitelný text hodnotu nezmění, ale obnova dat by ho zahodila.
+  return unreadableDates.size + unreadableItems.size + unreadableFields.size > 0 || JSON.stringify(inputsToSave()) !== loadedInputs || (type.value === 'fo' && JSON.stringify(profile) !== loadedProfile)
 }
 const profile = reactive<Partial<TaxProfile>>({})
 const profileDirty = ref(false)
 const closing = ref<TaxEvidenceClosing | null>(null)
+let loadedClosing = ''
+function setClosing(loaded: TaxEvidenceClosing | null) {
+  closing.value = loaded
+  loadedClosing = JSON.stringify(loaded)
+}
+function hasUnsavedClosing(): boolean {
+  return unreadableClosingDates.size > 0 || JSON.stringify(closing.value) !== loadedClosing
+}
 const closingBusy = ref(false)
 const closingChecks = ['cash_journal_reviewed', 'non_cash_reviewed', 'fixed_assets_inventoried',
   'inventory_inventoried', 'receivables_inventoried', 'liabilities_inventoried',
@@ -350,12 +357,15 @@ function blankInputs(): Record<string, any> {
 // neukládají se (null = odvodit): uložená částka platí za ruční a po novém podání by zůstala stará.
 // Zásah značku zruší, takže jde uložit i částka shodná s návrhem.
 const prefilledKnown = ref<Record<string, number>>({})
-function inputsToSave(): Record<string, any> {
-  const payload: Record<string, any> = { ...inputs }
-  for (const [key, value] of Object.entries(prefilledKnown.value)) {
+function withoutPrefilled(form: Record<string, any>, prefilled: Record<string, number>): Record<string, any> {
+  const payload: Record<string, any> = { ...form }
+  for (const [key, value] of Object.entries(prefilled)) {
     if (payload[key] === value) payload[key] = null
   }
   return payload
+}
+function inputsToSave(): Record<string, any> {
+  return withoutPrefilled(inputs, prefilledKnown.value)
 }
 /** Částky, proti kterým se počítá rozdíl. Prázdné pole je nula: finální přiznání bez známého základu nulu ukazuje, rozpracované ne. */
 function shownKnown(): string {
@@ -368,7 +378,8 @@ function noteKnownChange(before: string) {
   if (knownChanged.value) toast.warning(t('taxReturn.last_known_changed'))
 }
 
-function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | null = null) {
+/** Obsah formuláře podle načteného přiznání. */
+function formFromServer(loaded: Record<string, unknown>, suggestedTax: number | null) {
   const base = blankInputs()
   const merged: Record<string, any> = { ...base }
   for (const k of Object.keys(base)) {
@@ -379,21 +390,66 @@ function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | n
   for (const k of Object.keys(loaded)) {
     if (k.endsWith('_paid_advances_auto') && typeof loaded[k] === 'number') merged[k] = loaded[k]
   }
-  prefilledKnown.value = {}
+  const prefilled: Record<string, number> = {}
   if (variant.value === 'dodatecne' && merged.last_known_tax == null && suggestedTax != null) {
-    merged.last_known_tax = prefilledKnown.value.last_known_tax = suggestedTax
+    merged.last_known_tax = prefilled.last_known_tax = suggestedTax
   }
   const suggestedLoss = state.value?.last_known_loss_suggested
   if (type.value === 'po' && variant.value === 'dodatecne' && merged.last_known_loss == null && suggestedLoss != null) {
-    merged.last_known_loss = prefilledKnown.value.last_known_loss = suggestedLoss
+    merged.last_known_loss = prefilled.last_known_loss = suggestedLoss
   }
+  if (state.value?.podklady.accounting_decree === '504') { merged.nonprofit = JSON.parse(JSON.stringify(loaded.nonprofit ?? {})); merged.puz_to_registry = false }
+  return { form: merged, prefilled }
+}
+
+function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | null = null) {
+  const { form, prefilled } = formFromServer(loaded, suggestedTax)
   for (const k of Object.keys(inputs)) delete inputs[k]
   unreadableItems.clear()
   unreadableFields.clear()
-  if (state.value?.podklady.accounting_decree === '504') { merged.nonprofit = JSON.parse(JSON.stringify(loaded.nonprofit ?? {})); merged.puz_to_registry = false }
-  Object.assign(inputs, merged)
+  prefilledKnown.value = prefilled
+  Object.assign(inputs, form)
   dirty.value = false
   loadedInputs = JSON.stringify(inputsToSave())
+}
+
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+/** Porovnávací obsah pro {@link hasUnsavedEdits}: hodnoty ze serveru v pořadí klíčů formuláře. */
+function loadedLike(form: Record<string, any>, server: Record<string, any>): string {
+  return JSON.stringify(Object.fromEntries(Object.keys(form).map(key => [key, server[key]])))
+}
+/**
+ * Převezme nově načtené vstupy a rozepsané nechá být. Vrací true, když server mezitím změnil i pole, které uživatel
+ * upravil. Zaplacené zálohy se za takovou změnu nepočítají: předvyplnění ruční údaj nikdy nepřebíjí.
+ */
+function mergeInputs(loaded: Record<string, unknown>, suggestedTax: number | null): boolean {
+  const { form, prefilled } = formFromServer(loaded, suggestedTax)
+  const server = withoutPrefilled(form, prefilled)
+  const before = JSON.parse(loadedInputs) as Record<string, any>
+  const mine = inputsToSave()
+  let conflict = false
+  for (const key of new Set([...Object.keys(form), ...Object.keys(mine)])) {
+    const advance = key.includes('_paid_advances')
+    // U nečitelného data a položky se neví, do kterého pole patří, chrání se proto všechna kromě záloh.
+    const edited = !sameValue(mine[key], before[key]) || unreadableFields.has(key)
+      || (!advance && unreadableDates.size + unreadableItems.size + unreadableFields.size > 0)
+    if (edited) {
+      if (!advance && !sameValue(server[key], before[key]) && !sameValue(server[key], mine[key])) {
+        conflict = true
+        // Původní hodnota zůstane k porovnání, jinak by další obnova střet už nepoznala.
+        server[key] = before[key]
+      }
+      continue
+    }
+    if (!sameValue(inputs[key], form[key])) {
+      if (key in form) inputs[key] = form[key]
+      else delete inputs[key]
+    }
+    if (key in prefilled) prefilledKnown.value[key] = prefilled[key]!
+    else delete prefilledKnown.value[key]
+  }
+  loadedInputs = loadedLike(inputsToSave(), server)
+  return conflict
 }
 
 // Rodná čísla rodiny (H28): profil je nese jen maskovaná. Plná hodnota se načte až
@@ -442,26 +498,42 @@ function toggleFamilyClear(person: TaxFamilyIdentity) {
   if (person.birth_number_clear) person.birth_number = ''
 }
 
-function hydrateProfile(loaded: Record<string, any>) {
-  familyReveal.value = null
-  familyRevealShown.value = false
-  for (const key of Object.keys(profile)) delete (profile as any)[key]
-  Object.assign(profile, loaded)
-  if (!Array.isArray(profile.activities)) profile.activities = []
-  if (!Array.isArray(profile.children)) profile.children = []
-  if (!Array.isArray(profile.osvc_months) || profile.osvc_months.length === 0) {
-    profile.osvc_months = Array.from({ length: 12 }, (_, i): OsvcMonth => ({
+function profileFromServer(loaded: Record<string, any>): Partial<TaxProfile> {
+  const form: Partial<TaxProfile> = { ...loaded }
+  if (!Array.isArray(form.activities)) form.activities = []
+  if (!Array.isArray(form.children)) form.children = []
+  if (!Array.isArray(form.osvc_months) || form.osvc_months.length === 0) {
+    form.osvc_months = Array.from({ length: 12 }, (_, i): OsvcMonth => ({
       month: i + 1, activity_status: 'main', social_participates: true,
       health_minimum_applies: true, state_insured: false, employed: false, new_osvc: false,
     }))
   }
+  return form
+}
+function hydrateProfile(loaded: Record<string, any>) {
+  familyReveal.value = null
+  familyRevealShown.value = false
+  for (const key of Object.keys(profile)) delete (profile as any)[key]
+  Object.assign(profile, profileFromServer(loaded))
   profileDirty.value = false
   loadedProfile = JSON.stringify(profile)
 }
+/** Totéž co {@link mergeInputs} pro daňový profil. Ten verzi záznamu nemá. */
+function mergeProfile(loaded: Record<string, any>) {
+  const server = profileFromServer(loaded) as Record<string, any>
+  const before = JSON.parse(loadedProfile) as Record<string, any>
+  const mine = profile as Record<string, any>
+  for (const key of new Set([...Object.keys(server), ...Object.keys(mine)])) {
+    if (!sameValue(mine[key], before[key]) || (key === 'children' && unreadableDates.size) || sameValue(mine[key], server[key])) continue
+    if (key in server) mine[key] = server[key]
+    else delete mine[key]
+  }
+  loadedProfile = loadedLike(mine, server)
+}
 
 async function loadClosing() {
-  if (type.value !== 'fo' || state.value?.podklady.accounting_mode !== 'tax_evidence') { closing.value = null; return }
-  try { closing.value = await taxEvidenceApi.closing(year.value) } catch { closing.value = null }
+  if (type.value !== 'fo' || state.value?.podklady.accounting_mode !== 'tax_evidence') { setClosing(null); return }
+  try { setClosing(await taxEvidenceApi.closing(year.value)) } catch { setClosing(null) }
 }
 
 // Nevypořádaný výsledek (931) se zapisuje v uzávěrce období; chyba přiznání nese jen rok.
@@ -490,6 +562,37 @@ async function load() {
     state.value = null
   } finally {
     if (request === loadRequest) loading.value = false
+  }
+}
+
+/**
+ * Obnoví přiznání po akci, která ho na serveru změnila (uzávěrka, zálohy, evidence ztrát). Úplné načtení by odpojilo
+ * formulář a zahodilo rozepsané změny i nečitelný text, proto se při nich převezme jen to, co uživatel neupravil.
+ */
+async function reloadAfterAction(): Promise<void> {
+  if (!state.value || (!hasUnsavedEdits() && !hasUnsavedClosing())) return load()
+  try {
+    for (;;) {
+      if (saving.value) await new Promise<void>((resolve) => { watch(saving, () => resolve(), { once: true }) })
+      const draft = state.value
+      const request = loadRequest
+      const fresh = await taxReturnApi.get(type.value, year.value, variant.value, seqParam())
+      if (request !== loadRequest) return
+      // Mezitím proběhlo nebo běží uložení, načtený stav už nemusí platit.
+      if (saving.value || state.value !== draft) continue
+      if (!draft || fresh.return.status !== draft.return.status) return load()
+      const version = draft.return.row_version
+      const known = shownKnown()
+      state.value = fresh
+      // Se starou verzí server uložení odmítne, takže cizí změnu stejného pole nepřepíše.
+      if (mergeInputs(fresh.return.inputs, fresh.last_known_tax_suggested)) state.value.return.row_version = version
+      mergeProfile((fresh.podklady.profile as Record<string, any>) ?? {})
+      if (shownKnown() !== known) noteKnownChange(known)
+      if (!hasUnsavedClosing()) await loadClosing()
+      return
+    }
+  } catch (e) {
+    showError(e)
   }
 }
 
@@ -710,19 +813,19 @@ async function closingDatesReadable(): Promise<boolean> {
 async function saveClosing() {
   if (!closing.value || !await closingDatesReadable()) return
   closingBusy.value = true
-  try { closing.value = await taxEvidenceApi.saveClosing(year.value, closing.value, closing.value.row_version); await load() }
+  try { setClosing(await taxEvidenceApi.saveClosing(year.value, closing.value, closing.value.row_version)); await reloadAfterAction() }
   catch (e) { showError(e) } finally { closingBusy.value = false }
 }
 async function finalizeClosing() {
   if (!closing.value || !await closingDatesReadable()) return
   closingBusy.value = true
-  try { closing.value = await taxEvidenceApi.finalizeClosing(year.value, closing.value.row_version); await load() }
+  try { setClosing(await taxEvidenceApi.finalizeClosing(year.value, closing.value.row_version)); await reloadAfterAction() }
   catch (e) { showError(e) } finally { closingBusy.value = false }
 }
 async function reopenClosing() {
   if (!closing.value) return
   closingBusy.value = true
-  try { closing.value = await taxEvidenceApi.reopenClosing(year.value, closing.value.row_version); await load() }
+  try { setClosing(await taxEvidenceApi.reopenClosing(year.value, closing.value.row_version)); await reloadAfterAction() }
   catch (e) { showError(e) } finally { closingBusy.value = false }
 }
 
@@ -834,7 +937,7 @@ async function matchAdvances() {
       }
     }
     advancesMsg.value = [...parts, loadError].filter(Boolean).join(' ')
-    if (res.return_prefilled) await load()
+    if (res.return_prefilled) await reloadAfterAction()
   })
 }
 function advanceKindLabel(k: string): string {
@@ -862,6 +965,9 @@ async function loadOverridesOverview() {
   } catch { overridesList.value = []; allSchedules.value = [] } finally { overridesLoading.value = false }
 }
 const overrideUnreadable = ref(false)
+const unreadableOverrideDates = reactive(new Set<string>())
+/** Nový klíč formulář založí znovu, aby v něm nezůstal nečitelný text z předchozí úpravy. */
+const overrideFormKey = ref(0)
 function overrideAmountError(): string {
   const key = amountProblem('advance', overrideForm.amount, overrideUnreadable.value)
     || (overrideForm.amount === '' ? 'taxReturn.amount_error.required_advance' : '')
@@ -869,6 +975,7 @@ function overrideAmountError(): string {
 }
 function openNewOverride() {
   overrideUnreadable.value = false
+  overrideFormKey.value++
   editingOverrideId.value = 0
   overrideForm.amount = 0
   overrideForm.periodicity = 'quarterly'
@@ -878,6 +985,7 @@ function openNewOverride() {
 }
 function openEditOverride(o: AdvanceOverride) {
   overrideUnreadable.value = false
+  overrideFormKey.value++
   editingOverrideId.value = o.id
   overrideForm.amount = o.amount
   overrideForm.periodicity = o.periodicity
@@ -886,7 +994,7 @@ function openEditOverride(o: AdvanceOverride) {
   overrideForm.note = o.note ?? ''
 }
 async function saveOverrideEntry() {
-  if (overrideForm.amount === '' || overrideAmountError()) return
+  if (overrideForm.amount === '' || overrideAmountError() || unreadableOverrideDates.size) return
   overridesBusy.value = true
   overridesMsg.value = ''
   advancesMsg.value = ''
@@ -964,7 +1072,7 @@ async function confirmAdvance(a: AdvanceSchedule) {
     const res = await taxReturnApi.confirmAdvance(type.value, year.value, a.id)
     if (!current()) return
     advances.value = res.schedules
-    if (res.return_prefilled) await load()
+    if (res.return_prefilled) await reloadAfterAction()
   })
 }
 async function unconfirmAdvance(a: AdvanceSchedule) {
@@ -980,7 +1088,7 @@ async function confirmAllAdvances() {
     if (!current()) return
     advances.value = res.schedules
     advancesMsg.value = t('taxReturn.advances_confirmed_all', { n: res.confirmed })
-    if (res.return_prefilled) await load()
+    if (res.return_prefilled) await reloadAfterAction()
   })
 }
 
@@ -1785,7 +1893,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
         <fieldset :disabled="isFinal" class="min-w-0 space-y-4">
           <!-- Evidence daňových ztrát §34 (FO i PO) -->
           <TaxLossLedger :card="taxLosses" :type="type" :year="year" :disabled="isFinal"
-            @apply-suggestion="applyLossSuggestion" @saved="load" />
+            @apply-suggestion="applyLossSuggestion" @saved="reloadAfterAction" />
           <template v-if="type === 'po'">
             <div class="bg-surface border border-neutral-200 rounded-lg p-4 space-y-3">
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -2664,12 +2772,12 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           <p v-if="overridesMsg" class="text-xs text-primary-600 mb-2">{{ overridesMsg }}</p>
 
           <!-- Editor rozhodnutí (nové / úprava) -->
-          <form v-if="editingOverrideId !== null" class="mb-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 grid grid-cols-2 md:grid-cols-6 gap-2 items-start"
+          <form v-if="editingOverrideId !== null" :key="overrideFormKey" class="mb-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 grid grid-cols-2 md:grid-cols-6 gap-2 items-start"
             data-testid="override-form" @submit.prevent="saveOverrideEntry">
             <label class="text-xs">{{ t('taxReturn.overrides_from') }}
-              <DateInput v-model="overrideForm.effective_from" required class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm" /></label>
+              <TaxDateInput v-model="overrideForm.effective_from" :unreadable="unreadableOverrideDates" required class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm" /></label>
             <label class="text-xs">{{ t('taxReturn.overrides_to') }}
-              <DateInput v-model="overrideForm.effective_to" :placeholder="t('taxReturn.overrides_to_open')"
+              <TaxDateInput v-model="overrideForm.effective_to" :unreadable="unreadableOverrideDates" :placeholder="t('taxReturn.overrides_to_open')" data-testid="override-to"
                 class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm" /></label>
             <label class="text-xs">{{ t('taxReturn.advances_periodicity') }}
               <select v-model="overrideForm.periodicity" class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm">
