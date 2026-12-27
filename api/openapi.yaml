@@ -37039,7 +37039,7 @@ paths:
                           new_loss: { type: number }
                           last_known_loss: { type: number }
                           loss_difference: { type: number }
-                  last_known_loss_suggested: { type: [number, 'null'], readOnly: true, description: "Dodatečné DPPO: poslední známá daňová ztráta z předchozího finalizovaného přiznání za období." }
+                  last_known_loss_suggested: { type: [number, 'null'], readOnly: true, description: "Dodatečné DPPO: poslední známá daňová ztráta z posledního doloženě podaného přiznání za období; bez dokladu o podání z finálního, null = nejde určit." }
                   warnings: { type: array, items: { type: string }, description: Poradní nálezy včetně rekonstrukce nebo neúspěšné validace; finalizaci ani export nezakazují. }
                   podklady:
                     type: object

@@ -1,0 +1,323 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Tests\Integration\Tax;
+
+use MyInvoice\Action\Tax\Return\TaxReturnAction;
+use MyInvoice\Bootstrap;
+use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\TaxReturnRepository;
+use MyInvoice\Repository\TaxSubmissionRepository;
+use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\TestCase;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Response as Psr7Response;
+
+/**
+ * Rozdílový blok dodatečného přiznání vychází z doloženě podaného přiznání, ne z posledního
+ * finalizovaného. DPPO 500 a DPFO přes akce až do XML; rámec 504 je v {@see NonprofitDppoNativeWorkflowTest}.
+ */
+#[Group('integration')]
+final class AmendedReturnFiledBaselineHttpTest extends TestCase
+{
+    private const YEAR = 2047;
+
+    private Connection $db;
+    private TaxReturnAction $action;
+    private TaxSubmissionRepository $submissions;
+    private int $supplierId = 0;
+    private int $userId = 0;
+
+    protected function setUp(): void
+    {
+        $container = Bootstrap::buildContainer();
+        $this->db = $container->get(Connection::class);
+        $this->action = $container->get(TaxReturnAction::class);
+        $this->submissions = $container->get(TaxSubmissionRepository::class);
+        $pdo = $this->db->pdo();
+        self::assertStringEndsWith('_test', (string) $pdo->query('SELECT DATABASE()')->fetchColumn());
+        $this->userId = (int) $pdo->query('SELECT id FROM users ORDER BY id LIMIT 1')->fetchColumn();
+        $pdo->beginTransaction();
+        $constants = ['year' => self::YEAR] + \MyInvoice\Service\Tax\TaxConstants::forYear(2026);
+        $pdo->prepare('INSERT INTO tax_constants (year, data) VALUES (?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data)')
+            ->execute([self::YEAR, json_encode($constants, JSON_UNESCAPED_UNICODE)]);
+        $pdo->exec(
+            "INSERT INTO supplier (company_name, street, city, zip, country_id, email, default_currency_id, default_vat_rate_id,
+                                   taxpayer_type, ic, dic, financial_office_code, cz_nace_code, opr_jmeno, opr_prijmeni, opr_postaveni)
+             SELECT 'Syntetická firma', 'Zkušební 123/4', 'Vzorov', '10000',
+                    (SELECT id FROM countries WHERE iso2 = 'CZ' LIMIT 1), 'amended@example.com',
+                    (SELECT id FROM currencies WHERE code = 'CZK' ORDER BY id LIMIT 1), (SELECT id FROM vat_rates ORDER BY id LIMIT 1),
+                    'po', '12345678', 'CZ12345678', '451', '62020', 'Jan', 'Novák', 'jednatel'"
+        );
+        $this->supplierId = (int) $pdo->lastInsertId();
+        $container->get(ChartOfAccountsSeeder::class)->seedForSupplier($this->supplierId);
+        $container->get(AccountingPeriodRepository::class)->create($this->supplierId, self::YEAR, self::YEAR . '-01-01', self::YEAR . '-12-31');
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->db) && $this->db->pdo()->inTransaction()) {
+            $this->db->pdo()->rollBack();
+        }
+    }
+
+    public static function types(): array
+    {
+        return ['DPPO 500' => ['po'], 'DPFO' => ['fo']];
+    }
+
+    /** Podané řádné, vrácené, přepočtené a znovu finalizované: základem zůstává podaná daň. */
+    #[DataProvider('types')]
+    public function testRecalculatedRegularDoesNotReplaceTheFiledTax(string $type): void
+    {
+        $this->prepare($type);
+        $filed = $this->finalize($type, 'radne', 1, 600000);
+        $this->file($type, 'radne');
+        $this->reopen($type, 'radne');
+        self::assertSame($filed, (float) $this->get($type, 'dodatecne', 1)['last_known_tax_suggested'], 'Vrácení podání neruší.');
+        $recalculated = $this->finalize($type, 'radne', 1, 700000);
+        self::assertGreaterThan($filed, $recalculated);
+
+        $draft = $this->get($type, 'dodatecne', 1);
+        self::assertSame($filed, (float) $draft['last_known_tax_suggested']);
+        $this->finalize($type, 'dodatecne', 1, 700000);
+        $this->assertBlock($type, 1, $recalculated, $filed);
+        self::assertStringContainsString('jiné částky než podané', $this->warnings($type, 1));
+    }
+
+    #[DataProvider('types')]
+    public function testUnfiledCorrectiveIsIgnoredUntilFiled(string $type): void
+    {
+        $this->prepare($type);
+        $filed = $this->finalize($type, 'radne', 1, 600000);
+        $this->file($type, 'radne');
+        $corrective = $this->finalize($type, 'opravne', 1, 700000);
+        self::assertSame($filed, (float) $this->get($type, 'dodatecne', 1)['last_known_tax_suggested']);
+
+        $id = $this->file($type, 'opravne', '2048-04-02 10:00:00');
+        self::assertSame($corrective, (float) $this->get($type, 'dodatecne', 1)['last_known_tax_suggested']);
+        $this->db->pdo()->prepare("UPDATE tax_submissions SET status = 'rejected' WHERE id = ?")->execute([$id]);
+        self::assertSame($filed, (float) $this->get($type, 'dodatecne', 1)['last_known_tax_suggested'], 'Odmítnuté podání daň nestanoví.');
+    }
+
+    #[DataProvider('types')]
+    public function testSecondAdditionalReturnSkipsUnfiledFirst(string $type): void
+    {
+        $this->prepare($type);
+        $regular = $this->finalize($type, 'radne', 1, 600000);
+        $this->file($type, 'radne');
+        $first = $this->finalize($type, 'dodatecne', 1, 700000);
+        self::assertSame($regular, (float) $this->get($type, 'dodatecne', 2)['last_known_tax_suggested']);
+        $second = $this->finalize($type, 'dodatecne', 2, 800000);
+        $this->assertBlock($type, 2, $second, $regular);
+
+        // Podání č. 1 už finalizované č. 2 nemění, po vrácení se ale rozdíl počítá proti němu.
+        $this->file($type, 'dodatecne', '2048-08-01 10:00:00', 1);
+        $this->assertBlock($type, 2, $second, $regular);
+        self::assertSame($regular, (float) $this->get($type, 'dodatecne', 2)['last_known_tax_suggested']);
+        $this->reopen($type, 'dodatecne', 2);
+        self::assertSame($first, (float) $this->get($type, 'dodatecne', 2)['last_known_tax_suggested']);
+    }
+
+    /** Vrácené podané dodatečné č. 1 nemá za základ samo sebe. */
+    #[DataProvider('types')]
+    public function testReopenedFiledAdditionalReturnIsNotItsOwnBaseline(string $type): void
+    {
+        $this->prepare($type);
+        $regular = $this->finalize($type, 'radne', 1, 600000);
+        $this->file($type, 'radne');
+        $this->finalize($type, 'dodatecne', 1, 700000);
+        $this->file($type, 'dodatecne', '2048-08-01 10:00:00', 1);
+        $this->reopen($type, 'dodatecne', 1);
+        $again = $this->finalize($type, 'dodatecne', 1, 800000);
+        $this->assertBlock($type, 1, $again, $regular);
+    }
+
+    public function testChangedLossUsesTheFiledLoss(): void
+    {
+        $this->prepare('po');
+        $this->finalize('po', 'radne', 1, -300000);
+        $this->file('po', 'radne');
+        $this->reopen('po', 'radne');
+        $this->finalize('po', 'radne', 1, -320000);
+        self::assertSame(300000.0, (float) $this->get('po', 'dodatecne', 1)['last_known_loss_suggested']);
+        $this->finalize('po', 'dodatecne', 1, -320000);
+        $xml = $this->xml('po', 'dodatecne', 1);
+        self::assertStringContainsString('kc_dppiv4="320000"', $xml);
+        self::assertStringContainsString('kc_dppiv5="300000"', $xml);
+        self::assertStringContainsString('kc_dppiv6="20000"', $xml);
+    }
+
+    /** Bez dokladu o podání platí dosavadní chování, jen s upozorněním. */
+    #[DataProvider('types')]
+    public function testWithoutEvidenceTheFinalReturnIsUsedWithNotice(string $type): void
+    {
+        $this->prepare($type);
+        $final = $this->finalize($type, 'radne', 1, 600000);
+        $draft = $this->get($type, 'dodatecne', 1);
+        self::assertSame($final, (float) $draft['last_known_tax_suggested']);
+        self::assertStringContainsString('nemá doklad o podání', implode("\n", $draft['warnings']));
+
+        // Formulář předvyplněnou částku uloží jako ruční, upozornění přesto zůstane.
+        $saved = $this->put($type, 'dodatecne', 1, ['last_known_tax' => $final]);
+        self::assertStringContainsString('nemá doklad o podání', implode("\n", $saved['warnings']));
+    }
+
+    #[DataProvider('types')]
+    public function testManualValueWins(string $type): void
+    {
+        $this->prepare($type);
+        $filed = $this->finalize($type, 'radne', 1, 600000);
+        $this->file($type, 'radne');
+        $saved = $this->put($type, 'dodatecne', 1, ['last_known_tax' => 12345]);
+        self::assertSame(12345.0, (float) $saved['computed']['amendment']['last_known_tax']);
+        self::assertStringContainsString('se liší od podaného přiznání', implode("\n", $saved['warnings']));
+        $saved = $this->put($type, 'dodatecne', 1, ['last_known_tax' => $filed]);
+        self::assertStringNotContainsString('se liší od podaného přiznání', implode("\n", $saved['warnings']));
+    }
+
+    /** Podané XML bez snímku nese částky samo. */
+    #[DataProvider('types')]
+    public function testFiledXmlWithoutSnapshotSuppliesTheValues(string $type): void
+    {
+        $this->prepare($type);
+        $filed = $this->finalize($type, 'radne', 1, 600000);
+        $this->file($type, 'radne');
+        $this->reopen($type, 'radne');
+        $this->db->pdo()->prepare('DELETE FROM income_tax_return_snapshots WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $this->finalize($type, 'radne', 1, 700000);
+        self::assertSame($filed, (float) $this->get($type, 'dodatecne', 1)['last_known_tax_suggested']);
+    }
+
+    public function testFiledXmlWithoutSnapshotSuppliesTheLoss(): void
+    {
+        $this->prepare('po');
+        $this->finalize('po', 'radne', 1, -300000);
+        $this->file('po', 'radne');
+        $this->reopen('po', 'radne');
+        $this->db->pdo()->prepare('DELETE FROM income_tax_return_snapshots WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $draft = $this->get('po', 'dodatecne', 1);
+        self::assertSame([0.0, 300000.0], [(float) $draft['last_known_tax_suggested'], (float) $draft['last_known_loss_suggested']]);
+    }
+
+    /** Z nečitelného XML ani z dodatečného neznámého pořadí se nic neodhaduje. */
+    #[DataProvider('types')]
+    public function testUnreadableOrUnorderedFilingIsNotGuessed(string $type): void
+    {
+        $this->prepare($type);
+        $this->finalize($type, 'radne', 1, 600000);
+        $this->file($type, 'radne');
+        $form = $type === 'po' ? 'DPPDP9' : 'DPFDP7';
+        $attribute = $type === 'po' ? 'dapdpp_forma' : 'dap_typ';
+        foreach (['<rozbité', "<Pisemnost><$form><VetaD $attribute=\"D\"/></$form></Pisemnost>"] as $xml) {
+            $id = $this->submissions->archive($this->supplierId, strtolower($form), self::YEAR, null, null, $xml, [], 'passed', [], $this->userId);
+            $this->submissions->markSubmitted($id, $this->supplierId, '2048-09-01 10:00:00', 'TEST-X', $this->userId);
+            $draft = $this->get($type, 'dodatecne', 1);
+            self::assertNull($draft['last_known_tax_suggested']);
+            self::assertStringContainsString('nejde spolehlivě určit', implode("\n", $draft['warnings']));
+            $this->db->pdo()->prepare('DELETE FROM tax_submissions WHERE id = ?')->execute([$id]);
+        }
+    }
+
+    private function prepare(string $type): void
+    {
+        if ($type === 'po') {
+            return;
+        }
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET taxpayer_type = 'fo', accounting_mode = 'tax_evidence', company_name = 'Jan Novák', dic = 'CZ7801011234' WHERE id = ?")
+            ->execute([$this->supplierId]);
+        $snapshot = json_encode(['year' => self::YEAR, 'journal' => ['totals' => [], 'rows' => []]], JSON_THROW_ON_ERROR);
+        $pdo->prepare("INSERT INTO tax_evidence_closings (supplier_id, year, status, checklist, source_snapshot, source_hash, row_version, finalized_at, finalized_by)
+             VALUES (?, ?, 'final', '{}', ?, ?, 1, NOW(), ?)")
+            ->execute([$this->supplierId, self::YEAR, $snapshot, hash('sha256', $snapshot), $this->userId]);
+    }
+
+    /** Uloží vstupy se zadaným základem, finalizuje a vrátí daň. */
+    private function finalize(string $type, string $variant, int $seq, int $base): float
+    {
+        $inputs = $type === 'fo' ? ['s6_employment' => ['income' => $base, 'withholding' => 0]] : [
+            'manual_increase_items' => $base > 0 ? [['text' => 'Syntetická úprava', 'amount' => $base]] : [],
+            'manual_decrease_items' => $base < 0 ? [['text' => 'Syntetická úprava', 'amount' => -$base]] : [],
+        ];
+        if ($variant === 'dodatecne') {
+            $inputs += ['d_zjist' => (self::YEAR + 1) . '-09-01', 'amend_reason' => 'Syntetický důvod.'];
+        }
+        $state = $this->put($type, $variant, $seq, $inputs);
+        $final = $this->call('finalize', 'POST', $type, $variant, $seq, ['row_version' => $state['return']['row_version']]);
+        self::assertSame('final', $final['return']['status']);
+        return (float) ($type === 'po' ? $final['computed']['summary']['total_tax'] : $final['computed']['tax']);
+    }
+
+    private function put(string $type, string $variant, int $seq, array $inputs): array
+    {
+        $version = $this->get($type, $variant, $seq)['return']['row_version'];
+        return $this->call('putInputs', 'PUT', $type, $variant, $seq, ['row_version' => $version, 'inputs' => $inputs]);
+    }
+
+    private function get(string $type, string $variant, int $seq): array
+    {
+        return $this->call('get', 'GET', $type, $variant, $seq);
+    }
+
+    private function reopen(string $type, string $variant, int $seq = 1): void
+    {
+        $this->call('reopen', 'POST', $type, $variant, $seq, ['row_version' => $this->get($type, $variant, $seq)['return']['row_version']]);
+    }
+
+    /** Stáhne XML do archivu a označí ho za podané. */
+    private function file(string $type, string $variant, string $at = '2048-03-01 10:00:00', int $seq = 1): int
+    {
+        $this->xml($type, $variant, $seq);
+        $id = (int) (new TaxReturnRepository($this->db))->find($this->supplierId, self::YEAR, $type, $variant, $seq)['last_submission_id'];
+        self::assertNotNull($this->submissions->markSubmitted($id, $this->supplierId, $at, 'TEST-' . $id, $this->userId));
+        return $id;
+    }
+
+    private function xml(string $type, string $variant, int $seq): string
+    {
+        $response = $this->action->xml($this->request('GET', $type, $variant, $seq), new Psr7Response(), ['type' => $type, 'year' => (string) self::YEAR]);
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame('passed', $response->getHeaderLine('X-Validation-Status'));
+        return (string) $response->getBody();
+    }
+
+    private function assertBlock(string $type, int $seq, float $new, float $last): void
+    {
+        $block = $this->get($type, 'dodatecne', $seq)['computed']['amendment'];
+        self::assertSame([$new, $last, $new - $last], [(float) $block['new_tax'], (float) $block['last_known_tax'], (float) $block['tax_difference']]);
+        $xml = $this->xml($type, 'dodatecne', $seq);
+        if ($type === 'po') {
+            self::assertStringContainsString('kc_dppiv2="' . (int) $last . '"', $xml);
+            self::assertStringContainsString('kc_dppiv3="' . (int) ($new - $last) . '"', $xml);
+        }
+    }
+
+    private function warnings(string $type, int $seq): string
+    {
+        return implode("\n", $this->get($type, 'dodatecne', $seq)['warnings']);
+    }
+
+    private function call(string $method, string $http, string $type, string $variant, int $seq, array $body = []): array
+    {
+        $response = $this->action->$method($this->request($http, $type, $variant, $seq, $body), new Psr7Response(), ['type' => $type, 'year' => (string) self::YEAR]);
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        return json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    private function request(string $http, string $type, string $variant, int $seq, array $body = []): \Psr\Http\Message\ServerRequestInterface
+    {
+        return (new ServerRequestFactory())->createServerRequest($http, "/api/tax-return/$type/" . self::YEAR)
+            ->withQueryParams(['variant' => $variant, 'seq' => (string) $seq])
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'accountant'])
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
+            ->withParsedBody($body);
+    }
+}

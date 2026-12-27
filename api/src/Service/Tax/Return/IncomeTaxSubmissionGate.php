@@ -357,6 +357,16 @@ final class IncomeTaxSubmissionGate
     }
 
     /**
+     * Doloženě podaná přiznání daného roku od nejstaršího záznamu archivu. Co je důkaz, určuje {@see history()}.
+     *
+     * @return list<array{id:int,sha:string,filed:bool,pending:list<'epo'|'isds'>,variant:?string,variant_seq:?int,submitted_at:?string}>
+     */
+    public function filed(int $supplierId, int $year, string $type): array
+    {
+        return array_values(array_filter($this->history($supplierId, $year, $type), static fn (array $row): bool => $row['filed']));
+    }
+
+    /**
      * Co se s XML přiznání daného roku dělo: jediný dotaz pro podané i rozjeté odeslání.
      *
      * Podané je XML přijaté, ručně zapsané (identifikátor nebo autor), s potvrzeným ostrým pokusem EPO nebo

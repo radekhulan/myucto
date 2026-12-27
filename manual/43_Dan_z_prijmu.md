@@ -966,14 +966,23 @@ záznam za totéž období.
   **pořadí (č. N)**, tlačítko **Nové dodatečné** a **časová osa** dosavadních podání za období
   (stav, kdy bylo změněno/podáno).
 
-**Poslední známá daň** se odvozuje z **naposledy pravomocně stanovené daně** (§ 141 odst. 1 DŘ) -
-tedy z posledního finalizovaného přiznání v řetězu **řádné → opravné → dodatečné č. 1 → č. 2 → ...**
-Systém ji u nového dodatečného předvyplní (lze ručně přepsat); rozdíl proti nově zjištěné dani se
-promítne do formuláře. Dodatečné přiznání č. N tedy vždy navazuje na to předchozí, ne na řádné.
+**Poslední známá daň** je daň, jak ji dosud pravomocně stanovil správce daně (§ 141 odst. 1 DŘ).
+Aplikace ji u dodatečného předvyplní z **posledního podaného přiznání**, které tomu počítanému
+předchází v řetězu **řádné → opravné → dodatečné č. 1 → č. 2 → ...** Rozdíl proti nově zjištěné dani
+se promítne do formuláře.
+
+- Podané je přiznání, jehož podání je doložené v archivu podání. Přiznání, které je jen finalizované,
+  základ nemění. Když podané přiznání vrátíte, přepočtete a znovu finalizujete, rozdíl se dál počítá
+  proti částkám, které jste skutečně podali.
+- Pokud v archivu není doložené žádné podání (podávali jste mimo aplikaci), předvyplní se částka
+  z posledního finálního přiznání a aplikace na to upozorní. Podání v archivu zaznamenejte, nebo částku ověřte.
+- Pokud částky z podaných přiznání nejde spolehlivě určit, aplikace je neodhaduje a vyzve vás k ručnímu zadání.
+- Aplikace předpokládá, že finanční úřad daň stanovil podle vašeho podání. Stanovil-li ji jinak, přepište
+  částku podle jeho rozhodnutí. Ruční hodnota má vždy přednost. Když se liší od podaného přiznání, aplikace na to upozorní.
 
 U **DPPO** se vyplní celý IV. oddíl: poslední známá a nově zjištěná daň s rozdílem (ř. 1 až 3)
 a poslední známá a nově zjištěná **daňová ztráta** s rozdílem (ř. 4 až 6). Poslední známou
-ztrátu aplikace předvyplní z předchozího přiznání, lze ji přepsat. Dodatečné přiznání tak
+ztrátu aplikace předvyplní ze stejného přiznání jako daň, lze ji přepsat. Dodatečné přiznání tak
 podáte i tehdy, když se mění jen ztráta. **Důvody podání** se přenesou do zvláštní přílohy XML.
 V. oddíl a žádost o vrácení přeplatku se u dodatečného přiznání nevyplňují.
 

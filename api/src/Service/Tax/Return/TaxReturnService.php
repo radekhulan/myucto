@@ -25,8 +25,8 @@ use MyInvoice\Service\Validation\XmlSchemaValidator;
  *
  * Druh přiznání (`$variant`, DP v2 fáze 2): řádné / opravné (před lhůtou) / dodatečné
  * (§141 DŘ, po lhůtě). Opravné = plná náhrada řádného. Dodatečné se podává rozdílově
- * vůči poslední známé dani (derivace z předchozího finalizovaného řádného/opravného
- * přiznání, {@see TaxReturnRepository::findLastKnownTax}) + datum zjištění + důvody.
+ * vůči poslední známé dani (derivace z předchozího doloženě podaného
+ * přiznání, {@see LastKnownTaxBaseline}) + datum zjištění + důvody.
  */
 final class TaxReturnService
 {
@@ -154,8 +154,8 @@ final class TaxReturnService
                 'warnings' => (array) ($stored['warnings'] ?? []),
             ]
             : ($tolerateInvalidInputs
-                ? $this->computeDraft($supplierId, $year, $type, (array) $row['inputs'], $variant)[0]
-                : $this->compute($supplierId, $year, $type, (array) $row['inputs'], $variant));
+                ? $this->computeDraft($supplierId, $year, $type, (array) $row['inputs'], $variant, $seq)[0]
+                : $this->compute($supplierId, $year, $type, (array) $row['inputs'], $variant, variantSeq: $seq));
         if ($row['status'] !== 'final' && $variant === 'radne') {
             $computation['warnings'] = array_values(array_unique(array_merge($computation['warnings'], self::paidAdvancesMismatchWarnings(
                 $this->resolvePaidAdvances($supplierId, $year, $type, (array) $row['inputs'])['mismatch'],
@@ -185,18 +185,22 @@ final class TaxReturnService
                 is_array($row['computed']) ? $row['computed'] : [], (array) $row['inputs'])
             : null;
 
+        // Finální přiznání drží částky, se kterými bylo spočítané; pozdější podání je nemění.
+        $storedBlock = $row['status'] === 'final' ? (array) ($computation['result']['amendment'] ?? []) : [];
+        $lastKnown = match (true) {
+            $variant !== 'dodatecne' => [],
+            $storedBlock !== [] => ['tax' => $storedBlock['last_known_tax'] ?? null, 'loss' => $storedBlock['last_known_loss'] ?? null],
+            default => (new LastKnownTaxBaseline($this->db))->forAdditional($supplierId, $year, $type, $seq),
+        };
+
         return [
             'return' => $this->publicRow($row),
             'form_code' => $type === 'po' ? 'dppdp9' : 'dpfdp7',
             'variant' => $variant,
             'variant_seq' => $seq,
             'available_variants' => $this->returns->listVariants($supplierId, $year, $type),
-            'last_known_tax_suggested' => $variant === 'dodatecne'
-                ? $this->returns->findLastKnownTax($supplierId, $year, $type, false)
-                : null,
-            'last_known_loss_suggested' => $variant === 'dodatecne' && $type === 'po'
-                ? $this->returns->findLastKnownLoss($supplierId, $year)
-                : null,
+            'last_known_tax_suggested' => $lastKnown['tax'] ?? null,
+            'last_known_loss_suggested' => $lastKnown['loss'] ?? null,
             // Finalizované DPPO: odpovídá účetnictví období ještě stavu při finalizaci?
             // null = nelze posoudit (koncept, DPFO, finalizace bez otisku i bez uloženého VH).
             // Důvod a u přiznání bez otisku rozdíl VH viz books_current_reason / books_vh.
@@ -581,7 +585,7 @@ final class TaxReturnService
         if ($row['status'] === 'final') {
             throw new TaxReturnException('already_final', 'Přiznání je již finální.', 409);
         }
-        $computation = $this->compute($supplierId, $year, $type, (array) $row['inputs'], $variant, lockConstants: true);
+        $computation = $this->compute($supplierId, $year, $type, (array) $row['inputs'], $variant, lockConstants: true, variantSeq: $seq);
         $nonprofit = isset($computation['podklady']['nonprofit_calculation']);
         if ($nonprofit && (($userId ?? 0) <= 0 || !is_string($expectedNonprofitFilingProofHash) || !hash_equals($computation['podklady']['nonprofit_calculation']['filing_proof_hash'], $expectedNonprofitFilingProofHash))) {
             throw new TaxReturnException('nonprofit_dppo_filing_proof_changed', 'Podklady přiznání se změnily. Načtěte výpočet a znovu potvrďte jeho aktuální důkaz.', 409);
@@ -1415,7 +1419,7 @@ final class TaxReturnService
                 $seq = $this->resolveSeq($supplierId, $year, $type, $variant, $variantSeq);
                 $row = $this->returns->find($supplierId, $year, $type, $variant, $seq);
                 $inputs = (array) ($row['inputs'] ?? []);
-                $computation = $this->compute($supplierId, $year, $type, $inputs, $variant);
+                $computation = $this->compute($supplierId, $year, $type, $inputs, $variant, variantSeq: $seq);
                 $built = $this->buildDppoXml($supplierId, $year, $inputs, $computation, $variant, $seq);
                 $xsd = $this->xmlValidator->validate($built['xml'], 'dppdp9');
                 $built['form_code'] = 'dppdp9-preview';
@@ -1438,7 +1442,7 @@ final class TaxReturnService
         $seq = $this->resolveSeq($supplierId, $year, $type, $variant, $variantSeq);
         $row = $this->returns->find($supplierId, $year, $type, $variant, $seq);
         $inputs = $row !== null ? (array) $row['inputs'] : [];
-        $computation = $this->compute($supplierId, $year, $type, $inputs, $variant);
+        $computation = $this->compute($supplierId, $year, $type, $inputs, $variant, variantSeq: $seq);
         // Pracovní náhled, nic zmrazené — zastoupení k dnešku (viz representationMeta()).
         $meta = ['verze_sw' => $this->loadAppVersion() ?? '0']
             + $this->amendmentXmlMeta($type, $variant, $computation['result'])
@@ -1560,7 +1564,7 @@ final class TaxReturnService
         $this->assertAccountingDecree($supplierId, $year, $type, Dppo504CapabilityService::EXPORT_XML);
         $inputs = $row !== null ? (array) $row['inputs'] : [];
 
-        $computation = $this->compute($supplierId, $year, $type, $inputs, $variant);
+        $computation = $this->compute($supplierId, $year, $type, $inputs, $variant, variantSeq: $seq);
         return [
             'built' => $this->buildDppoXml($supplierId, $year, $inputs, $computation, $variant, $seq),
             'computation' => $computation,
@@ -2409,9 +2413,12 @@ final class TaxReturnService
      * @param bool $lockConstants u DPPO 504 zamkne do konce transakce konstanty, ze kterých se počítá daň i lhůty ztráty:
      *        uložení vstupů, finalizace, brána podání a použití daňové úspory. Čtení nezamyká.
      *        Odečet ztráty zamyká konstanty navíc sám ({@see TaxLossService::allocationPlan()}), i u vyhlášky 500 a DPFO.
+     * @param ?int $variantSeq pořadí dodatečného přiznání, podle něj se hledá předchozí podané. Null má dopočet
+     *        finálního přiznání bez uloženého výpočtu, jehož rozdíl se dál počítá z posledního finálního, a volání,
+     *        která rozdílový blok nečtou.
      * @return array{result:array<string,mixed>,podklady:array<string,mixed>,warnings:list<string>}
      */
-    private function compute(int $supplierId, int $year, string $type, array $inputs, string $variant = 'radne', ?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $problems = null, array $keepNegativeLines = [], bool $lockConstants = false): array
+    private function compute(int $supplierId, int $year, string $type, array $inputs, string $variant = 'radne', ?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $problems = null, array $keepNegativeLines = [], bool $lockConstants = false, ?int $variantSeq = null): array
     {
         $this->assertAccountingDecree($supplierId, $year, $type);
         try {
@@ -2574,7 +2581,7 @@ final class TaxReturnService
         // Dodatečné přiznání — rozdílový blok vůči poslední známé dani.
         if ($variant === 'dodatecne') {
             $base220 = (float) ($result['summary']['base_after_partners'] ?? $result['summary']['base'] ?? 0);
-            $amend = $this->amendmentBlock($supplierId, $year, $type, $inputs, $newTax, $type === 'po' ? max(0.0, -$base220) : null);
+            $amend = $this->amendmentBlock($supplierId, $year, $type, $inputs, $newTax, $type === 'po' ? max(0.0, -$base220) : null, $variantSeq);
             $result['amendment'] = $amend;
             if (!empty($amend['warnings'])) {
                 $warnings = array_merge($warnings, $amend['warnings']);
@@ -2592,13 +2599,13 @@ final class TaxReturnService
      * @param array<string,mixed> $inputs
      * @return array{0:array{result:array<string,mixed>,podklady:array<string,mixed>,warnings:list<string>},1:?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems}
      */
-    private function computeDraft(int $supplierId, int $year, string $type, array $inputs, string $variant, bool $lockConstants = false): array
+    private function computeDraft(int $supplierId, int $year, string $type, array $inputs, string $variant, ?int $variantSeq = null, bool $lockConstants = false): array
     {
         if (!$this->isNonprofit($supplierId, $year, $type)) {
-            return [$this->compute($supplierId, $year, $type, $inputs, $variant, lockConstants: $lockConstants), null];
+            return [$this->compute($supplierId, $year, $type, $inputs, $variant, lockConstants: $lockConstants, variantSeq: $variantSeq), null];
         }
         [$computation, $invalid, $problems] = \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems::run($inputs,
-            fn (\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $collector): array => $this->compute($supplierId, $year, $type, $collector->inputs(), $variant, $collector, lockConstants: $lockConstants));
+            fn (\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $collector): array => $this->compute($supplierId, $year, $type, $collector->inputs(), $variant, $collector, lockConstants: $lockConstants, variantSeq: $variantSeq));
         if ($invalid !== []) {
             $computation['podklady']['invalid_inputs'] = $this->withSources($supplierId, $invalid);
             array_unshift($computation['warnings'], array_filter($invalid, static fn (array $item): bool => $item['removal'] !== null) !== []
@@ -2673,7 +2680,7 @@ final class TaxReturnService
 
     /**
      * Rozdílový blok dodatečného přiznání: poslední známá daň (ruční vstup má přednost,
-     * jinak z předchozího finalizovaného řádného/opravného), nově zjištěná daň, rozdíl.
+     * jinak {@see LastKnownTaxBaseline}), nově zjištěná daň, rozdíl.
      * U DPPO totéž pro daňovou ztrátu (IV. oddíl ř. 4 až 6).
      *
      * @param array<string,mixed> $inputs
@@ -2681,14 +2688,23 @@ final class TaxReturnService
      * @return array{new_tax:float,last_known_tax:float,tax_difference:float,d_zjist:string,reason:string,warnings:list<string>,
      *   new_loss?:float,last_known_loss?:float,loss_difference?:float}
      */
-    private function amendmentBlock(int $supplierId, int $year, string $type, array $inputs, float $newTax, ?float $newLoss): array
+    private function amendmentBlock(int $supplierId, int $year, string $type, array $inputs, float $newTax, ?float $newLoss, ?int $seq): array
     {
         $warnings = [];
         $manualLast = isset($inputs['last_known_tax']) ? (float) $inputs['last_known_tax'] : null;
-        $derivedLast = $this->returns->findLastKnownTax($supplierId, $year, $type, false);
+        $manualLoss = $newLoss !== null && isset($inputs['last_known_loss']) ? (float) $inputs['last_known_loss'] : null;
+        $baseline = $seq !== null
+            ? (new LastKnownTaxBaseline($this->db))->forAdditional($supplierId, $year, $type, $seq)
+            : [
+                'source' => null, 'final_differs' => false,
+                'tax' => $this->returns->findLastKnownTax($supplierId, $year, $type, false),
+                'loss' => $newLoss === null ? null : $this->returns->findLastKnownLoss($supplierId, $year),
+            ];
+        $derivedLast = $baseline['tax'];
         $lastKnown = $manualLast ?? $derivedLast ?? 0.0;
 
-        if ($manualLast === null && $derivedLast === null) {
+        array_push($warnings, ...self::baselineWarnings($baseline, $manualLast, $manualLoss, $newLoss !== null));
+        if ($manualLast === null && $derivedLast === null && $baseline['source'] !== LastKnownTaxBaseline::UNKNOWN) {
             $warnings[] = 'Dodatečné přiznání: není k dispozici poslední známá daň (žádné finalizované '
                 . 'řádné/opravné přiznání za období) — zadejte ji ručně, jinak se rozdíl počítá proti nule.';
         }
@@ -2698,9 +2714,7 @@ final class TaxReturnService
         $loss = [];
         $lossDiff = 0.0;
         if ($newLoss !== null) {
-            $lastLoss = round(isset($inputs['last_known_loss'])
-                ? (float) $inputs['last_known_loss']
-                : ($this->returns->findLastKnownLoss($supplierId, $year) ?? 0.0), 2);
+            $lastLoss = round($manualLoss ?? $baseline['loss'] ?? 0.0, 2);
             $lossDiff = round($newLoss - $lastLoss, 2);
             $loss = ['new_loss' => round($newLoss, 2), 'last_known_loss' => $lastLoss, 'loss_difference' => $lossDiff];
             if ($lossDiff > 0) {
@@ -2727,6 +2741,37 @@ final class TaxReturnService
             'reason' => $this->text($inputs['amend_reason'] ?? '', 2000),
             'warnings' => $warnings,
         ] + $loss;
+    }
+
+    /**
+     * Upozornění na původ poslední známé daně a ztráty. Formulář předvyplněné částky ukládá jako ruční, proto se
+     * ruční hodnota shodná s odvozenou bere jako převzatá.
+     *
+     * @param array{source:?string,tax:?float,loss:?float,final_differs:bool} $baseline
+     * @return list<string>
+     */
+    private static function baselineWarnings(array $baseline, ?float $manualTax, ?float $manualLoss, bool $withLoss): array
+    {
+        $changed = static fn (?float $manual, ?float $derived): bool => $manual !== null && $derived !== null && abs($manual - $derived) >= 0.005;
+        $overridden = $changed($manualTax, $baseline['tax']) || $changed($manualLoss, $baseline['loss']);
+        $what = 'Dodatečné přiznání: ';
+
+        return match (true) {
+            $baseline['source'] === LastKnownTaxBaseline::UNKNOWN && ($manualTax === null || ($withLoss && $manualLoss === null)) =>
+                [$what . 'poslední známou daň' . ($withLoss ? ' a ztrátu' : '') . ' z podaných přiznání nejde spolehlivě určit. '
+                    . 'Zadejte ' . ($withLoss ? 'je' : 'ji') . ' ručně podle podaného přiznání nebo rozhodnutí finančního úřadu, jinak se rozdíl počítá proti nule.'],
+            $baseline['source'] === LastKnownTaxBaseline::FINAL && !$overridden =>
+                [$what . 'poslední známá daň je z finálního přiznání, které v archivu podání nemá doklad o podání. '
+                    . 'Ověřte, že bylo podané s těmito částkami.'],
+            $baseline['source'] === LastKnownTaxBaseline::FILED && $overridden =>
+                [$what . 'zadaná poslední známá daň' . ($withLoss ? ' nebo ztráta' : '') . ' se liší od podaného přiznání (daň '
+                    . number_format((float) $baseline['tax'], 0, ',', ' ') . ' Kč' . ($withLoss ? ', ztráta ' . number_format((float) $baseline['loss'], 0, ',', ' ') . ' Kč' : '')
+                    . '). Ponechte ji, jen když ji doložíte, třeba rozhodnutím finančního úřadu.'],
+            $baseline['source'] === LastKnownTaxBaseline::FILED && $baseline['final_differs'] =>
+                [$what . 'poslední finální přiznání má jiné částky než podané, rozdíl se počítá proti podanému. '
+                    . 'Pokud jste podali i to finální, zaznamenejte jeho podání v archivu podání.'],
+            default => [],
+        };
     }
 
     /**
@@ -3198,7 +3243,7 @@ final class TaxReturnService
         $seq = $this->resolveSeq($supplierId, $year, $type, $variant, $variantSeq);
         $row = $this->returns->find($supplierId, $year, $type, $variant, $seq);
         $inputs = $row !== null ? (array) $row['inputs'] : [];
-        $computation = $this->computeDraft($supplierId, $year, $type, $inputs, $variant)[0];
+        $computation = $this->computeDraft($supplierId, $year, $type, $inputs, $variant, $seq)[0];
         return $this->preFinalizeChecks->run($supplierId, $year, $type, $inputs, $computation);
     }
 
