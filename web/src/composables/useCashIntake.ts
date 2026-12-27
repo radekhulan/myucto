@@ -18,6 +18,7 @@ export function useCashIntake(direct: () => boolean = () => false) {
   const suppliers = useSupplierStore()
   const available = computed(() => canImportCashReceipts(auth))
   const settings = ref<CashIntakeSettings>()
+  const mixedImport = computed(() => !!settings.value && (settings.value.mode !== 'invoice' || settings.value.settle_invoices))
   const batch = ref<{ ids: number[]; automatic: boolean; direct: boolean }>()
   const enabled = ref(false)
   const loading = ref(false)
@@ -37,7 +38,7 @@ export function useCashIntake(direct: () => boolean = () => false) {
     pending = cashIntakeApi.settings().then(value => {
       if (current !== version) return
       settings.value = value
-      enabled.value = cash || value.mode !== 'invoice' || value.settle_invoices
+      enabled.value = cash || mixedImport.value
     }).catch(() => undefined).finally(() => {
       if (current === version) loading.value = false
     })
@@ -50,12 +51,12 @@ export function useCashIntake(direct: () => boolean = () => false) {
     if (pending) await pending
     if (version !== current) return
     if (enabled.value && available.value) {
-      const manual = settings.value?.mode === 'invoice' && !settings.value.settle_invoices
+      const manual = !!settings.value && !mixedImport.value
       batch.value = { ids, automatic: fresh && automatic.value && autoIssue.value, direct: direct() || manual }
     } else {
       otherwise()
     }
   }
 
-  return { available, settings, batch, enabled, automatic, autoIssue, review, loading }
+  return { available, settings, mixedImport, batch, enabled, automatic, autoIssue, review, loading }
 }

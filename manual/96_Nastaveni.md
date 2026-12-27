@@ -6,6 +6,8 @@
 
 ## 96.1 Kdy to potřebujete
 
+V části **Fakturace** najdete obecná nastavení, **Číslování faktur**, **Číselník řad** a podle oprávnění i **E-mailové šablony**. V úzkém okně vyberte požadovanou část přímo ze seznamu pod nadpisem.
+
 Na záložce **Schvalování dokladů** lze připravit a vyzkoušet [Flow dokladů](127_Flow_dokladu.md) včetně pravidel, zástupů, kontroly nákupu a úhrad.
 
 <!-- cols: 36 38 26 -->
@@ -232,7 +234,7 @@ může být jen stejný nebo kratší. Podrobnosti jsou v [101. Bezpečnost](101
 
 Firemní šablonu může upravit správce s právem zápisu do nastavení firmy. V klientském portálu ji může upravit klient-admin s úrovní **Zápis** u **Nastavení firmy**.
 
-1. Otevřete `Firma → Nastavení` a záložku **E-mailové šablony**. V klientském portálu otevřete `Nastavení firmy` a stejnou záložku.
+1. Otevřete `Firma → Nastavení → Fakturace → E-mailové šablony`. V klientském portálu otevřete `Nastavení firmy → E-mailové šablony`.
 2. Zkontrolujte název firmy v horní části stránky. Seznam ukazuje každou podporovanou šablonu v češtině i angličtině a zdroj právě používaného obsahu.
 3. U vybraného typu zprávy a jazyka klikněte na **Upravit**. Editor předvyplní obsah, který firma skutečně dědí. Rozbalte **Proměnné** pro seznam dostupných proměnných a jejich popis; **Náhled** zobrazí výsledek na syntetických datech.
 4. Upravte předmět, HTML tělo a textové tělo a klikněte na **Uložit**. Uloží se samostatná firemní kopie všech tří částí. Tlačítkem **Používat společnou šablonu** se firemní úprava odstraní a znovu se použije zděděný obsah.
@@ -1343,7 +1345,7 @@ Smlouvu zpráv a ověření podpisu popisuje [§ 103.9.27](103_API.md#103927-odc
 
 ### 96.16.15 AI a pokladna
 
-V `Firma → Nastavení → AI a pokladna` nastavte postup pro aktuální firmu. Výchozí volba **Ponechat přijaté faktury** zachovává dosavadní import. Pro občasnou práci s hotovostí stačí použít **AI účtenky** přímo v pokladně nebo **Uhradit z pokladny** v seznamu přijatých faktur.
+V `Firma → Nastavení → AI a pokladna` nastavte postup pro aktuální firmu. Výchozí volba **Ponechat přijaté faktury** zachovává dosavadní import. Pro občasnou práci s hotovostí stačí použít `Peníze → AI účtenky` nebo **Uhradit z pokladny** v seznamu přijatých faktur.
 
 - **Navrhovat VPD pro hotovostní účtenky** otevře kontrolu s návrhem samostatných nákupů. Vystavení potvrdíte ručně.
 - **Rozlišovat účtenky a faktury podle platby** umožní navíc zapnout automatické vystavení. Samotná změna režimu nic nezaúčtuje.

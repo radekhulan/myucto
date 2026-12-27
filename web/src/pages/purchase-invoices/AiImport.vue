@@ -31,7 +31,8 @@ const auth = useAuthStore()
 const suppliers = useSupplierStore()
 const cashSource = computed(() => router.currentRoute?.value.query.cash === '1')
 const cashRegisterId = computed(() => Number(router.currentRoute?.value.query.cash_register_id) || undefined)
-const { available, settings, batch, enabled, automatic, autoIssue, review, loading: cashLoading } = useCashIntake(() => cashSource.value)
+const { available, settings, mixedImport, batch, enabled, automatic, autoIssue, review, loading: cashLoading } = useCashIntake(() => cashSource.value)
+const receipts = computed(() => cashSource.value && available.value)
 const cashDocuments = ref<Record<number, number>>({})
 function converted(invoiceId: number, cashId: number) {
   cashDocuments.value[invoiceId] = cashId
@@ -460,13 +461,14 @@ watch(credsLoaded, loaded => {
   if (file && !aiBusy.value) captureCrop.start([file])
 })
 
-watch(() => suppliers.currentSupplierId, () => {
+watch([() => suppliers.currentSupplierId, cashSource], () => {
   contextVersion++
   cashDocuments.value = {}
   aiCreds.value = null
   quotaRejected.value = false
   credsLoaded.value = false
   captureCrop.cancel()
+  crop.cancel()
   aiPdfFile.value = null
   aiResult.value = null
   resetPdfSplit()
@@ -491,17 +493,22 @@ watch(() => suppliers.currentSupplierId, () => {
 <template>
   <div class="max-w-4xl">
     <div class="mb-4">
-      <h1 class="text-2xl font-semibold">{{ t(enabled ? 'cash_intake.import_title' : 'integrations.ai.import_title') }}</h1>
-      <p class="text-sm text-neutral-500 mt-0.5">{{ t(enabled ? 'cash_intake.import_subtitle' : 'integrations.ai.import_subtitle') }}</p>
+      <h1 class="text-2xl font-semibold">{{ t(receipts ? 'cash_intake.import_title' : 'integrations.ai.import_title') }}</h1>
+      <p class="text-sm text-neutral-500 mt-0.5">{{ t(receipts ? 'cash_intake.import_subtitle' : enabled ? 'cash_intake.mixed_subtitle' : 'integrations.ai.import_subtitle') }}</p>
+      <RouterLink v-if="receipts && auth.canWrite('settings.company.write')" to="/admin/settings?tab=cash-intake" class="inline-block mt-1 text-xs text-primary-700 underline">
+        {{ t('cash_intake.settings') }}
+      </RouterLink>
     </div>
 
-    <section v-if="available && canExtract && aiConfigured" class="mb-4 space-y-2 rounded-md border border-primary-200 bg-primary-50 p-4 text-sm">
-      <label class="flex items-start gap-2 font-medium">
-        <input v-model="enabled" type="checkbox" class="mt-0.5 h-4 w-4 accent-primary-600" :disabled="aiBusy || cashLoading" data-test="cash-review" />
-        {{ t('cash_intake.enable') }}
+    <section v-if="!cashSource && mixedImport && canExtract && aiConfigured" class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+      <label class="flex flex-wrap items-center gap-2 font-medium">
+        {{ t('cash_intake.batch_mode') }}
+        <select v-model="enabled" class="rounded-md border border-neutral-300 bg-surface px-3 py-2" :disabled="aiBusy || cashLoading" data-test="cash-review">
+          <option :value="true">{{ t('cash_intake.mixed') }}</option>
+          <option :value="false">{{ t('cash_intake.invoices_only') }}</option>
+        </select>
       </label>
-      <p v-if="enabled" class="text-xs text-neutral-600">{{ t('cash_intake.review_hint') }}</p>
-      <label v-if="automatic" class="flex items-start gap-2 font-medium text-warning-700">
+      <label v-if="automatic" class="order-last w-full flex items-start gap-2 font-medium text-warning-700">
         <input v-model="autoIssue" type="checkbox" class="mt-0.5 h-4 w-4 accent-primary-600" :disabled="aiBusy" data-test="cash-auto" />
         {{ t('cash_intake.automatic') }}
       </label>
@@ -537,8 +544,8 @@ watch(() => suppliers.currentSupplierId, () => {
 
     <!-- AI PDF extract (primární akce — jen když je aktivní provider nakonfigurován) -->
     <div v-if="canExtract && aiConfigured" data-test="ai-extraction-upload" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
-      <h2 class="text-sm font-medium text-neutral-700 mb-2">{{ t(enabled ? 'cash_intake.extract_title' : 'integrations.ai.extract_title') }}</h2>
-      <p class="text-xs text-neutral-500 mb-4">{{ t(enabled ? 'cash_intake.extract_hint' : 'integrations.ai.extract_hint') }}</p>
+      <h2 class="text-sm font-medium text-neutral-700 mb-2">{{ t(receipts ? 'cash_intake.extract_title' : 'integrations.ai.extract_title') }}</h2>
+      <p class="text-xs text-neutral-500 mb-4">{{ t(receipts ? 'cash_intake.extract_hint' : enabled ? 'cash_intake.review_hint' : 'integrations.ai.extract_hint') }}</p>
 
       <div class="space-y-3">
         <div v-if="spreadsheetPicked" data-test="ai-spreadsheet-hint" class="rounded-md border border-primary-500/30 bg-primary-50 px-4 py-3 text-sm text-primary-700 space-y-2">
@@ -566,7 +573,7 @@ watch(() => suppliers.currentSupplierId, () => {
             <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 0 1-.88-7.9 5 5 0 0 1 9.9-1A5.5 5.5 0 0 1 18.5 16H17m-5-4v9m0-9l-3 3m3-3l3 3" />
           </svg>
           <div class="text-sm font-medium text-neutral-700">
-            {{ aiPdfFile ? aiPdfFile.name : t(enabled ? 'cash_intake.drop' : 'integrations.ai.drop_pdf') }}
+            {{ aiPdfFile ? aiPdfFile.name : t(receipts ? 'cash_intake.drop' : 'integrations.ai.drop_pdf') }}
           </div>
           <div v-if="aiPdfFile" class="text-xs text-neutral-500 mt-1">{{ Math.round(aiPdfFile.size / 1024) }} kB</div>
         </label>

@@ -19,6 +19,7 @@ const m = vi.hoisted(() => ({
   updateSupplier: vi.fn(),
   getStockAccountingMethod: vi.fn(),
   brandingWrite: true,
+  emailWrite: true,
   invoiceDefaultsWrite: true,
   payrollModuleDisabled: false,
   stockModuleDisabled: false,
@@ -69,7 +70,8 @@ vi.mock('@/stores/auth', () => ({
     get stockModuleDisabled() { return m.stockModuleDisabled },
     license: null,
     canRead: () => true,
-    canWrite: (permission: string) => (permission !== 'settings.branding' || m.brandingWrite) && (permission !== 'settings.invoice_defaults' || m.invoiceDefaultsWrite),
+    canWrite: (permission: string) => (permission !== 'settings.branding' || m.brandingWrite) && (permission !== 'settings.invoice_defaults' || m.invoiceDefaultsWrite)
+      && (permission !== 'settings.email_templates' || m.emailWrite),
   }),
 }))
 vi.mock('@/components/settings/AutomationPolicyBox.vue', () => ({ default: { template: '<div />' } }))
@@ -88,7 +90,7 @@ const SUPPLIER = {
 }
 
 function activeTabLabel(wrapper: ReturnType<typeof mount>): string {
-  const active = wrapper.findAll('nav button').find(b => b.classes().includes('border-primary-600'))
+  const active = wrapper.findAll('nav button').find(b => b.attributes('aria-current') === 'page')
   return active?.text() ?? ''
 }
 
@@ -102,6 +104,7 @@ async function mountSettings(tab?: string) {
 beforeEach(() => {
   vi.clearAllMocks()
   m.brandingWrite = true
+  m.emailWrite = true
   m.invoiceDefaultsWrite = true
   m.payrollModuleDisabled = false
   m.stockModuleDisabled = false
@@ -110,6 +113,34 @@ beforeEach(() => {
 })
 
 describe('Nastavení — adresovatelné záložky', () => {
+  it('seskupí fakturaci a synchronizuje podzáložky s výběrem v úzkém panelu', async () => {
+    const w = await mountSettings()
+    const main = w.get('nav')
+    expect(main.findAll('button')).toHaveLength(5)
+    await main.findAll('button')[1]!.trigger('click')
+    expect(w.findAll('nav')[1]!.findAll('button').map(b => b.text())).toEqual([
+      'settings.billing_general', 'settings.tab_numbering', 'settings.tab_number-series', 'settings.tab_email-templates',
+    ])
+    await w.findAll('nav')[1]!.findAll('button')[1]!.trigger('click')
+    const select = w.get('select[aria-label="settings.tabs_label"]')
+    expect(select.element).toHaveProperty('value', 'numbering')
+    await select.setValue('email-templates')
+    expect(m.replace).toHaveBeenLastCalledWith({ query: { tab: 'email-templates' } })
+    expect(activeTabLabel(w)).toBe('settings.tab_email-templates')
+    expect(main.get('[aria-current]').text()).toBe('settings.tab_documents')
+    w.unmount()
+  })
+
+  it('neukáže šablony bez oprávnění ani v úzkém panelu', async () => {
+    m.emailWrite = false
+    const w = await mountSettings('email-templates')
+    expect(activeTabLabel(w)).toBe('settings.tab_company')
+    await w.get('select[aria-label="settings.tabs_label"]').setValue('documents')
+    expect(w.text()).not.toContain('settings.tab_email-templates')
+    expect(w.find('[data-test="company-email-templates"]').exists()).toBe(false)
+    w.unmount()
+  })
+
   it('bez ?tab= otevře první záložku', async () => {
     expect(activeTabLabel(await mountSettings())).toBe('settings.tab_company')
   })

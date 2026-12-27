@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { canUsePurchaseAiExtraction } from '@/security/purchaseAiExtraction'
+import { canImportCashReceipts } from '@/composables/useCashIntake'
 import { hasFrameworkScope } from '@/security/frameworkScope'
 import { useSupplierStore } from '@/stores/supplier'
 import { useAutomationStore } from '@/stores/automation'
@@ -590,6 +591,7 @@ const navSections = computed<NavSection[]>(() => {
         { to: '/payment-cards',  label: t('payment_cards.nav'),  icon: ICONS.coin, permission: 'settings.bank_accounts' as PermissionKey },
         { to: '/credit-cards',   label: t('nav.credit_cards'),   icon: ICONS.payment_orders, permission: 'bank' as PermissionKey },
         ...(cashAvailable ? [{ to: '/accounting/cash', label: t('nav.accounting_cash'), icon: ICONS.cash, newTo: '/accounting/cash/new' }] : []),
+        ...(cashAvailable && canExtractPurchase.value && canImportCashReceipts(auth) ? [{ to: '/purchase-invoices/ai-import?cash=1', label: t('nav.ai_receipts'), icon: ICONS.ai }] : []),
         ...((isDoubleEntry || isTaxEvidence) && auth.hasCommercialFeatures ? [{ to: '/gopay', label: t('nav.gopay'), icon: ICONS.payment_orders, permission: 'bank' as PermissionKey }] : []),
       ],
     },

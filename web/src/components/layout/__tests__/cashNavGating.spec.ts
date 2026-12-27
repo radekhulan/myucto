@@ -14,6 +14,13 @@ const appLayout = readFileSync(resolve(process.cwd(), 'src/components/layout/App
 const router = readFileSync(resolve(process.cwd(), 'src/router/index.ts'), 'utf8')
 
 describe('položka Pokladna v menu', () => {
+  it('nabízí AI účtenky ihned pod pokladnou jen s oprávněním k vytěžení a příjmu účtenek', () => {
+    const lines = appLayout.split('\n')
+    const next = lines[lines.findIndex(line => line.includes("to: '/accounting/cash'")) + 1]
+    expect(next).toContain('cashAvailable && canExtractPurchase.value && canImportCashReceipts(auth)')
+    expect(next).toContain("to: '/purchase-invoices/ai-import?cash=1'")
+  })
+
   it('je podmíněná jen účetním režimem firmy, ne modulem účetnictví', () => {
     const index = appLayout.indexOf("to: '/accounting/cash'")
     expect(index).toBeGreaterThan(-1)

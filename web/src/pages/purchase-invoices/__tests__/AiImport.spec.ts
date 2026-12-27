@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore } from '@/stores/auth'
@@ -12,7 +13,8 @@ const m = vi.hoisted(() => ({ settings: vi.fn(), status: vi.fn(), extract: vi.fn
 vi.mock('@/api/cashIntake', () => ({ cashIntakeApi: { settings: m.settings } }))
 vi.mock('@/api/integrations', () => ({ integrationsApi: { getAiExtractionStatus: m.status, extractPdfAi: m.extract, planPdfAi: m.plan, extractPdfAiParts: m.extractParts } }))
 vi.mock('@/api/purchaseInvoices', () => ({ purchaseInvoicesApi: { listImportBatches: m.batches } }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: m.push }) }))
+const currentRoute = ref<{ query: { cash?: string } }>({ query: {} })
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: m.push, currentRoute }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn(), success: vi.fn() }) }))
 vi.mock('vue-i18n', async (importOriginal) => ({ ...(await importOriginal<typeof import('vue-i18n')>()), useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? key + JSON.stringify(params) : key }) }))
 
@@ -27,6 +29,13 @@ function setupRole(client = true) {
   auth.permissions = { purchase_invoices: 2, 'purchase_invoices.create': 2, 'purchase_invoices.extract': 2 }
   useSupplierStore().setAvailable([{ id: 1 }, { id: 2 }] as SupplierBrief[], 1)
   return auth
+}
+function setupCash() {
+  const auth = setupRole(false)
+  Object.assign(auth.permissions, {
+    cash: 2, 'cash.document.write': 2, 'purchase_invoices.transition': 2,
+    documents: 2, 'documents.upload': 2, 'documents.move': 2,
+  })
 }
 async function mountPage() {
   const w = mount(AiImport, { global: { stubs: { RouterLink: true, ExtractionReviewModal: true,
@@ -44,6 +53,8 @@ async function pickFiles(w: Awaited<ReturnType<typeof mountPage>>, names: string
 describe('klientský AI import přijatých faktur', () => {
   beforeEach(() => {
     localStorage.clear()
+    currentRoute.value = { query: {} }
+    m.settings.mockReset().mockResolvedValue({ mode: 'invoice', settle_invoices: false })
     setActivePinia(createPinia())
     m.status.mockReset().mockResolvedValue(status())
     m.extract.mockReset()
@@ -191,12 +202,53 @@ describe('klientský AI import přijatých faktur', () => {
     w.unmount()
   })
 
+  it('výchozí import je bez pokladny a přechod na účtenky nepřenese vybrané faktury', async () => {
+    setupCash()
+    const w = await mountPage()
+    expect(w.get('h1').text()).toBe('integrations.ai.import_title')
+    expect(w.find('[data-test="cash-review"]').exists()).toBe(false)
+    await pickFiles(w, ['synthetic-batch-42.pdf'])
+    expect(w.text()).toContain('synthetic-batch-42.pdf')
+    currentRoute.value = { query: { cash: '1' } }
+    await flushPromises()
+    expect(w.get('h1').text()).toBe('cash_intake.import_title')
+    expect(w.text()).not.toContain('synthetic-batch-42.pdf')
+    expect(w.find('[data-test="cash-review"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('přímý vstup z pokladny vyžaduje kontrolu i při firemní automatice', async () => {
+    setupCash()
+    currentRoute.value = { query: { cash: '1' } }
+    m.settings.mockResolvedValue({ mode: 'auto', auto_issue: true, cash_register_id: 8 })
+    m.extract.mockResolvedValue({ ok: true, purchase_invoice_id: 12, source: 'ai' })
+    const w = await mountPage()
+    expect(w.find('[data-test="cash-auto"]').exists()).toBe(false)
+    await pickFiles(w, ['receipt.pdf'])
+    await w.findAll('button').find(b => b.text() === 'cash_intake.extract')!.trigger('click')
+    await flushPromises()
+    expect(w.getComponent({ name: 'CashIntakeModal' }).props()).toMatchObject({ automatic: false, invoiceIds: [12], source: 'cash' })
+    w.unmount()
+  })
+
+  it('ve smíšeném režimu lze omezit dávku jen na faktury', async () => {
+    setupCash()
+    m.settings.mockResolvedValue({ mode: 'auto', auto_issue: true, cash_register_id: 8 })
+    m.extract.mockResolvedValue({ ok: true, purchase_invoice_id: 12, source: 'ai' })
+    const w = await mountPage()
+    expect(w.get('h1').text()).toBe('integrations.ai.import_title')
+    await w.get('[data-test="cash-review"]').setValue('false')
+    expect(w.find('[data-test="cash-auto"]').exists()).toBe(false)
+    await pickFiles(w, ['invoice.pdf'])
+    await w.findAll('button').find(b => b.text().includes('integrations.ai.run_extract'))!.trigger('click')
+    await flushPromises()
+    expect(m.extract).toHaveBeenCalledWith(expect.any(File), undefined, expect.any(String), false, false)
+    expect(w.findComponent({ name: 'CashIntakeModal' }).exists()).toBe(false)
+    w.unmount()
+  })
+
   it('dávka pro pokladnu ponechá koncepty a automatiku povolí jen novým dokladům v aktuální firmě', async () => {
-    const auth = setupRole(false)
-    Object.assign(auth.permissions, {
-      cash: 2, 'cash.document.write': 2, 'purchase_invoices.transition': 2,
-      documents: 2, 'documents.upload': 2, 'documents.move': 2,
-    })
+    setupCash()
     m.settings.mockResolvedValue({ mode: 'auto', auto_issue: true, cash_register_id: 8 })
     m.extract.mockResolvedValueOnce({ ok: true, purchase_invoice_id: 11, source: 'ai' })
       .mockResolvedValueOnce({ ok: true, purchase_invoice_id: 12, source: 'ai', duplicate: true, cash_document_id: 92 })

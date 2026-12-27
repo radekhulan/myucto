@@ -193,7 +193,7 @@ v MyÚčtu odpovídají Money.
 
 Převod přenáší doklady s čísly z Money S3, ale počítadlo nové řady nenastaví.
 
-1. Otevřete `Nastavení → Doklady → Číslování faktur` a vyberte šablonu řady.
+1. Otevřete `Nastavení → Fakturace → Číslování faktur` a vyberte šablonu řady.
 2. Do pole **Příští číslo** zadejte číslo, kterým má řada pokračovat.
 3. Klikněte na **Nastavit počítadlo**. Ukládá se samostatně, mimo tlačítko
    **Uložit**, a po potvrzení se ukáže náhled výsledného čísla.
@@ -600,7 +600,7 @@ a daň za prosinec pak spárujete s úhradou v Bance.
 
 Převod přenáší doklady s čísly, která měly v Money S3, ale počítadlo nové řady
 tím sám nenastaví. Číslo, kterým má řada v MyÚčtu pokračovat, zadejte
-v Nastavení → Doklady → **Číslování faktur** do pole **Příští číslo** u příslušné
+v Nastavení → Fakturace → **Číslování faktur** do pole **Příští číslo** u příslušné
 šablony a potvrďte tlačítkem *Nastavit počítadlo*. Ukládá se samostatně, mimo
 tlačítko *Uložit*, a po potvrzení ukáže náhled výsledného čísla.
 

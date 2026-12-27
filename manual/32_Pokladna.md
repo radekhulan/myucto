@@ -180,7 +180,7 @@ Firma může mít libovolný počet pokladen, typicky jednu hlavní, případně
 
 Pokladnu s doklady nelze smazat. Dočasně ji vyřadíte odškrtnutím **Aktivní** a uložením. Neaktivní pokladna se v nabídkách pro nové doklady nenabízí, existující doklady zůstanou.
 
-Pokud po smazání pokladny zůstala v číselníku její nepoužitá převedená příjmová nebo výdajová řada, správce s právem zápisu do nastavení firmy ji může odstranit. Otevřete `Firma → Nastavení → Číselník řad` a v nabídce řádku zvolte **Smazat**. Podmínky smazání jsou v [§ 95.13.3](95_Multi_supplier.md#95133-ciselne-rady-faktur) v části *Číselník řad*.
+Pokud po smazání pokladny zůstala v číselníku její nepoužitá převedená příjmová nebo výdajová řada, správce s právem zápisu do nastavení firmy ji může odstranit. Otevřete `Firma → Nastavení → Fakturace → Číselník řad` a v nabídce řádku zvolte **Smazat**. Podmínky smazání jsou v [§ 95.13.3](95_Multi_supplier.md#95133-ciselne-rady-faktur) v části *Číselník řad*.
 
 ## 32.4 Krok za krokem: příjem nebo výdej hotovosti
 
@@ -292,7 +292,7 @@ Zaúčtovaný doklad nelze opravit ani smazat. Opravuje se stornem.
 
 ### 32.9.1 AI účtenky a hromadná úhrada z pokladny
 
-**Máte skeny a ještě jste je nezadali?** V `Peníze → Pokladna` vyberte korunovou pokladnu a klikněte na **AI účtenky**. Máte-li doklady už v přijatých fakturách, znovu je nenahrávejte. V `Nákup → Přijaté faktury` zaškrtněte řádky a použijte **Uhradit z pokladny**. U vyfiltrované dávky lze otevřít také **Pokladna pro načtené doklady**.
+**Máte skeny a ještě jste je nezadali?** Otevřete `Peníze → AI účtenky`. Pokud chcete předvyplnit konkrétní pokladnu, vyberte ji v `Peníze → Pokladna` a klikněte na **AI účtenky**. Obě cesty otevřou po vytěžení ruční kontrolu i při zapnutém automatickém vystavení. Máte-li doklady už v přijatých fakturách, znovu je nenahrávejte. V `Nákup → Přijaté faktury` zaškrtněte řádky a použijte **Uhradit z pokladny**. U vyfiltrované dávky lze otevřít také **Pokladna pro načtené doklady**.
 
 1. Pro nové účtenky použijte [AI import](25_AI_extrakce.md). Nahrajte PDF nebo fotografie. Obsahuje-li PDF několik samostatných účtenek, před vytěžením ověřte rozdělení stran. Dvě strany jednoho dokladu ponechte spolu.
 2. V okně **Kontrola dokladů pro pokladnu** ověřte pokladnu a datum. Samostatný VPD přebírá datum účtenky. U úhrad faktur lze zadat jedno společné datum skutečné hotovostní platby. Prázdné pole použije datum vystavení každého dokladu. Při různých dnech plateb rozdělte výběr na více dávek.

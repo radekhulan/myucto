@@ -150,6 +150,10 @@ function tabFromQuery(q: unknown): SettingsTab {
   return tabs.value.includes(v as SettingsTab) ? v as SettingsTab : 'company'
 }
 const tab = ref<SettingsTab>(tabFromQuery(router.currentRoute.value.query.tab))
+const billingTabs = computed(() => tabs.value.filter(item => ['documents', 'numbering', 'number-series', 'email-templates'].includes(item)))
+const mainTabs = computed(() => tabs.value.filter(item => item === 'documents' || !billingTabs.value.includes(item)))
+const mainTab = computed(() => billingTabs.value.includes(tab.value) ? 'documents' : tab.value)
+const selectedTab = computed({ get: () => tab.value, set: switchTab })
 const tabUsesSupplierSave = computed(() => ['company', 'documents', 'numbering', 'accounting'].includes(tab.value))
 
 watch(() => [router.currentRoute.value.query.tab, tabs.value] as const, ([q]) => { tab.value = tabFromQuery(q) })
@@ -1145,20 +1149,46 @@ async function confirmTaxRepDelete() {
       </button>
     </div>
 
-    <nav class="flex flex-wrap gap-1 border-b border-neutral-200 mb-5" :aria-label="t('settings.tabs_label')">
-      <button
-        v-for="item in tabs"
-        :key="item"
-        type="button"
-        class="cursor-pointer px-4 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap transition-colors"
-        :class="tab === item
-          ? 'border-primary-600 text-primary-700'
-          : 'border-transparent text-neutral-600 hover:text-neutral-900 hover:border-neutral-300'"
-        @click="switchTab(item)"
-      >
-        {{ t(`settings.tab_${item}`) }}
-      </button>
-    </nav>
+    <div class="@container mb-5">
+      <div class="@3xl:hidden">
+        <select v-model="selectedTab" :aria-label="t('settings.tabs_label')" class="w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm font-medium">
+          <template v-for="item in mainTabs" :key="item">
+            <optgroup v-if="item === 'documents'" :label="t('settings.tab_documents')">
+              <option v-for="sub in billingTabs" :key="sub" :value="sub">{{ t(`settings.tab_${sub}`) }}</option>
+            </optgroup>
+            <option v-else :value="item">{{ t(`settings.tab_${item}`) }}</option>
+          </template>
+        </select>
+      </div>
+      <nav class="hidden @3xl:flex gap-1 border-b border-neutral-200" :aria-label="t('settings.tabs_label')">
+        <button
+          v-for="item in mainTabs"
+          :key="item"
+          type="button"
+          class="cursor-pointer px-4 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap transition-colors"
+          :aria-current="mainTab === item ? (item === 'documents' ? 'true' : 'page') : undefined"
+          :class="mainTab === item
+            ? 'border-primary-600 text-primary-700'
+            : 'border-transparent text-neutral-600 hover:text-neutral-900 hover:border-neutral-300'"
+          @click="switchTab(item)"
+        >
+          {{ t(`settings.tab_${item}`) }}
+        </button>
+      </nav>
+      <nav v-if="mainTab === 'documents'" class="hidden @3xl:inline-flex mt-4 gap-1 rounded-lg bg-neutral-100 p-1" :aria-label="t('settings.tab_documents')">
+        <button
+          v-for="item in billingTabs"
+          :key="item"
+          type="button"
+          class="cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
+          :aria-current="tab === item ? 'page' : undefined"
+          :class="tab === item ? 'bg-surface text-primary-700 shadow-sm' : 'text-neutral-600 hover:text-neutral-900'"
+          @click="switchTab(item)"
+        >
+          {{ item === 'documents' ? t('settings.billing_general') : t(`settings.tab_${item}`) }}
+        </button>
+      </nav>
+    </div>
 
     <div v-if="loading" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>
 
