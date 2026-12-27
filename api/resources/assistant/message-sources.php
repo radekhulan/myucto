@@ -9,5 +9,5 @@ return array (
   'Accounting/Cash/CashReceiptConversionService.php' => 'abca34d9ef295154f53056443ca89920a6d0d73b41fe99e1123d519018cda7f6',
   'Stock/StockPurchaseMatchingService.php' => 'd994a041632c30e953c01ae9e1f6ebd7708ed1870c3a85b3bd9adaaa264c79f1',
   'Stock/StockAccountingPosting.php' => 'ae559aeed04f3557d3c546d63b90141b0de1ba5d4b8e9f149177df8ff5d4365c',
-  'Tax/Return/TaxReturnService.php' => '1ede558ea2068438cb34213c6e74366d029ac6be64aaa41d28951edc5b67cb2a',
+  'Tax/Return/TaxReturnService.php' => 'f67c50dd6d7b99fd4bc6e627a2680a5eef5d18d81d76718749441f43e1fef15c',
 );
