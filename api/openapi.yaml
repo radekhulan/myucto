@@ -37097,7 +37097,9 @@ paths:
         (počet zaměstnanců se zdravotním postižením nad 1 000 000), oddíl `s6_employment`, `s8_capital`, `s9_rental` nebo `s10_other` v jiném tvaru než objekt
         a `s10_items` v jiném tvaru než seznam objektů nebo nad 200 položek (`s10_other` se počítá jako položka).
         `error.fields` má klíč `<pole>`, `<oddíl>.<pole>`, `s10_items.<pořadí od nuly>.income`, `.expenses`, nebo `s10_items`.
-        Prázdná částka a `null` jsou nula. Záporná smí být jen `last_known_tax` u DPFO, znamená poslední známý daňový bonus.
+        Prázdná částka a `null` jsou nula, jen `s7_payroll_gross` se převezme z modulu Mzdy, `last_known_tax` a `last_known_loss` se odvodí
+        a `general_partner_share_pct` znamená zákonnou polovinu. Prázdný objekt oddílu nic nemění.
+        Z těchto částek smí být záporná jen `last_known_tax` u DPFO, znamená poslední známý daňový bonus.
 
         Zahraniční příjmy, příloha odpočtů a údaje komanditní společnosti mají vlastní kontrolu: neplatnou částku odmítne také 422, ale s kódem
         `validation_failed` nebo `dppo_deduction_appendix_invalid`, bez `fields` a s první nalezenou chybou v `error.message`.

@@ -323,10 +323,24 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     Object.defineProperty(input.element, 'validity', { configurable: true, value: { badInput: true } })
     await input.setValue('')
     await flushPromises()
+    // Opuštění pole nesmí nečitelný text smazat.
+    const writes: string[] = []
+    Object.defineProperty(input.element, 'value', { configurable: true, get: () => '', set: v => writes.push(v) })
+    await input.trigger('change')
+    delete (input.element as unknown as Record<string, unknown>).value
+    expect(writes).toEqual([])
     expect(amountErrors(w)).toEqual(['taxReturn.item_error.not_number'])
     await saveForm(w)
     expect(m.saveInputs).not.toHaveBeenCalled()
-    Object.defineProperty(input.element, 'validity', { configurable: true, value: { badInput: false } })
+    // Nové načtení (jiný rok, typ i varianta) nesmí označení převzít.
+    await w.findAll('button').find(b => b.text() === 'taxReturn.variant_opravne')!.trigger('click')
+    await flushPromises()
+    expect(amountErrors(w)).toEqual([])
+    const fresh = w.findAllComponents({ name: 'TaxAmountInput' })[0]!.get('input')
+    Object.defineProperty(fresh.element, 'validity', { configurable: true, value: { badInput: true } })
+    await fresh.setValue('')
+    expect(amountErrors(w)).toEqual(['taxReturn.item_error.not_number'])
+    Object.defineProperty(fresh.element, 'validity', { configurable: true, value: { badInput: false } })
     ;(w.vm as unknown as { applyLossSuggestion: () => void }).applyLossSuggestion()
     await flushPromises()
     expect(amountErrors(w)).toEqual([])

@@ -531,6 +531,12 @@ final class TaxReturnService
      */
     private static function mergeStoredInputs(array $stored, array $sent): array
     {
+        // Prázdný objekt oddílu nemění nic, JSON `{}` je tu k nerozeznání od prázdného seznamu.
+        foreach (['s6_employment', 's8_capital', 's9_rental', 's10_other'] as $section) {
+            if (($sent[$section] ?? null) === []) {
+                unset($sent[$section]);
+            }
+        }
         if (array_key_exists('s10_items', $sent) && !array_key_exists('s10_other', $sent)) {
             unset($stored['s10_other']);
         }
@@ -538,10 +544,6 @@ final class TaxReturnService
             unset($stored['s10_items']);
         }
         foreach ($sent as $key => $value) {
-            // Prázdný objekt oddílu nemění nic, JSON `{}` je tu k nerozeznání od prázdného seznamu.
-            if ($value === [] && in_array($key, ['s6_employment', 's8_capital', 's9_rental'], true)) {
-                continue;
-            }
             if (is_array($value) && !array_is_list($value) && is_array($stored[$key] ?? null) && !array_is_list($stored[$key])) {
                 $stored[$key] = array_replace($stored[$key], $value);
             } else {

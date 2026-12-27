@@ -158,6 +158,18 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
         self::assertEquals(0, $this->put($url, ['s6_employment' => ['income' => 0]])[1]['return']['inputs']['s6_employment']['income']);
     }
 
+    /** Starší souhrn § 10 nahrazuje položky, jen když něco nese. */
+    public function testEmptySection10SummaryKeepsStoredItems(): void
+    {
+        $url = $this->openReturn('fo');
+        self::assertSame(200, $this->put($url, ['s10_items' => [['kind_code' => 'A', 'text' => 'Příjem', 'income' => 900, 'expenses' => 100]]])[0]);
+        [$status, $body] = $this->put($url, ['s10_other' => []]);
+        self::assertSame(200, $status);
+        self::assertSame([[900.0, 100.0]], array_map(static fn (array $i): array => [(float) $i['income'], (float) $i['expenses']], $body['return']['inputs']['s10_items']));
+        // Výslovně prázdný seznam položky odstraní.
+        self::assertSame([], $this->put($url, ['s10_items' => []])[1]['return']['inputs']['s10_items']);
+    }
+
     /** @return iterable<string, array{mixed, string}> */
     public static function malformedSections(): iterable
     {
@@ -298,6 +310,9 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
         self::assertSame(['0.00'], $stored());
         self::assertSame(200, $this->send('PUT', $url . '/' . $id, ['amount' => 999999999999.99])[0]);
         self::assertSame(['999999999999.99'], $stored());
+        // Výslovně prázdná částka je nula jako u ostatních částek přiznání, vynechaná se nemění.
+        self::assertSame(200, $this->send('PUT', $url . '/' . $id, ['amount' => ''])[0]);
+        self::assertSame(['0.00'], $stored());
     }
 
     public function testErrorFollowsRequestLanguage(): void
