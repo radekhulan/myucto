@@ -17,6 +17,8 @@ const m = vi.hoisted(() => ({
   confirmAllAdvances: vi.fn(),
   confirmAdvance: vi.fn(),
   matchAdvances: vi.fn(),
+  generateAdvancesForPeriod: vi.fn(),
+  deleteAdvanceOverrideEntry: vi.fn(),
   updateAdvanceAmount: vi.fn(),
   advances: vi.fn(),
   success: vi.fn(),
@@ -34,6 +36,8 @@ vi.mock('@/api/taxReturn', () => ({
     confirmAllAdvances: m.confirmAllAdvances,
     confirmAdvance: m.confirmAdvance,
     matchAdvances: m.matchAdvances,
+    generateAdvancesForPeriod: m.generateAdvancesForPeriod,
+    deleteAdvanceOverrideEntry: m.deleteAdvanceOverrideEntry,
     updateAdvanceAmount: m.updateAdvanceAmount,
     reportPdfUrl: () => '/api/tax-return/fo/2025/pdf',
     xmlUrl: () => '/api/tax-return/fo/2025/xml',
@@ -380,15 +384,18 @@ describe('IncomeTaxReport.vue: částka rozhodnutí FÚ o zálohách', () => {
     }
   })
 
-  it.each(['confirmAllAdvances', 'confirmAdvance', 'matchAdvances'] as const)('%s bez předvyplnění převezme novou verzi a rozepsané změny nechá', async (action) => {
-    m[action].mockReset().mockResolvedValue({ schedules: [], confirmed: 1, matched: 0, suggested: 0, totals: {}, details: [], applied: [], skipped_existing: [], conflict: false, return_prefilled: false })
+  it.each(['confirmAllAdvances', 'confirmAdvance', 'matchAdvances', 'reloadAdvances', 'generateAdvancesForPeriod', 'saveOverrideEntry', 'deleteOverrideEntry'] as const)('%s bez předvyplnění převezme novou verzi a rozepsané změny nechá', async (action) => {
+    const call = ({ saveOverrideEntry: 'createAdvanceOverride', deleteOverrideEntry: 'deleteAdvanceOverrideEntry', reloadAdvances: 'advances' } as Record<string, string>)[action] ?? action
+    ;(m as unknown as Record<string, ReturnType<typeof vi.fn>>)[call]!.mockReset().mockResolvedValue({ overrides: [], schedules: [], tax: 1, social: 0, health: 0, confirmed: 1, matched: 0, suggested: 0, totals: {}, details: [], applied: [], skipped_existing: [], conflict: false, return_prefilled: false })
     m.saveInputs.mockReset().mockResolvedValue(makeState())
     const page = await mountPage(makeState({ notes: 'původní', tax_paid_advances: 900 })) as Page & Record<typeof action, (a: { id: number }) => Promise<void>>
     const fresh = makeState({ notes: 'původní', tax_paid_advances: 900, tax_paid_advances_auto: 900 })
     fresh.return.row_version = 2
     m.get.mockResolvedValue(fresh)
     page.inputs.notes = 'rozepsané'
+    page.error = 'platná chyba'
     await page[action]({ id: 1 })
+    expect(page.error).toBe('platná chyba')
     await page.save()
     expect(m.saveInputs.mock.calls[0]!.slice(2, 4)).toMatchObject([{ notes: 'rozepsané', tax_paid_advances: 900, tax_paid_advances_auto: 900 }, 2])
   })
@@ -436,6 +443,22 @@ describe('IncomeTaxReport.vue: částka rozhodnutí FÚ o zálohách', () => {
     expect(page.hasUnsavedEdits()).toBe(false)
   })
 
+  it('nečitelná výše předpisu se po obnovení tabulky neuloží jako nula', async () => {
+    m.updateAdvanceAmount.mockReset().mockResolvedValue({ schedules: [] })
+    m.advances.mockImplementation(async () => ({ schedules: [{ id: 7, advance_kind: 'tax', amount: 100, due_date: '2026-06-15', status: 'planned', paid_amount: 0 }] }))
+    const page = await mountPage(makeState()) as unknown as Record<'reloadAdvances', () => Promise<void>> & { startEditAmount: (a: object) => void; saveEditAmount: (a: object) => Promise<void> }
+    await page.reloadAdvances()
+    page.startEditAmount({ id: 7, amount: 100 })
+    await flushPromises()
+    const input = wrapper!.get('[data-testid=edit-amount]')
+    Object.defineProperty(input.element, 'validity', { configurable: true, value: { badInput: true } })
+    await input.setValue('')
+    await page.reloadAdvances()
+    await flushPromises()
+    await page.saveEditAmount({ id: 7 })
+    expect(m.updateAdvanceAmount).not.toHaveBeenCalled()
+  })
+
   it('rozhodnutí s nečitelným koncem přežije potvrzení záloh a při přepnutí přiznání se zavře', async () => {
     m.createAdvanceOverride.mockReset().mockResolvedValue({ overrides: [], schedules: [] })
     m.confirmAllAdvances.mockReset().mockResolvedValue({ schedules: [], confirmed: 1, return_prefilled: true })
@@ -450,8 +473,10 @@ describe('IncomeTaxReport.vue: částka rozhodnutí FÚ o zálohách', () => {
     expect(to.element.value).toBe('31. 2. 2026')
     await page.saveOverrideEntry()
     expect(m.createAdvanceOverride).not.toHaveBeenCalled()
+    m.warning.mockClear()
     await page.selectDodatecne(2)
     await flushPromises()
+    expect(m.warning).toHaveBeenCalledWith('taxReturn.override_closed')
     expect(wrapper!.find('[data-testid=override-form]').exists()).toBe(false)
   })
 

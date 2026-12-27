@@ -310,10 +310,21 @@ describe('IncomeTaxReport.vue: rodná čísla rodiny', () => {
       expect(page.inputs).toMatchObject({ notes: 'rozepsané', health_paid_advances: 700 })
     })
 
+    it('doplněné měsíce OSVČ jdou po tiché obnově dál uložit', async () => {
+      const page = await open() as Page & { reloadAfterAction: (quiet: boolean) => Promise<void> }
+      const count = m.get.mock.calls.length
+      await page.reloadAfterAction(true)
+      expect(m.get).toHaveBeenCalledTimes(count + 1)
+      expect(await page.save()).toBe(true)
+      expect(m.saveProfile.mock.calls[0]![0].osvc_months).toHaveLength(12)
+    })
+
     it('profil uložený během obnovy starší odpověď nevrátí, ani když uložení vstupů selže', async () => {
-      const page = await open()
+      const page = await open() as Page & { reopenClosing: () => Promise<void> }
+      m.reopenClosing.mockReset().mockImplementation(async () => closing(2))
       page.inputs.notes = 'rozepsané'
       page.profile.ztpp_months = 3
+      page.error = 'zaneprázdněno'
       await flushPromises()
       const saved = server(1, { notes: 'původní' })
       Object.assign(saved.podklady.profile, { ztpp_months: 3 })
@@ -321,7 +332,7 @@ describe('IncomeTaxReport.vue: rodná čísla rodiny', () => {
       m.get.mockReset().mockImplementationOnce(() => new Promise((resolve) => { release = resolve })).mockResolvedValue(saved)
       m.saveProfile.mockResolvedValue(saved.podklady.profile)
       m.saveInputs.mockRejectedValue(new Error('zaneprázdněno'))
-      const action = page.saveClosing()
+      const action = page.reopenClosing()
       await flushPromises()
       expect(await page.save()).toBe(false)
       release(server(1, { notes: 'původní' }))

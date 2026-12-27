@@ -39038,6 +39038,7 @@
     "overrides_add": "Přidat rozhodnutí",
     "overrides_from": "Účinnost OD",
     "overrides_to": "Účinnost DO",
+    "override_closed": "Rozepsané rozhodnutí se zavřelo bez uložení, protože v něm bylo neplatné datum. Zadejte ho prosím znovu.",
     "overrides_to_open": "otevřený konec",
     "overrides_empty": "Žádná rozhodnutí FÚ - předpisy záloh se počítají z predikce (§38a).",
     "overrides_schedule_title": "Předpis placení záloh (napříč roky)",

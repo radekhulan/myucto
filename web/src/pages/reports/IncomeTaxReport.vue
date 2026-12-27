@@ -131,7 +131,12 @@ const dirty = ref(false)
 let loadedInputs = ''
 let loadedProfile = ''
 function unreadableCount(): number {
-  return unreadableDates.size + unreadableItems.size + unreadableFields.size
+  // Označení odebraných řádků v sadách zůstává, počítají se jen řádky ve formuláři.
+  const rows = new Set(Object.entries(RETURN_ROW_FIELDS[type.value]).flatMap(([list, fields]) =>
+    ((inputs[list] ?? []) as AmountRow[]).flatMap(item => Object.keys(fields).map(field => rowKey(item, field)))))
+  const items = (['donation_items', 'manual_increase_items', 'manual_decrease_items'] as const)
+    .flatMap(list => ((inputs[list] ?? []) as object[]).filter(item => unreadableItems.has(item)))
+  return unreadableDates.size + items.length + [...unreadableFields].filter(key => !key.startsWith('row:') || rows.has(key)).length
 }
 function hasUnsavedEdits(): boolean {
   // Nečitelný text hodnotu nezmění, ale obnova dat by ho zahodila.
@@ -561,7 +566,10 @@ async function load() {
   exportWarning.value = ''
   knownChanged.value = false
   // Načtení formulář odpojí a nečitelné datum by z rozhodnutí zmizelo, konec by se pak uložil jako otevřený.
-  if (unreadableOverrideDates.size) editingOverrideId.value = null
+  if (unreadableOverrideDates.size) {
+    editingOverrideId.value = null
+    toast.warning(t('taxReturn.override_closed'))
+  }
   try {
     const s = await taxReturnApi.get(type.value, year.value, variant.value, seqParam())
     if (request !== loadRequest) return
@@ -583,11 +591,12 @@ async function load() {
 /**
  * Obnoví přiznání po akci, která ho na serveru změnila (uzávěrka, zálohy, evidence ztrát). Úplné načtení by odpojilo
  * formulář a zahodilo rozepsané změny i nečitelný text, proto se při nich převezme jen to, co uživatel neupravil.
- * `quiet` formulář neodpojí nikdy: i akce, která nic nepředvyplnila, mohla na serveru změnit verzi přiznání.
+ * `quiet` formulář ani hlášku nemění nikdy. Patří k akcím, které samy nic nepředvyplnily: verzi přiznání mohly na serveru
+ * změnit taky, předpisy záloh se totiž párují s platbami při každém čtení.
  */
 async function reloadAfterAction(quiet = false): Promise<void> {
   if (!quiet && !hasUnsavedEdits() && !hasUnsavedClosing() && !unreadableOverrideDates.size) return load()
-  const shownError = error.value
+  const startRuns = savingRuns
   try {
     for (;;) {
       if (saving.value) await new Promise<void>((resolve) => { watch(saving, () => resolve(), { once: true }) })
@@ -608,13 +617,11 @@ async function reloadAfterAction(quiet = false): Promise<void> {
       if (mergeInputs(fresh.return.inputs, fresh.last_known_tax_suggested)) state.value.return.row_version = version
       mergeProfile((fresh.podklady.profile as Record<string, any>) ?? {})
       if (shownKnown() !== known) noteKnownChange(known)
-      exportWarning.value = ''
-      // Hláška o neuložených polích platí dál, chybu předchozí akce úspěšná obnova zruší stejně jako úplné načtení.
-      if (error.value === shownError && !unreadableCount() && !hasInvalidAmounts() && !hasInvalidItems()) error.value = errorCode.value = ''
-      // Sledování vstupů zapne příznaky i při převzetí hodnot ze serveru.
-      await nextTick()
-      dirty.value = unreadableCount() > 0 || JSON.stringify(inputsToSave()) !== loadedInputs
-      profileDirty.value = JSON.stringify(profile) !== loadedProfile
+      if (!quiet) {
+        exportWarning.value = ''
+        // Chybu předchozí akce zruší jako úplné načtení. Hláška o neuložených polích i o uložení během obnovy platí dál.
+        if (startRuns === savingRuns && !unreadableCount() && !hasInvalidAmounts() && !hasInvalidItems()) error.value = errorCode.value = ''
+      }
       await loadClosing(true)
       return
     }
@@ -914,6 +921,7 @@ async function runAdvancesAction(work: (current: () => boolean) => Promise<void>
 async function reloadAdvances() {
   advancesMsg.value = ''
   await loadAdvances()
+  await reloadAfterAction(true)
 }
 async function generateAdvances() {
   await runAdvancesAction(async current => {
@@ -1042,6 +1050,7 @@ async function saveOverrideEntry() {
     editingOverrideId.value = null
     overridesMsg.value = t('taxReturn.advances_override_saved')
     await loadAdvances()
+    await reloadAfterAction(true)
   } catch (e) { overridesMsg.value = apiErrorMessage(e) } finally { overridesBusy.value = false }
 }
 async function deleteOverrideEntry(o: AdvanceOverride) {
@@ -1054,6 +1063,7 @@ async function deleteOverrideEntry(o: AdvanceOverride) {
     allSchedules.value = res.schedules
     overridesMsg.value = t('taxReturn.advances_override_deleted')
     await loadAdvances()
+    await reloadAfterAction(true)
   } catch (e) { overridesMsg.value = apiErrorMessage(e) } finally { overridesBusy.value = false }
 }
 function scheduleStatusLabel(a: AdvanceSchedule): string {
@@ -1069,6 +1079,7 @@ async function generateAdvancesForPeriod() {
     const counts = await taxReturnApi.generateAdvancesForPeriod(type.value, year.value)
     if (current()) advancesMsg.value = generatedMessage(counts, target)
     await loadAdvances()
+    await reloadAfterAction(true)
   })
 }
 
@@ -1341,8 +1352,7 @@ function addItem(list: ItemList) {
   inputs[list].push(list === 'donation_items' ? { text: '', amount: 0 } : { text: '', amount: 0, kind: '' })
 }
 function removeItem(list: ItemList, i: number | string) {
-  const [removed] = inputs[list].splice(Number(i), 1)
-  if (removed) unreadableItems.delete(removed)
+  inputs[list].splice(Number(i), 1)
 }
 
 const itemErrorId = useId()

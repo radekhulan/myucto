@@ -39038,6 +39038,7 @@
     "overrides_add": "Add decision",
     "overrides_from": "Effective from",
     "overrides_to": "Effective to",
+    "override_closed": "The decision you were editing was closed without saving because it contained an invalid date. Please enter it again.",
     "overrides_to_open": "open-ended",
     "overrides_empty": "No tax office decisions — advance schedules are computed from prediction (§38a).",
     "overrides_schedule_title": "Advance payment schedule (across years)",
