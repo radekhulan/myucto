@@ -581,8 +581,10 @@ async function reopen() {
   error.value = ''
   errorCode.value = ''
   try {
+    const known = shownKnown()
     state.value = await taxReturnApi.reopen(type.value, year.value, state.value.return.row_version, variant.value, seqParam())
     hydrateInputs(state.value.return.inputs, state.value.last_known_tax_suggested)
+    knownChanged.value = variant.value === 'dodatecne' && shownKnown() !== known
   } catch (e: any) {
     showError(e)
     if (needsReload(e)) await load()

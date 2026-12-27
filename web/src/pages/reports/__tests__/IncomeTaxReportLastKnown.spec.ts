@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   canWrite: true,
   get: vi.fn(),
   finalize: vi.fn(),
+  reopen: vi.fn(),
   prefinalizeCheck: vi.fn(),
   saveInputs: vi.fn(),
   saveProfile: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock('@/api/taxReturn', () => ({
   taxReturnApi: {
     get: m.get,
     finalize: m.finalize,
+    reopen: m.reopen,
     prefinalizeCheck: m.prefinalizeCheck,
     saveInputs: m.saveInputs,
     reportPdfUrl: () => '/api/tax-return/fo/2025/pdf',
@@ -86,7 +88,7 @@ function makeState(inputs: Record<string, unknown> = {}, tax = 10000, loss = 0) 
 }
 
 let wrapper: VueWrapper | null = null
-type Page = { inputs: Record<string, unknown>; save: () => Promise<boolean>; finalize: () => Promise<void>; refreshPrefinalize: () => Promise<void>; error: string; dirty: boolean; activeTab: string; selectVariant: (v: string) => void }
+type Page = { inputs: Record<string, unknown>; save: () => Promise<boolean>; finalize: () => Promise<void>; reopen: () => Promise<void>; refreshPrefinalize: () => Promise<void>; error: string; dirty: boolean; activeTab: string; selectVariant: (v: string) => void }
 
 async function mountPage(state: ReturnType<typeof makeState>) {
   m.get.mockResolvedValue(state)
@@ -200,6 +202,17 @@ describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
     m.get.mockResolvedValue(makeState({}, 15000, 500))
     await page.refreshPrefinalize()
     expect(page.inputs.last_known_tax).toBe(7000)
+  })
+
+  it('po vrácení přiznání upozorní na jiný základ a přepnutí na řádné upozornění zruší', async () => {
+    const page = await mountPage(makeState())
+    m.reopen.mockResolvedValue(makeState({}, 12000, 500))
+    await page.reopen()
+    await expectNotice()
+    expect(page.inputs.last_known_tax).toBe(12000)
+
+    page.selectVariant('radne')
+    await expectNotice(false)
   })
 
   it('změněnou i dřív uloženou částku pošle beze změny', async () => {
