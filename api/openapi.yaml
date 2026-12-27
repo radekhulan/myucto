@@ -66811,6 +66811,36 @@ components:
         advance_deduction_missing:
           type: boolean
           description: "Konečná faktura navázaná na zálohu s daňovým dokladem k platbě (DDKP) neodečítá zálohu odpočtovým řádkem: DPH zálohy by se uplatnila podruhé a doklad nejde zaúčtovat."
+        mark_paid_unposted:
+          type: boolean
+          description: |
+            Jen v podvojném účetnictví: doklad je ve stavu `paid`, ale není u něj evidovaná úhrada
+            z banky, z pokladny ani zápočet proti účtu, nekryje ho zaplacená záloha a celý ho
+            (s přesností na 1 Kč) nevyrovnal zápočet podložený deníkem na účtu závazku dokladu bez ohledu na analytiku
+            (dohoda o zápočtu, zápočet dobropisu). Dohoda musí krýt všechny své přijaté
+            doklady se závazkem na tom účtu, jinak mají příznak všechny tyto uhrazené doklady
+            bez vlastní platby.
+            Leží-li část závazku dokladu nebo protějšku zápočtu na jiném závazkovém účtu skupin
+            32 a 37 nebo má-li protějšek na účtu méně, než kolik se s ním započetlo a zaplatilo,
+            příznak zůstává. Totéž platí, je-li na doklad nebo na protějšek navázaný nebo v saldokontu
+            rozepsaný zaúčtovaný ruční zápis na účtu závazku, kromě čistého kurzového rozdílu cizoměnového
+            dokladu proti 563 nebo 663 (platí-li v den zápisu pro firmu vyhláška 504/2002 Sb., proti 545 nebo 645).
+            Protisměrné analytiky mimo účet 321 příznak také ponechají. Zůstane i na faktuře a dobropisu
+            s různým kurzem, když se zápočet od závazku liší o víc než 1 Kč, i po zaúčtování kurzového rozdílu.
+            Zápočet nedokládá ani doklad bez zaúčtování a bez počátečního stavu. Stejně tak doklad
+            s odečtenou zálohou nebo zčásti uhrazený před převodem, když je jeho závazek v deníku vyšší než zbytek
+            k úhradě nebo když je jen v počátečních stavech bez uložené částky. Platí to i pro protějšek. U platby protějšku
+            v jiné měně se rozdíl do 4 % zaplacené částky (u karty do 6 %) nebere jako platba navíc, vyšší ano.
+            Uvádí-li banka u pohybu původní částku v měně dokladu, platí přesně tato částka. Platba z účtu
+            vedeného v cizí měně jiné, než je měna protějšku, platí do zaúčtování za celý doklad.
+            Zápis s víc různými syntetickými účty třídy 3 kromě záloh a DPH (např. 325 a 381)
+            se posuzuje na 321.
+            Spárovanou, ale nezaúčtovanou platbu z banky hlásí `bank_payments_unposted`.
+            Ruční zápis v deníku samotný doklad nevyrovnává. Zápis dohody, faktury nebo dobropisu
+            přeúčtovaný platným opravným zápisem zápočet nedokládá.
+        bank_payments_unposted:
+          type: boolean
+          description: "Jen v podvojném účetnictví: k dokladu je spárovaná platba z banky, která ještě není zaúčtovaná."
         linked_advance_unpaid:
           type: boolean
           description: |
