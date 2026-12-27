@@ -18,12 +18,8 @@ const supportPage = readFileSync(
 )
 
 describe('navigace podle RBAC oprávnění', () => {
-  it('nabízí importy podle utilities.import, ne podle superadmin role', () => {
-    expect(appLayout).not.toContain("...(isAdmin ? [{ to: '/invoices/import'")
-    expect(appLayout).not.toContain("...(isAdmin ? [{ to: '/purchase-invoices/import'")
-    // Import vydaných, import přijatých a rozcestník převodů z účetních systémů.
-    expect(appLayout.match(/permission: 'utilities\.import' as PermissionKey, access: 'write'/g)).toHaveLength(3)
-    expect(appLayout).toContain("to: '/imports', label: t('nav.accounting_migrations')")
+  it('nabízí rozcestník převodů podle práva zápisu utilities.import', () => {
+    expect(appLayout).toMatch(/to: '\/imports', label: t\('nav.accounting_migrations'\).*permission: 'utilities\.import' as PermissionKey, access: 'write'/)
   })
 
   it('nabízí firemní sekci i staff roli a její položky pak filtruje podle práv', () => {

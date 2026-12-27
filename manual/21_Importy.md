@@ -21,18 +21,18 @@ Existují tři cesty. Zvolte podle zdroje dat:
 <!-- cols: 26 40 34 -->
 | Zdroj | Kde v aplikaci | Postup |
 |---|---|---|
-| Soubory (Pohoda XML, ISDOC, ISDOCX, PDF/A-3, ZIP) | `Prodej → Import` (vydané), `Nákup → Import` (přijaté) | [§ 21.3](#213-krok-za-krokem-import-vydanych-faktur-ze-souboru), [§ 21.4](#214-krok-za-krokem-import-prijatych-faktur-ze-souboru) |
+| Soubory (Pohoda XML, ISDOC, ISDOCX, PDF/A-3, ZIP) | `Prodej → Import a export → Import faktur` (vydané), `Nákup → Import a export → Import faktur` (přijaté) | [§ 21.3](#213-krok-za-krokem-import-vydanych-faktur-ze-souboru), [§ 21.4](#214-krok-za-krokem-import-prijatych-faktur-ze-souboru) |
 | iDoklad nebo Fakturoid přes API | `Firma → Externí integrace` | [§ 21.5](#215-krok-za-krokem-import-z-idokladu), [§ 21.6](#216-krok-za-krokem-import-z-fakturoidu) |
 | Záloha Stereo NX | `Systém → Přechod z jiných účetních systémů` | [§ 21.7](#217-krok-za-krokem-prevod-ze-stereo-nx) |
 
 ## 21.2 Než začnete
 
 1. **Správná firma.** Přepněte se v aplikaci na firmu, do které importujete.
-   Směr určuje položka menu: **Prodej → Import** očekává aktuální firmu jako
-   dodavatele, **Nákup → Import** jako odběratele. Kontrola IČO brání tomu,
+   Směr určuje položka menu. **Prodej → Import a export** očekává aktuální firmu jako
+   dodavatele, **Nákup → Import a export** jako odběratele. Kontrola IČO brání tomu,
    aby se do firmy omylem importoval cizí doklad.
-2. **Oprávnění k importu.** Položky **Import** v menu se zobrazí jen uživateli
-   s oprávněním k zápisu do importů a nikdy ne klientské roli.
+2. **Oprávnění k importu.** Záložka **Import faktur** vyžaduje oprávnění k zápisu do importů a není dostupná klientské roli.
+   Bez práva k importu uvidíte v interním menu u dostupných agend pouze položku **Export**.
 3. **Databázové migrace (jen import zahraničních dokladů).** Správce musí mít
    spuštěné migrace (`php api/bin/migrate.php`), jinak se import zahraničních
    dokladů nerozběhne (viz [§ 21.9.7.1](#21971-nez-spustite-import)).
@@ -52,7 +52,7 @@ Existují tři cesty. Zvolte podle zdroje dat:
 ## 21.3 Krok za krokem: import vydaných faktur ze souboru
 
 1. Přepněte se na firmu, která je na dokladech dodavatelem.
-2. Otevřete `Prodej → Import` (stránka **Import vystavených**).
+2. Otevřete `Prodej → Import a export → Import faktur`.
 3. Přetáhněte soubory do rámečku, nebo na něj klikněte a vyberte je. Přijímá se
    `.xml` (Pohoda dataPack), `.isdoc`, `.isdocx`, `.pdf` (PDF/A-3 s vloženým
    ISDOC) a `.zip` s exportovanými doklady.
@@ -101,7 +101,7 @@ selže, faktura zůstane uložená a důvod najdete ve varování u dokladu.
 ## 21.4 Krok za krokem: import přijatých faktur ze souboru
 
 1. Přepněte se na firmu, která je na dokladech odběratelem.
-2. Otevřete `Nákup → Import` (stránka **Import přijatých**).
+2. Otevřete `Nákup → Import a export → Import faktur`.
 3. Přetáhněte soubory (Pohoda XML, ISDOC, ISDOCX, PDF/A-3 s vloženým ISDOC,
    ZIP) nebo je vyberte kliknutím. Lze vybrat více souborů najednou.
 4. Zaškrtněte **Založit jako koncept** jen u dávky, kterou chcete nejdřív
@@ -130,7 +130,7 @@ PDF bez vloženého ISDOC patří do `Nákup → AI import`, případně do scan
 
 ### 21.4.1 Otevřené položky k datu zahájení z Excelu
 
-Zaúčtujte [otevírací rozvahu](68_Aktivace_ucetnictvi.md#684-krok-za-krokem-oteviraci-rozvaha) v otevřeném období. Pak v `Prodej → Import` nebo `Nákup → Import` vyberte **Otevřené položky k datu zahájení** a stáhněte šablonu XLSX. Pro každou agendu použijte vlastní soubor.
+Zaúčtujte [otevírací rozvahu](68_Aktivace_ucetnictvi.md#684-krok-za-krokem-oteviraci-rozvaha) v otevřeném období. Pak v `Prodej → Import a export` nebo `Nákup → Import a export` vyberte záložku **Otevřené položky** a stáhněte šablonu XLSX. Pro každou agendu použijte vlastní soubor.
 
 - Do sloupce **Typ** zadejte `vydaná` v prodeji, `přijatá` v nákupu nebo `záloha` v odpovídající agendě. Použijte účty **311** pro pohledávku, **321** pro závazek, **324** pro přijatou zálohu od odběratele nebo **314** pro zálohu poskytnutou dodavateli. Můžete uvést přesnou analytiku, například `311.001`.
 - Doplňte číslo dokladu, VS, údaje partnera, data, měnu, celkovou částku a zůstatek k zahájení. **Datum vystavení** i **DUZP** musí předcházet dni zahájení. Prázdné DUZP se převezme z data vystavení. Datum můžete zadat jako datum Excelu nebo ve formátu RRRR-MM-DD. Pro měnu CZK použijte prázdný kurz nebo 1. U cizí měny uveďte kurz v Kč za jednotku v ocenění počátečního stavu.
@@ -908,7 +908,7 @@ Strukturovaný import nepoužívá AI. PDF bez vloženého ISDOC proto patří d
 doklad před zaúčtováním vždy otevřete a zkontrolujte dodavatele, období, DUZP,
 částky, DPH klasifikaci a nárok na odpočet.
 
-**Scan inbox.** Na stránce `Nákup → Import` je také ruční spuštění **scan
+**Scan inbox.** Na stránce `Nákup → Import a export → Import faktur` je také ruční spuštění **scan
 inboxu**. Ten projde nakonfigurovaný adresář, použije ISDOC přednostně
 a u nestrukturovaného PDF může přejít na nastavenou AI bránu. Spustíte ho
 tlačítkem **Spustit scan**. Volba **Zkušební běh (bez zápisu)** vrátí report bez

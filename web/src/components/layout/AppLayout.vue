@@ -173,6 +173,7 @@ interface NavItem {
   to: string
   label: string
   icon: string
+  tabTargets?: NavItem[]
   /** True = externí odkaz (otevře se v novém tabu, ne RouterLink). Např. /manual. */
   external?: boolean
   /** Cílová route pro rychlé „+" (vytvořit nový) vpravo u položky. Jen pro zapisující. */
@@ -469,6 +470,12 @@ const navSections = computed<NavSection[]>(() => {
   const nonprofitScope = hasFrameworkScope(supplierStore.currentSupplier, 'nonprofit504')
   const conversionScope = hasFrameworkScope(supplierStore.currentSupplier, 'conversion504')
   const svjScope = hasFrameworkScope(supplierStore.currentSupplier, 'svj')
+  function invoiceExchange(base: '/invoices' | '/purchase-invoices'): NavItem {
+    const download = { to: `${base}/export`, label: t('nav.export'), icon: ICONS.exports }
+    if (auth.isClientRole || !auth.canWrite('utilities.import')) return { ...download, dividerBefore: true }
+    const upload = { to: `${base}/import`, label: t('nav.import'), icon: ICONS.imports }
+    return { to: upload.to, label: t('nav.data_exchange'), icon: ICONS.swap, dividerBefore: true, tabTargets: [upload, download] }
+  }
   const sections: NavSection[] = [
     {
       // Grafy — přehledové/analytické položky nahoře v menu: akce k řešení, náhled
@@ -498,23 +505,16 @@ const navSections = computed<NavSection[]>(() => {
       items: [
         // 1) Doklady a jejich pořízení.
         { to: '/invoices',         label: t('nav.invoices'),   icon: ICONS.invoices,  newTo: '/invoices/new' },
-        ...(auth.hasCommercialFeatures && (auth.canWrite('invoices.create') && auth.canWrite('invoices.issue') && auth.canWrite('invoices.mark_paid')
-          || auth.canRead('pos.gastro') || auth.canRead('pos.kitchen'))
-          ? [auth.canRead('pos.kitchen') && !auth.canRead('pos.gastro') && !auth.canWrite('invoices.create')
-              ? { to: '/pos?gastro=kitchen', label: t('pos.gastro.kitchen'), icon: ICONS.tools, external: true }
-              : { to: '/pos', label: t('pos.title'), icon: ICONS.cash, external: true }]
-          : []),
         // AI import vydané faktury — prodejní zrcadlo Nákup → AI import. Nahrát PDF/ISDOC →
         // draft vydané faktury. Permission invoices.create zrcadlí BE AiExtractPdfIssuedAction.
         { to: '/invoices/ai-import', label: t('nav.ai_import'),  icon: ICONS.ai, permission: 'invoices.create' },
-        { to: '/invoices/import', label: t('nav.import'), icon: ICONS.imports, permission: 'utilities.import' as PermissionKey, access: 'write' },
-        ...(isStockEnabled ? [{ to: '/stock/sales-orders', label: t('nav.stock_sales_orders'), icon: ICONS.stock_documents, newTo: '/stock/sales-orders/new', newPermission: 'stock.orders.write' as PermissionKey }] : []),
         { to: '/recurring',        label: t('nav.recurring'),  icon: ICONS.recurring, newTo: '/recurring/new' },
         { to: '/admin/approvals', label: t('nav.approvals'), icon: ICONS.approvals, permission: 'invoices.approval' as PermissionKey },
         // 2) Obchodní data. Předěl nese položka bez zvláštního oprávnění, aby se nikomu neztratil.
         { to: '/clients',          label: t('nav.clients'),    icon: ICONS.clients,   newTo: '/clients/new', dividerBefore: true },
         { to: '/projects',         label: t('nav.projects'),   icon: ICONS.projects },
         ...(auth.hasCommercialFeatures ? [{ to: '/sales-quotes', label: t('nav.sales_quotes'), icon: ICONS.documents, newTo: '/sales-quotes/new', permission: 'sales_quotes' as const, newPermission: 'sales_quotes.write' as const }] : []),
+        ...(isStockEnabled ? [{ to: '/stock/sales-orders', label: t('nav.stock_sales_orders'), icon: ICONS.stock_documents, newTo: '/stock/sales-orders/new', newPermission: 'stock.orders.write' as PermissionKey }] : []),
         ...(!isStockEnabled ? [{
           to: '/admin/price-list',
           label: t('nav.price_list'),
@@ -531,8 +531,7 @@ const navSections = computed<NavSection[]>(() => {
           permission: 'price_list' as PermissionKey,
           access: 'read' as const,
         }] : []),
-        // 3) Export vydaných (reorg UX 2026-07, vytažené z Nástrojů).
-        { to: '/invoices/export',  label: t('nav.export'),     icon: ICONS.exports, dividerBefore: true },
+        invoiceExchange('/invoices'),
       ],
     },
     {
@@ -547,7 +546,6 @@ const navSections = computed<NavSection[]>(() => {
         // nastavení AI brány (klíče, DPA) zůstává v adminu (Firma → AI nastavení).
         // Samostatné oprávnění extrakce zrcadlí backend; readonly ji nevidí.
         { to: '/purchase-invoices/ai-import', label: t('nav.ai_import'),         icon: ICONS.ai, permission: 'purchase_invoices.extract', access: 'write' },
-        { to: '/purchase-invoices/import', label: t('nav.import'), icon: ICONS.imports, permission: 'utilities.import' as PermissionKey, access: 'write' },
         // Schvalování dokladů manažerem střediska (F6); badge = čeká na moje rozhodnutí.
         ...(dimensionsEnabled || approvalCount.workflowEnabled.value || approvalCount.pending.value > 0
           ? [{ to: '/purchase-approvals', label: t(approvalCount.managedEnabled.value ? 'flow_detail.menu' : 'nav.purchase_approvals'), icon: ICONS.approvals, badge: approvalCount.pending.value, permission: (approvalCount.canWorkQueue.value ? 'purchase_invoices' : 'purchase_invoices.approve') as PermissionKey }] : []),
@@ -559,7 +557,7 @@ const navSections = computed<NavSection[]>(() => {
         // /templates?section=expense) — patří k šablonám, ne do fronty přijatých faktur.
         // 3) Export přijatých (reorg UX 2026-07, vytažené z Nástrojů) a přečíslování podle
         // data — to jen účetní (klient interní čísla nespravuje).
-        { to: '/purchase-invoices/export',   label: t('nav.export'),             icon: ICONS.exports, dividerBefore: true },
+        invoiceExchange('/purchase-invoices'),
         ...(!auth.isClientRole ? [{ to: '/purchase-invoices/renumber', label: t('nav.purchase_renumber'), icon: ICONS.renumber, access: 'write' as const }] : []),
         // 4) Majetek patří logicky k nákupu — pořizuje se přijatou fakturou. Zůstává
         // ale účetní funkcí (odpisy, 042/02x), takže se ukazuje jen firmám s aktivním
@@ -592,7 +590,13 @@ const navSections = computed<NavSection[]>(() => {
         { to: '/credit-cards',   label: t('nav.credit_cards'),   icon: ICONS.payment_orders, permission: 'bank' as PermissionKey },
         ...(cashAvailable ? [{ to: '/accounting/cash', label: t('nav.accounting_cash'), icon: ICONS.cash, newTo: '/accounting/cash/new' }] : []),
         ...(cashAvailable && canExtractPurchase.value && canImportCashReceipts(auth) ? [{ to: '/purchase-invoices/ai-import?cash=1', label: t('nav.ai_receipts'), icon: ICONS.ai }] : []),
-        ...((isDoubleEntry || isTaxEvidence) && auth.hasCommercialFeatures ? [{ to: '/gopay', label: t('nav.gopay'), icon: ICONS.payment_orders, permission: 'bank' as PermissionKey }] : []),
+        ...(auth.hasCommercialFeatures && (auth.canWrite('invoices.create') && auth.canWrite('invoices.issue') && auth.canWrite('invoices.mark_paid')
+          || auth.canRead('pos.gastro') || auth.canRead('pos.kitchen'))
+          ? [auth.canRead('pos.kitchen') && !auth.canRead('pos.gastro') && !auth.canWrite('invoices.create')
+              ? { to: '/pos?gastro=kitchen', label: t('pos.gastro.kitchen'), icon: ICONS.tools, external: true }
+              : { to: '/pos', label: t('pos.title'), icon: ICONS.cash, external: true }]
+          : []),
+        ...((isDoubleEntry || isTaxEvidence) && auth.hasCommercialFeatures ? [{ to: '/gopay', label: t('nav.gopay'), icon: ICONS.payment_orders, permission: 'bank' as PermissionKey, dividerBefore: true }] : []),
       ],
     },
     {
@@ -601,14 +605,14 @@ const navSections = computed<NavSection[]>(() => {
       accent: 'neutral',
       items: [
         { to: '/documents', label: t('nav.documents'), icon: ICONS.documents },
-        { to: '/document-requests', label: t('nav.document_requests'), icon: ICONS.requestDoc },
-        { to: '/documents/collection', label: t('nav.document_collections'), icon: ICONS.requestDoc, permission: (auth.canRead('documents.requests') ? 'documents.requests' : 'documents.submit') as PermissionKey },
         // Předání dokladů účetní řídí právo `documents.submit` (klient i interní role).
         { to: '/portal/purchase-invoice-submissions', label: t('nav.submit_documents'), icon: ICONS.documents, permission: 'documents.submit' as PermissionKey, access: 'write' as const },
+        { to: '/documents/scan-attach', label: t('scan_attach.nav'), icon: ICONS.documents, permission: 'documents.upload' },
+        { to: '/document-requests', label: t('nav.document_requests'), icon: ICONS.requestDoc },
         // Požadavky účetní na straně předávajícího. Kdo vidí interní Požadavky klientovi
         // (`documents.requests`), má je tam, druhá položka se stejným názvem by mátla.
         ...(!auth.canRead('documents.requests') ? [{ to: '/portal/document-requests', label: t('nav.document_requests'), icon: ICONS.requestDoc, permission: 'documents.submit' as PermissionKey }] : []),
-        { to: '/documents/scan-attach', label: t('scan_attach.nav'), icon: ICONS.documents, permission: 'documents.upload' },
+        { to: '/documents/collection', label: t('nav.document_collections'), icon: ICONS.requestDoc, permission: (auth.canRead('documents.requests') ? 'documents.requests' : 'documents.submit') as PermissionKey },
         { to: '/logbook', label: t('nav.logbook'), icon: ICONS.logbook, newTo: '/logbook?tab=trips&new=trip', dividerBefore: true },
         { to: '/documents/messages', label: t('company_messages.title'), icon: ICONS.messages, permission: 'documents.messages' as PermissionKey, dividerBefore: true },
         ...(svjScope && auth.hasCommercialFeatures ? [
@@ -1397,7 +1401,7 @@ const shortcutActions = computed<ShortcutAction[]>(() => {
   }]
 
   for (const section of orderedNav.value) {
-    for (const item of section.items) {
+    for (const item of section.items.flatMap(it => it.tabTargets ?? [it])) {
       registered.push({
         id: `nav:${item.to}`,
         label: `${section.title}: ${item.label}`,
@@ -1505,7 +1509,7 @@ function onGlobalShortcut(event: KeyboardEvent): void {
  * faktury" / Prodej) a accent barví ikonu.
  */
 const searchMenuItems = computed(() =>
-  navSections.value.flatMap(s => s.items.map(it => ({
+  navSections.value.flatMap(s => s.items.flatMap(item => item.tabTargets ?? [item]).map(it => ({
     to: it.to,
     label: it.label,
     icon: it.icon,
@@ -1550,7 +1554,8 @@ function urlCoversRoute(url: string, resolved = activeRoute.value): { covers: bo
  * filtruje přes role=vendors, formulář dostává default přes role=vendor,
  * viz ClientList vs ClientForm), takže samotné `to` na match nestačí.
  */
-function itemUrls(item: { to: string; newTo?: string }): string[] {
+function itemUrls(item: NavItem): string[] {
+  if (item.tabTargets) return item.tabTargets.map(target => target.to)
   return item.newTo ? [item.to, item.newTo] : [item.to]
 }
 
@@ -1589,7 +1594,7 @@ function isActive(item: NavItem, resolved = activeRoute.value): boolean {
   // Delší `to` v menu má prednost (např. /purchase-invoices vs /purchase-invoices/export).
   for (const section of navSections.value) {
     for (const it of section.items) {
-      if (it.to !== to && it.to.startsWith(toPath + '/') && resolved.path.startsWith(it.to.split('?')[0])) {
+      if (it.to !== to && it.to.startsWith(toPath + '/') && (resolved.path.startsWith(it.to.split('?')[0]) || it.tabTargets?.some(target => target.to === resolved.path))) {
         return false
       }
     }

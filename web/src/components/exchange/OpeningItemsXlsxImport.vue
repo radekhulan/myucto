@@ -74,6 +74,7 @@ function downloadTemplate() {
 
 <template>
   <section class="space-y-4 rounded-lg border border-neutral-200 bg-white p-4">
+    <h2 class="font-medium">{{ t('openingXlsx.items_import') }}</h2>
     <p class="text-sm text-neutral-600">{{ t('openingXlsx.items_hint') }}</p>
     <div class="flex flex-wrap items-center gap-2">
       <button type="button" :class="btnOutline('neutral')" :disabled="busy" @click="downloadTemplate">

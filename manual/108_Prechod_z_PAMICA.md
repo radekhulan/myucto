@@ -1052,7 +1052,7 @@ přijetí skončí chybou.
 ## 108.10 Měsíční zaúčtování mezd z PAMICY (XML)
 
 **Cesta: `Systém → Přechod z jiných účetních systémů → PAMICA`** (soubor
-rozpozná i `Nákup → Import`)
+rozpozná i `Nákup → Import a export → Import faktur`)
 
 Když mzdy dál počítá PAMICA a v MyÚčtu vedete účetnictví, nepřevádíte mzdy,
 ale každý měsíc načtete jen jejich **zaúčtování**: mzdové náklady a závazky
@@ -1089,7 +1089,7 @@ toto XML a klikněte **Nahrát**. Průvodce formát pozná sám a místo převod
 mezd ukáže náhled zaúčtování. XML, které zaúčtováním mezd není, pokračuje
 převodem mezd jako dosud.
 
-Stejný soubor rozpozná i import v `Nákup → Import`. Přijaté faktury z něj
+Stejný soubor rozpozná i import v `Nákup → Import a export → Import faktur`. Přijaté faktury z něj
 nevzniknou: soubor se z dávky vyčlení, ostatní soubory se importují jako
 obvykle a u vyčleněného souboru je tlačítko **Zobrazit náhled
 zaúčtování**. Náhled i načtení jsou stejné jako v průvodci. Soubor zabalený

@@ -186,7 +186,7 @@ stáhne. Doklady jsou v pořadí, v jakém jsou v seznamu.
 
 Sloučené PDF obsahuje pouze samotné faktury. Nepřidává uživatelské přílohy, soubory ISDOC
 ani výkazy víceprací. Pro archiv jednotlivých souborů (PDF ZIP, ISDOC ZIP, Pohoda XML)
-použijte `Prodej → Export` ([kapitola 20](20_Exporty.md)).
+použijte `Prodej → Import a export → Export faktur` ([kapitola 20](20_Exporty.md)).
 
 ### 14.7.1 Kniha vystavených faktur
 

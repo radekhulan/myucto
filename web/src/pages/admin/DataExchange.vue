@@ -1,63 +1,75 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import ExportIssued from '@/components/exchange/ExportIssued.vue'
 import ImportIssued from '@/components/exchange/ImportIssued.vue'
 import ExportPurchase from '@/components/exchange/ExportPurchase.vue'
 import ImportPurchase from '@/components/exchange/ImportPurchase.vue'
 import OpeningItemsXlsxImport from '@/components/exchange/OpeningItemsXlsxImport.vue'
-import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
+import LocalTabs from '@/components/ui/LocalTabs.vue'
+import type { ActionIcon } from '@/components/ui/buttonStyles'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 
-// Export/Import (reorg UX 2026-07): dřív 4 taby jedné sjednocené stránky
-// /utilities?section=exchange&tab=…, teď 4 samostatné routy zavěšené jako
-// „Export"/„Import" pod Prodej (vydané) a Nákup (přijaté) v nav (AppLayout.vue).
-// Vydané × přijaté drží `scope`, export × import drží `mode` — obojí přichází
-// staticky z route props (router/index.ts), stránka jen vybere správnou komponentu.
+type Tab = 'import' | 'opening' | 'export'
 const props = defineProps<{ scope: 'issued' | 'purchase'; mode: 'export' | 'import' }>()
-
 const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
 const auth = useAuthStore()
 const supplier = useSupplierStore()
-const openingImport = ref(false)
+const canImport = computed(() => !auth.isClientRole && auth.canWrite('utilities.import'))
 const showOpeningImport = computed(() => {
   const issued = props.scope === 'issued'
   const permission = issued ? 'invoices' : 'purchase_invoices'
-  return props.mode === 'import' && !auth.isClientRole && supplier.currentSupplier?.accounting_mode === 'double_entry'
-    && auth.canWrite('utilities.import') && auth.canWrite('accounting.journal.post')
+  return canImport.value && supplier.currentSupplier?.accounting_mode === 'double_entry'
+    && auth.canWrite('accounting.journal.post')
     && auth.canWrite(permission) && auth.canWrite(issued ? 'invoices.create' : 'purchase_invoices.create')
     && auth.canWrite(issued ? 'invoices.issue' : 'purchase_invoices.transition')
     && (!issued || auth.canWrite('invoices.mark_paid'))
 })
-watch(() => [props.scope, props.mode, supplier.currentSupplierId], () => { openingImport.value = false })
 
 const title = computed(() => {
-  if (props.scope === 'issued') return props.mode === 'export' ? t('nav.exports') : t('nav.imports_issued')
-  return props.mode === 'export' ? t('nav.purchase_export') : t('nav.imports_purchase')
+  if (!canImport.value) return props.scope === 'issued' ? t('nav.exports') : t('nav.purchase_export')
+  return props.scope === 'issued' ? t('nav.exchange_issued') : t('nav.exchange_purchase')
+})
+const tabs = computed(() => {
+  const items: { key: Tab; label: string; icon: ActionIcon }[] = [
+    { key: 'import', label: t('openingXlsx.invoice_import'), icon: 'upload' },
+  ]
+  if (showOpeningImport.value) items.push({ key: 'opening', label: t('openingXlsx.items_tab'), icon: 'coin' })
+  items.push({ key: 'export', label: t('nav.invoice_export'), icon: 'download' })
+  return items
+})
+const tab = computed<Tab>({
+  get: () => props.mode === 'import' && showOpeningImport.value && route.query.tab === 'opening' ? 'opening' : props.mode,
+  set: (key) => {
+    if (key === tab.value) return
+    const base = props.scope === 'issued' ? '/invoices' : '/purchase-invoices'
+    void router.replace({
+      path: base + (key === 'export' ? '/export' : '/import'),
+      query: { ...route.query, tab: key === 'opening' ? 'opening' : undefined },
+    })
+  },
 })
 </script>
 
 <template>
   <div>
-    <div class="mb-4">
-      <h1 class="text-2xl font-semibold">{{ title }}</h1>
-    </div>
-
-    <div v-if="showOpeningImport" class="mb-4 flex flex-wrap gap-2">
-      <button type="button" :class="btnOutline(openingImport ? 'neutral' : 'primary')" :aria-pressed="!openingImport" @click="openingImport = false">
-        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.upload" /></svg>
-        {{ t('openingXlsx.invoice_import') }}
-      </button>
-      <button type="button" :class="btnOutline(openingImport ? 'primary' : 'neutral')" :aria-pressed="openingImport" @click="openingImport = true">
-        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.coin" /></svg>
-        {{ t('openingXlsx.items_import') }}
-      </button>
-    </div>
-    <OpeningItemsXlsxImport v-if="openingImport && showOpeningImport" :scope="scope" />
-    <ExportIssued   v-else-if="scope === 'issued'   && mode === 'export'" />
-    <ImportIssued   v-else-if="scope === 'issued'   && mode === 'import'" />
-    <ExportPurchase v-else-if="scope === 'purchase' && mode === 'export'" />
-    <ImportPurchase v-else />
+    <h1 class="mb-4 text-2xl font-semibold">{{ title }}</h1>
+    <LocalTabs v-if="canImport" v-model="tab" :items="tabs" :label="title">
+      <div class="mt-4">
+        <KeepAlive :key="`${scope}:${supplier.currentSupplierId}:${showOpeningImport}`">
+          <OpeningItemsXlsxImport v-if="tab === 'opening'" :scope="scope" />
+          <ImportIssued v-else-if="tab === 'import' && scope === 'issued'" />
+          <ImportPurchase v-else-if="tab === 'import'" />
+          <ExportIssued v-else-if="scope === 'issued'" />
+          <ExportPurchase v-else />
+        </KeepAlive>
+      </div>
+    </LocalTabs>
+    <ExportIssued v-else-if="scope === 'issued'" />
+    <ExportPurchase v-else />
   </div>
 </template>

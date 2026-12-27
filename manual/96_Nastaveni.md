@@ -38,7 +38,7 @@ Podmenu **Systém** v hlavním menu obsahuje sekce pro konfiguraci aplikace. Co 
 - **Uživatelé**, **Role a oprávnění**, **E-maily a certifikáty**, **Log**, **Plánované úlohy**, **Aktualizace** (administrátor),
 - **Kompletní export dat**, **Stažení záloh**, **Diagnostika**, **Podpora** a další.
 
-Exporty faktur nejsou v menu Systém, ale u agend (`Prodej → Export`, `Nákup → Export`), viz [20. Exporty](20_Exporty.md).
+V nabídce **Prodej** i **Nákup** najdete pod **Import a export** záložky **Import faktur**, **Otevřené položky** a **Export faktur** podle svých oprávnění. Bez práva k importu vede položka **Export** přímo na [export faktur](20_Exporty.md).
 
 Nastavení konkrétní firmy je v sekci **Firma**: **Nastavení**, **Externí integrace**, **AI nastavení**, **Branding**,
 **Kategorie**, **Dimenze**, **API tokeny**, **MCP server** a **Chybějící doklady**.

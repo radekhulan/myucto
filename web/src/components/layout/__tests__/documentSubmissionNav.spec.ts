@@ -9,7 +9,7 @@ import { canImportCashReceipts } from '@/composables/useCashIntake'
 import { OPERATIONAL_SETTINGS_KEYS } from '@/security/permissions'
 import { hasFrameworkScope } from '@/security/frameworkScope'
 
-type NavSection = { key: string; items: { to: string; label: string }[] }
+type NavSection = { key: string; items: { to: string; label: string; dividerBefore?: boolean; tabTargets?: { to: string }[] }[] }
 type Role = 'superadmin' | 'admin' | 'accountant' | 'client'
 
 const profiles = {
@@ -51,9 +51,45 @@ function renderNavigation(role: Role, permissionOverrides: Record<string, boolea
     { pending: ref(0), procurementEnabled: ref(false), workflowEnabled: ref(false) }, ref(false), ref(null), { actionable: 0 }, canUsePurchaseAiExtraction, canImportCashReceipts, OPERATIONAL_SETTINGS_KEYS, hasFrameworkScope) as ComputedRef<NavSection[]>
   return mount(defineComponent({
     setup: () => () => h('nav', sections.value.map(section => h('section', { 'data-section': section.key },
-      section.items.map(item => h('a', { href: item.to }, item.label))))),
+      section.items.map(item => h('a', { href: item.to, 'data-divider': item.dividerBefore, 'data-tabs': item.tabTargets?.map(tab => tab.to).join(',') }, item.label))))),
   }))
 }
+
+describe('AppLayout invoice exchange and menu groups', () => {
+  it.each([['sales', '/invoices', 'invoices'], ['purchase', '/purchase-invoices', 'purchase_invoices']])('one entry in %s, search and shortcuts retain both targets', (section, path, permission) => {
+    const selector = `[data-section="${section}"] a[href="${path}/import"], [data-section="${section}"] a[href="${path}/export"]`
+    const full = renderNavigation('accountant').findAll(selector)
+    expect(full).toHaveLength(1)
+    expect(full[0].text()).toBe('nav.data_exchange')
+    expect(full[0].attributes('href')).toBe(path + '/import')
+    expect(full[0].attributes('data-tabs')).toBe(`${path}/import,${path}/export`)
+    const restricted = renderNavigation('accountant', {}, { writeOverrides: { 'utilities.import': false } }).findAll(selector)
+    expect(restricted).toHaveLength(1)
+    expect(restricted[0].text()).toBe('nav.export')
+    expect(restricted[0].attributes('href')).toBe(path + '/export')
+    expect(restricted[0].attributes('data-tabs')).toBeUndefined()
+    expect(renderNavigation('accountant', { [permission]: false }).findAll(selector)).toHaveLength(0)
+    expect(renderNavigation('client').findAll(selector)).toHaveLength(0)
+  })
+
+  it('keeps orders near quotes, POS in Money, and submission above collection', () => {
+    const wrapper = renderNavigation('superadmin', {}, { stockEnabled: true })
+    const paths = (section: string) => wrapper.findAll(`[data-section="${section}"] a`).map(a => a.attributes('href'))
+    expect(paths('sales')).not.toContain('/pos')
+    expect(paths('sales')[paths('sales').indexOf('/sales-quotes') + 1]).toBe('/stock/sales-orders')
+    expect(paths('bank_cash').slice(-2)).toEqual(['/pos', '/gopay'])
+    expect(wrapper.get('a[href="/gopay"]').attributes('data-divider')).toBe('true')
+    expect(paths('documents').slice(0, 2)).toEqual(['/documents', '/portal/purchase-invoice-submissions'])
+    expect(paths('documents').indexOf('/documents/collection')).toBeGreaterThan(1)
+    expect(renderNavigation('accountant').find('a[href="/stock/sales-orders"]').exists()).toBe(false)
+  })
+
+  it('keeps the kitchen-only entry and POS permission checks after the move', () => {
+    const permissions = { 'invoices.create': false, 'pos.gastro': false }
+    expect(renderNavigation('accountant', permissions).find('[data-section="bank_cash"] a[href="/pos?gastro=kitchen"]').exists()).toBe(true)
+    expect(renderNavigation('accountant', { ...permissions, 'pos.kitchen': false }).find('a[href^="/pos"]').exists()).toBe(false)
+  })
+})
 
 describe('AppLayout document submission navigation', () => {
   it('offers receipt import only with permission to attach the original', () => {

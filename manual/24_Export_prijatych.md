@@ -15,7 +15,7 @@
 
 | Kdy | Co udělat | Kde v aplikaci |
 |---|---|---|
-| po uzávěrce měsíce | Stáhnout všechny přijaté faktury za měsíc nebo čtvrtletí | `Nákup → Export`, postup v [§ 24.3](#243-krok-za-krokem-hromadny-export-za-obdobi) |
+| po uzávěrce měsíce | Stáhnout všechny přijaté faktury za měsíc nebo čtvrtletí | `Nákup → Import a export → Export faktur`, postup v [§ 24.3](#243-krok-za-krokem-hromadny-export-za-obdobi) |
 | u jednoho dokladu | Stáhnout jednu fakturu jako PDF, ISDOC nebo Pohoda XML | detail přijaté faktury, nabídka **…**, postup v [§ 24.4](#244-krok-za-krokem-export-jedne-faktury) |
 
 ## 24.2 Než začnete
@@ -27,7 +27,7 @@
 
 ## 24.3 Krok za krokem: hromadný export za období
 
-1. Otevřete `Nákup → Export` (stránka **Export přijatých**).
+1. Otevřete `Nákup → Import a export → Export faktur`. Pokud nemáte oprávnění k importu, otevřete přímo **Export**.
 2. V části **Formát** vyberte jednu z voleb: **PDF ZIP**, **ISDOC**, **Pohoda XML** nebo **CSV tabulka**.
 3. V části **Období** přepněte mezi **Měsíc** a **Čtvrtletí**. U měsíce zvolte měsíc,
    u čtvrtletí zvolte **Čtvrtletí** (Q1 až Q4) a **Rok**. Předvyplněný je poslední uplynulý měsíc.

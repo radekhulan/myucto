@@ -12,7 +12,7 @@ Pokladnu najdete v menu `Peníze → Pokladna` (hned za položkou Bankovní úč
 
 ## Rychlý prodej na telefonu nebo tabletu
 
-V menu **Prodej → Prodejní pokladna** otevřete dotykové rozhraní na adrese `/pos` své instance. Pokladna použije aktuální firmu a účet MyÚčta. Potřebujete práva k vytvoření, vystavení a úhradě faktury. Pokud firma eviduje tržby, potřebujete také právo **Přijmout tržbu**.
+V menu **Peníze → Prodejní pokladna** otevřete dotykové rozhraní na adrese `/pos` své instance. Pokladna použije aktuální firmu a účet MyÚčta. Potřebujete práva k vytvoření, vystavení a úhradě faktury. Pokud firma eviduje tržby, potřebujete také právo **Přijmout tržbu**.
 
 Pokladna otevřená bez přihlášení nabídne přihlášení účtem MyÚčta a pak se vrátí rovnou do prodeje. Pokud instalace umožňuje přihlašování přístupovým klíčem, můžete použít otisk, obličej nebo ověření zařízení. **Zamknout** se nabízí pro relaci s přístupovým klíčem. **Vyměnit obsluhu** ukončí aktuální relaci a otevře přihlášení další osoby. Rozpracované košíky zůstávají pod původní obsluhou.
 

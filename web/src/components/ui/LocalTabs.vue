@@ -17,7 +17,7 @@ function onKey(event: KeyboardEvent, index: number) {
   if (!tab) return
   event.preventDefault()
   value.value = tab.key
-  void nextTick(() => root.value?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus())
+  void nextTick(() => root.value?.querySelectorAll<HTMLElement>('[role="tab"]')[destination]?.focus())
 }
 </script>
 

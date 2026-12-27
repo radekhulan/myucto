@@ -412,7 +412,7 @@ Vazbu zrušíte tlačítkem **Zrušit vazbu** v detailu DDKP, dokud zálohu nevy
 Tento postup je pro správce. Dodavatelé vám posílají PDF e-mailem nebo máte sdílenou složku dokladů.
 
 1. V konfiguračním souboru `cfg.php` nastavte inbox adresář (viz [§ 23.11.20](#231120-scan-inbox-automaticky-import-z-adresare)).
-2. V `Nákup → Import` ověřte vybranou firmu a klikněte na **Spustit scan**.
+2. V `Nákup → Import a export → Import faktur` ověřte vybranou firmu a klikněte na **Spustit scan**.
 3. Po skončení si přečtěte přehled: vytvořeno, přeskočeno, chyby a detail po souborech.
 
 **Jak poznáte, že je hotovo:** z nových souborů vznikly koncepty přijatých faktur.
@@ -1632,7 +1632,7 @@ v `cfg.php`:
 ],
 ```
 
-V `Nákup → Import` zkontrolujte vybranou firmu a klikněte na **Spustit scan**.
+V `Nákup → Import a export → Import faktur` zkontrolujte vybranou firmu a klikněte na **Spustit scan**.
 
 - Aplikace rekurzivně projde nakonfigurovaný adresář.
 - **Soubory se shodným základem jména bere jako jednu zásilku.** Dorazí-li faktura obvyklou dvojicí `faktura.pdf` +

@@ -53,7 +53,7 @@ Export **přijatých faktur** je popsaný zvlášť v kapitole
 
 ![Exporty](img/13_exporty.webp)
 
-1. Otevřete `Prodej → Export` (stránka **Export vydaných faktur**).
+1. Otevřete `Prodej → Import a export → Export faktur`. Pokud nemáte oprávnění k importu, otevřete přímo **Export**.
 2. V poli **Formát** zvolte požadovaný formát.
 3. V poli **Období** zvolte **Měsíc** nebo **Čtvrtletí** a nastavte rok a měsíc,
    případně čtvrtletí (1. až 4.).
@@ -77,7 +77,7 @@ mezitím ukazuje **Připravuji export…**.
 
 ## 20.4 Krok za krokem: PDF ZIP nebo jedno sloučené PDF
 
-1. Otevřete `Prodej → Export` a jako formát zvolte **PDF (ZIP archiv)**.
+1. Otevřete `Prodej → Import a export → Export faktur` a jako formát zvolte **PDF (ZIP archiv)**.
 2. Nastavte období, filtr a typ dokladu jako v [§ 20.3](#203-krok-za-krokem-export-vystavenych-faktur-za-obdobi).
 3. Chcete-li místo ZIP jeden vícestránkový soubor, zaškrtněte **Spojit faktury
    do jednoho PDF**. Obsahuje jen faktury, bez příloh a výkazů práce.
@@ -367,7 +367,7 @@ a úloha `cron-scheduled-pohoda-export` skončí bez práce. Nastavení, která 
 uložily dřív, se vypnutím nemažou a po opětovném zapnutí platí dál. V Dockeru se
 úloha po zapnutí volby naplánuje až po restartu kontejneru.
 
-**Kde se nastavuje.** `Prodej → Export`, panel **Automatický export do Pohody**
+**Kde se nastavuje.** `Prodej → Import a export → Export faktur`, panel **Automatický export do Pohody**
 pod ručním exportem. Zapněte **Zapnout automatický export**, vyplňte **E-mail
 účetní**, zvolte **Den v měsíci** (1 až 28) a jestli posílat i dobropisy. Nastavení
 mění uživatel s právem správy firmy, spustit export ručně smí uživatel s právem
@@ -584,7 +584,7 @@ CZK hodnoty dopočítá z globálního kurzu.
 ### 20.7.10 Přímý přenos do Fakturoidu
 
 Vedle souborových formátů umí export přenést faktury přímo do Fakturoid.cz přes
-API token nastavený pro dodavatele. Na stránce `Prodej → Export` ho spustíte volbou
+API token nastavený pro dodavatele. Na stránce `Prodej → Import a export → Export faktur` ho spustíte volbou
 **Fakturoid** v poli **Formát**. Nevzniká při něm žádný soubor ke stažení.
 Přihlašovací údaje k Fakturoidu se zadávají v `Firma → Externí integrace`.
 
