@@ -209,6 +209,64 @@ final class PayrollPostingAccountsTest extends TestCase
         self::assertArrayNotHasKey('336.200|credit', $fp, 'vymyšlený rozpad by zápis rozvážil');
     }
 
+    public function testInsuranceAccountsFollowTheGrossPayableAndPreserveRemittanceTotals(): void
+    {
+        $breakdown = PayrollCalculator::compute(4500.0, TaxConstants::forYear(2025));
+        $accounts = PayrollPostingAccounts::fromMap([
+            'employment_gross_credit' => '331.105',
+            'partner_gross_credit' => '366.105',
+            'employee_social_insurance_credit' => '336.111',
+            'employee_health_insurance_credit' => '336.211',
+            'partner_social_insurance_credit' => '336.112',
+            'partner_health_insurance_credit' => '336.212',
+            'employer_social_insurance_credit' => '336.113',
+            'employer_health_insurance_credit' => '336.213',
+            'employer_social_insurance_debit' => '524.111',
+            'employer_health_insurance_debit' => '524.211',
+        ]);
+
+        foreach ([PayrollCalculator::TYPE_EMPLOYEE => '1', PayrollCalculator::TYPE_MANAGING_PARTNER => '2'] as $type => $suffix) {
+            $fp = self::fingerprint(PayrollCalculator::lines($breakdown, $type, '365.100', $accounts));
+            self::assertSame(320.0, $fp["336.11{$suffix}|credit"] ?? null);
+            self::assertSame(2403.0, $fp["336.21{$suffix}|credit"]);
+            self::assertSame(1116.0, $fp['336.113|credit']);
+            self::assertSame(405.0, $fp['336.213|credit']);
+            self::assertSame(1116.0, $fp['524.111|debit']);
+            self::assertSame(405.0, $fp['524.211|debit']);
+            self::assertSame((float) $breakdown['social_total'], $fp["336.11{$suffix}|credit"] + $fp['336.113|credit']);
+            self::assertSame((float) $breakdown['health_total'], $fp["336.21{$suffix}|credit"] + $fp['336.213|credit']);
+        }
+
+        self::assertSame(['336.111', '336.112', '336.113'], $accounts->insuranceCredits('social'));
+        self::assertSame(['336.211', '336.212', '336.213'], $accounts->insuranceCredits('health'));
+    }
+
+    public function testOnlyConfiguredDetailsOverrideTheCommonAccount(): void
+    {
+        $accounts = PayrollPostingAccounts::fromMap([
+            'employment_gross_credit' => '366.101',
+            'social_insurance_credit' => '336',
+            'health_insurance_credit' => '336',
+            'employee_social_insurance_credit' => '',
+            'partner_social_insurance_credit' => '336.112',
+            'employer_health_insurance_debit' => '524.211',
+        ]);
+        $fp = self::fingerprint(PayrollCalculator::lines(
+            PayrollCalculator::compute(4500.0, TaxConstants::forYear(2025)),
+            PayrollCalculator::TYPE_EMPLOYEE,
+            null,
+            $accounts,
+        ));
+
+        self::assertSame(320.0, $fp['336.112|credit'] ?? null);
+        self::assertSame(2403.0 + 1521.0, $fp['336|credit']);
+        self::assertSame(1116.0, $fp['524|debit']);
+        self::assertSame(405.0, $fp['524.211|debit']);
+        self::assertSame(['336', '336.112'], $accounts->insuranceCredits('social'));
+        self::assertSame(['336'], $accounts->insuranceCredits('health'));
+        self::assertFalse($accounts->insuranceIsPooled());
+    }
+
     /** Přeúčtování čisté mzdy zůstává na účtu z karty zaměstnance. */
     public function testSettlementAccountIsUnaffectedByScheme(): void
     {

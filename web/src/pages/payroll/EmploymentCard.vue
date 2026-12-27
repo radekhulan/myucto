@@ -3403,7 +3403,21 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
             </div>
             <div>
               <dt :class="READ_LABEL">{{ t('payroll.people.accounting') }}</dt>
-              <dd :class="READ_VALUE">{{ employment.accounting.gross_debit }}/{{ employment.accounting.gross_credit }} · {{ employment.accounting.employer_insurance_debit }}/{{ employment.accounting.employer_insurance_credit }}</dd>
+              <dd v-if="employment.accounting.insurance" :class="[READ_VALUE, 'space-y-1 break-words']">
+                <div class="flex flex-wrap justify-between gap-x-2">
+                  <span>{{ t('payroll.runs.people_table.columns.gross_minor') }}</span>
+                  <span class="tabular-nums">{{ employment.accounting.gross_debit }}/{{ employment.accounting.gross_credit }}</span>
+                </div>
+                <div
+                  v-for="(pair, key) in employment.accounting.insurance"
+                  :key="key"
+                  class="flex flex-wrap justify-between gap-x-2"
+                >
+                  <span>{{ t('payroll.people.insurance_accounts.' + key) }}</span>
+                  <span class="tabular-nums">{{ pair.debit }}/{{ pair.credit }}</span>
+                </div>
+              </dd>
+              <dd v-else :class="READ_VALUE">{{ employment.accounting.gross_debit }}/{{ employment.accounting.gross_credit }} · {{ employment.accounting.employer_insurance_debit }}/{{ employment.accounting.employer_insurance_credit }}</dd>
             </div>
           </dl>
         </section>

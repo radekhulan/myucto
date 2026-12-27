@@ -7,9 +7,13 @@ namespace MyInvoice\Tests\Integration\Payroll\Posting;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingModeRepository;
 use MyInvoice\Repository\Payroll\PayrollEmployerPolicyRepository;
+use MyInvoice\Repository\Payroll\PayrollInstitutionAccountRepository;
+use MyInvoice\Repository\Payroll\PayrollPaymentPostingRepository;
 use MyInvoice\Repository\Payroll\PayrollPersonStatutoryEvidenceRepository;
 use MyInvoice\Repository\Payroll\PayrollStatutoryAccumulatorRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
+use MyInvoice\Service\Payroll\Payment\PayrollHealthInsuranceLiabilityMaterializer;
+use MyInvoice\Service\Payroll\Payment\PayrollInsurancePaymentAccounts;
 use MyInvoice\Service\Payroll\PayrollAccountingDefaults;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Run\PayrollRunCommandService;
@@ -220,6 +224,75 @@ final class PartnerDependentJournalEntryTest extends TestCase
      * Jádro ověření: běh doběhne do `posted` a deník nese přesně ty účty,
      * strany a částky, které účetní zadavatele napsala ručně.
      */
+    public function testPartnerInsurancePostsToDedicatedAccountsIncludingMinimumHealthTopUp(): void
+    {
+        $this->seedAnalyticAccounts([
+            '336.102' => 'SP společníka',
+            '336.103' => 'SP zaměstnavatele',
+            '336.202' => 'ZP společníka',
+            '336.203' => 'ZP zaměstnavatele',
+            '524.200' => 'Náklad ZP zaměstnavatele',
+        ]);
+        $this->overwriteEmployerAccounts(PayrollAccountingDefaults::codes());
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employer_settings
+                SET partner_social_insurance_credit_account = "336.102",
+                    partner_health_insurance_credit_account = "336.202",
+                    employer_social_insurance_credit_account = "336.103",
+                    employer_health_insurance_credit_account = "336.203",
+                    employer_social_insurance_debit_account = "524.100",
+                    employer_health_insurance_debit_account = "524.200"
+              WHERE supplier_id = ?',
+        )->execute([$this->supplierId]);
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_payout_rules SET destination_reference = "365"
+              WHERE supplier_id = ? AND employee_id = ?',
+        )->execute([$this->supplierId, $this->employeeId]);
+
+        self::assertSame([
+            '336.102|credit' => 32_000,
+            '336.103|credit' => 111_600,
+            '336.202|credit' => 261_900,
+            '336.203|credit' => 40_500,
+            '342.100|credit' => 67_500,
+            '365.100|credit' => 88_600,
+            '366|credit' => 450_000,
+            '366|debit' => 450_000,
+            '522|debit' => 450_000,
+            '524.100|debit' => 111_600,
+            '524.200|debit' => 40_500,
+        ], $this->runAndPost(function (int $revisionId): void {
+            $this->service(PayrollInstitutionAccountRepository::class)->create($this->supplierId, [
+                'institution_type' => 'health_insurer',
+                'institution_code' => '111',
+                'institution_name' => 'Syntetická pojišťovna 111',
+                'bank_account' => '1000000005/0100',
+                'currency_code' => 'CZK',
+                'variable_symbol' => '1234567890',
+                'specific_symbol' => null,
+                'constant_symbol' => null,
+                'valid_from' => '2026-01-01',
+                'valid_to' => null,
+                'source_kind' => 'official_document',
+                'source_reference' => 'synthetic:account:111',
+                'verified_on' => '2026-06-15',
+            ], $this->actorId);
+            $created = $this->service(PayrollHealthInsuranceLiabilityMaterializer::class)
+                ->materialize($this->supplierId, $revisionId, $this->actorId);
+            $liability = $this->service(PayrollPaymentPostingRepository::class)
+                ->liability($this->supplierId, array_values($created['liability_ids'])[0]);
+            $this->db->pdo()->prepare(
+                'UPDATE payroll_employer_settings SET partner_health_insurance_credit_account = "" WHERE supplier_id = ?',
+            )->execute([$this->supplierId]);
+            $amounts = $this->service(PayrollInsurancePaymentAccounts::class)->amounts(
+                $this->supplierId,
+                $liability,
+                ['id' => 0, 'amount_minor' => 302_400, 'source_match_id' => null],
+            );
+            self::assertSame(['336.202' => 261_900, '336.203' => 40_500], $amounts);
+        }));
+    }
+
     public function testPartnerRemunerationIsPostedExactlyAsTheAccountantWroteIt(): void
     {
         $lines = $this->runAndPost();
@@ -297,7 +370,7 @@ final class PartnerDependentJournalEntryTest extends TestCase
      *
      * @return array<string,int> obraty deníku per účet a strana
      */
-    private function runAndPost(): array
+    private function runAndPost(?callable $afterApproval = null): array
     {
         $commands = $this->service(PayrollRunCommandService::class);
         $run = $commands->createRun(
@@ -347,6 +420,9 @@ final class PartnerDependentJournalEntryTest extends TestCase
             $this->actorId,
         );
         self::assertSame('approved', $approved->run['status']);
+        if ($afterApproval !== null) {
+            $afterApproval($revisionId);
+        }
 
         $posted = $commands->post(
             $this->supplierId,
@@ -487,7 +563,7 @@ final class PartnerDependentJournalEntryTest extends TestCase
      * osnovy sype sama, takže slepý INSERT padal na `uq_coa_supplier_code`.
      * Test potřebuje jen jistotu, že analytika existuje — ne že ji zavedl on.
      */
-    private function seedAnalyticAccounts(): void
+    private function seedAnalyticAccounts(array $extra = []): void
     {
         $pdo = $this->db->pdo();
         $parent = $pdo->prepare(
@@ -510,6 +586,7 @@ final class PartnerDependentJournalEntryTest extends TestCase
             '342.200' => 'Ostatní přímé daně',
             '365.100' => 'Ostatní dluhy ke společníkům',
             '524.100' => 'Zákonné sociální pojištění',
+            ...$extra,
         ] as $code => $name) {
             $existing->execute([$this->supplierId, $code]);
             if ($existing->fetchColumn() !== false) {

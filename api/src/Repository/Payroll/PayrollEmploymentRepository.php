@@ -286,9 +286,10 @@ final class PayrollEmploymentRepository
                 'can_delete' => $deletion !== null && $deletion->canDelete,
                 'delete_blocker' => $deletion?->blockerPayload(),
                 'delete_cascade' => $deletion === null ? [] : $deletion->cascade,
-                'accounting' => ($this->accounting)(
+                'accounting' => $this->accounting->forCard(
                     $relationType,
                     $this->configuredAccounts($supplierId),
+                    (bool) $row['statutory_partner'],
                 ),
                 'tax_declaration' => $taxDeclaration,
                 'health_insurer' => $healthInsurer,

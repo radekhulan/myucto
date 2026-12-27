@@ -8,6 +8,17 @@ use MyInvoice\Service\Accounting\AccountingFrameworkService;
 
 final class PayrollAccountingDefaults
 {
+    public const INSURANCE_DETAIL_ACCOUNTS = [
+        'employee_social_insurance_credit',
+        'employee_health_insurance_credit',
+        'partner_social_insurance_credit',
+        'partner_health_insurance_credit',
+        'employer_social_insurance_credit',
+        'employer_health_insurance_credit',
+        'employer_social_insurance_debit',
+        'employer_health_insurance_debit',
+    ];
+
     /** @var array<string,array{code:string,type:string}> */
     public const ACCOUNTS = [
         'employment_gross_debit' => ['code' => '521', 'type' => 'expense'],
@@ -43,6 +54,14 @@ final class PayrollAccountingDefaults
         // doplnila do osnovy migrace 1618.
         'social_insurance_credit' => ['code' => '336.100', 'type' => 'liability'],
         'health_insurance_credit' => ['code' => '336.200', 'type' => 'liability'],
+        'employee_social_insurance_credit' => ['code' => '336', 'type' => 'liability'],
+        'employee_health_insurance_credit' => ['code' => '336', 'type' => 'liability'],
+        'partner_social_insurance_credit' => ['code' => '336', 'type' => 'liability'],
+        'partner_health_insurance_credit' => ['code' => '336', 'type' => 'liability'],
+        'employer_social_insurance_credit' => ['code' => '336', 'type' => 'liability'],
+        'employer_health_insurance_credit' => ['code' => '336', 'type' => 'liability'],
+        'employer_social_insurance_debit' => ['code' => '524', 'type' => 'expense'],
+        'employer_health_insurance_debit' => ['code' => '524', 'type' => 'expense'],
         // Zálohová a srážková daň MAJÍ KAŽDÁ SVOU ANALYTIKU (Ú-13).
         //
         // Obě jsou daní ze závislé činnosti a obě se odvádějí témuž správci
@@ -188,6 +207,7 @@ final class PayrollAccountingDefaults
      * @var list<string>
      */
     public const OPTIONAL_ACCOUNTS = [
+        ...self::INSURANCE_DETAIL_ACCOUNTS,
         'risky_savings_debit',
         'risky_savings_credit',
         'employee_receivable_debit',
@@ -213,6 +233,7 @@ final class PayrollAccountingDefaults
      * @var list<string>
      */
     public const NULLABLE_ACCOUNTS = [
+        ...self::INSURANCE_DETAIL_ACCOUNTS,
         'enforcement_fee_revenue_credit',
         'statutory_nonpartner_gross_credit',
     ];
@@ -230,7 +251,13 @@ final class PayrollAccountingDefaults
      */
     public const EXPLICIT_ONLY_ACCOUNTS = [
         'statutory_nonpartner_gross_credit',
+        ...self::INSURANCE_DETAIL_ACCOUNTS,
     ];
+
+    public static function isInsuranceDetail(string $key): bool
+    {
+        return in_array($key, self::INSURANCE_DETAIL_ACCOUNTS, true);
+    }
 
     public static function isExplicitOnly(string $key): bool
     {
@@ -284,6 +311,7 @@ final class PayrollAccountingDefaults
      * @var list<string>
      */
     public const SNAPSHOT_GATED_ACCOUNTS = [
+        ...self::INSURANCE_DETAIL_ACCOUNTS,
         'non_deductible_benefit_debit',
         'travel_expense_debit',
         // Srážková daň se odjakživa účtovala na účet zálohové daně. Doplnění

@@ -132,7 +132,10 @@ final class PostingPairCoverageTest extends TestCase
             'Service/Nonprofit/Membership/MembershipChargeService.php::confirmIssue::postDocument' => ['shape' => 'out', 'reason' => 'neziskovky: členské příspěvky'],
             // Bez dimenzí jedna dvojice 548/379, s rozpadem na střediska N řádků 548 proti jednomu 379.
             'Service/Payroll/Payment/PayrollAccidentInsurancePosting.php::post::postDocument' => ['shape' => 'hub', 'test' => $hub],
-            'Service/Payroll/Payment/PayrollPaymentPostingService.php::resolve::postDocument' => ['shape' => 'one', 'test' => $one],
+            'Service/Payroll/Payment/PayrollPaymentPostingService.php::resolve::postDocument' => [
+                'shape' => 'hub',
+                'test' => 'Integration\Payroll\PayrollPaymentPostingServiceTest::testCorrectionClearsThePaidCommonAccountAndTheNewAnalyticsInPairs',
+            ],
             'Service/Payroll/Posting/PayrollPostingAdapter.php::post::postDocument' => ['shape' => 'grouped', 'test' => 'Unit\Payroll\Posting\PayrollPostingLineBuilderTest::testSingleEntryLinesArePairsWithTheSameTotals'],
             'Service/Payroll/Travel/BusinessTripCashPosting.php::post::postDocument' => ['shape' => 'one', 'test' => $one],
             'Service/Sample/SampleDataGenerator.php::seedBankStatements::postDocument' => ['shape' => 'out', 'reason' => 'vzorová data demo firmy (složená forma)'],

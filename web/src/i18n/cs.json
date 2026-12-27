@@ -5347,6 +5347,7 @@
           "liability_posted_elsewhere": "Závazek už zaúčtoval jiný modul.",
           "revision_snapshot_missing": "Chybí zmrazená kontace mzdové revize.",
           "zero_amount": "Nulová částka se neúčtuje.",
+          "ambiguous_insurance_account": "Rozdělení pojistného nelze určit. Zkontrolujte zaúčtování mzdového předpisu a předchozí úhrady tohoto odvodu.",
           "ambiguous_net_wage_account": "Osoba má poměry na dvou závazkových účtech - rozdělení čisté mzdy určuje mzdový předpis, ne platba.",
           "bank_entry_id": "Bankovní pohyb už má vlastní účetní zápis."
         }
@@ -8671,6 +8672,12 @@
       }
     },
     "people": {
+      "insurance_accounts": {
+        "employee_social": "Srážka SP",
+        "employee_health": "Srážka ZP",
+        "employer_social": "SP zaměstnavatele",
+        "employer_health": "ZP zaměstnavatele"
+      },
       "remuneration": {
         "minimum_unverified": "Hodinové minimum pro zvolený den se nepodařilo ověřit. Správnost sazby zkontrolujte podle platných podmínek.",
         "minimum_low": "Sazba je pod základním hodinovým minimem {minimum} pro stanovenou 40hodinovou pracovní dobu k {date}. Jde o upozornění, doplatek se zde nepočítá.",
@@ -13261,6 +13268,17 @@
       "accounting_title": "Automatické účtování",
       "accounting_hint": "Předkontace rozlišují mzdu zaměstnance, závislý příjem společníka, odměnu za výkon funkce, pojistné, daň a ostatní srážky.",
       "accounting_relation": "Mzdová položka",
+      "insurance_details": {
+        "title": "Podrobné účty pojistného",
+        "hint": "Sociální a zdravotní pojištění můžete rozdělit na samostatné analytiky účtů 336 a 524. Vyplňte jen položky, které chcete účtovat zvlášť. Pro prázdná pole platí společné účty uvedené výše.",
+        "employee": "Srážka zaměstnanci (Dal)",
+        "partner": "Srážka společníkovi (Dal)",
+        "employer_credit": "Závazek zaměstnavatele (Dal)",
+        "employer_debit": "Náklad zaměstnavatele (Má dáti)",
+        "social": "Sociální pojištění",
+        "health": "Zdravotní pojištění"
+      },
+      "insurance_inherited": "Použije se společný účet {code}",
       "debit": "Má dáti",
       "credit": "Dal",
       "account_placeholder": "Vyberte účet",
@@ -13309,6 +13327,7 @@
         "account_not_found": "Účet není v účtové osnově.",
         "account_inactive": "Účet je neaktivní.",
         "account_wrong_type": "Vyberte {type}.",
+        "account_wrong_prefix": "Vyberte účet {code} nebo jeho analytiku.",
         "registration_variable_symbol": "Variabilní symbol ČSSZ musí mít přesně deset číslic.",
         "cssz_variable_symbol_invalid": "Variabilní symbol neprošel kontrolou ČSSZ: {reason}. Opište ho přesně z oznámení ČSSZ."
       },
@@ -23946,6 +23965,7 @@
       "at_least_one": "Zadejte alespoň MD nebo Dal účet.",
       "rounding_loss": "Zaokrouhlení - náklad",
       "rounding_gain": "Zaokrouhlení - výnos",
+      "payroll_accounts": "Nastavit mzdy zaměstnanců, příjmy společníků a pojistné",
       "vat_rates_title": "Účty DPH podle sazby",
       "vat_common": "Společný účet {account}",
       "vat_use_common": "Použít společný účet",
@@ -33008,6 +33028,7 @@
       "manage_rules_link": "Spravovat pravidla účtování →",
       "err_period_closed": "Účetní období je uzavřené - zápis nelze vytvořit.",
       "err_no_accounting_period": "Pro datum pohybu neexistuje účetní období - založte ho v Účetnictví → Uzávěrka.",
+      "err_payroll_insurance_split": "Pojistné je rozdělené mezi více účtů. Pohyb spárujte v části Mzdy → Mzdové příkazy a úhrady.",
       "err_payroll_payment": "Pohyb je spárovaný se mzdami. Úhradu upravte ve mzdovém modulu.",
       "err_already_posted": "Transakce už je zaúčtovaná.",
       "err_account_not_found": "Účet v osnově neexistuje.",

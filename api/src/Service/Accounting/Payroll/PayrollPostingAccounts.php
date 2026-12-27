@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting\Payroll;
 
 use MyInvoice\Service\Payroll\PayrollAccountingDefaults;
+use MyInvoice\Service\Payroll\PayrollInsuranceAccounts;
 
 /**
  * Kontace mzdové rekapitulace — jaké ÚČTY se použijí, ne jaké částky.
@@ -54,6 +55,7 @@ final class PayrollPostingAccounts
         self::KEY_HEALTH_PAYABLE,
         self::KEY_INCOME_TAX_PAYABLE,
         self::KEY_WITHHOLDING_TAX_PAYABLE,
+        ...PayrollAccountingDefaults::INSURANCE_DETAIL_ACCOUNTS,
     ];
 
     private function __construct(
@@ -66,6 +68,7 @@ final class PayrollPostingAccounts
         public readonly string $healthPayable,
         public readonly string $incomeTaxPayable,
         public readonly string $withholdingTaxPayable,
+        private readonly array $insuranceDetails,
     ) {}
 
     /**
@@ -90,6 +93,14 @@ final class PayrollPostingAccounts
             return $value !== '' ? $value : (string) $fallback[$key];
         };
 
+        $insuranceDetails = [];
+        foreach (PayrollAccountingDefaults::INSURANCE_DETAIL_ACCOUNTS as $key) {
+            $value = trim((string) ($codes[$key] ?? ''));
+            if ($value !== '') {
+                $insuranceDetails[$key] = $value;
+            }
+        }
+
         return new self(
             $pick(self::KEY_EMPLOYMENT_EXPENSE),
             $pick(self::KEY_EMPLOYMENT_PAYABLE),
@@ -100,6 +111,7 @@ final class PayrollPostingAccounts
             $pick(self::KEY_HEALTH_PAYABLE),
             $pick(self::KEY_INCOME_TAX_PAYABLE),
             $pick(self::KEY_WITHHOLDING_TAX_PAYABLE),
+            $insuranceDetails,
         );
     }
 
@@ -116,6 +128,7 @@ final class PayrollPostingAccounts
             self::KEY_HEALTH_PAYABLE     => $this->healthPayable,
             self::KEY_INCOME_TAX_PAYABLE => $this->incomeTaxPayable,
             self::KEY_WITHHOLDING_TAX_PAYABLE => $this->withholdingTaxPayable,
+            ...$this->insuranceDetails,
         ];
     }
 
@@ -132,13 +145,24 @@ final class PayrollPostingAccounts
             : ['expense' => $this->employmentExpense, 'payable' => $this->employmentPayable];
     }
 
+    public function insuranceCredits(string $kind): array
+    {
+        $accounts = $this->toMap();
+        $credits = [];
+        foreach (['employee', 'partner', 'employer'] as $group) {
+            $credits[] = PayrollInsuranceAccounts::credit($accounts, $kind, $group);
+        }
+
+        return array_values(array_unique($credits));
+    }
+
     /**
      * Účtuje se pojistné obou institucí na TÝŽ účet? Pak nemá smysl zápis dělit —
      * dva řádky se stejným účtem a stranou by v deníku jen přibyly.
      */
     public function insuranceIsPooled(): bool
     {
-        return $this->socialPayable === $this->healthPayable;
+        return count(array_unique([...$this->insuranceCredits('social'), ...$this->insuranceCredits('health')])) === 1;
     }
 
     /**

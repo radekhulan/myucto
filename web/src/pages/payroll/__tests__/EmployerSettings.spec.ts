@@ -94,6 +94,14 @@ const defaultAccounts: PayrollEmployerAccounts = {
   employer_insurance_debit: '524',
   social_insurance_credit: '336',
   health_insurance_credit: '336',
+  employee_social_insurance_credit: '',
+  employee_health_insurance_credit: '',
+  partner_social_insurance_credit: '',
+  partner_health_insurance_credit: '',
+  employer_social_insurance_credit: '',
+  employer_health_insurance_credit: '',
+  employer_social_insurance_debit: '',
+  employer_health_insurance_debit: '',
   income_tax_credit: '342',
   withholding_tax_credit: '342',
   other_deductions_credit: '379',
@@ -373,6 +381,49 @@ describe('EmployerSettings — účtová osnova', () => {
     expect(optionTexts).not.toContain('331')
     expect(optionTexts).not.toContain('521999Neaktivní mzda')
 
+    wrapper.unmount()
+  })
+
+  it('umožní rozbalit podrobné účty pojistného a uložit jen vybranou analytiku', async () => {
+    const wrapper = await mountPage()
+    await openAccounting(wrapper)
+    const details = wrapper.get('details[data-insurance-accounts]')
+    expect(details.attributes('open')).toBeUndefined()
+    expect(details.findAll('[data-account-key]')).toHaveLength(8)
+    await details.get('summary').trigger('click')
+
+    const picker = details.get('[data-account-key="employee_social_insurance_credit"]')
+    expect(picker.text()).toContain('336')
+    const input = picker.get('input[role="combobox"]')
+    await input.trigger('focus')
+    await input.setValue('336.100')
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    await input.trigger('keydown', { key: 'Enter' })
+
+    const save = wrapper.findAll('button').find(button => button.text() === 'common.save')
+    await save!.trigger('click')
+    await flushPromises()
+    expect(m.saveEmployerSettings.mock.calls[0][0].accounts).toEqual({
+      ...defaultAccounts,
+      employee_social_insurance_credit: '336.100',
+    })
+    wrapper.unmount()
+  })
+
+  it('zobrazí uloženou předkontaci pojistného a po vymazání ukáže společný účet', async () => {
+    const wrapper = await mountPage(settings({ ...defaultAccounts, employer_health_insurance_debit: '524' }))
+    await openAccounting(wrapper)
+    const details = wrapper.get('details[data-insurance-accounts]')
+    expect(details.attributes('open')).toBeDefined()
+    const picker = details.get('[data-account-key="employer_health_insurance_debit"]')
+    await picker.get('button').trigger('click')
+    expect(picker.text()).toContain('payroll.employer.insurance_inherited')
+    expect(picker.text()).toContain('524')
+
+    const save = wrapper.findAll('button').find(button => button.text() === 'common.save')
+    await save!.trigger('click')
+    await flushPromises()
+    expect(m.saveEmployerSettings.mock.calls[0][0].accounts.employer_health_insurance_debit).toBe('')
     wrapper.unmount()
   })
 

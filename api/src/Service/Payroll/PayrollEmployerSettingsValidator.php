@@ -294,6 +294,13 @@ final class PayrollEmployerSettingsValidator
         $defaults = PayrollAccountingDefaults::codes($framework);
         $result = [];
         foreach (PayrollAccountingDefaults::ACCOUNTS as $key => $definition) {
+            $insuranceDetail = PayrollAccountingDefaults::isInsuranceDetail($key);
+            if ($insuranceDetail && !array_key_exists($key, $value)) {
+                continue;
+            }
+            if ($insuranceDetail && isset($value[$key]) && !is_string($value[$key])) {
+                throw new \InvalidArgumentException("Účet {$key} nemá platný kód.");
+            }
             $default = $defaults[$key] ?? $definition['code'];
             $code = trim((string) ($value[$key] ?? ''));
             // Předkontace, které do sady přibyly později, starší klient
@@ -351,6 +358,11 @@ final class PayrollEmployerSettingsValidator
             if ($account['account_type'] !== $definition['type']) {
                 throw new \InvalidArgumentException(
                     "Účet {$code} nemá očekávaný typ {$definition['type']}."
+                );
+            }
+            if ($insuranceDetail && !str_starts_with($code, $definition['code'])) {
+                throw new \InvalidArgumentException(
+                    "Účet {$code} musí být účet {$definition['code']} nebo jeho analytika."
                 );
             }
             try {

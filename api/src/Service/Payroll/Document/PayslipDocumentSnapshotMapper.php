@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Document;
 
 use MyInvoice\Service\Payroll\PayrollAccountingDefaults;
+use MyInvoice\Service\Payroll\PayrollInsuranceAccounts;
 use MyInvoice\Service\Payroll\Accounting\PayrollAccountCode;
 use MyInvoice\Service\Payroll\Calculation\Money;
 use MyInvoice\Service\Payroll\Run\PayrollMonthlyHolidayCompensation;
@@ -312,7 +313,7 @@ final class PayslipDocumentSnapshotMapper
             $health,
             'employer_contribution_minor_units',
         );
-        $insuranceLiability = $this->insuranceLiabilityAccount(
+        $insuranceAccounts = $this->employerInsuranceAccounts(
             $accounts,
             $employerSocialMinorUnits,
             $employerHealth,
@@ -359,9 +360,8 @@ final class PayslipDocumentSnapshotMapper
             employerHealthMinorUnits: $employerHealth,
             grossExpenseAccount: $grossAccounts['debit'],
             grossLiabilityAccount: $grossAccounts['credit'],
-            insuranceExpenseAccount:
-                $this->account($accounts, 'employer_insurance_debit'),
-            insuranceLiabilityAccount: $insuranceLiability,
+            insuranceExpenseAccount: $insuranceAccounts['debit'],
+            insuranceLiabilityAccount: $insuranceAccounts['credit'],
             annualSettlementMinorUnits: $annualSettlement,
             incomeDetailStatus: PayslipDocumentData::INCOME_DETAIL_RECORDED,
             hourlyClaims: $hourlyClaims,
@@ -768,27 +768,31 @@ final class PayslipDocumentSnapshotMapper
     /**
      * @param array<string,mixed> $accounts
      */
-    private function insuranceLiabilityAccount(
+    private function employerInsuranceAccounts(
         array $accounts,
         int $employerSocial,
         int $employerHealth,
-    ): string {
-        $social = $this->account($accounts, 'social_insurance_credit');
-        $health = $this->account($accounts, 'health_insurance_credit');
-        $used = [];
-        if ($employerSocial > 0) {
-            $used[$social] = true;
+    ): array {
+        $debits = [];
+        $credits = [];
+        foreach (['social' => $employerSocial, 'health' => $employerHealth] as $kind => $amount) {
+            $debit = PayrollInsuranceAccounts::debit($accounts, $kind);
+            $credit = PayrollInsuranceAccounts::credit($accounts, $kind, 'employer');
+            if (!PayrollAccountCode::isValid($debit) || !PayrollAccountCode::isValid($credit)) {
+                throw new \DomainException('Účet pojistného zaměstnavatele není platný.');
+            }
+            if ($amount > 0 || ($employerSocial === 0 && $employerHealth === 0)) {
+                $debits[$debit] = true;
+                $credits[$credit] = true;
+            }
         }
-        if ($employerHealth > 0) {
-            $used[$health] = true;
-        }
-        if ($used === []) {
-            $used[$social] = true;
-            $used[$health] = true;
-        }
-        ksort($used, SORT_STRING);
+        ksort($debits, SORT_STRING);
+        ksort($credits, SORT_STRING);
 
-        return implode(', ', array_keys($used));
+        return [
+            'debit' => implode(', ', array_keys($debits)),
+            'credit' => implode(', ', array_keys($credits)),
+        ];
     }
 
     /** @param array<string,mixed> $row */
@@ -893,9 +897,7 @@ final class PayslipDocumentSnapshotMapper
      * @param array<string,mixed> $employment zmrazený pracovní vztah
      * @return array{
      *   gross_debit:string,
-     *   gross_credit:string,
-     *   employer_insurance_debit:string,
-     *   employer_insurance_credit:string
+     *   gross_credit:string
      * }
      */
     private function relationAccounts(string $relationType, array $accounts, array $employment = []): array
@@ -933,10 +935,6 @@ final class PayslipDocumentSnapshotMapper
         return [
             'gross_debit' => $this->account($accounts, $grossDebit),
             'gross_credit' => $credit,
-            'employer_insurance_debit' =>
-                $this->account($accounts, 'employer_insurance_debit'),
-            'employer_insurance_credit' =>
-                $this->account($accounts, 'social_insurance_credit'),
         ];
     }
 

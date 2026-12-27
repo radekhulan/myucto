@@ -85,15 +85,17 @@ final class PayrollLegacyPostingConcepts
     /**
      * Předkontace v pořadí, v jakém je drží {@see PayrollAccountingDefaults}.
      *
-     * Návrh se staví nad KOMPLETNÍ sadou, ne jen nad tím, co se odvodilo -
-     * význam bez opory v převzatých datech musí být vidět jako „zůstává na
-     * výchozí hodnotě", ne chybět.
+     * Návrh zahrnuje i významy bez opory v převzatých datech. U pojistného
+     * převádí společné účty, podrobné členění si firma volí v nastavení mezd.
      *
      * @return list<string>
      */
     public static function settingsKeys(): array
     {
-        return array_keys(PayrollAccountingDefaults::ACCOUNTS);
+        return array_values(array_diff(
+            array_keys(PayrollAccountingDefaults::ACCOUNTS),
+            PayrollAccountingDefaults::INSURANCE_DETAIL_ACCOUNTS,
+        ));
     }
 
     /** Je klíč v sadě vůbec odvoditelný, nebo ho žádný význam netrefuje? */

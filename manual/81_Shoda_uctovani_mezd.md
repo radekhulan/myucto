@@ -179,6 +179,12 @@ firma účtuje po zaměstnancích nebo pracovní vztahy nesou středisko; jinak 
 v řádku **Celá firma**. Tam zůstává i závazek pojistného zaměstnavatele vůči
 institucím.
 
+Pokud potřebujete odlišit srážky z účtů 331 a 366 nebo oddělit náklady
+zaměstnavatele na sociální a zdravotní pojištění, nastavte
+[podrobné účty pojistného](90_Nastaveni_mezd.md#9071-oddelene-ucty-zamestnancu-spolecniku-a-zamestnavatele).
+V rozpisu pak kontrolujte jednotlivé analytiky. Kontrola shody s odvody
+nadále porovnává součet za celou skupinu účtů 336.
+
 Sestava čte zaúčtovaný stav posledních zaúčtovaných revizí běhů měsíce. Její
 součet je proto obratem mzdových zápisů měsíce v deníku a zůstatek po účtech
 sedí na deník bez ohledu na to, zda firma účtuje souhrnně, nebo po

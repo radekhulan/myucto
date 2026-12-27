@@ -10,6 +10,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\Payroll\PayrollEmployerSettingsRepository;
+use MyInvoice\Service\Accounting\ChartAccountUsage;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Payroll\Calculation\PayrollWageRounding;
 use MyInvoice\Service\Payroll\Calculation\PayrollWageRoundingPolicy;
@@ -128,7 +129,80 @@ final class PayrollEmployerSettingsApiTest extends TestCase
             'accident_insurance_credit' => '379.400',
             // Nově zakládané firmě se nabídne 523/331 u jednatele bez podílu.
             'statutory_nonpartner_gross_credit' => '331',
-        ],$settings['accounts']);
+            'employee_social_insurance_credit' => '',
+            'employee_health_insurance_credit' => '',
+            'partner_social_insurance_credit' => '',
+            'partner_health_insurance_credit' => '',
+            'employer_social_insurance_credit' => '',
+            'employer_health_insurance_credit' => '',
+            'employer_social_insurance_debit' => '',
+            'employer_health_insurance_debit' => '',
+        ], $settings['accounts']);
+    }
+
+    public function testInsuranceDetailsAreOptInPreservedByOlderClientsAndClearable(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            "INSERT INTO chart_of_accounts
+                (supplier_id, account_code, name, account_type, normal_side, is_synthetic, parent_id, is_active, tax_deductibility)
+             SELECT supplier_id, CONCAT(account_code, '.987'), 'Pojistné', account_type, normal_side, 0, id, 1, tax_deductibility
+               FROM chart_of_accounts WHERE supplier_id = ? AND account_code IN ('336', '524')"
+        )->execute([$this->supplierId]);
+        $details = [
+            'employee_social_insurance_credit' => '336.100',
+            'employee_health_insurance_credit' => '336.200',
+            'partner_social_insurance_credit' => '336.100',
+            'partner_health_insurance_credit' => '336.987',
+            'employer_social_insurance_credit' => '336.100',
+            'employer_health_insurance_credit' => '336.200',
+            'employer_social_insurance_debit' => '524.987',
+            'employer_health_insurance_debit' => '524',
+        ];
+        $payload = $this->payload('MAIN', 'Mzdová účtárna');
+        self::assertSame([], array_intersect_key($payload['accounts'], $details));
+        $payload['accounts'] += $details;
+        $first = $this->json($this->put($this->supplierId, $payload))['settings'];
+        self::assertSame($details, array_intersect_key($first['accounts'], $details));
+        $usage = new ChartAccountUsage($this->db);
+        $find = $pdo->prepare('SELECT id FROM chart_of_accounts WHERE supplier_id = ? AND account_code = ?');
+        $find->execute([$this->supplierId, '336.987']);
+        $id = (int) $find->fetchColumn();
+        self::assertContains('mzdy', $usage->usages($this->supplierId, $id, '336.987'));
+        self::assertNotContains('mzdy', $usage->usages($this->otherSupplierId, $id, '336.987'));
+
+        $payload['row_version'] = $first['row_version'];
+        $payload['accounts'] = PayrollAccountingDefaults::codes();
+        $second = $this->json($this->put($this->supplierId, $payload))['settings'];
+        self::assertSame($details, array_intersect_key($second['accounts'], $details));
+
+        $payload['row_version'] = $second['row_version'];
+        $payload['accounts']['partner_health_insurance_credit'] = ' ';
+        $third = $this->json($this->put($this->supplierId, $payload))['settings'];
+        $details['partner_health_insurance_credit'] = '';
+        self::assertSame($details, array_intersect_key($third['accounts'], $details));
+        self::assertNotContains('mzdy', $usage->usages($this->supplierId, $id, '336.987'));
+    }
+
+    public function testInsuranceDetailsRejectUnrelatedOrInactiveAccounts(): void
+    {
+        $payload = $this->payload('MAIN', 'Mzdová účtárna');
+        $this->db->pdo()->prepare(
+            "UPDATE chart_of_accounts SET is_active = 0 WHERE supplier_id = ? AND account_code = '336.200'"
+        )->execute([$this->supplierId]);
+        $payload['accounts']['health_insurance_credit'] = '336';
+        foreach ([
+            'employee_health_insurance_credit' => '336.200',
+            'partner_social_insurance_credit' => '331',
+            'employer_health_insurance_debit' => '521',
+            'employer_social_insurance_credit' => '336.999',
+        ] as $key => $code) {
+            $payload['accounts'][$key] = $code;
+            $rejected = $this->put($this->supplierId, $payload);
+            self::assertSame(422, $rejected->getStatusCode(), $key);
+            self::assertStringContainsString($code, $this->json($rejected)['error']['message']);
+            unset($payload['accounts'][$key]);
+        }
     }
 
     public function testNonprofitDefaultsFollowItsOwnChart(): void

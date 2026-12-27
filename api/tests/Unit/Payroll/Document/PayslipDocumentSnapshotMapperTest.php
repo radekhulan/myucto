@@ -347,6 +347,31 @@ final class PayslipDocumentSnapshotMapperTest extends TestCase
         self::assertSame('336, 337', $document['insurance_liability_account']);
     }
 
+    public function testPayslipUsesOnlyTheFrozenEmployerInsuranceAccountsForContributionsDue(): void
+    {
+        $snapshot = $this->inputSnapshot();
+        $snapshot['employer']['accounting_accounts'] += [
+            'employee_social_insurance_credit' => '336.111',
+            'employee_health_insurance_credit' => '336.211',
+            'employer_social_insurance_debit' => '524.101',
+            'employer_health_insurance_debit' => '524.201',
+            'employer_social_insurance_credit' => '336.101',
+            'employer_health_insurance_credit' => '336.201',
+        ];
+        $result = $this->calculatedResult();
+        $mapper = new PayslipDocumentSnapshotMapper();
+
+        $document = $mapper->attach($snapshot, $result)['people'][0]['payslip_document'];
+        self::assertSame('524.101, 524.201', $document['insurance_expense_account']);
+        self::assertSame('336.101, 336.201', $document['insurance_liability_account']);
+
+        $result['people'][0]['statutory']['health_insurance']['employer_contribution_minor_units'] = 0;
+        $snapshot['employer']['accounting_accounts']['employer_social_insurance_credit'] = '';
+        $document = $mapper->attach($snapshot, $result)['people'][0]['payslip_document'];
+        self::assertSame('524.101', $document['insurance_expense_account']);
+        self::assertSame('336', $document['insurance_liability_account']);
+    }
+
     public function testCalculatedResultWithoutFrozenEmployerIdentityFailsClosed(): void
     {
         $snapshot = $this->inputSnapshot();

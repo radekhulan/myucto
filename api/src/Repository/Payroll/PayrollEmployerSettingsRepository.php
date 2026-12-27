@@ -23,6 +23,14 @@ final class PayrollEmployerSettingsRepository
         'employer_insurance_debit' => 'employer_insurance_debit_account',
         'social_insurance_credit' => 'social_insurance_credit_account',
         'health_insurance_credit' => 'health_insurance_credit_account',
+        'employee_social_insurance_credit' => 'employee_social_insurance_credit_account',
+        'employee_health_insurance_credit' => 'employee_health_insurance_credit_account',
+        'partner_social_insurance_credit' => 'partner_social_insurance_credit_account',
+        'partner_health_insurance_credit' => 'partner_health_insurance_credit_account',
+        'employer_social_insurance_credit' => 'employer_social_insurance_credit_account',
+        'employer_health_insurance_credit' => 'employer_health_insurance_credit_account',
+        'employer_social_insurance_debit' => 'employer_social_insurance_debit_account',
+        'employer_health_insurance_debit' => 'employer_health_insurance_debit_account',
         'income_tax_credit' => 'income_tax_credit_account',
         'withholding_tax_credit' => 'withholding_tax_credit_account',
         'other_deductions_credit' => 'other_deductions_credit_account',
@@ -82,11 +90,13 @@ final class PayrollEmployerSettingsRepository
         // firma je má uložené prázdné a nemění se jí nic.
         $codes = PayrollAccountingDefaults::codes($framework);
         foreach (PayrollAccountingDefaults::EXPLICIT_ONLY_ACCOUNTS as $key) {
-            $codes[$key] = (string) PayrollAccountingDefaults::defaultCode($key);
+            $codes[$key] = PayrollAccountingDefaults::isInsuranceDetail($key)
+                ? ''
+                : (string) PayrollAccountingDefaults::defaultCode($key);
         }
         $analytics = [];
         foreach ($codes as $key => $code) {
-            if (str_contains($code, '.') || PayrollAccountingDefaults::isNullable($key)) {
+            if ($code !== '' && (str_contains($code, '.') || PayrollAccountingDefaults::isNullable($key))) {
                 $analytics[$code] = true;
             }
         }
@@ -485,6 +495,7 @@ final class PayrollEmployerSettingsRepository
             (new AccountingFrameworkService($this->db, new AccountingFrameworkRepository($this->db)))
                 ->forDate($supplierId, date('Y-m-d')),
         );
+        $accounts += array_fill_keys(PayrollAccountingDefaults::INSURANCE_DETAIL_ACCOUNTS, '');
         foreach (self::ACCOUNT_COLUMNS as $key => $_column) {
             $values[] = $accounts[$key];
         }
@@ -522,6 +533,9 @@ final class PayrollEmployerSettingsRepository
         }
         if ($data['accounts'] !== null) {
             foreach (self::ACCOUNT_COLUMNS as $key => $column) {
+                if (!isset($data['accounts'][$key]) && PayrollAccountingDefaults::isInsuranceDetail($key)) {
+                    continue;
+                }
                 $assignments[] = "{$column} = ?";
                 $values[] = $data['accounts'][$key];
             }

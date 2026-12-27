@@ -1075,6 +1075,41 @@ final class PayrollEmploymentLifecycleApiTest extends TestCase
             'Karta nesmí ukazovat 523/366, když firma účtuje jinam.',
         );
         self::assertSame('524.100', $employment['accounting']['employer_insurance_debit']);
+        self::assertArrayNotHasKey('insurance', $employment['accounting']);
+    }
+
+    public function testEmploymentCardShowsDeductionsAndEmployerContributionsByInsuranceKind(): void
+    {
+        $this->db->pdo()->prepare(
+            'INSERT INTO payroll_employer_settings
+                (supplier_id, default_office_id, statutory_gross_credit_account, statutory_nonpartner_gross_credit_account,
+                 social_insurance_credit_account, health_insurance_credit_account, employee_social_insurance_credit_account,
+                 partner_social_insurance_credit_account, employer_health_insurance_debit_account, employer_health_insurance_credit_account)
+             VALUES (?, ?, "366.010", "331.020", "336.100", "336.200", "336.110", "336.120", "524.200", "336.230")'
+        )->execute([$this->supplierId, $this->officeId]);
+
+        $employment = $this->create($this->employeeId, 'JEDNATEL', 'statutory_body', true);
+        $nonpartner = $employment['accounting'];
+        self::assertSame('331.020', $nonpartner['gross_credit']);
+        self::assertSame([
+            'employee_social' => ['debit' => '331.020', 'credit' => '336.110'],
+            'employee_health' => ['debit' => '331.020', 'credit' => '336.200'],
+            'employer_social' => ['debit' => '524', 'credit' => '336.100'],
+            'employer_health' => ['debit' => '524.200', 'credit' => '336.230'],
+        ], $nonpartner['insurance']);
+
+        $changed = $this->action->setStatutoryPartner(
+            $this->request('PATCH', "/api/payroll/employments/{$employment['id']}/statutory-partner", [
+                'statutory_partner' => true,
+                'row_version' => $employment['row_version'],
+            ]),
+            new Response(),
+            ['id' => (string) $employment['id']],
+        );
+        self::assertSame(200, $changed->getStatusCode(), (string) $changed->getBody());
+        $partner = $this->json($changed)['employment']['accounting'];
+        self::assertSame('366.010', $partner['gross_credit']);
+        self::assertSame(['debit' => '366.010', 'credit' => '336.120'], $partner['insurance']['employee_social']);
     }
 
     /**

@@ -177,6 +177,41 @@ hlásí uložení.
 > Přepnutí na analytiku `336.100` / `336.200` a `342.100` / `342.200` udělejte
 > k začátku účetního období, ať se saldo neroztrhne uprostřed roku.
 
+### 90.7.1 Oddělené účty zaměstnanců, společníků a zaměstnavatele
+
+1. V **Nástroje → Účtový rozvrh** založte chybějící účty přes **Nová analytika**
+   podle [návodu k účtovému rozvrhu](66_Ucetni_osnova.md#663-krok-za-krokem-zalozit-analytiku).
+   Použijte vlastní volná čísla pod účty 336 a případně 524.
+2. Otevřete **Mzdy → Nastavení mezd → Automatické účtování**. Zkontrolujte
+   **Mzda zaměstnance mimo výkon funkce** (obvykle 521/331) a **Závislý příjem
+   společníka** (522/366). Rozhoduje [druh pracovního vztahu](86_Zamestnanci.md).
+   Pro odměnu za výkon funkce je samostatná předkontace s účtem 523.
+3. Pod tabulkou rozbalte **Podrobné účty pojistného**. Každé pole lze vyplnit
+   samostatně. Prázdné pole přebírá společný účet uvedený pod výběrem.
+4. Klikněte na **Uložit**. Zkontrolujte předkontace na kartě vztahu a po
+   zaúčtování také v [rozpisu mezd](81_Shoda_uctovani_mezd.md#8155-podrobne-zauctovani-mezd).
+
+Příklad pro firmu, která chce sledovat všech šest závazků zvlášť
+
+| Položka | Sociální pojištění | Zdravotní pojištění |
+|---|---:|---:|
+| Srážka zaměstnanci (Dal) | 336.101 | 336.201 |
+| Srážka společníkovi (Dal) | 336.102 | 336.202 |
+| Závazek zaměstnavatele (Dal) | 336.103 | 336.203 |
+| Náklad zaměstnavatele (Má dáti) | 524.100 | 524.200 |
+
+Například sociální pojištění sražené společníkovi půjde na 366/336.102
+a část hrazená zaměstnavatelem na 524.100/336.103. Pro srážku se vybírá
+řádek podle účtu závazku. Účet 366 včetně jeho analytik používá řádek
+společníka, ostatní účty včetně 331 řádek zaměstnance. Má-li jedna osoba
+oba druhy příjmů, u sociálního pojištění se použijí vypočtené srážky
+jednotlivých vztahů, u zdravotního jejich podíly na vyměřovacím základu.
+
+Změna nepřepíše dříve uzamčené vstupy. Chcete-li se vrátit ke společnému
+účtu, příslušné pole vymažte a nastavení uložte. Pouhé sbalení oddílu
+nastavení nemění. Odvod za více analytik spárujte ve
+[Mzdových příkazech a úhradách](82_Platby_a_uhrady.md#824-krok-za-krokem-dolozit-uhrady).
+
 ## 90.8 Krok za krokem: politiky a kontrola připravenosti
 
 1. Otevřete záložku **Politiky a připravenost** a klikněte na **Nová politika**.

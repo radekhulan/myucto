@@ -87,6 +87,15 @@ spárování s výpisem ([§ 82.4](#824-krok-za-krokem-dolozit-uhrady)).
 do stavu **Uhrazeno**. Na kartě běhu je „Úhrady doložené výpisem: všech N
 závazků.“
 
+**Jeden odvod na více analytikách.** Pokud jste nastavili
+[podrobné účty pojistného](90_Nastaveni_mezd.md#9071-oddelene-ucty-zamestnancu-spolecniku-a-zamestnavatele),
+spárujte jeden bankovní pohyb s odvodem za příslušnou pojišťovnu nebo
+účtárnu. Mzdy rozdělí úhradu podle předpisu mezi účty zaměstnanců,
+společníků a zaměstnavatele. Částečná úhrada se rozpočítá poměrně,
+poslední doplatek vyrovná zbývající částky. V bance nevytvářejte další
+zápis na celou částku proti jednomu účtu 336. Zkontrolujte také vlastní
+pravidla banky, která mají přednost před rozpoznáním odvodů.
+
 ## 82.5 Krok za krokem: přijatá vratka od instituce
 
 Použijte, když opravná revize snížila odvod a instituce přeplatek vrátila.

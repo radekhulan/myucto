@@ -906,6 +906,7 @@ final class Bootstrap
             // bez něj by úhrada seděla na syntetice 221 místo na analytice účtu.
             \MyInvoice\Service\Payroll\Payment\PayrollPaymentPostingService::class => fn (ContainerInterface $c) => new \MyInvoice\Service\Payroll\Payment\PayrollPaymentPostingService(
                 $c->get(\MyInvoice\Repository\Payroll\PayrollPaymentPostingRepository::class),
+                $c->get(\MyInvoice\Service\Payroll\Payment\PayrollInsurancePaymentAccounts::class),
                 $c->get(\MyInvoice\Service\Accounting\PostingService::class),
                 $c->get(\MyInvoice\Repository\AccountingModeRepository::class),
                 $c->get(\MyInvoice\Service\Accounting\Bank\BankAnalyticResolver::class),

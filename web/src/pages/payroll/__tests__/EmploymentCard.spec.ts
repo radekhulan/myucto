@@ -291,6 +291,33 @@ function employment(): PayrollEmployment {
   }
 }
 
+describe('předkontace pracovního vztahu', () => {
+  it('při podrobném nastavení ukáže obě srážky a oba odvody zaměstnavatele', async () => {
+    const item = employment()
+    item.accounting.insurance = {
+      employee_social: { debit: '331', credit: '336.110' },
+      employee_health: { debit: '331', credit: '336.210' },
+      employer_social: { debit: '524.100', credit: '336.130' },
+      employer_health: { debit: '524.200', credit: '336.230' },
+    }
+    const wrapper = await mountCard(item)
+    const panel = wrapper.get('[data-test="employment-person-evidence"]').text()
+    expect(panel).toContain('521/331')
+    for (const [key, pair] of Object.entries(item.accounting.insurance)) {
+      expect(panel).toContain('payroll.people.insurance_accounts.' + key)
+      expect(panel).toContain(pair.debit + '/' + pair.credit)
+    }
+    expect(panel).not.toContain('524/336')
+    wrapper.unmount()
+  })
+
+  it('bez podrobného nastavení zůstane stručný přehled', async () => {
+    const wrapper = await mountCard()
+    expect(wrapper.get('[data-test="employment-person-evidence"]').text()).toContain('521/331 · 524/336')
+    wrapper.unmount()
+  })
+})
+
 describe('ukončení zapsané dopředu', () => {
   /* C-17: vztah s budoucím dnem skončení trvá, karta ho nesmí sbalit jako archiv. */
   it('ukáže „končí" a kartu nechá rozbalenou', async () => {

@@ -77,6 +77,16 @@ final class PayrollPostingMapProposalTest extends TestCase
         self::assertTrue($insurance['candidates'][0]['synthetic_in_chart']);
     }
 
+    public function testInsuranceDetailsRemainOutsideLegacyProposals(): void
+    {
+        $keys = $this->buildKeys();
+        self::assertArrayHasKey('health_insurance_credit', $keys);
+        self::assertSame([], array_intersect(PayrollAccountingDefaults::INSURANCE_DETAIL_ACCOUNTS, array_keys($keys)));
+        $current = ['partner_health_insurance_credit' => '336.300'];
+        $confirmed = PayrollPostingMapProposalBuilder::confirmedAccounts($current, ['health_insurance_credit' => '336.200']);
+        self::assertSame('336.300', $confirmed['partner_health_insurance_credit']);
+    }
+
     public function testUnderivableMeaningStaysOnDefault(): void
     {
         $travel = $this->buildKeys()['travel_expense_debit'];

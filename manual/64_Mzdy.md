@@ -207,6 +207,11 @@ Potvrzením vznikne zápis k poslednímu dni měsíce:
 | Pojistné sražené zaměstnanci | 331 nebo 366 | 336 |
 | Sražená záloha na daň (po slevách) | 331 nebo 366 | 342 |
 
+Tabulka uvádí základní účty. Rekapitulace používá i firemní
+[podrobné účty pojistného](90_Nastaveni_mezd.md#9071-oddelene-ucty-zamestnancu-spolecniku-a-zamestnavatele),
+pokud jsou nastavené a výpočet obsahuje rozpis sociálního a zdravotního pojištění.
+U staršího výpočtu bez rozpisu zůstává jedna souhrnná částka.
+
 Po srážkách zůstane na účtu 331 (resp. 366) čistá mzda jako závazek. Pokud se odměna
 reálně nevyplácí - typicky u jednatele-společníka, který si ji nechává na účtu
 společníka - vyplňte na kartě zaměstnance **Naložení s čistou mzdou** a vyberte účet, na

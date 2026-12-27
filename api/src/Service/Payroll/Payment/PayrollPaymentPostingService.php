@@ -9,6 +9,7 @@ use MyInvoice\Repository\BankPostingSuggestionRepository;
 use MyInvoice\Repository\Payroll\PayrollPaymentPostingRepository;
 use MyInvoice\Service\Accounting\Bank\BankAnalyticAssigner;
 use MyInvoice\Service\Accounting\Bank\BankAnalyticResolver;
+use MyInvoice\Service\Accounting\Pair\JournalPairer;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Payroll\PayrollAccountingDefaults;
@@ -98,8 +99,6 @@ final class PayrollPaymentPostingService
      * @var array<string,string>
      */
     private const LIABILITY_ACCOUNT_KEYS = [
-        'social_insurance' => 'social_insurance_credit',
-        'health_insurance' => 'health_insurance_credit',
         'advance_tax' => 'income_tax_credit',
         'withholding_tax' => 'withholding_tax_credit',
         'deduction' => 'other_deductions_credit',
@@ -113,6 +112,7 @@ final class PayrollPaymentPostingService
 
     public function __construct(
         private readonly PayrollPaymentPostingRepository $repository,
+        private readonly PayrollInsurancePaymentAccounts $insurancePayments,
         private readonly PostingService $posting,
         private readonly AccountingModeRepository $accountingModes,
         private readonly ?BankAnalyticResolver $bankAnalytics = null,
@@ -223,18 +223,27 @@ final class PayrollPaymentPostingService
                 : self::outcome('posted_elsewhere', $externalEntryId);
         }
 
-        $wageAmounts = null;
+        $accountAmounts = null;
         $amountMinor = abs($match['amount_minor']);
         if ($amountMinor === 0) {
             return self::outcome('skipped', null, 'zero_amount');
         }
         if ($liability['liability_kind'] === 'net_wage') {
-            $wageAmounts = $this->netWageAmounts($supplierId, $liability, $match, $amountMinor);
-            if ($wageAmounts === null) {
+            $accountAmounts = $this->netWageAmounts($supplierId, $liability, $match, $amountMinor);
+            if ($accountAmounts === null) {
                 if ($externalEntryId !== null) {
                     throw new \InvalidArgumentException('Nelze ověřit účet čisté mzdy. Nejdříve zaúčtujte mzdový předpis a zkontrolujte účty pohybu v deníku.');
                 }
                 return self::outcome('skipped', null, 'ambiguous_net_wage_account');
+            }
+            $liabilityAccount = null;
+        } elseif (in_array($liability['liability_kind'], ['social_insurance', 'health_insurance'], true)) {
+            $accountAmounts = $this->insurancePayments->amounts($supplierId, $liability, $match);
+            if ($accountAmounts === null) {
+                if ($externalEntryId !== null) {
+                    throw new \InvalidArgumentException('Nelze ověřit účty pojistného. Nejdříve zaúčtujte mzdový předpis a zkontrolujte účty pohybu v deníku.');
+                }
+                return self::outcome('skipped', null, 'ambiguous_insurance_account');
             }
             $liabilityAccount = null;
         } elseif ($liability['liability_kind'] === 'statutory_insurance') {
@@ -259,7 +268,7 @@ final class PayrollPaymentPostingService
 
             $liabilityAccount = self::institutionAccount($accounts, $liability['liability_kind']);
         }
-        if ($liabilityAccount === null && $wageAmounts === null) {
+        if ($liabilityAccount === null && $accountAmounts === null) {
             return self::outcome('skipped', null, 'unknown_liability_account');
         }
 
@@ -271,7 +280,7 @@ final class PayrollPaymentPostingService
         $moneySide = $moneySigned > 0 ? 'debit' : 'credit';
         $liabilitySide = $moneySigned > 0 ? 'credit' : 'debit';
 
-        $expected = array_filter($wageAmounts ?? [$liabilityAccount => $amountMinor]);
+        $expected = array_filter($accountAmounts ?? [$liabilityAccount => $amountMinor]);
         if ($externalEntryId !== null) {
             $this->assertExternalPosting(
                 $supplierId, $externalEntryId, $expected, $match['evidence_amount_minor'], $moneySigned > 0, $cashDocumentId !== null,
@@ -281,13 +290,12 @@ final class PayrollPaymentPostingService
 
         $lines = [];
         foreach ($expected as $account => $minor) {
-            if ($minor > 0) {
-                $lines[] = [
-                    'account_code' => (string) $account,
-                    'side' => $liabilitySide,
-                    'amount' => bcdiv((string) $minor, '100', 2),
-                ];
-            }
+            $lines[] = [
+                'account_code' => (string) $account,
+                'side' => $minor > 0 ? $liabilitySide : $moneySide,
+                ...($minor < 0 ? ['pair_role' => JournalPairer::ROLE_ROUNDING] : []),
+                'amount' => bcdiv((string) abs($minor), '100', 2),
+            ];
         }
         $lines[] = [
             'account_code' => BankAnalyticAssigner::BANK_SYNTHETIC,

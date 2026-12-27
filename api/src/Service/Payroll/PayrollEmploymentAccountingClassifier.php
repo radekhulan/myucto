@@ -25,4 +25,38 @@ final class PayrollEmploymentAccountingClassifier
             $configuredAccounts,
         );
     }
+
+    public function forCard(string $relationType, array $accounts, bool $statutoryPartner): array
+    {
+        $result = $this($relationType, $accounts);
+        $result['gross_credit'] = PayrollAccountingDefaults::relationGrossCredit(
+            $relationType,
+            $accounts,
+            $accounts,
+            ['statutory_partner' => $statutoryPartner],
+        );
+
+        if (!array_any(
+            PayrollAccountingDefaults::INSURANCE_DETAIL_ACCOUNTS,
+            static fn (string $key): bool => PayrollAccountingDefaults::snapshotAllowsSplit($accounts, $key),
+        )) {
+            return $result;
+        }
+
+        $group = PayrollInsuranceAccounts::group($result['gross_credit']);
+        foreach (['social', 'health'] as $kind) {
+            $result['insurance']['employee_' . $kind] = [
+                'debit' => $result['gross_credit'],
+                'credit' => PayrollInsuranceAccounts::credit($accounts, $kind, $group),
+            ];
+        }
+        foreach (['social', 'health'] as $kind) {
+            $result['insurance']['employer_' . $kind] = [
+                'debit' => PayrollInsuranceAccounts::debit($accounts, $kind),
+                'credit' => PayrollInsuranceAccounts::credit($accounts, $kind, 'employer'),
+            ];
+        }
+
+        return $result;
+    }
 }

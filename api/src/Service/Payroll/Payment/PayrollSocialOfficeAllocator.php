@@ -90,10 +90,11 @@ final class PayrollSocialOfficeAllocator
      *   employee_discount_person_count:int,
      *   employee_minor:int,
      *   employer_minor:int,
-     *   amount_minor:int
+     *   amount_minor:int,
+     *   employee_contributions?:array<int,int>
      * }>
      */
-    public function allocate(array $input, array $people, array $root): array
+    public function allocate(array $input, array $people, array $root, bool $byEmployee = false): array
     {
         $employeeTotal = $this->nonNegativeInt(
             $root['employee_contribution_minor_units'] ?? null,
@@ -141,6 +142,7 @@ final class PayrollSocialOfficeAllocator
         foreach (array_keys($categories) as $category) {
             $categoryWeights[$category] = $zeroByOffice;
         }
+        $contributions = [];
         $seenEmployments = [];
         foreach ($people as $person) {
             $personWeights = $zeroByOffice;
@@ -258,6 +260,7 @@ final class PayrollSocialOfficeAllocator
                     $share,
                 );
             }
+            $discountShares = [];
             if ($personDiscount > 0) {
                 $discountShares = $exact
                     ? $relationshipDiscount
@@ -283,6 +286,14 @@ final class PayrollSocialOfficeAllocator
                             $employeeDiscountBaseByOffice[$officeId],
                             $personWeights[$officeId],
                         );
+                    }
+                }
+            }
+            if ($byEmployee) {
+                foreach ($beforeShares as $officeId => $share) {
+                    $minor = $share - ($discountShares[$officeId] ?? 0);
+                    if ($minor !== 0) {
+                        $contributions[$officeId][$person['employee_id']] = $minor;
                     }
                 }
             }
@@ -366,6 +377,7 @@ final class PayrollSocialOfficeAllocator
                     $employeeDiscountBaseByOffice[$officeId],
                 'employee_discount_person_count' =>
                     $employeeDiscountCountByOffice[$officeId],
+                ...($byEmployee ? ['employee_contributions' => $contributions[$officeId] ?? []] : []),
                 'employee_minor' => $employee,
                 'employer_minor' => $employer,
                 'amount_minor' => $this->add($employee, $employer),

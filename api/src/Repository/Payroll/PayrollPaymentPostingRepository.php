@@ -28,6 +28,7 @@ final class PayrollPaymentPostingRepository
      *   run_id:int,
      *   employee_id:?int,
      *   liability_kind:string,
+     *   liability_reference:string,
      *   direction:string,
      *   currency_code:string,
      *   recipient_reference:string
@@ -37,6 +38,7 @@ final class PayrollPaymentPostingRepository
     {
         $statement = $this->db->pdo()->prepare(
             'SELECT liability.id, liability.revision_id, revision.run_id, liability.employee_id,
+                    liability.liability_reference,
                     liability.liability_kind, liability.direction, liability.currency_code, liability.recipient_reference
                FROM payroll_payment_liabilities liability
                JOIN payroll_run_revisions revision
@@ -56,6 +58,7 @@ final class PayrollPaymentPostingRepository
             'employee_id' => $row['employee_id'] === null
                 ? null
                 : (int) $row['employee_id'],
+            'liability_reference' => (string) $row['liability_reference'],
             'liability_kind' => (string) $row['liability_kind'],
             'direction' => (string) $row['direction'],
             'currency_code' => (string) $row['currency_code'],
@@ -108,7 +111,7 @@ final class PayrollPaymentPostingRepository
                       FROM payroll_payment_liabilities liability
                       JOIN payroll_run_revisions revision
                         ON revision.supplier_id = liability.supplier_id AND revision.id = liability.revision_id
-                     WHERE liability.supplier_id = ? AND liability.liability_kind = "net_wage"
+                     WHERE liability.supplier_id = ? AND liability.liability_kind IN ("net_wage", "social_insurance", "health_insurance")
                        AND liability.id = ' . $liabilityId . '
               )
               FOR UPDATE',
@@ -119,6 +122,101 @@ final class PayrollPaymentPostingRepository
             $referenceId,
         ]);
         $statement->closeCursor();
+    }
+
+    public function insurancePosting(int $supplierId, array $liability): ?array
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT revision.id AS revision_id, batch.id AS batch_id, batch.status, entry.reversed_by, entry.posted_at,
+                    SUM(IF(liability.direction = "incoming", -CAST(liability.amount_minor AS SIGNED), liability.amount_minor))
+                        OVER () AS target_minor
+               FROM payroll_run_revisions revision
+               LEFT JOIN payroll_payment_liabilities liability
+                 ON liability.supplier_id = revision.supplier_id AND liability.revision_id = revision.id
+                AND liability.liability_reference = ? AND liability.liability_kind = ?
+               LEFT JOIN payroll_posting_batches batch
+                 ON batch.supplier_id = revision.supplier_id AND batch.revision_id = revision.id AND batch.run_id = revision.run_id
+               LEFT JOIN journal_entries entry
+                 ON entry.supplier_id = batch.supplier_id AND entry.id = batch.journal_entry_id
+              WHERE revision.supplier_id = ? AND revision.run_id = ?
+                AND (batch.id IS NOT NULL OR liability.id IS NOT NULL)
+              ORDER BY revision.revision_no DESC LIMIT 1 FOR UPDATE',
+        );
+        $statement->execute([
+            $liability['liability_reference'], $liability['liability_kind'], $supplierId, $liability['run_id'],
+        ]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+
+        return $row === false ? null : $row;
+    }
+
+    public function revisionResult(int $supplierId, int $revisionId): ?array
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT result_snapshot_json FROM payroll_run_revisions WHERE supplier_id = ? AND id = ?',
+        );
+        $statement->execute([$supplierId, $revisionId]);
+        $result = json_decode((string) $statement->fetchColumn(), true);
+
+        return is_array($result) ? $result : null;
+    }
+
+    public function insuranceAllocations(int $supplierId, int $batchId, string $kind): array
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT allocation_key, account_code, signed_minor
+               FROM payroll_posting_allocations
+              WHERE supplier_id = ? AND batch_id = ?
+                AND (allocation_key = ? OR allocation_key LIKE ?)',
+        );
+        $statement->execute([
+            $supplierId, $batchId, "employer-insurance:{$kind}:credit",
+            $kind === 'social' ? 'employee:%:social-insurance:%' : 'employee:%:health-insurance:%liability',
+        ]);
+
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function insuranceMovementBalances(int $supplierId, array $liability, int $matchId, ?int $sourceMatchId): array
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT account.account_code,
+                    IF(posting.posting_status = "posted_elsewhere" AND ABS(matched.amount_minor) < matched.evidence_amount_minor,
+                       IF(liability.direction = "incoming", -matched.amount_minor, matched.amount_minor),
+                       SUM(IF(line.side = "debit", line.signed_amount, -line.signed_amount) * 100)) AS signed_minor
+               FROM payroll_run_revisions revision
+               JOIN payroll_payment_liabilities liability
+                 ON liability.supplier_id = revision.supplier_id AND liability.revision_id = revision.id
+                AND liability.liability_reference = ? AND liability.liability_kind = ?
+               JOIN payroll_payment_matches matched
+                 ON matched.supplier_id = liability.supplier_id AND matched.liability_id = liability.id
+               JOIN payroll_payment_match_postings posting
+                 ON posting.supplier_id = matched.supplier_id AND posting.match_id = matched.id
+                AND posting.posting_status IN ("posted", "posted_elsewhere")
+               JOIN journal_entries entry
+                 ON entry.supplier_id = posting.supplier_id AND entry.id = posting.journal_entry_id
+                AND entry.posted_at IS NOT NULL
+                AND (entry.reversed_by IS NULL OR (matched.cash_document_id IS NOT NULL AND matched.id = ?))
+               JOIN journal_entry_lines line ON line.supplier_id = entry.supplier_id AND line.entry_id = entry.id
+               JOIN chart_of_accounts account ON account.supplier_id = line.supplier_id AND account.id = line.account_id
+              WHERE revision.supplier_id = ? AND revision.run_id = ? AND matched.id <> ?
+                AND account.account_code NOT LIKE "221%" AND account.account_code NOT LIKE "211%"
+                ' . ($sourceMatchId === null ? '' : 'AND (matched.id = ? OR matched.source_match_id = ?)') . '
+              GROUP BY matched.id, account.account_code, posting.posting_status, liability.direction, matched.amount_minor, matched.evidence_amount_minor
+              FOR UPDATE',
+        );
+        $statement->execute([
+            $liability['liability_reference'], $liability['liability_kind'], $sourceMatchId,
+            $supplierId, $liability['run_id'], $matchId,
+            ...($sourceMatchId === null ? [] : [$sourceMatchId, $sourceMatchId]),
+        ]);
+        $balances = [];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $code = $row['account_code'];
+            $balances[$code] = ($balances[$code] ?? 0) + (int) $row['signed_minor'];
+        }
+
+        return array_filter($balances);
     }
 
     /** @return array{id:int,revision_id:int}|null */

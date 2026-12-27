@@ -46,6 +46,9 @@ final class BankDetectorChain
         if ($this->policy->levelFor($supplierId, OperationType::DETECTOR_TAX_REMITTANCE) !== 'off'
             && !$this->suggestions->hasRejectedDetector($supplierId, (int) $tx['id'], $this->taxRemittance->key())) {
             $detected = $this->taxRemittance->detect($supplierId, $tx);
+            if ($detected?->note === 'payroll_insurance_split') {
+                return ['action' => 'skipped', 'reason' => $detected->note];
+            }
             if ($detected !== null) {
                 return $detected;
             }

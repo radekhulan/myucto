@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Accounting\Payroll;
 use MyInvoice\Service\Payroll\Calculation\HealthMinimumTopUpPayer;
 use MyInvoice\Service\Payroll\Calculation\MonthlyHealthInsuranceCalculator;
 use MyInvoice\Service\Payroll\Calculation\MonthlyHealthInsuranceInput;
+use MyInvoice\Service\Payroll\PayrollInsuranceAccounts;
 use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets;
 use MyInvoice\Service\Tax\TaxConstants;
 
@@ -378,28 +379,55 @@ final class PayrollCalculator
          * SEDÍ na úhrn — starší snapshot `payroll_monthly_records.breakdown` je mít
          * nemusí a vymyšlený rozpad by zápis rozvážil.
          */
-        $addInsurance = static function (int $social, int $health, int $total, string $desc) use ($accounts, $add): void {
-            if ($accounts->insuranceIsPooled() || $social + $health !== $total) {
-                $add($accounts->socialPayable, 'credit', $total, $desc);
+        $codes = $accounts->toMap();
+        $addInsurance = static function (
+            string $group,
+            int $social,
+            int $health,
+            int $total,
+            string $desc,
+        ) use ($a, $codes, $add): void {
+            $employer = $group === 'employer';
+            if ($social + $health !== $total) {
+                $add($employer ? $codes['employer_insurance_debit'] : $a['payable'], 'debit', $total, $desc);
+                $add($codes['social_insurance_credit'], 'credit', $total, $desc);
                 return;
             }
-            $add($accounts->socialPayable, 'credit', $social, $desc . ' — sociální');
-            $add($accounts->healthPayable, 'credit', $health, $desc . ' — zdravotní');
+
+            $socialDebit = $employer ? PayrollInsuranceAccounts::debit($codes, 'social') : $a['payable'];
+            $healthDebit = $employer ? PayrollInsuranceAccounts::debit($codes, 'health') : $a['payable'];
+            $socialCredit = PayrollInsuranceAccounts::credit($codes, 'social', $group);
+            $healthCredit = PayrollInsuranceAccounts::credit($codes, 'health', $group);
+            if ($socialDebit !== $healthDebit) {
+                $add($socialDebit, 'debit', $social, $desc . ' (sociální)');
+                $add($socialCredit, 'credit', $social, $desc . ' (sociální)');
+                $add($healthDebit, 'debit', $health, $desc . ' (zdravotní)');
+                $add($healthCredit, 'credit', $health, $desc . ' (zdravotní)');
+                return;
+            }
+
+            $add($socialDebit, 'debit', $total, $desc);
+            if ($socialCredit === $healthCredit) {
+                $add($socialCredit, 'credit', $total, $desc);
+                return;
+            }
+            $add($socialCredit, 'credit', $social, $desc . ' — sociální');
+            $add($healthCredit, 'credit', $health, $desc . ' — zdravotní');
         };
 
         $add($a['expense'], 'debit',  $b['gross'], 'Hrubá mzda');
         $add($a['payable'], 'credit', $b['gross'], 'Hrubá mzda');
 
-        $add($accounts->employerInsurance, 'debit', $b['employer_total'], 'Zákonné pojistné zaměstnavatele');
         $addInsurance(
+            'employer',
             (int) ($b['employer_social'] ?? 0),
             (int) ($b['employer_health'] ?? 0),
             (int) $b['employer_total'],
             'Zákonné pojistné zaměstnavatele',
         );
 
-        $add($a['payable'], 'debit', $b['employee_deductions'], 'Pojistné zaměstnance');
         $addInsurance(
+            PayrollInsuranceAccounts::group($a['payable']),
             (int) ($b['employee_social'] ?? 0),
             // Doplatek do minimálního VZ je zdravotní pojistné — patří na tutéž
             // analytiku jako 4,5 %, ne na sociální.

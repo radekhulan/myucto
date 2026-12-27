@@ -8,11 +8,14 @@ const m = vi.hoisted(() => ({
   listAccounts: vi.fn(),
   putPostingRule: vi.fn(),
   vatRates: vi.fn(),
+  canRead: vi.fn(),
+  payrollEnabled: true,
 }))
 vi.mock('@/api/accounting', () => ({ accountingApi: m }))
 vi.mock('@/api/codebooks', () => ({ codebooksApi: { vatRates: m.vatRates } }))
 vi.mock('@/api/codebookTransfer', () => ({ codebookTransferApi: {} }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => true }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => true, canRead: m.canRead }) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { payroll_enabled: m.payrollEnabled } }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn() }) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), RouterLink: { template: '<a><slot /></a>' } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
@@ -36,6 +39,21 @@ beforeEach(() => {
   ])
   m.vatRates.mockResolvedValue([])
 })
+
+it.each([[true, true, 2], [false, true, 0], [true, false, 0]] as const)(
+  'odkaz na mzdové předkontace podle modulu %s a oprávnění %s',
+  async (enabled, allowed, count) => {
+    m.payrollEnabled = enabled
+    m.canRead.mockImplementation((permission: string) => allowed && permission === 'payroll.settings')
+    m.listPostingRules.mockResolvedValue({
+      'payroll.gross': { rule_key: 'payroll.gross', description: 'Hrubé mzdy', debit_account_code: '521', credit_account_code: '331' },
+    })
+    const wrapper = mount(PostingRules, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } })
+    await flushPromises()
+    expect(wrapper.findAll('a[to="/payroll/settings?tab=accounting"]')).toHaveLength(count)
+    wrapper.unmount()
+  },
+)
 
 async function openEdit() {
   const wrapper = mount(PostingRules, { attachTo: document.body })

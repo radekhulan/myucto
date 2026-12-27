@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Accounting\Bank;
 
 use MyInvoice\Repository\Payroll\PayrollInstitutionAccountRepository;
+use MyInvoice\Service\Accounting\Bank\Detect\BankDetectorChain;
 use MyInvoice\Service\Accounting\Bank\Detect\TaxRemittanceDetector;
 use MyInvoice\Service\Accounting\OperationType;
 use MyInvoice\Service\Payroll\PayrollInstitutionAccountValidator;
@@ -247,6 +248,43 @@ final class TaxRemittanceDetectorTest extends BankPostingTestCase
                  amount, status, confidence, detector, operation_type, reviewed_by, reviewed_at)
              VALUES (?, ?, 'detector', '336', '221', ?, 'approved', 0.70, 'tax_remittance', ?, ?, NOW())"
         )->execute([$this->supplierId, $txId, $amount, $operationType, $this->userId]);
+    }
+
+    public function testEmployerRemittanceWithMultipleAccountsRequiresPayrollMatching(): void
+    {
+        $this->configurePayrollOffice('1234509876');
+        $this->db->pdo()->prepare(
+            "UPDATE payroll_employer_settings
+                SET social_insurance_credit_account = '336.100', employer_social_insurance_credit_account = '336.200'
+              WHERE supplier_id = ?"
+        )->execute([$this->supplierId]);
+        $payment = $this->detector->detect(
+            $this->supplierId,
+            $this->tx(account: '21012-7928311', vs: '1234509876'),
+        );
+        self::assertNotNull($payment);
+        self::assertSame(OperationType::REMITTANCE_SOCIAL_EMPLOYER, $payment->operationType);
+        self::assertFalse($payment->autoAllowed);
+        self::assertSame('payroll_insurance_split', $payment->note);
+        $this->db->pdo()->prepare(
+            "INSERT INTO auto_posting_policy (supplier_id, operation_type, level, updated_by)
+             VALUES (?, ?, 'suggest', ?)
+             ON DUPLICATE KEY UPDATE level = 'suggest'"
+        )->execute([$this->supplierId, OperationType::DETECTOR_TAX_REMITTANCE, $this->userId]);
+        $chain = $this->container->get(BankDetectorChain::class);
+        foreach ([true, false] as $suggestOnly) {
+            self::assertSame(
+                ['action' => 'skipped', 'reason' => 'payroll_insurance_split'],
+                $chain->run($this->supplierId, $this->tx(account: '21012-7928311', vs: '1234509876'), $this->userId, $suggestOnly),
+            );
+        }
+        $personal = $this->detector->detect(
+            $this->supplierId,
+            $this->tx(account: '21012-7928311', vs: '87654321'),
+        );
+        self::assertNotNull($personal);
+        self::assertSame(OperationType::REMITTANCE_SOCIAL, $personal->operationType);
+        self::assertNotSame('payroll_insurance_split', $personal->note);
     }
 
     public function testPhysicalPersonEmployerUsesPayrollOfficeSocialVariableSymbol(): void

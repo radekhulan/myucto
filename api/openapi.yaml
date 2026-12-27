@@ -37782,6 +37782,8 @@ paths:
       summary: Detail zaměstnance
       description: >-
         Vrací osobu a její pracovní vztahy včetně historie způsobu odměňování.
+        Pokud firma nastavila podrobné účty pojistného, vrací jejich rozpis
+        v `person.employments[].accounting.insurance`.
         `remuneration_type: null` znamená dosavadní neurčený režim; hodinová
         sazba vyžaduje výslovný režim `hourly` a druh i označení podkladu.
         `monthly_gross_minor` je aktuálně sjednaná měsíční hrubá mzda v haléřích;
@@ -56994,6 +56996,13 @@ components:
         change_reason: { type: [string, "null"] }
         row_version: { type: integer, minimum: 1 }
 
+    PayrollInsurancePosting:
+      type: object
+      required: [debit, credit]
+      properties:
+        debit: { type: string, description: Číslo účtu na straně Má dáti. }
+        credit: { type: string, description: Číslo účtu na straně Dal. }
+
     PayrollEmployment:
       type: object
       required: [id, employee_id, code, relation_type, status, monthly_gross_minor, row_version, terms]
@@ -57015,6 +57024,26 @@ components:
           type: [integer, "null"]
           description: Sjednaná měsíční hrubá mzda v haléřích.
         row_version: { type: integer, minimum: 1 }
+        accounting:
+          type: object
+          description: Aktuální předkontace vztahu. Dříve schválené mzdy si zachovávají účty z příslušného běhu.
+          properties:
+            gross_debit: { type: string }
+            gross_credit: { type: string }
+            employer_insurance_debit: { type: string }
+            employer_insurance_credit: { type: string }
+            insurance:
+              type: object
+              description: >-
+                Účty srážek zaměstnance nebo společníka a pojistného hrazeného zaměstnavatelem.
+                Objekt je přítomen při nastavení alespoň jednoho podrobného účtu pojistného.
+                U ostatních položek obsahuje příslušné společné účty.
+              required: [employee_social, employee_health, employer_social, employer_health]
+              properties:
+                employee_social: { $ref: '#/components/schemas/PayrollInsurancePosting' }
+                employee_health: { $ref: '#/components/schemas/PayrollInsurancePosting' }
+                employer_social: { $ref: '#/components/schemas/PayrollInsurancePosting' }
+                employer_health: { $ref: '#/components/schemas/PayrollInsurancePosting' }
         locked_run_gaps:
           type: array
           description: Uzavřené mzdové běhy (schválené a dál), do jejichž období vztah patří, ale v jejich aktuální revizi chybí. Typicky vztah založený nebo s nástupem posunutým dozadu až po schválení měsíce; do běhu ho dostane jen oprava běhu.

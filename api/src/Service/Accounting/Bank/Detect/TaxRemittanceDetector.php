@@ -432,7 +432,7 @@ final class TaxRemittanceDetector implements BankTransactionDetector
      * {@see OperationType::REMITTANCE_OTHER} — to je nezařazený odvod, u
      * kterého se neví ani druh, natož účet.
      */
-    private function payrollLiabilityAccount(int $supplierId, string $operation): ?string
+    private function payrollLiabilityAccounts(int $supplierId, string $operation): ?array
     {
         $key = match ($operation) {
             OperationType::REMITTANCE_SOCIAL_EMPLOYER => 'social',
@@ -447,10 +447,9 @@ final class TaxRemittanceDetector implements BankTransactionDetector
         $accounts = $this->payrollAccounts->forSupplier($supplierId);
 
         return match ($key) {
-            'social' => $accounts->socialPayable,
-            'health' => $accounts->healthPayable,
-            'advance_tax' => $accounts->incomeTaxPayable,
-            default => $accounts->withholdingTaxPayable,
+            'social', 'health' => $accounts->insuranceCredits($key),
+            'advance_tax' => [$accounts->incomeTaxPayable],
+            default => [$accounts->withholdingTaxPayable],
         };
     }
 
@@ -510,7 +509,12 @@ final class TaxRemittanceDetector implements BankTransactionDetector
         // Bere se {@see PayrollPostingAccountResolver}, ne konstanta: čte
         // `payroll_employer_settings` a degraduje na účet, který firma v osnově
         // reálně má. Firma na syntetice tak dostane přesně dosavadní 336 / 342.
-        $payrollDebit = $this->payrollLiabilityAccount($supplierId, $operation);
+        $payrollAccounts = $this->payrollLiabilityAccounts($supplierId, $operation);
+        $payrollDebit = $payrollAccounts[0] ?? null;
+        if (count($payrollAccounts ?? []) > 1) {
+            $autoAllowed = false;
+            $note = 'payroll_insurance_split';
+        }
         if ($payrollDebit !== null) {
             $expectedDebit = $payrollDebit;
         }

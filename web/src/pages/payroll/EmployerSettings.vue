@@ -33,7 +33,9 @@ import JmhzEmployerAnnualEvidenceSettings from './JmhzEmployerAnnualEvidenceSett
 import PayrollHiddenWarningsPanel from './PayrollHiddenWarningsPanel.vue'
 import { codeFromName, OFFICE_CODE_MAX_LENGTH } from '@/utils/slugifyCode'
 import {
+  INSURANCE_ACCOUNT_FALLBACKS,
   NULLABLE_PAYROLL_ACCOUNT_KEYS,
+  insuranceAccountPrefix,
   PAYROLL_ACCOUNT_TYPES,
   normalizedPayrollAccountCode,
   payrollAccount,
@@ -114,6 +116,16 @@ const accountRows: Array<{
   { key: 'accident_insurance', debit: 'accident_insurance_debit', credit: 'accident_insurance_credit' },
 ]
 
+const insuranceRows = {
+  employee: { social: 'employee_social_insurance_credit', health: 'employee_health_insurance_credit' },
+  partner: { social: 'partner_social_insurance_credit', health: 'partner_health_insurance_credit' },
+  employer_credit: { social: 'employer_social_insurance_credit', health: 'employer_health_insurance_credit' },
+  employer_debit: { social: 'employer_social_insurance_debit', health: 'employer_health_insurance_debit' },
+} as const
+const hasInsuranceDetails = computed(() =>
+  Object.values(insuranceRows).some(row => Object.values(row).some(key => settings.value?.accounts[key])),
+)
+
 const defaultAccounts: PayrollEmployerAccounts = {
   employment_gross_debit: '521',
   employment_gross_credit: '331',
@@ -128,6 +140,14 @@ const defaultAccounts: PayrollEmployerAccounts = {
   // syntetikou, nebo s analytikou) tyhle hodnoty vždycky přepíše.
   social_insurance_credit: '336',
   health_insurance_credit: '336',
+  employee_social_insurance_credit: '',
+  employee_health_insurance_credit: '',
+  partner_social_insurance_credit: '',
+  partner_health_insurance_credit: '',
+  employer_social_insurance_credit: '',
+  employer_health_insurance_credit: '',
+  employer_social_insurance_debit: '',
+  employer_health_insurance_debit: '',
   // Totéž platí pro 342.100 / 342.200 z migrace 1648 — obě daně se před
   // načtením nastavení ukazují na syntetice, kterou má v osnově každá firma.
   income_tax_credit: '342',
@@ -627,8 +647,13 @@ function accountHelp(key: AccountKey): string {
       type: t(`payroll.employer.account_type.${PAYROLL_ACCOUNT_TYPES[key]}`),
     })
   }
+  if (error === 'wrong_prefix') {
+    return t('payroll.employer.validation.account_wrong_prefix', { code: insuranceAccountPrefix(key) })
+  }
   if (error !== null) return t(`payroll.employer.validation.account_${error}`)
   if (NULLABLE_PAYROLL_ACCOUNT_KEYS.has(key) && normalizedPayrollAccountCode(form.accounts[key]) === '') {
+    const fallback = INSURANCE_ACCOUNT_FALLBACKS[key]
+    if (fallback) return t('payroll.employer.insurance_inherited', { code: form.accounts[fallback] })
     return t('payroll.employer.account_not_set')
   }
   return payrollAccount(chartAccounts.value, form.accounts[key])?.name ?? ''
@@ -1139,6 +1164,39 @@ onMounted(async () => {
             </div>
           </article>
         </div>
+
+        <details data-insurance-accounts :open="hasInsuranceDetails" class="mt-5 rounded-lg border border-neutral-200 p-4">
+          <summary class="cursor-pointer font-medium text-neutral-900">{{ t('payroll.employer.insurance_details.title') }}</summary>
+          <p class="mt-2 max-w-3xl text-sm text-neutral-500">{{ t('payroll.employer.insurance_details.hint') }}</p>
+          <div class="mt-3 divide-y divide-neutral-100">
+            <div v-for="(row, label) in insuranceRows" :key="label" class="grid gap-3 py-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+              <h3 class="font-medium text-neutral-900 sm:col-span-2 lg:col-span-1 lg:pt-7">{{ t(`payroll.employer.insurance_details.${label}`) }}</h3>
+              <div v-for="(key, kind) in row" :key="key" :data-account-key="key" class="min-w-0">
+                <span class="mb-1 block text-xs text-neutral-500">{{ t(`payroll.employer.insurance_details.${kind}`) }}</span>
+                <SearchableSelect
+                  :model-value="form.accounts[key] || null"
+                  :options="accountOptions(key)"
+                  :selected-option="selectedAccountOption(key)"
+                  :placeholder="t('payroll.employer.account_placeholder')"
+                  :no-results-label="t('payroll.employer.account_no_results')"
+                  :disabled="!canWrite"
+                  :invalid="!accountValid(key)"
+                  :aria-label="t('payroll.employer.account_aria_label', {
+                    item: t(`payroll.employer.insurance_details.${label}`),
+                    side: t(`payroll.employer.insurance_details.${kind}`),
+                  })"
+                  accent="payroll"
+                  input-class="font-mono uppercase"
+                  teleport
+                  @update:model-value="setAccount(key, $event)"
+                />
+                <p class="mt-1 truncate text-xs" :class="accountValid(key) ? 'text-neutral-500' : 'text-danger-600'">
+                  {{ accountHelp(key) }}
+                </p>
+              </div>
+            </div>
+          </div>
+        </details>
       </section>
 
       <section

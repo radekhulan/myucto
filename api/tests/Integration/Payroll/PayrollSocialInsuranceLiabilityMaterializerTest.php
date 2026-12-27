@@ -843,6 +843,49 @@ final class PayrollSocialInsuranceLiabilityMaterializerTest extends TestCase
         }
         self::assertSame(3_600, $amounts[$this->officeId]);
         self::assertSame(2_400, $amounts[$this->secondOfficeId]);
+
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            'INSERT INTO payroll_posting_batches
+                (supplier_id, run_id, revision_id, entry_date, status, target_hash, delta_hash, posted_at)
+             VALUES (?, ?, ?, "2026-06-30", "prepared", REPEAT("a", 64), REPEAT("b", 64), NULL)',
+        )->execute([$this->supplierId, $this->runId, $revisionId]);
+        $batchId = (int) $pdo->lastInsertId();
+        $allocation = $pdo->prepare(
+            'INSERT INTO payroll_posting_allocations
+                (supplier_id, batch_id, allocation_key, account_code, signed_minor, description)
+             VALUES (?, ?, ?, ?, ?, "Sociální pojištění")',
+        );
+        $prefix = "employee:{$this->employeeId}:social-insurance";
+        foreach ([
+            ["{$prefix}:employee:settlement:employment:{$this->employmentId}:input:11", '331', 3_600],
+            ["{$prefix}:partner:settlement:employment:{$this->crossOfficeEmploymentId}:input:12", '366', 2_400],
+            ["{$prefix}:employee:liability", '336.101', -3_600],
+            ["{$prefix}:partner:liability", '336.102', -2_400],
+            ['employer-insurance:social:credit', '336.103', -12_000],
+            ['employer-insurance:social:debit', '524', 12_000],
+        ] as $row) {
+            $allocation->execute([$this->supplierId, $batchId, ...$row]);
+        }
+        $pdo->prepare(
+            'UPDATE payroll_posting_batches SET status = "no_change", posted_at = NOW() WHERE supplier_id = ? AND id = ?',
+        )->execute([$this->supplierId, $batchId]);
+        $repository = new \MyInvoice\Repository\Payroll\PayrollPaymentPostingRepository($this->db);
+        $payments = new \MyInvoice\Service\Payroll\Payment\PayrollInsurancePaymentAccounts(
+            $repository, new PayrollStatutoryResultRepository($this->db),
+            new \MyInvoice\Service\Payroll\Posting\PayrollPostingLineBuilder(), new PayrollSocialOfficeAllocator(),
+        );
+        foreach ($result['liability_ids'] as $liabilityId) {
+            $liability = $repository->liability($this->supplierId, $liabilityId);
+            self::assertNotNull($liability);
+            $first = $liability['liability_reference'] === "social-insurance:office:{$this->officeId}";
+            self::assertSame(
+                $first ? ['336.101' => 3_600, '336.103' => 7_200] : ['336.102' => 2_400, '336.103' => 4_800],
+                $payments->amounts($this->supplierId, $liability, [
+                    'id' => 0, 'amount_minor' => $first ? 10_800 : 7_200, 'source_match_id' => null,
+                ]),
+            );
+        }
     }
 
     private function service(): PayrollSocialInsuranceLiabilityMaterializer

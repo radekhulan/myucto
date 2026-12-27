@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import { accountingApi, type PostingRule, type ChartAccount } from '@/api/accounting'
 import { codebooksApi } from '@/api/codebooks'
 import { useAuthStore } from '@/stores/auth'
+import { useSupplierStore } from '@/stores/supplier'
 import { useToast } from '@/composables/useToast'
 import { useHotkey } from '@/composables/useHotkey'
 import CodebookImportDialog from '@/components/accounting/CodebookImportDialog.vue'
@@ -19,6 +20,9 @@ defineProps<{ embedded?: boolean }>()
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const supplier = useSupplierStore()
+const showPayrollSettings = computed(() => supplier.currentSupplier?.payroll_enabled
+  && !auth.payrollModuleDisabled && auth.canRead('payroll.settings'))
 const toast = useToast()
 const route = useRoute()
 const pageId = useId()
@@ -227,7 +231,13 @@ function accountName(code: string | null): string {
           <tbody class="divide-y divide-neutral-100">
             <tr v-for="r in ordinaryRules" :key="r.rule_key">
               <td class="px-3 py-2 font-mono text-xs">{{ r.rule_key }}</td>
-              <td class="px-3 py-2 text-neutral-600">{{ r.description }}</td>
+              <td class="px-3 py-2 text-neutral-600">
+                {{ r.description }}
+                <RouterLink v-if="r.rule_key === 'payroll.gross' && showPayrollSettings"
+                  to="/payroll/settings?tab=accounting" class="block text-xs text-primary-600 hover:underline">
+                  {{ t('accounting.posting_rules.payroll_accounts') }}
+                </RouterLink>
+              </td>
               <td class="px-3 py-2 font-mono text-xs">{{ r.debit_account_code || '—' }}</td>
               <td class="px-3 py-2 font-mono text-xs">{{ r.credit_account_code || '—' }}</td>
               <td class="px-3 py-2 text-center">
@@ -254,6 +264,10 @@ function accountName(code: string | null): string {
             </span>
           </div>
           <div class="text-sm text-neutral-700">{{ r.description }}</div>
+          <RouterLink v-if="r.rule_key === 'payroll.gross' && showPayrollSettings"
+            to="/payroll/settings?tab=accounting" class="block text-xs text-primary-600 hover:underline">
+            {{ t('accounting.posting_rules.payroll_accounts') }}
+          </RouterLink>
           <div class="flex items-center justify-between gap-2 text-xs">
             <span class="font-mono text-neutral-500">MD {{ r.debit_account_code || '—' }} / D {{ r.credit_account_code || '—' }}</span>
             <button v-if="auth.canWrite('accounting.templates')" @click="openEdit(r)" class="cursor-pointer text-primary-600 text-xs">{{ t('common.edit') }}</button>

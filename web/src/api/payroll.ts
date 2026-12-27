@@ -274,6 +274,7 @@ export interface PayrollEmploymentAccounting {
   gross_credit: string
   employer_insurance_debit: string
   employer_insurance_credit: string
+  insurance?: Record<'employee_social' | 'employee_health' | 'employer_social' | 'employer_health', { debit: string; credit: string }>
 }
 
 export interface PayrollEmployment {
@@ -3584,7 +3585,18 @@ export interface PayrollInputImportPayload {
   content_base64: string
 }
 
-export interface PayrollEmployerAccounts {
+export interface PayrollInsuranceDetailAccounts {
+  employee_social_insurance_credit: string
+  employee_health_insurance_credit: string
+  partner_social_insurance_credit: string
+  partner_health_insurance_credit: string
+  employer_social_insurance_credit: string
+  employer_health_insurance_credit: string
+  employer_social_insurance_debit: string
+  employer_health_insurance_debit: string
+}
+
+export interface PayrollEmployerAccounts extends PayrollInsuranceDetailAccounts {
   employment_gross_debit: string
   employment_gross_credit: string
   partner_gross_debit: string

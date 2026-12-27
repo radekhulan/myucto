@@ -18,6 +18,88 @@ final class PayrollPostingLineBuilderTest extends TestCase
         $this->builder = new PayrollPostingLineBuilder();
     }
 
+    public function testInsuranceAnalyticsFollowActualContributionsAndParticipatingRelationships(): void
+    {
+        $accounts = PayrollAccountingDefaults::codes() + [
+            'employee_social_insurance_credit' => '336.101',
+            'partner_social_insurance_credit' => '336.102',
+            'employer_social_insurance_credit' => '336.103',
+            'employee_health_insurance_credit' => '336.201',
+            'partner_health_insurance_credit' => '336.202',
+            'employer_health_insurance_credit' => '336.203',
+            'employer_social_insurance_debit' => '524.100',
+            'employer_health_insurance_debit' => '524.200',
+        ];
+        $sets = $this->statutorySetsWithRelationships();
+        foreach ([6_999, 14_001, 21_000] as $i => $share) {
+            $sets['social_insurance']['people'][0]['relationships'][$i]['result_snapshot']['employee_contribution_minor_units'] = $share;
+        }
+        $sets['health_insurance']['people'][0]['relationships'][0]['result_snapshot']['participating_assessment_base_minor_units'] = 0;
+        $preview = $this->builder->build($this->snapshot(), $this->calculatedResult(), $sets, $accounts);
+        $lines = $this->lineMap($preview->lines);
+        self::assertSame(6_999, $lines['336.101|credit']);
+        self::assertSame(35_001, $lines['336.102|credit']);
+        self::assertSame(148_800, $lines['336.103|credit']);
+        self::assertArrayNotHasKey('336.201|credit', $lines);
+        self::assertSame(27_000, $lines['336.202|credit']);
+        self::assertSame(54_000, $lines['336.203|credit']);
+        self::assertSame(148_800, $lines['524.100|debit']);
+        self::assertSame(54_000, $lines['524.200|debit']);
+        self::assertSame(936_800, $preview->debitTotalMinor);
+        self::assertSame(936_800, $preview->creditTotalMinor);
+        $debits = array_column($preview->targetAllocations, 'signed_minor', 'allocation_key');
+        self::assertSame(6_999, $debits['employee:11:social-insurance:employee:settlement:employment:101:input:1']);
+        self::assertSame(-35_001, $debits['employee:11:social-insurance:partner:liability']);
+        self::assertNotNull($this->builder->singleEntryLines($preview->targetAllocations, []));
+        $unchanged = $this->builder->build($this->snapshot(), $this->calculatedResult(), $sets, $accounts, $preview->targetAllocations);
+        self::assertSame([], $unchanged->lines);
+        $accounts['partner_health_insurance_credit'] = '336.204';
+        $change = $this->builder->build($this->snapshot(), $this->calculatedResult(), $sets, $accounts, $preview->targetAllocations);
+        self::assertSame(['336.202|debit' => 27_000, '336.204|credit' => 27_000], $this->lineMap($change->lines));
+    }
+
+    public function testHealthTopUpDoesNotFollowCashOnAnUninsuredRelationship(): void
+    {
+        $sets = $this->statutorySetsWithRelationships();
+        foreach ([false, true, false] as $i => $participates) {
+            $sets['health_insurance']['people'][0]['relationships'][$i]['result_snapshot'] = [
+                'participating_assessment_base_minor_units' => 0,
+                'participation' => ['status' => $participates ? 'participates' : 'does_not_participate'],
+            ];
+        }
+        $accounts = PayrollAccountingDefaults::codes() + [
+            'statutory_nonpartner_gross_credit' => '331.110',
+            'partner_health_insurance_credit' => '336.202',
+            'partner_social_insurance_credit' => '336.102',
+        ];
+        $preview = $this->builder->build($this->snapshot(), $this->calculatedResult(), $sets, $accounts);
+        $lines = $this->lineMap($preview->lines);
+        self::assertSame(27_000, $lines['336.202|credit']);
+        self::assertSame(14_000, $lines['336.102|credit']);
+        $parts = array_column($preview->targetAllocations, 'signed_minor', 'allocation_key');
+        self::assertSame(21_000, $parts['employee:11:social-insurance:employee:settlement:employment:103:input:3']);
+    }
+
+    public function testPartialInsuranceOverridesRespectHistoricalSharedAccounts(): void
+    {
+        $accounts = PayrollAccountingDefaults::codes();
+        $accounts['social_insurance_credit'] = '336.135';
+        $accounts['employer_insurance_debit'] = '524.555';
+        $args = [$this->snapshot(), $this->calculatedResult(), $this->statutorySets()];
+        $original = $this->builder->build(...[...$args, $accounts]);
+        $accounts['employee_social_insurance_credit'] = '';
+        $accounts['employer_health_insurance_debit'] = null;
+        self::assertEquals($original, $this->builder->build(...[...$args, $accounts]));
+        $accounts['partner_social_insurance_credit'] = '336.155';
+        $detail = $this->builder->build(...[...$args, $accounts]);
+        $lines = $this->lineMap($detail->lines);
+        self::assertSame(155_800, $lines['336.135|credit']);
+        self::assertSame(35_000, $lines['336.155|credit']);
+        self::assertSame(202_800, $lines['524.555|debit']);
+        self::assertSame(81_000, $lines['336.200|credit']);
+        self::assertNotNull($this->builder->singleEntryLines($detail->targetAllocations, $original->targetAllocations));
+    }
+
     public function testKeepsDirectorEmploymentPartnerIncomeAndOfficeRewardSeparate(): void
     {
         $preview = $this->builder->build(

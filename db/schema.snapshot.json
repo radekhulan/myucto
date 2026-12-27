@@ -1444,7 +1444,8 @@
         "2538_supplier_simplified_no_bank_transfer.sql",
         "2539_tax_evidence_openings.sql",
         "2540_supplier_invoice_pdf_payment_breakdown.sql",
-        "2541_nonprofit_tax_draft_pool_anchor_members.sql"
+        "2541_nonprofit_tax_draft_pool_anchor_members.sql",
+        "2542_payroll_insurance_accounts.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -15123,9 +15124,15 @@
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
                 "default_health_insurer_code": "varchar(8) NULL DEFAULT NULL",
                 "default_office_id": "bigint(20) unsigned NOT NULL",
+                "employee_health_insurance_credit_account": "varchar(16) NOT NULL DEFAULT ''",
                 "employee_receivable_debit_account": "varchar(16) NOT NULL DEFAULT '335'",
+                "employee_social_insurance_credit_account": "varchar(16) NOT NULL DEFAULT ''",
+                "employer_health_insurance_credit_account": "varchar(16) NOT NULL DEFAULT ''",
+                "employer_health_insurance_debit_account": "varchar(16) NOT NULL DEFAULT ''",
                 "employer_insurance_debit_account": "varchar(10) NOT NULL DEFAULT '524'",
                 "employer_registration_number": "varchar(32) NULL DEFAULT NULL",
+                "employer_social_insurance_credit_account": "varchar(16) NOT NULL DEFAULT ''",
+                "employer_social_insurance_debit_account": "varchar(16) NOT NULL DEFAULT ''",
                 "employment_gross_credit_account": "varchar(10) NOT NULL DEFAULT '331'",
                 "employment_gross_debit_account": "varchar(10) NOT NULL DEFAULT '521'",
                 "enforcement_deductions_credit_account": "varchar(16) NOT NULL DEFAULT '379'",
@@ -15137,7 +15144,9 @@
                 "other_deductions_credit_account": "varchar(10) NOT NULL DEFAULT '379'",
                 "partner_gross_credit_account": "varchar(10) NOT NULL DEFAULT '366'",
                 "partner_gross_debit_account": "varchar(10) NOT NULL DEFAULT '522'",
+                "partner_health_insurance_credit_account": "varchar(16) NOT NULL DEFAULT ''",
                 "partner_settlement_credit_account": "varchar(10) NOT NULL DEFAULT '365'",
+                "partner_social_insurance_credit_account": "varchar(16) NOT NULL DEFAULT ''",
                 "payroll_contact_email": "varchar(190) NULL DEFAULT NULL",
                 "payroll_contact_name": "varchar(190) NULL DEFAULT NULL",
                 "payroll_contact_phone": "varchar(40) NULL DEFAULT NULL",

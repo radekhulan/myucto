@@ -10,6 +10,7 @@ use MyInvoice\Service\Payroll\Accounting\PayrollAccountCode;
 use MyInvoice\Service\Payroll\IncomeTax\SeparateTaxBaseRegime;
 use MyInvoice\Service\Payroll\PayrollAccountingDefaults;
 use MyInvoice\Service\Payroll\PayrollEmploymentAccountingClassifier;
+use MyInvoice\Service\Payroll\PayrollInsuranceAccounts;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Run\PayrollMonthlyHolidayCompensation;
 use MyInvoice\Service\Payroll\Travel\BusinessTripMaterializer;
@@ -90,6 +91,7 @@ final class PayrollPostingLineBuilder
         $employmentsByEmployee = [];
         /** @var array<int,string> $liabilityAccountByEmployee */
         $liabilityAccountByEmployee = [];
+        $payables = [];
         foreach ($resultPeople as $employeeId => $personResult) {
             $personSnapshot = $snapshotPeople[$employeeId];
             $employmentResults = $this->resultEmployments($personResult);
@@ -128,6 +130,7 @@ final class PayrollPostingLineBuilder
                 // žádný peněžní příjem — viz addEmployeeCharge().
                 $liabilityAccountByEmployee[$employeeId] ??=
                     $relationAccounts['gross_credit'];
+                $payables[$employeeId][$employmentId] = $relationAccounts['gross_credit'];
                 $parts = $this->employmentParts($employmentSnapshot);
                 $partsByEmployment[$employmentId] = $parts;
                 $employmentsByEmployee[$employeeId][] = $employmentId;
@@ -292,6 +295,7 @@ final class PayrollPostingLineBuilder
                     if ($cashMinor > 0) {
                         $buckets[$employeeId][] = [
                             'key' => "employment:{$employmentId}:input:{$inputId}",
+                            'employment_id' => $employmentId,
                             'account_code' => $credit,
                             'weight' => $cashMinor,
                         ];
@@ -355,8 +359,8 @@ final class PayrollPostingLineBuilder
         $this->addEmployerInsurance(
             $allocations,
             'employer-insurance:social',
-            $accounts['employer_insurance_debit'],
-            $accounts['social_insurance_credit'],
+            PayrollInsuranceAccounts::debit($configuredAccounts, 'social'),
+            PayrollInsuranceAccounts::credit($configuredAccounts, 'social', 'employer'),
             $socialEmployer,
             'Sociální pojištění hrazené zaměstnavatelem',
             $splitEmployerInsurance
@@ -367,8 +371,8 @@ final class PayrollPostingLineBuilder
         $this->addEmployerInsurance(
             $allocations,
             'employer-insurance:health',
-            $accounts['employer_insurance_debit'],
-            $accounts['health_insurance_credit'],
+            PayrollInsuranceAccounts::debit($configuredAccounts, 'health'),
+            PayrollInsuranceAccounts::credit($configuredAccounts, 'health', 'employer'),
             $healthEmployer,
             'Zdravotní pojištění hrazené zaměstnavatelem',
             $splitEmployerInsurance
@@ -496,22 +500,18 @@ final class PayrollPostingLineBuilder
                 'total_withheld_minor_units',
             );
 
-            $this->addEmployeeCharge(
-                $allocations,
-                $settlementBuckets,
-                $employeeSocial,
-                $accounts['social_insurance_credit'],
-                "employee:{$employeeId}:social-insurance",
-                'Sociální pojištění zaměstnance',
-            );
-            $this->addEmployeeCharge(
-                $allocations,
-                $settlementBuckets,
-                $employeeHealth,
-                $accounts['health_insurance_credit'],
-                "employee:{$employeeId}:health-insurance",
-                'Zdravotní pojištění zaměstnance',
-            );
+            foreach (['social' => $employeeSocial, 'health' => $employeeHealth] as $kind => $amount) {
+                $this->addEmployeeInsurance(
+                    $allocations,
+                    $settlementBuckets,
+                    $amount,
+                    $kind,
+                    $employeeId,
+                    $configuredAccounts,
+                    $payables[$employeeId] ?? [],
+                    $sets["{$kind}_insurance"]['relationships'][$employeeId] ?? [],
+                );
+            }
             $this->addEmployeeCharge(
                 $allocations,
                 $settlementBuckets,
@@ -1216,6 +1216,77 @@ final class PayrollPostingLineBuilder
                 "{$baseKey}:settlement:{$allocation['key']}",
                 $allocation['account_code'],
                 -$allocation['amount'],
+                $description,
+            );
+        }
+    }
+
+    private function addEmployeeInsurance(
+        array &$allocations,
+        array $buckets,
+        int $amount,
+        string $kind,
+        int $employeeId,
+        array $accounts,
+        array $payables,
+        array $relationships,
+    ): void {
+        if ($amount === 0) {
+            return;
+        }
+        $baseKey = "employee:{$employeeId}:{$kind}-insurance";
+        $description = $kind === 'social' ? 'Sociální pojištění zaměstnance' : 'Zdravotní pojištění zaměstnance';
+        $employeeCredit = PayrollInsuranceAccounts::credit($accounts, $kind, 'employee');
+        $partnerCredit = PayrollInsuranceAccounts::credit($accounts, $kind, 'partner');
+        if ($employeeCredit === $partnerCredit) {
+            $this->addEmployeeCharge($allocations, $buckets, $amount, $employeeCredit, $baseKey, $description);
+            return;
+        }
+
+        $shares = array_keys($relationships) === array_keys($payables)
+            ? PayrollInsuranceAccounts::relationshipShares($kind, $amount, $relationships)
+            : null;
+        if ($shares === null) {
+            $charges = $this->allocate($amount, $buckets);
+        } else {
+            $byEmployment = [];
+            foreach ($buckets as $bucket) {
+                if (isset($bucket['employment_id'])) {
+                    $byEmployment[$bucket['employment_id']][] = $bucket;
+                }
+            }
+            $charges = [];
+            foreach ($shares as $id => $share) {
+                $parts = $byEmployment[$id] ?? [[
+                    'key' => "employment:{$id}:liability",
+                    'account_code' => $payables[$id],
+                    'weight' => 1,
+                ]];
+                array_push($charges, ...$this->allocate($share, $parts));
+            }
+        }
+
+        $totals = [];
+        foreach ($charges as $charge) {
+            if ($charge['amount'] === 0) {
+                continue;
+            }
+            $group = PayrollInsuranceAccounts::group($charge['account_code']);
+            $totals[$group] = $this->add($totals[$group] ?? 0, $charge['amount']);
+            $this->addAllocation(
+                $allocations,
+                "{$baseKey}:{$group}:settlement:{$charge['key']}",
+                $charge['account_code'],
+                $charge['amount'],
+                $description,
+            );
+        }
+        foreach ($totals as $group => $total) {
+            $this->addAllocation(
+                $allocations,
+                "{$baseKey}:{$group}:liability",
+                $group === 'partner' ? $partnerCredit : $employeeCredit,
+                -$total,
                 $description,
             );
         }
@@ -2479,6 +2550,9 @@ final class PayrollPostingLineBuilder
         $result = [];
         foreach (PayrollAccountingDefaults::ACCOUNTS as $key => $definition) {
             $value = $accounts[$key] ?? null;
+            if (PayrollAccountingDefaults::isInsuranceDetail($key) && $value === '') {
+                $value = null;
+            }
             if (!is_string($value)) {
                 // Předkontace, které do sady přibyly až po zmrazení starších
                 // snapshotů, se doplní ze směrné osnovy — jinak by přidání

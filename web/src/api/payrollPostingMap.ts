@@ -1,5 +1,5 @@
 import { api } from './client'
-import type { PayrollEmployerAccounts, PayrollEmployerSettings } from './payroll'
+import type { PayrollEmployerAccounts, PayrollEmployerSettings, PayrollInsuranceDetailAccounts } from './payroll'
 
 // PAM-16 - návrh mzdových předkontací odvozený ze zaúčtování převzatého
 // z původního mzdového programu.
@@ -19,7 +19,7 @@ export type PayrollPostingMapSource = 'pamica' | 'pohoda' | 'money_s3' | 'other'
  */
 export type PayrollPostingMapStatus = 'unambiguous' | 'conflict' | 'outside_chart' | 'missing'
 
-export type PayrollPostingMapKey = keyof PayrollEmployerAccounts
+export type PayrollPostingMapKey = Exclude<keyof PayrollEmployerAccounts, keyof PayrollInsuranceDetailAccounts>
 
 export interface PayrollPostingMapCandidate {
   /** Účet ve tvaru osnovy MyÚčta (`336.001`). */

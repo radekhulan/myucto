@@ -37,6 +37,25 @@ describe('payrollEmployerAccounts', () => {
       .toEqual(['331'])
   })
 
+  it('pro rozpis pojistného povolí prázdné pole a jen aktivní účty příslušné syntetiky', () => {
+    const chart = [
+      ...accounts,
+      account('524', 'expense'),
+      account('524.100', 'expense'),
+      account('336', 'liability'),
+      account('336.100', 'liability'),
+      account('336.200', 'liability', false),
+    ]
+    expect(payrollAccountOptions(chart, 'partner_social_insurance_credit').map(option => option.value))
+      .toEqual(['336', '336.100'])
+    expect(payrollAccountOptions(chart, 'employer_health_insurance_debit').map(option => option.value))
+      .toEqual(['524', '524.100'])
+    expect(payrollAccountError(chart, 'employee_health_insurance_credit', '')).toBeNull()
+    expect(payrollAccountError(chart, 'employer_social_insurance_debit', '')).toBeNull()
+    expect(payrollAccountError(chart, 'employer_health_insurance_credit', '331')).toBe('wrong_prefix')
+    expect(payrollAccountError(chart, 'employer_social_insurance_debit', '521')).toBe('wrong_prefix')
+  })
+
   it('odliší neexistující, neaktivní a typově chybný účet', () => {
     expect(payrollAccountError(accounts, 'employment_gross_debit', '999')).toBe('not_found')
     expect(payrollAccountError(accounts, 'other_deductions_credit', '379')).toBe('inactive')

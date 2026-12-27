@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Payroll\PayrollAccountingDefaults;
 use PDO;
 
 /**
@@ -75,6 +76,13 @@ final class PayrollPostingAccountResolver
 
         $resolved = [];
         foreach (PayrollPostingAccounts::KEYS as $key) {
+            if (PayrollAccountingDefaults::isInsuranceDetail($key)) {
+                if (isset($configured[$key], $postable[$configured[$key]])) {
+                    $resolved[$key] = $configured[$key];
+                }
+                continue;
+            }
+
             $candidates = [];
             if (isset($configured[$key])) {
                 $candidates[] = $configured[$key];
@@ -133,12 +141,9 @@ final class PayrollPostingAccountResolver
      */
     private function configuredAccounts(int $supplierId): array
     {
+        $columns = array_map(static fn (string $key): string => $key . '_account', PayrollPostingAccounts::KEYS);
         $stmt = $this->db->pdo()->prepare(
-            'SELECT employment_gross_debit_account, employment_gross_credit_account,
-                    partner_gross_debit_account, partner_gross_credit_account,
-                    employer_insurance_debit_account, social_insurance_credit_account,
-                    health_insurance_credit_account, income_tax_credit_account,
-                    withholding_tax_credit_account
+            'SELECT ' . implode(', ', $columns) . '
                FROM payroll_employer_settings
               WHERE supplier_id = ?'
         );
@@ -148,21 +153,9 @@ final class PayrollPostingAccountResolver
             return [];
         }
 
-        $map = [
-            PayrollPostingAccounts::KEY_EMPLOYMENT_EXPENSE => 'employment_gross_debit_account',
-            PayrollPostingAccounts::KEY_EMPLOYMENT_PAYABLE => 'employment_gross_credit_account',
-            PayrollPostingAccounts::KEY_PARTNER_EXPENSE    => 'partner_gross_debit_account',
-            PayrollPostingAccounts::KEY_PARTNER_PAYABLE    => 'partner_gross_credit_account',
-            PayrollPostingAccounts::KEY_EMPLOYER_INSURANCE => 'employer_insurance_debit_account',
-            PayrollPostingAccounts::KEY_SOCIAL_PAYABLE     => 'social_insurance_credit_account',
-            PayrollPostingAccounts::KEY_HEALTH_PAYABLE     => 'health_insurance_credit_account',
-            PayrollPostingAccounts::KEY_INCOME_TAX_PAYABLE => 'income_tax_credit_account',
-            PayrollPostingAccounts::KEY_WITHHOLDING_TAX_PAYABLE => 'withholding_tax_credit_account',
-        ];
-
         $out = [];
-        foreach ($map as $key => $column) {
-            $value = trim((string) ($row[$column] ?? ''));
+        foreach (PayrollPostingAccounts::KEYS as $key) {
+            $value = trim((string) ($row[$key . '_account'] ?? ''));
             if ($value !== '') {
                 $out[$key] = $value;
             }

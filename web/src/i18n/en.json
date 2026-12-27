@@ -5347,6 +5347,7 @@
           "liability_posted_elsewhere": "Another module already posted this liability.",
           "revision_snapshot_missing": "The frozen posting rules of the payroll revision are missing.",
           "zero_amount": "A zero amount is not posted.",
+          "ambiguous_insurance_account": "The insurance split could not be determined. Check the payroll journal entry and previous payments for this liability.",
           "ambiguous_net_wage_account": "The person has employments on two liability accounts — the payroll rules decide the split, not the payment.",
           "bank_entry_id": "The bank movement already has its own journal entry."
         }
@@ -8671,6 +8672,12 @@
       }
     },
     "people": {
+      "insurance_accounts": {
+        "employee_social": "Social insurance deduction",
+        "employee_health": "Health insurance deduction",
+        "employer_social": "Employer social insurance",
+        "employer_health": "Employer health insurance"
+      },
       "remuneration": {
         "minimum_unverified": "The hourly minimum could not be verified for the selected date. Check the rate against the applicable employment terms.",
         "minimum_low": "The rate is below the basic hourly minimum of {minimum} for a statutory 40-hour working week on {date}. This is a warning; no top-up is calculated here.",
@@ -13261,6 +13268,17 @@
       "accounting_title": "Automatic posting",
       "accounting_hint": "Postings distinguish employee wages, a partner's dependent income, statutory-office remuneration, insurance, tax and other deductions.",
       "accounting_relation": "Payroll item",
+      "insurance_details": {
+        "title": "Detailed insurance accounts",
+        "hint": "You can post social and health insurance to separate subaccounts of 336 and 524. Fill in only the items you want to post separately. Empty fields use the shared accounts above.",
+        "employee": "Employee deduction (credit)",
+        "partner": "Partner deduction (credit)",
+        "employer_credit": "Employer liability (credit)",
+        "employer_debit": "Employer expense (debit)",
+        "social": "Social insurance",
+        "health": "Health insurance"
+      },
+      "insurance_inherited": "Uses shared account {code}",
       "debit": "Debit",
       "credit": "Credit",
       "account_placeholder": "Select an account",
@@ -13309,6 +13327,7 @@
         "account_not_found": "The account is not in the chart of accounts.",
         "account_inactive": "The account is inactive.",
         "account_wrong_type": "Select {type}.",
+        "account_wrong_prefix": "Select account {code} or one of its subaccounts.",
         "registration_variable_symbol": "The social security variable symbol must have exactly ten digits.",
         "cssz_variable_symbol_invalid": "The variable symbol failed the CSSZ check: {reason}. Copy it exactly from the CSSZ notice."
       },
@@ -23946,6 +23965,7 @@
       "at_least_one": "Enter at least a debit or credit account.",
       "rounding_loss": "Rounding expense",
       "rounding_gain": "Rounding income",
+      "payroll_accounts": "Set up employee wages, partner income and insurance accounts",
       "vat_rates_title": "VAT accounts by rate",
       "vat_common": "Shared account {account}",
       "vat_use_common": "Use shared account",
@@ -33008,6 +33028,7 @@
       "manage_rules_link": "Manage posting rules →",
       "err_period_closed": "Accounting period is closed.",
       "err_no_accounting_period": "No accounting period exists for the transaction date — create one in Accounting → Closing.",
+      "err_payroll_insurance_split": "Insurance is split across multiple accounts. Match this transaction under Payroll → Payroll orders and payments.",
       "err_payroll_payment": "This transaction is matched to payroll. Update the payment in the payroll module.",
       "err_already_posted": "Transaction is already posted.",
       "err_account_not_found": "Account not found in chart of accounts.",
