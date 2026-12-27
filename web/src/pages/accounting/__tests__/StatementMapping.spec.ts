@@ -162,7 +162,7 @@ describe('StatementMapping.vue', () => {
       filed_return: { submission_id: 9, year: 2099, status: 'submitted', submitted_at: '2100-03-31 10:00:00', form_variant: 'B' },
     }))
     const result: StatementOverrideSuggestions = {
-      period_id: 6, year: 2099, source: { type: 'filed_return', submission_id: 9 },
+      period_id: 6, year: 2099, source: { type: 'filed_return', submission_id: 9 }, period_notice: 'Přiznání začíná jiným dnem.',
       differences: [{ sentence: 'VetaUD', c_radku: 43, row_code: 'P.C.I.9.1.', app: 0, filed: 500, diff: -500 }],
       suggestions: [{
         statement_type: 'balance_sheet', version_id: 1, account_code: '365.100', account_name: 'Půjčka od společníka',
@@ -181,6 +181,7 @@ describe('StatementMapping.vue', () => {
     await flushPromises()
     expect(m.suggestStatementOverrides).toHaveBeenCalledWith(6)
     expect(wrapper.findAll('[data-test="suggestion"]')).toHaveLength(1)
+    expect(wrapper.find('[data-test="suggestions-period-notice"]').text()).toBe('Přiznání začíná jiným dnem.')
 
     await wrapper.find('[data-test="apply-suggestions"]').trigger('click')
     await wrapper.find('[data-test="save"]').trigger('click')

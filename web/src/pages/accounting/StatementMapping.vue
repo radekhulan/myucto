@@ -528,6 +528,7 @@ onMounted(async () => {
           <p class="text-xs text-neutral-500 mt-0.5">
             {{ t(suggestions.source.type === 'filed_return' ? 'accounting.statements.mapping.suggestions_source_filed' : 'accounting.statements.mapping.suggestions_source_upload', { year: suggestions.year }) }}
           </p>
+          <p v-if="suggestions.period_notice" class="text-xs text-warning-700 mt-0.5" data-test="suggestions-period-notice">{{ suggestions.period_notice }}</p>
         </div>
         <button v-if="canWrite && (visibleSuggestions.length > 0 || priorSuggestions.length > 0)" type="button" data-test="apply-suggestions"
                 :class="btnFilled('primary')" :disabled="selected.size === 0" @click="applySuggestions">

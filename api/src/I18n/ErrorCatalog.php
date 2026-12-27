@@ -188,6 +188,8 @@ final class ErrorCatalog
         \MyInvoice\Service\Tax\Return\TaxLossService::LOSS_USED => 'A later return has already deducted the taken-over loss. First cancel the deduction in the return for year: ',
         \MyInvoice\Service\Migration\Shared\FiledDppoImporter::ALREADY_TAKEN => 'A filed return for the same period has already been taken over into another year. Cancel the takeover there, otherwise the loss will be deducted twice. Year: ',
         \MyInvoice\Service\Tax\Return\DppoReconciliationService::OTHER_COMPANY => 'The uploaded return belongs to another company, check that you uploaded the right file. Company ID in the return / current company ID: ',
+        \MyInvoice\Service\Accounting\Reports\StatementOverrideSuggester::FILED_MISSING => 'There is no filed corporate income tax return on record for the selected accounting period. Upload the XML of the filed return. Period year: ',
+        \MyInvoice\Service\Accounting\Reports\StatementOverrideSuggester::YEAR_MISMATCH => 'The return belongs to a different accounting period than the one selected. Year of the return / year of the selected period: ',
         \MyInvoice\Service\Tax\Return\FiledDppoPeriod::MISSING => 'The filed return has no start or end of the tax period, or the date is not valid (zdobd_od, zdobd_do). The year of the return cannot be determined.',
         \MyInvoice\Service\Tax\Return\FiledDppoPeriod::REVERSED => 'The tax period in the filed return ends before it starts (zdobd_od, zdobd_do).',
         \MyInvoice\Service\Tax\Return\FiledDppoPeriod::DIFFERS => 'The tax period of the filed return does not match the accounting period in the app. Check the file and the accounting period dates. Filed return / accounting period: ',

@@ -6,11 +6,13 @@ namespace MyInvoice\Tests\Integration\Accounting;
 
 use MyInvoice\Action\Accounting\Reports\StatementOverrideAction;
 use MyInvoice\Bootstrap;
+use MyInvoice\I18n\ErrorCatalog;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\StatementDefinitionRepository;
+use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Reports\EntityCategoryService;
@@ -18,11 +20,14 @@ use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
 use MyInvoice\Service\Accounting\Reports\StatementMapResolver;
 use MyInvoice\Service\Accounting\Reports\StatementOverrideService;
 use MyInvoice\Service\Accounting\Reports\StatementOverrideSuggester;
+use MyInvoice\Service\Tax\Return\FiledDppoPeriod;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Factory\StreamFactory;
 use Slim\Psr7\Response as Psr7Response;
+use Slim\Psr7\UploadedFile;
 
 /**
  * Výjimky mapování účtů do výkazů pro konkrétní firmu.
@@ -40,6 +45,8 @@ final class StatementOverridesTest extends TestCase
 
     private const YEAR = 2093;
     private const ENDS_ON = self::YEAR . '-12-31';
+    /** Hospodářský rok s označením YEAR - 1, který končí v roce YEAR. */
+    private const FISCAL_YEAR = [(self::YEAR - 1) . '-07-01', self::YEAR . '-06-30'];
     private const LONG_TERM = 'P.C.I.9.1.';
     private const SHORT_TERM = 'P.C.II.8.1.';
 
@@ -54,6 +61,7 @@ final class StatementOverridesTest extends TestCase
     private PostingService $posting;
     private AccountingPeriodRepository $periods;
     private ChartOfAccountsSeeder $seeder;
+    private TaxSubmissionRepository $submissions;
 
     private int $sourceSupplierId = 0;
     private int $supplierId = 0;
@@ -81,6 +89,7 @@ final class StatementOverridesTest extends TestCase
             $this->posting     = $c->get(PostingService::class);
             $this->periods     = $c->get(AccountingPeriodRepository::class);
             $this->seeder      = $c->get(ChartOfAccountsSeeder::class);
+            $this->submissions = $c->get(TaxSubmissionRepository::class);
         } catch (\Throwable $e) {
             $this->markTestSkipped('DI/DB nedostupné: ' . $e->getMessage());
         }
@@ -311,7 +320,189 @@ final class StatementOverridesTest extends TestCase
         self::assertSame(self::LONG_TERM, $prefixes['379.900'] ?? null, 'Druhý přesun do stejného řádku.');
     }
 
+    /** Kalendářní rok: podání archivované pod rokem období se najde a návrh z něj vyjde jako dosud. */
+    public function testArchivedReturnOfACalendarYearIsFound(): void
+    {
+        $submission = $this->archiveFiled(self::YEAR, $this->filedXml($this->longTermAppendix()));
+
+        $this->assertSuggestsFrom($submission, self::YEAR);
+    }
+
+    /**
+     * Hospodářský rok 7/2092 – 6/2093 má označení 2092 a pod ním TaxReturnService archivuje i podané přiznání.
+     * Podání za další rok (označení 2093) se nesmí vzít, i když je novější a období končí v roce 2093.
+     */
+    public function testArchivedReturnOfAFiscalYearIsFoundByThePeriodLabel(): void
+    {
+        $this->useFiscalYear();
+        $own = $this->archiveFiled(self::YEAR - 1, $this->filedXml($this->longTermAppendix(), ...self::FISCAL_YEAR));
+
+        $this->assertSuggestsFrom($own, self::YEAR - 1);
+
+        $this->periods->create($this->supplierId, self::YEAR, self::YEAR . '-07-01', (self::YEAR + 1) . '-06-30');
+        $this->archiveFiled(self::YEAR, $this->filedXml([], self::YEAR . '-07-01', (self::YEAR + 1) . '-06-30'), (self::YEAR + 1) . '-10-01 10:00:00');
+
+        $this->assertSuggestsFrom($own, self::YEAR - 1);
+    }
+
+    /** Je-li podané jen přiznání za další rok, vybrané období podané přiznání nemá. */
+    public function testReturnOfTheNextFiscalYearIsNotOfferedForThisOne(): void
+    {
+        $this->useFiscalYear();
+        $this->periods->create($this->supplierId, self::YEAR, self::YEAR . '-07-01', (self::YEAR + 1) . '-06-30');
+        $this->archiveFiled(self::YEAR, $this->filedXml($this->longTermAppendix(), self::YEAR . '-07-01', (self::YEAR + 1) . '-06-30'));
+
+        self::assertNull($this->suggester->filedReturnForPeriod($this->supplierId, $this->periodId));
+        $answer = $this->call('suggestions', 'GET', 'accountant', ['period_id' => (string) $this->periodId]);
+        self::assertSame([404, 'filed_return_missing'], [$answer['status'], $answer['body']['error']['code'] ?? null]);
+        self::assertSame(StatementOverrideSuggester::FILED_MISSING . (self::YEAR - 1), $answer['body']['error']['message']);
+        self::assertStringEndsWith('Period year: ' . (self::YEAR - 1), ErrorCatalog::lookup($answer['body']['error']['message'], 'en'));
+    }
+
+    /** Hospodářský rok 7/2092 – 6/2093 a zkrácené období 7/2093 – 12/2093 končí v témže kalendářním roce. */
+    public function testTwoPeriodsEndingInTheSameYearAreToldApart(): void
+    {
+        $this->useFiscalYear();
+        $shortId = $this->periods->create($this->supplierId, self::YEAR, self::YEAR . '-07-01', self::ENDS_ON);
+        $appendix = $this->longTermAppendix();
+        $fiscalXml = $this->filedXml($appendix, ...self::FISCAL_YEAR);
+        $shortXml = $this->filedXml($appendix, self::YEAR . '-07-01', self::ENDS_ON);
+
+        $own = $this->upload($this->periodId, $fiscalXml);
+        self::assertSame([200, self::YEAR - 1], [$own['status'], $own['body']['year'] ?? null], json_encode($own, JSON_UNESCAPED_UNICODE));
+        $short = $this->upload($shortId, $shortXml);
+        self::assertSame([200, self::YEAR], [$short['status'], $short['body']['year'] ?? null], json_encode($short, JSON_UNESCAPED_UNICODE));
+
+        foreach ([[$this->periodId, $shortXml, self::YEAR, self::YEAR - 1], [$shortId, $fiscalXml, self::YEAR - 1, self::YEAR]] as [$periodId, $xml, $filed, $selected]) {
+            $answer = $this->upload($periodId, $xml);
+            self::assertSame([422, 'filed_year_mismatch'], [$answer['status'], $answer['body']['error']['code'] ?? null]);
+            self::assertSame(StatementOverrideSuggester::YEAR_MISMATCH . "{$filed} / {$selected}", $answer['body']['error']['message']);
+            self::assertStringStartsWith('The return belongs to a different', ErrorCatalog::lookup($answer['body']['error']['message'], 'en'));
+        }
+
+        $fiscal = $this->archiveFiled(self::YEAR - 1, $fiscalXml);
+        $shortSubmission = $this->archiveFiled(self::YEAR, $shortXml);
+        self::assertSame($fiscal, $this->suggester->filedReturnForPeriod($this->supplierId, $this->periodId)['submission_id'] ?? null);
+        self::assertSame($shortSubmission, $this->suggester->filedReturnForPeriod($this->supplierId, $shortId)['submission_id'] ?? null);
+    }
+
+    /** Neurčitelné nebo cizí období je chyba vstupu s hláškou z {@see FiledDppoPeriod}, ne chyba serveru. */
+    public function testUploadedReturnForAnUnknownPeriodIsAnInputError(): void
+    {
+        $appendix = $this->longTermAppendix();
+
+        $missing = $this->upload($this->periodId, $this->filedXml($appendix, null, null));
+        self::assertSame([422, 'filed_period_missing', FiledDppoPeriod::MISSING],
+            [$missing['status'], $missing['body']['error']['code'] ?? null, $missing['body']['error']['message'] ?? null]);
+
+        $differs = $this->upload($this->periodId, $this->filedXml($appendix, ...self::FISCAL_YEAR));
+        self::assertSame([422, 'filed_period_differs'], [$differs['status'], $differs['body']['error']['code'] ?? null]);
+        self::assertStringStartsWith(FiledDppoPeriod::DIFFERS, $differs['body']['error']['message']);
+    }
+
+    /** Podání z archivu, jehož období už účetnímu období neodpovídá, skončí stejnou chybou jako nahrané. */
+    public function testArchivedReturnForAnotherPartOfTheYearIsRefused(): void
+    {
+        $this->archiveFiled(self::YEAR, $this->filedXml($this->longTermAppendix(), self::YEAR . '-01-01', self::YEAR . '-06-30'));
+
+        $answer = $this->call('suggestions', 'GET', 'accountant', ['period_id' => (string) $this->periodId]);
+        self::assertSame([422, 'filed_period_differs'], [$answer['status'], $answer['body']['error']['code'] ?? null]);
+    }
+
+    /** Jiný den začátku v témže roce (den vzniku proti 1. 1.) návrh nezastaví, ale upozorní na něj jako porovnání přiznání. */
+    public function testDifferentFirstDayOfTheSameYearIsReportedWithTheSuggestions(): void
+    {
+        $xml = $this->filedXml($this->longTermAppendix());
+        self::assertNull($this->upload($this->periodId, $xml)['body']['period_notice']);
+
+        $this->db->pdo()->prepare('UPDATE accounting_periods SET starts_on = ? WHERE id = ?')->execute([self::YEAR . '-03-15', $this->periodId]);
+        $answer = $this->upload($this->periodId, $xml);
+        self::assertSame(200, $answer['status'], json_encode($answer, JSON_UNESCAPED_UNICODE));
+        self::assertStringStartsWith(FiledDppoPeriod::OTHER_START, (string) $answer['body']['period_notice']);
+        self::assertContains('365.100', array_column($answer['body']['suggestions'], 'account_code'));
+    }
+
+    /** Odmítnutí daňovou vrstvou až při sestavení přílohy (změna rámce uvnitř období) je také 422 s důvodem, ne 500. */
+    public function testFrameworkChangeInsideThePeriodIsAnInputError(): void
+    {
+        $xml = $this->filedXml($this->longTermAppendix());
+        $pdo = $this->db->pdo();
+        $pdo->prepare('DELETE FROM supplier_accounting_frameworks WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $pdo->prepare("INSERT INTO supplier_accounting_frameworks (supplier_id, effective_from, accounting_framework) VALUES (?, ?, 'cz_504'), (?, ?, 'cz_500')")
+            ->execute([$this->supplierId, self::YEAR . '-01-01', $this->supplierId, self::YEAR . '-04-01']);
+
+        $answer = $this->upload($this->periodId, $xml);
+        self::assertSame([422, 'nonprofit_dppo_mixed_framework'], [$answer['status'], $answer['body']['error']['code'] ?? null]);
+    }
+
+    /** Sloupec minulého období u hospodářského roku: rok návrhu i konec platnosti výjimky jsou označení minulého období. */
+    public function testPriorPeriodOfAFiscalYearKeepsItsLabel(): void
+    {
+        $this->useFiscalYear();
+        $nextId = $this->periods->create($this->supplierId, self::YEAR, self::YEAR . '-07-01', (self::YEAR + 1) . '-06-30');
+        $prior = [];
+        foreach ($this->longTermAppendix() as $sentence => $rows) {
+            foreach ($rows as $c => $values) {
+                $prior[$sentence][$c] = $sentence === 'VetaUA' ? ['kc_netto_min' => $values['kc_netto'] ?? 0] : ['kc_min' => $values['kc_sled'] ?? 0];
+            }
+        }
+
+        $answer = $this->upload($nextId, $this->filedXml($prior, self::YEAR . '-07-01', (self::YEAR + 1) . '-06-30'));
+        self::assertSame([200, self::YEAR], [$answer['status'], $answer['body']['year'] ?? null], json_encode($answer, JSON_UNESCAPED_UNICODE));
+        self::assertSame(self::YEAR - 1, $answer['body']['prior_period']['year']);
+        $byAccount = array_column($answer['body']['prior_period']['suggestions'], null, 'account_code');
+        self::assertSame(self::YEAR - 1, $byAccount['365.100']['overrides'][0]['valid_to_year'] ?? null);
+    }
+
     // ── fixtures ─────────────────────────────────────────────────────────────
+
+    /** Účetní období fixture jako hospodářský rok 7/2092 – 6/2093; zápisy z 30. 6. 2093 v něm zůstávají. */
+    private function useFiscalYear(): void
+    {
+        $this->db->pdo()->prepare('UPDATE accounting_periods SET fiscal_year = ?, starts_on = ?, ends_on = ? WHERE id = ?')
+            ->execute([self::YEAR - 1, ...self::FISCAL_YEAR, $this->periodId]);
+    }
+
+    /** @return array<string, array<int, array<string,int>>> příloha s půjčkou 365.100 v dlouhodobých závazcích */
+    private function longTermAppendix(): array
+    {
+        $this->overrides->save($this->supplierId, $this->versionId, [
+            ['account_prefix' => '365.100', 'row_code' => self::LONG_TERM],
+        ], $this->userId);
+        $appendix = $this->suggester->appAppendix($this->supplierId, $this->periodId);
+        $this->overrides->save($this->supplierId, $this->versionId, [], $this->userId);
+
+        return $appendix;
+    }
+
+    /** Podané přiznání v archivu pod označením účetního roku, jako ho ukládá TaxReturnService. */
+    private function archiveFiled(int $year, string $xml, string $submittedAt = self::YEAR . '-09-30 10:00:00'): int
+    {
+        $id = $this->submissions->archive($this->supplierId, 'dppdp9', $year, null, null, $xml, [], 'passed', [], $this->userId);
+        $this->submissions->markSubmitted($id, $this->supplierId, $submittedAt, null, $this->userId);
+
+        return $id;
+    }
+
+    private function assertSuggestsFrom(int $submissionId, int $year): void
+    {
+        $filed = $this->suggester->filedReturnForPeriod($this->supplierId, $this->periodId);
+        self::assertSame([$submissionId, $year], [$filed['submission_id'] ?? null, $filed['year'] ?? null]);
+
+        $answer = $this->call('suggestions', 'GET', 'accountant', ['period_id' => (string) $this->periodId]);
+        self::assertSame(200, $answer['status'], json_encode($answer, JSON_UNESCAPED_UNICODE));
+        self::assertSame([$submissionId, $year], [$answer['body']['source']['submission_id'], $answer['body']['year']]);
+        $byAccount = array_column($answer['body']['suggestions'], null, 'account_code');
+        self::assertSame(self::LONG_TERM, $byAccount['365.100']['to_row_code'] ?? null);
+    }
+
+    /** @return array{status:int, body:array<string,mixed>} */
+    private function upload(int $periodId, string $xml): array
+    {
+        $file = new UploadedFile((new StreamFactory())->createStream($xml), 'podane.xml', 'application/xml', strlen($xml), UPLOAD_ERR_OK);
+
+        return $this->call('suggestFromUpload', 'POST', 'accountant', ['period_id' => (string) $periodId], files: ['file' => $file]);
+    }
 
     /** @return array{0:int,1:int} supplier, období */
     private function createCompanyWithShareholderLoan(): array
@@ -373,13 +564,16 @@ final class StatementOverridesTest extends TestCase
      *
      * @param array<string, array<int, array<string,int>>> $appendix
      */
-    private function filedXml(array $appendix): string
+    private function filedXml(array $appendix, ?string $from = self::YEAR . '-01-01', ?string $to = self::ENDS_ON): string
     {
         $dom = new \DOMDocument('1.0', 'UTF-8');
         $root = $dom->appendChild($dom->createElement('Pisemnost'))->appendChild($dom->createElement('DPPDP9'));
         $vetaD = $dom->createElement('VetaD');
-        $vetaD->setAttribute('zdobd_od', '01.01.' . self::YEAR);
-        $vetaD->setAttribute('zdobd_do', '31.12.' . self::YEAR);
+        foreach (['zdobd_od' => $from, 'zdobd_do' => $to] as $attr => $date) {
+            if ($date !== null) {
+                $vetaD->setAttribute($attr, (new \DateTimeImmutable($date))->format('d.m.Y'));
+            }
+        }
         $root->appendChild($vetaD);
         foreach ($appendix as $sentence => $rows) {
             foreach ($rows as $cRadku => $values) {
@@ -399,9 +593,10 @@ final class StatementOverridesTest extends TestCase
      * @param array<string,string> $query
      * @param array<string,string> $args
      * @param array<string,mixed>  $body
+     * @param array<string,UploadedFile> $files
      * @return array{status:int, body:array<string,mixed>}
      */
-    private function call(string $method, string $httpMethod, string $role, array $query = [], array $args = [], array $body = [], ?int $supplierId = null): array
+    private function call(string $method, string $httpMethod, string $role, array $query = [], array $args = [], array $body = [], ?int $supplierId = null, array $files = []): array
     {
         $req = (new ServerRequestFactory())
             ->createServerRequest($httpMethod, '/api/accounting/reports/statement-overrides')
@@ -410,6 +605,9 @@ final class StatementOverridesTest extends TestCase
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => $role]);
         if ($body !== []) {
             $req = $req->withParsedBody($body);
+        }
+        if ($files !== []) {
+            $req = $req->withUploadedFiles($files);
         }
         $resp = $args === []
             ? $this->action->{$method}($req, new Psr7Response())

@@ -70521,6 +70521,7 @@ components:
           type: integer
         year:
           type: integer
+          description: Označení účetního období (`fiscal_year`). Hospodářský rok 7/2025 až 6/2026 má označení 2025, prodloužené první období 11/2026 až 12/2027 označení 2027.
         status:
           type: string
         submitted_at:
@@ -70542,6 +70543,7 @@ components:
           type: integer
         year:
           type: integer
+          description: Označení účetního období (`fiscal_year`). Hospodářský rok 7/2025 až 6/2026 má označení 2025, prodloužené první období 11/2026 až 12/2027 označení 2027.
         suggestions:
           type: array
           items:
@@ -70568,6 +70570,11 @@ components:
               type:
               - string
               - 'null'
+        period_notice:
+          description: Upozornění, že přiznání začíná jiným dnem než účetní období. Jinak null.
+          type:
+          - string
+          - 'null'
         prior_period:
           anyOf:
           - type: object
@@ -70581,6 +70588,7 @@ components:
                 type: integer
               year:
                 type: integer
+                description: Označení účetního období (`fiscal_year`). Hospodářský rok 7/2025 až 6/2026 má označení 2025, prodloužené první období 11/2026 až 12/2027 označení 2027.
               suggestions:
                 type: array
                 items:

@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Reports;
 
+use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\LedgerReportRepository;
 use MyInvoice\Repository\StatementDefinitionRepository;
 use MyInvoice\Service\Tax\Return\DppoXmlBuilder;
 use MyInvoice\Service\Tax\Return\AccountingDecreeService;
+use MyInvoice\Service\Tax\Return\FiledDppoPeriod;
 use PDO;
 
 /**
@@ -29,6 +32,9 @@ use PDO;
  */
 final class StatementOverrideSuggester
 {
+    public const FILED_MISSING = 'V evidenci není podané přiznání k dani z příjmů právnických osob za vybrané účetní období. Nahrajte XML podaného přiznání. Rok období: ';
+    public const YEAR_MISMATCH = 'Přiznání patří k jinému účetnímu období, než je vybrané. Rok přiznání / rok vybraného období: ';
+
     /** Tolerance rozdílu v tisících — příloha zaokrouhluje každý řádek zvlášť. */
     private const TOLERANCE = 1;
 
@@ -94,10 +100,7 @@ final class StatementOverrideSuggester
         $year = self::yearOf($this->period($supplierId, $periodId));
         $row = $this->filedReturnRow($supplierId, $year);
         if ($row === null) {
-            throw new ReportException('filed_return_missing', sprintf(
-                'Pro rok %d není v evidenci podané přiznání k dani z příjmů právnických osob. Nahrajte XML podaného přiznání.',
-                $year,
-            ), 404);
+            throw new ReportException('filed_return_missing', self::FILED_MISSING . $year, 404);
         }
         $out = $this->suggestFromXml($supplierId, $periodId, (string) $row['xml_content']);
         $out['source'] = [
@@ -115,13 +118,9 @@ final class StatementOverrideSuggester
     {
         $parsed = $this->parser->parse($xml);
         $year = self::yearOf($this->period($supplierId, $periodId));
-        $filedYear = $parsed['zdobd_do'] !== null ? (int) substr($parsed['zdobd_do'], 0, 4) : null;
-        if ($filedYear !== null && $filedYear !== $year) {
-            throw new ReportException('filed_year_mismatch', sprintf(
-                'Přiznání je za rok %d, ale vybrané účetní období je rok %d.',
-                $filedYear,
-                $year,
-            ), 422);
+        [$filedYear, $periodNotice] = (new FiledDppoPeriod($this->periods))->resolve($supplierId, $parsed['zdobd_od'], $parsed['zdobd_do']);
+        if ($filedYear !== $year) {
+            throw new ReportException('filed_year_mismatch', self::YEAR_MISMATCH . $filedYear . ' / ' . $year, 422);
         }
         $hasAppendix = false;
         foreach ($parsed['appendix'] as $rows) {
@@ -134,6 +133,7 @@ final class StatementOverrideSuggester
 
         $out = $this->suggest($supplierId, $periodId, $parsed['appendix'], $parsed['scope']);
         $out['source'] = ['type' => 'upload'];
+        $out['period_notice'] = $periodNotice === null ? null : ErrorCatalog::lookup($periodNotice, Locale::current());
         $out['prior_period'] = $this->suggestPriorPeriod($supplierId, $periodId, $parsed['appendix'], $parsed['scope']);
 
         return $out;
@@ -808,10 +808,16 @@ final class StatementOverrideSuggester
         return $period;
     }
 
-    /** @param array<string,mixed> $period */
+    /**
+     * Označení účetního roku, ne rok konce období: pod ním se archivuje podané přiznání
+     * a řídí se jím platnost výjimek. Hospodářský rok 7/2025 – 6/2026 má označení 2025,
+     * prodloužené první období 11/2026 – 12/2027 označení 2027.
+     *
+     * @param array<string,mixed> $period
+     */
     private static function yearOf(array $period): int
     {
-        return (int) substr((string) $period['ends_on'], 0, 4);
+        return (int) $period['fiscal_year'];
     }
 
     /** @return array<string,mixed>|null */
