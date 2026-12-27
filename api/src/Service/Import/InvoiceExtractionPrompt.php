@@ -22,8 +22,49 @@ final class InvoiceExtractionPrompt
      * Hlavní systémový prompt pro extrakci faktury (bez tenant-context hlavičky —
      * tu přidává {@see self::tenantContext()} zvlášť, aby šla vynechat při chybě DB).
      */
-    public static function invoiceSystem(): string
+    public static function invoiceSystem(bool $forOllama = false): string
     {
+        $paymentStatus = $forOllama ? <<<'EOT'
+Pro already_paid rozhoduje výslovné potvrzení, že tento doklad byl plně uhrazen. Vrať true při potvrzení „Zaplaceno“, „Uhrazeno“, „Paid“ nebo při doloženém započtení celé zaplacené zálohy. Samotné uvedení karty, Google Pay, inkasa, data splatnosti, obchodních podmínek či nulové dosavadní platby nestačí. Bez potvrzení vrať false. Způsob platby uveď samostatně v payment.method.
+EOT
+            : <<<'EOT'
+DŮLEŽITÉ k poli `already_paid`:
+- "ZAPLACENO"/"UHRAZENO"/"PAID"/"Hradí se ze zálohy" → true; jinak false.
+EOT;
+        $invoicePages = $forOllama ? <<<'EOT'
+- U vícestránkových dokladů (faktura + rozpis) vrať jen fakturační řádky z hlavní
+  faktury za aktuální období. NIKDY řádky z podrobného rozpisu.
+EOT
+            : <<<'EOT'
+- U vícestránkových dokladů (faktura + rozpis) vrať jen fakturační řádky z hlavní
+  faktury, jejichž součet odpovídá "K úhradě". NIKDY řádky z podrobného rozpisu.
+EOT;
+        $recapTotals = $forOllama ? <<<'EOT'
+- Do total_without_vat a total_with_vat patří základy a ceny skutečných plnění před nezdaněným zaokrouhlením. Zvlášť vytištěný „Součet položek“ před řádkem „Zaokrouhlení“ má pro tato dvě pole přednost. Rekapitulaci opiš celou i v tomto případě.
+EOT
+            : <<<'EOT'
+- `total_without_vat` a `total_with_vat` musí odpovídat TÉTO rekapitulaci (součet
+  základů, resp. součet částek s DPH), ne tvému dopočtu z položek.
+EOT;
+        $invoiceTotals = $forOllama ? <<<'EOT'
+Při vyplňování částek odděl cenu plnění od zaokrouhlení.
+- total_without_vat = základ ze součtu položek před nezdaněným zaokrouhlením. total_with_vat = cena týchž plnění s DPH za aktuální období před zaokrouhlením a odečtem plateb.
+- total_with_vat_rounded = konečná částka po zaokrouhlení nebo haléřovém vyrovnání, pouze pokud ji doklad uvádí. Jinak null. Opiš částku, ne rozdíl. Doplatek po odečtu zálohy sem nepatří.
+- Když je uvedena platba za zúčtované období i celkem k platbě po haléřovém vyrovnání, vyplň obě pole, i když se liší o jediný haléř.
+- Příklad zaokrouhlení nahoru. Při ceně 84,73 Kč a konečné platbě 85,00 Kč vrať "total_with_vat":84.73, "total_with_vat_rounded":85.00.
+- Příklad zaokrouhlení dolů. Při ceně 1 056,21 Kč a konečné platbě 1 056,00 Kč vrať "total_with_vat":1056.21, "total_with_vat_rounded":1056.00.
+- Pokud je nezdaněné zaokrouhlení zároveň v rekapitulaci v sazbě 0 %, ponech je jen ve vat_recap a v konečné částce. Do items, total_without_vat ani total_with_vat je nezapočítej. Skutečné položky v sazbě 0 % a zdaněné zaokrouhlení s vlastní DPH vždy zahrň.
+- Příklad. Součet položek 312,00 bez DPH, daň 65,52 a s DPH 377,52. Zaokrouhlení 0,48 je i v rekapitulaci jako základ 0 %. Vrať "total_without_vat":312.00, "total_with_vat":377.52, "total_with_vat_rounded":378.00. Základ se o 0,48 nezvýší.
+- V payment.bank_account ověř každou číslici proti textové vrstvě PDF, pokud je čitelná. Je-li kód banky tištěný v samostatném poli, zachovej celé číslo účtu a za lomítko přidej čtyřmístný kód banky. Při nejasnosti vrať null.
+EOT
+            : <<<'EOT'
+DŮLEŽITÉ k poli `total_with_vat`:
+- Hodnota MUSÍ pocházet z hlavního finálního "K úhradě"/"Total amount due".
+- NIKDY ze subtotalu sekce/skupiny. Pokud si nejsi jistý → NULL.
+- Když doklad finální "K úhradě" NEUVÁDÍ VŮBEC (typicky souhrnný doklad hrazený
+  inkasem nebo kartou), ale MÁ daňovou rekapitulaci → vezmi celkem s DPH z rekapitulace.
+EOT;
+
         return <<<'EOT'
 Jsi expert na extrakci dat z českých a slovenských faktur. Z PDF přílohy vytáhneš strukturovaná data ve striktním JSON formátu.
 
@@ -284,8 +325,7 @@ DŮLEŽITÉ k slevám a rabatům (jen u document_kind="invoice"):
   "Cena s DPH po slevě", "Netto po slevě"). Předslevové částky do výstupu NEPATŘÍ —
   ani do `items`, ani do `total_without_vat`/`total_with_vat`, ani do `vat_recap`.
 
-DŮLEŽITÉ k poli `already_paid`:
-- "ZAPLACENO"/"UHRAZENO"/"PAID"/"Hradí se ze zálohy" → true; jinak false.
+EOT . "\n" . $paymentStatus . "\n" . <<<'EOT'
 
 DŮLEŽITÉ k poli `payment.method` (FORMA ÚHRADY):
 - Hledej VÝSLOVNÝ text o formě úhrady. Popisky: "Forma úhrady", "Způsob platby",
@@ -324,8 +364,7 @@ DŮLEŽITÉ k `vat_recap` (rekapitulace DPH po sazbách):
 - DAŇOVÁ REKAPITULACE JE AUTORITA. Když ji doklad má (tabulka Sazba | Základ daně |
   DPH | s DPH, včetně varianty "Daňová rekapitulace (po slevě)"), opiš ji PŘESNĚ
   a beze změny — i kdyby se ti nesčítala s tím, co jsi vyčetl z položek.
-- `total_without_vat` a `total_with_vat` musí odpovídat TÉTO rekapitulaci (součet
-  základů, resp. součet částek s DPH), ne tvému dopočtu z položek.
+EOT . "\n" . $recapTotals . "\n" . <<<'EOT'
 - Když se položky s rekapitulací rozcházejí, NEUPRAVUJ rekapitulaci, aby seděla, a
   NEDOPOČÍTÁVEJ chybějící čísla — vrať rekapitulaci věrně. Rozpor vyřeší náš systém.
 
@@ -337,8 +376,7 @@ DŮLEŽITÉ k `items`:
   NEPATŘÍ — jde jen o úhradu. Jeho číslo zálohy dej do `advance_reference`.
 - Když řádek odpočtu zálohy MÁ sazbu a částku DPH (záloha už byla zdaněna daňovým
   dokladem k přijaté platbě), vrať ho jako položku se ZÁPORNOU cenou a jeho sazbou.
-- U vícestránkových dokladů (faktura + rozpis) vrať jen fakturační řádky z hlavní
-  faktury, jejichž součet odpovídá "K úhradě". NIKDY řádky z podrobného rozpisu.
+EOT . "\n" . $invoicePages . "\n" . <<<'EOT'
 
 DŮLEŽITÉ k poli `line_total_without_vat`:
 - Pokud má řádek vlastní sloupec s celkovou částkou ZA ŘÁDEK BEZ DPH, opiš ho přesně.
@@ -346,12 +384,7 @@ DŮLEŽITÉ k poli `line_total_without_vat`:
   a u dokladu se slevou i "Základ daně po slevě". Jinak null. Hodnota je vždy bez DPH;
   u účtenek (ceny s DPH) vrať null.
 
-DŮLEŽITÉ k poli `total_with_vat`:
-- Hodnota MUSÍ pocházet z hlavního finálního "K úhradě"/"Total amount due".
-- NIKDY ze subtotalu sekce/skupiny. Pokud si nejsi jistý → NULL.
-- Když doklad finální "K úhradě" NEUVÁDÍ VŮBEC (typicky souhrnný doklad hrazený
-  inkasem nebo kartou), ale MÁ daňovou rekapitulaci → vezmi celkem s DPH z rekapitulace.
-EOT . "\n\n" . self::exchangeRateFieldRules() . "\n\n" . self::accrualFieldRules() . "\n\n" . self::itemCodeFieldRules() . "\n\n" . self::scanFieldRules();
+EOT . "\n" . $invoiceTotals . "\n\n" . self::exchangeRateFieldRules() . "\n\n" . self::accrualFieldRules() . "\n\n" . self::itemCodeFieldRules() . "\n\n" . self::scanFieldRules();
     }
 
     /**

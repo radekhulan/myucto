@@ -269,7 +269,7 @@ final class OllamaClient implements LlmGatewayInterface, PdfBundleBoundaryGatewa
     public function extractInvoice(int $supplierId, string $pdfBytes, ?string $modelOverride = null, string $tenantRole = self::TENANT_ROLE_BUYER): array
     {
         $r = $this->chat($supplierId, $pdfBytes, $modelOverride,
-            InvoiceExtractionPrompt::tenantContext($this->db, $supplierId, $tenantRole) . InvoiceExtractionPrompt::invoiceSystem(),
+            InvoiceExtractionPrompt::tenantContext($this->db, $supplierId, $tenantRole) . InvoiceExtractionPrompt::invoiceSystem(forOllama: true),
             'Vytáhni strukturovaná data z této faktury podle JSON schema. Odpověz JEN samotným JSON.',
             InvoiceExtractionPrompt::invoiceJsonSchema());
         if (!$r['ok']) return $r;

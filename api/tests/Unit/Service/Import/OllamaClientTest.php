@@ -192,6 +192,17 @@ final class OllamaClientTest extends TestCase
         self::assertFalse($p['think'], 'fast = think:false u modelu s capability thinking');
         self::assertSame(OllamaChatRequest::NUM_CTX, $p['options']['num_ctx']);
         self::assertSame(InvoiceExtractionPrompt::invoiceJsonSchema(), $p['format']);
+        $system = $p['messages'][0]['content'];
+        self::assertStringEndsWith(InvoiceExtractionPrompt::invoiceSystem(forOllama: true), $system);
+        self::assertStringContainsString('před zaokrouhlením a odečtem plateb', $system);
+        self::assertStringContainsString('výslovné potvrzení', $system);
+        self::assertStringNotContainsString('Hodnota MUSÍ pocházet z hlavního finálního', $system);
+        self::assertStringNotContainsString('jejichž součet odpovídá "K úhradě"', $system);
+        self::assertStringContainsString('Skutečné položky v sazbě 0 % a zdaněné zaokrouhlení', $system);
+        self::assertStringNotContainsString('musí odpovídat TÉTO rekapitulaci', $system);
+        self::assertStringContainsString('musí odpovídat TÉTO rekapitulaci', InvoiceExtractionPrompt::invoiceSystem());
+        self::assertStringNotContainsString('Skutečné položky v sazbě 0 %', InvoiceExtractionPrompt::invoiceSystem());
+        self::assertStringNotContainsString('před zaokrouhlením a odečtem plateb', InvoiceExtractionPrompt::invoiceSystem());
         self::assertSame([base64_encode('PNG1')], $p['messages'][1]['images']);
         self::assertStringContainsString(OllamaChatRequest::TEXT_HEADER, $p['messages'][1]['content']);
         self::assertStringContainsString('2026001', $p['messages'][1]['content']);
