@@ -127,6 +127,29 @@ final class TaxAdvanceOverrideContractTest extends TestCase
         self::assertSame('invalid_range', $this->send('put', self::ITEM, 422, ['amount' => 1], $second)->error->code, 'Bez uloženého rozhodnutí není odkud vzít začátek.');
     }
 
+    /** Dílčí úprava: vynechané pole zůstane, výslovné `null` konec účinnosti zruší. */
+    public function testPartialUpdateKeepsOmittedFieldsAndNullRemovesTheEnd(): void
+    {
+        $body = $this->documentedBody($this->requestProperties(self::COLLECTION, 'post'), self::YEAR);
+        $id = $this->send('post', self::COLLECTION, 200, $body)->override->id;
+        $this->assertStored(['effective_to' => null] + $body, $this->send('put', self::ITEM, 200, ['effective_to' => null], $id)->override);
+    }
+
+    /** Popsané zacházení s hodnotami, které server neodmítá. Zpřísní-li se vstup, změň i popis v `openapi.yaml`. */
+    public function testDocumentedHandlingOfUnusableValues(): void
+    {
+        $saved = $this->send('post', self::COLLECTION, 200, [
+            'effective_from' => '2047-02-31', 'effective_to' => '30.6.2047', 'periodicity' => 'monthly', 'source' => 'synthetic',
+        ])->override;
+        self::assertSame('2047-03-03', $saved->effective_from);
+        self::assertNull($saved->effective_to);
+        self::assertSame('quarterly', $saved->periodicity);
+        self::assertSame('fu_decision', $saved->source);
+        self::assertSame('invalid_range', $this->send('post', self::COLLECTION, 422, ['effective_from' => '1.1.2048'])->error->code);
+        self::assertSame('validation_failed', $this->send('get', self::COLLECTION, 400, year: 2019)->error->code);
+        self::assertSame('validation_failed', $this->send('get', self::COLLECTION, 400, year: 2051)->error->code);
+    }
+
     /** @param array<string,mixed> $sent */
     private function assertStored(array $sent, stdClass $saved): void
     {
@@ -165,9 +188,9 @@ final class TaxAdvanceOverrideContractTest extends TestCase
     }
 
     /** @param array<string,mixed> $body */
-    private function send(string $method, string $path, int $status, array $body = [], ?int $id = null): stdClass
+    private function send(string $method, string $path, int $status, array $body = [], ?int $id = null, int $year = self::YEAR): stdClass
     {
-        $url = strtr(str_replace('/api/v1/', '/api/', $path), ['{type}' => 'po', '{year}' => (string) self::YEAR, '{overrideId}' => (string) $id]);
+        $url = strtr(str_replace('/api/v1/', '/api/', $path), ['{type}' => 'po', '{year}' => (string) $year, '{overrideId}' => (string) $id]);
         $request = (new ServerRequestFactory())->createServerRequest(strtoupper($method), $url)
             ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplier)
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => 1, 'role' => 'accountant'])

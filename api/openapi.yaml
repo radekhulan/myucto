@@ -37548,7 +37548,7 @@ paths:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       - { in: path, name: type, required: true, schema: { type: string, enum: [fo, po] } }
-      - { in: path, name: year, required: true, schema: { type: integer } }
+      - { in: path, name: year, required: true, schema: { type: integer, minimum: 2020, maximum: 2050 } }
     get:
       tags: [TaxReturn]
       summary: Globální přehled rozhodnutí FÚ (§174) napříč roky
@@ -37556,7 +37556,7 @@ paths:
       responses:
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: Rozhodnutí a předpisy záloh napříč roky, content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvanceOverridesOverview' } } } }
-        '400': { description: Neplatný typ/rok }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
     post:
       tags: [TaxReturn]
@@ -37582,7 +37582,7 @@ paths:
                     required: [override]
                     properties:
                       override: { $ref: '#/components/schemas/TaxAdvanceOverride' }
-        '400': { description: Neplatný typ/rok }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: '`override_overlap`: rozsah se překrývá s jiným rozhodnutím. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: '`invalid_range`: chybí platné `effective_from`, nebo je `effective_to` před ním', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -37591,7 +37591,7 @@ paths:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       - { in: path, name: type, required: true, schema: { type: string, enum: [fo, po] } }
-      - { in: path, name: year, required: true, schema: { type: integer } }
+      - { in: path, name: year, required: true, schema: { type: integer, minimum: 2020, maximum: 2050 } }
       - { in: path, name: overrideId, required: true, schema: { type: integer } }
     put:
       tags: [TaxReturn]
@@ -37617,7 +37617,7 @@ paths:
                     required: [override]
                     properties:
                       override: { $ref: '#/components/schemas/TaxAdvanceOverride' }
-        '400': { description: Neplatný typ/rok }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: '`override_not_found`: rozhodnutí v aktuální firmě neexistuje', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '409': { description: '`override_overlap`: rozsah se překrývá s jiným rozhodnutím. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -37638,7 +37638,7 @@ paths:
                     required: [deleted]
                     properties:
                       deleted: { type: boolean }
-        '400': { description: Neplatný typ/rok }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
 
   /api/v1/tax-return/{type}/{year}/advances/confirm-all:
@@ -62763,12 +62763,12 @@ components:
     TaxAdvanceOverrideInput:
       type: object
       properties:
-        effective_from: { type: string, format: date, description: 'Začátek účinnosti. Při založení povinný.' }
-        effective_to: { type: [string, "null"], format: date, description: 'Konec účinnosti včetně; `null` = bez konce. Rozsahy rozhodnutí se nesmí překrývat.' }
+        effective_from: { type: string, format: date, description: 'Začátek účinnosti. Při založení povinný. Neexistující den se neodmítne, posune se do dalšího měsíce (31. 2. na začátek března).' }
+        effective_to: { type: [string, "null"], format: date, description: 'Konec účinnosti včetně; `null` = bez konce. Hodnota v jiném formátu se neodmítne a uloží se také jako bez konce. Rozsahy rozhodnutí se nesmí překrývat.' }
         amount: { type: number, minimum: 0, description: 'Výše jedné zálohy v Kč. Při založení bez této hodnoty 0.' }
-        periodicity: { type: string, enum: [quarterly, semiannual, annual, none], description: 'Jak často se zálohy platí; `none` = žádné zálohy. Při založení bez této hodnoty `quarterly`.' }
+        periodicity: { type: string, enum: [quarterly, semiannual, annual, none], description: 'Jak často se zálohy platí; `none` = žádné zálohy. Při založení bez této hodnoty `quarterly`; stejně se uloží i neznámá hodnota.' }
         note: { type: [string, "null"], description: 'Poznámka, např. číslo jednací. Uloží se nejvýš 255 znaků.' }
-        source: { type: string, enum: [fu_decision, manual], description: 'Rozhodnutí finančního úřadu, nebo ruční nastavení. Při založení bez této hodnoty `fu_decision`.' }
+        source: { type: string, enum: [fu_decision, manual], description: 'Rozhodnutí finančního úřadu, nebo ruční nastavení. Při založení bez této hodnoty `fu_decision`; stejně se uloží i neznámá hodnota.' }
     TaxAdvanceOverride:
       type: object
       required: [id, supplier_id, taxpayer_type, advance_kind, period_year, effective_from, effective_to, amount, periodicity, note, source, created_at, updated_at]

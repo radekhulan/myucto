@@ -651,6 +651,35 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
         expect(w.text()).not.toContain('taxReturn.advances_matched')
       })
 
+      it('selhání obnovy předpisů po párování není vidět jako prázdný seznam bez vysvětlení', async () => {
+        m.advances.mockRejectedValue({ message: 'Synthetic load error' })
+        const { w } = await matchedPage()
+        expect(w.text()).toContain(`${matchMessage} Synthetic load error`)
+      })
+
+      it.each([
+        ['matchAdvances', matched], ['generateAdvancesForPeriod', {}],
+        ['confirmAllAdvances', { schedules: [], confirmed: 1, return_prefilled: true }],
+      ] as const)('pozdní výsledek %s se po přepnutí roku neukáže', async (action, result) => {
+        for (const fails of [false, true]) {
+          let settle = () => {}
+          m[action].mockReset().mockReturnValue(new Promise((resolve, reject) => {
+            settle = () => fails ? reject({ message: 'Synthetic late error' }) : resolve(result)
+          }))
+          const w = await mountPage(makeState('po'))
+          const page = w.vm as unknown as Page & { advancesMsg: string; advancesBusy: boolean }
+          const running = page[action]()
+          page.year = 2026
+          await flushPromises()
+          settle()
+          await running
+          await flushPromises()
+          expect(page.advancesMsg).toBe('')
+          expect(page.advancesBusy).toBe(false)
+          w.unmount()
+        }
+      })
+
       it.each([
         ['tlačítko Obnovit', (w: VueWrapper) => w.findAll('button').find(b => b.text() === 'taxReturn.reload')!.trigger('click')],
         ['vygenerování předpisů', (_: VueWrapper, page: Page) => page.generateAdvances()],
