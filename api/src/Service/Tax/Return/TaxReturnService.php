@@ -572,6 +572,12 @@ final class TaxReturnService
         if ($originYear >= $year) {
             throw new TaxReturnException('loss_opening_invalid', 'Ručně se eviduje ztráta z let před přiznáním (rok vzniku před rokem ' . $year . ').', 422);
         }
+        foreach (['amount' => self::LOSS_NEGATIVE, 'applied_before' => StorableAmount::NEGATIVE] as $field => $negativeMessage) {
+            $error = StorableAmount::error($body[$field] ?? null, $negativeMessage);
+            if ($error !== null) {
+                throw new TaxReturnException('loss_opening_invalid', $error, 422, fields: [$field => $error]);
+            }
+        }
         $date = fn (mixed $v): ?string => is_string($v) && $v !== '' ? $v : null;
         $until = $body['applied_until_year'] ?? null;
         $this->losses->registerOpening(

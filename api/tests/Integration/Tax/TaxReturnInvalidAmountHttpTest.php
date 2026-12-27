@@ -315,6 +315,35 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
         self::assertSame(['0.00'], $stored());
     }
 
+    /** Ruční evidence ztráty z let před MyÚčtem: text a částku nad mez odmítne, dřív přetypovala („1 500 000“ na 1 Kč). */
+    public function testOpeningLossAmountIsRejectedInsteadOfRewritten(): void
+    {
+        $this->openReturn('po');
+        $url = '/api/tax-return/po/2026/losses/2024';
+        $loss = ['amount' => 1500000, 'applied_before' => 0, 'reason' => 'Podané přiznání 2024.'];
+        $stored = fn (): array => $this->pdo->query('SELECT l.origin_year, l.amount, a.amount AS applied FROM tax_losses l LEFT JOIN tax_loss_applications a ON a.loss_id = l.id WHERE l.supplier_id = ' . $this->supplier)->fetchAll(PDO::FETCH_NUM);
+        $invalid = [['amount', '1 500 000', 'jako číslo'], ['amount', 'abc', 'jako číslo'], ['amount', [5], 'jako číslo'], ['amount', -5, 'bez znaménka minus'], ['amount', 1000000000001, 'příliš vysoká'],
+            ['applied_before', 'abc', 'jako číslo'], ['applied_before', -5, 'kladně'], ['applied_before', 1000000000001, 'příliš vysoká']];
+        $expect = [];
+        foreach ([1500000, '1500000'] as $valid) {
+            foreach ($invalid as [$field, $value, $message]) {
+                [$status, $body] = $this->send('PUT', $url, [$field => $value] + $loss);
+                self::assertSame([422, 'loss_opening_invalid'], [$status, $body['error']['code'] ?? null], $field . ' ' . json_encode([$value, $body['error'] ?? null], JSON_UNESCAPED_UNICODE));
+                self::assertStringContainsString($message, $body['error']['fields'][$field][0]);
+                self::assertSame($body['error']['fields'][$field][0], $body['error']['message']);
+                self::assertSame($expect, $stored());
+            }
+            [$status, $body] = $this->send('PUT', $url, ['amount' => $valid] + $loss);
+            self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+            self::assertSame($expect = [[2024, '1500000.00', null]], array_map(static fn (array $r): array => [(int) $r[0], $r[1], $r[2]], $stored()));
+            $expect = $stored();
+        }
+        // Prázdná ztráta se dál odmítá, prázdná uplatněná část je nula.
+        self::assertSame(422, $this->send('PUT', $url, ['amount' => ''] + $loss)[0]);
+        self::assertSame(200, $this->send('PUT', $url, ['applied_before' => ''] + $loss)[0]);
+        self::assertSame($expect, $stored());
+    }
+
     public function testErrorFollowsRequestLanguage(): void
     {
         $url = $this->openReturn('po');
