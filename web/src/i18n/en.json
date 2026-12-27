@@ -34222,7 +34222,7 @@
       "accounting_decree_325": "single-entry bookkeeping",
       "accounting_decree_410": "selected accounting entities",
       "entity_status": "Taxpayer status",
-      "entity_status_hint": "For a legal entity, liquidation, insolvency and transformation all change the return type and the tax period. The application always files a return for the tax period, so file such a return manually in the EPO portal. For an individual, insolvency requires a special return; a return for part of the year cannot be filed electronically.",
+      "entity_status_hint": "For a legal entity, liquidation, insolvency and transformation all change the return type and the tax period. The application always files a return for the tax period, so file such a return manually in the EPO portal. For an individual, insolvency requires a special return; a return for part of the year cannot be filed using the electronic form.",
       "entity_status_date": "Effective date",
       "entity_status_normal": "Ordinary",
       "entity_status_liquidation": "In liquidation",

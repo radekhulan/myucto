@@ -232,7 +232,8 @@ final class UnsupportedCaseDetector
                 . 'by tvrdila nepravdu.',
             'action' => 'Přiznání i přílohu účetní závěrky sestavte v portálu EPO ručně. Je-li vyhláška zadaná omylem '
                 . 'a nevedete podvojné účetnictví, opravte ji v nastavení firmy. V podvojném účetnictví ji určuje '
-                . 'účetní rámec a ruční údaj v nastavení změnit nejde.',
+                . 'účetní rámec a ruční údaj v nastavení změnit nejde; řídí-li se závěrka vyhláškou 500, upozornění '
+                . 'na přiznání nemá vliv.',
         ];
     }
 
@@ -295,10 +296,13 @@ final class UnsupportedCaseDetector
                 'severity' => self::SEVERITY_WARNING,
                 'message' => $message . 'Do 30 dnů od účinnosti rozhodnutí o úpadku se podává přiznání za část roku, '
                     . 'která do té doby uplynula (§ 244 odst. 1 daňového řádu, ř. 04 kód A), a po předložení konečné '
-                    . 'zprávy další (kód B). Přiznání za předcházející rok, které ještě nebylo podané a jeho lhůta '
-                    . 'neuplynula, má kód G. Aplikace kód nevyplní a přiznání sestaví vždy za celý kalendářní rok.',
-                'action' => 'Přiznání s kódem G doplňte v portálu EPO. Za část roku elektronický formulář podat nejde, '
-                    . 'způsob podání ověřte u finančního úřadu.',
+                    . 'zprávy další (kód B). Přiznání za rok před úpadkem, které ještě nebylo podané a jeho lhůta '
+                    . 'neuplynula, má kód G; u něj se toto upozornění neukáže. V dalších letech insolvence se podává '
+                    . 'běžné přiznání za celý rok bez kódu. Aplikace kód nevyplní a přiznání sestaví vždy za celý '
+                    . 'kalendářní rok.',
+                'action' => 'Za část roku elektronický formulář podat nejde, způsob podání ověřte u finančního úřadu. '
+                    . 'Kód G doplňte v portálu EPO u přiznání za rok před úpadkem. Po skončení insolvence vraťte '
+                    . 'v nastavení firmy stav „běžný".',
             ];
         }
 
@@ -306,10 +310,10 @@ final class UnsupportedCaseDetector
             'key' => 'entity_status_unsupported',
             'severity' => self::SEVERITY_WARNING,
             'message' => $message . 'Povinnosti při likvidaci a přeměně upravuje daňový řád pro právnické osoby '
-                . '(§ 240a až § 240c) a přiznání fyzické osoby pro ně kód nemá. Aplikace sestaví běžné přiznání '
+                . '(§ 240a až § 240c) a pokyny k přiznání fyzické osoby pro ně kód nemají. Aplikace sestaví běžné přiznání '
                 . 'za celý kalendářní rok.',
             'action' => 'Je-li stav zadaný omylem, vraťte v nastavení firmy stav „běžný". Jde-li o soudem nařízenou '
-                . 'likvidaci pozůstalosti, podává přiznání likvidační správce (§ 239c daňového řádu).',
+                . 'likvidaci pozůstalosti, podává přiznání likvidační správce (§ 239c daňového řádu, ř. 04 kód O).',
         ];
     }
 
@@ -346,7 +350,8 @@ final class UnsupportedCaseDetector
                     . 'a přiznání sestaví jako pro běžnou firmu.',
                 'action' => 'Přiznání za toto období sestavte v portálu EPO ručně (typ poplatníka 3). Vztahuje-li se '
                     . 'na vás vyhláška č. 504/2002 Sb. (§ 2, účetní jednotky, jejichž hlavním předmětem činnosti '
-                    . 'není podnikání), nastavte v podvojném účetnictví účetní rámec 504.',
+                    . 'není podnikání), nastavte v podvojném účetnictví účetní rámec 504. Platí od začátku účetního období '
+                    . 'a firma se zaúčtovanými doklady k němu přejde převodem rámce.',
             ];
 
             return;

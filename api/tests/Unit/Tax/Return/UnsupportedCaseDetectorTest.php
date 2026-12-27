@@ -211,6 +211,7 @@ final class UnsupportedCaseDetectorTest extends TestCase
             $action = $this->action($findings, 'accounting_decree_unsupported');
             self::assertStringContainsString('nevedete podvojné účetnictví, opravte ji v nastavení firmy', $action);
             self::assertStringContainsString('ruční údaj v nastavení změnit nejde', $action);
+            self::assertStringContainsString('řídí-li se závěrka vyhláškou 500, upozornění na přiznání nemá vliv', $action);
         }
     }
 
@@ -227,6 +228,7 @@ final class UnsupportedCaseDetectorTest extends TestCase
         self::assertSame(UnsupportedCaseDetector::SEVERITY_WARNING, $this->severity($findings, 'public_benefit'));
         self::assertStringContainsString('umí v podvojném účetnictví s účetním rámcem 504', $this->message($findings, 'public_benefit'));
         self::assertStringContainsString('Vztahuje-li se na vás vyhláška č. 504/2002 Sb.', $this->action($findings, 'public_benefit'));
+        self::assertStringContainsString('převodem rámce', $this->action($findings, 'public_benefit'));
     }
 
     /** Vypnutý příznak není tichý předpoklad — NACE organizací sdružujících osoby varuje. */
@@ -331,11 +333,15 @@ final class UnsupportedCaseDetectorTest extends TestCase
             self::assertStringNotContainsString('typ A', $message, $status);
             $action = $this->action($findings, 'entity_status_unsupported');
             if ($status === 'insolvency') {
-                self::assertStringContainsString('kód G', $message);
+                self::assertStringContainsString('Přiznání za rok před úpadkem', $message);
+                self::assertStringContainsString('V dalších letech insolvence se podává běžné přiznání', $message);
+                self::assertStringContainsString('Kód G doplňte v portálu EPO u přiznání za rok před úpadkem', $action);
+                self::assertStringContainsString('vraťte v nastavení firmy stav „běžný"', $action);
                 self::assertStringContainsString('elektronický formulář podat nejde', $action);
             } else {
                 self::assertStringContainsString('pro právnické osoby', $message, $status);
                 self::assertStringNotContainsString('EPO', $action, $status);
+                self::assertStringContainsString('ř. 04 kód O', $action, $status);
             }
         }
     }
@@ -493,6 +499,7 @@ final class UnsupportedCaseDetectorTest extends TestCase
         self::assertStringContainsString('„M" za období od vzniku poplatníka', $text);
         self::assertStringContainsString('„L" při změně zdaňovacího období', $text);
         self::assertStringNotContainsString('To sedí', $text);
+        self::assertStringContainsString('typ přiznání případně opravte v portálu EPO', $this->action($findings, 'tax_period_short_calendar'));
         self::assertSame(['warning'], array_values(array_unique(array_column($findings, 'severity'))));
     }
 
@@ -511,6 +518,7 @@ final class UnsupportedCaseDetectorTest extends TestCase
         self::assertStringContainsString('příznak fotovoltaiky', $text, 'Ř. 9 plní karta s příznakem § 30b.');
         self::assertStringContainsString('nehmotný majetek pořízený od roku 2021', $text);
         self::assertStringNotContainsString('zůstanou prázdné', $text);
+        self::assertStringContainsString('Zkontrolujte příznak fotovoltaiky na kartách majetku', $this->action($findings, 'photovoltaic_30b'));
     }
 
     // ── DPFO ──────────────────────────────────────────────────────────────────
