@@ -313,6 +313,38 @@ final class AmendedReturnFiledBaselineHttpTest extends TestCase
         self::assertSame([0.0, 300000.0], [(float) $draft['last_known_tax_suggested'], (float) $draft['last_known_loss_suggested']]);
     }
 
+    /** Starší XML bez snímku drží pořadí jen vazbou na poslední stažení, nové stažení ho nesmí ztratit. */
+    #[DataProvider('types')]
+    public function testLegacyFiledAdditionalReturnKeepsItsOrderAfterNewDownload(string $type): void
+    {
+        $this->prepare($type);
+        $this->finalize($type, 'radne', 1, 600000);
+        $this->file($type, 'radne');
+        $filed = $this->finalize($type, 'dodatecne', 1, 700000);
+        $id = $this->file($type, 'dodatecne', '2048-08-01 10:00:00');
+        $this->dropSnapshot($id);
+        $this->db->pdo()->prepare('UPDATE tax_submissions SET summary_json = NULL WHERE id = ?')->execute([$id]);
+        self::assertSame($filed, (float) $this->get($type, 'dodatecne', 2)['last_known_tax_suggested']);
+
+        $this->reopen($type, 'dodatecne', 1);
+        self::assertGreaterThan($filed, $this->finalize($type, 'dodatecne', 1, 750000));
+        $this->xml($type, 'dodatecne', 1);
+        self::assertSame($filed, (float) $this->get($type, 'dodatecne', 2)['last_known_tax_suggested']);
+    }
+
+    /** Nové XML nese pořadí samo, bez snímku i bez vazby na poslední stažení. */
+    #[DataProvider('types')]
+    public function testArchivedXmlCarriesItsOrder(string $type): void
+    {
+        $this->prepare($type);
+        $this->finalize($type, 'radne', 1, 600000);
+        $this->file($type, 'radne');
+        $filed = $this->finalize($type, 'dodatecne', 1, 700000);
+        $this->dropSnapshot($this->file($type, 'dodatecne', '2048-08-01 10:00:00'));
+        $this->db->pdo()->prepare('UPDATE income_tax_returns SET last_submission_id = NULL WHERE supplier_id = ?')->execute([$this->supplierId]);
+        self::assertSame($filed, (float) $this->get($type, 'dodatecne', 2)['last_known_tax_suggested']);
+    }
+
     /** Z nečitelného XML ani z dodatečného neznámého pořadí se nic neodhaduje. */
     #[DataProvider('types')]
     public function testUnreadableOrUnorderedFilingIsNotGuessed(string $type): void
@@ -428,6 +460,15 @@ final class AmendedReturnFiledBaselineHttpTest extends TestCase
     private function get(string $type, string $variant, int $seq): array
     {
         return $this->call('get', 'GET', $type, $variant, $seq);
+    }
+
+    /** Snímek se stejným otiskem starší přiznání nemají. */
+    private function dropSnapshot(int $submissionId): void
+    {
+        $this->db->pdo()->prepare(
+            "UPDATE income_tax_return_snapshots s JOIN tax_submissions t ON t.id = ? AND t.xml_sha256 = s.xml_sha256 AND t.supplier_id = s.supplier_id
+                SET s.xml_sha256 = REPEAT('0', 64)"
+        )->execute([$submissionId]);
     }
 
     private function reopen(string $type, string $variant, int $seq = 1): void

@@ -199,9 +199,19 @@ final class TaxReturnRepository
     /**
      * Zapíše id posledního archivovaného podání (tax_submissions) k přiznání.
      * NEinkrementuje row_version (audit metadata, ne uživatelský vstup).
+     *
+     * Vazba bývá u staršího XML bez snímku jediný doklad, ke kterému dodatečnému patří. Než ji nové
+     * stažení přepíše, poznačí se pořadí k dosavadnímu XML v archivu.
      */
     public function setLastSubmission(int $supplierId, int $year, string $type, int $submissionId, string $variant = 'radne', int $variantSeq = 1): void
     {
+        $this->db->pdo()->prepare(
+            "UPDATE income_tax_returns r
+               JOIN tax_submissions t ON t.id = r.last_submission_id AND t.supplier_id = r.supplier_id
+                SET t.summary_json = JSON_SET(COALESCE(t.summary_json, '{}'), '$.variant', r.variant, '$.variant_seq', r.variant_seq)
+              WHERE r.supplier_id = ? AND r.year = ? AND r.taxpayer_type = ? AND r.variant = ? AND r.variant_seq = ?
+                AND r.last_submission_id <> ? AND JSON_VALUE(t.summary_json, '$.variant_seq') IS NULL"
+        )->execute([$supplierId, $year, $this->normType($type), $this->normVariant($variant), $this->normSeq($variant, $variantSeq), $submissionId]);
         $stmt = $this->db->pdo()->prepare(
             'UPDATE income_tax_returns SET last_submission_id = ?
               WHERE supplier_id = ? AND year = ? AND taxpayer_type = ? AND variant = ? AND variant_seq = ?'

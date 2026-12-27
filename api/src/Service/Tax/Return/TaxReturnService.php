@@ -1756,7 +1756,7 @@ final class TaxReturnService
         if ($source['is_final'] && $businessErrors === []) {
             $archived = $this->archiver->archive(
                 $supplierId, $built['form_code'], $year, null, null,
-                $built['xml'], $built['summary'], $userId,
+                $built['xml'], ['variant' => $variant, 'variant_seq' => (int) $built['variant_seq']] + $built['summary'], $userId,
                 $sideEffects,
                 self::FORMA[$variant] ?? 'B',
             );

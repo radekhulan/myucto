@@ -423,7 +423,8 @@ final class IncomeTaxSubmissionGate
             return [];
         }
 
-        // Druh a pořadí dokládá snímek přiznání se stejným otiskem, jinak vazba na poslední stažené XML.
+        // Druh a pořadí dokládá snímek přiznání se stejným otiskem, jinak vazba na poslední stažené XML
+        // a nakonec pořadí zapsané u XML v archivu ({@see \MyInvoice\Repository\TaxReturnRepository::setLastSubmission()}).
         // `form_variant` starších řádků má vždy výchozí B, proto poslední slovo má obsah XML.
         $marks = implode(',', array_fill(0, count($rows), '?'));
         $known = $this->db->pdo()->prepare(
@@ -446,18 +447,22 @@ final class IncomeTaxSubmissionGate
             $origin = ['variant' => (string) $row['variant'], 'variant_seq' => (int) $row['variant_seq']];
             $row['xml_hash'] !== null ? $bySha[(string) $row['xml_hash']] = $origin : $byId[(int) $row['submission_id']] = $origin;
         }
-        $xml = $this->db->pdo()->prepare("SELECT id, xml_content FROM tax_submissions WHERE supplier_id = ? AND id IN ($marks)");
+        $xml = $this->db->pdo()->prepare("SELECT id, xml_content, JSON_VALUE(summary_json, '$.variant_seq') AS variant_seq FROM tax_submissions WHERE supplier_id = ? AND id IN ($marks)");
         $unknown = array_filter($rows, static fn (array $row): bool => !isset($bySha[(string) $row['xml_hash']]) && !isset($byId[(int) $row['id']]));
         $contents = [];
+        $seqs = [];
         if ($unknown !== []) {
             $ids = array_pad(array_values(array_column($unknown, 'id')), count($rows), 0);
             $xml->execute([$supplierId, ...$ids]);
-            $contents = $xml->fetchAll(PDO::FETCH_KEY_PAIR);
+            foreach ($xml->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $contents[(int) $row['id']] = $row['xml_content'];
+                $seqs[(int) $row['id']] = $row['variant_seq'] === null ? null : (int) $row['variant_seq'];
+            }
         }
 
-        return array_map(static function (array $row) use ($bySha, $byId, $contents): array {
+        return array_map(static function (array $row) use ($bySha, $byId, $contents, $seqs): array {
             $origin = $bySha[(string) $row['xml_hash']] ?? $byId[(int) $row['id']]
-                ?? ['variant' => self::variantFromXml((string) ($contents[(int) $row['id']] ?? '')), 'variant_seq' => null];
+                ?? ['variant' => self::variantFromXml((string) ($contents[(int) $row['id']] ?? '')), 'variant_seq' => $seqs[(int) $row['id']] ?? null];
             $pending = $row['filed'] ? [] : array_keys(array_filter(['epo' => $row['pending_epo'], 'isds' => $row['pending_isds']]));
             return ['id' => (int) $row['id'], 'sha' => (string) $row['xml_hash'], 'filed' => (bool) $row['filed'], 'pending' => $pending, 'submitted_at' => $row['submitted_at']] + $origin;
         }, $rows);
