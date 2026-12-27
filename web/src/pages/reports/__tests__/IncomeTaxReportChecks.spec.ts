@@ -712,6 +712,37 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
         expect(w.text()).not.toContain('2025-06-15')
       })
 
+      it.each([{ year: 2026 }, { type: 'fo' }])('po změně na %o nezůstanou předpisy ani rozepsaná částka předchozího roku', async (change) => {
+        const w = await mountPage(makeState('po'))
+        const page = w.vm as unknown as { reloadAdvances: () => Promise<void>; startEditAmount: (a: object) => void; editingAmountId: number | null }
+        await page.reloadAdvances()
+        page.startEditAmount(row(1, '2025-06-15'))
+        expect(w.text()).toContain('2025-06-15')
+        expect(w.text()).toContain('taxReturn.advances_confirm_all')
+        Object.assign(page, change)
+        await flushPromises()
+        expect(w.text()).not.toContain('2025-06-15')
+        expect(w.text()).not.toContain('taxReturn.advances_confirm_all')
+        expect(page.editingAmountId).toBeNull()
+      })
+
+      it('přepnutí roku během obnovy předpisů nenačte přiznání nového roku podruhé', async () => {
+        const w = await mountPage(makeState('po'))
+        let settle = () => {}
+        m.advances.mockReturnValue(new Promise(resolve => { settle = () => resolve({ schedules: [] }) }))
+        const page = w.vm as unknown as Page
+        const running = page.matchAdvances()
+        await flushPromises()
+        expect(m.advances).toHaveBeenCalledTimes(1)
+        m.get.mockClear()
+        page.year = 2026
+        await flushPromises()
+        settle()
+        await running
+        await flushPromises()
+        expect(m.get).toHaveBeenCalledTimes(1)
+      })
+
       it.each([
         ['saveOverrideEntry', 'taxReturn.advances_override_saved'], ['deleteOverrideEntry', 'taxReturn.advances_override_deleted'],
       ] as const)('%s: vlastní hláška zůstane po obnově předpisů', async (action, message) => {

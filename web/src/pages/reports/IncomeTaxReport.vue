@@ -1049,7 +1049,12 @@ watch(yearSelectOptions, (opts) => {
   if (opts.length > 0 && !opts.some(o => o.value === year.value)) year.value = opts[0].value
 })
 watch([type, year, variant, dodatecneSeq], resetFilingPreview, { flush: 'sync' })
-watch([type, year], () => { advancesMsg.value = '' })
+// Předpisy jiného roku nesmí zůstat na obrazovce: akce nad tabulkou posílají už nový rok.
+watch([type, year], () => {
+  advancesMsg.value = ''
+  advances.value = []
+  editingAmountId.value = null
+})
 watch([type, year, variant], async () => { insurance.value = null; await load(); await loadOverridesOverview() })
 onMounted(async () => {
   try { periods.value = await accountingApi.listPeriods() } catch { /* účetní období nemusí být dostupná (tax_evidence) */ }
