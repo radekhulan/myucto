@@ -725,11 +725,11 @@ onBeforeUnmount(() => {
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevronLeft" /></svg>
           {{ t('accounting.ai_assistant.context.back') }}
         </RouterLink>
-        <button v-if="available" type="button" :class="btnOutlineSm('neutral')" :aria-expanded="manualOpen" @click="manualOpen = !manualOpen">
+        <button v-if="available" type="button" :class="btnOutline('neutral')" :aria-expanded="manualOpen" @click="manualOpen = !manualOpen">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.book" /></svg>
           {{ t('accounting.ai_assistant.manual_search.title') }}
         </button>
-        <button v-if="available" type="button" :class="btnOutlineSm('primary')" :disabled="sending" data-test="ai-assistant-new" @click="newConversation">
+        <button v-if="available" type="button" :class="btnOutline('primary')" :disabled="sending" data-test="ai-assistant-new" @click="newConversation">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
           {{ t('accounting.ai_assistant.history.new') }}
         </button>
