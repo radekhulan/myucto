@@ -724,25 +724,29 @@ function sameAdvancesScope(): () => boolean {
   const [startedType, startedYear] = [type.value, year.value]
   return () => type.value === startedType && year.value === startedYear
 }
+/** Společný průběh akcí se zálohami: smaže starou hlášku a chybu ukáže jen u roku, pro který akce začala. */
+async function runAdvancesAction(work: (current: () => boolean) => Promise<void>) {
+  const current = sameAdvancesScope()
+  advancesBusy.value = true
+  advancesMsg.value = ''
+  try {
+    await work(current)
+  } catch (e) { if (current()) advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+}
 async function reloadAdvances() {
   advancesMsg.value = ''
   await loadAdvances()
 }
 async function generateAdvances() {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
+  await runAdvancesAction(async () => {
     await taxReturnApi.generateAdvances(type.value, year.value)
     await loadAdvances()
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+  })
 }
 async function matchAdvances() {
-  const current = sameAdvancesScope()
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
+  await runAdvancesAction(async current => {
     const res = await taxReturnApi.matchAdvances(type.value, year.value)
-    if (!current()) return
+    if (!current()) return loadAdvances()
     const parts = [t('taxReturn.advances_matched', { n: res.matched })]
     // F3: existující ruční hodnota se NEpřepisuje — návrh z banky se jen nabídne k ověření.
     if (res.skipped_existing.length) {
@@ -756,8 +760,8 @@ async function matchAdvances() {
     }
     advancesMsg.value = parts.join(' ')
     await loadAdvances()
-    if (res.return_prefilled) await load()
-  } catch (e) { if (current()) advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+    if (res.return_prefilled && current()) await load()
+  })
 }
 function advanceKindLabel(k: string): string {
   return t(`taxReturn.advance_kind_${k}`)
@@ -842,15 +846,11 @@ function scheduleStatusLabel(a: AdvanceSchedule): string {
 
 // #42 — vygenerovat předpisy PRO tento rok (z draftu min. roku / z rozhodnutí FÚ).
 async function generateAdvancesForPeriod() {
-  const current = sameAdvancesScope()
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
+  await runAdvancesAction(async current => {
     await taxReturnApi.generateAdvancesForPeriod(type.value, year.value)
-    if (!current()) return
-    advancesMsg.value = t('taxReturn.advances_generated_period')
+    if (current()) advancesMsg.value = t('taxReturn.advances_generated_period')
     await loadAdvances()
-  } catch (e) { if (current()) advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+  })
 }
 
 // Ruční úprava výše + potvrzení úhrad.
@@ -861,43 +861,36 @@ function startEditAmount(a: AdvanceSchedule) {
   editAmountValue.value = a.amount
 }
 async function saveEditAmount(a: AdvanceSchedule) {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
+  await runAdvancesAction(async current => {
     const res = await taxReturnApi.updateAdvanceAmount(type.value, year.value, a.id, editAmountValue.value)
+    if (!current()) return
     advances.value = res.schedules
     editingAmountId.value = null
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+  })
 }
 async function confirmAdvance(a: AdvanceSchedule) {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
+  await runAdvancesAction(async current => {
     const res = await taxReturnApi.confirmAdvance(type.value, year.value, a.id)
+    if (!current()) return
     advances.value = res.schedules
     if (res.return_prefilled) await load()
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+  })
 }
 async function unconfirmAdvance(a: AdvanceSchedule) {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
+  await runAdvancesAction(async current => {
     const res = await taxReturnApi.unconfirmAdvance(type.value, year.value, a.id)
-    advances.value = res.schedules
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+    if (current()) advances.value = res.schedules
+  })
 }
 async function confirmAllAdvances() {
-  const current = sameAdvancesScope()
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
+  await runAdvancesAction(async current => {
     const kind: AdvanceKind | undefined = type.value === 'po' ? 'tax' : undefined
     const res = await taxReturnApi.confirmAllAdvances(type.value, year.value, kind)
     if (!current()) return
     advances.value = res.schedules
     advancesMsg.value = t('taxReturn.advances_confirmed_all', { n: res.confirmed })
     if (res.return_prefilled) await load()
-  } catch (e) { if (current()) advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+  })
 }
 
 // ── Featura A — rekonciliace proti PODANÉMU přiznání (upload EPO XML DPPDP9) ──

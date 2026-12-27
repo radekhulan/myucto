@@ -26,6 +26,7 @@ const m = vi.hoisted(() => ({
   matchAdvances: vi.fn(),
   generateAdvancesForPeriod: vi.fn(),
   confirmAllAdvances: vi.fn(),
+  confirmAdvance: vi.fn(),
   createAdvanceOverride: vi.fn(),
   deleteAdvanceOverrideEntry: vi.fn(),
   advances: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock('@/api/taxReturn', () => ({
     matchAdvances: m.matchAdvances,
     generateAdvancesForPeriod: m.generateAdvancesForPeriod,
     confirmAllAdvances: m.confirmAllAdvances,
+    confirmAdvance: m.confirmAdvance,
     createAdvanceOverride: m.createAdvanceOverride,
     deleteAdvanceOverrideEntry: m.deleteAdvanceOverrideEntry,
     prefinalizeCheck: m.prefinalizeCheck,
@@ -657,27 +659,67 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
         expect(w.text()).toContain(`${matchMessage} Synthetic load error`)
       })
 
+      const row = (id: number, due: string) => ({ id, advance_kind: 'tax', amount: 100, due_date: due, status: 'planned', paid_amount: 0 })
+
       it.each([
-        ['matchAdvances', matched], ['generateAdvancesForPeriod', {}],
-        ['confirmAllAdvances', { schedules: [], confirmed: 1, return_prefilled: true }],
-      ] as const)('pozdní výsledek %s se po přepnutí roku neukáže', async (action, result) => {
-        for (const fails of [false, true]) {
-          let settle = () => {}
-          m[action].mockReset().mockReturnValue(new Promise((resolve, reject) => {
-            settle = () => fails ? reject({ message: 'Synthetic late error' }) : resolve(result)
-          }))
-          const w = await mountPage(makeState('po'))
-          const page = w.vm as unknown as Page & { advancesMsg: string; advancesBusy: boolean }
-          const running = page[action]()
-          page.year = 2026
-          await flushPromises()
-          settle()
-          await running
-          await flushPromises()
-          expect(page.advancesMsg).toBe('')
-          expect(page.advancesBusy).toBe(false)
-          w.unmount()
+        ['matchAdvances', 'matchAdvances', matched], ['generateAdvances', 'generateAdvances', {}],
+        ['generateAdvancesForPeriod', 'generateAdvancesForPeriod', {}],
+        ['confirmAllAdvances', 'confirmAllAdvances', { schedules: [row(1, '2025-06-15')], confirmed: 1, return_prefilled: true }],
+        ['saveEditAmount', 'updateAdvanceAmount', { schedules: [row(1, '2025-06-15')] }],
+        ['confirmAdvance', 'confirmAdvance', { schedules: [row(1, '2025-06-15')], return_prefilled: true }],
+        ['unconfirmAdvance', 'unconfirmAdvance', { schedules: [row(1, '2025-06-15')] }],
+        ['reloadAdvances', 'advances', { schedules: [row(1, '2025-06-15')] }],
+      ] as const)('pozdní výsledek %s se po přepnutí roku ani typu neukáže', async (action, call, result) => {
+        for (const change of [{ year: 2026 }, { type: 'fo' }]) {
+          for (const fails of [false, true]) {
+            m.advances.mockReset().mockResolvedValue({ schedules: [] })
+            let settle = () => {}
+            m[call].mockReset().mockReturnValueOnce(new Promise((resolve, reject) => {
+              settle = () => fails ? reject({ message: 'Synthetic late error' }) : resolve(result)
+            }))
+            const w = await mountPage(makeState('po'))
+            const page = w.vm as unknown as Record<typeof action, (a: { id: number }) => Promise<void>>
+              & { advancesMsg: string; advancesBusy: boolean; advances: unknown[]; year: number; type: string }
+            const running = page[action]({ id: 1 })
+            Object.assign(page, change)
+            await flushPromises()
+            settle()
+            await running
+            await flushPromises()
+            expect(page.advancesMsg).toBe('')
+            expect(page.advancesBusy).toBe(false)
+            expect(page.advances).toEqual([])
+            w.unmount()
+          }
         }
+      })
+
+      it.each(['matchAdvances', 'generateAdvancesForPeriod', 'generateAdvances'] as const)('%s po přepnutí roku načte předpisy nového roku', async (action) => {
+        let settle = () => {}
+        m[action].mockReset().mockReturnValue(new Promise(resolve => { settle = () => resolve(matched) }))
+        const w = await mountPage(makeState('po'))
+        m.advances.mockImplementation(async (_type: string, year: number) => ({ schedules: [row(year, `${year}-06-15`)] }))
+        const page = w.vm as unknown as Page & { reloadAdvances: () => Promise<void> }
+        await page.reloadAdvances()
+        expect(w.text()).toContain('2025-06-15')
+        const running = page[action]()
+        page.year = 2026
+        await flushPromises()
+        settle()
+        await running
+        await flushPromises()
+        expect(w.text()).toContain('2026-06-15')
+        expect(w.text()).not.toContain('2025-06-15')
+      })
+
+      it.each([
+        ['saveOverrideEntry', 'taxReturn.advances_override_saved'], ['deleteOverrideEntry', 'taxReturn.advances_override_deleted'],
+      ] as const)('%s: vlastní hláška zůstane po obnově předpisů', async (action, message) => {
+        const w = await mountPage(makeState('po'))
+        await (w.vm as unknown as Record<typeof action, (o: { id: number }) => Promise<void>>)[action]({ id: 7 })
+        await flushPromises()
+        expect(m.advances).toHaveBeenCalledTimes(1)
+        expect(w.text()).toContain(message)
       })
 
       it.each([

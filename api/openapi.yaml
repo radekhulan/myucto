@@ -62763,8 +62763,8 @@ components:
     TaxAdvanceOverrideInput:
       type: object
       properties:
-        effective_from: { type: string, format: date, description: 'Začátek účinnosti. Při založení povinný. Neexistující den se neodmítne, posune se do dalšího měsíce (31. 2. na začátek března).' }
-        effective_to: { type: [string, "null"], format: date, description: 'Konec účinnosti včetně; `null` = bez konce. Hodnota v jiném formátu se neodmítne a uloží se také jako bez konce. Rozsahy rozhodnutí se nesmí překrývat.' }
+        effective_from: { type: string, format: date, description: 'Začátek účinnosti. Při založení povinný. Z hodnoty se čte prvních 10 znaků. Neexistující den se neodmítne, posune se do dalšího měsíce (31. 2. na začátek března).' }
+        effective_to: { type: [string, "null"], format: date, description: 'Konec účinnosti včetně; `null` = bez konce. Čte se stejně jako `effective_from`, nečitelná hodnota se ale neodmítne a uloží se také jako bez konce. Rozsahy rozhodnutí se nesmí překrývat.' }
         amount: { type: number, minimum: 0, description: 'Výše jedné zálohy v Kč. Při založení bez této hodnoty 0.' }
         periodicity: { type: string, enum: [quarterly, semiannual, annual, none], description: 'Jak často se zálohy platí; `none` = žádné zálohy. Při založení bez této hodnoty `quarterly`; stejně se uloží i neznámá hodnota.' }
         note: { type: [string, "null"], description: 'Poznámka, např. číslo jednací. Uloží se nejvýš 255 znaků.' }

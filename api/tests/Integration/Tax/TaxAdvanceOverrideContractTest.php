@@ -145,6 +145,11 @@ final class TaxAdvanceOverrideContractTest extends TestCase
         self::assertNull($saved->effective_to);
         self::assertSame('quarterly', $saved->periodicity);
         self::assertSame('fu_decision', $saved->source);
+        $saved = $this->send('put', self::ITEM, 200, ['effective_to' => '2047-06-31', 'note' => str_repeat('ž', 256)], $saved->id)->override;
+        self::assertSame('2047-07-01', $saved->effective_to);
+        self::assertSame(str_repeat('ž', 255), $saved->note);
+        $saved = $this->send('put', self::ITEM, 200, ['effective_to' => '2047-12-31T00:00:00'], $saved->id)->override;
+        self::assertSame('2047-12-31', $saved->effective_to);
         self::assertSame('invalid_range', $this->send('post', self::COLLECTION, 422, ['effective_from' => '1.1.2048'])->error->code);
         self::assertSame('validation_failed', $this->send('get', self::COLLECTION, 400, year: 2019)->error->code);
         self::assertSame('validation_failed', $this->send('get', self::COLLECTION, 400, year: 2051)->error->code);
