@@ -15,6 +15,8 @@ const m = vi.hoisted(() => ({
   revealFamily: vi.fn(),
   createAdvanceOverride: vi.fn(),
   confirmAllAdvances: vi.fn(),
+  confirmAdvance: vi.fn(),
+  matchAdvances: vi.fn(),
   updateAdvanceAmount: vi.fn(),
   advances: vi.fn(),
   success: vi.fn(),
@@ -30,6 +32,8 @@ vi.mock('@/api/taxReturn', () => ({
     saveInputs: m.saveInputs,
     createAdvanceOverride: m.createAdvanceOverride,
     confirmAllAdvances: m.confirmAllAdvances,
+    confirmAdvance: m.confirmAdvance,
+    matchAdvances: m.matchAdvances,
     updateAdvanceAmount: m.updateAdvanceAmount,
     reportPdfUrl: () => '/api/tax-return/fo/2025/pdf',
     xmlUrl: () => '/api/tax-return/fo/2025/xml',
@@ -374,6 +378,81 @@ describe('IncomeTaxReport.vue: částka rozhodnutí FÚ o zálohách', () => {
         { filing_deadline: '2026-07-02', tax_paid_advances: expected, last_known_tax: null, donation_items: [{ text: 'Dar', amount: 70 }] }, 2])
       wrapper!.unmount()
     }
+  })
+
+  it.each(['confirmAllAdvances', 'confirmAdvance', 'matchAdvances'] as const)('%s bez předvyplnění převezme novou verzi a rozepsané změny nechá', async (action) => {
+    m[action].mockReset().mockResolvedValue({ schedules: [], confirmed: 1, matched: 0, suggested: 0, totals: {}, details: [], applied: [], skipped_existing: [], conflict: false, return_prefilled: false })
+    m.saveInputs.mockReset().mockResolvedValue(makeState())
+    const page = await mountPage(makeState({ notes: 'původní', tax_paid_advances: 900 })) as Page & Record<typeof action, (a: { id: number }) => Promise<void>>
+    const fresh = makeState({ notes: 'původní', tax_paid_advances: 900, tax_paid_advances_auto: 900 })
+    fresh.return.row_version = 2
+    m.get.mockResolvedValue(fresh)
+    page.inputs.notes = 'rozepsané'
+    await page[action]({ id: 1 })
+    await page.save()
+    expect(m.saveInputs.mock.calls[0]!.slice(2, 4)).toMatchObject([{ notes: 'rozepsané', tax_paid_advances: 900, tax_paid_advances_auto: 900 }, 2])
+  })
+
+  it('ruční zálohy uložené mezitím jinde se nepřepíší', async () => {
+    m.confirmAllAdvances.mockReset().mockResolvedValue({ schedules: [], confirmed: 1, return_prefilled: true })
+    m.saveInputs.mockReset().mockResolvedValue(makeState())
+    const page = await mountPage(makeState()) as Page & { confirmAllAdvances: () => Promise<void> }
+    page.inputs.tax_paid_advances = 123
+    const fresh = makeState({ tax_paid_advances: 500 })
+    fresh.return.row_version = 2
+    m.get.mockResolvedValue(fresh)
+    await page.confirmAllAdvances()
+    await page.save()
+    expect(m.saveInputs.mock.calls[0]!.slice(2, 4)).toMatchObject([{ tax_paid_advances: 123 }, 1])
+  })
+
+  it('obnova během načítání jiného přiznání do něj rozepsané změny nepřenese', async () => {
+    let finish: (value: unknown) => void = () => {}
+    m.confirmAllAdvances.mockReset().mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+    const page = await mountPage(makeState({ notes: 'původní' })) as Page & { confirmAllAdvances: () => Promise<void>; selectDodatecne: (seq: number) => Promise<void> }
+    page.inputs.notes = 'rozepsané'
+    const action = page.confirmAllAdvances()
+    let release: (value: unknown) => void = () => {}
+    const other = makeState({ notes: 'jiné' }, 20000)
+    m.get.mockReset().mockImplementationOnce(() => new Promise((resolve) => { release = resolve })).mockResolvedValue(other)
+    m.warning.mockClear()
+    const switched = page.selectDodatecne(2)
+    finish({ schedules: [], confirmed: 1, return_prefilled: true })
+    await action
+    release(other)
+    await switched
+    expect(page.inputs.notes).toBe('jiné')
+    expect(m.warning).not.toHaveBeenCalled()
+  })
+
+  it('odebraný řádek s nečitelnou částkou nenechá přiznání rozepsané', async () => {
+    const page = await mountPage(makeState({ donation_items: [] })) as Page & { addItem: (l: string) => void; removeItem: (l: string, i: number) => void; hasUnsavedEdits: () => boolean; trackReadable: (item: object, e: unknown) => void }
+    page.addItem('donation_items')
+    await flushPromises()
+    page.trackReadable((page.inputs.donation_items as object[])[0]!, { target: { validity: { badInput: true } } })
+    expect(page.hasUnsavedEdits()).toBe(true)
+    page.removeItem('donation_items', 0)
+    await flushPromises()
+    expect(page.hasUnsavedEdits()).toBe(false)
+  })
+
+  it('rozhodnutí s nečitelným koncem přežije potvrzení záloh a při přepnutí přiznání se zavře', async () => {
+    m.createAdvanceOverride.mockReset().mockResolvedValue({ overrides: [], schedules: [] })
+    m.confirmAllAdvances.mockReset().mockResolvedValue({ schedules: [], confirmed: 1, return_prefilled: true })
+    const page = await mountPage(makeState()) as unknown as Page & { openNewOverride: () => void; saveOverrideEntry: () => Promise<void>; confirmAllAdvances: () => Promise<void>; selectDodatecne: (seq: number) => Promise<void> }
+    page.openNewOverride()
+    await flushPromises()
+    const to = wrapper!.get<HTMLInputElement>('[data-testid=override-to]')
+    await to.setValue('31. 2. 2026')
+    await page.confirmAllAdvances()
+    await flushPromises()
+    expect(to.element.isConnected).toBe(true)
+    expect(to.element.value).toBe('31. 2. 2026')
+    await page.saveOverrideEntry()
+    expect(m.createAdvanceOverride).not.toHaveBeenCalled()
+    await page.selectDodatecne(2)
+    await flushPromises()
+    expect(wrapper!.find('[data-testid=override-form]').exists()).toBe(false)
   })
 
   it('nečitelný konec účinnosti rozhodnutí se neuloží jako otevřený a nová úprava ho nepřevezme', async () => {

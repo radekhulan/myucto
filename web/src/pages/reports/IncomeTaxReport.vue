@@ -92,6 +92,9 @@ const podkladyPeriod = computed<{ starts_on: string; ends_on: string } | null>((
   return p ?? null
 })
 const saving = ref(false)
+/** Pokusy o zápis přiznání. I neúspěšné uložení mohlo změnit profil, načtení z jeho průběhu proto neplatí. */
+let savingRuns = 0
+watch(saving, (running) => { if (running) savingRuns++ }, { flush: 'sync' })
 const error = ref('')
 // Kód zobrazené chyby: chyby DPPO neziskové organizace (504) mají cestu do sekce DPPO neziskové.
 const errorCode = ref('')
@@ -127,9 +130,12 @@ const dirty = ref(false)
 // Obsah při načtení. `dirty` zapne už samotné naplnění formuláře, skutečné rozepsané změny pozná jen porovnání.
 let loadedInputs = ''
 let loadedProfile = ''
+function unreadableCount(): number {
+  return unreadableDates.size + unreadableItems.size + unreadableFields.size
+}
 function hasUnsavedEdits(): boolean {
   // Nečitelný text hodnotu nezmění, ale obnova dat by ho zahodila.
-  return unreadableDates.size + unreadableItems.size + unreadableFields.size > 0 || JSON.stringify(inputsToSave()) !== loadedInputs || (type.value === 'fo' && JSON.stringify(profile) !== loadedProfile)
+  return unreadableCount() > 0 || JSON.stringify(inputsToSave()) !== loadedInputs || (type.value === 'fo' && JSON.stringify(profile) !== loadedProfile)
 }
 const profile = reactive<Partial<TaxProfile>>({})
 const profileDirty = ref(false)
@@ -420,7 +426,7 @@ function loadedLike(form: Record<string, any>, server: Record<string, any>): str
 }
 /**
  * Převezme nově načtené vstupy a rozepsané nechá být. Vrací true, když server mezitím změnil i pole, které uživatel
- * upravil. Zaplacené zálohy se za takovou změnu nepočítají: předvyplnění ruční údaj nikdy nepřebíjí.
+ * upravil. Předvyplnění zaplacených záloh se za takovou změnu nepočítá.
  */
 function mergeInputs(loaded: Record<string, unknown>, suggestedTax: number | null): boolean {
   const { form, prefilled } = formFromServer(loaded, suggestedTax)
@@ -430,11 +436,13 @@ function mergeInputs(loaded: Record<string, unknown>, suggestedTax: number | nul
   let conflict = false
   for (const key of new Set([...Object.keys(form), ...Object.keys(mine)])) {
     const advance = key.includes('_paid_advances')
+    // Předvyplnění a jeho zrušení ruční údaj nepřebíjí, cizí ruční zápis záloh ale střet je.
+    const prefill = key.endsWith('_auto') || (advance && (!form[key] || form[key + '_auto'] === form[key]))
     // U nečitelného data a položky se neví, do kterého pole patří, chrání se proto všechna kromě záloh.
     const edited = !sameValue(mine[key], before[key]) || unreadableFields.has(key)
-      || (!advance && unreadableDates.size + unreadableItems.size + unreadableFields.size > 0)
+      || (!advance && unreadableCount() > 0)
     if (edited) {
-      if (!advance && !sameValue(server[key], before[key]) && !sameValue(server[key], mine[key])) {
+      if (!prefill && !sameValue(server[key], before[key]) && !sameValue(server[key], mine[key])) {
         conflict = true
         // Původní hodnota zůstane k porovnání, jinak by další obnova střet už nepoznala.
         server[key] = before[key]
@@ -531,9 +539,14 @@ function mergeProfile(loaded: Record<string, any>) {
   loadedProfile = loadedLike(mine, server)
 }
 
-async function loadClosing() {
+async function loadClosing(keepEdits = false) {
+  if (keepEdits && hasUnsavedClosing()) return
   if (type.value !== 'fo' || state.value?.podklady.accounting_mode !== 'tax_evidence') { setClosing(null); return }
-  try { setClosing(await taxEvidenceApi.closing(year.value)) } catch { setClosing(null) }
+  const request = loadRequest
+  const loaded = await taxEvidenceApi.closing(year.value).catch(() => null)
+  // Během čekání mohl uživatel uzávěrku začít upravovat nebo přepnout rok.
+  if (keepEdits && (request !== loadRequest || hasUnsavedClosing())) return
+  setClosing(loaded)
 }
 
 // Nevypořádaný výsledek (931) se zapisuje v uzávěrce období; chyba přiznání nese jen rok.
@@ -547,6 +560,8 @@ async function load() {
   errorCode.value = ''
   exportWarning.value = ''
   knownChanged.value = false
+  // Načtení formulář odpojí a nečitelné datum by z rozhodnutí zmizelo, konec by se pak uložil jako otevřený.
+  if (unreadableOverrideDates.size) editingOverrideId.value = null
   try {
     const s = await taxReturnApi.get(type.value, year.value, variant.value, seqParam())
     if (request !== loadRequest) return
@@ -568,19 +583,24 @@ async function load() {
 /**
  * Obnoví přiznání po akci, která ho na serveru změnila (uzávěrka, zálohy, evidence ztrát). Úplné načtení by odpojilo
  * formulář a zahodilo rozepsané změny i nečitelný text, proto se při nich převezme jen to, co uživatel neupravil.
+ * `quiet` formulář neodpojí nikdy: i akce, která nic nepředvyplnila, mohla na serveru změnit verzi přiznání.
  */
-async function reloadAfterAction(): Promise<void> {
-  if (!state.value || (!hasUnsavedEdits() && !hasUnsavedClosing())) return load()
+async function reloadAfterAction(quiet = false): Promise<void> {
+  if (!quiet && !hasUnsavedEdits() && !hasUnsavedClosing() && !unreadableOverrideDates.size) return load()
+  const shownError = error.value
   try {
     for (;;) {
       if (saving.value) await new Promise<void>((resolve) => { watch(saving, () => resolve(), { once: true }) })
+      // Přiznání se právě načítá (např. jiný rok), rozepsané změny patří k předchozímu.
+      if (loading.value || !state.value) return load()
       const draft = state.value
       const request = loadRequest
+      const runs = savingRuns
       const fresh = await taxReturnApi.get(type.value, year.value, variant.value, seqParam())
       if (request !== loadRequest) return
       // Mezitím proběhlo nebo běží uložení, načtený stav už nemusí platit.
-      if (saving.value || state.value !== draft) continue
-      if (!draft || fresh.return.status !== draft.return.status) return load()
+      if (runs !== savingRuns || state.value !== draft) continue
+      if (fresh.return.status !== draft.return.status) return load()
       const version = draft.return.row_version
       const known = shownKnown()
       state.value = fresh
@@ -588,7 +608,14 @@ async function reloadAfterAction(): Promise<void> {
       if (mergeInputs(fresh.return.inputs, fresh.last_known_tax_suggested)) state.value.return.row_version = version
       mergeProfile((fresh.podklady.profile as Record<string, any>) ?? {})
       if (shownKnown() !== known) noteKnownChange(known)
-      if (!hasUnsavedClosing()) await loadClosing()
+      exportWarning.value = ''
+      // Hláška o neuložených polích platí dál, chybu předchozí akce úspěšná obnova zruší stejně jako úplné načtení.
+      if (error.value === shownError && !unreadableCount() && !hasInvalidAmounts() && !hasInvalidItems()) error.value = errorCode.value = ''
+      // Sledování vstupů zapne příznaky i při převzetí hodnot ze serveru.
+      await nextTick()
+      dirty.value = unreadableCount() > 0 || JSON.stringify(inputsToSave()) !== loadedInputs
+      profileDirty.value = JSON.stringify(profile) !== loadedProfile
+      await loadClosing(true)
       return
     }
   } catch (e) {
@@ -937,7 +964,7 @@ async function matchAdvances() {
       }
     }
     advancesMsg.value = [...parts, loadError].filter(Boolean).join(' ')
-    if (res.return_prefilled) await reloadAfterAction()
+    await reloadAfterAction(!res.return_prefilled)
   })
 }
 function advanceKindLabel(k: string): string {
@@ -1072,7 +1099,7 @@ async function confirmAdvance(a: AdvanceSchedule) {
     const res = await taxReturnApi.confirmAdvance(type.value, year.value, a.id)
     if (!current()) return
     advances.value = res.schedules
-    if (res.return_prefilled) await reloadAfterAction()
+    await reloadAfterAction(!res.return_prefilled)
   })
 }
 async function unconfirmAdvance(a: AdvanceSchedule) {
@@ -1088,7 +1115,7 @@ async function confirmAllAdvances() {
     if (!current()) return
     advances.value = res.schedules
     advancesMsg.value = t('taxReturn.advances_confirmed_all', { n: res.confirmed })
-    if (res.return_prefilled) await reloadAfterAction()
+    await reloadAfterAction(!res.return_prefilled)
   })
 }
 
@@ -1314,7 +1341,8 @@ function addItem(list: ItemList) {
   inputs[list].push(list === 'donation_items' ? { text: '', amount: 0 } : { text: '', amount: 0, kind: '' })
 }
 function removeItem(list: ItemList, i: number | string) {
-  inputs[list].splice(Number(i), 1)
+  const [removed] = inputs[list].splice(Number(i), 1)
+  if (removed) unreadableItems.delete(removed)
 }
 
 const itemErrorId = useId()
@@ -1893,7 +1921,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
         <fieldset :disabled="isFinal" class="min-w-0 space-y-4">
           <!-- Evidence daňových ztrát §34 (FO i PO) -->
           <TaxLossLedger :card="taxLosses" :type="type" :year="year" :disabled="isFinal"
-            @apply-suggestion="applyLossSuggestion" @saved="reloadAfterAction" />
+            @apply-suggestion="applyLossSuggestion" @saved="reloadAfterAction()" />
           <template v-if="type === 'po'">
             <div class="bg-surface border border-neutral-200 rounded-lg p-4 space-y-3">
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">

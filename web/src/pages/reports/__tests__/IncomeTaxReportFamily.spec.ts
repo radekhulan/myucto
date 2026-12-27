@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   closing: vi.fn(),
   saveClosing: vi.fn(),
   finalizeClosing: vi.fn(),
+  reopenClosing: vi.fn(),
   finalize: vi.fn(),
   saveProfile: vi.fn(),
   revealFamily: vi.fn(),
@@ -34,7 +35,7 @@ vi.mock('@/api/taxReturn', () => ({
 }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listPeriods: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/api/tax', () => ({ taxApi: { saveProfile: m.saveProfile, revealFamily: m.revealFamily } }))
-vi.mock('@/api/taxEvidence', () => ({ taxEvidenceApi: { closing: m.closing, saveClosing: m.saveClosing, finalizeClosing: m.finalizeClosing } }))
+vi.mock('@/api/taxEvidence', () => ({ taxEvidenceApi: { closing: m.closing, saveClosing: m.saveClosing, reopenClosing: m.reopenClosing, finalizeClosing: m.finalizeClosing } }))
 vi.mock('@/api/errors', () => ({
   apiErrorMessage: (e: unknown) => String((e as { message?: string })?.message ?? e),
   apiErrorCode: (e: unknown) => String((e as { code?: string })?.code ?? ''),
@@ -307,6 +308,45 @@ describe('IncomeTaxReport.vue: rodná čísla rodiny', () => {
       expect(m.get).toHaveBeenCalledTimes(2)
       expect(page.state.return.row_version).toBe(3)
       expect(page.inputs).toMatchObject({ notes: 'rozepsané', health_paid_advances: 700 })
+    })
+
+    it('profil uložený během obnovy starší odpověď nevrátí, ani když uložení vstupů selže', async () => {
+      const page = await open()
+      page.inputs.notes = 'rozepsané'
+      page.profile.ztpp_months = 3
+      await flushPromises()
+      const saved = server(1, { notes: 'původní' })
+      Object.assign(saved.podklady.profile, { ztpp_months: 3 })
+      let release: (value: unknown) => void = () => {}
+      m.get.mockReset().mockImplementationOnce(() => new Promise((resolve) => { release = resolve })).mockResolvedValue(saved)
+      m.saveProfile.mockResolvedValue(saved.podklady.profile)
+      m.saveInputs.mockRejectedValue(new Error('zaneprázdněno'))
+      const action = page.saveClosing()
+      await flushPromises()
+      expect(await page.save()).toBe(false)
+      release(server(1, { notes: 'původní' }))
+      await action
+      expect(m.get).toHaveBeenCalledTimes(2)
+      expect(page.profile.ztpp_months).toBe(3)
+      expect(page.inputs.notes).toBe('rozepsané')
+      expect(page.error).toBe('zaneprázdněno')
+    })
+
+    it('otevření uzávěrky zruší hlášku předchozí akce a úpravu uzávěrky rozepsanou během obnovy nechá', async () => {
+      const page = await open() as Page & { reopenClosing: () => Promise<void>; closing: { opening_balances: Record<string, number> } }
+      m.reopenClosing.mockReset().mockImplementation(async () => closing(2))
+      page.inputs.notes = 'rozepsané'
+      page.error = 'předchozí chyba'
+      let release: (value: unknown) => void = () => {}
+      m.closing.mockImplementation(() => new Promise((resolve) => { release = resolve }))
+      const action = page.reopenClosing()
+      await flushPromises()
+      page.closing.opening_balances.cash = 500
+      release(closing(2))
+      await action
+      expect(page.error).toBe('')
+      expect(page.closing.opening_balances.cash).toBe(500)
+      expect(page.inputs.notes).toBe('rozepsané')
     })
 
     it('neúspěšná obnova rozepsané změny nechá a chybu ukáže', async () => {

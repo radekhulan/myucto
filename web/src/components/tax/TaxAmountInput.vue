@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, useId, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 
 /** Číselné pole přiznání s hláškou u pole. Text, který prohlížeč nepřečte jako číslo, hlásí událostí: hodnota pole je pak prázdná a uložila by se nula. */
 defineOptions({ inheritAttrs: false })
@@ -19,6 +19,8 @@ function keepUnreadable(event: Event) {
 }
 // Částku může dosadit i tlačítko (návrh ztráty, dary z účtu 543); nečitelný text tím zmizí.
 watch(model, () => { void nextTick(track) })
+// Odebraný řádek nesmí nechat stránku rozepsanou.
+onBeforeUnmount(() => { if (input.value?.validity.badInput) emit('unreadable', false) })
 </script>
 
 <template>
