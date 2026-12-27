@@ -331,6 +331,23 @@ final class TaxAdvanceOverrideContractTest extends TestCase
         }
     }
 
+    /** Uložení stejné částky není chyba, MariaDB u něj hlásí nula změněných řádků. */
+    public function testUnchangedScheduleAmountIsAccepted(): void
+    {
+        $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-12-31', 'amount' => 20000]);
+        $id = (int) $this->rows('tax_advance_schedules')[0]['id'];
+        foreach ([20000, 20000, '20000.001'] as $amount) {
+            $this->send('post', self::AMOUNT, 200, ['amount' => $amount], $id);
+            self::assertSame('20000.00', $this->rows('tax_advance_schedules')[0]['amount']);
+        }
+        $this->send('post', self::CONFIRM, 200, [], $id);
+        foreach ([20000, 5000] as $amount) {
+            self::assertSame('not_planned', $this->send('post', self::AMOUNT, 409, ['amount' => $amount], $id)->error->code);
+        }
+        self::assertFalse(Bootstrap::buildContainer()->get(\MyInvoice\Service\Tax\Return\TaxAdvanceScheduleService::class)->updatePlannedAmount($this->supplier, 0, 1.0));
+        self::assertSame('20000.00', $this->rows('tax_advance_schedules')[0]['amount']);
+    }
+
     public function testPaymentConfirmationRejectsUnusableValues(): void
     {
         $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-12-31', 'amount' => 20000]);

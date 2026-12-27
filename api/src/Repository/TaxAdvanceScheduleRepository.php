@@ -254,7 +254,7 @@ final class TaxAdvanceScheduleRepository
 
     /**
      * Ruční úprava předepsané výše zálohy (#43 bod 3) — jen na dosud NEzaplaceném předpisu,
-     * aby se nepřepsala už spárovaná úhrada. @return bool true = upraveno
+     * aby se nepřepsala už spárovaná úhrada. @return bool true = předpis má zadanou výši
      */
     public function updatePlannedAmount(int $supplierId, int $id, float $amount): bool
     {
@@ -264,7 +264,8 @@ final class TaxAdvanceScheduleRepository
               WHERE id = ? AND supplier_id = ? AND status = 'planned'"
         );
         $stmt->execute([round(max(0.0, $amount), 2), $id, $supplierId]);
-        return $stmt->rowCount() > 0;
+        // Stejná částka nezmění žádný řádek, i když předpis existuje a zaplacený není.
+        return $stmt->rowCount() > 0 || ($this->findById($supplierId, $id)['status'] ?? null) === 'planned';
     }
 
     /**
