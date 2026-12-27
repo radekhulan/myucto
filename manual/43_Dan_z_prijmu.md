@@ -396,6 +396,7 @@ Stejně aplikace hlídá odpočty, zálohy, slevy a příjmy podle § 6 a § 8 a
 zápornou, nečitelnou nebo nad 1 000 000 000 000 Kč označí u pole a přiznání neuloží. Prázdné pole je nula,
 s výjimkou polí, která si hodnotu doplní sama: úhrn mezd se převezme z modulu Mzdy, poslední známá daň a ztráta
 se odvodí z předchozího přiznání a podíl komplementářů je zákonná polovina.
+Neexistující nebo nečitelné datum označí také a přiznání neuloží, dokud datum neopravíte nebo pole nevymažete.
 
 - **Ztrátu**, uplatňovanou i poslední známou, zadávejte bez znaménka minus.
 - **Vrácený příjem z minulých let** u § 9 a § 10 zadejte jako výdaj, **vrácený výdaj** jako příjem (§ 5 odst. 6 ZDP).

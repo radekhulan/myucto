@@ -10,6 +10,9 @@ const m = vi.hoisted(() => ({
   canWrite: true,
   get: vi.fn(),
   saveInputs: vi.fn(),
+  closing: vi.fn(),
+  saveClosing: vi.fn(),
+  finalizeClosing: vi.fn(),
   saveProfile: vi.fn(),
   revealFamily: vi.fn(),
   success: vi.fn(),
@@ -29,7 +32,7 @@ vi.mock('@/api/taxReturn', () => ({
 }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listPeriods: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/api/tax', () => ({ taxApi: { saveProfile: m.saveProfile, revealFamily: m.revealFamily } }))
-vi.mock('@/api/taxEvidence', () => ({ taxEvidenceApi: { closing: vi.fn().mockResolvedValue(null) } }))
+vi.mock('@/api/taxEvidence', () => ({ taxEvidenceApi: { closing: m.closing, saveClosing: m.saveClosing, finalizeClosing: m.finalizeClosing } }))
 vi.mock('@/api/errors', () => ({
   apiErrorMessage: (e: unknown) => String((e as { message?: string })?.message ?? e),
   apiErrorCode: (e: unknown) => String((e as { code?: string })?.code ?? ''),
@@ -160,6 +163,57 @@ describe('IncomeTaxReport.vue: rodná čísla rodiny', () => {
     expect(payload.children[1]).toMatchObject({ id: 12, birth_number: '190501/0001' })
     expect(payload.spouse_claim).toMatchObject({ id: 5, birth_number_clear: true, birth_number: '' })
     expect(m.success).toHaveBeenCalledWith('tax.saved_for_year')
+  })
+
+  it('nečitelné datum narození nejde uložit s předchozím datem, smazané dítě uložení neblokuje', async () => {
+    const page = await mountPage()
+    const save = (page.vm as unknown as { save: () => Promise<boolean> }).save
+    const field = () => page.findAll('[data-testid="child-birth-date"]')
+    await field()[1]!.setValue('31. 2. 2019')
+    await field()[1]!.trigger('focusout')
+    expect(page.findAll('[data-testid="date-error"]')).toHaveLength(1)
+    expect(await save()).toBe(false)
+    expect(m.saveProfile).not.toHaveBeenCalled()
+    expect(m.saveInputs).not.toHaveBeenCalled()
+    await field()[1]!.setValue('2. 5. 2019')
+    await field()[0]!.setValue('31. 2. 2015')
+    expect(await save()).toBe(false)
+    await field()[0]!.element.closest('.grid')!.querySelector<HTMLButtonElement>('button.border-danger-500')!.click()
+    await flushPromises()
+    expect(await save()).toBe(true)
+    expect(m.saveProfile.mock.calls[0]![0].children).toMatchObject([{ id: 12, birth_date: '2019-05-02' }])
+  })
+
+  it('nečitelné datum úpravy uzávěrky zastaví jen uzávěrku, smazaný řádek ji uvolní', async () => {
+    const state = makeState()
+    state.podklady.accounting_mode = 'tax_evidence'
+    const row = () => ({ adjustment_on: '2025-12-31', kind: 'setoff', direction: 'neutral', amount: 0, description: '' })
+    const closing = () => ({ year: 2025, status: 'draft', row_version: 1, source_hash: '', checklist: {}, opening_balances: {}, closing_balances: {}, unsupported_cases: [], adjustments: [row(), row()] })
+    m.closing.mockReset().mockImplementation(async () => closing())
+    m.saveClosing.mockReset().mockImplementation(async () => closing())
+    m.finalizeClosing.mockReset().mockImplementation(async () => closing())
+    m.get.mockResolvedValue(state)
+    wrapper = mount(IncomeTaxReport, { attachTo: document.body })
+    await flushPromises()
+    const page = wrapper.vm as unknown as { save: () => Promise<boolean>; saveClosing: () => Promise<void>; finalizeClosing: () => Promise<void> }
+    const dates = () => wrapper!.findAll<HTMLInputElement>('[data-testid="adjustment-date"]')
+    const kept = dates()[1]!.element.value
+    await dates()[0]!.setValue('31. 2. 2025')
+    await page.saveClosing()
+    await page.finalizeClosing()
+    expect(m.saveClosing).not.toHaveBeenCalled()
+    expect(m.finalizeClosing).not.toHaveBeenCalled()
+    expect(wrapper.findAll('[data-testid="date-error"]')).toHaveLength(1)
+    expect(await page.save()).toBe(true)
+    dates()[0]!.element.closest('.grid')!.querySelector<HTMLButtonElement>('button.border-danger-500')!.click()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="date-error"]').exists()).toBe(false)
+    expect(dates().map(d => d.element.value)).toEqual([kept])
+    // Opačný směr: nečitelné datum narození nezastaví uzávěrku.
+    await wrapper.findAll('[data-testid="child-birth-date"]')[1]!.setValue('31. 2. 2019')
+    await page.saveClosing()
+    expect(m.saveClosing).toHaveBeenCalledTimes(1)
+    expect(m.saveClosing.mock.calls[0]![1].adjustments).toHaveLength(1)
   })
 
   it('odhalení zavolá auditovaný endpoint a ukáže plná čísla jen u odpovídajících řádků', async () => {

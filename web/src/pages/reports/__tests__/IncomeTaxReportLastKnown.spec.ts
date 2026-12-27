@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { mount, flushPromises, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { h, KeepAlive, reactive, ref } from 'vue'
 
 // Předvyplněná poslední známá daň a ztráta se ukládá, jen když ji uživatel změnil.
@@ -287,6 +287,47 @@ describe('IncomeTaxReport.vue: částka rozhodnutí FÚ o zálohách', () => {
     expect(wrapper!.find('[data-testid=amount-error]').exists()).toBe(false)
     await page.saveOverrideEntry()
     expect(m.createAdvanceOverride.mock.calls[0]![2]).toMatchObject({ amount: 0 })
+  })
+
+  it('nečitelné datum zabrání uložení i finalizaci a důvod je u pole', async () => {
+    m.saveInputs.mockReset().mockResolvedValue(makeState())
+    m.finalize.mockReset()
+    const period = () => ({ starts_on: '2025-01-01', ends_on: '2025-12-31', entitlement: 5, used_before: 0, applied: 5 })
+    const page = await mountPage(makeState({ filing_deadline: '2026-07-01', d_zjist: '2026-05-01', rnd_periods: [period(), period()] }))
+    const errors = () => wrapper!.findAll('[data-testid=date-error]').map(e => e.text())
+    const dates = () => wrapper!.findAll<HTMLInputElement>('[data-testid=dppo-deductions] input[type=text]')
+    const refused = async (field: DOMWrapper<Element>) => {
+      // Zkratka ukládá s kurzorem v poli: rozepsaný text ještě chybu nehlásí, odmítnuté uložení ano.
+      ;(field.element as HTMLElement).focus()
+      await field.setValue('31. 2. 2026')
+      expect(errors()).toEqual([])
+      expect(await page.save()).toBe(false)
+      await page.finalize()
+      expect(m.saveInputs).not.toHaveBeenCalled()
+      expect(m.finalize).not.toHaveBeenCalled()
+      expect(errors()).toEqual(['common.date_input.invalid'])
+    }
+    for (const id of ['filing-deadline', 'd-zjist']) {
+      const field = wrapper!.get<HTMLInputElement>(`[data-testid=${id}]`)
+      const original = field.element.value
+      await refused(field)
+      await field.setValue(original)
+      expect(errors()).toEqual([])
+    }
+    const deductions = wrapper!.get<HTMLDetailsElement>('[data-testid=dppo-deductions]')
+    const kept = dates()[2]!.element.value
+    deductions.element.open = true
+    await refused(dates()[0]!)
+    deductions.element.open = false
+    expect(await page.save()).toBe(false)
+    expect(deductions.element.open).toBe(true)
+    // Smazaný řádek uložení dál neblokuje a jeho text nepřejde na sousední řádek se stejným datem.
+    await deductions.findAll('button').find(b => b.text() === 'taxReturn.tableF.remove')!.trigger('click')
+    expect(errors()).toEqual([])
+    expect(dates()[0]!.element.value).toBe(kept)
+    expect(await page.save()).toBe(true)
+    expect(m.saveInputs.mock.calls[0]![2]).toMatchObject({ filing_deadline: '2026-07-01', d_zjist: '2026-05-01' })
+    expect(m.saveInputs.mock.calls[0]![2].rnd_periods).toHaveLength(1)
   })
 
   it('nečitelné datum účinnosti drží formulář rozhodnutí neplatný, prázdný konec ne', async () => {
