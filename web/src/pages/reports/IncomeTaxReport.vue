@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
 import { assistantOrigin } from '@/utils/aiAssistantContext'
-import { ref, reactive, onMounted, onActivated, onDeactivated, onBeforeUnmount, watch, computed, nextTick, toRaw, useId } from 'vue'
+import { ref, reactive, onMounted, watch, computed, nextTick, toRaw, useId } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type ReconcileDiff, type FiledImportResult, type FiledImportConflict, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
@@ -10,6 +10,7 @@ import { formatMoney, formatDate } from '@/composables/useFormat'
 import { useYearOptions } from '@/composables/useYearOptions'
 import { reportYearFromQuery } from '@/composables/useReportPeriodQuery'
 import { currentAppYear, useTaxYear } from '@/composables/useTaxYear'
+import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import { useToast } from '@/composables/useToast'
 import { accountingApi, type AccountingPeriod } from '@/api/accounting'
 import { useSupplierStore } from '@/stores/supplier'
@@ -1071,9 +1072,7 @@ onMounted(async () => {
   try { periods.value = await accountingApi.listPeriods() } catch { /* účetní období nemusí být dostupná (tax_evidence) */ }
   await load()
   await loadOverridesOverview()
-  document.addEventListener('visibilitychange', onVisible)
 })
-onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible))
 
 // Předfinalizační kontrola (i blokující) závisí na kartách majetku a deníku, které se mění
 // jinde: po návratu na stránku (KeepAlive), do záložky prohlížeče nebo do záložky přiznání
@@ -1118,13 +1117,7 @@ async function refreshPrefinalize() {
     if (same() && apiErrorCode(e) && ((e as { response?: { status?: number } }).response?.status ?? 400) < 500) showError(e)
   }
 }
-function onVisible() {
-  // Odložená stránka (KeepAlive) by hlásila změnu nad cizí obrazovkou, obnoví ji až návrat.
-  if (document.visibilityState === 'visible' && !deactivated) void refreshPrefinalize()
-}
-let deactivated = false
-onDeactivated(() => { deactivated = true })
-onActivated(() => { if (deactivated) void refreshPrefinalize(); deactivated = false })
+useReturnRefresh(() => { void refreshPrefinalize() })
 watch(activeTab, () => { void refreshPrefinalize() })
 
 type ItemList = 'manual_increase_items' | 'manual_decrease_items' | 'donation_items'
