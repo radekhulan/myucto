@@ -395,6 +395,19 @@ final class StatementOverridesTest extends TestCase
         self::assertSame([422, 'filed_period_missing', FiledDppoPeriod::MISSING],
             [$missing['status'], $missing['body']['error']['code'] ?? null, $missing['body']['error']['message'] ?? null]);
 
+        // Jen jedno chybějící nebo neexistující datum; 31. 2. se nesmí přetočit na březen.
+        $valid = $this->filedXml($appendix);
+        foreach (['', '31.02.' . self::YEAR] as $from) {
+            $xml = str_replace('zdobd_od="01.01.' . self::YEAR . '"', 'zdobd_od="' . $from . '"', $valid);
+            self::assertNotSame($valid, $xml);
+            $answer = $this->upload($this->periodId, $xml);
+            self::assertSame([422, 'filed_period_missing'], [$answer['status'], $answer['body']['error']['code'] ?? null], $from);
+        }
+
+        // Prodloužené první období, které firma vede od 1. 1.: stejný konec, jiný rok začátku.
+        $longer = $this->upload($this->periodId, $this->filedXml($appendix, (self::YEAR - 1) . '-10-01', self::ENDS_ON));
+        self::assertSame([422, 'filed_period_differs'], [$longer['status'], $longer['body']['error']['code'] ?? null]);
+
         $differs = $this->upload($this->periodId, $this->filedXml($appendix, ...self::FISCAL_YEAR));
         self::assertSame([422, 'filed_period_differs'], [$differs['status'], $differs['body']['error']['code'] ?? null]);
         self::assertStringStartsWith(FiledDppoPeriod::DIFFERS, $differs['body']['error']['message']);
@@ -420,6 +433,28 @@ final class StatementOverridesTest extends TestCase
         self::assertSame(200, $answer['status'], json_encode($answer, JSON_UNESCAPED_UNICODE));
         self::assertStringStartsWith(FiledDppoPeriod::OTHER_START, (string) $answer['body']['period_notice']);
         self::assertContains('365.100', array_column($answer['body']['suggestions'], 'account_code'));
+
+        $this->archiveFiled(self::YEAR, $xml);
+        $archived = $this->call('suggestions', 'GET', 'accountant', ['period_id' => (string) $this->periodId]);
+        self::assertSame($answer['body']['period_notice'], $archived['body']['period_notice'] ?? null);
+    }
+
+    /** Změna rámce uvnitř minulého období: návrhy vybraného období zůstanou, důvod vynechání je v upozornění. */
+    public function testObstacleInThePriorPeriodKeepsTheSuggestions(): void
+    {
+        $appendix = $this->longTermAppendix();
+        $appendix['VetaUD'][1]['kc_min'] = 5;
+        $this->periods->create($this->supplierId, self::YEAR - 1, (self::YEAR - 1) . '-01-01', (self::YEAR - 1) . '-12-31');
+        $pdo = $this->db->pdo();
+        $pdo->prepare('DELETE FROM supplier_accounting_frameworks WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $pdo->prepare("INSERT INTO supplier_accounting_frameworks (supplier_id, effective_from, accounting_framework) VALUES (?, ?, 'cz_504'), (?, ?, 'cz_500')")
+            ->execute([$this->supplierId, (self::YEAR - 1) . '-01-01', $this->supplierId, (self::YEAR - 1) . '-04-01']);
+
+        $answer = $this->upload($this->periodId, $this->filedXml($appendix));
+        self::assertSame(200, $answer['status'], json_encode($answer, JSON_UNESCAPED_UNICODE));
+        self::assertContains('365.100', array_column($answer['body']['suggestions'], 'account_code'));
+        self::assertNull($answer['body']['prior_period']);
+        self::assertStringStartsWith(StatementOverrideSuggester::PRIOR_SKIPPED, (string) $answer['body']['period_notice']);
     }
 
     /** Odmítnutí daňovou vrstvou až při sestavení přílohy (změna rámce uvnitř období) je také 422 s důvodem, ne 500. */

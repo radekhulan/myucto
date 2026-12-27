@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Reports;
 
+use MyInvoice\Http\IsoDate;
 use MyInvoice\Service\Tax\Return\DppoEpoForm;
 use MyInvoice\Service\Tax\Return\DppoEpoXmlParser;
 use MyInvoice\Service\Xml\SafeXmlLoader;
@@ -95,11 +96,12 @@ final class DppoAppendixXmlParser
     private static function isoDate(string $v): ?string
     {
         $v = trim($v);
-        if (preg_match('/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/', $v) !== 1) {
+        if (preg_match('/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/', $v, $m) !== 1) {
             return null;
         }
-        $d = \DateTimeImmutable::createFromFormat('!j.n.Y', $v);
+        // Neexistující den (31. 2.) je neplatné datum, createFromFormat by ho přetočil na březen.
+        $iso = sprintf('%04d-%02d-%02d', $m[3], $m[2], $m[1]);
 
-        return $d === false ? null : $d->format('Y-m-d');
+        return IsoDate::isValid($iso) ? $iso : null;
     }
 }

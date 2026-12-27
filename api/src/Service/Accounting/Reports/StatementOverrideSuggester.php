@@ -13,6 +13,7 @@ use MyInvoice\Repository\StatementDefinitionRepository;
 use MyInvoice\Service\Tax\Return\DppoXmlBuilder;
 use MyInvoice\Service\Tax\Return\AccountingDecreeService;
 use MyInvoice\Service\Tax\Return\FiledDppoPeriod;
+use MyInvoice\Service\Tax\Return\TaxReturnException;
 use PDO;
 
 /**
@@ -34,6 +35,8 @@ final class StatementOverrideSuggester
 {
     public const FILED_MISSING = 'V evidenci není podané přiznání k dani z příjmů právnických osob za vybrané účetní období. Nahrajte XML podaného přiznání. Rok období: ';
     public const YEAR_MISMATCH = 'Přiznání patří k jinému účetnímu období, než je vybrané. Rok přiznání / rok vybraného období: ';
+
+    public const PRIOR_SKIPPED = 'Sloupec minulého období se neporovnal, návrhy se týkají jen vybraného období. Důvod: ';
 
     /** Tolerance rozdílu v tisících — příloha zaokrouhluje každý řádek zvlášť. */
     private const TOLERANCE = 1;
@@ -133,8 +136,15 @@ final class StatementOverrideSuggester
 
         $out = $this->suggest($supplierId, $periodId, $parsed['appendix'], $parsed['scope']);
         $out['source'] = ['type' => 'upload'];
-        $out['period_notice'] = $periodNotice === null ? null : ErrorCatalog::lookup($periodNotice, Locale::current());
-        $out['prior_period'] = $this->suggestPriorPeriod($supplierId, $periodId, $parsed['appendix'], $parsed['scope']);
+        $notices = $periodNotice === null ? [] : [ErrorCatalog::lookup($periodNotice, Locale::current())];
+        try {
+            $out['prior_period'] = $this->suggestPriorPeriod($supplierId, $periodId, $parsed['appendix'], $parsed['scope']);
+        } catch (TaxReturnException $e) {
+            // Překážka jen v minulém období nesmí zahodit hotové návrhy vybraného období.
+            $out['prior_period'] = null;
+            $notices[] = ErrorCatalog::lookup(self::PRIOR_SKIPPED, Locale::current()) . ErrorCatalog::lookup($e->getMessage(), Locale::current());
+        }
+        $out['period_notice'] = $notices === [] ? null : implode(' ', $notices);
 
         return $out;
     }

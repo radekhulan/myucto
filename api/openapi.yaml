@@ -70538,6 +70538,7 @@ components:
       - suggestions
       - differences
       - source
+      - period_notice
       properties:
         period_id:
           type: integer
@@ -70571,7 +70572,7 @@ components:
               - string
               - 'null'
         period_notice:
-          description: Upozornění, že přiznání začíná jiným dnem než účetní období. Jinak null.
+          description: Upozornění v jazyce požadavku, že přiznání začíná jiným dnem než účetní období nebo že se sloupec minulého období neporovnal. Jinak null.
           type:
           - string
           - 'null'
