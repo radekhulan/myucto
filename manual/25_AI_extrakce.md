@@ -591,6 +591,11 @@ z balíku Poppler (je v Docker image), záložně Imagick s Ghostscriptem. Bez n
 nejde vytěžit. Spojení s Ollamou vyžaduje PHP rozšíření `curl` (v Docker image je), bez něj ohlásí test spojení chybu
 `ollama_curl_missing`.
 
+Při importu přijaté faktury přes Ollamu MyÚčto žádá model, aby odběratele přečetl přímo z dokladu.
+Do zadání mu předem nevkládá název, IČO ani DIČ aktivní firmy. Poznámky k extrakci se přikládají dál.
+Pokud je na dokladu pouze jméno odběratele, model má ostatní údaje nechat prázdné.
+Před schválením proto porovnejte odběratele s předlohou, zvlášť pokud chybí IČO.
+
 **Rychlost a časový limit.** Rychlost závisí hlavně na tom, jestli se model celý vejde do paměti grafické karty:
 
 - Když se model vejde do VRAM celý, trvá jedna faktura desítky sekund.

@@ -17,6 +17,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Ai\OllamaEndpointGuard;
 use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Import\InvoiceExtractionPrompt;
+use MyInvoice\Service\Import\LlmGatewayInterface;
 use MyInvoice\Service\Import\OllamaChatRequest;
 use MyInvoice\Service\Import\OllamaClient;
 use MyInvoice\Service\Import\PdfIsdocExtractor;
@@ -112,7 +113,7 @@ final class OllamaClientTest extends TestCase
                 }
                 return true;
             });
-            if (str_contains($sql, 'ollama_base_url')) {
+            if (str_contains($sql, 'ollama_base_url') || str_contains($sql, 'ai_extraction_notes')) {
                 $stmt->method('fetch')->willReturn($row);
             } elseif (str_contains($sql, 'ai_effort')) {
                 $stmt->method('fetchColumn')->willReturn($effort);
@@ -191,7 +192,9 @@ final class OllamaClientTest extends TestCase
         self::assertFalse($p['stream']);
         self::assertFalse($p['think'], 'fast = think:false u modelu s capability thinking');
         self::assertSame(OllamaChatRequest::NUM_CTX, $p['options']['num_ctx']);
-        self::assertSame(InvoiceExtractionPrompt::invoiceJsonSchema(), $p['format']);
+        $schema = InvoiceExtractionPrompt::invoiceJsonSchema();
+        $schema['properties']['company_role']['enum'] = ['none'];
+        self::assertSame($schema, $p['format']);
         $system = $p['messages'][0]['content'];
         self::assertStringEndsWith(InvoiceExtractionPrompt::invoiceSystem(forOllama: true), $system);
         self::assertStringContainsString('před zaokrouhlením a odečtem plateb', $system);
@@ -207,6 +210,36 @@ final class OllamaClientTest extends TestCase
         self::assertStringContainsString(OllamaChatRequest::TEXT_HEADER, $p['messages'][1]['content']);
         self::assertStringContainsString('2026001', $p['messages'][1]['content']);
         self::assertSame(1, $this->counterWrites());
+    }
+
+    public function testOnlyReceivedInvoicesOmitExpectedCustomerFromOllamaPrompt(): void
+    {
+        $row = [
+            'ollama_base_url' => self::BASE, 'ollama_default_model' => self::MODEL,
+            'company_name' => 'Zkušební dílna s.r.o.', 'ic' => '87654321', 'dic' => 'CZ87654321',
+            'ai_extraction_notes' => 'Dodavatel uvádí VS v poli Reference.',
+        ];
+        foreach ([LlmGatewayInterface::TENANT_ROLE_BUYER, LlmGatewayInterface::TENANT_ROLE_VENDOR, LlmGatewayInterface::TENANT_ROLE_ANY] as $role) {
+            $c = $this->client([self::show(['vision']), self::chat(['content' => '{"a":1}'])], row: $row);
+            self::assertTrue($c->extractInvoice(1, self::scanPdf(), tenantRole: $role)['ok']);
+            $system = $this->payload(1)['messages'][0]['content'];
+            self::assertStringContainsString($row['ai_extraction_notes'], $system);
+            if ($role === LlmGatewayInterface::TENANT_ROLE_BUYER) {
+                self::assertStringNotContainsString($row['company_name'], $system);
+                self::assertStringNotContainsString($row['ic'], $system);
+                self::assertStringNotContainsString('VŽDY odběratel', $system);
+                self::assertStringContainsString('customer.company_name', $system);
+                self::assertStringContainsString('chybějící údaje ponech `null`', $system);
+                self::assertStringContainsString('O/0 a I/1', $system);
+            } else {
+                self::assertSame(InvoiceExtractionPrompt::invoiceJsonSchema(), $this->payload(1)['format']);
+                self::assertStringContainsString($row['company_name'], $system);
+                self::assertStringContainsString($row['dic'], $system);
+                self::assertStringContainsString($role === LlmGatewayInterface::TENANT_ROLE_VENDOR
+                    ? 'VYDANÉ faktury' : 'Firma může být na dokladu odběratel (přijatý doklad)', $system);
+                self::assertStringNotContainsString('O/0 a I/1', $system);
+            }
+        }
     }
 
     public function testNumCtxFromEnvReachesBothChatPaths(): void
