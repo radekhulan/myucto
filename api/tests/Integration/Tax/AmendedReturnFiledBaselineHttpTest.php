@@ -481,6 +481,22 @@ final class AmendedReturnFiledBaselineHttpTest extends TestCase
             ->execute([$this->supplierId, self::YEAR, $snapshot, hash('sha256', $snapshot), $this->userId]);
     }
 
+    /** Neexistující datum zjištění uložené před zpřísněním finalizaci nebrání. Neposune se, přiznání na chybějící datum upozorní. */
+    #[DataProvider('types')]
+    public function testStoredInvalidDiscoveryDateIsNotShiftedByFinalization(string $type): void
+    {
+        $this->prepare($type);
+        $this->finalize($type, 'radne', 1, 600000);
+        $this->put($type, 'dodatecne', 1, ['d_zjist' => '2048-09-01', 'amend_reason' => 'Syntetický důvod.']);
+        $this->db->pdo()->prepare("UPDATE income_tax_returns SET inputs = JSON_SET(inputs, '$.d_zjist', '2048-02-30') WHERE supplier_id = ? AND variant = 'dodatecne'")
+            ->execute([$this->supplierId]);
+        $version = $this->get($type, 'dodatecne', 1)['return']['row_version'];
+        $final = $this->call('finalize', 'POST', $type, 'dodatecne', 1, ['row_version' => $version]);
+        self::assertSame(['final', '2048-02-30', ''], [$final['return']['status'], $final['return']['inputs']['d_zjist'], $final['computed']['amendment']['d_zjist']]);
+        self::assertStringNotContainsString('2048-03-01', json_encode($final, JSON_THROW_ON_ERROR));
+        self::assertStringContainsString('vyžaduje datum zjištění', implode("\n", $final['warnings']));
+    }
+
     /** Uloží vstupy se zadaným základem, finalizuje a vrátí daň. */
     private function finalize(string $type, string $variant, int $seq, int $base): float
     {

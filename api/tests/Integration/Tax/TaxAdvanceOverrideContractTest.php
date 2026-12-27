@@ -345,10 +345,28 @@ final class TaxAdvanceOverrideContractTest extends TestCase
             $this->send('post', self::AMOUNT, 200, ['amount' => 15000], (int) $row['id'], year: (int) $row['period_year']);
         }
         $edited = $this->rows('tax_advance_schedules');
-        $this->send('put', self::ITEM, 200, ['note' => 'Poznámka', 'amount' => '20000.00'], $id);
-        self::assertSame($edited, $this->rows('tax_advance_schedules'));
+        foreach ([['note' => 'Poznámka', 'amount' => '20000.00'], ['source' => 'manual']] as $change) {
+            $this->send('put', self::ITEM, 200, $change, $id);
+            self::assertSame($edited, $this->rows('tax_advance_schedules'), json_encode($change));
+        }
         $this->send('put', self::ITEM, 200, ['periodicity' => 'semiannual'], $id);
         self::assertSame(['20000.00'], array_values(array_unique(array_column($this->rows('tax_advance_schedules'), 'amount'))));
+    }
+
+    /** Rok, který nešel přepočítat, obnoví po odstranění příčiny generování záloh pro tento rok, shodné uložení ne. */
+    public function testGeneratingThePeriodRepairsSchedulesThatCouldNotBeRebuilt(): void
+    {
+        $id = $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'amount' => 20000])->override->id;
+        $amounts = fn (): array => array_values(array_unique(array_column($this->rows('tax_advance_schedules'), 'amount')));
+        $this->pdo->prepare("INSERT INTO income_tax_returns (supplier_id, year, taxpayer_type, status) VALUES (?, ?, 'po', 'draft')")
+            ->execute([$this->supplier, self::YEAR - 1]);
+        $this->send('put', self::ITEM, 200, ['amount' => 5000], $id);
+        self::assertSame(['20000.00'], $amounts());
+        $this->pdo->prepare('DELETE FROM income_tax_returns WHERE supplier_id = ?')->execute([$this->supplier]);
+        $this->send('put', self::ITEM, 200, ['amount' => 5000], $id);
+        self::assertSame(['20000.00'], $amounts());
+        $this->send('post', self::GENERATE_PERIOD, 200);
+        self::assertSame(['5000.00'], $amounts());
     }
 
     /** U hospodářského roku patří datum k roku, ve kterém období začalo. */

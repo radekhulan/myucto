@@ -37635,6 +37635,8 @@ paths:
         Částečná aktualizace (viz úvod). Všechna pole těla jsou při úpravě nepovinná.
         `effective_from` se při vynechání vezme z uložené hodnoty; explicitní `null` v
         `effective_to` znamená bez konce platnosti.
+        Změna výše, periodicity nebo účinnosti přepočte nezaplacené předpisy dotčených roků, i ty s ručně upravenou
+        výší; zaplacené zůstanou. Změna jen `note` nebo `source` předpisy nepřepočte.
       requestBody:
         content:
           application/json:
@@ -37642,7 +37644,7 @@ paths:
               $ref: '#/components/schemas/TaxAdvanceOverrideInput'
       responses:
         '200':
-          description: Uložené rozhodnutí a přehled s přepočtenými předpisy
+          description: Uložené rozhodnutí a aktuální přehled předpisů
           content:
             application/json:
               schema:
