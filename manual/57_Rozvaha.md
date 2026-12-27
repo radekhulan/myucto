@@ -23,6 +23,7 @@ Rozvaha je dostupná jen pro podvojné účetnictví.
 
 1. **Zaúčtované doklady a doúčtované koncepty.** Rozvaha čte zaúčtované řádky deníku. Před sestavením projděte [Obratovou předvahu](56_Obratova_predvaha.md) a odstraňte červené kontroly.
 2. **Účtový rozvrh a mapa výkazů.** Každý rozvahový účet musí být zařazen do některého řádku. Nezařazený nenulový účet je v kontrole označen jako nenamapovaný.
+   Pokud rozdíl mezi aktivy a pasivy přesně odpovídá výsledku dosud otevřeného minulého období, rozvaha na to upozorní. Zkontrolujte uzávěrku a převod počátečních stavů. Upozornění částky výkazu nijak neupravuje.
 3. **Nastavení uzávěrky.** Volby, které ovlivňují rozvahu (souhrnné vykázání daní, převzetí minulého období z uzavřeného výkazu), jsou v **Nastavení uzávěrky a výkazů** na stránce `Uzávěrka`. Viz [§ 57.7.2](#5772-zustatky-znamenka-a-mapovani).
 4. **Oprávnění.** Úpravy mapování vyžadují oprávnění k účetnictví.
 
@@ -32,6 +33,7 @@ Rozvaha je dostupná jen pro podvojné účetnictví.
 2. V poli **Období** zvolte fiskální rok.
 3. V poli **Rozvahový den** zvolte datum uvnitř období. Prázdná hodnota znamená u uzavřeného období jeho poslední den, u otevřeného dřívější z posledního dne období a dneška. Pole po načtení ukáže den, ke kterému je výkaz sestavený.
 4. V poli **Rozsah** ponechte **Automaticky (dle kategorie ÚJ)**, nebo zvolte **Plný rozsah**, **Zkrácený - malá ÚJ** či **Zkrácený - mikro ÚJ**.
+   Pokud se při automatické volbě liší zahrnutí účtů do čistého obratu, aplikace zobrazí plný náhled s upozorněním. Uvidíte období kontroly a dostupné podrobnosti o účtech. Rozdíl se vztahuje k celému uvedenému období, i když sestavujete průběžnou rozvahu. Pro export zvolte rozsah ručně nebo [opravte výběr výnosů](58_Vysledovka_druhova.md#585-krok-za-krokem-vyber-radku-pro-cisty-obrat). Náhled neurčuje kategorii firmy a neruší kontroly závěrky.
 5. Podle potřeby přepněte **Kč / tis. Kč**. Mění jen zobrazení, výpočet i export zůstávají v korunách.
 6. Pro průběžnou rozvahu ke klientské výsledovce zaškrtněte **Průběžné časové rozlišení a odpisy**. Přesah dokladů s obdobím od–do za rozvahovým dnem se ukáže na 381 a 384, oprávky majetku zahrnou odpisy za uplynulé měsíce a výsledek běžného období se upraví stejně jako ve výsledovce ([§ 58.7.7](58_Vysledovka_druhova.md#5877-prubezne-casove-rozliseni-a-odpisy)). Firma se skladem účtovaným způsobem B může zaškrtnout i **Průběžné ocenění zásob**: zásoby pak odpovídají skladové evidenci k rozvahovému dni ([§ 58.7.8](58_Vysledovka_druhova.md#5878-prubezne-oceneni-zasob)).
 7. Zkontrolujte kontrolu **Aktiva = Pasiva** (porovnává **Aktiva netto** a **Pasiva celkem** na haléře).
@@ -224,7 +226,10 @@ nepřekračuje alespoň dvě ze tří mezí:
 | Velká | nad limity střední kategorie | nad limity střední kategorie | nad limity střední kategorie |
 
 Aktiva netto používají stejnou mapu jako rozvaha. Čistý obrat pro kategorizaci
-je obrat účtů 601, 602 a 604; průměrný přepočtený počet zaměstnanců je údaj
+se od roku 2024 počítá z tržeb a z dalších výnosů obchodního modelu vybraných firmou.
+Odkaz z upozornění otevře kontrolu pro dotčené období. Výběr je společný pro celou firmu.
+Při změně ze staršího výkazu aplikace prověří i aktuální referenční období.
+Průměrný přepočtený počet zaměstnanců je údaj
 období z **Nastavení uzávěrky a výkazů** (viz [§ 72](72_Uzaverka.md)), bez něj nepotvrzený návrh
 ze mzdové evidence, na který výkaz upozorní.
 Limity jsou načteny podle roku konce období.

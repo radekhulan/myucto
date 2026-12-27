@@ -147,14 +147,13 @@ liší se jen členěním provozních nákladů.
 Aktuální stránka nabízí výběr období. Datum sestavení ponechává prázdné, takže
 backend použije u uzavřeného období jeho poslední den, u otevřeného dřívější
 z posledního dne období a dneška. Má-li deník zaúčtované zápisy s pozdějším
-datem, nabídne hláška nad výkazem **Zobrazit k** konci období; rozsah ponechává na
-**Automaticky** podle kategorie účetní jednotky. API podporuje i výslovné
-datum a plný/malý/mikro rozsah stejně jako druhový výkaz. Malý i mikro rozsah
-zobrazí nejvyšší úroveň.
+datem, nabídne hláška nad výkazem **Zobrazit k** konci období. Rozsah můžete určit automaticky podle kategorie účetní jednotky nebo vybrat ručně. Malý i mikro rozsah zobrazí nejvyšší úroveň.
+
+Když nelze kategorii určit kvůli nesouladu čistého obratu, zobrazí se po úspěšném sestavení plný náhled s upozorněním. Pro export zvolte rozsah ručně nebo [opravte výběr výnosů v obou členěních](58_Vysledovka_druhova.md#585-krok-za-krokem-vyber-radku-pro-cisty-obrat).
 
 Obrazovka ukazuje částky v Kč a běžné/minulé období. PDF a XLSX se zpřístupní
 až po úspěšném sestavení úplně namapovaného výkazu a přebírají stejné
-backendové datum a automatický rozsah jako zobrazení.
+datum a zvolený rozsah jako zobrazení.
 
 > [!TIP]
 > Při změně účtového rozvrhu nebo zavedení nové nákladové analytiky znovu

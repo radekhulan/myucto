@@ -33,6 +33,8 @@ import AccrualSpreadToggle from '@/components/accounting/AccrualSpreadToggle.vue
 import AccrualSpreadNote from '@/components/accounting/AccrualSpreadNote.vue'
 import InventoryValuationToggle from '@/components/accounting/InventoryValuationToggle.vue'
 import InventoryValuationNote from '@/components/accounting/InventoryValuationNote.vue'
+import { useStatementPreview } from '@/composables/useStatementPreview'
+import StatementTurnoverNotice from '@/components/accounting/StatementTurnoverNotice.vue'
 import StatementChecksNote from '@/components/accounting/StatementChecksNote.vue'
 import { useAccrualSpread } from '@/composables/useAccrualSpread'
 import { useInventoryValuation } from '@/composables/useInventoryValuation'
@@ -93,7 +95,7 @@ const shownChecks = computed(() => {
 // Průběžné ocenění zásob: přepínač jen u firmy, které ho výkaz nabízí (sklad způsobem B).
 const shownInventory = computed(() => view.value === 'accounts' ? accountsReport.value?.inventory_valuation : report.value?.inventory_valuation)
 const category = ref<EntityCategory | null>(null)
-const loading = ref(false)
+const { loading, turnoverConflict, beginPreview } = useStatementPreview()
 
 const filters = reactive({
   period_id: '' as number | '',
@@ -162,38 +164,38 @@ function onDimensionDescendants(value: boolean) {
 
 async function load() {
   if (!filters.period_id) return
-  loading.value = true
+  const preview = beginPreview()
+  category.value = null
   expandedRowCode.value = null
   yearEstimate.value = null
   try {
     if (view.value === 'accounts') {
       const result = await accountingApi.getStatementAccounts(accountsParams())
+      if (!preview.current()) return
       accounts504.value = isStatement504(result) ? result : null
       accountsReport.value = isStatement504(result) ? null : result
     } else {
-      const result = await accountingApi.getIncomeStatement(queryParams())
+      const result = await preview.fetch(accountingApi.getIncomeStatement, queryParams())
+      if (!preview.current()) return
       report504.value = isStatement504(result) ? result : null
       report.value = isStatement504(result) ? null : result
     }
     // Výchozí den výkazu určuje server; pole ho ukáže, aby bylo vidět, k jakému dni výkaz je.
     if (!filters.as_of) filters.as_of = shownReport.value?.as_of ?? ''
-    if (view.value === 'statement' && filters.scope === 'auto') {
-      try {
-        category.value = await accountingApi.getEntityCategory(Number(filters.period_id))
-      } catch {
-        category.value = null
-      }
-    } else {
-      category.value = null
+    if (view.value === 'statement' && filters.scope === 'auto' && !turnoverConflict.value) {
+      const resolved = await accountingApi.getEntityCategory(Number(filters.period_id)).catch(() => null)
+      if (!preview.current()) return
+      category.value = resolved
     }
   } catch (e: any) {
+    if (!preview.current()) return
     toast.error(e?.response?.data?.error?.message || t('common.error'))
     report504.value = null
     accounts504.value = null
     report.value = null
     accountsReport.value = null
   } finally {
-    loading.value = false
+    preview.finish()
   }
 }
 
@@ -225,7 +227,7 @@ function accountLink(acc: StatementRowAccount) {
 
 const exporting = ref(false)
 async function exportFile(format: 'pdf' | 'xlsx') {
-  if (!filters.period_id || !hasData.value) return
+  if (!filters.period_id || !hasData.value || loading.value || turnoverConflict.value) return
   exporting.value = true
   try {
     if (view.value === 'accounts' && (accountsReport.value || accounts504.value)) {
@@ -286,11 +288,11 @@ onMounted(async () => {
             {{ t('reports.unit_thousands') }}
           </button>
         </div>
-        <button :disabled="!hasData || exporting" @click="exportFile('pdf')" :class="btnOutline('primary')" class="whitespace-nowrap">
+        <button :disabled="!hasData || loading || !!turnoverConflict || exporting" @click="exportFile('pdf')" :class="btnOutline('primary')" class="whitespace-nowrap">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.download" /></svg>
           {{ t('accounting.income_statement.export_pdf') }}
         </button>
-        <button :disabled="!hasData || exporting" @click="exportFile('xlsx')" :class="btnOutline('primary')" class="whitespace-nowrap">
+        <button :disabled="!hasData || loading || !!turnoverConflict || exporting" @click="exportFile('xlsx')" :class="btnOutline('primary')" class="whitespace-nowrap">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.download" /></svg>
           {{ t('accounting.income_statement.export_xlsx') }}
         </button>
@@ -329,7 +331,7 @@ onMounted(async () => {
         </div>
         <div v-if="view === 'statement'">
           <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.income_statement.filter_scope') }}</label>
-          <select v-model="filters.scope" @change="load"
+          <select v-model="filters.scope" data-test="statement-scope" @change="load"
             class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
             <option value="auto">{{ t('accounting.income_statement.scope_auto') }}</option>
             <option value="full">{{ t('accounting.income_statement.scope_full') }}</option>
@@ -353,6 +355,7 @@ onMounted(async () => {
         :value-ids="filters.dimension_value_ids" :descendants="filters.dimension_descendants"
         @update:value-ids="onDimensionValues" @update:descendants="onDimensionDescendants" />
     </div>
+    <StatementTurnoverNotice v-if="turnoverConflict" :conflict="turnoverConflict" />
     <EntityCategoryEmployeesNotice v-if="view === 'statement' && filters.scope === 'auto' && category" :category="category" :period-id="filters.period_id" />
     <p v-if="report?.dimension" class="mb-3 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-xs text-primary-800">
       {{ t('dimensions.filter_active_note') }}

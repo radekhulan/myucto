@@ -20,4 +20,16 @@ final class ReportException extends \RuntimeException
     ) {
         parent::__construct($message);
     }
+
+    public function turnoverDetails(): array
+    {
+        if ($this->errorCode !== 'net_turnover_membership_conflict') return [];
+        $result = array_intersect_key($this->context, array_flip(['difference', 'mapping_fiscal_year', 'mapping_period_id']));
+        foreach ($this->context['accounts'] ?? [] as $account) {
+            $result['accounts'][] = array_intersect_key($account, array_flip([
+                'account_code', 'name', 'issues', 'nature_amount', 'purpose_amount',
+            ]));
+        }
+        return $result;
+    }
 }

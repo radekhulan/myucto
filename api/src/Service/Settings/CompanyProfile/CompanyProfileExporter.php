@@ -121,6 +121,9 @@ final class CompanyProfileExporter
             'income_statement' => array_values((array) ($rows['income_statement'] ?? [])),
             'income_statement_purpose' => array_values((array) ($rows['income_statement_purpose'] ?? [])),
         ];
+        if (!empty($rows['accounts'])) {
+            $row['net_turnover_extra_rows']['accounts'] = array_values((array) $rows['accounts']);
+        }
 
         return $row;
     }

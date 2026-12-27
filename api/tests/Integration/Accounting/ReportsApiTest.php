@@ -289,6 +289,22 @@ final class ReportsApiTest extends TestCase
         self::assertNotEmpty($is['body']['rows']);
     }
 
+    public function testMissingCarryForwardExplainsAnExactDifferenceWithoutBalancingTheStatement(): void
+    {
+        $periods = new AccountingPeriodRepository($this->db);
+        $year = self::YEAR + 1;
+        $next = $periods->create($this->supplierId, $year, "$year-01-01", "$year-12-31");
+        $query = ['period_id' => (string) $next, 'as_of' => "$year-12-31", 'scope' => 'full'];
+        $bs = $this->call($this->financialStatementAction, 'balanceSheet', 'GET', 'readonly', $query);
+        self::assertSame(200, $bs['status']);
+        self::assertFalse($bs['body']['checks']['balanced']);
+        self::assertSame(1000.0, (float) $bs['body']['checks']['open_previous_result']);
+        $this->db->pdo()->prepare("UPDATE accounting_periods SET status = 'closed' WHERE id = ?")->execute([$this->periodId]);
+        $bs = $this->call($this->financialStatementAction, 'balanceSheet', 'GET', 'readonly', $query);
+        self::assertSame(200, $bs['status']);
+        self::assertArrayNotHasKey('open_previous_result', $bs['body']['checks']);
+    }
+
     public function testEntityCategoryReturnsData(): void
     {
         $res = $this->call($this->entityCategoryAction, 'get', 'GET', 'readonly', ['period_id' => (string) $this->periodId]);
@@ -360,6 +376,47 @@ final class ReportsApiTest extends TestCase
     }
 
     // ── RBAC reporting-settings ────────────────────────────────────────────
+
+    public function testTurnoverConflictDetailsPreviewAndCommonAccount(): void
+    {
+        $this->posting->postDocument($this->supplierId, 'manual', null, [
+            ['account_code'=>'311', 'side'=>'debit', 'amount'=>150.01],
+            ['account_code'=>'641', 'side'=>'credit', 'amount'=>120.01],
+            ['account_code'=>'648', 'side'=>'credit', 'amount'=>30],
+        ], ['entry_date'=>self::YEAR . '-03-01', 'posted_by'=>$this->userId]);
+        $repo = new \MyInvoice\Repository\AccountingSupplierSettingsRepository($this->db);
+        $bad = ['income_statement'=>['III.1.'], 'income_statement_purpose'=>[]];
+        $query = ['period_id'=>(string) $this->periodId, 'scope'=>'auto'];
+        $put = fn(array $payload) => $this->call($this->reportingSettingsAction, 'update', 'PUT', 'accountant', [], [], $payload);
+        $report = fn() => $this->call($this->financialStatementAction, 'balanceSheet', 'GET', 'readonly', $query);
+        $invalid = $put(['avg_employees'=>7, 'net_turnover_extra_rows'=>$bad]);
+        self::assertSame(422, $invalid['status']);
+        self::assertNull($repo->get($this->supplierId)['avg_employees']);
+        $repo->setNetTurnoverExtraRows($this->supplierId, $bad);
+        $error = $report()['body']['error'];
+        self::assertSame('net_turnover_membership_conflict', $error['code']);
+        self::assertSame(self::YEAR, $error['mapping_fiscal_year']);
+        self::assertSame($this->periodId, $error['mapping_period_id']);
+        self::assertSame(120.01, $error['difference']);
+        self::assertSame('641', $error['accounts'][0]['account_code']);
+        self::assertSame(120.01, $error['accounts'][0]['nature_amount']);
+        self::assertNull($error['accounts'][0]['purpose_amount']);
+        self::assertSame(200, $put(['avg_employees'=>7, 'net_turnover_extra_rows'=>$bad])['status']);
+        $good = $bad + ['accounts'=>['641']];
+        $preview = $put(['net_turnover_extra_rows'=>$good, 'turnover_preview_only'=>true]);
+        self::assertSame(200, $preview['status']);
+        self::assertSame(1120.01, $preview['body']['amount']);
+        $next = (new AccountingPeriodRepository($this->db))->create($this->supplierId, 2100, '2100-01-01', '2100-12-31');
+        $historical = ['net_turnover_extra_rows'=>$bad, 'turnover_preview_only'=>true, 'turnover_period_id'=>$this->periodId];
+        self::assertSame(422, $put($historical)['status']);
+        self::assertSame(404, $put(['turnover_period_id'=>PHP_INT_MAX] + $historical)['status']);
+        self::assertSame(2100, $put(['turnover_period_id'=>$next] + $historical)['body']['fiscal_year']);
+        self::assertSame($bad, $repo->getNetTurnoverExtraRows($this->supplierId));
+        self::assertSame(422, $put(['net_turnover_extra_rows'=>$bad + ['accounts'=>['311']]])['status']);
+        self::assertSame(200, $put(['net_turnover_extra_rows'=>$good])['status']);
+        self::assertSame(200, $report()['status']);
+        self::assertSame($good, $repo->getNetTurnoverExtraRows($this->supplierId));
+    }
 
     public function testReportingSettingsRbac(): void
     {

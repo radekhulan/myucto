@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import PdfAppearanceSettings from '@/components/settings/PdfAppearanceSettings.vue'
-import { ref, onMounted, computed, watch } from 'vue'
+import { ref, onMounted, computed, watch, nextTick } from 'vue'
+import StatementTurnoverNotice from '@/components/accounting/StatementTurnoverNotice.vue'
+import type { TurnoverConflict } from '@/composables/useStatementPreview'
+import NetTurnoverAccounts from '@/components/settings/NetTurnoverAccounts.vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { settingsApi, type Supplier, type SelfCopyType, type SelfCopyMode, type NumberSeriesSide, type NaceCode, type NaceResolved, type VatStatusHistoryEntry, type VatStatusCollision, type VatStatusSavePayload, type VatStatusState, type VatRegistrationCheck, type VatStatusS79Suggest, type TaxRepresentationHistoryEntry, type TaxRepresentationSavePayload, type TaxRepresentationCode, TAX_REPRESENTATION_CODES, type InvoiceCounterType } from '@/api/settings'
@@ -434,9 +437,20 @@ onMounted(load)
 const TURNOVER_TYPES = ['income_statement', 'income_statement_purpose'] as const
 type TurnoverType = typeof TURNOVER_TYPES[number]
 const reporting = ref<AccountingClosingSettings | null>(null)
+const savedTurnover = ref('')
+const turnoverKey = computed(() => JSON.stringify(reporting.value?.net_turnover_extra_rows))
+const turnoverProblem = ref<TurnoverConflict | null>(null)
+const turnoverResult = ref('')
+const turnoverError = ref('')
+const checkingTurnover = ref(false)
+const turnoverSection = ref<HTMLElement | null>(null)
+let checkId = 0
 
 async function loadReporting() {
-  try { reporting.value = await closingSettingsApi.get() }
+  try {
+    reporting.value = await closingSettingsApi.get()
+    savedTurnover.value = turnoverKey.value
+  }
   catch { reporting.value = null }
 }
 onMounted(loadReporting)
@@ -452,11 +466,66 @@ onMounted(loadReporting)
 const turnoverHints = ref<NetTurnoverHints | null>(null)
 const showRowsWithoutAmount = ref(false)
 
+const turnoverPeriodId = computed(() => Number(router.currentRoute.value.query.turnover_period_id) || undefined)
+let hintId = 0
 async function loadTurnoverHints() {
-  try { turnoverHints.value = await closingSettingsApi.netTurnoverHints() }
-  catch { turnoverHints.value = null }
+  const id = ++hintId
+  turnoverHints.value = null
+  turnoverProblem.value = null
+  turnoverError.value = turnoverResult.value = ''
+  checkId++
+  checkingTurnover.value = false
+  try {
+    const hints = await closingSettingsApi.netTurnoverHints(turnoverPeriodId.value)
+    if (id === hintId) turnoverHints.value = hints
+  } catch (e: any) {
+    if (id === hintId) turnoverError.value = e?.response?.data?.error?.message || t('common.error')
+  }
 }
-onMounted(loadTurnoverHints)
+watch(turnoverPeriodId, loadTurnoverHints, { immediate: true })
+
+watch(turnoverKey, () => {
+  checkId++
+  checkingTurnover.value = false
+  turnoverProblem.value = null
+  turnoverError.value = turnoverResult.value = ''
+}, { flush: 'sync' })
+
+async function checkTurnover() {
+  const selection = reporting.value?.net_turnover_extra_rows
+  if (!selection || !turnoverHints.value?.revenue_accounts) return false
+  const id = ++checkId
+  checkingTurnover.value = true
+  turnoverError.value = turnoverResult.value = ''
+  try {
+    const result = await closingSettingsApi.checkTurnover(selection, turnoverPeriodId.value)
+    if (id !== checkId) return false
+    if (turnoverPeriodId.value && turnoverKey.value !== savedTurnover.value) {
+      await closingSettingsApi.checkTurnover(selection)
+      if (id !== checkId) return false
+    }
+    turnoverProblem.value = null
+    turnoverResult.value = result.amount == null ? t('settings.net_turnover.no_period')
+      : t('settings.net_turnover.matches', { year: result.fiscal_year, amount: formatMoney(result.amount) })
+    return true
+  } catch (e: any) {
+    if (id !== checkId) return false
+    const error = e?.response?.data?.error
+    if (error?.code === 'net_turnover_membership_conflict') turnoverProblem.value = error
+    else turnoverError.value = error?.message || t('common.error')
+    return false
+  } finally {
+    if (id === checkId) checkingTurnover.value = false
+  }
+}
+
+watch([turnoverSection, () => router.currentRoute.value.hash, turnoverHints], ([section, hash, hints]) => {
+  if (!section) return
+  if (hash === '#net-turnover') section.scrollIntoView?.({ block: 'start' })
+  if (hints?.revenue_accounts && (hash === '#net-turnover' || TURNOVER_TYPES.some(type => turnoverSelected(type).length))) {
+    void checkTurnover()
+  }
+}, { flush: 'post' })
 
 function turnoverAmount(type: TurnoverType, code: string): number | null {
   const amounts = turnoverHints.value?.amounts?.[type]
@@ -521,7 +590,10 @@ function onTurnoverToggle(type: TurnoverType, code: string, on: boolean) {
 // reporting-settings při zápisu přepisuje i počet zaměstnanců a rozsah výkazů.
 async function saveReporting() {
   if (!reporting.value?.net_turnover_extra_rows) return
-  reporting.value = await closingSettingsApi.update({ ...reporting.value })
+  const payload = { ...reporting.value }
+  if (turnoverKey.value === savedTurnover.value) delete payload.net_turnover_extra_rows
+  reporting.value = await closingSettingsApi.update(payload)
+  savedTurnover.value = turnoverKey.value
 }
 
 // ── Ukázková (sample) data — sekce se zobrazí jen když nějaká evidovaná existují (issue #162) ──
@@ -566,6 +638,14 @@ async function removeSampleData() {
 async function saveSupplier() {
   if (blockDemoMutation()) return
   if (!supplier.value) return
+  if (turnoverKey.value !== savedTurnover.value && reporting.value?.net_turnover_extra_rows
+    && !await checkTurnover()) {
+    tab.value = 'accounting'
+    await nextTick()
+    turnoverSection.value?.scrollIntoView?.({ block: 'start' })
+    toast.error(turnoverError.value || t('settings.net_turnover.check_failed'))
+    return
+  }
   // Klient-side guard pro varsymbol formáty — stejná pravidla jako backend, ale uživatel
   // dostane okamžitou zpětnou vazbu (hláška u pole) místo toastu, který zmizí.
   const errs = numberingErrors.value
@@ -2571,11 +2651,12 @@ async function confirmTaxRepDelete() {
       </section>
 
       <!-- Účetní závěrka: výnosy obchodního modelu v čistém obratu (§ 35 vyhl. 500/2002) -->
-      <section v-if="tab === 'accounting' && reporting?.net_turnover_extra_row_options" id="net-turnover"
+      <section v-if="tab === 'accounting' && reporting?.net_turnover_extra_row_options" id="net-turnover" ref="turnoverSection"
         class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
         <h2 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-2">{{ t('settings.net_turnover.section') }}</h2>
         <p class="text-sm text-neutral-700 font-medium">{{ t('settings.net_turnover.title') }}</p>
         <p class="text-xs text-neutral-500 mt-1 mb-3">{{ t('settings.net_turnover.hint') }}</p>
+        <StatementTurnoverNotice v-if="turnoverProblem" :conflict="turnoverProblem" in-settings />
 
         <!-- Návrh podle zapsané činnosti. Nic nezaškrtává sám: úsudek o obchodním
              modelu je na účetní jednotce a uvádí se v příloze (§ 1a odst. 2 ZoÚ). -->
@@ -2628,6 +2709,21 @@ async function confirmTaxRepDelete() {
           <p v-if="turnoverHiddenCount(type) > 0" class="text-xs text-neutral-400 mt-1">
             {{ t('settings.net_turnover.hidden_rows', { count: turnoverHiddenCount(type) }) }}
           </p>
+        </div>
+        <NetTurnoverAccounts v-if="reporting.net_turnover_extra_rows"
+          v-model="reporting.net_turnover_extra_rows.accounts" :options="turnoverHints?.revenue_accounts ?? []" />
+        <div class="mt-3 flex flex-wrap items-center gap-3 text-sm" role="status">
+          <button v-if="!turnoverHints && turnoverError" type="button" :class="btnOutlineSm('primary')" @click="loadTurnoverHints">
+            {{ t('common.retry') }}
+          </button>
+          <button type="button" :class="btnOutlineSm('primary')" :disabled="checkingTurnover || !turnoverHints?.revenue_accounts"
+            data-test="check-turnover" @click="checkTurnover">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
+            {{ t('settings.net_turnover.check') }}
+          </button>
+          <span v-if="checkingTurnover">{{ t('common.loading') }}</span>
+          <span v-else-if="turnoverError" class="text-danger-700">{{ turnoverError }}</span>
+          <span v-else-if="turnoverResult" data-test="turnover-result">{{ turnoverResult }}</span>
         </div>
       </section>
 

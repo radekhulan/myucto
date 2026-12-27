@@ -58,9 +58,10 @@ final class NetTurnoverProjection
         return ['amount' => bcdiv((string) $cents[0], '100', 2), 'finding' => null];
     }
 
-    public function project(array $rows, array $map, array $balances, string $type, string $startsOn, array $selected = []): array
+    public function project(array $rows, array $map, array $balances, string $type, string $startsOn, array $selected = [], array $accounts = []): array
     {
         $included = NetTurnoverPolicy::directRows($rows, $type, $startsOn, $selected);
+        $common = NetTurnoverPolicy::isBusinessModel($startsOn) ? array_fill_keys($accounts, true) : [];
         $members = [];
         $findings = [];
         $total = 0;
@@ -70,9 +71,12 @@ final class NetTurnoverProjection
                 continue;
             }
             $mapped = $this->mapper->map($rows, $map, [$balance]);
+            $accountCode = (string) $balance['code'];
+            $explicit = $balance['account_type'] === 'revenue'
+                && (isset($common[$accountCode]) || isset($common[substr($accountCode, 0, 3)]));
             $amounts = [];
             foreach ($mapped as $code => $values) {
-                if (!isset($included[$code])) {
+                if (!$explicit && !isset($included[$code])) {
                     continue;
                 }
                 foreach ($values['accounts'] as $account) {

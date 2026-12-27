@@ -19,7 +19,7 @@ final class NetTurnoverReadService
         private readonly NetTurnoverProjection $projection,
     ) {}
 
-    public function forPeriod(int $supplierId, array $period): float
+    public function forPeriod(int $supplierId, array $period, ?array $selected = null): float
     {
         $asOf = (string) $period['ends_on'];
         $forms = [];
@@ -35,15 +35,17 @@ final class NetTurnoverReadService
             $split = array_merge($split, $this->mapper->noCompensationPrefixes($map));
             $preserve = array_merge($preserve, $this->mapper->analyticPrefixes($map));
         }
+        $selected ??= $this->settings->getNetTurnoverExtraRows($supplierId);
+        $accounts = $selected['accounts'] ?? [];
         $balances = $this->ledger->syntheticBalances(
             $supplierId, $asOf, (string) $period['starts_on'],
-            array_values(array_unique($split)), array_values(array_unique($preserve)),
+            array_values(array_unique($split)),
+            array_values(array_unique([...$preserve, ...NetTurnoverPolicy::analytics($selected, $period['starts_on'])])),
         );
-        $selected = $this->settings->getNetTurnoverExtraRows($supplierId);
         $projections = [];
         foreach ($forms as $type => $form) {
             $projections[$type] = $this->projection->project(
-                $form['rows'], $form['map'], $balances, $type, (string) $period['starts_on'], $selected[$type] ?? [],
+                $form['rows'], $form['map'], $balances, $type, (string) $period['starts_on'], $selected[$type] ?? [], $accounts,
             );
         }
         $nature = $projections['income_statement'];
@@ -53,6 +55,7 @@ final class NetTurnoverReadService
                 'Čistý obrat pro kategorizaci nelze určit. V nastavení „Čistý obrat: výnosy obchodního modelu“ ověřte shodné zahrnutí výnosů v druhovém i účelovém členění výsledovky a úplnost mapování účtů do výkazů.',
                 context: [
                     'accounts' => self::conflictingAccounts($nature, $purpose, $balances),
+                    'difference' => (array_sum($nature['members']) - array_sum($purpose['members'])) / 100,
                     'mapping_period_id' => (int) $period['id'],
                     'mapping_fiscal_year' => (int) $period['fiscal_year'],
                 ]);
@@ -62,8 +65,12 @@ final class NetTurnoverReadService
 
     private static function conflictingAccounts(array $nature, array $purpose, array $balances): array
     {
-        $issues = [];
+        $issues = $amounts = [];
         foreach (['nature' => $nature, 'purpose' => $purpose] as $form => $projection) {
+            foreach ($projection['members'] as $key => $cents) {
+                [, $code] = explode(':', $key, 3);
+                $amounts[$form][$code] = ($amounts[$form][$code] ?? 0) + $cents;
+            }
             foreach ($projection['findings'] as $finding) {
                 $issues[$finding['account_code']][] = 'turnover_' . $finding['code'] . '_' . $form;
             }
@@ -92,6 +99,8 @@ final class NetTurnoverReadService
                 'account_code' => (string) $code,
                 'account_id' => (int) $accounts[$code]['account_id'],
                 'name' => $accounts[$code]['name'],
+                'nature_amount' => isset($amounts['nature'][$code]) ? $amounts['nature'][$code] / 100 : null,
+                'purpose_amount' => isset($amounts['purpose'][$code]) ? $amounts['purpose'][$code] / 100 : null,
                 'issues' => array_values(array_unique($reasons)),
             ];
         }

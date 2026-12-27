@@ -34,6 +34,8 @@ import AccrualSpreadToggle from '@/components/accounting/AccrualSpreadToggle.vue
 import AccrualSpreadNote from '@/components/accounting/AccrualSpreadNote.vue'
 import InventoryValuationToggle from '@/components/accounting/InventoryValuationToggle.vue'
 import InventoryValuationNote from '@/components/accounting/InventoryValuationNote.vue'
+import { useStatementPreview } from '@/composables/useStatementPreview'
+import StatementTurnoverNotice from '@/components/accounting/StatementTurnoverNotice.vue'
 import StatementChecksNote from '@/components/accounting/StatementChecksNote.vue'
 import { useAccrualSpread } from '@/composables/useAccrualSpread'
 import { useInventoryValuation } from '@/composables/useInventoryValuation'
@@ -94,7 +96,7 @@ const shownChecks = computed(() => {
 // Průběžné ocenění zásob: přepínač jen u firmy, které ho výkaz nabízí (sklad způsobem B).
 const shownInventory = computed(() => view.value === 'accounts' ? accountsReport.value?.inventory_valuation : report.value?.inventory_valuation)
 const category = ref<EntityCategory | null>(null)
-const loading = ref(false)
+const { loading, turnoverConflict, beginPreview } = useStatementPreview()
 const rangeAdjusted = ref(false)
 
 const filters = reactive({
@@ -164,29 +166,28 @@ function onDimensionDescendants(value: boolean) {
 
 async function load() {
   if (!filters.period_id) return
-  loading.value = true
+  const preview = beginPreview()
+  category.value = null
   expandedRowCode.value = null
   yearEstimate.value = null
   try {
     if (view.value === 'accounts') {
       const result = await accountingApi.getStatementAccounts(accountsParams())
+      if (!preview.current()) return
       accounts504.value = isStatement504(result) ? result : null
       accountsReport.value = isStatement504(result) ? null : result
     } else {
-      const result = await accountingApi.getBalanceSheet(queryParams())
+      const result = await preview.fetch(accountingApi.getBalanceSheet, queryParams())
+      if (!preview.current()) return
       report504.value = isStatement504(result) ? result : null
       report.value = isStatement504(result) ? null : result
     }
     // Výchozí rozvahový den určuje server; pole ho ukáže, aby bylo vidět, k jakému dni výkaz je.
     if (!filters.as_of) filters.as_of = shownReport.value?.as_of ?? ''
-    if (view.value === 'statement' && filters.scope === 'auto') {
-      try {
-        category.value = await accountingApi.getEntityCategory(Number(filters.period_id))
-      } catch {
-        category.value = null
-      }
-    } else {
-      category.value = null
+    if (view.value === 'statement' && filters.scope === 'auto' && !turnoverConflict.value) {
+      const resolved = await accountingApi.getEntityCategory(Number(filters.period_id)).catch(() => null)
+      if (!preview.current()) return
+      category.value = resolved
     }
     void router.replace({ query: {
       period_id: String(filters.period_id),
@@ -200,13 +201,14 @@ async function load() {
       } : {}),
     } })
   } catch (e: any) {
+    if (!preview.current()) return
     toast.error(e?.response?.data?.error?.message || t('common.error'))
     report504.value = null
     accounts504.value = null
     report.value = null
     accountsReport.value = null
   } finally {
-    loading.value = false
+    preview.finish()
   }
 }
 
@@ -240,7 +242,7 @@ function accountLink(acc: StatementRowAccount) {
 
 const exporting = ref(false)
 async function exportFile(format: 'pdf' | 'xlsx') {
-  if (!filters.period_id || !hasData.value) return
+  if (!filters.period_id || !hasData.value || loading.value || turnoverConflict.value) return
   exporting.value = true
   try {
     if (view.value === 'accounts' && (accountsReport.value || accounts504.value)) {
@@ -315,11 +317,11 @@ onMounted(async () => {
             {{ t('reports.unit_thousands') }}
           </button>
         </div>
-        <button :disabled="!hasData || exporting" @click="exportFile('pdf')" :class="btnOutline('primary')" class="whitespace-nowrap">
+        <button :disabled="!hasData || loading || !!turnoverConflict || exporting" @click="exportFile('pdf')" :class="btnOutline('primary')" class="whitespace-nowrap">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.download" /></svg>
           {{ t('accounting.balance_sheet.export_pdf') }}
         </button>
-        <button :disabled="!hasData || exporting" @click="exportFile('xlsx')" :class="btnOutline('primary')" class="whitespace-nowrap">
+        <button :disabled="!hasData || loading || !!turnoverConflict || exporting" @click="exportFile('xlsx')" :class="btnOutline('primary')" class="whitespace-nowrap">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.download" /></svg>
           {{ t('accounting.balance_sheet.export_xlsx') }}
         </button>
@@ -358,7 +360,7 @@ onMounted(async () => {
         </div>
         <div v-if="view === 'statement'">
           <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.balance_sheet.filter_scope') }}</label>
-          <select v-model="filters.scope" @change="load"
+          <select v-model="filters.scope" data-test="statement-scope" @change="load"
             class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
             <option value="auto">{{ t('accounting.balance_sheet.scope_auto') }}</option>
             <option value="full">{{ t('accounting.balance_sheet.scope_full') }}</option>
@@ -384,6 +386,7 @@ onMounted(async () => {
     </div>
     <DimensionReportLinks current="balance" :from="selectedPeriod?.starts_on ?? ''" :to="filters.as_of || selectedPeriod?.ends_on || ''"
       :value-ids="filters.dimension_value_ids" :descendants="filters.dimension_descendants" />
+    <StatementTurnoverNotice v-if="turnoverConflict" :conflict="turnoverConflict" />
     <EntityCategoryEmployeesNotice v-if="view === 'statement' && filters.scope === 'auto' && category" :category="category" :period-id="filters.period_id" />
     <p v-if="rangeAdjusted" class="mb-3 rounded-md border border-warning-500/30 bg-warning-50 px-3 py-2 text-xs text-warning-700" data-test="balance-range-adjusted">{{ t('dimensions.balance_range_adjusted') }}</p>
     <p v-if="view === 'statement' && report?.dimension" class="mb-3 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-xs text-primary-800" data-test="balance-dimension-note">
@@ -427,6 +430,10 @@ onMounted(async () => {
         <template v-if="unit === 'thousands'"> · {{ t('reports.unit_thousands_note') }}</template>
       </div>
 
+      <div v-if="report.prev_period && report.checks.open_previous_result != null"
+        class="bg-warning-50 text-warning-800 border border-warning-200 rounded-lg p-3 mb-4 text-sm" role="status">
+        {{ t('accounting.balance_sheet.open_previous_result', { amount: formatMoney(report.checks.open_previous_result), year: report.prev_period.fiscal_year }) }}
+      </div>
       <div v-if="report.checks.negative_net_rows?.length"
         class="bg-warning-50 border border-warning-200 rounded-lg p-3 mb-4 text-sm" data-test="negative-net-warning">
         <div class="font-semibold text-warning-800">{{ t('accounting.balance_sheet.negative_net_title') }}</div>

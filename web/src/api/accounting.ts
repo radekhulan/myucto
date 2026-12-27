@@ -1939,6 +1939,7 @@ export interface BalanceSheetReport {
     liabilities_total: number
     balanced: boolean
     negative_net_rows?: BalanceSheetNegativeNetRow[]
+    open_previous_result?: number
   }
 }
 

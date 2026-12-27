@@ -65,17 +65,6 @@ final class FinancialStatementService
     ) {}
 
     /**
-     * Zvolené řádky výnosů obchodního modelu pro daný výkaz: jen povolené volby a bez
-     * duplicit. Překryv rodičů a podřádků řeší projekce účetních zůstatků.
-     *
-     * @return list<string>
-     */
-    private function netTurnoverExtraRows(string $type, int $supplierId): array
-    {
-        return NetTurnoverPolicy::extraRows($type, $this->settings->getNetTurnoverExtraRows($supplierId)[$type] ?? []);
-    }
-
-    /**
      * `$accrualSpread` = průběžné časové rozlišení mimo deník ({@see InterimAccrualAdjustment}).
      * Je to jen pohled pro průběžné výkazy: zapíná ho výhradně volba v Účetnictví → Výkazy,
      * podání, závěrka, DPPO ani kontroly ho nepředávají a počítají s deníkem tak, jak je.
@@ -146,6 +135,10 @@ final class FinancialStatementService
         $profitFromBalances = $this->profitFromBalances($ctx['balances']);
         $mapped431 = $ctx['mapped']['P.A.V.']['gross'] ?? 0.0;
         $profitInBalanceSheet = round($this->netOf($ctx['values'], 'P.A.V.') - $mapped431, 2);
+        $difference = self::cents($assetsNet) - self::cents($liabilitiesTotal);
+        $matchesOpenResult = $difference !== 0 && $dimension === null && !$ctx['unmapped']
+            && ($ctx['prev_period']['status'] ?? null) === 'open'
+            && $difference === self::cents($ctx['previous_profit']);
 
         return [
             'statement_type' => 'balance_sheet',
@@ -165,6 +158,7 @@ final class FinancialStatementService
                 'assets_net'        => $assetsNet,
                 'liabilities_total' => $liabilitiesTotal,
                 'balanced'          => self::cents($assetsNet) === self::cents($liabilitiesTotal),
+                ...($matchesOpenResult ? ['open_previous_result' => $ctx['previous_profit']] : []),
                 'profit_current'    => $profitFromBalances,
                 'profit_matches'    => self::cents($profitInBalanceSheet) === self::cents($profitFromBalances),
                 'unmapped_accounts' => $ctx['unmapped'],
@@ -864,7 +858,8 @@ final class FinancialStatementService
             unset($mapping);
         }
         $splitCodes = $this->mapper->noCompensationPrefixes($map);
-        $analyticPrefixes = $this->mapper->analyticPrefixes($map);
+        $turnoverExtra = $type === 'balance_sheet' ? [] : $this->settings->getNetTurnoverExtraRows($supplierId);
+        $analyticPrefixes = [...$this->mapper->analyticPrefixes($map), ...NetTurnoverPolicy::analytics($turnoverExtra, $period['starts_on'])];
 
         // Průběžné časové rozlišení mimo deník (volba výkazu). Výkaz za hodnotu dimenze ho
         // nepoužije: úprava se počítá za celé doklady, ne za díl řádků s hodnotou dimenze.
@@ -903,7 +898,6 @@ final class FinancialStatementService
             $rows,
         );
         $startsOn = (string) $period['starts_on'];
-        $turnoverExtra = $this->netTurnoverExtraRows($type, $supplierId);
         $values   = $this->computeValues($rows, $mapped, $balances, $type, $startsOn, $turnoverExtra, $map);
 
         // R13: minulé období stejným během k ends_on předchozího období, stejná verze.
@@ -933,7 +927,7 @@ final class FinancialStatementService
                 (string) $prevPeriod['ends_on'],
                 (string) $prevPeriod['starts_on'],
                 $prevSplitCodes,
-                $this->mapper->analyticPrefixes($prevMap),
+                [...$this->mapper->analyticPrefixes($prevMap), ...NetTurnoverPolicy::analytics($turnoverExtra, $prevPeriod['starts_on'])],
                 $dimension,
                 null,
                 self::mergeDeltas($spreadPrev['deltas'] ?? [], $inventoryPrev['deltas'] ?? []),
@@ -988,6 +982,7 @@ final class FinancialStatementService
         return [
             'period'      => $period,
             'prev_period' => $prevPeriod,
+            'previous_profit' => $type === 'balance_sheet' && isset($balancesPrev) ? $this->profitFromBalances($balancesPrev) : null,
             'version'     => $version,
             'as_of'       => $asOf,
             'scope'       => $resolvedScope,
@@ -1061,7 +1056,7 @@ final class FinancialStatementService
         }
 
         $turnover = $type === 'balance_sheet' ? 0.0 : $this->turnover->project(
-            $rows, $map, $balances, $type, $periodStartsOn, $turnoverExtra,
+            $rows, $map, $balances, $type, $periodStartsOn, $turnoverExtra[$type] ?? [], $turnoverExtra['accounts'] ?? [],
         )['amount'];
         $memo = [];
         $resolve = null;
@@ -1069,7 +1064,7 @@ final class FinancialStatementService
             $v = $resolve($code);
             return round($v['gross'] - $v['correction'], 2);
         };
-        $resolve = function (string $code) use (&$resolve, &$memo, $byCode, $children, $mapped, $balances, $type, $net, $periodStartsOn, $turnoverExtra, $turnover): array {
+        $resolve = function (string $code) use (&$resolve, &$memo, $byCode, $children, $mapped, $balances, $type, $net, $turnover): array {
             if (isset($memo[$code])) {
                 return $memo[$code];
             }

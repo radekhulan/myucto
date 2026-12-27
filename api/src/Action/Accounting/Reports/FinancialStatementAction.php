@@ -366,7 +366,8 @@ final class FinancialStatementAction
         try {
             $data = $this->buildStatement($supplierId, $type, $params);
         } catch (ReportException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus,
+                empty($params['dimension']) ? $e->turnoverDetails() : []);
         } catch (\Throwable $e) {
             $this->log->error('Účetní sestavu se nepodařilo sestavit: ' . $e->getMessage(), ['exception' => $e]);
             return Json::error($response, 'build_failed', 'Sestavu se nepodařilo vytvořit.', 500);

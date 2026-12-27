@@ -23,7 +23,7 @@ final class AccountingSupplierSettingsRepository
      *               statutory_audit: bool, manual_doc_series: bool, fx_reversal_at_open: bool,
      *               fx_rate_mode: string, small_asset_accrual_mode: string,
      *               small_asset_accrual_pct: ?float,
-     *               net_turnover_extra_rows: array{income_statement: list<string>, income_statement_purpose: list<string>},
+     *               net_turnover_extra_rows: array{income_statement: list<string>, income_statement_purpose: list<string>, accounts?: list<string>},
      *               comparative_from_prior_year: bool, tax_authority_offset: bool,
      *               tax_authority_offset_from_year: ?int}
      */
@@ -77,7 +77,7 @@ final class AccountingSupplierSettingsRepository
      * modelu, tedy do čistého obratu nad výchozí I. + II. (účelové členění I.). Čte
      * {@see \MyInvoice\Service\Accounting\Reports\FinancialStatementService}.
      *
-     * @return array{income_statement: list<string>, income_statement_purpose: list<string>}
+     * @return array{income_statement: list<string>, income_statement_purpose: list<string>, accounts?: list<string>}
      */
     public function getNetTurnoverExtraRows(int $supplierId): array
     {
@@ -93,12 +93,12 @@ final class AccountingSupplierSettingsRepository
      * Partial upsert jen tohoto sloupce; oba seznamy prázdné = NULL (výchozí I. + II.).
      * Kódy řádků musí volající předem ověřit proti povoleným volbám.
      *
-     * @param array{income_statement?: list<string>, income_statement_purpose?: list<string>} $rows
+     * @param array{income_statement?: list<string>, income_statement_purpose?: list<string>, accounts?: list<string>} $rows
      */
     public function setNetTurnoverExtraRows(int $supplierId, array $rows): void
     {
         $clean = self::decodeTurnoverRows(json_encode($rows));
-        $stored = ($clean['income_statement'] === [] && $clean['income_statement_purpose'] === [])
+        $stored = ($clean['income_statement'] === [] && $clean['income_statement_purpose'] === [] && empty($clean['accounts']))
             ? null
             : json_encode($clean, JSON_UNESCAPED_UNICODE);
         $this->db->pdo()->prepare(
@@ -108,7 +108,7 @@ final class AccountingSupplierSettingsRepository
         )->execute([$supplierId, $stored]);
     }
 
-    /** @return array{income_statement: list<string>, income_statement_purpose: list<string>} */
+    /** @return array{income_statement: list<string>, income_statement_purpose: list<string>, accounts?: list<string>} */
     private static function decodeTurnoverRows(mixed $json): array
     {
         $out = ['income_statement' => [], 'income_statement_purpose' => []];
@@ -116,9 +116,9 @@ final class AccountingSupplierSettingsRepository
         if (!is_array($data)) {
             return $out;
         }
-        foreach (array_keys($out) as $type) {
+        foreach (['income_statement', 'income_statement_purpose', 'accounts'] as $type) {
             foreach ((array) ($data[$type] ?? []) as $code) {
-                if (is_string($code) && $code !== '' && !in_array($code, $out[$type], true)) {
+                if (is_string($code) && $code !== '' && !in_array($code, $out[$type] ?? [], true)) {
                     $out[$type][] = $code;
                 }
             }

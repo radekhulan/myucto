@@ -1032,17 +1032,23 @@
     ],
     "accounting-balance-sheet": [
       "activation",
+      "checks",
       "dimensions",
       "reports",
+      "settings",
       "taxReturn"
     ],
     "accounting-income-statement": [
       "activation",
+      "checks",
       "dimensions",
       "reports",
+      "settings",
       "taxReturn"
     ],
     "accounting-income-statement-by-function": [
+      "checks",
+      "settings",
       "taxReturn"
     ],
     "accounting-dimension-profit": [
@@ -1478,6 +1484,7 @@
       "activation",
       "automation",
       "cash_intake",
+      "checks",
       "company_email_templates",
       "company_profile",
       "dimensions",

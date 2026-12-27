@@ -20,6 +20,12 @@ final class NetTurnoverPolicy
         return $startsOn >= '2024-01-01';
     }
 
+    public static function analytics(array $selection, string $startsOn): array
+    {
+        if (!self::isBusinessModel($startsOn)) return [];
+        return array_values(array_filter($selection['accounts'] ?? [], static fn(string $code): bool => strlen($code) > 3));
+    }
+
     public static function extraRows(string $type, array $selected): array
     {
         return array_values(array_unique(array_intersect($selected, self::EXTRA_ROWS[$type] ?? [])));

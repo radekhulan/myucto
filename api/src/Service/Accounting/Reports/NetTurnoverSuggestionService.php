@@ -128,11 +128,11 @@ final class NetTurnoverSuggestionService
      *     amounts_available:bool
      * }
      */
-    public function hints(int $supplierId): array
+    public function hints(int $supplierId, mixed $periodId = null): array
     {
         $nace = EpoOkecCodebook::describe($this->supplierNaceCode($supplierId));
         $rule = $nace === null ? null : self::suggestFor($nace['code']);
-        $period = $this->referencePeriod($supplierId);
+        $period = $this->referencePeriod($supplierId, $periodId);
         $amounts = $period === null ? [] : $this->amounts($supplierId, (int) $period['id']);
 
         return [
@@ -208,8 +208,16 @@ final class NetTurnoverSuggestionService
      *
      * @return array<string,mixed>|null
      */
-    private function referencePeriod(int $supplierId): ?array
+    public function referencePeriod(int $supplierId, mixed $periodId = null): ?array
     {
+        if ($periodId !== null) {
+            $id = filter_var($periodId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($id === false || is_bool($periodId)) {
+                throw new ReportException('validation_failed', 'Neplatné účetní období.');
+            }
+            return $this->periods->findById($supplierId, $id)
+                ?? throw new ReportException('period_not_found', 'Účetní období neexistuje.', 404);
+        }
         $current = $this->periods->findForDate($supplierId, date('Y-m-d'));
         if ($current !== null) {
             return $current;

@@ -64,8 +64,12 @@ nevýdělečné organizaci, včetně hlavní a hospodářské činnosti.
 2. Sjeďte do sekce **Účetní závěrka**, blok **Čistý obrat: výnosy obchodního modelu**. Mapování výkazů na tento blok odkazuje také odkazem **Čistý obrat: nastavení výnosů obchodního modelu**.
 3. U druhové výsledovky (**Výsledovka v druhovém členění**) zkontrolujte návrh **Podle zapsané činnosti CZ-NACE** a případně klikněte na **Předvyplnit návrh (N)**. Aplikace zaškrtne řádky, které k takové činnosti typicky patří, i s odůvodněním.
 4. Řádky, na kterých firma za období nemá žádný obrat, jsou skryté. Přepínač **Zobrazit i řádky bez obratu** je vrátí.
-5. Zkontrolujte výběr, případně ho upravte, a nastavení uložte.
-6. Rozhodnutí uveďte v příloze v účetní závěrce.
+5. Zkontrolujte i účelové členění. Čísla řádků a jejich obsah se mohou lišit. Obě členění mají do obratu zahrnout stejné účty.
+6. Jestliže v jednom členění nelze výnos vybrat samostatně, rozbalte **Další výnosové účty společné pro obě členění**. Vyhledejte účet číslem nebo názvem. Syntetický účet zahrnuje i jeho analytiky. Pokud chcete zahrnout jedinou analytiku, zaškrtněte jen ji. Účet vybraný i přes řádek se započte jednou.
+7. Klikněte na **Ověřit shodu obratu**. Kontrola nic neukládá. Ukáže výsledek za uvedený rok, u rozdílů vypíše dotčené účty. U účtu bez přiřazení nejprve opravte mapování výkazů. Shoda součtů sama o sobě nestačí.
+8. Uložte nastavení firmy. Výběr je společný pro firmu, proto zvažte i dopad na jiná období od roku 2024. Při změně výběru se shoda v kontrolovaném období znovu ověří. Rozhodnutí uveďte v příloze v účetní závěrce.
+
+Například při prodeji pronajímaného majetku můžete po posouzení obchodního modelu zahrnout společný účet 641. Pokud ostatní provozní výnosy do obratu nepatří, ponechte jejich souhrnný řádek v účelovém členění nezaškrtnutý. Výběr účtů výnosy přidává. Neodebírá účty zahrnuté přes vybrané řádky.
 
 **Jak poznáte, že je hotovo:** Pod výkazem se zobrazuje **Čistý obrat za účetní období** podle vašeho výběru.
 

@@ -1085,7 +1085,7 @@ export interface AccountingClosingSettings extends ReportingSettings {
   small_asset_accrual_mode?: SmallAssetAccrualMode
   small_asset_accrual_pct?: number | null
   // § 35 vyhl. 500/2002 — řádky VZZ, které firma počítá do čistého obratu nad I. + II.
-  net_turnover_extra_rows?: NetTurnoverExtraRows
+  net_turnover_extra_rows?: NetTurnoverSelection
   net_turnover_extra_row_options?: Record<keyof NetTurnoverExtraRows, NetTurnoverRowOption[]>
   // Minulé období výkazů s výjimkami mapování platnými v minulém roce (jako uzavřený výkaz).
   comparative_from_prior_year?: boolean | number
@@ -1100,6 +1100,8 @@ export interface NetTurnoverExtraRows {
   income_statement_purpose: string[]
 }
 
+export type NetTurnoverSelection = NetTurnoverExtraRows & { accounts?: string[] }
+
 export interface NetTurnoverRowOption {
   code: string
   label: string
@@ -1113,6 +1115,7 @@ export interface NetTurnoverRowOption {
  * činnost (CZ-NACE) a obraty jednotlivých řádků.
  */
 export interface NetTurnoverHints {
+  revenue_accounts?: { code: string; name: string }[]
   nace: { code: string; display: string; name: string | null; status: string } | null
   /** Klíč důvodu návrhu; texty drží frontend, aby zůstaly v obou locale. */
   suggestion_reason: string | null
@@ -1307,11 +1310,15 @@ export const taxBaseApi = {
 }
 
 export const closingSettingsApi = {
+  checkTurnover: (selection: NetTurnoverSelection, periodId?: number) =>
+    api.put<{ amount: number | null; fiscal_year: number | null }>('/accounting/reporting-settings', {
+      turnover_preview_only: true, net_turnover_extra_rows: selection, turnover_period_id: periodId,
+    }).then(r => r.data),
   get: () => api.get<AccountingClosingSettings>('/accounting/reporting-settings').then(r => r.data),
   // Vlastní volání: kvůli obratům se na serveru sestavuje celý VZZ, takže to
   // nesmí zdržovat načtení samotného nastavení.
-  netTurnoverHints: () =>
-    api.get<NetTurnoverHints>('/accounting/reporting-settings/net-turnover-hints').then(r => r.data),
+  netTurnoverHints: (periodId?: number) =>
+    api.get<NetTurnoverHints>('/accounting/reporting-settings/net-turnover-hints', { params: { turnover_period_id: periodId } }).then(r => r.data),
   update: (payload: AccountingClosingSettings) =>
     api.put<AccountingClosingSettings>('/accounting/reporting-settings', payload).then(r => r.data),
 }

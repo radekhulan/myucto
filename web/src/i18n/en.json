@@ -24733,6 +24733,17 @@
       "account": "Account",
       "total": "Total"
     },
+    "turnover_preview": {
+      "title": "Full statement preview",
+      "reason": "The net turnover figures by nature and by function are inconsistent, so the entity category could not be determined automatically.",
+      "difference": "The difference for the full period {year} (by nature minus by function) is {amount}.",
+      "export": "To export, select the scope manually or correct the net turnover settings.",
+      "settings": "Net turnover settings",
+      "ask_admin": "Ask the company administrator to check the revenue selection and account mapping.",
+      "nature": "By nature",
+      "purpose": "By function",
+      "issue": "Reason for discrepancy"
+    },
     "statement_checks": {
       "later_title": "The statement leaves out later entries.",
       "later_text": "It is prepared as of {as_of}, but the period contains posted entries dated later ({entries} entries, last on {last}). Their effect on the profit or loss is {effect}.",
@@ -24798,6 +24809,7 @@
       "acc_col_amount": "Amount",
       "target_correction": "correction",
       "check_balanced": "Assets = Liabilities",
+      "open_previous_result": "The difference between assets and liabilities ({amount}) matches the result for the open period {year}. Check the closing of that period and the opening balances.",
       "check_assets": "Assets net",
       "check_liabilities": "Liabilities total",
       "version": "Mapping version",
@@ -35063,6 +35075,16 @@
     "sest_telefon": "Phone",
     "sest_email": "Email",
     "net_turnover": {
+      "accounts": "Additional revenue accounts for both formats",
+      "accounts_hint": "Select only revenue from the company’s business model. Selecting a parent account includes its subaccounts. To include a single subaccount, select it separately. An account included via a statement row is counted only once.",
+      "find": "Find an account by code or name",
+      "empty": "No revenue accounts found.",
+      "check": "Check turnover consistency",
+      "matches": "Both formats include the same accounts for {year}. Net turnover is {amount}.",
+      "no_period": "No period is available for this check.",
+      "conflict": "The revenue accounts used for net turnover do not match",
+      "fix": "Check the selected rows and account mappings. To include just one account, select it below for both formats instead of selecting the entire row.",
+      "check_failed": "Changes were not saved. Check net turnover consistency.",
       "section": "Financial statements",
       "title": "Net turnover: business-model revenue",
       "hint": "For periods from 1 January 2024, net turnover is revenue from the sale of products, goods and services (§ 1a(2) of the Accounting Act, § 35 of Decree 500/2002 Coll.), by default income statement rows I. and II. If other revenue belongs to the company's business model, such as proceeds from selling assets for a lessor or income from shares for a holding company, tick its rows. This is the entity's judgement; disclose it in the notes to the financial statements.",

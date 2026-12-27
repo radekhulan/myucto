@@ -24733,6 +24733,17 @@
       "account": "Účet",
       "total": "Celkem"
     },
+    "turnover_preview": {
+      "title": "Náhled v plném rozsahu",
+      "reason": "Kvůli nesouladu čistého obratu v druhovém a účelovém členění výsledovky nelze automaticky určit kategorii účetní jednotky.",
+      "difference": "Rozdíl za celé období {year} (druhové minus účelové) činí {amount}.",
+      "export": "Pro export zvolte rozsah ručně nebo opravte nastavení čistého obratu.",
+      "settings": "Nastavení čistého obratu",
+      "ask_admin": "O kontrolu výnosů a mapování účtů požádejte správce firmy.",
+      "nature": "Druhové členění",
+      "purpose": "Účelové členění",
+      "issue": "Důvod nesouladu"
+    },
     "statement_checks": {
       "later_title": "Výkaz nezahrnuje pozdější zápisy.",
       "later_text": "Je sestavený k {as_of}, ale období obsahuje zaúčtované zápisy s pozdějším datem (počet {entries}, poslední {last}). Jejich vliv na výsledek hospodaření je {effect}.",
@@ -24798,6 +24809,7 @@
       "acc_col_amount": "Částka",
       "target_correction": "korekce",
       "check_balanced": "Aktiva = Pasiva",
+      "open_previous_result": "Rozdíl mezi aktivy a pasivy ({amount}) odpovídá výsledku hospodaření za dosud otevřené období {year}. Zkontrolujte uzávěrku tohoto období a převod počátečních stavů.",
       "check_assets": "Aktiva netto",
       "check_liabilities": "Pasiva celkem",
       "version": "Verze mapování",
@@ -35063,6 +35075,16 @@
     "sest_telefon": "Telefon",
     "sest_email": "E-mail",
     "net_turnover": {
+      "accounts": "Další výnosové účty společné pro obě členění",
+      "accounts_hint": "Vyberte jen účty, jejichž výnosy patří k obchodnímu modelu firmy. Syntetický účet zahrne i své analytiky. Pokud chcete zahrnout jen jednu analytiku, vyberte ji samostatně. Účet zahrnutý i přes řádek výkazu se započítá jen jednou.",
+      "find": "Vyhledat číslo nebo název účtu",
+      "empty": "Nebyl nalezen žádný výnosový účet.",
+      "check": "Ověřit shodu obratu",
+      "matches": "Obě členění za období {year} zahrnují stejné účty. Čistý obrat činí {amount}.",
+      "no_period": "Pro toto nastavení není k dispozici období pro kontrolu.",
+      "conflict": "Výběr výnosů pro čistý obrat nesouhlasí",
+      "fix": "Zkontrolujte výběr řádků a mapování. Pro výnos z jediného účtu můžete místo celého řádku vybrat společný účet níže.",
+      "check_failed": "Změny se neuložily. Ověřte prosím shodu čistého obratu.",
       "section": "Účetní závěrka",
       "title": "Čistý obrat: výnosy obchodního modelu",
       "hint": "Čistý obrat za období od 1. 1. 2024 tvoří výnosy z prodeje výrobků, zboží a služeb (§ 1a odst. 2 zákona o účetnictví, § 35 vyhl. 500/2002 Sb.), ve výsledovce výchozí řádky I. a II. Patří-li k obchodnímu modelu firmy i další výnosy, například tržby z prodeje majetku u pronajímatele nebo výnosy z podílů u holdingu, zaškrtněte jejich řádky. Jde o úsudek účetní jednotky, uveďte ho v příloze v účetní závěrce.",

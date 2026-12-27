@@ -24,7 +24,7 @@ use MyInvoice\Service\Accounting\Dimension\DimensionService;
 use MyInvoice\Service\Accounting\Dimension\DimensionValueHistoryGuard;
 use MyInvoice\Service\Accounting\Learning\RulePromotionService;
 use MyInvoice\Service\Accounting\PostingException;
-use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
+use MyInvoice\Service\Accounting\Reports\NetTurnoverSettings;
 use MyInvoice\Service\Accounting\Reports\ReportException;
 use MyInvoice\Service\Accounting\Reports\StatementOverrideService;
 use MyInvoice\Service\Stock\StockAccountingMethodSettings;
@@ -88,6 +88,7 @@ final class CompanyProfileImporter
         private readonly BankRuleTemplateValidator $templates,
         private readonly ChartOfAccountsRepository $accounts,
         private readonly AccountingSupplierSettingsRepository $settings,
+        private readonly NetTurnoverSettings $turnoverSettings,
         private readonly DimensionRuleService $dimensionRules,
         private readonly Config $config,
     ) {}
@@ -338,24 +339,8 @@ final class CompanyProfileImporter
         // Řádky čistého obratu: seznam kódů validovaný proti povoleným volbám, uložený
         // přes repository (jediné místo, které zná tvar JSON ve sloupci).
         if (array_key_exists('net_turnover_extra_rows', $data)) {
-            $raw = $data['net_turnover_extra_rows'];
-            if (!is_array($raw)) {
-                throw new CompanyProfileException('validation_failed', 'net_turnover_extra_rows musí být objekt se seznamy řádků.');
-            }
-            $clean = [];
-            foreach (FinancialStatementService::NET_TURNOVER_EXTRA_ROW_OPTIONS as $type => $allowed) {
-                $list = $raw[$type] ?? [];
-                if (!is_array($list)) {
-                    throw new CompanyProfileException('validation_failed', "net_turnover_extra_rows.{$type} musí být seznam řádků.");
-                }
-                foreach ($list as $code) {
-                    if (!is_string($code) || !in_array($code, $allowed, true)) {
-                        throw new CompanyProfileException('validation_failed', "Řádek {$type} „" . (is_scalar($code) ? (string) $code : '?') . '" do čistého obratu přičíst nelze.');
-                    }
-                }
-                $clean[$type] = array_values(array_unique($list));
-            }
             $current = $this->settings->getNetTurnoverExtraRows($supplierId);
+            $clean = $this->turnoverSettings->validate($supplierId, $data['net_turnover_extra_rows'], $current)['selection'];
             if ($current === $clean) {
                 $this->report[$section]['unchanged']++;
             } else {

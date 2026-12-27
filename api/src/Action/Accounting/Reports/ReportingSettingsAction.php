@@ -10,6 +10,8 @@ use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingSupplierSettingsRepository;
 use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
+use MyInvoice\Service\Accounting\Reports\NetTurnoverSettings;
+use MyInvoice\Service\Accounting\Reports\ReportException;
 use MyInvoice\Service\Accounting\Reports\NetTurnoverSuggestionService;
 use MyInvoice\Service\IpMatcher;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -46,6 +48,7 @@ final class ReportingSettingsAction
         private readonly IpMatcher $ipMatcher,
         private readonly Connection $db,
         private readonly NetTurnoverSuggestionService $netTurnover,
+        private readonly NetTurnoverSettings $turnoverSettings,
     ) {}
 
     public function get(Request $request, Response $response): Response
@@ -95,7 +98,13 @@ final class ReportingSettingsAction
         $supplierId = $this->currentSupplierId($request);
         if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
 
-        return Json::ok($response, $this->netTurnover->hints($supplierId));
+        try {
+            $hints = $this->netTurnover->hints($supplierId, $request->getQueryParams()['turnover_period_id'] ?? null);
+        } catch (ReportException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        }
+        $hints['revenue_accounts'] = $this->turnoverSettings->accounts($supplierId, $hints['period']['ends_on'] ?? null);
+        return Json::ok($response, $hints);
     }
 
     public function update(Request $request, Response $response): Response
@@ -106,6 +115,22 @@ final class ReportingSettingsAction
         $body = (array) ($request->getParsedBody() ?? []);
         // Chybějící klíč = ponechat uloženou hodnotu, explicitní null = smazat.
         $current = $this->settings->get($supplierId);
+        $preview = array_key_exists('turnover_preview_only', $body);
+        if ($preview && ($body['turnover_preview_only'] !== true || !isset($body['net_turnover_extra_rows']))) {
+            return Json::error($response, 'validation_failed', 'Neplatný požadavek na kontrolu čistého obratu.', 422);
+        }
+        if (array_key_exists('net_turnover_extra_rows', $body)) {
+            try {
+                $result = $this->turnoverSettings->validate(
+                    $supplierId, $body['net_turnover_extra_rows'], $current['net_turnover_extra_rows'],
+                    $preview, $body['turnover_period_id'] ?? null,
+                );
+            } catch (ReportException $e) {
+                return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->turnoverDetails());
+            }
+            if ($preview) return Json::ok($response, $result);
+            $selection = $result['selection'];
+        }
 
         $avgEmployees = array_key_exists('avg_employees', $body) ? $body['avg_employees'] : $current['avg_employees'];
         if ($avgEmployees !== null && $avgEmployees !== '') {
@@ -172,25 +197,8 @@ final class ReportingSettingsAction
 
         // § 35 vyhl. 500/2002 Sb.: řádky VZZ, které firma počítá k výnosům obchodního
         // modelu (čistý obrat nad I. + II.). Partial update — jen je-li klíč v body.
-        if (array_key_exists('net_turnover_extra_rows', $body)) {
-            $raw = $body['net_turnover_extra_rows'];
-            if (!is_array($raw)) {
-                return Json::error($response, 'validation_failed', 'net_turnover_extra_rows musí být objekt se seznamy řádků.', 422);
-            }
-            $clean = [];
-            foreach (FinancialStatementService::NET_TURNOVER_EXTRA_ROW_OPTIONS as $type => $allowed) {
-                $list = $raw[$type] ?? [];
-                if (!is_array($list)) {
-                    return Json::error($response, 'validation_failed', "net_turnover_extra_rows.{$type} musí být seznam řádků.", 422);
-                }
-                foreach ($list as $code) {
-                    if (!is_string($code) || !in_array($code, $allowed, true)) {
-                        return Json::error($response, 'validation_failed', "Řádek {$type} „" . (is_scalar($code) ? (string) $code : '?') . '" do čistého obratu přičíst nelze.', 422);
-                    }
-                }
-                $clean[$type] = array_values(array_unique($list));
-            }
-            $this->settings->setNetTurnoverExtraRows($supplierId, $clean);
+        if (isset($selection) && $selection !== $current['net_turnover_extra_rows']) {
+            $this->settings->setNetTurnoverExtraRows($supplierId, $selection);
         }
 
         // Sloupec minulého období podle výjimek mapování platných v minulém roce

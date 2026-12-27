@@ -33,6 +33,8 @@ import AccrualSpreadToggle from '@/components/accounting/AccrualSpreadToggle.vue
 import AccrualSpreadNote from '@/components/accounting/AccrualSpreadNote.vue'
 import InventoryValuationToggle from '@/components/accounting/InventoryValuationToggle.vue'
 import InventoryValuationNote from '@/components/accounting/InventoryValuationNote.vue'
+import { useStatementPreview } from '@/composables/useStatementPreview'
+import StatementTurnoverNotice from '@/components/accounting/StatementTurnoverNotice.vue'
 import StatementChecksNote from '@/components/accounting/StatementChecksNote.vue'
 import YearEndTaxEstimate from '@/components/accounting/YearEndTaxEstimate.vue'
 import { useAccrualSpread } from '@/composables/useAccrualSpread'
@@ -59,7 +61,7 @@ function onAccrualSpread(value: boolean) {
 const periods = ref<AccountingPeriod[]>([])
 const report = ref<IncomeStatementReport | null>(null)
 const functionMap = ref<StatementFunctionMap | null>(null)
-const loading = ref(false)
+const { loading, turnoverConflict, beginPreview } = useStatementPreview()
 const mapError = ref('')
 
 const filters = reactive({
@@ -78,11 +80,6 @@ function fmt(value: number | null | undefined): string {
   return formatMoney(value)
 }
 
-async function loadMap() {
-  if (!filters.period_id) return
-  functionMap.value = await accountingApi.getStatementFunctionMap(Number(filters.period_id))
-}
-
 function showAsOf(date: string) {
   filters.as_of = date
   void load()
@@ -90,18 +87,24 @@ function showAsOf(date: string) {
 
 async function load() {
   if (!filters.period_id) return
-  loading.value = true
+  const preview = beginPreview()
   mapError.value = ''
+  functionMap.value = null
   try {
-    await loadMap()
-    report.value = await accountingApi.getIncomeStatementByFunction({
+    const map = await accountingApi.getStatementFunctionMap(Number(filters.period_id))
+    if (!preview.current()) return
+    functionMap.value = map
+    const result = await preview.fetch(accountingApi.getIncomeStatementByFunction, {
       period_id: Number(filters.period_id),
       as_of: filters.as_of || undefined,
       scope: filters.scope,
       ...accrualSpread.param(),
       ...inventoryValuation.param(),
     })
+    if (!preview.current()) return
+    report.value = result
   } catch (e: any) {
+    if (!preview.current()) return
     // `function_map_incomplete` NENÍ technická chyba — je to sdělení, že chybí vstup.
     // Proto se nezobrazuje jako červený pád, ale jako výzva k doplnění mapy.
     const code = e?.response?.data?.error?.code
@@ -112,7 +115,7 @@ async function load() {
     }
     report.value = null
   } finally {
-    loading.value = false
+    preview.finish()
   }
 }
 
@@ -137,7 +140,7 @@ async function assign(accountPrefix: string, fn: StatementFunctionCode | '') {
  */
 const exporting = ref(false)
 async function exportFile(format: 'pdf' | 'xlsx'): Promise<void> {
-  if (!filters.period_id || !report.value) return
+  if (!filters.period_id || !report.value || loading.value || turnoverConflict.value) return
   exporting.value = true
   try {
     const r = await accountingApi.exportReport('/accounting/reports/income-statement-by-function/export', {
@@ -175,13 +178,13 @@ const actions = computed<ActionItem[]>(() => [
   {
     key: 'export-pdf', label: t('accounting.income_statement.export_pdf'), icon: 'download',
     tier: 'secondary', variant: 'primary',
-    show: true, disabled: !report.value || loading.value || exporting.value,
+    show: true, disabled: !report.value || loading.value || !!turnoverConflict.value || exporting.value,
     run: () => { void exportFile('pdf') },
   },
   {
     key: 'export-xlsx', label: t('accounting.income_statement.export_xlsx'), icon: 'download',
     tier: 'secondary', variant: 'primary',
-    show: true, disabled: !report.value || loading.value || exporting.value,
+    show: true, disabled: !report.value || loading.value || !!turnoverConflict.value || exporting.value,
     run: () => { void exportFile('xlsx') },
   },
 ])
@@ -208,8 +211,15 @@ onMounted(async () => {
         <p class="text-sm text-neutral-500 mt-0.5">{{ t('accounting.statements.byFunction.subtitle') }}</p>
       </div>
       <div class="flex items-center gap-2 flex-wrap">
-        <select v-model.number="filters.period_id" class="h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm" @change="filters.as_of = ''">
+        <select v-model.number="filters.period_id" class="h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm" @change="filters.as_of = ''; load()">
           <option v-for="p in periods" :key="p.id" :value="p.id">{{ p.fiscal_year }}</option>
+        </select>
+        <select v-model="filters.scope" data-test="statement-scope" :aria-label="t('accounting.income_statement.filter_scope')"
+          class="h-9 max-w-full px-3 border border-neutral-300 rounded-md bg-surface text-sm" @change="load">
+          <option value="auto">{{ t('accounting.income_statement.scope_auto') }}</option>
+          <option value="full">{{ t('accounting.income_statement.scope_full') }}</option>
+          <option value="small">{{ t('accounting.income_statement.scope_small') }}</option>
+          <option value="micro">{{ t('accounting.income_statement.scope_micro') }}</option>
         </select>
         <AccrualSpreadToggle :model-value="accrualSpreadOn" @update:model-value="onAccrualSpread" />
         <InventoryValuationToggle v-if="report?.inventory_valuation" :model-value="inventoryValuationOn" @update:model-value="onInventoryValuation" />
@@ -217,6 +227,7 @@ onMounted(async () => {
     </div>
 
     <ActionBar :actions="actions" class="mb-4" />
+    <StatementTurnoverNotice v-if="turnoverConflict" :conflict="turnoverConflict" />
 
     <div class="bg-primary-50 border border-primary-200 rounded-lg p-4 mb-4 text-sm text-neutral-700">
       <p class="font-medium text-primary-800 mb-1">{{ t('accounting.statements.byFunction.explainer_title') }}</p>
