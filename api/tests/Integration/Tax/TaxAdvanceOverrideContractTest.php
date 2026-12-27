@@ -176,7 +176,20 @@ final class TaxAdvanceOverrideContractTest extends TestCase
         self::assertCount($result->matched + $result->suggested, $result->details);
         self::assertSame(['tax'], $result->skipped_existing, 'Bez rozpracovaného přiznání není kam zálohu zapsat.');
         self::assertSame(0, $this->send('post', self::MATCH, 200)->matched, 'Dřív spárovaná platba se podruhé nepočítá.');
-        self::assertEquals(20000, $this->send('post', self::MATCH, 200)->totals->tax);
+
+        // Rada z hlášky stránky: po úpravě předpisu na zaplacenou částku se navržená platba spáruje.
+        $december = array_values(array_filter($result->details, static fn (stdClass $d): bool => $d->suggested && str_contains($d->due_date, '-12-')));
+        self::assertCount(1, $december);
+        $change = $this->pdo->prepare('UPDATE tax_advance_schedules SET amount = ? WHERE id = ?');
+        $change->execute([5000, $december[0]->schedule_id]);
+        $again = $this->send('post', self::MATCH, 200);
+        self::assertSame([1, 0], [$again->matched, $again->suggested]);
+        self::assertEquals(25000, $again->totals->tax);
+
+        $this->pdo->prepare('UPDATE tax_advance_schedules SET paid_on = ? WHERE id = ?')->execute([(self::YEAR + 2) . '-01-15', $december[0]->schedule_id]);
+        self::assertCount(1, $this->send('post', self::MATCH, 200)->late);
+        $this->pdo->prepare('UPDATE tax_advance_schedules SET due_date = ? WHERE id = ?')->execute([(self::YEAR + 1) . '-03-15', $december[0]->schedule_id]);
+        self::assertCount(1, $this->send('post', self::MATCH, 200)->other_period);
     }
 
     /** Rozpracované přiznání, které nejde spočítat, skončí popsanou chybou 422. */

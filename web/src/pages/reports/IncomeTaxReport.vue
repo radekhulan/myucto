@@ -780,6 +780,10 @@ async function matchAdvances() {
         due: formatDate(d.due_date), expected: formatMoney(d.expected_amount, 'CZK'), paid: formatMoney(d.paid_amount, 'CZK'),
       })).join('; ')
       parts.push(t('taxReturn.advances_suggested', { list }))
+      // Březnová záloha patří do tohoto období, její předpis je ale v tabulce předchozího roku.
+      if (!loadError && suggested.some(d => !advances.value.some(a => a.id === d.schedule_id))) {
+        parts.push(t('taxReturn.advances_suggested_previous', { previous: year.value - 1, year: year.value }))
+      }
     }
     advancesMsg.value = [...parts, loadError].filter(Boolean).join(' ')
     if (res.return_prefilled) await load()

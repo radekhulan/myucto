@@ -37514,7 +37514,7 @@ paths:
         '200': { description: Počty předpisů podle druhu zálohy, content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvanceGeneratedCounts' } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: '`no_advance_source`: chybí řádné přiznání za `year` i rozhodnutí FÚ pro následující rok. `loss_allocation_insufficient`: evidence ztrát nekryje odečet v rozpracovaném přiznání. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: '`no_advance_source`: chybí řádné přiznání za `year` i rozhodnutí FÚ pro následující rok. `loss_allocation_insufficient`: evidence ztrát nekryje odečet v rozpracovaném přiznání. `nonprofit_*`: podklady neziskové organizace si odporují nebo nejsou aktuální. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: 'Rozpracované přiznání nebo přehled pojistného nejde spočítat, například `missing_tax_constants` nebo neúplné podklady neziskové organizace. U `fo` se při chybě přehledu pojistného uloží aspoň předpisy daně.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/match:
@@ -37544,7 +37544,7 @@ paths:
         '200': { description: Počty předpisů podle druhu zálohy, content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvanceGeneratedCounts' } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: '`no_advance_source`: chybí řádné přiznání za předchozí rok i rozhodnutí FÚ pro `year`. `loss_allocation_insufficient`: evidence ztrát nekryje odečet v rozpracovaném přiznání. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: '`no_advance_source`: chybí řádné přiznání za předchozí rok i rozhodnutí FÚ pro `year`. `loss_allocation_insufficient`: evidence ztrát nekryje odečet v rozpracovaném přiznání. `nonprofit_*`: podklady neziskové organizace si odporují nebo nejsou aktuální. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: 'Rozpracované přiznání nebo přehled pojistného nejde spočítat, například `missing_tax_constants` nebo neúplné podklady neziskové organizace. U `fo` se při chybě přehledu pojistného uloží aspoň předpisy daně.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/overrides:
@@ -62866,7 +62866,7 @@ components:
               suggested: { type: boolean, description: 'Jen návrh, platba se nespárovala.' }
               needs_review: { type: boolean }
         applied: { type: array, items: { type: string, enum: [tax, social, health] }, description: Druhy předvyplněné do rozpracovaného přiznání. }
-        skipped_existing: { type: array, items: { type: string, enum: [tax, social, health] }, description: 'Druhy se zaplacenými zálohami, které se do přiznání nezapsaly, protože v něm je ruční hodnota nebo přiznání není rozpracované.' }
+        skipped_existing: { type: array, items: { type: string, enum: [tax, social, health] }, description: 'Druhy se zaplacenými zálohami, které se do přiznání nezapsaly, protože v něm je ruční hodnota, přiznání není rozpracované nebo ho mezitím změnil někdo jiný.' }
         conflict: { type: boolean, description: 'Přiznání mezitím změnil někdo jiný, zálohy se do něj nezapsaly.' }
         return_prefilled: { type: boolean, description: Do rozpracovaného přiznání se zapsala aspoň jedna částka. }
     TaxAdvanceUpcoming:
@@ -62896,7 +62896,7 @@ components:
             social: { type: number }
             health: { type: number }
         applied: { type: array, items: { type: string, enum: [tax, social, health] }, description: Druhy předvyplněné do rozpracovaného přiznání. }
-        skipped_existing: { type: array, items: { type: string, enum: [tax, social, health] }, description: 'Druhy se zaplacenými zálohami, které se do přiznání nezapsaly, protože v něm je ruční hodnota nebo přiznání není rozpracované.' }
+        skipped_existing: { type: array, items: { type: string, enum: [tax, social, health] }, description: 'Druhy se zaplacenými zálohami, které se do přiznání nezapsaly, protože v něm je ruční hodnota, přiznání není rozpracované nebo ho mezitím změnil někdo jiný.' }
         conflict: { type: boolean, description: 'Přiznání mezitím změnil někdo jiný, zálohy se do něj nezapsaly.' }
         return_prefilled: { type: boolean, description: Do rozpracovaného přiznání se zapsala aspoň jedna částka. }
         confirmed: { type: integer, description: Počet nově potvrzených předpisů. }

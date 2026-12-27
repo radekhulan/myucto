@@ -737,7 +737,8 @@ odpovídající předpisy jako **zaplacené** a **předvyplní** zaplacené zál
 přiznání / přehledu daného roku. Výsledek se ukáže nad tabulkou předpisů. Platby se
 párují i samy při otevření rozpracovaného řádného přiznání, aplikace pak ohlásí, kolik jich je v tabulce
 spárovaných. Platbu daně s výrazně jinou částkou, než je předepsaná, jen ohlásí a nespáruje. Patří-li
-k záloze, upravte u předpisu částku na zaplacenou a spárujte platby znovu. Tlačítko **Potvrdit úhradu**
+k záloze, upravte u předpisu částku na zaplacenou a spárujte platby znovu. Předpis březnové zálohy bývá
+v tabulce předchozího roku: částku upravte tam a platby párujte v roce, do kterého splatnost patří. Tlačítko **Potvrdit úhradu**
 by zapsalo předepsanou částku. Pojistné s jinou částkou se spáruje, ale do přiznání se nezapočítá. Nejbližší splatnosti ukazuje i **widget na Přehledu** (dashboard).
 Zálohy se **nepárují na doklady**, jen na bankovní pohyby - proto je nutné mít naimportované výpisy.
 

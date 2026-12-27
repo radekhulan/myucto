@@ -711,6 +711,19 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
         expect(w.text()).not.toContain('taxReturn.advances_amount_mismatch')
       })
 
+      it('u návrhu mimo tabulku řekne, ve kterém roce předpis upravit', async () => {
+        const suggestion = { schedule_id: 9, amount_mismatch: true, suggested: true, due_date: '2025-03-17', expected_amount: 100, paid_amount: 50 }
+        m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, suggested: 1, skipped_existing: [], details: [suggestion] })
+        const { w, page } = await matchedPage()
+        expect(w.text()).toContain('taxReturn.advances_suggested_previous')
+        expect(m.texts).toContainEqual(['taxReturn.advances_suggested_previous', { previous: 2024, year: 2025 }])
+        m.advances.mockResolvedValue({ schedules: [row(9, '2025-03-17')] })
+        await page.matchAdvances()
+        await flushPromises()
+        expect(w.text()).toContain('taxReturn.advances_suggested')
+        expect(w.text()).not.toContain('taxReturn.advances_suggested_previous')
+      })
+
       it('bez zálohy ohlásí, že žádný předpis nevznikl', async () => {
         m.generateAdvances.mockResolvedValue({ tax: 0, social: 0, health: 0 })
         const w = await mountPage(makeState('po'))
