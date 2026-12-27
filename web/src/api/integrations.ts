@@ -260,6 +260,7 @@ export interface AiCredentialsUpdateResult {
 }
 
 export interface AiExtractResult {
+  cash_document_id?: number
   ok: boolean
   purchase_invoice_id?: number
   vendor_id?: number
@@ -301,7 +302,7 @@ export interface AiIssuedExtractResult {
 }
 
 function requestPurchasePdf<T>(file: File, options: {
-  model?: string; importBatchId?: string; withoutItems?: boolean; plan?: boolean; aiPlan?: boolean; ranges?: string[]
+  model?: string; importBatchId?: string; withoutItems?: boolean; requireReview?: boolean; plan?: boolean; aiPlan?: boolean; ranges?: string[]
 }) {
   const fd = new FormData()
   fd.append('pdf', file, file.name)
@@ -309,6 +310,7 @@ function requestPurchasePdf<T>(file: File, options: {
   if (options.model) qs.set('model', options.model)
   if (options.importBatchId) qs.set('import_batch_id', options.importBatchId)
   if (options.withoutItems) qs.set('without_items', '1')
+  if (options.requireReview) qs.set('require_review', '1')
   if (options.plan) qs.set('pdf_page_plan', '1')
   if (options.aiPlan) qs.set('pdf_page_ai', '1')
   if (options.ranges) fd.append('pdf_page_ranges', JSON.stringify(options.ranges))
@@ -380,12 +382,12 @@ export const integrationsApi = {
   ).then(r => r.data),
   listOllamaModels: (payload: Pick<AiCredentialsPayload, 'base_url' | 'api_key' | 'clear_api_key'>) =>
     api.post<{ models: OllamaModel[] }>('/admin/imports/ai/ollama/models', payload).then(r => r.data),
-  extractPdfAi: (file: File, model?: string, importBatchId?: string, withoutItems = false) =>
-    requestPurchasePdf<AiExtractResult>(file, { model, importBatchId, withoutItems }),
+  extractPdfAi: (file: File, model?: string, importBatchId?: string, withoutItems = false, requireReview = false) =>
+    requestPurchasePdf<AiExtractResult>(file, { model, importBatchId, withoutItems, requireReview }),
   planPdfAi: (file: File, aiPlan = false, model?: string) =>
     requestPurchasePdf<PdfPagePlan>(file, { plan: true, aiPlan, model: aiPlan ? model : undefined }),
-  extractPdfAiParts: (file: File, model: string | undefined, importBatchId: string, withoutItems: boolean, ranges: string[]) =>
-    requestPurchasePdf<PdfSplitResult>(file, { model, importBatchId, withoutItems, ranges }),
+  extractPdfAiParts: (file: File, model: string | undefined, importBatchId: string, withoutItems: boolean, ranges: string[], requireReview = false) =>
+    requestPurchasePdf<PdfSplitResult>(file, { model, importBatchId, withoutItems, ranges, requireReview }),
   // Prodejní zrcadlo — AI import VYDANÉ faktury (draft vydané faktury k revizi v editoru).
   extractPdfAiIssued: (file: File, model?: string) => {
     const fd = new FormData()

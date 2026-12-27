@@ -914,6 +914,10 @@ final class Routes
         $app->post('/api/purchase-invoices/opening-items-xlsx', [\MyInvoice\Action\Accounting\OpeningXlsxAction::class, 'purchaseImport']);
         $app->post   ('/api/purchase-invoices/scan-inbox',                ScanInboxAction::class);
         $app->post   ('/api/purchase-invoices/import-structured',         ImportStructuredPurchaseInvoiceAction::class);
+        $app->get('/api/purchase-invoices/cash-intake/settings', [\MyInvoice\Action\PurchaseInvoice\CashIntakeAction::class, 'settings']);
+        $app->put('/api/purchase-invoices/cash-intake/settings', [\MyInvoice\Action\PurchaseInvoice\CashIntakeAction::class, 'settings']);
+        $app->post('/api/purchase-invoices/cash-intake/preview', [\MyInvoice\Action\PurchaseInvoice\CashIntakeAction::class, 'preview']);
+        $app->post('/api/purchase-invoices/cash-intake/process', [\MyInvoice\Action\PurchaseInvoice\CashIntakeAction::class, 'process']);
         $app->post   ('/api/purchase-invoices/import-ai',                 AiExtractPdfAction::class);
         $app->get    ('/api/purchase-invoices/export',                     ExportPurchaseInvoicesAction::class);
         $app->get    ('/api/purchase-invoices/book',                       [\MyInvoice\Action\Invoice\InvoiceBookAction::class, 'received']);

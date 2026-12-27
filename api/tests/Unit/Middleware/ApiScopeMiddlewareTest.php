@@ -915,6 +915,10 @@ final class ApiScopeMiddlewareTest extends TestCase
             ['GET', '/api/property/charges/issues/context'],
             ['POST', '/api/accounting/payroll/post'],
             ['POST', '/api/purchase-invoices/renumber'],
+            ['GET', '/api/purchase-invoices/cash-intake/settings'],
+            ['PUT', '/api/purchase-invoices/cash-intake/settings'],
+            ['POST', '/api/purchase-invoices/cash-intake/preview'],
+            ['POST', '/api/purchase-invoices/cash-intake/process'],
             ['GET', '/api/accounting/cash-documents/renumber'],
             ['POST', '/api/accounting/cash-documents/renumber'],
             ['GET', '/api/accounting/other-items/renumber'],
@@ -943,6 +947,10 @@ final class ApiScopeMiddlewareTest extends TestCase
             ['POST', '/api/payroll/runs/5/approve'],
             ['PUT', '/api/settings/client/invoice-defaults'],
             ['POST', '/api/purchase-invoices/renumber'],
+            ['GET', '/api/purchase-invoices/cash-intake/settings'],
+            ['PUT', '/api/purchase-invoices/cash-intake/settings'],
+            ['POST', '/api/purchase-invoices/cash-intake/preview'],
+            ['POST', '/api/purchase-invoices/cash-intake/process'],
             ['GET', '/api/auth/api-me'],
         ];
         foreach ($open as [$method, $path]) {

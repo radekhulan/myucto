@@ -21,6 +21,7 @@ import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PdfDropzone from '@/components/purchase/PdfDropzone.vue'
 import CapturePhotoButton from '@/components/upload/CapturePhotoButton.vue'
+import { useCashIntake } from '@/composables/useCashIntake'
 import ExtractionReviewModal from '@/components/purchase/ExtractionReviewModal.vue'
 import PdfPageSplitDialog from '@/components/purchase/PdfPageSplitDialog.vue'
 import PdfSplitResults from '@/components/purchase/PdfSplitResults.vue'
@@ -42,6 +43,7 @@ const { t } = useI18n()
 const router = useRouter()
 const route = useRoute()
 const supplierStore = useSupplierStore()
+const CashIntakeModal = defineAsyncComponent(() => import('@/components/purchase/CashIntakeModal.vue'))
 const auth = useAuthStore()
 const toast = useToast()
 // Fronta je třídění podle obsahu dokladu, proto je náhled ve výchozím stavu otevřený.
@@ -70,6 +72,7 @@ const dims = useDimensions()
 const uploading = ref(false)
 const uploadProgress = ref({ done: 0, total: 0 })
 const fileInput = ref<HTMLInputElement | null>(null)
+const { available: cashAvailable, settings: cashSettings, batch: cashBatch, enabled: cashEnabled, review: reviewCash, loading: cashLoading } = useCashIntake()
 let context = 0
 let loadRequest = 0
 
@@ -156,7 +159,7 @@ function canReview(item: PurchaseInvoiceSubmission): boolean {
 const canReviewSelected = computed(() => canWrite.value && selected.value !== null && canReview(selected.value))
 /** Přerušené vytěžení (`processing_stale`) jde spustit znovu i smazat jako čekající podání. */
 function canExtract(item: PurchaseInvoiceSubmission): boolean {
-  if (item.intake_parent_id) return false
+  if (cashLoading.value || item.intake_parent_id) return false
   return item.status === 'submitted' || !!item.processing_stale
 }
 function canDeleteItem(item: PurchaseInvoiceSubmission): boolean {
@@ -245,27 +248,34 @@ const canReplaceConflict = computed(() => !!selected.value?.conflict_purchase_in
   && auth.canWrite('purchase_invoices.delete') && canCreateInvoice.value)
 
 async function replaceConflictingDraft() {
+  const currentContext = context
   const item = selected.value
   const conflictId = item?.conflict_purchase_invoice_id
-  if (!item || !conflictId || acting.value) return
+  if (!item || !conflictId || acting.value || cashLoading.value) return
   if (!confirm(t('purchase_submissions.changed_version_confirm', { number: item.conflict_invoice_number ?? conflictId }))) return
   acting.value = true
   try {
     await purchaseInvoicesApi.delete(conflictId)
-    const fresh = await purchaseInvoiceSubmissionsApi.extract(item.id, extractWithoutItems.value)
+    if (currentContext !== context) return
+    const fresh = await purchaseInvoiceSubmissionsApi.extract(item.id, extractWithoutItems.value, cashEnabled.value)
+    if (currentContext !== context) return
     selected.value = fresh
     toast.success(t('purchase_submissions.changed_version_replaced'))
-    if (fresh.purchase_invoice_id) reviewInvoiceId.value = fresh.purchase_invoice_id
-    else await load()
+    if (fresh.purchase_invoice_id) {
+      const id = fresh.purchase_invoice_id
+      await reviewCash([id], false, () => { reviewInvoiceId.value = id })
+    } else await load()
   } catch (e) {
+    if (currentContext !== context) return
     toast.error(apiErrorMessage(e))
     await refreshSelected()
   } finally {
-    acting.value = false
+    if (currentContext === context) acting.value = false
   }
 }
 
 async function bulkExtract() {
+  const currentContext = context
   if (acting.value || !bulkCanExtract.value) return
   const extractable = checkedItems.value.filter(canExtract)
   const targets = extractable.filter(item => !repeatsFailedExtraction(item))
@@ -278,17 +288,19 @@ async function bulkExtract() {
   acting.value = true
   try {
     const result = await runBulk(targets, async item => {
-      const fresh = await purchaseInvoiceSubmissionsApi.extract(item.id, extractWithoutItems.value)
+      if (currentContext !== context) return
+      const fresh = await purchaseInvoiceSubmissionsApi.extract(item.id, extractWithoutItems.value, cashEnabled.value)
       if (fresh.duplicate) duplicates++
       else if (fresh.purchase_invoice_id) invoiceIds.push(fresh.purchase_invoice_id)
     })
+    if (currentContext !== context) return
     reportBulk(result, skipped)
     if (duplicates > 0) toast.warning(t('purchase_submissions.bulk_duplicates', { n: duplicates }))
     checkedIds.value = new Set()
     await load()
-    if (invoiceIds.length) bulkReviewInvoiceIds.value = invoiceIds
+    if (currentContext === context) await reviewCash(invoiceIds, false, () => { bulkReviewInvoiceIds.value = invoiceIds })
   } finally {
-    acting.value = false
+    if (currentContext === context) acting.value = false
   }
 }
 
@@ -503,10 +515,12 @@ async function onReviewClosed(navigated?: boolean) {
 }
 
 async function extract() {
+  const currentContext = context
   if (!selected.value || acting.value) return
   acting.value = true
   try {
-    const fresh = await purchaseInvoiceSubmissionsApi.extract(selected.value.id, extractWithoutItems.value)
+    const fresh = await purchaseInvoiceSubmissionsApi.extract(selected.value.id, extractWithoutItems.value, cashEnabled.value)
+    if (currentContext !== context) return
     selected.value = fresh
     if (fresh.duplicate) {
       // Doklad zůstane vybraný i s tlačítkem na existující fakturu, místo aby z fronty
@@ -519,15 +533,17 @@ async function extract() {
     if (fresh.purchase_invoice_id) {
       // Nejdřív kontrola vytěženého (okno se samo zavře, když není co kontrolovat),
       // pak editor jako dosud.
-      reviewInvoiceId.value = fresh.purchase_invoice_id
+      const id = fresh.purchase_invoice_id
+      await reviewCash([id], false, () => { reviewInvoiceId.value = id })
     } else {
       await load()
     }
   } catch (e) {
+    if (currentContext !== context) return
     toast.error(apiErrorMessage(e))
     await refreshSelected()
   } finally {
-    acting.value = false
+    if (currentContext === context) acting.value = false
   }
 }
 
@@ -577,7 +593,7 @@ async function extractPdfSplit(item: PurchaseInvoiceSubmission, ranges: string[]
   const currentContext = context
   acting.value = true
   try {
-    const result = await purchaseInvoiceSubmissionsApi.extractPdfParts(item.id, withoutItems, ranges)
+    const result = await purchaseInvoiceSubmissionsApi.extractPdfParts(item.id, withoutItems, ranges, cashEnabled.value)
     if (currentContext !== context) return
     splitOutcome.value = { item, ranges, withoutItems, parts: result.pdf_parts }
     await load()
@@ -598,7 +614,8 @@ function retryPdfSplit() {
 
 function reviewPdfSplit() {
   showSplitOutcome.value = false
-  bulkReviewInvoiceIds.value = splitOutcomeReviewIds.value
+  const ids = splitOutcomeReviewIds.value
+  void reviewCash(ids, false, () => { bulkReviewInvoiceIds.value = ids })
 }
 
 async function removeSelected() {
@@ -834,6 +851,8 @@ watch(() => selected.value?.id, () => {
 watch(() => supplierStore.currentSupplierId, () => {
   if (phoneOpen.value) closePhoneDetail()
   context++
+  reviewInvoiceId.value = null
+  bulkReviewInvoiceIds.value = []
   items.value = []
   managedIntake.value = false
   selected.value = null
@@ -853,6 +872,10 @@ onBeforeUnmount(() => { context++; loadRequest++ })
       <div>
         <h1 class="text-2xl font-semibold">{{ t('purchase_submissions.inbox_title') }}</h1>
         <p class="text-sm text-neutral-500 mt-1">{{ t('purchase_submissions.inbox_subtitle') }}</p>
+        <label v-if="cashAvailable && canWrite" class="mt-2 flex items-center gap-2 text-sm">
+          <input v-model="cashEnabled" type="checkbox" class="h-4 w-4 accent-primary-600" :disabled="acting || cashLoading" />
+          {{ t('cash_intake.enable') }}
+        </label>
       </div>
       <div class="flex flex-wrap items-center gap-3">
         <label class="text-sm text-neutral-700 whitespace-nowrap">
@@ -1140,7 +1163,7 @@ onBeforeUnmount(() => { context++; loadRequest++ })
           <SubmissionPreview v-if="phonePreviewOpen" compact :src="purchaseInvoiceSubmissionsApi.previewUrl(selected.id)"
             :file-name="selected.original_name" :doc-type="selected.doc_type" />
         </div>
-        <DocumentPreviewSplit :ctrl="preview" :show="!isPhone && preview.open.value" :src="purchaseInvoiceSubmissionsApi.previewUrl(selected.id)"
+        <DocumentPreviewSplit :ctrl="preview" :show="!cashBatch && !isPhone && preview.open.value" :src="purchaseInvoiceSubmissionsApi.previewUrl(selected.id)"
           :file-name="selected.original_name" :doc-type="selected.doc_type" :empty-text="t('purchase_submissions.no_inline_preview')"
           form-class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-4 space-y-3"
           side-class="sticky top-[calc(var(--instance-alert-h,0px)+3.5rem)] h-[calc(100vh-var(--instance-alert-h,0px)-5rem)] xl:top-0 xl:h-[calc(100vh-var(--instance-alert-h,0px)-var(--app-header-height,0px)-var(--app-footer-height,0px)-1rem)]">
@@ -1379,6 +1402,7 @@ onBeforeUnmount(() => { context++; loadRequest++ })
         </div>
       </template>
     </Modal>
+    <CashIntakeModal v-if="cashBatch" :invoice-ids="cashBatch.ids" :source="cashBatch.direct ? 'cash' : 'import'" :settings="cashSettings" @close="cashBatch = undefined; load()" />
     <ExtractionReviewModal v-if="reviewInvoiceId" :invoice-ids="[reviewInvoiceId]" silent-when-empty @close="onReviewClosed" />
     <ExtractionReviewModal v-else-if="bulkReviewInvoiceIds.length" :invoice-ids="bulkReviewInvoiceIds" silent-when-empty
       @close="bulkReviewInvoiceIds = []" />

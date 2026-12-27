@@ -576,6 +576,7 @@ final class GlobalSeedTables
         'projects',
         'purchase_approval_client_requests', 'purchase_approval_discussions',
         'purchase_approval_workflow_groups', 'purchase_approval_workflow_runs',
+        'purchase_cash_intake', 'purchase_cash_intake_settings',
         'purchase_intake_ai_usage', 'purchase_intake_deliveries',
         'purchase_invoice_approvals', 'purchase_invoice_inbox_ai_attempts', 'purchase_invoice_inbox_dismissed',
         'purchase_invoice_cloud_items',

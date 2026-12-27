@@ -86,7 +86,7 @@ final class PurchaseInvoiceReceiver
      *
      * @return array<string,mixed>|null výsledek hotovostního vyrovnání
      */
-    public function afterReceived(int $supplierId, int $id, ?int $userId, ?string $ip = null, ?string $userAgent = null): ?array
+    public function afterReceived(int $supplierId, int $id, ?int $userId, ?string $ip = null, ?string $userAgent = null, bool $cashPaymentPending = false): ?array
     {
         // Čekající AI návrh z konceptu už nikdo nepotvrdí (editor konceptu je zavřený),
         // uzavře se jako nahrazený. Potvrzený návrh zůstává, podle něj se doklad zaúčtuje.
@@ -140,7 +140,7 @@ final class PurchaseInvoiceReceiver
 
         // Platba odešla dřív, než byl doklad přijatý: přepáruj nespárované odchozí pohyby
         // se shodným symbolem nebo částkou. Doklad uhrazený hotově z pokladny už nehledá.
-        if (!in_array($settlement['status'] ?? null, [CashSettlementService::CREATED, CashSettlementService::UNCHANGED], true)) {
+        if (!$cashPaymentPending && !in_array($settlement['status'] ?? null, [CashSettlementService::CREATED, CashSettlementService::UNCHANGED], true)) {
             $this->bankRematch->afterReceived($supplierId, $id, $userId);
         }
 

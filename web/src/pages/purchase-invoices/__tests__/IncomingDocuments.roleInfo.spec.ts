@@ -6,6 +6,7 @@ const m = vi.hoisted(() => ({
   success: vi.fn(), error: vi.fn(), canWrite: vi.fn((_permission: string) => true), canRead: vi.fn((_permission: string) => true), query: {} as Record<string, string>,
   supplier: { currentSupplierId: 1, availableSuppliers: [] as Array<{ id: number }> },
 }))
+vi.mock('@/api/cashIntake', () => ({ cashIntakeApi: { settings: async () => ({ mode: 'invoice', settle_invoices: false }) } }))
 vi.mock('@/api/purchaseInvoiceSubmissions', () => ({
   purchaseInvoiceSubmissionsApi: {
     list: m.list, reject: m.reject, needsInformation: m.needsInformation, remove: m.remove,

@@ -151,7 +151,9 @@ zobrazí se upozornění s odkazem na **AI nastavení**.
 
 ## 25.5 Krok za krokem: zkontrolovat vytěžené doklady
 
-Po AI importu se otevře okno **Kontrola vytěžených dokladů**. Prochází doklady jeden po druhém a ukáže jen ty, které kontrolu
+Pokud v importu nebo v příchozích dokladech zvolíte **Po vytěžení zkontrolovat účtenky a úhrady z pokladny**, otevře se [kontrola pro pokladnu](32_Pokladna.md#3291-ai-uctenky-a-hromadna-uhrada-z-pokladny). Doklady vytěžíte jednou. U hotovostních účtenek můžete vytvořit VPD i se skenem, u faktur potvrdit úhradu. Platební údaje z dokladu mají přednost před pouhou předvolbou dodavatele. Není-li platba doložená, ověřte ji před dalším krokem. I při firemní automatizaci lze pro konkrétní import vypnout automatické vystavení.
+
+Při běžném importu bez kontroly pro pokladnu se otevře okno **Kontrola vytěžených dokladů**. Prochází doklady jeden po druhém a ukáže jen ty, které kontrolu
 potřebují: mají hlášení z vytěžení, nebo jim chybí dimenze povinná podle
 [pravidel dimenzí](114_Dimenze.md#1141110-pravidla-dimenzi-podle-uctu) (bez ní by doklad nešel zaúčtovat). Když takový doklad není,
 okno jen oznámí, že není co kontrolovat.

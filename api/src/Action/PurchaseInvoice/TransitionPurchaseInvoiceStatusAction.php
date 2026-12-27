@@ -135,6 +135,10 @@ final class TransitionPurchaseInvoiceStatusAction
         }
 
         $currentStatus = (string) $existing['status'];
+        if ($currentStatus === 'cancelled' && $target === 'received' && $this->repo->hasCashReceipt($supplierId, $id)) {
+            return Json::error($response, 'cash_receipt_converted',
+                'Účtenka už byla převedena na výdajový pokladní doklad. Zkontrolujte jej v pokladně.', 409);
+        }
         $allowed = self::TRANSITIONS[$currentStatus] ?? [];
 
         if (!in_array($target, $allowed, true)) {

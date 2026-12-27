@@ -3478,6 +3478,17 @@ final class PurchaseInvoiceRepository
         return $this->czkCurrencyCache[$cid];
     }
 
+    public function hasCashReceipt(int $supplierId, int $id): bool
+    {
+        $pdo = $this->db->pdo();
+        $check = $pdo->prepare(
+            "SELECT 1 FROM purchase_cash_intake WHERE supplier_id = ? AND purchase_invoice_id = ? AND action = 'receipt'"
+            . ($pdo->inTransaction() ? ' FOR UPDATE' : '')
+        );
+        $check->execute([$supplierId, $id]);
+        return (bool) $check->fetchColumn();
+    }
+
     /**
      * Status transition. Volající ověří povolené přechody (state machine).
      * Side-efekty (timestamp pole) tady — booked_at, paid_at, cancelled_at.
@@ -3505,6 +3516,9 @@ final class PurchaseInvoiceRepository
             $lock = $this->db->pdo()->prepare('SELECT status, booked_at FROM purchase_invoices WHERE supplier_id = ? AND id = ? FOR UPDATE');
             $lock->execute([$supplierId, $id]);
             $current = $lock->fetch(\PDO::FETCH_ASSOC);
+            if (($current['status'] ?? null) === 'cancelled' && $this->hasCashReceipt($supplierId, $id)) {
+                return false;
+            }
             $wasDraft = ($current['status'] ?? null) === 'draft';
             if ($wasDraft && (!$requireUnbooked || $current['booked_at'] === null)) {
                 $this->procurementMatching->consume($supplierId, $id);
@@ -4751,6 +4765,13 @@ final class PurchaseInvoiceRepository
             ->execute([$withoutVat, $vat, $withVat, $rounding, $id]);
     }
 
+    private const ACTIVE_FOR_IMPORT = " AND (status <> 'cancelled' OR EXISTS (
+        SELECT 1 FROM purchase_cash_intake pci
+        JOIN cash_documents cd ON cd.supplier_id = pci.supplier_id AND cd.id = pci.cash_document_id
+        WHERE pci.supplier_id = purchase_invoices.supplier_id AND pci.purchase_invoice_id = purchase_invoices.id
+          AND pci.action = 'receipt' AND cd.status <> 'reversed'
+    ))";
+
     /**
      * Vrátí ID faktury s daným pdf_hash u tenanta, nebo null. Pro dedup při PDF uploadu / inbox scanu.
      */
@@ -4760,7 +4781,7 @@ final class PurchaseInvoiceRepository
         // doklad neplatí", takže znovu nahraný originál má vzniknout jako nový doklad.
         $stmt = $this->db->pdo()->prepare(
             'SELECT id FROM purchase_invoices WHERE supplier_id = ? AND pdf_hash = ?'
-                . ($activeOnly ? " AND status <> 'cancelled'" : '') . ' LIMIT 1'
+                . ($activeOnly ? self::ACTIVE_FOR_IMPORT : '') . ' LIMIT 1'
         );
         $stmt->execute([$supplierId, $sha256]);
         $id = $stmt->fetchColumn();
@@ -4779,7 +4800,7 @@ final class PurchaseInvoiceRepository
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT id FROM purchase_invoices WHERE supplier_id = ? AND source_hash = ?'
-                . ($activeOnly ? " AND status <> 'cancelled'" : '') . ' LIMIT 1'
+                . ($activeOnly ? self::ACTIVE_FOR_IMPORT : '') . ' LIMIT 1'
         );
         $stmt->execute([$supplierId, $sha256]);
         $id = $stmt->fetchColumn();
@@ -4800,7 +4821,7 @@ final class PurchaseInvoiceRepository
             'SELECT id FROM purchase_invoices
               WHERE supplier_id = ? AND vendor_id = ?
                 AND vendor_invoice_number = ? AND issue_date = ?'
-                . ($activeOnly ? " AND status <> 'cancelled'" : '') . '
+                . ($activeOnly ? self::ACTIVE_FOR_IMPORT : '') . '
               LIMIT 1'
         );
         $stmt->execute([$supplierId, $vendorId, $vendorInvoiceNumber, $issueDate]);

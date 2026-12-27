@@ -121,6 +121,14 @@ final class DeletePurchaseInvoiceAction
                 if ($ownTx && $pdo->inTransaction()) $pdo->rollBack();
                 return $deny ?? Json::error($response, 'document_changed', 'Doklad byl mezitím změněn. Načtěte jej znovu.', 409);
             }
+            if ($existing['status'] === 'draft') {
+                $current = $pdo->prepare('SELECT status FROM purchase_invoices WHERE supplier_id = ? AND id = ? FOR UPDATE');
+                $current->execute([$supplierId, $id]);
+                if ($current->fetchColumn() !== 'draft') {
+                    if ($ownTx) $pdo->rollBack();
+                    return Json::error($response, 'document_changed', 'Doklad už není koncept. Načtěte jej znovu.', 409);
+                }
+            }
             $this->accountingSetup->deleteReclassificationItems($supplierId, $id);
             $this->journalSync->onDelete($supplierId, 'purchase_invoice', $id, [
                 'user_id'    => $user['id'] ?? null,

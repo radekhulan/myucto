@@ -315,7 +315,8 @@ JSON schema:
     "iban": string|null,
     "variable_symbol": string|null,
     "method": "bank_transfer"|"direct_debit"|"card"|"cash"|"cash_on_delivery"|"offset"|"other"|null,
-    "method_confidence": number
+    "method_confidence": number,
+    "settlement": "cash_paid"|"employee"|"atm"|"mixed"|null
   },
   "vendor_invoice_number": string|null,
   "corrected_invoice_number": string|null,

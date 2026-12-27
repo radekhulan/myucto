@@ -281,12 +281,22 @@ describe('CashRegister.vue', () => {
     const actions = (wrapper.vm as any).headerActions as any[]
 
     expect(wrapper.findComponent({ name: 'ActionBar' }).exists()).toBe(true)
-    expect(actions.map(a => a.key)).toEqual(['new-in', 'new-out', 'book', 'registers', 'renumber'])
+    expect(actions.map(a => a.key)).toEqual(['new-in', 'new-out', 'cash-import', 'book', 'registers', 'renumber'])
+    expect(actions.find(a => a.key === 'cash-import')).toMatchObject({ show: false })
     expect(actions.every(a => a.icon && a.variant)).toBe(true)
     // Správa pokladen a přečíslování jsou utility → patří do „…", ne mezi tlačítka hlavičky.
     expect(actions.find(a => a.key === 'registers').tier).toBe('overflow')
     expect(actions.find(a => a.key === 'renumber')).toMatchObject({
       tier: 'overflow', to: { path: '/purchase-invoices/renumber', query: { agenda: 'cash' } },
+    })
+  })
+
+  it('otevře import účtenek s právě vybranou korunovou pokladnou', async () => {
+    m.canRead.mockReturnValue(true)
+    const wrapper = await mountList([])
+    const actions = (wrapper.vm as any).headerActions as any[]
+    expect(actions.find(a => a.key === 'cash-import')).toMatchObject({
+      show: true, to: { path: '/purchase-invoices/ai-import', query: { cash: '1', cash_register_id: 1 } },
     })
   })
 

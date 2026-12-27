@@ -68,6 +68,7 @@
     "bank_template_admin",
     "bulk_actions",
     "capture_photo",
+    "cash_intake",
     "cash_settlement",
     "checks",
     "client_mcp",
@@ -503,6 +504,7 @@
     ],
     "invoices-export": [
       "aiGateway",
+      "cash_intake",
       "dimensions",
       "export",
       "flow_setup",
@@ -515,6 +517,7 @@
     ],
     "invoices-import": [
       "aiGateway",
+      "cash_intake",
       "dimensions",
       "export",
       "flow_setup",
@@ -527,6 +530,7 @@
     ],
     "purchase-invoices": [
       "bulk_actions",
+      "cash_intake",
       "dimensions",
       "document_list_filter",
       "documents",
@@ -564,6 +568,7 @@
     ],
     "purchase-invoice-submissions": [
       "capture_photo",
+      "cash_intake",
       "company_message_context",
       "dimensions",
       "email_oversized",
@@ -577,6 +582,7 @@
     ],
     "purchase-invoices-export": [
       "aiGateway",
+      "cash_intake",
       "dimensions",
       "export",
       "flow_setup",
@@ -589,6 +595,7 @@
     ],
     "purchase-invoices-import": [
       "aiGateway",
+      "cash_intake",
       "dimensions",
       "export",
       "flow_setup",
@@ -679,6 +686,7 @@
     "purchase-invoice-ai-import": [
       "aiGateway",
       "capture_photo",
+      "cash_intake",
       "dimensions",
       "integrations",
       "purchase_invoice",
@@ -710,6 +718,7 @@
       "attachment_check",
       "automation",
       "capture_photo",
+      "cash_intake",
       "cash_settlement",
       "company_message_context",
       "credit_note_offset",
@@ -1117,6 +1126,7 @@
     ],
     "accounting-cash": [
       "attachment_check",
+      "cash_intake",
       "dimensions",
       "document_list_filter",
       "documents",
@@ -1440,6 +1450,7 @@
     "admin-settings": [
       "activation",
       "automation",
+      "cash_intake",
       "company_email_templates",
       "company_profile",
       "dimensions",

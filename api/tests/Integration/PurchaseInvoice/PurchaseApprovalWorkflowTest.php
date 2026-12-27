@@ -342,6 +342,30 @@ final class PurchaseApprovalWorkflowTest extends TestCase
         self::assertTrue($repo->save($this->supplier, $settings));
     }
 
+    public function testCashIntakeCreatesApprovalInsteadOfPayingOrConverting(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO cash_registers (supplier_id,name) VALUES (?,?)")
+            ->execute([$this->supplier, 'Pokladna Flow ' . $this->invoice]);
+        $register = (int) $pdo->lastInsertId();
+        $pdo->prepare("UPDATE purchase_invoices SET payment_method='cash', payment_method_source='manual' WHERE id=?")
+            ->execute([$this->invoice]);
+        $service = $this->container->get(\MyInvoice\Service\PurchaseInvoice\CashIntakeService::class);
+        $input = ['invoice_id' => $this->invoice, 'cash_register_id' => $register];
+        $direct = $service->preview($this->supplier, $input + ['action' => 'receipt'], true);
+        self::assertStringContainsString('schvalování', $direct['blocked']);
+        $input['action'] = 'settle';
+        $row = $service->preview($this->supplier, $input, true);
+        self::assertNull($row['blocked']);
+        self::assertFalse($row['auto_ready']);
+        $result = $service->process($this->supplier, $this->administrator, $input + ['token' => $row['token']], true);
+        self::assertSame(['status' => 'approval', 'cash_document_id' => null], $result);
+        self::assertSame(3, $this->approvals->pendingCount($this->supplier, $this->invoice));
+        self::assertSame('draft', $pdo->query("SELECT status FROM purchase_invoices WHERE id=$this->invoice")->fetchColumn());
+        self::assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM cash_documents WHERE register_id=$register")->fetchColumn());
+        self::assertNotNull($service->preview($this->supplier, $input, true)['blocked']);
+    }
+
     public function testNormalReceiptGateKeepsFrozenWorkflowAndAcceptsOnlyAfterTheLastDecision(): void
     {
         $service = $this->container->get(PurchaseInvoiceApprovalService::class);

@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   deleteInvoice: vi.fn(),
   supplier: { currentSupplierId: 1, availableSuppliers: [] as Array<{ id: number }> },
 }))
+vi.mock('@/api/cashIntake', () => ({ cashIntakeApi: { settings: async () => ({ mode: 'invoice', settle_invoices: false }) } }))
 vi.mock('@/api/purchaseInvoiceSubmissions', () => ({
   purchaseInvoiceSubmissionsApi: {
     list: m.list, reject: m.reject, needsInformation: m.needsInformation, remove: m.remove, extract: m.extract,
@@ -143,7 +144,7 @@ describe('Příchozí doklady: odmítnutí', () => {
     await wrapper.get('[data-testid="inbox-replace-draft"]').trigger('click')
     await flushPromises()
     expect(m.deleteInvoice).toHaveBeenCalledWith(77)
-    expect(m.extract).toHaveBeenCalledWith(2, false)
+    expect(m.extract).toHaveBeenCalledWith(2, false, false)
     expect(m.deleteInvoice.mock.invocationCallOrder[0]).toBeLessThan(m.extract.mock.invocationCallOrder[0])
   })
 

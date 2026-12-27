@@ -36,6 +36,18 @@ final class InvoiceExtractionScanFieldsTest extends TestCase
         self::assertStringContainsString('NIKDY celé číslo karty', InvoiceExtractionPrompt::scanFieldRules());
     }
 
+    public function testPaymentSettlementDistinguishesConfirmedCashFromPaymentTerms(): void
+    {
+        foreach ([false, true] as $variant) {
+            $payment = InvoiceExtractionPrompt::invoiceJsonSchema($variant)['properties']['payment'];
+            self::assertContains('settlement', $payment['required']);
+            self::assertSame(['cash_paid', 'employee', 'atm', 'mixed', null], $payment['properties']['settlement']['enum']);
+            $prompt = InvoiceExtractionPrompt::invoiceSystem($variant);
+            self::assertStringContainsString('payment.settlement', $prompt);
+            self::assertStringContainsString('cash_paid', $prompt);
+        }
+    }
+
     public function testRoleNeutralContextDoesNotForceCustomer(): void
     {
         $ctx = InvoiceExtractionPrompt::roleNeutralContext('název "Vlastní firma s.r.o.", IČO "12345678"');

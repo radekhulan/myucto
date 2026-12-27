@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, inject, watch, onBeforeUnmount } from 'vue'
+import { defineAsyncComponent, ref, computed, inject, watch, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { integrationsApi, type AiExtractResult, type AiExtractionStatus, type AiProvider } from '@/api/integrations'
@@ -13,6 +13,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { canUsePurchaseAiExtraction } from '@/security/purchaseAiExtraction'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
+import { useCashIntake } from '@/composables/useCashIntake'
 import ExtractionReviewModal from '@/components/purchase/ExtractionReviewModal.vue'
 import PdfPageSplitDialog from '@/components/purchase/PdfPageSplitDialog.vue'
 import PdfSplitResults from '@/components/purchase/PdfSplitResults.vue'
@@ -25,8 +26,16 @@ import MergeDocumentsPanel from '@/components/upload/MergeDocumentsPanel.vue'
 const { t } = useI18n()
 const toast = useToast()
 const router = useRouter()
+const CashIntakeModal = defineAsyncComponent(() => import('@/components/purchase/CashIntakeModal.vue'))
 const auth = useAuthStore()
 const suppliers = useSupplierStore()
+const cashSource = computed(() => router.currentRoute?.value.query.cash === '1')
+const cashRegisterId = computed(() => Number(router.currentRoute?.value.query.cash_register_id) || undefined)
+const { available, settings, batch, enabled, automatic, autoIssue, review, loading: cashLoading } = useCashIntake(() => cashSource.value)
+const cashDocuments = ref<Record<number, number>>({})
+function converted(invoiceId: number, cashId: number) {
+  cashDocuments.value[invoiceId] = cashId
+}
 let contextVersion = 0
 onBeforeUnmount(() => { contextVersion++ })
 
@@ -44,7 +53,7 @@ const canExtract = computed(() => canUsePurchaseAiExtraction(auth, {
 const clientUsage = computed(() => aiCreds.value?.client_ai_extraction_usage)
 const quotaRejected = ref(false)
 const quotaExhausted = computed(() => auth.isClientRole && (quotaRejected.value || (clientUsage.value?.remaining ?? 1) <= 0))
-const canStartExtraction = computed(() => canExtract.value && !quotaExhausted.value)
+const canStartExtraction = computed(() => canExtract.value && !quotaExhausted.value && !cashLoading.value)
 const capturePreviewOnlyReason = computed(() => {
   if (quotaExhausted.value) return t('aiGateway.client_extraction_limit_reached')
   if (auth.isClientRole && !canExtract.value) return t('aiGateway.client_extraction_unavailable')
@@ -230,13 +239,14 @@ async function runPdfSplit(ranges: string[]) {
   splitEditor.value = null
   splitExtracting.value = true
   splitRanges.value = ranges
-  if (!splitBatchId.value) splitBatchId.value = newBatchId()
+  const fresh = !splitBatchId.value
+  if (fresh) splitBatchId.value = newBatchId()
   try {
-    const result = await integrationsApi.extractPdfAiParts(file, splitRequestModel.value, splitBatchId.value, splitWithoutItems.value, ranges)
+    const result = await integrationsApi.extractPdfAiParts(file, splitRequestModel.value, splitBatchId.value, splitWithoutItems.value, ranges, enabled.value)
     if (version !== contextVersion) return
     splitParts.value = result.pdf_parts
     await loadLastBatch()
-    if (version === contextVersion) openReview(splitReviewIds(result.pdf_parts))
+    if (version === contextVersion) await openReview(splitReviewIds(result.pdf_parts), fresh)
   } catch (e) {
     if (version !== contextVersion) return
     if (apiErrorCode(e) === 'client_ai_extraction_limit_reached') {
@@ -267,6 +277,7 @@ function newBatchId(): string {
 async function runAiBatch() {
   if (!canStartExtraction.value || aiBusy.value || aiBatchQueue.value.length === 0) return
   const version = contextVersion
+  const fresh = aiBatchQueue.value.every(item => item.status === 'pending')
   if (!aiBatchId.value) aiBatchId.value = newBatchId()
   aiBatchRunning.value = true
   try {
@@ -277,8 +288,9 @@ async function runAiBatch() {
       item.status = 'processing'
       try {
         const model = requestModel.value
-        const r = await integrationsApi.extractPdfAi(item.file, model, aiBatchId.value, aiWithoutItems.value)
+        const r = await integrationsApi.extractPdfAi(item.file, model, aiBatchId.value, aiWithoutItems.value, enabled.value)
         if (version !== contextVersion) return
+        if (r.cash_document_id && r.purchase_invoice_id && !r.target_supplier_id) converted(r.purchase_invoice_id, r.cash_document_id)
         item.result = r
         item.status = r.ok ? 'ok' : 'failed'
       } catch (e: any) {
@@ -296,8 +308,8 @@ async function runAiBatch() {
     }
     await Promise.all([loadAiCreds(), loadLastBatch()])
     if (version !== contextVersion) return
-    toast.success(t('integrations.ai.batch_done', { n: aiBatchQueue.value.filter(x => x.status === 'ok').length }))
-    openReview(batchInvoiceIds.value)
+    toast.success(batchDuplicates.value ? batchSummary.value : t('integrations.ai.batch_done', { n: batchOkCount.value }))
+    await openReview(batchInvoiceIds.value, fresh)
   } finally {
     if (version === contextVersion) aiBatchRunning.value = false
   }
@@ -307,14 +319,18 @@ async function runAiBatch() {
 // okno samo přeskočí doklady bez hlášení (a když žádný nezbude, jen to oznámí).
 const reviewIds = ref<number[] | null>(null)
 const batchInvoiceIds = computed(() => aiBatchQueue.value
-  .filter(x => x.status === 'ok' && x.result?.purchase_invoice_id && !x.result?.duplicate && !x.result?.target_supplier_id)
+  .filter(x => x.status === 'ok' && x.result?.purchase_invoice_id && !cashDocuments.value[x.result.purchase_invoice_id] && !x.result?.duplicate && !x.result?.target_supplier_id)
   .map(x => x.result.purchase_invoice_id as number))
-function openReview(ids: number[]) {
-  if (ids.length) reviewIds.value = ids
+function openReview(ids: number[], fresh = false) {
+  return review(ids, fresh, () => { reviewIds.value = ids })
 }
 
-const batchOkCount = computed(() => aiBatchQueue.value.filter(x => x.status === 'ok').length)
+const batchOkCount = computed(() => aiBatchQueue.value.filter(x => x.status === 'ok' && !x.result?.duplicate).length)
+const batchDuplicates = computed(() => aiBatchQueue.value.filter(x => x.status === 'ok' && x.result?.duplicate).length)
 const batchFailedCount = computed(() => aiBatchQueue.value.filter(x => x.status === 'failed').length)
+const batchSummary = computed(() => batchDuplicates.value
+  ? t('cash_intake.batch_summary', { ok: batchOkCount.value, duplicates: batchDuplicates.value, failed: batchFailedCount.value })
+  : t('integrations.ai.batch_summary', { ok: batchOkCount.value, failed: batchFailedCount.value }))
 const batchDone = computed(() =>
   aiBatchQueue.value.length > 0 && aiBatchQueue.value.every(x => x.status === 'ok' || x.status === 'failed'))
 
@@ -379,14 +395,15 @@ async function runAiExtract() {
   try {
     const model = requestModel.value
     // I jednotlivý doklad je dávka (o jednom kusu) — jinak by ho „Poslední import" neukázal.
-    const result = await integrationsApi.extractPdfAi(aiPdfFile.value, model, newBatchId(), aiWithoutItems.value)
+    const result = await integrationsApi.extractPdfAi(aiPdfFile.value, model, newBatchId(), aiWithoutItems.value, enabled.value)
     if (version !== contextVersion) return
     aiResult.value = result
     if (aiResult.value.ok) {
-      toast.success(t('integrations.ai.extract_success'))
+      if (result.cash_document_id && result.purchase_invoice_id && !result.target_supplier_id) converted(result.purchase_invoice_id, result.cash_document_id)
+      toast.success(t(result.duplicate ? 'cash_intake.existing' : enabled.value ? 'cash_intake.loaded' : 'integrations.ai.extract_success'))
       await loadLastBatch()
       if (version !== contextVersion) return
-      if (aiResult.value?.purchase_invoice_id && !aiResult.value.duplicate && !aiResult.value.target_supplier_id) openReview([aiResult.value.purchase_invoice_id])
+      if (aiResult.value?.purchase_invoice_id && !aiResult.value.duplicate && !aiResult.value.target_supplier_id) await openReview([aiResult.value.purchase_invoice_id], true)
     }
   } catch (e: any) {
     if (version !== contextVersion) return
@@ -445,6 +462,7 @@ watch(credsLoaded, loaded => {
 
 watch(() => suppliers.currentSupplierId, () => {
   contextVersion++
+  cashDocuments.value = {}
   aiCreds.value = null
   quotaRejected.value = false
   credsLoaded.value = false
@@ -473,9 +491,24 @@ watch(() => suppliers.currentSupplierId, () => {
 <template>
   <div class="max-w-4xl">
     <div class="mb-4">
-      <h1 class="text-2xl font-semibold">{{ t('integrations.ai.import_title') }}</h1>
-      <p class="text-sm text-neutral-500 mt-0.5">{{ t('integrations.ai.import_subtitle') }}</p>
+      <h1 class="text-2xl font-semibold">{{ t(enabled ? 'cash_intake.import_title' : 'integrations.ai.import_title') }}</h1>
+      <p class="text-sm text-neutral-500 mt-0.5">{{ t(enabled ? 'cash_intake.import_subtitle' : 'integrations.ai.import_subtitle') }}</p>
     </div>
+
+    <section v-if="available && canExtract && aiConfigured" class="mb-4 space-y-2 rounded-md border border-primary-200 bg-primary-50 p-4 text-sm">
+      <label class="flex items-start gap-2 font-medium">
+        <input v-model="enabled" type="checkbox" class="mt-0.5 h-4 w-4 accent-primary-600" :disabled="aiBusy || cashLoading" data-test="cash-review" />
+        {{ t('cash_intake.enable') }}
+      </label>
+      <p v-if="enabled" class="text-xs text-neutral-600">{{ t('cash_intake.review_hint') }}</p>
+      <label v-if="automatic" class="flex items-start gap-2 font-medium text-warning-700">
+        <input v-model="autoIssue" type="checkbox" class="mt-0.5 h-4 w-4 accent-primary-600" :disabled="aiBusy" data-test="cash-auto" />
+        {{ t('cash_intake.automatic') }}
+      </label>
+      <RouterLink v-if="auth.canWrite('settings.company.write')" to="/admin/settings?tab=cash-intake" class="inline-block text-xs text-primary-700 underline">
+        {{ t('cash_intake.settings') }}
+      </RouterLink>
+    </section>
 
     <div v-if="lastBatch" class="mb-4 flex items-center justify-between gap-2 flex-wrap rounded-md border border-neutral-200 bg-surface px-4 py-2.5 text-sm">
       <span class="text-neutral-700">
@@ -504,8 +537,8 @@ watch(() => suppliers.currentSupplierId, () => {
 
     <!-- AI PDF extract (primární akce — jen když je aktivní provider nakonfigurován) -->
     <div v-if="canExtract && aiConfigured" data-test="ai-extraction-upload" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
-      <h2 class="text-sm font-medium text-neutral-700 mb-2">{{ t('integrations.ai.extract_title') }}</h2>
-      <p class="text-xs text-neutral-500 mb-4">{{ t('integrations.ai.extract_hint') }}</p>
+      <h2 class="text-sm font-medium text-neutral-700 mb-2">{{ t(enabled ? 'cash_intake.extract_title' : 'integrations.ai.extract_title') }}</h2>
+      <p class="text-xs text-neutral-500 mb-4">{{ t(enabled ? 'cash_intake.extract_hint' : 'integrations.ai.extract_hint') }}</p>
 
       <div class="space-y-3">
         <div v-if="spreadsheetPicked" data-test="ai-spreadsheet-hint" class="rounded-md border border-primary-500/30 bg-primary-50 px-4 py-3 text-sm text-primary-700 space-y-2">
@@ -521,19 +554,19 @@ watch(() => suppliers.currentSupplierId, () => {
         </div>
         <div v-if="!quotaExhausted" class="flex flex-wrap gap-2 justify-end">
           <!-- Z „Vyfotit“ jde fotka už ořezaná, do ořezu podruhé nemá chodit. -->
-          <CapturePhotoButton :disabled="aiBusy" @captured="(f: File) => useAiFiles([f])" />
+          <CapturePhotoButton :disabled="aiBusy || cashLoading" @captured="(f: File) => useAiFiles([f])" />
         </div>
         <label class="block border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition"
           :class="aiDragOver
             ? 'border-primary-500 bg-primary-50'
             : 'border-neutral-300 hover:border-primary-400 hover:bg-primary-50/30'"
           @dragenter="onAiDragEnter" @dragover="onAiDragOver" @dragleave="onAiDragLeave" @drop="onAiDrop">
-          <input type="file" :disabled="quotaExhausted" multiple accept="application/pdf,.pdf,image/*,.isdoc,.isdocx" @change="onAiPdfPick" class="hidden" />
+          <input type="file" :disabled="quotaExhausted || cashLoading" multiple accept="application/pdf,.pdf,image/*,.isdoc,.isdocx" @change="onAiPdfPick" class="hidden" />
           <svg class="w-8 h-8 mx-auto text-neutral-400 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
             <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 0 1-.88-7.9 5 5 0 0 1 9.9-1A5.5 5.5 0 0 1 18.5 16H17m-5-4v9m0-9l-3 3m3-3l3 3" />
           </svg>
           <div class="text-sm font-medium text-neutral-700">
-            {{ aiPdfFile ? aiPdfFile.name : t('integrations.ai.drop_pdf') }}
+            {{ aiPdfFile ? aiPdfFile.name : t(enabled ? 'cash_intake.drop' : 'integrations.ai.drop_pdf') }}
           </div>
           <div v-if="aiPdfFile" class="text-xs text-neutral-500 mt-1">{{ Math.round(aiPdfFile.size / 1024) }} kB</div>
         </label>
@@ -558,7 +591,7 @@ watch(() => suppliers.currentSupplierId, () => {
         <button type="button" @click="runAiExtract" :disabled="!canStartExtraction || !aiPdfFile || aiBusy"
                 :class="[btnFilled('primary'), 'w-full whitespace-nowrap']">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.upload" /></svg>
-          {{ aiExtracting ? t('integrations.ai.extracting') : t('integrations.ai.run_extract') }}
+          {{ aiExtracting ? t('integrations.ai.extracting') : t(enabled ? 'cash_intake.extract' : 'integrations.ai.run_extract') }}
         </button>
       </div>
 
@@ -612,7 +645,10 @@ watch(() => suppliers.currentSupplierId, () => {
                   <template v-else>—</template>
                 </td>
                 <td class="px-2 py-1.5">
-                  <select v-if="canEditKind && item.status === 'ok' && item.result?.purchase_invoice_id && !item.result?.target_supplier_id && item.result?.document_kind !== 'advance'"
+                  <RouterLink v-if="item.result?.purchase_invoice_id && !item.result.target_supplier_id && cashDocuments[item.result.purchase_invoice_id]"
+                    :to="{ path: '/accounting/cash', query: { document_id: cashDocuments[item.result.purchase_invoice_id] } }"
+                    class="text-primary-700 underline">{{ t('cash_intake.voucher') }} #{{ cashDocuments[item.result.purchase_invoice_id] }}</RouterLink>
+                  <select v-else-if="canEditKind && !item.result?.duplicate && item.status === 'ok' && item.result?.purchase_invoice_id && !item.result?.target_supplier_id && item.result?.document_kind !== 'advance'"
                     :value="item.result.document_kind"
                     :disabled="kindBusyKey === `b${idx}`"
                     @change="changeKind(item.result, `b${idx}`, ($event.target as HTMLSelectElement).value as PurchaseDocumentKind)"
@@ -631,7 +667,7 @@ watch(() => suppliers.currentSupplierId, () => {
                   <span v-if="item.status === 'ok' && item.result?.target_supplier_id" class="text-[11px] text-primary-700 whitespace-nowrap">
                     {{ targetLabel(item.result) }}
                   </span>
-                  <RouterLink v-else-if="item.status === 'ok' && item.result?.purchase_invoice_id"
+                  <RouterLink v-else-if="item.status === 'ok' && item.result?.purchase_invoice_id && !cashDocuments[item.result.purchase_invoice_id]"
                     :to="`/purchase-invoices/${item.result.purchase_invoice_id}`"
                     class="text-primary-600 hover:underline whitespace-nowrap">
                     {{ t('integrations.ai.open') }} #{{ item.result.purchase_invoice_id }}
@@ -654,7 +690,7 @@ watch(() => suppliers.currentSupplierId, () => {
         <!-- Souhrn dokončené dávky + proklik na celou dávku v seznamu přijatých -->
         <div v-if="batchDone && aiBatchId" class="mt-3 flex items-center justify-between gap-2 flex-wrap rounded-md bg-success-50 border border-success-500/40 px-3 py-2">
           <span class="text-sm text-success-700">
-            ✓ {{ t('integrations.ai.batch_summary', { ok: batchOkCount, failed: batchFailedCount }) }}
+            ✓ {{ batchSummary }}
           </span>
           <div class="flex flex-wrap gap-2">
             <button v-if="batchInvoiceIds.length" type="button" :class="[btnOutlineSm('warning'), 'whitespace-nowrap']" @click="openReview(batchInvoiceIds)">
@@ -674,18 +710,21 @@ watch(() => suppliers.currentSupplierId, () => {
 
       <div v-if="aiResult" class="mt-4 pt-4 border-t border-neutral-100">
         <div v-if="aiResult.ok" class="rounded-md bg-success-50 border border-success-500/40 px-3 py-2 text-sm text-success-600">
-          <strong>✓ {{ t('integrations.ai.extract_success') }}</strong>
+          <strong>✓ {{ t(aiResult.duplicate ? 'cash_intake.existing' : enabled ? 'cash_intake.loaded' : 'integrations.ai.extract_success') }}</strong>
           <span v-if="aiResult.target_supplier_id" class="ml-3">{{ targetLabel(aiResult) }}</span>
-          <button v-if="aiResult.purchase_invoice_id && !aiResult.target_supplier_id" type="button" @click="gotoInvoice(aiResult.purchase_invoice_id!)"
+          <RouterLink v-if="aiResult.purchase_invoice_id && !aiResult.target_supplier_id && cashDocuments[aiResult.purchase_invoice_id]"
+            :to="{ path: '/accounting/cash', query: { document_id: cashDocuments[aiResult.purchase_invoice_id] } }"
+            class="ml-3 underline">{{ t('cash_intake.voucher') }} #{{ cashDocuments[aiResult.purchase_invoice_id] }}</RouterLink>
+          <button v-else-if="aiResult.purchase_invoice_id && !aiResult.target_supplier_id" type="button" @click="gotoInvoice(aiResult.purchase_invoice_id!)"
                   class="ml-3 cursor-pointer underline hover:text-success-700">
             {{ t('integrations.ai.go_to_invoice') }} #{{ aiResult.purchase_invoice_id }}
           </button>
-          <button v-if="aiResult.purchase_invoice_id && !aiResult.duplicate && !aiResult.target_supplier_id" type="button"
+          <button v-if="aiResult.purchase_invoice_id && !cashDocuments[aiResult.purchase_invoice_id] && !aiResult.duplicate && !aiResult.target_supplier_id" type="button"
                   @click="openReview([aiResult.purchase_invoice_id!])"
                   class="ml-3 cursor-pointer underline hover:text-success-700">
             {{ t('purchase_invoice.extraction_review.open') }}
           </button>
-          <div v-if="canEditKind && aiResult.purchase_invoice_id && !aiResult.target_supplier_id && aiResult.document_kind && aiResult.document_kind !== 'advance'"
+          <div v-if="canEditKind && !aiResult.duplicate && aiResult.purchase_invoice_id && !cashDocuments[aiResult.purchase_invoice_id] && !aiResult.target_supplier_id && aiResult.document_kind && aiResult.document_kind !== 'advance'"
                class="mt-2 flex items-center gap-2 flex-wrap text-neutral-700">
             <label class="text-xs">{{ t('integrations.ai.col_kind') }}</label>
             <select :value="aiResult.document_kind"
@@ -774,6 +813,9 @@ watch(() => suppliers.currentSupplierId, () => {
       :plan="splitEditor.plan" :error="splitEditor.error" :loading="splitEditor.loading" :initial-ranges="splitRanges"
       :can-suggest-with-ai="canStartExtraction" :confirmation-unavailable="capturePreviewOnlyReason"
       @close="splitEditor = null" @confirm="runPdfSplit" @suggest="requestSplitPlan(true)" />
+    <CashIntakeModal v-if="batch" :invoice-ids="batch.ids" :source="batch.direct ? 'cash' : 'import'"
+      :register-id="cashSource ? cashRegisterId : undefined" :settings="settings" :automatic="batch.automatic"
+      @converted="converted" @close="batch = undefined; loadLastBatch()" />
     <ExtractionReviewModal v-if="reviewIds" :invoice-ids="reviewIds" :only-flagged="!auth.isClientRole" @close="reviewIds = null" />
   </div>
 </template>

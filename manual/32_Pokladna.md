@@ -290,6 +290,33 @@ Zaúčtovaný doklad nelze opravit ani smazat. Opravuje se stornem.
 
 **Jak poznáte, že je hotovo:** Příloha je v sekci vidět. Odpojení soubor nemaže, jen zruší vazbu.
 
+### 32.9.1 AI účtenky a hromadná úhrada z pokladny
+
+**Máte skeny a ještě jste je nezadali?** V `Peníze → Pokladna` vyberte korunovou pokladnu a klikněte na **AI účtenky**. Máte-li doklady už v přijatých fakturách, znovu je nenahrávejte. V `Nákup → Přijaté faktury` zaškrtněte řádky a použijte **Uhradit z pokladny**. U vyfiltrované dávky lze otevřít také **Pokladna pro načtené doklady**.
+
+1. Pro nové účtenky použijte [AI import](25_AI_extrakce.md). Nahrajte PDF nebo fotografie. Obsahuje-li PDF několik samostatných účtenek, před vytěžením ověřte rozdělení stran. Dvě strany jednoho dokladu ponechte spolu.
+2. V okně **Kontrola dokladů pro pokladnu** ověřte pokladnu a datum. Samostatný VPD přebírá datum účtenky. U úhrad faktur lze zadat jedno společné datum skutečné hotovostní platby. Prázdné pole použije datum vystavení každého dokladu. Při různých dnech plateb rozdělte výběr na více dávek.
+3. Projděte záložky **Pokladna**, **Faktury**, **Kartou**, **Ke kontrole** a **Duplicity**. Porovnejte částku, dodavatele a číslo se skenem přes **Originál a oprava**. Samotné uvedení hotovosti jako způsobu platby ještě nedokládá, že k úhradě došlo.
+4. U každého dokladu zvolte postup podle tabulky. U samostatného nákupu můžete upravit **Kontaci a dimenze**. Po změně voleb použijte **Přepočítat náhled**. Pokud chcete doklady ještě projít v pokladně, zvolte pro samostatné VPD **Uložit jako koncepty**.
+5. Zkontrolujte počet a celkovou částku. **Zpracovat vybrané** zahrne označené řádky ze všech záložek. Zaškrtnutí v záhlaví mění výběr pouze na aktuální záložce. Volba konceptů se týká jen samostatných VPD. Potvrzená úhrada faktury vystaví doklad rovnou.
+6. V **Hotovo** otevřete výsledek. Sken z hlavního PDF přijatého dokladu se připojí k VPD. Najdete ho i po rozbalení řádku v pokladně v **Přílohách**. Další přílohy přijaté faktury zůstávají u ní.
+
+| Volba | Kdy ji použít | Co vznikne |
+|---|---|---|
+| Samostatný VPD | Jednoduchá tuzemská hotovostní účtenka v Kč, zatím v konceptu | Nákup v pokladně. Původní koncept v přijatých dokladech se stornuje a zůstane dohledatelný. Při uložení konceptu VPD se stav hotovosti změní až jeho vystavením. |
+| Uhradit z pokladny | Faktura nebo účtenka, kterou chcete vést v přijatých dokladech | Jeden VPD na zbývající částku každého dokladu. Nákup a DPH zůstávají na přijatém dokladu. VPD zaznamená úhradu. |
+| Ponechat fakturu | Doklad vyžaduje doplnění nebo jiný způsob úhrady | V pokladně nevznikne žádný pohyb. Doklad dořešíte v přijatých fakturách. |
+
+**Příklad.** Z pěti nahraných dokladů jsou dva paragony placené firemní hotovostí, jedna hotově zaplacená faktura, jeden nákup kartou a jedna účtenka pracovníka, kterou platil ze svého. Po potvrzení prvních tří vzniknou dva nákupy a jedna úhrada faktury. Platbu kartou ověřte proti karetní nebo bankovní transakci. U pracovníka nejdřív ověřte, kdy a jak mu firma výdaj proplatila.
+
+**Kdy zvolit přijatý doklad.** Přes přijaté doklady zpracujte zejména více nákladových účtů či rozpis dimenzí po položkách, sklad, objednávku, majetek, odpočet záloh, zaokrouhlení nebo zvláštní režim DPH. Pokud pokladna odmítne samostatný nákup s DPH, ponechte daňové údaje na přijatém dokladu a zvolte jeho úhradu. Cizoměnové faktury kontrolujte jednotlivě. U podporované úhrady v Kč náhled používá kurz faktury. Pokud korunová částka nesouhlasí s vyplacenou hotovostí, řádek vynechte.
+
+**Schvalování a bezpečnost.** Ve firmě se schvalováním zpracujte doklad přes přijaté faktury. Vyžaduje-li doklad schválení, po potvrzení se předá ke schválení bez VPD. Po schválení zkontrolujte jeho stav a případnou úhradu zadejte znovu jen u neuhrazených dokladů. Platby zadržené ve Flow a aktivní bankovní příkazy nejdříve prověřte. Platby kartou, převodem, vratky a výběry z bankomatu nejsou hotovostní nákupy.
+
+**Jak pokračovat po chybě.** Úspěšné řádky zůstanou zpracované. U chybných opravte údaje a obnovte náhled. Při výpadku spojení před dalším pokusem ověřte **Hotovo**, příslušnou fakturu a pokladnu. Stejný požadavek na již vytvořený doklad další VPD nevystaví. Pokud se doklad od náhledu změnil, vyžaduje novou kontrolu. U duplicity porovnejte původní PDF a číslo dokladu. Chybný vystavený VPD opravte v pokladně stornem. Dokud je účtenka převedená na VPD, nelze ji současně obnovit jako přijatou fakturu.
+
+**Oprávnění.** Účetní potřebuje přístup k pokladně, zápis pokladních dokladů a přijatých faktur včetně změny stavu. Pro připojení originálu je třeba čtení dokumentů, nahrávání a propojování. Pro vytěžení potřebuje také příslušné oprávnění k importu a nastaveného poskytovatele AI. [Firemní nastavení](96_Nastaveni.md) určuje, kdy se nabídne kontrola a kdy lze účtenky vystavovat automaticky.
+
 ## 32.10 Když něco nejde
 
 <!-- cols: 30 34 36 -->
@@ -308,7 +335,7 @@ Zaúčtovaný doklad nelze opravit ani smazat. Opravuje se stornem.
 | Storno se nepovede, období je uzamčené | Zámek zasahuje i aktuální datum | Posuňte zámek v nastavení účetnictví. Jinak se protizápis datuje do prvního otevřeného data. |
 | Storno úhrady zálohy se odmítne | Ze zálohy už vznikl finální doklad nebo daňový doklad k platbě | Nejdřív zrušte navazující doklad (hláška uvádí jeho číslo). |
 | Rušení hotovostního vyrovnání faktury se zastaví chybou o období | Zápis je v uzavřeném období nebo za zámkem | Vyřešte pokladní doklad v otevřeném období, pak teprve fakturu (viz [§ 32.11.7](#32117-doklad-vznikly-z-faktury-hotovostni-vyrovnani)). |
-| Úhradu cizoměnové faktury z pokladny aplikace odmítne | Pokladna ji neumí | Platbu zaevidujte přes banku. |
+| Úhradu cizoměnové faktury z pokladny aplikace odmítne | Měna, kurz nebo dřívější úhrada neodpovídají podporované kombinaci | Zkontrolujte měnu pokladny, skutečně vyplacenou částku a zůstatek faktury. Bankovní platbu evidujte přes banku. |
 | Doklad nejde smazat | Zaúčtovaný doklad se maže jen s právem trvalého mazání | Použijte storno. |
 
 ## 32.11 Podrobnosti a pravidla

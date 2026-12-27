@@ -8,7 +8,8 @@ import type { AiExtractionStatus } from '@/api/integrations'
 import AiImport from '../AiImport.vue'
 import { windowContextKey } from '@/workspace/windowContext'
 
-const m = vi.hoisted(() => ({ status: vi.fn(), extract: vi.fn(), plan: vi.fn(), extractParts: vi.fn(), batches: vi.fn(), push: vi.fn() }))
+const m = vi.hoisted(() => ({ settings: vi.fn(), status: vi.fn(), extract: vi.fn(), plan: vi.fn(), extractParts: vi.fn(), batches: vi.fn(), push: vi.fn() }))
+vi.mock('@/api/cashIntake', () => ({ cashIntakeApi: { settings: m.settings } }))
 vi.mock('@/api/integrations', () => ({ integrationsApi: { getAiExtractionStatus: m.status, extractPdfAi: m.extract, planPdfAi: m.plan, extractPdfAiParts: m.extractParts } }))
 vi.mock('@/api/purchaseInvoices', () => ({ purchaseInvoicesApi: { listImportBatches: m.batches } }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: m.push }) }))
@@ -28,7 +29,9 @@ function setupRole(client = true) {
   return auth
 }
 async function mountPage() {
-  const w = mount(AiImport, { global: { stubs: { RouterLink: true, ExtractionReviewModal: true, Modal: { template: '<div><slot /><slot name="footer" /></div>' } } } })
+  const w = mount(AiImport, { global: { stubs: { RouterLink: true, ExtractionReviewModal: true,
+    CashIntakeModal: { name: 'CashIntakeModal', props: ['invoiceIds', 'automatic', 'source'], template: '<div />' },
+    Modal: { template: '<div><slot /><slot name="footer" /></div>' } } } })
   await flushPromises()
   return w
 }
@@ -140,7 +143,7 @@ describe('klientský AI import přijatých faktur', () => {
     ] })
     await w.get('[data-testid="pdf-split-confirm"]').trigger('click')
     await flushPromises()
-    expect(m.extractParts).toHaveBeenCalledExactlyOnceWith(file, undefined, expect.any(String), true, ['1-2', '3-4'])
+    expect(m.extractParts).toHaveBeenCalledExactlyOnceWith(file, undefined, expect.any(String), true, ['1-2', '3-4'], false)
     expect(m.extract).not.toHaveBeenCalled()
     expect(w.get('[data-test="ai-extraction-upload"]').text()).toContain('synthetic-single.pdf')
     expect(w.get('[data-testid="pdf-split-results"]').text()).toContain('synthetic failure')
@@ -183,8 +186,37 @@ describe('klientský AI import přijatých faktur', () => {
     await pickFiles(w, ['synthetic.pdf'])
     await w.findAll('button').find(b => b.text().includes('integrations.ai.run_extract'))!.trigger('click')
     await flushPromises()
-    expect(m.extract).toHaveBeenCalledWith(expect.any(File), undefined, expect.any(String), false)
+    expect(m.extract).toHaveBeenCalledWith(expect.any(File), undefined, expect.any(String), false, false)
     expect(m.status).toHaveBeenCalledTimes(2)
+    w.unmount()
+  })
+
+  it('dávka pro pokladnu ponechá koncepty a automatiku povolí jen novým dokladům v aktuální firmě', async () => {
+    const auth = setupRole(false)
+    Object.assign(auth.permissions, {
+      cash: 2, 'cash.document.write': 2, 'purchase_invoices.transition': 2,
+      documents: 2, 'documents.upload': 2, 'documents.move': 2,
+    })
+    m.settings.mockResolvedValue({ mode: 'auto', auto_issue: true, cash_register_id: 8 })
+    m.extract.mockResolvedValueOnce({ ok: true, purchase_invoice_id: 11, source: 'ai' })
+      .mockResolvedValueOnce({ ok: true, purchase_invoice_id: 12, source: 'ai', duplicate: true, cash_document_id: 92 })
+      .mockResolvedValueOnce({ ok: true, purchase_invoice_id: 13, source: 'ai', target_supplier_id: 2 })
+    const w = await mountPage()
+    expect(w.get('[data-test="cash-auto"]').element).toHaveProperty('checked', true)
+    await pickFiles(w, ['cash1.pdf', 'cash2.pdf', 'cash3.pdf'])
+    await w.findAll('button').find(b => b.text().includes('integrations.ai.batch_run'))!.trigger('click')
+    await flushPromises()
+    expect(m.extract).toHaveBeenCalledTimes(3)
+    expect(m.extract).toHaveBeenCalledWith(expect.any(File), undefined, expect.any(String), false, true)
+    const modal = w.getComponent({ name: 'CashIntakeModal' })
+    expect(modal.props()).toMatchObject({ automatic: true, invoiceIds: [11], source: 'import' })
+    expect(w.text()).toContain('cash_intake.batch_summary{"ok":2,"duplicates":1,"failed":0}')
+    expect(w.html()).not.toContain('/purchase-invoices/12')
+    modal.vm.$emit('close')
+    await flushPromises()
+    await w.findAll('button').find(b => b.text().includes('purchase_invoice.extraction_review.open_count'))!.trigger('click')
+    await flushPromises()
+    expect(w.getComponent({ name: 'CashIntakeModal' }).props('automatic')).toBe(false)
     w.unmount()
   })
 
@@ -196,7 +228,7 @@ describe('klientský AI import přijatých faktur', () => {
     await pickFiles(w, ['synthetic.pdf'])
     await w.findAll('button').find(b => b.text().includes('integrations.ai.run_extract'))!.trigger('click')
     await flushPromises()
-    expect(m.extract).toHaveBeenCalledWith(expect.any(File), undefined, expect.any(String), true)
+    expect(m.extract).toHaveBeenCalledWith(expect.any(File), undefined, expect.any(String), true, false)
     w.unmount()
   })
 
@@ -209,7 +241,7 @@ describe('klientský AI import přijatých faktur', () => {
     await pickFiles(w, ['synthetic.pdf'])
     await w.findAll('button').find(b => b.text().includes('integrations.ai.run_extract'))!.trigger('click')
     await flushPromises()
-    expect(m.extract).toHaveBeenCalledWith(expect.any(File), 'synthetic-model', expect.any(String), false)
+    expect(m.extract).toHaveBeenCalledWith(expect.any(File), 'synthetic-model', expect.any(String), false, false)
     expect(w.find('[data-test="client-ai-limit-reached"]').exists()).toBe(false)
     w.unmount()
   })
