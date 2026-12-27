@@ -343,6 +343,23 @@ describe('IncomeTaxReport.vue: rodná čísla rodiny', () => {
       expect(page.error).toBe('zaneprázdněno')
     })
 
+    it('obnova nesmaže hlášku uložení, které běželo už na jejím začátku', async () => {
+      const page = await open() as Page & { reopenClosing: () => Promise<void> }
+      m.reopenClosing.mockReset().mockImplementation(async () => closing(2))
+      page.inputs.notes = 'rozepsané'
+      let fail: (reason: unknown) => void = () => {}
+      m.saveInputs.mockImplementation(() => new Promise((_, reject) => { fail = reject }))
+      const saving = page.save()
+      await flushPromises()
+      const action = page.reopenClosing()
+      await flushPromises()
+      fail(new Error('zaneprázdněno'))
+      expect(await saving).toBe(false)
+      await action
+      expect(page.error).toBe('zaneprázdněno')
+      expect(page.inputs.notes).toBe('rozepsané')
+    })
+
     it('otevření uzávěrky zruší hlášku předchozí akce a úpravu uzávěrky rozepsanou během obnovy nechá', async () => {
       const page = await open() as Page & { reopenClosing: () => Promise<void>; closing: { opening_balances: Record<string, number> } }
       m.reopenClosing.mockReset().mockImplementation(async () => closing(2))

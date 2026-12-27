@@ -591,12 +591,13 @@ async function load() {
 /**
  * Obnoví přiznání po akci, která ho na serveru změnila (uzávěrka, zálohy, evidence ztrát). Úplné načtení by odpojilo
  * formulář a zahodilo rozepsané změny i nečitelný text, proto se při nich převezme jen to, co uživatel neupravil.
- * `quiet` formulář ani hlášku nemění nikdy. Patří k akcím, které samy nic nepředvyplnily: verzi přiznání mohly na serveru
+ * `quiet` formulář nikdy neodpojí a dosavadní hlášku nesmaže. Patří k akcím, které samy nic nepředvyplnily: verzi přiznání mohly na serveru
  * změnit taky, předpisy záloh se totiž párují s platbami při každém čtení.
  */
 async function reloadAfterAction(quiet = false): Promise<void> {
   if (!quiet && !hasUnsavedEdits() && !hasUnsavedClosing() && !unreadableOverrideDates.size) return load()
-  const startRuns = savingRuns
+  // Právě běžící uložení se počítá taky, jeho hláška musí zůstat.
+  const startRuns = savingRuns - (saving.value ? 1 : 0)
   try {
     for (;;) {
       if (saving.value) await new Promise<void>((resolve) => { watch(saving, () => resolve(), { once: true }) })
