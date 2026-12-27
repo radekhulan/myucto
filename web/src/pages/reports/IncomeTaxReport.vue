@@ -2591,7 +2591,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           <p v-if="overridesMsg" class="text-xs text-primary-600 mb-2">{{ overridesMsg }}</p>
 
           <!-- Editor rozhodnutí (nové / úprava) -->
-          <div v-if="editingOverrideId !== null" class="mb-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 grid grid-cols-2 md:grid-cols-6 gap-2 items-end">
+          <div v-if="editingOverrideId !== null" class="mb-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 grid grid-cols-2 md:grid-cols-6 gap-2 items-start">
             <label class="text-xs">{{ t('taxReturn.overrides_from') }}
               <DateInput v-model="overrideForm.effective_from" class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm" /></label>
             <label class="text-xs">{{ t('taxReturn.overrides_to') }}
