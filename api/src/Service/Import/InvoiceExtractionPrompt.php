@@ -714,24 +714,28 @@ EOT;
         return $schema;
     }
 
-    /**
-     * Prioritní hlavička promptu s tenant info — říká AI, že tato firma je VŽDY
-     * odběratel (customer), NIKDY dodavatel. 1:1 zrcadlo
-     * {@see AnthropicClient::buildTenantContextBlock()}; při chybě DB vrací ''.
-     */
-    public static function tenantContext(Connection $db, int $supplierId, string $tenantRole = LlmGatewayInterface::TENANT_ROLE_BUYER): string
-    {
+    public static function tenantContext(
+        Connection $db,
+        int $supplierId,
+        string $tenantRole = LlmGatewayInterface::TENANT_ROLE_BUYER,
+        bool $forOllama = false,
+    ): string {
         try {
             $stmt = $db->pdo()->prepare('SELECT company_name, ic, dic, ai_extraction_notes FROM supplier WHERE id = ?');
             $stmt->execute([$supplierId]);
             $t = $stmt->fetch(\PDO::FETCH_ASSOC);
         } catch (\Throwable) {
-            return '';
-        }
-        if ($t === false) {
-            return '';
+            $t = false;
         }
         $notes = self::tenantNotes($t['ai_extraction_notes'] ?? null);
+        if ($forOllama && $tenantRole === LlmGatewayInterface::TENANT_ROLE_BUYER) {
+            return "PŘIJATÁ FAKTURA: obě strany urči výhradně podle dokladu.\n"
+                . "- Do `vendor` patří vystavitel. Do `customer` opiš skutečného odběratele z bloku Odběratel, Zákazník nebo Bill to.\n"
+                . "- Je-li uveden jen název nebo jméno odběratele, vyplň pouze `customer.company_name`. Všechny chybějící údaje ponech `null`.\n"
+                . "- Pokud odběratel chybí nebo je nečitelný, ponech všechna jeho pole `null`. Údaje z poznámek ani od dodavatele do nich nedoplňuj.\n"
+                . "- Číslo dokladu opiš znak po znaku. Zachovej lomítka a úvodní nuly, rozlišuj O/0 a I/1. U DIČ zachovej vytištěnou předponu země.\n\n"
+                . $notes;
+        }
         if (empty($t['company_name']) && empty($t['ic'])) {
             // Bez identity firmy nemá kontextový blok co říct, poznámky ale dávají smysl i tak.
             return $notes;
