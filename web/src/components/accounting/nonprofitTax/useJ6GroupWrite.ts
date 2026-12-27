@@ -33,6 +33,8 @@ export interface J6GroupCheckResult {
   refusedIds: string[]
   /** Přijaté řádky se znaménkem opačným k volbě úroku nebo daně (s částkou řádku): před zápisem je uživatel potvrdí, nebo vyřadí. */
   opposite: { id: string; amount: number }[]
+  /** Součet řádků k zápisu v haléřích přes všechny dávky; `deductible` = jejich uznatelná část, null = skupina výnosů. */
+  totals: { amount: number; deductible: number | null }
 }
 
 export interface J6GroupTemplate {
@@ -89,7 +91,8 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
       if (active(current) && at.left()) reset()
       return !active(current)
     }
-    const out: J6GroupCheckResult = { revision, batches: [], writable: 0, refused: 0, errors: [], lines: {}, exceptions: 0, unselected: 0, excluded: 0, refusedIds: [], opposite: [] }
+    const out: J6GroupCheckResult = { revision, batches: [], writable: 0, refused: 0, errors: [], lines: {}, exceptions: 0, unselected: 0, excluded: 0, refusedIds: [], opposite: [],
+      totals: { amount: 0, deductible: request.deductible === null ? null : 0 } }
     try {
       let after: string | null = null
       do {
@@ -119,6 +122,8 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
           Object.assign(out.lines, contextMap(checked.lines))
           if (checked.decisions.length) out.batches.push(checked.decisions)
           out.writable += checked.decisions.length
+          out.totals.amount += checked.totals.amount_cents
+          if (out.totals.deductible !== null) out.totals.deductible += checked.totals.deductible_cents ?? 0
           done.value += checked.checked
         }
         // Stejný kurzor znovu by znamenal zacyklení.

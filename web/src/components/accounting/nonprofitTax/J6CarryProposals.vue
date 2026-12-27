@@ -2,11 +2,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
-import type { J6Draft, J6DraftEnvelope, J6Proposal, J6ProposalIdentity } from '@/api/nonprofitTaxJ6Types'
+import type { J6Draft, J6DraftEnvelope, J6PoolKind, J6Proposal, J6ProposalIdentity } from '@/api/nonprofitTaxJ6Types'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { useToast } from '@/composables/useToast'
 import { j6FieldLabel } from '@/utils/nonprofitTaxRestore'
+import { titleLabel } from './j6Labels'
+import { restoreNames, restoreRecordLabel, type RestoreNames } from './j6RestoreLabels'
 
 /**
  * Návrhy přenosu po obnově konceptu (#451): rozhodnutí, činnosti a financování, která obnova
@@ -23,8 +25,10 @@ const toast = useToast()
 const MAX_BATCH = 500
 
 const rows = ref<J6Proposal[]>([])
+const names = ref<RestoreNames>(restoreNames({}))
 const after = ref<string | null>(null)
 const loading = ref(false)
+const retry = ref(false)
 /** Návrhy čekající na potvrzení v dialogu (použít, nebo zahodit). */
 const pending = ref<{ apply: J6Proposal[]; dismiss: J6Proposal[] } | null>(null)
 let ticket = 0
@@ -38,7 +42,7 @@ function setWriting(value: boolean) {
 const applicableRows = computed(() => rows.value.filter(applicable).slice(0, MAX_BATCH))
 const shownBatch = computed(() => rows.value.slice(0, MAX_BATCH))
 
-watch(() => props.draft.id + ':' + props.draft.revision_no, () => { void load() })
+watch(() => [props.supplierId, props.periodId, props.draft.id, props.draft.revision_no].join(':'), () => { void load() })
 watch(loading, value => emit('busy', value))
 onMounted(() => { void load() })
 // Pracovní plocha seznam odpojí i uprostřed požadavku (nové načtení přehledu); bez ohlášení by zůstala zablokovaná.
@@ -48,17 +52,13 @@ onBeforeUnmount(() => {
   setWriting(false)
 })
 
-function money(cents: number | null | undefined): string {
-  return cents === null || cents === undefined ? '—' : new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'CZK' }).format(cents / 100)
-}
+/** Klíč návrhu: řádek, druh činnosti, druh fondu|kotva, nebo zdroj|náklad. */
 function label(row: J6Proposal): string {
-  const summary = row.detail.row
-  if (row.record_kind === 'decision') return summary ? [summary.date, summary.account_code, money(summary.amount_cents)].filter(Boolean).join(' · ') : row.record_key
-  if (row.record_kind === 'activity') return t('nonprofitTaxJ6.restore.activityLabel', { id: row.record_key })
-  const [first, second] = row.record_key.split('|')
-  return row.record_kind === 'pool'
-    ? t('nonprofitTaxJ6.restore.poolLabel', { kind: t('nonprofitTaxJ6.restore.poolKinds.' + first), anchor: second ?? '' })
-    : t('nonprofitTaxJ6.restore.linkLabel', { source: first, cost: second ?? '' })
+  const [first = '', second = ''] = row.record_key.split('|')
+  const record = row.record_kind === 'activity' ? { activity_kind_id: first }
+    : row.record_kind === 'pool' ? { pool_kind: first as J6PoolKind, anchor: second }
+      : row.record_kind === 'link' ? { source_id: first, cost_id: second } : { source_id: first, row: row.detail.row }
+  return restoreRecordLabel(t, locale.value, { ...record, vanished: row.vanished }, names.value)
 }
 function applicable(row: J6Proposal): boolean {
   return row.record_kind === 'activity' || row.candidate_key !== null
@@ -70,13 +70,24 @@ function identity(row: J6Proposal): J6ProposalIdentity {
 async function load(cursor: string | null = null) {
   const current = ++ticket
   loading.value = true
+  if (cursor === null) {
+    pending.value = null
+    after.value = null
+    rows.value = []
+    names.value = restoreNames({})
+    retry.value = false
+  }
   try {
     const page = await nonprofitTaxJ6Api.proposals(props.supplierId, props.periodId, props.draft.id, cursor)
     if (current !== ticket) return
     rows.value = cursor === null ? page.rows : [...rows.value, ...page.rows]
+    names.value = restoreNames(page, cursor === null ? undefined : names.value)
     after.value = page.after
   } catch (value) {
-    if (current === ticket) emit('failed', value)
+    if (current === ticket) {
+      retry.value = cursor === null
+      emit('failed', value)
+    }
   } finally {
     if (current === ticket) loading.value = false
   }
@@ -124,9 +135,9 @@ defineExpose({ reload: () => load() })
       <li v-for="row in rows" :key="row.record_kind + '|' + row.record_key" data-test="carry-proposal" class="rounded-lg border border-warning-200 bg-surface p-3 text-neutral-800">
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <p class="font-medium">{{ t('nonprofitTaxJ6.proposals.kinds.' + row.record_kind) }} · <span class="font-mono" data-test="carry-proposal-label">{{ label(row) }}</span></p>
+            <p class="font-medium">{{ t('nonprofitTaxJ6.proposals.kinds.' + row.record_kind) }} · <span data-test="carry-proposal-label">{{ label(row) }}</span></p>
             <p class="text-xs text-neutral-600">{{ t('nonprofitTaxJ6.proposals.reasons.' + row.reason) }}</p>
-            <p v-if="row.detail.title" class="text-xs">{{ t('nonprofitTaxJ6.titleField') }}: {{ row.detail.title }}</p>
+            <p v-if="row.detail.title" data-test="carry-proposal-title" class="text-xs">{{ t('nonprofitTaxJ6.titleField') }}: {{ titleLabel(t, te, row.detail.title) }}</p>
             <p v-if="row.detail.review_fields?.length" class="text-xs text-warning-700">{{ t('nonprofitTaxJ6.restore.reviewFields', { fields: row.detail.review_fields.map(path => j6FieldLabel(t, te, path)).join(', ') }) }}</p>
             <p v-if="row.detail.period_record === 'superseded'" data-test="carry-proposal-superseded" class="text-xs text-warning-700">{{ t('nonprofitTaxPeriodRecords.proposalSuperseded') }}</p>
             <p v-if="row.detail.message" class="text-xs text-warning-700">{{ row.detail.message }}</p>
@@ -143,7 +154,10 @@ defineExpose({ reload: () => load() })
       </li>
     </ul>
     <div class="flex flex-wrap gap-2">
-      <button v-if="after" type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading" @click="load(after)">
+      <button v-if="retry" type="button" data-test="carry-proposals-retry" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading" @click="load()">
+        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('common.retry') }}
+      </button>
+      <button v-if="after" type="button" data-test="carry-proposals-next" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading" @click="load(after)">
         <svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}
       </button>
       <button v-if="applicableRows.length > 1" type="button" data-test="carry-proposal-apply-page" class="whitespace-nowrap" :class="btnOutline('success')" :disabled="props.disabled || loading" @click="resolve(applicableRows, [])">

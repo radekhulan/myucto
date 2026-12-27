@@ -483,7 +483,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     api.resolveProposals.mockResolvedValue(envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } }), 'narrow_vpp', 4))
     const w = render()
     await flushPromises()
-    expect(w.findAll('[data-test=carry-proposal-label]')[0]!.text()).toContain('nonprofitTaxJ6.restore.poolLabel')
+    expect(w.findAll('[data-test=carry-proposal-label]')[0]!.text()).toContain('nonprofitTaxJ6.funding.poolKinds.revenue')
     await w.get('[data-test=carry-proposal-dismiss-page]').trigger('click')
     // Zahození je nevratné: dialog v nebezpečné barvě a s počtem zahazovaných návrhů.
     expect(w.get('[data-dialog]').attributes('data-variant')).toBe('danger')

@@ -8,10 +8,13 @@ use MyInvoice\Action\Accounting\AccountingActionSupport;
 use MyInvoice\Http\Json;
 use MyInvoice\I18n\ErrorCatalog;
 use MyInvoice\I18n\Locale;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\NonprofitTaxPeriodRecordRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentConfirmationService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentDocumentRenderer;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentDraftQueryService;
@@ -45,6 +48,7 @@ use MyInvoice\Service\Tax\Nonprofit\Snapshot\SnapshotCursor;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
+use Psr\Log\LoggerInterface;
 use Slim\Psr7\Stream;
 
 final class J6NonprofitTaxAction
@@ -93,6 +97,9 @@ final class J6NonprofitTaxAction
         private readonly J6PeriodFundingService $periodFunding,
         private readonly NonprofitTaxPeriodRecordRepository $periodRecords,
         private readonly \MyInvoice\Infrastructure\Database\Connection $db,
+        private readonly ActivityLogger $activity,
+        private readonly IpMatcher $ipMatcher,
+        private readonly LoggerInterface $log,
     ) {}
 
     public function source(Request $request, Response $response, array $args): Response
@@ -178,8 +185,9 @@ final class J6NonprofitTaxAction
     {
         return $this->draftHandle($request, $response, false, function(int $supplier) use ($request, $args): array {
             $page = $this->queryInt($request, 'page', 0, 0, PHP_INT_MAX);
-            return ['kind' => (string) $args['kind']] + $this->drafts->restorePreviewPage($supplier, (int) $args['periodId'], (int) $args['draftId'],
+            $result = $this->drafts->restorePreviewPage($supplier, (int) $args['periodId'], (int) $args['draftId'],
                 $this->actor($request), (string) $args['token'], (string) $args['kind'], $page);
+            return ['kind' => (string) $args['kind']] + $result + $this->restoreContext($request, $supplier, $result['rows']);
         });
     }
 
@@ -192,6 +200,7 @@ final class J6NonprofitTaxAction
             if (!is_string($body['plan_hash'])) throw new \InvalidArgumentException('Restore plan hash is invalid.');
             $draft = $this->drafts->restore($supplier, (int) $args['periodId'], (int) $args['draftId'], $this->positive($body['expected_revision']),
                 $body['plan_hash'], $body['profile'] ?? null, $body['method'] ?? null, $this->actor($request));
+            $this->audit($request, 'nonprofit_tax.draft_restored', $draft, $body['expected_revision'], ['counts' => $draft['restore_counts']]);
             return $this->envelope($request, $draft);
         });
     }
@@ -204,7 +213,8 @@ final class J6NonprofitTaxAction
             $binding = $this->binding($request, $draft, 'draft', 'proposals', $limit);
             $after = $this->after($request, $binding);
             if ($after !== null && !is_array($after)) throw new \InvalidArgumentException('Proposal cursor is invalid.');
-            return $this->page($this->queries->proposalPage($this->context($request, $draft), $after, $limit), $binding);
+            $page = $this->queries->proposalPage($this->context($request, $draft), $after, $limit);
+            return $this->page($page, $binding) + $this->restoreContext($request, $supplier, self::proposalKeys($page['rows']));
         });
     }
 
@@ -230,8 +240,26 @@ final class J6NonprofitTaxAction
             $this->profile($body);
             $draft = $this->drafts->resetCurrent($supplier, (int) $args['periodId'], (int) $args['draftId'],
                 $this->positive($body['expected_revision']), $body['profile'] ?? null, $body['method'] ?? null, $this->actor($request));
+            $this->audit($request, 'nonprofit_tax.draft_reset', $draft, $body['expected_revision']);
             return $this->envelope($request, $draft);
         });
+    }
+
+    /**
+     * Záznam provedené obnovy nebo resetu v historii, až po commitu změny: jen koncept, revize a počty, žádné částky ani texty.
+     * Chyba záznamu odpověď nemění, skončí v logu aplikace.
+     */
+    private function audit(Request $request, string $action, array $draft, int $before, array $details = []): void
+    {
+        try {
+            $this->activity->log($action, $this->actor($request), 'accounting_period', $draft['period_id'],
+                ['draft_id' => $draft['id'], 'revision_before' => $before, 'revision_after' => $draft['revision_no']] + $details,
+                $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'), $draft['supplier_id']);
+        } catch (\Throwable $error) {
+            // Transakci volajícího, kterou databáze odvolala, tu nikdo nedokončí: chybu dostane její vlastník.
+            if ($this->db->pdo()->inTransaction() && TransactionFailure::aborted($error)) throw $error;
+            $this->log->error('Záznam ' . $action . ' v historii selhal: ' . $error->getMessage(), ['draft_id' => $draft['id'], 'exception' => $error]);
+        }
     }
 
     /** Připne aktuální revizi právního profilu stejného postavení; rozhodnutí konceptu zůstanou. */
@@ -947,15 +975,41 @@ final class J6NonprofitTaxAction
      * @param list<array<string,mixed>> $rows
      * @param list<string> $columns
      */
-    private function lines(Request $request, int $supplier, array $rows, array $columns): array
+    private function lines(Request $request, int $supplier, array $rows, array $columns, bool $accounts = false): array
     {
         if (!self::journalContext($request)) return [];
         $ids = [];
         foreach ($rows as $row) foreach ($columns as $column) if (is_string($row[$column] ?? null)) $ids[$row[$column]] = $row[$column];
         // Kontext řádků přijme v jednom dotazu nejvýš 4 × MAX_ROWS řádků; ověření skupiny jich může mít celou dávku.
         $lines = [];
-        foreach (array_chunk(array_values($ids), 4 * J6SourcePageContext::MAX_ROWS) as $chunk) $lines += $this->sourceContext->forLines($supplier, $chunk);
+        foreach (array_chunk(array_values($ids), 4 * J6SourcePageContext::MAX_ROWS) as $chunk) $lines += $this->sourceContext->forLines($supplier, $chunk, $accounts);
         return $lines;
+    }
+
+    /**
+     * Doklady řádků a názvy druhů činnosti ke stránce náhledu obnovy a návrhů přenosu, načtené až při čtení stránky:
+     * uložený náhled, návrhy ani otisk plánu se nemění.
+     *
+     * @param list<array<string,mixed>> $rows
+     */
+    private function restoreContext(Request $request, int $supplier, array $rows): array
+    {
+        return ['lines' => $this->lines($request, $supplier, $rows, ['source_id', 'anchor', 'cost_id'], true),
+            'activity_kinds' => $this->sourceContext->forActivityKinds($supplier, array_column($rows, 'activity_kind_id'))];
+    }
+
+    /** Klíče návrhů ve sloupcích stránky náhledu obnovy (`record_key`: řádek, druh činnosti, druh fondu|kotva, zdroj|náklad). */
+    private static function proposalKeys(array $proposals): array
+    {
+        return array_map(static function (array $row): array {
+            [$first, $second] = [...explode('|', (string) $row['record_key'], 2), null];
+            return match ($row['record_kind']) {
+                'activity' => ['activity_kind_id' => $first],
+                'pool' => ['anchor' => $second],
+                'link' => ['source_id' => $first, 'cost_id' => $second],
+                default => ['source_id' => $first],
+            };
+        }, $proposals);
     }
 
     private function page(array $page, array $binding): array

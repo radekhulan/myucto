@@ -93,11 +93,44 @@ final class NonprofitTaxDraftRepository
         $stmt = $this->db->pdo()->prepare("SELECT record_kind,record_key,candidate_key,reason,payload_json,detail_json,created_revision
             FROM nonprofit_tax_draft_carry_proposals WHERE supplier_id=? AND draft_id=?{$cursor} ORDER BY record_kind,record_key LIMIT {$limit}");
         $stmt->execute($params);
-        return $this->withPeriodRecordState($supplierId, array_map(static fn (array $row): array => ['record_kind' => $row['record_kind'], 'record_key' => $row['record_key'],
+        return $this->withVanishedRows($supplierId, $draftId, $this->withPeriodRecordState($supplierId, array_map(static fn (array $row): array => ['record_kind' => $row['record_kind'], 'record_key' => $row['record_key'],
             'candidate_key' => $row['candidate_key'], 'reason' => $row['reason'],
             'payload' => json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR),
             'detail' => json_decode($row['detail_json'], true, flags: JSON_THROW_ON_ERROR),
-            'created_revision' => (int) $row['created_revision']], $stmt->fetchAll(PDO::FETCH_ASSOC)));
+            'created_revision' => (int) $row['created_revision']], $stmt->fetchAll(PDO::FETCH_ASSOC))));
+    }
+
+    /**
+     * Zaniklá kotva fondu nebo konec vazby (`vanished`: řádek => souhrn): souhrn drží návrh zaniklého rozhodnutí téhož řádku.
+     * Jeden dotaz po primárním klíči na stránku; v mapě chybí řádek, který takový návrh nemá
+     * (bez rozhodnutí, rozhodnutí zůstalo u období nebo uživatel návrh zahodil).
+     *
+     * @param list<array<string,mixed>> $proposals
+     * @return list<array<string,mixed>>
+     */
+    private function withVanishedRows(int $supplierId, int $draftId, array $proposals): array
+    {
+        $ends = static fn (array $row): array => match ($row['record_kind']) {
+            'pool' => array_slice(explode('|', $row['record_key'], 2), 1),
+            'link' => explode('|', $row['record_key'], 2),
+            default => [],
+        };
+        $ids = array_values(array_unique(array_merge(...array_map($ends, $proposals))));
+        if ($ids === []) return $proposals;
+        $stmt = $this->db->pdo()->prepare("SELECT record_key,detail_json FROM nonprofit_tax_draft_carry_proposals
+            WHERE supplier_id=? AND draft_id=? AND record_kind='decision' AND reason='vanished' AND record_key IN (" . implode(',', array_fill(0, count($ids), '?')) . ')');
+        $stmt->execute([$supplierId, $draftId, ...$ids]);
+        $rows = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $summary = json_decode((string) $row['detail_json'], true, flags: JSON_THROW_ON_ERROR)['row'] ?? null;
+            if ($summary !== null) $rows[(string) $row['record_key']] = $summary;
+        }
+        foreach ($proposals as &$proposal) {
+            $vanished = array_intersect_key($rows, array_flip($ends($proposal)));
+            if ($vanished !== []) $proposal['vanished'] = $vanished;
+        }
+        unset($proposal);
+        return $proposals;
     }
 
     /**

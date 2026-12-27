@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Tax;
 
+use MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction;
 use MyInvoice\I18n\Locale;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
@@ -17,13 +18,17 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Security\RoutePermissionMap;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
+use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
+use MyInvoice\Service\Accounting\Pair\JournalPairCorrectionService;
+use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentDraftQueryService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftSourceStaleness;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6GroupTemplateCheck;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilterScan;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceGroupScan;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tenant\TenantDomainContext;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
@@ -350,10 +355,15 @@ final class J6SourceGroupsHttpTest extends TestCase
         $costTemplate = ['title' => 'nonbusiness_cost', 'evidence' => 'Syntetický účel', 'legal_basis' => 'Syntetický podklad'];
         [$status, $full] = $this->check($path, $revision, $cost, $costTemplate, 'full', $ids($cost));
         self::assertSame([200, 0, [1000, -400, -300]], [$status, $full['refused'], array_column(array_column($full['decisions'], 'payload'), 'deductible_cents')], json_encode($full));
+        // Součet dávky: přijaté řádky se znaménkem; výnos uznatelnou část nemá, odmítnuté řádky v součtu nejsou.
+        self::assertSame(['amount_cents' => 300, 'deductible_cents' => 300], $full['totals']);
+        self::assertSame(['amount_cents' => 3000, 'deductible_cents' => null], $checked['totals']);
         [$status, $fixed] = $this->check($path, $revision, $zero, $costTemplate, 'full', $ids($zero));
         self::assertSame([200, 3, 'deductible_cents', []], [$status, $fixed['refused'], $fixed['errors'][0]['field'], $fixed['decisions']], json_encode($fixed));
+        self::assertSame(['amount_cents' => 0, 'deductible_cents' => 0], $fixed['totals']);
         [$status, $none] = $this->check($path, $revision, $zero, $costTemplate, 'none', $ids($zero));
         self::assertSame([200, 0, [0, 0, 0]], [$status, $none['refused'], array_column(array_column($none['decisions'], 'payload'), 'deductible_cents')]);
+        self::assertSame(['amount_cents' => 3000, 'deductible_cents' => 0], $none['totals']);
 
         // Přijatá rozhodnutí zapsaná tak, jak je ověření vrátilo, náhled pustí.
         $revision = $this->patch($path, 'decisions', $revision, [...$checked['decisions'], ...$full['decisions'], ...$none['decisions']]);
@@ -852,6 +862,429 @@ final class J6SourceGroupsHttpTest extends TestCase
         self::assertSame([200, 0], [$status, $check['refused'] ?? null], json_encode($check));
         $this->patch($path, 'decisions', $revision, $check['decisions']);
         self::assertSame($hashes, array_diff_key($this->hashes($draft['id']), [$open => true]));
+    }
+
+    /**
+     * Obnova a nový začátek zapíšou do historie po jednom záznamu: kdo, období, koncept, revize a u obnovy počty tříd,
+     * bez částek a textů. Náhled, odmítnutá revize ani jiný plán nezapíšou nic.
+     */
+    public function testRestoreAndResetLeaveOneAuditRecordEach(): void
+    {
+        [$path, $draft, $revision] = $this->restorable();
+        [$status, $plan] = $this->http('POST', $path . '/restore-preview', ['expected_revision' => $revision]);
+        self::assertSame(200, $status, json_encode($plan));
+        [$status] = $this->http('POST', $path . '/restore', ['expected_revision' => $revision, 'plan_hash' => str_repeat('0', 64)]);
+        self::assertSame(409, $status);
+        [$status] = $this->http('POST', $path . '/reset', ['expected_revision' => $revision + 5]);
+        self::assertSame(409, $status);
+        self::assertSame([], $this->audit());
+
+        [$status, $restored] = $this->http('POST', $path . '/restore', ['expected_revision' => $revision, 'plan_hash' => $plan['plan_hash']]);
+        self::assertSame(200, $status, json_encode($restored));
+        self::assertArrayNotHasKey('restore_counts', $restored['draft']);
+        $after = $restored['draft']['revision_no'];
+        $record = ['action' => 'nonprofit_tax.draft_restored', 'user_id' => $this->actor, 'entity_type' => 'accounting_period', 'entity_id' => $this->period, 'supplier_id' => $this->supplier];
+        $audit = $this->audit();
+        self::assertCount(1, $audit);
+        self::assertSame($record, array_diff_key($audit[0], ['payload' => true]));
+        self::assertSame([$draft, $revision, $after], [$audit[0]['payload']['draft_id'], $audit[0]['payload']['revision_before'], $audit[0]['payload']['revision_after']]);
+        self::assertSame([1, 1, 1], [$audit[0]['payload']['counts']['carried'], $audit[0]['payload']['counts']['changed'], $audit[0]['payload']['counts']['vanished']]);
+        self::assertSame($plan['counts'], $audit[0]['payload']['counts']);
+        self::assertSame([], array_filter($audit[0]['payload']['counts'], static fn (mixed $count): bool => !is_int($count)));
+
+        [$status, $reset] = $this->http('POST', $path . '/reset', ['expected_revision' => $after, 'profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']]);
+        self::assertSame(200, $status, json_encode($reset));
+        $audit = $this->audit();
+        self::assertCount(2, $audit);
+        self::assertSame(['action' => 'nonprofit_tax.draft_reset'] + $record, array_diff_key($audit[1], ['payload' => true]));
+        self::assertSame(['draft_id' => $draft, 'revision_before' => $after, 'revision_after' => $reset['draft']['revision_no']], $audit[1]['payload']);
+    }
+
+    /** Selhání záznamu obnovu nevrátí ani nezmění odpověď, zůstane v logu aplikace. */
+    public function testFailedAuditRecordKeepsTheRestoredDraft(): void
+    {
+        [$path, , $revision] = $this->restorable();
+        [, $plan] = $this->http('POST', $path . '/restore-preview', ['expected_revision' => $revision]);
+        $log = $this->failingAudit(new \RuntimeException('Syntetické selhání záznamu'));
+        [$status, $restored] = $this->http('POST', $path . '/restore', ['expected_revision' => $revision, 'plan_hash' => $plan['plan_hash']]);
+        self::assertSame(200, $status, json_encode($restored));
+        [, $current] = $this->http('GET', $path);
+        self::assertSame([$revision + 1, 2], [$current['draft']['revision_no'], $current['capabilities']['pending_proposals']]);
+        self::assertSame([], $this->audit());
+        self::assertCount(1, $log->errors);
+        self::assertStringContainsString('nonprofit_tax.draft_restored', $log->errors[0]);
+    }
+
+    /**
+     * Náhled obnovy a návrhy přenosu nesou doklad řádku a název druhu činnosti; zaniklá kotva fondu a konec vazby
+     * souhrn ze snímku konceptu. Souhrn v návrzích drží návrh zaniklého rozhodnutí: po jeho zahození zůstane číslo řádku. Stránka má víc řádků, než kolik jich smí mít jedno čtení deníku (400).
+     */
+    public function testRestorePagesNameLinesActivitiesAndVanishedEnds(): void
+    {
+        $insert = $this->pdo->prepare('INSERT INTO dimension_values(type_id,supplier_id,code,name) VALUES(?,?,?,?)');
+        $insert->execute([$this->catalog['activity_kind']['id'], $this->supplier, 'ZRUS', 'Syntetický zrušený druh']);
+        $deleted = (int) $this->pdo->lastInsertId();
+        // Druhý a třetí zápis zaniknou i se svým druhem činnosti; název jednoho z nich zmizí i z dimenzí.
+        $this->bulk(456, fn (int $index): array => ['501', [2 => $this->camp, 3 => $deleted][$index] ?? $this->kind]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        $ids = array_column($this->walkSource($path), 'id');
+        $revision = $this->patch($path, 'activities', $draft['revision_no'], array_map(static fn (int $id): array => ['activity_kind_id' => (string) $id, 'payload' => ['evidence' => 'Syntetická činnost']],
+            [$this->kind, $this->camp, $deleted]));
+        $payload = ['title' => 'cost', 'evidence' => 'Syntetický nákup', 'legal_basis' => 'zdp_24', 'deductible_cents' => 1000];
+        foreach (array_chunk($ids, 100) as $chunk) {
+            $revision = $this->patch($path, 'decisions', $revision, array_map(static fn (string $id): array => ['source_id' => $id, 'payload' => $payload], $chunk));
+        }
+        [$gone, $anchor, $campLine, $deletedLine] = $ids;
+        foreach ([$gone, $anchor] as $id) {
+            $this->pdo->prepare("INSERT INTO nonprofit_tax_draft_funding_pools(supplier_id,draft_id,pool_kind,anchor,payload_json,record_hash) VALUES(?,?,'expense',?,?,?)")
+                ->execute([$this->supplier, $draft['id'], $id, '{"evidence":"Syntetický fond"}', str_repeat('a', 64)]);
+            $this->pdo->prepare("INSERT INTO nonprofit_tax_draft_funding_members(supplier_id,draft_id,pool_kind,anchor,member_id) VALUES(?,?,'expense',?,?)")
+                ->execute([$this->supplier, $draft['id'], $id, $id]);
+        }
+        foreach ([[$gone, $anchor], [$anchor, $gone]] as [$from, $to]) {
+            $this->pdo->prepare('INSERT INTO nonprofit_tax_draft_funding_links(supplier_id,draft_id,source_id,cost_id,payload_json,record_hash) VALUES(?,?,?,?,?,?)')
+                ->execute([$this->supplier, $draft['id'], $from, $to, '{"amount_cents":100,"evidence":"Syntetická vazba"}', str_repeat('b', 64)]);
+        }
+        foreach ([$gone, $campLine, $deletedLine] as $id) $this->deleteEntry($id);
+        $this->pdo->prepare('DELETE FROM dimension_values WHERE id=?')->execute([$deleted]);
+
+        [$status, $plan] = $this->http('POST', $path . '/restore-preview', ['expected_revision' => $revision]);
+        self::assertSame(200, $status, json_encode($plan));
+        $page = fn (string $kind): array => $this->http('GET', $path . '/restore-previews/' . $plan['preview_token'] . '/' . $kind)[1];
+        $carried = $page('carried');
+        self::assertCount(453, $carried['rows']);
+        self::assertCount(453, $carried['lines']);
+        self::assertSame(['document_no' => 'SYN-G-1', 'account_code' => '501', 'side' => 'debit', 'amount_cents' => 1000],
+            array_replace(array_flip(['document_no', 'account_code', 'side', 'amount_cents']), array_intersect_key($carried['lines'][$anchor], array_flip(['document_no', 'account_code', 'side', 'amount_cents']))));
+        self::assertSame(['code' => 'SPORT', 'name' => 'Syntetický druh sport'], $page('activity_carried')['activity_kinds'][$this->kind]);
+        $summary = ['date' => '2026-05-01', 'account_code' => '501', 'amount_cents' => 1000];
+        $pools = array_column($page('pool_review')['rows'], null, 'anchor');
+        self::assertEquals($summary, array_intersect_key($pools[$gone]['vanished'][$gone], $summary));
+        $links = $page('link_review');
+        self::assertSame([[$anchor, $gone], [$gone, $anchor]], $this->ends($links['rows'], $anchor));
+        foreach ($links['rows'] as $row) self::assertEquals([$gone => $summary], array_map(static fn (array $r): array => array_intersect_key($r, $summary), $row['vanished']));
+        self::assertSame([$anchor], array_keys($links['lines']));
+        self::assertSame([$this->camp => ['code' => 'TABOR', 'name' => 'Syntetický tábor']], $page('activity_vanished')['activity_kinds']);
+
+        [$status, $restored] = $this->http('POST', $path . '/restore', ['expected_revision' => $revision, 'plan_hash' => $plan['plan_hash']]);
+        self::assertSame(200, $status, json_encode($restored), 'Doplněné souhrny otisk plánu nemění.');
+        [, $proposals] = $this->http('GET', $path . '/proposals');
+        $named = static fn (array $rows, string $kind): array => array_map(static fn (array $row): array => $row['vanished'] ?? [],
+            array_column(array_filter($rows, static fn (array $row): bool => $row['record_kind'] === $kind), null, 'record_key'));
+        self::assertSame(['expense|' . $gone], array_keys($named($proposals['rows'], 'pool')));
+        self::assertEqualsCanonicalizing([$gone . '|' . $anchor, $anchor . '|' . $gone], array_keys($named($proposals['rows'], 'link')));
+        foreach (['pool', 'link'] as $kind) {
+            foreach ($named($proposals['rows'], $kind) as $vanished) {
+                self::assertEquals([$gone => $summary], array_map(static fn (array $r): array => array_intersect_key($r, $summary), $vanished));
+            }
+        }
+        self::assertSame([$anchor], array_keys($proposals['lines']));
+        self::assertEqualsCanonicalizing([$this->camp, $deleted], array_keys($named($proposals['rows'], 'activity')));
+        self::assertSame([$this->camp => ['code' => 'TABOR', 'name' => 'Syntetický tábor']], $proposals['activity_kinds']);
+
+        [$status] = $this->http('POST', $path . '/proposals/resolve', ['expected_revision' => $restored['draft']['revision_no'],
+            'dismiss' => [['record_kind' => 'decision', 'record_key' => $gone]]]);
+        self::assertSame(200, $status);
+        [, $proposals] = $this->http('GET', $path . '/proposals');
+        self::assertSame(['expense|' . $gone => []], $named($proposals['rows'], 'pool'));
+    }
+
+    /** Zápis se stornem v deníku zůstává, z podkladů ale vypadne: kotva fondu nese souhrn i doklad a návrh to nezatají. */
+    public function testReversedAnchorIsReportedAsGoneFromTheSources(): void
+    {
+        $this->bulk(3, fn (int $index): array => ['501', $this->kind]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        [$reversed] = $ids = array_column($this->walkSource($path), 'id');
+        $payload = ['title' => 'cost', 'evidence' => 'Syntetický nákup', 'legal_basis' => 'zdp_24', 'deductible_cents' => 1000];
+        $revision = $this->patch($path, 'decisions', $draft['revision_no'], array_map(static fn (string $id): array => ['source_id' => $id, 'payload' => $payload], $ids));
+        $revision = $this->patch($path, 'funding-pools', $revision, [['pool_kind' => 'expense', 'anchor' => $reversed, 'payload' => ['evidence' => 'Syntetický fond']]]);
+        $this->reverse($reversed);
+
+        [$status, $plan] = $this->http('POST', $path . '/restore-preview', ['expected_revision' => $revision]);
+        self::assertSame([200, 1, 1], [$status, $plan['counts']['vanished'] ?? null, $plan['counts']['pool_review'] ?? null], json_encode($plan));
+        [, $page] = $this->http('GET', $path . '/restore-previews/' . $plan['preview_token'] . '/pool_review');
+        self::assertSame([[$reversed], [$reversed]], [array_keys($page['rows'][0]['vanished']), array_keys($page['lines'])]);
+        [$status] = $this->http('POST', $path . '/restore', ['expected_revision' => $revision, 'plan_hash' => $plan['plan_hash']]);
+        self::assertSame(200, $status);
+        [, $proposals] = $this->http('GET', $path . '/proposals');
+        $pool = array_column($proposals['rows'], null, 'record_kind')['pool'];
+        self::assertSame([[$reversed], [$reversed]], [array_keys($pool['vanished']), array_keys($proposals['lines'])]);
+    }
+
+    /**
+     * Zápis, ke kterému existuje storno, pojmenuje deník i bez návrhu rozhodnutí: v náhledu obnovy i v návrzích u kotvy fondu i konce vazby.
+     * Platný řádek a platný zdroj z předchozího roku označení nemají. Použitý návrh fondu,
+     * jehož kotva v podkladech není, Náhled výpočtu odmítne.
+     */
+    public function testReversedEntriesAreNamedAndTheCalculationRefusesTheirPool(): void
+    {
+        $this->bulk(3, fn (int $index): array => ['501', $this->kind]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        [$reversed, $valid, $other] = array_column($this->walkSource($path), 'id');
+        $this->bulk(1, fn (int $index): array => ['501', $this->kind]);
+        $prior = 'line:' . $this->pdo->query('SELECT MAX(id) FROM journal_entry_lines WHERE line_no=1 AND supplier_id=' . $this->supplier)->fetchColumn();
+        $this->pdo->prepare("UPDATE journal_entries SET entry_date='2025-05-01', period_id=? WHERE id=?")
+            ->execute([(new AccountingPeriodRepository($this->db))->create($this->supplier, 2025, '2025-01-01', '2025-12-31'), $this->entryOf($prior)]);
+        $payload = ['title' => 'cost', 'evidence' => 'Syntetický nákup', 'legal_basis' => 'zdp_24', 'deductible_cents' => 1000];
+        $revision = $this->patch($path, 'activities', $draft['revision_no'], [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Syntetická činnost']]]);
+        $revision = $this->patch($path, 'decisions', $revision, array_map(static fn (string $id): array => ['source_id' => $id, 'payload' => $payload], [$valid, $other]));
+        $revision = $this->patch($path, 'funding-pools', $revision, [['pool_kind' => 'expense', 'anchor' => $reversed, 'payload' => ['evidence' => 'Syntetický fond']]]);
+        foreach ([$valid, $prior] as $from) {
+            $this->pdo->prepare('INSERT INTO nonprofit_tax_draft_funding_links(supplier_id,draft_id,source_id,cost_id,payload_json,record_hash) VALUES(?,?,?,?,?,?)')
+                ->execute([$this->supplier, $draft['id'], $from, $reversed, '{"amount_cents":100,"evidence":"Syntetická vazba"}', str_repeat('b', 64)]);
+        }
+        $this->reverse($reversed);
+        $expected = [$reversed => 'has_reversal', $valid => null, $prior => null];
+        $states = static fn (array $page): array => array_map(static fn (array $line): ?string => $line['reversal'], $page['lines']);
+
+        [, $plan] = $this->http('POST', $path . '/restore-preview', ['expected_revision' => $revision]);
+        $previews = $path . '/restore-previews/' . $plan['preview_token'];
+        self::assertSame([$reversed => 'has_reversal'], $states($this->http('GET', $previews . '/pool_review')[1]));
+        self::assertEquals($expected, $states($this->http('GET', $previews . '/link_review')[1]));
+        [$status, $restored] = $this->http('POST', $path . '/restore', ['expected_revision' => $revision, 'plan_hash' => $plan['plan_hash']]);
+        self::assertSame(200, $status);
+        [, $proposals] = $this->http('GET', $path . '/proposals');
+        self::assertSame(['link', 'link', 'pool'], self::sorted(array_column($proposals['rows'], 'record_kind')));
+        self::assertEquals($expected, $states($proposals));
+        self::assertSame('reversal', $this->container->get(J6SourcePageContext::class)->forLines($this->supplier, [$this->mirrorOf($reversed)], true)[$this->mirrorOf($reversed)]['reversal']);
+
+        $revision = $restored['draft']['revision_no'];
+        $links = array_values(array_filter(array_column($proposals['rows'], 'record_key'), static fn (string $key): bool => str_starts_with($key, 'line:')));
+        $resolve = function (int $revision, array $apply, array $dismiss) use ($path): int {
+            $ids = static fn (array $keys): array => array_map(static fn (string $key): array => ['record_kind' => str_starts_with($key, 'line:') ? 'link' : 'pool', 'record_key' => $key], $keys);
+            [$status, $body] = $this->http('POST', $path . '/proposals/resolve', ['expected_revision' => $revision, 'apply' => $ids($apply), 'dismiss' => $ids($dismiss)]);
+            self::assertSame(200, $status, json_encode($body));
+            return $body['draft']['revision_no'];
+        };
+        $revision = $resolve($revision, ['expense|' . $reversed], $links);
+        [$status, $refused] = $this->http('POST', $path . '/preview', ['expected_revision' => $revision]);
+        self::assertStringContainsString('jednoznačný původní kladný řádek', json_encode($refused, JSON_UNESCAPED_UNICODE), 'Fond bez kotvy v podkladech Náhled nespočítá.');
+        self::assertGreaterThanOrEqual(400, $status);
+        $revision = $this->patch($path, 'funding-pools', $revision, [], [['pool_kind' => 'expense', 'anchor' => $reversed]]);
+        [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $revision]);
+        self::assertSame(200, $status, 'Bez fondu Náhled projde: ' . json_encode($preview, JSON_UNESCAPED_UNICODE));
+    }
+
+    /**
+     * Označení je záznam z deníku, ne současný účinek: k prvnímu zápisu storno existuje i poté, co bylo samo stornované.
+     * Prostřední zápis řetězce je storno a zároveň storno má, přednost má existující storno.
+     */
+    public function testReversedReversalKeepsTheRecordOfTheFirstEntry(): void
+    {
+        [$first] = $this->pairEntries(1);
+        self::assertSame(array_fill(0, 4, null), $this->reversals($first));
+        $this->reverse($this->lineOf($first, 1));
+        $second = (int) $this->pdo->query('SELECT reversed_by FROM journal_entries WHERE id=' . $first)->fetchColumn();
+        self::assertSame(['has_reversal', 'reversal'], [$this->reversals($first)[0], $this->reversals($second)[0]]);
+        $this->reverse($this->lineOf($second, 1));
+        $third = (int) $this->pdo->query('SELECT reversed_by FROM journal_entries WHERE id=' . $second)->fetchColumn();
+        self::assertSame(['has_reversal', 'has_reversal', 'reversal'], [$this->reversals($first)[0], $this->reversals($second)[0], $this->reversals($third)[0]]);
+    }
+
+    /**
+     * Storno jen jedné dvojice zápisu označí oba řádky dvojice a jejího zrcadla. Druhá dvojice originálu, nová dvojice
+     * přeúčtování v opravném zápisu ani stejné číslo dvojice v jiném zápisu označení nemají. Oprava zrcadla ani storno
+     * opravného zápisu záznam u původní dvojice nemění, stejně jako částečná oprava storna u celého zápisu.
+     */
+    public function testReversedPairNamesOnlyItsLines(): void
+    {
+        [$a, $b, $c, $d, $other] = $this->pairEntries(5);
+        $this->reversePair($a, 2, $b);
+        $pair = [null, null, 'row_has_reversal', 'row_has_reversal'];
+        self::assertSame([$pair, ['row_reversal', 'row_reversal', null, null], [null, null, null, null]], array_map($this->reversals(...), [$a, $b, $other]));
+        $this->reversePair($b, 2, $c);
+        self::assertSame([$pair, ['row_reversal', 'row_reversal', 'row_has_reversal', 'row_has_reversal'], ['row_reversal', 'row_reversal', null, null]],
+            array_map($this->reversals(...), [$a, $b, $c]), 'Opravená nová dvojice.');
+        $this->reversePair($b, 1, $d);
+        self::assertSame([$pair, array_fill(0, 4, 'row_has_reversal')], array_map($this->reversals(...), [$a, $b]), 'Opravené zrcadlo.');
+
+        [$original, $correction, $whole, $mirror, $later] = $this->pairEntries(5);
+        $this->reversePair($original, 2, $correction);
+        $this->reverse($this->lineOf($correction, 1));
+        self::assertSame([$pair, array_fill(0, 4, 'has_reversal')], array_map($this->reversals(...), [$original, $correction]), 'Storno celého opravného zápisu.');
+        $this->pdo->exec("UPDATE journal_entries SET reversed_by={$mirror} WHERE id={$whole}");
+        $this->reversePair($mirror, 1, $later);
+        self::assertSame(array_fill(0, 4, 'has_reversal'), $this->reversals($whole), 'Částečná oprava storna.');
+        self::assertSame(['row_has_reversal', 'row_has_reversal', 'reversal', 'reversal'], $this->reversals($mirror), 'Existující storno dvojice má přednost.');
+    }
+
+    /**
+     * Přes skutečné služby: oprava dvojice, storno celého zápisu a storno opravy. Zápis storno má, označení je proto
+     * u všech řádků stejné a další storna ho nemění. Smazaný opravný zápis záznam o dvojici bere s sebou.
+     */
+    public function testRecordFollowsTheJournalThroughCorrectionReversalAndDeletion(): void
+    {
+        [$entry, $deleted] = $this->pairEntries(2);
+        $posting = $this->container->get(PostingService::class);
+        $pairs = $this->container->get(JournalPairCorrectionService::class);
+        $meta = ['entry_date' => '2026-05-10', 'user_id' => $this->actor];
+        $correction = $pairs->reversePairs($this->supplier, $entry, [1], $meta);
+        self::assertSame(['row_has_reversal', 'row_has_reversal', null, null], $this->reversals($entry));
+        $mirror = $posting->reverse($this->supplier, $entry, $meta);
+        self::assertSame([array_fill(0, 4, 'has_reversal'), ['reversal', 'reversal']], array_map($this->reversals(...), [$entry, $mirror]));
+        $posting->reverse($this->supplier, $correction, $meta);
+        self::assertSame([array_fill(0, 4, 'has_reversal'), ['has_reversal', 'has_reversal']], array_map($this->reversals(...), [$entry, $correction]));
+
+        $correction = $pairs->reversePairs($this->supplier, $deleted, [1], $meta);
+        self::assertSame(['row_has_reversal', 'row_has_reversal', null, null], $this->reversals($deleted));
+        $this->deleteEntry($this->lineOf($correction, 1));
+        self::assertSame(array_fill(0, 4, null), $this->reversals($deleted), 'Opravný zápis v deníku už není.');
+        $posting->reverse($this->supplier, $deleted, $meta);
+        $whole = (int) $this->pdo->query('SELECT reversed_by FROM journal_entries WHERE id=' . $deleted)->fetchColumn();
+        self::assertSame(array_fill(0, 4, 'has_reversal'), $this->reversals($deleted));
+        $this->deleteEntry($this->lineOf($whole, 1));
+        self::assertSame(array_fill(0, 4, null), $this->reversals($deleted), 'Storno zápisu v deníku už není.');
+    }
+
+    /** @return list<int> zápisy o dvou dvojicích: řádky 1 a 2 dvojice 1, řádky 3 a 4 dvojice 2 */
+    private function pairEntries(int $count): array
+    {
+        $this->bulk($count, fn (int $index): array => ['501', $this->kind]);
+        $stmt = $this->pdo->prepare('SELECT id FROM journal_entries WHERE supplier_id=? ORDER BY id DESC LIMIT ' . $count);
+        $stmt->execute([$this->supplier]);
+        $entries = array_reverse(array_map(intval(...), $stmt->fetchAll(PDO::FETCH_COLUMN)));
+        $in = implode(',', $entries);
+        $this->pdo->exec("UPDATE journal_entry_lines SET pair_no=1 WHERE entry_id IN ({$in})");
+        $this->pdo->exec("INSERT INTO journal_entry_lines(supplier_id,entry_id,line_no,pair_no,account_id,side,amount)
+            SELECT supplier_id,entry_id,line_no+2,2,account_id,side,amount FROM journal_entry_lines WHERE entry_id IN ({$in})");
+        return $entries;
+    }
+
+    private function reversePair(int $entry, int $pair, int $correction): void
+    {
+        $this->pdo->prepare('INSERT INTO journal_pair_reversals(supplier_id,entry_id,pair_no,reversal_entry_id,reversal_pair_no,replacement_pair_no) VALUES(?,?,?,?,1,2)')
+            ->execute([$this->supplier, $entry, $pair, $correction]);
+    }
+
+    private function lineOf(int $entry, int $no): string
+    {
+        return 'line:' . $this->pdo->query("SELECT id FROM journal_entry_lines WHERE entry_id={$entry} AND line_no={$no}")->fetchColumn();
+    }
+
+    /** @return list<?string> označení řádků zápisu 1 až 4 (chybějící řádek storna se vynechá) */
+    private function reversals(int $entry): array
+    {
+        $ids = array_map(static fn (int|string $id): string => 'line:' . $id,
+            $this->pdo->query("SELECT id FROM journal_entry_lines WHERE entry_id={$entry} ORDER BY line_no")->fetchAll(PDO::FETCH_COLUMN));
+        $lines = $this->container->get(J6SourcePageContext::class)->forLines($this->supplier, $ids, true);
+        return array_map(static fn (string $id): ?string => $lines[$id]['reversal'], $ids);
+    }
+
+    /** @param list<string> $values @return list<string> */
+    private static function sorted(array $values): array
+    {
+        sort($values);
+        return $values;
+    }
+
+    /** Stornuje zápis zrcadlovým zápisem v témže období: opačné strany, stejné dimenze. */
+    private function reverse(string $sourceId): void
+    {
+        $this->bulk(1, fn (int $index): array => ['501', $this->kind]);
+        $mirror = (int) $this->pdo->query('SELECT MAX(id) FROM journal_entries WHERE supplier_id=' . $this->supplier)->fetchColumn();
+        $this->pdo->exec("UPDATE journal_entry_lines SET side=IF(side='debit','credit','debit') WHERE entry_id=" . $mirror);
+        $this->pdo->exec('UPDATE journal_entries SET reversed_by=' . $mirror . ' WHERE id=' . $this->entryOf($sourceId));
+    }
+
+    private function mirrorOf(string $sourceId): string
+    {
+        return 'line:' . $this->pdo->query('SELECT l.id FROM journal_entries e JOIN journal_entry_lines l ON l.entry_id=e.reversed_by AND l.line_no=1 WHERE e.id=' . $this->entryOf($sourceId))->fetchColumn();
+    }
+
+    /** @return list<array{0:string,1:string}> konce vazeb stránky, první ta, která vychází z daného řádku */
+    private function ends(array $rows, string $first): array
+    {
+        $ends = array_map(static fn (array $row): array => [$row['source_id'], $row['cost_id']], $rows);
+        usort($ends, static fn (array $a, array $b): int => ($b[0] === $first) <=> ($a[0] === $first));
+        return $ends;
+    }
+
+    /** Záznam vzniká až po transakci obnovy: její vrácení ani opakování ho nemůže zdvojit ani osiřet. */
+    public function testAuditRecordIsWrittenAfterTheRestoreTransaction(): void
+    {
+        [$path, , $revision] = $this->restorable();
+        [, $plan] = $this->http('POST', $path . '/restore-preview', ['expected_revision' => $revision]);
+        $failure = new \RuntimeException('Syntetické selhání záznamu');
+        $callers = [];
+        $this->failingAudit($failure, static function () use (&$callers): void { $callers = array_column(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS), 'class'); });
+        [$status] = $this->http('POST', $path . '/restore', ['expected_revision' => $revision, 'plan_hash' => $plan['plan_hash']]);
+        self::assertSame(200, $status);
+        self::assertContains(J6NonprofitTaxAction::class, $callers);
+        self::assertNotContains(DimensionPeriodGuard::class, $callers, 'Záznam uvnitř transakce období.');
+    }
+
+    /** Transakci volajícího, kterou databáze odvolala, záznam nespolkne: chybu dostane její vlastník. */
+    public function testAbortedTransactionOfTheCallerIsNotSwallowedByTheAuditRecord(): void
+    {
+        [$path, , $revision] = $this->restorable();
+        [, $plan] = $this->http('POST', $path . '/restore-preview', ['expected_revision' => $revision]);
+        $deadlock = new \PDOException('Syntetický deadlock');
+        $deadlock->errorInfo = ['40001', 1213, 'Syntetický deadlock'];
+        $this->failingAudit($deadlock);
+        $this->expectExceptionObject($deadlock);
+        $this->http('POST', $path . '/restore', ['expected_revision' => $revision, 'plan_hash' => $plan['plan_hash']]);
+    }
+
+    /** Akce s loggerem historie, který vyhodí zadanou chybu; vrací zachycený log aplikace. */
+    private function failingAudit(\Throwable $failure, ?\Closure $watch = null): object
+    {
+        $this->container->set(\MyInvoice\Service\ActivityLogger::class, new class($this->db, $failure, $watch) extends \MyInvoice\Service\ActivityLogger {
+            public function __construct(Connection $db, private readonly \Throwable $failure, private readonly ?\Closure $watch) { parent::__construct($db); }
+            public function log(string $action, ?int $userId = null, ?string $entityType = null, ?int $entityId = null, ?array $payload = null,
+                ?string $ip = null, ?string $userAgent = null, ?int $supplierId = null): void
+            {
+                if ($this->watch !== null) ($this->watch)();
+                throw $this->failure;
+            }
+        });
+        $log = new class extends \Psr\Log\AbstractLogger {
+            public array $errors = [];
+            public function log($level, string|\Stringable $message, array $context = []): void { if ($level === 'error') $this->errors[] = (string) $message; }
+        };
+        $this->container->set(\Psr\Log\LoggerInterface::class, $log);
+        $this->container->set(J6NonprofitTaxAction::class, \DI\autowire(J6NonprofitTaxAction::class));
+        $this->boot();
+        return $log;
+    }
+
+    /** @return array{0:string,1:int,2:int} koncept s převzatým, změněným a zaniklým rozhodnutím: cesta, id, revize */
+    private function restorable(): array
+    {
+        $this->bulk(3, fn (int $index): array => ['501', $this->kind]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        [$kept, $changed, $gone] = array_column($this->walkSource($path), 'id');
+        $payload = ['title' => 'cost', 'evidence' => 'Syntetický nákup', 'legal_basis' => 'zdp_24', 'deductible_cents' => 1000];
+        $revision = $this->patch($path, 'decisions', $draft['revision_no'], array_map(static fn (string $id): array => ['source_id' => $id, 'payload' => $payload], [$kept, $changed, $gone]));
+        $this->pdo->prepare("UPDATE journal_entry_lines SET amount='25.00' WHERE supplier_id=? AND entry_id=?")->execute([$this->supplier, $this->entryOf($changed)]);
+        $this->deleteEntry($gone);
+        return [$path, $draft['id'], $revision];
+    }
+
+    private function entryOf(string $sourceId): int
+    {
+        return (int) $this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id=' . (int) substr($sourceId, 5))->fetchColumn();
+    }
+
+    private function deleteEntry(string $sourceId): void
+    {
+        $entry = $this->entryOf($sourceId);
+        $this->pdo->exec('DELETE FROM journal_entry_line_dimensions WHERE line_id IN (SELECT id FROM journal_entry_lines WHERE entry_id=' . $entry . ')');
+        $this->pdo->exec('DELETE FROM journal_entry_lines WHERE entry_id=' . $entry);
+        $this->pdo->exec('DELETE FROM journal_entries WHERE id=' . $entry);
+    }
+
+    /** @return list<array<string,mixed>> záznamy historie ke konceptům firmy */
+    private function audit(): array
+    {
+        $stmt = $this->pdo->prepare("SELECT action,user_id,entity_type,entity_id,supplier_id,payload FROM activity_log WHERE supplier_id=? AND action LIKE 'nonprofit_tax.draft%' ORDER BY id");
+        $stmt->execute([$this->supplier]);
+        return array_map(static fn (array $row): array => ['action' => $row['action'], 'user_id' => (int) $row['user_id'], 'entity_type' => $row['entity_type'],
+            'entity_id' => (int) $row['entity_id'], 'supplier_id' => (int) $row['supplier_id'], 'payload' => json_decode((string) $row['payload'], true, flags: JSON_THROW_ON_ERROR)],
+            $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
     /** @return array<string,string> řádek podkladu => otisk uloženého rozhodnutí */

@@ -274,7 +274,8 @@ final readonly class J6DraftRestorePlanner
         return $out;
     }
 
-    private static function summary(?array $row): ?array
+    /** Souhrn řádku podkladu pro náhled obnovy a návrhy přenosu. */
+    public static function summary(?array $row): ?array
     {
         if ($row === null) return null;
         return ['line_id' => $row['line_id'] ?? null, 'account_code' => $row['account_code'] ?? null, 'date' => $row['date'] ?? null,

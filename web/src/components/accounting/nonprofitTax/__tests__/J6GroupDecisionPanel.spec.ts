@@ -6,7 +6,9 @@ import J6GroupDecisionPanel from '../J6GroupDecisionPanel.vue'
 import type { J6MergedGroup } from '../j6SourceGroups'
 
 const mocks = vi.hoisted(() => ({ sourceGroupRows: vi.fn(), sourceGroupCheck: vi.fn(), patchDecisions: vi.fn(), getDraft: vi.fn(), draftSource: vi.fn() }))
-vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: mocks }))
+// Součet dávky, který server vrací vždy; test, kterému na něm záleží, ho v odpovědi přepíše.
+vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: { ...mocks,
+  sourceGroupCheck: async (...args: unknown[]) => ({ totals: { amount_cents: 0, deductible_cents: null }, ...await mocks.sourceGroupCheck(...args) }) } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key, te: () => false, locale: ref('cs') }) }))
 vi.mock('@/components/ui/Drawer.vue', () => ({ default: defineComponent({
   name: 'DrawerStub',
@@ -55,6 +57,9 @@ const find = (wrapper: ReturnType<typeof render>, name: string) => wrapper.find(
 async function fill(wrapper: ReturnType<typeof render>, title = 'cost') {
   await find(wrapper, 'group-title').setValue(title)
   await find(wrapper, 'decision-evidence').setValue('Synthetic evidence')
+  // Uznatelnou část volí vždy uživatel; u pevné nuly je volba zamčená.
+  const full = find(wrapper, 'group-deductible-full')
+  if (full.exists() && full.attributes('disabled') === undefined) await full.trigger('change')
 }
 const interestDecision = (id: string, gross: number, withheld: number) => ({ source_id: id, payload: { title: 'bank_interest', evidence: 'Synthetic evidence',
   facts: { gross_interest_cents: gross, withholding_cents: withheld } } })
@@ -151,6 +156,109 @@ describe('J6GroupDecisionPanel title suggested by account', () => {
       expect(chosen(wrapper)).toBe('')
       expect(find(wrapper, 'group-title-suggested').exists()).toBe(false)
     }
+  })
+})
+
+describe('J6GroupDecisionPanel expense title hint', () => {
+  const HINT = 'nonprofitTaxJ6.expenseTitleHint.'
+  const hint = (header: unknown, extra: Record<string, unknown> = {}) => {
+    const wrapper = render({ draft: { id: 11, revision_no: 4, header }, ...extra })
+    return find(wrapper, 'group-title-hint').exists() ? find(wrapper, 'group-title-hint').text().split(' ')[0] : null
+  }
+
+  it('follows the posture of the draft and is not shown for a manual method or a revenue group', () => {
+    expect(hint({ profile: { kind: 'narrow_vpp' } })).toBe(HINT + 'narrow')
+    for (const kind of ['broad_vpp', 'non_vpp', 'svj']) expect(hint({ profile: { kind } })).toBe(HINT + 'other')
+    expect(hint({ profile: { kind: 'documented' }, method: { kind: 'manual' } })).toBeNull()
+    expect(hint({ profile: { kind: 'narrow_vpp' } }, { group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }) })).toBeNull()
+  })
+
+  it('only informs: no title is chosen or blocked', async () => {
+    const wrapper = render({ draft: { id: 11, revision_no: 4, header: { profile: { kind: 'narrow_vpp' } } } })
+    expect((find(wrapper, 'group-title').element as HTMLSelectElement).value).toBe('')
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-write').attributes('disabled')).toBeUndefined()
+  })
+})
+
+describe('J6GroupDecisionPanel deductible choice and impact', () => {
+  const checkedState = (wrapper: ReturnType<typeof render>) => ['full', 'none'].map(name => (find(wrapper, 'group-deductible-' + name).element as HTMLInputElement).checked)
+
+  it('has no preselected deductible part and neither checks nor writes until it is chosen', async () => {
+    const wrapper = render()
+    await find(wrapper, 'group-title').setValue('cost')
+    await find(wrapper, 'decision-evidence').setValue('Synthetic evidence')
+    expect(checkedState(wrapper)).toEqual([false, false])
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupRows).not.toHaveBeenCalled()
+    expect(mocks.sourceGroupCheck).not.toHaveBeenCalled()
+    expect(find(wrapper, 'group-write').exists()).toBe(false)
+    expect(find(wrapper, 'group-deductible-full').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.fieldRequired')
+    await find(wrapper, 'group-deductible-full').trigger('change')
+    expect(find(wrapper, 'group-deductible-full').attributes('aria-invalid')).toBeUndefined()
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupCheck).toHaveBeenCalledTimes(1)
+  })
+
+  it('preselects nothing even when the title comes suggested', () => {
+    const wrapper = render({ group: group({ title_suggested: 'cost' }) })
+    expect((find(wrapper, 'group-title').element as HTMLSelectElement).value).toBe('cost')
+    expect(checkedState(wrapper)).toEqual([false, false])
+  })
+
+  it('forgets the choice when the title changes, also over a title with a fixed zero', async () => {
+    const wrapper = render()
+    await fill(wrapper)
+    expect(checkedState(wrapper)).toEqual([true, false])
+    await find(wrapper, 'group-title').setValue('excluded_cost')
+    expect(checkedState(wrapper)).toEqual([false, true])
+    await find(wrapper, 'group-title').setValue('cost')
+    expect(checkedState(wrapper)).toEqual([false, false])
+  })
+
+  it('shows the server totals of the rows to be written, negative ones included, and drops them with the check', async () => {
+    mocks.sourceGroupCheck.mockResolvedValue({ revision: 4, checked: 2, refused: 0, errors: [], decisions: [decision('line:1'), decision('line:2')],
+      totals: { amount_cents: -25050, deductible_cents: -20000 } })
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    const shown = find(wrapper, 'group-check-impact').text().replace(/\s/g, '')
+    expect(shown).toContain('-250,50')
+    expect(shown).toContain('-200,00')
+    expect(shown).toContain('-50,50')
+    await find(wrapper, 'decision-evidence').setValue('Other synthetic evidence')
+    expect(find(wrapper, 'group-check-impact').exists()).toBe(false)
+  })
+
+  it('shows no totals while a row is refused and counts them again after the refused rows are removed', async () => {
+    mocks.sourceGroupCheck.mockResolvedValueOnce({ revision: 4, checked: 2, refused: 1, errors: [], decisions: [decision('line:1')], lines: {}, totals: { amount_cents: 700, deductible_cents: 700 } })
+      .mockResolvedValueOnce({ revision: 4, checked: 1, refused: 0, errors: [], decisions: [decision('line:1')], lines: {}, totals: { amount_cents: 12300, deductible_cents: 0 } })
+    mockScroll(vi.fn())
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-check-impact').exists()).toBe(false)
+    await find(wrapper, 'group-exclude-refused').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-check-impact').text()).toContain('123,00')
+  })
+
+  it('shows only the total for revenue', async () => {
+    mocks.sourceGroupCheck.mockResolvedValue({ revision: 4, checked: 2, refused: 0, errors: [], decisions: [decision('line:1')], totals: { amount_cents: 5000, deductible_cents: null } })
+    const wrapper = render({ group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }) })
+    await fill(wrapper, 'membership')
+    await find(wrapper, 'fact-qualifying_membership').setValue('true')
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-check-impact').text()).toContain('nonprofitTaxJ6.groups.impactAmount')
+    expect(find(wrapper, 'group-check-impact').text()).not.toContain('nonprofitTaxJ6.groups.impactDeductible')
   })
 })
 

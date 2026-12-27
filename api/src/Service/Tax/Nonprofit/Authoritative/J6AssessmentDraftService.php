@@ -162,6 +162,8 @@ final readonly class J6AssessmentDraftService
     /**
      * Obnova konceptu podle náhledu: pod zámkem období zachytí aktuální podklady, plán spočítá znovu
      * a zapíše ho jen se stejným plan_hash jako v náhledu (jinak 409 a nový náhled).
+     *
+     * @return array<string,mixed> obnovený koncept a `restore_counts` = počty tříd provedeného plánu (pro záznam v historii)
      */
     public function restore(int $supplierId, int $periodId, int $draftId, int $expectedRevision, string $planHash,
         ?array $profile, ?array $method, int $actor): array
@@ -184,7 +186,7 @@ final readonly class J6AssessmentDraftService
                 }
                 $restored = $this->drafts->restoreHead($supplierId, $draftId, $expectedRevision, $source->inputHash, $header, $source->id);
                 $plan->apply($supplierId, $draftId, $restored['revision_no']);
-                return $restored;
+                return $restored + ['restore_counts' => $plan->counts];
             } finally {
                 $plan->close();
             }

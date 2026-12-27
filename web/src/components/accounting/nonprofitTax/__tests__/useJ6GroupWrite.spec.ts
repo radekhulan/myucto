@@ -19,12 +19,16 @@ function host(period: { id: number } = { id: 7 }) {
 }
 const row = (id: number, exception: string | null = null) => ({ source_id: `line:${id}`, decision_hash: null, exception })
 const decision = (id: string) => ({ source_id: id, payload: { title: 'cost', evidence: 'Synthetic', deductible_cents: -100 } })
+/** Každý třetí řádek je záporný (storno). */
+const amount = (id: string) => { const no = Number(id.slice(5)); return no % 3 === 0 ? -no : no }
 /** Ověření vrátí rozhodnutí pro všechna poslaná id kromě odmítnutých. */
 function checkAccepting(refuse: string[] = []) {
   mocks.sourceGroupCheck.mockImplementation((_s: number, _p: number, _d: number, body: { source_ids: string[] }) => Promise.resolve({
     revision: 4, checked: body.source_ids.length, refused: body.source_ids.filter(id => refuse.includes(id)).length,
     errors: body.source_ids.filter(id => refuse.includes(id)).map(id => ({ source_id: id, code: 'nonprofit_tax_facts_incomplete', field: 'title', message: 'Synthetic refusal' })),
     decisions: body.source_ids.filter(id => !refuse.includes(id)).map(decision),
+    totals: { amount_cents: body.source_ids.filter(id => !refuse.includes(id)).reduce((sum, id) => sum + amount(id), 0),
+      deductible_cents: body.source_ids.filter(id => !refuse.includes(id)).length * -100 },
   }))
 }
 const template = { group: 'expense|41|main|77|subject', template: { title: 'cost', evidence: 'Synthetic' }, deductible: 'full' as const, selected: null }
@@ -54,6 +58,18 @@ describe('useJ6GroupWrite', () => {
     expect(result!.batches.map(batch => batch.map(item => item.source_id))).toEqual([['line:1', 'line:3'], ['line:5']])
     expect(writer.phase.value).toBe('checked')
     expect(writer.done.value).toBe(3)
+  })
+
+  it('sums the rows to be written over all batches of a group with more than 500 rows, negative rows included', async () => {
+    const ids = Array.from({ length: 620 }, (_, index) => index + 1)
+    for (let page = 0; page < 7; page++) mocks.sourceGroupRows.mockResolvedValueOnce({ revision: 4, after: page < 6 ? 'c' + page : null,
+      rows: ids.slice(page * 100, page * 100 + 100).map(id => row(id, id === 7 ? 'finding' : null)) })
+    checkAccepting(['line:8'])
+    const { writer } = host()
+    const result = await writer.check({ ...template, excluded: new Set(['line:9']) } as never, 4)
+    const written = ids.filter(id => ![7, 8, 9].includes(id))
+    expect(mocks.sourceGroupCheck).toHaveBeenCalledTimes(7)
+    expect(result!.totals).toEqual({ amount: written.reduce((sum, id) => sum + amount('line:' + id), 0), deductible: written.length * -100 })
   })
 
   it('checks only the selected rows and counts the unselected ones', async () => {

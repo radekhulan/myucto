@@ -47981,6 +47981,10 @@
     "decisionEditor": "Tax decision for a row",
     "titleField": "Legal title",
     "titleSuggested": "Suggested by account. Check it; it applies only after you save the decision.",
+    "expenseTitleHint": {
+      "narrow": "For a non-business activity, select “{nonbusiness}”. The annual test for that activity includes only the deductible part of expenses with this title. For an ordinary business expense, select “{cost}”.",
+      "other": "The application skips the annual activity test for this taxpayer status. Even for “{nonbusiness}”, specify how much of the expense is tax deductible."
+    },
     "deductibleBeforeFunding": "Deductible expense before the funding exclusion (CZK)",
     "deductibleRequired": "Enter the deductible expense. If it is zero, enter 0.",
     "deductibleInvalid": "Enter an amount in the supported range with at most two decimal places.",
@@ -48222,13 +48226,11 @@
       "blockingHelp": "Rows with a blocking obstacle: {count}. The draft can be restored, but the assessment cannot be confirmed with the new position yet.",
       "reviewFields": "To confirm: {fields}",
       "resultChange": "Result: {before} → {after}",
-      "activityLabel": "Activity type {id}",
-      "poolLabel": "{kind} pool {anchor}",
-      "linkLabel": "Link {source} → {cost}",
-      "poolKinds": {
-        "revenue": "Revenue",
-        "expense": "Expense"
-      },
+      "vanishedKnown": "{row} (line no. {line} is no longer in the journal)",
+      "entry": { "has_reversal": "{row} (a reversal of the entry exists)", "reversal": "{row} (the entry is a reversal)", "row_has_reversal": "{row} (a reversal of the line exists)", "row_reversal": "{row} (the line is a reversal)" },
+      "entryVanished": { "has_reversal": "{row} (a reversal of the entry exists, the line is no longer in the source data)", "reversal": "{row} (the entry is a reversal, the line is no longer in the source data)", "row_has_reversal": "{row} (a reversal of the line exists, the line is no longer in the source data)", "row_reversal": "{row} (the line is a reversal and is no longer in the source data)" },
+      "vanishedSource": "{row} (the line is no longer in the source data)",
+      "vanishedLine": "Line no. {line}, no longer in the journal",
       "regimes": {
         "subject": "taxable",
         "exempt": "exempt",
@@ -48406,7 +48408,9 @@
       "cohortKeyDuplicate": "Two activity groups share a key; each group needs its own.",
       "cohortEvidenceMissing": "An activity group needs evidence (for example a price list or a resolution).",
       "saved": "The activity type is saved.",
-      "noneHint": "Choose an activity type, document it and save."
+      "noneHint": "Choose an activity type, document it and save.",
+      "kindHint": "An activity type is an activity you carry out (Camp, Club, Operations), not a type of income or a source of funding. An expense paid from gifts belongs to its own activity, not to “Gifts”.",
+      "kindHintTest": "Assigned elsewhere, it drops out of the annual test of its activity."
     },
     "previewColumns": {
       "date": "Date",
@@ -48624,6 +48628,9 @@
       "pickRows": "Select rows",
       "checking": "Checking the template… (rows checked: {count})",
       "checkCounts": "To be saved: {writable}, refused: {refused}",
+      "impactAmount": "Total of the rows to be saved: {amount}",
+      "impactDeductible": "Deductible expense before the funding exclusion: {deductible}, non-deductible: {rest}",
+      "impactNote": "Preview shows the effect on the whole return.",
       "checkExceptions": "Exceptions left for row-by-row decisions: {count}",
       "checkUnselected": "Rows not selected (will not be saved): {count}",
       "checkExcluded": "Removed rows: {count}. They stay undecided; changing the template or the selection cancels the removal.",
