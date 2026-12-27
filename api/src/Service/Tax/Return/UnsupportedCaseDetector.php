@@ -297,10 +297,11 @@ final class UnsupportedCaseDetector
                 'message' => $message . 'Do 30 dnů od účinnosti rozhodnutí o úpadku se podává přiznání za část roku, '
                     . 'která do té doby uplynula (§ 244 odst. 1 daňového řádu, ř. 04 kód A), a po předložení konečné '
                     . 'zprávy další (kód B). Přiznání za rok před úpadkem, které ještě nebylo podané a jeho lhůta '
-                    . 'neuplynula, má kód G; u něj se toto upozornění neukáže. V dalších letech insolvence se podává '
-                    . 'běžné přiznání za celý rok bez kódu. Aplikace kód nevyplní a přiznání sestaví vždy za celý '
+                    . 'neuplynula, má kód G; při vyplněném rozhodném dni se u něj toto upozornění neukáže. Ostatní lhůty pro '
+                    . 'podání zůstávají v průběhu insolvence zachované (§ 244 odst. 2). Aplikace kód nevyplní a přiznání sestaví vždy za celý '
                     . 'kalendářní rok.',
-                'action' => 'Za část roku elektronický formulář podat nejde, způsob podání ověřte u finančního úřadu. '
+                'action' => 'Za část roku elektronický formulář podat nejde, způsob podání '
+                    . 'i přiznání za zbytek roku úpadku ověřte u finančního úřadu. '
                     . 'Kód G doplňte v portálu EPO u přiznání za rok před úpadkem. Po skončení insolvence vraťte '
                     . 'v nastavení firmy stav „běžný".',
             ];

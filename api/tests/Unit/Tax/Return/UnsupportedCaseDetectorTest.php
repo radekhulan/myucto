@@ -334,7 +334,8 @@ final class UnsupportedCaseDetectorTest extends TestCase
             $action = $this->action($findings, 'entity_status_unsupported');
             if ($status === 'insolvency') {
                 self::assertStringContainsString('Přiznání za rok před úpadkem', $message);
-                self::assertStringContainsString('V dalších letech insolvence se podává běžné přiznání', $message);
+                self::assertStringContainsString('v průběhu insolvence zachované (§ 244 odst. 2)', $message);
+                self::assertStringContainsString('přiznání za zbytek roku úpadku ověřte u finančního úřadu', $action);
                 self::assertStringContainsString('Kód G doplňte v portálu EPO u přiznání za rok před úpadkem', $action);
                 self::assertStringContainsString('vraťte v nastavení firmy stav „běžný"', $action);
                 self::assertStringContainsString('elektronický formulář podat nejde', $action);
