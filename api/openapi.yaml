@@ -37039,7 +37039,7 @@ paths:
                           new_loss: { type: number }
                           last_known_loss: { type: number }
                           loss_difference: { type: number }
-                  last_known_tax_suggested: { type: [number, 'null'], readOnly: true, description: "Dodatečné přiznání: poslední známá daň z posledního doloženě podaného přiznání, které mu předchází; bez dokladu o podání z finálního, null = nejde určit. U finálního přiznání hodnota uložená při finalizaci." }
+                  last_known_tax_suggested: { type: [number, 'null'], readOnly: true, description: "Dodatečné přiznání: poslední známá daň z posledního doloženě podaného přiznání, které mu předchází; bez dokladu o podání z finálního. Null = předchozí přiznání není, nebo z podaných nejde částku určit; rozdíl se pak počítá proti nule. U finálního přiznání hodnota, se kterou se finalizovalo." }
                   last_known_loss_suggested: { type: [number, 'null'], readOnly: true, description: "Dodatečné DPPO: poslední známá daňová ztráta ze stejného přiznání jako last_known_tax_suggested." }
                   warnings: { type: array, items: { type: string }, description: Poradní nálezy včetně rekonstrukce nebo neúspěšné validace; finalizaci ani export nezakazují. }
                   podklady:

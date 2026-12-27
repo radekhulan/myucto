@@ -1,0 +1,124 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { reactive } from 'vue'
+
+// Předvyplněná poslední známá daň a ztráta se ukládá, jen když ji uživatel změnil.
+const m = vi.hoisted(() => ({
+  route: { query: {} as Record<string, unknown> },
+  canWrite: true,
+  get: vi.fn(),
+  saveInputs: vi.fn(),
+  saveProfile: vi.fn(),
+  revealFamily: vi.fn(),
+  success: vi.fn(),
+}))
+
+vi.mock('@/api/taxReturn', () => ({
+  taxReturnApi: {
+    get: m.get,
+    saveInputs: m.saveInputs,
+    reportPdfUrl: () => '/api/tax-return/fo/2025/pdf',
+    xmlUrl: () => '/api/tax-return/fo/2025/xml',
+    previewXmlUrl: () => '/api/tax-return/fo/2025/xml/preview',
+    advanceOverrides: vi.fn().mockResolvedValue({ overrides: [], schedules: [] }),
+    advances: vi.fn().mockResolvedValue({ schedules: [] }),
+    insurance: vi.fn().mockResolvedValue(null),
+  },
+}))
+vi.mock('@/api/accounting', () => ({ accountingApi: { listPeriods: vi.fn().mockResolvedValue([]) } }))
+vi.mock('@/api/tax', () => ({ taxApi: { saveProfile: m.saveProfile, revealFamily: m.revealFamily } }))
+vi.mock('@/api/taxEvidence', () => ({ taxEvidenceApi: { closing: vi.fn().mockResolvedValue(null) } }))
+vi.mock('@/api/errors', () => ({
+  apiErrorMessage: (e: unknown) => String((e as { message?: string })?.message ?? e),
+  apiErrorCode: (e: unknown) => String((e as { code?: string })?.code ?? ''),
+  accountingPeriodRoute: (fiscalYear?: number) => ({ name: 'accounting-periods', query: { fiscal_year: String(fiscalYear) } }),
+}))
+vi.mock('@/utils/downloadFile', () => ({ downloadApiFile: vi.fn() }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.success, error: vi.fn(), info: vi.fn() }) }))
+vi.mock('@/stores/supplier', () => ({
+  useSupplierStore: () => ({ currentSupplier: { taxpayer_type: 'po' } }),
+}))
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => ({ canRead: () => true, canWrite: () => m.canWrite }),
+}))
+vi.mock('vue-router', () => ({
+  useRoute: () => m.route,
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  RouterLink: { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' },
+}))
+vi.mock('@/composables/useYearOptions', async () => {
+  const { computed } = await import('vue')
+  return { useYearOptions: (_source: string, year: { value: number }) => computed(() => [year.value]) }
+})
+vi.mock('vue-i18n', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vue-i18n')>()
+  return {
+    ...actual,
+    useI18n: () => ({
+      t: (key: string) => key,
+      tm: () => [],
+      rt: (v: unknown) => String(v),
+      te: () => false,
+      locale: { value: 'cs' },
+    }),
+  }
+})
+
+import IncomeTaxReport from '@/pages/reports/IncomeTaxReport.vue'
+
+function makeState(inputs: Record<string, unknown> = {}, tax = 10000, loss = 0) {
+  return {
+    return: {
+      year: 2025, type: 'po', variant: 'dodatecne', variant_seq: 1, status: 'draft', row_version: 1, inputs,
+      last_submission_id: null, final_snapshot_id: null, finalized_at: null, finalized_by: null, updated_at: null,
+    },
+    form_code: 'dppdp9', variant: 'dodatecne', variant_seq: 1, available_variants: [],
+    last_known_tax_suggested: tax, last_known_loss_suggested: loss,
+    computed: { lines: [], tax: 0, advances_paid: 0, balance_due: 0, projection: null, summary: {}, warnings: [] },
+    podklady: { accounting_mode: 'double_entry' },
+    warnings: [], tax_losses: { losses: [], available_total: 0, suggested: 0, carry_years: 5 },
+    prefinalize_check: null, snapshot: null, constants_year: 2025,
+  }
+}
+
+let wrapper: VueWrapper | null = null
+type Page = { inputs: Record<string, unknown>; save: () => Promise<boolean>; selectVariant: (v: string) => void }
+
+async function mountPage(state: ReturnType<typeof makeState>) {
+  m.get.mockResolvedValue(state)
+  wrapper = mount(IncomeTaxReport, { attachTo: document.body })
+  await flushPromises()
+  const page = wrapper.vm as unknown as Page
+  page.selectVariant('dodatecne')
+  await flushPromises()
+  return page
+}
+
+describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
+  beforeEach(() => {
+    m.route = reactive({ query: {} })
+    m.get.mockReset()
+    m.saveInputs.mockReset().mockResolvedValue(makeState({}, 12000, 500))
+  })
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = null
+    document.body.innerHTML = ''
+  })
+
+  it('nezměněné předvyplnění neuloží a po uložení ukáže nový návrh', async () => {
+    const page = await mountPage(makeState())
+    expect(page.inputs).toMatchObject({ last_known_tax: 10000, last_known_loss: 0 })
+    await page.save()
+    await flushPromises()
+    expect(m.saveInputs.mock.calls[0][2]).toMatchObject({ last_known_tax: null, last_known_loss: null })
+    expect(page.inputs).toMatchObject({ last_known_tax: 12000, last_known_loss: 500 })
+  })
+
+  it('změněnou i dřív uloženou částku pošle beze změny', async () => {
+    const page = await mountPage(makeState({ last_known_tax: 10000 }))
+    page.inputs.last_known_loss = 300
+    await page.save()
+    expect(m.saveInputs.mock.calls[0][2]).toMatchObject({ last_known_tax: 10000, last_known_loss: 300 })
+  })
+})

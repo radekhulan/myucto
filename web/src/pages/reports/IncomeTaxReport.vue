@@ -338,6 +338,17 @@ function blankInputs(): Record<string, any> {
   }
 }
 
+// Poslední známá daň a ztráta, které do prázdného pole předvyplnila aplikace. Nezměněné se neukládají
+// (null = odvodit): uložená částka by platila za ruční a po novém podání by zůstala stará.
+let prefilledKnown: Record<string, number> = {}
+function inputsToSave(): Record<string, any> {
+  const payload: Record<string, any> = { ...inputs }
+  for (const [key, value] of Object.entries(prefilledKnown)) {
+    if (payload[key] === value) payload[key] = null
+  }
+  return payload
+}
+
 function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | null = null) {
   const base = blankInputs()
   const merged: Record<string, any> = { ...base }
@@ -349,12 +360,13 @@ function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | n
   for (const k of Object.keys(loaded)) {
     if (k.endsWith('_paid_advances_auto') && typeof loaded[k] === 'number') merged[k] = loaded[k]
   }
+  prefilledKnown = {}
   if (variant.value === 'dodatecne' && merged.last_known_tax == null && suggestedTax != null) {
-    merged.last_known_tax = suggestedTax
+    merged.last_known_tax = prefilledKnown.last_known_tax = suggestedTax
   }
   const suggestedLoss = state.value?.last_known_loss_suggested
   if (type.value === 'po' && variant.value === 'dodatecne' && merged.last_known_loss == null && suggestedLoss != null) {
-    merged.last_known_loss = suggestedLoss
+    merged.last_known_loss = prefilledKnown.last_known_loss = suggestedLoss
   }
   for (const k of Object.keys(inputs)) delete inputs[k]
   unreadableItems.clear()
@@ -500,7 +512,7 @@ async function save(): Promise<boolean> {
       hydrateProfile(savedProfile as unknown as Record<string, any>)
       toast.success(t('tax.saved_for_year', { year: savedYear }))
     }
-    const s = await taxReturnApi.saveInputs(type.value, year.value, { ...inputs }, state.value.return.row_version, variant.value, seqParam())
+    const s = await taxReturnApi.saveInputs(type.value, year.value, inputsToSave(), state.value.return.row_version, variant.value, seqParam())
     if (request !== loadRequest || draft !== state.value) return false
     state.value = s
     hydrateInputs(s.return.inputs, s.last_known_tax_suggested)

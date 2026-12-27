@@ -44,11 +44,12 @@ final class LastKnownTaxBaseline
         $filed = (new IncomeTaxSubmissionGate($this->db))->filed($supplierId, $year, $type);
         $before = [];
         foreach ($filed as $row) {
-            // Dodatečné neznámého pořadí může být předchozí, totéž i pozdější.
-            if ($row['variant'] === null || ($row['variant'] === 'dodatecne' && $row['variant_seq'] === null)) {
+            // Dodatečné neznámého pořadí může být předchozí, totéž i pozdější. U č. 1 dohad potřeba není, jiné
+            // dodatečné je tatáž č. 1, nebo pozdější (stejně {@see IncomeTaxSubmissionGate}).
+            if ($row['variant'] === null || ($row['variant'] === 'dodatecne' && $row['variant_seq'] === null && $seq > 1)) {
                 return self::result(self::UNKNOWN);
             }
-            if ($row['variant'] !== 'dodatecne' || $row['variant_seq'] < $seq) {
+            if ($row['variant'] !== 'dodatecne' || ($row['variant_seq'] !== null && $row['variant_seq'] < $seq)) {
                 $before[] = $row;
             }
         }

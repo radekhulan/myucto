@@ -316,21 +316,61 @@ final class AmendedReturnFiledBaselineHttpTest extends TestCase
     public function testUnreadableOrUnorderedFilingIsNotGuessed(string $type): void
     {
         $this->prepare($type);
-        $this->finalize($type, 'radne', 1, 600000);
+        $regular = $this->finalize($type, 'radne', 1, 600000);
         $this->file($type, 'radne');
+        $this->get($type, 'dodatecne', 1);
         $form = $type === 'po' ? 'DPPDP9' : 'DPFDP7';
         $attribute = $type === 'po' ? 'dapdpp_forma' : 'dap_typ';
-        foreach (['<rozbité', "<Pisemnost><$form><VetaD $attribute=\"D\"/></$form></Pisemnost>"] as $xml) {
+        $archive = function (string $xml) use ($form): int {
             $id = $this->submissions->archive($this->supplierId, strtolower($form), self::YEAR, null, null, $xml, [], 'passed', [], $this->userId);
             $this->submissions->markSubmitted($id, $this->supplierId, '2048-09-01 10:00:00', 'TEST-X', $this->userId);
-            $draft = $this->get($type, 'dodatecne', 1);
-            self::assertNull($draft['last_known_tax_suggested']);
-            self::assertStringContainsString('nejde spolehlivě určit', implode("\n", $draft['warnings']));
-            $this->put($type, 'dodatecne', 1, ['last_known_tax' => 1000] + ($type === 'po' ? ['last_known_loss' => 0] : []));
-            self::assertStringContainsString('nejde ověřit', $this->warnings($type, 1));
-            $this->db->pdo()->prepare('DELETE FROM tax_submissions WHERE id = ?')->execute([$id]);
-            $this->db->pdo()->prepare("DELETE FROM income_tax_returns WHERE supplier_id = ? AND variant = 'dodatecne'")->execute([$this->supplierId]);
-        }
+            return $id;
+        };
+
+        $archive("<Pisemnost><$form><VetaD $attribute=\"D\"/></$form></Pisemnost>");
+        self::assertSame($regular, (float) $this->get($type, 'dodatecne', 1)['last_known_tax_suggested'], 'Před č. 1 žádné dodatečné není.');
+        $draft = $this->get($type, 'dodatecne', 2);
+        self::assertNull($draft['last_known_tax_suggested']);
+        self::assertStringContainsString('nejde spolehlivě určit', implode("\n", $draft['warnings']));
+
+        $archive('<rozbité');
+        self::assertNull($this->get($type, 'dodatecne', 1)['last_known_tax_suggested']);
+        $this->put($type, 'dodatecne', 1, ['last_known_tax' => 1000] + ($type === 'po' ? ['last_known_loss' => 0] : []));
+        self::assertStringContainsString('nejde ověřit', $this->warnings($type, 1));
+
+        // Finalizovat jde i bez zadané částky, rozdíl je pak proti nule a upozornění v přiznání zůstane.
+        $new = $this->finalize($type, 'dodatecne', 2, 700000);
+        $this->assertBlock($type, 2, $new, 0.0);
+        self::assertStringContainsString('jinak se rozdíl počítá proti nule', $this->warnings($type, 2));
+    }
+
+    /** Formulář nezměněné předvyplnění posílá jako null: koncept se po zaznamenání podání řídí jím. */
+    #[DataProvider('types')]
+    public function testSavedDraftFollowsLaterFiling(string $type): void
+    {
+        $this->prepare($type);
+        $filed = $this->finalize($type, 'radne', 1, 600000);
+        $id = $this->file($type, 'radne');
+        $this->db->pdo()->prepare("UPDATE tax_submissions SET status = 'generated', submission_ref = NULL, submitted_by = NULL WHERE id = ?")->execute([$id]);
+        $this->reopen($type, 'radne');
+        $new = $this->finalize($type, 'radne', 1, 700000);
+        // Starý koncept s uloženou částkou: vymazání pole vrátí odvození.
+        $this->put($type, 'dodatecne', 1, ['last_known_tax' => $new]);
+        $saved = $this->put($type, 'dodatecne', 1, ['last_known_tax' => null]);
+        self::assertSame($new, (float) $saved['computed']['amendment']['last_known_tax']);
+
+        $this->submissions->markSubmitted($id, $this->supplierId, '2048-03-01 10:00:00', 'TEST-L', $this->userId);
+        $this->finalize($type, 'dodatecne', 1, 700000);
+        $this->assertBlock($type, 1, $new, $filed);
+    }
+
+    public function testManualLossWins(): void
+    {
+        $this->finalize('po', 'radne', 1, -300000);
+        $this->file('po', 'radne');
+        $saved = $this->put('po', 'dodatecne', 1, ['last_known_loss' => 250000]);
+        self::assertSame(250000.0, (float) $saved['computed']['amendment']['last_known_loss']);
+        self::assertStringContainsString('se liší od podaného přiznání', implode("\n", $saved['warnings']));
     }
 
     private function prepare(string $type): void

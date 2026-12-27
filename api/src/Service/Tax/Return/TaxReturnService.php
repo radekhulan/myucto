@@ -2747,8 +2747,8 @@ final class TaxReturnService
     }
 
     /**
-     * Upozornění na původ poslední známé daně a ztráty. Formulář předvyplněné částky ukládá jako ruční, proto se
-     * ruční hodnota shodná s odvozenou bere jako převzatá a chybějící doklad o podání se hlásí i s ruční hodnotou.
+     * Upozornění na původ poslední známé daně a ztráty. Starší koncepty mají předvyplněnou částku
+     * uloženou jako ruční, proto text neříká, že ji zadal uživatel, a chybějící doklad o podání se hlásí i s ní.
      *
      * @param array{source:?string,tax:?float,loss:?float,final_differs:bool} $baseline
      * @return list<string>
@@ -2766,17 +2766,17 @@ final class TaxReturnService
                 [$what . 'poslední známou daň' . ($withLoss ? ' a ztrátu' : '') . ' z podaných přiznání nejde spolehlivě určit. '
                     . 'Zadejte ' . ($withLoss ? 'je' : 'ji') . ' ručně podle podaného přiznání nebo rozhodnutí finančního úřadu, jinak se rozdíl počítá proti nule.'],
             $baseline['source'] === LastKnownTaxBaseline::UNKNOWN =>
-                [$what . 'zadanou poslední známou daň' . ($withLoss ? ' a ztrátu' : '') . ' nejde ověřit, z podaných přiznání ji nejde spolehlivě určit. '
+                [$what . 'uloženou poslední známou daň' . ($withLoss ? ' a ztrátu' : '') . ' nejde ověřit, z podaných přiznání ji nejde spolehlivě určit. '
                     . 'Zkontrolujte ji podle podaného přiznání nebo rozhodnutí finančního úřadu.'],
             $baseline['source'] === LastKnownTaxBaseline::FINAL && $overridden =>
-                [$what . 'zadaná poslední známá daň' . ($withLoss ? ' nebo ztráta' : '') . ' se liší od finálního přiznání (' . $amounts
+                [$what . 'uložená poslední známá daň' . ($withLoss ? ' nebo ztráta' : '') . ' se liší od finálního přiznání (' . $amounts
                     . '), které v archivu podání nemá doklad o podání. Ověřte ji podle podaného přiznání nebo rozhodnutí finančního úřadu.'],
             $baseline['source'] === LastKnownTaxBaseline::FINAL =>
                 [$what . 'poslední známá daň je z finálního přiznání, které v archivu podání nemá doklad o podání. '
                     . 'Ověřte, že bylo podané s těmito částkami.'],
             $baseline['source'] === LastKnownTaxBaseline::FILED && $overridden =>
-                [$what . 'zadaná poslední známá daň' . ($withLoss ? ' nebo ztráta' : '') . ' se liší od podaného přiznání (' . $amounts
-                    . '). Ponechte ji, jen když ji doložíte, třeba rozhodnutím finančního úřadu.'],
+                [$what . 'uložená poslední známá daň' . ($withLoss ? ' nebo ztráta' : '') . ' se liší od podaného přiznání (' . $amounts
+                    . '). Pole vymažte a přiznání uložte, aplikace pak použije podané částky. Jinou částku ponechte, jen když ji doložíte, třeba rozhodnutím finančního úřadu.'],
             $baseline['source'] === LastKnownTaxBaseline::FILED && $baseline['final_differs'] =>
                 [$what . 'poslední finální přiznání má jiné částky než podané, rozdíl se počítá proti podanému. '
                     . 'Pokud jste podali i to finální, zaznamenejte jeho podání v archivu podání.'],
