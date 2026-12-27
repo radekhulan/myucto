@@ -674,19 +674,56 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
         const { w } = await matchedPage()
         expect(w.text()).toContain('taxReturn.advances_matched_already')
         expect(m.texts).toContainEqual(['taxReturn.advances_matched_already', { n: 1 }])
-        m.advances.mockResolvedValue({ schedules: [row(3, '2025-12-15')] })
-        await (w.vm as unknown as Page).matchAdvances()
-        await flushPromises()
-        expect(w.text()).not.toContain('taxReturn.advances_matched_already')
-        expect(m.texts).toContainEqual(['taxReturn.advances_matched', { n: 0 }])
       })
 
-      it('navrženou platbu nevydává za spárovanou', async () => {
-        m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, suggested: 1, details: [{ amount_mismatch: true, suggested: true }] })
+      it.each([
+        ['ručně potvrzený', { status: 'paid', paid_source: 'manual' }], ['nezaplacený', { paid_source: 'bank' }],
+      ])('bez jakékoli platby neohlásí nulu (%s předpis)', async (_, state) => {
+        m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, details: [], skipped_existing: [], return_prefilled: false })
+        m.advances.mockResolvedValue({ schedules: [{ ...row(1, '2025-06-15'), ...state }] })
         const { w } = await matchedPage()
-        expect(m.texts).toContainEqual(['taxReturn.advances_suggested', { n: 1 }])
-        expect(w.text()).toContain('taxReturn.advances_suggested')
+        expect(w.text()).toContain('taxReturn.advances_matched_none')
+      })
+
+      it('dřív spárovanou platbu s nesouhlasící částkou nehlásí bez upozornění', async () => {
+        const paid = { ...row(1, '2025-06-15'), status: 'paid', paid_source: 'bank' }
+        m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, details: [], skipped_existing: [], return_prefilled: false })
+        m.advances.mockResolvedValue({ schedules: [{ ...paid, match_confidence: 'uncertain' }] })
+        const { w, page } = await matchedPage()
+        expect(w.text()).toContain('taxReturn.advances_matched_already taxReturn.advances_amount_mismatch')
+        m.advances.mockResolvedValue({ schedules: [{ ...paid, match_confidence: 'exact' }] })
+        await page.matchAdvances()
+        await flushPromises()
         expect(w.text()).not.toContain('taxReturn.advances_amount_mismatch')
+      })
+
+      it('navrženou platbu nevydává za spárovanou a řekne, o kterou jde', async () => {
+        const suggestion = { amount_mismatch: true, suggested: true, due_date: '2025-06-16', expected_amount: 150000, paid_amount: 60000 }
+        m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, suggested: 1, skipped_existing: [], details: [suggestion] })
+        const { w } = await matchedPage()
+        const item = m.texts.find(([key]) => key === 'taxReturn.advances_suggested_item')?.[1] as Record<string, string>
+        expect(item.due).toContain('2025')
+        expect(item.expected.replace(/\D/g, '')).toContain('150000')
+        expect(item.paid.replace(/\D/g, '')).toContain('60000')
+        expect(m.texts).toContainEqual(['taxReturn.advances_suggested', { list: 'taxReturn.advances_suggested_item' }])
+        expect(w.text()).toContain('taxReturn.advances_suggested')
+        expect(w.text()).not.toContain('taxReturn.advances_matched')
+        expect(w.text()).not.toContain('taxReturn.advances_amount_mismatch')
+      })
+
+      it('bez zálohy ohlásí, že žádný předpis nevznikl', async () => {
+        m.generateAdvances.mockResolvedValue({ tax: 0, social: 0, health: 0 })
+        const w = await mountPage(makeState('po'))
+        await (w.vm as unknown as Page).generateAdvances()
+        await flushPromises()
+        expect(m.texts).toContainEqual(['taxReturn.advances_generated_none', { year: 2026 }])
+      })
+
+      it('když se předpisy neobnoví, netvrdí, že není co párovat', async () => {
+        m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, details: [], skipped_existing: [], return_prefilled: false })
+        m.advances.mockRejectedValue({ message: 'Synthetic load error' })
+        const { w } = await matchedPage()
+        expect(w.text()).toContain('taxReturn.advances_matched Synthetic load error')
       })
 
       it('selhání obnovy předpisů po párování není vidět jako prázdný seznam bez vysvětlení', async () => {

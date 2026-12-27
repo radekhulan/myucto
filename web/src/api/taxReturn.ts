@@ -263,7 +263,7 @@ export interface AdvanceMatchResult {
   }>
   /** Druhy, kde se návrh skutečně zapsal do přiznání (pole bylo prázdné). */
   applied: AdvanceKind[]
-  /** Druhy, kde v přiznání už byla ruční nenulová hodnota — NEpřepsáno, jen návrh v `totals`. */
+  /** Druhy se zaplacenou zálohou, která se nezapsala: v přiznání je ruční hodnota, nebo přiznání není rozpracované. */
   skipped_existing: AdvanceKind[]
   conflict: boolean
   return_prefilled: boolean

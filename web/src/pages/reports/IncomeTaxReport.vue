@@ -747,16 +747,24 @@ async function generateAdvances() {
   })
 }
 function generatedMessage(counts: AdvanceGeneratedCounts, forYear: number): string {
-  return t('taxReturn.advances_generated', { year: forYear, n: counts.tax + counts.social + counts.health })
+  // Server vrací počet podle výpočtu, i když jsou některé splatnosti už zaplacené a zůstaly beze změny.
+  const n = counts.tax + counts.social + counts.health
+  return n ? t('taxReturn.advances_generated', { year: forYear, n }) : t('taxReturn.advances_generated_none', { year: forYear })
 }
 async function matchAdvances() {
   await runAdvancesAction(async current => {
     const res = await taxReturnApi.matchAdvances(type.value, year.value)
     await loadAdvances()
     if (!current()) return
+    // Zapsaná může být jen chyba obnovy předpisů, patří za výsledek.
+    const loadError = advancesMsg.value
+    const suggested = res.details.filter(d => d.suggested)
+    const banked = advances.value.filter(a => a.status === 'paid' && a.paid_source === 'bank')
+    const parts: string[] = []
     // Platby páruje už otevření stránky, samotná nula by vypadala jako neúspěch.
-    const already = res.matched ? 0 : advances.value.filter(a => a.status === 'paid' && a.paid_source === 'bank').length
-    const parts = [already ? t('taxReturn.advances_matched_already', { n: already }) : t('taxReturn.advances_matched', { n: res.matched })]
+    if (res.matched || loadError) parts.push(t('taxReturn.advances_matched', { n: res.matched }))
+    else if (banked.length) parts.push(t('taxReturn.advances_matched_already', { n: banked.length }))
+    else if (!suggested.length) parts.push(t('taxReturn.advances_matched_none'))
     // F3: existující ruční hodnota se NEpřepisuje — návrh z banky se jen nabídne k ověření.
     if (res.skipped_existing.length) {
       const suggestions = res.skipped_existing
@@ -764,12 +772,16 @@ async function matchAdvances() {
         .join(', ')
       parts.push(t('taxReturn.advances_suggestion_kept', { list: suggestions }))
     }
-    if (res.details.some(d => d.amount_mismatch && !d.suggested)) {
+    if (res.details.some(d => d.amount_mismatch && !d.suggested) || banked.some(a => a.match_confidence === 'uncertain')) {
       parts.push(t('taxReturn.advances_amount_mismatch'))
     }
-    if (res.suggested) parts.push(t('taxReturn.advances_suggested', { n: res.suggested }))
-    // Zapsaná může být jen chyba obnovy předpisů, patří za výsledek.
-    advancesMsg.value = [...parts, advancesMsg.value].filter(Boolean).join(' ')
+    if (suggested.length) {
+      const list = suggested.map(d => t('taxReturn.advances_suggested_item', {
+        due: formatDate(d.due_date), expected: formatMoney(d.expected_amount, 'CZK'), paid: formatMoney(d.paid_amount, 'CZK'),
+      })).join('; ')
+      parts.push(t('taxReturn.advances_suggested', { list }))
+    }
+    advancesMsg.value = [...parts, loadError].filter(Boolean).join(' ')
     if (res.return_prefilled) await load()
   })
 }

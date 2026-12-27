@@ -34,6 +34,8 @@ final class TaxAdvanceOverrideContractTest extends TestCase
 
     private const COLLECTION = '/api/v1/tax-return/{type}/{year}/advances/overrides';
     private const ITEM = self::COLLECTION . '/{overrideId}';
+    private const ADVANCES = '/api/v1/tax-return/{type}/{year}/advances';
+    private const MATCH = '/api/v1/tax-return/{type}/{year}/advances/match';
     private const GENERATE = '/api/v1/tax-return/{type}/{year}/advances/generate';
     private const GENERATE_PERIOD = '/api/v1/tax-return/{type}/{year}/advances/generate-period';
     private const CONFIRM_ALL = '/api/v1/tax-return/{type}/{year}/advances/confirm-all';
@@ -148,6 +150,60 @@ final class TaxAdvanceOverrideContractTest extends TestCase
         $confirmed = $this->assertDocumentedKeys('post', self::CONFIRM_ALL, $this->send('post', self::CONFIRM_ALL, 200, ['kind' => 'tax']));
         self::assertSame(4, $confirmed->confirmed);
         self::assertSame(['paid'], array_values(array_unique(array_column($confirmed->schedules, 'status'))));
+
+        // Počet je podle výpočtu: zaplacené splatnosti zahrnuje, i když se u nich nic nezaložilo.
+        self::assertSame(4, $this->send('post', self::GENERATE_PERIOD, 200)->tax);
+        $rows = $this->assertDocumentedKeys('get', self::ADVANCES, $this->send('get', self::ADVANCES, 200))->schedules;
+        self::assertEquals($confirmed->schedules, $rows);
+    }
+
+    public function testMatchResponseMatchesTheDocumentation(): void
+    {
+        $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-12-31', 'amount' => 20000]);
+        $this->pdo->prepare("UPDATE supplier SET dic = 'CZ12345678' WHERE id = ?")->execute([$this->supplier]);
+        $this->pdo->prepare("INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, account_number, bank_code)
+            VALUES (?, 'CZK', 'CZK test', 'Kc', 'Koruna', 'Koruna', '1000000005', '0100')")->execute([$this->supplier]);
+        $this->pdo->prepare("INSERT INTO bank_statements (file_name, file_hash, account_number, bank_code, currency, statement_date, transaction_count)
+            VALUES ('test.gpc', ?, '1000000005', '0100', 'CZK', ?, 2)")->execute([hash('sha256', uniqid('contract', true)), self::YEAR . '-12-31']);
+        $statement = (int) $this->pdo->lastInsertId();
+        $payment = $this->pdo->prepare("INSERT INTO bank_transactions (statement_id, posted_at, amount, currency, variable_symbol) VALUES (?, ?, ?, 'CZK', '12345678')");
+        $payment->execute([$statement, self::YEAR . '-06-14', -20000]);
+        $payment->execute([$statement, self::YEAR . '-12-14', -5000]);
+
+        $result = $this->assertDocumentedKeys('post', self::MATCH, $this->send('post', self::MATCH, 200));
+        self::assertSame(1, $result->matched);
+        self::assertGreaterThan(0, $result->suggested);
+        self::assertCount($result->matched + $result->suggested, $result->details);
+        self::assertSame(['tax'], $result->skipped_existing, 'Bez rozpracovaného přiznání není kam zálohu zapsat.');
+        self::assertSame(0, $this->send('post', self::MATCH, 200)->matched, 'Dřív spárovaná platba se podruhé nepočítá.');
+        self::assertEquals(20000, $this->send('post', self::MATCH, 200)->totals->tax);
+    }
+
+    /** Rozpracované přiznání, které nejde spočítat, skončí popsanou chybou 422. */
+    public function testUncomputableDraftIsDocumented(): void
+    {
+        $this->pdo->prepare("INSERT INTO income_tax_returns (supplier_id, year, taxpayer_type, status) VALUES (?, ?, 'po', 'draft')")
+            ->execute([$this->supplier, self::YEAR - 1]);
+        self::assertSame('missing_tax_constants', $this->send('post', self::GENERATE, 422, year: self::YEAR - 1)->error->code);
+        self::assertSame('missing_tax_constants', $this->send('post', self::GENERATE_PERIOD, 422)->error->code);
+    }
+
+    public function testIndividualTaxpayerResponsesMatchTheDocumentation(): void
+    {
+        $constants = \MyInvoice\Service\Tax\TaxConstants::forYear(2026);
+        $save = $this->pdo->prepare('INSERT INTO tax_constants (year, data) VALUES (?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data)');
+        foreach ([self::YEAR - 1, self::YEAR, self::YEAR + 1] as $year) {
+            $save->execute([$year, json_encode(['year' => $year] + $constants, JSON_THROW_ON_ERROR)]);
+        }
+        $this->send('post', self::COLLECTION, 200, [
+            'effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-12-31', 'amount' => 1000,
+        ], type: 'fo');
+        $counts = $this->assertDocumentedKeys('post', self::GENERATE_PERIOD, $this->send('post', self::GENERATE_PERIOD, 200, type: 'fo'));
+        self::assertSame(4, $counts->tax);
+        $rows = $this->send('get', self::ADVANCES, 200, type: 'fo')->schedules;
+        self::assertCount($counts->tax + $counts->social + $counts->health, $rows);
+        self::assertSame(count($rows), $this->send('post', self::CONFIRM_ALL, 200, type: 'fo')->confirmed);
+        $this->assertDocumentedKeys('post', self::MATCH, $this->send('post', self::MATCH, 200, type: 'fo'));
     }
 
     /** Dílčí úprava: vynechané pole zůstane, výslovné `null` konec účinnosti zruší. */
@@ -223,9 +279,9 @@ final class TaxAdvanceOverrideContractTest extends TestCase
     }
 
     /** @param array<string,mixed> $body */
-    private function send(string $method, string $path, int $status, array $body = [], ?int $id = null, int $year = self::YEAR): stdClass
+    private function send(string $method, string $path, int $status, array $body = [], ?int $id = null, int $year = self::YEAR, string $type = 'po'): stdClass
     {
-        $url = strtr(str_replace('/api/v1/', '/api/', $path), ['{type}' => 'po', '{year}' => (string) $year, '{overrideId}' => (string) $id]);
+        $url = strtr(str_replace('/api/v1/', '/api/', $path), ['{type}' => $type, '{year}' => (string) $year, '{overrideId}' => (string) $id]);
         $request = (new ServerRequestFactory())->createServerRequest(strtoupper($method), $url)
             ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplier)
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => 1, 'role' => 'accountant'])
@@ -275,9 +331,10 @@ final class TaxAdvanceOverrideContractTest extends TestCase
             self::$openApi = Yaml::parse(
                 "paths:\n" . self::sections($source, 2, [
                     self::COLLECTION, self::ITEM, self::GENERATE, self::GENERATE_PERIOD, self::CONFIRM_ALL, self::UPCOMING,
+                    self::ADVANCES, self::MATCH,
                 ])
                 . "components:\n  schemas:\n" . self::sections($source, 4, [
-                    'Error', 'TaxAdvanceConfirmAllResult', 'TaxAdvanceGeneratedCounts', 'TaxAdvanceOverride', 'TaxAdvanceOverrideInput', 'TaxAdvanceOverridesOverview', 'TaxAdvanceSchedule', 'TaxAdvanceUpcoming',
+                    'Error', 'TaxAdvanceConfirmAllResult', 'TaxAdvanceExcludedPayment', 'TaxAdvanceGeneratedCounts', 'TaxAdvanceMatchResult', 'TaxAdvanceOverride', 'TaxAdvanceOverrideInput', 'TaxAdvanceOverridesOverview', 'TaxAdvanceSchedule', 'TaxAdvanceUpcoming', 'TaxAdvanceYearSchedules',
                 ]),
                 Yaml::PARSE_OBJECT_FOR_MAP,
             );
