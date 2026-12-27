@@ -330,6 +330,54 @@ describe('IncomeTaxReport.vue: částka rozhodnutí FÚ o zálohách', () => {
     expect(m.saveInputs.mock.calls[0]![2].rnd_periods).toHaveLength(1)
   })
 
+  it('obnova dodatečného přiznání po přepnutí záložky nečitelné datum nezahodí', async () => {
+    const state = () => makeState({ rnd_periods: [{ starts_on: '2025-01-01', ends_on: '2025-12-31', entitlement: 5, used_before: 0, applied: 5 }] })
+    m.route = reactive({ query: { tab: 'upravy' } })
+    m.prefinalizeCheck.mockReset().mockResolvedValue({ checks: [], blockers: 0, warnings: 0 })
+    m.saveInputs.mockReset()
+    const page = await mountPage(state())
+    m.get.mockImplementation(async () => state())
+    const field = () => wrapper!.get<HTMLInputElement>('[data-testid=dppo-deductions] input[type=text]')
+    await field().setValue('31. 2. 2025')
+    m.prefinalizeCheck.mockClear()
+    m.route.query = { tab: 'nahled' }
+    await flushPromises()
+    expect(m.prefinalizeCheck).toHaveBeenCalled()
+    expect(field().element.value).toBe('31. 2. 2025')
+    expect(await page.save()).toBe(false)
+    expect(m.saveInputs).not.toHaveBeenCalled()
+  })
+
+  it('nečitelné datum v záložce, která byla skrytá, zůstane i s důvodem', async () => {
+    const callbacks: { callback: ResizeObserverCallback; element: Element }[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(element: Element) { callbacks.push({ callback: this.callback, element }) }
+      unobserve() {}
+      disconnect() {}
+    })
+    try {
+      const page = await mountPage(makeState({ filing_deadline: '2026-07-01' }))
+      const field = wrapper!.get<HTMLInputElement>('[data-testid=filing-deadline]')
+      const resize = async (width: number) => {
+        for (const { callback, element } of callbacks.filter(c => c.element.contains(field.element))) {
+          callback([{ target: element, contentRect: { width, height: width } } as unknown as ResizeObserverEntry], {} as ResizeObserver)
+        }
+        await flushPromises()
+      }
+      await field.setValue('31. 2. 2026')
+      await resize(0)
+      expect(field.element.value).not.toBe('31. 2. 2026')
+      // Prohlížeč může opuštění pole ohlásit až po skrytí.
+      await field.trigger('focusout')
+      expect(await page.save()).toBe(false)
+      await resize(100)
+      expect(field.element.value).toBe('31. 2. 2026')
+      expect(wrapper!.findAll('[data-testid=date-error]')).toHaveLength(1)
+      expect(await page.save()).toBe(false)
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('nečitelné datum účinnosti drží formulář rozhodnutí neplatný, prázdný konec ne', async () => {
     const page = await mountPage(makeState()) as unknown as { openNewOverride: () => void }
     page.openNewOverride()

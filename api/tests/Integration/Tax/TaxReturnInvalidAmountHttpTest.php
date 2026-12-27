@@ -163,6 +163,13 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
             }
             [$status, $body] = $this->putAdditional($kind, ['d_zjist' => '2027-02-31']);
             self::assertSame([422, ['d_zjist']], [$status, array_keys($body['error']['fields'] ?? [])], $kind);
+            // Dřív uložené neplatné datum se do rozdílu a XML nedostane posunuté.
+            self::assertSame(200, $this->putAdditional($kind, ['d_zjist' => '2027-02-28'])[0]);
+            $this->pdo->prepare("UPDATE income_tax_returns SET inputs = JSON_SET(inputs, '$.d_zjist', '2027-02-31') WHERE supplier_id = ? AND variant = 'dodatecne'")
+                ->execute([$this->supplier]);
+            [$status, $body] = $this->send('GET', '/api/tax-return/' . $kind . '/2026', [], ['variant' => 'dodatecne', 'seq' => '1']);
+            self::assertSame([200, '2027-02-31'], [$status, $body['return']['inputs']['d_zjist']]);
+            self::assertStringNotContainsString('2027-03-03', json_encode($body));
         }
     }
 

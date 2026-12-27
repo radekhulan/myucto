@@ -216,6 +216,7 @@ describe('IncomeTaxReport.vue: rodná čísla rodiny', () => {
     expect(m.saveClosing).not.toHaveBeenCalled()
     expect(m.finalizeClosing).not.toHaveBeenCalled()
     expect(wrapper.findAll('[data-testid="date-error"]')).toHaveLength(1)
+    expect(wrapper.text()).toContain('taxReturn.closing_not_saved')
     expect(await page.save()).toBe(true)
     dates()[0]!.element.closest('.grid')!.querySelector<HTMLButtonElement>('button.border-danger-500')!.click()
     await flushPromises()

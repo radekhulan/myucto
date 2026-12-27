@@ -336,6 +336,38 @@ final class TaxAdvanceOverrideContractTest extends TestCase
         self::assertSame($before, $paid());
     }
 
+    /** Přepočet zahodí ručně upravenou výši, bez věcné změny rozhodnutí proto neproběhne. */
+    public function testNoteAloneDoesNotRebuildSchedules(): void
+    {
+        $id = $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'amount' => 20000])->override->id;
+        $this->send('post', self::GENERATE_PERIOD, 200, year: self::YEAR + 1);
+        foreach ($this->rows('tax_advance_schedules') as $row) {
+            $this->send('post', self::AMOUNT, 200, ['amount' => 15000], (int) $row['id'], year: (int) $row['period_year']);
+        }
+        $edited = $this->rows('tax_advance_schedules');
+        $this->send('put', self::ITEM, 200, ['note' => 'Poznámka', 'amount' => '20000.00'], $id);
+        self::assertSame($edited, $this->rows('tax_advance_schedules'));
+        $this->send('put', self::ITEM, 200, ['periodicity' => 'semiannual'], $id);
+        self::assertSame(['20000.00'], array_values(array_unique(array_column($this->rows('tax_advance_schedules'), 'amount'))));
+    }
+
+    /** U hospodářského roku patří datum k roku, ve kterém období začalo. */
+    public function testFiscalYearDecisionRebuildsItsOwnYears(): void
+    {
+        foreach ([2047, 2048] as $year) {
+            $this->pdo->prepare("INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status) VALUES (?, ?, ?, ?, 'open')")
+                ->execute([$this->supplier, $year, "$year-07-01", ($year + 1) . '-06-30']);
+        }
+        $state = fn (): array => array_values(array_unique(array_map(static fn (array $r): string => $r['period_year'] . ':' . $r['amount'], $this->rows('tax_advance_schedules'))));
+        $id = $this->send('post', self::COLLECTION, 200, ['effective_from' => '2047-07-01', 'amount' => 20000])->override->id;
+        $this->send('post', self::GENERATE_PERIOD, 200, year: 2048);
+        self::assertSame(['2047:20000.00', '2048:20000.00'], $state());
+        $this->send('put', self::ITEM, 200, ['amount' => 5000], $id);
+        self::assertSame(['2047:5000.00', '2048:5000.00'], $state());
+        $this->send('put', self::ITEM, 200, ['effective_to' => '2048-06-30'], $id);
+        self::assertSame(['2047:5000.00'], $state());
+    }
+
     public function testScheduleAmountIsNeverRewritten(): void
     {
         $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-12-31', 'amount' => 20000]);

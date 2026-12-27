@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DateInput from '@/components/ui/DateInput.vue'
 
@@ -14,11 +14,18 @@ const { t } = useI18n()
 const root = ref<HTMLElement | null>(null)
 const id = useId()
 const focused = ref(false)
+let typed = ''
+let hidden = false
 
+const field = () => root.value?.querySelector<HTMLInputElement>('input[type=text]')
 // Události bublají, takže `DateInput` má platnost pole už nastavenou.
 function track() {
-  if (root.value?.querySelector<HTMLInputElement>('input[type=text]')?.validity.customError) props.unreadable.add(id)
-  else props.unreadable.delete(id)
+  if (hidden) return
+  const input = field()
+  if (input?.validity.customError) {
+    typed = input.value
+    props.unreadable.add(id)
+  } else props.unreadable.delete(id)
 }
 function leave() {
   focused.value = false
@@ -26,7 +33,23 @@ function leave() {
 }
 // `DateInput` po změně hodnoty zvenčí obnoví platnost až v dalším kroku.
 watch(model, () => { void nextTick(() => nextTick(track)) })
-onBeforeUnmount(() => props.unreadable.delete(id))
+// Ve skryté záložce `DateInput` nečitelný text nahradí předchozím datem. Po zobrazení se proto vrátí, co uživatel napsal.
+let observer: ResizeObserver | null = null
+onMounted(() => {
+  if (typeof ResizeObserver === 'undefined' || !root.value) return
+  observer = new ResizeObserver((entries) => {
+    hidden = !entries[entries.length - 1]?.contentRect.width
+    const input = field()
+    if (hidden || !input || !props.unreadable.has(id) || input.value === typed) return
+    input.value = typed
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  observer.observe(root.value)
+})
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  props.unreadable.delete(id)
+})
 </script>
 
 <template>

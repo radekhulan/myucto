@@ -992,8 +992,15 @@ final class TaxReturnService
                 array_flip(['effective_from', 'effective_to', 'amount', 'periodicity', 'note', 'source']),
             );
             $saved = $this->advanceSchedules->updateTaxOverride($supplierId, $id, ...$this->advanceDecision($body));
-            $this->rebuildOverrideRange($supplierId, $type, $before);
-            $this->rebuildOverrideRange($supplierId, $type, $saved);
+            // Přepočet zahodí ručně upravenou výši předpisů, změna poznámky ho proto nespustí.
+            $schedule = static fn (array $decision): array => array_map(
+                static fn (string $key): string => (string) ($decision[$key] ?? ''),
+                ['effective_from', 'effective_to', 'amount', 'periodicity'],
+            );
+            if ($schedule($before) !== $schedule($saved)) {
+                $this->rebuildOverrideRange($supplierId, $type, $before);
+                $this->rebuildOverrideRange($supplierId, $type, $saved);
+            }
             return $saved;
         });
         return $this->advanceOverridesOverview($supplierId, $type) + ['override' => $saved];
@@ -3397,8 +3404,8 @@ final class TaxReturnService
         if ($s === '') {
             return '';
         }
-        $d = \DateTimeImmutable::createFromFormat('!Y-m-d', substr($s, 0, 10));
-        return $d === false ? '' : $d->format('Y-m-d');
+        $day = substr($s, 0, 10);
+        return IsoDate::isValid($day) ? $day : '';
     }
 
     /** @param array<string,mixed> $row @return array<string,mixed> */

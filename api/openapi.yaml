@@ -37585,7 +37585,9 @@ paths:
     get:
       tags: [TaxReturn]
       summary: Globální přehled rozhodnutí FÚ (§174) napříč roky
-      description: "#46 — id-based CRUD s rozsahem OD-DO, globální tabulka nezávislá na `year` v cestě."
+      description: |
+        #46 — id-based CRUD s rozsahem OD-DO, globální tabulka nezávislá na `year` v cestě.
+        Čtení API tokenem bez plného zápisu nepáruje bankovní platby: uhrazený předpis zůstane `planned`, dokud ho nespáruje aplikace nebo `POST …/advances/match`.
       responses:
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: Rozhodnutí a předpisy záloh napříč roky, content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvanceOverridesOverview' } } } }
@@ -42039,6 +42041,7 @@ paths:
       - CRM
       summary: CRM upozornění na splatný daňový doplatek
       operationId: publicCrmActionItemsTaxBalanceGet
+      description: Čtení API tokenem bez plného zápisu nepáruje bankovní platby, doplatek proto může být vyšší o zálohy, které aplikace ještě nespárovala.
       parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       responses:
@@ -62801,7 +62804,7 @@ components:
       properties:
         effective_from: { type: string, format: date, description: 'Začátek účinnosti, existující datum. Při založení povinný.' }
         effective_to: { type: [string, "null"], format: date, description: 'Konec účinnosti včetně, existující datum; `null` = bez konce. Rozsahy rozhodnutí se nesmí překrývat. Předpisy se založí pro první rok rozhodnutí a dál jen pro roky 2020 až 2050, bez konce jen pro první rok.' }
-        amount: { type: number, minimum: 0, maximum: 999999999999.99, description: 'Výše jedné zálohy v Kč, nejvýš na haléře. Při založení povinná. `0` = zálohy se neplatí. Prázdná hodnota a `null` se odmítnou.' }
+        amount: { type: number, minimum: 0, maximum: 999999999999.99, description: 'Výše jedné zálohy v Kč, zaokrouhlí se na haléře. Při založení povinná. `0` = zálohy se neplatí. Prázdná hodnota a `null` se odmítnou.' }
         periodicity: { type: string, enum: [quarterly, semiannual, annual, none], description: 'Jak často se zálohy platí; `none` = žádné zálohy. Při založení bez této hodnoty `quarterly`.' }
         note: { type: [string, "null"], description: 'Poznámka, např. číslo jednací. Uloží se nejvýš 255 znaků.' }
         source: { type: string, enum: [fu_decision, manual], description: 'Rozhodnutí finančního úřadu, nebo ruční nastavení. Při založení bez této hodnoty `fu_decision`.' }

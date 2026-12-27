@@ -129,7 +129,8 @@ const dirty = ref(false)
 let loadedInputs = ''
 let loadedProfile = ''
 function hasUnsavedEdits(): boolean {
-  return JSON.stringify(inputsToSave()) !== loadedInputs || (type.value === 'fo' && JSON.stringify(profile) !== loadedProfile)
+  // Nečitelné datum hodnotu nezmění, ale obnova dat by ho zahodila.
+  return unreadableDates.size > 0 || JSON.stringify(inputsToSave()) !== loadedInputs || (type.value === 'fo' && JSON.stringify(profile) !== loadedProfile)
 }
 const profile = reactive<Partial<TaxProfile>>({})
 const profileDirty = ref(false)
@@ -572,7 +573,7 @@ async function finalize() {
   error.value = ''
   errorCode.value = ''
   // Dodatečné se ukládá vždy: uložení načte aktuální základ rozdílu a odmítne souběžnou změnu konceptu.
-  if ((variant.value === 'dodatecne' || dirty.value || hasUnsavedEdits() || hasInvalidItems() || hasInvalidAmounts() || unreadableDates.size) && !await save()) return
+  if ((variant.value === 'dodatecne' || dirty.value || hasUnsavedEdits() || hasInvalidItems() || hasInvalidAmounts()) && !await save()) return
   if (!state.value || isFinal.value || loading.value) return
   // Uložení ohlásilo změnu základu rozdílu.
   if (knownChanged.value) return
@@ -700,14 +701,20 @@ function addClosingAdjustment() {
   closing.value?.adjustments.push({ adjustment_on: `${year.value}-12-31`, kind: 'section23_other',
     direction: 'neutral', amount: 0, description: '' } as TaxEvidenceAdjustment)
 }
+async function closingDatesReadable(): Promise<boolean> {
+  error.value = ''
+  errorCode.value = ''
+  if (await hasUnreadableDates(unreadableClosingDates)) error.value = t('taxReturn.closing_not_saved')
+  return error.value === ''
+}
 async function saveClosing() {
-  if (!closing.value || await hasUnreadableDates(unreadableClosingDates)) return
+  if (!closing.value || !await closingDatesReadable()) return
   closingBusy.value = true
   try { closing.value = await taxEvidenceApi.saveClosing(year.value, closing.value, closing.value.row_version); await load() }
   catch (e) { showError(e) } finally { closingBusy.value = false }
 }
 async function finalizeClosing() {
-  if (!closing.value || await hasUnreadableDates(unreadableClosingDates)) return
+  if (!closing.value || !await closingDatesReadable()) return
   closingBusy.value = true
   try { closing.value = await taxEvidenceApi.finalizeClosing(year.value, closing.value.row_version); await load() }
   catch (e) { showError(e) } finally { closingBusy.value = false }
@@ -1030,7 +1037,7 @@ function resetFilingPreview() {
   filedImportMsg.value = ''
   filedImportLoading.value = false
 }
-const filingDirty = computed(() => hasUnsavedEdits() || hasInvalidItems() || hasInvalidAmounts() || unreadableDates.size > 0)
+const filingDirty = computed(() => hasUnsavedEdits() || hasInvalidItems() || hasInvalidAmounts())
 const canApplyFiling = computed(() => !!reconcileFile.value && !!filedImport.value && !filedImport.value.blocked
   && !filedImport.value.status && !filedImportApplying.value && !filedImportLoading.value && !loading.value
   && !saving.value && !filingDirty.value && !isFinal.value && auth.canWrite('reports'))
