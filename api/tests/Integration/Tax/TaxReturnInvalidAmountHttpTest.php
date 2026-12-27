@@ -138,6 +138,52 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
         self::assertEquals(5000000, $body['return']['inputs']['disabled_employees_avg']);
     }
 
+    /** Neexistující datum se dřív posunulo (31. 2. na 3. 3.) a nečitelné zmizelo. */
+    public function testInvalidDatesAreRejectedInsteadOfShifted(): void
+    {
+        $url = $this->openReturn('po');
+        self::assertSame(200, $this->put($url, ['filing_deadline' => '2027-07-01'])[0]);
+        foreach (['2027-02-31', '2027-02-31T00:00:00', '1.7.2027', 'abc', '2027-07-01abc', 20270701, ['2027-07-01']] as $value) {
+            [$status, $body] = $this->put($url, ['filing_deadline' => $value]);
+            self::assertSame([422, 'tax_return_items_invalid', ['filing_deadline']],
+                [$status, $body['error']['code'] ?? null, array_keys($body['error']['fields'] ?? [])], json_encode($value));
+            self::assertStringContainsString('údaje', $body['error']['message']);
+        }
+        self::assertSame('2027-07-01', json_decode($this->draft('po')['inputs'], true)['filing_deadline']);
+        // Datum s časem je platný vstup, uloží se z něj den.
+        self::assertSame(200, $this->put($url, ['filing_deadline' => '2027-06-30T00:00:00'])[0]);
+        self::assertSame('2027-06-30', json_decode($this->draft('po')['inputs'], true)['filing_deadline']);
+        foreach (['', null] as $blank) {
+            self::assertSame(200, $this->put($url, ['filing_deadline' => $blank])[0]);
+            self::assertSame('', json_decode($this->draft('po')['inputs'], true)['filing_deadline']);
+        }
+        foreach (['po', 'fo'] as $kind) {
+            if ($kind === 'fo') {
+                $this->openReturn('fo');
+            }
+            [$status, $body] = $this->putAdditional($kind, ['d_zjist' => '2027-02-31']);
+            self::assertSame([422, ['d_zjist']], [$status, array_keys($body['error']['fields'] ?? [])], $kind);
+        }
+    }
+
+    /** Datum uložené před zpřísněním nezablokuje načtení ani uložení jiného pole, finální přiznání jde otevřít. */
+    public function testStoredInvalidDateDoesNotBlockTheReturn(): void
+    {
+        $url = $this->openReturn('po');
+        $this->storeInputs('po', ['filing_deadline' => '2027-02-31']);
+        $read = fn (): int => $this->send('GET', '/api/tax-return/po/2026', [])[0];
+        self::assertSame(200, $read());
+        // Formulář posílá celé vstupy, klient API jen změněné pole.
+        foreach ([['notes' => 'jiné pole'], ['notes' => 'jiné pole', 'filing_deadline' => '2027-02-31']] as $inputs) {
+            $this->storeInputs('po', ['filing_deadline' => '2027-02-31']);
+            [$status, $body] = $this->put($url, $inputs);
+            self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        }
+        $this->storeInputs('po', ['filing_deadline' => '2027-02-31']);
+        $this->pdo->prepare("UPDATE income_tax_returns SET status='final', computed='{}' WHERE supplier_id=?")->execute([$this->supplier]);
+        self::assertSame(200, $read());
+    }
+
     /** Vstupy se slučují po klíčích, prázdný oddíl uložené částky nemaže. */
     public function testEmptySectionKeepsStoredAmounts(): void
     {

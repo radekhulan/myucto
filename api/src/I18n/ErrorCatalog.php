@@ -23,6 +23,7 @@ final class ErrorCatalog
         'Akceptace výpočtu vyžaduje výslovné potvrzení a popis, jak jste výpočet ověřili.' => 'Accepting the calculation requires an explicit confirmation and a description of how you verified it.',
         'Přiznání se neuložilo, zkontrolujte ruční položky' => 'The tax return was not saved, check the manual items',
         'Přiznání se neuložilo, zkontrolujte zadané částky' => 'The tax return was not saved, check the entered amounts',
+        'Přiznání se neuložilo, zkontrolujte zadané údaje' => 'The tax return was not saved, check the entered data',
         'Částku zadejte jako číslo bez mezer, desetinná místa oddělte tečkou.' => 'Enter the amount as a number without spaces, with a dot as the decimal separator.',
         'Částka je příliš vysoká, nejvyšší možná je 1 000 000 000 000 Kč.' => 'The amount is too high, the maximum is CZK 1,000,000,000,000.',
         'Částku zadejte kladně, nebo nulu.' => 'Enter a positive amount or zero.',

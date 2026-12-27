@@ -37101,6 +37101,9 @@ paths:
         a `general_partner_share_pct` znamená zákonnou polovinu. Prázdný objekt oddílu nic nemění.
         Z těchto částek smí být záporná jen `last_known_tax` u DPFO, znamená poslední známý daňový bonus.
 
+        Stejně se odmítne neexistující nebo nečitelné datum v `filing_deadline` a `d_zjist`. Z data s časem se uloží den,
+        prázdné datum a `null` pole vymažou. Dřív uložená hodnota poslaná beze změny uložení nebrání.
+
         Zahraniční příjmy, příloha odpočtů a údaje komanditní společnosti mají vlastní kontrolu: neplatnou částku odmítne také 422, ale s kódem
         `validation_failed` nebo `dppo_deduction_appendix_invalid`, bez `fields` a s první nalezenou chybou v `error.message`.
       requestBody:
@@ -37184,6 +37187,8 @@ paths:
                           amount: { type: number, minimum: 0, description: Příjem před zdaněním v zahraničí }
                           acquisition_cost: { type: number, minimum: 0, description: Nabývací cena podílu }
                           foreign_tax: { type: number, minimum: 0, description: Zahraniční daň uznatelná k zápočtu }
+                    filing_deadline: { type: string, nullable: true, description: "DPPO: lhůta pro podání přiznání (YYYY-MM-DD); prázdné = odvodí se ze zákona" }
+                    d_zjist: { type: string, nullable: true, description: "Dodatečné přiznání: datum zjištění důvodů (YYYY-MM-DD)" }
                     last_known_tax: { type: number, nullable: true, minimum: -1000000000000, maximum: 1000000000000, description: "Dodatečné přiznání: ruční poslední známá daň, má přednost před odvozenou; u DPFO záporně, byl-li jí daňový bonus, u DPPO jen nezáporná; null = odvodit stejně jako last_known_tax_suggested" }
                     last_known_loss: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "Dodatečné DPPO: ruční poslední známá daňová ztráta, má přednost před odvozenou; null = odvodit ze stejného přiznání jako daň" }
                     partner_education: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na odpočet na odborné vzdělávání v Kč (příloha č. 4 DPPD10 ř. 3) }
@@ -37196,7 +37201,7 @@ paths:
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: 'Přiznání bylo mezitím změněno (row_version nesedí) nebo evidence nekryje odečet ztráty (`loss_allocation_insufficient`). `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '422': { description: 'Neplatné vstupy (u neplatné ruční položky nebo částky `tax_return_items_invalid` s `fields`), podklady504 nejsou úplné nebo nejde sestavit výkaz504 (nonprofit_dppo_*, statement_*; viz GET přiznání). Vstupy se neuloží.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'Neplatné vstupy (u neplatné ruční položky, částky nebo data `tax_return_items_invalid` s `fields`), podklady504 nejsou úplné nebo nejde sestavit výkaz504 (nonprofit_dppo_*, statement_*; viz GET přiznání). Vstupy se neuloží.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/finalize:
     parameters:

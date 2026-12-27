@@ -113,6 +113,7 @@ final class TaxReturnService
     private const INVALID_ADVANCE_AMOUNT = 'Výše zálohy se nezměnila, zkontrolujte částku';
     private const INVALID_ADVANCE_PAYMENT = 'Úhrada zálohy se nepotvrdila, zkontrolujte zadané údaje';
     private const ADVANCE_PAYMENT_ZERO = 'Zaplacenou částku zadejte větší než nula, nebo ji nevyplňujte a použije se předepsaná.';
+    private const INVALID_DATA = 'Přiznání se neuložilo, zkontrolujte zadané údaje';
     private const DATE_INVALID = 'Zadejte existující datum ve tvaru RRRR-MM-DD.';
     /** Částky vstupů přiznání, cesta => hláška u záporné hodnoty. `last_known_*` přidává {@see amountErrors()}. */
     private const AMOUNT_FIELDS = [
@@ -498,10 +499,10 @@ final class TaxReturnService
         $this->assertSupplierType($supplierId, $type);
         $this->assertVariant($variant);
         $nonprofit = $this->isNonprofit($supplierId, $year, $type);
-        // Před sloučením s uloženými vstupy: posuzuje se jen to, co přišlo teď.
-        self::assertInputsStorable($type, $inputs, $nonprofit, $variant);
         $seq = $this->resolveSeq($supplierId, $year, $type, $variant, $variantSeq);
         $existing = $this->returns->find($supplierId, $year, $type, $variant, $seq);
+        // Před sloučením s uloženými vstupy: posuzuje se jen to, co přišlo teď.
+        self::assertInputsStorable($type, $inputs, $nonprofit, $variant, (array) ($existing['inputs'] ?? []));
         if ($partial) {
             unset($inputs['filed_source']);
             if ($existing !== null) {
@@ -3074,14 +3075,40 @@ final class TaxReturnService
      * Vstup, který nejde uložit beze změny, uložení odmítne a vypíše všechna chybná pole najednou.
      *
      * @param array<string,mixed> $inputs
+     * @param array<string,mixed> $stored dosud uložené vstupy
      */
-    private static function assertInputsStorable(string $type, array $inputs, bool $nonprofit, string $variant): void
+    private static function assertInputsStorable(string $type, array $inputs, bool $nonprofit, string $variant, array $stored): void
     {
         $items = self::itemErrors($type, $inputs, $nonprofit);
         $amounts = self::amountErrors($type, $inputs, $variant);
-        if ($items !== [] || $amounts !== []) {
-            throw new TaxReturnException('tax_return_items_invalid', $amounts === [] ? self::INVALID_ITEMS : self::INVALID_AMOUNTS, 422, fields: $items + $amounts);
+        $dates = self::dateErrors($type, $inputs, $variant, $stored);
+        if ($items !== [] || $amounts !== [] || $dates !== []) {
+            $message = $dates !== [] ? self::INVALID_DATA : ($amounts === [] ? self::INVALID_ITEMS : self::INVALID_AMOUNTS);
+            throw new TaxReturnException('tax_return_items_invalid', $message, 422, fields: $items + $amounts + $dates);
         }
+    }
+
+    /**
+     * Neexistující datum by {@see date()} posunula (31. 2. na 3. 3.) a nečitelné smazala. Datum s časem projde,
+     * uloží se z něj den. Dřív uložená hodnota poslaná beze změny uložení ostatních polí nebrání.
+     *
+     * @param array<string,mixed> $inputs
+     * @param array<string,mixed> $stored
+     * @return array<string,string>
+     */
+    private static function dateErrors(string $type, array $inputs, string $variant, array $stored): array
+    {
+        $errors = [];
+        foreach ([...($type === 'po' ? ['filing_deadline'] : []), ...($variant === 'dodatecne' ? ['d_zjist'] : [])] as $field) {
+            $value = $inputs[$field] ?? null;
+            if (IsoDate::isBlank($value) || $value === ($stored[$field] ?? null)) {
+                continue;
+            }
+            if (!is_string($value) || preg_match('/^(\d{4}-\d{2}-\d{2})(?:[T ]\d{2}:\d{2}.*)?$/D', trim($value), $m) !== 1 || !IsoDate::isValid($m[1])) {
+                $errors[$field] = self::DATE_INVALID;
+            }
+        }
+        return $errors;
     }
 
     /**
