@@ -2631,9 +2631,9 @@ final class TaxReturnService
      * @param array<string,mixed> $inputs
      * @return array{result:array<string,mixed>,podklady:array<string,mixed>,warnings:list<string>}|null
      */
-    public function nonprofitDraft(int $supplierId, int $year, array $inputs, string $variant = 'radne'): ?array
+    public function nonprofitDraft(int $supplierId, int $year, array $inputs, string $variant = 'radne', ?int $variantSeq = null): ?array
     {
-        return $this->isNonprofit($supplierId, $year, 'po') ? $this->computeDraft($supplierId, $year, 'po', $inputs, $variant)[0] : null;
+        return $this->isNonprofit($supplierId, $year, 'po') ? $this->computeDraft($supplierId, $year, 'po', $inputs, $variant, $variantSeq)[0] : null;
     }
 
     /**

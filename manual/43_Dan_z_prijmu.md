@@ -974,6 +974,8 @@ ukáže v přiznání, u DPPO ho přenese i do XML.
 - Podané je přiznání, jehož podání je doložené v archivu podání. Přiznání, které je jen finalizované,
   základ nemění. Když podané přiznání vrátíte, přepočtete a znovu finalizujete, rozdíl se dál počítá
   proti částkám, které jste skutečně podali.
+- Když je v archivu víc podaných přiznání téhož druhu, například dvě opravná, rozhoduje zapsaný čas podání.
+  U dodatečně zaznamenaného podání proto zadejte skutečné datum, ne den zápisu.
 - Pokud v archivu není doložené podání žádného předchozího přiznání (podávali jste mimo aplikaci),
   předvyplní se částka z posledního předchozího finálního a aplikace na to upozorní. Podání v archivu zaznamenejte, nebo částku ověřte.
 - Pokud částky z podaných přiznání nejde spolehlivě určit, aplikace je neodhaduje a vyzve vás k ručnímu zadání.

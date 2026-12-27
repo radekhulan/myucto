@@ -38779,6 +38779,7 @@
       "unused": "Nezapočteno {amount}. Tuto daň lze za podmínek § 24 odst. 2 písm. ch) ZDP uplatnit jako náklad následujícího období."
     },
     "last_known_loss": "Poslední známá daňová ztráta",
+    "last_known_changed": "Poslední známá daň nebo ztráta se mezitím změnila, například zaznamenáním podání. Zkontrolujte nové částky a finalizujte znovu.",
     "last_known_loss_hint": "Ztráta z posledního podaného přiznání za toto období, bez znaménka minus. Bez ztráty zadejte 0.",
     "amendment_new_loss": "Nově zjištěná ztráta",
     "table_a_title": "Nedaňové náklady podle účtových skupin (tabulka A, ř. 40)",

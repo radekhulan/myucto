@@ -124,7 +124,7 @@ const dirty = ref(false)
 let loadedInputs = ''
 let loadedProfile = ''
 function hasUnsavedEdits(): boolean {
-  return JSON.stringify(inputs) !== loadedInputs || (type.value === 'fo' && JSON.stringify(profile) !== loadedProfile)
+  return JSON.stringify(inputsToSave()) !== loadedInputs || (type.value === 'fo' && JSON.stringify(profile) !== loadedProfile)
 }
 const profile = reactive<Partial<TaxProfile>>({})
 const profileDirty = ref(false)
@@ -338,15 +338,19 @@ function blankInputs(): Record<string, any> {
   }
 }
 
-// Poslední známá daň a ztráta, které do prázdného pole předvyplnila aplikace. Nezměněné se neukládají
-// (null = odvodit): uložená částka by platila za ruční a po novém podání by zůstala stará.
-let prefilledKnown: Record<string, number> = {}
+// Poslední známá daň a ztráta, které do prázdného pole předvyplnila aplikace. Dokud do pole uživatel nezasáhne,
+// neukládají se (null = odvodit): uložená částka platí za ruční a po novém podání by zůstala stará.
+// Zásah značku zruší, takže jde uložit i částka shodná s návrhem.
+const prefilledKnown = ref<Record<string, number>>({})
 function inputsToSave(): Record<string, any> {
   const payload: Record<string, any> = { ...inputs }
-  for (const [key, value] of Object.entries(prefilledKnown)) {
+  for (const [key, value] of Object.entries(prefilledKnown.value)) {
     if (payload[key] === value) payload[key] = null
   }
   return payload
+}
+function shownKnown(): string {
+  return JSON.stringify([inputs.last_known_tax, inputs.last_known_loss].map(v => v === '' ? null : v ?? null))
 }
 
 function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | null = null) {
@@ -360,20 +364,20 @@ function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | n
   for (const k of Object.keys(loaded)) {
     if (k.endsWith('_paid_advances_auto') && typeof loaded[k] === 'number') merged[k] = loaded[k]
   }
-  prefilledKnown = {}
+  prefilledKnown.value = {}
   if (variant.value === 'dodatecne' && merged.last_known_tax == null && suggestedTax != null) {
-    merged.last_known_tax = prefilledKnown.last_known_tax = suggestedTax
+    merged.last_known_tax = prefilledKnown.value.last_known_tax = suggestedTax
   }
   const suggestedLoss = state.value?.last_known_loss_suggested
   if (type.value === 'po' && variant.value === 'dodatecne' && merged.last_known_loss == null && suggestedLoss != null) {
-    merged.last_known_loss = prefilledKnown.last_known_loss = suggestedLoss
+    merged.last_known_loss = prefilledKnown.value.last_known_loss = suggestedLoss
   }
   for (const k of Object.keys(inputs)) delete inputs[k]
   unreadableItems.clear()
   if (state.value?.podklady.accounting_decree === '504') { merged.nonprofit = JSON.parse(JSON.stringify(loaded.nonprofit ?? {})); merged.puz_to_registry = false }
   Object.assign(inputs, merged)
   dirty.value = false
-  loadedInputs = JSON.stringify(inputs)
+  loadedInputs = JSON.stringify(inputsToSave())
 }
 
 // Rodná čísla rodiny (H28): profil je nese jen maskovaná. Plná hodnota se načte až
@@ -547,10 +551,26 @@ async function finalize() {
   // Hláška předchozího pokusu (např. `tax_return_busy`) nesmí zablokovat opakování.
   error.value = ''
   errorCode.value = ''
-  if ((dirty.value || hasUnsavedEdits() || hasInvalidItems()) && !await save()) return
+  const known = shownKnown()
+  const saved = dirty.value || hasUnsavedEdits() || hasInvalidItems()
+  if (saved && !await save()) return
   if (!state.value || isFinal.value || loading.value) return
   saving.value = true
   try {
+    if (variant.value === 'dodatecne') {
+      if (!saved) {
+        const request = loadRequest
+        const fresh = await taxReturnApi.get(type.value, year.value, variant.value, seqParam())
+        if (request !== loadRequest) return
+        state.value = fresh
+        hydrateInputs(fresh.return.inputs, fresh.last_known_tax_suggested)
+      }
+      // Základ rozdílu mohlo mezitím změnit zaznamenané podání. Částka, kterou uživatel neviděl, se neuzamkne.
+      if (shownKnown() !== known) {
+        error.value = t('taxReturn.last_known_changed')
+        return
+      }
+    }
     state.value = await taxReturnApi.finalize(type.value, year.value, state.value!.return.row_version, variant.value, seqParam(), state.value!.nonprofit_filing_proof_hash)
     hydrateInputs(state.value.return.inputs, state.value.last_known_tax_suggested)
     resetFilingPreview()
@@ -1069,18 +1089,22 @@ async function refreshPrefinalize() {
     // Mezitím načtenému přiznání jiného roku nebo varianty výsledek nepatří.
     if (state.value !== draft || isFinal.value) return
     draft.prefinalize_check = check
-    if (!same()) return
+    const cleared = same()
+    // Základ dodatečného mění i podání zaznamenané jinde, jeho návrh a upozornění se proto načtou při každém návratu.
+    if (!cleared && variant.value !== 'dodatecne') return
+    const current = () => cleared ? same() : state.value === draft && !saving.value && !loading.value
     // Kontrola daň znovu spočítala, důvod tedy pominul. Bez rozepsaných změn se načtou i nové částky, jinak vstupy zůstávají.
     // Načítá se bez `loading`, aby se neodpojila stránka s dalšími rozepsanými formuláři.
     if (!hasUnsavedEdits()) {
       const fresh = await taxReturnApi.get(type.value, year.value, variant.value, seqParam())
-      if (!same()) return
+      if (!current()) return
       if (!hasUnsavedEdits()) {
         state.value = fresh
         hydrateInputs(fresh.return.inputs, fresh.last_known_tax_suggested)
         hydrateProfile((fresh.podklady.profile as Record<string, any>) ?? {})
       }
     }
+    if (!cleared) return
     error.value = ''
     errorCode.value = ''
   } catch (e) {
@@ -1938,9 +1962,9 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           </template>
           <div v-if="variant === 'dodatecne'" class="bg-surface border border-neutral-200 rounded-lg p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
             <label class="text-sm">{{ t('taxReturn.last_known_tax') }}
-              <input type="number" v-model.number="inputs.last_known_tax" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+              <input type="number" v-model.number="inputs.last_known_tax" @input="delete prefilledKnown.last_known_tax" data-testid="last-known-tax" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
             <label v-if="type === 'po'" class="text-sm">{{ t('taxReturn.last_known_loss') }}
-              <input type="number" min="0" v-model.number="inputs.last_known_loss" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" data-testid="last-known-loss" />
+              <input type="number" min="0" v-model.number="inputs.last_known_loss" @input="delete prefilledKnown.last_known_loss" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" data-testid="last-known-loss" />
               <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.last_known_loss_hint') }}</span></label>
             <label class="text-sm">{{ t('taxReturn.d_zjist') }}
               <DateInput v-model="inputs.d_zjist" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>

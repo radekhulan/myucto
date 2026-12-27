@@ -7,6 +7,8 @@ const m = vi.hoisted(() => ({
   route: { query: {} as Record<string, unknown> },
   canWrite: true,
   get: vi.fn(),
+  finalize: vi.fn(),
+  prefinalizeCheck: vi.fn(),
   saveInputs: vi.fn(),
   saveProfile: vi.fn(),
   revealFamily: vi.fn(),
@@ -16,6 +18,8 @@ const m = vi.hoisted(() => ({
 vi.mock('@/api/taxReturn', () => ({
   taxReturnApi: {
     get: m.get,
+    finalize: m.finalize,
+    prefinalizeCheck: m.prefinalizeCheck,
     saveInputs: m.saveInputs,
     reportPdfUrl: () => '/api/tax-return/fo/2025/pdf',
     xmlUrl: () => '/api/tax-return/fo/2025/xml',
@@ -82,7 +86,7 @@ function makeState(inputs: Record<string, unknown> = {}, tax = 10000, loss = 0) 
 }
 
 let wrapper: VueWrapper | null = null
-type Page = { inputs: Record<string, unknown>; save: () => Promise<boolean>; selectVariant: (v: string) => void }
+type Page = { inputs: Record<string, unknown>; save: () => Promise<boolean>; finalize: () => Promise<void>; refreshPrefinalize: () => Promise<void>; error: string; activeTab: string; selectVariant: (v: string) => void }
 
 async function mountPage(state: ReturnType<typeof makeState>) {
   m.get.mockResolvedValue(state)
@@ -98,6 +102,8 @@ describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
   beforeEach(() => {
     m.route = reactive({ query: {} })
     m.get.mockReset()
+    m.finalize.mockReset().mockImplementation(async () => makeState({}, 10000, 0))
+    m.prefinalizeCheck.mockReset().mockResolvedValue(null)
     m.saveInputs.mockReset().mockResolvedValue(makeState({}, 12000, 500))
   })
   afterEach(() => {
@@ -113,6 +119,47 @@ describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
     await flushPromises()
     expect(m.saveInputs.mock.calls[0][2]).toMatchObject({ last_known_tax: null, last_known_loss: null })
     expect(page.inputs).toMatchObject({ last_known_tax: 12000, last_known_loss: 500 })
+  })
+
+  it('částku potvrzenou zápisem do pole uloží, i když se shoduje s návrhem', async () => {
+    const page = await mountPage(makeState())
+    page.activeTab = 'upravy'
+    await flushPromises()
+    await wrapper!.get('[data-testid="last-known-tax"]').setValue('10000')
+    await page.save()
+    expect(m.saveInputs.mock.calls[0][2]).toMatchObject({ last_known_tax: 10000, last_known_loss: null })
+  })
+
+  it('částku, která se mezitím změnila, nejdřív ukáže a uzamkne až na další pokus', async () => {
+    const page = await mountPage(makeState())
+    m.get.mockResolvedValue(makeState({}, 12000, 500))
+    await page.finalize()
+    expect(m.finalize).not.toHaveBeenCalled()
+    expect(page.error).toBe('taxReturn.last_known_changed')
+    expect(page.inputs).toMatchObject({ last_known_tax: 12000, last_known_loss: 500 })
+    await page.finalize()
+    expect(m.finalize).toHaveBeenCalledTimes(1)
+  })
+
+  it('novou částku ukáže před uzamčením i po uložení rozepsaných změn', async () => {
+    const page = await mountPage(makeState())
+    page.inputs.amend_reason = 'Oprava'
+    await page.finalize()
+    expect(m.saveInputs).toHaveBeenCalledTimes(1)
+    expect(m.finalize).not.toHaveBeenCalled()
+    expect(page.inputs.last_known_tax).toBe(12000)
+  })
+
+  it('po návratu na stránku načte nový návrh, rozepsané změny ale nechá', async () => {
+    const page = await mountPage(makeState())
+    m.get.mockResolvedValue(makeState({}, 12000, 500))
+    await page.refreshPrefinalize()
+    expect(page.inputs.last_known_tax).toBe(12000)
+
+    page.inputs.last_known_tax = 7000
+    m.get.mockResolvedValue(makeState({}, 15000, 500))
+    await page.refreshPrefinalize()
+    expect(page.inputs.last_known_tax).toBe(7000)
   })
 
   it('změněnou i dřív uloženou částku pošle beze změny', async () => {

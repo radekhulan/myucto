@@ -83,6 +83,8 @@ final class AmendedReturnFiledBaselineHttpTest extends TestCase
         self::assertSame($filed, (float) $this->get($type, 'dodatecne', 1)['last_known_tax_suggested'], 'Vrácení podání neruší.');
         $recalculated = $this->finalize($type, 'radne', 1, 700000);
         self::assertGreaterThan($filed, $recalculated);
+        self::assertSame($recalculated, (new \MyInvoice\Repository\TaxReturnRepository($this->db))->findLastKnownTax($this->supplierId, self::YEAR, $type, false),
+            'Uzávěrka účtuje poslední finální výpočet, ne podanou daň.');
 
         $draft = $this->get($type, 'dodatecne', 1);
         self::assertSame($filed, (float) $draft['last_known_tax_suggested']);
@@ -362,6 +364,20 @@ final class AmendedReturnFiledBaselineHttpTest extends TestCase
         $this->submissions->markSubmitted($id, $this->supplierId, '2048-03-01 10:00:00', 'TEST-L', $this->userId);
         $this->finalize($type, 'dodatecne', 1, 700000);
         $this->assertBlock($type, 1, $new, $filed);
+    }
+
+    /** Potvrzená částka shodná s návrhem je ruční a přepočet řádného ji nezmění. */
+    public function testConfirmedAmountSurvivesRecalculation(): void
+    {
+        $filed = $this->finalize('po', 'radne', 1, 600000);
+        $this->put('po', 'dodatecne', 1, ['last_known_tax' => $filed]);
+        $this->reopen('po', 'radne');
+        $new = $this->finalize('po', 'radne', 1, 700000);
+        $draft = $this->get('po', 'dodatecne', 1);
+        self::assertSame($filed, (float) $draft['computed']['amendment']['last_known_tax']);
+        self::assertStringContainsString('se liší od finálního přiznání', implode("\n", $draft['warnings']));
+        $this->finalize('po', 'dodatecne', 1, 700000);
+        $this->assertBlock('po', 1, $new, $filed);
     }
 
     public function testManualLossWins(): void
