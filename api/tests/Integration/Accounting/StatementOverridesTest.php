@@ -22,6 +22,7 @@ use MyInvoice\Service\Accounting\Reports\StatementOverrideService;
 use MyInvoice\Service\Accounting\Reports\StatementOverrideSuggester;
 use MyInvoice\Service\Tax\Return\FiledDppoPeriod;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Slim\Psr7\Factory\ServerRequestFactory;
@@ -439,8 +440,18 @@ final class StatementOverridesTest extends TestCase
         self::assertSame($answer['body']['period_notice'], $archived['body']['period_notice'] ?? null);
     }
 
-    /** Změna rámce uvnitř minulého období: návrhy vybraného období zůstanou, důvod vynechání je v upozornění. */
-    public function testObstacleInThePriorPeriodKeepsTheSuggestions(): void
+    /** @return array<string,array{0:string,1:string}> den přechodu z vyhlášky 504 na 500, důvod v upozornění */
+    public static function priorObstacles(): array
+    {
+        return [
+            'změna uvnitř minulého období' => [(self::YEAR - 1) . '-04-01', 'DPPO vyžaduje stejný účetní rámec v celém skutečném zdaňovacím období.'],
+            'celé minulé období podle 504' => [self::YEAR . '-01-01', StatementOverrideSuggester::PRIOR_504],
+        ];
+    }
+
+    /** Překážka jen v minulém období: návrhy vybraného období zůstanou, důvod vynechání je v upozornění. */
+    #[DataProvider('priorObstacles')]
+    public function testObstacleInThePriorPeriodKeepsTheSuggestions(string $changedOn, string $reason): void
     {
         $appendix = $this->longTermAppendix();
         $appendix['VetaUD'][1]['kc_min'] = 5;
@@ -448,13 +459,23 @@ final class StatementOverridesTest extends TestCase
         $pdo = $this->db->pdo();
         $pdo->prepare('DELETE FROM supplier_accounting_frameworks WHERE supplier_id = ?')->execute([$this->supplierId]);
         $pdo->prepare("INSERT INTO supplier_accounting_frameworks (supplier_id, effective_from, accounting_framework) VALUES (?, ?, 'cz_504'), (?, ?, 'cz_500')")
-            ->execute([$this->supplierId, (self::YEAR - 1) . '-01-01', $this->supplierId, (self::YEAR - 1) . '-04-01']);
+            ->execute([$this->supplierId, (self::YEAR - 1) . '-01-01', $this->supplierId, $changedOn]);
 
         $answer = $this->upload($this->periodId, $this->filedXml($appendix));
         self::assertSame(200, $answer['status'], json_encode($answer, JSON_UNESCAPED_UNICODE));
         self::assertContains('365.100', array_column($answer['body']['suggestions'], 'account_code'));
         self::assertNull($answer['body']['prior_period']);
-        self::assertStringStartsWith(StatementOverrideSuggester::PRIOR_SKIPPED, (string) $answer['body']['period_notice']);
+        $notice = StatementOverrideSuggester::PRIOR_SKIPPED . $reason;
+        self::assertSame($notice, $answer['body']['period_notice']);
+        foreach ([StatementOverrideSuggester::PRIOR_SKIPPED, $reason] as $text) {
+            self::assertNotSame($text, ErrorCatalog::lookup($text, 'en'));
+        }
+
+        // Souběh s jiným dnem začátku: obě upozornění jako samostatné věty.
+        $pdo->prepare('UPDATE accounting_periods SET starts_on = ? WHERE id = ?')->execute([self::YEAR . '-03-15', $this->periodId]);
+        $both = (string) $this->upload($this->periodId, $this->filedXml($appendix))['body']['period_notice'];
+        self::assertStringStartsWith(FiledDppoPeriod::OTHER_START, $both);
+        self::assertStringEndsWith('. ' . $notice, $both);
     }
 
     /** Odmítnutí daňovou vrstvou až při sestavení přílohy (změna rámce uvnitř období) je také 422 s důvodem, ne 500. */

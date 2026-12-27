@@ -321,7 +321,8 @@ Podané přiznání nese i sloupec minulého období, jak byl v uzavřeném výk
 minulého roku. Blok **Minulé období** navrhne výjimky platné do minulého roku,
 se kterými bude sloupec minulého období shodný s podaným (při zapnutém převzetí
 z uzavřeného výkazu). Má-li účet výjimku bez omezení, převzetí ji omezí na
-pozdější roky a návrh přidá pro minulý rok.
+pozdější roky a návrh přidá pro minulý rok. Když minulé období porovnat nejde,
+návrhy pro vybrané období zůstanou a důvod je v upozornění nad nimi.
 
 Každý návrh uvádí účet, výchozí a cílový řádek a odůvodnění. Návrh, který by
 stejně dobře vysvětlil víc účtů, je označený jako nejistý a není předvybraný.

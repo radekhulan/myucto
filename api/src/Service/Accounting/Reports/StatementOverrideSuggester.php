@@ -37,6 +37,7 @@ final class StatementOverrideSuggester
     public const YEAR_MISMATCH = 'Přiznání patří k jinému účetnímu období, než je vybrané. Rok přiznání / rok vybraného období: ';
 
     public const PRIOR_SKIPPED = 'Sloupec minulého období se neporovnal, návrhy se týkají jen vybraného období. Důvod: ';
+    public const PRIOR_504 = 'Minulé období je vedené podle vyhlášky č. 504/2002 Sb. a jeho příloha se tu s přiznáním neporovnává.';
 
     /** Tolerance rozdílu v tisících — příloha zaokrouhluje každý řádek zvlášť. */
     private const TOLERANCE = 1;
@@ -139,14 +140,25 @@ final class StatementOverrideSuggester
         $notices = $periodNotice === null ? [] : [ErrorCatalog::lookup($periodNotice, Locale::current())];
         try {
             $out['prior_period'] = $this->suggestPriorPeriod($supplierId, $periodId, $parsed['appendix'], $parsed['scope']);
-        } catch (TaxReturnException $e) {
+        } catch (ReportException|TaxReturnException $e) {
             // Překážka jen v minulém období nesmí zahodit hotové návrhy vybraného období.
             $out['prior_period'] = null;
-            $notices[] = ErrorCatalog::lookup(self::PRIOR_SKIPPED, Locale::current()) . ErrorCatalog::lookup($e->getMessage(), Locale::current());
+            $reason = $this->priorObstacle($supplierId, $periodId, $e);
+            $notices[] = ErrorCatalog::lookup(self::PRIOR_SKIPPED, Locale::current()) . ErrorCatalog::lookup($reason, Locale::current());
         }
-        $out['period_notice'] = $notices === [] ? null : implode(' ', $notices);
+        $out['period_notice'] = $notices === [] ? null : implode('. ', $notices);
 
         return $out;
+    }
+
+    /** Důvod vynechání minulého období. Odmítnutí vyhlášky 504 má víc technických hlášek, uživateli stačí jedna. */
+    private function priorObstacle(int $supplierId, int $periodId, ReportException|TaxReturnException $e): string
+    {
+        $prev = $this->ledger->previousPeriod($supplierId, (string) $this->period($supplierId, $periodId)['starts_on']);
+        $whole504 = $e instanceof TaxReturnException && $e->errorCode !== 'nonprofit_dppo_mixed_framework' && $prev !== null
+            && (new AccountingDecreeService($this->db))->forDate($supplierId, (string) $prev['starts_on']) === '504';
+
+        return $whole504 ? self::PRIOR_504 : $e->getMessage();
     }
 
     /**
