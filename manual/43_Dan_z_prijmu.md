@@ -187,7 +187,7 @@ Pravidla jsou v [§ 43.11.12](#431112-prijem-mimo-zaklad-dane-z-prijmu-osvobozen
 |---|---|---|
 | Panel **Situace, které aplikace v přiznání neumí** s varováním | Povaha poplatníka nebo data zasahují do případu, který aplikace nepodporuje | Přečtěte si, **co s tím**, a daný údaj dokončete v EPO ručně. Finalizace i export zůstávají povolené. Co v přiznání chybí, říká [§ 43.11.19](#431119-rozsah-a-co-aplikace-vedome-nepodporuje). |
 | Panel **Předfinalizační kontrola** s upozorněním | Kontrola našla nesoulad (odpisy, dary, výsledek hospodaření, období, DPH) | Otevřete rozpad u problému a opravte podklady, případně nález ověřte (viz [§ 43.11.9](#43119-predfinalizacni-kontrola)) |
-| Finalizované DPPO nejde stáhnout, hláška **Účetní rámec v DPPO neodpovídá rámci platnému pro skutečné zdaňovací období** | Firma nevede podvojné účetnictví a v nastavení má jinou účetní vyhlášku než 500/2002 Sb. | Je-li vyhláška zadaná chybně, opravte ji v `Nastavení → Daně a účetnictví` a XML stáhněte znovu. Jinak přiznání sestavte v EPO. |
+| Finalizované DPPO nejde stáhnout, hláška **Účetní rámec v DPPO neodpovídá rámci platnému pro skutečné zdaňovací období** | Firma nevede podvojné účetnictví a v nastavení má účetní vyhlášku 501, 502, 503, 325 nebo 410. | Je-li vyhláška zadaná chybně, opravte ji v `Nastavení → Daně a účetnictví` a XML stáhněte znovu. Jinak přiznání sestavte v EPO. |
 | Varování, že chybí finanční úřad nebo že kód není v číselníku EPO | V nastavení firmy není vyplněn platný kód FÚ, nebo pracoviště patří jinému úřadu | Opravte ho v `Nastavení → Daně a účetnictví` |
 | Varování, že dary pod 2 000 Kč se neodečtou | Dar pod zákonnou hranicí systém vyloučí | Ověřte položky darů |
 | Varování o daňové ztrátě k převodu | Ztráta se uplatní až v dalších obdobích | Zkontrolujte přehled **Daňové ztráty** na kartě **Úpravy a odpočty** |
@@ -871,11 +871,10 @@ snapshotu. Nálezy finalizaci ani export nezakazují; před podáním je ověřt
 
 Nad předfinalizační kontrolou se u obou přiznání zobrazuje panel **Situace, které
 aplikace v přiznání neumí**. Vzniká z povahy poplatníka a z účetních dat.
-Všechny nálezy jsou žlutá **varování**. Finalizaci ani export nezastaví (jedinou
-výjimkou je ručně zadaná účetní vyhláška, viz tabulka níže). Přiznání se vydá a projde kontrolou
-schématu, i když ho aplikace pro danou situaci neumí sestavit správně. Jde-li o případ
-z [§ 43.11.19](#431119-rozsah-a-co-aplikace-vedome-nepodporuje), vydané XML beze změny nepodávejte
-a přiznání dokončete v portálu EPO. U ostatních nálezů údaje před podáním ověřte.
+Všechny nálezy jsou žlutá **varování**. Finalizaci ani export nezastaví (výjimkou
+je ručně zadaná účetní vyhláška, viz tabulka níže). Aplikace tedy přiznání vydá, i když ho pro
+danou situaci neumí sestavit správně, a kontrola schématu takovou chybu neodhalí. XML proto
+nepodávejte, dokud neuděláte, co je u nálezu napsané.
 
 Ke každému nálezu je napsané, **co s tím** - typicky „podejte přiznání za toto období
 v portálu EPO ručně" nebo „opravte údaj v nastavení firmy".
@@ -887,7 +886,7 @@ v `Nastavení → Daně a účetnictví`, část **Přiznání k dani z příjm�
 | Pole | K čemu je |
 |---|---|
 | Typ poplatníka (§ 17 ZDP) | Kód z tiskopisu DPPO. Aplikace umí sestavit přiznání jen pro typ **1 (ostatní)**. Dokud typ nepotvrdíte, staví se přiznání jako pro typ 1. V účetním rámci 504 se toto pole nepoužije, typ 1 nebo 3 určí [právní profil](#431120-pravni-profil-organizace-v-rezimu-504). |
-| Účetní vyhláška závěrky | V podvojném účetnictví se odvozuje z účinného účetního rámce, v daňové evidenci se zadává ručně. Při ručně zadané jiné vyhlášce než **500/2002 Sb.** aplikace konečné XML DPPO nevydá. |
+| Účetní vyhláška závěrky | V podvojném účetnictví se odvozuje z účinného účetního rámce, v daňové evidenci se zadává ručně. S ručně zadanou jinou vyhláškou než **500/2002 Sb.** přiznání DPPO sestavte v EPO: finalizované XML s účetní závěrkou aplikace nevydá, s vyhláškou 504 mimo podvojné účetnictví přiznání ani neotevře. |
 | Stav poplatníka + rozhodný den | Běžný / v likvidaci / v insolvenci / po fúzi nebo přeměně. |
 | Veřejně prospěšný poplatník (§ 17a) | Spolek, nadace, ústav, církev, veřejná vysoká škola. |
 | Investiční pobídka (§ 35a/§ 35b) | Nositel příslibu investiční pobídky. |
@@ -1238,15 +1237,15 @@ dokončete v EPO a archivujte právě finální odeslanou verzi.
 
 Následující případy nejsou „zatím", ale rozhodnutí. Žádný z nich neprojde tiše - aplikace
 je pozná a nález ukáže v panelu [Situace, které aplikace v přiznání neumí](#431110-situace-ktere-aplikace-v-priznani-neumi)
-ještě před podáním. Upozornění přiznání nezastaví: jde finalizovat, stáhnout
-i archivovat a kontrola schématu v něm chybu nenajde. Přiznání proto dokončete v EPO.
+ještě před podáním. Upozornění přiznání nezastaví: jde finalizovat i stáhnout
+a kontrola schématu v něm chybu nenajde. Přiznání proto dokončete v EPO.
 
 <!-- cols: 34 66 -->
 | Případ | Jak se projeví |
 |---|---|
-| Investiční fond, investiční nebo penzijní společnost, banka, pojišťovna | Aplikace jen upozorní. Přiznání sestaví jako pro běžnou firmu: zadaný typ poplatníka do XML zapíše, ale chybí údaje, sazby a výkazy zvláštních režimů a vyhlášek 501/502/503. Sestavte ho v EPO. Firmě bez podvojného účetnictví s ručně zadanou jinou vyhláškou než 500/2002 Sb. aplikace konečné XML nevydá. |
-| Daňový nerezident, stálá provozovna | Při typu poplatníka 2 aplikace jen upozorní. Do XML zapíše typ 2, ale základ daně počítá jako rezidentovi, tedy ze všech příjmů v účetnictví. Přiznání sestavte v EPO jen z příjmů, které se v ČR zdaňují. Sídlo mimo ČR samo o sobě nerezidenta nedělá (rozhoduje místo vedení podle § 17 odst. 3 ZDP), proto je samotné zahraniční sídlo jen upozorněním. |
-| Likvidace, insolvence, fúze nebo přeměna | Aplikace jen upozorní. Přiznání DPPO vydá vždy s typem A za celé účetní období, i když úřad čeká jiný typ a často i kratší období. Hláška vám řekne, který typ to je; s ním přiznání podejte v EPO. |
+| Investiční fond, investiční nebo penzijní společnost, banka, pojišťovna | Aplikace jen upozorní. Přiznání sestaví jako pro běžnou firmu: zadaný typ poplatníka do XML zapíše, ale chybí údaje, sazby a výkazy zvláštních režimů a vyhlášek 501/502/503. Sestavte ho v EPO. Vyhlášku zadanou ručně popisuje [§ 43.11.10](#431110-situace-ktere-aplikace-v-priznani-neumi). |
+| Daňový nerezident, stálá provozovna | Při typu poplatníka 2 aplikace jen upozorní (v účetním rámci 504 se typ poplatníka nepoužije a upozornění se neukáže). Do XML zapíše typ 2, ale základ daně počítá jako rezidentovi, tedy ze všech příjmů v účetnictví. Přiznání sestavte v EPO jen z příjmů, které se v ČR zdaňují. Sídlo mimo ČR samo o sobě nerezidenta nedělá (rozhoduje místo vedení podle § 17 odst. 3 ZDP), proto je samotné zahraniční sídlo jen upozorněním. |
+| Likvidace, insolvence, fúze nebo přeměna | Aplikace jen upozorní. Přiznání DPPO vydá vždy s typem A za celé účetní období, i když úřad čeká jiný typ a často i kratší období. Hláška vám řekne, který typ to je; s ním přiznání podejte v EPO. OSVČ aplikace vydá přiznání za celý kalendářní rok, období proto ověřte v EPO. |
 | Investiční pobídky (§ 35a/§ 35b) | Aplikace jen upozorní. Slevu na dani nespočítá a do přiznání ji nezapíše, její podmínky se sledují roky zpětně mimo účetnictví. Přiznání sestavte v EPO včetně tabulky H. |
 | ATAD, CFC (§ 23e-23h, § 38fa) | Aplikace jen upozorní. Úpravy základu daně nepočítá, základ v přiznání může být podhodnocený. Úpravy spočítejte ručně a doplňte je v EPO. |
 | Atypické zdaňovací období | Aplikace jen upozorní, pokud období neodpovídá kalendářnímu ani hospodářskému roku, nebo je delší než dvanáct měsíců a nejde o prodloužené první období. Přiznání vydá s typem A, i když úřad takové období označuje vlastním typem přiznání. Se správným typem ho podejte v EPO. **Hospodářský rok podporovaný je** - jen na něj upozorní, protože se posouvají lhůty a zálohy. Sazba daně a roční konstanty se u každého období berou z roku, ve kterém období začalo (§ 21 odst. 7 zákona o daních z příjmů). Platí to i pro prodloužené první období. Limit odečtu darů se řídí koncem období. U zkráceného prvního období hospodářského roku aplikace daň takto spočítá, přiznání ale podejte v EPO. |

@@ -47,7 +47,7 @@ final class PreFinalizeCheckService
         private readonly AccountingPeriodRepository $periods,
         private readonly FinancialStatementService $statements,
         private readonly TaxConstantsRepository $constants,
-        // P-1 — jednotná brána na nepodporované případy pro OBĚ přiznání. Dřív
+        // P-1 — jednotná kontrola nepodporovaných případů pro OBĚ přiznání. Dřív
         // existovala jen u DPFO, a to jen jako ruční volný text `unsupported_cases`
         // v roční uzávěrce daňové evidence; u DPPO nebyla vůbec.
         private readonly UnsupportedCaseDetector $unsupportedCases,

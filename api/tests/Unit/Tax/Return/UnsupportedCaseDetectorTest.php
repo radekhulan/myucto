@@ -75,9 +75,9 @@ final class UnsupportedCaseDetectorTest extends TestCase
         ));
     }
 
-    // ── Kontrolní vzorek: brána nesmí zastavit běžnou firmu ────────────────────
+    // ── Kontrolní vzorek: běžná firma nesmí mít nález ────────────────────
 
-    /** Bez tohohle testu by šlo bránu „splnit" tím, že blokuje všechno. */
+    /** Bez tohohle testu by šlo kontrolu „splnit" tím, že hlásí nález každé firmě. */
     public function testOrdinaryLimitedCompanyHasNoBlockingFindings(): void
     {
         $findings = UnsupportedCaseDetector::detectForSupplier($this->ordinaryPo(), 'po', $this->calendarPeriod());
