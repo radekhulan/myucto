@@ -1,5 +1,5 @@
 import { dimensionsApi, type DimensionValue } from '@/api/dimensions'
-import type { J6ActivityKindRef, J6LineContext } from '@/api/nonprofitTaxJ6Types'
+import type { J6ActivityKindRef, J6DraftHeader, J6LineContext } from '@/api/nonprofitTaxJ6Types'
 
 type Translate = (key: string, params?: Record<string, unknown>) => string
 type Exists = (key: string) => boolean
@@ -11,6 +11,17 @@ export function codeLabel(t: Translate, te: Exists, prefix: string, code: string
 }
 export const regimeLabel = (t: Translate, te: Exists, code: string | null | undefined) => codeLabel(t, te, 'nonprofitTax.regimes', code)
 export const titleLabel = (t: Translate, te: Exists, code: string | null | undefined) => codeLabel(t, te, 'nonprofitTax.titles', code)
+/** Počítá se v tomto konceptu roční test činností? Jen u úzkého základu daně a bez ruční metody. */
+export const hasAnnualTest = (header: J6DraftHeader | null | undefined) => header?.profile?.kind === 'narrow_vpp' && !header.method
+/**
+ * Nápověda k titulu nákladu podle postavení konceptu: do ročního testu činností vstoupí náklad jen u úzkého základu
+ * a s titulem `nonbusiness_cost` (J6AuthoritativeCalculator::classifyDecision). Ruční metoda test nepočítá, nápovědu nemá.
+ */
+export function expenseTitleHint(t: Translate, te: Exists, expense: boolean, header: J6DraftHeader | null | undefined): string {
+  if (!expense || !header?.profile || header.method) return ''
+  return t('nonprofitTaxJ6.expenseTitleHint.' + (hasAnnualTest(header) ? 'narrow' : 'other'),
+    { nonbusiness: titleLabel(t, te, 'nonbusiness_cost'), cost: titleLabel(t, te, 'cost') })
+}
 export const activityLabel = (t: Translate, te: Exists, code: string | null | undefined) => codeLabel(t, te, 'dimensions.system_values.activity', code)
 export const methodLabel = (t: Translate, te: Exists, code: string | null | undefined) => codeLabel(t, te, 'nonprofitTaxJ6.restore.methods', code)
 

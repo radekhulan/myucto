@@ -59,9 +59,14 @@ final readonly class J6SourcePageContext
      *
      * @param list<string> $sourceIds identifikátory ze stránky (např. `line:123`), nejvýše 4 × MAX_ROWS (stránka náhledu
      *        se čtyřmi sloupci identifikátorů)
-     * @return array<string,array{entry_id:int, date:string, document_no:?string, description:?string, partner:?string}>
+     * @param bool $accounts přidá účet, stranu a částku řádku z deníku (`account_code`, `side`, `amount_cents`)
+     *        a záznam o stornu v deníku: `reversal` = `has_reversal` (k zápisu existuje storno, `reversed_by`), jinak
+     *        `row_has_reversal` (k dvojici řádku existuje storno, `journal_pair_reversals`), jinak `reversal` nebo `row_reversal`
+     *        (zápis nebo dvojice řádku je sama stornem), jinak null. Je to jen záznam z deníku: storno mohlo být samo stornované
+     *        nebo zčásti opravené, současný účinek řádku proto z něj neplyne. O podkladech daně neříká nic.
+     * @return array<string,array{entry_id:int, date:string, document_no:?string, description:?string, partner:?string, account_code?:string, side?:string, amount_cents?:int, reversal?:?string}>
      */
-    public function forLines(int $supplierId, array $sourceIds): array
+    public function forLines(int $supplierId, array $sourceIds, bool $accounts = false): array
     {
         if ($supplierId <= 0) throw new \InvalidArgumentException('Source page context identity is invalid.');
         $ids = [];
@@ -73,8 +78,17 @@ final readonly class J6SourcePageContext
         }
         if (count($ids) > 4 * self::MAX_ROWS) throw new \InvalidArgumentException('Source page context accepts at most 400 lines.');
         if ($ids === []) return [];
-        $stmt = $this->db->pdo()->prepare('SELECT l.id, l.entry_id, e.entry_date FROM journal_entry_lines l
-            JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
+        // Storno skalárními poddotazy: EXISTS by MariaDB (`exists_to_in`) mohla převést na průchod všech storen.
+        $stmt = $this->db->pdo()->prepare('SELECT l.id, l.entry_id, e.entry_date' . ($accounts ? ', l.side, l.amount, l.is_red_storno, a.account_code,
+            CASE WHEN e.reversed_by IS NOT NULL THEN \'has_reversal\'
+                WHEN (SELECT pr.entry_id FROM journal_pair_reversals pr FORCE INDEX (PRIMARY)
+                    WHERE pr.supplier_id=l.supplier_id AND pr.entry_id=l.entry_id AND pr.pair_no=l.pair_no) IS NOT NULL THEN \'row_has_reversal\'
+                WHEN (SELECT o.id FROM journal_entries o FORCE INDEX (idx_je_supplier_reversed_by) WHERE o.supplier_id=e.supplier_id AND o.reversed_by=e.id LIMIT 1) IS NOT NULL THEN \'reversal\'
+                WHEN (SELECT pr.entry_id FROM journal_pair_reversals pr FORCE INDEX (idx_jpr_reversal)
+                    WHERE pr.supplier_id=l.supplier_id AND pr.reversal_entry_id=l.entry_id AND pr.reversal_pair_no=l.pair_no LIMIT 1) IS NOT NULL THEN \'row_reversal\' END AS reversal' : '') . '
+            FROM journal_entry_lines l
+            JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id'
+            . ($accounts ? ' JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id' : '') . '
             WHERE l.supplier_id=? AND l.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
         $stmt->execute([$supplierId, ...array_values($ids)]);
         $lines = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -84,7 +98,8 @@ final readonly class J6SourcePageContext
             $entry = $entries[(int) $row['entry_id']] ?? null;
             if ($entry === null) continue;
             $out['line:' . $row['id']] = ['entry_id' => (int) $row['entry_id'], 'date' => (string) $row['entry_date'],
-                'document_no' => $entry['document_no'], 'description' => $entry['description'], 'partner' => $entry['partner']];
+                'document_no' => $entry['document_no'], 'description' => $entry['description'], 'partner' => $entry['partner']]
+                + ($accounts ? self::account($row) + ['reversal' => $row['reversal']] : []);
         }
         ksort($out, SORT_NATURAL);
         return $out;
@@ -108,10 +123,30 @@ final readonly class J6SourcePageContext
             WHERE l.supplier_id=? AND l.id IN (' . implode(',', array_fill(0, count($lines), '?')) . ')');
         $stmt->execute([$supplierId, ...array_map(static fn (string $id): int => (int) substr($id, 5), array_keys($lines))]);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $lines['line:' . $row['id']] += ['line_text' => $row['line_text'], 'account_code' => (string) $row['account_code'], 'side' => $row['side'],
-                'amount_cents' => JournalLineAmount::signedCents(['amount' => $row['amount'], 'is_red_storno' => !empty($row['is_red_storno'])])];
+            $lines['line:' . $row['id']] += ['line_text' => $row['line_text']] + self::account($row);
         }
         return $details + ['lines' => $lines];
+    }
+
+    /** Účet, strana a částka řádku deníku (záporná jen u červeného storna). */
+    private static function account(array $row): array
+    {
+        return ['account_code' => (string) $row['account_code'], 'side' => $row['side'],
+            'amount_cents' => JournalLineAmount::signedCents(['amount' => $row['amount'], 'is_red_storno' => !empty($row['is_red_storno'])])];
+    }
+
+    /**
+     * Kód a název druhů činnosti stránky obnovy a návrhů přenosu, které nesou jen id. Hodnota smazaná z dimenzí v mapě chybí.
+     *
+     * @param list<mixed> $ids nejvýše 500 (stránka náhledu obnovy)
+     * @return array<int,array{code:?string,name:?string}>
+     */
+    public function forActivityKinds(int $supplierId, array $ids): array
+    {
+        if ($supplierId <= 0) throw new \InvalidArgumentException('Source page context identity is invalid.');
+        $ids = array_values(array_unique(array_filter(array_map(static fn (mixed $id): int => (int) $id, $ids), static fn (int $id): bool => $id > 0)));
+        if (count($ids) > 500) throw new \InvalidArgumentException('Source page context accepts at most 500 activity kinds.');
+        return $this->activityKinds($supplierId, $ids);
     }
 
     /**

@@ -69,8 +69,10 @@ final readonly class J6GroupTemplateCheck
      * @param array<string,mixed> $template rozhodnutí bez uznatelné části
      * @param list<string> $sourceIds řádky skupiny, nerozhodnuté a bez výjimky
      * @return array{checked:int, refused:int, errors:list<array{source_id:string, code:string, field:?string, message:string}>,
-     *     decisions:list<array{source_id:string, payload:array<string,mixed>}>, opposite_sign:list<string>} `opposite_sign` =
-     *     přijaté řádky se znaménkem opačným k volbě `$interest` (záporný úrok, kladná daň): storno, nebo řádek druhé volby
+     *     decisions:list<array{source_id:string, payload:array<string,mixed>}>, opposite_sign:list<string>,
+     *     totals:array{amount_cents:int, deductible_cents:?int}} `opposite_sign` = přijaté řádky se znaménkem opačným k volbě
+     *     `$interest` (záporný úrok, kladná daň): storno, nebo řádek druhé volby; `totals` = součet přijatých řádků se znaménkem
+     *     a u nákladu jejich uznatelná část (null u výnosu)
      */
     public function check(J6DraftContext $context, array $draft, callable $chunk, array $key, array $template, ?string $deductible, array $sourceIds,
         ?string $interest = null): array
@@ -97,7 +99,7 @@ final readonly class J6GroupTemplateCheck
         $declared = $this->activity($context, (string) ($key['activity_kind_id'] ?? ''));
         $activity = static fn (string $kind): ?array => $declared;
 
-        $refused = 0;
+        $refused = $amount = $allowed = 0;
         $errors = $decisions = $opposite = [];
         foreach ($sourceIds as $sourceId) {
             $row = $rows[$sourceId];
@@ -112,6 +114,8 @@ final readonly class J6GroupTemplateCheck
             try {
                 J6AuthoritativeCalculator::classifyRow($row, $payload, $posture['profile'], $posture['manual'], $posture['asserted'], $activity);
                 $decisions[] = ['source_id' => $sourceId, 'payload' => $payload];
+                $amount += $row['amount_cents'];
+                $allowed += $payload['deductible_cents'] ?? 0;
                 if ($interest !== null && ($interest === 'gross' ? $row['amount_cents'] < 0 : $row['amount_cents'] > 0)) $opposite[] = $sourceId;
             } catch (NonprofitTaxAssessmentException $error) {
                 $refused++;
@@ -120,7 +124,7 @@ final readonly class J6GroupTemplateCheck
             }
         }
         return ['checked' => count($sourceIds), 'refused' => $refused, 'errors' => $errors, 'decisions' => $decisions,
-            'opposite_sign' => $opposite];
+            'opposite_sign' => $opposite, 'totals' => ['amount_cents' => $amount, 'deductible_cents' => $expense ? $allowed : null]];
     }
 
     /**

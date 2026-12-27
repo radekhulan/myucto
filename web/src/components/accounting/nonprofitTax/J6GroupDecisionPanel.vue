@@ -13,7 +13,7 @@ import { parseCents } from '@/utils/nonprofitTaxDraft'
 import J6DecisionFields from './J6DecisionFields.vue'
 import J6GroupRowPicker from './J6GroupRowPicker.vue'
 import { activeFacts, allowedValues, factsPayload, fieldsFor, missingRequired, ownControl, titlesFor, topField, type J6FormValues } from './j6DecisionForm'
-import { ACTIVITY_KIND_FIELD, decisionFieldLabel, journalLineLabel, money, titleLabel } from './j6Labels'
+import { ACTIVITY_KIND_FIELD, decisionFieldLabel, expenseTitleHint, journalLineLabel, money, titleLabel } from './j6Labels'
 import { groupDecisionKind, INTEREST_CHOICES, netInterestTitle, PER_ROW_FACTS, type J6InterestChoice, type J6MergedGroup } from './j6SourceGroups'
 import { useJ6GroupWrite } from './useJ6GroupWrite'
 
@@ -64,7 +64,8 @@ const CONFLICTS = new Set(['nonprofit_tax_draft_changed', 'nonprofit_tax_cursor_
 const writer = useJ6GroupWrite({ supplierId: () => props.supplierId, periodId: () => props.periodId, draftId: () => props.draft.id })
 const title = ref('')
 const values = ref<J6FormValues>({ evidence: '', legal_basis: '', cohort: '', final_regime: '', final_method: '' })
-const deductibleChoice = ref<'full' | 'none'>('full')
+/** Celá částka, nebo nula: volí vždy uživatel, bez volby se šablona neověří. */
+const deductibleChoice = ref<'full' | 'none' | null>(null)
 const interestChoice = ref<J6InterestChoice | null>(null)
 /** Řádky s opačným znaménkem uživatel zkontroloval (platí jen pro poslední ověření). */
 const oppositeConfirmed = ref(false)
@@ -129,18 +130,30 @@ const fixedZero = computed(() => {
   })
 })
 const deductibleValue = computed<'full' | 'none' | null>(() => !expense.value ? null : fixedZero.value ? 'none' : deductibleChoice.value)
+// Volba platí pro titul, u kterého ji uživatel udělal; po jiném titulu nebo pevné nule se volí znovu.
+watch([title, fixedZero], () => { deductibleChoice.value = null })
+const titleHint = computed(() => expenseTitleHint(t, te, expense.value, props.draft.header))
 const cohortRequired = computed(() => cohortField.value?.required_when_declared === true && props.declaredCohorts.length > 0)
 const phase = writer.phase
 const running = computed(() => phase.value === 'checking' || phase.value === 'writing')
 const target = computed(() => selected.value ? selected.value.size : props.group.writable)
 const canCheck = computed(() => props.editable && !props.busy && !running.value && !!props.schema && !!kind.value && target.value > 0)
-const canWrite = computed(() => props.editable && !props.busy && phase.value === 'checked' && checkedKey.value === templateKey.value
-  && !!writer.result.value && writer.result.value.refused === 0 && writer.result.value.writable > 0
+/** Platné ověření, které jde zapsat: patří k právě zadané šabloně a výběru a pravidla neodmítla žádný řádek. */
+const checked = computed(() => phase.value === 'checked' && checkedKey.value === templateKey.value
+  && !!writer.result.value && writer.result.value.refused === 0 && writer.result.value.writable > 0 ? writer.result.value : null)
+const canWrite = computed(() => props.editable && !props.busy && checked.value !== null
   && (opposite.value.length === 0 || (oppositeConfirmed.value && oppositeMarked.value.length === 0)))
 /** Řádky posledního ověření se znaménkem opačným k volbě: storno, nebo řádek, který patří do druhé volby. */
 const opposite = computed(() => writer.result.value?.opposite ?? [])
 const oppositeRows = computed(() => opposite.value.map(({ id, amount }) => ({ id,
   label: journalLineLabel(t, locale.value, id, writer.result.value?.lines[id]), amount: money(locale.value, amount) })))
+/** Dopad zápisu: součet zapisovaných řádků a u nákladu jeho uznatelná a neuznatelná část. */
+const impact = computed(() => {
+  const totals = checked.value?.totals
+  if (!totals) return null
+  const cents = (value: number) => money(locale.value, value)
+  return { amount: cents(totals.amount), parts: totals.deductible === null ? null : { deductible: cents(totals.deductible), rest: cents(totals.amount - totals.deductible) } }
+})
 const subtitle = computed(() => t('nonprofitTaxJ6.groups.panelSubtitle', { rows: props.group.rows, decided: props.group.decided, amount: money(locale.value, props.group.amount_cents) }))
 
 function options(field: J6DecisionFactField | J6DecisionTopField, key: string): string[] {
@@ -246,6 +259,7 @@ function template(): J6TaxDecision | null {
     found[key] = t('nonprofitTaxJ6.fieldRequired')
   }
   if (perRow.value && !interest.value) found.interest = t('nonprofitTaxJ6.fieldRequired')
+  if (expense.value && !deductibleValue.value) found.deductible = t('nonprofitTaxJ6.fieldRequired')
   if (cohortRequired.value && !props.declaredCohorts.includes(values.value.cohort ?? '')) found.cohort = t('nonprofitTaxJ6.fieldRequired')
   const payload: J6TaxDecision = { title: title.value, evidence: (values.value.evidence ?? '').trim() }
   if (finalRegime.value && values.value.final_regime) payload.final_regime = values.value.final_regime as J6TaxDecision['final_regime']
@@ -365,6 +379,7 @@ const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error =
             <option v-for="code in titles" :key="code" :value="code">{{ titleOption(code) }}</option>
           </select>
           <span v-if="titleSuggested" data-test="group-title-suggested" class="mt-1 block text-xs text-neutral-500">{{ t('nonprofitTaxJ6.titleSuggested') }}</span>
+          <span v-if="titleHint" data-test="group-title-hint" class="mt-1 block text-xs text-neutral-500">{{ titleHint }}</span>
           <FieldNote :error="problem('title')" />
         </label>
         <J6DecisionFields v-if="fields" v-model:values="values" :facts="plainFacts" :legal-basis="legalBasis" :final-regime="finalRegime" :final-method="finalMethod"
@@ -381,9 +396,10 @@ const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error =
           <fieldset v-if="expense" class="space-y-1">
             <legend class="mb-1 text-sm">{{ t('nonprofitTaxJ6.deductibleBeforeFunding') }}<RequiredMark /></legend>
             <div class="flex flex-wrap gap-4 text-sm">
-              <label class="inline-flex items-center gap-2"><input :checked="deductibleValue === 'full'" type="radio" value="full" data-test="group-deductible-full" :disabled="!editable || running || fixedZero" @change="deductibleChoice = 'full'" />{{ t('nonprofitTaxJ6.groups.deductibleFull') }}</label>
-              <label class="inline-flex items-center gap-2"><input :checked="deductibleValue === 'none'" type="radio" value="none" data-test="group-deductible-none" :disabled="!editable || running || fixedZero" @change="deductibleChoice = 'none'" />{{ t('nonprofitTaxJ6.groups.deductibleNone') }}</label>
+              <label class="inline-flex items-center gap-2"><input :checked="deductibleValue === 'full'" type="radio" value="full" data-test="group-deductible-full" :disabled="!editable || running || fixedZero" :aria-invalid="problem('deductible') ? 'true' : undefined" @change="deductibleChoice = 'full'" />{{ t('nonprofitTaxJ6.groups.deductibleFull') }}</label>
+              <label class="inline-flex items-center gap-2"><input :checked="deductibleValue === 'none'" type="radio" value="none" data-test="group-deductible-none" :disabled="!editable || running || fixedZero" :aria-invalid="problem('deductible') ? 'true' : undefined" @change="deductibleChoice = 'none'" />{{ t('nonprofitTaxJ6.groups.deductibleNone') }}</label>
             </div>
+            <FieldNote :error="problem('deductible')" />
             <p v-if="fixedZero" data-test="group-deductible-locked" class="text-xs text-neutral-500">{{ t('nonprofitTaxJ6.groups.deductibleLocked') }}</p>
           </fieldset>
           <template #cohort>
@@ -415,6 +431,11 @@ const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error =
         <div v-if="writer.result.value && phase !== 'checking'" ref="resultBox" data-test="group-check-result" class="space-y-2 rounded-lg border p-3 text-sm"
           :class="writer.result.value.refused ? 'border-danger-300 bg-danger-50 text-danger-800' : !writer.result.value.writable ? 'border-neutral-200 bg-surface text-neutral-700' : 'border-success-300 bg-success-50 text-success-800'">
           <p data-test="group-check-counts">{{ t('nonprofitTaxJ6.groups.checkCounts', { writable: writer.result.value.writable, refused: writer.result.value.refused }) }}</p>
+          <div v-if="impact" data-test="group-check-impact">
+            <p class="font-medium">{{ t('nonprofitTaxJ6.groups.impactAmount', { amount: impact.amount }) }}</p>
+            <p v-if="impact.parts">{{ t('nonprofitTaxJ6.groups.impactDeductible', impact.parts) }}</p>
+            <p class="text-xs">{{ t('nonprofitTaxJ6.groups.impactNote') }}</p>
+          </div>
           <p v-if="writer.result.value.exceptions" class="text-neutral-700">{{ t('nonprofitTaxJ6.groups.checkExceptions', { count: writer.result.value.exceptions }) }}</p>
           <p v-if="writer.result.value.unselected" class="text-neutral-700">{{ t('nonprofitTaxJ6.groups.checkUnselected', { count: writer.result.value.unselected }) }}</p>
           <p v-if="writer.result.value.excluded" class="text-neutral-700" data-test="group-check-excluded">{{ t('nonprofitTaxJ6.groups.checkExcluded', { count: writer.result.value.excluded }) }}</p>

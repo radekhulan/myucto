@@ -76,6 +76,19 @@ describe('J6DecisionEditor cost shared by price groups', () => {
   })
 })
 
+describe('J6DecisionEditor expense title hint', () => {
+  it('follows the posture and is missing for a manual method and for revenue', () => {
+    const shown = (header: unknown, kind: 'expense' | 'revenue' = 'expense') => {
+      const wrapper = render(sourceRow({ kind }), null, { draft: { ...draft, header } })
+      return field(wrapper, 'decision-title-hint').exists() ? field(wrapper, 'decision-title-hint').text() : null
+    }
+    expect(shown({ profile: { kind: 'narrow_vpp' } })).toBe('nonprofitTaxJ6.expenseTitleHint.narrow')
+    for (const kind of ['broad_vpp', 'non_vpp', 'svj']) expect(shown({ profile: { kind } })).toBe('nonprofitTaxJ6.expenseTitleHint.other')
+    expect(shown({ profile: { kind: 'documented' }, method: { kind: 'manual' } })).toBeNull()
+    expect(shown({ profile: { kind: 'narrow_vpp' } }, 'revenue')).toBeNull()
+  })
+})
+
 describe('J6DecisionEditor title suggested by account', () => {
   const target = (id: string, titleSuggested?: string, payload: Record<string, unknown> | null = null) => ({ source_id: id, payload,
     view: { row: sourceRow({ id }), entry: null, activityKind: null, decisionKind: { decision_kind: 'revenue' }, titleSuggested } })

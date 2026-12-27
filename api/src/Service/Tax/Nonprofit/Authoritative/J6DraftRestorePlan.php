@@ -52,11 +52,35 @@ final class J6DraftRestorePlan
         foreach (J6DraftRestorePlanner::keysetPages($this->store, $table, $keys, $columns, $where, str_contains($where, '?') ? [$kind] : []) as $row) {
             $page[] = $map($row);
             if (count($page) === 500) {
-                yield $page;
+                yield $this->withVanished($page);
                 $page = [];
             }
         }
-        if ($page !== []) yield $page;
+        if ($page !== []) yield $this->withVanished($page);
+    }
+
+    /**
+     * Kotva fondu a konce vazby, které nový podklad nemá: souhrn řádku ze snímku konceptu (`vanished`), aby je náhled
+     * pojmenoval datem, účtem a částkou jako zaniklé rozhodnutí. Jeden dotaz po klíči dočasné tabulky na stránku;
+     * do otisku plánu nevstupuje.
+     *
+     * @param list<array<string,mixed>> $page
+     * @return list<array<string,mixed>>
+     */
+    private function withVanished(array $page): array
+    {
+        $ends = static fn (array $row): array => isset($row['anchor']) ? [$row['anchor']] : (isset($row['cost_id']) ? [$row['source_id'], $row['cost_id']] : []);
+        $ids = array_values(array_unique(array_merge(...array_map($ends, $page))));
+        if ($ids === []) return $page;
+        $old = [];
+        foreach ($this->store->rows('SELECT o.source_id,o.row_json FROM {old_rows} o LEFT JOIN {new_rows} n ON n.source_id=o.source_id
+            WHERE n.source_id IS NULL AND o.source_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', $ids) as $row) {
+            $old[(string) $row['source_id']] = J6DraftRestorePlanner::summary(json_decode((string) $row['row_json'], true, flags: JSON_THROW_ON_ERROR));
+        }
+        return array_map(static function (array $row) use ($ends, $old): array {
+            $vanished = array_intersect_key($old, array_flip($ends($row)));
+            return $vanished === [] ? $row : $row + ['vanished' => $vanished];
+        }, $page);
     }
 
     /**

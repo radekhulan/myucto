@@ -16,7 +16,7 @@ import J6ReceiptPicker from './J6ReceiptPicker.vue'
 import {
   activeFacts, allowedValues, decisionKindOf, factValues, factsPayload, fieldsFor, missingRequired, ownControl, titlesFor, topField, type J6FormValues,
 } from './j6DecisionForm'
-import { dateLabel, journalLineLabel, money, titleLabel } from './j6Labels'
+import { dateLabel, expenseTitleHint, journalLineLabel, money, titleLabel } from './j6Labels'
 import { sourceViews, type J6SourceView } from './j6SourceView'
 
 /**
@@ -87,6 +87,7 @@ const activities = ref<J6ActivityRow[]>([])
 
 const kind = computed(() => decisionKindOf(view.value))
 const titles = computed(() => titlesFor(props.schema, kind.value, view.value))
+const titleHint = computed(() => expenseTitleHint(t, te, kind.value === 'expense', props.draft.header))
 const fields = computed(() => fieldsFor(props.schema, kind.value, title.value))
 const facts = computed(() => activeFacts(fields.value, values.value, row.value))
 const plainFacts = computed(() => facts.value.filter(field => !ownControl(field)))
@@ -476,6 +477,7 @@ function close() {
             <option v-for="code in titles" :key="code" :value="code">{{ titleLabel(t, te, code) }}</option>
           </select>
           <span v-if="titleSuggested" data-test="decision-title-suggested" class="mt-1 block text-xs text-neutral-500">{{ t('nonprofitTaxJ6.titleSuggested') }}</span>
+          <span v-if="titleHint" data-test="decision-title-hint" class="mt-1 block text-xs text-neutral-500">{{ titleHint }}</span>
           <FieldNote :error="problem('title')" />
         </label>
         <p v-if="kind === 'fund_decrease'" data-test="fund-decrease-hint" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.fundDecreaseHint') }}</p>

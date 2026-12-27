@@ -8,6 +8,8 @@ import StatusBadge from '@/components/ui/StatusBadge.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { useToast } from '@/composables/useToast'
 import { j6FieldLabel, j6MethodLabel } from '@/utils/nonprofitTaxRestore'
+import { titleLabel } from './j6Labels'
+import { restoreNames, restoreRecordLabel, type RestoreNames } from './j6RestoreLabels'
 
 /**
  * Obnova konceptu J6 (#451): náhled, co z rozpracovaných dat platí pro aktuální podklady a postavení,
@@ -30,6 +32,7 @@ const WARNING: J6RestoreKind[] = ['blocking', 'review', 'invalid', 'changed', 'v
 const preview = ref<J6RestorePreview | null>(null)
 const expanded = ref<J6RestoreKind | null>(null)
 const rows = ref<J6RestoreRow[]>([])
+const names = ref<RestoreNames>(restoreNames({}))
 const nextPage = ref<number | null>(null)
 const loading = ref(false)
 /** Obnova čeká na potvrzení v dialogu. */
@@ -71,16 +74,6 @@ function reset() {
   expanded.value = null
   rows.value = []
   nextPage.value = null
-}
-function money(cents: number | null | undefined): string {
-  return cents === null || cents === undefined ? '—' : new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'CZK' }).format(cents / 100)
-}
-function rowLabel(row: J6RestoreRow): string {
-  if (row.activity_kind_id) return t('nonprofitTaxJ6.restore.activityLabel', { id: row.activity_kind_id })
-  if (row.anchor) return t('nonprofitTaxJ6.restore.poolLabel', { kind: t('nonprofitTaxJ6.restore.poolKinds.' + row.pool_kind), anchor: row.anchor })
-  if (row.cost_id) return t('nonprofitTaxJ6.restore.linkLabel', { source: row.source_id ?? '', cost: row.cost_id })
-  const summary = row.row
-  return summary ? [summary.date, summary.account_code, money(summary.amount_cents)].filter(Boolean).join(' · ') : (row.source_id ?? '')
 }
 function resultLabel(result: J6RestoreRow['before']): string {
   if (!result) return '—'
@@ -128,6 +121,7 @@ function page(kind: J6RestoreKind, pageNo: number) {
   if (!token) return
   return run(() => nonprofitTaxJ6Api.restorePreviewPage(props.supplierId, props.periodId, props.draft.id, token, kind, pageNo), (result) => {
     rows.value = pageNo === 0 ? result.rows : [...rows.value, ...result.rows]
+    names.value = restoreNames(result, pageNo === 0 ? undefined : names.value)
     nextPage.value = result.next_page
   })
 }
@@ -193,7 +187,7 @@ async function confirmRestore() {
           <p class="mt-1 text-xs text-neutral-500">{{ t('nonprofitTaxJ6.restore.classHelp.' + kind) }}</p>
           <ul v-if="expanded === kind" class="mt-2 space-y-1" data-test="restore-rows">
             <li v-for="(row, index) in rows" :key="kind + index" class="rounded border border-neutral-100 bg-neutral-50 p-2 text-xs">
-              <div class="flex flex-wrap justify-between gap-2"><span class="font-mono">{{ rowLabel(row) }}</span><span v-if="row.title">{{ row.title }}</span></div>
+              <div class="flex flex-wrap justify-between gap-2"><span data-test="restore-row-label">{{ restoreRecordLabel(t, locale, row, names) }}</span><span v-if="row.title" data-test="restore-row-title">{{ titleLabel(t, te, row.title) }}</span></div>
               <p v-if="row.review_fields?.length" class="mt-1 text-warning-700" data-test="restore-review-fields">{{ t('nonprofitTaxJ6.restore.reviewFields', { fields: fields(row.review_fields) }) }}</p>
               <p v-if="row.message" class="mt-1 text-warning-700">{{ row.message }}</p>
               <p v-if="row.before || row.after" class="mt-1">{{ t('nonprofitTaxJ6.restore.resultChange', { before: resultLabel(row.before), after: resultLabel(row.after) }) }}</p>

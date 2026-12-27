@@ -50834,6 +50834,10 @@
     "decisionEditor": "Daňové rozhodnutí k řádku",
     "titleField": "Právní titul",
     "titleSuggested": "Návrh podle účtu. Zkontrolujte ho, platí až po uložení rozhodnutí.",
+    "expenseTitleHint": {
+      "narrow": "Náklad nepodnikatelské činnosti (zpravidla hlavní) patří pod „{nonbusiness}“. S jiným titulem do ročního testu nevstoupí a činnost pak může vyjít jako předmět daně. U nákladu podnikatelské činnosti je správně „{cost}“. Test počítá jen s uznatelnou částí nákladu, s nulou náklad činnosti nepomůže.",
+      "other": "V tomto postavení poplatníka se roční test činností nepočítá. Náklad s titulem „{nonbusiness}“ jde rovnou do předmětu daně jako ostatní náklady, test ho nevynuluje."
+    },
     "deductibleBeforeFunding": "Uznatelná část nákladu před vyloučením financování (Kč)",
     "deductibleRequired": "Zadejte uznatelnou část nákladu. Pokud je nulová, zadejte 0.",
     "deductibleInvalid": "Zadejte částku s nejvýše dvěma desetinnými místy v podporovaném rozsahu.",
@@ -51075,13 +51079,11 @@
       "blockingHelp": "Řádků s blokující překážkou: {count}. Koncept obnovit jde, ale potvrdit posouzení s novým postavením zatím nepůjde.",
       "reviewFields": "K potvrzení: {fields}",
       "resultChange": "Výsledek: {before} → {after}",
-      "activityLabel": "Druh činnosti {id}",
-      "poolLabel": "Fond {kind} {anchor}",
-      "linkLabel": "Vazba {source} → {cost}",
-      "poolKinds": {
-        "revenue": "zdrojů",
-        "expense": "nákladů"
-      },
+      "vanishedKnown": "{row} (řádek č. {line} už v deníku není)",
+      "entry": { "has_reversal": "{row} (k zápisu existuje storno)", "reversal": "{row} (zápis je storno)", "row_has_reversal": "{row} (k řádku existuje storno)", "row_reversal": "{row} (řádek je storno)" },
+      "entryVanished": { "has_reversal": "{row} (k zápisu existuje storno, řádek už není v podkladech)", "reversal": "{row} (zápis je storno, řádek už není v podkladech)", "row_has_reversal": "{row} (k řádku existuje storno, řádek už není v podkladech)", "row_reversal": "{row} (řádek je storno a už není v podkladech)" },
+      "vanishedSource": "{row} (řádek už není v podkladech)",
+      "vanishedLine": "Řádek č. {line}, který už v deníku není",
       "regimes": {
         "subject": "předmět daně",
         "exempt": "osvobozeno",
@@ -51259,7 +51261,9 @@
       "cohortKeyDuplicate": "Dvě skupiny činnosti mají stejný klíč; každá skupina musí mít vlastní.",
       "cohortEvidenceMissing": "Skupina činnosti musí mít doložení (např. ceník nebo usnesení).",
       "saved": "Druh činnosti je uložený.",
-      "noneHint": "Vyberte druh činnosti, doložte ho a uložte."
+      "noneHint": "Vyberte druh činnosti, doložte ho a uložte.",
+      "kindHint": "Druh činnosti je činnost, kterou děláte (Tábor, Kroužek, Provoz), ne druh příjmu ani zdroj krytí. Náklad hrazený z darů patří pod svou činnost, ne pod „Dary“.",
+      "kindHintTest": "Zařazený jinam vypadne z ročního testu své činnosti."
     },
     "previewColumns": {
       "date": "Datum",
@@ -51477,6 +51481,9 @@
       "pickRows": "Vybrat řádky",
       "checking": "Ověřování šablony… (ověřeno řádků: {count})",
       "checkCounts": "Zapíše se: {writable}, odmítnuto: {refused}",
+      "impactAmount": "Součet zapisovaných řádků: {amount}",
+      "impactDeductible": "Uznatelná část nákladu před vyloučením financování: {deductible}, neuznatelná: {rest}",
+      "impactNote": "Dopad na celé přiznání ukáže Náhled.",
       "checkExceptions": "Výjimky, které zůstávají na rozhodnutí po řádku: {count}",
       "checkUnselected": "Nevybrané řádky (nezapíší se): {count}",
       "checkExcluded": "Vyřazené řádky: {count}. Zůstanou nerozhodnuté; změna šablony nebo výběru vyřazení zruší.",

@@ -217,6 +217,12 @@ describe('J6 funding and activities without typed identifiers', () => {
     await flushPromises()
     const options = (selectProps(w.getComponent(SearchableSelect))['options'] as { label: string }[]).map(option => option.label)
     expect(options).toEqual(['TAB – Tábor', 'KLB – Klub'])
+    expect(w.get('[data-test=activity-kind-hint]').text()).toBe('nonprofitTaxJ6.activities.kindHint nonprofitTaxJ6.activities.kindHintTest')
+    // Bez ročního testu (jiné postavení, ruční metoda) nápověda o testu nemluví.
+    for (const header of [{ profile: { kind: 'broad_vpp', evidence: 'x' } }, { profile: { kind: 'documented', evidence: 'x' }, method: { kind: 'manual' } }]) {
+      await w.setProps({ draft: { ...draft, header } as never })
+      expect(w.get('[data-test=activity-kind-hint]').text()).toBe('nonprofitTaxJ6.activities.kindHint')
+    }
     expect(w.get('[data-test=activity-row]').text()).toContain('OLD – Zrušený')
     await chooseKind(w, 'TAB – Tábor')
     await w.get('[data-test=activity-evidence]').setValue('Synthetic camp programme')

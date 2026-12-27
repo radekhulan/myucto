@@ -312,8 +312,10 @@ export interface J6LinkRow { source_id: string; cost_id: string; payload: J6TaxF
 export interface J6MemberRow { member_id: string }
 /** Kontext řádku deníku zmíněného v kolekci konceptu (kotva, člen, vazba, rozhodnutí) podle současného deníku. */
 export interface J6LineContext { entry_id: number; date: string | null; document_no: string | null; description: string | null; partner: string | null;
-  /** Jen řádky z odpovědi s chybou. */
-  line_text?: string | null; account_code?: string; side?: 'debit' | 'credit'; amount_cents?: number }
+  /** Jen řádky z odpovědi s chybou; účet, strana a částka i u náhledu obnovy a návrhů přenosu. */
+  line_text?: string | null; account_code?: string; side?: 'debit' | 'credit'; amount_cents?: number
+  /** Náhled obnovy a návrhy přenosu: k zápisu (`row_*` k dvojici řádku) existuje v deníku storno, nebo je sám stornem. */
+  reversal?: 'has_reversal' | 'reversal' | 'row_has_reversal' | 'row_reversal' | null }
 /** Fond nebo vazba konceptu proti období: jen v konceptu, převzatý (platný, zastaralý), nebo ruční (stejný, odlišný, uložený zrušen). */
 export type J6PeriodState = 'none' | 'same' | 'outdated' | 'equal' | 'differs' | 'cancelled'
 /** Stránka kolekce konceptu; `lines` popisuje řádky deníku zmíněné na stránce (PHP prázdnou mapu posílá jako []). */
@@ -380,6 +382,8 @@ export interface J6SourceGroupCheck {
   decisions: { source_id: string; payload: J6TaxDecision }[]
   /** Přijaté řádky se znaménkem opačným k volbě `interest` (záporný úrok, kladná daň). */
   opposite_sign?: string[]
+  /** Součet přijatých řádků dávky v haléřích se znaménkem a u nákladu jejich uznatelná část (null u výnosu). */
+  totals: { amount_cents: number; deductible_cents: number | null }
   /** Doklad, datum a protistrana odmítnutých řádků (`errors[].source_id`) a řádků `opposite_sign`; prázdná mapa přichází jako pole. */
   lines?: Record<string, J6LineContext> | []
 }
@@ -516,8 +520,12 @@ export interface J6RestoreRow {
   pool_kind?: J6PoolKind
   anchor?: string
   cost_id?: string
+  /** Kotva fondu nebo konec vazby, které nové podklady nemají: souhrn řádku z podkladů konceptu. */
+  vanished?: Record<string, J6RestoreRowSummary>
 }
-export interface J6RestorePage { kind: J6RestoreKind; rows: J6RestoreRow[]; next_page: number | null }
+/** Doklady řádků a názvy druhů činnosti ke stránce náhledu obnovy nebo návrhů (prázdná mapa přichází jako []). */
+export interface J6RestoreContext { lines?: Record<string, J6LineContext> | []; activity_kinds?: Record<string, J6ActivityKindRef> | [] }
+export interface J6RestorePage extends J6RestoreContext { kind: J6RestoreKind; rows: J6RestoreRow[]; next_page: number | null }
 export interface J6RestorePreviewRequest { expected_revision: number; profile?: J6Profile; method?: J6Method }
 export interface J6RestoreRequest extends J6RestorePreviewRequest { plan_hash: string }
 export type J6ProposalKind = 'decision' | 'activity' | 'pool' | 'link'
@@ -530,6 +538,8 @@ export interface J6Proposal {
   detail: { row?: J6RestoreRowSummary | null; title?: string | null; review_fields?: string[]; message?: string
     /** Verze uložená k období, ze které záznam konceptu vznikl: platná, nebo mezitím nahrazená či zrušená. */
     period_record?: 'current' | 'superseded' }
+  /** Zaniklá kotva fondu nebo konec vazby: souhrn z návrhu zaniklého rozhodnutí téhož řádku. */
+  vanished?: Record<string, J6RestoreRowSummary>
   created_revision: number
 }
 export interface J6ProposalIdentity { record_kind: J6ProposalKind; record_key: string }

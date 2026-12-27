@@ -10,7 +10,7 @@ import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput, formLabel, formTextarea } from '@/components/ui/formStyles'
 import { useToast } from '@/composables/useToast'
-import { activeKinds, activityKindLabel, loadActivityKinds } from './j6Labels'
+import { activeKinds, activityKindLabel, hasAnnualTest, loadActivityKinds } from './j6Labels'
 
 /**
  * Doložení druhů činnosti konceptu (roční test činnosti) a jejich skupin (kohort). Druh činnosti se
@@ -115,6 +115,7 @@ onMounted(() => {
 
 <template>
   <section class="space-y-3" data-test="j6-activities">
+    <p data-test="activity-kind-hint" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.activities.kindHint') }}{{ hasAnnualTest(draft.header) ? ' ' + t('nonprofitTaxJ6.activities.kindHintTest') : '' }}</p>
     <div class="grid gap-3 rounded-lg border border-neutral-200 bg-surface p-4 md:grid-cols-2">
       <label :class="formLabel">{{ t('nonprofitTaxJ6.activityKind') }}
         <SearchableSelect :model-value="form.activity_kind_id || null" :options="choices" data-test="activity-kind" class="mt-1" :placeholder="t('nonprofitTaxJ6.choose')"

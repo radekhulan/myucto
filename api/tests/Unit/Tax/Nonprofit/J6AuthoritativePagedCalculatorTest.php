@@ -69,6 +69,19 @@ final class J6AuthoritativePagedCalculatorTest extends TestCase
         self::assertSame(8, $receipt->counts['decision']);
     }
 
+    /** Roční test počítá jen s uznatelnou částí nákladu a jen s titulem pro test (nápověda u titulu a manuál 43). */
+    public function testAnnualTestCountsOnlyTheDeductiblePartOfANonbusinessCost(): void
+    {
+        $sources = [$this->source('line:1', 'revenue', 10000, 1), $this->source('line:2', 'expense', 15000, 1)];
+        $excluded = function (string $title, int $deductible) use ($sources): int {
+            $assessment = ['profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy'], 'activities' => ['1' => ['evidence' => 'Syntetická činnost']],
+                'decisions' => ['line:1' => $this->decision('nonbusiness', 10000), 'line:2' => $this->decision($title, $deductible)], 'funding' => []];
+            return J6CalculatorFactory::authoritative()->calculate($this->sourceProvider($sources), $this->decisionProvider($assessment, $sources), $this->sink())
+                ->summary['excluded_revenue_cents'];
+        };
+        self::assertSame([10000, 0, 0], [$excluded('nonbusiness_cost', 15000), $excluded('nonbusiness_cost', 0), $excluded('cost', 15000)]);
+    }
+
     public function testExtraDecisionFailsClosed(): void
     {
         $sources = [$this->source('line:1', 'revenue', 10000, 1)];
