@@ -11,7 +11,7 @@ import DocumentListViewMenu from '@/components/documents/DocumentListViewMenu.vu
 import { documentWorkQuery, withoutDocumentWorkQuery } from '@/composables/documentAppearancePreferences'
 import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
-import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { defineAsyncComponent, ref, computed, onMounted, watch, nextTick } from 'vue'
 import ListLoadingSpinner from '@/components/ui/ListLoadingSpinner.vue'
 import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
 import { useAdaptiveTableRows } from '@/composables/useAdaptiveTableRows'
@@ -48,6 +48,7 @@ import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import BulkActionsDialog from '@/components/bulk/BulkActionsDialog.vue'
 import { useListBulkActions } from '@/components/bulk/useListBulkActions'
 import { purchaseListFilterParams } from '@/api/listQueries'
+import { canUseCashIntake } from '@/composables/useCashIntake'
 import ExtractionReviewModal from '@/components/purchase/ExtractionReviewModal.vue'
 import { markRowsTouched, consumeFlashedRows } from '@/composables/useRowFlash'
 import { useListKeyboard } from '@/composables/useListKeyboard'
@@ -83,6 +84,7 @@ import { mergeMonthGroups } from '@/utils/monthGroups'
 import DateInput from '@/components/ui/DateInput.vue'
 
 const { t, locale } = useI18n()
+const CashIntakeModal = defineAsyncComponent(() => import('@/components/purchase/CashIntakeModal.vue'))
 const auth = useAuthStore()
 const companyFilterOpen = ref(false)
 const documentFilters = useDocumentListFilters('purchase')
@@ -309,6 +311,13 @@ const bulkBusy = ref(false)
 const flatRows = computed(() => groups.value.flatMap(g => g.invoices))
 
 // Kontrola AI vytěžených dokladů faktura po faktuře — vybrané řádky, jinak vše načtené s hlášením.
+const cashBatch = ref<{ ids: number[]; source: 'settle' | 'import' }>()
+watch(() => supplierStore.currentSupplierId, () => { cashBatch.value = undefined })
+function finishCashBatch() {
+  cashBatch.value = undefined
+  selectedIds.value = []
+  load()
+}
 const reviewIds = ref<number[] | null>(null)
 const reviewableIds = computed(() => {
   const flagged = flatRows.value.filter(r => needsReview(r))
@@ -1211,6 +1220,10 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
             {{ t('purchase_invoice.filters.vendor_edit') }}
           </RouterLink>
         </template>
+        <button v-if="importBatchFilter && flatRows.length && canUseCashIntake(auth)" type="button"
+          :class="btnOutline('primary')" :disabled="bulkBusy" @click="cashBatch = { ids: flatRows.map(r => r.id), source: 'import' }">
+          {{ t('cash_intake.review_batch', { n: flatRows.length }) }}
+        </button>
         <button v-if="reviewableIds.length && auth.canWrite('purchase_invoices')" type="button"
           :class="btnOutline('warning')" class="whitespace-nowrap" @click="reviewIds = reviewableIds">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
@@ -1241,6 +1254,11 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
          v hlavičce mimo zorné pole (viz BulkActionBar). -->
     <BulkActionBar v-if="workTable" :count="selectedIds.length" @clear="selectedIds = []">
         <template #summary><BulkSelectionTotals :totals="selectedTotals" /></template>
+        <button v-if="selectedIds.length && canUseCashIntake(auth)" type="button" :class="btnOutline('primary')" :disabled="bulkBusy"
+          data-test="bulk-cash" @click="cashBatch = { ids: [...selectedIds], source: 'settle' }">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.coin" /></svg>
+          {{ t('cash_intake.bulk', { n: selectedIds.length }) }}
+        </button>
         <button v-if="(selectedIds.length > 0) && auth.canWrite('purchase_invoices.payment_orders') && !auth.isClientRole"
           @click="goToPaymentOrder"
           :class="btnOutline('primary')">
@@ -1936,6 +1954,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
     </div>
     <JournalSourceDrawer v-if="previewInvoiceId" :purchase-invoice-id="previewInvoiceId" @close="previewInvoiceId = null"
       @focus-entry="id => router.push({ name: 'accounting-journal', query: { entry_id: String(id) } })" />
+    <CashIntakeModal v-if="cashBatch" :invoice-ids="cashBatch.ids" :source="cashBatch.source" @close="finishCashBatch" />
     <ExtractionReviewModal v-if="reviewIds" :invoice-ids="reviewIds" @close="onReviewClosed" />
     <BulkActionsDialog v-if="bulk.dialog.value" target="purchase_invoice"
       :selection="bulk.dialog.value.selection" :selection-count="bulk.dialog.value.selectionCount"

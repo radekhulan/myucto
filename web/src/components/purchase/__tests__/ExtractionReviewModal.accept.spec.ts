@@ -79,8 +79,8 @@ function invoice(id: number, overrides: Record<string, unknown> = {}) {
   }
 }
 
-async function mountModal(ids: number[]) {
-  const wrapper = mount(ExtractionReviewModal, { props: { invoiceIds: ids, onlyFlagged: false }, attachTo: document.body })
+async function mountModal(ids: number[], cashReview = false) {
+  const wrapper = mount(ExtractionReviewModal, { props: { invoiceIds: ids, onlyFlagged: false, cashReview }, attachTo: document.body })
   await flushPromises()
   return wrapper
 }
@@ -123,6 +123,18 @@ describe('ExtractionReviewModal — Uložit a přijmout', () => {
     const wrapper = await mountModal([1])
     expect(wrapper.find('[data-test="review-save-accept"]').exists()).toBe(false)
     expect(wrapper.findAll('button').some(b => b.text().includes('extraction_review.confirm_paid'))).toBe(true)
+    wrapper.unmount()
+  })
+
+  it.each([true, false])('v kontrole pro pokladnu se potvrzuje až v dávce, úhrada na PDF %s', async paid => {
+    m.invoices = { 1: invoice(1, {
+      extraction_review: { paid_per_document: paid },
+      extraction_warning: paid ? 'Podle dokladu je faktura už uhrazená.' : null,
+    }) }
+    const wrapper = await mountModal([1], true)
+    expect(wrapper.text()).toContain('cash_intake.review_payment')
+    expect(wrapper.text()).not.toContain('extraction_review.confirm_paid')
+    expect(wrapper.find('[data-test="review-save-accept"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

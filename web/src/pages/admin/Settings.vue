@@ -27,6 +27,7 @@ import SupplierDomainsSettings from '@/components/settings/SupplierDomainsSettin
 import InvoiceCounterField from '@/components/settings/InvoiceCounterField.vue'
 import NumberSeriesSettings from '@/components/settings/NumberSeriesSettings.vue'
 import AccountingFrameworkSettings from '@/components/settings/AccountingFrameworkSettings.vue'
+import CashIntakeSettings from '@/components/settings/CashIntakeSettings.vue'
 import PurchaseApprovalWorkflowSettings from '@/components/settings/PurchaseApprovalWorkflowSettings.vue'
 import TaxOfficeFields from '@/components/settings/TaxOfficeFields.vue'
 import StockAccountingMethodSettings from '@/components/settings/StockAccountingMethodSettings.vue'
@@ -123,10 +124,10 @@ function updateAccountingFramework(state: Pick<Supplier, 'id' | 'accounting_fram
 const TAXPAYER_CODES = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'] as const
 const ACCOUNTING_DECREES = ['500', '501', '502', '503', '504', '325', '410'] as const
 const ENTITY_STATUSES = ['normal', 'liquidation', 'insolvency', 'transformation'] as const
-type SettingsTab = 'company' | 'documents' | 'numbering' | 'number-series' | 'accounting' | 'email-templates' | 'purchase-approval'
+type SettingsTab = 'company' | 'documents' | 'numbering' | 'number-series' | 'accounting' | 'email-templates' | 'purchase-approval' | 'cash-intake'
 const tabs = computed<SettingsTab[]>(() => {
   const visible: SettingsTab[] = ['company', 'documents', 'numbering', 'number-series', 'accounting']
-  if (!auth.isClientRole && auth.canWrite('settings.company.write')) visible.push('purchase-approval')
+  if (!auth.isClientRole && auth.canWrite('settings.company.write')) visible.push('purchase-approval', 'cash-intake')
   if (auth.canWrite('settings.email_templates')) visible.push('email-templates')
   return visible
 })
@@ -1164,6 +1165,7 @@ async function confirmTaxRepDelete() {
     <div v-else-if="supplier" class="space-y-6">
       <CompanyEmailTemplates v-if="tab === 'email-templates' && auth.canWrite('settings.email_templates')" />
       <PurchaseApprovalWorkflowSettings v-if="tab === 'purchase-approval'" />
+      <CashIntakeSettings v-if="tab === 'cash-intake'" :key="supplier.id" :supplier-id="supplier.id" />
       <NumberSeriesSettings v-if="tab === 'number-series'" />
       <!-- Supplier -->
       <section v-if="tab === 'company' || tab === 'documents'" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">

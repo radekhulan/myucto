@@ -15,6 +15,7 @@ use MyInvoice\Service\Accounting\Cash\CashRegisterService;
 use MyInvoice\Service\Accounting\Cash\CashSettlementService;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Invoice\InvoiceCalculator;
+use MyInvoice\Service\PurchaseInvoice\CashIntakeService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
@@ -36,6 +37,7 @@ final class CashSettlementServiceTest extends TestCase
     private const YEAR = 2099;
 
     private Connection $db;
+    private CashIntakeService $intake;
     private CashSettlementService $settlement;
     private CashRegisterService $registers;
     private JournalEntryRepository $journal;
@@ -73,6 +75,7 @@ final class CashSettlementServiceTest extends TestCase
         }
 
         $pdo = $this->db->pdo();
+        $this->intake = $container->get(CashIntakeService::class);
         $sourceSupplierId = (int) ($pdo->query('SELECT id FROM supplier ORDER BY id LIMIT 1')->fetchColumn() ?: 0);
         $this->currencyId = (int) ($pdo->query("SELECT id FROM currencies WHERE code = 'CZK' ORDER BY id LIMIT 1")->fetchColumn() ?: 0);
         $this->vatRateId  = (int) ($pdo->query('SELECT id FROM vat_rates WHERE rate_percent = 21 ORDER BY id LIMIT 1')->fetchColumn() ?: 0);
@@ -85,6 +88,10 @@ final class CashSettlementServiceTest extends TestCase
         $pdo->beginTransaction();
         $this->inTx = true;
         $this->supplierId = $this->createIsolatedSupplier($pdo, $sourceSupplierId);
+        $pdo->prepare('INSERT INTO currencies (supplier_id,code,label,symbol,name_cs,name_en,is_default)
+            SELECT ?,code,label,symbol,name_cs,name_en,1 FROM currencies WHERE id=?')
+            ->execute([$this->supplierId, $this->currencyId]);
+        $this->currencyId = (int) $pdo->lastInsertId();
         $seeder->seedForSupplier($this->supplierId);
         $this->periods->create($this->supplierId, self::YEAR, self::YEAR . '-01-01', self::YEAR . '-12-31');
     }
@@ -101,6 +108,87 @@ final class CashSettlementServiceTest extends TestCase
     }
 
     // ── přijatá faktura (VPD) ───────────────────────────────────────────────────
+
+    public function testIntakePaysOnceAndOnlyBooksLiability(): void
+    {
+        $sid = $this->supplierId;
+        $id = $this->purchaseInvoice('AI-1', $this->client('Papírnictví', false, true), 121.00);
+        $input = ['invoice_id' => $id, 'action' => 'settle', 'cash_register_id' => $this->makeRegister('211.100')];
+        $preview = $this->intake->preview($sid, $input, false);
+        self::assertNull($preview['blocked']);
+        self::assertFalse($preview['auto_ready']);
+        self::assertSame(121.0, $preview['total_czk']);
+        self::assertSame('received', $this->purchaseStatus($id));
+        $input['token'] = $preview['token'];
+        $result = $this->intake->process($sid, $this->userId, $input, false);
+        self::assertSame('issued', $result['status']);
+        self::assertSame('paid', $this->purchaseStatus($id));
+        $lines = $this->linesByAccountCode($this->entryOf($result['cash_document_id']));
+        self::assertCount(2, $lines);
+        self::assertEquals(121.00, $lines['321']['debit']);
+        self::assertEquals(121.00, $lines['211.100']['credit']);
+        $retry = $this->intake->process($sid, $this->userId, $input, false);
+        self::assertSame('already_done', $retry['status']);
+        self::assertSame($result['cash_document_id'], $retry['cash_document_id']);
+        self::assertSame(1, $this->postedCashDocCount('purchase_invoice_id', $id));
+        $this->documents->reverse($sid, $result['cash_document_id'], ['reason' => 'Oprava', 'entry_date' => '2099-06-11'], $this->userId);
+        $input['date'] = '2099-06-12';
+        $input['token'] = $this->intake->preview($sid, $input, false)['token'];
+        $second = $this->intake->process($sid, $this->userId, $input, false);
+        self::assertSame('issued', $second['status']);
+        self::assertNotSame($result['cash_document_id'], $second['cash_document_id']);
+    }
+
+    public function testIntakeKeepsDraftAndRejectsChangedOrAutomaticPayment(): void
+    {
+        $sid = $this->supplierId;
+        $id = $this->purchaseInvoice('AI-2', $this->client('Papírnictví', false, true), 121.00);
+        $this->db->pdo()->exec("UPDATE purchase_invoices SET status='draft', payment_method='cash', payment_method_source='manual' WHERE id=$id");
+        self::assertSame('keep', $this->intake->preview($sid, ['invoice_id' => $id], false)['action']);
+        $input = ['invoice_id' => $id, 'action' => 'settle', 'cash_register_id' => $this->makeRegister('211.100')];
+        $preview = $this->intake->preview($sid, $input, false);
+        self::assertNull($preview['blocked']);
+        $input['token'] = $preview['token'];
+        foreach ([['automatic' => true], ['date' => '2099-06-11']] as $override) {
+            try {
+                $this->intake->process($sid, $this->userId, $override + $input, false);
+                self::fail('Neočekávaná úhrada');
+            } catch (CashException $e) {
+                self::assertSame(409, $e->httpStatus);
+            }
+        }
+        $this->db->pdo()->exec("UPDATE purchase_invoices SET vendor_invoice_number='AI-2B' WHERE id=$id");
+        try {
+            $this->intake->process($sid, $this->userId, $input, false);
+            self::fail('Změna faktury měla zneplatnit náhled.');
+        } catch (CashException $e) {
+            self::assertSame('intake_changed', $e->errorCode);
+        }
+        self::assertSame('draft', $this->purchaseStatus($id));
+        self::assertSame(0, $this->postedCashDocCount('purchase_invoice_id', $id));
+        $input['token'] = $this->intake->preview($sid, $input, false)['token'];
+        self::assertSame('issued', $this->intake->process($sid, $this->userId, $input, false)['status']);
+        self::assertSame('paid', $this->purchaseStatus($id));
+    }
+
+    public function testIntakeBlocksOtherTenderFlowAndClosedPeriod(): void
+    {
+        $sid = $this->supplierId;
+        $id = $this->purchaseInvoice('AI-3', $this->client('Papírnictví', false, true), 121.00);
+        $input = ['invoice_id' => $id, 'action' => 'settle', 'cash_register_id' => $this->makeRegister('211.100')];
+        $pdo = $this->db->pdo();
+        foreach (["payment_method='card'", "payment_method='cash',approval_status='pending'", "approval_status='rejected'",
+            "approval_status='none',status='paid'", "status='received',document_kind='tax_document'"] as $change) {
+            $pdo->exec("UPDATE purchase_invoices SET $change WHERE id=$id");
+            self::assertNotNull($this->intake->preview($sid, $input, false)['blocked'], $change);
+        }
+        $pdo->exec("UPDATE purchase_invoices SET document_kind='invoice' WHERE id=$id");
+        $pdo->exec("UPDATE accounting_periods SET status='closed' WHERE supplier_id=$sid");
+        self::assertNotNull($this->intake->preview($sid, $input, false)['blocked']);
+        self::assertSame(0, $this->postedCashDocCount('purchase_invoice_id', $id));
+        $this->expectException(CashException::class);
+        $this->intake->preview($sid + 1, $input, true);
+    }
 
     public function testPurchaseSettlesOnAnalyticAccountAndIsIdempotent(): void
     {

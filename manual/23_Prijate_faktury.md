@@ -216,6 +216,12 @@ v kapitole [Platební příkazy](26_Platebni_prikazy.md).
 **Jak poznáte, že je hotovo:** faktura je ve stavu **Uhrazená** a v pokladně vznikl výdajový doklad
 (viz [§ 23.11.13](#231113-zpusob-uhrady-a-platba-hotove-z-pokladny)).
 
+### 23.6.5 Hromadná úhrada z pokladny
+
+V seznamu přijatých faktur označte hotově zaplacené doklady a klikněte na **Uhradit z pokladny**. Vyberte korunovou pokladnu, ověřte datum a zůstatky. Potvrďte jen skutečně zaplacené částky. Pro každou fakturu se vystaví vlastní VPD s vazbou na fakturu a dostupným skenem. Přijetí konceptu může nejdříve vyžádat schválení. Doklad předaný ke schválení zůstane bez úhrady.
+
+U načtené dávky otevřete **Pokladna pro načtené doklady**. Pro dosud nepřijatý paragon můžete místo úhrady zvolit samostatný nákup. Přečtěte si [postup a rozdíly obou voleb](32_Pokladna.md#3291-ai-uctenky-a-hromadna-uhrada-z-pokladny).
+
 ## 23.7 Krok za krokem: zaúčtovat fakturu
 
 1. Otevřete detail faktury ve stavu přijatá, zaúčtovaná nebo uhrazená.

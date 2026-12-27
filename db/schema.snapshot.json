@@ -1445,7 +1445,8 @@
         "2539_tax_evidence_openings.sql",
         "2540_supplier_invoice_pdf_payment_breakdown.sql",
         "2541_nonprofit_tax_draft_pool_anchor_members.sql",
-        "2542_payroll_insurance_accounts.sql"
+        "2542_payroll_insurance_accounts.sql",
+        "2543_purchase_cash_intake.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -4544,6 +4545,7 @@
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "fk_cashdoc_entry": "BTREE (journal_entry_id)",
                 "fk_cashdoc_project": "BTREE (project_id)",
+                "idx_cash_intake_vendor": "BTREE (supplier_id, partner_ic, purpose, status, issue_date, id)",
                 "idx_cashdoc_auto_settlement": "BTREE (supplier_id, auto_settlement, status)",
                 "idx_cashdoc_invoice": "BTREE (invoice_id)",
                 "idx_cashdoc_invoice_payment": "BTREE (supplier_id, invoice_payment_id)",
@@ -26427,6 +26429,49 @@
                 "configuration": "json_valid(`configuration`)"
             }
         },
+        "purchase_cash_intake": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "action": "enum('receipt','settle') NOT NULL",
+                "cash_document_id": "bigint(20) unsigned NOT NULL",
+                "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "created_by": "bigint(20) unsigned NOT NULL",
+                "purchase_invoice_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, purchase_invoice_id)",
+                "uq_intake_document": "UNIQUE BTREE (supplier_id, cash_document_id)"
+            },
+            "foreign_keys": {
+                "fk_intake_cash": "(supplier_id, cash_document_id) -> cash_documents (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_intake_purchase": "(supplier_id, purchase_invoice_id) -> purchase_invoices (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+            },
+            "checks": []
+        },
+        "purchase_cash_intake_settings": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "auto_issue": "tinyint(1) NOT NULL DEFAULT 0",
+                "cash_register_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "mode": "enum('invoice','receipt','auto') NOT NULL DEFAULT 'invoice'",
+                "settle_invoices": "tinyint(1) NOT NULL DEFAULT 0",
+                "suggest_accounts": "tinyint(1) NOT NULL DEFAULT 1",
+                "suggest_dimensions": "tinyint(1) NOT NULL DEFAULT 1",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id)"
+            },
+            "foreign_keys": {
+                "fk_intake_settings_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
         "purchase_intake_ai_settings": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -26973,6 +27018,7 @@
                 "idx_pi_card_last4": "BTREE (supplier_id, card_last4)",
                 "idx_pi_document_kind": "BTREE (supplier_id, document_kind)",
                 "idx_pi_import_batch": "BTREE (supplier_id, import_batch_id)",
+                "idx_pi_intake_vendor": "BTREE (supplier_id, vendor_id, issue_date, id)",
                 "idx_pi_number_series": "BTREE (supplier_id, number_series_id, issue_date)",
                 "idx_pi_parent": "BTREE (parent_purchase_invoice_id)",
                 "idx_pi_payment_method": "BTREE (supplier_id, payment_method)",

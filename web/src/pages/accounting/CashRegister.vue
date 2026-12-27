@@ -18,6 +18,7 @@ import { cashApi, type CashRegister, type CashDocument, type CashDocumentStatus,
 import { accountingApi } from '@/api/accounting'
 import { useSupplierStore } from '@/stores/supplier'
 import { cashErrorMessage, cashWarningMessage } from '@/api/cashErrors'
+import { canImportCashReceipts } from '@/composables/useCashIntake'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { formatDate, formatMoney } from '@/composables/useFormat'
@@ -416,6 +417,11 @@ const headerActions = computed<ActionItem[]>(() => {
       key: 'new-out', tier: 'primary', variant: 'warning', icon: 'plus',
       label: t('cash.type.out_short'), show: workTable.value && canWrite && reg !== null,
       to: { path: '/accounting/cash/new', query: { doc_type: 'out', register_id: reg?.id } },
+    },
+    {
+      key: 'cash-import', tier: 'primary', variant: 'primary', icon: 'upload',
+      label: t('cash_intake.upload'), show: workTable.value && canImportCashReceipts(auth) && auth.canWrite('purchase_invoices.extract'),
+      to: { path: '/purchase-invoices/ai-import', query: { cash: '1', cash_register_id: reg?.currency_code === 'CZK' ? reg.id : undefined } },
     },
     {
       key: 'book', tier: 'secondary', variant: 'neutral', icon: 'doc',

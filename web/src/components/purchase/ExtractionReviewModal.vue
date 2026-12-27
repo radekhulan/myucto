@@ -58,6 +58,7 @@ import { useSidePreview } from '@/composables/useSidePreview'
  */
 const props = withDefaults(defineProps<{
   invoiceIds: number[]
+  cashReview?: boolean
   /** Přeskočí faktury bez hlášení (po hromadném importu jich je většina v pořádku). */
   onlyFlagged?: boolean
   /** Když není co kontrolovat, zavřít bez oznámení (rodič pokračuje vlastním krokem). */
@@ -126,7 +127,14 @@ const proposals = computed(() => {
 })
 
 const items = computed(() => (invoice.value?.items ?? []).filter(it => it.id !== undefined && !isTextItem(it)))
-const otherWarning = computed(() => withoutExpenseKindSection(invoice.value?.extraction_warning))
+function visibleWarnings(inv: PurchaseInvoice | null) {
+  const text = withoutExpenseKindSection(inv?.extraction_warning)
+  if (!props.cashReview || !inv?.extraction_review?.paid_per_document) return text
+  return parseExtractionWarning(text)
+    .filter(section => !section.raw.startsWith('Podle dokladu je faktura už uhrazená.'))
+    .map(section => section.raw).join('\n\n')
+}
+const otherWarning = computed(() => visibleWarnings(invoice.value))
 
 function proposalFor(orderIndex: number) {
   return proposals.value.get(orderIndex)
@@ -398,7 +406,7 @@ async function persistReview(): Promise<PurchaseInvoice | null> {
     // Uložením uživatel potvrzuje, že doklad zkontroloval: body hlášení zobrazené v okně
     // jsou vyřízené. Návrhy druhu nákladu bez zvoleného druhu zůstávají.
     if (!readOnlyReason.value) {
-      for (const section of parseExtractionWarning(withoutExpenseKindSection(updated.extraction_warning))) {
+      for (const section of parseExtractionWarning(visibleWarnings(updated))) {
         updated = await purchaseInvoicesApi.dismissExtractionWarning(inv.id, section.raw)
       }
     }
@@ -465,7 +473,7 @@ function close(): void {
 
 // Podle PDF zaplacený doklad zůstal po importu konceptem (aby šel upravit) — úhradu
 // potvrdí uživatel: koncept → přijato → uhrazeno přes běžné přechody stavu.
-const canConfirmPaid = computed(() => auth.canWrite('purchase_invoices.transition') && invoice.value?.status === 'draft'
+const canConfirmPaid = computed(() => !props.cashReview && auth.canWrite('purchase_invoices.transition') && invoice.value?.status === 'draft'
   && !!invoice.value?.extraction_review?.paid_per_document && !readOnlyReason.value)
 const confirmingPaid = ref(false)
 async function confirmPaid(): Promise<void> {
@@ -505,7 +513,7 @@ async function confirmPaid(): Promise<void> {
  * Zaplacený doklad tuhle cestu nepotřebuje — ten má vlastní „potvrdit úhradu", které
  * projde koncept → přijato → uhrazeno, proto se tlačítka vylučují.
  */
-const canAccept = computed(() => auth.canWrite('purchase_invoices.transition')
+const canAccept = computed(() => !props.cashReview && auth.canWrite('purchase_invoices.transition')
   && invoice.value?.status === 'draft' && !canConfirmPaid.value && !readOnlyReason.value)
 const accepting = ref(false)
 async function saveAndAccept(): Promise<void> {
@@ -605,6 +613,9 @@ onMounted(async () => {
       </div>
 
       <!-- Ostatní části hlášení (sekce o druhu nákladu je níž jako seznam) -->
+      <p v-if="cashReview && invoice.status === 'draft'" class="rounded-md bg-primary-50 p-3 text-sm text-primary-800">
+        {{ t('cash_intake.review_payment') }}
+      </p>
       <div v-if="otherWarning" class="p-3 bg-warning-50 border border-warning-500/40 rounded-md text-sm text-warning-700">
         <ExtractionWarningText :warning="otherWarning" :dismissible="!readOnlyReason" :busy="resolving" @dismiss="resolveSection" />
         <button v-if="canConfirmPaid" type="button" :class="btnFilledSm('success')" class="mt-2" :disabled="confirmingPaid" @click="confirmPaid">

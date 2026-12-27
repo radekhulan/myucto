@@ -402,7 +402,8 @@ final class PurchaseInvoiceSubmissionAction
                 }
                 $result = $this->pdf->extract($id, $supplierId, $userId, $ranges, $allowAi, $withoutItems);
             } else {
-                $result = $this->processing->extract($id, $supplierId, $userId, $allowAi, $withoutItems);
+                $result = $this->processing->extract($id, $supplierId, $userId, $allowAi, $withoutItems,
+                    requireReview: ($body['require_review'] ?? false) === true);
             }
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'invalid_page_ranges', $e->getMessage(), 422);

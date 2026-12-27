@@ -221,15 +221,15 @@ export const purchaseInvoiceSubmissionsApi = {
     ).then(r => r.data),
   get: (id: number) =>
     api.get<PurchaseInvoiceSubmission>(`/purchase-invoice-submissions/${id}`).then(r => r.data),
-  extract: (id: number, withoutItems = false) =>
+  extract: (id: number, withoutItems = false, requireReview = false) =>
     api.post<PurchaseInvoiceSubmission>(`/purchase-invoice-submissions/${id}/extract`,
-      withoutItems ? { without_items: true } : {}).then(r => r.data),
+      { ...(withoutItems ? { without_items: true } : {}), ...(requireReview ? { require_review: true } : {}) }).then(r => r.data),
   planPdfExtraction: (id: number, aiPlan = false) =>
     api.post<PdfPagePlan>(`/purchase-invoice-submissions/${id}/extract`,
       aiPlan ? { pdf_page_plan: true, pdf_page_ai: true } : { pdf_page_plan: true }).then(r => r.data),
-  extractPdfParts: (id: number, withoutItems: boolean, ranges: string[]) =>
+  extractPdfParts: (id: number, withoutItems: boolean, ranges: string[], requireReview = false) =>
     api.post<PdfSplitResult>(`/purchase-invoice-submissions/${id}/extract`,
-      { pdf_page_ranges: ranges, without_items: withoutItems }).then(r => r.data),
+      { pdf_page_ranges: ranges, without_items: withoutItems, ...(requireReview ? { require_review: true } : {}) }).then(r => r.data),
   needsInformation: (id: number, reason: string) =>
     api.post<PurchaseInvoiceSubmission>(`/purchase-invoice-submissions/${id}/needs-information`, { reason }).then(r => r.data),
   reject: (id: number, reason: string) =>

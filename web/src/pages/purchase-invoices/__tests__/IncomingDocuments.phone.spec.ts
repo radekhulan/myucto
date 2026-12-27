@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   phone: { value: true } as { value: boolean },
   canScan: true,
 }))
+vi.mock('@/api/cashIntake', () => ({ cashIntakeApi: { settings: async () => ({ mode: 'invoice', settle_invoices: false }) } }))
 vi.mock('@/api/purchaseInvoiceSubmissions', () => ({
   purchaseInvoiceSubmissionsApi: {
     list: m.list, get: m.get, planPdfExtraction: m.plan, extractPdfParts: m.extractParts, reject: m.reject, needsInformation: m.needsInformation, remove: m.remove,
@@ -149,7 +150,7 @@ describe('Příchozí doklady na telefonu', () => {
     m.list.mockResolvedValue({ items: [] })
     dialog.vm.$emit('confirm', ['1-2', '3'])
     await flushPromises()
-    expect(m.extractParts).toHaveBeenCalledExactlyOnceWith(1, true, ['1-2', '3'])
+    expect(m.extractParts).toHaveBeenCalledExactlyOnceWith(1, true, ['1-2', '3'], false)
     expect(w.getComponent({ name: 'PdfSplitResults' }).props('parts')).toContainEqual({ range: '3', error: 'synthetic failure' })
     m.extractParts.mockResolvedValueOnce({ pdf_parts: [
       { range: '1-2', purchase_invoice_id: 11, duplicate: true },
@@ -158,7 +159,7 @@ describe('Příchozí doklady na telefonu', () => {
     await w.findAll('button').find(b => b.text() === 'purchase_invoice.pdf_split.retry')!.trigger('click')
     await flushPromises()
     expect(m.extractParts).toHaveBeenCalledTimes(2)
-    expect(m.extractParts).toHaveBeenLastCalledWith(1, true, ['1-2', '3'])
+    expect(m.extractParts).toHaveBeenLastCalledWith(1, true, ['1-2', '3'], false)
     expect(w.getComponent({ name: 'PdfSplitResults' }).props('parts')).toContainEqual({ range: '3', purchase_invoice_id: 12 })
     w.unmount()
   })

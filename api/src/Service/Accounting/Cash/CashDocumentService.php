@@ -128,16 +128,22 @@ final class CashDocumentService
         );
     }
 
+    public function previewCreate(int $supplierId, array $data): array
+    {
+        $doc = $this->fillPartnerFromLinkedDocument($supplierId, $this->normalize($data));
+        $register = $this->requireActiveRegister($supplierId, $doc['register_id']);
+        $doc = $this->resolveCurrency($doc, $register);
+        $this->validateDoc($supplierId, $doc, $doc['vat_lines'], $register);
+        return $doc;
+    }
+
     /** @return array<string,mixed> */
     private function createOnce(
         int $supplierId, array $data, ?int $userId, ?string $receivedAt, ?int $existingEventId, ?string $receiptContactContext,
         ?\Closure $audit,
     ): array
     {
-        $doc = $this->fillPartnerFromLinkedDocument($supplierId, $this->normalize($data));
-        $register = $this->requireActiveRegister($supplierId, $doc['register_id']);
-        $doc = $this->resolveCurrency($doc, $register);
-        $this->validateDoc($supplierId, $doc, $doc['vat_lines'], $register);
+        $doc = $this->previewCreate($supplierId, $data);
 
         $post = array_key_exists('post', $data) ? (bool) $data['post'] : true;
 

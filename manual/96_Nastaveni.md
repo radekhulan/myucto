@@ -1341,6 +1341,20 @@ Nastavení povolených cílů pro celou
 instalaci najdete v [§ 5.9.9](05_Po_instalaci.md#599-odchozi-webhooky-na-vlastnim-serveru).
 Smlouvu zpráv a ověření podpisu popisuje [§ 103.9.27](103_API.md#103927-odchozi-webhooky).
 
+### 96.16.15 AI a pokladna
+
+V `Firma → Nastavení → AI a pokladna` nastavte postup pro aktuální firmu. Výchozí volba **Ponechat přijaté faktury** zachovává dosavadní import. Pro občasnou práci s hotovostí stačí použít **AI účtenky** přímo v pokladně nebo **Uhradit z pokladny** v seznamu přijatých faktur.
+
+- **Navrhovat VPD pro hotovostní účtenky** otevře kontrolu s návrhem samostatných nákupů. Vystavení potvrdíte ručně.
+- **Rozlišovat účtenky a faktury podle platby** umožní navíc zapnout automatické vystavení. Samotná změna režimu nic nezaúčtuje.
+- **Navrhovat úhradu hotovostních faktur z pokladny** je samostatná volba. Úhradu faktury vždy potvrdíte.
+- **Výchozí korunová pokladna** předvyplní pokladnu pro kontrolu. Můžete ji nechat prázdnou a zvolit až při zpracování.
+- **Navrhovat nákladový účet** a **Navrhovat dimenze** využijí údaje dokladu a předchozí nákupy u dodavatele. Při různorodých nákupech u jednoho dodavatele ověřte, zda návrh odpovídá aktuálnímu nákupu.
+
+**Automatické vystavení je ve výchozím stavu vypnuté.** Zapínejte je až po ověření několika ručně potvrzených dávek. Vyžaduje režim rozlišování, výchozí pokladnu a aktivní licenci. Při novém AI importu se může vystavit pouze jednoznačná hotovostní účtenka v Kč s originálem, potvrzením skutečné platby, jistotou způsobu platby alespoň 95 % a platným nákladovým účtem na dokladu. Pouhý návrh účtu z historie dodavatele nestačí. Kontroluje se mimo jiné IČO dodavatele, číslo, datum a částka. Při podezření na duplicitu, schvalování nebo nejasnostech je nutná kontrola. Při vstupu přímo z pokladny, u příchozích dokladů a při opětovném otevření dávky se vždy čeká na potvrzení.
+
+Změny potvrďte tlačítkem **Uložit nastavení pokladny**. Praktický postup popisuje [AI zpracování účtenek](32_Pokladna.md#3291-ai-uctenky-a-hromadna-uhrada-z-pokladny).
+
 ## 96.17 Související kapitoly
 
 - [Více dodavatelů z jedné instalace](95_Multi_supplier.md)

@@ -188,6 +188,8 @@ final class RoutePermissionMap
         ['POST', '#^/api/sales-quotes/[0-9]+/send$#', 'sales_quotes.send', AccessLevel::WRITE],
         ['*', '#^/api/sales-quotes(/|$)#', 'sales_quotes.write', AccessLevel::WRITE],
 
+        ['PUT', '#^/api/purchase-invoices/cash-intake/settings$#', 'settings.company.write', AccessLevel::WRITE],
+        ['POST', '#^/api/purchase-invoices/cash-intake/(preview|process)$#', 'cash.document.write', AccessLevel::WRITE],
         ['POST', '#^/api/purchase-invoices/[0-9]+/flow-payment$#', 'purchase_invoices.payment_orders', AccessLevel::WRITE],
         ['GET', '#^/api/purchase-invoices/payment-orders(/|$)#', 'purchase_invoices.payment_orders', AccessLevel::READ],
         ['*', '#^/api/purchase-invoices/payment-orders(/|$)#', 'purchase_invoices.payment_orders', AccessLevel::WRITE],

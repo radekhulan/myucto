@@ -27,6 +27,9 @@ final class RoutePermissionMapTest extends TestCase
     {
         $map = new RoutePermissionMap();
         $cases = [
+            ['PUT', '/api/purchase-invoices/cash-intake/settings', 'settings.company.write', AccessLevel::WRITE],
+            ['POST', '/api/purchase-invoices/cash-intake/preview', 'cash.document.write', AccessLevel::WRITE],
+            ['POST', '/api/purchase-invoices/cash-intake/process', 'cash.document.write', AccessLevel::WRITE],
             ['POST', '/api/stock/items/7/serial-assignments', 'stock.documents.write', AccessLevel::WRITE],
             ['GET', '/api/settings/client/invoice-defaults', 'settings.invoice_defaults', AccessLevel::WRITE],
             ['PUT', '/api/settings/client/invoice-defaults', 'settings.invoice_defaults', AccessLevel::WRITE],

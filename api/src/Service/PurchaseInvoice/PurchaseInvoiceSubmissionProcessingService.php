@@ -32,7 +32,7 @@ final class PurchaseInvoiceSubmissionProcessingService
      *        strukturovaný ISDOC se zakládá vždy z vlastních položek.
      * @return array{purchase_invoice_id:int,source:string,duplicate:bool}
      */
-    public function extract(int $id, int $supplierId, int $userId, bool $allowAi, bool $withoutItems = false): array
+    public function extract(int $id, int $supplierId, int $userId, bool $allowAi, bool $withoutItems = false, bool $requireReview = false): array
     {
         $before = $this->submissions->find($id, $supplierId);
         if ($before === null) {
@@ -134,7 +134,7 @@ final class PurchaseInvoiceSubmissionProcessingService
                 $this->intake->reserveAiAttempt($supplierId, (string) $submission['submitted_via']);
                 $result = $this->ai->extractAndCreate(
                     $supplierId, $userId, $bytes, null, $name,
-                    requireReview: !empty($submission['split_parent_id']), withoutItems: $withoutItems,
+                    requireReview: $requireReview || !empty($submission['split_parent_id']), withoutItems: $withoutItems,
                     uploadedOn: substr((string) $submission['created_at'], 0, 10),
                 );
                 $buyer = (array) (($result['ai_data'] ?? [])['customer'] ?? []);

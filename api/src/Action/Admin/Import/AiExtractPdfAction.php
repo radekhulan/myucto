@@ -173,7 +173,7 @@ final class AiExtractPdfAction
             $existing = $this->invoices->findIdByPdfHash($supplierId, $partHash, activeOnly: true);
             if ($existing !== null) {
                 return Json::ok($response, ['ok' => true, 'duplicate' => true, 'source' => 'duplicate', 'purchase_invoice_id' => $existing]
-                    + ($supplierId !== $current ? $this->targetInfo($supplierId) : []));
+                    + ($supplierId !== $current ? $this->targetInfo($supplierId) : $this->voucher($request, $supplierId, $existing)));
             }
         }
         if ($client && $this->clientQuota->reserve($supplierId) === null) {
@@ -183,7 +183,7 @@ final class AiExtractPdfAction
             );
         }
         $result = $this->extractor->extractAndCreate($supplierId, $userId, $bytes, $modelOverride, $originalName, $importBatchId,
-            requireReview: $client || $partHash !== null, allowModelUpgrade: !$client,
+            requireReview: $client || $partHash !== null || ($request->getQueryParams()['require_review'] ?? null) === '1', allowModelUpgrade: !$client,
             withoutItems: self::withoutItemsRequested($request->getQueryParams()), pdfIdentityHash: $partHash);
 
         // Provenance (F7 §3.7): data_residency_ok=false jen když router odmítl kvůli
@@ -233,7 +233,22 @@ final class AiExtractPdfAction
                 ['ai_data' => $result['ai_data'] ?? null, 'source' => $result['source'] ?? null],
             );
         }
+        if (!empty($result['duplicate']) && $supplierId === $current && !empty($result['purchase_invoice_id'])) {
+            $result += $this->voucher($request, $supplierId, (int) $result['purchase_invoice_id']);
+        }
         return Json::ok($response, $result, 201);
+    }
+
+    private function voucher(Request $request, int $supplierId, int $invoiceId): array
+    {
+        if (!RequestAuthorization::actsAsSession($request) || RequestAuthorization::isClientType($request)
+            || !RequestAuthorization::allows($request, 'cash')) return [];
+        $stmt = $this->db->pdo()->prepare("SELECT i.cash_document_id FROM purchase_cash_intake i
+            JOIN cash_documents c ON c.supplier_id=i.supplier_id AND c.id=i.cash_document_id
+            WHERE i.supplier_id=? AND i.purchase_invoice_id=? AND i.action='receipt' AND c.status<>'reversed'");
+        $stmt->execute([$supplierId, $invoiceId]);
+        $id = $stmt->fetchColumn();
+        return $id ? ['cash_document_id' => (int) $id] : [];
     }
 
     private function extractParts(Request $request, Response $response, int $supplierId, int $userId, string $original, ?string $originalName, bool $client, array $ranges): Response

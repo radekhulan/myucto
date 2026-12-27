@@ -104,7 +104,8 @@ JSON schema:
     "iban": string|null,
     "variable_symbol": string|null,
     "method": "bank_transfer"|"direct_debit"|"card"|"cash"|"cash_on_delivery"|"offset"|"other"|null,
-    "method_confidence": number
+    "method_confidence": number,
+    "settlement": "cash_paid"|"employee"|"atm"|"mixed"|null
   },
   "vendor_invoice_number": string|null,
   "corrected_invoice_number": string|null,
@@ -470,6 +471,14 @@ EOT;
     public static function scanFieldRules(): string
     {
         return <<<'EOT'
+V poli `payment.settlement` rozliš podle dokladu:
+- "atm" = doklad o výběru hotovosti z bankomatu, "employee" = pracovník zaplatil ze svého,
+  "mixed" = kombinace způsobů platby, částečná úhrada nebo platba s výběrem hotovosti (cashback).
+- "cash_paid" pouze při výslovném potvrzení plné hotovostní úhrady tohoto nákupu,
+  např. „Zaplaceno hotově“ nebo přijatá hotovost a vrácená částka odpovídající celkové ceně.
+  Pak nastav i already_paid=true a payment.method="cash".
+- Jinak null. Předpis „forma úhrady hotově“, dobírka ani samotný typ účtenky nestačí.
+
 DŮLEŽITÉ k polím pro přiřazení dokladu (`barcode`, `license_plate`, `card_last4`, `company_role`):
 - `barcode` = číslo z NÁLEPKY nebo tisku čárového kódu na dokladu (číslice pod čárovým kódem,
   typicky nálepka podatelny nebo účetního systému). Opiš jen znaky pod kódem. QR platbu, číslo
@@ -608,6 +617,7 @@ EOT;
                         // nese prompt. Znovu se validuje v AiPdfExtractor.
                         'method'            => ['type' => ['string', 'null'], 'enum' => ['bank_transfer', 'direct_debit', 'card', 'cash', 'cash_on_delivery', 'offset', 'other', null]],
                         'method_confidence' => ['type' => ['number', 'null'], 'minimum' => 0, 'maximum' => 1],
+                        'settlement' => ['type' => ['string', 'null'], 'enum' => ['cash_paid', 'employee', 'atm', 'mixed', null]],
                     ],
                 ],
                 'vendor_invoice_number'  => ['type' => ['string', 'null']],
