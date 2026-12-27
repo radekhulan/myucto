@@ -703,14 +703,18 @@ const advances = ref<AdvanceSchedule[]>([])
 const advancesLoading = ref(false)
 const advancesBusy = ref(false)
 const advancesMsg = ref('')
+// Hlášku nemaže: volají ji i akce, které právě ohlásily výsledek. Maže ji každá nová akce sama.
 async function loadAdvances() {
   advancesLoading.value = true
-  advancesMsg.value = ''
   try {
     const res = await taxReturnApi.advances(type.value, year.value)
     advances.value = res.schedules
     await loadOverridesOverview()
   } catch { advances.value = [] } finally { advancesLoading.value = false }
+}
+async function reloadAdvances() {
+  advancesMsg.value = ''
+  await loadAdvances()
 }
 async function generateAdvances() {
   advancesBusy.value = true
@@ -784,6 +788,7 @@ function openEditOverride(o: AdvanceOverride) {
 async function saveOverrideEntry() {
   overridesBusy.value = true
   overridesMsg.value = ''
+  advancesMsg.value = ''
   try {
     const body = {
       amount: overrideForm.amount,
@@ -806,6 +811,7 @@ async function saveOverrideEntry() {
 async function deleteOverrideEntry(o: AdvanceOverride) {
   overridesBusy.value = true
   overridesMsg.value = ''
+  advancesMsg.value = ''
   try {
     const res = await taxReturnApi.deleteAdvanceOverrideEntry(type.value, year.value, o.id)
     overridesList.value = res.overrides
@@ -1032,6 +1038,7 @@ watch(yearSelectOptions, (opts) => {
   if (opts.length > 0 && !opts.some(o => o.value === year.value)) year.value = opts[0].value
 })
 watch([type, year, variant, dodatecneSeq], resetFilingPreview, { flush: 'sync' })
+watch([type, year], () => { advancesMsg.value = '' })
 watch([type, year, variant], async () => { insurance.value = null; await load(); await loadOverridesOverview() })
 onMounted(async () => {
   try { periods.value = await accountingApi.listPeriods() } catch { /* účetní období nemusí být dostupná (tax_evidence) */ }
@@ -2405,7 +2412,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           <div class="flex items-center justify-between mb-1 flex-wrap gap-2">
             <h3 class="text-sm font-semibold">{{ t('taxReturn.advances_title') }}</h3>
             <div class="flex gap-2 flex-wrap">
-              <button type="button" @click="loadAdvances" :disabled="advancesLoading"
+              <button type="button" @click="reloadAdvances" :disabled="advancesLoading"
                 class="inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-sm border border-neutral-300 disabled:opacity-50 whitespace-nowrap">
                 {{ advances.length ? t('taxReturn.reload') : t('taxReturn.compute') }}
               </button>

@@ -24,6 +24,11 @@ const m = vi.hoisted(() => ({
   updateAdvanceAmount: vi.fn(),
   unconfirmAdvance: vi.fn(),
   matchAdvances: vi.fn(),
+  generateAdvancesForPeriod: vi.fn(),
+  confirmAllAdvances: vi.fn(),
+  createAdvanceOverride: vi.fn(),
+  deleteAdvanceOverrideEntry: vi.fn(),
+  advances: vi.fn(),
 }))
 
 vi.mock('@/api/taxReturn', () => ({
@@ -36,6 +41,10 @@ vi.mock('@/api/taxReturn', () => ({
     updateAdvanceAmount: m.updateAdvanceAmount,
     unconfirmAdvance: m.unconfirmAdvance,
     matchAdvances: m.matchAdvances,
+    generateAdvancesForPeriod: m.generateAdvancesForPeriod,
+    confirmAllAdvances: m.confirmAllAdvances,
+    createAdvanceOverride: m.createAdvanceOverride,
+    deleteAdvanceOverrideEntry: m.deleteAdvanceOverrideEntry,
     prefinalizeCheck: m.prefinalizeCheck,
     saveOpeningLoss: m.saveOpeningLoss,
     deleteOpeningLoss: vi.fn(),
@@ -43,7 +52,7 @@ vi.mock('@/api/taxReturn', () => ({
     xmlUrl: () => '/api/tax-return/po/2025/xml',
     previewXmlUrl: () => '/api/tax-return/fo/2025/xml/preview',
     advanceOverrides: vi.fn().mockResolvedValue({ overrides: [], schedules: [] }),
-    advances: vi.fn().mockResolvedValue({ schedules: [] }),
+    advances: m.advances,
     insurance: vi.fn().mockResolvedValue(null),
   },
 }))
@@ -137,6 +146,7 @@ function link(w: VueWrapper, testid: string) {
 
 describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
   beforeEach(() => {
+    m.advances.mockReset().mockResolvedValue({ schedules: [] })
     m.route = reactive({ query: { type: 'po', year: '2025' } })
     m.listPeriods.mockReset().mockResolvedValue([])
     m.canRead = true
@@ -593,6 +603,66 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
       expect(page.advancesMsg).toBe('Synthetic busy')
       await page[action]({ id: 1 })
       expect(page.advancesMsg).toBe('')
+    })
+
+    describe('hláška záloh po úspěšné akci', () => {
+      const matched = {
+        matched: 2, totals: { tax: 100, social: 0, health: 0 }, details: [{ amount_mismatch: true }],
+        applied: [], skipped_existing: ['tax'], conflict: false, return_prefilled: true,
+      }
+      const matchMessage = 'taxReturn.advances_matched taxReturn.advances_suggestion_kept taxReturn.advances_amount_mismatch'
+      type Page = Record<'matchAdvances' | 'generateAdvances' | 'generateAdvancesForPeriod' | 'confirmAllAdvances' | 'saveOverrideEntry', () => Promise<void>>
+        & { deleteOverrideEntry: (o: { id: number }) => Promise<void>; year: number }
+
+      beforeEach(() => {
+        m.advances.mockReset().mockResolvedValue({ schedules: [{ id: 1, advance_kind: 'tax', amount: 100, due_date: '2025-06-15', status: 'planned', paid_amount: 0 }] })
+        m.matchAdvances.mockReset().mockResolvedValue(matched)
+        m.generateAdvances.mockReset().mockResolvedValue({})
+        m.generateAdvancesForPeriod.mockReset().mockResolvedValue({})
+        m.confirmAllAdvances.mockReset().mockResolvedValue({ schedules: [], confirmed: 1, return_prefilled: true })
+        m.createAdvanceOverride.mockReset().mockResolvedValue({ overrides: [], schedules: [] })
+        m.deleteAdvanceOverrideEntry.mockReset().mockResolvedValue({ overrides: [], schedules: [] })
+      })
+
+      async function matchedPage() {
+        const w = await mountPage(makeState('po'))
+        m.get.mockClear()
+        const page = w.vm as unknown as Page
+        await page.matchAdvances()
+        await flushPromises()
+        return { w, page }
+      }
+
+      it('výsledek párování zůstane i po obnovení předpisů a přiznání', async () => {
+        const { w } = await matchedPage()
+        expect(m.advances).toHaveBeenCalledTimes(1)
+        expect(m.get).toHaveBeenCalledTimes(1)
+        expect(w.text()).toContain(matchMessage)
+      })
+
+      it.each([
+        ['generateAdvancesForPeriod', 'taxReturn.advances_generated_period'],
+        ['confirmAllAdvances', 'taxReturn.advances_confirmed_all'],
+      ] as const)('%s nahradí předchozí hlášku vlastní', async (action, message) => {
+        const { w, page } = await matchedPage()
+        await page[action]()
+        await flushPromises()
+        expect(w.text()).toContain(message)
+        expect(w.text()).not.toContain('taxReturn.advances_matched')
+      })
+
+      it.each([
+        ['tlačítko Obnovit', (w: VueWrapper) => w.findAll('button').find(b => b.text() === 'taxReturn.reload')!.trigger('click')],
+        ['vygenerování předpisů', (_: VueWrapper, page: Page) => page.generateAdvances()],
+        ['uložení rozhodnutí FÚ', (_: VueWrapper, page: Page) => page.saveOverrideEntry()],
+        ['smazání rozhodnutí FÚ', (_: VueWrapper, page: Page) => page.deleteOverrideEntry({ id: 7 })],
+        ['změna roku', (_: VueWrapper, page: Page) => { page.year = 2026 }],
+      ] as const)('%s předchozí hlášku smaže', async (_name, act) => {
+        const { w, page } = await matchedPage()
+        await act(w, page)
+        await flushPromises()
+        expect(w.text()).not.toContain('taxReturn.advances_matched')
+      })
     })
 
     it.each(['finalize', 'reopen'] as const)('clears the busy message when the repeated %s succeeds', async (action) => {
