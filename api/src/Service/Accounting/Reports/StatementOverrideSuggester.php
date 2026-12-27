@@ -39,8 +39,8 @@ final class StatementOverrideSuggester
 
     public const PRIOR_SKIPPED = 'Sloupec minulého období se neporovnal, návrhy se týkají jen vybraného období. Důvod: ';
     public const PRIOR_504 = 'Minulé období je vedené podle vyhlášky č. 504/2002 Sb. a jeho příloha se tu s přiznáním neporovnává.';
-    public const PRIOR_UNBUILDABLE = 'Výkazy minulého období nejdou v aplikaci sestavit. Zkontrolujte výjimky zařazení účtů platné v minulém roce.';
-    public const PRIOR_NOT_DOUBLE_ENTRY = 'V celém minulém období firma nevedla podvojné účetnictví, výkazy k porovnání proto nejsou.';
+    public const PRIOR_UNBUILDABLE = 'Výkazy minulého období nejdou v aplikaci sestavit. Zkontrolujte výjimky zařazení účtů platné v minulých letech.';
+    public const PRIOR_NOT_DOUBLE_ENTRY = 'Podvojné účetnictví nepokrývá celé minulé období, jeho příloha se proto s přiznáním neporovnává.';
 
     /** Tolerance rozdílu v tisících — příloha zaokrouhluje každý řádek zvlášť. */
     private const TOLERANCE = 1;
@@ -173,17 +173,20 @@ final class StatementOverrideSuggester
     /** Důvod vynechání minulého období. Technické hlášky výkazů a daňové vrstvy nahrazuje textem pro uživatele. */
     private function priorObstacle(int $supplierId, int $periodId, ReportException|TaxReturnException $e): string
     {
-        if ($e instanceof ReportException) {
-            return self::PRIOR_UNBUILDABLE;
+        $code = $e instanceof TaxReturnException ? $e->errorCode : null;
+        if ($code === 'nonprofit_dppo_mixed_framework') {
+            return $e->getMessage();
         }
-        if ($e->errorCode === 'nonprofit_dppo_accounting_mode_required') {
+        if ($code === 'nonprofit_dppo_accounting_mode_required') {
             return self::PRIOR_NOT_DOUBLE_ENTRY;
         }
+        // Vyhláška 504 má přednost před chybou výkazu: ani po její opravě by se období neporovnalo.
         $prev = $this->ledger->previousPeriod($supplierId, (string) $this->period($supplierId, $periodId)['starts_on']);
-        $whole504 = $e->errorCode !== 'nonprofit_dppo_mixed_framework' && $prev !== null
-            && (new AccountingDecreeService($this->db))->forDate($supplierId, (string) $prev['starts_on']) === '504';
+        if ($prev !== null && (new AccountingDecreeService($this->db))->forDate($supplierId, (string) $prev['starts_on']) === '504') {
+            return self::PRIOR_504;
+        }
 
-        return $whole504 ? self::PRIOR_504 : $e->getMessage();
+        return $e instanceof ReportException ? self::PRIOR_UNBUILDABLE : $e->getMessage();
     }
 
     /**

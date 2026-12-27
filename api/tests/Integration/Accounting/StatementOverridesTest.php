@@ -17,6 +17,7 @@ use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Reports\EntityCategoryService;
 use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
+use MyInvoice\Service\Accounting\Reports\ReportException;
 use MyInvoice\Service\Accounting\Reports\StatementMapResolver;
 use MyInvoice\Service\Accounting\Reports\StatementOverrideService;
 use MyInvoice\Service\Accounting\Reports\StatementOverrideSuggester;
@@ -472,6 +473,11 @@ final class StatementOverridesTest extends TestCase
             self::assertNotSame($text, ErrorCatalog::lookup($text, 'en'));
         }
 
+        // Období celé podle 504 se neporovná ani po opravě výjimek, chyba výkazu proto důvod nemění.
+        $obstacle = (new \ReflectionMethod($this->suggester, 'priorObstacle'))
+            ->invoke($this->suggester, $this->supplierId, $this->periodId, new ReportException('statement_mapping_invalid', 'technický text', 422));
+        self::assertSame(StatementOverrideSuggester::PRIOR_504, $obstacle);
+
         // Souběh s jiným dnem začátku: obě upozornění jako samostatné věty.
         $pdo->prepare('UPDATE accounting_periods SET starts_on = ? WHERE id = ?')->execute([self::YEAR . '-03-15', $this->periodId]);
         $both = (string) $this->upload($this->periodId, $this->filedXml($appendix))['body']['period_notice'];
@@ -508,6 +514,15 @@ final class StatementOverridesTest extends TestCase
         self::assertSame([200, StatementOverrideSuggester::PRIOR_SKIPPED . StatementOverrideSuggester::PRIOR_NOT_DOUBLE_ENTRY],
             [$manual['status'], $manual['body']['period_notice'] ?? null], json_encode($manual, JSON_UNESCAPED_UNICODE));
         self::assertNotSame(StatementOverrideSuggester::PRIOR_NOT_DOUBLE_ENTRY, ErrorCatalog::lookup(StatementOverrideSuggester::PRIOR_NOT_DOUBLE_ENTRY, 'en'));
+
+        // Totéž při přechodu na podvojné účetnictví uprostřed minulého období.
+        $pdo->prepare('DELETE FROM supplier_accounting_frameworks WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $pdo->prepare("INSERT INTO supplier_accounting_frameworks (supplier_id, effective_from, accounting_framework) VALUES (?, '1900-01-01', 'cz_504'), (?, ?, 'cz_500')")
+            ->execute([$this->supplierId, $this->supplierId, self::YEAR . '-01-01']);
+        $pdo->prepare("UPDATE supplier_accounting_modes SET effective_from = ? WHERE supplier_id = ? AND accounting_mode = 'double_entry'")
+            ->execute([(self::YEAR - 1) . '-07-01', $this->supplierId]);
+        $midYear = $this->upload($this->periodId, $this->filedXml($appendix));
+        self::assertSame([200, $manual['body']['period_notice']], [$midYear['status'], $midYear['body']['period_notice'] ?? null], json_encode($midYear, JSON_UNESCAPED_UNICODE));
     }
 
     /** Odmítnutí daňovou vrstvou až při sestavení přílohy (změna rámce uvnitř období) je také 422 s důvodem, ne 500. */
