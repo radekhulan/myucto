@@ -54,6 +54,12 @@ final class UnsupportedCaseDetectorTest extends TestCase
         return array_column($findings, 'key');
     }
 
+    /** @param list<array{key:string,message:string}> $findings */
+    private function message(array $findings, string $key): string
+    {
+        return (string) (array_column($findings, 'message', 'key')[$key] ?? '');
+    }
+
     /** @param list<array<string,mixed>> $findings */
     private function severity(array $findings, string $key): ?string
     {
@@ -319,6 +325,9 @@ final class UnsupportedCaseDetectorTest extends TestCase
         );
         self::assertContains('investment_incentive', $this->keys($findings));
         self::assertSame(UnsupportedCaseDetector::SEVERITY_WARNING, $this->severity($findings, 'investment_incentive'));
+        $text = $this->message($findings, 'investment_incentive');
+        self::assertStringContainsString('podle nastavení firmy', $text, 'Zadaný typ 0, 8 nebo 9 do XML jde.');
+        self::assertStringNotContainsString('typ poplatníka 1 místo', $text);
     }
 
     // ── Sídlo mimo ČR (DPPO i DPFO) ───────────────────────────────────────────
@@ -377,6 +386,7 @@ final class UnsupportedCaseDetectorTest extends TestCase
             ['period' => ['starts_on' => '2026-11-10', 'ends_on' => '2027-12-31', 'is_first' => true]],
         );
         self::assertSame(['tax_period_prolonged_first'], $this->keys($findings));
+        self::assertStringContainsString('Typ přiznání má být „M"', $this->message($findings, 'tax_period_prolonged_first'));
         self::assertSame('D', TaxPeriodShape::typZo(TaxPeriodShape::classify('2026-11-10', '2027-12-31')));
         self::assertSame(2026, TaxPeriodShape::constantsYear(['starts_on' => '2026-11-10', 'ends_on' => '2027-12-31'], 2027));
         self::assertSame(2027, TaxPeriodShape::constantsYear(null, 2027));
@@ -438,6 +448,10 @@ final class UnsupportedCaseDetectorTest extends TestCase
             ['period' => ['starts_on' => '2025-04-01', 'ends_on' => '2025-12-31', 'is_first' => false]],
         );
         self::assertContains('tax_period_short_calendar', $this->keys($findings));
+        $text = $this->message($findings, 'tax_period_short_calendar');
+        self::assertStringContainsString('„M" za období od vzniku poplatníka', $text);
+        self::assertStringContainsString('„L" při změně zdaňovacího období', $text);
+        self::assertStringNotContainsString('To sedí', $text);
         self::assertSame(['warning'], array_values(array_unique(array_column($findings, 'severity'))));
     }
 
@@ -452,6 +466,10 @@ final class UnsupportedCaseDetectorTest extends TestCase
         );
         self::assertContains('photovoltaic_30b', $this->keys($findings));
         self::assertSame(UnsupportedCaseDetector::SEVERITY_WARNING, $this->severity($findings, 'photovoltaic_30b'));
+        $text = $this->message($findings, 'photovoltaic_30b');
+        self::assertStringContainsString('příznak fotovoltaiky', $text, 'Ř. 9 plní karta s příznakem § 30b.');
+        self::assertStringContainsString('nehmotný majetek pořízený od roku 2021', $text);
+        self::assertStringNotContainsString('zůstanou prázdné', $text);
     }
 
     // ── DPFO ──────────────────────────────────────────────────────────────────
