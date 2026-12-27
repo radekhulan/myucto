@@ -19,6 +19,7 @@ use MyInvoice\Service\Payroll\Garnishment\InsolvencyInstruction;
 use MyInvoice\Service\Payroll\Garnishment\InsolvencyMode;
 use MyInvoice\Service\Payroll\Garnishment\PensionEvidence;
 use MyInvoice\Service\Payroll\Garnishment\SpousePensionEvidence;
+use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets;
 use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets2026;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -1470,6 +1471,29 @@ final class GarnishmentCalculatorTest extends TestCase
         ));
 
         self::assertSame(GarnishmentStatus::Supported, $result->status);
+    }
+
+    public function testDecemberWagePaidInJanuary2027UsesNewSharesAndRoundsOnce(): void
+    {
+        $calculator = new GarnishmentCalculator(CzechPayrollRulesets::provider());
+        foreach ([0 => 1_477_900, 1 => 1_847_300, 2 => 2_216_800, 3 => 2_586_300] as $dependants => $expected) {
+            $result = $calculator->calculate($this->input(
+                6_000_000,
+                [$this->statutoryClaim('claim-1', ClaimCategory::NonPriority, 10_000_000)],
+                eligibleDependants: $dependants,
+                period: '2026-12',
+                paymentDate: '2027-01-12',
+            ));
+            self::assertSame(GarnishmentStatus::Supported, $result->status);
+            self::assertSame($expected, $result->protectedAmountMinorUnits);
+            if ($dependants === 0) {
+                $trace = array_column($result->roundingTrace, null, 'step')['protected_amount'];
+                self::assertSame(1_642_032 * 90 * 4, $trace['unrounded_numerator']);
+                self::assertSame(100 * 4, $trace['unrounded_denominator']);
+                self::assertSame(1_094_600, $result->thirdMinorUnits);
+                self::assertSame(2_332_636, $result->totalWithheldMinorUnits);
+            }
+        }
     }
 
     public function testRulesetUsesPaymentDateInsteadOfPayrollPeriod(): void

@@ -9,12 +9,10 @@ use MyInvoice\Service\Payroll\Component\PayrollBenefitExemptionBasket;
 use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets2026;
 use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets2027;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetProvider;
+use MyInvoice\Service\Payroll\Ruleset\PayrollRuleValue;
+use MyInvoice\Tests\Fixtures\Payroll\Payroll2027IncomeTaxRulesetFixture;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Stravné na rok 2027 do vyhlášky MPSV chybí: schválení příspěvku na
- * stravování to pozná a místo odmítnutí plnění celé zdaní (audit ř. 20).
- */
 final class PayrollMealLimitAwaitsPublicationTest extends TestCase
 {
     public function testMealLimitAwaitsPublicationOnlyWhileTheRulesetSaysSo(): void
@@ -24,7 +22,14 @@ final class PayrollMealLimitAwaitsPublicationTest extends TestCase
             ...CzechPayrollRulesets2027::provider()->versions(),
         ]));
 
-        self::assertTrue($service->limitAwaitsPublication(PayrollBenefitExemptionBasket::MealPerShift, '2027-01-01'));
+        $pending = new PayrollBenefitBasketService(new PayrollRulesetProvider([
+            Payroll2027IncomeTaxRulesetFixture::incomeTax([
+                'benefit_exemption.meal.per_shift' => PayrollRuleValue::manualReview('Čeká na vyhlášení.'),
+            ]),
+        ]));
+
+        self::assertTrue($pending->limitAwaitsPublication(PayrollBenefitExemptionBasket::MealPerShift, '2027-01-01'));
+        self::assertFalse($service->limitAwaitsPublication(PayrollBenefitExemptionBasket::MealPerShift, '2027-01-01'));
         self::assertFalse($service->limitAwaitsPublication(PayrollBenefitExemptionBasket::MealPerShift, '2026-07-01'));
         self::assertFalse($service->limitAwaitsPublication(PayrollBenefitExemptionBasket::NonCashHealth, '2027-01-01'));
     }

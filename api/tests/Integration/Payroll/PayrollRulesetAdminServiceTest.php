@@ -603,12 +603,7 @@ final class PayrollRulesetAdminServiceTest extends TestCase
 
         self::assertArrayNotHasKey('benefit_exemption.non_cash_leisure.yearly', $byKey);
 
-        $meal = $byKey['benefit_exemption.meal.per_shift'] ?? self::fail('Stravné 2027 v kartě chybí.');
-        self::assertSame('pending_publication', $meal['category']);
-        self::assertSame('2026-12', $meal['expected']);
-        self::assertSame([2027], $meal['years']);
-        self::assertSame('Osvobozený příspěvek na stravování za jednu směnu', $meal['label']);
-        self::assertIsString($meal['source_url']);
+        self::assertArrayNotHasKey('benefit_exemption.meal.per_shift', $byKey);
 
         $spouse = $byKey['credit.spouse.eligibility'] ?? self::fail('Sleva na manžela v kartě chybí.');
         self::assertSame('assessed_elsewhere', $spouse['category']);
@@ -620,8 +615,8 @@ final class PayrollRulesetAdminServiceTest extends TestCase
         /** @var list<array<string, mixed>> $parameters */
         $parameters = $detail['parameters'];
         $byParameter = array_column($parameters, null, 'key');
-        self::assertSame('pending_publication', $byParameter['benefit_exemption.meal.per_shift']['review_category']);
-        self::assertSame('2026-12', $byParameter['benefit_exemption.meal.per_shift']['review_expected']);
+        self::assertNull($byParameter['benefit_exemption.meal.per_shift']['review_category']);
+        self::assertSame(13_440, $byParameter['benefit_exemption.meal.per_shift']['value']);
         self::assertNull($byParameter['benefit_exemption.non_cash_leisure.yearly']['review_category']);
         self::assertSame('unlimited', $byParameter['benefit_exemption.non_cash_leisure.yearly']['value']);
     }

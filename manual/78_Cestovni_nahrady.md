@@ -98,6 +98,12 @@ Nárok se počítá z účinné vyhlášky k rozhodnému dni:
   hmoty z průměrné ceny podle vyhlášky, nebo z doložené ceny;
 - doložené ubytování a nutné vedlejší výdaje.
 
+Od **1. ledna 2027** činí podle vyhlášky č. 301/2026 Sb. stravné v těchto
+třech pásmech 162 až 192 Kč, 245 až 296 Kč a 385 až 460 Kč. Základní náhrada
+za kilometr činí u osobního auta 6 Kč a u jednostopého vozidla 1,60 Kč.
+Bez doložené ceny aplikace použije za litr benzinu 95 částku 39,70 Kč, benzinu
+98 částku 43,30 Kč a nafty 44,90 Kč. U elektřiny počítá s 6,50 Kč za kWh.
+
 Náhled ukazuje rozpad po dnech i po položkách a rozdělí výsledek na část
 **do zákonného limitu**, která není předmětem daně, pojistného ani
 exekučních srážek, a na **nadlimitní část**, která do mzdy vstupuje jako

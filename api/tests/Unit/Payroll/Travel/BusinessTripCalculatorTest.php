@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Unit\Payroll\Travel;
 
 use MyInvoice\Service\Payroll\Calculation\CalculationStep;
+use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets;
 use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets2026;
 use MyInvoice\Service\Payroll\Travel\BusinessTrip;
 use MyInvoice\Service\Payroll\Travel\BusinessTripCalculation;
@@ -100,6 +101,27 @@ final class BusinessTripCalculatorTest extends TestCase
         self::assertSame(780, $result->mealDays[0]['minutes']);
         // Odděleně: 0 + 155 Kč; sloučeně 13 h → 236 Kč.
         self::assertSame(23_600, $result->entitlementTotalMinor);
+    }
+
+    public function testNewYearTravelAllowancesAndFuelRates(): void
+    {
+        $calculator = new BusinessTripCalculator(CzechPayrollRulesets::provider());
+        foreach ([
+            ['2027-01-01 08:00', '2027-01-01 20:00', 16_200],
+            ['2027-01-01 08:00', '2027-01-01 20:01', 24_500],
+            ['2027-01-01 00:00', '2027-01-01 18:01', 38_500],
+            ['2026-12-31 18:00', '2027-01-01 08:00', 31_700],
+        ] as [$from, $to, $expected]) {
+            $result = $calculator->calculate(new BusinessTrip($from, $to));
+            self::assertSame($expected, array_sum(array_column($result->mealDays, 'entitlement_minor')));
+        }
+        $result = $calculator->calculate(new BusinessTrip(
+            '2027-01-01 08:00',
+            '2027-01-01 11:00',
+            items: [$this->vehicleItem('2027-01-01', 100_000, 6_000, TravelFuelKind::DIESEL)],
+        ));
+        self::assertSame(60_000, $result->items[0]['basic_compensation_minor']);
+        self::assertSame(26_940, $result->items[0]['fuel_cost_minor']);
     }
 
     public function testTripAcrossMidnightKeepsSeparateDaysWhenMoreFavourable(): void

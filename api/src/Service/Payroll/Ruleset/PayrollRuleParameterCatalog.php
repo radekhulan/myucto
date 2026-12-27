@@ -276,6 +276,7 @@ final class PayrollRuleParameterCatalog
     private const VALUE_LABELS = [
         'ceil-to-1-czk' => 'zaokrouhlit nahoru na celé koruny',
         'ceil-to-100-czk' => 'zaokrouhlit nahoru na celé stokoruny',
+        'ceil_to_whole_czk_from_unrounded_share' => 'použít přesný podíl a až součet zaokrouhlit nahoru na celé koruny',
         'ceil_to_whole_czk_after_sum' => 'sečíst a výsledek zaokrouhlit nahoru na celé koruny',
         'floor_minor_units_then_largest_remainder' =>
             'zaokrouhlit dolů na haléře a zbytek přidělit metodou největšího zbytku',
@@ -323,20 +324,13 @@ final class PayrollRuleParameterCatalog
      */
     private const MANUAL_REVIEW = [
         'income_tax' => [
-            // Ruční posouzení jen v ročníku 2027. Ročníky 2025 a 2026 ho mají jako
-            // částku, takže se vysvětlení ukáže jedině u sady, které hodnota chybí.
             'benefit_exemption.meal.per_shift' => [
                 'category' => self::REVIEW_PENDING_PUBLICATION,
-                'expected' => '2026-12',
                 'source_url' => 'https://www.zakonyprolidi.cz/cs/2006-262#p189',
                 'why' => 'Osvobozený příspěvek na stravování je 70 % horní hranice stravného při '
-                    . 'pracovní cestě 5 až 12 hodin (§ 6 odst. 9 písm. b) ZDP). Horní hranici '
-                    . 'stravného pro rok 2027 stanoví vyhláška MPSV podle § 189 zákoníku práce, '
-                    . 'která ještě nevyšla. Hodnota roku 2026 by byla odhad.',
-                'action' => 'Nic nevyplňujte, částka přijde aktualizací aplikace hned po vyhlášení. '
-                    . 'Do té doby nejde schválit mzdový vstup s příspěvkem na stravování za období '
-                    . 'roku 2027 a aplikace to u vstupu ohlásí. Ostatní mzda za rok 2027 i příspěvek '
-                    . 'na stravování za rok 2026 se počítají normálně.',
+                    . 'pracovní cestě 5 až 12 hodin (§ 6 odst. 9 písm. b) ZDP). Sada zatím limit neobsahuje.',
+                'action' => 'Ověřte aktuálnost sady. Bez limitu se při schválení zdaní celý příspěvek. '
+                    . 'Po doplnění limitu zkontrolujte již schválené vstupy.',
             ],
             'credit.spouse.eligibility' => [
                 'category' => self::REVIEW_ASSESSED_ELSEWHERE,

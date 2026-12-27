@@ -9,9 +9,7 @@ namespace MyInvoice\Service\Payroll\Ruleset;
  * {@see CzechPayrollRulesets2026}, skládaný v {@see CzechPayrollRulesets}.
  *
  * ── Co ročník pokrývá ───────────────────────────────────────────────────────
- * Jen pět domén, bez kterých se mzda nespočítá
- * ({@see PayrollRulesetYearCoverage::CALCULATION_CRITICAL_DOMAINS}). Hodnoty
- * jsou vyhlášené ve Sbírce a doložené rešerší k 28. 10. 2026:
+ * Základní mzdové parametry ověřené k 28. 10. 2026:
  *
  *  • minimální mzda 24 900 Kč a 148,30 Kč za hodinu — nař. vlády č. 164/2026 Sb.
  *    (koeficient 0,446) a sdělení MPSV č. 171/2026 Sb.,
@@ -31,19 +29,9 @@ namespace MyInvoice\Service\Payroll\Ruleset;
  * podle zákoníku práce). Nesou se proto se stejnou hodnotou — jejich nezměněné
  * znění k 1. 1. 2027 ověřila tatáž rešerše.
  *
- * ── Co ročník ZÁMĚRNĚ nemá ──────────────────────────────────────────────────
- * Cestovní náhrady: vyhláška podle § 189 zákoníku práce pro rok 2027 k 28. 10.
- * 2026 nevyšla. Sada proto doménu NEMÁ — cestovní náhrada za rok 2027 spadne
- * fail-closed na chybějícím rulesetu, nikdy se nespočítá sazbami roku 2026.
- * Totéž platí pro nezabavitelné částky (nařízení pro rok 2027 není doložené)
- * a pro číselníky a podání JMHZ (číselníky obcí a států s účinností pro rok
- * 2027 ČSSZ nevydala). Lhůty JMHZ sada nese: § 7 odst. 1 z. č. 323/2025 Sb.
- * je trvalé pravidlo zákona.
- *
- * Uvnitř daně z příjmů čeká na vyhlášení jediná hodnota:
- *
- *  • `benefit_exemption.meal.per_shift` — limit stravenkového paušálu je 70 %
- *    horní hranice stravného, a ta pro rok 2027 vyhlášená není.
+ * Od 1. 1. 2027 platí pro tuzemské cesty a příspěvek na stravování vyhláška
+ * č. 301/2026 Sb. a pro exekuční srážky nařízení vlády č. 297/2026 Sb.
+ * Pro JMHZ sada obsahuje lhůty, zatím chybí číselníky a podání.
  *
  * `benefit_exemption.non_cash_leisure.yearly` nese od 1. 1. 2027 hodnotu
  * `unlimited`: zák. č. 180/2026 Sb. zrušil u § 6 odst. 9 písm. d) bodu 2 ZDP
@@ -60,6 +48,8 @@ final class CzechPayrollRulesets2027
 {
     public const RETRIEVED_ON = '2026-10-28';
 
+    private const PUBLICATION_REVIEW_ON = '2026-12-27';
+
     public static function provider(): PayrollRulesetProvider
     {
         $technicalReview = new RulesetTechnicalReview(
@@ -69,8 +59,16 @@ final class CzechPayrollRulesets2027
             . 'stability — technická kontrola, ne odborné ani právní schválení.',
         );
 
+        $publicationReview = new RulesetTechnicalReview(
+            $technicalReview->checkedBy,
+            self::PUBLICATION_REVIEW_ON,
+            $technicalReview->evidence,
+        );
+
         return new PayrollRulesetProvider([
-            self::incomeTax($technicalReview),
+            self::incomeTax($publicationReview),
+            self::travelAllowances($publicationReview),
+            self::enforcementDeductions($publicationReview),
             self::socialInsurance($technicalReview),
             self::healthInsurance($technicalReview),
             self::employmentThresholds($technicalReview),
@@ -127,13 +125,154 @@ final class CzechPayrollRulesets2027
         );
     }
 
+    private static function travelDecree(): RulesetSource
+    {
+        return new RulesetSource(
+            'sb-2026-301',
+            'Vyhláška č. 301/2026 Sb., § 1 až 4, cestovní náhrady a stravné od 1. 1. 2027',
+            'https://www.zakonyprolidi.cz/cs/2026-301',
+            self::PUBLICATION_REVIEW_ON,
+        );
+    }
+
+    private static function travelAllowances(RulesetTechnicalReview $technicalReview): PayrollRulesetVersion
+    {
+        return self::version(
+            'cz-payroll-2027.travel-allowances.v1',
+            PayrollRulesetDomain::TravelAllowances,
+            PayrollRulesetCapability::Supported,
+            [
+                self::travelDecree(),
+                new RulesetSource(
+                    'sb-2006-262',
+                    'Zákoník práce č. 262/2006 Sb., § 157 až 163 a § 176',
+                    'https://www.zakonyprolidi.cz/cs/2006-262',
+                    self::PUBLICATION_REVIEW_ON,
+                ),
+            ],
+            [
+                'foreign_travel' => PayrollRuleValue::manualReview(
+                    'Zahraniční pracovní cesty (zahraniční stravné, kapesné, přepočet měn) tenhle '
+                    . 'ruleset neřeší a vyúčtují se ručně podle vyhlášky pro daný stát.',
+                ),
+                'fuel.average_price.diesel_per_litre' => PayrollRuleValue::moneyMinor(4_490),
+                'fuel.average_price.electricity_per_kwh' => PayrollRuleValue::moneyMinor(650),
+                'fuel.average_price.petrol_95_per_litre' => PayrollRuleValue::moneyMinor(3_970),
+                'fuel.average_price.petrol_98_per_litre' => PayrollRuleValue::moneyMinor(4_330),
+                'meal_allowance.band_1.free_meal_reduction_rate' => PayrollRuleValue::rate('0.70'),
+                'meal_allowance.band_1.minimum' => PayrollRuleValue::moneyMinor(16_200),
+                'meal_allowance.band_1.tax_exempt_maximum' => PayrollRuleValue::moneyMinor(19_200),
+                'meal_allowance.band_1.to_minutes' => PayrollRuleValue::integer(720),
+                'meal_allowance.band_2.free_meal_reduction_rate' => PayrollRuleValue::rate('0.35'),
+                'meal_allowance.band_2.minimum' => PayrollRuleValue::moneyMinor(24_500),
+                'meal_allowance.band_2.tax_exempt_maximum' => PayrollRuleValue::moneyMinor(29_600),
+                'meal_allowance.band_2.to_minutes' => PayrollRuleValue::integer(1_080),
+                'meal_allowance.band_3.free_meal_reduction_rate' => PayrollRuleValue::rate('0.25'),
+                'meal_allowance.band_3.minimum' => PayrollRuleValue::moneyMinor(38_500),
+                'meal_allowance.band_3.tax_exempt_maximum' => PayrollRuleValue::moneyMinor(46_000),
+                'meal_allowance.from_minutes' => PayrollRuleValue::integer(300),
+                'meal_allowance.two_day_merge_rule' => PayrollRuleValue::text(
+                    'merge-two-calendar-days-when-more-favourable',
+                ),
+                'rounding.entitlement' => PayrollRuleValue::text('ceil-to-1-czk'),
+                'vehicle.basic_compensation.car_per_km' => PayrollRuleValue::moneyMinor(600),
+                'vehicle.basic_compensation.single_track_per_km' => PayrollRuleValue::moneyMinor(160),
+            ],
+            $technicalReview,
+        );
+    }
+
+    private static function enforcementDeductions(RulesetTechnicalReview $technicalReview): PayrollRulesetVersion
+    {
+        return self::version(
+            'cz-payroll-2027.enforcement-deductions.v1',
+            PayrollRulesetDomain::EnforcementDeductions,
+            PayrollRulesetCapability::Supported,
+            [
+                new RulesetSource(
+                    'sb-2026-297',
+                    'Nařízení vlády č. 297/2026 Sb., čl. I až III, podíl 90 % a dvojnásobek základu',
+                    'https://www.zakonyprolidi.cz/cs/2026-297',
+                    self::PUBLICATION_REVIEW_ON,
+                ),
+                new RulesetSource(
+                    'sb-2006-595',
+                    'Nařízení vlády č. 595/2006 Sb., § 1 až 4, výpočet a zaokrouhlení nezabavitelné částky',
+                    'https://www.zakonyprolidi.cz/cs/2006-595',
+                    self::PUBLICATION_REVIEW_ON,
+                ),
+                new RulesetSource(
+                    'sb-2006-110',
+                    'Zákon č. 110/2006 Sb., § 2, životní minimum jednotlivce',
+                    'https://www.zakonyprolidi.cz/cs/2006-110',
+                    self::PUBLICATION_REVIEW_ON,
+                ),
+                new RulesetSource(
+                    'sb-2025-151',
+                    'Zákon č. 151/2025 Sb., § 28 a § 32, normativní nájemné a energetický paušál',
+                    'https://www.zakonyprolidi.cz/cs/2025-151',
+                    self::PUBLICATION_REVIEW_ON,
+                ),
+                new RulesetSource(
+                    'sb-2026-284',
+                    'Sdělení MPSV č. 284/2026 Sb., normativní nájemné pro rok 2027',
+                    'https://www.zakonyprolidi.cz/cs/2026-284',
+                    self::PUBLICATION_REVIEW_ON,
+                ),
+                new RulesetSource(
+                    'sb-1963-99',
+                    'Občanský soudní řád č. 99/1963 Sb., § 278 až 280, srážky ze mzdy',
+                    'https://www.zakonyprolidi.cz/cs/1963-99',
+                    self::PUBLICATION_REVIEW_ON,
+                ),
+                new RulesetSource(
+                    'sb-2000-485',
+                    'Vyhláška č. 485/2000 Sb., paušální náhrada nákladů plátce mzdy',
+                    'https://www.zakonyprolidi.cz/cs/2000-485',
+                    self::PUBLICATION_REVIEW_ON,
+                ),
+                new RulesetSource(
+                    'msp-2027',
+                    'Ministerstvo spravedlnosti, průměr normativního nájemného k 1. 1. 2027',
+                    'https://msp.gov.cz/web/msp/nezabaviteln%C3%A1-%C4%8D%C3%A1stka',
+                    self::PUBLICATION_REVIEW_ON,
+                ),
+            ],
+            [
+                'debtor_share.denominator' => PayrollRuleValue::integer(100),
+                'debtor_share.numerator' => PayrollRuleValue::integer(90),
+                'dependant_share.denominator' => PayrollRuleValue::integer(4),
+                'dependant_share.numerator' => PayrollRuleValue::integer(1),
+                'employer_flat_fee.maximum.monthly' => PayrollRuleValue::moneyMinor(5_000),
+                'employer_flat_fee.order_effective_from' => PayrollRuleValue::text('2022-01-01'),
+                'energy_flat.monthly' => PayrollRuleValue::moneyMinor(230_000),
+                'four_enforcement_rule.pension_exception_limit' =>
+                    PayrollRuleValue::moneyMinor(108_900),
+                'fully_attachable.factor_denominator' => PayrollRuleValue::integer(1),
+                'fully_attachable.factor_numerator' => PayrollRuleValue::integer(2),
+                'fully_attachable.threshold.monthly' => PayrollRuleValue::moneyMinor(3_284_064),
+                'life_minimum.monthly' => PayrollRuleValue::moneyMinor(550_000),
+                'normative_rent.monthly' => PayrollRuleValue::moneyMinor(862_032),
+                'protected_amount.calculation_base.monthly' =>
+                    PayrollRuleValue::moneyMinor(1_642_032),
+                'protected_amount.debtor_base.monthly' => PayrollRuleValue::moneyMinor(1_477_829),
+                'rounding.proportional_allocation' =>
+                    PayrollRuleValue::text('floor_minor_units_then_largest_remainder'),
+                'rounding.protected_total' => PayrollRuleValue::text('ceil_to_whole_czk_from_unrounded_share'),
+                'rounding.thirds_base' =>
+                    PayrollRuleValue::text('floor_to_whole_czk_divisible_by_three'),
+            ],
+            $technicalReview,
+        );
+    }
+
     private static function incomeTax(RulesetTechnicalReview $technicalReview): PayrollRulesetVersion
     {
         return self::version(
             'cz-payroll-2027.income-tax.v1',
             PayrollRulesetDomain::IncomeTax,
             PayrollRulesetCapability::Supported,
-            [self::incomeTaxAct2027(), self::incomeTaxAmendment2027(), self::averageWage2027(), self::minimumWage2027()],
+            [self::incomeTaxAct2027(), self::incomeTaxAmendment2027(), self::averageWage2027(), self::minimumWage2027(), self::travelDecree()],
             [
                 // § 38h odst. 2 ZDP ve znění od 1. 1. 2027: sazba zálohy 15 % a 23 % (ověřeno 2026-12-20).
                 'advance.high_rate' => PayrollRuleValue::rate('0.23'),
@@ -149,18 +288,7 @@ final class CzechPayrollRulesets2027
                 // § 6 odst. 9 písm. b) ZDP ve znění od 1. 1. 2027: práce „alespoň 3 hodiny"
                 // za směnu (ověřeno 2026-12-20).
                 'benefit_exemption.meal.minimum_work_minutes' => PayrollRuleValue::integer(180),
-                // 70 % horní hranice stravného 5 až 12 hodin; vyhláška MPSV podle
-                // § 189 zákoníku práce pro rok 2027 k datu stažení nevyšla. Hodnota
-                // roku 2026 by tu byla tichý odhad. V administraci se parametr
-                // ukazuje jako „čeká na vyhlášení" (PayrollRuleParameterCatalog).
-                // NEZVEŘEJNĚNO k 2026-12-20: tuzemská vyhláška MPSV o stravném pro rok
-                // 2027 ve Sbírce není (poslední prověřená položka 283/2026 Sb. z 18. 12. 2026
-                // je jen vyhláška MF o zahraničním stravném).
-                'benefit_exemption.meal.per_shift' => PayrollRuleValue::manualReview(
-                    'ČEKÁ NA VYHLÁŠENÍ: horní hranici stravného pro rok 2027 stanoví vyhláška MPSV '
-                    . 'podle § 189 zákoníku práce, obvykle v prosinci. Do té doby nelze odvodit '
-                    . 'osvobozený příspěvek na stravování za směnu.',
-                ),
+                'benefit_exemption.meal.per_shift' => PayrollRuleValue::moneyMinor(13_440),
                 // § 6 odst. 9 písm. b) ZDP ve znění od 1. 1. 2027: další příspěvek, je-li
                 // směna s přestávkou „delší než 11 hodin" (směny), resp. práce „alespoň
                 // 11 hodin" během dne (bez rozvrhu směn); obojí do 70 % horní hranice
@@ -485,7 +613,7 @@ final class CzechPayrollRulesets2027
 
         return new PayrollRulesetVersion(
             $id,
-            '2027.1.0',
+            $domain === PayrollRulesetDomain::IncomeTax ? '2027.1.1' : '2027.1.0',
             $domain,
             '2027-01-01',
             '2027-12-31',
@@ -493,7 +621,7 @@ final class CzechPayrollRulesets2027
             $capability,
             $sources,
             $parameters,
-            VendorRulesetApprover::approval($technicalReview, VendorRulesetApprover::APPROVED_ON_2027),
+            VendorRulesetApprover::approval($technicalReview, $technicalReview->checkedOn),
             $technicalReview,
         );
     }

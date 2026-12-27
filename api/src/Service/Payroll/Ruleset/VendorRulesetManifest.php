@@ -90,12 +90,16 @@ final class VendorRulesetManifest
         '62cda166198f62d43f4bb120694f9bf42ec8694ec19afad32ffea60cfad0efb3',
         // cz-payroll-2027.employment-thresholds.v1
         '955e2f361a56a74f6f6e8d2240fdbcd6e4123d043882ef6079399fad504cae49',
+        // cz-payroll-2027.enforcement-deductions.v1
+        '027da553d389fd989bf831d18a15481ac64704058b248e33d407f688b68002af',
         // cz-payroll-2027.health-insurance.v1
         'dc2ad8a5e8091f9adccac0300c8c20cea85d1c3c9b5a7adbb90f7b9ca5865741',
         // cz-payroll-2027.income-tax.v1
-        'c68578188a3689dc8f4e422bb0572dcd3179a5ee8f91d1fcce01031202bf75b5',
+        '811ee0fae42bc63189f3a69f70150fa402c55986313a05b739241fcf3d639e7e',
         // cz-payroll-2027.social-insurance.v1
         '85811872429f34f325481585310c9dccc39eb17bf231e5e306d4d926f024a439',
+        // cz-payroll-2027.travel-allowances.v1
+        'ce6b91e9a4f26f3056cbef5bbed2c34b86534eb16b0dd3572a65cc2fd5d42b0e',
     ];
 
     public static function contains(string $contentHash): bool

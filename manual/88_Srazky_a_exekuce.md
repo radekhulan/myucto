@@ -242,13 +242,15 @@ k ruční kontrole. Odeslané peníze eviduje samostatně platební vrstva, aby
 výpočet nemohl předstírat skutečnou úhradu.
 
 > [!WARNING]
-> **Rok 2025 se počítá jinou formulí než rok 2026**, nejen jinými čísly.
-> V roce 2025 se z rozhodné části srážely dvě třetiny a hranice plně
-> zabavitelného zbytku byla jedenapůlnásobek základní částky; od roku 2026 je
-> poměr 85/100, hranice 1,9násobek a k částce na bydlení přibyl paušál na
-> energie. Při opravě měsíce roku 2025 aplikace použije tehdy účinná pravidla,
-> takže se výsledek od dnešního zadání téhož případu správně liší (viz
-> [Legislativní pravidla mezd](92_Legislativni_pravidla_mezd.md#9281-ktere-roky-jsou-pokryte)).
+> **Rozhoduje rok výplaty.** Už pro mzdu za prosinec 2026 vyplacenou v lednu
+> 2027 platí nařízení vlády č. 595/2006 Sb. ve znění č. 297/2026 Sb.
+> Základ tvoří životní minimum 5 500 Kč, průměr normativního nájemného
+> 8 620,32 Kč a energetický paušál 2 300 Kč. Na povinného se započte 90 %
+> součtu a na každou uznanou vyživovanou osobu čtvrtina této částky.
+> Až celková nezabavitelná částka se zaokrouhlí nahoru na celé koruny.
+> Bez vyživovaných osob to je **14 779 Kč**, s jednou **18 473 Kč**.
+> Hranice plně zabavitelného zbytku činí **32 840,64 Kč**.
+> U starších výplat se použijí tehdejší [legislativní pravidla mezd](92_Legislativni_pravidla_mezd.md#9281-ktere-roky-jsou-pokryte).
 
 ### 88.12.3 Manžel a nezabavitelná částka: doložený důchod
 

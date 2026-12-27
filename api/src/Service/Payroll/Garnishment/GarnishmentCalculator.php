@@ -1157,11 +1157,16 @@ final class GarnishmentCalculator
         $shareDenominator = $policy->integer('dependant_share.denominator');
         $factorNumerator = $shareDenominator
             + ($allowanceCount * $policy->integer('dependant_share.numerator'));
-        $numerator = self::multiplyExactly(
-            $policy->money('protected_amount.debtor_base.monthly'),
-            $factorNumerator,
-        );
+        $base = $policy->money('protected_amount.debtor_base.monthly');
         $denominator = $shareDenominator;
+        if ($policy->text('rounding.protected_total') === 'ceil_to_whole_czk_from_unrounded_share') {
+            $base = self::multiplyExactly(
+                $policy->money('protected_amount.calculation_base.monthly'),
+                $policy->integer('debtor_share.numerator'),
+            );
+            $denominator = self::multiplyExactly($shareDenominator, $policy->integer('debtor_share.denominator'));
+        }
+        $numerator = self::multiplyExactly($base, $factorNumerator);
         $amount = self::ceilFractionToMultiple($numerator, $denominator, 100);
 
         return [

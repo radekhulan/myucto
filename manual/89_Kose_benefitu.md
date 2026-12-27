@@ -144,6 +144,10 @@ takže přehled **žádný limit ani zbytek netvrdí** a řekne to poznámkou: �
 znamená „tolik se za měsíc poskytlo", ne „limit je dodržený". Dodržení limitu za
 směnu se hlídá při schválení vstupu proti doloženému počtu směn z docházky.
 
+Od **1. ledna 2027** je limit osvobození **134,40 Kč za směnu**.
+Podle § 6 odst. 9 písm. b) zákona o daních z příjmů jde o 70 % z horní
+hranice stravného 192 Kč podle vyhlášky č. 301/2026 Sb.
+
 U tuzemské pracovní cesty rozhoduje, kdy zaměstnanci vznikl nárok na
 stravné. Při směně od 6.00 do 14.30 a odjezdu v 9.00 vznikne po pěti
 hodinách nárok ve 14.00, takže příspěvek za směnu se zdaní. Při odjezdu

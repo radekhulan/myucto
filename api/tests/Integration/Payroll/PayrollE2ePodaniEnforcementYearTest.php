@@ -12,7 +12,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * Přechod roku a exekuční srážky: nezabavitelné částky se berou k 1. lednu
  * roku VÝPLATY (§ 4 nař. vlády č. 595/2006 Sb.), takže prosincová mzda
- * vyplacená v lednu 2027 potřebuje sadu 2027, která zatím vyhlášená není.
+ * vyplacená v lednu 2027 potřebuje sadu 2027.
  */
 #[Group('integration')]
 final class PayrollE2ePodaniEnforcementYearTest extends TestCase
@@ -29,13 +29,7 @@ final class PayrollE2ePodaniEnforcementYearTest extends TestCase
         $this->tearDownEnforcementRun();
     }
 
-    /**
-     * Prosinec 2026 vyplacený 12. 1. 2027 u zaměstnance s exekuční srážkou:
-     * sada exekučních srážek 2027 chybí (normativní nájemné pro rok 2027
-     * nevyhlášeno), běh se zastaví blokací, která říká proč a kam
-     * (Legislativní pravidla mezd), a nikdy nepočítá podle 2026.
-     */
-    public function testDecemberPaidInJanuaryStopsOnMissingEnforcementRuleset2027(): void
+    public function testDecemberPaidInJanuaryUsesEnforcementRuleset2027(): void
     {
         $this->seedDecemberWage();
         $this->seedRunClaim($this->seedRunCase('withhold_and_hold'));
@@ -43,24 +37,12 @@ final class PayrollE2ePodaniEnforcementYearTest extends TestCase
 
         $run = $this->calculateEnforcementRun('2026-12-01', '2027-01-12');
 
-        self::assertSame('manual_review', $run['enforcement']['status']);
-        self::assertContains('payment_date_outside_ruleset', $run['enforcement']['issues']);
-        self::assertSame(0, $run['enforcement']['total_withheld_minor_units']);
-        $ruleset = array_values(array_filter(
-            $run['validations'],
-            static fn (array $validation): bool => $validation['remediation_path'] === '/payroll/rulesets',
-        ));
-        self::assertCount(1, $ruleset, CanonicalJson::encode($run['validations']));
-        self::assertSame('blocker', $ruleset[0]['severity']);
-        self::assertStringContainsString('Pro rok výplaty chybí pravidla exekučních srážek', $ruleset[0]['message']);
-        self::assertStringContainsString('Datum výplaty kvůli tomu neměňte', $ruleset[0]['message']);
+        self::assertSame('cz-payroll-2027.enforcement-deductions.v1', $run['enforcement']['ruleset_id']);
+        self::assertSame(1_477_900, $run['enforcement']['protected_amount_minor_units']);
+        self::assertGreaterThan(0, $run['enforcement']['total_withheld_minor_units']);
+        self::assertSame([], $run['enforcement']['issues']);
     }
 
-    /**
-     * Zaměstnanec, kterému se nic nesráží, sadu srážek roku výplaty
-     * nepotřebuje: prosincová mzda vyplacená v lednu 2027 se spočítá a běh
-     * chybějící sada 2027 nezastaví.
-     */
     public function testDecemberPaidInJanuaryWithoutDeductionsIsNotStopped(): void
     {
         $this->seedDecemberWage();

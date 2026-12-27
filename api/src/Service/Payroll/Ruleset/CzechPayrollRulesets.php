@@ -29,9 +29,8 @@ namespace MyInvoice\Service\Payroll\Ruleset;
  *        a ELDP podle starých pravidel, která tenhle modul neumí a nebude
  *        předstírat, že umí. Pokus o JMHZ za období roku 2025 skončí fail-closed
  *        na chybějícím rulesetu, což je správná odpověď.
- * 2027 — pět domén mzdového výpočtu ({@see CzechPayrollRulesets2027}).
- *        Cestovní náhrady, nezabavitelné částky a lhůty, číselníky a podání
- *        JMHZ pro rok 2027 vyhlášené nebo doložené nejsou a sada je nemá.
+ * 2027 zahrnuje mzdový výpočet, cestovní náhrady, exekuční srážky a lhůty
+ * JMHZ. Zbývají číselníky a podání JMHZ ({@see CzechPayrollRulesets2027}).
  */
 final class CzechPayrollRulesets
 {

@@ -103,13 +103,11 @@ aby šlo opravit starší měsíc a provést roční zúčtování za rok 2025 s
 pravidly toho roku, ne dnešními.
 
 > [!WARNING]
-> **Exekuční srážky se v roce 2025 počítaly jinou formulí než v roce 2026.**
-> V roce 2025 se z části základu srážely na povinného **dvě třetiny** a hranice
-> plně zabavitelného zbytku byla **jedenapůlnásobek** základní částky. Od roku
-> 2026 je poměr **85/100**, hranice **1,9násobek** a k částce na bydlení přibyl
-> samostatný paušál na energie. Opravujete-li rok 2025, vyjde jiné číslo než
-> při stejném zadání v roce 2026, a je to správně. Aplikace bere podíly ze sady
-> účinné pro dané období.
+> **Pro exekuční srážky rozhoduje rok výplaty.** V roce 2025 se na povinného
+> započítávaly dvě třetiny základu a hranice plně zabavitelného zbytku činila
+> 1,5násobek základu. V roce 2026 to bylo 85 % a 1,9násobek. Od ledna 2027
+> se započítává 90 % a hranice je dvojnásobkem základu. Podrobnosti najdete
+> v kapitole [Srážky a exekuce](88_Srazky_a_exekuce.md).
 
 Několik hodnot roku 2025 zůstává **nepotvrzených**, protože se dostupné zdroje
 rozcházejí: sleva pro pracujícího poplatníka v důchodu, sleva u zemědělské
