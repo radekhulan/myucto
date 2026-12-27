@@ -138,6 +138,26 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
         self::assertEquals(5000000, $body['return']['inputs']['disabled_employees_avg']);
     }
 
+    /** Vstupy se slučují po klíčích, prázdný oddíl uložené částky nemaže. */
+    public function testEmptySectionKeepsStoredAmounts(): void
+    {
+        $url = $this->openReturn('fo');
+        $stored = ['s6_employment' => ['income' => 500000, 'withholding' => 70000], 's8_capital' => ['base' => 300], 's9_rental' => ['income' => 900, 'expenses' => 100]];
+        self::assertSame(200, $this->put($url, $stored)[0]);
+        // Prázdný oddíl, vynechaný oddíl i oddíl s jediným klíčem nechají ostatní částky být.
+        foreach ([['s6_employment' => [], 's8_capital' => [], 's9_rental' => []], ['notes' => 'jiné pole'], ['s6_employment' => ['income' => 500000], 's9_rental' => ['expenses' => 100]]] as $sent) {
+            [$status, $body] = $this->put($url, $sent);
+            self::assertSame(200, $status);
+            foreach ($stored as $section => $values) {
+                foreach ($values as $key => $value) {
+                    self::assertEquals($value, $body['return']['inputs'][$section][$key], json_encode($sent) . ' ' . $section . '.' . $key);
+                }
+            }
+        }
+        // Vynulovat oddíl jde výslovně.
+        self::assertEquals(0, $this->put($url, ['s6_employment' => ['income' => 0]])[1]['return']['inputs']['s6_employment']['income']);
+    }
+
     /** @return iterable<string, array{mixed, string}> */
     public static function malformedSections(): iterable
     {
@@ -231,6 +251,14 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
         self::assertEquals(-15000, $this->additionalInputs('fo')['last_known_tax']);
         self::assertEquals(-15000, $body['computed']['amendment']['last_known_tax']);
         self::assertNotEmpty(array_filter($body['warnings'], static fn (string $w): bool => str_contains($w, 'daňový bonus')));
+    }
+
+    /** Zápor zaokrouhlený na 0,00 není bonus a nesmí zůstat zápornou nulou. */
+    public function testRoundedLastKnownTaxIsPlainZero(): void
+    {
+        $this->openReturn('fo');
+        self::assertSame(200, $this->putAdditional('fo', ['last_known_tax' => -0.004])[0]);
+        self::assertSame('0', (string) $this->additionalInputs('fo')['last_known_tax']);
     }
 
     /** Mezery neznamenají ruční nulu, základ se dál odvozuje. */

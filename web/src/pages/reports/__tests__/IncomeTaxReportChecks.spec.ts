@@ -24,6 +24,7 @@ const m = vi.hoisted(() => ({
   updateAdvanceAmount: vi.fn(),
   unconfirmAdvance: vi.fn(),
   matchAdvances: vi.fn(),
+  createAdvanceOverride: vi.fn(),
 }))
 
 vi.mock('@/api/taxReturn', () => ({
@@ -36,6 +37,7 @@ vi.mock('@/api/taxReturn', () => ({
     updateAdvanceAmount: m.updateAdvanceAmount,
     unconfirmAdvance: m.unconfirmAdvance,
     matchAdvances: m.matchAdvances,
+    createAdvanceOverride: m.createAdvanceOverride,
     prefinalizeCheck: m.prefinalizeCheck,
     saveOpeningLoss: m.saveOpeningLoss,
     deleteOpeningLoss: vi.fn(),
@@ -366,7 +368,46 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     for (const [value, errors] of [['-1', ['taxReturn.amount_error.negative_amount']], ['1000000000000', ['taxReturn.amount_error.too_large_advance']], ['0', []]] as const) {
       await input.setValue(value)
       expect(amountErrors(w)).toEqual(errors)
+      if (errors.length) await (w.vm as unknown as { saveOverrideEntry: () => Promise<void> }).saveOverrideEntry()
+      expect(m.createAdvanceOverride).not.toHaveBeenCalled()
     }
+    Object.defineProperty(input.element, 'validity', { configurable: true, value: { badInput: true } })
+    await input.setValue('')
+    expect(amountErrors(w)).toEqual(['taxReturn.item_error.not_number'])
+    await (w.vm as unknown as { saveOverrideEntry: () => Promise<void> }).saveOverrideEntry()
+    expect(m.createAdvanceOverride).not.toHaveBeenCalled()
+  })
+
+  it('nečitelný text v zahraničních příjmech a u komanditní společnosti neuloží jako prázdno', async () => {
+    const base = makeState('po')
+    const computed = { ...base.computed, summary: { ...(base.computed as any)?.summary, partnership: 'ks' } }
+    const state = { ...base, year: 2026, computed, return: { ...base.return, year: 2026, computed, inputs: {
+      foreign_tax_states: [{ country: 'SK', income: 1000, expenses: 5, tax: 10 }], foreign_exempt_items: [{ country: 'SK', text: 'Ztráta', amount: -500 }] } } }
+    const w = await mountPage(state as never)
+    // Ztráta stálé provozovny smí být záporná.
+    expect(amountErrors(w)).toEqual([])
+    for (const [selector, key] of [['[data-testid=foreign-credit] [data-field=expenses]', 'taxReturn.item_error.not_number'],
+      ['[data-field=full]', 'taxReturn.item_error.not_number'], ['[data-test=general-partner-share]', 'taxReturn.amount_error.percent']] as const) {
+      const input = w.get(selector)
+      const badInput = (value: boolean) => Object.defineProperty(input.element, 'validity', { configurable: true, value: { badInput: value } })
+      badInput(true)
+      await input.setValue('')
+      expect(amountErrors(w)).toEqual([key])
+      await saveForm(w)
+      expect(m.saveInputs).not.toHaveBeenCalled()
+      badInput(false)
+      await input.setValue('7')
+      expect(amountErrors(w)).toEqual([])
+    }
+  })
+
+  it('uloženou neplatnou částku nepustí do finalizace ani do převzetí podaného přiznání', async () => {
+    const base = makeState('po')
+    const w = await mountPage({ ...base, return: { ...base.return, inputs: { disabled_employees_avg: 5_000_000 } } } as never)
+    expect((w.vm as unknown as { filingDirty: boolean }).filingDirty).toBe(true)
+    await (w.vm as unknown as { finalize: () => Promise<void> }).finalize()
+    expect(m.finalize).not.toHaveBeenCalled()
+    expect(w.text()).toContain('taxReturn.amount_error.not_saved')
   })
 
   it('text, který není číslo, neuloží jako nulu; prázdné pole projde', async () => {

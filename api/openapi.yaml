@@ -37093,11 +37093,14 @@ paths:
         DPPO 504 ruční úpravy základu nepřijímá, místo toho vrátí `nonprofit_dppo_manual_items_unsupported`;
         dříve uložené a nezměněné položky uložení ostatních polí nebrání.
 
-        Stejným kódem 422 se odmítne každá jiná částka, kterou nejde uložit beze změny: záporná, nečíselná a nad 1 000 000 000 000 Kč
+        Stejným kódem 422 se odmítnou i ostatní částky, které nejde uložit beze změny: záporná, nečíselná a nad 1 000 000 000 000 Kč
         (počet zaměstnanců se zdravotním postižením nad 1 000 000), oddíl `s6_employment`, `s8_capital`, `s9_rental` nebo `s10_other` v jiném tvaru než objekt
         a `s10_items` v jiném tvaru než seznam objektů nebo nad 200 položek (`s10_other` se počítá jako položka).
         `error.fields` má klíč `<pole>`, `<oddíl>.<pole>`, `s10_items.<pořadí od nuly>.income`, `.expenses`, nebo `s10_items`.
         Prázdná částka a `null` jsou nula. Záporná smí být jen `last_known_tax` u DPFO, znamená poslední známý daňový bonus.
+
+        Zahraniční příjmy, příloha odpočtů a údaje komanditní společnosti mají vlastní kontrolu: neplatnou částku odmítne také 422, ale s kódem
+        `validation_failed` nebo `dppo_deduction_appendix_invalid`, bez `fields` a s první nalezenou chybou v `error.message`.
       requestBody:
         required: true
         content:
@@ -37626,6 +37629,7 @@ paths:
                 amount: { type: number }
                 reason: { type: [string, "null"] }
       responses:
+        '422': { $ref: '#/components/responses/ValidationFailed' }
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok }

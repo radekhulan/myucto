@@ -392,8 +392,8 @@ v části Zahraniční příjmy dál zadává záporně.
 
 #### Neplatná částka v ostatních polích
 
-Stejně aplikace hlídá všechny ostatní částky na kartě **Úpravy a odpočty**: zápornou, nečitelnou nebo nad
-1 000 000 000 000 Kč označí u pole a přiznání neuloží. Prázdné pole je nula.
+Stejně aplikace hlídá odpočty, zálohy, slevy a příjmy podle § 6 a § 8 až § 10 na kartě **Úpravy a odpočty**:
+zápornou, nečitelnou nebo nad 1 000 000 000 000 Kč označí u pole a přiznání neuloží. Prázdné pole je nula.
 
 - **Ztrátu**, uplatňovanou i poslední známou, zadávejte bez znaménka minus.
 - **Vrácený příjem z minulých let** u § 9 a § 10 zadejte jako výdaj, **vrácený výdaj** jako příjem (§ 5 odst. 6 ZDP).
@@ -402,6 +402,8 @@ Stejně aplikace hlídá všechny ostatní částky na kartě **Úpravy a odpoč
   minus (ř. 78). Rozdíl v přehledu nově zjištěný bonus nezahrnuje, proto ho spočtěte sami a 6. oddíl vyplňte v EPO.
 - **Počet zaměstnanců se zdravotním postižením** je nejvýš 1 000 000.
 - **Položek § 10** může být nejvýš 200.
+- **Zahraniční příjmy** (DPPO) a **údaje komanditní společnosti**: záporná a nečitelná částka se označí u pole.
+  Záporně jde zadat jen příjem s metodou vynětí, je-li to ztráta stálé provozovny.
 
 #### Zahraniční příjmy a samostatný základ daně (DPPO)
 

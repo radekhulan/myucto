@@ -22,7 +22,7 @@ import DppoForeignIncome from '@/components/tax/DppoForeignIncome.vue'
 import InvalidReturnInputs from '@/components/tax/InvalidReturnInputs.vue'
 import TaxLossLedger from '@/components/tax/TaxLossLedger.vue'
 import TaxAmountInput from '@/components/tax/TaxAmountInput.vue'
-import { amountProblem, returnAmountFields, type AmountKind } from '@/utils/taxReturnAmounts'
+import { amountProblem, returnAmountFields, RETURN_ROW_FIELDS, type AmountKind } from '@/utils/taxReturnAmounts'
 import ClosingEntriesMisclassified from '@/components/accounting/ClosingEntriesMisclassified.vue'
 import { taxApi, type TaxProfile, type TaxActivity, type TaxChild, type SpouseClaim, type OsvcMonth, type TaxFamilyIdentity, type TaxFamilyReveal } from '@/api/tax'
 import { taxEvidenceApi, type TaxEvidenceClosing, type TaxEvidenceAdjustment } from '@/api/taxEvidence'
@@ -570,7 +570,7 @@ async function finalize() {
   error.value = ''
   errorCode.value = ''
   // Dodatečné se ukládá vždy: uložení načte aktuální základ rozdílu a odmítne souběžnou změnu konceptu.
-  if ((variant.value === 'dodatecne' || dirty.value || hasUnsavedEdits() || hasInvalidItems()) && !await save()) return
+  if ((variant.value === 'dodatecne' || dirty.value || hasUnsavedEdits() || hasInvalidItems() || hasInvalidAmounts()) && !await save()) return
   if (!state.value || isFinal.value || loading.value) return
   // Uložení ohlásilo změnu základu rozdílu.
   if (knownChanged.value) return
@@ -976,7 +976,7 @@ function resetFilingPreview() {
   filedImportMsg.value = ''
   filedImportLoading.value = false
 }
-const filingDirty = computed(() => hasUnsavedEdits() || hasInvalidItems())
+const filingDirty = computed(() => hasUnsavedEdits() || hasInvalidItems() || hasInvalidAmounts())
 const canApplyFiling = computed(() => !!reconcileFile.value && !!filedImport.value && !filedImport.value.blocked
   && !filedImport.value.status && !filedImportApplying.value && !filedImportLoading.value && !loading.value
   && !saving.value && !filingDirty.value && !isFinal.value && auth.canWrite('reports'))
@@ -1182,21 +1182,22 @@ function fieldError(path: string): string {
   const kind = returnAmountFields(type.value, variant.value)[path]
   return kind ? amountMessage(kind, path.split('.').reduce<any>((value, key) => value?.[key], inputs), path) : ''
 }
-type S10Part = 'income' | 'expenses'
-type S10Item = { kind_code?: string; code?: string; text?: string; income?: unknown; expenses?: unknown }
-function s10Key(item: S10Item, part: S10Part): string {
-  return `s10:${itemKey(item)}.${part}`
+type AmountRow = Record<string, unknown>
+function rowKey(item: AmountRow, field: string): string {
+  return `row:${itemKey(item)}.${field}`
 }
-function s10Error(item: S10Item, part: S10Part): string {
-  return amountMessage(part === 'income' ? 'income' : 'expense', item[part], s10Key(item, part))
+function rowError(list: string, item: AmountRow, field: string): string {
+  return amountMessage(RETURN_ROW_FIELDS[type.value][list]![field]!, item[field], rowKey(item, field))
 }
 function tooManyS10Items(): boolean {
-  const items = (inputs.s10_items ?? []) as S10Item[]
-  return items.length > MAX_ITEMS && items.filter(item => Number(item.income) || Number(item.expenses) || item.kind_code || item.code || item.text?.trim()).length > MAX_ITEMS
+  const items = (inputs.s10_items ?? []) as AmountRow[]
+  return items.length > MAX_ITEMS && items.filter(item => Number(item.income) || Number(item.expenses) || item.kind_code || item.code || String(item.text ?? '').trim()).length > MAX_ITEMS
 }
 function hasInvalidAmounts(): boolean {
   return Object.keys(returnAmountFields(type.value, variant.value)).some(path => fieldError(path) !== '')
-    || (type.value === 'fo' && (tooManyS10Items() || ((inputs.s10_items ?? []) as S10Item[]).some(item => s10Error(item, 'income') || s10Error(item, 'expenses'))))
+    || (type.value === 'fo' && tooManyS10Items())
+    || Object.entries(RETURN_ROW_FIELDS[type.value]).some(([list, fields]) => ((inputs[list] ?? []) as AmountRow[])
+      .some(item => Object.keys(fields).some(field => rowError(list, item, field) !== '')))
 }
 /** Prázdné řádky se neukládají, do počtu nepatří. */
 function tooManyItems(list: ItemList): boolean {
@@ -1742,8 +1743,8 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   <TaxAmountInput v-model="inputs.stopped_execution_credit" :error="fieldError('stopped_execution_credit')" @unreadable="markUnreadable('stopped_execution_credit', $event)" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.stopped_execution_credit_hint') }}</span></label>
                 <label v-if="computed_?.summary?.partnership === 'ks'" class="text-sm">{{ t('taxReturn.general_partner_share_pct') }}
-                  <input type="number" min="0" max="100" step="0.01" v-model.number="inputs.general_partner_share_pct" :placeholder="'50'"
-                    class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" data-test="general-partner-share" />
+                  <TaxAmountInput min="0" max="100" step="0.01" v-model="inputs.general_partner_share_pct" :error="fieldError('general_partner_share_pct')"
+                    @unreadable="markUnreadable('general_partner_share_pct', $event)" :placeholder="'50'" data-test="general-partner-share" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.general_partner_share_pct_hint') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.tax_paid_advances') }}
                   <TaxAmountInput v-model="inputs.tax_paid_advances" :error="fieldError('tax_paid_advances')" @unreadable="markUnreadable('tax_paid_advances', $event)" /></label>
@@ -1766,7 +1767,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 <div class="mt-3 grid gap-2 sm:grid-cols-3">
                   <label v-for="field in ['partner_education', 'partner_rnd', 'partner_credits']" :key="field" class="text-sm">
                     {{ t('taxReturn.' + field) }}
-                    <input v-model.number="inputs[field]" type="number" min="0" max="99999999999999" step="1" class="form-input w-full" />
+                    <TaxAmountInput v-model="inputs[field]" min="0" max="99999999999999" step="1" :error="fieldError(field)" @unreadable="markUnreadable(field, $event)" />
                   </label>
                 </div>
               </details>
@@ -1853,7 +1854,8 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
             <DppoForeignIncome v-if="state?.podklady.accounting_decree !== '504' && computed_?.summary?.partnership !== 'vos'"
               v-model:exempt="inputs.foreign_exempt_items" v-model:states="inputs.foreign_tax_states"
               v-model:separate="inputs.separate_base_items" v-model:full="inputs.foreign_tax_full"
-              :line130="line130" @line130="setLine130" />
+              :line130="line130" @line130="setLine130" :item-key="itemKey" :row-error="rowError" :full-error="fieldError('foreign_tax_full')"
+              @unreadable="(row, field, unreadable) => markUnreadable(row ? rowKey(row, field) : field, unreadable)" />
           </template>
           <template v-else>
             <div class="bg-surface border border-neutral-200 rounded-lg p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1933,11 +1935,11 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                     <option v-for="code in section10Codes" :key="code.code" :value="code.code">{{ code.code }} - {{ code.label }}</option>
                   </select></label>
                 <label class="text-xs md:col-span-3">{{ t('taxReturn.s10_kind') }}
-                  <input v-model="item.text" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" /></label>
+                  <input v-model="item.text" maxlength="255" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" /></label>
                 <label class="text-xs">{{ t('taxReturn.s10_income') }}
-                  <TaxAmountInput class="text-sm" v-model="item.income" :error="s10Error(item, 'income')" @unreadable="markUnreadable(s10Key(item, 'income'), $event)" /></label>
+                  <TaxAmountInput class="text-sm" v-model="item.income" :error="rowError('s10_items', item, 'income')" @unreadable="markUnreadable(rowKey(item, 'income'), $event)" /></label>
                 <label class="text-xs">{{ t('taxReturn.s10_expenses') }}
-                  <TaxAmountInput class="text-sm" v-model="item.expenses" :error="s10Error(item, 'expenses')" @unreadable="markUnreadable(s10Key(item, 'expenses'), $event)" /></label>
+                  <TaxAmountInput class="text-sm" v-model="item.expenses" :error="rowError('s10_items', item, 'expenses')" @unreadable="markUnreadable(rowKey(item, 'expenses'), $event)" /></label>
                 <button type="button" @click="inputs.s10_items.splice(index, 1)" class="self-end h-9 px-3 rounded-md border border-danger-500 text-danger-600 text-sm whitespace-nowrap"><span aria-hidden="true">×</span> {{ t('common.delete') }}</button>
               </div>
               <p v-if="tooManyS10Items()" class="text-xs text-danger-500" data-testid="items-limit-error">{{ t('taxReturn.item_error.too_many') }}</p>

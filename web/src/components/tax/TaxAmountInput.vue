@@ -3,9 +3,10 @@ import { nextTick, ref, useId, watch } from 'vue'
 
 /** Číselné pole přiznání s hláškou u pole. Text, který prohlížeč nepřečte jako číslo, hlásí událostí: hodnota pole je pak prázdná a uložila by se nula. */
 defineOptions({ inheritAttrs: false })
-defineProps<{ error?: string; small?: boolean }>()
+defineProps<{ error?: string; small?: boolean; form?: boolean }>()
 const emit = defineEmits<{ unreadable: [value: boolean] }>()
-const model = defineModel<number | string | null>()
+// Prázdné pole dá prázdný řetězec i tam, kde rodič drží číslo, stejně jako `v-model.number` na holém poli.
+const model = defineModel<any>()
 const input = ref<HTMLInputElement | null>(null)
 const errorId = useId()
 
@@ -22,7 +23,7 @@ watch(model, () => { void nextTick(track) })
 
 <template>
   <input ref="input" v-bind="$attrs" v-model.number="model" type="number" @input="track" @change.capture="keepUnreadable"
-    :class="['mt-1 w-full px-2 border rounded-md', small ? 'h-8 text-sm' : 'h-9', error ? 'border-danger-500' : 'border-neutral-300']"
+    :class="[form ? 'form-input w-full' : ['mt-1 w-full px-2 border rounded-md', small ? 'h-8 text-sm' : 'h-9'], error ? 'border-danger-500!' : form ? '' : 'border-neutral-300']"
     :aria-invalid="!!error" :aria-describedby="error ? errorId : undefined" />
   <span v-if="error" :id="errorId" class="block text-xs text-danger-500 mt-0.5" data-testid="amount-error">{{ error }}</span>
 </template>

@@ -538,6 +538,10 @@ final class TaxReturnService
             unset($stored['s10_items']);
         }
         foreach ($sent as $key => $value) {
+            // Prázdný objekt oddílu nemění nic, JSON `{}` je tu k nerozeznání od prázdného seznamu.
+            if ($value === [] && in_array($key, ['s6_employment', 's8_capital', 's9_rental'], true)) {
+                continue;
+            }
             if (is_array($value) && !array_is_list($value) && is_array($stored[$key] ?? null) && !array_is_list($stored[$key])) {
                 $stored[$key] = array_replace($stored[$key], $value);
             } else {
@@ -2977,7 +2981,7 @@ final class TaxReturnService
         if ($variant === 'dodatecne') {
             if (!StorableAmount::isBlank($inputs['last_known_tax'] ?? null)) {
                 // DPFO ř. 78: poslední známý daňový bonus se uvádí se záporným znaménkem.
-                $negative = $type === 'fo' && (float) $inputs['last_known_tax'] < 0.0;
+                $negative = $type === 'fo' && round((float) $inputs['last_known_tax'], 2) < 0.0;
                 $out['last_known_tax'] = $negative ? -$this->money(-(float) $inputs['last_known_tax']) : $this->money($inputs['last_known_tax']);
             }
             if ($type === 'po' && !StorableAmount::isBlank($inputs['last_known_loss'] ?? null)) {
