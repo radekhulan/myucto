@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   saveInputs: vi.fn(),
   saveProfile: vi.fn(),
   revealFamily: vi.fn(),
+  createAdvanceOverride: vi.fn(),
   success: vi.fn(),
   warning: vi.fn(),
 }))
@@ -24,6 +25,7 @@ vi.mock('@/api/taxReturn', () => ({
     reopen: m.reopen,
     prefinalizeCheck: m.prefinalizeCheck,
     saveInputs: m.saveInputs,
+    createAdvanceOverride: m.createAdvanceOverride,
     reportPdfUrl: () => '/api/tax-return/fo/2025/pdf',
     xmlUrl: () => '/api/tax-return/fo/2025/xml',
     previewXmlUrl: () => '/api/tax-return/fo/2025/xml/preview',
@@ -253,5 +255,33 @@ describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
     page.inputs.last_known_loss = 300
     await page.save()
     expect(m.saveInputs.mock.calls[0][2]).toMatchObject({ last_known_tax: 10000, last_known_loss: 300 })
+  })
+})
+
+describe('IncomeTaxReport.vue: částka rozhodnutí FÚ o zálohách', () => {
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = null
+  })
+
+  it('zápornou, příliš vysokou a nečitelnou částku označí a rozhodnutí neodešle, nulu ano', async () => {
+    m.createAdvanceOverride.mockReset().mockResolvedValue({ overrides: [], schedules: [] })
+    const page = await mountPage(makeState()) as unknown as { openNewOverride: () => void; saveOverrideEntry: () => Promise<void> }
+    page.openNewOverride()
+    await flushPromises()
+    const input = wrapper!.get('[data-testid=override-amount]')
+    for (const [value, badInput, error] of [['-1', false, 'taxReturn.amount_error.negative_amount'],
+      ['1000000000000', false, 'taxReturn.amount_error.too_large_advance'], ['', true, 'taxReturn.item_error.not_number']] as const) {
+      Object.defineProperty(input.element, 'validity', { configurable: true, value: { badInput } })
+      await input.setValue(value)
+      expect(wrapper!.findAll('[data-testid=amount-error]').map(e => e.text())).toEqual([error])
+      await page.saveOverrideEntry()
+      expect(m.createAdvanceOverride).not.toHaveBeenCalled()
+    }
+    Object.defineProperty(input.element, 'validity', { configurable: true, value: { badInput: false } })
+    await input.setValue('0')
+    expect(wrapper!.find('[data-testid=amount-error]').exists()).toBe(false)
+    await page.saveOverrideEntry()
+    expect(m.createAdvanceOverride.mock.calls[0]![2]).toMatchObject({ amount: 0 })
   })
 })

@@ -37629,7 +37629,6 @@ paths:
                 amount: { type: number }
                 reason: { type: [string, "null"] }
       responses:
-        '422': { $ref: '#/components/responses/ValidationFailed' }
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok }

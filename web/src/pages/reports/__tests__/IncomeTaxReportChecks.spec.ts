@@ -24,7 +24,6 @@ const m = vi.hoisted(() => ({
   updateAdvanceAmount: vi.fn(),
   unconfirmAdvance: vi.fn(),
   matchAdvances: vi.fn(),
-  createAdvanceOverride: vi.fn(),
 }))
 
 vi.mock('@/api/taxReturn', () => ({
@@ -37,7 +36,6 @@ vi.mock('@/api/taxReturn', () => ({
     updateAdvanceAmount: m.updateAdvanceAmount,
     unconfirmAdvance: m.unconfirmAdvance,
     matchAdvances: m.matchAdvances,
-    createAdvanceOverride: m.createAdvanceOverride,
     prefinalizeCheck: m.prefinalizeCheck,
     saveOpeningLoss: m.saveOpeningLoss,
     deleteOpeningLoss: vi.fn(),
@@ -358,24 +356,6 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
       expect(amountErrors(w)).toEqual(errors)
       w.unmount()
     }
-  })
-
-  it('rozhodnutí o zálohách se zápornou nebo příliš vysokou zálohou nejde uložit', async () => {
-    const w = await mountPage(makeState('po'))
-    ;(w.vm as unknown as { openNewOverride: () => void }).openNewOverride()
-    await flushPromises()
-    const input = w.get('[data-testid=override-amount]')
-    for (const [value, errors] of [['-1', ['taxReturn.amount_error.negative_amount']], ['1000000000000', ['taxReturn.amount_error.too_large_advance']], ['0', []]] as const) {
-      await input.setValue(value)
-      expect(amountErrors(w)).toEqual(errors)
-      if (errors.length) await (w.vm as unknown as { saveOverrideEntry: () => Promise<void> }).saveOverrideEntry()
-      expect(m.createAdvanceOverride).not.toHaveBeenCalled()
-    }
-    Object.defineProperty(input.element, 'validity', { configurable: true, value: { badInput: true } })
-    await input.setValue('')
-    expect(amountErrors(w)).toEqual(['taxReturn.item_error.not_number'])
-    await (w.vm as unknown as { saveOverrideEntry: () => Promise<void> }).saveOverrideEntry()
-    expect(m.createAdvanceOverride).not.toHaveBeenCalled()
   })
 
   it('nečitelný text v zahraničních příjmech a u komanditní společnosti neuloží jako prázdno', async () => {
