@@ -34198,7 +34198,7 @@
     },
     "income_tax_profile": {
       "title": "Income tax return — taxpayer profile",
-      "hint": "Facts the application cannot derive from your bookkeeping. Leave the defaults for an ordinary company or sole trader. A flagged situation does not stop the return — the application only shows a warning and usually issues it, but does not compile it correctly. Complete such a return in the EPO portal. The same applies to a manually entered accounting decree other than 500/2002 Coll.; with it, the application does not issue the finalized corporate income tax XML with financial statements.",
+      "hint": "Facts the application cannot derive from your bookkeeping. Leave the defaults for an ordinary company or sole trader. A flagged situation does not stop the return — the application only shows a warning and issues it, but does not compile it correctly. Complete such a return in the EPO portal.",
       "taxpayer_code": "Taxpayer type (§ 17 Income Taxes Act)",
       "taxpayer_code_unset": "Not determined",
       "taxpayer_code_hint": "Code from the corporate income tax form (the \"taxpayer type\" item). The application can only compile a return for type 1 (other). Until you confirm the type, the return is built as if it were type 1. Under accounting framework 504 this field is not used; the organization's legal profile determines the type.",
@@ -34213,7 +34213,7 @@
       "taxpayer_code_8": "investment incentive holder under a government resolution",
       "taxpayer_code_9": "holder of an investment incentive promise under § 35a",
       "accounting_decree": "Financial statement decree",
-      "accounting_decree_hint": "Manual value for tax evidence. It remains stored when switching to double-entry accounting.",
+      "accounting_decree_hint": "Manual value for tax evidence. It remains stored when switching to double-entry accounting. With a decree other than 500/2002 Coll., prepare the corporate income tax return in the EPO portal; the application does not issue its finalized XML with financial statements.",
       "accounting_decree_500": "businesses using double-entry bookkeeping",
       "accounting_decree_501": "banks and other financial institutions",
       "accounting_decree_502": "insurance companies",
