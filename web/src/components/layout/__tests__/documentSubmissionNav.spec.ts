@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import ts from 'typescript'
 import { canUsePurchaseAiExtraction } from '@/security/purchaseAiExtraction'
+import { canImportCashReceipts } from '@/composables/useCashIntake'
 import { OPERATIONAL_SETTINGS_KEYS } from '@/security/permissions'
 import { hasFrameworkScope } from '@/security/frameworkScope'
 
@@ -44,10 +45,10 @@ function renderNavigation(role: Role, permissionOverrides: Record<string, boolea
     isManagedInstallation: false, isDemo: options.demo === true, can, canRead: can, canWrite: (permission: string) => can(permission, 'write'),
   }
   const evaluate = new Function('computed', 'auth', 'supplierStore', 'clientExperience', 't', 'ICONS',
-    'approvalCount', 'accountantSigningProfilesEnabled', 'hostingAttention', 'automationStore', 'canUsePurchaseAiExtraction', 'OPERATIONAL_SETTINGS_KEYS', 'hasFrameworkScope', `${navigationCode}\nreturn navSections;`)
+    'approvalCount', 'accountantSigningProfilesEnabled', 'hostingAttention', 'automationStore', 'canUsePurchaseAiExtraction', 'canImportCashReceipts', 'OPERATIONAL_SETTINGS_KEYS', 'hasFrameworkScope', `${navigationCode}\nreturn navSections;`)
   const sections = evaluate(computed, auth, { currentSupplier: { accounting_mode: 'double_entry', accounting_enabled: true, stock_enabled: options.stockEnabled } },
     ref(auth.isClientRole), (key: string) => key, new Proxy({}, { get: (_, key) => String(key) }),
-    { pending: ref(0), procurementEnabled: ref(false), workflowEnabled: ref(false) }, ref(false), ref(null), { actionable: 0 }, canUsePurchaseAiExtraction, OPERATIONAL_SETTINGS_KEYS, hasFrameworkScope) as ComputedRef<NavSection[]>
+    { pending: ref(0), procurementEnabled: ref(false), workflowEnabled: ref(false) }, ref(false), ref(null), { actionable: 0 }, canUsePurchaseAiExtraction, canImportCashReceipts, OPERATIONAL_SETTINGS_KEYS, hasFrameworkScope) as ComputedRef<NavSection[]>
   return mount(defineComponent({
     setup: () => () => h('nav', sections.value.map(section => h('section', { 'data-section': section.key },
       section.items.map(item => h('a', { href: item.to }, item.label))))),
@@ -55,6 +56,13 @@ function renderNavigation(role: Role, permissionOverrides: Record<string, boolea
 }
 
 describe('AppLayout document submission navigation', () => {
+  it('offers receipt import only with permission to attach the original', () => {
+    const receipt = 'a[href="/purchase-invoices/ai-import?cash=1"]'
+    expect(renderNavigation('accountant').findAll(receipt)).toHaveLength(1)
+    expect(renderNavigation('accountant', {}, { writeOverrides: { 'documents.move': false } }).find(receipt).exists()).toBe(false)
+    expect(renderNavigation('client').find(receipt).exists()).toBe(false)
+  })
+
   it.each<Role>(['superadmin', 'client'])('%s sees one document submission link', role => {
     const wrapper = renderNavigation(role)
     expect(wrapper.findAll('a[href="/portal/purchase-invoice-submissions"]')).toHaveLength(1)
