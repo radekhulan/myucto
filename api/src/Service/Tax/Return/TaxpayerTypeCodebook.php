@@ -37,8 +37,8 @@ final class TaxpayerTypeCodebook
     ];
 
     /**
-     * typ_dapdpp → český popis. Aplikace umí jen 'A'; ostatní kódy mění obsah
-     * i rozsah přiznání a datový model je nezná (viz private/DANE-PLAN.md § D).
+     * typ_dapdpp → český popis. Aplikace umí 'A', 'M' a 'L' ({@see DppoReturnType}); ostatní kódy
+     * mění obsah i rozsah přiznání a datový model je nezná (viz private/DANE-PLAN.md § D).
      */
     public const RETURN_TYPES = [
         'A' => 'daňové přiznání za zdaňovací období',

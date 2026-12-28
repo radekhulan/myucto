@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\RetentionHoldRepository;
 
 /**
@@ -82,6 +83,36 @@ final class RetentionGuard
     }
 
     /**
+     * Zadržení podle § 32, které brání smazat archivovaný výkaz. DPPO nese označení účetního období,
+     * ostatní výkazy kalendářní rok, měsíc nebo čtvrtletí.
+     *
+     * @param array<string,mixed> $snapshot řádek tax_submissions
+     * @return array<string,mixed>|null aktivní hold
+     */
+    public function submissionHold(int $supplierId, array $snapshot): ?array
+    {
+        $year = (int) ($snapshot['period_year'] ?? 0);
+        if ($year <= 0) {
+            return null;
+        }
+        [$first, $last] = match (true) {
+            ($snapshot['period_month'] ?? null) !== null => [(int) $snapshot['period_month'], (int) $snapshot['period_month']],
+            ($snapshot['period_quarter'] ?? null) !== null => [(int) $snapshot['period_quarter'] * 3 - 2, (int) $snapshot['period_quarter'] * 3],
+            default => [1, 12],
+        };
+        $from = sprintf('%04d-%02d-01', $year, $first);
+        $to = (new \DateTimeImmutable(sprintf('%04d-%02d-01', $year, $last)))->format('Y-m-t');
+        if (strtolower((string) ($snapshot['form_code'] ?? '')) === 'dppdp9') {
+            $period = (new AccountingPeriodRepository($this->db))->findByYear($supplierId, $year);
+            if ($period !== null) {
+                [$from, $to] = [(string) $period['starts_on'], (string) $period['ends_on']];
+            }
+        }
+
+        return $this->holds->activeHoldForRange($supplierId, $year, $from, $to);
+    }
+
+    /**
      * Do kdy se uchovávají záznamy roku (nejdelší z lhůt) — pro přehled v UI a pro
      * informativní hlášku u objektů, které se mazat smějí.
      */
@@ -93,13 +124,13 @@ final class RetentionGuard
     /**
      * Rozpis stavu retence pro všechna účetní období firmy.
      *
-     * @return list<array{year:int, period_end:string, retain_until:string, expired:bool,
+     * @return list<array{year:int, period_start:string, period_end:string, retain_until:string, expired:bool,
      *                    on_hold:bool, schedule:list<array<string,mixed>>}>
      */
     public function overview(int $supplierId, ?string $asOf = null): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT YEAR(ends_on) AS year, MAX(ends_on) AS period_end
+            'SELECT YEAR(ends_on) AS year, MIN(starts_on) AS period_start, MAX(ends_on) AS period_end
                FROM accounting_periods
               WHERE supplier_id = ?
            GROUP BY YEAR(ends_on)
@@ -115,6 +146,7 @@ final class RetentionGuard
             $onHold = $this->holds->hasActiveHold($supplierId, $year);
             $out[] = [
                 'year'         => $year,
+                'period_start' => (string) $r['period_start'],
                 'period_end'   => $periodEnd,
                 'retain_until' => $until,
                 // Hold podle § 32 drží záznamy i po uplynutí lhůty podle § 31.

@@ -124,6 +124,18 @@ function fmtDate(iso: string | null): string {
   return isNaN(d.getTime()) ? '—' : d.toLocaleDateString(locale.value === 'en' ? 'en-US' : 'cs-CZ')
 }
 
+// Zadržení nese rok konce období; u hospodářského a prodlouženého roku je proto potřeba ukázat celý rozsah.
+function periodRange(p: RetentionPeriod): string {
+  return p.period_start === `${p.year}-01-01` && p.period_end === `${p.year}-12-31`
+    ? ''
+    : `${fmtDate(p.period_start)} - ${fmtDate(p.period_end)}`
+}
+
+function yearRange(year: number | null): string {
+  const p = periods.value.find(row => row.year === year)
+  return p ? periodRange(p) : ''
+}
+
 function statusBadge(p: RetentionPeriod): { label: string; cls: string } {
   if (p.on_hold) return { label: t('accounting.retention.status.on_hold'), cls: 'bg-warning-100 text-warning-700' }
   if (p.expired) return { label: t('accounting.retention.status.expired'), cls: 'bg-neutral-200 text-neutral-600' }
@@ -175,7 +187,10 @@ onMounted(load)
           <tbody class="divide-y divide-neutral-100">
             <template v-for="p in periods" :key="p.year">
               <tr class="hover:bg-neutral-50 cursor-pointer" @click="expandedYear = expandedYear === p.year ? null : p.year">
-                <td class="px-3 py-2 font-mono font-semibold">{{ p.year }}</td>
+                <td class="px-3 py-2 font-mono font-semibold">
+                  {{ p.year }}
+                  <span v-if="periodRange(p)" class="block font-normal text-neutral-500 whitespace-nowrap" data-test="period-range">{{ periodRange(p) }}</span>
+                </td>
                 <td class="px-3 py-2 font-mono whitespace-nowrap">{{ fmtDate(p.period_end) }}</td>
                 <td class="px-3 py-2 font-mono whitespace-nowrap">{{ fmtDate(p.retain_until) }}</td>
                 <td class="px-3 py-2">
@@ -236,7 +251,10 @@ onMounted(load)
           </thead>
           <tbody class="divide-y divide-neutral-100">
             <tr v-for="h in holds" :key="h.id" :class="{ 'opacity-60': h.released_on }">
-              <td class="px-3 py-2 font-mono">{{ h.period_year ?? t('accounting.retention.all_years') }}</td>
+              <td class="px-3 py-2 font-mono">
+                {{ h.period_year ?? t('accounting.retention.all_years') }}
+                <span v-if="yearRange(h.period_year)" class="block text-neutral-500 whitespace-nowrap">{{ yearRange(h.period_year) }}</span>
+              </td>
               <td class="px-3 py-2">
                 <span class="inline-block text-[10px] font-bold px-1.5 py-px rounded bg-warning-100 text-warning-700">
                   {{ t(`accounting.retention.reasons.${h.reason}`) }}
@@ -269,7 +287,7 @@ onMounted(load)
           <label class="block text-sm mb-1">{{ t('accounting.retention.col.year') }}</label>
           <select v-model="form.period_year" class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
             <option :value="null">{{ t('accounting.retention.all_years') }}</option>
-            <option v-for="p in periods" :key="p.year" :value="p.year">{{ p.year }}</option>
+            <option v-for="p in periods" :key="p.year" :value="p.year">{{ p.year }}{{ periodRange(p) ? ` (${periodRange(p)})` : '' }}</option>
           </select>
         </div>
         <div>

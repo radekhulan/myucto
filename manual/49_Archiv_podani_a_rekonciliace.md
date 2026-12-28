@@ -292,7 +292,10 @@ Mazání blokuje jen to, co prokazatelně odešlo:
 
 Nad obdobím, na kterém běží zadržení podle § 32 ZoÚ (daňová kontrola, odvolání,
 soudní spor), se snapshoty nemažou vůbec. Mazání není cesta, jak se zbavit
-podkladu, který správce daně prověřuje.
+podkladu, který správce daně prověřuje. U hospodářského a prodlouženého roku
+platí zadržení pro celé účetní období, i když jeho část spadá do jiného
+kalendářního roku. Zadržení uvolníte na stránce `Nástroje → Retenční lhůty`
+([§ 73.8](73_Ucetni_nastroje.md#738-krok-za-krokem-retencni-lhuty-a-zadrzeni-skartace)).
 
 Smazání zachytí auditní log včetně toho, co spolu se snapshotem zmizelo (pokusy,
 vazby na důkazní dokumenty). Samotné dokumenty v modulu **Dokumenty** zůstávají.

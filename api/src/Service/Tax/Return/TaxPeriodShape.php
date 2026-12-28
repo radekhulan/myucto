@@ -67,8 +67,7 @@ final class TaxPeriodShape
         if ($start === false || $end === false || $end < $start) {
             return self::MISSING;
         }
-        $days = (int) $start->diff($end)->format('%a');
-        if ($days > 380) {
+        if (FiscalCalendar::isLongerThanYear($startsOn, $endsOn)) {
             return self::LONG;
         }
         if (substr($endsOn, 5) === '12-31') {
@@ -103,5 +102,24 @@ final class TaxPeriodShape
     public static function typZo(string $shape): string
     {
         return self::TYP_ZO[$shape] ?? 'A';
+    }
+
+    /**
+     * `typ_zo` podle typu přiznání. U typů M a L pokyny chtějí písmeno zdaňovacího období, do něhož spadal poslední den
+     * období, za které se přiznání podává, a u období delšího než dvanáct měsíců písmeno d): zkrácené období proto nese
+     * B, když firma vznikla do hospodářského roku nebo z něj přechází.
+     */
+    public static function typZoFor(?string $startsOn, ?string $endsOn, string $returnType): string
+    {
+        $shape = self::classify($startsOn, $endsOn);
+        if (in_array($shape, [self::SHORT_CALENDAR, self::ATYPICAL], true)) {
+            return match ($returnType) {
+                DppoReturnType::FOUNDATION => str_ends_with(substr((string) $endsOn, 0, 10), '-12-31') ? 'A' : 'B',
+                DppoReturnType::PERIOD_CHANGE => str_ends_with(substr((string) $startsOn, 0, 10), '-01-01') ? 'A' : 'B',
+                default => self::typZo($shape),
+            };
+        }
+
+        return self::typZo($shape);
     }
 }

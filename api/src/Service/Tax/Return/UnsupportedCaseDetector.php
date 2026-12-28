@@ -35,6 +35,8 @@ final class UnsupportedCaseDetector
     public const SEVERITY_BLOCKER = 'blocker';
     public const SEVERITY_WARNING = 'warning';
 
+    private const RETURN_TYPE_ACTION = 'Ověřte, o který případ jde, a v úpravách přiznání vyberte Typ přiznání (položka 04).';
+
     /**
      * CZ-NACE (bez teček), u kterých se účetní závěrka sestavuje podle vyhlášky
      * 501/2002 Sb. (banky a jiné finanční instituce), 502/2002 Sb. (pojišťovny)
@@ -103,6 +105,7 @@ final class UnsupportedCaseDetector
                 if (!isset($podklady['nonprofit_calculation']['data']['loss_appendix']['unavailable'])) {
                     \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoStoredProof::assertCalculation($result, $podklady['nonprofit_calculation']);
                 }
+                self::checkNonprofitTaxpayerType($supplier, $findings);
             } else {
                 self::checkTaxpayerType($supplier, $nace, $findings);
                 self::checkAccountingDecree($supplier, $findings);
@@ -215,6 +218,30 @@ final class UnsupportedCaseDetector
         }
     }
 
+    /**
+     * Rámec 504 zapisuje typ 1 nebo 3 podle právního profilu, jiný typ z nastavení firmy se do přiznání nedostane.
+     *
+     * @param list<array{key:string,severity:string,message:string,action:string}> $findings
+     */
+    private static function checkNonprofitTaxpayerType(array $supplier, array &$findings): void
+    {
+        $code = TaxpayerTypeCodebook::normalize($supplier['epo_taxpayer_code'] ?? null);
+        if ($code === null || in_array($code, ['1', '3'], true)) {
+            return;
+        }
+        $findings[] = [
+            'key' => 'taxpayer_type_unsupported',
+            'severity' => self::SEVERITY_WARNING,
+            'message' => 'Poplatník je vedený jako typ ' . $code . ' — '
+                . TaxpayerTypeCodebook::taxpayerTypeLabel($code) . '. V účetním rámci 504 aplikace sestavuje přiznání '
+                . 'jen pro typ 1 (ostatní) nebo 3 (veřejně prospěšný poplatník) podle právního profilu a základ daně '
+                . 'počítá jako u daňového rezidenta.'
+                . ($code === '2' ? ' Daňový nerezident má jiný rozsah zdanění (§ 17 odst. 4 ZDP).' : ''),
+            'action' => 'Přiznání sestavte v portálu EPO ručně, nebo typ poplatníka opravte v nastavení firmy '
+                . '(Nastavení → Daně a účetnictví → Přiznání k dani z příjmů - povaha poplatníka).',
+        ];
+    }
+
     /** @param list<array{key:string,severity:string,message:string,action:string}> $findings */
     private static function checkAccountingDecree(array $supplier, array &$findings): void
     {
@@ -231,9 +258,8 @@ final class UnsupportedCaseDetector
                 . 'i podle vyhlášky 504/2002 Sb. Do tohoto přiznání zapisuje uv_vyhl=500 — příloha účetní závěrky '
                 . 'by tvrdila nepravdu.',
             'action' => 'Přiznání i přílohu účetní závěrky sestavte v portálu EPO ručně. Je-li vyhláška zadaná omylem '
-                . 'a nevedete podvojné účetnictví, opravte ji v nastavení firmy. V podvojném účetnictví ji určuje '
-                . 'účetní rámec a ruční údaj v nastavení změnit nejde; řídí-li se závěrka vyhláškou 500, upozornění '
-                . 'na přiznání nemá vliv.',
+                . 'nebo zůstala uložená z doby před přechodem na podvojné účetnictví, opravte ji v nastavení firmy '
+                . '(Nastavení → Daně a účetnictví → Účetní vyhláška závěrky).',
         ];
     }
 
@@ -273,8 +299,7 @@ final class UnsupportedCaseDetector
                 . ($date !== '' ? ' od ' . $date : ' (rozhodný den není vyplněn)') . '. Takový stav mění '
                 . 'typ přiznání i zdaňovací období: úřad očekává '
                 . ($typeList === [] ? 'jiný typ přiznání' : 'typ přiznání ' . implode(' nebo ', $typeList))
-                . ', kdežto aplikace posílá vždy typ A (daňové přiznání za zdaňovací období) '
-                . 'za celý kalendářní nebo hospodářský rok.',
+                . ', kdežto aplikace umí jen typy A, M a L a přiznání sestaví za celé účetní období.',
             'action' => 'Přiznání za toto období podejte v portálu EPO ručně se správným typem přiznání. '
                 . 'Po skončení stavu vraťte v nastavení firmy stav „běžný".',
         ];
@@ -412,6 +437,8 @@ final class UnsupportedCaseDetector
     private static function checkPeriodShape(array $podklady, array &$findings): void
     {
         $period = is_array($podklady['period'] ?? null) ? $podklady['period'] : null;
+        $type = self::returnType($podklady, $period);
+        self::checkReturnType($type, $period, $findings);
         $shape = TaxPeriodShape::classify(
             $period['starts_on'] ?? null,
             $period['ends_on'] ?? null,
@@ -419,7 +446,8 @@ final class UnsupportedCaseDetector
         if ($shape === TaxPeriodShape::CALENDAR) {
             return;
         }
-        $typZo = TaxPeriodShape::typZo($shape);
+        $typZo = TaxPeriodShape::typZoFor($period['starts_on'] ?? null, $period['ends_on'] ?? null, $type['code']);
+        $typeDecided = $type['source'] === 'input' || $type['code'] !== DppoReturnType::REGULAR;
         if ($shape === TaxPeriodShape::MISSING) {
             $findings[] = [
                 'key' => 'tax_period_missing',
@@ -432,23 +460,19 @@ final class UnsupportedCaseDetector
             return;
         }
         if ($shape === TaxPeriodShape::SHORT_CALENDAR) {
-            // U prvního období v aplikaci se nevaruje: zpravidla jde o zkrácený první rok
-            // nově vzniklého poplatníka, ne o přechod z hospodářského roku. Typ přiznání má
-            // ale být „M" (popis typ_dapdpp v dppdp9_epo2.xsd), aplikace zapíše „A".
-            // Když příznak chybí (starší volající, testy), varuje se raději taky.
-            if (($period['is_first'] ?? false) === true) {
+            // Vybraný typ přiznání případ rozhodl; u neověřeného vzniku se ptá checkReturnType().
+            if ($typeDecided || $type['needs_choice']) {
                 return;
             }
             $findings[] = [
                 'key' => 'tax_period_short_calendar',
                 'severity' => self::SEVERITY_WARNING,
                 'message' => 'Účetní období ' . $period['starts_on'] . ' - ' . $period['ends_on']
-                    . ' končí 31. 12., ale nezačíná 1. 1. Do přiznání jde typ zdaňovacího období „A" '
-                    . 'a typ přiznání „A" (za zdaňovací období). Pokyny k tiskopisu ale zpravidla chtějí jiný typ přiznání: '
-                    . '„M" za období od vzniku poplatníka, „L" při změně zdaňovacího období, například při '
-                    . 'návratu z hospodářského roku na kalendářní (§ 21a, § 38ma ZDP). Aplikace ty dva '
-                    . 'případy z dat období rozlišit neumí.',
-                'action' => 'Ověřte, o který případ jde, a typ přiznání případně opravte v portálu EPO před odesláním.',
+                    . ' končí 31. 12., ale nezačíná 1. 1. Do přiznání jde typ přiznání „A" (za zdaňovací období). '
+                    . 'Pokyny k tiskopisu ale zpravidla chtějí jiný typ přiznání: „L" za období předcházející změně '
+                    . 'zdaňovacího období, například při návratu z hospodářského roku na kalendářní (§ 21a, § 38ma ZDP), '
+                    . '„M" za období od vzniku poplatníka.',
+                'action' => self::RETURN_TYPE_ACTION,
             ];
 
             return;
@@ -461,34 +485,36 @@ final class UnsupportedCaseDetector
                     . $period['ends_on'] . '), do přiznání jde typ zdaňovacího období „B" '
                     . '(§ 21a písm. b) ZDP). Sazba daně a roční konstanty přiznání se berou z roku, '
                     . 've kterém zdaňovací období začalo (§ 21 odst. 7 ZDP), zálohy navazují na konec '
-                    . 'období. Lhůtu pro podání aplikace z hospodářského roku neodvozuje.',
-                'action' => 'Zadejte lhůtu pro podání (do konce 3. měsíce po skončení zdaňovacího '
-                    . 'období, § 136 daňového řádu, s poradcem nebo auditem později) a ověřte zálohy.',
+                    . 'období. Lhůtu pro podání aplikace počítá od konce období: tři měsíce, elektronicky čtyři, '
+                    . 's daňovým poradcem nebo povinným auditem šest (§ 136 odst. 1 a 2 daňového řádu).',
+                'action' => 'Ověřte zálohy. Platí-li pro vás jiná lhůta, vyplňte pole Lhůta pro podání přiznání.',
             ];
 
             return;
         }
 
-        if ($shape === TaxPeriodShape::LONG && ($period['is_first'] ?? false) === true
+        if ($shape === TaxPeriodShape::LONG && $type['first_period']
             && self::isProlongedFirstPeriod((string) $period['starts_on'], (string) $period['ends_on'])) {
             // Prodloužené první období (§ 3 odst. 2 ZoÚ) je zdaňovacím obdobím podle § 21a
-            // písm. d) ZDP s typem zdaňovacího období „D". Typ přiznání má být „M", vznikla-li firma
-            // na jeho začátku, při změně zdaňovacího období „L"; aplikace zapíše „A".
+            // písm. d) ZDP s typem zdaňovacího období „D".
             $findings[] = [
                 'key' => 'tax_period_prolonged_first',
                 'severity' => self::SEVERITY_WARNING,
                 'message' => 'První účetní období ' . $period['starts_on'] . ' - ' . $period['ends_on']
                     . ' je delší než dvanáct měsíců (prodloužené první období podle § 3 odst. 2 zákona '
                     . 'o účetnictví). Je jedním zdaňovacím obdobím podle § 21a písm. d) ZDP: přiznání se '
-                    . 'podává jedno za celé období s typem zdaňovacího období „D". Vznikla-li firma na začátku '
-                    . 'tohoto období, má být typ přiznání „M", při změně zdaňovacího období „L"; aplikace zapíše „A". Zálohy na další období '
+                    . 'podává jedno za celé období s typem zdaňovacího období „D" a typem přiznání „' . $type['code'] . '". Zálohy na další období '
                     . 'se počítají z daně přepočtené na dvanáct měsíců (§ 38a odst. 6 ZDP).',
-                'action' => 'Zkontrolujte typ a data zdaňovacího období a typ přiznání opravte v portálu EPO.',
+                'action' => 'Zkontrolujte data zdaňovacího období a pole Typ přiznání v úpravách přiznání: „M", vznikla-li firma '
+                    . 'na začátku tohoto období, „L" při změně zdaňovacího období.',
             ];
 
             return;
         }
 
+        if ($typeDecided) {
+            return;
+        }
         $findings[] = [
             'key' => 'tax_period_atypical',
             'severity' => self::SEVERITY_WARNING,
@@ -499,9 +525,51 @@ final class UnsupportedCaseDetector
                 . 'jenže takové období úřad označuje vlastním typem přiznání (např. L při změně '
                 . 'zdaňovacího období, M za období od vzniku poplatníka) — přiznání by o zdaňovacím '
                 . 'období tvrdilo nepravdu.',
-            'action' => 'Přiznání za toto období podejte v portálu EPO ručně se správným typem '
-                . 'přiznání podle § 21a ZDP.',
+            'action' => self::RETURN_TYPE_ACTION,
         ];
+    }
+
+    /**
+     * Typ přiznání z podkladů ({@see DppoReturnType::resolve()}). Podklady bez něj (dřívější výpočty) mají typ A.
+     *
+     * @return array{code:string,source:string,first_period:bool,founded_on:?string,needs_choice:bool}
+     */
+    private static function returnType(array $podklady, ?array $period): array
+    {
+        $first = ($period['is_first'] ?? false) === true;
+
+        return (array) ($podklady['return_type'] ?? [])
+            + ['code' => DppoReturnType::REGULAR, 'source' => 'default', 'first_period' => $first, 'founded_on' => null, 'needs_choice' => $first];
+    }
+
+    /**
+     * @param array{code:string,source:string,first_period:bool,founded_on:?string,needs_choice:bool} $type
+     * @param list<array{key:string,severity:string,message:string,action:string}> $findings
+     */
+    private static function checkReturnType(array $type, ?array $period, array &$findings): void
+    {
+        $startsOn = substr((string) ($period['starts_on'] ?? ''), 0, 10);
+        if ($type['needs_choice']) {
+            $findings[] = [
+                'key' => 'return_type_undecided',
+                'severity' => self::SEVERITY_WARNING,
+                'message' => 'Účetní období od ' . $startsOn . ' je v aplikaci první a den vzniku firmy není známý. Za období '
+                    . 'počínající dnem vzniku poplatníka se podává typ přiznání „M" bez ohledu na jeho délku (pokyny k položce 04). '
+                    . 'Do přiznání zatím jde typ „A" (za zdaňovací období).',
+                'action' => 'V úpravách přiznání vyberte Typ přiznání: „M", vznikla-li firma ' . $startsOn . ', „A", existovala-li '
+                    . 'dřív a jen vedla účetnictví jinde. Den vzniku ověříte v ARES.',
+            ];
+        }
+        if ($type['first_period'] && $type['source'] === 'default' && $type['founded_on'] !== null && $type['founded_on'] > $startsOn) {
+            $findings[] = [
+                'key' => 'return_type_before_foundation',
+                'severity' => self::SEVERITY_WARNING,
+                'message' => 'První účetní období začíná ' . $startsOn . ', ale firma vznikla podle ARES až ' . $type['founded_on']
+                    . '. Přiznání za období od vzniku poplatníka má typ „M" a začíná dnem vzniku. Do přiznání zatím jde typ „A".',
+                'action' => 'Opravte začátek prvního účetního období (Účetnictví → Účetní období) na den vzniku. Účtuje-li firma od '
+                    . 'rozhodného dne přeměny, vyberte Typ přiznání v úpravách přiznání sami.',
+            ];
+        }
     }
 
     /**

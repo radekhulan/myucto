@@ -14,11 +14,14 @@ const m = vi.hoisted(() => ({
   prefinalizeCheck: vi.fn<typeof taxReturnApi.prefinalizeCheck>(),
   download: vi.fn(),
   reportPdfUrl: vi.fn(),
+  saveInputs: vi.fn(),
+  lookupAres: vi.fn(),
 }))
 
 vi.mock('@/api/taxReturn', () => ({
   taxReturnApi: {
     get: m.get,
+    saveInputs: m.saveInputs,
     prefinalizeCheck: m.prefinalizeCheck,
     reportPdfUrl: m.reportPdfUrl,
     xmlUrl: () => '/api/tax-return/po/2025/xml',
@@ -29,6 +32,7 @@ vi.mock('@/api/taxReturn', () => ({
   },
 }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listPeriods: m.listPeriods } }))
+vi.mock('@/api/clients', () => ({ clientsApi: { lookupAres: m.lookupAres } }))
 vi.mock('@/api/tax', () => ({ taxApi: { saveProfile: vi.fn() } }))
 vi.mock('@/api/taxEvidence', () => ({ taxEvidenceApi: { closing: vi.fn().mockResolvedValue(null) } }))
 vi.mock('@/api/errors', () => ({
@@ -38,7 +42,7 @@ vi.mock('@/api/errors', () => ({
 }))
 vi.mock('@/utils/downloadFile', () => ({ downloadApiFile: m.download }))
 vi.mock('@/stores/supplier', () => ({
-  useSupplierStore: () => ({ currentSupplier: { taxpayer_type: m.taxpayerType } }),
+  useSupplierStore: () => ({ currentSupplier: { taxpayer_type: m.taxpayerType, ic: '12345679' } }),
 }))
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({ canRead: () => m.canRead, canWrite: () => true }),
@@ -143,6 +147,39 @@ describe('IncomeTaxReport.vue: upozornění DPPO', () => {
     await flushPromises()
     expect(m.prefinalizeCheck).toHaveBeenCalled()
     expect(w.find('[data-test="prefinalize-blockers"]').exists()).toBe(false)
+  })
+
+  it('leads from the decree that blocks finalization to the settings', async () => {
+    const w = await mountPage({ ...makeState('po'), prefinalize_check: {
+      checks: [
+        { key: 'accounting_decree_xml', severity: 'blocker', ok: false, value: { decree: '501' } },
+        { key: 'unsupported_accounting_decree_unsupported', severity: 'warning', ok: false, value: { message: 'Závěrka', action: 'EPO' } },
+      ],
+      summary: { ok: 0, warning: 1, blocker: 1, na: 0 }, can_finalize: false,
+    } })
+    const link = w.findAllComponents({ name: 'RouterLink' }).find(c => c.attributes('data-testid') === 'accounting-decree-settings')
+    expect(link?.props('to')).toEqual({ name: 'admin-settings', query: { tab: 'accounting' }, hash: '#settings-accounting-decree' })
+    // Varování o povolené finalizaci by blokaci odporovalo.
+    expect(w.text()).not.toContain('taxReturn.unsupported_warning_hint')
+  })
+
+  it('lets the undecided return type be chosen or verified in ARES', async () => {
+    const state = { ...makeState('po'), prefinalize_check: {
+      checks: [{ key: 'unsupported_return_type_undecided', severity: 'warning', ok: false, value: { message: 'První období', action: 'Vyberte typ' } }],
+      summary: { ok: 0, warning: 1, blocker: 0, na: 0 }, can_finalize: true,
+    } } as ReturnType<typeof makeState> & { prefinalize_check: PreFinalizeCheckResult }
+    const w = await mountPage(state)
+    m.lookupAres.mockResolvedValue({})
+    await w.get('[data-testid="return-type-ares"]').trigger('click')
+    await flushPromises()
+    expect(m.lookupAres).toHaveBeenCalledWith('12345679')
+    expect(m.get).toHaveBeenCalledTimes(2)
+
+    m.saveInputs.mockResolvedValue({ ...state, prefinalize_check: null })
+    await w.get('[data-testid="return-type-choose-M"]').trigger('click')
+    await flushPromises()
+    expect(m.saveInputs.mock.calls[0]![2]).toMatchObject({ return_type: 'M' })
+    expect(w.find('[data-testid="return-type-actions"]').exists()).toBe(false)
   })
 
   it('gives every DPFO pre-finalize finding a path to fix it', async () => {

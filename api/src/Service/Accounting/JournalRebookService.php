@@ -756,7 +756,7 @@ final class JournalRebookService implements BulkOperation, BulkCandidateSource
                 $state['lines'],
                 array_map(fn (array $l): array => ['account_id' => (int) ($this->accounts->codeToIdMap($supplierId)[(string) $l['account_code']]['id'] ?? 0)] + $l, $after),
                 $this->accounts->idToAccountMap($supplierId),
-                $this->posting->incomeTaxFiledForYear($supplierId, (int) substr($state['entry_date'], 0, 4)),
+                $this->posting->incomeTaxFiledForDate($supplierId, (string) $state['entry_date']),
             );
             if ($violation !== null) return 'date_locked';
         }

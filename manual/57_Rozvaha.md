@@ -292,6 +292,14 @@ Pro jeden účet a stranu zůstatku se roky platnosti výjimek nesmí překrýva
 Když účet už výjimku jiných let má, nová výjimka vybraná v tabulce platí od
 roku vybraného období.
 
+Výjimka jen pro debetní nebo jen pro kreditní zůstatek potřebuje, aby v každém
+roce její platnosti měla druhá strana kam jít: do řádku podle mapy výkazu, nebo
+do vlastní výjimky platné ve stejných letech. Jinak uložení aplikace odmítne
+a uvede účet a roky, ve kterých druhá strana chybí. Má-li firma takovou sadu
+uloženou z dřívějška, výkaz těchto let se nesestaví a stránka to ukáže nahoře
+i s tlačítkem **Otevřít rok**. Doplňte výjimku pro druhou stranu, zvolte
+**Jakýkoli zůstatek**, nebo výjimku smažte a sadu uložte.
+
 Změny se nejdřív jen připravují a ukládají se najednou tlačítkem **Uložit**
 v liště dole; **Zahodit změny** vrátí uložený stav. **Náhled dopadu** ukáže
 řádky výkazu, jejichž hodnota se po uložení změní, a upozorní, kdyby rozvaha

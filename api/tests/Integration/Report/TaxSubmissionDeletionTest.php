@@ -10,10 +10,13 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\DocumentRepository;
+use MyInvoice\Repository\RetentionHoldRepository;
 use MyInvoice\Repository\TaxSubmissionEpoRepository;
 use MyInvoice\Repository\TaxSubmissionRepository;
+use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerInterface;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response as Psr7Response;
 
@@ -28,6 +31,9 @@ use Slim\Psr7\Response as Psr7Response;
 #[Group('integration')]
 final class TaxSubmissionDeletionTest extends TestCase
 {
+    use IsolatedSupplierTrait;
+
+    private ContainerInterface $container;
     private Connection $db;
     private DocumentRepository $documents;
     private TaxSubmissionRepository $submissions;
@@ -44,7 +50,7 @@ final class TaxSubmissionDeletionTest extends TestCase
         }
 
         try {
-            $container = Bootstrap::buildContainer();
+            $container = $this->container = Bootstrap::buildContainer();
             $this->db = $container->get(Connection::class);
             $this->documents = $container->get(DocumentRepository::class);
             $this->submissions = $container->get(TaxSubmissionRepository::class);
@@ -262,11 +268,62 @@ final class TaxSubmissionDeletionTest extends TestCase
         self::assertSame(0, $this->countRows('tax_submission_artifacts', $submissionId));
     }
 
-    private function archiveSnapshot(int $year, int $month): int
+    /**
+     * § 32 ZoÚ u hospodářského roku: zadržení nese rok konce období, přiznání DPPO rok jeho začátku.
+     * Snímek zadrženého období smazat nejde, snímek sousedního období ano.
+     */
+    public function testHoldOnFiscalYearProtectsItsSnapshots(): void
+    {
+        $supplierId = $this->useSupplierWithPeriods([
+            [2025, '2025-07-01', '2026-06-30'],
+            [2026, '2026-07-01', '2027-06-30'],
+        ]);
+        $this->container->get(RetentionHoldRepository::class)->place($supplierId, 2026, 'tax_audit', 'Kontrola', '2026-09-01', null);
+
+        $held = $this->archiveSnapshot(2025, null, 'dppdp9');
+        $response = $this->deleteRequest($held);
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame('submission_on_retention_hold', $this->errorCode($response));
+        self::assertStringContainsString('Zadržené období: 2026.', (string) json_decode((string) $response->getBody(), true)['error']['message']);
+        self::assertNotNull($this->submissions->find($held, $supplierId));
+
+        // DPH za srpen 2025 patří do téhož zadrženého období, za srpen 2024 ne.
+        self::assertSame(409, $this->deleteRequest($this->archiveSnapshot(2025, 8))->getStatusCode());
+        self::assertSame(200, $this->deleteRequest($this->archiveSnapshot(2024, 8))->getStatusCode());
+        // Dosavadní ochrana podle roku zadržení zůstává.
+        self::assertSame(409, $this->deleteRequest($this->archiveSnapshot(2026, 8))->getStatusCode());
+        self::assertSame(200, $this->deleteRequest($this->archiveSnapshot(2027, null, 'dppdp9'))->getStatusCode());
+    }
+
+    /** Prodloužené první období (§ 3 odst. 2 ZoÚ) nese rok konce, chráněné jsou i výkazy z roku jeho začátku. */
+    public function testHoldOnProlongedPeriodProtectsReportsFromItsFirstYear(): void
+    {
+        $this->useSupplierWithPeriods([[2026, '2025-10-15', '2026-12-31']]);
+        $this->container->get(RetentionHoldRepository::class)->place($this->supplierId, 2026, 'tax_audit', 'Kontrola', '2027-02-01', null);
+
+        self::assertSame(409, $this->deleteRequest($this->archiveSnapshot(2026, null, 'dppdp9'))->getStatusCode());
+        self::assertSame(409, $this->deleteRequest($this->archiveSnapshot(2025, 11))->getStatusCode());
+        self::assertSame(200, $this->deleteRequest($this->archiveSnapshot(2025, 9))->getStatusCode());
+    }
+
+    /** @param list<array{int,string,string}> $periods označení, začátek, konec */
+    private function useSupplierWithPeriods(array $periods): int
+    {
+        $pdo = $this->db->pdo();
+        $this->supplierId = $this->createIsolatedSupplier($pdo, $this->supplierId);
+        $stmt = $pdo->prepare('INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status) VALUES (?, ?, ?, ?, "open")');
+        foreach ($periods as $period) {
+            $stmt->execute([$this->supplierId, ...$period]);
+        }
+
+        return $this->supplierId;
+    }
+
+    private function archiveSnapshot(int $year, ?int $month, string $form = 'dphdp3'): int
     {
         return $this->submissions->archive(
             $this->supplierId,
-            'dphdp3',
+            $form,
             $year,
             $month,
             null,

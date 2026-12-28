@@ -141,7 +141,8 @@ nemaže. Uplynulá lhůta znamená konec povinnosti záznamy uchovávat, ne poky
 **Zadržení skartace při kontrole nebo sporu (§ 32 zákona o účetnictví):**
 
 1. Otevřete `Nástroje → Retenční lhůty`.
-2. Klikněte na **Zadržet skartaci**, nebo u konkrétního roku na **Zadržet rok**.
+2. Klikněte na **Zadržet skartaci**, nebo u konkrétního roku na **Zadržet rok**. Rok je rok konce účetního období;
+   u hospodářského a prodlouženého roku stránka pod rokem ukazuje, od kdy do kdy období trvá.
 3. Vyplňte č. j. nebo popis řízení (například daňová kontrola FÚ) a potvrďte.
 4. Po skončení řízení zadržení uvolněte tlačítkem **Uvolnit** (po uvolnění už nic nebude bránit skartaci záznamů).
 
@@ -376,7 +377,8 @@ auditu s vypočteným datem uchování. Běžný uživatel ochranu obejít nemů
 
 Probíhající daňová kontrola nebo spor se eviduje jako **zadržení** podle § 32 zákona o účetnictví. Zadržení
 může platit pro období nebo celou firmu a uchovává důvod a spisovou značku. Aktivní zadržení blokuje smazání
-i po uplynutí běžné lhůty. Uvolnění je ruční a auditované; historický záznam nezmizí.
+i po uplynutí běžné lhůty. Zadržení období platí pro celé účetní období, i když začalo v předchozím kalendářním
+roce: kryje přiznání za toto období i výkazy DPH z jeho měsíců. Uvolnění je ruční a auditované; historický záznam nezmizí.
 
 ## 73.12 Související kapitoly
 

@@ -271,4 +271,53 @@ final class JournalRebookTest extends BankPostingTestCase
             'date_from' => self::YEAR . '-06-12', 'date_to' => self::YEAR . '-06-12']));
         self::assertSame('date_locked', ($this->items($lockedDry)['skipped'][0] ?? [])['reason_code'] ?? null, 'V zamčeném datu jen daňově neutrální přesun.');
     }
+
+    /**
+     * Hospodářský rok 1. 7. až 30. 6.: přiznání nese rok začátku období, zápis jarní části má rok o jedno vyšší.
+     * Rozhoduje období, do kterého zápis datem patří, ne rok z data.
+     */
+    public function testLockedEntryOfFiscalYearFollowsReturnOfItsAccountingPeriod(): void
+    {
+        $pdo = $this->db->pdo();
+        $label = self::YEAR - 1;
+        $pdo->prepare('UPDATE accounting_periods SET fiscal_year = ?, starts_on = ?, ends_on = ? WHERE id = ?')
+            ->execute([$label, $label . '-07-01', self::YEAR . '-06-30', $this->periodId]);
+        $map = $this->accounts->codeToIdMap($this->supplierId);
+        $entryId = $this->journal->insert([
+            'supplier_id' => $this->supplierId, 'period_id' => $this->periodId, 'entry_date' => self::YEAR . '-03-10',
+            'document_no' => 'ID-SYN-HR', 'description' => 'Syntetický náklad', 'source_type' => 'manual', 'source_id' => null,
+            'posted_at' => date('Y-m-d H:i:s'), 'posted_by' => $this->userId,
+        ], [
+            ['account_id' => $map['518']['id'], 'side' => 'debit', 'amount' => 700.0],
+            ['account_id' => $map['395']['id'], 'side' => 'credit', 'amount' => 700.0],
+        ]);
+        $pdo->prepare('INSERT INTO accounting_supplier_settings (supplier_id, locked_until) VALUES (?, ?) ON DUPLICATE KEY UPDATE locked_until = VALUES(locked_until)')
+            ->execute([$this->supplierId, self::YEAR . '-06-30']);
+        $filter = $this->filter(['from_account' => '518', 'to_account' => '513', 'side' => 'debit', 'source_types' => ['manual'],
+            'date_from' => self::YEAR . '-03-10', 'date_to' => self::YEAR . '-03-10']);
+
+        $file = function (string $form, int $year) use ($pdo): void {
+            $pdo->prepare("DELETE FROM tax_submissions WHERE supplier_id = ? AND form_code IN ('dppdp9', 'dpfdp7')")->execute([$this->supplierId]);
+            $pdo->prepare(
+                "INSERT INTO tax_submissions (supplier_id, form_code, period_year, form_variant, xml_content, xml_size_bytes, xml_sha256, status, submitted_at)
+                 VALUES (?, ?, ?, 'B', '<x/>', 4, ?, 'submitted', NOW())"
+            )->execute([$this->supplierId, $form, $year, hash('sha256', '<x/>')]);
+        };
+
+        $file('dppdp9', $label);
+        $filed = $this->items($this->dryRun($filter));
+        self::assertSame('date_locked', ($filed['skipped'][0] ?? [])['reason_code'] ?? null, json_encode($filed));
+
+        $file('dpfdp7', self::YEAR);
+        $personal = $this->items($this->dryRun($filter));
+        self::assertSame('date_locked', ($personal['skipped'][0] ?? [])['reason_code'] ?? null, 'DPFO je vždy za kalendářní rok.');
+
+        // Podané přiznání následujícího období na zápis nedopadá: běh nanečisto i ostrý zápis projdou.
+        $file('dppdp9', self::YEAR);
+        $dryId = $this->dryRun($filter);
+        self::assertCount(1, $this->items($dryId)['would_change'] ?? [], json_encode($this->items($dryId)));
+        $applyId = $this->applyRun($dryId);
+        self::assertCount(1, $this->items($applyId)['applied'] ?? [], json_encode($this->items($applyId)));
+        self::assertContains('513', array_map('strval', array_keys($this->linesByAccountCode($entryId))));
+    }
 }
