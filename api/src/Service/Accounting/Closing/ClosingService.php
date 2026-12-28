@@ -805,19 +805,20 @@ final class ClosingService
             $pendingAccount = $profile->account('result.pending_approval');
             $retainedAccounts = implode('/', array_unique([$profile->account('result.retained_profit'), $profile->account('result.retained_loss')]));
             $balance431 = round($this->closing->accountBalance($supplierId, $pendingAccount, (string) $period['ends_on']), 2);
+            $pendingResult = ($balance431 < 0 ? 'zisk ' : 'ztráta ') . number_format(abs($balance431), 2, ',', ' ') . ' Kč';
             if (abs($balance431) < 0.005 && $profile->framework === AccountingFrameworkService::CZ_504 && $this->unresolvedResult504Cells($supplierId, $period, true) !== []) {
                 throw new ClosingException('profit_not_distributed', 'Na účtu výsledku ve schvalovacím řízení zůstávají nevypořádané kombinace dimenzí. Nejprve zaznamenejte rozhodnutí o výsledku hospodaření.', 422);
             }
             if (abs($balance431) >= 0.005 && $profile->framework === AccountingFrameworkService::CZ_504) {
-                throw new ClosingException('profit_not_distributed', 'Na účtu ' . $pendingAccount . ' je nevypořádaný výsledek hospodaření '
-                    . number_format($balance431, 2, ',', ' ') . ' Kč. Před zahájením uzávěrky zaznamenejte Rozhodnutí o výsledku hospodaření (karta pod průvodcem uzávěrky), které ho vypořádá do '
+                throw new ClosingException('profit_not_distributed', 'Na účtu ' . $pendingAccount . ' je nevypořádaný výsledek hospodaření ('
+                    . $pendingResult . '). Před zahájením uzávěrky zaznamenejte Rozhodnutí o výsledku hospodaření (karta pod průvodcem uzávěrky), které ho vypořádá do '
                     . $retainedAccounts . ', fondů nebo vlastního jmění.', 422);
             }
             if (abs($balance431) >= 0.005) {
                 throw new ClosingException(
                     'profit_not_distributed',
-                    'Na účtu ' . $pendingAccount . ' je nerozdělený výsledek hospodaření ' . number_format($balance431, 2, ',', ' ')
-                    . ' Kč. Rozdělte ho (' . $pendingAccount . ' → ' . $retainedAccounts . ') ještě před zahájením uzávěrky — po zahájení '
+                    'Na účtu ' . $pendingAccount . ' je nerozdělený výsledek hospodaření (' . $pendingResult
+                    . '). Rozdělte ho (' . $pendingAccount . ' → ' . $retainedAccounts . ') ještě před zahájením uzávěrky. Po zahájení '
                     . 'se do období účtuje hůř a uzavření knih by stejně neprošlo.',
                     422,
                 );

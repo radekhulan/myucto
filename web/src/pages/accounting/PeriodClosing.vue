@@ -1027,6 +1027,21 @@ function takeoverBadge(status: string): string {
 const partnerShareBlocksClose = computed(() => !!state.value?.partnership && isClosing.value
   && ((state.value.close_blockers ?? []).includes('partner_share_stale') || step('partner_share')?.status === 'pending'))
 
+const closeBlockedByAssessment = computed(() => state.value?.accounting_framework === 'cz_504' && auth.can('accounting')
+  && ((state.value.close_blockers ?? []).includes('nonprofit_tax_assessment')
+    || (!precheckStale.value && precheckItems.value.some(c => c.key === 'nonprofit_tax_assessment' && !c.ok))))
+
+/** Krok průvodce, ve kterém se blokátor uzavření knih řeší: z hlášky se tam jde jedním klikem. */
+const closeBlockedStep = computed<ClosingStepKey | null>(() => {
+  if (!state.value || !isClosing.value) return null
+  if (!precheckStale.value && precheckItems.value.some(c => !c.ok && c.severity === 'error' && c.key !== 'nonprofit_tax_assessment')) return 'precheck'
+  if (incomeTaxStale.value) return 'income_tax'
+  if (partnerShareBlocksClose.value) return 'partner_share'
+  if ((state.value.close_blockers ?? []).includes('deferred_tax_assessment')) return 'deferred_tax'
+  return stepOrder.value.find(key => !['deferred_tax', 'close_books', 'open_next'].includes(key)
+    && stepApplicable(key) && step(key)?.status === 'pending') ?? null
+})
+
 function bookPartnerShare(partners: PartnerShareInput[]) {
   mutate(() => closingApi.runStep(periodId, 'partner_share', { row_version: rowVersion.value, partners }),
     t('accounting.closing.partner_share.booked'))
@@ -1782,6 +1797,22 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
         <template v-else-if="selected === 'provisions'">
           <AssetReserve504 v-if="state?.accounting_framework === 'cz_504' && auth.can('assets')" :period-id="periodId" :row-version="rowVersion" :can-write="auth.canWrite('accounting.periods.close')" :is-closing="isClosing" @updated="load" />
           <LegalProvisions504 v-if="state?.accounting_framework === 'cz_504'" :period-id="periodId" :row-version="rowVersion" :can-write="auth.canWrite('accounting.periods.close')" :is-closing="isClosing" @updated="load" />
+          <div v-if="state?.accounting_framework === 'cz_504' && isClosing && auth.canWrite('accounting.periods.close')" class="flex flex-wrap gap-2 border-t border-neutral-200 pt-3">
+            <template v-if="step('provisions')?.status === 'pending'">
+              <button @click="confirmStep('provisions', 'done')" :disabled="busy" :class="btnFilled('success')" data-test="provisions504-confirm">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
+                {{ t('accounting.closing.step_confirm') }}
+              </button>
+              <button v-if="!assistedEntries('provisions').length" @click="confirmStep('provisions', 'skipped')" :disabled="busy" :class="btnOutline('neutral')" data-test="provisions504-skip">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
+                {{ t('accounting.closing.step_skip') }}
+              </button>
+            </template>
+            <button v-else-if="!assistedEntries('provisions').length" @click="revertStep('provisions')" :disabled="busy" :class="btnOutline('danger')" data-test="provisions504-revert">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.uturn" /></svg>
+              {{ t('accounting.closing.revert.button') }}
+            </button>
+          </div>
           <div v-if="state?.accounting_framework !== 'cz_504' && !isClosing && step('provisions')?.status === 'pending'" class="text-sm text-neutral-500">
             {{ t('accounting.closing.assist.needs_closing') }}
           </div>
@@ -2245,11 +2276,18 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
             <div v-if="auth.canWrite('accounting.periods.close') && closeBlockedReason"
               class="rounded-md border border-warning-500/30 bg-warning-50 px-3 py-2 text-sm text-warning-800">
               {{ closeBlockedReason }}
-              <button v-if="partnerShareBlocksClose" type="button" @click="selected = 'partner_share'"
-                :class="btnOutline('neutral')" class="mt-2 whitespace-nowrap" data-test="close-goto-partner-share">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevronRight" /></svg>
-                {{ t('accounting.closing.steps.partner_share.title') }}
-              </button>
+              <div v-if="closeBlockedStep || closeBlockedByAssessment" class="mt-2 flex flex-wrap gap-2">
+                <RouterLink v-if="closeBlockedByAssessment" data-test="close-goto-assessment" class="whitespace-nowrap" :class="btnOutline('neutral')"
+                  :to="{ name: 'accounting-nonprofit-tax', params: { id: periodId }, query: assessmentRefused ? { verify: '1' } : {} }">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevronRight" /></svg>
+                  {{ t('accounting.closing.income_tax.nonprofit_assessment_fix') }}
+                </RouterLink>
+                <button v-if="closeBlockedStep" type="button" @click="selected = closeBlockedStep"
+                  :class="btnOutline('neutral')" class="whitespace-nowrap" :data-test="`close-goto-${closeBlockedStep.replace('_', '-')}`">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevronRight" /></svg>
+                  {{ t(`accounting.closing.steps.${closeBlockedStep}.title`) }}
+                </button>
+              </div>
             </div>
             <button v-if="auth.canWrite('accounting.periods.close')" @click="showCloseConfirm = true"
               :disabled="busy || !isClosing || !(state.can_close ?? true) || precheckHasErrors"
