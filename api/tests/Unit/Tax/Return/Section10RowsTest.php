@@ -71,4 +71,13 @@ final class Section10RowsTest extends TestCase
         self::assertStringContainsString('č. 2 nemá(jí) vyplněný druh příjmu', $warnings);
         self::assertStringContainsString('č. 4 nemá(jí) vyplněný kód druhu', $warnings);
     }
+
+    public function testRoundingAloneDoesNotJoinRows(): void
+    {
+        $calc = (new DpfoReturnCalculator())->compute(['expense_mode' => 'actual'], ['s10_items' => [
+            ['kind_code' => 'C', 'text' => 'Obraz', 'income' => 100.60, 'expenses' => 10],
+            ['kind_code' => 'C', 'text' => 'Loď', 'income' => 100.60, 'expenses' => 10],
+        ]], [], ['year' => 2025] + TaxConstants::forYear(2025));
+        self::assertSame(['Obraz', 'Loď'], array_column($calc['s10_items'], 'text'));
+    }
 }

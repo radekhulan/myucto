@@ -35,7 +35,8 @@ final class Section10Rows
         $merged = false;
         foreach ($groups as $indexes) {
             $separate = array_map(static fn (int $i): array => self::row($entries[$i], $entries[$i]['income'] ?? 0, $entries[$i]['expenses'] ?? 0), $indexes);
-            $joined = count($indexes) > 1 ? self::joined(array_map(static fn (int $i): array => $entries[$i], $indexes)) : null;
+            // Bez výdajů nad příjem by spojení měnilo základ jen zaokrouhlením.
+            $joined = array_sum(array_column($separate, 'disallowed_expenses')) > 0.0 ? self::joined(array_map(static fn (int $i): array => $entries[$i], $indexes)) : null;
             if ($joined !== null && self::base([$joined]) < self::base($separate)) {
                 $rows[$indexes[0]] = $joined + ['item_numbers' => array_map(static fn (int $i): int => $i + 1, $indexes)];
                 $merged = true;
@@ -98,14 +99,14 @@ final class Section10Rows
         $texts = array_values(array_unique(array_filter(array_map(self::text(...), $items), static fn (string $text): bool => $text !== '')));
         $text = implode(', ', $texts);
         if (mb_strlen($text) > self::TEXT_LENGTH) {
-            $text = (string) Section10Codebook::kindLabel(Section10Codebook::normalizeKind($items[0]['kind_code']));
+            $text = (string) Section10Codebook::kindLabel(Section10Codebook::normalizeKind($items[0]['kind_code'] ?? ''));
         }
         $codes = array_values(array_filter(array_map(static fn (array $item): string => Section10Codebook::normalizeCode($item['code'] ?? ''), $items)));
         $references = array_unique(array_filter(array_map(static fn (array $item): string => trim((string) ($item['evidence_ref'] ?? '')), $items)));
         $sum = static fn (string $part): float => (float) array_sum(array_map(static fn (array $item): float => max(0.0, round((float) ($item[$part] ?? 0), 2)), $items));
 
         return self::row([
-            'kind_code' => $items[0]['kind_code'],
+            'kind_code' => $items[0]['kind_code'] ?? '',
             'code' => $codes[0] ?? '',
             'text' => $text,
             'evidence_ref' => implode(', ', $references),

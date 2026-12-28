@@ -146,6 +146,8 @@ final class IssuancePostingBatchContext
 
     public function __destruct()
     {
+        // SQL z úklidu paměti by se vklínilo mezi cizí INSERT a lastInsertId(). Savepoint zanikne s transakcí.
+        if (gc_status()['running']) return;
         $this->close();
     }
 }
