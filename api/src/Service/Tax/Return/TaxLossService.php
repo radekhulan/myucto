@@ -609,7 +609,7 @@ final class TaxLossService
         $imported = $source !== null && $source['status'] !== 'final' && $this->importedOwner($source, $origin);
         if ($source !== null && !$imported) {
             if ($source['status'] !== 'final') $this->unsupportedPeriod();
-            $snapshot = json_decode((string) ($source['computed'] ?? ''), true);
+            $snapshot = ($source['computed'] ?? null) === null ? null : TaxReturnSnapshotJson::decode((string) $source['computed']);
             $period = $snapshot['podklady']['period'] ?? null;
             if (!is_array($period) || !(self::wholeYearPeriod($period, $origin) || self::firstShortPeriod($period, $origin, $periods))) $this->unsupportedPeriod();
         }

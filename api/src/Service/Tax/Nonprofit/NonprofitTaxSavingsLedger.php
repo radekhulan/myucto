@@ -178,7 +178,7 @@ final class NonprofitTaxSavingsLedger
     private function finalProof(int $supplier,int $snapshot):array
     {
         $q=$this->db->pdo()->prepare('SELECT * FROM income_tax_return_snapshots WHERE supplier_id=? AND id=? FOR UPDATE');$q->execute([$supplier,$snapshot]);$row=$q->fetch(PDO::FETCH_ASSOC);if(!$row||$row['business_status']!=='passed'||!hash_equals($row['source_sha256'],hash('sha256',$row['source_manifest']))||!hash_equals($row['xml_sha256'],hash('sha256',$row['xml_content'])))$this->changed();
-        $data=json_decode($row['snapshot_json'],true,flags:JSON_THROW_ON_ERROR);$manifest=json_decode($row['source_manifest'],true,flags:JSON_THROW_ON_ERROR);$nonprofit=$data['computed']['nonprofit']??null;
+        $data=\MyInvoice\Service\Tax\Return\TaxReturnSnapshotJson::decode((string)$row['snapshot_json']);$manifest=json_decode($row['source_manifest'],true,flags:JSON_THROW_ON_ERROR);$nonprofit=$data['computed']['nonprofit']??null;
         NonprofitDppoStoredProof::verify($data,$manifest,$row['xml_content']);
         if(!is_array($nonprofit)||($data['podklady']['accounting_decree']??null)!=='504'||($manifest['accounting_decree']??null)!=='504'||($nonprofit['proof_hash']??null)!==($manifest['nonprofit_proof_hash']??null))$this->changed();
         $saving=$nonprofit['saving']??[];foreach(['base_before_reduction_kc','reduction_kc','credits_entitlement_kc','rate_numerator','rate_denominator','rounding_kc']as$key)if(!is_int($saving[$key]??null))$this->changed();

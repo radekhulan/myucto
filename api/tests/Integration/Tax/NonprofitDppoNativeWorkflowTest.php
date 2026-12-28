@@ -131,6 +131,32 @@ final class NonprofitDppoNativeWorkflowTest extends TestCase
         $submission['xml_content'] = $service->buildXml($this->supplier, 2026, 'po')['xml'];
         self::assertSame($draft['nonprofit_filing_proof_hash'], $gate->submission($this->supplier, $submission, true)['filing_proof_hash']);
     }
+    /** Zabalený snímek velkého posouzení čte přiznání, kontrola podání i evidence úspory stejně jako nezabalený. */
+    public function testPackedSnapshotIsReadLikeThePlainOne(): void
+    {
+        $service = $this->container->get(TaxReturnService::class);
+        $read = $service->getReturn($this->supplier, 2026, 'po', $this->actor);
+        $draft = $service->saveInputs($this->supplier, 2026, 'po', ['nonprofit' => ['reduction_kc' => 0, 'reduction_evidence' => 'Synthetic packed snapshot']], $read['return']['row_version'], $this->actor, partial: true);
+        $final = $service->finalize($this->supplier, 2026, 'po', $draft['return']['row_version'], $this->actor, expectedNonprofitFilingProofHash: $draft['nonprofit_filing_proof_hash']);
+        $snapshotId = (int) $final['return']['final_snapshot_id'];
+        $returns = new TaxReturnRepository($this->db);
+        $plain = $returns->snapshot($this->supplier, $snapshotId)['snapshot_json'];
+        $submission = ['form_code' => 'dppdp9', 'period_year' => 2026, 'xml_content' => $service->buildXml($this->supplier, 2026, 'po')['xml']];
+        $gate = new NonprofitDppoFilingGate($this->db);
+        $proof = $gate->submission($this->supplier, $submission, true);
+
+        $packed = \MyInvoice\Service\Tax\Return\TaxReturnSnapshotJson::encode($plain, 1);
+        self::assertArrayHasKey('packed', json_decode($packed, true));
+        $this->db->pdo()->prepare('UPDATE income_tax_return_snapshots SET snapshot_json=? WHERE supplier_id=? AND id=?')->execute([$packed, $this->supplier, $snapshotId]);
+        $this->db->pdo()->prepare('UPDATE income_tax_returns SET computed=? WHERE supplier_id=? AND final_snapshot_id=?')->execute([$packed, $this->supplier, $snapshotId]);
+
+        self::assertSame($plain, $returns->snapshot($this->supplier, $snapshotId)['snapshot_json']);
+        self::assertSame($plain, $returns->find($this->supplier, 2026, 'po')['computed']);
+        self::assertSame($final['computed'], $service->getReturn($this->supplier, 2026, 'po', $this->actor)['computed']);
+        self::assertSame($proof, $gate->submission($this->supplier, $submission, true));
+        $finalProof = new \ReflectionMethod(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxSavingsLedger::class, 'finalProof');
+        self::assertSame($snapshotId, $finalProof->invoke(new \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxSavingsLedger($this->db), $this->supplier, $snapshotId)['snapshot_id']);
+    }
     /** Dodatečné 504 počítá rozdíl proti podané dani, ne proti řádnému přepočtenému po podání. */
     public function testAdditionalReturnComparesWithTheFiledTax(): void
     {

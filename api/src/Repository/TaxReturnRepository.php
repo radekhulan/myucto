@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Tax\Return\TaxReturnSnapshotJson;
 use MyInvoice\Service\Tax\Return\PaidAdvancesPrefill;
 use PDO;
 
@@ -145,7 +146,7 @@ final class TaxReturnRepository
                 AND status = \'draft\' AND row_version = ?'
         );
         $stmt->execute([
-            $this->encode($computed),
+            TaxReturnSnapshotJson::encode($computed),
             $snapshotId,
             $finalizedBy,
             $booksFingerprint,
@@ -249,7 +250,7 @@ final class TaxReturnRepository
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
-            $returnId, $supplierId, $revision, $this->encode($snapshot), $manifestJson,
+            $returnId, $supplierId, $revision, TaxReturnSnapshotJson::encode($snapshot), $manifestJson,
             hash('sha256', $manifestJson), $xml, hash('sha256', $xml),
             $businessStatus === 'passed' ? 'passed' : 'failed', $this->encode($businessErrors), $finalizedBy,
         ]);
@@ -269,7 +270,8 @@ final class TaxReturnRepository
         if ($row === false) {
             return null;
         }
-        foreach (['snapshot_json', 'source_manifest', 'business_errors'] as $key) {
+        $row['snapshot_json'] = TaxReturnSnapshotJson::decode((string) $row['snapshot_json']);
+        foreach (['source_manifest', 'business_errors'] as $key) {
             $row[$key] = $this->decode((string) $row[$key]);
         }
         $row['id'] = (int) $row['id'];
@@ -452,7 +454,7 @@ final class TaxReturnRepository
         );
         $stmt->execute([$supplierId, $year, $this->normType($type), $xmlSha256]);
         $json = $stmt->fetchColumn();
-        return $json === false ? null : $this->decode((string) $json);
+        return $json === false ? null : TaxReturnSnapshotJson::decode((string) $json);
     }
 
     /**
@@ -665,7 +667,7 @@ final class TaxReturnRepository
         $r['variant_seq'] = (int) ($r['variant_seq'] ?? 1);
         $r['status'] = (string) $r['status'];
         $r['inputs'] = $this->decode($r['inputs'] ?? null);
-        $r['computed'] = $r['computed'] === null ? null : $this->decode((string) $r['computed']);
+        $r['computed'] = $r['computed'] === null ? null : TaxReturnSnapshotJson::decode((string) $r['computed']);
         $r['final_snapshot_id'] = $r['final_snapshot_id'] === null ? null : (int) $r['final_snapshot_id'];
         $r['finalized_by'] = $r['finalized_by'] === null ? null : (int) $r['finalized_by'];
         $r['last_submission_id'] = $r['last_submission_id'] === null ? null : (int) $r['last_submission_id'];
