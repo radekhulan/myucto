@@ -25,6 +25,7 @@ final class SaldoCurrentReadLockScopeTest extends TestCase
     private ?ContainerInterface $other = null;
     /** @var array<string,array{supplier:int,client:int,invoice:int,purchase:int,payment:int,entry:int}> */
     private array $firms = [];
+    private ?int $statement = null;
 
     protected function setUp(): void
     {
@@ -51,6 +52,10 @@ final class SaldoCurrentReadLockScopeTest extends TestCase
             $other = $this->other->get(Connection::class);
             if ($other->pdo()->inTransaction()) $other->pdo()->rollBack();
             $other->close();
+        }
+        if ($this->statement !== null) {
+            $pdo->prepare('DELETE FROM invoice_payments WHERE bank_transaction_id IN (SELECT id FROM bank_transactions WHERE statement_id=?)')->execute([$this->statement]);
+            $pdo->prepare('DELETE FROM bank_statements WHERE id=?')->execute([$this->statement]);
         }
         foreach ($this->firms as $firm) {
             foreach (['activity_log', 'journal_entries', 'invoice_payments', 'invoices', 'purchase_invoices', 'clients'] as $table) {
@@ -97,6 +102,53 @@ final class SaldoCurrentReadLockScopeTest extends TestCase
         $pdo->prepare('UPDATE invoice_payments SET amount=amount+1 WHERE id=?')->execute([$writer['payment']]);
         $pdo->prepare('UPDATE clients SET city=? WHERE id=?')->execute(['Synthetic', $writer['client']]);
         self::assertTrue($pdo->inTransaction());
+    }
+
+    /**
+     * Zamykající čtení musí růst s počtem úhrad, ne s počtem úhrad krát počet faktur. Poddotaz
+     * o čerpání zálohy odpočtovým řádkem s indexem firmy procházel pro každou úhradu všechny faktury.
+     */
+    public function testCurrentReadDoesNotScanAllInvoicesForEachPayment(): void
+    {
+        $reader = $this->firms['reader'];
+        $pdo = $this->db->pdo();
+        $count = 300;
+        $pdo->beginTransaction();
+        $pdo->prepare("INSERT INTO bank_statements(supplier_id,file_name,file_hash,account_number,statement_date) VALUES (?,'synthetic',?,'1','2096-02-01')")
+            ->execute([$reader['supplier'], hash('sha256', random_bytes(16))]);
+        $this->statement = (int) $pdo->lastInsertId();
+        $transaction = $pdo->prepare("INSERT INTO bank_transactions(statement_id,posted_at,amount) VALUES (?,'2096-02-01',1000)");
+        $payment = $pdo->prepare("INSERT INTO invoice_payments(supplier_id,invoice_id,bank_transaction_id,paid_on,amount,currency,source) VALUES (?,?,?,'2096-02-01',1000,'CZK','bank')");
+        $entry = $pdo->prepare("INSERT INTO journal_entries(supplier_id,period_id,entry_date,document_no,description,source_type,source_id,posted_at)
+            SELECT supplier_id,period_id,'2096-02-01','SYNTHETIC','Synthetic','bank',?,posted_at FROM journal_entries WHERE id=?");
+        $lines = $pdo->prepare('INSERT INTO journal_entry_lines(supplier_id,entry_id,line_no,account_id,side,amount)
+            SELECT supplier_id,?,line_no,account_id,IF(side=\'debit\',\'credit\',\'debit\'),1000 FROM journal_entry_lines WHERE entry_id=?');
+        $item = $pdo->prepare("INSERT INTO invoice_items(invoice_id,description,quantity,unit_price_without_vat,vat_rate_id,vat_rate_snapshot,total_without_vat,total_vat,total_with_vat,order_index)
+            SELECT ?,'Synthetic',1,10000,(SELECT MIN(id) FROM vat_rates),0,10000,0,10000,?");
+        for ($i = 0; $i < $count; $i++) {
+            $invoice = $this->invoice($pdo, $reader['supplier'], $reader['client']);
+            $transaction->execute([$this->statement]);
+            $bank = (int) $pdo->lastInsertId();
+            $payment->execute([$reader['supplier'], $invoice, $bank]);
+            $entry->execute([$bank, $reader['entry']]);
+            $lines->execute([(int) $pdo->lastInsertId(), $reader['entry']]);
+            for ($line = 0; $line < 5; $line++) {
+                $item->execute([$invoice, $line]);
+            }
+        }
+        $pdo->commit();
+        $pdo->query('ANALYZE TABLE invoices, invoice_payments, invoice_items, journal_entries, journal_entry_lines')->fetchAll();
+
+        $saldo = $this->container->get(SaldoRepository::class);
+        $account = $saldo->resolveAccount($reader['supplier'], '311')['id'];
+        $reads = static fn (): int => (int) array_sum(array_column(
+            $pdo->query("SHOW SESSION STATUS WHERE Variable_name IN ('Handler_read_next','Handler_read_key','Handler_read_rnd_next')")->fetchAll(\PDO::FETCH_ASSOC),
+            'Value',
+        ));
+        $pdo->beginTransaction();
+        $before = $reads();
+        self::assertCount(1, iterator_to_array($saldo->iterateOpenInvoiceItems($reader['supplier'], $account, '2096-12-31', [$reader['invoice']], true)));
+        self::assertLessThan($count * 100, $reads() - $before);
     }
 
     private function zeroStatistics(): void

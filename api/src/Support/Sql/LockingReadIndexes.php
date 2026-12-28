@@ -38,6 +38,13 @@ final class LockingReadIndexes
     ];
 
     /**
+     * Poddotaz „zálohu čerpá odpočtový řádek" ({@see AdvanceDrawSql::advanceHasDrawLines()}) jde
+     * pevně od řádků zálohy k jejich faktuře. Opačné pořadí projde pro každou úhradu všechny
+     * faktury firmy, bez indexu firmy dokonce celou tabulku.
+     */
+    private const ORDERED = ['adv_ii' => 'ix_ii_advance_invoice', 'adv_f' => 'PRIMARY'];
+
+    /**
      * Doplní indexy ke každé tabulce s aliasem ve `FROM` a `JOIN` a pro tento jediný příkaz
      * vypne převod `NOT EXISTS` na předem spočtený seznam: ten by poddotaz spustil bez vazby
      * na řádek, tedy nad celou tabulkou.
@@ -46,7 +53,8 @@ final class LockingReadIndexes
     {
         return "SET STATEMENT optimizer_switch='exists_to_in=off,materialization=off,semijoin=off' FOR " . preg_replace_callback(
             '/\b(FROM|JOIN)(\s+)(' . implode('|', array_keys(self::INDEXES)) . ')(\s+)(?!ON\b|FORCE\b|WHERE\b)([a-z_]\w*)\b(?!\s+FORCE\b)/i',
-            static fn (array $m): string => "{$m[1]}{$m[2]}{$m[3]}{$m[4]}{$m[5]} FORCE INDEX (" . self::INDEXES[strtolower($m[3])] . ')',
+            static fn (array $m): string => (isset(self::ORDERED[$m[5]]) && strtoupper($m[1]) === 'JOIN' ? 'STRAIGHT_JOIN' : $m[1])
+                . "{$m[2]}{$m[3]}{$m[4]}{$m[5]} FORCE INDEX (" . (self::ORDERED[$m[5]] ?? self::INDEXES[strtolower($m[3])]) . ')',
             $sql,
         );
     }
