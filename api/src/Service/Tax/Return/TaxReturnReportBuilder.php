@@ -728,6 +728,9 @@ final class TaxReturnReportBuilder
         if ((string) ($source['variant'] ?? '') === 'dodatecne' && (int) ($source['variant_seq'] ?? 1) > 1) {
             $variantLabel .= ' č. ' . (int) $source['variant_seq'];
         }
+        if ($type === 'po' && ($d['typ_dapdpp'] ?? 'A') !== 'A') {
+            $variantLabel .= ', typ ' . $d['typ_dapdpp'] . ' (' . TaxpayerTypeCodebook::returnTypeLabel((string) $d['typ_dapdpp']) . ')';
+        }
 
         $scope = null;
         if ($type === 'po') {

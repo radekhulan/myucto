@@ -513,6 +513,11 @@ final class TaxReturnService
         if ($type === 'po' && isset($existing['inputs']['statement_pdf'])) {
             $clean['statement_pdf'] = $existing['inputs']['statement_pdf'];
         }
+        if ($type === 'po') {
+            // Den vzniku se uloží s přiznáním: záznam z ARES se po čase maže a typ přiznání by se bez něj vrátil na A.
+            $returnType = $this->dppoReturnType($supplierId, $year, (array) ($existing['inputs'] ?? []), $variant);
+            if ($returnType['first_period'] && $returnType['founded_on'] !== null) $clean['founded_on'] = $returnType['founded_on'];
+        }
         if ($nonprofit) {
             if (($userId ?? 0) <= 0) throw new TaxReturnException('nonprofit_dppo_session_required', 'Přiznání 504 vyžaduje oprávněnou uživatelskou relaci.', 403);
             $clean['puz_to_registry'] = false;
@@ -1773,6 +1778,7 @@ final class TaxReturnService
         $computation = $hasComputed
             ? ['result' => $stored['computed'], 'podklady' => (array) ($stored['podklady'] ?? []), 'warnings' => (array) ($stored['warnings'] ?? [])]
             : $this->compute($supplierId, $year, 'po', (array) $row['inputs'], $variant);
+        if (!$hasComputed) $computation['podklady']['return_type'] = ['code' => DppoReturnType::REGULAR, 'needs_choice' => false] + $computation['podklady']['return_type'];
         $computation['warnings'][] = $hasComputed
             ? 'Starší finální DPPO nemá uložené původní XML. Daň zůstává podle uloženého výpočtu, údaje firmy a přílohy se sestavují z aktuálních dat. Před podáním export ověřte.'
             : 'Starší finální DPPO nemá uložené původní XML ani výpočet. Náhled i export se sestavují z aktuálních dat. Před podáním ověřte výpočet a přílohy.';
@@ -1790,7 +1796,7 @@ final class TaxReturnService
         $amendMeta = $this->amendmentXmlMeta($type, $variant, $computation['result']);
 
         $meta = ['verze_sw' => $appVersion ?? '0', 'accounting_decree' => $supplier['tax_accounting_decree']]
-            + $this->periodMeta($computation['podklady']['period'] ?? null, $year)
+            + $this->periodMeta($computation['podklady']['period'] ?? null, $computation['podklady']['return_type']['code'] ?? DppoReturnType::REGULAR)
             + $amendMeta
             + $this->representationMeta($supplierId, null)
             // Žádost o předání Přílohy do sbírky listin (pr11_puz) — výchozí ANO, viz
@@ -1983,28 +1989,46 @@ final class TaxReturnService
      * dle §21a: A = kalendářní rok, B = hospodářský rok, D = období delší než 12 měsíců.
      *
      * @param array{starts_on?:string,ends_on?:string}|null $period
-     * @return array{zdobd_od?:string,zdobd_do?:string,typ_zo?:string}
+     * @return array{typ_dapdpp:string,zdobd_od?:string,zdobd_do?:string,typ_zo?:string}
      */
-    private function periodMeta(?array $period, int $year): array
+    private function periodMeta(?array $period, string $returnType): array
     {
+        $meta = ['typ_dapdpp' => $returnType];
         if ($period === null || empty($period['starts_on']) || empty($period['ends_on'])) {
-            return [];
+            return $meta;
         }
         $startsOn = substr((string) $period['starts_on'], 0, 10);
         $endsOn = substr((string) $period['ends_on'], 0, 10);
         $start = \DateTimeImmutable::createFromFormat('!Y-m-d', $startsOn);
         $end = \DateTimeImmutable::createFromFormat('!Y-m-d', $endsOn);
         if ($start === false || $end === false) {
-            return [];
+            return $meta;
         }
         // typ_zo §21a odvozuje {@see TaxPeriodShape} — společné místo pro metu do
         // builderu i pro varování u atypického období (dřív tu byl tichý
         // fallback na „A", takže se přiznání s nerozpoznaným obdobím vydalo bez hlesu).
-        return [
+        return $meta + [
             'zdobd_od' => $start->format('d.m.Y'),
             'zdobd_do' => $end->format('d.m.Y'),
-            'typ_zo' => TaxPeriodShape::typZo(TaxPeriodShape::classify($startsOn, $endsOn)),
+            'typ_zo' => TaxPeriodShape::typZoFor($startsOn, $endsOn, $returnType),
         ];
+    }
+
+    /**
+     * @param array<string,mixed> $inputs
+     * @return array{code:string,source:string,first_period:bool,founded_on:?string,needs_choice:bool}
+     */
+    public function dppoReturnType(int $supplierId, int $year, array $inputs, string $variant): array
+    {
+        // Opravné a dodatečné přiznání přebírá volbu z řádného, dokud nemá vlastní.
+        $regular = $variant === 'radne' ? [] : (array) ($this->returns->find($supplierId, $year, 'po')['inputs'] ?? []);
+
+        return (new DppoReturnType($this->db))->resolve(
+            $supplierId,
+            (new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->findByYear($supplierId, $year),
+            $inputs,
+            $regular,
+        );
     }
 
     /**
@@ -2523,7 +2547,8 @@ final class TaxReturnService
                     (int) ($value['assets'] ?? 0),
                     number_format((float) ($value['amount'] ?? 0), 2, ',', ' '),
                 )
-                : ($check['key'] === \MyInvoice\Service\Accounting\Closing\MisclassifiedClosingEntries::CHECK_KEY
+                : ($check['key'] === 'accounting_decree_xml' ? \MyInvoice\I18n\ErrorCatalog::lookup(AccountingDecreeService::OTHER_DECREE . $value['decree'], \MyInvoice\I18n\Locale::current())
+                    : ($check['key'] === \MyInvoice\Service\Accounting\Closing\MisclassifiedClosingEntries::CHECK_KEY
                     ? sprintf(
                         'Deník roku obsahuje %d ručních zápisů, které převádějí výsledkové účty na 710/702 (uzávěrka původního programu). '
                         . 'Výsledek hospodaření je bez nich nulový. Přeznačte je na převzatou uzávěrku nebo je stornujte, pak přiznání finalizujte.',
@@ -2534,11 +2559,11 @@ final class TaxReturnService
                             . 'Založte účetní období roku, nebo přiznání podané jinde převezměte (záložka Export, Rekonciliace proti podanému přiznání).'
                         : (in_array($check['key'], ['deduction_deadline', 'cost_corrections'], true)
                             ? implode(' ', (array) ($value['issues'] ?? []))
-                            : 'Předfinalizační kontrola ' . $check['key'] . ' blokuje finalizaci.')));
+                            : 'Předfinalizační kontrola ' . $check['key'] . ' blokuje finalizaci.'))));
         }
-        // Jen hlášky oprav nákladů jsou přeložené, ostatní zůstávají i s úvodem česky.
+        // Jen hlášky oprav nákladů a vyhlášky jsou přeložené, ostatní zůstávají i s úvodem česky.
         $intro = 'Přiznání nejde finalizovat.';
-        if (array_column($checks, 'key') === ['cost_corrections']) $intro = \MyInvoice\I18n\ErrorCatalog::lookup($intro, \MyInvoice\I18n\Locale::current());
+        if (in_array(array_column($checks, 'key'), [['cost_corrections'], ['accounting_decree_xml']], true)) $intro = \MyInvoice\I18n\ErrorCatalog::lookup($intro, \MyInvoice\I18n\Locale::current());
 
         return $intro . ' ' . implode(' ', $parts);
     }
@@ -2590,6 +2615,7 @@ final class TaxReturnService
                 // a odkaz do nastavení firmy, když chybí.
                 'legal_form' => $data['legal_form'] ?? null,
                 'period' => $data['period'],
+                'return_type' => $this->dppoReturnType($supplierId, $year, $inputs, $variant),
                 'vh' => $data['vh'],
                 'non_deductible_costs' => $data['non_deductible_costs'],
                 ...isset($data['non_deductible_groups']) ? ['non_deductible_groups' => $data['non_deductible_groups']] : [],
@@ -2616,13 +2642,13 @@ final class TaxReturnService
                     $data['loss_appendix']=DppoLossAppendix::unavailable($data['period']);
                 }
                 $data['source_manifest']['loss_appendix_hash']=$data['loss_appendix']['proof_hash'];
-                $capture = \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoStoredProof::capture($data, $inputs, $const, $this->nonprofitEntityProof($supplierId, (int) $data['period']['id']));
+                $capture = \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoStoredProof::capture($data, $inputs, $const, $this->nonprofitEntityProof($supplierId, (int) $data['period']['id']), $podklady['return_type']['code']);
                 $podklady += ['nonprofit' => $data['nonprofit'], 'statements' => $data['statements'], 'nonprofit_calculation' => $capture];
                 $podklady['source_manifest'] = $data['source_manifest'] + ['nonprofit_filing_proof_hash' => $capture['filing_proof_hash'], 'nonprofit_data_manifest_hash' => \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules::hash($data['source_manifest'])];
             }
             $warnings = array_merge($data['warnings'], $result['warnings']);
             $periodStart = (string) ($data['period']['starts_on'] ?? sprintf('%04d-01-01', $year));
-            if (!EpoFormPeriods::dppoAcceptsStart($periodStart)) {
+            if (!EpoFormPeriods::dppoAcceptsStart($periodStart, $podklady['return_type']['code'], $data['period']['ends_on'] ?? null)) {
                 $warnings[] = EpoFormPeriods::dppoUnsupportedWarning($periodStart);
             }
         } else {
@@ -2965,6 +2991,14 @@ final class TaxReturnService
                 throw new TaxReturnException('validation_failed', 'Výjimka z § 34 odst. 3 je jen vysoká škola nebo poskytovatel zdravotních služeb.', 422);
             }
             $out['loss_exception_34_3'] = $exception === '' ? null : $exception;
+            // Typ přiznání (položka 04), prázdné = podle dne vzniku firmy ({@see DppoReturnType}).
+            $returnType = $inputs['return_type'] ?? null;
+            if ($returnType !== null && $returnType !== '') {
+                if (!in_array($returnType, DppoReturnType::CHOICES, true)) {
+                    throw new TaxReturnException('validation_failed', 'Typ přiznání je A (za zdaňovací období), M (od vzniku firmy) nebo L (před změnou zdaňovacího období).', 422);
+                }
+                $out['return_type'] = $returnType;
+            }
             $out['donations'] = $this->money($inputs['donations'] ?? 0);
             // Položkové dary §20/8 (min. 2 000 Kč/dar) — preferováno před agregátem `donations`.
             $out['donation_items'] = $this->items($inputs['donation_items'] ?? []);

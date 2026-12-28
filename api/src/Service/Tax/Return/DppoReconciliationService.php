@@ -114,7 +114,11 @@ final class DppoReconciliationService
         if ($used !== [] && (float) ($result['summary']['loss_applied'] ?? 0) > 0) {
             $warnings[] = self::invalidInputsNotice('Přílohu daňových ztrát nejde sestavit, porovnání proto uložený odečet použilo bez ní: ', $used);
         }
-        foreach (array_filter([$otherCompany, $periodNotice]) as $notice) {
+        // Finální přiznání drží typ, se kterým vzniklo; přiznání z doby před volbou typu mají A.
+        $ownType = ($row['status'] ?? null) === 'final'
+            ? ($row['computed']['podklady']['return_type']['code'] ?? DppoReturnType::REGULAR)
+            : $this->service->dppoReturnType($supplierId, $year, $inputs, $variant)['code'];
+        foreach (array_filter([$otherCompany, $periodNotice, DppoReturnType::difference($parsed['typ_dapdpp'], $ownType)]) as $notice) {
             $warnings[] = ErrorCatalog::lookup($notice, Locale::current());
         }
         if (in_array($parsed['dapdpp_forma'], ['D', 'E'], true)) {
@@ -128,6 +132,7 @@ final class DppoReconciliationService
                 'dokument' => $parsed['dokument'],
                 'verze_pis' => $parsed['verze_pis'],
                 'dapdpp_forma' => $parsed['dapdpp_forma'],
+                'typ_dapdpp' => $parsed['typ_dapdpp'],
                 'typ_zo' => $parsed['typ_zo'],
                 'zdobd_od' => $parsed['zdobd_od'],
                 'zdobd_do' => $parsed['zdobd_do'],

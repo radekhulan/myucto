@@ -13,6 +13,7 @@ import { currentAppYear, useTaxYear } from '@/composables/useTaxYear'
 import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import { useToast } from '@/composables/useToast'
 import { accountingApi, type AccountingPeriod } from '@/api/accounting'
+import { clientsApi } from '@/api/clients'
 import { useSupplierStore } from '@/stores/supplier'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -280,7 +281,9 @@ const UNSUPPORTED_PREFIX = 'unsupported_'
 const regularChecks = computed(() =>
   (prefinalize.value?.checks ?? []).filter((c) => !c.key.startsWith(UNSUPPORTED_PREFIX)))
 const unsupportedCases = computed(() =>
-  (prefinalize.value?.checks ?? []).filter((c) => c.key.startsWith(UNSUPPORTED_PREFIX)))
+  (prefinalize.value?.checks ?? []).filter((c) => c.key.startsWith(UNSUPPORTED_PREFIX)
+    // Totéž už říká blokující kontrola vyhlášky, varování by tvrdilo, že finalizace projde.
+    && !(c.key === 'unsupported_accounting_decree_unsupported' && prefinalize.value?.checks.some(b => b.key === 'accounting_decree_xml'))))
 // Souhrn v hlavičce checklistu musí počítat jen to, co je pod ním vidět. Serverové
 // `summary` zahrnuje i nálezy `unsupported_*`, které mají vlastní blok nad seznamem —
 // bez přepočtu hlásila hlavička „3 blokující" nad seznamem s jediným řádkem.
@@ -313,6 +316,33 @@ function applyDonations543(amount: number) {
   switchTab('upravy')
 }
 
+/** Typ přiznání (položka 04) zjištěný serverem, platí při volbě Automaticky. */
+const resolvedReturnType = computed(() => (state.value?.podklady?.return_type as { code?: string } | undefined)?.code ?? 'A')
+const RETURN_TYPE_CASES = ['unsupported_return_type_undecided', 'unsupported_tax_period_short_calendar', 'unsupported_tax_period_atypical']
+const canChooseReturnType = computed(() => auth.canWrite('reports') && !isFinal.value)
+async function chooseReturnType(code: string) {
+  if (!canChooseReturnType.value || saving.value) return
+  inputs.return_type = code
+  dirty.value = true
+  await save()
+}
+const foundationBusy = ref(false)
+/** Den vzniku firmy z ARES: server podle něj typ přiznání určí sám. */
+async function verifyFoundation() {
+  const ic = supplierStore.currentSupplier?.ic
+  if (!ic || foundationBusy.value) return
+  foundationBusy.value = true
+  try {
+    await clientsApi.lookupAres(ic)
+    await reloadAfterAction()
+    if ((state.value?.podklady?.return_type as { needs_choice?: boolean } | undefined)?.needs_choice) toast.warning(t('taxReturn.return_type_ares_unknown'))
+  } catch (e) {
+    toast.error(apiErrorMessage(e, t('taxReturn.return_type_ares_unknown')))
+  } finally {
+    foundationBusy.value = false
+  }
+}
+
 function applyLossSuggestion() {
   if (isFinal.value) return
   inputs.loss_carryforward = taxLosses.value.suggested || 0
@@ -327,6 +357,8 @@ function blankInputs(): Record<string, any> {
       loss_carryforward: 0, donations: 0,
       // § 34 odst. 3 — výjimka o.p.s. z vyloučení odečtu ztráty (null = žádná).
       loss_exception_34_3: null,
+      // Položka 04 (null = podle dne vzniku firmy).
+      return_type: null,
       // § 34/4 — odečty na VaV (ř. 242) a odborné vzdělávání (ř. 243).
       rnd_deduction: 0, education_deduction: 0, rnd_periods: [], education_periods: [], rnd_group: [],
       disabled_employees_avg: 0, disabled_employees_severe_avg: 0,
@@ -1560,6 +1592,28 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           <div class="text-xs font-semibold uppercase mb-1">{{ t('taxReturn.unsupported_warning_badge') }}</div>
           <div>{{ caseText(c, 'message') }}</div>
           <div class="text-xs mt-1 opacity-90"><strong>{{ t('taxReturn.unsupported_action') }}:</strong> {{ caseText(c, 'action') }}</div>
+          <div v-if="RETURN_TYPE_CASES.includes(c.key) && canChooseReturnType" class="mt-2 flex flex-wrap gap-2" data-testid="return-type-actions">
+            <button v-for="code in ['M', 'A', 'L']" :key="code" type="button" :disabled="saving || loading" :class="[btnOutline('primary'), 'whitespace-nowrap']" :data-testid="`return-type-choose-${code}`" @click="chooseReturnType(code)">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
+              {{ t(`taxReturn.return_type_choose_${code}`) }}
+            </button>
+            <button v-if="c.key === 'unsupported_return_type_undecided' && supplierStore.currentSupplier?.ic" type="button" :disabled="foundationBusy || saving || loading" :class="[btnOutline('neutral'), 'whitespace-nowrap']" data-testid="return-type-ares" @click="verifyFoundation">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.search" /></svg>
+              {{ t('taxReturn.return_type_ares') }}
+            </button>
+          </div>
+          <div v-else-if="c.key === 'unsupported_return_type_before_foundation'" class="mt-2">
+            <RouterLink :to="accountingPeriodRoute(year)" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="return-type-period">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+              {{ t('taxReturn.return_type_open_period') }}
+            </RouterLink>
+          </div>
+          <div v-else-if="c.key === 'unsupported_taxpayer_type_unsupported'" class="mt-2">
+            <RouterLink :to="{ name: 'admin-settings', query: { tab: 'accounting' }, hash: '#settings-accounting-decree' }" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="taxpayer-type-settings">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
+              {{ t('taxReturn.check_open_settings') }}
+            </RouterLink>
+          </div>
         </li>
       </ul>
     </div>
@@ -1719,6 +1773,15 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
                   {{ t('taxReturn.check_deduction_deadline_open') }}
                 </button>
+              </div>
+            </template>
+            <template v-else-if="c.key === 'accounting_decree_xml' && !c.ok">
+              {{ t('taxReturn.check_accounting_decree_xml_detail', { decree: String(c.value?.decree ?? '') }) }}
+              <div class="mt-1">
+                <RouterLink :to="{ name: 'admin-settings', query: { tab: 'accounting' }, hash: '#settings-accounting-decree' }" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="accounting-decree-settings">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
+                  {{ t('taxReturn.check_open_settings') }}
+                </RouterLink>
               </div>
             </template>
             <template v-else-if="c.key === 'legal_form' && !c.ok">
@@ -1936,6 +1999,12 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           <template v-if="type === 'po'">
             <div class="bg-surface border border-neutral-200 rounded-lg p-4 space-y-3">
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <label class="text-sm md:col-span-2" data-testid="return-type">{{ t('taxReturn.return_type') }}
+                  <select v-model="inputs.return_type" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md">
+                    <option :value="null">{{ inputs.return_type ? t('taxReturn.return_type_auto') : t('taxReturn.return_type_auto_resolved', { code: resolvedReturnType }) }}</option>
+                    <option v-for="code in ['A', 'M', 'L']" :key="code" :value="code">{{ code }} - {{ t(`taxReturn.return_type_${code}`) }}</option>
+                  </select>
+                  <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.return_type_hint') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.loss_carryforward') }}
                   <TaxAmountInput v-model="inputs.loss_carryforward" :error="fieldError('loss_carryforward')" @unreadable="markUnreadable('loss_carryforward', $event)" /></label>
                 <!-- § 34 odst. 3: o.p.s. ztrátu neodečítá, kromě vysoké školy a poskytovatele zdravotních služeb. -->

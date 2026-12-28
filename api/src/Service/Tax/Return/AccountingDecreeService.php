@@ -14,6 +14,10 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoFilingGate;
 
 final class AccountingDecreeService
 {
+    /** Přiznání nese výkazy podle vyhlášky 500, firma má uloženou jinou (501 až 503, 325, 410). */
+    public const OTHER_DECREE = 'Aplikace sestavuje výkazy přiznání jen podle vyhlášky 500, závěrka firmy se podle nastavení řídí jinou, proto se XML přiznání nevydá. '
+        . 'Vyhlášku opravte v Nastavení → Daně a účetnictví → Účetní vyhláška závěrky, nebo přiznání podejte ručně v portálu EPO. Vyhláška v nastavení firmy: ';
+
     public function __construct(private readonly Connection $db) {}
 
     public function forDate(int $supplierId, string $date): string
@@ -41,11 +45,16 @@ final class AccountingDecreeService
     public function assertDppoSupported(int $supplierId, int $year, string $operation = Dppo504CapabilityService::COMPUTE): string
     {
         $period = (new AccountingPeriodRepository($this->db))->findByYear($supplierId, $year);
+        // Struktura EPO závisí na typu přiznání jen u začátku 31. 12. 2025, jinde typ netřeba zjišťovat.
+        $returnType = $period !== null && !EpoFormPeriods::dppoAcceptsStart((string) $period['starts_on'], endsOn: (string) $period['ends_on'])
+            ? (new DppoReturnType($this->db))->forPeriod($supplierId, $period)
+            : DppoReturnType::REGULAR;
         return $this->assertDppoPeriodSupported(
             $supplierId,
             (string) ($period['starts_on'] ?? sprintf('%04d-01-01', $year)),
             (string) ($period['ends_on'] ?? sprintf('%04d-12-31', $year)),
             $operation,
+            $returnType,
         );
     }
 
@@ -92,6 +101,9 @@ final class AccountingDecreeService
             // je v rozporu jen s obdobím 504, které uv_vyhl vždy zapisuje.
             $effectiveDecree = $startsOn === null ? null : $this->forDate($supplierId, $startsOn);
             if ($effectiveDecree !== null && ($declaredDecree === '' ? $effectiveDecree === '504' : $effectiveDecree !== $declaredDecree)) {
+                if ($declaredDecree === TaxpayerTypeCodebook::SUPPORTED_DECREE && $effectiveDecree !== '504') {
+                    throw new TaxReturnException('dppo_accounting_framework_not_supported', self::OTHER_DECREE . $effectiveDecree, 422);
+                }
                 throw new TaxReturnException('dppo_accounting_framework_not_supported', 'Účetní rámec v DPPO neodpovídá rámci platnému pro skutečné zdaňovací období.', 422);
             }
             if ($startsOn !== null && $endsOn !== null) {

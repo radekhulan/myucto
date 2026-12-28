@@ -13,7 +13,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Tax\Nonprofit\{NonprofitDppoAcceptanceService,NonprofitLegalProfileService,NonprofitTaxSavingsService,NonprofitDppoReadiness,NonprofitTaxAssessmentException};
-use MyInvoice\Service\Tax\Return\{AccountingDecreeService,Dppo504CapabilityService,EpoFormPeriods,TaxReturnException};
+use MyInvoice\Service\Tax\Return\{AccountingDecreeService,Dppo504CapabilityService,DppoReturnType,EpoFormPeriods,TaxReturnException};
 use MyInvoice\Infrastructure\Database\Connection;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -76,9 +76,10 @@ final class NonprofitDppoAction
     }
     private function profileState(Request $q,int $s,array $period,bool $gather):array
     {
-        $formCode=EpoFormPeriods::dppoFormCode($period['starts_on'],'A',$period['ends_on']);
+        $returnType=(new DppoReturnType($this->db))->forPeriod($s,$period);
+        $formCode=EpoFormPeriods::dppoFormCode($period['starts_on'],$returnType,$period['ends_on']);
         $accepted=$formCode!==null&&$this->acceptances->isAccepted($s,$formCode);
-        $operations=(new Dppo504CapabilityService())->capabilities($period['starts_on'],$period['ends_on'],'A',$accepted);
+        $operations=(new Dppo504CapabilityService())->capabilities($period['starts_on'],$period['ends_on'],$returnType,$accepted);
         $manifest=$operations['manifest'];unset($operations['manifest']);
         $caps=$this->capabilities($q)+['native_dppo'=>false,'calculation_ready'=>$gather?false:null,'readiness_checked'=>$gather,'filing_ready'=>false,
             'calculation_accepted'=>$accepted,'operations'=>$operations,'form_manifest'=>$manifest,'preparation_findings'=>[],'readiness_steps'=>NonprofitDppoReadiness::pending()];

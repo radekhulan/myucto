@@ -112,6 +112,10 @@ const displayedAccountingDecree = computed(() => {
   if (s?.tax_accounting_decree_is_derived && s.tax_accounting_decree_effective) return s.tax_accounting_decree_effective
   return s?.accounting_framework === 'cz_504' ? '504' : '500'
 })
+// Vyhláška uložená před přechodem na podvojné účetnictví platí dál pro přiznání za dřívější roky, musí jít opravit.
+const originalAccountingDecree = ref<string | null>(null)
+const showsEarlierDecree = computed(() => isDecreeDerived.value && supplier.value?.tax_accounting_decree_is_derived === true
+  && ['501', '502', '503', '325', '410'].includes(originalAccountingDecree.value ?? ''))
 
 function updateAccountingFramework(state: Pick<Supplier, 'id' | 'accounting_framework' | 'accounting_framework_history' | 'tax_accounting_decree_effective' | 'tax_accounting_decree_is_derived'>) {
   if (!supplier.value || supplier.value.id !== state.id) return
@@ -422,6 +426,7 @@ async function load() {
     // tak vidět hned při načtení, ne až z náhledu přiznání.
     naceResolved.value = supplier.value.cz_nace_resolved ?? null
     originalAccountingMode.value = supplier.value.accounting_mode ?? 'tax_evidence'
+    originalAccountingDecree.value = supplier.value.tax_accounting_decree ?? null
     originalFiscalStartMonth.value = supplier.value.fiscal_year_start_month ?? 1
     originalWorkReportDisplay.value = workReportDisplayKey(supplier.value.work_report_display_options)
   } finally { loading.value = false }
@@ -844,7 +849,7 @@ async function saveSupplier() {
       epo_taxpayer_code: (supplier.value as any).epo_taxpayer_code ?? '',
       tax_entity_status: (supplier.value as any).tax_entity_status ?? 'normal',
       tax_entity_status_date: (supplier.value as any).tax_entity_status_date ?? null,
-      ...(isDecreeDerived.value ? {} : { tax_accounting_decree: supplier.value.tax_accounting_decree ?? '500' }),
+      ...(isDecreeDerived.value && !showsEarlierDecree.value ? {} : { tax_accounting_decree: supplier.value.tax_accounting_decree ?? '500' }),
       ...((supplier.value.fiscal_year_start_month ?? 1) !== originalFiscalStartMonth.value
         ? { fiscal_year_start_month: supplier.value.fiscal_year_start_month ?? 1 }
         : {}),
@@ -858,6 +863,7 @@ async function saveSupplier() {
     syncSupplierStore(supplier.value)
     await saveReporting()
     originalAccountingMode.value = supplier.value.accounting_mode ?? 'tax_evidence'
+    originalAccountingDecree.value = supplier.value.tax_accounting_decree ?? null
     originalFiscalStartMonth.value = supplier.value.fiscal_year_start_month ?? 1
     originalWorkReportDisplay.value = workReportDisplayKey(supplier.value.work_report_display_options)
     if (handOffToActivation) {
@@ -2258,7 +2264,7 @@ async function confirmTaxRepDelete() {
                     <RouterLink to="/accounting/periods" class="text-primary-600 hover:underline">{{ t('settings.fiscal_year_start.first_period_link') }}</RouterLink>
                   </p>
                 </div>
-                <div v-if="supplier.taxpayer_type !== 'fo'">
+                <div v-if="supplier.taxpayer_type !== 'fo'" id="settings-accounting-decree">
                   <label class="block text-xs font-medium text-neutral-700 mb-1">{{ t('settings.income_tax_profile.accounting_decree') }}</label>
                   <p v-if="isDecreeDerived" data-test="derived-accounting-decree" class="text-sm">
                     {{ displayedAccountingDecree }} - {{ t('settings.income_tax_profile.accounting_decree_' + displayedAccountingDecree) }}
@@ -2269,6 +2275,16 @@ async function confirmTaxRepDelete() {
                     </option>
                   </select>
                   <p class="text-xs text-neutral-500 mt-1">{{ t(isDecreeDerived ? 'settings.income_tax_profile.accounting_decree_derived_hint' : 'settings.income_tax_profile.accounting_decree_hint') }}</p>
+                  <div v-if="showsEarlierDecree" class="mt-2" data-test="earlier-accounting-decree">
+                    <label class="block text-xs font-medium text-neutral-700 mb-1">{{ t('settings.income_tax_profile.accounting_decree_earlier') }}
+                      <select v-model="supplier.tax_accounting_decree" class="mt-1 w-full h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm font-normal">
+                        <option v-for="decree in ACCOUNTING_DECREES" :key="decree" :value="decree">
+                          {{ decree }} - {{ t('settings.income_tax_profile.accounting_decree_' + decree) }}
+                        </option>
+                      </select>
+                    </label>
+                    <p class="text-xs text-warning-700 mt-1">{{ t('settings.income_tax_profile.accounting_decree_earlier_hint') }}</p>
+                  </div>
                 </div>
                 <div>
                   <label class="block text-xs font-medium text-neutral-700 mb-1">{{ t('settings.income_tax_profile.entity_status') }}</label>
