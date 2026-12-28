@@ -37046,6 +37046,16 @@ paths:
                     type: object
                     properties:
                       accounting_decree: { type: string, readOnly: true, description: "Účetní vyhláška účinná pro zdaňovací období DPPO." }
+                      return_type:
+                        type: object
+                        readOnly: true
+                        description: "DPPO: typ přiznání (položka 04), který jde do XML."
+                        properties:
+                          code: { type: string, enum: [A, M, L] }
+                          source: { type: string, enum: [input, founded, default], description: "input = volba uživatele, founded = podle dne vzniku, default = A" }
+                          first_period: { type: boolean, description: První účetní období firmy v aplikaci }
+                          founded_on: { type: string, nullable: true, description: Den vzniku firmy podle ARES }
+                          needs_choice: { type: boolean, description: "První období bez známého dne vzniku, typ má potvrdit uživatel" }
                       nonprofit: { type: object, readOnly: true, description: Kanonický právní profil a potvrzené posouzení J6 včetně účetního můstku. }
                       source_manifest: { type: object, readOnly: true, description: Identita a hashe skutečných nativních účetních a právních podkladů. }
                       legal_provisions: { $ref: '#/components/schemas/LegalProvisionLedgerSummary' }
@@ -37187,6 +37197,8 @@ paths:
                           amount: { type: number, minimum: 0, description: Příjem před zdaněním v zahraničí }
                           acquisition_cost: { type: number, minimum: 0, description: Nabývací cena podílu }
                           foreign_tax: { type: number, minimum: 0, description: Zahraniční daň uznatelná k zápočtu }
+                    return_type: { type: string, nullable: true, enum: [null, A, M, L], description: "DPPO: typ přiznání (položka 04); null = M, začíná-li první účetní období dnem vzniku firmy, jinak A" }
+                    founded_on: { type: string, nullable: true, readOnly: true, description: "DPPO: den vzniku firmy, který server uložil z ARES (YYYY-MM-DD)" }
                     filing_deadline: { type: string, nullable: true, description: "DPPO: lhůta pro podání přiznání (YYYY-MM-DD); prázdné = odvodí se ze zákona" }
                     d_zjist: { type: string, nullable: true, description: "Dodatečné přiznání: datum zjištění důvodů (YYYY-MM-DD)" }
                     last_known_tax: { type: number, nullable: true, minimum: -1000000000000, maximum: 1000000000000, description: "Dodatečné přiznání: ruční poslední známá daň, má přednost před odvozenou; u DPFO záporně, byl-li jí daňový bonus, u DPPO jen nezáporná; null = odvodit stejně jako last_known_tax_suggested" }
@@ -37219,7 +37231,8 @@ paths:
         kontroly se uloží jako varování a finalizaci nezakazují. Nesplněná předfinalizační
         kontrola se severity blocker (DPPO: karta majetku v konceptu s odpisy na 551
         v převzatém deníku roku; firma s podvojným účetnictvím bez účetního období roku;
-        odpočet v tabulce F uplatněný nebo převáděný po lhůtě § 34 odst. 4 ZDP)
+        odpočet v tabulce F uplatněný nebo převáděný po lhůtě § 34 odst. 4 ZDP;
+        uložená účetní vyhláška 501, 502, 503, 325 nebo 410 u roku mimo podvojné účetnictví)
         finalizaci zakáže chybou 422 prefinalize_blocked. Nová finalizace
         po znovuotevření vytváří další revizi snapshotu. Nativní504 navíc vyžaduje session, shodný nonprofit_filing_proof_hash z posledního výpočtu a úspěšné nativní XSD. Změna jakéhokoli právního či účetního důkazu vrací409. Skutečná úspora§20(7) se ukládá atomicky se snapshotem.
       requestBody:
@@ -37284,7 +37297,9 @@ paths:
         organizace) a period_status se stavem missing u firmy s podvojným účetnictvím (500 i 504)
         bez účetního období roku; value.filed_import=true nabízí převzetí podaného přiznání.
         Blokující je i deduction_deadline (DPPO): value.issues vyjmenuje nároky tabulky F po lhůtě
-        3 nebo 5 období včetně postupu opravy. U DPPO 504 je blokující i invalid_inputs: value.issues vyjmenuje uložené
+        3 nebo 5 období včetně postupu opravy. Blokující accounting_decree_xml (DPPO mimo podvojné účetnictví) vrací
+        ve value.decree uloženou vyhlášku, pro kterou by se finální XML nevydalo; ve výsledku je, jen když přiznání nese výkazy.
+        U DPPO 504 je blokující i invalid_inputs: value.issues vyjmenuje uložené
         vstupy, které zneplatnila pozdější změna jinde, s částkou a limitem nebo důvodem. Blokující je u DPPO 504
         i cost_corrections: oprava nákladu má v daňovém posouzení jiné zacházení než původní náklad a základ daně
         kvůli tomu vychází nižší, nebo to nejde vyloučit. Kontrola cost_corrections_review je upozornění na opravy k ověření;
@@ -37344,7 +37359,7 @@ paths:
         '409': { description: 'DPFO chybí finální XML snapshot. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '413': { description: 'database_packet_limit: databáze nepřijala tak velké přiznání (max_allowed_packet)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '500': { description: Build XML selhal, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '422': { description: "Finalizované DPPO nese v XML jinou účetní vyhlášku (`uv_vyhl`), než jaká firmě platí na začátku zdaňovacího období (`dppo_accounting_framework_not_supported`). Typicky firma bez podvojného účetnictví s ručně zadanou vyhláškou jinou než 500. Další kódy vracejí chyby výpočtu a podmínky rámce 504 (`nonprofit_dppo_*`).", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "Finalizované DPPO nese v XML jinou účetní vyhlášku (`uv_vyhl`), než jaká firmě platí na začátku zdaňovacího období (`dppo_accounting_framework_not_supported`), například po změně vyhlášky v nastavení nebo účetního rámce. Novou finalizaci s vyhláškou jinou než 500 nebo 504 zastaví kontrola accounting_decree_xml. Další kódy vracejí chyby výpočtu a podmínky rámce 504 (`nonprofit_dppo_*`).", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/statement-pdf:
     parameters:
@@ -37431,6 +37446,7 @@ paths:
                     type: object
                     properties:
                       dokument: { type: string, enum: [DP9, D10, ''] }
+                      typ_dapdpp: { type: string, description: "Typ přiznání (položka 04) nahraného podání; liší-li se od přiznání v aplikaci, warnings na to upozorní" }
                   diff: { type: object }
                   table_b: { type: object }
                   deductions: { $ref: '#/components/schemas/DppoFiledDeductionDetails' }
@@ -44903,7 +44919,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '422': { description: "Finalizované DPPO nese v XML jinou účetní vyhlášku (`uv_vyhl`), než jaká firmě platí na začátku zdaňovacího období (`dppo_accounting_framework_not_supported`). Typicky firma bez podvojného účetnictví s ručně zadanou vyhláškou jinou než 500. Další kódy vracejí chyby výpočtu a podmínky rámce 504 (`nonprofit_dppo_*`).", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "Finalizované DPPO nese v XML jinou účetní vyhlášku (`uv_vyhl`), než jaká firmě platí na začátku zdaňovacího období (`dppo_accounting_framework_not_supported`), například po změně vyhlášky v nastavení nebo účetního rámce. Novou finalizaci s vyhláškou jinou než 500 nebo 504 zastaví kontrola accounting_decree_xml. Další kódy vracejí chyby výpočtu a podmínky rámce 504 (`nonprofit_dppo_*`).", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/eshop/product-masters/{id}/{operation}:
     post:
@@ -65442,7 +65458,7 @@ components:
             řetězec se uloží jako `null` (= účetní typ poplatníka nepotvrdila).
         tax_entity_status: { type: string, enum: [normal, liquidation, insolvency, transformation], default: normal }
         tax_entity_status_date: { type: [string, "null"], format: date }
-        tax_accounting_decree: { type: string, enum: ["500", "501", "502", "503", "504", "325", "410"], default: "500", description: "Uložený ruční údaj pro daňovou evidenci. V podvojném účetnictví jej nahrazuje vyhláška odvozená z účinného účetního rámce; ruční hodnota zůstává zachována." }
+        tax_accounting_decree: { type: string, enum: ["500", "501", "502", "503", "504", "325", "410"], default: "500", description: "Uložený ruční údaj pro daňovou evidenci. V podvojném účetnictví jej nahrazuje vyhláška odvozená z účinného účetního rámce; ruční hodnota zůstává zachována a platí pro přiznání za roky před podvojným účetnictvím. Uložit ji lze v obou režimech." }
         tax_investment_incentive: { type: boolean }
         tax_atad_cfc: { type: boolean }
         tax_public_benefit: { type: boolean }
@@ -65667,7 +65683,7 @@ components:
             společnost, 7 část období základní investiční fond). `null` = účetní typ
             poplatníka nepotvrdila; přiznání se pak staví jako pro typ 1. Aplikace
             umí sestavit přiznání jen pro typ 1 — u ostatních upozorní, finalizaci nezastaví. V účetním
-            rámci 504 se pole nepoužije, typ 1 nebo 3 určí právní profil organizace.
+            rámci 504 určí typ 1 nebo 3 právní profil organizace, na jiný uložený typ (například 2) přiznání upozorní.
         tax_entity_status:
           type: string
           enum: [normal, liquidation, insolvency, transformation]
@@ -65678,7 +65694,7 @@ components:
           type: string
           enum: ["500", "501", "502", "503", "504", "325", "410"]
           default: "500"
-          description: "Uložený ruční údaj pro daňovou evidenci. Při přepnutí na podvojné účetnictví zůstává zachován; přiznání se tam řídí účetním rámcem, kontrola přiznání ale v rámci 500 na uloženou vyhlášku 501 až 503 dál upozorňuje."
+          description: "Uložený ruční údaj pro daňovou evidenci. Při přepnutí na podvojné účetnictví zůstává zachován; přiznání se tam řídí účetním rámcem, kontrola přiznání ale v rámci 500 na uloženou vyhlášku 501 až 503, 325 nebo 410 dál upozorňuje. Hodnotu lze uložit v obou režimech."
         tax_accounting_decree_effective:
           type: string
           enum: ["500", "501", "502", "503", "504", "325", "410"]
