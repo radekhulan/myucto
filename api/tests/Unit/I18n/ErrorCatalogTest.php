@@ -154,7 +154,7 @@ final class ErrorCatalogTest extends TestCase
             'Účetní podklady obsahují řádky fondu (účet 911), které posouzení J6 tohoto období nezná. Potvrďte posouzení J6 období znovu. V uzavřeném období to jde až po jeho otevření; když už otevřít nejde, opravu řeší dodatečné přiznání připravené mimo tento výpočet.',
             'Pro přesnou alokaci ztráty chybějí ověřené konstanty.',
             'Vypočtený odpočet ztráty nelze celý přiřadit k evidovaným ztrátám. Opravte výši odpočtu nebo doplňte evidenci.',
-            'Přesná alokace ztráty vyžaduje doložený řetězec kalendářních zdaňovacích období. Hospodářská, zkrácená nebo neúplná období tato evidence zatím nerozlišuje.',
+            'Přesná alokace ztráty vyžaduje souvislou řadu účetních období od vzniku ztráty po rok uplatnění. V řadě chybí období, nebo je uprostřed zkrácené či prodloužené. Zkontrolujte ji v Nástroje → Uzávěrka.',
             'Vlastník nebo stav uplatnění daňové ztráty není průkazný. Evidence se nezměnila.',
             'Předchozí období je posouzené ve stránkovaném formátu. Navazující posouzení potvrďte také stránkovanou cestou.',
             'Posouzení má příliš mnoho řádků pro jeden výpočet DPPO 504.',

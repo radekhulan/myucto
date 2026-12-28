@@ -1394,6 +1394,26 @@ final class ClosingPrepaidExpenseAccrualTest extends TestCase
         self::assertEqualsWithDelta((float) $schedule[1]['amount'], $this->balance381AsOf('2092-12-31'), 0.005);
     }
 
+    /** Hospodářský rok 7/2091 - 6/2092: harmonogram jde po účetních obdobích a sedí na skutečné rozpuštění. */
+    public function testFiscalYearScheduleFollowsAccountingPeriods(): void
+    {
+        $this->db->pdo()->prepare("UPDATE accounting_periods SET starts_on = '2091-07-01', ends_on = '2092-06-30' WHERE id = ? AND supplier_id = ?")
+            ->execute([$this->periodId, $this->supplierId]);
+        $pi = $this->purchase('PF-2091-HR', 73100.00, '2091-11-15');
+        $this->item($pi, 73100.00, '2091-07-01', '2093-06-30', '548');
+        $this->postPurchaseExpense($pi, '548', 73100.00, '2091-11-15');
+
+        $item = $this->closing->prepaidExpenseAccrualPreview($this->supplierId, $this->periodId)['items'][0];
+        self::assertSame(36500.0, (float) $item['deferred_amount']);
+        self::assertSame([['fiscal_year' => 2092, 'amount' => 36500.0]], $item['release_schedule']);
+
+        $this->driveCloseWithAccrual();
+        $this->closing->closeBooks($this->supplierId, $this->periodId, $this->rv(), $this->meta());
+        $open = $this->closing->openNext($this->supplierId, $this->periodId, $this->rv(), $this->meta());
+        self::assertEqualsWithDelta(36500.0,
+            $this->sideAmount($this->entryLines((int) $open['prepaid_expense_release_entry_id']), '381', 'credit'), 0.001);
+    }
+
     // ── Task 10 předpoklad: accrual vstupuje do VH před zdaněním ────────────────
 
     public function testAccrualIncreasesProfitBeforeTax(): void

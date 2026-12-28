@@ -16,6 +16,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { accountingApi } from '@/api/accounting'
 import { reportsApi, type RelatedPartyOverview, type RelatedPartyAdjustments } from '@/api/reports'
 import { apiErrorMessage } from '@/api/errors'
 import { useYearOptions } from '@/composables/useYearOptions'
@@ -39,12 +40,21 @@ const error = ref('')
 
 const canWrite = computed(() => auth.canWrite('reports.finalize'))
 
+// Úprava podle § 23/7 patří do zdaňovacího období, takže i transakce jdou po hranicích účetního období.
+const bounds = ref({ from: '', to: '' })
+async function periodBounds(fiscalYear: number) {
+  // Bez podvojného účetnictví období nejsou a platí kalendářní rok.
+  const period = (await accountingApi.listPeriods().catch(() => [])).find(p => p.fiscal_year === fiscalYear)
+  return { from: period?.starts_on ?? `${fiscalYear}-01-01`, to: period?.ends_on ?? `${fiscalYear}-12-31` }
+}
+
 async function load() {
   loading.value = true
   error.value = ''
   try {
+    bounds.value = await periodBounds(year.value)
     const [ov, adj] = await Promise.all([
-      reportsApi.relatedParties(`${year.value}-01-01`, `${year.value}-12-31`),
+      reportsApi.relatedParties(bounds.value.from, bounds.value.to),
       reportsApi.relatedPartyAdjustments(year.value),
     ])
     overview.value = ov
@@ -158,6 +168,7 @@ onMounted(load)
       <div>
         <h1 class="text-2xl font-semibold">{{ t('reports.relatedParties.title') }}</h1>
         <p class="text-sm text-neutral-500 mt-0.5">{{ t('reports.relatedParties.subtitle') }}</p>
+        <p v-if="bounds.from && (bounds.from !== `${year}-01-01` || bounds.to !== `${year}-12-31`)" class="text-sm text-neutral-500 mt-0.5" data-testid="related-parties-period">{{ t('reports.relatedParties.period', { from: fmtDate(bounds.from), to: fmtDate(bounds.to) }) }}</p>
       </div>
       <select v-model.number="year" class="h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
         <option v-for="y in yearOptions" :key="y" :value="y">{{ y }}</option>

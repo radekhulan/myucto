@@ -7,6 +7,7 @@ namespace MyInvoice\Tests\Unit\Service\Accounting;
 use MyInvoice\Service\Accounting\Accrual\AccrualScheduleCalculator;
 use MyInvoice\Service\Accounting\Closing\AccrualDeferralService;
 use MyInvoice\Service\Accounting\Closing\ClosingService;
+use MyInvoice\Service\Accounting\FiscalCalendar;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -54,7 +55,7 @@ final class AccrualScheduleCalculatorTest extends TestCase
     public function testFiscalYearTranchesTelescopeToDeferral(float $net, string $from, string $to): void
     {
         $asOf = '2091-12-31';
-        $tranches = AccrualScheduleCalculator::fiscalYearTranches($net, $from, $to, 2092);
+        $tranches = AccrualScheduleCalculator::fiscalYearTranches($net, $from, $to, $asOf, FiscalCalendar::calendar());
         $sum = 0.0;
         foreach ($tranches as $tranche) {
             $fy = $tranche['fiscal_year'];
@@ -66,6 +67,13 @@ final class AccrualScheduleCalculatorTest extends TestCase
             $sum = round($sum + $tranche['amount'], 2);
         }
         self::assertSame(AccrualScheduleCalculator::deferredAmount($net, $from, $to, $asOf), $sum);
+    }
+
+    #[DataProvider('periods')]
+    public function testFiscalYearTranchesOfFiscalCalendarTelescopeToo(float $net, string $from, string $to): void
+    {
+        $tranches = AccrualScheduleCalculator::fiscalYearTranches($net, $from, $to, '2092-06-30', new FiscalCalendar(7));
+        self::assertSame(AccrualScheduleCalculator::deferredAmount($net, $from, $to, '2092-06-30'), round(array_sum(array_column($tranches, 'amount')), 2));
     }
 
     #[DataProvider('periods')]

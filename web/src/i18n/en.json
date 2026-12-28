@@ -27079,6 +27079,7 @@
         "cross_currency_manual_only": "Confirm cross-currency transfers with a manual entry.",
         "period_overlap": "The period overlaps an existing period.",
         "period_gap": "The following period does not immediately follow the closed period.",
+        "next_period_label_taken": "The next period cannot be opened: another period already carries that year label. MyÚčto cannot yet keep two accounting periods starting in the same calendar year. Check the end of the period being closed, or contact support.",
         "previous_period_open": "The previous period must be closed first.",
         "previous_period_before_accounting_start": "The previous period lies entirely before accounting started and stayed open because of a document with an old date. Run the pre-checks: the check \"The previous period is not closed\" lists its entries and how to empty and delete the period.",
         "closing_unbalanced_702": "The closing entry is not balanced (final balance sheet account 702) — check the journal.",
@@ -36961,6 +36962,7 @@
     "relatedParties": {
       "title": "Related parties and arm's-length prices",
       "subtitle": "§ 36a VAT Act and § 23(7) Income Tax Act — related-party transactions and tax base adjustment",
+      "period": "Accounting period {from} – {to}",
       "explainer_title": "What the system claims and what it does not",
       "explainer_body": "A deviation is computed only where a comparison exists — that is, when the same item was also sold to unrelated parties; the median is used so a one-off clearance sale does not skew the result. Where no comparison exists, the system does NOT know the arm's-length price and does not claim one: documenting it is up to the accountant. The system never adjusts the tax base on its own — § 23(7) requires it only when the difference is not satisfactorily documented.",
       "deviations_title": "Measurable price deviations",

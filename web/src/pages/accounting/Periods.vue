@@ -87,6 +87,13 @@ const form = reactive({
   ends_on: `${currentYear}-12-31`,
 })
 
+/** Začátek účetního roku. Po přechodném období do 31. 12. je to leden, i když v nastavení firmy zůstal hospodářský rok. */
+function companyStartMonth(): number {
+  const ends = periods.value.map(p => String(p.ends_on ?? '')).sort()
+  if (ends.at(-1)?.endsWith('-12-31') && ends.some(end => !end.endsWith('-12-31'))) return 1
+  return supplierStore.currentSupplier?.fiscal_year_start_month ?? 1
+}
+
 function openCreate(year: number = currentYear) {
   error.value = ''
   Object.assign(form, defaultBounds(year))
@@ -116,7 +123,7 @@ function defaultBounds(year: number): { fiscal_year: number, starts_on: string, 
     }
   }
   // Bez navazujícího období rozhoduje nastavení firmy „Účetní rok začíná" (1 = kalendářní).
-  const month = supplierStore.currentSupplier?.fiscal_year_start_month ?? 1
+  const month = companyStartMonth()
   if (month > 1 && month <= 12) {
     const mm = String(month).padStart(2, '0')
     const end = new Date(Date.UTC(year + 1, month - 1, 1))
@@ -132,7 +139,7 @@ function defaultBounds(year: number): { fiscal_year: number, starts_on: string, 
 function fiscalYearOfStart(startsOn: string | null | undefined): number | null {
   const m = /^(\d{4})-(\d{2})-\d{2}$/.exec(startsOn ?? '')
   if (!m) return null
-  const startMonth = supplierStore.currentSupplier?.fiscal_year_start_month ?? 1
+  const startMonth = companyStartMonth()
   const year = Number(m[1])
   return startMonth > 1 && Number(m[2]) < startMonth ? year - 1 : year
 }

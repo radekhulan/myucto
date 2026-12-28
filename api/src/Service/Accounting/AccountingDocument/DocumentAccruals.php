@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting\AccountingDocument;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\Accrual\AccrualAgendaGuard;
 use MyInvoice\Service\Accounting\Accrual\AccrualItemRepository;
 use MyInvoice\Service\Accounting\Accrual\AccrualScheduleCalculator;
 use MyInvoice\Service\Accounting\Closing\AccrualDeferralService;
 use MyInvoice\Service\Accounting\Closing\ClosingException;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
+use MyInvoice\Service\Accounting\FiscalCalendar;
 
 /**
  * Časové rozlišení dokladu na straně „Účetní doklad": řádky s obdobím od–do, kolik z nich
@@ -77,7 +79,7 @@ final class DocumentAccruals
         $costDate = (string) ($pi['effective_cost_date'] ?? $pi['tax_date'] ?? $pi['issue_date']);
         $periods = $this->periods($supplierId);
         $closing = $this->closingEntries($supplierId, 'prepaid_expense_accrual', $periods);
-        $origin = self::periodOf($periods, $costDate);
+        $origin = self::periodOf($periods, $costDate, $this->calendar($supplierId));
         $deferredByClosing = $origin['id'] !== null && isset($closing[(int) $origin['id']]);
         $snapshot = $deferredByClosing ? $this->stepSnapshot((int) $origin['id'], 'prepaid_expense_accrual') : null;
         $storedCosts = $origin['id'] !== null ? $this->storedItemCosts((int) $origin['id']) : null;
@@ -193,8 +195,9 @@ final class DocumentAccruals
 
         $rows = [];
         $snapshots = [];
+        $calendar = $this->calendar($supplierId);
         foreach ($sources as $source) {
-            $origin = self::periodOf($periods, $source['entry_date']);
+            $origin = self::periodOf($periods, $source['entry_date'], $calendar);
             $originId = $origin['id'] !== null && isset($closing[(int) $origin['id']]) ? (int) $origin['id'] : null;
             if ($originId !== null && !array_key_exists($originId, $snapshots)) {
                 $snapshots[$originId] = $this->stepSnapshot($originId, self::KINDS[$kind]['source']);
@@ -330,12 +333,12 @@ final class DocumentAccruals
     }
 
     /**
-     * Období firmy, do kterého padá den; mimo založená období kalendářní rok.
+     * Období firmy, do kterého padá den; mimo založená období účetní rok podle kalendáře firmy.
      *
      * @param list<array{id:?int, starts_on:string, ends_on:string}> $periods
      * @return array{id:?int, starts_on:string, ends_on:string}
      */
-    public static function periodOf(array $periods, string $date): array
+    public static function periodOf(array $periods, string $date, ?FiscalCalendar $calendar = null): array
     {
         $date = substr($date, 0, 10);
         foreach ($periods as $p) {
@@ -343,8 +346,14 @@ final class DocumentAccruals
                 return $p;
             }
         }
-        $year = substr($date, 0, 4);
-        return ['id' => null, 'starts_on' => $year . '-01-01', 'ends_on' => $year . '-12-31'];
+        $calendar ??= FiscalCalendar::calendar();
+        $year = $calendar->fiscalYearOfDate($date);
+        return ['id' => null, 'starts_on' => $calendar->periodStart($year), 'ends_on' => $calendar->periodEnd($year)];
+    }
+
+    private function calendar(int $supplierId): FiscalCalendar
+    {
+        return (new AccountingPeriodRepository($this->db))->fiscalCalendar($supplierId);
     }
 
     /** @return array{id:null, starts_on:string, ends_on:string} */
@@ -371,12 +380,13 @@ final class DocumentAccruals
     {
         $account = $this->deferrals->deferralAccount($supplierId, self::KINDS[$kind]['rule']);
         $base = $kind === 'deferred_revenue' ? ClosingSourceId::DEFERRED_REVENUE_RELEASE_BASE : ClosingSourceId::PREPAID_EXPENSE_RELEASE_BASE;
+        $calendar = $this->calendar($supplierId);
         foreach ($rows as &$row) {
             $row['tranches'] = [];
             if ($row['basis'] === null) {
                 continue;
             }
-            $origin = self::periodOf($periods, $row['cost_date']);
+            $origin = self::periodOf($periods, $row['cost_date'], $calendar);
             $tranches = self::trancheSum($row['parts'] ?? [(float) $row['basis']], $row['from'], $row['to'], $periods, $origin);
             $deferred = round((float) $row['basis'] - $tranches[0]['amount'], 2);
             // Slib jen tam, kde krok odkladu období dokladu teprve proběhne (období otevřené nebo

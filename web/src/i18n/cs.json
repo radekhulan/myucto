@@ -27079,6 +27079,7 @@
         "cross_currency_manual_only": "Převod mezi měnami potvrďte ručním zápisem.",
         "period_overlap": "Období se překrývá s existujícím obdobím.",
         "period_gap": "Následující období nenavazuje přesně na konec uzavíraného období.",
+        "next_period_label_taken": "Následující období nejde otevřít: označení daného roku už má jiné období. Dvě účetní období začínající v témže kalendářním roce zatím MyÚčto vést neumí. Zkontrolujte konec uzavíraného období, případně napište podpoře.",
         "previous_period_open": "Předchozí období musí být nejprve uzavřeno.",
         "previous_period_before_accounting_start": "Předchozí období leží celé před začátkem účetnictví a zůstalo otevřené kvůli dokladu se starým datem. Spusťte předběžné kontroly: u kontroly „Předchozí období není uzavřené\" najdete jeho zápisy a postup, jak období vyprázdnit a smazat.",
         "closing_unbalanced_702": "Uzávěrkový zápis není vyrovnaný (konečný účet rozvažný 702) - zkontrolujte deník.",
@@ -36961,6 +36962,7 @@
     "relatedParties": {
       "title": "Spojené osoby a ceny obvyklé",
       "subtitle": "§ 36a ZDPH a § 23 odst. 7 ZDP - transakce se spojenými osobami a úprava základu daně",
+      "period": "Účetní období {from} – {to}",
       "explainer_title": "Co systém tvrdí a co ne",
       "explainer_body": "Odchylku spočítá jen tam, kde má srovnání - tedy když totéž prodával i nespojeným osobám; porovnává se s mediánem, aby ojedinělý výprodej výsledek nezkreslil. Kde srovnání není, cenu obvyklou systém NEZNÁ a netvrdí ji: doložit ji musí účetní. Úpravu základu daně systém nikdy neprovede sám - § 23/7 ji ukládá jen tehdy, když rozdíl není uspokojivě doložen.",
       "deviations_title": "Měřitelné cenové odchylky",

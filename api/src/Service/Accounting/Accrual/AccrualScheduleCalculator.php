@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Accrual;
 
+use MyInvoice\Service\Accounting\FiscalCalendar;
+
 /**
  * Jediný výpočet rovnoměrného rozpouštění časového rozlišení podle dnů včetně obou krajů.
  *
@@ -102,21 +104,24 @@ final class AccrualScheduleCalculator
     }
 
     /**
-     * EP-15: harmonogram rozpouštění po kalendářních rocích od `$firstYear` do roku konce
-     * období: kolik se uzná v každém roce. Roky s nulovou tranší se vynechají. Σ tranší =
-     * základ − kumulativně uznáno k 31. 12. roku před `$firstYear` (telescopuje).
+     * EP-15: harmonogram rozpouštění po účetních obdobích firmy navazujících na uzavírané
+     * období (konec `$closedOn`): kolik se uzná v každém z nich. Období s nulovou tranší se
+     * vynechají. Σ tranší = odložená částka k `$closedOn` (telescopuje).
      *
      * @return list<array{fiscal_year:int, amount:float}>
      */
-    public static function fiscalYearTranches(float $netCzk, string $from, string $to, int $firstYear): array
+    public static function fiscalYearTranches(float $netCzk, string $from, string $to, string $closedOn, FiscalCalendar $calendar): array
     {
         $schedule = [];
-        $toYear = (int) substr($to, 0, 4);
-        for ($fy = $firstYear; $fy <= $toYear; $fy++) {
-            $rel = self::recognizedBetween($netCzk, $from, $to, ($fy - 1) . '-12-31', $fy . '-12-31');
+        $after = $closedOn;
+        while ($after < $to) {
+            $fiscalYear = $calendar->fiscalYearOfDate((new \DateTimeImmutable($after))->modify('+1 day')->format('Y-m-d'));
+            $through = $calendar->periodEnd($fiscalYear);
+            $rel = self::recognizedBetween($netCzk, $from, $to, $after, $through);
             if ((int) round($rel * 100) !== 0) {
-                $schedule[] = ['fiscal_year' => $fy, 'amount' => $rel];
+                $schedule[] = ['fiscal_year' => $fiscalYear, 'amount' => $rel];
             }
+            $after = $through;
         }
         return $schedule;
     }
