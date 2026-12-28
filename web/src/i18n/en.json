@@ -23670,7 +23670,7 @@
       "document_list_preparing": "Preparing…",
       "document_package": {
         "title": "Supporting documents package (ZIP)",
-        "hint": "The package contains the same document list with columns linking to the folder and showing the document status, the original documents and attachments you have access to for each row, and a Checklist sheet. It is prepared in the background and can be downloaded for 7 days.",
+        "hint": "The package contains the same document list with columns linking to the folder and showing the document status and payment, the original documents and attachments you have access to for each row, and the Checklist and Payments sheets (payment details of received documents, without proofs of payment). It is prepared in the background and can be downloaded for 7 days.",
         "include_accounting_document": "Add the accounting document (PDF) to each row",
         "with_accounting_document": "with accounting document",
         "start": "Prepare package",

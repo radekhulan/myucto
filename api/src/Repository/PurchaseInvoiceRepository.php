@@ -468,54 +468,94 @@ final class PurchaseInvoiceRepository
      */
     public function settlementRows(int $invoiceId, int $supplierId): array
     {
-        $sql = "SELECT 'bank' AS channel, DATE(pmbt.posted_at) AS paid_on,
+        return array_map(static fn (array $r): array => [
+            'channel' => $r['channel'], 'date' => $r['date'], 'reference' => $r['reference'], 'amount' => $r['amount'],
+        ], $this->settlementRowsFor([$invoiceId], $supplierId)[$invoiceId] ?? []);
+    }
+
+    /**
+     * Tytéž řádky dávkově pro víc dokladů firmy, navíc s vazbou na zdroj: `source_id` je pohyb,
+     * pokladní doklad, dohoda, zápočet proti účtu nebo protějšek zápočtu dobropisu (`outside`
+     * zdroj nemá). U banky `matched_amount` (díl pohybu v měně pohybu, bez znaménka) a `posted`
+     * (živý zaúčtovaný zápis pohybu, stejná podmínka jako kurz v bankAmountSql()).
+     * Řádky dokladu jdou podle data (bez data na konci), pak podle kanálu a zdroje.
+     *
+     * {@see \MyInvoice\Repository\FxSettlementEvidenceRepository} čte úhrady k datu včetně storen
+     * pro kurzové rozdíly; je to jiný účel, proto se s tímto výčtem nesjednocuje.
+     *
+     * @param list<int> $invoiceIds
+     * @return array<int, list<array{channel:string, date:?string, reference:?string, amount:float,
+     *                               source_id:?int, matched_amount:?float, posted:?bool}>> ID dokladu → řádky
+     */
+    public function settlementRowsFor(array $invoiceIds, int $supplierId): array
+    {
+        $out = [];
+        foreach (array_chunk(array_values(array_unique($invoiceIds)), 500) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            $sql = "SELECT pi.id AS doc_id, 1 AS seq, 'bank' AS channel, DATE(pmbt.posted_at) AS paid_on,
                        CONCAT('výpis ', COALESCE(NULLIF(pmbs.statement_number, ''), CONCAT('#', pmbt.statement_id))) AS reference,
-                       " . PurchaseSettledExpr::bankAmountSql('pm', 'pmbt', 'pmbs', 'pi', 'pmdc') . " AS amount
+                       " . PurchaseSettledExpr::bankAmountSql('pm', 'pmbt', 'pmbs', 'pi', 'pmdc') . " AS amount,
+                       pm.bank_transaction_id AS source_id, pm.id AS row_id, pm.amount AS matched_amount,
+                       EXISTS (SELECT 1 FROM journal_entries pmje
+                                WHERE pmje.supplier_id = pm.supplier_id AND pmje.source_type = 'bank'
+                                  AND pmje.source_id = pm.bank_transaction_id
+                                  AND pmje.posted_at IS NOT NULL AND pmje.reversed_by IS NULL) AS posted
                   FROM purchase_invoices pi
                   JOIN payment_matches pm ON pm.supplier_id = pi.supplier_id AND pm.purchase_invoice_id = pi.id
              LEFT JOIN bank_transactions pmbt ON pmbt.id = pm.bank_transaction_id
              LEFT JOIN bank_statements pmbs ON pmbs.id = pmbt.statement_id
              LEFT JOIN currencies pmdc ON pmdc.id = pi.currency_id
-                 WHERE pi.id = ? AND pi.supplier_id = ?
+                 WHERE pi.id IN ({$in}) AND pi.supplier_id = ?
              UNION ALL
-                SELECT 'cash', pcd.issue_date, pcd.doc_number, " . PurchaseSettledExpr::cashAmountSql('pcd', 'pi', 'pcdc') . "
+                SELECT pi.id, 2, 'cash', pcd.issue_date, pcd.doc_number, " . PurchaseSettledExpr::cashAmountSql('pcd', 'pi', 'pcdc') . ",
+                       pcd.id, pcd.id, NULL, NULL
                   FROM purchase_invoices pi
                   JOIN cash_documents pcd ON pcd.supplier_id = pi.supplier_id AND pcd.purchase_invoice_id = pi.id AND pcd.status = 'posted'
              LEFT JOIN currencies pcdc ON pcdc.id = pi.currency_id
-                 WHERE pi.id = ? AND pi.supplier_id = ?
+                 WHERE pi.id IN ({$in}) AND pi.supplier_id = ?
              UNION ALL
-                SELECT 'offset', oa.agreement_date, oa.document_no, oi.amount
+                SELECT oi.doc_id, 3, 'offset', oa.agreement_date, oa.document_no, oi.amount, oa.id, oi.id, NULL, NULL
                   FROM offset_agreement_items oi
                   JOIN offset_agreements oa ON oa.id = oi.agreement_id AND oa.status = 'confirmed'
-                 WHERE oi.doc_id = ? AND oi.supplier_id = ? AND oi.doc_type = 'purchase_invoice'
+                 WHERE oi.doc_id IN ({$in}) AND oi.supplier_id = ? AND oi.doc_type = 'purchase_invoice'
              UNION ALL
-                SELECT 'settlement', s.settled_on, TRIM(CONCAT(COALESCE(coa.account_code, ''), ' ', COALESCE(coa.name, ''))), s.amount
+                SELECT s.doc_id, 4, 'settlement', s.settled_on, TRIM(CONCAT(COALESCE(coa.account_code, ''), ' ', COALESCE(coa.name, ''))), s.amount,
+                       s.id, s.id, NULL, NULL
                   FROM invoice_settlements s
              LEFT JOIN chart_of_accounts coa ON coa.id = s.account_id AND coa.supplier_id = s.supplier_id
-                 WHERE s.doc_id = ? AND s.supplier_id = ? AND s.doc_type = 'purchase_invoice' AND s.status = 'confirmed'
+                 WHERE s.doc_id IN ({$in}) AND s.supplier_id = ? AND s.doc_type = 'purchase_invoice' AND s.status = 'confirmed'
              UNION ALL
-                SELECT 'credit_note', cno.offset_on, COALESCE(cn.varsymbol, cn.vendor_invoice_number), cno.amount
+                SELECT cno.invoice_id, 5, 'credit_note', cno.offset_on, COALESCE(cn.varsymbol, cn.vendor_invoice_number), cno.amount,
+                       cno.credit_note_id, cno.id, NULL, NULL
                   FROM credit_note_offsets cno
              LEFT JOIN purchase_invoices cn ON cn.id = cno.credit_note_id AND cn.supplier_id = cno.supplier_id
-                 WHERE cno.invoice_id = ? AND cno.supplier_id = ? AND cno.doc_type = 'purchase_invoice'
+                 WHERE cno.invoice_id IN ({$in}) AND cno.supplier_id = ? AND cno.doc_type = 'purchase_invoice'
              UNION ALL
-                SELECT 'credit_note_applied', cno.offset_on, COALESCE(inv.varsymbol, inv.vendor_invoice_number), -cno.amount
+                SELECT cno.credit_note_id, 6, 'credit_note_applied', cno.offset_on, COALESCE(inv.varsymbol, inv.vendor_invoice_number), -cno.amount,
+                       cno.invoice_id, cno.id, NULL, NULL
                   FROM credit_note_offsets cno
              LEFT JOIN purchase_invoices inv ON inv.id = cno.invoice_id AND inv.supplier_id = cno.supplier_id
-                 WHERE cno.credit_note_id = ? AND cno.supplier_id = ? AND cno.doc_type = 'purchase_invoice'
+                 WHERE cno.credit_note_id IN ({$in}) AND cno.supplier_id = ? AND cno.doc_type = 'purchase_invoice'
              UNION ALL
-                SELECT 'outside', NULL, NULL, pi.settled_outside_amount
+                SELECT pi.id, 7, 'outside', NULL, NULL, pi.settled_outside_amount, NULL, NULL, NULL, NULL
                   FROM purchase_invoices pi
-                 WHERE pi.id = ? AND pi.supplier_id = ? AND pi.settled_outside_amount <> 0
-              ORDER BY paid_on IS NULL, paid_on";
-        $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute(array_merge(...array_fill(0, 7, [$invoiceId, $supplierId])));
-        return array_map(static fn (array $r): array => [
-            'channel'   => (string) $r['channel'],
-            'date'      => $r['paid_on'] !== null ? substr((string) $r['paid_on'], 0, 10) : null,
-            'reference' => $r['reference'] !== null && trim((string) $r['reference']) !== '' ? (string) $r['reference'] : null,
-            'amount'    => round((float) $r['amount'], 2),
-        ], $stmt->fetchAll(PDO::FETCH_ASSOC));
+                 WHERE pi.id IN ({$in}) AND pi.supplier_id = ? AND pi.settled_outside_amount <> 0
+              ORDER BY doc_id, paid_on IS NULL, paid_on, seq, source_id, row_id";
+            $stmt = $this->db->pdo()->prepare($sql);
+            $stmt->execute(array_merge(...array_fill(0, 7, [...$chunk, $supplierId])));
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $out[(int) $r['doc_id']][] = [
+                    'channel'        => (string) $r['channel'],
+                    'date'           => $r['paid_on'] !== null ? substr((string) $r['paid_on'], 0, 10) : null,
+                    'reference'      => $r['reference'] !== null && trim((string) $r['reference']) !== '' ? (string) $r['reference'] : null,
+                    'amount'         => round((float) $r['amount'], 2),
+                    'source_id'      => $r['source_id'] !== null ? (int) $r['source_id'] : null,
+                    'matched_amount' => $r['matched_amount'] !== null ? (float) $r['matched_amount'] : null,
+                    'posted'         => $r['posted'] !== null ? (bool) $r['posted'] : null,
+                ];
+            }
+        }
+        return $out;
     }
 
     /**

@@ -410,7 +410,14 @@ final class PurchaseSettledExpr
                  > " . self::sqlNumber(FxPaymentSettlement::AMOUNT_TOLERANCE) . ')';
     }
 
-    private static function roundedRemainder(string $a, string $nominal): string
+    /**
+     * Zbytek se zaokrouhlením dokladu: nulový zbytek zůstává nulou, otevřený zaokrouhlení nese
+     * (důvod viz {@see remainingAmount()}).
+     *
+     * @param string $a       prefix sloupců dokladu i s tečkou (`pi.`), nebo prázdný
+     * @param string $nominal SQL výraz zbytku bez zaokrouhlení
+     */
+    public static function roundedRemainder(string $a, string $nominal): string
     {
         return "CASE WHEN COALESCE({$a}rounding, 0) = 0 OR ABS({$nominal}) < 0.005 THEN {$nominal}
                      ELSE {$nominal} + {$a}rounding END";

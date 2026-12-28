@@ -390,10 +390,11 @@ final class AccountingDocumentService
      * ve zvláštním případu „paid bez úhrady" (PurchaseSettledExpr::paidAmount()); jinde se
      * vynechá. Rozdíl proti `$paid` dostane vlastní řádek: u DDKP „Uhrazeno zálohou", u dokladu
      * `paid` bez úhrady „Označeno jako uhrazené bez úhrady". Jinak by rozdíl znamenal, že
-     * settled() má kanál, který settlementRows() nezná; nesmí se tiše ztratit.
+     * settled() má kanál, který settlementRows() nezná; nesmí se tiše ztratit. Další klíče řádku
+     * ({@see PurchaseInvoiceRepository::settlementRowsFor()}) projdou beze změny.
      *
      * @param list<array{channel:string, date:?string, reference:?string, amount:float}> $raw
-     * @return list<array{date:?string, channel:string, reference:?string, amount:float}>
+     * @return list<array<string,mixed>> date, channel (popisek), reference, amount a další klíče vstupu
      */
     public static function paymentRows(array $raw, float $paid, bool $isDdkp, bool $paidWithoutSettlement): array
     {
@@ -405,7 +406,7 @@ final class AccountingDocumentService
             'channel'   => self::PURCHASE_CHANNELS[$r['channel']] ?? $r['channel'],
             'reference' => $r['reference'],
             'amount'    => $r['amount'],
-        ], $raw);
+        ] + $r, $raw);
         $rest = round($paid - array_sum(array_column($rows, 'amount')), 2);
         if (abs($rest) >= 0.01) {
             $rows[] = ['date' => null, 'reference' => null, 'amount' => $rest, 'channel' => match (true) {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Migration;
 
+use MyInvoice\Service\Accounting\Reports\JournalDocumentPaymentsService;
 use MyInvoice\Service\Accounting\Reports\SaldoService;
 use MyInvoice\Service\Migration\MoneyS3\ImportOptions;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
@@ -55,6 +56,20 @@ final class MoneyS3AdvanceDeductionsTest extends MoneyS3ImportTestCase
         // a počáteční stav záloh Delty (1 000), který FP25101 vyčerpala.
         $saldo = $this->saldo314();
         self::assertSame(1000.0 - 210.0 - 1000.0, $saldo['difference'], json_encode($saldo));
+    }
+
+    /** Money zapisuje fakturu jen doplatkem: balíček podkladů pozná zálohu z čerpání a ze zápisu na 314. */
+    public function testDocumentPackageJudgesTakenOverAdvances(): void
+    {
+        $missing = 'Chybí podklad';
+        self::assertSame([
+            // Záloha z roku před převodem v evidenci není.
+            'FP25101' => ['Záloha bez vazby na zálohovou fakturu; na faktuře uhrazeno 0,00 z 1 815,00 CZK', $missing],
+            'FP25102' => ['Záloha uhrazena; na faktuře uhrazeno 0,00 z 1 815,00 CZK', $missing],
+            // Zálohu vrátil dobropis; převod ho vede v plné výši, po zápočtu 815 Kč na něm zbývá otevřených 1 000 Kč.
+            'FP25103' => ['Záloha bez vazby na zálohovou fakturu; na faktuře uhrazeno 815,00 z 1 815,00 CZK', $missing],
+            'FP25001' => ['Neuhrazeno', $missing],
+        ], $this->packagePayments($this->container->get(JournalDocumentPaymentsService::class), $this->supplierId, ['FP25101', 'FP25102', 'FP25103', 'FP25001']));
     }
 
     public function testRelinkChangesNothingAndKeepsUserLinks(): void
@@ -178,5 +193,22 @@ final class MoneyS3AdvanceDeductionsTest extends MoneyS3ImportTestCase
             $out[$key] = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         return $out;
+    }
+
+    /**
+     * Sloupce „Úhrada" a „Doložení úhrady" balíčku podkladů nad převedenými doklady.
+     *
+     * @param list<string> $numbers
+     * @return array<string,list<string>>
+     */
+    private function packagePayments(JournalDocumentPaymentsService $payments, int $supplierId, array $numbers): array
+    {
+        $find = $this->db->pdo()->prepare('SELECT id FROM purchase_invoices WHERE supplier_id = ? AND varsymbol = ?');
+        $documents = [];
+        foreach ($numbers as $number) {
+            $find->execute([$supplierId, $number]);
+            $documents[] = ['doc_kind' => 'purchase_invoice', 'doc_id' => (int) $find->fetchColumn(), 'our_no' => $number];
+        }
+        return array_combine($numbers, array_map('array_values', $payments->build($supplierId, $documents, ['purchase_invoices' => true], 'Firma')['columns']));
     }
 }

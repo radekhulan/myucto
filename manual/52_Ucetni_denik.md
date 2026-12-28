@@ -396,7 +396,7 @@ Podrobnosti jsou v [§ 52.14.14](#521414-ostatni-pohledavky-a-zavazky).
 | Export hlásí překročení limitu | Export je omezený na 5 000 zápisů | Zúžte filtr (typicky **Datum od / Datum do**) a export zopakujte po částech. |
 | Soupiska dokladů hlásí **Zadejte rozsah účtů** | Soupiska počítá částky jen z účtů v rozsahu | V dialogu vyplňte **Účet od** a **Účet do** (například 5 až 5 pro náklady). |
 | Balíček podkladů hlásí překročení limitu | Balíček je omezený na 1 000 dokladů a 500 MB souborů včetně účetních dokladů | Zúžte filtr (typicky **Datum od / Datum do** nebo dimenzi) a připravte víc menších balíčků. |
-| Stažení balíčku hlásí změnu oprávnění | Od spuštění balíčku se změnila vaše práva k fakturám, dokumentům nebo účetním dokladům | Připravte balíček znovu, aby odpovídal vašim současným přístupům. |
+| Stažení balíčku hlásí změnu oprávnění | Od spuštění balíčku se změnila vaše práva k fakturám, dokumentům, bance, pokladně nebo účetním dokladům | Připravte balíček znovu, aby odpovídal vašim současným přístupům. |
 | Nový balíček nejde připravit, **Uchovávat můžete nejvýš 10 balíčků** | Máte uložených 10 balíčků (včetně neúspěšných a zrušených) | Smažte v seznamu balíček, který už nepotřebujete, a spusťte přípravu znovu. |
 | Balíček nejde smazat, **Soubor balíčku se teď nedá smazat** | Soubor se právě stahuje | Počkejte, až stahování skončí, a smazání zopakujte. |
 | V balíčku chybí originál, který v aplikaci vidí kolega | Balíček obsahuje jen soubory, ke kterým máte přístup vy. Bez práva k agendě nebo k Dokumentům má řádek stav **Originál nepřístupný** (u faktury vystavené v aplikaci zůstává stav **Vystavená v aplikaci** s poznámkou, že část podkladů je nepřístupná); soukromý dokument kolegy nebo dokument mzdové evidence, který v Dokumentech nevidíte, se v balíčku neprozradí a řádek má stav **Bez originálu v evidenci** | Požádejte správce o přístup, nebo nechte balíček připravit kolegu s přístupem. |
@@ -780,7 +780,74 @@ Soupiska v balíčku má navíc sloupec **Podklady v balíčku** s odkazem na sl
 oprávnění), vystavená v aplikaci (originál nepřiložen) nebo soubor chybí v úložišti. List
 **Kontrolní seznam** shrnuje, které řádky je potřeba doložit jinak: doklady bez originálu,
 nepřístupné podklady, bankovní pohyby (výpis z banky se nepřikládá, protože obsahuje i jiné
-pohyby), řádky ze sloupce **K ověření** a počet nezaúčtovaných konceptů.
+pohyby), přijaté doklady s úhradou bez podkladu, řádky ze sloupce **K ověření** a počet
+nezaúčtovaných konceptů.
+
+U přijatých faktur, účtenek, záloh, daňových dokladů k platbě a dobropisů má soupiska v balíčku
+i sloupce **Úhrada** a **Doložení úhrady**. **Úhrada** říká, v jakém rozsahu je doklad podle
+evidence uhrazený: například *Uhrazeno*, *Uhrazeno částečně (500,00 z 1 000,00 CZK)*, *Uhrazeno
+zálohou*, *Záloha neuhrazena*, *Přeplaceno*, *Započteno na fakturu* nebo *Neuhrazeno*; dobropis má
+*Vráceno* a *Nevráceno*. **Doložení úhrady** má dvě hodnoty:
+
+- **Souhrn z evidované úhrady** - úhradu dokládají údaje na listu **Úhrady**. Samotné doklady
+  o úhradě (potvrzení o platbě, výpis) balíček nepřikládá.
+- **Chybí podklad** - doklad není uhrazený, je uhrazený jen zčásti nebo s rozdílem, případně je
+  označený jako uhrazený, ale žádnou úhradu v evidenci nemá. Platí to i pro fakturu, jejíž záloha
+  není v evidenci uhrazená vůbec nebo celá, přestože na faktuře samotné už nic k úhradě nezbývá, a pro zálohu
+  zadanou jen částkou (*Záloha bez vazby na zálohovou fakturu*). U ručně zadané zálohy propojte
+  zálohovou fakturu v detailu konečné faktury před jejím zaúčtováním.
+
+**Záloha odečtená v zaúčtování.** Odečítá-li zápis faktury zálohu na účtu poskytnutých záloh (314,
+u majetku a zásob 051, 052, 053, 151, 152 a 153), musí k ní MyÚčto znát zálohovou fakturu a její úhradu. Platí to
+hlavně pro faktury převzaté z jiného účetního programu: hodnotí se podle úhrad zálohové faktury, kterou
+k nim převod přiřadil. Stačí, že úhrady zálohy kryjí odečtenou částku. Zaplacená
+celá musí být záloha tehdy, když MyÚčto odečtenou částku nezná: hlavně u plátce DPH a faktury s daní,
+ke které chybí daňový doklad k platbě, protože na účtu záloh je pak jen základ, a u zálohy v cizí měně,
+když je odečtená částka známá jen v korunách. Čerpá-li zálohu víc faktur,
+posuzuje se jejich odpočet dohromady a výsledek mají stejný. Co z odpočtu opravný doklad ve svém zápisu
+na účet záloh vrátil, se od součtu odečte. Žádný jednotlivý odpočet přitom nesmí být vyšší
+než součet plateb odeslaných na zálohu (vratky od dodavatele ho nesnižují). Přiřadil-li převod nebo saldokonto
+jako zálohu dobropis, sám zaplacení zálohy nedokládá. U dobropisu k jiné faktuře se hodnotí zálohy, které ta faktura
+odečetla. MyÚčto je musí znát všechny, a vrátil-li dobropis jen část odpočtu, smí být záloha jediná. Dobropis k téže faktuře, která jinou zálohu nemá, stačí celý vrácený nebo započtený. Odpočet do výše úhrad přiřazené zálohy se bere jako doložený,
+i když faktura uvádí nižší částku, protože záloha mohla být doplacená až po přiřazení. U faktury v cizí měně, která
+částku zálohy nese, se zápis porovnává jen přibližně, protože banka platí vlastním kurzem.
+
+- *Záloha bez vazby na zálohovou fakturu* nebo *Část zálohy bez vazby…* - faktura odečítá víc, než
+  kolik je z přiřazených záloh známo. Korunovou zálohu z účtu 314, která v evidenci je, přiřaďte
+  v saldokontu přes **Vyrovnat**. U zálohy, která v evidenci není (například je z roku před převodem),
+  je v cizí měně nebo je vedená na jiném účtu, zůstane *Chybí podklad* a její úhradu doložte mimo balíček.
+- *Úhrada zálohy není v MyÚčtu evidovaná* - zálohová faktura je označená jako uhrazená, ale žádnou
+  úhradu nemá.
+- *Záloha uhrazena; na faktuře uhrazeno x z y* - chybí doplatit jen zbytek na faktuře.
+- *Odpočet zálohy zápis nedokládá* - převzatá faktura odečítá v hlavičce víc zálohy, než dokládá její
+  převzatý zápis, nebo z něj výše odpočtu nejde poznat. Částku k úhradě ověřte v detailu faktury podle dokladů.
+  Stejně vyjde i vlastní doklad, na kterém v deníku zbývá větší závazek než částka k úhradě: záloha přiřazená nebo
+  zaplacená až po zaúčtování, kterou zápis neodečítá, a účtenka se zálohou. Zaúčtování faktury stornujte a zaúčtujte ji
+  znovu, u účtenky, u zálohy uhrazené zápočtem nebo v uzavřeném období vyrovnejte zálohu ručním zápisem přiřazeným dokladu v saldokontu.
+  Není-li zaúčtovaná sama úhrada zálohy, zaúčtujte nejdřív ji.
+  Ručně zadanou zálohu balíček uzná, jen když s ní částka k úhradě odpovídá závazku v převzatém zápisu.
+
+U stornovaného dokladu, dokladu bez částky k úhradě a bankovního pohybu nebo pokladního dokladu,
+který je sám platbou, zůstává **Doložení úhrady** prázdné.
+
+List **Úhrady** má řádek na každou úhradu: způsob, datum, částku započtenou na doklad v měně dokladu,
+u banky a pokladny i částku pohybu, díl pro doklad a měnu pohybu, plátce, příjemce, účet protistrany,
+variabilní symbol, zprávu, číslo výpisu, pokladního dokladu nebo dohody a poznámku (například
+*nezaúčtováno*, nebo *pohyb nedostupný*, když výpis s pohybem není
+přiřazený této firmě). Částky se nepřepočítávají, vratky jsou záporně. Plátce a příjemce se berou z pohybu,
+ne z faktury; co banka neuvedla, zůstane prázdné. Jméno na pokladním dokladu se při úhradě
+předvyplňuje dodavatelem, jeho shoda s fakturou proto sama nic nedokládá. Platí-li jeden pohyb víc
+dokladů, uvidíte u každého jen jeho díl a zpráva pohybu se vynechá. Úhrady zálohové faktury jsou
+u konečné faktury a u daňového dokladu k platbě ve sloupci **Úhrada zálohy** v plné výši, i když
+zálohu čerpá víc faktur. Doklad vybraný jen zčásti (rozpad na dimenze) má úhrady také v plné výši.
+
+Účtenka placená kartou je do spárování s výpisem označená jako uhrazená bez úhrady, a má proto
+*Chybí podklad*; po spárování se to v dalším balíčku samo změní. Totéž platí pro doklad vyrovnaný jen
+interním zápisem v deníku: takové vyrovnání list Úhrady neuvádí.
+
+Úhrady přijatých dokladů vidíte s právem číst přijaté faktury. Plátce, příjemce, účet, variabilní
+symbol, zprávu a částku pohybu navíc jen s právem k bance, protistranu a částku pokladního dokladu
+s právem k pokladně; jinak je v buňce text *bez oprávnění*.
 
 Do balíčku jdou jen soubory, ke kterým máte přístup v okamžiku spuštění: originály přijatých
 a vydaných faktur a přílohy vydaných faktur podle práv k fakturám a dokumenty podle jejich viditelnosti (soukromý

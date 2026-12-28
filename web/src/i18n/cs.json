@@ -23670,7 +23670,7 @@
       "document_list_preparing": "Připravuji…",
       "document_package": {
         "title": "Balíček podkladů (ZIP)",
-        "hint": "Balíček obsahuje tutéž soupisku se sloupci s odkazem na složku a stavem podkladu, ke každému řádku originály dokladů a přílohy, ke kterým máte přístup, a list Kontrolní seznam. Připravuje se na pozadí; hotový je ke stažení 7 dní.",
+        "hint": "Balíček obsahuje tutéž soupisku se sloupci s odkazem na složku, stavem podkladu a úhradou, ke každému řádku originály dokladů a přílohy, ke kterým máte přístup, a listy Kontrolní seznam a Úhrady (údaje o úhradách přijatých dokladů, bez dokladů o úhradě). Připravuje se na pozadí; hotový je ke stažení 7 dní.",
         "include_accounting_document": "Přidat k řádkům účetní doklad (PDF)",
         "with_accounting_document": "s účetním dokladem",
         "start": "Připravit balíček",

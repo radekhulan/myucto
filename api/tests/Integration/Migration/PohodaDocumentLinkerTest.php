@@ -6,9 +6,11 @@ namespace MyInvoice\Tests\Integration\Migration;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Accounting\Reports\JournalDocumentPaymentsService;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Migration\Pohoda\PohodaExport;
 use MyInvoice\Service\Migration\Pohoda\PohodaImporter;
+use MyInvoice\Service\PurchaseInvoice\TakenOverAdvanceRepair;
 use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaExport as X;
 use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaMdbExport as Mdb;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -143,14 +145,70 @@ final class PohodaDocumentLinkerTest extends TestCase
         $paid = $state();
         self::assertSame([810.0, 800.0, 0.0], [$paid['to_pay'], $paid['drawn'], $paid['remaining']]);
 
+        $exported = $this->takenOverPackage($container, $this->supplierId, $final, 2026);
+        self::assertSame([$fullPrice ? 'Uhrazeno částečně (400,00 z 1 210,00 CZK)' : 'Záloha uhrazena; na faktuře uhrazeno 0,00 z 810,00 CZK', 'Chybí podklad',
+            [[null, 800.0, 'CZK']], $paid['to_pay']], array_values(array_slice($exported, 0, 4)));
+
         $this->import(false);
         self::assertSame($paid, $state());
+        self::assertSame($exported, $this->takenOverPackage($container, $this->supplierId, $final, 2026), 'Další převod balíček nezmění a úhradu nezdvojí.');
 
         // Doplatek uhrazený v MyÚčtu: ani ten další převod nezmění.
         $this->payTakenOverAdvance($container, $this->supplierId, $this->userId, $final, 810.0, '2026-01-28');
-        $settled = $state();
+        [$settled, $exported] = [$state(), $this->takenOverPackage($container, $this->supplierId, $final, 2026)];
+        self::assertSame('Uhrazeno', $exported['payment']);
         $this->import(false);
-        self::assertSame($settled, $state());
+        self::assertSame([$settled, $exported], [$state(), $this->takenOverPackage($container, $this->supplierId, $final, 2026)]);
+    }
+
+    /** Zápis z POHODY nese jen koruny: částečné čerpání v EUR ověří uživatel a zbytek zálohy další převod nezavře. */
+    public function testRerunKeepsRestOfForeignAdvance(): void
+    {
+        $this->import();
+        $container = Bootstrap::buildContainer();
+        $container->set(Connection::class, $this->db);
+        [$advance, $final] = [$this->purchase(X::LINK_ADVANCE_SPLIT), $this->purchase(X::LINK_FINAL_SPLIT[0])];
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, decimals, is_active, is_default) VALUES (?, 'EUR', 'EUR', '€', 'Euro', 'Euro', 2, 1, 0)")->execute([$this->supplierId]);
+        $eur = (int) $pdo->lastInsertId();
+        // Kurz 25: záloha 32 EUR, faktura 48,40 EUR, odpočet v zápisu 400 Kč.
+        foreach ([$advance, $final] as $id) {
+            $pdo->exec("UPDATE purchase_invoice_items SET unit_price_without_vat = unit_price_without_vat / 25, total_without_vat = total_without_vat / 25, total_vat = total_vat / 25, total_with_vat = total_with_vat / 25 WHERE purchase_invoice_id = {$id}");
+            $pdo->exec("UPDATE purchase_invoices SET currency_id = {$eur}, exchange_rate = 25, total_without_vat = total_without_vat / 25, total_vat = total_vat / 25, total_with_vat = total_with_vat / 25, advance_paid_amount = 0, advance_paid_amount_source = NULL WHERE id = {$id}");
+        }
+        $state = fn (): array => $this->takenOverAdvanceState($container, $this->supplierId, $advance, $final);
+        $package = fn (): array => $this->takenOverPackage($container, $this->supplierId, $final, 2026);
+        $this->payTakenOverAdvance($container, $this->supplierId, $this->userId, $advance, 32.0, '2026-01-10', 'EUR');
+        [$paid, $exported] = [$state(), $package()];
+        self::assertSame([48.4, 'Chybí podklad'], [$paid['to_pay'], $exported['evidence']]);
+        $this->import(false);
+        self::assertSame([$paid, $exported], [$state(), $package()]);
+
+        $container->get(TakenOverAdvanceRepair::class)->run($this->supplierId, true, $final, 15.5);
+        [$verified, $exported] = [$state(), $package()];
+        // Zálohu čerpá i druhá faktura (400 Kč = 16 EUR), zbývá 0,50 EUR.
+        self::assertSame([32.9, 31.5, 0.5], [$verified['to_pay'], $verified['drawn'], $verified['remaining']]);
+        $this->import(false);
+        self::assertSame([$verified, $exported], [$state(), $package()]);
+    }
+
+    /** Balíček podkladů hodnotí převzatou fakturu podle úhrad zálohy, kterou k ní převod přiřadil. */
+    public function testDocumentPackageJudgesTakenOverAdvances(): void
+    {
+        $this->import();
+        $container = Bootstrap::buildContainer();
+        $container->set(Connection::class, $this->db);
+
+        $missing = 'Chybí podklad';
+        self::assertSame([
+            X::LINK_FINAL => ['Záloha neuhrazena; na faktuře uhrazeno 0,00 z 1 210,00 CZK', $missing],
+            X::LINK_FINAL_MULTI => ['Záloha neuhrazena; na faktuře uhrazeno 0,00 z 1 920,00 CZK', $missing],
+            X::LINK_FINAL_SPLIT[1] => ['Záloha neuhrazena; na faktuře uhrazeno 0,00 z 810,00 CZK', $missing],
+            // Odpočet odvozený ze zápisu na 314, obě zálohy zaplacené.
+            '26PF0105' => ['Záloha uhrazena; na faktuře uhrazeno 0,00 z 1 720,00 CZK', $missing],
+            '26PF0001' => ['Uhrazeno', 'Souhrn z evidované úhrady'],
+        ], $this->packagePayments($container->get(JournalDocumentPaymentsService::class), $this->supplierId,
+            [X::LINK_FINAL, X::LINK_FINAL_MULTI, X::LINK_FINAL_SPLIT[1], '26PF0105', '26PF0001']));
     }
 
     /** 7) linkTaxDocumentsToAdvances: vazba z exportu i z textu dokladu, ověřená partnerem a částkou. */
@@ -660,5 +718,22 @@ final class PohodaDocumentLinkerTest extends TestCase
             return '';
         }
         return (string) json_encode(['steps' => $protocol->toArray()['steps'], 'preflight' => $protocol->get('preflight')], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+    }
+
+    /**
+     * Sloupce „Úhrada" a „Doložení úhrady" balíčku podkladů nad převedenými doklady.
+     *
+     * @param list<string> $numbers
+     * @return array<string,list<string>>
+     */
+    private function packagePayments(JournalDocumentPaymentsService $payments, int $supplierId, array $numbers): array
+    {
+        $find = $this->db->pdo()->prepare('SELECT id FROM purchase_invoices WHERE supplier_id = ? AND varsymbol = ?');
+        $documents = [];
+        foreach ($numbers as $number) {
+            $find->execute([$supplierId, $number]);
+            $documents[] = ['doc_kind' => 'purchase_invoice', 'doc_id' => (int) $find->fetchColumn(), 'our_no' => $number];
+        }
+        return array_combine($numbers, array_map('array_values', $payments->build($supplierId, $documents, ['purchase_invoices' => true], 'Firma')['columns']));
     }
 }

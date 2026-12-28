@@ -49,8 +49,9 @@ final class TakenOverPurchaseAdvance
      *
      * `header` = uhrazená záloha v hlavičce, se kterou částka k úhradě odpovídá závazku v zápisu (obvykle
      * odpočet všech záloh zápisu dohromady, 0 u faktury už po odpočtu). Null = zápis ji nedokládá.
+     * `payable_czk` = ten závazek v Kč, null = zápis má víc účtů závazku nebo žádný.
      *
-     * @return array{net:?bool, amount:?float, header:?float}|null
+     * @return array{net:?bool, amount:?float, header:?float, payable_czk:?float}|null
      */
     public function deduction(int $supplierId, int $advanceId, int $finalId): ?array
     {
@@ -63,7 +64,7 @@ final class TakenOverPurchaseAdvance
      * má, ale zálohu v něm neodečítá.
      *
      * @param array<int,int> $pairs konečná faktura → záloha
-     * @return array<int,array{net:?bool, amount:?float, header:?float}|null>
+     * @return array<int,array{net:?bool, amount:?float, header:?float, payable_czk:?float}|null>
      */
     public function deductions(int $supplierId, array $pairs): array
     {
@@ -76,7 +77,7 @@ final class TakenOverPurchaseAdvance
 
     /**
      * @param non-empty-array<int,int> $pairs
-     * @return array<int,array{net:?bool, amount:?float, header:?float}|null>
+     * @return array<int,array{net:?bool, amount:?float, header:?float, payable_czk:?float}|null>
      */
     private function deductionChunk(int $supplierId, array $pairs): array
     {
@@ -137,7 +138,7 @@ final class TakenOverPurchaseAdvance
      * @param array<string,mixed> $pair faktura a záloha
      * @param list<array<string,mixed>> $lines řádky živých převzatých zápisů faktury
      * @param bool $byLine zálohu odečítají odpočtové řádky (DDKP, počáteční stavy)
-     * @return array{net:?bool, amount:?float, header:?float}|null
+     * @return array{net:?bool, amount:?float, header:?float, payable_czk:?float}|null
      */
     private static function fromLines(array $pair, array $lines, bool $byLine): ?array
     {
@@ -173,32 +174,33 @@ final class TakenOverPurchaseAdvance
             return null;
         }
         if ($payableCode === null) {
-            return ['net' => null, 'amount' => null, 'header' => null];
+            return ['net' => null, 'amount' => null, 'header' => null, 'payable_czk' => null];
         }
+        $home = ['payable_czk' => $payableCzk / 100.0];
         $total = JournalLineAmount::cents($pair['final_total']);
         if ($currency === 'CZK') {
             [$deducted, $payable] = [$deductedCzk, $payableCzk];
         } elseif (!$inCurrency) {
             // Bez částek v měně zálohy jde ověřit jen to, zda závazek odpovídá celé faktuře, nebo faktuře po odpočtu.
-            $home = $total * (float) $pair['exchange_rate'];
-            $matches = static fn (int $czk): bool => $home > 0.0 && abs($czk - $home) <= FxPaymentSettlement::AMOUNT_TOLERANCE * 100;
+            $expected = $total * (float) $pair['exchange_rate'];
+            $matches = static fn (int $czk): bool => $expected > 0.0 && abs($czk - $expected) <= FxPaymentSettlement::AMOUNT_TOLERANCE * 100;
             return match (true) {
-                $matches($payableCzk) => ['net' => true, 'amount' => null, 'header' => 0.0],
-                $matches($payableCzk + $deductedCzk) => ['net' => false, 'amount' => null, 'header' => null],
-                default => ['net' => null, 'amount' => null, 'header' => null],
+                $matches($payableCzk) => ['net' => true, 'amount' => null, 'header' => 0.0] + $home,
+                $matches($payableCzk + $deductedCzk) => ['net' => false, 'amount' => null, 'header' => null] + $home,
+                default => ['net' => null, 'amount' => null, 'header' => null] + $home,
             };
         }
         $net = $payable === $total;
         if (!$net && $payable !== $total - $deducted) {
             // Odpočet neodpovídá, závazek ale pořád říká, kolik má na faktuře zbývat k úhradě.
-            return ['net' => null, 'amount' => null, 'header' => $payable >= 0 && $payable <= $total ? ($total - $payable) / 100.0 : null];
+            return ['net' => null, 'amount' => null, 'header' => $payable >= 0 && $payable <= $total ? ($total - $payable) / 100.0 : null] + $home;
         }
         $header = $net ? 0.0 : $deducted / 100.0;
         if (count($advanceAccounts) !== 1 || $deducted <= 0 || (float) $pair['other_czk'] > 0.0
             || $deducted > JournalLineAmount::cents($pair['advance_total'])
             || $byLine) {
-            return ['net' => $net, 'amount' => null, 'header' => $header];
+            return ['net' => $net, 'amount' => null, 'header' => $header] + $home;
         }
-        return ['net' => $net, 'amount' => $deducted / 100.0, 'header' => $header];
+        return ['net' => $net, 'amount' => $deducted / 100.0, 'header' => $header] + $home;
     }
 }
