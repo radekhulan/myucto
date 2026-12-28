@@ -17,12 +17,6 @@ final class DppoFilingDeadline
 {
     public function __construct(private readonly Connection $db) {}
 
-    /** Období končí s kalendářním rokem, termíny jsou 1. 4., 1. 5. a 1. 7. */
-    public static function endsWithCalendarYear(string $endsOn): bool
-    {
-        return substr($endsOn, 5, 5) === '12-31';
-    }
-
     public static function paper(string $endsOn): string
     {
         return self::from($endsOn, '04-01');

@@ -501,11 +501,9 @@ final class PortfolioAgendaService
         if ($code === 'oss') {
             return OssLedgerService::deadline((int) $end->format('Y'), intdiv((int) $end->format('n') - 1, 3) + 1);
         }
-        if ($code === 'corporate_tax' && $corporateTaxEnd !== null) {
-            return $this->crm->dppoDeadlineForPeriod($supplierId, '', $corporateTaxEnd);
-        }
         if (in_array($code, ['corporate_tax', 'personal_tax'], true)) {
-            return $this->crm->dppoDeadlineFromInput($supplierId, '', (int) $end->format('Y') + 1);
+            $endsOn = $code === 'corporate_tax' && $corporateTaxEnd !== null ? $corporateTaxEnd : $end->format('Y') . '-12-31';
+            return $this->crm->dppoDeadlineForPeriod($supplierId, '', $endsOn);
         }
         $days = $period['rule']['default_deadline_days'];
         $configured = $days !== null ? $end->modify('+' . $days . ' days')->format('Y-m-d') : null;

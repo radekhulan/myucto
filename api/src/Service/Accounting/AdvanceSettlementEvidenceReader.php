@@ -292,8 +292,8 @@ final class AdvanceSettlementEvidenceReader
         $cashAmount = CashSettledAmountSql::sale('scd', 'si', 'scur');
         $cash = $this->scalarFloat(
             $this->receiptSql('sale', 'cash', "COALESCE(SUM((SELECT {$cashAmount}
-                FROM cash_documents scd JOIN invoices si ON si.id = scd.invoice_id JOIN currencies scur ON scur.id = si.currency_id
-               WHERE scd.id = cd.id)), 0)"),
+                FROM cash_documents scd JOIN invoices si ON si.id = scd.invoice_id AND si.supplier_id = scd.supplier_id JOIN currencies scur ON scur.id = si.currency_id
+               WHERE scd.id = cd.id AND scd.supplier_id = cd.supplier_id)), 0)"),
             [$supplierId, $proformaId],
         );
         return round($bank + $cash, 2);

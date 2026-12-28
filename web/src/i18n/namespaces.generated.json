@@ -1691,7 +1691,8 @@
     ],
     "tax-optimizer": [
       "settings",
-      "tax"
+      "tax",
+      "taxReturn"
     ],
     "admin-email-templates": [
       "users"

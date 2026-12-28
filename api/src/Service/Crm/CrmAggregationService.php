@@ -22,7 +22,6 @@ use MyInvoice\Service\License\CommercialFeatureAccess;
 use MyInvoice\Service\License\LicenseService;
 use MyInvoice\Service\License\LicenseState;
 use MyInvoice\Service\Tax\Return\DppoFilingDeadline;
-use MyInvoice\Service\Tax\Return\TaxRepresentationService;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
 use MyInvoice\Service\Tax\VatPaymentInstruction;
 use MyInvoice\Service\Vat\VatStatusService;
@@ -65,9 +64,6 @@ final class CrmAggregationService
         // důvodu jako ostatní — ruční konstrukce v testech; produkční binding
         // v Bootstrapu ji dodává. Bez ní se výpočet dělá vždy znovu.
         ?EntityCache $cache = null,
-        // §29/2 DŘ — zastoupení daňovým poradcem posouvá lhůtu DPPO na 1. 7. (§136/2 DŘ),
-        // viz dppoDeadlineFromInput(). Volitelná ze stejného důvodu jako ostatní.
-        private readonly ?TaxRepresentationService $representation = null,
         private readonly OverduePolicy $overduePolicy = new OverduePolicy(new Config([])),
     ) {
         $this->cache = $cache ?? EntityCache::disabled();
@@ -2506,38 +2502,15 @@ final class CrmAggregationService
         }
     }
 
-    /** Splatnost doplatku DPPO za účetní období končící $endsOn; ruční vstup má přednost. */
+    /**
+     * Splatnost doplatku DPPO za účetní období končící $endsOn = lhůta podání přiznání
+     * ({@see DppoFilingDeadline::forPeriodEnd()}). Ruční vstup má přednost.
+     */
     public function dppoDeadlineForPeriod(int $supplierId, string $manualDeadline, string $endsOn): string
     {
-        if (DppoFilingDeadline::endsWithCalendarYear($endsOn) || preg_match('/^\d{4}-\d{2}-\d{2}$/', $manualDeadline) === 1) {
-            return $this->dppoDeadlineFromInput($supplierId, $manualDeadline, (int) substr($endsOn, 0, 4) + 1);
-        }
-
-        return (new DppoFilingDeadline($this->db))->forPeriodEnd($supplierId, $endsOn);
-    }
-
-    /**
-     * Splatnost doplatku za kalendářní rok = lhůta podání přiznání. Ruční vstup (`filing_deadline`) má
-     * VŽDY přednost — účetní ho zadala schválně a lépe zná konkrétní případ. Bez
-     * ručního vstupu: byla-li firma podle evidence zastoupení (TaxRepresentationService)
-     * zastoupena daňovým poradcem nebo advokátem (kód 4b/4c, jiný zástupce lhůtu
-     * neprodlužuje) k původní (neprodloužené) lhůtě $filingYear-04-01,
-     * platí prodloužená lhůta § 136 odst. 2 DŘ (6 měsíců od konce období = 1. 7.);
-     * jinak standardní elektronický termín (~1. 5., posunuto z pevného svátku na
-     * nejbližší pracovní den) — stejná logika jako taxCalendarItems() (tam se
-     * zastoupení zatím nepromítá, viz docblock u volání).
-     */
-    public function dppoDeadlineFromInput(int $supplierId, string $manualDeadline, int $filingYear): string
-    {
-        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $manualDeadline) === 1) {
-            return $manualDeadline;
-        }
-        if ($this->representation !== null
-            && TaxRepresentationService::isTaxAdvisor($this->representation->at($supplierId, sprintf('%04d-04-01', $filingYear)))
-        ) {
-            return $this->nextBusinessDayCz(sprintf('%04d-07-01', $filingYear));
-        }
-        return $this->nextBusinessDayCz(sprintf('%04d-05-01', $filingYear));
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $manualDeadline) === 1
+            ? $manualDeadline
+            : (new DppoFilingDeadline($this->db))->forPeriodEnd($supplierId, $endsOn);
     }
 
     /** @return array<string,mixed> */
@@ -2997,7 +2970,7 @@ final class CrmAggregationService
 
         // Roční termín DPFO/DPPO — standardní termíny (papírově/elektronicky). ZÁMĚRNĚ
         // bez posunu na 1. 7. i při evidovaném zastoupení (na rozdíl od
-        // dppoDeadlineFromInput() u doplatku DPPO výše, kde je to napojené) — tenhle
+        // dppoDeadlineForPeriod() u doplatku DPPO výše, kde je to napojené) — tenhle
         // widget ukazuje dvě samostatné položky (papírově/elektronicky) a přidání
         // třetí "s poradcem" nebo přepnutí mezi nimi podle evidence je produktové
         // rozhodnutí (co widget zobrazí komu), ne jen výpočet; ponecháno jako
@@ -3005,9 +2978,8 @@ final class CrmAggregationService
 
         if ($taxpayerType === 'po' || ($taxpayerType === 'fo' && $flatTaxBand === 'none')) {
             $y = (int) $now->format('Y');
-            $formCode = $taxpayerType === 'po' ? 'dppdp9' : 'dpfdp5';
+            $formCode = $taxpayerType === 'po' ? 'dppdp9' : 'dpfdp7';
             $taxLabel = $taxpayerType === 'po' ? 'DPPO' : 'DPFO';
-            // Termín přiznání za kalendářní rok; u DPPO jen když v něm účetní období skončilo.
             $calendarYear = [$y - 1, sprintf('%04d-04-01', $y), $this->nextBusinessDayCz(sprintf('%04d-05-01', $y))];
             $filings = $taxpayerType === 'po' ? [] : [$calendarYear];
             if ($taxpayerType === 'po') {
@@ -3015,11 +2987,7 @@ final class CrmAggregationService
                     if ($p['ends_on'] >= $today) {
                         continue;
                     }
-                    if (!DppoFilingDeadline::endsWithCalendarYear($p['ends_on'])) {
-                        $filings[] = [$p['year'], DppoFilingDeadline::paper($p['ends_on']), DppoFilingDeadline::electronic($p['ends_on'])];
-                    } elseif ((int) substr($p['ends_on'], 0, 4) === $y - 1) {
-                        $filings[] = [$p['year']] + $calendarYear;
-                    }
+                    $filings[] = [$p['year'], DppoFilingDeadline::paper($p['ends_on']), DppoFilingDeadline::electronic($p['ends_on'])];
                 }
             }
             foreach ($filings as [$periodYear, $paperDate, $elecDate]) {

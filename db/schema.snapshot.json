@@ -1447,7 +1447,8 @@
         "2541_nonprofit_tax_draft_pool_anchor_members.sql",
         "2542_payroll_insurance_accounts.sql",
         "2543_purchase_cash_intake.sql",
-        "2544_tax_advance_released_payment.sql"
+        "2544_tax_advance_released_payment.sql",
+        "2545_procurement_collation.sql"
     ],
     "tables": {
         "abra_flexi_connections": {

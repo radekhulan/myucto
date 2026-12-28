@@ -13,7 +13,6 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Service\Crm\CrmAggregationService;
-use MyInvoice\Service\Tax\Return\TaxRepresentationService;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
@@ -62,7 +61,6 @@ final class CrmTaxBalanceTokenReadTest extends TestCase
             $this->db,
             $container->get(TaxReturnService::class),
             cache: self::enabledCache(),
-            representation: $container->get(TaxRepresentationService::class),
         ));
         $app = AppFactory::create(new ResponseFactory(), $container);
         $app->get('/api/crm/action-items/tax-balance', [CrmDashboardAction::class, 'taxBalanceItem']);

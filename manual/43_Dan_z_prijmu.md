@@ -36,7 +36,7 @@ rekonciliace](49_Archiv_podani_a_rekonciliace.md).
 | po uzavření roku | Sestavit přiznání, projít kontroly, uzamknout, stáhnout XML a podat | `Daně → Daň z příjmů` |
 | 1. 4. následujícího roku | Podat přiznání FO (bez poradce) a PO (řádně, podle účetního období) | viz [§ 43.11.17](#431117-terminy-podani) |
 | 1. 5. (v roce 2026 4. 5.) | Podat přiznání FO elektronicky | `Daně → EPO podání a archív` |
-| 1. 7. | Podat přiznání se zastoupením daňovým poradcem nebo advokátem | viz [§ 43.11.17](#431117-terminy-podani) |
+| 1. 7. | Podat přiznání se zastoupením daňovým poradcem nebo advokátem, u PO i s povinným auditem | viz [§ 43.11.17](#431117-terminy-podani) |
 | měsíc po lhůtě k přiznání | Podat přehledy pojistného OSVČ | karta **Export**, část **Pojistné OSVČ (Přehledy)** |
 | po finalizaci řádného přiznání | Vygenerovat zálohy na příští rok a párovat platby | karta **Zálohy na daň a pojistné** |
 | při každé platbě nerezidentovi | Podat oznámení podle § 38da, případně hlášení podle § 38e | `Daně → Příjmy do zahraničí` |
@@ -784,10 +784,10 @@ Zálohy se **nepárují na doklady**, jen na bankovní pohyby - proto je nutné 
   z předpisů roku 2026 patří u kalendářního roku na daň za rok 2027.
 - Opožděná záloha se započte, jen když byla **zaplacená do lhůty pro podání přiznání**. Aplikace bere
   datum z pole **Lhůta pro podání přiznání**. Když je prázdné, počítá čtyři měsíce od konce období,
-  s daňovým poradcem evidovaným v nastavení firmy šest měsíců. U hospodářského roku platí šest měsíců
-  i pro firmu s povinným auditem.
+  s daňovým poradcem evidovaným v nastavení firmy šest měsíců. U DPPO platí šest měsíců i pro firmu
+  s povinným auditem.
 - Zálohy, které se nezapočetly, vypíše upozornění u náhledu přiznání s částkou, splatností a datem
-  úhrady. Platí-li pro vás jiná lhůta (například kvůli auditu), vyplňte ji. Částku můžete zadat i ručně
+  úhrady. Platí-li pro vás jiná lhůta (například povolené prodloužení), vyplňte ji. Částku můžete zadat i ručně
   do pole **Zaplacené zálohy na daň**, ruční údaj má vždy přednost.
 
 Zálohy OSVČ na sociální a zdravotní pojištění se dál sčítají podle roku předpisu.
@@ -1182,13 +1182,13 @@ podávacího XML. V těchto případech přepište údaje do formuláře institu
 ### 43.11.17 Termíny podání
 
 - **Daň z příjmů FO (bez poradce):** **1. 4.** následujícího roku · **elektronicky:** **1. 5.**, připadne-li na víkend nebo svátek, nejbližší následující pracovní den (v roce 2026 tedy 4. 5.), **s poradcem:** **1. 7.**
-- **Daň z příjmů PO:** dle účetního období (řádně 1. 4., s auditem/poradcem 1. 7.). U hospodářského roku se počítá od konce účetního období: tři měsíce, elektronicky čtyři, s daňovým poradcem nebo povinným auditem šest. Za období do 30. 6. 2026 je tedy termín 1. 10. 2026, elektronicky 2. 11. 2026 a s poradcem nebo auditem 4. 1. 2027. Stejně aplikace počítá termín v [Daňovém kalendáři](10_Prehled.md#10107-danovy-kalendar), splatnost doplatku na Přehledu i termín v Přehledu firem. Povinný audit bere z nastavení účetnictví firmy.
+- **Daň z příjmů PO:** dle účetního období (řádně 1. 4., elektronicky 1. 5., s auditem nebo poradcem 1. 7., vždy s posunem na pracovní den). U hospodářského roku se počítá od konce účetního období: tři měsíce, elektronicky čtyři, s daňovým poradcem nebo povinným auditem šest. Za období do 30. 6. 2026 je tedy termín 1. 10. 2026, elektronicky 2. 11. 2026 a s poradcem nebo auditem 4. 1. 2027. Stejně aplikace počítá termín v [Daňovém kalendáři](10_Prehled.md#10107-danovy-kalendar), splatnost doplatku na Přehledu i termín v Přehledu firem. Povinný audit bere z nastavení účetnictví firmy.
 - **Přehledy pojistného OSVČ:** do **1 měsíce** po lhůtě pro daňové přiznání.
 
-Lhůtu 1. 7. prodlužuje jen zastoupení daňovým poradcem nebo advokátem (kód
+Lhůtu do 1. 7. prodlužuje zastoupení daňovým poradcem nebo advokátem (kód
 podepisující osoby 4b nebo 4c v `Nastavení → Daně a účetnictví`, část **Zastoupení a
 podepisující osoba**). Obecný zmocněnec, například účetní kancelář bez osvědčení daňového
-poradce, lhůtu neprodlužuje (viz [Zastoupení a podepisující osoba](41_Vykazy_DPH.md#zastoupeni-a-podepisujici-osoba)).
+poradce, lhůtu neprodlužuje, u DPPO ji ale prodlouží i povinný audit (viz [Zastoupení a podepisující osoba](41_Vykazy_DPH.md#zastoupeni-a-podepisujici-osoba)).
 
 ### 43.11.18 Oznámení o příjmech plynoucích do zahraničí a zajištění daně
 

@@ -9,6 +9,7 @@ use MyInvoice\Infrastructure\Cache\EntityCache;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\TaxReturnRepository;
 use MyInvoice\Service\Crm\CrmAggregationService;
+use MyInvoice\Service\Tax\Return\PaidTaxAdvances;
 use MyInvoice\Service\Tax\Return\TaxRepresentationService;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
@@ -43,7 +44,6 @@ final class CrmTaxBalanceEarlyGateTest extends TestCase
             $this->db,
             $container->get(TaxReturnService::class),
             cache: EntityCache::disabled(),
-            representation: $container->get(TaxRepresentationService::class),
         );
     }
 
@@ -162,6 +162,20 @@ final class CrmTaxBalanceEarlyGateTest extends TestCase
         $item = $this->service->taxBalanceDueItem($this->supplierId, null, new \DateTimeImmutable('2026-12-28'));
         self::assertNotNull($item);
         self::assertStringContainsString('2027-01-04', $item['hint']);
+    }
+
+    /** Lhůta 1. 7. platí při povinném auditu i u kalendářního roku, stejně pro započtení opožděné zálohy. */
+    public function testStatutoryAuditExtendsCalendarYearDeadline(): void
+    {
+        $this->finalReturn2025WithoutDeadline();
+        $advances = Bootstrap::buildContainer()->get(PaidTaxAdvances::class);
+        self::assertSame('2026-05-04', $this->service->dppoDeadlineForPeriod($this->supplierId, '', '2025-12-31'));
+        $this->pdo->prepare('INSERT INTO accounting_supplier_settings (supplier_id, statutory_audit) VALUES (?, 1) ON DUPLICATE KEY UPDATE statutory_audit = 1')
+            ->execute([$this->supplierId]);
+
+        self::assertNull($this->service->taxBalanceDueItem($this->supplierId, null, new \DateTimeImmutable('2026-04-25')));
+        self::assertStringContainsString('2026-07-01', $this->service->taxBalanceDueItem($this->supplierId, null, new \DateTimeImmutable('2026-06-25'))['hint'] ?? '');
+        self::assertSame('2026-07-01', $advances->filingDeadline($this->supplierId, 'po', 2025));
     }
 
     private function fiscalYear2025(): void
