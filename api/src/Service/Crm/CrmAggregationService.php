@@ -2446,7 +2446,7 @@ final class CrmAggregationService
         if ($ended !== null) {
             $prev = $this->safeBalancePreview($supplierId, $ended['year'], 'po', $sideEffects);
             if ($prev !== null && $prev['balance_due'] > 0.5) {
-                $deadline = $this->dppoDeadlineForPeriod($supplierId, $prev['filing_deadline_input'], $ended['ends_on']);
+                $deadline = $this->dppoDeadlineForPeriod($supplierId, $prev['filing_deadline_input'], $ended['ends_on'], $ended['before_change']);
                 return $this->buildDppoBalanceDueItem($prev['balance_due'], $deadline, $now, $ended['year']);
             }
         }
@@ -2457,13 +2457,13 @@ final class CrmAggregationService
 
         $current = $this->safeBalancePreview($supplierId, $running['year'], 'po', $sideEffects);
         if ($current !== null && $current['balance_due'] > 0.5) {
-            $deadline = $this->dppoDeadlineForPeriod($supplierId, $current['filing_deadline_input'], $running['ends_on']);
+            $deadline = $this->dppoDeadlineForPeriod($supplierId, $current['filing_deadline_input'], $running['ends_on'], $running['before_change']);
             return $this->buildDppoBalanceDueItem($current['balance_due'], $deadline, $now, $running['year']);
         }
         return null;
     }
 
-    /** @param array{year:int, starts_on:string, ends_on:string} $period */
+    /** @param array{year:int, starts_on:string, ends_on:string, before_change:bool} $period */
     private function currentDppoDeadlineIsDistant(int $supplierId, array $period, \DateTimeImmutable $now): bool
     {
         try {
@@ -2482,6 +2482,7 @@ final class CrmAggregationService
                 $supplierId,
                 trim((string) ($row['filing_deadline'] ?? '')),
                 $period['ends_on'],
+                $period['before_change'],
             );
             return (int) $now->diff(new \DateTimeImmutable($deadline))->format('%r%a') > 14;
         } catch (\Throwable) {
@@ -2506,11 +2507,11 @@ final class CrmAggregationService
      * Splatnost doplatku DPPO za účetní období končící $endsOn = lhůta podání přiznání
      * ({@see DppoFilingDeadline::forPeriodEnd()}). Ruční vstup má přednost.
      */
-    public function dppoDeadlineForPeriod(int $supplierId, string $manualDeadline, string $endsOn): string
+    public function dppoDeadlineForPeriod(int $supplierId, string $manualDeadline, string $endsOn, ?bool $beforeChange = null): string
     {
         return preg_match('/^\d{4}-\d{2}-\d{2}$/', $manualDeadline) === 1
             ? $manualDeadline
-            : (new DppoFilingDeadline($this->db))->forPeriodEnd($supplierId, $endsOn);
+            : (new DppoFilingDeadline($this->db))->forPeriodEnd($supplierId, $endsOn, $beforeChange);
     }
 
     /** @return array<string,mixed> */

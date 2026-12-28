@@ -29,10 +29,10 @@ final class DppoFilingDeadline
         return self::from($endsOn, '05-01');
     }
 
-    /** Lhůta, která se na firmu vztahuje, podává-li elektronicky. */
-    public function forPeriodEnd(int $supplierId, string $endsOn): string
+    /** Lhůta, která se na firmu vztahuje, podává-li elektronicky. $beforeChange je příznak z {@see periods()}, null ho zjistí. */
+    public function forPeriodEnd(int $supplierId, string $endsOn, ?bool $beforeChange = null): string
     {
-        if ($this->isBeforePeriodChange($supplierId, $endsOn)) {
+        if ($beforeChange ?? $this->isBeforePeriodChange($supplierId, $endsOn)) {
             return self::paper($endsOn);
         }
         $extended = TaxRepresentationService::isTaxAdvisor(TaxRepresentationService::statusAt($this->db->pdo(), $supplierId, self::paper($endsOn)))
@@ -42,7 +42,7 @@ final class DppoFilingDeadline
     }
 
     /** Období předcházející změně zdaňovacího období (§ 38ma odst. 1 písm. c) ZDP). */
-    public function isBeforePeriodChange(int $supplierId, string $endsOn): bool
+    private function isBeforePeriodChange(int $supplierId, string $endsOn): bool
     {
         $change = FiscalCalendar::returnToCalendarYear((new AccountingPeriodRepository($this->db))->fiscalCalendarSnapshot($supplierId)['periods']);
 
