@@ -366,7 +366,7 @@ async function submitStatusDialog() {
     toast.success(t('common.saved'))
   } catch (e: any) {
     const code = e?.response?.data?.error?.code
-    if (e?.response?.status === 409) {
+    if (code === 'version_conflict' || (e?.response?.status === 409 && !code)) {
       toast.error(t('accounting.closing.errors.version_conflict'))
       statusDialog.period = null
     } else if (code === 'statement_notes_not_frozen' || code === 'category_not_frozen') {

@@ -118,6 +118,19 @@ describe('Periods: schválení blokované podklady kategorizace', () => {
     expect(panel.text()).toContain('accounting.closing.approve.fix_net_turnover')
     expect(panel.text()).toContain('accounting.closing.approve.fix_employees')
   })
+
+  it('odmítnutí 409 s vlastním důvodem nevydává za souběžnou změnu období', async () => {
+    m.listPeriods.mockResolvedValue([period(2, 'closed')])
+    m.setPeriodStatus.mockRejectedValueOnce({
+      response: { status: 409, data: { error: { code: 'deferred_tax_source_changed', message: 'Obnovte podklady odložené daně.' } } },
+    })
+    const wrapper = await mountPage()
+    await wrapper.findAll('button').find(b => b.text().includes('accounting.closing.approve.button'))!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text().includes('common.confirm'))!.trigger('click')
+    await flushPromises()
+
+    expect(m.toastError).toHaveBeenCalledWith('Obnovte podklady odložené daně.')
+  })
 })
 
 describe('Periods: začátek prvního období (#227)', () => {
