@@ -10,6 +10,7 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\ImportJobRepository;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Service\Migration\Pohoda\PohodaException;
@@ -186,6 +187,24 @@ final class MigrationWizardFiscalYearsTest extends TestCase
         } catch (PohodaException $e) {
             self::assertSame('invalid_year', $e->errorCode);
         }
+    }
+
+    /** POHODA: firma po návratu na kalendářní rok dál vidí svůj hospodářský rok, přechodné období končí 31. 12. */
+    public function testPohodaCompanyAfterReturnToCalendarYearKeepsItsPeriods(): void
+    {
+        $this->supplierId = $this->supplier(SyntheticPohodaExport::ICO, SyntheticPohodaExport::NAME, 8);
+        $periods = $this->container->get(AccountingPeriodRepository::class);
+        $periods->create($this->supplierId, 2024, '2024-08-01', '2025-07-31');
+        $periods->create($this->supplierId, 2025, '2025-08-01', '2025-12-31');
+        $token = $this->pohodaUpload(true);
+
+        $show = $this->json($this->call($this->container->get(PohodaMigrationAction::class), 'show', [], $token));
+        $agenda = array_values(array_filter($show['agendas'], static fn (array $a): bool => $a['year'] === SyntheticPohodaExport::YEAR))[0];
+        self::assertSame([
+            'year' => 2025, 'period_start' => '2025-08-01', 'period_end' => '2025-12-31', 'later_years' => [2026],
+            'later_periods' => [['year' => 2026, 'period_start' => '2026-01-01', 'period_end' => '2026-12-31']],
+        ], $agenda['company_year'] ?? null);
+        self::assertNotContains('fiscal_year_mismatch', array_column($show['preflight']['2025'] ?? [['code' => 'fiscal_year_mismatch']], 'code'));
     }
 
     /** POHODA: kalendářní firma - rok agendy, žádný `company_year`, kontrola pod rokem agendy. */

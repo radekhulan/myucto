@@ -66,7 +66,7 @@ final class PohodaAgendaYear
         }
         if ($opening !== null) {
             $start = $opening;
-        } elseif ($calendar->isCalendar() || $earliest === null) {
+        } elseif ($calendar->usesCalendarYear($export->year) || $earliest === null) {
             $start = sprintf('%04d-01-01', $export->year);
         } else {
             $start = substr($earliest, 0, 8) . '01';
@@ -75,11 +75,16 @@ final class PohodaAgendaYear
         $end = $fiscal
             ? (new \DateTimeImmutable($start))->modify('+1 year')->modify('-1 day')->format('Y-m-d')
             : substr($start, 0, 4) . '-12-31';
+        // Přechodné období před návratem na kalendářní rok končí dřív než za rok.
+        $companyYear = $calendar->fiscalYearOfDate($start);
+        if ($calendar->isTransitional($companyYear)) {
+            $end = min($end, $calendar->periodEnd($companyYear));
+        }
         $sourceDates = array_values(array_filter($dates, static fn (string $d): bool => $d >= $start && $d <= $end));
         if ($opening !== null) {
             $sourceDates[] = $opening;
         }
-        $label = $calendar->isCalendar() ? $export->year : $calendar->fiscalYearOfDate($start);
+        $label = $calendar->isAlwaysCalendar() ? $export->year : $companyYear;
         return new self($label, $start, $end, $calendar, $export->year, $sourceDates, $export);
     }
 

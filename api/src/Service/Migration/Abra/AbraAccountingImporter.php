@@ -238,7 +238,7 @@ final class AbraAccountingImporter
                 $warnings[] = $e->getMessage();
                 continue;
             }
-            if (!$calendar->isCalendar() && $calendar->fiscalYearOfDate($period['starts_on']) !== $period['year']) {
+            if (!$calendar->isAlwaysCalendar() && $calendar->fiscalYearOfDate($period['starts_on']) !== $period['year']) {
                 $blockers[] = 'source_period_label_mismatch:' . $period['year'];
                 continue;
             }

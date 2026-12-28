@@ -69,7 +69,8 @@ final class PremierSourceYears
             MigrationPeriods::assertSourceYear($company, [$from, $to], (string) $rok);
             $covered[] = [$from, $to];
         }
-        if ($source === null || $source->startMonth() === $company->startMonth()) {
+        // Firma po návratu z hospodářského roku má v historii oba tvary, poslední přiznání může nést ten dřívější.
+        if ($source === null || in_array($source->startMonth(), [$company->startMonth(), $company->beforeReturn()?->startMonth()], true)) {
             return;
         }
         // Rok bez přiznání: zápisy seskupené podle tvaru roku PREMIER (z posledního přiznání).
@@ -114,7 +115,7 @@ final class PremierSourceYears
     /** @param array<string,mixed> $h */
     private static function taxReturnYear(array $h, ?FiscalCalendar $company): int
     {
-        if ($company === null || $company->isCalendar()) {
+        if ($company === null || $company->isAlwaysCalendar()) {
             return (int) ($h['ROK'] ?? 0);
         }
         $to = self::czDate($h['PRIZN_DO'] ?? null);

@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Migration;
 
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\FiscalCalendar;
 use MyInvoice\Service\Migration\MoneyS3\ImportOptions;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Migration\MoneyS3\JournalImporter;
+use MyInvoice\Service\Migration\MoneyS3\MoneyS3Importer;
 use MyInvoice\Service\Migration\MoneyS3\Ms3Backup;
+use MyInvoice\Service\Migration\MoneyS3\Ms3Table;
+use MyInvoice\Tests\Fixtures\MoneyS3\Ms3FixtureWriter;
 use MyInvoice\Tests\Fixtures\MoneyS3\SyntheticAgenda;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
@@ -41,6 +45,47 @@ final class MoneyS3FiscalYearImportTest extends MoneyS3ImportTestCase
             'doklad knihy ROK.002 s datem z předchozího roku jde k prvnímu dni období');
         self::assertSame('2024-08-01', $this->openingDate($supplierId, 2024));
         self::assertSame('closed', array_column($protocol->get('closing'), null, 'year')[2024]['status'] ?? null, $this->explain($protocol));
+    }
+
+    /** Firma se vrátila na kalendářní rok: opakovaný převod dál zná její hospodářský rok i přechodné období. */
+    public function testRepeatedImportAfterReturnToCalendarYear(): void
+    {
+        $supplierId = $this->fiscalSupplier();
+        $files = SyntheticAgenda::filesFiscalYearFromAugust();
+        $rows = iterator_to_array(Ms3Table::fromString($files['ROK.002/UcDenik.DAT'], 'UCDENIK')->rows(), false);
+        $files['ROK.002/UcDenik.DAT'] = Ms3FixtureWriter::table(SyntheticAgenda::JOURNAL_FIELDS,
+            array_values(array_filter($rows, static fn (array $r): bool => (string) $r['Datum'] <= '2025-12-31')));
+        SyntheticAgenda::writeLzFiles($this->tmp . '/returned.lz', $files);
+        $backup = Ms3Backup::extract($this->tmp . '/returned.lz', $this->tmp . '/returned');
+        $before = $this->importer->journalPreview($backup, $supplierId);
+
+        $periods = new AccountingPeriodRepository($this->db);
+        $periods->create($supplierId, 2024, '2024-08-01', '2025-07-31');
+        $periods->create($supplierId, 2025, '2025-08-01', '2025-12-31');
+        $expected = [[2024, '2024-08-01', '2025-07-31'], [2025, '2025-08-01', '2025-12-31']];
+        // Náhled kalendářní firmy ze stejné zálohy se nesmí vydávat za náhled této firmy.
+        $calendar = $this->importer->journalPreview($backup);
+        self::assertFalse($this->importer->journalPreviewCurrent($calendar, $supplierId));
+        self::assertFalse($this->importer->journalPreviewCurrent($before, $supplierId));
+        $preview = $this->importer->journalPreview($backup, $supplierId);
+        self::assertTrue($this->importer->journalPreviewCurrent($preview, $supplierId));
+        self::assertSame($expected, array_map(static fn (array $p): array => [$p['year'], $p['starts_on'], $p['ends_on']], $preview['plan']));
+        self::assertSame(['2025-08-01', '2025-12-31'], array_map(static fn (string $key): ?string => MoneyS3Importer::companyAgenda(
+            ['years' => [['dir' => 'ROK.002', 'fiscal_year' => 2025]]], $preview)['years'][0][$key] ?? null, ['period_start', 'period_end']));
+
+        $counts = [];
+        foreach ([1, 2] as $run) {
+            $protocol = $this->importer->run($supplierId, $this->userId, $backup, new ImportOptions(ImportOptions::MODE_IMPORT, true));
+            $steps = array_column($protocol->toArray()['steps'], null, 'key');
+            self::assertSame([[], []], [self::errors($steps['preflight']), self::errors($steps['journal'])], $this->explain($protocol));
+            self::assertSame($expected, $this->periods($supplierId));
+            $count = $this->db->pdo()->prepare('SELECT COUNT(*) FROM journal_entries WHERE supplier_id = ?');
+            $count->execute([$supplierId]);
+            $counts[$run] = (int) $count->fetchColumn();
+        }
+        self::assertSame(['2024-09-10', 2024], $this->entry($supplierId, 'FP24001', '2024-09-10'));
+        self::assertSame(['2025-08-15', 2025], $this->entry($supplierId, 'FP25001'));
+        self::assertSame($counts[1], $counts[2], 'opakovaný převod nic nezdvojí');
     }
 
     public function testCalendarCompanyStopsFiscalAgendaWithSuggestedMonth(): void

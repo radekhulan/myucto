@@ -88,7 +88,7 @@ final class JournalImporter
             return array_values(array_filter($this->plan($backup, $options->withToYear(null), $calendar),
                 static fn (array $p): bool => $p['year'] <= $options->toYear));
         }
-        $key = ($options->fromYear ?? '') . '|' . ($options->firstPeriodStart ?? '') . '|' . $calendar->startMonth();
+        $key = ($options->fromYear ?? '') . '|' . ($options->firstPeriodStart ?? '') . '|' . $calendar->startMonth() . '|' . $calendar->returnedOn();
         $cached = $this->plans[$backup] ?? [];
         if (!isset($cached[$key])) {
             $cached[$key] = $this->buildPlan($backup, $options, $calendar);

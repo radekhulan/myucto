@@ -91,6 +91,22 @@ final class PremierSourceYearsTest extends TestCase
         self::assertSame([2024, 2025, 2026], $backup->fiscalYears(FiscalCalendar::calendar()));
     }
 
+    /** Poslední přiznání v záloze nese ještě hospodářský rok, firma už se vrátila na kalendářní. */
+    public function testCompanyAfterReturnToCalendarYearAcceptsItsHistory(): void
+    {
+        $company = FiscalCalendar::fromPeriods([
+            ['fiscal_year' => 2024, 'starts_on' => '2024-08-01', 'ends_on' => '2025-07-31'],
+            ['fiscal_year' => 2025, 'starts_on' => '2025-08-01', 'ends_on' => '2025-12-31'],
+        ], static fn (): int => 8);
+        $backup = $this->backup();
+        foreach ([2024, 2025, 2026] as $year) {
+            PremierSourceYears::assertCompatible($company, $backup, $year, $backup->journalDates(...));
+        }
+        self::assertNull(PremierSourceYears::taxReturnHead($backup, 2025, $company));
+        $dir = FiscalPremierBackup::writeDir($this->tmp . '/late', true, ['2025-03-10', '2025-03-11', '2025-04-10', '2025-08-05', '2026-02-01']);
+        self::assertSame([2024, 2025, 2026], PremierBackup::open($dir)->fiscalYears($company));
+    }
+
     public function testJournalYearIsCompanyPeriod(): void
     {
         $fiscal = new PremierJournal($this->backup(), 2025, new FiscalCalendar(8));

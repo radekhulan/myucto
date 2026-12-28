@@ -586,11 +586,11 @@ final class CashBankImporter
             // Měsíce jdou v pořadí účetního roku firmy (u hospodářského roku od srpna:
             // srpen … červenec), zůstatky výpisů na sebe tak navazují; pohyb bez data jde
             // do posledního měsíce roku.
-            $startMonth = $ctx->calendar->startMonth();
+            $startMonth = $ctx->calendar->startMonthOf((int) $year);
             $groups = [];
             foreach ($rows as $i => $r) {
                 $d = InvoiceImporter::date($r, ['DatPlat', 'DatUcPr']);
-                $groups[$d !== null ? (int) substr($d, 5, 2) : ($startMonth + 10) % 12 + 1][] = $i;
+                $groups[$d !== null ? (int) substr($d, 5, 2) : (int) substr($ctx->calendar->periodEnd((int) $year), 5, 2)][] = $i;
             }
             uksort($groups, static fn (int $a, int $b): int => ($a - $startMonth + 12) % 12 <=> ($b - $startMonth + 12) % 12);
             // Výpis z dřívějšího převodu (jeden za rok) zůstává — pohyby už jsou v něm.

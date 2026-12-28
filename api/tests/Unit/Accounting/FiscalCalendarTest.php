@@ -98,6 +98,20 @@ final class FiscalCalendarTest extends TestCase
         self::assertSame([false, true, false], array_map($cal->isTransitional(...), [2024, 2025, 2026]));
     }
 
+    /** Po návratu je režim kalendářní, historie firmy ale ne. */
+    public function testCompanyAfterReturnIsNotAlwaysCalendar(): void
+    {
+        $returned = FiscalCalendar::fromPeriods([
+            ['fiscal_year' => 2024, 'starts_on' => '2024-07-01', 'ends_on' => '2025-06-30'],
+            ['fiscal_year' => 2025, 'starts_on' => '2025-07-01', 'ends_on' => '2025-12-31'],
+        ], static fn (): int => 7);
+        self::assertSame([true, false, '2025-12-31'], [$returned->isCalendar(), $returned->isAlwaysCalendar(), $returned->returnedOn()]);
+        self::assertSame([[7, false], [7, false], [1, true]],
+            array_map(static fn (int $y): array => [$returned->startMonthOf($y), $returned->usesCalendarYear($y)], [2024, 2025, 2026]));
+        self::assertSame([true, true, '', 1], [($c = FiscalCalendar::calendar())->isAlwaysCalendar(), $c->usesCalendarYear(2020), $c->returnedOn(), $c->startMonthOf(2020)]);
+        self::assertSame([false, false, '', 7], [($f = new FiscalCalendar(7))->isAlwaysCalendar(), $f->usesCalendarYear(2020), $f->returnedOn(), $f->startMonthOf(2020)]);
+    }
+
     /** Bez přechodného období po hospodářském roce platí dosavadní určení režimu. */
     public function testFirmsWithoutReturnKeepTheirCalendar(): void
     {

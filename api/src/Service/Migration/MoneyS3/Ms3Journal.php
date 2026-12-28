@@ -228,7 +228,7 @@ final class Ms3Journal
         if ($years !== []) {
             arsort($years);
             $year = (int) array_key_first($years);
-        } elseif (!$calendar->isCalendar() && $openingDate !== null) {
+        } elseif (!$calendar->isAlwaysCalendar() && $openingDate !== null) {
             // Popis počátečních stavů nese kalendářní rok, u hospodářského roku nejednoznačně.
             $year = $calendar->fiscalYearOfDate($openingDate);
         } elseif ($fromText !== null) {

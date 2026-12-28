@@ -103,7 +103,7 @@ final class PremierImporter
     public function companyAgendas(int $supplierId, array $agendas, string $ico, callable $backup): array
     {
         $calendar = (new MigrationPeriods($this->periods))->calendar($supplierId);
-        if ($calendar->isCalendar() || $ico === '' || !in_array($ico, array_map('strval', array_column($agendas, 'ico')), true)) {
+        if ($calendar->isAlwaysCalendar() || $ico === '' || !in_array($ico, array_map('strval', array_column($agendas, 'ico')), true)) {
             return PremierBackup::withoutMonths($agendas);
         }
         return $backup()->withOverview($agendas)->companyOverview($agendas, $calendar);
@@ -194,7 +194,7 @@ final class PremierImporter
         $calendar = (new MigrationPeriods($this->periods))->calendar($supplierId);
         $years = $backup->fiscalYears($calendar);
         if (!in_array($year, $years, true)) {
-            $label = $calendar->isCalendar() ? (string) $year
+            $label = $calendar->usesCalendarYear($year) ? (string) $year
                 : sprintf('%d (%s – %s)', $year, ...MigrationPeriods::bounds($calendar, $year));
             $add('error', 'year_missing', "Záloha neobsahuje účetní zápisy roku {$label}.", ['years' => $years]);
             return $out;
