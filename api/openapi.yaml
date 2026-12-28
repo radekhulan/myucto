@@ -15938,7 +15938,9 @@ paths:
         `tax_submissions`. Typy: `tax_deadline` (DPH), `kh_deadline`, `shv_deadline`,
         `tax_advance` (zálohy E9, má `status` planned|paid a `amount` místo submitted),
         `income_tax_deadline` (roční DPFO/DPPO — standardní termíny 1.4./1.-2.5.,
-        bez varianty "s poradcem"; vynecháno pro OSVČ v paušálním režimu).
+        bez varianty "s poradcem"; vynecháno pro OSVČ v paušálním režimu). U DPPO za
+        hospodářský rok běží oba termíny od konce účetního období (§ 136 odst. 1 a 2 DŘ)
+        a `period.year` i odkaz nesou označení tohoto období.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: query, name: max_days_ahead, schema: { type: integer, default: 90, minimum: 1, maximum: 365 } }
@@ -70527,6 +70529,7 @@ components:
       - as_of
       - rows
       - overrides
+      - one_sided
       - accounts
       - filed_return
       properties:
@@ -70571,6 +70574,32 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/StatementOverride'
+        one_sided:
+          type: array
+          description: Roky, ve kterých uložené výjimky účtu pokrývají jen jednu stranu zůstatku a mapa výkazu pro druhou nic nemá. Výkaz takového roku se nesestaví. Uložení takové sady server odmítne (422) s účtem a roky v hlášce.
+          items:
+            type: object
+            required:
+            - account_prefix
+            - missing_side
+            - valid_from_year
+            - valid_to_year
+            properties:
+              account_prefix:
+                type: string
+              missing_side:
+                type: string
+                enum:
+                - debit
+                - credit
+              valid_from_year:
+                type:
+                - integer
+                - 'null'
+              valid_to_year:
+                type:
+                - integer
+                - 'null'
         accounts:
           type: array
           items:

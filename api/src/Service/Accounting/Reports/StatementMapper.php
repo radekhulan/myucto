@@ -218,6 +218,23 @@ final class StatementMapper
         return array_map('strval', array_keys($debit + $credit));
     }
 
+    /**
+     * Prefixy s aspoň jednou stranou zůstatku, bez kontroly páru. Jen pro editor výjimek, který
+     * musí jít otevřít i nad mapou, ze které se výkaz nesestaví.
+     *
+     * @return list<string>
+     */
+    public function balanceSidePrefixes(array $map): array
+    {
+        $prefixes = [];
+        foreach ($map as $m) {
+            if (in_array((string) $m['balance_condition'], ['debit', 'credit'], true)) {
+                $prefixes[(string) $m['account_prefix']] = true;
+            }
+        }
+        return array_map('strval', array_keys($prefixes));
+    }
+
     /** @return list<string> */
     public function analyticPrefixes(array $map): array
     {

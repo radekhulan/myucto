@@ -83,6 +83,8 @@ final class StatementOverrideService
         $versionId = (int) $version['id'];
         $map = $this->maps->accountMap($version, $supplierId, (int) $ctx['period']['fiscal_year']);
 
+        $stored = $this->overrides->forVersion($supplierId, $versionId);
+
         return [
             'statement_type' => $type,
             'version'        => [
@@ -98,7 +100,8 @@ final class StatementOverrideService
             ],
             'as_of'          => $ctx['as_of'],
             'rows'           => $this->rowsWithValues($type, $supplierId, $periodId, $ctx['as_of'], $versionId),
-            'overrides'      => array_map(self::overrideOut(...), $this->overrides->forVersion($supplierId, $versionId)),
+            'overrides'      => array_map(self::overrideOut(...), $stored),
+            'one_sided'      => $stored === [] ? [] : self::oneSidedYears($this->baseMap($supplierId, $version), $stored),
             'accounts'       => $this->accounts($supplierId, $type, $ctx, $map),
         ];
     }
@@ -190,7 +193,17 @@ final class StatementOverrideService
         $normalized = $this->validateSet($supplierId, $version, $items);
 
         $build = fn (): array => $this->statementValues($type, $supplierId, $periodId, $ctx['as_of']);
-        $before = $build();
+        // Uložená sada, se kterou se výkaz nesestaví, nesmí bránit náhledu její opravy.
+        $unavailable = false;
+        try {
+            $before = $build();
+        } catch (ReportException $e) {
+            if ($e->errorCode !== 'unpaired_balance_condition_prefix') {
+                throw $e;
+            }
+            $before = ['rows' => [], 'balanced' => null];
+            $unavailable = true;
+        }
         $after = $this->maps->simulate($supplierId, (int) $version['id'], $normalized, $build);
 
         $changed = [];
@@ -215,6 +228,7 @@ final class StatementOverrideService
             'statement_type'  => $type,
             'version_id'      => (int) $version['id'],
             'rows'            => $changed,
+            'before_unavailable' => $unavailable,
             'balanced_before' => $before['balanced'],
             'balanced_after'  => $after['balanced'],
         ];
@@ -255,53 +269,15 @@ final class StatementOverrideService
             $out[] = $n;
         }
 
-        // Strany zůstatku pokryté výjimkami v každém roce platnosti: pro každou výjimku
-        // sjednocení stran výjimek téhož účtu, jejichž platnost se s ní překrývá.
-        $sides = [];
-        foreach ($byPrefix as $prefix => $variants) {
-            foreach ($variants as $v) {
-                $covered = [];
-                foreach ($variants as $w) {
-                    if (self::yearsOverlap($v['from'], $v['to'], $w['from'], $w['to'])) {
-                        $covered = [...$covered, ...$w['sides']];
-                    }
-                }
-                $sides[] = ['prefix' => (string) $prefix, 'taken' => array_values(array_unique($covered))];
-            }
-        }
-
-        // Výjimka jen pro jednu stranu saldového účtu potřebuje, aby druhá strana měla kam
-        // jít: převezme se z mapy bez výjimky (StatementMapResolver::applyOverrides). Když
-        // tam není, výkaz by se kvůli nepárovému saldovému prefixu nesestavil vůbec.
-        $base = null;
-        foreach ($sides as ['prefix' => $prefix, 'taken' => $taken]) {
-            $missing = array_values(array_diff(['debit', 'credit'], $taken));
-            if ($missing === []) {
-                continue;
-            }
-            $base ??= $this->maps->simulate(
-                $supplierId,
-                (int) $version['id'],
-                [],
-                fn (): array => $this->maps->accountMap($version, $supplierId),
-            );
-            $inherited = [];
-            foreach (StatementMapResolver::longestMatching($base, (string) $prefix) as $m) {
-                $c = (string) $m['balance_condition'];
-                foreach ($c === 'any' ? ['debit', 'credit'] : [$c] as $side) {
-                    $inherited[$side] = true;
-                }
-            }
-            foreach ($missing as $side) {
-                if (!isset($inherited[$side])) {
-                    throw new ReportException('validation_failed', sprintf(
-                        'Výjimka pro účet %s platí jen pro jednu stranu zůstatku a mapa výkazu pro opačnou stranu (%s) nic nemá. '
-                        . 'Doplňte výjimku i pro druhou stranu, nebo zvolte „jakýkoli zůstatek".',
-                        (string) $prefix,
-                        $side === 'debit' ? 'debetní' : 'kreditní',
-                    ), 422);
-                }
-            }
+        $base = $this->baseMap($supplierId, $version);
+        $gaps = self::oneSidedYears($base, $out);
+        if ($gaps !== []) {
+            throw new ReportException('validation_failed', implode(' ', array_map(static fn (array $gap): string => sprintf(
+                'Výjimka pro účet %s platí %sjen pro jednu stranu zůstatku a mapa výkazu pro opačnou stranu (%s) nic nemá.',
+                $gap['account_prefix'],
+                self::yearsText($gap['valid_from_year'], $gap['valid_to_year']),
+                $gap['missing_side'] === 'debit' ? 'debetní' : 'kreditní',
+            ), $gaps)) . ' Doplňte výjimku i pro druhou stranu ve stejných letech, nebo zvolte „jakýkoli zůstatek".', 422);
         }
 
         // Korekce, která následuje pohledávku, musí skončit v řádku aktiv: účet pohledávky
@@ -310,12 +286,6 @@ final class StatementOverrideService
             if ($n['follows_prefix'] === null) {
                 continue;
             }
-            $base ??= $this->maps->simulate(
-                $supplierId,
-                (int) $version['id'],
-                [],
-                fn (): array => $this->maps->accountMap($version, $supplierId),
-            );
             $resolved = StatementMapResolver::applyOverrides(
                 $base,
                 StatementMapResolver::validIn($out, $n['valid_from_year'] ?? $n['valid_to_year']),
@@ -333,6 +303,103 @@ final class StatementOverrideService
         }
 
         return $out;
+    }
+
+    /** Mapa výkazu bez výjimek firmy. */
+    private function baseMap(int $supplierId, array $version): array
+    {
+        return $this->maps->simulate(
+            $supplierId,
+            (int) $version['id'],
+            [],
+            fn (): array => $this->maps->accountMap($version, $supplierId),
+        );
+    }
+
+    /**
+     * Roky, ve kterých výjimky účtu pokrývají jen jednu stranu zůstatku a druhá nemá kam jít.
+     * Druhou stranu jinak doplní mapa bez výjimek ({@see StatementMapResolver::applyOverrides()});
+     * když ji nemá, výkaz takového roku se kvůli nepárovému saldovému prefixu nesestaví.
+     * Roky se posuzují po úsecích mezi změnami platnosti, každý zvlášť.
+     *
+     * @param list<array<string,mixed>> $base      mapa bez výjimek
+     * @param list<array<string,mixed>> $overrides
+     * @return list<array{account_prefix:string, missing_side:string, valid_from_year:?int, valid_to_year:?int}>
+     */
+    private static function oneSidedYears(array $base, array $overrides): array
+    {
+        $byPrefix = [];
+        foreach ($overrides as $o) {
+            $byPrefix[(string) $o['account_prefix']][] = $o;
+        }
+        $gaps = [];
+        foreach ($byPrefix as $prefix => $variants) {
+            $prefix = (string) $prefix;
+            $inherited = self::sidesOf(StatementMapResolver::longestMatching($base, $prefix));
+            $starts = [];
+            foreach ($variants as $v) {
+                if (($v['valid_from_year'] ?? null) !== null) {
+                    $starts[] = (int) $v['valid_from_year'];
+                }
+                if (($v['valid_to_year'] ?? null) !== null) {
+                    $starts[] = (int) $v['valid_to_year'] + 1;
+                }
+            }
+            $starts = array_values(array_unique($starts));
+            sort($starts);
+            // Uvnitř úseku se platnost nemění, stačí proto posoudit jeho libovolný rok.
+            $segments = [[null, $starts === [] ? null : $starts[0] - 1]];
+            foreach ($starts as $i => $start) {
+                $segments[] = [$start, isset($starts[$i + 1]) ? $starts[$i + 1] - 1 : null];
+            }
+            $open = [];
+            foreach ($segments as [$from, $to]) {
+                $sides = self::sidesOf(StatementMapResolver::validIn($variants, $from ?? $to));
+                foreach (['debit', 'credit'] as $side) {
+                    if ($sides === [] || isset($sides[$side]) || isset($inherited[$side])) {
+                        unset($open[$side]);
+                        continue;
+                    }
+                    if (isset($open[$side])) {
+                        $gaps[$open[$side]]['valid_to_year'] = $to;
+                        continue;
+                    }
+                    $open[$side] = count($gaps);
+                    $gaps[] = ['account_prefix' => $prefix, 'missing_side' => $side, 'valid_from_year' => $from, 'valid_to_year' => $to];
+                }
+            }
+        }
+
+        return $gaps;
+    }
+
+    /**
+     * @param list<array<string,mixed>> $entries
+     * @return array<string,true>
+     */
+    private static function sidesOf(array $entries): array
+    {
+        $sides = [];
+        foreach ($entries as $e) {
+            $condition = (string) $e['balance_condition'];
+            foreach ($condition === 'any' ? ['debit', 'credit'] : [$condition] as $side) {
+                $sides[$side] = true;
+            }
+        }
+
+        return $sides;
+    }
+
+    /** Roky do věty hlášky, s mezerou na konci; bez omezení prázdný text. */
+    private static function yearsText(?int $from, ?int $to): string
+    {
+        return match (true) {
+            $from === null && $to === null => '',
+            $from === null => sprintf('do roku %d ', $to),
+            $to === null => sprintf('od roku %d ', $from),
+            $from === $to => sprintf('v roce %d ', $from),
+            default => sprintf('v letech %d až %d ', $from, $to),
+        };
     }
 
     /**
@@ -556,7 +623,7 @@ final class StatementOverrideService
             $supplierId,
             $ctx['as_of'],
             (string) $ctx['period']['starts_on'],
-            $this->mapper->noCompensationPrefixes($map),
+            $this->mapper->balanceSidePrefixes($map),
             self::ALL_LEAVES,
         );
 
