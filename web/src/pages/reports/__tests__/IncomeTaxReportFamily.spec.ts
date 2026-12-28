@@ -168,6 +168,42 @@ describe('IncomeTaxReport.vue: rodná čísla rodiny', () => {
     expect(m.success).toHaveBeenCalledWith('tax.saved_for_year')
   })
 
+  it('odmítnutou hodnotu profilu ukáže u pole, dokud ji uživatel neopraví', async () => {
+    const page = await mountPage()
+    const vm = page.vm as unknown as { save: () => Promise<boolean>; profile: Record<string, any>; activeTab: string }
+    vm.profile.mortgage_months = 13
+    await flushPromises()
+    m.saveProfile.mockRejectedValueOnce({ message: 'Daňový profil se neuložil', response: { status: 422, data: { error: { code: 'validation_failed',
+      fields: { mortgage_months: ['Měsíce 0 až 12'], 'children.1.birth_number': ['Chybí rodné číslo'] } } } } })
+    expect(await vm.save()).toBe(false)
+    await flushPromises()
+    expect(m.saveInputs).not.toHaveBeenCalled()
+    expect(page.findAll('[data-testid="amount-error"]').map(e => e.text())).toEqual(['Měsíce 0 až 12'])
+    expect(page.findAll('[data-testid="profile-error"]').map(e => e.text())).toEqual(['Chybí rodné číslo'])
+    vm.profile.mortgage_months = 12
+    vm.profile.children[1].birth_number = '190501/0001'
+    await flushPromises()
+    expect(page.find('[data-testid="amount-error"]').exists()).toBe(false)
+    expect(page.find('[data-testid="profile-error"]').exists()).toBe(false)
+    expect(await vm.save()).toBe(true)
+  })
+
+  it('nečitelné číslo profilu se neuloží jako nula, odebraná činnost uložení neblokuje', async () => {
+    const page = await mountPage()
+    const vm = page.vm as unknown as { save: () => Promise<boolean>; profile: Record<string, any>; addActivity: () => void }
+    vm.addActivity()
+    await flushPromises()
+    const input = page.findAll<HTMLInputElement>('input[type=number]').find(i => i.element.closest('label')?.textContent?.includes('taxReturn.activity_income'))!
+    Object.defineProperty(input.element, 'validity', { configurable: true, value: { badInput: true } })
+    await input.setValue('')
+    expect(page.findAll('[data-testid="amount-error"]').map(e => e.text())).toEqual(['taxReturn.profile_not_number'])
+    expect(await vm.save()).toBe(false)
+    expect(m.saveProfile).not.toHaveBeenCalled()
+    vm.profile.activities.splice(0, 1)
+    await flushPromises()
+    expect(await vm.save()).toBe(true)
+  })
+
   it('nečitelné datum narození nejde uložit s předchozím datem, smazané dítě uložení neblokuje', async () => {
     const page = await mountPage()
     const save = (page.vm as unknown as { save: () => Promise<boolean> }).save
@@ -280,6 +316,39 @@ describe('IncomeTaxReport.vue: rodná čísla rodiny', () => {
       expect(await page.save()).toBe(true)
       expect(m.saveProfile.mock.calls[0]![0]).toMatchObject({ ztpp_months: 3, use_actual_expenses: true, children: [{ id: 11 }, { id: 12, birth_date: '2019-05-02' }] })
       expect(m.saveInputs.mock.calls[0]!.slice(2, 4)).toMatchObject([{ notes: 'rozepsané', health_paid_advances: 700, health_paid_advances_auto: 700 }, 2])
+    })
+
+    type ClosingPage = Page & { closing: { row_version: number; status: string; opening_balances: Record<string, number> } }
+    it('dokončení uzávěrky rozepsané úpravy nejdřív uloží a dokončí uloženou verzi', async () => {
+      const page = await open() as ClosingPage
+      m.saveClosing.mockImplementation(async (_year, data) => ({ ...data, row_version: 2 }))
+      page.closing.opening_balances.cash = 500
+      await page.finalizeClosing()
+      expect(m.saveClosing).toHaveBeenCalledTimes(1)
+      expect(m.saveClosing.mock.calls[0]).toMatchObject([2025, { opening_balances: { cash: 500 } }, 1])
+      expect(m.finalizeClosing.mock.calls).toEqual([[2025, 2]])
+      expect(m.saveClosing.mock.invocationCallOrder[0]!).toBeLessThan(m.finalizeClosing.mock.invocationCallOrder[0]!)
+    })
+
+    it('když se uzávěrka neuloží, nedokončí se a rozepsané úpravy zůstanou', async () => {
+      const page = await open() as ClosingPage
+      m.saveClosing.mockRejectedValue(new Error('změněna jinde'))
+      page.closing.opening_balances.cash = 500
+      await page.finalizeClosing()
+      expect(m.finalizeClosing).not.toHaveBeenCalled()
+      expect(page.error).toBe('změněna jinde')
+      expect(page.closing.opening_balances.cash).toBe(500)
+    })
+
+    it('když se uložená uzávěrka nedokončí, důvod zůstane vidět a úpravy jsou uložené', async () => {
+      const page = await open() as ClosingPage
+      m.saveClosing.mockImplementation(async (_year, data) => ({ ...data, row_version: 2 }))
+      m.finalizeClosing.mockRejectedValue(new Error('chybí kontroly'))
+      m.closing.mockImplementation(async () => ({ ...closing(2), opening_balances: { cash: 500 } }))
+      page.closing.opening_balances.cash = 500
+      await page.finalizeClosing()
+      expect(page.error).toBe('chybí kontroly')
+      expect(page.closing).toMatchObject({ row_version: 2, opening_balances: { cash: 500 } })
     })
 
     it('stejné pole změněné jinde nepřepíše, server dostane původní verzi', async () => {

@@ -287,9 +287,9 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
     /** @return iterable<string, array{string, string, mixed, string}> */
     public static function invalidLastKnown(): iterable
     {
-        foreach (['po' => ['last_known_tax', 'last_known_loss'], 'fo' => ['last_known_tax']] as $kind => $fields) {
+        foreach (['po' => ['last_known_tax', 'last_known_loss'], 'fo' => ['last_known_tax', 'last_known_loss']] as $kind => $fields) {
             foreach ($fields as $field) {
-                if ($kind === 'po') yield "{$kind} {$field} zápor" => [$kind, $field, -100, $field === 'last_known_loss' ? 'bez znaménka minus' : 'kladně'];
+                if ($kind === 'po' || $field === 'last_known_loss') yield "{$kind} {$field} zápor" => [$kind, $field, -100, $field === 'last_known_loss' ? 'bez znaménka minus' : 'kladně'];
                 yield "{$kind} {$field} text" => [$kind, $field, 'abc', 'jako číslo'];
                 yield "{$kind} {$field} nad mezí" => [$kind, $field, 1000000000001, 'příliš vysoká'];
             }
@@ -307,7 +307,7 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
         self::assertSame([], $this->additionalInputs($kind));
     }
 
-    /** DPFO ř. 78: poslední známý daňový bonus se uvádí se záporným znaménkem, uloží se beze změny a přiznání na rozdíl upozorní. */
+    /** DPFO ř. 78: poslední známý daňový bonus se uvádí se záporným znaménkem, uloží se beze změny. */
     public function testLastKnownBonusStaysNegative(): void
     {
         $this->openReturn('fo');
@@ -316,7 +316,6 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
         self::assertEquals(-15000, $body['return']['inputs']['last_known_tax']);
         self::assertEquals(-15000, $this->additionalInputs('fo')['last_known_tax']);
         self::assertEquals(-15000, $body['computed']['amendment']['last_known_tax']);
-        self::assertNotEmpty(array_filter($body['warnings'], static fn (string $w): bool => str_contains($w, 'daňový bonus')));
     }
 
     /** Mezery neznamenají ruční nulu, základ se dál odvozuje. */

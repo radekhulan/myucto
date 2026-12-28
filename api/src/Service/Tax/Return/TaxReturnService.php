@@ -1976,7 +1976,7 @@ final class TaxReturnService
 
     /**
      * Meta pro amendment (opravné/dodatečné) do XML builderů: forma/typ přiznání
-     * + u dodatečného datum zjištění, důvody a rozdílové řádky (PO: iv1/iv2/iv3).
+     * + u dodatečného datum zjištění, důvody a rozdílové řádky (PO: iv1/iv2/iv3, FO: ř. 78 až 83).
      *
      * @param array<string,mixed> $result výstup kalkulátoru (s attach. amendment blokem)
      * @return array<string,mixed>
@@ -2011,6 +2011,16 @@ final class TaxReturnService
                 $meta['kc_dppiv4'] = $iv4;
                 $meta['kc_dppiv5'] = $iv5;
                 $meta['kc_dppiv6'] = $iv4 - $iv5;
+            }
+        } else {
+            // 6. oddíl DPFDP7, ř. 78 až 83; rozdíly ze zaokrouhlených částek.
+            $known = (int) round((float) ($amend['last_known_tax'] ?? 0));
+            $found = (int) round((float) ($amend['new_tax'] ?? 0));
+            $meta += ['kc_pzdp' => $known, 'kc_zjidp' => $found, 'kc_rozdil_dp' => $found - $known];
+            $knownLoss = (int) round((float) ($amend['last_known_loss'] ?? 0));
+            $foundLoss = (int) round((float) ($amend['new_loss'] ?? 0));
+            if ($knownLoss > 0 || $foundLoss > 0) {
+                $meta += ['kc_pzzt' => $knownLoss, 'kc_zjizt' => $foundLoss, 'kc_rozdil_zt' => $foundLoss - $knownLoss];
             }
         }
         return $meta;
@@ -2698,7 +2708,8 @@ final class TaxReturnService
                     static fn (string $w): bool => !str_contains($w, 'povinnou samostatnou přílohu'),
                 ));
             }
-            $newTax = (float) ($result['tax'] ?? 0);
+            // Ř. 79 (pokyny DPFDP7): daň po slevách včetně § 16a, daňový bonus záporně. `tax` je jen ř. 74.
+            $newTax = (float) ($result['summary']['final_tax'] ?? 0);
             $podklady = [
                 'year' => $year,
                 's7_income' => $data['s7_income'],
@@ -2778,10 +2789,16 @@ final class TaxReturnService
                 : [
                     'source' => null, 'final_differs' => false,
                     'tax' => $this->returns->findLastKnownTax($supplierId, $year, $type, false),
-                    'loss' => $type === 'po' ? $this->returns->findLastKnownLoss($supplierId, $year) : null,
+                    'loss' => $this->returns->findLastKnownLoss($supplierId, $year, $type),
                 ];
-            $base220 = (float) ($result['summary']['base_after_partners'] ?? $result['summary']['base'] ?? 0);
-            $amend = $this->amendmentBlock($inputs, $newTax, $type === 'po' ? max(0.0, -$base220) : null, $lastKnown);
+            $newLoss = $type === 'po'
+                ? max(0.0, -(float) ($result['summary']['base_after_partners'] ?? $result['summary']['base'] ?? 0))
+                : (float) ($result['summary']['year_tax_loss'] ?? 0);
+            $amend = $this->amendmentBlock($inputs, $newTax, $newLoss, $lastKnown);
+            if ($type === 'fo' && (float) ($result['summary']['separate_base_tax'] ?? 0) > 0.0) {
+                $amend['warnings'][] = 'Dodatečné přiznání: ř. 79 a 80 už obsahují daň ze samostatného základu podle § 16a, kterou v EPO doplňujete ručně. '
+                    . 'Ověřte, že ji obsahuje i poslední známá daň na ř. 78, pokud jste ji uvedli v podaném přiznání.';
+            }
             $result['amendment'] = $amend;
             if (!empty($amend['warnings'])) {
                 $warnings = array_merge($warnings, $amend['warnings']);
@@ -2881,50 +2898,42 @@ final class TaxReturnService
     /**
      * Rozdílový blok dodatečného přiznání: poslední známá daň (ruční vstup má přednost,
      * jinak {@see LastKnownTaxBaseline}), nově zjištěná daň, rozdíl.
-     * U DPPO totéž pro daňovou ztrátu (IV. oddíl ř. 4 až 6).
+     * Totéž pro daňovou ztrátu (DPPO IV. oddíl ř. 4 až 6, DPFO ř. 81 až 83).
      *
      * @param array<string,mixed> $inputs
-     * @param ?float $newLoss daňová ztráta z ř. 220 v absolutní hodnotě; null = DPFO
+     * @param float $newTax DPFO daňový bonus záporně
+     * @param float $newLoss daňová ztráta v absolutní hodnotě (DPPO ř. 220, DPFO ř. 61)
      * @param array{source:?string,tax:?float,loss:?float,final_differs:bool} $baseline
      * @return array{new_tax:float,last_known_tax:float,tax_difference:float,d_zjist:string,reason:string,warnings:list<string>,
-     *   new_loss?:float,last_known_loss?:float,loss_difference?:float}
+     *   new_loss:float,last_known_loss:float,loss_difference:float}
      */
-    private function amendmentBlock(array $inputs, float $newTax, ?float $newLoss, array $baseline): array
+    private function amendmentBlock(array $inputs, float $newTax, float $newLoss, array $baseline): array
     {
         $warnings = [];
         $manualLast = isset($inputs['last_known_tax']) ? (float) $inputs['last_known_tax'] : null;
-        $manualLoss = $newLoss !== null && isset($inputs['last_known_loss']) ? (float) $inputs['last_known_loss'] : null;
+        $manualLoss = isset($inputs['last_known_loss']) ? (float) $inputs['last_known_loss'] : null;
         $derivedLast = $baseline['tax'];
         $lastKnown = $manualLast ?? $derivedLast ?? 0.0;
 
-        array_push($warnings, ...self::baselineWarnings($baseline, $manualLast, $manualLoss, $newLoss !== null));
+        array_push($warnings, ...self::baselineWarnings($baseline, $manualLast, $manualLoss));
         if ($manualLast === null && $derivedLast === null && $baseline['source'] !== LastKnownTaxBaseline::UNKNOWN) {
             $warnings[] = 'Dodatečné přiznání: není k dispozici poslední známá daň (žádné finalizované '
                 . 'řádné/opravné přiznání za období) — zadejte ji ručně, jinak se rozdíl počítá proti nule.';
         }
         $newTax = round($newTax, 2);
         $lastKnown = round($lastKnown, 2);
-        if ($lastKnown < 0.0) {
-            $warnings[] = 'Dodatečné přiznání: poslední známou daní je daňový bonus. Výši bonusu ověřte podle podaného přiznání. '
-                . 'Nově zjištěný bonus se do rozdílu nepočítá, rozdíl proto spočtěte sami a 6. oddíl vyplňte v EPO.';
-        }
         $diff = round($newTax - $lastKnown, 2);
-        $loss = [];
-        $lossDiff = 0.0;
-        if ($newLoss !== null) {
-            $lastLoss = round($manualLoss ?? $baseline['loss'] ?? 0.0, 2);
-            $lossDiff = round($newLoss - $lastLoss, 2);
-            $loss = ['new_loss' => round($newLoss, 2), 'last_known_loss' => $lastLoss, 'loss_difference' => $lossDiff];
-            if ($lossDiff > 0) {
-                $warnings[] = 'Dodatečné přiznání na vyšší daňovou ztrátu (rozdíl ' . number_format($lossDiff, 0, ',', ' ')
-                    . ' Kč) — lze podat jen za podmínek § 141 odst. 2 daňového řádu.';
-            }
+        $lastLoss = round($manualLoss ?? $baseline['loss'] ?? 0.0, 2);
+        $lossDiff = round($newLoss - $lastLoss, 2);
+        if ($lossDiff > 0) {
+            $warnings[] = 'Dodatečné přiznání na vyšší daňovou ztrátu (rozdíl ' . number_format($lossDiff, 0, ',', ' ')
+                . ' Kč) — lze podat jen za podmínek § 141 odst. 2 daňového řádu.';
         }
         if ($diff < 0) {
             $warnings[] = 'Dodatečné přiznání na nižší daň (rozdíl ' . number_format($diff, 0, ',', ' ')
                 . ' Kč) — lze podat jen za podmínek § 141 odst. 2 daňového řádu.';
         } elseif ($diff === 0.0 && $lossDiff === 0.0) {
-            $warnings[] = 'Dodatečné přiznání nemění poslední známou daň' . ($loss !== [] ? ' ani ztrátu' : '') . ' (rozdíl 0 Kč) — bez rozdílu '
+            $warnings[] = 'Dodatečné přiznání nemění poslední známou daň ani ztrátu (rozdíl 0 Kč) — bez rozdílu '
                 . 'ho podejte, jen když měníte jiné údaje (§ 141 odst. 4 daňového řádu); jinak ověřte vstupy.';
         }
         $dZjist = $this->date($inputs['d_zjist'] ?? '');
@@ -2938,7 +2947,10 @@ final class TaxReturnService
             'd_zjist' => $dZjist,
             'reason' => $this->text($inputs['amend_reason'] ?? '', 2000),
             'warnings' => $warnings,
-        ] + $loss;
+            'new_loss' => round($newLoss, 2),
+            'last_known_loss' => $lastLoss,
+            'loss_difference' => $lossDiff,
+        ];
     }
 
     /**
@@ -2948,34 +2960,29 @@ final class TaxReturnService
      * @param array{source:?string,tax:?float,loss:?float,final_differs:bool} $baseline
      * @return list<string>
      */
-    private static function baselineWarnings(array $baseline, ?float $manualTax, ?float $manualLoss, bool $withLoss): array
+    private static function baselineWarnings(array $baseline, ?float $manualTax, ?float $manualLoss): array
     {
-        // Základ z přiznání nese jen daň, bonus ne. Rada vrátit se k němu nebo ho ověřit by vedla ke smazání správného údaje;
-        // na bonus upozorní {@see amendmentBlock()}.
-        if (($manualTax ?? 0.0) < 0.0 && $baseline['source'] !== LastKnownTaxBaseline::UNKNOWN) {
-            return [];
-        }
         $changed = static fn (?float $manual, ?float $derived): bool => $manual !== null && $derived !== null && abs($manual - $derived) >= 0.005;
         $overridden = $changed($manualTax, $baseline['tax']) || $changed($manualLoss, $baseline['loss']);
         $what = 'Dodatečné přiznání: ';
         $kc = static fn (?float $amount): string => number_format((float) $amount, 0, ',', ' ') . ' Kč';
-        $amounts = 'daň ' . $kc($baseline['tax']) . ($withLoss ? ', ztráta ' . $kc($baseline['loss']) : '');
+        $amounts = 'daň ' . $kc($baseline['tax']) . ', ztráta ' . $kc($baseline['loss']);
 
         return match (true) {
-            $baseline['source'] === LastKnownTaxBaseline::UNKNOWN && ($manualTax === null || ($withLoss && $manualLoss === null)) =>
-                [$what . 'poslední známou daň' . ($withLoss ? ' a ztrátu' : '') . ' z podaných přiznání nejde spolehlivě určit. '
-                    . 'Zadejte ' . ($withLoss ? 'je' : 'ji') . ' ručně podle podaného přiznání nebo rozhodnutí finančního úřadu, jinak se rozdíl počítá proti nule.'],
+            $baseline['source'] === LastKnownTaxBaseline::UNKNOWN && ($manualTax === null || $manualLoss === null) =>
+                [$what . 'poslední známou daň a ztrátu z podaných přiznání nejde spolehlivě určit. '
+                    . 'Zadejte je ručně podle podaného přiznání nebo rozhodnutí finančního úřadu, jinak se rozdíl počítá proti nule.'],
             $baseline['source'] === LastKnownTaxBaseline::UNKNOWN =>
-                [$what . 'uloženou poslední známou daň' . ($withLoss ? ' a ztrátu' : '') . ' nejde ověřit, z podaných přiznání ji nejde spolehlivě určit. '
+                [$what . 'uloženou poslední známou daň a ztrátu nejde ověřit, z podaných přiznání ji nejde spolehlivě určit. '
                     . 'Zkontrolujte ji podle podaného přiznání nebo rozhodnutí finančního úřadu.'],
             $baseline['source'] === LastKnownTaxBaseline::FINAL && $overridden =>
-                [$what . 'uložená poslední známá daň' . ($withLoss ? ' nebo ztráta' : '') . ' se liší od finálního přiznání (' . $amounts
+                [$what . 'uložená poslední známá daň nebo ztráta se liší od finálního přiznání (' . $amounts
                     . '), které v archivu podání nemá doklad o podání. Ověřte ji podle podaného přiznání nebo rozhodnutí finančního úřadu.'],
             $baseline['source'] === LastKnownTaxBaseline::FINAL =>
                 [$what . 'poslední známá daň je z finálního přiznání, které v archivu podání nemá doklad o podání. '
                     . 'Ověřte, že bylo podané s těmito částkami.'],
             $baseline['source'] === LastKnownTaxBaseline::FILED && $overridden =>
-                [$what . 'uložená poslední známá daň' . ($withLoss ? ' nebo ztráta' : '') . ' se liší od podaného přiznání (' . $amounts
+                [$what . 'uložená poslední známá daň nebo ztráta se liší od podaného přiznání (' . $amounts
                     . '). Pole vymažte a přiznání uložte, aplikace pak použije podané částky. Jinou částku ponechte, jen když ji doložíte, třeba rozhodnutím finančního úřadu.'],
             $baseline['source'] === LastKnownTaxBaseline::FILED && $baseline['final_differs'] =>
                 [$what . 'poslední finální přiznání má jiné částky než podané, rozdíl se počítá proti podanému. '
@@ -3126,7 +3133,7 @@ final class TaxReturnService
                 $negative = $type === 'fo' && round((float) $inputs['last_known_tax'], 2) < 0.0;
                 $out['last_known_tax'] = $negative ? -$this->money(-(float) $inputs['last_known_tax']) : $this->money($inputs['last_known_tax']);
             }
-            if ($type === 'po' && !StorableAmount::isBlank($inputs['last_known_loss'] ?? null)) {
+            if (!StorableAmount::isBlank($inputs['last_known_loss'] ?? null)) {
                 $out['last_known_loss'] = $this->money($inputs['last_known_loss']);
             }
             $out['d_zjist'] = $this->checkedDate($inputs['d_zjist'] ?? '');
@@ -3186,9 +3193,7 @@ final class TaxReturnService
     {
         $fields = self::AMOUNT_FIELDS[$type];
         if ($variant === 'dodatecne') {
-            $fields += $type === 'po'
-                ? ['last_known_tax' => StorableAmount::NEGATIVE, 'last_known_loss' => self::LOSS_NEGATIVE]
-                : ['last_known_tax' => null];
+            $fields += ['last_known_tax' => $type === 'po' ? StorableAmount::NEGATIVE : null, 'last_known_loss' => self::LOSS_NEGATIVE];
         }
         $errors = [];
         foreach ($fields as $path => $negativeMessage) {

@@ -30,6 +30,7 @@ import TaxAmountInput from '@/components/tax/TaxAmountInput.vue'
 import { amountProblem, returnAmountFields, RETURN_ROW_FIELDS, type AmountKind } from '@/utils/taxReturnAmounts'
 import ClosingEntriesMisclassified from '@/components/accounting/ClosingEntriesMisclassified.vue'
 import { taxApi, type TaxProfile, type TaxActivity, type TaxChild, type SpouseClaim, type OsvcMonth, type TaxFamilyIdentity, type TaxFamilyReveal } from '@/api/tax'
+import { useRejectedFields } from '@/composables/useRejectedFields'
 import { taxEvidenceApi, type TaxEvidenceClosing, type TaxEvidenceAdjustment } from '@/api/taxEvidence'
 import { downloadApiFile } from '@/utils/downloadFile'
 import { PENDING_RESULT_CODE, resultDecisionLink } from '@/utils/resultDecisionLink'
@@ -139,7 +140,8 @@ function unreadableCount(): number {
     ((inputs[list] ?? []) as AmountRow[]).flatMap(item => Object.keys(fields).map(field => rowKey(item, field)))))
   const items = (['donation_items', 'manual_increase_items', 'manual_decrease_items'] as const)
     .flatMap(list => ((inputs[list] ?? []) as object[]).filter(item => unreadableItems.has(item)))
-  return unreadableDates.size + items.length + [...unreadableFields].filter(key => !key.startsWith('row:') || rows.has(key)).length
+  return unreadableDates.size + items.length + unreadableProfile().length
+    + [...unreadableFields].filter(key => !key.startsWith('profile:') && (!key.startsWith('row:') || rows.has(key))).length
 }
 function hasUnsavedEdits(): boolean {
   // Nečitelný text hodnotu nezmění, ale obnova dat by ho zahodila.
@@ -147,6 +149,7 @@ function hasUnsavedEdits(): boolean {
 }
 const profile = reactive<Partial<TaxProfile>>({})
 const profileDirty = ref(false)
+const { rejectFields, rejectedError, clearRejected } = useRejectedFields(() => profile)
 const closing = ref<TaxEvidenceClosing | null>(null)
 let loadedClosing = ''
 function setClosing(loaded: TaxEvidenceClosing | null) {
@@ -323,7 +326,7 @@ function applyLossSuggestion() {
 }
 
 function blankInputs(): Record<string, any> {
-  const common = { last_known_tax: null, d_zjist: '', amend_reason: '' }
+  const common = { last_known_tax: null, last_known_loss: null, d_zjist: '', amend_reason: '' }
   if (type.value === 'po') {
     return {
       manual_increase_items: [], manual_decrease_items: [], donation_items: [],
@@ -337,7 +340,6 @@ function blankInputs(): Record<string, any> {
       stopped_execution_credit: 0,
       // Zahraniční příjmy (ř. 210, 320) a samostatný základ daně (ř. 331 až 335).
       foreign_exempt_items: [], foreign_tax_full: 0, foreign_tax_states: [], separate_base_items: [],
-      last_known_loss: null,
       partner_education: null, partner_rnd: null, partner_credits: null,
       // Komanditní společnost: podíl komplementářů na zisku v % (ř. 201), null = zákonná polovina.
       general_partner_share_pct: null,
@@ -409,7 +411,7 @@ function formFromServer(loaded: Record<string, unknown>, suggestedTax: number | 
     merged.last_known_tax = prefilled.last_known_tax = suggestedTax
   }
   const suggestedLoss = state.value?.last_known_loss_suggested
-  if (type.value === 'po' && variant.value === 'dodatecne' && merged.last_known_loss == null && suggestedLoss != null) {
+  if (variant.value === 'dodatecne' && merged.last_known_loss == null && suggestedLoss != null) {
     merged.last_known_loss = prefilled.last_known_loss = suggestedLoss
   }
   if (state.value?.podklady.accounting_decree === '504') { merged.nonprofit = JSON.parse(JSON.stringify(loaded.nonprofit ?? {})); merged.puz_to_registry = false }
@@ -532,6 +534,7 @@ function hydrateProfile(loaded: Record<string, any>) {
   for (const key of Object.keys(profile)) delete (profile as any)[key]
   Object.assign(profile, profileFromServer(loaded))
   profileDirty.value = false
+  clearRejected()
   loadedProfile = JSON.stringify(profile)
 }
 /** Totéž co {@link mergeInputs} pro daňový profil. Ten verzi záznamu nemá. */
@@ -670,7 +673,11 @@ async function save(): Promise<boolean> {
   try {
     if (type.value === 'fo' && profileDirty.value) {
       const savedYear = year.value
-      const savedProfile = await taxApi.saveProfile({ ...(profile as TaxProfile), year: savedYear })
+      clearRejected()
+      const savedProfile = await taxApi.saveProfile({ ...(profile as TaxProfile), year: savedYear }).catch((e) => {
+        if (request === loadRequest && rejectFields(e)) switchTab('upravy')
+        throw e
+      })
       if (request !== loadRequest || draft !== state.value) return false
       hydrateProfile(savedProfile as unknown as Record<string, any>)
       toast.success(t('tax.saved_for_year', { year: savedYear }))
@@ -856,9 +863,26 @@ async function saveClosing() {
 }
 async function finalizeClosing() {
   if (!closing.value || !await closingDatesReadable()) return
+  const request = loadRequest
+  const closedYear = year.value
+  let saved = false
   closingBusy.value = true
-  try { setClosing(await taxEvidenceApi.finalizeClosing(year.value, closing.value.row_version)); await reloadAfterAction() }
-  catch (e) { showError(e) } finally { closingBusy.value = false }
+  try {
+    // Dokončení uzamkne stav uložený na serveru, rozepsané úpravy se proto nejdřív uloží.
+    if (hasUnsavedClosing()) {
+      const stored = await taxEvidenceApi.saveClosing(closedYear, closing.value, closing.value.row_version)
+      if (request !== loadRequest) return
+      setClosing(stored)
+      saved = true
+    }
+    const final = await taxEvidenceApi.finalizeClosing(closedYear, closing.value.row_version)
+    if (request !== loadRequest) return
+    setClosing(final)
+    await reloadAfterAction()
+  } catch (e) {
+    if (saved) await reloadAfterAction()
+    showError(e)
+  } finally { closingBusy.value = false }
 }
 async function reopenClosing() {
   if (!closing.value) return
@@ -1459,6 +1483,31 @@ function fieldError(path: string): string {
   const kind = returnAmountFields(type.value, variant.value)[path]
   return kind ? amountMessage(kind, path.split('.').reduce<any>((value, key) => value?.[key], inputs), path) : ''
 }
+/** Pole daňového profilu: řádek `null` je profil sám. Klíče nečitelných polí jsou oddělené od vstupů přiznání. */
+function profileKey(row: object | null, field: string): string {
+  return `profile:${row ? itemKey(row) + '.' : ''}${field}`
+}
+/** Nečitelná pole profilu, která jsou ještě ve formuláři. Odebraný řádek a skrytý výdaj uložení nebrání. */
+function unreadableProfile(): string[] {
+  if (type.value !== 'fo') return []
+  const shown = new Set([
+    ...PROFILE_NUMBERS.map(field => profileKey(null, field)),
+    ...(profile.activities ?? []).flatMap(row => (row.expense_mode === 'actual' ? ['income', 'expenses', 'active_months'] : ['income', 'active_months']).map(field => profileKey(row, field))),
+    ...(profile.children ?? []).map(row => profileKey(row, 'preschool_expenses')),
+    ...(profile.spouse_claim ? ['spouse_claim.eligible_months', 'spouse_claim.own_income'].map(field => profileKey(null, field)) : []),
+  ])
+  return [...unreadableFields].filter(key => shown.has(key))
+}
+const PROFILE_NUMBERS = ['mortgage_interest', 'mortgage_months', 'pension_contrib', 'life_insurance', 'dip_contrib', 'long_term_care',
+  'donations', 'disability_12_months', 'disability_3_months', 'ztpp_months', 'eet_surcharge_months', 'student_months']
+/** Navázání číselného pole profilu: hláška a hlášení nečitelného textu. `path` je cesta v profilu, stejná jako v chybě serveru. */
+function profileField(path: string, row: object | null = null, field = path) {
+  const key = profileKey(row, field)
+  return {
+    error: unreadableFields.has(key) ? t('taxReturn.profile_not_number') : rejectedError(path),
+    onUnreadable: (unreadable: boolean) => markUnreadable(key, unreadable),
+  }
+}
 type AmountRow = Record<string, unknown>
 function rowKey(item: AmountRow, field: string): string {
   return `row:${itemKey(item)}.${field}`
@@ -1473,6 +1522,7 @@ function tooManyS10Items(): boolean {
 function hasInvalidAmounts(): boolean {
   return Object.keys(returnAmountFields(type.value, variant.value)).some(path => fieldError(path) !== '')
     || (type.value === 'fo' && tooManyS10Items())
+    || unreadableProfile().length > 0
     || Object.entries(RETURN_ROW_FIELDS[type.value]).some(([list, fields]) => ((inputs[list] ?? []) as AmountRow[])
       .some(item => Object.keys(fields).some(field => rowError(list, item, field) !== '')))
 }
@@ -2178,13 +2228,13 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 <button type="button" @click="addActivity" class="h-9 px-3 rounded-md bg-primary-600 text-white text-sm whitespace-nowrap"><span aria-hidden="true">＋</span> {{ t('taxReturn.add_activity') }}</button>
               </div>
               <div v-for="(activity, index) in profile.activities" :key="index" class="border border-neutral-200 rounded-md p-3 grid grid-cols-1 md:grid-cols-4 gap-2">
-                <label class="text-xs md:col-span-2">{{ t('taxReturn.activity_name') }}<input v-model="activity.name" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" /></label>
-                <label class="text-xs">CZ-NACE<input v-model="activity.nace_code" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" /></label>
-                <label class="text-xs">{{ t('taxReturn.active_months') }}<input type="number" min="0" max="12" v-model.number="activity.active_months" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" /></label>
+                <label class="text-xs md:col-span-2">{{ t('taxReturn.activity_name') }}<input v-model="activity.name" maxlength="190" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" /></label>
+                <label class="text-xs">CZ-NACE<input v-model="activity.nace_code" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" /><p v-if="rejectedError(`activities.${index}.nace_code`)" class="text-xs text-danger-500" data-testid="profile-error">{{ rejectedError(`activities.${index}.nace_code`) }}</p></label>
+                <label class="text-xs">{{ t('taxReturn.active_months') }}<TaxAmountInput class="text-sm" v-model="activity.active_months" min="0" max="12" v-bind="profileField(`activities.${index}.active_months`, activity, 'active_months')" /></label>
                 <label class="text-xs">{{ t('taxReturn.expense_mode') }}<select v-model="activity.expense_mode" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface"><option value="pausal">{{ t('taxReturn.pausal') }}</option><option value="actual">{{ t('taxReturn.actual') }}</option></select></label>
                 <label v-if="activity.expense_mode === 'pausal'" class="text-xs">{{ t('taxReturn.expense_rate') }}<select v-model.number="activity.expense_rate" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface"><option v-for="rate in [30,40,60,80]" :key="rate" :value="rate">{{ rate }} %</option></select></label>
-                <label class="text-xs">{{ t('taxReturn.activity_income') }}<input type="number" v-model.number="activity.income" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" /></label>
-                <label v-if="activity.expense_mode === 'actual'" class="text-xs">{{ t('taxReturn.activity_expenses') }}<input type="number" v-model.number="activity.expenses" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" /></label>
+                <label class="text-xs">{{ t('taxReturn.activity_income') }}<TaxAmountInput class="text-sm" v-model="activity.income" v-bind="profileField(`activities.${index}.income`, activity, 'income')" /></label>
+                <label v-if="activity.expense_mode === 'actual'" class="text-xs">{{ t('taxReturn.activity_expenses') }}<TaxAmountInput class="text-sm" v-model="activity.expenses" v-bind="profileField(`activities.${index}.expenses`, activity, 'expenses')" /></label>
                 <button type="button" @click="profile.activities!.splice(index, 1)" class="self-end h-9 px-3 rounded-md border border-danger-500 text-danger-600 text-sm whitespace-nowrap"><span aria-hidden="true">×</span> {{ t('common.delete') }}</button>
               </div>
             </div>
@@ -2220,20 +2270,20 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
             <div class="bg-surface border border-neutral-200 rounded-lg p-4 space-y-3">
               <div class="text-sm font-semibold">{{ t('taxReturn.deductions_credits_title') }}</div>
               <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
-                <label class="text-xs">{{ t('taxReturn.mortgage_interest') }}<input type="number" v-model.number="profile.mortgage_interest" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
-                <label class="text-xs">{{ t('taxReturn.mortgage_months') }}<input type="number" min="0" max="12" v-model.number="profile.mortgage_months" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
-                <label class="text-xs" :title="t('taxReturn.pension_confirmed_hint')">{{ t('taxReturn.pension_confirmed') }}<input type="number" v-model.number="profile.pension_contrib" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
-                <label class="text-xs">{{ t('taxReturn.life_insurance') }}<input type="number" v-model.number="profile.life_insurance" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
-                <label class="text-xs">DIP<input type="number" v-model.number="profile.dip_contrib" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
-                <label class="text-xs">{{ t('taxReturn.long_term_care') }}<input type="number" v-model.number="profile.long_term_care" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
-                <label class="text-xs">{{ t('taxReturn.donations') }}<input type="number" v-model.number="profile.donations" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
-                <label class="text-xs">{{ t('taxReturn.disability12_months') }}<input type="number" min="0" max="12" v-model.number="profile.disability_12_months" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
-                <label class="text-xs">{{ t('taxReturn.disability3_months') }}<input type="number" min="0" max="12" v-model.number="profile.disability_3_months" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
-                <label class="text-xs">{{ t('taxReturn.ztpp_months') }}<input type="number" min="0" max="12" v-model.number="profile.ztpp_months" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <label class="text-xs">{{ t('taxReturn.mortgage_interest') }}<TaxAmountInput v-model="profile.mortgage_interest" v-bind="profileField('mortgage_interest')" /></label>
+                <label class="text-xs">{{ t('taxReturn.mortgage_months') }}<TaxAmountInput v-model="profile.mortgage_months" min="0" max="12" v-bind="profileField('mortgage_months')" /></label>
+                <label class="text-xs" :title="t('taxReturn.pension_confirmed_hint')">{{ t('taxReturn.pension_confirmed') }}<TaxAmountInput v-model="profile.pension_contrib" v-bind="profileField('pension_contrib')" /></label>
+                <label class="text-xs">{{ t('taxReturn.life_insurance') }}<TaxAmountInput v-model="profile.life_insurance" v-bind="profileField('life_insurance')" /></label>
+                <label class="text-xs">DIP<TaxAmountInput v-model="profile.dip_contrib" v-bind="profileField('dip_contrib')" /></label>
+                <label class="text-xs">{{ t('taxReturn.long_term_care') }}<TaxAmountInput v-model="profile.long_term_care" v-bind="profileField('long_term_care')" /></label>
+                <label class="text-xs">{{ t('taxReturn.donations') }}<TaxAmountInput v-model="profile.donations" v-bind="profileField('donations')" /></label>
+                <label class="text-xs">{{ t('taxReturn.disability12_months') }}<TaxAmountInput v-model="profile.disability_12_months" min="0" max="12" v-bind="profileField('disability_12_months')" /></label>
+                <label class="text-xs">{{ t('taxReturn.disability3_months') }}<TaxAmountInput v-model="profile.disability_3_months" min="0" max="12" v-bind="profileField('disability_3_months')" /></label>
+                <label class="text-xs">{{ t('taxReturn.ztpp_months') }}<TaxAmountInput v-model="profile.ztpp_months" min="0" max="12" v-bind="profileField('ztpp_months')" /></label>
                 <template v-if="year >= 2027">
-                  <label class="text-xs" :title="t('taxReturn.eet_surcharge_months_hint')">{{ t('taxReturn.eet_surcharge_months') }}<input type="number" min="0" max="12" v-model.number="profile.eet_surcharge_months" data-test="tax-eet-surcharge-months" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                  <label class="text-xs" :title="t('taxReturn.eet_surcharge_months_hint')">{{ t('taxReturn.eet_surcharge_months') }}<TaxAmountInput v-model="profile.eet_surcharge_months" min="0" max="12" v-bind="profileField('eet_surcharge_months')" data-test="tax-eet-surcharge-months" /></label>
                   <label class="text-xs flex items-center gap-2 md:col-span-2" :title="t('taxReturn.sales_evidence_credit_hint')"><input type="checkbox" v-model="profile.sales_evidence_credit" data-test="tax-sales-evidence-credit" /> {{ t('taxReturn.sales_evidence_credit') }}</label>
-                  <label class="text-xs" :title="t('taxReturn.student_months_hint')">{{ t('taxReturn.student_months') }}<input type="number" min="0" max="12" v-model.number="profile.student_months" data-test="tax-student-months" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                  <label class="text-xs" :title="t('taxReturn.student_months_hint')">{{ t('taxReturn.student_months') }}<TaxAmountInput v-model="profile.student_months" min="0" max="12" v-bind="profileField('student_months')" data-test="tax-student-months" /></label>
                 </template>
               </div>
             </div>
@@ -2243,15 +2293,17 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 <div class="flex flex-wrap gap-2"><button type="button" @click="addChild" class="h-9 px-3 rounded-md bg-primary-600 text-white text-sm whitespace-nowrap"><span aria-hidden="true">＋</span> {{ t('taxReturn.add_child') }}</button><button v-if="auth.canWrite('reports') && hasStoredFamilyBirthNumbers" type="button" @click="toggleFamilyReveal" :disabled="familyRevealing" class="h-9 px-3 rounded-md border border-neutral-300 text-neutral-700 text-sm whitespace-nowrap" data-test="tax-family-reveal">{{ familyRevealShown ? t('taxReturn.birth_number_hide') : t('taxReturn.birth_number_reveal') }}</button><button v-if="!profile.spouse_claim" type="button" @click="enableSpouse" class="h-9 px-3 rounded-md border border-primary-600 text-primary-700 text-sm whitespace-nowrap"><span aria-hidden="true">＋</span> {{ t('taxReturn.add_spouse') }}</button></div>
               </div>
               <div v-for="(child, childIndex) in profile.children" :key="itemKey(child)" class="border border-neutral-200 rounded-md p-3 space-y-2">
-                <div class="grid grid-cols-1 md:grid-cols-5 gap-2"><input v-model="child.first_name" :placeholder="t('taxReturn.first_name')" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><input v-model="child.last_name" :placeholder="t('taxReturn.last_name')" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><input v-model="child.birth_number" :placeholder="familyPlaceholder(child)" :disabled="child.birth_number_clear" autocomplete="off" data-test="tax-child-birth-number" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><TaxDateInput v-model="child.birth_date" :unreadable="unreadableDates" data-testid="child-birth-date" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><button type="button" @click="profile.children!.splice(childIndex, 1)" class="h-9 px-3 rounded-md border border-danger-500 text-danger-600 text-sm"><span aria-hidden="true">×</span> {{ t('common.delete') }}</button></div>
+                <div class="grid grid-cols-1 md:grid-cols-5 gap-2"><input v-model="child.first_name" maxlength="36" :placeholder="t('taxReturn.first_name')" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><input v-model="child.last_name" maxlength="36" :placeholder="t('taxReturn.last_name')" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><input v-model="child.birth_number" :placeholder="familyPlaceholder(child)" :disabled="child.birth_number_clear" autocomplete="off" data-test="tax-child-birth-number" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><TaxDateInput v-model="child.birth_date" :unreadable="unreadableDates" data-testid="child-birth-date" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><button type="button" @click="profile.children!.splice(childIndex, 1)" class="h-9 px-3 rounded-md border border-danger-500 text-danger-600 text-sm"><span aria-hidden="true">×</span> {{ t('common.delete') }}</button></div>
+                <p v-if="rejectedError(`children.${childIndex}.birth_number`)" class="text-xs text-danger-500" data-testid="profile-error">{{ rejectedError(`children.${childIndex}.birth_number`) }}</p>
                 <div v-if="child.has_birth_number" class="flex flex-wrap items-center gap-2 text-xs text-neutral-600" data-test="tax-child-birth-number-status"><span>{{ t('taxReturn.birth_number_saved') }}: <span class="font-mono">{{ familyRevealed('child', child) ?? child.birth_number_masked }}</span></span><span v-if="child.birth_number_clear" class="text-warning-700">{{ t('taxReturn.birth_number_will_remove') }}</span><span v-else class="text-neutral-500">{{ t('taxReturn.birth_number_replace_hint') }}</span><button v-if="canEditFamily" type="button" @click="toggleFamilyClear(child)" class="underline text-primary-700" data-test="tax-child-birth-number-clear">{{ child.birth_number_clear ? t('taxReturn.birth_number_keep') : t('taxReturn.birth_number_remove') }}</button></div>
-                <div class="flex flex-wrap gap-4 text-xs"><label><input type="checkbox" v-model="child.shared_household_proved" /> {{ t('taxReturn.shared_household_proved') }}</label><label><input type="checkbox" v-model="child.other_parent_not_claimed_proved" /> {{ t('taxReturn.other_parent_proved') }}</label><label v-if="year >= 2027" :title="t('taxReturn.preschool_expenses_hint')">{{ t('taxReturn.preschool_expenses') }}<input type="number" min="0" v-model.number="child.preschool_expenses" data-test="tax-child-preschool-expenses" class="ml-2 h-8 w-32 px-2 border border-neutral-300 rounded-md" /></label></div>
+                <div class="flex flex-wrap gap-4 text-xs"><label><input type="checkbox" v-model="child.shared_household_proved" /> {{ t('taxReturn.shared_household_proved') }}</label><label><input type="checkbox" v-model="child.other_parent_not_claimed_proved" /> {{ t('taxReturn.other_parent_proved') }}</label><label v-if="year >= 2027" :title="t('taxReturn.preschool_expenses_hint')">{{ t('taxReturn.preschool_expenses') }}<TaxAmountInput v-model="child.preschool_expenses" v-bind="profileField(`children.${childIndex}.preschool_expenses`, child, 'preschool_expenses')" data-test="tax-child-preschool-expenses" /></label></div>
                 <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-1"><label v-for="month in child.months" :key="month.month" class="border border-neutral-200 rounded p-1 text-[11px]"><input type="checkbox" v-model="month.claimed" /> {{ month.month }}. <select v-model.number="month.order" class="ml-1 border rounded bg-surface"><option :value="1">1.</option><option :value="2">2.</option><option :value="3">3.+</option></select><label class="ml-1"><input type="checkbox" v-model="month.ztpp" /> ZTP/P</label></label></div>
               </div>
               <div v-if="profile.spouse_claim" class="border border-neutral-200 rounded-md p-3 space-y-2">
-                <div class="grid grid-cols-1 md:grid-cols-5 gap-2"><input v-model="profile.spouse_claim.first_name" :placeholder="t('taxReturn.first_name')" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><input v-model="profile.spouse_claim.last_name" :placeholder="t('taxReturn.last_name')" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><input v-model="profile.spouse_claim.birth_number" :placeholder="familyPlaceholder(profile.spouse_claim)" :disabled="profile.spouse_claim.birth_number_clear" autocomplete="off" data-test="tax-spouse-birth-number" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><input type="number" min="0" max="12" v-model.number="profile.spouse_claim.eligible_months" :title="t('taxReturn.eligible_months')" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><button type="button" @click="profile.spouse_claim = null" class="h-9 px-3 rounded-md border border-danger-500 text-danger-600 text-sm"><span aria-hidden="true">×</span> {{ t('common.delete') }}</button></div>
+                <div class="grid grid-cols-1 md:grid-cols-5 gap-2"><input v-model="profile.spouse_claim.first_name" maxlength="36" :placeholder="t('taxReturn.first_name')" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><input v-model="profile.spouse_claim.last_name" maxlength="36" :placeholder="t('taxReturn.last_name')" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><input v-model="profile.spouse_claim.birth_number" :placeholder="familyPlaceholder(profile.spouse_claim)" :disabled="profile.spouse_claim.birth_number_clear" autocomplete="off" data-test="tax-spouse-birth-number" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><div><TaxAmountInput class="mt-0! text-sm" v-model="profile.spouse_claim.eligible_months" min="0" max="12" v-bind="profileField('spouse_claim.eligible_months')" :title="t('taxReturn.eligible_months')" /></div><button type="button" @click="profile.spouse_claim = null" class="h-9 px-3 rounded-md border border-danger-500 text-danger-600 text-sm"><span aria-hidden="true">×</span> {{ t('common.delete') }}</button></div>
+                <p v-if="rejectedError('spouse_claim.birth_number')" class="text-xs text-danger-500" data-testid="profile-error">{{ rejectedError('spouse_claim.birth_number') }}</p>
                 <div v-if="profile.spouse_claim.has_birth_number" class="flex flex-wrap items-center gap-2 text-xs text-neutral-600" data-test="tax-spouse-birth-number-status"><span>{{ t('taxReturn.birth_number_saved') }}: <span class="font-mono">{{ familyRevealed('spouse', profile.spouse_claim) ?? profile.spouse_claim.birth_number_masked }}</span></span><span v-if="profile.spouse_claim.birth_number_clear" class="text-warning-700">{{ t('taxReturn.birth_number_will_remove') }}</span><span v-else class="text-neutral-500">{{ t('taxReturn.birth_number_replace_hint') }}</span><button v-if="canEditFamily" type="button" @click="toggleFamilyClear(profile.spouse_claim)" class="underline text-primary-700" data-test="tax-spouse-birth-number-clear">{{ profile.spouse_claim.birth_number_clear ? t('taxReturn.birth_number_keep') : t('taxReturn.birth_number_remove') }}</button></div>
-                <label class="text-xs">{{ t('taxReturn.spouse_income') }}<input type="number" v-model.number="profile.spouse_claim.own_income" class="ml-2 h-8 px-2 border border-neutral-300 rounded-md" /></label>
+                <label class="block text-xs md:max-w-xs">{{ t('taxReturn.spouse_income') }}<TaxAmountInput v-model="profile.spouse_claim.own_income" v-bind="profileField('spouse_claim.own_income')" /></label>
                 <div class="flex flex-wrap gap-4 text-xs"><label><input type="checkbox" v-model="profile.spouse_claim.income_proved" /> {{ t('taxReturn.income_proved') }}</label><label><input type="checkbox" v-model="profile.spouse_claim.shared_household_proved" /> {{ t('taxReturn.shared_household_proved') }}</label><label><input type="checkbox" v-model="profile.spouse_claim.child_under_three_proved" /> {{ t('taxReturn.child_under_three_proved') }}</label><label><input type="checkbox" v-model="profile.spouse_claim.ztpp" /> ZTP/P</label></div>
               </div>
             </div>
@@ -2273,7 +2325,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                     @click="closing[item.field][item.instrument] = item.value">{{ t('taxReturn.de_journal_apply') }}</button>
                 </div>
               </div>
-              <fieldset :disabled="closing.status === 'final'" class="min-w-0 space-y-4"><div class="grid grid-cols-1 md:grid-cols-2 gap-2"><label v-for="key in closingChecks" :key="key" class="text-xs"><input type="checkbox" v-model="closing.checklist[key]" /> {{ t('taxReturn.closing_check_' + key) }}</label></div>
+              <fieldset :disabled="closing.status === 'final' || closingBusy" class="min-w-0 space-y-4"><div class="grid grid-cols-1 md:grid-cols-2 gap-2"><label v-for="key in closingChecks" :key="key" class="text-xs"><input type="checkbox" v-model="closing.checklist[key]" /> {{ t('taxReturn.closing_check_' + key) }}</label></div>
                 <div class="overflow-x-auto"><table class="w-full min-w-[620px] text-xs"><thead><tr><th class="text-left">{{ t('taxReturn.closing_balance_kind') }}</th><th>{{ t('taxReturn.opening_balance') }}</th><th>{{ t('taxReturn.closing_balance') }}</th></tr></thead><tbody><tr v-for="key in closingBalanceKeys" :key="key" class="border-t border-neutral-100"><td>{{ t('taxReturn.closing_balance_' + key) }}</td><td><input type="number" v-model.number="closing.opening_balances[key]" class="h-8 w-full px-2 border border-neutral-300 rounded-md" /></td><td><input type="number" v-model.number="closing.closing_balances[key]" class="h-8 w-full px-2 border border-neutral-300 rounded-md" /></td></tr></tbody></table></div>
                 <div><div class="flex flex-wrap items-center justify-between gap-2 mb-2"><span class="text-sm font-medium">{{ t('taxReturn.non_cash_adjustments') }}</span><button type="button" @click="addClosingAdjustment" class="h-8 px-2 rounded-md border border-primary-600 text-primary-700 text-xs"><span aria-hidden="true">＋</span> {{ t('taxReturn.add_item') }}</button></div><div v-for="(adjustment, index) in closing.adjustments" :key="itemKey(adjustment)" class="grid grid-cols-1 md:grid-cols-6 gap-2 mb-2"><TaxDateInput v-model="adjustment.adjustment_on" :unreadable="unreadableClosingDates" data-testid="adjustment-date" class="h-9 px-2 border border-neutral-300 rounded-md text-xs" /><select v-model="adjustment.kind" class="h-9 px-2 border border-neutral-300 rounded-md text-xs bg-surface"><option v-for="kind in ['setoff','barter','in_kind_income','debt_forgiveness','private_use','shortage','damage','inventory','receivable','payable','section23_other']" :key="kind" :value="kind">{{ t('taxReturn.adjustment_' + kind) }}</option></select><select v-model="adjustment.direction" class="h-9 px-2 border border-neutral-300 rounded-md text-xs bg-surface"><option value="increase">{{ t('taxReturn.increase') }}</option><option value="decrease">{{ t('taxReturn.decrease') }}</option><option value="neutral">{{ t('taxReturn.neutral') }}</option></select><input type="number" v-model.number="adjustment.amount" class="h-9 px-2 border border-neutral-300 rounded-md text-xs" /><input v-model="adjustment.description" :placeholder="t('taxReturn.description')" class="h-9 px-2 border border-neutral-300 rounded-md text-xs" /><button type="button" @click="closing.adjustments.splice(index, 1)" class="h-9 px-2 border border-danger-500 text-danger-600 rounded-md text-xs"><span aria-hidden="true">×</span></button></div></div>
               </fieldset>
@@ -2284,7 +2336,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
             <label class="text-sm">{{ t('taxReturn.last_known_tax') }}
               <TaxAmountInput v-model="inputs.last_known_tax" :error="fieldError('last_known_tax')" @unreadable="markUnreadable('last_known_tax', $event)" @input="delete prefilledKnown.last_known_tax" data-testid="last-known-tax" />
               <span v-if="type === 'fo'" class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.last_known_bonus_hint') }}</span></label>
-            <label v-if="type === 'po'" class="text-sm">{{ t('taxReturn.last_known_loss') }}
+            <label class="text-sm">{{ t('taxReturn.last_known_loss') }}
               <TaxAmountInput v-model="inputs.last_known_loss" :error="fieldError('last_known_loss')" @unreadable="markUnreadable('last_known_loss', $event)" @input="delete prefilledKnown.last_known_loss" data-testid="last-known-loss" />
               <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.last_known_loss_hint') }}</span></label>
             <label class="text-sm">{{ t('taxReturn.d_zjist') }}

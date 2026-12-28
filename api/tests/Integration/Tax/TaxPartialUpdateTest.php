@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Integration\Tax;
 
 use MyInvoice\Action\Tax\Return\TaxReturnAction;
 use MyInvoice\Action\Tax\TaxAction;
+use MyInvoice\Action\TaxEvidence\AnnualClosingAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
@@ -13,6 +14,7 @@ use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\TaxProfileRepository;
 use MyInvoice\Repository\TaxReturnRepository;
 use MyInvoice\Service\TaxEvidence\AnnualClosingService;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -32,6 +34,7 @@ final class TaxPartialUpdateTest extends TestCase
     private Connection $db;
     private TaxReturnAction $returnAction;
     private TaxAction $taxAction;
+    private AnnualClosingAction $closingAction;
     private TaxProfileRepository $profiles;
     private TaxReturnRepository $returns;
     private AnnualClosingService $closing;
@@ -50,6 +53,7 @@ final class TaxPartialUpdateTest extends TestCase
             $this->db = $container->get(Connection::class);
             $this->returnAction = $container->get(TaxReturnAction::class);
             $this->taxAction = $container->get(TaxAction::class);
+            $this->closingAction = $container->get(AnnualClosingAction::class);
             $this->profiles = $container->get(TaxProfileRepository::class);
             $this->returns = $container->get(TaxReturnRepository::class);
             $this->closing = $container->get(AnnualClosingService::class);
@@ -297,6 +301,93 @@ final class TaxPartialUpdateTest extends TestCase
         self::assertSame(422, $this->taxAction->updateProfile($req, $res)->getStatusCode());
         [$req, $res] = $this->req('PUT', ['year' => self::PROFILE_YEAR, 'children' => [['first_name' => 'Ema', 'last_name' => 'Testová', 'preschool_expenses' => 100, 'months' => []]]]);
         self::assertSame(422, $this->taxAction->updateProfile($req, $res)->getStatusCode());
+    }
+
+    /** @return iterable<string,array{0:array<string,mixed>,1:list<string>}> */
+    public static function invalidProfiles(): iterable
+    {
+        $child = ['first_name' => 'Ema', 'last_name' => 'Testová', 'birth_date' => '2020-05-01', 'months' => []];
+        $spouse = ['first_name' => 'Eva', 'last_name' => 'Testová', 'birth_date' => '1985-05-01', 'eligible_months' => 12];
+
+        yield 'záporné částky' => [['actual_expenses' => -1, 'donations' => '-0.01', 'pension_contrib' => -5], ['actual_expenses', 'donations', 'pension_contrib']];
+        yield 'nečíselné částky' => [['mortgage_interest' => '12 000', 'life_insurance' => [1]], ['mortgage_interest', 'life_insurance']];
+        yield 'mimo rozsah sloupce' => [['mortgage_interest' => 10000000000, 'dip_contrib' => 1e13, 'children_count' => 256, 'sickness_monthly_base' => 4294967296], ['mortgage_interest', 'dip_contrib', 'children_count', 'sickness_monthly_base']];
+        yield 'měsíce mimo 0 až 12' => [['mortgage_months' => 13, 'disability_12_months' => -1, 'disability_3_months' => 1.5, 'ztpp_months' => 'x'], ['mortgage_months', 'disability_12_months', 'disability_3_months', 'ztpp_months']];
+        yield 'činnost' => [['activities' => [['name' => 'A', 'nace_code' => '62020'], ['name' => 'B', 'nace_code' => '62020', 'income' => -100, 'expenses' => 'abc', 'active_months' => 13]]], ['activities.1.income', 'activities.1.expenses', 'activities.1.active_months']];
+        yield 'neexistující datum dítěte' => [['children' => [$child, ['birth_date' => '2021-02-31'] + $child]], ['children.1.birth_date']];
+        yield 'měsíc a pořadí dítěte' => [['children' => [['months' => [['month' => 13, 'order' => 4, 'claimed' => true]]] + $child]], ['children.0.months.0.month', 'children.0.months.0.order']];
+        yield 'dítě bez rodného čísla a data' => [['children' => [['birth_date' => ''] + $child]], ['children.0.birth_number']];
+        yield 'manžel' => [['spouse_claim' => ['eligible_months' => 13, 'own_income' => -1, 'birth_date' => '31. 1. 1985'] + $spouse], ['spouse_claim.eligible_months', 'spouse_claim.own_income', 'spouse_claim.birth_date']];
+        yield 'manžel bez rodného čísla a data' => [['spouse_claim' => ['birth_date' => null] + $spouse], ['spouse_claim.birth_number']];
+        yield 'měsíce OSVČ' => [['osvc_months' => [['month' => 0, 'assessment_base' => -1]]], ['osvc_months.0.month', 'osvc_months.0.assessment_base']];
+        yield 'dlouhý text' => [['activities' => [['name' => str_repeat('ž', 191), 'nace_code' => '1234567']]], ['activities.0.name', 'activities.0.nace_code']];
+    }
+
+    /** @param array<string,mixed> $body @param list<string> $fields */
+    #[DataProvider('invalidProfiles')]
+    public function testTaxProfileRejectsValuesItCannotStore(array $body, array $fields): void
+    {
+        $this->profiles->upsert($this->supplierId, self::PROFILE_YEAR, ['donations' => 1500, 'mortgage_months' => 6]);
+        $before = $this->profiles->find($this->supplierId, self::PROFILE_YEAR);
+
+        [$req, $res] = $this->req('PUT', ['year' => self::PROFILE_YEAR] + $body);
+        $r = $this->taxAction->updateProfile($req, $res);
+
+        self::assertSame(422, $r->getStatusCode(), (string) $r->getBody());
+        $error = $this->json($r)['error'];
+        self::assertSame('validation_failed', $error['code']);
+        self::assertEqualsCanonicalizing($fields, array_keys($error['fields']));
+        foreach ($error['fields'] as $messages) {
+            self::assertNotSame($messages[0], \MyInvoice\I18n\ErrorCatalog::lookup($messages[0], 'en'), 'Hláška nemá anglický překlad.');
+        }
+        self::assertSame($before, $this->profiles->find($this->supplierId, self::PROFILE_YEAR));
+    }
+
+    public function testTaxProfileBlankValuesAreZero(): void
+    {
+        $this->profiles->upsert($this->supplierId, self::PROFILE_YEAR, ['donations' => 1500, 'ztpp_months' => 6]);
+        [$req, $res] = $this->req('PUT', ['year' => self::PROFILE_YEAR, 'donations' => '', 'ztpp_months' => null, 'mortgage_months' => '',
+            'activities' => [['name' => 'A', 'nace_code' => '62020', 'income' => '', 'expenses' => null, 'active_months' => '']],
+            'children' => [['first_name' => 'Ema', 'last_name' => 'Testová', 'birth_date' => '2020-05-01', 'preschool_expenses' => '', 'months' => []]]]);
+        $r = $this->taxAction->updateProfile($req, $res);
+        self::assertSame(200, $r->getStatusCode(), (string) $r->getBody());
+        $p = $this->profiles->find($this->supplierId, self::PROFILE_YEAR);
+        self::assertSame([0.0, 0, 0], [$p['donations'], $p['ztpp_months'], $p['mortgage_months']]);
+        self::assertSame([0.0, 0.0, 0], [$p['activities'][0]['income'], $p['activities'][0]['expenses'], $p['activities'][0]['active_months']]);
+    }
+
+    /** Údaj uložený dřív mimo dnešní meze nesmí bránit uložení jiných polí, jeho nová nesmyslná hodnota ano. */
+    public function testTaxProfileKeepsEarlierStoredValues(): void
+    {
+        $this->profiles->upsert($this->supplierId, self::PROFILE_YEAR, ['activities' => [['name' => 'A', 'nace_code' => '62020']]]);
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE tax_profiles SET dip_contrib = 5000000000000, mortgage_months = 14 WHERE supplier_id = ? AND year = ?')
+            ->execute([$this->supplierId, self::PROFILE_YEAR]);
+        $pdo->prepare('UPDATE tax_profile_activities SET income_amount = 5000000000000 WHERE supplier_id = ? AND year = ?')
+            ->execute([$this->supplierId, self::PROFILE_YEAR]);
+        $loaded = $this->profiles->find($this->supplierId, self::PROFILE_YEAR);
+
+        [$req, $res] = $this->req('PUT', ['donations' => 1500] + $loaded);
+        $r = $this->taxAction->updateProfile($req, $res);
+        self::assertSame(200, $r->getStatusCode(), (string) $r->getBody());
+        $p = $this->profiles->find($this->supplierId, self::PROFILE_YEAR);
+        self::assertSame([1500.0, 5000000000000.0, 5000000000000.0], [$p['donations'], $p['dip_contrib'], $p['activities'][0]['income']]);
+
+        [$req, $res] = $this->req('PUT', ['year' => self::PROFILE_YEAR, 'dip_contrib' => 6000000000000]);
+        self::assertSame(422, $this->taxAction->updateProfile($req, $res)->getStatusCode());
+    }
+
+    /** Prázdné mapy nové uzávěrky musí být v JSON objekty: do pole `[]` dopsané klíče klient při odeslání ztratí. */
+    public function testNewAnnualClosingSerializesEmptyMapsAsObjects(): void
+    {
+        [$req, $res] = $this->req('GET');
+        $body = (string) $this->closingAction->get($req, $res, ['year' => (string) self::PROFILE_YEAR])->getBody();
+        $closing = json_decode($body);
+        foreach (['checklist', 'opening_balances', 'closing_balances'] as $key) {
+            self::assertEquals(new \stdClass(), $closing->{$key}, $body);
+        }
+        self::assertSame([], $closing->unsupported_cases);
+        self::assertSame([], $closing->adjustments);
     }
 
     public function testAnnualClosingSaveKeepsOmittedSections(): void

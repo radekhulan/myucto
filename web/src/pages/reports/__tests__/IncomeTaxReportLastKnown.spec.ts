@@ -6,6 +6,7 @@ import { h, KeepAlive, reactive, ref } from 'vue'
 const m = vi.hoisted(() => ({
   route: { query: {} as Record<string, unknown> },
   canWrite: true,
+  taxpayer: 'po',
   get: vi.fn(),
   finalize: vi.fn(),
   reopen: vi.fn(),
@@ -58,7 +59,7 @@ vi.mock('@/api/errors', () => ({
 vi.mock('@/utils/downloadFile', () => ({ downloadApiFile: vi.fn() }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.success, error: vi.fn(), info: vi.fn(), warning: m.warning }) }))
 vi.mock('@/stores/supplier', () => ({
-  useSupplierStore: () => ({ currentSupplier: { taxpayer_type: 'po' } }),
+  useSupplierStore: () => ({ currentSupplier: { taxpayer_type: m.taxpayer } }),
 }))
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({ canRead: () => true, canWrite: () => m.canWrite }),
@@ -135,6 +136,7 @@ async function expectNotice(shown = true) {
 describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
   beforeEach(() => {
     m.route = reactive({ query: {} })
+    m.taxpayer = 'po'
     m.get.mockReset()
     m.warning.mockReset()
     m.finalize.mockReset().mockImplementation(async () => makeState({}, 10000, 0))
@@ -155,6 +157,27 @@ describe('IncomeTaxReport.vue: poslední známá daň a ztráta', () => {
     expect(m.saveInputs.mock.calls[0][2]).toMatchObject({ last_known_tax: null, last_known_loss: null })
     expect(page.inputs).toMatchObject({ last_known_tax: 12000, last_known_loss: 500 })
     await expectNotice()
+  })
+
+  it('u dodatečného DPFO předvyplní i ztrátu a neuloží ji, dokud ji uživatel nezmění', async () => {
+    const fo = makeState({}, -5000, 700)
+    fo.return.type = 'fo'
+    m.route = reactive({ query: {} })
+    m.taxpayer = 'fo'
+    m.saveInputs.mockResolvedValue(fo)
+    m.saveProfile.mockResolvedValue({})
+    const page = await mountPage(fo)
+    expect(page.inputs).toMatchObject({ last_known_tax: -5000, last_known_loss: 700 })
+    const loss = wrapper!.get('[data-testid="last-known-loss"]')
+    await page.save()
+    expect(m.saveInputs.mock.calls[0]![2]).toMatchObject({ last_known_tax: null, last_known_loss: null })
+    await loss.setValue('-1')
+    m.saveInputs.mockClear()
+    expect(await page.save()).toBe(false)
+    expect(wrapper!.get('[data-testid="amount-error"]').text()).toBe('taxReturn.amount_error.negative_loss')
+    await loss.setValue('900')
+    await page.save()
+    expect(m.saveInputs.mock.calls[0]![2]).toMatchObject({ last_known_tax: null, last_known_loss: 900 })
   })
 
   it('částku potvrzenou zápisem do pole uloží, i když se shoduje s návrhem', async () => {

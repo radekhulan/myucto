@@ -22,7 +22,7 @@ const RETURN_FIELDS: Record<'po' | 'fo', Record<string, AmountKind>> = {
 /** Částky formuláře podle druhu přiznání, cesta ve vstupech => druh. */
 export function returnAmountFields(type: 'po' | 'fo', variant: string): Record<string, AmountKind> {
   if (variant !== 'dodatecne') return RETURN_FIELDS[type]
-  return { ...RETURN_FIELDS[type], ...(type === 'po' ? { last_known_tax: 'amount', last_known_loss: 'loss' } : { last_known_tax: 'signed' }) }
+  return { ...RETURN_FIELDS[type], last_known_tax: type === 'po' ? 'amount' : 'signed', last_known_loss: 'loss' }
 }
 
 /** Částky v řádcích seznamů, seznam => pole => druh. Vyňatý příjem smí být záporný, je-li to ztráta stálé provozovny. */

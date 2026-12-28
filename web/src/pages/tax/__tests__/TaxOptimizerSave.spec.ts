@@ -73,6 +73,22 @@ describe('TaxOptimizer – uložení profilu', () => {
   })
 })
 
+describe('TaxOptimizer – neplatná hodnota profilu', () => {
+  it('ukáže důvod serveru u pole a po opravě ho skryje', async () => {
+    m.saveProfile.mockReset().mockRejectedValueOnce({ response: { data: { error: { message: 'Neuloženo', fields: { pension_contrib: ['Částku zadejte kladně'] } } } } }).mockResolvedValue({})
+    const wrapper = mount(TaxOptimizer)
+    await flushPromises()
+    const save = wrapper.findAll('button').find(b => b.text().includes('tax.save'))!
+    const pension = wrapper.findAll<HTMLInputElement>('input[type=number]').at(-1)!
+    await pension.setValue('-5')
+    await save.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="amount-error"]').text()).toBe('Částku zadejte kladně')
+    await pension.setValue('5')
+    expect(wrapper.find('[data-testid="amount-error"]').exists()).toBe(false)
+  })
+})
+
 describe('TaxOptimizer – EET OFF', () => {
   it('počítá přirážku až na vyžádání a jen pro zadané měsíce', async () => {
     m.saveProfile.mockClear()

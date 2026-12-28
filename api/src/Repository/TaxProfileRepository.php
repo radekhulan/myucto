@@ -11,8 +11,10 @@ use MyInvoice\Service\Payroll\AnnualSettlement\AnnualPreschoolCreditStatute;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveData;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveField;
 use MyInvoice\Service\Tax\DpfoCalculator;
+use MyInvoice\Service\Tax\InvalidTaxProfileException;
 use MyInvoice\Service\Tax\StudentPreschoolTaxCredits;
 use MyInvoice\Service\Tax\TaxConstants;
+use MyInvoice\Service\Tax\TaxProfileInput;
 use PDO;
 use MyInvoice\Support\Sql\AdvanceSettledSql;
 use MyInvoice\Support\Sql\PurchaseCostSql;
@@ -79,6 +81,7 @@ final class TaxProfileRepository
      * Vytvoří nebo aktualizuje profil (UNIQUE supplier_id+year).
      * @param array<string,mixed> $data
      * @return array<string,mixed> uložený profil
+     * @throws InvalidTaxProfileException hodnota, kterou nejde uložit beze změny
      */
     public function upsert(int $supplierId, int $year, array $data): array
     {
@@ -93,6 +96,7 @@ final class TaxProfileRepository
         $pdo->prepare('SELECT id FROM tax_profiles WHERE supplier_id = ? AND year = ? FOR UPDATE')
             ->execute([$supplierId, $year]);
         $existing = $this->find($supplierId, $year);
+        TaxProfileInput::assertValid($data, $existing);
         if ($existing !== null) {
             foreach (self::SCALAR_COLUMNS as $col) {
                 if (!array_key_exists($col, $data)) {
@@ -526,7 +530,11 @@ final class TaxProfileRepository
                     }
                     $seenHashes[$hash] = true;
                 }
-                $children[] = [$idx, $child, $birthNumber];
+                $birthDate = trim((string) ($child['birth_date'] ?? '')) ?: null;
+                if ($birthNumber === null && $birthDate === null) {
+                    throw new InvalidTaxProfileException(["children.{$idx}.birth_number" => TaxProfileInput::IDENTITY]);
+                }
+                $children[] = [$idx, $child, $birthNumber, $birthDate];
             }
             $pdo->prepare('DELETE FROM tax_profile_children WHERE supplier_id = ? AND year = ?')->execute([$supplierId, $year]);
             $childStmt = $pdo->prepare(
@@ -538,8 +546,7 @@ final class TaxProfileRepository
             $monthStmt = $pdo->prepare(
                 'INSERT INTO tax_profile_child_months (child_id, month, child_order, ztpp, claimed) VALUES (?, ?, ?, ?, ?)'
             );
-            foreach ($children as [$idx, $child, $birthNumber]) {
-                $birthDate = trim((string) ($child['birth_date'] ?? '')) ?: null;
+            foreach ($children as [$idx, $child, $birthNumber, $birthDate]) {
                 $childStmt->execute([
                     $supplierId, $year, trim((string) ($child['first_name'] ?? '')), trim((string) ($child['last_name'] ?? '')),
                     $birthNumber === null ? null : $this->sensitiveData->lookupHash($birthNumber, self::FAMILY_FIELD, $supplierId),
@@ -570,6 +577,9 @@ final class TaxProfileRepository
                 : null;
             $pdo->prepare('DELETE FROM tax_profile_spouse_claims WHERE supplier_id = ? AND year = ?')->execute([$supplierId, $year]);
             if (is_array($s) && (int) ($s['eligible_months'] ?? 0) > 0) {
+                if ($birthNumber === null && trim((string) ($s['birth_date'] ?? '')) === '') {
+                    throw new InvalidTaxProfileException(['spouse_claim.birth_number' => TaxProfileInput::IDENTITY]);
+                }
                 $pdo->prepare(
                     'INSERT INTO tax_profile_spouse_claims
                         (supplier_id, year, first_name, last_name, birth_number_hash, birth_number_masked, birth_date,

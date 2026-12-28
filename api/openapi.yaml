@@ -17694,7 +17694,14 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '200': { description: 'OK ({ profile: {...} })' }
         '400': { description: Žádný supplier scope }
-        '422': { description: Neplatný rok nebo stejné rodné číslo u dvou dětí }
+        '422':
+          description: |
+            Neplatný rok, stejné rodné číslo u dvou dětí, nebo hodnota, kterou nejde uložit beze změny (záporná,
+            nečíselná nebo příliš vysoká částka, měsíce mimo 0 až 12, neexistující datum). `error.fields` pak nese
+            cestu každého pole (`mortgage_months`, `children.0.birth_date`) a důvod. Prázdná hodnota je nula.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /api/v1/tax/profile/family-reveal:
     post:
@@ -36429,7 +36436,9 @@ paths:
     get:
       tags: [Tax]
       summary: Roční uzávěrka daňové evidence podle § 7b ZDP
-      description: Vrátí nebo založí rozpracovanou uzávěrku včetně checklistu, stavů a nepeněžních úprav.
+      description: |
+        Vrátí nebo založí rozpracovanou uzávěrku včetně checklistu, stavů a nepeněžních úprav.
+        `checklist`, `opening_balances` a `closing_balances` jsou vždy objekty, u nové uzávěrky prázdné (`{}`).
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TaxEvidenceAnnualClosing' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -37040,7 +37049,7 @@ paths:
                           last_known_loss: { type: number }
                           loss_difference: { type: number }
                   last_known_tax_suggested: { type: [number, 'null'], readOnly: true, description: "Dodatečné přiznání: poslední známá daň z posledního doloženě podaného přiznání, které mu předchází; bez dokladu o podání z finálního. Null = předchozí přiznání není, nebo z podaných nejde částku určit; rozdíl se pak počítá proti nule. U finálního přiznání hodnota, se kterou se finalizovalo." }
-                  last_known_loss_suggested: { type: [number, 'null'], readOnly: true, description: "Dodatečné DPPO: poslední známá daňová ztráta ze stejného přiznání jako last_known_tax_suggested." }
+                  last_known_loss_suggested: { type: [number, 'null'], readOnly: true, description: "Dodatečné přiznání: poslední známá daňová ztráta ze stejného přiznání jako last_known_tax_suggested." }
                   warnings: { type: array, items: { type: string }, description: Poradní nálezy včetně rekonstrukce nebo neúspěšné validace; finalizaci ani export nezakazují. }
                   podklady:
                     type: object
@@ -37190,7 +37199,7 @@ paths:
                     filing_deadline: { type: string, nullable: true, description: "DPPO: lhůta pro podání přiznání (YYYY-MM-DD); prázdné = odvodí se ze zákona" }
                     d_zjist: { type: string, nullable: true, description: "Dodatečné přiznání: datum zjištění důvodů (YYYY-MM-DD)" }
                     last_known_tax: { type: number, nullable: true, minimum: -1000000000000, maximum: 1000000000000, description: "Dodatečné přiznání: ruční poslední známá daň, má přednost před odvozenou; u DPFO záporně, byl-li jí daňový bonus, u DPPO jen nezáporná; null = odvodit stejně jako last_known_tax_suggested" }
-                    last_known_loss: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "Dodatečné DPPO: ruční poslední známá daňová ztráta, má přednost před odvozenou; null = odvodit ze stejného přiznání jako daň" }
+                    last_known_loss: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "Dodatečné přiznání: ruční poslední známá daňová ztráta, má přednost před odvozenou; null = odvodit ze stejného přiznání jako daň" }
                     partner_education: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na odpočet na odborné vzdělávání v Kč (příloha č. 4 DPPD10 ř. 3) }
                     partner_rnd: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na odpočet na výzkum a vývoj v Kč (příloha č. 4 DPPD10 ř. 4) }
                     partner_credits: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na slevy na dani v Kč (příloha č. 4 DPPD10 ř. 7) }
@@ -60835,15 +60844,21 @@ components:
         year: { type: integer, description: 'Default = aktuální rok' }
         activity_rate: { type: integer, description: 'Výdajový paušál v % (40/60/80)', default: 60 }
         use_actual_expenses: { type: boolean }
-        actual_expenses: { type: number }
+        actual_expenses: { type: [number, 'null'], minimum: 0, maximum: 999999999999.99 }
         flat_tax_band: { type: string, description: Pásmo paušální daně }
         is_secondary: { type: boolean, description: Vedlejší činnost }
         spouse_credit: { type: boolean }
-        children_count: { type: integer }
-        mortgage_interest: { type: number }
-        pension_contrib: { type: number }
-        life_insurance: { type: number }
-        donations: { type: number }
+        children_count: { type: [integer, 'null'], minimum: 0, maximum: 255 }
+        mortgage_interest: { type: [number, 'null'], minimum: 0, maximum: 9999999999.99 }
+        mortgage_months: { type: [integer, 'null'], minimum: 0, maximum: 12 }
+        pension_contrib: { type: [number, 'null'], minimum: 0, maximum: 9999999999.99 }
+        life_insurance: { type: [number, 'null'], minimum: 0, maximum: 9999999999.99 }
+        dip_contrib: { type: [number, 'null'], minimum: 0, maximum: 999999999999.99 }
+        long_term_care: { type: [number, 'null'], minimum: 0, maximum: 999999999999.99 }
+        disability_12_months: { type: [integer, 'null'], minimum: 0, maximum: 12 }
+        disability_3_months: { type: [integer, 'null'], minimum: 0, maximum: 12 }
+        ztpp_months: { type: [integer, 'null'], minimum: 0, maximum: 12 }
+        donations: { type: [number, 'null'], minimum: 0, maximum: 9999999999.99 }
     DocumentBreadcrumb:
       type: object
       properties:
