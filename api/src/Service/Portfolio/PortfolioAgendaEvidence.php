@@ -320,11 +320,8 @@ final class PortfolioAgendaEvidence
             $own = $periods[$supplier['id']] ?? [];
             $stored = array_column($own, 'ends_on', 'fiscal_year')[$year] ?? null;
             if ($stored === null) {
-                $calendar = FiscalCalendar::forPeriods($own);
-                if ($calendar->isCalendar()) {
-                    $calendar = new FiscalCalendar(max(1, (int) $supplier['fiscal_year_start_month']));
-                }
-                $stored = $calendar->periodEnd($year);
+                $stored = FiscalCalendar::fromPeriods($own, static fn (): int => max(1, (int) $supplier['fiscal_year_start_month']))
+                    ->base()->periodEnd($year);
             }
             $result[(int) $supplier['id']] = (string) $stored;
         }

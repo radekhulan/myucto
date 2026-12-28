@@ -27079,6 +27079,7 @@
         "cross_currency_manual_only": "Převod mezi měnami potvrďte ručním zápisem.",
         "period_overlap": "Období se překrývá s existujícím obdobím.",
         "period_gap": "Následující období nenavazuje přesně na konec uzavíraného období.",
+        "next_period_label_taken": "Následující období nejde otevřít: označení daného roku už má jiné období. Dvě účetní období začínající v témže kalendářním roce zatím MyÚčto vést neumí. Zkontrolujte konec uzavíraného období, případně napište podpoře.",
         "previous_period_open": "Předchozí období musí být nejprve uzavřeno.",
         "previous_period_before_accounting_start": "Předchozí období leží celé před začátkem účetnictví a zůstalo otevřené kvůli dokladu se starým datem. Spusťte předběžné kontroly: u kontroly „Předchozí období není uzavřené\" najdete jeho zápisy a postup, jak období vyprázdnit a smazat.",
         "closing_unbalanced_702": "Uzávěrkový zápis není vyrovnaný (konečný účet rozvažný 702) - zkontrolujte deník.",

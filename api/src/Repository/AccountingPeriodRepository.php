@@ -425,7 +425,8 @@ final class AccountingPeriodRepository
      * Má-li firma období tvaru hospodářského roku, rozhodují ta (vzniklá data jsou
      * autoritativní). Jinak nastavení firmy `fiscal_year_start_month` — zadává se předem,
      * aby první období (převod z jiného programu, aktivace účetnictví, automatické
-     * otevření) vzniklo hned ve správném tvaru. Bez nastavení kalendářní rok.
+     * otevření) vzniklo hned ve správném tvaru. Bez nastavení kalendářní rok. Přechodné
+     * období do 31. 12. po hospodářském roce firmu vrací na kalendářní rok.
      */
     public function fiscalCalendar(int $supplierId): FiscalCalendar
     {
@@ -479,16 +480,11 @@ final class AccountingPeriodRepository
      */
     private function resolveCalendar(int $supplierId, array $periods, bool $forUpdate): array
     {
-        // Historická změna hospodářského roku: rozhoduje nejnovější období, stejně jako listForTenant().
-        usort($periods, static fn (array $a, array $b): int => (int) $b['fiscal_year'] <=> (int) $a['fiscal_year']);
-        $calendar = FiscalCalendar::forPeriods($periods);
         $startMonth = null;
-        if ($calendar->isCalendar()) {
-            $startMonth = $this->fiscalYearStartMonth($supplierId, $forUpdate);
-            $calendar = new FiscalCalendar($startMonth);
-        }
-        // Prodloužené první období (§ 3 odst. 2 ZoÚ) režim firmy nemění, jen mapuje své dny na svůj label.
-        return ['calendar' => $calendar->withPeriods($periods), 'supplier_start_month' => $startMonth];
+        $calendar = FiscalCalendar::fromPeriods($periods, function () use ($supplierId, $forUpdate, &$startMonth): int {
+            return $startMonth = $this->fiscalYearStartMonth($supplierId, $forUpdate);
+        });
+        return ['calendar' => $calendar, 'supplier_start_month' => $startMonth];
     }
 
     /** Nastavení firmy „účetní rok začíná měsícem" (1 = kalendářní rok; migrace 2003). */

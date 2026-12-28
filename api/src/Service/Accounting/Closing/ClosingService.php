@@ -2270,6 +2270,7 @@ final class ClosingService
         $accountsByInvoice = [];
         $costsByInvoice = [];
         $dimensionCache = [AccrualDeferralService::CACHE_POSTING_DATE => $endsOn];
+        $calendar = $this->periods->fiscalCalendar($supplierId);
         $rows = $this->accruals->withoutAgendaItems($supplierId, $this->accruals->prepaidExpenseRows($supplierId, $endsOn, $startsOn, $endsOn));
         $this->accruals->preloadPrepaidExpenseAllocations($supplierId, $rows, $dimensionCache);
         foreach ($rows as $row) {
@@ -2290,9 +2291,9 @@ final class ClosingService
             if ((int) round($deferred * 100) === 0) {
                 continue;
             }
-            // EP-15: harmonogram rozpouštění po (kalendářních) obdobích — kolik odloženého
-            // nákladu se uvolní do 5xx v každém následujícím roce. Σ = deferred (telescopuje).
-            $schedule = AccrualScheduleCalculator::fiscalYearTranches($netCzk, $from, $to, (int) substr($nextStart, 0, 4));
+            // EP-15: harmonogram rozpouštění po účetních obdobích firmy — kolik odloženého
+            // nákladu se uvolní do 5xx v každém následujícím období. Σ = deferred (telescopuje).
+            $schedule = AccrualScheduleCalculator::fiscalYearTranches($netCzk, $from, $to, $endsOn, $calendar);
             $accounts = $this->accruals->prepaidExpenseAccounts($supplierId, $row, $accountsByInvoice);
 
             $total = round($total + $deferred, 2);
@@ -2637,6 +2638,7 @@ final class ClosingService
         $total = 0.0;
         $contexts = [];
         $dimensionCache = [AccrualDeferralService::CACHE_POSTING_DATE => $endsOn];
+        $calendar = $this->periods->fiscalCalendar($supplierId);
         $rows = $this->accruals->withoutAgendaItems($supplierId, $this->accruals->deferredRevenueRows($supplierId, $endsOn, $startsOn, $endsOn));
         $this->accruals->preloadDeferredRevenueAllocations($supplierId, $rows, $dimensionCache);
         foreach ($rows as $row) {
@@ -2653,7 +2655,7 @@ final class ClosingService
             if ((int) round($deferred * 100) === 0) {
                 continue;
             }
-            $schedule = AccrualScheduleCalculator::fiscalYearTranches($netCzk, $from, $to, (int) substr($nextStart, 0, 4));
+            $schedule = AccrualScheduleCalculator::fiscalYearTranches($netCzk, $from, $to, $endsOn, $calendar);
 
             $total = round($total + $deferred, 2);
             AccrualDeferralService::addLines($byLine, AccrualDeferralService::spreadByAllocation(
@@ -8943,6 +8945,17 @@ final class ClosingService
         }
 
         $fiscalYear = $bounds['fiscal_year'];
+        // Dvě období začínající v témže kalendářním roce by měla stejné označení a založení by vrátilo to dosavadní.
+        $sameLabel = $this->periods->findByYear($supplierId, $fiscalYear);
+        if ($sameLabel !== null) {
+            throw new ClosingException(
+                'next_period_label_taken',
+                'Následující období ' . $startStr . '–' . $endStr . ' nejde otevřít, označení ' . $fiscalYear . ' už má období '
+                . $sameLabel['starts_on'] . '–' . $sameLabel['ends_on'] . '. Dvě účetní období začínající v témže kalendářním roce '
+                . 'zatím MyÚčto vést neumí. Zkontrolujte konec uzavíraného období v Nástroje → Uzávěrka, '
+                . 'případně napište podpoře.',
+            );
+        }
         $newId = $this->periods->create($supplierId, $fiscalYear, $startStr, $endStr);
         $created = $this->periods->findById($supplierId, $newId);
         if ($created === null) {

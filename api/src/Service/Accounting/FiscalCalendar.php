@@ -28,6 +28,10 @@ namespace MyInvoice\Service\Accounting;
  * mapuje všechny dny i měsíce období na jeho label, `periodStart`/`periodEnd` labelu
  * vrací skutečné hranice a sousední roky se o něj zkracují. Režim firmy (`startMonth`,
  * `isCalendar`) se tím nemění. Rok bez prodlouženého období se chová přesně jako dřív.
+ *
+ * Návrat z hospodářského roku na kalendářní ({@see fromPeriods()}): dny do konce přechodného
+ * období (1. 7. - 31. 12. 2025, label 2025) mapuje dosavadní kalendář hospodářského roku,
+ * pozdější dny kalendářní rok. Režim firmy je ten nový.
  */
 final class FiscalCalendar
 {
@@ -36,12 +40,71 @@ final class FiscalCalendar
      * @param int $startDay   1..31 — den počátku (u hospodářského roku vždy 1)
      * @param list<array{fiscal_year:int, starts_on:string, ends_on:string}> $extendedPeriods
      *        období delší než rok ({@see withPeriods()}), vzestupně
+     * @param self|null $previous kalendář platný do dne $previousUntil včetně ({@see fromPeriods()})
      */
     public function __construct(
         private readonly int $startMonth = 1,
         private readonly int $startDay = 1,
         private readonly array $extendedPeriods = [],
+        private readonly ?self $previous = null,
+        private readonly string $previousUntil = '',
     ) {}
+
+    /**
+     * Kalendář firmy podle založených období a nastavení firmy. Nejnovější hospodářský rok
+     * určuje režim, dokud po něm nenásleduje přechodné období do 31. 12. (§ 3 odst. 2 ZoÚ):
+     * tím se firma vrátila na kalendářní rok bez ohledu na nastavení, které platilo předtím.
+     *
+     * @param list<array<string,mixed>> $periods řádky accounting_periods (fiscal_year, starts_on, ends_on)
+     * @param callable():int $companyStartMonth nastavení firmy, čte se jen když období režim neurčí
+     */
+    public static function fromPeriods(array $periods, callable $companyStartMonth): self
+    {
+        usort($periods, static fn (array $a, array $b): int => strcmp((string) $a['starts_on'], (string) $b['starts_on']));
+        $transitional = self::returnToCalendarYear($periods);
+        if ($transitional !== null) {
+            $until = $transitional['ends_on'];
+            $older = array_values(array_filter($periods, static fn (array $p): bool => (string) $p['starts_on'] < $until));
+            $previous = self::fromPeriodStart($transitional['starts_on'])->withPeriods($older);
+            $newer = array_values(array_filter($periods, static fn (array $p): bool => (string) $p['starts_on'] > $until));
+            $current = self::calendar()->withPeriods($newer);
+            return new self(1, 1, $current->extendedPeriods,
+                new self($previous->startMonth, 1, [...$previous->extendedPeriods, $transitional]), $until);
+        }
+        $calendar = self::forPeriods(array_reverse($periods));
+        if ($calendar->isCalendar()) {
+            $calendar = new self($companyStartMonth());
+        }
+        return $calendar->withPeriods($periods);
+    }
+
+    /**
+     * Přechodné období, kterým se firma vrátila z hospodářského roku na kalendářní: navazuje
+     * na poslední hospodářský rok, je kratší než rok a končí 31. 12.
+     *
+     * @param list<array<string,mixed>> $periods vzestupně podle začátku
+     * @return array{fiscal_year:int, starts_on:string, ends_on:string}|null
+     */
+    public static function returnToCalendarYear(array $periods): ?array
+    {
+        for ($i = count($periods) - 2; $i >= 0; $i--) {
+            $starts = substr((string) $periods[$i + 1]['starts_on'], 0, 10);
+            $ends = substr((string) $periods[$i + 1]['ends_on'], 0, 10);
+            if (self::isFiscalYearShape($starts, $ends)) {
+                return null;
+            }
+            $fiscalEnd = substr((string) $periods[$i]['ends_on'], 0, 10);
+            if (!self::isFiscalYearShape(substr((string) $periods[$i]['starts_on'], 0, 10), $fiscalEnd)) {
+                continue;
+            }
+            $label = (int) $periods[$i + 1]['fiscal_year'];
+            $follows = (new \DateTimeImmutable($fiscalEnd))->modify('+1 day')->format('Y-m-d') === $starts;
+            return $follows && $ends === sprintf('%04d-12-31', $label) && substr($starts, 0, 4) === (string) $label
+                ? ['fiscal_year' => $label, 'starts_on' => $starts, 'ends_on' => $ends]
+                : null;
+        }
+        return null;
+    }
 
     /**
      * Kalendář doplněný o období delší než rok (prodloužené první období). Bere jen období
@@ -67,12 +130,18 @@ final class FiscalCalendar
             $extended[] = ['fiscal_year' => $label, 'starts_on' => $starts, 'ends_on' => $ends];
         }
         usort($extended, static fn (array $a, array $b): int => strcmp($a['starts_on'], $b['starts_on']));
-        return new self($this->startMonth, $this->startDay, $extended);
+        return new self($this->startMonth, $this->startDay, $extended, $this->previous, $this->previousUntil);
     }
 
     /** Stejný režim firmy bez prodloužených období (pravidelné roky). */
     public function base(): self
     {
+        if ($this->previous !== null) {
+            $regular = array_values(array_filter($this->previous->extendedPeriods,
+                static fn (array $p): bool => !self::isLongerThanYear($p['starts_on'], $p['ends_on'])));
+            return new self($this->startMonth, $this->startDay, [],
+                new self($this->previous->startMonth, $this->previous->startDay, $regular), $this->previousUntil);
+        }
         return $this->extendedPeriods === [] ? $this : new self($this->startMonth, $this->startDay);
     }
 
@@ -96,6 +165,9 @@ final class FiscalCalendar
      */
     public function extendedPeriod(int $fiscalYear): ?array
     {
+        if ($this->belongsToPrevious($fiscalYear)) {
+            return $this->previous->extendedPeriod($fiscalYear);
+        }
         foreach ($this->extendedPeriods as $p) {
             if ($p['fiscal_year'] === $fiscalYear) {
                 return $p;
@@ -168,6 +240,12 @@ final class FiscalCalendar
         return $days >= 350 && $days <= 380;
     }
 
+    /** Období před změnou účetního období: není zdaňovacím obdobím (§ 21a ZDP), podává se za ně jen přiznání. */
+    public function isTransitional(int $fiscalYear): bool
+    {
+        return $this->previous !== null && $fiscalYear === (int) substr($this->previousUntil, 0, 4);
+    }
+
     public function isCalendar(): bool
     {
         return $this->startMonth === 1 && $this->startDay === 1;
@@ -182,6 +260,9 @@ final class FiscalCalendar
     public function fiscalYearOfDate(string $date): int
     {
         $date = substr($date, 0, 10);
+        if ($this->previous !== null && $date <= $this->previousUntil) {
+            return $this->previous->fiscalYearOfDate($date);
+        }
         foreach ($this->extendedPeriods as $p) {
             if ($date >= $p['starts_on'] && $date <= $p['ends_on']) {
                 return $p['fiscal_year'];
@@ -201,6 +282,9 @@ final class FiscalCalendar
      */
     public function fiscalYearOfMonthIndex(int $monthIndex): int
     {
+        if ($this->previous !== null && $monthIndex <= self::monthIndexOf($this->previousUntil)) {
+            return $this->previous->fiscalYearOfMonthIndex($monthIndex);
+        }
         foreach ($this->extendedPeriods as $p) {
             if ($monthIndex >= self::monthIndexOf($p['starts_on']) && $monthIndex <= self::monthIndexOf($p['ends_on'])) {
                 return $p['fiscal_year'];
@@ -214,6 +298,9 @@ final class FiscalCalendar
     /** První absolutní index měsíce období daného labelu. */
     public function firstMonthIndex(int $fiscalYear): int
     {
+        if ($this->belongsToPrevious($fiscalYear)) {
+            return $this->previous->firstMonthIndex($fiscalYear);
+        }
         $extended = $this->extendedPeriod($fiscalYear);
         if ($extended !== null) {
             return self::monthIndexOf($extended['starts_on']);
@@ -230,6 +317,9 @@ final class FiscalCalendar
     /** Poslední absolutní index měsíce období daného labelu. */
     public function lastMonthIndex(int $fiscalYear): int
     {
+        if ($this->belongsToPrevious($fiscalYear)) {
+            return $this->previous->lastMonthIndex($fiscalYear);
+        }
         $extended = $this->extendedPeriod($fiscalYear);
         if ($extended !== null) {
             return self::monthIndexOf($extended['ends_on']);
@@ -246,6 +336,9 @@ final class FiscalCalendar
     /** Počátek období (Y-m-d) daného labelu. */
     public function periodStart(int $fiscalYear): string
     {
+        if ($this->belongsToPrevious($fiscalYear)) {
+            return $this->previous->periodStart($fiscalYear);
+        }
         $extended = $this->extendedPeriod($fiscalYear);
         if ($extended !== null) {
             return $extended['starts_on'];
@@ -262,6 +355,9 @@ final class FiscalCalendar
     /** Konec období (Y-m-d) daného labelu = počátek následujícího − 1 den. */
     public function periodEnd(int $fiscalYear): string
     {
+        if ($this->belongsToPrevious($fiscalYear)) {
+            return $this->previous->periodEnd($fiscalYear);
+        }
         $extended = $this->extendedPeriod($fiscalYear);
         if ($extended !== null) {
             return $extended['ends_on'];
@@ -274,6 +370,12 @@ final class FiscalCalendar
             }
         }
         return $end;
+    }
+
+    /** @phpstan-assert-if-true !null $this->previous */
+    private function belongsToPrevious(int $fiscalYear): bool
+    {
+        return $this->previous !== null && $fiscalYear <= (int) substr($this->previousUntil, 0, 4);
     }
 
     private static function monthIndexOf(string $date): int
