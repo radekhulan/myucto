@@ -37381,7 +37381,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  ignored_inputs: { type: array, items: { type: string }, description: Klíče z `inputs`, které přiznání nezná a které se neuložily }
+                  ignored_inputs: { type: array, items: { type: string }, description: 'Klíče z `inputs`, které přiznání nezná a které se neuložily' }
         '400': { description: '`validation_failed`: neplatný typ nebo rok. `invalid_variant`: neznámý druh přiznání. `invalid_variant_seq`: nečitelné pořadí dodatečného přiznání', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: 'Přiznání bylo mezitím změněno (row_version nesedí) nebo evidence nekryje odečet ztráty (`loss_allocation_insufficient`). `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
