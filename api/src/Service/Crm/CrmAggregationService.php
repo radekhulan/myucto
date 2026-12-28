@@ -2987,14 +2987,16 @@ final class CrmAggregationService
                     if ($p['ends_on'] >= $today) {
                         continue;
                     }
-                    $filings[] = [$p['year'], DppoFilingDeadline::paper($p['ends_on']), DppoFilingDeadline::electronic($p['ends_on'])];
+                    $filings[] = [$p['year'], DppoFilingDeadline::paper($p['ends_on']),
+                        $p['before_change'] ? null : DppoFilingDeadline::electronic($p['ends_on'])];
                 }
             }
             foreach ($filings as [$periodYear, $paperDate, $elecDate]) {
                 $period = ['year' => $periodYear, 'month' => null, 'quarter' => null];
                 $sub = null;
                 $subLoaded = false;
-                foreach (['papírově' => $paperDate, 'elektronicky' => $elecDate] as $way => $deadline) {
+                $ways = $elecDate === null ? ['papírově i elektronicky' => $paperDate] : ['papírově' => $paperDate, 'elektronicky' => $elecDate];
+                foreach ($ways as $way => $deadline) {
                     $days = (int) $now->diff(new \DateTimeImmutable($deadline))->format('%r%a');
                     if ($days < -3 || $days > $maxDaysAhead) {
                         continue;

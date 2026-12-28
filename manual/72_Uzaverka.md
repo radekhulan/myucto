@@ -52,7 +52,7 @@
 
 **Návrat z hospodářského roku na kalendářní.** Po posledním hospodářském roce založte přechodné období do konce kalendářního roku,
 například po období 1. 7. 2024 až 30. 6. 2025 období 1. 7. až 31. 12. 2025 s účetním rokem 2025. Další období už aplikace nabízí
-a zakládá od 1. ledna. Za přechodné období se podává přiznání typu **L**, není to ale zdaňovací období: roční daňový odpis majetku
+a zakládá od 1. ledna. Za přechodné období se podává přiznání typu **L** vždy do tří měsíců od jeho konce (§ 38ma odst. 2 zákona o daních z příjmů), není to ale zdaňovací období: roční daňový odpis majetku
 evidovaného na jeho začátku je poloviční (§ 26 odst. 7 zákona o daních z příjmů) a do lhůty pro odečet ztráty se nepočítá.
 Opačnou změnu, z kalendářního roku na hospodářský, zatím aplikace vést neumí: přechodné období i první hospodářský rok by začínaly
 v témže kalendářním roce a měly by stejné označení. Totéž platí pro období ukončené během roku, například před vstupem do likvidace.

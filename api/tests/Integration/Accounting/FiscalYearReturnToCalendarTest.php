@@ -22,6 +22,7 @@ use MyInvoice\Service\Accounting\Closing\ClosingService;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Tax\Return\DppoFilingDeadline;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Slim\Psr7\Factory\ServerRequestFactory;
@@ -114,6 +115,20 @@ final class FiscalYearReturnToCalendarTest extends TestCase
             [2095, 2096, 2096, 2097, 2097, 2098, 2099],
             array_map($calendar->fiscalYearOfDate(...), ['2096-06-30', '2096-07-01', '2097-06-30', '2097-07-01', '2097-12-31', '2098-01-01', '2099-05-05']),
         );
+    }
+
+    public function testReturnForTransitionalPeriodIsDueInThreeMonths(): void
+    {
+        $this->create(2096, '2096-07-01', '2097-06-30');
+        $this->create(2097, '2097-07-01', '2097-12-31');
+        $this->create(2098, '2098-01-01', '2098-12-31');
+        $deadline = new DppoFilingDeadline($this->db);
+        $this->db->pdo()->prepare('INSERT INTO accounting_supplier_settings (supplier_id, statutory_audit) VALUES (?, 1)
+            ON DUPLICATE KEY UPDATE statutory_audit = 1')->execute([$this->supplierId]);
+
+        self::assertSame('2098-04-01', $deadline->forPeriodEnd($this->supplierId, '2097-12-31'), '§ 38ma odst. 2 ZDP, audit lhůtu neprodlužuje');
+        self::assertSame('2098-01-02', $deadline->forPeriodEnd($this->supplierId, '2097-06-30'));
+        self::assertSame('2099-07-01', $deadline->forPeriodEnd($this->supplierId, '2098-12-31'));
     }
 
     public function testMistakenTransitionalPeriodCanBeDeleted(): void
