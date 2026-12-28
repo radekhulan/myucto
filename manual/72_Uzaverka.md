@@ -863,7 +863,7 @@ roku nešlo zahájit, protože nerozdělený výsledek na 431 zahájení odmítn
 otevíracího zápisu rozdělení nenabízí.
 
 1. Otevřete stránku uzávěrky schváleného období a klikněte na **Rozdělit výsledek hospodaření**. Zobrazí se disponibilní zůstatek účtu 431 (**K rozdělení**, případně **Ztráta k úhradě**) a **Cílové období**.
-2. Pro každý příděl klikněte na **Přidat příděl** a zadejte **Účet**, **Druh** a **Částku**. Druhy jsou **Nerozdělený zisk (428)**, **Příděl do fondu** (například 421/427), **Podíly společníků (364)** a **Úhrada ztráty (429/428)**. Každý řádek druhu Podíly společníků představuje jednoho společníka; **srážková daň** podle § 36 zákona o daních z příjmů (**Sazba srážkové daně (§36)**, výchozí 15 %) se počítá a zaokrouhluje dolů samostatně za každého a účtuje se **MD 364 / D 342**.
+2. Pro každý příděl klikněte na **Přidat příděl** a zadejte **Účet**, **Druh** a **Částku**. Druhy jsou **Nerozdělený zisk (428)**, **Příděl do fondu** (například 421/427), **Podíly společníků (364)** a **Úhrada ztráty (429/428)**. Každý řádek druhu Podíly společníků představuje jednoho společníka; **srážková daň** podle § 36 zákona o daních z příjmů (**Sazba srážkové daně (§36)**, výchozí 15 %) se počítá a zaokrouhluje dolů samostatně za každého a účtuje se **MD 364 / D 342**. Příděl zisku na účet 364 nebo jeho analytiku proto jde zaúčtovat jen s druhem Podíly společníků. Sazbu vyplňte vždy, u podílu osvobozeného od daně zadejte 0.
 3. Zadejte **Datum rozhodnutí valné hromady** (musí ležet v otevřeném období).
 4. Sledujte **Součet přídělů** a **Zbývá k rozdělení**. Musí vyjít na nulu.
 5. Klikněte na **Zaúčtovat rozdělení VH**.
