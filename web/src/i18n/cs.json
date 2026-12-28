@@ -38775,7 +38775,7 @@
     "fo_optimizer_link": "Osobní odpočty (§15), děti a manželka se nastavují v Daňovém optimalizátoru →",
     "loss_carryforward": "Ztráta minulých let (§34)",
     "rnd_deduction": "Odečet na výzkum a vývoj (§34/4, ř. 242)",
-    "rnd_deduction_hint": "Zadejte odpočet podle projektové evidence. U nároků vzniklých v obdobích začínajících od roku 2026 lze nevyužitou část přenést do pěti následujících období, u starších do tří.",
+    "rnd_deduction_hint": "Zadejte odpočet podle projektové evidence. U nároků vzniklých v obdobích začínajících od roku 2026 lze nevyužitou část přenést do pěti následujících období, u starších do tří. Limit 50 mil. Kč pro sazbu 150 % se u období jiné délky než 12 měsíců přepočte podle počtu dnů (§ 34a odst. 5).",
     "tableF": {
       "title": "Tabulka F a odpočtový celek",
       "help": "Zadejte nároky po obdobích vzniku v celých Kč. Ověřte lhůtu u každého nároku a soulad součtu s ř. 242 nebo 243.",
@@ -38837,6 +38837,7 @@
     "education_deduction_hint": "Odečítá se až od základu sníženého o ztrátu a o odečet na výzkum a vývoj.",
     "donations": "Dary (§20/8)",
     "disabled_avg": "Zaměstnanci se ZP (přepočtený počet)",
+    "disabled_avg_hint": "Roční přepočtený počet na dvě desetinná místa. U období přes dva kalendářní roky sečtěte podíly za každý rok zvlášť (§ 35 odst. 3), částka slevy se už nekrátí.",
     "disabled_severe_avg": "Zaměstnanci s těžším ZP",
     "stopped_execution_credit": "Sleva za zastavené exekuce (§35/4)",
     "stopped_execution_credit_hint": "Součet náhrad, které přiznal exekutor v usneseních o zastavení exekuce za zdaňovací období. Vstupuje do ř. 3 tabulky H přílohy č. 1 II. oddílu.",

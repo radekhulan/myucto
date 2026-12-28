@@ -268,8 +268,13 @@ za období končící ve stejném kalendářním roce, aplikace ho hlídá u ka�
 zvlášť. Celek má jednu ovládající osobu (§ 34aa odst. 1), víc osob proto uvádí
 jen společně ovládaný poplatník, jehož výdaje se dělí mezi více celků
 (§ 34a odst. 4). Přesáhne-li součet za všechny celky 50 mil. Kč, aplikace upozorní.
-MyÚčto nemá údaje ostatních členů. Mimo celek se při období jiné délky než
-12 měsíců limit upravuje podle počtu dnů (§ 34a odst. 5).
+MyÚčto nemá údaje ostatních členů.
+
+Mimo odpočtový celek aplikace limit nepočítá, do ř. 242 zadejte už hotový odpočet
+z projektové evidence: 150 % výdajů do limitu a 100 % výdajů nad něj. Limit 50 mil. Kč
+platí pro období dlouhé 12 měsíců. U kratšího nebo delšího období ho vynásobte počtem dnů
+období děleným 365, podíl zaokrouhlete na 4 desetinná místa (§ 34a odst. 5). Období od
+1. 1. do 31. 3. 2026 má 90 dnů, podíl 0,2466 a limit 12 330 000 Kč.
 
  Pro oba odpočty je rozhodující začátek období vzniku nároku.
 Před rokem 2026 lze zbytek uplatnit v následujících **3 obdobích**, od roku 2026
@@ -279,6 +284,15 @@ Lhůta se počítá v obdobích firmy, ne v kalendářních letech. Zkrácené i
 období je jedno období. Aplikace bere účetní období z evidence a období z tabulky F,
 neznámý úsek před zavedením MyÚčta počítá po celých rocích. Měla-li firma v tomto
 úseku zkrácené období, zkontrolujte lhůtu sami.
+
+#### Sleva na zaměstnance se zdravotním postižením (§ 35, DPPO)
+
+Zadává se průměrný roční přepočtený počet na dvě desetinná místa, aplikace ho násobí částkou
+18 000 Kč nebo 60 000 Kč. Počet je podíl hodin, které zaměstnanci v období připadly podle rozvrhu
+pracovní doby, a **ročního** fondu pracovní doby jednoho zaměstnance na plný úvazek. U zkráceného
+období proto vyjde nižší sám a částku slevy už nekraťte. U hospodářského roku a jiného období přes
+dva kalendářní roky spočítejte podíl za každý kalendářní rok zvlášť s jeho fondem pracovní doby
+a do pole zadejte součet obou (§ 35 odst. 2 a 3).
 
 #### Sleva za zastavené exekuce (§ 35 odst. 4, DPPO)
 

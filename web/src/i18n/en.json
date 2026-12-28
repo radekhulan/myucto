@@ -38775,7 +38775,7 @@
     "fo_optimizer_link": "Personal deductions (§15), children and spouse are set in the Tax optimizer →",
     "loss_carryforward": "Loss carried forward (§34)",
     "rnd_deduction": "R&D deduction (§34(4), line 242)",
-    "rnd_deduction_hint": "Enter the deduction from project records. For claims arising in periods starting in 2026 or later, carry forward for up to five subsequent periods. Earlier claims have a three-period limit.",
+    "rnd_deduction_hint": "Enter the deduction from project records. For claims arising in periods starting in 2026 or later, carry forward for up to five subsequent periods. Earlier claims have a three-period limit. For periods other than 12 months, the CZK 50 million limit for the 150% rate is adjusted by the number of days (Section 34a(5)).",
     "tableF": {
       "title": "Table F and R&D deduction group",
       "help": "Enter claims by originating period in whole CZK. Check each expiry date and compare the totals with lines 242 and 243.",
@@ -38837,6 +38837,7 @@
     "education_deduction_hint": "Deducted from the base already reduced by the loss and by the R&D deduction.",
     "donations": "Donations (§20/8)",
     "disabled_avg": "Disabled employees (recalculated count)",
+    "disabled_avg_hint": "Annual recalculated count to two decimals. For a period spanning two calendar years, add up the ratios of each year (Section 35(3)); the credit itself is not reduced further.",
     "disabled_severe_avg": "Severely disabled employees",
     "stopped_execution_credit": "Stopped execution credit (Sec. 35(4))",
     "stopped_execution_credit_hint": "Total of the compensations awarded by the bailiff in decisions stopping an execution during the tax period. Feeds row 3 of table H, appendix 1 to part II.",

@@ -2300,7 +2300,8 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   <TaxAmountInput v-model="inputs.education_deduction" :error="fieldError('education_deduction')" @unreadable="markUnreadable('education_deduction', $event)" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.education_deduction_hint') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.disabled_avg') }}
-                  <TaxAmountInput step="0.01" v-model="inputs.disabled_employees_avg" :error="fieldError('disabled_employees_avg')" @unreadable="markUnreadable('disabled_employees_avg', $event)" /></label>
+                  <TaxAmountInput step="0.01" v-model="inputs.disabled_employees_avg" :error="fieldError('disabled_employees_avg')" @unreadable="markUnreadable('disabled_employees_avg', $event)" />
+                  <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.disabled_avg_hint') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.disabled_severe_avg') }}
                   <TaxAmountInput step="0.01" v-model="inputs.disabled_employees_severe_avg" :error="fieldError('disabled_employees_severe_avg')" @unreadable="markUnreadable('disabled_employees_severe_avg', $event)" /></label>
                 <label class="text-sm">{{ t('taxReturn.stopped_execution_credit') }}

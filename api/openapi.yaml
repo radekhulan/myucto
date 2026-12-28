@@ -17707,7 +17707,8 @@ paths:
           description: |
             Neplatný rok, stejné rodné číslo u dvou dětí, nebo hodnota, kterou nejde uložit beze změny (záporná,
             nečíselná nebo příliš vysoká částka, měsíce mimo 0 až 12, neexistující datum, neznámý výdajový paušál,
-            pásmo paušální daně nebo způsob výdajů, rodné číslo jiné než 9 nebo 10 číslic). `error.fields` pak nese
+            pásmo paušální daně nebo způsob výdajů, rodné číslo jiné než 9 nebo 10 číslic, opakovaný měsíc nebo
+            přepínač, který není ano/ne). `error.fields` pak nese
             cestu každého pole (`mortgage_months`, `children.0.birth_date`) a důvod. Prázdná hodnota je nula.
           content:
             application/json:
@@ -41031,7 +41032,7 @@ paths:
           type: object
           additionalProperties:
             type: number
-        description: 'Ruční tituly: manual[popis]=částka přechodného rozdílu; nulové a nečíselné hodnoty se ignorují.'
+        description: 'Ruční tituly: manual[popis]=částka přechodného rozdílu. Popis má nejvýše 190 znaků a nesmí se opakovat, nečíselná částka vrátí 422. Titul s nulou nebo prázdnou částkou se do výpočtu nezahrne.'
       responses:
         '200':
           description: OK
