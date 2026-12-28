@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Accounting\Closing;
 
+use MyInvoice\Service\Accounting\Closing\ClosingException;
 use MyInvoice\Service\Accounting\Closing\SecuritiesDebt504Policy;
+use MyInvoice\Service\Accounting\Closing\SecuritiesDebt504Terms;
 use PHPUnit\Framework\TestCase;
 
 final class SecuritiesDebt504CouponDayCountTest extends TestCase
@@ -48,6 +50,21 @@ final class SecuritiesDebt504CouponDayCountTest extends TestCase
         foreach([[$this->period('2026-01-01','2026-08-01','ACT/ACT-ICMA',2),'debt_coupon_period_irregular'],[$this->period('2026-01-01','2027-01-01','ACT/ACT-ICMA',null),'debt_coupon_frequency_required'],[$this->period('2026-01-01','2027-01-01','ACT/365F',1),'debt_coupon_period_invalid']] as [$period,$code]){
             try{SecuritiesDebt504Policy::coupon($period,'1000000.00',$period['from'],$period['to_exclusive']);self::fail($code);}
             catch(\DomainException $e){self::assertSame($code,$e->getMessage());}
+        }
+    }
+
+    /** Hranice kupónu, která není text, je chyba zadání, ne pád serveru. */
+    public function testCouponBoundaryThatIsNotTextIsRefused(): void
+    {
+        $terms=['lot_reference'=>'SYN','instrument_identity'=>'SYN-ISSUER','contract_reference'=>'Synthetic contract','classification_reference'=>'Synthetic policy','debt_type'=>'coupon','classification'=>'trading',
+            'acquired_on'=>'2026-01-01','maturity_on'=>'2027-01-01','nominal'=>'1000.00','clean_cost'=>'1000.00','acquired_interest'=>'0.00','clean_cost_czk'=>'1000.00','acquired_interest_czk'=>'0.00',
+            'coupon_periods'=>[$this->period('2026-01-01','2027-01-01','ACT/365F',null)]];
+        self::assertSame('0.00',SecuritiesDebt504Terms::normalize($terms)['acquired_interest']);
+        foreach([['from'=>['2026-01-01']],['to_exclusive'=>20270101],['from'=>null]] as $bad){
+            $broken=$terms;
+            $broken['coupon_periods'][0]=$bad+$broken['coupon_periods'][0];
+            try{SecuritiesDebt504Terms::normalize($broken);self::fail(json_encode($bad));}
+            catch(ClosingException $e){self::assertSame('debt_coupon_period_invalid',$e->errorCode);}
         }
     }
 }
