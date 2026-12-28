@@ -18243,7 +18243,8 @@
       "dic_missing_over_10k": "Prodej nad 10 000 Kč bez DIČ - pro Kontrolní hlášení A.4 doplňte DIČ odběratele.",
       "dic_not_czech": "DIČ protistrany není v českém tvaru - do kontrolního hlášení (A.4) patří jen české DIČ. Buď jej opravte, nebo pole nechte prázdné (doklad pak spadne do sumace A.5).",
       "fx_rate_deviation": "Zadaný kurz se liší od denního kurzu ČNB - zkontrolujte kurz na dokladu.",
-      "eet_refund_partial": "Vrácení převyšuje dosud neopravenou evidovanou část tržeb faktury; do EET se jako záporná tržba zaevidovala jen evidovaná část."
+      "eet_refund_partial": "Vrácení převyšuje dosud neopravenou evidovanou část tržeb faktury; do EET se jako záporná tržba zaevidovala jen evidovaná část.",
+      "advance_refund_unsettled": "Vratka zálohy se nepromítla do zúčtování 321/314 na konečné faktuře, protože faktura patří do dřívějšího nebo uzamčeného období. Zaúčtujte ve výši vratky interní doklad 314 MD / 321 D k datu vratky (Účetnictví, Interní doklady)."
     },
     "validation": {
       "register": "Vyberte pokladnu, do které doklad patří.",
@@ -37012,6 +37013,7 @@
       "select_all": "Vybrat vše",
       "select_none": "Zrušit výběr",
       "catch_up_note": "Lhůta uplynula v období {period}. Oprava patří do tohoto dřívějšího období (dodatečné přiznání), nebo už byla provedena mimo MyÚčto.",
+      "later_movement_note": "Korekce dokladu je zaevidovaná v pozdějším období {period}, za zvolené období se proto nic nenavrhuje. Úhrady a vratky po tomto období se projeví v náhledu za {period} a později.",
       "explainer_selection": "Náhled je souhrnný: kromě dokladů, u kterých lhůta uplynula ve zvoleném období, ukazuje i starší neopravené doklady. Ty nejsou předvybrané, protože jejich oprava patří do období uplynutí lhůty. Pokud jste opravu už vykázali v jiném programu, vyberte je a použijte Opraveno mimo MyÚčto.",
       "external": {
         "action": "Opraveno mimo MyÚčto",

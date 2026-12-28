@@ -210,14 +210,7 @@ final class PurchaseSettledExpr
      */
     public static function cashAmountSql(string $cd, string $doc, string $docCurrency): string
     {
-        $d = $doc === '' ? '' : $doc . '.';
-
-        return "(CASE WHEN {$cd}.doc_type = 'in' THEN -1 ELSE 1 END)
-                * (CASE WHEN {$cd}.settled_document_amount IS NOT NULL THEN {$cd}.settled_document_amount
-                        WHEN UPPER({$docCurrency}.code) = 'CZK' AND UPPER({$cd}.currency_code) = 'CZK' THEN {$cd}.total_amount
-                        WHEN UPPER({$cd}.currency_code) = UPPER({$docCurrency}.code) THEN COALESCE({$cd}.amount_foreign, {$cd}.total_amount)
-                        WHEN {$d}exchange_rate > 0 THEN ROUND({$cd}.total_amount / {$d}exchange_rate, 2)
-                        ELSE {$cd}.total_amount END)";
+        return CashSettledAmountSql::purchase($cd, $doc, $docCurrency);
     }
 
     /**

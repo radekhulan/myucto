@@ -611,16 +611,19 @@ final class SaldoRepository
             }
 
             if ($synthetic === '321') {
+                $bankAmount = PurchaseSettledExpr::bankAmountSql('pm', 'bt', 'bs', 'd', 'cur');
+                $cashAmount = PurchaseSettledExpr::cashAmountSql('cd', 'd', 'cur');
                 $sql = "SELECT d.id, COALESCE(NULLIF(d.vendor_invoice_number, ''), NULLIF(d.varsymbol, ''), CONCAT('#', d.id)) AS doc_no,
                                d.issue_date, d.due_date, d.status, d.paid_at,
                                cl.id AS partner_id, cl.company_name AS partner_name, cur.code AS currency_code,
                                {$home('d.total_with_vat', 'd')} AS booked, d.amount_to_pay,
-                               (SELECT COALESCE(SUM(pm.amount), 0) FROM payment_matches pm
+                               (SELECT COALESCE(SUM({$bankAmount}), 0) FROM payment_matches pm
                                   JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
+                                  JOIN bank_statements bs ON bs.id = bt.statement_id
                                  WHERE pm.supplier_id = d.supplier_id AND pm.purchase_invoice_id = d.id AND DATE(bt.posted_at) <= ?)
-                             + (SELECT COALESCE(SUM(cd.total_amount), 0) FROM cash_documents cd
-                                 WHERE cd.supplier_id = d.supplier_id AND cd.purchase_invoice_id = d.id AND cd.status = 'posted' AND cd.issue_date <= ?)
-                             + " . PurchaseSettledExpr::offsetSettledAsOf('d') . " + d.settled_outside_amount AS settled
+                             + (SELECT COALESCE(SUM({$cashAmount}), 0) FROM cash_documents cd
+                                 WHERE cd.supplier_id = d.supplier_id AND cd.purchase_invoice_id = d.id AND cd.status = 'posted' AND cd.issue_date <= ?) AS paid,
+                               " . PurchaseSettledExpr::offsetSettledAsOf('d') . " + d.settled_outside_amount AS offset_paid
                           FROM purchase_invoices d
                           JOIN clients cl ON cl.id = d.vendor_id
                           JOIN currencies cur ON cur.id = d.currency_id
@@ -635,7 +638,8 @@ final class SaldoRepository
                     // obdobu `paid_total`). Počáteční stav účtu ji pak také nenese.
                     $paidByStatus = (string) $r['status'] === 'paid'
                         && ($r['paid_at'] === null || substr((string) $r['paid_at'], 0, 10) <= $asOf);
-                    $ratio = $paidByStatus || $toPay < 0.005 ? 1.0 : min(1.0, max(0.0, abs((float) $r['settled']) / $toPay));
+                    $ratio = $paidByStatus || $toPay < 0.005 ? 1.0 : min(1.0, max(0.0,
+                        ((float) $r['paid'] * ((float) $r['amount_to_pay'] < 0 ? -1 : 1) + abs((float) $r['offset_paid'])) / $toPay));
                     // Závazek je na 321 kreditní: orientace jako fetchOpenPurchases (debet − kredit).
                     $out[] = self::openingItem('purchase_invoice', $r, -round((float) $r['booked'], 2), $ratio);
                 }

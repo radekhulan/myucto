@@ -27485,6 +27485,9 @@ paths:
         pokladna žádné namapované nemá.
         Pro podvojné účetnictví může zaúčtování vrátit 422 `period_before_start`,
         `period_gap` nebo `period_after_horizon`.
+        Vratka zálohy od dodavatele, která se nepromítla do zúčtování 321/314 na konečné faktuře
+        (faktura z dřívějšího nebo uzamčeného období), vrací ve `warnings` kód
+        `cash.warning.advance_refund_unsettled`.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: path, name: id, required: true, schema: { type: integer } }
@@ -76047,6 +76050,7 @@ components:
       - delta
       - movement
       - state
+      - later_movement_period
       - dphdp3_line_hint
       - kh_zdph_44
       - external_mark
@@ -76096,7 +76100,7 @@ components:
           type: number
         net_corrected:
           type: number
-          description: Čistá dosud evidovaná korekce včetně oprav označených jako provedené mimo MyÚčto.
+          description: Čistá korekce evidovaná do konce zvoleného období včetně oprav označených jako provedené mimo MyÚčto.
         delta:
           type: number
         movement:
@@ -76108,6 +76112,12 @@ components:
           - type: 'null'
         state:
           type: string
+        later_movement_period:
+          description: Pozdější období (YYYY-MM) s pohybem evidence dokladu. Za zvolené období se pak nic nenavrhuje (delta 0).
+          anyOf:
+          - type: string
+            pattern: ^[0-9]{4}-[0-9]{2}$
+          - type: 'null'
         dphdp3_line_hint:
           anyOf:
           - type: string

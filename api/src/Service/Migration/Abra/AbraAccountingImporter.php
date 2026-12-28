@@ -2487,14 +2487,12 @@ final class AbraAccountingImporter
             if ($row['purchase_invoice_id'] !== null) $purchases[] = (int) $row['purchase_invoice_id'];
         }
         $writer->refreshBalances($supplierId, $issued, [], []);
-        $totals = $pdo->prepare('SELECT
-            (SELECT COALESCE(SUM(pm.amount), 0) FROM payment_matches pm
-                WHERE pm.supplier_id = ? AND pm.purchase_invoice_id = ?)
-            + (SELECT COALESCE(SUM(cd.total_amount), 0) FROM cash_documents cd
-                WHERE cd.supplier_id = ? AND cd.purchase_invoice_id = ? AND
-                    (cd.status = "posted" OR EXISTS (SELECT 1 FROM abra_flexi_import_map m
-                        WHERE m.supplier_id = cd.supplier_id AND m.kind = "pokladni-pohyb"
-                            AND m.target_type = "cash_document" AND m.target_id = cd.id))) AS paid,
+        $totals = $pdo->prepare('SELECT ' . MigratedPaymentWriter::purchasePaidSql(
+            '(SELECT total_with_vat FROM purchase_invoices WHERE supplier_id = ? AND id = ?)',
+            '(cd.status = "posted" OR EXISTS (SELECT 1 FROM abra_flexi_import_map m
+                WHERE m.supplier_id = cd.supplier_id AND m.kind = "pokladni-pohyb"
+                    AND m.target_type = "cash_document" AND m.target_id = cd.id))',
+        ) . ' AS paid,
             (SELECT MAX(bt.posted_at) FROM payment_matches pm JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
                 WHERE pm.supplier_id = ? AND pm.purchase_invoice_id = ?) AS bank_date,
             (SELECT MAX(cd.issue_date) FROM cash_documents cd WHERE cd.supplier_id = ? AND cd.purchase_invoice_id = ?
@@ -2506,7 +2504,7 @@ final class AbraAccountingImporter
             paid_at = CASE WHEN ? >= ABS(total_with_vat + rounding) - 0.01 THEN ? ELSE NULL END
             WHERE supplier_id = ? AND id = ? AND status <> "cancelled"');
         foreach (array_unique($purchases) as $id) {
-            $totals->execute([$supplierId, $id, $supplierId, $id, $supplierId, $id, $supplierId, $id]);
+            $totals->execute([$supplierId, $id, $supplierId, $id, $supplierId, $id, $supplierId, $id, $supplierId, $id]);
             $row = $totals->fetch(PDO::FETCH_ASSOC);
             if ($row === false) throw new \LogicException('Imported purchase payment totals are missing.');
             $paid = round((float) $row['paid'], 2);

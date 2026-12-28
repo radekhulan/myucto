@@ -35,7 +35,7 @@ use MyInvoice\Support\Sql\PurchaseSettledExpr;
  * delta > 0 → snížení odpočtu (reduction), delta < 0 → obnovení (restoration). `unpaid` se
  * počítá ze SKUTEČNÝCH úhrad dokladu (záloha advance_paid_amount + bankovní úhrady přes
  * payment_matches s POSTED 'bank' zápisem + hotovostní úhrady cash_documents, shodná měna
- * + zápočty účinné k rozhodnému dni),
+ * + zápočty; vratka od dodavatele úhradu snižuje), vždy ke konci posuzovaného období,
  * NE z generovaného amount_to_pay (ten úhrady bankou/hotovostí neodráží). Tím netting sám
  * správně zvládá částečné úhrady, splátky, zápočty i úplnou úhradu (unpaid_ratio → 0 ⇒
  * target 0 ⇒ plná obnova).
@@ -67,7 +67,7 @@ use MyInvoice\Support\Sql\PurchaseSettledExpr;
  *     total_with_vat:float, claimed_deduction_vat:float, unpaid_ratio:float,
  *     aged:bool, lapse_period:string, lapsed_in_period:bool, catch_up:bool,
  *     selected_by_default:bool, target_reduction:float, net_corrected:float, delta:float,
- *     movement:?string, state:string, dphdp3_line_hint:?string, kh_zdph_44:string,
+ *     movement:?string, state:string, later_movement_period:?string, dphdp3_line_hint:?string, kh_zdph_44:string,
  *     external_mark:?array{id:int, period:string, vat_amount:float, note:?string, created_at:string}
  * }
  */
@@ -114,7 +114,11 @@ final class Section74bService
         $candidates = $this->fetchCandidates($supplierId, $periodEnd);
 
         $invoiceIds = array_map(static fn ($r) => (int) $r['id'], $candidates);
-        $netCorrectedMap = $this->ledger->netCorrectedByInvoice($supplierId, $invoiceIds);
+        // Korekce ke konci období: pohyb zaevidovaný později do něj nepatří.
+        $netCorrectedMap = $this->ledger->netCorrectedByInvoice(
+            $supplierId, $invoiceIds, sprintf('%04d-%02d', $month === 12 ? $year + 1 : $year, $month % 12 + 1),
+        );
+        $laterMap = $this->ledger->latestPeriodAfter($supplierId, $invoiceIds, $year, $month);
         $externalMap = $this->ledger->latestExternalByInvoice($supplierId, array_keys(array_filter($netCorrectedMap, static fn ($v) => $v != 0.0)));
 
         $periodYm = $year * 12 + $month;
@@ -147,7 +151,10 @@ final class Section74bService
             $lapseYm = self::correctionPeriodYm((string) $c['due_date'], $invoiceAgingMonths);
             $aged = $lapseYm <= $periodYm;
             $target = $aged ? round($claimed * $unpaidRatio, 2) : 0.0;
-            $delta = round($target - $netCorrected, 2);
+            // Pozdější pohyb už vychází ze stavu dokladu v tomto období. Dorovnat ho zpětně by
+            // korekci zapsalo podruhé, proto se jen ukáže.
+            $laterMovement = $laterMap[$invoiceId] ?? null;
+            $delta = $laterMovement === null ? round($target - $netCorrected, 2) : 0.0;
 
             // Nezobrazuj plnění, které není dotčené ani nemá historii korekce.
             if (!$aged && $netCorrected == 0.0) {
@@ -190,6 +197,7 @@ final class Section74bService
                 'delta'                 => $delta,
                 'movement'              => $movement,
                 'state'                 => $state,
+                'later_movement_period' => $laterMovement,
                 'dphdp3_line_hint'      => self::reportHintFor($movement),
                 'kh_zdph_44'            => KontrolniHlaseniBuilder::section74bCorrectionCode($year),
                 'external_mark'         => $external === null ? null : [
@@ -464,6 +472,8 @@ final class Section74bService
     {
         // Zápočty posuzujeme k rozhodnému dni stejným pravidlem jako v saldokontu.
         $offsetPaid = PurchaseSettledExpr::offsetSettledAsOf('pi');
+        $bankAmount = PurchaseSettledExpr::bankAmountSql('pm', 'bt', 'bs', 'pi', 'cur');
+        $cashAmount = PurchaseSettledExpr::cashAmountSql('cd', 'pi', 'cur');
         $vendorDic = VatLedgerService::purchaseCounterpartyDicExpr($this->db, 'pi', 'c');
         $payerAtTaxDate = VatStatusService::payerAtExpr(
             'pi.supplier_id',
@@ -478,7 +488,7 @@ final class Section74bService
                     c.company_name AS vendor_name, {$vendorDic} AS vendor_dic,
                     alloc.claimed_alloc, alloc.alloc_count,
                     ({$offsetPaid}) AS offset_paid,
-                    (SELECT COALESCE(SUM(pm.amount), 0)
+                    (SELECT COALESCE(SUM({$bankAmount}), 0)
                        FROM payment_matches pm
                        JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
                        JOIN bank_statements bs ON bs.id = bt.statement_id
@@ -486,15 +496,15 @@ final class Section74bService
                          ON je.supplier_id = pm.supplier_id AND je.source_type = 'bank'
                         AND je.source_id = pm.bank_transaction_id AND je.reversed_by IS NULL
                       WHERE pm.supplier_id = pi.supplier_id AND pm.purchase_invoice_id = pi.id
-                        AND UPPER(COALESCE(bt.currency, bs.currency, 'CZK')) = cur.code
+                        AND bt.posted_at <= ?
                     ) AS bank_paid,
-                    (SELECT COALESCE(SUM(cd.total_amount), 0)
+                    (SELECT COALESCE(SUM({$cashAmount}), 0)
                        FROM cash_documents cd
                        JOIN journal_entries je
                          ON je.supplier_id = cd.supplier_id AND je.source_type = 'cash'
                         AND je.source_id = cd.id AND je.reversed_by IS NULL
                       WHERE cd.supplier_id = pi.supplier_id AND cd.purchase_invoice_id = pi.id
-                        AND UPPER(cd.currency_code) = cur.code
+                        AND cd.issue_date <= ?
                     ) AS cash_paid
                FROM purchase_invoices pi
                JOIN clients c ON c.id = pi.vendor_id
@@ -520,7 +530,7 @@ final class Section74bService
                 AND {$payerAtTaxDate} = 1
            ORDER BY pi.due_date, pi.id";
         $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute([...array_fill(0, 5, $periodEnd), $supplierId, $supplierId, $periodEnd]);
+        $stmt->execute([...array_fill(0, 7, $periodEnd), $supplierId, $supplierId, $periodEnd]);
         return $stmt->fetchAll(\PDO::FETCH_ASSOC);
     }
 

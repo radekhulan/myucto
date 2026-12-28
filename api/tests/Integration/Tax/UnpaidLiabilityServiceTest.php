@@ -287,6 +287,48 @@ final class UnpaidLiabilityServiceTest extends TestCase
         self::assertSame(121000.0, $this->service->recordedForYear($this->supplierId, self::YEAR)['increase']);
     }
 
+    /** Úhrady a vratky se počítají k rozvahovému dni: pozdější pohyb rok nezmění. */
+    public function testPaymentsAndRefundsCountAsOfBalanceDate(): void
+    {
+        $id = $this->purchase('2092-01-15', 1210.0);
+        $this->payFromBank($id, 1210.0, date: '2094-05-01');
+        $this->payFromBank($id, -605.0, date: '2095-02-01');
+
+        self::assertSame([], $this->service->preview($this->supplierId, self::YEAR, '2094-12-31')['rows'],
+            'K 31. 12. 2094 je dluh uhrazený, vratka přišla až v roce 2095.');
+        self::assertSame(605.0, $this->service->preview($this->supplierId, self::YEAR + 1, '2095-12-31')['net_delta'],
+            'Vratka úhradu snižuje, nezvyšuje.');
+
+        $late = $this->purchase('2092-01-15', 5000.0);
+        $this->payFromBank($late, 5000.0, date: '2095-03-01');
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'paid', paid_at = '2095-03-01' WHERE id = ?")->execute([$late]);
+        self::assertSame(5000.0, $this->service->preview($this->supplierId, self::YEAR, '2094-12-31')['net_delta'],
+            'Doklad uhrazený v březnu 2095 byl k 31. 12. 2094 dluhem.');
+    }
+
+    /** Pohyb evidovaný v pozdějším roce se v dřívějším roce znovu nenabídne. */
+    public function testLaterRecordedMovementBlocksEarlierYear(): void
+    {
+        $this->purchase('2091-01-15', 1210.0);
+        $this->service->record($this->supplierId, self::YEAR + 1, '2095-12-31', [], $this->userId);
+
+        $p = $this->service->preview($this->supplierId, self::YEAR, '2094-12-31');
+
+        self::assertSame(0.0, $p['net_delta']);
+        self::assertSame(self::YEAR + 1, $p['rows'][0]['later_movement_year']);
+        self::assertStringContainsString('v pozdějším roce', implode("\n", $p['warnings']));
+        self::assertSame(0.0, $this->service->preview($this->supplierId, self::YEAR + 1, '2095-12-31')['net_delta']);
+    }
+
+    /** Potvrzený zápočet závazek uhradil, i když peníze neodešly. */
+    public function testSettledOutsideAmountIsNotDebt(): void
+    {
+        $id = $this->purchase('2092-01-15', 1210.0);
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET settled_outside_amount = 1210 WHERE id = ?')->execute([$id]);
+
+        self::assertSame([], $this->service->preview($this->supplierId, self::YEAR, '2094-12-31')['rows']);
+    }
+
     // ── fixtures ─────────────────────────────────────────────────────────────
 
     private function purchase(string $dueDate, float $withVat, float $advance = 0.0, bool $paid = false): int
@@ -313,7 +355,7 @@ final class UnpaidLiabilityServiceTest extends TestCase
      * Spárovaná platba BEZ zaúčtovaného bankovního zápisu — přesně stav, který
      * detektor zahazoval. Peníze odešly bez ohledu na to, jestli je někdo zaúčtoval.
      */
-    private function payFromBank(int $invoiceId, float $amount, string $currency = 'CZK'): void
+    private function payFromBank(int $invoiceId, float $amount, string $currency = 'CZK', string $date = '2020-01-31'): void
     {
         $pdo = $this->db->pdo();
         $this->seq++;
@@ -325,14 +367,14 @@ final class UnpaidLiabilityServiceTest extends TestCase
 
         $pdo->prepare(
             'INSERT INTO bank_transactions (statement_id, posted_at, amount, currency, counterparty_name, match_status)
-             VALUES (?, "2020-01-31", ?, ?, "Dodavatel", "manual")'
-        )->execute([$statementId, -$amount, $currency]);
+             VALUES (?, ?, ?, ?, "Dodavatel", "manual")'
+        )->execute([$statementId, $date, -$amount, $currency]);
         $txId = (int) $pdo->lastInsertId();
 
         $pdo->prepare(
             'INSERT INTO payment_matches (supplier_id, bank_transaction_id, purchase_invoice_id, amount, match_type)
              VALUES (?, ?, ?, ?, "manual")'
-        )->execute([$this->supplierId, $txId, $invoiceId, $amount]);
+        )->execute([$this->supplierId, $txId, $invoiceId, abs($amount)]);
     }
 
     /** Přijatá faktura v cizí měně s kurzem. */

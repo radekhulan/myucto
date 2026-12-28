@@ -447,7 +447,7 @@ final class Section74bReportMappingTest extends TestCase
             "INSERT INTO bank_transactions
                 (statement_id, posted_at, amount, currency, variable_symbol)
              VALUES (?, ?, ?, 'CZK', '0')"
-        )->execute([$statementId, $postedDate, $amount]);
+        )->execute([$statementId, $postedDate, -$amount]);
         $txId = (int) $pdo->lastInsertId();
 
         $pdo->prepare(

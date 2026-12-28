@@ -78,6 +78,7 @@ const baseRow = {
   aged: true,
   lapsed_in_period: true,
   catch_up: false,
+  later_movement_period: null,
   selected_by_default: true,
   dphdp3_line_hint: null,
   kh_zdph_44: 'P',
@@ -206,6 +207,19 @@ describe('Section74b.vue', () => {
     expect(wrapper.find('[data-test="s74b-row-3"]').text()).toContain('reports.s74b.catch_up_note')
     expect(wrapper.find('[data-test="s74b-row-3"]').text()).toContain('05/2026')
     expect(wrapper.find('[data-test="s74b-row-1"]').text()).toContain('07/2026')
+  })
+
+  it('doklad s korekcí v pozdějším období nejde vybrat a řekne proč', async () => {
+    const preview = makePreview()
+    preview.rows[0] = { ...preview.rows[0], movement: null, delta: 0, selected_by_default: false, later_movement_period: '2026-10' }
+    m.s74bPreview.mockResolvedValue(preview)
+    const wrapper = mount(Section74b, mountOptions)
+    await flushPromises()
+
+    const row = wrapper.find('[data-test="s74b-row-1"]')
+    expect(row.find('[data-test="s74b-row-check"]').exists()).toBe(false)
+    expect(row.find('[data-test="s74b-later-movement-note"]').text()).toBe('reports.s74b.later_movement_note 10/2026')
+    expect(wrapper.findAll('[data-test="s74b-later-movement-note"]')).toHaveLength(1)
   })
 
   it('(e) souhrn ukazuje vybrané částky a mění se s výběrem', async () => {

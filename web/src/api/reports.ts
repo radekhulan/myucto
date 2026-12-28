@@ -715,6 +715,8 @@ export interface S74bRow {
   delta: number
   movement: 'reduction' | 'restoration' | null
   state: string
+  /** Pozdější období (YYYY-MM) s pohybem evidence dokladu, zpětně se pak nic nenavrhuje. */
+  later_movement_period: string | null
   dphdp3_line_hint: string | null
   kh_zdph_44: string
   /** Poslední pohyb evidence je oprava mimo MyÚčto (lze vrátit). */
