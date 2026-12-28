@@ -499,7 +499,7 @@ final class TaxAdvanceScheduleService
         $stmt = $this->db->pdo()->prepare(
             "SELECT amount FROM tax_advance_schedules
               WHERE supplier_id = ? AND taxpayer_type = 'fo' AND advance_kind = ? AND period_year = ?
-              ORDER BY seq_no DESC LIMIT 1"
+              ORDER BY due_date DESC, seq_no DESC LIMIT 1"
         );
         $stmt->execute([$supplierId, $kind, $periodYear]);
         $amount = $stmt->fetchColumn();

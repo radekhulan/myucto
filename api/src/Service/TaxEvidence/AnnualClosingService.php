@@ -55,6 +55,7 @@ final class AnnualClosingService
         if (($row['status'] ?? '') === 'final') {
             throw new \DomainException('Uzávěrka je finální; nejprve ji vraťte do rozpracovaného stavu.');
         }
+        AnnualClosingInput::assertValid($data, $year, self::CHECKLIST_KEYS);
         // Vynechaná sekce i vynechaný klíč uvnitř sekce drží uložený stav (issue #113);
         // explicitní null sekci vyprázdní.
         $section = static fn (string $key): array => array_key_exists($key, $data)
@@ -68,7 +69,7 @@ final class AnnualClosingService
         $opening = $this->balances($section('opening_balances'));
         $closing = $this->balances($section('closing_balances'));
         $unsupported = array_values(array_filter(array_map(
-            static fn ($v): string => mb_substr(trim((string) $v), 0, 500),
+            static fn ($v): string => trim((string) $v),
             array_key_exists('unsupported_cases', $data)
                 ? (array) ($data['unsupported_cases'] ?? [])
                 : (array) ($row['unsupported_cases'] ?? []),
@@ -91,7 +92,7 @@ final class AnnualClosingService
             throw new \DomainException('Uzávěrka byla mezitím změněna; načtěte ji znovu.');
         }
         if (array_key_exists('adjustments', $data) && is_array($data['adjustments'])) {
-            $this->replaceAdjustments((int) $row['id'], $supplierId, $year, $data['adjustments'], $userId);
+            $this->replaceAdjustments((int) $row['id'], $supplierId, $data['adjustments'], $userId);
         }
         if ($ownTx) {
             $pdo->commit();
@@ -247,7 +248,8 @@ final class AnnualClosingService
         ], $stmt->fetchAll(\PDO::FETCH_ASSOC) ?: []);
     }
 
-    private function replaceAdjustments(int $closingId, int $supplierId, int $year, array $items, ?int $userId): void
+    /** @param array<array<string,mixed>> $items položky ověřené {@see AnnualClosingInput} */
+    private function replaceAdjustments(int $closingId, int $supplierId, array $items, ?int $userId): void
     {
         $pdo = $this->db->pdo();
         $pdo->prepare('DELETE FROM tax_evidence_non_cash_adjustments WHERE supplier_id = ? AND closing_id = ?')
@@ -257,19 +259,13 @@ final class AnnualClosingService
                 (supplier_id, closing_id, adjustment_on, kind, direction, amount, description, evidence_ref, created_by)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
-        $kinds = ['setoff','barter','in_kind_income','debt_forgiveness','private_use','shortage','damage','inventory','receivable','payable','section23_other'];
         foreach ($items as $item) {
-            if (!is_array($item)) {
-                continue;
-            }
-            $kind = (string) ($item['kind'] ?? 'section23_other');
-            $direction = (string) ($item['direction'] ?? 'neutral');
-            $stmt->execute([$supplierId, $closingId, $this->date($item['adjustment_on'] ?? '', $year),
-                in_array($kind, $kinds, true) ? $kind : 'section23_other',
-                in_array($direction, ['increase', 'decrease', 'neutral'], true) ? $direction : 'neutral',
-                max(0, round((float) ($item['amount'] ?? 0), 2)),
-                mb_substr(trim((string) ($item['description'] ?? '')), 0, 500),
-                mb_substr(trim((string) ($item['evidence_ref'] ?? '')), 0, 190) ?: null, $userId]);
+            $stmt->execute([$supplierId, $closingId, trim((string) $item['adjustment_on']),
+                trim((string) ($item['kind'] ?? '')) ?: 'section23_other',
+                trim((string) ($item['direction'] ?? '')) ?: 'neutral',
+                round((float) ($item['amount'] ?? 0), 2),
+                trim((string) ($item['description'] ?? '')),
+                trim((string) ($item['evidence_ref'] ?? '')) ?: null, $userId]);
         }
     }
 
@@ -277,20 +273,10 @@ final class AnnualClosingService
     private function balances(array $data): array
     {
         $out = [];
-        foreach (['fixed_assets','cash','bank','inventory','receivables','other_assets','liabilities','reserves','depreciation'] as $key) {
+        foreach (AnnualClosingInput::BALANCE_KEYS as $key) {
             $out[$key] = max(0, round((float) ($data[$key] ?? 0), 2));
         }
         return $out;
-    }
-
-    private function date(mixed $value, int $year): string
-    {
-        $date = trim((string) $value);
-        $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
-        if ($parsed === false || $parsed->format('Y-m-d') !== $date || (int) $parsed->format('Y') !== $year) {
-            throw new \DomainException('Datum nepeněžní operace musí ležet v uzavíraném roce.');
-        }
-        return $date;
     }
 
     private function assertYear(int $year): void
@@ -302,6 +288,6 @@ final class AnnualClosingService
 
     private function json(array $value): string
     {
-        return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION) ?: '{}';
+        return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR);
     }
 }

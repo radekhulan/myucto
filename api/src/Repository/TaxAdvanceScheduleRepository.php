@@ -61,15 +61,19 @@ final class TaxAdvanceScheduleRepository
             // splatnost (jedna paid, jedna planned „Po splatnosti"). Zaplacené předpisy
             // zůstávají beze změny (DELETE výše maže jen planned). Zároveň dedup v rámci dávky.
             $paidStmt = $pdo->prepare(
-                "SELECT due_date FROM tax_advance_schedules
+                "SELECT seq_no, due_date FROM tax_advance_schedules
                   WHERE supplier_id = ? AND taxpayer_type = ? AND advance_kind = ?
                     AND period_year = ? AND status = 'paid'"
             );
             $paidStmt->execute([$supplierId, $type, $kind, $periodYear]);
             $seenDue = [];
-            foreach ($paidStmt->fetchAll(PDO::FETCH_COLUMN) as $d) {
+            $paidSeq = [];
+            foreach ($paidStmt->fetchAll(PDO::FETCH_KEY_PAIR) as $seq => $d) {
                 $seenDue[substr((string) $d, 0, 10)] = true;
+                $paidSeq[(int) $seq] = true;
             }
+            // Pořadí obsazené zaplaceným předpisem jiné splatnosti: nový předpis dostane další volné.
+            $nextSeq = max([0, ...array_keys($paidSeq), ...array_map(intval(...), array_column($rows, 'seq_no'))]);
 
             $ins = $pdo->prepare(
                 'INSERT INTO tax_advance_schedules
@@ -87,9 +91,10 @@ final class TaxAdvanceScheduleRepository
                     continue; // splatnost už má zaplacený předpis nebo je v dávce dvakrát
                 }
                 $seenDue[$due] = true;
+                $seq = (int) $r['seq_no'];
                 $ins->execute([
                     $supplierId, $type, $kind, $periodYear,
-                    (int) $r['seq_no'],
+                    isset($paidSeq[$seq]) ? ++$nextSeq : $seq,
                     round((float) $r['amount'], 2),
                     (string) $r['due_date'],
                     $r['variable_symbol'] !== null && $r['variable_symbol'] !== '' ? (string) $r['variable_symbol'] : null,

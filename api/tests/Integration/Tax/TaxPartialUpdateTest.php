@@ -390,6 +390,87 @@ final class TaxPartialUpdateTest extends TestCase
         self::assertSame([], $closing->adjustments);
     }
 
+    /** @return iterable<string,array{0:array<string,mixed>,1:list<string>}> */
+    public static function invalidClosings(): iterable
+    {
+        $item = ['adjustment_on' => '2025-06-30', 'kind' => 'barter', 'direction' => 'increase', 'amount' => 100, 'description' => 'Výměna'];
+
+        yield 'záporné a nečitelné zůstatky' => [['opening_balances' => ['bank' => -500, 'cash' => 100], 'closing_balances' => ['bank' => '12 000', 'cash' => 1e13]],
+            ['opening_balances.bank', 'closing_balances.bank', 'closing_balances.cash']];
+        yield 'neznámá položka zůstatků' => [['opening_balances' => ['cahs' => 100]], ['opening_balances.cahs']];
+        yield 'neznámá a nečitelná kontrola' => [['checklist' => ['neznama' => true, 'non_cash_reviewed' => 'false']], ['checklist.neznama', 'checklist.non_cash_reviewed']];
+        yield 'oddíl místo mapy text' => [['closing_balances' => 'x', 'adjustments' => 'x'], ['closing_balances', 'adjustments']];
+        yield 'částky úprav' => [['adjustments' => [$item, ['amount' => -100] + $item, ['amount' => 'abc'] + $item]], ['adjustments.1.amount', 'adjustments.2.amount']];
+        yield 'druh a směr úpravy' => [['adjustments' => [['kind' => 'bater', 'direction' => 'inc'] + $item]], ['adjustments.0.kind', 'adjustments.0.direction']];
+        yield 'datum mimo rok' => [['adjustments' => [['adjustment_on' => '2024-12-31'] + $item, ['adjustment_on' => '2025-02-30'] + $item]], ['adjustments.0.adjustment_on', 'adjustments.1.adjustment_on']];
+        yield 'dlouhé texty' => [['unsupported_cases' => [str_repeat('ž', 501)], 'adjustments' => [['description' => str_repeat('ž', 501), 'evidence_ref' => str_repeat('ž', 191)] + $item]],
+            ['unsupported_cases.0', 'adjustments.0.description', 'adjustments.0.evidence_ref']];
+        yield 'položka není objekt' => [['adjustments' => ['x', $item]], ['adjustments.0']];
+    }
+
+    /** @param array<string,mixed> $body @param list<string> $fields */
+    #[DataProvider('invalidClosings')]
+    public function testAnnualClosingRejectsValuesItCannotStore(array $body, array $fields): void
+    {
+        $row = $this->closing->get($this->supplierId, self::PROFILE_YEAR);
+        $before = $this->closing->save($this->supplierId, self::PROFILE_YEAR, [
+            'opening_balances' => ['bank' => 200], 'checklist' => ['cash_journal_reviewed' => true],
+            'adjustments' => [['adjustment_on' => '2025-01-31', 'kind' => 'setoff', 'direction' => 'decrease', 'amount' => 50, 'description' => 'Zápočet']],
+        ], (int) $row['row_version'], $this->userId);
+
+        [$req, $res] = $this->req('PUT', ['row_version' => $before['row_version']] + $body);
+        $r = $this->closingAction->save($req, $res, ['year' => (string) self::PROFILE_YEAR]);
+
+        self::assertSame(422, $r->getStatusCode(), (string) $r->getBody());
+        $error = $this->json($r)['error'];
+        self::assertSame('tax_evidence_closing_invalid', $error['code']);
+        self::assertEqualsCanonicalizing($fields, array_keys($error['fields']));
+        foreach ($error['fields'] as $messages) {
+            self::assertNotSame($messages[0], \MyInvoice\I18n\ErrorCatalog::lookup($messages[0], 'en'), 'Hláška nemá anglický překlad.');
+        }
+        self::assertSame($before, $this->closing->get($this->supplierId, self::PROFILE_YEAR));
+    }
+
+    /** Prázdná hodnota je nula a načtená uzávěrka se dá beze změny poslat zpět. */
+    public function testAnnualClosingAcceptsBlankAndItsOwnResponse(): void
+    {
+        $row = $this->closing->get($this->supplierId, self::PROFILE_YEAR);
+        $row = $this->closing->save($this->supplierId, self::PROFILE_YEAR, [
+            'opening_balances' => ['bank' => 200, 'cash' => '15.50'], 'checklist' => ['cash_journal_reviewed' => 1, 'non_cash_reviewed' => null],
+            'adjustments' => [['adjustment_on' => '2025-01-31', 'amount' => '', 'description' => '']],
+        ], (int) $row['row_version'], $this->userId);
+        self::assertSame([200.0, 15.5], [$row['opening_balances']['bank'], $row['opening_balances']['cash']]);
+        self::assertSame(['section23_other', 'neutral', 0.0], [$row['adjustments'][0]['kind'], $row['adjustments'][0]['direction'], $row['adjustments'][0]['amount']]);
+
+        [$req, $res] = $this->req('GET');
+        $loaded = $this->json($this->closingAction->get($req, $res, ['year' => (string) self::PROFILE_YEAR]));
+        [$req, $res] = $this->req('PUT', ['opening_balances' => ['bank' => ''] + $loaded['opening_balances']] + $loaded);
+        $r = $this->closingAction->save($req, $res, ['year' => (string) self::PROFILE_YEAR]);
+        self::assertSame(200, $r->getStatusCode(), (string) $r->getBody());
+        self::assertSame([0.0, 15.5], array_map(floatval(...), [$this->json($r)['opening_balances']['bank'], $this->json($r)['opening_balances']['cash']]));
+    }
+
+    /** Hodnotu, kterou nejde převést do JSON, nesmí nahradit prázdný obsah. */
+    public function testUnencodableTextDoesNotEmptyStoredData(): void
+    {
+        $row = $this->closing->get($this->supplierId, self::PROFILE_YEAR);
+        $row = $this->closing->save($this->supplierId, self::PROFILE_YEAR, ['unsupported_cases' => ['Syntetický případ']], (int) $row['row_version'], $this->userId);
+        try {
+            $this->closing->save($this->supplierId, self::PROFILE_YEAR, ['unsupported_cases' => ["Vadn\xE9 k\xF3dov\xE1n\xED"]], (int) $row['row_version'], $this->userId);
+            self::fail('Vadné kódování prošlo.');
+        } catch (\JsonException) {
+            self::assertSame(['Syntetický případ'], $this->closing->get($this->supplierId, self::PROFILE_YEAR)['unsupported_cases']);
+        }
+
+        $return = $this->returns->create($this->supplierId, self::YEAR, 'fo', ['notes' => 'Poznámka'], $this->userId);
+        try {
+            $this->returns->updateInputs($this->supplierId, self::YEAR, 'fo', ['notes' => "Vadn\xE9 k\xF3dov\xE1n\xED"], (int) $return['row_version']);
+            self::fail('Vadné kódování prošlo.');
+        } catch (\JsonException) {
+            self::assertSame('Poznámka', $this->returns->find($this->supplierId, self::YEAR, 'fo')['inputs']['notes']);
+        }
+    }
+
     public function testAnnualClosingSaveKeepsOmittedSections(): void
     {
         $row = $this->closing->get($this->supplierId, self::PROFILE_YEAR);
