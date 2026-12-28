@@ -150,6 +150,7 @@ function hasUnsavedEdits(): boolean {
 const profile = reactive<Partial<TaxProfile>>({})
 const profileDirty = ref(false)
 const { rejectFields, rejectedError, clearRejected } = useRejectedFields(() => profile)
+const { rejectFields: rejectInputs, rejectedError: inputRejected, clearRejected: clearInputsRejected } = useRejectedFields(() => inputs)
 const closing = ref<TaxEvidenceClosing | null>(null)
 const { rejectFields: rejectClosing, rejectedError: closingRejected, clearRejected: clearClosingRejected } = useRejectedFields(() => closing.value)
 let loadedClosing = ''
@@ -426,6 +427,7 @@ function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | n
   for (const k of Object.keys(inputs)) delete inputs[k]
   unreadableItems.clear()
   unreadableFields.clear()
+  clearInputsRejected()
   prefilledKnown.value = prefilled
   Object.assign(inputs, form)
   dirty.value = false
@@ -686,7 +688,11 @@ async function save(): Promise<boolean> {
       toast.success(t('tax.saved_for_year', { year: savedYear }))
     }
     const known = shownKnown()
-    const s = await taxReturnApi.saveInputs(type.value, year.value, inputsToSave(), state.value.return.row_version, variant.value, seqParam())
+    clearInputsRejected()
+    const s = await taxReturnApi.saveInputs(type.value, year.value, inputsToSave(), state.value.return.row_version, variant.value, seqParam()).catch((e) => {
+      if (request === loadRequest && rejectInputs(e)) switchTab('upravy')
+      throw e
+    })
     if (request !== loadRequest || draft !== state.value) return false
     state.value = s
     hydrateInputs(s.return.inputs, s.last_known_tax_suggested)
@@ -2368,14 +2374,14 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
             <label class="text-sm">{{ t('taxReturn.d_zjist') }}
               <TaxDateInput v-model="inputs.d_zjist" :unreadable="unreadableDates" data-testid="d-zjist" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
             <label class="block text-sm md:col-span-2">{{ t('taxReturn.amend_reason') }}
-              <textarea v-model="inputs.amend_reason" rows="2" class="mt-1 w-full px-2 py-1 border border-neutral-300 rounded-md"></textarea></label>
+              <textarea v-model="inputs.amend_reason" rows="2" class="mt-1 w-full px-2 py-1 border border-neutral-300 rounded-md"></textarea><span v-if="inputRejected('amend_reason')" class="block text-xs text-danger-500" data-testid="input-error">{{ inputRejected('amend_reason') }}</span></label>
           </div>
           <div v-else-if="variant === 'opravne'" class="bg-surface border border-neutral-200 rounded-lg p-4">
             <label class="block text-sm">{{ t('taxReturn.amend_reason') }}
-              <textarea v-model="inputs.amend_reason" rows="2" class="mt-1 w-full px-2 py-1 border border-neutral-300 rounded-md"></textarea></label>
+              <textarea v-model="inputs.amend_reason" rows="2" class="mt-1 w-full px-2 py-1 border border-neutral-300 rounded-md"></textarea><span v-if="inputRejected('amend_reason')" class="block text-xs text-danger-500" data-testid="input-error">{{ inputRejected('amend_reason') }}</span></label>
           </div>
           <label class="block text-sm">{{ t('taxReturn.notes') }}
-            <textarea v-model="inputs.notes" rows="2" class="mt-1 w-full px-2 py-1 border border-neutral-300 rounded-md"></textarea></label>
+            <textarea v-model="inputs.notes" rows="2" class="mt-1 w-full px-2 py-1 border border-neutral-300 rounded-md"></textarea><span v-if="inputRejected('notes')" class="block text-xs text-danger-500" data-testid="input-error">{{ inputRejected('notes') }}</span></label>
         </fieldset>
       </section>
 

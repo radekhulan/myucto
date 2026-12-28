@@ -349,6 +349,17 @@ describe('IncomeTaxReport.vue: rodná čísla rodiny', () => {
       expect(m.saveClosing.mock.calls[0]![1].closing_balances).toEqual({ bank: 500 })
     })
 
+    it('text přiznání odmítnutý serverem označí u pole', async () => {
+      const page = await open()
+      m.saveInputs.mockRejectedValueOnce({ response: { data: { error: { message: 'neuložilo', fields: { notes: ['Text je delší.'] } } } } })
+      page.inputs.notes = 'dlouhý'
+      expect(await page.save()).toBe(false)
+      expect(wrapper!.get('[data-testid="input-error"]').text()).toBe('Text je delší.')
+      page.inputs.notes = 'kratší'
+      await flushPromises()
+      expect(wrapper!.find('[data-testid="input-error"]').exists()).toBe(false)
+    })
+
     it('odmítnuté pole uzávěrky označí, dokud ho uživatel neopraví', async () => {
       const page = await open() as ClosingPage & { addClosingAdjustment: () => void }
       page.addClosingAdjustment()
