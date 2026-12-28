@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Tax\Return;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
+use MyInvoice\Service\Accounting\FiscalCalendar;
 
 /**
  * Evidence daňových ztrát §34 ZDP (Fáze E, audit 2026-07) — FO i PO.
@@ -14,7 +15,8 @@ use MyInvoice\Repository\TaxConstantsRepository;
  * Ztráta vzniká automaticky při finalizaci přiznání se záporným základem (tax_losses)
  * a v dalších letech se uplatňuje (tax_loss_applications, FIFO od nejstarší). Zbývající
  * zůstatek každé ztráty = amount − Σ applications. Uplatnit lze v 5 zdaňovacích obdobích
- * bezprostředně následujících po období vzniku (origin_year+1 … origin_year+5).
+ * bezprostředně následujících po období vzniku (origin_year+1 … origin_year+5; období před návratem
+ * z hospodářského roku na kalendářní se nepočítá, {@see TaxLossAllocationPlan::eligibleOrigin()}).
  *
  * Uplatnění je vázané na rok uplatnění (applied_year), takže re-finalizace téhož roku je
  * idempotentní (nejprve se smažou dosavadní uplatnění daného roku, pak zapíšou znovu).
@@ -57,6 +59,7 @@ final class TaxLossService
         $carryYears = (int) ($c['tax_loss_carry_years'] ?? 5);
         $carrybackYears = (int) ($c['tax_loss_carryback_years'] ?? 0);
         $carrybackLimit = (float) ($c['tax_loss_carryback_limit'] ?? 0);
+        $transitional = $this->transitionalYear($supplierId, $type);
 
         $losses = [];
         $available = 0.0;
@@ -64,7 +67,7 @@ final class TaxLossService
         foreach ($rows as $r) {
             $remaining = round((float) $r['amount'] - (float) $r['applied'], 2);
             $originYear = (int) $r['origin_year'];
-            $eligible = TaxLossAllocationPlan::eligibleOrigin($originYear, $year, $carryYears, $carrybackYears);
+            $eligible = TaxLossAllocationPlan::eligibleOrigin($originYear, $year, $carryYears, $carrybackYears, $transitional);
             $forward = $remaining > 0 && $originYear < $year && $eligible;
 
             // Zpětné uplatnění: ztráta vznikla POZDĚJI než rok, do kterého se odečítá,
@@ -88,7 +91,7 @@ final class TaxLossService
                 'amount' => round((float) $r['amount'], 2),
                 'applied' => round((float) $r['applied'], 2),
                 'remaining' => $remaining,
-                'expires_year' => $originYear + $carryYears,
+                'expires_year' => TaxLossAllocationPlan::lastForwardYear($originYear, $carryYears, $transitional),
                 'applicable' => $forward,
                 'carryback_applicable' => $backward,
                 'carryback_room' => $carrybackRoom,
@@ -151,6 +154,8 @@ final class TaxLossService
         $carryYears = (int) ($constants['tax_loss_carry_years'] ?? 0);
         $carrybackYears = (int) ($constants['tax_loss_carryback_years'] ?? 0);
         $carrybackLimit = (float) ($constants['tax_loss_carryback_limit'] ?? 0);
+        $transitional = $this->transitionalYear($supplierId, 'po');
+        $reach = $transitional === null ? 0 : 1;
         $q=$this->db->pdo()->prepare('SELECT tl.id,tl.origin_year,tl.origin_starts_on,tl.origin_ends_on,tl.period_proof_kind,tl.period_proof_hash,tl.amount,tl.source_return_id,
                 COALESCE(SUM(CASE WHEN a.applied_year<? THEN a.amount ELSE 0 END),0) AS applied_before_period,
                 COALESCE(SUM(CASE WHEN a.applied_year<>? THEN a.amount ELSE 0 END),0) AS applied,
@@ -159,8 +164,8 @@ final class TaxLossService
             WHERE tl.supplier_id=? AND tl.taxpayer_type=? AND tl.origin_year>=? AND tl.origin_year<=? AND tl.origin_year<>?
             GROUP BY tl.id,tl.origin_year,tl.origin_starts_on,tl.origin_ends_on,tl.period_proof_kind,tl.period_proof_hash,tl.amount,tl.source_return_id
             ORDER BY tl.origin_year,tl.id');
-        $q->execute([$year,$year,$year,$supplierId,'po',$year-$carryYears,$year+$carrybackYears,$year]);
-        return DppoLossAppendix::build($supplierId,'po',$year,$period,$q->fetchAll(\PDO::FETCH_ASSOC),$requested,$yearLoss,$carryYears,$carrybackYears,$carrybackLimit);
+        $q->execute([$year,$year,$year,$supplierId,'po',$year-$carryYears-$reach,$year+$carrybackYears+$reach,$year]);
+        return DppoLossAppendix::build($supplierId,'po',$year,$period,$q->fetchAll(\PDO::FETCH_ASSOC),$requested,$yearLoss,$carryYears,$carrybackYears,$carrybackLimit,$transitional);
     }
 
     /**
@@ -175,6 +180,8 @@ final class TaxLossService
         $carryYears = (int) ($constants['tax_loss_carry_years'] ?? 5);
         $carrybackYears = (int) ($constants['tax_loss_carryback_years'] ?? 0);
         $carrybackLimit = (float) ($constants['tax_loss_carryback_limit'] ?? 0);
+        $transitional = $this->transitionalYear($supplierId, 'po');
+        $reach = $transitional === null ? 0 : 1;
         $q = $this->db->pdo()->prepare('SELECT tl.id, tl.origin_year, tl.amount,
                 COALESCE(tl.origin_starts_on, ap.starts_on, CONCAT(tl.origin_year, \'-01-01\')) AS period_starts_on,
                 COALESCE(tl.origin_ends_on, ap.ends_on, CONCAT(tl.origin_year, \'-12-31\')) AS period_ends_on,
@@ -187,8 +194,8 @@ final class TaxLossService
             WHERE tl.supplier_id = ? AND tl.taxpayer_type = \'po\' AND tl.origin_year >= ? AND tl.origin_year <= ? AND tl.origin_year <> ?
             GROUP BY tl.id, tl.origin_year, tl.amount, period_starts_on, period_ends_on
             ORDER BY tl.origin_year, tl.id');
-        $q->execute([$year, $year, $year, $supplierId, $year - $carryYears, $year + $carrybackYears, $year]);
-        return DppoLossAppendix::buildLedger($year, $period, $q->fetchAll(\PDO::FETCH_ASSOC), $requested, $yearLoss, $carryYears, $carrybackYears, $carrybackLimit);
+        $q->execute([$year, $year, $year, $supplierId, $year - $carryYears - $reach, $year + $carrybackYears + $reach, $year]);
+        return DppoLossAppendix::buildLedger($year, $period, $q->fetchAll(\PDO::FETCH_ASSOC), $requested, $yearLoss, $carryYears, $carrybackYears, $carrybackLimit, $transitional);
     }
 
     /**
@@ -418,6 +425,8 @@ final class TaxLossService
         $carryYears = (int) ($c['tax_loss_carry_years'] ?? 5);
         $carrybackYears = (int) ($c['tax_loss_carryback_years'] ?? 0);
         $carrybackLimit = (float) ($c['tax_loss_carryback_limit'] ?? 0);
+        $transitional = $this->transitionalYear($supplierId, $type);
+        $reach = $transitional === null ? 0 : 1;
         $pdo = $this->db->pdo();
         // FOR UPDATE (nález N4): zamkne řádky tax_losses po dobu transakce, aby souběžná
         // finalizace jiného přiznání téhož poplatníka nepočítala "remaining" ze zastaralého
@@ -434,9 +443,9 @@ final class TaxLossService
               ORDER BY tl.origin_year ASC, tl.id ASC
                 FOR UPDATE'
         );
-        $stmt->execute([$supplierId, $type, $year - $carryYears, $year + $carrybackYears, $year]);
+        $stmt->execute([$supplierId, $type, $year - $carryYears - $reach, $year + $carrybackYears + $reach, $year]);
 
-        $plan = TaxLossAllocationPlan::build($stmt->fetchAll(\PDO::FETCH_ASSOC), $year, $toApply, $carryYears, $carrybackYears, $carrybackLimit);
+        $plan = TaxLossAllocationPlan::build($stmt->fetchAll(\PDO::FETCH_ASSOC), $year, $toApply, $carryYears, $carrybackYears, $carrybackLimit, $transitional);
         $insert = $pdo->prepare(
             'INSERT INTO tax_loss_applications (supplier_id, taxpayer_type, loss_id, applied_year, applied_return_id, amount)
              VALUES (?, ?, ?, ?, ?, ?)'
@@ -495,20 +504,21 @@ final class TaxLossService
             if (bccomp(TaxLossAllocationPlan::cents($loss['amount']), $applied, 0) < 0) $this->ownerChanged();
         }
         unset($loss);
-        $constants = []; $periods = [];
+        $constants = []; $periods = []; $transitional = null;
         if (bccomp(TaxLossAllocationPlan::cents($requested), '0', 0) > 0) {
             $constants = $this->exactConstants($supplierId, $type, $year, $lock);
             foreach (['tax_loss_carry_years', 'tax_loss_carryback_years', 'tax_loss_carryback_limit'] as $key) if (!isset($constants[$key]) || !is_numeric($constants[$key]) || (float) $constants[$key] < 0) throw new TaxReturnException('missing_tax_constants', 'Pro přesnou alokaci ztráty chybějí ověřené konstanty.', 422);
             $q = $pdo->prepare('SELECT id,fiscal_year,starts_on,ends_on FROM accounting_periods WHERE supplier_id=? ORDER BY starts_on,id' . $forUpdate);
             $q->execute([$supplierId]); $periods = $q->fetchAll(\PDO::FETCH_ASSOC);
+            $transitional = $type === 'po' ? (FiscalCalendar::returnToCalendarYear($periods)['fiscal_year'] ?? null) : null;
             foreach ($losses as $loss) {
                 $origin = (int) $loss['origin_year'];
-                if (!TaxLossAllocationPlan::eligibleOrigin($origin, $year, (int) $constants['tax_loss_carry_years'], (int) $constants['tax_loss_carryback_years']) || bccomp(TaxLossAllocationPlan::cents($loss['amount']), TaxLossAllocationPlan::cents($loss['applied']), 0) <= 0) continue;
+                if (!TaxLossAllocationPlan::eligibleOrigin($origin, $year, (int) $constants['tax_loss_carry_years'], (int) $constants['tax_loss_carryback_years'], $transitional) || bccomp(TaxLossAllocationPlan::cents($loss['amount']), TaxLossAllocationPlan::cents($loss['applied']), 0) <= 0) continue;
                 if ($origin > $year && sprintf('%04d-12-31', $origin) < '2020-06-30') $this->unsupportedPeriod();
-                $this->assertCalendarChain($type, $year, $loss, $owners, $periods);
+                $this->assertPeriodChain($type, $year, $loss, $owners, $periods, $transitional);
             }
         }
-        $plan = TaxLossAllocationPlan::build($losses, $year, $requested, (int) ($constants['tax_loss_carry_years'] ?? 0), (int) ($constants['tax_loss_carryback_years'] ?? 0), (float) ($constants['tax_loss_carryback_limit'] ?? 0));
+        $plan = TaxLossAllocationPlan::build($losses, $year, $requested, (int) ($constants['tax_loss_carry_years'] ?? 0), (int) ($constants['tax_loss_carryback_years'] ?? 0), (float) ($constants['tax_loss_carryback_limit'] ?? 0), $transitional);
         return $plan + ['supplier_id' => $supplierId, 'taxpayer_type' => $type, 'year' => $year, 'previous_owner_id' => $previousOwnerId, 'next_owner_id' => $nextOwnerId, 'release_ids' => $release,
             'proof' => ['losses' => $losses, 'applications' => $applications, 'constants' => $constants, 'periods' => $periods]];
     }
@@ -541,8 +551,9 @@ final class TaxLossService
             $chunks[$id]['amount_cents'] = bcadd($chunks[$id]['amount_cents'], $amount, 0); $total = bcadd($total, $amount, 0);
         }
         if ($total !== $plan['requested_cents']) $this->ownerChanged();
+        $transitional = $type === 'po' ? (FiscalCalendar::returnToCalendarYear($plan['proof']['periods'])['fiscal_year'] ?? null) : null;
         foreach ($chunks as $chunk) {
-            $single = TaxLossAllocationPlan::build([$byLoss[$chunk['loss_id']]], $year, (float) TaxLossAllocationPlan::amount($chunk['amount_cents']), (int) $constants['tax_loss_carry_years'], (int) $constants['tax_loss_carryback_years'], (float) $constants['tax_loss_carryback_limit']);
+            $single = TaxLossAllocationPlan::build([$byLoss[$chunk['loss_id']]], $year, (float) TaxLossAllocationPlan::amount($chunk['amount_cents']), (int) $constants['tax_loss_carry_years'], (int) $constants['tax_loss_carryback_years'], (float) $constants['tax_loss_carryback_limit'], $transitional);
             $this->assertExact($single);
         }
         $plan['chunks'] = array_values($chunks); return $plan;
@@ -598,7 +609,7 @@ final class TaxLossService
         if ($actual !== $expected) $this->ownerChanged();
     }
 
-    private function assertCalendarChain(string $type, int $year, array $loss, array $owners, array $periods): void
+    private function assertPeriodChain(string $type, int $year, array $loss, array $owners, array $periods, ?int $transitional): void
     {
         $origin = (int) $loss['origin_year'];
         $source = $loss['source_return_id'] === null ? null : ($owners[(int) $loss['source_return_id']] ?? null);
@@ -611,17 +622,19 @@ final class TaxLossService
             if ($source['status'] !== 'final') $this->unsupportedPeriod();
             $snapshot = ($source['computed'] ?? null) === null ? null : TaxReturnSnapshotJson::decode((string) $source['computed']);
             $period = $snapshot['podklady']['period'] ?? null;
-            if (!is_array($period) || !(self::wholeYearPeriod($period, $origin) || self::firstShortPeriod($period, $origin, $periods))) $this->unsupportedPeriod();
+            if (!is_array($period) || !(self::wholeYearPeriod($period, $origin) || self::firstPeriod($period, $periods)
+                || ($origin === $transitional && self::samePeriod($period, $periods, $origin)))) $this->unsupportedPeriod();
         }
         // Zdaňovací období před prvním účetním obdobím v MyÚčtu (účetnictví se vedlo jinde)
         // evidence nezná; počet období mezi vznikem a uplatněním dokládá ručně zaevidovaná nebo
-        // převzatá ztráta. Mezery a zkrácená období UVNITŘ vedení účetnictví v MyÚčtu dál blokují; zkrácený první rok
-        // firmy je jedno zdaňovací období téhož roku, řetěz jím proto smí začínat.
+        // převzatá ztráta. Mezery a zkrácená období UVNITŘ vedení účetnictví v MyÚčtu dál blokují; zkrácené i prodloužené první
+        // období firmy je jedno období, řetěz jím proto smí začínat. Období před návratem na kalendářní rok lhůta přeskakuje.
         $first = $periods === [] ? null : min(array_map(static fn (array $p): int => (int) $p['fiscal_year'], $periods));
         for ($item = min($origin, $year); $item <= max($origin, $year); ++$item) {
             $labelled = array_values(array_filter($periods, static fn (array $p): bool => (int) $p['fiscal_year'] === $item));
             if (count($labelled) === 1 && self::wholeYearPeriod($labelled[0], $item)) continue;
-            if (count($labelled) === 1 && $item === min($origin, $year) && self::firstShortPeriod($labelled[0], $item, $periods)) continue;
+            if (count($labelled) === 1 && $item === min($origin, $year) && self::firstPeriod($labelled[0], $periods)) continue;
+            if ($item === $transitional) continue;
             $matches = array_values(array_filter($periods, static fn (array $p): bool => (int) $p['fiscal_year'] === $item || ($p['starts_on'] <= sprintf('%04d-12-31', $item) && $p['ends_on'] >= sprintf('%04d-01-01', $item))));
             if ($matches === [] && ($item === $origin || ($first !== null && $item < $first))) continue;
             $this->unsupportedPeriod();
@@ -642,15 +655,35 @@ final class TaxLossService
     }
 
     /**
-     * Zkrácené první účetní období firmy, které začíná v roce `$year` a končí 31. 12. téhož roku.
+     * První účetní období firmy, zkrácené i prodloužené (§ 3 odst. 2 ZoÚ), které končí posledním dnem měsíce
+     * a bezprostředně na něj navazuje další období. Končí-li 31. 12., pokračovat nemusí.
      *
      * @param array<string,mixed> $period
      * @param list<array<string,mixed>> $periods účetní období firmy seřazená od nejstaršího
      */
-    private static function firstShortPeriod(array $period, int $year, array $periods): bool
+    private static function firstPeriod(array $period, array $periods): bool
     {
-        $start = (string) ($period['starts_on'] ?? '');
-        return $start > sprintf('%04d-01-01', $year) && ($period['ends_on'] ?? null) === sprintf('%04d-12-31', $year) && $start === ($periods[0]['starts_on'] ?? null);
+        $first = $periods[0] ?? null;
+        if ($first === null || ($period['starts_on'] ?? null) !== $first['starts_on'] || ($period['ends_on'] ?? null) !== $first['ends_on']) return false;
+        if (substr((string) $first['ends_on'], 5) === '12-31') return true;
+        return isset($periods[1]) && $periods[1]['starts_on'] === (new \DateTimeImmutable((string) $first['ends_on']))->modify('+1 day')->format('Y-m-d')
+            && self::wholeYearPeriod($periods[1], (int) $periods[1]['fiscal_year']);
+    }
+
+    /** @param list<array<string,mixed>> $periods */
+    private static function samePeriod(array $period, array $periods, int $year): bool
+    {
+        foreach ($periods as $p) if ((int) $p['fiscal_year'] === $year) return ($period['starts_on'] ?? null) === $p['starts_on'] && ($period['ends_on'] ?? null) === $p['ends_on'];
+        return false;
+    }
+
+    /** Označení období před návratem z hospodářského na kalendářní rok ({@see FiscalCalendar::returnToCalendarYear()}). */
+    private function transitionalYear(int $supplierId, string $type): ?int
+    {
+        if ($type !== 'po') return null;
+        $q = $this->db->pdo()->prepare('SELECT fiscal_year, starts_on, ends_on FROM accounting_periods WHERE supplier_id = ? ORDER BY starts_on, id');
+        $q->execute([$supplierId]);
+        return FiscalCalendar::returnToCalendarYear($q->fetchAll(\PDO::FETCH_ASSOC))['fiscal_year'] ?? null;
     }
 
     private function importedOwner(array $owner, int $year): bool
@@ -664,7 +697,7 @@ final class TaxLossService
 
     private function unsupportedPeriod(): never
     {
-        throw new TaxReturnException('loss_allocation_period_unsupported', 'Přesná alokace ztráty vyžaduje doložený řetězec kalendářních zdaňovacích období. Hospodářská, zkrácená nebo neúplná období tato evidence zatím nerozlišuje.', 422);
+        throw new TaxReturnException('loss_allocation_period_unsupported', 'Přesná alokace ztráty vyžaduje souvislou řadu účetních období od vzniku ztráty po rok uplatnění. V řadě chybí období, nebo je uprostřed zkrácené či prodloužené. Zkontrolujte ji v Nástroje → Uzávěrka.', 422);
     }
 
     private function ownerChanged(): never
