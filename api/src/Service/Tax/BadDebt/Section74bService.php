@@ -138,11 +138,13 @@ final class Section74bService
 
             // Stav 'paid' kryje i ruční úhrady bez platebních řádků a starší doklady
             // bez data. Známé datum úhrady po konci období smí ovlivnit až pozdější náhled.
+            // Vratka po označení za uhrazené doklad znovu otevře (bankovní stav nemění).
             $paidByStatus = $c['status'] === 'paid'
                 && ($c['paid_at'] === null || substr((string) $c['paid_at'], 0, 10) <= $periodEnd);
+            $evidenced = (float) $c['advance_paid_amount'] + (float) $c['bank_paid'] + (float) $c['cash_paid'] + (float) $c['offset_paid'];
             $realPaid = $paidByStatus
-                ? $totalWithVat
-                : ((float) $c['advance_paid_amount'] + (float) $c['bank_paid'] + (float) $c['cash_paid'] + (float) $c['offset_paid']);
+                ? PurchaseSettledExpr::paidStatusSettled($totalWithVat, $evidenced, (float) $c['after_paid'], (float) $c['exchange_rate'])
+                : $evidenced;
             $unpaid = max(0.0, $totalWithVat - $realPaid);
             $unpaidRatio = $totalWithVat > 0.0 ? min(1.0, $unpaid / $totalWithVat) : 0.0;
 
@@ -475,6 +477,8 @@ final class Section74bService
         $outsidePaid = PurchaseSettledExpr::outsideSettledAsOf('pi');
         $bankAmount = PurchaseSettledExpr::bankAmountSql('pm', 'bt', 'bs', 'pi', 'cur');
         $cashAmount = PurchaseSettledExpr::cashAmountSql('cd', 'pi', 'cur');
+        $bankAfterPaid = PurchaseSettledExpr::afterPaidSql($bankAmount, 'bt.posted_at');
+        $cashAfterPaid = PurchaseSettledExpr::afterPaidSql($cashAmount, 'cd.issue_date');
         $bankLive = PurchaseSettledExpr::paymentLiveSql('bank', 'pm.supplier_id', 'pm.bank_transaction_id');
         $cashLive = PurchaseSettledExpr::paymentLiveSql('cash', 'cd.supplier_id', 'cd.id');
         $vendorDic = VatLedgerService::purchaseCounterpartyDicExpr($this->db, 'pi', 'c');
@@ -485,7 +489,7 @@ final class Section74bService
         );
         $sql =
             "SELECT pi.id, pi.vendor_id, pi.tax_date, pi.issue_date, pi.due_date,
-                    pi.total_vat, pi.total_with_vat, pi.advance_paid_amount,
+                    pi.total_vat, pi.total_with_vat, pi.advance_paid_amount, pi.exchange_rate,
                     pi.paid_at, pi.status, pi.reverse_charge, pi.vendor_invoice_number,
                     pi.vat_classification_code, pi.vat_deduction, pi.vat_deduction_percent,
                     c.company_name AS vendor_name, {$vendorDic} AS vendor_dic,
@@ -502,7 +506,19 @@ final class Section74bService
                        FROM cash_documents cd
                       WHERE cd.supplier_id = pi.supplier_id AND cd.purchase_invoice_id = pi.id
                         AND cd.issue_date <= ? AND cd.status = 'posted' AND {$cashLive}
-                    ) AS cash_paid
+                    ) AS cash_paid,
+                    IF(pi.status <> 'paid', 0,
+                       (SELECT COALESCE(SUM({$bankAfterPaid}), 0)
+                          FROM payment_matches pm
+                          JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
+                          JOIN bank_statements bs ON bs.id = bt.statement_id
+                         WHERE pm.supplier_id = pi.supplier_id AND pm.purchase_invoice_id = pi.id
+                           AND bt.posted_at <= ? AND {$bankLive})
+                       + (SELECT COALESCE(SUM({$cashAfterPaid}), 0)
+                            FROM cash_documents cd
+                           WHERE cd.supplier_id = pi.supplier_id AND cd.purchase_invoice_id = pi.id
+                             AND cd.issue_date <= ? AND cd.status = 'posted' AND {$cashLive})
+                    ) AS after_paid
                FROM purchase_invoices pi
                JOIN clients c ON c.id = pi.vendor_id
                JOIN currencies cur ON cur.id = pi.currency_id
@@ -527,7 +543,7 @@ final class Section74bService
                 AND {$payerAtTaxDate} = 1
            ORDER BY pi.due_date, pi.id";
         $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute([...array_fill(0, 8, $periodEnd), $supplierId, $supplierId, $periodEnd]);
+        $stmt->execute([...array_fill(0, 10, $periodEnd), $supplierId, $supplierId, $periodEnd]);
         return $stmt->fetchAll(\PDO::FETCH_ASSOC);
     }
 

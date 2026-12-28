@@ -296,6 +296,40 @@ final class PurchaseSettledExpr
     }
 
     /**
+     * Pohyb úhrad po označení dokladu za uhrazený, v měně dokladu a se znaménkem (vratka záporná).
+     * Vratka v den `paid_at` se počítá, platba z téhož dne ne: tu už stav `paid` kryje. U dokladu
+     * bez `paid_at` nejde platby zařadit, počítají se proto jen vratky.
+     *
+     * @param string $amount výraz {@see bankAmountSql()} nebo {@see cashAmountSql()}
+     */
+    public static function afterPaidSql(string $amount, string $date, string $alias = 'pi'): string
+    {
+        $a = $alias === '' ? '' : $alias . '.';
+        return "CASE WHEN ({$amount}) < 0 AND ({$a}paid_at IS NULL OR {$date} >= DATE({$a}paid_at)) THEN ({$amount})
+                     WHEN {$a}paid_at IS NOT NULL AND {$date} > DATE({$a}paid_at) THEN ({$amount})
+                     ELSE 0 END";
+    }
+
+    /**
+     * Uhrazeno u dokladu ve stavu `paid`: stav kryje celý doklad i bez platebních řádků (ruční
+     * úhrada, převzatá data), pozdější vratka ho ale znovu otevře. Bankovní vratka stav dokladu
+     * nemění, proto se nesmí číst jako plná úhrada i po ní. Vrácené haléře v toleranci
+     * dorovnání (v korunách) doklad neotevřou.
+     *
+     * @param float $evidenced úhrady z evidence k rozhodnému dni
+     * @param float $afterPaid součet {@see afterPaidSql()} k rozhodnému dni
+     * @param float $rate      kurz dokladu
+     */
+    public static function paidStatusSettled(float $total, float $evidenced, float $afterPaid, float $rate = 1.0): float
+    {
+        $refunded = round(-$afterPaid, 2);
+        if ($refunded * ($rate > 0.0 ? $rate : 1.0) <= FxPaymentSettlement::AMOUNT_TOLERANCE) {
+            return max($evidenced, $total);
+        }
+        return max($evidenced, $total - $refunded);
+    }
+
+    /**
      * Zbytek k úhradě = `amount_to_pay` − {@see settled()}. Záporný nevzniká sám od sebe,
      * ale přeplatek (banka poslala víc) ho udělat může — volající si ho ořízne, když
      * potřebuje „kolik ještě smím započíst".

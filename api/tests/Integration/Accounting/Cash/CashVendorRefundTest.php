@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Accounting\Cash;
 
+use MyInvoice\Action\Bank\BankStatementAction;
 use MyInvoice\Service\Accounting\Cash\CashDocumentService;
 use MyInvoice\Service\Accounting\Cash\CashRegisterService;
 use MyInvoice\Service\Accounting\Reports\UnsettledAdvancesService;
@@ -61,6 +62,86 @@ final class CashVendorRefundTest extends BankPostingTestCase
         $this->document($paidLate, 'out', 1210.0, '10-05');
         self::assertSame(210.0, $this->s74b($paidLate, 9)['delta'] ?? null, 'V září uhrazená nebyla.');
         self::assertNull($this->s74b($paidLate, 10));
+    }
+
+    /**
+     * Bankovní vratka spárovaná v aplikaci nechá doklad ve stavu `paid`. Úhrada v prosinci,
+     * vratka v lednu: prosinec beze změny, leden 605 Kč neuhrazeno a oprava DPH 105 Kč.
+     */
+    public function testBankRefundReopensPaidInvoiceFromItsPeriod(): void
+    {
+        $december = self::YEAR - 1;
+        $invoice = $this->taxedPurchase('SYN-655-BANK');
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET issue_date = ?, tax_date = ?, due_date = ? WHERE id = ?')
+            ->execute(["{$december}-06-01", "{$december}-06-01", "{$december}-06-15", $invoice]);
+        $unpaid = $this->s74b($invoice, 12, $december);
+        self::assertSame(210.0, $unpaid['delta'] ?? null, 'Lhůta už uplynula, bez úhrady se opravuje celý odpočet.');
+
+        $this->bankMatch($invoice, -1210.0, "{$december}-12-10");
+        self::assertNull($this->s74b($invoice, 12, $december));
+        self::assertNull($this->s74b($invoice, 1));
+
+        $this->bankMatch($invoice, 605.0, self::YEAR . '-01-15');
+        self::assertSame(['paid', "{$december}-12-10"], $this->statusOf($invoice), 'Bankovní vratka stav dokladu nemění.');
+        self::assertNull($this->s74b($invoice, 12, $december), 'Prosincový náhled vratka nezmění.');
+        $january = $this->s74b($invoice, 1);
+        self::assertSame([0.5, 105.0, 'reduction'], [$january['unpaid_ratio'] ?? null, $january['delta'] ?? null, $january['movement'] ?? null]);
+
+        $this->bankMatch($invoice, -605.0, self::YEAR . '-02-10');
+        self::assertNull($this->s74b($invoice, 2), 'Po novém doplacení není co opravovat.');
+        self::assertSame(105.0, $this->s74b($invoice, 1)['delta'] ?? null);
+    }
+
+    /** Ruční úhrada bez platebních řádků kryje celý doklad, otevře ji až pozdější vratka. */
+    public function testManualPaidStatusHoldsUntilRefund(): void
+    {
+        $refundOn = self::YEAR . '-06-20';
+        foreach ([
+            'bez data' => [null, 605.0], 'před vratkou' => [self::YEAR . '-06-12', 605.0],
+            'v den vratky' => [$refundOn, 605.0], 'po vratce' => [self::YEAR . '-06-25', 0.0],
+        ] as $case => [$paidAt, $expected]) {
+            $invoice = $this->taxedPurchase('SYN-655-' . $case);
+            $this->markPaid($invoice, $paidAt);
+            self::assertNull($this->s74b($invoice, 9), $case);
+            self::assertSame(0.0, $this->unpaidLiability($invoice), $case);
+
+            $this->bankRow($invoice, 605.0, $refundOn);
+            self::assertSame($expected === 0.0 ? null : 105.0, $this->s74b($invoice, 9)['delta'] ?? null, $case);
+            self::assertSame($expected, $this->unpaidLiability($invoice), $case);
+        }
+
+        $partly = $this->taxedPurchase('SYN-655-ZCASTI');
+        $this->bankRow($partly, -400.0, self::YEAR . '-06-10');
+        $this->markPaid($partly, self::YEAR . '-06-12');
+        self::assertNull($this->s74b($partly, 9), 'Zbytek uhrazený mimo evidenci kryje stav.');
+        $this->bankRow($partly, 1.0, $refundOn);
+        self::assertNull($this->s74b($partly, 9), 'Vrácená koruna je haléřové dorovnání.');
+    }
+
+    /** Vrácený přeplatek doklad neotevře, u převzatého dokladu bez data úhrady ani s ním. */
+    public function testReturnedOverpaymentKeepsInvoicePaid(): void
+    {
+        foreach ([null, self::YEAR . '-06-12'] as $i => $paidAt) {
+            $invoice = $this->taxedPurchase('SYN-655-PREPL-' . $i);
+            $this->bankRow($invoice, -1815.0, self::YEAR . '-06-12');
+            $this->markPaid($invoice, $paidAt);
+            $this->bankRow($invoice, 605.0, self::YEAR . '-06-20');
+            self::assertNull($this->s74b($invoice, 9));
+            self::assertSame(0.0, $this->unpaidLiability($invoice));
+        }
+    }
+
+    /** Přijatý dobropis uhrazený příchozí platbou zůstává vyrovnaný a do § 74b nepatří. */
+    public function testCreditNotePaidByBankReceiptStaysSettled(): void
+    {
+        $creditNote = $this->purchaseInvoice('SYN-655-CNB', $this->client('Dodavatel dobropisu z banky'), -1210.0, 'credit_note');
+        $this->bankMatch($creditNote, 1210.0, self::YEAR . '-06-12');
+
+        self::assertSame('paid', $this->statusOf($creditNote)[0]);
+        self::assertSame(0.0, (float) $this->db->pdo()->query(
+            'SELECT ' . PurchaseSettledExpr::remaining('pi') . " FROM purchase_invoices pi WHERE pi.id = {$creditNote}"
+        )->fetchColumn());
+        self::assertNull($this->s74b($creditNote, 12));
     }
 
     /** Zaevidované období se změnou úhrad nepřepočítá a dřívější měsíc korekci nenabídne podruhé. */
@@ -171,10 +252,41 @@ final class CashVendorRefundTest extends BankPostingTestCase
         ], $this->userId);
     }
 
-    /** @return array<string,mixed>|null */
-    private function s74b(int $invoice, int $month): ?array
+    private function bankMatch(int $purchaseInvoice, float $amount, string $date): void
     {
-        $rows = $this->container->get(Section74bService::class)->previewAging($this->supplierId, self::YEAR, $month)['rows'];
+        $tx = $this->transaction($this->statement(), $amount, ['posted_at' => $date]);
+        $result = $this->callAction($this->container->get(BankStatementAction::class), 'manualMatch', 'POST', 'admin',
+            ['purchase_invoice_id' => $purchaseInvoice], ['id' => (string) $tx]);
+        self::assertSame(200, $result['status'], json_encode($result, JSON_UNESCAPED_UNICODE) ?: '');
+    }
+
+    private function bankRow(int $purchaseInvoice, float $amount, string $date): void
+    {
+        $this->paymentMatch($this->transaction($this->statement(), $amount, ['posted_at' => $date]), $purchaseInvoice, abs($amount));
+    }
+
+    private function markPaid(int $purchaseInvoice, ?string $date): void
+    {
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'paid', paid_at = ? WHERE id = ?")->execute([$date, $purchaseInvoice]);
+    }
+
+    /** @return array{0:string,1:?string} */
+    private function statusOf(int $purchaseInvoice): array
+    {
+        return $this->db->pdo()->query("SELECT status, DATE(paid_at) FROM purchase_invoices WHERE id = {$purchaseInvoice}")->fetch(\PDO::FETCH_NUM);
+    }
+
+    private function unpaidLiability(int $invoice): float
+    {
+        $year = self::YEAR + 3;
+        $rows = $this->container->get(UnpaidLiabilityService::class)->preview($this->supplierId, $year, "{$year}-12-31")['rows'];
+        return array_column($rows, 'delta', 'purchase_invoice_id')[$invoice] ?? 0.0;
+    }
+
+    /** @return array<string,mixed>|null */
+    private function s74b(int $invoice, int $month, int $year = self::YEAR): ?array
+    {
+        $rows = $this->container->get(Section74bService::class)->previewAging($this->supplierId, $year, $month)['rows'];
         return array_column($rows, null, 'purchase_invoice_id')[$invoice] ?? null;
     }
 }

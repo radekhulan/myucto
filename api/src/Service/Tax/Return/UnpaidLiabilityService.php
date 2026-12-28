@@ -300,6 +300,8 @@ final class UnpaidLiabilityService
         // — generovaný `amount_to_pay` úhrady bankou ani hotovostí neodráží.
         $bankAmount = PurchaseSettledExpr::bankAmountSql('pm', 'bt', 'bs', 'pi', 'dcur');
         $cashAmount = PurchaseSettledExpr::cashAmountSql('cd', 'pi', 'dcur');
+        $bankAfterPaid = PurchaseSettledExpr::afterPaidSql($bankAmount, 'bt.posted_at');
+        $cashAfterPaid = PurchaseSettledExpr::afterPaidSql($cashAmount, 'cd.issue_date');
         $bankLive = PurchaseSettledExpr::paymentLiveSql('bank', 'pm.supplier_id', 'pm.bank_transaction_id');
         $cashLive = PurchaseSettledExpr::paymentLiveSql('cash', 'cd.supplier_id', 'cd.id');
         $offsetPaid = PurchaseSettledExpr::offsetSettledAsOf('pi');
@@ -335,6 +337,18 @@ final class UnpaidLiabilityService
                       WHERE cd.supplier_id = pi.supplier_id AND cd.purchase_invoice_id = pi.id
                         AND cd.issue_date <= ? AND cd.status = 'posted' AND {$cashLive}
                     ) AS cash_paid,
+                    IF(pi.status <> 'paid', 0,
+                       (SELECT COALESCE(SUM({$bankAfterPaid}), 0)
+                          FROM payment_matches pm
+                          JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
+                          JOIN bank_statements bs ON bs.id = bt.statement_id
+                         WHERE pm.supplier_id = pi.supplier_id AND pm.purchase_invoice_id = pi.id
+                           AND bt.posted_at <= ? AND {$bankLive})
+                       + (SELECT COALESCE(SUM({$cashAfterPaid}), 0)
+                            FROM cash_documents cd
+                           WHERE cd.supplier_id = pi.supplier_id AND cd.purchase_invoice_id = pi.id
+                             AND cd.issue_date <= ? AND cd.status = 'posted' AND {$cashLive})
+                    ) AS after_paid,
                     ({$offsetPaid}) + {$outsidePaid} AS offset_paid
                FROM purchase_invoices pi
                JOIN clients c ON c.id = pi.vendor_id
@@ -347,14 +361,14 @@ final class UnpaidLiabilityService
            ORDER BY pi.due_date, pi.id";
 
         $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute([...array_fill(0, 8, $asOf), $supplierId, $asOf]);
+        $stmt->execute([...array_fill(0, 10, $asOf), $supplierId, $asOf]);
 
         return $stmt->fetchAll(\PDO::FETCH_ASSOC);
     }
 
     /**
      * Neuhrazený podíl dluhu (0..1). `status='paid'` je autoritativní signál plné úhrady
-     * i u legacy dokladů bez záznamu o platbě. Doklad uhrazený až po rozhodném dni je k němu
+     * i u legacy dokladů bez záznamu o platbě, dokud úhradu nesníží pozdější vratka. Doklad uhrazený až po rozhodném dni je k němu
      * dlužný (kromě částí uhrazených dřív).
      *
      * @param array<string,mixed> $c
@@ -366,11 +380,11 @@ final class UnpaidLiabilityService
         if ($total <= 0.0) {
             return 0.0;
         }
+        $paid = (float) $c['advance_paid_amount'] + (float) $c['bank_paid'] + (float) $c['cash_paid'] + (float) $c['offset_paid'];
         if ((string) $c['status'] === 'paid'
             && ($c['paid_at'] === null || substr((string) $c['paid_at'], 0, 10) <= $asOf)) {
-            return 0.0;
+            $paid = PurchaseSettledExpr::paidStatusSettled($total, $paid, (float) $c['after_paid'], (float) $c['exchange_rate']);
         }
-        $paid = (float) $c['advance_paid_amount'] + (float) $c['bank_paid'] + (float) $c['cash_paid'] + (float) $c['offset_paid'];
         $remaining = $total - $paid;
 
         // Zaokrouhlovací zbytek není dluh. Banka platí v celých korunách, faktura bývá
