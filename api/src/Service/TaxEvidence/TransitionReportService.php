@@ -181,7 +181,7 @@ final class TransitionReportService
     /** Uhrazeno na vydaném dokladu (`i`) k rozhodnému dni se znaménkem dokladu. Všechny placeholdery jsou rozhodný den. */
     public static function receivedAsOfSql(): string
     {
-        return "IF(EXISTS (SELECT 1 FROM invoice_payments ip WHERE ip.invoice_id = i.id),
+        return "IF(EXISTS (SELECT 1 FROM invoice_payments ip WHERE ip.supplier_id = i.supplier_id AND ip.invoice_id = i.id),
                    IF(i.total_with_vat < 0, -1, 1) * " . IssuedSettledExpr::paid('i', true) . ",
                    IF(i.status = 'paid' AND i.paid_at IS NOT NULL AND i.paid_at <= ?, i.amount_to_pay, 0))";
     }

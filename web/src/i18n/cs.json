@@ -38635,6 +38635,7 @@
     "de_journal_hint": "Zůstatky podle peněžního deníku porovnejte s výpisy a inventurou všech účtů a pokladen. Převzaté částky se zapíší až při uložení uzávěrky.",
     "de_journal_apply": "Převzít z deníku",
     "save_closing": "Uložit uzávěrku",
+    "closing_unsaved": "Roční uzávěrka daňové evidence má neuložené změny. Nejdřív ji uložte tlačítkem Uložit uzávěrku, potom přiznání uzamkněte.",
     "closing_not_saved": "Uzávěrka se neuložila. Opravte označená pole uzávěrky.",
     "finalize_closing": "Dokončit uzávěrku",
     "reopen_closing": "Znovu otevřít",

@@ -654,7 +654,32 @@ final class TaxReturnService
 
     public function finalize(int $supplierId, int $year, string $type, int $expectedRowVersion, ?int $userId, string $variant = 'radne', int $variantSeq = 1, ?string $expectedNonprofitFilingProofHash = null): array
     {
-        return \MyInvoice\Infrastructure\Database\TransactionFailure::retrying($this->db->pdo(), fn (): array => $this->finalizeOnce($supplierId, $year, $type, $expectedRowVersion, $userId, $variant, $variantSeq, $expectedNonprofitFilingProofHash));
+        return $this->oneAtATime(fn (): array => $this->finalizeOnce($supplierId, $year, $type, $expectedRowVersion, $userId, $variant, $variantSeq, $expectedNonprofitFilingProofHash));
+    }
+
+    /**
+     * Uzamčení a znovuotevření přiznání běží v instalaci po jednom. Zamykací čtení ztrát firmy, která žádnou nemá,
+     * drží v InnoDB mezeru indexu i pro ostatní firmy; souběžná uzamčení by se vyřazovala deadlockem, dokud by
+     * nevyčerpala opakování. Když se zámek nedočká, akce proběhne bez něj a chrání ji dál jen opakování.
+     *
+     * @template T
+     * @param callable():T $operation
+     * @return T
+     */
+    private function oneAtATime(callable $operation): mixed
+    {
+        $pdo = $this->db->pdo();
+        if ($pdo->inTransaction()) return $operation();
+        $name = \MyInvoice\Infrastructure\Database\NamedLockName::for($this->db, 'tax_return_lock');
+        $lock = $pdo->prepare('SELECT GET_LOCK(?, 20)');
+        $lock->execute([$name]);
+        $held = (int) $lock->fetchColumn() === 1;
+        $lock->closeCursor();
+        try {
+            return \MyInvoice\Infrastructure\Database\TransactionFailure::retrying($pdo, $operation);
+        } finally {
+            if ($held) $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$name]);
+        }
     }
 
     private function finalizeOnce(int $supplierId, int $year, string $type, int $expectedRowVersion, ?int $userId, string $variant = 'radne', int $variantSeq = 1, ?string $expectedNonprofitFilingProofHash = null): array
@@ -1451,7 +1476,7 @@ final class TaxReturnService
     /** Vrátí finální přiznání zpět do draftu. @return array<string,mixed> */
     public function reopen(int $supplierId, int $year, string $type, int $expectedRowVersion, ?int $userId, string $variant = 'radne', int $variantSeq = 1): array
     {
-        return \MyInvoice\Infrastructure\Database\TransactionFailure::retrying($this->db->pdo(), fn (): array => $this->reopenOnce($supplierId, $year, $type, $expectedRowVersion, $userId, $variant, $variantSeq));
+        return $this->oneAtATime(fn (): array => $this->reopenOnce($supplierId, $year, $type, $expectedRowVersion, $userId, $variant, $variantSeq));
     }
 
     private function reopenOnce(int $supplierId, int $year, string $type, int $expectedRowVersion, ?int $userId, string $variant = 'radne', int $variantSeq = 1): array

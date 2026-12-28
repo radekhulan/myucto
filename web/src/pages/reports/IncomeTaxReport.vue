@@ -33,6 +33,7 @@ import { amountProblem, returnAmountFields, RETURN_ROW_FIELDS, type AmountKind }
 import ClosingEntriesMisclassified from '@/components/accounting/ClosingEntriesMisclassified.vue'
 import { taxApi, type TaxProfile, type TaxActivity, type TaxChild, type SpouseClaim, type OsvcMonth, type TaxFamilyIdentity, type TaxFamilyReveal } from '@/api/tax'
 import { useRejectedFields } from '@/composables/useRejectedFields'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { taxEvidenceApi, type TaxEvidenceClosing, type TaxEvidenceAdjustment } from '@/api/taxEvidence'
 import { downloadApiFile } from '@/utils/downloadFile'
 import { PENDING_RESULT_CODE, resultDecisionLink } from '@/utils/resultDecisionLink'
@@ -690,8 +691,12 @@ const openDodatecne = computed(() => dodatecneList.value.find(v => v.status !== 
 
 /** Jiný druh, pořadí nebo rok načte formulář znovu, rozepsané údaje by bez dotazu zmizely. */
 async function canLeaveForm(): Promise<boolean> {
-  return !state.value || !(hasUnsavedEdits() || hasUnsavedClosing()) || await confirmDiscardChanges()
+  return !hasUnsavedForm() || await confirmDiscardChanges()
 }
+function hasUnsavedForm(): boolean {
+  return !!state.value && !loading.value && (hasUnsavedEdits() || hasUnsavedClosing())
+}
+useUnsavedGuard(hasUnsavedForm)
 async function selectVariant(v: TaxReturnVariant) {
   if (v === variant.value || !await canLeaveForm()) return
   if (v === 'dodatecne') dodatecneSeq.value = 0 // auto → poslední existující / č. 1
@@ -806,6 +811,12 @@ async function finalize() {
   // Hláška předchozího pokusu (např. `tax_return_busy`) nesmí zablokovat opakování.
   error.value = ''
   errorCode.value = ''
+  // Uzávěrka se ukládá zvlášť. Přiznání by se uzamklo bez jejích rozepsaných částek.
+  if (hasUnsavedClosing()) {
+    error.value = t('taxReturn.closing_unsaved')
+    switchTab('upravy')
+    return
+  }
   // Dodatečné se ukládá vždy: uložení načte aktuální základ rozdílu a odmítne souběžnou změnu konceptu.
   if ((variant.value === 'dodatecne' || dirty.value || hasUnsavedEdits() || hasInvalidItems() || hasInvalidAmounts()) && !await save()) return
   if (!state.value || isFinal.value || loading.value) return
@@ -1476,7 +1487,9 @@ watch([type, year], () => {
 })
 watch([type, year, variant], async () => { insurance.value = null; await load(); await loadOverridesOverview() })
 onMounted(async () => {
-  try { periods.value = await accountingApi.listPeriods() } catch { /* účetní období nemusí být dostupná (tax_evidence) */ }
+  if (supplierStore.currentSupplier?.accounting_mode !== 'tax_evidence') {
+    try { periods.value = await accountingApi.listPeriods() } catch { /* bez práva k účetním obdobím */ }
+  }
   await load()
   await loadOverridesOverview()
 })

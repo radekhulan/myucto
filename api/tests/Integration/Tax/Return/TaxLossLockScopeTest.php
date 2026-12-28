@@ -6,8 +6,10 @@ namespace MyInvoice\Tests\Integration\Tax\Return;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\NamedLockName;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Service\Tax\Return\TaxLossService;
+use MyInvoice\Service\Tax\Return\TaxReturnService;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -68,5 +70,27 @@ final class TaxLossLockScopeTest extends TestCase
         $update = $pdo->prepare('UPDATE tax_loss_applications SET amount=2000 WHERE id=?');
         $update->execute([$writer['application']]);
         self::assertSame(1, $update->rowCount());
+    }
+
+    /** Uzamčení přiznání dvou firem se nesmí potkat: obě by držely stejnou mezeru indexu ztrát a skončily deadlockem. */
+    public function testReturnsAreLockedOneAtATimeAcrossCompanies(): void
+    {
+        $service = Bootstrap::buildContainer()->get(TaxReturnService::class);
+        $run = new \ReflectionMethod($service, 'oneAtATime');
+        $used = $this->other->pdo()->prepare('SELECT IS_USED_LOCK(?) IS NOT NULL');
+        $held = function () use ($used): bool {
+            $used->execute([NamedLockName::for($this->other, 'tax_return_lock')]);
+            $value = (bool) $used->fetchColumn();
+            $used->closeCursor();
+            return $value;
+        };
+        self::assertTrue($run->invoke($service, $held));
+        self::assertFalse($held());
+        try {
+            $run->invoke($service, static fn () => throw new \DomainException('stop'));
+            self::fail('Chyba operace se má předat dál.');
+        } catch (\DomainException) {
+            self::assertFalse($held());
+        }
     }
 }
