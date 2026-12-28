@@ -151,13 +151,16 @@ const profile = reactive<Partial<TaxProfile>>({})
 const profileDirty = ref(false)
 const { rejectFields, rejectedError, clearRejected } = useRejectedFields(() => profile)
 const closing = ref<TaxEvidenceClosing | null>(null)
+const { rejectFields: rejectClosing, rejectedError: closingRejected, clearRejected: clearClosingRejected } = useRejectedFields(() => closing.value)
 let loadedClosing = ''
 function setClosing(loaded: TaxEvidenceClosing | null) {
   closing.value = loaded
   loadedClosing = JSON.stringify(loaded)
+  clearClosingRejected()
+  unreadableClosingFields.clear()
 }
 function hasUnsavedClosing(): boolean {
-  return unreadableClosingDates.size > 0 || JSON.stringify(closing.value) !== loadedClosing
+  return unreadableClosingDates.size > 0 || unreadableClosingAmounts() || JSON.stringify(closing.value) !== loadedClosing
 }
 const closingBusy = ref(false)
 const closingChecks = ['cash_journal_reviewed', 'non_cash_reviewed', 'fixed_assets_inventoried',
@@ -849,20 +852,42 @@ function addClosingAdjustment() {
   closing.value?.adjustments.push({ adjustment_on: `${year.value}-12-31`, kind: 'section23_other',
     direction: 'neutral', amount: 0, description: '' } as TaxEvidenceAdjustment)
 }
-async function closingDatesReadable(): Promise<boolean> {
+/** Číselné pole uzávěrky: klíč úpravy drží řádek, zůstatek cestu. Nečitelný text odebraného řádku nevadí. */
+function closingKey(path: string, row: object | null = null): string {
+  return row ? `row:${itemKey(row)}` : path
+}
+function closingField(path: string, row: object | null = null) {
+  const key = closingKey(path, row)
+  return {
+    error: unreadableClosingFields.has(key) ? t('taxReturn.profile_not_number') : closingRejected(path),
+    onUnreadable: (unreadable: boolean) => { unreadableClosingFields[unreadable ? 'add' : 'delete'](key) },
+  }
+}
+function unreadableClosingAmounts(): boolean {
+  const rows = new Set((closing.value?.adjustments ?? []).map(row => closingKey('', row)))
+  return [...unreadableClosingFields].some(key => !key.startsWith('row:') || rows.has(key))
+}
+async function closingReadable(): Promise<boolean> {
   error.value = ''
   errorCode.value = ''
-  if (await hasUnreadableDates(unreadableClosingDates)) error.value = t('taxReturn.closing_not_saved')
+  if (await hasUnreadableDates(unreadableClosingDates) || unreadableClosingAmounts()) error.value = t('taxReturn.closing_not_saved')
   return error.value === ''
 }
+async function storeClosing(year: number, edited: TaxEvidenceClosing): Promise<TaxEvidenceClosing> {
+  clearClosingRejected()
+  return taxEvidenceApi.saveClosing(year, edited, edited.row_version).catch((e) => {
+    if (closing.value === edited) rejectClosing(e)
+    throw e
+  })
+}
 async function saveClosing() {
-  if (!closing.value || !await closingDatesReadable()) return
+  if (!closing.value || !await closingReadable()) return
   closingBusy.value = true
-  try { setClosing(await taxEvidenceApi.saveClosing(year.value, closing.value, closing.value.row_version)); await reloadAfterAction() }
+  try { setClosing(await storeClosing(year.value, closing.value)); await reloadAfterAction() }
   catch (e) { showError(e) } finally { closingBusy.value = false }
 }
 async function finalizeClosing() {
-  if (!closing.value || !await closingDatesReadable()) return
+  if (!closing.value || !await closingReadable()) return
   const request = loadRequest
   const closedYear = year.value
   let saved = false
@@ -870,7 +895,7 @@ async function finalizeClosing() {
   try {
     // Dokončení uzamkne stav uložený na serveru, rozepsané úpravy se proto nejdřív uloží.
     if (hasUnsavedClosing()) {
-      const stored = await taxEvidenceApi.saveClosing(closedYear, closing.value, closing.value.row_version)
+      const stored = await storeClosing(closedYear, closing.value)
       if (request !== loadRequest) return
       setClosing(stored)
       saved = true
@@ -1464,6 +1489,7 @@ function markUnreadable(key: string, unreadable: boolean) {
 /** Datumová pole s nečitelným textem ({@link TaxDateInput}). Uzávěrka se ukládá zvlášť, proto má vlastní sadu. */
 const unreadableDates = reactive(new Set<string>())
 const unreadableClosingDates = reactive(new Set<string>())
+const unreadableClosingFields = reactive(new Set<string>())
 /** Zbylo po opuštění pole nečitelné datum? Při uložení může být kurzor ještě v poli; opuštění doplní dvouciferný rok a ukáže důvod. */
 async function hasUnreadableDates(fields: Set<string>): Promise<boolean> {
   if (fields.size) (document.activeElement as HTMLElement | null)?.blur()
@@ -2326,8 +2352,8 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 </div>
               </div>
               <fieldset :disabled="closing.status === 'final' || closingBusy" class="min-w-0 space-y-4"><div class="grid grid-cols-1 md:grid-cols-2 gap-2"><label v-for="key in closingChecks" :key="key" class="text-xs"><input type="checkbox" v-model="closing.checklist[key]" /> {{ t('taxReturn.closing_check_' + key) }}</label></div>
-                <div class="overflow-x-auto"><table class="w-full min-w-[620px] text-xs"><thead><tr><th class="text-left">{{ t('taxReturn.closing_balance_kind') }}</th><th>{{ t('taxReturn.opening_balance') }}</th><th>{{ t('taxReturn.closing_balance') }}</th></tr></thead><tbody><tr v-for="key in closingBalanceKeys" :key="key" class="border-t border-neutral-100"><td>{{ t('taxReturn.closing_balance_' + key) }}</td><td><input type="number" v-model.number="closing.opening_balances[key]" class="h-8 w-full px-2 border border-neutral-300 rounded-md" /></td><td><input type="number" v-model.number="closing.closing_balances[key]" class="h-8 w-full px-2 border border-neutral-300 rounded-md" /></td></tr></tbody></table></div>
-                <div><div class="flex flex-wrap items-center justify-between gap-2 mb-2"><span class="text-sm font-medium">{{ t('taxReturn.non_cash_adjustments') }}</span><button type="button" @click="addClosingAdjustment" class="h-8 px-2 rounded-md border border-primary-600 text-primary-700 text-xs"><span aria-hidden="true">＋</span> {{ t('taxReturn.add_item') }}</button></div><div v-for="(adjustment, index) in closing.adjustments" :key="itemKey(adjustment)" class="grid grid-cols-1 md:grid-cols-6 gap-2 mb-2"><TaxDateInput v-model="adjustment.adjustment_on" :unreadable="unreadableClosingDates" data-testid="adjustment-date" class="h-9 px-2 border border-neutral-300 rounded-md text-xs" /><select v-model="adjustment.kind" class="h-9 px-2 border border-neutral-300 rounded-md text-xs bg-surface"><option v-for="kind in ['setoff','barter','in_kind_income','debt_forgiveness','private_use','shortage','damage','inventory','receivable','payable','section23_other']" :key="kind" :value="kind">{{ t('taxReturn.adjustment_' + kind) }}</option></select><select v-model="adjustment.direction" class="h-9 px-2 border border-neutral-300 rounded-md text-xs bg-surface"><option value="increase">{{ t('taxReturn.increase') }}</option><option value="decrease">{{ t('taxReturn.decrease') }}</option><option value="neutral">{{ t('taxReturn.neutral') }}</option></select><input type="number" v-model.number="adjustment.amount" class="h-9 px-2 border border-neutral-300 rounded-md text-xs" /><input v-model="adjustment.description" :placeholder="t('taxReturn.description')" class="h-9 px-2 border border-neutral-300 rounded-md text-xs" /><button type="button" @click="closing.adjustments.splice(index, 1)" class="h-9 px-2 border border-danger-500 text-danger-600 rounded-md text-xs"><span aria-hidden="true">×</span></button></div></div>
+                <div class="overflow-x-auto"><table class="w-full min-w-[620px] text-xs"><thead><tr><th class="text-left">{{ t('taxReturn.closing_balance_kind') }}</th><th>{{ t('taxReturn.opening_balance') }}</th><th>{{ t('taxReturn.closing_balance') }}</th></tr></thead><tbody><tr v-for="key in closingBalanceKeys" :key="key" class="border-t border-neutral-100"><td>{{ t('taxReturn.closing_balance_' + key) }}</td><td><TaxAmountInput small class="mt-0!" v-model="closing.opening_balances[key]" v-bind="closingField(`opening_balances.${key}`)" :data-testid="`closing-opening-${key}`" /></td><td><TaxAmountInput small class="mt-0!" v-model="closing.closing_balances[key]" v-bind="closingField(`closing_balances.${key}`)" :data-testid="`closing-closing-${key}`" /></td></tr></tbody></table></div>
+                <div><div class="flex flex-wrap items-center justify-between gap-2 mb-2"><span class="text-sm font-medium">{{ t('taxReturn.non_cash_adjustments') }}</span><button type="button" @click="addClosingAdjustment" class="h-8 px-2 rounded-md border border-primary-600 text-primary-700 text-xs"><span aria-hidden="true">＋</span> {{ t('taxReturn.add_item') }}</button></div><div v-for="(adjustment, index) in closing.adjustments" :key="itemKey(adjustment)" class="grid grid-cols-1 md:grid-cols-6 gap-2 mb-2"><TaxDateInput v-model="adjustment.adjustment_on" :unreadable="unreadableClosingDates" data-testid="adjustment-date" class="h-9 px-2 border border-neutral-300 rounded-md text-xs" /><select v-model="adjustment.kind" class="h-9 px-2 border border-neutral-300 rounded-md text-xs bg-surface"><option v-for="kind in ['setoff','barter','in_kind_income','debt_forgiveness','private_use','shortage','damage','inventory','receivable','payable','section23_other']" :key="kind" :value="kind">{{ t('taxReturn.adjustment_' + kind) }}</option></select><select v-model="adjustment.direction" class="h-9 px-2 border border-neutral-300 rounded-md text-xs bg-surface"><option value="increase">{{ t('taxReturn.increase') }}</option><option value="decrease">{{ t('taxReturn.decrease') }}</option><option value="neutral">{{ t('taxReturn.neutral') }}</option></select><div><TaxAmountInput class="mt-0! text-xs" v-model="adjustment.amount" v-bind="closingField(`adjustments.${index}.amount`, adjustment)" data-testid="adjustment-amount" /></div><input v-model="adjustment.description" maxlength="500" :placeholder="t('taxReturn.description')" class="h-9 px-2 border border-neutral-300 rounded-md text-xs" /><button type="button" @click="closing.adjustments.splice(index, 1)" class="h-9 px-2 border border-danger-500 text-danger-600 rounded-md text-xs"><span aria-hidden="true">×</span></button><template v-for="field in ['adjustment_on', 'kind', 'direction', 'description']" :key="field"><p v-if="closingRejected(`adjustments.${index}.${field}`)" class="md:col-span-6 text-xs text-danger-500" data-testid="closing-error">{{ closingRejected(`adjustments.${index}.${field}`) }}</p></template></div></div>
               </fieldset>
             </div>
             <p class="text-xs text-neutral-500">{{ t('taxReturn.fo_deductions_hint') }}</p>

@@ -38617,7 +38617,7 @@
     "de_journal_hint": "Zůstatky podle peněžního deníku porovnejte s výpisy a inventurou všech účtů a pokladen. Převzaté částky se zapíší až při uložení uzávěrky.",
     "de_journal_apply": "Převzít z deníku",
     "save_closing": "Uložit uzávěrku",
-    "closing_not_saved": "Uzávěrka se neuložila. Opravte označené datum úpravy.",
+    "closing_not_saved": "Uzávěrka se neuložila. Opravte označená pole uzávěrky.",
     "finalize_closing": "Dokončit uzávěrku",
     "reopen_closing": "Znovu otevřít",
     "closing_check_cash_journal_reviewed": "Peněžní deník zkontrolován",

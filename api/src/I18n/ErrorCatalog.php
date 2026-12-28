@@ -30,6 +30,8 @@ final class ErrorCatalog
         'Uzávěrka se neuložila, zkontrolujte označená pole' => 'The annual closing was not saved, check the highlighted fields',
         'Údaj má nesprávný tvar.' => 'The value has the wrong format.',
         'Neznámá položka, zkontrolujte její název.' => 'Unknown item, check its name.',
+        'Zadejte aspoň jeden měsíc, nebo manželku či manžela odeberte.' => 'Enter at least one month, or remove the spouse.',
+        'Rodné číslo zadejte jako 9 nebo 10 číslic, případně s lomítkem.' => 'Enter the birth number as 9 or 10 digits, optionally with a slash.',
         'Vyberte hodnotu ze seznamu.' => 'Choose a value from the list.',
         'Zadejte ano, nebo ne (true, false).' => 'Enter yes or no (true, false).',
         'Zadejte existující datum v uzavíraném roce.' => 'Enter an existing date in the year being closed.',

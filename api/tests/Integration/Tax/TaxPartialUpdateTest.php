@@ -320,6 +320,13 @@ final class TaxPartialUpdateTest extends TestCase
         yield 'manžel' => [['spouse_claim' => ['eligible_months' => 13, 'own_income' => -1, 'birth_date' => '31. 1. 1985'] + $spouse], ['spouse_claim.eligible_months', 'spouse_claim.own_income', 'spouse_claim.birth_date']];
         yield 'manžel bez rodného čísla a data' => [['spouse_claim' => ['birth_date' => null] + $spouse], ['spouse_claim.birth_number']];
         yield 'měsíce OSVČ' => [['osvc_months' => [['month' => 0, 'assessment_base' => -1]]], ['osvc_months.0.month', 'osvc_months.0.assessment_base']];
+        yield 'neznámá volba' => [['activity_rate' => 50, 'flat_tax_band' => 'band4'], ['activity_rate', 'flat_tax_band']];
+        yield 'neznámá volba činnosti' => [['activities' => [['name' => 'A', 'nace_code' => '62020', 'expense_mode' => 'skutecne', 'expense_rate' => 70]]], ['activities.0.expense_mode', 'activities.0.expense_rate']];
+        yield 'měsíc OSVČ bez čísla a s neznámým stavem' => [['osvc_months' => [['month' => 1, 'activity_status' => 'hlavni'], ['activity_status' => 'main']]], ['osvc_months.0.activity_status', 'osvc_months.1.month']];
+        yield 'oddíl nebo řádek jiného tvaru' => [['children' => 'x', 'osvc_months' => ['x'], 'spouse_claim' => 'x'], ['children', 'osvc_months.0', 'spouse_claim']];
+        yield 'manžel bez měsíců' => [['spouse_claim' => ['eligible_months' => 0] + $spouse], ['spouse_claim.eligible_months']];
+        yield 'nečitelné rodné číslo' => [['children' => [['birth_number' => 'nevím'] + $child, ['birth_number' => '200501/12'] + $child], 'spouse_claim' => ['birth_number' => '85 05 01 / 12A4'] + $spouse],
+            ['children.0.birth_number', 'children.1.birth_number', 'spouse_claim.birth_number']];
         yield 'dlouhý text' => [['activities' => [['name' => str_repeat('ž', 191), 'nace_code' => '1234567']]], ['activities.0.name', 'activities.0.nace_code']];
     }
 

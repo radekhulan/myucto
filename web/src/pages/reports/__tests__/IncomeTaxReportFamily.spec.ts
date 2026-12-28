@@ -330,6 +330,40 @@ describe('IncomeTaxReport.vue: rodná čísla rodiny', () => {
       expect(m.saveClosing.mock.invocationCallOrder[0]!).toBeLessThan(m.finalizeClosing.mock.invocationCallOrder[0]!)
     })
 
+    it('nečitelná částka uzávěrky se neuloží jako nula, ani po uložení přiznání', async () => {
+      const page = await open() as ClosingPage
+      const bank = wrapper!.get<HTMLInputElement>('[data-testid="closing-closing-bank"]')
+      const bad = vi.spyOn(bank.element, 'validity', 'get').mockReturnValue({ badInput: true } as ValidityState)
+      await bank.trigger('input')
+      expect(wrapper!.text()).toContain('taxReturn.profile_not_number')
+      expect(await page.save()).toBe(true)
+      await page.saveClosing()
+      await page.finalizeClosing()
+      expect(m.saveClosing).not.toHaveBeenCalled()
+      expect(m.finalizeClosing).not.toHaveBeenCalled()
+      expect(page.error).toBe('taxReturn.closing_not_saved')
+
+      bad.mockReturnValue({ badInput: false } as ValidityState)
+      await bank.setValue('500')
+      await page.saveClosing()
+      expect(m.saveClosing.mock.calls[0]![1].closing_balances).toEqual({ bank: 500 })
+    })
+
+    it('odmítnuté pole uzávěrky označí, dokud ho uživatel neopraví', async () => {
+      const page = await open() as ClosingPage & { addClosingAdjustment: () => void }
+      page.addClosingAdjustment()
+      m.saveClosing.mockRejectedValue({ response: { data: { error: { message: 'neuložila', fields: {
+        'opening_balances.cash': ['Zadejte kladně.'], 'adjustments.0.adjustment_on': ['Mimo rok.'] } } } } })
+      page.closing.opening_balances.cash = -5
+      await page.saveClosing()
+      await flushPromises()
+      expect(wrapper!.get('[data-testid="closing-opening-cash"]').element.parentElement!.textContent).toContain('Zadejte kladně.')
+      expect(wrapper!.get('[data-testid="closing-error"]').text()).toBe('Mimo rok.')
+      page.closing.opening_balances.cash = 5
+      await flushPromises()
+      expect(wrapper!.text()).not.toContain('Zadejte kladně.')
+    })
+
     it('když se uzávěrka neuloží, nedokončí se a rozepsané úpravy zůstanou', async () => {
       const page = await open() as ClosingPage
       m.saveClosing.mockRejectedValue(new Error('změněna jinde'))

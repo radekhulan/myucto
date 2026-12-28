@@ -43,7 +43,7 @@ final class TaxProfileRepository
     ];
 
     /** Znak masky; hodnota s ním je maska vrácená klientem, ne nové rodné číslo. */
-    private const MASK_CHAR = '•';
+    public const MASK_CHAR = '•';
 
     public const FAMILY_FIELD = PayrollSensitiveField::TAX_FAMILY_IDENTIFIER;
 
@@ -720,8 +720,7 @@ final class TaxProfileRepository
      *    nikdy nedostal, takže ho při běžném uložení profilu ani nepošle;
      *  - řádek bez `id` (nové dítě) bez čísla zůstane bez čísla.
      *
-     * Text, ze kterého po odstranění oddělovačů nezbude žádná číslice, číslo
-     * odebere stejně jako dřív.
+     * Jiný text než 9 nebo 10 číslic odmítne už {@see TaxProfileInput}.
      *
      * @param array<string,mixed> $input
      * @param array<int,array{id:int,ciphertext:?string,hash:?string,legacy:?string}> $previous

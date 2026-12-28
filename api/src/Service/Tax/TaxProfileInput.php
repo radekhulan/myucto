@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Tax;
 
 use MyInvoice\Http\IsoDate;
+use MyInvoice\Repository\TaxProfileRepository;
 use MyInvoice\Service\Tax\Return\StorableAmount;
 
 /**
@@ -16,7 +17,17 @@ final class TaxProfileInput
     private const MONTHS = 'Počet měsíců zadejte jako celé číslo od 0 do 12.';
     private const DATE = 'Zadejte existující datum ve tvaru RRRR-MM-DD.';
     private const TEXT = 'Text je delší, než kolik lze uložit. Zkraťte ho.';
+    private const CHOICE = 'Vyberte hodnotu ze seznamu.';
+    private const SHAPE = 'Údaj má nesprávný tvar.';
+    private const MONTH = 'Měsíc zadejte jako číslo od 1 do 12.';
+    private const SPOUSE_MONTHS = 'Zadejte aspoň jeden měsíc, nebo manželku či manžela odeberte.';
+    private const BIRTH_NUMBER = 'Rodné číslo zadejte jako 9 nebo 10 číslic, případně s lomítkem.';
     public const IDENTITY = 'Zadejte rodné číslo, nebo datum narození.';
+
+    private const RATES = ['30', '40', '60', '80'];
+    private const BANDS = ['none', 'band1', 'band2', 'band3'];
+    private const MODES = ['pausal', 'actual'];
+    private const STATUSES = ['inactive', 'main', 'secondary'];
 
     /** Sloupce DECIMAL(12,2). */
     private const MAX_SHORT = 9_999_999_999.99;
@@ -58,12 +69,20 @@ final class TaxProfileInput
         $this->integer('', $data, $stored, 'children_count', 0, 255, 'Počet dětí zadejte jako celé číslo od 0 do 255.');
         $this->integer('', $data, $stored, 'sickness_monthly_base', 0, 4_294_967_295, 'Částku zadejte v celých korunách od 0 do 4 294 967 295.');
 
+        $this->choice('', $data, 'activity_rate', self::RATES);
+        $this->choice('', $data, 'flat_tax_band', self::BANDS);
+        foreach (['activities', 'children', 'osvc_months'] as $list) {
+            $this->shape($data, $list);
+        }
+
         foreach ($this->rows($data, 'activities') as $i => $row) {
             $old = $this->storedRow($stored, 'activities', $row);
             $at = "activities.{$i}.";
             $this->amount($at, $row, $old, 'income', StorableAmount::MAX_COLUMN);
             $this->amount($at, $row, $old, 'expenses', StorableAmount::MAX_COLUMN);
             $this->integer($at, $row, $old, 'active_months', 0, 12, self::MONTHS);
+            $this->choice($at, $row, 'expense_mode', self::MODES);
+            $this->choice($at, $row, 'expense_rate', self::RATES);
             $this->text($at, $row, 'name', 190);
             $this->text($at, ['nace_code' => preg_replace('/\D/', '', is_scalar($row['nace_code'] ?? '') ? (string) ($row['nace_code'] ?? '') : '')], 'nace_code', 6);
             $this->text($at, $row, 'allocation_note', 500);
@@ -76,7 +95,7 @@ final class TaxProfileInput
                 if (empty($month['claimed'])) {
                     continue;
                 }
-                $this->integer("{$at}months.{$j}.", $month, [], 'month', 1, 12, 'Měsíc zadejte jako číslo od 1 do 12.');
+                $this->month("{$at}months.{$j}.", $month);
                 $this->integer("{$at}months.{$j}.", $month, [], 'order', 1, 3, 'Pořadí dítěte zadejte jako číslo od 1 do 3.');
             }
         }
@@ -85,12 +104,18 @@ final class TaxProfileInput
             $old = is_array($stored['spouse_claim'] ?? null) ? $stored['spouse_claim'] : [];
             $this->person('spouse_claim.', $spouse);
             $this->integer('spouse_claim.', $spouse, $old, 'eligible_months', 0, 12, self::MONTHS);
+            if (!isset($this->errors['spouse_claim.eligible_months']) && (float) ($spouse['eligible_months'] ?? 0) < 1) {
+                $this->errors['spouse_claim.eligible_months'] = self::SPOUSE_MONTHS;
+            }
             $this->amount('spouse_claim.', $spouse, $old, 'own_income', StorableAmount::MAX_COLUMN);
+        } elseif (isset($data['spouse_claim'])) {
+            $this->errors['spouse_claim'] = self::SHAPE;
         }
         $storedMonths = array_column($this->rows($stored, 'osvc_months'), null, 'month');
         foreach ($this->rows($data, 'osvc_months') as $i => $row) {
             $at = "osvc_months.{$i}.";
-            $this->integer($at, $row, [], 'month', 1, 12, 'Měsíc zadejte jako číslo od 1 do 12.');
+            $this->month($at, $row);
+            $this->choice($at, $row, 'activity_status', self::STATUSES);
             $month = $row['month'] ?? null;
             $this->amount($at, $row, is_int($month) ? ($storedMonths[$month] ?? []) : [], 'assessment_base', StorableAmount::MAX_COLUMN);
             $this->text($at, $row, 'note', 500);
@@ -103,6 +128,11 @@ final class TaxProfileInput
         $this->text($at, $row, 'first_name', 36);
         $this->text($at, $row, 'last_name', 36);
         $this->text($at, $row, 'evidence_ref', 190);
+        $number = $row['birth_number'] ?? null;
+        if (!StorableAmount::isBlank($number) && !(is_scalar($number) && (str_contains((string) $number, TaxProfileRepository::MASK_CHAR)
+            || preg_match('/^\d{9,10}$/D', preg_replace('~[\s/]~u', '', (string) $number) ?? '') === 1))) {
+            $this->errors[$at . 'birth_number'] = self::BIRTH_NUMBER;
+        }
         $date = $row['birth_date'] ?? null;
         if (!IsoDate::isBlank($date) && !(is_string($date) && IsoDate::isValid(trim($date)))) {
             $this->errors[$at . 'birth_date'] = self::DATE;
@@ -129,6 +159,37 @@ final class TaxProfileInput
         $number = is_numeric($value) ? (float) $value : NAN;
         if ($number !== floor($number) || $number < $min || $number > $max) {
             $this->errors[$at . $key] = $message;
+        }
+    }
+
+    /** @param array<string,mixed> $row */
+    private function month(string $at, array $row): void
+    {
+        $this->integer($at, $row, [], 'month', 1, 12, self::MONTH);
+        if (StorableAmount::isBlank($row['month'] ?? null)) {
+            $this->errors[$at . 'month'] = self::MONTH;
+        }
+    }
+
+    /** @param array<string,mixed> $row @param list<string> $allowed */
+    private function choice(string $at, array $row, string $key, array $allowed): void
+    {
+        $value = $row[$key] ?? null;
+        if (!StorableAmount::isBlank($value) && !(is_scalar($value) && in_array((string) $value, $allowed, true))) {
+            $this->errors[$at . $key] = self::CHOICE;
+        }
+    }
+
+    /** @param array<string,mixed> $data */
+    private function shape(array $data, string $list): void
+    {
+        if (isset($data[$list]) && !is_array($data[$list])) {
+            $this->errors[$list] = self::SHAPE;
+        }
+        foreach (is_array($data[$list] ?? null) ? array_values($data[$list]) : [] as $i => $row) {
+            if (!is_array($row)) {
+                $this->errors["{$list}.{$i}"] = self::SHAPE;
+            }
         }
     }
 

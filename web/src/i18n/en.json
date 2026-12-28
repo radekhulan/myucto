@@ -38617,7 +38617,7 @@
     "de_journal_hint": "Check the journal balances against statements and cash counts for all accounts and cash registers. Selected amounts are recorded when you save the closing.",
     "de_journal_apply": "Use journal amount",
     "save_closing": "Save closing",
-    "closing_not_saved": "The closing was not saved. Correct the marked adjustment date.",
+    "closing_not_saved": "The closing was not saved. Correct the marked closing fields.",
     "finalize_closing": "Finalize closing",
     "reopen_closing": "Reopen",
     "closing_check_cash_journal_reviewed": "Cash journal reviewed",
