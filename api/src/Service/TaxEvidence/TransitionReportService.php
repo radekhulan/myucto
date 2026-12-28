@@ -114,11 +114,7 @@ final class TransitionReportService
         // netiše nezapočtou jako neuhrazené, když ve skutečnosti zaplacené jsou.
         // Úhrada dobropisu se eviduje kladně, k záporné částce k úhradě se proto odečítá
         // se znaménkem dokladu; vrácené peníze úhradu snižují (IssuedSettledExpr).
-        $paidBefore = "
-            IF(EXISTS (SELECT 1 FROM invoice_payments ip WHERE ip.invoice_id = i.id),
-               IF(i.total_with_vat < 0, -1, 1) * " . IssuedSettledExpr::paid('i', true) . ",
-               IF(i.status = 'paid' AND i.paid_at IS NOT NULL AND i.paid_at <= ?, i.amount_to_pay, 0))
-        ";
+        $paidBefore = self::receivedAsOfSql();
         $sql = "
             SELECT t.id, t.doc_no, t.partner, t.currency, t.exchange_rate, t.issue_date, t.due_date,
                    t.amount_to_pay, t.paid_before, t.import_amount_to_pay_czk,
@@ -158,14 +154,12 @@ final class TransitionReportService
      */
     private function unpaidPayables(int $supplierId, string $asOf): array
     {
-        $toPay = 'COALESCE(pi.amount_to_pay, pi.total_with_vat, 0)';
-        $offsets = PurchaseSettledExpr::offsetSettledAsOf('pi');
+        $open = self::openPayableSql();
         $sql = "
             SELECT pi.id, COALESCE(NULLIF(pi.varsymbol, ''), pi.vendor_invoice_number, '') AS doc_no,
                    COALESCE(pi.vendor_invoice_number, '') AS vendor_doc_no, COALESCE(v.company_name, '') AS partner,
                    COALESCE(cur.code, 'CZK') AS currency,
-                   IF({$toPay} < 0, -1, 1) * GREATEST(IF({$toPay} < 0, -1, 1) * ({$toPay}
-                     - " . PurchaseSettledExpr::outsideSettledAsOf('pi') . ' - ' . self::purchasePaidAsOfSql() . " - ({$offsets})), 0) AS amount,
+                   {$open} AS amount,
                    pi.exchange_rate,
                    pi.issue_date, pi.due_date
               FROM purchase_invoices pi
@@ -180,8 +174,25 @@ final class TransitionReportService
           ORDER BY pi.issue_date, pi.id
         ";
         $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute([...array_fill(0, 3 + substr_count($offsets, '?'), $asOf), $supplierId, $asOf, $asOf]);
+        $stmt->execute([...array_fill(0, substr_count($open, '?'), $asOf), $supplierId, $asOf, $asOf]);
         return $this->mapRows($stmt->fetchAll(\PDO::FETCH_ASSOC), $asOf);
+    }
+
+    /** Uhrazeno na vydaném dokladu (`i`) k rozhodnému dni se znaménkem dokladu. Všechny placeholdery jsou rozhodný den. */
+    public static function receivedAsOfSql(): string
+    {
+        return "IF(EXISTS (SELECT 1 FROM invoice_payments ip WHERE ip.invoice_id = i.id),
+                   IF(i.total_with_vat < 0, -1, 1) * " . IssuedSettledExpr::paid('i', true) . ",
+                   IF(i.status = 'paid' AND i.paid_at IS NOT NULL AND i.paid_at <= ?, i.amount_to_pay, 0))";
+    }
+
+    /** Otevřená část přijatého dokladu (`pi`, měna `cur`) k rozhodnému dni. Všechny placeholdery jsou rozhodný den. */
+    public static function openPayableSql(): string
+    {
+        $toPay = 'COALESCE(pi.amount_to_pay, pi.total_with_vat, 0)';
+        return "IF({$toPay} < 0, -1, 1) * GREATEST(IF({$toPay} < 0, -1, 1) * ({$toPay}
+                  - " . PurchaseSettledExpr::outsideSettledAsOf('pi') . ' - ' . self::purchasePaidAsOfSql()
+            . ' - (' . PurchaseSettledExpr::offsetSettledAsOf('pi') . ')), 0)';
     }
 
     /** Úhrady přijatého dokladu (`pi`, měna `cur`) bankou a pokladnou k rozhodnému dni, vratka záporně. DVA placeholdery. */

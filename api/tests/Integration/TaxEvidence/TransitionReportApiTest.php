@@ -147,6 +147,33 @@ final class TransitionReportApiTest extends CashJournalTestCase
         self::assertEquals([$invoice => 210.0], array_column($body['receivables'], 'amount_czk', 'id'));
     }
 
+    /** Upozornění na změnu způsobu uplatnění výdajů (§ 23 odst. 8 ZDP) počítá otevřené doklady k 31. 12., ne podle dneška. */
+    public function testExpenseModeWarningKeepsYearEndBalances(): void
+    {
+        $s = $this->supplierId;
+        $next = (string) (self::YEAR + 1);
+        $statement = $this->statement($s, $this->accountA);
+        $paidLater = $this->purchaseInvoice($s, ['without' => 1000.0, 'with' => 1000.0, 'status' => 'paid', 'paid_at' => $next . '-01-15']);
+        $this->paymentMatch($s, $this->bankTx($statement, -1000.0, ['posted_at' => $next . '-01-15', 'match_status' => 'manual']), $paidLater, 1000.0);
+        $partly = $this->purchaseInvoice($s, ['without' => 500.0, 'with' => 500.0]);
+        $this->paymentMatch($s, $this->bankTx($statement, -200.0, ['posted_at' => self::YEAR . '-11-01', 'match_status' => 'manual']), $partly, 200.0);
+        $invoice = $this->saleInvoice($s, ['without' => 2000.0, 'with' => 2000.0, 'status' => 'paid', 'paid_at' => self::YEAR . '-06-20']);
+        $this->invoicePayment($s, $invoice, 2000.0, 'manual', null, self::YEAR . '-06-20');
+        $this->cashDoc('out', 'invoice_payment', 400.0, ['invoice_id' => $invoice], null, self::YEAR . '-07-20');
+        $this->saleInvoice($s, ['type' => 'credit_note', 'without' => -150.0, 'with' => -150.0, 'status' => 'issued']);
+        $this->saleInvoice($s, ['without' => 700.0, 'with' => 700.0, 'status' => 'draft']);
+        $profiles = $this->container->get(\MyInvoice\Repository\TaxProfileRepository::class);
+        foreach ([self::YEAR => true, self::YEAR + 1 => false] as $year => $actual) {
+            $profiles->upsert($s, $year, ['activity_rate' => 60, 'flat_tax_band' => 'none', 'use_actual_expenses' => $actual]);
+        }
+
+        $warnings = implode("\n", $this->container->get(\MyInvoice\Service\Tax\Return\DpfoReturnDataProvider::class)->gather($s, self::YEAR + 1)['warnings']);
+
+        self::assertStringContainsString('otevřené pohledávky 250,00 Kč a závazky 1 300,00 Kč', $warnings);
+        $totals = $this->call(self::YEAR . '-12-31')['body']['totals'];
+        self::assertEquals([250.0, 1300.0], [$totals['receivables_czk'], $totals['payables_czk']]);
+    }
+
     public function testInventoryValuationWhenStockEnabled(): void
     {
         $this->db->pdo()->prepare('UPDATE supplier SET stock_enabled = 1 WHERE id = ?')->execute([$this->supplierId]);
