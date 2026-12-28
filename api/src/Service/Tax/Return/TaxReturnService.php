@@ -117,6 +117,13 @@ final class TaxReturnService
     private const ADVANCE_PAYMENT_BANK_DATE = 'Předpis je spárovaný s platbou z banky s jiným datem. Potvrďte datum z banky, nebo spárování zrušte a zadejte ho ručně.';
     private const ADVANCE_REBUILD_FAILED = 'Přepočet skončil neočekávanou chybou. Zopakujte ho. Když selže znovu, obraťte se na správce aplikace, podrobnosti jsou v logu serveru.';
     private const INVALID_DATA = 'Přiznání se neuložilo, zkontrolujte zadané údaje';
+    private const TEXT_INVALID = 'Text je delší, než kolik lze uložit. Zkraťte ho.';
+    private const CHOICE_INVALID = 'Vyberte hodnotu ze seznamu.';
+    private const BANK_ACCOUNT_INVALID = 'Vyberte bankovní účet firmy ze seznamu, nebo pole nechte prázdné.';
+    private const FLAG_INVALID = 'Zadejte ano, nebo ne (true, false).';
+    private const INVALID_ADVANCE_CONFIRMATION = 'Úhrada záloh se nepotvrdila, zkontrolujte druh zálohy';
+    private const ADVANCE_KIND_INVALID = 'Druh zálohy zadejte jako tax, social nebo health. Bez druhu se potvrdí všechny.';
+    private const INVALID_ADVANCE_NOTE = 'Rozhodnutí o zálohách se neuložilo, zkontrolujte poznámku';
     private const DATE_INVALID = 'Zadejte existující datum ve tvaru RRRR-MM-DD.';
     /** Částky vstupů přiznání, cesta => hláška u záporné hodnoty. `last_known_*` přidává {@see amountErrors()}. */
     private const AMOUNT_FIELDS = [
@@ -1151,6 +1158,9 @@ final class TaxReturnService
     {
         $amount = $body['amount'] ?? null;
         self::assertAdvanceAmount($amount, self::INVALID_ADVANCE_DECISION, self::ADVANCE_REQUIRED);
+        if (self::textTooLong($body['note'] ?? '', 255)) {
+            throw new TaxReturnException('advance_note_invalid', self::INVALID_ADVANCE_NOTE, 422, fields: ['note' => self::TEXT_INVALID]);
+        }
         $choice = static fn (string $key, string $default): string => match (true) {
             !array_key_exists($key, $body) => $default,
             is_string($body[$key]) => $body[$key],
@@ -1246,12 +1256,15 @@ final class TaxReturnService
 
     /**
      * E9/#43 — hromadné „vše zaplaceno" pro rok/typ (volitelně druh) + předvyplnění
-     * přiznání. @return array<string,mixed>
+     * přiznání. Prázdný druh znamená všechny, neznámý se odmítne. @return array<string,mixed>
      */
-    public function confirmAllAdvancesPaid(int $supplierId, int $periodYear, string $type, ?string $kind): array
+    public function confirmAllAdvancesPaid(int $supplierId, int $periodYear, string $type, mixed $kind): array
     {
         $this->assertType($type);
-        $kind = in_array($kind, ['tax', 'social', 'health'], true) ? $kind : null;
+        $kind = StorableAmount::isBlank($kind) ? null : $kind;
+        if ($kind !== null && !in_array($kind, ['tax', 'social', 'health'], true)) {
+            throw new TaxReturnException('advance_kind_invalid', self::INVALID_ADVANCE_CONFIRMATION, 422, fields: ['kind' => self::ADVANCE_KIND_INVALID]);
+        }
         return $this->withReturnLock($supplierId, $periodYear, $type, function () use ($supplierId, $periodYear, $type, $kind): array {
             $count = $this->advanceSchedules->confirmAllPaidManual($supplierId, $type, $periodYear, $kind);
             return $this->advancesResultWithPrefill($supplierId, $periodYear, $type) + ['confirmed' => $count];
@@ -3152,11 +3165,79 @@ final class TaxReturnService
     {
         $items = self::itemErrors($type, $inputs, $nonprofit);
         $amounts = self::amountErrors($type, $inputs, $variant);
-        $dates = self::dateErrors($type, $inputs, $variant, $stored);
+        $dates = self::dateErrors($type, $inputs, $variant, $stored) + self::detailErrors($type, $inputs, $variant, $stored);
         if ($items !== [] || $amounts !== [] || $dates !== []) {
             $message = $dates !== [] ? self::INVALID_DATA : ($amounts === [] ? self::INVALID_ITEMS : self::INVALID_AMOUNTS);
             throw new TaxReturnException('tax_return_items_invalid', $message, 422, fields: $items + $amounts + $dates);
         }
+    }
+
+    /**
+     * Texty a volby, které by {@see sanitizeInputs()} ořízla nebo nahradila výchozí hodnotou.
+     *
+     * @param array<string,mixed> $inputs
+     * @param array<string,mixed> $stored
+     * @return array<string,string>
+     */
+    private static function detailErrors(string $type, array $inputs, string $variant, array $stored): array
+    {
+        $errors = [];
+        $texts = ['notes' => 2000] + ($type === 'po' ? ['nace_code' => 10] : []) + ($variant === 'radne' ? [] : ['amend_reason' => 2000]);
+        foreach ($texts as $field => $max) {
+            if (($inputs[$field] ?? null) !== ($stored[$field] ?? null) && self::textTooLong($inputs[$field] ?? '', $max)) {
+                $errors[$field] = self::TEXT_INVALID;
+            }
+        }
+        if ($type === 'po') {
+            $account = $inputs['bank_account_id'] ?? null;
+            if (!StorableAmount::isBlank($account) && filter_var($account, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) {
+                $errors['bank_account_id'] = self::BANK_ACCOUNT_INVALID;
+            }
+            $flag = $inputs['puz_to_registry'] ?? null;
+            if ($flag !== null && (!is_scalar($flag) || filter_var($flag, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === null)) {
+                $errors['puz_to_registry'] = self::FLAG_INVALID;
+            }
+            foreach (['foreign_exempt_items', 'separate_base_items'] as $list) {
+                foreach (is_array($inputs[$list] ?? null) ? $inputs[$list] : [] as $i => $row) {
+                    if (is_array($row) && is_string($row['text'] ?? null) && self::textTooLong($row['text'], 255)) {
+                        $errors["{$list}.{$i}.text"] = self::TEXT_INVALID;
+                    }
+                }
+            }
+            return $errors;
+        }
+        $rental = is_array($inputs['s9_rental'] ?? null) ? $inputs['s9_rental'] : [];
+        if (!StorableAmount::isBlank($rental['expense_mode'] ?? null) && !in_array($rental['expense_mode'], ['actual', 'pausal'], true)) {
+            $errors['s9_rental.expense_mode'] = self::CHOICE_INVALID;
+        }
+        foreach (is_array($inputs['s10_items'] ?? null) ? $inputs['s10_items'] : [] as $i => $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $text = $item['text'] ?? ($item['kind'] ?? '');
+            $kind = $item['kind_code'] ?? null;
+            // Starší klient posílal v `kind_code` volný popis, bez textu se zachrání do něj ({@see section10Items()}).
+            $legacyText = is_string($kind) && StorableAmount::isBlank($text) && mb_strlen(trim($kind)) > 1;
+            if (!StorableAmount::isBlank($kind) && !$legacyText && (!is_scalar($kind) || Section10Codebook::normalizeKind($kind) === '')) {
+                $errors["s10_items.{$i}.kind_code"] = self::CHOICE_INVALID;
+            }
+            $code = $item['code'] ?? null;
+            if (!StorableAmount::isBlank($code) && (!is_scalar($code) || Section10Codebook::normalizeCode($code) === '')) {
+                $errors["s10_items.{$i}.code"] = self::CHOICE_INVALID;
+            }
+            if (self::textTooLong($legacyText ? $kind : $text, 255)) {
+                $errors["s10_items.{$i}.text"] = self::TEXT_INVALID;
+            }
+            if (self::textTooLong($item['evidence_ref'] ?? '', 190)) {
+                $errors["s10_items.{$i}.evidence_ref"] = self::TEXT_INVALID;
+            }
+        }
+        return $errors;
+    }
+
+    private static function textTooLong(mixed $value, int $max): bool
+    {
+        return !is_scalar($value) || mb_strlen(trim((string) $value)) > $max;
     }
 
     /**
