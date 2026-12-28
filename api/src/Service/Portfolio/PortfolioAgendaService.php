@@ -18,6 +18,7 @@ use MyInvoice\Service\Oss\OssLedgerService;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetException;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzDeadlinePolicy;
 use MyInvoice\Service\Report\CzechWorkingDays;
+use MyInvoice\Service\Report\TaxReportLink;
 use PDO;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -437,12 +438,25 @@ final class PortfolioAgendaService
         return $period + [
             'source_status' => $verified, 'source_at' => $source['at'] ?? null, 'source_count' => $source['count'] ?? null,
             'default_reason' => $defaultReason,
-            'source_link' => $source['link'] ?? $definition['link'] ?? null,
+            'source_link' => $source['link'] ?? $this->agendaLink($definition, $code, $period),
             'manual_status' => $manual, 'completed' => $completed, 'attention' => $attention,
             'computed_deadline' => $computed, 'deadline' => $due, 'days_until_deadline' => $days,
             'deadline_override' => $state['deadline_override'] ?? null, 'deadline_reason' => $state['deadline_reason'] ?? null,
             'note' => $state['note'] ?? null, 'row_version' => (int) ($state['row_version'] ?? 0),
         ];
+    }
+
+    /**
+     * Odkaz agendy bez vlastního zdroje. Roční přiznání nese rok agendy: přiznání se podává pod
+     * označením období, tedy i u hospodářského roku pod rokem jeho začátku. Bez roku by se
+     * otevřel naposledy zvolený nebo výchozí rok.
+     */
+    private function agendaLink(array $definition, string $code, array $period): ?string
+    {
+        if (!in_array($code, ['corporate_tax', 'personal_tax', 'social_insurance', 'health_insurance'], true)) {
+            return $definition['link'] ?? null;
+        }
+        return TaxReportLink::forPeriod($definition['link'], ['year' => (int) substr($period['start'], 0, 4), 'month' => null, 'quarter' => null]);
     }
 
     private function source(array $facts, int $supplierId, string $code, array $period): array
@@ -471,6 +485,7 @@ final class PortfolioAgendaService
         if ($code === 'tax_advances') {
             $total = $paid = 0;
             $nextDue = null;
+            $periodYear = null;
             foreach ($facts[$code][$supplierId] ?? [] as $date => $row) {
                 if ($date < $period['start'] || $date > $period['end']) {
                     continue;
@@ -478,10 +493,15 @@ final class PortfolioAgendaService
                 $total += (int) $row['total'];
                 $paid += (int) $row['completed'];
                 if ((int) $row['completed'] < (int) $row['total']) {
-                    $nextDue ??= $date;
+                    if ($nextDue === null) {
+                        $nextDue = $date;
+                        $periodYear = (int) $row['period_year'];
+                    }
                 }
+                $periodYear ??= (int) $row['period_year'];
             }
-            return $total > 0 ? ['status' => $paid === $total ? 'paid' : 'in_progress', 'due_on' => $nextDue] : [];
+            return $total > 0 ? ['status' => $paid === $total ? 'paid' : 'in_progress', 'due_on' => $nextDue,
+                'link' => TaxReportLink::forPeriod('/reports/income-tax', ['year' => $periodYear, 'month' => null, 'quarter' => null]) . '&tab=zalohy'] : [];
         }
         if (in_array($code, ['payroll', 'jmhz'], true) && isset($facts[$code][$supplierId][$period['start']])) {
             $value = $facts[$code][$supplierId][$period['start']];
