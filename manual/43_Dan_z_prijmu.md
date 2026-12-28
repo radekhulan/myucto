@@ -767,7 +767,8 @@ Zálohy se **nepárují na doklady**, jen na bankovní pohyby - proto je nutné 
   z předpisů roku 2026 patří u kalendářního roku na daň za rok 2027.
 - Opožděná záloha se započte, jen když byla **zaplacená do lhůty pro podání přiznání**. Aplikace bere
   datum z pole **Lhůta pro podání přiznání**. Když je prázdné, počítá čtyři měsíce od konce období,
-  s daňovým poradcem evidovaným v nastavení firmy šest měsíců.
+  s daňovým poradcem evidovaným v nastavení firmy šest měsíců. U hospodářského roku platí šest měsíců
+  i pro firmu s povinným auditem.
 - Zálohy, které se nezapočetly, vypíše upozornění u náhledu přiznání s částkou, splatností a datem
   úhrady. Platí-li pro vás jiná lhůta (například kvůli auditu), vyplňte ji. Částku můžete zadat i ručně
   do pole **Zaplacené zálohy na daň**, ruční údaj má vždy přednost.
@@ -1157,7 +1158,7 @@ podávacího XML. V těchto případech přepište údaje do formuláře institu
 ### 43.11.17 Termíny podání
 
 - **Daň z příjmů FO (bez poradce):** **1. 4.** následujícího roku · **elektronicky:** **1. 5.**, připadne-li na víkend nebo svátek, nejbližší následující pracovní den (v roce 2026 tedy 4. 5.), **s poradcem:** **1. 7.**
-- **Daň z příjmů PO:** dle účetního období (řádně 1. 4., s auditem/poradcem 1. 7.)
+- **Daň z příjmů PO:** dle účetního období (řádně 1. 4., s auditem/poradcem 1. 7.). U hospodářského roku se počítá od konce účetního období: tři měsíce, elektronicky čtyři, s daňovým poradcem nebo povinným auditem šest. Za období do 30. 6. 2026 je tedy termín 1. 10. 2026, elektronicky 2. 11. 2026 a s poradcem nebo auditem 4. 1. 2027. Stejně aplikace počítá termín v [Daňovém kalendáři](10_Prehled.md#10107-danovy-kalendar), splatnost doplatku na Přehledu i termín v Přehledu firem. Povinný audit bere z nastavení účetnictví firmy.
 - **Přehledy pojistného OSVČ:** do **1 měsíce** po lhůtě pro daňové přiznání.
 
 Lhůtu 1. 7. prodlužuje jen zastoupení daňovým poradcem nebo advokátem (kód

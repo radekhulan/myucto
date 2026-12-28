@@ -485,9 +485,9 @@ final class UnsupportedCaseDetector
                     . $period['ends_on'] . '), do přiznání jde typ zdaňovacího období „B" '
                     . '(§ 21a písm. b) ZDP). Sazba daně a roční konstanty přiznání se berou z roku, '
                     . 've kterém zdaňovací období začalo (§ 21 odst. 7 ZDP), zálohy navazují na konec '
-                    . 'období. Lhůtu pro podání aplikace z hospodářského roku neodvozuje.',
-                'action' => 'Zadejte lhůtu pro podání (do konce 3. měsíce po skončení zdaňovacího '
-                    . 'období, § 136 daňového řádu, s poradcem nebo auditem později) a ověřte zálohy.',
+                    . 'období. Lhůtu pro podání aplikace počítá od konce období: tři měsíce, elektronicky čtyři, '
+                    . 's daňovým poradcem nebo povinným auditem šest (§ 136 odst. 1 a 2 daňového řádu).',
+                'action' => 'Ověřte zálohy. Platí-li pro vás jiná lhůta, vyplňte pole Lhůta pro podání přiznání.',
             ];
 
             return;

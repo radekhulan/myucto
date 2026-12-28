@@ -21,6 +21,7 @@ use MyInvoice\Service\Accounting\UnbookedDocumentsCounter;
 use MyInvoice\Service\License\CommercialFeatureAccess;
 use MyInvoice\Service\License\LicenseService;
 use MyInvoice\Service\License\LicenseState;
+use MyInvoice\Service\Tax\Return\DppoFilingDeadline;
 use MyInvoice\Service\Tax\Return\TaxRepresentationService;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
 use MyInvoice\Service\Tax\VatPaymentInstruction;
@@ -2375,9 +2376,9 @@ final class CrmAggregationService
 
     /**
      * Doplatek/přeplatek DPPO pro action item 4c — viz volání v actionItems(). Zkusí
-     * nejdřív PŘEDCHOZÍ rok (finalizovaný = skutečná povinnost, splatnost už běží
-     * nebo proběhla); pokud tam není nezaplacený doplatek, zkusí živou projekci
-     * BĚŽÍCÍHO roku (draft). Vrací null, když ani jeden nemá kladný (nezaplacený)
+     * nejdřív naposledy SKONČENÉ účetní období (finalizované = skutečná povinnost, splatnost
+     * už běží nebo proběhla); pokud tam není nezaplacený doplatek, zkusí živou projekci
+     * BĚŽÍCÍHO období (draft). Vrací null, když ani jeden nemá kladný (nezaplacený)
      * doplatek, nebo když $taxReturns není k dispozici (viz konstruktor).
      */
     /**
@@ -2435,28 +2436,39 @@ final class CrmAggregationService
         if ($this->taxReturns === null) {
             return null;
         }
-        $y = (int) $now->format('Y');
-        $prevYear = $y - 1;
-
-        $prev = $this->safeBalancePreview($supplierId, $prevYear, 'po', $sideEffects);
-        if ($prev !== null && $prev['balance_due'] > 0.5) {
-            $deadline = $this->dppoDeadlineFromInput($supplierId, $prev['filing_deadline_input'], $y);
-            return $this->buildDppoBalanceDueItem($prev['balance_due'], $deadline, $now, $prevYear);
+        $today = $now->format('Y-m-d');
+        $yearAgo = $now->modify('-1 year')->format('Y-m-d');
+        $ended = $running = null;
+        foreach ((new DppoFilingDeadline($this->db))->periods($supplierId, $today) as $period) {
+            if ($period['ends_on'] < $today) {
+                $ended = $period['ends_on'] >= $yearAgo ? $period : null;
+            } elseif ($period['starts_on'] <= $today) {
+                $running = $period;
+            }
         }
 
-        if ($this->currentDppoDeadlineIsDistant($supplierId, $y, $now)) {
+        if ($ended !== null) {
+            $prev = $this->safeBalancePreview($supplierId, $ended['year'], 'po', $sideEffects);
+            if ($prev !== null && $prev['balance_due'] > 0.5) {
+                $deadline = $this->dppoDeadlineForPeriod($supplierId, $prev['filing_deadline_input'], $ended['ends_on']);
+                return $this->buildDppoBalanceDueItem($prev['balance_due'], $deadline, $now, $ended['year']);
+            }
+        }
+
+        if ($running === null || $this->currentDppoDeadlineIsDistant($supplierId, $running, $now)) {
             return null;
         }
 
-        $current = $this->safeBalancePreview($supplierId, $y, 'po', $sideEffects);
+        $current = $this->safeBalancePreview($supplierId, $running['year'], 'po', $sideEffects);
         if ($current !== null && $current['balance_due'] > 0.5) {
-            $deadline = $this->dppoDeadlineFromInput($supplierId, $current['filing_deadline_input'], $y + 1);
-            return $this->buildDppoBalanceDueItem($current['balance_due'], $deadline, $now, $y);
+            $deadline = $this->dppoDeadlineForPeriod($supplierId, $current['filing_deadline_input'], $running['ends_on']);
+            return $this->buildDppoBalanceDueItem($current['balance_due'], $deadline, $now, $running['year']);
         }
         return null;
     }
 
-    private function currentDppoDeadlineIsDistant(int $supplierId, int $year, \DateTimeImmutable $now): bool
+    /** @param array{year:int, starts_on:string, ends_on:string} $period */
+    private function currentDppoDeadlineIsDistant(int $supplierId, array $period, \DateTimeImmutable $now): bool
     {
         try {
             $stmt = $this->db->pdo()->prepare(
@@ -2465,15 +2477,15 @@ final class CrmAggregationService
                   WHERE supplier_id = ? AND year = ? AND taxpayer_type = 'po'
                     AND variant = 'radne' AND variant_seq = 1"
             );
-            $stmt->execute([$supplierId, $year]);
+            $stmt->execute([$supplierId, $period['year']]);
             $row = $stmt->fetch(\PDO::FETCH_ASSOC);
             if ($row === false) {
                 return true;
             }
-            $deadline = $this->dppoDeadlineFromInput(
+            $deadline = $this->dppoDeadlineForPeriod(
                 $supplierId,
                 trim((string) ($row['filing_deadline'] ?? '')),
-                $year + 1,
+                $period['ends_on'],
             );
             return (int) $now->diff(new \DateTimeImmutable($deadline))->format('%r%a') > 14;
         } catch (\Throwable) {
@@ -2494,8 +2506,18 @@ final class CrmAggregationService
         }
     }
 
+    /** Splatnost doplatku DPPO za účetní období končící $endsOn; ruční vstup má přednost. */
+    public function dppoDeadlineForPeriod(int $supplierId, string $manualDeadline, string $endsOn): string
+    {
+        if (DppoFilingDeadline::endsWithCalendarYear($endsOn) || preg_match('/^\d{4}-\d{2}-\d{2}$/', $manualDeadline) === 1) {
+            return $this->dppoDeadlineFromInput($supplierId, $manualDeadline, (int) substr($endsOn, 0, 4) + 1);
+        }
+
+        return (new DppoFilingDeadline($this->db))->forPeriodEnd($supplierId, $endsOn);
+    }
+
     /**
-     * Splatnost doplatku = lhůta podání přiznání. Ruční vstup (`filing_deadline`) má
+     * Splatnost doplatku za kalendářní rok = lhůta podání přiznání. Ruční vstup (`filing_deadline`) má
      * VŽDY přednost — účetní ho zadala schválně a lépe zná konkrétní případ. Bez
      * ručního vstupu: byla-li firma podle evidence zastoupení (TaxRepresentationService)
      * zastoupena daňovým poradcem nebo advokátem (kód 4b/4c, jiný zástupce lhůtu
@@ -2844,6 +2866,7 @@ final class CrmAggregationService
      * nemá takový příznak v nastavení (audit ověřil), termín 1. 7. s poradcem se
      * proto nezobrazuje. Ukazujeme papírový (1. 4.) i elektronický (~1.–2. 5.,
      * posunuto z pevného svátku 1. 5. na nejbližší pracovní den) termín zvlášť.
+     * Hospodářský rok počítá obojí od konce účetního období ({@see DppoFilingDeadline}).
      * Vynechává OSVČ v paušálním režimu (flat_tax_band <> 'none') — ty DPFO nepodávají.
      *
      * @return list<array<string,mixed>>
@@ -2984,40 +3007,46 @@ final class CrmAggregationService
             $y = (int) $now->format('Y');
             $formCode = $taxpayerType === 'po' ? 'dppdp9' : 'dpfdp5';
             $taxLabel = $taxpayerType === 'po' ? 'DPPO' : 'DPFO';
-            $periodYear = $y - 1;
-            $period = ['year' => $periodYear, 'month' => null, 'quarter' => null];
-
-            // Obě varianty sdílí stejný archiv (jedno podání za period_year) — vypočti jednou.
-            $sub = $this->submittedAt($supplierId, $formCode, $periodYear, null, null);
-
-            $paperDate = sprintf('%04d-04-01', $y);
-            $paperDays = (int) $now->diff(new \DateTimeImmutable($paperDate))->format('%r%a');
-            if ($paperDays >= -3 && $paperDays <= $maxDaysAhead) {
-                $items[] = [
-                    'type'         => 'income_tax_deadline',
-                    'title'        => "Přiznání $taxLabel (papírově)",
-                    'deadline'     => $paperDate,
-                    'days'         => $paperDays,
-                    'link'         => TaxReportLink::forPeriod('/reports/income-tax', $period),
-                    'period'       => $period,
-                    'submitted'    => $sub !== null,
-                    'submitted_at' => $sub,
-                ];
+            // Termín přiznání za kalendářní rok; u DPPO jen když v něm účetní období skončilo.
+            $calendarYear = [$y - 1, sprintf('%04d-04-01', $y), $this->nextBusinessDayCz(sprintf('%04d-05-01', $y))];
+            $filings = $taxpayerType === 'po' ? [] : [$calendarYear];
+            if ($taxpayerType === 'po') {
+                foreach ((new DppoFilingDeadline($this->db))->periods($supplierId, $today) as $p) {
+                    if ($p['ends_on'] >= $today) {
+                        continue;
+                    }
+                    if (!DppoFilingDeadline::endsWithCalendarYear($p['ends_on'])) {
+                        $filings[] = [$p['year'], DppoFilingDeadline::paper($p['ends_on']), DppoFilingDeadline::electronic($p['ends_on'])];
+                    } elseif ((int) substr($p['ends_on'], 0, 4) === $y - 1) {
+                        $filings[] = [$p['year']] + $calendarYear;
+                    }
+                }
             }
-
-            $elecDate = $this->nextBusinessDayCz(sprintf('%04d-05-01', $y));
-            $elecDays = (int) $now->diff(new \DateTimeImmutable($elecDate))->format('%r%a');
-            if ($elecDays >= -3 && $elecDays <= $maxDaysAhead) {
-                $items[] = [
-                    'type'         => 'income_tax_deadline',
-                    'title'        => "Přiznání $taxLabel (elektronicky)",
-                    'deadline'     => $elecDate,
-                    'days'         => $elecDays,
-                    'link'         => TaxReportLink::forPeriod('/reports/income-tax', $period),
-                    'period'       => $period,
-                    'submitted'    => $sub !== null,
-                    'submitted_at' => $sub,
-                ];
+            foreach ($filings as [$periodYear, $paperDate, $elecDate]) {
+                $period = ['year' => $periodYear, 'month' => null, 'quarter' => null];
+                $sub = null;
+                $subLoaded = false;
+                foreach (['papírově' => $paperDate, 'elektronicky' => $elecDate] as $way => $deadline) {
+                    $days = (int) $now->diff(new \DateTimeImmutable($deadline))->format('%r%a');
+                    if ($days < -3 || $days > $maxDaysAhead) {
+                        continue;
+                    }
+                    // Obě varianty sdílí stejný archiv (jedno podání za period_year) — vypočti jednou.
+                    if (!$subLoaded) {
+                        $sub = $this->submittedAt($supplierId, $formCode, $periodYear, null, null);
+                        $subLoaded = true;
+                    }
+                    $items[] = [
+                        'type'         => 'income_tax_deadline',
+                        'title'        => "Přiznání $taxLabel ($way)",
+                        'deadline'     => $deadline,
+                        'days'         => $days,
+                        'link'         => TaxReportLink::forPeriod('/reports/income-tax', $period),
+                        'period'       => $period,
+                        'submitted'    => $sub !== null,
+                        'submitted_at' => $sub,
+                    ];
+                }
             }
         }
 

@@ -68,7 +68,7 @@ final class PaidTaxAdvances
     /**
      * Lhůta pro podání přiznání za rok: ručně zadaná v řádném přiznání, jinak ze zákona
      * (§ 136 odst. 2 DŘ) počítaná od konce období: s daňovým poradcem šest měsíců, jinak
-     * čtyři (elektronické podání). Dodatečné přiznání lhůtu řádného nemění.
+     * čtyři (elektronické podání). Hospodářský rok počítá {@see DppoFilingDeadline}. Dodatečné přiznání lhůtu řádného nemění.
      */
     public function filingDeadline(int $supplierId, string $type, int $year): string
     {
@@ -76,8 +76,12 @@ final class PaidTaxAdvances
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $manual) === 1) {
             return $manual;
         }
+        $endsOn = $this->period($supplierId, $type, $year)[1];
+        if ($type === 'po' && !DppoFilingDeadline::endsWithCalendarYear($endsOn)) {
+            return (new DppoFilingDeadline($this->db))->forPeriodEnd($supplierId, $endsOn);
+        }
         $deadlines = (array) ($this->constants->forYear($year)['filing_deadlines'] ?? []);
-        $nextStart = self::periodAfter($this->period($supplierId, $type, $year)[1])[0];
+        $nextStart = self::periodAfter($endsOn)[0];
         $advisor = TaxRepresentationService::isTaxAdvisor(TaxRepresentationService::statusAt(
             $this->db->pdo(),
             $supplierId,

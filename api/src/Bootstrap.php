@@ -719,7 +719,7 @@ final class Bootstrap
                 // a náhled doplatku daně (~450 ms) se počítá při každém načtení znovu.
                 $c->get(\MyInvoice\Infrastructure\Cache\EntityCache::class),
                 // §29/2 DŘ — zastoupení daňovým poradcem posouvá lhůtu DPPO na 1. 7.
-                // (§136/2 DŘ, viz CrmAggregationService::dppoDeadlineFromInput()).
+                // (§136/2 DŘ, viz CrmAggregationService::dppoDeadlineForPeriod()).
                 $c->get(\MyInvoice\Service\Tax\Return\TaxRepresentationService::class),
                 $c->get(\MyInvoice\Service\Invoice\OverduePolicy::class),
             ),
