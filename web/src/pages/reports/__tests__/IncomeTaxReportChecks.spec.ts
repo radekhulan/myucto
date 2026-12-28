@@ -570,7 +570,7 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     const w = await mountPage({ ...makeState('po'), prefinalize_check: checks([
       { key: 'nonprofit_notes', severity: 'blocker', ok: false, value: { missing: 30, period_id: 77 } },
     ]) })
-    expect(w.text()).toContain('30')
+    expect(w.text()).toContain('taxReturn.check_nonprofit_notes_missing')
     expect(w.find('[data-testid="nonprofit-notes-open"]').exists()).toBe(true)
   })
 
