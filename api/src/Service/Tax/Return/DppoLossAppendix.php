@@ -20,13 +20,13 @@ final class DppoLossAppendix
     {
         if ($type !== 'po') throw new \InvalidArgumentException('DPPO appendix requires a corporate taxpayer.');
         $requestedCents = TaxLossAllocationPlan::cents($requested);$rows=[];
-        $relevant=array_values(array_filter($losses,static fn(array$loss):bool=>TaxLossAllocationPlan::eligibleOrigin((int)($loss['origin_year']??0),$year,$carryYears,$carrybackYears,$transitional)));
+        $relevant=array_values(array_filter($losses,static fn(array$loss):bool=>TaxLossAllocationPlan::eligibleLoss($loss,$year,$carryYears,$carrybackYears,$transitional)));
         if($relevant===[]&&bccomp($requestedCents,'0',0)===0&&bccomp(TaxLossAllocationPlan::cents($yearLoss),'0',0)===0){$card=['version'=>1,'period'=>['starts_on'=>$period['starts_on']??null,'ends_on'=>$period['ends_on']??null],'rows'=>[],'applied_cents'=>'0','remaining_cents'=>'0'];return$card+['proof_hash'=>NonprofitTaxRules::hash($card)];}
         foreach($relevant as&$loss){$loss['applied']=$loss['applied']??($loss['applied_before_period']??0);$loss['carried_back']=$loss['carried_back']??0;}unset($loss);
         $plan=TaxLossAllocationPlan::build($relevant,$year,$requested,$carryYears,$carrybackYears,$carrybackLimit,$transitional);
         if(($plan['unallocated_cents']??null)!=='0')throw new TaxReturnException('loss_allocation_insufficient','Vypočtený odpočet ztráty nelze celý přiřadit k doloženým obdobím přílohy E.',409);
         // Až po krytí: nekrytý odečet je neplatný i v období, pro které přílohu sestavit nejde.
-        if (($period['starts_on'] ?? null) !== sprintf('%04d-01-01', $year) || ($period['ends_on'] ?? null) !== sprintf('%04d-12-31', $year)) self::unsupported();
+        if (!self::date($period['starts_on'] ?? null) || !self::date($period['ends_on'] ?? null) || !TaxPeriodShape::matchesLabel($period['starts_on'], $period['ends_on'], $year)) self::unsupported();
         $chunks=array_column($plan['chunks'],'amount_cents','loss_id');
         foreach ($relevant as $loss) {
             $origin=(int)($loss['origin_year']??0);
@@ -50,14 +50,14 @@ final class DppoLossAppendix
      * vzniku se bere z evidence (ručně zaevidovaná ztráta), jinak z účetního období MyÚčta
      * daného roku, jinak kalendářní rok. Na rozdíl od {@see build()} (nativní 504 s neměnným
      * podkladem) nevyžaduje doklad období podepsaný finálním přiznáním MyÚčta, proto karta
-     * nese `basis: ledger` a smí mít hospodářský rok vzniku.
+     * nese `basis: ledger`.
      *
      * @param list<array<string,mixed>> $losses řádky {@see TaxLossService::dppoLedgerAppendixCard()}
      */
     public static function buildLedger(int $year, array $period, array $losses, float $requested, float $yearLoss, int $carryYears, int $carrybackYears = 0, float $carrybackLimit = 0.0, ?int $transitional = null): array
     {
         $requestedCents = TaxLossAllocationPlan::cents($requested);
-        $relevant = array_values(array_filter($losses, static fn (array $loss): bool => TaxLossAllocationPlan::eligibleOrigin((int) ($loss['origin_year'] ?? 0), $year, $carryYears, $carrybackYears, $transitional)));
+        $relevant = array_values(array_filter($losses, static fn (array $loss): bool => TaxLossAllocationPlan::eligibleLoss($loss, $year, $carryYears, $carrybackYears, $transitional)));
         $rows = [];
         if ($relevant !== [] || bccomp($requestedCents, '0', 0) !== 0) {
             foreach ($relevant as &$loss) {
@@ -106,7 +106,7 @@ final class DppoLossAppendix
             foreach(['amount_cents','applied_before_cents','applied_cents','remaining_cents']as$key){self::whole($row[$key]??null);if(bccomp($row[$key],'0',0)<0)self::invalid();}
             $used=bcadd($row['applied_before_cents'],$row['applied_cents'],0);if(bccomp($used,$row['amount_cents'],0)>0||bccomp(bcadd($used,$row['remaining_cents'],0),$row['amount_cents'],0)>0)self::invalid();
             if($id===null){if($current||$row['starts_on']!==$period['starts_on']||$row['ends_on']!==$period['ends_on']||$row['applied_before_cents']!=='0'||$row['applied_cents']!=='0'||$row['remaining_cents']!==$row['amount_cents'])self::invalid();$current=true;$currentAmount=$row['amount_cents'];}
-            elseif(($card['basis']??null)!=='ledger'&&($row['starts_on']!==substr($row['starts_on'],0,4).'-01-01'||$row['ends_on']!==substr($row['starts_on'],0,4).'-12-31'))self::invalid();
+            elseif(($card['basis']??null)!=='ledger'&&!TaxPeriodShape::matchesLabel($row['starts_on'],$row['ends_on'],(int)substr($row['starts_on'],0,4)))self::invalid();
             $applied=bcadd($applied,$row['applied_cents'],0);$remaining=bcadd($remaining,$row['remaining_cents'],0);
         }
         if($applied!==$card['applied_cents']||$remaining!==($card['remaining_cents']??null)||$currentAmount!==TaxLossAllocationPlan::cents($expectedYearLoss))self::invalid();
@@ -170,7 +170,7 @@ final class DppoLossAppendix
     private static function crowns(string $cents):string
     {return bcdiv($cents,'100',0);}
     private static function unsupported():never
-    {throw new TaxReturnException('loss_allocation_period_unsupported','Příloha E je automaticky podporována pouze pro doložený řetězec kalendářních zdaňovacích období.',422);}
+    {throw new TaxReturnException('loss_allocation_period_unsupported','Přílohu E nejde sestavit: hranice účetního období neodpovídají zdaňovacímu období. Opravte je v Nástroje → Uzávěrka.',422);}
     private static function invalid():never
     {throw new TaxReturnException('loss_appendix_proof_invalid','Zmrazený podklad přílohy E nesouhlasí s evidencí a uplatněným odečtem daňové ztráty.',409);}
 }

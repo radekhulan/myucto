@@ -39241,7 +39241,7 @@
         "nonprofit_dppo_bridge_invalid": "Zařazení neodpovídá platnému posouzení zdrojového řádku.",
         "nonprofit_dppo_manual_items_unsupported": "Přiznání 504 nepřijímá ruční úpravy základu z přiznání podle vyhlášky 500.",
         "loss_appendix_period_proof_required": "Evidence obsahuje ztrátu bez dokladu období z finálního přiznání podle vyhlášky 504, přílohu ztrát z ní nejde sestavit. Ručně zaevidovanou ztrátu smažte v přiznání v kartě Daňové ztráty, její úprava nepomůže. Ztrátu stanovenou přiznáním podle vyhlášky 500 příloha nepřijímá.",
-        "loss_allocation_period_unsupported": "Přílohu daňových ztrát umí aplikace sestavit jen pro kalendářní zdaňovací období.",
+        "loss_allocation_period_unsupported": "Hranice účetního období neodpovídají zdaňovacímu období, přílohu daňových ztrát proto nejde sestavit. Opravte je v Nástroje → Uzávěrka.",
         "nonprofit_dppo_depreciation_invalid": "Odpisová úprava neodpovídá potvrzenému daňovému odpisu a zaúčtovaným účetním odpisům majetku."
       }
     },

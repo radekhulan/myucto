@@ -439,8 +439,8 @@ export interface OpeningLossInput {
   amount: number
   applied_before: number
   applied_until_year: number | null
-  starts_on: string
-  ends_on: string
+  starts_on: string | null
+  ends_on: string | null
   reason: string
 }
 

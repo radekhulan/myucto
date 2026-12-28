@@ -39241,7 +39241,7 @@
         "nonprofit_dppo_bridge_invalid": "The classification does not match the current assessment of the source line.",
         "nonprofit_dppo_manual_items_unsupported": "A Decree 504 return does not accept manual tax base adjustments from a Decree 500 return.",
         "loss_appendix_period_proof_required": "The register contains a loss without a period record from a final Decree 504 return, so the loss appendix cannot be prepared. Delete a manually recorded loss in the Tax losses card of the return; editing it does not help. The appendix does not accept a loss established by a Decree 500 return.",
-        "loss_allocation_period_unsupported": "The application can prepare the tax loss appendix only for a calendar tax period.",
+        "loss_allocation_period_unsupported": "The accounting period does not match a tax period, so the tax loss appendix cannot be prepared. Correct its dates under Tools → Closing.",
         "nonprofit_dppo_depreciation_invalid": "The depreciation adjustment does not match the confirmed tax depreciation and the posted accounting depreciation of the asset."
       }
     },

@@ -20,6 +20,8 @@ final class TaxProfileInput
     private const CHOICE = 'Vyberte hodnotu ze seznamu.';
     private const SHAPE = 'Údaj má nesprávný tvar.';
     private const MONTH = 'Měsíc zadejte jako číslo od 1 do 12.';
+    private const MONTH_TWICE = 'Měsíc je zadaný dvakrát, ponechte ho jen jednou.';
+    private const FLAG = 'Zadejte ano, nebo ne.';
     private const SPOUSE_MONTHS = 'Zadejte aspoň jeden měsíc, nebo manželku či manžela odeberte.';
     private const BIRTH_NUMBER = 'Rodné číslo zadejte jako 9 nebo 10 číslic, případně s lomítkem.';
     public const IDENTITY = 'Zadejte rodné číslo, nebo datum narození.';
@@ -39,6 +41,13 @@ final class TaxProfileInput
     ];
     private const MONTH_COUNTS = ['mortgage_months', 'disability_12_months', 'disability_3_months', 'ztpp_months', 'eet_surcharge_months', 'student_months'];
 
+    /** Přepínače ano/ne na všech úrovních profilu. */
+    private const FLAGS = [
+        'use_actual_expenses', 'is_secondary', 'spouse_credit', 'mortgage_pre_2021', 'sales_evidence_credit', 'sickness_insured',
+        'shared_household_proved', 'other_parent_not_claimed_proved', 'child_under_three_proved', 'income_proved',
+        'birth_number_clear', 'claimed', 'ztpp', 'social_participates', 'health_minimum_applies', 'state_insured', 'employed', 'new_osvc',
+    ];
+
     /** @var array<string,string> */
     private array $errors = [];
 
@@ -47,14 +56,40 @@ final class TaxProfileInput
     /**
      * @param array<string,mixed> $data
      * @param array<string,mixed>|null $stored uložený profil
+     * @return array<string,mixed> vstup s přepínači převedenými na true/false
      */
-    public static function assertValid(array $data, ?array $stored): void
+    public static function validated(array $data, ?array $stored): array
     {
         $check = new self();
+        $data = $check->flags('', $data);
         $check->profile($data, $stored ?? []);
         if ($check->errors !== []) {
             throw new InvalidTaxProfileException($check->errors);
         }
+        return $data;
+    }
+
+    /**
+     * Text „false" je ne: PHP by ho jinak bralo jako vyplněnou hodnotu, tedy ano.
+     *
+     * @param array<string|int,mixed> $data
+     * @return array<string|int,mixed>
+     */
+    private function flags(string $at, array $data): array
+    {
+        foreach ($data as $key => $value) {
+            if (is_string($key) && in_array($key, self::FLAGS, true)) {
+                $flag = filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
+                if (!is_bool($flag)) {
+                    $this->errors[$at . $key] = self::FLAG;
+                    $flag = false;
+                }
+                $data[$key] = $flag;
+            } elseif (is_array($value)) {
+                $data[$key] = $this->flags($at . $key . '.', $value);
+            }
+        }
+        return $data;
     }
 
     /** @param array<string,mixed> $data @param array<string,mixed> $stored */
@@ -91,11 +126,12 @@ final class TaxProfileInput
             $at = "children.{$i}.";
             $this->person($at, $row);
             $this->amount($at, $row, $this->storedRow($stored, 'children', $row), 'preschool_expenses', self::MAX_SHORT);
+            $claimed = [];
             foreach ($this->rows($row, 'months') as $j => $month) {
                 if (empty($month['claimed'])) {
                     continue;
                 }
-                $this->month("{$at}months.{$j}.", $month);
+                $this->month("{$at}months.{$j}.", $month, $claimed);
                 $this->integer("{$at}months.{$j}.", $month, [], 'order', 1, 3, 'Pořadí dítěte zadejte jako číslo od 1 do 3.');
             }
         }
@@ -111,10 +147,11 @@ final class TaxProfileInput
         } elseif (isset($data['spouse_claim'])) {
             $this->errors['spouse_claim'] = self::SHAPE;
         }
+        $seen = [];
         $storedMonths = array_column($this->rows($stored, 'osvc_months'), null, 'month');
         foreach ($this->rows($data, 'osvc_months') as $i => $row) {
             $at = "osvc_months.{$i}.";
-            $this->month($at, $row);
+            $this->month($at, $row, $seen);
             $this->choice($at, $row, 'activity_status', self::STATUSES);
             $month = $row['month'] ?? null;
             $this->amount($at, $row, is_int($month) ? ($storedMonths[$month] ?? []) : [], 'assessment_base', StorableAmount::MAX_COLUMN);
@@ -162,13 +199,21 @@ final class TaxProfileInput
         }
     }
 
-    /** @param array<string,mixed> $row */
-    private function month(string $at, array $row): void
+    /** @param array<string,mixed> $row @param array<int,true> $seen už zadané měsíce téhož seznamu */
+    private function month(string $at, array $row, array &$seen): void
     {
         $this->integer($at, $row, [], 'month', 1, 12, self::MONTH);
         if (StorableAmount::isBlank($row['month'] ?? null)) {
             $this->errors[$at . 'month'] = self::MONTH;
         }
+        if (isset($this->errors[$at . 'month'])) {
+            return;
+        }
+        $month = (int) $row['month'];
+        if (isset($seen[$month])) {
+            $this->errors[$at . 'month'] = self::MONTH_TWICE;
+        }
+        $seen[$month] = true;
     }
 
     /** @param array<string,mixed> $row @param list<string> $allowed */

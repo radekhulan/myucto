@@ -487,6 +487,7 @@ Podle § 59 vyhlášky 500/2002 Sb. o ní povinně účtují účetní jednotky 
 ostatní firmy dobrovolně. Krok proto uzavření knih neblokuje; nepotřebujete-li ho, klikněte na **Přeskočit**.
 
 1. Panel ukáže přechodné rozdíly k rozvahovému dni (typicky rozdíl účetní a daňové zůstatkové ceny majetku), sazbu daně platnou pro rok, ve kterém se rozdíly vyrovnají, **Vypočtenou odloženou daň**, zůstatky účtů 481 a 592 a **Návrh zápisu**. Odložená daň se po letech nekumuluje, zápis dorovnává zůstatek 481 na vypočtenou hodnotu.
+   Mezi rozdíly patří i daňová ztráta, kterou ještě půjde odečíst: bez částí uplatněných do konce období a bez ztrát, kterým období pro odečet skončilo. Odečet a nová ztráta uzavíraného roku se do výpočtu dostanou uzamčením přiznání, do té doby na to krok upozorní.
 2. Zkontrolujte nebo upravte **Odloženou daň k zaúčtování**. Kladná částka je závazek (592/481), záporná pohledávka (481/592). Odchylku od výpočtu můžete zdůvodnit.
 3. U pohledávky potvrďte posouzení, že bude dosaženo základu daně, o který ji lze uplatnit (§ 59 odst. 4 vyhlášky). Bez potvrzení se pohledávka nezaúčtuje.
 4. Klikněte na **Zaúčtovat odloženou daň**. Zápis dostane číslo z řady UZ, opakované zaúčtování přepíše týž zápis.

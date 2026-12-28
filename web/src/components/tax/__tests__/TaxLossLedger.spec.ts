@@ -39,4 +39,13 @@ describe('TaxLossLedger.vue', () => {
       await wrapper.get('[data-testid=tax-loss-form]').trigger('submit')
       expect(m.save.mock.calls[0]).toEqual(['po', 2025, 2022, expect.objectContaining({ starts_on, ends_on })])
     })
+  it('jen jedno vyplněné datum nedoplní kalendářním rokem', async () => {
+    const card = { losses: [], available_total: 0, suggested: 0, carry_years: 5 } as unknown as TaxLossCard
+    m.save.mockReset().mockResolvedValue(card)
+    const wrapper = mount(TaxLossLedger, { props: { card, type: 'po', year: 2025, disabled: false, periodStart: '2025-07-01' } })
+    await wrapper.get('[data-testid=tax-loss-add]').trigger('click')
+    await wrapper.findAll('input[type=date]')[1]!.setValue('')
+    await wrapper.get('[data-testid=tax-loss-form]').trigger('submit')
+    expect(m.save.mock.calls[0]).toEqual(['po', 2025, 2024, expect.objectContaining({ starts_on: '2024-07-01', ends_on: null })])
+  })
 })

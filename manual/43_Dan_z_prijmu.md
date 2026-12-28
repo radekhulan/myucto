@@ -825,8 +825,8 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   odeberte tlačítkem **Odstranit z přiznání** a potvrzením. Když přílohu ztrát nejde
   sestavit kvůli evidenci, výpočet uložený odečet použije dál a upozorní jen na evidenci. Ručně zaevidovanou ztrátu
   pak smažte v kartě **Daňové ztráty** na záložce **Úpravy a odpočty**, její úprava nepomůže.
-  Dokud přílohu nejde sestavit, odečet ztráty nejde ani zvýšit. Pro jiné než kalendářní zdaňovací období aplikace
-  přílohu ztrát sestavit neumí: výpočet použijte jako podklad a přiznání podejte přímo na portálu Finanční správy. Ostatní pole můžete mezitím ukládat. Kontrola je
+  Dokud přílohu nejde sestavit, odečet ztráty nejde ani zvýšit. Když hranice účetního období
+  neodpovídají zdaňovacímu období (období nekončí posledním dnem měsíce), opravte je v **Nástroje → Uzávěrka**. Ostatní pole můžete mezitím ukládat. Kontrola je
   **blokující**: do opravy nejde přiznání finalizovat, vytvořit XML ani tiskovou sestavu, ani předepsat zálohy.
 - **Obrat účtu 551 = účetní odpisy** - obrat účtu 551 musí odpovídat účetním odpisům karet
   majetku, se kterými počítá rozdíl odpisů (ř. 50/150); rozdíl = zápisy na 551 mimo odpisy karet,
@@ -1556,11 +1556,11 @@ a kde je uložené). Výchozí stav je vypnutý. Akceptace platí pro firmu a ko
 a formuláře, ne pro jeden rok; po jejich změně je potřeba ji potvrdit znovu.
 Správce ji může kdykoli odvolat, záznamy akceptací zůstávají v historii.
 
-Příloha daňových ztrát používá doložená kalendářní období, přesné částky
-v celých Kč a stejný plán uplatnění jako evidence ztrát. Respektuje také
-podporované zpětné uplatnění a jeho limity. Historický záznam ztráty
-bez průkazného období nelze automaticky použít v této příloze. Hospodářský
-rok nebo zkrácené období s přílohou ztrát vyžaduje samostatné zpracování.
+Příloha daňových ztrát používá doložená zdaňovací období, přesné částky
+v celých Kč a stejný plán uplatnění jako evidence ztrát. Funguje pro kalendářní
+i hospodářský rok a pro zkrácené nebo prodloužené první období. Respektuje také
+zpětné uplatnění a jeho limity. Historický záznam ztráty
+bez průkazného období nelze automaticky použít v této příloze.
 
 Přehled daňových úspor zobrazuje doložené uložené záznamy podle oprávnění uživatele.
 Právní profily a interní podklady úspor vyžadují přihlášenou aplikaci

@@ -107,6 +107,8 @@ final class TaxReturnService
     private const SECTION10_NOT_LIST = 'Příjmy podle § 10 pošlete jako seznam.';
     private const SECTION10_ITEM_NOT_OBJECT = 'Položka § 10 musí obsahovat příjem a výdaje.';
     private const INVALID_OPENING_LOSS = 'Ztráta se neuložila, zkontrolujte zadané částky';
+    private const INVALID_OPENING_LOSS_PERIOD = 'Ztráta se neuložila. Vyplňte začátek i konec období jako platná data, nebo nechte obě pole prázdná, je-li obdobím kalendářní rok.';
+    private const INVALID_OPENING_LOSS_YEAR = 'Ztráta se neuložila. Poslední rok uplatnění zadejte jako čtyřmístný rok.';
     private const INVALID_ADVANCE_DECISION = 'Rozhodnutí o zálohách se neuložilo, zkontrolujte výši zálohy';
     private const ADVANCE_REQUIRED = 'Vyplňte výši zálohy. Neplatí-li se žádná, zadejte 0.';
     public const INVALID_ADVANCE_RANGE = 'Rozhodnutí o zálohách se neuložilo, zkontrolujte účinnost';
@@ -628,17 +630,28 @@ final class TaxReturnService
                 throw new TaxReturnException('loss_opening_invalid', self::INVALID_OPENING_LOSS, 422, fields: [$field => $error]);
             }
         }
-        $date = fn (mixed $v): ?string => is_string($v) && $v !== '' ? $v : null;
+        $starts = $body['starts_on'] ?? null;
+        $ends = $body['ends_on'] ?? null;
+        $calendarYear = IsoDate::isBlank($starts) && IsoDate::isBlank($ends);
+        if (!$calendarYear && !(is_string($starts) && IsoDate::isValid($starts) && is_string($ends) && IsoDate::isValid($ends))) {
+            throw new TaxReturnException('loss_opening_invalid', self::INVALID_OPENING_LOSS_PERIOD, 422);
+        }
         $until = $body['applied_until_year'] ?? null;
+        if ($until === '') {
+            $until = null;
+        }
+        if ($until !== null && preg_match('/^\d{4}$/D', is_int($until) || is_string($until) ? (string) $until : '') !== 1) {
+            throw new TaxReturnException('loss_opening_invalid', self::INVALID_OPENING_LOSS_YEAR, 422);
+        }
         $this->losses->registerOpening(
             $supplierId,
             $type,
             $originYear,
             (float) ($body['amount'] ?? 0),
             (float) ($body['applied_before'] ?? 0),
-            is_numeric($until) ? (int) $until : null,
-            $date($body['starts_on'] ?? null),
-            $date($body['ends_on'] ?? null),
+            $until === null ? null : (int) $until,
+            $calendarYear ? null : $starts,
+            $calendarYear ? null : $ends,
         );
         return $this->losses->card($supplierId, $year, $type);
     }

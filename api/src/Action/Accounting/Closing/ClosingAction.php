@@ -6,6 +6,7 @@ namespace MyInvoice\Action\Accounting\Closing;
 
 use MyInvoice\Action\Accounting\AccountingActionSupport;
 use MyInvoice\Http\GuardsAccountingMode;
+use MyInvoice\Http\IsoDate;
 use MyInvoice\Http\Json;
 use MyInvoice\I18n\ErrorCatalog;
 use MyInvoice\I18n\Locale;
@@ -25,6 +26,7 @@ use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Export\CsvWriter;
+use MyInvoice\Service\Tax\Return\StorableAmount;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Log\LoggerInterface;
@@ -56,6 +58,7 @@ final class ClosingAction
     use AccountingActionSupport;
     use GuardsAccountingMode;
 
+    private const MANUAL_TITLE_MAX = 190;
     private const ASSIST_RULE_KEYS = [
         'provisions' => ['reserve.repairs.create', 'reserve.repairs.release'],
         'estimates' => ['estimate.asset', 'estimate.liability'],
@@ -538,14 +541,11 @@ final class ClosingAction
         $periodId = (int) ($args['id'] ?? 0);
         $q = $request->getQueryParams();
         $mode = $this->nullableString($q['mode'] ?? null);
-        $pct = isset($q['pct']) && is_numeric($q['pct']) ? (float) $q['pct'] : null;
         // Limit z formuláře, ještě NEULOŽENÝ. Bez něj náhled bral limit jen z uložené
         // politiky, takže hlášku „paušál vyžaduje zdokumentovaný limit" nešlo odklikat —
         // uživatel číslo vyplnil, náhled ho ignoroval a dál tvrdil, že chybí.
-        $limit = isset($q['materiality_limit']) && is_numeric($q['materiality_limit'])
-            ? (float) $q['materiality_limit'] : null;
-
         try {
+            [$pct, $limit] = self::smallAssetAccrualInput($q);
             $data = $this->closing->smallAssetAccrualPreview($supplierId, $periodId, $mode, $pct, $limit);
         } catch (\Throwable $e) {
             return $this->mapError($response, $e, 'Náhled časového rozlišení drobného majetku selhal');
@@ -693,10 +693,9 @@ final class ClosingAction
         $supplierId = $this->currentSupplierId($request);
         if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
         $periodId = (int) ($args['id'] ?? 0);
-        $manual = self::manualTitles($request->getQueryParams()['manual'] ?? null);
 
         try {
-            $data = $this->closing->deferredTaxPreview($supplierId, $periodId, $manual);
+            $data = $this->closing->deferredTaxPreview($supplierId, $periodId, self::manualTitles($request->getQueryParams()['manual'] ?? null));
         } catch (\Throwable $e) {
             return $this->mapError($response, $e, 'Náhled odložené daně selhal');
         }
@@ -705,29 +704,71 @@ final class ClosingAction
     }
 
     /**
-     * Ruční tituly přechodných rozdílů: popis => částka. Nečíselné a nulové hodnoty
-     * se zahazují, ať se do výpočtu nedostane tichá nula tvářící se jako titul.
+     * Ruční tituly přechodných rozdílů: popis => částka. Co nejde převzít beze změny, se odmítne: vynechaný nebo
+     * přepsaný titul by tiše změnil odloženou daň. Nulový rozdíl titulem není.
      *
      * @return array<string,float>
      */
     private static function manualTitles(mixed $raw): array
     {
-        if (!is_array($raw)) {
+        if (StorableAmount::isBlank($raw)) {
             return [];
         }
+        if (!is_array($raw)) {
+            throw self::invalidInput('Ruční tituly odložené daně pošlete jako dvojice popis a částka.');
+        }
         $out = [];
+        $seen = [];
         foreach ($raw as $label => $value) {
             $label = trim((string) $label);
-            if ($label === '' || !is_numeric($value)) {
-                continue;
+            if ($label === '') {
+                throw self::invalidInput('Ruční titul odložené daně musí mít popis.');
+            }
+            if (mb_strlen($label) > self::MANUAL_TITLE_MAX) {
+                throw self::invalidInput('Popis ručního titulu odložené daně může mít nejvýše ' . self::MANUAL_TITLE_MAX . ' znaků.');
+            }
+            if (isset($seen[$label])) {
+                throw self::invalidInput('Popis ručního titulu odložené daně se opakuje, každý titul musí mít vlastní.');
+            }
+            $seen[$label] = true;
+            if (StorableAmount::isBlank($value) || StorableAmount::error($value, negative: null, max: StorableAmount::MAX_COLUMN) !== null) {
+                throw self::invalidInput('Částku ručního titulu odložené daně zadejte jako číslo do 999 999 999 999 Kč.');
             }
             $amount = round((float) $value, 2);
             if ($amount != 0.0) {
-                $out[mb_substr($label, 0, 190)] = $amount;
+                $out[$label] = $amount;
             }
         }
 
         return $out;
+    }
+
+    /**
+     * Procento a limit významnosti drobného majetku. Prázdná hodnota znamená nezadáno.
+     *
+     * @param array<string,mixed> $input
+     * @return array{0:?float,1:?float}
+     */
+    private static function smallAssetAccrualInput(array $input): array
+    {
+        $pct = $input['pct'] ?? null;
+        $limit = $input['materiality_limit'] ?? null;
+        if (StorableAmount::error($pct, max: 100.0) !== null) {
+            throw self::invalidInput('Paušální procento zadejte jako číslo od 0 do 100.');
+        }
+        if (StorableAmount::error($limit, max: StorableAmount::MAX_COLUMN) !== null) {
+            throw self::invalidInput('Limit významnosti zadejte jako nezáporné číslo do 999 999 999 999 Kč.');
+        }
+
+        return [
+            StorableAmount::isBlank($pct) ? null : (float) $pct,
+            StorableAmount::isBlank($limit) ? null : (float) $limit,
+        ];
+    }
+
+    private static function invalidInput(string $message): ClosingException
+    {
+        return new ClosingException('validation_failed', $message, 422);
     }
 
     /**
@@ -834,26 +875,45 @@ final class ClosingAction
         $rowVersion = $this->rowVersion($request, $response, $err, $body);
         if ($rowVersion === null) return $err;
 
+        $complete = filter_var($body['complete'] ?? false, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
+        if (!is_bool($complete)) {
+            return Json::error($response, 'validation_failed', 'complete musí být true, nebo false.', 422);
+        }
+        if (!IsoDate::isValidOptional($body['inventory_date'] ?? null)) {
+            return Json::error($response, 'validation_failed', 'inventory_date musí být existující datum ve tvaru RRRR-MM-DD.', 422);
+        }
+        if (!is_array($body['items'] ?? [])) {
+            return Json::error($response, 'validation_failed', 'items musí být seznam účtů.', 422);
+        }
+
         $header = [
             'responsible_person' => $this->nullableString($body['responsible_person'] ?? null),
             'inventory_date'     => $this->nullableString($body['inventory_date'] ?? null),
             'protocol_ref'       => $this->nullableString($body['protocol_ref'] ?? null),
             'note'               => $this->nullableString($body['note'] ?? null),
-            'complete'           => (bool) ($body['complete'] ?? false),
+            'complete'           => $complete,
         ];
 
         $itemsByAccount = [];
-        foreach ((array) ($body['items'] ?? []) as $it) {
-            if (!is_array($it)) continue;
-            $accountId = (int) ($it['account_id'] ?? 0);
-            if ($accountId <= 0) continue;
+        foreach (array_values($body['items'] ?? []) as $i => $it) {
+            $accountId = is_array($it) ? filter_var($it['account_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) : false;
+            if (!is_int($accountId)) {
+                return Json::error($response, 'validation_failed', "items[{$i}].account_id musí být číslo účtu z inventarizace.", 422);
+            }
+            if (isset($itemsByAccount[$accountId])) {
+                return Json::error($response, 'validation_failed', "items[{$i}].account_id se opakuje, každý účet pošlete jen jednou.", 422);
+            }
+            $resolution = $it['resolution'] ?? null;
+            if (!in_array($resolution, [null, '', 'open', 'resolved'], true)) {
+                return Json::error($response, 'validation_failed', "items[{$accountId}].resolution musí být 'open' nebo 'resolved'.", 422);
+            }
             $counted = $it['counted_balance'] ?? null;
             if ($counted !== null && $counted !== '' && !is_numeric($counted)) {
                 return Json::error($response, 'validation_failed', "items[{$accountId}].counted_balance musí být číslo nebo prázdné.", 422);
             }
             $itemsByAccount[$accountId] = [
                 'counted_balance' => ($counted === null || $counted === '') ? null : (float) $counted,
-                'resolution'      => (($it['resolution'] ?? '') === 'resolved') ? 'resolved' : 'open',
+                'resolution'      => $resolution === 'resolved' ? 'resolved' : 'open',
                 'note'            => $this->nullableString($it['note'] ?? null),
             ];
         }
@@ -957,7 +1017,7 @@ final class ClosingAction
                         $rowVersion,
                         $meta,
                         $reason,
-                        !empty($body['prudence_confirmed']),
+                        filter_var($body['prudence_confirmed'] ?? false, FILTER_VALIDATE_BOOL),
                         self::manualTitles($body['manual'] ?? null),
                     );
                 }
@@ -969,10 +1029,8 @@ final class ClosingAction
                 // v rámci kroku deferrals. Režim (none/pro_rata/flat_pct) + volitelné pct.
                 $sa = $body['small_asset_accrual'];
                 $mode = trim((string) ($sa['mode'] ?? ''));
-                $pct = isset($sa['pct']) && $sa['pct'] !== null && $sa['pct'] !== '' ? (float) $sa['pct'] : null;
                 // EP-15: limit významnosti pro paušál (test přiměřenosti); jen u flat_pct.
-                $materialityLimit = isset($sa['materiality_limit']) && $sa['materiality_limit'] !== null && $sa['materiality_limit'] !== ''
-                    ? (float) $sa['materiality_limit'] : null;
+                [$pct, $materialityLimit] = self::smallAssetAccrualInput($sa);
                 $data = $this->closing->runSmallAssetAccrual($supplierId, $periodId, $mode, $pct, $rowVersion, $meta, $materialityLimit);
             } elseif ($step === 'deferrals' && array_key_exists('prepaid_expense_accrual', $body)) {
                 // §DČR / Task 12 — zaúčtování časového rozlišení nákladů příštích období (381/5xx)

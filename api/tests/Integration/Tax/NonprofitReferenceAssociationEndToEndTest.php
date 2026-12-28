@@ -477,10 +477,10 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         self::assertEquals($valid['computed'], $fixed['computed']);
     }
 
-    /** Mimo kalendářní období přílohu ztrát sestavit nejde: koncept se načte, ale nový ani nekrytý odečet neprojde. */
-    public function testNonCalendarPeriodKeepsDraftReadableWithoutAcceptingNewDeduction(): void
+    /** Období, které nemůže být zdaňovacím, přílohu ztrát sestavit nedovolí: koncept se načte, ale nový ani nekrytý odečet neprojde. */
+    public function testImpossiblePeriodKeepsDraftReadableWithoutAcceptingNewDeduction(): void
     {
-        $this->pdo->prepare('UPDATE accounting_periods SET starts_on=? WHERE id=?')->execute([$this->year . '-01-02', $this->period]);
+        $this->pdo->prepare('UPDATE accounting_periods SET ends_on=? WHERE id=?')->execute([$this->year . '-12-30', $this->period]);
         $this->invalidateSavedInput('manual');
         $this->recordProvenLoss();
         $this->storeInputs(['notes' => '']);
