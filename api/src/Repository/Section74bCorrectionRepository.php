@@ -63,6 +63,31 @@ final class Section74bCorrectionRepository
     }
 
     /**
+     * Doklady, které mají pohyb evidence v období po daném měsíci, s posledním takovým obdobím.
+     *
+     * @param list<int> $invoiceIds
+     * @return array<int,string> invoice_id => 'YYYY-MM'
+     */
+    public function latestPeriodAfter(int $supplierId, array $invoiceIds, int $year, int $month): array
+    {
+        $out = [];
+        foreach (array_chunk(array_values(array_unique(array_map('intval', $invoiceIds))), self::IN_CHUNK) as $chunk) {
+            $ph = implode(',', array_fill(0, count($chunk), '?'));
+            $stmt = $this->db->pdo()->prepare(
+                "SELECT purchase_invoice_id, MAX(period_year * 100 + period_month) AS period
+                   FROM vat_s74b_corrections
+                  WHERE supplier_id = ? AND purchase_invoice_id IN ({$ph}) AND (period_year, period_month) > (?, ?)
+               GROUP BY purchase_invoice_id"
+            );
+            $stmt->execute([$supplierId, ...$chunk, $year, $month]);
+            foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+                $out[(int) $r['purchase_invoice_id']] = sprintf('%04d-%02d', intdiv((int) $r['period'], 100), (int) $r['period'] % 100);
+            }
+        }
+        return $out;
+    }
+
+    /**
      * Zapíše jeden pohyb korekce §74b (idempotence řeší volající — píše se jen nenulová delta).
      */
     public function recordMovement(

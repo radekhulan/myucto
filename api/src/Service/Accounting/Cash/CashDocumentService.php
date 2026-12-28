@@ -1078,13 +1078,17 @@ final class CashDocumentService
         $this->documents->markPosted($supplierId, $id, $docNumber, $entryId);
         $this->syncAdvanceCoveredStatus($supplierId, $doc);
         // Hotovostní úhrada zálohy po zaúčtování konečné faktury → doplnit její zúčtování.
-        $this->advanceSettlement->afterCashDocument($supplierId, $doc, $userId);
+        $settled = $this->advanceSettlement->afterCashDocument($supplierId, $doc, $userId);
+        $warnings = $this->collectWarnings($supplierId, $doc, (string) $register['account_code']);
+        if (!$settled && $doc['purpose'] === 'purchase_payment' && $doc['doc_type'] === 'in') {
+            $warnings[] = 'cash.warning.advance_refund_unsettled';
+        }
 
         return self::withEetRefund([
             'doc_number'       => $docNumber,
             'journal_entry_id' => $entryId,
             'status'           => 'posted',
-            'warnings'         => $this->collectWarnings($supplierId, $doc, (string) $register['account_code']),
+            'warnings'         => $warnings,
         ], $eetRefund);
     }
 

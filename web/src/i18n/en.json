@@ -18243,7 +18243,8 @@
       "dic_missing_over_10k": "Sale above CZK 10,000 without a VAT No. — add the customer's VAT No. for Control Statement A.4.",
       "dic_not_czech": "The partner VAT number is not in Czech format — only Czech VAT numbers belong in the control statement (A.4). Either fix it or leave the field empty (the document then falls into the A.5 summary).",
       "fx_rate_deviation": "The entered rate differs from the CNB daily rate — check the rate on the document.",
-      "eet_refund_partial": "The refund exceeds the not yet corrected recorded part of the invoice sales; only the recorded part was sent to EET as a negative sale."
+      "eet_refund_partial": "The refund exceeds the not yet corrected recorded part of the invoice sales; only the recorded part was sent to EET as a negative sale.",
+      "advance_refund_unsettled": "The advance refund was not reflected in the 321/314 settlement on the final invoice, because the invoice belongs to an earlier or locked period. Post an internal document debit 314 / credit 321 for the refunded amount as of the refund date (Accounting, Internal documents)."
     },
     "validation": {
       "register": "Select the cash register the document belongs to.",

@@ -186,7 +186,7 @@ final class LinkedAdvanceAmount
      * Zaúčtované úhrady zálohy z banky a pokladny v měně zálohy. Bankovní úhrada z účtu
      * v jiné měně (korunová platba eurové zálohy) se převádí stejným pravidlem jako úhrada
      * dokladu ({@see PurchaseSettledExpr::bankAmountSql()}), tedy tak, jak ji nese
-     * cizoměnová stopa řádku zálohy v bankovním zápisu.
+     * cizoměnová stopa řádku zálohy v bankovním zápisu. Vratka od dodavatele úhradu snižuje.
      */
     public function paidAdvanceAmount(int $advanceId, int $supplierId): float
     {
@@ -205,16 +205,16 @@ final class LinkedAdvanceAmount
         );
         $bank->execute([$supplierId, $advanceId]);
 
+        $cashAmount = PurchaseSettledExpr::cashAmountSql('cd', 'pi', 'cur');
         $cash = $this->db->pdo()->prepare(
-            "SELECT COALESCE(SUM(cd.total_amount), 0)
+            "SELECT COALESCE(SUM({$cashAmount}), 0)
                FROM cash_documents cd
                JOIN purchase_invoices pi ON pi.id = cd.purchase_invoice_id
                JOIN currencies cur ON cur.id = pi.currency_id
                JOIN journal_entries je
                  ON je.supplier_id = cd.supplier_id AND je.source_type = 'cash'
                 AND je.source_id = cd.id AND je.reversed_by IS NULL
-              WHERE cd.supplier_id = ? AND cd.purchase_invoice_id = ?
-                AND UPPER(cd.currency_code) = cur.code"
+              WHERE cd.supplier_id = ? AND cd.purchase_invoice_id = ?"
         );
         $cash->execute([$supplierId, $advanceId]);
 
