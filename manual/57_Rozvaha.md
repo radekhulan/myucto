@@ -312,6 +312,13 @@ zaokrouhlení), navrhne tento účet přeřadit do řádku, kde ho má podané
 přiznání. Přiznání, které v evidenci není, lze nahrát jako XML přes
 **Navrhnout z XML přiznání** v nabídce dalších akcí.
 
+Přiznání patří k účetnímu období se stejným začátkem a koncem, u hospodářského
+roku tedy k roku, kterým je období označené, ne k roku, ve kterém končí.
+Přiznání za jiné období nebo nahrané přiznání jiné firmy aplikace odmítne
+a uvede proč. Liší-li se jen den
+začátku v témže roce (třeba den vzniku firmy proti 1. lednu), návrh připraví
+a na rozdíl upozorní.
+
 U aktiv se brutto a korekce porovnávají zvlášť. Návrh tak najde přesun
 pohledávky i její opravné položky, i když jsou v aplikaci každá v jiném řádku,
 a korekci přesunutou do stejného řádku jako pohledávku k ní rovnou naváže.
@@ -320,7 +327,8 @@ Podané přiznání nese i sloupec minulého období, jak byl v uzavřeném výk
 minulého roku. Blok **Minulé období** navrhne výjimky platné do minulého roku,
 se kterými bude sloupec minulého období shodný s podaným (při zapnutém převzetí
 z uzavřeného výkazu). Má-li účet výjimku bez omezení, převzetí ji omezí na
-pozdější roky a návrh přidá pro minulý rok.
+pozdější roky a návrh přidá pro minulý rok. Když minulé období porovnat nejde,
+návrhy pro vybrané období zůstanou a důvod je v upozornění nad nimi.
 
 Každý návrh uvádí účet, výchozí a cílový řádek a odůvodnění. Návrh, který by
 stejně dobře vysvětlil víc účtů, je označený jako nejistý a není předvybraný.

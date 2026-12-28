@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Reports;
 
+use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\LedgerReportRepository;
 use MyInvoice\Repository\StatementDefinitionRepository;
 use MyInvoice\Service\Tax\Return\DppoXmlBuilder;
 use MyInvoice\Service\Tax\Return\AccountingDecreeService;
+use MyInvoice\Service\Tax\Return\DppoReconciliationService;
+use MyInvoice\Service\Tax\Return\FiledDppoPeriod;
+use MyInvoice\Service\Tax\Return\TaxReturnException;
 use PDO;
 
 /**
@@ -29,6 +34,14 @@ use PDO;
  */
 final class StatementOverrideSuggester
 {
+    public const FILED_MISSING = 'V evidenci není podané přiznání k dani z příjmů právnických osob za vybrané účetní období. Nahrajte XML podaného přiznání. Rok období: ';
+    public const YEAR_MISMATCH = 'Přiznání patří k jinému účetnímu období, než je vybrané. Rok přiznání / rok vybraného období: ';
+
+    public const PRIOR_SKIPPED = 'Sloupec minulého období se neporovnal, návrhy se týkají jen vybraného období. Důvod: ';
+    public const PRIOR_504 = 'Minulé období je vedené podle vyhlášky č. 504/2002 Sb. a jeho příloha se tu s přiznáním neporovnává.';
+    public const PRIOR_UNBUILDABLE = 'Výkazy minulého období nejdou v aplikaci sestavit. Zkontrolujte výjimky zařazení účtů platné v minulých letech.';
+    public const PRIOR_NOT_DOUBLE_ENTRY = 'Podvojné účetnictví nepokrývá celé minulé období, jeho příloha se proto s přiznáním neporovnává.';
+
     /** Tolerance rozdílu v tisících — příloha zaokrouhluje každý řádek zvlášť. */
     private const TOLERANCE = 1;
 
@@ -94,12 +107,10 @@ final class StatementOverrideSuggester
         $year = self::yearOf($this->period($supplierId, $periodId));
         $row = $this->filedReturnRow($supplierId, $year);
         if ($row === null) {
-            throw new ReportException('filed_return_missing', sprintf(
-                'Pro rok %d není v evidenci podané přiznání k dani z příjmů právnických osob. Nahrajte XML podaného přiznání.',
-                $year,
-            ), 404);
+            throw new ReportException('filed_return_missing', self::FILED_MISSING . $year, 404);
         }
-        $out = $this->suggestFromXml($supplierId, $periodId, (string) $row['xml_content']);
+        // Podání z vlastního archivu patří firmě, i když se jí IČO od té doby opravilo.
+        $out = $this->suggestFromParsed($supplierId, $periodId, $this->parser->parse((string) $row['xml_content']));
         $out['source'] = [
             'type'          => 'filed_return',
             'submission_id' => (int) $row['id'],
@@ -114,14 +125,25 @@ final class StatementOverrideSuggester
     public function suggestFromXml(int $supplierId, int $periodId, string $xml): array
     {
         $parsed = $this->parser->parse($xml);
+        // Nejdřív firma: u cizího přiznání by hláška o období radila upravit období, které je v pořádku.
+        $ownIc = trim((string) $this->loadSupplier($supplierId)['ic']);
+        if (DppoReconciliationService::isOtherCompany($parsed['ic'], $ownIc)) {
+            throw new ReportException('filed_other_company', DppoReconciliationService::OTHER_COMPANY . $parsed['ic'] . ' / ' . $ownIc, 422);
+        }
+
+        return $this->suggestFromParsed($supplierId, $periodId, $parsed);
+    }
+
+    /**
+     * @param array<string,mixed> $parsed výstup {@see DppoAppendixXmlParser::parse()}
+     * @return array<string,mixed>
+     */
+    private function suggestFromParsed(int $supplierId, int $periodId, array $parsed): array
+    {
         $year = self::yearOf($this->period($supplierId, $periodId));
-        $filedYear = $parsed['zdobd_do'] !== null ? (int) substr($parsed['zdobd_do'], 0, 4) : null;
-        if ($filedYear !== null && $filedYear !== $year) {
-            throw new ReportException('filed_year_mismatch', sprintf(
-                'Přiznání je za rok %d, ale vybrané účetní období je rok %d.',
-                $filedYear,
-                $year,
-            ), 422);
+        [$filedYear, $periodNotice] = (new FiledDppoPeriod($this->periods))->resolve($supplierId, $parsed['zdobd_od'], $parsed['zdobd_do']);
+        if ($filedYear !== $year) {
+            throw new ReportException('filed_year_mismatch', self::YEAR_MISMATCH . $filedYear . ' / ' . $year, 422);
         }
         $hasAppendix = false;
         foreach ($parsed['appendix'] as $rows) {
@@ -134,9 +156,37 @@ final class StatementOverrideSuggester
 
         $out = $this->suggest($supplierId, $periodId, $parsed['appendix'], $parsed['scope']);
         $out['source'] = ['type' => 'upload'];
-        $out['prior_period'] = $this->suggestPriorPeriod($supplierId, $periodId, $parsed['appendix'], $parsed['scope']);
+        $notices = $periodNotice === null ? [] : [ErrorCatalog::lookup($periodNotice, Locale::current())];
+        try {
+            $out['prior_period'] = $this->suggestPriorPeriod($supplierId, $periodId, $parsed['appendix'], $parsed['scope']);
+        } catch (ReportException|TaxReturnException $e) {
+            // Překážka jen v minulém období nesmí zahodit hotové návrhy vybraného období.
+            $out['prior_period'] = null;
+            $reason = $this->priorObstacle($supplierId, $periodId, $e);
+            $notices[] = ErrorCatalog::lookup(self::PRIOR_SKIPPED, Locale::current()) . ErrorCatalog::lookup($reason, Locale::current());
+        }
+        $out['period_notice'] = $notices === [] ? null : implode('. ', $notices);
 
         return $out;
+    }
+
+    /** Důvod vynechání minulého období. Technické hlášky výkazů a daňové vrstvy nahrazuje textem pro uživatele. */
+    private function priorObstacle(int $supplierId, int $periodId, ReportException|TaxReturnException $e): string
+    {
+        $code = $e instanceof TaxReturnException ? $e->errorCode : null;
+        if ($code === 'nonprofit_dppo_mixed_framework') {
+            return $e->getMessage();
+        }
+        if ($code === 'nonprofit_dppo_accounting_mode_required') {
+            return self::PRIOR_NOT_DOUBLE_ENTRY;
+        }
+        // Vyhláška 504 má přednost před chybou výkazu: ani po její opravě by se období neporovnalo.
+        $prev = $this->ledger->previousPeriod($supplierId, (string) $this->period($supplierId, $periodId)['starts_on']);
+        if ($prev !== null && (new AccountingDecreeService($this->db))->forDate($supplierId, (string) $prev['starts_on']) === '504') {
+            return self::PRIOR_504;
+        }
+
+        return $e instanceof ReportException ? self::PRIOR_UNBUILDABLE : $e->getMessage();
     }
 
     /**
@@ -808,10 +858,16 @@ final class StatementOverrideSuggester
         return $period;
     }
 
-    /** @param array<string,mixed> $period */
+    /**
+     * Označení účetního roku, ne rok konce období: pod ním se archivuje podané přiznání
+     * a řídí se jím platnost výjimek. Hospodářský rok 7/2025 – 6/2026 má označení 2025,
+     * prodloužené první období 11/2026 – 12/2027 označení 2027.
+     *
+     * @param array<string,mixed> $period
+     */
     private static function yearOf(array $period): int
     {
-        return (int) substr((string) $period['ends_on'], 0, 4);
+        return (int) $period['fiscal_year'];
     }
 
     /** @return array<string,mixed>|null */
