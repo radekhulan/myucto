@@ -28,6 +28,8 @@ use MyInvoice\Service\Tax\TaxOfficeCatalog;
  *   1. period_status         — účetní období roku je uzavřené (closed/approved)
  *   2. depreciation_551       — obrat 551 = účetní odpisy karet majetku v knihách (BookedAccountingDepreciation)
  *   2a. draft_assets_551      — karty v konceptu nemají odpisy na 551 (DPPO, blokuje finalizaci)
+ *   2b. accounting_decree_xml — jiná vyhláška než 500, XML s výkazy by se nevydalo (DPPO, blokuje finalizaci)
+ *   2c. nonprofit_notes     — příloha účetní závěrky 504 není úplná ani nahraná, XML by se nevydalo (blokuje finalizaci)
  *   3. donations_543          — obrat 543 = zadané dary §20/8 (PO)
  *   4. vh_vs_statement        — VH z přiznání = VH z výsledovky (jiná cesta výpočtu)
  *   5. non_deductible_accounts — výčet nedaňových účtů s nenulovým obratem (drill-down)
@@ -47,7 +49,7 @@ final class PreFinalizeCheckService
         private readonly AccountingPeriodRepository $periods,
         private readonly FinancialStatementService $statements,
         private readonly TaxConstantsRepository $constants,
-        // P-1 — jednotná brána na nepodporované případy pro OBĚ přiznání. Dřív
+        // P-1 — jednotná kontrola nepodporovaných případů pro OBĚ přiznání. Dřív
         // existovala jen u DPFO, a to jen jako ruční volný text `unsupported_cases`
         // v roční uzávěrce daňové evidence; u DPPO nebyla vůbec.
         private readonly UnsupportedCaseDetector $unsupportedCases,
@@ -82,6 +84,17 @@ final class PreFinalizeCheckService
         $checks[] = $this->checkDonations543($supplierId, $type, $inputs, $startsOn, $endsOn, $year);
         $checks[] = $this->checkVhVsStatement($supplierId, $type, $period, $podklady, $isDoubleEntry);
         $checks[] = $this->checkBalanceSheet($supplierId, $period, $podklady, $isDoubleEntry);
+        if ($type === 'po' && !in_array($podklady['accounting_decree'], [TaxpayerTypeCodebook::SUPPORTED_DECREE, '504'], true)
+            && $period !== null && $this->statementsAttachable($supplierId, (int) $period['id'])) {
+            $checks[] = ['key' => 'accounting_decree_xml', 'severity' => self::BLOCKING, 'ok' => false,
+                'value' => ['decree' => $podklady['accounting_decree']]];
+        }
+        $notes = $podklady['nonprofit_calculation']['entity_proof']['notes'] ?? null;
+        if (is_array($notes)) {
+            $missing = empty($inputs['statement_pdf']) ? count((array) ($notes['missing'] ?? [])) : 0;
+            $checks[] = ['key' => 'nonprofit_notes', 'severity' => self::BLOCKING, 'ok' => $missing === 0,
+                'value' => ['missing' => $missing, 'period_id' => $period === null ? null : (int) $period['id']]];
+        }
         $checks[] = $this->checkClosingEntriesMisclassified($supplierId, $period, $isDoubleEntry);
         $checks[] = $this->checkNonDeductibleAccounts($supplierId, $startsOn, $endsOn, $isDoubleEntry);
         $stockTax = $isDoubleEntry && $this->db->hasTable('stock_tax_assessments')
@@ -610,6 +623,19 @@ final class PreFinalizeCheckService
                 'assets' => $assets, 'liabilities' => $liabilities, 'diff' => $diff, 'prior_year' => $priorYear,
             ],
         ];
+    }
+
+    /** Vyhlášku závěrky (`uv_vyhl`) nese jen XML s výkazy; bez nich se přiznání vydá u každé vyhlášky ({@see TaxReturnService} buildDppoAppendix). */
+    private function statementsAttachable(int $supplierId, int $periodId): bool
+    {
+        try {
+            $this->statements->balanceSheet($supplierId, $periodId, null, 'auto');
+            $this->statements->incomeStatement($supplierId, $periodId, null, 'full');
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return true;
     }
 
     private function checkNonDeductibleAccounts(int $supplierId, string $startsOn, string $endsOn, bool $isDoubleEntry): array

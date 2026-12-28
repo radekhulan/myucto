@@ -530,6 +530,10 @@ final class DppoReturnCalculator
         $filingDeadline = trim((string) ($inputs['filing_deadline'] ?? ''));
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $filingDeadline) === 1) {
             $nextAdvances['filing_deadline'] = $filingDeadline;
+            if ($periodEnd !== '' && $filingDeadline <= $periodEnd) {
+                $warnings[] = 'Zadaná lhůta pro podání přiznání není po konci období, za které se přiznání podává. '
+                    . 'Opravte ji v poli Lhůta pro podání přiznání, řídí se podle ní splatnost doplatku a zálohy dalšího období.';
+            }
         }
 
         // Mezisoučet zvýšení HV se nikdy nevyplňoval, přestože XSD atribut má

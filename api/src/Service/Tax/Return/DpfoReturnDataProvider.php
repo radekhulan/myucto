@@ -15,6 +15,7 @@ use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\Payroll\Report\PayrollAnnualReportService;
 use MyInvoice\Service\Tax\DpfoCalculator;
 use MyInvoice\Service\TaxEvidence\CashJournalService;
+use MyInvoice\Service\TaxEvidence\TransitionReportService;
 use MyInvoice\Service\Vat\VatStatusService;
 
 /**
@@ -531,33 +532,30 @@ final class DpfoReturnDataProvider
     private function expenseModeTransitionWarning(int $supplierId, int $year, bool $useActual): string
     {
         $asOf = sprintf('%04d-12-31', $year - 1);
-        $remaining = IssuedCzkAmounts::remainingSql('i', 'COALESCE(p.paid, 0)',
-            "GREATEST(i.amount_to_pay - COALESCE(p.paid, 0), 0) * CASE WHEN c.code = 'CZK' THEN 1 ELSE COALESCE(i.exchange_rate, 1) END");
+        $open = 'i.amount_to_pay - ' . TransitionReportService::receivedAsOfSql();
+        $rate = "CASE WHEN c.code = 'CZK' THEN 1 ELSE COALESCE(i.exchange_rate, 1) END";
         $receivables = $this->db->pdo()->prepare(
-            "SELECT COALESCE(SUM({$remaining}), 0)
-               FROM invoices i
+            "SELECT COALESCE(SUM(" . IssuedCzkAmounts::allocationSql('i', 'i.open_amount', "i.open_amount * {$rate}") . "), 0)
+               FROM (SELECT i.*, {$open} AS open_amount FROM invoices i
+                      WHERE i.supplier_id = ? AND i.issue_date <= ?
+                        AND i.invoice_type NOT IN ('proforma','tax_document','rent_calendar','advance_calendar')
+                        AND i.status NOT IN ('draft','cancelled')) i
           LEFT JOIN currencies c ON c.id = i.currency_id
-          LEFT JOIN (
-                SELECT ip.invoice_id, SUM(ip.amount) AS paid
-                  FROM invoice_payments ip
-                 WHERE ip.supplier_id = ? AND ip.paid_on <= ?
-              GROUP BY ip.invoice_id
-          ) p ON p.invoice_id = i.id
-              WHERE i.supplier_id = ? AND i.issue_date <= ?
-                AND i.invoice_type NOT IN ('proforma','tax_document','rent_calendar','advance_calendar') AND i.status <> 'cancelled'"
+              WHERE i.invoice_type <> 'invoice' OR i.open_amount > 0"
         );
-        $receivables->execute([$supplierId, $asOf, $supplierId, $asOf]);
+        $receivables->execute([...array_fill(0, substr_count($open, '?'), $asOf), $supplierId, $asOf]);
         $receivableTotal = round((float) $receivables->fetchColumn(), 2);
 
+        $open = TransitionReportService::openPayableSql();
         $payables = $this->db->pdo()->prepare(
-            "SELECT COALESCE(SUM(COALESCE(pi.amount_to_pay, pi.total_with_vat, 0) *
-                    CASE WHEN c.code = 'CZK' THEN 1 ELSE COALESCE(pi.exchange_rate, 1) END), 0)
+            "SELECT COALESCE(SUM({$open} * CASE WHEN cur.code = 'CZK' THEN 1 ELSE COALESCE(pi.exchange_rate, 1) END), 0)
                FROM purchase_invoices pi
-          LEFT JOIN currencies c ON c.id = pi.currency_id
+          LEFT JOIN currencies cur ON cur.id = pi.currency_id
               WHERE pi.supplier_id = ? AND pi.issue_date <= ?
-                AND pi.document_kind NOT IN ('advance', 'tax_document') AND pi.status NOT IN ('paid','cancelled')"
+                AND pi.document_kind NOT IN ('advance', 'tax_document') AND pi.status NOT IN ('draft','cancelled')
+                AND (pi.status <> 'paid' OR pi.paid_at IS NULL OR DATE(pi.paid_at) > ?)"
         );
-        $payables->execute([$supplierId, $asOf]);
+        $payables->execute([...array_fill(0, substr_count($open, '?'), $asOf), $supplierId, $asOf, $asOf]);
         $payableTotal = round((float) $payables->fetchColumn(), 2);
 
         $direction = $useActual ? 'z výdajového paušálu na skutečné výdaje' : 'ze skutečných výdajů na výdajový paušál';

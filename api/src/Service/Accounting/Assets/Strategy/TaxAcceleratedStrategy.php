@@ -165,14 +165,14 @@ final class TaxAcceleratedStrategy implements TaxDepreciationStrategyInterface
             }
 
             $isHalf = false;
-            if ($disposalYear === $y) {
-                $raw /= 2; // půlodpis §26 odst. 7 písm. a); rok se počítá do n
+            if ($disposalYear === $y || ($y > $y1 && $ctx->calendar->isTransitional($y))) {
+                $raw /= 2; // půlodpis §26 odst. 7 písm. a) (vyřazení, období před změnou účetního období); rok se počítá do n
                 $isHalf = true;
             }
 
             $full = min((float) ceil(round($raw, 6)), $zc);
             $amount = $full;
-            $note = null;
+            $note = $y === $y1 && $ctx->calendar->isTransitional($y) ? TaxStraightLineStrategy::TRANSITIONAL_NOTE : null;
             // Limit 0 = ročník, který strop M1 ještě neznal (zaveden od 2024).
             if ($m1Active && $m1Limit > 0 && $vc > $m1Limit) {
                 $k = $m1Limit / $vc;

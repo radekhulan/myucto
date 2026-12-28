@@ -284,11 +284,11 @@ final class PostingService
      * rokem (`web/src/api/errors.ts::accountingPeriodTarget`), stejným vzorem jako
      * `payroll_year_closed`.
      */
-    private static function noPeriodException(string $date, string $message): PostingException
+    private function noPeriodException(int $supplierId, string $date, string $message): PostingException
     {
         return new PostingException('no_accounting_period', $message, 422, [
             'entry_date'  => $date,
-            'fiscal_year' => (int) substr($date, 0, 4),
+            'fiscal_year' => $this->periods->fiscalCalendar($supplierId)->fiscalYearOfDate($date),
         ]);
     }
 
@@ -535,7 +535,7 @@ final class PostingService
                 $this->provisioner()->ensureOpenPeriodForDate($supplierId, $entryDate, AccountingPeriodProvisioner::REASON_POSTING, null);
                 $period = $this->periods->findForDateForUpdate($supplierId, $entryDate);
             }
-            if ($period === null) throw self::noPeriodException($entryDate, 'Pro datum ' . $entryDate . ' neexistuje účetní období.');
+            if ($period === null) throw $this->noPeriodException($supplierId, $entryDate, 'Pro datum ' . $entryDate . ' neexistuje účetní období.');
             if ($period['status'] !== 'open') {
                 throw new PostingException('period_not_open', 'Účetní období ' . $period['fiscal_year'] . ' je ve stavu "' . $period['status'] . '" — do uzavřeného období nelze účtovat (§35 ZoÚ).');
             }
@@ -683,7 +683,7 @@ final class PostingService
                 $period = $this->periods->findForDateForUpdate($supplierId, $entryDate);
             }
             if ($period === null) {
-                throw self::noPeriodException($entryDate, 'Pro datum ' . $entryDate . ' neexistuje účetní období.');
+                throw $this->noPeriodException($supplierId, $entryDate, 'Pro datum ' . $entryDate . ' neexistuje účetní období.');
             }
             if (!in_array($period['status'], $allowedStatuses, true)) {
                 throw new PostingException(
@@ -1431,7 +1431,7 @@ final class PostingService
 
         $period = $periodForDate($reversalDate);
         if ($period === null) {
-            throw self::noPeriodException($reversalDate, 'Pro datum storna ' . $reversalDate . ' neexistuje účetní období.');
+            throw $this->noPeriodException($supplierId, $reversalDate, 'Pro datum storna ' . $reversalDate . ' neexistuje účetní období.');
         }
         $periodOpen = in_array($period['status'], $allowedStatuses, true);
 
@@ -1458,7 +1458,8 @@ final class PostingService
                 // Auto-posun protizápisu na dnešek, ale pro dnešní datum není založené
                 // účetní období a ani ho nelze automaticky otevřít (řada dnešek přeskakuje
                 // nebo firma nemá jediné období).
-                throw self::noPeriodException(
+                throw $this->noPeriodException(
+                    $supplierId,
                     $reversalDate,
                     'Storno zamčeného zápisu se má zaúčtovat k dnešku (' . $reversalDate
                         . '), ale pro toto datum neexistuje otevřené účetní období — '
@@ -1945,7 +1946,7 @@ final class PostingService
                 $existing['lines'] ?? [],
                 $resolved,
                 $this->accounts->idToAccountMap($supplierId, $entryDate, true),
-                $this->incomeTaxFiledForYear($supplierId, (int) substr($entryDate, 0, 4)),
+                $this->incomeTaxFiledForDate($supplierId, $entryDate),
             );
             $reason = $violation === null ? null : TaxNeutralReclassification::describe($violation);
         }
@@ -1960,20 +1961,23 @@ final class PostingService
     }
 
     /**
-     * Je za rok podané přiznání k dani z příjmů (DPPO / DPFO)? Do té doby smí daňově
-     * neutrální přepis měnit i třídu účtu a daňovou uznatelnost — základ daně se teprve
-     * spočítá ({@see TaxNeutralReclassification}). Veřejné kvůli DocumentRepostService,
+     * Je podané přiznání k dani z příjmů, do kterého zápis s tímto datem patří? DPPO se archivuje pod
+     * označením účetního období (u hospodářského roku jiné než rok data), DPFO vždy pod kalendářním rokem.
+     * Dokud podané není, smí daňově neutrální přepis měnit i třídu účtu a daňovou
+     * uznatelnost — základ daně se teprve spočítá ({@see TaxNeutralReclassification}). Veřejné kvůli DocumentRepostService,
      * který se ptá dopředu v náhledu.
      */
-    public function incomeTaxFiledForYear(int $supplierId, int $year): bool
+    public function incomeTaxFiledForDate(int $supplierId, string $date): bool
     {
+        $period = $this->periods->findForDate($supplierId, $date);
+        $fiscalYear = $period !== null ? (int) $period['fiscal_year'] : $this->periods->fiscalCalendar($supplierId)->fiscalYearOfDate($date);
         $stmt = $this->db->pdo()->prepare(
             "SELECT 1 FROM tax_submissions
-              WHERE supplier_id = ? AND period_year = ? AND form_code IN ('dppdp9', 'dpfdp7')
+              WHERE supplier_id = ? AND ((form_code = 'dppdp9' AND period_year = ?) OR (form_code = 'dpfdp7' AND period_year = ?))
                 AND (status IN ('submitted', 'accepted') OR submitted_at IS NOT NULL)
               LIMIT 1"
         );
-        $stmt->execute([$supplierId, $year]);
+        $stmt->execute([$supplierId, $fiscalYear, (int) substr($date, 0, 4)]);
 
         return $stmt->fetchColumn() !== false;
     }
@@ -4470,11 +4474,11 @@ final class PostingService
         // se uplatnila podruhé a zúčtování nejde určit. Hláška spočítá, o kolik.
         $taxDocsIgnored = $this->nonPayerIgnoresTaxDocuments($supplierId, $pi, $advId, $advIsStandaloneDdkp);
         if (!$taxDocsIgnored && $this->purchaseTaxDocumentIds($supplierId, $advId, $advIsStandaloneDdkp) !== []) {
-            $this->appendDeductedAdvanceSettlementPurchase($supplierId, $pi, $adv, $advIsStandaloneDdkp, $lines, $documentSaldo, $deduction);
+            $this->appendDeductedAdvanceSettlementPurchase($supplierId, $pi, $adv, $advIsStandaloneDdkp, $lines, $documentSaldo, $deduction, $entryDate);
             return;
         }
         if ($taxDocsIgnored && $deduction['active']) {
-            $this->appendNonPayerDeductedAdvanceSettlementPurchase($supplierId, $pi, $adv, $lines, $documentSaldo, $deduction);
+            $this->appendNonPayerDeductedAdvanceSettlementPurchase($supplierId, $pi, $adv, $lines, $documentSaldo, $deduction, $entryDate);
             return;
         }
         if ((new PurchaseAdvanceDeduction($this->db))->isOpeningAdvance($supplierId, $advId)) {
@@ -4497,7 +4501,7 @@ final class PostingService
             return;
         }
         $paid = min(
-            $this->postedAdvancePaid($supplierId, $adv) - round($before * $this->fxRate($adv), 2),
+            $this->postedAdvancePaid($supplierId, $adv, $entryDate) - round($before * $this->fxRate($adv), 2),
             abs((float) ($pi['total_with_vat'] ?? 0) * $this->fxRate($pi)),
         );
         if (self::cents($paid) <= 0) {
@@ -4541,7 +4545,7 @@ final class PostingService
         $evidence = new AdvanceSettlementEvidenceReader($this->db);
         $legacyTotal = $isSale
             ? $evidence->advanceReceived($supplierId, (int) $advance['id'])
-            : $evidence->postedAdvancePaid($supplierId, $advance, $this->fxRate(...));
+            : $evidence->postedAdvancePaid($supplierId, $advance, $this->fxRate(...), refundsUntil: $this->accountingPeriodEnd($supplierId, $entryDate));
         $legacyBank = $isSale ? $receipt['foreign'] : self::tracedLegacyValue($receipt, $this->fxRate($advance));
         if (self::cents($legacyTotal - $legacyBank) !== 0) {
             throw new PostingException(
@@ -4772,11 +4776,11 @@ final class PostingService
             $own = $deduction['by_advance'][$advId] ?? self::noPurchaseDeduction();
             $taxDocsIgnored = $this->nonPayerIgnoresTaxDocuments($supplierId, $pi, $advId, $advIsStandaloneDdkp);
             if (!$taxDocsIgnored && $this->purchaseTaxDocumentIds($supplierId, $advId, $advIsStandaloneDdkp) !== []) {
-                $this->appendDeductedAdvanceSettlementPurchase($supplierId, $pi, $adv, $advIsStandaloneDdkp, $lines, $documentSaldo, $own, true);
+                $this->appendDeductedAdvanceSettlementPurchase($supplierId, $pi, $adv, $advIsStandaloneDdkp, $lines, $documentSaldo, $own, $entryDate, true);
                 continue;
             }
             if ($taxDocsIgnored && $own['active']) {
-                $this->appendNonPayerDeductedAdvanceSettlementPurchase($supplierId, $pi, $adv, $lines, $documentSaldo, $own, true);
+                $this->appendNonPayerDeductedAdvanceSettlementPurchase($supplierId, $pi, $adv, $lines, $documentSaldo, $own, $entryDate, true);
                 continue;
             }
             if ((new PurchaseAdvanceDeduction($this->db))->isOpeningAdvance($supplierId, $advId)) {
@@ -4807,7 +4811,7 @@ final class PostingService
                 }
                 $paid = $draws->czkValue($supplierId, $adv, $before, $share);
             } else {
-                $paid = $this->postedAdvancePaid($supplierId, $adv);
+                $paid = $this->postedAdvancePaid($supplierId, $adv, $entryDate);
             }
             ['debit' => $draw, 'credit' => $advAcc, 'on_saldo' => $onSaldo] = $this->purchaseAdvanceSettlementAccounts($supplierId, $advId, $documentSaldo);
             if (self::cents($paid) <= 0 || $onSaldo) {
@@ -4947,14 +4951,19 @@ final class PostingService
      * alokace sčítala jako koruny: záloha 100 EUR zaplacená z eurového účtu zúčtovala
      * na 321/314 sto korun.
      *
+     * Vratka od dodavatele zálohu snižuje, ale jen v účetním období zápisu konečné faktury
+     * (`$entryDate`) a dřívějších: vrácení v lednu nesmí změnit zúčtování v prosincovém zápisu.
+     *
      * @param array<string,mixed> $advance hlavička zálohy (z fetchDocHeader)
      */
-    private function postedAdvancePaid(int $supplierId, array $advance): float
+    private function postedAdvancePaid(int $supplierId, array $advance, string $entryDate): float
     {
         $isCzk = ($advance['currency_code'] ?? 'CZK') === 'CZK';
         $account = $isCzk ? $this->redirectedAccountCode($supplierId,
             $this->purchaseAdvanceSettlementAccounts($supplierId, (int) $advance['id'])['credit']) : null;
-        $paid = (new AdvanceSettlementEvidenceReader($this->db))->postedAdvancePaid($supplierId, $advance, $this->fxRate(...), $account);
+        $paid = (new AdvanceSettlementEvidenceReader($this->db))->postedAdvancePaid(
+            $supplierId, $advance, $this->fxRate(...), $account, $this->accountingPeriodEnd($supplierId, $entryDate),
+        );
         if ($isCzk) {
             return $paid;
         }
@@ -4962,6 +4971,17 @@ final class PostingService
         return $traced['foreign'] <= 0.0
             ? $paid
             : round($paid + $traced['czk'] - self::tracedLegacyValue($traced, $this->fxRate($advance)), 2);
+    }
+
+    /** Poslední den účetního období, do kterého datum spadá (null = období neexistuje). */
+    public function accountingPeriodEnd(int $supplierId, string $date): ?string
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT ends_on FROM accounting_periods WHERE supplier_id = ? AND ? BETWEEN starts_on AND ends_on ORDER BY starts_on DESC LIMIT 1'
+        );
+        $stmt->execute([$supplierId, $date]);
+        $end = $stmt->fetchColumn();
+        return $end === false ? null : (string) $end;
     }
 
     /**
@@ -5519,7 +5539,7 @@ final class PostingService
      * @param list<array{account_code:string, side:'debit'|'credit', amount:float, cost_center?:?string}> $lines
      * @param array{active:bool, base:float, foreign_base:float, vat:float, gross:float, item_ids:list<int>} $deduction
      */
-    private function appendDeductedAdvanceSettlementPurchase(int $supplierId, array $pi, array $adv, bool $advIsStandaloneDdkp, array &$lines, string $documentSaldo, array $deduction, bool $headerHoldsOtherAdvances = false): void
+    private function appendDeductedAdvanceSettlementPurchase(int $supplierId, array $pi, array $adv, bool $advIsStandaloneDdkp, array &$lines, string $documentSaldo, array $deduction, string $entryDate, bool $headerHoldsOtherAdvances = false): void
     {
         $advId = (int) $adv['id'];
         $finalId = (int) $pi['id'];
@@ -5570,7 +5590,7 @@ final class PostingService
             || abs($deduction['vat'] - $ddkpVat) > self::ADVANCE_DEDUCTION_TOLERANCE_CZK) {
             $this->appendPartialDeductedAdvanceSettlementPurchase(
                 $supplierId, $pi, $adv, $advIsStandaloneDdkp, $lines, $documentSaldo, $deduction,
-                $ddkpNet, $ddkpVat, $others, $headerHoldsOtherAdvances,
+                $ddkpNet, $ddkpVat, $others, $entryDate, $headerHoldsOtherAdvances,
             );
             return;
         }
@@ -5602,7 +5622,7 @@ final class PostingService
             );
         }
 
-        $remaining = round($this->postedAdvancePaid($supplierId, $adv) - $ddkpVat, 2);
+        $remaining = round($this->postedAdvancePaid($supplierId, $adv, $entryDate) - $ddkpVat, 2);
         if (self::cents($remaining) <= 0) {
             throw new PostingException(
                 'advance_settlement_ambiguous',
@@ -5668,6 +5688,7 @@ final class PostingService
         float $ddkpNet,
         float $ddkpVat,
         array $others,
+        string $entryDate,
         bool $headerHoldsOtherAdvances,
     ): void {
         $advId = (int) $adv['id'];
@@ -5704,7 +5725,7 @@ final class PostingService
             );
         }
 
-        $available = round($this->postedAdvancePaid($supplierId, $adv) - $ddkpVat - $others['base'], 2);
+        $available = round($this->postedAdvancePaid($supplierId, $adv, $entryDate) - $ddkpVat - $others['base'], 2);
         $exhausts = abs($sumBase - $ddkpNet) <= self::ADVANCE_DEDUCTION_TOLERANCE_CZK
             && abs($sumVat - $ddkpVat) <= self::ADVANCE_DEDUCTION_TOLERANCE_CZK;
         // Částečné čerpání jen do částky faktury před odpočtem téhle zálohy (v Kč), přeplatek
@@ -5799,7 +5820,7 @@ final class PostingService
      * @param list<array{account_code:string, side:'debit'|'credit', amount:float, cost_center?:?string}> $lines
      * @param array{active:bool, base:float, foreign_base:float, vat:float, gross:float, item_ids:list<int>} $deduction
      */
-    private function appendNonPayerDeductedAdvanceSettlementPurchase(int $supplierId, array $pi, array $adv, array &$lines, string $documentSaldo, array $deduction, bool $headerHoldsOtherAdvances = false): void
+    private function appendNonPayerDeductedAdvanceSettlementPurchase(int $supplierId, array $pi, array $adv, array &$lines, string $documentSaldo, array $deduction, string $entryDate, bool $headerHoldsOtherAdvances = false): void
     {
         $advId = (int) $adv['id'];
         $finalId = (int) $pi['id'];
@@ -5811,7 +5832,7 @@ final class PostingService
                     . 'Uhrazenou zálohu v hlavičce vynulujte.',
             );
         }
-        $paid = round($this->postedAdvancePaid($supplierId, $adv), 2);
+        $paid = round($this->postedAdvancePaid($supplierId, $adv, $entryDate), 2);
         if (abs($paid - $deduction['gross']) > self::ADVANCE_DEDUCTION_TOLERANCE_CZK) {
             throw new PostingException(
                 'advance_settlement_ambiguous',

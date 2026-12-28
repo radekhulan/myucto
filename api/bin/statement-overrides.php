@@ -39,6 +39,7 @@ use MyInvoice\Repository\StatementOverrideRepository;
 use MyInvoice\Service\Accounting\Reports\ReportException;
 use MyInvoice\Service\Accounting\Reports\StatementOverrideService;
 use MyInvoice\Service\Accounting\Reports\StatementOverrideSuggester;
+use MyInvoice\Service\Tax\Return\TaxReturnException;
 
 const USAGE = <<<TXT
 Použití:
@@ -206,6 +207,9 @@ try {
             exit(0);
         }
         printf("Návrhy výjimek — %s (#%d), rok %d\n", $companyName, $supplierId, $year);
+        if ($result['period_notice'] !== null) {
+            echo '  ' . $result['period_notice'] . "\n";
+        }
         printf("  rozdílných řádků přílohy: %d, návrhů: %d\n\n", count($result['differences']), count($result['suggestions']));
         foreach ($result['differences'] as $d) {
             printf("  %s ř. %-3d %-12s aplikace %8d  podané %8d  rozdíl %+d\n",
@@ -384,7 +388,7 @@ try {
         echo "\nVše už bylo uložené, nic se nezměnilo.\n";
     }
     exit(0);
-} catch (ReportException $e) {
+} catch (ReportException|TaxReturnException $e) {
     soFail('Chyba: ' . $e->getMessage(), 2);
 } catch (Throwable $e) {
     soFail('Chyba: ' . $e->getMessage(), 1);

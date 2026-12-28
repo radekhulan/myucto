@@ -13,6 +13,7 @@ use MyInvoice\Service\Accounting\Reports\StatementOverrideService;
 use MyInvoice\Service\Accounting\Reports\StatementOverrideSuggester;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
+use MyInvoice\Service\Tax\Return\TaxReturnException;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Message\UploadedFileInterface;
@@ -220,7 +221,7 @@ final class StatementOverrideAction
     {
         try {
             return Json::ok($response, $fn(), $status);
-        } catch (ReportException $e) {
+        } catch (ReportException|TaxReturnException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\Throwable $e) {
             $this->log->error('Výjimky mapování výkazů: ' . $e->getMessage(), ['exception' => $e]);

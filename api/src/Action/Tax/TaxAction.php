@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MyInvoice\Action\Tax;
 
 use MyInvoice\Http\Json;
+use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
@@ -14,6 +16,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\PermissionDenied;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\IpMatcher;
+use MyInvoice\Service\Tax\InvalidTaxProfileException;
 use MyInvoice\Service\Tax\TaxConstants;
 use MyInvoice\Service\Tax\TaxFamilyIdentifierService;
 use MyInvoice\Service\Tax\TaxOptimizer;
@@ -223,6 +226,9 @@ final class TaxAction
 
         try {
             $saved = $this->profiles->upsert($sid, $year, $body);
+        } catch (InvalidTaxProfileException $e) {
+            return Json::error($response, 'validation_failed', $e->getMessage(), 422, ['fields' => array_map(
+                static fn (string $message): array => [ErrorCatalog::lookup($message, Locale::current())], $e->fields)]);
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 422);
         }

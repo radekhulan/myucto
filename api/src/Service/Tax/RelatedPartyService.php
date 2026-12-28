@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Tax;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Tax\Return\StorableAmount;
 use PDO;
 
 /**
@@ -251,6 +252,30 @@ final class RelatedPartyService
             'total_decrease' => round($decrease, 2),
             'net_delta'      => round($increase - $decrease, 2),
         ];
+    }
+
+    /**
+     * Pole úpravy, která nejde uložit beze změny (pole => důvod).
+     *
+     * @param array<string,mixed> $data
+     * @return array<string,string>
+     */
+    public static function adjustmentErrors(array $data): array
+    {
+        $amount = $data['amount'] ?? null;
+        $positive = 'Zadejte částku vyšší než nula, směr úpravy určuje samostatná volba.';
+        $reason = $data['reason'] ?? null;
+        return array_filter([
+            'amount' => StorableAmount::error($amount, $positive, tooLarge: StorableAmount::LOSS_TOO_LARGE, max: StorableAmount::MAX_COLUMN)
+                ?? (round((float) $amount, 2) <= 0.0 ? $positive : null),
+            'reason' => match (true) {
+                $reason !== null && !is_string($reason) => 'Údaj má nesprávný tvar.',
+                trim((string) $reason) === '' => 'Zadejte důvod úpravy: čím je rozdíl doložen, nebo proč doložen není.',
+                mb_strlen(trim((string) $reason)) > 255 => 'Text je delší, než kolik lze uložit. Zkraťte ho.',
+                default => null,
+            },
+            'movement' => in_array($data['movement'] ?? 'increase', ['increase', 'decrease'], true) ? null : 'Vyberte hodnotu ze seznamu.',
+        ], static fn (?string $error): bool => $error !== null);
     }
 
     /**

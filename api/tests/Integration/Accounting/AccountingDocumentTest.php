@@ -1218,6 +1218,18 @@ final class AccountingDocumentTest extends TestCase
         self::assertStringContainsString('rozpuštěno zápisem OT-UD-CR', $html);
     }
 
+    /** Nezaložené období se u firmy s hospodářským rokem bere podle jejího nastavení (7/2098 - 6/2099), ne jako kalendářní rok. */
+    public function testAccrualOutsideFoundedPeriodsFollowsFiscalYearOfCompany(): void
+    {
+        $id = $this->purchaseInvoice($this->client('Dodavatel Syntetický s.r.o.', null), 'PF-UD-HR', 'DOD-HR', 365.00, 0.00);
+        $this->accrualOnItem($id, self::YEAR . '-01-01', self::YEAR . '-12-31');
+        $this->db->pdo()->prepare('DELETE FROM accounting_periods WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $this->db->pdo()->prepare('UPDATE supplier SET fiscal_year_start_month = 7 WHERE id = ?')->execute([$this->supplierId]);
+
+        $row = $this->service->build($this->supplierId, 'purchase_invoice', $id)['accruals']['rows'][0];
+        self::assertSame([181.0, 184.0], array_column($row['tranches'], 'amount'));
+    }
+
     /** Doklad bez období rozlišení blok nemá; doklad zaúčtovaný přímo na 381 stav uzávěrky nedostane. */
     public function testAccrualAbsentWithoutPeriodAndOwnDeferralHasNoClosingState(): void
     {

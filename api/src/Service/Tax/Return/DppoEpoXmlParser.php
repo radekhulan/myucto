@@ -42,7 +42,7 @@ final class DppoEpoXmlParser
     /**
      * @return array{
      *   form_code:string, dokument:string, verze_pis:string, dapdpp_forma:string,
-     *   typ_zo:string, zdobd_od:?string, zdobd_do:?string,
+     *   typ_dapdpp:string, typ_zo:string, zdobd_od:?string, zdobd_do:?string,
      *   supplier: array{ic:string,dic:string,name:string},
      *   lines: array<int,float>, extra: array<string,array{value:float,label:string}>,
      *   rate_pct: ?float, amendment: array{kc_dppiv1:?float,kc_dppiv2:?float,kc_dppiv3:?float,kc_dppiv4:?float,kc_dppiv5:?float,kc_dppiv6:?float,d_zjist:string},
@@ -184,6 +184,7 @@ final class DppoEpoXmlParser
             'dokument' => $dokument,
             'verze_pis' => $verzaPis,
             'dapdpp_forma' => $forma,
+            'typ_dapdpp' => strtoupper(trim($vetaD->getAttribute('typ_dapdpp'))),
             'typ_zo' => $typZo,
             'zdobd_od' => $zdobdOd,
             'zdobd_do' => $zdobdDo,

@@ -27,6 +27,7 @@ final class TaxAdvanceScheduleRepository
      * Přepíše NAPLÁNOVANÉ předpisy dané skupiny (supplier+type+kind+period_year) novou sadou.
      * Zaplacené (status='paid') předpisy zůstávají nedotčené — regenerace z re-finalizovaného
      * přiznání nesmí zahodit už spárované úhrady. Idempotentní přes UNIQUE klíč (upsert).
+     * Zrušené spárování ({@see releasedTransactionIds()}) si předpis se stejnou splatností ponechá.
      *
      * @param list<array{seq_no:int,amount:float,due_date:string,variable_symbol:?string}> $rows
      */
@@ -38,6 +39,14 @@ final class TaxAdvanceScheduleRepository
             $pdo->beginTransaction();
         }
         try {
+            $releasedStmt = $pdo->prepare(
+                "SELECT due_date, released_transaction_id FROM tax_advance_schedules
+                  WHERE supplier_id = ? AND taxpayer_type = ? AND advance_kind = ?
+                    AND period_year = ? AND status = 'planned' AND released_transaction_id IS NOT NULL"
+            );
+            $releasedStmt->execute([$supplierId, $type, $kind, $periodYear]);
+            $released = $releasedStmt->fetchAll(PDO::FETCH_KEY_PAIR);
+
             // Smaž jen dosud nezaplacené předpisy skupiny.
             $del = $pdo->prepare(
                 "DELETE FROM tax_advance_schedules
@@ -52,20 +61,24 @@ final class TaxAdvanceScheduleRepository
             // splatnost (jedna paid, jedna planned „Po splatnosti"). Zaplacené předpisy
             // zůstávají beze změny (DELETE výše maže jen planned). Zároveň dedup v rámci dávky.
             $paidStmt = $pdo->prepare(
-                "SELECT due_date FROM tax_advance_schedules
+                "SELECT seq_no, due_date FROM tax_advance_schedules
                   WHERE supplier_id = ? AND taxpayer_type = ? AND advance_kind = ?
                     AND period_year = ? AND status = 'paid'"
             );
             $paidStmt->execute([$supplierId, $type, $kind, $periodYear]);
             $seenDue = [];
-            foreach ($paidStmt->fetchAll(PDO::FETCH_COLUMN) as $d) {
+            $paidSeq = [];
+            foreach ($paidStmt->fetchAll(PDO::FETCH_KEY_PAIR) as $seq => $d) {
                 $seenDue[substr((string) $d, 0, 10)] = true;
+                $paidSeq[(int) $seq] = true;
             }
+            // Pořadí obsazené zaplaceným předpisem jiné splatnosti: nový předpis dostane další volné.
+            $nextSeq = max([0, ...array_keys($paidSeq), ...array_map(intval(...), array_column($rows, 'seq_no'))]);
 
             $ins = $pdo->prepare(
                 'INSERT INTO tax_advance_schedules
-                     (supplier_id, taxpayer_type, advance_kind, period_year, seq_no, amount, due_date, variable_symbol, source_return_id)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     (supplier_id, taxpayer_type, advance_kind, period_year, seq_no, amount, due_date, variable_symbol, source_return_id, released_transaction_id)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON DUPLICATE KEY UPDATE
                      amount = IF(status = \'paid\', amount, VALUES(amount)),
                      due_date = IF(status = \'paid\', due_date, VALUES(due_date)),
@@ -78,13 +91,15 @@ final class TaxAdvanceScheduleRepository
                     continue; // splatnost už má zaplacený předpis nebo je v dávce dvakrát
                 }
                 $seenDue[$due] = true;
+                $seq = (int) $r['seq_no'];
                 $ins->execute([
                     $supplierId, $type, $kind, $periodYear,
-                    (int) $r['seq_no'],
+                    isset($paidSeq[$seq]) ? ++$nextSeq : $seq,
                     round((float) $r['amount'], 2),
                     (string) $r['due_date'],
                     $r['variable_symbol'] !== null && $r['variable_symbol'] !== '' ? (string) $r['variable_symbol'] : null,
                     $sourceReturnId,
+                    $released[$due] ?? null,
                 ]);
             }
             if ($owns) {
@@ -223,10 +238,26 @@ final class TaxAdvanceScheduleRepository
         $confidence = $confidence === 'uncertain' ? 'uncertain' : 'exact';
         $stmt = $this->db->pdo()->prepare(
             "UPDATE tax_advance_schedules
-                SET status = 'paid', paid_amount = ?, paid_on = ?, matched_transaction_id = ?, match_confidence = ?
+                SET status = 'paid', paid_amount = ?, paid_on = ?, matched_transaction_id = ?, match_confidence = ?,
+                    released_transaction_id = NULLIF(released_transaction_id, ?)
               WHERE id = ? AND supplier_id = ? AND status = 'planned'"
         );
-        $stmt->execute([round($paidAmount, 2), $paidOn, $transactionId, $confidence, $id, $supplierId]);
+        $stmt->execute([round($paidAmount, 2), $paidOn, $transactionId, $confidence, $transactionId, $id, $supplierId]);
+    }
+
+    /**
+     * Účetní potvrdila platbu spárovanou s nesouhlasící částkou: započte se ve skutečné výši,
+     * částka, datum i vazba na pohyb banky zůstanou. @return bool true = potvrzeno
+     */
+    public function confirmUncertain(int $supplierId, int $id): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "UPDATE tax_advance_schedules
+                SET match_confidence = 'exact'
+              WHERE id = ? AND supplier_id = ? AND status = 'paid' AND match_confidence = 'uncertain'"
+        );
+        $stmt->execute([$id, $supplierId]);
+        return $stmt->rowCount() > 0;
     }
 
     /** Zruší spárování (vrátí do planned) — pro ruční opravu chybného párování. */
@@ -254,7 +285,7 @@ final class TaxAdvanceScheduleRepository
 
     /**
      * Ruční úprava předepsané výše zálohy (#43 bod 3) — jen na dosud NEzaplaceném předpisu,
-     * aby se nepřepsala už spárovaná úhrada. @return bool true = upraveno
+     * aby se nepřepsala už spárovaná úhrada. @return bool true = předpis má zadanou výši
      */
     public function updatePlannedAmount(int $supplierId, int $id, float $amount): bool
     {
@@ -264,7 +295,8 @@ final class TaxAdvanceScheduleRepository
               WHERE id = ? AND supplier_id = ? AND status = 'planned'"
         );
         $stmt->execute([round(max(0.0, $amount), 2), $id, $supplierId]);
-        return $stmt->rowCount() > 0;
+        // Stejná částka nezmění žádný řádek, i když předpis existuje a zaplacený není.
+        return $stmt->rowCount() > 0 || ($this->findById($supplierId, $id)['status'] ?? null) === 'planned';
     }
 
     /**
@@ -307,14 +339,15 @@ final class TaxAdvanceScheduleRepository
     }
 
     /**
-     * Vrátí ručně potvrzený (nebo jakkoli zaplacený bez bankovní transakce) předpis zpět
-     * do 'planned'. Pro bankou spárované použij {@see unmatch()}. @return bool
+     * Vrátí ručně potvrzený i s bankou spárovaný předpis zpět do 'planned'. Pohyb banky si
+     * zapamatuje, aby ho párování při dalším čtení nevrátilo zpět. @return bool
      */
     public function resetToPlanned(int $supplierId, int $id): bool
     {
         $stmt = $this->db->pdo()->prepare(
             "UPDATE tax_advance_schedules
-                SET status = 'planned', paid_amount = 0, paid_on = NULL, matched_transaction_id = NULL,
+                SET released_transaction_id = COALESCE(matched_transaction_id, released_transaction_id),
+                    status = 'planned', paid_amount = 0, paid_on = NULL, matched_transaction_id = NULL,
                     match_confidence = 'exact', paid_source = 'bank'
               WHERE id = ? AND supplier_id = ? AND status = 'paid'"
         );
@@ -328,6 +361,17 @@ final class TaxAdvanceScheduleRepository
         $stmt = $this->db->pdo()->prepare(
             'SELECT matched_transaction_id FROM tax_advance_schedules
               WHERE supplier_id = ? AND matched_transaction_id IS NOT NULL'
+        );
+        $stmt->execute([$supplierId]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /** Pohyby banky, jejichž spárování s předpisem uživatel zrušil. @return list<int> */
+    public function releasedTransactionIds(int $supplierId): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT DISTINCT released_transaction_id FROM tax_advance_schedules
+              WHERE supplier_id = ? AND released_transaction_id IS NOT NULL'
         );
         $stmt->execute([$supplierId]);
         return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));

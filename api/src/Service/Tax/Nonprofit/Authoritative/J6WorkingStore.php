@@ -39,6 +39,7 @@ final class J6WorkingStore
         $this->pdo = $pdo;
         $this->prefix = 'j6w_' . bin2hex(random_bytes(8)) . '_';
         try {
+            J6TemporaryTables::drop($pdo, []);
             $this->schema();
         } catch (\Throwable $failure) {
             $this->closeAndDelete();
@@ -307,16 +308,13 @@ final class J6WorkingStore
         $pdo = $this->pdo;
         $this->pdo = null;
         if ($pdo === null) return;
-        $failure = null;
-        foreach (array_keys($this->tables) as $name) {
-            try {
-                $pdo->exec('DROP TEMPORARY TABLE IF EXISTS `' . $this->prefix . $name . '`');
-            } catch (\Throwable $error) {
-                $failure ??= $error;
-            }
-        }
+        $names = array_map(fn (string $name): string => $this->prefix . $name, array_keys($this->tables));
         $this->tables = [];
-        if ($failure !== null) throw new \RuntimeException('J6 working store cleanup failed.', 0, $failure);
+        try {
+            J6TemporaryTables::drop($pdo, $names);
+        } catch (\Throwable $failure) {
+            throw new \RuntimeException('J6 working store cleanup failed.', 0, $failure);
+        }
     }
 
     public function __destruct()

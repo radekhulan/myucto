@@ -50,6 +50,13 @@
 
 **Jak poznáte, že je hotovo:** Období je v tabulce se stavem **Otevřené**.
 
+**Návrat z hospodářského roku na kalendářní.** Po posledním hospodářském roce založte přechodné období do konce kalendářního roku,
+například po období 1. 7. 2024 až 30. 6. 2025 období 1. 7. až 31. 12. 2025 s účetním rokem 2025. Další období už aplikace nabízí
+a zakládá od 1. ledna. Za přechodné období se podává přiznání typu **L** vždy do tří měsíců od jeho konce (§ 38ma odst. 2 zákona o daních z příjmů), není to ale zdaňovací období: roční daňový odpis majetku
+evidovaného na jeho začátku je poloviční (§ 26 odst. 7 zákona o daních z příjmů) a do lhůty pro odečet ztráty se nepočítá.
+Opačnou změnu, z kalendářního roku na hospodářský, zatím aplikace vést neumí: přechodné období i první hospodářský rok by začínaly
+v témže kalendářním roce a měly by stejné označení. Totéž platí pro období ukončené během roku, například před vstupem do likvidace.
+
 Aplikace kontroluje, že začátek je dřív než konec, že pro daný rok ještě jiné období není a že se období nepřekrývá s žádným existujícím obdobím firmy.
 
 Při běžném zaúčtování může aplikace založit první období firmy nebo další období po konci účetní řady. Pokud datum účetního případu předchází prvnímu období nebo spadá do mezery mezi obdobími, zkontrolujte datum dokladu. Pro správně datovaný doklad založte chybějící období ručně podle postupu výše.
@@ -399,7 +406,7 @@ Volitelný krok pro tvorbu opravných položek k pohledávkám po splatnosti (z�
 zákona o účetnictví).
 
 1. Klikněte na **Načíst pohledávky**. Z aging saldokonta účtu 311 k rozvahovému dni se sestaví tabulka otevřených pohledávek s dny a měsíci po splatnosti (**Měs. po spl.**) a se sloupcem **Návrh**.
-2. U každé pohledávky zadejte skutečnou částku **Zákonná OP (558)** (daňově uznatelná) a/nebo **Účetní OP (559)** (nad rámec zákona, daňově neúčinná). Zadáváte **požadovaný konečný stav**, nikoli částku nové tvorby.
+2. U každé pohledávky zadejte skutečnou částku **Zákonná OP (558)** (daňově uznatelná) a/nebo **Účetní OP (559)** (nad rámec zákona, daňově neúčinná). Zadáváte **požadovaný konečný stav**, nikoli částku nové tvorby. Nula nebo prázdné pole opravnou položku zruší. Zápornou nebo nečitelnou částku aplikace označí u pole a nic nezaúčtuje.
 3. Ve sloupci **Paragraf ZoR** u každé zákonné OP vyberte ustanovení, podle kterého se uplatňuje: **§ 8** (pohledávky za dlužníky v insolvenčním řízení), **§ 8a** (nepromlčené pohledávky), **§ 8b** (ručení za celní dluh) nebo **§ 8c** (drobné pohledávky). Volba je předvyplněná návrhem aplikace, ale rozhoduje účetní.
 4. Klikněte na **Zaúčtovat opravné položky**, u rozsáhlého seznamu na **Zaúčtovat položky stránky**.
 5. Potvrďte krok, nebo ho přeskočte.
@@ -1167,7 +1174,7 @@ samy o sobě nemusí znamenat nesprávné účetnictví.
 |---|---|---|
 | **K1 - technické a clearingové účty** | Nenulové zůstatky 041/042, 111/131, 261, 314/324, 395 a souvisejících účtů. | Otevřete opis účtu a na záložce [Otevřené položky - párování](55_Hlavni_kniha.md#55851-otevrene-polozky-a-parovani) přiřaďte zůstatek ke konkrétnímu případu. Nenulový zůstatek může být oprávněný; účetní jej musí doložit nebo doúčtovat, ne mechanicky vynulovat. Analytika prodaných poukazů a kreditu (výchozí 324.900, viz [Účtování a DPH poukazů](121_EET.md)) se do zůstatku 324 nepočítá, kontrola ji jen ukáže; záporný zůstatek analytiky je chyba kontroly **Záporný zůstatek prodaných poukazů a kreditu**. |
 | **K2 - neobvyklá strana** | Zůstatek účtu proti jeho běžné straně, včetně záporné pokladny. | Může jít o přeplatek, dobropis či jiné legitimní saldo, ale také o obrácenou kontaci. Rozhoduje věcný podklad a opis účtu. |
-| **K3 - úhrady a saldokonto** | Stav „uhrazeno" proti otevřenému saldu, spárované zálohy a finální doklady s nulou k úhradě. | Ověřte vazbu plateb, zálohových a finálních dokladů. Neměňte stav jen proto, aby kontrola zezelenala; opravte zdroj párování nebo chybějící účetní zápis. |
+| **K3 - úhrady a saldokonto** | Stav „uhrazeno" proti otevřenému saldu, spárované zálohy a finální doklady s nulou k úhradě. | Ověřte vazbu plateb, zálohových a finálních dokladů. Vydané i přijaté doklady uhrazené celé, které stav **Zaplaceno** nemají, kontrola vypíše zvlášť: otevřete doklad a označte ho jako uhrazený. Částečně uhrazené doklady mezi ně nepatří. Neměňte stav jen proto, aby kontrola zezelenala; opravte zdroj párování nebo chybějící účetní zápis. |
 | **K4 - kurz ČNB** | Kurz dokladu proti referenčnímu kurzu ČNB a povolené odchylce. | Pevný kurz či smluvně doložený postup může odchylku vysvětlit. Bez podkladu opravte kurz na zdrojovém dokladu a poté řízeně přeúčtujte. |
 | **K5 - položky proti hlavičce** | Součet řádků, DPH a částku hlavičky při zaúčtování. | Drobné zaokrouhlení aplikace vyrovná; rozdíl nad ochrannou toleranci **2 Kč** zaúčtování zablokuje. Opravte import nebo položky dokladu, nevytvářejte ruční dorovnání bez vysvětlení. |
 | **K6 - měnová stopa** | U cizoměnových řádků přítomnost měny i původní cizoměnové částky. | Chybějící stopa znemožňuje průkazné přecenění. Opravte zdrojový doklad nebo doložte ruční postup; samotná CZK částka nestačí. |

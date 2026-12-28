@@ -10,6 +10,7 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\ImportJobRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Export\ClosingPackageService;
+use MyInvoice\Service\Report\IncomeTaxAdvanceNoticeReportService;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -29,6 +30,7 @@ final class ClosingPackageIncomeTaxReportTest extends TestCase
 
     private Connection $db;
     private ClosingPackageService $package;
+    private IncomeTaxAdvanceNoticeReportService $advanceNotice;
     private ImportJobRepository $jobs;
     private AccountingPeriodRepository $periods;
     private ChartOfAccountsSeeder $seeder;
@@ -50,6 +52,7 @@ final class ClosingPackageIncomeTaxReportTest extends TestCase
             $container = Bootstrap::buildContainer();
             $this->db = $container->get(Connection::class);
             $this->package = $container->get(ClosingPackageService::class);
+            $this->advanceNotice = $container->get(IncomeTaxAdvanceNoticeReportService::class);
             $this->jobs = $container->get(ImportJobRepository::class);
             $this->periods = $container->get(AccountingPeriodRepository::class);
             $this->seeder = $container->get(ChartOfAccountsSeeder::class);
@@ -147,6 +150,54 @@ final class ClosingPackageIncomeTaxReportTest extends TestCase
         $manifest = json_decode($entries['manifest.json'], true, 512, JSON_THROW_ON_ERROR);
         self::assertArrayNotHasKey('income_tax_report', $manifest['parts']);
         self::assertNotEmpty(array_filter($manifest['warnings'], static fn (string $w): bool => str_starts_with($w, 'Sestava přiznání k dani z příjmů:')));
+    }
+
+    /** Balíček za rok jen čte: ručně upravená výše záloh na příští rok ani přiznání se vytvořením nezmění. */
+    public function testPackageDoesNotTouchAdvanceSchedulesOrReturns(): void
+    {
+        [$supplierId, $periodId] = $this->createPoSupplier(self::YEAR);
+        $insert = $this->db->pdo()->prepare("INSERT INTO tax_advance_schedules
+            (supplier_id, taxpayer_type, period_year, advance_kind, seq_no, due_date, amount, status, paid_amount, paid_on, match_confidence, paid_source)
+            VALUES (?, 'po', ?, 'tax', ?, ?, ?, ?, ?, ?, ?, ?)");
+        $insert->execute([$supplierId, self::YEAR + 1, 1, '2048-06-15', 52500, 'paid', 60000, '2048-06-10', 'exact', 'manual']);
+        $insert->execute([$supplierId, self::YEAR + 1, 2, '2048-12-15', 15000, 'planned', 0, null, 'exact', 'bank']);
+        $before = $this->taxRows($supplierId);
+
+        [$job, $entries] = $this->runPackage($supplierId, $periodId, ClosingPackageService::ALL_PARTS);
+
+        self::assertStringStartsWith('%PDF', $entries['Dan-a-zalohy/predpis-zaloh-38a-2047.pdf'] ?? '', (string) ($job['last_error'] ?? ''));
+        self::assertSame($before, $this->taxRows($supplierId));
+        $notice = $this->advanceNotice->build($supplierId, self::YEAR);
+        self::assertSame([['2048-06-15', 52500.0, 'paid'], ['2048-12-15', 15000.0, 'planned']], array_map(array_values(...), $notice['advances']));
+    }
+
+    /** Chybějící předpisy sestava ukáže podle výpočtu, uložit je smí až uživatel. */
+    public function testMissingAdvancesAreOnlyComputedForTheNotice(): void
+    {
+        [$supplierId] = $this->createPoSupplier(self::YEAR);
+
+        $notice = $this->advanceNotice->build($supplierId, self::YEAR);
+
+        self::assertSame(147000.0, $notice['total_tax']);
+        self::assertSame('semiannual', $notice['regime']);
+        self::assertSame([['2048-06-15', 58800.0, 'planned'], ['2048-12-15', 58800.0, 'planned']], array_map(array_values(...), $notice['advances']));
+        self::assertSame([[], []], $this->taxRows($supplierId));
+
+        // Uložená je jen zaplacená záloha: zbylou splatnost sestava doplní výpočtem.
+        $this->db->pdo()->prepare("INSERT INTO tax_advance_schedules
+            (supplier_id, taxpayer_type, period_year, advance_kind, seq_no, due_date, amount, status, paid_amount, paid_on, match_confidence, paid_source)
+            VALUES (?, 'po', ?, 'tax', 1, '2048-06-15', 50000, 'paid', 50000, '2048-06-10', 'exact', 'manual')")->execute([$supplierId, self::YEAR + 1]);
+        $before = $this->taxRows($supplierId);
+        self::assertSame([['2048-06-15', 50000.0, 'paid'], ['2048-12-15', 58800.0, 'planned']],
+            array_map(array_values(...), $this->advanceNotice->build($supplierId, self::YEAR)['advances']));
+        self::assertSame($before, $this->taxRows($supplierId));
+    }
+
+    /** @return array{0:list<array<string,mixed>>,1:list<array<string,mixed>>} předpisy záloh a přiznání firmy */
+    private function taxRows(int $supplierId): array
+    {
+        return array_map(fn (string $table): array => $this->db->pdo()->query("SELECT * FROM {$table} WHERE supplier_id = {$supplierId} ORDER BY id")
+            ->fetchAll(\PDO::FETCH_ASSOC), ['tax_advance_schedules', 'income_tax_returns']);
     }
 
     /**

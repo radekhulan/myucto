@@ -7,6 +7,7 @@ namespace MyInvoice\Tests\Integration\Crm;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Crm\CrmAggregationService;
+use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -22,6 +23,8 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class CrmTaxCalendarTest extends TestCase
 {
+    use IsolatedSupplierTrait;
+
     private Connection $db;
     private CrmAggregationService $crm;
     private int $supplierId = 0;
@@ -397,4 +400,73 @@ final class CrmTaxCalendarTest extends TestCase
         self::assertSame($sh['link'], $action['link']);
     }
 
+    /**
+     * Hospodářský rok 1. 7. až 30. 6.: lhůta běží od konce účetního období (§ 136 odst. 1 a 2 DŘ)
+     * a položka vede na přiznání pod označením období (rok jeho začátku).
+     */
+    public function testFiscalYearDeadlinesRunFromTheEndOfTheAccountingPeriod(): void
+    {
+        $this->usePeriods([[2025, '2025-07-01', '2026-06-30'], [2026, '2026-07-01', '2027-06-30']]);
+
+        $income = $this->incomeTaxItems('2026-08-10');
+        self::assertSame(['2026-10-01', '2026-11-02'], array_column($income, 'deadline'));
+        self::assertSame(['Přiznání DPPO (papírově)', 'Přiznání DPPO (elektronicky)'], array_column($income, 'title'));
+        foreach ($income as $item) {
+            self::assertSame('/reports/income-tax?year=2025', $item['link']);
+            self::assertSame(['year' => 2025, 'month' => null, 'quarter' => null], $item['period']);
+            self::assertFalse($item['submitted']);
+        }
+
+        $this->archiveSubmission('dppdp9', 2026, null, null);
+        self::assertSame([false, false], array_column($this->incomeTaxItems('2026-08-10'), 'submitted'), 'Podání jiného období se nepočítá.');
+        $this->archiveSubmission('dppdp9', 2025, null, null);
+        self::assertSame([true, true], array_column($this->incomeTaxItems('2026-08-10'), 'submitted'));
+
+        self::assertSame([], $this->incomeTaxItems('2027-03-15'), 'V březnu hospodářskému roku žádný termín nekončí.');
+        $next = $this->incomeTaxItems('2027-09-01');
+        self::assertSame(['2027-10-01', '2027-11-01'], array_column($next, 'deadline'));
+        self::assertSame('/reports/income-tax?year=2026', $next[0]['link']);
+    }
+
+    /** Nezaložená období hospodářského roku doplní nastavení firmy. */
+    public function testFiscalYearDeadlinesWithoutStoredPeriodsFollowCompanySetting(): void
+    {
+        $this->usePeriods([]);
+        $this->db->pdo()->prepare('UPDATE supplier SET fiscal_year_start_month = 4 WHERE id = ?')->execute([$this->supplierId]);
+
+        $income = $this->incomeTaxItems('2026-06-10');
+        self::assertSame(['2026-07-01', '2026-08-03'], array_column($income, 'deadline'));
+        self::assertSame('/reports/income-tax?year=2025', $income[0]['link']);
+    }
+
+    /** Prodloužené první období končí až příštím rokem, do té doby se žádné přiznání nepodává. */
+    public function testProlongedFirstPeriodHasNoDeadlineBeforeItEnds(): void
+    {
+        $this->usePeriods([[2026, '2025-10-15', '2026-12-31']]);
+
+        self::assertSame([], $this->incomeTaxItems('2026-03-15'));
+        $income = $this->incomeTaxItems('2027-03-15');
+        self::assertSame(['2027-04-01', '2027-05-03'], array_column($income, 'deadline'));
+        self::assertSame('/reports/income-tax?year=2026', $income[0]['link']);
+    }
+
+    /** @param list<array{int,string,string}> $periods označení, začátek, konec */
+    private function usePeriods(array $periods): void
+    {
+        $this->supplierId = $this->createIsolatedSupplier($this->db->pdo(), $this->supplierId);
+        $this->configure('monthly', 'po');
+        $stmt = $this->db->pdo()->prepare("INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status) VALUES (?, ?, ?, ?, 'open')");
+        foreach ($periods as $period) {
+            $stmt->execute([$this->supplierId, ...$period]);
+        }
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function incomeTaxItems(string $today): array
+    {
+        return array_values(array_filter(
+            $this->crm->taxCalendarItems($this->supplierId, new \DateTimeImmutable($today), 90),
+            static fn (array $item): bool => $item['type'] === 'income_tax_deadline',
+        ));
+    }
 }

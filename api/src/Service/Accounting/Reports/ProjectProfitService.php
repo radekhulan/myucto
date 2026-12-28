@@ -242,10 +242,11 @@ final class ProjectProfitService
 
         // Pokladna — jen přímý prodej/nákup. Úhrady faktur a převody hotovosti do
         // hospodářského výsledku akce nepatří (fakturu už započetla větev výš).
+        // `total_amount` je v Kč i u valutové pokladny, kurzem se nenásobí.
         [$dateWhere, $dateParams] = self::dateClause('COALESCE(cd.tax_date, cd.issue_date)', $from, $to);
         $projWhere = $projectId !== null ? ' AND cd.project_id = ?' : '';
         $stmt = $this->db->pdo()->prepare(
-            'SELECT cd.project_id, cd.purpose, SUM(cd.total_amount * COALESCE(cd.fx_rate, 1)) AS total
+            'SELECT cd.project_id, cd.purpose, SUM(cd.total_amount) AS total
                FROM cash_documents cd
               WHERE cd.supplier_id = ? AND cd.project_id IS NOT NULL
                 AND cd.status = \'posted\'
@@ -354,7 +355,7 @@ final class ProjectProfitService
         [$dateWhere, $dateParams] = self::dateClause('COALESCE(cd.tax_date, cd.issue_date)', $from, $to);
         $stmt = $pdo->prepare(
             'SELECT cd.id, cd.doc_number AS number, COALESCE(cd.tax_date, cd.issue_date) AS doc_date,
-                    cd.total_amount, cd.fx_rate, cd.currency_code AS currency, cd.status,
+                    cd.total_amount, cd.amount_foreign, cd.currency_code AS currency, cd.status,
                     cd.doc_type, cd.purpose, cd.partner_name, cd.description
                FROM cash_documents cd
               WHERE cd.supplier_id = ? AND cd.project_id = ? AND cd.status <> \'reversed\''
@@ -370,8 +371,8 @@ final class ProjectProfitService
                 'doc_date'     => $r['doc_date'],
                 'partner_name' => $r['partner_name'],
                 'currency'     => $r['currency'],
-                'amount'       => round((float) $r['total_amount'], 2),
-                'amount_czk'   => round((float) $r['total_amount'] * (float) ($r['fx_rate'] ?: 1), 2),
+                'amount'       => round((float) ($r['amount_foreign'] ?? $r['total_amount']), 2),
+                'amount_czk'   => round((float) $r['total_amount'], 2),
                 'status'       => $r['status'],
                 'booked'       => $r['status'] === 'posted',
             ];

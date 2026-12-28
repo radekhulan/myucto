@@ -754,8 +754,8 @@ final class SettingsAction
             'taxpayer_type', 'vat_period', 'financial_office_code', 'workplace_code',
             'cz_nace_code', 'data_box_type', 'data_box_id', 'flat_tax_band',
             // Vědomé příznaky poplatníka pro přiznání k dani z příjmů (migrace 1782).
-            // Aplikace je z účetních dat odvodit neumí; blokují přiznání, které by
-            // o poplatníkovi tvrdilo nepravdu (viz UnsupportedCaseDetector).
+            // Aplikace je z účetních dat odvodit neumí; přiznání podle nich upozorní na
+            // situaci, kterou neumí sestavit správně (viz UnsupportedCaseDetector).
             'epo_taxpayer_code', 'tax_entity_status', 'tax_entity_status_date',
             'tax_accounting_decree', 'tax_investment_incentive', 'tax_atad_cfc',
             'tax_public_benefit', 'tax_cooperating_person', 'tax_foreign_income_credit',
@@ -967,8 +967,7 @@ final class SettingsAction
             if ($periods !== [] && $periodsRepo->fiscalCalendar((int) $id)->startMonth() !== $month) {
                 if ($this->fiscalYearStart->blockingPeriods((int) $id) !== []) {
                     return Json::error($response, 'fiscal_year_conflicts_periods',
-                        'Firma už má použitá účetní období jiného tvaru. Začátek účetního roku se nastavuje předem; '
-                            . 'změna účetního roku se řeší přechodným obdobím na stránce Účetní období.', 409);
+                        self::fiscalYearConflictMessage($month), 409);
                 }
                 $replaceUnusedPeriods = true;
             }
@@ -1413,8 +1412,7 @@ final class SettingsAction
                         $this->rollbackSettingsTransaction($settingsTransactionOwner);
                     }
                     return Json::error($response, 'fiscal_year_conflicts_periods',
-                        'Firma už má použitá účetní období jiného tvaru. Začátek účetního roku se nastavuje předem; '
-                            . 'změna účetního roku se řeší přechodným obdobím na stránce Účetní období.', 409);
+                        self::fiscalYearConflictMessage((int) $body['fiscal_year_start_month']), 409);
                 }
             }
             if (!empty($sets)) {
@@ -2571,5 +2569,12 @@ final class SettingsAction
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());
         $this->logger->log($action, (int) ($user['id'] ?? 0), 'supplier', $entityId, $payload, $ip, $request->getHeaderLine('User-Agent'));
+    }
+
+    private static function fiscalYearConflictMessage(int $month): string
+    {
+        return $month === 1
+            ? 'Firma už má použitá účetní období jiného tvaru. Návrat na kalendářní rok se řeší přechodným obdobím do 31. prosince, které založíte na stránce Účetní období.'
+            : 'Firma už má použitá účetní období jiného tvaru. Přechod na hospodářský rok u firmy s použitými obdobími zatím MyÚčto vést neumí, napište prosím podpoře.';
     }
 }

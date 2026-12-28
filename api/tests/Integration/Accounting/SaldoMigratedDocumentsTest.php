@@ -179,6 +179,22 @@ final class SaldoMigratedDocumentsTest extends TestCase
         self::assertNull($this->partner($after, $vendor), 'Uhrazená faktura počátečních stavů zmizí.');
     }
 
+    /** Hotovostní vratka od dodavatele závazek z počátečních stavů znovu otevře, až ode dne vratky. */
+    public function testCashRefundReopensOpeningPurchaseInvoice(): void
+    {
+        $vendor = $this->client('Počáteční dodavatel s vratkou');
+        $pi = $this->purchaseInvoice($vendor, 1210.00, (self::YEAR - 1) . '-12-10', (self::YEAR - 1) . '-12-24');
+        $opening = $this->opening([self::l('701', 'debit', 1210.00), self::l('321', 'credit', 1210.00)]);
+        $this->links->add($opening, $this->supplierId, 'purchase_invoice', $pi, null, $this->userId);
+        $this->bankPurchasePayment($pi, 1210.00, self::YEAR . '-02-10');
+        $this->cashRefund($pi, 605.00, self::YEAR . '-02-20');
+
+        self::assertNull($this->partner($this->account('321', self::YEAR . '-02-15'), $vendor), 'Před vratkou uhrazená.');
+        $item = $this->itemsByDoc($this->account('321', self::YEAR . '-02-28'), $vendor)[$pi] ?? null;
+        self::assertNotNull($item, 'Po vratce je faktura zčásti otevřená.');
+        self::assertSame(self::cents(605.00), abs(self::cents($item['remaining_czk'])));
+    }
+
     /**
      * Přijatá záloha z počátečních stavů bez DDKP: DPH čerpal DDKP minulého roku, počáteční
      * stav 314 nese jen základ. Předpis položky = základ; čerpání konečnou fakturou přes

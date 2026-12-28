@@ -66,6 +66,7 @@ use MyInvoice\Service\Stock\StockValuationMethod;
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
 use MyInvoice\Service\Tax\Return\DppoReturnDataProvider;
 use MyInvoice\Service\Tax\Return\NonDeductibleCostsService;
+use MyInvoice\Service\Tax\Return\StorableAmount;
 use MyInvoice\Service\Tax\Return\TaxPeriodShape;
 use PDO;
 use Psr\Log\LoggerInterface;
@@ -805,19 +806,20 @@ final class ClosingService
             $pendingAccount = $profile->account('result.pending_approval');
             $retainedAccounts = implode('/', array_unique([$profile->account('result.retained_profit'), $profile->account('result.retained_loss')]));
             $balance431 = round($this->closing->accountBalance($supplierId, $pendingAccount, (string) $period['ends_on']), 2);
+            $pendingResult = ($balance431 < 0 ? 'zisk ' : 'ztráta ') . number_format(abs($balance431), 2, ',', ' ') . ' Kč';
             if (abs($balance431) < 0.005 && $profile->framework === AccountingFrameworkService::CZ_504 && $this->unresolvedResult504Cells($supplierId, $period, true) !== []) {
                 throw new ClosingException('profit_not_distributed', 'Na účtu výsledku ve schvalovacím řízení zůstávají nevypořádané kombinace dimenzí. Nejprve zaznamenejte rozhodnutí o výsledku hospodaření.', 422);
             }
             if (abs($balance431) >= 0.005 && $profile->framework === AccountingFrameworkService::CZ_504) {
-                throw new ClosingException('profit_not_distributed', 'Na účtu ' . $pendingAccount . ' je nevypořádaný výsledek hospodaření '
-                    . number_format($balance431, 2, ',', ' ') . ' Kč. Před zahájením uzávěrky zaznamenejte Rozhodnutí o výsledku hospodaření (karta pod průvodcem uzávěrky), které ho vypořádá do '
+                throw new ClosingException('profit_not_distributed', 'Na účtu ' . $pendingAccount . ' je nevypořádaný výsledek hospodaření ('
+                    . $pendingResult . '). Před zahájením uzávěrky zaznamenejte Rozhodnutí o výsledku hospodaření (karta pod průvodcem uzávěrky), které ho vypořádá do '
                     . $retainedAccounts . ', fondů nebo vlastního jmění.', 422);
             }
             if (abs($balance431) >= 0.005) {
                 throw new ClosingException(
                     'profit_not_distributed',
-                    'Na účtu ' . $pendingAccount . ' je nerozdělený výsledek hospodaření ' . number_format($balance431, 2, ',', ' ')
-                    . ' Kč. Rozdělte ho (' . $pendingAccount . ' → ' . $retainedAccounts . ') ještě před zahájením uzávěrky — po zahájení '
+                    'Na účtu ' . $pendingAccount . ' je nerozdělený výsledek hospodaření (' . $pendingResult
+                    . '). Rozdělte ho (' . $pendingAccount . ' → ' . $retainedAccounts . ') ještě před zahájením uzávěrky. Po zahájení '
                     . 'se do období účtuje hůř a uzavření knih by stejně neprošlo.',
                     422,
                 );
@@ -2270,6 +2272,7 @@ final class ClosingService
         $accountsByInvoice = [];
         $costsByInvoice = [];
         $dimensionCache = [AccrualDeferralService::CACHE_POSTING_DATE => $endsOn];
+        $calendar = $this->periods->fiscalCalendar($supplierId);
         $rows = $this->accruals->withoutAgendaItems($supplierId, $this->accruals->prepaidExpenseRows($supplierId, $endsOn, $startsOn, $endsOn));
         $this->accruals->preloadPrepaidExpenseAllocations($supplierId, $rows, $dimensionCache);
         foreach ($rows as $row) {
@@ -2290,9 +2293,9 @@ final class ClosingService
             if ((int) round($deferred * 100) === 0) {
                 continue;
             }
-            // EP-15: harmonogram rozpouštění po (kalendářních) obdobích — kolik odloženého
-            // nákladu se uvolní do 5xx v každém následujícím roce. Σ = deferred (telescopuje).
-            $schedule = AccrualScheduleCalculator::fiscalYearTranches($netCzk, $from, $to, (int) substr($nextStart, 0, 4));
+            // EP-15: harmonogram rozpouštění po účetních obdobích firmy — kolik odloženého
+            // nákladu se uvolní do 5xx v každém následujícím období. Σ = deferred (telescopuje).
+            $schedule = AccrualScheduleCalculator::fiscalYearTranches($netCzk, $from, $to, $endsOn, $calendar);
             $accounts = $this->accruals->prepaidExpenseAccounts($supplierId, $row, $accountsByInvoice);
 
             $total = round($total + $deferred, 2);
@@ -2637,6 +2640,7 @@ final class ClosingService
         $total = 0.0;
         $contexts = [];
         $dimensionCache = [AccrualDeferralService::CACHE_POSTING_DATE => $endsOn];
+        $calendar = $this->periods->fiscalCalendar($supplierId);
         $rows = $this->accruals->withoutAgendaItems($supplierId, $this->accruals->deferredRevenueRows($supplierId, $endsOn, $startsOn, $endsOn));
         $this->accruals->preloadDeferredRevenueAllocations($supplierId, $rows, $dimensionCache);
         foreach ($rows as $row) {
@@ -2653,7 +2657,7 @@ final class ClosingService
             if ((int) round($deferred * 100) === 0) {
                 continue;
             }
-            $schedule = AccrualScheduleCalculator::fiscalYearTranches($netCzk, $from, $to, (int) substr($nextStart, 0, 4));
+            $schedule = AccrualScheduleCalculator::fiscalYearTranches($netCzk, $from, $to, $endsOn, $calendar);
 
             $total = round($total + $deferred, 2);
             AccrualDeferralService::addLines($byLine, AccrualDeferralService::spreadByAllocation(
@@ -3833,6 +3837,7 @@ final class ClosingService
             if ($partial && count($items) > 200) {
                 throw new ClosingException('validation_failed', 'Dávka opravných položek smí obsahovat nejvýše 200 položek.', 422);
             }
+            self::assertProvisionItems($items);
             $openingByInvoice = $this->closing->provisionOpeningState($supplierId, (string) $period['starts_on'], $endsOn, true);
             $prevByInvoice = $openingByInvoice;
             foreach (($this->stepsMap($supplierId, $periodId, true)['provisions']['payload']['entries'] ?? []) as $e) {
@@ -3884,6 +3889,7 @@ final class ClosingService
                     $entries[] = $raw + ['entry_id' => null, 'document_no' => null, 'legal_section' => null];
                     continue;
                 }
+                // Zadané částky už prošly kontrolou, oříznutí se týká jen převzatého stavu.
                 $legal = round(max(0.0, (float) ($raw['legal_amount'] ?? 0)), 2);
                 $acct = round(max(0.0, (float) ($raw['acct_amount'] ?? 0)), 2);
                 $total = round($legal + $acct, 2);
@@ -4131,6 +4137,34 @@ final class ClosingService
             return ['8a', 0.5];
         }
         return [null, 0.0];
+    }
+
+    /**
+     * Nulová částka zápis opravné položky ruší, proto se nečitelná ani záporná na nulu nepřevádí.
+     *
+     * @param array<int,mixed> $items
+     */
+    private static function assertProvisionItems(array $items): void
+    {
+        $fields = [];
+        foreach ($items as $i => $item) {
+            if (!is_array($item)) {
+                throw new ClosingException('validation_failed', 'Každá položka OP musí mít invoice_id.');
+            }
+            foreach (['legal_amount', 'acct_amount'] as $key) {
+                $error = StorableAmount::error($item[$key] ?? null);
+                if ($error !== null) {
+                    $fields["items.{$i}.{$key}"] = $error;
+                }
+            }
+            $section = $item['legal_section'] ?? null;
+            if (!StorableAmount::isBlank($section) && (!is_string($section) || self::normalizeLegalSection($section) === null)) {
+                $fields["items.{$i}.legal_section"] = 'Vyberte hodnotu ze seznamu.';
+            }
+        }
+        if ($fields !== []) {
+            throw new ClosingException('provisions_invalid', 'Opravné položky se nezaúčtovaly, zkontrolujte označená pole.', 422, fields: $fields);
+        }
     }
 
     /**
@@ -8943,6 +8977,17 @@ final class ClosingService
         }
 
         $fiscalYear = $bounds['fiscal_year'];
+        // Dvě období začínající v témže kalendářním roce by měla stejné označení a založení by vrátilo to dosavadní.
+        $sameLabel = $this->periods->findByYear($supplierId, $fiscalYear);
+        if ($sameLabel !== null) {
+            throw new ClosingException(
+                'next_period_label_taken',
+                'Následující období ' . $startStr . '–' . $endStr . ' nejde otevřít, označení ' . $fiscalYear . ' už má období '
+                . $sameLabel['starts_on'] . '–' . $sameLabel['ends_on'] . '. Dvě účetní období začínající v témže kalendářním roce '
+                . 'zatím MyÚčto vést neumí. Zkontrolujte konec uzavíraného období v Nástroje → Uzávěrka, '
+                . 'případně napište podpoře.',
+            );
+        }
         $newId = $this->periods->create($supplierId, $fiscalYear, $startStr, $endStr);
         $created = $this->periods->findById($supplierId, $newId);
         if ($created === null) {

@@ -9,6 +9,7 @@ use MyInvoice\Infrastructure\Cache\EntityCache;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\TaxReturnRepository;
 use MyInvoice\Service\Crm\CrmAggregationService;
+use MyInvoice\Service\Tax\Return\PaidTaxAdvances;
 use MyInvoice\Service\Tax\Return\TaxRepresentationService;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
@@ -43,7 +44,6 @@ final class CrmTaxBalanceEarlyGateTest extends TestCase
             $this->db,
             $container->get(TaxReturnService::class),
             cache: EntityCache::disabled(),
-            representation: $container->get(TaxRepresentationService::class),
         );
     }
 
@@ -130,6 +130,59 @@ final class CrmTaxBalanceEarlyGateTest extends TestCase
         $item = $this->service->taxBalanceDueItem($this->supplierId, null, new \DateTimeImmutable('2026-04-25'));
 
         self::assertNull($item, 'Daňový poradce prodlužuje lhůtu do 1. 7. 2026 — na připomínku je brzy.');
+    }
+
+    /** Hospodářský rok do 30. 6. 2026: doplatek je splatný 2. 11. 2026, ne 4. 5. 2026. */
+    public function testFiscalYearBalanceIsDueFromTheEndOfItsPeriod(): void
+    {
+        $this->fiscalYear2025();
+        $this->finalReturn2025WithoutDeadline();
+
+        self::assertNull($this->service->taxBalanceDueItem($this->supplierId, null, new \DateTimeImmutable('2026-05-02')), 'Období ještě neskončilo.');
+        $item = $this->service->taxBalanceDueItem($this->supplierId, null, new \DateTimeImmutable('2026-10-25'));
+        self::assertNotNull($item);
+        self::assertSame(8, $item['days']);
+        self::assertStringContainsString('DPPO 2025', $item['hint']);
+        self::assertSame('/reports/income-tax?year=2025', $item['link']);
+
+        $later = $this->service->taxBalanceDueItem($this->supplierId, null, new \DateTimeImmutable('2027-03-02'));
+        self::assertNotNull($later, 'Neuhrazený doplatek se připomíná i po Novém roce.');
+        self::assertStringContainsString('splatnost byla 2026-11-02', $later['hint']);
+    }
+
+    /** Povinný audit i daňový poradce prodlužují lhůtu na šest měsíců (§ 136 odst. 2 písm. b DŘ). */
+    public function testStatutoryAuditExtendsFiscalYearDeadline(): void
+    {
+        $this->fiscalYear2025();
+        $this->finalReturn2025WithoutDeadline();
+        $this->pdo->prepare('INSERT INTO accounting_supplier_settings (supplier_id, statutory_audit) VALUES (?, 1) ON DUPLICATE KEY UPDATE statutory_audit = 1')
+            ->execute([$this->supplierId]);
+
+        self::assertNull($this->service->taxBalanceDueItem($this->supplierId, null, new \DateTimeImmutable('2026-10-25')));
+        $item = $this->service->taxBalanceDueItem($this->supplierId, null, new \DateTimeImmutable('2026-12-28'));
+        self::assertNotNull($item);
+        self::assertStringContainsString('2027-01-04', $item['hint']);
+    }
+
+    /** Lhůta 1. 7. platí při povinném auditu i u kalendářního roku, stejně pro započtení opožděné zálohy. */
+    public function testStatutoryAuditExtendsCalendarYearDeadline(): void
+    {
+        $this->finalReturn2025WithoutDeadline();
+        $advances = Bootstrap::buildContainer()->get(PaidTaxAdvances::class);
+        self::assertSame('2026-05-04', $this->service->dppoDeadlineForPeriod($this->supplierId, '', '2025-12-31'));
+        $this->pdo->prepare('INSERT INTO accounting_supplier_settings (supplier_id, statutory_audit) VALUES (?, 1) ON DUPLICATE KEY UPDATE statutory_audit = 1')
+            ->execute([$this->supplierId]);
+
+        self::assertNull($this->service->taxBalanceDueItem($this->supplierId, null, new \DateTimeImmutable('2026-04-25')));
+        self::assertStringContainsString('2026-07-01', $this->service->taxBalanceDueItem($this->supplierId, null, new \DateTimeImmutable('2026-06-25'))['hint'] ?? '');
+        self::assertSame('2026-07-01', $advances->filingDeadline($this->supplierId, 'po', 2025));
+    }
+
+    private function fiscalYear2025(): void
+    {
+        $this->pdo->prepare("INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status) VALUES
+            (?, 2025, '2025-07-01', '2026-06-30', 'open'), (?, 2026, '2026-07-01', '2027-06-30', 'open')")
+            ->execute([$this->supplierId, $this->supplierId]);
     }
 
     private function finalReturn2025WithoutDeadline(): void

@@ -181,6 +181,7 @@ export interface PostResult {
   journal_entry_id: number
   document_no: string
   rule_id?: number
+  warnings?: string[]
   similar?: { count: number; period_months: number; last_seen: string | null }
 }
 

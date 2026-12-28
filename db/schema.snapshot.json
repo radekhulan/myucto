@@ -1446,7 +1446,9 @@
         "2540_supplier_invoice_pdf_payment_breakdown.sql",
         "2541_nonprofit_tax_draft_pool_anchor_members.sql",
         "2542_payroll_insurance_accounts.sql",
-        "2543_purchase_cash_intake.sql"
+        "2543_purchase_cash_intake.sql",
+        "2544_tax_advance_released_payment.sql",
+        "2545_procurement_collation.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -32578,6 +32580,7 @@
                 "paid_on": "date NULL DEFAULT NULL",
                 "paid_source": "enum('bank','manual') NOT NULL DEFAULT 'bank'",
                 "period_year": "smallint(5) unsigned NOT NULL",
+                "released_transaction_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "seq_no": "tinyint(3) unsigned NOT NULL",
                 "source_return_id": "int(10) unsigned NULL DEFAULT NULL",
                 "status": "enum('planned','paid') NOT NULL DEFAULT 'planned'",
@@ -32590,9 +32593,11 @@
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "idx_tas_due": "BTREE (supplier_id, status, due_date)",
                 "idx_tas_match": "UNIQUE BTREE (matched_transaction_id)",
+                "idx_tas_released": "BTREE (released_transaction_id)",
                 "uq_tas": "UNIQUE BTREE (supplier_id, taxpayer_type, advance_kind, period_year, seq_no)"
             },
             "foreign_keys": {
+                "fk_tas_released_transaction": "(released_transaction_id) -> bank_transactions (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_tas_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
                 "fk_tas_transaction": "(matched_transaction_id) -> bank_transactions (id) ON UPDATE RESTRICT ON DELETE SET NULL"
             },

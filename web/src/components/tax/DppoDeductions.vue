@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import DateInput from '@/components/ui/DateInput.vue'
+import TaxDateInput from './TaxDateInput.vue'
 import { btnOutline } from '@/components/ui/buttonStyles'
+import { itemKey } from '@/utils/itemKey'
 import { formatMoney } from '@/composables/useFormat'
 
 type Claim = { starts_on: string; ends_on: string; entitlement: number; used_before: number; applied: number; remaining?: number }
 type Controller = { name: string; country: string; identifier: string; expenses: number }
-const props = defineProps<{ start: string; end: string; rndAmount: number; educationAmount: number; lines?: { line: string | number; value: number }[] }>()
+const props = defineProps<{ start: string; end: string; rndAmount: number; educationAmount: number; lines?: { line: string | number; value: number }[]; unreadableDates: Set<string> }>()
 const emit = defineEmits<{ apply: [kind: 'rnd' | 'education', amount: number] }>()
 const rnd = defineModel<Claim[]>('rnd', { required: true })
 const education = defineModel<Claim[]>('education', { required: true })
@@ -37,10 +38,10 @@ const fields = ['entitlement', 'used_before', 'applied'] as const
     <p class="mt-2 text-xs text-neutral-500">{{ t('taxReturn.tableF.help') }}</p>
     <section v-for="part in sections" :key="part.kind" class="mt-4 border-t border-neutral-200 pt-3 space-y-3">
       <h4 class="text-sm font-semibold">{{ t('taxReturn.' + part.kind + '_deduction') }}</h4>
-      <div v-for="(row, index) in part.rows" :key="index" class="space-y-2 bg-neutral-50 rounded-lg p-3 text-xs">
+      <div v-for="(row, index) in part.rows" :key="itemKey(row)" class="space-y-2 bg-neutral-50 rounded-lg p-3 text-xs">
         <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          <label>{{ t('taxReturn.tableF.start') }}<DateInput v-model="row.starts_on" class="form-input" /></label>
-          <label>{{ t('taxReturn.tableF.end') }}<DateInput v-model="row.ends_on" class="form-input" /></label>
+          <label>{{ t('taxReturn.tableF.start') }}<TaxDateInput v-model="row.starts_on" :unreadable="unreadableDates" class="form-input" /></label>
+          <label>{{ t('taxReturn.tableF.end') }}<TaxDateInput v-model="row.ends_on" :unreadable="unreadableDates" class="form-input" /></label>
           <label v-for="field in fields" :key="field">{{ t('taxReturn.tableF.' + field) }}
             <input v-model.number="row[field]" type="number" step="1" min="0" class="form-input w-full" :data-field="field" @input="row.remaining = undefined" />
           </label>

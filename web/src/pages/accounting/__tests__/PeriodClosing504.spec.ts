@@ -161,3 +161,47 @@ it.each(['closed', 'reviewed', 'approved'])('explains that the decision can no l
     expect(m.preview).not.toHaveBeenCalled()
   } finally { delete m.query.decision }
 })
+
+const pending504 = (over: Record<string, unknown> = {}) => ({
+  accounting_framework: 'cz_504', row_version: 4, can_close: false, close_blockers: [],
+  period: { id: 1, fiscal_year: 2025, starts_on: '2025-01-01', ends_on: '2025-12-31', status: 'closing', row_version: 4 },
+  steps: ['precheck', 'fx_revaluation', 'estimates', 'deferrals', 'income_tax'].map(step_key => ({ step_key, status: 'done', payload: null }))
+    .concat([{ step_key: 'provisions', status: 'pending', payload: null }]),
+  ...over,
+})
+const stubs = { LegalProvisions504: true, AssetReserve504: true }
+
+it('lets a nonprofit confirm or skip the provisions step that closing the books requires', async () => {
+  m.state.mockResolvedValue(pending504())
+  m.listAccounts.mockResolvedValue([])
+  m.runStep.mockResolvedValue({})
+  const wrapper = mount(PeriodClosing, { global: { stubs } })
+  await flushPromises()
+  await wrapper.findAll('button').find(button => button.text().includes('accounting.closing.steps.close_books.title'))!.trigger('click')
+  await wrapper.get('[data-test="close-goto-provisions"]').trigger('click')
+  expect(wrapper.find('[data-test="provisions504-confirm"]').exists()).toBe(true)
+  await wrapper.get('[data-test="provisions504-skip"]').trigger('click')
+  await flushPromises()
+  expect(m.runStep).toHaveBeenCalledWith(1, 'provisions', { row_version: 4, status: 'skipped' })
+})
+
+it('offers only the confirmation once a legal reserve decision is recorded in the step', async () => {
+  const state = pending504()
+  m.state.mockResolvedValue({ ...state, steps: state.steps.map(step => step.step_key === 'provisions' ? { ...step, payload: { entries: [{ entry_id: 5 }] } } : step) })
+  m.listAccounts.mockResolvedValue([])
+  const wrapper = mount(PeriodClosing, { global: { stubs } })
+  await flushPromises()
+  await wrapper.findAll('button').find(button => button.text().includes('accounting.closing.steps.provisions.title'))!.trigger('click')
+  expect(wrapper.find('[data-test="provisions504-confirm"]').exists()).toBe(true)
+  expect(wrapper.find('[data-test="provisions504-skip"]').exists()).toBe(false)
+})
+
+it('links the missing tax assessment straight from closing the books', async () => {
+  m.state.mockResolvedValue(pending504({ close_blockers: ['nonprofit_tax_assessment'] }))
+  m.listAccounts.mockResolvedValue([])
+  const wrapper = mount(PeriodClosing, { global: { stubs } })
+  await flushPromises()
+  await wrapper.findAll('button').find(button => button.text().includes('accounting.closing.steps.close_books.title'))!.trigger('click')
+  const link = wrapper.findAllComponents({ name: 'RouterLink' }).find(item => item.attributes('data-test') === 'close-goto-assessment')!
+  expect(link.props('to')).toMatchObject({ name: 'accounting-nonprofit-tax', params: { id: 1 } })
+})

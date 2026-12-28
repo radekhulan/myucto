@@ -167,16 +167,19 @@ final class BankPostingService
         $this->advanceSettlement?->syncAdvances($supplierId, $advances, $userId);
     }
 
-    private function afterAdvancePaymentChanged(int $supplierId, int $txId, ?int $userId): void
+    /**
+     * @param float $amount částka pohybu se znaménkem
+     * @return list<string> varování pro uživatele; vratka zálohy, která se do zúčtování
+     *                      konečné faktury nepromítla, stejně jako u pokladny
+     */
+    private function afterAdvancePaymentChanged(int $supplierId, int $txId, ?int $userId, float $amount = 0.0): array
     {
         if ($this->advanceSettlement === null) {
-            return;
+            return [];
         }
-        $this->advanceSettlement->syncAdvances(
-            $supplierId,
-            $this->advanceSettlement->advancesOfBankTransaction($supplierId, $txId),
-            $userId,
-        );
+        $advances = $this->advanceSettlement->advancesOfBankTransaction($supplierId, $txId);
+        $settled = $this->advanceSettlement->syncAdvances($supplierId, $advances, $userId);
+        return !$settled && $amount > 0.0 && $advances['purchase'] !== [] ? ['advance_refund_unsettled'] : [];
     }
 
     /**
@@ -579,8 +582,13 @@ final class BankPostingService
             if ($reviewOnly && $e->errorCode === 'document_not_posted') {
                 return $this->paymentMatchSuggestion($supplierId, $tx, 'document_not_posted');
             }
+            // Vratku zálohy účtuje člověk (221/314). Byla-li zaúčtovaná dřív než spárovaná,
+            // dorovná se zúčtování konečné faktury až teď.
+            $warnings = $e->errorCode === 'refund_target_not_credit_note' && !$reviewOnly
+                ? $this->afterAdvancePaymentChanged($supplierId, $txId, $userId, $amount)
+                : [];
             // Běžný import ponechá fx_not_supported / document_not_posted / allocation_mismatch bez návrhu.
-            return ['action' => 'skipped', 'reason' => $e->errorCode];
+            return ['action' => 'skipped', 'reason' => $e->errorCode] + ($warnings !== [] ? ['warnings' => $warnings] : []);
         }
 
         if (!empty($build['preserve_existing'])) {
@@ -3846,7 +3854,7 @@ final class BankPostingService
      *   lines?:list<array{account_code:string, side:string, amount:float|int|string}>,
      *   create_rule?:array<string,mixed>} $input
      * @param array{user_id?:?int, posted_by?:?int} $meta
-     * @return array{entry_id:int, rule_id:?int, rule_hint:?array<string,mixed>}
+     * @return array{entry_id:int, rule_id:?int, rule_hint:?array<string,mixed>, warnings?:list<string>}
      */
     public function postPropertyClearing(\MyInvoice\Service\Property\Payments\Workflow\PaymentClearingIntent $intent): int
     {
@@ -4152,8 +4160,9 @@ final class BankPostingService
             if ($fromMatch) {
                 $userId = $meta['user_id'] ?? null;
                 $this->afterCardBankPosted($supplierId, $txId, $userId);
-                $this->afterAdvancePaymentChanged($supplierId, $txId, $userId);
             }
+            // I ruční kontace spárované úhrady nebo vratky zálohy mění, co konečná faktura zúčtuje.
+            $warnings = $this->afterAdvancePaymentChanged($supplierId, $txId, $meta['user_id'] ?? null, $signedAmount);
 
             if ($ownTx) {
                 $pdo->commit();
@@ -4178,7 +4187,7 @@ final class BankPostingService
         }
         $this->enqueueBankEmbedding($supplierId, $txId);
         $hint = $ruleId === null ? $this->ruleHintFor($supplierId, $txId) : null;
-        return ['entry_id' => $entryId, 'rule_id' => $ruleId, 'rule_hint' => $hint];
+        return ['entry_id' => $entryId, 'rule_id' => $ruleId, 'rule_hint' => $hint] + ($warnings !== [] ? ['warnings' => $warnings] : []);
     }
 
     /**

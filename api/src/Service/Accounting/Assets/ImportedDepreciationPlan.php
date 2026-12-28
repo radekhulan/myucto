@@ -23,14 +23,21 @@ final class ImportedDepreciationPlan
             if (!is_string($plan[$key] ?? null) || trim($plan[$key]) === '' || mb_strlen($plan[$key]) > 160) self::invalid();
         }
         $next = self::monthIndex($ctx->putIntoUseDate) + 1 + $ctx->openingAccMonths;
+        $before = $ctx->calendar->beforeReturn();
         $years = [];
+        $yearsBefore = [];
         $sum = 0;
         foreach ($plan['accounting'] as $row) {
             if (!is_array($row) || !is_string($row['month'] ?? null)
                 || !preg_match('/^[0-9]{4}-(0[1-9]|1[0-2])$/D', $row['month'])
                 || self::monthIndex($row['month']) !== $next || !self::validCents($row['amount_cents'] ?? null)) self::invalid();
-            $year = $ctx->calendar->fiscalYearOfMonthIndex($next++);
+            $year = $ctx->calendar->fiscalYearOfMonthIndex($next);
             $years[$year] = ($years[$year] ?? 0) + $row['amount_cents'];
+            if ($before !== null) {
+                $year = $before->fiscalYearOfMonthIndex($next);
+                $yearsBefore[$year] = ($yearsBefore[$year] ?? 0) + $row['amount_cents'];
+            }
+            $next++;
             $sum += $row['amount_cents'];
         }
         if (count($plan['accounting']) !== $ctx->accUsefulLifeMonths - $ctx->openingAccMonths
@@ -47,7 +54,8 @@ final class ImportedDepreciationPlan
             $previous = $row['fiscal_year'];
             $tax[$previous] = $row['amount_cents'];
         }
-        if ($tax !== $years) self::invalid();
+        // Plán převzatý před návratem na kalendářní rok je členěný podle dřívějšího hospodářského roku.
+        if ($tax !== $years && ($before === null || $tax !== $yearsBefore)) self::invalid();
         self::applyRevisions($plan, $ctx);
         return $plan;
     }
@@ -100,6 +108,7 @@ final class ImportedDepreciationPlan
         $history = $plan['revisions'] ?? [];
         if (!is_array($history) || !array_is_list($history) || count($history) > 1000) self::invalid();
         $previous = '';
+        $startMonths = [$ctx->calendar->startMonth(), $ctx->calendar->beforeReturn()?->startMonth() ?? $ctx->calendar->startMonth()];
         foreach ($history as $index => $revision) {
             if (!is_array($revision) || ($revision['revision'] ?? null) !== $index + 1
                 || !is_string($revision['effective_from'] ?? null)
@@ -111,7 +120,7 @@ final class ImportedDepreciationPlan
                 || !is_string($revision['created_at'] ?? null)
                 || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/D', $revision['created_at'])
                 || !\MyInvoice\Http\IsoDate::isValid(substr($revision['created_at'], 0, 10))
-                || ($revision['fiscal_start_month'] ?? null) !== $ctx->calendar->startMonth()) self::invalid();
+                || !in_array($revision['fiscal_start_month'] ?? null, $startMonths, true)) self::invalid();
             $prefix = [];
             $remaining = 0;
             $found = false;

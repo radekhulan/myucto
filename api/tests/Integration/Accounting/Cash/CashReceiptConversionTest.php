@@ -129,6 +129,50 @@ final class CashReceiptConversionTest extends TestCase
         }
     }
 
+    /**
+     * Účtenka vázaná v rozpracované dohodě o zápočtu: převod by ji stornoval a dohoda by započetla neplatný doklad.
+     * Nabídka dohody koncept účtenky neobsahuje, vazba je proto vložená přímo.
+     */
+    public function testReceiptInDraftOffsetAgreementIsNotConverted(): void
+    {
+        $container = Bootstrap::buildContainer();
+        $pdo = $container->get(Connection::class)->pdo();
+        $source = (int) $pdo->query('SELECT id FROM supplier ORDER BY id LIMIT 1')->fetchColumn();
+        $user = (int) $pdo->query('SELECT id FROM users ORDER BY id LIMIT 1')->fetchColumn();
+        $currency = (int) $pdo->query("SELECT id FROM currencies WHERE code = 'CZK' LIMIT 1")->fetchColumn();
+        $rate = (int) $pdo->query('SELECT id FROM vat_rates WHERE rate_percent = 21 LIMIT 1')->fetchColumn();
+        if (!$source || !$user || !$currency || !$rate) {
+            self::markTestSkipped('Chybí testovací firma, uživatel, měna nebo sazba.');
+        }
+        $pdo->beginTransaction();
+        try {
+            $supplier = $this->createIsolatedSupplier($pdo, $source);
+            $pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$supplier]);
+            $this->setVatPayerAt($pdo, $supplier, '1900-01-01', true);
+            $container->get(ChartOfAccountsSeeder::class)->seedForSupplier($supplier);
+            $container->get(AccountingPeriodRepository::class)->create($supplier, 2099, '2099-01-01', '2099-12-31');
+            $register = $container->get(CashRegisterService::class)->create($supplier, ['name' => 'Pokladna', 'account_code' => '211']);
+            $receipt = $this->makeReceipt($pdo, $supplier, $user, $currency, $rate);
+            $service = $container->get(CashReceiptConversionService::class);
+            $options = ['cash_register_id' => $register, 'date' => '2099-06-10', 'issue' => true];
+            self::assertSame('518', $service->preview($supplier, $receipt, $options)['expense_account_code'], 'Předpoklad: bez dohody převod projde.');
+
+            $pdo->prepare("INSERT INTO offset_agreements (supplier_id, partner_id, agreement_date, document_no, total_amount)
+                SELECT supplier_id, vendor_id, '2099-06-10', 'ZAP-2099-0001', 121 FROM purchase_invoices WHERE id = ?")->execute([$receipt]);
+            $pdo->prepare("INSERT INTO offset_agreement_items (agreement_id, supplier_id, doc_type, doc_id, amount)
+                VALUES (?, ?, 'purchase_invoice', ?, 121)")->execute([(int) $pdo->lastInsertId(), $supplier, $receipt]);
+            try {
+                $service->convert($supplier, $receipt, $options, $user);
+                self::fail('Účtenku v dohodě o zápočtu nelze převést.');
+            } catch (CashException $e) {
+                self::assertSame('receipt_payment_link', $e->errorCode);
+            }
+            self::assertSame('draft', $container->get(PurchaseInvoiceRepository::class)->find($receipt, $supplier)['status']);
+        } finally {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+        }
+    }
+
     private function makeReceipt(PDO $pdo, int $supplier, int $user, int $currency, int $rate): int
     {
         $pdo->prepare("INSERT INTO clients

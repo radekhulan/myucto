@@ -7,7 +7,7 @@ import DppoDeductions from '../DppoDeductions.vue'
 function render(year: number) {
   const i18n = createI18n({ legacy: false, locale: 'cs', messages: { cs: i18nMessages.cs } })
   return mount(DppoDeductions, {
-    props: { start: year + '-01-01', end: year + '-12-31', rndAmount: 800, educationAmount: 0,
+    props: { start: year + '-01-01', end: year + '-12-31', rndAmount: 800, educationAmount: 0, unreadableDates: new Set<string>(),
       rnd: [{ starts_on: year + '-01-01', ends_on: year + '-12-31', entitlement: 800, used_before: 0, applied: 800, remaining: 0 }],
       group: [], education: [] },
     global: { plugins: [i18n] },

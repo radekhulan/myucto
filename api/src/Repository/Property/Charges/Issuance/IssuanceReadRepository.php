@@ -23,7 +23,7 @@ final class IssuanceReadRepository
         $unitIds=array_values(array_unique($unitIds)); sort($unitIds,SORT_NUMERIC); $out=[];
         foreach(array_chunk($unitIds,self::CHUNK) as $chunk) {
             $marks=implode(',',array_fill(0,count($chunk),'?'));
-            $stmt=$this->db->pdo()->prepare('SELECT * FROM unit_charges WHERE supplier_id=? AND unit_id IN ('.$marks.') ORDER BY id'.$this->lock($current));
+            $stmt=$this->db->pdo()->prepare('SELECT * FROM unit_charges FORCE INDEX (uq_issue_charge_revision) WHERE supplier_id=? AND unit_id IN ('.$marks.') ORDER BY id'.$this->lock($current));
             $stmt->execute([$supplier,...$chunk]);
             $rows=array_map($this->decodeCharge(...),$stmt->fetchAll(PDO::FETCH_ASSOC));
             $this->assertMaterialized($supplier,$rows,$current);
@@ -46,7 +46,7 @@ final class IssuanceReadRepository
 
     public function charges(int $supplier, bool $current = false): array
     {
-        $stmt=$this->db->pdo()->prepare('SELECT * FROM unit_charges WHERE supplier_id=? ORDER BY id'.$this->lock($current));
+        $stmt=$this->db->pdo()->prepare('SELECT * FROM unit_charges FORCE INDEX (uq_issue_charge_tenant) WHERE supplier_id=? ORDER BY id'.$this->lock($current));
         $stmt->execute([$supplier]);
         $rows=array_map($this->decodeCharge(...),$stmt->fetchAll(PDO::FETCH_ASSOC));
         $this->assertMaterialized($supplier,$rows,$current);
@@ -58,7 +58,7 @@ final class IssuanceReadRepository
         if(!$this->db->pdo()->inTransaction()) throw new \LogicException('Issuance stream requires a consistent transaction.');
         $after=0;
         do {
-            $stmt=$this->db->pdo()->prepare('SELECT * FROM unit_charges WHERE supplier_id=? AND id>? ORDER BY id LIMIT 500'.$this->lock($current));
+            $stmt=$this->db->pdo()->prepare('SELECT * FROM unit_charges FORCE INDEX (uq_issue_charge_tenant) WHERE supplier_id=? AND id>? ORDER BY id LIMIT 500'.$this->lock($current));
             $stmt->execute([$supplier,$after]); $charges=[];
             while($row=$stmt->fetch(PDO::FETCH_ASSOC)) $charges[]=$this->decodeCharge($row);
             $stmt->closeCursor();
@@ -140,7 +140,7 @@ final class IssuanceReadRepository
         $ids=array_values(array_unique($ids)); sort($ids,SORT_NUMERIC); $out=[];
         foreach(array_chunk($ids,500) as $chunk) {
             $marks=implode(',',array_fill(0,count($chunk),'?'));
-            $stmt=$this->db->pdo()->prepare('SELECT * FROM unit_charges WHERE supplier_id=? AND id IN ('.$marks.') ORDER BY id'.$this->lock($current));
+            $stmt=$this->db->pdo()->prepare('SELECT * FROM unit_charges FORCE INDEX (PRIMARY, uq_issue_charge_tenant) WHERE supplier_id=? AND id IN ('.$marks.') ORDER BY id'.$this->lock($current));
             $stmt->execute([$supplier,...$chunk]);
             $charges=array_map($this->decodeCharge(...),$stmt->fetchAll(PDO::FETCH_ASSOC));
             if(count($charges)!==count($chunk)) throw new IssuanceException('property_charge_issue_not_found','Předpis nebyl nalezen.',404);
@@ -152,7 +152,7 @@ final class IssuanceReadRepository
 
     public function batch(int $supplier,int $id,bool $current = false): array
     {
-        $stmt=$this->db->pdo()->prepare('SELECT * FROM unit_charge_batches WHERE supplier_id=? AND id=?'.$this->lock($current));
+        $stmt=$this->db->pdo()->prepare('SELECT * FROM unit_charge_batches FORCE INDEX (PRIMARY, uq_issue_batch_tenant) WHERE supplier_id=? AND id=?'.$this->lock($current));
         $stmt->execute([$supplier,$id]); $row=$stmt->fetch(PDO::FETCH_ASSOC);
         if(!$row) throw new IssuanceException('property_charge_issue_not_found','Dávka předpisů nebyla nalezena.',404);
         $request=json_decode($row['request_json'],true,flags:JSON_THROW_ON_ERROR);
@@ -160,7 +160,7 @@ final class IssuanceReadRepository
         self::hash($row['preview_hash'],$snapshot);
         self::hash($row['request_hash'],['request'=>$request,'preview_hash'=>$row['preview_hash'],'idempotency_key'=>$row['idempotency_key'],'actor'=>(int)$row['created_by']]);
         if(PropertyInput::hash($request)!==PropertyInput::hash($snapshot['request'])) self::corrupt();
-        $stmt=$this->db->pdo()->prepare('SELECT * FROM unit_charges WHERE supplier_id=? AND batch_id=? ORDER BY unit_id'.$this->lock($current));
+        $stmt=$this->db->pdo()->prepare('SELECT * FROM unit_charges FORCE INDEX (uq_issue_charge_batch_unit) WHERE supplier_id=? AND batch_id=? ORDER BY unit_id'.$this->lock($current));
         $stmt->execute([$supplier,$id]); $charges=array_map($this->decodeCharge(...),$stmt->fetchAll(PDO::FETCH_ASSOC));
         if(count($charges)!==count($snapshot['charges'])) self::corrupt();
         $expected=array_column($snapshot['charges'],null,'unit_id');
@@ -173,7 +173,7 @@ final class IssuanceReadRepository
     public function evidence(int $supplier,int $chargeId,bool $current=false): array
     {
         $this->find($supplier,$chargeId,$current);
-        $stmt=$this->db->pdo()->prepare('SELECT * FROM unit_charge_evidence_events WHERE supplier_id=? AND charge_id=? ORDER BY id'.$this->lock($current));
+        $stmt=$this->db->pdo()->prepare('SELECT * FROM unit_charge_evidence_events FORCE INDEX (fk_issue_evidence_charge) WHERE supplier_id=? AND charge_id=? ORDER BY id'.$this->lock($current));
         $stmt->execute([$supplier,$chargeId]); $out=[];
         foreach($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $request=json_decode($row['request_json'],true,flags:JSON_THROW_ON_ERROR);
@@ -205,8 +205,9 @@ final class IssuanceReadRepository
         $ids=array_column($charges,'id'); sort($ids,SORT_NUMERIC);
         $marks=implode(',',array_fill(0,count($ids),'?'));
         $actual=['lines'=>[],'parties'=>[],'notices'=>[]];
-        foreach(['lines','parties','notices'] as $kind) {
-            $stmt=$this->db->pdo()->prepare('SELECT * FROM unit_charge_'.$kind.' WHERE supplier_id=? AND charge_id IN ('.$marks.') ORDER BY charge_id,id'.$this->lock($current));
+        $indexes=['lines'=>'uq_issue_line_component','parties'=>'uq_issue_party_member','notices'=>'uq_issue_notice_component'];
+        foreach($indexes as $kind=>$index) {
+            $stmt=$this->db->pdo()->prepare('SELECT * FROM unit_charge_'.$kind.' FORCE INDEX ('.$index.') WHERE supplier_id=? AND charge_id IN ('.$marks.') ORDER BY charge_id,id'.$this->lock($current));
             $stmt->execute([$supplier,...$ids]);
             foreach($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
                 $id=(int)$row['charge_id'];

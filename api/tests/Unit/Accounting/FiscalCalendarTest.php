@@ -75,4 +75,42 @@ final class FiscalCalendarTest extends TestCase
         // spojitost: lastMonthIndex(fy) + 1 == firstMonthIndex(fy+1)
         $this->assertSame($cal->firstMonthIndex(2026), $cal->lastMonthIndex(2025) + 1);
     }
+
+    public function testReturnToCalendarYearKeepsFiscalHistory(): void
+    {
+        $periods = [
+            ['fiscal_year' => 2024, 'starts_on' => '2024-07-01', 'ends_on' => '2025-06-30'],
+            ['fiscal_year' => 2025, 'starts_on' => '2025-07-01', 'ends_on' => '2025-12-31'],
+            ['fiscal_year' => 2026, 'starts_on' => '2026-01-01', 'ends_on' => '2026-12-31'],
+        ];
+        $cal = FiscalCalendar::fromPeriods($periods, static fn (): int => 7);
+
+        self::assertTrue($cal->isCalendar());
+        foreach ([2023 => ['2023-07-01', '2024-06-30'], 2024 => ['2024-07-01', '2025-06-30'],
+            2025 => ['2025-07-01', '2025-12-31'], 2026 => ['2026-01-01', '2026-12-31'], 2027 => ['2027-01-01', '2027-12-31']] as $year => $bounds) {
+            self::assertSame($bounds, [$cal->periodStart($year), $cal->periodEnd($year)], (string) $year);
+            self::assertSame([$year, $year], array_map($cal->fiscalYearOfDate(...), $bounds));
+            self::assertSame($cal->lastMonthIndex($year) + 1, $cal->firstMonthIndex($year + 1));
+            self::assertSame($year, $cal->fiscalYearOfMonthIndex($cal->firstMonthIndex($year)));
+            self::assertSame($year, $cal->fiscalYearOfMonthIndex($cal->lastMonthIndex($year)));
+            self::assertSame($bounds, [$cal->base()->periodStart($year), $cal->base()->periodEnd($year)]);
+        }
+        self::assertSame([false, true, false], array_map($cal->isTransitional(...), [2024, 2025, 2026]));
+    }
+
+    /** Bez přechodného období po hospodářském roce platí dosavadní určení režimu. */
+    public function testFirmsWithoutReturnKeepTheirCalendar(): void
+    {
+        $never = static fn (): int => throw new \LogicException('Nastavení se číst nemá.');
+        $fiscal = ['fiscal_year' => 2024, 'starts_on' => '2024-07-01', 'ends_on' => '2025-06-30'];
+        self::assertEquals(new FiscalCalendar(7), FiscalCalendar::fromPeriods([$fiscal], $never));
+        $next = ['fiscal_year' => 2025, 'starts_on' => '2025-07-01', 'ends_on' => '2026-06-30'];
+        self::assertEquals(new FiscalCalendar(7), FiscalCalendar::fromPeriods([$next, $fiscal], $never));
+
+        $short = ['fiscal_year' => 2025, 'starts_on' => '2025-03-10', 'ends_on' => '2025-12-31'];
+        $year = ['fiscal_year' => 2026, 'starts_on' => '2026-01-01', 'ends_on' => '2026-12-31'];
+        self::assertEquals(FiscalCalendar::calendar(), FiscalCalendar::fromPeriods([$short, $year], static fn (): int => 1));
+        self::assertEquals(FiscalCalendar::calendar(), FiscalCalendar::fromPeriods([], static fn (): int => 1));
+        self::assertEquals(new FiscalCalendar(8), FiscalCalendar::fromPeriods([$short], static fn (): int => 8));
+    }
 }

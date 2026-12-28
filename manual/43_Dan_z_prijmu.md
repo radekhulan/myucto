@@ -36,7 +36,7 @@ rekonciliace](49_Archiv_podani_a_rekonciliace.md).
 | po uzavření roku | Sestavit přiznání, projít kontroly, uzamknout, stáhnout XML a podat | `Daně → Daň z příjmů` |
 | 1. 4. následujícího roku | Podat přiznání FO (bez poradce) a PO (řádně, podle účetního období) | viz [§ 43.11.17](#431117-terminy-podani) |
 | 1. 5. (v roce 2026 4. 5.) | Podat přiznání FO elektronicky | `Daně → EPO podání a archív` |
-| 1. 7. | Podat přiznání se zastoupením daňovým poradcem nebo advokátem | viz [§ 43.11.17](#431117-terminy-podani) |
+| 1. 7. | Podat přiznání se zastoupením daňovým poradcem nebo advokátem, u PO i s povinným auditem | viz [§ 43.11.17](#431117-terminy-podani) |
 | měsíc po lhůtě k přiznání | Podat přehledy pojistného OSVČ | karta **Export**, část **Pojistné OSVČ (Přehledy)** |
 | po finalizaci řádného přiznání | Vygenerovat zálohy na příští rok a párovat platby | karta **Zálohy na daň a pojistné** |
 | při každé platbě nerezidentovi | Podat oznámení podle § 38da, případně hlášení podle § 38e | `Daně → Příjmy do zahraničí` |
@@ -92,8 +92,9 @@ Použijte, když potřebujete změnit už podané přiznání (§ 141 daňového
 1. Otevřete `Daně → Daň z příjmů` a zvolte typ a rok.
 2. V přepínači nahoře zvolte **Opravné** (před uplynutím lhůty k podání, jen jedno) nebo **Dodatečné** (po lhůtě). Každý druh je samostatný záznam za totéž období.
 3. U dodatečného se pod přepínačem zobrazí výběr pořadí **Dodatečné č. N**. Další dodatečné založíte tlačítkem **Nové dodatečné**. Časová osa ukazuje dosavadní podání za období se stavem a datem.
-4. Zkontrolujte předvyplněnou **Poslední známou daň** a podle potřeby ji přepište. Vyplňte **Datum zjištění** a **Důvody podání**.
-5. Dokončete podklady, úpravy a náhled jako u řádného přiznání, uzamkněte a stáhněte XML (viz [§ 43.3](#433-krok-za-krokem-sestaveni-a-podani-priznani)).
+4. Údaje z předchozího přiznání (dary, odečty, ruční úpravy, zálohy) jsou převzaté a stránka uvádí odkud. Upravte jen to, co se mění.
+5. Zkontrolujte předvyplněnou **Poslední známou daň** a podle potřeby ji přepište. Vyplňte **Datum zjištění** a **Důvody podání**.
+6. Dokončete podklady, úpravy a náhled jako u řádného přiznání, uzamkněte a stáhněte XML (viz [§ 43.3](#433-krok-za-krokem-sestaveni-a-podani-priznani)).
 
 **Jak poznáte, že je hotovo:** V náhledu je přehled **Dodatečné přiznání - přehled** s nově zjištěnou daní, poslední známou daní a rozdílem a záznam v archivu je označený jako podaný.
 
@@ -102,10 +103,10 @@ Pravidla výpočtu poslední známé daně jsou v [§ 43.11.13](#431113-opravne-
 ## 43.5 Krok za krokem: zálohy na daň a pojistné
 
 1. Finalizujte řádné přiznání za rok (viz [§ 43.3](#433-krok-za-krokem-sestaveni-a-podani-priznani)).
-2. Otevřete kartu **Zálohy na daň a pojistné**. Předpisy záloh na příští rok se založí automaticky, případně je vyvoláte tlačítkem **Vygenerovat předpisy**. Zálohy pro rok bez finalizace minulého přiznání vytvoříte tlačítkem v části **Zálohy pro tento rok**.
+2. Otevřete kartu **Zálohy na daň a pojistné**. Předpisy záloh na příští rok se založí automaticky, případně je vyvoláte tlačítkem **Vygenerovat předpisy**. Aplikace ohlásí rok a počet předpisů. Uvidíte je, když na tento rok přepnete a na kartě kliknete na **Spočítat**; u právnické osoby jsou i v přehledu na kartě **Rozhodnutí FÚ o zálohách**. Zálohy pro rok bez finalizace minulého přiznání vytvoříte tlačítkem v části **Zálohy pro tento rok**.
 3. Změnil-li výši záloh finanční úřad rozhodnutím, zadejte ho na kartě **Rozhodnutí FÚ o zálohách** (viz [§ 43.11.8](#43118-zalohy-na-dan-a-pojistne)).
 4. Po úhradě záloh klikněte na **Spárovat platby**. Aplikace v bankovních výpisech najde odchozí úhrady, označí předpisy jako zaplacené a předvyplní zaplacené zálohy do rozpracovaného přiznání nebo přehledu daného roku.
-5. Platbu, kterou párování nenašlo, potvrďte ručně tlačítkem **Potvrdit úhradu** u předpisu. Všechny najednou potvrdíte tlačítkem **Vše zaplaceno**.
+5. Platbu, kterou párování nenašlo, potvrďte ručně tlačítkem **Potvrdit úhradu** u předpisu a zadejte skutečně zaplacenou částku a den. Všechny v předepsané výši najednou potvrdíte tlačítkem **Vše zaplaceno**.
 
 **Jak poznáte, že je hotovo:** Předpisy mají stav **Zaplaceno** nebo **Uhrazeno**. Nejbližší splatnosti vidíte také na widgetu **Nadcházející zálohy na daň a pojistné** na Přehledu.
 
@@ -185,9 +186,11 @@ Pravidla jsou v [§ 43.11.12](#431112-prijem-mimo-zaklad-dane-z-prijmu-osvobozen
 <!-- cols: 30 34 36 -->
 | Co vidíte | Proč | Co udělat |
 |---|---|---|
-| Panel **Situace, které aplikace v přiznání neumí** s varováním | Povaha poplatníka nebo data zasahují do případu, který aplikace nepodporuje | Přečtěte si, **co s tím**, a daný údaj dokončete v EPO ručně. Finalizace i export zůstávají povolené. |
+| Panel **Situace, které aplikace v přiznání neumí** s varováním | Povaha poplatníka nebo data zasahují do případu, který aplikace nepodporuje | Přečtěte si, **co s tím**, a daný údaj dokončete v EPO ručně. Finalizace i export zůstávají povolené. Co v přiznání chybí, říká [§ 43.11.19](#431119-rozsah-a-co-aplikace-vedome-nepodporuje). |
 | Panel **Předfinalizační kontrola** s upozorněním | Kontrola našla nesoulad (odpisy, dary, výsledek hospodaření, období, DPH) | Otevřete rozpad u problému a opravte podklady, případně nález ověřte (viz [§ 43.11.9](#43119-predfinalizacni-kontrola)) |
-| Přiznání se nevydá | Typ poplatníka nebo situace je mezi vědomě nepodporovanými | Viz [§ 43.11.19](#431119-rozsah-a-co-aplikace-vedome-nepodporuje) a podání dokončete v EPO |
+| Přiznání DPPO nejde finalizovat, předfinalizační kontrola hlásí **Účetní vyhláška závěrky** | Firma v daném roce nevedla podvojné účetnictví a v nastavení má uloženou vyhlášku 501, 502, 503, 325 nebo 410. Aplikace umí výkazy jen podle vyhlášky 500, XML by proto nevydala. | Je-li vyhláška zadaná omylem, opravte ji v `Nastavení → Daně a účetnictví`, část **Přiznání k dani z příjmů - povaha poplatníka**, a přiznání finalizujte. Jinak ho podejte v EPO. |
+| Přiznání neziskové organizace (vyhláška 504) nejde finalizovat, předfinalizační kontrola hlásí **Příloha účetní závěrky 504** | Příloha v účetní závěrce nemá vyplněné všechny části. Otevřete ji tlačítkem **Doplnit přílohu**, u částí, které se vás netýkají, to uveďte, nebo k přiznání nahrajte vlastní PDF přílohy. |
+| Finalizované DPPO nejde stáhnout, hláška o účetní vyhlášce nebo účetním rámci | Vyhláška, účetní rámec nebo režim firmy se od finalizace změnily, nebo přiznání vzniklo dřív, než kontrola vyhlášky finalizaci zastavila. | Opravte vyhlášku v `Nastavení → Daně a účetnictví` a XML stáhněte znovu. Po změně rámce nebo režimu přiznání vraťte do rozpracovaného stavu a finalizujte znovu. |
 | Varování, že chybí finanční úřad nebo že kód není v číselníku EPO | V nastavení firmy není vyplněn platný kód FÚ, nebo pracoviště patří jinému úřadu | Opravte ho v `Nastavení → Daně a účetnictví` |
 | Varování, že dary pod 2 000 Kč se neodečtou | Dar pod zákonnou hranicí systém vyloučí | Ověřte položky darů |
 | Varování o daňové ztrátě k převodu | Ztráta se uplatní až v dalších obdobích | Zkontrolujte přehled **Daňové ztráty** na kartě **Úpravy a odpočty** |
@@ -390,6 +393,29 @@ odeberte a součet zadejte do souhrnného pole **Dary**. Text položky má nejv�
 Přiznání podle vyhlášky 504 ruční úpravy základu nepřijímá. Ztráta ze zahraniční provozovny se
 v části Zahraniční příjmy dál zadává záporně.
 
+#### Neplatná částka v ostatních polích
+
+Stejně aplikace hlídá odpočty, zálohy, slevy a příjmy podle § 6 a § 8 až § 10 na kartě **Úpravy a odpočty**:
+zápornou, nečitelnou nebo nad 1 000 000 000 000 Kč označí u pole a přiznání neuloží. Prázdné pole je nula,
+s výjimkou polí, která si hodnotu doplní sama: úhrn mezd se převezme z modulu Mzdy, poslední známá daň a ztráta
+se odvodí z předchozího přiznání a podíl komplementářů je zákonná polovina.
+Neexistující nebo nečitelné datum označí také a přiznání neuloží, dokud datum neopravíte nebo pole nevymažete.
+
+- **Ztrátu**, uplatňovanou i poslední známou, zadávejte bez znaménka minus.
+- **Vrácený příjem z minulých let** u § 9 a § 10 zadejte jako výdaj, **vrácený výdaj** jako příjem (§ 5 odst. 6 ZDP).
+- **Sražené zálohy** podle § 6 snižte o přeplatek vrácený z ročního zúčtování.
+- **Poslední známá daň u dodatečného DPFO** smí být záporná: byl-li jí daňový bonus, zadejte ho se znaménkem
+  minus (ř. 78).
+- **Počet zaměstnanců se zdravotním postižením** je nejvýš 1 000 000.
+- **Položek § 10** může být nejvýš 200.
+- **Daňový profil** (činnosti, odpočty, slevy, děti, manžel nebo manželka): zápornou, nečitelnou nebo příliš vysokou
+  částku, počet měsíců mimo 0 až 12 a neexistující datum aplikace neuloží a důvod napíše k poli. U dítěte a u manžela
+  nebo manželky zadejte rodné číslo (9 nebo 10 číslic), nebo datum narození. Totéž platí na stránce daňového optimalizátoru.
+- **Zahraniční příjmy** (DPPO) a **údaje komanditní společnosti**: záporná a nečitelná částka se označí u pole.
+  Záporně jde zadat jen příjem s metodou vynětí, je-li to ztráta stálé provozovny.
+- **Poznámka** a **důvod dodatečného přiznání** mají nejvýš 2000 znaků, texty v § 10 a u zahraničních příjmů 255.
+  Delší text aplikace nezkrátí, přiznání neuloží a důvod napíše.
+
 #### Zahraniční příjmy a samostatný základ daně (DPPO)
 
 Oddíl **Zahraniční příjmy a samostatný základ daně** v kartě **Úpravy a odpočty** vyplňte jen
@@ -434,7 +460,7 @@ odpočtu nebo doplňte průkazné podklady. Uvolňuje se jen uplatnění nahrazo
 
 Ztrátu z let, kdy se účetnictví vedlo mimo MyÚčto, zaevidujte tlačítkem **Zaevidovat
 ztrátu** v přehledu ztrát. Údaje opište z podaných přiznání: rok a skutečné období vzniku
-(u hospodářského roku jeho první a poslední den), výši ztráty v celých Kč, část už
+(u hospodářského roku jeho první a poslední den, aplikace je předvyplní), výši ztráty v celých Kč, část už
 uplatněnou v přiznáních podaných mimo MyÚčto a rok, kdy byla uplatněna naposledy,
 a podklad, ze kterého údaje pocházejí (zapíše se do historie změn). Ručně zaevidovanou
 ztrátu lze upravit nebo smazat, dokud ji neuplatnilo přiznání v MyÚčtu. Ztrátu, kterou
@@ -443,8 +469,10 @@ stanovilo přiznání v MyÚčtu, takto přepsat nejde.
 Zdaňovací období před prvním účetním obdobím v MyÚčtu dokládá zaevidovaná nebo převzatá
 ztráta. Uvnitř vedení účetnictví v MyÚčtu musí mít každý rok mezi vznikem a uplatněním
 ztráty právě jedno celé dvanáctiměsíční období (kalendářní nebo hospodářský rok); mezera
-nebo zkrácené období odpočet ztráty zablokuje. Výjimkou je zkrácený první rok nové firmy
-(začíná během roku a končí 31. 12.): ztrátu z něj lze uplatnit.
+nebo zkrácené období odpočet ztráty zablokuje. Výjimkou je první období nové firmy, zkrácené
+i prodloužené: ztrátu z něj lze uplatnit. Přechodné období při návratu z hospodářského roku
+na kalendářní není zdaňovacím obdobím: ztrátu v něm odečíst nejde a do pěti období pro odpočet
+se nepočítá, ztráta vzniklá v něm se odečítá v dalších letech.
 
 Předfinalizační kontrola ověří odečet ztráty stejně jako finalizace. Nález **Odečet daňové
 ztráty proti evidenci** blokuje finalizaci a tlačítkem otevře evidenci ztrát.
@@ -559,6 +587,11 @@ Výpočet odděluje dílčí základy § 6, § 7, § 8, § 9 a položkové § 10
 druhu § 10 je nejvýše jeho příjem. Záporný úhrn § 7 až § 10 může vytvořit daňovou
 ztrátu, ale nesnižuje dílčí základ § 6. Ztrátu minulých let lze odečíst jen od kladného
 úhrnu § 7 až § 10.
+
+Výdaje se s příjmem porovnávají za celý druh, ne za položku (§ 10 odst. 4 zákona). Prodáte-li dva cenné papíry,
+jeden se ziskem 30 000 Kč a druhý se ztrátou 10 000 Kč, zdaní se 20 000 Kč. Aplikace takové položky spojí v Příloze č. 2
+do jednoho řádku a upozorní na to. Písmeno F je sběrné, spojí se v něm jen položky se stejným popisem. Příjmy
+s kódem Z (zahraniční) a P (zemědělská výroba s výdaji procentem) se s ostatními nespojují.
 
 Každý druh ostatního příjmu podle § 10 se zadává jako samostatná položka: **druh příjmu**
 z číselníku A až H podle § 10 odst. 1 zákona (příležitostná činnost, prodej nemovitostí,
@@ -734,7 +767,21 @@ Tlačítko **Spárovat platby** najde v **bankovních výpisech** odchozí úhra
 symbolu**, částky, data a vlastnictví účtu (daň = kmenová část DIČ, sociální = VS ČSSZ,
 zdravotní = číslo pojištěnce), označí
 odpovídající předpisy jako **zaplacené** a **předvyplní** zaplacené zálohy do rozpracovaného
-přiznání / přehledu daného roku. Nejbližší splatnosti ukazuje i **widget na Přehledu** (dashboard).
+přiznání / přehledu daného roku. Výsledek se ukáže nad tabulkou předpisů. Platby se
+párují i samy při otevření rozpracovaného řádného přiznání, aplikace pak ohlásí, kolik jich je v tabulce
+spárovaných. Platbu daně s výrazně jinou částkou, než je předepsaná, jen ohlásí a nespáruje. Patří-li
+k záloze, upravte u předpisu částku na zaplacenou a spárujte platby znovu. Předpis první zálohy
+v období (u kalendářního roku březnové) bývá v tabulce předchozího roku: částku upravte tam a platby párujte v roce, do kterého splatnost patří. 
+Platbu, která v bance není nebo se nespárovala, zapíšete tlačítkem **Potvrdit úhradu**. Pole **Zaplacená částka**
+a **Datum úhrady** jsou předvyplněná předpisem a splatností, upravte je podle skutečné platby. Do přiznání se
+započte zaplacená částka, ne předepsaná.
+
+Pojistné s jinou částkou se spáruje, ale do přiznání se nezapočítá, dokud ho neověříte. Tlačítkem **Potvrdit**
+s částkou započtete platbu ve skutečné výši. Tlačítkem **Zrušit spárování** se předpis vrátí mezi nezaplacené
+a zaplacené zálohy předvyplněné v rozpracovaném přiznání se sníží. Aplikace si zrušení pamatuje a tutéž platbu už sama nepřiřadí.
+Znovu ji spáruje jen tlačítko **Spárovat platby**, a to při shodné částce. Údaj, který jste do přiznání zadali ručně, se nemění.
+
+Nejbližší splatnosti ukazuje i **widget na Přehledu** (dashboard).
 Zálohy se **nepárují na doklady**, jen na bankovní pohyby - proto je nutné mít naimportované výpisy.
 
 **Které zálohy na daň se do přiznání započtou** (§ 38a odst. 1 ZDP):
@@ -743,14 +790,15 @@ Zálohy se **nepárují na doklady**, jen na bankovní pohyby - proto je nutné 
   z předpisů roku 2026 patří u kalendářního roku na daň za rok 2027.
 - Opožděná záloha se započte, jen když byla **zaplacená do lhůty pro podání přiznání**. Aplikace bere
   datum z pole **Lhůta pro podání přiznání**. Když je prázdné, počítá čtyři měsíce od konce období,
-  s daňovým poradcem evidovaným v nastavení firmy šest měsíců.
+  s daňovým poradcem evidovaným v nastavení firmy šest měsíců. U DPPO platí šest měsíců i pro firmu
+  s povinným auditem.
 - Zálohy, které se nezapočetly, vypíše upozornění u náhledu přiznání s částkou, splatností a datem
-  úhrady. Platí-li pro vás jiná lhůta (například kvůli auditu), vyplňte ji. Částku můžete zadat i ručně
+  úhrady. Platí-li pro vás jiná lhůta (například povolené prodloužení), vyplňte ji. Částku můžete zadat i ručně
   do pole **Zaplacené zálohy na daň**, ruční údaj má vždy přednost.
 
 Zálohy OSVČ na sociální a zdravotní pojištění se dál sčítají podle roku předpisu.
 
-Karta **Rozhodnutí FÚ o zálohách** (§ 174 DŘ) umožní zadat rozhodnutí finančního úřadu o změně výše záloh na daň napříč roky. Každé rozhodnutí platí pro zvolené období (**Účinnost OD** až **Účinnost DO**, případně otevřený konec): uvnitř období se zálohy počítají podle rozhodnutí (výše a periodicita), mimo něj podle predikce z přiznání (§ 38a). Rozsahy se nesmí překrývat. Karta ukazuje i předpis placení záloh napříč roky se stavem úhrady, který se určuje automaticky spárováním s bankovními platbami.
+Karta **Rozhodnutí FÚ o zálohách** (§ 174 DŘ) umožní zadat rozhodnutí finančního úřadu o změně výše záloh na daň napříč roky. Každé rozhodnutí platí pro zvolené období (**Účinnost OD** až **Účinnost DO**, případně otevřený konec): uvnitř období se zálohy počítají podle rozhodnutí (výše a periodicita), mimo něj podle predikce z přiznání (§ 38a). Rozsahy se nesmí překrývat. Výši zálohy zadejte kladně; nula znamená, že se zálohy neplatí. Prázdnou, zápornou, nečíselnou nebo příliš vysokou částku, neexistující datum ani poznámku nad 255 znaků aplikace neuloží. Předpisy vzniknou pro první rok rozhodnutí a při zadaném konci i pro další roky, nejdál do roku 2050. U otevřeného konce předpisy každého dalšího roku založíte na kartě **Zálohy na daň a pojistné** tlačítkem **Zálohy pro tento rok**. Změna nebo smazání rozhodnutí přepočte nezaplacené předpisy ve všech rocích, kterých se týká, i ty s ručně upravenou výší; zaplacené zůstanou. Změna samotné poznámky předpisy nepřepočte. Nepodaří-li se některý rok přepočítat (například chybí daňové konstanty), rozhodnutí se uloží a předpisy toho roku zůstanou v původní výši. Upozornění nahoře na stránce rok i důvod vypíše. Příčinu odstraňte a klikněte na **Zopakovat přepočet**; stejně poslouží i tlačítko **Zálohy pro tento rok** v dotčeném roce. Karta ukazuje i předpis placení záloh napříč roky se stavem úhrady, který se určuje automaticky spárováním s bankovními platbami.
 
 > [!TIP]
 > QR platba záloh není součástí. Předpis slouží jako plánovací a párovací pomůcka.
@@ -871,8 +919,11 @@ snapshotu. Nálezy finalizaci ani export nezakazují; před podáním je ověřt
 
 Nad předfinalizační kontrolou se u obou přiznání zobrazuje panel **Situace, které
 aplikace v přiznání neumí**. Vzniká z povahy poplatníka a z účetních dat.
-Všechny nálezy jsou žlutá **varování**. Finalizace i export jsou povolené;
-údaje si před podáním ověřte.
+Všechny nálezy jsou žlutá **varování**. Finalizaci ani export nezastaví. Výjimky
+jsou dvě: ručně zadaná účetní vyhláška u firmy, která v daném roce nevedla podvojné účetnictví (viz tabulka níže), a chybějící účetní období
+(viz [§ 43.11.9](#43119-predfinalizacni-kontrola)). Aplikace tedy přiznání vydá, i když ho pro
+danou situaci neumí sestavit správně, a kontrola schématu takovou chybu neodhalí. XML proto
+nepodávejte, dokud neuděláte, co je u nálezu napsané.
 
 Ke každému nálezu je napsané, **co s tím** - typicky „podejte přiznání za toto období
 v portálu EPO ručně" nebo „opravte údaj v nastavení firmy".
@@ -883,8 +934,8 @@ v `Nastavení → Daně a účetnictví`, část **Přiznání k dani z příjm�
 <!-- cols: 36 64 -->
 | Pole | K čemu je |
 |---|---|
-| Typ poplatníka (§ 17 ZDP) | Kód z tiskopisu DPPO. Aplikace umí sestavit přiznání jen pro typ **1 (ostatní)**. Dokud typ nepotvrdíte, staví se přiznání jako pro typ 1. |
-| Účetní vyhláška závěrky | V podvojném účetnictví se odvozuje z účinného účetního rámce, v daňové evidenci se zadává ručně. DPPO aplikace zpracuje jen pro vyhlášku **500/2002 Sb.**. |
+| Typ poplatníka (§ 17 ZDP) | Kód z tiskopisu DPPO. Aplikace umí sestavit přiznání jen pro typ **1 (ostatní)**. Dokud typ nepotvrdíte, staví se přiznání jako pro typ 1. V účetním rámci 504 typ 1 nebo 3 určí [právní profil](#431120-pravni-profil-organizace-v-rezimu-504); na jiný typ zadaný v nastavení, například 2 (nerezident), aplikace upozorní. |
+| Účetní vyhláška závěrky | V podvojném účetnictví se odvozuje z účinného účetního rámce, v daňové evidenci se zadává ručně. S vyhláškou **501, 502, 503, 325 nebo 410** aplikace přiznání DPPO s výkazy za rok mimo podvojné účetnictví nefinalizuje, s vyhláškou 504 ho ani neotevře; sestavte ho v EPO. Zůstala-li taková vyhláška uložená po přechodu na podvojné účetnictví, ukáže se pole **Vyhláška pro roky před podvojným účetnictvím**: vyberte v něm 500 a nastavení uložte. |
 | Stav poplatníka + rozhodný den | Běžný / v likvidaci / v insolvenci / po fúzi nebo přeměně. |
 | Veřejně prospěšný poplatník (§ 17a) | Spolek, nadace, ústav, církev, veřejná vysoká škola. |
 | Investiční pobídka (§ 35a/§ 35b) | Nositel příslibu investiční pobídky. |
@@ -894,7 +945,8 @@ v `Nastavení → Daně a účetnictví`, část **Přiznání k dani z příjm�
 
 Výchozí hodnoty odpovídají běžné firmě a OSVČ, takže je nechte být, pokud se vás netýkají.
 Je-li rozhodný den změny stavu až po konci období přiznání, tento stav starší
-přiznání neovlivňuje. Při chybějícím nebo neplatném datu se zobrazí varování.
+přiznání neovlivňuje a upozornění se u něj neukáže. Výjimkou je OSVČ po rozhodnutí o úpadku:
+dosud nepodané přiznání za předcházející rok může mít kód G (viz [§ 43.11.19](#431119-rozsah-a-co-aplikace-vedome-nepodporuje)). Při chybějícím nebo neplatném datu se zobrazí varování.
 Vypnutý příznak ale **není tichý předpoklad**: kde jde podezření poznat z dat, aplikace se
 ozve sama - u firmy s převažující činností z **finančního sektoru** (banky, investiční
 fondy, pojišťovny, penzijní společnosti) upozorní na nepotvrzený typ poplatníka,
@@ -966,14 +1018,43 @@ záznam za totéž období.
   **pořadí (č. N)**, tlačítko **Nové dodatečné** a **časová osa** dosavadních podání za období
   (stav, kdy bylo změněno/podáno).
 
-**Poslední známá daň** se odvozuje z **naposledy pravomocně stanovené daně** (§ 141 odst. 1 DŘ) -
-tedy z posledního finalizovaného přiznání v řetězu **řádné → opravné → dodatečné č. 1 → č. 2 → ...**
-Systém ji u nového dodatečného předvyplní (lze ručně přepsat); rozdíl proti nově zjištěné dani se
-promítne do formuláře. Dodatečné přiznání č. N tedy vždy navazuje na to předchozí, ne na řádné.
+Nové opravné nebo dodatečné přiznání převezme vstupy z posledního předchozího přiznání, přednost má uzamčené.
+Nepřevezme důvody podání, datum zjištění, poslední známou daň a ztrátu ani přílohu účetní závěrky.
+Dokud údaje neuložíte, stránka nahoře ukazuje, odkud pocházejí.
+
+Omylem založené opravné nebo dodatečné přiznání odstraníte tlačítkem **Smazat koncept**. Jde to, dokud nebylo uzamčené
+ani stažené do archivu, u dodatečných jen u posledního. Další dodatečné založíte, až předchozí dokončíte nebo smažete.
+
+**Poslední známá daň** je daň, jak ji dosud pravomocně stanovil správce daně (§ 141 odst. 1 DŘ).
+Aplikace ji u dodatečného předvyplní z **posledního podaného přiznání**, které tomu počítanému
+předchází v řetězu **řádné → opravné → dodatečné č. 1 → č. 2 → ...** Rozdíl proti nově zjištěné dani
+ukáže v přiznání a přenese do XML.
+
+- Podané je přiznání, jehož podání je doložené v archivu podání. Přiznání, které je jen finalizované,
+  základ nemění. Když podané přiznání vrátíte, přepočtete a znovu finalizujete, rozdíl se dál počítá
+  proti částkám, které jste skutečně podali.
+- Když je v archivu víc podaných přiznání téhož druhu, například dvě opravná, rozhoduje zapsaný čas podání.
+  U dodatečně zaznamenaného podání proto zadejte skutečné datum, ne den zápisu.
+- Pokud v archivu není doložené podání žádného předchozího přiznání (podávali jste mimo aplikaci),
+  předvyplní se částka z posledního předchozího finálního a aplikace na to upozorní. Podání v archivu zaznamenejte, nebo částku ověřte.
+- Pokud částky z podaných přiznání nejde spolehlivě určit, aplikace je neodhaduje a vyzve vás k ručnímu zadání.
+  Dokud částku nezadáte, počítá se rozdíl proti nule.
+- Aplikace předpokládá, že finanční úřad daň stanovil podle vašeho podání. Stanovil-li ji jinak, přepište
+  částku podle jeho rozhodnutí. Ruční hodnota má vždy přednost. Když se liší od podaného přiznání, aplikace na to upozorní.
+  K částce z podaného přiznání se vrátíte tak, že pole vymažete a přiznání uložíte.
+- Dokud do pole nic nezapíšete, řídí se předvyplněná částka dalšími zaznamenanými podáními. Zapsaná částka
+  zůstane, i když se s předvyplněnou shoduje. Změní-li se částka od posledního zobrazení, aplikace na to upozorní
+  a přiznání finalizuje až po dalším potvrzení.
+
+U **DPFO** se vyplní 6. oddíl: poslední známá a nově zjištěná daň s rozdílem (ř. 78 až 80) a daňová ztráta
+s rozdílem (ř. 81 až 83). Daní se rozumí výsledek po slevách a daňovém zvýhodnění včetně daně ze samostatného
+základu podle § 16a, daňový bonus má znaménko minus. Příklad: podaný bonus 5 000 Kč a nová daň 2 000 Kč dají rozdíl
+7 000 Kč. Přiznání finalizovaná ve starší verzi bonus v podkladech nést nemusí; aplikace pak částku neodhaduje a
+požádá vás o ruční zadání.
 
 U **DPPO** se vyplní celý IV. oddíl: poslední známá a nově zjištěná daň s rozdílem (ř. 1 až 3)
 a poslední známá a nově zjištěná **daňová ztráta** s rozdílem (ř. 4 až 6). Poslední známou
-ztrátu aplikace předvyplní z předchozího přiznání, lze ji přepsat. Dodatečné přiznání tak
+ztrátu aplikace předvyplní ze stejného přiznání jako daň, lze ji přepsat. Dodatečné přiznání tak
 podáte i tehdy, když se mění jen ztráta. **Důvody podání** se přenesou do zvláštní přílohy XML.
 V. oddíl a žádost o vrácení přeplatku se u dodatečného přiznání nevyplňují.
 
@@ -1067,6 +1148,9 @@ stavy majetku, hotovosti, banky, zásob, pohledávek, ostatních aktiv, dluhů a
 Nepeněžní úpravy mohou být například zápočet, barter, naturální příjem, prominutý dluh,
 soukromá spotřeba, manko, škoda nebo jiná úprava § 23. Směr **Zvýšení základu** nebo **Snížení základu** přímo
 ovlivní § 7; volba **Pouze stavová evidence** pouze uloží auditní stopu. Aplikace právní směr neurčuje.
+Tlačítko **Dokončit uzávěrku** rozepsané úpravy uzávěrky nejdřív uloží; když se uložení nepovede, uzávěrka zůstane rozpracovaná.
+Zápornou, nečitelnou nebo příliš vysokou částku a datum úpravy mimo uzavíraný rok aplikace neuloží a důvod napíše
+k poli. Směr úpravy proto vždy určujte volbou, ne znaménkem; prázdná částka je nula.
 Finalizace uzávěrky vyžaduje všechny kontroly, vypořádaný roční koeficient § 76, vyřešené
 blokery deníku a posouzené nadlimitní nákupy. Checklist potvrzuje provedení inventury,
 nenahrazuje její fyzické podklady.
@@ -1113,13 +1197,13 @@ podávacího XML. V těchto případech přepište údaje do formuláře institu
 ### 43.11.17 Termíny podání
 
 - **Daň z příjmů FO (bez poradce):** **1. 4.** následujícího roku · **elektronicky:** **1. 5.**, připadne-li na víkend nebo svátek, nejbližší následující pracovní den (v roce 2026 tedy 4. 5.), **s poradcem:** **1. 7.**
-- **Daň z příjmů PO:** dle účetního období (řádně 1. 4., s auditem/poradcem 1. 7.)
+- **Daň z příjmů PO:** dle účetního období (řádně 1. 4., elektronicky 1. 5., s auditem nebo poradcem 1. 7., vždy s posunem na pracovní den). U hospodářského roku se počítá od konce účetního období: tři měsíce, elektronicky čtyři, s daňovým poradcem nebo povinným auditem šest. Za období do 30. 6. 2026 je tedy termín 1. 10. 2026, elektronicky 2. 11. 2026 a s poradcem nebo auditem 4. 1. 2027. Stejně aplikace počítá termín v [Daňovém kalendáři](10_Prehled.md#10107-danovy-kalendar), splatnost doplatku na Přehledu i termín v Přehledu firem. Povinný audit bere z nastavení účetnictví firmy.
 - **Přehledy pojistného OSVČ:** do **1 měsíce** po lhůtě pro daňové přiznání.
 
-Lhůtu 1. 7. prodlužuje jen zastoupení daňovým poradcem nebo advokátem (kód
+Lhůtu do 1. 7. prodlužuje zastoupení daňovým poradcem nebo advokátem (kód
 podepisující osoby 4b nebo 4c v `Nastavení → Daně a účetnictví`, část **Zastoupení a
 podepisující osoba**). Obecný zmocněnec, například účetní kancelář bez osvědčení daňového
-poradce, lhůtu neprodlužuje (viz [Zastoupení a podepisující osoba](41_Vykazy_DPH.md#zastoupeni-a-podepisujici-osoba)).
+poradce, lhůtu neprodlužuje, u DPPO ji ale prodlouží i povinný audit (viz [Zastoupení a podepisující osoba](41_Vykazy_DPH.md#zastoupeni-a-podepisujici-osoba)).
 
 ### 43.11.18 Oznámení o příjmech plynoucích do zahraničí a zajištění daně
 
@@ -1231,23 +1315,41 @@ Pokud náhled nebo XSD projde, znamená to strukturální a implementovanou obsa
 kontrolu, nikoli potvrzení věcné správnosti každého daňového případu. Chybějící případ
 dokončete v EPO a archivujte právě finální odeslanou verzi.
 
+#### Typ přiznání (položka 04)
+
+U DPPO ho najdete na kartě **Úpravy a odpočty** v poli **Typ přiznání (položka 04)**. Bez vlastní
+volby ho aplikace určí sama:
+
+- **M** (za období počínající dnem vzniku poplatníka, bez ohledu na délku) použije, když první
+  účetní období v aplikaci začíná dnem vzniku firmy podle ARES.
+- **A** (za zdaňovací období) použije ve všech ostatních případech.
+
+Je-li období v aplikaci první a den vzniku není známý, panel **Situace, které aplikace v přiznání
+neumí** na to upozorní a nabídne volbu M, A nebo L i tlačítko **Ověřit den vzniku v ARES**. Typ A
+vyberte, existovala-li firma dřív a jen vedla daňovou evidenci nebo účtovala v jiném programu.
+Typ **L** patří k období před změnou zdaňovacího období, například při návratu z hospodářského
+roku na kalendářní. Vaše volba má přednost, zapíše se do XML a už finalizované přiznání nezmění.
+
 #### Co aplikace vědomě nepodporuje
 
-Následující případy nejsou „zatím", ale rozhodnutí. Žádný z nich neprojde tiše - aplikace
-je pozná a nález ukáže v panelu [Situace, které aplikace v přiznání neumí](#431110-situace-ktere-aplikace-v-priznani-neumi)
-ještě před podáním.
+Následující případy nejsou „zatím", ale rozhodnutí. Aplikace
+na ně upozorní v panelu [Situace, které aplikace v přiznání neumí](#431110-situace-ktere-aplikace-v-priznani-neumi)
+ještě před podáním, pokud je pozná z dat nebo je máte zadané v nastavení firmy. Prázdný panel proto
+neznamená, že se vás žádný netýká. Upozornění přiznání nezastaví: jde finalizovat i stáhnout
+a kontrola schématu v něm chybu nenajde. Přiznání proto dokončete v EPO.
 
 <!-- cols: 34 66 -->
 | Případ | Jak se projeví |
 |---|---|
-| Investiční fond, investiční nebo penzijní společnost, banka, pojišťovna | Přiznání se nevydá. Zvláštní režimy a vyhlášky 501/502/503 nejsou podporované. |
-| Daňový nerezident, stálá provozovna | Přiznání se nevydá při typu poplatníka 2. Sídlo mimo ČR samo o sobě nerezidenta nedělá (rozhoduje místo vedení podle § 17 odst. 3 ZDP), proto je samotné zahraniční sídlo jen upozorněním. |
-| Likvidace, insolvence, fúze nebo přeměna | Přiznání se nevydá. Mění typ přiznání i zdaňovací období; hláška vám řekne, který typ přiznání úřad čeká. |
-| Investiční pobídky (§ 35a/§ 35b) | Přiznání se nevydá. Podmínky se sledují roky zpětně mimo účetnictví. |
-| ATAD, CFC (§ 23e-23h, § 38fa) | Přiznání se nevydá. Úpravy základu daně se nepočítají, základ by byl podhodnocený. |
-| Atypické zdaňovací období | Přiznání se nevydá, pokud období neodpovídá kalendářnímu ani hospodářskému roku, nebo je delší než dvanáct měsíců a nejde o prodloužené první období. **Hospodářský rok podporovaný je** - jen na něj upozorní, protože se posouvají lhůty a zálohy. Sazba daně a roční konstanty se u každého období berou z roku, ve kterém období začalo (§ 21 odst. 7 zákona o daních z příjmů). Platí to i pro prodloužené první období. Limit odečtu darů se řídí koncem období. U zkráceného prvního období hospodářského roku aplikace daň takto spočítá, přiznání ale podejte v EPO. |
-| Spolupracující osoba (§ 13) - OSVČ | Přiznání se nevydá. Vazba mezi poplatníky se nevede, dílčí základ § 7 by vyšel vyšší, než jaký vám náleží. |
-| Zahraniční příjmy se zápočtem (§ 38f, Příloha č. 3) - OSVČ | Přiznání se nevydá. Evidence příjmů a daní po státech se nevede. Samostatný základ daně podle § 16a bez zapnutého příznaku vyvolá aspoň upozornění. |
+| Investiční fond, investiční nebo penzijní společnost, banka, pojišťovna | Aplikace jen upozorní. Přiznání sestaví jako pro běžnou firmu: zadaný typ poplatníka do XML zapíše, ale chybí údaje, sazby a výkazy zvláštních režimů a vyhlášek 501/502/503. Sestavte ho v EPO. Vyhlášku zadanou ručně popisuje [§ 43.11.10](#431110-situace-ktere-aplikace-v-priznani-neumi). |
+| Daňový nerezident, stálá provozovna | Při typu poplatníka 2 aplikace jen upozorní. Do XML zapíše typ 2 (v účetním rámci 504 typ podle právního profilu), ale základ daně počítá jako rezidentovi, tedy ze všech příjmů v účetnictví. Přiznání sestavte v EPO jen z příjmů, které se v ČR zdaňují. Sídlo mimo ČR samo o sobě nerezidenta nedělá (rozhoduje místo vedení podle § 17 odst. 3 ZDP), proto je samotné zahraniční sídlo jen upozorněním. |
+| Likvidace, insolvence, fúze nebo přeměna | Aplikace jen upozorní. Přiznání DPPO vydá za celé účetní období s běžným typem (A, M nebo L), i když úřad čeká jiný typ a často i kratší období. Hláška vám řekne, který typ to je; s ním přiznání podejte v EPO. OSVČ v insolvenci podává zvláštní přiznání za část roku (ř. 04, kód A po rozhodnutí o úpadku, kód B po konečné zprávě) a s kódem G za rok před úpadkem, pokud ho ještě nepodala a lhůta neuplynula. Ostatní lhůty pro podání zůstávají v průběhu insolvence zachované. Aplikace kód nevyplní a přiznání sestaví za celý kalendářní rok. Kód G doplňte v EPO, u přiznání za rok před úpadkem na něj aplikace neupozorní. Za část roku elektronický formulář podat nejde, způsob podání i přiznání za zbytek roku úpadku ověřte u finančního úřadu. |
+| Investiční pobídky (§ 35a/§ 35b) | Aplikace jen upozorní. Slevu na dani nespočítá a do přiznání ji nezapíše, její podmínky se sledují roky zpětně mimo účetnictví. Přiznání sestavte v EPO včetně tabulky H. |
+| ATAD, CFC (§ 23e-23h, § 38fa) | Aplikace jen upozorní. Úpravy základu daně nepočítá, základ v přiznání může být podhodnocený. Úpravy spočítejte ručně a doplňte je v EPO. |
+| Atypické zdaňovací období | Aplikace jen upozorní, pokud období neodpovídá kalendářnímu ani hospodářskému roku, nebo je delší než dvanáct měsíců a nejde o prodloužené první období. Týká-li se vás změna zdaňovacího období, vyberte [Typ přiznání](#typ-priznani-polozka-04) L. **Hospodářský rok podporovaný je** - jen na něj upozorní, protože se posouvají lhůty a zálohy. Sazba daně a roční konstanty se u každého období berou z roku, ve kterém období začalo (§ 21 odst. 7 zákona o daních z příjmů). Platí to i pro prodloužené první období. Limit odečtu darů se řídí koncem období. U zkráceného prvního období hospodářského roku aplikace daň takto spočítá, přiznání ale podejte v EPO. |
+| První období nové firmy | Aplikace typ přiznání M použije sama, začíná-li první účetní období dnem vzniku firmy podle ARES. Není-li den vzniku známý, upozorní a typ vyberete sami, viz [Typ přiznání](#typ-priznani-polozka-04). |
+| Spolupracující osoba (§ 13) - OSVČ | Aplikace jen upozorní. Vazbu mezi poplatníky nevede a podíl spolupracující osoby neodečte, dílčí základ § 7 je proto v přiznání vyšší, než jaký vám náleží. Rozdělení příjmů a výdajů doplňte v EPO. |
+| Zahraniční příjmy se zápočtem (§ 38f, Příloha č. 3) - OSVČ | Aplikace jen upozorní. Evidenci příjmů a daní po státech nevede, Příloha č. 3 v přiznání chybí a zápočet se neuplatní. Přílohu vyplňte v EPO. Na samostatný základ daně podle § 16a upozorní i bez zapnutého příznaku. |
 | Ř. 63, 163 a 319 DPPO (§ 23e až 23h a § 38fa ZDP) | Řádky pro omezení výpůjčních výdajů a ovládané zahraniční společnosti se nevyplňují. Doplňte je v EPO. |
 | Účetní odpisy hmotného majetku mimo zákonnou definici (§ 24 odst. 2 písm. v) | Evidence majetku ten režim nerozlišuje, ř. 12 tabulky B za hmotný majetek zůstane prázdný - doplňte ho v EPO. Fotovoltaiku § 30b (ř. 9) i nehmotný majetek pořízený od roku 2021 (ř. 12) aplikace vyplní sama. |
 | Zvláštní příloha k ř. 62 | Slovní popis, ne dopočet. Aplikace na ni upozorňuje, text napíšete v EPO. U rámce 504 ji k částkám převedeným z daňového posouzení (řádky 62 a 162) doplní aplikace. |
@@ -1512,7 +1614,7 @@ a přiznání pozdějšího období se při mezeře mezi obdobími nespočítá.
   snížení.
 
 Ukončení činnosti aplikace sama nepozná. Přiznání za období předcházející zániku nebo při
-vstupu do likvidace nesestavuje, typ přiznání je vždy za zdaňovací období.
+vstupu do likvidace nesestavuje. Typ přiznání je A, M nebo L, viz [Typ přiznání](#typ-priznani-polozka-04).
 
 Osvobozené příjmy na řádcích 109 (§ 19b) a 110 (§ 19) aplikace rozvede na zvláštní příloze
 podle právního základu osvobození z potvrzeného posouzení, například bezúplatné příjmy podle

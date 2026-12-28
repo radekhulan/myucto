@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Integration\Tax;
 
 use MyInvoice\Action\Tax\Return\TaxReturnAction;
 use MyInvoice\Action\Tax\TaxAction;
+use MyInvoice\Action\TaxEvidence\AnnualClosingAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
@@ -13,6 +14,7 @@ use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\TaxProfileRepository;
 use MyInvoice\Repository\TaxReturnRepository;
 use MyInvoice\Service\TaxEvidence\AnnualClosingService;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -32,6 +34,7 @@ final class TaxPartialUpdateTest extends TestCase
     private Connection $db;
     private TaxReturnAction $returnAction;
     private TaxAction $taxAction;
+    private AnnualClosingAction $closingAction;
     private TaxProfileRepository $profiles;
     private TaxReturnRepository $returns;
     private AnnualClosingService $closing;
@@ -50,6 +53,7 @@ final class TaxPartialUpdateTest extends TestCase
             $this->db = $container->get(Connection::class);
             $this->returnAction = $container->get(TaxReturnAction::class);
             $this->taxAction = $container->get(TaxAction::class);
+            $this->closingAction = $container->get(AnnualClosingAction::class);
             $this->profiles = $container->get(TaxProfileRepository::class);
             $this->returns = $container->get(TaxReturnRepository::class);
             $this->closing = $container->get(AnnualClosingService::class);
@@ -297,6 +301,181 @@ final class TaxPartialUpdateTest extends TestCase
         self::assertSame(422, $this->taxAction->updateProfile($req, $res)->getStatusCode());
         [$req, $res] = $this->req('PUT', ['year' => self::PROFILE_YEAR, 'children' => [['first_name' => 'Ema', 'last_name' => 'Testová', 'preschool_expenses' => 100, 'months' => []]]]);
         self::assertSame(422, $this->taxAction->updateProfile($req, $res)->getStatusCode());
+    }
+
+    /** @return iterable<string,array{0:array<string,mixed>,1:list<string>}> */
+    public static function invalidProfiles(): iterable
+    {
+        $child = ['first_name' => 'Ema', 'last_name' => 'Testová', 'birth_date' => '2020-05-01', 'months' => []];
+        $spouse = ['first_name' => 'Eva', 'last_name' => 'Testová', 'birth_date' => '1985-05-01', 'eligible_months' => 12];
+
+        yield 'záporné částky' => [['actual_expenses' => -1, 'donations' => '-0.01', 'pension_contrib' => -5], ['actual_expenses', 'donations', 'pension_contrib']];
+        yield 'nečíselné částky' => [['mortgage_interest' => '12 000', 'life_insurance' => [1]], ['mortgage_interest', 'life_insurance']];
+        yield 'mimo rozsah sloupce' => [['mortgage_interest' => 10000000000, 'dip_contrib' => 1e13, 'children_count' => 256, 'sickness_monthly_base' => 4294967296], ['mortgage_interest', 'dip_contrib', 'children_count', 'sickness_monthly_base']];
+        yield 'měsíce mimo 0 až 12' => [['mortgage_months' => 13, 'disability_12_months' => -1, 'disability_3_months' => 1.5, 'ztpp_months' => 'x'], ['mortgage_months', 'disability_12_months', 'disability_3_months', 'ztpp_months']];
+        yield 'činnost' => [['activities' => [['name' => 'A', 'nace_code' => '62020'], ['name' => 'B', 'nace_code' => '62020', 'income' => -100, 'expenses' => 'abc', 'active_months' => 13]]], ['activities.1.income', 'activities.1.expenses', 'activities.1.active_months']];
+        yield 'neexistující datum dítěte' => [['children' => [$child, ['birth_date' => '2021-02-31'] + $child]], ['children.1.birth_date']];
+        yield 'měsíc a pořadí dítěte' => [['children' => [['months' => [['month' => 13, 'order' => 4, 'claimed' => true]]] + $child]], ['children.0.months.0.month', 'children.0.months.0.order']];
+        yield 'dítě bez rodného čísla a data' => [['children' => [['birth_date' => ''] + $child]], ['children.0.birth_number']];
+        yield 'manžel' => [['spouse_claim' => ['eligible_months' => 13, 'own_income' => -1, 'birth_date' => '31. 1. 1985'] + $spouse], ['spouse_claim.eligible_months', 'spouse_claim.own_income', 'spouse_claim.birth_date']];
+        yield 'manžel bez rodného čísla a data' => [['spouse_claim' => ['birth_date' => null] + $spouse], ['spouse_claim.birth_number']];
+        yield 'měsíce OSVČ' => [['osvc_months' => [['month' => 0, 'assessment_base' => -1]]], ['osvc_months.0.month', 'osvc_months.0.assessment_base']];
+        yield 'neznámá volba' => [['activity_rate' => 50, 'flat_tax_band' => 'band4'], ['activity_rate', 'flat_tax_band']];
+        yield 'neznámá volba činnosti' => [['activities' => [['name' => 'A', 'nace_code' => '62020', 'expense_mode' => 'skutecne', 'expense_rate' => 70]]], ['activities.0.expense_mode', 'activities.0.expense_rate']];
+        yield 'měsíc OSVČ bez čísla a s neznámým stavem' => [['osvc_months' => [['month' => 1, 'activity_status' => 'hlavni'], ['activity_status' => 'main']]], ['osvc_months.0.activity_status', 'osvc_months.1.month']];
+        yield 'oddíl nebo řádek jiného tvaru' => [['children' => 'x', 'osvc_months' => ['x'], 'spouse_claim' => 'x'], ['children', 'osvc_months.0', 'spouse_claim']];
+        yield 'manžel bez měsíců' => [['spouse_claim' => ['eligible_months' => 0] + $spouse], ['spouse_claim.eligible_months']];
+        yield 'nečitelné rodné číslo' => [['children' => [['birth_number' => 'nevím'] + $child, ['birth_number' => '200501/12'] + $child], 'spouse_claim' => ['birth_number' => '85 05 01 / 12A4'] + $spouse],
+            ['children.0.birth_number', 'children.1.birth_number', 'spouse_claim.birth_number']];
+        yield 'dlouhý text' => [['activities' => [['name' => str_repeat('ž', 191), 'nace_code' => '1234567']]], ['activities.0.name', 'activities.0.nace_code']];
+    }
+
+    /** @param array<string,mixed> $body @param list<string> $fields */
+    #[DataProvider('invalidProfiles')]
+    public function testTaxProfileRejectsValuesItCannotStore(array $body, array $fields): void
+    {
+        $this->profiles->upsert($this->supplierId, self::PROFILE_YEAR, ['donations' => 1500, 'mortgage_months' => 6]);
+        $before = $this->profiles->find($this->supplierId, self::PROFILE_YEAR);
+
+        [$req, $res] = $this->req('PUT', ['year' => self::PROFILE_YEAR] + $body);
+        $r = $this->taxAction->updateProfile($req, $res);
+
+        self::assertSame(422, $r->getStatusCode(), (string) $r->getBody());
+        $error = $this->json($r)['error'];
+        self::assertSame('validation_failed', $error['code']);
+        self::assertEqualsCanonicalizing($fields, array_keys($error['fields']));
+        foreach ($error['fields'] as $messages) {
+            self::assertNotSame($messages[0], \MyInvoice\I18n\ErrorCatalog::lookup($messages[0], 'en'), 'Hláška nemá anglický překlad.');
+        }
+        self::assertSame($before, $this->profiles->find($this->supplierId, self::PROFILE_YEAR));
+    }
+
+    public function testTaxProfileBlankValuesAreZero(): void
+    {
+        $this->profiles->upsert($this->supplierId, self::PROFILE_YEAR, ['donations' => 1500, 'ztpp_months' => 6]);
+        [$req, $res] = $this->req('PUT', ['year' => self::PROFILE_YEAR, 'donations' => '', 'ztpp_months' => null, 'mortgage_months' => '',
+            'activities' => [['name' => 'A', 'nace_code' => '62020', 'income' => '', 'expenses' => null, 'active_months' => '']],
+            'children' => [['first_name' => 'Ema', 'last_name' => 'Testová', 'birth_date' => '2020-05-01', 'preschool_expenses' => '', 'months' => []]]]);
+        $r = $this->taxAction->updateProfile($req, $res);
+        self::assertSame(200, $r->getStatusCode(), (string) $r->getBody());
+        $p = $this->profiles->find($this->supplierId, self::PROFILE_YEAR);
+        self::assertSame([0.0, 0, 0], [$p['donations'], $p['ztpp_months'], $p['mortgage_months']]);
+        self::assertSame([0.0, 0.0, 0], [$p['activities'][0]['income'], $p['activities'][0]['expenses'], $p['activities'][0]['active_months']]);
+    }
+
+    /** Údaj uložený dřív mimo dnešní meze nesmí bránit uložení jiných polí, jeho nová nesmyslná hodnota ano. */
+    public function testTaxProfileKeepsEarlierStoredValues(): void
+    {
+        $this->profiles->upsert($this->supplierId, self::PROFILE_YEAR, ['activities' => [['name' => 'A', 'nace_code' => '62020']]]);
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE tax_profiles SET dip_contrib = 5000000000000, mortgage_months = 14 WHERE supplier_id = ? AND year = ?')
+            ->execute([$this->supplierId, self::PROFILE_YEAR]);
+        $pdo->prepare('UPDATE tax_profile_activities SET income_amount = 5000000000000 WHERE supplier_id = ? AND year = ?')
+            ->execute([$this->supplierId, self::PROFILE_YEAR]);
+        $loaded = $this->profiles->find($this->supplierId, self::PROFILE_YEAR);
+
+        [$req, $res] = $this->req('PUT', ['donations' => 1500] + $loaded);
+        $r = $this->taxAction->updateProfile($req, $res);
+        self::assertSame(200, $r->getStatusCode(), (string) $r->getBody());
+        $p = $this->profiles->find($this->supplierId, self::PROFILE_YEAR);
+        self::assertSame([1500.0, 5000000000000.0, 5000000000000.0], [$p['donations'], $p['dip_contrib'], $p['activities'][0]['income']]);
+
+        [$req, $res] = $this->req('PUT', ['year' => self::PROFILE_YEAR, 'dip_contrib' => 6000000000000]);
+        self::assertSame(422, $this->taxAction->updateProfile($req, $res)->getStatusCode());
+    }
+
+    /** Prázdné mapy nové uzávěrky musí být v JSON objekty: do pole `[]` dopsané klíče klient při odeslání ztratí. */
+    public function testNewAnnualClosingSerializesEmptyMapsAsObjects(): void
+    {
+        [$req, $res] = $this->req('GET');
+        $body = (string) $this->closingAction->get($req, $res, ['year' => (string) self::PROFILE_YEAR])->getBody();
+        $closing = json_decode($body);
+        foreach (['checklist', 'opening_balances', 'closing_balances'] as $key) {
+            self::assertEquals(new \stdClass(), $closing->{$key}, $body);
+        }
+        self::assertSame([], $closing->unsupported_cases);
+        self::assertSame([], $closing->adjustments);
+    }
+
+    /** @return iterable<string,array{0:array<string,mixed>,1:list<string>}> */
+    public static function invalidClosings(): iterable
+    {
+        $item = ['adjustment_on' => '2025-06-30', 'kind' => 'barter', 'direction' => 'increase', 'amount' => 100, 'description' => 'Výměna'];
+
+        yield 'záporné a nečitelné zůstatky' => [['opening_balances' => ['bank' => -500, 'cash' => 100], 'closing_balances' => ['bank' => '12 000', 'cash' => 1e13]],
+            ['opening_balances.bank', 'closing_balances.bank', 'closing_balances.cash']];
+        yield 'neznámá položka zůstatků' => [['opening_balances' => ['cahs' => 100]], ['opening_balances.cahs']];
+        yield 'neznámá a nečitelná kontrola' => [['checklist' => ['neznama' => true, 'non_cash_reviewed' => 'false']], ['checklist.neznama', 'checklist.non_cash_reviewed']];
+        yield 'oddíl místo mapy text' => [['closing_balances' => 'x', 'adjustments' => 'x'], ['closing_balances', 'adjustments']];
+        yield 'částky úprav' => [['adjustments' => [$item, ['amount' => -100] + $item, ['amount' => 'abc'] + $item]], ['adjustments.1.amount', 'adjustments.2.amount']];
+        yield 'druh a směr úpravy' => [['adjustments' => [['kind' => 'bater', 'direction' => 'inc'] + $item]], ['adjustments.0.kind', 'adjustments.0.direction']];
+        yield 'datum mimo rok' => [['adjustments' => [['adjustment_on' => '2024-12-31'] + $item, ['adjustment_on' => '2025-02-30'] + $item]], ['adjustments.0.adjustment_on', 'adjustments.1.adjustment_on']];
+        yield 'dlouhé texty' => [['unsupported_cases' => [str_repeat('ž', 501)], 'adjustments' => [['description' => str_repeat('ž', 501), 'evidence_ref' => str_repeat('ž', 191)] + $item]],
+            ['unsupported_cases.0', 'adjustments.0.description', 'adjustments.0.evidence_ref']];
+        yield 'položka není objekt' => [['adjustments' => ['x', $item]], ['adjustments.0']];
+    }
+
+    /** @param array<string,mixed> $body @param list<string> $fields */
+    #[DataProvider('invalidClosings')]
+    public function testAnnualClosingRejectsValuesItCannotStore(array $body, array $fields): void
+    {
+        $row = $this->closing->get($this->supplierId, self::PROFILE_YEAR);
+        $before = $this->closing->save($this->supplierId, self::PROFILE_YEAR, [
+            'opening_balances' => ['bank' => 200], 'checklist' => ['cash_journal_reviewed' => true],
+            'adjustments' => [['adjustment_on' => '2025-01-31', 'kind' => 'setoff', 'direction' => 'decrease', 'amount' => 50, 'description' => 'Zápočet']],
+        ], (int) $row['row_version'], $this->userId);
+
+        [$req, $res] = $this->req('PUT', ['row_version' => $before['row_version']] + $body);
+        $r = $this->closingAction->save($req, $res, ['year' => (string) self::PROFILE_YEAR]);
+
+        self::assertSame(422, $r->getStatusCode(), (string) $r->getBody());
+        $error = $this->json($r)['error'];
+        self::assertSame('tax_evidence_closing_invalid', $error['code']);
+        self::assertEqualsCanonicalizing($fields, array_keys($error['fields']));
+        foreach ($error['fields'] as $messages) {
+            self::assertNotSame($messages[0], \MyInvoice\I18n\ErrorCatalog::lookup($messages[0], 'en'), 'Hláška nemá anglický překlad.');
+        }
+        self::assertSame($before, $this->closing->get($this->supplierId, self::PROFILE_YEAR));
+    }
+
+    /** Prázdná hodnota je nula a načtená uzávěrka se dá beze změny poslat zpět. */
+    public function testAnnualClosingAcceptsBlankAndItsOwnResponse(): void
+    {
+        $row = $this->closing->get($this->supplierId, self::PROFILE_YEAR);
+        $row = $this->closing->save($this->supplierId, self::PROFILE_YEAR, [
+            'opening_balances' => ['bank' => 200, 'cash' => '15.50'], 'checklist' => ['cash_journal_reviewed' => 1, 'non_cash_reviewed' => null],
+            'adjustments' => [['adjustment_on' => '2025-01-31', 'amount' => '', 'description' => '']],
+        ], (int) $row['row_version'], $this->userId);
+        self::assertSame([200.0, 15.5], [$row['opening_balances']['bank'], $row['opening_balances']['cash']]);
+        self::assertSame(['section23_other', 'neutral', 0.0], [$row['adjustments'][0]['kind'], $row['adjustments'][0]['direction'], $row['adjustments'][0]['amount']]);
+
+        [$req, $res] = $this->req('GET');
+        $loaded = $this->json($this->closingAction->get($req, $res, ['year' => (string) self::PROFILE_YEAR]));
+        [$req, $res] = $this->req('PUT', ['opening_balances' => ['bank' => ''] + $loaded['opening_balances']] + $loaded);
+        $r = $this->closingAction->save($req, $res, ['year' => (string) self::PROFILE_YEAR]);
+        self::assertSame(200, $r->getStatusCode(), (string) $r->getBody());
+        self::assertSame([0.0, 15.5], array_map(floatval(...), [$this->json($r)['opening_balances']['bank'], $this->json($r)['opening_balances']['cash']]));
+    }
+
+    /** Hodnotu, kterou nejde převést do JSON, nesmí nahradit prázdný obsah. */
+    public function testUnencodableTextDoesNotEmptyStoredData(): void
+    {
+        $row = $this->closing->get($this->supplierId, self::PROFILE_YEAR);
+        $row = $this->closing->save($this->supplierId, self::PROFILE_YEAR, ['unsupported_cases' => ['Syntetický případ']], (int) $row['row_version'], $this->userId);
+        try {
+            $this->closing->save($this->supplierId, self::PROFILE_YEAR, ['unsupported_cases' => ["Vadn\xE9 k\xF3dov\xE1n\xED"]], (int) $row['row_version'], $this->userId);
+            self::fail('Vadné kódování prošlo.');
+        } catch (\JsonException) {
+            self::assertSame(['Syntetický případ'], $this->closing->get($this->supplierId, self::PROFILE_YEAR)['unsupported_cases']);
+        }
+
+        $return = $this->returns->create($this->supplierId, self::YEAR, 'fo', ['notes' => 'Poznámka'], $this->userId);
+        try {
+            $this->returns->updateInputs($this->supplierId, self::YEAR, 'fo', ['notes' => "Vadn\xE9 k\xF3dov\xE1n\xED"], (int) $return['row_version']);
+            self::fail('Vadné kódování prošlo.');
+        } catch (\JsonException) {
+            self::assertSame('Poznámka', $this->returns->find($this->supplierId, self::YEAR, 'fo')['inputs']['notes']);
+        }
     }
 
     public function testAnnualClosingSaveKeepsOmittedSections(): void

@@ -18,7 +18,7 @@ final class PortfolioAgendaCatalog
         'jmhz' => ['cadences' => ['monthly'], 'permission' => 'payroll.submissions', 'link' => '/payroll/submissions'],
         'tax_advances' => ['cadences' => ['monthly', 'quarterly', 'yearly'], 'permission' => 'reports', 'link' => '/reports/income-tax'],
         'corporate_tax' => ['cadences' => ['yearly'], 'permission' => 'reports', 'form' => 'dppdp9', 'link' => '/reports/income-tax'],
-        'personal_tax' => ['cadences' => ['yearly'], 'permission' => 'reports', 'form' => 'dpfdp5', 'link' => '/reports/income-tax'],
+        'personal_tax' => ['cadences' => ['yearly'], 'permission' => 'reports', 'form' => 'dpfdp7', 'link' => '/reports/income-tax'],
         'social_insurance' => ['cadences' => ['yearly'], 'permission' => 'reports', 'link' => '/reports/income-tax'],
         'health_insurance' => ['cadences' => ['yearly'], 'permission' => 'reports', 'link' => '/reports/income-tax'],
         'payroll_income_tax' => ['cadences' => ['yearly'], 'permission' => 'payroll.submissions', 'form' => 'dpzvd6', 'link' => '/reports/submissions'],

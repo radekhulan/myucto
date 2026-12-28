@@ -184,11 +184,26 @@ final class ChunkedJsonColumnReaderGcTest extends TestCase
             $this->abandon($temporary);
             unset($temporary);
             gc_collect_cycles();
-            self::assertSame(1, $this->pdo->created - $this->pdo->released,
-                'Po úklidu smí zbýt jen marker dosud živého readeru.');
+            self::assertSame(2, $this->pdo->created - $this->pdo->released,
+                'Po úklidu smí zbýt marker živého readeru a jeden, který uvolní až další reader.');
         }
         self::assertSame($this->json, $this->finish($old));
         self::assertSame($this->pdo->created, $this->pdo->released);
+    }
+
+    public function testGcOfAbandonedReaderKeepsLastInsertId(): void
+    {
+        $this->pdo->exec('CREATE TEMPORARY TABLE gc_insert_probe (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, value INT NOT NULL) ENGINE=InnoDB');
+        $reader = $this->reader();
+        $reader->rewind();
+        $this->abandon($reader);
+        unset($reader);
+        $this->pdo->exec('INSERT INTO gc_insert_probe (value) VALUES (1)');
+        self::assertGreaterThan(0, gc_collect_cycles());
+        self::assertSame('1', $this->pdo->lastInsertId());
+        self::assertSame($this->json, $this->finish($this->reader()));
+        self::assertSame($this->pdo->created, $this->pdo->released);
+        $this->pdo->exec('DROP TEMPORARY TABLE gc_insert_probe');
     }
 
     #[DataProvider('abortedTransactions')]

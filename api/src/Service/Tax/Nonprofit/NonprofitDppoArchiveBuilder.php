@@ -30,7 +30,7 @@ final class NonprofitDppoArchiveBuilder
             'accounting_decree'=>'504','nonprofit_calculation'=>$record,'puz_to_registry'=>false,
             'typ_popldpp'=>in_array($profile['kind'],['narrow_vpp','broad_vpp'],true)?'3':'1',
             'zdobd_od'=>(new \DateTimeImmutable($period['starts_on']))->format('d.m.Y'),'zdobd_do'=>(new \DateTimeImmutable($period['ends_on']))->format('d.m.Y'),
-            'typ_zo'=>TaxPeriodShape::typZo(TaxPeriodShape::classify($period['starts_on'],$period['ends_on'])),
+            'typ_dapdpp'=>$record['return_type']??'A','typ_zo'=>TaxPeriodShape::typZoFor($period['starts_on'],$period['ends_on'],$record['return_type']??'A'),
             'net_turnover_annual_kc'=>$data['net_turnover_annual_kc'],
         ]);
         $appendix=$data['statements']+['settings'=>$entity['settings'],'employees'=>$entity['employees']??null,'category'=>['scope'=>'full']+(array)($entity['category']??[]),'loss_appendix'=>$data['loss_appendix']??null];

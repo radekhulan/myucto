@@ -31,7 +31,9 @@ use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks;
  * vymění jen řádky páru ({@see PostingService::replaceEntryLines()}) s optimistickým
  * zámkem row_version — dimenze a rozpady ostatních řádků i posted_at zůstávají. Uzavřené
  * nebo zamčené období, souběžná změna zápisu a úhrada z jiného roku než konečná faktura
- * se nepřepisují — jen se zaloguje `accounting.advance_settlement_stale`.
+ * se nepřepisují — jen se zaloguje `accounting.advance_settlement_stale`. Totéž platí pro
+ * vratku zálohy od dodavatele z pozdějšího období: zúčtování zůstává k datu faktury a rozdíl
+ * se dorovná zápisem 314 MD / 321 D k datu vratky.
  *
  * Volá se best-effort z cest, které mění zaúčtovanou úhradu zálohy:
  * bankovní párování a jeho zrušení, pokladní úhrada a její storno.
@@ -81,36 +83,41 @@ final class AdvanceSettlementSync
      * jiného dokladu nesmí shodit úhradu; zrušení celé transakce musí volající vědět.
      *
      * @param array{purchase?:list<int>, sale?:list<int>} $advances
+     * @return bool false = některé zúčtování zůstalo nedorovnané
      */
-    public function syncAdvances(int $supplierId, array $advances, ?int $userId = null): void
+    public function syncAdvances(int $supplierId, array $advances, ?int $userId = null): bool
     {
+        $settled = true;
         foreach ($advances['purchase'] ?? [] as $advanceId) {
-            $this->safely($supplierId, 'purchase', (int) $advanceId, $userId);
+            $settled = $this->safely($supplierId, 'purchase', (int) $advanceId, $userId) !== 'skipped' && $settled;
         }
         foreach ($advances['sale'] ?? [] as $proformaId) {
-            $this->safely($supplierId, 'sale', (int) $proformaId, $userId);
+            $settled = $this->safely($supplierId, 'sale', (int) $proformaId, $userId) !== 'skipped' && $settled;
         }
+        return $settled;
     }
 
     /**
      * Pokladní doklad úhrady zálohy se zaúčtoval nebo stornoval.
      *
      * @param array<string,mixed> $cashDocument
+     * @return bool false = zúčtování zálohy zůstalo nedorovnané
      */
-    public function afterCashDocument(int $supplierId, array $cashDocument, ?int $userId = null): void
+    public function afterCashDocument(int $supplierId, array $cashDocument, ?int $userId = null): bool
     {
         $purpose = (string) ($cashDocument['purpose'] ?? '');
         if ($purpose === 'purchase_payment' && ($cashDocument['purchase_invoice_id'] ?? null) !== null) {
             $id = (int) $cashDocument['purchase_invoice_id'];
             if ($this->documentKind('purchase_invoices', 'document_kind', $supplierId, $id) === 'advance') {
-                $this->syncAdvances($supplierId, ['purchase' => [$id]], $userId);
+                return $this->syncAdvances($supplierId, ['purchase' => [$id]], $userId);
             }
         } elseif ($purpose === 'invoice_payment' && ($cashDocument['invoice_id'] ?? null) !== null) {
             $id = (int) $cashDocument['invoice_id'];
             if ($this->documentKind('invoices', 'invoice_type', $supplierId, $id) === 'proforma') {
-                $this->syncAdvances($supplierId, ['sale' => [$id]], $userId);
+                return $this->syncAdvances($supplierId, ['sale' => [$id]], $userId);
             }
         }
+        return true;
     }
 
     /**
@@ -126,7 +133,16 @@ final class AdvanceSettlementSync
         if ($finalId === null) {
             return ['action' => 'none', 'reason' => 'no_final_invoice'];
         }
-        return ['final_id' => $finalId] + $this->syncFinal($supplierId, $side, $finalId, $advanceId, $userId);
+        $result = $this->syncFinal($supplierId, $side, $finalId, $advanceId, $userId);
+        if ($side === 'purchase' && in_array($result['action'], ['synced', 'in_sync'], true)) {
+            $period = $this->db->pdo()->prepare('SELECT period_id FROM journal_entries WHERE id = ? AND supplier_id = ?');
+            $period->execute([$result['entry_id'], $supplierId]);
+            if ($this->movementInLaterPeriod($supplierId, $side, $advanceId, (int) $period->fetchColumn(), true)) {
+                $result = $this->stale($supplierId, 'purchase_invoice', $finalId, $result['entry_id'], 'refund_in_later_period', $userId)
+                    + $result;
+            }
+        }
+        return ['final_id' => $finalId] + $result;
     }
 
     /**
@@ -136,9 +152,11 @@ final class AdvanceSettlementSync
      * hranici jinde. Úhrada v DŘÍVĚJŠÍM období je běžný případ (záloha zaplacená v prosinci,
      * faktura v lednu) a zúčtování se k datu faktury doplní normálně.
      *
+     * `$refund` = místo úhrad hledá vratky přijaté od dodavatele (jen přijatá strana).
+     *
      * @param 'purchase'|'sale' $side
      */
-    private function paymentInLaterPeriod(int $supplierId, string $side, int $advanceId, int $finalPeriodId): bool
+    private function movementInLaterPeriod(int $supplierId, string $side, int $advanceId, int $finalPeriodId, bool $refund = false): bool
     {
         $start = $this->db->pdo()->prepare('SELECT starts_on FROM accounting_periods WHERE id = ? AND supplier_id = ?');
         $start->execute([$finalPeriodId, $supplierId]);
@@ -148,7 +166,9 @@ final class AdvanceSettlementSync
         }
         [$link, $docColumn] = $side === 'sale'
             ? ['invoice_payments x', 'x.invoice_id']
-            : ['payment_matches x', 'x.purchase_invoice_id'];
+            : ['payment_matches x JOIN bank_transactions bt ON bt.id = x.bank_transaction_id AND bt.amount '
+                . ($refund ? '> 0' : '<= 0'), 'x.purchase_invoice_id'];
+        $cashType = ($side === 'sale') === $refund ? 'out' : 'in';
         $cashColumn = $side === 'sale' ? 'cd.invoice_id' : 'cd.purchase_invoice_id';
         $stmt = $this->db->pdo()->prepare(
             "SELECT ap.starts_on FROM {$link}
@@ -161,7 +181,7 @@ final class AdvanceSettlementSync
                JOIN journal_entries je ON je.supplier_id = cd.supplier_id AND je.source_type = 'cash'
                 AND je.source_id = cd.id AND je.reversed_by IS NULL
                JOIN accounting_periods ap ON ap.id = je.period_id
-              WHERE cd.supplier_id = :sid2 AND {$cashColumn} = :aid2"
+              WHERE cd.supplier_id = :sid2 AND {$cashColumn} = :aid2 AND cd.doc_type = '{$cashType}'"
         );
         $stmt->execute([':sid' => $supplierId, ':aid' => $advanceId, ':sid2' => $supplierId, ':aid2' => $advanceId]);
         foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $paymentStart) {
@@ -281,7 +301,7 @@ final class AdvanceSettlementSync
         // Uvnitř téhož roku se zúčtování k datu faktury nechává (321 i 314 jsou saldokonta
         // bez vlivu na DPH; podané DPH chrání zámek k datu v replaceEntryLines).
         if (self::cents($after) > self::cents($before)
-            && $this->paymentInLaterPeriod($supplierId, $side, $advanceId, (int) $entry['period_id'])) {
+            && $this->movementInLaterPeriod($supplierId, $side, $advanceId, (int) $entry['period_id'])) {
             return $this->stale($supplierId, $sourceType, $finalId, $entryId, 'payment_in_later_period', $userId);
         }
 
@@ -312,8 +332,11 @@ final class AdvanceSettlementSync
         return ['action' => 'synced', 'entry_id' => $entryId, 'before' => $before, 'after' => $after];
     }
 
-    /** @param 'purchase'|'sale' $side */
-    private function safely(int $supplierId, string $side, int $advanceId, ?int $userId): void
+    /**
+     * @param 'purchase'|'sale' $side
+     * @return string akce ze {@see syncAdvance()}, chyba = `skipped`
+     */
+    private function safely(int $supplierId, string $side, int $advanceId, ?int $userId): string
     {
         $pdo = $this->db->pdo();
         $inTx = $pdo->inTransaction();
@@ -322,10 +345,11 @@ final class AdvanceSettlementSync
             $pdo->exec('SAVEPOINT ' . $savepoint);
         }
         try {
-            $this->syncAdvance($supplierId, $side, $advanceId, $userId);
+            $action = $this->syncAdvance($supplierId, $side, $advanceId, $userId)['action'];
             if ($inTx) {
                 $pdo->exec('RELEASE SAVEPOINT ' . $savepoint);
             }
+            return $action;
         } catch (\Throwable $e) {
             if (TransactionFailure::rollbackIfAborted($pdo, $e)) {
                 throw $e;
@@ -348,6 +372,7 @@ final class AdvanceSettlementSync
                     throw $auditFailure;
                 }
             }
+            return 'skipped';
         }
     }
 

@@ -547,7 +547,9 @@ Vyrovnání rozdílu je dostupné v podvojném účetnictví a s oprávněním k
 
 Korunová platba cizoměnové faktury mimo kurzovou toleranci (částečná úhrada nebo druhá platba už uhrazené faktury) se automaticky nezaúčtuje a čeká ve frontě **K zaúčtování** na ruční ověření. Závazek na 321 se tak neodúčtuje víc, než kolik z faktury zbývá.
 
-Příchozí platba spárovaná s přijatou fakturou (vrácený dobropis, vrácený přeplatek) se do uhrazené částky počítá se záporným znaménkem. Vrácený dobropis proto nic nedluží a faktura, ke které dodavatel vrátil část peněz, ukáže zbytek.
+Příchozí platba spárovaná s přijatou fakturou (vrácený dobropis, vrácený přeplatek) se do uhrazené částky počítá se záporným znaménkem. Vrácený dobropis proto nic nedluží a faktura, ke které dodavatel vrátil část peněz, ukáže zbytek. Vrácení platby fakturu neuhradí ani nehlásí jako duplicitní úhradu, MyÚčto po spárování jen oznámí, kolik k úhradě zbývá.
+
+Vrácenou platbu, ke které není dobropis, zaúčtujte v bance ručně (221 proti 321, u zálohy proti 314). Vratka zálohy už odečtené na konečné faktuře přepočte její zúčtování zálohy ve stejném účetním období. Přijde-li vratka až v dalším období, zápis faktury se nemění a okno nabídne **Nový interní doklad**: rozdíl zaúčtujte zápisem MD 314 / D 321.
 
 ### 29.13.13 Automatické zaúčtování spárovaných plateb (jen podvojné účetnictví)
 

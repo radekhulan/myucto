@@ -395,6 +395,26 @@ final class TaxAdvanceScheduleServiceTest extends TestCase
         self::assertSame(30000.0, $totals['uncertain']['tax']);
     }
 
+    /** Zaplacený předpis (třeba převzatý) má pořadí 1 a jinou splatnost než první nový předpis. */
+    public function testNewPrescriptionSurvivesSequenceTakenByPaidOne(): void
+    {
+        $this->repo->replacePlanned($this->supplierId, 'po', 'tax', 2101, [
+            ['seq_no' => 1, 'amount' => 30000.0, 'due_date' => '2101-03-15', 'variable_symbol' => '12345678'],
+        ], null);
+        $paid = $this->repo->plannedForMatching($this->supplierId, 'po', 'tax', 2101);
+        $this->repo->markPaidManual($this->supplierId, (int) $paid[0]['id'], 30000.0, '2101-03-14');
+
+        $result = ['next_advances' => ['regime' => 'semiannual', 'count' => 2, 'amount' => 40000.0, 'total' => 80000.0]];
+        for ($run = 1; $run <= 2; $run++) {
+            $this->service->generateFromReturn($this->supplierId, 2100, 'po', null, $result);
+            self::assertSame(
+                [['2101-03-15', 30000.0, 'paid'], ['2101-06-15', 40000.0, 'planned'], ['2101-12-15', 40000.0, 'planned']],
+                array_map(static fn (array $r): array => [$r['due_date'], $r['amount'], $r['status']],
+                    $this->repo->listForYear($this->supplierId, 2101, 'po')),
+            );
+        }
+    }
+
     /**
      * F3 regrese (adversariální review 2026-07): účetní zadá ruční hodnotu zaplacených
      * záloh (znala úhradu, kterou modul netrackuje), párování pak najde NIŽŠÍ částku —

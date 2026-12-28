@@ -155,8 +155,10 @@ final class AccountingPeriodDeletion
 
         // Odebrání posledního období tvaru hospodářského roku by firmě změnilo kalendář
         // (další roky by automat zakládal jinak) — stejná pojistka jako u změny začátku.
+        // Smazání přechodného období změnu účetního roku jen bere zpět.
         $remaining = array_values(array_filter($all, static fn (array $p): bool => (int) $p['id'] !== $periodId));
-        if ($remaining !== []
+        $transitional = FiscalCalendar::returnToCalendarYear($all);
+        if ($remaining !== [] && ($transitional === null || $transitional['fiscal_year'] !== (int) $period['fiscal_year'])
             && $this->periods->fiscalCalendarFor($supplierId, $remaining, true)->startMonth() !== $snapshot['calendar']->startMonth()) {
             throw new AccountingPeriodDeletionException('fiscal_calendar_changed',
                 'Smazání by firmě změnilo začátek účetního roku. Nejprve v Nastavení firmy vyplňte, kterým měsícem účetní rok začíná.', 422);

@@ -656,7 +656,7 @@ final class Bootstrap
                 $c->get(\MyInvoice\Repository\AccountingPeriodRepository::class),
                 $c->get(\MyInvoice\Service\Tax\Return\NonDeductibleCostsService::class),
                 $c->get(\MyInvoice\Service\Accounting\Closing\ClosingService::class),
-                // § 23/3/a/12 — rovněž volitelná, takže bez tohohle bindu by návrh
+                // § 23/3/a/11 — rovněž volitelná, takže bez tohohle bindu by návrh
                 // připočtení neuhrazených dluhů v produkci tiše nevznikl.
                 $c->get(\MyInvoice\Service\Tax\Return\UnpaidLiabilityService::class),
                 // § 23/7 — ze stejného důvodu: volitelný parametr PHP-DI neautowiruje,
@@ -718,9 +718,6 @@ final class Bootstrap
                 // Bez tohohle argumentu spadne služba na průchozí EntityCache::disabled()
                 // a náhled doplatku daně (~450 ms) se počítá při každém načtení znovu.
                 $c->get(\MyInvoice\Infrastructure\Cache\EntityCache::class),
-                // §29/2 DŘ — zastoupení daňovým poradcem posouvá lhůtu DPPO na 1. 7.
-                // (§136/2 DŘ, viz CrmAggregationService::dppoDeadlineFromInput()).
-                $c->get(\MyInvoice\Service\Tax\Return\TaxRepresentationService::class),
                 $c->get(\MyInvoice\Service\Invoice\OverduePolicy::class),
             ),
             // Epic F0 — seam pro budoucí shard-routing per supplier; nový účetní kód (F1+)

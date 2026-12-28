@@ -112,6 +112,37 @@ final class J6WorkingStoreTest extends TestCase
         }
     }
 
+    /** Destruktor spuštěný úklidem paměti nesmí poslat SQL, jinak cizí INSERT přijde o své číslo. */
+    #[\PHPUnit\Framework\Attributes\DataProvider('stores')]
+    public function testGcOfAbandonedStoreKeepsLastInsertIdAndNextStoreDropsItsTables(string $class): void
+    {
+        $pdo = J6CalculatorFactory::connection()->pdo();
+        $before = $this->temporaryTables($pdo);
+        $enabled = gc_enabled();
+        gc_disable();
+        try {
+            $cycle = new \stdClass();
+            $cycle->self = $cycle;
+            $cycle->store = new $class($pdo);
+            unset($cycle);
+            $pdo->exec('CREATE TEMPORARY TABLE gc_insert_probe (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, value INT NOT NULL) ENGINE=InnoDB');
+            $pdo->exec('INSERT INTO gc_insert_probe (value) VALUES (1)');
+            self::assertGreaterThan(0, gc_collect_cycles());
+            self::assertSame('1', $pdo->lastInsertId());
+            $pdo->exec('DROP TEMPORARY TABLE gc_insert_probe');
+            (new J6WorkingStore($pdo))->closeAndDelete();
+            self::assertSame($before, $this->temporaryTables($pdo));
+        } finally {
+            if ($enabled) gc_enable();
+        }
+    }
+
+    public static function stores(): iterable
+    {
+        yield 'výpočet' => [J6WorkingStore::class];
+        yield 'obnova' => [\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6RestoreStore::class];
+    }
+
     private function temporaryTables(PDO $pdo): array
     {
         $rows = $pdo->query("SHOW FULL TABLES WHERE Table_type='TEMPORARY TABLE'")->fetchAll(PDO::FETCH_COLUMN);

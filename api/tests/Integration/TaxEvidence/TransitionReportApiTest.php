@@ -114,6 +114,66 @@ final class TransitionReportApiTest extends CashJournalTestCase
         self::assertEqualsWithDelta(1000.0, (float) $res['body']['payables'][0]['amount_czk'], 0.01);
     }
 
+    /** Směr úhrady k rozhodnému dni: vratka úhradu snižuje, hotovost se počítá a dobropis nese své znaménko. */
+    public function testPaymentsAndRefundsKeepTheirDirection(): void
+    {
+        $s = $this->supplierId;
+        $statement = $this->statement($s, $this->accountA);
+        $pay = function (int $purchase, float $signed, string $day) use ($s, $statement): void {
+            $this->paymentMatch($s, $this->bankTx($statement, $signed, ['posted_at' => self::YEAR . $day, 'match_status' => 'manual']), $purchase, abs($signed));
+        };
+        $purchase = $this->purchaseInvoice($s, ['without' => 1000.0, 'with' => 1210.0]);
+        $pay($purchase, -1210.0, '-06-20');
+        $pay($purchase, 605.0, '-07-20');
+        $pay($purchase, -605.0, '-12-31');
+        $this->cashDoc('out', 'purchase_payment', 105.0, ['purchase_invoice_id' => $purchase], null, self::YEAR . '-08-01');
+        $purchaseCredit = $this->purchaseInvoice($s, ['without' => -300.0, 'with' => -363.0, 'document_kind' => 'credit_note']);
+        $refundedCredit = $this->purchaseInvoice($s, ['without' => -200.0, 'with' => -242.0, 'document_kind' => 'credit_note']);
+        $pay($refundedCredit, 242.0, '-07-01');
+        $advance = $this->purchaseInvoice($s, ['without' => 1000.0, 'with' => 1000.0, 'document_kind' => 'advance']);
+        $pay($advance, -1000.0, '-06-20');
+        $pay($advance, 400.0, '-07-20');
+
+        $invoice = $this->saleInvoice($s, ['without' => 1000.0, 'with' => 1210.0]);
+        $this->invoicePayment($s, $invoice, 1210.0, 'manual', null, self::YEAR . '-06-20');
+        $this->cashDoc('out', 'invoice_payment', 210.0, ['invoice_id' => $invoice], null, self::YEAR . '-07-20');
+        $paidCredit = $this->saleInvoice($s, ['type' => 'credit_note', 'without' => -100.0, 'with' => -121.0, 'status' => 'paid', 'paid_at' => self::YEAR . '-07-01']);
+        $this->invoicePayment($s, $paidCredit, 121.0, 'bank', $this->bankTx($statement, -121.0, ['match_status' => 'manual']), self::YEAR . '-07-01');
+
+        $body = $this->call(self::YEAR . '-11-30')['body'];
+
+        self::assertEquals([$purchase => 500.0, $purchaseCredit => -363.0], array_column($body['payables'], 'amount_czk', 'id'));
+        self::assertEquals([$advance => 600.0], array_column($body['advances_paid'], 'amount_czk', 'id'));
+        self::assertEquals([$invoice => 210.0], array_column($body['receivables'], 'amount_czk', 'id'));
+    }
+
+    /** Upozornění na změnu způsobu uplatnění výdajů (§ 23 odst. 8 ZDP) počítá otevřené doklady k 31. 12., ne podle dneška. */
+    public function testExpenseModeWarningKeepsYearEndBalances(): void
+    {
+        $s = $this->supplierId;
+        $next = (string) (self::YEAR + 1);
+        $statement = $this->statement($s, $this->accountA);
+        $paidLater = $this->purchaseInvoice($s, ['without' => 1000.0, 'with' => 1000.0, 'status' => 'paid', 'paid_at' => $next . '-01-15']);
+        $this->paymentMatch($s, $this->bankTx($statement, -1000.0, ['posted_at' => $next . '-01-15', 'match_status' => 'manual']), $paidLater, 1000.0);
+        $partly = $this->purchaseInvoice($s, ['without' => 500.0, 'with' => 500.0]);
+        $this->paymentMatch($s, $this->bankTx($statement, -200.0, ['posted_at' => self::YEAR . '-11-01', 'match_status' => 'manual']), $partly, 200.0);
+        $invoice = $this->saleInvoice($s, ['without' => 2000.0, 'with' => 2000.0, 'status' => 'paid', 'paid_at' => self::YEAR . '-06-20']);
+        $this->invoicePayment($s, $invoice, 2000.0, 'manual', null, self::YEAR . '-06-20');
+        $this->cashDoc('out', 'invoice_payment', 400.0, ['invoice_id' => $invoice], null, self::YEAR . '-07-20');
+        $this->saleInvoice($s, ['type' => 'credit_note', 'without' => -150.0, 'with' => -150.0, 'status' => 'issued']);
+        $this->saleInvoice($s, ['without' => 700.0, 'with' => 700.0, 'status' => 'draft']);
+        $profiles = $this->container->get(\MyInvoice\Repository\TaxProfileRepository::class);
+        foreach ([self::YEAR => true, self::YEAR + 1 => false] as $year => $actual) {
+            $profiles->upsert($s, $year, ['activity_rate' => 60, 'flat_tax_band' => 'none', 'use_actual_expenses' => $actual]);
+        }
+
+        $warnings = implode("\n", $this->container->get(\MyInvoice\Service\Tax\Return\DpfoReturnDataProvider::class)->gather($s, self::YEAR + 1)['warnings']);
+
+        self::assertStringContainsString('otevřené pohledávky 250,00 Kč a závazky 1 300,00 Kč', $warnings);
+        $totals = $this->call(self::YEAR . '-12-31')['body']['totals'];
+        self::assertEquals([250.0, 1300.0], [$totals['receivables_czk'], $totals['payables_czk']]);
+    }
+
     public function testInventoryValuationWhenStockEnabled(): void
     {
         $this->db->pdo()->prepare('UPDATE supplier SET stock_enabled = 1 WHERE id = ?')->execute([$this->supplierId]);

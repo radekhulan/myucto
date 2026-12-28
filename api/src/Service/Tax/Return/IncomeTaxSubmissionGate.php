@@ -357,6 +357,16 @@ final class IncomeTaxSubmissionGate
     }
 
     /**
+     * Doloženě podaná přiznání daného roku od nejstaršího záznamu archivu. Co je důkaz, určuje {@see history()}.
+     *
+     * @return list<array{id:int,sha:string,filed:bool,pending:list<'epo'|'isds'>,variant:?string,variant_seq:?int,submitted_at:?string}>
+     */
+    public function filed(int $supplierId, int $year, string $type): array
+    {
+        return array_values(array_filter($this->history($supplierId, $year, $type), static fn (array $row): bool => $row['filed']));
+    }
+
+    /**
      * Co se s XML přiznání daného roku dělo: jediný dotaz pro podané i rozjeté odeslání.
      *
      * Podané je XML přijaté, ručně zapsané (identifikátor nebo autor), s potvrzeným ostrým pokusem EPO nebo
@@ -389,6 +399,7 @@ final class IncomeTaxSubmissionGate
         $stmt = $this->db->pdo()->prepare(
             "SELECT h.* FROM (
                 SELECT t.id, t.xml_sha256 AS xml_hash, t.submitted_at,
+                       JSON_VALUE(t.summary_json, '$.variant') AS stored_variant, JSON_VALUE(t.summary_json, '$.variant_seq') AS stored_seq,
                        (t.status = 'accepted'
                         OR (t.status = 'submitted' AND (COALESCE(t.submission_ref, '') <> '' OR t.submitted_by IS NOT NULL)
                             AND NOT EXISTS (SELECT 1 $message AND o.acceptance_state = 'rejected'
@@ -413,7 +424,9 @@ final class IncomeTaxSubmissionGate
             return [];
         }
 
-        // Druh a pořadí dokládá snímek přiznání se stejným otiskem, jinak vazba na poslední stažené XML.
+        // Druh a pořadí dokládá údaj zapsaný u XML v archivu ({@see \MyInvoice\Repository\TaxReturnRepository::setLastSubmission()}).
+        // Starší XML ho nemají: tam rozhoduje snímek přiznání se stejným otiskem, jinak vazba na poslední stažené XML.
+        // Otisk sám nestačí, dvě dodatečná se stejným obsahem ho mají společný.
         // `form_variant` starších řádků má vždy výchozí B, proto poslední slovo má obsah XML.
         $marks = implode(',', array_fill(0, count($rows), '?'));
         $known = $this->db->pdo()->prepare(
@@ -446,7 +459,9 @@ final class IncomeTaxSubmissionGate
         }
 
         return array_map(static function (array $row) use ($bySha, $byId, $contents): array {
-            $origin = $bySha[(string) $row['xml_hash']] ?? $byId[(int) $row['id']]
+            $stored = isset(self::VARIANT_ORDER[(string) $row['stored_variant']]) && (int) $row['stored_seq'] > 0
+                ? ['variant' => (string) $row['stored_variant'], 'variant_seq' => (int) $row['stored_seq']] : null;
+            $origin = $stored ?? $bySha[(string) $row['xml_hash']] ?? $byId[(int) $row['id']]
                 ?? ['variant' => self::variantFromXml((string) ($contents[(int) $row['id']] ?? '')), 'variant_seq' => null];
             $pending = $row['filed'] ? [] : array_keys(array_filter(['epo' => $row['pending_epo'], 'isds' => $row['pending_isds']]));
             return ['id' => (int) $row['id'], 'sha' => (string) $row['xml_hash'], 'filed' => (bool) $row['filed'], 'pending' => $pending, 'submitted_at' => $row['submitted_at']] + $origin;

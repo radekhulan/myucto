@@ -12,6 +12,7 @@ use MyInvoice\Service\Accounting\Dimension\DimensionService;
 use MyInvoice\Service\Accounting\DocumentAutoPoster;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Bank\BankTransactionReleaseService;
+use MyInvoice\Service\PurchaseInvoice\LinkedAdvanceAmount;
 use MyInvoice\Tests\Integration\Accounting\Bank\BankPostingTestCase;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -304,6 +305,129 @@ final class PurchaseAdvanceSettlementSyncTest extends BankPostingTestCase
         $byAcc = $this->linesByAccountCode($this->liveEntry('purchase_invoice', $final));
         self::assertSame(0, self::cents($byAcc['314']['credit'] ?? 0), 'Storno úhrady → zúčtování pryč.');
         self::assertSame(0, self::cents($this->balance('314')));
+    }
+
+    /** Vratka zálohy pokladnou ve stejném období sníží zúčtování 321/314 i uhrazenou část zálohy. */
+    public function testCashRefundOfAdvanceReducesSettlement(): void
+    {
+        [$advance, $final, $entry, $refund] = $this->refundedAdvance('R1', self::YEAR . '-06-20', self::YEAR . '-06-28');
+
+        self::assertSame([], $refund['warnings']);
+        $byAcc = $this->linesByAccountCode($this->liveEntry('purchase_invoice', $final));
+        self::assertSame(100000, self::cents($byAcc['314']['credit'] ?? 0), 'Zúčtuje se 1 210 − 210 = 1 000 Kč.');
+        self::assertSame(100000, self::cents($byAcc['321']['debit'] ?? 0));
+        self::assertSame($entry, $this->liveEntry('purchase_invoice', $final));
+        self::assertSame(0, self::cents($this->balance('314')));
+        self::assertSame(-21000, self::cents($this->balance('321')), 'Vrácených 210 Kč dlužíme z konečné faktury.');
+        self::assertSame(1000.0, $this->container->get(LinkedAdvanceAmount::class)->paidAdvanceAmount($advance, $this->supplierId));
+        $final2 = $this->posting->buildFinalAdvanceSettlement($this->supplierId, 'purchase', $final, self::YEAR . '-06-20');
+        self::assertSame(100000, array_sum(array_map(
+            static fn (array $l): int => str_starts_with((string) $l['account_code'], '314') && $l['side'] === 'credit' ? self::cents($l['amount']) : 0,
+            $final2['lines'],
+        )), 'Přeúčtování konečné faktury dá stejnou částku.');
+    }
+
+    /** Lednová vratka prosincový zápis nepřepíše (ani při přeúčtování) a pokladna řekne, co zaúčtovat. */
+    public function testRefundInLaterPeriodKeepsFinalEntryAndWarns(): void
+    {
+        $next = self::YEAR + 1;
+        $this->periods->create($this->supplierId, $next, "{$next}-01-01", "{$next}-12-31");
+        [$advance, $final, $entry, $refund] = $this->refundedAdvance('R2', self::YEAR . '-12-20', "{$next}-01-10");
+
+        self::assertSame(['cash.warning.advance_refund_unsettled'], $refund['warnings']);
+        $byAcc = $this->linesByAccountCode($entry);
+        self::assertSame(121000, self::cents($byAcc['314']['credit'] ?? 0), 'Prosincový zápis zůstává.');
+        $reason = $this->db->pdo()->query(
+            "SELECT JSON_UNQUOTE(JSON_EXTRACT(payload, '$.reason')) FROM activity_log
+              WHERE action = 'accounting.advance_settlement_stale' AND entity_type = 'purchase_invoice'
+                AND entity_id = {$final} ORDER BY id DESC LIMIT 1"
+        )->fetchColumn();
+        self::assertSame('refund_in_later_period', $reason);
+        $rebuilt = $this->posting->buildFinalAdvanceSettlement($this->supplierId, 'purchase', $final, self::YEAR . '-12-20');
+        self::assertSame(121000, array_sum(array_map(
+            static fn (array $l): int => str_starts_with((string) $l['account_code'], '314') && $l['side'] === 'credit' ? self::cents($l['amount']) : 0,
+            $rebuilt['lines'],
+        )), 'Ani přeúčtování prosincové faktury lednovou vratku nevidí.');
+        self::assertSame(1000.0, $this->container->get(LinkedAdvanceAmount::class)->paidAdvanceAmount($advance, $this->supplierId));
+    }
+
+    /**
+     * Vratku zálohy na účet účtuje člověk (221/314). Ve stejném období sníží zúčtování konečné
+     * faktury, z pozdějšího období varuje stejně jako pokladna. Na pořadí párování nezáleží.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('bankRefunds')]
+    public function testBankRefundOfAdvanceReducesSettlementOrWarns(bool $later, bool $matchFirst): void
+    {
+        $next = self::YEAR + 1;
+        $this->periods->create($this->supplierId, $next, "{$next}-01-01", "{$next}-12-31");
+        $vendor = $this->client('Dodavatel vratka na účet');
+        $advance = $this->purchaseInvoice('ZPF-B1', $vendor, 1210.00, 'advance');
+        $payment = $this->transaction($this->statement(), -1210.00, ['match_status' => 'manual', 'posted_at' => self::YEAR . '-06-12']);
+        $this->paymentMatch($payment, $advance, 1210.00);
+        self::assertSame('posted', $this->service->handleTransaction($payment, $this->userId)['action']);
+        $final = $this->finalPurchase('PF-B1', $vendor, 1000.00, 210.00, $advance);
+        $entry = $this->postFinal($final);
+
+        $refund = $this->transaction($this->statement(), 210.00, [
+            'match_status' => $matchFirst ? 'manual' : 'unmatched', 'posted_at' => $later ? "{$next}-01-10" : self::YEAR . '-06-28',
+        ]);
+        $post = fn (): array => $this->service->postManual($this->supplierId, $refund,
+            ['debit_account_code' => '221', 'credit_account_code' => '314'], ['user_id' => $this->userId]);
+        if ($matchFirst) {
+            $this->paymentMatch($refund, $advance, 210.00);
+            $result = $post();
+        } else {
+            self::assertArrayNotHasKey('warnings', $post());
+            $this->paymentMatch($refund, $advance, 210.00);
+            $this->db->pdo()->exec("UPDATE bank_transactions SET match_status = 'manual' WHERE id = {$refund}");
+            $result = $this->service->handleTransaction($refund, $this->userId);
+        }
+
+        self::assertSame($later ? ['advance_refund_unsettled'] : null, $result['warnings'] ?? null, json_encode($result));
+        $settled = self::cents($this->linesByAccountCode($this->liveEntry('purchase_invoice', $final))['314']['credit'] ?? 0);
+        self::assertSame($later ? 121000 : 100000, $settled);
+        self::assertSame(0, self::cents($this->balance('314')), 'Zůstatek 314 v roce faktury.');
+        self::assertSame($entry, $this->liveEntry('purchase_invoice', $final));
+    }
+
+    /** @return iterable<string,array{0:bool,1:bool}> */
+    public static function bankRefunds(): iterable
+    {
+        yield 'stejné období, spárováno a zaúčtováno' => [false, true];
+        yield 'stejné období, zaúčtováno a spárováno' => [false, false];
+        yield 'pozdější období, spárováno a zaúčtováno' => [true, true];
+        yield 'pozdější období, zaúčtováno a spárováno' => [true, false];
+    }
+
+    /**
+     * Záloha 1 210 Kč zaplacená z pokladny před konečnou fakturou a zčásti (210 Kč) vrácená.
+     *
+     * @return array{0:int, 1:int, 2:int, 3:array<string,mixed>} záloha, konečná faktura, její zápis, vratka
+     */
+    private function refundedAdvance(string $key, string $finalDate, string $refundDate): array
+    {
+        $register = $this->container->get(CashRegisterService::class)->create(
+            $this->supplierId, ['name' => 'Pokladna ' . $key, 'account_code' => '211', 'is_default' => false],
+        );
+        $cash = $this->container->get(CashDocumentService::class);
+        // Dotace pokladny, ať se do varování neplete záporný zůstatek.
+        $cash->create($this->supplierId, [
+            'register_id' => $register, 'issue_date' => self::YEAR . '-01-02', 'description' => 'Vklad', 'purpose' => 'other',
+            'doc_type' => 'in', 'total_amount' => 5000.00, 'counter_account_code' => '379', 'post' => true,
+        ], $this->userId);
+        $vendor  = $this->client('Dodavatel vratka ' . $key);
+        $advance = $this->purchaseInvoice('ZPF-' . $key, $vendor, 1210.00, 'advance');
+        $pay = fn (string $type, float $amount, string $date): array => $cash->create($this->supplierId, [
+            'register_id' => $register, 'issue_date' => $date, 'description' => 'Záloha', 'purpose' => 'purchase_payment',
+            'doc_type' => $type, 'total_amount' => $amount, 'purchase_invoice_id' => $advance, 'post' => true,
+        ], $this->userId);
+        $pay('out', 1210.00, self::YEAR . '-06-12');
+        $final = $this->finalPurchase('PF-' . $key, $vendor, 1000.00, 210.00, $advance);
+        $this->datePurchase($final, $finalDate);
+        $entry = $this->postFinal($final);
+        self::assertSame(121000, self::cents($this->linesByAccountCode($entry)['314']['credit'] ?? 0));
+
+        return [$advance, $final, $entry, $pay('in', 210.00, $refundDate)];
     }
 
     /**

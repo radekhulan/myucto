@@ -24,6 +24,7 @@ final class J6RestoreStore
         $this->pdo = $pdo;
         $this->prefix = 'j6r_' . bin2hex(random_bytes(8)) . '_';
         try {
+            J6TemporaryTables::drop($pdo, []);
             $this->schema();
         } catch (\Throwable $failure) {
             $this->close();
@@ -96,8 +97,9 @@ final class J6RestoreStore
         $pdo = $this->pdo;
         $this->pdo = null;
         if ($pdo === null) return;
-        foreach (self::TABLES as $name) {
-            try { $pdo->exec('DROP TEMPORARY TABLE IF EXISTS `' . $this->prefix . $name . '`'); } catch (\Throwable) {}
+        try {
+            J6TemporaryTables::drop($pdo, array_map(fn (string $name): string => $this->prefix . $name, self::TABLES));
+        } catch (\Throwable) {
         }
     }
 

@@ -11,7 +11,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
- * § 23 odst. 3 písm. a) bod 12 ZDP — neuhrazené dluhy po 30 měsících, a protistrana
+ * § 23 odst. 3 písm. a) bod 11 ZDP — neuhrazené dluhy po 30 měsících, a protistrana
  * § 23 odst. 3 písm. c) bod 6 (snížení po úhradě).
  *
  * Matice daní z příjmů to vedla mezi vysokými riziky s přesnou formulací: systém data MÁ
@@ -287,7 +287,102 @@ final class UnpaidLiabilityServiceTest extends TestCase
         self::assertSame(121000.0, $this->service->recordedForYear($this->supplierId, self::YEAR)['increase']);
     }
 
+    /** Úhrady a vratky se počítají k rozvahovému dni: pozdější pohyb rok nezmění. */
+    public function testPaymentsAndRefundsCountAsOfBalanceDate(): void
+    {
+        $id = $this->purchase('2092-01-15', 1210.0);
+        $this->payFromBank($id, 1210.0, date: '2094-05-01');
+        $this->payFromBank($id, -605.0, date: '2095-02-01');
+
+        self::assertSame([], $this->service->preview($this->supplierId, self::YEAR, '2094-12-31')['rows'],
+            'K 31. 12. 2094 je dluh uhrazený, vratka přišla až v roce 2095.');
+        self::assertSame(605.0, $this->service->preview($this->supplierId, self::YEAR + 1, '2095-12-31')['net_delta'],
+            'Vratka úhradu snižuje, nezvyšuje.');
+
+        $late = $this->purchase('2092-01-15', 5000.0);
+        $this->payFromBank($late, 5000.0, date: '2095-03-01');
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'paid', paid_at = '2095-03-01' WHERE id = ?")->execute([$late]);
+        self::assertSame(5000.0, $this->service->preview($this->supplierId, self::YEAR, '2094-12-31')['net_delta'],
+            'Doklad uhrazený v březnu 2095 byl k 31. 12. 2094 dluhem.');
+    }
+
+    /** Pohyb evidovaný v pozdějším roce se v dřívějším roce znovu nenabídne. */
+    public function testLaterRecordedMovementBlocksEarlierYear(): void
+    {
+        $this->purchase('2091-01-15', 1210.0);
+        $this->service->record($this->supplierId, self::YEAR + 1, '2095-12-31', [], $this->userId);
+
+        $p = $this->service->preview($this->supplierId, self::YEAR, '2094-12-31');
+
+        self::assertSame(0.0, $p['net_delta']);
+        self::assertSame(self::YEAR + 1, $p['rows'][0]['later_movement_year']);
+        self::assertStringContainsString('v pozdějším roce', implode("\n", $p['warnings']));
+        self::assertSame(0.0, $this->service->preview($this->supplierId, self::YEAR + 1, '2095-12-31')['net_delta']);
+    }
+
+    /** Potvrzený zápočet závazek uhradil, i když peníze neodešly. */
+    public function testSettledOutsideAmountIsNotDebt(): void
+    {
+        $id = $this->purchase('2092-01-15', 1210.0);
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET settled_outside_amount = 1210 WHERE id = ?')->execute([$id]);
+
+        self::assertSame([], $this->service->preview($this->supplierId, self::YEAR, '2094-12-31')['rows']);
+
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'paid', paid_at = '2095-03-01' WHERE id = ?")->execute([$id]);
+        self::assertSame(1210.0, $this->service->preview($this->supplierId, self::YEAR, '2094-12-31')['net_delta'],
+            'Úhrada celého dokladu mimo evidenci platí ode dne úhrady.');
+    }
+
+    /** Stornovaná a znovu zaúčtovaná platba dál platí, stornovaná bez nového zápisu ne. */
+    public function testRepostedPaymentStaysSettledReversedOneDoesNot(): void
+    {
+        $reposted = $this->purchase('2092-01-15', 1210.0);
+        $this->reverseEntry('bank', $this->payFromBank($reposted, 1210.0), repost: true);
+        $reversed = $this->purchase('2092-01-15', 2420.0);
+        $this->reverseEntry('bank', $this->payFromBank($reversed, 2420.0), repost: false);
+
+        self::assertSame(
+            [$reversed => 2420.0],
+            array_column($this->service->preview($this->supplierId, self::YEAR, '2094-12-31')['rows'], 'unpaid', 'purchase_invoice_id'),
+        );
+    }
+
+    /** Hotovostní úhrada v daňové evidenci zápis v deníku nemá, a přesto dluh uhradila. */
+    public function testCashPaymentCountsWithoutJournalEntry(): void
+    {
+        $id = $this->purchase('2092-01-15', 1210.0);
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO cash_registers (supplier_id, name, currency_code, account_code, is_default) VALUES (?, 'Pokladna', 'CZK', '211', 1)")
+            ->execute([$this->supplierId]);
+        $pdo->prepare(
+            "INSERT INTO cash_documents (supplier_id, register_id, doc_type, purpose, doc_number, issue_date, description, total_amount, purchase_invoice_id, status)
+             VALUES (?, ?, 'out', 'purchase_payment', 'VPD-UL-1', '2094-05-01', 'Úhrada', 1000, ?, 'posted')"
+        )->execute([$this->supplierId, (int) $pdo->lastInsertId(), $id]);
+
+        self::assertSame(210.0, $this->service->preview($this->supplierId, self::YEAR, '2094-12-31')['net_delta']);
+    }
+
     // ── fixtures ─────────────────────────────────────────────────────────────
+
+    private function reverseEntry(string $sourceType, int $sourceId, bool $repost): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT IGNORE INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status) VALUES (?, 2020, '2020-01-01', '2020-12-31', 'open')")
+            ->execute([$this->supplierId]);
+        $period = $pdo->prepare('SELECT id FROM accounting_periods WHERE supplier_id = ? AND fiscal_year = 2020');
+        $period->execute([$this->supplierId]);
+        $periodId = (int) $period->fetchColumn();
+        $insert = $pdo->prepare(
+            "INSERT INTO journal_entries (supplier_id, period_id, entry_date, source_type, source_id, posted_at) VALUES (?, ?, '2020-01-31', ?, ?, NOW())"
+        );
+        $insert->execute([$this->supplierId, $periodId, $sourceType, $sourceId]);
+        $original = (int) $pdo->lastInsertId();
+        $insert->execute([$this->supplierId, $periodId, $sourceType, null]);
+        $pdo->prepare('UPDATE journal_entries SET reversed_by = ? WHERE id = ?')->execute([(int) $pdo->lastInsertId(), $original]);
+        if ($repost) {
+            $insert->execute([$this->supplierId, $periodId, $sourceType, $sourceId]);
+        }
+    }
 
     private function purchase(string $dueDate, float $withVat, float $advance = 0.0, bool $paid = false): int
     {
@@ -313,7 +408,7 @@ final class UnpaidLiabilityServiceTest extends TestCase
      * Spárovaná platba BEZ zaúčtovaného bankovního zápisu — přesně stav, který
      * detektor zahazoval. Peníze odešly bez ohledu na to, jestli je někdo zaúčtoval.
      */
-    private function payFromBank(int $invoiceId, float $amount, string $currency = 'CZK'): void
+    private function payFromBank(int $invoiceId, float $amount, string $currency = 'CZK', string $date = '2020-01-31'): int
     {
         $pdo = $this->db->pdo();
         $this->seq++;
@@ -325,14 +420,16 @@ final class UnpaidLiabilityServiceTest extends TestCase
 
         $pdo->prepare(
             'INSERT INTO bank_transactions (statement_id, posted_at, amount, currency, counterparty_name, match_status)
-             VALUES (?, "2020-01-31", ?, ?, "Dodavatel", "manual")'
-        )->execute([$statementId, -$amount, $currency]);
+             VALUES (?, ?, ?, ?, "Dodavatel", "manual")'
+        )->execute([$statementId, $date, -$amount, $currency]);
         $txId = (int) $pdo->lastInsertId();
 
         $pdo->prepare(
             'INSERT INTO payment_matches (supplier_id, bank_transaction_id, purchase_invoice_id, amount, match_type)
              VALUES (?, ?, ?, ?, "manual")'
-        )->execute([$this->supplierId, $txId, $invoiceId, $amount]);
+        )->execute([$this->supplierId, $txId, $invoiceId, abs($amount)]);
+
+        return $txId;
     }
 
     /** Přijatá faktura v cizí měně s kurzem. */

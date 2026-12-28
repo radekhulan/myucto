@@ -417,8 +417,8 @@ export interface Supplier {
   workplace_code?: string | null
   cz_nace_code?: string | null
   // Vědomé příznaky poplatníka pro přiznání k dani z příjmů (migrace 1782). Aplikace
-  // je z účetních dat odvodit neumí; blokují přiznání, které by o poplatníkovi tvrdilo
-  // nepravdu (UnsupportedCaseDetector). `epo_taxpayer_code` = číselník typ_popldpp
+  // je z účetních dat odvodit neumí; přiznání podle nich jen upozorní na situaci, kterou
+  // neumí sestavit správně (UnsupportedCaseDetector). `epo_taxpayer_code` = číselník typ_popldpp
   // formuláře DPPDP9; null/'' = účetní typ poplatníka nepotvrdila.
   epo_taxpayer_code?: '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '' | null
   tax_entity_status?: 'normal' | 'liquidation' | 'insolvency' | 'transformation'

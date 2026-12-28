@@ -42,6 +42,9 @@ final class PohodaTaxEvidenceImporter
     public const STEP_PAYMENTS = DocumentLinker::STEP_PAYMENTS;
     public const STEP_RECONCILIATION = 'tax_evidence_reconciliation';
 
+    /** Úhrady přijatého dokladu nesou znaménko dokladu, dobropis tedy záporné (alias `pi`). */
+    private const PURCHASE_SIGN = '(CASE WHEN pi.amount_to_pay < 0 THEN -1 ELSE 1 END)';
+
     public function __construct(
         private readonly Connection $db,
         private readonly PohodaImportRepository $map,
@@ -367,12 +370,15 @@ final class PohodaTaxEvidenceImporter
             $stmt->execute([DocumentLinker::REMAINDER_NOTE, PohodaPriorYearPayments::NOTE, $ctx->supplierId, $id]);
         } else {
             $settled = PurchaseSettledExpr::settled('pi');
-            $stmt = $this->db->pdo()->prepare("SELECT ABS(pi.amount_to_pay) - (({$settled}) - pi.settled_outside_amount)
-                    + COALESCE((SELECT SUM(pm.amount) FROM payment_matches pm JOIN pohoda_import_map m ON m.supplier_id = pm.supplier_id AND m.kind = 'payment' AND m.target_id = pm.id
+            $bank = PurchaseSettledExpr::bankAmountSql('pm', 'bt', 'bs', 'pi', 'c');
+            $cash = PurchaseSettledExpr::cashAmountSql('cd', 'pi', 'c');
+            $stmt = $this->db->pdo()->prepare("SELECT " . self::PURCHASE_SIGN . " * (pi.amount_to_pay - (({$settled}) - pi.settled_outside_amount)
+                    + COALESCE((SELECT SUM({$bank}) FROM payment_matches pm JOIN pohoda_import_map m ON m.supplier_id = pm.supplier_id AND m.kind = 'payment' AND m.target_id = pm.id
+                                  JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id JOIN bank_statements bs ON bs.id = bt.statement_id
                                  WHERE pm.supplier_id = pi.supplier_id AND pm.purchase_invoice_id = pi.id), 0)
-                    + COALESCE((SELECT SUM(cd.total_amount) FROM cash_documents cd JOIN pohoda_import_map m ON m.supplier_id = cd.supplier_id AND m.kind = 'cash_document' AND m.target_id = cd.id
-                                 WHERE cd.supplier_id = pi.supplier_id AND cd.purchase_invoice_id = pi.id AND cd.status = 'posted' AND cd.doc_type = 'out'), 0)
-                  FROM purchase_invoices pi WHERE pi.supplier_id = ? AND pi.id = ?");
+                    + COALESCE((SELECT SUM({$cash}) FROM cash_documents cd JOIN pohoda_import_map m ON m.supplier_id = cd.supplier_id AND m.kind = 'cash_document' AND m.target_id = cd.id
+                                 WHERE cd.supplier_id = pi.supplier_id AND cd.purchase_invoice_id = pi.id AND cd.status = 'posted'), 0))
+                  FROM purchase_invoices pi JOIN currencies c ON c.id = pi.currency_id WHERE pi.supplier_id = ? AND pi.id = ?");
             $stmt->execute([$ctx->supplierId, $id]);
         }
         $open = $stmt->fetchColumn();
@@ -555,7 +561,7 @@ final class PohodaTaxEvidenceImporter
         $settled = PurchaseSettledExpr::settled('pi');
         foreach (array_chunk($purchases, 500) as $chunk) {
             $stmt = $pdo->prepare("SELECT pi.varsymbol FROM purchase_invoices pi WHERE pi.supplier_id = ? AND pi.id IN (" . implode(',', array_map('intval', $chunk)) . ")
-                AND ({$settled}) > ABS(pi.amount_to_pay) + 0.01");
+                AND " . self::PURCHASE_SIGN . " * ({$settled}) > ABS(pi.amount_to_pay) + 0.01");
             $stmt->execute([$supplierId]);
             array_push($out, ...array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
         }

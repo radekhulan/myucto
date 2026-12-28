@@ -477,9 +477,14 @@ final class TaxReturnReportBuilder
         if (in_array((string) ($d['dap_typ'] ?? 'B'), ['D', 'E'], true)) {
             $amend = (array) ($result['amendment'] ?? []);
             $report['amendment'] = [
-                $this->sum('Nově zjištěná daň', '', isset($amend['new_tax']) ? (float) $amend['new_tax'] : null),
-                $this->sum('Poslední známá daň', '', isset($amend['last_known_tax']) ? (float) $amend['last_known_tax'] : null),
-                $this->sum('Rozdíl daně', '', isset($amend['tax_difference']) ? (float) $amend['tax_difference'] : null, 'total'),
+                $this->sum('Nově zjištěná daň', 'ř. 79', isset($amend['new_tax']) ? (float) $amend['new_tax'] : null),
+                $this->sum('Poslední známá daň', 'ř. 78', isset($amend['last_known_tax']) ? (float) $amend['last_known_tax'] : null),
+                $this->sum('Rozdíl daně', 'ř. 80', isset($amend['tax_difference']) ? (float) $amend['tax_difference'] : null, 'total'),
+                ...((float) ($amend['last_known_loss'] ?? 0) > 0 || (float) ($amend['new_loss'] ?? 0) > 0 ? [
+                    $this->sum('Poslední známá daňová ztráta', 'ř. 81', (float) $amend['last_known_loss']),
+                    $this->sum('Nově zjištěná daňová ztráta', 'ř. 82', (float) $amend['new_loss']),
+                    $this->sum('Rozdíl daňové ztráty', 'ř. 83', (float) $amend['loss_difference'], 'total'),
+                ] : []),
                 $this->sum('Datum zjištění důvodů', '', $this->isoDate($d['d_zjist'] ?? ''), '', 'date'),
             ];
         }
@@ -728,6 +733,9 @@ final class TaxReturnReportBuilder
         if ((string) ($source['variant'] ?? '') === 'dodatecne' && (int) ($source['variant_seq'] ?? 1) > 1) {
             $variantLabel .= ' č. ' . (int) $source['variant_seq'];
         }
+        if ($type === 'po' && ($d['typ_dapdpp'] ?? 'A') !== 'A') {
+            $variantLabel .= ', typ ' . $d['typ_dapdpp'] . ' (' . TaxpayerTypeCodebook::returnTypeLabel((string) $d['typ_dapdpp']) . ')';
+        }
 
         $scope = null;
         if ($type === 'po') {
@@ -883,6 +891,7 @@ final class TaxReturnReportBuilder
             $add('Zaplacené zálohy na zdravotní pojištění', $money($inputs['health_paid_advances'] ?? null), 'money2');
         }
         $add('Poslední známá daň (zadaná ručně)', $money($inputs['last_known_tax'] ?? null), 'money2');
+        $add('Poslední známá daňová ztráta (zadaná ručně)', $money($inputs['last_known_loss'] ?? null), 'money2');
         $add('Datum zjištění důvodů dodatečného přiznání', (string) ($inputs['d_zjist'] ?? ''), 'date');
         $add('Důvody opravného / dodatečného přiznání', trim((string) ($inputs['amend_reason'] ?? '')), 'text');
         $add('Poznámka', trim((string) ($inputs['notes'] ?? '')), 'text');

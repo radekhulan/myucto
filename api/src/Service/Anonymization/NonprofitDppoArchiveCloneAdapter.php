@@ -113,12 +113,12 @@ final class NonprofitDppoArchiveCloneAdapter
                     || !hash_equals((string) $row['xml_sha256'], hash('sha256', (string) $row['xml_content']))) {
                     throw new \LogicException("Přepsaný archiv DPPO 504 (snapshot {$id}) nemá shodné otisky.");
                 }
-                $decoded = json_decode((string) $row['snapshot_json'], true, 512, JSON_THROW_ON_ERROR);
+                $decoded = \MyInvoice\Service\Tax\Return\TaxReturnSnapshotJson::decode((string) $row['snapshot_json']);
                 $proof = NonprofitDppoStoredProof::verify($decoded, json_decode((string) $row['source_manifest'], true, 512, JSON_THROW_ON_ERROR), (string) $row['xml_content']);
                 $return->execute([(int) $row['supplier_id'], (int) $row['tax_return_id']]);
                 $taxReturn = $return->fetch(PDO::FETCH_ASSOC);
                 if (is_array($taxReturn) && (int) $taxReturn['final_snapshot_id'] === $id
-                    && NonprofitTaxRules::canonicalJson(json_decode((string) $taxReturn['computed'], true, 512, JSON_THROW_ON_ERROR)) !== NonprofitTaxRules::canonicalJson($decoded)) {
+                    && NonprofitTaxRules::canonicalJson(\MyInvoice\Service\Tax\Return\TaxReturnSnapshotJson::decode((string) $taxReturn['computed'])) !== NonprofitTaxRules::canonicalJson($decoded)) {
                     throw new \LogicException("Finální přiznání archivu DPPO 504 (snapshot {$id}) nese jiný výpočet než přepsaný snapshot.");
                 }
                 $copies->execute([(int) $row['supplier_id'], (int) $proof['period']['fiscal_year'], (string) $row['xml_sha256']]);
@@ -147,7 +147,7 @@ final class NonprofitDppoArchiveCloneAdapter
                 throw new \LogicException('Chráněný archiv DPPO 504 v kopii chybí.');
             }
             $oldXml = (string) $row['xml_content'];
-            $snapshot = json_decode((string) $row['snapshot_json'], true, 512, JSON_THROW_ON_ERROR);
+            $snapshot = \MyInvoice\Service\Tax\Return\TaxReturnSnapshotJson::decode((string) $row['snapshot_json']);
             $manifest = json_decode((string) $row['source_manifest'], true, 512, JSON_THROW_ON_ERROR);
             $record = $snapshot['podklady']['nonprofit_calculation'];
             $data = $record['data'];
@@ -196,7 +196,7 @@ final class NonprofitDppoArchiveCloneAdapter
                 throw new \LogicException("Přepsané XML archivu DPPO 504 (snapshot {$snapshotId}) se liší i mimo identitu poplatníka.");
             }
 
-            $snapshotJson = self::encode($newSnapshot);
+            $snapshotJson = \MyInvoice\Service\Tax\Return\TaxReturnSnapshotJson::encode($newSnapshot);
             $manifestJson = self::encode($newManifest);
             $pdo->prepare('UPDATE income_tax_return_snapshots SET snapshot_json = ?, source_manifest = ?, source_sha256 = ?, xml_content = ?, xml_sha256 = ?, business_errors = ?
                             WHERE supplier_id = ? AND id = ?')

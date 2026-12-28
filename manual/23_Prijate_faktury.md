@@ -587,12 +587,51 @@ bere z platebního VS, jinak z čísla dokladu dodavatele.
 | **Koncept** | Rozpracovaný doklad, ještě nepotvrzený jako platná faktura | Upravit, smazat, přejít na Přijatá |
 | **Přijatá** | Doklad potvrzený jako platný, visí na nezaplacených | Označit jako zaúčtovanou, uhrazenou, stornovat |
 | **Zaúčtovaná** | Předaná účetní nebo do účetnictví | Označit jako uhrazenou, stornovat |
-| **Uhrazená** | Zaplaceno ručně nebo automaticky z bankovního výpisu | Konečný stav |
+| **Uhrazená** | Zaplaceno ručně, automaticky z bankovního výpisu nebo vyrovnáno zápočtem | Konečný stav |
 | **Stornovaná** | Stornovaný doklad, ponechaný pro audit | Vrátit ze storna |
 
 Má-li koncept už evidované úhrady, při potvrzení přijetí (včetně dokončení schválení)
 se znovu posoudí zbývající doplatek. Plně uhrazený doklad přejde rovnou do stavu
 **Uhrazená** s datem poslední úhrady. Do potvrzení zůstává konceptem.
+
+V podvojném účetnictví detail uhrazené faktury upozorní, když k ní není evidovaná žádná úhrada.
+Typicky jde o fakturu označenou jako uhrazenou ručně. Upozornění se neukáže, když fakturu kryje
+zaplacená záloha nebo když celý její závazek vyrovnala dohoda o zápočtu se zápisem v deníku nebo
+zápočet zaúčtovaného dobropisu. Zápočet musí být v deníku na stejném účtu jako závazek faktury,
+například oba na 325. Na analytice nezáleží: 325.1 a 325.2 jsou týž účet. Má-li ale zápis mimo účet
+321 na jedné analytice závazek a na druhé pohledávku, upozornění zůstane. Leží-li část závazku na
+jiném závazkovém účtu skupin 32 nebo 37, například po přeúčtování z 321 na 325, upozornění zůstane. Totéž platí
+pro dobropis. Má-li zápis faktury kromě záloh a DPH víc různých syntetických účtů třídy 3, například
+325 a 381, posuzuje se jen účet 321, takže u závazku na 325 upozornění zůstane i po zápočtu.
+
+Po zrušení zápočtu je faktura znovu neuhrazená. Označíte-li ji jako uhrazenou ručně, nebo tak
+označíte fakturu započtenou jen zčásti, upozornění se ukáže. Ukáže se také:
+
+- po vyrovnání ručním zápisem v deníku nebo po přeúčtování zápisu dohody, faktury
+  či dobropisu opravným zápisem, i když se mění jen účet nákladu; po stornu opravného zápisu zmizí,
+- u faktury převzaté z jiného programu, která tam byla zčásti uhrazená, když zápis v deníku nese celý
+  závazek nebo když je faktura jen v počátečních stavech bez uložené neuhrazené části,
+- u faktury, která není zaúčtovaná ani v počátečních stavech,
+- u započtené faktury nebo dobropisu, když je na některý z nich navázaný nebo v saldokontu rozepsaný ruční
+  zápis na účtu závazku.
+  U dokladu v cizí měně nevadí zápis čistého kurzového rozdílu proti 563 nebo 663, případně proti 545
+  nebo 645, když firma v den zápisu účtovala podle vyhlášky 504,
+- po zápočtu dobropisu, když faktura nebo dobropis má na účtu závazku méně, než kolik se započetlo
+  a zaplatilo. Část leží jinde, například na 378, nebo přišla platba navíc. U platby v jiné měně, než je
+  doklad, se jako platba navíc nebere rozdíl do 4 % zaplacené částky, u karty do 6 %.
+  Uvádí-li banka u platby původní částku v měně dokladu, počítá se přesně tato částka. Odešla-li platba z účtu vedeného v cizí měně,
+  může upozornění zůstat, dokud platbu nezaúčtujete,
+- po zápočtu dobropisu s jiným kurzem, než má faktura, když se zápočet od závazku liší o víc než 1 Kč,
+  i po zaúčtování kurzového rozdílu,
+- u faktury se zálohou, kterou zápis faktury nezúčtoval, například když se zálohy účtují přímo
+  na 321, a u dobropisu započteného s takovou nebo takto převzatou fakturou,
+- u všech uhrazených faktur jedné dohody o zápočtu se závazkem na stejném účtu, které nemají vlastní
+  platbu, když ho zápis dohody nekryje za všechny. Stává se to, když fakturu zaúčtujete až po potvrzení
+  dohody na jiný účet. Pomůže dohodu zrušit a po zaúčtování všech faktur založit novou,
+- po dohodě o zápočtu u faktury, jejíž závazek je rozdělený na víc analytik jiného účtu než 321.
+  Dohoda se zaúčtuje na 321 a závazek na původním účtu zůstane otevřený, stejně jako u dalších
+  faktur dohody na témže účtu. V otevřeném období pomůže dohodu zrušit, závazek
+  přeúčtovat na jednu analytiku a založit dohodu znovu.
 
 Smazat jde **jen koncept**. Nezaúčtovaný koncept bez platebních a dalších finančních vazeb lze smazat i s datem v uzavřeném období.
 Koncept předaný do správy účetní maže účetní. Pro pozdější stavy použijte **Stornovat**, zachová auditní stopu. Omylem stornovaný doklad

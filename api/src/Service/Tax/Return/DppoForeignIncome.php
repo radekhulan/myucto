@@ -194,7 +194,12 @@ final class DppoForeignIncome
     /** @param array<string,mixed> $row */
     private static function blank(array $row): bool
     {
-        return trim((string) (is_scalar($row['text'] ?? '') ? ($row['text'] ?? '') : 'x')) === '';
+        foreach (['country', 'text'] as $field) {
+            if (!StorableAmount::isBlank($row[$field] ?? null)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** @param array<string,mixed> $row */
@@ -218,7 +223,7 @@ final class DppoForeignIncome
         if (!is_string($text) || preg_match('/[\x00-\x1F]/u', $text) === 1) {
             self::error('Zkontrolujte popis zahraničního příjmu.');
         }
-        return mb_substr(trim($text), 0, 255);
+        return trim($text);
     }
 
     /**

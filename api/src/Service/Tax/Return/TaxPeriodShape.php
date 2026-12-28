@@ -14,7 +14,8 @@ use MyInvoice\Service\Accounting\FiscalCalendar;
  * (kalendářní rok) i pro období, které kalendářnímu roku vůbec neodpovídá.
  * Přiznání tak o zdaňovacím období tvrdilo nepravdu a nikdo se to nedozvěděl.
  * Klasifikace je teď zavolatelná zvenčí, takže ji vedle mety pro builder používá
- * i {@see UnsupportedCaseDetector} k tomu, aby atypické období zastavilo finalizaci.
+ * i {@see UnsupportedCaseDetector} k tomu, aby na atypické období
+ * upozornil. Finalizaci ani export to nezastaví.
  *
  * Dokumentace atributu `typ_zo` v `api/xsd/dppdp9_epo2.xsd` nese kritickou kontrolu
  * „pokud je hodnota A nebo B, nesmí být ZO delší než 1 rok".
@@ -49,7 +50,7 @@ final class TaxPeriodShape
         self::LONG => 'D',
         // Atypické zkrácené období žádné písmeno § 21a nevystihuje. Posílá se
         // nejbezpečnější „A", ale NIKDY tiše — {@see UnsupportedCaseDetector}
-        // z téhož tvaru dělá blokující nález.
+        // na týž tvar upozorní varováním, přiznání se přesto vydá.
         self::ATYPICAL => 'A',
         self::MISSING => 'A',
     ];
@@ -66,8 +67,7 @@ final class TaxPeriodShape
         if ($start === false || $end === false || $end < $start) {
             return self::MISSING;
         }
-        $days = (int) $start->diff($end)->format('%a');
-        if ($days > 380) {
+        if (FiscalCalendar::isLongerThanYear($startsOn, $endsOn)) {
             return self::LONG;
         }
         if (substr($endsOn, 5) === '12-31') {
@@ -102,5 +102,24 @@ final class TaxPeriodShape
     public static function typZo(string $shape): string
     {
         return self::TYP_ZO[$shape] ?? 'A';
+    }
+
+    /**
+     * `typ_zo` podle typu přiznání. U typů M a L pokyny chtějí písmeno zdaňovacího období, do něhož spadal poslední den
+     * období, za které se přiznání podává, a u období delšího než dvanáct měsíců písmeno d): zkrácené období proto nese
+     * B, když firma vznikla do hospodářského roku nebo z něj přechází.
+     */
+    public static function typZoFor(?string $startsOn, ?string $endsOn, string $returnType): string
+    {
+        $shape = self::classify($startsOn, $endsOn);
+        if (in_array($shape, [self::SHORT_CALENDAR, self::ATYPICAL], true)) {
+            return match ($returnType) {
+                DppoReturnType::FOUNDATION => str_ends_with(substr((string) $endsOn, 0, 10), '-12-31') ? 'A' : 'B',
+                DppoReturnType::PERIOD_CHANGE => str_ends_with(substr((string) $startsOn, 0, 10), '-01-01') ? 'A' : 'B',
+                default => self::typZo($shape),
+            };
+        }
+
+        return self::typZo($shape);
     }
 }

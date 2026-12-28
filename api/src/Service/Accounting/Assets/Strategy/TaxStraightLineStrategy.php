@@ -17,6 +17,8 @@ use MyInvoice\Repository\TaxConstantsRepository;
 final class TaxStraightLineStrategy implements TaxDepreciationStrategyInterface
 {
     private const EPS = 0.005;
+    public const TRANSITIONAL_NOTE = 'Zařazeno v období před změnou účetního období (§ 21a ZDP), které není zdaňovacím obdobím. '
+        . 'Ověřte s daňovým poradcem, zda za něj odpis uplatnit (§ 26 odst. 6 a 7 ZDP).';
     public const M1_LIMIT = 2000000.0;
 
     // §31 odst. 1 písm. a) — základní: [1. rok, další roky, pro zvýšenou VC]
@@ -152,14 +154,14 @@ final class TaxStraightLineStrategy implements TaxDepreciationStrategyInterface
             }
 
             $isHalf = false;
-            if ($disposalYear === $y) {
-                $raw /= 2; // půlodpis §26 odst. 7 písm. a)
+            if ($disposalYear === $y || ($y > $y1 && $ctx->calendar->isTransitional($y))) {
+                $raw /= 2; // půlodpis §26 odst. 7 písm. a) (vyřazení, období před změnou účetního období)
                 $isHalf = true;
             }
 
             $full = min((float) ceil(round($raw, 6)), $zc);
             $amount = $full;
-            $note = null;
+            $note = $y === $y1 && $ctx->calendar->isTransitional($y) ? self::TRANSITIONAL_NOTE : null;
             // Limit 0 = ročník, který strop M1 ještě neznal (zaveden od 2024).
             if ($m1Active && $m1Limit > 0 && $vc > $m1Limit) {
                 $k = $m1Limit / $vc;

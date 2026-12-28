@@ -243,7 +243,7 @@ final class MembershipErasureAssessment
     /** @return list<?int> roky aktivních firemních zadržení (null = celé účetnictví) */
     private function holdYears(int $supplier): array
     {
-        return array_map(static fn (array $hold): ?int => $hold['period_year'] === null ? null : (int) $hold['period_year'], $this->holds->activeHolds($supplier));
+        return $this->holds->heldCalendarYears($supplier);
     }
 
     /** Zadržení podle § 32 ZoÚ drží záznamy svého roku; zadržení celého účetnictví drží každého člena. */

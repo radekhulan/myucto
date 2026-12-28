@@ -312,7 +312,7 @@ final class PurchaseTaxDocumentAdvanceLink
     /**
      * Úhrady záloh z databáze: spárované bankovní pohyby, pokladní doklady, potvrzené zápočty
      * a částka uhrazená mimo MyÚčto (`settled_outside_amount`, bez data: klíč podle data úhrady
-     * ji nepoužije, číslo zálohy v textu DDKP ano).
+     * ji nepoužije, číslo zálohy v textu DDKP ano). Vratka od dodavatele úhradou není.
      *
      * @param list<int> $advanceIds
      * @return array<int,list<array{date:string,amount:float}>>
@@ -325,11 +325,11 @@ final class PurchaseTaxDocumentAdvanceLink
             $stmt = $this->db->pdo()->prepare(
                 "SELECT pm.purchase_invoice_id AS id, DATE(bt.posted_at) AS paid_on, pm.amount
                    FROM payment_matches pm JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
-                  WHERE pm.supplier_id = ? AND pm.purchase_invoice_id IN ({$in})
+                  WHERE pm.supplier_id = ? AND pm.purchase_invoice_id IN ({$in}) AND bt.amount <= 0
                  UNION ALL
                  SELECT cd.purchase_invoice_id, cd.issue_date, cd.total_amount
                    FROM cash_documents cd
-                  WHERE cd.supplier_id = ? AND cd.purchase_invoice_id IN ({$in}) AND cd.status = 'posted'
+                  WHERE cd.supplier_id = ? AND cd.purchase_invoice_id IN ({$in}) AND cd.status = 'posted' AND cd.doc_type = 'out'
                  UNION ALL
                  SELECT s.doc_id, s.settled_on, s.amount
                    FROM invoice_settlements s

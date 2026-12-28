@@ -486,6 +486,7 @@ final class UnsettledAdvancesService
         $finalDate = 'COALESCE(f.tax_date, f.issue_date)';
         $final = "f.supplier_id = {$s} AND f.status {$live} AND {$finalDate} <= {$asOf}";
         $bank = PurchaseSettledExpr::bankAmountSql('pm', 'bt', 'bs', 'a', 'acur');
+        $cash = PurchaseSettledExpr::cashAmountSql('cd', 'a', 'acur');
         $pairPosted = $supplier['accounting_mode'] === 'double_entry'
             ? " AND (pad.source = 'document' OR " . SaldoRepository::advanceDeductionCountsSql('pad', 'purchase_invoice', $asOf) . ')' : '';
         $docNo = static fn (string $alias): string => "COALESCE(NULLIF({$alias}.vendor_invoice_number, ''), NULLIF({$alias}.varsymbol, ''), CONCAT('#', {$alias}.id))";
@@ -521,11 +522,11 @@ final class UnsettledAdvancesService
                                JOIN bank_statements bs ON bs.id = bt.statement_id
                               WHERE {$adv} AND bt.posted_at <= {$asOf}
                               GROUP BY a.id) bk ON bk.adv_id = p.id
-                  LEFT JOIN (SELECT a.id AS adv_id, SUM(cd.total_amount) AS amount, MIN(cd.issue_date) AS first_on, MAX(cd.issue_date) AS last_on
+                  LEFT JOIN (SELECT a.id AS adv_id, SUM({$cash}) AS amount, MIN(cd.issue_date) AS first_on, MAX(cd.issue_date) AS last_on
                                FROM purchase_invoices a
                                JOIN currencies acur ON acur.id = a.currency_id
                                JOIN cash_documents cd ON cd.purchase_invoice_id = a.id AND cd.supplier_id = {$s}
-                              WHERE {$adv} AND cd.status = 'posted' AND cd.issue_date <= {$asOf} AND UPPER(cd.currency_code) = acur.code
+                              WHERE {$adv} AND cd.status = 'posted' AND cd.issue_date <= {$asOf}
                               GROUP BY a.id) ch ON ch.adv_id = p.id
                   LEFT JOIN (SELECT a.id AS adv_id, COUNT(*) AS cnt, SUM(t.total_without_vat) AS base, SUM(t.total_vat) AS vat,
                                     GROUP_CONCAT(CONCAT(t.id, ':', {$docNo('t')}) ORDER BY t.issue_date, t.id SEPARATOR '|') AS docs

@@ -1335,7 +1335,10 @@ final class ClosingAction
     private function mapError(Response $response, \Throwable $e, string $logPrefix): Response
     {
         if ($e instanceof ClosingException) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->details === [] ? [] : ['details' => $e->details]);
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, array_filter([
+                'details' => $e->details,
+                'fields' => array_map(static fn (string $message): array => [ErrorCatalog::lookup($message, Locale::current())], $e->fields),
+            ]));
         }
         if ($e instanceof UnbalancedEntryException || $e instanceof PostingException) {
             return $this->mapPostingError($response, $e);

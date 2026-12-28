@@ -122,6 +122,31 @@ final class PurchasePartialManualMatchTest extends TestCase
         self::assertArrayNotHasKey('partial_payment', $body);
     }
 
+    /** Vrácená platba (příchozí pohyb) fakturu neuzavře, i když se rovná jejímu zbytku. */
+    public function testReturnedPaymentDoesNotSettlePurchase(): void
+    {
+        $piId = $this->seedPurchase(1000.00);
+        $this->match($this->seedTransaction(500.00), $piId);
+
+        $body = $this->match($this->seedTransaction(-500.00), $piId);
+
+        self::assertSame('received', $this->docStatus($piId), 'Dodavatel platbu vrátil, zbývá zaplatit 1 000 Kč.');
+        self::assertTrue($body['partial_payment'] ?? false);
+        self::assertEqualsWithDelta(1000.00, (float) ($body['remaining'] ?? 0), 0.001);
+    }
+
+    /** Vrácený přeplatek zaplacené faktury není druhá úhrada, potvrzení nevyžaduje. */
+    public function testReturnedPaymentOfPaidPurchaseIsNotDuplicate(): void
+    {
+        $piId = $this->seedPurchase(1000.00);
+        $this->match($this->seedTransaction(1000.00), $piId);
+
+        $body = $this->match($this->seedTransaction(-200.00), $piId);
+
+        self::assertTrue($body['matched'] ?? false);
+        self::assertEqualsWithDelta(200.00, (float) ($body['remaining'] ?? 0), 0.001);
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     /** @return array<string,mixed> */

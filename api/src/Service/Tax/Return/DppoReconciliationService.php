@@ -45,6 +45,12 @@ final class DppoReconciliationService
         private readonly Connection $db,
     ) {}
 
+    /** Patří podané přiznání jiné firmě? Bez IČO na jedné straně to určit nejde; úvodní nuly nerozhodují. */
+    public static function isOtherCompany(string $filedIc, string $ownIc): bool
+    {
+        return $filedIc !== '' && $ownIc !== '' && ltrim($filedIc, '0') !== ltrim($ownIc, '0');
+    }
+
     /**
      * @return array<string,mixed>
      */
@@ -54,7 +60,7 @@ final class DppoReconciliationService
 
         $supplier = $this->loadSupplierIdentity($supplierId);
         $filedIc = $parsed['supplier']['ic'];
-        $otherCompany = $filedIc !== '' && $supplier['ic'] !== '' && ltrim($filedIc, '0') !== ltrim($supplier['ic'], '0')
+        $otherCompany = self::isOtherCompany($filedIc, $supplier['ic'])
             ? self::OTHER_COMPANY . $filedIc . ($parsed['supplier']['name'] !== '' ? " ({$parsed['supplier']['name']})" : '') . ' / ' . $supplier['ic']
             : null;
         try {
@@ -86,7 +92,7 @@ final class DppoReconciliationService
         $inputs = $row !== null ? (array) $row['inputs'] : [];
 
         // Přiznání 504 se porovnává stejným výpočtem, jaký ukazuje koncept: s uloženými volbami a bez údajů, které už neplatí.
-        $draft = $this->service->nonprofitDraft($supplierId, $year, $inputs, $variant);
+        $draft = $this->service->nonprofitDraft($supplierId, $year, $inputs, $variant, $variantSeq);
         $gathered = $draft['podklady'] ?? $this->data->gather($supplierId, $year);
         $result = $draft['result'] ?? $this->calc->compute($gathered, $inputs, $const);
         $invalid = $draft['podklady']['invalid_inputs'] ?? [];
@@ -108,7 +114,11 @@ final class DppoReconciliationService
         if ($used !== [] && (float) ($result['summary']['loss_applied'] ?? 0) > 0) {
             $warnings[] = self::invalidInputsNotice('Přílohu daňových ztrát nejde sestavit, porovnání proto uložený odečet použilo bez ní: ', $used);
         }
-        foreach (array_filter([$otherCompany, $periodNotice]) as $notice) {
+        // Finální přiznání drží typ, se kterým vzniklo; přiznání z doby před volbou typu mají A.
+        $ownType = ($row['status'] ?? null) === 'final'
+            ? ($row['computed']['podklady']['return_type']['code'] ?? DppoReturnType::REGULAR)
+            : $this->service->dppoReturnType($supplierId, $year, $inputs, $variant)['code'];
+        foreach (array_filter([$otherCompany, $periodNotice, DppoReturnType::difference($parsed['typ_dapdpp'], $ownType)]) as $notice) {
             $warnings[] = ErrorCatalog::lookup($notice, Locale::current());
         }
         if (in_array($parsed['dapdpp_forma'], ['D', 'E'], true)) {
@@ -122,6 +132,7 @@ final class DppoReconciliationService
                 'dokument' => $parsed['dokument'],
                 'verze_pis' => $parsed['verze_pis'],
                 'dapdpp_forma' => $parsed['dapdpp_forma'],
+                'typ_dapdpp' => $parsed['typ_dapdpp'],
                 'typ_zo' => $parsed['typ_zo'],
                 'zdobd_od' => $parsed['zdobd_od'],
                 'zdobd_do' => $parsed['zdobd_do'],

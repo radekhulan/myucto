@@ -63,7 +63,7 @@ final class NonprofitDppoArchiveCloneCapture
             self::reject($snapshotId, 'otisk podkladů nebo XML nesouhlasí');
         }
         $supplierId = (int) $row['supplier_id'];
-        $snapshot = json_decode((string) $row['snapshot_json'], true, 512, JSON_THROW_ON_ERROR);
+        $snapshot = \MyInvoice\Service\Tax\Return\TaxReturnSnapshotJson::decode((string) $row['snapshot_json']);
         $manifest = json_decode((string) $row['source_manifest'], true, 512, JSON_THROW_ON_ERROR);
         try {
             NonprofitDppoStoredProof::verify($snapshot, $manifest, (string) $row['xml_content']);
@@ -108,7 +108,7 @@ final class NonprofitDppoArchiveCloneCapture
         }
         $protected->protectMany(FinancialArchiveProtectedTable::SNAPSHOT, [$snapshotId]);
         if ((int) $taxReturn['final_snapshot_id'] === $snapshotId) {
-            $computed = json_decode((string) $taxReturn['computed'], true, 512, JSON_THROW_ON_ERROR);
+            $computed = \MyInvoice\Service\Tax\Return\TaxReturnSnapshotJson::decode((string) $taxReturn['computed']);
             if (!is_array($computed) || NonprofitTaxRules::canonicalJson($computed) !== NonprofitTaxRules::canonicalJson($snapshot)) {
                 self::reject($snapshotId, 'uložený výpočet finálního přiznání se liší od snapshotu');
             }

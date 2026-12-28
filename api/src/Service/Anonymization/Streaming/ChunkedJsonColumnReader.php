@@ -72,6 +72,7 @@ final class ChunkedJsonColumnReader
     private function openSavepoint(string $savepoint): void
     {
         $this->critical(function (int $connection) use ($savepoint): void {
+            $this->releaseRetired($connection, false);
             if (!empty(self::$open[$connection])) {
                 try {
                     $this->renewNewest($connection);
@@ -133,6 +134,8 @@ final class ChunkedJsonColumnReader
         $connection = spl_object_id($this->pdo);
         if (!array_key_exists($savepoint, self::$open[$connection] ?? [])) return;
         self::$open[$connection][$savepoint] = true;
+        // SQL z úklidu paměti by se vklínilo mezi cizí INSERT a lastInsertId(). Marker uvolní další reader nebo konec transakce.
+        if (gc_status()['running']) return;
         if (!isset(self::$busy[$connection])) $this->critical(static function (int $connection): void {});
     }
 

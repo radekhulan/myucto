@@ -805,6 +805,8 @@ Přiznání k DPH hlásí varování se seznamem dokladů u řádků, které zů
 
 Stránka pro zvolený měsíc nejprve vytvoří náhled nanečisto. Vybírá tuzemské přijaté zdanitelné doklady s uplatněným odpočtem, vylučuje reverse charge a stornované doklady a porovnává je s evidovanými úhradami. Do úhrady vstupuje záloha, bankovní párování, pokladna i zápočty účinné k rozhodnému dni. Patří sem vzájemný zápočet, zápočet proti účtu i zápočet dobropisu. Stav **Zaplaceno** značí plnou úhradu, pokud evidované datum úhrady nepřesahuje konec období. U starších dokladů bez data stačí stav.
 
+Bankovní i pokladní úhrady se počítají podle svého data ke konci zvoleného období. Vratka od dodavatele (příchozí platba nebo příjmový pokladní doklad) úhradu snižuje ode dne, kdy proběhla. Úhrada platí i bez zápisu v účetním deníku, například když pohyb na zaúčtování teprve čeká; vypadne, až když její zápis stornujete a znovu nezaúčtujete. Pozdější úhrada ani vratka tak náhled dřívějšího období nezmění. Má-li doklad korekci zaevidovanou v pozdějším období, náhled dřívějšího měsíce ho jen ukáže s tímto obdobím a nic nenavrhuje. Zaevidované korekce se nikdy nepřepočítávají, podané přiznání ani kontrolní hlášení se tím nemění.
+
 Korekce vzniká po uplynutí šesti kalendářních měsíců následujících po měsíci splatnosti u plnění s datem uskutečnění v roce 2025 nebo 2026. U plnění uskutečněných od 1. 1. 2027 platí tříměsíční lhůta (§ 74b odst. 3 ZDPH a § 33 bod 1 zákona č. 180/2026 Sb.). Například při splatnosti v lednu 2027 vychází první korekce za červenec u plnění z prosince 2026 a za duben u plnění z ledna 2027. Aplikace počítá:
 
 `cílová korekce = původně uplatněný odpočet × neuhrazená část / částka s DPH`

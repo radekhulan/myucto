@@ -25,7 +25,7 @@ final class NonprofitDppoFilingGate
             (new PaymentLocks($this->db))->acquire($supplier);$xml=$submission['xml_content']??null;if(!is_string($xml)||$xml==='')$this->invalid();
             $q=$this->db->pdo()->prepare('SELECT * FROM income_tax_return_snapshots WHERE supplier_id=? AND xml_sha256=? ORDER BY id DESC FOR UPDATE');$q->execute([$supplier,hash('sha256',$xml)]);$stored=$q->fetch(PDO::FETCH_ASSOC);
             if(!$stored||$stored['business_status']!=='passed'||$stored['xml_content']!==$xml||!hash_equals($stored['source_sha256'],hash('sha256',$stored['source_manifest'])))$this->invalid();
-            $snapshot=json_decode($stored['snapshot_json'],true,flags:JSON_THROW_ON_ERROR);$manifest=json_decode($stored['source_manifest'],true,flags:JSON_THROW_ON_ERROR);$proof=NonprofitDppoStoredProof::verify($snapshot,$manifest,$xml);
+            $snapshot=\MyInvoice\Service\Tax\Return\TaxReturnSnapshotJson::decode((string)$stored['snapshot_json']);$manifest=json_decode($stored['source_manifest'],true,flags:JSON_THROW_ON_ERROR);$proof=NonprofitDppoStoredProof::verify($snapshot,$manifest,$xml);
             $period=(new AccountingPeriodRepository($this->db))->findById($supplier,(int)$proof['period']['id']);if($period===null||$period['starts_on']!==$proof['period']['starts_on']||$period['ends_on']!==$proof['period']['ends_on']||(isset($submission['period_year'])&&(int)$submission['period_year']!==(int)$period['fiscal_year']))$this->invalid();
             if($requireCurrent){
                 $returns=new TaxReturnRepository($this->db);$effective=$returns->findLastFinalized($supplier,(int)$period['fiscal_year'],'po');

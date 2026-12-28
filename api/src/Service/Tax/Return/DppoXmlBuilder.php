@@ -200,8 +200,8 @@ final class DppoXmlBuilder
         // Typ poplatníka (§ 17) z nastavení firmy; číselník a jeho význam drží
         // {@see TaxpayerTypeCodebook} (kritická kontrola EPO: hodnota 0-9). Hodnotu mimo
         // číselník do podání nepustíme — spadne zpět na „1" (ostatní) s varováním, protože
-        // prázdný povinný atribut by podání shodil na XSD. Které kódy aplikace neumí
-        // sestavit, řeší {@see UnsupportedCaseDetector} jako blokující nález před finalizací.
+        // prázdný povinný atribut by podání shodil na XSD. Na kódy, které aplikace neumí
+        // sestavit, upozorní {@see UnsupportedCaseDetector}; XML se s nimi přesto vydá.
         $typPoplatnika = (string) ($meta['typ_popldpp'] ?? TaxpayerTypeCodebook::DEFAULT_CODE);
         if (!TaxpayerTypeCodebook::isValidTaxpayerType($typPoplatnika)) {
             $warnings[] = 'Typ poplatníka „' . $typPoplatnika . '" není v číselníku atributu '

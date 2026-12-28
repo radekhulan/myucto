@@ -13,16 +13,16 @@ use MyInvoice\Service\Tax\Return\TaxReturnService;
  * (viz {@see \MyInvoice\Service\Tax\Return\TaxAdvanceScheduleService}, docblok třídy).
  *
  * Daň za rok a doplatek/přeplatek čerpá ze STEJNÉHO výpočtu jako DPPO přiznání
- * ({@see TaxReturnService::getReturn()}, computed.summary — total_tax/balance_due).
+ * ({@see TaxReturnService::previewReadOnly()}, summary — total_tax/balance_due).
  *
  * Termíny a výše záloh na PŘÍŠTÍ zdaňovací období NEbere ze syrové predikce kalkulátoru
- * (next_advances), ale z persistovaného předpisu ({@see TaxReturnService::advanceScheduleList()}) —
+ * (next_advances), ale z persistovaného předpisu ({@see TaxReturnService::taxAdvancesReadOnly()}) —
  * ten jako jediný zohledňuje případný override rozhodnutím finančního úřadu (§174 daňového
  * řádu, #43): predikce je jen odhad z právě počítaného přiznání, kdežto schválený override je
- * skutečná stanovená výše. Před čtením se předpis best-effort přegeneruje
- * ({@see TaxReturnService::generateAdvanceSchedulesForPeriod()}), aby odrážel aktuální stav
- * přiznání/override — regenerace je bezpečná i pro už spárované/potvrzené zálohy (přepisuje
- * jen 'planned' řádky, {@see \MyInvoice\Repository\TaxAdvanceScheduleRepository::replacePlanned()}).
+ * skutečná stanovená výše. Chybějící předpis se jen spočítá.
+ *
+ * Sestava nic nezapisuje: nezakládá přiznání, nepáruje platby a uložené předpisy nepřepočítává,
+ * nezaplacené mohou mít ručně upravenou výši.
  */
 final class IncomeTaxAdvanceNoticeReportService
 {
@@ -43,29 +43,12 @@ final class IncomeTaxAdvanceNoticeReportService
         $supplier = $this->loadSupplier($supplierId);
         $periodYear = $year + 1;
 
-        $returnData = $this->taxReturns->getReturn($supplierId, $year, 'po', null);
-        $summary = (array) ($returnData['computed']['summary'] ?? []);
+        $computed = $this->taxReturns->previewReadOnly($supplierId, $year, 'po')['result'];
+        $summary = (array) ($computed['summary'] ?? []);
         $totalTax = round((float) ($summary['total_tax'] ?? 0), 2);
         $balanceDue = round((float) ($summary['balance_due'] ?? 0), 2);
 
-        try {
-            $this->taxReturns->generateAdvanceSchedulesForPeriod($supplierId, $periodYear, 'po');
-        } catch (\Throwable) {
-            // Předpis se nepodařilo (znovu) vygenerovat (chybí přiznání i override) —
-            // použije se, co je v DB (může být prázdné, pak sestava jen ukáže daň bez záloh).
-        }
-        $schedules = (array) ($this->taxReturns->advanceScheduleList($supplierId, $periodYear, 'po')['schedules'] ?? []);
-        $advances = [];
-        foreach ($schedules as $s) {
-            if ((string) ($s['advance_kind'] ?? '') !== 'tax') {
-                continue;
-            }
-            $advances[] = [
-                'due_date' => (string) $s['due_date'],
-                'amount' => round((float) $s['amount'], 2),
-                'status' => (string) $s['status'],
-            ];
-        }
+        $advances = $this->taxReturns->taxAdvancesReadOnly($supplierId, $periodYear, 'po', $computed);
 
         $regime = match (count($advances)) {
             4 => 'quarterly',

@@ -64,6 +64,7 @@ final class ClosingProfitDistributionOpeningTest extends TestCase
             self::fail('Nerozdělený výsledek z počátečních stavů musí zahájení zastavit.');
         } catch (ClosingException $e) {
             self::assertSame('profit_not_distributed', $e->errorCode);
+            self::assertStringContainsString('(zisk 80 000,00 Kč)', $e->getMessage());
         }
 
         $preview = $this->closing->profitDistributionPreview($this->supplier, $this->period);

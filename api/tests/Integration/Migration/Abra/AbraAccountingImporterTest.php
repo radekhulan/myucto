@@ -377,7 +377,7 @@ final class AbraAccountingImporterTest extends TestCase
         $statement = $bank->createStatement($this->supplier, 'SYN-ROUND', 'SYN-ROUND',
             '1000000005', '0100', 'CZK', '2025-03-02', $this->user);
         $transaction = $bank->insertTransaction($this->supplier, $statement, 'SYN-ROUND-BANK', [
-            'source_ref' => 'SYN-ROUND-BANK', 'posted_at' => '2025-03-02', 'amount' => '121.00',
+            'source_ref' => 'SYN-ROUND-BANK', 'posted_at' => '2025-03-02', 'amount' => '-121.00',
             'currency' => 'CZK', 'bank_ref' => null,
         ]);
         $attach = new \ReflectionMethod(AbraAccountingImporter::class, 'attachBankPayment');
@@ -389,7 +389,7 @@ final class AbraAccountingImporterTest extends TestCase
         $payments = new MigratedPaymentWriter($this->db);
         $register = $payments->cashRegister($this->supplier, 'Synthetic register');
         $cash = $payments->insertCash($this->supplier, $register, 'SYN-ROUND-CASH',
-            '2025-03-02', 'Rounded payment', 121.0, true, $this->user);
+            '2025-03-02', 'Rounded payment', -121.0, true, $this->user);
         $payments->attach($this->supplier, $this->user, 'purchase', 'cash', $cashPurchase, $cash, 121.0);
         (new AbraImportRepository($this->db))->remember($this->supplier, 'pokladni-pohyb', '501',
             hash('sha256', 'synthetic-cash'), 'cash_document', $cash, 2025);
@@ -397,6 +397,29 @@ final class AbraAccountingImporterTest extends TestCase
         $refresh->invoke($this->importer, $this->supplier, $payments);
         $cashStatus = $pdo->query("SELECT status FROM purchase_invoices WHERE id = {$cashPurchase}")->fetchColumn();
         self::assertSame('paid', $cashStatus);
+
+        $refunded = $create('SYN-REFUND-CASH');
+        $credit = $documents->insertPurchase(new MigratedPurchaseDocument(
+            $this->supplier, $clientId, true, 'SYN-CREDIT-CASH', 'SYN-CREDIT-CASH', 'credit_note',
+            '2025-03-01', '2025-03-01', '2025-03-14', '2025-03-01', 'import',
+            (int) $supplier['default_currency_id'], null, false, false, '{}',
+            -100.0, -21.0, -121.0, 0.0, 'booked', 'none', null, null, $this->user,
+        ));
+        foreach ([[$refunded, -121.0], [$refunded, 21.0], [$credit, 121.0]] as $i => [$document, $signed]) {
+            $movement = $payments->insertCash($this->supplier, $register, 'SYN-REFUND-' . $i, '2025-03-0' . ($i + 2),
+                'Synthetic', $signed, true, $this->user);
+            $payments->attach($this->supplier, $this->user, 'purchase', 'cash', $document, $movement, abs($signed));
+            (new AbraImportRepository($this->db))->remember($this->supplier, 'pokladni-pohyb', '60' . $i,
+                hash('sha256', 'synthetic-refund-' . $i), 'cash_document', $movement, 2025);
+        }
+        $refresh->invoke($this->importer, $this->supplier, $payments);
+        $state = $pdo->prepare('SELECT status, paid_amount_invoice_ccy FROM purchase_invoices WHERE id = ?');
+        foreach ([[$refunded, 'booked', 100.0], [$credit, 'paid', 121.0]] as [$document, $status, $paid]) {
+            $state->execute([$document]);
+            $row = $state->fetch(\PDO::FETCH_ASSOC);
+            self::assertSame($status, $row['status']);
+            self::assertEquals($paid, (float) $row['paid_amount_invoice_ccy']);
+        }
     }
 
     public function testInvalidAssetRollsBackWholeAccountingImport(): void

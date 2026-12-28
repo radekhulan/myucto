@@ -79,9 +79,10 @@ final class AccountingPeriodAction
             if ($period['status'] === 'open' && (string) $period['starts_on'] === $firstStart) {
                 // Nabídka konců prvního období pro jeho dnešní začátek a měsíc začátku
                 // účetního roku, ze kterého si formulář dopočítá konce i pro jiný začátek.
-                $calendar = $this->periods->fiscalCalendar($supplierId);
+                $calendar = $this->periods->fiscalCalendar($supplierId)->base();
+                $yearStart = $calendar->periodStart($calendar->fiscalYearOfDate((string) $period['starts_on']));
                 $period['bounds_options'] = [
-                    'fiscal_start_month' => $calendar->startMonth(),
+                    'fiscal_start_month' => (int) substr($yearStart, 5, 2),
                     'prolong_last_months' => FirstAccountingPeriodBounds::PROLONG_LAST_MONTHS,
                     'ends' => FirstAccountingPeriodBounds::allowedEnds($calendar, (string) $period['starts_on']),
                 ];
@@ -118,7 +119,13 @@ final class AccountingPeriodAction
             return Json::error($response, 'validation_failed', 'starts_on musí být před ends_on.', 422);
         }
 
-        if ($this->periods->findByYear($supplierId, $fiscalYear) !== null) {
+        $sameLabel = $this->periods->findByYear($supplierId, $fiscalYear);
+        if ($sameLabel !== null && $startsOn > (string) $sameLabel['ends_on'] && substr($startsOn, 0, 4) === substr((string) $sameLabel['starts_on'], 0, 4)) {
+            // Změna z kalendářního roku na hospodářský nebo ukončení období v průběhu roku.
+            return Json::error($response, 'next_period_label_taken',
+                'Označení tohoto účetního roku už má jiné období. Dvě účetní období začínající v témže kalendářním roce zatím MyÚčto vést neumí. Zkontrolujte konec dosavadního období, případně napište podpoře.', 409);
+        }
+        if ($sameLabel !== null) {
             return Json::error($response, 'duplicate_period', 'Účetní období pro tento rok už existuje.', 409);
         }
 

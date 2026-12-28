@@ -15,7 +15,9 @@ use MyInvoice\Infrastructure\Database\Connection;
  * ── Write-once vůči tomu, co odešlo ────────────────────────────────────────────────
  * Snapshot se po založení nikdy nepřepisuje: {@see archive()} vždy VKLÁDÁ nový řádek
  * a jediné, co se na existujícím mění, jsou metadata podání ({@see markSubmitted()}) —
- * `xml_content`, `xml_sha256` ani `summary_json` se nedotkne nic. Nová podoba období
+ * `xml_content`, `xml_sha256` ani částek v `summary_json` se nedotkne nic. Starším XML přiznání
+ * k dani z příjmů se do `summary_json` jen jednou doplní chybějící druh a pořadí
+ * ({@see TaxReturnRepository::setLastSubmission()}). Nová podoba období
  * tedy vzniká vedle té staré, ne místo ní, a {@see delete()} odmítá zahodit řádek,
  * který systém opustil. Na tom stojí rekonciliace: bez toho by ji šlo umlčet prostým
  * opakovaným stažením (viz {@see findLatestArchivedForPeriod()}).
@@ -726,7 +728,7 @@ final class TaxSubmissionRepository
     /**
      * Smazat archivovaný snapshot. Co OPUSTILO systém, se smazat nedá.
      *
-     * Archiv je write-once vůči odeslanému výkazu: `xml_content` ani `summary_json` nikdo
+     * Archiv je write-once vůči odeslanému výkazu: `xml_content` ani částky v `summary_json` nikdo
      * nepřepisuje (nová podoba období = nový řádek) a doložené podání (`submitted`/
      * `accepted`) navíc nejde ani zahodit — je to důkaz pro správce daně, základna
      * opravného tvrzení a reference rekonciliace zároveň. Smazatelné zůstává jen to, co

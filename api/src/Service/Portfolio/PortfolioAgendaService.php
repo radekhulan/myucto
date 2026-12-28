@@ -92,7 +92,7 @@ final class PortfolioAgendaService
                 foreach ($periods as &$period) {
                     $state = $agendaStates[$period['start']][$period['cadence']] ?? [];
                     $source = $this->source($facts, $id, $code, $period);
-                    $period = $this->present($catalog[$code], $code, $id, $period, $state, $source, $today);
+                    $period = $this->present($catalog[$code], $code, $id, $period, $state, $source, $today, $facts['corporate_tax_ends'][$id] ?? null);
                     $completed += (int) $period['completed'];
                 }
                 unset($period);
@@ -417,14 +417,14 @@ final class PortfolioAgendaService
         return $out;
     }
 
-    private function present(array $definition, string $code, int $supplierId, array $period, array $state, array $source, DateTimeImmutable $today): array
+    private function present(array $definition, string $code, int $supplierId, array $period, array $state, array $source, DateTimeImmutable $today, ?string $corporateTaxEnd): array
     {
         $manual = $state['manual_status'] ?? null;
         $verified = $source['status'] ?? null;
         $completed = in_array($verified, ['submitted', 'accepted', 'closed', 'posted', 'paid'], true)
             || in_array($manual, ['submitted', 'done'], true);
         $defaultReason = $period['rule']['default_reason'] ?? null;
-        $computed = $source['due_on'] ?? ($defaultReason === null ? $this->deadline($code, $supplierId, $period) : null);
+        $computed = $source['due_on'] ?? ($defaultReason === null ? $this->deadline($code, $supplierId, $period, $corporateTaxEnd) : null);
         $due = $state['deadline_override'] ?? $computed;
         $days = $due === null ? null : (int) $today->diff(new DateTimeImmutable($due))->format('%r%a');
         $attention = match (true) {
@@ -491,7 +491,7 @@ final class PortfolioAgendaService
         return [];
     }
 
-    private function deadline(string $code, int $supplierId, array $period): ?string
+    private function deadline(string $code, int $supplierId, array $period, ?string $corporateTaxEnd): ?string
     {
         $end = new DateTimeImmutable($period['end']);
         if (in_array($code, ['vat', 'control_report', 'summary_report'], true)) {
@@ -502,7 +502,8 @@ final class PortfolioAgendaService
             return OssLedgerService::deadline((int) $end->format('Y'), intdiv((int) $end->format('n') - 1, 3) + 1);
         }
         if (in_array($code, ['corporate_tax', 'personal_tax'], true)) {
-            return $this->crm->dppoDeadlineFromInput($supplierId, '', (int) $end->format('Y') + 1);
+            $endsOn = $code === 'corporate_tax' && $corporateTaxEnd !== null ? $corporateTaxEnd : $end->format('Y') . '-12-31';
+            return $this->crm->dppoDeadlineForPeriod($supplierId, '', $endsOn);
         }
         $days = $period['rule']['default_deadline_days'];
         $configured = $days !== null ? $end->modify('+' . $days . ' days')->format('Y-m-d') : null;

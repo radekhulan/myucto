@@ -3727,7 +3727,7 @@ final class BankStatementAction
                 // z dob před evidencí plateb ji nemá, nově ano) — nevkládat duplicitně.
                 $existing = $pdo->prepare('SELECT id FROM invoice_payments WHERE bank_transaction_id = ?');
                 $existing->execute([$txId]);
-                if ($existing->fetchColumn() === false && $invAmount > 0) {
+                if ($existing->fetchColumn() === false && $invAmount > 0 && $txAmount > 0) {
                     $recorded = $this->payments->recordPayment($invoiceId, $invAmount, $postedAt, [
                         'source'              => 'bank',
                         'bank_transaction_id' => $txId,
@@ -3928,8 +3928,8 @@ final class BankStatementAction
     /**
      * Normalizuje výsledek BankPostingService::handleTransaction pro odpověď (M5).
      *
-     * @param array{action:string, reason?:string}|null $r
-     * @return array{action:string, reason?:string}|null
+     * @param array{action:string, reason?:string, warnings?:list<string>}|null $r
+     * @return array{action:string, reason?:string, warnings?:list<string>}|null
      */
     private function postingSummary(?array $r): ?array
     {
@@ -3939,6 +3939,9 @@ final class BankStatementAction
         $out = ['action' => (string) ($r['action'] ?? 'skipped')];
         if (isset($r['reason'])) {
             $out['reason'] = (string) $r['reason'];
+        }
+        if (!empty($r['warnings'])) {
+            $out['warnings'] = array_values($r['warnings']);
         }
         return $out;
     }
@@ -4445,13 +4448,12 @@ final class BankStatementAction
             }
 
             $placeholders = implode(',', array_fill(0, count($purchaseInvoiceIds), '?'));
+            $settledExpr = PurchaseSettledExpr::settled('p', excludeBankTransactionId: $txId);
             $invoiceStmt = $pdo->prepare(
                 "SELECT p.id, p.supplier_id, p.status, p.document_kind,
                         COALESCE(p.amount_to_pay, p.total_with_vat, 0) AS amount_to_pay,
                         p.exchange_rate, cur.code AS currency,
-                        COALESCE((SELECT SUM(pm.amount) FROM payment_matches pm
-                                   WHERE pm.supplier_id = p.supplier_id AND pm.purchase_invoice_id = p.id
-                                     AND pm.bank_transaction_id <> ?), 0) AS bank_paid,
+                        ({$settledExpr}) AS settled,
                         COALESCE((SELECT SUM(oi.amount) FROM offset_agreement_items oi
                                    JOIN offset_agreements oa ON oa.id = oi.agreement_id AND oa.status = 'confirmed'
                                   WHERE oi.supplier_id = p.supplier_id AND oi.doc_type = 'purchase_invoice' AND oi.doc_id = p.id), 0)
@@ -4473,7 +4475,7 @@ final class BankStatementAction
                   WHERE p.id IN ($placeholders) AND p.supplier_id = ?
                   FOR UPDATE"
             );
-            $invoiceStmt->execute(array_merge([$txId, $txId], $purchaseInvoiceIds, [$supplierId]));
+            $invoiceStmt->execute(array_merge([$txId], $purchaseInvoiceIds, [$supplierId]));
             $rows = $invoiceStmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
             $byId = [];
             foreach ($rows as $row) {
@@ -4527,7 +4529,7 @@ final class BankStatementAction
                     return Json::error($response, 'currency_mismatch', 'V jedné platbě nelze míchat doklady v měně účtu a v jiné měně.', 409);
                 }
 
-                $bankPaid = round((float) $invoice['bank_paid'], 2);
+                $settled = round((float) $invoice['settled'], 2);
                 $offsetPaid = round((float) $invoice['offset_paid'], 2);
                 $cashCount = (int) $invoice['cash_count'];
                 if ($invoiceMode === 'cross') {
@@ -4538,7 +4540,7 @@ final class BankStatementAction
                         self::rollbackAtomic($pdo, $own, $savepoint);
                         return Json::error($response, 'currency_mismatch', "Přijatou fakturu #$purchaseInvoiceId nelze převést do měny platby.", 409);
                     }
-                    if ($bankPaid != 0.0 || $offsetPaid != 0.0 || $cashCount > 0) {
+                    if ($settled != 0.0 || $cashCount > 0) {
                         self::rollbackAtomic($pdo, $own, $savepoint);
                         return Json::error($response, 'cross_currency_partial_unsupported', 'Částečně uhrazenou cizoměnovou fakturu nelze párovat s korunovou platbou.', 409);
                     }
@@ -4557,7 +4559,6 @@ final class BankStatementAction
                         self::rollbackAtomic($pdo, $own, $savepoint);
                         return Json::error($response, 'cross_currency_partial_unsupported', 'Měnu předchozí částečné úhrady nelze bezpečně doložit.', 409);
                     }
-                    $settled = $bankPaid + $offsetPaid;
                     if ((string) $invoice['status'] === 'paid') {
                         if ($settled != 0.0) {
                             self::rollbackAtomic($pdo, $own, $savepoint);
@@ -4771,6 +4772,9 @@ final class BankStatementAction
         // Vratka dodavatele: přijatý dobropis i konečná faktura s přeplatkem záloh
         // (záporná částka k úhradě, PurchaseRefundDocument).
         $creditRefund = \MyInvoice\Service\PurchaseInvoice\PurchaseRefundDocument::isRefundDocument($pi);
+        // Příchozí platba k běžné přijaté faktuře nebo záloze je vrácená úhrada: zbytek zvyšuje,
+        // doklad neuzavírá a druhou úhradou není.
+        $returnedPayment = !$creditRefund && (float) ($txRow['amount'] ?? 0) > 0;
         if ($creditRefund && (float) ($txRow['amount'] ?? 0) <= 0) {
             return Json::error(
                 $response,
@@ -4792,7 +4796,7 @@ final class BankStatementAction
             ]);
         }
 
-        if (!$creditRefund && empty(((array) ($request->getParsedBody() ?? []))[\MyInvoice\Service\Bank\DuplicatePaymentGuard::FORCE_FIELD])
+        if (!$creditRefund && !$returnedPayment && empty(((array) ($request->getParsedBody() ?? []))[\MyInvoice\Service\Bank\DuplicatePaymentGuard::FORCE_FIELD])
             && ($duplicate = (new \MyInvoice\Service\Bank\DuplicatePaymentGuard($this->db))
                 ->purchaseViolation($supplierId, $purchaseInvoiceId, $txId)) !== null) {
             return Json::error($response, \MyInvoice\Service\Bank\DuplicatePaymentGuard::CODE, $duplicate['message'], 409);
@@ -4898,7 +4902,7 @@ final class BankStatementAction
                     && abs((float) ($txRow['original_amount'] ?? 0)) >= 0.005
                     ? round(abs((float) $txRow['original_amount']), 2)
                     : null;
-                $settlesFully = $originalInDoc !== null
+                $settlesFully = !$returnedPayment && ($originalInDoc !== null
                     ? $originalInDoc >= round($remaining - 0.005, 2)
                     : FxPaymentSettlement::settlesRemaining(
                         $absAmount,
@@ -4907,7 +4911,7 @@ final class BankStatementAction
                         $docRate,
                         $txCurrency,
                         ($txRow['card_last4'] ?? null) !== null,
-                    );
+                    ));
             }
 
             // Mark purchase paid — jen pokud ještě není (ručně zaplacenou jen navážeme,
@@ -4922,7 +4926,7 @@ final class BankStatementAction
                 $paidInDocCurrency = $originalInDoc
                     ?? FxPaymentSettlement::amountInInvoiceCurrency($absAmount, $docCurrency, $docRate, $txCurrency, 0.0);
                 $partial = [
-                    'remaining' => round($remaining - $paidInDocCurrency, 2),
+                    'remaining' => round($remaining + ($returnedPayment ? 1 : -1) * $paidInDocCurrency, 2),
                     'currency'  => $docCurrency,
                 ];
             }
@@ -4985,6 +4989,9 @@ final class BankStatementAction
             $result['partial_payment'] = true;
             $result['remaining'] = $partial['remaining'];
             $result['currency'] = $partial['currency'];
+        }
+        if ($returnedPayment) {
+            $result['returned_payment'] = true;
         }
         return Json::ok($response, $result);
     }

@@ -51,6 +51,25 @@ final class TaxPeriodShapeTest extends TestCase
         self::assertSame('D', TaxPeriodShape::typZo(TaxPeriodShape::LONG));
     }
 
+    /** EPO: „pokud je hodnota A nebo B, nesmí být ZO delší než 1 rok". Den navíc už je delší období. */
+    public function testPeriodFewDaysLongerThanYearIsLong(): void
+    {
+        self::assertSame(TaxPeriodShape::LONG, TaxPeriodShape::classify('2024-12-31', '2025-12-31'));
+        self::assertSame(TaxPeriodShape::LONG, TaxPeriodShape::classify('2024-12-20', '2025-12-31'));
+    }
+
+    /** U typů M a L rozhoduje období, do něhož spadal poslední den. */
+    public function testTypZoOfShortenedPeriodFollowsReturnType(): void
+    {
+        self::assertSame('A', TaxPeriodShape::typZoFor('2025-03-10', '2025-12-31', 'M'));
+        self::assertSame('B', TaxPeriodShape::typZoFor('2025-02-01', '2025-06-30', 'M'));
+        self::assertSame('A', TaxPeriodShape::typZoFor('2025-01-01', '2025-06-30', 'L'));
+        self::assertSame('B', TaxPeriodShape::typZoFor('2025-07-01', '2025-12-31', 'L'));
+        self::assertSame('A', TaxPeriodShape::typZoFor('2025-07-01', '2025-12-31', 'A'));
+        self::assertSame('B', TaxPeriodShape::typZoFor('2025-07-01', '2026-06-30', 'M'));
+        self::assertSame('D', TaxPeriodShape::typZoFor('2024-11-10', '2025-12-31', 'M'));
+    }
+
     /** Atypické zkrácené období — žádné písmeno § 21a ho nevystihuje. */
     public function testAtypicalShortPeriod(): void
     {

@@ -127,7 +127,8 @@ export interface TaxReturnState {
     variant_seq: number
     status: 'draft' | 'final'
     row_version: number
-    inputs: Record<string, unknown>
+    /** `inherited_from` = nové opravné nebo dodatečné převzalo údaje z uvedeného přiznání a nikdo je zatím neuložil. */
+    inputs: Record<string, unknown> & { inherited_from?: { variant: TaxReturnVariant; variant_seq: number } }
     last_submission_id: number | null
     updated_at: string | null
   }
@@ -232,14 +233,43 @@ export interface AdvanceOverrideInput {
   source?: 'fu_decision' | 'manual'
 }
 
+/** Rok, jehož předpisy se po změně rozhodnutí nepřepočítaly; zůstaly v původní výši. */
+export interface AdvanceRebuildFailure {
+  year: number
+  code: string
+  message: string
+}
+
+/** Výsledek přepočtu předpisů po změně nebo smazání rozhodnutí. */
+export interface AdvanceRebuildResult {
+  recalculated_years: number[]
+  failed_years: AdvanceRebuildFailure[]
+}
+
+/** Výsledek potvrzení nebo zrušení úhrady; `totals` jsou započtené zaplacené zálohy. */
+export interface AdvancePaymentResult {
+  schedules: AdvanceSchedule[]
+  totals: Record<AdvanceKind, number>
+  applied: AdvanceKind[]
+  skipped_existing: AdvanceKind[]
+  conflict: boolean
+  return_prefilled: boolean
+}
+
 // #46 — globální přehled: rozhodnutí FÚ napříč roky + předpis placení záloh napříč roky.
 export interface AdvanceOverridesOverview {
   overrides: AdvanceOverride[]
   schedules: AdvanceSchedule[]
 }
 
+/** Počet vygenerovaných předpisů podle druhu zálohy. */
+export type AdvanceGeneratedCounts = Record<AdvanceKind, number>
+
 export interface AdvanceMatchResult {
+  /** Jen platby nově spárované tímto voláním. */
   matched: number
+  /** Platby s nesouhlasící částkou, které server jen navrhuje; předpis zůstal nezaplacený. */
+  suggested: number
   /** Součty ze spárovaných bankovních plateb — návrh, ne nutně to, co je v přiznání. */
   totals: { tax: number; social: number; health: number }
   details: Array<{
@@ -252,10 +282,12 @@ export interface AdvanceMatchResult {
     transaction_id: number
     /** Nebyla nalezena transakce se shodnou částkou — spárováno jen dle VS a data (ověřit). */
     amount_mismatch: boolean
+    /** Jen návrh, platba se nespárovala. */
+    suggested: boolean
   }>
   /** Druhy, kde se návrh skutečně zapsal do přiznání (pole bylo prázdné). */
   applied: AdvanceKind[]
-  /** Druhy, kde v přiznání už byla ruční nenulová hodnota — NEpřepsáno, jen návrh v `totals`. */
+  /** Druhy se zaplacenou zálohou, která se nezapsala: v přiznání je ruční hodnota, nebo přiznání není rozpracované. */
   skipped_existing: AdvanceKind[]
   conflict: boolean
   return_prefilled: boolean
@@ -438,6 +470,12 @@ export const taxReturnApi = {
   get: (type: TaxpayerType, year: number, variant?: TaxReturnVariant, seq?: number) =>
     api.get<TaxReturnState>(`/tax-return/${type}/${year}${vsQuery(variant, seq)}`).then(r => r.data),
 
+  deleteDraft: (type: TaxpayerType, year: number, rowVersion: number, variant: TaxReturnVariant, seq?: number) => {
+    const params = new URLSearchParams(vsQuery(variant, seq))
+    params.set('row_version', String(rowVersion))
+    return api.delete(`/tax-return/${type}/${year}?${params}`)
+  },
+
   saveInputs: (type: TaxpayerType, year: number, inputs: Record<string, unknown>, rowVersion: number, variant?: TaxReturnVariant, seq?: number) =>
     api.put<TaxReturnState>(`/tax-return/${type}/${year}/inputs${vsQuery(variant, seq)}`, { inputs, row_version: rowVersion }).then(r => r.data),
 
@@ -502,14 +540,14 @@ export const taxReturnApi = {
     api.get<{ year: number; schedules: AdvanceSchedule[] }>(`/tax-return/${type}/${year}/advances`).then(r => r.data),
 
   generateAdvances: (type: TaxpayerType, year: number) =>
-    api.post<Record<string, number>>(`/tax-return/${type}/${year}/advances/generate`, {}).then(r => r.data),
+    api.post<AdvanceGeneratedCounts>(`/tax-return/${type}/${year}/advances/generate`, {}).then(r => r.data),
 
   matchAdvances: (type: TaxpayerType, year: number) =>
     api.post<AdvanceMatchResult>(`/tax-return/${type}/${year}/advances/match`, {}).then(r => r.data),
 
   // #42 — vygenerovat předpisy PRO tento rok (z draftu min. roku / z rozhodnutí FÚ).
   generateAdvancesForPeriod: (type: TaxpayerType, year: number) =>
-    api.post<Record<string, number>>(`/tax-return/${type}/${year}/advances/generate-period`, {}).then(r => r.data),
+    api.post<AdvanceGeneratedCounts>(`/tax-return/${type}/${year}/advances/generate-period`, {}).then(r => r.data),
 
   // #46 — rozhodnutí FÚ s rozsahem OD-DO: id-based CRUD napříč roky (globální tabulka).
   // (Starší per-rok varianta `advances/override` byla odstraněna — nahrazena id-based CRUD.)
@@ -518,15 +556,15 @@ export const taxReturnApi = {
     api.get<AdvanceOverridesOverview>(`/tax-return/${type}/${year}/advances/overrides`).then(r => r.data),
 
   createAdvanceOverride: (type: TaxpayerType, year: number, body: AdvanceOverrideInput) =>
-    api.post<AdvanceOverridesOverview & { override: AdvanceOverride }>(
+    api.post<AdvanceOverridesOverview & AdvanceRebuildResult & { override: AdvanceOverride }>(
       `/tax-return/${type}/${year}/advances/overrides`, body).then(r => r.data),
 
   updateAdvanceOverrideEntry: (type: TaxpayerType, year: number, id: number, body: AdvanceOverrideInput) =>
-    api.put<AdvanceOverridesOverview & { override: AdvanceOverride }>(
+    api.put<AdvanceOverridesOverview & AdvanceRebuildResult & { override: AdvanceOverride }>(
       `/tax-return/${type}/${year}/advances/overrides/${id}`, body).then(r => r.data),
 
   deleteAdvanceOverrideEntry: (type: TaxpayerType, year: number, id: number) =>
-    api.delete<AdvanceOverridesOverview & { deleted: boolean }>(
+    api.delete<AdvanceOverridesOverview & AdvanceRebuildResult & { deleted: boolean }>(
       `/tax-return/${type}/${year}/advances/overrides/${id}`).then(r => r.data),
 
   // #43 bod 3 — ruční úprava výše a potvrzení úhrad.
@@ -534,11 +572,11 @@ export const taxReturnApi = {
     api.post<{ schedules: AdvanceSchedule[] }>(`/tax-return/${type}/${year}/advances/${scheduleId}/amount`, { amount }).then(r => r.data),
 
   confirmAdvance: (type: TaxpayerType, year: number, scheduleId: number, amount?: number, paidOn?: string) =>
-    api.post<{ schedules: AdvanceSchedule[]; return_prefilled: boolean }>(
+    api.post<AdvancePaymentResult>(
       `/tax-return/${type}/${year}/advances/${scheduleId}/confirm`, { amount, paid_on: paidOn }).then(r => r.data),
 
   unconfirmAdvance: (type: TaxpayerType, year: number, scheduleId: number) =>
-    api.post<{ schedules: AdvanceSchedule[] }>(`/tax-return/${type}/${year}/advances/${scheduleId}/unconfirm`, {}).then(r => r.data),
+    api.post<AdvancePaymentResult>(`/tax-return/${type}/${year}/advances/${scheduleId}/unconfirm`, {}).then(r => r.data),
 
   confirmAllAdvances: (type: TaxpayerType, year: number, kind?: AdvanceKind) =>
     api.post<{ schedules: AdvanceSchedule[]; confirmed: number; return_prefilled: boolean }>(

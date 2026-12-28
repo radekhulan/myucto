@@ -12,6 +12,7 @@ use MyInvoice\Service\Migration\Shared\ForeignCurrencyTakeover;
 use MyInvoice\Service\Migration\Shared\ImportedTaxDocumentSettlement;
 use MyInvoice\Service\Migration\Shared\JournalEntryLinker;
 use MyInvoice\Service\Migration\Shared\ReconciliationTolerance;
+use MyInvoice\Support\Sql\IssuedSettledExpr;
 use PDO;
 
 /**
@@ -617,7 +618,8 @@ final class DocumentLinker
     /**
      * Doklady firmy jedním dotazem na tabulku: které existují (mapa převodu může ukazovat
      * na doklad smazaný v MyÚčtu), které jsou v cizí měně, které mají evidovanou úhradu
-     * (platba, párování, pokladna, zápočet) a kolik mají spárováno korunovými pohyby.
+     * (platba, párování, pokladna, zápočet) a kolik mají spárováno korunovými pohyby (vratka
+     * snižuje).
      *
      * @return array{exists:array<string,array<int,true>>,foreign:array<string,array<int,true>>,paid:array<string,array<int,true>>,matchedCzk:array<string,array<int,float>>}
      */
@@ -653,8 +655,12 @@ final class DocumentLinker
             $out['paid'][(string) $r[0]][(int) $r[1]] = true;
         }
         $matched = $pdo->prepare(
-            "SELECT pm.invoice_id, pm.purchase_invoice_id, SUM(pm.amount)
+            "SELECT pm.invoice_id, pm.purchase_invoice_id,
+                    SUM(CASE WHEN COALESCE((bt.amount < 0) <> (i.total_with_vat < 0), (bt.amount > 0) <> (pi.total_with_vat < 0))
+                              AND NOT " . IssuedSettledExpr::nettedSql('bt.id') . " THEN -pm.amount ELSE pm.amount END)
                FROM payment_matches pm JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id AND bt.currency = 'CZK'
+               LEFT JOIN invoices i ON i.id = pm.invoice_id AND i.supplier_id = pm.supplier_id
+               LEFT JOIN purchase_invoices pi ON pi.id = pm.purchase_invoice_id AND pi.supplier_id = pm.supplier_id
               WHERE pm.supplier_id = ? GROUP BY pm.invoice_id, pm.purchase_invoice_id"
         );
         $matched->execute([$supplierId]);

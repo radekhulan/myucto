@@ -3,7 +3,7 @@
  * Karta Daňové ztráty (§ 34 ZDP) v přiznání: evidence ztrát, návrh odečtu a ruční zaevidování
  * ztráty z let před vedením účetnictví v MyÚčtu (údaje z podaných přiznání).
  */
-import { reactive, ref } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
@@ -16,6 +16,8 @@ const props = defineProps<{
   type: TaxpayerType
   year: number
   disabled: boolean
+  /** Začátek přiznávaného období, u hospodářského roku z něj plyne nabídnuté období vzniku. */
+  periodStart?: string
 }>()
 const emit = defineEmits<{ (e: 'apply-suggestion'): void; (e: 'saved', card: TaxLossCard): void }>()
 const { t } = useI18n()
@@ -26,9 +28,19 @@ const busy = ref(false)
 const error = ref('')
 const form = reactive({ origin_year: props.year - 1, starts_on: '', ends_on: '', amount: 0, applied_before: 0, applied_until_year: null as number | null, reason: '' })
 
+/** Období vzniku ve tvaru přiznávaného hospodářského roku; u kalendářního prázdné (doplní se celý rok). */
+function originBounds(year: number): { starts_on: string; ends_on: string } {
+  const month = Number(/^\d{4}-(\d{2})-01$/.exec(props.periodStart ?? '')?.[1] ?? 1)
+  if (props.type !== 'po' || month === 1 || !(year >= 2000 && year <= 2100)) return { starts_on: '', ends_on: '' }
+  return {
+    starts_on: `${year}-${String(month).padStart(2, '0')}-01`,
+    ends_on: new Date(Date.UTC(year + 1, month - 1, 0)).toISOString().slice(0, 10),
+  }
+}
+
 function startNew() {
   editing.value = null
-  Object.assign(form, { origin_year: props.year - 1, starts_on: '', ends_on: '', amount: 0, applied_before: 0, applied_until_year: null, reason: '' })
+  Object.assign(form, { origin_year: props.year - 1, ...originBounds(props.year - 1), amount: 0, applied_before: 0, applied_until_year: null, reason: '' })
   error.value = ''
   open.value = true
 }
@@ -42,6 +54,13 @@ function startEdit(l: TaxLossRow) {
   error.value = ''
   open.value = true
 }
+
+watch(() => form.origin_year, (year, previous) => {
+  const offered = originBounds(Number(previous))
+  if (editing.value === null && form.starts_on === offered.starts_on && form.ends_on === offered.ends_on) {
+    Object.assign(form, originBounds(Number(year)))
+  }
+})
 
 async function submit() {
   busy.value = true
@@ -67,7 +86,9 @@ async function remove(l: TaxLossRow) {
   busy.value = true
   error.value = ''
   try {
-    emit('saved', await taxReturnApi.deleteOpeningLoss(props.type, props.year, l.origin_year))
+    const card = await taxReturnApi.deleteOpeningLoss(props.type, props.year, l.origin_year)
+    if (editing.value === l.origin_year) open.value = false
+    emit('saved', card)
   } catch (e) {
     error.value = apiErrorMessage(e)
   } finally {

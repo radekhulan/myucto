@@ -8,6 +8,7 @@ use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
+use MyInvoice\Support\Sql\CashSettledAmountSql;
 use PDO;
 
 final class AdvanceSettlementEvidenceReader
@@ -288,8 +289,11 @@ final class AdvanceSettlementEvidenceReader
             $this->receiptSql('sale', 'bank', 'COALESCE(SUM(ip.amount), 0)'),
             [$supplierId, $proformaId],
         );
+        $cashAmount = CashSettledAmountSql::sale('scd', 'si', 'scur');
         $cash = $this->scalarFloat(
-            $this->receiptSql('sale', 'cash', 'COALESCE(SUM(cd.total_amount), 0)'),
+            $this->receiptSql('sale', 'cash', "COALESCE(SUM((SELECT {$cashAmount}
+                FROM cash_documents scd JOIN invoices si ON si.id = scd.invoice_id AND si.supplier_id = scd.supplier_id JOIN currencies scur ON scur.id = si.currency_id
+               WHERE scd.id = cd.id AND scd.supplier_id = cd.supplier_id)), 0)"),
             [$supplierId, $proformaId],
         );
         return round($bank + $cash, 2);
@@ -563,13 +567,29 @@ final class AdvanceSettlementEvidenceReader
             . ($asOf !== null ? " AND ore.entry_date <= {$asOf}" : '') . ')';
     }
 
-    public function postedAdvancePaid(int $supplierId, array $advance, \Closure $rateResolver, ?string $czkAccount = null): float
-    {
+    /**
+     * Zaúčtované úhrady poskytnuté zálohy v Kč po odečtení vratek od dodavatele. Pokladní
+     * doklad se bere v Kč, jak je v deníku (`total_amount` je korunová částka i u valutové
+     * pokladny). Vratka zaúčtovaná po `$refundsUntil` se nepočítá: k tomu dni byla záloha
+     * zaplacená celá.
+     */
+    public function postedAdvancePaid(
+        int $supplierId,
+        array $advance,
+        \Closure $rateResolver,
+        ?string $czkAccount = null,
+        ?string $refundsUntil = null,
+    ): float {
         $advanceId = (int) $advance['id'];
         $advanceCurrency = strtoupper((string) ($advance['currency_code'] ?? 'CZK'));
         $txCurrency = "UPPER(COALESCE(NULLIF(bt.currency, ''), NULLIF(bs.currency, ''), 'CZK'))";
-        $bank = $this->receiptSql('purchase', 'bank', "{$txCurrency} AS currency, COALESCE(SUM(pm.amount), 0) AS amount") . " GROUP BY {$txCurrency}";
-        $bankParams = [$supplierId, $advanceId];
+        $signed = '(CASE WHEN bt.amount > 0 THEN -pm.amount ELSE pm.amount END)';
+        $bankUntil = $refundsUntil === null ? '' : ' AND (bt.amount <= 0 OR je.entry_date <= ?)';
+        $cashUntil = $refundsUntil === null ? '' : " AND (cd.doc_type = 'out' OR je.entry_date <= ?)";
+        $until = $refundsUntil === null ? [] : [$refundsUntil];
+        $bank = $this->receiptSql('purchase', 'bank', "{$txCurrency} AS currency, COALESCE(SUM({$signed}), 0) AS amount")
+            . "{$bankUntil} GROUP BY {$txCurrency}";
+        $bankParams = [$supplierId, $advanceId, ...$until];
         if ($czkAccount !== null) {
             $cardSource = Card\CardSettlementService::SOURCE_SETTLEMENT;
             $proof = "{$txCurrency} <> 'CZK' AND bt.amount = -pm.amount
@@ -584,7 +604,7 @@ final class AdvanceSettlementEvidenceReader
                          WHERE card.supplier_id = pm.supplier_id AND card.source_type = '{$cardSource}' AND card.source_id = bt.id
                            AND card.reversed_by IS NULL AND card.posted_at IS NOT NULL), je.id))";
             $receipts = $this->receiptSql('purchase', 'bank',
-                "{$txCurrency} AS currency, pm.amount, ABS(bt.original_amount) AS original_amount, ({$proof}) AS proven_czk");
+                "{$txCurrency} AS currency, {$signed} AS amount, ABS(bt.original_amount) AS original_amount, ({$proof}) AS proven_czk") . $bankUntil;
             $bank = "SELECT CASE WHEN r.proven_czk THEN 'CZK' ELSE r.currency END AS currency,
                             SUM(CASE WHEN r.proven_czk THEN r.original_amount ELSE r.amount END) AS amount
                        FROM ({$receipts}) r GROUP BY CASE WHEN r.proven_czk THEN 'CZK' ELSE r.currency END";
@@ -592,10 +612,10 @@ final class AdvanceSettlementEvidenceReader
         }
         $stmt = $this->db->pdo()->prepare(
             $bank . ' UNION ALL '
-            . $this->receiptSql('purchase', 'cash', "UPPER(COALESCE(NULLIF(cd.currency_code, ''), 'CZK')), COALESCE(SUM(cd.total_amount), 0)")
-            . " GROUP BY UPPER(COALESCE(NULLIF(cd.currency_code, ''), 'CZK'))"
+            . $this->receiptSql('purchase', 'cash', "'CZK', COALESCE(SUM(" . CashSettledAmountSql::purchaseSign('cd') . ' * cd.total_amount), 0)')
+            . $cashUntil
         );
-        $stmt->execute([...$bankParams, $supplierId, $advanceId]);
+        $stmt->execute([...$bankParams, $supplierId, $advanceId, ...$until]);
 
         $czk = (float) (OpeningBalanceDocuments::importedAccount($this->db->pdo(), $supplierId, 'purchase_invoice', $advanceId)['opening_amount'] ?? 0.0);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {

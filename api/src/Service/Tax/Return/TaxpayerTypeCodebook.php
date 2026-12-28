@@ -37,8 +37,8 @@ final class TaxpayerTypeCodebook
     ];
 
     /**
-     * typ_dapdpp → český popis. Aplikace umí jen 'A'; ostatní kódy mění obsah
-     * i rozsah přiznání a datový model je nezná (viz private/DANE-PLAN.md § D).
+     * typ_dapdpp → český popis. Aplikace umí 'A', 'M' a 'L' ({@see DppoReturnType}); ostatní kódy
+     * mění obsah i rozsah přiznání a datový model je nezná (viz private/DANE-PLAN.md § D).
      */
     public const RETURN_TYPES = [
         'A' => 'daňové přiznání za zdaňovací období',
@@ -61,7 +61,7 @@ final class TaxpayerTypeCodebook
     ];
 
     /**
-     * Stav poplatníka (`supplier.tax_entity_status`) → typy přiznání, které pro něj
+     * Stav poplatníka (`supplier.tax_entity_status`) → typy přiznání DPPO, které pro něj
      * úřad očekává. Aplikace žádný z nich neumí sestavit — mapa slouží k tomu, aby
      * hláška účetní řekla, co má v portálu EPO vybrat, ne jen „nepodporujeme".
      */

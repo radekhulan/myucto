@@ -268,6 +268,25 @@ final class TaxReturnAction
         ));
     }
 
+    public function deleteDraft(Request $request, Response $response, array $args): Response
+    {
+        if (($err = $this->requireAccess($request, $response, AccessLevel::WRITE)) !== null) {
+            return $err;
+        }
+        [$type, $year, $bad] = $this->params($args);
+        if ($bad !== null) {
+            return $bad($response);
+        }
+        $supplierId = SupplierGuard::currentId($request);
+        return $this->run($response, function () use ($request, $supplierId, $year, $type): array {
+            $result = $this->service->deleteDraft($supplierId, $year, $type, (int) ($request->getQueryParams()['row_version'] ?? 0), $this->variant($request), $this->seq($request));
+            $this->logger->log('tax_return.draft_deleted', $this->userId($request), null, null,
+                ['type' => $type, 'year' => $year, 'variant' => $result['variant'], 'variant_seq' => $result['variant_seq']],
+                $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));
+            return $result;
+        });
+    }
+
     public function xml(Request $request, Response $response, array $args): Response
     {
         if (($err = $this->requireAccess($request, $response, AccessLevel::READ, 'reports.export')) !== null) {
@@ -279,9 +298,9 @@ final class TaxReturnAction
         }
         $supplierId = SupplierGuard::currentId($request);
         $userId = $this->userId($request);
-        $variant = $this->variant($request);
-        $seq = $this->seq($request);
         try {
+            $variant = $this->variant($request);
+            $seq = $this->seq($request);
             $built = $this->service->generateXml($supplierId, $year, $type, $userId, $variant, $seq, RequestAuthorization::actsAsSession($request));
         } catch (\Throwable $e) {
             return $this->failure($response, $e, 'build_failed');
@@ -501,7 +520,7 @@ final class TaxReturnAction
         $rawAmount = $body['amount'] ?? null;
         if (!array_key_exists('amount', $body)
             || ($rawAmount !== null && $rawAmount !== '' && !is_numeric($rawAmount))) {
-            return Json::error($response, 'validation_failed', 'Chybí nebo není číslo: amount.', 400, ['fields' => ['amount' => 'required']]);
+            return Json::error($response, 'validation_failed', 'Chybí nebo není číslo: amount.', 400, ['fields' => ['amount' => ['required']]]);
         }
         $amount = (float) ($rawAmount ?? 0);
         return $this->run($response, fn () => $this->service->updateAdvanceAmount(
@@ -520,10 +539,8 @@ final class TaxReturnAction
             return $bad($response);
         }
         $body = (array) ($request->getParsedBody() ?? []);
-        $amount = isset($body['amount']) && $body['amount'] !== '' && $body['amount'] !== null ? (float) $body['amount'] : null;
-        $paidOn = isset($body['paid_on']) ? (string) $body['paid_on'] : null;
         return $this->run($response, fn () => $this->service->confirmAdvancePaid(
-            SupplierGuard::currentId($request), $year, $type, (int) ($args['scheduleId'] ?? 0), $amount, $paidOn
+            SupplierGuard::currentId($request), $year, $type, (int) ($args['scheduleId'] ?? 0), $body['amount'] ?? null, $body['paid_on'] ?? null
         ));
     }
 
@@ -538,9 +555,8 @@ final class TaxReturnAction
             return $bad($response);
         }
         $body = (array) ($request->getParsedBody() ?? []);
-        $kind = isset($body['kind']) ? (string) $body['kind'] : null;
         return $this->run($response, fn () => $this->service->confirmAllAdvancesPaid(
-            SupplierGuard::currentId($request), $year, $type, $kind
+            SupplierGuard::currentId($request), $year, $type, $body['kind'] ?? null
         ));
     }
 
@@ -570,7 +586,7 @@ final class TaxReturnAction
             return $bad($response);
         }
         return $this->run($response, fn () => $this->service->advanceOverridesOverview(
-            SupplierGuard::currentId($request), $type
+            SupplierGuard::currentId($request), $type, RequestAuthorization::actsAsSession($request)
         ));
     }
 
@@ -675,11 +691,8 @@ final class TaxReturnAction
             return $xml;
         }
 
-        $variant = $this->variant($request);
-        $seq = $this->seq($request) ?: 1;
-
         return $this->run($response, fn () => $this->reconciliation->reconcile(
-            SupplierGuard::currentId($request), $year, $xml, $variant, $seq
+            SupplierGuard::currentId($request), $year, $xml, $this->variant($request), $this->seq($request) ?: 1
         ));
     }
 
@@ -718,8 +731,12 @@ final class TaxReturnAction
             return $xml;
         }
         $supplierId = SupplierGuard::currentId($request);
-        $variant = $this->variant($request);
-        $seq = $this->seq($request) ?: 1;
+        try {
+            $variant = $this->variant($request);
+            $seq = $this->seq($request) ?: 1;
+        } catch (TaxReturnException $e) {
+            return $this->failure($response, $e, 'server_error');
+        }
         if (!$apply) {
             return $this->run($response, fn () => $this->filedImporter->preview($supplierId, $xml, $year, $variant, $seq));
         }
@@ -756,9 +773,9 @@ final class TaxReturnAction
         if ($version === false) {
             return Json::error($response, 'invalid_version', 'Chybí verze přiznání.', 400);
         }
-        $variant = $this->variant($request);
-        $seq = $this->seq($request) ?: 1;
-        return $this->run($response, function () use ($request, $year, $variant, $seq, $version): array {
+        return $this->run($response, function () use ($request, $year, $version): array {
+            $variant = $this->variant($request);
+            $seq = $this->seq($request) ?: 1;
             $result = $this->filedImporter->cancel(SupplierGuard::currentId($request), $year, $variant, $seq, $version);
             $this->logger->log('tax_return.filed_import_cancelled', $this->userId($request), null, null, [
                 'year' => $year, 'variant' => $variant, 'variant_seq' => $result['variant_seq'],
@@ -831,7 +848,7 @@ final class TaxReturnAction
         if (!in_array($type, ['fo', 'po'], true)) {
             return ['', 0, fn (Response $r) => Json::error($r, 'validation_failed', 'Neplatný typ přiznání (fo|po).', 400)];
         }
-        if ($year < 2020 || $year > 2050) {
+        if ($year < TaxReturnService::MIN_YEAR || $year > TaxReturnService::MAX_YEAR) {
             return [$type, 0, fn (Response $r) => Json::error($r, 'validation_failed', 'Neplatný rok.', 400)];
         }
         return [$type, $year, null];
@@ -839,12 +856,19 @@ final class TaxReturnAction
 
     /**
      * Druh přiznání z query (?variant=radne|opravne|dodatecne). Aditivní k routám —
-     * default 'radne' drží BC. Neplatná hodnota spadne na 'radne' (service validuje dál).
+     * bez hodnoty 'radne'. Neznámou hodnotu odmítne, jinak by se četlo a přepsalo řádné přiznání.
      */
     private function variant(Request $request): string
     {
-        $v = strtolower((string) ($request->getQueryParams()['variant'] ?? 'radne'));
-        return in_array($v, ['radne', 'opravne', 'dodatecne'], true) ? $v : 'radne';
+        $value = $request->getQueryParams()['variant'] ?? '';
+        $v = is_string($value) ? strtolower(trim($value)) : null;
+        if ($v === '') {
+            return 'radne';
+        }
+        if (!in_array($v, ['radne', 'opravne', 'dodatecne'], true)) {
+            throw new TaxReturnException('invalid_variant', 'Neplatný druh přiznání (radne|opravne|dodatecne).', 400);
+        }
+        return $v;
     }
 
     /**
@@ -853,7 +877,12 @@ final class TaxReturnAction
      */
     private function seq(Request $request): int
     {
-        return max(0, (int) ($request->getQueryParams()['seq'] ?? 0));
+        $value = $request->getQueryParams()['seq'] ?? '';
+        $seq = $value === '' ? 0 : filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        if ($seq === false) {
+            throw new TaxReturnException('invalid_variant_seq', 'Pořadí dodatečného přiznání zadejte jako celé číslo od 1.', 400);
+        }
+        return $seq;
     }
 
     /** @param callable():array<string,mixed> $fn */

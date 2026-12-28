@@ -9,6 +9,7 @@ use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Repository\TaxReturnRepository;
 use MyInvoice\Service\Tax\Return\{TaxLossPeriodProof, TaxLossService, TaxReturnService, TaxReturnException};
 use MyInvoice\Tests\Integration\Tax\DppoFinalSnapshotAuditTest;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class TaxReturnLossAllocationTest extends TestCase
@@ -174,6 +175,53 @@ final class TaxReturnLossAllocationTest extends TestCase
         $this->losses()->registerOpeningLoss($this->supplierId, 'po', 2048, 100000);
         self::assertSame('final', $this->finish($this->draft(80000))['return']['status']);
         self::assertSame([80000.0], array_map(static fn (array $row): float => (float) $row['amount'], $this->applications()));
+    }
+
+    /** @return iterable<string,array{0:list<string>,1:list<string>}> první období firmy (označení 2048) a období 2049 */
+    public static function firstPeriods(): iterable
+    {
+        yield 'zkrácené před hospodářským rokem od března' => [['2048-10-05', '2049-02-28'], ['2049-03-01', '2050-02-28']];
+        yield 'začátek až v roce po označení' => [['2049-01-05', '2049-01-31'], ['2049-02-01', '2050-01-31']];
+        yield 'prodloužené do konce dalšího roku' => [['2047-11-10', '2048-12-31'], ['2049-01-01', '2049-12-31']];
+    }
+
+    /**
+     * Ztráta prvního období firmy jde odečíst v dalším zdaňovacím období, i když první období není kalendářní rok.
+     *
+     * @param list<string> $first
+     * @param list<string> $next
+     */
+    #[DataProvider('firstPeriods')]
+    public function testLossOfFirstPeriodOfAnyShapeIsApplied(array $first, array $next): void
+    {
+        (new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->create($this->supplierId, 2048, ...$first);
+        $this->db->pdo()->prepare('UPDATE accounting_periods SET starts_on=?,ends_on=? WHERE supplier_id=? AND fiscal_year=2049')->execute([...$next, $this->supplierId]);
+        $this->losses()->registerOpeningLoss($this->supplierId, 'po', 2048, 100000);
+        self::assertSame('final', $this->finish($this->draft(80000))['return']['status']);
+        self::assertSame([2048 => '80000.00'], $this->amounts());
+    }
+
+    /**
+     * § 34 odst. 1 ZDP počítá zdaňovací období. Období 1. 7. - 31. 12. 2048 před návratem na kalendářní rok jím není
+     * (§ 38ma odst. 1 písm. c)): ztráta z 2043 je v roce 2049 v páté lhůtě, ztráta z 2042 po ní a v roce 2048 neodečte nic.
+     */
+    public function testPeriodBeforeReturnToCalendarYearIsNotCountedForLosses(): void
+    {
+        $periods = new \MyInvoice\Repository\AccountingPeriodRepository($this->db);
+        $periods->create($this->supplierId, 2047, '2047-07-01', '2048-06-30');
+        $periods->create($this->supplierId, 2048, '2048-07-01', '2048-12-31');
+        foreach ([2042 => 10000, 2043 => 20000, 2048 => 30000] as $year => $amount) $this->losses()->registerOpeningLoss($this->supplierId, 'po', $year, $amount);
+
+        $card = $this->losses()->card($this->supplierId, 2049, 'po');
+        self::assertSame(50000.0, $card['available_total']);
+        self::assertSame([2042 => 2047, 2043 => 2049, 2048 => 2053], array_column($card['losses'], 'expires_year', 'origin_year'));
+        self::assertSame(0.0, $this->losses()->card($this->supplierId, 2048, 'po')['available_total']);
+
+        $final = $this->finish($this->draft(50000));
+        self::assertSame([2043 => '20000.00', 2048 => '30000.00'], $this->amounts());
+        self::assertSame(50000, (int) $final['computed']['summary']['loss_applied']);
+        $appendix = $this->losses()->dppoLedgerAppendixCard($this->supplierId, 2049, ['starts_on' => '2049-01-01', 'ends_on' => '2049-12-31'], 50000, 0);
+        self::assertSame(['2048-07-01', '2043-01-01'], array_column($appendix['rows'], 'starts_on'));
     }
 
     /** Ztráta starší než zkrácené první období v aplikaci: firma už existovala, počet zdaňovacích období doložený není. */

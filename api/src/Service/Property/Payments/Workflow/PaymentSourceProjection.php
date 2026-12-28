@@ -159,7 +159,8 @@ final class PaymentSourceProjectionRoot
 
     public function __destruct()
     {
-        if (!$this->active) return;
+        // SQL z úklidu paměti by se vklínilo mezi cizí INSERT a lastInsertId(). Savepoint zanikne s transakcí.
+        if (!$this->active || gc_status()['running']) return;
         $this->active = false;
         try { if ($this->pdo->inTransaction()) $this->pdo->exec('RELEASE SAVEPOINT ' . $this->savepoint); } catch (\Throwable) {}
     }

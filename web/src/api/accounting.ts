@@ -2044,6 +2044,8 @@ export interface StatementOverrideOverview {
   as_of: string
   rows: StatementOverrideRow[]
   overrides: StatementOverride[]
+  /** Roky, ve kterých výjimky účtu pokrývají jen jednu stranu zůstatku a výkaz se nesestaví. */
+  one_sided?: { account_prefix: string; missing_side: 'debit' | 'credit'; valid_from_year: number | null; valid_to_year: number | null }[]
   accounts: StatementOverrideAccount[]
   filed_return: StatementFiledReturn | null
 }
@@ -2063,6 +2065,8 @@ export interface StatementOverridePreview {
   statement_type: StatementOverrideType
   version_id: number
   rows: StatementOverridePreviewRow[]
+  /** Výkaz s uloženými výjimkami se nesestaví, sloupec „Dnes“ proto nemá hodnoty. */
+  before_unavailable?: boolean
   balanced_before: boolean | null
   balanced_after: boolean | null
 }
@@ -2110,6 +2114,8 @@ export interface StatementOverrideSuggestions {
   suggestions: StatementOverrideSuggestion[]
   differences: StatementOverrideDifference[]
   source: { type: 'filed_return' | 'upload'; submission_id?: number; status?: string; submitted_at?: string | null }
+  /** Přiznání začíná jiným dnem než účetní období, nebo se neporovnalo minulé období; null = bez upozornění. */
+  period_notice?: string | null
   /** Návrhy pro sloupec minulého období (výjimky platné do minulého roku); null = podání ho nenese. */
   prior_period?: { period_id: number; year: number; suggestions: StatementOverrideSuggestion[]; differences: StatementOverrideDifference[] } | null
 }

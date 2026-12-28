@@ -162,7 +162,7 @@ describe('StatementMapping.vue', () => {
       filed_return: { submission_id: 9, year: 2099, status: 'submitted', submitted_at: '2100-03-31 10:00:00', form_variant: 'B' },
     }))
     const result: StatementOverrideSuggestions = {
-      period_id: 6, year: 2099, source: { type: 'filed_return', submission_id: 9 },
+      period_id: 6, year: 2099, source: { type: 'filed_return', submission_id: 9 }, period_notice: 'Přiznání začíná jiným dnem.',
       differences: [{ sentence: 'VetaUD', c_radku: 43, row_code: 'P.C.I.9.1.', app: 0, filed: 500, diff: -500 }],
       suggestions: [{
         statement_type: 'balance_sheet', version_id: 1, account_code: '365.100', account_name: 'Půjčka od společníka',
@@ -181,6 +181,7 @@ describe('StatementMapping.vue', () => {
     await flushPromises()
     expect(m.suggestStatementOverrides).toHaveBeenCalledWith(6)
     expect(wrapper.findAll('[data-test="suggestion"]')).toHaveLength(1)
+    expect(wrapper.find('[data-test="suggestions-period-notice"]').text()).toBe('Přiznání začíná jiným dnem.')
 
     await wrapper.find('[data-test="apply-suggestions"]').trigger('click')
     await wrapper.find('[data-test="save"]').trigger('click')
@@ -320,5 +321,37 @@ describe('StatementMapping.vue', () => {
     const suggestBtn = wrapper.findAll('button').find(b => b.text().includes('accounting.statements.mapping.action_suggest'))
     expect(suggestBtn!.attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('accounting.statements.mapping.suggest_disabled')
+  })
+
+  it('neúplná sada z dřívějška: ukáže účet a roky, otevře vadný rok a jde opravit i smazat', async () => {
+    m.listPeriods.mockResolvedValue([2099, 2098].map((y, i) => (
+      { id: 6 - i, supplier_id: 1, fiscal_year: y, starts_on: `${y}-01-01`, ends_on: `${y}-12-31`, status: 'open', closed_at: null, created_at: '' }
+    )))
+    const bad = overview({
+      overrides: [
+        { id: 1, version_id: 1, account_prefix: '799', row_code: 'P.C.I.9.1.', target: 'gross', balance_condition: 'credit', sign: 1, note: null, valid_from_year: 2099, valid_to_year: null },
+        { id: 2, version_id: 1, account_prefix: '799', row_code: 'P.C.I.9.1.', target: 'gross', balance_condition: 'debit', sign: 1, note: null, valid_from_year: null, valid_to_year: null },
+      ],
+      one_sided: [{ account_prefix: '799', missing_side: 'credit', valid_from_year: null, valid_to_year: 2098 }],
+    })
+    m.getStatementOverrides.mockResolvedValue(bad)
+    const wrapper = mount(StatementMapping)
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="one-sided"]').text()).toContain('one_sided_credit:{"account":"799","years":"accounting.statements.mapping.validity_to 2098"}')
+    // Obě strany téhož účtu jsou v seznamu a smaže se právě ta vybraná.
+    const rows = wrapper.findAll('[data-test="group-799"]')
+    expect(rows).toHaveLength(2)
+    await rows[1].find('button').trigger('click')
+    await wrapper.find('[data-test="save"]').trigger('click')
+    await flushPromises()
+    expect(m.saveStatementOverrides.mock.calls[0][1].map((o: { balance_condition: string }) => o.balance_condition)).toEqual(['credit'])
+
+    m.getStatementOverrides.mockResolvedValue({ ...bad, period: { id: 5, fiscal_year: 2098, starts_on: '2098-01-01', ends_on: '2098-12-31' } })
+    await wrapper.find('[data-test="one-sided-open"]').trigger('click')
+    await flushPromises()
+    expect(m.getStatementOverrides).toHaveBeenLastCalledWith(5, 'balance_sheet')
+    expect(wrapper.find('[data-test="one-sided-open"]').exists()).toBe(false)
+    expect((wrapper.find('[data-test="other-condition"]').element as HTMLSelectElement).value).toBe('credit')
   })
 })

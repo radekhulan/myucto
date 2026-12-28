@@ -210,14 +210,7 @@ final class PurchaseSettledExpr
      */
     public static function cashAmountSql(string $cd, string $doc, string $docCurrency): string
     {
-        $d = $doc === '' ? '' : $doc . '.';
-
-        return "(CASE WHEN {$cd}.doc_type = 'in' THEN -1 ELSE 1 END)
-                * (CASE WHEN {$cd}.settled_document_amount IS NOT NULL THEN {$cd}.settled_document_amount
-                        WHEN UPPER({$docCurrency}.code) = 'CZK' AND UPPER({$cd}.currency_code) = 'CZK' THEN {$cd}.total_amount
-                        WHEN UPPER({$cd}.currency_code) = UPPER({$docCurrency}.code) THEN COALESCE({$cd}.amount_foreign, {$cd}.total_amount)
-                        WHEN {$d}exchange_rate > 0 THEN ROUND({$cd}.total_amount / {$d}exchange_rate, 2)
-                        ELSE {$cd}.total_amount END)";
+        return CashSettledAmountSql::purchase($cd, $doc, $docCurrency);
     }
 
     /**
@@ -274,6 +267,32 @@ final class PurchaseSettledExpr
             $liveAsOf('s'),
             $lock,
         );
+    }
+
+    /**
+     * Úhrada mimo evidenci k rozhodnému dni. Vlastní datum nenese, proto se počítá od počátku.
+     * Jen kryje-li celý doklad, určuje její den `paid_at`.
+     * Obsahuje JEDEN placeholder: `asOf`.
+     */
+    public static function outsideSettledAsOf(string $alias = 'pi'): string
+    {
+        $a = $alias === '' ? '' : $alias . '.';
+        return "IF(DATE({$a}paid_at) > ? AND {$a}settled_outside_amount >= {$a}amount_to_pay - 0.01, 0, {$a}settled_outside_amount)";
+    }
+
+    /**
+     * Platí úhrada, nebo byl její zápis jen stornován? Peníze odešly i bez zaúčtování (daňová
+     * evidence deník nemá, pohyb může na zaúčtování čekat), úhradu ruší až storno bez nového
+     * živého zápisu. Stornovaná a znovu zaúčtovaná platba dál platí.
+     *
+     * @param 'bank'|'cash' $sourceType
+     */
+    public static function paymentLiveSql(string $sourceType, string $supplierExpr, string $sourceIdExpr): string
+    {
+        $entry = static fn (string $reversed): string => "EXISTS (SELECT 1 FROM journal_entries lje
+                WHERE lje.supplier_id = {$supplierExpr} AND lje.source_type = '{$sourceType}'
+                  AND lje.source_id = {$sourceIdExpr} AND lje.reversed_by {$reversed})";
+        return '(NOT ' . $entry('IS NOT NULL') . ' OR ' . $entry('IS NULL') . ')';
     }
 
     /**
