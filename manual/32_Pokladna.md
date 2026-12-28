@@ -568,6 +568,8 @@ U valutové pokladny jsou všechny deníkové řádky vedené v CZK a řádek an
 
 **Vratka úhrady.** Účel **Úhrada přijaté faktury** na *příjmovém* dokladu (PPD) znamená, že dodavatel vrací hotovost, za vrácené zboží nebo přeplatek. Účtuje se opačným směrem (MD 211 / D 321, u zálohové faktury MD 211 / D 314), vrací se **libovolná část** (na rozdíl od úhrady, která musí být v plné výši) a nesmí přesáhnout to, co je na faktuře zaplaceno, jinak by na účtu 321 vznikl debetní zůstatek. Našeptávač v tomhle režimu nabízí faktury, na kterých už úhrada visí, ne ty nezaplacené. Pokud vratka odkryje neuhrazenou část, faktura se vrátí ze stavu *uhrazena*; v peněžním deníku vratka **snižuje daňový výdaj**.
 
+**Vratka zálohy po zaúčtování konečné faktury.** Vratka ve stejném účetním období sníží zúčtování 321/314 v zápisu konečné faktury sama. Patří-li faktura do dřívějšího nebo uzamčeného období, její zápis se nemění a pokladna po zaúčtování vratky zobrazí upozornění. Zaúčtujte pak ve výši vratky interní doklad **314 MD / 321 D** k datu vratky ([§ 60](60_Saldokonto.md)): záloha se tím vyrovná a závazek z faktury zůstane otevřený v částce, kterou dodavatel vrátil.
+
 **Zálohová přijatá faktura.** Pokud u účelu **Úhrada přijaté faktury** vyberete zálohovou (proforma) přijatou fakturu, zaúčtuje se místo saldokonta 321 jako **poskytnutá záloha: MD 314 Poskytnuté zálohy / D 211 Pokladna**. Když později zaúčtujete vyúčtovací fakturu vázanou na tuto zálohu, zápis automaticky doplní i zúčtovací řádek (321/314) ve výši skutečně zaplacené zálohy, viz [Přijaté faktury § 23.11.16](23_Prijate_faktury.md#231116-propojeni-zalohy-s-vyuctovaci-fakturou-proti-dvojimu-zapocteni).
 
 ### 32.11.11 Omezení a tipy

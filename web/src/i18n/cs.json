@@ -37013,6 +37013,7 @@
       "select_all": "Vybrat vše",
       "select_none": "Zrušit výběr",
       "catch_up_note": "Lhůta uplynula v období {period}. Oprava patří do tohoto dřívějšího období (dodatečné přiznání), nebo už byla provedena mimo MyÚčto.",
+      "later_movement_note": "Korekce dokladu je zaevidovaná v pozdějším období {period}, za zvolené období se proto nic nenavrhuje. Úhrady a vratky po tomto období se projeví v náhledu za {period} a později.",
       "explainer_selection": "Náhled je souhrnný: kromě dokladů, u kterých lhůta uplynula ve zvoleném období, ukazuje i starší neopravené doklady. Ty nejsou předvybrané, protože jejich oprava patří do období uplynutí lhůty. Pokud jste opravu už vykázali v jiném programu, vyberte je a použijte Opraveno mimo MyÚčto.",
       "external": {
         "action": "Opraveno mimo MyÚčto",

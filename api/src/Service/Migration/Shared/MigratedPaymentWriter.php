@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Migration\Shared;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
+use MyInvoice\Support\Sql\CashSettledAmountSql;
 use PDO;
 
 /** Fyzické platby převzaté z účetního programu, bez přepočtu zdrojové částky. */
@@ -141,6 +142,21 @@ final class MigratedPaymentWriter
         return (string) $date;
     }
 
+    /**
+     * Uhrazená část přijatého dokladu v absolutní hodnotě: vratka od dodavatele ji snižuje,
+     * dobropis naopak kryje příjem. `$cashFilter` určuje, které pokladní doklady (alias `cd`)
+     * se počítají. Dva placeholdery pro banku a dva pro pokladnu, vždy (firma, doklad).
+     */
+    public static function purchasePaidSql(string $documentTotal, string $cashFilter = "cd.status = 'posted'"): string
+    {
+        return "(CASE WHEN {$documentTotal} < 0 THEN -1 ELSE 1 END) * (
+                (SELECT COALESCE(SUM((CASE WHEN bt.amount > 0 THEN -1 ELSE 1 END) * pm.amount), 0) FROM payment_matches pm
+                    JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
+                    WHERE pm.supplier_id = ? AND pm.purchase_invoice_id = ?)
+                + (SELECT COALESCE(SUM(" . CashSettledAmountSql::purchaseSign('cd') . " * cd.total_amount), 0) FROM cash_documents cd
+                    WHERE cd.supplier_id = ? AND cd.purchase_invoice_id = ? AND {$cashFilter}))";
+    }
+
     /** @param list<int> $issued @param list<int> $purchases @param list<int> $statements */
     public function refreshBalances(int $supplierId, array $issued, array $purchases, array $statements): void
     {
@@ -163,11 +179,7 @@ final class MigratedPaymentWriter
         }
         foreach (array_unique($purchases) as $id) {
             $this->assertHomeDocument($supplierId, 'purchase', $id);
-            $pdo->prepare('UPDATE purchase_invoices SET paid_amount_invoice_ccy =
-                (SELECT COALESCE(SUM(pm.amount), 0) FROM payment_matches pm
-                  WHERE pm.supplier_id = ? AND pm.purchase_invoice_id = ?)
-                + (SELECT COALESCE(SUM(cd.total_amount), 0) FROM cash_documents cd
-                    WHERE cd.supplier_id = ? AND cd.purchase_invoice_id = ? AND cd.status = "posted")
+            $pdo->prepare('UPDATE purchase_invoices SET paid_amount_invoice_ccy = ' . self::purchasePaidSql('total_with_vat') . '
                 WHERE supplier_id = ? AND id = ? AND status <> "cancelled"')->execute([
                 $supplierId, $id, $supplierId, $id, $supplierId, $id,
             ]);

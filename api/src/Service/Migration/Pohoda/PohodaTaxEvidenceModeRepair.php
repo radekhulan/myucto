@@ -446,8 +446,7 @@ final class PohodaTaxEvidenceModeRepair
         $currency = static fn (string $table): string => "SELECT c.code FROM {$table} d JOIN currencies c ON c.id = d.currency_id AND c.supplier_id = d.supplier_id WHERE d.supplier_id = ? AND d.id = ?";
         $issuedCurrency = $pdo->prepare($currency('invoices'));
         $purchase = $pdo->prepare("SELECT pi.amount_to_pay, pi.issue_date, pi.settled_outside_amount, c.code AS currency,
-                COALESCE((SELECT SUM(pm.amount) FROM payment_matches pm WHERE pm.supplier_id = pi.supplier_id AND pm.purchase_invoice_id = pi.id), 0)
-                + COALESCE((SELECT SUM(cd.total_amount) FROM cash_documents cd WHERE cd.supplier_id = pi.supplier_id AND cd.purchase_invoice_id = pi.id AND cd.status = 'posted'), 0) AS linked,
+                " . MigratedPaymentWriter::purchasePaidSql('pi.amount_to_pay') . " AS linked,
                 (SELECT COUNT(*) FROM payment_matches pm WHERE pm.supplier_id = pi.supplier_id AND pm.purchase_invoice_id = pi.id)
                 + (SELECT COUNT(*) FROM cash_documents cd WHERE cd.supplier_id = pi.supplier_id AND cd.purchase_invoice_id = pi.id AND cd.status = 'posted') AS links
               FROM purchase_invoices pi JOIN currencies c ON c.id = pi.currency_id AND c.supplier_id = pi.supplier_id WHERE pi.supplier_id = ? AND pi.id = ?");
@@ -484,7 +483,7 @@ final class PohodaTaxEvidenceModeRepair
                         $out['cash_overpayments'] = ($out['cash_overpayments'] ?? 0) + 1;
                     }
                 } else {
-                    $purchase->execute([$s, $current['doc_id']]);
+                    $purchase->execute([$s, $current['doc_id'], $s, $current['doc_id'], $s, $current['doc_id']]);
                     $p = $purchase->fetch(PDO::FETCH_ASSOC);
                     $keep = $p !== false && $p['currency'] === 'CZK'
                         && (float) $p['linked'] <= abs((float) $p['amount_to_pay']) + 0.01

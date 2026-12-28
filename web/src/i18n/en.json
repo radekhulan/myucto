@@ -37013,6 +37013,7 @@
       "select_all": "Select all",
       "select_none": "Clear selection",
       "catch_up_note": "The deadline passed in period {period}. The correction belongs to that earlier period (supplementary return), or it was already made outside MyÚčto.",
+      "later_movement_note": "The correction of this document is recorded in the later period {period}, so nothing is proposed for the selected period. Payments and refunds made afterwards appear in the preview for {period} and later.",
       "explainer_selection": "The preview is cumulative: besides documents whose deadline passed in the chosen period it also shows older uncorrected documents. Those are not preselected because their correction belongs to the period in which the deadline passed. If you already reported the correction in another program, select them and use Corrected outside MyÚčto.",
       "external": {
         "action": "Corrected outside MyÚčto",

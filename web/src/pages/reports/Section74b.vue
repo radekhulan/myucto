@@ -366,6 +366,9 @@ onMounted(() => { void initialize() })
                     <p v-if="row.catch_up" class="mt-0.5 min-w-[14rem] max-w-xs text-[11px] leading-snug text-warning-700" data-test="s74b-catch-up-note">
                       {{ t('reports.s74b.catch_up_note', { period: fmtPeriod(row.lapse_period) }) }}
                     </p>
+                    <p v-if="row.later_movement_period" class="mt-0.5 min-w-[14rem] max-w-xs text-[11px] leading-snug text-warning-700" data-test="s74b-later-movement-note">
+                      {{ t('reports.s74b.later_movement_note', { period: fmtPeriod(row.later_movement_period) }) }}
+                    </p>
                     <div v-if="row.external_mark" class="mt-0.5 flex flex-wrap items-center gap-1.5" data-test="s74b-external-mark">
                       <span class="inline-block bg-warning-100 text-warning-700 text-[10px] font-bold px-1.5 py-px rounded whitespace-nowrap"
                         :title="row.external_mark.note || undefined">
