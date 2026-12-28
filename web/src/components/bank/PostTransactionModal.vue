@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, inject, watch, onMounted, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { accountingApi, type ChartAccount } from '@/api/accounting'
 import { accountPickerOptions } from '@/utils/chartAccountOptions'
 import { useToast } from '@/composables/useToast'
@@ -8,6 +9,7 @@ import { useHotkey } from '@/composables/useHotkey'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import type { BankTransaction } from '@/api/bank'
 import { apiErrorCode, apiErrorMessage } from '@/api/errors'
+import { cashWarningAction, cashWarningMessage } from '@/api/cashErrors'
 import {
   bankPostingApi, bankPostingErrorMessage,
   type AiManualPostingSuggestion, type BankPostingRule, type BankPostingRulePayload, type BankTransactionPostingPreview, type PostResult,
@@ -31,6 +33,7 @@ const emit = defineEmits<{ posted: [{ result: PostResult; debit: string; credit:
 
 const { t } = useI18n()
 const toast = useToast()
+const router = useRouter()
 const appearance = inject(bankAppearanceKey, null)
 const idPrefix = `post-transaction-${useId()}`
 const debitListId = `${idPrefix}-debit`
@@ -361,6 +364,7 @@ async function submit() {
         }
     const res = await bankPostingApi.postTransaction(props.tx.id, payload)
     toast.success(t('bank.posting.posted_done'))
+    for (const w of res.warnings ?? []) toast.warning(cashWarningMessage(w, t), cashWarningAction(w, t, router))
     if (note.value.trim() !== '' && res.journal_entry_id) {
       // Zápis už existuje; nepovedená poznámka ho nesmí shodit, jen se ohlásí.
       try {

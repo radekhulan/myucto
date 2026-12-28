@@ -18246,6 +18246,9 @@
       "eet_refund_partial": "The refund exceeds the not yet corrected recorded part of the invoice sales; only the recorded part was sent to EET as a negative sale.",
       "advance_refund_unsettled": "The advance refund was not reflected in the 321/314 settlement on the final invoice, because the invoice belongs to an earlier or locked period. Post an internal document debit 314 / credit 321 for the refunded amount as of the refund date (Accounting, Internal documents)."
     },
+    "warning_action": {
+      "new_internal_document": "New internal document"
+    },
     "validation": {
       "register": "Select the cash register the document belongs to.",
       "amount": "Enter an amount greater than zero.",
@@ -26406,7 +26409,7 @@
         "paid_proformas_no_advance": "Paid proformas without a booked received advance",
         "paid_advances_no_payment": "Paid supplier advance invoices without a booked payment on 314",
         "purchase_final_missing_advance_deduction": "Final purchase invoices for an advance with a tax document on payment that do not deduct the advance (VAT may be deducted twice)",
-        "settled_but_unpaid": "Documents in the Sent state but with a payment already in the journal (update the status to Paid)",
+        "settled_but_unpaid": "Fully paid documents with the payment in the journal that are not marked as Paid (open the document and mark it as paid)",
         "cancelled_with_entry": "Cancelled documents whose journal entry is still active (books and records contradict each other)",
         "asset_sale_without_derecognition": "Sale of fixed assets without derecognition of the net book value (missing internal document Dr 541 / Cr 0xx, e.g. Cr 031 for a land sale)",
         "entries_without_description": "Posted journal entries with no description of the accounting case (§ 11(1)(b) of the Accounting Act) — add a description",
@@ -32974,7 +32977,8 @@
       "intro": "{amount} remains to be paid after matching. The document stays partially paid. You can leave the difference to be paid later, or settle it right away as a set-off against the chosen account (typically 648/548, 663/563 for a foreign currency).",
       "keep_partial": "Leave partially paid",
       "settle": "Pay and settle the difference",
-      "partial_info": "The payment did not cover the whole invoice, {amount} remains to be paid. The document stays partially paid."
+      "partial_info": "The payment did not cover the whole invoice, {amount} remains to be paid. The document stays partially paid.",
+      "returned_info": "The returned payment is matched. {amount} is now outstanding on the document."
     },
     "split_hint": "Combinations of one client's invoices whose sum matches this payment (window ±{days} days).",
     "split_hint_all": "Combinations of one client’s invoices adding up to this payment (no date limit — for enforced or otherwise late settlements).",
@@ -33214,6 +33218,7 @@
       "reason_not_double_entry": "the company does not use double-entry accounting",
       "reason_already_paid_verify": "the transaction is matched, but the invoice's earlier payment cannot be linked safely — check for a duplicate",
       "reason_overpaid_verify": "the invoice payments exceed the amount due — check for a double payment",
+      "reason_refund_manual": "post a refund without a credit note manually on the transaction (returned advance Dr 221 / Cr 314)",
       "reason_ambiguous_supplier": "the statement account belongs to multiple companies",
       "err_override_not_allowed": "The own-transfer posting accounts cannot be changed.",
       "col_rule": "Rule",

@@ -13,11 +13,11 @@ import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
 import { ref, onMounted, onBeforeUnmount, reactive, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useIsPhone } from '@/composables/useIsPhone'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { cashApi, type CashRegister, type CashDocument, type CashDocumentStatus, type CashPurpose } from '@/api/cash'
 import { accountingApi } from '@/api/accounting'
 import { useSupplierStore } from '@/stores/supplier'
-import { cashErrorMessage, cashWarningMessage } from '@/api/cashErrors'
+import { cashErrorMessage, cashWarningAction, cashWarningMessage } from '@/api/cashErrors'
 import { canImportCashReceipts } from '@/composables/useCashIntake'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -48,6 +48,7 @@ const fetchDocumentInsights: FetchDocumentListInsights = options => cashApi.list
 const documentInsightContext = computed(() => JSON.stringify(documentParams()))
 const toast = useToast()
 const route = useRoute()
+const router = useRouter()
 
 const registers = ref<CashRegister[]>([])
 const documents = ref<CashDocument[]>([])
@@ -448,7 +449,7 @@ async function postDraft(d: CashDocument) {
   try {
     const res = await cashApi.postDocument(d.id)
     toast.success(t('cash.new_document') + ' ' + res.doc_number)
-    for (const w of res.warnings) toast.warning(cashWarningMessage(w, t))
+    for (const w of res.warnings) toast.warning(cashWarningMessage(w, t), cashWarningAction(w, t, router))
     await loadRegisters()
     await load()
   } catch (e: any) {

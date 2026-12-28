@@ -3727,7 +3727,7 @@ final class BankStatementAction
                 // z dob před evidencí plateb ji nemá, nově ano) — nevkládat duplicitně.
                 $existing = $pdo->prepare('SELECT id FROM invoice_payments WHERE bank_transaction_id = ?');
                 $existing->execute([$txId]);
-                if ($existing->fetchColumn() === false && $invAmount > 0) {
+                if ($existing->fetchColumn() === false && $invAmount > 0 && $txAmount > 0) {
                     $recorded = $this->payments->recordPayment($invoiceId, $invAmount, $postedAt, [
                         'source'              => 'bank',
                         'bank_transaction_id' => $txId,
@@ -3928,8 +3928,8 @@ final class BankStatementAction
     /**
      * Normalizuje výsledek BankPostingService::handleTransaction pro odpověď (M5).
      *
-     * @param array{action:string, reason?:string}|null $r
-     * @return array{action:string, reason?:string}|null
+     * @param array{action:string, reason?:string, warnings?:list<string>}|null $r
+     * @return array{action:string, reason?:string, warnings?:list<string>}|null
      */
     private function postingSummary(?array $r): ?array
     {
@@ -3939,6 +3939,9 @@ final class BankStatementAction
         $out = ['action' => (string) ($r['action'] ?? 'skipped')];
         if (isset($r['reason'])) {
             $out['reason'] = (string) $r['reason'];
+        }
+        if (!empty($r['warnings'])) {
+            $out['warnings'] = array_values($r['warnings']);
         }
         return $out;
     }
@@ -4769,6 +4772,9 @@ final class BankStatementAction
         // Vratka dodavatele: přijatý dobropis i konečná faktura s přeplatkem záloh
         // (záporná částka k úhradě, PurchaseRefundDocument).
         $creditRefund = \MyInvoice\Service\PurchaseInvoice\PurchaseRefundDocument::isRefundDocument($pi);
+        // Příchozí platba k běžné přijaté faktuře nebo záloze je vrácená úhrada: zbytek zvyšuje,
+        // doklad neuzavírá a druhou úhradou není.
+        $returnedPayment = !$creditRefund && (float) ($txRow['amount'] ?? 0) > 0;
         if ($creditRefund && (float) ($txRow['amount'] ?? 0) <= 0) {
             return Json::error(
                 $response,
@@ -4790,7 +4796,7 @@ final class BankStatementAction
             ]);
         }
 
-        if (!$creditRefund && empty(((array) ($request->getParsedBody() ?? []))[\MyInvoice\Service\Bank\DuplicatePaymentGuard::FORCE_FIELD])
+        if (!$creditRefund && !$returnedPayment && empty(((array) ($request->getParsedBody() ?? []))[\MyInvoice\Service\Bank\DuplicatePaymentGuard::FORCE_FIELD])
             && ($duplicate = (new \MyInvoice\Service\Bank\DuplicatePaymentGuard($this->db))
                 ->purchaseViolation($supplierId, $purchaseInvoiceId, $txId)) !== null) {
             return Json::error($response, \MyInvoice\Service\Bank\DuplicatePaymentGuard::CODE, $duplicate['message'], 409);
@@ -4896,7 +4902,7 @@ final class BankStatementAction
                     && abs((float) ($txRow['original_amount'] ?? 0)) >= 0.005
                     ? round(abs((float) $txRow['original_amount']), 2)
                     : null;
-                $settlesFully = $originalInDoc !== null
+                $settlesFully = !$returnedPayment && ($originalInDoc !== null
                     ? $originalInDoc >= round($remaining - 0.005, 2)
                     : FxPaymentSettlement::settlesRemaining(
                         $absAmount,
@@ -4905,7 +4911,7 @@ final class BankStatementAction
                         $docRate,
                         $txCurrency,
                         ($txRow['card_last4'] ?? null) !== null,
-                    );
+                    ));
             }
 
             // Mark purchase paid — jen pokud ještě není (ručně zaplacenou jen navážeme,
@@ -4920,7 +4926,7 @@ final class BankStatementAction
                 $paidInDocCurrency = $originalInDoc
                     ?? FxPaymentSettlement::amountInInvoiceCurrency($absAmount, $docCurrency, $docRate, $txCurrency, 0.0);
                 $partial = [
-                    'remaining' => round($remaining - $paidInDocCurrency, 2),
+                    'remaining' => round($remaining + ($returnedPayment ? 1 : -1) * $paidInDocCurrency, 2),
                     'currency'  => $docCurrency,
                 ];
             }
@@ -4983,6 +4989,9 @@ final class BankStatementAction
             $result['partial_payment'] = true;
             $result['remaining'] = $partial['remaining'];
             $result['currency'] = $partial['currency'];
+        }
+        if ($returnedPayment) {
+            $result['returned_payment'] = true;
         }
         return Json::ok($response, $result);
     }

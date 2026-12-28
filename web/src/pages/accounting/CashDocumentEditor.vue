@@ -18,7 +18,7 @@ import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { accountingApi, type ChartAccount, type PostingRuleMap } from '@/api/accounting'
 import { taxConstantsApi, type TaxConstantsYear } from '@/api/taxConstants'
 import { clientsApi, type Client, type ClientRoleFilter } from '@/api/clients'
-import { cashErrorMessage, cashWarningMessage } from '@/api/cashErrors'
+import { cashErrorMessage, cashWarningAction, cashWarningMessage } from '@/api/cashErrors'
 import { useToast } from '@/composables/useToast'
 import { useSupplierStore } from '@/stores/supplier'
 import { formatMoney } from '@/composables/useFormat'
@@ -877,7 +877,7 @@ async function save(post = true, next = false) {
           ? await cashApi.postDocument(editId.value, eetDeviceToSend.value)
           : await cashApi.postDocument(editId.value)
         toast.success(t('cash.new_document') + ' ' + res.doc_number)
-        for (const w of res.warnings) toast.warning(cashWarningMessage(w, t))
+        for (const w of res.warnings) toast.warning(cashWarningMessage(w, t), cashWarningAction(w, t, router))
       } else {
         toast.success(t('common.saved'))
       }
@@ -888,7 +888,7 @@ async function save(post = true, next = false) {
       await docDims.save(res.id)
       await attachPendingOriginal(res.id)
       toast.success(post ? t('cash.new_document') + ' ' + (res.doc_number ?? '') : t('common.saved'))
-      for (const w of res.warnings) toast.warning(cashWarningMessage(w, t))
+      for (const w of res.warnings) toast.warning(cashWarningMessage(w, t), cashWarningAction(w, t, router))
       if (next) {
         await startNextDocument()
         workEditor.saved(savedId, false)

@@ -83,6 +83,9 @@ final class BankTransactionPostingAction
             'document_no'      => $this->documentNo($supplierId, (int) $res['entry_id']),
             'rule_id'          => $res['rule_id'],
         ];
+        if (!empty($res['warnings'])) {
+            $out['warnings'] = $res['warnings'];
+        }
         if ($res['rule_hint'] !== null) {
             $out['similar'] = [
                 'count'         => (int) ($res['rule_hint']['previous_count'] ?? 0),
