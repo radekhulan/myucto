@@ -1254,7 +1254,7 @@ final class TaxConstants
             'bad_debt_small_receivable_limit' => 10000,
             'bad_debt_small_receivable_debtor_year_limit' => 20000,
             'bad_debt_small_receivable_months' => 6,
-            // § 23 odst. 3 písm. a) bod 12 ZDP — neuhrazený dluh se připočte k základu
+            // § 23 odst. 3 písm. a) bod 11 ZDP — neuhrazený dluh se připočte k základu
             // daně po tomto počtu měsíců od splatnosti.
             'unpaid_liability_aging_months' => 30,
             // § 38a odst. 5 ZDP — podíl příjmů ze závislé činnosti na základu daně: od
@@ -1456,7 +1456,7 @@ final class TaxConstants
             'bad_debt_small_receivable_limit' => 10000,
             'bad_debt_small_receivable_debtor_year_limit' => 20000,
             'bad_debt_small_receivable_months' => 6,
-            // § 23 odst. 3 písm. a) bod 12 ZDP — neuhrazený dluh se připočte k základu
+            // § 23 odst. 3 písm. a) bod 11 ZDP — neuhrazený dluh se připočte k základu
             // daně po tomto počtu měsíců od splatnosti.
             'unpaid_liability_aging_months' => 30,
             // § 38a odst. 5 ZDP — podíl příjmů ze závislé činnosti na základu daně: od
@@ -1668,7 +1668,7 @@ final class TaxConstants
             'bad_debt_small_receivable_limit' => 10000,
             'bad_debt_small_receivable_debtor_year_limit' => 20000,
             'bad_debt_small_receivable_months' => 6,
-            // § 23 odst. 3 písm. a) bod 12 ZDP — neuhrazený dluh se připočte k základu
+            // § 23 odst. 3 písm. a) bod 11 ZDP — neuhrazený dluh se připočte k základu
             // daně po tomto počtu měsíců od splatnosti.
             'unpaid_liability_aging_months' => 30,
             // § 38a odst. 5 ZDP — podíl příjmů ze závislé činnosti na základu daně: od

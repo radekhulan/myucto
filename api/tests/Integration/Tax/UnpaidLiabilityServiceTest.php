@@ -11,7 +11,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
- * § 23 odst. 3 písm. a) bod 12 ZDP — neuhrazené dluhy po 30 měsících, a protistrana
+ * § 23 odst. 3 písm. a) bod 11 ZDP — neuhrazené dluhy po 30 měsících, a protistrana
  * § 23 odst. 3 písm. c) bod 6 (snížení po úhradě).
  *
  * Matice daní z příjmů to vedla mezi vysokými riziky s přesnou formulací: systém data MÁ
@@ -327,6 +327,10 @@ final class UnpaidLiabilityServiceTest extends TestCase
         $this->db->pdo()->prepare('UPDATE purchase_invoices SET settled_outside_amount = 1210 WHERE id = ?')->execute([$id]);
 
         self::assertSame([], $this->service->preview($this->supplierId, self::YEAR, '2094-12-31')['rows']);
+
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'paid', paid_at = '2095-03-01' WHERE id = ?")->execute([$id]);
+        self::assertSame(1210.0, $this->service->preview($this->supplierId, self::YEAR, '2094-12-31')['net_delta'],
+            'Úhrada celého dokladu mimo evidenci platí ode dne úhrady.');
     }
 
     // ── fixtures ─────────────────────────────────────────────────────────────

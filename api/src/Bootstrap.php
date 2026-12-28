@@ -656,7 +656,7 @@ final class Bootstrap
                 $c->get(\MyInvoice\Repository\AccountingPeriodRepository::class),
                 $c->get(\MyInvoice\Service\Tax\Return\NonDeductibleCostsService::class),
                 $c->get(\MyInvoice\Service\Accounting\Closing\ClosingService::class),
-                // § 23/3/a/12 — rovněž volitelná, takže bez tohohle bindu by návrh
+                // § 23/3/a/11 — rovněž volitelná, takže bez tohohle bindu by návrh
                 // připočtení neuhrazených dluhů v produkci tiše nevznikl.
                 $c->get(\MyInvoice\Service\Tax\Return\UnpaidLiabilityService::class),
                 // § 23/7 — ze stejného důvodu: volitelný parametr PHP-DI neautowiruje,

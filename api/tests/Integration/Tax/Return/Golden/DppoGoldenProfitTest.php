@@ -48,7 +48,7 @@ final class DppoGoldenProfitTest extends DppoGoldenTestCase
         $this->post('2025-08-31', [['549', '211', 8000]], 'Manko v pokladně');
 
         $return = $this->draft(self::YEAR, ['manual_increase_items' => [
-            ['text' => 'Neuhrazený závazek 30 měsíců po splatnosti (§ 23/3/a/12)', 'amount' => 15250],
+            ['text' => 'Neuhrazený závazek 30 měsíců po splatnosti (§ 23/3/a/11)', 'amount' => 15250],
         ]]);
         $xml = $this->xml(self::YEAR);
 

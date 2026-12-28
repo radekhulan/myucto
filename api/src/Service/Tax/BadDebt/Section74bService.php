@@ -472,6 +472,7 @@ final class Section74bService
     {
         // Zápočty posuzujeme k rozhodnému dni stejným pravidlem jako v saldokontu.
         $offsetPaid = PurchaseSettledExpr::offsetSettledAsOf('pi');
+        $outsidePaid = PurchaseSettledExpr::outsideSettledAsOf('pi');
         $bankAmount = PurchaseSettledExpr::bankAmountSql('pm', 'bt', 'bs', 'pi', 'cur');
         $cashAmount = PurchaseSettledExpr::cashAmountSql('cd', 'pi', 'cur');
         $vendorDic = VatLedgerService::purchaseCounterpartyDicExpr($this->db, 'pi', 'c');
@@ -487,7 +488,7 @@ final class Section74bService
                     pi.vat_classification_code, pi.vat_deduction, pi.vat_deduction_percent,
                     c.company_name AS vendor_name, {$vendorDic} AS vendor_dic,
                     alloc.claimed_alloc, alloc.alloc_count,
-                    ({$offsetPaid}) AS offset_paid,
+                    ({$offsetPaid}) + {$outsidePaid} AS offset_paid,
                     (SELECT COALESCE(SUM({$bankAmount}), 0)
                        FROM payment_matches pm
                        JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
@@ -530,7 +531,7 @@ final class Section74bService
                 AND {$payerAtTaxDate} = 1
            ORDER BY pi.due_date, pi.id";
         $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute([...array_fill(0, 7, $periodEnd), $supplierId, $supplierId, $periodEnd]);
+        $stmt->execute([...array_fill(0, 8, $periodEnd), $supplierId, $supplierId, $periodEnd]);
         return $stmt->fetchAll(\PDO::FETCH_ASSOC);
     }
 

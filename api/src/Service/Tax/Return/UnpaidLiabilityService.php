@@ -11,7 +11,7 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
 
 /**
- * Neuhrazené dluhy po 30 měsících — § 23 odst. 3 písm. a) bod 12 ZDP a protistrana
+ * Neuhrazené dluhy po 30 měsících — § 23 odst. 3 písm. a) bod 11 ZDP a protistrana
  * § 23 odst. 3 písm. c) bod 6.
  *
  * Systém data MĚL (splatnost přijatých faktur i stav úhrady), dopočet ale nedělal a ani
@@ -30,7 +30,7 @@ use MyInvoice\Support\Sql\PurchaseSettledExpr;
  *
  * ── Systém NEPŘIPOČÍTÁVÁ sám ────────────────────────────────────────────────────────
  * {@see preview()} je read-only NÁVRH — stejně jako u ostatních položek § 23 ho účetní
- * zváží a potvrdí. Důvod není opatrnost, ale zákon: bod 12 má výjimky, které z účetních
+ * zváží a potvrdí. Důvod není opatrnost, ale zákon: bod 11 má výjimky, které z účetních
  * dat rozpoznat nelze — dluhy z titulu, u nějž výdaj nebyl daňově uznatelný, dluhy
  * v insolvenci, ze smluvních sankcí, z úvěrů a zápůjček. Automatické připočtení by
  * u firmy s takovým dluhem nadhodnotilo základ, což je stejná chyba jako dnešní
@@ -137,7 +137,7 @@ final class UnpaidLiabilityService
         $warnings = [];
         if ($agedCount > 0) {
             $warnings[] = sprintf(
-                'Nalezeno %d neuhrazených dluhů po %d měsících od splatnosti (§ 23 odst. 3 písm. a) bod 12). '
+                'Nalezeno %d neuhrazených dluhů po %d měsících od splatnosti (§ 23 odst. 3 písm. a) bod 11). '
                     . 'Systém je NEPŘIPOČÍTÁVÁ sám — z výčtu vylučte dluhy, u kterých výdaj nebyl daňově '
                     . 'uznatelný, dluhy v insolvenci, ze smluvních sankcí a z úvěrů a zápůjček; ty se '
                     . 'z účetních dat rozpoznat nedají.',
@@ -301,6 +301,7 @@ final class UnpaidLiabilityService
         $bankAmount = PurchaseSettledExpr::bankAmountSql('pm', 'bt', 'bs', 'pi', 'dcur');
         $cashAmount = PurchaseSettledExpr::cashAmountSql('cd', 'pi', 'dcur');
         $offsetPaid = PurchaseSettledExpr::offsetSettledAsOf('pi');
+        $outsidePaid = PurchaseSettledExpr::outsideSettledAsOf('pi');
         $sql =
             "SELECT pi.id, pi.due_date, pi.status, pi.paid_at, pi.vendor_invoice_number,
                     c.company_name AS vendor_name,
@@ -339,7 +340,7 @@ final class UnpaidLiabilityService
                       WHERE cd.supplier_id = pi.supplier_id AND cd.purchase_invoice_id = pi.id
                         AND cd.issue_date <= ?
                     ) AS cash_paid,
-                    ({$offsetPaid}) + pi.settled_outside_amount AS offset_paid
+                    ({$offsetPaid}) + {$outsidePaid} AS offset_paid
                FROM purchase_invoices pi
                JOIN clients c ON c.id = pi.vendor_id
                JOIN currencies dcur ON dcur.id = pi.currency_id
@@ -351,7 +352,7 @@ final class UnpaidLiabilityService
            ORDER BY pi.due_date, pi.id";
 
         $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute([...array_fill(0, 7, $asOf), $supplierId, $asOf]);
+        $stmt->execute([...array_fill(0, 8, $asOf), $supplierId, $asOf]);
 
         return $stmt->fetchAll(\PDO::FETCH_ASSOC);
     }

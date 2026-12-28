@@ -136,7 +136,7 @@ final class TaxConstantsTest extends TestCase
 
     /**
      * Audit 2026-08 kategorie B ("patří do roční sady") — hodnoty přesunuté z PHP
-     * literálů (§8a/§8c ZoR, §46, §23/3/a/12, §38a, §74b, §79, §78/§78a, §148 DŘ,
+     * literálů (§8a/§8c ZoR, §46, §23/3/a/11, §38a, §74b, §79, §78/§78a, §148 DŘ,
      * §30, §110f, §94) musí být pro všechny existující ročníky přítomné a mít
      * dnes platnou hodnotu (historicky se neměnily).
      */

@@ -270,6 +270,17 @@ final class PurchaseSettledExpr
     }
 
     /**
+     * Úhrada mimo evidenci k rozhodnému dni. Vlastní datum nenese, proto se počítá od počátku.
+     * Jen kryje-li celý doklad, určuje její den `paid_at`.
+     * Obsahuje JEDEN placeholder: `asOf`.
+     */
+    public static function outsideSettledAsOf(string $alias = 'pi'): string
+    {
+        $a = $alias === '' ? '' : $alias . '.';
+        return "IF(DATE({$a}paid_at) > ? AND {$a}settled_outside_amount >= {$a}amount_to_pay - 0.01, 0, {$a}settled_outside_amount)";
+    }
+
+    /**
      * Zbytek k úhradě = `amount_to_pay` − {@see settled()}. Záporný nevzniká sám od sebe,
      * ale přeplatek (banka poslala víc) ho udělat může — volající si ho ořízne, když
      * potřebuje „kolik ještě smím započíst".

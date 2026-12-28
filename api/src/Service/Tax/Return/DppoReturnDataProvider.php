@@ -53,7 +53,7 @@ final class DppoReturnDataProvider
         // Volitelná (autowired v produkci) — zdroj náhledů závěrkových operací pro projekci VH.
         // V unit testech nad SQLite se nepředává (null → projekce se přeskočí, ostatní podklady jedou).
         private readonly ?ClosingService $closing = null,
-        // § 23/3/a/12 — volitelná ze stejného důvodu: bez ní se návrh jen přeskočí
+        // § 23/3/a/11 — volitelná ze stejného důvodu: bez ní se návrh jen přeskočí
         // a ostatní podklady dojedou (unit testy nad SQLite ledger tabulku nemají).
         private readonly ?UnpaidLiabilityService $unpaidLiabilities = null,
         // § 23/7 — volitelná ze stejného důvodu jako předchozí dvě.
@@ -174,7 +174,7 @@ final class DppoReturnDataProvider
         $suggestions = [
             'addbacks' => array_merge($this->addbackSuggestions($supplierId, $startsOn, $endsOn), $securitiesSuggestion),
             'deductions' => $this->deductionSuggestions($supplierId, $startsOn, $endsOn),
-            // § 23/3/a/12 — dluhy po 30 měsících. Systém je NEPŘIPOČÍTÁVÁ sám: bod 12 má
+            // § 23/3/a/11 — dluhy po 30 měsících. Systém je NEPŘIPOČÍTÁVÁ sám: bod 11 má
             // výjimky, které z účetních dat rozpoznat nelze (nedaňový titul, insolvence,
             // sankce, úvěry). Automatika by nadhodnotila základ — stejná chyba jako
             // dnešní podhodnocení, jen opačným směrem.
@@ -442,7 +442,7 @@ final class DppoReturnDataProvider
      * @return list<array{key:string,account_code:string,amount:float,hint_key:string}>
      */
     /**
-     * FEATURE — návrh připočtení neuhrazených dluhů po 30 měsících (§ 23/3/a/12) a jejich
+     * FEATURE — návrh připočtení neuhrazených dluhů po 30 měsících (§ 23/3/a/11) a jejich
      * snížení po úhradě (§ 23/3/c/6). Bez služby (unit testy bez ledger tabulky) vrací
      * prázdný návrh, aby ostatní podklady dojely.
      *

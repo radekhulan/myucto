@@ -248,6 +248,20 @@ final class Section74bServiceTest extends TestCase
         self::assertSame(-34.54, $november[$id]['delta']);
     }
 
+    public function testAmountSettledOutsideEvidenceIsNotUnpaid(): void
+    {
+        $partial = $this->seed('PF-OUTSIDE-PART', '2025-01-15', 2100.0, 12100.0);
+        $full = $this->seed('PF-OUTSIDE-FULL', '2025-01-15', 2100.0, 12100.0);
+        $set = $this->db->pdo()->prepare('UPDATE purchase_invoices SET settled_outside_amount = ?, status = ?, paid_at = ? WHERE id = ?');
+        $set->execute([6050, 'received', null, $partial]);
+        $set->execute([12100, 'paid', '2025-09-10', $full]);
+
+        $august = $this->previewRows(2025, 8);
+        self::assertSame(1050.0, $august[$partial]['target_reduction']);
+        self::assertSame(2100.0, $august[$full]['target_reduction'], 'Uhrazeno až v září.');
+        self::assertArrayNotHasKey($full, $this->previewRows(2025, 9));
+    }
+
     private function accountOffset(int $invoiceId, string $date, float $amount): void
     {
         $pdo = $this->db->pdo();
