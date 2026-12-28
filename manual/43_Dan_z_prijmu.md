@@ -105,7 +105,7 @@ Pravidla výpočtu poslední známé daně jsou v [§ 43.11.13](#431113-opravne-
 2. Otevřete kartu **Zálohy na daň a pojistné**. Předpisy záloh na příští rok se založí automaticky, případně je vyvoláte tlačítkem **Vygenerovat předpisy**. Aplikace ohlásí rok a počet předpisů. Uvidíte je, když na tento rok přepnete a na kartě kliknete na **Spočítat**; u právnické osoby jsou i v přehledu na kartě **Rozhodnutí FÚ o zálohách**. Zálohy pro rok bez finalizace minulého přiznání vytvoříte tlačítkem v části **Zálohy pro tento rok**.
 3. Změnil-li výši záloh finanční úřad rozhodnutím, zadejte ho na kartě **Rozhodnutí FÚ o zálohách** (viz [§ 43.11.8](#43118-zalohy-na-dan-a-pojistne)).
 4. Po úhradě záloh klikněte na **Spárovat platby**. Aplikace v bankovních výpisech najde odchozí úhrady, označí předpisy jako zaplacené a předvyplní zaplacené zálohy do rozpracovaného přiznání nebo přehledu daného roku.
-5. Platbu, kterou párování nenašlo, potvrďte ručně tlačítkem **Potvrdit úhradu** u předpisu. Všechny najednou potvrdíte tlačítkem **Vše zaplaceno**.
+5. Platbu, kterou párování nenašlo, potvrďte ručně tlačítkem **Potvrdit úhradu** u předpisu a zadejte skutečně zaplacenou částku a den. Všechny v předepsané výši najednou potvrdíte tlačítkem **Vše zaplaceno**.
 
 **Jak poznáte, že je hotovo:** Předpisy mají stav **Zaplaceno** nebo **Uhrazeno**. Nejbližší splatnosti vidíte také na widgetu **Nadcházející zálohy na daň a pojistné** na Přehledu.
 
@@ -756,8 +756,17 @@ přiznání / přehledu daného roku. Výsledek se ukáže nad tabulkou předpis
 párují i samy při otevření rozpracovaného řádného přiznání, aplikace pak ohlásí, kolik jich je v tabulce
 spárovaných. Platbu daně s výrazně jinou částkou, než je předepsaná, jen ohlásí a nespáruje. Patří-li
 k záloze, upravte u předpisu částku na zaplacenou a spárujte platby znovu. Předpis první zálohy
-v období (u kalendářního roku březnové) bývá v tabulce předchozího roku: částku upravte tam a platby párujte v roce, do kterého splatnost patří. Tlačítko **Potvrdit úhradu**
-by zapsalo předepsanou částku. Pojistné s jinou částkou se spáruje, ale do přiznání se nezapočítá. Nejbližší splatnosti ukazuje i **widget na Přehledu** (dashboard).
+v období (u kalendářního roku březnové) bývá v tabulce předchozího roku: částku upravte tam a platby párujte v roce, do kterého splatnost patří. 
+Platbu, která v bance není nebo se nespárovala, zapíšete tlačítkem **Potvrdit úhradu**. Pole **Zaplacená částka**
+a **Datum úhrady** jsou předvyplněná předpisem a splatností, upravte je podle skutečné platby. Do přiznání se
+započte zaplacená částka, ne předepsaná.
+
+Pojistné s jinou částkou se spáruje, ale do přiznání se nezapočítá, dokud ho neověříte. Tlačítkem **Potvrdit**
+s částkou započtete platbu ve skutečné výši. Tlačítkem **Zrušit spárování** se předpis vrátí mezi nezaplacené
+a zaplacené zálohy předvyplněné v rozpracovaném přiznání se sníží. Aplikace si zrušení pamatuje a tutéž platbu už sama nepřiřadí.
+Znovu ji spáruje jen tlačítko **Spárovat platby**, a to při shodné částce. Údaj, který jste do přiznání zadali ručně, se nemění.
+
+Nejbližší splatnosti ukazuje i **widget na Přehledu** (dashboard).
 Zálohy se **nepárují na doklady**, jen na bankovní pohyby - proto je nutné mít naimportované výpisy.
 
 **Které zálohy na daň se do přiznání započtou** (§ 38a odst. 1 ZDP):
@@ -773,7 +782,7 @@ Zálohy se **nepárují na doklady**, jen na bankovní pohyby - proto je nutné 
 
 Zálohy OSVČ na sociální a zdravotní pojištění se dál sčítají podle roku předpisu.
 
-Karta **Rozhodnutí FÚ o zálohách** (§ 174 DŘ) umožní zadat rozhodnutí finančního úřadu o změně výše záloh na daň napříč roky. Každé rozhodnutí platí pro zvolené období (**Účinnost OD** až **Účinnost DO**, případně otevřený konec): uvnitř období se zálohy počítají podle rozhodnutí (výše a periodicita), mimo něj podle predikce z přiznání (§ 38a). Rozsahy se nesmí překrývat. Výši zálohy zadejte kladně; nula znamená, že se zálohy neplatí. Prázdnou, zápornou, nečíselnou nebo příliš vysokou částku ani neexistující datum aplikace neuloží. Předpisy vzniknou pro první rok rozhodnutí a při zadaném konci i pro další roky, nejdál do roku 2050. U otevřeného konce předpisy každého dalšího roku založíte na kartě **Zálohy na daň a pojistné** tlačítkem **Zálohy pro tento rok**. Změna nebo smazání rozhodnutí přepočte nezaplacené předpisy ve všech rocích, kterých se týká, i ty s ručně upravenou výší; zaplacené zůstanou. Změna samotné poznámky předpisy nepřepočte. Zůstala-li u předpisů stará výše, protože předchozí přiznání nešlo spočítat, odstraňte příčinu a na kartě **Zálohy na daň a pojistné** použijte v dotčeném roce **Zálohy pro tento rok**. Karta ukazuje i předpis placení záloh napříč roky se stavem úhrady, který se určuje automaticky spárováním s bankovními platbami.
+Karta **Rozhodnutí FÚ o zálohách** (§ 174 DŘ) umožní zadat rozhodnutí finančního úřadu o změně výše záloh na daň napříč roky. Každé rozhodnutí platí pro zvolené období (**Účinnost OD** až **Účinnost DO**, případně otevřený konec): uvnitř období se zálohy počítají podle rozhodnutí (výše a periodicita), mimo něj podle predikce z přiznání (§ 38a). Rozsahy se nesmí překrývat. Výši zálohy zadejte kladně; nula znamená, že se zálohy neplatí. Prázdnou, zápornou, nečíselnou nebo příliš vysokou částku ani neexistující datum aplikace neuloží. Předpisy vzniknou pro první rok rozhodnutí a při zadaném konci i pro další roky, nejdál do roku 2050. U otevřeného konce předpisy každého dalšího roku založíte na kartě **Zálohy na daň a pojistné** tlačítkem **Zálohy pro tento rok**. Změna nebo smazání rozhodnutí přepočte nezaplacené předpisy ve všech rocích, kterých se týká, i ty s ručně upravenou výší; zaplacené zůstanou. Změna samotné poznámky předpisy nepřepočte. Nepodaří-li se některý rok přepočítat (například chybí daňové konstanty), rozhodnutí se uloží a předpisy toho roku zůstanou v původní výši. Upozornění nahoře na stránce rok i důvod vypíše. Příčinu odstraňte a klikněte na **Zopakovat přepočet**; stejně poslouží i tlačítko **Zálohy pro tento rok** v dotčeném roce. Karta ukazuje i předpis placení záloh napříč roky se stavem úhrady, který se určuje automaticky spárováním s bankovními platbami.
 
 > [!TIP]
 > QR platba záloh není součástí. Předpis slouží jako plánovací a párovací pomůcka.

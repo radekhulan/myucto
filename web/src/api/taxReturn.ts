@@ -232,6 +232,29 @@ export interface AdvanceOverrideInput {
   source?: 'fu_decision' | 'manual'
 }
 
+/** Rok, jehož předpisy se po změně rozhodnutí nepřepočítaly; zůstaly v původní výši. */
+export interface AdvanceRebuildFailure {
+  year: number
+  code: string
+  message: string
+}
+
+/** Výsledek přepočtu předpisů po změně nebo smazání rozhodnutí. */
+export interface AdvanceRebuildResult {
+  recalculated_years: number[]
+  failed_years: AdvanceRebuildFailure[]
+}
+
+/** Výsledek potvrzení nebo zrušení úhrady; `totals` jsou započtené zaplacené zálohy. */
+export interface AdvancePaymentResult {
+  schedules: AdvanceSchedule[]
+  totals: Record<AdvanceKind, number>
+  applied: AdvanceKind[]
+  skipped_existing: AdvanceKind[]
+  conflict: boolean
+  return_prefilled: boolean
+}
+
 // #46 — globální přehled: rozhodnutí FÚ napříč roky + předpis placení záloh napříč roky.
 export interface AdvanceOverridesOverview {
   overrides: AdvanceOverride[]
@@ -526,15 +549,15 @@ export const taxReturnApi = {
     api.get<AdvanceOverridesOverview>(`/tax-return/${type}/${year}/advances/overrides`).then(r => r.data),
 
   createAdvanceOverride: (type: TaxpayerType, year: number, body: AdvanceOverrideInput) =>
-    api.post<AdvanceOverridesOverview & { override: AdvanceOverride }>(
+    api.post<AdvanceOverridesOverview & AdvanceRebuildResult & { override: AdvanceOverride }>(
       `/tax-return/${type}/${year}/advances/overrides`, body).then(r => r.data),
 
   updateAdvanceOverrideEntry: (type: TaxpayerType, year: number, id: number, body: AdvanceOverrideInput) =>
-    api.put<AdvanceOverridesOverview & { override: AdvanceOverride }>(
+    api.put<AdvanceOverridesOverview & AdvanceRebuildResult & { override: AdvanceOverride }>(
       `/tax-return/${type}/${year}/advances/overrides/${id}`, body).then(r => r.data),
 
   deleteAdvanceOverrideEntry: (type: TaxpayerType, year: number, id: number) =>
-    api.delete<AdvanceOverridesOverview & { deleted: boolean }>(
+    api.delete<AdvanceOverridesOverview & AdvanceRebuildResult & { deleted: boolean }>(
       `/tax-return/${type}/${year}/advances/overrides/${id}`).then(r => r.data),
 
   // #43 bod 3 — ruční úprava výše a potvrzení úhrad.
@@ -542,11 +565,11 @@ export const taxReturnApi = {
     api.post<{ schedules: AdvanceSchedule[] }>(`/tax-return/${type}/${year}/advances/${scheduleId}/amount`, { amount }).then(r => r.data),
 
   confirmAdvance: (type: TaxpayerType, year: number, scheduleId: number, amount?: number, paidOn?: string) =>
-    api.post<{ schedules: AdvanceSchedule[]; return_prefilled: boolean }>(
+    api.post<AdvancePaymentResult>(
       `/tax-return/${type}/${year}/advances/${scheduleId}/confirm`, { amount, paid_on: paidOn }).then(r => r.data),
 
   unconfirmAdvance: (type: TaxpayerType, year: number, scheduleId: number) =>
-    api.post<{ schedules: AdvanceSchedule[] }>(`/tax-return/${type}/${year}/advances/${scheduleId}/unconfirm`, {}).then(r => r.data),
+    api.post<AdvancePaymentResult>(`/tax-return/${type}/${year}/advances/${scheduleId}/unconfirm`, {}).then(r => r.data),
 
   confirmAllAdvances: (type: TaxpayerType, year: number, kind?: AdvanceKind) =>
     api.post<{ schedules: AdvanceSchedule[]; confirmed: number; return_prefilled: boolean }>(

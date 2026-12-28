@@ -37596,6 +37596,7 @@ paths:
     post:
       tags: [TaxReturn]
       summary: Vytvoří rozhodnutí FÚ (§174) s rozsahem OD-DO
+      description: 'Rozhodnutí se uloží, i když předpisy některého roku nejde přepočítat. Takové roky vyjmenuje `failed_years`.'
       requestBody:
         required: true
         content:
@@ -37613,6 +37614,7 @@ paths:
               schema:
                 allOf:
                   - $ref: '#/components/schemas/TaxAdvanceOverridesOverview'
+                  - $ref: '#/components/schemas/TaxAdvanceRebuildResult'
                   - type: object
                     required: [override]
                     properties:
@@ -37637,8 +37639,9 @@ paths:
         `effective_to` znamená bez konce platnosti.
         Změna výše, periodicity nebo účinnosti přepočte nezaplacené předpisy dotčených roků, i ty s ručně upravenou
         výší; zaplacené zůstanou. Změna jen `note` nebo `source` předpisy nepřepočte.
-        Rok, jehož předchozí přiznání nejde spočítat, zůstane s původními předpisy a odpověď je přesto 200. Po odstranění
-        příčiny je obnoví `POST /api/v1/tax-return/{type}/{year}/advances/generate-period`.
+        Rok, jehož předchozí přiznání nejde spočítat, zůstane s původními předpisy a odpověď je přesto 200. Takové roky
+        i s důvodem vyjmenuje `failed_years`. Po odstranění příčiny je obnoví
+        `POST /api/v1/tax-return/{type}/{year}/advances/generate-period`.
       requestBody:
         content:
           application/json:
@@ -37652,6 +37655,7 @@ paths:
               schema:
                 allOf:
                   - $ref: '#/components/schemas/TaxAdvanceOverridesOverview'
+                  - $ref: '#/components/schemas/TaxAdvanceRebuildResult'
                   - type: object
                     required: [override]
                     properties:
@@ -37664,6 +37668,7 @@ paths:
     delete:
       tags: [TaxReturn]
       summary: Smaže rozhodnutí FÚ (§174) podle ID
+      description: 'Předpisy dotčených roků se přepočtou zpět podle přiznání. Roky, které přepočítat nejde, zůstanou v původní výši a vyjmenuje je `failed_years`.'
       responses:
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200':
@@ -37673,6 +37678,7 @@ paths:
               schema:
                 allOf:
                   - $ref: '#/components/schemas/TaxAdvanceOverridesOverview'
+                  - $ref: '#/components/schemas/TaxAdvanceRebuildResult'
                   - type: object
                     required: [deleted]
                     properties:
@@ -37739,22 +37745,27 @@ paths:
       - { in: path, name: scheduleId, required: true, schema: { type: integer } }
     post:
       tags: [TaxReturn]
-      summary: Ručně potvrdí úhradu zálohy (bez párování s bankou)
+      summary: Potvrdí úhradu zálohy ve skutečné výši
+      description: |
+        Nezaplacený předpis se označí za ručně zaplacený zadanou částkou a dnem.
+        Předpis spárovaný s bankovní platbou v jiné výši (`match_confidence: uncertain`) se potvrdí částkou a dnem z banky,
+        vazba na platbu zůstane. Jinou částku ani den k němu zapsat nejde, nejdřív zrušte spárování (`…/unconfirm`).
+        Zaplacené zálohy se předvyplní do rozpracovaného přiznání roku.
       requestBody:
         content:
           application/json:
             schema:
               type: object
               properties:
-                amount: { type: [number, "null"], exclusiveMinimum: 0, maximum: 999999999999.99, description: 'Skutečně zaplacená částka. Chybějící, prázdná nebo `null` = předepsaná.' }
-                paid_on: { type: [string, "null"], format: date, description: 'Den úhrady, existující datum. Chybějící, prázdný nebo `null` = splatnost.' }
+                amount: { type: [number, "null"], exclusiveMinimum: 0, maximum: 999999999999.99, description: 'Skutečně zaplacená částka. Chybějící, prázdná nebo `null` = předepsaná, u spárované platby částka z banky.' }
+                paid_on: { type: [string, "null"], format: date, description: 'Den úhrady, existující datum. Chybějící, prázdný nebo `null` = splatnost, u spárované platby den z banky.' }
       responses:
-        '200': { description: OK, content: { application/json: { schema: { type: object } } } }
+        '200': { description: Předpisy roku po změně a předvyplnění přiznání, content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvancePaymentResult' } } } }
         '400': { description: Neplatný typ/rok }
-        '422': { description: '`advance_amount_invalid`: částka je nulová, záporná, nečíselná nebo nad 999 999 999 999,99. `advance_paid_on_invalid`: `paid_on` není existující datum ve tvaru RRRR-MM-DD. Úhrada se nepotvrdila', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: '`advance_amount_invalid`: částka je nulová, záporná, nečíselná nebo nad 999 999 999 999,99. `advance_paid_on_invalid`: `paid_on` není existující datum ve tvaru RRRR-MM-DD. `advance_payment_bank_mismatch`: částka nebo datum se liší od spárované platby z banky. Úhrada se nepotvrdila, pole s chybou vyjmenuje `error.fields`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'Záloha je už potvrzená. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: '`not_planned`: záloha je už zaplacená. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/{scheduleId}/unconfirm:
     parameters:
@@ -37764,13 +37775,17 @@ paths:
       - { in: path, name: scheduleId, required: true, schema: { type: integer } }
     post:
       tags: [TaxReturn]
-      summary: Vrátí potvrzenou zálohu zpět do stavu "planned"
+      summary: Zruší úhradu zálohy, ruční i spárovanou s bankou
+      description: |
+        Předpis se vrátí do stavu `planned` a předvyplněné zaplacené zálohy v rozpracovaném přiznání se sníží.
+        Bankovní platbu, jejíž spárování se zrušilo, už párování při čtení nepoužije. `POST …/advances/match` ji spáruje
+        jen s předpisem, na který částkou přesně sedí.
       responses:
-        '200': { description: OK, content: { application/json: { schema: { type: object } } } }
+        '200': { description: Předpisy roku po změně a předvyplnění přiznání, content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvancePaymentResult' } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'Záloha není ve stavu confirmed. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: '`not_paid`: záloha není zaplacená. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/payroll/people:
     get:
@@ -62940,6 +62955,38 @@ components:
         conflict: { type: boolean, description: 'Přiznání mezitím změnil někdo jiný, zálohy se do něj nezapsaly.' }
         return_prefilled: { type: boolean, description: Do rozpracovaného přiznání se zapsala aspoň jedna částka. }
         confirmed: { type: integer, description: Počet nově potvrzených předpisů. }
+    TaxAdvancePaymentResult:
+      type: object
+      required: [schedules, totals, applied, skipped_existing, conflict, return_prefilled]
+      properties:
+        schedules: { type: array, items: { $ref: '#/components/schemas/TaxAdvanceSchedule' } }
+        totals:
+          type: object
+          description: Zaplacené zálohy podle druhu, které se počítají do přiznání.
+          required: [tax, social, health]
+          properties:
+            tax: { type: number }
+            social: { type: number }
+            health: { type: number }
+        applied: { type: array, items: { type: string, enum: [tax, social, health] }, description: Druhy předvyplněné do rozpracovaného přiznání. }
+        skipped_existing: { type: array, items: { type: string, enum: [tax, social, health] }, description: 'Druhy se zaplacenými zálohami, které se do přiznání nezapsaly, protože v něm je ruční hodnota, přiznání není rozpracované nebo ho mezitím změnil někdo jiný.' }
+        conflict: { type: boolean, description: 'Přiznání mezitím změnil někdo jiný, zálohy se do něj nezapsaly.' }
+        return_prefilled: { type: boolean, description: Do rozpracovaného přiznání se zapsala aspoň jedna částka. }
+    TaxAdvanceRebuildResult:
+      type: object
+      required: [recalculated_years, failed_years]
+      properties:
+        recalculated_years: { type: array, items: { type: integer }, description: 'Roky, jejichž nezaplacené předpisy se podle rozhodnutí přepočetly. Prázdné, když změna přepočet nepotřebovala.' }
+        failed_years:
+          type: array
+          description: 'Roky, které přepočítat nešlo. Jejich předpisy zůstaly beze změny.'
+          items:
+            type: object
+            required: [year, code, message]
+            properties:
+              year: { type: integer, description: 'Rok, na který se zálohy platí. Vychází z přiznání za předchozí rok.' }
+              code: { type: string, description: 'Kód důvodu, například `missing_tax_constants`. `server_error` = neočekávaná chyba, podrobnosti jsou v logu serveru.' }
+              message: { type: string }
     TaxAdvanceOverridesOverview:
       type: object
       required: [overrides, schedules]

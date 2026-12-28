@@ -31,6 +31,7 @@ const m = vi.hoisted(() => ({
   confirmAllAdvances: vi.fn(),
   confirmAdvance: vi.fn(),
   createAdvanceOverride: vi.fn(),
+  updateAdvanceOverrideEntry: vi.fn(),
   deleteAdvanceOverrideEntry: vi.fn(),
   advances: vi.fn(),
 }))
@@ -49,6 +50,7 @@ vi.mock('@/api/taxReturn', () => ({
     confirmAllAdvances: m.confirmAllAdvances,
     confirmAdvance: m.confirmAdvance,
     createAdvanceOverride: m.createAdvanceOverride,
+    updateAdvanceOverrideEntry: m.updateAdvanceOverrideEntry,
     deleteAdvanceOverrideEntry: m.deleteAdvanceOverrideEntry,
     prefinalizeCheck: m.prefinalizeCheck,
     saveOpeningLoss: m.saveOpeningLoss,
@@ -151,6 +153,7 @@ function link(w: VueWrapper, testid: string) {
 
 describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
   beforeEach(() => {
+    sessionStorage.clear()
     m.advances.mockReset().mockResolvedValue({ schedules: [] })
     m.route = reactive({ query: { type: 'po', year: '2025' } })
     m.listPeriods.mockReset().mockResolvedValue([])
@@ -976,6 +979,111 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
         await running
         await flushPromises()
         expect(m.get).toHaveBeenCalledTimes(1)
+      })
+
+      describe('skutečně zaplacená částka', () => {
+        const paid = (extra: object) => ({ ...row(1, '2025-06-15'), status: 'paid', paid_amount: 60, paid_on: '2025-06-10', paid_source: 'bank', ...extra })
+        async function rowsPage(schedules: object[]) {
+          m.advances.mockResolvedValue({ schedules })
+          m.confirmAdvance.mockReset()
+          m.unconfirmAdvance.mockReset()
+          const w = await mountPage(makeState('po'))
+          await (w.vm as unknown as { reloadAdvances: () => Promise<void> }).reloadAdvances()
+          await flushPromises()
+          m.get.mockClear()
+          return w
+        }
+
+        it('potvrzení nabídne předpis a splatnost, odešle upravenou částku a nezahodí rozepsané změny', async () => {
+          const w = await rowsPage([row(1, '2025-06-15'), row(2, '2025-12-15')])
+          const page = w.vm as unknown as { inputs: Record<string, unknown> }
+          page.inputs.notes = 'Rozepsaná poznámka'
+          await w.findAll('[data-testid=advance-confirm]')[0].trigger('click')
+          expect(m.confirmAdvance).not.toHaveBeenCalled()
+          const amount = w.get('[data-testid=advance-payment-amount]')
+          expect((amount.element as HTMLInputElement).value).toBe('100')
+          await amount.setValue('60')
+          m.confirmAdvance.mockResolvedValue({ schedules: [paid({ paid_source: 'manual', match_confidence: 'exact' })], return_prefilled: true })
+          await w.get('[data-testid=advance-payment-form]').trigger('submit')
+          await flushPromises()
+          expect(m.confirmAdvance).toHaveBeenCalledWith('po', 2025, 1, 60, '2025-06-15')
+          expect(m.get).toHaveBeenCalledTimes(1)
+          expect(page.inputs.notes).toBe('Rozepsaná poznámka')
+          expect(w.find('[data-testid=advance-payment-form]').exists()).toBe(false)
+        })
+
+        it('chybu serveru ukáže u pole a formulář nechá otevřený', async () => {
+          const w = await rowsPage([row(1, '2025-06-15')])
+          await w.get('[data-testid=advance-confirm]').trigger('click')
+          m.confirmAdvance.mockRejectedValue({ response: { data: { error: { message: 'Obecná hláška', fields: { amount: 'Synthetic amount error' } } } } })
+          await w.get('[data-testid=advance-payment-form]').trigger('submit')
+          await flushPromises()
+          expect(w.get('[data-testid=amount-error]').text()).toBe('Synthetic amount error')
+        })
+
+        it('platbu z banky s jinou částkou jde potvrdit ve skutečné výši nebo zrušit, jistou jen zrušit', async () => {
+          const w = await rowsPage([paid({ match_confidence: 'uncertain' })])
+          expect(w.find('[data-testid=advance-uncertain]').exists()).toBe(true)
+          m.confirmAdvance.mockResolvedValue({ schedules: [paid({ match_confidence: 'exact' })], return_prefilled: true })
+          await w.get('[data-testid=advance-confirm-bank]').trigger('click')
+          await flushPromises()
+          expect(m.confirmAdvance).toHaveBeenCalledWith('po', 2025, 1, undefined, undefined)
+          expect(w.find('[data-testid=advance-confirm-bank]').exists()).toBe(false)
+          expect(w.get('[data-testid=advance-unconfirm]').text()).toBe('taxReturn.advance_unmatch')
+          m.get.mockClear()
+          m.unconfirmAdvance.mockResolvedValue({ schedules: [row(1, '2025-06-15')], return_prefilled: true })
+          await w.get('[data-testid=advance-unconfirm]').trigger('click')
+          await flushPromises()
+          expect(m.unconfirmAdvance).toHaveBeenCalledWith('po', 2025, 1)
+          expect(m.get).toHaveBeenCalledTimes(1)
+          expect(w.find('[data-testid=advance-confirm]').exists()).toBe(true)
+        })
+      })
+
+      describe('nepřepočtené roky po změně rozhodnutí', () => {
+        const failed = { overrides: [], schedules: [], recalculated_years: [2025], failed_years: [{ year: 2026, code: 'missing_tax_constants', message: 'Synthetic reason' }] }
+
+        it.each([
+          ['saveOverrideEntry', 'createAdvanceOverride', 'taxReturn.advances_override_saved_partial'],
+          ['deleteOverrideEntry', 'deleteAdvanceOverrideEntry', 'taxReturn.advances_override_deleted_partial'],
+        ] as const)('%s netvrdí přepočet a rok s důvodem ukazuje, dokud se přepočet nepovede', async (action, call, message) => {
+          m[call].mockResolvedValue(failed)
+          let w = await mountPage(makeState('po'))
+          await (w.vm as unknown as Record<typeof action, (o: { id: number }) => Promise<void>>)[action]({ id: 7 })
+          await flushPromises()
+          expect(w.text()).toContain(message)
+          expect(w.get('[data-testid=advance-rebuild-2026]').text()).toContain('Synthetic reason')
+          expect(link(w, 'advance-rebuild-return-2026')?.props('to')).toEqual({ query: { type: 'po', year: '2025' } })
+          expect(link(w, 'advance-rebuild-constants-2026')?.props('to')).toEqual({ name: 'admin-tax-constants' })
+
+          // Server je vrátí jen jednou, upozornění proto přežije nové otevření stránky.
+          w.unmount()
+          w = await mountPage(makeState('po'))
+          m.generateAdvancesForPeriod.mockRejectedValueOnce({ message: 'Synthetic second reason' })
+          await w.get('[data-testid=advance-rebuild-retry-2026]').trigger('click')
+          await flushPromises()
+          expect(m.generateAdvancesForPeriod).toHaveBeenCalledWith('po', 2026)
+          expect(w.get('[data-testid=advance-rebuild-2026]').text()).toContain('Synthetic second reason')
+          await w.get('[data-testid=advance-rebuild-retry-2026]').trigger('click')
+          await flushPromises()
+          expect(w.find('[data-testid=advance-rebuild-failures]').exists()).toBe(false)
+          w.unmount()
+          w = await mountPage(makeState('po'))
+          expect(w.find('[data-testid=advance-rebuild-failures]').exists()).toBe(false)
+        })
+
+        it('upozornění je vidět i u přiznání, které nejde načíst, a jde skrýt', async () => {
+          m.createAdvanceOverride.mockResolvedValue(failed)
+          let w = await mountPage(makeState('po'))
+          await (w.vm as unknown as Page).saveOverrideEntry()
+          await flushPromises()
+          w.unmount()
+          m.get.mockReset().mockRejectedValue({ message: 'Synthetic load error' })
+          w = wrapper = mount(IncomeTaxReport, { attachTo: document.body })
+          await flushPromises()
+          await w.get('[data-testid=advance-rebuild-dismiss-2026]').trigger('click')
+          expect(w.find('[data-testid=advance-rebuild-failures]').exists()).toBe(false)
+        })
       })
 
       it.each([

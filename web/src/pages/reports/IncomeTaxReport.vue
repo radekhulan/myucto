@@ -22,6 +22,9 @@ import TaxDateInput from '@/components/tax/TaxDateInput.vue'
 import DppoDeductions from '@/components/tax/DppoDeductions.vue'
 import DppoForeignIncome from '@/components/tax/DppoForeignIncome.vue'
 import InvalidReturnInputs from '@/components/tax/InvalidReturnInputs.vue'
+import AdvancePaymentForm from '@/components/tax/AdvancePaymentForm.vue'
+import AdvanceRebuildFailures from '@/components/tax/AdvanceRebuildFailures.vue'
+import { useAdvanceRebuildFailures } from '@/composables/useAdvanceRebuildFailures'
 import TaxLossLedger from '@/components/tax/TaxLossLedger.vue'
 import TaxAmountInput from '@/components/tax/TaxAmountInput.vue'
 import { amountProblem, returnAmountFields, RETURN_ROW_FIELDS, type AmountKind } from '@/utils/taxReturnAmounts'
@@ -595,7 +598,7 @@ async function load() {
  * změnit taky, předpisy záloh se totiž párují s platbami při každém čtení.
  */
 async function reloadAfterAction(quiet = false): Promise<void> {
-  if (!quiet && !hasUnsavedEdits() && !hasUnsavedClosing() && !unreadableOverrideDates.size) return load()
+  if (!quiet && !hasUnsavedEdits() && !hasUnsavedClosing() && !unreadableOverrideDates.size && !payingId.value) return load()
   // Právě běžící uložení se počítá taky, jeho hláška musí zůstat.
   const startRuns = savingRuns - (saving.value ? 1 : 0)
   try {
@@ -925,10 +928,12 @@ async function reloadAdvances() {
   await reloadAfterAction(true)
 }
 async function generateAdvances() {
+  const scope = rebuildScope()
   await runAdvancesAction(async current => {
     // Předpisy vzniknou na následující rok, v tabulce zvoleného roku tedy vidět nejsou.
     const target = year.value + 1
     const counts = await taxReturnApi.generateAdvances(type.value, year.value)
+    recordRebuild(scope, [target])
     if (current()) advancesMsg.value = generatedMessage(counts, target)
     await loadAdvances()
   })
@@ -1029,7 +1034,26 @@ function openEditOverride(o: AdvanceOverride) {
   overrideForm.effective_to = o.effective_to ?? ''
   overrideForm.note = o.note ?? ''
 }
+// Nepřepočtené roky: server je po změně rozhodnutí vrátí jednou, upozornění proto drží stránka.
+const rebuildScope = () => `${supplierStore.currentSupplier?.id ?? 0}.${type.value}`
+const { failures: rebuildFailures, record: recordRebuild } = useAdvanceRebuildFailures(rebuildScope)
+async function retryRebuild(target: number) {
+  const scope = rebuildScope()
+  await runAdvancesAction(async current => {
+    try {
+      const counts = await taxReturnApi.generateAdvancesForPeriod(type.value, target)
+      recordRebuild(scope, [target])
+      if (current()) advancesMsg.value = generatedMessage(counts, target)
+    } catch (e) {
+      recordRebuild(scope, [], [{ year: target, code: apiErrorCode(e), message: apiErrorMessage(e) }])
+      return
+    }
+    await loadAdvances()
+    await reloadAfterAction(true)
+  })
+}
 async function saveOverrideEntry() {
+  const scope = rebuildScope()
   if (overrideForm.amount === '' || overrideAmountError() || unreadableOverrideDates.size) return
   overridesBusy.value = true
   overridesMsg.value = ''
@@ -1049,12 +1073,14 @@ async function saveOverrideEntry() {
     overridesList.value = res.overrides
     allSchedules.value = res.schedules
     editingOverrideId.value = null
-    overridesMsg.value = t('taxReturn.advances_override_saved')
+    recordRebuild(scope, res.recalculated_years, res.failed_years)
+    overridesMsg.value = t(res.failed_years?.length ? 'taxReturn.advances_override_saved_partial' : 'taxReturn.advances_override_saved')
     await loadAdvances()
     await reloadAfterAction(true)
   } catch (e) { overridesMsg.value = apiErrorMessage(e) } finally { overridesBusy.value = false }
 }
 async function deleteOverrideEntry(o: AdvanceOverride) {
+  const scope = rebuildScope()
   overridesBusy.value = true
   overridesMsg.value = ''
   advancesMsg.value = ''
@@ -1062,7 +1088,8 @@ async function deleteOverrideEntry(o: AdvanceOverride) {
     const res = await taxReturnApi.deleteAdvanceOverrideEntry(type.value, year.value, o.id)
     overridesList.value = res.overrides
     allSchedules.value = res.schedules
-    overridesMsg.value = t('taxReturn.advances_override_deleted')
+    recordRebuild(scope, res.recalculated_years, res.failed_years)
+    overridesMsg.value = t(res.failed_years?.length ? 'taxReturn.advances_override_deleted_partial' : 'taxReturn.advances_override_deleted')
     await loadAdvances()
     await reloadAfterAction(true)
   } catch (e) { overridesMsg.value = apiErrorMessage(e) } finally { overridesBusy.value = false }
@@ -1075,9 +1102,11 @@ function scheduleStatusLabel(a: AdvanceSchedule): string {
 
 // #42 — vygenerovat předpisy PRO tento rok (z draftu min. roku / z rozhodnutí FÚ).
 async function generateAdvancesForPeriod() {
+  const scope = rebuildScope()
   await runAdvancesAction(async current => {
     const target = year.value
     const counts = await taxReturnApi.generateAdvancesForPeriod(type.value, year.value)
+    recordRebuild(scope, [target])
     if (current()) advancesMsg.value = generatedMessage(counts, target)
     await loadAdvances()
     await reloadAfterAction(true)
@@ -1106,18 +1135,37 @@ async function saveEditAmount(a: AdvanceSchedule) {
     editingAmountId.value = null
   })
 }
-async function confirmAdvance(a: AdvanceSchedule) {
+/** Předpis s otevřeným zápisem skutečně zaplacené částky a data. */
+const payingId = ref<number | null>(null)
+const paymentErrors = ref<{ amount?: string; paid_on?: string }>({})
+function startPayment(a: AdvanceSchedule) {
+  editingAmountId.value = null
+  paymentErrors.value = {}
+  payingId.value = a.id
+}
+/** Bez `payment` se potvrdí částka a den, které předpis už má z banky. */
+async function confirmAdvance(a: AdvanceSchedule, payment?: { amount: number; paidOn: string }) {
+  paymentErrors.value = {}
   await runAdvancesAction(async current => {
-    const res = await taxReturnApi.confirmAdvance(type.value, year.value, a.id)
-    if (!current()) return
-    advances.value = res.schedules
-    await reloadAfterAction(!res.return_prefilled)
+    try {
+      const res = await taxReturnApi.confirmAdvance(type.value, year.value, a.id, payment?.amount, payment?.paidOn)
+      if (!current()) return
+      advances.value = res.schedules
+      payingId.value = null
+      await reloadAfterAction(!res.return_prefilled)
+    } catch (e) {
+      const fields = (e as { response?: { data?: { error?: { fields?: { amount?: string; paid_on?: string } } } } }).response?.data?.error?.fields
+      if (!payment || !(fields?.amount || fields?.paid_on)) throw e
+      if (current()) paymentErrors.value = fields
+    }
   })
 }
 async function unconfirmAdvance(a: AdvanceSchedule) {
   await runAdvancesAction(async current => {
     const res = await taxReturnApi.unconfirmAdvance(type.value, year.value, a.id)
-    if (current()) advances.value = res.schedules
+    if (!current()) return
+    advances.value = res.schedules
+    await reloadAfterAction(!res.return_prefilled)
   })
 }
 async function confirmAllAdvances() {
@@ -1292,6 +1340,7 @@ watch([type, year], () => {
   advancesMsg.value = ''
   advances.value = []
   editingAmountId.value = null
+  payingId.value = null
 })
 watch([type, year, variant], async () => { insurance.value = null; await load(); await loadOverridesOverview() })
 onMounted(async () => {
@@ -1512,6 +1561,9 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
         </span>
       </div>
     </div>
+
+    <AdvanceRebuildFailures :items="rebuildFailures" :type="type" :busy="advancesBusy || overridesBusy"
+      @retry="retryRebuild" @dismiss="recordRebuild(rebuildScope(), [$event])" />
 
     <!-- Dodatečné přiznání: výběr pořadí č. N + časová osa podání za období (E8) -->
     <div v-if="state && variant === 'dodatecne'" class="bg-surface border border-neutral-200 rounded-lg p-3 mb-4">
@@ -2753,7 +2805,8 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="a in advances" :key="a.id" class="border-b border-neutral-100">
+                <template v-for="a in advances" :key="a.id">
+                <tr class="border-b border-neutral-100">
                   <td class="py-1.5 pr-2">{{ advanceKindLabel(a.advance_kind) }}</td>
                   <td class="py-1.5 pr-2 font-mono">{{ a.due_date }}</td>
                   <td class="py-1.5 pr-2 text-right font-mono">
@@ -2775,19 +2828,29 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                     <span v-if="a.status === 'paid'" class="text-success-600">
                       {{ t('taxReturn.advance_paid_status') }}
                       <span v-if="a.paid_source === 'manual'" class="text-[10px] text-neutral-400">({{ t('taxReturn.advance_paid_manual') }})</span>
+                      <span v-if="a.match_confidence === 'uncertain'" class="block text-xs text-warning-700" data-testid="advance-uncertain">{{ t('taxReturn.advance_uncertain') }}</span>
                     </span>
                     <span v-else-if="a.is_overdue" class="text-danger-500">{{ t('taxReturn.advance_overdue') }}</span>
                     <span v-else class="text-neutral-500">{{ t('taxReturn.advance_planned') }}</span>
                   </td>
                   <td class="py-1.5 pr-2 text-right font-mono">{{ a.status === 'paid' ? formatMoney(a.paid_amount, 'CZK') : '—' }}</td>
                   <td class="py-1.5 pr-2 text-right whitespace-nowrap">
-                    <button v-if="a.status === 'planned'" type="button" @click="confirmAdvance(a)" :disabled="advancesBusy"
-                      class="text-xs text-success-800 hover:underline">{{ t('taxReturn.advance_confirm') }}</button>
-                    <button v-else-if="a.paid_source === 'manual'" type="button" @click="unconfirmAdvance(a)" :disabled="advancesBusy"
-                      class="text-xs text-neutral-500 hover:underline">{{ t('taxReturn.advance_unconfirm') }}</button>
-                    <span v-else class="text-xs text-neutral-300">—</span>
+                    <button v-if="a.status === 'planned'" type="button" @click="startPayment(a)" :disabled="advancesBusy || payingId === a.id"
+                      class="text-xs text-success-800 hover:underline disabled:opacity-50" data-testid="advance-confirm">{{ t('taxReturn.advance_confirm') }}</button>
+                    <template v-else>
+                      <button v-if="a.match_confidence === 'uncertain'" type="button" @click="confirmAdvance(a)" :disabled="advancesBusy"
+                        class="mr-2 text-xs text-success-800 hover:underline" data-testid="advance-confirm-bank">{{ t('taxReturn.advance_confirm_bank', { amount: formatMoney(a.paid_amount, 'CZK') }) }}</button>
+                      <button type="button" @click="unconfirmAdvance(a)" :disabled="advancesBusy" data-testid="advance-unconfirm"
+                        class="text-xs text-neutral-500 hover:underline">{{ t(a.paid_source === 'manual' ? 'taxReturn.advance_unconfirm' : 'taxReturn.advance_unmatch') }}</button>
+                    </template>
                   </td>
                 </tr>
+                <tr v-if="payingId === a.id && a.status === 'planned'" class="border-b border-neutral-100">
+                  <td colspan="7" class="py-2">
+                    <AdvancePaymentForm :schedule="a" :busy="advancesBusy" :errors="paymentErrors" @confirm="confirmAdvance(a, $event)" @cancel="payingId = null" />
+                  </td>
+                </tr>
+                </template>
               </tbody>
             </table>
           </div>

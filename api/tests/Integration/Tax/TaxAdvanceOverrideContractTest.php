@@ -41,6 +41,7 @@ final class TaxAdvanceOverrideContractTest extends TestCase
     private const CONFIRM_ALL = '/api/v1/tax-return/{type}/{year}/advances/confirm-all';
     private const AMOUNT = self::ADVANCES . '/{scheduleId}/amount';
     private const CONFIRM = self::ADVANCES . '/{scheduleId}/confirm';
+    private const UNCONFIRM = self::ADVANCES . '/{scheduleId}/unconfirm';
     private const UPCOMING = '/api/v1/tax-return/advances/upcoming';
     private const YEAR = 2048;
 
@@ -201,11 +202,7 @@ final class TaxAdvanceOverrideContractTest extends TestCase
 
     public function testIndividualTaxpayerResponsesMatchTheDocumentation(): void
     {
-        $constants = \MyInvoice\Service\Tax\TaxConstants::forYear(2026);
-        $save = $this->pdo->prepare('INSERT INTO tax_constants (year, data) VALUES (?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data)');
-        foreach ([self::YEAR - 1, self::YEAR, self::YEAR + 1] as $year) {
-            $save->execute([$year, json_encode(['year' => $year] + $constants, JSON_THROW_ON_ERROR)]);
-        }
+        $this->constants();
         $this->send('post', self::COLLECTION, 200, [
             'effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-12-31', 'amount' => 1000,
         ], type: 'fo');
@@ -447,6 +444,147 @@ final class TaxAdvanceOverrideContractTest extends TestCase
         self::assertSame(['60.50', '2048-12-20'], [$row['paid_amount'], $row['paid_on']]);
     }
 
+    /** Skutečně zaplacená částka se dostane do rozpracovaného přiznání, zrušení úhrady ji z něj zase odečte. */
+    public function testConfirmedAmountIsTheOneUsedInTheReturn(): void
+    {
+        $this->constants();
+        $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-12-31', 'amount' => 150000]);
+        $this->draft('po', ['notes' => 'Poznámka']);
+        $ids = array_map(intval(...), array_column($this->rows('tax_advance_schedules'), 'id'));
+        $result = $this->assertDocumentedKeys('post', self::CONFIRM, $this->send('post', self::CONFIRM, 200, ['amount' => 60000, 'paid_on' => '2048-06-15'], $ids[1]));
+        self::assertTrue($result->return_prefilled);
+        self::assertEquals(60000, $this->draftInputs()['tax_paid_advances']);
+        $this->send('post', self::CONFIRM, 200, ['amount' => 1000], $ids[2]);
+        self::assertEquals(61000, $this->draftInputs()['tax_paid_advances']);
+        $result = $this->assertDocumentedKeys('post', self::UNCONFIRM, $this->send('post', self::UNCONFIRM, 200, [], $ids[2]));
+        self::assertEquals(60000, $result->totals->tax);
+        self::assertEquals(60000, $this->draftInputs()['tax_paid_advances']);
+        $this->send('post', self::UNCONFIRM, 200, [], $ids[1]);
+        self::assertEquals(0, $this->draftInputs()['tax_paid_advances']);
+        self::assertSame('Poznámka', $this->draftInputs()['notes']);
+        self::assertSame('not_paid', $this->send('post', self::UNCONFIRM, 409, [], $ids[1])->error->code);
+    }
+
+    /** Pojistné zaplacené v jiné výši: potvrzení započte skutečnou částku jednou a vazbu na pohyb banky zachová. */
+    public function testMismatchedBankPaymentIsConfirmedInItsRealAmount(): void
+    {
+        [$schedule, $transaction] = $this->mismatchedInsurance();
+        self::assertEquals(0, $this->draftInputs()['social_paid_advances'] ?? 0);
+        $before = $this->rows('tax_advance_schedules');
+        foreach (['amount' => 5000, 'paid_on' => '2048-07-01'] as $field => $value) {
+            $error = $this->send('post', self::CONFIRM, 422, [$field => $value], $schedule, type: 'fo')->error;
+            self::assertSame(['advance_payment_bank_mismatch', [$field]], [$error->code, array_keys(get_object_vars($error->fields))]);
+        }
+        self::assertSame($before, $this->rows('tax_advance_schedules'));
+
+        $result = $this->send('post', self::CONFIRM, 200, [], $schedule, type: 'fo');
+        self::assertEquals(3000, $result->totals->social);
+        self::assertEquals(3000, $this->draftInputs()['social_paid_advances']);
+        self::assertSame('not_planned', $this->send('post', self::CONFIRM, 409, [], $schedule, type: 'fo')->error->code);
+
+        $again = $this->send('post', self::MATCH, 200, type: 'fo');
+        self::assertSame(0, $again->matched);
+        self::assertEquals(3000, $again->totals->social);
+        $row = $this->schedule($schedule);
+        self::assertSame(['paid', '3000.00', '2048-06-28', $transaction, 'exact', 'bank'],
+            [$row['status'], $row['paid_amount'], $row['paid_on'], (int) $row['matched_transaction_id'], $row['match_confidence'], $row['paid_source']]);
+    }
+
+    /** Zrušené spárování se nesmí při dalším čtení vrátit, ani na sousední měsíc. */
+    public function testRemovedBankMatchDoesNotComeBack(): void
+    {
+        [$schedule, $transaction] = $this->mismatchedInsurance();
+        $matched = fn (): array => array_values(array_filter(array_column($this->rows('tax_advance_schedules'), 'matched_transaction_id')));
+        $this->send('post', self::UNCONFIRM, 200, [], $schedule, type: 'fo');
+        $this->send('get', self::ADVANCES, 200, type: 'fo');
+        $this->send('post', self::MATCH, 200, type: 'fo');
+        self::assertSame([], $matched());
+        $this->send('post', self::GENERATE_PERIOD, 200, type: 'fo');
+        $this->send('get', self::ADVANCES, 200, type: 'fo');
+        self::assertSame([], $matched(), 'Nové předpisy se stejnou splatností zrušení převezmou.');
+
+        // Ruční zápis jiné částky a jeho zrušení platbu z banky zpátky nepřivede.
+        $schedule = $this->juneSocial();
+        $this->send('post', self::CONFIRM, 200, ['amount' => 5000], $schedule, type: 'fo');
+        $this->send('get', self::ADVANCES, 200, type: 'fo');
+        self::assertSame([], $matched());
+        self::assertEquals(5000, $this->draftInputs()['social_paid_advances']);
+        $this->send('post', self::UNCONFIRM, 200, [], $schedule, type: 'fo');
+
+        // Po úpravě předpisu na zaplacenou částku ji výslovné párování najde.
+        $this->send('post', self::AMOUNT, 200, ['amount' => 3000], $schedule, type: 'fo');
+        $this->send('get', self::ADVANCES, 200, type: 'fo');
+        self::assertSame([], $matched());
+        self::assertSame(1, $this->send('post', self::MATCH, 200, type: 'fo')->matched);
+        $row = $this->schedule($schedule);
+        self::assertSame([$transaction, null], [(int) $row['matched_transaction_id'], $row['released_transaction_id']]);
+        self::assertEquals(3000, $this->draftInputs()['social_paid_advances']);
+    }
+
+    /** Odpověď vyjmenuje roky, které nešlo přepočítat, i s důvodem; jejich předpisy zůstanou beze změny. */
+    public function testDecisionReportsYearsThatCouldNotBeRebuilt(): void
+    {
+        $body = ['effective_from' => self::YEAR . '-01-01', 'effective_to' => (self::YEAR + 1) . '-12-31', 'amount' => 20000];
+        $created = $this->send('post', self::COLLECTION, 200, $body);
+        self::assertSame([[2048, 2049], []], [$created->recalculated_years, $created->failed_years]);
+        $id = $created->override->id;
+        $this->pdo->prepare("INSERT INTO income_tax_returns (supplier_id, year, taxpayer_type, status) VALUES (?, ?, 'po', 'draft')")
+            ->execute([$this->supplier, self::YEAR - 1]);
+        $amounts = fn (): array => array_column($this->pdo->query("SELECT period_year, GROUP_CONCAT(DISTINCT amount) FROM tax_advance_schedules
+            WHERE supplier_id = {$this->supplier} GROUP BY period_year ORDER BY period_year")->fetchAll(PDO::FETCH_NUM), 1, 0);
+
+        $changed = $this->send('put', self::ITEM, 200, ['amount' => 5000], $id);
+        self::assertSame([2049], $changed->recalculated_years);
+        self::assertSame([[2048, 'missing_tax_constants']], array_map(static fn (stdClass $f): array => [$f->year, $f->code], $changed->failed_years));
+        self::assertStringContainsString('2047', $changed->failed_years[0]->message);
+        self::assertSame([2048 => '20000.00', 2049 => '5000.00'], $amounts());
+
+        $note = $this->send('put', self::ITEM, 200, ['note' => 'Poznámka'], $id);
+        self::assertSame([[], []], [$note->recalculated_years, $note->failed_years]);
+
+        $deleted = $this->send('delete', self::ITEM, 200, id: $id);
+        self::assertSame([[2049], [2048]], [$deleted->recalculated_years, array_column($deleted->failed_years, 'year')]);
+        self::assertSame([2048 => '20000.00'], $amounts());
+    }
+
+    /** Neočekávaná chyba uprostřed nahrazení předpisů: rok zůstane celý původní a technický text se neukáže. */
+    public function testUnexpectedRebuildFailureKeepsTheWholeYear(): void
+    {
+        $id = $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-12-31', 'amount' => 20000])->override->id;
+        $before = $this->rows('tax_advance_schedules');
+        self::assertCount(4, $before);
+        // Vložení třetího předpisu selže, první dva už jsou přepsané.
+        $this->pdo->exec('CREATE TEMPORARY TABLE tax_advance_schedules_copy AS SELECT * FROM tax_advance_schedules WHERE supplier_id = ' . $this->supplier);
+        $definition = (string) $this->pdo->query('SHOW CREATE TABLE tax_advance_schedules')->fetch(PDO::FETCH_NUM)[1];
+        $definition = (string) preg_replace('/^\s*CONSTRAINT .*? FOREIGN KEY .*$\n?/m', '', $definition);
+        $definition = (string) preg_replace('/,?\s*\n\)/', ",\nCONSTRAINT synthetic_limit CHECK (seq_no < 3 OR amount <> 5000)\n)", $definition, 1);
+        $this->pdo->exec((string) preg_replace('/^CREATE TABLE/', 'CREATE TEMPORARY TABLE', $definition));
+        $this->pdo->exec('INSERT INTO tax_advance_schedules SELECT * FROM tax_advance_schedules_copy');
+        $log = tempnam(sys_get_temp_dir(), 'zal');
+        $previous = ini_set('error_log', $log);
+        try {
+            $failed = $this->send('put', self::ITEM, 200, ['amount' => 5000], $id)->failed_years;
+            self::assertSame([[2048, 'server_error']], array_map(static fn (stdClass $f): array => [$f->year, $f->code], $failed));
+            self::assertStringNotContainsString('synthetic_limit', $failed[0]->message);
+            self::assertStringContainsString('synthetic_limit', (string) file_get_contents($log));
+            self::assertSame($before, $this->rows('tax_advance_schedules'));
+        } finally {
+            ini_set('error_log', (string) $previous);
+            unlink($log);
+            $this->pdo->exec('DROP TEMPORARY TABLE IF EXISTS tax_advance_schedules');
+            $this->pdo->exec('DROP TEMPORARY TABLE IF EXISTS tax_advance_schedules_copy');
+        }
+    }
+
+    /** U fyzické osoby se rozhodnutí týká jen daně, chybějící přehled pojistného proto není nepřepočtený rok. */
+    public function testInsuranceFailureDoesNotMarkTheYearAsFailed(): void
+    {
+        $this->constants([self::YEAR, self::YEAR + 1]);
+        $created = $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-12-31', 'amount' => 1000], type: 'fo');
+        self::assertSame([[2048], []], [$created->recalculated_years, $created->failed_years]);
+        self::assertSame('missing_tax_constants', $this->send('post', self::GENERATE_PERIOD, 422, type: 'fo')->error->code);
+    }
+
     /** `GET …/advances` parametry přiznání nečte, dokumentace je nesmí slibovat. */
     public function testScheduleListDocumentsNoQueryParameters(): void
     {
@@ -463,6 +601,61 @@ final class TaxAdvanceOverrideContractTest extends TestCase
             $saved = $this->send('post', self::COLLECTION, 200, ['effective_from' => "$year-01-01", 'effective_to' => "$year-12-31", 'amount' => $limit])->override;
             self::assertEquals($limit, $saved->amount);
         }
+    }
+
+    /** @param list<int> $years */
+    private function constants(array $years = [self::YEAR - 1, self::YEAR, self::YEAR + 1]): void
+    {
+        $constants = \MyInvoice\Service\Tax\TaxConstants::forYear(2026);
+        $save = $this->pdo->prepare('INSERT INTO tax_constants (year, data) VALUES (?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data)');
+        foreach ($years as $year) {
+            $save->execute([$year, json_encode(['year' => $year] + $constants, JSON_THROW_ON_ERROR)]);
+        }
+    }
+
+    /** @param array<string,mixed> $inputs */
+    private function draft(string $type, array $inputs = []): void
+    {
+        $this->pdo->prepare("INSERT INTO income_tax_returns (supplier_id, year, taxpayer_type, status, inputs) VALUES (?, ?, ?, 'draft', ?)")
+            ->execute([$this->supplier, self::YEAR, $type, json_encode((object) $inputs, JSON_THROW_ON_ERROR)]);
+    }
+
+    /** @return array<string,mixed> */
+    private function draftInputs(): array
+    {
+        return json_decode((string) $this->rows('income_tax_returns')[0]['inputs'], true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /** @return array<string,mixed> */
+    private function schedule(int $id): array
+    {
+        return array_column($this->rows('tax_advance_schedules'), null, 'id')[$id];
+    }
+
+    private function juneSocial(): int
+    {
+        return (int) $this->pdo->query("SELECT id FROM tax_advance_schedules WHERE supplier_id = {$this->supplier} AND advance_kind = 'social' AND due_date = '2048-06-30'")->fetchColumn();
+    }
+
+    /**
+     * Sociální pojištění za červen předepsané na 5 000 Kč a zaplacené bankou ve výši 3 000 Kč.
+     *
+     * @return array{0:int,1:int} předpis a pohyb banky
+     */
+    private function mismatchedInsurance(): array
+    {
+        $this->constants();
+        $this->send('post', self::COLLECTION, 200, ['effective_from' => self::YEAR . '-01-01', 'effective_to' => self::YEAR . '-12-31', 'amount' => 1000], type: 'fo');
+        $this->pdo->exec("UPDATE tax_advance_schedules SET amount = 5000 WHERE supplier_id = {$this->supplier} AND advance_kind = 'social'");
+        $this->draft('fo');
+        $this->bankPayments([self::YEAR . '-06-28' => -3000]);
+        $this->pdo->prepare("UPDATE supplier SET dic = NULL, cssz_vsdp = '12345678' WHERE id = ?")->execute([$this->supplier]);
+        // Dřívější měsíce by si platbu podle pořadí splatností vzaly první.
+        $this->pdo->exec("DELETE FROM tax_advance_schedules WHERE supplier_id = {$this->supplier} AND advance_kind = 'social' AND due_date < '2048-06-30'");
+        $this->send('get', self::ADVANCES, 200, type: 'fo');
+        $row = $this->schedule($id = $this->juneSocial());
+        self::assertSame(['paid', 'uncertain', '3000.00'], [$row['status'], $row['match_confidence'], $row['paid_amount']]);
+        return [$id, (int) $row['matched_transaction_id']];
     }
 
     /** @return list<array<string,mixed>> */
@@ -583,10 +776,10 @@ final class TaxAdvanceOverrideContractTest extends TestCase
             self::$openApi = Yaml::parse(
                 "paths:\n" . self::sections($source, 2, [
                     self::COLLECTION, self::ITEM, self::GENERATE, self::GENERATE_PERIOD, self::CONFIRM_ALL, self::UPCOMING,
-                    self::ADVANCES, self::MATCH, self::AMOUNT, self::CONFIRM,
+                    self::ADVANCES, self::MATCH, self::AMOUNT, self::CONFIRM, self::UNCONFIRM,
                 ])
                 . "components:\n  schemas:\n" . self::sections($source, 4, [
-                    'Error', 'TaxAdvanceConfirmAllResult', 'TaxAdvanceExcludedPayment', 'TaxAdvanceGeneratedCounts', 'TaxAdvanceMatchResult', 'TaxAdvanceOverride', 'TaxAdvanceOverrideInput', 'TaxAdvanceOverridesOverview', 'TaxAdvanceSchedule', 'TaxAdvanceUpcoming', 'TaxAdvanceYearSchedules',
+                    'Error', 'TaxAdvanceConfirmAllResult', 'TaxAdvanceExcludedPayment', 'TaxAdvanceGeneratedCounts', 'TaxAdvanceMatchResult', 'TaxAdvanceOverride', 'TaxAdvanceOverrideInput', 'TaxAdvanceOverridesOverview', 'TaxAdvancePaymentResult', 'TaxAdvanceRebuildResult', 'TaxAdvanceSchedule', 'TaxAdvanceUpcoming', 'TaxAdvanceYearSchedules',
                 ]),
                 Yaml::PARSE_OBJECT_FOR_MAP,
             );
