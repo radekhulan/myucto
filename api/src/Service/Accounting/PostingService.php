@@ -284,11 +284,11 @@ final class PostingService
      * rokem (`web/src/api/errors.ts::accountingPeriodTarget`), stejným vzorem jako
      * `payroll_year_closed`.
      */
-    private static function noPeriodException(string $date, string $message): PostingException
+    private function noPeriodException(int $supplierId, string $date, string $message): PostingException
     {
         return new PostingException('no_accounting_period', $message, 422, [
             'entry_date'  => $date,
-            'fiscal_year' => (int) substr($date, 0, 4),
+            'fiscal_year' => $this->periods->fiscalCalendar($supplierId)->fiscalYearOfDate($date),
         ]);
     }
 
@@ -535,7 +535,7 @@ final class PostingService
                 $this->provisioner()->ensureOpenPeriodForDate($supplierId, $entryDate, AccountingPeriodProvisioner::REASON_POSTING, null);
                 $period = $this->periods->findForDateForUpdate($supplierId, $entryDate);
             }
-            if ($period === null) throw self::noPeriodException($entryDate, 'Pro datum ' . $entryDate . ' neexistuje účetní období.');
+            if ($period === null) throw $this->noPeriodException($supplierId, $entryDate, 'Pro datum ' . $entryDate . ' neexistuje účetní období.');
             if ($period['status'] !== 'open') {
                 throw new PostingException('period_not_open', 'Účetní období ' . $period['fiscal_year'] . ' je ve stavu "' . $period['status'] . '" — do uzavřeného období nelze účtovat (§35 ZoÚ).');
             }
@@ -683,7 +683,7 @@ final class PostingService
                 $period = $this->periods->findForDateForUpdate($supplierId, $entryDate);
             }
             if ($period === null) {
-                throw self::noPeriodException($entryDate, 'Pro datum ' . $entryDate . ' neexistuje účetní období.');
+                throw $this->noPeriodException($supplierId, $entryDate, 'Pro datum ' . $entryDate . ' neexistuje účetní období.');
             }
             if (!in_array($period['status'], $allowedStatuses, true)) {
                 throw new PostingException(
@@ -1431,7 +1431,7 @@ final class PostingService
 
         $period = $periodForDate($reversalDate);
         if ($period === null) {
-            throw self::noPeriodException($reversalDate, 'Pro datum storna ' . $reversalDate . ' neexistuje účetní období.');
+            throw $this->noPeriodException($supplierId, $reversalDate, 'Pro datum storna ' . $reversalDate . ' neexistuje účetní období.');
         }
         $periodOpen = in_array($period['status'], $allowedStatuses, true);
 
@@ -1458,7 +1458,8 @@ final class PostingService
                 // Auto-posun protizápisu na dnešek, ale pro dnešní datum není založené
                 // účetní období a ani ho nelze automaticky otevřít (řada dnešek přeskakuje
                 // nebo firma nemá jediné období).
-                throw self::noPeriodException(
+                throw $this->noPeriodException(
+                    $supplierId,
                     $reversalDate,
                     'Storno zamčeného zápisu se má zaúčtovat k dnešku (' . $reversalDate
                         . '), ale pro toto datum neexistuje otevřené účetní období — '

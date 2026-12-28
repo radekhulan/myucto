@@ -17,6 +17,7 @@ use MyInvoice\Service\Accounting\Assets\DepreciationPostingService;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Closing\ClosingException;
 use MyInvoice\Service\Accounting\Closing\ClosingService;
+use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -159,6 +160,37 @@ final class FiscalYearReturnToCalendarTest extends TestCase
         );
         $booked->execute([$straight]);
         self::assertSame(['11125.00', 1], array_values($booked->fetch(\PDO::FETCH_ASSOC)));
+    }
+
+    /** Nabídka konců prvního období patří k hospodářskému roku, ve kterém začalo, i když se firma mezitím vrátila na kalendářní. */
+    public function testFirstOpenPeriodKeepsItsFiscalYearBounds(): void
+    {
+        $this->periods->create($this->supplierId, 2096, '2096-07-01', '2097-06-30');
+        $this->periods->create($this->supplierId, 2097, '2097-07-01', '2097-12-31');
+        $req = (new ServerRequestFactory())->createServerRequest('GET', '/api/accounting/periods')
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'admin']);
+        $resp = $this->action->list($req, new Psr7Response());
+        $resp->getBody()->rewind();
+        $first = array_values(array_filter(json_decode((string) $resp->getBody(), true), static fn (array $p): bool => (int) $p['fiscal_year'] === 2096))[0];
+
+        self::assertSame(7, $first['bounds_options']['fiscal_start_month']);
+        self::assertSame(['2097-06-30'], array_column($first['bounds_options']['ends'], 'ends_on'));
+    }
+
+    /** Proklik z chyby zaúčtování předvyplní založení období rokem firmy, ne rokem data. */
+    public function testMissingPeriodErrorPointsToFiscalYearOfCompany(): void
+    {
+        $this->db->pdo()->prepare('UPDATE supplier SET accounting_enabled = 0 WHERE id = ?')->execute([$this->supplierId]);
+        try {
+            $this->container->get(PostingService::class)->postDocument($this->supplierId, 'manual', null, [
+                ['account_code' => '311', 'side' => 'debit', 'amount' => 10.0],
+                ['account_code' => '602', 'side' => 'credit', 'amount' => 10.0],
+            ], ['entry_date' => '2097-03-01', 'posted_by' => $this->userId]);
+            self::fail('Bez období se účtovat nemělo.');
+        } catch (PostingException $e) {
+            self::assertSame(['no_accounting_period', 2096], [$e->errorCode, $e->context['fiscal_year'] ?? null]);
+        }
     }
 
     /** Dvě období začínající v témže roce by sdílela označení; uzávěrka nesmí otevřít sama sebe. */
