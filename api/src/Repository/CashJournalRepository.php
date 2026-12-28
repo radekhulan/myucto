@@ -16,6 +16,7 @@ use MyInvoice\Service\TaxEvidence\CashJournalAccounts;
 use MyInvoice\Service\TaxEvidence\CashJournalBalances;
 use MyInvoice\Service\TaxEvidence\PaymentCoverage;
 use MyInvoice\Support\Sql\CreditNoteOffsetRemainderExpr;
+use MyInvoice\Support\Sql\IssuedSettledExpr;
 use PDO;
 
 /**
@@ -450,6 +451,8 @@ final class CashJournalRepository
                     " . ($bankIds === null ? '' : "AND bt.id IN ({$bankIds})") . "
                     AND NOT (
                           binc.btid IS NULL AND bexp.btid IS NULL AND bt.matched_invoice_id IS NOT NULL
+                          -- Ručně zadaná úhrada zastupuje jen platbu, ne pozdější vratku faktury.
+                          AND (bt.amount < 0) = (bi.total_with_vat < 0)
                           AND " . ($bankIds === null ? 'EXISTS' : '0 <') . ' (SELECT '
                               . ($bankIds === null ? '1' : 'COUNT(*)') . " FROM invoice_payments y"
                               . ($bankIds === null ? '' : ' FORCE INDEX (idx_invpay_invoice)') . "
@@ -1164,19 +1167,20 @@ final class CashJournalRepository
     }
 
     /**
-     * #247: krytá část každé úhrady vydané faktury (`covered`, v měně faktury, znaménko
-     * jako `ip.amount`). Úhrada hradí doklad jen do výše jeho dosud neuhrazeného brutta;
+     * #247: krytá část každé úhrady vydané faktury (`covered`, v měně faktury). Úhrada hradí doklad jen do výše jeho dosud neuhrazeného brutta;
      * co platba přinese navíc, je přeplatek. Ten u plátce DPH žádnou DPH nenese, poměrem
      * DPH faktury se proto dělí jen krytá část (CashJournalService::invoiceIncomeBase).
+     *
+     * `covered` je velikost bez znaménka, směr řádku nese pohyb. Úhrada (vždy kladná) hradí
+     * doklad ve směru jeho znaménka, tedy i dobropis; proti němu jde jen úhrada navázaná na
+     * opačný pohyb (vratka z dřívějšího převodu).
      *
      * Dříve uhrazeno = součet všech předchozích úhrad téže faktury (jakýkoli source, i zápočet
      * a dobropis, protože i ty snižují neuhrazené brutto) v pořadí datum úhrady a id. Přeplatek
      * tak nese až úhrada, která zbytek faktury překročí, a součet DPH všech úhrad nikdy
      * nepřesáhne DPH faktury.
      *
-     * Počítá se v relativních hodnotách vůči znaménku brutta (SIGN), takže dobropis se
-     * zápornými součty a zápornými úhradami se chová zrcadlově k faktuře. Opačná úhrada
-     * (vratka) nejdřív ubírá z přeplatku a teprve potom z kryté části. Nedoplatek zůstává
+     * Opačná úhrada (vratka) nejdřív ubírá z přeplatku a teprve potom z kryté části. Nedoplatek zůstává
      * celý krytý, tedy dál poměrně dělený. Brutto 0 nemá co krýt, celá úhrada je mimo DPH
      * (shodně s prorateBase, která nulové brutto nedělí).
      *
@@ -1189,16 +1193,17 @@ final class CashJournalRepository
             : "(SELECT DISTINCT scoped.invoice_id FROM invoice_payments scoped
                   WHERE scoped.supplier_id = {$sid} AND scoped.bank_transaction_id IN ({$bankIds})) scoped_docs
                STRAIGHT_JOIN invoice_payments ip FORCE INDEX (idx_invpay_invoice) ON ip.invoice_id = scoped_docs.invoice_id";
+        $signed = 'CASE WHEN ' . IssuedSettledExpr::refundSql('i', 'cbt.amount') . ' THEN -ip.amount ELSE ip.amount END';
         return "SELECT q.ip_id,
-                       q.s * (LEAST(GREATEST(q.s * (q.prior + q.amount), 0), q.w)
-                              - LEAST(GREATEST(q.s * q.prior, 0), q.w)) AS covered
-                  FROM (SELECT " . ($bankIds === null ? '' : 'STRAIGHT_JOIN ') . "ip.id AS ip_id, ip.amount,
-                               SIGN(i.total_with_vat) AS s, ABS(i.total_with_vat) AS w,
-                               COALESCE(SUM(ip.amount) OVER (PARTITION BY ip.invoice_id
+                       ABS(LEAST(GREATEST(q.prior + q.amount, 0), q.w) - LEAST(GREATEST(q.prior, 0), q.w)) AS covered
+                  FROM (SELECT " . ($bankIds === null ? '' : 'STRAIGHT_JOIN ') . "ip.id AS ip_id, {$signed} AS amount,
+                               ABS(i.total_with_vat) AS w,
+                               COALESCE(SUM({$signed}) OVER (PARTITION BY ip.invoice_id
                                                                 ORDER BY ip.paid_on, ip.id
                                                                 ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS prior
                           FROM {$from}
                           JOIN invoices i ON i.id = ip.invoice_id AND i.supplier_id = {$sid}
+                          LEFT JOIN bank_transactions cbt ON cbt.id = ip.bank_transaction_id
                          WHERE ip.supplier_id = {$sid}) q";
     }
 

@@ -1016,7 +1016,7 @@ final class StereoNxImporter
                 AND bank_transaction_id = ? AND {$column} = ? AND ABS(amount - ?) < 0.01");
             $stmt->execute([$mappedId, $supplierId, $movementId, $docId, $kind === 'purchase' ? abs($amount) : $amount]);
             if ($stmt->fetchColumn() === false) throw new StereoNxException('mapped_payment_changed', 'Dříve převedená úhrada byla změněna nebo odstraněna.');
-            if ($kind === 'issued') {
+            if ($kind === 'issued' && !$this->payments->isIssuedRefund($supplierId, $docId, 'bank', $movementId)) {
                 $stmt = $this->db->pdo()->prepare('SELECT 1 FROM invoice_payments WHERE supplier_id = ?
                     AND invoice_id = ? AND bank_transaction_id = ? AND ABS(amount - ?) < 0.01 LIMIT 1');
                 $stmt->execute([$supplierId, $docId, $movementId, $amount]);
@@ -1030,7 +1030,7 @@ final class StereoNxImporter
         $stmt->execute([$mappedId, $supplierId, $movementId, $docId, $amount]);
         $paymentId = $stmt->fetchColumn();
         if ($paymentId === false) throw new StereoNxException('mapped_payment_changed', 'Dříve převedená hotovostní úhrada byla změněna.');
-        if ($kind === 'issued') {
+        if ($kind === 'issued' && !$this->payments->isIssuedRefund($supplierId, $docId, 'cash', $movementId)) {
             $stmt = $this->db->pdo()->prepare('SELECT 1 FROM invoice_payments WHERE id = ? AND supplier_id = ?
                 AND invoice_id = ? AND source = "cash" AND ABS(amount - ?) < 0.01');
             $stmt->execute([$paymentId, $supplierId, $docId, $amount]);

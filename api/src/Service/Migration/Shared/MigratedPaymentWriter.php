@@ -6,7 +6,10 @@ namespace MyInvoice\Service\Migration\Shared;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
+use MyInvoice\Service\Accounting\DocumentPostingGroup;
 use MyInvoice\Support\Sql\CashSettledAmountSql;
+use MyInvoice\Support\Sql\IssuedSettledExpr;
+use MyInvoice\Support\Sql\PurchaseSettledExpr;
 use PDO;
 
 /** Fyzické platby převzaté z účetního programu, bez přepočtu zdrojové částky. */
@@ -58,7 +61,12 @@ final class MigratedPaymentWriter
         if ($promote->rowCount() !== 1) throw new \InvalidArgumentException('Evidenční koncept pokladny byl změněn.');
     }
 
-    /** @return int ID payment_matches nebo hotovostního dokladu pro mapu převodu. */
+    /**
+     * Vratka odběrateli (pohyb proti směru vydaného dokladu) úhradou není: `invoice_payments`
+     * nese jen kladné úhrady, vratku drží vazba pohybu a odečte ji {@see IssuedSettledExpr}.
+     *
+     * @return int ID payment_matches nebo hotovostního dokladu pro mapu převodu.
+     */
     public function attach(int $supplierId, ?int $userId, string $documentKind, string $movementKind,
         int $documentId, int $movementId, float $amount): int
     {
@@ -104,7 +112,12 @@ final class MigratedPaymentWriter
                 ->execute([$documentId, $purpose, $movementId, $supplierId]);
             $linkId = $movementId;
         }
-        if ($documentKind === 'issued') {
+        if ($documentKind === 'issued' && $this->isIssuedRefund($supplierId, $documentId, $movementKind, $movementId)) {
+            if ($movementKind === 'bank') {
+                $pdo->prepare('UPDATE bank_transactions SET matched_invoice_id = COALESCE(matched_invoice_id, ?) WHERE id = ?')
+                    ->execute([$documentId, $movementId]);
+            }
+        } elseif ($documentKind === 'issued') {
             $date = $this->movementDate($movementKind, $movementId, $supplierId);
             $pdo->prepare('INSERT INTO invoice_payments
                 (supplier_id, invoice_id, paid_on, amount, currency, source, bank_transaction_id, created_by)
@@ -118,6 +131,17 @@ final class MigratedPaymentWriter
             }
         }
         return $linkId;
+    }
+
+    /** Vrací pohyb peníze proti směru vydaného dokladu (výdej k faktuře, příjem k dobropisu)? */
+    public function isIssuedRefund(int $supplierId, int $invoiceId, string $movementKind, int $movementId): bool
+    {
+        $signed = $movementKind === 'bank'
+            ? '(SELECT bt.amount FROM bank_transactions bt WHERE bt.id = ?)'
+            : "(SELECT CASE WHEN cd.doc_type = 'out' THEN -1 ELSE 1 END FROM cash_documents cd WHERE cd.id = ?)";
+        $stmt = $this->db->pdo()->prepare('SELECT ' . IssuedSettledExpr::refundSql('i', $signed) . ' FROM invoices i WHERE i.supplier_id = ? AND i.id = ?');
+        $stmt->execute([$movementId, $supplierId, $invoiceId]);
+        return (int) $stmt->fetchColumn() === 1;
     }
 
     public function statementId(int $supplierId, int $bankTransactionId): ?int
@@ -163,19 +187,7 @@ final class MigratedPaymentWriter
         $pdo = $this->db->pdo();
         foreach (array_unique($issued) as $id) {
             $this->assertHomeDocument($supplierId, 'issued', $id);
-            $pdo->prepare('UPDATE invoices SET paid_total =
-                (SELECT COALESCE(SUM(amount), 0) FROM invoice_payments WHERE supplier_id = ? AND invoice_id = ?),
-                paid_at = CASE WHEN
-                    (SELECT COALESCE(SUM(amount), 0) FROM invoice_payments WHERE supplier_id = ? AND invoice_id = ?)
-                    >= ABS(total_with_vat) - 0.01
-                    THEN (SELECT MAX(paid_on) FROM invoice_payments WHERE supplier_id = ? AND invoice_id = ?)
-                    ELSE NULL END
-                WHERE supplier_id = ? AND id = ? AND status <> "cancelled"')->execute([
-                $supplierId, $id, $supplierId, $id, $supplierId, $id, $supplierId, $id,
-            ]);
-            $pdo->prepare('UPDATE invoices SET status = "paid" WHERE supplier_id = ? AND id = ?
-                AND status NOT IN ("draft", "cancelled")
-                AND paid_total >= ABS(total_with_vat) - 0.01')->execute([$supplierId, $id]);
+            $this->refreshIssued($supplierId, $id);
         }
         foreach (array_unique($purchases) as $id) {
             $this->assertHomeDocument($supplierId, 'purchase', $id);
@@ -195,6 +207,7 @@ final class MigratedPaymentWriter
                   AND paid_amount_invoice_ccy >= ABS(total_with_vat + rounding) - 0.01')->execute([
                 $supplierId, $id, $supplierId, $id, $supplierId, $id,
             ]);
+            $this->reopenRefundedPurchase($supplierId, $id);
         }
         foreach (array_unique($statements) as $id) {
             $pdo->prepare('UPDATE bank_statements SET transaction_count =
@@ -204,6 +217,41 @@ final class MigratedPaymentWriter
                 matched_count = (SELECT COUNT(*) FROM bank_transactions WHERE statement_id = ? AND match_status <> "unmatched")
                 WHERE id = ? AND supplier_id = ?')->execute([$id, $id, $id, $id, $id, $supplierId]);
         }
+    }
+
+    /** Úhrada a stav vydaného dokladu z navázaných pohybů; po vratce se `paid` vrací mezi otevřené. */
+    public function refreshIssued(int $supplierId, int $id): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE invoices SET paid_total = ' . IssuedSettledExpr::paid('invoices') . '
+            WHERE supplier_id = ? AND id = ? AND status <> "cancelled"')->execute([$supplierId, $id]);
+        $pdo->prepare('UPDATE invoices SET paid_at = CASE WHEN paid_total >= ABS(total_with_vat) - 0.01
+                THEN (SELECT MAX(paid_on) FROM invoice_payments WHERE supplier_id = ? AND invoice_id = ?)
+                ELSE NULL END
+            WHERE supplier_id = ? AND id = ? AND status <> "cancelled"')->execute([$supplierId, $id, $supplierId, $id]);
+        $pdo->prepare('UPDATE invoices SET status = "paid" WHERE supplier_id = ? AND id = ?
+            AND status NOT IN ("draft", "cancelled")
+            AND paid_total >= ABS(total_with_vat) - 0.01')->execute([$supplierId, $id]);
+        $pdo->prepare('UPDATE invoices SET status = IF(sent_at IS NOT NULL, "sent", "issued")
+            WHERE supplier_id = ? AND id = ? AND status = "paid" AND paid_total < ABS(amount_to_pay) - 0.01
+              AND ' . IssuedSettledExpr::hasRefund('invoices'))->execute([$supplierId, $id]);
+    }
+
+    /** Vratka od dodavatele otevře dříve uhrazený přijatý doklad; stav převzatý bez vratky se nemění. */
+    public function reopenRefundedPurchase(int $supplierId, int $id): void
+    {
+        $sign = '(CASE WHEN purchase_invoices.amount_to_pay < 0 THEN -1 ELSE 1 END)';
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET paid_at = NULL,
+                status = IF(' . DocumentPostingGroup::activePostingExistsSql("'purchase_invoice'", 'purchase_invoices.id', 'purchase_invoices.supplier_id') . ', "booked", "received")
+            WHERE supplier_id = ? AND id = ? AND status = "paid"
+              AND ' . $sign . ' * (purchase_invoices.amount_to_pay - (' . PurchaseSettledExpr::settled('purchase_invoices') . ')) > 0.01
+              AND (EXISTS (SELECT 1 FROM payment_matches rpm JOIN bank_transactions rbt ON rbt.id = rpm.bank_transaction_id
+                            WHERE rpm.supplier_id = purchase_invoices.supplier_id AND rpm.purchase_invoice_id = purchase_invoices.id
+                              AND (rbt.amount > 0) <> (purchase_invoices.amount_to_pay < 0))
+                   OR EXISTS (SELECT 1 FROM cash_documents rcd
+                               WHERE rcd.supplier_id = purchase_invoices.supplier_id AND rcd.purchase_invoice_id = purchase_invoices.id
+                                 AND rcd.status = "posted" AND (rcd.doc_type = "in") <> (purchase_invoices.amount_to_pay < 0)))')
+            ->execute([$supplierId, $id]);
     }
 
     private function assertHomeDocument(int $supplierId, string $kind, int $documentId): void

@@ -808,6 +808,44 @@ final class SyntheticPohodaExport
         }
     }
 
+    public const PURCHASE_CREDIT_BY_CASH = '26DP0067';
+
+    /**
+     * Přijatý dobropis 1 000 Kč mimo DPH, který dodavatel vyplatil příjmovými pokladními doklady
+     * 26PP0067 a dalšími. Součet částek nad 1 000 Kč = vratka vyšší než dobropis.
+     */
+    public static function withPurchaseCreditPaidByCash(string $dir, float ...$amounts): void
+    {
+        $liquidations = $vouchers = '';
+        foreach (array_values($amounts) as $i => $amount) {
+            $number = sprintf('26PP%04d', 67 + $i);
+            $liquidations .= '<typ:liquidation><typ:id>' . abs(crc32(self::PURCHASE_CREDIT_BY_CASH . $number)) . '</typ:id><typ:date>2026-02-18</typ:date>'
+                . '<typ:sourceAgenda>voucher</typ:sourceAgenda><typ:sourceDocument><typ:number>' . $number . '</typ:number></typ:sourceDocument><typ:amount>-' . $amount . '</typ:amount></typ:liquidation>';
+            $vouchers .= '<lst:voucher version="2.0"><vch:voucherHeader><vch:voucherType>receipt</vch:voucherType><vch:cashAccount><typ:ids>HP</typ:ids></vch:cashAccount>'
+                . '<vch:number><typ:numberRequested>' . $number . '</typ:numberRequested></vch:number><vch:date>2026-02-18</vch:date><vch:datePayment>2026-02-18</vch:datePayment>'
+                . '<vch:text>Vratka od dodavatele</vch:text><vch:classificationVAT><typ:ids>PN</typ:ids></vch:classificationVAT></vch:voucherHeader>'
+                . '<vch:voucherSummary><vch:homeCurrency><typ:priceNone>' . $amount . '</typ:priceNone><typ:priceLow>0</typ:priceLow><typ:priceLowVAT>0</typ:priceLowVAT>'
+                . '<typ:priceHigh>0</typ:priceHigh><typ:priceHighVAT>0</typ:priceHighVAT></vch:homeCurrency></vch:voucherSummary></lst:voucher>';
+        }
+        self::file($dir . '/21_faktury_receivedCreditNotice.xml', '<lst:listInvoice version="2.0" state="ok">'
+            . '<lst:invoice version="2.0"><inv:invoiceHeader><inv:invoiceType>receivedCreditNotice</inv:invoiceType>'
+            . '<inv:number><typ:numberRequested>' . self::PURCHASE_CREDIT_BY_CASH . '</typ:numberRequested></inv:number>'
+            . '<inv:symVar>2026067</inv:symVar><inv:originalDocument>DB-2026-67</inv:originalDocument><inv:date>2026-02-14</inv:date><inv:dateTax>2026-02-14</inv:dateTax>'
+            . '<inv:dateAccounting>2026-02-14</inv:dateAccounting><inv:dateDue>2026-02-28</inv:dateDue>'
+            . '<inv:classificationVAT><typ:ids>PN</typ:ids></inv:classificationVAT><inv:text>Vrácené zboží</inv:text>'
+            . self::partner('inv', 'Dodavatel Test s.r.o.', self::VENDOR_ICO, 'CZ' . self::VENDOR_ICO)
+            . '<inv:liquidation><typ:amountHome>0</typ:amountHome><typ:date>2026-02-18</typ:date></inv:liquidation></inv:invoiceHeader>'
+            . '<inv:invoiceSummary><inv:homeCurrency><typ:priceNone>-1000</typ:priceNone><typ:priceLow>0</typ:priceLow><typ:priceLowVAT>0</typ:priceLowVAT>'
+            . '<typ:priceHigh>0</typ:priceHigh><typ:priceHighVAT>0</typ:priceHighVAT></inv:homeCurrency></inv:invoiceSummary>'
+            . '<inv:liquidations>' . $liquidations . '</inv:liquidations></lst:invoice></lst:listInvoice>');
+        $file = $dir . '/28_pokladna.xml';
+        if (is_file($file)) {
+            self::append($file, '</lst:listVoucher>', $vouchers);
+        } else {
+            self::file($file, '<lst:listVoucher version="2.0" state="ok">' . $vouchers . '</lst:listVoucher>');
+        }
+    }
+
     public const ISSUED_PAID_BY_CASH = '26FV0070';
     public const CASH_ISSUED_PAYMENT = '26PP0070';
 

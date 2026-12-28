@@ -2974,45 +2974,36 @@ final class AbraAccountingImporter
         $pdo->prepare('UPDATE bank_transactions SET match_status = "manual", matched_at = NOW(), matched_by = ?
             WHERE id = ? AND statement_id IN (SELECT id FROM bank_statements WHERE supplier_id = ?)')
             ->execute([$userId > 0 ? $userId : null, $movementId, $supplierId]);
-        if ($documentKind === 'issued') {
+        $payments = new MigratedPaymentWriter($this->db);
+        if ($documentKind === 'issued' && $payments->isIssuedRefund($supplierId, $documentId, 'bank', $movementId)) {
+            $pdo->prepare('UPDATE bank_transactions SET matched_invoice_id = COALESCE(matched_invoice_id, ?) WHERE id = ?')
+                ->execute([$documentId, $movementId]);
+            $payments->refreshIssued($supplierId, $documentId);
+        } elseif ($documentKind === 'issued') {
             $pdo->prepare('INSERT INTO invoice_payments
                 (supplier_id, invoice_id, paid_on, amount, currency, source, bank_transaction_id, created_by)
                 VALUES (?, ?, ?, ?, ?, "bank", ?, ?)')->execute([
                 $supplierId, $documentId, $movementRow['posted_at'], $amount, $documentRow['code'],
                 $movementId, $userId > 0 ? $userId : null,
             ]);
-            $pdo->prepare('UPDATE invoices SET paid_total =
-                (SELECT COALESCE(SUM(amount), 0) FROM invoice_payments WHERE supplier_id = ? AND invoice_id = ?),
-                paid_at = CASE WHEN
-                    (SELECT COALESCE(SUM(amount), 0) FROM invoice_payments WHERE supplier_id = ? AND invoice_id = ?)
-                    >= ABS(total_with_vat) - 0.01
-                    THEN (SELECT MAX(paid_on) FROM invoice_payments WHERE supplier_id = ? AND invoice_id = ?)
-                    ELSE NULL END
-                WHERE supplier_id = ? AND id = ?')->execute([
-                $supplierId, $documentId, $supplierId, $documentId, $supplierId, $documentId,
-                $supplierId, $documentId,
-            ]);
-            $pdo->prepare('UPDATE invoices SET status = "paid" WHERE supplier_id = ? AND id = ?
-                AND status NOT IN ("draft", "cancelled") AND paid_total >= ABS(total_with_vat) - 0.01')->execute([$supplierId, $documentId]);
+            $payments->refreshIssued($supplierId, $documentId);
         } else {
+            $paid = MigratedPaymentWriter::purchasePaidSql('total_with_vat');
             $pdo->prepare('UPDATE purchase_invoices SET payment_currency_id = ?, payment_exchange_rate = 1,
-                paid_amount_payment_ccy =
-                (SELECT COALESCE(SUM(amount), 0) FROM payment_matches WHERE supplier_id = ? AND purchase_invoice_id = ?),
-                paid_amount_invoice_ccy =
-                (SELECT COALESCE(SUM(amount), 0) FROM payment_matches WHERE supplier_id = ? AND purchase_invoice_id = ?),
-                paid_at = CASE WHEN
-                    (SELECT COALESCE(SUM(amount), 0) FROM payment_matches WHERE supplier_id = ? AND purchase_invoice_id = ?)
-                    >= ABS(total_with_vat + rounding) - 0.01 THEN
+                paid_amount_payment_ccy = ' . $paid . ',
+                paid_amount_invoice_ccy = ' . $paid . ',
+                paid_at = CASE WHEN ' . $paid . ' >= ABS(total_with_vat + rounding) - 0.01 THEN
                     (SELECT MAX(bt.posted_at) FROM payment_matches pm JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
                         WHERE pm.supplier_id = ? AND pm.purchase_invoice_id = ?)
                     ELSE NULL END
                 WHERE supplier_id = ? AND id = ?')->execute([
-                $documentRow['id'], $supplierId, $documentId, $supplierId, $documentId,
-                $supplierId, $documentId, $supplierId, $documentId, $supplierId, $documentId,
+                $documentRow['id'],
+                ...array_merge(...array_fill(0, 8, [$supplierId, $documentId])),
             ]);
             $pdo->prepare('UPDATE purchase_invoices SET status = "paid" WHERE supplier_id = ? AND id = ?
                 AND status NOT IN ("draft", "cancelled") AND paid_amount_invoice_ccy >= ABS(total_with_vat + rounding) - 0.01')
                 ->execute([$supplierId, $documentId]);
+            $payments->reopenRefundedPurchase($supplierId, $documentId);
         }
         return $matchId;
     }
