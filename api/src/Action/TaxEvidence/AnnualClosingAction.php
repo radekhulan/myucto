@@ -72,7 +72,14 @@ final class AnnualClosingAction
             return $error;
         }
         try {
-            return Json::ok($response, $callback($supplierId, $year));
+            $closing = $callback($supplierId, $year);
+            // Prázdná mapa by v JSON byla `[]` a hodnoty dopsané klientem do pole by se při uložení ztratily.
+            foreach (['checklist', 'opening_balances', 'closing_balances', 'source_snapshot'] as $key) {
+                if (($closing[$key] ?? null) === []) {
+                    $closing[$key] = new \stdClass();
+                }
+            }
+            return Json::ok($response, $closing);
         } catch (\DomainException $e) {
             return Json::error($response, 'tax_evidence_closing_invalid', $e->getMessage(), 422);
         } catch (\Throwable $e) {
