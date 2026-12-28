@@ -118,25 +118,18 @@ final class TaxAdvanceScheduleService
      * potom. Při souběhu se neuloží nic, akci jde zopakovat.
      *
      * @param array<string,mixed> $computationResult výstup kalkulátoru (u PO nese next_advances)
+     * @param bool $taxOnlyRequired volajícímu stačí předpisy daně (změna rozhodnutí FÚ se pojistného netýká),
+     *        chyba přehledu pojistného se nevyhodí a jeho předpisy zůstanou, jak byly
      * @return array<string,int> počet vygenerovaných předpisů per druh
      */
-    public function generateFromReturn(int $supplierId, int $year, string $type, ?int $sourceReturnId, array $computationResult): array
+    public function generateFromReturn(int $supplierId, int $year, string $type, ?int $sourceReturnId, array $computationResult, bool $taxOnlyRequired = false): array
     {
         $periodYear = $year + 1;
-        $period = $this->paidAdvances->period($supplierId, $type, $periodYear);
-        $ids = $this->supplierPaymentIdentifiers($supplierId);
-
+        $taxRows = $this->taxRows($supplierId, $type, $periodYear, $computationResult);
         if ($type === 'po') {
-            // #43/#42/#46: rozhodnutí FÚ (§174) má přednost před predikcí a žije nezávisle
-            // na finalizaci přiznání. S rozsahem OD-DO může rok protínat víc rozhodnutí —
-            // každé řídí svůj úsek, zbytek roku zůstává na predikci (§38a).
-            $overrides = $this->overrides->intersectingPeriod($supplierId, 'po', 'tax', ...$period);
-            $rows = $this->buildTaxRows($computationResult, $periodYear, $period, $ids['tax_vs'], $overrides);
-            return $this->replaceTogether($supplierId, 'po', $periodYear, ['tax' => $rows], $sourceReturnId);
+            return $this->replaceTogether($supplierId, 'po', $periodYear, ['tax' => $taxRows], $sourceReturnId);
         }
-
-        $taxOverrides = $this->overrides->intersectingPeriod($supplierId, 'fo', 'tax', ...$period);
-        $taxRows = $this->buildTaxRows($computationResult, $periodYear, $period, $ids['tax_vs'], $taxOverrides);
+        $ids = $this->supplierPaymentIdentifiers($supplierId);
 
         // FO — měsíční zálohy sociální a zdravotní z přehledu pojistného (stejný zdroj jako přehledy).
         // Přehled se počítá před prvním zápisem, aby nahrazené předpisy nebyly po dobu výpočtu zamčené.
@@ -144,7 +137,8 @@ final class TaxAdvanceScheduleService
             $summary = $this->insurance->build($supplierId, $year);
         } catch (\Throwable $e) {
             if (!\MyInvoice\Infrastructure\Database\TransactionFailure::lockConflict($e)) {
-                $this->replaceTogether($supplierId, 'fo', $periodYear, ['tax' => $taxRows], $sourceReturnId);
+                $stored = $this->replaceTogether($supplierId, 'fo', $periodYear, ['tax' => $taxRows], $sourceReturnId);
+                if ($taxOnlyRequired) return $stored;
             }
             throw $e;
         }
@@ -166,6 +160,50 @@ final class TaxAdvanceScheduleService
         $socialRows = $this->buildMonthlyRows($periodYear, $socialMonthly, $ids['social_vs'], 'social', $effectiveMonth, $previousSocial, $socialMinimum);
         $healthRows = $this->buildMonthlyRows($periodYear, $healthMonthly, $ids['health_vs'], 'health', $effectiveMonth, $previousHealth, $healthMinimum);
         return $this->replaceTogether($supplierId, 'fo', $periodYear, ['tax' => $taxRows, 'social' => $socialRows, 'health' => $healthRows], $sourceReturnId);
+    }
+
+    /**
+     * Zálohy na daň roku $periodYear bez zápisu, pro sestavy: uložené předpisy tak, jak jsou, a z výpočtu
+     * jen chybějící. Má-li rok nezaplacené předpisy, jsou úplné i s ruční úpravou výše. Jsou-li v evidenci
+     * jen zaplacené (např. převzaté), doplní se splatnosti, které v ní nejsou.
+     *
+     * @param array<string,mixed> $computationResult výpočet přiznání za předchozí rok
+     * @return list<array{due_date:string,amount:float,status:string}>
+     */
+    public function taxAdvancesReadOnly(int $supplierId, string $type, int $periodYear, array $computationResult): array
+    {
+        $rows = [];
+        foreach ($this->schedules->listForYear($supplierId, $periodYear, $type) as $row) {
+            if ($row['advance_kind'] === 'tax') {
+                $rows[] = ['due_date' => $row['due_date'], 'amount' => $row['amount'], 'status' => $row['status']];
+            }
+        }
+        if (in_array('planned', array_column($rows, 'status'), true)) {
+            return $rows;
+        }
+        $known = array_column($rows, 'due_date');
+        foreach ($this->taxRows($supplierId, $type, $periodYear, $computationResult) as $row) {
+            if (!in_array($row['due_date'], $known, true)) {
+                $rows[] = ['due_date' => $row['due_date'], 'amount' => $row['amount'], 'status' => 'planned'];
+            }
+        }
+        usort($rows, static fn (array $a, array $b): int => $a['due_date'] <=> $b['due_date']);
+        return $rows;
+    }
+
+    /**
+     * Předpisy daně z výpočtu přiznání a z rozhodnutí FÚ (§174). Rozhodnutí má přednost před predikcí a žije
+     * nezávisle na finalizaci přiznání (#43/#42/#46). S rozsahem OD-DO jich může rok protínat víc: každé řídí
+     * svůj úsek, zbytek roku zůstává na predikci (§38a).
+     *
+     * @param array<string,mixed> $computationResult
+     * @return list<array{seq_no:int,amount:float,due_date:string,variable_symbol:?string}>
+     */
+    private function taxRows(int $supplierId, string $type, int $periodYear, array $computationResult): array
+    {
+        $period = $this->paidAdvances->period($supplierId, $type, $periodYear);
+        return $this->buildTaxRows($computationResult, $periodYear, $period, $this->supplierPaymentIdentifiers($supplierId)['tax_vs'],
+            $this->overrides->intersectingPeriod($supplierId, $type, 'tax', ...$period));
     }
 
     /**
@@ -482,9 +520,12 @@ final class TaxAdvanceScheduleService
      * záloha splatná 15. 3. roku Y+1 patří na daň roku Y+1, i když je v předpisech roku Y.
      * `late` a `other_period` = zaplacené zálohy, které do součtu nepatří ({@see PaidTaxAdvances}).
      *
+     * Platba, jejíž spárování uživatel zrušil, se sama už nepoužije. Při výslovném párování ($explicit)
+     * se vrátí jen k předpisu, na který přesně sedí částkou ({@see AMOUNT_MATCH_TOLERANCE}).
+     *
      * @return array{late:list<array<string,mixed>>,other_period:list<array<string,mixed>>,matched:int,suggested:int,totals:array{tax:float,social:float,health:float},totals_uncertain:array{tax:float,social:float,health:float},details:list<array<string,mixed>>}
      */
-    public function matchPayments(int $supplierId, int $periodYear, string $type): array
+    public function matchPayments(int $supplierId, int $periodYear, string $type, bool $explicit = true): array
     {
         $ids = $this->supplierPaymentIdentifiers($supplierId);
         $kinds = $type === 'po'
@@ -498,6 +539,10 @@ final class TaxAdvanceScheduleService
         $period = $this->paidAdvances->period($supplierId, $type, $periodYear);
         $candidates = $this->outgoingCandidates($supplierId, $period);
         $usedTxIds = array_fill_keys($this->schedules->matchedTransactionIds($supplierId), true);
+        $releasedTxIds = array_fill_keys($this->schedules->releasedTransactionIds($supplierId), true);
+        if (!$explicit) {
+            $usedTxIds += $releasedTxIds;
+        }
         $matched = 0;
         $suggested = 0;
         $details = [];
@@ -511,7 +556,7 @@ final class TaxAdvanceScheduleService
                 ? $this->schedules->plannedTaxDueInPeriod($supplierId, $type, $periodYear, ...$period)
                 : $this->schedules->plannedForMatching($supplierId, $type, $kind, $periodYear);
             foreach ($planned as $schedule) {
-                $pick = $this->pickTransaction($candidates, $usedTxIds, $expectedVs, (string) $schedule['due_date'], (float) $schedule['amount'], $kind, $taxPrefix);
+                $pick = $this->pickTransaction($candidates, $usedTxIds, $expectedVs, (string) $schedule['due_date'], (float) $schedule['amount'], $kind, $taxPrefix, $releasedTxIds);
                 if ($pick === null) {
                     continue;
                 }
@@ -589,9 +634,10 @@ final class TaxAdvanceScheduleService
      * @param list<array<string,mixed>> $candidates
      * @param array<int,bool> $usedTxIds
      * @param string|null $expectedTaxPrefix očekávané předčíslí účtu FÚ (jen druh `tax`)
+     * @param array<int,bool> $releasedTxIds platby se zrušeným spárováním, sedět musí na korunu
      * @return array{tx:array<string,mixed>,confidence:string,suggested:bool}|null
      */
-    private function pickTransaction(array $candidates, array $usedTxIds, string $expectedVs, string $dueDate, float $expectedAmount, string $kind, ?string $expectedTaxPrefix = null): ?array
+    private function pickTransaction(array $candidates, array $usedTxIds, string $expectedVs, string $dueDate, float $expectedAmount, string $kind, ?string $expectedTaxPrefix = null, array $releasedTxIds = []): ?array
     {
         $due = \DateTimeImmutable::createFromFormat('!Y-m-d', substr($dueDate, 0, 10));
         if ($due === false) {
@@ -612,6 +658,9 @@ final class TaxAdvanceScheduleService
                 continue;
             }
             if ($tx['vs_key'] !== $expectedVs) {
+                continue;
+            }
+            if (isset($releasedTxIds[(int) $tx['id']]) && abs(abs((float) $tx['amount']) - $expectedAmount) > self::AMOUNT_MATCH_TOLERANCE) {
                 continue;
             }
             // Párování dle účtu FÚ: má-li platba evidovaný protiúčet, jeho předčíslí musí
@@ -1026,13 +1075,19 @@ final class TaxAdvanceScheduleService
         return $this->schedules->markPaidManual($supplierId, $id, $amount, $paidOn);
     }
 
+    /** Potvrdí platbu spárovanou s nesouhlasící částkou ve skutečné výši. @return bool */
+    public function confirmUncertain(int $supplierId, int $id): bool
+    {
+        return $this->schedules->confirmUncertain($supplierId, $id);
+    }
+
     /** Hromadné „vše zaplaceno" pro rok/typ (volitelně druh). @return int počet potvrzených */
     public function confirmAllPaidManual(int $supplierId, string $type, int $periodYear, ?string $kind = null): int
     {
         return $this->schedules->markAllPlannedPaidManual($supplierId, $type, $periodYear, $kind);
     }
 
-    /** Vrátí ručně potvrzený předpis do 'planned'. @return bool */
+    /** Vrátí ručně potvrzený nebo s bankou spárovaný předpis do 'planned'. @return bool */
     public function unconfirmManual(int $supplierId, int $id): bool
     {
         return $this->schedules->resetToPlanned($supplierId, $id);
