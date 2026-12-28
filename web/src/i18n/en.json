@@ -38636,6 +38636,8 @@
     "de_journal_apply": "Use journal amount",
     "save_closing": "Save closing",
     "closing_unsaved": "The annual tax-record closing has unsaved changes. Save the closing first, then lock the return.",
+    "closing_load_failed": "The annual tax-record closing could not be loaded",
+    "requested_missing": "The linked return ({variant}) does not exist for this year. The regular return was opened.",
     "closing_not_saved": "The closing was not saved. Correct the marked closing fields.",
     "finalize_closing": "Finalize closing",
     "reopen_closing": "Reopen",
