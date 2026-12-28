@@ -16,7 +16,7 @@ use MyInvoice\Infrastructure\Database\Connection;
  * investiční fond, veřejně prospěšný poplatník nebo FO vedoucí podvojné účetnictví
  * tedy dostal zdánlivě platné přiznání, které o něm tvrdil nepravdu — a nikdo se to
  * nedozvěděl. Zásada projektu zní: aplikace nikdy nesmí vydat podání, o kterém ví,
- * že je neúplné, a mlčet u toho.
+ * že je neúplné, a mlčet u toho. Vydat ho s upozorněním smí.
  *
  * Nálezy mají závažnost `warning`: finalizace i export pokračují a účetní
  * dostane popis chybějících podkladů nebo nepodporované situace.
@@ -31,6 +31,7 @@ use MyInvoice\Infrastructure\Database\Connection;
  */
 final class UnsupportedCaseDetector
 {
+    /** Detektor ji dnes nevrací: nepodporovaný případ finalizaci ani export nezastaví. */
     public const SEVERITY_BLOCKER = 'blocker';
     public const SEVERITY_WARNING = 'warning';
 
@@ -195,7 +196,7 @@ final class UnsupportedCaseDetector
                     . 'a účtují podle vyhlášky 501/502/503, kdežto přiznání se staví natvrdo jako '
                     . 'typ 1 podle vyhlášky 500/2002 Sb. Typ poplatníka zatím nikdo nepotvrdil.',
                 'action' => 'Určete typ poplatníka a účetní vyhlášku v nastavení firmy. '
-                    . 'Jde-li o běžnou obchodní korporaci, zvolte typ 1 (ostatní) — nález se změní na varování.',
+                    . 'Jde-li o běžnou obchodní korporaci, zvolte typ 1 (ostatní) — zůstane jen výzva k ověření vyhlášky.',
             ];
 
             return;
@@ -226,9 +227,13 @@ final class UnsupportedCaseDetector
             'severity' => self::SEVERITY_WARNING,
             'message' => 'Účetní závěrka se podle nastavení firmy sestavuje podle vyhlášky '
                 . TaxpayerTypeCodebook::accountingDecreeLabel($decree) . '. Aplikace umí rozvahu '
-                . 'a výkaz zisku a ztráty pouze podle vyhlášky 500/2002 Sb. a do přiznání zapisuje '
-                . 'uv_vyhl=500 — příloha účetní závěrky by tvrdila nepravdu.',
-            'action' => 'Přiznání i přílohu účetní závěrky sestavte v portálu EPO ručně.',
+                . 'a výkaz zisku a ztráty jen podle vyhlášky 500/2002 Sb. a v podvojném účetnictví s účetním rámcem 504 '
+                . 'i podle vyhlášky 504/2002 Sb. Do tohoto přiznání zapisuje uv_vyhl=500 — příloha účetní závěrky '
+                . 'by tvrdila nepravdu.',
+            'action' => 'Přiznání i přílohu účetní závěrky sestavte v portálu EPO ručně. Je-li vyhláška zadaná omylem '
+                . 'a nevedete podvojné účetnictví, opravte ji v nastavení firmy. V podvojném účetnictví ji určuje '
+                . 'účetní rámec a ruční údaj v nastavení změnit nejde; řídí-li se závěrka vyhláškou 500, upozornění '
+                . 'na přiznání nemá vliv.',
         ];
     }
 
@@ -251,6 +256,11 @@ final class UnsupportedCaseDetector
             && $statusDate > $periodEnd) {
             return;
         }
+        if ($type === 'fo') {
+            $findings[] = self::soleTraderStatusFinding($status, $date);
+
+            return;
+        }
         $types = TaxpayerTypeCodebook::STATUS_RETURN_TYPES[$status] ?? [];
         $typeList = [];
         foreach ($types as $t) {
@@ -267,6 +277,44 @@ final class UnsupportedCaseDetector
                 . 'za celý kalendářní nebo hospodářský rok.',
             'action' => 'Přiznání za toto období podejte v portálu EPO ručně se správným typem přiznání. '
                 . 'Po skončení stavu vraťte v nastavení firmy stav „běžný".',
+        ];
+    }
+
+    /**
+     * Stav poplatníka u fyzické osoby. Typy přiznání z číselníku DPPO v DPFO neexistují;
+     * zvláštní přiznání se rozlišuje na ř. 04 „Kód rozlišení typu DAP" (pokyny k DPFO 2025).
+     *
+     * @return array{key:string,severity:string,message:string,action:string}
+     */
+    private static function soleTraderStatusFinding(string $status, string $date): array
+    {
+        $message = 'Poplatník je vedený ve stavu „' . TaxpayerTypeCodebook::entityStatusLabel($status) . '"'
+            . ($date !== '' ? ' od ' . $date : ' (rozhodný den není vyplněn)') . '. ';
+        if ($status === 'insolvency') {
+            return [
+                'key' => 'entity_status_unsupported',
+                'severity' => self::SEVERITY_WARNING,
+                'message' => $message . 'Do 30 dnů od účinnosti rozhodnutí o úpadku se podává přiznání za část roku, '
+                    . 'která do té doby uplynula (§ 244 odst. 1 daňového řádu, ř. 04 kód A), a po předložení konečné '
+                    . 'zprávy další (kód B). Přiznání za rok před úpadkem, které ještě nebylo podané a jeho lhůta '
+                    . 'neuplynula, má kód G; při vyplněném rozhodném dni se u něj toto upozornění neukáže. Ostatní lhůty pro '
+                    . 'podání zůstávají v průběhu insolvence zachované (§ 244 odst. 2). Aplikace kód nevyplní a přiznání sestaví vždy za celý '
+                    . 'kalendářní rok.',
+                'action' => 'Za část roku elektronický formulář podat nejde, způsob podání '
+                    . 'i přiznání za zbytek roku úpadku ověřte u finančního úřadu. '
+                    . 'Kód G doplňte v portálu EPO u přiznání za rok před úpadkem. Po skončení insolvence vraťte '
+                    . 'v nastavení firmy stav „běžný".',
+            ];
+        }
+
+        return [
+            'key' => 'entity_status_unsupported',
+            'severity' => self::SEVERITY_WARNING,
+            'message' => $message . 'Povinnosti při likvidaci a přeměně upravuje daňový řád pro právnické osoby '
+                . '(§ 240a až § 240c) a pokyny k přiznání fyzické osoby pro ně kód nemají. Aplikace sestaví běžné přiznání '
+                . 'za celý kalendářní rok.',
+            'action' => 'Je-li stav zadaný omylem, vraťte v nastavení firmy stav „běžný". Jde-li o soudem nařízenou '
+                . 'likvidaci pozůstalosti, podává přiznání likvidační správce (§ 239c daňového řádu, ř. 04 kód O).',
         ];
     }
 
@@ -298,9 +346,13 @@ final class UnsupportedCaseDetector
                 'severity' => self::SEVERITY_WARNING,
                 'message' => 'Firma je vedená jako veřejně prospěšný poplatník (§ 17a ZDP). '
                     . 'Přiznání takového poplatníka stojí na dělení příjmů z hlavní a doplňkové '
-                    . 'činnosti a na snížení základu daně podle § 20 odst. 7 (ř. 251); aplikace ani '
-                    . 'jedno nevede a účetní výkazy sestavuje podle vyhlášky 500/2002 Sb. místo 504/2002 Sb.',
-                'action' => 'Přiznání sestavte v portálu EPO ručně (typ poplatníka 3).',
+                    . 'činnosti a na snížení základu daně podle § 20 odst. 7 (ř. 251). Obojí aplikace umí '
+                    . 'v podvojném účetnictví s účetním rámcem 504. V rámci 500 ani v daňové evidenci to nevede '
+                    . 'a přiznání sestaví jako pro běžnou firmu.',
+                'action' => 'Přiznání za toto období sestavte v portálu EPO ručně (typ poplatníka 3). Vztahuje-li se '
+                    . 'na vás vyhláška č. 504/2002 Sb. (§ 2, účetní jednotky, jejichž hlavním předmětem činnosti '
+                    . 'není podnikání), nastavte v podvojném účetnictví účetní rámec 504. Platí od začátku účetního období '
+                    . 'a firma se zaúčtovanými doklady k němu přejde převodem rámce.',
             ];
 
             return;
@@ -329,8 +381,9 @@ final class UnsupportedCaseDetector
             'severity' => self::SEVERITY_WARNING,
             'message' => 'Firma je vedená jako nositel příslibu investiční pobídky (§ 35a/§ 35b ZDP). '
                 . 'Sleva na dani se u ní počítá ze zvláštního výpočtu a její podmínky se sledují roky '
-                . 'zpětně mimo účetnictví; aplikace pobídku neeviduje, do přiznání ji nepromítá '
-                . 'a posílá typ poplatníka 1 místo 0, 8 nebo 9.',
+                . 'zpětně mimo účetnictví; aplikace pobídku neeviduje a do přiznání ji nepromítá. '
+                . 'Typ poplatníka (0, 8 nebo 9) zapíše jen podle nastavení firmy; dokud ho nezadáte, '
+                . 'pošle typ 1. V účetním rámci 504 ho určuje právní profil.',
             'action' => 'Přiznání sestavte v portálu EPO ručně včetně tabulky H přílohy II. oddílu.',
         ];
     }
@@ -379,10 +432,10 @@ final class UnsupportedCaseDetector
             return;
         }
         if ($shape === TaxPeriodShape::SHORT_CALENDAR) {
-            // První (a proto zkrácený) rok nově vzniklého poplatníka je legitimní „A"
-            // — před ním žádné účetní období není. Varuje se tedy jen tehdy, když
-            // poplatník starší období má, protože pak jde o přechod z hospodářského
-            // roku. Když příznak chybí (starší volající, testy), varuje se raději taky.
+            // U prvního období v aplikaci se nevaruje: zpravidla jde o zkrácený první rok
+            // nově vzniklého poplatníka, ne o přechod z hospodářského roku. Typ přiznání má
+            // ale být „M" (popis typ_dapdpp v dppdp9_epo2.xsd), aplikace zapíše „A".
+            // Když příznak chybí (starší volající, testy), varuje se raději taky.
             if (($period['is_first'] ?? false) === true) {
                 return;
             }
@@ -391,12 +444,11 @@ final class UnsupportedCaseDetector
                 'severity' => self::SEVERITY_WARNING,
                 'message' => 'Účetní období ' . $period['starts_on'] . ' - ' . $period['ends_on']
                     . ' končí 31. 12., ale nezačíná 1. 1. Do přiznání jde typ zdaňovacího období „A" '
-                    . 'a typ přiznání „A" (za zdaňovací období). To sedí u prvního roku nově vzniklého '
-                    . 'poplatníka, ale stejně vypadá i přechodné období při návratu z hospodářského roku '
-                    . 'na kalendářní - a to chce jiný typ přiznání (§ 21a, § 38ma ZDP). Aplikace ty dva '
+                    . 'a typ přiznání „A" (za zdaňovací období). Pokyny k tiskopisu ale zpravidla chtějí jiný typ přiznání: '
+                    . '„M" za období od vzniku poplatníka, „L" při změně zdaňovacího období, například při '
+                    . 'návratu z hospodářského roku na kalendářní (§ 21a, § 38ma ZDP). Aplikace ty dva '
                     . 'případy z dat období rozlišit neumí.',
-                'action' => 'Ověřte, o který případ jde. Jde-li o přechod z hospodářského roku, '
-                    . 'opravte typ přiznání ručně v portálu EPO před odesláním.',
+                'action' => 'Ověřte, o který případ jde, a typ přiznání případně opravte v portálu EPO před odesláním.',
             ];
 
             return;
@@ -420,16 +472,18 @@ final class UnsupportedCaseDetector
         if ($shape === TaxPeriodShape::LONG && ($period['is_first'] ?? false) === true
             && self::isProlongedFirstPeriod((string) $period['starts_on'], (string) $period['ends_on'])) {
             // Prodloužené první období (§ 3 odst. 2 ZoÚ) je zdaňovacím obdobím podle § 21a
-            // písm. d) ZDP: řádné přiznání typu „A" s typem zdaňovacího období „D".
+            // písm. d) ZDP s typem zdaňovacího období „D". Typ přiznání má být „M", vznikla-li firma
+            // na jeho začátku, při změně zdaňovacího období „L"; aplikace zapíše „A".
             $findings[] = [
                 'key' => 'tax_period_prolonged_first',
                 'severity' => self::SEVERITY_WARNING,
                 'message' => 'První účetní období ' . $period['starts_on'] . ' - ' . $period['ends_on']
                     . ' je delší než dvanáct měsíců (prodloužené první období podle § 3 odst. 2 zákona '
                     . 'o účetnictví). Je jedním zdaňovacím obdobím podle § 21a písm. d) ZDP: přiznání se '
-                    . 'podává jedno za celé období s typem zdaňovacího období „D". Zálohy na další období '
+                    . 'podává jedno za celé období s typem zdaňovacího období „D". Vznikla-li firma na začátku '
+                    . 'tohoto období, má být typ přiznání „M", při změně zdaňovacího období „L"; aplikace zapíše „A". Zálohy na další období '
                     . 'se počítají z daně přepočtené na dvanáct měsíců (§ 38a odst. 6 ZDP).',
-                'action' => 'Zkontrolujte typ a data zdaňovacího období v přiznání.',
+                'action' => 'Zkontrolujte typ a data zdaňovacího období a typ přiznání opravte v portálu EPO.',
             ];
 
             return;
@@ -513,12 +567,12 @@ final class UnsupportedCaseDetector
             'key' => 'photovoltaic_30b',
             'severity' => self::SEVERITY_WARNING,
             'message' => 'Hlavní činnost firmy (CZ-NACE ' . $nace . ') je výroba elektřiny. '
-                . 'Zařízení fotovoltaických elektráren se odpisuje podle § 30b ZDP a evidence '
-                . 'majetku ten režim nerozlišuje — ř. 9 tabulky B přílohy č. 1 II. oddílu '
-                . '(odpisy podle § 30b) i ř. 12 (účetní odpisy majetku nevymezeného zákonem, '
-                . '§ 24 odst. 2 písm. v) ZDP) zůstanou prázdné.',
-            'action' => 'Máte-li majetek v režimu § 30b nebo § 24 odst. 2 písm. v), doplňte '
-                . 'příslušné řádky tabulky B v portálu EPO.',
+                . 'Zařízení fotovoltaických elektráren se odpisuje podle § 30b ZDP. Na ř. 9 tabulky B přílohy č. 1 '
+                . 'II. oddílu se dostanou jen odpisy majetku, který má na kartě příznak fotovoltaiky podle § 30b. '
+                . 'Na ř. 12 (účetní odpisy podle § 24 odst. 2 písm. v) ZDP) aplikace dává jen nehmotný majetek '
+                . 'pořízený od roku 2021, hmotný majetek v tomto režimu nerozlišuje.',
+            'action' => 'Zkontrolujte příznak fotovoltaiky na kartách majetku. Účetní odpisy hmotného majetku '
+                . 'podle § 24 odst. 2 písm. v) doplňte na ř. 12 v portálu EPO.',
         ];
     }
 

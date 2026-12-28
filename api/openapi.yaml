@@ -37344,7 +37344,7 @@ paths:
         '409': { description: 'DPFO chybí finální XML snapshot. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '413': { description: 'database_packet_limit: databáze nepřijala tak velké přiznání (max_allowed_packet)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '500': { description: Build XML selhal, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '422': { description: "DPPO podle vyhlášky 504 není podporováno (`dppo_accounting_framework_not_supported`).", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "Finalizované DPPO nese v XML jinou účetní vyhlášku (`uv_vyhl`), než jaká firmě platí na začátku zdaňovacího období (`dppo_accounting_framework_not_supported`). Typicky firma bez podvojného účetnictví s ručně zadanou vyhláškou jinou než 500. Další kódy vracejí chyby výpočtu a podmínky rámce 504 (`nonprofit_dppo_*`).", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/statement-pdf:
     parameters:
@@ -44903,7 +44903,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '422': { description: "DPPO podle vyhlášky 504 není podporováno (`dppo_accounting_framework_not_supported`).", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "Finalizované DPPO nese v XML jinou účetní vyhlášku (`uv_vyhl`), než jaká firmě platí na začátku zdaňovacího období (`dppo_accounting_framework_not_supported`). Typicky firma bez podvojného účetnictví s ručně zadanou vyhláškou jinou než 500. Další kódy vracejí chyby výpočtu a podmínky rámce 504 (`nonprofit_dppo_*`).", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/eshop/product-masters/{id}/{operation}:
     post:
@@ -65666,18 +65666,19 @@ components:
             poplatník, 4 investiční fond, 5 investiční společnost, 6 penzijní
             společnost, 7 část období základní investiční fond). `null` = účetní typ
             poplatníka nepotvrdila; přiznání se pak staví jako pro typ 1. Aplikace
-            umí sestavit přiznání jen pro typ 1 — u ostatních se finalizace zastaví.
+            umí sestavit přiznání jen pro typ 1 — u ostatních upozorní, finalizaci nezastaví. V účetním
+            rámci 504 se pole nepoužije, typ 1 nebo 3 určí právní profil organizace.
         tax_entity_status:
           type: string
           enum: [normal, liquidation, insolvency, transformation]
           default: normal
-          description: "Stav poplatníka. Jiný než `normal` mění typ přiznání (`typ_dapdpp`) a finalizaci zastaví."
+          description: "Stav poplatníka. Jiný než `normal` mění typ přiznání (`typ_dapdpp`), který aplikace neumí; upozorní na to, finalizaci nezastaví."
         tax_entity_status_date: { type: [string, "null"], format: date, description: "Rozhodný den stavu poplatníka" }
         tax_accounting_decree:
           type: string
           enum: ["500", "501", "502", "503", "504", "325", "410"]
           default: "500"
-          description: "Uložený ruční údaj pro daňovou evidenci. V podvojném účetnictví se nepoužívá, ale zůstává zachován při přepnutí režimu."
+          description: "Uložený ruční údaj pro daňovou evidenci. Při přepnutí na podvojné účetnictví zůstává zachován; přiznání se tam řídí účetním rámcem, kontrola přiznání ale v rámci 500 na uloženou vyhlášku 501 až 503 dál upozorňuje."
         tax_accounting_decree_effective:
           type: string
           enum: ["500", "501", "502", "503", "504", "325", "410"]

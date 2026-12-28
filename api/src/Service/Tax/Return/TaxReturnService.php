@@ -1998,7 +1998,7 @@ final class TaxReturnService
             return [];
         }
         // typ_zo §21a odvozuje {@see TaxPeriodShape} — společné místo pro metu do
-        // builderu i pro blokující nález u atypického období (dřív tu byl tichý
+        // builderu i pro varování u atypického období (dřív tu byl tichý
         // fallback na „A", takže se přiznání s nerozpoznaným obdobím vydalo bez hlesu).
         return [
             'zdobd_od' => $start->format('d.m.Y'),
