@@ -19,6 +19,7 @@ import { accountingApi } from '@/api/accounting'
 import { useSupplierStore } from '@/stores/supplier'
 import { cashErrorMessage, cashWarningAction, cashWarningMessage } from '@/api/cashErrors'
 import { canImportCashReceipts } from '@/composables/useCashIntake'
+import { useAccountingYearRange } from '@/composables/useAccountingYearRange'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { formatDate, formatMoney } from '@/composables/useFormat'
@@ -95,9 +96,9 @@ const total = ref(0)
 const perPage = ref(50)
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / perPage.value)))
 
+const accountingYear = useAccountingYearRange()
 function defaultRange(): { from: string; to: string } {
-  const year = new Date().getFullYear()
-  return { from: `${year}-01-01`, to: `${year}-12-31` }
+  return accountingYear.range.value
 }
 
 const filters = reactive({
@@ -108,6 +109,10 @@ const filters = reactive({
   from: defaultRange().from,
   to: defaultRange().to,
   q: '',
+})
+accountingYear.follow(() => filters, (next) => {
+  Object.assign(filters, next)
+  if (documentRequest > 0) applyFilters()
 })
 
 const selectedRegister = computed<CashRegister | null>(() => {
@@ -252,7 +257,7 @@ function onViewClick(f: SavedFilter) {
 }
 
 onMounted(async () => {
-  await loadRegisters()
+  await Promise.all([loadRegisters(), accountingYear.load()])
   // Deep-link (drill-down z pokladní knihy) má přednost před defaultním filtrem.
   const q = Object.fromEntries(Object.entries(route.query).map(([k, v]) => [k, String(v ?? '')]))
   if (Object.keys(q).some(k => ['register_id', 'doc_type', 'purpose', 'status', 'from', 'to', 'q'].includes(k))) {

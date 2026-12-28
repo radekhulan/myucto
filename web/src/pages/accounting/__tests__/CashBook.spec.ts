@@ -15,6 +15,7 @@ vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier
 vi.mock('@/api/cash', () => ({
   cashApi: { listRegisters: m.listRegisters, getBook: m.getBook, bookPdfUrl: () => '/pdf' },
 }))
+vi.mock('@/api/accounting', () => ({ accountingApi: { listPeriods: () => Promise.resolve([]) } }))
 vi.mock('@/api/cashErrors', () => ({ cashErrorMessage: () => 'error' }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn() }) }))
 vi.mock('@/composables/useFormat', () => ({ formatDate: (v: string) => v, formatMoney: (v: number) => String(v) }))
