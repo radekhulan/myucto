@@ -7,10 +7,13 @@ namespace MyInvoice\Action\TaxEvidence;
 use MyInvoice\Action\Accounting\AccountingActionSupport;
 use MyInvoice\Http\GuardsAccountingMode;
 use MyInvoice\Http\Json;
+use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\TaxEvidence\AnnualClosingService;
 use MyInvoice\Service\TaxEvidence\CashJournalOpeningService;
+use MyInvoice\Service\TaxEvidence\InvalidAnnualClosingException;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -80,6 +83,9 @@ final class AnnualClosingAction
                 }
             }
             return Json::ok($response, $closing);
+        } catch (InvalidAnnualClosingException $e) {
+            return Json::error($response, 'tax_evidence_closing_invalid', $e->getMessage(), 422, ['fields' => array_map(
+                static fn (string $message): array => [ErrorCatalog::lookup($message, Locale::current())], $e->fields)]);
         } catch (\DomainException $e) {
             return Json::error($response, 'tax_evidence_closing_invalid', $e->getMessage(), 422);
         } catch (\Throwable $e) {

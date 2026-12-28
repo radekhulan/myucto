@@ -7,6 +7,8 @@ namespace MyInvoice\Action\Report;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Http\TenantReferenceGuard;
+use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
@@ -97,6 +99,12 @@ final class RelatedPartyAction
         $badRefs = $this->tenantRefs->violations($supplierId, $body, ['client_id']);
         if ($badRefs !== []) {
             return Json::error($response, 'invalid_reference', TenantReferenceGuard::message($badRefs), 400);
+        }
+
+        $fields = RelatedPartyService::adjustmentErrors($body);
+        if ($fields !== []) {
+            return Json::error($response, 'validation_failed', 'Úprava se neuložila, zkontrolujte označená pole', 422, ['fields' => array_map(
+                static fn (string $message): array => [ErrorCatalog::lookup($message, Locale::current())], $fields)]);
         }
 
         try {

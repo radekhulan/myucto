@@ -17699,7 +17699,8 @@ paths:
         '422':
           description: |
             Neplatný rok, stejné rodné číslo u dvou dětí, nebo hodnota, kterou nejde uložit beze změny (záporná,
-            nečíselná nebo příliš vysoká částka, měsíce mimo 0 až 12, neexistující datum). `error.fields` pak nese
+            nečíselná nebo příliš vysoká částka, měsíce mimo 0 až 12, neexistující datum, neznámý výdajový paušál,
+            pásmo paušální daně nebo způsob výdajů, rodné číslo jiné než 9 nebo 10 číslic). `error.fields` pak nese
             cestu každého pole (`mortgage_months`, `children.0.birth_date`) a důvod. Prázdná hodnota je nula.
           content:
             application/json:
@@ -24822,13 +24823,13 @@ paths:
                     required: [invoice_id]
                     properties:
                       invoice_id: { type: integer }
-                      legal_amount: { type: number, description: "Požadovaný konečný stav zákonné OP (558); účtuje se změna oproti přenesenému stavu." }
-                      acct_amount: { type: number, description: "Požadovaný konečný stav účetní OP nad rámec zákona (559)." }
+                      legal_amount: { type: [number, 'null'], minimum: 0, description: "Požadovaný konečný stav zákonné OP (558); účtuje se změna oproti přenesenému stavu. Prázdná hodnota je nula." }
+                      acct_amount: { type: [number, 'null'], minimum: 0, description: "Požadovaný konečný stav účetní OP nad rámec zákona (559). Prázdná hodnota je nula." }
                       legal_section:
                         type: string
                         nullable: true
                         enum: ['8', 8a, 8b, 8c]
-                        description: "Paragraf zákona o rezervách u zákonné OP — podklad rozpadu tabulky C přílohy č. 1 II. oddílu DPPO (§8 → ř. 3/4, §8a → ř. 6/7, §8b → ř. 8/9, §8c → ř. 10/11). Neznámá hodnota se uloží jako nezařazeno."
+                        description: "Paragraf zákona o rezervách u zákonné OP — podklad rozpadu tabulky C přílohy č. 1 II. oddílu DPPO (§8 → ř. 3/4, §8a → ř. 6/7, §8b → ř. 8/9, §8c → ř. 10/11). Bez hodnoty je částka nezařazená, neznámá hodnota se odmítne."
                       note: { type: string }
                 bank_rows:
                   type: array
@@ -24845,7 +24846,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: version_conflict, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '422': { description: 'Krok nejde provést. `provisions_invalid`: záporná nebo nečíselná částka opravné položky nebo neznámý paragraf, nic se nezaúčtuje a `error.fields` nese cestu pole (`items.0.legal_amount`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/accounting/periods/{id}/closing/steps/{step}/revert:
     post:
@@ -36467,7 +36468,14 @@ paths:
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TaxEvidenceAnnualClosing' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '422':
+          description: |
+            `tax_evidence_closing_invalid`: hodnota, kterou nejde uložit beze změny (záporná, nečíselná nebo příliš vysoká
+            částka, neznámý klíč, druh nebo směr úpravy, datum mimo uzavíraný rok, příliš dlouhý text). Nic se neuloží,
+            `error.fields` nese cestu každého pole (`closing_balances.bank`, `adjustments.0.amount`) a důvod. Prázdná částka je nula.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/tax-evidence/closing/{year}/finalize:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -37077,7 +37085,7 @@ paths:
                     nullable: true
                     allOf:
                       - $ref: '#/components/schemas/TaxReturnSnapshotMetadata'
-        '400': { description: Neplatný typ/rok/variant }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok. `invalid_variant`: neznámý druh přiznání. `invalid_variant_seq`: nečitelné pořadí dodatečného přiznání', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { description: "Podklady504 nejsou úplné nebo průkazné (nonprofit_dppo_*: je nutné potvrdit právní profil a aktuální J6), nebo nejde sestavit výkaz504 (statement_*). Kód statement_result_pending_approval_unresolved znamená, že výsledek minulého roku je na účtu 931 a čeká na rozhodnutí; statement_account_unmapped uvádí v hlášce číslo účtu.", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
@@ -37127,6 +37135,9 @@ paths:
 
         Stejně se odmítne neexistující nebo nečitelné datum v `filing_deadline` a `d_zjist`. Z data s časem se uloží den,
         prázdné datum a `null` pole vymažou. Dřív uložená neplatná hodnota, která se nemění, uložení nebrání a zůstane.
+
+        Neznámou volbu (`s9_rental.expense_mode`, `s10_items.<pořadí>.kind_code` a `.code`, `bank_account_id`, `puz_to_registry`) a text,
+        který se nevejde (`notes` a `amend_reason` nad 2000 znaků, `nace_code` nad 10, texty § 10 a zahraničních příjmů nad 255, `evidence_ref` nad 190), uložení odmítne stejně, s důvodem v `error.fields`.
 
         Zahraniční příjmy, příloha odpočtů a údaje komanditní společnosti mají vlastní kontrolu: neplatnou částku odmítne také 422, ale s kódem
         `validation_failed` nebo `dppo_deduction_appendix_invalid`, bez `fields` a s první nalezenou chybou v `error.message`.
@@ -37224,7 +37235,7 @@ paths:
                 row_version: { type: integer }
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
-        '400': { description: Neplatný typ/rok/variant }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok. `invalid_variant`: neznámý druh přiznání. `invalid_variant_seq`: nečitelné pořadí dodatečného přiznání', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: 'Přiznání bylo mezitím změněno (row_version nesedí) nebo evidence nekryje odečet ztráty (`loss_allocation_insufficient`). `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: 'Neplatné vstupy (u neplatné ruční položky, částky nebo data `tax_return_items_invalid` s `fields`), podklady504 nejsou úplné nebo nejde sestavit výkaz504 (nonprofit_dppo_*, statement_*; viz GET přiznání). Vstupy se neuloží.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -37261,7 +37272,7 @@ paths:
                 nonprofit_filing_proof_hash: { type: string, pattern: '^[a-f0-9]{64}$', description: Povinný pro504; přesný důkaz vrácený aktuálním GET. }
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
-        '400': { description: Neplatný typ/rok/variant }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok. `invalid_variant`: neznámý druh přiznání. `invalid_variant_seq`: nečitelné pořadí dodatečného přiznání', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: 'Přiznání není v konceptu / row_version nesedí. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: 'prefinalize_blocked: nesplněná blokující předfinalizační kontrola (severity blocker), případně jiná obsahová chyba výpočtu včetně nesestavitelného výkazu504 (statement_*)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -37289,7 +37300,7 @@ paths:
                 row_version: { type: integer }
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
-        '400': { description: Neplatný typ/rok/variant }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok. `invalid_variant`: neznámý druh přiznání. `invalid_variant_seq`: nečitelné pořadí dodatečného přiznání', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: 'Přiznání není finalizované / row_version nesedí. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
@@ -37326,7 +37337,7 @@ paths:
       responses:
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
-        '400': { description: Neplatný typ/rok/variant }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok. `invalid_variant`: neznámý druh přiznání. `invalid_variant_seq`: nečitelné pořadí dodatečného přiznání', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { description: 'Podklady504 nejsou úplné nebo nejde sestavit výkaz504 (nonprofit_dppo_*, statement_*; viz GET přiznání)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
@@ -37344,7 +37355,7 @@ paths:
       responses:
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: Pracovní XML DPFO nebo nativního DPPO 504, content: { application/xml: {} } }
-        '400': { description: Neplatný typ/rok/variant }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok. `invalid_variant`: neznámý druh přiznání. `invalid_variant_seq`: nečitelné pořadí dodatečného přiznání', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
         '500': { description: Build XML selhal, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -37368,7 +37379,7 @@ paths:
         DPFO vyžaduje finalizaci; z konceptu lze stáhnout pracovní náhled.
       responses:
         '200': { description: XML download, content: { application/xml: {} } }
-        '400': { description: Neplatný typ/rok/variant }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok. `invalid_variant`: neznámý druh přiznání. `invalid_variant_seq`: nečitelné pořadí dodatečného přiznání', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: 'DPFO chybí finální XML snapshot. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '413': { description: 'database_packet_limit: databáze nepřijala tak velké přiznání (max_allowed_packet)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -37484,7 +37495,7 @@ paths:
       responses:
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
-        '400': { description: Neplatný typ/rok/variant }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok. `invalid_variant`: neznámý druh přiznání. `invalid_variant_seq`: nečitelné pořadí dodatečného přiznání', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
 
   /api/v1/tax-return/{type}/{year}/insurance/pdf:
@@ -37532,7 +37543,7 @@ paths:
       responses:
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
         '200': { description: XML download, content: { application/xml: {} } }
-        '400': { description: Neplatný typ/rok/variant }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok. `invalid_variant`: neznámý druh přiznání. `invalid_variant_seq`: nečitelné pořadí dodatečného přiznání', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '500': { description: Build XML selhal }
 
@@ -37652,7 +37663,7 @@ paths:
         '400': { description: '`validation_failed`: neplatný typ nebo rok', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: '`override_overlap`: rozsah se překrývá s jiným rozhodnutím. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '422': { description: '`invalid_range`: `effective_from` chybí, některé datum neexistuje nebo nemá tvar RRRR-MM-DD, nebo je `effective_to` před `effective_from`. `advance_amount_invalid`: výše zálohy je záporná, nečíselná, nad 999 999 999 999,99, nebo prázdná (i když `amount` chybí). `advance_decision_invalid`: neznámá `periodicity` nebo `source`. Nic se neuloží, pole s chybou vyjmenuje `error.fields`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: '`invalid_range`: `effective_from` chybí, některé datum neexistuje nebo nemá tvar RRRR-MM-DD, nebo je `effective_to` před `effective_from`. `advance_amount_invalid`: výše zálohy je záporná, nečíselná, nad 999 999 999 999,99, nebo prázdná (i když `amount` chybí). `advance_decision_invalid`: neznámá `periodicity` nebo `source`. `advance_note_invalid`: `note` delší než 255 znaků. Nic se neuloží, pole s chybou vyjmenuje `error.fields`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/overrides/{overrideId}:
     parameters:
@@ -37694,7 +37705,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: '`override_not_found`: rozhodnutí v aktuální firmě neexistuje, nebo patří k jinému typu poplatníka, než je v cestě', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '409': { description: '`override_overlap`: rozsah se překrývá s jiným rozhodnutím. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '422': { description: '`invalid_range`: některé datum neexistuje nebo nemá tvar RRRR-MM-DD, `effective_from` je prázdné, nebo je `effective_to` před ním. `advance_amount_invalid`: výše zálohy je záporná, nečíselná, nad 999 999 999 999,99, nebo prázdná. `advance_decision_invalid`: neznámá `periodicity` nebo `source`. Nic se neuloží, pole s chybou vyjmenuje `error.fields`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: '`invalid_range`: některé datum neexistuje nebo nemá tvar RRRR-MM-DD, `effective_from` je prázdné, nebo je `effective_to` před ním. `advance_amount_invalid`: výše zálohy je záporná, nečíselná, nad 999 999 999 999,99, nebo prázdná. `advance_decision_invalid`: neznámá `periodicity` nebo `source`. `advance_note_invalid`: `note` delší než 255 znaků. Nic se neuloží, pole s chybou vyjmenuje `error.fields`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
     delete:
       tags: [TaxReturn]
       summary: Smaže rozhodnutí FÚ (§174) podle ID
@@ -37731,12 +37742,13 @@ paths:
             schema:
               type: object
               properties:
-                kind: { type: [string, "null"], description: "Volitelný filtr druhu zálohy: `tax`, `social` nebo `health`. Neznámá hodnota se nepoužije a potvrdí se všechny druhy." }
+                kind: { type: [string, "null"], description: "Volitelný filtr druhu zálohy: `tax`, `social` nebo `health`. Bez hodnoty se potvrdí všechny druhy, neznámou hodnotu odmítne 422." }
       responses:
         '200': { description: Všechny předpisy roku po potvrzení a předvyplnění přiznání, content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvanceConfirmAllResult' } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
+        '422': { description: '`advance_kind_invalid`: neznámý druh zálohy, nic se nepotvrdilo; důvod nese `error.fields.kind`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/{scheduleId}/amount:
     parameters:
@@ -59115,8 +59127,8 @@ components:
       properties:
         row_version: { type: integer, minimum: 1 }
         checklist: { type: object, additionalProperties: { type: boolean } }
-        opening_balances: { type: object, additionalProperties: { type: number } }
-        closing_balances: { type: object, additionalProperties: { type: number } }
+        opening_balances: { type: object, propertyNames: { enum: [fixed_assets, cash, bank, inventory, receivables, other_assets, liabilities, reserves, depreciation] }, additionalProperties: { type: [number, 'null'], minimum: 0 } }
+        closing_balances: { type: object, propertyNames: { enum: [fixed_assets, cash, bank, inventory, receivables, other_assets, liabilities, reserves, depreciation] }, additionalProperties: { type: [number, 'null'], minimum: 0 } }
         unsupported_cases: { type: array, items: { type: string, maxLength: 500 } }
         adjustments: { type: array, items: { $ref: '#/components/schemas/TaxEvidenceNonCashAdjustment' } }
 
@@ -60863,10 +60875,10 @@ components:
       type: object
       properties:
         year: { type: integer, description: 'Default = aktuální rok' }
-        activity_rate: { type: integer, description: 'Výdajový paušál v % (40/60/80)', default: 60 }
+        activity_rate: { type: integer, enum: [30, 40, 60, 80], description: 'Výdajový paušál v %, jiná hodnota se odmítne', default: 60 }
         use_actual_expenses: { type: boolean }
         actual_expenses: { type: [number, 'null'], minimum: 0, maximum: 999999999999.99 }
-        flat_tax_band: { type: string, description: Pásmo paušální daně }
+        flat_tax_band: { type: string, enum: [none, band1, band2, band3], description: 'Pásmo paušální daně, jiná hodnota se odmítne' }
         is_secondary: { type: boolean, description: Vedlejší činnost }
         spouse_credit: { type: boolean }
         children_count: { type: [integer, 'null'], minimum: 0, maximum: 255 }
@@ -62861,7 +62873,7 @@ components:
         effective_to: { type: [string, "null"], format: date, description: 'Konec účinnosti včetně, existující datum; `null` = bez konce. Rozsahy rozhodnutí se nesmí překrývat. Předpisy se založí pro první rok rozhodnutí a dál jen pro roky 2020 až 2050, bez konce jen pro první rok.' }
         amount: { type: number, minimum: 0, maximum: 999999999999.99, description: 'Výše jedné zálohy v Kč, zaokrouhlí se na haléře. Při založení povinná. `0` = zálohy se neplatí. Prázdná hodnota a `null` se odmítnou.' }
         periodicity: { type: string, enum: [quarterly, semiannual, annual, none], description: 'Jak často se zálohy platí; `none` = žádné zálohy. Při založení bez této hodnoty `quarterly`.' }
-        note: { type: [string, "null"], description: 'Poznámka, např. číslo jednací. Uloží se nejvýš 255 znaků.' }
+        note: { type: [string, "null"], maxLength: 255, description: 'Poznámka, např. číslo jednací. Delší text se odmítne.' }
         source: { type: string, enum: [fu_decision, manual], description: 'Rozhodnutí finančního úřadu, nebo ruční nastavení. Při založení bez této hodnoty `fu_decision`.' }
     TaxAdvanceOverride:
       type: object

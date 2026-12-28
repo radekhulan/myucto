@@ -364,6 +364,21 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
         self::assertSame(['999999999999.99'], $stored());
     }
 
+    public function testAdvanceDecisionNoteIsNotShortened(): void
+    {
+        $this->openReturn('po');
+        $url = '/api/tax-return/po/2026/advances/overrides';
+        $decision = ['effective_from' => '2026-01-01', 'effective_to' => '2026-12-31', 'periodicity' => 'quarterly', 'amount' => 20000];
+        foreach ([str_repeat('n', 256), ['text']] as $note) {
+            [$status, $body] = $this->send('POST', $url, ['note' => $note] + $decision);
+            self::assertSame([422, 'advance_note_invalid'], [$status, $body['error']['code'] ?? null], json_encode($body, JSON_UNESCAPED_UNICODE));
+            self::assertSame(['note'], array_keys($body['error']['fields']));
+        }
+        [$status, $body] = $this->send('POST', $url, ['note' => str_repeat('n', 255)] + $decision);
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        self::assertSame(255, mb_strlen((string) $body['override']['note']));
+    }
+
     /** Ruční evidence ztráty z let před MyÚčtem: text a částku nad mez odmítne, dřív přetypovala („1 500 000“ na 1 Kč). */
     public function testOpeningLossAmountIsRejectedInsteadOfRewritten(): void
     {
@@ -394,6 +409,106 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
         self::assertSame($expect, $stored());
         self::assertSame(200, $this->send('PUT', $url, ['amount' => 999999999999] + $loss)[0]);
         self::assertSame('999999999999.00', $stored()[0][1]);
+    }
+
+    /** @return iterable<string, array{string, array<string,mixed>, list<string>}> */
+    public static function invalidDetails(): iterable
+    {
+        $long = str_repeat('ž', 2001);
+        yield 'fo způsob výdajů § 9' => ['fo', ['s9_rental' => ['income' => 900, 'expense_mode' => 'pausál']], ['s9_rental.expense_mode']];
+        yield 'fo druh a kód § 10 vedle popisu' => ['fo', ['s10_items' => [['kind_code' => 'A', 'income' => 1], ['kind_code' => 'X1', 'code' => 'Q', 'text' => 'Popis', 'income' => 5]]], ['s10_items.1.kind_code', 's10_items.1.code']];
+        yield 'fo neznámé písmeno druhu § 10' => ['fo', ['s10_items' => [['kind_code' => 'X', 'income' => 5]]], ['s10_items.0.kind_code']];
+        yield 'fo dlouhé texty § 10' => ['fo', ['s10_items' => [['kind_code' => 'A', 'text' => str_repeat('ž', 256), 'evidence_ref' => str_repeat('ž', 191), 'income' => 5]]], ['s10_items.0.text', 's10_items.0.evidence_ref']];
+        yield 'fo dlouhá poznámka' => ['fo', ['notes' => $long], ['notes']];
+        yield 'po dlouhá poznámka a NACE' => ['po', ['notes' => $long, 'nace_code' => '62020000000'], ['notes', 'nace_code']];
+        yield 'po text místo poznámky' => ['po', ['notes' => ['x']], ['notes']];
+        yield 'po účet pro přeplatek' => ['po', ['bank_account_id' => 'CZ65'], ['bank_account_id']];
+        yield 'po účet pro přeplatek s desetinnou částí' => ['po', ['bank_account_id' => 12.7], ['bank_account_id']];
+        yield 'po předání do sbírky listin' => ['po', ['puz_to_registry' => 'možná'], ['puz_to_registry']];
+        yield 'po dlouhý text zahraničního příjmu' => ['po', ['foreign_exempt_items' => [['country' => 'DE', 'text' => str_repeat('ž', 256), 'amount' => 5]]], ['foreign_exempt_items.0.text']];
+    }
+
+    /** Neznámou volbu dřív nahradila výchozí hodnota a delší text se ořízl. */
+    #[DataProvider('invalidDetails')]
+    public function testUnknownChoiceAndLongTextAreRejected(string $kind, array $inputs, array $fields): void
+    {
+        $url = $this->openReturn($kind);
+        $before = $this->draft($kind);
+        [$status, $body] = $this->put($url, $inputs);
+        self::assertSame(422, $status, json_encode($body['return']['inputs'] ?? $body, JSON_UNESCAPED_UNICODE));
+        self::assertSame('tax_return_items_invalid', $body['error']['code']);
+        self::assertEqualsCanonicalizing($fields, array_keys($body['error']['fields']));
+        foreach ($body['error']['fields'] as $messages) {
+            self::assertNotSame($messages[0], \MyInvoice\I18n\ErrorCatalog::lookup($messages[0], 'en'), 'Hláška nemá anglický překlad.');
+        }
+        self::assertSame($before, $this->draft($kind));
+    }
+
+    /** Řádek jen se zvoleným státem dřív tiše zmizel; úplně prázdný řádek formuláře se vynechá dál. */
+    public function testForeignIncomeWithCountryOnlyIsNotDropped(): void
+    {
+        $url = $this->openReturn('po');
+        [$status, $body] = $this->put($url, ['separate_base_items' => [['country' => 'DE', 'text' => '', 'amount' => 0]]]);
+        self::assertSame([422, 'validation_failed'], [$status, $body['error']['code'] ?? null]);
+        self::assertStringContainsString('ř. 331', $body['error']['message']);
+        self::assertSame(200, $this->put($url, ['separate_base_items' => [['country' => '', 'text' => '', 'amount' => 0]]])[0]);
+    }
+
+    public function testLongAmendReasonIsRejected(): void
+    {
+        $this->openReturn('po');
+        [$status, $body] = $this->putAdditional('po', ['amend_reason' => str_repeat('ž', 2001)]);
+        self::assertSame([422, ['amend_reason']], [$status, array_keys($body['error']['fields'] ?? [])]);
+        self::assertSame([], $this->additionalInputs('po'));
+    }
+
+    /** Vlastní odpověď přiznání, prázdné volby i text na mezi se dají uložit. */
+    public function testOwnResponseAndBlankChoicesAreAccepted(): void
+    {
+        foreach (['po' => ['bank_account_id' => '', 'puz_to_registry' => null, 'nace_code' => null, 'notes' => str_repeat('ž', 2000)],
+            'fo' => ['s9_rental' => ['income' => 5, 'expense_mode' => ''], 's10_items' => [['kind_code' => 'a', 'code' => 'z', 'text' => 'Popis', 'income' => 5]]]] as $kind => $inputs) {
+            $url = $this->openReturn($kind);
+            [$status, $body] = $this->put($url, $inputs);
+            self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+            $stored = $body['return']['inputs'];
+            [$status, $body] = $this->put($url, $stored);
+            self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+            self::assertSame($stored, $body['return']['inputs']);
+        }
+    }
+
+    /** Překlep v druhu přiznání dřív četl a přepsal řádné přiznání. */
+    public function testUnknownVariantOrSequenceIsNotReplaced(): void
+    {
+        $url = $this->openReturn('po');
+        $before = $this->draft('po');
+        foreach ([['variant' => 'dodatecna'], ['variant' => ['opravne']], ['variant' => 'dodatecne', 'seq' => 'druhe'], ['variant' => 'dodatecne', 'seq' => '-1']] as $query) {
+            [$status, $body] = $this->send('PUT', $url, ['inputs' => ['notes' => 'dodatečné'], 'row_version' => (int) $before['row_version']], $query);
+            self::assertSame([400, isset($query['seq']) ? 'invalid_variant_seq' : 'invalid_variant'], [$status, $body['error']['code'] ?? null], json_encode($query));
+            self::assertSame(400, $this->send('GET', '/api/tax-return/po/2026', [], $query)[0]);
+        }
+        self::assertSame($before, $this->draft('po'));
+        self::assertSame(200, $this->send('GET', '/api/tax-return/po/2026', [], ['variant' => 'RADNE', 'seq' => ''])[0]);
+    }
+
+    /** Neznámý druh dřív potvrdil jako zaplacené zálohy všech druhů. */
+    public function testConfirmAllRejectsUnknownAdvanceKind(): void
+    {
+        $this->openReturn('fo');
+        foreach (['tax', 'social'] as $kind) {
+            $this->pdo->prepare("INSERT INTO tax_advance_schedules (supplier_id, taxpayer_type, advance_kind, period_year, seq_no, amount, due_date)
+                VALUES (?, 'fo', ?, 2026, 1, 1000, '2026-03-15')")->execute([$this->supplier, $kind]);
+        }
+        $paid = fn (): array => array_values(array_column(array_filter($this->send('GET', '/api/tax-return/fo/2026/advances', [])[1]['schedules'], static fn (array $r): bool => $r['status'] === 'paid'), 'advance_kind'));
+        foreach (['dan', ['tax']] as $kind) {
+            [$status, $body] = $this->send('POST', '/api/tax-return/fo/2026/advances/confirm-all', ['kind' => $kind]);
+            self::assertSame([422, ['kind']], [$status, array_keys($body['error']['fields'] ?? [])], json_encode($body, JSON_UNESCAPED_UNICODE));
+            self::assertSame([], $paid());
+        }
+        self::assertSame(200, $this->send('POST', '/api/tax-return/fo/2026/advances/confirm-all', ['kind' => 'tax'])[0]);
+        self::assertSame(['tax'], $paid());
+        self::assertSame(200, $this->send('POST', '/api/tax-return/fo/2026/advances/confirm-all', ['kind' => null])[0]);
+        self::assertSame(['tax', 'social'], $paid());
     }
 
     public function testErrorFollowsRequestLanguage(): void

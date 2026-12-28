@@ -408,9 +408,11 @@ Neexistující nebo nečitelné datum označí také a přiznání neuloží, do
 - **Položek § 10** může být nejvýš 200.
 - **Daňový profil** (činnosti, odpočty, slevy, děti, manžel nebo manželka): zápornou, nečitelnou nebo příliš vysokou
   částku, počet měsíců mimo 0 až 12 a neexistující datum aplikace neuloží a důvod napíše k poli. U dítěte a u manžela
-  nebo manželky zadejte rodné číslo, nebo datum narození. Totéž platí na stránce daňového optimalizátoru.
+  nebo manželky zadejte rodné číslo (9 nebo 10 číslic), nebo datum narození. Totéž platí na stránce daňového optimalizátoru.
 - **Zahraniční příjmy** (DPPO) a **údaje komanditní společnosti**: záporná a nečitelná částka se označí u pole.
   Záporně jde zadat jen příjem s metodou vynětí, je-li to ztráta stálé provozovny.
+- **Poznámka** a **důvod dodatečného přiznání** mají nejvýš 2000 znaků, texty v § 10 a u zahraničních příjmů 255.
+  Delší text aplikace nezkrátí, přiznání neuloží a důvod napíše.
 
 #### Zahraniční příjmy a samostatný základ daně (DPPO)
 
@@ -794,7 +796,7 @@ Zálohy se **nepárují na doklady**, jen na bankovní pohyby - proto je nutné 
 
 Zálohy OSVČ na sociální a zdravotní pojištění se dál sčítají podle roku předpisu.
 
-Karta **Rozhodnutí FÚ o zálohách** (§ 174 DŘ) umožní zadat rozhodnutí finančního úřadu o změně výše záloh na daň napříč roky. Každé rozhodnutí platí pro zvolené období (**Účinnost OD** až **Účinnost DO**, případně otevřený konec): uvnitř období se zálohy počítají podle rozhodnutí (výše a periodicita), mimo něj podle predikce z přiznání (§ 38a). Rozsahy se nesmí překrývat. Výši zálohy zadejte kladně; nula znamená, že se zálohy neplatí. Prázdnou, zápornou, nečíselnou nebo příliš vysokou částku ani neexistující datum aplikace neuloží. Předpisy vzniknou pro první rok rozhodnutí a při zadaném konci i pro další roky, nejdál do roku 2050. U otevřeného konce předpisy každého dalšího roku založíte na kartě **Zálohy na daň a pojistné** tlačítkem **Zálohy pro tento rok**. Změna nebo smazání rozhodnutí přepočte nezaplacené předpisy ve všech rocích, kterých se týká, i ty s ručně upravenou výší; zaplacené zůstanou. Změna samotné poznámky předpisy nepřepočte. Nepodaří-li se některý rok přepočítat (například chybí daňové konstanty), rozhodnutí se uloží a předpisy toho roku zůstanou v původní výši. Upozornění nahoře na stránce rok i důvod vypíše. Příčinu odstraňte a klikněte na **Zopakovat přepočet**; stejně poslouží i tlačítko **Zálohy pro tento rok** v dotčeném roce. Karta ukazuje i předpis placení záloh napříč roky se stavem úhrady, který se určuje automaticky spárováním s bankovními platbami.
+Karta **Rozhodnutí FÚ o zálohách** (§ 174 DŘ) umožní zadat rozhodnutí finančního úřadu o změně výše záloh na daň napříč roky. Každé rozhodnutí platí pro zvolené období (**Účinnost OD** až **Účinnost DO**, případně otevřený konec): uvnitř období se zálohy počítají podle rozhodnutí (výše a periodicita), mimo něj podle predikce z přiznání (§ 38a). Rozsahy se nesmí překrývat. Výši zálohy zadejte kladně; nula znamená, že se zálohy neplatí. Prázdnou, zápornou, nečíselnou nebo příliš vysokou částku, neexistující datum ani poznámku nad 255 znaků aplikace neuloží. Předpisy vzniknou pro první rok rozhodnutí a při zadaném konci i pro další roky, nejdál do roku 2050. U otevřeného konce předpisy každého dalšího roku založíte na kartě **Zálohy na daň a pojistné** tlačítkem **Zálohy pro tento rok**. Změna nebo smazání rozhodnutí přepočte nezaplacené předpisy ve všech rocích, kterých se týká, i ty s ručně upravenou výší; zaplacené zůstanou. Změna samotné poznámky předpisy nepřepočte. Nepodaří-li se některý rok přepočítat (například chybí daňové konstanty), rozhodnutí se uloží a předpisy toho roku zůstanou v původní výši. Upozornění nahoře na stránce rok i důvod vypíše. Příčinu odstraňte a klikněte na **Zopakovat přepočet**; stejně poslouží i tlačítko **Zálohy pro tento rok** v dotčeném roce. Karta ukazuje i předpis placení záloh napříč roky se stavem úhrady, který se určuje automaticky spárováním s bankovními platbami.
 
 > [!TIP]
 > QR platba záloh není součástí. Předpis slouží jako plánovací a párovací pomůcka.
@@ -1138,6 +1140,8 @@ Nepeněžní úpravy mohou být například zápočet, barter, naturální pří
 soukromá spotřeba, manko, škoda nebo jiná úprava § 23. Směr **Zvýšení základu** nebo **Snížení základu** přímo
 ovlivní § 7; volba **Pouze stavová evidence** pouze uloží auditní stopu. Aplikace právní směr neurčuje.
 Tlačítko **Dokončit uzávěrku** rozepsané úpravy uzávěrky nejdřív uloží; když se uložení nepovede, uzávěrka zůstane rozpracovaná.
+Zápornou, nečitelnou nebo příliš vysokou částku a datum úpravy mimo uzavíraný rok aplikace neuloží a důvod napíše
+k poli. Směr úpravy proto vždy určujte volbou, ne znaménkem; prázdná částka je nula.
 Finalizace uzávěrky vyžaduje všechny kontroly, vypořádaný roční koeficient § 76, vyřešené
 blokery deníku a posouzené nadlimitní nákupy. Checklist potvrzuje provedení inventury,
 nenahrazuje její fyzické podklady.

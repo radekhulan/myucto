@@ -66,6 +66,7 @@ use MyInvoice\Service\Stock\StockValuationMethod;
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
 use MyInvoice\Service\Tax\Return\DppoReturnDataProvider;
 use MyInvoice\Service\Tax\Return\NonDeductibleCostsService;
+use MyInvoice\Service\Tax\Return\StorableAmount;
 use MyInvoice\Service\Tax\Return\TaxPeriodShape;
 use PDO;
 use Psr\Log\LoggerInterface;
@@ -3836,6 +3837,7 @@ final class ClosingService
             if ($partial && count($items) > 200) {
                 throw new ClosingException('validation_failed', 'Dávka opravných položek smí obsahovat nejvýše 200 položek.', 422);
             }
+            self::assertProvisionItems($items);
             $openingByInvoice = $this->closing->provisionOpeningState($supplierId, (string) $period['starts_on'], $endsOn, true);
             $prevByInvoice = $openingByInvoice;
             foreach (($this->stepsMap($supplierId, $periodId, true)['provisions']['payload']['entries'] ?? []) as $e) {
@@ -3887,6 +3889,7 @@ final class ClosingService
                     $entries[] = $raw + ['entry_id' => null, 'document_no' => null, 'legal_section' => null];
                     continue;
                 }
+                // Zadané částky už prošly kontrolou, oříznutí se týká jen převzatého stavu.
                 $legal = round(max(0.0, (float) ($raw['legal_amount'] ?? 0)), 2);
                 $acct = round(max(0.0, (float) ($raw['acct_amount'] ?? 0)), 2);
                 $total = round($legal + $acct, 2);
@@ -4134,6 +4137,34 @@ final class ClosingService
             return ['8a', 0.5];
         }
         return [null, 0.0];
+    }
+
+    /**
+     * Nulová částka zápis opravné položky ruší, proto se nečitelná ani záporná na nulu nepřevádí.
+     *
+     * @param array<int,mixed> $items
+     */
+    private static function assertProvisionItems(array $items): void
+    {
+        $fields = [];
+        foreach ($items as $i => $item) {
+            if (!is_array($item)) {
+                throw new ClosingException('validation_failed', 'Každá položka OP musí mít invoice_id.');
+            }
+            foreach (['legal_amount', 'acct_amount'] as $key) {
+                $error = StorableAmount::error($item[$key] ?? null);
+                if ($error !== null) {
+                    $fields["items.{$i}.{$key}"] = $error;
+                }
+            }
+            $section = $item['legal_section'] ?? null;
+            if (!StorableAmount::isBlank($section) && (!is_string($section) || self::normalizeLegalSection($section) === null)) {
+                $fields["items.{$i}.legal_section"] = 'Vyberte hodnotu ze seznamu.';
+            }
+        }
+        if ($fields !== []) {
+            throw new ClosingException('provisions_invalid', 'Opravné položky se nezaúčtovaly, zkontrolujte označená pole.', 422, fields: $fields);
+        }
     }
 
     /**

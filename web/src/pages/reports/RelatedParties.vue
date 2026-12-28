@@ -23,6 +23,8 @@ import { useYearOptions } from '@/composables/useYearOptions'
 import { currentAppYear, useYearQuery } from '@/composables/useTaxYear'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
+import { useRejectedFields } from '@/composables/useRejectedFields'
+import TaxAmountInput from '@/components/tax/TaxAmountInput.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 
@@ -71,14 +73,21 @@ async function load() {
 // ── Úprava základu daně (§ 23/7) ─────────────────────────────────────────────
 const showForm = ref(false)
 const saving = ref(false)
+const unreadableAmount = ref(false)
 const form = ref({ amount: 0, reason: '', movement: 'increase' as 'increase' | 'decrease' })
 
+const { rejectFields, rejectedError, clearRejected } = useRejectedFields(() => form.value)
+const amountError = computed(() => unreadableAmount.value ? t('reports.relatedParties.amount_not_number') : rejectedError('amount'))
+
 function openForm() {
+  clearRejected()
+  unreadableAmount.value = false
   form.value = { amount: 0, reason: '', movement: 'increase' }
   showForm.value = true
 }
 
 async function saveAdjustment() {
+  if (unreadableAmount.value) return
   if (form.value.amount <= 0) {
     toast.error(t('reports.relatedParties.amount_required'))
     return
@@ -88,6 +97,7 @@ async function saveAdjustment() {
     return
   }
   saving.value = true
+  clearRejected()
   try {
     await reportsApi.createRelatedPartyAdjustment({
       fiscal_year: year.value,
@@ -99,6 +109,7 @@ async function saveAdjustment() {
     await load()
     toast.success(t('reports.relatedParties.adjustment_saved'))
   } catch (e) {
+    rejectFields(e)
     toast.error(apiErrorMessage(e))
   } finally {
     saving.value = false
@@ -333,17 +344,19 @@ onMounted(load)
             <option value="increase">{{ t('reports.relatedParties.movement.increase') }}</option>
             <option value="decrease">{{ t('reports.relatedParties.movement.decrease') }}</option>
           </select>
+          <span v-if="rejectedError('movement')" class="block text-xs text-danger-500 mt-0.5">{{ rejectedError('movement') }}</span>
         </div>
         <div>
           <label class="block text-sm mb-1">{{ t('reports.relatedParties.col.amount') }}</label>
-          <input v-model.number="form.amount" type="number" min="0" step="0.01"
-                 class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm text-right bg-surface" />
+          <TaxAmountInput v-model="form.amount" min="0" step="0.01" :error="amountError" @unreadable="unreadableAmount = $event"
+                 class="mt-0! text-sm text-right bg-surface" data-testid="adjustment-amount" />
         </div>
         <div>
           <label class="block text-sm mb-1">{{ t('reports.relatedParties.col.reason') }}</label>
-          <textarea v-model="form.reason" rows="3"
+          <textarea v-model="form.reason" rows="3" maxlength="255"
                     :placeholder="t('reports.relatedParties.reason_placeholder')"
                     class="w-full px-2 py-1.5 border border-neutral-300 rounded-md text-sm bg-surface"></textarea>
+          <span v-if="rejectedError('reason')" class="block text-xs text-danger-500 mt-0.5" data-testid="adjustment-reason-error">{{ rejectedError('reason') }}</span>
         </div>
 
         <div class="flex justify-end gap-2 pt-2">

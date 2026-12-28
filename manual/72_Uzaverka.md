@@ -406,7 +406,7 @@ Volitelný krok pro tvorbu opravných položek k pohledávkám po splatnosti (z�
 zákona o účetnictví).
 
 1. Klikněte na **Načíst pohledávky**. Z aging saldokonta účtu 311 k rozvahovému dni se sestaví tabulka otevřených pohledávek s dny a měsíci po splatnosti (**Měs. po spl.**) a se sloupcem **Návrh**.
-2. U každé pohledávky zadejte skutečnou částku **Zákonná OP (558)** (daňově uznatelná) a/nebo **Účetní OP (559)** (nad rámec zákona, daňově neúčinná). Zadáváte **požadovaný konečný stav**, nikoli částku nové tvorby.
+2. U každé pohledávky zadejte skutečnou částku **Zákonná OP (558)** (daňově uznatelná) a/nebo **Účetní OP (559)** (nad rámec zákona, daňově neúčinná). Zadáváte **požadovaný konečný stav**, nikoli částku nové tvorby. Nula nebo prázdné pole opravnou položku zruší. Zápornou nebo nečitelnou částku aplikace označí u pole a nic nezaúčtuje.
 3. Ve sloupci **Paragraf ZoR** u každé zákonné OP vyberte ustanovení, podle kterého se uplatňuje: **§ 8** (pohledávky za dlužníky v insolvenčním řízení), **§ 8a** (nepromlčené pohledávky), **§ 8b** (ručení za celní dluh) nebo **§ 8c** (drobné pohledávky). Volba je předvyplněná návrhem aplikace, ale rozhoduje účetní.
 4. Klikněte na **Zaúčtovat opravné položky**, u rozsáhlého seznamu na **Zaúčtovat položky stránky**.
 5. Potvrďte krok, nebo ho přeskočte.

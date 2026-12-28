@@ -41,8 +41,8 @@ se spojenými osobami, měřitelné odchylky prodejních cen a ručně evidovan�
 
 1. Na stránce `Nástroje → Spojené osoby` v části **Úpravy základu daně (§ 23 odst. 7)** klikněte na **Zaevidovat úpravu**.
 2. Zvolte směr **zvýšení** nebo **snížení**.
-3. Zadejte kladnou **Částku**.
-4. Vyplňte povinný **Důvod**. Uveďte, čím je rozdíl doložen, nebo proč doložen není. Bez toho se úprava při kontrole neobhájí.
+3. Zadejte kladnou **Částku**. Nečitelnou částku aplikace označí u pole a úpravu neuloží.
+4. Vyplňte povinný **Důvod**. Uveďte, čím je rozdíl doložen, nebo proč doložen není. Bez toho se úprava při kontrole neobhájí. Důvod má nejvýš 255 znaků.
 5. Klikněte na **Uložit**.
 6. Chybnou úpravu odstraňte křížkem **×** na jejím řádku v seznamu a potvrzením dotazu.
 
