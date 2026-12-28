@@ -472,4 +472,13 @@ XML;
         self::assertSame(0, $diff['mismatched'], "Řádky, které nesedí:\n" . $mismatchDetail);
         self::assertSame(count($r['lines']), $diff['matched']);
     }
+
+    public function testFilingDeadlineWithinThePeriodIsReported(): void
+    {
+        $period = ['vh' => 1000, 'period' => ['starts_on' => '2025-07-01', 'ends_on' => '2026-06-30']];
+        $reported = fn (string $deadline): bool => str_contains(implode("\n", $this->calcRun($period, ['filing_deadline' => $deadline])['warnings']), 'není po konci období');
+        self::assertTrue($reported('2026-06-30'));
+        self::assertFalse($reported('2026-07-01'));
+        self::assertFalse($reported(''));
+    }
 }

@@ -17,13 +17,14 @@ namespace MyInvoice\Service\Tax\Return;
  *
  * Zaokrouhluje se matematicky (polovina od nuly). Pokyny směr neurčují; pokyny k DPFO
  * výslovně zakazují postupné zaokrouhlování ve více stupních, takže se zaokrouhluje
- * vždy přímo haléřová hodnota, nikdy už jednou zaokrouhlené číslo.
+ * vždy přímo haléřová hodnota, nikdy už jednou zaokrouhlené číslo. Vnitřní zaokrouhlení
+ * na 6 míst odstraní jen šum rozdílu ve float (1 184 803,43 − 1 053 062,93 = 131 740,49999…).
  */
 final class TaxFormAmount
 {
     public static function kc(float $amount): float
     {
-        $rounded = round($amount, 0);
+        $rounded = round(round($amount, 6), 0);
 
         return $rounded == 0.0 ? 0.0 : $rounded;
     }

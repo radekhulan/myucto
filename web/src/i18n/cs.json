@@ -38926,6 +38926,7 @@
     "inherited_opravne": "z opravného přiznání",
     "inherited_dodatecne": "z dodatečného přiznání č. {n}",
     "dodatecne_new_blocked": "Nejdřív dokončete nebo smažte dodatečné přiznání č. {n}.",
+    "finalize_blocked": "Uzamknout zatím nejde, nejdřív vyřešte blokery v Předfinalizační kontrole.",
     "delete_draft": "Smazat koncept",
     "delete_draft_confirm": "Koncept tohoto přiznání se smaže i s vyplněnými údaji. Řádné přiznání zůstane beze změny.",
     "delete_draft_done": "Koncept je smazaný.",

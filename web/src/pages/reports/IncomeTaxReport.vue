@@ -1673,7 +1673,8 @@ const actions = computed<ActionItem[]>(() => {
     a.push({ key: 'save', label: t('taxReturn.save'), icon: 'check', tier: 'primary', variant: 'primary',
       show: auth.canWrite('reports'), disabled: (!dirty.value && !profileDirty.value) || saving.value || filedImportApplying.value, loading: saving.value, run: async () => { await save() } })
     a.push({ key: 'finalize', label: t('taxReturn.finalize'), icon: 'clipboardCheck', tier: 'secondary', variant: 'success',
-      show: auth.canWrite('reports.finalize'), disabled: saving.value || prefinalize.value?.can_finalize === false, run: finalize })
+      show: auth.canWrite('reports.finalize'), disabled: saving.value || prefinalize.value?.can_finalize === false,
+      disabledReason: prefinalize.value?.can_finalize === false ? t('taxReturn.finalize_blocked') : undefined, run: finalize })
     a.push({ key: 'delete_draft', label: t('taxReturn.delete_draft'), icon: 'trash', tier: 'secondary', variant: 'danger',
       show: auth.canWrite('reports') && canDeleteDraft.value, disabled: saving.value || loading.value, run: deleteDraft })
   } else {

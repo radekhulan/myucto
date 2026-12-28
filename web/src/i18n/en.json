@@ -38926,6 +38926,7 @@
     "inherited_opravne": "from the corrective return",
     "inherited_dodatecne": "from additional return no. {n}",
     "dodatecne_new_blocked": "Finish or delete additional return no. {n} first.",
+    "finalize_blocked": "The return cannot be locked yet, resolve the blockers in the pre-finalization checks first.",
     "delete_draft": "Delete draft",
     "delete_draft_confirm": "The draft of this return will be deleted including the data filled in. The regular return stays unchanged.",
     "delete_draft_done": "The draft has been deleted.",
