@@ -277,7 +277,7 @@ Zaúčtovaný doklad nelze opravit ani smazat. Opravuje se stornem.
 
 1. Pro tisk dokladu klikněte u zaúčtovaného nebo stornovaného dokladu na ikonu **Tisk PDF**. V podvojném účetnictví je vedle ikona **Účetní doklad (PDF)**: strana s předkontací a dimenzemi, viz [Účetní doklad k dokladu](52_Ucetni_denik.md#52101-krok-za-krokem-ucetni-doklad-k-dokladu-pdf).
 2. Pro knihu klikněte na `Peníze → Pokladna` na **Pokladní kniha**.
-3. Zvolte pokladnu a rozsah **Datum od** a **Datum do** (výchozí je od začátku roku do dneška).
+3. Zvolte pokladnu a rozsah **Datum od** a **Datum do** (výchozí je od začátku účetního roku do dneška).
 4. Kliknutím na **PDF knihy** vygenerujete tiskovou sestavu.
 
 **Jak poznáte, že je hotovo:** PDF obsahuje hlavičku pokladny, počáteční a konečný zůstatek a přehled příjmů a výdajů. Sestava respektuje zvolené filtry. Hodí se jako podklad k roční uzávěrce.
@@ -370,7 +370,7 @@ V liště filtrů otevřete **Zobrazení**. V režimu **Tabulka s formulářem**
 dokladu nebo detail již vystaveného dokladu. **Formulář** zobrazí vybraný doklad
 přes celou šířku. **Uložit a nový** ukládá koncept a otevře další prázdný doklad.
 
-Nad tabulkou dokladů jsou filtry: rozsah data (**Datum od**, **Datum do**, výchozí je aktuální kalendářní rok), typ dokladu (příjem/výdej), stav (**Rozpracován**, **Vystaven**, **Stornován**) a fulltextové hledání v popisu. Filtry lze uložit jako uložený pohled; zobrazené sloupce a hustotu řádků lze upravit tlačítky Sloupce a Hustota (stejný mechanismus jako v ostatních tabulkových přehledech).
+Nad tabulkou dokladů jsou filtry: rozsah data (**Datum od**, **Datum do**, výchozí je běžící účetní rok, tedy kalendářní nebo hospodářský podle firmy), typ dokladu (příjem/výdej), stav (**Rozpracován**, **Vystaven**, **Stornován**) a fulltextové hledání v popisu. Filtry lze uložit jako uložený pohled; zobrazené sloupce a hustotu řádků lze upravit tlačítky Sloupce a Hustota (stejný mechanismus jako v ostatních tabulkových přehledech).
 
 Dostupné sloupce: číslo dokladu, datum, typ (P/V), partner, popis, částka, vazba (odkaz na navázanou fakturu nebo účel dokladu), stav, DUZP, vytvořeno a kdo doklad vytvořil (poslední tři jsou ve výchozím zobrazení skryté).
 

@@ -8,6 +8,23 @@ export function findAccountingPeriod(
   return periods.find(period => period.id === Number(periodId))
 }
 
+const newest = (periods: readonly AccountingPeriod[]) => [...periods].sort((a, b) => b.starts_on.localeCompare(a.starts_on))[0]
+
+/** Období, do kterého den spadá. */
+export function runningPeriod(periods: readonly AccountingPeriod[], today: string): AccountingPeriod | undefined {
+  return newest(periods.filter(period => period.starts_on <= today && period.ends_on >= today))
+}
+
+/** Poslední ukončené období. Starší zapomenuté otevřené období se tak nevybere nikdy. */
+export function lastEndedPeriod(periods: readonly AccountingPeriod[], today: string): AccountingPeriod | undefined {
+  return newest(periods.filter(period => period.ends_on < today))
+}
+
+/** Období pro případ, že poslední ukončené nejde použít: běžící, jinak poslední ukončené, jinak nejnovější. */
+export function fallbackPeriod(periods: readonly AccountingPeriod[], today: string): AccountingPeriod | undefined {
+  return runningPeriod(periods, today) ?? lastEndedPeriod(periods, today) ?? newest(periods)
+}
+
 export function calendarYearRange(date: string | null | undefined): { from?: string; to?: string } {
   const year = date?.match(/^(\d{4})-/)?.[1]
   return year ? { from: `${year}-01-01`, to: `${year}-12-31` } : {}
@@ -68,4 +85,29 @@ export function allowedFirstPeriodEnds(startsOn: string, fiscalStartMonth = 1, p
     ends.push({ ends_on: endOf(label + 1), fiscal_year: label + 1, prolonged: true })
   }
   return ends
+}
+
+/**
+ * Hranice účetního roku, do kterého den spadá: výchozí rozsah filtrů a sestav.
+ *
+ * Rozhoduje založené období, bez něj měsíc začátku účetního roku firmy. Období končící 31. 12. je kalendářní
+ * režim (i zkrácené nebo prodloužené první období) a rozsahem zůstává kalendářní rok. Výjimkou je přechodné
+ * období, kterým se firma vrátila z hospodářského roku: v jeho kalendářním roce končí i období předchozí.
+ */
+export function accountingYearRange(
+  periods: readonly AccountingPeriod[],
+  fiscalStartMonth: number,
+  today: string,
+): { from: string; to: string } {
+  const year = today.slice(0, 4)
+  const calendar = { from: `${year}-01-01`, to: `${year}-12-31` }
+  const running = runningPeriod(periods, today)
+  if (running) {
+    const isCalendar = running.ends_on.endsWith('-12-31')
+      && !periods.some(p => p.ends_on < running.starts_on && p.ends_on >= calendar.from)
+    return isCalendar ? calendar : { from: running.starts_on, to: running.ends_on }
+  }
+  const regular = allowedFirstPeriodEnds(today, fiscalStartMonth, 0)[0]
+  if (!regular || !(fiscalStartMonth > 1 && fiscalStartMonth <= 12)) return calendar
+  return { from: `${regular.fiscal_year}-${String(fiscalStartMonth).padStart(2, '0')}-01`, to: regular.ends_on }
 }

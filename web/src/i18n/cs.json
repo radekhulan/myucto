@@ -38637,6 +38637,8 @@
     "de_journal_apply": "Převzít z deníku",
     "save_closing": "Uložit uzávěrku",
     "closing_unsaved": "Roční uzávěrka daňové evidence má neuložené změny. Nejdřív ji uložte tlačítkem Uložit uzávěrku, potom přiznání uzamkněte.",
+    "closing_load_failed": "Roční uzávěrku daňové evidence se nepodařilo načíst",
+    "requested_missing": "Přiznání z odkazu ({variant}) za tento rok neexistuje. Otevřelo se řádné přiznání.",
     "closing_not_saved": "Uzávěrka se neuložila. Opravte označená pole uzávěrky.",
     "finalize_closing": "Dokončit uzávěrku",
     "reopen_closing": "Znovu otevřít",

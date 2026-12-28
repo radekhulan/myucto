@@ -42,6 +42,7 @@ import { closingProjectionLabelKey, closingProjectionSource, closingProjectionWa
 
 const { t, te } = useI18n()
 const route = useRoute()
+const ownPath = route.path
 const router = useRouter()
 const supplierStore = useSupplierStore()
 const auth = useAuthStore()
@@ -82,6 +83,41 @@ watch(() => route.query.type, requested => { if (requested === 'po') type.value 
 const variant = ref<TaxReturnVariant>('radne')
 // Pořadí dodatečného přiznání (E8): 0 = auto (poslední existující / založí č. 1).
 const dodatecneSeq = ref(0)
+interface RequestedReturn { variant: TaxReturnVariant; seq: number }
+/** Přiznání z adresy (`variant`, u dodatečného i `seq`). Neplatná hodnota znamená řádné, neplatné pořadí poslední existující. */
+function returnFromQuery(): RequestedReturn {
+  const { variant: kind, seq } = route.query
+  if (kind === 'opravne') return { variant: 'opravne', seq: 0 }
+  if (kind !== 'dodatecne') return { variant: 'radne', seq: 0 }
+  return { variant: 'dodatecne', seq: typeof seq === 'string' && /^[1-9]\d{0,2}$/.test(seq) ? Number(seq) : 0 }
+}
+// Přiznání z adresy se otevře, až řádné přiznání potvrdí, že existuje: samotné čtení by na serveru založilo nový koncept.
+let requestedReturn: RequestedReturn | null = returnFromQuery()
+if (requestedReturn.variant === 'radne') requestedReturn = null
+/** Přepne na přiznání z adresy; `true` = načte se místo právě načteného řádného. */
+function openRequestedReturn(loaded: TaxReturnState): boolean {
+  const requested = requestedReturn
+  requestedReturn = null
+  if (!requested || variant.value !== 'radne') return false
+  if (!loaded.available_variants.some(v => v.variant === requested.variant && (requested.seq === 0 || v.variant_seq === requested.seq))) {
+    toast.warning(t('taxReturn.requested_missing', { variant: requested.seq ? t('taxReturn.dodatecne_nth', { n: requested.seq }) : t('taxReturn.variant_' + requested.variant) }))
+    writeReturnQuery()
+    return false
+  }
+  dodatecneSeq.value = requested.seq
+  variant.value = requested.variant
+  return true
+}
+/** Zapíše otevřené přiznání do adresy, aby ho obnovení stránky ani přepnutí záložky nezaměnilo za jiné. */
+function writeReturnQuery() {
+  if (requestedReturn || route.path !== ownPath) return
+  const { variant: _variant, seq: _seq, ...query } = route.query
+  if (variant.value !== 'radne') query.variant = variant.value
+  if (variant.value === 'dodatecne' && dodatecneSeq.value > 0) query.seq = String(dodatecneSeq.value)
+  if (query.variant === _variant && query.seq === _seq) return
+  // Souběžná změna roku zapisuje adresu taky a tenhle zápis by ji zrušil.
+  void Promise.resolve(router.replace({ query: { ...query, year: String(year.value) } })).catch(() => {})
+}
 function seqParam(): number | undefined {
   return variant.value === 'dodatecne' ? dodatecneSeq.value : undefined
 }
@@ -589,14 +625,28 @@ function mergeProfile(loaded: Record<string, any>) {
   loadedProfile = loadedLike(mine, server)
 }
 
+// Uzávěrka daňové evidence se nenačetla: bez hlášky by panel jen zmizel a s ním i cesta k jejímu dokončení.
+const closingError = ref('')
 async function loadClosing(keepEdits = false) {
   if (keepEdits && hasUnsavedClosing()) return
-  if (type.value !== 'fo' || state.value?.podklady.accounting_mode !== 'tax_evidence') { setClosing(null); return }
+  closingError.value = ''
+  if (type.value !== 'fo' || state.value?.podklady.accounting_mode !== 'tax_evidence'
+    || !auth.canRead('tax_evidence')) { setClosing(null); return }
   const request = loadRequest
-  const loaded = await taxEvidenceApi.closing(year.value).catch(() => null)
+  let loaded: TaxEvidenceClosing | null = null
+  let failure = ''
+  try { loaded = await taxEvidenceApi.closing(year.value) } catch (e) { failure = apiErrorMessage(e) || t('common.error') }
   // Během čekání mohl uživatel uzávěrku začít upravovat nebo přepnout rok.
-  if (keepEdits && (request !== loadRequest || hasUnsavedClosing())) return
-  setClosing(loaded)
+  if (request !== loadRequest || (keepEdits && hasUnsavedClosing())) return
+  closingError.value = failure
+  // Obnova po jiné akci nechá naposledy načtenou uzávěrku na obrazovce.
+  if (!failure || !keepEdits) setClosing(loaded)
+}
+async function retryClosing() {
+  const discard = hasUnsavedClosing()
+  if (discard && !await confirmDiscardChanges()) return
+  closingBusy.value = true
+  try { await loadClosing(!discard) } finally { closingBusy.value = false }
 }
 
 // Nevypořádaný výsledek (931) se zapisuje v uzávěrce období; chyba přiznání nese jen rok.
@@ -617,7 +667,7 @@ async function load() {
   }
   try {
     const s = await taxReturnApi.get(type.value, year.value, variant.value, seqParam())
-    if (request !== loadRequest) return
+    if (request !== loadRequest || openRequestedReturn(s)) return
     state.value = s
     // Sync skutečně načteného pořadí dodatečného (bez retriggeru — ref není watchovaný).
     if (variant.value === 'dodatecne') dodatecneSeq.value = s.return.variant_seq
@@ -699,6 +749,7 @@ function hasUnsavedForm(): boolean {
 useUnsavedGuard(hasUnsavedForm)
 async function selectVariant(v: TaxReturnVariant) {
   if (v === variant.value || !await canLeaveForm()) return
+  requestedReturn = null
   if (v === 'dodatecne') dodatecneSeq.value = 0 // auto → poslední existující / č. 1
   variant.value = v
 }
@@ -1442,6 +1493,7 @@ async function cancelFiledImport(target: Pick<FiledImportConflict, 'year' | 'var
   if (showPreview) await previewFiledImport()
 }
 function openConflict(target: FiledImportConflict) {
+  requestedReturn = null
   year.value = target.year
   dodatecneSeq.value = target.variant === 'dodatecne' ? target.variant_seq : 0
   variant.value = target.variant
@@ -1486,6 +1538,17 @@ watch([type, year], () => {
   payingId.value = null
 })
 watch([type, year, variant], async () => { insurance.value = null; await load(); await loadOverridesOverview() })
+watch([variant, dodatecneSeq], writeReturnQuery)
+// Odkaz na jiné přiznání otevřené stránky. V KeepAlive jsou vidět i cizí adresy, platí jen vlastní.
+watch([() => route.path, () => route.query.variant, () => route.query.seq], async () => {
+  if (route.path !== ownPath) return
+  const requested = returnFromQuery()
+  if (requested.variant === variant.value && (requested.seq === 0 || requested.seq === dodatecneSeq.value)) return
+  if (!await canLeaveForm()) return writeReturnQuery()
+  requestedReturn = requested.variant === 'radne' ? null : requested
+  if (variant.value === 'radne') await load()
+  else variant.value = 'radne'
+})
 onMounted(async () => {
   if (supplierStore.currentSupplier?.accounting_mode !== 'tax_evidence') {
     try { periods.value = await accountingApi.listPeriods() } catch { /* bez práva k účetním obdobím */ }
@@ -2201,6 +2264,9 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           </div>
           <p v-if="!isFinal" class="text-xs text-neutral-500">{{ t('taxReturn.pdf_limit') }}</p>
         </section>
+        <!-- Mimo fieldset: u finalizovaného přiznání by zakázal i nové načtení. -->
+        <EmptyState v-if="closingError" variant="failed" boxed dense :title="t('taxReturn.closing_load_failed')" :message="closingError"
+          data-test="tax-closing-failed" @action="retryClosing" />
         <fieldset :disabled="isFinal" class="min-w-0 space-y-4">
           <!-- Evidence daňových ztrát §34 (FO i PO) -->
           <TaxLossLedger :card="taxLosses" :type="type" :year="year" :disabled="isFinal" :period-start="periodBound('starts_on')"

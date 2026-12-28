@@ -825,7 +825,8 @@ const assessmentRefused = computed(() => ASSESSMENT_REFUSED_CODES.includes(incom
 const assessmentHintCodes = ['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_assessment_required', 'nonprofit_dppo_j6_receipt_invalid']
 const incomeTaxAmount = ref<number | null>(null)
 const incomeTaxActivity = ref<'main' | 'economic' | null>(null)
-const incomeTaxReturnRoute = (year: number) => ({ name: 'reports-income-tax', query: { year: String(year), type: 'po', tab: 'upravy' } })
+const incomeTaxReturnRoute = (year: number, source?: IncomeTaxPreview['suggested_inputs']) => ({ name: 'reports-income-tax', query: { year: String(year), type: 'po',
+  ...(source && source.variant !== 'radne' ? { variant: source.variant, ...(source.variant === 'dodatecne' ? { seq: String(source.variant_seq) } : {}) } : {}), tab: 'upravy' } })
 /** Daň je v roce zaúčtovaná jiným zápisem než průvodcem (ruční zápis, převzatá uzávěrka). */
 const incomeTaxBookedOutside = computed(() => Math.abs(incomeTaxPreview.value?.booked_outside_wizard ?? 0) >= 0.005)
 /** Účetní potvrdila, že zápisy mimo průvodce jsou daň minulých let (dodatečné přiznání, rozdíl odhadu). */
@@ -2029,7 +2030,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                 <p>{{ t('accounting.closing.income_tax.suggestion_unavailable', { reason: incomeTaxPreview.suggested_unavailable.message }) }}</p>
                 <template v-if="incomeTaxPreview.suggested_unavailable.origin === 'return_inputs'">
                   <p class="text-sm" data-test="income-tax-unavailable-return-hint">{{ t('accounting.closing.income_tax.return_inputs_hint') }}</p>
-                  <RouterLink v-if="auth.can('reports')" data-test="income-tax-unavailable-return" class="whitespace-nowrap" :class="btnOutline('primary')" :to="incomeTaxReturnRoute(incomeTaxPreview.period.fiscal_year)">
+                  <RouterLink v-if="auth.can('reports')" data-test="income-tax-unavailable-return" class="whitespace-nowrap" :class="btnOutline('primary')" :to="incomeTaxReturnRoute(incomeTaxPreview.period.fiscal_year, incomeTaxPreview.suggested_inputs)">
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.search" /></svg>
                     {{ t('accounting.closing.income_tax.return_inputs_fix') }}
                   </RouterLink>
@@ -2065,7 +2066,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                   : t('accounting.closing.income_tax.inputs_none') }}</p>
                 <div v-if="incomeTaxPreview.suggested_inputs?.problem" class="rounded-md bg-warning-50 px-3 py-2 text-warning-800 space-y-2" data-test="income-tax-inputs-problem">
                   <p>{{ t('accounting.closing.income_tax.inputs_problem', { reason: incomeTaxPreview.suggested_inputs.problem.message }) }}</p>
-                  <RouterLink v-if="auth.can('reports')" class="whitespace-nowrap" :class="btnOutline('primary')" :to="incomeTaxReturnRoute(incomeTaxPreview.period.fiscal_year)">
+                  <RouterLink v-if="auth.can('reports')" class="whitespace-nowrap" :class="btnOutline('primary')" :to="incomeTaxReturnRoute(incomeTaxPreview.period.fiscal_year, incomeTaxPreview.suggested_inputs)">
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.search" /></svg>
                     {{ t('accounting.closing.income_tax.return_inputs_fix') }}
                   </RouterLink>

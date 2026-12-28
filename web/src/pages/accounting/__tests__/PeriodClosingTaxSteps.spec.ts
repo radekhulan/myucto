@@ -461,7 +461,8 @@ describe('PeriodClosing.vue - daň z příjmů a odložená daň', () => {
     await flushPromises()
     await select(wrapper, 'income_tax')
     expect(wrapper.get('[data-test="income-tax-inputs"]').text()).toBe('accounting.closing.income_tax.inputs_used_draft')
-    expect(wrapper.find('[data-test="income-tax-inputs-problem"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="income-tax-inputs-problem"]').getComponent({ name: 'RouterLink' }).props('to'))
+      .toEqual({ name: 'reports-income-tax', query: { year: '2025', type: 'po', variant: 'opravne', tab: 'upravy' } })
 
     m.incomeTaxPreview.mockResolvedValue(taxPreview({ suggested_source: 'computed_from_ledger', has_finalized_return: false, suggested_inputs: null }))
     wrapper = mount(PeriodClosing)
@@ -469,6 +470,19 @@ describe('PeriodClosing.vue - daň z příjmů a odložená daň', () => {
     await select(wrapper, 'income_tax')
     expect(wrapper.get('[data-test="income-tax-inputs"]').text()).toBe('accounting.closing.income_tax.inputs_none')
     expect(wrapper.find('[data-test="income-tax-inputs-problem"]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['radne', 1, {}], ['dodatecne', 2, { variant: 'dodatecne', seq: '2' }],
+  ] as const)('odkaz k volbám otevře přiznání, ze kterého dopočet vychází: %s', async (variant, variant_seq, target) => {
+    m.state.mockResolvedValue(makeState())
+    m.incomeTaxPreview.mockResolvedValue(taxPreview({ suggested_source: 'computed_from_ledger', has_finalized_return: false,
+      suggested_inputs: { variant, variant_seq, status: 'draft', problem: { code: 'synthetic', message: 'Synthetic' } } }))
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    await select(wrapper, 'income_tax')
+    expect(wrapper.get('[data-test="income-tax-inputs-problem"]').getComponent({ name: 'RouterLink' }).props('to'))
+      .toEqual({ name: 'reports-income-tax', query: { year: '2025', type: 'po', ...target, tab: 'upravy' } })
   })
 
   it('v roce s převzatou uzávěrkou daň jen potvrdí, nový předpis nenabídne', async () => {

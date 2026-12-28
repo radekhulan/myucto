@@ -23,7 +23,8 @@ import { formatDate, formatMoney } from '@/composables/useFormat'
 import Modal from '@/components/ui/Modal.vue'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm, btnIconSm } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
-import { appIsoDate, appYear } from '@/utils/date'
+import { appIsoDate } from '@/utils/date'
+import { useAccountingYearRange } from '@/composables/useAccountingYearRange'
 import DateInput from '@/components/ui/DateInput.vue'
 
 const { t } = useI18n()
@@ -319,11 +320,13 @@ async function runSell() {
 // ── sestavy ─────────────────────────────────────────────────────────────────
 const showReports = ref(false)
 const exporting = ref(false)
+const accountingYear = useAccountingYearRange()
 const reportForm = reactive({
   as_of: appIsoDate(),
-  from: `${appYear()}-01-01`,
-  to: `${appYear()}-12-31`,
+  from: accountingYear.range.value.from,
+  to: accountingYear.range.value.to,
 })
+accountingYear.follow(() => reportForm, (next) => { Object.assign(reportForm, next) })
 
 type ReportKey = 'inventory' | 'movements' | 'expense-breakdown'
 
@@ -373,6 +376,7 @@ function downloadBlob(blob: Blob, filename: string) {
 // uživatel nemusí dohledávat ručně v seznamu (task #17). `status=''` obchází výchozí
 // filtr „v užívání", kdyby karta z nějakého důvodu nebyla na první stránce defaultu.
 onMounted(async () => {
+  void accountingYear.load()
   const sellId = route.query.sell ? Number(route.query.sell) : null
   if (sellId) filters.status = ''
   await load()

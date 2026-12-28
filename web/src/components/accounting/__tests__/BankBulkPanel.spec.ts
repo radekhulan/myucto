@@ -10,7 +10,8 @@ vi.mock('@/api/bankBulk', () => ({
   BANK_BULK_PER_PAGE: 50,
   bankBulkApi: { status: m.status, count: m.count, start: m.start, job: m.job, items: m.items, rollback: m.rollback, cancel: m.cancel },
 }))
-vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
+vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]), listPeriods: () => Promise.resolve([]) } }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { accounting_mode: 'double_entry', fiscal_year_start_month: 1 } }) }))
 vi.mock('@/api/invoices', () => ({ invoicesApi: { get: vi.fn() } }))
 vi.mock('@/api/purchaseInvoices', () => ({ purchaseInvoicesApi: { get: vi.fn() } }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: () => 'err' }))

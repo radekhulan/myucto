@@ -14,7 +14,7 @@ import { ensurePrefsLoaded } from '@/composables/useUserPrefs'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
-import { appIsoDate } from '@/utils/date'
+import { useAccountingYearRange } from '@/composables/useAccountingYearRange'
 import DateInput from '@/components/ui/DateInput.vue'
 
 const { t } = useI18n()
@@ -33,12 +33,13 @@ const totalPages = computed(() => {
   return Math.max(1, Math.ceil(report.value.total / (report.value.per_page || perPage.value)))
 })
 
-function defaultRange(): { from: string; to: string } {
-  const year = new Date().getFullYear()
-  return { from: `${year}-01-01`, to: appIsoDate() }
-}
+const accountingYear = useAccountingYearRange({ untilToday: true })
 const filters = reactive<{ from: string; to: string; q: string; doc_type: '' | 'in' | 'out'; purpose: '' | CashPurpose }>({
-  from: defaultRange().from, to: defaultRange().to, q: '', doc_type: '', purpose: '',
+  from: accountingYear.range.value.from, to: accountingYear.range.value.to, q: '', doc_type: '', purpose: '',
+})
+accountingYear.follow(() => filters, (next) => {
+  Object.assign(filters, next)
+  if (registerId.value !== '') applyFilters()
 })
 const supplierStore = useSupplierStore()
 const purposes = computed<CashPurpose[]>(() => {
@@ -49,7 +50,7 @@ const purposes = computed<CashPurpose[]>(() => {
 const filtersActive = computed(() => filters.q !== '' || filters.doc_type !== '' || filters.purpose !== '')
 
 function resetFilters() {
-  const r = defaultRange()
+  const r = accountingYear.range.value
   filters.from = r.from; filters.to = r.to
   filters.q = ''; filters.doc_type = ''; filters.purpose = ''
   applyFilters()
@@ -126,7 +127,7 @@ function openPdf() {
 }
 
 onMounted(async () => {
-  await ensurePrefsLoaded()
+  await Promise.all([ensurePrefsLoaded(), accountingYear.load()])
   // Prázdný select po síťové chybě je k nerozeznání od „žádná pokladna není" (M-15).
   try {
     registers.value = await cashApi.listRegisters(true)

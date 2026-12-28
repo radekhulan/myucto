@@ -12,8 +12,8 @@ import {
   type DimensionProfitReport,
   type DimensionProfitRow,
 } from '@/api/dimensions'
-import { accountingApi, type AccountingPeriod } from '@/api/accounting'
 import { useAuthStore } from '@/stores/auth'
+import { useAccountingYearRange } from '@/composables/useAccountingYearRange'
 import { useDimensions } from '@/composables/useDimensions'
 import { dimensionValueLabel, dimensionValueName } from '@/utils/dimensionValueLabel'
 import { useToast } from '@/composables/useToast'
@@ -50,10 +50,14 @@ function costLabel() { return isTaxEvidence.value ? t('dimensions.profit_expense
 function metricLabel(metric: 'revenue' | 'cost' | 'result') { return metric === 'revenue' ? revenueLabel() : metric === 'cost' ? costLabel() : t('dimensions.profit_result') }
 
 type Tab = 'profit' | 'cash_flow'
-const year = new Date().getFullYear()
+const accountingYear = useAccountingYearRange()
 const tab = ref<Tab>(route.query.tab === 'cash_flow' && !isTaxEvidence.value ?'cash_flow' : 'profit')
-const from = ref(String(route.query.from || `${year}-01-01`))
-const to = ref(String(route.query.to || `${year}-12-31`))
+const from = ref(String(route.query.from || accountingYear.range.value.from))
+const to = ref(String(route.query.to || accountingYear.range.value.to))
+if (!route.query.from && !route.query.to) accountingYear.follow(() => ({ from: from.value, to: to.value }), (next) => {
+  from.value = next.from
+  to.value = next.to
+})
 const groupScope = ref(route.query.scope === 'group')
 
 const profitForm = reactive({
@@ -78,7 +82,7 @@ const ready = ref(false)
 let requestId = 0
 const collapsed = ref<Set<number>>(new Set())
 const responsibleCandidates = ref<{ id: number; name: string }[]>([])
-const periods = ref<AccountingPeriod[]>([])
+const periods = accountingYear.periods
 
 const types = computed(() => dims.types.value.filter(ty => ty.is_active))
 const selectedType = computed(() => types.value.find(ty => ty.id === profitForm.typeId) ?? null)
@@ -253,9 +257,7 @@ onMounted(async () => {
   await dims.load()
   if (!profitForm.typeId) profitForm.typeId = types.value[0]?.id ?? null
   try { responsibleCandidates.value = await dimensionsApi.responsibleCandidates() } catch { responsibleCandidates.value = [] }
-  if (!isTaxEvidence.value) {
-    try { periods.value = await accountingApi.listPeriods() } catch { periods.value = [] }
-  }
+  await accountingYear.load()
   ready.value = true
   await load()
 })
