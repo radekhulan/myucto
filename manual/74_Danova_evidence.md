@@ -533,7 +533,8 @@ přílohy č. 2 ZDP. Ve směru zpět závazky základ daně zvyšují, pohledáv
 | `totals.net_adjustment_czk` | Čistý dopad na základ daně se znaménky podle zvoleného směru, včetně záloh a dostupného ocenění zásob. |
 | `inventory` | Pokud firma **nemá zapnutý modul Sklad**, obsahuje jen poznámku, že hodnotu zásob je nutné doplnit ručně. Pokud sklad zapnutý má, obsahuje automatické ocenění zásob k datu přechodu metodou, kterou firma používá pro ocenění zásob (vážený průměr, nebo od data přechodu účetní FIFO), před použitím v přiznání ho porovnejte s fyzickou inventurou. |
 
-Při změně mezi skutečnými výdaji a výdajovým paušálem aplikace vytvoří blokující upozornění na úpravu podle § 23 odst. 8. Přechodová
+Při změně mezi skutečnými výdaji a výdajovým paušálem aplikace vytvoří blokující upozornění na úpravu podle § 23 odst. 8. Uvede v něm
+otevřené pohledávky a závazky k 31. prosinci předchozího roku, stejně jako přechodová sestava k témuž dni; pozdější úhrady je nemění. Přechodová
 sestava připraví podklady, ale současná obrazovka neumí potvrdit, že byla právní úprava vyřešena, ani ji propsat do DPFO. V takovém
 roce nelze spoléhat na automatickou finalizaci. Úpravu sestavte s daňovým poradcem a dokončete v EPO.
 

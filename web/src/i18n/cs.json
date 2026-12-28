@@ -26418,7 +26418,7 @@
         "paid_proformas_no_advance": "Zaplacené proformy bez zaúčtované přijaté zálohy",
         "paid_advances_no_payment": "Zaplacené zálohové faktury dodavatelům bez zaúčtované úhrady na 314",
         "purchase_final_missing_advance_deduction": "Konečné přijaté faktury k záloze s daňovým dokladem k platbě bez odpočtu zálohy (hrozí dvojí odpočet DPH)",
-        "settled_but_unpaid": "Plně uhrazené doklady s úhradou v deníku, které nemají stav Zaplacená (otevřete doklad a označte ho jako uhrazený)",
+        "settled_but_unpaid": "Plně uhrazené doklady s úhradou v deníku, které nemají stav Zaplaceno (otevřete doklad a označte ho jako uhrazený)",
         "cancelled_with_entry": "Stornované doklady, jejichž zápis je v deníku pořád aktivní (knihy a evidence si protiřečí)",
         "asset_sale_without_derecognition": "Prodej dlouhodobého majetku bez odúčtování zůstatkové ceny (chybí interní doklad MD 541 / D 0xx, např. u prodeje pozemku D 031)",
         "entries_without_description": "Zaúčtované zápisy bez obsahu účetního případu (§ 11 odst. 1 písm. b) ZoÚ) - doplňte popis",
