@@ -14712,7 +14712,7 @@ paths:
       responses:
         '200': { description: Deleted }
         '403': { description: Pouze admin }
-        '409': { description: 'Prokazatelné podání, nedořešené předání nebo retenční hold podle § 32 ZoÚ' }
+        '409': { description: 'Prokazatelné podání, nedořešené předání nebo retenční hold podle § 32 ZoÚ na účetní období, do kterého výkaz patří (`submission_on_retention_hold`)' }
 
   /api/v1/reports/submissions/{id}/isds-inbox:
     parameters:
@@ -72705,6 +72705,7 @@ components:
       type: object
       required:
       - year
+      - period_start
       - period_end
       - retain_until
       - expired
@@ -72713,6 +72714,11 @@ components:
       properties:
         year:
           type: integer
+          description: Rok konce účetního období. Stejný rok nese zadržení podle § 32 ZoÚ.
+        period_start:
+          type: string
+          format: date
+          description: Začátek období; u hospodářského a prodlouženého roku spadá do dřívějšího kalendářního roku.
         period_end:
           type: string
         retain_until:

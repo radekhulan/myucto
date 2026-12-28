@@ -638,7 +638,7 @@ final class JournalPairCorrectionService
             array_map($normalize, $before),
             array_map($normalize, $after),
             $accounts,
-            $this->posting->incomeTaxFiledForYear($supplierId, (int) substr($entryDate, 0, 4)),
+            $this->posting->incomeTaxFiledForDate($supplierId, $entryDate),
         ) === null;
     }
 }

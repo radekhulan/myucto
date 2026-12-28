@@ -412,7 +412,7 @@ final class BulkOssUpdateAction
         if ($lock !== null && $lock->dateLocked) {
             return $skip('date_locked', 'Doklad spadá do období uzavřeného daňovým zámkem.');
         }
-        if ($refDate !== null && $this->hasHold($supplierId, (int) substr($refDate, 0, 4))) {
+        if ($refDate !== null && $this->hasHold($supplierId, $refDate)) {
             return $skip('retention_hold',
                 'Záznamy roku ' . substr($refDate, 0, 4) . ' jsou zadržené podle § 32 ZoÚ.');
         }
@@ -901,10 +901,10 @@ final class BulkOssUpdateAction
         return $v !== false && (int) $v === 1;
     }
 
-    private function hasHold(int $supplierId, int $year): bool
+    private function hasHold(int $supplierId, string $date): bool
     {
-        $key = $supplierId . ':' . $year;
-        return $this->holdCache[$key] ??= $this->holds->hasActiveHold($supplierId, $year);
+        $key = $supplierId . ':' . $date;
+        return $this->holdCache[$key] ??= $this->holds->activeHoldForRange($supplierId, (int) substr($date, 0, 4), $date, $date) !== null;
     }
 
     /**

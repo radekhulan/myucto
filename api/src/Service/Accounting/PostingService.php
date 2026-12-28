@@ -1945,7 +1945,7 @@ final class PostingService
                 $existing['lines'] ?? [],
                 $resolved,
                 $this->accounts->idToAccountMap($supplierId, $entryDate, true),
-                $this->incomeTaxFiledForYear($supplierId, (int) substr($entryDate, 0, 4)),
+                $this->incomeTaxFiledForDate($supplierId, $entryDate),
             );
             $reason = $violation === null ? null : TaxNeutralReclassification::describe($violation);
         }
@@ -1960,20 +1960,23 @@ final class PostingService
     }
 
     /**
-     * Je za rok podané přiznání k dani z příjmů (DPPO / DPFO)? Do té doby smí daňově
-     * neutrální přepis měnit i třídu účtu a daňovou uznatelnost — základ daně se teprve
-     * spočítá ({@see TaxNeutralReclassification}). Veřejné kvůli DocumentRepostService,
+     * Je podané přiznání k dani z příjmů, do kterého zápis s tímto datem patří? DPPO se archivuje pod
+     * označením účetního období (u hospodářského roku jiné než rok data), DPFO vždy pod kalendářním rokem.
+     * Dokud podané není, smí daňově neutrální přepis měnit i třídu účtu a daňovou
+     * uznatelnost — základ daně se teprve spočítá ({@see TaxNeutralReclassification}). Veřejné kvůli DocumentRepostService,
      * který se ptá dopředu v náhledu.
      */
-    public function incomeTaxFiledForYear(int $supplierId, int $year): bool
+    public function incomeTaxFiledForDate(int $supplierId, string $date): bool
     {
+        $period = $this->periods->findForDate($supplierId, $date);
+        $fiscalYear = $period !== null ? (int) $period['fiscal_year'] : $this->periods->fiscalCalendar($supplierId)->fiscalYearOfDate($date);
         $stmt = $this->db->pdo()->prepare(
             "SELECT 1 FROM tax_submissions
-              WHERE supplier_id = ? AND period_year = ? AND form_code IN ('dppdp9', 'dpfdp7')
+              WHERE supplier_id = ? AND ((form_code = 'dppdp9' AND period_year = ?) OR (form_code = 'dpfdp7' AND period_year = ?))
                 AND (status IN ('submitted', 'accepted') OR submitted_at IS NOT NULL)
               LIMIT 1"
         );
-        $stmt->execute([$supplierId, $year]);
+        $stmt->execute([$supplierId, $fiscalYear, (int) substr($date, 0, 4)]);
 
         return $stmt->fetchColumn() !== false;
     }

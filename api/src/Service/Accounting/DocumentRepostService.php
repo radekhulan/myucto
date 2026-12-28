@@ -765,7 +765,7 @@ final class DocumentRepostService
             $this->journal->linesForEntry($entryId, $supplierId, $this->db->pdo()->inTransaction()),
             $after,
             $this->accounts->idToAccountMap($supplierId),
-            $this->posting->incomeTaxFiledForYear($supplierId, (int) substr($entryDate, 0, 4)),
+            $this->posting->incomeTaxFiledForDate($supplierId, $entryDate),
         );
     }
 
