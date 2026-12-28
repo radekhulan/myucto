@@ -423,19 +423,23 @@ final class TaxReturnRepository
     }
 
     /**
-     * Naposledy stanovená daňová ztráta DPPO (ř. 220 posledního finálního přiznání, absolutně)
-     * pro IV. oddíl dodatečného přiznání; 0 = přiznání bez ztráty, null = žádné finální.
+     * Naposledy stanovená daňová ztráta (DPPO ř. 220, DPFO ř. 61 posledního finálního přiznání, absolutně)
+     * pro rozdílový oddíl dodatečného přiznání; 0 = přiznání bez ztráty, null = žádné finální.
      */
-    public function findLastKnownLoss(int $supplierId, int $year): ?float
+    public function findLastKnownLoss(int $supplierId, int $year, string $type = 'po'): ?float
     {
-        $row = $this->lastFinalizedComputed($supplierId, $year, 'po');
-        return $row === null ? null : self::snapshotLoss($row['computed']);
+        $row = $this->lastFinalizedComputed($supplierId, $year, $type);
+        return $row === null ? null : self::snapshotLoss($row['computed'], $this->normType($type));
     }
 
-    /** Daňová ztráta DPPO z uloženého výpočtu: ř. 220 absolutně, 0 = bez ztráty, null = výpočet základ nenese. */
-    public static function snapshotLoss(array $snapshot): ?float
+    /** Daňová ztráta z uloženého výpočtu: DPPO ř. 220, DPFO ř. 61, absolutně; 0 = bez ztráty, null = výpočet základ nenese. */
+    public static function snapshotLoss(array $snapshot, string $type = 'po'): ?float
     {
         $summary = (array) ($snapshot['computed']['summary'] ?? []);
+        if ($type === 'fo') {
+            $loss = $summary['year_tax_loss'] ?? $snapshot['computed']['fields']['kc_dztrata'] ?? null;
+            return $loss === null ? null : round(max(0.0, (float) $loss), 2);
+        }
         $base = $summary['base_after_partners'] ?? $summary['base'] ?? null;
         return $base === null ? null : round(max(0.0, -(float) $base), 2);
     }
@@ -603,7 +607,8 @@ final class TaxReturnRepository
     /**
      * Extrahuje celkovou daňovou povinnost ze snapshotu computed. Snapshot má tvar
      * {computed:{...},podklady:...} — sáhneme do computed.summary (PO: total_tax,
-     * ř.340; FO: tax / fields.kc_dan_celk).
+     * ř.340; FO: final_tax, tedy ř. 77, nebo ř. 77a se záporným znaménkem). `computed.tax`
+     * u FO je jen ř. 74 bez bonusu a bez daně podle § 16a; bez bonusu ve snímku se daň neurčí.
      *
      * @param array<string,mixed> $snapshot
      */
@@ -617,15 +622,16 @@ final class TaxReturnRepository
             }
             return null;
         }
-        // FO: preferuj celkovou daň (po zvýhodnění); fallback fields.kc_dan_celk.
-        if (isset($result['tax'])) {
-            return round((float) $result['tax'], 2);
+        if (isset($summary['final_tax'])) {
+            return round((float) $summary['final_tax'], 2);
         }
         $fields = (array) ($result['fields'] ?? []);
-        if (isset($fields['kc_dan_celk'])) {
-            return round((float) $fields['kc_dan_celk'], 2);
+        $tax = $result['tax'] ?? $fields['kc_dan_celk'] ?? null;
+        $bonus = $summary['child_bonus'] ?? $fields['kc_danbonus'] ?? null;
+        if ($tax === null || $bonus === null) {
+            return null;
         }
-        return null;
+        return round((float) $tax - (float) $bonus + (float) ($summary['separate_base_tax'] ?? 0), 2);
     }
 
     private function normType(string $type): string

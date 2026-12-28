@@ -10,6 +10,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\TaxProfileRepository;
 use MyInvoice\Repository\TaxReturnRepository;
 use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
@@ -31,6 +32,7 @@ final class AmendedReturnFiledBaselineHttpTest extends TestCase
     private Connection $db;
     private TaxReturnAction $action;
     private TaxSubmissionRepository $submissions;
+    private TaxProfileRepository $profiles;
     private int $supplierId = 0;
     private int $userId = 0;
 
@@ -40,6 +42,7 @@ final class AmendedReturnFiledBaselineHttpTest extends TestCase
         $this->db = $container->get(Connection::class);
         $this->action = $container->get(TaxReturnAction::class);
         $this->submissions = $container->get(TaxSubmissionRepository::class);
+        $this->profiles = $container->get(TaxProfileRepository::class);
         $pdo = $this->db->pdo();
         self::assertStringEndsWith('_test', (string) $pdo->query('SELECT DATABASE()')->fetchColumn());
         $this->userId = (int) $pdo->query('SELECT id FROM users ORDER BY id LIMIT 1')->fetchColumn();
@@ -388,7 +391,7 @@ final class AmendedReturnFiledBaselineHttpTest extends TestCase
 
         $archive('<rozbité');
         self::assertNull($this->get($type, 'dodatecne', 1)['last_known_tax_suggested']);
-        $this->put($type, 'dodatecne', 1, ['last_known_tax' => 1000] + ($type === 'po' ? ['last_known_loss' => 0] : []));
+        $this->put($type, 'dodatecne', 1, ['last_known_tax' => 1000, 'last_known_loss' => 0]);
         self::assertStringContainsString('nejde ověřit', $this->warnings($type, 1));
 
         // Finalizovat jde i bez zadané částky, rozdíl je pak proti nule a upozornění v přiznání zůstane.
@@ -440,31 +443,98 @@ final class AmendedReturnFiledBaselineHttpTest extends TestCase
         self::assertStringContainsString('se liší od podaného přiznání', implode("\n", $saved['warnings']));
     }
 
-    /**
-     * Základ z přiznání bonus nezná (daň 0), ruční bonus ho proto vždy „mění“. Aplikace nesmí radit pole vymazat,
-     * na bonus v rozdílu upozorní i po finalizaci a XML bez 6. oddílu projde kontrolou.
-     */
-    public function testManualBonusIsNotAdvisedToBeCleared(): void
+    /** Pokyny DPFDP7 k ř. 78 a 79: daňový bonus se uvádí záporně, rozdíl 45 612 → 15 204 je tedy vrácení 30 408 Kč. */
+    public function testAdditionalReturnCountsChildBonusOnBothSides(): void
     {
         $this->prepare('fo');
-        self::assertSame(0.0, $this->finalize('fo', 'radne', 1, 100000));
-        foreach (['bez dokladu', 'podané'] as $evidence) {
-            if ($evidence === 'podané') $this->file('fo', 'radne');
-            $saved = $this->put('fo', 'dodatecne', 1, ['last_known_tax' => -15000, 'd_zjist' => (self::YEAR + 1) . '-09-01', 'amend_reason' => 'Syntetický důvod.']);
-            $warnings = implode("\n", $saved['warnings']);
-            self::assertStringContainsString('poslední známou daní je daňový bonus', $warnings, $evidence);
-            foreach (['Pole vymažte', 'se liší od', 'z finálního přiznání'] as $advice) {
-                self::assertStringNotContainsString($advice, $warnings, $evidence);
-            }
-        }
-        $final = $this->call('finalize', 'POST', 'fo', 'dodatecne', 1, ['row_version' => $saved['return']['row_version']]);
-        self::assertStringContainsString('poslední známou daní je daňový bonus', implode("\n", $final['computed']['amendment']['warnings']));
-        self::assertStringContainsString('poslední známou daní je daňový bonus', $this->warnings('fo', 1));
-        self::assertEquals([-15000, 15000], [$final['computed']['amendment']['last_known_tax'], $final['computed']['amendment']['tax_difference']]);
+        $this->children(3);
+        $this->finalize('fo', 'radne', 1, 200000);
+        $this->file('fo', 'radne');
+        self::assertSame(-45612.0, (float) $this->get('fo', 'dodatecne', 1)['last_known_tax_suggested']);
+
+        $this->children(1);
+        $this->finalize('fo', 'dodatecne', 1, 200000);
+        $this->assertBlock('fo', 1, -15204.0, -45612.0);
+        self::assertStringNotContainsString('nemění poslední známou daň', $this->warnings('fo', 1));
+        $computed = $this->get('fo', 'dodatecne', 1)['computed'];
+        self::assertEquals([0, -15204], [$computed['tax'], $computed['balance_due']], 'Daň ř. 74 ani doplatek se nemění.');
+
+        // Druhé dodatečné vychází z prvního, po smazání snímků z podaného XML.
+        $this->file('fo', 'dodatecne', '2048-08-01 10:00:00', 1);
+        self::assertSame(-15204.0, (float) $this->get('fo', 'dodatecne', 2)['last_known_tax_suggested']);
+        $this->reopen('fo', 'dodatecne', 1);
+        $this->reopen('fo', 'radne', 1);
+        $this->db->pdo()->prepare('DELETE FROM income_tax_return_snapshots WHERE supplier_id = ?')->execute([$this->supplierId]);
+        self::assertSame(-45612.0, (float) $this->get('fo', 'dodatecne', 1)['last_known_tax_suggested']);
+    }
+
+    /** Ř. 75 = ř. 74 + ř. 74a: daň ze samostatného základu podle § 16a patří do nové i poslední známé daně. */
+    public function testAdditionalReturnCountsSeparateBaseTax(): void
+    {
+        $this->prepare('fo');
+        $this->finalize('fo', 'radne', 1, 100000, ['s16a_separate_base' => 100000]);
+        $this->file('fo', 'radne');
+        $this->finalize('fo', 'dodatecne', 1, 100000, ['s16a_separate_base' => 120000]);
+        $this->assertBlock('fo', 1, 18000.0, 15000.0);
+        self::assertStringContainsString('§ 16a, kterou v EPO doplňujete ručně', $this->warnings('fo', 1));
+    }
+
+    /** Ř. 81 až 83: ztráta bez znaménka, snížení ztráty záporně; ř. 78 až 80 s nulovou daní. */
+    public function testAdditionalPersonalReturnReportsLoss(): void
+    {
+        $this->prepare('fo');
+        $this->finalize('fo', 'radne', 1, 0, ['s9_rental' => ['income' => 0, 'expenses' => 300000]]);
+        $this->file('fo', 'radne');
+        self::assertSame(300000.0, (float) $this->get('fo', 'dodatecne', 1)['last_known_loss_suggested']);
+        $loss = ['s9_rental' => ['income' => 0, 'expenses' => 200000]];
+        $saved = $this->put('fo', 'dodatecne', 1, $loss + ['last_known_loss' => 250000]);
+        self::assertEquals(-50000, $saved['computed']['amendment']['loss_difference'], 'Ruční ztráta má přednost.');
+        $this->finalize('fo', 'dodatecne', 1, 0, $loss + ['last_known_loss' => null]);
         $xml = $this->xml('fo', 'dodatecne', 1);
-        foreach (['kc_pzdp', 'kc_zjidp', 'kc_rozdil_dp', '15000'] as $value) {
-            self::assertStringNotContainsString($value, $xml, 'Do XML nesmí jít rozdíl spočtený bez nového bonusu.');
+        foreach (['kc_pzdp="0"', 'kc_zjidp="0"', 'kc_rozdil_dp="0"', 'kc_pzzt="300000"', 'kc_zjizt="200000"', 'kc_rozdil_zt="-100000"', 'kc_dztrata="200000"'] as $attribute) {
+            self::assertStringContainsString($attribute, $xml);
         }
+        self::assertStringNotContainsString('kc_pzdp', $this->xml('fo', 'radne', 1), 'Řádné přiznání 6. oddíl nemá.');
+        $this->file('fo', 'dodatecne', '2048-08-01 10:00:00', 1);
+        $this->dropSnapshot((int) (new TaxReturnRepository($this->db))->find($this->supplierId, self::YEAR, 'fo', 'dodatecne', 1)['last_submission_id']);
+        self::assertSame(200000.0, (float) $this->get('fo', 'dodatecne', 2)['last_known_loss_suggested'], 'Ztrátu nese i podané XML.');
+    }
+
+    /** Starší uložený výpočet: celkovou daň složí z údajů, které nese, a bez bonusu ji neuhodne. */
+    public function testStoredComputationWithoutFinalTaxIsNotGuessed(): void
+    {
+        $this->prepare('fo');
+        $this->children(1);
+        $this->finalize('fo', 'radne', 1, 200000);
+        $stored = $this->db->pdo()->prepare("UPDATE income_tax_returns SET computed = JSON_REMOVE(computed, '$.computed.summary.final_tax') WHERE supplier_id = ? AND variant = 'radne'");
+        $stored->execute([$this->supplierId]);
+        self::assertSame(-15204.0, (float) $this->get('fo', 'dodatecne', 1)['last_known_tax_suggested']);
+        $this->db->pdo()->prepare("UPDATE income_tax_returns SET computed = JSON_REMOVE(computed, '$.computed.summary.child_bonus', '$.computed.fields.kc_danbonus') WHERE supplier_id = ? AND variant = 'radne'")
+            ->execute([$this->supplierId]);
+        self::assertNull($this->get('fo', 'dodatecne', 1)['last_known_tax_suggested']);
+        self::assertStringContainsString('nejde spolehlivě určit', $this->warnings('fo', 1));
+    }
+
+    /** Ruční bonus stejný jako podaný je v pořádku, jiný aplikace proti podanému přiznání porovná. */
+    public function testManualBonusIsComparedWithTheFiledOne(): void
+    {
+        $this->prepare('fo');
+        $this->children(1);
+        $this->finalize('fo', 'radne', 1, 200000);
+        $this->file('fo', 'radne');
+        $this->put('fo', 'dodatecne', 1, ['last_known_tax' => -15204]);
+        self::assertStringNotContainsString('se liší od', $this->warnings('fo', 1));
+        $this->put('fo', 'dodatecne', 1, ['last_known_tax' => 0]);
+        self::assertStringContainsString('se liší od podaného přiznání (daň -15 204 Kč, ztráta 0 Kč)', $this->warnings('fo', 1));
+    }
+
+    private function children(int $count): void
+    {
+        $months = array_map(static fn (int $month): array => ['month' => $month, 'order' => 1, 'ztpp' => false, 'claimed' => true], range(1, 12));
+        $this->profiles->upsert($this->supplierId, self::YEAR, ['children' => array_map(static fn (int $i): array => [
+            'first_name' => 'Dítě' . $i, 'last_name' => 'Novák', 'birth_date' => '2040-01-0' . $i, 'shared_household_proved' => true,
+            'other_parent_not_claimed_proved' => true, 'months' => $months,
+        ], range(1, $count))]);
     }
 
     private function prepare(string $type): void
@@ -498,12 +568,12 @@ final class AmendedReturnFiledBaselineHttpTest extends TestCase
     }
 
     /** Uloží vstupy se zadaným základem, finalizuje a vrátí daň. */
-    private function finalize(string $type, string $variant, int $seq, int $base): float
+    private function finalize(string $type, string $variant, int $seq, int $base, array $extra = []): float
     {
-        $inputs = $type === 'fo' ? ['s6_employment' => ['income' => $base, 'withholding' => 0]] : [
+        $inputs = $extra + ($type === 'fo' ? ['s6_employment' => ['income' => $base, 'withholding' => 0]] : [
             'manual_increase_items' => $base > 0 ? [['text' => 'Syntetická úprava', 'amount' => $base]] : [],
             'manual_decrease_items' => $base < 0 ? [['text' => 'Syntetická úprava', 'amount' => -$base]] : [],
-        ];
+        ]);
         if ($variant === 'dodatecne') {
             $inputs += ['d_zjist' => (self::YEAR + 1) . '-09-01', 'amend_reason' => 'Syntetický důvod.'];
         }
@@ -563,6 +633,10 @@ final class AmendedReturnFiledBaselineHttpTest extends TestCase
         if ($type === 'po') {
             self::assertStringContainsString('kc_dppiv2="' . (int) $last . '"', $xml);
             self::assertStringContainsString('kc_dppiv3="' . (int) ($new - $last) . '"', $xml);
+        } else {
+            self::assertStringContainsString('kc_pzdp="' . (int) $last . '"', $xml);
+            self::assertStringContainsString('kc_zjidp="' . (int) $new . '"', $xml);
+            self::assertStringContainsString('kc_rozdil_dp="' . (int) ($new - $last) . '"', $xml);
         }
     }
 

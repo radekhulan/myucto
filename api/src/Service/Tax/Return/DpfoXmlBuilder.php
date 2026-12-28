@@ -201,7 +201,7 @@ final class DpfoXmlBuilder
 
         // Dodatečné/opravné přiznání (dap_typ = O/D/E). U dodatečného (D/E) datum
         // zjištění důvodů (§141 DŘ, XSD kritická kontrola). DPFDP7 se podává s NOVÝMI
-        // (správnými) hodnotami; rozdíl řeší správce daně. POZOR: DPFDP7 NEMÁ ve větě
+        // (správnými) hodnotami, rozdíl proti poslední známé dani nese 6. oddíl. POZOR: DPFDP7 NEMÁ ve větě
         // pole pro textové důvody dodatečného — ty se přikládají jako e-příloha (řeší
         // uživatel při odeslání). `duvpoddapdpf` je jednoznakový KÓD (G/I, §239b/§245 DŘ),
         // NE volný text — proto ho z důvodů podání NEplníme.
@@ -212,6 +212,12 @@ final class DpfoXmlBuilder
                 $vetaD->setAttribute('d_zjist', $dZjist);
             } else {
                 $warnings[] = 'Dodatečné přiznání: chybí datum zjištění důvodů (d_zjist) — EPO ho vyžaduje.';
+            }
+            // 6. oddíl: ř. 78 až 80 daň (bonus záporně), ř. 81 až 83 daňová ztráta v absolutních hodnotách.
+            foreach (['kc_pzdp', 'kc_zjidp', 'kc_rozdil_dp', 'kc_pzzt', 'kc_zjizt', 'kc_rozdil_zt'] as $line) {
+                if (isset($meta[$line])) {
+                    $vetaD->setAttribute($line, $this->int($meta[$line]));
+                }
             }
         }
         $root->appendChild($vetaD);
@@ -865,6 +871,8 @@ final class DpfoXmlBuilder
             if (!is_array($item)) {
                 continue;
             }
+            // Řádek může spojovat víc zadaných položek ({@see Section10Rows}), upozornění uvádí jejich čísla.
+            $numbers = (array) ($item['item_numbers'] ?? [$index + 1]);
             $income = (float) ($item['income'] ?? 0);
             $allowed = (float) ($item['allowed_expenses'] ?? $item['expenses'] ?? 0);
             $disallowed = (float) ($item['disallowed_expenses'] ?? 0);
@@ -894,12 +902,12 @@ final class DpfoXmlBuilder
             if ($label !== '') {
                 $vetaJ->setAttribute('druh_prij10', mb_substr($label, 0, 50));
             } else {
-                $missingKind[] = $index + 1;
+                array_push($missingKind, ...$numbers);
             }
             if ($kindCode !== '') {
                 $vetaJ->setAttribute('kod_dr_prij10', $kindCode);
             } else {
-                $missingKindCode[] = $index + 1;
+                array_push($missingKindCode, ...$numbers);
             }
             if ($code !== '') {
                 $vetaJ->setAttribute('kod10', $code);
@@ -908,7 +916,7 @@ final class DpfoXmlBuilder
                 // ho za uživatele (obojí je jeho tvrzení o skutečnosti), jen na to
                 // upozorníme.
                 if ($code === Section10Codebook::CODE_REAL_ESTATE && $kindCode !== Section10Codebook::KIND_GRATUITOUS) {
-                    $codeWithoutGratuitous[] = $index + 1;
+                    array_push($codeWithoutGratuitous, ...$numbers);
                 }
             }
             $vetaJElements[] = $vetaJ;
@@ -917,8 +925,8 @@ final class DpfoXmlBuilder
         if ($hasOther) {
             $vetaV->setAttribute('kc_prij10', $this->int($itemsIncome));
             // ř. 208 (kc_vyd10) a úhrn sloupce 3 tabulky (uhrn_vydaje10) jsou dvě různé
-            // veličiny. ř. 208 zahrnuje výdaje každé položky nejvýše do výše jejího příjmu
-            // (§ 10 odst. 4), tedy krácený $s10Expenses z DpfoReturnCalculator, aby platilo
+            // veličiny. ř. 208 zahrnuje výdaje každého druhu nejvýše do výše jeho příjmu
+            // (§ 10 odst. 4, {@see Section10Rows}), tedy krácený $s10Expenses z DpfoReturnCalculator, aby platilo
             // ř. 209 = ř. 207 − ř. 208. Úhrn sloupce 3 je doslovný součet VetaJ.vydaje10.
             // Zkušební EPO 8. 12. 2026 (bisekce): nekrácené kc_vyd10 vrací kritické výtky
             // „ř. 208 neodpovídá vzorci" a „ř. 209 se nerovná součtu kladných rozdílů",

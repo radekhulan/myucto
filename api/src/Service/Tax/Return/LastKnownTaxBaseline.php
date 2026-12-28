@@ -10,6 +10,7 @@ use MyInvoice\Service\Xml\SafeXmlLoader;
 
 /**
  * Poslední známá daň a ztráta pro rozdílový blok dodatečného přiznání (§ 141 DŘ).
+ * Daň DPFO je po slevách včetně § 16a, daňový bonus záporně (pokyny DPFDP7 k ř. 78).
  *
  * Základem je poslední doloženě podané přiznání, které v řetězu řádné → opravné → dodatečné č. 1 → č. 2
  * předchází počítanému. Finalizace v aplikaci daň nestanoví. Zaúčtování daně v uzávěrce naopak potřebuje
@@ -21,7 +22,7 @@ final class LastKnownTaxBaseline
     public const FILED = 'filed';
     /** Podání předchozího přiznání doložené není, částky jsou z posledního předchozího finálního. */
     public const FINAL = 'final';
-    /** Podání doložené je, jeho částky nebo pořadí ale určit nejde. */
+    /** Podání doložené je, jeho částky nebo pořadí ale určit nejde. Totéž platí pro finální přiznání bez čitelných částek. */
     public const UNKNOWN = 'unknown';
     /** Není podané ani finální přiznání. */
     public const NONE = 'none';
@@ -56,7 +57,11 @@ final class LastKnownTaxBaseline
         $final = $this->returns->findLastFinalizedBefore($supplierId, $year, $type, $seq);
         $finalAmounts = $final === null ? null : self::fromSnapshot((array) $final['computed'], $type);
         if ($before === []) {
-            return $finalAmounts === null ? self::result(self::NONE) : self::result(self::FINAL, $finalAmounts['tax'], $finalAmounts['loss']);
+            return match (true) {
+                $finalAmounts !== null => self::result(self::FINAL, $finalAmounts['tax'], $finalAmounts['loss']),
+                $final !== null => self::result(self::UNKNOWN),
+                default => self::result(self::NONE),
+            };
         }
 
         $last = max(array_map(self::position(...), $before));
@@ -75,7 +80,7 @@ final class LastKnownTaxBaseline
      * rozhoduje čas podání. Chybí-li a částky se liší, pořadí se neodhaduje.
      *
      * @param non-empty-list<array{id:int,sha:string,variant:string,variant_seq:?int,submitted_at:?string}> $filed
-     * @return array{tax:float,loss:?float}|null
+     * @return array{tax:float,loss:float}|null
      */
     private function lastAmounts(int $supplierId, int $year, string $type, array $filed): ?array
     {
@@ -100,7 +105,7 @@ final class LastKnownTaxBaseline
         return [self::ORDER[$row['variant']], $row['variant'] === 'dodatecne' ? (int) $row['variant_seq'] : 1];
     }
 
-    /** @return array{tax:float,loss:?float}|null */
+    /** @return array{tax:float,loss:float}|null */
     private function amounts(int $supplierId, int $year, string $type, array $filed): ?array
     {
         $snapshot = $this->returns->snapshotForXml($supplierId, $year, $type, $filed['sha']);
@@ -108,15 +113,15 @@ final class LastKnownTaxBaseline
             ?? self::fromXml($this->filedXml($supplierId, $filed['id']), $type);
     }
 
-    /** @return array{tax:float,loss:?float}|null */
+    /** @return array{tax:float,loss:float}|null */
     private static function fromSnapshot(array $snapshot, string $type): ?array
     {
         $tax = TaxReturnRepository::snapshotTax($snapshot, $type);
-        $loss = $type === 'po' ? TaxReturnRepository::snapshotLoss($snapshot) : null;
-        return $tax === null || ($type === 'po' && $loss === null) ? null : ['tax' => $tax, 'loss' => $loss];
+        $loss = TaxReturnRepository::snapshotLoss($snapshot, $type);
+        return $tax === null || $loss === null ? null : ['tax' => $tax, 'loss' => $loss];
     }
 
-    /** @return array{tax:float,loss:?float}|null */
+    /** @return array{tax:float,loss:float}|null */
     private static function fromXml(string $xml, string $type): ?array
     {
         if ($type === 'po') {
@@ -134,9 +139,20 @@ final class LastKnownTaxBaseline
             $tax = $lines[340] ?? ($base < 0 && array_intersect_key($lines, array_flip(range(331, 335))) === [] ? 0.0 : null);
             return $tax === null ? null : ['tax' => round((float) $tax, 2), 'loss' => round(max(0.0, -$base), 2)];
         }
-        $header = SafeXmlLoader::tryLoad($xml)?->getElementsByTagName('VetaD')->item(0);
-        $tax = $header instanceof \DOMElement ? trim($header->getAttribute('kc_dan_celk')) : '';
-        return is_numeric($tax) ? ['tax' => round((float) $tax, 2), 'loss' => null] : null;
+        $dom = SafeXmlLoader::tryLoad($xml);
+        $number = static function (string $element, string $attribute) use ($dom): ?float {
+            $node = $dom?->getElementsByTagName($element)->item(0);
+            $value = $node instanceof \DOMElement ? trim($node->getAttribute($attribute)) : '';
+            return is_numeric($value) ? (float) $value : null;
+        };
+        // Ř. 77 = ř. 75 − ř. 76, záporný výsledek je bonus z ř. 77a. Nulový bonus se do XML nepíše.
+        $total = $number('VetaD', 'kc_dan_celk');
+        if ($total === null) {
+            return null;
+        }
+        // Ř. 61 bez ztráty může chybět, pak rozhoduje znaménko ř. 41.
+        $loss = $number('VetaD', 'kc_dztrata') ?? -($number('VetaO', 'kc_uhrn') ?? 0.0);
+        return ['tax' => round($total - ($number('VetaD', 'kc_danbonus') ?? 0.0), 2), 'loss' => round(max(0.0, $loss), 2)];
     }
 
     private function filedXml(int $supplierId, int $submissionId): string

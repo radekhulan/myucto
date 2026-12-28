@@ -103,22 +103,12 @@ final class DpfoReturnCalculator
         $s10Income = 0.0;
         $s10Expenses = 0.0;
         if (is_array($inputs['s10_items'] ?? null) && $inputs['s10_items'] !== []) {
-            foreach ($inputs['s10_items'] as $item) {
-                if (!is_array($item)) {
-                    continue;
-                }
-                $income = max(0.0, $this->kc($item['income'] ?? 0));
-                $expensesClaimed = max(0.0, $this->kc($item['expenses'] ?? 0));
-                $expenses = min($income, $expensesClaimed);
-                $s10Income += $income;
-                $s10Expenses += $expenses;
-                $s10Items[] = array_merge($item, [
-                    'income' => $income,
-                    'expenses' => $expenses,
-                    'allowed_expenses' => $expenses,
-                    'disallowed_expenses' => $expensesClaimed - $expenses,
-                ]);
-            }
+            // Výdaje jen do výše příjmu téhož druhu (§ 10 odst. 4 ZDP).
+            $section10 = Section10Rows::build(array_values($inputs['s10_items']));
+            $s10Items = $section10['rows'];
+            $s10Income = $section10['income'];
+            $s10Expenses = $section10['expenses'];
+            array_push($warnings, ...$section10['warnings']);
         } else {
             $s10Income = max(0.0, $this->kc($inputs['s10_other']['income'] ?? 0));
             $s10Expenses = min($s10Income, max(0.0, $this->kc($inputs['s10_other']['expenses'] ?? 0)));
