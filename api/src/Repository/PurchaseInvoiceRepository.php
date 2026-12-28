@@ -7,9 +7,14 @@ namespace MyInvoice\Repository;
 use MyInvoice\Http\IsoDate;
 use MyInvoice\Service\Integration\WebhookEvents;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Accounting\AccountingFrameworkService;
+use MyInvoice\Service\Accounting\AccountingRoleProfile;
 use MyInvoice\Service\Accounting\Dimension\DraftItemDimensionRealign;
+use MyInvoice\Service\Accounting\DocumentPostingGroup;
 use MyInvoice\Service\Accounting\Expense\ExpenseKind;
 use MyInvoice\Service\Accounting\ItemPostingAccounts;
+use MyInvoice\Service\Accounting\PurchasePayableAccount;
+use MyInvoice\Service\Bank\FxPaymentSettlement;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
 use MyInvoice\Service\Migration\Pohoda\PohodaStock;
 use MyInvoice\Service\Stock\StockItemIntrastatValidator;
@@ -374,7 +379,8 @@ final class PurchaseInvoiceRepository
         $row['settlement_payments'] = $this->settlementPaymentsFor($id, $supplierId);
 
         // Transparence ruční/legacy úhrady: status='paid', ale NEEXISTUJE žádná zaúčtovaná
-        // úhrada (banka, pokladna ani zápočet) → závazek 321 zůstává v deníku otevřený
+        // úhrada (banka, pokladna, zápočet proti účtu, dohoda o zápočtu ani zápočet
+        // dobropisu, viz settledByOffset()) → závazek 321 zůstává v deníku otevřený
         // (viz doklad 163). FE ukáže výrazné upozornění; proklik není kam vést.
         //
         // Jen pro rok vedený v podvojném účetnictví. V daňové evidenci / paušálu žádný deník
@@ -409,7 +415,8 @@ final class PurchaseInvoiceRepository
             && $row['cash_payments'] === []
             && $row['settlement_payments'] === []
             && !$coveredByAdvance
-            && $isDoubleEntry;
+            && $isDoubleEntry
+            && !$this->settledByOffset($row, $supplierId);
         // Spárovaná, ale nezaúčtovaná bankovní platba: doklad se tváří jako uhrazený,
         // závazek 321 ale v deníku zůstává otevřený, dokud platbu někdo nezaúčtuje.
         $row['bank_payments_unposted'] = $isDoubleEntry
@@ -504,6 +511,336 @@ final class PurchaseInvoiceRepository
             'reference' => $r['reference'] !== null && trim((string) $r['reference']) !== '' ? (string) $r['reference'] : null,
             'amount'    => round((float) $r['amount'], 2),
         ], $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    /**
+     * Má zápis dvojici přeúčtovanou platným opravným zápisem? V uzavřeném období zůstává původní
+     * zápis živý, přeúčtování eviduje jen `journal_pair_reversals` a opravný zápis vazbu na doklad
+     * nemá. Co na účtu zbylo, se z původního zápisu nepozná, proto nic nedokládá.
+     */
+    private static function repostedSql(string $entry): string
+    {
+        return "EXISTS (SELECT 1 FROM journal_pair_reversals jpr
+                         JOIN journal_entries jprc ON jprc.supplier_id = jpr.supplier_id AND jprc.id = jpr.reversal_entry_id AND jprc.reversed_by IS NULL
+                        WHERE jpr.supplier_id = {$entry}.supplier_id AND jpr.entry_id = {$entry}.id)";
+    }
+
+    /**
+     * Vyrovnaly zápočty podložené deníkem celý závazek dokladu? Úzká obdoba kontroly
+     * {@see ClosingRepository::paidPurchasesOpenSaldo()} pro jeden doklad. Závazek i zápočty se
+     * berou v Kč z téhož účtu v deníku ({@see payableInJournal()}), ne z částek v hlavičce:
+     * odečtená záloha bez zúčtování 321/314 ani úhrada mimo evidenci závazek nesnižují a zápočet
+     * na jiném účtu nechá otevřené oba. Dohoda se počítá, když MD jejího živého zápisu na tom účtu
+     * kryje všechny její přijaté doklady, které tam mají závazek: zápis je jeden za celou dohodu
+     * a nejde z něj poznat, komu z nich MD patří. Nestačí-li, varují všechny. Rozdíl 1 haléře mezi
+     * stranami dohoda připouští ({@see \MyInvoice\Service\Accounting\OffsetService}).
+     * Zápočet dobropisu (z obou stran) vlastní zápis nemá, vyrovnává ho až předpis protějšku,
+     * proto se počítá jen s protějškem, jehož závazek na témže účtu v deníku kryje všechny jeho zápočty i úhrady.
+     * Má-li tam méně (zbytek na 325 nebo 378), nejde poznat, který ze zápočtů vyrovnal.
+     *
+     * „Týž účet" je syntetika a hranice 1 Kč, obojí jako v K3. Rozdíl mezi analytikami 321 je věc
+     * saldokonta, ne chybějící úhrada (zápočet dobropisu proti jeho opravované faktuře ho připouští,
+     * proti jiné faktuře ho {@see \MyInvoice\Service\Invoice\CreditNoteOffsetService} odmítne).
+     * Chybějící úhrada není ani zbytek po kurzovém přecenění: u převzatých dokladů s navázaným
+     * přeceněním ho K3 hlásí, zde se záměrně nepočítá.
+     *
+     * Dvojice faktura + dobropis BEZ evidovaného zápočtu varuje dál, i když ji K3 (součet za
+     * skupinu) nehlásí: ruční „uhrazeno" na obou neříká, zda se započetly, nebo se platily.
+     *
+     * @param array<string,mixed> $row řádek dokladu (id, document_kind, total_with_vat, exchange_rate)
+     */
+    private function settledByOffset(array $row, int $supplierId): bool
+    {
+        $id = (int) $row['id'];
+        $payable = $this->payableInJournal($row, $supplierId);
+        if ($payable === null) {
+            return false;
+        }
+        $account = $this->db->pdo()->quote($payable['synthetic'] . '%');
+        $linesOnAccount = static fn (string $select, string $entry, string $side = ''): string =>
+            "(SELECT {$select} FROM journal_entry_lines ol FORCE INDEX (idx_jel_supplier_entry)
+                       JOIN chart_of_accounts oa1 ON oa1.id = ol.account_id
+                       LEFT JOIN chart_of_accounts oa2 ON oa2.id = oa1.parent_id
+                      WHERE ol.entry_id = {$entry}.id AND ol.supplier_id = {$entry}.supplier_id{$side}
+                        AND (oa1.account_code LIKE {$account} OR oa2.account_code LIKE {$account}))";
+        // Počáteční stavy: účet závazku nese vazba jen z importu XLSX. Převody ho neukládají, bere se
+        // výchozí 321, na který doklad vyrovnává i dohoda. Řádky otevření se záměrně nečtou: jeden zápis
+        // nese doklady celé firmy, některé převody ho dělí po účtech a nulový zůstatek vynechají.
+        // Přísnější než OpeningBalanceDocuments::inOpeningSql(): zápis musí být zaúčtovaný.
+        $postedOnAccount = static fn (string $doc): string =>
+            '(' . DocumentPostingGroup::postedEntryExistsSql('purchase_invoice', "{$doc}.id", "{$doc}.supplier_id", 'cpe', 'AND EXISTS ' . $linesOnAccount('1', 'cpe'))
+            . " OR EXISTS (SELECT 1 FROM journal_entry_document_links cpl
+                             JOIN journal_entries cpo ON cpo.id = cpl.entry_id AND cpo.supplier_id = cpl.supplier_id
+                             LEFT JOIN chart_of_accounts cpa ON cpa.id = cpl.opening_account_id
+                            WHERE cpl.supplier_id = {$doc}.supplier_id AND cpl.doc_type = 'purchase_invoice' AND cpl.doc_id = {$doc}.id
+                              AND cpo.source_type = 'opening' AND cpo.posted_at IS NOT NULL AND cpo.reversed_by IS NULL
+                              AND COALESCE(cpa.account_code, '" . PurchasePayableAccount::DEFAULT_PAYABLE . "') LIKE {$account}))";
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT COALESCE(SUM(oi.amount), 0)
+               FROM offset_agreement_items oi
+               JOIN offset_agreements oa ON oa.id = oi.agreement_id AND oa.status = 'confirmed'
+               JOIN journal_entries e ON e.supplier_id = oi.supplier_id AND e.source_type = 'offset'
+                AND e.source_id = oa.id AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+                AND NOT " . self::repostedSql('e') . "
+              WHERE oi.supplier_id = ? AND oi.doc_type = 'purchase_invoice' AND oi.doc_id = ?
+                AND " . $linesOnAccount('COALESCE(SUM(ol.signed_amount), 0)', 'e', " AND ol.side = 'debit'") . " + 0.015 >= (
+                    SELECT SUM(oi2.amount)
+                      FROM offset_agreement_items oi2
+                      JOIN purchase_invoices od ON od.id = oi2.doc_id AND od.supplier_id = oi2.supplier_id
+                     WHERE oi2.agreement_id = oa.id AND oi2.supplier_id = oa.supplier_id AND oi2.doc_type = 'purchase_invoice'
+                       AND " . $postedOnAccount('od') . ')'
+        );
+        $stmt->execute([$supplierId, $id]);
+        $offset = (float) $stmt->fetchColumn();
+
+        // Částka zápočtu je v měně faktury. Mají-li oba doklady tutéž měnu, vyrovnává protějšek svým kurzem.
+        // `claimed` je v Kč vše, co má závazek protějšku krýt: jeho zápočty, dohody, banka i pokladna (faktura zaplacená
+        // znovu celá, vyplacený započtený dobropis). Úhradu mimo evidenci uložená neuhrazená část v počátečních stavech už nenese,
+        // proto se vynechá; protějšek, který ji má a tuto část ne, závazek nedokládá vůbec.
+        // Úhrady jsou v měně dokladu a účet snižují kurzem dokladu. Platba v jiné měně se oceňuje korunami, které odešly:
+        // z korunového účtu přímo, z devizového podle zápisu pohybu, do zaúčtování platí za celý doklad. Uvádí-li banka
+        // původní částku v měně dokladu, platí přesně ta. Co u ostatních vyjde navíc
+        // v kurzové toleranci, je kurzový rozdíl, ne přeplatek. Procento je totéž jako u banky, počítá se ze zaplacené částky.
+        // Zápočet, který převod navázal na zápis banky nebo pokladny, je u cizoměnového dokladu v Kč. Na účtech kurzových
+        // rozdílů je to jen tento rozdíl a nepočítá se, jinde (haléře, poplatek, vyrovnání) se přičte bez přepočtu kurzem.
+        // Znaménko nese součet, vrácený přeplatek se tak odečte.
+        // Protějšků má doklad jednotky, posuzují se proto po jednom týmž pravidlem jako doklad sám.
+        $rate = static fn (string $doc): string => "COALESCE(NULLIF({$doc}.exchange_rate, 0), 1)";
+        $offsetCzk = "cno.amount * IF(cp.currency_id = inv.currency_id, {$rate('cp')}, {$rate('inv')})";
+        $foreignBank = static fn (string $amount): string => "COALESCE((SELECT SUM({$amount})
+                       FROM payment_matches bpm
+                       JOIN bank_transactions bbt ON bbt.id = bpm.bank_transaction_id
+                       JOIN bank_statements bbs ON bbs.id = bbt.statement_id
+                       JOIN currencies bdc ON bdc.id = cp.currency_id
+                      WHERE bpm.supplier_id = cp.supplier_id AND bpm.purchase_invoice_id = cp.id
+                        AND UPPER(COALESCE(NULLIF(bbt.currency, ''), NULLIF(bbs.currency, ''), 'CZK')) <> UPPER(bdc.code)), 0)";
+        $evidence = PurchaseSettledExpr::bankAmountSql('bpm', 'bbt', 'bbs', 'cp', 'bdc');
+        $bookedRate = "(SELECT SUM(IF(bl.side = 'debit', bl.signed_amount, 0)) / NULLIF(ABS(bbt.amount), 0)
+                          FROM journal_entries be
+                          JOIN journal_entry_lines bl FORCE INDEX (idx_jel_supplier_entry) ON bl.entry_id = be.id AND bl.supplier_id = be.supplier_id
+                         WHERE be.supplier_id = bpm.supplier_id AND be.source_type = 'bank' AND be.source_id = bbt.id
+                           AND be.posted_at IS NOT NULL AND be.reversed_by IS NULL)";
+        $original = PurchaseSettledExpr::originalAmountSql('bpm', 'bbt', 'bdc');
+        $sent = 'IF(bbt.amount > 0, -1, 1) * bpm.amount';
+        $paidCzk = "CASE WHEN {$original} IS NOT NULL THEN {$evidence} * {$rate('cp')}
+                         WHEN COALESCE(NULLIF(bbt.currency, ''), NULLIF(bbs.currency, ''), 'CZK') = 'CZK' THEN {$sent}
+                         ELSE COALESCE({$sent} * {$bookedRate}, {$evidence} * {$rate('cp')}) END";
+        $converted = static fn (string $amount): string => "COALESCE((SELECT SUM({$amount}) FROM invoice_settlements bst
+                                    JOIN journal_entries bse ON bse.id = bst.journal_entry_id AND bse.source_type IN ('bank', 'cash')
+                                    JOIN currencies bsc ON bsc.id = cp.currency_id AND bsc.code <> 'CZK'
+                                    JOIN chart_of_accounts bsa ON bsa.id = bst.account_id
+                                   WHERE bst.supplier_id = cp.supplier_id AND bst.doc_type = 'purchase_invoice'
+                                     AND bst.doc_id = cp.id AND bst.status = 'confirmed'), 0)";
+        $foreignCash = "COALESCE((SELECT SUM(" . PurchaseSettledExpr::cashAmountSql('fcd', 'cp', 'fdc') . ")
+                                    FROM cash_documents fcd JOIN currencies fdc ON fdc.id = cp.currency_id
+                                   WHERE fcd.supplier_id = cp.supplier_id AND fcd.purchase_invoice_id = cp.id AND fcd.status = 'posted'
+                                     AND fcd.settled_document_amount IS NULL AND UPPER(fcd.currency_code) <> UPPER(fdc.code)), 0)";
+        $recorded = 'ABS((' . PurchaseSettledExpr::settled('cp') . " - COALESCE(cp.settled_outside_amount, 0) - {$converted('bst.amount')}
+                          - {$foreignBank($evidence)}) * {$rate('cp')} + {$foreignBank($paidCzk)}
+                          + {$converted("IF({$this->fxAccountSql($supplierId, 'bsa.account_code', 'bse.entry_date')}, 0, bst.amount)")})";
+        $foreign = "ABS({$foreignBank("IF({$original} IS NULL, {$paidCzk}, 0)")} + {$foreignCash} * {$rate('cp')}) AS foreign_czk, ABS({$foreignBank("IF({$original} IS NULL AND bbt.card_last4 IS NOT NULL, {$paidCzk}, 0)")}) AS foreign_card_czk";
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT cp.id, cp.document_kind, cp.total_with_vat, cp.exchange_rate, cp.settled_outside_amount, cp.advance_paid_amount, cp.currency_id,
+                    {$offsetCzk} AS offset_czk, {$offsetCzk} + {$recorded} AS claimed, {$foreign}
+               FROM credit_note_offsets cno
+               JOIN purchase_invoices cp ON cp.id = cno.credit_note_id AND cp.supplier_id = cno.supplier_id
+               JOIN purchase_invoices inv ON inv.id = cno.invoice_id AND inv.supplier_id = cno.supplier_id
+              WHERE cno.supplier_id = ? AND cno.doc_type = 'purchase_invoice' AND cno.invoice_id = ?
+              UNION ALL
+             SELECT cp.id, cp.document_kind, cp.total_with_vat, cp.exchange_rate, cp.settled_outside_amount, cp.advance_paid_amount, cp.currency_id, cno.amount * {$rate('cp')}, {$recorded}, {$foreign}
+               FROM credit_note_offsets cno
+               JOIN purchase_invoices cp ON cp.id = cno.invoice_id AND cp.supplier_id = cno.supplier_id
+              WHERE cno.supplier_id = ? AND cno.doc_type = 'purchase_invoice' AND cno.credit_note_id = ?"
+        );
+        $stmt->execute([$supplierId, $id, $supplierId, $id]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $counterparty) {
+            $other = $this->payableInJournal($counterparty, $supplierId);
+            if ($other === null || $other['synthetic'] !== $payable['synthetic']
+                || $this->hasManualEntryOnPayable($supplierId, $counterparty, $other['synthetic'])
+            ) {
+                continue;
+            }
+            $card = (float) $counterparty['foreign_card_czk'];
+            $tolerance = max(FxPaymentSettlement::AMOUNT_TOLERANCE,
+                FxPaymentSettlement::matchTolerance((float) $counterparty['foreign_czk'] - $card, 0.0)
+                + FxPaymentSettlement::matchTolerance($card, 0.0, card: true));
+            if ((float) $counterparty['claimed'] <= $other['amount'] + $tolerance + 0.00001) {
+                $offset += (float) $counterparty['offset_czk'];
+            }
+        }
+        return $offset > 0.0 && abs($payable['amount'] - $offset) <= 1.0 + 0.00001
+            && !$this->hasManualEntryOnPayable($supplierId, $row, $payable['synthetic']);
+    }
+
+    /**
+     * Strana závazku: 1 = faktura (Dal), −1 = dobropis a záporný doklad (MD).
+     *
+     * @param array<string,mixed> $row řádek dokladu (document_kind, total_with_vat)
+     */
+    private static function payableDirection(array $row): float
+    {
+        return ($row['document_kind'] ?? 'invoice') === 'credit_note' || (float) ($row['total_with_vat'] ?? 0) < 0.0 ? -1.0 : 1.0;
+    }
+
+    /**
+     * Mění účet závazku ruční zápis navázaný nebo rozepsaný na doklad? Zápis může závazek vyrovnat, přesunout i zvýšit,
+     * může patřit víc dokladům nebo jen opakovat zápočet, který převod uložil u dokladu. Kolik z něj připadá na doklad,
+     * se tu proto neodhaduje a zápočet nic nedokládá. Čistý kurzový rozdíl ({@see fxAccountSql()}) cizoměnového dokladu nevadí:
+     * úhrada se oceňuje kurzem dokladu a už ho nese. Vlastní předpis a zápis evidovaného zápočtu proti účtu jsou započtené jinde.
+     *
+     * @param array<string,mixed> $row řádek dokladu (id, currency_id)
+     */
+    private function hasManualEntryOnPayable(int $supplierId, array $row, string $synthetic): bool
+    {
+        $id = (int) $row['id'];
+        $code = 'COALESCE(pa.account_code, ca.account_code)';
+        $fx = $this->isCzkCurrency((int) $row['currency_id']) ? 'FALSE' : $this->fxAccountSql($supplierId, $code, 'e.entry_date');
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT 1
+               FROM (SELECT dl.entry_id FROM journal_entry_document_links dl
+                      WHERE dl.supplier_id = ? AND dl.doc_type = 'purchase_invoice' AND dl.doc_id = ? AND dl.fx_revaluation = 0
+                     UNION
+                     SELECT ja.entry_id FROM journal_settlement_allocations ja
+                      WHERE ja.supplier_id = ? AND ja.doc_type = 'purchase_invoice' AND ja.doc_id = ?) m
+               JOIN journal_entries e ON e.id = m.entry_id AND e.supplier_id = ? AND e.source_type = 'manual'
+                AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+               JOIN journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) ON l.supplier_id = e.supplier_id AND l.entry_id = e.id
+               JOIN chart_of_accounts ca ON ca.id = l.account_id
+               LEFT JOIN chart_of_accounts pa ON pa.id = ca.parent_id
+              WHERE NOT EXISTS (SELECT 1 FROM journal_document_postings own
+                                 WHERE own.supplier_id = e.supplier_id AND own.entry_id = e.id
+                                   AND own.doc_type = 'purchase_invoice' AND own.doc_id = ?)
+                AND NOT EXISTS (SELECT 1 FROM invoice_settlements stl
+                                 WHERE stl.journal_entry_id = e.id AND stl.supplier_id = e.supplier_id
+                                   AND stl.doc_type = 'purchase_invoice' AND stl.doc_id = ? AND stl.status = 'confirmed')
+              GROUP BY e.id
+             HAVING SUM({$code} LIKE ?) > 0
+                AND (SUM({$fx}) = 0 OR SUM({$code} NOT LIKE ? AND NOT {$fx}) > 0)
+              LIMIT 1"
+        );
+        $stmt->execute([$supplierId, $id, $supplierId, $id, $supplierId, $id, $id, $synthetic . '%', $synthetic . '%']);
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /** Podmínka „účet je kurzová ztráta nebo zisk" podle účetního rámce platného v den zápisu: 563/663, podle vyhlášky 504 545/645. */
+    private function fxAccountSql(int $supplierId, string $code, string $date): string
+    {
+        $frameworks = new AccountingFrameworkService($this->db, new AccountingFrameworkRepository($this->db));
+        $sql = 'FALSE';
+        foreach ($frameworks->forInterval($supplierId, '1900-01-01', '9999-12-31') as $from => $framework) {
+            $profile = new AccountingRoleProfile($framework);
+            $sql = "IF({$date} >= {$this->db->pdo()->quote($from)}, LEFT({$code}, 3) IN ('{$profile->account('fx.loss')}', '{$profile->account('fx.gain')}'), {$sql})";
+        }
+        return $sql;
+    }
+
+    /**
+     * Je závazek vyšší, než kolik z dokladu zbývá po odečtené záloze a úhradě mimo evidenci? Pak je tato část na účtu
+     * vyrovnaná jinde (záloha účtovaná přímo na 321, úhrada před převodem) a sám závazek nedokládá, kolik zbývá uhradit.
+     *
+     * @param array<string,mixed> $row řádek dokladu
+     */
+    private static function exceedsRemainder(array $row, float $payable): bool
+    {
+        $deducted = abs((float) $row['advance_paid_amount']) + abs((float) $row['settled_outside_amount']);
+        return $deducted > 0.005
+            && $payable > (abs((float) $row['total_with_vat']) - $deducted) * self::rateOf($row) + 1.0 + 0.00001;
+    }
+
+    /** @param array<string,mixed> $row řádek dokladu */
+    private static function rateOf(array $row): float
+    {
+        $rate = (float) ($row['exchange_rate'] ?? 0);
+        return $rate > 0.0 ? $rate : 1.0;
+    }
+
+    /**
+     * Závazek dokladu v Kč a syntetika, na které v deníku vznikl (typicky 321, u účtenek i 325,
+     * {@see PurchasePayableAccount}): čistý pohyb všech živých zápisů dokladu (zúčtovaná záloha
+     * 321/314 je v něm odečtená), jinak částka v počátečních stavech, bez ní celý doklad. Závazek
+     * vyšší než zbytek dokladu nic nedokládá ({@see exceedsRemainder()}). Předpis
+     * s víc možnými závazky (např. 325 a 381) se posuzuje na 321 jako při zaúčtování dohody,
+     * analytiky jedné syntetiky jsou závazek jediný. Leží-li část závazku na jiném závazkovém
+     * účtu skupin 32 a 37 (přeúčtovaná na 325), vyrovnaný účet o celém závazku nic neříká; totéž
+     * protisměrné analytiky mimo 321, na 321 se sčítají jako v K3. Zálohy, pohledávky, časové
+     * rozlišení ani srážková daň (342) závazkem vůči dodavateli nejsou.
+     *
+     * @param array<string,mixed> $row řádek dokladu (id, document_kind, total_with_vat, exchange_rate, settled_outside_amount, advance_paid_amount)
+     * @return array{synthetic:string, amount:float}|null null = závazek dokladu deník nedokládá
+     */
+    private function payableInJournal(array $row, int $supplierId): ?array
+    {
+        $id = (int) $row['id'];
+        $entries = array_column((new DocumentPostingGroup($this->db))->active($supplierId, 'purchase_invoice', $id), 'id');
+        if ($entries !== []) {
+            $in = implode(',', array_fill(0, count($entries), '?'));
+            $reposted = $this->db->pdo()->prepare("SELECT 1 FROM journal_entries e WHERE e.supplier_id = ? AND e.id IN ({$in}) AND " . self::repostedSql('e') . ' LIMIT 1');
+            $reposted->execute([$supplierId, ...$entries]);
+            if ($reposted->fetchColumn() !== false) {
+                return null;
+            }
+            $stmt = $this->db->pdo()->prepare(
+                "SELECT ca.account_code, ca.account_type, pa.account_code AS parent_code,
+                        SUM(CASE WHEN l.side = 'credit' THEN l.signed_amount ELSE -l.signed_amount END) AS net
+                   FROM journal_entry_lines l
+                   JOIN chart_of_accounts ca ON ca.id = l.account_id
+                   LEFT JOIN chart_of_accounts pa ON pa.id = ca.parent_id
+                  WHERE l.supplier_id = ? AND l.entry_id IN ({$in})
+                  GROUP BY ca.account_code, ca.account_type, pa.account_code"
+            );
+            $stmt->execute([$supplierId, ...$entries]);
+            $accounts = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $synthetics = array_map(static fn (array $a): string => substr((string) $a['account_code'], 0, 3), $accounts);
+            $synthetic = PurchasePayableAccount::payableFromCodes(array_values(array_unique($synthetics))) ?? PurchasePayableAccount::DEFAULT_PAYABLE;
+            $onAccount = array_filter($accounts, static fn (array $a): bool =>
+                str_starts_with((string) $a['account_code'], $synthetic) || str_starts_with((string) $a['parent_code'], $synthetic));
+            if ($onAccount !== []) {
+                $direction = self::payableDirection($row);
+                $net = $direction * array_sum(array_map(floatval(...), array_column($onAccount, 'net')));
+                foreach ($accounts as $i => $account) {
+                    $part = $direction * (float) $account['net'];
+                    $elsewhere = isset($onAccount[$i])
+                        ? $synthetic !== PurchasePayableAccount::DEFAULT_PAYABLE && $part < 0.0
+                        : $part > 0.0 && $account['account_type'] === 'liability' && in_array(substr((string) $account['account_code'], 0, 2), ['32', '37'], true);
+                    if ($elsewhere) {
+                        return null;
+                    }
+                }
+                if ($net <= 0.0 || self::exceedsRemainder($row, $net)) {
+                    return null;
+                }
+                return ['synthetic' => $synthetic, 'amount' => $net];
+            }
+            // Vlastní závazek na jiných účtech má přednost před počátečním stavem.
+            if (array_filter($synthetics, static fn (string $code): bool => PurchasePayableAccount::payableFromCodes([$code]) !== null) !== []) {
+                return null;
+            }
+        }
+
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT l.opening_amount, a.account_code
+               FROM journal_entry_document_links l
+               JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
+               LEFT JOIN chart_of_accounts a ON a.id = l.opening_account_id
+              WHERE l.supplier_id = ? AND l.doc_type = 'purchase_invoice' AND l.doc_id = ?
+                AND e.source_type = 'opening' AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+              ORDER BY e.entry_date DESC, e.id DESC LIMIT 1"
+        );
+        $stmt->execute([$supplierId, $id]);
+        $opening = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($opening === false) {
+            return null;
+        }
+        $amount = $opening['opening_amount'] !== null
+            ? abs((float) $opening['opening_amount'])
+            : abs((float) $row['total_with_vat']) * self::rateOf($row);
+        if ($opening['opening_amount'] === null && self::exceedsRemainder($row, $amount)) {
+            return null;
+        }
+        return [
+            'synthetic' => substr((string) ($opening['account_code'] ?? PurchasePayableAccount::DEFAULT_PAYABLE), 0, 3),
+            'amount'    => $amount,
+        ];
     }
 
     /**

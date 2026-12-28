@@ -597,8 +597,9 @@ export interface PurchaseInvoice {
   /** Úhrady zápočtem proti účtu (355/365 apod.) — proklik na zaúčtování zápočtu. */
   settlement_payments?: PurchaseInvoiceSettlementPayment[] | null
   /**
-   * Ručně/legacy uhrazeno (status='paid') BEZ zaúčtované úhrady (banka, pokladna ani
-   * zápočet) → závazek 321 zůstává v deníku otevřený. FE zobrazí výrazné upozornění.
+   * Ručně/legacy uhrazeno (status='paid') BEZ evidované úhrady (banka, pokladna, zápočet
+   * proti účtu) a bez zápočtu, který by závazek v deníku vyrovnal celý (dohoda, dobropis).
+   * FE zobrazí výrazné upozornění.
    */
   mark_paid_unposted?: boolean
   /** Některá spárovaná bankovní platba není zaúčtovaná → závazek 321 zůstává otevřený. */

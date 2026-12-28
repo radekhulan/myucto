@@ -10,6 +10,7 @@ use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Accounting\Reports\SaldoService;
+use MyInvoice\Service\Invoice\CreditNoteOffsetService;
 use PHPUnit\Framework\Attributes\Group;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response as Psr7Response;
@@ -75,6 +76,16 @@ final class PurchaseAdvanceMultiFinalDrawdownTest extends BankPostingTestCase
 
         self::assertEqualsWithDelta(0.00, $this->balance314($advance, [$f1, $f2, $f3], $tx), 0.001, 'Záloha je na 314 celá vyčerpaná.');
         self::assertNull($this->saldoItem($advance), 'Saldokonto zálohu uzavře.');
+
+        // Zbylých 50 EUR vyrovná dobropis: na 321 nezbude nic, i když 314 nese zálohu v jiném kurzu.
+        $credit = $this->document('DOB-KREDIT-3', $vendor, -50.00, 26.00, 'credit_note', $this->eurId);
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET parent_purchase_invoice_id = ? WHERE id = ?')->execute([$f3, $credit]);
+        $this->post($credit);
+        self::assertNull($this->container->get(CreditNoteOffsetService::class)->applyForPurchase($this->supplierId, $credit, $this->userId)['reason']);
+        foreach ([$f3, $credit] as $id) {
+            $document = $this->find($id);
+            self::assertSame(['paid', false], [$document['status'], $document['mark_paid_unposted']], (string) $document['vendor_invoice_number']);
+        }
 
         $f4 = $this->document('FA-KREDIT-4', $vendor, 10.00, 26.00, 'invoice', $this->eurId);
         $refused = $this->link($f4, $advance);
