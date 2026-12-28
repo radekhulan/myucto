@@ -26753,6 +26753,8 @@
       "pairings_released": "Replaced entries released open item pairings: {count}. The affected lines are open again; review them on the account statement, Open items - pairing tab.",
       "provisions": {
         "page_total": "Page total",
+        "not_booked": "The provisions were not posted, correct the highlighted amounts.",
+        "not_number": "The amount cannot be read. Enter it as a number.",
         "book_page": "Post this page",
         "save_before_page": "Post your changes or reload the receivables before changing pages.",
         "reload": "Load receivables",
@@ -36970,6 +36972,7 @@
       "adjustment_form_title": "Tax base adjustment (§ 23(7))",
       "adjustment_form_hint": "State how the difference is documented, or why it is not — without it the adjustment cannot be defended during an audit.",
       "adjustment_saved": "Adjustment recorded.",
+      "amount_not_number": "The amount cannot be read. Enter it as a number.",
       "amount_required": "The amount must be positive.",
       "reason_required": "The reason is required.",
       "reason_placeholder": "E.g. difference not documented; or: price per expert appraisal dated …",

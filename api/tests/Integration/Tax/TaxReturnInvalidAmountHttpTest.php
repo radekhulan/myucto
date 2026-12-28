@@ -364,6 +364,21 @@ final class TaxReturnInvalidAmountHttpTest extends TestCase
         self::assertSame(['999999999999.99'], $stored());
     }
 
+    public function testAdvanceDecisionNoteIsNotShortened(): void
+    {
+        $this->openReturn('po');
+        $url = '/api/tax-return/po/2026/advances/overrides';
+        $decision = ['effective_from' => '2026-01-01', 'effective_to' => '2026-12-31', 'periodicity' => 'quarterly', 'amount' => 20000];
+        foreach ([str_repeat('n', 256), ['text']] as $note) {
+            [$status, $body] = $this->send('POST', $url, ['note' => $note] + $decision);
+            self::assertSame([422, 'advance_note_invalid'], [$status, $body['error']['code'] ?? null], json_encode($body, JSON_UNESCAPED_UNICODE));
+            self::assertSame(['note'], array_keys($body['error']['fields']));
+        }
+        [$status, $body] = $this->send('POST', $url, ['note' => str_repeat('n', 255)] + $decision);
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        self::assertSame(255, mb_strlen((string) $body['override']['note']));
+    }
+
     /** Ruční evidence ztráty z let před MyÚčtem: text a částku nad mez odmítne, dřív přetypovala („1 500 000“ na 1 Kč). */
     public function testOpeningLossAmountIsRejectedInsteadOfRewritten(): void
     {

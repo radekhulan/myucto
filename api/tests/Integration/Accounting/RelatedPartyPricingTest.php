@@ -4,15 +4,22 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Accounting;
 
+use MyInvoice\Action\Report\RelatedPartyAction;
 use MyInvoice\Bootstrap;
+use MyInvoice\I18n\ErrorCatalog;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Closing\ClosingService;
 use MyInvoice\Service\Tax\RelatedPartyService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Response;
 
 /**
  * § 36a ZDPH + § 23 odst. 7 ZDP — spojené osoby a ceny obvyklé.
@@ -309,6 +316,53 @@ final class RelatedPartyPricingTest extends TestCase
         self::assertEqualsWithDelta(50000.0, $out['total_increase'], 0.01);
         self::assertEqualsWithDelta(20000.0, $out['total_decrease'], 0.01);
         self::assertEqualsWithDelta(30000.0, $out['net_delta'], 0.01);
+    }
+
+    /** @param array<string,mixed> $change */
+    #[DataProvider('unstorableAdjustments')]
+    public function testAdjustmentHttpRejectsValuesItCannotStore(array $change, string $field): void
+    {
+        [$status, $body] = $this->postAdjustment($change);
+        self::assertSame(422, $status, json_encode($body, JSON_THROW_ON_ERROR));
+        self::assertSame([$field], array_keys($body['error']['fields']));
+        $message = $body['error']['fields'][$field][0];
+        self::assertNotSame($message, ErrorCatalog::lookup($message, 'en'));
+        self::assertSame([], $this->service->adjustments($this->supplierId, self::YEAR)['rows']);
+    }
+
+    /** @return iterable<string,array{array<string,mixed>,string}> */
+    public static function unstorableAdjustments(): iterable
+    {
+        yield 'částka s mezerou' => [['amount' => '12 000'], 'amount'];
+        yield 'záporná částka' => [['amount' => -5], 'amount'];
+        yield 'po zaokrouhlení nula' => [['amount' => 0.001], 'amount'];
+        yield 'příliš vysoká částka' => [['amount' => 1e13], 'amount'];
+        yield 'dlouhý důvod' => [['reason' => str_repeat('d', 256)], 'reason'];
+        yield 'důvod ve špatném tvaru' => [['reason' => ['text']], 'reason'];
+        yield 'prázdný důvod' => [['reason' => ' '], 'reason'];
+        yield 'neznámý směr' => [['movement' => 'up'], 'movement'];
+    }
+
+    public function testAdjustmentHttpStoresEnteredValues(): void
+    {
+        [$status] = $this->postAdjustment(['amount' => '12000.50', 'movement' => 'decrease']);
+        self::assertSame(200, $status);
+        $stored = $this->service->adjustments($this->supplierId, self::YEAR);
+        self::assertEqualsWithDelta(12000.5, $stored['total_decrease'], 0.001);
+    }
+
+    /**
+     * @param array<string,mixed> $change
+     * @return array{int,array<string,mixed>}
+     */
+    private function postAdjustment(array $change): array
+    {
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/reports/related-parties/adjustments')
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => 0, 'role' => 'admin'])
+            ->withParsedBody(array_replace(['fiscal_year' => self::YEAR, 'amount' => 12000, 'reason' => 'Rozdíl nedoložen'], $change));
+        $response = Bootstrap::buildContainer()->get(RelatedPartyAction::class)->createAdjustment($request, new Response());
+        return [$response->getStatusCode(), json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR)];
     }
 
     /**

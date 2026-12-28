@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   deferredTaxPreview: vi.fn(),
   incomeTaxPreview: vi.fn(),
   monthlyCheck: vi.fn(),
+  provisionsPreview: vi.fn(),
   smallAssetAccrualPreview: vi.fn(),
   listAccounts: vi.fn(),
 }))
@@ -21,7 +22,7 @@ vi.mock('@/api/closing', () => ({
     revertStep: m.revertStep,
     deferredTaxPreview: m.deferredTaxPreview,
     incomeTaxPreview: m.incomeTaxPreview, monthlyCheck: m.monthlyCheck,
-    start: vi.fn(), abort: vi.fn(), fxPreview: vi.fn(), provisionsPreview: vi.fn(),
+    start: vi.fn(), abort: vi.fn(), fxPreview: vi.fn(), provisionsPreview: m.provisionsPreview,
     estimatesSuggest: vi.fn(), smallAssetAccrualPreview: m.smallAssetAccrualPreview,
     prepaidExpenseAccrualPreview: vi.fn(), profitDistributionPreview: vi.fn(),
     profitDistribution: vi.fn(), profitDistributionRevert: vi.fn(), createEntry: vi.fn(),
@@ -546,5 +547,63 @@ describe('PeriodClosing.vue - daň z příjmů a odložená daň', () => {
     const wrapper = mount(PeriodClosing)
     await flushPromises()
     expect(wrapper.find('[data-test="closing-taken-over"]').exists()).toBe(false)
+  })
+})
+
+describe('PeriodClosing.vue - opravné položky', () => {
+  beforeEach(() => {
+    for (const fn of Object.values(m)) fn.mockReset()
+    m.listAccounts.mockResolvedValue([])
+    m.runStep.mockResolvedValue({})
+    m.monthlyCheck.mockRejectedValue(new Error('Synthetic'))
+    m.state.mockResolvedValue(makeState())
+    m.provisionsPreview.mockResolvedValue({
+      as_of: '2025-12-31',
+      items: [{
+        invoice_id: 5, document_no: 'FV-5', partner_name: 'Test s.r.o.', due_date: '2024-01-31', months_overdue: 23, remaining: 60000,
+        legal_section: '8a', suggested_legal_pct: 0.5, suggested_legal_amount: 30000, suggested_acct_amount: 0,
+        existing: { entry_id: 9, legal_amount: 30000, acct_amount: 0, legal_section: '8a' },
+      }],
+      pagination: { page: 1, per_page: 50, total: 1 },
+    })
+  })
+
+  async function openProvisions() {
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    await select(wrapper, 'provisions')
+    return wrapper
+  }
+  const book = async (wrapper: ReturnType<typeof mount>) => {
+    await wrapper.findAll('button').find(b => b.text().includes('provisions.book_page'))!.trigger('click')
+    await flushPromises()
+  }
+
+  it('nečitelnou částku neodešle jako nulu, která by zápis zrušila', async () => {
+    const wrapper = await openProvisions()
+    const field = wrapper.get('[data-testid="provision-legal-5"]')
+    Object.defineProperty(field.element, 'validity', { configurable: true, value: { badInput: true } })
+    await field.setValue('')
+    await book(wrapper)
+    expect(m.runStep).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('accounting.closing.provisions.not_number')
+
+    Object.defineProperty(field.element, 'validity', { configurable: true, value: { badInput: false } })
+    await field.setValue('25000')
+    await book(wrapper)
+    expect(m.runStep).toHaveBeenCalledWith(1, 'provisions', expect.objectContaining({
+      items: [{ invoice_id: 5, document_no: 'FV-5', legal_amount: 25000, acct_amount: 0, legal_section: '8a' }],
+    }))
+  })
+
+  it('částku odmítnutou serverem označí u pole, dokud ji účetní neopraví', async () => {
+    m.runStep.mockRejectedValue({ response: { status: 422, data: { error: { code: 'provisions_invalid', message: 'x', fields: { 'items.0.legal_amount': ['Částku zadejte kladně, nebo nulu.'] } } } } })
+    const wrapper = await openProvisions()
+    const field = wrapper.get('[data-testid="provision-legal-5"]')
+    await field.setValue('-1')
+    await book(wrapper)
+    expect(wrapper.text()).toContain('Částku zadejte kladně, nebo nulu.')
+    await field.setValue('1')
+    expect(wrapper.text()).not.toContain('Částku zadejte kladně, nebo nulu.')
   })
 })

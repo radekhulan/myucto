@@ -9,6 +9,7 @@ import { apiErrorCode, apiErrorMessage } from '@/api/errors'
 import { assessmentCheckRefused } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
 import { ASSESSMENT_REFUSED_CODES } from '@/components/accounting/nonprofitDppo/nonprofitDppoNextStep'
 import { PENDING_RESULT_CODE } from '@/utils/resultDecisionLink'
+import { useRejectedFields } from '@/composables/useRejectedFields'
 import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import {
   closingApi,
@@ -53,6 +54,7 @@ import FxSettlementDecisionList from '@/components/accounting/FxSettlementDecisi
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import TabIcon from '@/components/ui/TabIcon.vue'
+import TaxAmountInput from '@/components/tax/TaxAmountInput.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import ResultDecision504 from '@/components/accounting/ResultDecision504.vue'
 import DeferredTax504Panel from '@/components/accounting/DeferredTax504Panel.vue'
@@ -727,13 +729,32 @@ function applyEstimateSuggestion(it: EstimateSuggestItem) {
 const provisionsPreview = ref<ProvisionsPreview | null>(null)
 const provisionsLoading = ref(false)
 const provisionsPage = ref(1)
+/** Nové načtení vykreslí pole znovu, jinak by v nich zůstal nečitelný text, který už stránka nehlídá. */
+const provisionsLoads = ref(0)
 const provisionsBaseline = ref('{}')
 /** Paragrafy zákona o rezervách, které mají v tabulce C DPPO vlastní řádek. */
 const LEGAL_SECTIONS = ['8', '8a', '8b', '8c'] as const
 
 const provisionInputs = reactive<Record<number, { legal: number | null; acct: number | null; section: LegalProvisionSection }>>({})
 
-const provisionsDirty = computed(() => JSON.stringify(provisionInputs) !== provisionsBaseline.value)
+const unreadableProvisions = reactive(new Set<string>())
+const provisionsDirty = computed(() => unreadableProvisions.size > 0 || JSON.stringify(provisionInputs) !== provisionsBaseline.value)
+const provisionItems = () => (provisionsPreview.value?.items ?? []).map(it => ({
+  invoice_id: it.invoice_id,
+  document_no: it.document_no,
+  legal_amount: provisionInputs[it.invoice_id]?.legal || 0,
+  acct_amount: provisionInputs[it.invoice_id]?.acct || 0,
+  legal_section: provisionInputs[it.invoice_id]?.section ?? null,
+}))
+const { rejectFields: rejectProvisions, rejectedError: provisionRejected, clearRejected: clearProvisionsRejected } = useRejectedFields(() => ({ items: provisionItems() }))
+/** Nečitelné číslo prohlížeč vydá za prázdné pole; nula by zaúčtovanou opravnou položku zrušila. */
+function provisionAmount(index: number, field: 'legal_amount' | 'acct_amount') {
+  const path = `items.${index}.${field}`
+  return {
+    error: unreadableProvisions.has(path) ? t('accounting.closing.provisions.not_number') : provisionRejected(path),
+    onUnreadable: (unreadable: boolean) => { unreadableProvisions[unreadable ? 'add' : 'delete'](path) },
+  }
+}
 
 async function loadProvisions(page = provisionsPage.value) {
   provisionsLoading.value = true
@@ -751,6 +772,9 @@ async function loadProvisions(page = provisionsPage.value) {
       }
     }
     provisionsBaseline.value = JSON.stringify(provisionInputs)
+    provisionsLoads.value++
+    unreadableProvisions.clear()
+    clearProvisionsRejected()
   } catch (e: any) {
     handleApiError(e)
   } finally {
@@ -759,14 +783,13 @@ async function loadProvisions(page = provisionsPage.value) {
 }
 
 function runProvisions() {
-  const items = (provisionsPreview.value?.items ?? []).map(it => ({
-    invoice_id: it.invoice_id,
-    document_no: it.document_no,
-    legal_amount: Number(provisionInputs[it.invoice_id]?.legal ?? 0) || 0,
-    acct_amount: Number(provisionInputs[it.invoice_id]?.acct ?? 0) || 0,
-    legal_section: provisionInputs[it.invoice_id]?.section ?? null,
-  }))
-  mutate(() => closingApi.runStep(periodId, 'provisions', { row_version: rowVersion.value, items, partial: true }),
+  if (unreadableProvisions.size) {
+    toast.error(t('accounting.closing.provisions.not_booked'))
+    return
+  }
+  const items = provisionItems()
+  clearProvisionsRejected()
+  mutate(() => closingApi.runStep(periodId, 'provisions', { row_version: rowVersion.value, items, partial: true }).catch((e) => { rejectProvisions(e); throw e }),
     t('accounting.closing.provisions.booked')).then(ok => { if (ok) loadProvisions() })
 }
 
@@ -1813,7 +1836,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-neutral-100">
-                  <tr v-for="it in provisionsPreview.items" :key="it.invoice_id">
+                  <tr v-for="(it, index) in provisionsPreview.items" :key="`${provisionsLoads}:${it.invoice_id}`">
                     <td class="px-2 py-1.5 font-mono">{{ it.document_no || `#${it.invoice_id}` }}</td>
                     <td class="px-2 py-1.5">{{ it.partner_name }}</td>
                     <td class="px-2 py-1.5 text-right whitespace-nowrap">{{ formatDate(it.due_date) }}</td>
@@ -1829,9 +1852,9 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                       </div>
                     </td>
                     <td class="px-2 py-1.5">
-                      <input v-if="provisionInputs[it.invoice_id]" v-model.number="provisionInputs[it.invoice_id].legal"
-                        type="number" step="0.01" min="0" :disabled="!isClosing"
-                        class="w-28 h-8 px-2 border border-neutral-300 rounded-md text-sm text-right font-mono" />
+                      <TaxAmountInput v-if="provisionInputs[it.invoice_id]" v-model="provisionInputs[it.invoice_id].legal"
+                        small step="0.01" min="0" :disabled="!isClosing" v-bind="provisionAmount(index, 'legal_amount')"
+                        class="mt-0! w-28! text-right font-mono" :data-testid="`provision-legal-${it.invoice_id}`" />
                     </td>
                     <!-- Paragraf ZoR — bez něj se zákonná OP nedostane do rozpadu tabulky C
                          přílohy č. 1 II. oddílu DPPO (VetaG, ř. 3–11). -->
@@ -1842,11 +1865,12 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                         <option :value="null">{{ t('accounting.closing.provisions.section_none') }}</option>
                         <option v-for="s in LEGAL_SECTIONS" :key="s" :value="s">§&nbsp;{{ s }}</option>
                       </select>
+                      <span v-if="provisionRejected(`items.${index}.legal_section`)" class="block text-xs text-danger-500 mt-0.5">{{ provisionRejected(`items.${index}.legal_section`) }}</span>
                     </td>
                     <td class="px-2 py-1.5">
-                      <input v-if="provisionInputs[it.invoice_id]" v-model.number="provisionInputs[it.invoice_id].acct"
-                        type="number" step="0.01" min="0" :disabled="!isClosing"
-                        class="w-28 h-8 px-2 border border-neutral-300 rounded-md text-sm text-right font-mono" />
+                      <TaxAmountInput v-if="provisionInputs[it.invoice_id]" v-model="provisionInputs[it.invoice_id].acct"
+                        small step="0.01" min="0" :disabled="!isClosing" v-bind="provisionAmount(index, 'acct_amount')"
+                        class="mt-0! w-28! text-right font-mono" :data-testid="`provision-acct-${it.invoice_id}`" />
                     </td>
                   </tr>
                 </tbody>

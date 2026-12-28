@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Accounting;
 
+use MyInvoice\Action\Accounting\Closing\ClosingAction;
 use MyInvoice\Bootstrap;
+use MyInvoice\I18n\ErrorCatalog;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
@@ -13,8 +17,11 @@ use MyInvoice\Service\Accounting\Closing\ClosingException;
 use MyInvoice\Service\Accounting\Closing\ClosingService;
 use MyInvoice\Service\Accounting\PostingService;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Response;
 
 /**
  * Integrační testy Fáze D (audit 2026-07): D9 opravné položky k pohledávkám
@@ -467,6 +474,57 @@ final class ClosingProvisionsIncomeTaxTest extends TestCase
         ], $this->rv(), $this->meta());
         $entry2 = $this->journal->findBySource($this->supplierId, 'provision', $invId);
         self::assertEqualsWithDelta(20000.00, $this->sideAmount($this->entryLines((int) $entry2['id']), '558', 'debit'), 0.001);
+    }
+
+    /** @param array<string,mixed> $change */
+    #[DataProvider('unstorableProvisions')]
+    public function testRunProvisionsRejectsValuesItCannotStoreAndKeepsBookedEntry(array $change, string $field): void
+    {
+        $invId = $this->receivable(60000.00, self::YEAR . '-02-01', '2096-04-30');
+        $this->closing->start($this->supplierId, $this->periodId, $this->rv(), $this->meta());
+        $item = ['invoice_id' => $invId, 'legal_amount' => 30000.00, 'acct_amount' => 0.0, 'legal_section' => '8a'];
+        $booked = $this->closing->runProvisions($this->supplierId, $this->periodId, [$item], $this->rv(), $this->meta());
+        $entryId = (int) $booked['entries'][0]['entry_id'];
+        $before = $this->entryLines($entryId);
+        $this->db->pdo()->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$this->supplierId]);
+
+        $action = Bootstrap::buildContainer()->get(ClosingAction::class);
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/accounting/closing')
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'admin'])
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
+            ->withParsedBody(['row_version' => $this->rv(), 'partial' => true, 'items' => [array_replace($item, $change)]]);
+        $response = $action->runStep($request, new Response(), ['id' => (string) $this->periodId, 'step' => 'provisions']);
+        $body = json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(422, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame('provisions_invalid', $body['error']['code']);
+        self::assertSame([$field], array_keys($body['error']['fields']));
+        $message = $body['error']['fields'][$field][0];
+        self::assertNotSame($message, ErrorCatalog::lookup($message, 'en'));
+        self::assertSame($before, $this->entryLines($entryId));
+    }
+
+    /** @return iterable<string,array{array<string,mixed>,string}> */
+    public static function unstorableProvisions(): iterable
+    {
+        yield 'zákonná s mezerou' => [['legal_amount' => '30 000'], 'items.0.legal_amount'];
+        yield 'zákonná záporná' => [['legal_amount' => -30000], 'items.0.legal_amount'];
+        yield 'účetní nečitelná' => [['acct_amount' => 'abc'], 'items.0.acct_amount'];
+        yield 'neznámý paragraf' => [['legal_section' => '8x'], 'items.0.legal_section'];
+        yield 'paragraf ve špatném tvaru' => [['legal_section' => ['8a']], 'items.0.legal_section'];
+    }
+
+    public function testRunProvisionsAcceptsBlankAmountsAndSectionWithSign(): void
+    {
+        $invId = $this->receivable(60000.00, self::YEAR . '-02-01', '2096-04-30');
+        $this->closing->start($this->supplierId, $this->periodId, $this->rv(), $this->meta());
+        $state = $this->closing->runProvisions($this->supplierId, $this->periodId, [
+            ['invoice_id' => $invId, 'legal_amount' => '30000.00', 'acct_amount' => '', 'legal_section' => '§ 8a'],
+        ], $this->rv(), $this->meta());
+        self::assertSame('8a', $state['entries'][0]['legal_section']);
+        self::assertEqualsWithDelta(30000.0, (float) $state['entries'][0]['legal_amount'], 0.001);
+        self::assertEqualsWithDelta(0.0, (float) $state['entries'][0]['acct_amount'], 0.001);
     }
 
     public function testRunProvisionsRejectsUnknownOrForeignInvoiceId(): void

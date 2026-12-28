@@ -26753,6 +26753,8 @@
       "pairings_released": "Nahrazené zápisy uvolnily párování otevřených položek: {count}. Dotčené řádky jsou zase otevřené, zkontrolujte je v opisu účtu na záložce Otevřené položky - párování.",
       "provisions": {
         "page_total": "Celkem na stránce",
+        "not_booked": "Opravné položky se nezaúčtovaly, opravte označené částky.",
+        "not_number": "Částku nejde přečíst. Zadejte ji jako číslo.",
         "book_page": "Zaúčtovat položky stránky",
         "save_before_page": "Před změnou stránky zaúčtujte změny nebo znovu načtěte pohledávky.",
         "reload": "Načíst pohledávky",
@@ -36970,6 +36972,7 @@
       "adjustment_form_title": "Úprava základu daně (§ 23 odst. 7)",
       "adjustment_form_hint": "Uveďte, čím je rozdíl doložen, nebo proč doložen není - bez toho se úprava při kontrole neobhájí.",
       "adjustment_saved": "Úprava zaevidována.",
+      "amount_not_number": "Částku nejde přečíst. Zadejte ji jako číslo.",
       "amount_required": "Částka musí být kladná.",
       "reason_required": "Důvod úpravy je povinný.",
       "reason_placeholder": "Např. rozdíl nedoložen; nebo: cena podle znaleckého posudku ze dne …",
