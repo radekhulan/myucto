@@ -281,6 +281,21 @@ final class PurchaseSettledExpr
     }
 
     /**
+     * Platí úhrada, nebo byl její zápis jen stornován? Peníze odešly i bez zaúčtování (daňová
+     * evidence deník nemá, pohyb může na zaúčtování čekat), úhradu ruší až storno bez nového
+     * živého zápisu. Stornovaná a znovu zaúčtovaná platba dál platí.
+     *
+     * @param 'bank'|'cash' $sourceType
+     */
+    public static function paymentLiveSql(string $sourceType, string $supplierExpr, string $sourceIdExpr): string
+    {
+        $entry = static fn (string $reversed): string => "EXISTS (SELECT 1 FROM journal_entries lje
+                WHERE lje.supplier_id = {$supplierExpr} AND lje.source_type = '{$sourceType}'
+                  AND lje.source_id = {$sourceIdExpr} AND lje.reversed_by {$reversed})";
+        return '(NOT ' . $entry('IS NOT NULL') . ' OR ' . $entry('IS NULL') . ')';
+    }
+
+    /**
      * Zbytek k úhradě = `amount_to_pay` − {@see settled()}. Záporný nevzniká sám od sebe,
      * ale přeplatek (banka poslala víc) ho udělat může — volající si ho ořízne, když
      * potřebuje „kolik ještě smím započíst".

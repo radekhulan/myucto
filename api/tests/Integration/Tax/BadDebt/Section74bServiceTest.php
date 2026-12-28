@@ -248,6 +248,35 @@ final class Section74bServiceTest extends TestCase
         self::assertSame(-34.54, $november[$id]['delta']);
     }
 
+    /** Daňová evidence deník nevede: částečná úhrada bankou i hotově snižuje dluh i bez zápisu. */
+    public function testPaymentsWithoutJournalEntryReduceUnpaidPart(): void
+    {
+        $id = $this->seed('PF-DE-PART', '2025-01-15', 2100.0, 12100.0);
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            "INSERT INTO bank_statements (supplier_id, file_name, file_hash, account_number, currency, statement_date)
+             VALUES (?, '74b.gpc', ?, '123456789/0100', 'CZK', '2025-03-01')"
+        )->execute([$this->supplierId, hash('sha256', '74b' . microtime(true))]);
+        $statementId = (int) $pdo->lastInsertId();
+        foreach ([['2025-03-01', -6050.0], ['2025-04-01', 1210.0]] as [$date, $amount]) {
+            $pdo->prepare("INSERT INTO bank_transactions (statement_id, posted_at, amount, currency, match_status) VALUES (?, ?, ?, 'CZK', 'manual')")
+                ->execute([$statementId, $date, $amount]);
+            $pdo->prepare("INSERT INTO payment_matches (supplier_id, bank_transaction_id, purchase_invoice_id, amount, match_type) VALUES (?, ?, ?, ?, 'manual')")
+                ->execute([$this->supplierId, (int) $pdo->lastInsertId(), $id, abs($amount)]);
+        }
+        $pdo->prepare("INSERT INTO cash_registers (supplier_id, name, currency_code, account_code, is_default) VALUES (?, 'Pokladna 74b', 'CZK', '211', 0)")
+            ->execute([$this->supplierId]);
+        $pdo->prepare(
+            "INSERT INTO cash_documents (supplier_id, register_id, doc_type, purpose, doc_number, issue_date, description, total_amount, purchase_invoice_id, status)
+             VALUES (?, ?, 'out', 'purchase_payment', 'VPD-74B-DE', '2025-05-01', 'Úhrada', 1210, ?, 'posted')"
+        )->execute([$this->supplierId, (int) $pdo->lastInsertId(), $id]);
+
+        $rows = $this->previewRows(2025, 8);
+
+        self::assertSame(0.5, $rows[$id]['unpaid_ratio'] ?? null);
+        self::assertSame(1050.0, $rows[$id]['target_reduction']);
+    }
+
     public function testAmountSettledOutsideEvidenceIsNotUnpaid(): void
     {
         $partial = $this->seed('PF-OUTSIDE-PART', '2025-01-15', 2100.0, 12100.0);

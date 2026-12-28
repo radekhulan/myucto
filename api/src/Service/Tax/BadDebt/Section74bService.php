@@ -34,11 +34,11 @@ use MyInvoice\Support\Sql\PurchaseSettledExpr;
  *
  * delta > 0 → snížení odpočtu (reduction), delta < 0 → obnovení (restoration). `unpaid` se
  * počítá ze SKUTEČNÝCH úhrad dokladu (záloha advance_paid_amount + bankovní úhrady přes
- * payment_matches s POSTED 'bank' zápisem + hotovostní úhrady cash_documents, shodná měna
- * + zápočty; vratka od dodavatele úhradu snižuje), vždy ke konci posuzovaného období,
- * NE z generovaného amount_to_pay (ten úhrady bankou/hotovostí neodráží). Tím netting sám
- * správně zvládá částečné úhrady, splátky, zápočty i úplnou úhradu (unpaid_ratio → 0 ⇒
- * target 0 ⇒ plná obnova).
+ * payment_matches + hotovostní úhrady cash_documents v měně dokladu, i nezaúčtované, jen ne
+ * stornované ({@see PurchaseSettledExpr::paymentLiveSql()}), + zápočty; vratka od dodavatele
+ * úhradu snižuje), vždy ke konci posuzovaného období, NE z generovaného amount_to_pay (ten
+ * úhrady bankou/hotovostí neodráží). Tím netting sám správně zvládá částečné úhrady, splátky,
+ * zápočty i úplnou úhradu (unpaid_ratio → 0 ⇒ target 0 ⇒ plná obnova).
  *
  * ── BEZPEČNOST ──────────────────────────────────────────────────────────────────────────
  * {@see previewAging()} je READ-ONLY dry-run (nic nezapisuje/neúčtuje). Teprve
@@ -475,6 +475,8 @@ final class Section74bService
         $outsidePaid = PurchaseSettledExpr::outsideSettledAsOf('pi');
         $bankAmount = PurchaseSettledExpr::bankAmountSql('pm', 'bt', 'bs', 'pi', 'cur');
         $cashAmount = PurchaseSettledExpr::cashAmountSql('cd', 'pi', 'cur');
+        $bankLive = PurchaseSettledExpr::paymentLiveSql('bank', 'pm.supplier_id', 'pm.bank_transaction_id');
+        $cashLive = PurchaseSettledExpr::paymentLiveSql('cash', 'cd.supplier_id', 'cd.id');
         $vendorDic = VatLedgerService::purchaseCounterpartyDicExpr($this->db, 'pi', 'c');
         $payerAtTaxDate = VatStatusService::payerAtExpr(
             'pi.supplier_id',
@@ -493,19 +495,13 @@ final class Section74bService
                        FROM payment_matches pm
                        JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
                        JOIN bank_statements bs ON bs.id = bt.statement_id
-                       JOIN journal_entries je
-                         ON je.supplier_id = pm.supplier_id AND je.source_type = 'bank'
-                        AND je.source_id = pm.bank_transaction_id AND je.reversed_by IS NULL
                       WHERE pm.supplier_id = pi.supplier_id AND pm.purchase_invoice_id = pi.id
-                        AND bt.posted_at <= ?
+                        AND bt.posted_at <= ? AND {$bankLive}
                     ) AS bank_paid,
                     (SELECT COALESCE(SUM({$cashAmount}), 0)
                        FROM cash_documents cd
-                       JOIN journal_entries je
-                         ON je.supplier_id = cd.supplier_id AND je.source_type = 'cash'
-                        AND je.source_id = cd.id AND je.reversed_by IS NULL
                       WHERE cd.supplier_id = pi.supplier_id AND cd.purchase_invoice_id = pi.id
-                        AND cd.issue_date <= ?
+                        AND cd.issue_date <= ? AND cd.status = 'posted' AND {$cashLive}
                     ) AS cash_paid
                FROM purchase_invoices pi
                JOIN clients c ON c.id = pi.vendor_id

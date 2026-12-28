@@ -160,6 +160,29 @@ final class ProjectProfitTest extends TestCase
         self::assertEqualsWithDelta(45_000.00, $row['margin'], 0.01);
     }
 
+    /** Částka dokladu valutové pokladny je v korunách, kurzem se podruhé nenásobí. */
+    public function testForeignCashDocumentIsNotConvertedTwice(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_mode = 'tax_evidence' WHERE id = ?")->execute([$this->supplierId]);
+        $projectId = $this->project($this->client('Pořadatel valuty s.r.o.', true, false), 'Akce valuta 2098', 'AKCE-EUR');
+        $pdo->prepare("INSERT INTO cash_registers (supplier_id, name, currency_code, account_code, is_default) VALUES (?, 'Pokladna EUR zakázka', 'EUR', '211', 0)")
+            ->execute([$this->supplierId]);
+        $pdo->prepare(
+            "INSERT INTO cash_documents (supplier_id, register_id, doc_type, purpose, doc_number, issue_date, description,
+                                         total_amount, currency_code, fx_rate, amount_foreign, project_id, status)
+             VALUES (?, ?, 'in', 'sale', 'PPD-EUR-2098', ?, 'Vstupné', 2500, 'EUR', 25, 100, ?, 'posted')"
+        )->execute([$this->supplierId, (int) $pdo->lastInsertId(), self::YEAR . '-06-15', $projectId]);
+
+        $detail = $this->profit->detail($this->supplierId, $projectId);
+
+        self::assertSame('documents', $detail['source']);
+        self::assertSame(2500.0, $detail['revenue']);
+        self::assertSame([100.0, 'EUR', 2500.0], [
+            $detail['documents'][0]['amount'], $detail['documents'][0]['currency'], $detail['documents'][0]['amount_czk'],
+        ]);
+    }
+
     /** Doklad se zakázkou orazítkuje KAŽDÝ řádek svého zápisu, ne jen nákladový. */
     public function testEveryJournalLineCarriesProjectDimension(): void
     {
