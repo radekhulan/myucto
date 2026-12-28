@@ -579,6 +579,22 @@ final class TaxReturnRepository
         return $row === false ? null : $this->cast($row);
     }
 
+    /**
+     * Smaže koncept opravného nebo dodatečného přiznání, který nebyl nikdy finalizovaný ani stažený do archivu.
+     * Dodatečné jen poslední, aby v pořadí nevznikla mezera.
+     */
+    public function deleteDraft(int $supplierId, int $id, int $expectedRowVersion): bool
+    {
+        $q = $this->db->pdo()->prepare(
+            "DELETE FROM income_tax_returns
+              WHERE id = ? AND supplier_id = ? AND row_version = ? AND status = 'draft' AND variant IN ('opravne','dodatecne')
+                AND last_submission_id IS NULL AND final_snapshot_id IS NULL
+                AND NOT EXISTS (SELECT 1 FROM income_tax_return_snapshots s WHERE s.tax_return_id = income_tax_returns.id)"
+        );
+        $q->execute([$id, $supplierId, $expectedRowVersion]);
+        return $q->rowCount() === 1;
+    }
+
     /** Znovu převezme vstupy předchozího přiznání do konceptu, který nikdo neuložil. @param array<string,mixed> $inputs */
     public function refreshInherited(int $supplierId, int $id, array $inputs): void
     {

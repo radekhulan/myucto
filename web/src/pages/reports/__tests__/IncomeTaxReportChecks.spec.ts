@@ -351,9 +351,10 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     await saveForm(w)
     expect(m.saveInputs).not.toHaveBeenCalled()
     // Nové načtení (jiný rok, typ i varianta) nesmí označení převzít.
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
     await w.findAll('button').find(b => b.text() === 'taxReturn.variant_opravne')!.trigger('click')
+    await vi.waitFor(() => expect(amountErrors(w)).toEqual([]))
     await flushPromises()
-    expect(amountErrors(w)).toEqual([])
     const fresh = w.findAllComponents({ name: 'TaxAmountInput' })[0]!.get('input')
     Object.defineProperty(fresh.element, 'validity', { configurable: true, value: { badInput: true } })
     await fresh.setValue('')

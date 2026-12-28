@@ -470,6 +470,12 @@ export const taxReturnApi = {
   get: (type: TaxpayerType, year: number, variant?: TaxReturnVariant, seq?: number) =>
     api.get<TaxReturnState>(`/tax-return/${type}/${year}${vsQuery(variant, seq)}`).then(r => r.data),
 
+  deleteDraft: (type: TaxpayerType, year: number, rowVersion: number, variant: TaxReturnVariant, seq?: number) => {
+    const params = new URLSearchParams(vsQuery(variant, seq))
+    params.set('row_version', String(rowVersion))
+    return api.delete(`/tax-return/${type}/${year}?${params}`)
+  },
+
   saveInputs: (type: TaxpayerType, year: number, inputs: Record<string, unknown>, rowVersion: number, variant?: TaxReturnVariant, seq?: number) =>
     api.put<TaxReturnState>(`/tax-return/${type}/${year}/inputs${vsQuery(variant, seq)}`, { inputs, row_version: rowVersion }).then(r => r.data),
 

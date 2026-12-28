@@ -453,7 +453,9 @@ describe('IncomeTaxReport.vue: částka rozhodnutí FÚ o zálohách', () => {
     const other = makeState({ notes: 'jiné' }, 20000)
     m.get.mockReset().mockImplementationOnce(() => new Promise((resolve) => { release = resolve })).mockResolvedValue(other)
     m.warning.mockClear()
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const switched = page.selectDodatecne(2)
+    await vi.waitFor(() => expect(m.get).toHaveBeenCalled())
     finish({ schedules: [], confirmed: 1, return_prefilled: true })
     await action
     release(other)

@@ -195,6 +195,43 @@ final class IncomeTaxReturnProcessHttpTest extends TestCase
         self::assertSame('opravne', (new TaxReturnRepository($this->db))->findWorking($this->supplierId, 2025, 'po')['variant']);
     }
 
+    /** Omylem založený koncept jde smazat, použité přiznání ne. */
+    public function testDraftOfCorrectiveAndAdditionalReturnCanBeDeleted(): void
+    {
+        $this->period(2025, '2025-01-01', '2025-12-31');
+        $regular = $this->save('po', 2025, 'radne', 1, ['donation_items' => [['text' => 'Dar', 'amount' => 20000]]]);
+        self::assertSame([409, 'return_delete_regular'], $this->delete(2025, 'radne', 1, $regular['return']['row_version']));
+
+        $corrective = $this->state('po', 2025, 'opravne')['return']['row_version'];
+        self::assertSame([409, 'version_conflict'], $this->delete(2025, 'opravne', 1, $corrective + 1));
+        self::assertSame([200, null], $this->delete(2025, 'opravne', 1, $corrective));
+        self::assertSame([404, 'return_not_found'], $this->delete(2025, 'opravne', 1, $corrective));
+        self::assertSame($regular['return']['inputs'], $this->state('po', 2025)['return']['inputs'], 'Řádné přiznání zůstává.');
+
+        $this->finalize('po', 2025, 'radne', 1);
+        $this->xml('po', 2025, 'radne', 1, 'dppdp9');
+        $this->file('po', 2025, 'radne', 1);
+        $first = $this->state('po', 2025, 'dodatecne', 1)['return']['row_version'];
+        $second = $this->state('po', 2025, 'dodatecne', 2)['return']['row_version'];
+        self::assertSame([409, 'return_delete_order'], $this->delete(2025, 'dodatecne', 1, $first));
+        self::assertSame([200, null], $this->delete(2025, 'dodatecne', 2, $second));
+
+        $this->save('po', 2025, 'dodatecne', 1, ['d_zjist' => '2027-02-01', 'amend_reason' => 'Neuznaný výdaj.',
+            'manual_increase_items' => [['text' => 'Reprezentace', 'amount' => 10000, 'line' => 40]]]);
+        $final = $this->finalize('po', 2025, 'dodatecne', 1);
+        [$code, $reopened] = $this->request('POST', 'po/2025/reopen', ['row_version' => $final['return']['row_version']], 'dodatecne', 1);
+        self::assertSame(200, $code, json_encode($reopened, JSON_UNESCAPED_UNICODE) ?: '');
+        self::assertSame([409, 'return_delete_used'], $this->delete(2025, 'dodatecne', 1, $this->state('po', 2025, 'dodatecne', 1)['return']['row_version']));
+    }
+
+    /** @return array{0:int,1:?string} */
+    private function delete(int $year, string $variant, int $seq, int $version): array
+    {
+        [$code, $body] = $this->request('DELETE', "po/{$year}", [], $variant, $seq, ['row_version' => (string) $version]);
+
+        return [$code, $body['error']['code'] ?? null];
+    }
+
     /** @return array<string,mixed> koncept nového přiznání */
     private function assertInherited(string $type, int $year, string $variant, int $seq, array $source, string $fromVariant, int $fromSeq): array
     {
@@ -287,17 +324,17 @@ final class IncomeTaxReturnProcessHttpTest extends TestCase
     }
 
     /** @return array{0:int,1:array<string,mixed>} */
-    private function request(string $method, string $path, array $body = [], string $variant = 'radne', int $seq = 1): array
+    private function request(string $method, string $path, array $body = [], string $variant = 'radne', int $seq = 1, array $query = []): array
     {
-        $response = $this->send($method, $path, $body, $variant, $seq);
+        $response = $this->send($method, $path, $body, $variant, $seq, $query);
 
         return [$response->getStatusCode(), (array) json_decode((string) $response->getBody(), true)];
     }
 
-    private function send(string $method, string $path, array $body, string $variant, int $seq): \Psr\Http\Message\ResponseInterface
+    private function send(string $method, string $path, array $body, string $variant, int $seq, array $query = []): \Psr\Http\Message\ResponseInterface
     {
         return $this->app->handle((new ServerRequestFactory())->createServerRequest($method, "/api/tax-return/{$path}")
-            ->withQueryParams(['variant' => $variant] + ($variant === 'dodatecne' ? ['seq' => (string) $seq] : []))
+            ->withQueryParams(['variant' => $variant] + ($variant === 'dodatecne' ? ['seq' => (string) $seq] : []) + $query)
             ->withParsedBody($body)
             ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'accountant'])

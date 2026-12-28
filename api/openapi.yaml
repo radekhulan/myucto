@@ -37102,6 +37102,29 @@ paths:
         '400': { description: '`validation_failed`: neplatný typ nebo rok. `invalid_variant`: neznámý druh přiznání. `invalid_variant_seq`: nečitelné pořadí dodatečného přiznání', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { description: "Podklady504 nejsou úplné nebo průkazné (nonprofit_dppo_*: je nutné potvrdit právní profil a aktuální J6), nebo nejde sestavit výkaz504 (statement_*). Kód statement_result_pending_approval_unresolved znamená, že výsledek minulého roku je na účtu 931 a čeká na rozhodnutí; statement_account_unmapped uvádí v hlášce číslo účtu.", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    delete:
+      tags: [TaxReturn]
+      summary: Smaže koncept opravného nebo dodatečného přiznání
+      description: >-
+        Vyžaduje oprávnění `reports` k zápisu. Smazat jde jen koncept, který nebyl nikdy finalizovaný ani stažený do archivu podání,
+        a z dodatečných jen poslední.
+      parameters:
+        - { in: query, name: row_version, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean }
+                  variant: { type: string, enum: [opravne, dodatecne] }
+                  variant_seq: { type: integer }
+        '400': { description: '`invalid_variant` nebo `invalid_variant_seq`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: '`return_not_found`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: '`return_delete_regular`, `return_delete_order`, `return_delete_used`, `version_conflict` nebo `tax_return_busy`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/inputs:
     parameters:

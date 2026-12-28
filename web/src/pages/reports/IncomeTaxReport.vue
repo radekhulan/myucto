@@ -8,6 +8,7 @@ import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnS
 import { apiErrorMessage, apiErrorCode, accountingPeriodRoute } from '@/api/errors'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { useYearOptions } from '@/composables/useYearOptions'
+import { confirmDialog as confirm, confirmDiscardChanges } from '@/composables/useConfirmDialog'
 import { reportYearFromQuery } from '@/composables/useReportPeriodQuery'
 import { currentAppYear, useTaxYear } from '@/composables/useTaxYear'
 import { useReturnRefresh } from '@/composables/useReturnRefresh'
@@ -685,17 +686,56 @@ const inheritedFrom = computed(() => {
 })
 const maxDodatecneSeq = computed(() => dodatecneList.value.reduce((m, v) => Math.max(m, v.variant_seq), 0))
 
-function selectVariant(v: TaxReturnVariant) {
+const openDodatecne = computed(() => dodatecneList.value.find(v => v.status !== 'final')?.variant_seq ?? 0)
+
+/** Jiný druh, pořadí nebo rok načte formulář znovu, rozepsané údaje by bez dotazu zmizely. */
+async function canLeaveForm(): Promise<boolean> {
+  return !state.value || !(hasUnsavedEdits() || hasUnsavedClosing()) || await confirmDiscardChanges()
+}
+async function selectVariant(v: TaxReturnVariant) {
+  if (v === variant.value || !await canLeaveForm()) return
   if (v === 'dodatecne') dodatecneSeq.value = 0 // auto → poslední existující / č. 1
   variant.value = v
 }
+async function selectYear(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const requested = Number(select.value)
+  select.value = String(year.value)
+  if (await canLeaveForm()) year.value = requested
+}
 async function selectDodatecne(seq: number) {
+  if (seq === state.value?.return.variant_seq || !await canLeaveForm()) return
   dodatecneSeq.value = seq
   await load()
 }
 async function newDodatecne() {
+  if (!await canLeaveForm()) return
   dodatecneSeq.value = maxDodatecneSeq.value + 1
   await load()
+}
+const canDeleteDraft = computed(() => !!state.value && !isFinal.value && variant.value !== 'radne'
+  && !state.value.return.last_submission_id && (variant.value === 'opravne' || state.value.return.variant_seq === maxDodatecneSeq.value))
+async function deleteDraft() {
+  if (!state.value || !await confirm({ title: t('taxReturn.delete_draft'), message: t('taxReturn.delete_draft_confirm'), confirmLabel: t('taxReturn.delete_draft'), variant: 'danger' })) return
+  const { variant: kind, variant_seq: seq, row_version: version } = state.value.return
+  saving.value = true
+  error.value = ''
+  errorCode.value = ''
+  try {
+    await taxReturnApi.deleteDraft(type.value, year.value, version, kind, seq)
+    if (kind === 'dodatecne' && seq > 1) {
+      dodatecneSeq.value = seq - 1
+      await load()
+    } else {
+      variant.value = 'radne'
+    }
+    toast.success(t('taxReturn.delete_draft_done'))
+  } catch (e) {
+    showError(e)
+    if (needsReload(e)) await load()
+  } finally {
+    saving.value = false
+  }
 }
 
 async function save(): Promise<boolean> {
@@ -1634,6 +1674,8 @@ const actions = computed<ActionItem[]>(() => {
       show: auth.canWrite('reports'), disabled: (!dirty.value && !profileDirty.value) || saving.value || filedImportApplying.value, loading: saving.value, run: async () => { await save() } })
     a.push({ key: 'finalize', label: t('taxReturn.finalize'), icon: 'clipboardCheck', tier: 'secondary', variant: 'success',
       show: auth.canWrite('reports.finalize'), disabled: saving.value || prefinalize.value?.can_finalize === false, run: finalize })
+    a.push({ key: 'delete_draft', label: t('taxReturn.delete_draft'), icon: 'trash', tier: 'secondary', variant: 'danger',
+      show: auth.canWrite('reports') && canDeleteDraft.value, disabled: saving.value || loading.value, run: deleteDraft })
   } else {
     a.push({ key: 'reopen', label: t('taxReturn.reopen'), icon: 'doc', tier: 'secondary', variant: 'warning',
       show: auth.canWrite('reports.reopen'), disabled: saving.value, run: reopen })
@@ -1667,7 +1709,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           <button type="button" @click="selectVariant('opravne')" :class="variant === 'opravne' ? 'bg-primary-600 text-white' : 'bg-surface text-neutral-700'" class="px-3 h-9 border-l border-neutral-300">{{ t('taxReturn.variant_opravne') }}</button>
           <button type="button" @click="selectVariant('dodatecne')" :class="variant === 'dodatecne' ? 'bg-primary-600 text-white' : 'bg-surface text-neutral-700'" class="px-3 h-9 border-l border-neutral-300">{{ t('taxReturn.variant_dodatecne') }}</button>
         </div>
-        <select v-model.number="year" class="h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
+        <select :value="year" @change="selectYear" data-testid="tax-return-year" class="h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
           <option v-for="o in yearSelectOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
         </select>
         <span v-if="podkladyPeriod" class="px-3 h-9 inline-flex items-center rounded-md text-xs text-neutral-600 bg-neutral-100 whitespace-nowrap"
@@ -1694,7 +1736,8 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           {{ t('taxReturn.dodatecne_nth', { n: d.variant_seq }) }}
           <span v-if="d.status === 'final'" class="ml-1 text-[10px] opacity-80">✓</span>
         </button>
-        <button type="button" @click="newDodatecne" class="px-2.5 h-8 rounded-md text-sm border border-dashed border-primary-400 text-primary-600 whitespace-nowrap">
+        <button type="button" @click="newDodatecne" :disabled="openDodatecne > 0" :title="openDodatecne > 0 ? t('taxReturn.dodatecne_new_blocked', { n: openDodatecne }) : undefined" data-testid="dodatecne-new"
+          class="px-2.5 h-8 rounded-md text-sm border border-dashed border-primary-400 text-primary-600 whitespace-nowrap disabled:opacity-40">
           + {{ t('taxReturn.dodatecne_new') }}
         </button>
       </div>

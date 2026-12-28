@@ -1021,6 +1021,9 @@ Nové opravné nebo dodatečné přiznání převezme vstupy z posledního před
 Nepřevezme důvody podání, datum zjištění, poslední známou daň a ztrátu ani přílohu účetní závěrky.
 Dokud údaje neuložíte, stránka nahoře ukazuje, odkud pocházejí.
 
+Omylem založené opravné nebo dodatečné přiznání odstraníte tlačítkem **Smazat koncept**. Jde to, dokud nebylo uzamčené
+ani stažené do archivu, u dodatečných jen u posledního. Další dodatečné založíte, až předchozí dokončíte nebo smažete.
+
 **Poslední známá daň** je daň, jak ji dosud pravomocně stanovil správce daně (§ 141 odst. 1 DŘ).
 Aplikace ji u dodatečného předvyplní z **posledního podaného přiznání**, které tomu počítanému
 předchází v řetězu **řádné → opravné → dodatečné č. 1 → č. 2 → ...** Rozdíl proti nově zjištěné dani

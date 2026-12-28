@@ -5546,6 +5546,7 @@ final class Routes
         // staré /api/reports/income-tax* zůstávají (upstream kompatibilita).
         $app->group('/api/tax-return', function ($g) {
             $g->get('/{type}/{year:[0-9]+}',           [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'get']);
+            $g->delete('/{type}/{year:[0-9]+}',        [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'deleteDraft']);
             $g->post('/{type}/{year:[0-9]+}/statement-pdf', [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'statementPdf']);
             $g->get('/{type}/{year:[0-9]+}/statement-pdf', [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'statementPdf']);
             $g->put('/{type}/{year:[0-9]+}/inputs',    [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'putInputs']);

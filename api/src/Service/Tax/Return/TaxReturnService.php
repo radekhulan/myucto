@@ -1469,6 +1469,36 @@ final class TaxReturnService
         );
     }
 
+    /** Smaže nepoužitý koncept opravného nebo dodatečného přiznání. @return array{deleted:true,variant:string,variant_seq:int} */
+    public function deleteDraft(int $supplierId, int $year, string $type, int $expectedRowVersion, string $variant, int $variantSeq): array
+    {
+        $this->assertAccountingDecree($supplierId, $year, $type);
+        $this->assertType($type);
+        $this->assertSupplierType($supplierId, $type);
+        $this->assertVariant($variant);
+        if ($variant === 'radne') {
+            throw new TaxReturnException('return_delete_regular', 'Smazat lze jen rozpracované opravné nebo dodatečné přiznání.', 409);
+        }
+        return \MyInvoice\Infrastructure\Database\TransactionFailure::retrying($this->db->pdo(), fn (): array => (new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $year, $type, $expectedRowVersion, $variant, $variantSeq): array {
+            $this->losses->lockNativeContext($supplierId, $type);
+            $seq = $this->resolveSeq($supplierId, $year, $type, $variant, $variantSeq);
+            $row = $this->returns->find($supplierId, $year, $type, $variant, $seq, true);
+            if ($row === null) {
+                throw new TaxReturnException('return_not_found', 'Přiznání neexistuje, možná ho už někdo smazal. Načtěte stránku znovu.', 404);
+            }
+            if ($variant === 'dodatecne' && $seq !== $this->returns->maxVariantSeq($supplierId, $year, $type, 'dodatecne')) {
+                throw new TaxReturnException('return_delete_order', 'Nejdřív smažte pozdější dodatečné přiznání.', 409);
+            }
+            if ((int) $row['row_version'] !== $expectedRowVersion) {
+                throw new TaxReturnException('version_conflict', 'Přiznání bylo mezitím změněno (jiná verze) — načtěte znovu.', 409);
+            }
+            if (!$this->returns->deleteDraft($supplierId, (int) $row['id'], $expectedRowVersion)) {
+                throw new TaxReturnException('return_delete_used', 'Přiznání, které už bylo uzamčené nebo stažené do archivu podání, smazat nejde.', 409);
+            }
+            return ['deleted' => true, 'variant' => $variant, 'variant_seq' => $seq];
+        }));
+    }
+
     private function reopenInTransaction(int $supplierId, int $year, string $type, int $expectedRowVersion, ?int $userId, string $variant, int $variantSeq): array
     {
         $this->assertAccountingDecree($supplierId, $year, $type);

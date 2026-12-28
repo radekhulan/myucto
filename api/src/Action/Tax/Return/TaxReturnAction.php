@@ -268,6 +268,25 @@ final class TaxReturnAction
         ));
     }
 
+    public function deleteDraft(Request $request, Response $response, array $args): Response
+    {
+        if (($err = $this->requireAccess($request, $response, AccessLevel::WRITE)) !== null) {
+            return $err;
+        }
+        [$type, $year, $bad] = $this->params($args);
+        if ($bad !== null) {
+            return $bad($response);
+        }
+        $supplierId = SupplierGuard::currentId($request);
+        return $this->run($response, function () use ($request, $supplierId, $year, $type): array {
+            $result = $this->service->deleteDraft($supplierId, $year, $type, (int) ($request->getQueryParams()['row_version'] ?? 0), $this->variant($request), $this->seq($request));
+            $this->logger->log('tax_return.draft_deleted', $this->userId($request), null, null,
+                ['type' => $type, 'year' => $year, 'variant' => $result['variant'], 'variant_seq' => $result['variant_seq']],
+                $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));
+            return $result;
+        });
+    }
+
     public function xml(Request $request, Response $response, array $args): Response
     {
         if (($err = $this->requireAccess($request, $response, AccessLevel::READ, 'reports.export')) !== null) {
