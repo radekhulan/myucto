@@ -114,6 +114,39 @@ final class TransitionReportApiTest extends CashJournalTestCase
         self::assertEqualsWithDelta(1000.0, (float) $res['body']['payables'][0]['amount_czk'], 0.01);
     }
 
+    /** Směr úhrady k rozhodnému dni: vratka úhradu snižuje, hotovost se počítá a dobropis nese své znaménko. */
+    public function testPaymentsAndRefundsKeepTheirDirection(): void
+    {
+        $s = $this->supplierId;
+        $statement = $this->statement($s, $this->accountA);
+        $pay = function (int $purchase, float $signed, string $day) use ($s, $statement): void {
+            $this->paymentMatch($s, $this->bankTx($statement, $signed, ['posted_at' => self::YEAR . $day, 'match_status' => 'manual']), $purchase, abs($signed));
+        };
+        $purchase = $this->purchaseInvoice($s, ['without' => 1000.0, 'with' => 1210.0]);
+        $pay($purchase, -1210.0, '-06-20');
+        $pay($purchase, 605.0, '-07-20');
+        $pay($purchase, -605.0, '-12-31');
+        $this->cashDoc('out', 'purchase_payment', 105.0, ['purchase_invoice_id' => $purchase], null, self::YEAR . '-08-01');
+        $purchaseCredit = $this->purchaseInvoice($s, ['without' => -300.0, 'with' => -363.0, 'document_kind' => 'credit_note']);
+        $refundedCredit = $this->purchaseInvoice($s, ['without' => -200.0, 'with' => -242.0, 'document_kind' => 'credit_note']);
+        $pay($refundedCredit, 242.0, '-07-01');
+        $advance = $this->purchaseInvoice($s, ['without' => 1000.0, 'with' => 1000.0, 'document_kind' => 'advance']);
+        $pay($advance, -1000.0, '-06-20');
+        $pay($advance, 400.0, '-07-20');
+
+        $invoice = $this->saleInvoice($s, ['without' => 1000.0, 'with' => 1210.0]);
+        $this->invoicePayment($s, $invoice, 1210.0, 'manual', null, self::YEAR . '-06-20');
+        $this->cashDoc('out', 'invoice_payment', 210.0, ['invoice_id' => $invoice], null, self::YEAR . '-07-20');
+        $paidCredit = $this->saleInvoice($s, ['type' => 'credit_note', 'without' => -100.0, 'with' => -121.0, 'status' => 'paid', 'paid_at' => self::YEAR . '-07-01']);
+        $this->invoicePayment($s, $paidCredit, 121.0, 'bank', $this->bankTx($statement, -121.0, ['match_status' => 'manual']), self::YEAR . '-07-01');
+
+        $body = $this->call(self::YEAR . '-11-30')['body'];
+
+        self::assertEquals([$purchase => 500.0, $purchaseCredit => -363.0], array_column($body['payables'], 'amount_czk', 'id'));
+        self::assertEquals([$advance => 600.0], array_column($body['advances_paid'], 'amount_czk', 'id'));
+        self::assertEquals([$invoice => 210.0], array_column($body['receivables'], 'amount_czk', 'id'));
+    }
+
     public function testInventoryValuationWhenStockEnabled(): void
     {
         $this->db->pdo()->prepare('UPDATE supplier SET stock_enabled = 1 WHERE id = ?')->execute([$this->supplierId]);
