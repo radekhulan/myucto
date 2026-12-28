@@ -26492,6 +26492,7 @@
         "add_cash_row": "Add cash desk row",
         "account": "Account",
         "foreign_balance": "Foreign-currency balance",
+        "bank_row_incomplete": "Fill in the account, currency and balance on every row. If the balance is zero, enter 0. Remove rows you do not need.",
         "no_bank_rows": "No rows to revalue. Check balances against the bank statements and cash book.",
         "bank_mixed": "This account contains multiple currencies. Leave it out of the proposal. Reconcile balances with the statements and revalue each foreign currency manually.",
         "bank_missing": "Bank lines with missing or inconsistent currency data in the ledger total {count}. Check them against the statement before revaluation.",
@@ -26870,6 +26871,7 @@
         "already_booked": "Profit distribution is already booked for this period.",
         "decision_date": "General meeting decision date",
         "date_required": "Enter the general meeting decision date.",
+        "rate_invalid": "Enter a withholding tax rate from 0 to 1 (for example 0.15). For a tax-exempt share, enter 0.",
         "withholding_rate": "Withholding tax rate (§36)",
         "resources_limit": "Distributable resources limit",
         "opening_source": "The {year} result is distributed from the opening balance of account 431. The previous year is not in MyÚčto; the result came with the taken-over opening balances.",
@@ -27088,7 +27090,6 @@
         "previous_period_open": "The previous period must be closed first.",
         "previous_period_before_accounting_start": "The previous period lies entirely before accounting started and stayed open because of a document with an old date. Run the pre-checks: the check \"The previous period is not closed\" lists its entries and how to empty and delete the period.",
         "closing_unbalanced_702": "The closing entry is not balanced (final balance sheet account 702) — check the journal.",
-        "missing_account": "A required closing account is missing from the chart of accounts.",
         "period_not_open": "The fiscal period is not open.",
         "precheck_errors_exist": "Pre-closing checks contain errors — the books cannot be closed."
       },

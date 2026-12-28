@@ -25142,6 +25142,7 @@ paths:
                           - fund
                           - shares
                           - loss_coverage
+                          description: Příděl zisku na účet 364 (včetně analytik) musí mít kind=shares, jinak se vrátí profit_share_kind_required.
               - $ref: '#/components/schemas/ResultDecision504Request'
       responses:
         '200':
@@ -25177,7 +25178,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: distribution_mismatch / insufficient_distributable_resources / validation_failed / dimension_required
+          description: distribution_mismatch / insufficient_distributable_resources / profit_share_kind_required / validation_failed / dimension_required
           content:
             application/json:
               schema:

@@ -56,6 +56,30 @@ final class DppoReturnDataProviderTest extends TestCase
         );
     }
 
+    /**
+     * Rozpuštění finanční OP a rezervy (579, 574) z minulých let nesmí vyrobit záporný ř. 40:
+     * jde na ř. 112 stejně jako provozní 554 a 559 a v tabulce A zůstává ve své skupině.
+     */
+    public function testFinancialProvisionReleaseGoesToLine112InItsOwnGroup(): void
+    {
+        $this->pdo->exec("INSERT INTO accounting_periods (id, supplier_id, fiscal_year, starts_on, ends_on, status) VALUES (1,1,2025,'2025-01-01','2025-12-31','open')");
+        $this->pdo->exec("INSERT INTO chart_of_accounts (id, account_code, account_type, tax_deductibility, name) VALUES
+            (1,'579','expense','non_deductible','Tvorba a zúčtování opravných položek'),
+            (2,'574100','expense','non_deductible','Finanční rezervy účetní'),
+            (3,'559','expense','non_deductible','Opravné položky provozní'),
+            (4,'513','expense','non_deductible','Reprezentace')");
+        $this->plEntry(100, '2025-06-01', 'manual', 1, 'credit', 10000.00);
+        $this->plEntry(101, '2025-06-02', 'manual', 2, 'credit', 3000.00);
+        $this->plEntry(102, '2025-06-03', 'manual', 3, 'credit', 500.00);
+        $this->plEntry(103, '2025-06-04', 'manual', 4, 'debit', 200.00);
+
+        $data = $this->provider->gather(1, 2025);
+
+        self::assertSame(13500.0, $data['non_deductible_provision_release']);
+        self::assertSame(200.0, $data['non_deductible_costs']);
+        self::assertSame(['51' => 200.0, '55' => 0.0, '57' => 0.0], array_map(static fn (float $v): float => $v + 0.0, $data['non_deductible_groups']));
+    }
+
     public function testDisposalBridgeDoesNotDoubleTaxGiftOrDamageAndAdjustsSaleBothWays(): void
     {
         $this->pdo->exec("INSERT INTO accounting_periods (id, supplier_id, fiscal_year, starts_on, ends_on, status, closed_at, created_at, row_version) VALUES (1,1,2025,'2025-01-01','2025-12-31','open',NULL,'2025-01-01',1)");

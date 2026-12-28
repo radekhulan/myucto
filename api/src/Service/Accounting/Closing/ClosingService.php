@@ -5288,8 +5288,13 @@ final class ClosingService
         if ($allocations === []) {
             throw new ClosingException('validation_failed', 'Zadej alespoň jeden příděl rozdělení VH.');
         }
-        $withholdingRate = isset($body['withholding_rate']) ? (float) $body['withholding_rate'] : null;
-        if ($withholdingRate !== null && ($withholdingRate < 0 || $withholdingRate > 1)) {
+        // Nečíselná sazba ('' nebo '0,15') by se přetypovala na 0 a podíly by se zaúčtovaly bez daně.
+        $rawRate = $body['withholding_rate'] ?? null;
+        if ($rawRate !== null && !is_int($rawRate) && !is_float($rawRate) && !(is_string($rawRate) && is_numeric($rawRate))) {
+            throw new ClosingException('validation_failed', 'Sazba srážkové daně musí být číslo v rozsahu 0–1 (například 0.15).');
+        }
+        $withholdingRate = $rawRate !== null ? (float) $rawRate : null;
+        if ($withholdingRate !== null && !($withholdingRate >= 0 && $withholdingRate <= 1)) {
             throw new ClosingException('validation_failed', 'Sazba srážkové daně musí být v rozsahu 0–1.');
         }
         $targetRowVersion = (int) ($body['target_row_version'] ?? 0);
@@ -5339,8 +5344,17 @@ final class ClosingService
                 $code = trim((string) ($a['account_code'] ?? ''));
                 $amt = round((float) ($a['amount'] ?? 0), 2);
                 $kind = (string) ($a['kind'] ?? 'retained');
-                if ($code === '' || $code === '431') {
-                    throw new ClosingException('validation_failed', 'Neplatný cílový účet přídělu (nesmí být 431).');
+                if ($code === '' || str_starts_with($code, '431')) {
+                    throw new ClosingException('validation_failed', 'Neplatný cílový účet přídělu (nesmí být 431 ani jeho analytika).');
+                }
+                // Závazek ke společníkům ze zisku je vždy podíl: jiný druh by obešel srážkovou
+                // daň (§ 36 ZDP) i limit rozdělitelných zdrojů.
+                if (!$isLoss && $kind !== 'shares' && str_starts_with($code, '364')) {
+                    throw new ClosingException(
+                        'profit_share_kind_required',
+                        'Příděl na účet ' . $code . ' je podíl na zisku společníka. Zvolte u řádku druh „podíly“, aby se z něj srazila daň a ověřily rozdělitelné zdroje.',
+                        422,
+                    );
                 }
                 if ($amt <= 0) {
                     throw new ClosingException('validation_failed', 'Částka přídělu musí být kladná.');
@@ -5384,7 +5398,8 @@ final class ClosingService
             $withholding = 0.0;
             if (!$isLoss && $sharesGross > 0 && $withholdingRate > 0) {
                 foreach ($sharesLines as $sl) {
-                    $tax = (float) floor(floor($sl['amt']) * $withholdingRate);
+                    // round() před floor(): 180 × 0.35 vychází ve float 62,999… a daň by byla o 1 Kč nižší.
+                    $tax = (float) floor(round(floor($sl['amt']) * $withholdingRate, 6));
                     if ($tax > 0) {
                         $withholding += $tax;
                         $lines[] = ['account_code' => $sl['code'], 'side' => 'debit', 'amount' => $tax, 'pair_group' => 'withholding'];
