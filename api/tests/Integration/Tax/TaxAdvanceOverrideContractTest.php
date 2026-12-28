@@ -232,6 +232,7 @@ final class TaxAdvanceOverrideContractTest extends TestCase
             'periodicity' => ['advance_decision_invalid', ['monthly', '', null, 1, ['quarterly']]],
             'source' => ['advance_decision_invalid', ['synthetic', '', null, 1, ['manual']]],
             'amount' => ['advance_amount_invalid', ['', ' ', null, -100, 'abc', 1000000000000, [20000]]],
+            'note' => ['advance_note_invalid', [str_repeat('ž', 256), ['text']]],
         ];
         $reject = function (string $method, string $path, ?int $id) use ($invalid, $valid): void {
             foreach ($invalid as $field => [$code, $values]) {
@@ -253,7 +254,7 @@ final class TaxAdvanceOverrideContractTest extends TestCase
         self::assertSame(['invalid_range', ['effective_from']], [$error->code, array_keys(get_object_vars($error->fields))]);
         self::assertSame($before, [$this->rows('tax_advance_overrides'), $this->rows('tax_advance_schedules')]);
 
-        self::assertEquals(20000, $this->send('put', self::ITEM, 200, ['note' => str_repeat('ž', 256)], $id)->override->amount, 'Vynechaná částka zůstane.');
+        self::assertEquals(20000, $this->send('put', self::ITEM, 200, ['note' => str_repeat('ž', 255)], $id)->override->amount, 'Vynechaná částka zůstane.');
         self::assertSame(str_repeat('ž', 255), $this->rows('tax_advance_overrides')[0]['note']);
         self::assertEquals(0, $this->send('put', self::ITEM, 200, ['amount' => 0], $id)->override->amount, 'Výslovná nula platí.');
         self::assertNull($this->send('put', self::ITEM, 200, ['effective_to' => ''], $id)->override->effective_to);
