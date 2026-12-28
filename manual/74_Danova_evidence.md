@@ -453,6 +453,7 @@ checklistu potvrzuje, že kontrola proběhla, aplikace sama fyzickou inventuru a
 Nepeněžní úpravy zahrnují zápočet, barter, naturální příjem, prominutí dluhu, soukromou spotřebu, manko, škodu, inventurní rozdíl a
 jinou úpravu § 23. Uživatel volí směr **zvýšení**, **snížení** nebo **neutrální**. První dva směry se přímo promítnou do § 7,
 neutrální položka pouze uchová auditní stopu. Aplikace neurčuje, který směr je pro konkrétní případ právně správný.
+Stavy i úpravy zadávejte kladně. Zápornou nebo nečitelnou částku aplikace neuloží a důvod napíše k poli; prázdné pole je nula.
 
 Dokončením vznikne neměnný snapshot s kontrolním hashem. Jeho stavy se přenesou do `VetaU` Přílohy 1 DPFO a nepeněžní zvýšení či
 snížení do příslušných řádků. Uzávěrku nelze dokončit s blokující chybou deníku, nepodporovaným případem, chybějícím konečným
