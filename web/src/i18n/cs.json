@@ -38848,6 +38848,7 @@
     "puz_to_registry": "Požádat o předání Přílohy účetní závěrky do sbírky listin",
     "puz_to_registry_hint": "Ušetří samostatné podání u rejstříkového soudu - FÚ dokument (musí být přiložen jako soubor, viz Náhled) přepošle do sbírky listin veřejného rejstříku sám. Bez přiložené přílohy se žádost do přiznání nedostane, ať nesměřuje na neexistující dokument.",
     "item_amount": "Částka položky",
+    "profile_not_number": "Hodnotu nešlo přečíst. Zadejte ji znovu jako číslo bez mezer.",
     "last_known_bonus_hint": "Byl-li poslední známou daní daňový bonus, zadejte ho se znaménkem minus (ř. 78).",
     "amount_error": {
       "not_saved": "Přiznání se neuložilo. Opravte označená pole.",
@@ -39223,6 +39224,7 @@
     "save": "Uložit profil",
     "saved": "Daňový profil uložen.",
     "saved_for_year": "Daňový profil uložen pro rok {year}.",
+    "not_saved": "Daňový profil se neuložil. Opravte označená pole.",
     "tag_retro": "retrospektiva",
     "tag_forecast": "predikce",
     "income_label": "Příjem",

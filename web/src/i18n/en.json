@@ -38848,6 +38848,7 @@
     "puz_to_registry": "Request forwarding the financial statement notes to the register's collection of documents",
     "puz_to_registry_hint": "Saves a separate filing with the registry court — the tax office forwards the document (it must be attached as a file, see Preview) to the public register's collection of documents on its own. Without an attached notes file, the request is left out of the return so it does not point at a document that isn't there.",
     "item_amount": "Item amount",
+    "profile_not_number": "The value could not be read. Enter it again as a number without spaces.",
     "last_known_bonus_hint": "If the last known tax was a tax bonus, enter it with a minus sign (line 78).",
     "amount_error": {
       "not_saved": "The tax return was not saved. Correct the marked fields.",
@@ -39223,6 +39224,7 @@
     "save": "Save profile",
     "saved": "Tax profile saved.",
     "saved_for_year": "Tax profile saved for {year}.",
+    "not_saved": "The tax profile was not saved. Correct the marked fields.",
     "tag_retro": "retrospective",
     "tag_forecast": "forecast",
     "income_label": "Income",

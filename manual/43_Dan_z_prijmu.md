@@ -402,9 +402,12 @@ Neexistující nebo nečitelné datum označí také a přiznání neuloží, do
 - **Vrácený příjem z minulých let** u § 9 a § 10 zadejte jako výdaj, **vrácený výdaj** jako příjem (§ 5 odst. 6 ZDP).
 - **Sražené zálohy** podle § 6 snižte o přeplatek vrácený z ročního zúčtování.
 - **Poslední známá daň u dodatečného DPFO** smí být záporná: byl-li jí daňový bonus, zadejte ho se znaménkem
-  minus (ř. 78). Rozdíl v přehledu nově zjištěný bonus nezahrnuje, proto ho spočtěte sami a 6. oddíl vyplňte v EPO.
+  minus (ř. 78).
 - **Počet zaměstnanců se zdravotním postižením** je nejvýš 1 000 000.
 - **Položek § 10** může být nejvýš 200.
+- **Daňový profil** (činnosti, odpočty, slevy, děti, manžel nebo manželka): zápornou, nečitelnou nebo příliš vysokou
+  částku, počet měsíců mimo 0 až 12 a neexistující datum aplikace neuloží a důvod napíše k poli. U dítěte a u manžela
+  nebo manželky zadejte rodné číslo, nebo datum narození. Totéž platí na stránce daňového optimalizátoru.
 - **Zahraniční příjmy** (DPPO) a **údaje komanditní společnosti**: záporná a nečitelná částka se označí u pole.
   Záporně jde zadat jen příjem s metodou vynětí, je-li to ztráta stálé provozovny.
 
@@ -577,6 +580,11 @@ Výpočet odděluje dílčí základy § 6, § 7, § 8, § 9 a položkové § 10
 druhu § 10 je nejvýše jeho příjem. Záporný úhrn § 7 až § 10 může vytvořit daňovou
 ztrátu, ale nesnižuje dílčí základ § 6. Ztrátu minulých let lze odečíst jen od kladného
 úhrnu § 7 až § 10.
+
+Výdaje se s příjmem porovnávají za celý druh, ne za položku (§ 10 odst. 4 zákona). Prodáte-li dva cenné papíry,
+jeden se ziskem 30 000 Kč a druhý se ztrátou 10 000 Kč, zdaní se 20 000 Kč. Aplikace takové položky spojí v Příloze č. 2
+do jednoho řádku a upozorní na to. Písmeno F je sběrné, spojí se v něm jen položky se stejným popisem. Příjmy
+s kódem Z (zahraniční) a P (zemědělská výroba s výdaji procentem) se s ostatními nespojují.
 
 Každý druh ostatního příjmu podle § 10 se zadává jako samostatná položka: **druh příjmu**
 z číselníku A až H podle § 10 odst. 1 zákona (příležitostná činnost, prodej nemovitostí,
@@ -996,7 +1004,7 @@ záznam za totéž období.
 **Poslední známá daň** je daň, jak ji dosud pravomocně stanovil správce daně (§ 141 odst. 1 DŘ).
 Aplikace ji u dodatečného předvyplní z **posledního podaného přiznání**, které tomu počítanému
 předchází v řetězu **řádné → opravné → dodatečné č. 1 → č. 2 → ...** Rozdíl proti nově zjištěné dani
-ukáže v přiznání, u DPPO ho přenese i do XML.
+ukáže v přiznání a přenese do XML.
 
 - Podané je přiznání, jehož podání je doložené v archivu podání. Přiznání, které je jen finalizované,
   základ nemění. Když podané přiznání vrátíte, přepočtete a znovu finalizujete, rozdíl se dál počítá
@@ -1013,6 +1021,12 @@ ukáže v přiznání, u DPPO ho přenese i do XML.
 - Dokud do pole nic nezapíšete, řídí se předvyplněná částka dalšími zaznamenanými podáními. Zapsaná částka
   zůstane, i když se s předvyplněnou shoduje. Změní-li se částka od posledního zobrazení, aplikace na to upozorní
   a přiznání finalizuje až po dalším potvrzení.
+
+U **DPFO** se vyplní 6. oddíl: poslední známá a nově zjištěná daň s rozdílem (ř. 78 až 80) a daňová ztráta
+s rozdílem (ř. 81 až 83). Daní se rozumí výsledek po slevách a daňovém zvýhodnění včetně daně ze samostatného
+základu podle § 16a, daňový bonus má znaménko minus. Příklad: podaný bonus 5 000 Kč a nová daň 2 000 Kč dají rozdíl
+7 000 Kč. Přiznání finalizovaná ve starší verzi bonus v podkladech nést nemusí; aplikace pak částku neodhaduje a
+požádá vás o ruční zadání.
 
 U **DPPO** se vyplní celý IV. oddíl: poslední známá a nově zjištěná daň s rozdílem (ř. 1 až 3)
 a poslední známá a nově zjištěná **daňová ztráta** s rozdílem (ř. 4 až 6). Poslední známou
@@ -1110,6 +1124,7 @@ stavy majetku, hotovosti, banky, zásob, pohledávek, ostatních aktiv, dluhů a
 Nepeněžní úpravy mohou být například zápočet, barter, naturální příjem, prominutý dluh,
 soukromá spotřeba, manko, škoda nebo jiná úprava § 23. Směr **Zvýšení základu** nebo **Snížení základu** přímo
 ovlivní § 7; volba **Pouze stavová evidence** pouze uloží auditní stopu. Aplikace právní směr neurčuje.
+Tlačítko **Dokončit uzávěrku** rozepsané úpravy uzávěrky nejdřív uloží; když se uložení nepovede, uzávěrka zůstane rozpracovaná.
 Finalizace uzávěrky vyžaduje všechny kontroly, vypořádaný roční koeficient § 76, vyřešené
 blokery deníku a posouzené nadlimitní nákupy. Checklist potvrzuje provedení inventury,
 nenahrazuje její fyzické podklady.

@@ -374,7 +374,7 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
   })
 
   it('poslední známá daň smí být záporná jen u DPFO (daňový bonus)', async () => {
-    for (const [type, errors] of [['fo', []], ['po', ['taxReturn.amount_error.negative_amount', 'taxReturn.amount_error.negative_loss']]] as const) {
+    for (const [type, errors] of [['fo', ['taxReturn.amount_error.negative_loss']], ['po', ['taxReturn.amount_error.negative_amount', 'taxReturn.amount_error.negative_loss']]] as const) {
       m.taxpayerType = type
       m.route.query.type = type
       const base = makeState(type)
