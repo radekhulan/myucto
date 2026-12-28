@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Return;
 
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use Smalot\PdfParser\Config;
 use Smalot\PdfParser\Parser;
 
@@ -155,7 +156,7 @@ final class DppoStatementPdf
         return [
             'content' => $bytes,
             'filename' => sprintf('priloha-ucetni-zaverky-%d.pdf', $year),
-            'label' => sprintf('Příloha v účetní závěrce za rok %d', $year),
+            'label' => 'Příloha v účetní závěrce za rok ' . FiscalPeriodKey::label($year),
         ];
     }
 }

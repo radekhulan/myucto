@@ -11,6 +11,7 @@ use MyInvoice\I18n\Locale;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
@@ -176,9 +177,17 @@ final class TaxReturnAction
         $body = (array) ($request->getParsedBody() ?? []);
         $inputs = (array) ($body['inputs'] ?? []);
         $rowVersion = (int) ($body['row_version'] ?? 0);
-        return $this->run($response, fn () => $this->service->saveInputs(
-            SupplierGuard::currentId($request), $year, $type, $inputs, $rowVersion, $this->userId($request), $this->variant($request), $this->seq($request), partial: true
-        ));
+        return $this->run($response, function () use ($request, $year, $type, $inputs, $rowVersion): array {
+            $supplierId = SupplierGuard::currentId($request);
+            $state = $this->service->saveInputs($supplierId, $year, $type, $inputs, $rowVersion, $this->userId($request), $this->variant($request), $this->seq($request), partial: true);
+            $ignored = TaxReturnService::ignoredInputs($type, $inputs);
+            if ($ignored !== []) {
+                $this->logger->log('tax_return.inputs_ignored', $this->userId($request), 'supplier', $supplierId,
+                    ['type' => $type, 'year' => $year, 'keys' => $ignored],
+                    $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));
+            }
+            return $state + ['ignored_inputs' => $ignored];
+        });
     }
 
     /**
@@ -848,7 +857,7 @@ final class TaxReturnAction
         if (!in_array($type, ['fo', 'po'], true)) {
             return ['', 0, fn (Response $r) => Json::error($r, 'validation_failed', 'Neplatný typ přiznání (fo|po).', 400)];
         }
-        if ($year < TaxReturnService::MIN_YEAR || $year > TaxReturnService::MAX_YEAR) {
+        if (!FiscalPeriodKey::isValid($year, TaxReturnService::MIN_YEAR, TaxReturnService::MAX_YEAR)) {
             return [$type, 0, fn (Response $r) => Json::error($r, 'validation_failed', 'Neplatný rok.', 400)];
         }
         return [$type, $year, null];

@@ -9,6 +9,7 @@ import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { crmApi, type TaxCalendarItem } from '@/api/crm'
 import { formatDate, formatMoney } from '@/composables/useFormat'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 const { t, locale } = useI18n()
 const items = ref<TaxCalendarItem[]>([])
@@ -52,7 +53,7 @@ function periodLabel(item: TaxCalendarItem): string | null {
     return t('crm.tax_calendar.period_month', { month: monthName, year })
   }
   if (quarter !== null) return t('crm.tax_calendar.period_quarter', { quarter, year })
-  return t('crm.tax_calendar.period_year', { year })
+  return t('crm.tax_calendar.period_year', { year: fiscalPeriodLabel(year) })
 }
 
 function deadlineLabel(item: TaxCalendarItem): string {
@@ -100,6 +101,11 @@ function deadlineLabel(item: TaxCalendarItem): string {
             >{{ item.payment.paid ? t('crm.tax_calendar.paid') : t('crm.tax_calendar.to_pay') }}</span>
           </div>
         </RouterLink>
+        <!-- Mimo hlavní odkaz: podmínku se zastoupením nebo auditem uživatel ověří v daňovém profilu. -->
+        <p v-if="item.condition" class="text-xs mt-1 text-neutral-600" data-test="tax-calendar-condition">
+          {{ t(`crm.tax_calendar.condition_${item.condition}`) }}
+          <RouterLink v-if="item.condition_link" :to="item.condition_link" class="text-primary-600 hover:underline">{{ t('crm.tax_calendar.condition_link') }}</RouterLink>
+        </p>
       </li>
     </ul>
   </div>

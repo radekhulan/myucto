@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Tax\Return;
 
 use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 
 /**
  * Tvar zdaňovacího období podle § 21a ZDP a odvození atributu `typ_zo` (DPPDP9).
@@ -85,11 +86,12 @@ final class TaxPeriodShape
     }
 
     /**
-     * Období s označením `$label` může být obdobím přiznání: končí posledním dnem měsíce a označení odpovídá
+     * Období s označením `$label` může být obdobím přiznání: končí posledním dnem měsíce (jindy jen dnem před vstupem
+     * do likvidace, to ví {@see FiscalCalendar::isBeforeSplit()}) a označení odpovídá
      * {@see FiscalCalendar}. Obvykle je to rok začátku, u období delšího než rok smí být i rokem konce (prodloužené první
      * období) a zkrácené první období hospodářského roku nese rok, ve kterém by celé období začalo.
      */
-    public static function matchesLabel(?string $startsOn, ?string $endsOn, int $label): bool
+    public static function matchesLabel(?string $startsOn, ?string $endsOn, int $label, bool $beforeLiquidation = false): bool
     {
         $shape = self::classify($startsOn, $endsOn);
         if ($shape === self::MISSING) {
@@ -97,12 +99,12 @@ final class TaxPeriodShape
         }
         $start = new \DateTimeImmutable((string) $startsOn);
         $end = new \DateTimeImmutable((string) $endsOn);
-        if ($end->format('d') !== $end->format('t') || $end >= $start->modify('+24 months')) {
+        if ((!$beforeLiquidation && $end->format('d') !== $end->format('t')) || $end >= $start->modify('+24 months')) {
             return false;
         }
         $year = (int) $start->format('Y');
 
-        return $label === $year || match ($shape) {
+        return FiscalPeriodKey::year($label) === $year || match ($shape) {
             self::LONG => $label === (int) $end->format('Y'),
             self::ATYPICAL => $label === $year - 1,
             default => false,
@@ -121,7 +123,7 @@ final class TaxPeriodShape
     public static function constantsYear(?array $period, int $fiscalYear): int
     {
         $startsOn = trim((string) ($period['starts_on'] ?? ''));
-        return preg_match('/^\d{4}-\d{2}-\d{2}/', $startsOn) === 1 ? (int) substr($startsOn, 0, 4) : $fiscalYear;
+        return preg_match('/^\d{4}-\d{2}-\d{2}/', $startsOn) === 1 ? (int) substr($startsOn, 0, 4) : FiscalPeriodKey::year($fiscalYear);
     }
 
     public static function typZo(string $shape): string
@@ -132,15 +134,18 @@ final class TaxPeriodShape
     /**
      * `typ_zo` podle typu přiznání. U typů M a L pokyny chtějí písmeno zdaňovacího období, do něhož spadal poslední den
      * období, za které se přiznání podává, a u období delšího než dvanáct měsíců písmeno d): zkrácené období proto nese
-     * B, když firma vznikla do hospodářského roku nebo z něj přechází.
+     * B, když firma vznikla do hospodářského roku nebo z něj přechází. U B a C je to účetní rok, který vstup do likvidace
+     * rozdělil; jeho konec se u části před vstupem předává v $yearEndsOn, jinak se odhadne z hranic části.
      */
-    public static function typZoFor(?string $startsOn, ?string $endsOn, string $returnType): string
+    public static function typZoFor(?string $startsOn, ?string $endsOn, string $returnType, ?string $yearEndsOn = null): string
     {
         $shape = self::classify($startsOn, $endsOn);
         if (in_array($shape, [self::SHORT_CALENDAR, self::ATYPICAL], true)) {
             return match ($returnType) {
-                DppoReturnType::FOUNDATION => str_ends_with(substr((string) $endsOn, 0, 10), '-12-31') ? 'A' : 'B',
+                DppoReturnType::FOUNDATION, DppoReturnType::LIQUIDATION => str_ends_with(substr((string) $endsOn, 0, 10), '-12-31') ? 'A' : 'B',
                 DppoReturnType::PERIOD_CHANGE => str_ends_with(substr((string) $startsOn, 0, 10), '-01-01') ? 'A' : 'B',
+                DppoReturnType::LIQUIDATION_ENTRY => str_ends_with(substr($yearEndsOn ?? (string) $endsOn, 0, 10), '-12-31')
+                    || ($yearEndsOn === null && str_ends_with(substr((string) $startsOn, 0, 10), '-01-01')) ? 'A' : 'B',
                 default => self::typZo($shape),
             };
         }

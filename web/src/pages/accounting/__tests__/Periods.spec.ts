@@ -7,6 +7,8 @@ const m = vi.hoisted(() => ({
   updatePeriodBounds: vi.fn(),
   setPeriodStatus: vi.fn(),
   deletePeriod: vi.fn(),
+  changePeriodYear: vi.fn(),
+  undoPeriodYearChange: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
   query: {} as Record<string, string>,
@@ -16,7 +18,7 @@ const m = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/accounting', () => ({
-  accountingApi: { listPeriods: m.listPeriods, createPeriod: vi.fn(), updatePeriodStart: m.updatePeriodStart, updatePeriodBounds: m.updatePeriodBounds, deletePeriod: m.deletePeriod },
+  accountingApi: { listPeriods: m.listPeriods, createPeriod: vi.fn(), updatePeriodStart: m.updatePeriodStart, updatePeriodBounds: m.updatePeriodBounds, deletePeriod: m.deletePeriod, changePeriodYear: m.changePeriodYear, undoPeriodYearChange: m.undoPeriodYearChange },
 }))
 
 vi.mock('@/api/closing', () => ({
@@ -50,10 +52,11 @@ vi.mock('vue-i18n', () => ({
   useI18n: () => ({
     locale: { value: 'cs' },
     t: (key: string) => key,
-    te: (key: string) => key.startsWith('accounting.periods.start_errors.') || key.startsWith('accounting.periods.delete_errors.'),
+    te: (key: string) => key.startsWith('accounting.periods.start_errors.') || key.startsWith('accounting.periods.delete_errors.') || key.startsWith('accounting.periods.year_change_errors.'),
   }),
 }))
 
+import { RouterLink } from 'vue-router'
 import Periods from '@/pages/accounting/Periods.vue'
 
 function period(id: number, status: string) {
@@ -357,6 +360,84 @@ describe('Periods: nové období', () => {
       await flushPromises()
       expect((wrapper.get('input[type="number"]').element as HTMLInputElement).value).toBe('2027')
     } finally { m.startMonth = 1 }
+  })
+})
+
+describe('Periods: změna účetního roku a likvidace', () => {
+  beforeEach(() => { vi.clearAllMocks(); m.query = {}; m.startMonth = 1 })
+  const allowed = { role: null, can_change_year: true, can_liquidate: true, can_undo: false }
+
+  it('akce ukáže jen tam, kde je server dovolí, a období označí 2026/2 s jeho úlohou', async () => {
+    m.listPeriods.mockResolvedValue([
+      { ...period(6, 'open'), ends_on: '2026-06-30', year_change: { role: 'before_year_change', can_change_year: false, can_liquidate: false, can_undo: true } },
+      { ...period(7, 'open'), fiscal_year: 20262, starts_on: '2026-07-01', ends_on: '2027-06-30', year_change: allowed },
+    ])
+    const wrapper = await mountPage()
+    expect(wrapper.text()).toContain('2026/2')
+    expect(wrapper.text()).not.toContain('20262')
+    expect(wrapper.get('[data-test="period-role"]').text()).toBe('accounting.periods.role.before_year_change')
+    expect(['year_change', 'liquidation', 'undo'].map(kind => wrapper.findAll(`[data-test="period-${kind}"]`).length)).toEqual([1, 1, 1])
+  })
+
+  it('změna pošle vybraný konec období, náhled ukáže navazující rok', async () => {
+    m.listPeriods.mockResolvedValue([{ ...period(6, 'open'), year_change: allowed }])
+    m.changePeriodYear.mockResolvedValue({ moved_entries: 3 })
+    const wrapper = await mountPage()
+    await wrapper.get('[data-test="period-year_change"]').trigger('click')
+    expect(wrapper.get('[data-test="period-year-save"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-test="period-year-end"]').setValue('2027-06-30')
+    expect(wrapper.get('[data-test="period-year-preview"]').text()).toContain('accounting.periods.year_change.long_period')
+    await wrapper.get('[data-test="period-year-end"]').setValue('2026-06-30')
+    expect(wrapper.get('[data-test="period-year-preview"]').text()).not.toContain('long_period')
+    await wrapper.get('[data-test="period-year-save"]').trigger('click')
+    await flushPromises()
+    expect(m.changePeriodYear).toHaveBeenCalledWith(6, { kind: 'year_change', ends_on: '2026-06-30', row_version: 1 })
+    expect(wrapper.find('[data-test="period-year-dialog"]').exists()).toBe(false)
+    expect(m.listPeriods).toHaveBeenCalledTimes(2)
+  })
+
+  it('likvidace pošle den vstupu, vrácení jen verzi období', async () => {
+    m.listPeriods.mockResolvedValue([{ ...period(6, 'open'), year_change: { ...allowed, role: 'before_liquidation', can_undo: true } }])
+    m.changePeriodYear.mockResolvedValue({ moved_entries: 0 })
+    m.undoPeriodYearChange.mockResolvedValue({ moved_entries: 0 })
+    const wrapper = await mountPage()
+    await wrapper.get('[data-test="period-liquidation"]').trigger('click')
+    const { default: DateInput } = await import('@/components/ui/DateInput.vue')
+    await wrapper.get('[data-test="period-year-dialog"]').getComponent(DateInput).vm.$emit('update:modelValue', '2026-04-15')
+    await wrapper.get('[data-test="period-year-save"]').trigger('click')
+    await flushPromises()
+    expect(m.changePeriodYear).toHaveBeenCalledWith(6, { kind: 'liquidation', entered_on: '2026-04-15', row_version: 1 })
+    await wrapper.get('[data-test="period-undo"]').trigger('click')
+    expect(wrapper.get('[data-test="period-year-dialog"]').text()).toContain('undo_liquidation')
+    await wrapper.get('[data-test="period-year-save"]').trigger('click')
+    await flushPromises()
+    expect(m.undoPeriodYearChange).toHaveBeenCalledWith(6, 1)
+  })
+
+  it.each(['closing_entries_exist', 'period_has_dependent_rows', 'period_not_open', 'period_label_data_exists', 'period_stock_method_start_locked'])(
+    'odmítnutí %s nechá dialog otevřený a nabídne cestu k opravě', async code => {
+      m.listPeriods.mockResolvedValue([{ ...period(6, 'open'), year_change: { ...allowed, can_undo: true } }])
+      m.undoPeriodYearChange.mockRejectedValue({ response: { status: 409, data: { error: { code, message: 'x' } } } })
+      const wrapper = await mountPage()
+      await wrapper.get('[data-test="period-undo"]').trigger('click')
+      await wrapper.get('[data-test="period-year-save"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-test="period-year-error"]').text()).toContain(`accounting.periods.year_change_errors.${code}`)
+      expect(wrapper.find('[data-test="period-year-fix"]').exists()).toBe(true)
+    })
+
+  it.each([
+    ['period_label_data_exists', { name: 'reports-income-tax', query: { type: 'po', year: '20262' } }],
+    ['closing_entries_exist', '/accounting/periods/7/closing'],
+  ])('vrácení zablokované navazujícím obdobím (%s) vede na něj, ne na období před změnou', async (code, target) => {
+    m.listPeriods.mockResolvedValue([{ ...period(6, 'open'), year_change: { ...allowed, can_undo: true } }])
+    m.undoPeriodYearChange.mockRejectedValue({ response: { status: 409, data: { error: { code, message: 'x', period_id: 7, fiscal_year: 20262 } } } })
+    const wrapper = await mountPage()
+    await wrapper.get('[data-test="period-undo"]').trigger('click')
+    await wrapper.get('[data-test="period-year-save"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="period-year-blocked"]').text()).toContain('blocked_by')
+    expect(wrapper.findAllComponents(RouterLink).find(link => link.attributes('data-test') === 'period-year-fix')?.props('to')).toEqual(target)
   })
 })
 

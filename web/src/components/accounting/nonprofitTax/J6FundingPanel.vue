@@ -16,6 +16,7 @@ import J6PeriodFundingStep from './J6PeriodFundingStep.vue'
 import J6SourceTable from './J6SourceTable.vue'
 import { journalLineLabel, money } from './j6Labels'
 import { contextMap, type J6SourceView } from './j6SourceView'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 /**
  * Fondy a skupiny financování (kotva, členové, doložená úprava z dřívějška) a použití prostředků
@@ -314,7 +315,7 @@ onMounted(() => { void load(null) })
         <select :value="pickPeriod ?? ''" data-test="pick-period" :class="formInput" class="mt-1"
           @change="choosePeriod(Number(($event.target as HTMLSelectElement).value) || null)">
           <option value="">{{ t('nonprofitTaxJ6.funding.thisPeriod') }}</option>
-          <option v-for="period in priorPeriods" :key="period.id" :value="period.id">{{ period.fiscal_year }}</option>
+          <option v-for="period in priorPeriods" :key="period.id" :value="period.id">{{ fiscalPeriodLabel(period.fiscal_year) }}</option>
         </select>
       </label>
       <J6SourceTable v-if="pickPeriod === null" :supplier-id="supplierId" :period-id="periodId" :draft-id="draft.id" :pick="pickSpec" :url-sync="false" :as-of="asOf"

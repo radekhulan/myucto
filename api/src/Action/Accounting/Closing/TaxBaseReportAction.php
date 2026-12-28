@@ -10,6 +10,7 @@ use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\Assets\DisposalResiduals;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Tax\Return\BookedAccountingDepreciation;
 use MyInvoice\Service\Tax\Return\SecuritiesSaleCostLimit;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -44,7 +45,7 @@ final class TaxBaseReportAction
         $supplierId = $this->currentSupplierId($request);
         if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
         $fiscalYear = (int) ($request->getQueryParams()['fiscal_year'] ?? 0);
-        if ($fiscalYear < 2000 || $fiscalYear > 2200) {
+        if (!FiscalPeriodKey::isValid($fiscalYear, 2000, 2200)) {
             return Json::error($response, 'validation_failed', 'fiscal_year je povinný (rozumný účetní rok).', 422);
         }
 

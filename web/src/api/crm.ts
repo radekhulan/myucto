@@ -299,6 +299,10 @@ export interface TaxCalendarItem {
   link: string
   /** Reporting period represented by this calendar item, when applicable. */
   period?: { year: number; month: number | null; quarter: number | null }
+  /** Termín platí jen za podmínky: přiznání podá daňový poradce, nebo má firma povinný audit. */
+  condition?: 'advisor_or_audit'
+  /** Kde se zastoupení a audit nastavují. */
+  condition_link?: string
   /** null u tax_advance (zálohy se "podávají" platbou — viz status). */
   submitted: boolean | null
   submitted_at?: string | null

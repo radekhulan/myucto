@@ -84,6 +84,26 @@ final class CrossCheckSuiteTest extends TestCase
         }
     }
 
+    /** Druhé období téhož roku: DPH a majetek patří kalendářnímu roku a kontrolují se u prvního období. */
+    public function testSecondPeriodOfYearDoesNotRepeatCalendarYearChecks(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->beginTransaction();
+        try {
+            $pdo->exec("INSERT INTO supplier (company_name, street, city, zip, email, country_id, default_currency_id, default_vat_rate_id, accounting_mode)
+                SELECT 'Syntetická firma', 'Zkušební 1', 'Vzorov', '10000', 'kontroly@example.com', country_id, default_currency_id, default_vat_rate_id, 'double_entry' FROM supplier ORDER BY id LIMIT 1");
+            $supplier = (int) $pdo->lastInsertId();
+            $pdo->exec("INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status)
+                VALUES ({$supplier}, 2026, '2026-01-01', '2026-04-14', 'open'), ({$supplier}, 20262, '2026-04-15', '2026-12-31', 'open')");
+            self::assertContains('vat_reconciliation', array_column($this->suite->run($supplier, 2026), 'check'));
+            $second = $this->suite->run($supplier, 20262);
+            self::assertSame(['accounting'], array_column($second, 'check'));
+            self::assertSame('Účetní křížové kontroly 2026/2', $second[0]['label']);
+        } finally {
+            $pdo->rollBack();
+        }
+    }
+
     /**
      * `closedYears()` je vstupem CI brány — kdyby vracelo prázdno tam, kde uzavřená
      * období jsou, brána by nekontrolovala nic a tvářila se zeleně.

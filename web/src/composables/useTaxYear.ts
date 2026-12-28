@@ -4,7 +4,8 @@ import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { getWindowSupplierScope } from '@/workspace/supplierContext'
 import { appIsoDate } from '@/utils/date'
-import { reportYearFromQuery } from './useReportPeriodQuery'
+import { fiscalPeriodYear } from '@/utils/accountingPeriod'
+import { fiscalPeriodFromQuery, reportYearFromQuery } from './useReportPeriodQuery'
 
 const PREFIX = 'myinvoice.year.'
 
@@ -17,17 +18,18 @@ function storageKey(group: string, scope: string): string {
   return `${PREFIX}${group}.${scope}`
 }
 
-export function readRememberedYear(group: string, scope: string): number | null {
+export function readRememberedYear(group: string, scope: string, periods = false): number | null {
   if (!group || !scope) return null
   try {
-    return reportYearFromQuery(localStorage.getItem(storageKey(group, scope)))
+    const key = fiscalPeriodFromQuery(localStorage.getItem(storageKey(group, scope)))
+    return key === null || periods ? key : fiscalPeriodYear(key)
   } catch {
     return null
   }
 }
 
 function rememberYear(group: string, scope: string, year: number): void {
-  if (!group || !scope || reportYearFromQuery(String(year)) === null) return
+  if (!group || !scope || fiscalPeriodFromQuery(String(year)) === null) return
   try {
     localStorage.setItem(storageKey(group, scope), String(year))
   } catch {
@@ -48,6 +50,8 @@ export interface YearQueryOptions {
    * stránky nezaplnilo adresu roky všech panelů.
    */
   writeDefault?: boolean
+  /** Stránka pracuje s účetním obdobím, takže rok může být i druhé období téhož roku (20262). */
+  periods?: boolean
 }
 
 /**
@@ -60,6 +64,7 @@ export function useYearQuery(options: YearQueryOptions): Ref<number> {
   const router = useRouter()
   const queryKey = options.queryKey ?? 'year'
   const group = options.remember ?? ''
+  const parse = options.periods ? fiscalPeriodFromQuery : reportYearFromQuery
 
   // Úložiště firmy a uživatele jen pro pamatovaný rok; bez skupiny stránka store nepotřebuje.
   function scope(): string {
@@ -71,7 +76,7 @@ export function useYearQuery(options: YearQueryOptions): Ref<number> {
   }
 
   function fallbackYear(): number {
-    return readRememberedYear(group, scope()) ?? options.fallback()
+    return readRememberedYear(group, scope(), options.periods) ?? options.fallback()
   }
 
   if (!route || !router) {
@@ -81,11 +86,11 @@ export function useYearQuery(options: YearQueryOptions): Ref<number> {
   }
 
   const ownPath = route.path
-  const year = ref(reportYearFromQuery(route.query[queryKey]) ?? fallbackYear())
+  const year = ref(parse(route.query[queryKey]) ?? fallbackYear())
 
   // Rozepsaný rok v číselném poli („20") do adresy nepatří; zapíše se až platný.
   function writeQuery(value: number): void {
-    if (route.path !== ownPath || reportYearFromQuery(String(value)) === null || route.query[queryKey] === String(value)) return
+    if (route.path !== ownPath || parse(String(value)) === null || route.query[queryKey] === String(value)) return
     void Promise.resolve(router.replace({ query: { ...route.query, [queryKey]: String(value) } })).catch(() => {})
   }
 
@@ -97,7 +102,7 @@ export function useYearQuery(options: YearQueryOptions): Ref<number> {
   // Stránka v KeepAlive vidí i cizí routy; reaguje jen na změnu vlastní adresy.
   watch(() => [route.path, route.query[queryKey]] as const, ([path, requested]) => {
     if (path !== ownPath) return
-    const selected = reportYearFromQuery(requested)
+    const selected = parse(requested)
     const next = selected ?? (requested === undefined ? fallbackYear() : null)
     if (next !== null && next !== year.value) year.value = next
     else if (selected === null) writeQuery(year.value)
@@ -111,6 +116,6 @@ export function useYearQuery(options: YearQueryOptions): Ref<number> {
  * z příjmů, odhad daně). Naposledy zvolený rok firmy má přednost před výchozím
  * rokem stránky, takže profil uložený pro rok X uvidí obě stránky pro týž rok.
  */
-export function useTaxYear(fallback: () => number): Ref<number> {
-  return useYearQuery({ fallback, remember: 'tax' })
+export function useTaxYear(fallback: () => number, periods = false): Ref<number> {
+  return useYearQuery({ fallback, remember: 'tax', periods })
 }

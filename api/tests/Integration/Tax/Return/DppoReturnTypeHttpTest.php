@@ -103,7 +103,7 @@ final class DppoReturnTypeHttpTest extends TestCase
         self::assertSame([422, 'validation_failed'], [$code, $error['error']['code'] ?? null]);
         self::assertNotSame($error['error']['message'], ErrorCatalog::lookup($error['error']['message'], 'en'));
 
-        foreach (['M', 'L', 'A'] as $type) {
+        foreach (['M', 'L', 'B', 'C', 'A'] as $type) {
             [$code, $draft] = $this->request('PUT', '2025/inputs', ['row_version' => $draft['return']['row_version'], 'inputs' => ['return_type' => $type]]);
             self::assertSame(200, $code, json_encode($draft, JSON_UNESCAPED_UNICODE));
             $keys = array_column($draft['prefinalize_check']['checks'], 'key');
@@ -184,9 +184,12 @@ final class DppoReturnTypeHttpTest extends TestCase
         self::assertSame([], self::typeNotices($this->upload('2025/reconcile', $filed)[1]['warnings']));
 
         [$code, $preview] = $this->upload('2025/filed-import/preview', str_replace('typ_dapdpp="M"', 'typ_dapdpp="B"', $filed));
+        self::assertSame([200, 'B'], [$code, $preview['proposed']['return_type'] ?? null]);
+
+        [$code, $preview] = $this->upload('2025/filed-import/preview', str_replace('typ_dapdpp="M"', 'typ_dapdpp="D"', $filed));
         self::assertSame(200, $code);
         self::assertArrayNotHasKey('return_type', $preview['proposed']);
-        self::assertNotSame([], array_filter($preview['notices'], static fn (string $n): bool => str_contains($n, 'vstupu do likvidace')));
+        self::assertNotSame([], array_filter($preview['notices'], static fn (string $n): bool => str_contains($n, 'zániku bez likvidace')));
     }
 
     /** @return array<string,array{0:string}> */

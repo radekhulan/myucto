@@ -10,6 +10,7 @@ import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { formatMoney } from '@/composables/useFormat'
 import { apiErrorMessage } from '@/api/errors'
 import { taxReturnApi, type TaxLossCard, type TaxLossRow, type TaxpayerType } from '@/api/taxReturn'
+import { fiscalPeriodLabel, fiscalPeriodYear } from '@/utils/accountingPeriod'
 
 const props = defineProps<{
   card: TaxLossCard
@@ -26,7 +27,7 @@ const open = ref(false)
 const editing = ref<number | null>(null)
 const busy = ref(false)
 const error = ref('')
-const form = reactive({ origin_year: props.year - 1, starts_on: '', ends_on: '', amount: 0, applied_before: 0, applied_until_year: null as number | null, reason: '' })
+const form = reactive({ origin_year: fiscalPeriodYear(props.year) - 1, starts_on: '', ends_on: '', amount: 0, applied_before: 0, applied_until_year: null as number | null, reason: '' })
 
 /** Období vzniku ve tvaru přiznávaného hospodářského roku; u kalendářního prázdné (doplní se celý rok). */
 function originBounds(year: number): { starts_on: string; ends_on: string } {
@@ -40,7 +41,7 @@ function originBounds(year: number): { starts_on: string; ends_on: string } {
 
 function startNew() {
   editing.value = null
-  Object.assign(form, { origin_year: props.year - 1, ...originBounds(props.year - 1), amount: 0, applied_before: 0, applied_until_year: null, reason: '' })
+  Object.assign(form, { origin_year: fiscalPeriodYear(props.year) - 1, ...originBounds(fiscalPeriodYear(props.year) - 1), amount: 0, applied_before: 0, applied_until_year: null, reason: '' })
   error.value = ''
   open.value = true
 }
@@ -82,7 +83,7 @@ async function submit() {
 }
 
 async function remove(l: TaxLossRow) {
-  if (!window.confirm(t('taxReturn.tax_losses_delete_confirm', { year: l.origin_year }))) return
+  if (!window.confirm(t('taxReturn.tax_losses_delete_confirm', { year: fiscalPeriodLabel(l.origin_year) }))) return
   busy.value = true
   error.value = ''
   try {
@@ -126,13 +127,13 @@ async function remove(l: TaxLossRow) {
         <tbody>
           <tr v-for="l in card.losses" :key="l.origin_year" class="border-t border-neutral-100">
             <td class="py-1 pr-3">
-              {{ l.origin_year }}
+              {{ fiscalPeriodLabel(l.origin_year) }}
               <span v-if="l.starts_on && l.ends_on && !(l.starts_on.endsWith('-01-01') && l.ends_on.endsWith('-12-31'))" class="block text-[11px] text-neutral-500">{{ l.starts_on }} – {{ l.ends_on }}</span>
             </td>
             <td class="py-1 pr-3 text-right font-mono">{{ formatMoney(l.amount, 'CZK') }}</td>
             <td class="py-1 pr-3 text-right font-mono text-neutral-500">{{ formatMoney(l.applied, 'CZK') }}</td>
             <td class="py-1 pr-3 text-right font-mono font-semibold">{{ formatMoney(l.remaining, 'CZK') }}</td>
-            <td class="py-1 pr-3 text-right">{{ l.expires_year }}</td>
+            <td class="py-1 pr-3 text-right">{{ fiscalPeriodLabel(l.expires_year) }}</td>
             <td class="py-1">
               <span v-if="l.applicable" class="text-[11px] px-1.5 py-0.5 rounded bg-success-50 text-success-700">{{ t('taxReturn.tax_losses_applicable') }}</span>
               <span v-else class="text-[11px] px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-500">{{ t('taxReturn.tax_losses_not_applicable') }}</span>

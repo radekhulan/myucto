@@ -82,6 +82,16 @@ describe('useYearQuery', () => {
     expect(year().value).toBe(2081)
   })
 
+  it('druhé období téhož roku (20262) přijme jen stránka účetních období, ostatní vezmou jeho rok', async () => {
+    const periods = await setup('/reports/vat-coefficient?year=20262', 'tax', { periods: true })
+    expect(periods.year().value).toBe(20262)
+    expect(localStorage.getItem('myinvoice.year.tax.5.3')).toBe('20262')
+    expect((await setup('/reports/vat-coefficient', 'tax', { periods: true })).year().value).toBe(20262)
+    expect((await setup('/reports/vat-coefficient', 'tax')).year().value).toBe(2026)
+    expect((await setup('/reports/vat-coefficient?year=20262')).year().value).toBe(2090)
+    expect((await setup('/reports/vat-coefficient?year=20261', undefined, { periods: true })).year().value).toBe(2090)
+  })
+
   it('falls back to the default year outside the router', () => {
     let year!: Ref<number>
     const Page = defineComponent({ setup() { year = useYearQuery({ fallback: () => 2079 }); return () => h('div') } })

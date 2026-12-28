@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Integration\Migration;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Migration\Pohoda\PohodaExport;
 use MyInvoice\Service\Migration\Pohoda\PohodaImporter;
@@ -104,6 +105,41 @@ final class PohodaFiscalYearTest extends TestCase
         self::assertNotContains('entry_date_outside_year', $codes, $this->explain($protocol));
         self::assertNotContains('fiscal_year_mismatch', $codes);
         self::assertContains('later_period', $codes);
+    }
+
+    /**
+     * Firma přešla 1. 7. 2026 na hospodářský rok, druhé období roku nese označení 20262. Doklad ze září přinesla už
+     * agenda prvního období, agenda hospodářského roku ho podruhé nezaloží.
+     */
+    public function testAgendaOfSecondPeriodOfYearRecognizesEntriesCarriedByTheFirst(): void
+    {
+        $supplierId = $this->supplier(1);
+        $periods = new AccountingPeriodRepository($this->db);
+        foreach ([[2025, '2025-01-01', '2025-12-31'], [2026, '2026-01-01', '2026-06-30'], [20262, '2026-07-01', '2027-06-30']] as $period) {
+            $periods->create($supplierId, ...$period);
+        }
+        $first = PohodaExport::open($this->agendaWithSeptemberEntry('y1', '2026-01-', '2025-12-'));
+        self::assertSame([20262], $first->counts($periods->fiscalCalendar($supplierId), 2026)['later_years']);
+        self::assertNotContains(2026, PohodaExport::open($this->agendaWithSeptemberEntry('y2', '2026-07-', '2026-06-'))
+            ->counts($periods->fiscalCalendar($supplierId), 2027)['later_years']);
+        $protocol = $this->importer->run($supplierId, $this->userId, $first, false);
+        self::assertSame(['2026-09-10|20262'], $this->entries($supplierId, "e.document_no = 'FI0002'"), $this->explain($protocol));
+
+        $next = $this->importer->run($supplierId, $this->userId, PohodaExport::open($this->tmp . '/y2/' . SyntheticPohodaExport::ICO . '_2026'), false);
+        self::assertContains('2026-07-01|20262', $this->entries($supplierId, "e.source_type = 'opening'"), $this->explain($next));
+        self::assertSame(['2026-09-10|20262'], $this->entries($supplierId, "e.document_no = 'FI0002'"), $this->explain($next));
+    }
+
+    private function agendaWithSeptemberEntry(string $folder, string $month, string $previousMonth): string
+    {
+        $dir = SyntheticPohodaExport::write($this->tmp . '/' . $folder);
+        foreach (glob($dir . '/*.xml') ?: [] as $file) {
+            file_put_contents($file, str_replace(['2026-01-', '2025-12-'], [$month, $previousMonth], (string) file_get_contents($file)));
+        }
+        $journal = $dir . '/01_ucetni_denik.xml';
+        $entry = (string) iconv('UTF-8', 'Windows-1250', self::entry('FI0002', 'Služba vložená společníkem', 200, '518000', '411000', '2026-09-10'));
+        file_put_contents($journal, str_replace('</lst:accountancy>', $entry . '</lst:accountancy>', (string) file_get_contents($journal)));
+        return $dir;
     }
 
     /** Firma s kalendářním rokem: agenda hospodářského roku převod zastaví s návrhem „srpen". */

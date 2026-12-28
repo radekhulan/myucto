@@ -8,8 +8,10 @@ use DateTimeImmutable;
 use MyInvoice\Http\GuardsAccountingMode;
 use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\AccountingSupplierSettingsRepository;
 use MyInvoice\Repository\FixedExchangeRateRepository;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Currency\CnbExchangeRateClient;
 use MyInvoice\Service\IpMatcher;
@@ -22,6 +24,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   GET    /api/accounting/fx-rate-settings                 — režim + pevné kurzy
  *   PUT    /api/accounting/fx-rate-settings                 — přepnutí režimu (účetní|admin)
  *   PUT    /api/accounting/fx-rate-settings/rates           — upsert pevného kurzu
+ *   PUT    /api/accounting/fx-rate-settings/annual-period   — od kterého období roční kurz platí po celé období
  *   DELETE /api/accounting/fx-rate-settings/rates/{id}      — smazání pevného kurzu
  *   GET    /api/accounting/fx-rate-settings/cnb-prefill     — návrh kurzu z ČNB (1. den období)
  *
@@ -42,6 +45,7 @@ final class FxRateSettingsAction
         private readonly ActivityLogger $activity,
         private readonly IpMatcher $ipMatcher,
         private readonly Connection $db,
+        private readonly AccountingPeriodRepository $periods,
     ) {}
 
     public function get(Request $request, Response $response): Response
@@ -53,7 +57,62 @@ final class FxRateSettingsAction
         return Json::ok($response, [
             'mode'  => $this->settings->getFxRateMode($supplierId),
             'rates' => $this->rates->list($supplierId, $year > 0 ? $year : null),
-        ]);
+        ] + $this->annualPeriods($supplierId));
+    }
+
+    /**
+     * Od kterého dne se roční kurz řídí účetním obdobím a z kterých období jde vybírat.
+     *
+     * @return array{annual_period_from:?string, annual_period_undecided:bool, periods:list<array{fiscal_year:int, label:string, starts_on:string, ends_on:string}>}
+     */
+    private function annualPeriods(int $supplierId): array
+    {
+        $from = $this->settings->getFxAnnualPeriodFrom($supplierId);
+        $snapshot = $this->periods->fiscalCalendarSnapshot($supplierId);
+        $calendar = $snapshot['calendar'];
+        $keys = array_map(static fn (array $p): int => (int) $p['fiscal_year'], $snapshot['periods']);
+        $current = $calendar->fiscalYearOfDate(date('Y-m-d'));
+        $keys = array_values(array_unique([...$keys, $current, $calendar->next($current)]));
+        usort($keys, static fn (int $a, int $b): int => FiscalPeriodKey::compare($b, $a));
+
+        return [
+            'annual_period_from' => $from === AccountingSupplierSettingsRepository::FX_ANNUAL_UNDECIDED ? null : $from,
+            'annual_period_undecided' => $from === AccountingSupplierSettingsRepository::FX_ANNUAL_UNDECIDED,
+            'periods' => array_map(static fn (int $key): array => [
+                'fiscal_year' => $key, 'label' => FiscalPeriodKey::label($key),
+                'starts_on' => $calendar->periodStart($key), 'ends_on' => $calendar->periodEnd($key),
+            ], $keys),
+        ];
+    }
+
+    /** Volba období, od kterého roční kurz platí po celé účetní období. Uložené doklady svůj kurz drží. */
+    public function setAnnualPeriod(Request $request, Response $response): Response
+    {
+        if (!$this->requireWrite($request, $response, $err)) return $err;
+        $supplierId = $this->currentSupplierId($request);
+        if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
+
+        $key = ((array) ($request->getParsedBody() ?? []))['fiscal_year'] ?? null;
+        $periods = array_column($this->annualPeriods($supplierId)['periods'], null, 'fiscal_year');
+        if (!is_int($key) || !isset($periods[$key])) {
+            return Json::error($response, 'validation_failed', 'Vyberte účetní období ze seznamu.', 422);
+        }
+        if ($this->settings->getFxAnnualPeriodFrom($supplierId) === null) {
+            return Json::error($response, 'annual_period_not_needed', 'Roční kurz už u téhle firmy platí po celá účetní období, není co přepínat.', 409);
+        }
+        $this->settings->setFxAnnualPeriodFrom($supplierId, $periods[$key]['starts_on']);
+        $this->activity->log(
+            'accounting.fx_annual_period_changed',
+            $this->userId($request),
+            'supplier',
+            $supplierId,
+            ['fiscal_year' => $key, 'from' => $periods[$key]['starts_on']],
+            $this->ipMatcher->clientIpFromRequest($request->getServerParams()),
+            $request->getHeaderLine('User-Agent'),
+            $supplierId,
+        );
+
+        return Json::ok($response, $this->annualPeriods($supplierId));
     }
 
     public function updateMode(Request $request, Response $response): Response
@@ -136,16 +195,15 @@ final class FxRateSettingsAction
         if (!preg_match('/^[A-Z]{3}$/', $currency) || $currency === 'CZK') {
             return Json::error($response, 'validation_failed', 'currency musí být ISO kód měny (např. EUR).', 422);
         }
-        if ($year < 2000 || $year > 2100) {
-            return Json::error($response, 'validation_failed', 'fiscal_year je mimo rozsah.', 422);
-        }
         if ($month < 0 || $month > 12) {
             return Json::error($response, 'validation_failed', 'month musí být 0 (roční) nebo 1..12.', 422);
         }
 
-        $firstDay = $month >= 1
-            ? sprintf('%04d-%02d-01', $year, $month)
-            : sprintf('%04d-01-01', $year);
+        if (!self::validYear($year, $month)) {
+            return Json::error($response, 'validation_failed', 'fiscal_year je mimo rozsah.', 422);
+        }
+
+        $firstDay = $month >= 1 ? sprintf('%04d-%02d-01', $year, $month) : $this->periods->fiscalCalendar($supplierId)->periodStart($year);
         $result = $this->cnb->getRate($currency, new DateTimeImmutable($firstDay));
         if ($result === null) {
             return Json::error($response, 'rate_unavailable', 'ČNB kurz pro ' . $currency . ' k ' . $firstDay . ' není dostupný.', 404);
@@ -157,6 +215,12 @@ final class FxRateSettingsAction
             'rate_date'     => (string) $result['rate_date'],
             'fallback_used' => (bool) $result['fallback_used'],
         ]);
+    }
+
+    /** Roční kurz patří k účetnímu období, i k druhému téhož roku (2026/2); měsíční ke kalendářnímu roku. */
+    private static function validYear(int $year, int $month): bool
+    {
+        return FiscalPeriodKey::isValid($year, 2000, 2100) && ($month === 0 || !FiscalPeriodKey::isPart($year));
     }
 
     /**
@@ -171,11 +235,11 @@ final class FxRateSettingsAction
             return null;
         }
         $year = (int) ($body['fiscal_year'] ?? 0);
-        if ($year < 2000 || $year > 2100) {
+        $month = (int) ($body['month'] ?? 0);
+        if (!self::validYear($year, $month)) {
             $err = Json::error($response, 'validation_failed', 'fiscal_year je mimo rozsah.', 422);
             return null;
         }
-        $month = (int) ($body['month'] ?? 0);
         if ($month < 0 || $month > 12) {
             $err = Json::error($response, 'validation_failed', 'month musí být 0 (roční) nebo 1..12.', 422);
             return null;

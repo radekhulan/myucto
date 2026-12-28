@@ -12,6 +12,7 @@ import { useDemoMode } from '@/composables/useDemoMode'
 import { formatDate, formatMoney, formatNumber } from '@/composables/useFormat'
 import { useToast } from '@/composables/useToast'
 import { appIsoDate, isCalendarIsoDate } from '@/utils/date'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 const props = defineProps<{
   supplierId: number
@@ -63,7 +64,7 @@ type Blocker = StockFifoAccountingPreview['blockers'][number]
 function localizedBlocker(blocker: Blocker): string {
   if (blocker.code === 'period_start_required' && blocker.reason) {
     const key = `stock.settings.fifo_accounting.blockers.period_${blocker.reason}`
-    if (te(key)) return t(key, { year: blocker.fiscal_year ?? '', date: blocker.starts_on ? formatDate(blocker.starts_on) : '' })
+    if (te(key)) return t(key, { year: fiscalPeriodLabel(blocker.fiscal_year), date: blocker.starts_on ? formatDate(blocker.starts_on) : '' })
   }
   const key = `stock.settings.fifo_accounting.blockers.${blocker.code}`
   return te(key) ? t(key, { count: blocker.count ?? 0 }) : t('stock.settings.fifo_accounting.blocked_unknown')
@@ -218,7 +219,7 @@ async function activate() {
           <li v-for="blocker in preview.blockers" :key="blocker.code">
             {{ localizedBlocker(blocker) }}
             <RouterLink v-if="periodLink(blocker)" :to="periodLink(blocker)!" class="ml-1 font-medium underline" data-test="stock-fifo-accounting-period-link">
-              {{ blocker.reason === 'missing' ? t('stock.settings.fifo_accounting.create_period', { year: blocker.fiscal_year }) : t('stock.settings.fifo_accounting.open_periods') }}
+              {{ blocker.reason === 'missing' ? t('stock.settings.fifo_accounting.create_period', { year: fiscalPeriodLabel(blocker.fiscal_year) }) : t('stock.settings.fifo_accounting.open_periods') }}
             </RouterLink>
             <button v-else-if="blocker.code === 'period_start_required' && blocker.reason === 'not_start' && blocker.starts_on" type="button"
               class="ml-1 cursor-pointer font-medium underline" data-test="stock-fifo-accounting-use-start" @click="usePeriodStart(blocker)">
@@ -245,7 +246,7 @@ async function activate() {
       <li v-for="blocker in activationBlockers" :key="blocker.code">
             {{ localizedBlocker(blocker) }}
             <RouterLink v-if="periodLink(blocker)" :to="periodLink(blocker)!" class="ml-1 font-medium underline" data-test="stock-fifo-accounting-period-link">
-              {{ blocker.reason === 'missing' ? t('stock.settings.fifo_accounting.create_period', { year: blocker.fiscal_year }) : t('stock.settings.fifo_accounting.open_periods') }}
+              {{ blocker.reason === 'missing' ? t('stock.settings.fifo_accounting.create_period', { year: fiscalPeriodLabel(blocker.fiscal_year) }) : t('stock.settings.fifo_accounting.open_periods') }}
             </RouterLink>
             <button v-else-if="blocker.code === 'period_start_required' && blocker.reason === 'not_start' && blocker.starts_on" type="button"
               class="ml-1 cursor-pointer font-medium underline" data-test="stock-fifo-accounting-use-start" @click="usePeriodStart(blocker)">

@@ -9,6 +9,7 @@ use MyInvoice\Repository\AccountingFrameworkRepository;
 use MyInvoice\Repository\AccountingModeRepository;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoAcceptanceService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoFilingGate;
 
@@ -39,7 +40,7 @@ final class AccountingDecreeService
     public function forYear(int $supplierId, int $year): string
     {
         $period = (new AccountingPeriodRepository($this->db))->findByYear($supplierId, $year);
-        return $this->forDate($supplierId, (string) ($period['starts_on'] ?? sprintf('%04d-01-01', $year)));
+        return $this->forDate($supplierId, (string) ($period['starts_on'] ?? sprintf('%04d-01-01', FiscalPeriodKey::year($year))));
     }
 
     public function assertDppoSupported(int $supplierId, int $year, string $operation = Dppo504CapabilityService::COMPUTE): string
@@ -51,8 +52,8 @@ final class AccountingDecreeService
             : DppoReturnType::REGULAR;
         return $this->assertDppoPeriodSupported(
             $supplierId,
-            (string) ($period['starts_on'] ?? sprintf('%04d-01-01', $year)),
-            (string) ($period['ends_on'] ?? sprintf('%04d-12-31', $year)),
+            (string) ($period['starts_on'] ?? sprintf('%04d-01-01', FiscalPeriodKey::year($year))),
+            (string) ($period['ends_on'] ?? sprintf('%04d-12-31', FiscalPeriodKey::year($year))),
             $operation,
             $returnType,
         );

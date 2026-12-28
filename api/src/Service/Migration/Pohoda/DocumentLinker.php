@@ -120,7 +120,7 @@ final class DocumentLinker
                         $p->count(self::STEP_LINK, 'renumbered_entry');
                     }
                 }
-                $entries = self::agendaEntries($all, $year, $yearStart, $docType === 'bank');
+                $entries = self::agendaEntries($all, $year, $yearStart, $docType === 'bank', $ctx->previousYear());
                 if (count($entries) < count($all)) {
                     $this->dropForeignLinks($ctx->supplierId, $retype ?? $sourceType, $docType, (int) $docId,
                         array_values(array_diff(array_column($all, 'id'), array_column($entries, 'id'))));
@@ -683,7 +683,7 @@ final class DocumentLinker
         $provenRevaluations = [];
         foreach ($ctx->invoiceRevaluations as $type => $documents) {
             foreach ($documents as $id => $revaluations) {
-                $entries = $fxLinks->entries($ctx->supplierId, $ctx->year(), $revaluations);
+                $entries = $fxLinks->entries($ctx->supplierId, $ctx->year(), $revaluations, $ctx->previousYear());
                 if ($entries === null) {
                     $p->warn(self::STEP_PAYMENTS, 'invoice_fx_revaluation_unresolved',
                         "Přecenění dokladu {$type} #{$id}: původní zápis se nepodařilo ověřit.");
@@ -2081,14 +2081,16 @@ final class DocumentLinker
     private function journalIndex(int $supplierId, ?int $year = null, ?FiscalCalendar $calendar = null, ?callable $inScope = null): array
     {
         $index = [];
-        $yearStart = $year !== null ? ($calendar ?? FiscalCalendar::calendar())->periodStart($year) : '';
+        $calendar ??= FiscalCalendar::calendar();
+        $yearStart = $year !== null ? $calendar->periodStart($year) : '';
+        $previousYear = $year !== null ? $calendar->before($year) : 0;
         foreach ($this->map->all($supplierId, PohodaImportRepository::KIND_JOURNAL_ENTRY) as $key => $entryId) {
             $parts = explode('|', (string) $key);
             if (count($parts) < 4 || $parts[2] === '') {
                 continue; // otevírací zápis "rok|PS"
             }
             [$agenda, $source, $number, $date] = $parts;
-            if (($year !== null && !self::inAgendaYear((int) $agenda, $date, $year, $yearStart)) || ($inScope !== null && !$inScope($date))) {
+            if (($year !== null && !self::inAgendaYear((int) $agenda, $date, $year, $yearStart, $previousYear)) || ($inScope !== null && !$inScope($date))) {
                 continue;
             }
             $index[$source][$number][$date . '|' . str_pad((string) $entryId, 12, '0', STR_PAD_LEFT)] = ['year' => (int) $agenda, 'date' => $date, 'id' => $entryId];
@@ -2105,11 +2107,11 @@ final class DocumentLinker
     /**
      * Zápis převedený z agendy roku `$entryYear` patří do agendy roku `$year`. Deník agendy
      * vede i doklady po konci jejího roku, takže zápis roku `$year` mohla přinést už agenda
-     * minulého roku.
+     * minulého roku. `$previousYear` je označení předchozího období, má-li rok firmy víc období.
      */
-    public static function inAgendaYear(int $entryYear, string $date, int $year, string $yearStart): bool
+    public static function inAgendaYear(int $entryYear, string $date, int $year, string $yearStart, ?int $previousYear = null): bool
     {
-        return $entryYear === $year || ($entryYear === $year - 1 && $date >= $yearStart);
+        return $entryYear === $year || ($entryYear === ($previousYear ?? $year - 1) && $date >= $yearStart);
     }
 
     /**
@@ -2122,9 +2124,9 @@ final class DocumentLinker
      * @param list<array{year:int,date:string,id:int}> $entries
      * @return list<array{year:int,date:string,id:int}>
      */
-    public static function agendaEntries(array $entries, int $year, string $yearStart, bool $strict = false): array
+    public static function agendaEntries(array $entries, int $year, string $yearStart, bool $strict = false, ?int $previousYear = null): array
     {
-        $own = array_values(array_filter($entries, static fn (array $e): bool => self::inAgendaYear($e['year'], $e['date'], $year, $yearStart)));
+        $own = array_values(array_filter($entries, static fn (array $e): bool => self::inAgendaYear($e['year'], $e['date'], $year, $yearStart, $previousYear)));
         return $own !== [] || $strict ? $own : $entries;
     }
 

@@ -9,6 +9,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingModeRepository;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Service\Tax\DpfoCalculator;
@@ -66,8 +67,8 @@ final class PreFinalizeCheckService
         $podklady = $computation['podklady'];
         $isDoubleEntry = $type === 'po' || ($podklady['accounting_mode'] ?? '') === 'double_entry';
         $period = $this->periods->findByYear($supplierId, $year);
-        $startsOn = $period !== null ? (string) $period['starts_on'] : sprintf('%04d-01-01', $year);
-        $endsOn = $period !== null ? (string) $period['ends_on'] : sprintf('%04d-12-31', $year);
+        $startsOn = $period !== null ? (string) $period['starts_on'] : sprintf('%04d-01-01', FiscalPeriodKey::year($year));
+        $endsOn = $period !== null ? (string) $period['ends_on'] : sprintf('%04d-12-31', FiscalPeriodKey::year($year));
         if ($type === 'po') {
             $podklady['accounting_decree'] = (new AccountingDecreeService($this->db))->forDate($supplierId, $startsOn);
         }

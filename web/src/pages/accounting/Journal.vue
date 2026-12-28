@@ -74,7 +74,7 @@ import LockedPeriodAckModal from '@/components/accounting/LockedPeriodAckModal.v
 import { useLockedPeriodAck } from '@/composables/useLockedPeriodAck'
 import { journalSourceLink, journalSourceRefLabel } from '@/utils/journalSourceLink'
 import { compactJournalDescription, journalDescriptionWithFallback } from '@/utils/journalDescription'
-import { findAccountingPeriod } from '@/utils/accountingPeriod'
+import { findAccountingPeriod, fiscalPeriodLabel } from '@/utils/accountingPeriod'
 import DateInput from '@/components/ui/DateInput.vue'
 import DimensionReportFilters from '@/components/dimensions/DimensionReportFilters.vue'
 import { dimensionFilterChip, dimensionValueIdsParam, parseDimensionValueIds } from '@/utils/dimensionFilter'
@@ -567,7 +567,7 @@ const filterChips = computed<FilterChip[]>(() => {
   if (filters.document_no) chips.push({ key: 'document_no', label: t('accounting.journal.filter_document_no'), value: filters.document_no })
   if (filters.period_id !== '') {
     const p = periods.value.find(x => x.id === filters.period_id)
-    if (p) chips.push({ key: 'period', value: String(p.fiscal_year) })
+    if (p) chips.push({ key: 'period', value: fiscalPeriodLabel(p.fiscal_year) })
   }
   if (filters.date_from || filters.date_to) {
     chips.push({ key: 'dates', value: `${filters.date_from ? formatDate(filters.date_from) : '…'} – ${filters.date_to ? formatDate(filters.date_to) : '…'}` })
@@ -1430,7 +1430,7 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
           <select v-model="filters.period_id" @change="onPeriodChange"
             class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
             <option value="">{{ t('common.all') }}</option>
-            <option v-for="p in periods" :key="p.id" :value="p.id">{{ p.fiscal_year }}</option>
+            <option v-for="p in periods" :key="p.id" :value="p.id">{{ fiscalPeriodLabel(p.fiscal_year) }}</option>
           </select>
         </div>
         <div>

@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Tax\Return;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
 
@@ -149,10 +150,10 @@ final class UnpaidLiabilityService
         $laterDocuments = array_filter($rows, static fn (array $r): bool => $r['later_movement_year'] !== null);
         if ($laterDocuments !== []) {
             $warnings[] = sprintf(
-                'U %d dluhů je připočtení nebo snížení zaevidované až v pozdějším roce, za rok %d se proto znovu '
+                'U %d dluhů je připočtení nebo snížení zaevidované až v pozdějším roce, za rok %s se proto znovu '
                     . 'nenavrhuje (%s). Případný rozdíl opravte dodatečným přiznáním za tento rok.',
                 count($laterDocuments),
-                $fiscalYear,
+                FiscalPeriodKey::label($fiscalYear),
                 implode(', ', array_map(
                     static fn (array $r): string => $r['vendor_invoice_number'] !== '' ? $r['vendor_invoice_number'] : '#' . $r['purchase_invoice_id'],
                     array_slice($laterDocuments, 0, 20),
@@ -264,22 +265,23 @@ final class UnpaidLiabilityService
             return [[], []];
         }
         $ph = implode(',', array_fill(0, count($invoiceIds), '?'));
+        $ordinal = FiscalPeriodKey::sqlOrdinal('fiscal_year');
         $stmt = $this->db->pdo()->prepare(
             "SELECT purchase_invoice_id,
-                    SUM(CASE WHEN fiscal_year > ? THEN 0 WHEN movement = 'increase' THEN amount ELSE -amount END) AS net,
-                    MAX(CASE WHEN fiscal_year > ? THEN fiscal_year END) AS later_year
+                    SUM(CASE WHEN {$ordinal} > ? THEN 0 WHEN movement = 'increase' THEN amount ELSE -amount END) AS net,
+                    MAX(CASE WHEN {$ordinal} > ? THEN {$ordinal} END) AS later_ordinal
                FROM tax_unpaid_liability_addbacks
               WHERE supplier_id = ? AND purchase_invoice_id IN ({$ph})
            GROUP BY purchase_invoice_id"
         );
-        $stmt->execute(array_merge([$fiscalYear, $fiscalYear, $supplierId], $invoiceIds));
+        $stmt->execute(array_merge([FiscalPeriodKey::ordinal($fiscalYear), FiscalPeriodKey::ordinal($fiscalYear), $supplierId], $invoiceIds));
 
         $out = [];
         $later = [];
         foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
             $out[(int) $r['purchase_invoice_id']] = round((float) $r['net'], 2);
-            if ($r['later_year'] !== null) {
-                $later[(int) $r['purchase_invoice_id']] = (int) $r['later_year'];
+            if ($r['later_ordinal'] !== null) {
+                $later[(int) $r['purchase_invoice_id']] = FiscalPeriodKey::fromOrdinal((int) $r['later_ordinal']);
             }
         }
 

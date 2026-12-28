@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use PDO;
 
 /**
@@ -16,6 +17,9 @@ use PDO;
  */
 final class AccountingSupplierSettingsRepository
 {
+    /** Hodnota `fx_annual_period_from`, dokud firma nezvolí období, od kterého roční kurz platí po celé účetní období. */
+    public const FX_ANNUAL_UNDECIDED = '9999-12-31';
+
     public function __construct(private readonly Connection $db) {}
 
     /**
@@ -168,7 +172,7 @@ final class AccountingSupplierSettingsRepository
             return false;
         }
 
-        return $row['tax_authority_offset_from_year'] === null || (int) $row['tax_authority_offset_from_year'] <= $fiscalYear;
+        return $row['tax_authority_offset_from_year'] === null || (int) $row['tax_authority_offset_from_year'] <= FiscalPeriodKey::year($fiscalYear);
     }
 
     /** Partial upsert jen těchto dvou sloupců. */
@@ -229,6 +233,24 @@ final class AccountingSupplierSettingsRepository
              VALUES (?, ?)
              ON DUPLICATE KEY UPDATE fx_rate_mode = VALUES(fx_rate_mode)'
         )->execute([$supplierId, $mode]);
+    }
+
+    /**
+     * Den, od kterého roční pevný kurz platí po celé účetní období. Null = vždy, {@see FX_ANNUAL_UNDECIDED} = firma
+     * s hospodářským rokem má roční kurzy podle kalendářních let a období změny ještě nezvolila.
+     */
+    public function getFxAnnualPeriodFrom(int $supplierId): ?string
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT fx_annual_period_from FROM accounting_supplier_settings WHERE supplier_id = ?');
+        $stmt->execute([$supplierId]);
+        $v = $stmt->fetchColumn();
+        return ($v === false || $v === null) ? null : (string) $v;
+    }
+
+    public function setFxAnnualPeriodFrom(int $supplierId, string $date): void
+    {
+        $this->db->pdo()->prepare('UPDATE accounting_supplier_settings SET fx_annual_period_from = ? WHERE supplier_id = ?')
+            ->execute([$date, $supplierId]);
     }
 
     /**

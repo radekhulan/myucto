@@ -364,7 +364,7 @@ final class OtherItemImporter
         foreach ($sources['journal'] as $journalKey => $entryId) {
             $parts = explode('|', (string) $journalKey, 4);
             if (count($parts) === 4 && $parts[1] === $source && $parts[2] === $number
-                && (int) $parts[0] >= $ctx->year() - 1 && (int) $parts[0] <= $ctx->year() && !$ctx->skipsDate($parts[3])) {
+                && in_array((int) $parts[0], [$ctx->previousYear(), $ctx->year()], true) && !$ctx->skipsDate($parts[3])) {
                 $candidates[] = ['year' => (int) $parts[0], 'date' => $parts[3], 'id' => (int) $entryId];
             }
         }
@@ -372,13 +372,13 @@ final class OtherItemImporter
             // Doklad přečíslovaný po zaúčtování: zápis nese původní číslo ({@see PohodaJournal::renumberedEntries()}).
             [$bySource, $numbers] = $this->renumberingIndex($ctx, $sources['journal'], $agenda, $source);
             foreach (PohodaJournal::renumberedEntries($bySource, $number, array_values(array_filter([$issued, $accounting])), $numbers) as $entry) {
-                if ($entry['year'] >= $ctx->year() - 1 && $entry['year'] <= $ctx->year() && !$ctx->skipsDate($entry['date'])) {
+                if (in_array($entry['year'], [$ctx->previousYear(), $ctx->year()], true) && !$ctx->skipsDate($entry['date'])) {
                     $candidates[] = $entry;
                 }
             }
         }
         // Stejné číslo dokladu v minulé agendě je jiný doklad ({@see DocumentLinker::agendaEntries()}).
-        $entries = array_fill_keys(array_column(DocumentLinker::agendaEntries($candidates, $ctx->year(), $ctx->calendar->periodStart($ctx->year())), 'id'), true);
+        $entries = array_fill_keys(array_column(DocumentLinker::agendaEntries($candidates, $ctx->year(), $ctx->calendar->periodStart($ctx->year()), previousYear: $ctx->previousYear()), 'id'), true);
         $plan['entries'] = array_map('intval', array_keys($entries));
         [$candidate, $rejection] = self::assess($record, $agenda, $ctx->vat);
         $plan['candidate'] = $candidate;

@@ -29,6 +29,7 @@ import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { btnFilled, btnOutline, btnIconSm, ICONS } from '@/components/ui/buttonStyles'
 import { useAuthStore } from '@/stores/auth'
+import { fiscalPeriodLabel, fiscalPeriodYear } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -80,7 +81,7 @@ function keyOf(o: StatementOverride): string {
 }
 
 /** Účetní období editoru — tabulka účtů ukazuje výjimky platné v něm. */
-const year = computed<number | null>(() => overview.value?.period.fiscal_year ?? null)
+const year = computed<number | null>(() => overview.value ? fiscalPeriodYear(overview.value.period.fiscal_year) : null)
 
 function validIn(o: StatementOverride): boolean {
   const y = year.value
@@ -292,7 +293,7 @@ function yearsLabel(from: number | null, to: number | null): string {
 function gapPeriod(gap: OneSided): AccountingPeriod | undefined {
   const inGap = (y: number) => (gap.valid_from_year == null || y >= gap.valid_from_year) && (gap.valid_to_year == null || y <= gap.valid_to_year)
   if (year.value !== null && inGap(year.value)) return undefined
-  return periods.value.find(p => inGap(p.fiscal_year))
+  return periods.value.find(p => inGap(fiscalPeriodYear(p.fiscal_year)))
 }
 
 function openPeriod(id: number) {
@@ -515,7 +516,7 @@ onMounted(async () => {
       </div>
       <div class="flex items-center gap-2 flex-wrap">
         <select v-model.number="periodId" data-test="period" class="h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm" @change="load">
-          <option v-for="p in periods" :key="p.id" :value="p.id">{{ p.fiscal_year }}</option>
+          <option v-for="p in periods" :key="p.id" :value="p.id">{{ fiscalPeriodLabel(p.fiscal_year) }}</option>
         </select>
         <ActionBar :actions="actions" />
       </div>
@@ -550,7 +551,7 @@ onMounted(async () => {
           <span>{{ t(`accounting.statements.mapping.one_sided_${gap.missing_side}`, { account: gap.account_prefix, years: yearsLabel(gap.valid_from_year, gap.valid_to_year) }) }}</span>
           <button v-if="gapPeriod(gap)" type="button" :class="btnOutline('primary')" data-test="one-sided-open" @click="openPeriod(gapPeriod(gap)!.id)">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.eye" /></svg>
-            {{ t('accounting.statements.mapping.one_sided_open', { year: gapPeriod(gap)!.fiscal_year }) }}
+            {{ t('accounting.statements.mapping.one_sided_open', { year: fiscalPeriodLabel(gapPeriod(gap)!.fiscal_year) }) }}
           </button>
         </li>
       </ul>

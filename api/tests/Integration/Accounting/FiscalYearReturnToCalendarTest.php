@@ -245,7 +245,7 @@ final class FiscalYearReturnToCalendarTest extends TestCase
         }
     }
 
-    /** Dvě období začínající v témže roce by sdílela označení; uzávěrka nesmí otevřít sama sebe. */
+    /** Druhé období začínající v témže roce dostane označení s pořadím; uzávěrka nesmí otevřít sama sebe. */
     public function testClosingNeverOpensThePeriodItIsClosing(): void
     {
         $this->db->pdo()->prepare('UPDATE supplier SET fiscal_year_start_month = 1 WHERE id = ?')->execute([$this->supplierId]);
@@ -257,25 +257,29 @@ final class FiscalYearReturnToCalendarTest extends TestCase
         $this->driveClose($id);
         $this->closing->closeBooks($this->supplierId, $id, $this->rv($id), $this->meta());
 
-        try {
-            $this->closing->openNext($this->supplierId, $id, $this->rv($id), $this->meta());
-            self::fail('Otevření mělo skončit chybou.');
-        } catch (ClosingException $e) {
-            self::assertSame('next_period_label_taken', $e->errorCode);
-        }
-        self::assertCount(1, $this->periods->listForTenant($this->supplierId));
+        $this->closing->openNext($this->supplierId, $id, $this->rv($id), $this->meta());
+        self::assertSame([[2097, '2097-01-01', '2097-06-30'], [20972, '2097-07-01', '2098-06-30']], $this->bounds());
+        self::assertTrue($this->periods->fiscalCalendar($this->supplierId)->isTransitional(2097));
     }
 
-    public function testSwitchFromCalendarToFiscalYearIsRefusedWithReason(): void
+    public function testSecondPeriodOfSameYearGetsLabelWithPart(): void
     {
         $this->db->pdo()->prepare('UPDATE supplier SET fiscal_year_start_month = 1 WHERE id = ?')->execute([$this->supplierId]);
         $this->periods->create($this->supplierId, 2097, '2097-01-01', '2097-06-30');
 
         $next = $this->create(2097, '2097-07-01', '2098-06-30');
-        self::assertSame([409, 'next_period_label_taken'], [$next['status'], $next['body']['error']['code']]);
+        self::assertSame([201, 20972], [$next['status'], $next['body']['fiscal_year'] ?? $next['body']]);
 
         $same = $this->create(2097, '2097-01-01', '2097-12-31');
         self::assertSame([409, 'duplicate_period'], [$same['status'], $same['body']['error']['code']]);
+    }
+
+    /** @return list<array{0:int,1:string,2:string}> */
+    private function bounds(): array
+    {
+        $rows = array_map(static fn (array $p): array => [(int) $p['fiscal_year'], (string) $p['starts_on'], (string) $p['ends_on']], $this->periods->listForTenant($this->supplierId));
+        usort($rows, static fn (array $a, array $b): int => strcmp($a[1], $b[1]));
+        return $rows;
     }
 
     private function asset(string $method, string $inUse): int

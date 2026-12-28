@@ -225,7 +225,7 @@ final class AccountingPeriodProvisioner
     {
         $calendar = $this->periods->fiscalCalendar($supplierId);
         $fiscalYear = $calendar->fiscalYearOfDate($date);
-        if ($fiscalYear < self::MIN_FISCAL_YEAR || $fiscalYear > self::MAX_FISCAL_YEAR) {
+        if (!FiscalPeriodKey::isValid($fiscalYear, self::MIN_FISCAL_YEAR, self::MAX_FISCAL_YEAR)) {
             return null;
         }
         return [

@@ -806,7 +806,7 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
       })
 
       it.each([
-        ['generateAdvances', { year: 2026, n: 4 }], ['generateAdvancesForPeriod', { year: 2025, n: 25 }],
+        ['generateAdvances', { year: '2026', n: 4 }], ['generateAdvancesForPeriod', { year: '2025', n: 25 }],
       ] as const)('%s ohlásí rok a počet předpisů', async (action, params) => {
         const w = await mountPage(makeState('po'))
         await (w.vm as unknown as Page)[action]()
@@ -879,7 +879,7 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
         m.matchAdvances.mockResolvedValue({ ...matched, matched: 0, suggested: 1, skipped_existing: [], details: [suggestion] })
         const { w, page } = await matchedPage()
         expect(w.text()).toContain('taxReturn.advances_suggested_previous')
-        expect(m.texts).toContainEqual(['taxReturn.advances_suggested_previous', { previous: 2024, year: 2025 }])
+        expect(m.texts).toContainEqual(['taxReturn.advances_suggested_previous', { previous: '2024', year: '2025' }])
         m.advances.mockResolvedValue({ schedules: [row(9, '2025-03-17')] })
         await page.matchAdvances()
         await flushPromises()
@@ -892,7 +892,7 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
         const w = await mountPage(makeState('po'))
         await (w.vm as unknown as Page).generateAdvances()
         await flushPromises()
-        expect(m.texts).toContainEqual(['taxReturn.advances_generated_none', { year: 2026 }])
+        expect(m.texts).toContainEqual(['taxReturn.advances_generated_none', { year: '2026' }])
       })
 
       it('když se předpisy neobnoví, netvrdí, že není co párovat', async () => {

@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Accounting\Reports;
 
 use MyInvoice\Repository\StatementDefinitionRepository;
 use MyInvoice\Repository\StatementOverrideRepository;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 
 /**
  * Jediné místo, kde vzniká mapa účtů pro výkaz konkrétní firmy:
@@ -79,6 +80,7 @@ final class StatementMapResolver
         if ($year === null) {
             return $overrides;
         }
+        $year = FiscalPeriodKey::year($year);
 
         return array_values(array_filter(
             $overrides,

@@ -14,10 +14,12 @@ use MyInvoice\Repository\TaxReturnRepository;
  * ({@see EpoFormPeriods::dppoFormCode()}), název souboru, upozornění i sestavu.
  *
  * Pokyny k položce 04 (DPPDP9 i DPPD10): A za zdaňovací období, L za období předcházející změně
- * zdaňovacího období, M za období počínající dnem vzniku poplatníka bez ohledu na jeho délku.
- * Ostatní typy (likvidace, insolvence, přeměny) aplikace nesestavuje.
+ * zdaňovacího období, M za období počínající dnem vzniku poplatníka bez ohledu na jeho délku,
+ * B při vstupu do likvidace (část období před ním), C v průběhu likvidace.
+ * Ostatní typy (likvidační zůstatek, insolvence, přeměny) aplikace nesestavuje.
  *
- * Volba uživatele má přednost. Bez ní se M použije jen tehdy, když první účetní období v aplikaci
+ * Volba uživatele má přednost. Bez ní se L a B poznají podle navazujících účetních období, C podle dne
+ * vstupu do likvidace a M se použije jen tehdy, když první účetní období v aplikaci
  * začíná dnem vzniku firmy podle ARES. Jinak zůstane A; nejde-li vznik ověřit, `needs_choice`.
  */
 final class DppoReturnType
@@ -25,8 +27,10 @@ final class DppoReturnType
     public const REGULAR = 'A';
     public const PERIOD_CHANGE = 'L';
     public const FOUNDATION = 'M';
+    public const LIQUIDATION_ENTRY = 'B';
+    public const LIQUIDATION = 'C';
     /** @var list<string> */
-    public const CHOICES = [self::REGULAR, self::FOUNDATION, self::PERIOD_CHANGE];
+    public const CHOICES = [self::REGULAR, self::FOUNDATION, self::PERIOD_CHANGE, self::LIQUIDATION_ENTRY, self::LIQUIDATION];
 
     public const DIFFERS = 'Podané přiznání má jiný typ přiznání (položka 04) než přiznání v aplikaci. Ověřte pole Typ přiznání v úpravách přiznání. Podané přiznání / aplikace: ';
 
@@ -51,6 +55,10 @@ final class DppoReturnType
                 return $state($stored['return_type'], 'input');
             }
         }
+        $byPeriods = $period === null ? null : $this->byPeriods($supplierId, $period);
+        if ($byPeriods !== null) {
+            return $state($byPeriods, 'periods');
+        }
         if (!$first) {
             return $state(self::REGULAR, 'default');
         }
@@ -61,6 +69,35 @@ final class DppoReturnType
         $takenOver = str_ends_with($startsOn, '-01-01') && $this->hasOpeningEntry($supplierId, $startsOn, (string) $period['ends_on']);
 
         return $state(self::REGULAR, 'default', !$takenOver);
+    }
+
+    /** Typ, který plyne z navazujících účetních období a z likvidace, jinak null. */
+    private function byPeriods(int $supplierId, array $period): ?string
+    {
+        $year = (int) ($period['fiscal_year'] ?? 0);
+        $startsOn = substr((string) ($period['starts_on'] ?? ''), 0, 10);
+        if ($year === 0 || $startsOn === '') {
+            return null;
+        }
+        $calendar = (new AccountingPeriodRepository($this->db))->fiscalCalendar($supplierId);
+        if ($calendar->isPeriodChange($year)) {
+            return self::PERIOD_CHANGE;
+        }
+        if ($calendar->isBeforeSplit($year)) {
+            return self::LIQUIDATION_ENTRY;
+        }
+        $enteredOn = $this->liquidationEnteredOn($supplierId);
+
+        return $calendar->isAfterSplit($year) || ($enteredOn !== null && $startsOn >= $enteredOn) ? self::LIQUIDATION : null;
+    }
+
+    /** Den vstupu do likvidace podle nastavení firmy. */
+    private function liquidationEnteredOn(int $supplierId): ?string
+    {
+        $stmt = $this->db->pdo()->prepare("SELECT tax_entity_status_date FROM supplier WHERE id = ? AND tax_entity_status = 'liquidation'");
+        $stmt->execute([$supplierId]);
+
+        return self::date($stmt->fetchColumn());
     }
 
     /** Upozornění na jiný typ v podaném přiznání, null při shodě nebo když ho podání neuvádí. */

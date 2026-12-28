@@ -23,6 +23,7 @@ import DateInput from '@/components/ui/DateInput.vue'
 import DocumentDimensionsPanel from '@/components/dimensions/DocumentDimensionsPanel.vue'
 import AssetPlanRevisionModal from '@/components/accounting/AssetPlanRevisionModal.vue'
 import ImportedAssetPlanAudit from '@/components/accounting/ImportedAssetPlanAudit.vue'
+import { fiscalPeriodLabel, compareFiscalPeriods } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -124,7 +125,7 @@ const latestMaterializedYear = computed<number | null>(() => {
   const years = [...(plan.value?.tax ?? []), ...(plan.value?.accounting ?? [])]
     .filter(row => row.source === 'confirmed')
     .map(row => row.fiscal_year)
-  return years.length > 0 ? Math.max(...years) : null
+  return years.sort((a, b) => compareFiscalPeriods(b, a))[0] ?? null
 })
 const showClaimedCol = computed(() => planRows.value.some(r => num(r.amount) !== num(r.full_amount)))
 const expandedYear = ref<number | null>(null)
@@ -148,11 +149,11 @@ function rowStatusClass(row: DepreciationPlanRow): string {
 
 async function runDeleteDepreciation(row: DepreciationPlanRow) {
   if (!row.journal_entry_id) return
-  if (!confirm(t('accounting.assets.plan.delete_confirm', { year: row.fiscal_year }))) return
+  if (!confirm(t('accounting.assets.plan.delete_confirm', { year: fiscalPeriodLabel(row.fiscal_year) }))) return
   acting.value = true
   try {
     await accountingApi.deleteEntry(row.journal_entry_id)
-    toast.success(t('accounting.assets.plan.deleted', { year: row.fiscal_year }))
+    toast.success(t('accounting.assets.plan.deleted', { year: fiscalPeriodLabel(row.fiscal_year) }))
     await load()
   } catch (e: any) { apiError(e) } finally { acting.value = false }
 }
@@ -293,17 +294,17 @@ async function runOverride() {
       reason: overrideForm.value.reason.trim(),
     })
     overrideRow.value = null
-    toast.success(t('accounting.assets.override.saved', { year: row.fiscal_year }))
+    toast.success(t('accounting.assets.override.saved', { year: fiscalPeriodLabel(row.fiscal_year) }))
     await load()
   } catch (e: any) { apiError(e) } finally { acting.value = false }
 }
 
 async function runClearOverride(row: DepreciationPlanRow) {
-  if (!confirm(t('accounting.assets.override.clear_confirm', { year: row.fiscal_year }))) return
+  if (!confirm(t('accounting.assets.override.clear_confirm', { year: fiscalPeriodLabel(row.fiscal_year) }))) return
   acting.value = true
   try {
     await assetsApi.clearTaxOverride(assetId.value, row.fiscal_year)
-    toast.success(t('accounting.assets.override.cleared', { year: row.fiscal_year }))
+    toast.success(t('accounting.assets.override.cleared', { year: fiscalPeriodLabel(row.fiscal_year) }))
     await load()
   } catch (e: any) { apiError(e) } finally { acting.value = false }
 }
@@ -726,7 +727,7 @@ const yearOptions = computed(() => {
                       :class="{ 'rotate-90': expandedYear === row.fiscal_year }">▸</span>
                   </td>
                   <td class="px-3 py-2 font-medium">
-                    {{ row.fiscal_year }}
+                    {{ fiscalPeriodLabel(row.fiscal_year) }}
                     <span v-if="row.is_half" :title="t('accounting.assets.plan.badge_half')"
                       class="ml-1 text-xs px-1.5 py-0.5 rounded bg-warning-50 text-warning-600 font-semibold">½</span>
                     <span v-if="row.is_paused" :title="t('accounting.assets.plan.badge_paused')"
@@ -876,7 +877,7 @@ const yearOptions = computed(() => {
       </Modal>
 
       <!-- Modal: ruční přepis daňového odpisu roku -->
-      <Modal v-if="overrideRow" :title="t('accounting.assets.override.title', { year: overrideRow.fiscal_year })" widthClass="max-w-md" @close="overrideRow = null">
+      <Modal v-if="overrideRow" :title="t('accounting.assets.override.title', { year: fiscalPeriodLabel(overrideRow.fiscal_year) })" widthClass="max-w-md" @close="overrideRow = null">
         <p class="text-xs text-neutral-500 mb-3">{{ t('accounting.assets.override.hint') }}</p>
         <div class="space-y-3 mb-4">
           <div>

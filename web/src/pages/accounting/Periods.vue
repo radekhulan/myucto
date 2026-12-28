@@ -22,7 +22,7 @@ import DateInput from '@/components/ui/DateInput.vue'
 import EntryFormSettings from '@/components/accounting/EntryFormSettings.vue'
 import AverageEmployeesPanel from '@/components/accounting/AverageEmployeesPanel.vue'
 import { codeLabel } from '@/utils/codeLabel'
-import { accountingPeriodStatusClass, allowedFirstPeriodEnds, type FirstPeriodEnd } from '@/utils/accountingPeriod'
+import { accountingPeriodStatusClass, allowedFirstPeriodEnds, changedPeriodEnds, fiscalPeriodLabel, type FirstPeriodEnd } from '@/utils/accountingPeriod'
 
 // embedded = vykresleno jako záložka uvnitř ToolsPage.vue (Nástroje); hlavičku dodává obálka.
 defineProps<{ embedded?: boolean }>()
@@ -78,6 +78,7 @@ useHotkey('escape', () => {
   if (showSettings.value) showSettings.value = false
   if (startDialog.period) startDialog.period = null
   if (deleteDialog.period) deleteDialog.period = null
+  if (yearDialog.period) yearDialog.period = null
 })
 
 const currentYear = new Date().getFullYear()
@@ -227,7 +228,7 @@ watch(endOptions, (options) => {
 
 function endOptionLabel(e: EndOption): string {
   const key = e.prolonged ? 'accounting.periods.end_option_prolonged' : 'accounting.periods.end_option_regular'
-  return t(key, { date: formatDate(e.ends_on), year: e.fiscal_year })
+  return t(key, { date: formatDate(e.ends_on), year: fiscalPeriodLabel(e.fiscal_year) })
 }
 
 function openStartDialog(p: ClosingPeriod) {
@@ -274,6 +275,80 @@ async function submitStartDialog() {
   }
 }
 
+// ── Změna účetního roku a vstup do likvidace ────────────────────────────────
+// Co s obdobím jde udělat, posílá server v `year_change`; tady se jen vybere den a vysvětlí dopad.
+type YearAction = 'year_change' | 'liquidation' | 'undo'
+
+const yearDialog = reactive({
+  period: null as ClosingPeriod | null,
+  action: 'year_change' as YearAction,
+  date: '',
+  saving: false,
+  error: '',
+  errorCode: '',
+  // Období, které úkonu brání; vrácení změny může blokovat i navazující.
+  blocked: null as { id: number; fiscal_year: number } | null,
+})
+
+function yearActions(p: ClosingPeriod): YearAction[] {
+  if (!auth.canWrite('accounting.periods.manage') || !p.year_change) return []
+  const { can_change_year, can_liquidate, can_undo } = p.year_change
+  return [...(can_change_year ? ['year_change' as const] : []), ...(can_liquidate ? ['liquidation' as const] : []), ...(can_undo ? ['undo' as const] : [])]
+}
+
+/** Vrácení má vlastní texty podle toho, co se vrací. */
+function yearTextKey(p: ClosingPeriod, action: YearAction): string {
+  return action === 'undo' ? (p.year_change?.role === 'before_liquidation' ? 'undo_liquidation' : 'undo_year_change') : action
+}
+
+function openYearDialog(p: ClosingPeriod, action: YearAction) {
+  Object.assign(yearDialog, { period: p, action, date: '', saving: false, error: '', errorCode: '', blocked: null })
+}
+
+const yearEnds = computed(() => yearDialog.period ? changedPeriodEnds(yearDialog.period.starts_on) : [])
+const selectedYearEnd = computed(() => yearEnds.value.find(e => e.ends_on === yearDialog.date) ?? null)
+
+const YEAR_ERROR_CLOSING = ['closing_entries_exist', 'period_has_dependent_rows', 'period_not_open']
+
+function yearError(e: any): string {
+  const err = e?.response?.data?.error
+  const key = `accounting.periods.year_change_errors.${err?.code}`
+  if (err?.code && te(key)) {
+    return t(key, { count: err.entries_count ?? 0, date: formatDate(err.first_entry_date ?? ''), data: (err.data ?? []).join(', ') })
+  }
+  return localizedError(e) || t('common.error')
+}
+
+async function submitYearDialog() {
+  const p = yearDialog.period
+  if (!p || yearDialog.saving) return
+  yearDialog.saving = true
+  yearDialog.error = ''
+  yearDialog.errorCode = ''
+  yearDialog.blocked = null
+  try {
+    const result = yearDialog.action === 'undo'
+      ? await accountingApi.undoPeriodYearChange(p.id, p.row_version)
+      : await accountingApi.changePeriodYear(p.id, yearDialog.action === 'liquidation'
+        ? { kind: 'liquidation', entered_on: yearDialog.date, row_version: p.row_version }
+        : { kind: 'year_change', ends_on: yearDialog.date, row_version: p.row_version })
+    yearDialog.period = null
+    toast.success(t('accounting.periods.year_change.done', { count: result.moved_entries }))
+    await load()
+  } catch (e: any) {
+    yearDialog.error = yearError(e)
+    const err = e?.response?.data?.error
+    yearDialog.errorCode = err?.code ?? ''
+    yearDialog.blocked = err?.period_id ? { id: Number(err.period_id), fiscal_year: Number(err.fiscal_year) } : null
+    if (yearDialog.errorCode === 'version_conflict') {
+      await load()
+      yearDialog.period = periods.value.find(x => x.id === p.id) ?? null
+    }
+  } finally {
+    yearDialog.saving = false
+  }
+}
+
 // ── Smazání omylem vzniklého období ─────────────────────────────────────────
 // Server posílá `deletable` jen u prázdného otevřeného období mimo souvislou řadu
 // (typicky rok před začátkem účetnictví založený zaúčtováním dokladu se starým datem).
@@ -304,7 +379,7 @@ async function submitDelete() {
   deleteDialog.busy = true
   try {
     await accountingApi.deletePeriod(p.id, p.row_version)
-    toast.success(t('accounting.periods.deleted', { year: p.fiscal_year }))
+    toast.success(t('accounting.periods.deleted', { year: fiscalPeriodLabel(p.fiscal_year) }))
   } catch (e: any) {
     toast.error(deleteError(e))
   } finally {
@@ -486,7 +561,8 @@ function statusBadge(status: string): string {
           <tbody class="divide-y divide-neutral-100">
             <tr v-for="p in periods" :key="p.id" :class="{ 'bg-warning-50': focusYear === p.fiscal_year }">
               <td class="px-3 py-2 font-semibold">
-                {{ p.fiscal_year }}
+                {{ fiscalPeriodLabel(p.fiscal_year) }}
+                <span v-if="p.year_change?.role" class="ml-1.5 align-middle text-[10px] font-medium px-1.5 py-0.5 rounded bg-primary-50 text-primary-700" data-test="period-role">{{ t(`accounting.periods.role.${p.year_change.role}`) }}</span>
                 <!-- Období, které nezaložila účetní, ale automat (import historie,
                      přelom roku) — jinak by v seznamu svítil rok bez vysvětlení. -->
                 <span v-if="p.created_reason" class="ml-1.5 align-middle text-[10px] font-medium px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-500"
@@ -509,6 +585,10 @@ function statusBadge(status: string): string {
                   <button v-if="canChangeStart(p)" @click="openStartDialog(p)" data-test="period-change-start"
                     class="cursor-pointer text-xs px-2 py-1 rounded-md border border-neutral-300 text-neutral-700 hover:bg-neutral-50 font-medium">
                     {{ t('accounting.periods.change_start') }}
+                  </button>
+                  <button v-for="kind in yearActions(p)" :key="kind" type="button" @click="openYearDialog(p, kind)" :data-test="`period-${kind}`"
+                    class="cursor-pointer whitespace-nowrap text-xs px-2 py-1 rounded-md border border-neutral-300 text-neutral-700 hover:bg-neutral-50 font-medium">
+                    {{ t(`accounting.periods.year_change.${yearTextKey(p, kind)}.button`) }}
                   </button>
                   <template v-if="auth.canWrite('accounting.periods.close')">
                     <button v-if="p.status === 'closed'" @click="openStatusDialog(p, 'approve')"
@@ -545,7 +625,9 @@ function statusBadge(status: string): string {
       <div class="md:hidden divide-y divide-neutral-100">
         <div v-for="p in periods" :key="`m-${p.id}`" class="p-3 space-y-2" :class="{ 'bg-warning-50': focusYear === p.fiscal_year }">
           <div class="flex items-baseline justify-between gap-2">
-            <span class="font-semibold text-lg">{{ p.fiscal_year }}</span>
+            <span class="font-semibold text-lg">{{ fiscalPeriodLabel(p.fiscal_year) }}
+              <span v-if="p.year_change?.role" class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-primary-50 text-primary-700">{{ t(`accounting.periods.role.${p.year_change.role}`) }}</span>
+            </span>
             <span class="text-xs px-2 py-0.5 rounded font-medium" :class="statusBadge(p.status)">{{ statusLabel(p.status) }}</span>
           </div>
           <div class="text-xs text-neutral-500">{{ formatDate(p.starts_on) }} – {{ formatDate(p.ends_on) }}</div>
@@ -558,6 +640,10 @@ function statusBadge(status: string): string {
             <button v-if="canChangeStart(p)" @click="openStartDialog(p)"
               class="cursor-pointer text-xs px-2 py-1 rounded-md border border-neutral-300 text-neutral-700 hover:bg-neutral-50 font-medium">
               {{ t('accounting.periods.change_start') }}
+            </button>
+            <button v-for="kind in yearActions(p)" :key="kind" type="button" @click="openYearDialog(p, kind)"
+              class="cursor-pointer whitespace-nowrap text-xs px-2 py-1 rounded-md border border-neutral-300 text-neutral-700 hover:bg-neutral-50 font-medium">
+              {{ t(`accounting.periods.year_change.${yearTextKey(p, kind)}.button`) }}
             </button>
             <template v-if="auth.canWrite('accounting.periods.close')">
               <button v-if="p.status === 'closed'" @click="openStatusDialog(p, 'approve')"
@@ -626,7 +712,7 @@ function statusBadge(status: string): string {
     <!-- Modal: hranice prvního období -->
     <div v-if="startDialog.period" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
       <div class="bg-surface rounded-xl shadow-lg max-w-md w-full p-5" data-test="period-start-dialog">
-        <h3 class="text-lg font-semibold mb-3">{{ t('accounting.periods.change_start_title', { year: startDialog.period.fiscal_year }) }}</h3>
+        <h3 class="text-lg font-semibold mb-3">{{ t('accounting.periods.change_start_title', { year: fiscalPeriodLabel(startDialog.period.fiscal_year) }) }}</h3>
         <p class="text-sm text-neutral-600 mb-3">{{ t('accounting.periods.change_start_hint') }}</p>
         <div class="grid grid-cols-2 gap-3 mb-3">
           <div>
@@ -643,7 +729,7 @@ function statusBadge(status: string): string {
         </div>
         <p v-if="canProlong" class="text-xs text-neutral-600 mb-3" data-test="period-prolong-hint">{{ t('accounting.periods.prolong_hint') }}</p>
         <div v-if="selectedEnd?.prolonged" class="text-xs rounded-md bg-primary-50 text-primary-700 px-3 py-2 mb-3" data-test="period-prolong-tax">
-          {{ t('accounting.periods.prolong_tax_hint', { year: selectedEnd.fiscal_year }) }}
+          {{ t('accounting.periods.prolong_tax_hint', { year: fiscalPeriodLabel(selectedEnd.fiscal_year) }) }}
         </div>
         <div v-if="startDialog.error" class="text-sm text-danger-500 mb-3">{{ startDialog.error }}</div>
         <div class="flex flex-wrap justify-end gap-2">
@@ -656,9 +742,65 @@ function statusBadge(status: string): string {
       </div>
     </div>
 
+    <!-- Modal: změna účetního roku, vstup do likvidace a jejich vrácení -->
+    <div v-if="yearDialog.period" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+      <div class="bg-surface rounded-xl shadow-lg max-w-lg w-full p-5 max-h-full overflow-y-auto" data-test="period-year-dialog">
+        <h3 class="text-lg font-semibold mb-3">{{ t(`accounting.periods.year_change.${yearTextKey(yearDialog.period, yearDialog.action)}.title`, { year: fiscalPeriodLabel(yearDialog.period.fiscal_year) }) }}</h3>
+        <p class="text-sm text-neutral-600 mb-3">{{ t(`accounting.periods.year_change.${yearTextKey(yearDialog.period, yearDialog.action)}.hint`) }}</p>
+        <label v-if="yearDialog.action === 'year_change'" class="block text-sm font-medium text-neutral-700 mb-3">{{ t('accounting.periods.year_change.last_day') }}
+          <select v-model="yearDialog.date" data-test="period-year-end" class="mt-1 w-full h-10 px-2 border border-neutral-300 rounded-md text-sm font-normal bg-surface">
+            <option value="" disabled>{{ t('accounting.periods.year_change.choose_day') }}</option>
+            <option v-for="e in yearEnds" :key="e.ends_on" :value="e.ends_on">{{ t('accounting.periods.year_change.end_option', { date: formatDate(e.ends_on), months: e.months }) }}</option>
+          </select>
+        </label>
+        <div v-else-if="yearDialog.action === 'liquidation'" class="mb-3">
+          <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.periods.year_change.entry_day') }}</label>
+          <DateInput v-model="yearDialog.date" data-test="period-liquidation-date" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+        </div>
+        <div v-if="selectedYearEnd" class="text-xs rounded-md bg-primary-50 text-primary-700 px-3 py-2 mb-3 space-y-1" data-test="period-year-preview">
+          <p>{{ t('accounting.periods.year_change.preview', { from: formatDate(yearDialog.period.starts_on), to: formatDate(selectedYearEnd.ends_on), next_from: formatDate(selectedYearEnd.next_starts_on), next_to: formatDate(selectedYearEnd.next_ends_on) }) }}</p>
+          <p v-if="selectedYearEnd.months > 12">{{ t('accounting.periods.year_change.long_period') }}</p>
+        </div>
+        <ul v-if="yearDialog.action !== 'undo'" class="list-disc pl-5 text-xs text-neutral-600 mb-3 space-y-1">
+          <li v-for="n in 3" :key="n">{{ t(`accounting.periods.year_change.${yearDialog.action}.note_${n}`) }}</li>
+        </ul>
+        <div v-if="yearDialog.error" class="text-sm text-danger-500 mb-3" data-test="period-year-error">
+          <p v-if="yearDialog.blocked" class="font-medium" data-test="period-year-blocked">{{ t('accounting.periods.year_change.blocked_by', { period: fiscalPeriodLabel(yearDialog.blocked.fiscal_year) }) }}</p>
+          <p>{{ yearDialog.error }}</p>
+          <div class="mt-2 flex flex-wrap gap-2">
+            <RouterLink v-if="YEAR_ERROR_CLOSING.includes(yearDialog.errorCode)" :to="`/accounting/periods/${yearDialog.blocked?.id ?? yearDialog.period.id}/closing`" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-test="period-year-fix">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+              {{ t('accounting.closing.wizard_link') }}
+            </RouterLink>
+            <template v-else-if="yearDialog.errorCode === 'period_label_data_exists'">
+              <RouterLink :to="{ name: 'reports-income-tax', query: { type: 'po', year: String(yearDialog.blocked?.fiscal_year ?? yearDialog.period.fiscal_year) } }" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-test="period-year-fix">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+                {{ t('accounting.periods.year_change.open_return') }}
+              </RouterLink>
+              <RouterLink :to="{ name: 'accounting-assets' }" :class="[btnOutline('neutral'), 'whitespace-nowrap']">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+                {{ t('accounting.periods.year_change.open_assets') }}
+              </RouterLink>
+            </template>
+            <RouterLink v-else-if="yearDialog.errorCode === 'period_stock_method_start_locked'" :to="{ name: 'admin-settings', query: { tab: 'accounting' } }" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-test="period-year-fix">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.settings" /></svg>
+              {{ t('accounting.periods.year_change.open_stock_settings') }}
+            </RouterLink>
+          </div>
+        </div>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button @click="yearDialog.period = null" :class="btnOutline('neutral')">{{ t('common.cancel') }}</button>
+          <button @click="submitYearDialog" :disabled="yearDialog.saving || (yearDialog.action !== 'undo' && !yearDialog.date)" :class="btnFilled('primary')" data-test="period-year-save">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
+            {{ t(`accounting.periods.year_change.${yearTextKey(yearDialog.period, yearDialog.action)}.button`) }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <ConfirmDialog v-if="deleteDialog.period"
-      :title="t('accounting.periods.delete_title', { year: deleteDialog.period.fiscal_year })"
-      :message="t('accounting.periods.delete_text', { year: deleteDialog.period.fiscal_year })"
+      :title="t('accounting.periods.delete_title', { year: fiscalPeriodLabel(deleteDialog.period.fiscal_year) })"
+      :message="t('accounting.periods.delete_text', { year: fiscalPeriodLabel(deleteDialog.period.fiscal_year) })"
       :confirm-label="t('accounting.periods.delete')" variant="danger" :busy="deleteDialog.busy"
       @confirm="submitDelete" @cancel="deleteDialog.period = null" />
 
@@ -666,7 +808,7 @@ function statusBadge(status: string): string {
     <div v-if="statusDialog.period" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
       <div class="bg-surface rounded-xl shadow-lg max-w-md w-full p-5">
         <h3 class="text-lg font-semibold mb-3">
-          {{ t(`accounting.closing.${statusDialog.action === 'reopen' ? 'reopen' : 'approve'}.${statusDialog.action === 'approve' ? 'confirm_title' : 'title'}`, { year: statusDialog.period.fiscal_year }) }}
+          {{ t(`accounting.closing.${statusDialog.action === 'reopen' ? 'reopen' : 'approve'}.${statusDialog.action === 'approve' ? 'confirm_title' : 'title'}`, { year: fiscalPeriodLabel(statusDialog.period.fiscal_year) }) }}
         </h3>
         <p class="text-sm text-neutral-600 mb-3">
           <template v-if="statusDialog.action === 'approve'">{{ t('accounting.closing.approve.confirm_text_17_7') }}</template>

@@ -3138,6 +3138,8 @@ final class Routes
             $g->post  ('/periods',                    [AccountingPeriodAction::class, 'create']);
             $g->post  ('/periods/{id:[0-9]+}/status', [AccountingPeriodAction::class, 'status']);
             $g->patch ('/periods/{id:[0-9]+}',        [AccountingPeriodAction::class, 'updateStart']);
+            $g->post  ('/periods/{id:[0-9]+}/year-change', [AccountingPeriodAction::class, 'changeYear']);
+            $g->delete('/periods/{id:[0-9]+}/year-change', [AccountingPeriodAction::class, 'undoYearChange']);
             $g->delete('/periods/{id:[0-9]+}',        [AccountingPeriodAction::class, 'delete']);
             // Deník — specifické cesty PŘED generickým /journal/{id}
             $g->get   ('/journal',                            [JournalAction::class, 'list']);
@@ -3517,6 +3519,7 @@ final class Routes
             $g->get   ('/fx-rate-settings',                       [\MyInvoice\Action\Accounting\FxRateSettingsAction::class, 'get']);
             $g->put   ('/fx-rate-settings',                       [\MyInvoice\Action\Accounting\FxRateSettingsAction::class, 'updateMode']);
             $g->get   ('/fx-rate-settings/cnb-prefill',           [\MyInvoice\Action\Accounting\FxRateSettingsAction::class, 'cnbPrefill']);
+            $g->put   ('/fx-rate-settings/annual-period',         [\MyInvoice\Action\Accounting\FxRateSettingsAction::class, 'setAnnualPeriod']);
             $g->put   ('/fx-rate-settings/rates',                 [\MyInvoice\Action\Accounting\FxRateSettingsAction::class, 'upsertRate']);
             $g->delete('/fx-rate-settings/rates/{id:[0-9]+}',     [\MyInvoice\Action\Accounting\FxRateSettingsAction::class, 'deleteRate']);
             // Role účtů (PHM, DPH, OSS, mzdy …): na který účet role ukazuje a zda mu odpovídá

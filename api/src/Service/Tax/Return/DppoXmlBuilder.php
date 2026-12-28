@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Return;
 
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Accounting\Reports\AverageEmployeesCalculator;
 use MyInvoice\Service\Accounting\Reports\NetTurnoverProjection;
@@ -168,6 +169,7 @@ final class DppoXmlBuilder
             }
         }
         $warnings = [];
+        $year = FiscalPeriodKey::year($year);
         $zdobdOd = (string) ($meta['zdobd_od'] ?? sprintf('01.01.%04d', $year));
         $zdobdDo = (string) ($meta['zdobd_do'] ?? sprintf('31.12.%04d', $year));
         $startsIso = self::periodDate($zdobdOd);

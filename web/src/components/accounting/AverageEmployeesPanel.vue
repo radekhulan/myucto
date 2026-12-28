@@ -5,6 +5,7 @@ import { averageEmployeesApi, type AverageEmployees } from '@/api/closing'
 import { useToast } from '@/composables/useToast'
 import { formatDate, formatMonth, formatNumber, formatPeriodNumeric } from '@/composables/useFormat'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 /*
  * Průměrný přepočtený počet zaměstnanců za účetní období (AverageEmployeesAction):
@@ -112,7 +113,7 @@ function monthSource(row: { source: string; reference_month: string | null }): s
         <span class="block text-xs text-neutral-500">{{ t('accounting.closing.settings.avg_employees_period.period') }}</span>
         <select v-model="periodId" class="h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface" data-test="average-employees-period">
           <option v-for="p in sortedPeriods" :key="p.id" :value="p.id">
-            {{ p.fiscal_year }} ({{ formatDate(p.starts_on) }} – {{ formatDate(p.ends_on) }})
+            {{ fiscalPeriodLabel(p.fiscal_year) }} ({{ formatDate(p.starts_on) }} – {{ formatDate(p.ends_on) }})
           </option>
         </select>
       </label>

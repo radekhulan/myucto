@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Tax\PausalSchedule;
 use MyInvoice\Service\Tax\Return\TaxPeriodShape;
 use MyInvoice\Service\Tax\TaxConstants;
@@ -32,6 +33,7 @@ final class TaxConstantsRepository
     public function forYear(int $year, bool $currentRead = false): array
     {
         if ($currentRead && !$this->db->pdo()->inTransaction()) throw new \LogicException('Current tax constants require a caller transaction.');
+        $year = FiscalPeriodKey::year($year);
         $knownFallback = $currentRead ? $this->nearestKnownYear($year, true) : null;
         $override = $this->override($year, $currentRead);
         if ($override !== null) {
@@ -56,6 +58,7 @@ final class TaxConstantsRepository
     public function forExactYear(int $year, bool $currentRead = false): array
     {
         if ($currentRead && !$this->db->pdo()->inTransaction()) throw new \LogicException('Current tax constants require a caller transaction.');
+        $year = FiscalPeriodKey::year($year);
         $override = $this->override($year, $currentRead);
         if (in_array($year, TaxConstants::availableYears(), true)) {
             $default = TaxConstants::forYear($year);
@@ -170,6 +173,7 @@ final class TaxConstantsRepository
     public function override(int $year, bool $currentRead = false): ?array
     {
         if ($currentRead && !$this->db->pdo()->inTransaction()) throw new \LogicException('Current tax constants require a caller transaction.');
+        $year = FiscalPeriodKey::year($year);
         // Sdílený zámek: výpočet konstanty jen čte. Zápisy různých firem na sebe nečekají, změna konstant počká na všechny.
         $stmt = $this->db->pdo()->prepare('SELECT data FROM tax_constants WHERE year = ?' . ($currentRead ? ' LOCK IN SHARE MODE' : ''));
         $stmt->execute([$year]);

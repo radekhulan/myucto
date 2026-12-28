@@ -2,6 +2,7 @@
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter, useRoute } from 'vue-router'
+import { useFiscalYearParts } from '@/composables/useFiscalYearParts'
 import { assetsApi, type AccountSummaryCandidate, type AssetListItem, type AssetStatus, type PurchaseCandidate } from '@/api/assets'
 import { postingErrorI18nKey } from '@/api/accounting'
 import { useAuthStore } from '@/stores/auth'
@@ -21,6 +22,7 @@ import type { SavedFilter } from '@/api/preferences'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import TakenOverDraftsDialog from '@/components/accounting/TakenOverDraftsDialog.vue'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -263,12 +265,12 @@ async function syncSummary(c: AccountSummaryCandidate) {
 const showBook = ref(false)
 const bookYear = ref(new Date().getFullYear() - 1)
 const booking = ref(false)
-const yearOptions = computed(() => {
+const yearOptions = useFiscalYearParts(computed(() => {
   const y = new Date().getFullYear() - 1
   const arr: number[] = []
   for (let i = y; i >= y - 6; i--) arr.push(i)
   return arr
-})
+}))
 
 /** Popisek majetku pro chybovou hlášku — inventární číslo, ať je karta dohledatelná. */
 function assetLabels(ids: number[]): string {
@@ -624,7 +626,7 @@ async function runBook() {
       <p class="text-sm text-neutral-500 mb-3">{{ isTaxEvidence ? t('accounting.assets.book.hint_de') : t('accounting.assets.book.hint') }}</p>
       <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.assets.book.fiscal_year') }}</label>
       <select v-model.number="bookYear" class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface mb-4">
-        <option v-for="y in yearOptions" :key="y" :value="y">{{ y }}</option>
+        <option v-for="y in yearOptions" :key="y" :value="y">{{ fiscalPeriodLabel(y) }}</option>
       </select>
       <div class="flex justify-end gap-2">
         <button @click="showBook = false" :class="btnOutline('neutral')">{{ t('common.cancel') }}</button>

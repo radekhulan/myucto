@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\Pohoda;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\PohodaImportRepository;
 use PDO;
 
@@ -14,16 +15,17 @@ final class PohodaInvoiceFxLinker
 
     public function __construct(private readonly Connection $db) {}
 
-    public function entries(int $supplierId, int $year, array $revaluations): ?array
+    public function entries(int $supplierId, int $year, array $revaluations, ?int $previousYear = null): ?array
     {
         if ($revaluations === []) {
             return [];
         }
-        $journal = $this->journal[$supplierId][$year] ??= $this->journal($supplierId, $year);
+        $previousYear ??= (new AccountingPeriodRepository($this->db))->fiscalCalendar($supplierId)->before($year);
+        $journal = $this->journal[$supplierId][$year] ??= $this->journal($supplierId, $year, $previousYear);
         $entries = [];
         foreach ($revaluations as $fx) {
             $key = '|' . PohodaJournal::INTERNAL . '|' . $fx['number'] . '|' . $fx['date'];
-            $lines = $journal[$year . $key] ?? $journal[($year - 1) . $key] ?? [];
+            $lines = $journal[$year . $key] ?? $journal[$previousYear . $key] ?? [];
             $entry = (int) ($lines[0]['entry_id'] ?? 0);
             if ($entry === 0 || isset($entries[$entry]) || $lines[0]['entry_date'] !== $fx['date']) {
                 return null;
@@ -41,7 +43,7 @@ final class PohodaInvoiceFxLinker
         return $entries;
     }
 
-    private function journal(int $supplierId, int $year): array
+    private function journal(int $supplierId, int $year, int $previousYear): array
     {
         $stmt = $this->db->pdo()->prepare(
             "SELECT m.pohoda_key, e.id AS entry_id, e.entry_date, a.account_code, l.side, l.signed_amount AS amount
@@ -53,7 +55,7 @@ final class PohodaInvoiceFxLinker
               WHERE m.supplier_id = ? AND m.kind = ? AND (m.pohoda_key LIKE ? OR m.pohoda_key LIKE ?)"
         );
         $suffix = '|' . PohodaJournal::INTERNAL . '|%';
-        $stmt->execute([$supplierId, PohodaImportRepository::KIND_JOURNAL_ENTRY, $year . $suffix, ($year - 1) . $suffix]);
+        $stmt->execute([$supplierId, PohodaImportRepository::KIND_JOURNAL_ENTRY, $year . $suffix, $previousYear . $suffix]);
         $out = [];
         while ($line = $stmt->fetch(PDO::FETCH_ASSOC)) {
             $out[$line['pohoda_key']][] = $line;

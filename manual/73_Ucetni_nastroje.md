@@ -112,7 +112,7 @@ Firma může zvolit **denní kurz ČNB** podle rozhodného dne, **pevný měsí�
 
 1. Otevřete `Nástroje → Účetní nastavení` a záložku **Kurzový režim**.
 2. V části **Režim přepočtu cizích měn** zvolte **Denní kurz ČNB**, **Pevný měsíční**, nebo **Pevný roční**. Aplikace ohlásí **Režim uložen**.
-3. U pevného režimu v části **Pevné kurzy** zadejte **Měnu**, **Rok**, u měsíčního i **Měsíc**, a **Kurz (CZK)**. Tlačítkem **Dotáhnout z ČNB (1. den období)** předvyplníte kurz ČNB k prvnímu dni období, můžete ho před uložením změnit.
+3. U pevného režimu v části **Pevné kurzy** zadejte **Měnu**, u měsíčního **Rok** a **Měsíc**, u ročního **Účetní období**, a **Kurz (CZK)**. Tlačítkem **Dotáhnout z ČNB (1. den období)** předvyplníte kurz ČNB k prvnímu dni období, můžete ho před uložením změnit.
 4. Klikněte na **Přidat**.
 
 **Jak poznáte, že je hotovo:** Kurz je v seznamu pevných kurzů (zdroj **Ruční** nebo **ČNB**) a nový doklad v dané
@@ -121,6 +121,10 @@ měně se přepočte tímto kurzem.
 > [!WARNING]
 > Přepnutí režimu platí jen do budoucna: už zaúčtované doklady si drží zafixovaný kurz na hlavičce. Chybí-li
 > pro měnu a období pevný kurz, vznik dokladu skončí chybou. Aplikace potichu nepřejde na denní kurz.
+
+Roční kurz platí po celé účetní období a stanoví se k jeho prvnímu dni, u hospodářského roku od července tedy k 1. 7.
+Má-li firma s hospodářským rokem starší roční kurzy uložené podle kalendářních let, aplikace je dál používá a nahoře ukáže
+výběr **Od období**. Od zvoleného období se kurz řídí účetním obdobím, uložené doklady a zaúčtované zápisy se nezmění.
 
 ## 73.7 Krok za krokem: repo sazba ČNB
 

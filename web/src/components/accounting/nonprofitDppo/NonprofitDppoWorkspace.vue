@@ -16,7 +16,7 @@ import NonprofitDppoAcceptanceCard from './NonprofitDppoAcceptanceCard.vue'
 import NonprofitDppoReturnCard from './NonprofitDppoReturnCard.vue'
 import { nonprofitDppoApi as api } from '@/api/nonprofitDppo'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
-import { accountingPeriodStatusClass } from '@/utils/accountingPeriod'
+import { accountingPeriodStatusClass, fiscalPeriodLabel } from '@/utils/accountingPeriod'
 import { appIsoDate } from '@/utils/date'
 import { formatDate } from '@/composables/useFormat'
 import { useReturnRefresh } from '@/composables/useReturnRefresh'
@@ -151,7 +151,7 @@ async function followLink() {
   if (selectedPeriod.value === before) { notice.value = goal.done; return }
   // Načítání jiného období hlášky maže, potvrzení patří až za něj.
   await nextTick()
-  if (alive && !link) notice.value = t('nonprofitDppo.doneInPeriod', { year: before?.fiscal_year ?? '', text: goal.done })
+  if (alive && !link) notice.value = t('nonprofitDppo.doneInPeriod', { year: fiscalPeriodLabel(before?.fiscal_year), text: goal.done })
 }
 /** Dotaz na rozepsané údaje při vlastní akci. Odkaz, který během něj přijde, se řídí stejnou odpovědí. */
 async function leaveDrafts(): Promise<boolean> {
@@ -811,7 +811,7 @@ watch(status, value => emit('status', value), { immediate: true })
   </header>
   <p v-if="error && !errorIn" role="alert" tabindex="-1" data-action-error class="focus:outline-none rounded-lg border border-danger-300 bg-danger-50 p-3 text-danger-700">{{ error }}</p><p v-if="notice && !shownStep" role="status" class="rounded-lg border border-success-300 bg-success-50 p-3 text-success-700 dark:text-success-800">{{ notice }}</p>
   <p v-if="unknownPeriod && period" role="status" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="unknown-period">{{ t('nonprofitDppo.unknownPeriod') }}</p>
-  <p v-if="missingYear" role="status" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="missing-year">{{ t('nonprofitDppo.missingYear', { year: missingYear }) }}</p>
+  <p v-if="missingYear" role="status" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="missing-year">{{ t('nonprofitDppo.missingYear', { year: fiscalPeriodLabel(missingYear) }) }}</p>
   <p v-if="selectedPeriod && selectedPeriod.ends_on >= appIsoDate()" class="text-sm text-neutral-500" data-test="period-running">{{ t('nonprofitDppo.periodRunning') }}</p>
   <p v-if="periodsLoaded && !periods.length" class="text-sm text-neutral-600" data-test="no-periods">{{ t(canCreatePeriod ? 'nonprofitDppo.noPeriods' : 'nonprofitDppo.noPeriodsNoRight') }}</p>
   <p v-if="loading" role="status" class="text-sm text-neutral-500" data-test="loading">{{ t('common.loading') }}</p>

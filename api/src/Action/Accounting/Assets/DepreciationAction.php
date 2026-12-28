@@ -14,6 +14,7 @@ use MyInvoice\Service\Accounting\Assets\AssetService;
 use MyInvoice\Service\Accounting\Assets\ImportedPlanRevisionService;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Service\Accounting\Assets\DepreciationPostingService;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\UnbalancedEntryException;
 use MyInvoice\Service\ActivityLogger;
@@ -100,7 +101,7 @@ final class DepreciationAction
         $body = (array) ($request->getParsedBody() ?? []);
 
         $fiscalYear = (int) ($body['fiscal_year'] ?? 0);
-        if ($fiscalYear < 2000 || $fiscalYear > 2100) {
+        if (!FiscalPeriodKey::isValid($fiscalYear, 2000, 2100)) {
             return Json::error($response, 'validation_failed', 'fiscal_year je povinný (celé číslo 2000–2100).', 422);
         }
         $period = $this->periods->findByYear($supplierId, $fiscalYear);
@@ -140,7 +141,7 @@ final class DepreciationAction
         $body = (array) ($request->getParsedBody() ?? []);
 
         $fiscalYear = (int) ($body['fiscal_year'] ?? 0);
-        if ($fiscalYear < 2000 || $fiscalYear > 2100) {
+        if (!FiscalPeriodKey::isValid($fiscalYear, 2000, 2100)) {
             return Json::error($response, 'validation_failed', 'fiscal_year je povinný (celé číslo 2000–2100).', 422);
         }
 
@@ -183,7 +184,7 @@ final class DepreciationAction
         $body = (array) ($request->getParsedBody() ?? []);
 
         $fiscalYear = (int) ($body['fiscal_year'] ?? 0);
-        if ($fiscalYear < 2000 || $fiscalYear > 2100) {
+        if (!FiscalPeriodKey::isValid($fiscalYear, 2000, 2100)) {
             return Json::error($response, 'validation_failed', 'fiscal_year je povinný (celé číslo 2000–2100).', 422);
         }
         if (!is_numeric($body['amount'] ?? null) || (float) $body['amount'] < 0) {

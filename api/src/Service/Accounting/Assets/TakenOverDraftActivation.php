@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\AssetRepository;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\UnbalancedEntryException;
 use MyInvoice\Service\ActivityLogger;
@@ -290,7 +291,7 @@ final class TakenOverDraftActivation
             } elseif ($inUse < (string) $row['acquisition_date']) {
                 $block('put_into_use_before_acquisition', 'Datum zařazení předchází datu pořízení.');
             } elseif ($inUse > $endsOn) {
-                $block('put_into_use_after_period', 'Datum zařazení je po konci účetního období ' . $year . '.');
+                $block('put_into_use_after_period', 'Datum zařazení je po konci účetního období ' . FiscalPeriodKey::label($year) . '.');
             } else {
                 $coveredTo = self::monthIndex($inUse) + (int) $row['opening_acc_months'];
                 if ($entries['last_date'] !== null && $entries['last_date'] > self::monthEnd($coveredTo)) {

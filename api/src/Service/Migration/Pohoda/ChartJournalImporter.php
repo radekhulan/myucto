@@ -230,14 +230,14 @@ final class ChartJournalImporter
             if (!isset($existing[$key]) && $sourceDate !== null) {
                 $original = array_replace($rows[0], ['date' => $sourceDate]);
                 $originalGroupKey = PohodaJournal::groupKey($original);
-                if (isset($existing[$year . '|' . $originalGroupKey]) || isset($existing[($year - 1) . '|' . $originalGroupKey])) {
+                if (isset($existing[$year . '|' . $originalGroupKey]) || isset($existing[$ctx->previousYear() . '|' . $originalGroupKey])) {
                     $stats['existing']++;
                     continue;
                 }
             }
             // Doklad roku agendy, který už přinesla agenda minulého roku (vedla i doklady
             // po svém konci a převod je zapsal do tohoto období) - tentýž zápis podruhé nevzniká.
-            $carried = $existing[($year - 1) . '|' . $groupKey] ?? null;
+            $carried = $existing[$ctx->previousYear() . '|' . $groupKey] ?? null;
             if ($carried !== null && !isset($existing[$key]) && $groupKey !== PohodaJournal::OPENING_KEY) {
                 $stats['existing']++;
                 continue;
@@ -435,7 +435,7 @@ final class ChartJournalImporter
                         continue;
                     }
                     $entries ??= $this->map->all($ctx->supplierId, PohodaImportRepository::KIND_JOURNAL_ENTRY);
-                    $entryId = $entries[$year . '|' . $groupKey] ?? $entries[($year - 1) . '|' . $groupKey] ?? null;
+                    $entryId = $entries[$year . '|' . $groupKey] ?? $entries[$ctx->previousYear() . '|' . $groupKey] ?? null;
                     if ($entryId === null) {
                         continue 2;
                     }
@@ -459,7 +459,7 @@ final class ChartJournalImporter
         $update = $this->db->pdo()->prepare('INSERT INTO journal_line_pairing (supplier_id, entry_id, line_no, pairing_symbol) VALUES (?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE pairing_symbol = VALUES(pairing_symbol)');
         foreach ($groups as $groupKey => $rows) {
-            $entryId = $entries[$year . '|' . $groupKey] ?? $entries[($year - 1) . '|' . $groupKey] ?? null;
+            $entryId = $entries[$year . '|' . $groupKey] ?? $entries[$ctx->previousYear() . '|' . $groupKey] ?? null;
             if ($entryId === null) {
                 continue;
             }

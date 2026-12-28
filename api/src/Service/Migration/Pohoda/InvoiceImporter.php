@@ -1541,7 +1541,7 @@ final class InvoiceImporter
         $revaluations = array_filter($doc['fx_revaluations'],
             static fn (array $fx): bool => !$ctx->skipsDate($fx['date']) && $fx['date'] >= $ctx->periodStart());
         $links = $ctx->invoiceFxLinks ??= new PohodaInvoiceFxLinker($this->db);
-        return $links->entries($ctx->supplierId, $ctx->year(), $revaluations) === null
+        return $links->entries($ctx->supplierId, $ctx->year(), $revaluations, $ctx->previousYear()) === null
             ? PohodaForeignPurchaseRepair::UNVERIFIED_REVALUATION : null;
     }
 

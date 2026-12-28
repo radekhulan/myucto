@@ -23,6 +23,7 @@ import { companyMessageWorkloadPath, type CompanyMessageWorkloadFilter } from '@
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import SupplierUrgency from '@/components/supplier/SupplierUrgency.vue'
 import { applyListing, COLLECTION_FILTERS, DEFAULT_DIR, listingFromQuery, messageCount, queryFromListing, type PortfolioListing } from './portfolioListing'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const workloadFilters: CompanyMessageWorkloadFilter[] = ['action_required', 'waiting_client', 'mine', 'unassigned', 'overdue']
@@ -383,7 +384,7 @@ function periodBadgeClass(status: string): string {
               <div class="flex items-center gap-2 flex-wrap mt-1 text-xs">
                 <span v-if="c.ic" class="text-neutral-500 font-mono">{{ t('common.ic') }} {{ c.ic }}</span>
                 <span v-if="c.period_status" class="inline-flex items-center px-2 py-0.5 rounded-full font-medium ring-1 ring-inset whitespace-nowrap" :class="periodBadgeClass(c.period_status.status)">
-                  {{ c.period_status.fiscal_year }} · {{ t('portfolio.period_status_' + c.period_status.status) }}
+                  {{ fiscalPeriodLabel(c.period_status.fiscal_year) }} · {{ t('portfolio.period_status_' + c.period_status.status) }}
                 </span>
                 <SupplierUrgency v-if="c.urgency" :urgency="c.urgency" />
                 <button v-if="c.unread_message_topics" type="button" data-testid="unread-messages"
@@ -509,7 +510,7 @@ function periodBadgeClass(status: string): string {
       width-class="max-w-3xl" @close="openCheck = null">
       <template v-if="openCheckSummary">
         <p class="text-xs text-neutral-500 mb-3">
-          {{ openCheckSummary.period.fiscal_year }} · {{ openCheckSummary.range_from }} – {{ openCheckSummary.range_to }}
+          {{ fiscalPeriodLabel(openCheckSummary.period.fiscal_year) }} · {{ openCheckSummary.range_from }} – {{ openCheckSummary.range_to }}
         </p>
         <p v-if="openCheckSummary.findings.length === 0" class="text-sm text-success-600">
           {{ t('portfolio.check_ok_long') }}

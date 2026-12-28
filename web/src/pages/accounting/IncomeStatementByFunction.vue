@@ -39,6 +39,7 @@ import StatementChecksNote from '@/components/accounting/StatementChecksNote.vue
 import YearEndTaxEstimate from '@/components/accounting/YearEndTaxEstimate.vue'
 import { useAccrualSpread } from '@/composables/useAccrualSpread'
 import { useInventoryValuation } from '@/composables/useInventoryValuation'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -212,7 +213,7 @@ onMounted(async () => {
       </div>
       <div class="flex items-center gap-2 flex-wrap">
         <select v-model.number="filters.period_id" class="h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm" @change="filters.as_of = ''; load()">
-          <option v-for="p in periods" :key="p.id" :value="p.id">{{ p.fiscal_year }}</option>
+          <option v-for="p in periods" :key="p.id" :value="p.id">{{ fiscalPeriodLabel(p.fiscal_year) }}</option>
         </select>
         <select v-model="filters.scope" data-test="statement-scope" :aria-label="t('accounting.income_statement.filter_scope')"
           class="h-9 max-w-full px-3 border border-neutral-300 rounded-md bg-surface text-sm" @change="load">

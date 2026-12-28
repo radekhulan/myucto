@@ -99,6 +99,7 @@ abstract class ReportPdfRendererBase
             $this->twig->addFilter(new \Twig\TwigFilter('cz_money', function ($v) {
                 return number_format((float) $v, 2, ',', ' ');
             }));
+            $this->twig->addFilter(new \Twig\TwigFilter('period_label', \MyInvoice\Service\Accounting\FiscalPeriodKey::label(...)));
             $this->twig->addFilter(new \Twig\TwigFilter('cz_date', function ($v) {
                 if (!$v) return '';
                 try {

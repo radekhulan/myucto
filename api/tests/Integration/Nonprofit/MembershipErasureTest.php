@@ -85,6 +85,11 @@ final class MembershipErasureTest extends MembershipBatchReviewFixture
         self::assertSame('retention_hold', $items[$charged]['blocked_by'], 'Zadržení roku se záznamem člena výmaz drží.');
         self::assertTrue($items[$plain]['erasable'], 'Člen bez účetního záznamu zadržením roku dotčen není.');
 
+        // Druhé období téhož roku (vstup do likvidace) nese označení 20262, zadržení je na kalendářní rok.
+        $this->db->pdo()->prepare('UPDATE accounting_periods SET fiscal_year = 20262 WHERE supplier_id = ? AND fiscal_year = 2026')->execute([$this->supplier]);
+        self::assertSame('retention_hold', $this->assess()[$charged]['blocked_by']);
+        $this->db->pdo()->prepare('UPDATE accounting_periods SET fiscal_year = 2026 WHERE supplier_id = ? AND fiscal_year = 20262')->execute([$this->supplier]);
+
         $other = $this->member('HOLD-OTHER');
         $this->batches->create($this->supplier, $this->input([$plain, $other], 'hold-batch'), $this->actor);
         self::assertSame('open_batch', $this->assess()[$plain]['blocked_by']);

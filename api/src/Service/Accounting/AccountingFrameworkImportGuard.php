@@ -52,7 +52,11 @@ final class AccountingFrameworkImportGuard
     {
         if ($from > $to) $this->unsupported();
         $calendar = (new AccountingPeriodRepository($this->db))->fiscalCalendar($supplierId);
-        return $this->periodsForYears($supplierId, range($calendar->fiscalYearOfDate($from), $calendar->fiscalYearOfDate($to)));
+        $years = [];
+        for ($year = $calendar->fiscalYearOfDate($from); $calendar->periodStart($year) <= $to; $year = $calendar->next($year)) {
+            $years[] = $year;
+        }
+        return $this->periodsForYears($supplierId, $years);
     }
 
     public function writeCz500Periods(int $supplierId, array $periods, callable $write): mixed

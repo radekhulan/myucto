@@ -23,6 +23,7 @@ import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useToast } from '@/composables/useToast'
 import ActivationBanner from '@/components/settings/activation/ActivationBanner.vue'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -107,7 +108,7 @@ onMounted(async () => {
   try { periods.value = await accountingApi.listPeriods() } catch { periods.value = [] }
   const open = periods.value.filter(p => p.status === 'open' || p.status === 'closing')
   const def = open.length
-    ? open.reduce((a, b) => (b.fiscal_year > a.fiscal_year ? b : a))
+    ? open.reduce((a, b) => (b.starts_on > a.starts_on ? b : a))
     : periods.value[0]
   if (def) {
     periodId.value = def.id
@@ -132,7 +133,7 @@ onMounted(async () => {
           <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.section18.filter_period') }}</label>
           <select v-model="periodId" @change="load"
             class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
-            <option v-for="p in periods" :key="p.id" :value="p.id">{{ p.fiscal_year }}</option>
+            <option v-for="p in periods" :key="p.id" :value="p.id">{{ fiscalPeriodLabel(p.fiscal_year) }}</option>
           </select>
         </div>
       </div>

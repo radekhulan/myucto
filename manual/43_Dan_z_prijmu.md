@@ -484,9 +484,10 @@ Zdaňovací období před prvním účetním obdobím v MyÚčtu dokládá zaevi
 ztráta. Uvnitř vedení účetnictví v MyÚčtu musí mít každý rok mezi vznikem a uplatněním
 ztráty právě jedno celé dvanáctiměsíční období (kalendářní nebo hospodářský rok); mezera
 nebo zkrácené období odpočet ztráty zablokuje. Výjimkou je první období nové firmy, zkrácené
-i prodloužené: ztrátu z něj lze uplatnit. Přechodné období při návratu z hospodářského roku
-na kalendářní není zdaňovacím obdobím: ztrátu v něm odečíst nejde a do pěti období pro odpočet
-se nepočítá, ztráta vzniklá v něm se odečítá v dalších letech.
+i prodloužené: ztrátu z něj lze uplatnit. Zkrácené období před změnou účetního roku
+není zdaňovacím obdobím, do pěti období pro odpočet se proto nepočítá. Ztrátu z minulých let v něm
+odečíst jde (pokyn GFŘ D-59 k § 34 odst. 1 ZDP) a ztráta vzniklá v něm se odečítá v dalších letech. Stejně jde
+ztrátu odečíst i v částech roku před vstupem do likvidace a po něm.
 
 Předfinalizační kontrola ověří odečet ztráty stejně jako finalizace. Nález **Odečet daňové
 ztráty proti evidenci** blokuje finalizaci a tlačítkem otevře evidenci ztrát.
@@ -829,7 +830,7 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   účetnictvím (včetně neziskové organizace v režimu 504) je chybějící období **blokující**: přiznání
   by neslo nuly, které účetnictví nepodkládá, a finalizovat ho nejde. Kromě založení období nabídne
   kontrola tlačítko **Převzít podané přiznání**, které otevře na záložce Export převzetí přiznání
-  podaného jinde. První zkrácený rok nové firmy ani přechodné období hospodářského roku blokaci
+  podaného jinde. První zkrácený rok nové firmy ani období před změnou účetního roku blokaci
   nespouští, protože mají vlastní účetní období roku. U DPFO zůstává chybějící období upozorněním.
 - **Neplatné uložené údaje** (jen nezisková organizace v režimu 504) - uložené snížení základu podle § 20
   odst. 7, dary, odečet ztráty, daňová úprava, doložený řádek nebo ruční úprava základu, která po pozdější změně účetnictví, daňového
@@ -1212,7 +1213,7 @@ podávacího XML. V těchto případech přepište údaje do formuláře institu
 ### 43.11.17 Termíny podání
 
 - **Daň z příjmů FO (bez poradce):** **1. 4.** následujícího roku · **elektronicky:** **1. 5.**, připadne-li na víkend nebo svátek, nejbližší následující pracovní den (v roce 2026 tedy 4. 5.), **s poradcem:** **1. 7.**
-- **Daň z příjmů PO:** dle účetního období (řádně 1. 4., elektronicky 1. 5., s auditem nebo poradcem 1. 7., vždy s posunem na pracovní den). U hospodářského roku se počítá od konce účetního období: tři měsíce, elektronicky čtyři, s daňovým poradcem nebo povinným auditem šest. Za období do 30. 6. 2026 je tedy termín 1. 10. 2026, elektronicky 2. 11. 2026 a s poradcem nebo auditem 4. 1. 2027. Stejně aplikace počítá termín v [Daňovém kalendáři](10_Prehled.md#10107-danovy-kalendar), splatnost doplatku na Přehledu i termín v Přehledu firem. Povinný audit bere z nastavení účetnictví firmy.
+- **Daň z příjmů PO:** dle účetního období (řádně 1. 4., elektronicky 1. 5., s auditem nebo poradcem 1. 7., vždy s posunem na pracovní den). U hospodářského roku se počítá od konce účetního období: tři měsíce, elektronicky čtyři, s daňovým poradcem nebo povinným auditem šest. Za období do 30. 6. 2026 je tedy termín 1. 10. 2026, elektronicky 2. 11. 2026 a s poradcem nebo auditem 4. 1. 2027. Stejně aplikace počítá termín v [Daňovém kalendáři](10_Prehled.md#10107-danovy-kalendar), splatnost doplatku na Přehledu i termín v Přehledu firem. Povinný audit bere z nastavení účetnictví firmy. Za období před změnou účetního roku jsou to vždy tři měsíce od jeho konce a za část roku před vstupem do likvidace 30 dnů ode dne vstupu, tyto lhůty prodloužit nejde.
 - **Přehledy pojistného OSVČ:** do **1 měsíce** po lhůtě pro daňové přiznání.
 
 Lhůtu do 1. 7. prodlužuje zastoupení daňovým poradcem nebo advokátem (kód
@@ -1337,13 +1338,14 @@ volby ho aplikace určí sama:
 
 - **M** (za období počínající dnem vzniku poplatníka, bez ohledu na délku) použije, když první
   účetní období v aplikaci začíná dnem vzniku firmy podle ARES.
+- **L** (za období předcházející změně zdaňovacího období) použije u období před změnou účetního roku.
+- **B** (při vstupu do likvidace) použije u části roku před vstupem, **C** (v průběhu likvidace) u období po něm.
 - **A** (za zdaňovací období) použije ve všech ostatních případech.
 
 Je-li období v aplikaci první a den vzniku není známý, panel **Situace, které aplikace v přiznání
 neumí** na to upozorní a nabídne volbu M, A nebo L i tlačítko **Ověřit den vzniku v ARES**. Typ A
 vyberte, existovala-li firma dřív a jen vedla daňovou evidenci nebo účtovala v jiném programu.
-Typ **L** patří k období před změnou zdaňovacího období, například při návratu z hospodářského
-roku na kalendářní. Vaše volba má přednost, zapíše se do XML a už finalizované přiznání nezmění.
+Vaše volba má přednost, zapíše se do XML a už finalizované přiznání nezmění.
 
 #### Co aplikace vědomě nepodporuje
 
@@ -1358,10 +1360,11 @@ a kontrola schématu v něm chybu nenajde. Přiznání proto dokončete v EPO.
 |---|---|
 | Investiční fond, investiční nebo penzijní společnost, banka, pojišťovna | Aplikace jen upozorní. Přiznání sestaví jako pro běžnou firmu: zadaný typ poplatníka do XML zapíše, ale chybí údaje, sazby a výkazy zvláštních režimů a vyhlášek 501/502/503. Sestavte ho v EPO. Vyhlášku zadanou ručně popisuje [§ 43.11.10](#431110-situace-ktere-aplikace-v-priznani-neumi). |
 | Daňový nerezident, stálá provozovna | Při typu poplatníka 2 aplikace jen upozorní. Do XML zapíše typ 2 (v účetním rámci 504 typ podle právního profilu), ale základ daně počítá jako rezidentovi, tedy ze všech příjmů v účetnictví. Přiznání sestavte v EPO jen z příjmů, které se v ČR zdaňují. Sídlo mimo ČR samo o sobě nerezidenta nedělá (rozhoduje místo vedení podle § 17 odst. 3 ZDP), proto je samotné zahraniční sídlo jen upozorněním. |
-| Likvidace, insolvence, fúze nebo přeměna | Aplikace jen upozorní. Přiznání DPPO vydá za celé účetní období s běžným typem (A, M nebo L), i když úřad čeká jiný typ a často i kratší období. Hláška vám řekne, který typ to je; s ním přiznání podejte v EPO. OSVČ v insolvenci podává zvláštní přiznání za část roku (ř. 04, kód A po rozhodnutí o úpadku, kód B po konečné zprávě) a s kódem G za rok před úpadkem, pokud ho ještě nepodala a lhůta neuplynula. Ostatní lhůty pro podání zůstávají v průběhu insolvence zachované. Aplikace kód nevyplní a přiznání sestaví za celý kalendářní rok. Kód G doplňte v EPO, u přiznání za rok před úpadkem na něj aplikace neupozorní. Za část roku elektronický formulář podat nejde, způsob podání i přiznání za zbytek roku úpadku ověřte u finančního úřadu. |
+| Likvidace | Po akci **Vstup do likvidace** v účetních obdobích aplikace sestaví přiznání za část roku před vstupem (typ B) i za období v průběhu likvidace (typ C), viz [§ 72.3](72_Uzaverka.md#723-krok-za-krokem-zalozit-ucetni-obdobi). Úpravu základu daně ke dni vstupu (§ 23 odst. 8 zákona o daních z příjmů) zadejte ručně. Dokud období rozdělené není, na likvidaci jen upozorní. Přiznání při podání návrhu na rozdělení likvidačního zůstatku sestavte v EPO. |
+| Insolvence, fúze nebo přeměna | Aplikace jen upozorní. Přiznání DPPO vydá za celé účetní období s běžným typem (A, M nebo L), i když úřad čeká jiný typ a často i kratší období. Hláška vám řekne, který typ to je; s ním přiznání podejte v EPO. OSVČ v insolvenci podává zvláštní přiznání za část roku (ř. 04, kód A po rozhodnutí o úpadku, kód B po konečné zprávě) a s kódem G za rok před úpadkem, pokud ho ještě nepodala a lhůta neuplynula. Ostatní lhůty pro podání zůstávají v průběhu insolvence zachované. Aplikace kód nevyplní a přiznání sestaví za celý kalendářní rok. Kód G doplňte v EPO, u přiznání za rok před úpadkem na něj aplikace neupozorní. Za část roku elektronický formulář podat nejde, způsob podání i přiznání za zbytek roku úpadku ověřte u finančního úřadu. |
 | Investiční pobídky (§ 35a/§ 35b) | Aplikace jen upozorní. Slevu na dani nespočítá a do přiznání ji nezapíše, její podmínky se sledují roky zpětně mimo účetnictví. Přiznání sestavte v EPO včetně tabulky H. |
 | ATAD, CFC (§ 23e-23h, § 38fa) | Aplikace jen upozorní. Úpravy základu daně nepočítá, základ v přiznání může být podhodnocený. Úpravy spočítejte ručně a doplňte je v EPO. |
-| Atypické zdaňovací období | Aplikace jen upozorní, pokud období neodpovídá kalendářnímu ani hospodářskému roku, nebo je delší než dvanáct měsíců a nejde o prodloužené první období. Týká-li se vás změna zdaňovacího období, vyberte [Typ přiznání](#typ-priznani-polozka-04) L. **Hospodářský rok podporovaný je** - jen na něj upozorní, protože se posouvají lhůty a zálohy. Sazba daně a roční konstanty se u každého období berou z roku, ve kterém období začalo (§ 21 odst. 7 zákona o daních z příjmů). Platí to i pro prodloužené první období. Limit odečtu darů se řídí koncem období. U zkráceného prvního období hospodářského roku aplikace daň takto spočítá, přiznání ale podejte v EPO. |
+| Atypické zdaňovací období | Aplikace jen upozorní, pokud období neodpovídá kalendářnímu ani hospodářskému roku, nebo je delší než dvanáct měsíců a nejde o prodloužené první období. Změnu účetního roku a vstup do likvidace zadejte v účetních obdobích ([§ 72.3](72_Uzaverka.md#723-krok-za-krokem-zalozit-ucetni-obdobi)), taková období aplikace podporuje a neupozorňuje na ně. **Hospodářský rok podporovaný je** - jen na něj upozorní, protože se posouvají lhůty a zálohy. Sazba daně a roční konstanty se u každého období berou z roku, ve kterém období začalo (§ 21 odst. 7 zákona o daních z příjmů). Platí to i pro prodloužené první období. Limit odečtu darů se řídí koncem období. U zkráceného prvního období hospodářského roku aplikace daň takto spočítá, přiznání ale podejte v EPO. |
 | První období nové firmy | Aplikace typ přiznání M použije sama, začíná-li první účetní období dnem vzniku firmy podle ARES. Není-li den vzniku známý, upozorní a typ vyberete sami, viz [Typ přiznání](#typ-priznani-polozka-04). |
 | Spolupracující osoba (§ 13) - OSVČ | Aplikace jen upozorní. Vazbu mezi poplatníky nevede a podíl spolupracující osoby neodečte, dílčí základ § 7 je proto v přiznání vyšší, než jaký vám náleží. Rozdělení příjmů a výdajů doplňte v EPO. |
 | Zahraniční příjmy se zápočtem (§ 38f, Příloha č. 3) - OSVČ | Aplikace jen upozorní. Evidenci příjmů a daní po státech nevede, Příloha č. 3 v přiznání chybí a zápočet se neuplatní. Přílohu vyplňte v EPO. Na samostatný základ daně podle § 16a upozorní i bez zapnutého příznaku. |
@@ -1628,8 +1631,8 @@ a přiznání pozdějšího období se při mezeře mezi obdobími nespočítá.
   stavu a snížení zrušte. Podané přiznání opravte opravným nebo dodatečným přiznáním bez
   snížení.
 
-Ukončení činnosti aplikace sama nepozná. Přiznání za období předcházející zániku nebo při
-vstupu do likvidace nesestavuje. Typ přiznání je A, M nebo L, viz [Typ přiznání](#typ-priznani-polozka-04).
+Ukončení činnosti aplikace sama nepozná. Přiznání za období předcházející zániku
+nesestavuje. Typ přiznání určuje podle účetních období, viz [Typ přiznání](#typ-priznani-polozka-04).
 
 Osvobozené příjmy na řádcích 109 (§ 19b) a 110 (§ 19) aplikace rozvede na zvláštní příloze
 podle právního základu osvobození z potvrzeného posouzení, například bezúplatné příjmy podle

@@ -14,6 +14,7 @@ use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Repository\PostingRuleRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\Pair\PairGroups;
 use MyInvoice\Service\Accounting\PostingService;
@@ -525,7 +526,7 @@ final class AssetService
                 if ($period['status'] !== 'open') {
                     throw new AssetException(
                         'period_not_open',
-                        'Účetní období ' . $period['fiscal_year'] . ' je "' . $period['status'] . '" — zařazení nelze zaúčtovat.',
+                        'Účetní období ' . FiscalPeriodKey::label((int) $period['fiscal_year']) . ' je "' . $period['status'] . '" — zařazení nelze zaúčtovat.',
                     );
                 }
             }
@@ -752,7 +753,7 @@ final class AssetService
             if (round($yearTotal, 2) <= $assetLimit) {
                 $warnings[] = [
                     'code' => 'tz_below_80k',
-                    'message' => 'Úhrn TZ za rok ' . $year . ' nepřesahuje ' . number_format($assetLimit, 0, ',', ' ') . ' Kč — nejde o povinné TZ dle §33, zvažte jednorázový náklad.',
+                    'message' => 'Úhrn TZ za rok ' . FiscalPeriodKey::label($year) . ' nepřesahuje ' . number_format($assetLimit, 0, ',', ' ') . ' Kč — nejde o povinné TZ dle §33, zvažte jednorázový náklad.',
                 ];
             }
 
@@ -826,7 +827,7 @@ final class AssetService
             if ($period['status'] !== 'open') {
                 throw new AssetException(
                     'period_not_open',
-                    'Účetní období ' . $period['fiscal_year'] . ' je "' . $period['status'] . '". Vyřazení nelze zaúčtovat.',
+                    'Účetní období ' . FiscalPeriodKey::label((int) $period['fiscal_year']) . ' je "' . $period['status'] . '". Vyřazení nelze zaúčtovat.',
                 );
             }
             $year = (int) $period['fiscal_year'];
@@ -1457,21 +1458,21 @@ final class AssetService
             throw new AssetException('invalid_status', 'Přerušit odpis lze jen u majetku v užívání.');
         }
         $firstYear = $this->fiscalYearOf($supplierId, (string) $asset['put_into_use_date']);
-        if ($fiscalYear < $firstYear) {
-            throw new AssetException('validation_failed', 'Rok přerušení nesmí předcházet prvnímu roku odpisování (' . $firstYear . ').');
+        if (FiscalPeriodKey::compare($fiscalYear, $firstYear) < 0) {
+            throw new AssetException('validation_failed', 'Rok přerušení nesmí předcházet prvnímu roku odpisování (' . FiscalPeriodKey::label($firstYear) . ').');
         }
         $this->assertTaxEvidenceYearOpenIfTaxEvidence($supplierId, $fiscalYear);
         if ($this->entries->findYear($id, 'tax', $fiscalYear) !== null) {
-            throw new AssetException('year_already_confirmed', 'Pro rok ' . $fiscalYear . ' už existuje potvrzený daňový řádek.');
+            throw new AssetException('year_already_confirmed', 'Pro rok ' . FiscalPeriodKey::label($fiscalYear) . ' už existuje potvrzený daňový řádek.');
         }
         // Chronologický zámek (R14, audit 2026-07 B9): přerušit dřívější rok nelze, pokud
         // je už potvrzen POZDĚJŠÍ daňový rok — u zrychlených odpisů (§32) by pauza posunula
         // schéma a zpětně zneplatnila výši potvrzeného pozdějšího roku. Symetrie s unpauseYear.
         $lastTax = $this->entries->lastConfirmedYear($id, 'tax');
-        if ($lastTax !== null && $lastTax > $fiscalYear) {
+        if ($lastTax !== null && FiscalPeriodKey::compare($lastTax, $fiscalYear) > 0) {
             throw new AssetException(
                 'later_year_confirmed',
-                'Existuje potvrzený daňový řádek pozdějšího roku (' . $lastTax . ') — dřívější rok už nelze přerušit '
+                'Existuje potvrzený daňový řádek pozdějšího roku (' . FiscalPeriodKey::label($lastTax) . ') — dřívější rok už nelze přerušit '
                     . '(přerušení by zneplatnilo výši odpisu potvrzeného roku). Nejdřív vraťte pozdější roky.',
             );
         }
@@ -1525,14 +1526,14 @@ final class AssetService
         self::assertNativePlan($asset);
         $row = $this->entries->findYear($id, 'tax', $fiscalYear);
         if ($row === null || !$row['is_paused']) {
-            throw new AssetException('not_found', 'Pro rok ' . $fiscalYear . ' neexistuje přerušení odpisu.', 404);
+            throw new AssetException('not_found', 'Pro rok ' . FiscalPeriodKey::label($fiscalYear) . ' neexistuje přerušení odpisu.', 404);
         }
         $this->assertTaxEvidenceYearOpenIfTaxEvidence($supplierId, $fiscalYear);
         $lastTax = $this->entries->lastConfirmedYear($id, 'tax');
-        if ($lastTax !== null && $lastTax > $fiscalYear) {
+        if ($lastTax !== null && FiscalPeriodKey::compare($lastTax, $fiscalYear) > 0) {
             throw new AssetException(
                 'later_year_confirmed',
-                'Existuje potvrzený daňový řádek pozdějšího roku (' . $lastTax . ') — pauzu nelze zrušit.',
+                'Existuje potvrzený daňový řádek pozdějšího roku (' . FiscalPeriodKey::label($lastTax) . ') — pauzu nelze zrušit.',
             );
         }
         $this->entries->deleteOne($id, 'tax', $fiscalYear);
@@ -1581,12 +1582,12 @@ final class AssetService
             if ($row === null || (int) $row['supplier_id'] !== $supplierId) {
                 throw new AssetException(
                     'not_found',
-                    'Rok ' . $fiscalYear . ' nemá potvrzený daňový odpis, ručně přepsat jde jen potvrzený rok.',
+                    'Rok ' . FiscalPeriodKey::label($fiscalYear) . ' nemá potvrzený daňový odpis, ručně přepsat jde jen potvrzený rok.',
                     404,
                 );
             }
             if ($row['is_paused']) {
-                throw new AssetException('validation_failed', 'Rok ' . $fiscalYear . ' je přerušený (§26/8), nejdřív zrušte přerušení.');
+                throw new AssetException('validation_failed', 'Rok ' . FiscalPeriodKey::label($fiscalYear) . ' je přerušený (§26/8), nejdřív zrušte přerušení.');
             }
             $residualStart = round((float) $row['residual_value_end'] + (float) $row['full_amount'], 2);
             if ($amount > $residualStart + 0.005) {
@@ -1646,7 +1647,7 @@ final class AssetService
                 ? $this->entries->clearOverride($supplierId, (int) $row['id'])
                 : null;
             if ($original === null) {
-                throw new AssetException('not_found', 'Daňový odpis roku ' . $fiscalYear . ' není ručně přepsaný.', 404);
+                throw new AssetException('not_found', 'Daňový odpis roku ' . FiscalPeriodKey::label($fiscalYear) . ' není ručně přepsaný.', 404);
             }
             $delta = round($original['full_amount'] - (float) $row['full_amount'], 2);
             if (abs($delta) >= 0.005) {
@@ -1675,7 +1676,7 @@ final class AssetService
         if ($period !== null && (string) $period['status'] === 'approved') {
             throw new AssetException(
                 'period_approved',
-                'Účetní závěrka roku ' . $fiscalYear . ' je schválená, daňový odpis roku už nelze měnit.',
+                'Účetní závěrka roku ' . FiscalPeriodKey::label($fiscalYear) . ' je schválená, daňový odpis roku už nelze měnit.',
             );
         }
     }
@@ -2368,7 +2369,7 @@ final class AssetService
         ) {
             throw new AssetException(
                 'year_already_confirmed',
-                'Rok ' . $year . ' už má potvrzený/zaúčtovaný odpis — nejdřív vraťte vyřazení nebo přeúčtujte rok (re-book).',
+                'Rok ' . FiscalPeriodKey::label($year) . ' už má potvrzený/zaúčtovaný odpis — nejdřív vraťte vyřazení nebo přeúčtujte rok (re-book).',
             );
         }
     }
@@ -2382,11 +2383,11 @@ final class AssetService
     {
         foreach (['tax' => 'daňový', 'accounting' => 'účetní'] as $kind => $label) {
             $last = $this->entries->lastConfirmedYear($assetId, $kind);
-            if ($last !== null && $last > $year) {
+            if ($last !== null && FiscalPeriodKey::compare($last, $year) > 0) {
                 throw new AssetException(
                     'later_year_confirmed',
-                    'Existuje potvrzený ' . $label . ' odpis pozdějšího roku (' . $last . ') — technické zhodnocení '
-                        . 'roku ' . $year . ' by zpětně změnilo odpisovou základnu. Nejdřív vraťte pozdější roky.',
+                    'Existuje potvrzený ' . $label . ' odpis pozdějšího roku (' . FiscalPeriodKey::label($last) . ') — technické zhodnocení '
+                        . 'roku ' . FiscalPeriodKey::label($year) . ' by zpětně změnilo odpisovou základnu. Nejdřív vraťte pozdější roky.',
                 );
             }
         }
@@ -2401,18 +2402,18 @@ final class AssetService
         $assetId = (int) $asset['id'];
         foreach (['tax' => 'daňový', 'accounting' => 'účetní'] as $kind => $label) {
             $last = $this->entries->lastConfirmedYear($assetId, $kind);
-            if ($last !== null && $last > $year) {
+            if ($last !== null && FiscalPeriodKey::compare($last, $year) > 0) {
                 throw new AssetException(
                     'later_year_confirmed',
-                    'Existuje potvrzený ' . $label . ' odpis pozdějšího roku (' . $last . ') — před vyřazením v roce '
-                        . $year . ' nejdřív vraťte pozdější roky.',
+                    'Existuje potvrzený ' . $label . ' odpis pozdějšího roku (' . FiscalPeriodKey::label($last) . ') — před vyřazením v roce '
+                        . FiscalPeriodKey::label($year) . ' nejdřív vraťte pozdější roky.',
                 );
             }
         }
 
         $systemStartYear = $ctx->firstSystemYear($year);
-        $priorYear = $year - 1;
-        if ($priorYear < $systemStartYear
+        $priorYear = $ctx->calendar->before($year);
+        if (FiscalPeriodKey::compare($priorYear, $systemStartYear) < 0
             || $this->entries->findYear($assetId, 'tax', $priorYear) !== null
         ) {
             return;
@@ -2425,8 +2426,8 @@ final class AssetService
         ) {
             throw new AssetException(
                 'prior_year_not_confirmed',
-                'Rok ' . $priorYear . ' nemá potvrzený ani přerušený daňový odpis — před vyřazením v roce '
-                    . $year . ' jej nejdřív zaúčtujte nebo přerušte.',
+                'Rok ' . FiscalPeriodKey::label($priorYear) . ' nemá potvrzený ani přerušený daňový odpis — před vyřazením v roce '
+                    . FiscalPeriodKey::label($year) . ' jej nejdřív zaúčtujte nebo přerušte.',
             );
         }
     }

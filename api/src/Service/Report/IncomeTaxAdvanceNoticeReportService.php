@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Report;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
 
 /**
@@ -41,14 +42,19 @@ final class IncomeTaxAdvanceNoticeReportService
     public function build(int $supplierId, int $year): array
     {
         $supplier = $this->loadSupplier($supplierId);
-        $periodYear = $year + 1;
 
         $computed = $this->taxReturns->previewReadOnly($supplierId, $year, 'po')['result'];
         $summary = (array) ($computed['summary'] ?? []);
         $totalTax = round((float) ($summary['total_tax'] ?? 0), 2);
         $balanceDue = round((float) ($summary['balance_due'] ?? 0), 2);
 
-        $advances = $this->taxReturns->taxAdvancesReadOnly($supplierId, $periodYear, 'po', $computed);
+        // Rok rozdělený vstupem do likvidace má zálohy ve dvou obdobích, z přiznání za část před vstupem se zálohy neodvozují.
+        $periodYears = $this->taxReturns->advanceYears($supplierId, $year, 'po');
+        $periodYear = $periodYears[0] ?? (new AccountingPeriodRepository($this->db))->fiscalCalendar($supplierId)->next($year);
+        $advances = [];
+        foreach ($periodYears as $advanceYear) {
+            array_push($advances, ...$this->taxReturns->taxAdvancesReadOnly($supplierId, $advanceYear, 'po', $computed));
+        }
 
         $regime = match (count($advances)) {
             4 => 'quarterly',

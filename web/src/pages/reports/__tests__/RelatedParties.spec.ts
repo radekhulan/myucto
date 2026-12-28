@@ -8,6 +8,7 @@ vi.mock('@/api/reports', () => ({
 }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'cs' }, t: (key: string) => key }) }))
 vi.mock('vue-router', () => ({ RouterLink: { template: '<a><slot /></a>' } }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { accounting_mode: 'tax_evidence' } }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => true, can: () => true, canRead: () => true }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }) }))
 vi.mock('@/composables/useYearOptions', () => ({ useYearOptions: () => ({ value: [2026] }) }))

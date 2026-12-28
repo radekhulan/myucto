@@ -9,7 +9,7 @@ import { apiErrorMessage, apiErrorCode, accountingPeriodRoute } from '@/api/erro
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { useYearOptions } from '@/composables/useYearOptions'
 import { confirmDialog as confirm, confirmDiscardChanges } from '@/composables/useConfirmDialog'
-import { reportYearFromQuery } from '@/composables/useReportPeriodQuery'
+import { fiscalPeriodFromQuery } from '@/composables/useReportPeriodQuery'
 import { currentAppYear, useTaxYear } from '@/composables/useTaxYear'
 import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import { useToast } from '@/composables/useToast'
@@ -39,6 +39,7 @@ import { downloadApiFile } from '@/utils/downloadFile'
 import { PENDING_RESULT_CODE, resultDecisionLink } from '@/utils/resultDecisionLink'
 import { btnOutline, btnFilled, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 import { closingProjectionLabelKey, closingProjectionSource, closingProjectionWarningLabelKey, type ClosingProjectionWarning } from '@/utils/closingProjection'
+import { fiscalPeriodLabel, fiscalPeriodYear, compareFiscalPeriods, adjacentFiscalPeriod } from '@/utils/accountingPeriod'
 
 const { t, te } = useI18n()
 const route = useRoute()
@@ -49,7 +50,7 @@ const auth = useAuthStore()
 const toast = useToast()
 
 // Přiznání se podává za uzavřený rok.
-const year = useTaxYear(() => currentAppYear() - 1)
+const year = useTaxYear(() => currentAppYear() - 1, true)
 const yearOptions = useYearOptions('combined', year)
 
 // Účetní období (pro DPPO nabízíme reálná období vč. hospodářského roku, label 2025/2026).
@@ -60,21 +61,28 @@ const yearOptions = useYearOptions('combined', year)
 // a TaxReturnService (typ_zo='a').
 const periods = ref<AccountingPeriod[]>([])
 function periodLabel(p: AccountingPeriod): string {
+  // Dvě období v témže roce (změna účetního roku, likvidace) rozliší jen skutečné hranice.
+  if (periods.value.some(o => o.id !== p.id && fiscalPeriodYear(o.fiscal_year) === fiscalPeriodYear(p.fiscal_year))) {
+    return `${fiscalPeriodLabel(p.fiscal_year)} (${formatDate(p.starts_on)} – ${formatDate(p.ends_on)})`
+  }
   const isCalendar = p.ends_on.slice(5) === '12-31'
   return isCalendar ? String(p.fiscal_year) : `${p.fiscal_year}/${p.fiscal_year + 1}`
 }
 const yearSelectOptions = computed<{ value: number; label: string }[]>(() => {
   if (type.value === 'po' && periods.value.length > 0) {
     const options = [...periods.value]
-      .sort((a, b) => b.fiscal_year - a.fiscal_year)
+      .sort((a, b) => compareFiscalPeriods(b.fiscal_year, a.fiscal_year))
       .map(p => ({ value: p.fiscal_year, label: periodLabel(p) }))
-    const requestedYear = reportYearFromQuery(route.query.year)
+    const requestedYear = fiscalPeriodFromQuery(route.query.year)
     if (requestedYear !== null && !options.some(option => option.value === requestedYear)) {
-      options.push({ value: requestedYear, label: String(requestedYear) })
+      options.push({ value: requestedYear, label: fiscalPeriodLabel(requestedYear) })
     }
     return options
   }
-  return yearOptions.value.map(y => ({ value: y, label: String(y) }))
+  // Druhé období roku je jen u právnických osob, fyzická osoba podává za kalendářní rok.
+  // U právnické osoby se do načtení období drží rok z odkazu, i když jde o druhé období (20262).
+  const years = new Set(yearOptions.value.map(y => type.value === 'po' && y === year.value ? y : fiscalPeriodYear(y)))
+  return [...years].map(y => ({ value: y, label: fiscalPeriodLabel(y) }))
 })
 
 const supplierType: TaxpayerType = supplierStore.currentSupplier?.taxpayer_type === 'po' ? 'po' : 'fo'
@@ -818,7 +826,7 @@ async function save(): Promise<boolean> {
       })
       if (request !== loadRequest || draft !== state.value) return false
       hydrateProfile(savedProfile as unknown as Record<string, any>)
-      toast.success(t('tax.saved_for_year', { year: savedYear }))
+      toast.success(t('tax.saved_for_year', { year: fiscalPeriodLabel(savedYear) }))
     }
     const known = shownKnown()
     clearInputsRejected()
@@ -1121,11 +1129,14 @@ async function reloadAdvances() {
   await loadAdvances()
   await reloadAfterAction(true)
 }
+/** Účetní období před a po zvoleném. Fyzická osoba podává za kalendářní rok. */
+const nextPeriod = (key: number) => adjacentFiscalPeriod(type.value === 'po' ? periods.value : [], key, 1)
+const previousPeriod = (key: number) => adjacentFiscalPeriod(type.value === 'po' ? periods.value : [], key, -1)
 async function generateAdvances() {
   const scope = rebuildScope()
   await runAdvancesAction(async current => {
     // Předpisy vzniknou na následující rok, v tabulce zvoleného roku tedy vidět nejsou.
-    const target = year.value + 1
+    const target = nextPeriod(year.value)
     const counts = await taxReturnApi.generateAdvances(type.value, year.value)
     recordRebuild(scope, [target])
     if (current()) advancesMsg.value = generatedMessage(counts, target)
@@ -1135,7 +1146,7 @@ async function generateAdvances() {
 function generatedMessage(counts: AdvanceGeneratedCounts, forYear: number): string {
   // Server vrací počet podle výpočtu, i když jsou některé splatnosti už zaplacené a zůstaly beze změny.
   const n = counts.tax + counts.social + counts.health
-  return n ? t('taxReturn.advances_generated', { year: forYear, n }) : t('taxReturn.advances_generated_none', { year: forYear })
+  return n ? t('taxReturn.advances_generated', { year: fiscalPeriodLabel(forYear), n }) : t('taxReturn.advances_generated_none', { year: fiscalPeriodLabel(forYear) })
 }
 async function matchAdvances() {
   await runAdvancesAction(async current => {
@@ -1168,7 +1179,7 @@ async function matchAdvances() {
       parts.push(t('taxReturn.advances_suggested', { list }))
       // První záloha období (u kalendářního roku březnová) může mít předpis v tabulce předchozího roku.
       if (!loadError && suggested.some(d => !advances.value.some(a => a.id === d.schedule_id))) {
-        parts.push(t('taxReturn.advances_suggested_previous', { previous: year.value - 1, year: year.value }))
+        parts.push(t('taxReturn.advances_suggested_previous', { previous: fiscalPeriodLabel(previousPeriod(year.value)), year: fiscalPeriodLabel(year.value) }))
       }
     }
     advancesMsg.value = [...parts, loadError].filter(Boolean).join(' ')
@@ -1474,7 +1485,7 @@ async function applyFiledImport() {
 }
 async function cancelFiledImport(target: Pick<FiledImportConflict, 'year' | 'variant' | 'variant_seq' | 'row_version'>) {
   if (filedImportApplying.value || saving.value || loading.value || filingDirty.value) return
-  if (!window.confirm(t('taxReturn.filed_import_cancel_confirm', { year: target.year }))) return
+  if (!window.confirm(t('taxReturn.filed_import_cancel_confirm', { year: fiscalPeriodLabel(target.year) }))) return
   const current = state.value?.return
   const isCurrent = current?.year === target.year && current.variant === target.variant && current.variant_seq === target.variant_seq
   const showPreview = !!filedImport.value && !filedImport.value.status
@@ -1482,7 +1493,7 @@ async function cancelFiledImport(target: Pick<FiledImportConflict, 'year' | 'var
   reconcileError.value = ''
   try {
     await taxReturnApi.cancelFiledImport(target.year, target.variant, target.variant_seq, target.row_version)
-    toast.success(t('taxReturn.filed_import_cancelled', { year: target.year }))
+    toast.success(t('taxReturn.filed_import_cancelled', { year: fiscalPeriodLabel(target.year) }))
     if (isCurrent) await load()
   } catch (e) {
     if (isCurrent && needsReload(e)) await load()
@@ -1527,7 +1538,9 @@ watch(inputs, () => { if (state.value) dirty.value = true }, { deep: true })
 watch(profile, () => { if (state.value) profileDirty.value = true }, { deep: true })
 // Když aktuální rok není mezi nabízenými obdobími (DPPO hospodářský rok), přepni na nejnovější.
 watch(yearSelectOptions, (opts) => {
-  if (opts.length > 0 && !opts.some(o => o.value === year.value)) year.value = opts[0].value
+  if (opts.length > 0 && !opts.some(o => o.value === year.value)) {
+    year.value = opts.find(o => o.value === fiscalPeriodYear(year.value))?.value ?? opts[0].value
+  }
 })
 watch([type, year, variant, dodatecneSeq], resetFilingPreview, { flush: 'sync' })
 // Předpisy jiného roku nesmí zůstat na obrazovce: akce nad tabulkou posílají už nový rok.
@@ -1800,7 +1813,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
       </div>
     </div>
 
-    <AdvanceRebuildFailures :items="rebuildFailures" :type="type" :busy="advancesBusy || overridesBusy"
+    <AdvanceRebuildFailures :source-year="previousPeriod" :items="rebuildFailures" :type="type" :busy="advancesBusy || overridesBusy"
       @retry="retryRebuild" @dismiss="recordRebuild(rebuildScope(), [$event])" />
 
     <!-- Dodatečné přiznání: výběr pořadí č. N + časová osa podání za období (E8) -->
@@ -1961,11 +1974,11 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
               {{ t('taxReturn.check_balance_assets') }}: {{ formatMoney(Number(c.value?.assets ?? 0), 'CZK') }} · {{ t('taxReturn.check_balance_liabilities') }}: {{ formatMoney(Number(c.value?.liabilities ?? 0), 'CZK') }}
               <template v-if="!c.ok">
                 · {{ t('taxReturn.check_diff') }}: {{ formatMoney(Number(c.value?.diff ?? 0), 'CZK') }}
-                <div>{{ c.value?.prior_year ? t('taxReturn.check_balance_prior_open', { year: String(c.value.prior_year) }) : t('taxReturn.check_balance_unknown') }}</div>
+                <div>{{ c.value?.prior_year ? t('taxReturn.check_balance_prior_open', { year: fiscalPeriodLabel(Number(c.value.prior_year)) }) : t('taxReturn.check_balance_unknown') }}</div>
                 <div class="mt-1 flex flex-wrap gap-2">
                   <RouterLink v-if="c.value?.prior_year" :to="accountingPeriodRoute(Number(c.value.prior_year))" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="balance-sheet-prior-period">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
-                    {{ t('taxReturn.check_balance_open_prior', { year: String(c.value.prior_year) }) }}
+                    {{ t('taxReturn.check_balance_open_prior', { year: fiscalPeriodLabel(Number(c.value.prior_year)) }) }}
                   </RouterLink>
                   <RouterLink :to="{ name: 'accounting-balance-sheet', query: { period_id: String(c.value?.period_id ?? '') } }" :class="[btnOutline(c.value?.prior_year ? 'neutral' : 'primary'), 'whitespace-nowrap']" data-testid="balance-sheet-open">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.table" /></svg>
@@ -2277,7 +2290,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 <label class="text-sm md:col-span-2" data-testid="return-type">{{ t('taxReturn.return_type') }}
                   <select v-model="inputs.return_type" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md">
                     <option :value="null">{{ inputs.return_type ? t('taxReturn.return_type_auto') : t('taxReturn.return_type_auto_resolved', { code: resolvedReturnType }) }}</option>
-                    <option v-for="code in ['A', 'M', 'L']" :key="code" :value="code">{{ code }} - {{ t(`taxReturn.return_type_${code}`) }}</option>
+                    <option v-for="code in ['A', 'M', 'L', 'B', 'C']" :key="code" :value="code">{{ code }} - {{ t(`taxReturn.return_type_${code}`) }}</option>
                   </select>
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.return_type_hint') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.loss_carryforward') }}
@@ -2830,11 +2843,11 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 <button v-if="c.filed && c.status === 'draft' && auth.canWrite('reports')" type="button" @click="cancelFiledImport(c)" :class="btnOutline('warning')"
                   :disabled="filedImportApplying || filedImportLoading || saving || filingDirty" :title="filingDirty ? t('taxReturn.filed_import_dirty') : undefined">
                   <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
-                  {{ t('taxReturn.filed_import_cancel_year', { year: c.year, variant: t('taxReturn.variant_' + c.variant) }) }}
+                  {{ t('taxReturn.filed_import_cancel_year', { year: fiscalPeriodLabel(c.year), variant: t('taxReturn.variant_' + c.variant) }) }}
                 </button>
                 <button type="button" @click="openConflict(c)" :class="btnOutline('neutral')">
                   <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.eye" /></svg>
-                  {{ t('taxReturn.filed_import_open_year', { year: c.year, variant: t('taxReturn.variant_' + c.variant) }) }}
+                  {{ t('taxReturn.filed_import_open_year', { year: fiscalPeriodLabel(c.year), variant: t('taxReturn.variant_' + c.variant) }) }}
                 </button>
               </template>
             </div>

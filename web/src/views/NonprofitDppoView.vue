@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useSupplierStore } from '@/stores/supplier'
 import { useAuthStore } from '@/stores/auth'
-import { reportYearFromQuery } from '@/composables/useReportPeriodQuery'
+import { fiscalPeriodFromQuery } from '@/composables/useReportPeriodQuery'
 import type { ReadinessStep } from '@/api/nonprofitDppoTypes'
 import NonprofitDppoWorkspace from '@/components/accounting/nonprofitDppo/NonprofitDppoWorkspace.vue'
 import { SOURCES_INCOMPLETE_CODE, firstFailedStep } from '@/components/accounting/nonprofitDppo/nonprofitDppoNextStep'
@@ -15,7 +15,7 @@ const supplier = useSupplierStore(), auth = useAuthStore(), route = useRoute(), 
 // Odkaz z daňového posouzení J6 předvybere jeho období (?period=ID).
 const initialPeriod = computed(() => Number(route.query.period) || 0)
 // Odkaz z daně z příjmů bez známého období nese jen účetní rok (?year=); na období ho převede plocha po načtení seznamu.
-const initialYear = computed(() => reportYearFromQuery(route.query.year) ?? 0)
+const initialYear = computed(() => fiscalPeriodFromQuery(route.query.year) ?? 0)
 const id = computed(() => Number(supplier.currentSupplierId))
 // Vybrané období se drží v adrese, aby další proklik na jiné (i dřív otevřené) období změnu poznal.
 let changes: Record<string, string | undefined> = {}, syncing = false

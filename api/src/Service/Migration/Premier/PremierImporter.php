@@ -200,6 +200,7 @@ final class PremierImporter
             return $out;
         }
         try {
+            MigrationPeriods::assertSinglePeriodYear($calendar, $year);
             PremierSourceYears::assertCompatible($calendar, $backup, $year, $backup->journalDates(...));
         } catch (FiscalYearMismatchException $e) {
             $add('error', 'fiscal_year_mismatch', $e->getMessage(), ['suggested_start_month' => $e->suggestedStartMonth]);

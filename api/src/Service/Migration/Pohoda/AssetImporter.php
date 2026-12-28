@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Migration\Pohoda;
 use MyInvoice\Repository\PohodaImportRepository;
 use MyInvoice\Service\Accounting\Assets\AssetException;
 use MyInvoice\Service\Accounting\Assets\AssetService;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Migration\MoneyS3\AccountCode;
 use MyInvoice\Service\Migration\Shared\MigratedDisposal;
 
@@ -240,7 +241,7 @@ final class AssetImporter
         $increased = (float) $summary['increased_input_price'];
         $tax = $increased - (float) ($asset['opening_tax_amount'] ?? 0);
         foreach ($plan['tax'] as $row) {
-            if ((int) $row['fiscal_year'] <= $ctx->year()) {
+            if (FiscalPeriodKey::compare((int) $row['fiscal_year'], $ctx->year()) <= 0) {
                 $tax -= (float) $row['full_amount'];
             }
         }

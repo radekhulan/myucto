@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Tax\Return;
 
+use MyInvoice\Service\Accounting\FiscalCalendar;
 use MyInvoice\Service\Tax\Return\{DppoLossAppendix,DppoReturnCalculator,DppoXmlBuilder,TaxLossPeriodProof,TaxReturnException};
 use MyInvoice\Service\Tax\TaxConstants;
 use MyInvoice\Service\Validation\XmlSchemaValidator;
@@ -76,6 +77,22 @@ final class DppoLossAppendixTest extends TestCase
             array_map($row->getAttribute(...), ['pr1e_sl_1_od', 'pr1e_sl_1_do', 'pr1e_sl_2', 'pr1e_sl_3', 'pr1e_sl_4', 'pr1e_sl_5']));
         $validation = (new XmlSchemaValidator())->validate($xml, 'dppdp9');
         self::assertSame('passed', $validation['status'], implode(' | ', $validation['errors']));
+    }
+
+    /** Část před vstupem do likvidace končí uprostřed měsíce; bez účetních období, ze kterých to plyne, zůstává odmítnutá. */
+    public function testPartBeforeLiquidationEndsInTheMiddleOfMonth(): void
+    {
+        $origin = ['starts_on' => '2025-01-01', 'ends_on' => '2025-04-14'];
+        $period = ['starts_on' => '2025-04-15', 'ends_on' => '2025-12-31'];
+        $calendar = FiscalCalendar::fromPeriods([['fiscal_year' => 2025] + $origin, ['fiscal_year' => 20252] + $period], static fn (): int => 1);
+        $proof = TaxLossPeriodProof::native(1, 'po', 2025, $origin, 500000, 44, true);
+        $loss = ['origin_year' => 2025, 'origin_starts_on' => $origin['starts_on'], 'origin_ends_on' => $origin['ends_on'], 'period_proof_hash' => $proof['proof_hash']] + $this->loss();
+        $card = DppoLossAppendix::build(1, 'po', 20252, $period, [$loss], 200000, 0, 5, 0, 0.0, $calendar);
+        DppoLossAppendix::verify($card, 200000, 0);
+        self::assertSame(['2025-01-01', '2025-04-14', '20000000'], [$card['rows'][0]['starts_on'], $card['rows'][0]['ends_on'], $card['rows'][0]['applied_cents']]);
+
+        $this->expectException(TaxReturnException::class);
+        TaxLossPeriodProof::native(1, 'po', 2025, $origin, 500000, 44);
     }
 
     /** Hranice, které zdaňovacím obdobím být nemohou, zůstávají odmítnuté. */

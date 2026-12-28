@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ImportedDepreciationPlan } from '@/api/assets'
 import { formatDateTime, formatMoneyMinor, formatMonth } from '@/composables/useFormat'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 const props = defineProps<{ plan: ImportedDepreciationPlan; originalUsefulLife: number | null }>()
 const { t } = useI18n()
@@ -52,7 +53,7 @@ const showOrigin = ref(false)
           <table class="min-w-full text-sm">
             <caption class="px-3 py-2 text-left font-medium">{{ t('accounting.assets.revision.annual_tax') }}</caption>
             <thead class="bg-neutral-50 text-xs text-neutral-500"><tr><th scope="col" class="px-3 py-2 text-left">{{ t('accounting.assets.revision.year') }}</th><th scope="col" class="px-3 py-2 text-right">{{ t('accounting.assets.revision.amount') }}</th></tr></thead>
-            <tbody class="divide-y divide-neutral-100"><tr v-for="row in props.plan.tax" :key="row.fiscal_year"><th scope="row" class="px-3 py-2 text-left font-medium">{{ row.fiscal_year }}</th><td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ formatMoneyMinor(row.amount_cents) }}</td></tr></tbody>
+            <tbody class="divide-y divide-neutral-100"><tr v-for="row in props.plan.tax" :key="row.fiscal_year"><th scope="row" class="px-3 py-2 text-left font-medium">{{ fiscalPeriodLabel(row.fiscal_year) }}</th><td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ formatMoneyMinor(row.amount_cents) }}</td></tr></tbody>
           </table>
         </div>
       </div>

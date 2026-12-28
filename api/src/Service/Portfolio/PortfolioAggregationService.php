@@ -251,12 +251,12 @@ final class PortfolioAggregationService
         return (int) $stmt->fetchColumn();
     }
 
-    /** Stav aktuálního (nejvyššího fiscal_year) účetního období, nebo null (žádné/daňová evidence). */
+    /** Stav aktuálního (posledního) účetního období, nebo null (žádné/daňová evidence). */
     private function periodStatus(int $supplierId): ?array
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT fiscal_year, status FROM accounting_periods
-              WHERE supplier_id = ? ORDER BY fiscal_year DESC LIMIT 1'
+              WHERE supplier_id = ? ORDER BY starts_on DESC LIMIT 1'
         );
         $stmt->execute([$supplierId]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);

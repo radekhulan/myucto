@@ -1,5 +1,29 @@
 import type { AccountingPeriod } from '@/api/accounting'
 
+/** Kalendářní rok z označení období. Druhé a další období téhož roku nese kód `rok * 10 + pořadí` (20262). */
+export function fiscalPeriodYear(key: number): number {
+  return key > 9999 ? Math.floor(key / 10) : key
+}
+
+/** Označení období pro uživatele: 2026, druhé období téhož roku 2026/2. */
+export function fiscalPeriodLabel(key: number | string | null | undefined): string {
+  if (key === null || key === undefined || key === '') return ''
+  const value = Number(key)
+  return value > 9999 ? `${Math.floor(value / 10)}/${value % 10}` : String(key)
+}
+
+/** Pořadí označení v čase: 20262 patří mezi 2026 a 2027. */
+export function compareFiscalPeriods(a: number, b: number): number {
+  return (a > 9999 ? a : a * 10) - (b > 9999 ? b : b * 10)
+}
+
+/** Označení období, které v čase následuje (1) nebo předchází (-1); bez založeného období sousední rok. */
+export function adjacentFiscalPeriod(periods: readonly AccountingPeriod[], key: number, step: 1 | -1): number {
+  const keys = periods.map(p => p.fiscal_year).filter(k => compareFiscalPeriods(k, key) * step > 0)
+    .sort((a, b) => compareFiscalPeriods(a, b) * step)
+  return keys[0] ?? fiscalPeriodYear(key) + step
+}
+
 export function findAccountingPeriod(
   periods: readonly AccountingPeriod[],
   periodId: number | '',
@@ -85,6 +109,30 @@ export function allowedFirstPeriodEnds(startsOn: string, fiscalStartMonth = 1, p
     ends.push({ ends_on: endOf(label + 1), fiscal_year: label + 1, prolonged: true })
   }
   return ends
+}
+
+export interface ChangedPeriodEnd {
+  ends_on: string
+  /** Délka období před změnou v měsících. */
+  months: number
+  next_starts_on: string
+  next_ends_on: string
+}
+
+/**
+ * Možné konce období před změnou účetního roku: poslední dny měsíců do 23 měsíců od začátku kromě těch, po kterých by
+ * účetní rok začínal stejným měsícem jako dosud. O platnosti rozhoduje server (AccountingYearChange).
+ */
+export function changedPeriodEnds(startsOn: string): ChangedPeriodEnd[] {
+  const m = /^(\d{4})-(\d{2})-\d{2}$/.exec(startsOn)
+  if (!m) return []
+  const [year, month] = [Number(m[1]), Number(m[2]) - 1]
+  return Array.from({ length: 23 }, (_, i) => i + 1).filter(months => months !== 12).map(months => ({
+    ends_on: isoDay(year, month + months, 0),
+    months,
+    next_starts_on: isoDay(year, month + months, 1),
+    next_ends_on: isoDay(year + 1, month + months, 0),
+  }))
 }
 
 /**

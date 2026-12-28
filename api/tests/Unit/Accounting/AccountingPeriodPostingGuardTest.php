@@ -28,7 +28,7 @@ final class AccountingPeriodPostingGuardTest extends TestCase
             status TEXT DEFAULT 'open', closed_at TEXT, created_at TEXT, row_version INTEGER,
             closed_by INTEGER, approved_at TEXT, approved_by INTEGER, reviewed_at TEXT, reviewed_by INTEGER,
             approval_body TEXT, approval_decision_ref TEXT, approval_document_hash TEXT,
-            created_reason TEXT, small_asset_accrual_mode TEXT, small_asset_accrual_pct REAL,
+            created_reason TEXT, small_asset_accrual_mode TEXT, small_asset_accrual_pct REAL, before_year_change TEXT,
             UNIQUE (supplier_id, fiscal_year)
         )");
         $this->pdo->exec('CREATE TABLE accounting_supplier_settings (

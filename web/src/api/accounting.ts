@@ -134,6 +134,16 @@ export interface AccountingPeriod {
   created_at: string
 }
 
+export type PeriodYearChangePayload =
+  | { kind: 'year_change'; ends_on: string; row_version: number }
+  | { kind: 'liquidation'; entered_on: string; row_version: number }
+
+export interface PeriodYearChangeResult {
+  period: AccountingPeriod
+  next: AccountingPeriod | null
+  moved_entries: number
+}
+
 export interface CreatePeriodPayload {
   fiscal_year: number
   starts_on: string
@@ -2747,7 +2757,13 @@ export type FixedRate = {
   source: string
   updated_at: string
 }
-export type FxRateSettings = { mode: FxRateMode; rates: FixedRate[] }
+/** Roční kurz platí po celé účetní období; hospodářská firma se staršími ročními kurzy sama zvolí, od kterého. */
+export type FxAnnualPeriods = {
+  annual_period_from: string | null
+  annual_period_undecided: boolean
+  periods: { fiscal_year: number; label: string; starts_on: string; ends_on: string }[]
+}
+export type FxRateSettings = { mode: FxRateMode; rates: FixedRate[] } & FxAnnualPeriods
 
 /** Repo sazba ČNB (číselník pro úrok z prodlení, NV 351/2013). */
 export type RepoRate = {
@@ -2983,6 +2999,12 @@ export const accountingApi = {
   /** Hranice prvního účetního období včetně prodlouženého konce (§ 3 odst. 2 ZoÚ). */
   updatePeriodBounds: (id: number, startsOn: string, endsOn: string, rowVersion: number) =>
     api.patch<AccountingPeriod>(`/accounting/periods/${id}`, { starts_on: startsOn, ends_on: endsOn, row_version: rowVersion }).then(r => r.data),
+  /** Změna účetního roku nebo vstup do likvidace: období skončí dřív (nebo později) a naváže na něj další. */
+  changePeriodYear: (id: number, payload: PeriodYearChangePayload) =>
+    api.post<PeriodYearChangeResult>(`/accounting/periods/${id}/year-change`, payload).then(r => r.data),
+  /** Vrátí změnu účetního roku nebo vstup do likvidace. */
+  undoPeriodYearChange: (id: number, rowVersion: number) =>
+    api.delete<PeriodYearChangeResult>(`/accounting/periods/${id}/year-change`, { params: { row_version: rowVersion } }).then(r => r.data),
   /** Smaže prázdné omylem vzniklé období (jen kde seznam vrací `deletable`). */
   deletePeriod: (id: number, rowVersion: number) =>
     api.delete<{ deleted: boolean, id: number }>(`/accounting/periods/${id}`, { params: { row_version: rowVersion } }).then(r => r.data),
@@ -3432,6 +3454,8 @@ export const accountingApi = {
     api.get<FxRateSettings>('/accounting/fx-rate-settings', { params: fiscalYear ? { fiscal_year: fiscalYear } : {} }).then(r => r.data),
   setFxRateMode: (mode: FxRateMode) =>
     api.put<{ mode: FxRateMode }>('/accounting/fx-rate-settings', { mode }).then(r => r.data),
+  setFxAnnualPeriod: (fiscalYear: number) =>
+    api.put<FxAnnualPeriods>('/accounting/fx-rate-settings/annual-period', { fiscal_year: fiscalYear }).then(r => r.data),
   upsertFixedRate: (payload: { currency: string; fiscal_year: number; month: number; rate: number }) =>
     api.put<{ rates: FixedRate[] }>('/accounting/fx-rate-settings/rates', payload).then(r => r.data.rates),
   deleteFixedRate: (id: number) =>

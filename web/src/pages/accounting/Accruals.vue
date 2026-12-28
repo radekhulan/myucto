@@ -34,6 +34,7 @@ import DensityToggle from '@/components/ui/DensityToggle.vue'
 import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
+import { fiscalPeriodLabel, compareFiscalPeriods } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -413,7 +414,7 @@ function showProjectionFor(accountCode: string) {
 }
 const projectionCurrent = computed(() => projection.value?.kinds[projectionKind.value] ?? null)
 // Roky, ve kterých se odklad rozpustí (sloupce tabulky i souhrn).
-const projectionYears = computed(() => Object.keys(projectionCurrent.value?.totals.years ?? {}).sort())
+const projectionYears = computed(() => Object.keys(projectionCurrent.value?.totals.years ?? {}).sort((a, b) => compareFiscalPeriods(Number(a), Number(b))))
 function projectionYearAmount(item: { years: Record<string, number> | [] }, year: string): number | null {
   const value = (item.years as Record<string, number>)[year]
   return value === undefined ? null : value
@@ -594,7 +595,7 @@ onActivated(() => { if (mounted) reloadAll(); mounted = true })
               <th class="px-3 py-2 text-right font-medium">{{ t('accruals.reconciliation.items') }}</th>
               <th class="px-3 py-2 text-right font-medium">{{ t('accruals.reconciliation.closing') }}</th>
               <th class="px-3 py-2 text-right font-medium">{{ t('accruals.reconciliation.difference') }}</th>
-              <th class="px-3 py-2 text-right font-medium" :title="t('accruals.reconciliation.projected_hint')">{{ t('accruals.reconciliation.projected', { year: projection?.fiscal_year ?? '' }) }}</th>
+              <th class="px-3 py-2 text-right font-medium" :title="t('accruals.reconciliation.projected_hint')">{{ t('accruals.reconciliation.projected', { year: fiscalPeriodLabel(projection?.fiscal_year) }) }}</th>
               <th class="px-3 py-2"><span class="sr-only">{{ t('common.actions') }}</span></th>
             </tr>
           </thead>
@@ -829,7 +830,7 @@ onActivated(() => { if (mounted) reloadAll(); mounted = true })
         </button>
       </div>
       <p v-if="projection" class="mb-3 text-sm text-neutral-500" data-test="projection-hint">
-        {{ t(`accruals.projection.hint_${projectionKind}`, { date: formatDate(projection.year_end), year: projection.fiscal_year, account: projectionCurrent?.account ?? '' }) }}
+        {{ t(`accruals.projection.hint_${projectionKind}`, { date: formatDate(projection.year_end), year: fiscalPeriodLabel(projection.fiscal_year), account: projectionCurrent?.account ?? '' }) }}
       </p>
       <div v-if="projectionLoading && !projection" class="py-8 text-center text-sm text-neutral-500">{{ t('common.loading') }}</div>
       <EmptyState v-else-if="!projectionCurrent || !projectionCurrent.items.length" boxed dense accent="neutral" icon="doc"
@@ -837,11 +838,11 @@ onActivated(() => { if (mounted) reloadAll(); mounted = true })
       <template v-else>
       <dl class="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" data-test="projection-summary">
         <div class="rounded-lg border border-neutral-200 bg-surface px-3 py-2">
-          <dt class="text-xs text-neutral-500">{{ t(`accruals.projection.summary_current_${projectionKind}`, { year: projection!.fiscal_year }) }}</dt>
+          <dt class="text-xs text-neutral-500">{{ t(`accruals.projection.summary_current_${projectionKind}`, { year: fiscalPeriodLabel(projection!.fiscal_year) }) }}</dt>
           <dd class="mt-0.5 font-mono text-base font-semibold">{{ formatMoney(projectionCurrent.totals.current_year) }}</dd>
         </div>
         <div class="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2">
-          <dt class="text-xs text-primary-800">{{ t('accruals.projection.summary_deferred', { year: projection!.fiscal_year, account: projectionCurrent.account }) }}</dt>
+          <dt class="text-xs text-primary-800">{{ t('accruals.projection.summary_deferred', { year: fiscalPeriodLabel(projection!.fiscal_year), account: projectionCurrent.account }) }}</dt>
           <dd class="mt-0.5 font-mono text-base font-semibold text-primary-900" data-test="projection-summary-deferred">{{ formatMoney(projectionCurrent.totals.deferred) }}</dd>
         </div>
         <div v-for="y in projectionYears" :key="y" class="rounded-lg border border-neutral-200 bg-surface px-3 py-2">
@@ -859,9 +860,9 @@ onActivated(() => { if (mounted) reloadAll(); mounted = true })
                 <th class="px-3 py-2 text-left font-medium">{{ t('accruals.period') }}</th>
                 <th class="px-3 py-2 text-left font-medium">{{ t(`accruals.projection.account_${projectionKind}`) }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('accruals.projection.amount') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('accruals.projection.current_year', { year: projection!.fiscal_year }) }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('accruals.projection.current_year', { year: fiscalPeriodLabel(projection!.fiscal_year) }) }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('accruals.projection.deferred', { account: projectionCurrent.account }) }}</th>
-                <th v-for="y in projectionYears" :key="y" class="px-3 py-2 text-right font-medium">{{ t('accruals.projection.release_year', { year: y }) }}</th>
+                <th v-for="y in projectionYears" :key="y" class="px-3 py-2 text-right font-medium">{{ t('accruals.projection.release_year', { year: fiscalPeriodLabel(y) }) }}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-neutral-100">

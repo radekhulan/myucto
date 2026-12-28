@@ -12,6 +12,7 @@ use MyInvoice\I18n\Locale;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Tax\RelatedPartyService;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -70,7 +71,7 @@ final class RelatedPartyAction
         }
         $supplierId = SupplierGuard::currentId($request);
         $year = (int) ($request->getQueryParams()['year'] ?? 0);
-        if ($year < 2000 || $year > 2100) {
+        if (!FiscalPeriodKey::isValid($year, 2000, 2100)) {
             return Json::error($response, 'validation_failed', 'Neplatný rok.', 400);
         }
 
@@ -89,7 +90,7 @@ final class RelatedPartyAction
 
         $body = (array) ($request->getParsedBody() ?? []);
         $year = (int) ($body['fiscal_year'] ?? 0);
-        if ($year < 2000 || $year > 2100) {
+        if (!FiscalPeriodKey::isValid($year, 2000, 2100)) {
             return Json::error($response, 'validation_failed', 'Neplatný fiscal_year.', 400);
         }
 

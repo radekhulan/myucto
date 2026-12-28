@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Migration\Pohoda;
 use DateTimeImmutable;
 use MyInvoice\Http\IsoDate;
 use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 
 final class PohodaPostingDates
 {
@@ -41,7 +42,7 @@ final class PohodaPostingDates
 
     private function isTransferred(int $year): bool
     {
-        return $year === $this->agendaYear || ($year > $this->agendaYear
+        return $year === $this->agendaYear || (FiscalPeriodKey::compare($year, $this->agendaYear) > 0
             && !in_array($year, $this->skipYears, true)
             && ($this->selectedYears === null || in_array($year, $this->selectedYears, true)));
     }

@@ -15945,9 +15945,10 @@ paths:
         `tax_submissions`. Typy: `tax_deadline` (DPH), `kh_deadline`, `shv_deadline`,
         `tax_advance` (zálohy E9, má `status` planned|paid a `amount` místo submitted),
         `income_tax_deadline` (roční DPFO/DPPO — standardní termíny 1.4./1.-2.5.,
-        bez varianty "s poradcem"; vynecháno pro OSVČ v paušálním režimu). U DPPO za
-        hospodářský rok běží oba termíny od konce účetního období (§ 136 odst. 1 a 2 DŘ)
-        a `period.year` i odkaz nesou označení tohoto období.
+        vynecháno pro OSVČ v paušálním režimu). U DPPO za hospodářský rok běží termíny od konce
+        účetního období (§ 136 odst. 1 a 2 DŘ) a `period.year` i odkaz nesou označení tohoto období.
+        Firma s daňovým poradcem nebo povinným auditem má v kalendáři i šestiměsíční termín; dokud není lhůta
+        potvrzená, nese `condition=advisor_or_audit` a `condition_link` na daňový profil.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: query, name: max_days_ahead, schema: { type: integer, default: 90, minimum: 1, maximum: 365 } }
@@ -19682,7 +19683,9 @@ paths:
     post:
       tags: [Accounting]
       summary: Vytvoří účetní období
-      description: Účetní/admin.
+      description: |
+        Účetní/admin. Začíná-li v roce `fiscal_year` už jiné období (změna účetního roku, vstup do likvidace),
+        dostane nové kód s pořadím `rok * 10 + pořadí`: druhé období roku 2026 je `20262` a jeho `label` je `2026/2`.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
       requestBody:
@@ -19693,7 +19696,7 @@ paths:
               type: object
               required: [fiscal_year, starts_on, ends_on]
               properties:
-                fiscal_year: { type: integer, example: 2026 }
+                fiscal_year: { type: integer, example: 2026, description: "Rok začátku období, nebo kód druhého a dalšího období téhož roku (`20262`)" }
                 starts_on: { type: string, format: date, example: "2026-01-01" }
                 ends_on: { type: string, format: date, example: "2026-12-31" }
       responses:
@@ -19703,7 +19706,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AccountingPeriod' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: "duplicate_period: období pro rok už existuje; next_period_label_taken: v témže kalendářním roce už jiné období začíná (změna na hospodářský rok, ukončení období během roku)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: "duplicate_period: období pro rok už existuje", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { $ref: '#/components/responses/ValidationFailed' }
 
   /api/v1/accounting/periods/{id}:
@@ -19756,6 +19759,61 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: "version_conflict, duplicate_period, period_label_data_exists, entries_before_start, entries_after_end nebo activation_running", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/accounting/periods/{id}/year-change:
+    post:
+      tags: [Accounting]
+      summary: Změní účetní rok nebo zapíše vstup do likvidace
+      description: |
+        Admin, jen z přihlášené uživatelské relace (přes API token 403). Mění poslední otevřené období firmy.
+
+        `year_change`: období skončí dnem `ends_on` (poslední den měsíce, nejvýš 23 měsíců od začátku) a další dvanáctiměsíční
+        období začne dnem následujícím. `liquidation`: období skončí dnem před `entered_on` a období likvidace pokračuje do
+        původního konce (§ 17 ZoÚ). Začíná-li navazující období v témže roce, dostane označení s pořadím (`2026/2`, kód `20262`).
+        Zápisy deníku od nového začátku se převedou do navazujícího období. Vrácení viz DELETE.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, row_version]
+              properties:
+                kind: { type: string, enum: [year_change, liquidation] }
+                ends_on: { type: string, format: date, example: "2026-06-30", description: "Jen `year_change`: poslední den období před změnou" }
+                entered_on: { type: string, format: date, example: "2026-04-15", description: "Jen `liquidation`: den vstupu do likvidace" }
+                row_version: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountingYearChangeResult' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: "version_conflict, period_already_changed, later_periods_exist, closing_entries_exist, period_label_data_exists, period_has_dependent_rows, period_stock_method_start_locked nebo activation_running", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "validation_failed, year_change_end_invalid, year_change_same_start, year_change_first_period, fiscal_year_not_for_fo, liquidation_not_for_fo, liquidation_date_outside, liquidation_long_period nebo period_not_open", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    delete:
+      tags: [Accounting]
+      summary: Vrátí změnu účetního roku nebo vstup do likvidace
+      description: Admin, jen z přihlášené uživatelské relace. `id` je období před změnou; obnoví se jeho původní konec a zápisy navazujícího období se vrátí. Chyby `closing_entries_exist`, `period_label_data_exists`, `period_has_dependent_rows` a `period_not_open` nesou `period_id` a `fiscal_year` období, které vrácení brání.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+        - { in: query, name: row_version, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountingYearChangeResult' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: "version_conflict, period_not_open, later_periods_exist, entries_after_undo, closing_entries_exist, period_label_data_exists, period_has_dependent_rows, period_stock_method_start_locked nebo activation_running", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "validation_failed, nothing_to_undo nebo period_not_open", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/accounting/periods/{id}/status:
     post:
@@ -23342,7 +23400,17 @@ paths:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: query, name: fiscal_year, schema: { type: integer } }
       responses:
-        '200': { description: "OK {mode, rates}", content: { application/json: { schema: { type: object } } } }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - type: object
+                    properties:
+                      mode: { type: string, enum: [daily, fixed_monthly, fixed_annual] }
+                      rates: { type: array, items: { type: object } }
+                  - { $ref: '#/components/schemas/FxAnnualPeriods' }
         '403': { $ref: '#/components/responses/Forbidden' }
     put:
       tags: [Accounting]
@@ -23423,14 +23491,39 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
 
+  /api/v1/accounting/fx-rate-settings/annual-period:
+    put:
+      tags: [Accounting]
+      summary: Zvolí, od kterého období platí roční kurz po celé účetní období
+      description: |
+        Účetní/admin. Jen pro firmu s `annual_period_undecided` nebo už zvoleným obdobím. Do zvoleného období se roční kurz
+        dál hledá podle kalendářního roku, od něj podle účetního období (§ 24 odst. 7 ZoÚ). Uložené doklady svůj kurz drží.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fiscal_year]
+              properties:
+                fiscal_year: { type: integer, description: "`fiscal_year` z `periods`" }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/FxAnnualPeriods' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: '`annual_period_not_needed`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
   /api/v1/accounting/fx-rate-settings/cnb-prefill:
     get:
       tags: [Accounting]
       summary: Návrh pevného kurzu z ČNB (1. den období)
+      description: Měsíční kurz k prvnímu dni kalendářního měsíce, roční (`month=0`) k prvnímu dni účetního období `fiscal_year`.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: query, name: currency, required: true, schema: { type: string, description: "ISO 4217, ne CZK" } }
-        - { in: query, name: fiscal_year, required: true, schema: { type: integer, minimum: 2000, maximum: 2100 } }
+        - { in: query, name: fiscal_year, required: true, schema: { type: integer }, description: "Rok 2000 až 2100; u ročního kurzu i kód druhého období téhož roku (`20262`)" }
         - { in: query, name: month, schema: { type: integer, minimum: 0, maximum: 12 } }
       responses:
         '200': { description: "OK {currency, rate, rate_date, fallback_used}", content: { application/json: { schema: { type: object } } } }
@@ -23454,7 +23547,7 @@ paths:
               required: [currency, fiscal_year, month, rate]
               properties:
                 currency: { type: string, description: "ISO 4217, ne CZK" }
-                fiscal_year: { type: integer }
+                fiscal_year: { type: integer, description: "Kalendářní rok, u ročního kurzu (`month=0`) účetní období včetně druhého téhož roku (`20262`)" }
                 month: { type: integer, minimum: 0, maximum: 12 }
                 rate: { type: number, exclusiveMinimum: 0, maximum: 9999999.999999 }
       responses:
@@ -37154,6 +37247,7 @@ paths:
         uložený seznam. `s10_items` a starší `s10_other` tvoří jednu sekci § 10: poslání jednoho bez
         druhého nahradí celou sekci. Explicitní `null` hodnotu vymaže; u `s7_payroll_gross` a
         `bank_account_id` znamená `null` automatický režim. `row_version` zůstává povinný.
+        Klíč, který přiznání daného typu nezná, uložení neodmítne: neuloží se a jeho název vrátí odpověď v `ignored_inputs`.
 
         U DPPO 504 se nový nebo změněný neplatný vstup odmítne chybou 422, odečet ztráty nad evidenci
         chybou 409 `loss_allocation_insufficient`. Dokud nejde sestavit příloha ztrát (`loss_register`,
@@ -37280,7 +37374,14 @@ paths:
                     general_partner_share_pct: { type: number, nullable: true, minimum: 0, maximum: 100, description: "Komanditní společnost: podíl komplementářů na zisku v %; null = zákonná polovina (§ 126 odst. 1 ZOK)." }
                 row_version: { type: integer }
       responses:
-        '200': { description: OK, content: { application/json: { schema: { type: object } } } }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ignored_inputs: { type: array, items: { type: string }, description: Klíče z `inputs`, které přiznání nezná a které se neuložily }
         '400': { description: '`validation_failed`: neplatný typ nebo rok. `invalid_variant`: neznámý druh přiznání. `invalid_variant_seq`: nečitelné pořadí dodatečného přiznání', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: 'Přiznání bylo mezitím změněno (row_version nesedí) nebo evidence nekryje odečet ztráty (`loss_allocation_insufficient`). `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -56798,6 +56899,8 @@ components:
         submitted_at: { type: [string, 'null'], format: date-time }
         amount: { type: number }
         status: { type: string, enum: [planned, paid] }
+        condition: { type: string, enum: [advisor_or_audit], description: "Termín platí jen při podání poradcem nebo při povinném auditu, jinak je dřívější" }
+        condition_link: { type: string, description: Kde se podmínka potvrdí }
         payment:
           type: object
           properties:
@@ -60179,7 +60282,16 @@ components:
       properties:
         id: { type: integer }
         supplier_id: { type: integer }
-        fiscal_year: { type: integer }
+        fiscal_year: { type: integer, description: "Rok začátku období. Druhé a další období začínající v témže roce má kód `rok * 10 + pořadí`, např. `20262`. Stejný kód se používá všude, kde API bere rok účetního období nebo přiznání DPPO." }
+        label: { type: string, example: "2026/2", description: "Jen v seznamu: označení období pro uživatele" }
+        year_change:
+          type: object
+          description: "Jen v seznamu: úloha období při změně účetního roku nebo likvidaci a povolené akce (`/year-change`)"
+          properties:
+            role: { type: [string, "null"], enum: [before_year_change, before_liquidation, liquidation, null] }
+            can_change_year: { type: boolean }
+            can_liquidate: { type: boolean }
+            can_undo: { type: boolean }
         starts_on: { type: string, format: date }
         ends_on: { type: string, format: date }
         status:
@@ -60209,6 +60321,34 @@ components:
                   ends_on: { type: string, format: date }
                   fiscal_year: { type: integer, description: "Label období s tímto koncem (rok konce)" }
                   prolonged: { type: boolean }
+
+    AccountingYearChangeResult:
+      type: object
+      required: [period, next, moved_entries]
+      properties:
+        period: { $ref: '#/components/schemas/AccountingPeriod' }
+        next:
+          description: "Navazující období; `null`, když po vrácení žádné není"
+          anyOf:
+            - { $ref: '#/components/schemas/AccountingPeriod' }
+            - { type: 'null' }
+        moved_entries: { type: integer, description: Počet zápisů deníku převedených mezi obdobími }
+
+    FxAnnualPeriods:
+      type: object
+      required: [annual_period_from, annual_period_undecided, periods]
+      properties:
+        annual_period_from: { type: [string, 'null'], format: date, description: "Den, od kterého roční kurz platí po celé účetní období; `null` znamená vždy, nebo dosud nezvoleno (viz `annual_period_undecided`)" }
+        annual_period_undecided: { type: boolean, description: "Firma s hospodářským rokem má roční kurzy uložené podle kalendářních let a období změny ještě nezvolila" }
+        periods:
+          type: array
+          items:
+            type: object
+            properties:
+              fiscal_year: { type: integer }
+              label: { type: string }
+              starts_on: { type: string, format: date }
+              ends_on: { type: string, format: date }
 
     JournalEntry:
       type: object

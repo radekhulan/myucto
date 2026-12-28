@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Currency;
 
 use DateTimeImmutable;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\AccountingSupplierSettingsRepository;
 use MyInvoice\Repository\FixedExchangeRateRepository;
 
@@ -22,14 +23,17 @@ use MyInvoice\Repository\FixedExchangeRateRepository;
  *   - pevný kurz pro dané období/měnu není nastavený (volající bezpečně spadne
  *     zpět na denní ČNB kurz, ať se doklad neuloží bez kurzu).
  *
- * Klíčování obdobím: rok = kalendářní rok data (DUZP), měsíc = kalendářní měsíc.
- * Pro účetní jednotku s hospodářským rokem = kalendářní rok (default) je to přesné.
+ * Roční kurz platí po celé účetní období (§ 24 odst. 7 ZoÚ), hledá se tedy pod označením období, do kterého datum
+ * patří. Firma s hospodářským rokem, která měla roční kurzy uložené podle kalendářních let, zvolí období, od kterého
+ * to platí ({@see AccountingSupplierSettingsRepository::getFxAnnualPeriodFrom()}); do té doby se nic nemění.
+ * Měsíční kurz jde vždy podle kalendářního měsíce.
  */
 final class FixedExchangeRateService
 {
     public function __construct(
         private readonly AccountingSupplierSettingsRepository $settings,
         private readonly FixedExchangeRateRepository $rates,
+        private readonly AccountingPeriodRepository $periods,
     ) {}
 
     /**
@@ -48,18 +52,21 @@ final class FixedExchangeRateService
             return null; // daily → denní ČNB (beze změny chování)
         }
 
-        $year  = (int) $date->format('Y');
+        $day = $date->format('Y-m-d');
+        $year = (int) $date->format('Y');
         $month = $mode === 'fixed_monthly' ? (int) $date->format('n') : 0;
+        // rate_date = první den období, ke kterému se pevný kurz stanoví.
+        $rateDate = sprintf('%04d-%02d-01', $year, max(1, $month));
+        if ($mode === 'fixed_annual' && $this->annualByPeriod($supplierId, $day)) {
+            $calendar = $this->periods->fiscalCalendar($supplierId);
+            $year = $calendar->fiscalYearOfDate($day);
+            $rateDate = $calendar->periodStart($year);
+        }
 
         $found = $this->rates->find($supplierId, $code, $year, $month);
         if ($found === null || $found['rate'] <= 0) {
             return null; // pevný kurz pro období není → fallback na ČNB (volající)
         }
-
-        // rate_date = reprezentativní den období (1. den měsíce/roku) pro evidenci.
-        $rateDate = $mode === 'fixed_monthly'
-            ? sprintf('%04d-%02d-01', $year, $month)
-            : sprintf('%04d-01-01', $year);
 
         return [
             'rate'      => $found['rate'],
@@ -67,6 +74,14 @@ final class FixedExchangeRateService
             'mode'      => $mode,
             'source'    => 'fixed',
         ];
+    }
+
+    /** Řídí se roční kurz pro daný den účetním obdobím, nebo ještě kalendářním rokem? */
+    public function annualByPeriod(int $supplierId, string $date): bool
+    {
+        $from = $this->settings->getFxAnnualPeriodFrom($supplierId);
+
+        return $from === null || $date >= $from;
     }
 
     /**

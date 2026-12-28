@@ -20,6 +20,7 @@ import { accountingApi } from '@/api/accounting'
 import { reportsApi, type RelatedPartyOverview, type RelatedPartyAdjustments } from '@/api/reports'
 import { apiErrorMessage } from '@/api/errors'
 import { useYearOptions } from '@/composables/useYearOptions'
+import { useFiscalYearParts } from '@/composables/useFiscalYearParts'
 import { currentAppYear, useYearQuery } from '@/composables/useTaxYear'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -27,13 +28,14 @@ import { useRejectedFields } from '@/composables/useRejectedFields'
 import TaxAmountInput from '@/components/tax/TaxAmountInput.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
 const toast = useToast()
 
-const year = useYearQuery({ fallback: () => currentAppYear() })
-const yearOptions = useYearOptions('combined', year)
+const year = useYearQuery({ fallback: () => currentAppYear(), periods: true })
+const yearOptions = useFiscalYearParts(useYearOptions('combined', year))
 
 const overview = ref<RelatedPartyOverview | null>(null)
 const adjustments = ref<RelatedPartyAdjustments | null>(null)
@@ -182,7 +184,7 @@ onMounted(load)
         <p v-if="bounds.from && (bounds.from !== `${year}-01-01` || bounds.to !== `${year}-12-31`)" class="text-sm text-neutral-500 mt-0.5" data-testid="related-parties-period">{{ t('reports.relatedParties.period', { from: fmtDate(bounds.from), to: fmtDate(bounds.to) }) }}</p>
       </div>
       <select v-model.number="year" class="h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
-        <option v-for="y in yearOptions" :key="y" :value="y">{{ y }}</option>
+        <option v-for="y in yearOptions" :key="y" :value="y">{{ fiscalPeriodLabel(y) }}</option>
       </select>
     </div>
 

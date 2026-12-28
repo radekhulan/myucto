@@ -288,6 +288,36 @@ final class IncomeTaxReturnProcessHttpTest extends TestCase
         self::assertSame([409, 'return_delete_used'], $this->delete(2025, 'dodatecne', 1, $this->state('po', 2025, 'dodatecne', 1)['return']['row_version']));
     }
 
+    /** Neznámé vstupy uložení neodmítne, vrátí je v `ignored_inputs` a zapíše do logu bez hodnot. */
+    public function testUnknownInputsAreReportedAndLogged(): void
+    {
+        $this->period(2025, '2025-01-01', '2025-12-31');
+        $saved = $this->save('po', 2025, 'radne', 1, ['donations' => 5000, 'donation' => 7000, 'rezerva' => 'tajná poznámka', 's9_rental' => ['income' => 1]]);
+        self::assertSame(['donation', 'rezerva', 's9_rental'], $saved['ignored_inputs']);
+        self::assertEquals(5000, $saved['return']['inputs']['donations']);
+        self::assertArrayNotHasKey('donation', $saved['return']['inputs']);
+        $log = $this->db->pdo()->prepare("SELECT payload FROM activity_log WHERE supplier_id = ? AND action = 'tax_return.inputs_ignored'");
+        $log->execute([$this->supplierId]);
+        $rows = $log->fetchAll(\PDO::FETCH_COLUMN);
+        self::assertCount(1, $rows);
+        self::assertSame(['donation', 'rezerva', 's9_rental'], json_decode((string) $rows[0], true)['keys']);
+        self::assertStringNotContainsString('tajná', json_encode(json_decode((string) $rows[0]), JSON_UNESCAPED_UNICODE) ?: '');
+
+        // Klient, který vrátí celou odpověď zpátky, nic neznámého neposílá.
+        self::assertSame([], $this->save('po', 2025, 'radne', 1, $saved['return']['inputs'])['ignored_inputs']);
+        self::assertSame([], $this->save('po', 2025, 'opravne', 1, $this->state('po', 2025, 'opravne')['return']['inputs'])['ignored_inputs']);
+        $log->execute([$this->supplierId]);
+        self::assertCount(1, $log->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    public function testUnknownPersonalInputsAreReported(): void
+    {
+        $this->person(2025);
+        $saved = $this->save('fo', 2025, 'radne', 1, ['s9_rental' => ['income' => 100, 'vydaje' => 5], 'donations' => 1]);
+        self::assertSame(['s9_rental.vydaje', 'donations'], $saved['ignored_inputs']);
+        self::assertSame([], $this->save('fo', 2025, 'radne', 1, $saved['return']['inputs'])['ignored_inputs']);
+    }
+
     /** @return array{0:int,1:?string} */
     private function delete(int $year, string $variant, int $seq, int $version): array
     {

@@ -8,6 +8,7 @@ use MyInvoice\Service\Accounting\AccountingPeriodStatus;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
 use MyInvoice\Service\Accounting\Reports\StatementMetrics;
 use MyInvoice\Service\Accounting\Reports\TrialBalanceService;
@@ -61,19 +62,23 @@ final class CrossCheckSuite
     {
         $period = $this->periods->findByYear($supplierId, $year);
         if ($period === null) {
-            return [$this->skip('period', 'Účetní období ' . $year, 'období v systému neexistuje')];
+            return [$this->skip('period', 'Účetní období ' . FiscalPeriodKey::label($year), 'období v systému neexistuje')];
         }
 
-        $results = $this->vatChecksForYear($supplierId, $year);
+        // DPH a prodej majetku se kontrolují za kalendářní rok. Druhé období téhož roku by je jen zopakovalo.
+        $calendarYear = FiscalPeriodKey::year($year);
+        $results = FiscalPeriodKey::isPart($year) ? [] : $this->vatChecksForYear($supplierId, $calendarYear);
         // Nezávisí na uzávěrce (porovnává evidenci majetku s doklady, ne účty), proto
         // ještě před bránou uzavřeného období.
-        $results[] = $this->assetSalesVsCoefficientExclusion($supplierId, $year);
+        if (!FiscalPeriodKey::isPart($year)) {
+            $results[] = $this->assetSalesVsCoefficientExclusion($supplierId, $calendarYear);
+        }
 
         $status = (string) ($period['status'] ?? '');
         if (!AccountingPeriodStatus::isClosed($status)) {
             $results[] = $this->skip(
                 'accounting',
-                'Účetní křížové kontroly ' . $year,
+                'Účetní křížové kontroly ' . FiscalPeriodKey::label($year),
                 'období je ve stavu "' . $status . '" — před uzávěrkou nejsou výsledkové účty vynulované',
             );
             return $results;
@@ -134,7 +139,7 @@ final class CrossCheckSuite
         $stmt = $this->db->pdo()->prepare(
             "SELECT fiscal_year FROM accounting_periods
               WHERE supplier_id = ? AND status IN (" . AccountingPeriodStatus::closedSqlList() . ")
-           ORDER BY fiscal_year"
+           ORDER BY starts_on"
         );
         $stmt->execute([$supplierId]);
 

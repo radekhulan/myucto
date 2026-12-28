@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\TaxAdvanceScheduleRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Report\CzechWorkingDays;
 
 /**
@@ -46,12 +47,78 @@ final class PaidTaxAdvances
         if ($own !== null) {
             return [substr((string) $own['starts_on'], 0, 10), substr((string) $own['ends_on'], 0, 10)];
         }
-        $previous = $this->periods->findByYear($supplierId, $year - 1);
+        $calendar = $this->periods->fiscalCalendar($supplierId);
+        $previous = $this->periods->findByYear($supplierId, $calendar->before($year));
         if ($previous !== null) {
             return self::periodAfter((string) $previous['ends_on']);
         }
-        $calendar = $this->periods->fiscalCalendar($supplierId);
         return [$calendar->periodStart($year), $calendar->periodEnd($year)];
+    }
+
+    /**
+     * Celé zdaňovací období, do něhož období patří. Vstup do likvidace účetní rok rozdělí, zdaňovací období ne
+     * (§ 240c DŘ), splatnosti záloh se proto dál počítají od začátku roku.
+     *
+     * @return array{0:string,1:string}
+     */
+    public function taxPeriod(int $supplierId, string $type, int $year): array
+    {
+        $period = $this->period($supplierId, $type, $year);
+        if ($type !== 'po') {
+            return $period;
+        }
+        $calendar = $this->periods->fiscalCalendar($supplierId);
+        for ($key = $year; $calendar->isAfterSplit($key); $key = $calendar->before($key)) {
+            $period[0] = $calendar->periodStart($calendar->before($key));
+        }
+        for ($key = $year; $calendar->isBeforeSplit($key); $key = $calendar->next($key)) {
+            $period[1] = $calendar->periodEnd($calendar->next($key));
+        }
+        return $period;
+    }
+
+    /** Období, z jehož přiznání se odvozují zálohy na dané období: předcházející zdaňovací období, ne část před vstupem do likvidace. */
+    public function sourceYear(int $supplierId, string $type, int $year): int
+    {
+        if ($type !== 'po') {
+            return $year - 1;
+        }
+        $calendar = $this->periods->fiscalCalendar($supplierId);
+        $source = $calendar->before($year);
+        while ($calendar->isBeforeSplit($source)) {
+            $source = $calendar->before($source);
+        }
+        return $source;
+    }
+
+    /**
+     * Období, na která se zálohy z přiznání za rok odvozují: následující, u roku rozděleného vstupem do likvidace obě
+     * jeho části. Z části před vstupem žádné.
+     *
+     * @return list<int>
+     */
+    public function advanceYears(int $supplierId, string $type, int $sourceYear): array
+    {
+        if ($type !== 'po') {
+            return [$sourceYear + 1];
+        }
+        $calendar = $this->periods->fiscalCalendar($supplierId);
+        if ($calendar->isBeforeSplit($sourceYear)) {
+            return [];
+        }
+        $years = [$year = $calendar->next($sourceYear)];
+        while ($calendar->isBeforeSplit($year)) {
+            $years[] = $year = $calendar->next($year);
+        }
+        return $years;
+    }
+
+    /** Poslední den, do kterého se zálohy z předchozího přiznání platí u období před změnou zdaňovacího období, jinak null. */
+    public function advancesUntil(int $supplierId, string $type, int $year): ?string
+    {
+        return $type === 'po' && $this->periods->fiscalCalendar($supplierId)->isPeriodChange($year)
+            ? $this->filingDeadline($supplierId, $type, $year)
+            : null;
     }
 
     /**
@@ -177,7 +244,7 @@ final class PaidTaxAdvances
                     : 'Částku lze upravit v poli Zaplacené zálohy na daň.');
         }
         if ($totals['other_period'] !== []) {
-            $out[] = 'Zaplacené zálohy na daň ' . self::money($totals['other_period']) . ' z předpisů roku ' . $year . ' (' . self::listing($totals['other_period'])
+            $out[] = 'Zaplacené zálohy na daň ' . self::money($totals['other_period']) . ' z předpisů roku ' . FiscalPeriodKey::label($year) . ' (' . self::listing($totals['other_period'])
                 . ') jsou splatné v jiném zdaňovacím období, započtou se proto až na jeho daň (§ 38a odst. 1 ZDP).';
         }
         return $out;

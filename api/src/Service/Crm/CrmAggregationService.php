@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Cache\EntityCache;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Service\Accounting\AccountingPeriodHealthService;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Accounting\JournalIntegrityService;
 use MyInvoice\Service\Accounting\Obligations\OtherItemForecastService;
 use MyInvoice\Service\Invoice\ProformaPaymentDocuments;
@@ -2446,7 +2447,7 @@ final class CrmAggregationService
         if ($ended !== null) {
             $prev = $this->safeBalancePreview($supplierId, $ended['year'], 'po', $sideEffects);
             if ($prev !== null && $prev['balance_due'] > 0.5) {
-                $deadline = $this->dppoDeadlineForPeriod($supplierId, $prev['filing_deadline_input'], $ended['ends_on'], $ended['before_change']);
+                $deadline = $this->dppoDeadlineForPeriod($supplierId, $prev['filing_deadline_input'], $ended['ends_on'], $ended);
                 return $this->buildDppoBalanceDueItem($prev['balance_due'], $deadline, $now, $ended['year']);
             }
         }
@@ -2457,13 +2458,13 @@ final class CrmAggregationService
 
         $current = $this->safeBalancePreview($supplierId, $running['year'], 'po', $sideEffects);
         if ($current !== null && $current['balance_due'] > 0.5) {
-            $deadline = $this->dppoDeadlineForPeriod($supplierId, $current['filing_deadline_input'], $running['ends_on'], $running['before_change']);
+            $deadline = $this->dppoDeadlineForPeriod($supplierId, $current['filing_deadline_input'], $running['ends_on'], $running);
             return $this->buildDppoBalanceDueItem($current['balance_due'], $deadline, $now, $running['year']);
         }
         return null;
     }
 
-    /** @param array{year:int, starts_on:string, ends_on:string, before_change:bool} $period */
+    /** @param array{year:int, starts_on:string, ends_on:string, fixed_deadline:?string} $period */
     private function currentDppoDeadlineIsDistant(int $supplierId, array $period, \DateTimeImmutable $now): bool
     {
         try {
@@ -2482,7 +2483,7 @@ final class CrmAggregationService
                 $supplierId,
                 trim((string) ($row['filing_deadline'] ?? '')),
                 $period['ends_on'],
-                $period['before_change'],
+                $period,
             );
             return self::daysUntil($now, $deadline) > 14;
         } catch (\Throwable) {
@@ -2503,15 +2504,33 @@ final class CrmAggregationService
         }
     }
 
+    /** Lhůta pro podání zadaná ručně v řádném přiznání DPPO, potvrzuje tedy, že šestiměsíční termín platí. */
+    private function manualFilingDeadline(int $supplierId, int $periodYear): ?string
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT JSON_UNQUOTE(JSON_EXTRACT(inputs, '$.filing_deadline')) FROM income_tax_returns
+              WHERE supplier_id = ? AND year = ? AND taxpayer_type = 'po' AND variant = 'radne'"
+        );
+        $stmt->execute([$supplierId, $periodYear]);
+        $date = (string) $stmt->fetchColumn();
+
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) === 1 ? $date : null;
+    }
+
     /**
      * Splatnost doplatku DPPO za účetní období končící $endsOn = lhůta podání přiznání
      * ({@see DppoFilingDeadline::forPeriodEnd()}). Ruční vstup má přednost.
+     *
+     * @param array{ends_on:string, fixed_deadline:?string}|null $period období z {@see DppoFilingDeadline::periods()}, je-li už načtené
      */
-    public function dppoDeadlineForPeriod(int $supplierId, string $manualDeadline, string $endsOn, ?bool $beforeChange = null): string
+    public function dppoDeadlineForPeriod(int $supplierId, string $manualDeadline, string $endsOn, ?array $period = null): string
     {
-        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $manualDeadline) === 1
-            ? $manualDeadline
-            : (new DppoFilingDeadline($this->db))->forPeriodEnd($supplierId, $endsOn, $beforeChange);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $manualDeadline) === 1) {
+            return $manualDeadline;
+        }
+        $deadlines = new DppoFilingDeadline($this->db);
+
+        return $period !== null ? $deadlines->forPeriod($supplierId, $period) : $deadlines->forPeriodEnd($supplierId, $endsOn);
     }
 
     /** @return array<string,mixed> */
@@ -2530,8 +2549,8 @@ final class CrmAggregationService
             'severity' => $days < 0 ? 'high' : ($days <= 14 ? 'high' : 'medium'),
             'title'    => 'Doplatek daně z příjmů',
             'hint'     => $days < 0
-                ? sprintf('DPPO %d: doplatek %s Kč — splatnost byla %s (%d dní zpět)', $periodYear, $amountFmt, $deadline, abs($days))
-                : sprintf('DPPO %d: doplatek %s Kč — splatnost %s (za %d %s)', $periodYear, $amountFmt, $deadline, $days,
+                ? sprintf('DPPO %s: doplatek %s Kč — splatnost byla %s (%d dní zpět)', FiscalPeriodKey::label($periodYear), $amountFmt, $deadline, abs($days))
+                : sprintf('DPPO %s: doplatek %s Kč — splatnost %s (za %d %s)', FiscalPeriodKey::label($periodYear), $amountFmt, $deadline, $days,
                     $days === 1 ? 'den' : ($days < 5 ? 'dny' : 'dní')),
             'link'     => TaxReportLink::forPeriod('/reports/income-tax', ['year' => $periodYear, 'month' => null, 'quarter' => null]),
             'days'     => $days,
@@ -2842,10 +2861,10 @@ final class CrmAggregationService
      * `submitted`/`submitted_at` podle archivu tax_submissions (u záloh místo toho
      * `status` planned|paid — zálohy se "podávají" platbou, ne přiznáním).
      *
-     * Roční termín DP: STANDARDNÍ termíny bez ohledu na "má poradce" — aplikace
-     * nemá takový příznak v nastavení (audit ověřil), termín 1. 7. s poradcem se
-     * proto nezobrazuje. Ukazujeme papírový (1. 4.) i elektronický (~1.–2. 5.,
-     * posunuto z pevného svátku 1. 5. na nejbližší pracovní den) termín zvlášť.
+     * Roční termín DP: papírový (1. 4.) i elektronický (1. 5. posunutý na pracovní den)
+     * zvlášť. Firma s daňovým poradcem nebo povinným auditem vidí navíc šestiměsíční
+     * termín (1. 7.). Že přiznání opravdu podá poradce, z evidence jisté není, položka proto
+     * nese `condition`, dokud u přiznání DPPO není lhůta zadaná ručně.
      * Hospodářský rok počítá obojí od konce účetního období ({@see DppoFilingDeadline}).
      * Vynechává OSVČ v paušálním režimu (flat_tax_band <> 'none') — ty DPFO nepodávají.
      *
@@ -2975,34 +2994,29 @@ final class CrmAggregationService
             ];
         }
 
-        // Roční termín DPFO/DPPO — standardní termíny (papírově/elektronicky). ZÁMĚRNĚ
-        // bez posunu na 1. 7. i při evidovaném zastoupení (na rozdíl od
-        // dppoDeadlineForPeriod() u doplatku DPPO výše, kde je to napojené) — tenhle
-        // widget ukazuje dvě samostatné položky (papírově/elektronicky) a přidání
-        // třetí "s poradcem" nebo přepnutí mezi nimi podle evidence je produktové
-        // rozhodnutí (co widget zobrazí komu), ne jen výpočet; ponecháno jako
-        // navazující úkol.
-
+        // Roční termín DPFO/DPPO, i za ještě běžící období, padne-li jeho termín do okna.
         if ($taxpayerType === 'po' || ($taxpayerType === 'fo' && $flatTaxBand === 'none')) {
             $y = (int) $now->format('Y');
             $formCode = $taxpayerType === 'po' ? 'dppdp9' : 'dpfdp7';
             $taxLabel = $taxpayerType === 'po' ? 'DPPO' : 'DPFO';
-            $calendarYear = [$y - 1, sprintf('%04d-04-01', $y), $this->nextBusinessDayCz(sprintf('%04d-05-01', $y))];
-            $filings = $taxpayerType === 'po' ? [] : [$calendarYear];
-            if ($taxpayerType === 'po') {
-                foreach ((new DppoFilingDeadline($this->db))->periods($supplierId, $today) as $p) {
-                    if ($p['ends_on'] >= $today) {
-                        continue;
-                    }
-                    $filings[] = [$p['year'], DppoFilingDeadline::paper($p['ends_on']),
-                        $p['before_change'] ? null : DppoFilingDeadline::electronic($p['ends_on'])];
-                }
-            }
-            foreach ($filings as [$periodYear, $paperDate, $elecDate]) {
+            $filingDeadlines = new DppoFilingDeadline($this->db);
+            $filings = $taxpayerType === 'po' ? $filingDeadlines->periods($supplierId, $today) : array_map(
+                static fn (int $year): array => ['year' => $year, 'ends_on' => $year . '-12-31', 'fixed_deadline' => null], [$y - 1, $y]);
+            foreach ($filings as $filing) {
+                $periodYear = $filing['year'];
+                $endsOn = $filing['ends_on'];
                 $period = ['year' => $periodYear, 'month' => null, 'quarter' => null];
                 $sub = null;
                 $subLoaded = false;
-                $ways = $elecDate === null ? ['papírově i elektronicky' => $paperDate] : ['papírově' => $paperDate, 'elektronicky' => $elecDate];
+                $conditional = false;
+                $ways = $filing['fixed_deadline'] !== null ? ['papírově i elektronicky' => $filing['fixed_deadline']]
+                    : ['papírově' => DppoFilingDeadline::paper($endsOn), 'elektronicky' => DppoFilingDeadline::electronic($endsOn)];
+                if ($filing['fixed_deadline'] === null && self::daysUntil($now, DppoFilingDeadline::extended($endsOn)) >= -3
+                    && self::daysUntil($now, $ways['papírově']) <= $maxDaysAhead && $filingDeadlines->isExtended($supplierId, $endsOn)) {
+                    $manual = $taxpayerType === 'po' ? $this->manualFilingDeadline($supplierId, $periodYear) : null;
+                    $conditional = $manual === null;
+                    $ways['s poradcem nebo auditem'] = $manual ?? DppoFilingDeadline::extended($endsOn);
+                }
                 foreach ($ways as $way => $deadline) {
                     $days = self::daysUntil($now, $deadline);
                     if ($days < -3 || $days > $maxDaysAhead) {
@@ -3022,7 +3036,8 @@ final class CrmAggregationService
                         'period'       => $period,
                         'submitted'    => $sub !== null,
                         'submitted_at' => $sub,
-                    ];
+                    ] + ($conditional && $way === 's poradcem nebo auditem'
+                        ? ['condition' => 'advisor_or_audit', 'condition_link' => '/admin/settings?tab=accounting'] : []);
                 }
             }
         }

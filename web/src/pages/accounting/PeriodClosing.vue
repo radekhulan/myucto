@@ -67,7 +67,7 @@ import FxBalanceDayRateNotice from '@/components/accounting/FxBalanceDayRateNoti
 import StockClosingTasks from './StockClosingTasks.vue'
 import StockValuationMethodBadge from '@/components/stock/StockValuationMethodBadge.vue'
 import { codeLabel } from '@/utils/codeLabel'
-import { accountingPeriodStatusClass } from '@/utils/accountingPeriod'
+import { accountingPeriodStatusClass, fiscalPeriodLabel, fiscalPeriodYear } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -374,6 +374,9 @@ const DOC_CHECK_LIST: Record<string, RouteLocationRaw> = {
   attachment_mismatch: { name: 'scan-attach', hash: '#attachment-discrepancies' },
   asset_sale_without_derecognition: { name: 'accounting-internal-documents' },
 }
+
+/** Následující období: po rozdělení účetního roku 2026/2, jinak další rok. */
+const nextPeriodLabel = computed(() => fiscalPeriodLabel(state.value?.next_period?.fiscal_year ?? fiscalPeriodYear(state.value?.period.fiscal_year ?? 0) + 1))
 
 function docListLink(key: string): RouteLocationRaw | null {
   // Karty v konceptu s převzatými odpisy: seznam s hromadným zařazením za rok období.
@@ -1139,7 +1142,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
       <div>
         <h1 class="text-2xl font-semibold">{{ t('accounting.closing.title') }}</h1>
         <p v-if="state" class="text-sm text-neutral-500 mt-0.5">
-          {{ state.period.fiscal_year }} · {{ formatDate(state.period.starts_on) }} – {{ formatDate(state.period.ends_on) }}
+          {{ fiscalPeriodLabel(state.period.fiscal_year) }} · {{ formatDate(state.period.starts_on) }} – {{ formatDate(state.period.ends_on) }}
           <span class="text-xs px-2 py-0.5 rounded font-medium ml-2" :class="statusBadge(state.period.status)">
             {{ statusLabel(state.period.status) }}
           </span>
@@ -1345,7 +1348,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                         && 'mapping_period_id' in c.value && typeof c.value.mapping_period_id === 'number'"
                       class="mt-1 flex flex-wrap justify-end gap-x-3 gap-y-1">
                       <span v-if="'mapping_fiscal_year' in c.value" class="text-neutral-500">
-                        {{ t('accounting.closing.turnover_mapping.period', { year: c.value.mapping_fiscal_year }) }}
+                        {{ t('accounting.closing.turnover_mapping.period', { year: fiscalPeriodLabel(Number(c.value.mapping_fiscal_year)) }) }}
                       </span>
                       <RouterLink v-for="form in ['income_statement', 'income_statement_purpose']" :key="form"
                         :to="{ name: 'accounting-statement-mapping', query: { period_id: c.value.mapping_period_id, statement_type: form } }"
@@ -2482,7 +2485,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
       <ResultDecision504 v-if="showProfitDistribution && pd504Preview" :period-id="periodId" :initial="pd504Preview" :can-write="auth.canWrite('accounting.periods.close')" @updated="onResultDecisionUpdated" />
       <template v-if="showProfitDistribution && pdPreview">
         <div class="text-sm flex flex-wrap gap-x-6 gap-y-1">
-          <div>{{ t('accounting.closing.profit_distribution.target_period') }}: <strong>{{ pdPreview.target_period.fiscal_year }}</strong></div>
+          <div>{{ t('accounting.closing.profit_distribution.target_period') }}: <strong>{{ fiscalPeriodLabel(pdPreview.target_period.fiscal_year) }}</strong></div>
           <div>431: <strong class="font-mono">{{ formatMoney(pdPreview.balance_431) }}</strong></div>
           <div :class="pdPreview.is_loss ? 'text-danger-600' : 'text-success-600'">
             {{ pdPreview.is_loss ? t('accounting.closing.profit_distribution.loss') : t('accounting.closing.profit_distribution.available') }}:
@@ -2494,7 +2497,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
           </div>
         </div>
         <p v-if="pdPreview.source === 'opening'" class="text-xs text-neutral-500" data-test="profit-distribution-opening-source">
-          {{ t('accounting.closing.profit_distribution.opening_source', { year: pdPreview.source_fiscal_year }) }}
+          {{ t('accounting.closing.profit_distribution.opening_source', { year: fiscalPeriodLabel(pdPreview.source_fiscal_year) }) }}
         </p>
 
         <div v-if="pdPreview.existing_entry_id" class="text-sm text-warning-600 flex items-center gap-2">
@@ -2572,7 +2575,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
       <div class="bg-surface rounded-xl shadow-lg max-w-md w-full p-5">
         <h3 class="text-lg font-semibold mb-3">{{ t('accounting.closing.close.confirm_title') }}</h3>
         <p class="text-sm text-neutral-600 mb-4">
-          {{ t('accounting.closing.close.confirm_text', { date: formatDate(state?.period.ends_on), year: state?.period.fiscal_year }) }}
+          {{ t('accounting.closing.close.confirm_text', { date: formatDate(state?.period.ends_on), year: fiscalPeriodLabel(state?.period.fiscal_year) }) }}
         </p>
         <div class="flex justify-end gap-2">
           <button @click="showCloseConfirm = false" :class="btnOutline('neutral')">
@@ -2626,7 +2629,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
       <div class="bg-surface rounded-xl shadow-lg max-w-md w-full p-5">
         <h3 class="text-lg font-semibold mb-3">{{ t('accounting.closing.open.confirm_title') }}</h3>
         <p class="text-sm text-neutral-600 mb-4">
-          {{ t('accounting.closing.open.confirm_text', { year: (state?.period.fiscal_year ?? 0) + 1 }) }}
+          {{ t('accounting.closing.open.confirm_text', { year: nextPeriodLabel }) }}
         </p>
         <div class="flex justify-end gap-2">
           <button @click="showOpenConfirm = false" :class="btnOutline('neutral')">

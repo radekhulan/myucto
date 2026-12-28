@@ -100,9 +100,9 @@ final class RetentionGuard
             ($snapshot['period_quarter'] ?? null) !== null => [(int) $snapshot['period_quarter'] * 3 - 2, (int) $snapshot['period_quarter'] * 3],
             default => [1, 12],
         };
-        $from = sprintf('%04d-%02d-01', $year, $first);
-        $to = (new \DateTimeImmutable(sprintf('%04d-%02d-01', $year, $last)))->format('Y-m-t');
-        if (strtolower((string) ($snapshot['form_code'] ?? '')) === 'dppdp9') {
+        $from = sprintf('%04d-%02d-01', FiscalPeriodKey::year($year), $first);
+        $to = (new \DateTimeImmutable(sprintf('%04d-%02d-01', FiscalPeriodKey::year($year), $last)))->format('Y-m-t');
+        if (in_array(strtolower((string) ($snapshot['form_code'] ?? '')), ['dppdp9', 'dppd10'], true)) {
             $period = (new AccountingPeriodRepository($this->db))->findByYear($supplierId, $year);
             if ($period !== null) {
                 [$from, $to] = [(string) $period['starts_on'], (string) $period['ends_on']];

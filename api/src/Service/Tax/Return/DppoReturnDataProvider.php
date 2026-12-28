@@ -12,6 +12,7 @@ use MyInvoice\Service\Accounting\Assets\DepreciationPostingService;
 use MyInvoice\Service\Accounting\Assets\DisposalResiduals;
 use MyInvoice\Service\Accounting\Closing\ClosingService;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 
 /**
  * Podklady pro DPPO přiznání ({@see DppoReturnCalculator}) z účetního deníku firmy
@@ -139,7 +140,7 @@ final class DppoReturnDataProvider
                 'legal_provisions' => LegalProvisionLedgerService::empty(),
                 'suggestions' => ['addbacks' => [], 'deductions' => []],
                 'warnings' => array_merge($warnings, [
-                    'Pro rok ' . $year . ' neexistuje účetní období — podklady z deníku nejsou k dispozici. Zkontrolujte, že je zapnuté podvojné účetnictví a účetní období založené.',
+                    'Pro rok ' . FiscalPeriodKey::label($year) . ' neexistuje účetní období — podklady z deníku nejsou k dispozici. Zkontrolujte, že je zapnuté podvojné účetnictví a účetní období založené.',
                 ]),
             ];
         }

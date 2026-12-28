@@ -3,9 +3,10 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import type { AdvanceRebuildFailure, TaxpayerType } from '@/api/taxReturn'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 /** Roky, jejichž předpisy záloh se po změně rozhodnutí FÚ nepřepočítaly. Zůstává, dokud se přepočet nepovede nebo ho uživatel neskryje. */
-defineProps<{ items: AdvanceRebuildFailure[]; type: TaxpayerType; busy: boolean }>()
+defineProps<{ items: AdvanceRebuildFailure[]; type: TaxpayerType; busy: boolean; sourceYear: (year: number) => number }>()
 const emit = defineEmits<{ retry: [year: number]; dismiss: [year: number] }>()
 const { t } = useI18n()
 </script>
@@ -16,7 +17,7 @@ const { t } = useI18n()
     <p class="mt-1">{{ t('taxReturn.advance_rebuild.intro') }}</p>
     <ul class="mt-3 space-y-2">
       <li v-for="item in items" :key="item.year" class="border border-warning-500/40 rounded-md p-2.5" :data-testid="`advance-rebuild-${item.year}`">
-        <div class="font-medium">{{ t('taxReturn.advance_rebuild.year', { year: item.year }) }}</div>
+        <div class="font-medium">{{ t('taxReturn.advance_rebuild.year', { year: fiscalPeriodLabel(item.year) }) }}</div>
         <div>{{ item.message }}</div>
         <div class="mt-2 flex flex-wrap gap-2">
           <button type="button" :disabled="busy" :class="[btnFilled('primary'), 'whitespace-nowrap']" :data-testid="`advance-rebuild-retry-${item.year}`" @click="emit('retry', item.year)">
@@ -28,9 +29,9 @@ const { t } = useI18n()
             {{ t('taxReturn.advance_rebuild.constants') }}
           </RouterLink>
           <!-- Zálohy roku vycházejí z přiznání za rok předchozí, příčina se proto opravuje tam. -->
-          <RouterLink :to="{ query: { type, year: String(item.year - 1) } }" :class="[btnOutline('neutral'), 'whitespace-nowrap']" :data-testid="`advance-rebuild-return-${item.year}`">
+          <RouterLink :to="{ query: { type, year: String(sourceYear(item.year)) } }" :class="[btnOutline('neutral'), 'whitespace-nowrap']" :data-testid="`advance-rebuild-return-${item.year}`">
             <svg aria-hidden="true" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
-            {{ t('taxReturn.advance_rebuild.open_return', { year: item.year - 1 }) }}
+            {{ t('taxReturn.advance_rebuild.open_return', { year: fiscalPeriodLabel(sourceYear(item.year)) }) }}
           </RouterLink>
           <button type="button" :disabled="busy" :class="[btnOutline('neutral'), 'whitespace-nowrap']" :data-testid="`advance-rebuild-dismiss-${item.year}`" @click="emit('dismiss', item.year)">
             <svg aria-hidden="true" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>

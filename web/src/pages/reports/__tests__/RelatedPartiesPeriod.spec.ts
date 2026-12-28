@@ -5,6 +5,7 @@ const m = vi.hoisted(() => ({ listPeriods: vi.fn(), relatedParties: vi.fn(), adj
 vi.mock('@/api/accounting', () => ({ accountingApi: { listPeriods: m.listPeriods } }))
 vi.mock('@/api/reports', () => ({ reportsApi: { relatedParties: m.relatedParties, relatedPartyAdjustments: m.adjustments } }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (e: unknown) => String(e) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { accounting_mode: 'double_entry' } }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true, canWrite: () => true }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn(), success: vi.fn() }) }))
 vi.mock('@/composables/useYearOptions', async () => {

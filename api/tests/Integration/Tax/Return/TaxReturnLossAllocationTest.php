@@ -203,7 +203,8 @@ final class TaxReturnLossAllocationTest extends TestCase
 
     /**
      * § 34 odst. 1 ZDP počítá zdaňovací období. Období 1. 7. - 31. 12. 2048 před návratem na kalendářní rok jím není
-     * (§ 38ma odst. 1 písm. c)): ztráta z 2043 je v roce 2049 v páté lhůtě, ztráta z 2042 po ní a v roce 2048 neodečte nic.
+     * (§ 38ma odst. 1 písm. c)): ztráta z 2043 je v roce 2049 v páté lhůtě, ztráta z 2042 po ní.
+     * V přiznání za období 2048 jde ztrátu z 2043 odečíst taky, lhůtu to nezkracuje (pokyn GFŘ D-59 k § 34 odst. 1).
      */
     public function testPeriodBeforeReturnToCalendarYearIsNotCountedForLosses(): void
     {
@@ -215,7 +216,7 @@ final class TaxReturnLossAllocationTest extends TestCase
         $card = $this->losses()->card($this->supplierId, 2049, 'po');
         self::assertSame(50000.0, $card['available_total']);
         self::assertSame([2042 => 2047, 2043 => 2049, 2048 => 2053], array_column($card['losses'], 'expires_year', 'origin_year'));
-        self::assertSame(0.0, $this->losses()->card($this->supplierId, 2048, 'po')['available_total']);
+        self::assertSame(20000.0, $this->losses()->card($this->supplierId, 2048, 'po')['available_total']);
 
         $final = $this->finish($this->draft(50000));
         self::assertSame([2043 => '20000.00', 2048 => '30000.00'], $this->amounts());

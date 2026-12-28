@@ -13,6 +13,7 @@ import DateInput from '@/components/ui/DateInput.vue'
 import JournalSourceDrawer from '@/components/accounting/JournalSourceDrawer.vue'
 import { journalSourceLink, journalEntryLink } from '@/utils/journalSourceLink'
 import { ICONS, BTN_ICON_SM_BASE, OUTLINE } from '@/components/ui/buttonStyles'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 /**
  * Karta účtu — rozcestník drill-through nad osnovou.
@@ -282,7 +283,7 @@ onMounted(async () => {
                 :class="activePeriodId === p.id
                   ? 'border-primary-300 bg-primary-50 text-primary-700 font-medium'
                   : 'border-neutral-200 text-neutral-600 hover:bg-neutral-50'">
-                {{ p.fiscal_year }}
+                {{ fiscalPeriodLabel(p.fiscal_year) }}
               </button>
             </div>
           </div>

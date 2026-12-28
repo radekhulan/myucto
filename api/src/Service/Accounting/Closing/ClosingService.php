@@ -14,6 +14,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Closing;
 
+use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Stock\StockAccountingMethod;
 use MyInvoice\Service\Accounting\Accrual\AccrualAgendaGuard;
 use MyInvoice\Service\Accounting\Accrual\AccrualScheduleCalculator;
@@ -772,7 +774,7 @@ final class ClosingService
                 }
                 throw new ClosingException(
                     'previous_period_open',
-                    'Předchozí období ' . $prev['fiscal_year'] . ' není uzavřené — uzavírej chronologicky (R5).',
+                    'Předchozí období ' . FiscalPeriodKey::label((int) $prev['fiscal_year']) . ' není uzavřené — uzavírej chronologicky (R5).',
                 );
             }
             // Krok Otevření nového roku běží jen nad otevřeným následujícím obdobím. Po schválení
@@ -786,8 +788,8 @@ final class ClosingService
                     && $hasOpening->fetchColumn() === false) {
                     throw new ClosingException(
                         'previous_open_next_missing',
-                        'Rok ' . $prev['fiscal_year'] . ' nemá dokončený krok Otevření nového roku. Dokončete ho v uzávěrce roku '
-                            . $prev['fiscal_year'] . ', jinak by po uzavření tohoto roku už spustit nešel.',
+                        'Rok ' . FiscalPeriodKey::label((int) $prev['fiscal_year']) . ' nemá dokončený krok Otevření nového roku. Dokončete ho v uzávěrce roku '
+                            . FiscalPeriodKey::label((int) $prev['fiscal_year']) . ', jinak by po uzavření tohoto roku už spustit nešel.',
                         422,
                     );
                 }
@@ -795,7 +797,7 @@ final class ClosingService
             if ($this->closing->takenOverClosingEntryIds($supplierId, $periodId) !== []
                 && $this->roleProfile($supplierId, (string) $period['ends_on'])->framework === AccountingFrameworkService::CZ_504) {
                 throw new ClosingException('closing_taken_over',
-                    'Rok ' . $period['fiscal_year'] . ' už uzavřel původní systém (převzaté uzávěrkové zápisy). U neziskové organizace '
+                    'Rok ' . FiscalPeriodKey::label((int) $period['fiscal_year']) . ' už uzavřel původní systém (převzaté uzávěrkové zápisy). U neziskové organizace '
                     . 'průvodce převzatou uzávěrku zatím nenavazuje - rok nechte uzavřený tak, jak byl převeden.', 422);
             }
             // Nerozdělený výsledek na 431 blokuje uzavření knih (precheck vh_431_undistributed),
@@ -2166,7 +2168,7 @@ final class ClosingService
             $entryId = $this->posting->postDocument($supplierId, 'small_asset_accrual', $sourceId, $lines, [
                 'entry_date' => $endsOn,
                 'document_no' => $docNo,
-                'description' => 'Časové rozlišení drobného majetku ' . $fiscalYear,
+                'description' => 'Časové rozlišení drobného majetku ' . FiscalPeriodKey::label($fiscalYear),
                 'posted' => true,
                 'posted_by' => $meta['posted_by'] ?? null,
                 'user_id' => $meta['user_id'] ?? null,
@@ -2408,7 +2410,7 @@ final class ClosingService
             $entryId = $this->posting->postDocument($supplierId, 'prepaid_expense_accrual', $sourceId, $lines, [
                 'entry_date' => $endsOn,
                 'document_no' => $docNo,
-                'description' => 'Časové rozlišení nákladů příštích období ' . $fiscalYear,
+                'description' => 'Časové rozlišení nákladů příštích období ' . FiscalPeriodKey::label($fiscalYear),
                 'posted' => true,
                 'posted_by' => $meta['posted_by'] ?? null,
                 'user_id' => $meta['user_id'] ?? null,
@@ -2770,7 +2772,7 @@ final class ClosingService
             $entryId = $this->posting->postDocument($supplierId, 'deferred_revenue_accrual', $sourceId, $lines, [
                 'entry_date' => $endsOn,
                 'document_no' => $docNo,
-                'description' => 'Časové rozlišení výnosů příštích období ' . $fiscalYear,
+                'description' => 'Časové rozlišení výnosů příštích období ' . FiscalPeriodKey::label($fiscalYear),
                 'posted' => true,
                 'posted_by' => $meta['posted_by'] ?? null,
                 'user_id' => $meta['user_id'] ?? null,
@@ -4481,7 +4483,7 @@ final class ClosingService
             $entryId = $this->posting->postDocument($supplierId, 'income_tax', $periodId, $lines, [
                 'entry_date' => $endsOn,
                 'document_no' => $docNo,
-                'description' => 'Předpis splatné daně z příjmů ' . $fiscalYear,
+                'description' => 'Předpis splatné daně z příjmů ' . FiscalPeriodKey::label($fiscalYear),
                 'posted' => true,
                 'posted_by' => $meta['posted_by'] ?? null,
                 'user_id' => $meta['user_id'] ?? null,
@@ -4625,7 +4627,7 @@ final class ClosingService
                 $entryId = $this->posting->postDocument($supplierId, 'partner_share', $periodId, $lines, [
                     'entry_date' => $endsOn,
                     'document_no' => $docNo,
-                    'description' => 'Převod podílu na výsledku hospodaření společníkům ' . $fiscalYear,
+                    'description' => 'Převod podílu na výsledku hospodaření společníkům ' . FiscalPeriodKey::label($fiscalYear),
                     'posted' => true,
                     'posted_by' => $meta['posted_by'] ?? null,
                     'user_id' => $meta['user_id'] ?? null,
@@ -5641,7 +5643,7 @@ final class ClosingService
                 $target = $period;
                 if ($source === null && $this->closing->openingEntriesInPeriod($supplierId, $periodId) !== []) {
                     return ['source' => null, 'target' => $period,
-                        'source_id' => ClosingSourceId::openingProfitDistribution($periodId), 'source_year' => (int) $period['fiscal_year'] - 1];
+                        'source_id' => ClosingSourceId::openingProfitDistribution($periodId), 'source_year' => $this->periods->fiscalCalendar($supplierId)->before((int) $period['fiscal_year'])];
                 }
             } else {
                 $source = $period;
@@ -5781,7 +5783,7 @@ final class ClosingService
                     'source' => null,
                     'target' => $period,
                     'source_id' => ClosingSourceId::openingProfitDistribution((int) $period['id']),
-                    'source_year' => (int) $period['fiscal_year'] - 1,
+                    'source_year' => $this->periods->fiscalCalendar($supplierId)->before((int) $period['fiscal_year']),
                 ];
             }
             if ($source === null || (string) $source['status'] !== 'approved') {
@@ -5998,7 +6000,7 @@ final class ClosingService
                 $entryId = $this->posting->postDocument($supplierId, 'closing', $periodId, PairGroups::consecutive($lines, 'closing'), [
                     'entry_date' => $endsOn,
                     'document_no' => $docNo,
-                    'description' => 'Uzavření účetních knih ' . $fiscalYear,
+                    'description' => 'Uzavření účetních knih ' . FiscalPeriodKey::label($fiscalYear),
                     'posted' => true,
                     'posted_by' => $meta['posted_by'] ?? null,
                     'user_id' => $meta['user_id'] ?? null,
@@ -6282,7 +6284,7 @@ final class ClosingService
                 $entryId = $this->posting->postDocument($supplierId, 'opening', $nextId, PairGroups::consecutive($lines, 'opening'), [
                     'entry_date' => $nextStart,
                     'document_no' => $docNo,
-                    'description' => 'Otevření účetních knih ' . $nextFy,
+                    'description' => 'Otevření účetních knih ' . FiscalPeriodKey::label($nextFy),
                     'posted' => true,
                     'posted_by' => $meta['posted_by'] ?? null,
                     'user_id' => $meta['user_id'] ?? null,
@@ -6378,7 +6380,7 @@ final class ClosingService
                 $stockReleaseId = $this->posting->postDocument($supplierId, 'closing', $relSourceId, PairGroups::consecutive($releaseLines, 'stock'), [
                     'entry_date' => $nextStart,
                     'document_no' => $relDocNo,
-                    'description' => 'Počáteční stav zásob do spotřeby (způsob B) ' . $nextFy,
+                    'description' => 'Počáteční stav zásob do spotřeby (způsob B) ' . FiscalPeriodKey::label($nextFy),
                     'posted' => true,
                     'posted_by' => $meta['posted_by'] ?? null,
                     'user_id' => $meta['user_id'] ?? null,
@@ -6410,7 +6412,7 @@ final class ClosingService
                 $smallAssetReleaseId = $this->posting->postDocument($supplierId, 'small_asset_accrual', $relSourceId, $relLines, [
                     'entry_date' => $nextStart,
                     'document_no' => $relDocNo,
-                    'description' => 'Rozpuštění časového rozlišení drobného majetku ' . $nextFy,
+                    'description' => 'Rozpuštění časového rozlišení drobného majetku ' . FiscalPeriodKey::label($nextFy),
                     'posted' => true,
                     'posted_by' => $meta['posted_by'] ?? null,
                     'user_id' => $meta['user_id'] ?? null,
@@ -6442,7 +6444,7 @@ final class ClosingService
                 $prepaidExpenseReleaseId = $this->posting->postDocument($supplierId, 'prepaid_expense_accrual', $relSourceId, $relLines, [
                     'entry_date' => $nextStart,
                     'document_no' => $relDocNo,
-                    'description' => 'Rozpuštění časového rozlišení nákladů příštích období ' . $nextFy,
+                    'description' => 'Rozpuštění časového rozlišení nákladů příštích období ' . FiscalPeriodKey::label($nextFy),
                     'posted' => true,
                     'posted_by' => $meta['posted_by'] ?? null,
                     'user_id' => $meta['user_id'] ?? null,
@@ -6470,7 +6472,7 @@ final class ClosingService
                 $deferredRevenueReleaseId = $this->posting->postDocument($supplierId, 'deferred_revenue_accrual', $revRelSourceId, $revRelLines, [
                     'entry_date' => $nextStart,
                     'document_no' => $revRelDocNo,
-                    'description' => 'Rozpuštění časového rozlišení výnosů příštích období ' . $nextFy,
+                    'description' => 'Rozpuštění časového rozlišení výnosů příštích období ' . FiscalPeriodKey::label($nextFy),
                     'posted' => true,
                     'posted_by' => $meta['posted_by'] ?? null,
                     'user_id' => $meta['user_id'] ?? null,
@@ -6603,9 +6605,9 @@ final class ClosingService
                         throw new ClosingException(
                             'invalid_status_transition',
                             AccountingPeriodStatus::isClosed((string) $next['status'])
-                                ? 'Následující období ' . $next['fiscal_year'] . ' je uzavřené nebo schválené, otevírací zápis nelze smazat (§17/7). Nejprve následující období znovu otevřete.'
-                                : 'Následující období ' . $next['fiscal_year'] . ' má rozdělanou vlastní uzávěrku se zaúčtovanými zápisy, otevírací zápis nelze smazat. '
-                                    . 'Nejprve v uzávěrce roku ' . $next['fiscal_year'] . ' vezměte zpět její kroky a klikněte na Přerušit uzávěrku.',
+                                ? 'Následující období ' . FiscalPeriodKey::label((int) $next['fiscal_year']) . ' je uzavřené nebo schválené, otevírací zápis nelze smazat (§17/7). Nejprve následující období znovu otevřete.'
+                                : 'Následující období ' . FiscalPeriodKey::label((int) $next['fiscal_year']) . ' má rozdělanou vlastní uzávěrku se zaúčtovanými zápisy, otevírací zápis nelze smazat. '
+                                    . 'Nejprve v uzávěrce roku ' . FiscalPeriodKey::label((int) $next['fiscal_year']) . ' vezměte zpět její kroky a klikněte na Přerušit uzávěrku.',
                         );
                     }
                     // Převzatý otevírací zápis (krok ho jen převzal, nic neúčtoval) patří
@@ -8520,12 +8522,12 @@ final class ClosingService
         $year = (string) $next['fiscal_year'];
         if ((string) $next['status'] === 'closing') {
             return $this->closing->hasClosingEntries($supplierId, (int) $next['id'])
-                ? 'Následující období ' . $year . ' má rozdělanou uzávěrku (stav Uzavírá se) se zaúčtovanými zápisy. '
-                    . 'Nejprve v uzávěrce roku ' . $year . ' vezměte zpět její kroky, klikněte na Přerušit uzávěrku a akci zopakujte.'
-                : 'Následující období ' . $year . ' má rozdělanou uzávěrku (stav Uzavírá se). '
-                    . 'Nejprve v uzávěrce roku ' . $year . ' klikněte na Přerušit uzávěrku a akci zopakujte.';
+                ? 'Následující období ' . FiscalPeriodKey::label($year) . ' má rozdělanou uzávěrku (stav Uzavírá se) se zaúčtovanými zápisy. '
+                    . 'Nejprve v uzávěrce roku ' . FiscalPeriodKey::label($year) . ' vezměte zpět její kroky, klikněte na Přerušit uzávěrku a akci zopakujte.'
+                : 'Následující období ' . FiscalPeriodKey::label($year) . ' má rozdělanou uzávěrku (stav Uzavírá se). '
+                    . 'Nejprve v uzávěrce roku ' . FiscalPeriodKey::label($year) . ' klikněte na Přerušit uzávěrku a akci zopakujte.';
         }
-        return 'Následující období ' . $year . ' není otevřené (stav: ' . $next['status'] . '). '
+        return 'Následující období ' . FiscalPeriodKey::label($year) . ' není otevřené (stav: ' . $next['status'] . '). '
             . 'Do uzavřeného nebo schváleného roku se neúčtuje; nejprve ho znovu otevřete.';
     }
 
@@ -8922,7 +8924,7 @@ final class ClosingService
 
     private static function priorPeriodBeforeStartMessage(array $prev, array $stray): string
     {
-        $message = 'Předchozí období ' . $prev['fiscal_year'] . ' leží celé před začátkem účetnictví ('
+        $message = 'Předchozí období ' . FiscalPeriodKey::label((int) $prev['fiscal_year']) . ' leží celé před začátkem účetnictví ('
             . $stray['meta']['accounting_starts_on'] . ') a zůstalo otevřené, protože do něj byl zaúčtován doklad se starým datem. '
             . 'Uzávěrka ho neuzavře, je třeba ho smazat. ';
         if ((int) $stray['meta']['entry_count'] > 0) {
@@ -8992,16 +8994,9 @@ final class ClosingService
         }
 
         $fiscalYear = $bounds['fiscal_year'];
-        // Dvě období začínající v témže kalendářním roce by měla stejné označení a založení by vrátilo to dosavadní.
-        $sameLabel = $this->periods->findByYear($supplierId, $fiscalYear);
-        if ($sameLabel !== null) {
-            throw new ClosingException(
-                'next_period_label_taken',
-                'Následující období ' . $startStr . '–' . $endStr . ' nejde otevřít, označení ' . $fiscalYear . ' už má období '
-                . $sameLabel['starts_on'] . '–' . $sameLabel['ends_on'] . '. Dvě účetní období začínající v témže kalendářním roce '
-                . 'zatím MyÚčto vést neumí. Zkontrolujte konec uzavíraného období v Nástroje → Uzávěrka, '
-                . 'případně napište podpoře.',
-            );
+        if ($this->periods->findByYear($supplierId, $fiscalYear) !== null) {
+            // Druhé období začínající v témže roce (změna účetního roku) dostane označení s pořadím.
+            $fiscalYear = FiscalCalendar::freeKey($fiscalYear, array_map(static fn (array $p): int => (int) $p['fiscal_year'], $this->periods->listForTenant($supplierId)));
         }
         $newId = $this->periods->create($supplierId, $fiscalYear, $startStr, $endStr);
         $created = $this->periods->findById($supplierId, $newId);

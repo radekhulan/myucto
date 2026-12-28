@@ -20,7 +20,7 @@ import { ensurePrefsLoaded } from '@/composables/useUserPrefs'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import ActivationBanner from '@/components/settings/activation/ActivationBanner.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
-import { findAccountingPeriod } from '@/utils/accountingPeriod'
+import { findAccountingPeriod, fiscalPeriodLabel } from '@/utils/accountingPeriod'
 import DateInput from '@/components/ui/DateInput.vue'
 import DimensionReportFilters from '@/components/dimensions/DimensionReportFilters.vue'
 import { dimensionValueIdsParam, parseDimensionValueIds } from '@/utils/dimensionFilter'
@@ -118,7 +118,7 @@ async function exportFile(format: 'pdf' | 'xlsx') {
   exporting.value = true
   try {
     const r = await accountingApi.exportReport('/accounting/reports/trial-balance/export', { ...queryParams(), format })
-    downloadBlob(r.data as unknown as Blob, `obratova-predvaha-${report.value.period.fiscal_year}.${format}`)
+    downloadBlob(r.data as unknown as Blob, `obratova-predvaha-${fiscalPeriodLabel(report.value.period.fiscal_year).replace('/', '-')}.${format}`)
   } catch (e: any) {
     toast.error(e?.response?.data?.error?.message || t('common.error'))
   } finally {
@@ -176,7 +176,7 @@ onMounted(async () => {
   try { periods.value = await accountingApi.listPeriods() } catch { periods.value = [] }
   const open = periods.value.filter(p => p.status === 'open')
   const def = open.length
-    ? open.reduce((a, b) => (b.fiscal_year > a.fiscal_year ? b : a))
+    ? open.reduce((a, b) => (b.starts_on > a.starts_on ? b : a))
     : periods.value[0]
   const q = route.query
   const fromQuery = typeof q.from === 'string' ? q.from : ''
@@ -233,7 +233,7 @@ onMounted(async () => {
           <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.trial_balance.filter_period') }}</label>
           <select v-model="filters.period_id" @change="onPeriodChange"
             class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
-            <option v-for="p in periods" :key="p.id" :value="p.id">{{ p.fiscal_year }}</option>
+            <option v-for="p in periods" :key="p.id" :value="p.id">{{ fiscalPeriodLabel(p.fiscal_year) }}</option>
           </select>
         </div>
         <div>

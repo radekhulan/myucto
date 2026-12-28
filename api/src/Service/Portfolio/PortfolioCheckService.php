@@ -153,7 +153,7 @@ final class PortfolioCheckService
             return $period;
         }
         $stmt = $this->db->pdo()->prepare(
-            'SELECT * FROM accounting_periods WHERE supplier_id = ? ORDER BY fiscal_year DESC LIMIT 1'
+            'SELECT * FROM accounting_periods WHERE supplier_id = ? ORDER BY starts_on DESC LIMIT 1'
         );
         $stmt->execute([$supplierId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);

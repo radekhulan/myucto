@@ -12,6 +12,7 @@ use MyInvoice\Repository\ClosingRepository;
 use MyInvoice\Repository\DepreciationEntryRepository;
 use MyInvoice\Repository\PostingRuleRepository;
 use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\TaxEvidence\TaxEvidenceYearLock;
@@ -175,8 +176,8 @@ final class DepreciationPostingService
             // (opening_tax_years) posunou první in-system rok, takže roky kryté migrací
             // (< systemStartYear) guard nezablokuje.
             $systemStartYear = $ctx->firstSystemYear($fiscalYear);
-            $priorYear = $fiscalYear - 1;
-            if ($priorYear >= $systemStartYear
+            $priorYear = $ctx->calendar->before($fiscalYear);
+            if (FiscalPeriodKey::compare($priorYear, $systemStartYear) >= 0
                 && $this->entries->findYear($assetId, 'tax', $priorYear) === null
             ) {
                 $probe = $this->calculator->taxYearRow($ctx, (string) $asset['tax_method'], $fiscalYear);
@@ -186,9 +187,9 @@ final class DepreciationPostingService
                 ) {
                     throw new PostingException(
                         'prior_year_not_confirmed',
-                        'Rok ' . $priorYear . ' (předchozí zdaňovací období) nemá potvrzený ani přerušený '
+                        'Rok ' . FiscalPeriodKey::label($priorYear) . ' (předchozí zdaňovací období) nemá potvrzený ani přerušený '
                             . 'daňový odpis, přitom majetek má nenulovou zůstatkovou cenu — nejdřív zaúčtuj '
-                            . 'nebo přeruš rok ' . $priorYear . ', teprve pak rok ' . $fiscalYear . '.',
+                            . 'nebo přeruš rok ' . FiscalPeriodKey::label($priorYear) . ', teprve pak rok ' . FiscalPeriodKey::label($fiscalYear) . '.',
                     );
                 }
             }
@@ -582,7 +583,7 @@ final class DepreciationPostingService
         // marně. `fiscal_year` v kontextu chyby staví proklik na FE.
         throw new PostingException(
             'period_missing',
-            'Účetní období ' . $fiscalYear . ' (hospodářský rok) není založeno — '
+            'Účetní období ' . FiscalPeriodKey::label($fiscalYear) . ' (hospodářský rok) není založeno — '
             . 'nejdřív ho vytvořte v Účetnictví → Uzávěrka.',
             422,
             ['fiscal_year' => $fiscalYear],
@@ -641,7 +642,7 @@ final class DepreciationPostingService
         ], [
             'entry_date' => $entryDate,
             'document_no' => (string) $asset['inventory_number'],
-            'description' => 'Účetní odpis ' . (int) $row['fiscal_year'] . ' — ' . $asset['name'],
+            'description' => 'Účetní odpis ' . FiscalPeriodKey::label((int) $row['fiscal_year']) . ' — ' . $asset['name'],
             'posted' => true,
             'posted_by' => $meta['posted_by'] ?? null,
             'user_id' => $meta['user_id'] ?? null,
@@ -686,7 +687,7 @@ final class DepreciationPostingService
                 'is_half' => (bool) $e['is_half'],
             ];
         }
-        usort($confirmed, static fn (array $a, array $b): int => $a['fiscal_year'] <=> $b['fiscal_year']);
+        usort($confirmed, static fn (array $a, array $b): int => FiscalPeriodKey::compare((int) $a['fiscal_year'], (int) $b['fiscal_year']));
 
         $calendar = $this->supplierCalendar((int) $asset['supplier_id']);
 

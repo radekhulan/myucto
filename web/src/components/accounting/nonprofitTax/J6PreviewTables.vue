@@ -6,6 +6,7 @@ import type {
   J6ActivityGroupRow, J6AssessmentRef, J6CoverageRow, J6LineContext, J6DecisionRecordRow, J6FrozenKind, J6FundingHistoryRow, J6FundingReferenceRow, J6PreviewKind, J6ResultRow, J6UsageRow,
 } from '@/api/nonprofitTaxJ6Types'
 import { activityKindLabel, dateLabel, journalLineLabel, methodLabel, money, regimeLabel, titleLabel } from './j6Labels'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 /**
  * Stránka náhledu nebo zmrazeného posouzení jako tabulka (na mobilu karty) s přeloženými sloupci
@@ -38,7 +39,7 @@ const proofHint = (value: unknown) => typeof value === 'string' ? value : ''
 /** Posouzení jiného roku podle mapy `assessments` stránky: rok a revize místo interního id. */
 const assessmentLabel = (id: unknown) => {
   const ref = props.assessments?.[String(id)]
-  return ref ? t('nonprofitTaxJ6.previewColumns.assessmentRef', { year: ref.fiscal_year, revision: ref.revision_no }) : t('nonprofitTaxJ6.previewColumns.assessmentUnknown')
+  return ref ? t('nonprofitTaxJ6.previewColumns.assessmentRef', { year: fiscalPeriodLabel(ref.fiscal_year), revision: ref.revision_no }) : t('nonprofitTaxJ6.previewColumns.assessmentUnknown')
 }
 const yesNo = (value: unknown) => t(value ? 'nonprofitTaxJ6.yes' : 'nonprofitTaxJ6.no')
 const col = (key: string, label: string, value: Column['value'], money = false): Column => ({ key, label: t('nonprofitTaxJ6.previewColumns.' + label), value, amount: money })

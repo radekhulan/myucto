@@ -160,6 +160,20 @@ final class PremierFiscalYearImportTest extends TestCase
         self::assertSame(0, $this->scalar('SELECT COUNT(*) FROM journal_entries WHERE supplier_id = ?', $supplierId));
     }
 
+    /** Dvě období v jednom roce (změna účetního roku) převod neumí, zastaví se s postupem pro uživatele a nic nezapíše. */
+    public function testCompanyWithTwoPeriodsInOneYearStops(): void
+    {
+        $supplierId = $this->supplier(8);
+        $periods = new AccountingPeriodRepository($this->db);
+        $periods->create($supplierId, 2025, '2025-01-01', '2025-07-31');
+        $periods->create($supplierId, 20252, '2025-08-01', '2026-07-31');
+        $protocol = $this->importer->run($supplierId, $this->userId, $this->backup(), 20252, false);
+        $errors = array_values(array_filter((array) $protocol->get('preflight'), static fn (array $m): bool => $m['code'] === 'fiscal_year_mismatch'));
+        self::assertCount(1, $errors, $this->explain($protocol));
+        self::assertStringContainsString('v roce 2025 dvě účetní období', $errors[0]['message']);
+        self::assertSame(0, $this->scalar('SELECT COUNT(*) FROM journal_entries WHERE supplier_id = ?', $supplierId));
+    }
+
     private function backup(): PremierBackup
     {
         $dir = $this->tmp . DIRECTORY_SEPARATOR . 'backup';

@@ -8,6 +8,7 @@ import { useToast } from '@/composables/useToast'
 import { formatDate } from '@/composables/useFormat'
 import { useAuthStore } from '@/stores/auth'
 import { btnFilled, btnOutline } from '@/components/ui/buttonStyles'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -118,7 +119,7 @@ onMounted(load)
         <h1 class="text-2xl font-semibold">{{ t('accounting.statement_notes.title') }}</h1>
         <p class="text-sm text-neutral-500 mt-0.5">{{ notes?.accounting_framework === 'cz_504' ? t('accounting.statement504.notes_subtitle') : t('accounting.statement_notes.subtitle') }}</p>
         <p v-if="state" class="text-sm text-neutral-600 mt-1">
-          {{ state.period.fiscal_year }} · {{ formatDate(state.period.starts_on) }} – {{ formatDate(state.period.ends_on) }}
+          {{ fiscalPeriodLabel(state.period.fiscal_year) }} · {{ formatDate(state.period.starts_on) }} – {{ formatDate(state.period.ends_on) }}
         </p>
       </div>
       <RouterLink :to="{ name: 'accounting-closing-package', params: { id: periodId } }" class="text-sm text-neutral-500 hover:text-neutral-700">

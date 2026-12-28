@@ -4,7 +4,8 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 
 // Odkaz na konkrétní přiznání (`variant`, `seq`) a hlášená chyba načtení uzávěrky daňové evidence. Router je skutečný.
 const m = vi.hoisted(() => ({
-  get: vi.fn(), closing: vi.fn(), warning: vi.fn(), confirm: vi.fn(), taxpayerType: 'po', mode: 'double_entry',
+  get: vi.fn(), listPeriods: vi.fn(), closing: vi.fn(), warning: vi.fn(), confirm: vi.fn(), taxpayerType: 'po', mode: 'double_entry',
+  yearsLoaded: (_years: number[]) => {},
 }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: m.warning }) }))
 vi.mock('@/composables/useConfirm', () => ({ useConfirm: () => ({ confirm: m.confirm }) }))
@@ -15,7 +16,7 @@ vi.mock('@/api/taxReturn', () => ({
     advances: vi.fn().mockResolvedValue({ schedules: [] }), insurance: vi.fn().mockResolvedValue(null),
   },
 }))
-vi.mock('@/api/accounting', () => ({ accountingApi: { listPeriods: vi.fn().mockResolvedValue([]) } }))
+vi.mock('@/api/accounting', () => ({ accountingApi: { listPeriods: m.listPeriods } }))
 vi.mock('@/api/tax', () => ({ taxApi: { saveProfile: vi.fn() } }))
 vi.mock('@/api/taxEvidence', () => ({ taxEvidenceApi: { closing: m.closing } }))
 vi.mock('@/api/errors', () => ({
@@ -26,8 +27,10 @@ vi.mock('@/utils/downloadFile', () => ({ downloadApiFile: vi.fn() }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { taxpayer_type: m.taxpayerType, accounting_mode: m.mode } }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true, canWrite: () => true }) }))
 vi.mock('@/composables/useYearOptions', async () => {
-  const { computed } = await import('vue')
-  return { useYearOptions: (_source: string, year: { value: number }) => computed(() => [...new Set([2026, 2025, 2024, year.value])]) }
+  const { computed, ref } = await import('vue')
+  const fromApi = ref<number[]>([])
+  m.yearsLoaded = years => { fromApi.value = years }
+  return { useYearOptions: (_source: string, year: { value: number }) => computed(() => [...new Set([...fromApi.value, 2026, 2025, 2024, year.value])]) }
 })
 vi.mock('vue-i18n', async importOriginal => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
@@ -51,7 +54,7 @@ function makeState(type: string, year: number, variant: string, seq?: number) {
       next_advances: { regime: 'none', count: 0, amount: 0, total: 0, note: '' },
     },
     podklady: {
-      accounting_mode: m.mode, period: { starts_on: `${year}-01-01`, ends_on: `${year}-12-31` },
+      accounting_mode: m.mode, period: year > 9999 ? { starts_on: '2026-07-01', ends_on: '2027-06-30' } : { starts_on: `${year}-01-01`, ends_on: `${year}-12-31` },
       suggestions: { addbacks: [], deductions: [] }, bank_accounts: [], bank_account: null, profile: {},
     },
     warnings: [], tax_losses: { losses: [], available_total: 0, suggested: 0, carry_years: 5 },
@@ -73,6 +76,7 @@ const loaded = () => m.get.mock.calls.map(([, year, variant, seq]) => [year, var
 beforeEach(() => {
   m.get.mockReset().mockImplementation((type, year, variant, seq) => Promise.resolve(makeState(type, year, variant, seq)))
   m.closing.mockReset()
+  m.listPeriods.mockReset().mockResolvedValue([])
   m.warning.mockReset()
   m.confirm.mockReset().mockResolvedValue(true)
   m.taxpayerType = 'po'
@@ -119,6 +123,34 @@ describe('IncomeTaxReport.vue: přiznání z adresy', () => {
     await router.push({ query: { type: 'po', year: '2025' } })
     await flushPromises()
     expect(loaded().at(-1)).toEqual([2025, 'radne', undefined])
+  })
+
+  it('druhé období téhož roku (2026/2) načte pod jeho kódem a ukáže označením, ne kódem', async () => {
+    m.listPeriods.mockResolvedValue([
+      { id: 1, fiscal_year: 2026, label: '2026', starts_on: '2026-01-01', ends_on: '2026-06-30', status: 'open' },
+      { id: 2, fiscal_year: 20262, label: '2026/2', starts_on: '2026-07-01', ends_on: '2027-06-30', status: 'open' },
+    ])
+    await open({ type: 'po', year: '20262' })
+    expect(loaded()).toEqual([[20262, 'radne', undefined]])
+    expect(router.currentRoute.value.query).toEqual({ type: 'po', year: '20262' })
+    expect(wrapper!.text()).toContain('2026/2')
+    expect(wrapper!.text()).not.toContain('20262')
+  })
+
+  it('druhé období z odkazu nepřepíše seznam roků, který dorazí dřív než účetní období', async () => {
+    let periodsLoaded: (periods: unknown[]) => void = () => {}
+    m.listPeriods.mockReturnValue(new Promise(resolve => { periodsLoaded = resolve }))
+    await open({ type: 'po', year: '20262' })
+    m.yearsLoaded([2023])
+    await flushPromises()
+    expect(router.currentRoute.value.query.year).toBe('20262')
+    periodsLoaded([
+      { id: 1, fiscal_year: 2026, label: '2026', starts_on: '2026-01-01', ends_on: '2026-06-30', status: 'open' },
+      { id: 2, fiscal_year: 20262, label: '2026/2', starts_on: '2026-07-01', ends_on: '2027-06-30', status: 'open' },
+    ])
+    await flushPromises()
+    expect(loaded()).toEqual([[20262, 'radne', undefined]])
+    m.yearsLoaded([])
   })
 
   it('jiná změna adresy otevřené přiznání nenačítá znovu', async () => {

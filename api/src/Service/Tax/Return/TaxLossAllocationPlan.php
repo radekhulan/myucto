@@ -4,22 +4,25 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Return;
 
+use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
+
 final class TaxLossAllocationPlan
 {
     /** Zpětně jde odečíst jen ztráta za období skončené ode dne účinnosti (čl. III zák. č. 299/2020 Sb.). */
     private const CARRYBACK_ENDS_FROM = '2020-06-30';
 
-    public static function build(array $rows, int $year, float $requested, int $carryYears, int $carrybackYears, float $carrybackLimit, ?int $transitional = null): array
+    public static function build(array $rows, int $year, float $requested, int $carryYears, int $carrybackYears, float $carrybackLimit, ?FiscalCalendar $calendar = null): array
     {
         $requestedCents = self::cents($requested);
         if (bccomp($requestedCents, '0', 0) < 0) throw new \InvalidArgumentException('Loss allocation cannot be negative.');
-        usort($rows, static fn (array $a, array $b): int => [(int) $a['origin_year'], (int) $a['id']] <=> [(int) $b['origin_year'], (int) $b['id']]);
+        usort($rows, static fn (array $a, array $b): int => [FiscalPeriodKey::ordinal((int) $a['origin_year']), (int) $a['id']] <=> [FiscalPeriodKey::ordinal((int) $b['origin_year']), (int) $b['id']]);
         $available = '0'; $left = $requestedCents; $chunks = [];
         foreach ($rows as $row) {
             $origin = (int) $row['origin_year'];
-            if (!self::eligibleLoss($row, $year, $carryYears, $carrybackYears, $transitional)) continue;
+            if (!self::eligibleLoss($row, $year, $carryYears, $carrybackYears, $calendar)) continue;
             $remaining = bcsub(self::cents($row['amount']), self::cents($row['applied']), 0);
-            if ($origin > $year) {
+            if (FiscalPeriodKey::compare($origin, $year) > 0) {
                 $room = bcsub(self::cents($carrybackLimit), self::cents($row['carried_back']), 0);
                 if (bccomp($room, $remaining, 0) < 0) $remaining = $room;
             }
@@ -35,15 +38,15 @@ final class TaxLossAllocationPlan
     }
 
     /**
-     * Ztráta jde odečíst jen ve zdaňovacích obdobích (§ 34 odst. 1 ZDP). Období před změnou zdaňovacího období
-     * ($transitional, § 38ma odst. 1 písm. c)) jím není: odečíst v něm nejde a do lhůty se nepočítá.
+     * Lhůta běží ve zdaňovacích obdobích (§ 34 odst. 1 ZDP). Období, za které se jen podává přiznání (před změnou
+     * účetního roku, před vstupem do likvidace), se do ní nepočítá, ztráta v něm ale odečíst jde (pokyn GFŘ D-59 k § 34 odst. 1).
      */
-    public static function eligibleOrigin(int $originYear, int $appliedYear, int $carryYears, int $carrybackYears, ?int $transitional = null): bool
+    public static function eligibleOrigin(int $originYear, int $appliedYear, int $carryYears, int $carrybackYears, ?FiscalCalendar $calendar = null): bool
     {
-        if ($originYear === $appliedYear || $appliedYear === $transitional) {
+        if ($originYear === $appliedYear) {
             return false;
         }
-        $distance = self::distance($originYear, $appliedYear, $transitional);
+        $distance = ($calendar ?? FiscalCalendar::calendar())->taxPeriodsBetween($originYear, $appliedYear);
         return $distance >= -$carrybackYears && $distance <= $carryYears;
     }
 
@@ -53,11 +56,11 @@ final class TaxLossAllocationPlan
      *
      * @param array<string,mixed> $loss
      */
-    public static function eligibleLoss(array $loss, int $appliedYear, int $carryYears, int $carrybackYears, ?int $transitional = null): bool
+    public static function eligibleLoss(array $loss, int $appliedYear, int $carryYears, int $carrybackYears, ?FiscalCalendar $calendar = null): bool
     {
         $origin = (int) ($loss['origin_year'] ?? 0);
-        return self::eligibleOrigin($origin, $appliedYear, $carryYears, $carrybackYears, $transitional)
-            && !($origin > $appliedYear && ($loss['carryback_excluded'] ?? false) === true);
+        return self::eligibleOrigin($origin, $appliedYear, $carryYears, $carrybackYears, $calendar)
+            && !(FiscalPeriodKey::compare($origin, $appliedYear) > 0 && ($loss['carryback_excluded'] ?? false) === true);
     }
 
     /** Období vzniku ztráty skončilo dřív, než šlo ztrátu odečíst zpětně. */
@@ -67,19 +70,15 @@ final class TaxLossAllocationPlan
     }
 
     /** Poslední zdaňovací období, ve kterém jde ztrátu odečíst dopředu. */
-    public static function lastForwardYear(int $originYear, int $carryYears, ?int $transitional = null): int
+    public static function lastForwardYear(int $originYear, int $carryYears, ?FiscalCalendar $calendar = null): int
     {
-        return $originYear + $carryYears + ($transitional !== null && $transitional > $originYear && $transitional <= $originYear + $carryYears ? 1 : 0);
-    }
-
-    /** Počet zdaňovacích období od vzniku ztráty k jejímu uplatnění, zpětné uplatnění záporně. */
-    private static function distance(int $originYear, int $appliedYear, ?int $transitional): int
-    {
-        $distance = $appliedYear - $originYear;
-        if ($transitional !== null && $transitional > min($originYear, $appliedYear) && $transitional < max($originYear, $appliedYear)) {
-            $distance -= $distance <=> 0;
+        $calendar ??= FiscalCalendar::calendar();
+        $year = $originYear;
+        for ($left = $carryYears; $left > 0;) {
+            $year = $calendar->next($year);
+            $left -= $calendar->countsFrom($originYear, $year) ? 1 : 0;
         }
-        return $distance;
+        return $year;
     }
 
     public static function cents(float|string $amount): string

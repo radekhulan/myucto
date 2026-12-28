@@ -7,6 +7,7 @@ namespace MyInvoice\Repository;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\AccountingPeriodProvisioner;
 use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Accounting\PostingException;
 use PDO;
 use Psr\Clock\ClockInterface;
@@ -37,7 +38,7 @@ final class AccountingPeriodRepository
                     created_reason
                FROM accounting_periods
               WHERE supplier_id = ?
-              ORDER BY fiscal_year DESC'
+              ORDER BY starts_on DESC, id DESC'
         );
         $stmt->execute([$supplierId]);
         return array_map(fn ($r) => $this->cast($r), $stmt->fetchAll(PDO::FETCH_ASSOC));
@@ -331,6 +332,29 @@ final class AccountingPeriodRepository
     }
 
     /**
+     * Data spočtená za celé období, která by posun jeho konce znehodnotil: odpisy, hotové přiznání k DPPO a jeho podání.
+     *
+     * @return list<string> lidské názvy agend s daty
+     */
+    public function dataLockingBounds(int $supplierId, int $fiscalYear): array
+    {
+        $checks = [
+            'odpisy majetku' => ['SELECT 1 FROM depreciation_entries WHERE supplier_id = ? AND fiscal_year = ? AND voided_at IS NULL LIMIT 1'],
+            'hotové přiznání k dani z příjmů právnických osob' => ["SELECT 1 FROM income_tax_returns WHERE supplier_id = ? AND year = ? AND taxpayer_type = 'po' AND status = 'final' LIMIT 1"],
+            'podané přiznání k dani z příjmů právnických osob' => ["SELECT 1 FROM tax_submissions WHERE supplier_id = ? AND period_year = ? AND form_code IN ('dppdp9', 'dppd10') AND (status IN ('submitted', 'accepted') OR submitted_at IS NOT NULL) LIMIT 1"],
+        ];
+        $found = [];
+        foreach ($checks as $label => [$sql]) {
+            $stmt = $this->db->pdo()->prepare($sql);
+            $stmt->execute([$supplierId, $fiscalYear]);
+            if ($stmt->fetchColumn() !== false) {
+                $found[] = $label;
+            }
+        }
+        return $found;
+    }
+
+    /**
      * Zápisy deníku období s datem před daným dnem (včetně konceptů a otevíracích).
      *
      * @return array{count:int, first_date:?string}
@@ -448,12 +472,13 @@ final class AccountingPeriodRepository
         }
         // Stejné pořadí zámků jako DimensionPeriodGuard a změna fiskálního roku firmy.
         $stmt = $pdo->prepare(
-            'SELECT id, fiscal_year, starts_on, ends_on, status FROM accounting_periods
+            'SELECT id, fiscal_year, starts_on, ends_on, before_year_change, status FROM accounting_periods
               WHERE supplier_id = ? ORDER BY starts_on, id' . ($forUpdate ? ' FOR UPDATE' : '')
         );
         $stmt->execute([$supplierId]);
         $periods = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        $periodBounds = array_map(static fn (array $p): array => [(int) $p['fiscal_year'], (string) $p['starts_on'], (string) $p['ends_on']], $periods);
+        $periodBounds = array_map(static fn (array $p): array => [(int) $p['fiscal_year'], (string) $p['starts_on'], (string) $p['ends_on'],
+            ...((int) $p['before_year_change'] === 1 ? ['before_year_change'] : [])], $periods);
         ['calendar' => $calendar, 'supplier_start_month' => $startMonth] = $this->resolveCalendar($supplierId, $periods, $forUpdate);
         // Nepoužité nastavení firmy nemění účinný kalendář ani jeho otisk a není třeba je zamykat.
         $fingerprint = hash('sha256', json_encode([
@@ -485,6 +510,13 @@ final class AccountingPeriodRepository
             return $startMonth = $this->fiscalYearStartMonth($supplierId, $forUpdate);
         });
         return ['calendar' => $calendar, 'supplier_start_month' => $startMonth];
+    }
+
+    /** Příznak období, kterým skončil dosavadní účetní rok (§ 3 odst. 2 ZoÚ). Čte ho {@see FiscalCalendar::fromPeriods()}. */
+    public function markYearChange(int $supplierId, int $id, bool $before): void
+    {
+        $this->db->pdo()->prepare('UPDATE accounting_periods SET before_year_change = ? WHERE id = ? AND supplier_id = ?')
+            ->execute([$before ? 1 : 0, $id, $supplierId]);
     }
 
     /** Nastavení firmy „účetní rok začíná měsícem" (1 = kalendářní rok; migrace 2003). */
@@ -566,9 +598,9 @@ final class AccountingPeriodRepository
         $lastDeliberate = $deliberate->fetchColumn();
         $baseYear = $calendar->fiscalYearOfDate($today);
         if (is_string($lastDeliberate) && $lastDeliberate !== '') {
-            $baseYear = max($baseYear, $calendar->fiscalYearOfDate($lastDeliberate));
+            $baseYear = max(FiscalPeriodKey::year($baseYear), FiscalPeriodKey::year($calendar->fiscalYearOfDate($lastDeliberate)));
         }
-        if ($year > $baseYear + self::POSTING_YEARS_AHEAD) {
+        if (FiscalPeriodKey::year($year) > FiscalPeriodKey::year($baseYear) + self::POSTING_YEARS_AHEAD) {
             throw new PostingException(
                 'period_after_horizon',
                 'Datum je za příštím účetním rokem firmy. Zkontrolujte, zda nejde o překlep v roce. '
@@ -586,7 +618,7 @@ final class AccountingPeriodRepository
         if ($firstStart === null || $firstStart === false || $date >= (string) $firstStart) {
             return;
         }
-        if ($year >= $calendar->fiscalYearOfDate((string) $firstStart) - 1) {
+        if (FiscalPeriodKey::year($year) >= FiscalPeriodKey::year($calendar->fiscalYearOfDate((string) $firstStart)) - 1) {
             return;
         }
         throw new PostingException(

@@ -9,6 +9,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingSupplierSettingsRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Repository\TaxReturnRepository;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Accounting\Reports\EntityCategoryService;
 use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
 use MyInvoice\Service\Accounting\Reports\StatementSupplementPolicy;
@@ -621,8 +622,8 @@ final class TaxReturnService
     {
         $this->assertType($type);
         $this->assertSupplierType($supplierId, $type);
-        if ($originYear >= $year) {
-            throw new TaxReturnException('loss_opening_invalid', 'Ručně se eviduje ztráta z let před přiznáním (rok vzniku před rokem ' . $year . ').', 422);
+        if (FiscalPeriodKey::compare($originYear, $year) >= 0) {
+            throw new TaxReturnException('loss_opening_invalid', 'Ručně se eviduje ztráta z let před přiznáním (rok vzniku před rokem ' . FiscalPeriodKey::label($year) . ').', 422);
         }
         foreach (['amount' => self::LOSS_NEGATIVE, 'applied_before' => StorableAmount::NEGATIVE] as $field => $negativeMessage) {
             $error = StorableAmount::error($body[$field] ?? null, $negativeMessage, tooLarge: StorableAmount::LOSS_TOO_LARGE, max: StorableAmount::MAX_COLUMN);
@@ -640,7 +641,7 @@ final class TaxReturnService
         if ($until === '') {
             $until = null;
         }
-        if ($until !== null && preg_match('/^\d{4}$/D', is_int($until) || is_string($until) ? (string) $until : '') !== 1) {
+        if ($until !== null && preg_match('/^\d{4}[2-9]?$/D', is_int($until) || is_string($until) ? (string) $until : '') !== 1) {
             throw new TaxReturnException('loss_opening_invalid', self::INVALID_OPENING_LOSS_YEAR, 422);
         }
         $this->losses->registerOpening(
@@ -871,7 +872,13 @@ final class TaxReturnService
     public function generateAdvanceSchedules(int $supplierId, int $year, string $type): array
     {
         $this->assertType($type);
-        return $this->rebuildAdvancesForPeriod($supplierId, $year + 1, $type, true);
+        $counts = ['tax' => 0, 'social' => 0, 'health' => 0];
+        foreach ($this->advanceSchedules->advanceYears($supplierId, $type, $year) as $periodYear) {
+            foreach ($this->rebuildAdvancesForPeriod($supplierId, $periodYear, $type, true) as $kind => $count) {
+                $counts[$kind] = ($counts[$kind] ?? 0) + $count;
+            }
+        }
+        return $counts;
     }
 
     /**
@@ -894,14 +901,14 @@ final class TaxReturnService
      */
     private function rebuildAdvancesForPeriod(int $supplierId, int $periodYear, string $type, bool $throwIfNoSource): array
     {
-        $sourceYear = $periodYear - 1;
+        $sourceYear = $this->advanceSchedules->sourceYear($supplierId, $type, $periodYear);
         $row = $this->returns->find($supplierId, $sourceYear, $type, 'radne', 1);
         $override = $this->advanceSchedules->activeTaxOverride($supplierId, $type, $periodYear);
         if ($row === null && $override === null) {
             if ($throwIfNoSource) {
                 throw new TaxReturnException(
                     'no_advance_source',
-                    sprintf('Předpisy záloh na rok %d nelze vygenerovat — chybí řádné přiznání za rok %d i rozhodnutí FÚ o výši záloh.', $periodYear, $sourceYear),
+                    sprintf('Předpisy záloh na rok %s nelze vygenerovat — chybí řádné přiznání za rok %s i rozhodnutí FÚ o výši záloh.', FiscalPeriodKey::label($periodYear), FiscalPeriodKey::label($sourceYear)),
                     409,
                 );
             }
@@ -915,7 +922,7 @@ final class TaxReturnService
                 : $this->compute($supplierId, $sourceYear, $type, (array) $row['inputs'], 'radne')['result'];
         }
         return $this->advanceSchedules->generateFromReturn(
-            $supplierId, $sourceYear, $type, $row !== null ? ((int) ($row['id'] ?? 0) ?: null) : null, $result, !$throwIfNoSource
+            $supplierId, $sourceYear, $type, $row !== null ? ((int) ($row['id'] ?? 0) ?: null) : null, $result, !$throwIfNoSource, $periodYear
         );
     }
 
@@ -995,6 +1002,13 @@ final class TaxReturnService
             $this->returns->lockRegular($supplierId, $year, $type, $wait);
             return $work();
         });
+    }
+
+    /** @return list<int> období, na která se z přiznání za rok odvozují zálohy */
+    public function advanceYears(int $supplierId, int $year, string $type): array
+    {
+        $this->assertType($type);
+        return $this->advanceSchedules->advanceYears($supplierId, $type, $year);
     }
 
     /**
@@ -1195,16 +1209,18 @@ final class TaxReturnService
         if ($type === 'po') {
             $calendar = (new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->fiscalCalendar($supplierId);
             $fromYear = $calendar->fiscalYearOfDate((string) $override['effective_from']);
-            $toYear = max($toYear, $toRaw ? $calendar->fiscalYearOfDate((string) $toRaw) : $fromYear);
+            $toYear = $toRaw ? $calendar->fiscalYearOfDate((string) $toRaw) : $fromYear;
+            $toYear = FiscalPeriodKey::compare($toYear, $fromYear) < 0 ? $fromYear : $toYear;
         }
         $open = $toRaw === null || $toRaw === '';
         $years = array_filter(
             $this->advanceSchedules->scheduleYears($supplierId, $type),
-            static fn (int $year): bool => $year >= $fromYear && ($open || $year <= $toYear),
+            static fn (int $year): bool => FiscalPeriodKey::compare($year, $fromYear) >= 0 && ($open || FiscalPeriodKey::compare($year, $toYear) <= 0),
         );
         $years[] = $fromYear;
-        for ($year = max($fromYear, self::MIN_YEAR); $year <= min($toYear, self::MAX_YEAR); $year++) {
+        for ($year = max($fromYear, self::MIN_YEAR); FiscalPeriodKey::compare($year, $toYear) <= 0 && FiscalPeriodKey::isValid($year, self::MIN_YEAR, self::MAX_YEAR);) {
             $years[] = $year;
+            $year = isset($calendar) ? $calendar->next($year) : $year + 1;
         }
         return array_values($years);
     }
@@ -1670,7 +1686,7 @@ final class TaxReturnService
         if ($period === null) {
             return ['warnings' => [
                 'Účetní výkazy (rozvaha a výkaz zisku a ztráty) nebyly k přiznání připojeny — chybí účetní období roku '
-                . $year . '. Založte ho v Účetnictví → Účetní období a přiznání vygenerujte znovu.',
+                . FiscalPeriodKey::label($year) . '. Založte ho v Účetnictví → Účetní období a přiznání vygenerujte znovu.',
             ]];
         }
         try {
@@ -1957,7 +1973,7 @@ final class TaxReturnService
         $amendMeta = $this->amendmentXmlMeta($type, $variant, $computation['result']);
 
         $meta = ['verze_sw' => $appVersion ?? '0', 'accounting_decree' => $supplier['tax_accounting_decree']]
-            + $this->periodMeta($computation['podklady']['period'] ?? null, $computation['podklady']['return_type']['code'] ?? DppoReturnType::REGULAR)
+            + $this->periodMeta($supplierId, $computation['podklady']['period'] ?? null, $computation['podklady']['return_type']['code'] ?? DppoReturnType::REGULAR)
             + $amendMeta
             + $this->representationMeta($supplierId, null)
             // Žádost o předání Přílohy do sbírky listin (pr11_puz) — výchozí ANO, viz
@@ -2162,7 +2178,7 @@ final class TaxReturnService
      * @param array{starts_on?:string,ends_on?:string}|null $period
      * @return array{typ_dapdpp:string,zdobd_od?:string,zdobd_do?:string,typ_zo?:string}
      */
-    private function periodMeta(?array $period, string $returnType): array
+    private function periodMeta(int $supplierId, ?array $period, string $returnType): array
     {
         $meta = ['typ_dapdpp' => $returnType];
         if ($period === null || empty($period['starts_on']) || empty($period['ends_on'])) {
@@ -2181,8 +2197,18 @@ final class TaxReturnService
         return $meta + [
             'zdobd_od' => $start->format('d.m.Y'),
             'zdobd_do' => $end->format('d.m.Y'),
-            'typ_zo' => TaxPeriodShape::typZoFor($startsOn, $endsOn, $returnType),
+            'typ_zo' => TaxPeriodShape::typZoFor($startsOn, $endsOn, $returnType,
+                $returnType === DppoReturnType::LIQUIDATION_ENTRY ? $this->liquidatedYearEnd($supplierId, $startsOn) : null),
         ];
+    }
+
+    /** Konec účetního roku, který vstup do likvidace rozdělil, nebo null, když období rozdělené není. */
+    private function liquidatedYearEnd(int $supplierId, string $startsOn): ?string
+    {
+        $calendar = (new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->fiscalCalendar($supplierId);
+        $year = $calendar->fiscalYearOfDate($startsOn);
+
+        return $calendar->isBeforeSplit($year) ? $calendar->periodEnd($calendar->next($year)) : null;
     }
 
     /**
@@ -2457,8 +2483,8 @@ final class TaxReturnService
             'filename' => sprintf('priloha-ucetni-zaverky-%d.pdf', $fiscalYear),
             // Rámec 500 drží původní název přílohy v podání (§ 39); 504 cituje jen vyhlášku.
             'label'    => $decree === '500'
-                ? sprintf('Příloha v účetní závěrce za rok %d (§ 39 vyhl. 500/2002 Sb.)', $fiscalYear)
-                : sprintf('Příloha v účetní závěrce za rok %d (vyhl. %s/2002 Sb.)', $fiscalYear, $decree),
+                ? sprintf('Příloha v účetní závěrce za rok %s (§ 39 vyhl. 500/2002 Sb.)', FiscalPeriodKey::label($fiscalYear))
+                : sprintf('Příloha v účetní závěrce za rok %s (vyhl. %s/2002 Sb.)', FiscalPeriodKey::label($fiscalYear), $decree),
         ], 'warning' => null];
     }
 
@@ -2497,7 +2523,7 @@ final class TaxReturnService
         return ['file' => [
             'content'  => $pdf,
             'filename' => sprintf('prehled-penezni-toky-%d.pdf', $fiscalYear),
-            'label'    => sprintf('Přehled o peněžních tocích za rok %d (§ 18 odst. 2 ZoÚ)', $fiscalYear),
+            'label'    => sprintf('Přehled o peněžních tocích za rok %s (§ 18 odst. 2 ZoÚ)', FiscalPeriodKey::label($fiscalYear)),
         ], 'warning' => $warning];
     }
 
@@ -2529,7 +2555,7 @@ final class TaxReturnService
         return ['file' => [
             'content'  => $pdf,
             'filename' => sprintf('prehled-zmeny-vlastniho-kapitalu-%d.pdf', $fiscalYear),
-            'label'    => sprintf('Přehled o změnách vlastního kapitálu za rok %d (§ 18 odst. 2 ZoÚ)', $fiscalYear),
+            'label'    => sprintf('Přehled o změnách vlastního kapitálu za rok %s (§ 18 odst. 2 ZoÚ)', FiscalPeriodKey::label($fiscalYear)),
         ], 'warning' => $warning];
     }
 
@@ -3124,6 +3150,47 @@ final class TaxReturnService
         };
     }
 
+    /** Klíče ručních vstupů, které přiznání zná; ostatní uložení zahodí a vrátí v `ignored_inputs`. */
+    private const KNOWN_INPUTS = [
+        'common' => ['tax_paid_advances', 'tax_paid_advances_auto', 'social_paid_advances_auto', 'health_paid_advances_auto', 'notes',
+            'loss_carryforward', 'manual_increase_items', 'manual_decrease_items', 'inherited_from',
+            'amend_reason', 'd_zjist', 'last_known_tax', 'last_known_loss'],
+        'po' => ['nonprofit', 'loss_exception_34_3', 'return_type', 'donations', 'donation_items', 'rnd_deduction', 'education_deduction',
+            'rnd_periods', 'rnd_group', 'education_periods', 'foreign_exempt_items', 'foreign_tax_full', 'foreign_tax_states', 'separate_base_items',
+            'disabled_employees_avg', 'disabled_employees_severe_avg', 'stopped_execution_credit', 'general_partner_share_pct', 'filing_deadline',
+            'nace_code', 'bank_account_id', 'puz_to_registry', 'filed_source', 'statement_pdf', 'founded_on'],
+        'fo' => ['s6_employment', 's8_capital', 's9_rental', 's10_other', 's10_items', 's7_payroll_gross', 's16a_separate_base',
+            'social_paid_advances', 'health_paid_advances'],
+    ];
+    private const KNOWN_SECTIONS = [
+        's6_employment' => ['income', 'withholding'], 's8_capital' => ['base'],
+        's9_rental' => ['income', 'expenses', 'expense_mode'], 's10_other' => ['income', 'expenses'],
+    ];
+
+    /**
+     * Vstupy z požadavku, které přiznání nezná (překlep, pole jiného typu přiznání), a proto se neuložily.
+     *
+     * @param array<array-key,mixed> $inputs
+     * @return list<string>
+     */
+    public static function ignoredInputs(string $type, array $inputs): array
+    {
+        $known = array_flip([...self::KNOWN_INPUTS['common'], ...(self::KNOWN_INPUTS[$type] ?? [])]);
+        $ignored = [];
+        foreach ($inputs as $key => $value) {
+            if (!isset($known[$key])) {
+                $ignored[] = mb_substr((string) $key, 0, 80);
+                continue;
+            }
+            foreach (isset(self::KNOWN_SECTIONS[$key]) && is_array($value) ? array_keys($value) : [] as $part) {
+                if (!in_array($part, self::KNOWN_SECTIONS[$key], true)) {
+                    $ignored[] = $key . '.' . mb_substr((string) $part, 0, 80);
+                }
+            }
+        }
+        return array_slice($ignored, 0, 100);
+    }
+
     /**
      * Sanitizace ručních vstupů — whitelist klíčů per typ (plán §2.2). Neznámé klíče
      * se zahodí, částky se coercují na nezáporná čísla. Pro opravné/dodatečné přidává
@@ -3165,7 +3232,7 @@ final class TaxReturnService
             $returnType = $inputs['return_type'] ?? null;
             if ($returnType !== null && $returnType !== '') {
                 if (!in_array($returnType, DppoReturnType::CHOICES, true)) {
-                    throw new TaxReturnException('validation_failed', 'Typ přiznání je A (za zdaňovací období), M (od vzniku firmy) nebo L (před změnou zdaňovacího období).', 422);
+                    throw new TaxReturnException('validation_failed', 'Typ přiznání je A (za zdaňovací období), M (od vzniku firmy), L (před změnou zdaňovacího období), B (při vstupu do likvidace) nebo C (v průběhu likvidace).', 422);
                 }
                 $out['return_type'] = $returnType;
             }

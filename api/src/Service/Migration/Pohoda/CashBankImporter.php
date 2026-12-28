@@ -140,7 +140,7 @@ final class CashBankImporter
         // nepřevzal (pokladna chyběla). Od prvního pokladního dokladu zadaného v MyÚčtu vede
         // pokladnu už MyÚčto, doklady POHODY od toho dne se nepřevezmou.
         $repairsCash = $ctx->relinkOnly && $ctx->taxEvidence;
-        $ownCashFrom = $repairsCash ? $this->firstOwnCashDate($ctx->supplierId, $periodStart, $ctx->year()) : null;
+        $ownCashFrom = $repairsCash ? $this->firstOwnCashDate($ctx->supplierId, $periodStart, $ctx->periodEnd()) : null;
         $ownCashKept = [];
         $filedVat = [];
         foreach ($vouchers as $r) {
@@ -308,15 +308,15 @@ final class CashBankImporter
      * převod) ani převod mezi pokladnami neříkají, že účetní začala vést hotovost v MyÚčtu:
      * pokladna POHODY je samostatná a s nimi se nezdvojí.
      */
-    private function firstOwnCashDate(int $supplierId, string $periodStart, int $year): ?string
+    private function firstOwnCashDate(int $supplierId, string $periodStart, string $periodEnd): ?string
     {
         $stmt = $this->db->pdo()->prepare("SELECT MIN(d.issue_date) FROM cash_documents d WHERE d.supplier_id = ?
-            AND d.issue_date >= ? AND d.issue_date < ? AND d.status = 'posted'
+            AND d.issue_date >= ? AND d.issue_date <= ? AND d.status = 'posted'
             AND (d.purpose IN ('sale', 'purchase', 'invoice_payment', 'purchase_payment')
                  OR (d.purpose = 'other' AND EXISTS (SELECT 1 FROM de_movement_classification c WHERE c.supplier_id = d.supplier_id AND c.cash_document_id = d.id
                      AND c.tax_bucket IN ('income_taxable', 'income_exempt', 'income_nontax', 'expense_taxable', 'expense_nontax'))))
             AND NOT EXISTS (SELECT 1 FROM pohoda_import_map m WHERE m.supplier_id = d.supplier_id AND m.kind = 'cash_document' AND m.target_id = d.id)");
-        $stmt->execute([$supplierId, substr($periodStart, 0, 10), sprintf('%04d-01-01', $year + 1)]);
+        $stmt->execute([$supplierId, substr($periodStart, 0, 10), substr($periodEnd, 0, 10)]);
         $date = $stmt->fetchColumn();
         return is_string($date) && $date !== '' ? substr($date, 0, 10) : null;
     }

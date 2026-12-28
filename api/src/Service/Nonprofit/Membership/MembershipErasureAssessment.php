@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\Nonprofit\Membership\MembershipErasureRepository;
 use MyInvoice\Repository\Nonprofit\Membership\MembershipListRepository;
 use MyInvoice\Repository\RetentionHoldRepository;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Accounting\RetentionPolicy;
 use PDO;
 
@@ -171,14 +172,16 @@ final class MembershipErasureAssessment
     private function lastRecords(int $supplier, array $ids): array
     {
         $marks = implode(',', array_fill(0, count($ids), '?'));
+        // Zadržení i lhůty jsou na kalendářní roky, označení druhého období v roce rokem není.
+        $year = FiscalPeriodKey::sqlYear('ap.fiscal_year');
         $q = $this->db->pdo()->prepare("SELECT member_id,MAX(ends_on) last_end,MIN(fiscal_year) first_year,MAX(fiscal_year) last_year FROM (
-              SELECT cc.member_id,ap.ends_on,ap.fiscal_year
+              SELECT cc.member_id,ap.ends_on,{$year} fiscal_year
                 FROM nonprofit_membership_charge_cases cc FORCE INDEX(uq_nmcc_identity)
                 JOIN nonprofit_membership_charge_operations o ON o.supplier_id=cc.supplier_id AND o.case_id=cc.id
                 JOIN accounting_periods ap ON ap.supplier_id=o.supplier_id AND ap.id=o.accounting_period_id
                WHERE cc.supplier_id=? AND cc.member_id IN ({$marks})
               UNION ALL
-              SELECT cc.member_id,ap.ends_on,ap.fiscal_year
+              SELECT cc.member_id,ap.ends_on,{$year} fiscal_year
                 FROM nonprofit_membership_charge_cases cc FORCE INDEX(uq_nmcc_identity)
                 JOIN nonprofit_membership_charge_operations o ON o.supplier_id=cc.supplier_id AND o.case_id=cc.id AND o.operation='issue'
                 JOIN journal_entry_lines l ON l.supplier_id=o.supplier_id AND l.id=o.receivable_line_id

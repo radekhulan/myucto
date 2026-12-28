@@ -70,6 +70,21 @@ final class TaxPeriodShapeTest extends TestCase
         self::assertSame('D', TaxPeriodShape::typZoFor('2024-11-10', '2025-12-31', 'M'));
     }
 
+    /** Část před vstupem do likvidace a po něm patří k účetnímu roku, který vstup rozdělil. */
+    public function testTypZoOfLiquidationPartsFollowsTheDividedYear(): void
+    {
+        self::assertSame('A', TaxPeriodShape::typZoFor('2026-01-01', '2026-04-14', 'B', '2026-12-31'));
+        self::assertSame('A', TaxPeriodShape::typZoFor('2026-03-10', '2026-11-30', 'B', '2026-12-31'), 'Firma vzniklá téhož roku.');
+        self::assertSame('B', TaxPeriodShape::typZoFor('2025-07-01', '2026-01-31', 'B', '2026-06-30'));
+        self::assertSame('B', TaxPeriodShape::typZoFor('2026-01-01', '2026-01-31', 'B', '2026-06-30'));
+        self::assertSame('A', TaxPeriodShape::typZoFor('2026-04-15', '2026-12-31', 'C'));
+        self::assertSame('B', TaxPeriodShape::typZoFor('2026-02-01', '2026-06-30', 'C'));
+        // Ručně zvolený typ u nerozdělených období: rozhoduje, co je z hranic zřejmé.
+        self::assertSame('A', TaxPeriodShape::typZoFor('2025-03-10', '2025-12-31', 'B'));
+        self::assertSame('A', TaxPeriodShape::typZoFor('2025-01-01', '2025-04-14', 'B'));
+        self::assertSame('B', TaxPeriodShape::typZoFor('2025-07-01', '2025-09-30', 'B'));
+    }
+
     /** Atypické zkrácené období — žádné písmeno § 21a ho nevystihuje. */
     public function testAtypicalShortPeriod(): void
     {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\Pohoda;
 
 use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Migration\Pohoda\PayrollBuiltin\PohodaMzdyAdapter;
 use MyInvoice\Service\Migration\Pohoda\Payroll\PohodaPayrollConverter;
 use MyInvoice\Service\Migration\Shared\NonprofitChart;
@@ -754,7 +755,7 @@ final class PohodaExport
             if ($date !== null && ($firstDocument === null || $date < $firstDocument)) {
                 $firstDocument = $date;
             }
-            if ($date !== null && ($laterYear = $calendar->fiscalYearOfDate($date)) > $year) {
+            if ($date !== null && FiscalPeriodKey::compare($laterYear = $calendar->fiscalYearOfDate($date), $year) > 0) {
                 $later[$laterYear] = true;
             }
         };
@@ -849,7 +850,7 @@ final class PohodaExport
         foreach ($groups as $name => [$keys, $tag]) {
             $out[$name] = $sum($keys, $tag);
         }
-        ksort($later);
+        uksort($later, FiscalPeriodKey::compare(...));
         $out['later_years'] = array_keys($later);
         if ($this->mdb === null || !$this->mdb->has('bank_accounts')) {
             foreach ($this->records('bank_accounts', 'bankAccount') as $account) {

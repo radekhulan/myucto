@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting\Assets\Strategy;
 
 use MyInvoice\Service\Accounting\Assets\DepreciationContext;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Repository\TaxConstantsRepository;
 
 /**
@@ -19,6 +20,10 @@ final class TaxStraightLineStrategy implements TaxDepreciationStrategyInterface
     private const EPS = 0.005;
     public const TRANSITIONAL_NOTE = 'Zařazeno v období před změnou účetního období (§ 21a ZDP), které není zdaňovacím obdobím. '
         . 'Ověřte s daňovým poradcem, zda za něj odpis uplatnit (§ 26 odst. 6 a 7 ZDP).';
+    public const NEXT_PART_NOTE = 'Zařazeno v části zdaňovacího období před vstupem do likvidace. Odpis za celý rok se uplatní '
+        . 'v části po vstupu, na jejím konci je majetek v evidenci (§ 26 odst. 6 ZDP).';
+    public const DISPOSED_AFTER_SPLIT_NOTE = 'Vyřazeno po vstupu do likvidace. Polovina ročního odpisu už je uplatněná '
+        . 'v části před vstupem (§ 26 odst. 7 ZDP).';
     public const M1_LIMIT = 2000000.0;
 
     // §31 odst. 1 písm. a) — základní: [1. rok, další roky, pro zvýšenou VC]
@@ -61,7 +66,7 @@ final class TaxStraightLineStrategy implements TaxDepreciationStrategyInterface
         }
         $y1 = $ctx->calendar->fiscalYearOfDate($ctx->putIntoUseDate);
         $disposalYear = $ctx->disposalDate !== null ? $ctx->calendar->fiscalYearOfDate($ctx->disposalDate) : null;
-        if ($disposalYear !== null && $disposalYear < $y1) {
+        if ($disposalYear !== null && FiscalPeriodKey::compare($disposalYear, $y1) < 0) {
             return [];
         }
 
@@ -71,12 +76,12 @@ final class TaxStraightLineStrategy implements TaxDepreciationStrategyInterface
             $tzByYear[$year] = ($tzByYear[$year] ?? 0.0) + (float) $imp['amount'];
         }
         $baseVc = $ctx->inputPrice;
-        $lastTzYear = 0;
+        $lastTz = 0;
         foreach ($tzByYear as $year => $amount) {
-            if ($year <= $y1) {
+            if (FiscalPeriodKey::compare($year, $y1) <= 0) {
                 $baseVc += $amount; // TZ v 1. roce odpisování je součástí VC (§29/1, R15)
             } else {
-                $lastTzYear = max($lastTzYear, $year);
+                $lastTz = max($lastTz, FiscalPeriodKey::ordinal($year));
             }
         }
 
@@ -87,9 +92,12 @@ final class TaxStraightLineStrategy implements TaxDepreciationStrategyInterface
             }
         }
 
-        if ($disposalYear === $y1) {
+        $calendar = $ctx->calendar;
+        $startsBeforeSplit = $calendar->isBeforeSplit($y1);
+        if ($disposalYear === $y1 || ($disposalYear !== null && $startsBeforeSplit && $disposalYear === $calendar->next($y1))) {
             $zc = $baseVc - $ctx->openingTaxAmount;
-            return [$this->row($y1, 0.0, 0.0, $zc, $zc, false, false, 'computed',
+            $before = $disposalYear === $y1 ? [] : [$this->row($y1, 0.0, 0.0, $zc, $zc, false, false, 'computed', self::NEXT_PART_NOTE)];
+            return [...$before, $this->row($disposalYear, 0.0, 0.0, $zc, $zc, false, false, 'computed',
                 'Zařazení i vyřazení v témže zdaňovacím období — daňový odpis 0 (§26 odst. 7 ZDP).')];
         }
 
@@ -100,20 +108,20 @@ final class TaxStraightLineStrategy implements TaxDepreciationStrategyInterface
         $hasTz = false;
         $m1Active = $ctx->isM1Vehicle && !$ctx->m1LimitException;
 
-        for ($y = $y1, $i = 0; $i < 300; $y++, $i++) {
+        for ($y = $y1, $i = 0; $i < 300; $y = $calendar->next($y), $i++) {
             $rates = $this->rates($ctx, $y);
             if ($rates === null) {
                 return [];
             }
             [$rateFirst, $rateNext, $rateIncreased] = $rates;
             $m1Limit = (float) ($this->constants?->forYear($y)['m1_depreciation_limit'] ?? self::M1_LIMIT);
-            if ($y > $y1 && isset($tzByYear[$y])) {
+            if ($i > 0 && isset($tzByYear[$y])) {
                 $vc += $tzByYear[$y];
                 $hasTz = true;
             }
             $zc = $vc - $ctx->openingTaxAmount - $sumFull;
 
-            if ($y < $y1 + $ctx->openingTaxYears) {
+            if ($i < $ctx->openingTaxYears) {
                 continue; // roky odepsané před evidencí v systému (R23) — bez řádku
             }
 
@@ -132,20 +140,27 @@ final class TaxStraightLineStrategy implements TaxDepreciationStrategyInterface
                 if ($disposalYear === $y) {
                     break;
                 }
-                if ($zc - $full <= self::EPS && $lastTzYear <= $y) {
+                if ($zc - $full <= self::EPS && $lastTz <= FiscalPeriodKey::ordinal($y)) {
                     break;
                 }
                 continue;
             }
 
             if ($zc <= self::EPS) {
-                if ($lastTzYear > $y) {
+                if ($lastTz > FiscalPeriodKey::ordinal($y)) {
                     continue; // plně odepsáno, čeká se na budoucí TZ
                 }
                 break;
             }
 
-            if ($y === $y1 && $ctx->openingTaxYears === 0) {
+            if ($i === 0 && $startsBeforeSplit && $ctx->openingTaxYears === 0) {
+                $rows[] = $this->row($y, 0.0, 0.0, $zc, $zc, false, false, 'computed', self::NEXT_PART_NOTE);
+                continue;
+            }
+            $firstYear = $ctx->openingTaxYears === 0 && $i === ($startsBeforeSplit ? 1 : 0);
+            $yearSplit = !$firstYear && ($calendar->isBeforeSplit($y) || ($i > 0 && $calendar->isAfterSplit($y)));
+
+            if ($firstYear) {
                 $raw = $baseVc * $rateFirst / 100;
             } elseif ($hasTz) {
                 $raw = $vc * $rateIncreased / 100; // sazba pro zvýšenou VC (§31/8)
@@ -154,14 +169,19 @@ final class TaxStraightLineStrategy implements TaxDepreciationStrategyInterface
             }
 
             $isHalf = false;
-            if ($disposalYear === $y || ($y > $y1 && $ctx->calendar->isTransitional($y))) {
-                $raw /= 2; // půlodpis §26 odst. 7 písm. a) (vyřazení, období před změnou účetního období)
+            $afterHalf = $yearSplit && $calendar->isAfterSplit($y);
+            if ($disposalYear === $y && $afterHalf) {
+                $rows[] = $this->row($y, 0.0, 0.0, $zc, $zc, true, false, 'computed', self::DISPOSED_AFTER_SPLIT_NOTE);
+                break;
+            }
+            if ($disposalYear === $y || $yearSplit || ($i > 0 && $calendar->isTransitional($y))) {
+                $raw /= 2; // půlodpis §26 odst. 7 (vyřazení, období před změnou účetního období, vstup do likvidace)
                 $isHalf = true;
             }
 
             $full = min((float) ceil(round($raw, 6)), $zc);
             $amount = $full;
-            $note = $y === $y1 && $ctx->calendar->isTransitional($y) ? self::TRANSITIONAL_NOTE : null;
+            $note = $y === $y1 && $calendar->isTransitional($y) ? self::TRANSITIONAL_NOTE : null;
             // Limit 0 = ročník, který strop M1 ještě neznal (zaveden od 2024).
             if ($m1Active && $m1Limit > 0 && $vc > $m1Limit) {
                 $k = $m1Limit / $vc;
@@ -176,7 +196,7 @@ final class TaxStraightLineStrategy implements TaxDepreciationStrategyInterface
             if ($disposalYear === $y) {
                 break;
             }
-            if ($zc - $full <= self::EPS && $lastTzYear <= $y) {
+            if ($zc - $full <= self::EPS && $lastTz <= FiscalPeriodKey::ordinal($y)) {
                 break;
             }
         }

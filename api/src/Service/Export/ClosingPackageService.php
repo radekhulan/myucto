@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\ImportJobRepository;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Accounting\Reports\AccrualsReportService;
 use MyInvoice\Service\Accounting\Reports\AssetDepreciationCardReportService;
@@ -264,7 +265,7 @@ final class ClosingPackageService
      */
     private static function renderNotes(array $notes): string
     {
-        $out = ["PŘÍLOHA K ÚČETNÍ ZÁVĚRCE ZA ROK " . (int) $notes['fiscal_year'], ''];
+        $out = ["PŘÍLOHA K ÚČETNÍ ZÁVĚRCE ZA ROK " . FiscalPeriodKey::label($notes['fiscal_year']), ''];
         $out[] = $notes['legal_basis'] ?? '§ 18 odst. 1 písm. c) zákona č. 563/1991 Sb., § 39/39a/39b vyhlášky č. 500/2002 Sb.';
         if (isset($notes['period'])) $out[] = 'Účetní období: ' . $notes['period']['starts_on'] . ' - ' . $notes['period']['ends_on'];
         $out[] = 'Kategorie účetní jednotky: ' . (string) $notes['category'];
@@ -759,7 +760,7 @@ final class ClosingPackageService
                     $this->jobs->appendLog($jobId, 'Chyba části: ' . $w);
                 }
                 $reason = $added === 0
-                    ? "Za rok {$fiscalYear} se nepodařilo sestavit žádnou zvolenou sestavu."
+                    ? 'Za rok ' . FiscalPeriodKey::label($fiscalYear) . " se nepodařilo sestavit žádnou zvolenou sestavu."
                     : 'Povinné části balíčku se nepodařilo sestavit (' . implode(', ', $missingRequired) . ') — balíček není kompletní.';
                 $this->jobs->markFailed($jobId, $reason);
                 $this->logFinished($jobId, $userId, $supplierId, (string) $fiscalYear, 'failed', [
@@ -1079,7 +1080,7 @@ final class ClosingPackageService
             $lines[] = 'Firma: ' . $companyName;
         }
         $lines = array_merge($lines, [
-            'Účetní období: ' . $fiscalYear . ' (' . $startsOn . ' – ' . $endsOn . ')',
+            'Účetní období: ' . FiscalPeriodKey::label($fiscalYear) . ' (' . $startsOn . ' – ' . $endsOn . ')',
             'Vygenerováno: ' . date('Y-m-d H:i:s'), '',
             'Obsah:',
         ]);

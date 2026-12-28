@@ -72,7 +72,7 @@
         <td style="width:44%;">
             <div class="header-title">{{ report_title|default('Inventarizace rozvahových účtů') }}</div>
             <div class="header-period">k rozvahovému dni {{ as_of|cz_date }}</div>
-            <div class="header-sub">Fiskální rok {{ period.fiscal_year }} · Sestaveno: {{ entity.prepared_at }}</div>
+            <div class="header-sub">Fiskální rok {{ period.fiscal_year|period_label }} · Sestaveno: {{ entity.prepared_at }}</div>
         </td>
         <td style="width:28%;">
             <div class="header-meta">Datum provedení inventarizace: {{ inventory.inventory_date ? inventory.inventory_date|cz_date : '' }}</div>

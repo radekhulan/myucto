@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting\Assets\Strategy;
 
 use MyInvoice\Service\Accounting\Assets\DepreciationContext;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 
 /**
  * Účetní odpisy = daňové odpisy (`acc_method='by_tax'`). Zrcadlo
@@ -62,7 +63,7 @@ final class AccountingByTaxStrategy implements AccountingDepreciationStrategyInt
         $confirmed = $this->confirmedAccounting($ctx);
         $state = self::NOT_COVERED;
         foreach ($this->tax?->plan($ctx) ?? [] as $prior) {
-            if ($prior['fiscal_year'] >= $fiscalYear) {
+            if (FiscalPeriodKey::compare((int) $prior['fiscal_year'], $fiscalYear) >= 0) {
                 break;
             }
             $row = $this->mirror($prior, $confirmed[$prior['fiscal_year']] ?? null, $gap, self::mode($ctx, (int) $prior['fiscal_year'], $state));

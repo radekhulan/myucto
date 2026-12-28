@@ -35,6 +35,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import ColumnPicker from '@/components/ui/ColumnPicker.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useTablePrefs, type ColumnDef } from '@/composables/useTablePrefs'
+import { fiscalPeriodYear } from '@/utils/accountingPeriod'
 
 const props = defineProps<{ supplier: number; canManage: boolean; canManageRates?: boolean; canReadErasure?: boolean; canWriteErasure?: boolean }>()
 const { t, te, tm, rt } = useI18n()
@@ -452,7 +453,7 @@ async function loadTitles(force = false) {
 }
 /** Roky do výběru jako v ostatních seznamech: roky účetních období, aktuální rok a rok z adresy. */
 const yearOptions = computed(() => {
-  const years = new Set<number>(periods.value.map(period => period.fiscal_year))
+  const years = new Set<number>(periods.value.map(period => fiscalPeriodYear(period.fiscal_year)))
   years.add(Number(appIsoDate().slice(0, 4)))
   if (/^\d{4}$/.test(String(filterYear.value))) years.add(Number(filterYear.value))
   return [...years].sort((a, b) => b - a)

@@ -10,6 +10,7 @@ use MyInvoice\Repository\AssetRepository;
 use MyInvoice\Service\Accounting\Assets\DepreciationCalculator;
 use MyInvoice\Service\Accounting\Assets\DepreciationPostingService;
 use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use PDO;
 
 /**
@@ -224,7 +225,7 @@ final class AssetDepreciationCardReportService
             $rows[] = [
                 'no'             => $no,
                 'fiscal_year'    => $year,
-                'date'           => $yearEndDates[$year] ?? sprintf('%04d-12-31', $year),
+                'date'           => $yearEndDates[$year] ?? sprintf('%04d-12-31', FiscalPeriodKey::year($year)),
                 'residual_start' => round((float) $row['residual_start'], 2),
                 'improvement'    => round($improvementsByYear[$year] ?? 0.0, 2),
                 'depreciation'   => round((float) $row['amount'], 2),

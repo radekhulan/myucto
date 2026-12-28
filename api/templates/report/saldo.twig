@@ -52,7 +52,7 @@
         <td style="width:40%;">
             <div class="header-title">{{ report_title|default('Saldokonto') }}</div>
             <div class="header-period">k rozvahovému dni {{ as_of|cz_date }}</div>
-            <div class="header-sub">Inventarizační protokol otevřených položek — fiskální rok {{ period.fiscal_year }}</div>
+            <div class="header-sub">Inventarizační protokol otevřených položek — fiskální rok {{ period.fiscal_year|period_label }}</div>
         </td>
         <td style="width:30%;" class="num">
             <div class="header-meta">Sestaveno: {{ entity.prepared_at }}</div>

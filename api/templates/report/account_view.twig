@@ -122,7 +122,7 @@
         <td style="width:30%;"><div class="header-meta">{{ entity.name }}{% if entity.ico %}<br>IČO {{ entity.ico }}{% endif %}</div></td>
         <td style="width:40%; text-align: center;">
             <div class="header-title">{{ title }}</div>
-            <div class="header-period">k {{ as_of|cz_date }} (fiskální rok {{ period.fiscal_year }})</div>
+            <div class="header-period">k {{ as_of|cz_date }} (fiskální rok {{ period.fiscal_year|period_label }})</div>
         </td>
         <td style="width:30%; text-align: right;" class="header-meta">{% if unit == 'thousands' %}v celých tisících Kč{% else %}v Kč{% endif %}</td>
     </tr>

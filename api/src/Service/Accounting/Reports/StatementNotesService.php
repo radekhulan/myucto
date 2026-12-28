@@ -261,7 +261,8 @@ final class StatementNotesService
 
         // Nabídka převzetí: má smysl jen tehdy, když loni něco vyplněného je a letos
         // je aspoň jedna neautomatická sekce prázdná.
-        $previous = $this->storedRows($supplierId, $fiscalYear - 1);
+        $previousYear = $this->periods->fiscalCalendar($supplierId)->before($fiscalYear);
+        $previous = $this->storedRows($supplierId, $previousYear);
         $carryOverAvailable = 0;
         foreach ($previous as $key => $row) {
             if (!isset($definitions[$key]) || $definitions[$key]['auto'] || trim($row['content']) === '') {
@@ -282,7 +283,7 @@ final class StatementNotesService
             'missing'        => $missing,
             'complete'       => $missing === [],
             'carry_over'     => [
-                'source_year' => $fiscalYear - 1,
+                'source_year' => $previousYear,
                 'available'   => $carryOverAvailable,
             ],
         ];
@@ -388,7 +389,7 @@ final class StatementNotesService
     public function carryOverFromPreviousYear(int $supplierId, int $fiscalYear, ?int $userId): array
     {
         $definitions = $this->definitionsForYear($supplierId, $fiscalYear);
-        $sourceYear = $fiscalYear - 1;
+        $sourceYear = $this->periods->fiscalCalendar($supplierId)->before($fiscalYear);
         $previous = $this->storedRows($supplierId, $sourceYear);
         $current = $this->storedRows($supplierId, $fiscalYear);
 

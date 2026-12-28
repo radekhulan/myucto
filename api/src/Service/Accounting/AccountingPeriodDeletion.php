@@ -131,7 +131,7 @@ final class AccountingPeriodDeletion
         $entryCount = (int) $entries->fetchColumn();
         if ($entryCount > 0) {
             throw new AccountingPeriodDeletionException('period_has_entries',
-                'Období ' . $period['fiscal_year'] . ' obsahuje ' . $entryCount . ' zápisů v deníku. Smazat jde jen prázdné období: '
+                'Období ' . FiscalPeriodKey::label((int) $period['fiscal_year']) . ' obsahuje ' . $entryCount . ' zápisů v deníku. Smazat jde jen prázdné období: '
                 . 'zaúčtování dokladů nejprve zrušte (Účetní deník → zápis → Smazat) a doklady s chybným datem opravte a zaúčtujte znovu.',
                 409, ['entries_count' => $entryCount]);
         }
@@ -142,7 +142,7 @@ final class AccountingPeriodDeletion
         }
         if ($tables !== []) {
             throw new AccountingPeriodDeletionException('period_has_dependent_rows',
-                'Na období ' . $period['fiscal_year'] . ' navazují další záznamy (' . implode(', ', $tables) . '), proto ho nelze smazat.',
+                'Na období ' . FiscalPeriodKey::label((int) $period['fiscal_year']) . ' navazují další záznamy (' . implode(', ', $tables) . '), proto ho nelze smazat.',
                 409, ['tables' => $tables]);
         }
 
@@ -157,7 +157,7 @@ final class AccountingPeriodDeletion
         // (další roky by automat zakládal jinak) — stejná pojistka jako u změny začátku.
         // Smazání přechodného období změnu účetního roku jen bere zpět.
         $remaining = array_values(array_filter($all, static fn (array $p): bool => (int) $p['id'] !== $periodId));
-        $transitional = FiscalCalendar::returnToCalendarYear($all);
+        $transitional = FiscalCalendar::returnToCalendarYear($all) ?? FiscalCalendar::changeToFiscalYear($all);
         if ($remaining !== [] && ($transitional === null || $transitional['fiscal_year'] !== (int) $period['fiscal_year'])
             && $this->periods->fiscalCalendarFor($supplierId, $remaining, true)->startMonth() !== $snapshot['calendar']->startMonth()) {
             throw new AccountingPeriodDeletionException('fiscal_calendar_changed',
@@ -176,7 +176,7 @@ final class AccountingPeriodDeletion
             // když ne, je to pořád odmítnutí, ne chyba serveru.
             if ((int) ($e->errorInfo[1] ?? 0) === 1451) {
                 throw new AccountingPeriodDeletionException('period_has_dependent_rows',
-                    'Na období ' . $period['fiscal_year'] . ' navazují další záznamy, proto ho nelze smazat.', 409);
+                    'Na období ' . FiscalPeriodKey::label((int) $period['fiscal_year']) . ' navazují další záznamy, proto ho nelze smazat.', 409);
             }
             throw $e;
         }
@@ -241,7 +241,7 @@ final class AccountingPeriodDeletion
      * @param list<int> $periodIds
      * @return array<int, list<string>> id období → tabulky s odkazem
      */
-    private function dependentTables(int $supplierId, array $periodIds): array
+    public function dependentTables(int $supplierId, array $periodIds): array
     {
         if ($periodIds === []) {
             return [];

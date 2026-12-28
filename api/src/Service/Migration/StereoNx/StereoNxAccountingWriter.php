@@ -578,6 +578,7 @@ final class StereoNxAccountingWriter
             }
         }
         foreach ($years as $start => $dates) {
+            MigrationPeriods::assertSinglePeriodYear($calendar, $calendar->fiscalYearOfDate(min($dates)));
             MigrationPeriods::assertSourceYear($calendar, $dates, $openings[(string) $start]);
         }
     }

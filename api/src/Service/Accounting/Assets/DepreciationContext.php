@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting\Assets;
 
 use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 
 /**
  * Vstupní DTO výpočetního jádra odpisů (Epic F3, spec §2.1) — čistá data karty
@@ -42,8 +43,7 @@ final class DepreciationContext
     public function firstSystemYear(int $fallback): int
     {
         return $this->importedPlan['tax'][0]['fiscal_year']
-            ?? (($this->putIntoUseDate !== null ? $this->calendar->fiscalYearOfDate($this->putIntoUseDate) : $fallback)
-                + $this->openingTaxYears);
+            ?? $this->calendar->shift($this->putIntoUseDate !== null ? $this->calendar->fiscalYearOfDate($this->putIntoUseDate) : $fallback, $this->openingTaxYears);
     }
 
     /** Vozidlo M1 v režimu § 30e až 30g ZDP: vstupní cena včetně TZ nad limitem, bez výjimky § 30g odst. 6. */
@@ -70,7 +70,8 @@ final class DepreciationContext
                 $years[] = (int) $entry['fiscal_year'];
             }
         }
-        return $years === [] ? null : min($years);
+        usort($years, FiscalPeriodKey::compare(...));
+        return $years[0] ?? null;
     }
 
     /** Stejná karta, jako by od daného roku nebyl potvrzený žádný daňový odpis. */
@@ -79,7 +80,7 @@ final class DepreciationContext
         return new self(...array_replace(get_object_vars($this), [
             'confirmedEntries' => array_values(array_filter(
                 $this->confirmedEntries,
-                static fn (array $entry): bool => ($entry['kind'] ?? '') !== 'tax' || (int) $entry['fiscal_year'] < $fiscalYear,
+                static fn (array $entry): bool => ($entry['kind'] ?? '') !== 'tax' || FiscalPeriodKey::compare((int) $entry['fiscal_year'], $fiscalYear) < 0,
             )),
         ]));
     }

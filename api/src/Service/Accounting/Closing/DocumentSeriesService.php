@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Accounting\Closing;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\CashRegisterRepository;
 use MyInvoice\Repository\DocumentSeriesRepository;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 
 /**
  * Číselné řady deníku (Epic F4, R13 / F1 B-b — §11 ZoÚ označení dokladu).
@@ -98,6 +99,7 @@ final class DocumentSeriesService
      */
     public function next(int $supplierId, string $seriesCode, int $fiscalYear, int $registerId = 0): string
     {
+        $fiscalYear = FiscalPeriodKey::year($fiscalYear); // druhé období téhož roku pokračuje v číslování
         $defaultPrefix = self::DEFAULT_PREFIXES[$seriesCode]
             ?? throw new ClosingException('unknown_series', 'Neznámá číselná řada "' . $seriesCode . '".');
         if (!$this->db->pdo()->inTransaction()) {
@@ -128,6 +130,7 @@ final class DocumentSeriesService
      */
     public static function format(string $prefix, int $fiscalYear, int $number, ?string $template = null): string
     {
+        $fiscalYear = FiscalPeriodKey::year($fiscalYear); // druhé období téhož roku pokračuje v číslování
         $template = trim((string) $template);
         if ($template === '') {
             $template = self::DEFAULT_TEMPLATE;
@@ -193,6 +196,7 @@ final class DocumentSeriesService
         ?string $numberFormat = null,
         int $registerId = 0,
     ): void {
+        $fiscalYear = FiscalPeriodKey::year($fiscalYear); // druhé období téhož roku pokračuje v číslování
         if (!isset(self::DEFAULT_PREFIXES[$seriesCode])) {
             throw new ClosingException('unknown_series', 'Neznámá číselná řada "' . $seriesCode . '".');
         }
@@ -215,6 +219,7 @@ final class DocumentSeriesService
 
     public function updateSeries(int $supplierId, string $seriesCode, int $fiscalYear, array $changes, int $registerId = 0): bool
     {
+        $fiscalYear = FiscalPeriodKey::year($fiscalYear); // druhé období téhož roku pokračuje v číslování
         if (!isset(self::DEFAULT_PREFIXES[$seriesCode])) {
             throw new ClosingException('unknown_series', 'Neznámá číselná řada "' . $seriesCode . '".');
         }
@@ -376,6 +381,7 @@ final class DocumentSeriesService
      */
     public function ensureOwnSeriesYear(int $supplierId, string $seriesCode, int $registerId, int $fiscalYear): bool
     {
+        $fiscalYear = FiscalPeriodKey::year($fiscalYear); // druhé období téhož roku pokračuje v číslování
         if ($registerId <= 0) {
             throw new \LogicException('ensureOwnSeriesYear je jen pro vlastní řadu (register_id > 0).');
         }

@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/auth'
 import { formatMoney } from '@/composables/useFormat'
 import type { TurnoverConflict } from '@/composables/useStatementPreview'
 import { ICONS, btnOutlineSm } from '@/components/ui/buttonStyles'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 defineProps<{ conflict: TurnoverConflict; inSettings?: boolean }>()
 const { t } = useI18n()
@@ -19,7 +20,7 @@ const auth = useAuthStore()
         <p class="font-semibold">{{ inSettings ? t('settings.net_turnover.conflict') : t('accounting.turnover_preview.title') }}</p>
         <p class="mt-1">{{ t('accounting.turnover_preview.reason') }}
           <span v-if="conflict.mapping_fiscal_year && conflict.difference != null" class="font-medium">
-            {{ t('accounting.turnover_preview.difference', { year: conflict.mapping_fiscal_year, amount: formatMoney(conflict.difference) }) }}
+            {{ t('accounting.turnover_preview.difference', { year: fiscalPeriodLabel(conflict.mapping_fiscal_year), amount: formatMoney(conflict.difference) }) }}
           </span>
         </p>
         <p class="mt-1">{{ inSettings ? t('settings.net_turnover.fix') : t('accounting.turnover_preview.export') }}</p>

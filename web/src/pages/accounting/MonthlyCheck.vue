@@ -17,6 +17,7 @@ import CheckFindings from '@/components/accounting/CheckFindings.vue'
 import PriorPeriodStrayHint from '@/components/accounting/PriorPeriodStrayHint.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DateInput from '@/components/ui/DateInput.vue'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const { formatBalance } = useAccountBalance()
@@ -323,7 +324,7 @@ async function saveLock() {
           <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.monthly_check.filter_period') }}</label>
           <select v-model.number="filters.period_id" @change="onPeriodChange"
             class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
-            <option v-for="p in periods" :key="p.id" :value="p.id">{{ p.fiscal_year }}</option>
+            <option v-for="p in periods" :key="p.id" :value="p.id">{{ fiscalPeriodLabel(p.fiscal_year) }}</option>
           </select>
         </div>
         <div>

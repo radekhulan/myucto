@@ -106,6 +106,34 @@ final class TaxAdvanceScheduleServiceTest extends TestCase
         }
     }
 
+    /**
+     * Zálohové období končí lhůtou pro přiznání za období před změnou roku (1. 10., § 38a odst. 1 a § 38ma ZDP). Vstup do
+     * likvidace zdaňovací období nedělí, splatnosti se nemění, jen patří pod část roku, ve které leží.
+     *
+     * @param list<array{0:int,1:string,2:string}> $periods
+     * @param array<int,list<string>> $expected
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith([[[2101, '2101-01-01', '2101-06-30'], [21012, '2101-07-01', '2102-06-30']], [2101 => ['2101-06-15', '2101-09-15'], 21012 => []]])]
+    #[\PHPUnit\Framework\Attributes\TestWith([[[2101, '2101-01-01', '2101-04-14'], [21012, '2101-04-15', '2101-12-31']], [2101 => [], 21012 => ['2101-06-15', '2101-09-15', '2101-12-15', '2102-03-15']]])]
+    #[\PHPUnit\Framework\Attributes\TestWith([[[2101, '2101-01-01', '2101-08-31'], [21012, '2101-09-01', '2101-12-31']], [2101 => ['2101-06-15'], 21012 => ['2101-09-15', '2101-12-15', '2102-03-15']]])]
+    public function testPoAdvancesFollowChangedAccountingYear(array $periods, array $expected): void
+    {
+        $repository = new \MyInvoice\Repository\AccountingPeriodRepository($this->db);
+        $repository->create($this->supplierId, 2100, '2100-01-01', '2100-12-31');
+        foreach ($periods as $period) {
+            $repository->create($this->supplierId, ...$period);
+        }
+        $result = ['next_advances' => ['regime' => 'quarterly', 'count' => 4, 'amount' => 50000.0, 'total' => 200000.0]];
+        self::assertSame(array_sum(array_map('count', $expected)), $this->service->generateFromReturn($this->supplierId, 2100, 'po', null, $result)['tax']);
+        foreach ($expected as $year => $due) {
+            self::assertSame($due, array_column($this->repo->listForYear($this->supplierId, $year, 'po'), 'due_date'), (string) $year);
+        }
+        // Z přiznání za část před vstupem do likvidace se zálohy neodvozují, z období před změnou roku ano.
+        $isSplit = $periods[1][2] === '2101-12-31';
+        self::assertSame($isSplit ? [] : [21012], $this->service->advanceYears($this->supplierId, 'po', 2101));
+        self::assertSame($isSplit ? 2100 : 2101, $this->service->sourceYear($this->supplierId, 'po', 21012));
+    }
+
     public function testPoSemiannualRegime(): void
     {
         $result = ['next_advances' => ['regime' => 'semiannual', 'count' => 2, 'amount' => 24000.0, 'total' => 48000.0]];

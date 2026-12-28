@@ -93,7 +93,7 @@ final class PortfolioAgendaService
                 foreach ($periods as &$period) {
                     $state = $agendaStates[$period['start']][$period['cadence']] ?? [];
                     $source = $this->source($facts, $id, $code, $period);
-                    $period = $this->present($catalog[$code], $code, $id, $period, $state, $source, $today, $facts['corporate_tax_ends'][$id] ?? null);
+                    $period = $this->present($catalog[$code], $code, $id, $period, $state, $source, $today, $facts['corporate_tax'][$id] ?? null);
                     $completed += (int) $period['completed'];
                 }
                 unset($period);
@@ -418,14 +418,14 @@ final class PortfolioAgendaService
         return $out;
     }
 
-    private function present(array $definition, string $code, int $supplierId, array $period, array $state, array $source, DateTimeImmutable $today, ?string $corporateTaxEnd): array
+    private function present(array $definition, string $code, int $supplierId, array $period, array $state, array $source, DateTimeImmutable $today, ?array $corporate): array
     {
         $manual = $state['manual_status'] ?? null;
         $verified = $source['status'] ?? null;
         $completed = in_array($verified, ['submitted', 'accepted', 'closed', 'posted', 'paid'], true)
             || in_array($manual, ['submitted', 'done'], true);
         $defaultReason = $period['rule']['default_reason'] ?? null;
-        $computed = $source['due_on'] ?? ($defaultReason === null ? $this->deadline($code, $supplierId, $period, $corporateTaxEnd) : null);
+        $computed = $source['due_on'] ?? ($defaultReason === null ? $this->deadline($code, $supplierId, $period, $corporate['ends_on'] ?? null) : null);
         $due = $state['deadline_override'] ?? $computed;
         $days = $due === null ? null : (int) $today->diff(new DateTimeImmutable($due))->format('%r%a');
         $attention = match (true) {
@@ -438,7 +438,7 @@ final class PortfolioAgendaService
         return $period + [
             'source_status' => $verified, 'source_at' => $source['at'] ?? null, 'source_count' => $source['count'] ?? null,
             'default_reason' => $defaultReason,
-            'source_link' => $source['link'] ?? $this->agendaLink($definition, $code, $period),
+            'source_link' => $source['link'] ?? $this->agendaLink($definition, $code, $period, $corporate['year'] ?? null),
             'manual_status' => $manual, 'completed' => $completed, 'attention' => $attention,
             'computed_deadline' => $computed, 'deadline' => $due, 'days_until_deadline' => $days,
             'deadline_override' => $state['deadline_override'] ?? null, 'deadline_reason' => $state['deadline_reason'] ?? null,
@@ -451,12 +451,13 @@ final class PortfolioAgendaService
      * označením období, tedy i u hospodářského roku pod rokem jeho začátku. Bez roku by se
      * otevřel naposledy zvolený nebo výchozí rok.
      */
-    private function agendaLink(array $definition, string $code, array $period): ?string
+    private function agendaLink(array $definition, string $code, array $period, ?int $corporateYear): ?string
     {
         if (!in_array($code, ['corporate_tax', 'personal_tax', 'social_insurance', 'health_insurance'], true)) {
             return $definition['link'] ?? null;
         }
-        return TaxReportLink::forPeriod($definition['link'], ['year' => (int) substr($period['start'], 0, 4), 'month' => null, 'quarter' => null]);
+        $year = $code === 'corporate_tax' && $corporateYear !== null ? $corporateYear : (int) substr($period['start'], 0, 4);
+        return TaxReportLink::forPeriod($definition['link'], ['year' => $year, 'month' => null, 'quarter' => null]);
     }
 
     private function source(array $facts, int $supplierId, string $code, array $period): array

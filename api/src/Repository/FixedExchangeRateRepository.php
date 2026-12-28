@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use PDO;
 
 /**
@@ -50,7 +51,7 @@ final class FixedExchangeRateRepository
             $sql .= ' AND fiscal_year = ?';
             $params[] = $fiscalYear;
         }
-        $sql .= ' ORDER BY fiscal_year DESC, currency_code, month';
+        $sql .= ' ORDER BY ' . FiscalPeriodKey::sqlOrdinal('fiscal_year') . ' DESC, currency_code, month';
         $stmt = $this->db->pdo()->prepare($sql);
         $stmt->execute($params);
         return array_map(static function (array $r): array {

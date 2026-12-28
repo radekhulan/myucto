@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DepreciationPlan } from '@/api/assets'
 import { formatMoney, formatMonth } from '@/composables/useFormat'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 const props = defineProps<{ plan: DepreciationPlan }>()
 const { t } = useI18n()
@@ -23,7 +24,7 @@ const months = computed(() => props.plan.accounting.flatMap(row => (row.months ?
           <th scope="col" class="px-3 py-2 text-right">{{ t('accounting.assets.revision.residual') }}</th>
         </tr></thead>
         <tbody class="divide-y divide-neutral-100"><tr v-for="row in plan[kind]" :key="row.fiscal_year" :data-year="row.fiscal_year">
-          <th scope="row" class="px-3 py-2 text-left font-medium">{{ row.fiscal_year }}</th>
+          <th scope="row" class="px-3 py-2 text-left font-medium">{{ fiscalPeriodLabel(row.fiscal_year) }}</th>
           <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ formatMoney(row.amount) }}</td>
           <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ formatMoney(row.residual_end) }}</td>
         </tr></tbody>
@@ -39,7 +40,7 @@ const months = computed(() => props.plan.accounting.flatMap(row => (row.months ?
             <th scope="col" class="px-3 py-2 text-right">{{ t('accounting.assets.revision.amount') }}</th>
           </tr></thead>
           <tbody class="divide-y divide-neutral-100"><tr v-for="row in months" :key="row.month" :data-month="row.month">
-            <td class="px-3 py-2">{{ row.fiscal_year }}</td>
+            <td class="px-3 py-2">{{ fiscalPeriodLabel(row.fiscal_year) }}</td>
             <th scope="row" class="px-3 py-2 text-left font-medium whitespace-nowrap">{{ formatMonth(row.month) }}</th>
             <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ formatMoney(row.amount) }}</td>
           </tr></tbody>

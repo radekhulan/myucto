@@ -141,7 +141,11 @@ final class AccountingStraightLineStrategy implements AccountingDepreciationStra
                 if ($disposalIdx !== null && $last >= $disposalIdx) {
                     return $rows;
                 }
-                $m = $ctx->calendar->firstMonthIndex($y + 1); // první měsíc následujícího období
+                $next = $ctx->calendar->next($y);
+                while ($ctx->calendar->isBeforeSplit($next) && $ctx->calendar->fiscalYearOfMonthIndex($ctx->calendar->firstMonthIndex($next)) !== $next) {
+                    $next = $ctx->calendar->next($next); // část před likvidací, ve které žádný měsíc nekončí
+                }
+                $m = $ctx->calendar->firstMonthIndex($next); // první měsíc následujícího období
                 continue;
             }
 

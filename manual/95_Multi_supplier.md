@@ -643,7 +643,7 @@ odpisy majetku a převody z jiných účetních programů rozdělují historii d
 zaúčtováním nebo převodem. Období, ve kterých ještě nic není (typicky kalendářní rok otevřený při založení firmy),
 se po uložení smažou a aplikace založí období pro dnešní datum už v novém tvaru. Jakmile je v některém období
 zápis v deníku, uzávěrka nebo ho založil převod, uložit pole nejde, protože změna účetního roku je samostatný
-úkon s přechodným obdobím. Fyzická osoba vede vždy kalendářní rok.
+úkon, viz [§ 72.3](72_Uzaverka.md#723-krok-za-krokem-zalozit-ucetni-obdobi). Fyzická osoba vede vždy kalendářní rok.
 
 U podvojného účetnictví je na stejné záložce samostatná karta **Účetní rámec**. Ukazuje rámec platný
 k dnešku a jeho historii. Výchozí je **Podnikatelé (vyhláška 500)**. Nevýdělečné organizace zvolí rámec

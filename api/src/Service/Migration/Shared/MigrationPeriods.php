@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Migration\Shared;
 
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 
 /**
@@ -142,6 +143,26 @@ final class MigrationPeriods
     public static function calendarYear(int $year): array
     {
         return self::bounds(FiscalCalendar::calendar(), $year);
+    }
+
+    /**
+     * Převod, který počítá s jedním účetním obdobím na rok, se zastaví, když `$year` nebo rok před ním má ve firmě dvě
+     * období (změna účetního roku, vstup do likvidace). Dvě období v roce umí jen převod z POHODY.
+     *
+     * @throws FiscalYearMismatchException
+     */
+    public static function assertSinglePeriodYear(FiscalCalendar $company, int $year): void
+    {
+        foreach ([$year, $company->before($year), $company->next($year)] as $key) {
+            if (!FiscalPeriodKey::isPart($key)) {
+                continue;
+            }
+            throw new FiscalYearMismatchException(sprintf(
+                'Firma má v roce %d dvě účetní období (změna účetního roku nebo vstup do likvidace) a tento převod umí jen jedno období na rok. '
+                    . 'V Účetnictví → Účetní období změnu vraťte, spusťte převod a změnu pak proveďte znovu.',
+                FiscalPeriodKey::year($key),
+            ), $company->startMonth());
+        }
     }
 
     /**

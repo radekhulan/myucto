@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Return;
 
+use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 
 final class DppoLossAppendix
@@ -16,25 +18,26 @@ final class DppoLossAppendix
         return $card + ['proof_hash' => NonprofitTaxRules::hash($card)];
     }
 
-    public static function build(int $supplierId, string $type, int $year, array $period, array $losses, float $requested, float $yearLoss, int $carryYears, int $carrybackYears = 0, float $carrybackLimit = 0.0, ?int $transitional = null): array
+    public static function build(int $supplierId, string $type, int $year, array $period, array $losses, float $requested, float $yearLoss, int $carryYears, int $carrybackYears = 0, float $carrybackLimit = 0.0, ?FiscalCalendar $calendar = null): array
     {
         if ($type !== 'po') throw new \InvalidArgumentException('DPPO appendix requires a corporate taxpayer.');
         $requestedCents = TaxLossAllocationPlan::cents($requested);$rows=[];
-        $relevant=array_values(array_filter($losses,static fn(array$loss):bool=>TaxLossAllocationPlan::eligibleLoss($loss,$year,$carryYears,$carrybackYears,$transitional)));
+        $relevant=array_values(array_filter($losses,static fn(array$loss):bool=>TaxLossAllocationPlan::eligibleLoss($loss,$year,$carryYears,$carrybackYears,$calendar)));
         if($relevant===[]&&bccomp($requestedCents,'0',0)===0&&bccomp(TaxLossAllocationPlan::cents($yearLoss),'0',0)===0){$card=['version'=>1,'period'=>['starts_on'=>$period['starts_on']??null,'ends_on'=>$period['ends_on']??null],'rows'=>[],'applied_cents'=>'0','remaining_cents'=>'0'];return$card+['proof_hash'=>NonprofitTaxRules::hash($card)];}
         foreach($relevant as&$loss){$loss['applied']=$loss['applied']??($loss['applied_before_period']??0);$loss['carried_back']=$loss['carried_back']??0;}unset($loss);
-        $plan=TaxLossAllocationPlan::build($relevant,$year,$requested,$carryYears,$carrybackYears,$carrybackLimit,$transitional);
+        $plan=TaxLossAllocationPlan::build($relevant,$year,$requested,$carryYears,$carrybackYears,$carrybackLimit,$calendar);
         if(($plan['unallocated_cents']??null)!=='0')throw new TaxReturnException('loss_allocation_insufficient','Vypočtený odpočet ztráty nelze celý přiřadit k doloženým obdobím přílohy E.',409);
         // Až po krytí: nekrytý odečet je neplatný i v období, pro které přílohu sestavit nejde.
-        if (!self::date($period['starts_on'] ?? null) || !self::date($period['ends_on'] ?? null) || !TaxPeriodShape::matchesLabel($period['starts_on'], $period['ends_on'], $year)) self::unsupported();
+        if (!self::date($period['starts_on'] ?? null) || !self::date($period['ends_on'] ?? null) || !TaxPeriodShape::matchesLabel($period['starts_on'], $period['ends_on'], $year, $calendar?->isBeforeSplit($year) ?? false)) self::unsupported();
         $chunks=array_column($plan['chunks'],'amount_cents','loss_id');
         foreach ($relevant as $loss) {
             $origin=(int)($loss['origin_year']??0);
-            TaxLossPeriodProof::verifyRow($supplierId,$type,$loss);
+            $beforeLiquidation=$calendar?->isBeforeSplit($origin)??false;
+            TaxLossPeriodProof::verifyRow($supplierId,$type,$loss,$beforeLiquidation);
             $amount=TaxLossAllocationPlan::cents($loss['amount']??0);$prior=TaxLossAllocationPlan::cents($loss['applied_before_period']??0);$available=bcsub($amount,$prior,0);
             if(bccomp($available,'0',0)<0)self::invalid();$applied=$chunks[(int)$loss['id']]??'0';if(bccomp($applied,$available,0)>0)self::invalid();
-            $rest=$origin<$year&&TaxLossAllocationPlan::lastForwardYear($origin,$carryYears,$transitional)===$year?'0':bcsub($available,$applied,0);
-            $rows[]=self::row((int)$loss['id'],(string)$loss['origin_starts_on'],(string)$loss['origin_ends_on'],$amount,$prior,$applied,$rest);
+            $rest=FiscalPeriodKey::compare($origin,$year)<0&&TaxLossAllocationPlan::lastForwardYear($origin,$carryYears,$calendar)===$year?'0':bcsub($available,$applied,0);
+            $rows[]=self::row((int)$loss['id'],(string)$loss['origin_starts_on'],(string)$loss['origin_ends_on'],$amount,$prior,$applied,$rest)+($beforeLiquidation?['before_liquidation'=>true]:[]);
         }
         $yearLossCents=TaxLossAllocationPlan::cents($yearLoss);if(bccomp($yearLossCents,'0',0)>0)$rows[]=self::row(null,$period['starts_on'],$period['ends_on'],$yearLossCents,'0','0',$yearLossCents);
         usort($rows,static fn(array$a,array$b):int=>strcmp($b['starts_on'],$a['starts_on']));if(count($rows)>40)self::invalid();
@@ -54,10 +57,10 @@ final class DppoLossAppendix
      *
      * @param list<array<string,mixed>> $losses řádky {@see TaxLossService::dppoLedgerAppendixCard()}
      */
-    public static function buildLedger(int $year, array $period, array $losses, float $requested, float $yearLoss, int $carryYears, int $carrybackYears = 0, float $carrybackLimit = 0.0, ?int $transitional = null): array
+    public static function buildLedger(int $year, array $period, array $losses, float $requested, float $yearLoss, int $carryYears, int $carrybackYears = 0, float $carrybackLimit = 0.0, ?FiscalCalendar $calendar = null): array
     {
         $requestedCents = TaxLossAllocationPlan::cents($requested);
-        $relevant = array_values(array_filter($losses, static fn (array $loss): bool => TaxLossAllocationPlan::eligibleLoss($loss, $year, $carryYears, $carrybackYears, $transitional)));
+        $relevant = array_values(array_filter($losses, static fn (array $loss): bool => TaxLossAllocationPlan::eligibleLoss($loss, $year, $carryYears, $carrybackYears, $calendar)));
         $rows = [];
         if ($relevant !== [] || bccomp($requestedCents, '0', 0) !== 0) {
             foreach ($relevant as &$loss) {
@@ -65,7 +68,7 @@ final class DppoLossAppendix
                 $loss['carried_back'] ??= 0;
             }
             unset($loss);
-            $plan = TaxLossAllocationPlan::build($relevant, $year, $requested, $carryYears, $carrybackYears, $carrybackLimit, $transitional);
+            $plan = TaxLossAllocationPlan::build($relevant, $year, $requested, $carryYears, $carrybackYears, $carrybackLimit, $calendar);
             if (($plan['unallocated_cents'] ?? null) !== '0') {
                 throw new TaxReturnException('loss_allocation_insufficient', 'Odečet ztráty na ř. 230 převyšuje ztráty evidované k uplatnění v tomto roce. Doplňte ztrátu do evidence daňových ztrát, nebo odečet snižte.', 409);
             }
@@ -77,7 +80,7 @@ final class DppoLossAppendix
                 $available = bcsub($amount, $prior, 0);
                 $applied = $chunks[(int) $loss['id']] ?? '0';
                 if (bccomp($available, '0', 0) < 0 || bccomp($applied, $available, 0) > 0) self::invalid();
-                $rest = $origin < $year && TaxLossAllocationPlan::lastForwardYear($origin, $carryYears, $transitional) === $year ? '0' : bcsub($available, $applied, 0);
+                $rest = FiscalPeriodKey::compare($origin, $year) < 0 && TaxLossAllocationPlan::lastForwardYear($origin, $carryYears, $calendar) === $year ? '0' : bcsub($available, $applied, 0);
                 $rows[] = self::row((int) $loss['id'], (string) $loss['period_starts_on'], (string) $loss['period_ends_on'], $amount, $prior, $applied, $rest);
             }
         }
@@ -106,7 +109,7 @@ final class DppoLossAppendix
             foreach(['amount_cents','applied_before_cents','applied_cents','remaining_cents']as$key){self::whole($row[$key]??null);if(bccomp($row[$key],'0',0)<0)self::invalid();}
             $used=bcadd($row['applied_before_cents'],$row['applied_cents'],0);if(bccomp($used,$row['amount_cents'],0)>0||bccomp(bcadd($used,$row['remaining_cents'],0),$row['amount_cents'],0)>0)self::invalid();
             if($id===null){if($current||$row['starts_on']!==$period['starts_on']||$row['ends_on']!==$period['ends_on']||$row['applied_before_cents']!=='0'||$row['applied_cents']!=='0'||$row['remaining_cents']!==$row['amount_cents'])self::invalid();$current=true;$currentAmount=$row['amount_cents'];}
-            elseif(($card['basis']??null)!=='ledger'&&!TaxPeriodShape::matchesLabel($row['starts_on'],$row['ends_on'],(int)substr($row['starts_on'],0,4)))self::invalid();
+            elseif(($card['basis']??null)!=='ledger'&&!TaxPeriodShape::matchesLabel($row['starts_on'],$row['ends_on'],(int)substr($row['starts_on'],0,4),($row['before_liquidation']??null)===true))self::invalid();
             $applied=bcadd($applied,$row['applied_cents'],0);$remaining=bcadd($remaining,$row['remaining_cents'],0);
         }
         if($applied!==$card['applied_cents']||$remaining!==($card['remaining_cents']??null)||$currentAmount!==TaxLossAllocationPlan::cents($expectedYearLoss))self::invalid();

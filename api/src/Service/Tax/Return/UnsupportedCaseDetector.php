@@ -288,6 +288,10 @@ final class UnsupportedCaseDetector
             return;
         }
         $types = TaxpayerTypeCodebook::STATUS_RETURN_TYPES[$status] ?? [];
+        $current = (string) ($podklady['return_type']['code'] ?? DppoReturnType::REGULAR);
+        if ($status === 'liquidation' && in_array($current, [DppoReturnType::LIQUIDATION_ENTRY, DppoReturnType::LIQUIDATION], true)) {
+            return;
+        }
         $typeList = [];
         foreach ($types as $t) {
             $typeList[] = $t . ' (' . TaxpayerTypeCodebook::returnTypeLabel($t) . ')';
@@ -299,9 +303,12 @@ final class UnsupportedCaseDetector
                 . ($date !== '' ? ' od ' . $date : ' (rozhodný den není vyplněn)') . '. Takový stav mění '
                 . 'typ přiznání i zdaňovací období: úřad očekává '
                 . ($typeList === [] ? 'jiný typ přiznání' : 'typ přiznání ' . implode(' nebo ', $typeList))
-                . ', kdežto aplikace umí jen typy A, M a L a přiznání sestaví za celé účetní období.',
-            'action' => 'Přiznání za toto období podejte v portálu EPO ručně se správným typem přiznání. '
-                . 'Po skončení stavu vraťte v nastavení firmy stav „běžný".',
+                . ', kdežto do přiznání jde typ ' . $current . ' za celé účetní období.',
+            'action' => $status === 'liquidation'
+                ? 'Období, ve kterém firma do likvidace vstoupila, rozdělte v Účetnictví → Účetní období akcí Vstup do likvidace. '
+                    . 'Přiznání za část před vstupem a za zbytek roku pak aplikace sestaví s typem B a C.'
+                : 'Přiznání za toto období podejte v portálu EPO ručně se správným typem přiznání. '
+                    . 'Po skončení stavu vraťte v nastavení firmy stav „běžný".',
         ];
     }
 

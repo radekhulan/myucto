@@ -581,6 +581,7 @@ final class MoneyS3Importer
             // určuje nastavení firmy „Účetní rok začíná"; rok zdroje, který by se rozpadl do
             // dvou období, převod zastaví s návrhem správného měsíce.
             try {
+                MigrationPeriods::assertSinglePeriodYear($calendar, (int) $item['year']);
                 MigrationPeriods::assertSourceYear($calendar, (array) $item['source_dates'], "{$item['year']} (adresář {$item['dir']})");
             } catch (FiscalYearMismatchException $e) {
                 $add('error', 'fiscal_year_mismatch', $e->getMessage(), ['year' => $item['year'], 'suggested_start_month' => $e->suggestedStartMonth]);

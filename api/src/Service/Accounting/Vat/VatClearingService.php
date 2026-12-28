@@ -12,6 +12,7 @@ use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Repository\PostingRuleRepository;
 use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Repository\VatClearingRunRepository;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Accounting\Pair\PairGroups;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
@@ -620,7 +621,7 @@ final class VatClearingService
         if ((string) $period['status'] !== 'open') {
             throw new PostingException(
                 'period_not_open',
-                'Účetní období ' . $period['fiscal_year'] . ' je ve stavu "' . $period['status']
+                'Účetní období ' . FiscalPeriodKey::label((int) $period['fiscal_year']) . ' je ve stavu "' . $period['status']
                     . '" — do uzavřeného období nelze zasahovat (§35 ZoÚ).',
             );
         }

@@ -39,6 +39,7 @@ import StockFifoAccountingSettings from '@/components/settings/StockFifoAccounti
 import type { StockFifoAccountingSetting, StockFifoSetting } from '@/api/settings'
 import { appIsoDate } from '@/utils/date'
 import DateInput from '@/components/ui/DateInput.vue'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -511,7 +512,7 @@ async function checkTurnover() {
     }
     turnoverProblem.value = null
     turnoverResult.value = result.amount == null ? t('settings.net_turnover.no_period')
-      : t('settings.net_turnover.matches', { year: result.fiscal_year, amount: formatMoney(result.amount) })
+      : t('settings.net_turnover.matches', { year: fiscalPeriodLabel(result.fiscal_year), amount: formatMoney(result.amount) })
     return true
   } catch (e: any) {
     if (id !== checkId) return false
@@ -2698,7 +2699,7 @@ async function confirmTaxRepDelete() {
           <input v-model="showRowsWithoutAmount" type="checkbox" data-test="net-turnover-show-all" />
           {{ t('settings.net_turnover.show_rows_without_amount') }}
           <span v-if="turnoverHints.period" class="text-neutral-400">
-            {{ t('settings.net_turnover.amount_period', { year: turnoverHints.period.fiscal_year }) }}
+            {{ t('settings.net_turnover.amount_period', { year: fiscalPeriodLabel(turnoverHints.period.fiscal_year) }) }}
           </span>
         </label>
 

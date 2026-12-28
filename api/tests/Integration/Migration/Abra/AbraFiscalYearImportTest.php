@@ -4,6 +4,7 @@ namespace MyInvoice\Tests\Integration\Migration\Abra;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Migration\Abra\AbraAccountingImporter;
 use MyInvoice\Service\Migration\Shared\MigrationPeriods;
 use PHPUnit\Framework\Attributes\Group;
@@ -93,6 +94,19 @@ final class AbraFiscalYearImportTest extends TestCase
         self::assertTrue($report['blocked']);
         self::assertContains('fiscal_year_mismatch:2025', $report['warnings']);
         self::assertSame([], $this->periods());
+    }
+
+    /** Dvě období v jednom roce (změna účetního roku) převod neumí, zastaví se s postupem pro uživatele a nic nezapíše. */
+    public function testCompanyWithTwoPeriodsInOneYearStops(): void
+    {
+        $periods = new AccountingPeriodRepository($this->db);
+        $periods->create($this->supplier, 2025, '2025-01-01', '2025-07-31');
+        $periods->create($this->supplier, 20252, '2025-08-01', '2026-07-31');
+        $report = $this->transfer($this->snapshot('2025', '2025-08-01', '2026-07-31'), 2025);
+
+        self::assertTrue($report['blocked']);
+        self::assertContains('fiscal_year_mismatch:2025', $report['warnings']);
+        self::assertStringContainsString('v roce 2025 dvě účetní období', implode(' ', $report['warnings']));
     }
 
     public function testFiscalAbraPeriodLabelledByEndYearStops(): void

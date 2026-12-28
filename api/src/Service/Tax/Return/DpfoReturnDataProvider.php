@@ -11,6 +11,7 @@ use MyInvoice\Repository\AccountingModeRepository;
 use MyInvoice\Repository\PayrollMonthlyRecordRepository;
 use MyInvoice\Repository\TaxProfileRepository;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\Payroll\Report\PayrollAnnualReportService;
 use MyInvoice\Service\Tax\DpfoCalculator;
@@ -85,7 +86,7 @@ final class DpfoReturnDataProvider
         if ($storedProfile === null && $accountingMode !== 'double_entry') {
             // Bez uloženého daňového profilu roku počítá přiznání s výchozím paušálem —
             // u daňové evidence se skutečnými výdaji to dá úplně jinou daň, proto nahlas.
-            $warnings[] = 'Daňový profil roku ' . $year . ' není uložený — výpočet použil výchozí výdajový '
+            $warnings[] = 'Daňový profil roku ' . FiscalPeriodKey::label($year) . ' není uložený — výpočet použil výchozí výdajový '
                 . 'paušál ' . (int) ($profile['activity_rate'] ?? 60) . ' %. Zvolte způsob uplatnění výdajů '
                 . 'a činnosti § 7 v přiznání (záložka Úpravy a profil) a profil uložte.';
         }

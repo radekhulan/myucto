@@ -268,7 +268,7 @@ describe('J6 preview tables', () => {
     const history = mount(J6PreviewTables, { props: { kind: 'funding_history', rows: [{ anchor: 'line:31', member_id: 'line:31', assessment_id: 41, period_id: 6, current: true }] as never,
       assessments: { 41: { period_id: 6, fiscal_year: 2025, revision_no: 2, status: 'confirmed' } } } })
     const text = history.get('[data-test=preview-row-funding_history]').text()
-    expect(text).toContain('nonprofitTaxJ6.previewColumns.assessmentRef {"year":2025,"revision":2}')
+    expect(text).toContain('nonprofitTaxJ6.previewColumns.assessmentRef {"year":"2025","revision":2}')
     expect(text).not.toContain('#41')
   })
 

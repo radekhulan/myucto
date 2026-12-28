@@ -340,6 +340,17 @@ final class StereoNxAccountingWriterTest extends TestCase
         self::assertSame(0, $this->rowCount('accounting_periods'));
     }
 
+    /** Dvě období v jednom roce (změna účetního roku) převod neumí, zastaví se s postupem pro uživatele a nic nezapíše. */
+    public function testCompanyWithTwoPeriodsInOneYearStops(): void
+    {
+        $periods = new AccountingPeriodRepository($this->db);
+        $periods->create($this->supplierId, 2025, '2025-01-01', '2025-07-31');
+        $periods->create($this->supplierId, 20252, '2025-08-01', '2026-07-31');
+        $prepared = $this->writer->prepare($this->backup(tables: self::fiscalTables()), $this->writer->calendar($this->supplierId));
+        self::assertFalse($prepared['ok']);
+        self::assertStringContainsString('v roce 2025 dvě účetní období', implode(' ', array_column($prepared['errors'], 'message')));
+    }
+
     /** Syntetický hospodářský rok 1. 8. 2025 – 31. 7. 2026, pomocný Rok = 2025. */
     private static function fiscalTables(): array
     {

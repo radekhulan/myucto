@@ -797,7 +797,7 @@ final class JournalSourceSummaryService
             'SELECT fiscal_year, kind, amount, residual_value_end, status
                FROM depreciation_entries
               WHERE asset_id = ? AND supplier_id = ?
-              ORDER BY fiscal_year ASC, kind ASC, id ASC',
+              ORDER BY ' . FiscalPeriodKey::sqlOrdinal('fiscal_year') . ' ASC, kind ASC, id ASC',
             [$assetId, $supplierId]
         );
         if ($rows === []) {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use PDO;
 
 /**
@@ -68,7 +69,7 @@ final class DepreciationEntryRepository
                     created_at, updated_at
                FROM depreciation_entries
               WHERE asset_id = ? AND voided_at IS NULL
-              ORDER BY kind, fiscal_year'
+              ORDER BY kind, ' . FiscalPeriodKey::sqlOrdinal('fiscal_year')
         );
         $stmt->execute([$assetId]);
         return array_map(fn ($r) => $this->cast($r), $stmt->fetchAll(PDO::FETCH_ASSOC));
@@ -208,17 +209,17 @@ final class DepreciationEntryRepository
     {
         $this->db->pdo()->prepare(
             "UPDATE depreciation_entries SET residual_value_end = residual_value_end - ?
-              WHERE supplier_id = ? AND asset_id = ? AND kind = 'tax' AND fiscal_year > ?"
-        )->execute([round($delta, 2), $supplierId, $assetId, $year]);
+              WHERE supplier_id = ? AND asset_id = ? AND kind = 'tax' AND " . FiscalPeriodKey::sqlOrdinal('fiscal_year') . ' > ?'
+        )->execute([round($delta, 2), $supplierId, $assetId, FiscalPeriodKey::ordinal($year)]);
     }
 
     /** Nejnižší daňová zůstatková cena potvrzených řádků po roce `$year`, null = žádné nejsou. */
     public function minLaterTaxResidual(int $assetId, int $year): ?float
     {
         $stmt = $this->db->pdo()->prepare(
-            "SELECT MIN(residual_value_end) FROM depreciation_entries WHERE asset_id = ? AND kind = 'tax' AND fiscal_year > ?"
+            "SELECT MIN(residual_value_end) FROM depreciation_entries WHERE asset_id = ? AND kind = 'tax' AND " . FiscalPeriodKey::sqlOrdinal('fiscal_year') . ' > ?'
         );
-        $stmt->execute([$assetId, $year]);
+        $stmt->execute([$assetId, FiscalPeriodKey::ordinal($year)]);
         $min = $stmt->fetchColumn();
         return $min === null || $min === false ? null : (float) $min;
     }
@@ -256,7 +257,8 @@ final class DepreciationEntryRepository
     public function lastConfirmedYear(int $assetId, string $kind): ?int
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT MAX(fiscal_year) FROM depreciation_entries WHERE asset_id = ? AND kind = ? AND voided_at IS NULL'
+            'SELECT fiscal_year FROM depreciation_entries WHERE asset_id = ? AND kind = ? AND voided_at IS NULL
+              ORDER BY ' . FiscalPeriodKey::sqlOrdinal('fiscal_year') . ' DESC LIMIT 1'
         );
         $stmt->execute([$assetId, $kind]);
         $max = $stmt->fetchColumn();

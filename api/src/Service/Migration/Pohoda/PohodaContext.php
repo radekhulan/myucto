@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\Pohoda;
 
 use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 
 /**
@@ -264,6 +265,12 @@ final class PohodaContext
         return $this->agendaYear?->label ?? $this->export->year;
     }
 
+    /** Label předchozího období firmy; jeho agenda mohla přinést i doklady tohoto období. */
+    public function previousYear(): int
+    {
+        return $this->calendar->before($this->year());
+    }
+
     /** První den období agendy. */
     public function periodStart(): string
     {
@@ -289,7 +296,7 @@ final class PohodaContext
             return false;
         }
         $year = $this->calendar->fiscalYearOfDate(substr($date, 0, 10));
-        return $year > $this->year() && (isset($this->skippedYears[$year]) || ($this->selectedYears !== null && !isset($this->selectedYears[$year])));
+        return FiscalPeriodKey::compare($year, $this->year()) > 0 && (isset($this->skippedYears[$year]) || ($this->selectedYears !== null && !isset($this->selectedYears[$year])));
     }
 
     /** @return list<int> */

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Assets;
 
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
+
 /** Převzatý budoucí plán je předpis částek, nikoli potvrzená historie odpisů. */
 final class ImportedDepreciationPlan
 {
@@ -49,7 +51,7 @@ final class ImportedDepreciationPlan
         $tax = [];
         $previous = 0;
         foreach ($plan['tax'] as $row) {
-            if (!is_array($row) || !is_int($row['fiscal_year'] ?? null) || $row['fiscal_year'] <= $previous
+            if (!is_array($row) || !is_int($row['fiscal_year'] ?? null) || FiscalPeriodKey::compare($row['fiscal_year'], $previous) <= 0
                 || !self::validCents($row['amount_cents'] ?? null)) self::invalid();
             $previous = $row['fiscal_year'];
             $tax[$previous] = $row['amount_cents'];

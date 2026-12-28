@@ -9,6 +9,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\AssetRepository;
 use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use Psr\Clock\ClockInterface;
@@ -76,7 +77,7 @@ final class ImportedPlanRevisionService
         if (count($history) >= 1000) throw new AssetException('validation_failed', 'Plán dosáhl nejvyššího počtu 1000 revizí.');
         if ($locking && (($input['expected_calendar_start_month'] ?? null) !== $calendar->startMonth()
             || ($input['expected_calendar_fingerprint'] ?? null) !== $calendarFingerprint)) $this->stale();
-        $query = $pdo->prepare('SELECT * FROM depreciation_entries WHERE supplier_id = ? AND asset_id = ? ORDER BY kind, fiscal_year' . $suffix);
+        $query = $pdo->prepare('SELECT * FROM depreciation_entries WHERE supplier_id = ? AND asset_id = ? ORDER BY kind, ' . FiscalPeriodKey::sqlOrdinal('fiscal_year') . $suffix);
         $query->execute([$supplierId, $id]);
         $entries = $query->fetchAll(PDO::FETCH_ASSOC);
         $ctx = DepreciationContext::fromAsset($asset, $calendar, $this->assets->improvements($id), $entries);
@@ -95,12 +96,13 @@ final class ImportedPlanRevisionService
         $last = max($current[array_key_last($current)]['month'], $newEnd);
         $firstYear = $calendar->fiscalYearOfDate($from . '-01');
         $lastYear = $calendar->fiscalYearOfDate($last . '-01');
+        $between = static fn (int $year): bool => FiscalPeriodKey::compare($year, $firstYear) >= 0 && FiscalPeriodKey::compare($year, $lastYear) <= 0;
         foreach ($entries as $entry) {
-            if ((int) $entry['fiscal_year'] >= $firstYear && (int) $entry['fiscal_year'] <= $lastYear) $this->locked();
+            if ($between((int) $entry['fiscal_year'])) $this->locked();
         }
         foreach ($periods as $period) {
             $year = (int) $period['fiscal_year'];
-            $touchesPlan = ($year >= $firstYear && $year <= $lastYear)
+            $touchesPlan = $between($year)
                 || ($period['starts_on'] <= $calendar->periodEnd($lastYear) && $period['ends_on'] >= $calendar->periodStart($firstYear));
             if (!$touchesPlan) continue;
             if ($period['status'] !== 'open') $this->locked();

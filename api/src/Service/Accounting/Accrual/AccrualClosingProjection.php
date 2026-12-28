@@ -104,10 +104,10 @@ final class AccrualClosingProjection
         }
         $years = [];
         $rest = $deferred;
-        for ($fy = $year + 1; $calendar->periodStart($fy) <= $to; $fy++) {
+        for ($fy = $calendar->next($year); $calendar->periodStart($fy) <= $to; $fy = $calendar->next($fy)) {
             $part = $calendar->periodEnd($fy) >= $to
                 ? $rest
-                : AccrualScheduleCalculator::recognizedBetween($amount, $from, $to, $calendar->periodEnd($fy - 1), $calendar->periodEnd($fy));
+                : AccrualScheduleCalculator::recognizedBetween($amount, $from, $to, $calendar->periodEnd($calendar->before($fy)), $calendar->periodEnd($fy));
             $part = round($part, 2);
             if ((int) round($part * 100) !== 0) {
                 $years[$fy] = $part;

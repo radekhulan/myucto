@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Invariants;
 
+use MyInvoice\Service\Accounting\FiscalCalendar;
 use MyInvoice\Service\Tax\Return\DpfoReturnCalculator;
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
 use MyInvoice\Service\Tax\Return\TaxLossAllocationPlan;
@@ -144,46 +145,90 @@ final class IncomeTaxReturnOracleTest extends TestCase
     }
 
     /**
+     * Náhodná řada účetních období 2012 až cca 2032: kalendářní nebo hospodářský rok, změna účetního roku (zkrácená i delší
+     * než 12 měsíců), vstup do likvidace. `unit` je zdaňovací období, do kterého řádek patří; krátké období před změnou
+     * žádným není (null) a obě části roku se vstupem do likvidace jsou jedno.
+     *
+     * @return list<array{fiscal_year:int,starts_on:string,ends_on:string,unit:?int}>
+     */
+    private static function randomHistory(): array
+    {
+        $month = mt_rand(0, 1) === 0 ? 1 : mt_rand(2, 12);
+        $day = new \DateTimeImmutable(sprintf('2012-%02d-01', $month));
+        $changeAt = mt_rand(0, 2) > 0 ? mt_rand(4, 16) : -1;
+        $splitAt = mt_rand(0, 2) === 0 ? mt_rand(4, 16) : -1;
+        $rows = [];
+        $used = [];
+        $unit = 0;
+        $add = static function (\DateTimeImmutable $from, \DateTimeImmutable $to, ?int $unit, int $year) use (&$rows, &$used): void {
+            $used[$year] = ($used[$year] ?? 0) + 1;
+            $rows[] = ['fiscal_year' => $used[$year] === 1 ? $year : $year * 10 + $used[$year], 'starts_on' => $from->format('Y-m-d'),
+                'ends_on' => $to->format('Y-m-d'), 'unit' => $unit];
+        };
+        for ($i = 0; $i < 19; $i++) {
+            $label = (int) $day->format('Y');
+            if ($i === $changeAt) {
+                $new = $month;
+                while ($new === $month) {
+                    $new = mt_rand(1, 12);
+                }
+                $months = ($new - $month + 12) % 12 + (mt_rand(0, 2) === 0 ? 12 : 0);
+                $next = $day->modify("+{$months} months");
+                $add($day, $next->modify('-1 day'), $months > 12 ? $unit++ : null, $label);
+                [$day, $month] = [$next, $new];
+                continue;
+            }
+            $next = $day->modify('+1 year');
+            if ($i === $splitAt) {
+                $entry = $day->modify('+' . mt_rand(1, 11) . ' months');
+                $add($day, $entry->modify('-1 day'), $unit, $label);
+                $add($entry, $next->modify('-1 day'), $unit++, $label);
+            } else {
+                $add($day, $next->modify('-1 day'), $unit++, $label);
+            }
+            $day = $next;
+        }
+
+        return $rows;
+    }
+
+    /**
      * Odečet ztráty (§ 34 odst. 1 ZDP) proti počítání skutečných zdaňovacích období: 5 následujících, 2 předcházející, zpětně
-     * nejvýše 30 mil. Kč a jen ztráta za období skončené ode dne 30. 6. 2020. Krátké období před návratem na kalendářní rok se nepočítá.
+     * nejvýše 30 mil. Kč a jen ztráta za období skončené ode dne 30. 6. 2020. Období, za které se jen podává přiznání, se do
+     * lhůty nepočítá, odečíst v něm ale jde (pokyn GFŘ D-59 k § 34 odst. 1).
      */
     public function testLossDeductionMatchesIndependentCountOfPeriods(): void
     {
         mt_srand(self::SEED);
         for ($case = 0; $case < self::CASES; $case++) {
-            $month = mt_rand(1, 12);
-            $switch = $month > 1 && mt_rand(0, 2) === 0 ? mt_rand(2017, 2027) : null;
-            $periods = [];
-            for ($label = 2014; $label <= 2030; $label++) {
-                $business = $month > 1 && ($switch === null || $label < $switch);
-                $start = $business || $label === $switch ? sprintf('%d-%02d-01', $label, $month) : "{$label}-01-01";
-                $end = $business ? (new \DateTimeImmutable($start))->modify('+1 year -1 day')->format('Y-m-d') : "{$label}-12-31";
-                $periods[$label] = ['end' => $end, 'taxable' => $label !== $switch];
-            }
-            $year = mt_rand(2016, 2028);
+            $history = self::randomHistory();
+            $applied = mt_rand(3, count($history) - 3);
+            $year = $history[$applied]['fiscal_year'];
             $losses = [];
-            foreach ((array) array_rand($periods, mt_rand(2, 6)) as $i => $origin) {
+            foreach ((array) array_rand($history, mt_rand(2, 6)) as $i => $at) {
                 $amount = self::cents(1, 5000000000);
-                $applied = mt_rand(0, 1) === 0 ? 0 : self::cents(0, $amount);
-                $losses[$origin] = ['id' => $i + 1, 'origin_year' => $origin, 'amount' => sprintf('%.2F', $amount / 100), 'applied' => sprintf('%.2F', $applied / 100),
-                    'carried_back' => sprintf('%.2F', min($applied, 3000000000) / 100),
-                    'carryback_excluded' => TaxLossAllocationPlan::carrybackExcluded($periods[$origin]['end'])];
+                $before = mt_rand(0, 1) === 0 ? 0 : self::cents(0, $amount);
+                $losses[$at] = ['id' => $i + 1, 'origin_year' => $history[$at]['fiscal_year'], 'amount' => sprintf('%.2F', $amount / 100), 'applied' => sprintf('%.2F', $before / 100),
+                    'carried_back' => sprintf('%.2F', min($before, 3000000000) / 100),
+                    'carryback_excluded' => TaxLossAllocationPlan::carrybackExcluded($history[$at]['ends_on'])];
             }
             ksort($losses);
 
             $expected = [];
-            foreach ($losses as $origin => $loss) {
-                if ($origin === $year || !$periods[$year]['taxable']) {
+            foreach ($losses as $at => $loss) {
+                if ($at === $applied) {
                     continue;
                 }
-                $between = array_filter($periods, static fn (array $p, int $label): bool => $p['taxable']
-                    && ($origin < $year ? $label > $origin && $label <= $year : $label >= $year && $label < $origin), ARRAY_FILTER_USE_BOTH);
+                $span = $at < $applied ? array_slice($history, $at + 1, $applied - $at) : array_slice($history, $applied, $at - $applied);
+                $units = array_diff(array_unique(array_filter(array_column($span, 'unit'), is_int(...))), [$history[$at]['unit']]);
+                // Přiznání za období mimo lhůtu smí odečíst, dokud lhůta ještě běží: jako by bylo dalším obdobím v pořadí.
+                $order = count($units) + ($history[$applied]['unit'] === null ? 1 : 0);
                 $left = (int) round(((float) $loss['amount'] - (float) $loss['applied']) * 100);
-                if ($origin > $year) {
-                    $left = $periods[$origin]['end'] >= '2020-06-30' ? min($left, 3000000000 - (int) round((float) $loss['carried_back'] * 100)) : 0;
+                if ($at > $applied) {
+                    $left = $history[$at]['ends_on'] >= '2020-06-30' ? min($left, 3000000000 - (int) round((float) $loss['carried_back'] * 100)) : 0;
                 }
-                if (count($between) <= ($origin < $year ? 5 : 2) && $left > 0) {
-                    $expected[$origin] = $left;
+                if ($order <= ($at < $applied ? 5 : 2) && $left > 0) {
+                    $expected[$loss['origin_year']] = $left;
                 }
             }
             $requested = self::cents(1, 8000000000);
@@ -193,9 +238,31 @@ final class IncomeTaxReturnOracleTest extends TestCase
                 $rest -= $expected[$origin];
             }
 
-            $plan = TaxLossAllocationPlan::build(array_values($losses), $year, $requested / 100, 5, 2, 30000000, $switch);
+            $calendar = FiscalCalendar::fromPeriods($history, static fn (): int => 1);
+            $plan = TaxLossAllocationPlan::build(array_values($losses), $year, $requested / 100, 5, 2, 30000000, $calendar);
             $actual = array_map(intval(...), array_column($plan['chunks'], 'amount_cents', 'origin_year'));
-            self::assertSame(array_filter($expected), $actual, "případ {$case}, rok {$year}, začátek měsíce {$month}, návrat " . ($switch ?? 'žádný'));
+            self::assertSame(array_filter($expected), $actual, "případ {$case}, období {$year}, řada " . json_encode($history));
+        }
+    }
+
+    /** Označení, hranice i pořadí náhodné řady období se z kalendáře vrátí přesně tak, jak vznikla. */
+    public function testCalendarReproducesRandomHistories(): void
+    {
+        mt_srand(self::SEED);
+        for ($case = 0; $case < 2000; $case++) {
+            $history = self::randomHistory();
+            $calendar = FiscalCalendar::fromPeriods($history, static fn (): int => 1);
+            foreach ($history as $i => $p) {
+                $message = "případ {$case}, období {$p['fiscal_year']}, řada " . json_encode($history);
+                $key = $p['fiscal_year'];
+                self::assertSame([$p['starts_on'], $p['ends_on']], [$calendar->periodStart($key), $calendar->periodEnd($key)], $message);
+                self::assertSame([$key, $key], [$calendar->fiscalYearOfDate($p['starts_on']), $calendar->fiscalYearOfDate($p['ends_on'])], $message);
+                self::assertSame($p['unit'] === null, $calendar->isTransitional($key), $message);
+                self::assertSame(($history[$i + 1]['unit'] ?? null) === $p['unit'] && $p['unit'] !== null, $calendar->isBeforeSplit($key), $message);
+                if (isset($history[$i + 1])) {
+                    self::assertSame($history[$i + 1]['fiscal_year'], $calendar->next($key), $message);
+                }
+            }
         }
     }
 

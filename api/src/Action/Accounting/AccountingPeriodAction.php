@@ -13,8 +13,12 @@ use MyInvoice\Repository\ClosingRepository;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\AccountingPeriodDeletion;
 use MyInvoice\Service\Accounting\AccountingPeriodDeletionException;
+use MyInvoice\Service\Accounting\AccountingYearChange;
+use MyInvoice\Service\Accounting\AccountingYearChangeException;
+use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Accounting\FirstAccountingPeriodBounds;
 use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Accounting\Reports\EntityCategoryService;
 use MyInvoice\Service\Accounting\Reports\StatementNotesService;
 use MyInvoice\Service\ActivityLogger;
@@ -64,6 +68,7 @@ final class AccountingPeriodAction
         private readonly EntityCategoryService $categories,
         private readonly StatementNotesService $statementNotes,
         private readonly AccountingPeriodDeletion $deletion,
+        private readonly AccountingYearChange $yearChange,
     ) {}
 
     public function list(Request $request, Response $response): Response
@@ -74,8 +79,11 @@ final class AccountingPeriodAction
         $endsByStart = array_column($periods, 'ends_on', 'starts_on');
         $deletable = $this->deletion->deletableMap($supplierId, $periods);
         $firstStart = $periods === [] ? null : min(array_column($periods, 'starts_on'));
+        $yearChange = $this->yearChange->options($supplierId, $periods);
         foreach ($periods as &$period) {
             $period['deletable'] = $deletable[(int) $period['id']] ?? false;
+            $period['label'] = FiscalPeriodKey::label((int) $period['fiscal_year']);
+            $period['year_change'] = $yearChange[(int) $period['id']];
             if ($period['status'] === 'open' && (string) $period['starts_on'] === $firstStart) {
                 // Nabídka konců prvního období pro jeho dnešní začátek a měsíc začátku
                 // účetního roku, ze kterého si formulář dopočítá konce i pro jiný začátek.
@@ -109,7 +117,7 @@ final class AccountingPeriodAction
         $startsOn = trim((string) ($body['starts_on'] ?? ''));
         $endsOn = trim((string) ($body['ends_on'] ?? ''));
 
-        if ($fiscalYear < 2000 || $fiscalYear > 2200) {
+        if (!FiscalPeriodKey::isValid($fiscalYear, 2000, 2200)) {
             return Json::error($response, 'validation_failed', 'fiscal_year musí být rozumný účetní rok.', 422);
         }
         if (!$this->isDate($startsOn) || !$this->isDate($endsOn)) {
@@ -120,10 +128,12 @@ final class AccountingPeriodAction
         }
 
         $sameLabel = $this->periods->findByYear($supplierId, $fiscalYear);
-        if ($sameLabel !== null && $startsOn > (string) $sameLabel['ends_on'] && substr($startsOn, 0, 4) === substr((string) $sameLabel['starts_on'], 0, 4)) {
-            // Změna z kalendářního roku na hospodářský nebo ukončení období v průběhu roku.
-            return Json::error($response, 'next_period_label_taken',
-                'Označení tohoto účetního roku už má jiné období. Dvě účetní období začínající v témže kalendářním roce zatím MyÚčto vést neumí. Zkontrolujte konec dosavadního období, případně napište podpoře.', 409);
+        $secondInYear = $sameLabel !== null && !FiscalPeriodKey::isPart($fiscalYear) && $startsOn > (string) $sameLabel['ends_on']
+            && substr($startsOn, 0, 4) === (string) $fiscalYear;
+        if ($secondInYear) {
+            // Druhé období začínající v témže roce (změna účetního roku) dostane označení s pořadím.
+            $fiscalYear = FiscalCalendar::freeKey($fiscalYear, array_map(static fn (array $p): int => (int) $p['fiscal_year'], $this->periods->listForTenant($supplierId)));
+            $sameLabel = null;
         }
         if ($sameLabel !== null) {
             return Json::error($response, 'duplicate_period', 'Účetní období pro tento rok už existuje.', 409);
@@ -133,7 +143,7 @@ final class AccountingPeriodAction
         $overlap = $this->periods->overlapping($supplierId, $startsOn, $endsOn, null);
         if ($overlap !== null) {
             return Json::error($response, 'period_overlap',
-                'Období se překrývá s existujícím obdobím ' . $overlap['fiscal_year'] . '.', 422);
+                'Období se překrývá s existujícím obdobím ' . FiscalPeriodKey::label((int) $overlap['fiscal_year']) . '.', 422);
         }
 
         // Konvence labelu (jednotná s F4 uzávěrkou i odpisovým enginem): fiscal_year =
@@ -160,7 +170,7 @@ final class AccountingPeriodAction
             }
             $expectedYear = $label;
         } else {
-            $expectedYear = $calendar->fiscalYearOfDate($startsOn);
+            $expectedYear = $secondInYear ? $fiscalYear : $calendar->fiscalYearOfDate($startsOn);
         }
         if ($fiscalYear !== $expectedYear) {
             return Json::error($response, 'validation_failed',
@@ -545,25 +555,25 @@ final class AccountingPeriodAction
                     foreach ($before['periods'] as $other) {
                         if ((int) $other['id'] !== $id && (int) $other['fiscal_year'] === $newYear) {
                             return $fail('duplicate_period',
-                                'Účetní období ' . $newYear . ' už existuje. Prodloužené první období by s ním splynulo, nejprve ho smažte.', 409);
+                                'Účetní období ' . FiscalPeriodKey::label($newYear) . ' už existuje. Prodloužené první období by s ním splynulo, nejprve ho smažte.', 409);
                         }
                     }
                     $bound = $this->periods->dataBoundToLabel($supplierId, $fiscalYear);
                     if ($bound !== []) {
                         return $fail('period_label_data_exists',
-                            'Změnou konce by se období přeznačilo z roku ' . $fiscalYear . ' na ' . $newYear
-                            . ', ale k roku ' . $fiscalYear . ' už existují data: ' . implode(', ', $bound)
+                            'Změnou konce by se období přeznačilo z roku ' . FiscalPeriodKey::label($fiscalYear) . ' na ' . $newYear
+                            . ', ale k roku ' . FiscalPeriodKey::label($fiscalYear) . ' už existují data: ' . implode(', ', $bound)
                             . '. Nejprve je zrušte, pak hranice změňte.', 409, ['data' => $bound]);
                     }
                 }
             } elseif ($before['calendar']->fiscalYearOfDate($startsOn) !== $fiscalYear) {
                 return $fail('validation_failed',
-                    'Nový začátek musí patřit do účetního roku ' . $fiscalYear . '. Období se jen zkracuje nebo prodlužuje v rámci téhož roku.', 422);
+                    'Nový začátek musí patřit do účetního roku ' . FiscalPeriodKey::label($fiscalYear) . '. Období se jen zkracuje nebo prodlužuje v rámci téhož roku.', 422);
             }
             $overlap = $this->periods->overlapping($supplierId, $startsOn, $endsOn, $id);
             if ($overlap !== null) {
                 return $fail('period_overlap',
-                    'Období by se překrývalo s obdobím ' . $overlap['fiscal_year'] . '.', 422);
+                    'Období by se překrývalo s obdobím ' . FiscalPeriodKey::label((int) $overlap['fiscal_year']) . '.', 422);
             }
             $activation = $pdo->prepare('SELECT accounting_activation_status FROM supplier WHERE id = ?');
             $activation->execute([$supplierId]);
@@ -640,6 +650,63 @@ final class AccountingPeriodAction
         }
 
         return Json::ok($response, $this->periods->findById($supplierId, $id));
+    }
+
+    /** Změna účetního roku nebo vstup do likvidace, viz {@see AccountingYearChange}. Jen v aplikaci, přes API token ne. */
+    public function changeYear(Request $request, Response $response, array $args): Response
+    {
+        $body = (array) ($request->getParsedBody() ?? []);
+        $kind = $body['kind'] ?? null;
+        $date = trim((string) ($body[$kind === AccountingYearChange::LIQUIDATION ? 'entered_on' : 'ends_on'] ?? ''));
+        if (!in_array($kind, [AccountingYearChange::YEAR, AccountingYearChange::LIQUIDATION], true)) {
+            return Json::error($response, 'validation_failed', "kind musí být 'year_change' nebo 'liquidation'.", 422);
+        }
+        if (!$this->isDate($date)) {
+            return Json::error($response, 'validation_failed', $kind === AccountingYearChange::LIQUIDATION
+                ? 'entered_on musí být datum (YYYY-MM-DD).' : 'ends_on musí být datum (YYYY-MM-DD).', 422);
+        }
+        return $this->yearChangeTransaction($request, $response, $args, 'accounting.year_changed', ['kind' => $kind, 'date' => $date],
+            fn (int $supplierId, int $id, int $rowVersion): array => $this->yearChange->change($supplierId, $id, $rowVersion, $kind, $date));
+    }
+
+    /** Vrácení změny účetního roku nebo vstupu do likvidace. */
+    public function undoYearChange(Request $request, Response $response, array $args): Response
+    {
+        return $this->yearChangeTransaction($request, $response, $args, 'accounting.year_change_undone', [],
+            fn (int $supplierId, int $id, int $rowVersion): array => $this->yearChange->undo($supplierId, $id, $rowVersion));
+    }
+
+    /**
+     * @param array<string,mixed> $args
+     * @param array<string,mixed> $audit
+     * @param callable(int,int,int):array{period:array<string,mixed>, next:?array<string,mixed>, moved_entries:int} $work
+     */
+    private function yearChangeTransaction(Request $request, Response $response, array $args, string $event, array $audit, callable $work): Response
+    {
+        if (!$this->requireAdmin($request, $response, $err)) return $err;
+        $supplierId = $this->currentSupplierId($request);
+        if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
+        if (!RequestAuthorization::mayOverridePeriodProtection($request)) {
+            return Json::error($response, 'forbidden', 'Účetní rok lze měnit jen v aplikaci, přes API token ne.', 403);
+        }
+        $rowVersion = ((array) ($request->getParsedBody() ?? []))['row_version'] ?? $request->getQueryParams()['row_version'] ?? null;
+        if (!is_numeric($rowVersion) || (int) $rowVersion < 1) {
+            return Json::error($response, 'validation_failed', 'row_version je povinný (celé číslo ≥ 1).', 422);
+        }
+        $id = (int) ($args['id'] ?? 0);
+        try {
+            $result = (new DimensionPeriodGuard($this->db))->transaction(function () use ($work, $supplierId, $id, $rowVersion, $request, $event, $audit): array {
+                $before = $this->periods->findById($supplierId, $id);
+                $result = $work($supplierId, $id, (int) $rowVersion);
+                $bounds = static fn (?array $p): ?array => $p === null ? null : array_intersect_key($p, array_flip(['id', 'fiscal_year', 'starts_on', 'ends_on']));
+                $this->log($request, $event, $id, $audit + ['before' => $bounds($before), 'after' => $bounds($result['period']),
+                    'next' => $bounds($result['next']), 'moved_entries' => $result['moved_entries']]);
+                return $result;
+            });
+        } catch (AccountingYearChangeException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->status, $e->extra);
+        }
+        return Json::ok($response, $result);
     }
 
     private static function czDate(string $iso): string

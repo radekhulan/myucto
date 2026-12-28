@@ -155,4 +155,20 @@ describe('TaxCalendarWidget', () => {
     expect(monthly.text()).toContain('July 2026')
     monthly.unmount()
   })
+
+  it('šestiměsíční termín s podmínkou ukáže vysvětlení a odkaz na daňový profil, období nese označení 2026/2', async () => {
+    const { wrapper: plain } = await render('cs')
+    expect(plain.find('[data-test="tax-calendar-condition"]').exists()).toBe(false)
+    plain.unmount()
+    mock.taxCalendar.mockResolvedValue({ total: 1, items: [{
+      type: 'income_tax_deadline', title: 'DPPO (s poradcem nebo auditem)', deadline: '2027-01-04', days: 10, link: '/reports/income-tax?year=20262',
+      period: { year: 20262, month: null, quarter: null }, submitted: false, condition: 'advisor_or_audit', condition_link: '/admin/settings?tab=accounting',
+    }] })
+    const wrapper = mount(TaxCalendarWidget, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('2026/2')
+    const condition = wrapper.get('[data-test="tax-calendar-condition"]')
+    expect(condition.text()).toContain('crm.tax_calendar.condition_advisor_or_audit')
+    expect(condition.get('a').attributes('href')).toBe('/admin/settings?tab=accounting')
+  })
 })

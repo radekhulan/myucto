@@ -47,7 +47,7 @@
         <td style="width:40%;">
             <div class="header-title">Inventarizace dlouhodobého majetku</div>
             <div class="header-period">k rozvahovému dni {{ as_of|cz_date }}</div>
-            <div class="header-sub">Fiskální rok {{ period.fiscal_year }} · Sestaveno: {{ entity.prepared_at }}</div>
+            <div class="header-sub">Fiskální rok {{ period.fiscal_year|period_label }} · Sestaveno: {{ entity.prepared_at }}</div>
         </td>
         <td style="width:30%;"></td>
     </tr>

@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Portfolio;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Payroll\Deadline\PayrollTaxStatementDeadlinePolicy;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 use PDO;
@@ -19,8 +20,9 @@ final class PortfolioAgendaEvidence
     {
         $from = sprintf('%04d-01-01', $year);
         $next = sprintf('%04d-01-01', $year + 1);
+        $corporate = $this->corporateTaxReturns($scopes['corporate_tax'] ?? [], $year);
         return [
-            'filings' => $this->filings($scopes, $year),
+            'filings' => $this->filings($scopes, $year, $corporate),
             'accounting' => $this->accounting($scopes['accounting'] ?? [], $from, $next),
             'closing' => $this->closing($scopes['closing'] ?? [], $year, $from, $next),
             'payroll' => $this->payroll($scopes['payroll'] ?? [], $from, $next),
@@ -29,7 +31,7 @@ final class PortfolioAgendaEvidence
             'employments' => $this->employments(self::union($scopes, ['payroll', 'jmhz']), $year),
             'payroll_statements' => PayrollTaxStatementDeadlinePolicy::statementRequiredForYear($year)
                 ? $this->payrollStatements(self::union($scopes, ['payroll_income_tax', 'withholding_tax']), $from, $next) : [],
-            'corporate_tax_ends' => $this->corporateTaxEnds($scopes['corporate_tax'] ?? [], $year),
+            'corporate_tax' => $corporate,
             'summary_history' => $this->summaryHistory($scopes['summary_report'] ?? [], $year - 1),
         ];
     }
@@ -66,7 +68,8 @@ final class PortfolioAgendaEvidence
         return $profiles;
     }
 
-    private function filings(array $scopes, int $year): array
+    /** @param array<int,array{year:int,ends_on:string}> $corporate {@see corporateTaxReturns()} */
+    private function filings(array $scopes, int $year, array $corporate): array
     {
         $forms = [];
         $ids = [];
@@ -83,19 +86,19 @@ final class PortfolioAgendaEvidence
         $boundIds = self::slots($ids);
         $boundForms = self::slots($forms);
         $rows = $this->rows(
-            "SELECT id, supplier_id, form_code, period_month, period_quarter, status,
+            "SELECT id, supplier_id, form_code, period_year, period_month, period_quarter, status,
                     COALESCE(submitted_at, generated_at) AS filed_at
                FROM tax_submissions
-              WHERE supplier_id IN ($boundIds) AND form_code IN ($boundForms) AND period_year = ?
+              WHERE supplier_id IN ($boundIds) AND form_code IN ($boundForms) AND period_year IN (" . self::slots($years = self::yearKeys($year)) . ")
                 AND status IN ('submitted','accepted') AND validation_status <> 'failed'
               ORDER BY filed_at DESC, id DESC",
-            [...$ids, ...array_keys($forms), $year],
+            [...$ids, ...array_keys($forms), ...$years],
         );
         $result = [];
         foreach ($rows as $row) {
             [$code, $allowed] = $forms[$row['form_code']];
             $supplierId = (int) $row['supplier_id'];
-            if (!isset($allowed[$supplierId])) {
+            if (!isset($allowed[$supplierId]) || (int) $row['period_year'] !== ($code === 'corporate_tax' ? $corporate[$supplierId]['year'] ?? $year : $year)) {
                 continue;
             }
             $bucket = match (true) {
@@ -297,12 +300,13 @@ final class PortfolioAgendaEvidence
     }
 
     /**
-     * Konec zdaňovacího období, jehož přiznání DPPO nese rok $year. Přiznání se podává pod označením
-     * účetního období, u hospodářského roku tedy končí až v roce následujícím.
+     * Přiznání DPPO roku $year: označení účetního období a jeho konec, u hospodářského roku tedy až v roce
+     * následujícím. Začala-li v roce dvě období (změna účetního roku, vstup do likvidace), je to první
+     * nepodané; rok je hotový, až jsou podaná všechna.
      *
-     * @return array<int,string>
+     * @return array<int,array{year:int,ends_on:string}>
      */
-    private function corporateTaxEnds(array $ids, int $year): array
+    private function corporateTaxReturns(array $ids, int $year): array
     {
         if ($ids === []) {
             return [];
@@ -310,23 +314,43 @@ final class PortfolioAgendaEvidence
         $bound = self::slots($ids);
         $periods = [];
         foreach ($this->rows(
-            "SELECT supplier_id, fiscal_year, starts_on, ends_on FROM accounting_periods
-              WHERE supplier_id IN ($bound) ORDER BY fiscal_year DESC",
+            "SELECT supplier_id, fiscal_year, starts_on, ends_on, before_year_change FROM accounting_periods
+              WHERE supplier_id IN ($bound) ORDER BY starts_on DESC",
             $ids,
         ) as $row) {
             $periods[$row['supplier_id']][] = $row;
         }
+        $keys = self::yearKeys($year);
+        $filed = [];
+        foreach ($this->rows(
+            "SELECT DISTINCT supplier_id, period_year FROM tax_submissions
+              WHERE supplier_id IN ($bound) AND form_code = 'dppdp9' AND period_year IN (" . self::slots($keys) . ")
+                AND status IN ('submitted','accepted') AND validation_status <> 'failed'",
+            [...$ids, ...$keys],
+        ) as $row) {
+            $filed[$row['supplier_id']][(int) $row['period_year']] = true;
+        }
         $result = [];
         foreach ($this->rows("SELECT id, fiscal_year_start_month FROM supplier WHERE id IN ($bound)", $ids) as $supplier) {
             $own = $periods[$supplier['id']] ?? [];
-            $stored = array_column($own, 'ends_on', 'fiscal_year')[$year] ?? null;
+            $ends = array_intersect_key(array_column($own, 'ends_on', 'fiscal_year'), array_flip($keys));
+            asort($ends);
+            $open = array_diff_key($ends, $filed[$supplier['id']] ?? []);
+            $key = array_key_first($open) ?? array_key_last($ends) ?? $year;
+            $stored = $ends[$key] ?? null;
             if ($stored === null) {
                 $stored = FiscalCalendar::fromPeriods($own, static fn (): int => max(1, (int) $supplier['fiscal_year_start_month']))
                     ->base()->periodEnd($year);
             }
-            $result[(int) $supplier['id']] = (string) $stored;
+            $result[(int) $supplier['id']] = ['year' => $key, 'ends_on' => (string) $stored];
         }
         return $result;
+    }
+
+    /** @return list<int> označení všech období, která v roce můžou začínat */
+    private static function yearKeys(int $year): array
+    {
+        return array_map(static fn (int $part): int => FiscalPeriodKey::of($year, $part), range(1, FiscalPeriodKey::MAX_PART));
     }
 
     /** Periodicita posledního podaného souhrnného hlášení za předchozí rok. */

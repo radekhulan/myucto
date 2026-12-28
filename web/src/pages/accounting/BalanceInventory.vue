@@ -17,6 +17,7 @@ import ActivationBanner from '@/components/settings/activation/ActivationBanner.
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import OpenItemsListPanel from '@/components/accounting/OpenItemsListPanel.vue'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -260,7 +261,7 @@ async function exportFile(format: 'pdf' | 'xlsx') {
   exporting.value = true
   try {
     const r = await accountingApi.exportReport('/accounting/reports/balance-inventory/export', { period_id: Number(filters.period_id), format })
-    downloadBlob(r.data as unknown as Blob, `inventarizace-uctu-${report.value.period.fiscal_year}.${format}`)
+    downloadBlob(r.data as unknown as Blob, `inventarizace-uctu-${fiscalPeriodLabel(report.value.period.fiscal_year).replace('/', '-')}.${format}`)
   } catch (e: any) {
     toast.error(e?.response?.data?.error?.message || t('common.error'))
   } finally {
@@ -281,7 +282,7 @@ onMounted(async () => {
   try { periods.value = await accountingApi.listPeriods() } catch { periods.value = [] }
   const open = periods.value.filter(p => p.status === 'open' || p.status === 'closing')
   const def = periods.value.find(p => p.id === Number(route.query.period_id)) ?? (open.length
-    ? open.reduce((a, b) => (b.fiscal_year > a.fiscal_year ? b : a))
+    ? open.reduce((a, b) => (b.starts_on > a.starts_on ? b : a))
     : periods.value[0])
   if (def) {
     filters.period_id = def.id
@@ -317,7 +318,7 @@ onMounted(async () => {
           <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.balance_inventory.filter_period') }}</label>
           <select v-model="filters.period_id" @change="load"
             class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
-            <option v-for="p in periods" :key="p.id" :value="p.id">{{ p.fiscal_year }}</option>
+            <option v-for="p in periods" :key="p.id" :value="p.id">{{ fiscalPeriodLabel(p.fiscal_year) }}</option>
           </select>
         </div>
       </div>

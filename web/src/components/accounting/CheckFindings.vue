@@ -11,6 +11,7 @@ import { assessmentCheckRefused } from './nonprofitTax/nonprofitTaxSteps'
 import { useNonprofitTaxFindingText } from './nonprofitTaxFindingText'
 import VatClearingReviewModal from './VatClearingReviewModal.vue'
 import type { VatClearingRange } from '../../api/vatClearing'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 /**
  * Nálezy JEDNÉ kontroly (uzávěrka i měsíční kontrola).
@@ -382,7 +383,7 @@ function fmtScalar(key: string, value: unknown): string {
   }
   // Zůstatek účtu (klíč je kód účtu): MD − Dal se znaménkem, zobrazí se se stranou.
   if (/^\d{3}$/.test(key)) return formatBalance(value)
-  return COUNT_LIKE.test(key) ? String(value) : money.format(value)
+  return COUNT_LIKE.test(key) ? (/year$/.test(key) ? fiscalPeriodLabel(value) : String(value)) : money.format(value)
 }
 
 /**

@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Accounting\Assets\Strategy;
 
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Service\Accounting\Assets\DepreciationContext;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 
 /**
  * Mimořádné odpisy §30a ZDP — bezemisní vozidla pořízená 2024–2028 (Epic F3,
@@ -82,7 +83,7 @@ final class TaxExtraordinaryStrategy implements TaxDepreciationStrategyInterface
         foreach ($schedule as $idx => $full) {
             $byYear[$ctx->calendar->fiscalYearOfMonthIndex($idx)][$idx] = $full;
         }
-        ksort($byYear);
+        uksort($byYear, FiscalPeriodKey::compare(...));
 
         $confirmed = [];
         foreach ($ctx->confirmedEntries as $entry) {
@@ -91,7 +92,7 @@ final class TaxExtraordinaryStrategy implements TaxDepreciationStrategyInterface
             }
         }
 
-        $y1 = $acquisitionYear;
+        $firstYear = $ctx->calendar->shift($acquisitionYear, $ctx->openingTaxYears);
         $m1Limit = (float) ($yearConstants['m1_depreciation_limit'] ?? 2000000.0);
         // Limit 0 = ročník, který strop M1 ještě neznal (zaveden od 2024).
         $m1Active = $ctx->isM1Vehicle && !$ctx->m1LimitException && $m1Limit > 0 && $vc > $m1Limit;
@@ -104,7 +105,7 @@ final class TaxExtraordinaryStrategy implements TaxDepreciationStrategyInterface
         foreach ($byYear as $y => $monthsFull) {
             $zcStart = $vc - $ctx->openingTaxAmount - $sumFull;
 
-            if ($y < $y1 + $ctx->openingTaxYears) {
+            if (FiscalPeriodKey::compare($y, $firstYear) < 0) {
                 // roky kryté opening stavy (R23) — bez řádku, jen posun čerpání limitu §30e
                 foreach ($monthsFull as $full) {
                     $claimed = $m1Active

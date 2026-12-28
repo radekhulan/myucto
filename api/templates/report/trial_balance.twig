@@ -62,7 +62,7 @@
         </td>
         <td style="width:40%;">
             <div class="header-title">Obratová předvaha</div>
-            <div class="header-period">Fiskální rok {{ period.fiscal_year }}</div>
+            <div class="header-period">Fiskální rok {{ period.fiscal_year|period_label }}</div>
             <div class="header-sub">Za období: {{ from|cz_date }} – {{ to|cz_date }}</div>
         </td>
         <td style="width:30%;"></td>

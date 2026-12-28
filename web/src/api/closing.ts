@@ -122,6 +122,15 @@ export interface ClosingPeriod extends Omit<AccountingPeriod, 'status'> {
    * účetního roku (§ 3 odst. 2 ZoÚ, prodloužené první období).
    */
   bounds_options?: FirstPeriodBoundsOptions
+  /** Označení pro uživatele (2026/2 u druhého období téhož roku). */
+  label?: string
+  /** Změna účetního roku a vstup do likvidace: úloha období a co s ním jde udělat. */
+  year_change?: {
+    role: 'before_year_change' | 'before_liquidation' | 'liquidation' | null
+    can_change_year: boolean
+    can_liquidate: boolean
+    can_undo: boolean
+  }
 }
 
 export interface PeriodStatusPayload {
@@ -322,6 +331,8 @@ export interface ClosingState {
   partnership?: 'vos' | 'ks' | null
   /** Účty se zůstatkem po převzaté uzávěrce (blocker closing_taken_over_residual). */
   taken_over_residual_accounts?: string[]
+  /** Navazující období, pokud už je založené (po změně účetního roku i 2026/2). */
+  next_period?: { id: number; fiscal_year: number; starts_on: string; ends_on: string } | null
 }
 
 export type OpeningTakeoverStatus = 'to_create' | 'match' | 'mismatch' | 'unavailable'

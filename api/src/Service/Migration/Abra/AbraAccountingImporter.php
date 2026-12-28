@@ -231,6 +231,7 @@ final class AbraAccountingImporter
             // Tvar účetního roku určuje firma: období ABRA musí padnout do jednoho období
             // firmy (hospodářský rok ABRA do kalendářní firmy ani obráceně nejde).
             try {
+                MigrationPeriods::assertSinglePeriodYear($calendar, $calendar->fiscalYearOfDate((string) $period['starts_on']));
                 MigrationPeriods::assertSourceYear($calendar, [$period['starts_on'], $period['ends_on']], (string) $period['year']);
             } catch (FiscalYearMismatchException $e) {
                 // Kód pro protokol a celá česká hláška s navrženým začátkem roku.

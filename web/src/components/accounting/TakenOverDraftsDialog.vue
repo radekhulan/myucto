@@ -7,6 +7,7 @@ import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { assetsApi, type TakenOverDraftCard, type TakenOverDraftPreview, type TakenOverDraftState } from '@/api/assets'
 import { formatDate, formatMoney } from '@/composables/useFormat'
 import { useToast } from '@/composables/useToast'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 /**
  * Hromadné zařazení převzatých karet majetku v konceptu: náhled po kartách (pokrytí
@@ -98,7 +99,7 @@ const GROUP_BADGE: Record<TakenOverDraftState, string> = {
     <EmptyState v-else-if="!preview || preview.cards.length === 0" dense accent="neutral" icon="box" :title="t('accounting.assets.taken_over.empty')" />
     <template v-else>
       <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm mb-3">
-        <span>{{ t('accounting.assets.taken_over.period', { year: preview.fiscal_year }) }}</span>
+        <span>{{ t('accounting.assets.taken_over.period', { year: fiscalPeriodLabel(preview.fiscal_year) }) }}</span>
         <span>{{ t('accounting.assets.taken_over.booked_551') }}: <span class="font-mono">{{ formatMoney(preview.summary.taken_over_551) }}</span></span>
         <span class="text-success-600">{{ t('accounting.assets.taken_over.group.ready') }}: {{ preview.summary.ready }}</span>
         <span class="text-warning-600">{{ t('accounting.assets.taken_over.group.review') }}: {{ preview.summary.review }}</span>

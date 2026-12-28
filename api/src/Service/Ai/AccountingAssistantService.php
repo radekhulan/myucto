@@ -10,6 +10,7 @@ use MyInvoice\Repository\AccountingFrameworkRepository;
 use MyInvoice\Repository\AccountingModeRepository;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Stock\StockAccountingMethod;
 use MyInvoice\Service\Ai\Assistant\AssistantContext;
 use MyInvoice\Service\Ai\Assistant\AssistantCodeMessages;
@@ -211,7 +212,7 @@ final class AccountingAssistantService
             $context = $evidence->locateInvoice($question);
         }
         $observations = $evidence->prepare($context, function (int $year) use ($supplierId, $taxReturns): ?array {
-            if (!$taxReturns || $year < 2000 || $year > 2100) return null;
+            if (!$taxReturns || !FiscalPeriodKey::isValid($year, 2000, 2100)) return null;
             $stmt = $this->db->pdo()->prepare('SELECT taxpayer_type FROM supplier WHERE id = ?');
             $stmt->execute([$supplierId]);
             $type = $stmt->fetchColumn();

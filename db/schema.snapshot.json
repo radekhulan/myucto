@@ -1448,7 +1448,10 @@
         "2542_payroll_insurance_accounts.sql",
         "2543_purchase_cash_intake.sql",
         "2544_tax_advance_released_payment.sql",
-        "2545_procurement_collation.sql"
+        "2545_procurement_collation.sql",
+        "2546_payroll_journal_period_move.sql",
+        "2547_fx_annual_rate_by_period.sql",
+        "2548_accounting_period_before_year_change.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -2074,6 +2077,7 @@
                 "approved_at": "datetime NULL DEFAULT NULL",
                 "approved_by": "int(11) NULL DEFAULT NULL",
                 "avg_employees": "decimal(9,1) NULL DEFAULT NULL",
+                "before_year_change": "tinyint(1) NOT NULL DEFAULT 0",
                 "closed_at": "datetime NULL DEFAULT NULL",
                 "closed_by": "int(11) NULL DEFAULT NULL",
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
@@ -2102,7 +2106,7 @@
                 "fk_period_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": {
-                "chk_ap_dates_ordered": "`starts_on` < `ends_on`"
+                "chk_ap_dates_ordered": "`starts_on` <= `ends_on`"
             }
         },
         "accounting_receivable_provisions": {
@@ -2440,6 +2444,7 @@
                 "avg_employees": "smallint(5) unsigned NULL DEFAULT NULL",
                 "comparative_from_prior_year": "tinyint(1) NOT NULL DEFAULT 0",
                 "fuel_account_code": "varchar(10) NULL DEFAULT NULL",
+                "fx_annual_period_from": "date NULL DEFAULT NULL",
                 "fx_rate_mode": "enum('daily','fixed_monthly','fixed_annual') NOT NULL DEFAULT 'daily'",
                 "fx_reversal_at_open": "tinyint(1) NOT NULL DEFAULT 1",
                 "locked_until": "date NULL DEFAULT NULL",
@@ -35501,7 +35506,7 @@
         "trg_jmhz_scn_requirement_bi": "BEFORE INSERT ON payroll_jmhz_field_requirements #6e715fb8e1008e6de2eff9edb785606720fa456e",
         "trg_jmhz_scn_requirement_bu": "BEFORE UPDATE ON payroll_jmhz_field_requirements #b71c659e5b0a7a47ecbc804e6ae742279b0b9208",
         "trg_journal_payroll_batch_insert": "BEFORE INSERT ON journal_entries #f75c2f92cf4c2bec4dae140c18d6e95f50264967",
-        "trg_journal_payroll_immutable_update": "BEFORE UPDATE ON journal_entries #3635d1e00151830cb61416104ed79cfa05bc025f",
+        "trg_journal_payroll_immutable_update": "BEFORE UPDATE ON journal_entries #99e4ce122c68b8fe6f949a6e6701089cbd736a57",
         "trg_manual_segment_no_delete": "BEFORE DELETE ON payroll_time_month_manual_segments #eacd078e50e95575ecd8770d51abfb9d64272d9b",
         "trg_manual_segment_no_update": "BEFORE UPDATE ON payroll_time_month_manual_segments #eacd078e50e95575ecd8770d51abfb9d64272d9b",
         "trg_manual_summary_no_delete": "BEFORE DELETE ON payroll_time_month_manual_summaries #c298a320792c37e724ceadeac03bf18304d74f20",

@@ -5,6 +5,11 @@ export function reportYearFromQuery(value: unknown): number | null {
   return typeof value === 'string' && /^(20|21)\d{2}$/.test(value) ? Number(value) : null
 }
 
+/** Označení účetního období z adresy: rok, nebo rok s pořadím druhého období (20262). */
+export function fiscalPeriodFromQuery(value: unknown): number | null {
+  return typeof value === 'string' && /^(20|21)\d{2}[2-9]?$/.test(value) ? Number(value) : null
+}
+
 function monthFromQuery(value: unknown): number | null {
   return typeof value === 'string' && /^(0?[1-9]|1[0-2])$/.test(value) ? Number(value) : null
 }

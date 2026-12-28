@@ -6,6 +6,7 @@ use MyInvoice\Repository\AssetRepository;
 use MyInvoice\Repository\AccountingFrameworkRepository;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Accounting\JournalLineAmount;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Property\Payments\PaymentJournalProof;
@@ -258,7 +259,7 @@ final class CapitalService
         if($row===null)CapitalPolicy::changed();
         $history=[];$cumulative=0;$cost=null;
         foreach($rows as$year){
-            if($year['fiscal_year']>$row['fiscal_year']){if($latest)CapitalPolicy::invalid('Investiční odpisy se zpracovávají chronologicky.');continue;}
+            if(FiscalPeriodKey::compare($year['fiscal_year'],$row['fiscal_year'])>0){if($latest)CapitalPolicy::invalid('Investiční odpisy se zpracovávají chronologicky.');continue;}
             [$native,$nativeCost]=$this->depreciationYear($supplier,$year);
             $cumulative+=$year['amount_cents'];$history[]=$native;if($year['id']===$depreciation)$cost=$nativeCost;
         }
@@ -269,7 +270,7 @@ final class CapitalService
     private function depreciationRows(int $supplier,int $asset):array
     {
         if($this->memo!==null&&isset($this->memo['rows'][$asset]))return $this->memo['rows'][$asset];
-        $q=$this->db->pdo()->prepare("SELECT id,amount,fiscal_year FROM depreciation_entries WHERE supplier_id=? AND asset_id=? AND kind='accounting' AND status='posted' ORDER BY fiscal_year,id".$this->forUpdate());
+        $q=$this->db->pdo()->prepare("SELECT id,amount,fiscal_year FROM depreciation_entries WHERE supplier_id=? AND asset_id=? AND kind='accounting' AND status='posted' ORDER BY ".FiscalPeriodKey::sqlOrdinal('fiscal_year').",id".$this->forUpdate());
         $q->execute([$supplier,$asset]);
         $rows=[];
         foreach($q->fetchAll(PDO::FETCH_ASSOC)as$row)$rows[(int)$row['id']]=['id'=>(int)$row['id'],'fiscal_year'=>(int)$row['fiscal_year'],'amount_cents'=>JournalLineAmount::cents($row['amount'])];

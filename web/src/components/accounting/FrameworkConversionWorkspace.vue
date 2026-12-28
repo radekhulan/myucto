@@ -7,6 +7,7 @@ import { formDateInput as dateInput, formInput as input, formLabel, formTextarea
 import { formatDate, formatMoney, formatMoneyMinor } from '@/composables/useFormat'
 import FrameworkConversionDecision from './FrameworkConversionDecision.vue'
 import { frameworkConversionApi as api, type CancellationReview, type ConversionChoices, type ConversionCommand, type ConversionDefinition, type ConversionMapping, type ConversionPage, type ConversionReview } from '@/api/frameworkConversion'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 const props = defineProps<{ supplier: number }>()
 const { t } = useI18n()
 const label = (key: string) => t(`frameworkConversion.${key}`)
@@ -26,7 +27,7 @@ const boundary = computed(() => page.value.periods.find(p => Number(p.id) === Nu
 const sources = computed(() => page.value.periods.filter(p => ['closed','reviewed','approved'].includes(p.status)))
 const targets = computed(() => page.value.periods.filter(p => p.status === 'open'))
 function periodLabel(period: { fiscal_year: number | string; starts_on: string; ends_on: string }) {
- return `${period.fiscal_year} (${formatDate(period.starts_on)} – ${formatDate(period.ends_on)})`
+ return `${fiscalPeriodLabel(period.fiscal_year)} (${formatDate(period.starts_on)} – ${formatDate(period.ends_on)})`
 }
 function message(e: unknown) {
  const response = (e as { response?: { status?: number; data?: { error?: { code?: string } } } }).response

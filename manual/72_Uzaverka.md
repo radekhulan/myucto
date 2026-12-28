@@ -50,12 +50,33 @@
 
 **Jak poznáte, že je hotovo:** Období je v tabulce se stavem **Otevřené**.
 
-**Návrat z hospodářského roku na kalendářní.** Po posledním hospodářském roce založte přechodné období do konce kalendářního roku,
-například po období 1. 7. 2024 až 30. 6. 2025 období 1. 7. až 31. 12. 2025 s účetním rokem 2025. Další období už aplikace nabízí
-a zakládá od 1. ledna. Za přechodné období se podává přiznání typu **L** vždy do tří měsíců od jeho konce (§ 38ma odst. 2 zákona o daních z příjmů), není to ale zdaňovací období: roční daňový odpis majetku
-evidovaného na jeho začátku je poloviční (§ 26 odst. 7 zákona o daních z příjmů) a do lhůty pro odečet ztráty se nepočítá.
-Opačnou změnu, z kalendářního roku na hospodářský, zatím aplikace vést neumí: přechodné období i první hospodářský rok by začínaly
-v témže kalendářním roce a měly by stejné označení. Totéž platí pro období ukončené během roku, například před vstupem do likvidace.
+**Změna účetního roku.** Přechod z kalendářního roku na hospodářský, návrat zpět i změnu začátku hospodářského roku provede
+správce u posledního otevřeného období akcí **Změnit účetní rok**:
+
+1. V poli **Poslední den období před změnou** vyberte konec měsíce. Období může být zkrácené, nebo naopak delší než dvanáct měsíců (nejvýš 23), pak je jedním zdaňovacím obdobím (§ 21a písm. d) zákona o daních z příjmů).
+2. Zkontrolujte náhled obou období a potvrďte. Zápisy po zvoleném dni přejdou do navazujícího účetního roku beze změny, čísla dokladů zůstanou.
+
+Záměr oznamte správci daně aspoň 3 měsíce předem, nejpozději však 3 měsíce před koncem dosavadního účetního roku, podle toho, co nastane dřív. Bez
+oznámení se účetní rok nezmění (§ 3 odst. 5 zákona o účetnictví). Za období před změnou se podává přiznání typu **L** do tří měsíců
+od jeho konce a lhůtu prodloužit nejde (§ 38ma odst. 2 zákona o daních z příjmů). Zkrácené období není zdaňovacím obdobím: roční daňový
+odpis majetku evidovaného na jeho začátku je poloviční (§ 26 odst. 7 zákona o daních z příjmů) a do lhůty pro odečet ztráty se nepočítá.
+Zálohy na daň z předchozího přiznání zůstanou u období před změnou až do lhůty pro jeho přiznání, později splatné převezme navazující rok. Lhůta pro podání zadaná ručně v rozpracovaném přiznání
+za období, jehož konec se změnou nebo vrácením změny posune, se zruší. Pokud platí jiná než zákonná lhůta, zadejte ji v přiznání znovu.
+Převod z Premieru, Money S3, ABRA Flexi a Stereo NX umí jen jedno účetní období na rok a u firmy se dvěma obdobími v roce se zastaví:
+změnu nejprve vraťte, spusťte převod a změnu proveďte znovu.
+Fyzická osoba účetní rok změnit nemůže, jejím zdaňovacím obdobím je vždy kalendářní rok (§ 16b zákona o daních z příjmů).
+
+**Vstup do likvidace.** Akcí **Vstup do likvidace** u otevřeného období zadejte den vstupu. Období skončí dnem předtím, zbytek účetního
+roku je samostatné období a firma dostane v nastavení stav **V likvidaci**. Ke dni před vstupem uzavřete knihy a sestavte účetní závěrku,
+zahajovací rozvahu sestavte ke dni vstupu (§ 17 zákona o účetnictví). Za část roku před vstupem se podává přiznání typu **B** do 30 dnů
+ode dne vstupu (§ 240c daňového řádu), za zbytek roku typ **C**. Přiznání o likvidačním zůstatku aplikace nesestavuje.
+
+**Dvě období v jednom roce.** Začínají-li v témže kalendářním roce dvě období, druhé má označení s pořadím, například **2026/2**. Číselné řady
+dokladů se řídí kalendářním rokem, takže číslování ve druhém období pokračuje.
+
+**Vrácení změny.** Akce **Vrátit změnu účetního roku** nebo **Vrátit vstup do likvidace** je u období před změnou. Změna i vrácení jdou jen do doby, než je
+za některé z obou období uzamčené přiznání, odpisy nebo uzávěrka. Hláška řekne, co nejprve zrušit
+a ve kterém období. Vrácením se zruší rozpracované přiznání navazujícího období, úpravy základu daně u spojených osob přejdou do obnoveného období.
 
 Aplikace kontroluje, že začátek je dřív než konec, že pro daný rok ještě jiné období není a že se období nepřekrývá s žádným existujícím obdobím firmy.
 

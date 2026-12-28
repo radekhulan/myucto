@@ -358,7 +358,7 @@ Klíčová část detailu je **Plán odpisů** se záložkami **Daňové** a **�
 - **Potvrzeno** (daňová záložka) nebo **Zaúčtováno** (účetní záložka) - rok už má reálný záznam v databázi (u účetní záložky i zápis
   v deníku).
 
-Řádky mohou nést značky **Půlodpis §26/7** (půlodpis v roce vyřazení nebo v přechodném období před návratem z hospodářského roku na kalendářní) a **Přerušeno §26/8** (viz [§ 28.12.9](#28129-preruseni-danoveho-odpisu)).
+Řádky mohou nést značky **Půlodpis §26/7** (půlodpis v roce vyřazení, v období před změnou účetního roku a v částech roku před vstupem do likvidace a po něm) a **Přerušeno §26/8** (viz [§ 28.12.9](#28129-preruseni-danoveho-odpisu)).
 U mimořádných odpisů (§ 30a) a u účetních odpisů se dá řádek roku **rozkliknout** (**Měsíční rozpis**). Pod tabulkou je poznámka
 o znění zákona, ke kterému jsou sazby v systému vedené.
 

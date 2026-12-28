@@ -290,6 +290,30 @@ final class PortfolioAgendaTest extends TestCase
         ], array_column($agendas['tax_advances']['periods'], 'source_link'));
     }
 
+    /** Dvě období začaly v témže roce: agenda vede na první nepodané a hotová je, až jsou podaná obě. */
+    public function testCorporateTaxCoversBothPeriodsOfTheYear(): void
+    {
+        $this->agendas->saveRule($this->request, $this->companyA, 'corporate_tax', $this->rule('yearly'));
+        foreach ([[2086, '2086-01-01', '2086-12-31'], [2087, '2087-01-01', '2087-06-30'], [20872, '2087-07-01', '2088-06-30']] as $period) {
+            $this->pdo->prepare("INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status) VALUES (?, ?, ?, ?, 'open')")
+                ->execute([$this->companyA, ...$period]);
+        }
+        $agenda = function (): array {
+            $period = $this->board()['companies'][0]['agendas']['corporate_tax']['periods'][0];
+            return [$period['computed_deadline'], $period['completed']];
+        };
+        // Před změnou roku tři měsíce bez prodloužení (§ 38ma odst. 2 ZDP).
+        self::assertSame(['2087-10-01', false], $agenda());
+        self::assertSame('/reports/income-tax?year=2087', $this->board()['companies'][0]['agendas']['corporate_tax']['periods'][0]['source_link']);
+        $this->filing('dppdp9', null, null, 'accepted');
+        self::assertSame(['2088-11-01', false], $agenda(), 'Čtyři měsíce po 30. 6. 2088, 1. 11. 2088 je pondělí.');
+        self::assertSame('/reports/income-tax?year=20872', $this->board()['companies'][0]['agendas']['corporate_tax']['periods'][0]['source_link']);
+        $this->pdo->prepare("UPDATE tax_submissions SET period_year = 20872 WHERE supplier_id = ? AND form_code = 'dppdp9'")->execute([$this->companyA]);
+        self::assertFalse($agenda()[1]);
+        $this->filing('dppdp9', null, null, 'accepted');
+        self::assertTrue($agenda()[1]);
+    }
+
     private function role(string $key): int
     {
         $statement = $this->pdo->prepare('SELECT id FROM roles WHERE system_key = ?');

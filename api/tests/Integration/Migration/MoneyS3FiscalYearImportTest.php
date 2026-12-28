@@ -101,6 +101,20 @@ final class MoneyS3FiscalYearImportTest extends MoneyS3ImportTestCase
         self::assertSame([], $this->periods($supplierId), 'zastavený převod nezakládá období');
     }
 
+    /** Dvě období v jednom roce (změna účetního roku) převod neumí, zastaví se s postupem pro uživatele a nic nezapíše. */
+    public function testCompanyWithTwoPeriodsInOneYearStops(): void
+    {
+        $supplierId = $this->supplier();
+        $periods = new AccountingPeriodRepository($this->db);
+        $periods->create($supplierId, 2025, '2025-01-01', '2025-07-31');
+        $periods->create($supplierId, 20252, '2025-08-01', '2026-07-31');
+        $protocol = $this->importer->run($supplierId, $this->userId, $this->fiscalBackup(), new ImportOptions(ImportOptions::MODE_IMPORT, true));
+        self::assertStringContainsString('v roce 2025 dvě účetní období', $this->explain($protocol));
+        $count = $this->db->pdo()->prepare('SELECT COUNT(*) FROM journal_entries WHERE supplier_id = ?');
+        $count->execute([$supplierId]);
+        self::assertSame(0, (int) $count->fetchColumn());
+    }
+
     /**
      * Firma vzniklá během hospodářského roku: první období začíná dnem vzniku (první zápis
      * deníku, nebo výslovně zadané datum) a končí koncem hospodářského roku.

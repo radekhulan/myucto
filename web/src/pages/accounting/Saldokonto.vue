@@ -26,6 +26,7 @@ import { useAuthStore } from '@/stores/auth'
 import { ADVANCE_ACCOUNTS, SUGGEST_ACCOUNTS, isAdvanceAccount, isOffsetable, isSettleable, type SaldoSettleTarget } from '@/components/accounting/saldoSettle'
 import { balancedOffsetDocs, offsetRoute } from '@/components/accounting/offsetLink'
 import SaldoAdvanceIssues from '@/components/accounting/SaldoAdvanceIssues.vue'
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
 const SaldoSettleDialog = defineAsyncComponent(() => import('@/components/accounting/SaldoSettleDialog.vue'))
 const SaldoAdvanceSettleDialog = defineAsyncComponent(() => import('@/components/accounting/SaldoAdvanceSettleDialog.vue'))
@@ -484,7 +485,7 @@ onMounted(async () => {
   const { periodId } = applyQuery()
   const open = periods.value.filter(p => p.status === 'open')
   const def = open.length
-    ? open.reduce((a, b) => (b.fiscal_year > a.fiscal_year ? b : a))
+    ? open.reduce((a, b) => (b.starts_on > a.starts_on ? b : a))
     : periods.value[0]
   // Období z adresy jen tehdy, když opravdu existuje — jinak by překlep v odkazu
   // shodil načtení na 404 místo toho, aby stránka ukázala výchozí rok.
@@ -540,7 +541,7 @@ onMounted(async () => {
           <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.saldo.filter_period') }}</label>
           <select v-model="filters.period_id" @change="load"
             class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
-            <option v-for="p in periods" :key="p.id" :value="p.id">{{ p.fiscal_year }}</option>
+            <option v-for="p in periods" :key="p.id" :value="p.id">{{ fiscalPeriodLabel(p.fiscal_year) }}</option>
           </select>
         </div>
         <div>
@@ -593,12 +594,12 @@ onMounted(async () => {
       </div>
       <div v-if="asOfPeriodNote" class="mt-3 flex flex-wrap items-center gap-2 text-xs px-3 py-2 rounded-md bg-warning-50 text-warning-700 border border-warning-500/30">
         <span v-if="asOfPeriodNote.kind === 'different'">
-          {{ t('accounting.saldo.period_mismatch_hint', { fiscal_year: asOfPeriodNote.period.fiscal_year }) }}
+          {{ t('accounting.saldo.period_mismatch_hint', { fiscal_year: fiscalPeriodLabel(asOfPeriodNote.period.fiscal_year) }) }}
         </span>
         <span v-else>{{ t('accounting.saldo.period_missing_hint') }}</span>
         <button v-if="asOfPeriodNote.kind === 'different'" type="button" @click="switchToAsOfPeriod"
           :class="[btnOutline('warning'), 'h-7 px-2 text-xs']">
-          {{ t('accounting.saldo.period_mismatch_switch', { fiscal_year: asOfPeriodNote.period.fiscal_year }) }}
+          {{ t('accounting.saldo.period_mismatch_switch', { fiscal_year: fiscalPeriodLabel(asOfPeriodNote.period.fiscal_year) }) }}
         </button>
       </div>
     </div>

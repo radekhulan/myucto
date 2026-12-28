@@ -10,6 +10,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Repository\TaxReturnRepository;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 
 /**
  * Featura A — „Rekonciliace proti PODANÉMU přiznání" (`private/REAL_data_followup_UX.md` §A,
@@ -73,10 +74,10 @@ final class DppoReconciliationService
             throw new TaxReturnException(
                 'reconcile_year_mismatch',
                 sprintf(
-                    'Nahrané přiznání je za rok %d, ale porovnáváš rok %d — nahraj přiznání za rok %d.',
-                    $uploadedYear,
-                    $year,
-                    $year
+                    'Nahrané přiznání je za rok %s, ale porovnáváš rok %s — nahraj přiznání za rok %s.',
+                    FiscalPeriodKey::label($uploadedYear),
+                    FiscalPeriodKey::label($year),
+                    FiscalPeriodKey::label($year)
                 ),
                 422
             );

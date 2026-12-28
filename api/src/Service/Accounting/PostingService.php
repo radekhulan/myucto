@@ -537,7 +537,7 @@ final class PostingService
             }
             if ($period === null) throw $this->noPeriodException($supplierId, $entryDate, 'Pro datum ' . $entryDate . ' neexistuje účetní období.');
             if ($period['status'] !== 'open') {
-                throw new PostingException('period_not_open', 'Účetní období ' . $period['fiscal_year'] . ' je ve stavu "' . $period['status'] . '" — do uzavřeného období nelze účtovat (§35 ZoÚ).');
+                throw new PostingException('period_not_open', 'Účetní období ' . FiscalPeriodKey::label((int) $period['fiscal_year']) . ' je ve stavu "' . $period['status'] . '" — do uzavřeného období nelze účtovat (§35 ZoÚ).');
             }
             $periodStatuses[(int) $period['id']] = (string) $period['status'];
             $periods[$entryDate] = $period;
@@ -688,7 +688,7 @@ final class PostingService
             if (!in_array($period['status'], $allowedStatuses, true)) {
                 throw new PostingException(
                     'period_not_open',
-                    'Účetní období ' . $period['fiscal_year'] . ' je ve stavu "' . $period['status']
+                    'Účetní období ' . FiscalPeriodKey::label((int) $period['fiscal_year']) . ' je ve stavu "' . $period['status']
                         . '" — do uzavřeného období nelze účtovat (§35 ZoÚ).',
                 );
             }

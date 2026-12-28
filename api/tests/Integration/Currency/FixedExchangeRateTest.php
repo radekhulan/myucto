@@ -119,6 +119,60 @@ final class FixedExchangeRateTest extends TestCase
         self::assertNull($this->service->resolve($this->supplierId, 'EUR', new DateTimeImmutable(self::YEAR . '-04-15')));
     }
 
+    /** Roční pevný kurz platí celé účetní období (§ 24 odst. 7 ZoÚ), ne kalendářní rok, a stanoví se k jeho prvnímu dni. */
+    public function testAnnualRateFollowsAccountingPeriod(): void
+    {
+        $y = self::YEAR;
+        $periods = new \MyInvoice\Repository\AccountingPeriodRepository($this->db);
+        $periods->create($this->supplierId, $y - 1, ($y - 1) . '-01-01', ($y - 1) . '-12-31');
+        $periods->create($this->supplierId, $y, "$y-01-01", "$y-06-30");
+        $periods->create($this->supplierId, $y * 10 + 2, "$y-07-01", ($y + 1) . '-06-30');
+        $this->settings->setFxRateMode($this->supplierId, 'fixed_annual');
+        foreach ([$y - 1 => 24.0, $y => 25.0, $y * 10 + 2 => 26.0] as $key => $rate) {
+            $this->rates->upsert($this->supplierId, 'EUR', $key, 0, $rate, 'manual');
+        }
+        $resolve = fn (string $date): array => array_values(array_intersect_key($this->service->resolve($this->supplierId, 'EUR', new DateTimeImmutable($date)) ?? [], ['rate' => 1, 'rate_date' => 1]));
+        self::assertSame([24.0, ($y - 1) . '-01-01'], $resolve(($y - 1) . '-12-31'));
+        self::assertSame([25.0, "$y-01-01"], $resolve("$y-06-30"));
+        self::assertSame([26.0, "$y-07-01"], $resolve("$y-07-01"));
+        self::assertSame([26.0, "$y-07-01"], $resolve(($y + 1) . '-03-15'), 'Kurz se v polovině hospodářského roku nemění.');
+        self::assertSame([], $resolve(($y + 1) . '-07-01'), 'Další období kurz nemá.');
+        self::assertSame([$y * 10 + 2, $y, $y - 1], array_column($this->rates->list($this->supplierId), 'fiscal_year'));
+    }
+
+    /** Firma s ročními kurzy podle kalendářních let: do zvoleného období beze změny, od něj podle období. */
+    public function testAnnualRateByPeriodStartsFromChosenPeriod(): void
+    {
+        $y = self::YEAR;
+        $this->db->pdo()->prepare('UPDATE supplier SET fiscal_year_start_month = 7 WHERE id = ?')->execute([$this->supplierId]);
+        $this->settings->setFxRateMode($this->supplierId, 'fixed_annual');
+        $this->rates->upsert($this->supplierId, 'EUR', $y - 1, 0, 24.0, 'manual');
+        $this->rates->upsert($this->supplierId, 'EUR', $y, 0, 25.0, 'manual');
+        $rate = fn (string $date): ?float => $this->service->resolve($this->supplierId, 'EUR', new DateTimeImmutable($date))['rate'] ?? null;
+
+        $this->settings->setFxAnnualPeriodFrom($this->supplierId, AccountingSupplierSettingsRepository::FX_ANNUAL_UNDECIDED);
+        self::assertSame([24.0, 25.0, 25.0, null], [$rate(($y - 1) . '-12-31'), $rate("$y-01-01"), $rate("$y-08-01"), $rate(($y + 1) . '-02-01')], 'Nezvoleno = kalendářní rok.');
+        $this->settings->setFxAnnualPeriodFrom($this->supplierId, "$y-07-01");
+        self::assertSame([24.0, 25.0, 25.0, 25.0], [$rate(($y - 1) . '-12-31'), $rate("$y-01-01"), $rate("$y-08-01"), $rate(($y + 1) . '-02-01')]);
+        $this->settings->setFxAnnualPeriodFrom($this->supplierId, ($y - 1) . '-07-01');
+        self::assertSame(24.0, $rate("$y-01-01"));
+    }
+
+    /** Firma s kalendářním rokem a měsíční kurz: žádná změna. */
+    public function testCalendarYearAndMonthlyRateStayTheSame(): void
+    {
+        $y = self::YEAR;
+        $this->settings->setFxRateMode($this->supplierId, 'fixed_annual');
+        $this->rates->upsert($this->supplierId, 'EUR', $y, 0, 25.0, 'manual');
+        foreach (["$y-01-01", "$y-06-15", "$y-12-31"] as $day) {
+            self::assertSame("$y-01-01", $this->service->resolve($this->supplierId, 'EUR', new DateTimeImmutable($day))['rate_date'] ?? null);
+        }
+        $this->db->pdo()->prepare('UPDATE supplier SET fiscal_year_start_month = 7 WHERE id = ?')->execute([$this->supplierId]);
+        $this->settings->setFxRateMode($this->supplierId, 'fixed_monthly');
+        $this->rates->upsert($this->supplierId, 'EUR', $y, 2, 23.0, 'manual');
+        self::assertSame([23.0, "$y-02-01"], array_values(array_intersect_key($this->service->resolve($this->supplierId, 'EUR', new DateTimeImmutable("$y-02-10")) ?? [], ['rate' => 1, 'rate_date' => 1])));
+    }
+
     public function testApplierWritesFixedRateInsteadOfCnb(): void
     {
         $this->rates->upsert($this->supplierId, 'EUR', self::YEAR, 3, 24.000000, 'manual');

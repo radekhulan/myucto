@@ -367,6 +367,72 @@ final class CrmTaxCalendarTest extends TestCase
         }
     }
 
+    /**
+     * Přiznání za ještě běžící rok 2026 s výhledem 365 dnů: 1. 4. 2027 je čtvrtek, 1. 5. 2027 sobota (posun na pondělí 3. 5.),
+     * 1. 7. 2027 čtvrtek. Šestiměsíční termín vidí jen firma s daňovým poradcem nebo povinným auditem.
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith(['po', null, []])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['fo', null, []])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['po', '4c', ['2027-07-01']])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['fo', '4b', ['2027-07-01']])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['po', 'audit', ['2027-07-01']])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['po', '7a', []])]
+    public function testRunningYearAndSixMonthDeadline(string $taxpayer, ?string $reason, array $extended): void
+    {
+        $this->configure('monthly', $taxpayer);
+        $pdo = $this->db->pdo();
+        $pdo->prepare('DELETE FROM accounting_periods WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $pdo->prepare('DELETE FROM supplier_tax_representation_history WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $pdo->prepare('INSERT INTO accounting_supplier_settings (supplier_id, statutory_audit) VALUES (?, ?) ON DUPLICATE KEY UPDATE statutory_audit = VALUES(statutory_audit)')
+            ->execute([$this->supplierId, $reason === 'audit' ? 1 : 0]);
+        if ($reason !== null && $reason !== 'audit') {
+            $pdo->prepare("INSERT INTO supplier_tax_representation_history (supplier_id, effective_from, represented, representative_type, representative_code,
+                    representative_first_name, representative_last_name, representative_company_name, representative_ev_number) VALUES (?, '2026-01-01', 1, ?, ?, 'Jan', 'Vzorný', 'Vzorová poradna', '1234')")
+                ->execute([$this->supplierId, $taxpayer === 'po' ? 'P' : 'F', $reason]);
+        }
+        $income = fn (string $today, int $days): array => array_values(array_filter($this->crm->taxCalendarItems($this->supplierId, new \DateTimeImmutable($today), $days),
+            static fn (array $item): bool => $item['type'] === 'income_tax_deadline'));
+
+        $items = $income('2026-12-28', 365);
+        self::assertSame(['2027-04-01', '2027-05-03', ...$extended], array_column($items, 'deadline'));
+        self::assertSame([2026], array_values(array_unique(array_column(array_column($items, 'period'), 'year'))));
+        self::assertSame($extended === [] ? [] : ['advisor_or_audit'], array_column($items, 'condition'), 'Podmínku nese jen šestiměsíční termín.');
+        self::assertSame($extended === [] ? [] : ['/admin/settings?tab=accounting'], array_column($items, 'condition_link'));
+        self::assertSame([], $income('2026-12-28', 60), 'V běžném okně přehledu na konci roku nic nepřibude.');
+        self::assertSame($extended, array_column($income('2027-06-15', 60), 'deadline'), 'Po uplynutí kratších lhůt zbude jen šestiměsíční.');
+
+        if ($taxpayer === 'po' && $extended !== []) {
+            $pdo->prepare("INSERT INTO income_tax_returns (supplier_id, year, taxpayer_type, variant, variant_seq, inputs) VALUES (?, 2026, 'po', 'radne', 1, ?)")
+                ->execute([$this->supplierId, json_encode(['filing_deadline' => '2027-06-30'])]);
+            $confirmed = $income('2027-06-15', 60);
+            self::assertSame([['2027-06-30', null]], array_map(static fn (array $i): array => [$i['deadline'], $i['condition'] ?? null], $confirmed), 'Zadaná lhůta platí bez podmínky.');
+        }
+    }
+
+    /** Období před změnou roku má jedinou lhůtu 3 měsíce, část před vstupem do likvidace 30 dnů; poradce je neprodlouží. */
+    public function testFixedDeadlinesOfChangedYear(): void
+    {
+        $this->configure('monthly', 'po');
+        $pdo = $this->db->pdo();
+        $pdo->prepare('DELETE FROM accounting_periods WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $pdo->prepare('INSERT INTO accounting_supplier_settings (supplier_id, statutory_audit) VALUES (?, 1) ON DUPLICATE KEY UPDATE statutory_audit = 1')->execute([$this->supplierId]);
+        $periods = new \MyInvoice\Repository\AccountingPeriodRepository($this->db);
+        $periods->create($this->supplierId, 2025, '2025-01-01', '2025-12-31');
+        $first = $periods->create($this->supplierId, 2026, '2026-01-01', '2026-06-30');
+        $second = $periods->create($this->supplierId, 20262, '2026-07-01', '2027-06-30');
+        $deadlines = fn (string $today): array => array_values(array_map(static fn (array $i): array => [$i['period']['year'], $i['deadline'], $i['condition'] ?? null, $i['link']],
+            array_filter($this->crm->taxCalendarItems($this->supplierId, new \DateTimeImmutable($today), 40), static fn (array $i): bool => $i['type'] === 'income_tax_deadline')));
+
+        self::assertSame([[2026, '2026-10-01', null, '/reports/income-tax?year=2026']], $deadlines('2026-09-15'));
+        // Hospodářský rok do 30. 6. 2027: 1. 10. 2027, 1. 11. 2027 a s auditem 3. 1. 2028 (1. 1. svátek a sobota).
+        self::assertSame([[20262, '2027-10-01', null, '/reports/income-tax?year=20262']], $deadlines('2027-09-15'));
+        self::assertSame([[20262, '2028-01-03', 'advisor_or_audit', '/reports/income-tax?year=20262']], $deadlines('2027-12-15'));
+
+        $pdo->prepare('UPDATE accounting_periods SET ends_on = ? WHERE id = ?')->execute(['2026-04-14', $first]);
+        $pdo->prepare('UPDATE accounting_periods SET starts_on = ?, ends_on = ? WHERE id = ?')->execute(['2026-04-15', '2026-12-31', $second]);
+        self::assertContains([2026, '2026-05-15', null, '/reports/income-tax?year=2026'], $deadlines('2026-05-05'));
+    }
+
     public function testShLinksKeepMonthlyPeriodForQuarterlyPayerInCalendarAndActions(): void
     {
         $this->configure('quarterly', 'po');

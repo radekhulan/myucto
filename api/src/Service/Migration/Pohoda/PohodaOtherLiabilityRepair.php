@@ -797,9 +797,10 @@ final class PohodaOtherLiabilityRepair
         }
         $cacheKey = $supplierId . '|' . $year . '|' . count($index);
         if (!isset($this->agendaIndexes[$cacheKey])) {
-            $yearStart = $this->periods->fiscalCalendar($supplierId)->periodStart($year);
+            $calendar = $this->periods->fiscalCalendar($supplierId);
+            [$yearStart, $previousYear] = [$calendar->periodStart($year), $calendar->before($year)];
             $this->agendaIndexes = [$cacheKey => array_map(static fn (array $entries): array =>
-                DocumentLinker::agendaEntries($entries, $year, $yearStart), $index)];
+                DocumentLinker::agendaEntries($entries, $year, $yearStart, previousYear: $previousYear), $index)];
         }
         return $this->agendaIndexes[$cacheKey];
     }

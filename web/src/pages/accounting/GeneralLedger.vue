@@ -33,7 +33,7 @@ import { errorResponseData } from '@/utils/downloadFile'
 import ActivationBanner from '@/components/settings/activation/ActivationBanner.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { usePaneDom } from '@/composables/usePaneDom'
-import { allAccountingPeriodsRange, findAccountingPeriod } from '@/utils/accountingPeriod'
+import { allAccountingPeriodsRange, findAccountingPeriod, fiscalPeriodLabel } from '@/utils/accountingPeriod'
 import DateInput from '@/components/ui/DateInput.vue'
 import DimensionReportFilters from '@/components/dimensions/DimensionReportFilters.vue'
 import { dimensionValueIdsParam, parseDimensionValueIds } from '@/utils/dimensionFilter'
@@ -491,7 +491,7 @@ async function exportFile(format: 'pdf' | 'xlsx') {
       // Vynechání stornovaných zápisů server přijme jen u rozpisu dokladů.
       without_reversed: exportOptions.include_documents && exportOptions.without_reversed ? 1 : 0,
     })
-    const label = report.value.all_periods ? 'vse' : report.value.period?.fiscal_year
+    const label = report.value.all_periods ? 'vse' : fiscalPeriodLabel(report.value.period?.fiscal_year).replace('/', '-')
     const suffix = exportOptions.include_documents && exportOptions.without_reversed ? '-bez-storna' : ''
     downloadBlob(r.data as unknown as Blob, `hlavni-kniha-${exportOptions.include_documents ? 'doklady-' : ''}${label}${suffix}.${format}`)
     showExport.value = false
@@ -635,7 +635,7 @@ onMounted(async () => {
   if (Object.keys(route.query).length === 0 && await saved.applyDefaultIfAny()) return
   const open = periods.value.filter(p => p.status === 'open')
   const def = open.length
-    ? open.reduce((a, b) => (b.fiscal_year > a.fiscal_year ? b : a))
+    ? open.reduce((a, b) => (b.starts_on > a.starts_on ? b : a))
     : periods.value[0]
   // Drill-down z karty účtu / jiné sestavy — období, rozsah i rozpad analytik
   // z URL mají přednost před výchozím otevřeným obdobím.
@@ -739,7 +739,7 @@ onMounted(async () => {
           <select v-model="filters.period_id" @change="onPeriodChange"
             class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
             <option value="">{{ t('accounting.general_ledger.all_periods') }}</option>
-            <option v-for="p in periods" :key="p.id" :value="p.id">{{ p.fiscal_year }}</option>
+            <option v-for="p in periods" :key="p.id" :value="p.id">{{ fiscalPeriodLabel(p.fiscal_year) }}</option>
           </select>
         </div>
         <div>

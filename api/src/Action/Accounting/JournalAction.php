@@ -25,6 +25,7 @@ use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\Closing\DocumentSeriesService;
 use MyInvoice\Service\Accounting\Dimension\DimensionException;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Accounting\JournalListExtras;
 use MyInvoice\Service\Accounting\Bank\BankPostingService;
 use MyInvoice\Service\Accounting\AutomationProvenanceService;
@@ -1448,18 +1449,20 @@ final class JournalAction
                             is_paused, is_half, months_count, detail, status
                        FROM depreciation_entries
                       WHERE supplier_id = ? AND asset_id = ?
-                      ORDER BY fiscal_year, kind
+                      ORDER BY ' . FiscalPeriodKey::sqlOrdinal('fiscal_year') . ', kind
                       FOR UPDATE'
                 );
                 $yearRows->execute([$supplierId, $assetId]);
                 $allDepreciationRows = $yearRows->fetchAll(\PDO::FETCH_ASSOC) ?: [];
-                $lastYear = max(array_map(static fn (array $row): int => (int) $row['fiscal_year'], $allDepreciationRows));
-                if ($lastYear > $fiscalYear) {
+                $depreciationYears = array_map(static fn (array $row): int => (int) $row['fiscal_year'], $allDepreciationRows);
+                usort($depreciationYears, FiscalPeriodKey::compare(...));
+                $lastYear = $depreciationYears[array_key_last($depreciationYears)];
+                if (FiscalPeriodKey::compare($lastYear, $fiscalYear) > 0) {
                     if ($ownTx) $pdo->rollBack();
                     return Json::error(
                         $response,
                         'later_year_confirmed',
-                        'Existuje potvrzený odpis pozdějšího roku (' . $lastYear . ') — mažte roky odzadu.',
+                        'Existuje potvrzený odpis pozdějšího roku (' . FiscalPeriodKey::label($lastYear) . ') — mažte roky odzadu.',
                         409,
                     );
                 }

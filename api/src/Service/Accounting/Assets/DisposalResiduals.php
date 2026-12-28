@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\AssetRepository;
 use MyInvoice\Repository\DepreciationEntryRepository;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 
 /**
  * Účetní a daňová zůstatková cena majetku vyřazeného v období. Jediné místo, kde se
@@ -127,7 +128,7 @@ final class DisposalResiduals
                         AND ai.completed_on <= a.disposal_date) AS improvements_total,
                     (SELECT de.residual_value_end FROM depreciation_entries de
                       WHERE de.supplier_id = a.supplier_id AND de.asset_id = a.id AND de.kind = \'tax\'
-                      ORDER BY de.fiscal_year DESC LIMIT 1) AS tax_residual,
+                      ORDER BY ' . FiscalPeriodKey::sqlOrdinal('de.fiscal_year') . ' DESC LIMIT 1) AS tax_residual,
                     (SELECT COALESCE(SUM(de.amount), 0) FROM depreciation_entries de
                       WHERE de.supplier_id = a.supplier_id AND de.asset_id = a.id AND de.kind = \'accounting\') AS accounting_total,
                     (SELECT SUM(jl.signed_amount)

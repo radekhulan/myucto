@@ -9,6 +9,7 @@ use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingSupplierSettingsRepository;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Vat\FiledVatPeriodLookup;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
@@ -124,7 +125,7 @@ final class PeriodLockAction
         $closed->execute([$supplierId, $before, $from, $from]);
         $year = $closed->fetchColumn();
         if ($year !== false) {
-            return ['period_lock_closed_period', 'Zámek nejde posunout zpět do uzavřeného účetního období ' . $year . '. Posun zpět přes uzavřené období smí jen správce.'];
+            return ['period_lock_closed_period', 'Zámek nejde posunout zpět do uzavřeného účetního období ' . FiscalPeriodKey::label($year) . '. Posun zpět přes uzavřené období smí jen správce.'];
         }
 
         if ($from === null) {

@@ -110,7 +110,8 @@ final class TaxAdvanceScheduleService
     private const FU_PREFIX_DPFO = \MyInvoice\Service\Tax\TaxOfficeBankAccounts::PREFIX_DPFO;
 
     /**
-     * Vygeneruje předpisy záloh z finalizovaného přiznání za rok $year na období $year+1.
+     * Vygeneruje předpisy záloh z finalizovaného přiznání za rok $year na období, která z něj zálohy odvozují
+     * ({@see PaidTaxAdvances::advanceYears()}), nebo jen na $onlyYear.
      * PO: daň §38a z ř. 340 (next_advances). FO: měsíční soc./zdrav. z přehledu pojistného.
      *
      * Předpisy všech druhů se nahradí společně, při chybě zápisu zůstanou původní. Nejde-li sestavit přehled
@@ -122,13 +123,18 @@ final class TaxAdvanceScheduleService
      *        chyba přehledu pojistného se nevyhodí a jeho předpisy zůstanou, jak byly
      * @return array<string,int> počet vygenerovaných předpisů per druh
      */
-    public function generateFromReturn(int $supplierId, int $year, string $type, ?int $sourceReturnId, array $computationResult, bool $taxOnlyRequired = false): array
+    public function generateFromReturn(int $supplierId, int $year, string $type, ?int $sourceReturnId, array $computationResult, bool $taxOnlyRequired = false, ?int $onlyYear = null): array
     {
+        if ($type === 'po') {
+            $stored = ['tax' => 0, 'social' => 0, 'health' => 0];
+            foreach ($onlyYear !== null ? [$onlyYear] : $this->paidAdvances->advanceYears($supplierId, 'po', $year) as $periodYear) {
+                $rows = $this->taxRows($supplierId, 'po', $periodYear, $computationResult);
+                $stored['tax'] += $this->replaceTogether($supplierId, 'po', $periodYear, ['tax' => $rows], $sourceReturnId)['tax'];
+            }
+            return $stored;
+        }
         $periodYear = $year + 1;
         $taxRows = $this->taxRows($supplierId, $type, $periodYear, $computationResult);
-        if ($type === 'po') {
-            return $this->replaceTogether($supplierId, 'po', $periodYear, ['tax' => $taxRows], $sourceReturnId);
-        }
         $ids = $this->supplierPaymentIdentifiers($supplierId);
 
         // FO — měsíční zálohy sociální a zdravotní z přehledu pojistného (stejný zdroj jako přehledy).
@@ -160,6 +166,18 @@ final class TaxAdvanceScheduleService
         $socialRows = $this->buildMonthlyRows($periodYear, $socialMonthly, $ids['social_vs'], 'social', $effectiveMonth, $previousSocial, $socialMinimum);
         $healthRows = $this->buildMonthlyRows($periodYear, $healthMonthly, $ids['health_vs'], 'health', $effectiveMonth, $previousHealth, $healthMinimum);
         return $this->replaceTogether($supplierId, 'fo', $periodYear, ['tax' => $taxRows, 'social' => $socialRows, 'health' => $healthRows], $sourceReturnId);
+    }
+
+    /** @return list<int> {@see PaidTaxAdvances::advanceYears()} */
+    public function advanceYears(int $supplierId, string $type, int $sourceYear): array
+    {
+        return $this->paidAdvances->advanceYears($supplierId, $type, $sourceYear);
+    }
+
+    /** {@see PaidTaxAdvances::sourceYear()} */
+    public function sourceYear(int $supplierId, string $type, int $year): int
+    {
+        return $this->paidAdvances->sourceYear($supplierId, $type, $year);
     }
 
     /**
@@ -247,6 +265,7 @@ final class TaxAdvanceScheduleService
      */
     private function buildTaxRows(int $supplierId, string $type, array $result, int $periodYear, array $period, ?string $vs, array $overrides = []): array
     {
+        $taxPeriod = $this->paidAdvances->taxPeriod($supplierId, $type, $periodYear);
         // Rozsahy účinnosti (pro potlačení predikce v úseku řízeném rozhodnutím). Prázdné
         // effective_from = -∞, NULL effective_to = +∞.
         $ranges = [];
@@ -261,7 +280,10 @@ final class TaxAdvanceScheduleService
         $byDue = [];
         foreach ($overrides as $o) {
             $eff = (string) ($o['effective_from'] ?? '');
-            foreach ($this->buildTaxRowsFromOverride($periodYear, $period, $vs, $o) as $r) {
+            foreach ($this->buildTaxRowsFromOverride($periodYear, $taxPeriod, $vs, $o) as $r) {
+                if ($r['due_date'] < $period[0] || ($taxPeriod[1] !== $period[1] && $r['due_date'] > $period[1])) {
+                    continue;
+                }
                 $due = (string) $r['due_date'];
                 if (!isset($byDue[$due]) || $eff >= $byDue[$due]['eff']) {
                     $byDue[$due] = ['amount' => $r['amount'], 'eff' => $eff];
@@ -323,12 +345,13 @@ final class TaxAdvanceScheduleService
 
         // Výpočet FO nese vždy základní lhůtu bez poradce, zadat ji uživatel nemůže.
         $entered = $type === 'po' ? (string) ($next['filing_deadline'] ?? '') : '';
-        $filingDeadline = $entered !== '' ? $entered : $this->paidAdvances->filingDeadline($supplierId, $type, $periodYear - 1);
+        $filingDeadline = $entered !== '' ? $entered : $this->paidAdvances->filingDeadline($supplierId, $type, $this->paidAdvances->sourceYear($supplierId, $type, $periodYear));
         $months = $regime === 'semiannual'
             ? (array) ($c['advance_semiannual_months'] ?? [6, 12])
             : (array) ($c['advance_quarterly_months'] ?? [3, 6, 9, 12]);
         $candidates = [];
-        foreach ([$period, PaidTaxAdvances::periodAfter($period[1])] as $candidatePeriod) {
+        $taxPeriod = $this->paidAdvances->taxPeriod($supplierId, $type, $periodYear);
+        foreach ([$taxPeriod, PaidTaxAdvances::periodAfter($taxPeriod[1])] as $candidatePeriod) {
             array_push($candidates, ...self::advanceDueDates($candidatePeriod, $months, $dueDay));
         }
         $count = $regime === 'semiannual' ? 2 : 4;
@@ -337,8 +360,13 @@ final class TaxAdvanceScheduleService
             0,
             $count
         );
+        $until = $this->paidAdvances->advancesUntil($supplierId, $type, $periodYear);
         $rows = [];
         foreach ($dueDates as $dueDate) {
+            // Jen splatnosti vlastní části roku rozděleného vstupem do likvidace, do lhůty pro přiznání za období před změnou.
+            if ($dueDate < $period[0] || ($taxPeriod[1] !== $period[1] && $dueDate > $period[1]) || ($until !== null && $dueDate > $until)) {
+                continue;
+            }
             $rows[] = ['due_date' => $dueDate, 'amount' => $predAmount];
         }
         return $rows;

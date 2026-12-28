@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\Pohoda;
 
 use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Migration\Shared\FiscalYearMismatchException;
 use MyInvoice\Service\Migration\Shared\MigrationPeriods;
 
@@ -106,7 +107,7 @@ final class PohodaAgendaYear
             return null;
         }
         $year = $this->calendar->fiscalYearOfDate(substr($date, 0, 10));
-        return $year > $this->label ? $year : null;
+        return FiscalPeriodKey::compare($year, $this->label) > 0 ? $year : null;
     }
 
     /**
