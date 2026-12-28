@@ -183,15 +183,35 @@ final class AccountingPeriodProvisioner
         for ($i = 0; $i < 100 && $cursor <= $to; $i++) {
             $period = $this->ensureOpenPeriodForDate($supplierId, $cursor, $reason, $userId);
             if ($period === null) {
-                // Tenhle rok se založit nedá — přeskoč na další kalendářní rok, ať
-                // jedna díra nezastaví zbytek dávky.
-                $cursor = (string) ((int) substr($cursor, 0, 4) + 1) . substr($cursor, 4);
+                // Tohle období se založit nedá, jedna díra ale nesmí zastavit zbytek dávky.
+                $cursor = $this->afterMissingPeriod($supplierId, $cursor);
                 continue;
             }
             $out[] = $period;
             $cursor = (new \DateTimeImmutable((string) $period['ends_on']))->modify('+1 day')->format('Y-m-d');
         }
         return $out;
+    }
+
+    /**
+     * První den za obdobím, které pro `$date` založit nejde: začátek nejbližšího existujícího
+     * období, které do něj zasahuje, jinak den po jeho konci. Posun o kalendářní rok by při
+     * konci rozsahu uvnitř dalšího období to další období vynechal.
+     */
+    private function afterMissingPeriod(int $supplierId, string $date): string
+    {
+        ['calendar' => $calendar, 'periods' => $periods] = $this->periods->fiscalCalendarSnapshot($supplierId);
+        $next = max(
+            (new \DateTimeImmutable($calendar->periodEnd($calendar->fiscalYearOfDate($date))))->modify('+1 day')->format('Y-m-d'),
+            (new \DateTimeImmutable($date))->modify('+1 day')->format('Y-m-d'),
+        );
+        foreach ($periods as $period) {
+            $startsOn = (string) $period['starts_on'];
+            if ($startsOn > $date && $startsOn < $next) {
+                return $startsOn;
+            }
+        }
+        return $next;
     }
 
     /**

@@ -514,7 +514,12 @@ final class OpenItemsService
     private function window(int $supplierId, string $asOf): array
     {
         $period = $this->periods->findForDate($supplierId, $asOf);
-        $periodStart = $period !== null ? (string) $period['starts_on'] : substr($asOf, 0, 4) . '-01-01';
+        if ($period !== null) {
+            $periodStart = (string) $period['starts_on'];
+        } else {
+            $calendar = $this->periods->fiscalCalendar($supplierId);
+            $periodStart = $calendar->periodStart($calendar->fiscalYearOfDate($asOf));
+        }
         return [$periodStart, $this->ledger->openingAnchor($supplierId, $asOf)];
     }
 

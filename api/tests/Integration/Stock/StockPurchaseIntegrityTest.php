@@ -44,6 +44,26 @@ final class StockPurchaseIntegrityTest extends StockTestCase
         self::assertEquals(6, $review->read($s, '2099-01-31', 'units', 1)['items'][0]['current_quantity']);
     }
 
+    /** Kontrola k datu v hospodářském roce 7/2098 - 6/2099 vidí i doklady z podzimu 2098. */
+    public function testReviewStartsWithFiscalYear(): void
+    {
+        [$s, , $card, $vendor, $posting] = $this->company('goods');
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE accounting_periods SET fiscal_year = 2098, starts_on = '2098-07-01', ends_on = '2099-06-30' WHERE supplier_id = ?")->execute([$s]);
+        $pdo->prepare("UPDATE stock_accounting_methods SET starts_on = '2098-07-01' WHERE supplier_id = ?")->execute([$s]);
+        $invoice = $this->purchaseInvoice($s, $vendor, ['issue_date' => '2098-10-08']);
+        $item = $this->purchaseInvoiceItem($invoice, $card, '3', 100);
+        $pdo->prepare("UPDATE purchase_invoice_items SET unit='Kus' WHERE id=?")->execute([$item]);
+        $this->postPurchase($posting, $s, $invoice, '2098-10-08');
+        $pdo->prepare("INSERT INTO stock_packaging_units (supplier_id, code, name) VALUES (?, 'Kus', 'Dvojbalení')")->execute([$s]);
+        $this->container->get(\MyInvoice\Service\Stock\StockItemPackagingService::class)
+            ->save($s, $card, ['units' => [['unit_code' => 'Kus', 'factor' => '2']]]);
+
+        $review = $this->container->get(\MyInvoice\Service\Stock\StockAcquisitionReview::class);
+        self::assertSame(['2098-10-08'], array_column($review->read($s, '2099-03-31', 'units', 1)['items'], 'on_date'));
+        self::assertSame([], $review->read($s, '2099-07-31', 'units', 1)['items'], 'Další hospodářský rok začíná 1. 7. 2099.');
+    }
+
     public function testLatePackagingOnPostedReceipt(): void
     {
         [$supplier, $warehouse, $card, $vendor, $posting] = $this->company('goods');
