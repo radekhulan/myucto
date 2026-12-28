@@ -57,12 +57,30 @@ final class SecuritiesDebt504Policy
         $frequency = $period['frequency'] ?? null;
         self::need(in_array($frequency, [1, 2, 4, 12], true), 'debt_coupon_frequency_required');
         $months = intdiv(12, $frequency);
-        $regularEnd = (new \DateTimeImmutable($period['from'], new \DateTimeZone('UTC')))->modify('+' . $months . ' months')->format('Y-m-d');
-        self::need($regularEnd === $period['to_exclusive'], 'debt_coupon_period_irregular');
+        self::need(self::regularCouponEnd($period['from'], $period['to_exclusive'], $months), 'debt_coupon_period_irregular');
         $coupon = bcdiv(bcmul($nominal, $period['annual_rate_fraction'], 24), (string) $frequency, 24);
         $days = self::days($period['from'], $period['to_exclusive']);
         $cumulative = static fn (string $date): string => JournalLineAmount::decimal(bcdiv(bcmul($coupon, (string) self::days($period['from'], $date), 24), (string) $days, 24));
         return bcsub($cumulative($toExclusive), $cumulative($from), 2);
+    }
+
+    /**
+     * Končí kupónové období přesně o daný počet měsíců později? Chybí-li v cílovém měsíci den
+     * splatnosti, je jím poslední den měsíce (31. 12. až 30. 6.). Od posledního dne měsíce smí
+     * den splatnosti zase stoupnout, protože předchozí termín mohl být zkrácený (28. 2. až 31. 8.).
+     * `modify('+N months')` by chybějící den přetekl do dalšího měsíce.
+     */
+    private static function regularCouponEnd(string $from, string $toExclusive, int $months): bool
+    {
+        $start = new \DateTimeImmutable($from, new \DateTimeZone('UTC'));
+        $end = new \DateTimeImmutable($toExclusive, new \DateTimeZone('UTC'));
+        $target = $start->modify('first day of this month')->modify('+' . $months . ' months');
+        if ($target->format('Y-m') !== $end->format('Y-m')) {
+            return false;
+        }
+        $regularDay = min((int) $start->format('j'), (int) $target->format('t'));
+        $endDay = (int) $end->format('j');
+        return $endDay === $regularDay || ($start->format('j') === $start->format('t') && $endDay > $regularDay);
     }
 
     /**
