@@ -268,8 +268,13 @@ za období končící ve stejném kalendářním roce, aplikace ho hlídá u ka�
 zvlášť. Celek má jednu ovládající osobu (§ 34aa odst. 1), víc osob proto uvádí
 jen společně ovládaný poplatník, jehož výdaje se dělí mezi více celků
 (§ 34a odst. 4). Přesáhne-li součet za všechny celky 50 mil. Kč, aplikace upozorní.
-MyÚčto nemá údaje ostatních členů. Mimo celek se při období jiné délky než
-12 měsíců limit upravuje podle počtu dnů (§ 34a odst. 5).
+MyÚčto nemá údaje ostatních členů.
+
+Mimo odpočtový celek aplikace limit nepočítá, do ř. 242 zadejte už hotový odpočet
+z projektové evidence: 150 % výdajů do limitu a 100 % výdajů nad něj. Limit 50 mil. Kč
+platí pro období dlouhé 12 měsíců. U kratšího nebo delšího období ho vynásobte počtem dnů
+období děleným 365, podíl zaokrouhlete na 4 desetinná místa (§ 34a odst. 5). Období od
+1. 1. do 31. 3. 2026 má 90 dnů, podíl 0,2466 a limit 12 330 000 Kč.
 
  Pro oba odpočty je rozhodující začátek období vzniku nároku.
 Před rokem 2026 lze zbytek uplatnit v následujících **3 obdobích**, od roku 2026
@@ -279,6 +284,15 @@ Lhůta se počítá v obdobích firmy, ne v kalendářních letech. Zkrácené i
 období je jedno období. Aplikace bere účetní období z evidence a období z tabulky F,
 neznámý úsek před zavedením MyÚčta počítá po celých rocích. Měla-li firma v tomto
 úseku zkrácené období, zkontrolujte lhůtu sami.
+
+#### Sleva na zaměstnance se zdravotním postižením (§ 35, DPPO)
+
+Zadává se průměrný roční přepočtený počet na dvě desetinná místa, aplikace ho násobí částkou
+18 000 Kč nebo 60 000 Kč. Počet je podíl hodin, které zaměstnanci v období připadly podle rozvrhu
+pracovní doby, a **ročního** fondu pracovní doby jednoho zaměstnance na plný úvazek. U zkráceného
+období proto vyjde nižší sám a částku slevy už nekraťte. U hospodářského roku a jiného období přes
+dva kalendářní roky spočítejte podíl za každý kalendářní rok zvlášť s jeho fondem pracovní doby
+a do pole zadejte součet obou (§ 35 odst. 2 a 3).
 
 #### Sleva za zastavené exekuce (§ 35 odst. 4, DPPO)
 
@@ -825,8 +839,8 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   odeberte tlačítkem **Odstranit z přiznání** a potvrzením. Když přílohu ztrát nejde
   sestavit kvůli evidenci, výpočet uložený odečet použije dál a upozorní jen na evidenci. Ručně zaevidovanou ztrátu
   pak smažte v kartě **Daňové ztráty** na záložce **Úpravy a odpočty**, její úprava nepomůže.
-  Dokud přílohu nejde sestavit, odečet ztráty nejde ani zvýšit. Pro jiné než kalendářní zdaňovací období aplikace
-  přílohu ztrát sestavit neumí: výpočet použijte jako podklad a přiznání podejte přímo na portálu Finanční správy. Ostatní pole můžete mezitím ukládat. Kontrola je
+  Dokud přílohu nejde sestavit, odečet ztráty nejde ani zvýšit. Když hranice účetního období
+  neodpovídají zdaňovacímu období (období nekončí posledním dnem měsíce), opravte je v **Nástroje → Uzávěrka**. Ostatní pole můžete mezitím ukládat. Kontrola je
   **blokující**: do opravy nejde přiznání finalizovat, vytvořit XML ani tiskovou sestavu, ani předepsat zálohy.
 - **Obrat účtu 551 = účetní odpisy** - obrat účtu 551 musí odpovídat účetním odpisům karet
   majetku, se kterými počítá rozdíl odpisů (ř. 50/150); rozdíl = zápisy na 551 mimo odpisy karet,
@@ -962,7 +976,8 @@ Nedaňové náklady se u DPPO poznají podle příznaku **Daňová uznatelnost**
 [účtovém rozvrhu](66_Ucetni_osnova.md). Šablona rovnou označí jako nedaňové syntetiky
 **513** (reprezentace), **528** (ostatní sociální), **543** (dary), **545** (pokuty a
 penále), **549** (manka nad náhrady), **554** (účetní rezervy), **559** (účetní opravné
-položky). Analytiky **dědí** příznak ze syntetiky, a to při ručním založení i při importu z XLSX.
+položky), **579** (finanční opravné položky). Rozpuštění účetních rezerv a opravných položek nad jejich
+tvorbou v období (554, 559, 574 a 579 s nedaňovým příznakem) se vykáže na ř. 112. Analytiky **dědí** příznak ze syntetiky, a to při ručním založení i při importu z XLSX.
 Změníte ho v účtovém rozvrhu tlačítkem **Označit jako nedaňový** nebo **Označit jako daňový**
 ([§ 66.3](66_Ucetni_osnova.md#663-krok-za-krokem-zalozit-analytiku)), případně sloupcem
 `danove_uznatelny` v importu. Odpisy (551) a
@@ -1556,11 +1571,11 @@ a kde je uložené). Výchozí stav je vypnutý. Akceptace platí pro firmu a ko
 a formuláře, ne pro jeden rok; po jejich změně je potřeba ji potvrdit znovu.
 Správce ji může kdykoli odvolat, záznamy akceptací zůstávají v historii.
 
-Příloha daňových ztrát používá doložená kalendářní období, přesné částky
-v celých Kč a stejný plán uplatnění jako evidence ztrát. Respektuje také
-podporované zpětné uplatnění a jeho limity. Historický záznam ztráty
-bez průkazného období nelze automaticky použít v této příloze. Hospodářský
-rok nebo zkrácené období s přílohou ztrát vyžaduje samostatné zpracování.
+Příloha daňových ztrát používá doložená zdaňovací období, přesné částky
+v celých Kč a stejný plán uplatnění jako evidence ztrát. Funguje pro kalendářní
+i hospodářský rok a pro zkrácené nebo prodloužené první období. Respektuje také
+zpětné uplatnění a jeho limity. Historický záznam ztráty
+bez průkazného období nelze automaticky použít v této příloze.
 
 Přehled daňových úspor zobrazuje doložené uložené záznamy podle oprávnění uživatele.
 Právní profily a interní podklady úspor vyžadují přihlášenou aplikaci

@@ -175,7 +175,7 @@ final class PohodaMigrationAction extends AbstractMigrationAction
             }
             try {
                 $export = PohodaExport::open($agendaDir);
-                $agendaYear = $calendar->isCalendar() ? null : PohodaAgendaYear::of($export, $calendar);
+                $agendaYear = $calendar->isAlwaysCalendar() ? null : PohodaAgendaYear::of($export, $calendar);
                 if ($agendaYear !== null) {
                     $companyYears[$year] = PohodaImportJobService::companyYear($agendaYear);
                 }

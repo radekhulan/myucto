@@ -6,6 +6,9 @@ namespace MyInvoice\Service\Tax\Return;
 
 final class TaxLossAllocationPlan
 {
+    /** Zpětně jde odečíst jen ztráta za období skončené ode dne účinnosti (čl. III zák. č. 299/2020 Sb.). */
+    private const CARRYBACK_ENDS_FROM = '2020-06-30';
+
     public static function build(array $rows, int $year, float $requested, int $carryYears, int $carrybackYears, float $carrybackLimit, ?int $transitional = null): array
     {
         $requestedCents = self::cents($requested);
@@ -14,7 +17,7 @@ final class TaxLossAllocationPlan
         $available = '0'; $left = $requestedCents; $chunks = [];
         foreach ($rows as $row) {
             $origin = (int) $row['origin_year'];
-            if (!self::eligibleOrigin($origin, $year, $carryYears, $carrybackYears, $transitional)) continue;
+            if (!self::eligibleLoss($row, $year, $carryYears, $carrybackYears, $transitional)) continue;
             $remaining = bcsub(self::cents($row['amount']), self::cents($row['applied']), 0);
             if ($origin > $year) {
                 $room = bcsub(self::cents($carrybackLimit), self::cents($row['carried_back']), 0);
@@ -42,6 +45,25 @@ final class TaxLossAllocationPlan
         }
         $distance = self::distance($originYear, $appliedYear, $transitional);
         return $distance >= -$carrybackYears && $distance <= $carryYears;
+    }
+
+    /**
+     * {@see eligibleOrigin()} pro řádek evidence: zpětný odečet navíc vylučuje ztráta za období, které skončilo
+     * před účinností novely. O tom rozhoduje skutečný konec období ({@see carrybackExcluded()}), ne jeho označení.
+     *
+     * @param array<string,mixed> $loss
+     */
+    public static function eligibleLoss(array $loss, int $appliedYear, int $carryYears, int $carrybackYears, ?int $transitional = null): bool
+    {
+        $origin = (int) ($loss['origin_year'] ?? 0);
+        return self::eligibleOrigin($origin, $appliedYear, $carryYears, $carrybackYears, $transitional)
+            && !($origin > $appliedYear && ($loss['carryback_excluded'] ?? false) === true);
+    }
+
+    /** Období vzniku ztráty skončilo dřív, než šlo ztrátu odečíst zpětně. */
+    public static function carrybackExcluded(string $endsOn): bool
+    {
+        return substr($endsOn, 0, 10) < self::CARRYBACK_ENDS_FROM;
     }
 
     /** Poslední zdaňovací období, ve kterém jde ztrátu odečíst dopředu. */

@@ -59,6 +59,8 @@ final class TaxConstantsAction
 
         try {
             $this->repo->upsert($year, $data);
+        } catch (\JsonException) {
+            return Json::error($response, 'validation_failed', 'Konstanty se neuložily: některé číslo je mimo rozsah nebo text obsahuje neplatné znaky.', 422);
         } catch (\PDOException $e) {
             return $this->busy($response, $e) ?? throw $e;
         }

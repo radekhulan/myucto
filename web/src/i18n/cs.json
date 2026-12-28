@@ -26492,6 +26492,7 @@
         "add_cash_row": "Přidat řádek pokladny",
         "account": "Účet",
         "foreign_balance": "Zůstatek v cizí měně",
+        "bank_row_incomplete": "U každého řádku vyplňte účet, měnu i zůstatek. Je-li zůstatek nulový, zadejte 0. Nepotřebný řádek odeberte.",
         "no_bank_rows": "Žádné řádky k přecenění. Ověřte zůstatky podle výpisů a pokladní knihy.",
         "bank_mixed": "Na této analytice se účtuje ve více měnách. Do návrhu ji nepřidávejte. Zkontrolujte zůstatky podle výpisů a přeceňte jednotlivé cizí měny ručně.",
         "bank_missing": "Počet bankovních řádků s chybějícími nebo nesprávnými údaji o měně v deníku je {count}. Před přeceněním je porovnejte s výpisem.",
@@ -26870,6 +26871,7 @@
         "already_booked": "Rozdělení VH je pro toto období již zaúčtované.",
         "decision_date": "Datum rozhodnutí valné hromady",
         "date_required": "Vyplňte datum rozhodnutí valné hromady.",
+        "rate_invalid": "Vyplňte sazbu srážkové daně od 0 do 1 (například 0,15). U podílu osvobozeného od daně zadejte 0.",
         "withholding_rate": "Sazba srážkové daně (§36)",
         "resources_limit": "Limit rozdělitelných zdrojů",
         "opening_source": "Rozděluje se výsledek roku {year} z počátečního stavu účtu 431. Předchozí rok v MyÚčtu není, výsledek přišel převzatými počátečními stavy.",
@@ -27088,7 +27090,6 @@
         "previous_period_open": "Předchozí období musí být nejprve uzavřeno.",
         "previous_period_before_accounting_start": "Předchozí období leží celé před začátkem účetnictví a zůstalo otevřené kvůli dokladu se starým datem. Spusťte předběžné kontroly: u kontroly „Předchozí období není uzavřené\" najdete jeho zápisy a postup, jak období vyprázdnit a smazat.",
         "closing_unbalanced_702": "Uzávěrkový zápis není vyrovnaný (konečný účet rozvažný 702) - zkontrolujte deník.",
-        "missing_account": "V účtové osnově chybí požadovaný závěrkový účet.",
         "period_not_open": "Účetní období není otevřené.",
         "precheck_errors_exist": "Předběžné kontroly obsahují chyby - knihy nelze uzavřít."
       },
@@ -38636,6 +38637,8 @@
     "de_journal_apply": "Převzít z deníku",
     "save_closing": "Uložit uzávěrku",
     "closing_unsaved": "Roční uzávěrka daňové evidence má neuložené změny. Nejdřív ji uložte tlačítkem Uložit uzávěrku, potom přiznání uzamkněte.",
+    "closing_load_failed": "Roční uzávěrku daňové evidence se nepodařilo načíst",
+    "requested_missing": "Přiznání z odkazu ({variant}) za tento rok neexistuje. Otevřelo se řádné přiznání.",
     "closing_not_saved": "Uzávěrka se neuložila. Opravte označená pole uzávěrky.",
     "finalize_closing": "Dokončit uzávěrku",
     "reopen_closing": "Znovu otevřít",
@@ -38772,7 +38775,7 @@
     "fo_optimizer_link": "Osobní odpočty (§15), děti a manželka se nastavují v Daňovém optimalizátoru →",
     "loss_carryforward": "Ztráta minulých let (§34)",
     "rnd_deduction": "Odečet na výzkum a vývoj (§34/4, ř. 242)",
-    "rnd_deduction_hint": "Zadejte odpočet podle projektové evidence. U nároků vzniklých v obdobích začínajících od roku 2026 lze nevyužitou část přenést do pěti následujících období, u starších do tří.",
+    "rnd_deduction_hint": "Zadejte odpočet podle projektové evidence. U nároků vzniklých v obdobích začínajících od roku 2026 lze nevyužitou část přenést do pěti následujících období, u starších do tří. Limit 50 mil. Kč pro sazbu 150 % se u období jiné délky než 12 měsíců přepočte podle počtu dnů (§ 34a odst. 5).",
     "tableF": {
       "title": "Tabulka F a odpočtový celek",
       "help": "Zadejte nároky po obdobích vzniku v celých Kč. Ověřte lhůtu u každého nároku a soulad součtu s ř. 242 nebo 243.",
@@ -38834,6 +38837,7 @@
     "education_deduction_hint": "Odečítá se až od základu sníženého o ztrátu a o odečet na výzkum a vývoj.",
     "donations": "Dary (§20/8)",
     "disabled_avg": "Zaměstnanci se ZP (přepočtený počet)",
+    "disabled_avg_hint": "Roční přepočtený počet na dvě desetinná místa. U období přes dva kalendářní roky sečtěte podíly za každý rok zvlášť (§ 35 odst. 3), částka slevy se už nekrátí.",
     "disabled_severe_avg": "Zaměstnanci s těžším ZP",
     "stopped_execution_credit": "Sleva za zastavené exekuce (§35/4)",
     "stopped_execution_credit_hint": "Součet náhrad, které přiznal exekutor v usneseních o zastavení exekuce za zdaňovací období. Vstupuje do ř. 3 tabulky H přílohy č. 1 II. oddílu.",
@@ -39241,7 +39245,7 @@
         "nonprofit_dppo_bridge_invalid": "Zařazení neodpovídá platnému posouzení zdrojového řádku.",
         "nonprofit_dppo_manual_items_unsupported": "Přiznání 504 nepřijímá ruční úpravy základu z přiznání podle vyhlášky 500.",
         "loss_appendix_period_proof_required": "Evidence obsahuje ztrátu bez dokladu období z finálního přiznání podle vyhlášky 504, přílohu ztrát z ní nejde sestavit. Ručně zaevidovanou ztrátu smažte v přiznání v kartě Daňové ztráty, její úprava nepomůže. Ztrátu stanovenou přiznáním podle vyhlášky 500 příloha nepřijímá.",
-        "loss_allocation_period_unsupported": "Přílohu daňových ztrát umí aplikace sestavit jen pro kalendářní zdaňovací období.",
+        "loss_allocation_period_unsupported": "Hranice účetního období neodpovídají zdaňovacímu období, přílohu daňových ztrát proto nejde sestavit. Opravte je v Nástroje → Uzávěrka.",
         "nonprofit_dppo_depreciation_invalid": "Odpisová úprava neodpovídá potvrzenému daňovému odpisu a zaúčtovaným účetním odpisům majetku."
       }
     },

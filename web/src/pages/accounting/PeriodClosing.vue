@@ -178,7 +178,7 @@ function handleApiError(e: any) {
   const status = e?.response?.status
   const code = e?.response?.data?.error?.code
   const stockFinding = ['stock_reconciliation_failed', 'stock_review_required', 'stock_review_stale', 'stock_allowance_review_required', 'stock_allowance_review_stale'].includes(code)
-  if ((status === 409 && !stockFinding) || code === 'version_conflict') {
+  if (code === 'version_conflict' || (status === 409 && !code)) {
     toast.error(t('accounting.closing.errors.version_conflict'))
     load()
     return
@@ -188,8 +188,15 @@ function handleApiError(e: any) {
   toast.error(localized && localized !== key
     ? localized
     : (e?.response?.data?.error?.message || t('common.error')))
+  // Ostatní odmítnutí 409 mají vlastní důvod; stav se načte znovu, protože se od zobrazení změnil.
+  if (status === 409 && !stockFinding) load()
   // Nález zásob se řeší v kroku Zásoby (kontrola, poznámka, opakování), tak ho rovnou otevřeme.
   if (stockFinding && stockRequired.value) selected.value = 'stock'
+}
+
+/** Vyplněné číslo: `v-model.number` nechá z vymazaného pole '', které by `Number()` změnil na 0. */
+function filledNumber(value: unknown): boolean {
+  return value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value))
 }
 
 async function mutate(fn: () => Promise<unknown>, successMsg?: string) {
@@ -455,9 +462,19 @@ interface BankRowForm { account_code: string; currency_code: string; foreign_bal
 const bankRows = ref<BankRowForm[]>([])
 const fxLoaded = ref(false)
 
+/** Rozepsaný řádek se nesmí tiše vynechat ani odeslat s nulovým zůstatkem (přecenění by účet odepsalo). */
+function bankRowsComplete(): boolean {
+  const complete = bankRows.value.every(r => {
+    const filled = [!!r.account_code.trim(), !!r.currency_code.trim(), filledNumber(r.foreign_balance)]
+    return filled.every(Boolean) || !filled.some(Boolean)
+  })
+  if (!complete) toast.warning(t('accounting.closing.fx.bank_row_incomplete'))
+  return complete
+}
+
 function validBankRows() {
   return bankRows.value
-    .filter(r => r.account_code.trim() && r.currency_code.trim() && r.foreign_balance !== null)
+    .filter(r => r.account_code.trim() && r.currency_code.trim() && filledNumber(r.foreign_balance))
     .map(r => ({
       account_code: r.account_code.trim(),
       currency_code: r.currency_code.trim().toUpperCase(),
@@ -467,6 +484,7 @@ function validBankRows() {
 
 async function loadFxPreview(withRows: boolean) {
   if (state.value?.accounting_framework === 'cz_504') return
+  if (withRows && !bankRowsComplete()) return
   fxLoading.value = true
   loadFxDecisions()
   try {
@@ -527,6 +545,7 @@ function removeBankRow(i: number) {
 }
 
 function bookFx() {
+  if (!bankRowsComplete()) return
   mutate(() => closingApi.runStep(periodId, 'fx_revaluation', {
     row_version: rowVersion.value,
     bank_rows: validBankRows(),
@@ -625,15 +644,15 @@ async function loadSmallAssetAccrual(fromSaved = false) {
     saAccrualForm.mode = p.mode
     if (p.pct != null) saAccrualForm.pct = p.pct
     if (p.materiality?.limit != null) saAccrualForm.materiality_limit = p.materiality.limit
-  } catch {
-    toast.error(t('accounting.closing.small_asset.load_failed'))
+  } catch (e: any) {
+    toast.error(apiErrorMessage(e, t('accounting.closing.small_asset.load_failed')))
   } finally {
     saAccrualLoading.value = false
   }
 }
 
 function runSmallAssetAccrual() {
-  if (saAccrualForm.mode === 'flat_pct' && !(Number(saAccrualForm.pct) >= 0 && Number(saAccrualForm.pct) <= 100)) {
+  if (saAccrualForm.mode === 'flat_pct' && !(filledNumber(saAccrualForm.pct) && Number(saAccrualForm.pct) >= 0 && Number(saAccrualForm.pct) <= 100)) {
     toast.warning(t('accounting.closing.small_asset.pct_invalid'))
     return
   }
@@ -660,8 +679,8 @@ async function loadPrepaidExpenseAccrual() {
   peAccrualLoading.value = true
   try {
     peAccrualPreview.value = await closingApi.prepaidExpenseAccrualPreview(periodId)
-  } catch {
-    toast.error(t('accounting.closing.prepaid_expense.load_failed'))
+  } catch (e: any) {
+    toast.error(apiErrorMessage(e, t('accounting.closing.prepaid_expense.load_failed')))
   } finally {
     peAccrualLoading.value = false
   }
@@ -684,8 +703,8 @@ async function loadDeferredRevenueAccrual() {
   drAccrualLoading.value = true
   try {
     drAccrualPreview.value = await closingApi.deferredRevenueAccrualPreview(periodId)
-  } catch {
-    toast.error(t('accounting.closing.deferred_revenue.load_failed'))
+  } catch (e: any) {
+    toast.error(apiErrorMessage(e, t('accounting.closing.deferred_revenue.load_failed')))
   } finally {
     drAccrualLoading.value = false
   }
@@ -806,7 +825,8 @@ const assessmentRefused = computed(() => ASSESSMENT_REFUSED_CODES.includes(incom
 const assessmentHintCodes = ['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_assessment_required', 'nonprofit_dppo_j6_receipt_invalid']
 const incomeTaxAmount = ref<number | null>(null)
 const incomeTaxActivity = ref<'main' | 'economic' | null>(null)
-const incomeTaxReturnRoute = (year: number) => ({ name: 'reports-income-tax', query: { year: String(year), type: 'po', tab: 'upravy' } })
+const incomeTaxReturnRoute = (year: number, source?: IncomeTaxPreview['suggested_inputs']) => ({ name: 'reports-income-tax', query: { year: String(year), type: 'po',
+  ...(source && source.variant !== 'radne' ? { variant: source.variant, ...(source.variant === 'dodatecne' ? { seq: String(source.variant_seq) } : {}) } : {}), tab: 'upravy' } })
 /** Daň je v roce zaúčtovaná jiným zápisem než průvodcem (ruční zápis, převzatá uzávěrka). */
 const incomeTaxBookedOutside = computed(() => Math.abs(incomeTaxPreview.value?.booked_outside_wizard ?? 0) >= 0.005)
 /** Účetní potvrdila, že zápisy mimo průvodce jsou daň minulých let (dodatečné přiznání, rozdíl odhadu). */
@@ -943,6 +963,10 @@ function removeAllocation(i: number) {
 function runProfitDistribution() {
   if (!pdDecisionDate.value) {
     toast.warning(t('accounting.closing.profit_distribution.date_required'))
+    return
+  }
+  if (!filledNumber(pdWithholdingRate.value) || Number(pdWithholdingRate.value) < 0 || Number(pdWithholdingRate.value) > 1) {
+    toast.warning(t('accounting.closing.profit_distribution.rate_invalid'))
     return
   }
   mutate(() => closingApi.profitDistribution(periodId, {
@@ -2006,7 +2030,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                 <p>{{ t('accounting.closing.income_tax.suggestion_unavailable', { reason: incomeTaxPreview.suggested_unavailable.message }) }}</p>
                 <template v-if="incomeTaxPreview.suggested_unavailable.origin === 'return_inputs'">
                   <p class="text-sm" data-test="income-tax-unavailable-return-hint">{{ t('accounting.closing.income_tax.return_inputs_hint') }}</p>
-                  <RouterLink v-if="auth.can('reports')" data-test="income-tax-unavailable-return" class="whitespace-nowrap" :class="btnOutline('primary')" :to="incomeTaxReturnRoute(incomeTaxPreview.period.fiscal_year)">
+                  <RouterLink v-if="auth.can('reports')" data-test="income-tax-unavailable-return" class="whitespace-nowrap" :class="btnOutline('primary')" :to="incomeTaxReturnRoute(incomeTaxPreview.period.fiscal_year, incomeTaxPreview.suggested_inputs)">
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.search" /></svg>
                     {{ t('accounting.closing.income_tax.return_inputs_fix') }}
                   </RouterLink>
@@ -2042,7 +2066,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                   : t('accounting.closing.income_tax.inputs_none') }}</p>
                 <div v-if="incomeTaxPreview.suggested_inputs?.problem" class="rounded-md bg-warning-50 px-3 py-2 text-warning-800 space-y-2" data-test="income-tax-inputs-problem">
                   <p>{{ t('accounting.closing.income_tax.inputs_problem', { reason: incomeTaxPreview.suggested_inputs.problem.message }) }}</p>
-                  <RouterLink v-if="auth.can('reports')" class="whitespace-nowrap" :class="btnOutline('primary')" :to="incomeTaxReturnRoute(incomeTaxPreview.period.fiscal_year)">
+                  <RouterLink v-if="auth.can('reports')" class="whitespace-nowrap" :class="btnOutline('primary')" :to="incomeTaxReturnRoute(incomeTaxPreview.period.fiscal_year, incomeTaxPreview.suggested_inputs)">
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.search" /></svg>
                     {{ t('accounting.closing.income_tax.return_inputs_fix') }}
                   </RouterLink>
@@ -2055,7 +2079,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
               <div v-if="stockStepPending && !methodA" class="rounded-md bg-warning-50 px-3 py-2 text-warning-800">
                 {{ t('accounting.closing.income_tax.stock_pending') }}
               </div>
-              <div v-else class="text-neutral-500">{{ t('accounting.closing.income_tax.no_return') }}</div>
+              <div v-if="incomeTaxPreview.suggested_amount === null && !incomeTaxPreview.suggested_unavailable && !incomeTaxPreview.has_finalized_return" class="text-neutral-500">{{ t('accounting.closing.income_tax.no_return') }}</div>
               <div class="text-xs text-neutral-500">
                 341: <span class="font-mono">{{ formatMoney(incomeTaxPreview.balance_341) }}</span> ·
                 591: <span class="font-mono">{{ formatMoney(incomeTaxPreview.balance_591) }}</span>

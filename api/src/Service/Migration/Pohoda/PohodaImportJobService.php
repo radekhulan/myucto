@@ -414,7 +414,7 @@ final class PohodaImportJobService extends AbstractImportJobService
      */
     public static function companyYears(array $meta, string $ico, FiscalCalendar $calendar, int $supplierId, string $token): ?array
     {
-        if ($calendar->isCalendar()) {
+        if ($calendar->isAlwaysCalendar()) {
             return null;
         }
         $out = [];

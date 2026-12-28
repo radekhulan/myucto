@@ -9,6 +9,7 @@ use MyInvoice\Service\Accounting\AccountRoleResolver;
 use MyInvoice\Service\Accounting\AccountingFrameworkException;
 use MyInvoice\Service\Accounting\FrameworkOperationPolicy;
 use MyInvoice\Repository\TaxConstantsRepository;
+use MyInvoice\Service\Tax\Return\TaxLossService;
 
 /**
  * Odložená daň — ČÚS 003 a § 59 vyhlášky 500/2002 Sb. (účty 481 a 592).
@@ -107,6 +108,13 @@ final class DeferredTaxService
                 'difference' => round(-$loss, 2),
                 'kind'       => 'asset',
             ];
+            if (!$this->returnSettled($supplierId, $fiscalYear)) {
+                $warnings[] = sprintf(
+                    'Přiznání za rok %d není uzamčené, proto částka ještě neobsahuje odečet ztráty v tomto roce ani ztrátu, '
+                        . 'která v něm vznikla. Uzamkněte přiznání a výpočet načtěte znovu, nebo částku upravte.',
+                    $fiscalYear,
+                );
+            }
         }
 
         foreach ($manual as $label => $difference) {
@@ -206,19 +214,30 @@ final class DeferredTaxService
         return $byKind['accounting'] - $byKind['tax'];
     }
 
-    /** Neuplatněná daňová ztráta právnické osoby k rozvahovému dni (§ 34 odst. 1 ZDP). */
+    /** Evidence ztrát už obsahuje výsledek roku: přiznání je uzamčené, nebo převzaté jako podané jinde. */
+    private function returnSettled(int $supplierId, int $fiscalYear): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT 1 FROM income_tax_returns
+              WHERE supplier_id = ? AND year = ? AND taxpayer_type = 'po'
+                AND ((status = 'final' AND computed IS NOT NULL) OR JSON_VALUE(inputs, '$.filed_source.file_sha1') IS NOT NULL)
+              LIMIT 1"
+        );
+        $stmt->execute([$supplierId, $fiscalYear]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /**
+     * Daňová ztráta právnické osoby, kterou půjde odečíst v obdobích po rozvahovém dni (§ 34 odst. 1 ZDP): bez částí
+     * uplatněných do konce období (i zpětně) a bez ztrát, kterým tímto obdobím končí lhůta pro odečet.
+     */
     private function taxLossCarryforward(int $supplierId, int $fiscalYear): float
     {
         if (!$this->db->hasTable('tax_losses')) {
             return 0.0;
         }
-        $stmt = $this->db->pdo()->prepare(
-            "SELECT COALESCE(SUM(amount), 0)
-               FROM tax_losses
-              WHERE supplier_id = ? AND taxpayer_type = 'po' AND origin_year <= ?"
-        );
-        $stmt->execute([$supplierId, $fiscalYear]);
 
-        return round((float) $stmt->fetchColumn(), 2);
+        return (new TaxLossService($this->db, $this->taxConstants))->carryforwardAfter($supplierId, 'po', $fiscalYear);
     }
 }

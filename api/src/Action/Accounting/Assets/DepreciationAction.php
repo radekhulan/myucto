@@ -104,7 +104,7 @@ final class DepreciationAction
             return Json::error($response, 'validation_failed', 'fiscal_year je povinný (celé číslo 2000–2100).', 422);
         }
         $period = $this->periods->findByYear($supplierId, $fiscalYear);
-        $periodEnd = $period['ends_on'] ?? ($fiscalYear . '-12-31');
+        $periodEnd = $period['ends_on'] ?? $this->periods->fiscalCalendar($supplierId)->periodEnd($fiscalYear);
         $today = $this->clock->now()->format('Y-m-d');
         if ((string) $periodEnd > $today) {
             return Json::error(

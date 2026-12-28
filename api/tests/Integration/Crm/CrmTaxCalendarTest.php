@@ -400,6 +400,20 @@ final class CrmTaxCalendarTest extends TestCase
         self::assertSame($sh['link'], $action['link']);
     }
 
+    /** Počet dnů do termínu nezávisí na hodině: večer před termínem zbývá jeden den, ne nula. */
+    public function testDaysToDeadlineDoNotDependOnTimeOfDay(): void
+    {
+        $this->configure('monthly', 'po');
+        foreach (['2026-06-19' => 6, '2026-06-24' => 1, '2026-06-25' => 0] as $day => $days) {
+            foreach (['00:00:00', '09:30:00', '23:59:59'] as $time) {
+                $now = new \DateTimeImmutable("$day $time");
+                $item = $this->findByType($this->crm->taxCalendarItems($this->supplierId, $now, 45), 'tax_deadline');
+                self::assertSame(['2026-06-25', $days], [$item['deadline'], $item['days']], "$day $time");
+                self::assertSame($days, $this->crm->nextTaxDeadline($this->supplierId, $now)['days'], "Přehled firem $day $time");
+            }
+        }
+    }
+
     /**
      * Hospodářský rok 1. 7. až 30. 6.: lhůta běží od konce účetního období (§ 136 odst. 1 a 2 DŘ)
      * a položka vede na přiznání pod označením období (rok jeho začátku).

@@ -1092,7 +1092,7 @@ final class PayrollImporter
         $from = substr($ctx->calendar->periodStart($ctx->year), 0, 7);
         $to = substr($ctx->calendar->periodEnd($ctx->year), 0, 7);
         $wages = array_filter(
-            $payroll->monthTotals($ctx->year) + ($ctx->calendar->isCalendar() ? [] : $payroll->monthTotals($ctx->year + 1)),
+            $payroll->monthTotals($ctx->year) + ($ctx->calendar->isAlwaysCalendar() ? [] : $payroll->monthTotals($ctx->year + 1)),
             static fn (string $period): bool => $period >= $from && $period <= $to,
             ARRAY_FILTER_USE_KEY,
         );

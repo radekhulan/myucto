@@ -22,6 +22,7 @@ import {
 import { accountingApi, type ChartAccount } from '@/api/accounting'
 import { apiErrorMessage } from '@/api/errors'
 import { useToast } from '@/composables/useToast'
+import { useAccountingYearRange } from '@/composables/useAccountingYearRange'
 import { useBulkJobs } from '@/composables/useBulkJobs'
 import { formatDate, formatMoney } from '@/composables/useFormat'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
@@ -73,13 +74,13 @@ function queryString(key: string): string {
   return typeof v === 'string' ? v : ''
 }
 
-const year = new Date().getFullYear()
+const accountingYear = useAccountingYearRange()
 const form = reactive<JournalRebookForm>({
   from_account: queryString('from_account'),
   to_account: queryString('to_account'),
   side: 'both',
-  date_from: queryString('date_from') || `${year}-01-01`,
-  date_to: queryString('date_to') || `${year}-12-31`,
+  date_from: queryString('date_from') || accountingYear.range.value.from,
+  date_to: queryString('date_to') || accountingYear.range.value.to,
   source_types: [...REBOOK_SOURCE_TYPES],
   text: '',
   amount_min: '',
@@ -90,6 +91,11 @@ const form = reactive<JournalRebookForm>({
   posting_rule_key: null,
   document_no_from: '',
   document_no_to: '',
+})
+// Živý počet se po změně rozsahu přepočítá sám (watch níž).
+if (!queryString('date_from') && !queryString('date_to')) accountingYear.follow(() => ({ from: form.date_from, to: form.date_to }), (next) => {
+  form.date_from = next.from
+  form.date_to = next.to
 })
 
 const canRun = computed(() => !!state.value?.can_run)
@@ -255,6 +261,7 @@ const resultTitle = computed(() => {
 })
 
 onMounted(() => {
+  void accountingYear.load()
   void load()
   accountingApi.listAccounts().then(v => { accounts.value = v }).catch(() => { accounts.value = [] })
   // Partner je jen zúžení výběru: výpadek číselníku nesmí zablokovat přeúčtování.

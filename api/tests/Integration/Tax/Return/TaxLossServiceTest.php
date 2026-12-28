@@ -256,4 +256,38 @@ final class TaxLossServiceTest extends TestCase
         $this->service->assertPersistedPlan($plan);
         self::assertSame(40000.0, $this->service->card($this->supplierId, 2026, 'fo')['available_total']);
     }
+
+    /**
+     * Čl. III zák. č. 299/2020 Sb.: zpětně jde odečíst ztráta za období skončené ode dne 30. 6. 2020. Rozhoduje konec
+     * období, hospodářský rok 7/2019 až 6/2020 proto projde, i když nese označení 2019.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('carrybackPeriods')]
+    public function testCarrybackDependsOnTheEndOfTheLossPeriod(string $startsOn, string $endsOn, bool $allowed): void
+    {
+        $pdo = $this->db->pdo();
+        $insert = $pdo->prepare('REPLACE INTO tax_constants (year, data) VALUES (?, ?)');
+        $insert->execute([2018, json_encode(['year' => 2018] + \MyInvoice\Service\Tax\TaxConstants::forYear(2019), JSON_THROW_ON_ERROR)]);
+        $periods = new \MyInvoice\Repository\AccountingPeriodRepository($this->db);
+        $previous = static fn (string $date): string => (new \DateTimeImmutable($date))->modify('first day of this month')->modify('-1 year')->format('Y-m-d');
+        $periods->create($this->supplierId, 2018, $previous($startsOn), (new \DateTimeImmutable($startsOn))->modify('-1 day')->format('Y-m-d'));
+        $periods->create($this->supplierId, 2019, $startsOn, $endsOn);
+        $this->service->registerOpeningLoss($this->supplierId, 'po', 2019, 500000);
+        $return = (new \MyInvoice\Repository\TaxReturnRepository($this->db))->create($this->supplierId, 2018, 'po', [], null);
+
+        $card = $this->service->card($this->supplierId, 2018, 'po');
+        $plan = $this->service->allocationPlan($this->supplierId, 'po', 2018, 200000, null, (int) $return['id']);
+        self::assertSame($allowed, $card['losses'][0]['carryback_applicable']);
+        self::assertSame($allowed ? '20000000' : '0', $plan['allocated_cents']);
+
+        $this->service->reconcileFinalize($this->supplierId, 'po', 2018, 0, 200000, null);
+        self::assertSame($allowed ? 200000.0 : 0.0, $this->service->card($this->supplierId, 2018, 'po')['losses'][0]['applied']);
+    }
+
+    /** @return iterable<string,array{string,string,bool}> */
+    public static function carrybackPeriods(): iterable
+    {
+        yield 'hospodářský rok končící 30. 6. 2020' => ['2019-07-01', '2020-06-30', true];
+        yield 'hospodářský rok končící 31. 5. 2020' => ['2019-06-01', '2020-05-31', false];
+        yield 'kalendářní rok 2019' => ['2019-01-01', '2019-12-31', false];
+    }
 }

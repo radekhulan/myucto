@@ -70,7 +70,7 @@ async function submit() {
     const card = await taxReturnApi.saveOpeningLoss(props.type, props.year, year, {
       amount: Number(form.amount), applied_before: Number(form.applied_before || 0),
       applied_until_year: form.applied_until_year ? Number(form.applied_until_year) : null,
-      starts_on: form.starts_on || `${year}-01-01`, ends_on: form.ends_on || `${year}-12-31`, reason: form.reason,
+      ...(form.starts_on || form.ends_on ? { starts_on: form.starts_on || null, ends_on: form.ends_on || null } : { starts_on: `${year}-01-01`, ends_on: `${year}-12-31` }), reason: form.reason,
     })
     open.value = false
     emit('saved', card)

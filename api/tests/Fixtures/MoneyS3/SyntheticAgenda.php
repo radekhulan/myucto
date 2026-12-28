@@ -46,7 +46,7 @@ final class SyntheticAgenda
     public const ADVANCE_CUSTOMER_ICO = '55667783';
     public const VERSION = '26.600';
 
-    private const JOURNAL_FIELDS = [
+    public const JOURNAL_FIELDS = [
         ['Cislo', 'L', 4], ['Zdroj', 'C', 2], ['Doklad', 'C', 10], ['Datum', 'D', 2], ['DatPlnDPH', 'D', 2],
         ['Popis', 'C', 50], ['UcMD', 'C', 6], ['UcD', 'C', 6], ['Castka', 'E', 10], ['Stred', 'C', 10], ['Zakazka', 'C', 10], ['ParICO', 'C', 12], ['Del', 'B', 1],
     ];

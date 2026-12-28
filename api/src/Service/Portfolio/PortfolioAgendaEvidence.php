@@ -219,7 +219,8 @@ final class PortfolioAgendaEvidence
         }
         $bound = self::slots($ids);
         $rows = $this->rows(
-            "SELECT supplier_id, due_date, COUNT(*) AS total, SUM(status = 'paid') AS completed
+            "SELECT supplier_id, due_date, COUNT(*) AS total, SUM(status = 'paid') AS completed,
+                    COALESCE(MIN(CASE WHEN status <> 'paid' THEN period_year END), MIN(period_year)) AS period_year
                FROM tax_advance_schedules
               WHERE supplier_id IN ($bound) AND advance_kind = 'tax' AND due_date >= ? AND due_date < ?
               GROUP BY supplier_id, due_date ORDER BY due_date",

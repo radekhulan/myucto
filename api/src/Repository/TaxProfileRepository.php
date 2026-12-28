@@ -96,7 +96,7 @@ final class TaxProfileRepository
         $pdo->prepare('SELECT id FROM tax_profiles WHERE supplier_id = ? AND year = ? FOR UPDATE')
             ->execute([$supplierId, $year]);
         $existing = $this->find($supplierId, $year);
-        TaxProfileInput::assertValid($data, $existing);
+        $data = TaxProfileInput::validated($data, $existing);
         if ($existing !== null) {
             foreach (self::SCALAR_COLUMNS as $col) {
                 if (!array_key_exists($col, $data)) {

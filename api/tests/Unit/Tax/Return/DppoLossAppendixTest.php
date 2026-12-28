@@ -45,16 +45,57 @@ final class DppoLossAppendixTest extends TestCase
         self::assertSame(['pr1e_sl_4_celk'=>'200000','kc_dppc65_d85'=>'200000'],$projection['totals']);
     }
 
-    public function testFiscalLossAppendixStaysExplicitlyUnsupported(): void
+    /** @return array<string,array{0:array{0:string,1:string},1:int,2:array{0:string,1:string}}> období vzniku, jeho označení, období přiznání */
+    public static function nonCalendarPeriods(): array
     {
-        $this->expectException(TaxReturnException::class);$this->expectExceptionMessage('kalendářních');DppoLossAppendix::build(1,'po',2025,['starts_on'=>'2025-07-01','ends_on'=>'2026-06-30'],[$this->loss()],200000,0,5);
+        return [
+            'hospodářský rok 7 až 6' => [['2024-07-01', '2025-06-30'], 2024, ['2025-07-01', '2026-06-30']],
+            'hospodářský rok 10 až 9' => [['2024-10-01', '2025-09-30'], 2024, ['2025-10-01', '2026-09-30']],
+            'zkrácené první období před hospodářským rokem' => [['2025-03-01', '2025-06-30'], 2024, ['2025-07-01', '2026-06-30']],
+            'prodloužené první období' => [['2023-11-10', '2024-12-31'], 2024, ['2025-01-01', '2025-12-31']],
+        ];
+    }
+
+    /** Sloupec 1 tabulky E nese skutečné hranice období vzniku, sloupec 5 = 500 000 − 100 000 − 200 000. */
+    #[\PHPUnit\Framework\Attributes\DataProvider('nonCalendarPeriods')]
+    public function testNonCalendarPeriodsAreProvenAndPassOfficialXsd(array $origin, int $label, array $current): void
+    {
+        $period = ['starts_on' => $current[0], 'ends_on' => $current[1]];
+        $proof = TaxLossPeriodProof::native(1, 'po', $label, ['starts_on' => $origin[0], 'ends_on' => $origin[1]], 500000, 44);
+        $loss = ['origin_year' => $label, 'origin_starts_on' => $origin[0], 'origin_ends_on' => $origin[1], 'period_proof_hash' => $proof['proof_hash']] + $this->loss();
+        $card = DppoLossAppendix::build(1, 'po', 2025, $period, [$loss], 200000, 0, 5);
+        DppoLossAppendix::verify($card, 200000, 0);
+        $calc = (new DppoReturnCalculator())->compute(['vh' => 1000000, 'period' => $period], ['loss_carryforward' => 200000], TaxConstants::forYear(2025));
+        $day = static fn (string $date): string => implode('.', array_reverse(explode('-', $date)));
+        $xml = (new DppoXmlBuilder())->build($this->supplier(), 2025, $calc, ['zdobd_od' => $day($current[0]), 'zdobd_do' => $day($current[1])], ['loss_appendix' => $card])['xml'];
+        $dom = new \DOMDocument();
+        self::assertTrue($dom->loadXML($xml));
+        $row = $dom->getElementsByTagName('VetaV')->item(0);
+        self::assertInstanceOf(\DOMElement::class, $row);
+        self::assertSame([$day($origin[0]), $day($origin[1]), '500000', '100000', '200000', '200000'],
+            array_map($row->getAttribute(...), ['pr1e_sl_1_od', 'pr1e_sl_1_do', 'pr1e_sl_2', 'pr1e_sl_3', 'pr1e_sl_4', 'pr1e_sl_5']));
+        $validation = (new XmlSchemaValidator())->validate($xml, 'dppdp9');
+        self::assertSame('passed', $validation['status'], implode(' | ', $validation['errors']));
+    }
+
+    /** Hranice, které zdaňovacím obdobím být nemohou, zůstávají odmítnuté. */
+    public function testPeriodThatCannotBeTaxPeriodIsRefused(): void
+    {
+        foreach ([['2025-01-01', '2025-12-30'], ['2026-07-01', '2027-06-30'], ['2025-01-01', '2027-06-30']] as [$from, $to]) {
+            try {
+                DppoLossAppendix::build(1, 'po', 2025, ['starts_on' => $from, 'ends_on' => $to], [$this->loss()], 200000, 0, 5);
+                self::fail("{$from} až {$to}");
+            } catch (TaxReturnException $e) {
+                self::assertSame('loss_allocation_period_unsupported', $e->errorCode);
+            }
+        }
     }
 
     /** Nekrytý odečet se pozná i v období, pro které přílohu sestavit nejde. */
     public function testUncoveredDeductionIsReportedBeforeUnsupportedPeriod(): void
     {
         try {
-            DppoLossAppendix::build(1, 'po', 2025, ['starts_on' => '2025-07-01', 'ends_on' => '2026-06-30'], [$this->loss()], 900000, 0, 5);
+            DppoLossAppendix::build(1, 'po', 2025, ['starts_on' => '2025-01-01', 'ends_on' => '2025-12-30'], [$this->loss()], 900000, 0, 5);
             self::fail('Nekrytý odečet musí skončit chybou.');
         } catch (TaxReturnException $e) {
             self::assertSame('loss_allocation_insufficient', $e->errorCode);
@@ -80,10 +121,10 @@ final class DppoLossAppendixTest extends TestCase
         $this->expectException(TaxReturnException::class);DppoLossAppendix::verify($card,200000,0);
     }
 
-    public function testRehashedCardCannotReplaceProvenCalendarInterval(): void
+    public function testRehashedCardCannotReplaceProvenInterval(): void
     {
         $card=DppoLossAppendix::build(1,'po',2025,['starts_on'=>'2025-01-01','ends_on'=>'2025-12-31'],[$this->loss()],200000,0,5);
-        $card['rows'][0]['starts_on']='2024-02-01';unset($card['proof_hash']);$card['proof_hash']=\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules::hash($card);
+        $card['rows'][0]['ends_on']='2024-12-30';unset($card['proof_hash']);$card['proof_hash']=\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules::hash($card);
         $this->expectException(TaxReturnException::class);DppoLossAppendix::verify($card,200000,0);
     }
 

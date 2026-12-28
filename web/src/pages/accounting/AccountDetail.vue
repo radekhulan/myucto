@@ -5,6 +5,7 @@ import { useRoute, RouterLink } from 'vue-router'
 import { accountingApi, type AccountDetailReport, type AccountDetailChild, type AccountingPeriod, type AccountStatementItem } from '@/api/accounting'
 import { useToast } from '@/composables/useToast'
 import { formatDate, formatMoney } from '@/composables/useFormat'
+import { useAccountingYearRange } from '@/composables/useAccountingYearRange'
 import { useAccountBalance } from '@/composables/useAccountBalance'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -30,18 +31,20 @@ const accountId = computed(() => Number(route.params.accountId))
 const isClosingAccount = computed(() => /^7(01|02|10)/.test(report.value?.account.code ?? ''))
 
 const report = ref<AccountDetailReport | null>(null)
-const periods = ref<AccountingPeriod[]>([])
 const loading = ref(false)
 const notFound = ref(false)
 
-function defaultRange(): { from: string; to: string } {
-  const year = new Date().getFullYear()
-  return { from: `${year}-01-01`, to: `${year}-12-31` }
-}
+const accountingYear = useAccountingYearRange()
+const periods = accountingYear.periods
+const linkedRange = !!route.query.from || !!route.query.to
 
 const filters = reactive({
-  from: typeof route.query.from === 'string' && route.query.from ? route.query.from : defaultRange().from,
-  to: typeof route.query.to === 'string' && route.query.to ? route.query.to : defaultRange().to,
+  from: typeof route.query.from === 'string' && route.query.from ? route.query.from : accountingYear.range.value.from,
+  to: typeof route.query.to === 'string' && route.query.to ? route.query.to : accountingYear.range.value.to,
+})
+if (!linkedRange) accountingYear.follow(() => filters, (next) => {
+  Object.assign(filters, next)
+  if (report.value) void load()
 })
 
 async function load() {
@@ -200,7 +203,7 @@ const actions = computed<ActionItem[]>(() => {
 watch(accountId, () => { void load() })
 
 onMounted(async () => {
-  try { periods.value = await accountingApi.listPeriods() } catch { periods.value = [] }
+  await accountingYear.load()
   await load()
 })
 </script>

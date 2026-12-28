@@ -223,6 +223,7 @@ final class TaxConstantsRepository
      * Je-li přítomný rozvrh měsíčních záloh, roční částka se NEUKLÁDÁ — je
      * odvozená a uložená kopie by se po další změně sazby rozešla s realitou.
      * @param array<string,mixed> $data
+     * @throws \JsonException hodnotu nejde uložit (nekonečno, neplatné UTF-8)
      */
     public function upsert(int $year, array $data): void
     {
@@ -231,7 +232,7 @@ final class TaxConstantsRepository
             $data['pausal_monthly'] = PausalSchedule::normalize($data['pausal_monthly']);
             unset($data['pausal_annual']);
         }
-        $json = (string) json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         $this->db->pdo()->prepare(
             'INSERT INTO tax_constants (year, data) VALUES (?, ?)
              ON DUPLICATE KEY UPDATE data = VALUES(data)'

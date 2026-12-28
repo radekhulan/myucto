@@ -161,7 +161,7 @@ final class PremierBackup
     public function companyOverview(array $agendas, FiscalCalendar $calendar): array
     {
         $agendas = self::withoutMonths($agendas);
-        if ($calendar->isCalendar()) {
+        if ($calendar->isAlwaysCalendar()) {
             return $agendas;
         }
         $own = null;
@@ -360,7 +360,7 @@ final class PremierBackup
      */
     public function fiscalYears(FiscalCalendar $calendar): array
     {
-        if ($calendar->isCalendar()) {
+        if ($calendar->isAlwaysCalendar()) {
             return $this->years();
         }
         $years = [];

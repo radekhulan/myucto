@@ -179,6 +179,70 @@ final class IncomeTaxReturnProcessHttpTest extends TestCase
         $this->xml('fo', $year, 'dodatecne', 1, 'dpfdp7');
     }
 
+    /** Ztrátová firma: znovuotevření nesmí ztrátu zdvojit a dodatečné přiznání ji v evidenci sníží. */
+    #[DataProvider('lossPeriods')]
+    public function testLossReturnFromReopeningToAdditionalReturn(string $from, string $to): void
+    {
+        $this->period(2025, $from, $to);
+        $this->db->pdo()->prepare('UPDATE journal_entry_lines SET amount = 1200000 WHERE supplier_id = ? AND amount = 300000')->execute([$this->supplierId]);
+        $losses = function (): array {
+            $q = $this->db->pdo()->prepare('SELECT origin_year, amount FROM tax_losses WHERE supplier_id = ?');
+            $q->execute([$this->supplierId]);
+
+            return array_map(static fn (array $row): array => [(int) $row[0], (float) $row[1]], $q->fetchAll(\PDO::FETCH_NUM));
+        };
+
+        // 1 000 000 − 1 200 000 = −200 000.
+        $this->save('po', 2025, 'radne', 1, ['notes' => 'Ztráta']);
+        $first = $this->finalize('po', 2025, 'radne', 1);
+        self::assertEquals(0, $first['computed']['tax']);
+        self::assertSame([[2025, 200000.0]], $losses());
+        [$code, $reopened] = $this->request('POST', 'po/2025/reopen', ['row_version' => $first['return']['row_version']]);
+        self::assertSame([200, 'draft'], [$code, $reopened['return']['status'] ?? null]);
+        $regular = $this->finalize('po', 2025, 'radne', 1);
+        self::assertSame([[2025, 200000.0]], $losses());
+        $this->xml('po', 2025, 'radne', 1, 'dppdp9');
+        $this->file('po', 2025, 'radne', 1);
+
+        $draft = $this->assertInherited('po', 2025, 'dodatecne', 1, $regular, 'radne', 1);
+        self::assertEquals(200000, $draft['return']['inputs']['last_known_loss'] ?? $draft['computed']['amendment']['last_known_loss'] ?? null);
+        $this->save('po', 2025, 'dodatecne', 1, ['d_zjist' => '2027-02-01', 'amend_reason' => 'Neuznaný výdaj.',
+            'manual_increase_items' => [['text' => 'Neuznaný výdaj', 'amount' => 50000, 'line' => 62]]]);
+        self::assertEquals(0, $this->finalize('po', 2025, 'dodatecne', 1)['computed']['tax']);
+        self::assertSame([[2025, 150000.0]], $losses());
+        $xml = $this->xml('po', 2025, 'dodatecne', 1, 'dppdp9');
+        self::assertSame('-150000', $xml->getElementsByTagName('VetaO')->item(0)?->getAttribute('kc_ii200_200'));
+    }
+
+    /** @return array<string,array{0:string,1:string}> */
+    public static function lossPeriods(): array
+    {
+        return ['kalendářní rok' => ['2025-01-01', '2025-12-31'], 'hospodářský rok' => ['2025-07-01', '2026-06-30']];
+    }
+
+    /** Období ztráty, které nejde přečíst, se neuloží jako kalendářní rok: na jeho konci závisí lhůta i zpětný odečet. */
+    public function testOpeningLossWithUnreadablePeriodIsRefused(): void
+    {
+        $this->period(2025, '2025-07-01', '2026-06-30');
+        $loss = ['amount' => 100000, 'reason' => 'Podané přiznání'];
+        foreach ([
+            ['starts_on' => '2024-07-01'], ['ends_on' => '2025-06-30'], ['starts_on' => '1. 7. 2024', 'ends_on' => '30. 6. 2025'],
+            ['starts_on' => '2024-07-01', 'ends_on' => '2025-06-31'], ['starts_on' => ['2024-07-01'], 'ends_on' => '2025-06-30'],
+            ['applied_before' => 1000, 'applied_until_year' => 'loni'],
+        ] as $bad) {
+            [$code, $error] = $this->request('PUT', 'po/2025/losses/2024', $bad + $loss);
+            self::assertSame([422, 'loss_opening_invalid'], [$code, $error['error']['code'] ?? null], json_encode($bad) ?: '');
+        }
+        $q = $this->db->pdo()->prepare('SELECT origin_starts_on, origin_ends_on FROM tax_losses WHERE supplier_id = ?');
+        $q->execute([$this->supplierId]);
+        self::assertSame([], $q->fetchAll(\PDO::FETCH_NUM));
+
+        self::assertSame(200, $this->request('PUT', 'po/2025/losses/2024', ['starts_on' => '2024-07-01', 'ends_on' => '2025-06-30'] + $loss)[0]);
+        $q->execute([$this->supplierId]);
+        self::assertSame([['2024-07-01', '2025-06-30']], $q->fetchAll(\PDO::FETCH_NUM));
+        self::assertSame(200, $this->request('PUT', 'po/2025/losses/2023', ['starts_on' => '', 'ends_on' => null] + $loss)[0]);
+    }
+
     /** Otevřené a neuložené opravné přiznání sleduje řádné, uložené už ne. */
     public function testOpenedCorrectiveFollowsTheRegularUntilSaved(): void
     {

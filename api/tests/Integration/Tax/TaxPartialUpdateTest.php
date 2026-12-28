@@ -505,4 +505,49 @@ final class TaxPartialUpdateTest extends TestCase
         self::assertEqualsWithDelta(7.0, (float) $row['opening_balances']['bank'], 0.001);
         self::assertSame([], $row['unsupported_cases'], 'Explicitní null maže.');
     }
+
+    /** @param array<string,mixed> $profile */
+    private function putProfile(array $profile): array
+    {
+        [$req, $res] = $this->req('PUT', ['year' => self::PROFILE_YEAR] + $profile);
+        $r = $this->taxAction->updateProfile($req, $res);
+        return [$r->getStatusCode(), $this->json($r)];
+    }
+
+    /** Zdvojený měsíc narazil až na klíč tabulky a skončil chybou serveru. */
+    public function testTaxProfileRefusesRepeatedMonths(): void
+    {
+        $month = static fn (int $m): array => ['month' => $m, 'order' => 1, 'claimed' => true];
+        [$status, $body] = $this->putProfile([
+            'osvc_months' => [['month' => 3, 'activity_status' => 'main'], ['month' => '3', 'activity_status' => 'secondary']],
+            'children' => [['first_name' => 'Synteta', 'last_name' => 'Zkušební', 'birth_date' => '2015-04-11', 'months' => [$month(1), $month(2), $month(1)]]],
+        ]);
+
+        self::assertSame(422, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        self::assertEqualsCanonicalizing(['osvc_months.1.month', 'children.0.months.2.month'], array_keys($body['error']['fields']));
+
+        [$status, $body] = $this->putProfile(['children' => [['first_name' => 'Synteta', 'last_name' => 'Zkušební', 'birth_date' => '2015-04-11',
+            'months' => [$month(1), ['month' => 1, 'claimed' => 'false'], $month(2)]]]]);
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        self::assertSame([1, 2], array_column($body['profile']['children'][0]['months'], 'month'));
+    }
+
+    /** Text „false" je ne, nesmyslná hodnota se odmítne. */
+    public function testTaxProfileReadsTextFlags(): void
+    {
+        [$status, $body] = $this->putProfile([
+            'spouse_credit' => 'false', 'is_secondary' => 'true', 'sickness_insured' => '0', 'mortgage_pre_2021' => 1,
+            'spouse_claim' => ['first_name' => 'Synteta', 'last_name' => 'Zkušební', 'birth_date' => '1985-05-05', 'eligible_months' => 12,
+                'ztpp' => 'false', 'income_proved' => true, 'shared_household_proved' => 'true', 'child_under_three_proved' => 'false'],
+        ]);
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        $profile = $body['profile'];
+        self::assertSame([false, true, false, true], [$profile['spouse_credit'], $profile['is_secondary'], $profile['sickness_insured'], $profile['mortgage_pre_2021']]);
+        self::assertSame([false, true, true, false], [$profile['spouse_claim']['ztpp'], $profile['spouse_claim']['income_proved'],
+            $profile['spouse_claim']['shared_household_proved'], $profile['spouse_claim']['child_under_three_proved']]);
+
+        [$status, $body] = $this->putProfile(['spouse_credit' => 'možná', 'osvc_months' => [['month' => 1, 'employed' => []]]]);
+        self::assertSame(422, $status);
+        self::assertSame(['spouse_credit', 'osvc_months.0.employed'], array_keys($body['error']['fields']));
+    }
 }

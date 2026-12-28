@@ -13,6 +13,7 @@ import {
 } from '@/api/dimensions'
 import { useDimensions } from '@/composables/useDimensions'
 import { useToast } from '@/composables/useToast'
+import { useAccountingYearRange } from '@/composables/useAccountingYearRange'
 import { useSupplierStore } from '@/stores/supplier'
 import { formatDate, formatMoney } from '@/composables/useFormat'
 
@@ -48,6 +49,7 @@ async function load() {
   }
 }
 onMounted(load)
+onMounted(() => { void accountingYear.load() })
 
 function errorMessage(e: any): string {
   return e?.response?.data?.error?.message || t('common.error')
@@ -153,8 +155,12 @@ const badge: Record<DimensionRuleEnforcement, string> = {
 }
 
 // ── kontrola deníku a pokrytí ───────────────────────────────────────────────
-const year = new Date().getFullYear()
-const range = reactive({ date_from: `${year}-01-01`, date_to: `${year}-12-31` })
+const accountingYear = useAccountingYearRange()
+const range = reactive({ date_from: accountingYear.range.value.from, date_to: accountingYear.range.value.to })
+accountingYear.follow(() => ({ from: range.date_from, to: range.date_to }), (next) => {
+  range.date_from = next.from
+  range.date_to = next.to
+})
 const audit = ref<DimensionRuleAudit | null>(null)
 const coverage = ref<DimensionCoverageRow[] | null>(null)
 const checking = ref(false)

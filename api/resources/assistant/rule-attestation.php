@@ -24,7 +24,7 @@ return [
         'review_hash' => '435d98540c94f372c0894fae6a108b19d3e1d05fc39215601ab54040a8bb8ff7',
     ],
     'cash.ai_receipts' => [
-        'manual_hash' => '04baf5ca6a1fb14efbea44c4b2b8c388aa8b4df3a7dedec49a5fadfc32f30b7b',
+        'manual_hash' => '01bcec6e494374148ca1638a27b4dc3719030da093ba6cabdc5627b1aadceca1',
         'runtime_hash' => '5a4f04453d0aa7b4f4d592b4b91f2ae7dfaba2651f66cc06a785ca1909b687fb',
         'review_hash' => '7833d9636adff7dddf7c8f84e9d281d34fef5a3755a8308bc409a981bc33abf1',
     ],

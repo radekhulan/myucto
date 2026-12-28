@@ -254,4 +254,18 @@ final class TaxCodebookPartialUpdateTest extends TestCase
         self::assertNull($row['submission_ref']);
         self::assertSame('2021-03-15 10:00:00', (string) $row['submitted_at']);
     }
+
+    /** Číslo 1e999 projde kontrolou čísla jako nekonečno, ale do JSON ho zapsat nejde. */
+    public function testConstantsThatCannotBeStoredAreRefused(): void
+    {
+        $action = $this->container->get(TaxConstantsAction::class);
+        $before = $this->container->get(TaxConstantsRepository::class)->override(2026);
+        $body = json_decode('{"data":{"mortgage_cap":1e999}}', true);
+
+        $r = $this->call($action, 'update', $body, ['year' => '2026']);
+
+        self::assertSame(422, $r->getStatusCode(), (string) $r->getBody());
+        self::assertSame('validation_failed', $this->json($r)['error']['code']);
+        self::assertSame($before, $this->container->get(TaxConstantsRepository::class)->override(2026));
+    }
 }

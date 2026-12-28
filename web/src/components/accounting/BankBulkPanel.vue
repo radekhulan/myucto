@@ -26,6 +26,7 @@ import { invoicesApi } from '@/api/invoices'
 import { purchaseInvoicesApi } from '@/api/purchaseInvoices'
 import { apiErrorMessage } from '@/api/errors'
 import { useToast } from '@/composables/useToast'
+import { useAccountingYearRange } from '@/composables/useAccountingYearRange'
 import { useBulkJobs } from '@/composables/useBulkJobs'
 import { formatDate, formatMoney } from '@/composables/useFormat'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
@@ -68,11 +69,11 @@ const {
   i18nPrefix: P,
 })
 
-const year = new Date().getFullYear()
+const accountingYear = useAccountingYearRange()
 const form = reactive<BankBulkForm>({
   action: 'post',
-  date_from: `${year}-01-01`,
-  date_to: `${year}-12-31`,
+  date_from: accountingYear.range.value.from,
+  date_to: accountingYear.range.value.to,
   bank_account: '',
   direction: 'out',
   text: '',
@@ -84,6 +85,11 @@ const form = reactive<BankBulkForm>({
   description: '',
   document_type: 'purchase_invoice',
   document_id: null,
+})
+// Živý počet se po změně rozsahu přepočítá sám (watch níž).
+accountingYear.follow(() => ({ from: form.date_from, to: form.date_to }), (next) => {
+  form.date_from = next.from
+  form.date_to = next.to
 })
 
 const canRun = computed(() => !!state.value?.can_run)
@@ -320,6 +326,7 @@ const resultTitle = computed(() => {
 })
 
 onMounted(() => {
+  void accountingYear.load()
   void load()
   accountingApi.listAccounts().then(v => { accounts.value = v }).catch(() => { accounts.value = [] })
 })

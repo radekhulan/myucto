@@ -53,6 +53,9 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
     private array $accounts = [];
     private array $lines = [];
 
+    /** Začátek účetního období: dřívější zápisy etalonu se posunou na něj. */
+    private string $firstDay = '';
+
     protected function setUp(): void
     {
         $this->container = Bootstrap::buildContainer();
@@ -477,10 +480,10 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         self::assertEquals($valid['computed'], $fixed['computed']);
     }
 
-    /** Mimo kalendářní období přílohu ztrát sestavit nejde: koncept se načte, ale nový ani nekrytý odečet neprojde. */
-    public function testNonCalendarPeriodKeepsDraftReadableWithoutAcceptingNewDeduction(): void
+    /** Období, které nemůže být zdaňovacím, přílohu ztrát sestavit nedovolí: koncept se načte, ale nový ani nekrytý odečet neprojde. */
+    public function testImpossiblePeriodKeepsDraftReadableWithoutAcceptingNewDeduction(): void
     {
-        $this->pdo->prepare('UPDATE accounting_periods SET starts_on=? WHERE id=?')->execute([$this->year . '-01-02', $this->period]);
+        $this->pdo->prepare('UPDATE accounting_periods SET ends_on=? WHERE id=?')->execute([($this->year + 1) . '-01-15', $this->period]);
         $this->invalidateSavedInput('manual');
         $this->recordProvenLoss();
         $this->storeInputs(['notes' => '']);
@@ -502,6 +505,43 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         [, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
         $this->assertPreliminary($read, 'loss_carryforward');
         self::assertSame(0.0, (float) $read['computed']['summary']['loss_applied']);
+    }
+
+    /**
+     * Hospodářský rok 4/2025 až 3/2026: přílohu ztrát jde sestavit i mimo kalendářní rok, přiznání uzamknout a vydat XML.
+     * Základ 100 000 Kč − ztráta 50 000 Kč = 50 000 Kč × 21 % = 10 500 Kč.
+     */
+    public function testBusinessYearFinalizesWithLossAppendix(): void
+    {
+        $this->firstDay = $this->year . '-04-01';
+        $this->pdo->prepare('UPDATE accounting_periods SET starts_on=?, ends_on=? WHERE id=?')
+            ->execute([$this->firstDay, ($this->year + 1) . '-03-31', $this->period]);
+        $this->invalidateSavedInput('manual');
+        $this->storeInputs(['notes' => '']);
+        $origin = $this->year - 1;
+        $dates = ['starts_on' => $origin . '-04-01', 'ends_on' => $this->year . '-03-31'];
+        $source = $this->recordProvenLoss($dates);
+        $this->pdo->prepare("UPDATE income_tax_returns SET status='final', computed=? WHERE id=?")
+            ->execute([json_encode(['podklady' => ['period' => $dates]], JSON_THROW_ON_ERROR), $source]);
+
+        [, $read] = $this->http('GET', '/po/' . $this->year, prefix: '/api/tax-return');
+        $read = $this->putInputs($read, ['loss_carryforward' => 50000]);
+        self::assertEquals(10500, $read['computed']['tax']);
+        (new NonprofitDppoAcceptanceService($this->db))->change($this->supplier, NonprofitDppoAcceptanceService::ACCEPT, true,
+            'Syntetický protokol', 'Syntetická akceptace výpočtu', 'tj-accept-business-year', null, $this->actor);
+        $service = $this->container->get(TaxReturnService::class);
+        $draft = $service->getReturn($this->supplier, $this->year, 'po', $this->actor);
+        $final = $service->finalize($this->supplier, $this->year, 'po', $draft['return']['row_version'], $this->actor,
+            expectedNonprofitFilingProofHash: $draft['nonprofit_filing_proof_hash']);
+        self::assertSame('final', $final['return']['status']);
+        self::assertEquals(10500, $final['computed']['tax']);
+        self::assertSame(0.0, $this->container->get(\MyInvoice\Service\Tax\Return\TaxLossService::class)->card($this->supplier, $this->year + 1, 'po')['available_total']);
+
+        $xml = $service->buildXml($this->supplier, $this->year, 'po')['xml'];
+        self::assertStringContainsString('uv_vyhl="504"', $xml);
+        self::assertSame('passed', (new \MyInvoice\Service\Validation\XmlSchemaValidator())->validate($xml, 'dppdp9')['status']);
+        self::assertStringContainsString('01.04.' . $origin, $xml);
+        self::assertStringContainsString('31.03.' . $this->year, $xml);
     }
 
     /** Odečet nejde zvýšit na úkor ztráty, kterou příloha nepřijme. */
@@ -637,15 +677,17 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
             ->execute([json_encode($inputs, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $this->supplier, $this->year]);
     }
 
-    /** Ztráta 50 000 Kč stanovená finálním přiznáním loňska; ručně evidovanou ztrátu příloha 504 nepřijímá. */
-    private function recordProvenLoss(): void
+    /** Ztráta 50 000 Kč stanovená loňským finálním přiznáním; ručně evidovanou ztrátu příloha 504 nepřijímá. */
+    private function recordProvenLoss(?array $dates = null): int
     {
         $origin = $this->year - 1;
         $source = (int) (new \MyInvoice\Repository\TaxReturnRepository($this->db))->create($this->supplier, $origin, 'po', [], $this->actor)['id'];
-        $dates = ['starts_on' => $origin . '-01-01', 'ends_on' => $origin . '-12-31'];
+        $dates ??= ['starts_on' => $origin . '-01-01', 'ends_on' => $origin . '-12-31'];
         $proof = \MyInvoice\Service\Tax\Return\TaxLossPeriodProof::native($this->supplier, 'po', $origin, $dates, 50000.0, $source);
         $this->pdo->prepare('INSERT INTO tax_losses(supplier_id,taxpayer_type,origin_year,origin_starts_on,origin_ends_on,period_proof_kind,period_proof_hash,amount,source_return_id)
             VALUES(?,?,?,?,?,?,?,?,?)')->execute([$this->supplier, 'po', $origin, $dates['starts_on'], $dates['ends_on'], $proof['kind'], $proof['proof_hash'], 50000, $source]);
+
+        return $source;
     }
 
     /** @return array<string,int> */
@@ -1860,7 +1902,7 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
     private function entry(string $id, string $date, array $lines, ?int $period = null): int
     {
         $this->pdo->prepare("INSERT INTO journal_entries(supplier_id,period_id,entry_date,source_type,description) VALUES(?,?,?,'manual',?)")
-            ->execute([$this->supplier, $period ?? $this->period, $date, 'Syntetická operace ' . $id]);
+            ->execute([$this->supplier, $period ?? $this->period, max($date, $this->firstDay), 'Syntetická operace ' . $id]);
         $entry = (int) $this->pdo->lastInsertId();
         foreach ($lines as $number => $line) {
             $this->pdo->prepare('INSERT INTO journal_entry_lines(supplier_id,entry_id,line_no,account_id,side,amount) VALUES(?,?,?,?,?,?)')

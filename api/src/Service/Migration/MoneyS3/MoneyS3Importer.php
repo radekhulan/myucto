@@ -207,7 +207,7 @@ final class MoneyS3Importer
      * rok) a nese jeho počáteční měsíc: změní-li firma nastavení po nahrání, kontrola před
      * převodem náhled zahodí a deník přečte znovu.
      *
-     * @return array{plan:list<array<string,mixed>>,chain_breaks:list<array<string,mixed>>,start_month:int}
+     * @return array{plan:list<array<string,mixed>>,chain_breaks:list<array<string,mixed>>,start_month:int,returned_on:string}
      */
     public function journalPreview(Ms3Backup $backup, ?int $supplierId = null): array
     {
@@ -217,7 +217,20 @@ final class MoneyS3Importer
             'plan' => $this->journal->plan($backup, $options, $calendar),
             'chain_breaks' => $this->journal->chainBreaks($backup, $options, $calendar),
             'start_month' => $calendar->startMonth(),
+            'returned_on' => $calendar->returnedOn(),
         ];
+    }
+
+    /**
+     * Náhled počítal se stejným účetním rokem firmy, jaký platí teď. Měsíc začátku nestačí: firma po návratu
+     * z hospodářského roku má leden jako kalendářní firma, její starší období ale ne.
+     *
+     * @phpstan-assert-if-true array{plan:list<array<string,mixed>>,chain_breaks:list<array<string,mixed>>,start_month:int} $preview
+     */
+    private static function previewMatches(mixed $preview, FiscalCalendar $calendar): bool
+    {
+        return self::journalPreviewComplete($preview) && $preview['start_month'] === $calendar->startMonth()
+            && ($preview['returned_on'] ?? '') === $calendar->returnedOn();
     }
 
     /**
@@ -226,7 +239,7 @@ final class MoneyS3Importer
      */
     public function journalPreviewCurrent(mixed $preview, int $supplierId): bool
     {
-        return self::journalPreviewComplete($preview) && $preview['start_month'] === $this->periods->fiscalCalendar($supplierId)->startMonth();
+        return self::previewMatches($preview, $this->periods->fiscalCalendar($supplierId));
     }
 
     /**
@@ -238,12 +251,12 @@ final class MoneyS3Importer
      * „Převést od roku". Kalendářní firma dostane náhled beze změny.
      *
      * @param array<string,mixed> $agenda {@see AgendaInfo::toArray()}
-     * @param array{plan:list<array<string,mixed>>,start_month:int} $journalPreview náhled deníku v kalendáři firmy ({@see journalPreview()})
+     * @param array{plan:list<array<string,mixed>>,start_month:int,returned_on?:string} $journalPreview náhled deníku v kalendáři firmy ({@see journalPreview()})
      * @return array<string,mixed>
      */
     public static function companyAgenda(array $agenda, array $journalPreview): array
     {
-        if ($journalPreview['start_month'] === 1) {
+        if ($journalPreview['start_month'] === 1 && ($journalPreview['returned_on'] ?? '') === '') {
             return $agenda;
         }
         $plan = array_column($journalPreview['plan'], null, 'dir');
@@ -451,8 +464,7 @@ final class MoneyS3Importer
     private function fullPlan(int $supplierId, Ms3Backup $backup, ImportOptions $options, ?array $journalPreview): array
     {
         $calendar = $this->periods->fiscalCalendar($supplierId);
-        if ($options->fromYear === null && $options->firstPeriodStart === null && self::journalPreviewComplete($journalPreview)
-            && $journalPreview['start_month'] === $calendar->startMonth()) {
+        if ($options->fromYear === null && $options->firstPeriodStart === null && self::previewMatches($journalPreview, $calendar)) {
             return $journalPreview['plan'];
         }
         return $this->journal->plan($backup, $options->withToYear(null), $calendar);
@@ -473,10 +485,9 @@ final class MoneyS3Importer
     {
         $calendar = $this->periods->fiscalCalendar($supplierId);
         // Adresáře s deníkem z náhledu nahrání (celá záloha), ať kontrola adresářů bez deníku deníky znovu nečte.
-        $journalDirs = self::journalPreviewComplete($journalPreview) && $journalPreview['start_month'] === $calendar->startMonth()
+        $journalDirs = self::previewMatches($journalPreview, $calendar)
             ? array_column($journalPreview['plan'], 'dir') : [];
-        if ($options->fromYear !== null || $options->firstPeriodStart !== null || !self::journalPreviewComplete($journalPreview)
-            || $journalPreview['start_month'] !== $calendar->startMonth()) {
+        if ($options->fromYear !== null || $options->firstPeriodStart !== null || !self::previewMatches($journalPreview, $calendar)) {
             $journalPreview = null;
         } elseif ($options->toYear !== null) {
             // Náhled nahrání je rozvrh celé zálohy; horní hranice ho jen ořízne.

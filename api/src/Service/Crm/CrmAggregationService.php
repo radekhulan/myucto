@@ -1734,7 +1734,7 @@ final class CrmAggregationService
         if (!$this->isFullyDismissed($dismissals, 'shv_deadline')) {
             $now = new \DateTimeImmutable($today);
             $deadlineDate = CzechWorkingDays::deadline((int) $now->format('Y'), (int) $now->format('n'));
-            $daysToDeadline = (int) $now->diff(new \DateTimeImmutable($deadlineDate))->format('%r%a');
+            $daysToDeadline = self::daysUntil($now, $deadlineDate);
             if ($daysToDeadline >= -3 && $daysToDeadline <= 7) {
                 if ($this->hasEuSuppliesForMonthBefore($supplierId, $now)) {
                     $items[] = [
@@ -1810,7 +1810,7 @@ final class CrmAggregationService
                     }
                 }
                 $nearestDue = (string) $advRows[0]['due_date'];
-                $nearestDays = (int) $nowDt->diff(new \DateTimeImmutable($nearestDue))->format('%r%a');
+                $nearestDays = self::daysUntil($nowDt, $nearestDue);
                 $advCount = count($advRows);
                 $items[] = [
                     'type'     => 'tax_advance_due',
@@ -2287,7 +2287,7 @@ final class CrmAggregationService
      */
     private function buildDeadlineItem(string $type, string $title, string $deadline, string $link, \DateTimeImmutable $now, int $maxDaysAhead = 7): ?array
     {
-        $days = (int) $now->diff(new \DateTimeImmutable($deadline))->format('%r%a');
+        $days = self::daysUntil($now, $deadline);
         if ($days < -3 || $days > $maxDaysAhead) {
             return null;
         }
@@ -2484,7 +2484,7 @@ final class CrmAggregationService
                 $period['ends_on'],
                 $period['before_change'],
             );
-            return (int) $now->diff(new \DateTimeImmutable($deadline))->format('%r%a') > 14;
+            return self::daysUntil($now, $deadline) > 14;
         } catch (\Throwable) {
             return false;
         }
@@ -2517,7 +2517,7 @@ final class CrmAggregationService
     /** @return array<string,mixed> */
     private function buildDppoBalanceDueItem(float $balanceDue, string $deadline, \DateTimeImmutable $now, int $periodYear): ?array
     {
-        $days = (int) $now->diff(new \DateTimeImmutable($deadline))->format('%r%a');
+        $days = self::daysUntil($now, $deadline);
         // Připomínku ukaž až ~14 dní před splatností (nebo po splatnosti). Doplatek
         // splatný měsíce dopředu (běžící draft rok, ~1.5.N+1) na dashboard nepatří —
         // jen zbytečně straší; hodí se pár dní/týdnů před termínem.
@@ -2582,6 +2582,12 @@ final class CrmAggregationService
             ->format('Y-m-d');
     }
 
+    /** Počet dnů do data. Počítá se od začátku dne: v poledne je do zítřka jeden den, ne nula. */
+    private static function daysUntil(\DateTimeImmutable $now, string $date): int
+    {
+        return (int) $now->setTime(0, 0)->diff(new \DateTimeImmutable($date))->format('%r%a');
+    }
+
     /**
      * Nejbližší termín DPH/KH/SHV napříč typy (bez ohledu na okno ±N dní) —
      * pro "Přehled firem" (cross-supplier dashboard, Fáze F, audit 2026-07 P2/M).
@@ -2634,7 +2640,7 @@ final class CrmAggregationService
             if ($shvPending) {
                 $labels[] = 'SH';
             }
-            $days = (int) $now->diff(new \DateTimeImmutable($ioDate))->format('%r%a');
+            $days = self::daysUntil($now, $ioDate);
             return [
                 'label'       => implode(' + ', $labels),
                 'date'        => $ioDate,
@@ -2664,7 +2670,7 @@ final class CrmAggregationService
         $earliest = min($candidates);
         $labels = array_keys(array_filter($candidates, static fn (string $d): bool => $d === $earliest));
 
-        $days = (int) $now->diff(new \DateTimeImmutable($earliest))->format('%r%a');
+        $days = self::daysUntil($now, $earliest);
         return [
             'label'       => implode(' + ', $labels),
             'date'        => $earliest,
@@ -2802,7 +2808,7 @@ final class CrmAggregationService
             if ($payment['due_date'] === null) {
                 continue;
             }
-            $days = (int) $now->diff(new \DateTimeImmutable($payment['due_date']))->format('%r%a');
+            $days = self::daysUntil($now, $payment['due_date']);
             if ($days < -60) {
                 continue;
             }
@@ -2878,7 +2884,7 @@ final class CrmAggregationService
             $khMonthly = $taxpayerType === 'po' || $vatPeriod === 'monthly';
 
             $dphDate = $this->nextPeriodicDeadline($now, $vatPeriod);
-            $dphDays = (int) $now->diff(new \DateTimeImmutable($dphDate))->format('%r%a');
+            $dphDays = self::daysUntil($now, $dphDate);
             if ($dphDays >= -3 && $dphDays <= $maxDaysAhead) {
                 $p = $vatPeriod === 'quarterly' ? $this->periodForQuarterlyDeadline($dphDate) : $this->periodForMonthlyDeadline($dphDate);
                 $dphDue = $ioMode
@@ -2904,7 +2910,7 @@ final class CrmAggregationService
             }
 
             $khDate = $this->nextPeriodicDeadline($now, $khMonthly ? 'monthly' : 'quarterly');
-            $khDays = (int) $now->diff(new \DateTimeImmutable($khDate))->format('%r%a');
+            $khDays = self::daysUntil($now, $khDate);
             if ($khDays >= -3 && $khDays <= $maxDaysAhead && !$ioMode) {
                 $p = $khMonthly ? $this->periodForMonthlyDeadline($khDate) : $this->periodForQuarterlyDeadline($khDate);
                 if (self::payerForPeriod($pdo, $supplierId, $p)) {
@@ -2923,7 +2929,7 @@ final class CrmAggregationService
             }
 
             $shvDate = $this->nextPeriodicDeadline($now, 'monthly');
-            $shvDays = (int) $now->diff(new \DateTimeImmutable($shvDate))->format('%r%a');
+            $shvDays = self::daysUntil($now, $shvDate);
             if ($shvDays >= -3 && $shvDays <= $maxDaysAhead
                 && ($ioMode || self::payerForPeriod($pdo, $supplierId, $this->periodForMonthlyDeadline($shvDate)))
                 && $this->hasEuSuppliesForMonthBefore($supplierId, new \DateTimeImmutable($shvDate))
@@ -2956,7 +2962,7 @@ final class CrmAggregationService
         $kindLabels = ['tax' => 'Záloha na daň', 'social' => 'Záloha na sociální pojištění', 'health' => 'Záloha na zdravotní pojištění'];
         foreach ($advStmt->fetchAll(\PDO::FETCH_ASSOC) as $adv) {
             $dueDate = (string) $adv['due_date'];
-            $days = (int) $now->diff(new \DateTimeImmutable($dueDate))->format('%r%a');
+            $days = self::daysUntil($now, $dueDate);
             $items[] = [
                 'type'         => 'tax_advance',
                 'title'        => $kindLabels[(string) $adv['advance_kind']] ?? 'Záloha',
@@ -2998,7 +3004,7 @@ final class CrmAggregationService
                 $subLoaded = false;
                 $ways = $elecDate === null ? ['papírově i elektronicky' => $paperDate] : ['papírově' => $paperDate, 'elektronicky' => $elecDate];
                 foreach ($ways as $way => $deadline) {
-                    $days = (int) $now->diff(new \DateTimeImmutable($deadline))->format('%r%a');
+                    $days = self::daysUntil($now, $deadline);
                     if ($days < -3 || $days > $maxDaysAhead) {
                         continue;
                     }
@@ -3048,7 +3054,7 @@ final class CrmAggregationService
                     $reg['crossed_low_on'] ?? null, $reg['becomes_payer_on']
                 );
                 if ($dl !== null) {
-                    $days = (int) $now->diff(new \DateTimeImmutable($dl['deadline']))->format('%r%a');
+                    $days = self::daysUntil($now, $dl['deadline']);
                     if ($days <= $maxDaysAhead) {
                         $items[] = [
                             'type'      => 'vat_registration_deadline',

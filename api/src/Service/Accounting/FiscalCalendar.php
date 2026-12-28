@@ -259,9 +259,36 @@ final class FiscalCalendar
         return $this->startMonth === 1 && $this->startDay === 1;
     }
 
+    /**
+     * Firma vede kalendářní rok ve všech obdobích. Po návratu z hospodářského roku je {@see isCalendar()} už
+     * pravda, starší období ale mají jiný tvar: převod nebo přehled minulých let se musí ptát tudy.
+     */
+    public function isAlwaysCalendar(): bool
+    {
+        return $this->isCalendar() && $this->previous === null;
+    }
+
+    /** Období daného labelu leží v kalendářní části historie firmy (ne před návratem z hospodářského roku). */
+    public function usesCalendarYear(int $fiscalYear): bool
+    {
+        return $this->isCalendar() && !$this->belongsToPrevious($fiscalYear);
+    }
+
+    /** Poslední den přechodného období, kterým skončil hospodářský rok; prázdný řetězec = firma se nevracela. */
+    public function returnedOn(): string
+    {
+        return $this->previous === null ? '' : $this->previousUntil;
+    }
+
     public function startMonth(): int
     {
         return $this->startMonth;
+    }
+
+    /** Měsíc, kterým začínaly účetní roky v době období daného labelu. */
+    public function startMonthOf(int $fiscalYear): int
+    {
+        return $this->belongsToPrevious($fiscalYear) ? $this->previous->startMonth : $this->startMonth;
     }
 
     /** Label (fiscal_year) období, do něhož spadá dané datum (Y-m-d). */

@@ -255,7 +255,7 @@ final class PohodaImporter
         // skutečného data, takže do rozjetého účetnictví se nesmí přimíchat ani tam. Pozdější
         // roky z přehledu exportu jsou kalendářní (náhled firmu nezná); u hospodářského roku
         // firmy se proto počítají znovu podle jejího kalendáře.
-        $allLaterYears = $laterYears !== null && $agendaYear->calendar->isCalendar() ? array_map('intval', $laterYears) : $agendaYear->laterYears($export);
+        $allLaterYears = $laterYears !== null && $agendaYear->calendar->isAlwaysCalendar() ? array_map('intval', $laterYears) : $agendaYear->laterYears($export);
         $laterYears = array_values(array_diff($allLaterYears, $skipYears));
         $skipped = $skipYears === [] ? [] : array_values(array_intersect($agendaYear->laterYears(), $skipYears));
         $nonprofit = $export->hasNonprofitChart();
@@ -846,7 +846,7 @@ final class PohodaImporter
      */
     private function vatYears(PohodaContext $ctx, array $periodYears): array
     {
-        if ($ctx->calendar->isCalendar()) {
+        if ($ctx->calendar->isAlwaysCalendar()) {
             return $periodYears;
         }
         $supplierId = $ctx->supplierId;

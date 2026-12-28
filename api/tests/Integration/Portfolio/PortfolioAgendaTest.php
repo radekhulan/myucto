@@ -265,6 +265,31 @@ final class PortfolioAgendaTest extends TestCase
         self::assertSame('2088-08-02', $deadline());
     }
 
+    public function testIncomeTaxLinksCarryTheReturnYear(): void
+    {
+        $this->pdo->prepare("UPDATE supplier SET fiscal_year_start_month = 7, taxpayer_type = 'po', accounting_mode = 'double_entry' WHERE id = ?")
+            ->execute([$this->companyA]);
+        $this->pdo->prepare("INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status)
+            VALUES (?, 2087, '2087-07-01', '2088-06-30', 'open')")->execute([$this->companyA]);
+        foreach (['corporate_tax', 'social_insurance'] as $code) {
+            $this->agendas->saveRule($this->request, $this->companyA, $code, $this->rule('yearly'));
+        }
+        $this->agendas->saveRule($this->request, $this->companyA, 'tax_advances', $this->rule('quarterly'));
+        $insert = $this->pdo->prepare("INSERT INTO tax_advance_schedules (supplier_id, taxpayer_type, advance_kind, period_year, seq_no, amount, due_date, status)
+            VALUES (?, 'po', 'tax', ?, ?, 1000, ?, ?)");
+        $insert->execute([$this->companyA, 2086, 3, '2087-03-15', 'paid']);
+        $insert->execute([$this->companyA, 2086, 4, '2087-06-15', 'planned']);
+        $insert->execute([$this->companyA, 2087, 1, '2087-09-15', 'planned']);
+
+        $agendas = $this->board()['companies'][0]['agendas'];
+        self::assertSame('/reports/income-tax?year=2087', $agendas['corporate_tax']['periods'][0]['source_link']);
+        self::assertSame('/reports/income-tax?year=2087', $agendas['social_insurance']['periods'][0]['source_link']);
+        self::assertSame([
+            '/reports/income-tax?year=2086&tab=zalohy', '/reports/income-tax?year=2086&tab=zalohy',
+            '/reports/income-tax?year=2087&tab=zalohy', '/reports/income-tax',
+        ], array_column($agendas['tax_advances']['periods'], 'source_link'));
+    }
+
     private function role(string $key): int
     {
         $statement = $this->pdo->prepare('SELECT id FROM roles WHERE system_key = ?');

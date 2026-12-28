@@ -202,7 +202,7 @@ final class TaxAdvanceScheduleService
     private function taxRows(int $supplierId, string $type, int $periodYear, array $computationResult): array
     {
         $period = $this->paidAdvances->period($supplierId, $type, $periodYear);
-        return $this->buildTaxRows($computationResult, $periodYear, $period, $this->supplierPaymentIdentifiers($supplierId)['tax_vs'],
+        return $this->buildTaxRows($supplierId, $type, $computationResult, $periodYear, $period, $this->supplierPaymentIdentifiers($supplierId)['tax_vs'],
             $this->overrides->intersectingPeriod($supplierId, $type, 'tax', ...$period));
     }
 
@@ -245,7 +245,7 @@ final class TaxAdvanceScheduleService
      * @param list<array<string,mixed>> $overrides rozhodnutí protínající období (intersectingPeriod)
      * @return list<array{seq_no:int,amount:float,due_date:string,variable_symbol:?string}>
      */
-    private function buildTaxRows(array $result, int $periodYear, array $period, ?string $vs, array $overrides = []): array
+    private function buildTaxRows(int $supplierId, string $type, array $result, int $periodYear, array $period, ?string $vs, array $overrides = []): array
     {
         // Rozsahy účinnosti (pro potlačení predikce v úseku řízeném rozhodnutím). Prázdné
         // effective_from = -∞, NULL effective_to = +∞.
@@ -274,7 +274,7 @@ final class TaxAdvanceScheduleService
             $amounts[$due] = $info['amount'];
         }
         // Predikce jen tam, kde ji žádné rozhodnutí nepřebíjí (mimo všechny rozsahy).
-        foreach ($this->buildPredictedTaxRows($result, $periodYear, $period) as $r) {
+        foreach ($this->buildPredictedTaxRows($supplierId, $type, $result, $periodYear, $period) as $r) {
             $due = (string) $r['due_date'];
             if (isset($amounts[$due]) || $this->dateCoveredByRanges($due, $ranges)) {
                 continue;
@@ -298,8 +298,9 @@ final class TaxAdvanceScheduleService
 
     /**
      * Predikované předpisy §38a z přiznání (bez rozhodnutí FÚ) — regime semiannual/quarterly/
-     * none z DppoReturnCalculator, splatnosti 15. den, posun o lhůtu podání (filing_deadline;
-     * bez ní tři měsíce po začátku období). Vrací kandidáty vč. případného přetečení do
+     * none z DppoReturnCalculator, splatnosti 15. den. Zálohové období začíná dnem po lhůtě pro
+     * podání přiznání za předchozí období (§ 38a odst. 1 ZDP): zadané ve výpočtu PO, jinak
+     * {@see PaidTaxAdvances::filingDeadline()}, která zná poradce i povinný audit. Vrací kandidáty vč. případného přetečení do
      * následujícího období (jako dřív) — merge/párování si pak úseky pořeší dle rozsahů
      * rozhodnutí a splatnosti v období.
      *
@@ -307,7 +308,7 @@ final class TaxAdvanceScheduleService
      * @param array{0:string,1:string} $period
      * @return list<array{due_date:string,amount:float}>
      */
-    private function buildPredictedTaxRows(array $result, int $periodYear, array $period): array
+    private function buildPredictedTaxRows(int $supplierId, string $type, array $result, int $periodYear, array $period): array
     {
         $c = $this->constants->forYear($periodYear);
         $deadlines = (array) ($c['filing_deadlines'] ?? []);
@@ -320,9 +321,9 @@ final class TaxAdvanceScheduleService
             return [];
         }
 
-        $paperDeadline = (string) ($deadlines['dpfo_paper'] ?? '04-01');
-        $filingDeadline = (string) ($next['filing_deadline']
-            ?? PaidTaxAdvances::deadlineFrom($period[0], $paperDeadline));
+        // Výpočet FO nese vždy základní lhůtu bez poradce, zadat ji uživatel nemůže.
+        $entered = $type === 'po' ? (string) ($next['filing_deadline'] ?? '') : '';
+        $filingDeadline = $entered !== '' ? $entered : $this->paidAdvances->filingDeadline($supplierId, $type, $periodYear - 1);
         $months = $regime === 'semiannual'
             ? (array) ($c['advance_semiannual_months'] ?? [6, 12])
             : (array) ($c['advance_quarterly_months'] ?? [3, 6, 9, 12]);

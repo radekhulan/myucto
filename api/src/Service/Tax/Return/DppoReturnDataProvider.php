@@ -149,10 +149,11 @@ final class DppoReturnDataProvider
 
         $vh = $this->profitBeforeTax($supplierId, $startsOn, $endsOn);
         // Rozpuštění účetních rezerv a OP nad jejich tvorbou nesnižuje ř. 40, jde na ř. 112.
-        $provisionRelease = $this->nonDeductibleCostsService->provisionReleases($supplierId, $startsOn, $endsOn);
+        $provisionReleases = $this->nonDeductibleCostsService->provisionReleasesByGroup($supplierId, $startsOn, $endsOn);
+        $provisionRelease = round(array_sum($provisionReleases), 2);
         $nonDeductibleGroups = $this->nonDeductibleCostsService->byGroup($supplierId, $startsOn, $endsOn);
-        if ($provisionRelease > 0.0) {
-            $nonDeductibleGroups['55'] = round(($nonDeductibleGroups['55'] ?? 0.0) + $provisionRelease, 2);
+        foreach ($provisionReleases as $group => $release) {
+            $nonDeductibleGroups[$group] = round(($nonDeductibleGroups[$group] ?? 0.0) + $release, 2);
         }
         $nonDeductible = round(array_sum($nonDeductibleGroups), 2);
         $booked = (new BookedAccountingDepreciation($this->db))->forPeriod($supplierId, $year, $startsOn, $endsOn);

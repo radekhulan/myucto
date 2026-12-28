@@ -171,7 +171,7 @@ final class PohodaPriorYearPaymentRepair
         if ($teYear !== null && $teYear !== false) {
             return sprintf('%04d-01-01', min((int) $teYear, (int) $agendaYear));
         }
-        return $this->periods->fiscalCalendar($supplierId)->isCalendar() ? sprintf('%04d-01-01', (int) $agendaYear) : null;
+        return $this->periods->fiscalCalendar($supplierId)->isAlwaysCalendar() ? sprintf('%04d-01-01', (int) $agendaYear) : null;
     }
 
     /**

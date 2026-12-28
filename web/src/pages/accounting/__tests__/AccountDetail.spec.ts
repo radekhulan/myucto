@@ -15,6 +15,8 @@ vi.mock('@/api/accounting', () => ({
   },
 }))
 
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { accounting_mode: 'double_entry', fiscal_year_start_month: 1 } }) }))
+
 vi.mock('vue-router', () => ({
   RouterLink: { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' },
   useRoute: () => ({ params: { accountId: '1' }, query: {} }),

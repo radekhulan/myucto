@@ -26492,6 +26492,7 @@
         "add_cash_row": "Add cash desk row",
         "account": "Account",
         "foreign_balance": "Foreign-currency balance",
+        "bank_row_incomplete": "Fill in the account, currency and balance on every row. If the balance is zero, enter 0. Remove rows you do not need.",
         "no_bank_rows": "No rows to revalue. Check balances against the bank statements and cash book.",
         "bank_mixed": "This account contains multiple currencies. Leave it out of the proposal. Reconcile balances with the statements and revalue each foreign currency manually.",
         "bank_missing": "Bank lines with missing or inconsistent currency data in the ledger total {count}. Check them against the statement before revaluation.",
@@ -26870,6 +26871,7 @@
         "already_booked": "Profit distribution is already booked for this period.",
         "decision_date": "General meeting decision date",
         "date_required": "Enter the general meeting decision date.",
+        "rate_invalid": "Enter a withholding tax rate from 0 to 1 (for example 0.15). For a tax-exempt share, enter 0.",
         "withholding_rate": "Withholding tax rate (§36)",
         "resources_limit": "Distributable resources limit",
         "opening_source": "The {year} result is distributed from the opening balance of account 431. The previous year is not in MyÚčto; the result came with the taken-over opening balances.",
@@ -27088,7 +27090,6 @@
         "previous_period_open": "The previous period must be closed first.",
         "previous_period_before_accounting_start": "The previous period lies entirely before accounting started and stayed open because of a document with an old date. Run the pre-checks: the check \"The previous period is not closed\" lists its entries and how to empty and delete the period.",
         "closing_unbalanced_702": "The closing entry is not balanced (final balance sheet account 702) — check the journal.",
-        "missing_account": "A required closing account is missing from the chart of accounts.",
         "period_not_open": "The fiscal period is not open.",
         "precheck_errors_exist": "Pre-closing checks contain errors — the books cannot be closed."
       },
@@ -38636,6 +38637,8 @@
     "de_journal_apply": "Use journal amount",
     "save_closing": "Save closing",
     "closing_unsaved": "The annual tax-record closing has unsaved changes. Save the closing first, then lock the return.",
+    "closing_load_failed": "The annual tax-record closing could not be loaded",
+    "requested_missing": "The linked return ({variant}) does not exist for this year. The regular return was opened.",
     "closing_not_saved": "The closing was not saved. Correct the marked closing fields.",
     "finalize_closing": "Finalize closing",
     "reopen_closing": "Reopen",
@@ -38772,7 +38775,7 @@
     "fo_optimizer_link": "Personal deductions (§15), children and spouse are set in the Tax optimizer →",
     "loss_carryforward": "Loss carried forward (§34)",
     "rnd_deduction": "R&D deduction (§34(4), line 242)",
-    "rnd_deduction_hint": "Enter the deduction from project records. For claims arising in periods starting in 2026 or later, carry forward for up to five subsequent periods. Earlier claims have a three-period limit.",
+    "rnd_deduction_hint": "Enter the deduction from project records. For claims arising in periods starting in 2026 or later, carry forward for up to five subsequent periods. Earlier claims have a three-period limit. For periods other than 12 months, the CZK 50 million limit for the 150% rate is adjusted by the number of days (Section 34a(5)).",
     "tableF": {
       "title": "Table F and R&D deduction group",
       "help": "Enter claims by originating period in whole CZK. Check each expiry date and compare the totals with lines 242 and 243.",
@@ -38834,6 +38837,7 @@
     "education_deduction_hint": "Deducted from the base already reduced by the loss and by the R&D deduction.",
     "donations": "Donations (§20/8)",
     "disabled_avg": "Disabled employees (recalculated count)",
+    "disabled_avg_hint": "Annual recalculated count to two decimals. For a period spanning two calendar years, add up the ratios of each year (Section 35(3)); the credit itself is not reduced further.",
     "disabled_severe_avg": "Severely disabled employees",
     "stopped_execution_credit": "Stopped execution credit (Sec. 35(4))",
     "stopped_execution_credit_hint": "Total of the compensations awarded by the bailiff in decisions stopping an execution during the tax period. Feeds row 3 of table H, appendix 1 to part II.",
@@ -39241,7 +39245,7 @@
         "nonprofit_dppo_bridge_invalid": "The classification does not match the current assessment of the source line.",
         "nonprofit_dppo_manual_items_unsupported": "A Decree 504 return does not accept manual tax base adjustments from a Decree 500 return.",
         "loss_appendix_period_proof_required": "The register contains a loss without a period record from a final Decree 504 return, so the loss appendix cannot be prepared. Delete a manually recorded loss in the Tax losses card of the return; editing it does not help. The appendix does not accept a loss established by a Decree 500 return.",
-        "loss_allocation_period_unsupported": "The application can prepare the tax loss appendix only for a calendar tax period.",
+        "loss_allocation_period_unsupported": "The accounting period does not match a tax period, so the tax loss appendix cannot be prepared. Correct its dates under Tools → Closing.",
         "nonprofit_dppo_depreciation_invalid": "The depreciation adjustment does not match the confirmed tax depreciation and the posted accounting depreciation of the asset."
       }
     },

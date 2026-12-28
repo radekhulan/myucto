@@ -85,6 +85,31 @@ final class TaxPeriodShape
     }
 
     /**
+     * Období s označením `$label` může být obdobím přiznání: končí posledním dnem měsíce a označení odpovídá
+     * {@see FiscalCalendar}. Obvykle je to rok začátku, u období delšího než rok smí být i rokem konce (prodloužené první
+     * období) a zkrácené první období hospodářského roku nese rok, ve kterém by celé období začalo.
+     */
+    public static function matchesLabel(?string $startsOn, ?string $endsOn, int $label): bool
+    {
+        $shape = self::classify($startsOn, $endsOn);
+        if ($shape === self::MISSING) {
+            return false;
+        }
+        $start = new \DateTimeImmutable((string) $startsOn);
+        $end = new \DateTimeImmutable((string) $endsOn);
+        if ($end->format('d') !== $end->format('t') || $end >= $start->modify('+24 months')) {
+            return false;
+        }
+        $year = (int) $start->format('Y');
+
+        return $label === $year || match ($shape) {
+            self::LONG => $label === (int) $end->format('Y'),
+            self::ATYPICAL => $label === $year - 1,
+            default => false,
+        };
+    }
+
+    /**
      * Rok, jehož sazba daně a roční konstanty platí pro zdaňovací období DPPO: řídí se PRVNÍM DNEM období (§ 21 odst. 7
      * ZDP), ne jeho označením. Od označení se liší prodloužené první období (10. 11. 2026 – 31. 12. 2027 má označení 2027)
      * a zkrácené první období hospodářského roku (1. 3. – 31. 7. 2024 s rokem od srpna má označení 2023). Hodnoty, které
