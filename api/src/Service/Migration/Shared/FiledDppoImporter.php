@@ -19,9 +19,11 @@ use MyInvoice\Service\Tax\Return\DppoReconciliationService;
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
 use MyInvoice\Service\Tax\Return\FiledDppoPeriod;
 use MyInvoice\Service\Tax\Return\DppoReturnDataProvider;
+use MyInvoice\Service\Tax\Return\DppoReturnType;
 use MyInvoice\Service\Tax\Return\TaxLossService;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
+use MyInvoice\Service\Tax\Return\TaxpayerTypeCodebook;
 
 /**
  * Převzetí podaného přiznání k DPPO (EPO XML, řádné, opravné i dodatečné) do
@@ -47,7 +49,7 @@ final class FiledDppoImporter
         'education_deduction', 'donations', 'donation_items', 'disabled_employees_avg',
         'disabled_employees_severe_avg', 'stopped_execution_credit',
         'rnd_periods', 'education_periods', 'rnd_group', 'foreign_tax_full', 'foreign_tax_states',
-        'partner_education', 'partner_rnd', 'partner_credits',
+        'partner_education', 'partner_rnd', 'partner_credits', 'return_type',
     ];
 
     /** Řádky spočtené z účetnictví a karet majetku; rozdíl na nich převzetí neřeší. */
@@ -69,6 +71,7 @@ final class FiledDppoImporter
     /** Převzetí před určením roku podle účetního období zapsalo hospodářský rok pod rok jeho konce. */
     public const ALREADY_TAKEN = 'Podání za stejné období už je převzaté i do jiného roku. Zrušte tam převzetí, jinak se ztráta uplatní dvakrát. Rok: ';
     public const DUPLICATE_LOSS = 'Toto období už má zapsanou ztrátu nebo její uplatnění v jiném roce. Před převzetím zrušte převzetí v původním přiznání, u finálního ho nejdřív vraťte do rozpracovaného. Rok: ';
+    public const TYPE_UNSUPPORTED = 'Podání má typ přiznání (položka 04), který aplikace nesestavuje. Další přiznání za toto období podejte v portálu EPO. Typ v podání: ';
     public const CANCEL_MISSING = 'Toto přiznání nemá vstupy převzaté z podání.';
     public const CANCEL_FINAL = 'Přiznání je finální. Nejdřív ho vraťte do rozpracovaného stavu, potom převzetí zrušte.';
     /** Začátek hlášení, že evidence ztrát uplatnění podle podání celé nepokrývá. */
@@ -273,6 +276,16 @@ final class FiledDppoImporter
         $gathered = $this->data->gather($supplierId, $year, $current);
         $notices = [];
         $proposed = $this->proposedInputs($parsed, $gathered, $const, $current, $notices);
+        $filedType = $parsed['typ_dapdpp'];
+        if (in_array($filedType, DppoReturnType::CHOICES, true)) {
+            // Typ A má přiznání i bez volby; uložit ho má smysl jen tam, kde by aplikace zvolila jiný nebo se ptala.
+            $automatic = (new DppoReturnType($this->db))->resolve($supplierId, $gathered['period'], []);
+            if ($filedType !== $automatic['code'] || $automatic['needs_choice']) {
+                $proposed['return_type'] = $filedType;
+            }
+        } elseif ($filedType !== '') {
+            $notices[] = ErrorCatalog::lookup(self::TYPE_UNSUPPORTED . $filedType . ' (' . TaxpayerTypeCodebook::returnTypeLabel($filedType) . ')', Locale::current());
+        }
         $proposed['filed_source'] = [
             'forma' => $parsed['dapdpp_forma'],
             'verze_pis' => $parsed['verze_pis'],

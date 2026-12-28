@@ -249,6 +249,22 @@ final class PortfolioAgendaTest extends TestCase
         self::assertSame('accepted', $march['jmhz']['periods'][0]['source_status']);
     }
 
+    /** Termín DPPO běží od konce účetního období, jehož přiznání nese rok přehledu. */
+    public function testCorporateTaxDeadlineFollowsTheAccountingPeriod(): void
+    {
+        $this->pdo->prepare('UPDATE supplier SET fiscal_year_start_month = 1 WHERE id = ?')->execute([$this->companyA]);
+        $this->agendas->saveRule($this->request, $this->companyA, 'corporate_tax', $this->rule('yearly'));
+        $deadline = fn (): ?string => $this->board()['companies'][0]['agendas']['corporate_tax']['periods'][0]['computed_deadline'];
+        self::assertSame('2088-05-03', $deadline(), 'Kalendářní rok beze změny.');
+
+        $this->pdo->prepare('UPDATE supplier SET fiscal_year_start_month = 7 WHERE id = ?')->execute([$this->companyA]);
+        self::assertSame('2088-11-01', $deadline(), 'Nezaložené období doplní nastavení firmy.');
+
+        $this->pdo->prepare("INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status)
+            VALUES (?, 2087, '2087-04-01', '2088-03-31', 'open')")->execute([$this->companyA]);
+        self::assertSame('2088-08-02', $deadline());
+    }
+
     private function role(string $key): int
     {
         $statement = $this->pdo->prepare('SELECT id FROM roles WHERE system_key = ?');

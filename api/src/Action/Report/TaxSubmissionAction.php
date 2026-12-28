@@ -8,7 +8,6 @@ use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
-use MyInvoice\Repository\RetentionHoldRepository;
 use MyInvoice\Service\License\CommercialFeatureAccess;
 use MyInvoice\Service\License\TaxSubmissionAccess;
 use MyInvoice\Repository\TaxSubmissionEpoRepository;
@@ -16,6 +15,7 @@ use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\ClientTaxSubmissionPolicy;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Accounting\RetentionGuard;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Epo\EpoSchemaCatalog;
 use MyInvoice\Service\Payroll\TaxStatement\TaxStatementService;
@@ -53,7 +53,7 @@ final class TaxSubmissionAction
         private readonly TaxSubmissionArchiver $archiver,
         private readonly ActivityLogger $logger,
         private readonly Connection $db,
-        private readonly RetentionHoldRepository $holds,
+        private readonly RetentionGuard $retention,
         private readonly CommercialFeatureAccess $commercial,
         private readonly VatPaymentInstruction $vatPayment,
         private readonly TaxSubmissionPdfRenderer $pdf,
@@ -496,15 +496,14 @@ final class TaxSubmissionAction
         // jak se zbavit podkladu, který správce daně prověřuje. Lhůty § 31 / § 35a se
         // naopak neuplatní — nepodaný XML snapshot není účetní ani daňový doklad, a ten
         // podaný blokuje `delivered_attempt`, což je přísnější než jakákoli lhůta.
-        $periodYear = (int) ($snapshot['period_year'] ?? 0);
-        if ($periodYear > 0 && $this->holds->hasActiveHold($supplierId, $periodYear)) {
+        $hold = $this->retention->submissionHold($supplierId, $snapshot);
+        if ($hold !== null) {
             return Json::error(
                 $response,
                 'submission_on_retention_hold',
-                sprintf(
-                    'Snapshot nelze smazat: záznamy období %d jsou zadržené podle § 32 ZoÚ.',
-                    $periodYear,
-                ),
+                'Snapshot nelze smazat: záznamy období jsou zadržené podle § 32 ZoÚ. Po skončení řízení '
+                    . 'zadržení uvolněte v Nástroje → Retenční lhůty. Zadržené období: '
+                    . ($hold['period_year'] === null ? 'celé účetnictví' : (string) (int) $hold['period_year']) . '.',
                 409,
             );
         }

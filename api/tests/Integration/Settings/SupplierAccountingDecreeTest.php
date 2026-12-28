@@ -113,6 +113,21 @@ final class SupplierAccountingDecreeTest extends TestCase
         self::assertStringNotContainsString('tax_accounting_decree_effective', (string) $response->getBody());
     }
 
+    /** Vyhlášku uloženou z daňové evidence musí jít po přechodu na podvojné účetnictví opravit. */
+    public function testLeftoverDecreeCanBeCorrectedInDoubleEntry(): void
+    {
+        foreach (['501', '502', '503', '325', '410'] as $leftover) {
+            $this->setState('double_entry', $leftover, 'cz_500');
+            $request = (new ServerRequestFactory())->createServerRequest('PUT', '/api/settings/supplier')
+                ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+                ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => 1, 'role' => 'admin', 'is_superadmin' => true])
+                ->withParsedBody(['tax_accounting_decree' => '500']);
+            $response = $this->action->updateSupplier($request, new Response());
+            self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+            self::assertSame('500', $this->read()['tax_accounting_decree']);
+        }
+    }
+
     private function setState(string $mode, string $manual, string $framework): void
     {
         $pdo = $this->db->pdo();

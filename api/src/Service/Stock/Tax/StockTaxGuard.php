@@ -79,7 +79,7 @@ final class StockTaxGuard
         $period = $write ? $this->periods->findForDateForUpdate($supplierId, $date) : $this->periods->findForDate($supplierId, $date);
         if ($period === null || ($write && ($period['status'] !== 'open' || $period['approved_at'] !== null
             || ($this->settings->getLockedUntil($supplierId, true) ?? '') >= $date
-            || $this->posting->incomeTaxFiledForYear($supplierId, (int) $period['fiscal_year'])))) {
+            || $this->posting->incomeTaxFiledForDate($supplierId, $date)))) {
             throw new StockException('stock_tax_period_locked', 'Datum musí spadat do otevřeného nezamčeného období bez podaného přiznání k dani z příjmů.', 409);
         }
         return $period;

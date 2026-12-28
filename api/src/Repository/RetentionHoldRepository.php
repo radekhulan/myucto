@@ -53,6 +53,58 @@ final class RetentionHoldRepository
     }
 
     /**
+     * Aktivní firemní hold na záznamy s daným rozsahem dat. Hold nese rok KONCE účetního období,
+     * záznam ale bývá označený jinak (rok začátku, kalendářní rok). Platí proto hold na označení
+     * záznamu i na každé účetní období, do kterého záznam zasahuje.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function activeHoldForRange(int $supplierId, int $label, string $from, string $to): ?array
+    {
+        $periods = $this->db->pdo()->prepare(
+            'SELECT ends_on FROM accounting_periods WHERE supplier_id = ? AND starts_on <= ? AND ends_on >= ?'
+        );
+        $periods->execute([$supplierId, $to, $from]);
+        $years = [$label => true];
+        foreach ($periods->fetchAll(\PDO::FETCH_COLUMN) as $endsOn) {
+            $years[(int) substr((string) $endsOn, 0, 4)] = true;
+        }
+        foreach ($this->activeHolds($supplierId) as $hold) {
+            if ($hold['period_year'] === null || isset($years[(int) $hold['period_year']])) {
+                return $hold;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Kalendářní roky, na jejichž záznamy dopadají aktivní firemní holdy (null = celé účetnictví).
+     * U hospodářského a prodlouženého roku i rok, ve kterém zadržené období začalo.
+     *
+     * @return list<?int>
+     */
+    public function heldCalendarYears(int $supplierId): array
+    {
+        $years = array_map(
+            static fn (array $hold): ?int => $hold['period_year'] === null ? null : (int) $hold['period_year'],
+            $this->activeHolds($supplierId),
+        );
+        if ($years === [] || in_array(null, $years, true)) {
+            return $years;
+        }
+        $periods = $this->db->pdo()->prepare('SELECT starts_on, ends_on FROM accounting_periods WHERE supplier_id = ?');
+        $periods->execute([$supplierId]);
+        foreach ($periods->fetchAll(\PDO::FETCH_ASSOC) as $period) {
+            if (in_array((int) substr((string) $period['ends_on'], 0, 4), $years, true)) {
+                $years[] = (int) substr((string) $period['starts_on'], 0, 4);
+            }
+        }
+
+        return array_values(array_unique($years));
+    }
+
+    /**
      * Aktivní holdy dotýkající se roku — do chybové hlášky, ať uživatel ví, co blokuje.
      *
      * @return list<array<string,mixed>>

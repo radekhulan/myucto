@@ -13,6 +13,7 @@ export interface RetentionScheduleRow {
 
 export interface RetentionPeriod {
   year: number
+  period_start: string
   period_end: string
   retain_until: string
   expired: boolean

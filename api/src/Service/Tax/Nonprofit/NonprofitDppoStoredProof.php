@@ -10,12 +10,13 @@ final class NonprofitDppoStoredProof
 {
     private const HASH_MODE='stable_presentation_v1';
 
-    public static function capture(array $data,array $inputs,array $constants,array $entityProof):array
+    public static function capture(array $data,array $inputs,array $constants,array $entityProof,string $returnType='A'):array
     {
         $period = $data['period'] ?? [];
-        $formCode = EpoFormPeriods::dppoFormCode((string) ($period['starts_on'] ?? ''), 'A', $period['ends_on'] ?? null) ?? 'dppdp9';
+        $formCode = EpoFormPeriods::dppoFormCode((string) ($period['starts_on'] ?? ''), $returnType, $period['ends_on'] ?? null) ?? 'dppdp9';
         $record=['version'=>3,'data'=>$data,'inputs'=>$inputs,'constants'=>$constants,'entity_proof'=>$entityProof,
-            'form_manifest'=>(new Dppo504CapabilityService())->manifest($formCode),'line_coverage'=>self::lineCoverage($data),'proof_hash_mode'=>self::HASH_MODE];
+            'form_manifest'=>(new Dppo504CapabilityService())->manifest($formCode),'line_coverage'=>self::lineCoverage($data),'proof_hash_mode'=>self::HASH_MODE]
+            +($returnType==='A'?[]:['return_type'=>$returnType]);
         self::constantsForRecord($record);
         self::assertVersionThree($record,false);
         return$record+['filing_proof_hash'=>self::filingProofHash($record)];
@@ -32,7 +33,7 @@ final class NonprofitDppoStoredProof
         $profile??=self::comparisonProfile($record);if(!in_array($profile,['v3','v2','legacy'],true))self::invalid();
         unset($record['filing_proof_hash']);self::hashMode($record);unset($record['proof_hash_mode']);$record['constants']=self::constantsForRecord($record);
         if($profile!=='v3')$record=self::withoutVersionThree($record,$profile);
-        unset($record['form_manifest']);
+        unset($record['form_manifest'],$record['return_type']);
         return NonprofitTaxRules::hash(self::normalizePresentation($record));
     }
 
@@ -140,7 +141,7 @@ final class NonprofitDppoStoredProof
         $root = DppoEpoForm::element($dom);
         if ($root === null || (($record['version'] ?? null) === 3 && strtolower($root->tagName) !== $record['form_manifest']['form_code'])) self::invalid();
         $xp=new \DOMXPath($dom);$header=$xp->query('./VetaD',$root)?->item(0);$form=$xp->query('./VetaO',$root)?->item(0);
-        if(!$header instanceof \DOMElement||!$form instanceof \DOMElement||$header->getAttribute('uv_vyhl')!=='504')self::invalid();
+        if(!$header instanceof \DOMElement||!$form instanceof \DOMElement||$header->getAttribute('uv_vyhl')!=='504'||$header->getAttribute('typ_dapdpp')!==($record['return_type']??'A'))self::invalid();
         if (isset($record['inputs']['statement_pdf'])) {
             $notes = $xp->query('./Prilohy/PredepsanaPriloha[@kod="PP_OPISPUV"]', $root);
             $pdf = $notes->length === 1 ? base64_decode($notes->item(0)->textContent, true) : false;

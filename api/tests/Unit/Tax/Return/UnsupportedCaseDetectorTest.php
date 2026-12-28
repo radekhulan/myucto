@@ -209,9 +209,7 @@ final class UnsupportedCaseDetectorTest extends TestCase
             );
             self::assertStringContainsString('s účetním rámcem 504', $this->message($findings, 'accounting_decree_unsupported'));
             $action = $this->action($findings, 'accounting_decree_unsupported');
-            self::assertStringContainsString('nevedete podvojné účetnictví, opravte ji v nastavení firmy', $action);
-            self::assertStringContainsString('ruční údaj v nastavení změnit nejde', $action);
-            self::assertStringContainsString('řídí-li se závěrka vyhláškou 500, upozornění na přiznání nemá vliv', $action);
+            self::assertStringContainsString('Nastavení → Daně a účetnictví → Účetní vyhláška závěrky', $action);
         }
     }
 
@@ -429,12 +427,13 @@ final class UnsupportedCaseDetectorTest extends TestCase
             'po',
             ['period' => ['starts_on' => '2026-11-10', 'ends_on' => '2027-12-31', 'is_first' => true]],
         );
-        self::assertSame(['tax_period_prolonged_first'], $this->keys($findings));
-        // První období v aplikaci nemusí být obdobím vzniku firmy, proto M i L.
-        $text = $this->message($findings, 'tax_period_prolonged_first');
-        self::assertStringContainsString('Vznikla-li firma na začátku tohoto období, má být typ přiznání „M"', $text);
-        self::assertStringContainsString('při změně zdaňovacího období „L"', $text);
-        self::assertStringContainsString('typ přiznání opravte v portálu EPO', $this->action($findings, 'tax_period_prolonged_first'));
+        self::assertSame(['return_type_undecided', 'tax_period_prolonged_first'], $this->keys($findings));
+        self::assertStringContainsString('pole Typ přiznání', $this->action($findings, 'tax_period_prolonged_first'));
+        $founded = UnsupportedCaseDetector::detectForSupplier($this->ordinaryPo(), 'po', [
+            'period' => ['starts_on' => '2026-11-10', 'ends_on' => '2027-12-31', 'is_first' => true], 'return_type' => self::returnType('M', 'founded'),
+        ]);
+        self::assertSame(['tax_period_prolonged_first'], $this->keys($founded));
+        self::assertStringContainsString('typem přiznání „M"', $this->message($founded, 'tax_period_prolonged_first'));
         self::assertSame('D', TaxPeriodShape::typZo(TaxPeriodShape::classify('2026-11-10', '2027-12-31')));
         self::assertSame(2026, TaxPeriodShape::constantsYear(['starts_on' => '2026-11-10', 'ends_on' => '2027-12-31'], 2027));
         self::assertSame(2027, TaxPeriodShape::constantsYear(null, 2027));
@@ -472,21 +471,26 @@ final class UnsupportedCaseDetectorTest extends TestCase
         self::assertContains('tax_period_missing', $this->keys($findings));
     }
 
-    /** U prvního období v aplikaci se nic nehlásí, i když typ přiznání má být „M". */
-    public function testShortFirstCalendarYearIsClean(): void
+    /** První období v aplikaci: bez známého vzniku se aplikace ptá na typ přiznání, rozhodnutý případ je čistý. */
+    public function testShortFirstCalendarYearAsksOnlyUntilDecided(): void
     {
-        $findings = UnsupportedCaseDetector::detectForSupplier(
-            $this->ordinaryPo(),
-            'po',
-            ['period' => ['starts_on' => '2025-03-15', 'ends_on' => '2025-12-31', 'is_first' => true]],
-        );
-        self::assertSame([], $findings);
+        $podklady = ['period' => ['starts_on' => '2025-03-15', 'ends_on' => '2025-12-31', 'is_first' => true]];
+        self::assertSame(['return_type_undecided'], $this->keys(UnsupportedCaseDetector::detectForSupplier($this->ordinaryPo(), 'po', $podklady)));
+        foreach ([self::returnType('M', 'founded'), self::returnType('M', 'input'), self::returnType('A', 'input'), self::returnType('L', 'input')] as $type) {
+            self::assertSame([], UnsupportedCaseDetector::detectForSupplier($this->ordinaryPo(), 'po', $podklady + ['return_type' => $type]));
+        }
+    }
+
+    /** @return array{code:string,source:string,first_period:bool,founded_on:?string,needs_choice:bool} */
+    private static function returnType(string $code, string $source): array
+    {
+        return ['code' => $code, 'source' => $source, 'first_period' => true, 'founded_on' => null, 'needs_choice' => false];
     }
 
     /**
      * Tentýž tvar období, ale poplatník už dřív účtoval — jde tedy o přechod
      * z hospodářského roku na kalendářní, který chce jiný typ přiznání (§ 21a, § 38ma).
-     * Aplikace ho neumí, takže o tom aspoň musí říct.
+     * Rozhodnutí je na uživateli (pole Typ přiznání).
      */
     public function testShortCalendarYearAfterEarlierPeriodWarns(): void
     {
@@ -498,9 +502,9 @@ final class UnsupportedCaseDetectorTest extends TestCase
         self::assertContains('tax_period_short_calendar', $this->keys($findings));
         $text = $this->message($findings, 'tax_period_short_calendar');
         self::assertStringContainsString('„M" za období od vzniku poplatníka', $text);
-        self::assertStringContainsString('„L" při změně zdaňovacího období', $text);
+        self::assertStringContainsString('„L" za období předcházející změně zdaňovacího období', $text);
         self::assertStringNotContainsString('To sedí', $text);
-        self::assertStringContainsString('typ přiznání případně opravte v portálu EPO', $this->action($findings, 'tax_period_short_calendar'));
+        self::assertStringContainsString('vyberte Typ přiznání', $this->action($findings, 'tax_period_short_calendar'));
         self::assertSame(['warning'], array_values(array_unique(array_column($findings, 'severity'))));
     }
 

@@ -12,6 +12,7 @@ use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\StatementDefinitionRepository;
+use MyInvoice\Repository\StatementOverrideRepository;
 use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\PostingService;
@@ -491,10 +492,7 @@ final class StatementOverridesTest extends TestCase
         $appendix = $this->longTermAppendix();
         $appendix['VetaUD'][1]['kc_min'] = 5;
         $this->periods->create($this->supplierId, self::YEAR - 1, (self::YEAR - 1) . '-01-01', (self::YEAR - 1) . '-12-31');
-        $this->overrides->save($this->supplierId, $this->versionId, [
-            ['account_prefix' => '799', 'row_code' => self::LONG_TERM, 'balance_condition' => 'debit'],
-            ['account_prefix' => '799', 'row_code' => self::LONG_TERM, 'balance_condition' => 'credit', 'valid_from_year' => self::YEAR],
-        ], $this->userId);
+        $this->storeOneSidedOverrides();
 
         $answer = $this->upload($this->periodId, $this->filedXml($appendix));
         self::assertSame(200, $answer['status'], json_encode($answer, JSON_UNESCAPED_UNICODE));
@@ -523,6 +521,93 @@ final class StatementOverridesTest extends TestCase
             ->execute([(self::YEAR - 1) . '-07-01', $this->supplierId]);
         $midYear = $this->upload($this->periodId, $this->filedXml($appendix));
         self::assertSame([200, $manual['body']['period_notice']], [$midYear['status'], $midYear['body']['period_notice'] ?? null], json_encode($midYear, JSON_UNESCAPED_UNICODE));
+    }
+
+    /**
+     * Strany zůstatku se ověřují pro každý rok zvlášť: kreditní výjimka jen pro část let debetní
+     * výjimku bez omezení nepokryje.
+     */
+    public function testEveryYearNeedsBothBalanceSides(): void
+    {
+        $y = self::YEAR;
+        $save = fn (array $years): array => $this->put(array_map(
+            static fn (array $o): array => ['account_prefix' => '799', 'row_code' => self::LONG_TERM, 'balance_condition' => $o[0], 'valid_from_year' => $o[1], 'valid_to_year' => $o[2]],
+            $years,
+        ));
+        foreach ([
+            [[['debit', null, null], ['credit', $y, null]], ['do roku ' . ($y - 1), '(kreditní)']],
+            [[['debit', null, null], ['credit', $y - 1, $y]], ['do roku ' . ($y - 2), 'od roku ' . ($y + 1)]],
+            [[['credit', $y - 3, $y], ['debit', $y, $y]], ['v letech ' . ($y - 3) . ' až ' . ($y - 1), '(debetní)']],
+            [[['any', null, $y - 2], ['debit', $y - 1, null], ['credit', $y, null]], ['v roce ' . ($y - 1)]],
+            [[['debit', null, null]], ['platí jen pro jednu stranu']],
+        ] as [$set, $parts]) {
+            $answer = $save($set);
+            self::assertSame(422, $answer['status'], json_encode($set));
+            foreach (['účet 799', ...$parts] as $part) {
+                self::assertStringContainsString($part, $answer['body']['error']['message']);
+            }
+        }
+        // Úplné pokrytí v každém roce platnosti projde, i když je složené z víc úseků.
+        foreach ([
+            [['debit', null, null], ['credit', null, $y - 1], ['credit', $y, null]],
+            [['any', null, $y - 1], ['debit', $y, null], ['credit', $y, null]],
+        ] as $set) {
+            $answer = $save($set);
+            self::assertSame(200, $answer['status'], json_encode($answer, JSON_UNESCAPED_UNICODE));
+        }
+        // Druhou stranu, kterou má mapa výkazu, výjimka doplňovat nemusí.
+        self::assertSame(200, $this->put([
+            ['account_prefix' => '365.100', 'row_code' => self::LONG_TERM, 'balance_condition' => 'credit', 'valid_from_year' => $y],
+        ])['status']);
+    }
+
+    /** Sada uložená před kontrolou po letech: editor vadného roku se otevře, řekne co chybí a oprava jde zobrazit i uložit. */
+    public function testStoredOneSidedSetCanBeRepaired(): void
+    {
+        $priorId = $this->periods->create($this->supplierId, self::YEAR - 1, (self::YEAR - 1) . '-01-01', (self::YEAR - 1) . '-12-31');
+        $this->storeOneSidedOverrides();
+        try {
+            $this->statements->balanceSheet($this->supplierId, $priorId, (self::YEAR - 1) . '-12-31', 'full');
+            self::fail('Rozvaha vadného roku se sestavit nemá.');
+        } catch (ReportException $e) {
+            self::assertSame('unpaired_balance_condition_prefix', $e->errorCode);
+        }
+
+        $gap = [['account_prefix' => '799', 'missing_side' => 'credit', 'valid_from_year' => null, 'valid_to_year' => self::YEAR - 1]];
+        foreach ([$priorId, $this->periodId] as $periodId) {
+            $overview = $this->overrides->overview($this->supplierId, $periodId, 'balance_sheet');
+            self::assertSame($gap, $overview['one_sided']);
+            self::assertNotSame([], $overview['accounts']);
+        }
+
+        $fixed = [['account_prefix' => '799', 'row_code' => self::LONG_TERM, 'balance_condition' => 'any']];
+        $preview = $this->overrides->preview($this->supplierId, $priorId, 'balance_sheet', $fixed);
+        self::assertTrue($preview['before_unavailable']);
+        self::assertTrue($preview['balanced_after']);
+
+        $ids = array_column($overview['overrides'], 'id', 'balance_condition');
+        $this->overrides->delete($this->supplierId, $ids['credit']);
+        $this->overrides->update($this->supplierId, $ids['debit'], ['balance_condition' => 'any']);
+        self::assertSame([], $this->overrides->overview($this->supplierId, $priorId, 'balance_sheet')['one_sided']);
+        self::assertTrue($this->statements->balanceSheet($this->supplierId, $priorId, (self::YEAR - 1) . '-12-31', 'full')['checks']['balanced']);
+
+        $this->storeOneSidedOverrides();
+        self::assertSame(200, $this->put($fixed)['status']);
+    }
+
+    /** @param list<array<string,mixed>> $overrides */
+    private function put(array $overrides): array
+    {
+        return $this->call('save', 'PUT', 'accountant', [], [], ['version_id' => $this->versionId, 'overrides' => $overrides]);
+    }
+
+    private function storeOneSidedOverrides(): void
+    {
+        $row = ['account_prefix' => '799', 'row_code' => self::LONG_TERM, 'target' => 'gross', 'follows_prefix' => null, 'sign' => 1, 'note' => null, 'valid_to_year' => null];
+        (new StatementOverrideRepository($this->db))->replaceForVersion($this->supplierId, $this->versionId, [
+            $row + ['balance_condition' => 'debit', 'valid_from_year' => null],
+            $row + ['balance_condition' => 'credit', 'valid_from_year' => self::YEAR],
+        ], $this->userId);
     }
 
     /** Odmítnutí daňovou vrstvou až při sestavení přílohy (změna rámce uvnitř období) je také 422 s důvodem, ne 500. */

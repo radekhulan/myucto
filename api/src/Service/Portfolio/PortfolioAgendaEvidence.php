@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Portfolio;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Accounting\FiscalCalendar;
 use MyInvoice\Service\Payroll\Deadline\PayrollTaxStatementDeadlinePolicy;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 use PDO;
@@ -28,6 +29,7 @@ final class PortfolioAgendaEvidence
             'employments' => $this->employments(self::union($scopes, ['payroll', 'jmhz']), $year),
             'payroll_statements' => PayrollTaxStatementDeadlinePolicy::statementRequiredForYear($year)
                 ? $this->payrollStatements(self::union($scopes, ['payroll_income_tax', 'withholding_tax']), $from, $next) : [],
+            'corporate_tax_ends' => $this->corporateTaxEnds($scopes['corporate_tax'] ?? [], $year),
             'summary_history' => $this->summaryHistory($scopes['summary_report'] ?? [], $year - 1),
         ];
     }
@@ -289,6 +291,42 @@ final class PortfolioAgendaEvidence
             [...$ids, $from, $next],
         ) as $row) {
             $result[$row['supplier_id']]['withholding'] = true;
+        }
+        return $result;
+    }
+
+    /**
+     * Konec zdaňovacího období, jehož přiznání DPPO nese rok $year. Přiznání se podává pod označením
+     * účetního období, u hospodářského roku tedy končí až v roce následujícím.
+     *
+     * @return array<int,string>
+     */
+    private function corporateTaxEnds(array $ids, int $year): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $bound = self::slots($ids);
+        $periods = [];
+        foreach ($this->rows(
+            "SELECT supplier_id, fiscal_year, starts_on, ends_on FROM accounting_periods
+              WHERE supplier_id IN ($bound) ORDER BY fiscal_year DESC",
+            $ids,
+        ) as $row) {
+            $periods[$row['supplier_id']][] = $row;
+        }
+        $result = [];
+        foreach ($this->rows("SELECT id, fiscal_year_start_month FROM supplier WHERE id IN ($bound)", $ids) as $supplier) {
+            $own = $periods[$supplier['id']] ?? [];
+            $stored = array_column($own, 'ends_on', 'fiscal_year')[$year] ?? null;
+            if ($stored === null) {
+                $calendar = FiscalCalendar::forPeriods($own);
+                if ($calendar->isCalendar()) {
+                    $calendar = new FiscalCalendar(max(1, (int) $supplier['fiscal_year_start_month']));
+                }
+                $stored = $calendar->periodEnd($year);
+            }
+            $result[(int) $supplier['id']] = (string) $stored;
         }
         return $result;
     }
