@@ -13,6 +13,7 @@ use MyInvoice\Support\Sql\AdvanceDrawSql;
 use MyInvoice\Support\Sql\CreditNoteRefundExpr;
 use MyInvoice\Support\Sql\JournalSettlementAllocationSql;
 use MyInvoice\Support\Sql\LinkedManualSettlementSql;
+use MyInvoice\Support\Sql\LockingReadIndexes;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
 use PDO;
 
@@ -1299,7 +1300,9 @@ final class SaldoRepository
         $offset = 0;
         $count = 0;
         do {
-            $pageSql = $sql . self::limitSql($pageSize, $offset) . ($currentRead ? ' FOR UPDATE' : '');
+            $pageSql = $currentRead
+                ? LockingReadIndexes::apply($sql . self::limitSql($pageSize, $offset) . ' FOR UPDATE')
+                : $sql . self::limitSql($pageSize, $offset);
             $stmt = $this->db->pdo()->prepare($pageSql);
             $stmt->execute($params($pageSql));
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -2299,6 +2302,10 @@ final class SaldoRepository
         // Aktuální čtení (uzávěrka pod zámkem) musí vidět i vazbu, kterou mezitím zapsal jiný
         // požadavek, stejně jako `advances`: každá větev je proto samostatný zamykací SELECT.
         $lock = $currentRead ? ' FOR UPDATE' : '';
+        // Index zálohy na řádku faktury je společný všem firmám, zamykací čtení proto jde od záloh firmy.
+        $stampedItems = $currentRead
+            ? 'advances a1 STRAIGHT_JOIN invoice_items ii FORCE INDEX (ix_ii_advance_invoice) ON ii.advance_invoice_id = a1.advance_id'
+            : 'invoice_items ii';
         $parentLines = "SELECT -SUM(pii.total_with_vat) FROM invoice_items pii
                           WHERE pii.invoice_id = f.id AND COALESCE(pii.advance_invoice_id, f.parent_invoice_id) = f.parent_invoice_id
                             AND " . AdvanceDrawSql::deductionLine('pii');
@@ -2311,7 +2318,7 @@ final class SaldoRepository
             ), advance_stamped AS (
                 SELECT ii.invoice_id AS final_id, ii.advance_invoice_id AS advance_id, 'invoice' AS final_type,
                        -SUM(ii.total_with_vat) AS explicit
-                  FROM invoice_items ii
+                  FROM {$stampedItems}
                   JOIN invoices f ON f.id = ii.invoice_id
                  WHERE ii.advance_invoice_id IS NOT NULL AND f.supplier_id = {$supplierId}
                    AND f.invoice_type = 'invoice' AND ii.advance_invoice_id <> COALESCE(f.parent_invoice_id, 0)
@@ -2431,7 +2438,7 @@ final class SaldoRepository
                       LEFT JOIN journal_entries prev ON prev.id = pe.reversed_by
                      WHERE pe.posted_at IS NOT NULL AND pe.entry_date <= ?
                        AND (pe.reversed_by IS NULL OR prev.entry_date > ?)
-                       AND pl.side = '{$side}'
+                       AND pl.side = '{$side}' AND pca.supplier_id = {$supplierId}
                        AND (pca.id = {$accountId} OR pca.parent_id = {$accountId})";
 
         return

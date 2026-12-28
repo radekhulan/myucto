@@ -82,8 +82,8 @@ final class AccountDefinitionRepository
     {
         self::date($date);$suffix=$currentRead?' FOR UPDATE':'';
         if($currentRead&&!$this->db->pdo()->inTransaction())throw new \LogicException('Current account definitions require caller locks.');
-        $q=$this->db->pdo()->prepare('SELECT * FROM chart_of_accounts WHERE supplier_id=? ORDER BY id'.$suffix);$q->execute([$supplier]);$accounts=$q->fetchAll(PDO::FETCH_ASSOC);
-        $q=$this->db->pdo()->prepare('SELECT * FROM accounting_account_definition_history WHERE supplier_id=? ORDER BY account_id,effective_from,id'.$suffix);$q->execute([$supplier]);$history=[];
+        $q=$this->db->pdo()->prepare('SELECT * FROM chart_of_accounts FORCE INDEX (uq_coa_supplier_id) WHERE supplier_id=? ORDER BY id'.$suffix);$q->execute([$supplier]);$accounts=$q->fetchAll(PDO::FETCH_ASSOC);
+        $q=$this->db->pdo()->prepare('SELECT * FROM accounting_account_definition_history FORCE INDEX (uq_account_definition_date) WHERE supplier_id=? ORDER BY account_id,effective_from,id'.$suffix);$q->execute([$supplier]);$history=[];
         foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){$this->valid($row);$history[(int)$row['account_id']][]=$row;}
         $out=[];
         foreach($accounts as $account){$rows=$history[(int)$account['id']]??[];$chosen=null;foreach($rows as $row)if($row['effective_from']<=$date)$chosen=$row;

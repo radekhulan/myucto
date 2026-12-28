@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS procurement_settings (
     price_tolerance DECIMAL(6,2) NOT NULL DEFAULT 0,
     revision INT UNSIGNED NOT NULL DEFAULT 0,
     FOREIGN KEY (supplier_id) REFERENCES supplier(id) ON DELETE CASCADE
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS procurement_documents (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS procurement_documents (
     KEY idx_procurement_vendor (supplier_id, vendor_id, status),
     KEY idx_procurement_parent (supplier_id, parent_id, status),
     FOREIGN KEY (supplier_id) REFERENCES supplier(id) ON DELETE CASCADE
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS procurement_lines (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS procurement_lines (
     KEY idx_procurement_due (supplier_id,due_date,document_id),
     KEY idx_procurement_requester (supplier_id,requester_id,document_id),
     FOREIGN KEY (supplier_id,document_id) REFERENCES procurement_documents(supplier_id,id) ON DELETE CASCADE
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS procurement_changes (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS procurement_changes (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     KEY idx_procurement_history (supplier_id, document_id, id),
     FOREIGN KEY (supplier_id) REFERENCES supplier(id) ON DELETE CASCADE
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS procurement_budgets (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -97,4 +97,4 @@ CREATE TABLE IF NOT EXISTS procurement_budgets (
     revision INT UNSIGNED NOT NULL DEFAULT 1,
     UNIQUE KEY uq_procurement_budget (supplier_id,period,dimension_id),
     FOREIGN KEY (supplier_id) REFERENCES supplier(id) ON DELETE CASCADE
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

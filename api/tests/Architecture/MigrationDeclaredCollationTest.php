@@ -77,26 +77,48 @@ final class MigrationDeclaredCollationTest extends TestCase
     public function testEveryTableDeclaresItsCollation(): void
     {
         $offenders = [];
+        $found = 0;
         foreach (self::migrationFiles() as $file) {
-            $sql = (string) file_get_contents($file);
-            preg_match_all(
-                '/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)`?\s*\(.*?\)\s*ENGINE\b[^;]*;/is',
-                $sql,
-                $matches,
-                PREG_SET_ORDER,
-            );
-            foreach ($matches as $match) {
-                $tail = substr($match[0], (int) strripos($match[0], 'ENGINE'));
-                if (stripos($tail, 'COLLATE') === false) {
-                    $offenders[] = basename($file) . ': ' . $match[1];
+            $parsed = self::createdTables((string) file_get_contents($file));
+            $found += count($parsed);
+            foreach ($parsed as [$table, $options]) {
+                if (stripos($options, 'COLLATE') === false) {
+                    $offenders[] = basename($file) . ': ' . $table;
                 }
             }
         }
 
+        self::assertGreaterThan(500, $found, 'Rozbor migrací skoro žádnou tabulku nenašel, brána by tiše prošla.');
         self::assertSame([], $offenders, sprintf(
             "Tabulka bez výslovné collation. Doplň „COLLATE=%s\" za CHARSET:\n%s",
             self::COLLATION,
             implode("\n", $offenders),
         ));
+    }
+
+    public function testTableWithoutEngineIsNotOverlooked(): void
+    {
+        self::assertSame([['a', ''], ['b', 'ENGINE=InnoDB COLLATE=utf8mb4_unicode_ci']], self::createdTables(
+            "CREATE TABLE IF NOT EXISTS a (x VARCHAR(5) COMMENT 'závorka ) a středník ;'); -- CREATE TABLE c (y INT);\n"
+                . 'CREATE TABLE `b` (y INT) ENGINE=InnoDB COLLATE=utf8mb4_unicode_ci;'
+        ));
+    }
+
+    /**
+     * Trvalé tabulky založené výčtem sloupců a volby za koncovou závorkou. Řetězce a komentáře
+     * se přeskakují, závorka nebo středník v nich definici neukončí.
+     *
+     * @return list<array{string,string}>
+     */
+    private static function createdTables(string $sql): array
+    {
+        $sql = (string) preg_replace_callback(
+            "/'(?:[^'\\\\]|\\\\.|'')*'|--[^\n]*|#[^\n]*|\/\*.*?\*\//s",
+            static fn (array $m): string => $m[0][0] === "'" ? "''" : ' ',
+            $sql,
+        );
+        preg_match_all('/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)`?\s*(\((?:[^()]++|(?2))*\))([^;]*)/i', $sql, $matches, PREG_SET_ORDER);
+
+        return array_map(static fn (array $m): array => [$m[1], trim($m[3])], $matches);
     }
 }
