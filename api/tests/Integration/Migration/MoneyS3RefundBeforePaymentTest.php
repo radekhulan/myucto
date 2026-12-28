@@ -57,6 +57,33 @@ final class MoneyS3RefundBeforePaymentTest extends MoneyS3ImportTestCase
         self::assertSame(1, $this->rowCount('payment_matches', $this->supplierId, "bank_transaction_id = {$tx} AND amount = 4050.00"), json_encode($this->matched()));
     }
 
+    /** Faktura odečtená v hromadném příjmu od dodavatele je z téhle části uhrazená, místo pro další úhradu ubírá. */
+    public function testInvoiceNettedInCollectiveReceiptShrinksMissingPayment(): void
+    {
+        $files = array_map(static fn (string $f): string => str_replace('ParSym', 'XarSym', $f), SyntheticAgenda::filesWithPartialPayments());
+        $this->convert($files, ['4050.00']);
+        $tx = $this->forget('4050.00');
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            "INSERT INTO bank_transactions (statement_id, source, posted_at, amount, currency, match_status)
+             SELECT statement_id, 'statement', '2025-06-20', 4000.00, 'CZK', 'manual' FROM bank_transactions WHERE id = ?"
+        )->execute([$tx]);
+        $receipt = (int) $pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO purchase_invoices (supplier_id, vendor_id, vendor_invoice_number, document_kind, issue_date, received_at, due_date, currency_id, created_by, total_with_vat, status, vendor_snapshot)
+            SELECT supplier_id, vendor_id, 'SYN-DOBROPIS', 'credit_note', issue_date, received_at, due_date, currency_id, created_by, -8050, 'paid', '{}' FROM purchase_invoices WHERE id = ?")
+            ->execute([$this->purchaseId]);
+        foreach ([(int) $pdo->lastInsertId() => 8050, $this->purchaseId => 4050] as $id => $amount) {
+            $pdo->prepare("INSERT INTO payment_matches (supplier_id, bank_transaction_id, purchase_invoice_id, amount, match_type) VALUES (?, ?, ?, ?, 'manual')")
+                ->execute([$this->supplierId, $receipt, $id, $amount]);
+        }
+
+        $protocol = $this->import($this->supplierId);
+
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertSame(['2000.00', '4050.00'], $this->matched());
+        self::assertSame(0, $this->rowCount('payment_matches', $this->supplierId, "bank_transaction_id = {$tx} AND amount = 4050.00"));
+    }
+
     public function testCashRefundDoesNotBlockMissingPayment(): void
     {
         $this->convert(SyntheticAgenda::filesWithPartialPayments(), ['2000.00', '4050.00']);

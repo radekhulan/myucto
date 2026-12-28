@@ -2978,7 +2978,6 @@ final class AbraAccountingImporter
         if ($documentKind === 'issued' && $payments->isIssuedRefund($supplierId, $documentId, 'bank', $movementId)) {
             $pdo->prepare('UPDATE bank_transactions SET matched_invoice_id = COALESCE(matched_invoice_id, ?) WHERE id = ?')
                 ->execute([$documentId, $movementId]);
-            $payments->refreshIssued($supplierId, $documentId);
         } elseif ($documentKind === 'issued') {
             $pdo->prepare('INSERT INTO invoice_payments
                 (supplier_id, invoice_id, paid_on, amount, currency, source, bank_transaction_id, created_by)
@@ -2986,8 +2985,12 @@ final class AbraAccountingImporter
                 $supplierId, $documentId, $movementRow['posted_at'], $amount, $documentRow['code'],
                 $movementId, $userId > 0 ? $userId : null,
             ]);
-            $payments->refreshIssued($supplierId, $documentId);
-        } else {
+        }
+        foreach ([$documentId, ...$payments->counterDocuments($supplierId, $documentKind, $movementId, $documentId)] as $id) {
+            if ($documentKind === 'issued') {
+                $payments->refreshIssued($supplierId, $id);
+                continue;
+            }
             $paid = MigratedPaymentWriter::purchasePaidSql('total_with_vat');
             $pdo->prepare('UPDATE purchase_invoices SET payment_currency_id = ?, payment_exchange_rate = 1,
                 paid_amount_payment_ccy = ' . $paid . ',
@@ -2998,12 +3001,12 @@ final class AbraAccountingImporter
                     ELSE NULL END
                 WHERE supplier_id = ? AND id = ?')->execute([
                 $documentRow['id'],
-                ...array_merge(...array_fill(0, 8, [$supplierId, $documentId])),
+                ...array_merge(...array_fill(0, 8, [$supplierId, $id])),
             ]);
             $pdo->prepare('UPDATE purchase_invoices SET status = "paid" WHERE supplier_id = ? AND id = ?
                 AND status NOT IN ("draft", "cancelled") AND paid_amount_invoice_ccy >= ABS(total_with_vat + rounding) - 0.01')
-                ->execute([$supplierId, $documentId]);
-            $payments->reopenRefundedPurchase($supplierId, $documentId);
+                ->execute([$supplierId, $id]);
+            $payments->reopenRefundedPurchase($supplierId, $id);
         }
         return $matchId;
     }

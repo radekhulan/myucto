@@ -1193,7 +1193,8 @@ final class CashJournalRepository
             : "(SELECT DISTINCT scoped.invoice_id FROM invoice_payments scoped
                   WHERE scoped.supplier_id = {$sid} AND scoped.bank_transaction_id IN ({$bankIds})) scoped_docs
                STRAIGHT_JOIN invoice_payments ip FORCE INDEX (idx_invpay_invoice) ON ip.invoice_id = scoped_docs.invoice_id";
-        $signed = 'CASE WHEN ' . IssuedSettledExpr::refundSql('i', 'cbt.amount') . ' THEN -ip.amount ELSE ip.amount END';
+        $signed = 'CASE WHEN ' . IssuedSettledExpr::refundSql('i', 'cbt.amount')
+            . ' AND NOT ' . IssuedSettledExpr::nettedSql('cbt.id') . ' THEN -ip.amount ELSE ip.amount END';
         return "SELECT q.ip_id,
                        ABS(LEAST(GREATEST(q.prior + q.amount, 0), q.w) - LEAST(GREATEST(q.prior, 0), q.w)) AS covered
                   FROM (SELECT " . ($bankIds === null ? '' : 'STRAIGHT_JOIN ') . "ip.id AS ip_id, {$signed} AS amount,

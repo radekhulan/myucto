@@ -87,6 +87,24 @@ final class CashJournalCreditNoteVatTest extends CashJournalTestCase
         self::assertEqualsWithDelta(0.0, $this->fullYear($this->supplierId, true)['totals']['prijem_danovy'], 0.001);
     }
 
+    /** Dobropis odečtený v hromadné platbě: hromadná platba dál nese DPH faktury i dobropisu. */
+    public function testCreditNoteNettedInCollectivePaymentStaysCovered(): void
+    {
+        $invoice = $this->saleInvoice($this->supplierId, ['without' => 1000.0, 'with' => 1210.0]);
+        $creditNote = $this->saleInvoice($this->supplierId, ['type' => 'credit_note', 'without' => -100.0, 'with' => -121.0]);
+        $payment = $this->bankTx($this->statement($this->supplierId, $this->accountA), 1089.0, ['match_status' => 'manual']);
+        foreach ([$invoice => 1210.0, $creditNote => 121.0] as $id => $amount) {
+            $this->db->pdo()->prepare("INSERT INTO payment_matches (supplier_id, bank_transaction_id, invoice_id, amount, match_type) VALUES (?, ?, ?, ?, 'manual')")
+                ->execute([$this->supplierId, $payment, $id, $amount]);
+            $this->invoicePayment($this->supplierId, $id, $amount, 'bank', $payment);
+        }
+
+        $row = $this->row($this->fullYear($this->supplierId, true), 'bank', $payment);
+
+        self::assertEqualsWithDelta(900.0, $row['base'], 0.001);
+        self::assertEqualsWithDelta(189.0, $row['vat'], 0.001);
+    }
+
     /** @return array<string,mixed> */
     private function row(array $result, string $sourceType, int $sourceId): array
     {

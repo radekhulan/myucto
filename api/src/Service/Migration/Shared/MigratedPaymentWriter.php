@@ -133,13 +133,14 @@ final class MigratedPaymentWriter
         return $linkId;
     }
 
-    /** Vrací pohyb peníze proti směru vydaného dokladu (výdej k faktuře, příjem k dobropisu)? */
+    /** Vrací pohyb peníze proti směru vydaného dokladu (výdej k faktuře, příjem k dobropisu)? Odečet v hromadné platbě vratkou není. */
     public function isIssuedRefund(int $supplierId, int $invoiceId, string $movementKind, int $movementId): bool
     {
         $signed = $movementKind === 'bank'
             ? '(SELECT bt.amount FROM bank_transactions bt WHERE bt.id = ?)'
             : "(SELECT CASE WHEN cd.doc_type = 'out' THEN -1 ELSE 1 END FROM cash_documents cd WHERE cd.id = ?)";
-        $stmt = $this->db->pdo()->prepare('SELECT ' . IssuedSettledExpr::refundSql('i', $signed) . ' FROM invoices i WHERE i.supplier_id = ? AND i.id = ?');
+        $netted = $movementKind === 'bank' ? ' AND NOT ' . IssuedSettledExpr::nettedSql((string) $movementId) : '';
+        $stmt = $this->db->pdo()->prepare('SELECT ' . IssuedSettledExpr::refundSql('i', $signed) . $netted . ' FROM invoices i WHERE i.supplier_id = ? AND i.id = ?');
         $stmt->execute([$movementId, $supplierId, $invoiceId]);
         return (int) $stmt->fetchColumn() === 1;
     }
@@ -173,11 +174,12 @@ final class MigratedPaymentWriter
      */
     public static function purchasePaidSql(string $documentTotal, string $cashFilter = "cd.status = 'posted'"): string
     {
-        return "(CASE WHEN {$documentTotal} < 0 THEN -1 ELSE 1 END) * (
-                (SELECT COALESCE(SUM((CASE WHEN bt.amount > 0 THEN -1 ELSE 1 END) * pm.amount), 0) FROM payment_matches pm
+        return "((SELECT COALESCE(SUM(CASE WHEN (bt.amount > 0) = (ppi.total_with_vat < 0) OR " . IssuedSettledExpr::nettedSql('bt.id') . "
+                                           THEN pm.amount ELSE -pm.amount END), 0) FROM payment_matches pm
                     JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
+                    JOIN purchase_invoices ppi ON ppi.id = pm.purchase_invoice_id
                     WHERE pm.supplier_id = ? AND pm.purchase_invoice_id = ?)
-                + (SELECT COALESCE(SUM(" . CashSettledAmountSql::purchaseSign('cd') . " * cd.total_amount), 0) FROM cash_documents cd
+                + (CASE WHEN {$documentTotal} < 0 THEN -1 ELSE 1 END) * (SELECT COALESCE(SUM(" . CashSettledAmountSql::purchaseSign('cd') . " * cd.total_amount), 0) FROM cash_documents cd
                     WHERE cd.supplier_id = ? AND cd.purchase_invoice_id = ? AND {$cashFilter}))";
     }
 
@@ -223,6 +225,7 @@ final class MigratedPaymentWriter
     public function refreshIssued(int $supplierId, int $id): void
     {
         $pdo = $this->db->pdo();
+        $this->recordNettedPayment($supplierId, $id);
         $pdo->prepare('UPDATE invoices SET paid_total = ' . IssuedSettledExpr::paid('invoices') . '
             WHERE supplier_id = ? AND id = ? AND status <> "cancelled"')->execute([$supplierId, $id]);
         $pdo->prepare('UPDATE invoices SET paid_at = CASE WHEN paid_total >= ABS(total_with_vat) - 0.01
@@ -237,6 +240,44 @@ final class MigratedPaymentWriter
               AND ' . IssuedSettledExpr::hasRefund('invoices'))->execute([$supplierId, $id]);
     }
 
+    /** Doklad párovaný dřív než zbytek hromadné platby vypadal jako vratka, úhradu dostane až tady. */
+    private function recordNettedPayment(int $supplierId, int $invoiceId): void
+    {
+        $pdo = $this->db->pdo();
+        $matches = $pdo->prepare('SELECT pm.bank_transaction_id, pm.amount, DATE(bt.posted_at), pm.matched_by_user_id, cur.code FROM payment_matches pm
+            JOIN invoices i ON i.id = pm.invoice_id AND i.supplier_id = pm.supplier_id
+            JOIN currencies cur ON cur.id = i.currency_id
+            JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id AND bt.currency = cur.code
+            WHERE pm.supplier_id = ? AND pm.invoice_id = ? AND ' . IssuedSettledExpr::refundSql('i', 'bt.amount') . '
+              AND ' . IssuedSettledExpr::nettedSql('bt.id') . '
+              AND NOT EXISTS (SELECT 1 FROM invoice_payments ip WHERE ip.invoice_id = pm.invoice_id AND ip.bank_transaction_id = pm.bank_transaction_id)');
+        $matches->execute([$supplierId, $invoiceId]);
+        foreach ($matches->fetchAll(PDO::FETCH_NUM) as [$movementId, $amount, $date, $userId, $currency]) {
+            $pdo->prepare('INSERT INTO invoice_payments
+                (supplier_id, invoice_id, paid_on, amount, currency, source, bank_transaction_id, created_by)
+                VALUES (?, ?, ?, ?, ?, "bank", ?, ?)')->execute([$supplierId, $invoiceId, $date, $amount, $currency, $movementId, $userId]);
+        }
+    }
+
+    /**
+     * Doklady téhož pohybu, proti jejichž směru peníze šly. Odečet v hromadné platbě se pozná až
+     * po spárování jejího zbytku, převod po jednotlivých vazbách je proto musí přepočítat znovu.
+     *
+     * @return list<int>
+     */
+    public function counterDocuments(int $supplierId, string $documentKind, int $movementId, int $exceptId): array
+    {
+        [$table, $column, $direction] = $documentKind === 'issued'
+            ? ['invoices', 'invoice_id', '<>'] : ['purchase_invoices', 'purchase_invoice_id', '='];
+        $stmt = $this->db->pdo()->prepare("SELECT DISTINCT d.id FROM payment_matches pm
+            JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
+            JOIN {$table} d ON d.id = pm.{$column} AND d.supplier_id = pm.supplier_id
+            WHERE pm.supplier_id = ? AND pm.bank_transaction_id = ? AND d.id <> ?
+              AND (bt.amount < 0) {$direction} (d.total_with_vat < 0)");
+        $stmt->execute([$supplierId, $movementId, $exceptId]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
     /** Vratka od dodavatele otevře dříve uhrazený přijatý doklad; stav převzatý bez vratky se nemění. */
     public function reopenRefundedPurchase(int $supplierId, int $id): void
     {
@@ -247,7 +288,8 @@ final class MigratedPaymentWriter
               AND ' . $sign . ' * (purchase_invoices.amount_to_pay - (' . PurchaseSettledExpr::settled('purchase_invoices') . ')) > 0.01
               AND (EXISTS (SELECT 1 FROM payment_matches rpm JOIN bank_transactions rbt ON rbt.id = rpm.bank_transaction_id
                             WHERE rpm.supplier_id = purchase_invoices.supplier_id AND rpm.purchase_invoice_id = purchase_invoices.id
-                              AND (rbt.amount > 0) <> (purchase_invoices.amount_to_pay < 0))
+                              AND (rbt.amount > 0) <> (purchase_invoices.amount_to_pay < 0)
+                              AND NOT ' . IssuedSettledExpr::nettedSql('rbt.id') . ')
                    OR EXISTS (SELECT 1 FROM cash_documents rcd
                                WHERE rcd.supplier_id = purchase_invoices.supplier_id AND rcd.purchase_invoice_id = purchase_invoices.id
                                  AND rcd.status = "posted" AND (rcd.doc_type = "in") <> (purchase_invoices.amount_to_pay < 0)))')

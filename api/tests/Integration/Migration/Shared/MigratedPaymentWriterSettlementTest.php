@@ -240,6 +240,61 @@ final class MigratedPaymentWriterSettlementTest extends SharedMigrationDbTestCas
         self::assertSame('paid', $state($taken)[0]);
     }
 
+    /** Dobropis odečtený v hromadné platbě faktur je vyrovnaný, i když peníze šly proti jeho směru. */
+    public function testCreditNoteNettedInCollectivePaymentIsPaid(): void
+    {
+        $supplierId = $this->supplier();
+        $pdo = $this->db->pdo();
+        $supplier = $this->row('SELECT country_id, default_currency_id, default_vat_rate_id
+            FROM supplier WHERE id=?', [$supplierId]);
+        $pdo->prepare('INSERT INTO clients
+            (supplier_id, company_name, street, city, zip, country_id, main_email,
+             currency_default_id, vat_rate_default_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')->execute([
+            $supplierId, 'Synthetic partner', 'Testovací 1', 'Vzorov', '10000', $supplier['country_id'],
+            'partner@example.invalid', $supplier['default_currency_id'], $supplier['default_vat_rate_id'],
+        ]);
+        $clientId = (int) $pdo->lastInsertId();
+        $documents = new MigratedDocumentWriter($this->db);
+        $currency = (int) $supplier['default_currency_id'];
+        $document = fn (string $side, string $number, float $total): int => $side === 'issued'
+            ? $documents->insertIssued(new MigratedIssuedDocument(
+                $supplierId, $total < 0 ? 'credit_note' : 'invoice', $clientId, $number, '2025-03-01', '2025-03-01', '2025-03-14', $currency, null, false, false,
+                null, null, '{}', $total, 0.0, $total, 0.0, 'issued', $this->userId,
+            ))
+            : $documents->insertPurchase(new MigratedPurchaseDocument(
+                $supplierId, $clientId, true, $number, $number, $total < 0 ? 'credit_note' : 'invoice',
+                '2025-03-01', '2025-03-01', '2025-03-14', '2025-03-01', 'import', $currency, null, false, false, '{}',
+                $total, 0.0, $total, 0.0, 'booked', 'none', null, null, $this->userId,
+            ));
+        $payments = new MigratedPaymentWriter($this->db);
+        foreach (['issued', 'purchase'] as $side) {
+            foreach ([[1000.0, -200.0], [-200.0, 1000.0]] as $order => $totals) {
+                $pdo->prepare('INSERT INTO bank_statements (supplier_id, file_name, file_hash, account_number, currency, statement_date)
+                    VALUES (?, "synthetic.gpc", ?, "1000000005", "CZK", "2025-03-05")')->execute([$supplierId, hash('sha256', $side . $order)]);
+                $pdo->prepare('INSERT INTO bank_transactions (statement_id, posted_at, amount, currency) VALUES (?, "2025-03-05", ?, "CZK")')
+                    ->execute([(int) $pdo->lastInsertId(), $side === 'issued' ? 800.0 : -800.0]);
+                $tx = (int) $pdo->lastInsertId();
+                $ids = [];
+                foreach ($totals as $i => $total) {
+                    $ids[] = $id = $document($side, "SYN-NET-{$side}-{$order}-{$i}", $total);
+                    $payments->attach($supplierId, $this->userId, $side, 'bank', $id, $tx, abs($total));
+                }
+                [$plain, $credit] = $totals[0] > 0 ? $ids : array_reverse($ids);
+                self::assertSame([$credit], $payments->counterDocuments($supplierId, $side, $tx, $plain));
+                foreach ([1, 2] as $run) {
+                    $payments->refreshBalances($supplierId, $side === 'issued' ? $ids : [], $side === 'purchase' ? $ids : [], []);
+                    foreach ($ids as $i => $id) {
+                        $row = $side === 'issued'
+                            ? $this->row('SELECT status, paid_total AS paid FROM invoices WHERE id=? AND supplier_id=?', [$id, $supplierId])
+                            : $this->row('SELECT status, paid_amount_invoice_ccy AS paid FROM purchase_invoices WHERE id=? AND supplier_id=?', [$id, $supplierId]);
+                        self::assertSame(['paid', abs($totals[$i])], [$row['status'], (float) $row['paid']], "{$side} {$order}/{$i}, běh {$run}");
+                    }
+                }
+            }
+        }
+    }
+
     public function testCashLinkRejectsPartialAllocation(): void
     {
         $supplierId = $this->supplier();
