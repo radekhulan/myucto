@@ -4445,13 +4445,12 @@ final class BankStatementAction
             }
 
             $placeholders = implode(',', array_fill(0, count($purchaseInvoiceIds), '?'));
+            $settledExpr = PurchaseSettledExpr::settled('p', excludeBankTransactionId: $txId);
             $invoiceStmt = $pdo->prepare(
                 "SELECT p.id, p.supplier_id, p.status, p.document_kind,
                         COALESCE(p.amount_to_pay, p.total_with_vat, 0) AS amount_to_pay,
                         p.exchange_rate, cur.code AS currency,
-                        COALESCE((SELECT SUM(pm.amount) FROM payment_matches pm
-                                   WHERE pm.supplier_id = p.supplier_id AND pm.purchase_invoice_id = p.id
-                                     AND pm.bank_transaction_id <> ?), 0) AS bank_paid,
+                        ({$settledExpr}) AS settled,
                         COALESCE((SELECT SUM(oi.amount) FROM offset_agreement_items oi
                                    JOIN offset_agreements oa ON oa.id = oi.agreement_id AND oa.status = 'confirmed'
                                   WHERE oi.supplier_id = p.supplier_id AND oi.doc_type = 'purchase_invoice' AND oi.doc_id = p.id), 0)
@@ -4473,7 +4472,7 @@ final class BankStatementAction
                   WHERE p.id IN ($placeholders) AND p.supplier_id = ?
                   FOR UPDATE"
             );
-            $invoiceStmt->execute(array_merge([$txId, $txId], $purchaseInvoiceIds, [$supplierId]));
+            $invoiceStmt->execute(array_merge([$txId], $purchaseInvoiceIds, [$supplierId]));
             $rows = $invoiceStmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
             $byId = [];
             foreach ($rows as $row) {
@@ -4527,7 +4526,7 @@ final class BankStatementAction
                     return Json::error($response, 'currency_mismatch', 'V jedné platbě nelze míchat doklady v měně účtu a v jiné měně.', 409);
                 }
 
-                $bankPaid = round((float) $invoice['bank_paid'], 2);
+                $settled = round((float) $invoice['settled'], 2);
                 $offsetPaid = round((float) $invoice['offset_paid'], 2);
                 $cashCount = (int) $invoice['cash_count'];
                 if ($invoiceMode === 'cross') {
@@ -4538,7 +4537,7 @@ final class BankStatementAction
                         self::rollbackAtomic($pdo, $own, $savepoint);
                         return Json::error($response, 'currency_mismatch', "Přijatou fakturu #$purchaseInvoiceId nelze převést do měny platby.", 409);
                     }
-                    if ($bankPaid != 0.0 || $offsetPaid != 0.0 || $cashCount > 0) {
+                    if ($settled != 0.0 || $cashCount > 0) {
                         self::rollbackAtomic($pdo, $own, $savepoint);
                         return Json::error($response, 'cross_currency_partial_unsupported', 'Částečně uhrazenou cizoměnovou fakturu nelze párovat s korunovou platbou.', 409);
                     }
@@ -4557,7 +4556,6 @@ final class BankStatementAction
                         self::rollbackAtomic($pdo, $own, $savepoint);
                         return Json::error($response, 'cross_currency_partial_unsupported', 'Měnu předchozí částečné úhrady nelze bezpečně doložit.', 409);
                     }
-                    $settled = $bankPaid + $offsetPaid;
                     if ((string) $invoice['status'] === 'paid') {
                         if ($settled != 0.0) {
                             self::rollbackAtomic($pdo, $own, $savepoint);
