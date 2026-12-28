@@ -456,7 +456,7 @@ odpočtu nebo doplňte průkazné podklady. Uvolňuje se jen uplatnění nahrazo
 
 Ztrátu z let, kdy se účetnictví vedlo mimo MyÚčto, zaevidujte tlačítkem **Zaevidovat
 ztrátu** v přehledu ztrát. Údaje opište z podaných přiznání: rok a skutečné období vzniku
-(u hospodářského roku jeho první a poslední den), výši ztráty v celých Kč, část už
+(u hospodářského roku jeho první a poslední den, aplikace je předvyplní), výši ztráty v celých Kč, část už
 uplatněnou v přiznáních podaných mimo MyÚčto a rok, kdy byla uplatněna naposledy,
 a podklad, ze kterého údaje pocházejí (zapíše se do historie změn). Ručně zaevidovanou
 ztrátu lze upravit nebo smazat, dokud ji neuplatnilo přiznání v MyÚčtu. Ztrátu, kterou
@@ -465,8 +465,10 @@ stanovilo přiznání v MyÚčtu, takto přepsat nejde.
 Zdaňovací období před prvním účetním obdobím v MyÚčtu dokládá zaevidovaná nebo převzatá
 ztráta. Uvnitř vedení účetnictví v MyÚčtu musí mít každý rok mezi vznikem a uplatněním
 ztráty právě jedno celé dvanáctiměsíční období (kalendářní nebo hospodářský rok); mezera
-nebo zkrácené období odpočet ztráty zablokuje. Výjimkou je zkrácený první rok nové firmy
-(začíná během roku a končí 31. 12.): ztrátu z něj lze uplatnit.
+nebo zkrácené období odpočet ztráty zablokuje. Výjimkou je první období nové firmy, zkrácené
+i prodloužené: ztrátu z něj lze uplatnit. Přechodné období při návratu z hospodářského roku
+na kalendářní není zdaňovacím obdobím: ztrátu v něm odečíst nejde a do pěti období pro odpočet
+se nepočítá, ztráta vzniklá v něm se odečítá v dalších letech.
 
 Předfinalizační kontrola ověří odečet ztráty stejně jako finalizace. Nález **Odečet daňové
 ztráty proti evidenci** blokuje finalizaci a tlačítkem otevře evidenci ztrát.

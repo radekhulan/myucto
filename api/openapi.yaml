@@ -19694,7 +19694,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AccountingPeriod' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: Období pro rok už existuje, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: "duplicate_period: období pro rok už existuje; next_period_label_taken: v témže kalendářním roce už jiné období začíná (změna na hospodářský rok, ukončení období během roku)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { $ref: '#/components/responses/ValidationFailed' }
 
   /api/v1/accounting/periods/{id}:
@@ -72312,6 +72312,7 @@ components:
           type: number
         release_schedule:
           type: array
+          description: Rozpad rozpouštění po účetních obdobích firmy (kalendářní, hospodářský i přechodný rok).
           items:
             type: object
             required:
@@ -72485,6 +72486,7 @@ components:
           type: number
         release_schedule:
           type: array
+          description: Rozpad rozpouštění po účetních obdobích firmy (kalendářní, hospodářský i přechodný rok).
           items:
             type: object
             required:

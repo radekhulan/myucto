@@ -145,6 +145,14 @@ final class FiscalCalendar
         return $this->extendedPeriods === [] ? $this : new self($this->startMonth, $this->startDay);
     }
 
+    /** Kalendář, který platil před návratem na kalendářní rok, jako by pokračoval dál; bez návratu null. */
+    public function beforeReturn(): ?self
+    {
+        return $this->previous === null ? null : new self($this->previous->startMonth, $this->previous->startDay,
+            array_values(array_filter($this->previous->extendedPeriods,
+                static fn (array $p): bool => self::isLongerThanYear($p['starts_on'], $p['ends_on']))));
+    }
+
     /** Období je delší než jeden rok (konec po dni před výročím začátku). */
     public static function isLongerThanYear(string $startsOn, string $endsOn): bool
     {

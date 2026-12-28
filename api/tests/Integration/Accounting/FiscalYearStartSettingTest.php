@@ -46,8 +46,26 @@ final class FiscalYearStartSettingTest extends BankPostingTestCase
 
         self::assertSame(409, $res['status']);
         self::assertSame('fiscal_year_conflicts_periods', $res['body']['error']['code']);
+        self::assertStringContainsString('Přechod na hospodářský rok', $res['body']['error']['message']);
         self::assertSame([[self::YEAR . '-01-01', self::YEAR . '-12-31']], $this->periodBounds());
         self::assertSame(1, $this->periods->fiscalYearStartMonth($this->supplierId));
+    }
+
+    public function testReturnToCalendarYearPointsToTransitionalPeriod(): void
+    {
+        $this->freshCompanyWithSetupPeriod();
+        $pdo = $this->db->pdo();
+        $pdo->prepare('DELETE FROM accounting_periods WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $pdo->prepare('UPDATE supplier SET fiscal_year_start_month = 7 WHERE id = ?')->execute([$this->supplierId]);
+        $periodId = $this->periods->create($this->supplierId, self::YEAR, self::YEAR . '-07-01', (self::YEAR + 1) . '-06-30');
+        $pdo->prepare(
+            "INSERT INTO pohoda_import_map (supplier_id, kind, pohoda_key, target_id) VALUES (?, 'period', ?, ?)"
+        )->execute([$this->supplierId, (string) self::YEAR, $periodId]);
+
+        $res = $this->update(['fiscal_year_start_month' => 1]);
+
+        self::assertSame(409, $res['status']);
+        self::assertStringContainsString('přechodným obdobím do 31. prosince', $res['body']['error']['message']);
     }
 
     public function testPeriodCreatedByConversionIsNotReplaced(): void

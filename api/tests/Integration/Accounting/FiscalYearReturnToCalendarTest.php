@@ -10,19 +10,23 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\AssetRepository;
 use MyInvoice\Service\Accounting\AccountingPeriodDeletion;
 use MyInvoice\Service\Accounting\AccountingPeriodProvisioner;
 use MyInvoice\Service\Accounting\Assets\AssetService;
 use MyInvoice\Service\Accounting\Assets\DepreciationPostingService;
+use MyInvoice\Service\Accounting\Assets\ImportedPlanRevisionService;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Closing\ClosingException;
 use MyInvoice\Service\Accounting\Closing\ClosingService;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\ActivityLogger;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response as Psr7Response;
+use Symfony\Component\Clock\MockClock;
 
 /**
  * Návrat z hospodářského roku na kalendářní (§ 3 odst. 2 ZoÚ): po roce 1. 7. 2096 - 30. 6. 2097
@@ -162,6 +166,39 @@ final class FiscalYearReturnToCalendarTest extends TestCase
         self::assertSame(['11125.00', 1], array_values($booked->fetch(\PDO::FETCH_ASSOC)));
     }
 
+    /** Převzatý plán je členěný podle roku, který platil při převodu; návrat na kalendářní rok ho nesmí zneplatnit. */
+    public function testImportedPlanSurvivesReturnToCalendarYear(): void
+    {
+        $this->periods->create($this->supplierId, 2096, '2096-07-01', '2097-06-30');
+        $months = [];
+        for ($i = 0; $i < 24; $i++) {
+            $months[] = ['month' => sprintf('%04d-%02d', intdiv(2096 * 12 + 6 + $i, 12), (6 + $i) % 12 + 1), 'amount_cents' => 100000];
+        }
+        $id = (int) $this->assets->createImported($this->supplierId, [
+            'inventory_number' => 'SYN-RETURN', 'name' => 'Syntetický software', 'kind' => 'intangible',
+            'asset_account_code' => '013', 'accumulated_account_code' => '073', 'acquisition_account_code' => '041',
+            'input_price' => 24000.0, 'acquisition_date' => '2096-06-03', 'put_into_use_date' => '2096-06-05', 'status' => 'in_use',
+            'tax_method' => 'by_accounting', 'acc_method' => 'straight_line', 'acc_useful_life_months' => 24,
+            'opening_acc_months' => 0, 'opening_acc_amount' => 0.0, 'opening_tax_years' => 0, 'opening_tax_amount' => 0.0,
+        ], ['version' => 1, 'source_program' => 'Synthetic', 'source_tax_method' => 'tax', 'source_accounting_method' => 'acc',
+            'accounting' => $months,
+            'tax' => [['fiscal_year' => 2096, 'amount_cents' => 1200000], ['fiscal_year' => 2097, 'amount_cents' => 1200000]]])['asset']['id'];
+        $revisions = new ImportedPlanRevisionService($this->db, $this->container->get(AssetRepository::class), $this->assets,
+            $this->periods, new MockClock('2096-07-15'), $this->container->get(ActivityLogger::class));
+        $input = ['effective_from' => '2097-05', 'remaining_months' => 14, 'reason' => 'Nový odhad využití', 'expected_revision' => 0];
+        $preview = $revisions->preview($this->supplierId, $id, $input, $this->userId);
+        $revisions->revise($this->supplierId, $id, $input + [
+            'expected_calendar_start_month' => $preview['calendar_start_month'],
+            'expected_calendar_fingerprint' => $preview['calendar_fingerprint'],
+        ], $this->userId);
+
+        self::assertSame(201, $this->create(2097, '2097-07-01', '2097-12-31')['status']);
+
+        $plan = $this->assets->plan($this->supplierId, $id);
+        self::assertSame([2096 => 12000.0, 2097 => 6000.0, 2098 => 6000.0], array_column($plan['tax'], 'amount', 'fiscal_year'));
+        self::assertSame([2096 => 12, 2097 => 6, 2098 => 6], array_column($plan['accounting'], 'months_count', 'fiscal_year'));
+    }
+
     /** Nabídka konců prvního období patří k hospodářskému roku, ve kterém začalo, i když se firma mezitím vrátila na kalendářní. */
     public function testFirstOpenPeriodKeepsItsFiscalYearBounds(): void
     {
@@ -212,6 +249,18 @@ final class FiscalYearReturnToCalendarTest extends TestCase
             self::assertSame('next_period_label_taken', $e->errorCode);
         }
         self::assertCount(1, $this->periods->listForTenant($this->supplierId));
+    }
+
+    public function testSwitchFromCalendarToFiscalYearIsRefusedWithReason(): void
+    {
+        $this->db->pdo()->prepare('UPDATE supplier SET fiscal_year_start_month = 1 WHERE id = ?')->execute([$this->supplierId]);
+        $this->periods->create($this->supplierId, 2097, '2097-01-01', '2097-06-30');
+
+        $next = $this->create(2097, '2097-07-01', '2098-06-30');
+        self::assertSame([409, 'next_period_label_taken'], [$next['status'], $next['body']['error']['code']]);
+
+        $same = $this->create(2097, '2097-01-01', '2097-12-31');
+        self::assertSame([409, 'duplicate_period'], [$same['status'], $same['body']['error']['code']]);
     }
 
     private function asset(string $method, string $inUse): int
