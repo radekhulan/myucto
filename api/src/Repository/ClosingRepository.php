@@ -15,8 +15,10 @@ use MyInvoice\Service\Accounting\JournalLineAmount;
 use MyInvoice\Service\Accounting\JournalLineComparison;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Support\Sql\AdvanceDrawSql;
+use MyInvoice\Support\Sql\IssuedSettledExpr;
 use MyInvoice\Support\Sql\LinkedManualSettlementSql;
 use MyInvoice\Support\Sql\NothingToPostSql;
+use MyInvoice\Support\Sql\PurchaseSettledExpr;
 use MyInvoice\Support\Sql\StockTransitSql;
 use PDO;
 
@@ -2991,11 +2993,10 @@ final class ClosingRepository
     }
 
     /**
-     * K3 (opačný směr): doklady se stavem 'sent' (issued, NEoznačené jako paid), na jejichž
-     * saldokontním účtu (FV 311 / FP 321) přesto V DENÍKU existuje inkaso — „úhrada v deníku,
-     * doklad pořád issued". Signalizuje neaktualizovaný stav dokladu (platba zaúčtovaná,
-     * status nedotažen). Konzervativně EXISTENČNÍ kontrola + předpis dokladu jako `booked`
-     * (potvrzuje, že doklad JE zaúčtovaný); přesná výše inkasa se tu nedopočítává.
+     * K3 (opačný směr): vystavené doklady neoznačené jako paid, které evidované úhrady kryjí
+     * celé a jejichž úhrada je V DENÍKU na saldokontním účtu (FV 311 / FP 321). Signalizuje
+     * neaktualizovaný stav dokladu (platba zaúčtovaná, status nedotažen). Částečně uhrazený
+     * doklad se nehlásí, jeho stav je správně. DDKP pohledávku nenese.
      *
      * @return list<array{id:int, doc_no:string, partner_name:string, booked:float}>
      */
@@ -3022,7 +3023,8 @@ final class ClosingRepository
                        AND (ca.account_code LIKE '311%' OR COALESCE(pa.account_code, '') LIKE '311%')
                      GROUP BY de.doc_id
                ) bk ON bk.invoice_id = i.id
-              WHERE i.supplier_id = ? AND i.status = 'sent'
+              WHERE i.supplier_id = ? AND i.status IN ('issued', 'sent', 'reminded') AND i.invoice_type <> 'tax_document'
+                AND ABS(i.amount_to_pay) - " . IssuedSettledExpr::paid('i') . " <= 0.05
                 AND (
                     EXISTS (
                         SELECT 1 FROM invoice_payments ip
@@ -3059,8 +3061,9 @@ final class ClosingRepository
     }
 
     /**
-     * K3 (opačný směr, přijaté): purchase_invoices 'sent' s inkasem na 321 v deníku
-     * (banka přes payment_matches, pokladna přes cash_documents). Viz {@see settledButUnpaidInvoices}.
+     * K3 (opačný směr, přijaté): purchase_invoices 'received'/'booked' (stav 'sent' přijaté doklady
+     * nemají) plně uhrazené, s úhradou na 321 v deníku (banka přes payment_matches, pokladna přes
+     * cash_documents). Viz {@see settledButUnpaidInvoices}.
      *
      * @return list<array{id:int, doc_no:string, partner_name:string, booked:float}>
      */
@@ -3086,7 +3089,8 @@ final class ClosingRepository
                        AND (ca.account_code LIKE '321%' OR COALESCE(pa.account_code, '') LIKE '321%')
                      GROUP BY de.doc_id
                ) bk ON bk.purchase_invoice_id = pi.id
-              WHERE pi.supplier_id = ? AND pi.status = 'sent'
+              WHERE pi.supplier_id = ? AND pi.status IN ('received', 'booked') AND pi.document_kind <> 'tax_document'
+                AND (" . PurchaseSettledExpr::remaining('pi') . ") * SIGN(pi.amount_to_pay) <= 0.05
                 AND (
                     EXISTS (
                         SELECT 1 FROM payment_matches pm

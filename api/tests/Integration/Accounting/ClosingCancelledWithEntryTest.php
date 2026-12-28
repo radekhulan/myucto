@@ -226,6 +226,82 @@ final class ClosingCancelledWithEntryTest extends TestCase
         self::assertTrue($this->checkOk());
     }
 
+    /**
+     * K3 v opačném směru: přijatá faktura s úhradou na 321 v deníku, jejíž stav zůstal
+     * neuhrazený. Částečná úhrada ani vrácená platba stav uhrazeno neznamená.
+     */
+    public function testFullyPaidPurchaseStillBookedIsReported(): void
+    {
+        [$pfId] = $this->postedPurchaseInvoice();
+        $this->purchasePayment($pfId, 400.00);
+        self::assertSame([], $this->closingRepo->settledButUnpaidPurchases($this->supplierId, self::ENDS_ON), 'Částečně uhrazená faktura má stav správně.');
+
+        $this->purchasePayment($pfId, 600.00);
+        $rows = $this->closingRepo->settledButUnpaidPurchases($this->supplierId, self::ENDS_ON);
+        self::assertSame([$pfId], array_column($rows, 'id'));
+        self::assertFalse($this->checkOk('settled_but_unpaid'));
+
+        $this->purchasePayment($pfId, 600.00, refund: true);
+        self::assertSame([], $this->closingRepo->settledButUnpaidPurchases($this->supplierId, self::ENDS_ON), 'Vrácená platba fakturu znovu otevřela.');
+    }
+
+    /** Vydaná strana: částečně uhrazená odeslaná faktura do nálezu nepatří. */
+    public function testPartiallyPaidIssuedInvoiceIsNotReportedAsPaid(): void
+    {
+        $pdo = $this->db->pdo();
+        $date = self::YEAR . '-06-15';
+        $pdo->prepare(
+            "INSERT INTO invoices (supplier_id, client_id, invoice_type, varsymbol, issue_date, tax_date, due_date, currency_id,
+                                   total_without_vat, total_vat, total_with_vat, status, created_by)
+             VALUES (?, ?, 'invoice', '20940001', ?, ?, ?, ?, 1000.00, 0.00, 1000.00, 'issued', ?)"
+        )->execute([$this->supplierId, $this->vendorId, $date, $date, $date, $this->currencyId, $this->userId]);
+        $invoiceId = (int) $pdo->lastInsertId();
+        $this->posting->postDocument($this->supplierId, 'invoice', $invoiceId, [
+            ['account_code' => '311', 'side' => 'debit', 'amount' => 1000.0],
+            ['account_code' => '602', 'side' => 'credit', 'amount' => 1000.0],
+        ], ['entry_date' => $date, 'description' => 'Vydaná faktura', 'posted' => true, 'user_id' => $this->userId]);
+        $pay = function (float $amount) use ($pdo, $invoiceId, $date): void {
+            $tx = $this->bankMovement($amount, [['account_code' => '221', 'side' => 'debit', 'amount' => $amount],
+                ['account_code' => '311', 'side' => 'credit', 'amount' => $amount]]);
+            $pdo->prepare("INSERT INTO invoice_payments (supplier_id, invoice_id, paid_on, amount, currency, source, bank_transaction_id) VALUES (?, ?, ?, ?, 'CZK', 'bank', ?)")
+                ->execute([$this->supplierId, $invoiceId, $date, $amount, $tx]);
+        };
+
+        $pay(400.00);
+        self::assertSame([], $this->closingRepo->settledButUnpaidInvoices($this->supplierId, self::ENDS_ON));
+        $pay(600.00);
+        self::assertSame([$invoiceId], array_column($this->closingRepo->settledButUnpaidInvoices($this->supplierId, self::ENDS_ON), 'id'));
+    }
+
+    private function purchasePayment(int $purchaseId, float $amount, bool $refund = false): void
+    {
+        $tx = $this->bankMovement($refund ? $amount : -$amount, [
+            ['account_code' => '321', 'side' => $refund ? 'credit' : 'debit', 'amount' => $amount],
+            ['account_code' => '221', 'side' => $refund ? 'debit' : 'credit', 'amount' => $amount],
+        ]);
+        $this->db->pdo()->prepare(
+            'INSERT INTO payment_matches (supplier_id, bank_transaction_id, purchase_invoice_id, amount, match_type) VALUES (?, ?, ?, ?, "manual")'
+        )->execute([$this->supplierId, $tx, $purchaseId, $amount]);
+    }
+
+    /** @param list<array{account_code:string,side:string,amount:float}> $lines */
+    private function bankMovement(float $amount, array $lines): int
+    {
+        $pdo = $this->db->pdo();
+        $date = self::YEAR . '-07-01';
+        $pdo->prepare(
+            'INSERT INTO bank_statements (supplier_id, source, file_name, file_hash, account_number, bank_code, statement_date)
+             VALUES (?, "gpc", "k3.gpc", ?, "1000000005", "0100", ?)'
+        )->execute([$this->supplierId, hash('sha256', bin2hex(random_bytes(8))), $date]);
+        $pdo->prepare(
+            'INSERT INTO bank_transactions (statement_id, source, posted_at, amount, currency, match_status) VALUES (?, "statement", ?, ?, "CZK", "manual")'
+        )->execute([(int) $pdo->lastInsertId(), $date, $amount]);
+        $tx = (int) $pdo->lastInsertId();
+        $this->posting->postDocument($this->supplierId, 'bank', $tx, $lines,
+            ['entry_date' => $date, 'description' => 'Úhrada', 'posted' => true, 'user_id' => $this->userId]);
+        return $tx;
+    }
+
     /** Zápis mimo uzavírané období se do kontroly nesmí připlést. */
     public function testEntryOutsideRangeIsIgnored(): void
     {
