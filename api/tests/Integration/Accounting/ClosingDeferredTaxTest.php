@@ -260,7 +260,88 @@ final class ClosingDeferredTaxTest extends TestCase
         self::assertSame('Část titulu neuznána', $res['reason']);
     }
 
+    // ── daňová ztráta k převedení ────────────────────────────────────────────
+
+    /** Ztráta 1 000 000, do konce roku odečteno 600 000: pohledávka je 21 % ze zbylých 400 000, ne z celé ztráty. */
+    public function testTaxLossCountsOnlyThePartStillToBeDeducted(): void
+    {
+        $this->taxLoss(self::YEAR - 2, 1000000.0, [self::YEAR - 1 => 500000.0, self::YEAR => 100000.0]);
+
+        self::assertSame(-400000.0, $this->lossDifference());
+        self::assertSame(-84000.0, $this->closing->deferredTaxPreview($this->supplierId, $this->periodId)['computation']['deferred_tax']);
+    }
+
+    /** Odečet v pozdějším roce k rozvahovému dni ještě nenastal. */
+    public function testLaterDeductionDoesNotReduceEarlierBalance(): void
+    {
+        $this->taxLoss(self::YEAR - 1, 300000.0, [self::YEAR + 1 => 200000.0]);
+
+        self::assertSame(-300000.0, $this->lossDifference());
+    }
+
+    /** Ztráta roku odečtená zpětně v roce předchozím už k převedení není. */
+    public function testCarriedBackPartIsNotCarriedForward(): void
+    {
+        $this->taxLoss(self::YEAR, 500000.0, [self::YEAR - 1 => 200000.0]);
+
+        self::assertSame(-300000.0, $this->lossDifference());
+    }
+
+    /** Pět období po vzniku: poslední odečet je v uzavíraném roce, potom už ztráta nic neušetří. */
+    public function testExpiringLossIsDropped(): void
+    {
+        $this->taxLoss(self::YEAR - 5, 700000.0);
+        self::assertNull($this->lossDifference());
+
+        $this->taxLoss(self::YEAR - 4, 50000.0);
+        self::assertSame(-50000.0, $this->lossDifference());
+    }
+
+    /** Krátké období před návratem na kalendářní rok lhůtu neubírá, ztráta z něj o rok déle platí. */
+    public function testTransitionalPeriodExtendsTheDeadline(): void
+    {
+        $this->taxLoss(self::YEAR - 5, 700000.0);
+        foreach ([self::YEAR - 3, self::YEAR - 2] as $year) {
+            $this->periods->create($this->supplierId, $year, $year . '-07-01', ($year + 1) . '-06-30');
+        }
+        $this->periods->create($this->supplierId, self::YEAR - 1, (self::YEAR - 1) . '-07-01', (self::YEAR - 1) . '-12-31');
+
+        self::assertSame(-700000.0, $this->lossDifference());
+    }
+
+    /** Bez uzamčeného přiznání roku v částce chybí jeho odečet, krok na to upozorní. */
+    public function testOpenReturnOfTheYearIsReported(): void
+    {
+        $this->taxLoss(self::YEAR - 1, 300000.0);
+        $warnings = fn (): string => implode("\n", $this->closing->deferredTaxPreview($this->supplierId, $this->periodId)['computation']['warnings']);
+        self::assertStringContainsString('Přiznání za rok ' . self::YEAR . ' není uzamčené', $warnings());
+
+        $this->db->pdo()->prepare("INSERT INTO income_tax_returns (supplier_id, year, taxpayer_type, status, inputs, computed) VALUES (?, ?, 'po', 'final', '{}', '{}')")
+            ->execute([$this->supplierId, self::YEAR]);
+        self::assertStringNotContainsString('není uzamčené', $warnings());
+    }
+
     // ── fixtures ─────────────────────────────────────────────────────────────
+
+    /** @param array<int,float> $applications rok uplatnění => částka */
+    private function taxLoss(int $originYear, float $amount, array $applications = []): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO tax_losses (supplier_id, taxpayer_type, origin_year, amount) VALUES (?, 'po', ?, ?)")
+            ->execute([$this->supplierId, $originYear, $amount]);
+        $lossId = (int) $pdo->lastInsertId();
+        foreach ($applications as $year => $applied) {
+            $pdo->prepare("INSERT INTO tax_loss_applications (supplier_id, taxpayer_type, loss_id, applied_year, amount) VALUES (?, 'po', ?, ?, ?)")
+                ->execute([$this->supplierId, $lossId, $year, $applied]);
+        }
+    }
+
+    private function lossDifference(): ?float
+    {
+        $titles = $this->closing->deferredTaxPreview($this->supplierId, $this->periodId)['computation']['titles'];
+
+        return array_column($titles, 'difference', 'key')['tax_loss'] ?? null;
+    }
 
     /** Majetek s evidovanými odpisy obou druhů; `lastYear` = rok posledního odpisu. */
     private function asset(float $accountingResidual, float $taxResidual, ?int $lastYear = null): int

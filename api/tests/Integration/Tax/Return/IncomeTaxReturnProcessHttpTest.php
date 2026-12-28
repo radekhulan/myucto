@@ -179,6 +179,29 @@ final class IncomeTaxReturnProcessHttpTest extends TestCase
         $this->xml('fo', $year, 'dodatecne', 1, 'dpfdp7');
     }
 
+    /** Období ztráty, které nejde přečíst, se neuloží jako kalendářní rok: na jeho konci závisí lhůta i zpětný odečet. */
+    public function testOpeningLossWithUnreadablePeriodIsRefused(): void
+    {
+        $this->period(2025, '2025-07-01', '2026-06-30');
+        $loss = ['amount' => 100000, 'reason' => 'Podané přiznání'];
+        foreach ([
+            ['starts_on' => '2024-07-01'], ['ends_on' => '2025-06-30'], ['starts_on' => '1. 7. 2024', 'ends_on' => '30. 6. 2025'],
+            ['starts_on' => '2024-07-01', 'ends_on' => '2025-06-31'], ['starts_on' => ['2024-07-01'], 'ends_on' => '2025-06-30'],
+            ['applied_before' => 1000, 'applied_until_year' => 'loni'],
+        ] as $bad) {
+            [$code, $error] = $this->request('PUT', 'po/2025/losses/2024', $bad + $loss);
+            self::assertSame([422, 'loss_opening_invalid'], [$code, $error['error']['code'] ?? null], json_encode($bad) ?: '');
+        }
+        $q = $this->db->pdo()->prepare('SELECT origin_starts_on, origin_ends_on FROM tax_losses WHERE supplier_id = ?');
+        $q->execute([$this->supplierId]);
+        self::assertSame([], $q->fetchAll(\PDO::FETCH_NUM));
+
+        self::assertSame(200, $this->request('PUT', 'po/2025/losses/2024', ['starts_on' => '2024-07-01', 'ends_on' => '2025-06-30'] + $loss)[0]);
+        $q->execute([$this->supplierId]);
+        self::assertSame([['2024-07-01', '2025-06-30']], $q->fetchAll(\PDO::FETCH_NUM));
+        self::assertSame(200, $this->request('PUT', 'po/2025/losses/2023', ['starts_on' => '', 'ends_on' => null] + $loss)[0]);
+    }
+
     /** Otevřené a neuložené opravné přiznání sleduje řádné, uložené už ne. */
     public function testOpenedCorrectiveFollowsTheRegularUntilSaved(): void
     {

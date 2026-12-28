@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Invariants;
 
 use MyInvoice\Service\Tax\Return\DpfoReturnCalculator;
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
+use MyInvoice\Service\Tax\Return\TaxLossAllocationPlan;
 use MyInvoice\Service\Tax\TaxConstants;
 use PHPUnit\Framework\TestCase;
 
@@ -139,6 +140,62 @@ final class IncomeTaxReturnOracleTest extends TestCase
             self::assertEquals($bonus, $lines['76'], $message . ': ř. 76');
             self::assertEquals(max(0, $tax), $actual['tax'], $message . ': ř. 74');
             self::assertEquals($tax - self::kc($withholding) - self::kc($advances), $lines['91'], $message . ': ř. 91');
+        }
+    }
+
+    /**
+     * Odečet ztráty (§ 34 odst. 1 ZDP) proti počítání skutečných zdaňovacích období: 5 následujících, 2 předcházející, zpětně
+     * nejvýše 30 mil. Kč a jen ztráta za období skončené ode dne 30. 6. 2020. Krátké období před návratem na kalendářní rok se nepočítá.
+     */
+    public function testLossDeductionMatchesIndependentCountOfPeriods(): void
+    {
+        mt_srand(self::SEED);
+        for ($case = 0; $case < self::CASES; $case++) {
+            $month = mt_rand(1, 12);
+            $switch = $month > 1 && mt_rand(0, 2) === 0 ? mt_rand(2017, 2027) : null;
+            $periods = [];
+            for ($label = 2014; $label <= 2030; $label++) {
+                $business = $month > 1 && ($switch === null || $label < $switch);
+                $start = $business || $label === $switch ? sprintf('%d-%02d-01', $label, $month) : "{$label}-01-01";
+                $end = $business ? (new \DateTimeImmutable($start))->modify('+1 year -1 day')->format('Y-m-d') : "{$label}-12-31";
+                $periods[$label] = ['end' => $end, 'taxable' => $label !== $switch];
+            }
+            $year = mt_rand(2016, 2028);
+            $losses = [];
+            foreach ((array) array_rand($periods, mt_rand(2, 6)) as $i => $origin) {
+                $amount = self::cents(1, 5000000000);
+                $applied = mt_rand(0, 1) === 0 ? 0 : self::cents(0, $amount);
+                $losses[$origin] = ['id' => $i + 1, 'origin_year' => $origin, 'amount' => sprintf('%.2F', $amount / 100), 'applied' => sprintf('%.2F', $applied / 100),
+                    'carried_back' => sprintf('%.2F', min($applied, 3000000000) / 100),
+                    'carryback_excluded' => TaxLossAllocationPlan::carrybackExcluded($periods[$origin]['end'])];
+            }
+            ksort($losses);
+
+            $expected = [];
+            foreach ($losses as $origin => $loss) {
+                if ($origin === $year || !$periods[$year]['taxable']) {
+                    continue;
+                }
+                $between = array_filter($periods, static fn (array $p, int $label): bool => $p['taxable']
+                    && ($origin < $year ? $label > $origin && $label <= $year : $label >= $year && $label < $origin), ARRAY_FILTER_USE_BOTH);
+                $left = (int) round(((float) $loss['amount'] - (float) $loss['applied']) * 100);
+                if ($origin > $year) {
+                    $left = $periods[$origin]['end'] >= '2020-06-30' ? min($left, 3000000000 - (int) round((float) $loss['carried_back'] * 100)) : 0;
+                }
+                if (count($between) <= ($origin < $year ? 5 : 2) && $left > 0) {
+                    $expected[$origin] = $left;
+                }
+            }
+            $requested = self::cents(1, 8000000000);
+            $rest = $requested;
+            foreach ($expected as $origin => $left) {
+                $expected[$origin] = min($left, $rest);
+                $rest -= $expected[$origin];
+            }
+
+            $plan = TaxLossAllocationPlan::build(array_values($losses), $year, $requested / 100, 5, 2, 30000000, $switch);
+            $actual = array_map(intval(...), array_column($plan['chunks'], 'amount_cents', 'origin_year'));
+            self::assertSame(array_filter($expected), $actual, "případ {$case}, rok {$year}, začátek měsíce {$month}, návrat " . ($switch ?? 'žádný'));
         }
     }
 

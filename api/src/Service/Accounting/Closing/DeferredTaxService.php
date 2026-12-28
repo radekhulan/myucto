@@ -9,7 +9,6 @@ use MyInvoice\Service\Accounting\AccountRoleResolver;
 use MyInvoice\Service\Accounting\AccountingFrameworkException;
 use MyInvoice\Service\Accounting\FrameworkOperationPolicy;
 use MyInvoice\Repository\TaxConstantsRepository;
-use MyInvoice\Repository\TaxReturnRepository;
 use MyInvoice\Service\Tax\Return\TaxLossService;
 
 /**
@@ -109,7 +108,7 @@ final class DeferredTaxService
                 'difference' => round(-$loss, 2),
                 'kind'       => 'asset',
             ];
-            if ((new TaxReturnRepository($this->db))->findLastFinalized($supplierId, $fiscalYear, 'po') === null) {
+            if (!$this->returnSettled($supplierId, $fiscalYear)) {
                 $warnings[] = sprintf(
                     'Přiznání za rok %d není uzamčené, proto částka ještě neobsahuje odečet ztráty v tomto roce ani ztrátu, '
                         . 'která v něm vznikla. Uzamkněte přiznání a výpočet načtěte znovu, nebo částku upravte.',
@@ -213,6 +212,20 @@ final class DeferredTaxService
         }
 
         return $byKind['accounting'] - $byKind['tax'];
+    }
+
+    /** Evidence ztrát už obsahuje výsledek roku: přiznání je uzamčené, nebo převzaté jako podané jinde. */
+    private function returnSettled(int $supplierId, int $fiscalYear): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT 1 FROM income_tax_returns
+              WHERE supplier_id = ? AND year = ? AND taxpayer_type = 'po'
+                AND ((status = 'final' AND computed IS NOT NULL) OR JSON_VALUE(inputs, '$.filed_source.file_sha1') IS NOT NULL)
+              LIMIT 1"
+        );
+        $stmt->execute([$supplierId, $fiscalYear]);
+
+        return $stmt->fetchColumn() !== false;
     }
 
     /**

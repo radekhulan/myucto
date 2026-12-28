@@ -21,7 +21,7 @@ final class TaxProfileInput
     private const SHAPE = 'Údaj má nesprávný tvar.';
     private const MONTH = 'Měsíc zadejte jako číslo od 1 do 12.';
     private const MONTH_TWICE = 'Měsíc je zadaný dvakrát, ponechte ho jen jednou.';
-    private const FLAG = 'Zadejte ano, nebo ne.';
+    private const FLAG = 'Zadejte ano, nebo ne (true, false).';
     private const SPOUSE_MONTHS = 'Zadejte aspoň jeden měsíc, nebo manželku či manžela odeberte.';
     private const BIRTH_NUMBER = 'Rodné číslo zadejte jako 9 nebo 10 číslic, případně s lomítkem.';
     public const IDENTITY = 'Zadejte rodné číslo, nebo datum narození.';
