@@ -122,6 +122,25 @@ final class OpenItemsPairingTest extends TestCase
         self::assertSame(2, $reopened['open_count'], 'Zrušený okruh vrací řádky mezi otevřené.');
     }
 
+    /**
+     * Hospodářský rok 7/2098 - 6/2099, další období ještě není založené. Výsledkový účet začíná
+     * 1. 7. 2099 od nuly, náklad z března 2099 do stavu k 15. 8. 2099 nepatří.
+     */
+    public function testResultAccountStartsWithFiscalYearWithoutPeriod(): void
+    {
+        $this->db->pdo()->prepare('UPDATE accounting_periods SET fiscal_year = ?, starts_on = ?, ends_on = ? WHERE supplier_id = ?')
+            ->execute([self::YEAR - 1, (self::YEAR - 1) . '-07-01', self::YEAR . '-06-30', $this->supplierId]);
+        $this->manual([self::l('518', 'debit', 1000.00), self::l('221', 'credit', 1000.00)], '-03-10');
+
+        $within = $this->openItems->build($this->supplierId, $this->accountId('518'), self::YEAR . '-06-30', true, 1, 100);
+        self::assertSame([1, 100000], [$within['open_count'], self::cents($within['balance'])]);
+
+        $after = $this->openItems->build($this->supplierId, $this->accountId('518'), self::YEAR . '-08-15', true, 1, 100);
+        self::assertSame([0, 0], [$after['open_count'], self::cents($after['balance'])]);
+        $bank = $this->openItems->build($this->supplierId, $this->accountId('221'), self::YEAR . '-08-15', true, 1, 100);
+        self::assertSame(-100000, self::cents($bank['balance']), 'Rozvahový účet pokračuje.');
+    }
+
     public function testPartialPairingKeepsOpenTotalEqualToBalance(): void
     {
         $transit = $this->accountId('261');

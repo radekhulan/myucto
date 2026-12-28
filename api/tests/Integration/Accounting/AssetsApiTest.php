@@ -526,6 +526,19 @@ final class AssetsApiTest extends TestCase
         self::assertSame('period_not_ended', $future['body']['error']['code']);
     }
 
+    /** Rok 7/2098 - 6/2099 bez založeného období končí 30. 6. 2099, ne posledním dnem kalendářního roku 2098. */
+    public function testBookYearOfFiscalYearWithoutPeriodWaitsForItsEnd(): void
+    {
+        $this->db->pdo()->prepare('DELETE FROM accounting_periods WHERE id = ?')->execute([$this->periodId]);
+        $this->db->pdo()->prepare('UPDATE supplier SET fiscal_year_start_month = 7 WHERE id = ?')->execute([$this->supplierId]);
+
+        $res = $this->call($this->depreciationAction, 'bookYear', 'POST', 'accountant', [], ['fiscal_year' => self::YEAR]);
+
+        self::assertSame(409, $res['status'], json_encode($res['body'], JSON_UNESCAPED_UNICODE));
+        self::assertSame('period_not_ended', $res['body']['error']['code']);
+        self::assertStringContainsString('2099-06-30', $res['body']['error']['message']);
+    }
+
     public function testLatestDepreciationEntryCanBeDeletedAndBookedAgain(): void
     {
         $create = $this->call($this->assetAction, 'create', 'POST', 'accountant', [], $this->cardPayload('M-API-DEL-DEP', [

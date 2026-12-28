@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Stock;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use PDO;
 
 final class StockAcquisitionReview
@@ -25,7 +26,8 @@ final class StockAcquisitionReview
         if (!$methods->fetchColumn()) {
             throw new StockException('stock_match_ineligible', 'K tomuto datu není evidován způsob A.', 409);
         }
-        $from = substr($date, 0, 4) . '-01-01';
+        $calendar = (new AccountingPeriodRepository($this->db))->fiscalCalendar($supplierId);
+        $from = $calendar->periodStart($calendar->fiscalYearOfDate($date));
         if ($page < 1 || ($adjustmentId !== null && $kind !== 'cost')) {
             throw new StockException('invalid_document', 'Zkontrolujte výběr dokladů.', 422);
         }

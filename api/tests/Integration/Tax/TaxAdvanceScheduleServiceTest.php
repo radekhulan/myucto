@@ -1041,6 +1041,59 @@ final class TaxAdvanceScheduleServiceTest extends TestCase
         self::assertSame('2027-10-01', $this->paidAdvances->filingDeadline($this->supplierId, 'po', 2026));
     }
 
+    /**
+     * Hospodářský rok 7/2024 - 6/2025 s poradcem: lhůta šest měsíců končí 1. 1. 2026, pro svátek
+     * 2. 1. 2026 (§ 136 odst. 2 a § 33 odst. 4 DŘ). Zálohové období začíná až po ní (§ 38a odst. 1 ZDP),
+     * 15. 12. 2025 tedy podle nového přiznání splatná není. 15. 3. 2026 je neděle.
+     */
+    public function testAdvisorDeadlineShiftsAdvancesOfFiscalYearWithoutEnteredDeadline(): void
+    {
+        $periods = new \MyInvoice\Repository\AccountingPeriodRepository($this->db);
+        $periods->create($this->supplierId, 2024, '2024-07-01', '2025-06-30');
+        $periods->create($this->supplierId, 2025, '2025-07-01', '2026-06-30');
+        $result = ['next_advances' => ['regime' => 'quarterly', 'count' => 4, 'amount' => 50000.0, 'total' => 200000.0]];
+
+        $this->service->generateFromReturn($this->supplierId, 2024, 'po', null, $result);
+        self::assertSame(['2025-12-15', '2026-03-16', '2026-06-15', '2026-09-15'], $this->dueDates(2025));
+
+        $this->advisor('2025-01-01');
+        $this->service->generateFromReturn($this->supplierId, 2024, 'po', null, $result);
+        self::assertSame(['2026-03-16', '2026-06-15', '2026-09-15', '2026-12-15'], $this->dueDates(2025));
+
+        // Zadaná lhůta má přednost před zákonnou.
+        $result['next_advances']['filing_deadline'] = '2025-10-01';
+        $this->service->generateFromReturn($this->supplierId, 2024, 'po', null, $result);
+        self::assertSame(['2025-12-15', '2026-03-16', '2026-06-15', '2026-09-15'], $this->dueDates(2025));
+    }
+
+    /** Povinný audit prodlužuje lhůtu stejně jako poradce: po 1. 7. 2101 je první záloha 15. 9. */
+    public function testStatutoryAuditShiftsAdvances(): void
+    {
+        $this->db->pdo()->prepare('INSERT INTO accounting_supplier_settings (supplier_id, statutory_audit) VALUES (?, 1)
+            ON DUPLICATE KEY UPDATE statutory_audit = 1')->execute([$this->supplierId]);
+        $this->service->generateFromReturn($this->supplierId, 2100, 'po', null,
+            ['next_advances' => ['regime' => 'semiannual', 'count' => 2, 'amount' => 24000.0, 'total' => 48000.0]]);
+        self::assertSame(['2101-12-15', '2102-06-15'], $this->dueDates(2101));
+    }
+
+    /** Výpočet DPFO nese vždy 1. 4.; s poradcem platí 1. 7. 2101 a pololetní záloha 15. 6. 2101 splatná není. */
+    public function testAdvisorDeadlineShiftsAdvancesOfNaturalPerson(): void
+    {
+        $result = ['next_advances' => ['regime' => 'semiannual', 'count' => 2, 'amount' => 24000.0, 'total' => 48000.0, 'filing_deadline' => '2101-04-01']];
+        $this->service->generateFromReturn($this->supplierId, 2100, 'fo', null, $result);
+        self::assertSame(['2101-06-15', '2101-12-15'], $this->dueDates(2101, 'fo'));
+
+        $this->advisor('2100-01-01');
+        $this->service->generateFromReturn($this->supplierId, 2100, 'fo', null, $result);
+        self::assertSame(['2101-12-15', '2102-06-15'], $this->dueDates(2101, 'fo'));
+    }
+
+    private function advisor(string $from): void
+    {
+        (new \MyInvoice\Service\Tax\Return\TaxRepresentationService($this->db))
+            ->upsert($this->supplierId, $from, true, 'F', 'Jan', 'Poradce', evNumber: '1234', code: '4b', birthDate: '1980-01-01');
+    }
+
     /** Předvyplnění, které už evidence nedokládá, z rozpracovaného přiznání zmizí; ruční údaj ne. */
     public function testStalePrefillIsClearedWhenNoAdvanceCounts(): void
     {
