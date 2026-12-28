@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
   query: {} as Record<string, string>,
+  startMonth: 1,
   settingsGet: vi.fn().mockResolvedValue({}),
   employeesGet: vi.fn().mockResolvedValue({ period_id: 2, starts_on: '2022-01-01', ends_on: '2022-12-31', value: null, source: 'none', period_value: null, supplier_value: null, suggestion: null, mismatch: false, warning: null }),
 }))
@@ -29,7 +30,7 @@ vi.mock('@/stores/auth', () => ({
 }))
 
 vi.mock('@/stores/supplier', () => ({
-  useSupplierStore: () => ({ currentSupplier: { fiscal_year_start_month: 1 } }),
+  useSupplierStore: () => ({ currentSupplier: { fiscal_year_start_month: m.startMonth } }),
 }))
 
 vi.mock('@/composables/useToast', () => ({
@@ -323,6 +324,26 @@ describe('Periods: nové období', () => {
     await wrapper.get('input[type="number"]').setValue('202')
     await flushPromises()
     expect(dates()).toEqual(['2027-01-01', '2027-12-31'])
+  })
+
+  it('po přechodném období nabídne kalendářní rok, i když v nastavení zůstal hospodářský', async () => {
+    m.startMonth = 7
+    try {
+      m.listPeriods.mockResolvedValue([
+        { ...period(5, 'open'), starts_on: '2025-07-01', ends_on: '2025-12-31' },
+        { ...period(4, 'closed'), starts_on: '2024-07-01', ends_on: '2025-06-30' },
+      ])
+      const wrapper = await mountPage()
+      await wrapper.findAll('button').find(b => b.text().includes('accounting.periods.new'))!.trigger('click')
+      await wrapper.get('input[type="number"]').setValue('2026')
+      const dates = wrapper.findAllComponents({ name: 'DateInput' })
+      await dates[0]!.vm.$emit('update:modelValue', '2026-01-02')
+      await flushPromises()
+      expect((wrapper.get('input[type="number"]').element as HTMLInputElement).value).toBe('2026')
+      await dates[0]!.vm.$emit('update:modelValue', '2027-01-01')
+      await flushPromises()
+      expect((wrapper.get('input[type="number"]').element as HTMLInputElement).value).toBe('2027')
+    } finally { m.startMonth = 1 }
   })
 })
 

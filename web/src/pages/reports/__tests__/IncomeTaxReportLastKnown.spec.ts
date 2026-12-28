@@ -322,6 +322,13 @@ describe('IncomeTaxReport.vue: částka rozhodnutí FÚ o zálohách', () => {
     expect(m.createAdvanceOverride.mock.calls[0]![2]).toMatchObject({ amount: 0 })
   })
 
+  it('nové rozhodnutí nabídne účinnost od začátku účetního období, ne od 1. ledna', async () => {
+    const state = makeState() as { podklady?: Record<string, unknown> }
+    const page = await mountPage({ ...state, podklady: { ...state.podklady, period: { starts_on: '2026-07-01', ends_on: '2027-06-30' } } } as unknown as ReturnType<typeof makeState>) as unknown as { openNewOverride: () => void; overrideForm: { effective_from: string } }
+    page.openNewOverride()
+    expect(page.overrideForm.effective_from).toBe('2026-07-01')
+  })
+
   it('nečitelné datum zabrání uložení i finalizaci a důvod je u pole', async () => {
     m.saveInputs.mockReset().mockResolvedValue(makeState())
     m.finalize.mockReset()

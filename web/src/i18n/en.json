@@ -36962,6 +36962,7 @@
     "relatedParties": {
       "title": "Related parties and arm's-length prices",
       "subtitle": "§ 36a VAT Act and § 23(7) Income Tax Act — related-party transactions and tax base adjustment",
+      "period": "Accounting period {from} – {to}",
       "explainer_title": "What the system claims and what it does not",
       "explainer_body": "A deviation is computed only where a comparison exists — that is, when the same item was also sold to unrelated parties; the median is used so a one-off clearance sale does not skew the result. Where no comparison exists, the system does NOT know the arm's-length price and does not claim one: documenting it is up to the accountant. The system never adjusts the tax base on its own — § 23(7) requires it only when the difference is not satisfactorily documented.",
       "deviations_title": "Measurable price deviations",

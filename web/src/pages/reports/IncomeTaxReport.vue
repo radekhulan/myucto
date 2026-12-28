@@ -1076,7 +1076,7 @@ function openNewOverride() {
   editingOverrideId.value = 0
   overrideForm.amount = 0
   overrideForm.periodicity = 'quarterly'
-  overrideForm.effective_from = `${year.value}-01-01`
+  overrideForm.effective_from = (type.value === 'po' && periodBound('starts_on')) || `${year.value}-01-01`
   overrideForm.effective_to = ''
   overrideForm.note = ''
 }
@@ -2096,7 +2096,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
         </section>
         <fieldset :disabled="isFinal" class="min-w-0 space-y-4">
           <!-- Evidence daňových ztrát §34 (FO i PO) -->
-          <TaxLossLedger :card="taxLosses" :type="type" :year="year" :disabled="isFinal"
+          <TaxLossLedger :card="taxLosses" :type="type" :year="year" :disabled="isFinal" :period-start="periodBound('starts_on')"
             @apply-suggestion="applyLossSuggestion" @saved="reloadAfterAction()" />
           <template v-if="type === 'po'">
             <div class="bg-surface border border-neutral-200 rounded-lg p-4 space-y-3">

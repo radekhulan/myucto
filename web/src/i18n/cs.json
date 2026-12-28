@@ -36962,6 +36962,7 @@
     "relatedParties": {
       "title": "Spojené osoby a ceny obvyklé",
       "subtitle": "§ 36a ZDPH a § 23 odst. 7 ZDP - transakce se spojenými osobami a úprava základu daně",
+      "period": "Účetní období {from} – {to}",
       "explainer_title": "Co systém tvrdí a co ne",
       "explainer_body": "Odchylku spočítá jen tam, kde má srovnání - tedy když totéž prodával i nespojeným osobám; porovnává se s mediánem, aby ojedinělý výprodej výsledek nezkreslil. Kde srovnání není, cenu obvyklou systém NEZNÁ a netvrdí ji: doložit ji musí účetní. Úpravu základu daně systém nikdy neprovede sám - § 23/7 ji ukládá jen tehdy, když rozdíl není uspokojivě doložen.",
       "deviations_title": "Měřitelné cenové odchylky",

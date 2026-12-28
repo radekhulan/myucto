@@ -2,8 +2,8 @@ import { describe, it, expect, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { TaxLossCard } from '@/api/taxReturn'
 
-const m = vi.hoisted(() => ({ remove: vi.fn() }))
-vi.mock('@/api/taxReturn', () => ({ taxReturnApi: { deleteOpeningLoss: m.remove, saveOpeningLoss: vi.fn() } }))
+const m = vi.hoisted(() => ({ remove: vi.fn(), save: vi.fn() }))
+vi.mock('@/api/taxReturn', () => ({ taxReturnApi: { deleteOpeningLoss: m.remove, saveOpeningLoss: m.save } }))
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
   useI18n: () => ({ t: (key: string) => key, te: () => false, locale: { value: 'cs' } }),
@@ -29,4 +29,14 @@ describe('TaxLossLedger.vue', () => {
       expect(wrapper.emitted('saved')).toHaveLength(2)
     } finally { vi.unstubAllGlobals() }
   })
+  it.each([['2025-07-01', '2022-07-01', '2023-06-30'], ['2025-01-01', '2022-01-01', '2022-12-31'], ['2025-03-10', '2022-01-01', '2022-12-31']])(
+    'období vzniku nabídne ve tvaru přiznávaného roku (%s)', async (periodStart, starts_on, ends_on) => {
+      const card = { losses: [], available_total: 0, suggested: 0, carry_years: 5 } as unknown as TaxLossCard
+      m.save.mockReset().mockResolvedValue(card)
+      const wrapper = mount(TaxLossLedger, { props: { card, type: 'po', year: 2025, disabled: false, periodStart } })
+      await wrapper.get('[data-testid=tax-loss-add]').trigger('click')
+      await wrapper.get('input[type=number]').setValue(2022)
+      await wrapper.get('[data-testid=tax-loss-form]').trigger('submit')
+      expect(m.save.mock.calls[0]).toEqual(['po', 2025, 2022, expect.objectContaining({ starts_on, ends_on })])
+    })
 })

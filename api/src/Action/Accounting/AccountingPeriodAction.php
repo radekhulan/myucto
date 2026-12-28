@@ -79,9 +79,10 @@ final class AccountingPeriodAction
             if ($period['status'] === 'open' && (string) $period['starts_on'] === $firstStart) {
                 // Nabídka konců prvního období pro jeho dnešní začátek a měsíc začátku
                 // účetního roku, ze kterého si formulář dopočítá konce i pro jiný začátek.
-                $calendar = $this->periods->fiscalCalendar($supplierId);
+                $calendar = $this->periods->fiscalCalendar($supplierId)->base();
+                $yearStart = $calendar->periodStart($calendar->fiscalYearOfDate((string) $period['starts_on']));
                 $period['bounds_options'] = [
-                    'fiscal_start_month' => $calendar->startMonth(),
+                    'fiscal_start_month' => (int) substr($yearStart, 5, 2),
                     'prolong_last_months' => FirstAccountingPeriodBounds::PROLONG_LAST_MONTHS,
                     'ends' => FirstAccountingPeriodBounds::allowedEnds($calendar, (string) $period['starts_on']),
                 ];
