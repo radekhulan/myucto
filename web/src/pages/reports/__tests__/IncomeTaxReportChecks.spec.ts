@@ -566,6 +566,14 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     expect(w.text()).toContain('Syntetický důvod 100 000 / 80 000')
   })
 
+  it('neúplná příloha závěrky 504 ukáže počet částí a odkaz k doplnění', async () => {
+    const w = await mountPage({ ...makeState('po'), prefinalize_check: checks([
+      { key: 'nonprofit_notes', severity: 'blocker', ok: false, value: { missing: 30, period_id: 77 } },
+    ]) })
+    expect(w.text()).toContain('30')
+    expect(w.find('[data-testid="nonprofit-notes-open"]').exists()).toBe(true)
+  })
+
   it('lists claims after the deduction deadline and opens table F', async () => {
     const w = await mountPage({ ...makeState('po'), prefinalize_check: checks([
       { key: 'deduction_deadline', severity: 'blocker', ok: false, value: { issues: ['Ř. 242, nárok za rok 2020.', 'Ř. 243, nárok za rok 2021.'] } },

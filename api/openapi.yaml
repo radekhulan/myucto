@@ -37368,7 +37368,8 @@ paths:
         Blokující je i deduction_deadline (DPPO): value.issues vyjmenuje nároky tabulky F po lhůtě
         3 nebo 5 období včetně postupu opravy. Blokující accounting_decree_xml (DPPO mimo podvojné účetnictví) vrací
         ve value.decree uloženou vyhlášku, pro kterou by se finální XML nevydalo; ve výsledku je, jen když přiznání nese výkazy.
-        U DPPO 504 je blokující i invalid_inputs: value.issues vyjmenuje uložené
+        U DPPO 504 je blokující i nonprofit_notes (příloha účetní závěrky není úplná ani nahraná; value.missing je počet
+        nevyplněných částí, value.period_id účetní období) a invalid_inputs: value.issues vyjmenuje uložené
         vstupy, které zneplatnila pozdější změna jinde, s částkou a limitem nebo důvodem. Blokující je u DPPO 504
         i cost_corrections: oprava nákladu má v daňovém posouzení jiné zacházení než původní náklad a základ daně
         kvůli tomu vychází nižší, nebo to nejde vyloučit. Kontrola cost_corrections_review je upozornění na opravy k ověření;

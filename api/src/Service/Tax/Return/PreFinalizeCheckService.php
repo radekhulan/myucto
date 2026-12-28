@@ -29,6 +29,7 @@ use MyInvoice\Service\Tax\TaxOfficeCatalog;
  *   2. depreciation_551       — obrat 551 = účetní odpisy karet majetku v knihách (BookedAccountingDepreciation)
  *   2a. draft_assets_551      — karty v konceptu nemají odpisy na 551 (DPPO, blokuje finalizaci)
  *   2b. accounting_decree_xml — jiná vyhláška než 500, XML s výkazy by se nevydalo (DPPO, blokuje finalizaci)
+ *   2c. nonprofit_notes     — příloha účetní závěrky 504 není úplná ani nahraná, XML by se nevydalo (blokuje finalizaci)
  *   3. donations_543          — obrat 543 = zadané dary §20/8 (PO)
  *   4. vh_vs_statement        — VH z přiznání = VH z výsledovky (jiná cesta výpočtu)
  *   5. non_deductible_accounts — výčet nedaňových účtů s nenulovým obratem (drill-down)
@@ -87,6 +88,12 @@ final class PreFinalizeCheckService
             && $period !== null && $this->statementsAttachable($supplierId, (int) $period['id'])) {
             $checks[] = ['key' => 'accounting_decree_xml', 'severity' => self::BLOCKING, 'ok' => false,
                 'value' => ['decree' => $podklady['accounting_decree']]];
+        }
+        $notes = $podklady['nonprofit_calculation']['entity_proof']['notes'] ?? null;
+        if (is_array($notes)) {
+            $missing = empty($inputs['statement_pdf']) ? count((array) ($notes['missing'] ?? [])) : 0;
+            $checks[] = ['key' => 'nonprofit_notes', 'severity' => self::BLOCKING, 'ok' => $missing === 0,
+                'value' => ['missing' => $missing, 'period_id' => $period === null ? null : (int) $period['id']]];
         }
         $checks[] = $this->checkClosingEntriesMisclassified($supplierId, $period, $isDoubleEntry);
         $checks[] = $this->checkNonDeductibleAccounts($supplierId, $startsOn, $endsOn, $isDoubleEntry);

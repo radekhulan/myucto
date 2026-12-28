@@ -331,6 +331,29 @@ final class PreFinalizeCheckServiceTest extends TestCase
         self::assertSame('check_failed', $byKey['vh_vs_statement']['value']['reason']);
     }
 
+    /** Bez úplné přílohy závěrky 504 by uzamčení skončilo chybou; kontrola ji musí ohlásit předem s cestou k doplnění. */
+    public function testIncompleteNonprofitNotesBlockFinalization(): void
+    {
+        $this->mkPeriod('closed');
+        $check = function (?array $missing, array $inputs = []): ?array {
+            $computation = $this->computation(1000.0);
+            if ($missing !== null) {
+                $computation['podklady']['nonprofit_calculation']['entity_proof']['notes'] = ['missing' => $missing, 'accounting_framework' => 'cz_504'];
+            }
+            $result = $this->service->run($this->supplierId, self::YEAR, 'po', $inputs, $computation);
+            return array_column($result['checks'], null, 'key')['nonprofit_notes'] ?? null;
+        };
+
+        $incomplete = $check(['n504_mission', 'n504_funds']);
+        self::assertSame(PreFinalizeCheckService::BLOCKING, $incomplete['severity']);
+        self::assertFalse($incomplete['ok']);
+        self::assertSame(2, $incomplete['value']['missing']);
+        self::assertIsInt($incomplete['value']['period_id']);
+        self::assertTrue($check([])['ok']);
+        self::assertTrue($check(['n504_mission'], ['statement_pdf' => ['sha256' => str_repeat('a', 64)]])['ok'], 'Vlastní PDF přílohu nahrazuje.');
+        self::assertNull($check(null), 'Firmy mimo vyhlášku 504 se kontrola netýká.');
+    }
+
     /**
      * Kód FÚ se kontroluje i u DPPO, včetně neziskové organizace (504): DPPDP9 nese
      * `c_ufo_cil` stejně jako DPFDP7 a EPO neplatný kód odmítne. Dřív se kontrola

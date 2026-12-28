@@ -2715,9 +2715,11 @@ final class TaxReturnService
                     : ($check['key'] === 'period_status'
                         ? 'Pro rok přiznání neexistuje účetní období, přiznání by neslo nuly nepodložené účetnictvím. '
                             . 'Založte účetní období roku, nebo přiznání podané jinde převezměte (záložka Export, Rekonciliace proti podanému přiznání).'
+                        : ($check['key'] === 'nonprofit_notes'
+                            ? 'Příloha účetní závěrky 504 není úplná, nevyplněných částí: ' . (int) ($value['missing'] ?? 0) . '. Doplňte ji v uzávěrce (Příloha v účetní závěrce), nebo k přiznání nahrajte vlastní PDF.'
                         : (in_array($check['key'], ['deduction_deadline', 'cost_corrections'], true)
                             ? implode(' ', (array) ($value['issues'] ?? []))
-                            : 'Předfinalizační kontrola ' . $check['key'] . ' blokuje finalizaci.'))));
+                            : 'Předfinalizační kontrola ' . $check['key'] . ' blokuje finalizaci.')))));
         }
         // Jen hlášky oprav nákladů a vyhlášky jsou přeložené, ostatní zůstávají i s úvodem česky.
         $intro = 'Přiznání nejde finalizovat.';

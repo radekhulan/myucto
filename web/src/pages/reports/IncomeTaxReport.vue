@@ -1984,6 +1984,15 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 </RouterLink>
               </div>
             </template>
+            <template v-else-if="c.key === 'nonprofit_notes' && !c.ok">
+              {{ t('taxReturn.check_nonprofit_notes_missing', { count: Number(c.value?.missing ?? 0) }) }}
+              <div v-if="c.value?.period_id && auth.canRead('accounting')" class="mt-1">
+                <RouterLink :to="{ name: 'accounting-statement-notes', params: { id: String(c.value.period_id) } }" :target="nonprofitLinkTarget" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="nonprofit-notes-open">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
+                  {{ t('taxReturn.check_nonprofit_notes_open') }}
+                </RouterLink>
+              </div>
+            </template>
             <template v-else-if="c.key === 'legal_form' && !c.ok">
               {{ t('taxReturn.check_legal_form_missing') }}
               <div class="mt-1">
