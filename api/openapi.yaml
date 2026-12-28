@@ -36988,6 +36988,20 @@ paths:
                     readOnly: true
                     description: Jen DPPO 504. Uložené vstupy, které zneplatnila pozdější změna účetnictví, posouzení, právního profilu nebo evidence ztrát, a důvody, proč nejde sestavit příloha ztrát. V `return.inputs` zůstávají beze změny.
                     items: { $ref: '#/components/schemas/InvalidTaxReturnInput' }
+                  return:
+                    type: object
+                    properties:
+                      inputs:
+                        type: object
+                        additionalProperties: true
+                        properties:
+                          inherited_from:
+                            type: object
+                            readOnly: true
+                            description: "Jen nové opravné nebo dodatečné přiznání: předchozí přiznání, ze kterého jsou převzaté vstupy. První uložení vstupů údaj odstraní."
+                            properties:
+                              variant: { type: string, enum: [radne, opravne, dodatecne] }
+                              variant_seq: { type: integer }
                   books_current:
                     type: [boolean, 'null']
                     readOnly: true

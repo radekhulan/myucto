@@ -464,10 +464,31 @@ final class TaxLossService
             ['SELECT id FROM supplier WHERE id=? FOR UPDATE', [$supplierId]],
             ['SELECT id FROM income_tax_returns WHERE supplier_id=? AND taxpayer_type=? ORDER BY year,id FOR UPDATE', [$supplierId, $type]],
             ['SELECT id FROM tax_losses WHERE supplier_id=? AND taxpayer_type=? ORDER BY origin_year,id FOR UPDATE', [$supplierId, $type]],
-            ['SELECT id FROM tax_loss_applications WHERE supplier_id=? AND taxpayer_type=? ORDER BY id FOR UPDATE', [$supplierId, $type]],
+            ['SELECT id FROM tax_loss_applications FORCE INDEX (idx_loss_app_applied) WHERE supplier_id=? AND taxpayer_type=? ORDER BY id FOR UPDATE', [$supplierId, $type]],
         ] as [$sql, $args]) {
             $q = $this->db->pdo()->prepare($sql); $q->execute($args); $q->fetchAll();
         }
+    }
+
+    /**
+     * Uplatnění firmy a uplatnění jejích ztrát. Dva dotazy s vynuceným indexem: podmínka OR přes spojení
+     * by při zamykajícím čtení prošla a zamkla uplatnění všech firem.
+     *
+     * @param list<int|string> $lossIds
+     * @return list<array<string,mixed>>
+     */
+    private function applications(int $supplierId, string $type, array $lossIds, string $forUpdate): array
+    {
+        $q = $this->db->pdo()->prepare('SELECT * FROM tax_loss_applications FORCE INDEX (idx_loss_app_applied) WHERE supplier_id=? AND taxpayer_type=? ORDER BY id' . $forUpdate);
+        $q->execute([$supplierId, $type]);
+        $rows = array_column($q->fetchAll(\PDO::FETCH_ASSOC), null, 'id');
+        if ($lossIds !== []) {
+            $q = $this->db->pdo()->prepare('SELECT * FROM tax_loss_applications FORCE INDEX (idx_loss_app_loss) WHERE loss_id IN (' . implode(',', array_fill(0, count($lossIds), '?')) . ') ORDER BY id' . $forUpdate);
+            $q->execute($lossIds);
+            $rows += array_column($q->fetchAll(\PDO::FETCH_ASSOC), null, 'id');
+        }
+        ksort($rows);
+        return array_values($rows);
     }
 
     public function allocationPlan(int $supplierId, string $type, int $year, float $requested, ?int $previousOwnerId, ?int $nextOwnerId, bool $lock = true): array
@@ -483,8 +504,7 @@ final class TaxLossService
         if ($nextOwnerId !== null && (!isset($owners[$nextOwnerId]) || (int) $owners[$nextOwnerId]['year'] !== $year)) $this->ownerChanged();
         $q = $pdo->prepare('SELECT id,origin_year,origin_starts_on,origin_ends_on,period_proof_kind,period_proof_hash,amount,source_return_id FROM tax_losses WHERE supplier_id=? AND taxpayer_type=? ORDER BY origin_year,id' . $forUpdate);
         $q->execute([$supplierId, $type]); $losses = $q->fetchAll(\PDO::FETCH_ASSOC);
-        $q = $pdo->prepare('SELECT a.* FROM tax_loss_applications a JOIN tax_losses l ON l.id=a.loss_id WHERE (l.supplier_id=? AND l.taxpayer_type=?) OR (a.supplier_id=? AND a.taxpayer_type=?) ORDER BY a.id' . $forUpdate);
-        $q->execute([$supplierId, $type, $supplierId, $type]); $applications = $q->fetchAll(\PDO::FETCH_ASSOC);
+        $applications = $this->applications($supplierId, $type, array_column($losses, 'id'), $forUpdate);
         $lossById = array_column($losses, null, 'id'); $release = [];
         foreach ($applications as $app) {
             if ((int) $app['supplier_id'] !== $supplierId || $app['taxpayer_type'] !== $type || !isset($lossById[$app['loss_id']]) || bccomp(TaxLossAllocationPlan::cents($app['amount']), '0', 0) <= 0) $this->ownerChanged();
@@ -598,7 +618,7 @@ final class TaxLossService
     public function assertPersistedPlan(array $plan): void
     {
         if (!$this->db->pdo()->inTransaction()) throw new \LogicException('Loss allocation requires a caller transaction.');
-        $q = $this->db->pdo()->prepare('SELECT loss_id,amount,applied_return_id FROM tax_loss_applications WHERE supplier_id=? AND taxpayer_type=? AND applied_year=? ORDER BY loss_id,id FOR UPDATE');
+        $q = $this->db->pdo()->prepare('SELECT loss_id,amount,applied_return_id FROM tax_loss_applications FORCE INDEX (idx_loss_app_applied) WHERE supplier_id=? AND taxpayer_type=? AND applied_year=? ORDER BY loss_id,id FOR UPDATE');
         $q->execute([$plan['supplier_id'], $plan['taxpayer_type'], $plan['year']]); $actual = [];
         foreach ($q->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             if ($row['applied_return_id'] === null || (int) $row['applied_return_id'] !== $plan['next_owner_id']) $this->ownerChanged();
@@ -760,7 +780,7 @@ final class TaxLossService
             }
             $owned = '0';
             if ($existing !== null) {
-                $q = $pdo->prepare('SELECT applied_year, amount, applied_return_id FROM tax_loss_applications WHERE loss_id=? FOR UPDATE');
+                $q = $pdo->prepare('SELECT applied_year, amount, applied_return_id FROM tax_loss_applications FORCE INDEX (idx_loss_app_loss) WHERE loss_id=? FOR UPDATE');
                 $q->execute([(int) $existing['id']]);
                 foreach ($q->fetchAll(\PDO::FETCH_ASSOC) as $app) {
                     if ($app['applied_return_id'] === null) continue;

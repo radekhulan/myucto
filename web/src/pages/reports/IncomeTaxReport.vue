@@ -678,6 +678,11 @@ async function reloadAfterAction(quiet = false): Promise<void> {
 const dodatecneList = computed(() =>
   (state.value?.available_variants ?? []).filter(v => v.variant === 'dodatecne')
     .sort((a, b) => a.variant_seq - b.variant_seq))
+const inheritedFrom = computed(() => {
+  const source = state.value?.return.inputs.inherited_from
+  if (!source) return ''
+  return source.variant === 'dodatecne' ? t('taxReturn.inherited_dodatecne', { n: source.variant_seq }) : t(`taxReturn.inherited_${source.variant}`)
+})
 const maxDodatecneSeq = computed(() => dodatecneList.value.reduce((m, v) => Math.max(m, v.variant_seq), 0))
 
 function selectVariant(v: TaxReturnVariant) {
@@ -1704,6 +1709,10 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
         </li>
       </ol>
     </div>
+
+    <p v-if="state && !isFinal && inheritedFrom" class="bg-warning-50 border border-warning-500/40 rounded-lg px-4 py-3 mb-4 text-sm" data-testid="inherited-inputs">
+      {{ t('taxReturn.inherited_inputs', { source: inheritedFrom }) }}
+    </p>
 
     <ActionBar v-if="state" :actions="actions" class="mb-4" />
 

@@ -127,7 +127,8 @@ export interface TaxReturnState {
     variant_seq: number
     status: 'draft' | 'final'
     row_version: number
-    inputs: Record<string, unknown>
+    /** `inherited_from` = nové opravné nebo dodatečné převzalo údaje z uvedeného přiznání a nikdo je zatím neuložil. */
+    inputs: Record<string, unknown> & { inherited_from?: { variant: TaxReturnVariant; variant_seq: number } }
     last_submission_id: number | null
     updated_at: string | null
   }

@@ -513,8 +513,8 @@ final class TaxReturnRepository
      * → dodatečné, kterou by účetní finalizovala. Vrací řádek beze změny vstupů, takže dopočet
      * čte přesně to, co finalizace.
      *
-     * Koncept bez uložených vstupů vzniká pouhým otevřením druhu přiznání a volby předchozí
-     * varianty nezakrývá. Finalizované přiznání, které už neodpovídá knihám, své volby drží
+     * Koncept bez uložených vstupů nebo jen s převzatými (`inherited_from`) vzniká pouhým otevřením
+     * druhu přiznání a volby předchozí varianty nezakrývá. Finalizované přiznání, které už neodpovídá knihám, své volby drží
      * dál: účetnictví se změnilo, rozhodnutí poplatníka ne.
      *
      * @return array<string,mixed>|null
@@ -525,7 +525,7 @@ final class TaxReturnRepository
             'SELECT ' . self::COLS . "
                FROM income_tax_returns
               WHERE supplier_id = ? AND year = ? AND taxpayer_type = ?
-                AND (status = 'final' OR JSON_LENGTH(inputs) > 0)
+                AND (status = 'final' OR (JSON_LENGTH(inputs) > 0 AND NOT JSON_CONTAINS_PATH(inputs, 'one', '$.inherited_from')))
               ORDER BY FIELD(variant,'radne','opravne','dodatecne') DESC, variant_seq DESC, id DESC
               LIMIT 1"
         );
@@ -549,6 +549,41 @@ final class TaxReturnRepository
         $stmt->execute([$supplierId, $year, $this->normType($type), $seq]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row === false ? null : $this->cast($row);
+    }
+
+    /**
+     * Přiznání, ze kterého nové opravné nebo dodatečné přebírá vstupy: poslední předchozí v řetězu řádné → opravné →
+     * dodatečné č. 1 → č. 2. Finální má přednost před rozpracovaným, které mohlo zůstat jen otevřené a nevyplněné.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function findPredecessor(int $supplierId, int $year, string $type, string $variant, int $seq): ?array
+    {
+        $before = match ($variant) {
+            'opravne' => "variant = 'radne'",
+            'dodatecne' => "(variant IN ('radne','opravne') OR variant_seq < " . $seq . ')',
+            default => null,
+        };
+        if ($before === null) {
+            return null;
+        }
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT ' . self::COLS . "
+               FROM income_tax_returns
+              WHERE supplier_id = ? AND year = ? AND taxpayer_type = ? AND {$before}
+              ORDER BY status = 'final' DESC, FIELD(variant,'radne','opravne','dodatecne') DESC, variant_seq DESC, id DESC
+              LIMIT 1"
+        );
+        $stmt->execute([$supplierId, $year, $this->normType($type)]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row === false ? null : $this->cast($row);
+    }
+
+    /** Znovu převezme vstupy předchozího přiznání do konceptu, který nikdo neuložil. @param array<string,mixed> $inputs */
+    public function refreshInherited(int $supplierId, int $id, array $inputs): void
+    {
+        $this->db->pdo()->prepare("UPDATE income_tax_returns SET inputs = ? WHERE id = ? AND supplier_id = ? AND status = 'draft' AND row_version = 1")
+            ->execute([$this->encode($inputs), $id, $supplierId]);
     }
 
     /** @return array<string,mixed>|null Poslední finalizovaná varianta přiznání za období. */

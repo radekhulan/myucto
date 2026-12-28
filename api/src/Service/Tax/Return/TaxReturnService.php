@@ -173,16 +173,24 @@ final class TaxReturnService
         $seq = $this->resolveSeq($supplierId, $year, $type, $variant, $variantSeq);
         $row = $this->returns->find($supplierId, $year, $type, $variant, $seq);
         if ($row === null) {
-            // Čtení přes API token koncept nezakládá: výpočet proběhne nad prázdnými vstupy
-            // a vrátí se neuložený řádek.
+            $inherited = $this->inheritedInputs($supplierId, $year, $type, $variant, $seq);
+            // Čtení přes API token koncept nezakládá: vrátí se neuložený řádek.
             $row = $sideEffects
-                ? $this->returns->create($supplierId, $year, $type, [], $userId, $variant, $seq)
+                ? $this->returns->create($supplierId, $year, $type, $inherited, $userId, $variant, $seq)
                 : [
                     'year' => $year, 'taxpayer_type' => $type, 'variant' => $variant, 'variant_seq' => $seq,
-                    'status' => 'draft', 'row_version' => 0, 'inputs' => [], 'computed' => null,
+                    'status' => 'draft', 'row_version' => 0, 'inputs' => $inherited, 'computed' => null,
                     'last_submission_id' => null, 'final_snapshot_id' => null,
                     'finalized_at' => null, 'finalized_by' => null, 'updated_at' => null,
                 ];
+        } elseif ($variant !== 'radne' && $row['status'] === 'draft' && (int) $row['row_version'] === 1
+            && ($row['inputs'] === [] || isset($row['inputs']['inherited_from']))) {
+            // Jen otevřené a dosud neuložené: předchozí přiznání se mezitím mohlo změnit.
+            $inherited = $this->inheritedInputs($supplierId, $year, $type, $variant, $seq);
+            if ($inherited !== $row['inputs']) {
+                if ($sideEffects) $this->returns->refreshInherited($supplierId, (int) $row['id'], $inherited);
+                $row['inputs'] = $inherited;
+            }
         }
 
         // Párování dle účtu FÚ AUTOMATICKY při náhledu řádného přiznání: reálně zaplacené
@@ -453,6 +461,11 @@ final class TaxReturnService
      */
     public function saveInputs(int $supplierId, int $year, string $type, array $inputs, int $expectedRowVersion, ?int $userId, string $variant = 'radne', int $variantSeq = 1, bool $partial = false): array
     {
+        return \MyInvoice\Infrastructure\Database\TransactionFailure::retrying($this->db->pdo(), fn (): array => $this->saveInputsOnce($supplierId, $year, $type, $inputs, $expectedRowVersion, $userId, $variant, $variantSeq, $partial));
+    }
+
+    private function saveInputsOnce(int $supplierId, int $year, string $type, array $inputs, int $expectedRowVersion, ?int $userId, string $variant = 'radne', int $variantSeq = 1, bool $partial = false): array
+    {
         if ($type === 'po' && (new AccountingDecreeService($this->db))->forYear($supplierId, $year) === '504') {
             return (new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $year, $type, $inputs, $expectedRowVersion, $userId, $variant, $variantSeq, $partial): array {
                 (new \MyInvoice\Service\Property\Payments\PaymentLocks($this->db))->acquire($supplierId);
@@ -515,9 +528,10 @@ final class TaxReturnService
         self::assertInputsStorable($type, $inputs, $nonprofit, $variant, (array) ($existing['inputs'] ?? []));
         if ($partial) {
             unset($inputs['filed_source']);
-            if ($existing !== null) {
-                $inputs = self::mergeStoredInputs((array) ($existing['inputs'] ?? []), $inputs);
-            }
+            $inputs = self::mergeStoredInputs(
+                $existing !== null ? (array) ($existing['inputs'] ?? []) : $this->inheritedInputs($supplierId, $year, $type, $variant, $seq),
+                $inputs,
+            );
         }
         $clean = $this->sanitizeInputs($type, $inputs, $variant);
         if ($type === 'po' && isset($existing['inputs']['statement_pdf'])) {
@@ -640,6 +654,11 @@ final class TaxReturnService
 
     public function finalize(int $supplierId, int $year, string $type, int $expectedRowVersion, ?int $userId, string $variant = 'radne', int $variantSeq = 1, ?string $expectedNonprofitFilingProofHash = null): array
     {
+        return \MyInvoice\Infrastructure\Database\TransactionFailure::retrying($this->db->pdo(), fn (): array => $this->finalizeOnce($supplierId, $year, $type, $expectedRowVersion, $userId, $variant, $variantSeq, $expectedNonprofitFilingProofHash));
+    }
+
+    private function finalizeOnce(int $supplierId, int $year, string $type, int $expectedRowVersion, ?int $userId, string $variant = 'radne', int $variantSeq = 1, ?string $expectedNonprofitFilingProofHash = null): array
+    {
         $this->assertAccountingDecree($supplierId, $year, $type, Dppo504CapabilityService::FINALIZE);
         if ($type === 'po' && (new AccountingDecreeService($this->db))->forYear($supplierId, $year) === '504') {
             return (new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $year, $type, $expectedRowVersion, $userId, $variant, $variantSeq, $expectedNonprofitFilingProofHash): array {
@@ -662,7 +681,7 @@ final class TaxReturnService
         $seq = $this->resolveSeq($supplierId, $year, $type, $variant, $variantSeq);
         $row = $this->returns->find($supplierId, $year, $type, $variant, $seq, true);
         if ($row === null) {
-            $row = $this->returns->create($supplierId, $year, $type, [], $userId, $variant, $seq);
+            $row = $this->returns->create($supplierId, $year, $type, $this->inheritedInputs($supplierId, $year, $type, $variant, $seq), $userId, $variant, $seq);
             $expectedRowVersion = (int) $row['row_version'];
         }
         if ($row['status'] === 'final') {
@@ -1431,6 +1450,11 @@ final class TaxReturnService
 
     /** Vrátí finální přiznání zpět do draftu. @return array<string,mixed> */
     public function reopen(int $supplierId, int $year, string $type, int $expectedRowVersion, ?int $userId, string $variant = 'radne', int $variantSeq = 1): array
+    {
+        return \MyInvoice\Infrastructure\Database\TransactionFailure::retrying($this->db->pdo(), fn (): array => $this->reopenOnce($supplierId, $year, $type, $expectedRowVersion, $userId, $variant, $variantSeq));
+    }
+
+    private function reopenOnce(int $supplierId, int $year, string $type, int $expectedRowVersion, ?int $userId, string $variant = 'radne', int $variantSeq = 1): array
     {
         $this->assertAccountingDecree($supplierId, $year, $type);
         if ($type === 'po' && (new AccountingDecreeService($this->db))->forYear($supplierId, $year) === '504') {
@@ -3654,6 +3678,22 @@ final class TaxReturnService
         if (!in_array($variant, self::VARIANTS, true)) {
             throw new TaxReturnException('invalid_variant', 'Neplatný druh přiznání (radne|opravne|dodatecne).', 400);
         }
+    }
+
+    /**
+     * Vstupy nového opravného nebo dodatečného přiznání podle předchozího: bez nich by dary, odečty a ruční úpravy
+     * chyběly a rozdíl daně by vyšel jen kvůli tomu. Údaje, které patří jedinému podání, se nepřebírají.
+     * Zdroj nese `inherited_from`, první uložení ho odstraní ({@see sanitizeInputs()}).
+     *
+     * @return array<string,mixed>
+     */
+    private function inheritedInputs(int $supplierId, int $year, string $type, string $variant, int $seq): array
+    {
+        $source = $this->returns->findPredecessor($supplierId, $year, $type, $variant, $seq);
+        $inputs = array_diff_key((array) ($source['inputs'] ?? []), array_flip([
+            'amend_reason', 'd_zjist', 'last_known_tax', 'last_known_loss', 'filed_source', 'statement_pdf', 'inherited_from',
+        ]));
+        return $inputs === [] ? [] : $inputs + ['inherited_from' => ['variant' => $source['variant'], 'variant_seq' => $source['variant_seq']]];
     }
 
     /**

@@ -92,8 +92,9 @@ Použijte, když potřebujete změnit už podané přiznání (§ 141 daňového
 1. Otevřete `Daně → Daň z příjmů` a zvolte typ a rok.
 2. V přepínači nahoře zvolte **Opravné** (před uplynutím lhůty k podání, jen jedno) nebo **Dodatečné** (po lhůtě). Každý druh je samostatný záznam za totéž období.
 3. U dodatečného se pod přepínačem zobrazí výběr pořadí **Dodatečné č. N**. Další dodatečné založíte tlačítkem **Nové dodatečné**. Časová osa ukazuje dosavadní podání za období se stavem a datem.
-4. Zkontrolujte předvyplněnou **Poslední známou daň** a podle potřeby ji přepište. Vyplňte **Datum zjištění** a **Důvody podání**.
-5. Dokončete podklady, úpravy a náhled jako u řádného přiznání, uzamkněte a stáhněte XML (viz [§ 43.3](#433-krok-za-krokem-sestaveni-a-podani-priznani)).
+4. Údaje z předchozího přiznání (dary, odečty, ruční úpravy, zálohy) jsou převzaté a stránka uvádí odkud. Upravte jen to, co se mění.
+5. Zkontrolujte předvyplněnou **Poslední známou daň** a podle potřeby ji přepište. Vyplňte **Datum zjištění** a **Důvody podání**.
+6. Dokončete podklady, úpravy a náhled jako u řádného přiznání, uzamkněte a stáhněte XML (viz [§ 43.3](#433-krok-za-krokem-sestaveni-a-podani-priznani)).
 
 **Jak poznáte, že je hotovo:** V náhledu je přehled **Dodatečné přiznání - přehled** s nově zjištěnou daní, poslední známou daní a rozdílem a záznam v archivu je označený jako podaný.
 
@@ -1015,6 +1016,10 @@ záznam za totéž období.
   jich lze podat **víc** (dodatečné č. 1, č. 2, ...). Pod přepínačem se u dodatečného zobrazí výběr
   **pořadí (č. N)**, tlačítko **Nové dodatečné** a **časová osa** dosavadních podání za období
   (stav, kdy bylo změněno/podáno).
+
+Nové opravné nebo dodatečné přiznání převezme vstupy z posledního předchozího přiznání, přednost má uzamčené.
+Nepřevezme důvody podání, datum zjištění, poslední známou daň a ztrátu ani přílohu účetní závěrky.
+Dokud údaje neuložíte, stránka nahoře ukazuje, odkud pocházejí.
 
 **Poslední známá daň** je daň, jak ji dosud pravomocně stanovil správce daně (§ 141 odst. 1 DŘ).
 Aplikace ji u dodatečného předvyplní z **posledního podaného přiznání**, které tomu počítanému
