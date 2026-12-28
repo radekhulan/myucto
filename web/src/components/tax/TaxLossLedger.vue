@@ -67,7 +67,9 @@ async function remove(l: TaxLossRow) {
   busy.value = true
   error.value = ''
   try {
-    emit('saved', await taxReturnApi.deleteOpeningLoss(props.type, props.year, l.origin_year))
+    const card = await taxReturnApi.deleteOpeningLoss(props.type, props.year, l.origin_year)
+    if (editing.value === l.origin_year) open.value = false
+    emit('saved', card)
   } catch (e) {
     error.value = apiErrorMessage(e)
   } finally {

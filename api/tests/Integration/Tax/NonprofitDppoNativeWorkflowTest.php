@@ -131,6 +131,32 @@ final class NonprofitDppoNativeWorkflowTest extends TestCase
         $submission['xml_content'] = $service->buildXml($this->supplier, 2026, 'po')['xml'];
         self::assertSame($draft['nonprofit_filing_proof_hash'], $gate->submission($this->supplier, $submission, true)['filing_proof_hash']);
     }
+    /** Dodatečné 504 počítá rozdíl proti podané dani, ne proti řádnému přepočtenému po podání. */
+    public function testAdditionalReturnComparesWithTheFiledTax(): void
+    {
+        $service = $this->container->get(TaxReturnService::class);
+        $finalize = function (string $variant, int $reduction) use ($service): array {
+            $read = $service->getReturn($this->supplier, 2026, 'po', $this->actor, $variant);
+            $inputs = ['nonprofit' => ['reduction_kc' => $reduction, 'reduction_evidence' => 'Synthetic explicit next-period cost election']];
+            if ($variant === 'dodatecne') $inputs += ['d_zjist' => '2027-09-01', 'amend_reason' => 'Synthetic reason'];
+            $draft = $service->saveInputs($this->supplier, 2026, 'po', $inputs, $read['return']['row_version'], $this->actor, $variant, partial: true);
+            return $service->finalize($this->supplier, 2026, 'po', $draft['return']['row_version'], $this->actor, $variant, expectedNonprofitFilingProofHash: $draft['nonprofit_filing_proof_hash']);
+        };
+        $filed = $finalize('radne', 300000);
+        $submission = (int) $service->generateXml($this->supplier, 2026, 'po', $this->actor)['submission_id'];
+        (new \MyInvoice\Repository\TaxSubmissionRepository($this->db))->markSubmitted($submission, $this->supplier, '2027-03-01 10:00:00', 'TEST-1', $this->actor);
+        $service->reopen($this->supplier, 2026, 'po', (int) $service->getReturn($this->supplier, 2026, 'po', $this->actor)['return']['row_version'], $this->actor);
+        $recalculated = $finalize('radne', 200000);
+        $filedTax = (float) $filed['computed']['summary']['total_tax'];
+        $newTax = (float) $recalculated['computed']['summary']['total_tax'];
+        self::assertGreaterThan($filedTax, $newTax);
+
+        $block = $finalize('dodatecne', 200000)['computed']['amendment'];
+        self::assertSame([$filedTax, $newTax - $filedTax], [(float) $block['last_known_tax'], (float) $block['tax_difference']]);
+        $xml = $service->buildXml($this->supplier, 2026, 'po', 'dodatecne')['xml'];
+        self::assertStringContainsString('kc_dppiv2="' . (int) $filedTax . '"', $xml);
+        self::assertStringContainsString('kc_dppiv3="' . (int) ($newTax - $filedTax) . '"', $xml);
+    }
     public function testLegacyV2SnapshotUsesOnlyItsSupportedCurrentComparisonLayer():void
     {
         $service=$this->container->get(TaxReturnService::class);$read=$service->getReturn($this->supplier,2026,'po',$this->actor);$draft=$service->saveInputs($this->supplier,2026,'po',['nonprofit'=>['reduction_kc'=>0,'reduction_evidence'=>'Synthetic legacy v2 proof without tax saving']],$read['return']['row_version'],$this->actor,partial:true);$final=$service->finalize($this->supplier,2026,'po',$draft['return']['row_version'],$this->actor,expectedNonprofitFilingProofHash:$draft['nonprofit_filing_proof_hash']);$snapshotId=(int)$final['return']['final_snapshot_id'];$stored=(new TaxReturnRepository($this->db))->snapshot($this->supplier,$snapshotId);$snapshot=$stored['snapshot_json'];$record=$snapshot['podklady']['nonprofit_calculation'];

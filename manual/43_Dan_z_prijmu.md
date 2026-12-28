@@ -102,7 +102,7 @@ Pravidla výpočtu poslední známé daně jsou v [§ 43.11.13](#431113-opravne-
 ## 43.5 Krok za krokem: zálohy na daň a pojistné
 
 1. Finalizujte řádné přiznání za rok (viz [§ 43.3](#433-krok-za-krokem-sestaveni-a-podani-priznani)).
-2. Otevřete kartu **Zálohy na daň a pojistné**. Předpisy záloh na příští rok se založí automaticky, případně je vyvoláte tlačítkem **Vygenerovat předpisy**. Zálohy pro rok bez finalizace minulého přiznání vytvoříte tlačítkem v části **Zálohy pro tento rok**.
+2. Otevřete kartu **Zálohy na daň a pojistné**. Předpisy záloh na příští rok se založí automaticky, případně je vyvoláte tlačítkem **Vygenerovat předpisy**. Aplikace ohlásí rok a počet předpisů. Uvidíte je, když na tento rok přepnete a na kartě kliknete na **Spočítat**; u právnické osoby jsou i v přehledu na kartě **Rozhodnutí FÚ o zálohách**. Zálohy pro rok bez finalizace minulého přiznání vytvoříte tlačítkem v části **Zálohy pro tento rok**.
 3. Změnil-li výši záloh finanční úřad rozhodnutím, zadejte ho na kartě **Rozhodnutí FÚ o zálohách** (viz [§ 43.11.8](#43118-zalohy-na-dan-a-pojistne)).
 4. Po úhradě záloh klikněte na **Spárovat platby**. Aplikace v bankovních výpisech najde odchozí úhrady, označí předpisy jako zaplacené a předvyplní zaplacené zálohy do rozpracovaného přiznání nebo přehledu daného roku.
 5. Platbu, kterou párování nenašlo, potvrďte ručně tlačítkem **Potvrdit úhradu** u předpisu. Všechny najednou potvrdíte tlačítkem **Vše zaplaceno**.
@@ -389,6 +389,24 @@ a seznam delší než 200 položek; nic z nich sama nezmění ani nevynechá. Da
 odeberte a součet zadejte do souhrnného pole **Dary**. Text položky má nejvýš 255 znaků.
 Přiznání podle vyhlášky 504 ruční úpravy základu nepřijímá. Ztráta ze zahraniční provozovny se
 v části Zahraniční příjmy dál zadává záporně.
+
+#### Neplatná částka v ostatních polích
+
+Stejně aplikace hlídá odpočty, zálohy, slevy a příjmy podle § 6 a § 8 až § 10 na kartě **Úpravy a odpočty**:
+zápornou, nečitelnou nebo nad 1 000 000 000 000 Kč označí u pole a přiznání neuloží. Prázdné pole je nula,
+s výjimkou polí, která si hodnotu doplní sama: úhrn mezd se převezme z modulu Mzdy, poslední známá daň a ztráta
+se odvodí z předchozího přiznání a podíl komplementářů je zákonná polovina.
+Neexistující nebo nečitelné datum označí také a přiznání neuloží, dokud datum neopravíte nebo pole nevymažete.
+
+- **Ztrátu**, uplatňovanou i poslední známou, zadávejte bez znaménka minus.
+- **Vrácený příjem z minulých let** u § 9 a § 10 zadejte jako výdaj, **vrácený výdaj** jako příjem (§ 5 odst. 6 ZDP).
+- **Sražené zálohy** podle § 6 snižte o přeplatek vrácený z ročního zúčtování.
+- **Poslední známá daň u dodatečného DPFO** smí být záporná: byl-li jí daňový bonus, zadejte ho se znaménkem
+  minus (ř. 78). Rozdíl v přehledu nově zjištěný bonus nezahrnuje, proto ho spočtěte sami a 6. oddíl vyplňte v EPO.
+- **Počet zaměstnanců se zdravotním postižením** je nejvýš 1 000 000.
+- **Položek § 10** může být nejvýš 200.
+- **Zahraniční příjmy** (DPPO) a **údaje komanditní společnosti**: záporná a nečitelná částka se označí u pole.
+  Záporně jde zadat jen příjem s metodou vynětí, je-li to ztráta stálé provozovny.
 
 #### Zahraniční příjmy a samostatný základ daně (DPPO)
 
@@ -734,7 +752,12 @@ Tlačítko **Spárovat platby** najde v **bankovních výpisech** odchozí úhra
 symbolu**, částky, data a vlastnictví účtu (daň = kmenová část DIČ, sociální = VS ČSSZ,
 zdravotní = číslo pojištěnce), označí
 odpovídající předpisy jako **zaplacené** a **předvyplní** zaplacené zálohy do rozpracovaného
-přiznání / přehledu daného roku. Nejbližší splatnosti ukazuje i **widget na Přehledu** (dashboard).
+přiznání / přehledu daného roku. Výsledek se ukáže nad tabulkou předpisů. Platby se
+párují i samy při otevření rozpracovaného řádného přiznání, aplikace pak ohlásí, kolik jich je v tabulce
+spárovaných. Platbu daně s výrazně jinou částkou, než je předepsaná, jen ohlásí a nespáruje. Patří-li
+k záloze, upravte u předpisu částku na zaplacenou a spárujte platby znovu. Předpis první zálohy
+v období (u kalendářního roku březnové) bývá v tabulce předchozího roku: částku upravte tam a platby párujte v roce, do kterého splatnost patří. Tlačítko **Potvrdit úhradu**
+by zapsalo předepsanou částku. Pojistné s jinou částkou se spáruje, ale do přiznání se nezapočítá. Nejbližší splatnosti ukazuje i **widget na Přehledu** (dashboard).
 Zálohy se **nepárují na doklady**, jen na bankovní pohyby - proto je nutné mít naimportované výpisy.
 
 **Které zálohy na daň se do přiznání započtou** (§ 38a odst. 1 ZDP):
@@ -750,7 +773,7 @@ Zálohy se **nepárují na doklady**, jen na bankovní pohyby - proto je nutné 
 
 Zálohy OSVČ na sociální a zdravotní pojištění se dál sčítají podle roku předpisu.
 
-Karta **Rozhodnutí FÚ o zálohách** (§ 174 DŘ) umožní zadat rozhodnutí finančního úřadu o změně výše záloh na daň napříč roky. Každé rozhodnutí platí pro zvolené období (**Účinnost OD** až **Účinnost DO**, případně otevřený konec): uvnitř období se zálohy počítají podle rozhodnutí (výše a periodicita), mimo něj podle predikce z přiznání (§ 38a). Rozsahy se nesmí překrývat. Karta ukazuje i předpis placení záloh napříč roky se stavem úhrady, který se určuje automaticky spárováním s bankovními platbami.
+Karta **Rozhodnutí FÚ o zálohách** (§ 174 DŘ) umožní zadat rozhodnutí finančního úřadu o změně výše záloh na daň napříč roky. Každé rozhodnutí platí pro zvolené období (**Účinnost OD** až **Účinnost DO**, případně otevřený konec): uvnitř období se zálohy počítají podle rozhodnutí (výše a periodicita), mimo něj podle predikce z přiznání (§ 38a). Rozsahy se nesmí překrývat. Výši zálohy zadejte kladně; nula znamená, že se zálohy neplatí. Prázdnou, zápornou, nečíselnou nebo příliš vysokou částku ani neexistující datum aplikace neuloží. Předpisy vzniknou pro první rok rozhodnutí a při zadaném konci i pro další roky, nejdál do roku 2050. U otevřeného konce předpisy každého dalšího roku založíte na kartě **Zálohy na daň a pojistné** tlačítkem **Zálohy pro tento rok**. Změna nebo smazání rozhodnutí přepočte nezaplacené předpisy ve všech rocích, kterých se týká, i ty s ručně upravenou výší; zaplacené zůstanou. Změna samotné poznámky předpisy nepřepočte. Zůstala-li u předpisů stará výše, protože předchozí přiznání nešlo spočítat, odstraňte příčinu a na kartě **Zálohy na daň a pojistné** použijte v dotčeném roce **Zálohy pro tento rok**. Karta ukazuje i předpis placení záloh napříč roky se stavem úhrady, který se určuje automaticky spárováním s bankovními platbami.
 
 > [!TIP]
 > QR platba záloh není součástí. Předpis slouží jako plánovací a párovací pomůcka.
@@ -966,14 +989,30 @@ záznam za totéž období.
   **pořadí (č. N)**, tlačítko **Nové dodatečné** a **časová osa** dosavadních podání za období
   (stav, kdy bylo změněno/podáno).
 
-**Poslední známá daň** se odvozuje z **naposledy pravomocně stanovené daně** (§ 141 odst. 1 DŘ) -
-tedy z posledního finalizovaného přiznání v řetězu **řádné → opravné → dodatečné č. 1 → č. 2 → ...**
-Systém ji u nového dodatečného předvyplní (lze ručně přepsat); rozdíl proti nově zjištěné dani se
-promítne do formuláře. Dodatečné přiznání č. N tedy vždy navazuje na to předchozí, ne na řádné.
+**Poslední známá daň** je daň, jak ji dosud pravomocně stanovil správce daně (§ 141 odst. 1 DŘ).
+Aplikace ji u dodatečného předvyplní z **posledního podaného přiznání**, které tomu počítanému
+předchází v řetězu **řádné → opravné → dodatečné č. 1 → č. 2 → ...** Rozdíl proti nově zjištěné dani
+ukáže v přiznání, u DPPO ho přenese i do XML.
+
+- Podané je přiznání, jehož podání je doložené v archivu podání. Přiznání, které je jen finalizované,
+  základ nemění. Když podané přiznání vrátíte, přepočtete a znovu finalizujete, rozdíl se dál počítá
+  proti částkám, které jste skutečně podali.
+- Když je v archivu víc podaných přiznání téhož druhu, například dvě opravná, rozhoduje zapsaný čas podání.
+  U dodatečně zaznamenaného podání proto zadejte skutečné datum, ne den zápisu.
+- Pokud v archivu není doložené podání žádného předchozího přiznání (podávali jste mimo aplikaci),
+  předvyplní se částka z posledního předchozího finálního a aplikace na to upozorní. Podání v archivu zaznamenejte, nebo částku ověřte.
+- Pokud částky z podaných přiznání nejde spolehlivě určit, aplikace je neodhaduje a vyzve vás k ručnímu zadání.
+  Dokud částku nezadáte, počítá se rozdíl proti nule.
+- Aplikace předpokládá, že finanční úřad daň stanovil podle vašeho podání. Stanovil-li ji jinak, přepište
+  částku podle jeho rozhodnutí. Ruční hodnota má vždy přednost. Když se liší od podaného přiznání, aplikace na to upozorní.
+  K částce z podaného přiznání se vrátíte tak, že pole vymažete a přiznání uložíte.
+- Dokud do pole nic nezapíšete, řídí se předvyplněná částka dalšími zaznamenanými podáními. Zapsaná částka
+  zůstane, i když se s předvyplněnou shoduje. Změní-li se částka od posledního zobrazení, aplikace na to upozorní
+  a přiznání finalizuje až po dalším potvrzení.
 
 U **DPPO** se vyplní celý IV. oddíl: poslední známá a nově zjištěná daň s rozdílem (ř. 1 až 3)
 a poslední známá a nově zjištěná **daňová ztráta** s rozdílem (ř. 4 až 6). Poslední známou
-ztrátu aplikace předvyplní z předchozího přiznání, lze ji přepsat. Dodatečné přiznání tak
+ztrátu aplikace předvyplní ze stejného přiznání jako daň, lze ji přepsat. Dodatečné přiznání tak
 podáte i tehdy, když se mění jen ztráta. **Důvody podání** se přenesou do zvláštní přílohy XML.
 V. oddíl a žádost o vrácení přeplatku se u dodatečného přiznání nevyplňují.
 

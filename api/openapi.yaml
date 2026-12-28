@@ -37039,7 +37039,8 @@ paths:
                           new_loss: { type: number }
                           last_known_loss: { type: number }
                           loss_difference: { type: number }
-                  last_known_loss_suggested: { type: [number, 'null'], readOnly: true, description: "Dodatečné DPPO: poslední známá daňová ztráta z předchozího finalizovaného přiznání za období." }
+                  last_known_tax_suggested: { type: [number, 'null'], readOnly: true, description: "Dodatečné přiznání: poslední známá daň z posledního doloženě podaného přiznání, které mu předchází; bez dokladu o podání z finálního. Null = předchozí přiznání není, nebo z podaných nejde částku určit; rozdíl se pak počítá proti nule. U finálního přiznání hodnota, se kterou se finalizovalo." }
+                  last_known_loss_suggested: { type: [number, 'null'], readOnly: true, description: "Dodatečné DPPO: poslední známá daňová ztráta ze stejného přiznání jako last_known_tax_suggested." }
                   warnings: { type: array, items: { type: string }, description: Poradní nálezy včetně rekonstrukce nebo neúspěšné validace; finalizaci ani export nezakazují. }
                   podklady:
                     type: object
@@ -37091,6 +37092,20 @@ paths:
         Oprava téhož řádku se zadává snížením původní položky, samostatná opačná úprava základu kladně v druhém seznamu.
         DPPO 504 ruční úpravy základu nepřijímá, místo toho vrátí `nonprofit_dppo_manual_items_unsupported`;
         dříve uložené a nezměněné položky uložení ostatních polí nebrání.
+
+        Stejným kódem 422 se odmítnou i ostatní částky, které nejde uložit beze změny: záporná, nečíselná a nad 1 000 000 000 000 Kč
+        (počet zaměstnanců se zdravotním postižením nad 1 000 000), oddíl `s6_employment`, `s8_capital`, `s9_rental` nebo `s10_other` v jiném tvaru než objekt
+        a `s10_items` v jiném tvaru než seznam objektů nebo nad 200 položek (`s10_other` se počítá jako položka).
+        `error.fields` má klíč `<pole>`, `<oddíl>.<pole>`, `s10_items.<pořadí od nuly>.income`, `.expenses`, nebo `s10_items`.
+        Prázdná částka a `null` jsou nula, jen `s7_payroll_gross` se převezme z modulu Mzdy, `last_known_tax` a `last_known_loss` se odvodí
+        a `general_partner_share_pct` znamená zákonnou polovinu. Prázdný objekt oddílu nic nemění.
+        Z těchto částek smí být záporná jen `last_known_tax` u DPFO, znamená poslední známý daňový bonus.
+
+        Stejně se odmítne neexistující nebo nečitelné datum v `filing_deadline` a `d_zjist`. Z data s časem se uloží den,
+        prázdné datum a `null` pole vymažou. Dřív uložená neplatná hodnota, která se nemění, uložení nebrání a zůstane.
+
+        Zahraniční příjmy, příloha odpočtů a údaje komanditní společnosti mají vlastní kontrolu: neplatnou částku odmítne také 422, ale s kódem
+        `validation_failed` nebo `dppo_deduction_appendix_invalid`, bez `fields` a s první nalezenou chybou v `error.message`.
       requestBody:
         required: true
         content:
@@ -37106,8 +37121,22 @@ paths:
                     manual_increase_items: { type: array, nullable: true, maxItems: 200, description: 'Položky zvyšující základ daně (§ 23), částka kladně', items: { type: object, properties: { text: { type: string, maxLength: 255 }, amount: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, kind: { type: string, nullable: true, enum: [null, '', flat_rate_travel], description: Paušální výdaj na dopravu }, line: { type: integer, nullable: true, enum: [null, 20, 30, 40, 61, 62, 65], description: 'DPPO: řádek přiznání; bez něj ř. 62' } } } }
                     manual_decrease_items: { type: array, nullable: true, maxItems: 200, description: 'Položky snižující základ daně (§ 23), částka kladně', items: { type: object, properties: { text: { type: string, maxLength: 255 }, amount: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, kind: { type: string, nullable: true, enum: [null, '', flat_rate_travel], description: Paušální výdaj na dopravu }, line: { type: integer, nullable: true, enum: [null, 100, 101, 109, 110, 111, 112, 120, 130, 140, 160, 161, 162, 165], description: 'DPPO: řádek přiznání; bez něj ř. 162' } } } }
                     donation_items: { type: array, nullable: true, maxItems: 200, description: 'DPPO: dary položkově (§ 20 odst. 8)', items: { type: object, properties: { text: { type: string, maxLength: 255 }, amount: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 } } } }
-                    rnd_deduction: { type: number, minimum: 0, description: Odpočet výzkumu a vývoje na ř. 242 }
-                    education_deduction: { type: number, minimum: 0, description: Odpočet odborného vzdělávání na ř. 243 }
+                    tax_paid_advances: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: Zaplacené zálohy na daň }
+                    loss_carryforward: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "Odečet daňové ztráty minulých let (§ 34 odst. 1), bez znaménka minus" }
+                    donations: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "DPPO: dary souhrnem (§ 20 odst. 8)" }
+                    disabled_employees_avg: { type: number, nullable: true, minimum: 0, maximum: 1000000, description: "DPPO: průměrný přepočtený počet zaměstnanců se zdravotním postižením" }
+                    disabled_employees_severe_avg: { type: number, nullable: true, minimum: 0, maximum: 1000000, description: "DPPO: průměrný přepočtený počet zaměstnanců s těžším zdravotním postižením" }
+                    stopped_execution_credit: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "DPPO: sleva za zastavené exekuce (§ 35 odst. 4)" }
+                    s6_employment: { type: object, nullable: true, description: "DPFO: § 6", properties: { income: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, withholding: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: Sražené zálohy snížené o přeplatek z ročního zúčtování } } }
+                    s8_capital: { type: object, nullable: true, description: "DPFO: § 8", properties: { base: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 } } }
+                    s9_rental: { type: object, nullable: true, description: "DPFO: § 9", properties: { income: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, expenses: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, expense_mode: { type: string, enum: [actual, pausal] } } }
+                    s10_items: { type: array, nullable: true, maxItems: 200, description: "DPFO: příjmy podle § 10", items: { type: object, properties: { kind_code: { type: string, description: Druh příjmu A až H }, code: { type: string, description: "Kód P, S, Z nebo N" }, text: { type: string }, income: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, expenses: { type: number, nullable: true, minimum: 0, maximum: 1000000000000 }, evidence_ref: { type: string } } } }
+                    s16a_separate_base: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "DPFO: samostatný základ daně (§ 16a)" }
+                    s7_payroll_gross: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "DPFO: úhrn mezd pro přílohu č. 1; null = převzít z modulu Mzdy" }
+                    social_paid_advances: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "DPFO: zaplacené zálohy na sociální pojištění" }
+                    health_paid_advances: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "DPFO: zaplacené zálohy na zdravotní pojištění" }
+                    rnd_deduction: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: Odpočet výzkumu a vývoje na ř. 242 }
+                    education_deduction: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: Odpočet odborného vzdělávání na ř. 243 }
                     rnd_periods: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/DppoDeductionPeriodInput' } }
                     education_periods: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/DppoDeductionPeriodInput' } }
                     rnd_group:
@@ -37158,7 +37187,10 @@ paths:
                           amount: { type: number, minimum: 0, description: Příjem před zdaněním v zahraničí }
                           acquisition_cost: { type: number, minimum: 0, description: Nabývací cena podílu }
                           foreign_tax: { type: number, minimum: 0, description: Zahraniční daň uznatelná k zápočtu }
-                    last_known_loss: { type: number, nullable: true, minimum: 0, description: "Dodatečné DPPO: poslední známá daňová ztráta; null = převzít z předchozího přiznání" }
+                    filing_deadline: { type: string, nullable: true, description: "DPPO: lhůta pro podání přiznání (YYYY-MM-DD); prázdné = odvodí se ze zákona" }
+                    d_zjist: { type: string, nullable: true, description: "Dodatečné přiznání: datum zjištění důvodů (YYYY-MM-DD)" }
+                    last_known_tax: { type: number, nullable: true, minimum: -1000000000000, maximum: 1000000000000, description: "Dodatečné přiznání: ruční poslední známá daň, má přednost před odvozenou; u DPFO záporně, byl-li jí daňový bonus, u DPPO jen nezáporná; null = odvodit stejně jako last_known_tax_suggested" }
+                    last_known_loss: { type: number, nullable: true, minimum: 0, maximum: 1000000000000, description: "Dodatečné DPPO: ruční poslední známá daňová ztráta, má přednost před odvozenou; null = odvodit ze stejného přiznání jako daň" }
                     partner_education: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na odpočet na odborné vzdělávání v Kč (příloha č. 4 DPPD10 ř. 3) }
                     partner_rnd: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na odpočet na výzkum a vývoj v Kč (příloha č. 4 DPPD10 ř. 4) }
                     partner_credits: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na slevy na dani v Kč (příloha č. 4 DPPD10 ř. 7) }
@@ -37169,7 +37201,7 @@ paths:
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: 'Přiznání bylo mezitím změněno (row_version nesedí) nebo evidence nekryje odečet ztráty (`loss_allocation_insufficient`). `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '422': { description: 'Neplatné vstupy (u neplatné ruční položky `tax_return_items_invalid` s `fields`), podklady504 nejsou úplné nebo nejde sestavit výkaz504 (nonprofit_dppo_*, statement_*; viz GET přiznání). Vstupy se neuloží.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'Neplatné vstupy (u neplatné ruční položky, částky nebo data `tax_return_items_invalid` s `fields`), podklady504 nejsou úplné nebo nejde sestavit výkaz504 (nonprofit_dppo_*, statement_*; viz GET přiznání). Vstupy se neuloží.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/finalize:
     parameters:
@@ -37482,7 +37514,7 @@ paths:
       summary: Nadcházející zálohy na daň a pojistné napříč roky (E9)
       responses:
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
-        '200': { description: "OK {schedules}", content: { application/json: { schema: { type: object } } } }
+        '200': { description: 'Nezaplacené předpisy od splatnosti před 30 dny, nejvýš 12', content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvanceUpcoming' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
 
   /api/v1/tax-return/{type}/{year}/advances:
@@ -37490,15 +37522,13 @@ paths:
       - $ref: '#/components/parameters/SupplierIdHeader'
       - { in: path, name: type, required: true, schema: { type: string, enum: [fo, po] } }
       - { in: path, name: year, required: true, schema: { type: integer } }
-      - { in: query, name: variant, schema: { type: string, enum: [radne, opravne, dodatecne], default: radne } }
-      - { in: query, name: seq, schema: { type: integer, minimum: 0, default: 0 } }
     get:
       tags: [TaxReturn]
       summary: Předpisy záloh na daň a pojistné za rok
       responses:
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
-        '200': { description: "OK {schedules}", content: { application/json: { schema: { type: object } } } }
-        '400': { description: Neplatný typ/rok/variant }
+        '200': { description: Předpisy roku, content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvanceYearSchedules' } } } }
+        '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
 
   /api/v1/tax-return/{type}/{year}/advances/generate:
@@ -37508,12 +37538,14 @@ paths:
       - { in: path, name: year, required: true, schema: { type: integer } }
     post:
       tags: [TaxReturn]
-      summary: Vygeneruje předpisy záloh z finalizovaného přiznání
+      summary: Vygeneruje předpisy záloh na následující rok
+      description: 'Z řádného přiznání za `year` (i rozpracovaného) a z rozhodnutí FÚ. Dosud nezaplacené předpisy následujícího roku nahradí.'
       responses:
-        '200': { description: "OK {generated_count}", content: { application/json: { schema: { type: object } } } }
+        '200': { description: Počty předpisů podle druhu zálohy, content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvanceGeneratedCounts' } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: 'Přiznání není finalizované / předpisy už existují. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: '`no_advance_source`: chybí řádné přiznání za `year` i rozhodnutí FÚ pro následující rok. `loss_allocation_insufficient`: evidence ztrát nekryje odečet v rozpracovaném přiznání. `nonprofit_*`: podklady neziskové organizace si odporují nebo nejsou aktuální. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'Rozpracované přiznání nebo přehled pojistného nejde spočítat, například `missing_tax_constants` nebo neúplné podklady neziskové organizace. U `fo` se při chybě přehledu pojistného uloží aspoň předpisy daně.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/match:
     parameters:
@@ -37524,10 +37556,10 @@ paths:
       tags: [TaxReturn]
       summary: Spáruje bankovní platby s předpisy záloh
       responses:
-        '200': { description: "OK {matched, suggested, totals, totals_uncertain, late, other_period, details}. `totals.tax` = zálohy splatné ve zdaňovacím období a zaplacené do lhůty pro podání (§ 38a odst. 1 ZDP). `late` = zálohy zaplacené po této lhůtě, `other_period` = zálohy z předpisů roku splatné v jiném období; položky {due_date, paid_on, amount} se do součtu nezapočítávají.", content: { application/json: { schema: { type: object } } } }
+        '200': { description: Výsledek párování a předvyplnění přiznání, content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvanceMatchResult' } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: 'Nelze spárovat (chybí předpisy). `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
 
   /api/v1/tax-return/{type}/{year}/advances/generate-period:
     parameters:
@@ -37537,26 +37569,29 @@ paths:
     post:
       tags: [TaxReturn]
       summary: Vygeneruje předpisy záloh pro tento rok (z draftu min. roku / rozhodnutí FÚ)
-      description: "#42 — použije se, dokud není přiznání předchozího roku finalizované."
+      description: 'Z řádného přiznání za předchozí rok (rozpracovaného i finálního) a z rozhodnutí FÚ. Dosud nezaplacené předpisy roku `year` nahradí.'
       responses:
-        '200': { description: "OK {generated_count}", content: { application/json: { schema: { type: object } } } }
+        '200': { description: Počty předpisů podle druhu zálohy, content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvanceGeneratedCounts' } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: 'Předpisy pro rok už existují. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: '`no_advance_source`: chybí řádné přiznání za předchozí rok i rozhodnutí FÚ pro `year`. `loss_allocation_insufficient`: evidence ztrát nekryje odečet v rozpracovaném přiznání. `nonprofit_*`: podklady neziskové organizace si odporují nebo nejsou aktuální. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'Rozpracované přiznání nebo přehled pojistného nejde spočítat, například `missing_tax_constants` nebo neúplné podklady neziskové organizace. U `fo` se při chybě přehledu pojistného uloží aspoň předpisy daně.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/overrides:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       - { in: path, name: type, required: true, schema: { type: string, enum: [fo, po] } }
-      - { in: path, name: year, required: true, schema: { type: integer } }
+      - { in: path, name: year, required: true, schema: { type: integer, minimum: 2020, maximum: 2050 } }
     get:
       tags: [TaxReturn]
       summary: Globální přehled rozhodnutí FÚ (§174) napříč roky
-      description: "#46 — id-based CRUD s rozsahem OD-DO, globální tabulka nezávislá na `year` v cestě."
+      description: |
+        #46 — id-based CRUD s rozsahem OD-DO, globální tabulka nezávislá na `year` v cestě.
+        Čtení API tokenem bez plného zápisu nepáruje bankovní platby: uhrazený předpis zůstane `planned`, dokud ho nespáruje aplikace nebo `POST …/advances/match`.
       responses:
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
-        '200': { description: "OK {overrides}", content: { application/json: { schema: { type: object } } } }
-        '400': { description: Neplatný typ/rok }
+        '200': { description: Rozhodnutí a předpisy záloh napříč roky, content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvanceOverridesOverview' } } } }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
     post:
       tags: [TaxReturn]
@@ -37566,25 +37601,32 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [valid_from, valid_to, amount]
-              properties:
-                valid_from: { type: string, format: date }
-                valid_to: { type: string, format: date }
-                amount: { type: number }
-                reason: { type: [string, "null"] }
+              allOf:
+                - $ref: '#/components/schemas/TaxAdvanceOverrideInput'
+                - type: object
+                  required: [effective_from, amount]
       responses:
-        '409': { $ref: '#/components/responses/TaxReturnBusy' }
-        '201': { description: OK, content: { application/json: { schema: { type: object } } } }
-        '400': { description: Neplatný typ/rok }
+        '200':
+          description: Uložené rozhodnutí a přehled s přepočtenými předpisy
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/TaxAdvanceOverridesOverview'
+                  - type: object
+                    required: [override]
+                    properties:
+                      override: { $ref: '#/components/schemas/TaxAdvanceOverride' }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '409': { description: '`override_overlap`: rozsah se překrývá s jiným rozhodnutím. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: '`invalid_range`: `effective_from` chybí, některé datum neexistuje nebo nemá tvar RRRR-MM-DD, nebo je `effective_to` před `effective_from`. `advance_amount_invalid`: výše zálohy je záporná, nečíselná, nad 999 999 999 999,99, nebo prázdná (i když `amount` chybí). `advance_decision_invalid`: neznámá `periodicity` nebo `source`. Nic se neuloží, pole s chybou vyjmenuje `error.fields`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/overrides/{overrideId}:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       - { in: path, name: type, required: true, schema: { type: string, enum: [fo, po] } }
-      - { in: path, name: year, required: true, schema: { type: integer } }
+      - { in: path, name: year, required: true, schema: { type: integer, minimum: 2020, maximum: 2050 } }
       - { in: path, name: overrideId, required: true, schema: { type: integer } }
     put:
       tags: [TaxReturn]
@@ -37593,31 +37635,51 @@ paths:
         Částečná aktualizace (viz úvod). Všechna pole těla jsou při úpravě nepovinná.
         `effective_from` se při vynechání vezme z uložené hodnoty; explicitní `null` v
         `effective_to` znamená bez konce platnosti.
+        Změna výše, periodicity nebo účinnosti přepočte nezaplacené předpisy dotčených roků, i ty s ručně upravenou
+        výší; zaplacené zůstanou. Změna jen `note` nebo `source` předpisy nepřepočte.
+        Rok, jehož předchozí přiznání nejde spočítat, zůstane s původními předpisy a odpověď je přesto 200. Po odstranění
+        příčiny je obnoví `POST /api/v1/tax-return/{type}/{year}/advances/generate-period`.
       requestBody:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                valid_from: { type: string, format: date }
-                valid_to: { type: string, format: date }
-                amount: { type: number }
-                reason: { type: [string, "null"] }
+              $ref: '#/components/schemas/TaxAdvanceOverrideInput'
       responses:
-        '409': { $ref: '#/components/responses/TaxReturnBusy' }
-        '200': { description: OK, content: { application/json: { schema: { type: object } } } }
-        '400': { description: Neplatný typ/rok }
+        '200':
+          description: Uložené rozhodnutí a aktuální přehled předpisů
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/TaxAdvanceOverridesOverview'
+                  - type: object
+                    required: [override]
+                    properties:
+                      override: { $ref: '#/components/schemas/TaxAdvanceOverride' }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
+        '404': { description: '`override_not_found`: rozhodnutí v aktuální firmě neexistuje, nebo patří k jinému typu poplatníka, než je v cestě', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: '`override_overlap`: rozsah se překrývá s jiným rozhodnutím. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: '`invalid_range`: některé datum neexistuje nebo nemá tvar RRRR-MM-DD, `effective_from` je prázdné, nebo je `effective_to` před ním. `advance_amount_invalid`: výše zálohy je záporná, nečíselná, nad 999 999 999 999,99, nebo prázdná. `advance_decision_invalid`: neznámá `periodicity` nebo `source`. Nic se neuloží, pole s chybou vyjmenuje `error.fields`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
     delete:
       tags: [TaxReturn]
       summary: Smaže rozhodnutí FÚ (§174) podle ID
       responses:
         '409': { $ref: '#/components/responses/TaxReturnBusy' }
-        '200': { description: "OK {deleted: true}", content: { application/json: { schema: { type: object } } } }
-        '400': { description: Neplatný typ/rok }
+        '200':
+          description: Přehled po smazání. Neexistující rozhodnutí není chyba, `deleted` je pak `false`.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/TaxAdvanceOverridesOverview'
+                  - type: object
+                    required: [deleted]
+                    properties:
+                      deleted: { type: boolean }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
+        '404': { description: '`override_not_found`: rozhodnutí patří k jinému typu poplatníka, než je v cestě, nic se nesmazalo', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/advances/confirm-all:
     parameters:
@@ -37633,12 +37695,12 @@ paths:
             schema:
               type: object
               properties:
-                kind: { type: [string, "null"], description: "Volitelný filtr druhu zálohy (daň / pojistné)" }
+                kind: { type: [string, "null"], description: "Volitelný filtr druhu zálohy: `tax`, `social` nebo `health`. Neznámá hodnota se nepoužije a potvrdí se všechny druhy." }
       responses:
-        '200': { description: "OK {confirmed_count}", content: { application/json: { schema: { type: object } } } }
+        '200': { description: Všechny předpisy roku po potvrzení a předvyplnění přiznání, content: { application/json: { schema: { $ref: '#/components/schemas/TaxAdvanceConfirmAllResult' } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: 'Některé zálohy nelze potvrdit. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { $ref: '#/components/responses/TaxReturnBusy' }
 
   /api/v1/tax-return/{type}/{year}/advances/{scheduleId}/amount:
     parameters:
@@ -37651,7 +37713,7 @@ paths:
       summary: Ručně upraví předepsanou výši zálohy (jen nezaplacené)
       description: |
         Klíč `amount` je povinný. Chybí-li nebo není číselný, vrací 400 `validation_failed`;
-        explicitní `null` nebo `""` nastaví 0.
+        explicitní `null` nebo `""` nastaví 0. Záporná nebo příliš vysoká částka se odmítne (422).
       requestBody:
         required: true
         content:
@@ -37660,10 +37722,11 @@ paths:
               type: object
               required: [amount]
               properties:
-                amount: { type: number }
+                amount: { type: [number, "null"], minimum: 0, maximum: 999999999999.99 }
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
-        '400': { description: Neplatný typ/rok }
+        '400': { description: '`validation_failed`: neplatný typ nebo rok, chybějící nebo nečíselná `amount`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: '`advance_amount_invalid`: částka je záporná nebo nad 999 999 999 999,99, předpis se nezměnil', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: 'Záloha je už potvrzená. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -37683,11 +37746,12 @@ paths:
             schema:
               type: object
               properties:
-                amount: { type: [number, "null"] }
-                paid_on: { type: [string, "null"], format: date }
+                amount: { type: [number, "null"], exclusiveMinimum: 0, maximum: 999999999999.99, description: 'Skutečně zaplacená částka. Chybějící, prázdná nebo `null` = předepsaná.' }
+                paid_on: { type: [string, "null"], format: date, description: 'Den úhrady, existující datum. Chybějící, prázdný nebo `null` = splatnost.' }
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok }
+        '422': { description: '`advance_amount_invalid`: částka je nulová, záporná, nečíselná nebo nad 999 999 999 999,99. `advance_paid_on_invalid`: `paid_on` není existující datum ve tvaru RRRR-MM-DD. Úhrada se nepotvrdila', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: 'Záloha je už potvrzená. `tax_return_busy`: podklady přiznání právě mění jiná operace, akce se neprovedla, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -41981,6 +42045,7 @@ paths:
       - CRM
       summary: CRM upozornění na splatný daňový doplatek
       operationId: publicCrmActionItemsTaxBalanceGet
+      description: Čtení API tokenem bez plného zápisu nepáruje bankovní platby, doplatek proto může být vyšší o zálohy, které aplikace ještě nespárovala.
       parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       responses:
@@ -62738,6 +62803,149 @@ components:
         total_amount: { type: number, format: float, default: 0 }
         note: { type: [string, "null"], maxLength: 255 }
 
+    TaxAdvanceOverrideInput:
+      type: object
+      properties:
+        effective_from: { type: string, format: date, description: 'Začátek účinnosti, existující datum. Při založení povinný.' }
+        effective_to: { type: [string, "null"], format: date, description: 'Konec účinnosti včetně, existující datum; `null` = bez konce. Rozsahy rozhodnutí se nesmí překrývat. Předpisy se založí pro první rok rozhodnutí a dál jen pro roky 2020 až 2050, bez konce jen pro první rok.' }
+        amount: { type: number, minimum: 0, maximum: 999999999999.99, description: 'Výše jedné zálohy v Kč, zaokrouhlí se na haléře. Při založení povinná. `0` = zálohy se neplatí. Prázdná hodnota a `null` se odmítnou.' }
+        periodicity: { type: string, enum: [quarterly, semiannual, annual, none], description: 'Jak často se zálohy platí; `none` = žádné zálohy. Při založení bez této hodnoty `quarterly`.' }
+        note: { type: [string, "null"], description: 'Poznámka, např. číslo jednací. Uloží se nejvýš 255 znaků.' }
+        source: { type: string, enum: [fu_decision, manual], description: 'Rozhodnutí finančního úřadu, nebo ruční nastavení. Při založení bez této hodnoty `fu_decision`.' }
+    TaxAdvanceOverride:
+      type: object
+      required: [id, supplier_id, taxpayer_type, advance_kind, period_year, effective_from, effective_to, amount, periodicity, note, source, created_at, updated_at]
+      properties:
+        id: { type: integer }
+        supplier_id: { type: integer }
+        taxpayer_type: { type: string, enum: [fo, po] }
+        advance_kind: { type: string, enum: [tax], description: Rozhodnutí se týká jen záloh na daň. }
+        period_year: { type: integer, description: Kalendářní rok data `effective_from`. }
+        effective_from: { type: string, format: date }
+        effective_to: { type: [string, "null"], format: date }
+        amount: { type: number }
+        periodicity: { type: string, enum: [quarterly, semiannual, annual, none] }
+        note: { type: [string, "null"] }
+        source: { type: string, enum: [fu_decision, manual] }
+        created_at: { type: [string, "null"] }
+        updated_at: { type: [string, "null"] }
+    TaxAdvanceSchedule:
+      type: object
+      required: [id, supplier_id, taxpayer_type, advance_kind, period_year, seq_no, amount, due_date, variable_symbol, status, paid_amount, paid_on, matched_transaction_id, match_confidence, paid_source, source_return_id, is_overdue]
+      properties:
+        id: { type: integer }
+        supplier_id: { type: integer }
+        taxpayer_type: { type: string, enum: [fo, po] }
+        advance_kind: { type: string, enum: [tax, social, health] }
+        period_year: { type: integer }
+        seq_no: { type: integer }
+        amount: { type: number }
+        due_date: { type: string, format: date }
+        variable_symbol: { type: [string, "null"] }
+        status: { type: string, enum: [planned, paid] }
+        paid_amount: { type: number }
+        paid_on: { type: [string, "null"], format: date }
+        matched_transaction_id: { type: [integer, "null"] }
+        match_confidence: { type: string, enum: [exact, uncertain], description: '`uncertain` = platba spárovaná jen podle variabilního symbolu a data, částka nesouhlasí.' }
+        paid_source: { type: string, enum: [bank, manual], description: 'Spárováno s bankou, nebo ručně potvrzeno. Platí jen u `status: paid`.' }
+        source_return_id: { type: [integer, "null"] }
+        is_overdue: { type: boolean }
+    TaxAdvanceYearSchedules:
+      type: object
+      required: [year, schedules]
+      properties:
+        year: { type: integer }
+        schedules: { type: array, items: { $ref: '#/components/schemas/TaxAdvanceSchedule' } }
+    TaxAdvanceExcludedPayment:
+      type: object
+      required: [due_date, paid_on, amount]
+      properties:
+        due_date: { type: string, format: date }
+        paid_on: { type: string, format: date }
+        amount: { type: number }
+    TaxAdvanceMatchResult:
+      type: object
+      required: [matched, suggested, totals, totals_uncertain, late, other_period, details, applied, skipped_existing, conflict, return_prefilled]
+      properties:
+        matched: { type: integer, description: 'Počet plateb nově spárovaných tímto voláním, dřív spárované nezahrnuje.' }
+        suggested: { type: integer, description: 'Počet předpisů daně, ke kterým se našla jen platba s výrazně jinou částkou. Zůstaly nezaplacené.' }
+        totals:
+          type: object
+          description: 'Zaplacené zálohy, které se počítají do přiznání. `tax` = splatné ve zdaňovacím období a zaplacené do lhůty pro podání (§ 38a odst. 1 ZDP).'
+          required: [tax, social, health]
+          properties:
+            tax: { type: number }
+            social: { type: number }
+            health: { type: number }
+        totals_uncertain:
+          type: object
+          description: 'Platby spárované s nesouhlasící částkou, do přiznání se nepočítají.'
+          required: [tax, social, health]
+          properties:
+            tax: { type: number }
+            social: { type: number }
+            health: { type: number }
+        late: { type: array, items: { $ref: '#/components/schemas/TaxAdvanceExcludedPayment' }, description: 'Zálohy na daň zaplacené po lhůtě pro podání, do součtu se nepočítají.' }
+        other_period: { type: array, items: { $ref: '#/components/schemas/TaxAdvanceExcludedPayment' }, description: 'Zálohy z předpisů roku splatné v jiném zdaňovacím období, do součtu se nepočítají.' }
+        details:
+          type: array
+          description: Platby spárované nebo navržené tímto voláním.
+          items:
+            type: object
+            required: [schedule_id, kind, due_date, expected_amount, paid_amount, paid_on, transaction_id, match_confidence, amount_mismatch, suggested, needs_review]
+            properties:
+              schedule_id: { type: integer }
+              kind: { type: string, enum: [tax, social, health] }
+              due_date: { type: string, format: date }
+              expected_amount: { type: number }
+              paid_amount: { type: number }
+              paid_on: { type: string, format: date }
+              transaction_id: { type: integer }
+              match_confidence: { type: string, enum: [exact, uncertain] }
+              amount_mismatch: { type: boolean }
+              suggested: { type: boolean, description: 'Jen návrh, platba se nespárovala.' }
+              needs_review: { type: boolean }
+        applied: { type: array, items: { type: string, enum: [tax, social, health] }, description: Druhy předvyplněné do rozpracovaného přiznání. }
+        skipped_existing: { type: array, items: { type: string, enum: [tax, social, health] }, description: 'Druhy se zaplacenými zálohami, které se do přiznání nezapsaly, protože v něm je ruční hodnota, přiznání není rozpracované nebo ho mezitím změnil někdo jiný.' }
+        conflict: { type: boolean, description: 'Přiznání mezitím změnil někdo jiný, zálohy se do něj nezapsaly.' }
+        return_prefilled: { type: boolean, description: Do rozpracovaného přiznání se zapsala aspoň jedna částka. }
+    TaxAdvanceUpcoming:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/TaxAdvanceSchedule' } }
+    TaxAdvanceGeneratedCounts:
+      type: object
+      description: Počty podle výpočtu, včetně splatností, které už mají zaplacený předpis a zůstaly beze změny.
+      required: [tax, social, health]
+      properties:
+        tax: { type: integer }
+        social: { type: integer }
+        health: { type: integer }
+    TaxAdvanceConfirmAllResult:
+      type: object
+      required: [schedules, totals, applied, skipped_existing, conflict, return_prefilled, confirmed]
+      properties:
+        schedules: { type: array, items: { $ref: '#/components/schemas/TaxAdvanceSchedule' } }
+        totals:
+          type: object
+          description: Zaplacené zálohy podle druhu, které se počítají do přiznání.
+          required: [tax, social, health]
+          properties:
+            tax: { type: number }
+            social: { type: number }
+            health: { type: number }
+        applied: { type: array, items: { type: string, enum: [tax, social, health] }, description: Druhy předvyplněné do rozpracovaného přiznání. }
+        skipped_existing: { type: array, items: { type: string, enum: [tax, social, health] }, description: 'Druhy se zaplacenými zálohami, které se do přiznání nezapsaly, protože v něm je ruční hodnota, přiznání není rozpracované nebo ho mezitím změnil někdo jiný.' }
+        conflict: { type: boolean, description: 'Přiznání mezitím změnil někdo jiný, zálohy se do něj nezapsaly.' }
+        return_prefilled: { type: boolean, description: Do rozpracovaného přiznání se zapsala aspoň jedna částka. }
+        confirmed: { type: integer, description: Počet nově potvrzených předpisů. }
+    TaxAdvanceOverridesOverview:
+      type: object
+      required: [overrides, schedules]
+      properties:
+        overrides: { type: array, items: { $ref: '#/components/schemas/TaxAdvanceOverride' } }
+        schedules: { type: array, description: Předpisy záloh na daň i pojistné napříč roky., items: { $ref: '#/components/schemas/TaxAdvanceSchedule' } }
     TaxDocumentAdvanceCandidate:
       type: object
       required: [id, varsymbol, invoice_type, status, issue_date, total_with_vat, currency]

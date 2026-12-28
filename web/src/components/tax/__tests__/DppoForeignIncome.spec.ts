@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import { toRaw } from 'vue'
 import { i18nMessages } from '../../../../tests/locales'
 
 vi.mock('@/api/codebooks', () => ({ codebooksApi: { countries: async () => [{ iso2: 'SK', iso3: 'SVK', name_cs: 'Slovensko', name_en: 'Slovakia', is_eu: true }] } }))
@@ -8,7 +9,10 @@ const { default: DppoForeignIncome } = await import('../DppoForeignIncome.vue')
 
 function render(line130 = 0) {
   const i18n = createI18n({ legacy: false, locale: 'cs', messages: { cs: i18nMessages.cs } })
-  return mount(DppoForeignIncome, { props: { exempt: [], states: [], separate: [], full: 0, line130 }, global: { plugins: [i18n] } })
+  const keys = new WeakMap<object, number>()
+  let last = 0
+  const itemKey = (row: object) => keys.get(toRaw(row)) ?? keys.set(toRaw(row), ++last).get(toRaw(row))!
+  return mount(DppoForeignIncome, { props: { exempt: [], states: [], separate: [], full: 0, line130, itemKey, rowError: () => '' }, global: { plugins: [i18n] } })
 }
 type View = ReturnType<typeof render>
 const click = (view: View, text: string) => view.findAll('button').find(b => b.text() === text)!.trigger('click')

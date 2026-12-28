@@ -1,32 +1,36 @@
 <script setup lang="ts">
 import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
 import { assistantOrigin } from '@/utils/aiAssistantContext'
-import { ref, reactive, onMounted, onActivated, onBeforeUnmount, watch, computed, nextTick, toRaw, useId } from 'vue'
+import { ref, reactive, onMounted, watch, computed, nextTick, useId } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type ReconcileDiff, type FiledImportResult, type FiledImportConflict, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
+import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceGeneratedCounts, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type ReconcileDiff, type FiledImportResult, type FiledImportConflict, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
 import { apiErrorMessage, apiErrorCode, accountingPeriodRoute } from '@/api/errors'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { useYearOptions } from '@/composables/useYearOptions'
 import { reportYearFromQuery } from '@/composables/useReportPeriodQuery'
 import { currentAppYear, useTaxYear } from '@/composables/useTaxYear'
+import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import { useToast } from '@/composables/useToast'
 import { accountingApi, type AccountingPeriod } from '@/api/accounting'
 import { useSupplierStore } from '@/stores/supplier'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { useAuthStore } from '@/stores/auth'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import { itemKey } from '@/utils/itemKey'
+import TaxDateInput from '@/components/tax/TaxDateInput.vue'
 import DppoDeductions from '@/components/tax/DppoDeductions.vue'
 import DppoForeignIncome from '@/components/tax/DppoForeignIncome.vue'
 import InvalidReturnInputs from '@/components/tax/InvalidReturnInputs.vue'
 import TaxLossLedger from '@/components/tax/TaxLossLedger.vue'
+import TaxAmountInput from '@/components/tax/TaxAmountInput.vue'
+import { amountProblem, returnAmountFields, RETURN_ROW_FIELDS, type AmountKind } from '@/utils/taxReturnAmounts'
 import ClosingEntriesMisclassified from '@/components/accounting/ClosingEntriesMisclassified.vue'
 import { taxApi, type TaxProfile, type TaxActivity, type TaxChild, type SpouseClaim, type OsvcMonth, type TaxFamilyIdentity, type TaxFamilyReveal } from '@/api/tax'
 import { taxEvidenceApi, type TaxEvidenceClosing, type TaxEvidenceAdjustment } from '@/api/taxEvidence'
 import { downloadApiFile } from '@/utils/downloadFile'
 import { PENDING_RESULT_CODE, resultDecisionLink } from '@/utils/resultDecisionLink'
 import { btnOutline, btnFilled, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
-import DateInput from '@/components/ui/DateInput.vue'
 import { closingProjectionLabelKey, closingProjectionSource, closingProjectionWarningLabelKey, type ClosingProjectionWarning } from '@/utils/closingProjection'
 
 const { t, te } = useI18n()
@@ -88,6 +92,9 @@ const podkladyPeriod = computed<{ starts_on: string; ends_on: string } | null>((
   return p ?? null
 })
 const saving = ref(false)
+/** Pokusy o zápis přiznání. I neúspěšné uložení mohlo změnit profil, načtení z jeho průběhu proto neplatí. */
+let savingRuns = 0
+watch(saving, (running) => { if (running) savingRuns++ }, { flush: 'sync' })
 const error = ref('')
 // Kód zobrazené chyby: chyby DPPO neziskové organizace (504) mají cestu do sekce DPPO neziskové.
 const errorCode = ref('')
@@ -123,12 +130,29 @@ const dirty = ref(false)
 // Obsah při načtení. `dirty` zapne už samotné naplnění formuláře, skutečné rozepsané změny pozná jen porovnání.
 let loadedInputs = ''
 let loadedProfile = ''
+function unreadableCount(): number {
+  // Označení odebraných řádků v sadách zůstává, počítají se jen řádky ve formuláři.
+  const rows = new Set(Object.entries(RETURN_ROW_FIELDS[type.value]).flatMap(([list, fields]) =>
+    ((inputs[list] ?? []) as AmountRow[]).flatMap(item => Object.keys(fields).map(field => rowKey(item, field)))))
+  const items = (['donation_items', 'manual_increase_items', 'manual_decrease_items'] as const)
+    .flatMap(list => ((inputs[list] ?? []) as object[]).filter(item => unreadableItems.has(item)))
+  return unreadableDates.size + items.length + [...unreadableFields].filter(key => !key.startsWith('row:') || rows.has(key)).length
+}
 function hasUnsavedEdits(): boolean {
-  return JSON.stringify(inputs) !== loadedInputs || (type.value === 'fo' && JSON.stringify(profile) !== loadedProfile)
+  // Nečitelný text hodnotu nezmění, ale obnova dat by ho zahodila.
+  return unreadableCount() > 0 || JSON.stringify(inputsToSave()) !== loadedInputs || (type.value === 'fo' && JSON.stringify(profile) !== loadedProfile)
 }
 const profile = reactive<Partial<TaxProfile>>({})
 const profileDirty = ref(false)
 const closing = ref<TaxEvidenceClosing | null>(null)
+let loadedClosing = ''
+function setClosing(loaded: TaxEvidenceClosing | null) {
+  closing.value = loaded
+  loadedClosing = JSON.stringify(loaded)
+}
+function hasUnsavedClosing(): boolean {
+  return unreadableClosingDates.size > 0 || JSON.stringify(closing.value) !== loadedClosing
+}
 const closingBusy = ref(false)
 const closingChecks = ['cash_journal_reviewed', 'non_cash_reviewed', 'fixed_assets_inventoried',
   'inventory_inventoried', 'receivables_inventoried', 'liabilities_inventoried',
@@ -185,6 +209,8 @@ function cashJournalLink(c: { key: string, value?: Record<string, unknown> | nul
 const isFinal = computed(() => state.value?.return.status === 'final')
 const computed_ = computed(() => state.value?.computed)
 const exportWarning = ref('')
+// Poslední známá daň nebo ztráta se od posledního zobrazení změnila. Uložení proběhlo, nejde o chybu.
+const knownChanged = ref(false)
 const warnings = computed(() => [...(state.value?.warnings ?? []), ...(exportWarning.value ? [exportWarning.value] : [])])
 const taxLosses = computed(() => (state.value as any)?.tax_losses ?? { losses: [], available_total: 0, suggested: 0, carry_years: 5 })
 
@@ -338,7 +364,33 @@ function blankInputs(): Record<string, any> {
   }
 }
 
-function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | null = null) {
+// Poslední známá daň a ztráta, které do prázdného pole předvyplnila aplikace. Dokud do pole uživatel nezasáhne,
+// neukládají se (null = odvodit): uložená částka platí za ruční a po novém podání by zůstala stará.
+// Zásah značku zruší, takže jde uložit i částka shodná s návrhem.
+const prefilledKnown = ref<Record<string, number>>({})
+function withoutPrefilled(form: Record<string, any>, prefilled: Record<string, number>): Record<string, any> {
+  const payload: Record<string, any> = { ...form }
+  for (const [key, value] of Object.entries(prefilled)) {
+    if (payload[key] === value) payload[key] = null
+  }
+  return payload
+}
+function inputsToSave(): Record<string, any> {
+  return withoutPrefilled(inputs, prefilledKnown.value)
+}
+/** Částky, proti kterým se počítá rozdíl. Prázdné pole je nula: finální přiznání bez známého základu nulu ukazuje, rozpracované ne. */
+function shownKnown(): string {
+  return JSON.stringify([inputs.last_known_tax, inputs.last_known_loss].map(v => Number(v) || 0))
+}
+
+/** Ohlásí změnu částky proti té, kterou stránka ukazovala. Trvalé upozornění je pod kontrolou, od tlačítek nemusí být vidět. */
+function noteKnownChange(before: string) {
+  knownChanged.value = variant.value === 'dodatecne' && shownKnown() !== before
+  if (knownChanged.value) toast.warning(t('taxReturn.last_known_changed'))
+}
+
+/** Obsah formuláře podle načteného přiznání. */
+function formFromServer(loaded: Record<string, unknown>, suggestedTax: number | null) {
   const base = blankInputs()
   const merged: Record<string, any> = { ...base }
   for (const k of Object.keys(base)) {
@@ -349,19 +401,68 @@ function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | n
   for (const k of Object.keys(loaded)) {
     if (k.endsWith('_paid_advances_auto') && typeof loaded[k] === 'number') merged[k] = loaded[k]
   }
+  const prefilled: Record<string, number> = {}
   if (variant.value === 'dodatecne' && merged.last_known_tax == null && suggestedTax != null) {
-    merged.last_known_tax = suggestedTax
+    merged.last_known_tax = prefilled.last_known_tax = suggestedTax
   }
   const suggestedLoss = state.value?.last_known_loss_suggested
   if (type.value === 'po' && variant.value === 'dodatecne' && merged.last_known_loss == null && suggestedLoss != null) {
-    merged.last_known_loss = suggestedLoss
+    merged.last_known_loss = prefilled.last_known_loss = suggestedLoss
   }
+  if (state.value?.podklady.accounting_decree === '504') { merged.nonprofit = JSON.parse(JSON.stringify(loaded.nonprofit ?? {})); merged.puz_to_registry = false }
+  return { form: merged, prefilled }
+}
+
+function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | null = null) {
+  const { form, prefilled } = formFromServer(loaded, suggestedTax)
   for (const k of Object.keys(inputs)) delete inputs[k]
   unreadableItems.clear()
-  if (state.value?.podklady.accounting_decree === '504') { merged.nonprofit = JSON.parse(JSON.stringify(loaded.nonprofit ?? {})); merged.puz_to_registry = false }
-  Object.assign(inputs, merged)
+  unreadableFields.clear()
+  prefilledKnown.value = prefilled
+  Object.assign(inputs, form)
   dirty.value = false
-  loadedInputs = JSON.stringify(inputs)
+  loadedInputs = JSON.stringify(inputsToSave())
+}
+
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+/** Porovnávací obsah pro {@link hasUnsavedEdits}: hodnoty ze serveru v pořadí klíčů formuláře. */
+function loadedLike(form: Record<string, any>, server: Record<string, any>): string {
+  return JSON.stringify(Object.fromEntries(Object.keys(form).map(key => [key, server[key]])))
+}
+/**
+ * Převezme nově načtené vstupy a rozepsané nechá být. Vrací true, když server mezitím změnil i pole, které uživatel
+ * upravil. Předvyplnění zaplacených záloh se za takovou změnu nepočítá.
+ */
+function mergeInputs(loaded: Record<string, unknown>, suggestedTax: number | null): boolean {
+  const { form, prefilled } = formFromServer(loaded, suggestedTax)
+  const server = withoutPrefilled(form, prefilled)
+  const before = JSON.parse(loadedInputs) as Record<string, any>
+  const mine = inputsToSave()
+  let conflict = false
+  for (const key of new Set([...Object.keys(form), ...Object.keys(mine)])) {
+    const advance = key.includes('_paid_advances')
+    // Předvyplnění a jeho zrušení ruční údaj nepřebíjí, cizí ruční zápis záloh ale střet je.
+    const prefill = key.endsWith('_auto') || (advance && (!form[key] || form[key + '_auto'] === form[key]))
+    // U nečitelného data a položky se neví, do kterého pole patří, chrání se proto všechna kromě záloh.
+    const edited = !sameValue(mine[key], before[key]) || unreadableFields.has(key)
+      || (!advance && unreadableCount() > 0)
+    if (edited) {
+      if (!prefill && !sameValue(server[key], before[key]) && !sameValue(server[key], mine[key])) {
+        conflict = true
+        // Původní hodnota zůstane k porovnání, jinak by další obnova střet už nepoznala.
+        server[key] = before[key]
+      }
+      continue
+    }
+    if (!sameValue(inputs[key], form[key])) {
+      if (key in form) inputs[key] = form[key]
+      else delete inputs[key]
+    }
+    if (key in prefilled) prefilledKnown.value[key] = prefilled[key]!
+    else delete prefilledKnown.value[key]
+  }
+  loadedInputs = loadedLike(inputsToSave(), server)
+  return conflict
 }
 
 // Rodná čísla rodiny (H28): profil je nese jen maskovaná. Plná hodnota se načte až
@@ -410,26 +511,47 @@ function toggleFamilyClear(person: TaxFamilyIdentity) {
   if (person.birth_number_clear) person.birth_number = ''
 }
 
-function hydrateProfile(loaded: Record<string, any>) {
-  familyReveal.value = null
-  familyRevealShown.value = false
-  for (const key of Object.keys(profile)) delete (profile as any)[key]
-  Object.assign(profile, loaded)
-  if (!Array.isArray(profile.activities)) profile.activities = []
-  if (!Array.isArray(profile.children)) profile.children = []
-  if (!Array.isArray(profile.osvc_months) || profile.osvc_months.length === 0) {
-    profile.osvc_months = Array.from({ length: 12 }, (_, i): OsvcMonth => ({
+function profileFromServer(loaded: Record<string, any>): Partial<TaxProfile> {
+  const form: Partial<TaxProfile> = { ...loaded }
+  if (!Array.isArray(form.activities)) form.activities = []
+  if (!Array.isArray(form.children)) form.children = []
+  if (!Array.isArray(form.osvc_months) || form.osvc_months.length === 0) {
+    form.osvc_months = Array.from({ length: 12 }, (_, i): OsvcMonth => ({
       month: i + 1, activity_status: 'main', social_participates: true,
       health_minimum_applies: true, state_insured: false, employed: false, new_osvc: false,
     }))
   }
+  return form
+}
+function hydrateProfile(loaded: Record<string, any>) {
+  familyReveal.value = null
+  familyRevealShown.value = false
+  for (const key of Object.keys(profile)) delete (profile as any)[key]
+  Object.assign(profile, profileFromServer(loaded))
   profileDirty.value = false
   loadedProfile = JSON.stringify(profile)
 }
+/** Totéž co {@link mergeInputs} pro daňový profil. Ten verzi záznamu nemá. */
+function mergeProfile(loaded: Record<string, any>) {
+  const server = profileFromServer(loaded) as Record<string, any>
+  const before = JSON.parse(loadedProfile) as Record<string, any>
+  const mine = profile as Record<string, any>
+  for (const key of new Set([...Object.keys(server), ...Object.keys(mine)])) {
+    if (!sameValue(mine[key], before[key]) || (key === 'children' && unreadableDates.size) || sameValue(mine[key], server[key])) continue
+    if (key in server) mine[key] = server[key]
+    else delete mine[key]
+  }
+  loadedProfile = loadedLike(mine, server)
+}
 
-async function loadClosing() {
-  if (type.value !== 'fo' || state.value?.podklady.accounting_mode !== 'tax_evidence') { closing.value = null; return }
-  try { closing.value = await taxEvidenceApi.closing(year.value) } catch { closing.value = null }
+async function loadClosing(keepEdits = false) {
+  if (keepEdits && hasUnsavedClosing()) return
+  if (type.value !== 'fo' || state.value?.podklady.accounting_mode !== 'tax_evidence') { setClosing(null); return }
+  const request = loadRequest
+  const loaded = await taxEvidenceApi.closing(year.value).catch(() => null)
+  // Během čekání mohl uživatel uzávěrku začít upravovat nebo přepnout rok.
+  if (keepEdits && (request !== loadRequest || hasUnsavedClosing())) return
+  setClosing(loaded)
 }
 
 // Nevypořádaný výsledek (931) se zapisuje v uzávěrce období; chyba přiznání nese jen rok.
@@ -442,6 +564,12 @@ async function load() {
   error.value = ''
   errorCode.value = ''
   exportWarning.value = ''
+  knownChanged.value = false
+  // Načtení formulář odpojí a nečitelné datum by z rozhodnutí zmizelo, konec by se pak uložil jako otevřený.
+  if (unreadableOverrideDates.size) {
+    editingOverrideId.value = null
+    toast.warning(t('taxReturn.override_closed'))
+  }
   try {
     const s = await taxReturnApi.get(type.value, year.value, variant.value, seqParam())
     if (request !== loadRequest) return
@@ -457,6 +585,49 @@ async function load() {
     state.value = null
   } finally {
     if (request === loadRequest) loading.value = false
+  }
+}
+
+/**
+ * Obnoví přiznání po akci, která ho na serveru změnila (uzávěrka, zálohy, evidence ztrát). Úplné načtení by odpojilo
+ * formulář a zahodilo rozepsané změny i nečitelný text, proto se při nich převezme jen to, co uživatel neupravil.
+ * `quiet` formulář nikdy neodpojí a dosavadní hlášku nesmaže. Patří k akcím, které samy nic nepředvyplnily: verzi přiznání mohly na serveru
+ * změnit taky, předpisy záloh se totiž párují s platbami při každém čtení.
+ */
+async function reloadAfterAction(quiet = false): Promise<void> {
+  if (!quiet && !hasUnsavedEdits() && !hasUnsavedClosing() && !unreadableOverrideDates.size) return load()
+  // Právě běžící uložení se počítá taky, jeho hláška musí zůstat.
+  const startRuns = savingRuns - (saving.value ? 1 : 0)
+  try {
+    for (;;) {
+      if (saving.value) await new Promise<void>((resolve) => { watch(saving, () => resolve(), { once: true }) })
+      // Přiznání se právě načítá (např. jiný rok), rozepsané změny patří k předchozímu.
+      if (loading.value || !state.value) return load()
+      const draft = state.value
+      const request = loadRequest
+      const runs = savingRuns
+      const fresh = await taxReturnApi.get(type.value, year.value, variant.value, seqParam())
+      if (request !== loadRequest) return
+      // Mezitím proběhlo nebo běží uložení, načtený stav už nemusí platit.
+      if (runs !== savingRuns || state.value !== draft) continue
+      if (fresh.return.status !== draft.return.status) return load()
+      const version = draft.return.row_version
+      const known = shownKnown()
+      state.value = fresh
+      // Se starou verzí server uložení odmítne, takže cizí změnu stejného pole nepřepíše.
+      if (mergeInputs(fresh.return.inputs, fresh.last_known_tax_suggested)) state.value.return.row_version = version
+      mergeProfile((fresh.podklady.profile as Record<string, any>) ?? {})
+      if (shownKnown() !== known) noteKnownChange(known)
+      if (!quiet) {
+        exportWarning.value = ''
+        // Chybu předchozí akce zruší jako úplné načtení. Hláška o neuložených polích i o uložení během obnovy platí dál.
+        if (startRuns === savingRuns && !unreadableCount() && !hasInvalidAmounts() && !hasInvalidItems()) error.value = errorCode.value = ''
+      }
+      await loadClosing(true)
+      return
+    }
+  } catch (e) {
+    showError(e)
   }
 }
 
@@ -486,8 +657,9 @@ async function save(): Promise<boolean> {
   saving.value = true
   error.value = ''
   errorCode.value = ''
-  if (hasInvalidItems()) {
-    error.value = t('taxReturn.item_error.not_saved')
+  const invalidFields = await hasUnreadableDates(unreadableDates) || hasInvalidAmounts()
+  if (invalidFields || hasInvalidItems()) {
+    error.value = t(invalidFields ? 'taxReturn.amount_error.not_saved' : 'taxReturn.item_error.not_saved')
     switchTab('upravy')
     saving.value = false
     return false
@@ -500,11 +672,14 @@ async function save(): Promise<boolean> {
       hydrateProfile(savedProfile as unknown as Record<string, any>)
       toast.success(t('tax.saved_for_year', { year: savedYear }))
     }
-    const s = await taxReturnApi.saveInputs(type.value, year.value, { ...inputs }, state.value.return.row_version, variant.value, seqParam())
+    const known = shownKnown()
+    const s = await taxReturnApi.saveInputs(type.value, year.value, inputsToSave(), state.value.return.row_version, variant.value, seqParam())
     if (request !== loadRequest || draft !== state.value) return false
     state.value = s
     hydrateInputs(s.return.inputs, s.last_known_tax_suggested)
     resetFilingPreview()
+    // Základ rozdílu mohlo mezitím změnit zaznamenané podání, uživatel ho musí vidět dřív, než přiznání uzamkne.
+    noteKnownChange(known)
     return true
   } catch (e: any) {
     if (request !== loadRequest) return false
@@ -535,8 +710,11 @@ async function finalize() {
   // Hláška předchozího pokusu (např. `tax_return_busy`) nesmí zablokovat opakování.
   error.value = ''
   errorCode.value = ''
-  if ((dirty.value || hasUnsavedEdits() || hasInvalidItems()) && !await save()) return
+  // Dodatečné se ukládá vždy: uložení načte aktuální základ rozdílu a odmítne souběžnou změnu konceptu.
+  if ((variant.value === 'dodatecne' || dirty.value || hasUnsavedEdits() || hasInvalidItems() || hasInvalidAmounts()) && !await save()) return
   if (!state.value || isFinal.value || loading.value) return
+  // Uložení ohlásilo změnu základu rozdílu.
+  if (knownChanged.value) return
   saving.value = true
   try {
     state.value = await taxReturnApi.finalize(type.value, year.value, state.value!.return.row_version, variant.value, seqParam(), state.value!.nonprofit_filing_proof_hash)
@@ -556,8 +734,10 @@ async function reopen() {
   error.value = ''
   errorCode.value = ''
   try {
+    const known = shownKnown()
     state.value = await taxReturnApi.reopen(type.value, year.value, state.value.return.row_version, variant.value, seqParam())
     hydrateInputs(state.value.return.inputs, state.value.last_known_tax_suggested)
+    noteKnownChange(known)
   } catch (e: any) {
     showError(e)
     if (needsReload(e)) await load()
@@ -659,22 +839,28 @@ function addClosingAdjustment() {
   closing.value?.adjustments.push({ adjustment_on: `${year.value}-12-31`, kind: 'section23_other',
     direction: 'neutral', amount: 0, description: '' } as TaxEvidenceAdjustment)
 }
+async function closingDatesReadable(): Promise<boolean> {
+  error.value = ''
+  errorCode.value = ''
+  if (await hasUnreadableDates(unreadableClosingDates)) error.value = t('taxReturn.closing_not_saved')
+  return error.value === ''
+}
 async function saveClosing() {
-  if (!closing.value) return
+  if (!closing.value || !await closingDatesReadable()) return
   closingBusy.value = true
-  try { closing.value = await taxEvidenceApi.saveClosing(year.value, closing.value, closing.value.row_version); await load() }
+  try { setClosing(await taxEvidenceApi.saveClosing(year.value, closing.value, closing.value.row_version)); await reloadAfterAction() }
   catch (e) { showError(e) } finally { closingBusy.value = false }
 }
 async function finalizeClosing() {
-  if (!closing.value) return
+  if (!closing.value || !await closingDatesReadable()) return
   closingBusy.value = true
-  try { closing.value = await taxEvidenceApi.finalizeClosing(year.value, closing.value.row_version); await load() }
+  try { setClosing(await taxEvidenceApi.finalizeClosing(year.value, closing.value.row_version)); await reloadAfterAction() }
   catch (e) { showError(e) } finally { closingBusy.value = false }
 }
 async function reopenClosing() {
   if (!closing.value) return
   closingBusy.value = true
-  try { closing.value = await taxEvidenceApi.reopenClosing(year.value, closing.value.row_version); await load() }
+  try { setClosing(await taxEvidenceApi.reopenClosing(year.value, closing.value.row_version)); await reloadAfterAction() }
   catch (e) { showError(e) } finally { closingBusy.value = false }
 }
 
@@ -703,29 +889,69 @@ const advances = ref<AdvanceSchedule[]>([])
 const advancesLoading = ref(false)
 const advancesBusy = ref(false)
 const advancesMsg = ref('')
+// Hlášku nemaže: volají ji i akce, které právě ohlásily výsledek. Maže ji každá nová akce sama.
+// Selhání načtení se k hlášce připojí, jinak by vedle úspěchu stálo jen „žádné předpisy“.
 async function loadAdvances() {
+  const current = sameAdvancesScope()
   advancesLoading.value = true
-  advancesMsg.value = ''
   try {
     const res = await taxReturnApi.advances(type.value, year.value)
+    if (!current()) return
     advances.value = res.schedules
     await loadOverridesOverview()
-  } catch { advances.value = [] } finally { advancesLoading.value = false }
+  } catch (e) {
+    if (!current()) return
+    advances.value = []
+    advancesMsg.value = [advancesMsg.value, apiErrorMessage(e)].filter(Boolean).join(' ')
+  } finally { advancesLoading.value = false }
+}
+/** Výsledek akce patří roku a typu, pro který začala; po přepnutí se už neukazuje. */
+function sameAdvancesScope(): () => boolean {
+  const [startedType, startedYear] = [type.value, year.value]
+  return () => type.value === startedType && year.value === startedYear
+}
+/** Společný průběh akcí se zálohami: smaže starou hlášku a chybu ukáže jen u roku, pro který akce začala. */
+async function runAdvancesAction(work: (current: () => boolean) => Promise<void>) {
+  const current = sameAdvancesScope()
+  advancesBusy.value = true
+  advancesMsg.value = ''
+  try {
+    await work(current)
+  } catch (e) { if (current()) advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+}
+async function reloadAdvances() {
+  advancesMsg.value = ''
+  await loadAdvances()
+  await reloadAfterAction(true)
 }
 async function generateAdvances() {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
-    await taxReturnApi.generateAdvances(type.value, year.value)
+  await runAdvancesAction(async current => {
+    // Předpisy vzniknou na následující rok, v tabulce zvoleného roku tedy vidět nejsou.
+    const target = year.value + 1
+    const counts = await taxReturnApi.generateAdvances(type.value, year.value)
+    if (current()) advancesMsg.value = generatedMessage(counts, target)
     await loadAdvances()
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+  })
+}
+function generatedMessage(counts: AdvanceGeneratedCounts, forYear: number): string {
+  // Server vrací počet podle výpočtu, i když jsou některé splatnosti už zaplacené a zůstaly beze změny.
+  const n = counts.tax + counts.social + counts.health
+  return n ? t('taxReturn.advances_generated', { year: forYear, n }) : t('taxReturn.advances_generated_none', { year: forYear })
 }
 async function matchAdvances() {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
+  await runAdvancesAction(async current => {
     const res = await taxReturnApi.matchAdvances(type.value, year.value)
-    const parts = [t('taxReturn.advances_matched', { n: res.matched })]
+    await loadAdvances()
+    if (!current()) return
+    // Zapsaná může být jen chyba obnovy předpisů, patří za výsledek.
+    const loadError = advancesMsg.value
+    const suggested = res.details.filter(d => d.suggested)
+    const banked = advances.value.filter(a => a.status === 'paid' && a.paid_source === 'bank')
+    const parts: string[] = []
+    // Platby páruje už otevření stránky, samotná nula by vypadala jako neúspěch.
+    if (res.matched || loadError) parts.push(t('taxReturn.advances_matched', { n: res.matched }))
+    else if (banked.length) parts.push(t('taxReturn.advances_matched_already', { n: banked.length }))
+    else if (!suggested.length) parts.push(t('taxReturn.advances_matched_none'))
     // F3: existující ruční hodnota se NEpřepisuje — návrh z banky se jen nabídne k ověření.
     if (res.skipped_existing.length) {
       const suggestions = res.skipped_existing
@@ -733,13 +959,22 @@ async function matchAdvances() {
         .join(', ')
       parts.push(t('taxReturn.advances_suggestion_kept', { list: suggestions }))
     }
-    if (res.details.some(d => d.amount_mismatch)) {
+    if (res.details.some(d => d.amount_mismatch && !d.suggested) || banked.some(a => a.match_confidence === 'uncertain')) {
       parts.push(t('taxReturn.advances_amount_mismatch'))
     }
-    advancesMsg.value = parts.join(' ')
-    await loadAdvances()
-    if (res.return_prefilled) await load()
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+    if (suggested.length) {
+      const list = suggested.map(d => t('taxReturn.advances_suggested_item', {
+        due: formatDate(d.due_date), expected: formatMoney(d.expected_amount, 'CZK'), paid: formatMoney(d.paid_amount, 'CZK'),
+      })).join('; ')
+      parts.push(t('taxReturn.advances_suggested', { list }))
+      // První záloha období (u kalendářního roku březnová) může mít předpis v tabulce předchozího roku.
+      if (!loadError && suggested.some(d => !advances.value.some(a => a.id === d.schedule_id))) {
+        parts.push(t('taxReturn.advances_suggested_previous', { previous: year.value - 1, year: year.value }))
+      }
+    }
+    advancesMsg.value = [...parts, loadError].filter(Boolean).join(' ')
+    await reloadAfterAction(!res.return_prefilled)
+  })
 }
 function advanceKindLabel(k: string): string {
   return t(`taxReturn.advance_kind_${k}`)
@@ -753,7 +988,7 @@ const overridesBusy = ref(false)
 const overridesMsg = ref('')
 // null = žádná editace; 0 = zakládá se nové rozhodnutí; >0 = upravuje se existující dle id.
 const editingOverrideId = ref<number | null>(null)
-const overrideForm = reactive<{ amount: number; periodicity: AdvancePeriodicity; effective_from: string; effective_to: string; note: string }>({
+const overrideForm = reactive<{ amount: number | ''; periodicity: AdvancePeriodicity; effective_from: string; effective_to: string; note: string }>({
   amount: 0, periodicity: 'quarterly', effective_from: '', effective_to: '', note: '',
 })
 async function loadOverridesOverview() {
@@ -765,7 +1000,18 @@ async function loadOverridesOverview() {
     allSchedules.value = res.schedules
   } catch { overridesList.value = []; allSchedules.value = [] } finally { overridesLoading.value = false }
 }
+const overrideUnreadable = ref(false)
+const unreadableOverrideDates = reactive(new Set<string>())
+/** Nový klíč formulář založí znovu, aby v něm nezůstal nečitelný text z předchozí úpravy. */
+const overrideFormKey = ref(0)
+function overrideAmountError(): string {
+  const key = amountProblem('advance', overrideForm.amount, overrideUnreadable.value)
+    || (overrideForm.amount === '' ? 'taxReturn.amount_error.required_advance' : '')
+  return key && t(key)
+}
 function openNewOverride() {
+  overrideUnreadable.value = false
+  overrideFormKey.value++
   editingOverrideId.value = 0
   overrideForm.amount = 0
   overrideForm.periodicity = 'quarterly'
@@ -774,6 +1020,8 @@ function openNewOverride() {
   overrideForm.note = ''
 }
 function openEditOverride(o: AdvanceOverride) {
+  overrideUnreadable.value = false
+  overrideFormKey.value++
   editingOverrideId.value = o.id
   overrideForm.amount = o.amount
   overrideForm.periodicity = o.periodicity
@@ -782,8 +1030,10 @@ function openEditOverride(o: AdvanceOverride) {
   overrideForm.note = o.note ?? ''
 }
 async function saveOverrideEntry() {
+  if (overrideForm.amount === '' || overrideAmountError() || unreadableOverrideDates.size) return
   overridesBusy.value = true
   overridesMsg.value = ''
+  advancesMsg.value = ''
   try {
     const body = {
       amount: overrideForm.amount,
@@ -801,17 +1051,20 @@ async function saveOverrideEntry() {
     editingOverrideId.value = null
     overridesMsg.value = t('taxReturn.advances_override_saved')
     await loadAdvances()
+    await reloadAfterAction(true)
   } catch (e) { overridesMsg.value = apiErrorMessage(e) } finally { overridesBusy.value = false }
 }
 async function deleteOverrideEntry(o: AdvanceOverride) {
   overridesBusy.value = true
   overridesMsg.value = ''
+  advancesMsg.value = ''
   try {
     const res = await taxReturnApi.deleteAdvanceOverrideEntry(type.value, year.value, o.id)
     overridesList.value = res.overrides
     allSchedules.value = res.schedules
     overridesMsg.value = t('taxReturn.advances_override_deleted')
     await loadAdvances()
+    await reloadAfterAction(true)
   } catch (e) { overridesMsg.value = apiErrorMessage(e) } finally { overridesBusy.value = false }
 }
 function scheduleStatusLabel(a: AdvanceSchedule): string {
@@ -822,58 +1075,60 @@ function scheduleStatusLabel(a: AdvanceSchedule): string {
 
 // #42 — vygenerovat předpisy PRO tento rok (z draftu min. roku / z rozhodnutí FÚ).
 async function generateAdvancesForPeriod() {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
-    await taxReturnApi.generateAdvancesForPeriod(type.value, year.value)
+  await runAdvancesAction(async current => {
+    const target = year.value
+    const counts = await taxReturnApi.generateAdvancesForPeriod(type.value, year.value)
+    if (current()) advancesMsg.value = generatedMessage(counts, target)
     await loadAdvances()
-    advancesMsg.value = t('taxReturn.advances_generated_period')
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+    await reloadAfterAction(true)
+  })
 }
 
 // Ruční úprava výše + potvrzení úhrad.
 const editingAmountId = ref<number | null>(null)
-const editAmountValue = ref(0)
+const editAmountValue = ref<number | ''>(0)
+const editAmountUnreadable = ref(false)
+function editAmountError(): string {
+  const key = amountProblem('advance', editAmountValue.value, editAmountUnreadable.value)
+  return key && t(key)
+}
 function startEditAmount(a: AdvanceSchedule) {
   editingAmountId.value = a.id
   editAmountValue.value = a.amount
+  editAmountUnreadable.value = false
 }
 async function saveEditAmount(a: AdvanceSchedule) {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
-    const res = await taxReturnApi.updateAdvanceAmount(type.value, year.value, a.id, editAmountValue.value)
+  if (editAmountError()) return
+  await runAdvancesAction(async current => {
+    const res = await taxReturnApi.updateAdvanceAmount(type.value, year.value, a.id, editAmountValue.value || 0)
+    if (!current()) return
     advances.value = res.schedules
     editingAmountId.value = null
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+  })
 }
 async function confirmAdvance(a: AdvanceSchedule) {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
+  await runAdvancesAction(async current => {
     const res = await taxReturnApi.confirmAdvance(type.value, year.value, a.id)
+    if (!current()) return
     advances.value = res.schedules
-    if (res.return_prefilled) await load()
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+    await reloadAfterAction(!res.return_prefilled)
+  })
 }
 async function unconfirmAdvance(a: AdvanceSchedule) {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
+  await runAdvancesAction(async current => {
     const res = await taxReturnApi.unconfirmAdvance(type.value, year.value, a.id)
-    advances.value = res.schedules
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+    if (current()) advances.value = res.schedules
+  })
 }
 async function confirmAllAdvances() {
-  advancesBusy.value = true
-  advancesMsg.value = ''
-  try {
+  await runAdvancesAction(async current => {
     const kind: AdvanceKind | undefined = type.value === 'po' ? 'tax' : undefined
     const res = await taxReturnApi.confirmAllAdvances(type.value, year.value, kind)
+    if (!current()) return
     advances.value = res.schedules
     advancesMsg.value = t('taxReturn.advances_confirmed_all', { n: res.confirmed })
-    if (res.return_prefilled) await load()
-  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
+    await reloadAfterAction(!res.return_prefilled)
+  })
 }
 
 // ── Featura A — rekonciliace proti PODANÉMU přiznání (upload EPO XML DPPDP9) ──
@@ -929,7 +1184,7 @@ function resetFilingPreview() {
   filedImportMsg.value = ''
   filedImportLoading.value = false
 }
-const filingDirty = computed(() => hasUnsavedEdits() || hasInvalidItems())
+const filingDirty = computed(() => hasUnsavedEdits() || hasInvalidItems() || hasInvalidAmounts())
 const canApplyFiling = computed(() => !!reconcileFile.value && !!filedImport.value && !filedImport.value.blocked
   && !filedImport.value.status && !filedImportApplying.value && !filedImportLoading.value && !loading.value
   && !saving.value && !filingDirty.value && !isFinal.value && auth.canWrite('reports'))
@@ -1032,14 +1287,18 @@ watch(yearSelectOptions, (opts) => {
   if (opts.length > 0 && !opts.some(o => o.value === year.value)) year.value = opts[0].value
 })
 watch([type, year, variant, dodatecneSeq], resetFilingPreview, { flush: 'sync' })
+// Předpisy jiného roku nesmí zůstat na obrazovce: akce nad tabulkou posílají už nový rok.
+watch([type, year], () => {
+  advancesMsg.value = ''
+  advances.value = []
+  editingAmountId.value = null
+})
 watch([type, year, variant], async () => { insurance.value = null; await load(); await loadOverridesOverview() })
 onMounted(async () => {
   try { periods.value = await accountingApi.listPeriods() } catch { /* účetní období nemusí být dostupná (tax_evidence) */ }
   await load()
   await loadOverridesOverview()
-  document.addEventListener('visibilitychange', onVisible)
 })
-onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible))
 
 // Předfinalizační kontrola (i blokující) závisí na kartách majetku a deníku, které se mění
 // jinde: po návratu na stránku (KeepAlive), do záložky prohlížeče nebo do záložky přiznání
@@ -1057,30 +1316,34 @@ async function refreshPrefinalize() {
     // Mezitím načtenému přiznání jiného roku nebo varianty výsledek nepatří.
     if (state.value !== draft || isFinal.value) return
     draft.prefinalize_check = check
-    if (!same()) return
+    const cleared = same()
+    // Základ dodatečného mění i podání zaznamenané jinde, jeho návrh a upozornění se proto načtou při každém návratu.
+    // Při jiné hlášce zůstane zobrazená částka, změnu pak ohlásí uložení.
+    if (!cleared && (variant.value !== 'dodatecne' || error.value !== '')) return
+    const current = () => cleared ? same() : state.value === draft && !saving.value && !loading.value
     // Kontrola daň znovu spočítala, důvod tedy pominul. Bez rozepsaných změn se načtou i nové částky, jinak vstupy zůstávají.
     // Načítá se bez `loading`, aby se neodpojila stránka s dalšími rozepsanými formuláři.
+    const known = shownKnown()
     if (!hasUnsavedEdits()) {
       const fresh = await taxReturnApi.get(type.value, year.value, variant.value, seqParam())
-      if (!same()) return
+      if (!current()) return
       if (!hasUnsavedEdits()) {
         state.value = fresh
         hydrateInputs(fresh.return.inputs, fresh.last_known_tax_suggested)
         hydrateProfile((fresh.podklady.profile as Record<string, any>) ?? {})
       }
     }
-    error.value = ''
-    errorCode.value = ''
+    if (cleared) {
+      error.value = ''
+      errorCode.value = ''
+    }
+    if (!hasUnsavedEdits() && shownKnown() !== known) noteKnownChange(known)
   } catch (e) {
     // Kontrola zůstane podle posledního načtení. Skončila-li jiným důvodem, původní už neplatí; výpadek hlášku nemění.
     if (same() && apiErrorCode(e) && ((e as { response?: { status?: number } }).response?.status ?? 400) < 500) showError(e)
   }
 }
-function onVisible() {
-  if (document.visibilityState === 'visible') void refreshPrefinalize()
-}
-let activatedOnce = false
-onActivated(() => { if (activatedOnce) void refreshPrefinalize(); activatedOnce = true })
+useReturnRefresh(() => { void refreshPrefinalize() })
 watch(activeTab, () => { void refreshPrefinalize() })
 
 type ItemList = 'manual_increase_items' | 'manual_decrease_items' | 'donation_items'
@@ -1119,20 +1382,57 @@ function itemError(list: ItemList, item: { amount?: unknown }): string {
   return t(({ donation_items: 'taxReturn.item_error.negative_donation', manual_increase_items: 'taxReturn.item_error.negative_increase',
     manual_decrease_items: 'taxReturn.item_error.negative_decrease' } as const)[list])
 }
+/** Pole mimo ruční položky s nečitelným textem: cesta ve vstupech, u § 10 klíč položky a pole. */
+const unreadableFields = reactive(new Set<string>())
+function markUnreadable(key: string, unreadable: boolean) {
+  if (unreadable) unreadableFields.add(key)
+  else unreadableFields.delete(key)
+}
+/** Datumová pole s nečitelným textem ({@link TaxDateInput}). Uzávěrka se ukládá zvlášť, proto má vlastní sadu. */
+const unreadableDates = reactive(new Set<string>())
+const unreadableClosingDates = reactive(new Set<string>())
+/** Zbylo po opuštění pole nečitelné datum? Při uložení může být kurzor ještě v poli; opuštění doplní dvouciferný rok a ukáže důvod. */
+async function hasUnreadableDates(fields: Set<string>): Promise<boolean> {
+  if (fields.size) (document.activeElement as HTMLElement | null)?.blur()
+  if (!fields.size) return false
+  await nextTick()
+  for (const message of editSection.value?.querySelectorAll('[data-testid=date-error]') ?? []) {
+    for (let box = message.closest('details'); box; box = box.parentElement?.closest('details') ?? null) box.open = true
+  }
+  return true
+}
+const editSection = ref<HTMLElement | null>(null)
+function amountMessage(kind: AmountKind, value: unknown, key: string): string {
+  const problem = amountProblem(kind, value, unreadableFields.has(key))
+  return problem && t(problem)
+}
+function fieldError(path: string): string {
+  const kind = returnAmountFields(type.value, variant.value)[path]
+  return kind ? amountMessage(kind, path.split('.').reduce<any>((value, key) => value?.[key], inputs), path) : ''
+}
+type AmountRow = Record<string, unknown>
+function rowKey(item: AmountRow, field: string): string {
+  return `row:${itemKey(item)}.${field}`
+}
+function rowError(list: string, item: AmountRow, field: string): string {
+  return amountMessage(RETURN_ROW_FIELDS[type.value][list]![field]!, item[field], rowKey(item, field))
+}
+function tooManyS10Items(): boolean {
+  const items = (inputs.s10_items ?? []) as AmountRow[]
+  return items.length > MAX_ITEMS && items.filter(item => Number(item.income) || Number(item.expenses) || item.kind_code || item.code || String(item.text ?? '').trim()).length > MAX_ITEMS
+}
+function hasInvalidAmounts(): boolean {
+  return Object.keys(returnAmountFields(type.value, variant.value)).some(path => fieldError(path) !== '')
+    || (type.value === 'fo' && tooManyS10Items())
+    || Object.entries(RETURN_ROW_FIELDS[type.value]).some(([list, fields]) => ((inputs[list] ?? []) as AmountRow[])
+      .some(item => Object.keys(fields).some(field => rowError(list, item, field) !== '')))
+}
 /** Prázdné řádky se neukládají, do počtu nepatří. */
 function tooManyItems(list: ItemList): boolean {
   const items = (inputs[list] ?? []) as { text?: string; amount?: unknown }[]
   return items.length > MAX_ITEMS && items.filter(item => Number(item.amount) || item.text?.trim()).length > MAX_ITEMS
 }
 
-/** Pole patří položce, ne pořadí: po odebrání řádku by jinak v sousedním poli zůstal cizí nečitelný text. */
-const itemKeys = new WeakMap<object, number>()
-let lastItemKey = 0
-function itemKey(item: object): number {
-  const raw = toRaw(item)
-  if (!itemKeys.has(raw)) itemKeys.set(raw, ++lastItemKey)
-  return itemKeys.get(raw)!
-}
 function listError(list: ItemList): string {
   if (!tooManyItems(list)) return ''
   if (list === 'donation_items') return t('taxReturn.item_error.too_many_donations')
@@ -1520,6 +1820,9 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
       </div>
 
       <!-- Warnings (společné) -->
+      <div v-if="knownChanged" role="status" class="bg-warning-50 border border-warning-500/40 rounded-md p-3 text-sm text-warning-700 mb-4" data-test="last-known-changed">
+        {{ t('taxReturn.last_known_changed') }}
+      </div>
       <div v-if="warnings.length" class="bg-warning-50 border border-warning-500/40 rounded-md p-3 text-sm text-warning-700 mb-4">
         <strong>{{ t('taxReturn.warnings') }}:</strong>
         <ul class="mt-1 list-disc list-inside">
@@ -1605,7 +1908,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
       </section>
 
       <!-- ── Tab: Úpravy a odpočty ── -->
-      <section v-show="activeTab === 'upravy'" class="space-y-4">
+      <section ref="editSection" v-show="activeTab === 'upravy'" class="space-y-4">
         <div v-if="isFinal" class="text-sm text-neutral-500">{{ t('taxReturn.locked_hint') }}</div>
         <section v-if="type === 'po' && state" class="bg-surface border border-neutral-200 rounded-lg p-4 space-y-3" data-testid="dppo-statement-pdf">
           <h3 class="text-sm font-semibold">{{ t('taxReturn.pdf_title') }}</h3>
@@ -1626,15 +1929,15 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           </div>
           <p v-if="!isFinal" class="text-xs text-neutral-500">{{ t('taxReturn.pdf_limit') }}</p>
         </section>
-        <fieldset :disabled="isFinal" class="space-y-4">
+        <fieldset :disabled="isFinal" class="min-w-0 space-y-4">
           <!-- Evidence daňových ztrát §34 (FO i PO) -->
           <TaxLossLedger :card="taxLosses" :type="type" :year="year" :disabled="isFinal"
-            @apply-suggestion="applyLossSuggestion" @saved="load" />
+            @apply-suggestion="applyLossSuggestion" @saved="reloadAfterAction()" />
           <template v-if="type === 'po'">
             <div class="bg-surface border border-neutral-200 rounded-lg p-4 space-y-3">
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <label class="text-sm">{{ t('taxReturn.loss_carryforward') }}
-                  <input type="number" v-model.number="inputs.loss_carryforward" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                  <TaxAmountInput v-model="inputs.loss_carryforward" :error="fieldError('loss_carryforward')" @unreadable="markUnreadable('loss_carryforward', $event)" /></label>
                 <!-- § 34 odst. 3: o.p.s. ztrátu neodečítá, kromě vysoké školy a poskytovatele zdravotních služeb. -->
                 <label v-if="state?.podklady?.legal_form === '141'" class="text-sm" data-testid="loss-exception-34-3">{{ t('taxReturn.loss_exception_34_3') }}
                   <select v-model="inputs.loss_exception_34_3" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md">
@@ -1644,29 +1947,29 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   </select>
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.loss_exception_34_3_hint') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.donations') }}
-                  <input type="number" v-model.number="inputs.donations" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" :disabled="(inputs.donation_items || []).length > 0" />
+                  <TaxAmountInput v-model="inputs.donations" :error="fieldError('donations')" @unreadable="markUnreadable('donations', $event)" :disabled="(inputs.donation_items || []).length > 0 && !fieldError('donations')" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.donations_hint_po') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.rnd_deduction') }}
-                  <input type="number" v-model.number="inputs.rnd_deduction" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" />
+                  <TaxAmountInput v-model="inputs.rnd_deduction" :error="fieldError('rnd_deduction')" @unreadable="markUnreadable('rnd_deduction', $event)" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.rnd_deduction_hint') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.education_deduction') }}
-                  <input type="number" v-model.number="inputs.education_deduction" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" />
+                  <TaxAmountInput v-model="inputs.education_deduction" :error="fieldError('education_deduction')" @unreadable="markUnreadable('education_deduction', $event)" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.education_deduction_hint') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.disabled_avg') }}
-                  <input type="number" step="0.01" v-model.number="inputs.disabled_employees_avg" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                  <TaxAmountInput step="0.01" v-model="inputs.disabled_employees_avg" :error="fieldError('disabled_employees_avg')" @unreadable="markUnreadable('disabled_employees_avg', $event)" /></label>
                 <label class="text-sm">{{ t('taxReturn.disabled_severe_avg') }}
-                  <input type="number" step="0.01" v-model.number="inputs.disabled_employees_severe_avg" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                  <TaxAmountInput step="0.01" v-model="inputs.disabled_employees_severe_avg" :error="fieldError('disabled_employees_severe_avg')" @unreadable="markUnreadable('disabled_employees_severe_avg', $event)" /></label>
                 <label class="text-sm">{{ t('taxReturn.stopped_execution_credit') }}
-                  <input type="number" v-model.number="inputs.stopped_execution_credit" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" />
+                  <TaxAmountInput v-model="inputs.stopped_execution_credit" :error="fieldError('stopped_execution_credit')" @unreadable="markUnreadable('stopped_execution_credit', $event)" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.stopped_execution_credit_hint') }}</span></label>
                 <label v-if="computed_?.summary?.partnership === 'ks'" class="text-sm">{{ t('taxReturn.general_partner_share_pct') }}
-                  <input type="number" min="0" max="100" step="0.01" v-model.number="inputs.general_partner_share_pct" :placeholder="'50'"
-                    class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" data-test="general-partner-share" />
+                  <TaxAmountInput min="0" max="100" step="0.01" v-model="inputs.general_partner_share_pct" :error="fieldError('general_partner_share_pct')"
+                    @unreadable="markUnreadable('general_partner_share_pct', $event)" :placeholder="'50'" data-test="general-partner-share" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.general_partner_share_pct_hint') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.tax_paid_advances') }}
-                  <input type="number" v-model.number="inputs.tax_paid_advances" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                  <TaxAmountInput v-model="inputs.tax_paid_advances" :error="fieldError('tax_paid_advances')" @unreadable="markUnreadable('tax_paid_advances', $event)" /></label>
                 <label class="text-sm">{{ t('taxReturn.filing_deadline') }}
-                  <DateInput v-model="inputs.filing_deadline" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" />
+                  <TaxDateInput v-model="inputs.filing_deadline" :unreadable="unreadableDates" data-testid="filing-deadline" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.filing_deadline_hint') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.bank_account') }}
                   <select v-model.number="inputs.bank_account_id" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md bg-surface">
@@ -1684,12 +1987,12 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 <div class="mt-3 grid gap-2 sm:grid-cols-3">
                   <label v-for="field in ['partner_education', 'partner_rnd', 'partner_credits']" :key="field" class="text-sm">
                     {{ t('taxReturn.' + field) }}
-                    <input v-model.number="inputs[field]" type="number" min="0" max="99999999999999" step="1" class="form-input w-full" />
+                    <TaxAmountInput v-model="inputs[field]" min="0" max="99999999999999" step="1" :error="fieldError(field)" @unreadable="markUnreadable(field, $event)" />
                   </label>
                 </div>
               </details>
               <DppoDeductions v-model:rnd="inputs.rnd_periods" v-model:education="inputs.education_periods" v-model:group="inputs.rnd_group"
-                :rnd-amount="Number(inputs.rnd_deduction)" :education-amount="Number(inputs.education_deduction)" :lines="computed_?.lines"
+                :rnd-amount="Number(inputs.rnd_deduction)" :education-amount="Number(inputs.education_deduction)" :lines="computed_?.lines" :unreadable-dates="unreadableDates"
                 :start="periodBound('starts_on') || year + '-01-01'" :end="periodBound('ends_on') || year + '-12-31'"
                 @apply="(kind, value) => inputs[kind + '_deduction'] = value" />
               <label v-if="state?.podklady.accounting_decree !== '504'" class="flex items-start gap-2 text-sm mt-3 cursor-pointer">
@@ -1771,45 +2074,45 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
             <DppoForeignIncome v-if="state?.podklady.accounting_decree !== '504' && computed_?.summary?.partnership !== 'vos'"
               v-model:exempt="inputs.foreign_exempt_items" v-model:states="inputs.foreign_tax_states"
               v-model:separate="inputs.separate_base_items" v-model:full="inputs.foreign_tax_full"
-              :line130="line130" @line130="setLine130" />
+              :line130="line130" @line130="setLine130" :item-key="itemKey" :row-error="rowError" :full-error="fieldError('foreign_tax_full')"
+              @unreadable="(row, field, unreadable) => markUnreadable(row ? rowKey(row, field) : field, unreadable)" />
           </template>
           <template v-else>
             <div class="bg-surface border border-neutral-200 rounded-lg p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
               <label class="text-sm">{{ t('taxReturn.s6_income') }}
-                <input type="number" v-model.number="inputs.s6_employment.income" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <TaxAmountInput v-model="inputs.s6_employment.income" :error="fieldError('s6_employment.income')" @unreadable="markUnreadable('s6_employment.income', $event)" /></label>
               <label class="text-sm">{{ t('taxReturn.s6_withholding') }}
-                <input type="number" v-model.number="inputs.s6_employment.withholding" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <TaxAmountInput v-model="inputs.s6_employment.withholding" :error="fieldError('s6_employment.withholding')" @unreadable="markUnreadable('s6_employment.withholding', $event)" /></label>
               <label class="text-sm">{{ t('taxReturn.s8_base') }}
-                <input type="number" v-model.number="inputs.s8_capital.base" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <TaxAmountInput v-model="inputs.s8_capital.base" :error="fieldError('s8_capital.base')" @unreadable="markUnreadable('s8_capital.base', $event)" /></label>
               <div></div>
               <label class="text-sm">{{ t('taxReturn.s9_income') }}
-                <input type="number" v-model.number="inputs.s9_rental.income" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <TaxAmountInput v-model="inputs.s9_rental.income" :error="fieldError('s9_rental.income')" @unreadable="markUnreadable('s9_rental.income', $event)" /></label>
               <label class="text-sm">{{ t('taxReturn.s9_expenses') }}
-                <input type="number" v-model.number="inputs.s9_rental.expenses" :disabled="inputs.s9_rental.expense_mode === 'pausal'"
-                  class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md disabled:bg-neutral-50 disabled:text-neutral-500" /></label>
+                <TaxAmountInput v-model="inputs.s9_rental.expenses" :error="fieldError('s9_rental.expenses')" @unreadable="markUnreadable('s9_rental.expenses', $event)" :disabled="inputs.s9_rental.expense_mode === 'pausal' && !fieldError('s9_rental.expenses')"
+                  class="disabled:bg-neutral-50 disabled:text-neutral-500" /></label>
               <label class="text-sm">{{ t('taxReturn.s9_expense_mode') }}
                 <select v-model="inputs.s9_rental.expense_mode" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md">
                   <option value="actual">{{ t('taxReturn.s9_expense_mode_actual') }}</option>
                   <option value="pausal">{{ t('taxReturn.s9_expense_mode_pausal') }}</option>
                 </select></label>
               <label class="text-sm">{{ t('taxReturn.s16a_separate_base') }}
-                <input type="number" v-model.number="inputs.s16a_separate_base" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" />
+                <TaxAmountInput v-model="inputs.s16a_separate_base" :error="fieldError('s16a_separate_base')" @unreadable="markUnreadable('s16a_separate_base', $event)" />
                 <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.s16a_separate_base_hint') }}</span></label>
               <div></div>
               <label class="text-sm">{{ t('taxReturn.loss_carryforward') }}
-                <input type="number" v-model.number="inputs.loss_carryforward" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" />
+                <TaxAmountInput v-model="inputs.loss_carryforward" :error="fieldError('loss_carryforward')" @unreadable="markUnreadable('loss_carryforward', $event)" />
                 <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.loss_carryforward_hint_fo') }}</span></label>
               <label class="text-sm">{{ t('taxReturn.tax_paid_advances') }}
-                <input type="number" v-model.number="inputs.tax_paid_advances" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <TaxAmountInput v-model="inputs.tax_paid_advances" :error="fieldError('tax_paid_advances')" @unreadable="markUnreadable('tax_paid_advances', $event)" /></label>
             </div>
             <div class="bg-surface border border-neutral-200 rounded-lg p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
               <label class="text-sm">{{ t('taxReturn.social_paid_advances') }}
-                <input type="number" v-model.number="inputs.social_paid_advances" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <TaxAmountInput v-model="inputs.social_paid_advances" :error="fieldError('social_paid_advances')" @unreadable="markUnreadable('social_paid_advances', $event)" /></label>
               <label class="text-sm">{{ t('taxReturn.health_paid_advances') }}
-                <input type="number" v-model.number="inputs.health_paid_advances" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <TaxAmountInput v-model="inputs.health_paid_advances" :error="fieldError('health_paid_advances')" @unreadable="markUnreadable('health_paid_advances', $event)" /></label>
               <label class="text-sm">{{ t('taxReturn.payroll_gross') }}
-                <input type="number" v-model.number="inputs.s7_payroll_gross" :placeholder="payrollGrossSuggested !== null ? String(payrollGrossSuggested) : ''"
-                  class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" />
+                <TaxAmountInput v-model="inputs.s7_payroll_gross" :error="fieldError('s7_payroll_gross')" @unreadable="markUnreadable('s7_payroll_gross', $event)" :placeholder="payrollGrossSuggested !== null ? String(payrollGrossSuggested) : ''" />
                 <span class="block text-[11px] text-neutral-400 mt-0.5">
                   {{ payrollGrossSuggested !== null
                     ? t('taxReturn.payroll_gross_hint_prefilled', { amount: formatMoney(payrollGrossSuggested, 'CZK') })
@@ -1839,7 +2142,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 <div><div class="text-sm font-semibold">{{ t('taxReturn.s10_items_title') }}</div>
                   <p class="text-xs text-neutral-500">{{ t('taxReturn.s10_items_hint') }}</p></div>
                 <button type="button" @click="addS10Item" class="h-9 px-3 rounded-md bg-primary-600 text-white text-sm whitespace-nowrap"><span aria-hidden="true">＋</span> {{ t('taxReturn.add_item') }}</button></div>
-              <div v-for="(item, index) in (inputs.s10_items || [])" :key="index" class="border border-neutral-200 rounded-md p-3 grid grid-cols-1 md:grid-cols-3 gap-2">
+              <div v-for="(item, index) in (inputs.s10_items || [])" :key="itemKey(item)" class="border border-neutral-200 rounded-md p-3 grid grid-cols-1 md:grid-cols-3 gap-2">
                 <label class="text-xs md:col-span-2">{{ t('taxReturn.s10_kind_code') }}
                   <select v-model="item.kind_code" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface"
                     :class="item.kind_code ? '' : 'border-danger-500'">
@@ -1852,13 +2155,14 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                     <option v-for="code in section10Codes" :key="code.code" :value="code.code">{{ code.code }} - {{ code.label }}</option>
                   </select></label>
                 <label class="text-xs md:col-span-3">{{ t('taxReturn.s10_kind') }}
-                  <input v-model="item.text" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" /></label>
+                  <input v-model="item.text" maxlength="255" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" /></label>
                 <label class="text-xs">{{ t('taxReturn.s10_income') }}
-                  <input type="number" v-model.number="item.income" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" /></label>
+                  <TaxAmountInput class="text-sm" v-model="item.income" :error="rowError('s10_items', item, 'income')" @unreadable="markUnreadable(rowKey(item, 'income'), $event)" /></label>
                 <label class="text-xs">{{ t('taxReturn.s10_expenses') }}
-                  <input type="number" v-model.number="item.expenses" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" /></label>
+                  <TaxAmountInput class="text-sm" v-model="item.expenses" :error="rowError('s10_items', item, 'expenses')" @unreadable="markUnreadable(rowKey(item, 'expenses'), $event)" /></label>
                 <button type="button" @click="inputs.s10_items.splice(index, 1)" class="self-end h-9 px-3 rounded-md border border-danger-500 text-danger-600 text-sm whitespace-nowrap"><span aria-hidden="true">×</span> {{ t('common.delete') }}</button>
               </div>
+              <p v-if="tooManyS10Items()" class="text-xs text-danger-500" data-testid="items-limit-error">{{ t('taxReturn.item_error.too_many') }}</p>
             </div>
 
             <div class="bg-surface border border-neutral-200 rounded-lg p-4 space-y-3">
@@ -1886,8 +2190,8 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
               <div class="flex flex-wrap items-center justify-between gap-2"><div class="text-sm font-semibold">{{ t('taxReturn.family_claims_title') }}</div>
                 <div class="flex flex-wrap gap-2"><button type="button" @click="addChild" class="h-9 px-3 rounded-md bg-primary-600 text-white text-sm whitespace-nowrap"><span aria-hidden="true">＋</span> {{ t('taxReturn.add_child') }}</button><button v-if="auth.canWrite('reports') && hasStoredFamilyBirthNumbers" type="button" @click="toggleFamilyReveal" :disabled="familyRevealing" class="h-9 px-3 rounded-md border border-neutral-300 text-neutral-700 text-sm whitespace-nowrap" data-test="tax-family-reveal">{{ familyRevealShown ? t('taxReturn.birth_number_hide') : t('taxReturn.birth_number_reveal') }}</button><button v-if="!profile.spouse_claim" type="button" @click="enableSpouse" class="h-9 px-3 rounded-md border border-primary-600 text-primary-700 text-sm whitespace-nowrap"><span aria-hidden="true">＋</span> {{ t('taxReturn.add_spouse') }}</button></div>
               </div>
-              <div v-for="(child, childIndex) in profile.children" :key="childIndex" class="border border-neutral-200 rounded-md p-3 space-y-2">
-                <div class="grid grid-cols-1 md:grid-cols-5 gap-2"><input v-model="child.first_name" :placeholder="t('taxReturn.first_name')" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><input v-model="child.last_name" :placeholder="t('taxReturn.last_name')" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><input v-model="child.birth_number" :placeholder="familyPlaceholder(child)" :disabled="child.birth_number_clear" autocomplete="off" data-test="tax-child-birth-number" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><DateInput v-model="child.birth_date" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><button type="button" @click="profile.children!.splice(childIndex, 1)" class="h-9 px-3 rounded-md border border-danger-500 text-danger-600 text-sm"><span aria-hidden="true">×</span> {{ t('common.delete') }}</button></div>
+              <div v-for="(child, childIndex) in profile.children" :key="itemKey(child)" class="border border-neutral-200 rounded-md p-3 space-y-2">
+                <div class="grid grid-cols-1 md:grid-cols-5 gap-2"><input v-model="child.first_name" :placeholder="t('taxReturn.first_name')" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><input v-model="child.last_name" :placeholder="t('taxReturn.last_name')" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><input v-model="child.birth_number" :placeholder="familyPlaceholder(child)" :disabled="child.birth_number_clear" autocomplete="off" data-test="tax-child-birth-number" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><TaxDateInput v-model="child.birth_date" :unreadable="unreadableDates" data-testid="child-birth-date" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><button type="button" @click="profile.children!.splice(childIndex, 1)" class="h-9 px-3 rounded-md border border-danger-500 text-danger-600 text-sm"><span aria-hidden="true">×</span> {{ t('common.delete') }}</button></div>
                 <div v-if="child.has_birth_number" class="flex flex-wrap items-center gap-2 text-xs text-neutral-600" data-test="tax-child-birth-number-status"><span>{{ t('taxReturn.birth_number_saved') }}: <span class="font-mono">{{ familyRevealed('child', child) ?? child.birth_number_masked }}</span></span><span v-if="child.birth_number_clear" class="text-warning-700">{{ t('taxReturn.birth_number_will_remove') }}</span><span v-else class="text-neutral-500">{{ t('taxReturn.birth_number_replace_hint') }}</span><button v-if="canEditFamily" type="button" @click="toggleFamilyClear(child)" class="underline text-primary-700" data-test="tax-child-birth-number-clear">{{ child.birth_number_clear ? t('taxReturn.birth_number_keep') : t('taxReturn.birth_number_remove') }}</button></div>
                 <div class="flex flex-wrap gap-4 text-xs"><label><input type="checkbox" v-model="child.shared_household_proved" /> {{ t('taxReturn.shared_household_proved') }}</label><label><input type="checkbox" v-model="child.other_parent_not_claimed_proved" /> {{ t('taxReturn.other_parent_proved') }}</label><label v-if="year >= 2027" :title="t('taxReturn.preschool_expenses_hint')">{{ t('taxReturn.preschool_expenses') }}<input type="number" min="0" v-model.number="child.preschool_expenses" data-test="tax-child-preschool-expenses" class="ml-2 h-8 w-32 px-2 border border-neutral-300 rounded-md" /></label></div>
                 <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-1"><label v-for="month in child.months" :key="month.month" class="border border-neutral-200 rounded p-1 text-[11px]"><input type="checkbox" v-model="month.claimed" /> {{ month.month }}. <select v-model.number="month.order" class="ml-1 border rounded bg-surface"><option :value="1">1.</option><option :value="2">2.</option><option :value="3">3.+</option></select><label class="ml-1"><input type="checkbox" v-model="month.ztpp" /> ZTP/P</label></label></div>
@@ -1917,21 +2221,22 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                     @click="closing[item.field][item.instrument] = item.value">{{ t('taxReturn.de_journal_apply') }}</button>
                 </div>
               </div>
-              <fieldset :disabled="closing.status === 'final'" class="space-y-4"><div class="grid grid-cols-1 md:grid-cols-2 gap-2"><label v-for="key in closingChecks" :key="key" class="text-xs"><input type="checkbox" v-model="closing.checklist[key]" /> {{ t('taxReturn.closing_check_' + key) }}</label></div>
+              <fieldset :disabled="closing.status === 'final'" class="min-w-0 space-y-4"><div class="grid grid-cols-1 md:grid-cols-2 gap-2"><label v-for="key in closingChecks" :key="key" class="text-xs"><input type="checkbox" v-model="closing.checklist[key]" /> {{ t('taxReturn.closing_check_' + key) }}</label></div>
                 <div class="overflow-x-auto"><table class="w-full min-w-[620px] text-xs"><thead><tr><th class="text-left">{{ t('taxReturn.closing_balance_kind') }}</th><th>{{ t('taxReturn.opening_balance') }}</th><th>{{ t('taxReturn.closing_balance') }}</th></tr></thead><tbody><tr v-for="key in closingBalanceKeys" :key="key" class="border-t border-neutral-100"><td>{{ t('taxReturn.closing_balance_' + key) }}</td><td><input type="number" v-model.number="closing.opening_balances[key]" class="h-8 w-full px-2 border border-neutral-300 rounded-md" /></td><td><input type="number" v-model.number="closing.closing_balances[key]" class="h-8 w-full px-2 border border-neutral-300 rounded-md" /></td></tr></tbody></table></div>
-                <div><div class="flex flex-wrap items-center justify-between gap-2 mb-2"><span class="text-sm font-medium">{{ t('taxReturn.non_cash_adjustments') }}</span><button type="button" @click="addClosingAdjustment" class="h-8 px-2 rounded-md border border-primary-600 text-primary-700 text-xs"><span aria-hidden="true">＋</span> {{ t('taxReturn.add_item') }}</button></div><div v-for="(adjustment, index) in closing.adjustments" :key="index" class="grid grid-cols-1 md:grid-cols-6 gap-2 mb-2"><DateInput v-model="adjustment.adjustment_on" class="h-9 px-2 border border-neutral-300 rounded-md text-xs" /><select v-model="adjustment.kind" class="h-9 px-2 border border-neutral-300 rounded-md text-xs bg-surface"><option v-for="kind in ['setoff','barter','in_kind_income','debt_forgiveness','private_use','shortage','damage','inventory','receivable','payable','section23_other']" :key="kind" :value="kind">{{ t('taxReturn.adjustment_' + kind) }}</option></select><select v-model="adjustment.direction" class="h-9 px-2 border border-neutral-300 rounded-md text-xs bg-surface"><option value="increase">{{ t('taxReturn.increase') }}</option><option value="decrease">{{ t('taxReturn.decrease') }}</option><option value="neutral">{{ t('taxReturn.neutral') }}</option></select><input type="number" v-model.number="adjustment.amount" class="h-9 px-2 border border-neutral-300 rounded-md text-xs" /><input v-model="adjustment.description" :placeholder="t('taxReturn.description')" class="h-9 px-2 border border-neutral-300 rounded-md text-xs" /><button type="button" @click="closing.adjustments.splice(index, 1)" class="h-9 px-2 border border-danger-500 text-danger-600 rounded-md text-xs"><span aria-hidden="true">×</span></button></div></div>
+                <div><div class="flex flex-wrap items-center justify-between gap-2 mb-2"><span class="text-sm font-medium">{{ t('taxReturn.non_cash_adjustments') }}</span><button type="button" @click="addClosingAdjustment" class="h-8 px-2 rounded-md border border-primary-600 text-primary-700 text-xs"><span aria-hidden="true">＋</span> {{ t('taxReturn.add_item') }}</button></div><div v-for="(adjustment, index) in closing.adjustments" :key="itemKey(adjustment)" class="grid grid-cols-1 md:grid-cols-6 gap-2 mb-2"><TaxDateInput v-model="adjustment.adjustment_on" :unreadable="unreadableClosingDates" data-testid="adjustment-date" class="h-9 px-2 border border-neutral-300 rounded-md text-xs" /><select v-model="adjustment.kind" class="h-9 px-2 border border-neutral-300 rounded-md text-xs bg-surface"><option v-for="kind in ['setoff','barter','in_kind_income','debt_forgiveness','private_use','shortage','damage','inventory','receivable','payable','section23_other']" :key="kind" :value="kind">{{ t('taxReturn.adjustment_' + kind) }}</option></select><select v-model="adjustment.direction" class="h-9 px-2 border border-neutral-300 rounded-md text-xs bg-surface"><option value="increase">{{ t('taxReturn.increase') }}</option><option value="decrease">{{ t('taxReturn.decrease') }}</option><option value="neutral">{{ t('taxReturn.neutral') }}</option></select><input type="number" v-model.number="adjustment.amount" class="h-9 px-2 border border-neutral-300 rounded-md text-xs" /><input v-model="adjustment.description" :placeholder="t('taxReturn.description')" class="h-9 px-2 border border-neutral-300 rounded-md text-xs" /><button type="button" @click="closing.adjustments.splice(index, 1)" class="h-9 px-2 border border-danger-500 text-danger-600 rounded-md text-xs"><span aria-hidden="true">×</span></button></div></div>
               </fieldset>
             </div>
             <p class="text-xs text-neutral-500">{{ t('taxReturn.fo_deductions_hint') }}</p>
           </template>
           <div v-if="variant === 'dodatecne'" class="bg-surface border border-neutral-200 rounded-lg p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
             <label class="text-sm">{{ t('taxReturn.last_known_tax') }}
-              <input type="number" v-model.number="inputs.last_known_tax" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+              <TaxAmountInput v-model="inputs.last_known_tax" :error="fieldError('last_known_tax')" @unreadable="markUnreadable('last_known_tax', $event)" @input="delete prefilledKnown.last_known_tax" data-testid="last-known-tax" />
+              <span v-if="type === 'fo'" class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.last_known_bonus_hint') }}</span></label>
             <label v-if="type === 'po'" class="text-sm">{{ t('taxReturn.last_known_loss') }}
-              <input type="number" min="0" v-model.number="inputs.last_known_loss" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" data-testid="last-known-loss" />
+              <TaxAmountInput v-model="inputs.last_known_loss" :error="fieldError('last_known_loss')" @unreadable="markUnreadable('last_known_loss', $event)" @input="delete prefilledKnown.last_known_loss" data-testid="last-known-loss" />
               <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.last_known_loss_hint') }}</span></label>
             <label class="text-sm">{{ t('taxReturn.d_zjist') }}
-              <DateInput v-model="inputs.d_zjist" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+              <TaxDateInput v-model="inputs.d_zjist" :unreadable="unreadableDates" data-testid="d-zjist" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
             <label class="block text-sm md:col-span-2">{{ t('taxReturn.amend_reason') }}
               <textarea v-model="inputs.amend_reason" rows="2" class="mt-1 w-full px-2 py-1 border border-neutral-300 rounded-md"></textarea></label>
           </div>
@@ -2405,7 +2710,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           <div class="flex items-center justify-between mb-1 flex-wrap gap-2">
             <h3 class="text-sm font-semibold">{{ t('taxReturn.advances_title') }}</h3>
             <div class="flex gap-2 flex-wrap">
-              <button type="button" @click="loadAdvances" :disabled="advancesLoading"
+              <button type="button" @click="reloadAdvances" :disabled="advancesLoading"
                 class="inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-sm border border-neutral-300 disabled:opacity-50 whitespace-nowrap">
                 {{ advances.length ? t('taxReturn.reload') : t('taxReturn.compute') }}
               </button>
@@ -2453,9 +2758,9 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   <td class="py-1.5 pr-2 font-mono">{{ a.due_date }}</td>
                   <td class="py-1.5 pr-2 text-right font-mono">
                     <template v-if="editingAmountId === a.id">
-                      <input type="number" v-model.number="editAmountValue"
-                        class="w-28 h-7 px-2 border border-neutral-300 rounded-md text-sm text-right" />
-                      <button type="button" @click="saveEditAmount(a)" :disabled="advancesBusy"
+                      <TaxAmountInput small v-model="editAmountValue" :error="editAmountError()" @unreadable="editAmountUnreadable = $event"
+                        class="w-28! text-right" :aria-label="t('taxReturn.advance_amount')" data-testid="edit-amount" />
+                      <button type="button" @click="saveEditAmount(a)" :disabled="advancesBusy || editAmountError() !== ''"
                         class="ml-1 text-xs text-primary-600">{{ t('common.save') }}</button>
                       <button type="button" @click="editingAmountId = null" class="ml-1 text-xs text-neutral-400">×</button>
                     </template>
@@ -2506,11 +2811,12 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           <p v-if="overridesMsg" class="text-xs text-primary-600 mb-2">{{ overridesMsg }}</p>
 
           <!-- Editor rozhodnutí (nové / úprava) -->
-          <div v-if="editingOverrideId !== null" class="mb-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 grid grid-cols-2 md:grid-cols-6 gap-2 items-end">
+          <form v-if="editingOverrideId !== null" :key="overrideFormKey" class="mb-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 grid grid-cols-2 md:grid-cols-6 gap-2 items-start"
+            data-testid="override-form" @submit.prevent="saveOverrideEntry">
             <label class="text-xs">{{ t('taxReturn.overrides_from') }}
-              <DateInput v-model="overrideForm.effective_from" class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm" /></label>
+              <TaxDateInput v-model="overrideForm.effective_from" :unreadable="unreadableOverrideDates" required class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm" /></label>
             <label class="text-xs">{{ t('taxReturn.overrides_to') }}
-              <DateInput v-model="overrideForm.effective_to" :placeholder="t('taxReturn.overrides_to_open')"
+              <TaxDateInput v-model="overrideForm.effective_to" :unreadable="unreadableOverrideDates" :placeholder="t('taxReturn.overrides_to_open')" data-testid="override-to"
                 class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm" /></label>
             <label class="text-xs">{{ t('taxReturn.advances_periodicity') }}
               <select v-model="overrideForm.periodicity" class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm">
@@ -2521,16 +2827,16 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
               </select>
             </label>
             <label class="text-xs">{{ t('taxReturn.advance_amount') }}
-              <input type="number" v-model.number="overrideForm.amount" class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm" /></label>
+              <TaxAmountInput small step="any" v-model="overrideForm.amount" :error="overrideAmountError()" @unreadable="overrideUnreadable = $event" data-testid="override-amount" /></label>
             <label class="text-xs md:col-span-2">{{ t('taxReturn.advances_override_note') }}
               <input type="text" v-model="overrideForm.note" maxlength="255" class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-sm" /></label>
             <div class="col-span-2 md:col-span-6 flex gap-2">
-              <button type="button" @click="saveOverrideEntry" :disabled="overridesBusy"
+              <button type="submit" :disabled="overridesBusy || overrideAmountError() !== ''"
                 class="h-8 px-3 rounded-md text-sm bg-primary-600 text-white disabled:opacity-50">{{ t('common.save') }}</button>
               <button type="button" @click="editingOverrideId = null" :disabled="overridesBusy"
                 class="h-8 px-3 rounded-md text-sm border border-neutral-300 disabled:opacity-50">{{ t('common.cancel') }}</button>
             </div>
-          </div>
+          </form>
 
           <!-- Tabulka rozhodnutí FÚ napříč roky -->
           <div v-if="overridesList.length" class="overflow-x-auto mb-5">

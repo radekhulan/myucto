@@ -199,14 +199,32 @@ final class TaxReturnRepository
     /**
      * Zapíše id posledního archivovaného podání (tax_submissions) k přiznání.
      * NEinkrementuje row_version (audit metadata, ne uživatelský vstup).
+     *
+     * Vazba bývá u staršího XML bez snímku jediný doklad, ke kterému dodatečnému patří. Než ji nové
+     * stažení přepíše, poznačí se pořadí k dosavadnímu XML v archivu.
      */
     public function setLastSubmission(int $supplierId, int $year, string $type, int $submissionId, string $variant = 'radne', int $variantSeq = 1): void
     {
+        $key = [$supplierId, $year, $this->normType($type), $this->normVariant($variant), $this->normSeq($variant, $variantSeq)];
+        $previous = $this->db->pdo()->prepare(
+            'SELECT last_submission_id FROM income_tax_returns
+              WHERE supplier_id = ? AND year = ? AND taxpayer_type = ? AND variant = ? AND variant_seq = ?'
+        );
+        $previous->execute($key);
+        $previousId = (int) $previous->fetchColumn();
+        if ($previousId !== 0 && $previousId !== $submissionId) {
+            // Samostatný příkaz: odeslání zamyká archiv před přiznáním, společný zámek by šel opačně.
+            $this->db->pdo()->prepare(
+                "UPDATE tax_submissions
+                    SET summary_json = JSON_SET(COALESCE(summary_json, '{}'), '$.variant', ?, '$.variant_seq', CAST(? AS INTEGER))
+                  WHERE id = ? AND supplier_id = ? AND JSON_VALUE(summary_json, '$.variant_seq') IS NULL"
+            )->execute([$key[3], $key[4], $previousId, $supplierId]);
+        }
         $stmt = $this->db->pdo()->prepare(
             'UPDATE income_tax_returns SET last_submission_id = ?
               WHERE supplier_id = ? AND year = ? AND taxpayer_type = ? AND variant = ? AND variant_seq = ?'
         );
-        $stmt->execute([$submissionId, $supplierId, $year, $this->normType($type), $this->normVariant($variant), $this->normSeq($variant, $variantSeq)]);
+        $stmt->execute([$submissionId, ...$key]);
     }
 
     /** @param array<string,mixed> $snapshot @param list<array<string,mixed>> $manifest @param list<string> $businessErrors */
@@ -375,12 +393,10 @@ final class TaxReturnRepository
     }
 
     /**
-     * Poslední známá daňová povinnost pro dodatečné přiznání dle §141 odst. 1 DŘ —
-     * NAPOSLEDY pravomocně stanovená daň, tedy z posledního FINALIZOVANÉHO přiznání
-     * téhož období v řetězu řádné → opravné → dodatečné č.1 → dodatečné č.2 → …
+     * Daňová povinnost z posledního FINALIZOVANÉHO přiznání téhož období, ať bylo podané,
+     * nebo ne, v řetězu řádné → opravné → dodatečné č.1 → dodatečné č.2 → …
      * Řadíme podle „pozdějšího v řetězu": dodatečné (nejvyšší seq) > opravné > řádné.
-     * Vrací null, když žádné finalizované nemáme — uživatel pak zadá poslední známou
-     * daň ručně.
+     * Vrací null, když žádné finalizované nemáme.
      *
      * `$currentBooksOnly` (výchozí): DPPO, které už neodpovídá účetnictví
      * ({@see \MyInvoice\Service\Tax\Return\DppoBooksFingerprint::assess()}: otisk uložený při
@@ -388,7 +404,8 @@ final class TaxReturnRepository
      * průvodce uzávěrkou pak navrhne daň dopočtenou z aktuálních knih. Rozdíl VH, který
      * zaokrouhlený základ ani daň nemění, přiznání nezneplatní. Dodatečné přiznání podle
      * § 141 DŘ potřebuje naopak naposledy stanovenou daň bez ohledu na pozdější změny
-     * účetnictví, proto volá s false.
+     * účetnictví a vychází z podaného přiznání ({@see \MyInvoice\Service\Tax\Return\LastKnownTaxBaseline}).
+     * S false tuhle metodu volá už jen dopočet finálního přiznání bez uloženého výpočtu.
      *
      * @param 'fo'|'po'|string $type
      */
@@ -402,7 +419,7 @@ final class TaxReturnRepository
             && \MyInvoice\Service\Tax\Return\DppoBooksFingerprint::isStale($this->assessRow($supplierId, $year, $row))) {
             return null;
         }
-        return $this->extractTax($row['computed'], $this->normType($type));
+        return self::snapshotTax($row['computed'], $this->normType($type));
     }
 
     /**
@@ -412,9 +429,30 @@ final class TaxReturnRepository
     public function findLastKnownLoss(int $supplierId, int $year): ?float
     {
         $row = $this->lastFinalizedComputed($supplierId, $year, 'po');
-        $summary = $row === null ? [] : (array) ($row['computed']['computed']['summary'] ?? []);
+        return $row === null ? null : self::snapshotLoss($row['computed']);
+    }
+
+    /** Daňová ztráta DPPO z uloženého výpočtu: ř. 220 absolutně, 0 = bez ztráty, null = výpočet základ nenese. */
+    public static function snapshotLoss(array $snapshot): ?float
+    {
+        $summary = (array) ($snapshot['computed']['summary'] ?? []);
         $base = $summary['base_after_partners'] ?? $summary['base'] ?? null;
         return $base === null ? null : round(max(0.0, -(float) $base), 2);
+    }
+
+    /** Uložený výpočet finalizace, ze které vzniklo XML s tímto otiskem. @return array<string,mixed>|null */
+    public function snapshotForXml(int $supplierId, int $year, string $type, string $xmlSha256): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT s.snapshot_json
+               FROM income_tax_returns r
+               JOIN income_tax_return_snapshots s ON s.supplier_id = r.supplier_id AND s.tax_return_id = r.id
+              WHERE r.supplier_id = ? AND r.year = ? AND r.taxpayer_type = ? AND s.xml_sha256 = ?
+              ORDER BY s.id DESC LIMIT 1'
+        );
+        $stmt->execute([$supplierId, $year, $this->normType($type), $xmlSha256]);
+        $json = $stmt->fetchColumn();
+        return $json === false ? null : $this->decode((string) $json);
     }
 
     /**
@@ -490,6 +528,23 @@ final class TaxReturnRepository
         return $row === false ? null : $this->cast($row);
     }
 
+    /** @return array<string,mixed>|null Poslední finalizované přiznání, které předchází dodatečnému č. `$seq`. */
+    public function findLastFinalizedBefore(int $supplierId, int $year, string $type, int $seq): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT ' . self::COLS . "
+               FROM income_tax_returns
+              WHERE supplier_id = ? AND year = ? AND taxpayer_type = ?
+                AND status = 'final' AND computed IS NOT NULL
+                AND (variant IN ('radne','opravne') OR variant_seq < ?)
+              ORDER BY FIELD(variant,'radne','opravne','dodatecne') DESC, variant_seq DESC, id DESC
+              LIMIT 1"
+        );
+        $stmt->execute([$supplierId, $year, $this->normType($type), $seq]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row === false ? null : $this->cast($row);
+    }
+
     /** @return array<string,mixed>|null Poslední finalizovaná varianta přiznání za období. */
     public function findLastFinalized(int $supplierId, int $year, string $type, ?int $excludeId = null, bool $currentRead = false): ?array
     {
@@ -552,7 +607,7 @@ final class TaxReturnRepository
      *
      * @param array<string,mixed> $snapshot
      */
-    private function extractTax(array $snapshot, string $type): ?float
+    public static function snapshotTax(array $snapshot, string $type): ?float
     {
         $result = (array) ($snapshot['computed'] ?? []);
         $summary = (array) ($result['summary'] ?? []);

@@ -86,7 +86,7 @@ final class DppoReconciliationService
         $inputs = $row !== null ? (array) $row['inputs'] : [];
 
         // Přiznání 504 se porovnává stejným výpočtem, jaký ukazuje koncept: s uloženými volbami a bez údajů, které už neplatí.
-        $draft = $this->service->nonprofitDraft($supplierId, $year, $inputs, $variant);
+        $draft = $this->service->nonprofitDraft($supplierId, $year, $inputs, $variant, $variantSeq);
         $gathered = $draft['podklady'] ?? $this->data->gather($supplierId, $year);
         $result = $draft['result'] ?? $this->calc->compute($gathered, $inputs, $const);
         $invalid = $draft['podklady']['invalid_inputs'] ?? [];

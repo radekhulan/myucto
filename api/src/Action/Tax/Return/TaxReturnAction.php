@@ -501,7 +501,7 @@ final class TaxReturnAction
         $rawAmount = $body['amount'] ?? null;
         if (!array_key_exists('amount', $body)
             || ($rawAmount !== null && $rawAmount !== '' && !is_numeric($rawAmount))) {
-            return Json::error($response, 'validation_failed', 'Chybí nebo není číslo: amount.', 400, ['fields' => ['amount' => 'required']]);
+            return Json::error($response, 'validation_failed', 'Chybí nebo není číslo: amount.', 400, ['fields' => ['amount' => ['required']]]);
         }
         $amount = (float) ($rawAmount ?? 0);
         return $this->run($response, fn () => $this->service->updateAdvanceAmount(
@@ -520,10 +520,8 @@ final class TaxReturnAction
             return $bad($response);
         }
         $body = (array) ($request->getParsedBody() ?? []);
-        $amount = isset($body['amount']) && $body['amount'] !== '' && $body['amount'] !== null ? (float) $body['amount'] : null;
-        $paidOn = isset($body['paid_on']) ? (string) $body['paid_on'] : null;
         return $this->run($response, fn () => $this->service->confirmAdvancePaid(
-            SupplierGuard::currentId($request), $year, $type, (int) ($args['scheduleId'] ?? 0), $amount, $paidOn
+            SupplierGuard::currentId($request), $year, $type, (int) ($args['scheduleId'] ?? 0), $body['amount'] ?? null, $body['paid_on'] ?? null
         ));
     }
 
@@ -570,7 +568,7 @@ final class TaxReturnAction
             return $bad($response);
         }
         return $this->run($response, fn () => $this->service->advanceOverridesOverview(
-            SupplierGuard::currentId($request), $type
+            SupplierGuard::currentId($request), $type, RequestAuthorization::actsAsSession($request)
         ));
     }
 
@@ -831,7 +829,7 @@ final class TaxReturnAction
         if (!in_array($type, ['fo', 'po'], true)) {
             return ['', 0, fn (Response $r) => Json::error($r, 'validation_failed', 'Neplatný typ přiznání (fo|po).', 400)];
         }
-        if ($year < 2020 || $year > 2050) {
+        if ($year < TaxReturnService::MIN_YEAR || $year > TaxReturnService::MAX_YEAR) {
             return [$type, 0, fn (Response $r) => Json::error($r, 'validation_failed', 'Neplatný rok.', 400)];
         }
         return [$type, $year, null];

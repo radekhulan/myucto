@@ -102,13 +102,24 @@ final class TaxReturnInputsRoundTripTest extends TestCase
         self::assertSame(126000.0, self::line($r['lines'], 290), '600 000 × 21 %.');
     }
 
-    /** Záporný/nesmyslný vstup se ořízne na nulu jako u ostatních částek. */
+    /** Pojistka za kontrolou vstupu: poslaný záporný nebo nečíselný odečet odmítne už uložení (TaxReturnInvalidAmountHttpTest). */
     public function testDeductionsAreCoercedToNonNegativeMoney(): void
     {
         $loaded = $this->saveAndLoad('po', ['rnd_deduction' => -5000, 'education_deduction' => 'abc']);
 
         self::assertSame(0.0, (float) $loaded['rnd_deduction']);
         self::assertSame(0.0, (float) $loaded['education_deduction']);
+    }
+
+    /** Zápor zaokrouhlený na 0,00 není daňový bonus a nesmí zůstat zápornou nulou. */
+    public function testRoundedLastKnownTaxIsPlainZero(): void
+    {
+        $method = new ReflectionMethod(TaxReturnService::class, 'sanitizeInputs');
+        $service = (new ReflectionClass(TaxReturnService::class))->newInstanceWithoutConstructor();
+        $stored = static fn (float $tax): string => (string) $method->invoke($service, 'fo', ['last_known_tax' => $tax], 'dodatecne')['last_known_tax'];
+
+        self::assertSame('0', $stored(-0.004));
+        self::assertSame('-15000', $stored(-15000.0));
     }
 
     /**
