@@ -962,7 +962,8 @@ Nedaňové náklady se u DPPO poznají podle příznaku **Daňová uznatelnost**
 [účtovém rozvrhu](66_Ucetni_osnova.md). Šablona rovnou označí jako nedaňové syntetiky
 **513** (reprezentace), **528** (ostatní sociální), **543** (dary), **545** (pokuty a
 penále), **549** (manka nad náhrady), **554** (účetní rezervy), **559** (účetní opravné
-položky). Analytiky **dědí** příznak ze syntetiky, a to při ručním založení i při importu z XLSX.
+položky), **579** (finanční opravné položky). Rozpuštění účetních rezerv a opravných položek nad jejich
+tvorbou v období (554, 559, 574 a 579 s nedaňovým příznakem) se vykáže na ř. 112. Analytiky **dědí** příznak ze syntetiky, a to při ručním založení i při importu z XLSX.
 Změníte ho v účtovém rozvrhu tlačítkem **Označit jako nedaňový** nebo **Označit jako daňový**
 ([§ 66.3](66_Ucetni_osnova.md#663-krok-za-krokem-zalozit-analytiku)), případně sloupcem
 `danove_uznatelny` v importu. Odpisy (551) a

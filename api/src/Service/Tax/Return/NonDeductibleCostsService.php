@@ -361,14 +361,17 @@ final class NonDeductibleCostsService
     }
 
     /**
-     * Rozpuštění účetních rezerv (554) a účetních opravných položek (559) převyšující jejich
-     * tvorbu v období, po účtových skupinách. V {@see sum()} by čistý kreditní obrat snížil
+     * Rozpuštění účetních rezerv (554, finanční 574) a účetních opravných položek (559,
+     * finanční 579) převyšující jejich tvorbu v období, po účtových skupinách. V {@see sum()} by čistý kreditní obrat snížil
      * ř. 40 DPPO, u rozpuštění rezervy nebo OP z minulých let i do záporu. Pokyny k DPPDP9
      * ale řádky 20 až 170 záporné nepřipouštějí a rozpuštění rezerv a OP, jejichž tvorba
      * nebyla daňovým nákladem, snižuje VH podle § 23 odst. 3 písm. c) bodu 3 ZDP na ř. 112.
-     * Volající přičte vrácenou částku k ř. 40 a vykáže ji na ř. 112; základ daně se nemění.
+     * Volající přičte vrácenou částku k ř. 40 ve stejné skupině a vykáže ji na ř. 112; základ
+     * daně se nemění.
+     *
+     * @return array<string,float> účtová skupina (55, 57) → Kč
      */
-    public function provisionReleases(int $supplierId, string $startsOn, string $endsOn): float
+    public function provisionReleasesByGroup(int $supplierId, string $startsOn, string $endsOn): array
     {
         $stmt = $this->db->pdo()->prepare(
             "WITH RECURSIVE " . JournalTaxOrigin::cte($supplierId) . " SELECT SUBSTR(a.account_code, 1, 3) AS grp,
@@ -384,15 +387,26 @@ final class NonDeductibleCostsService
                 AND e.entry_date BETWEEN ? AND ?
                 AND " . JournalTaxOrigin::includedSql() . "
                 AND a.account_type = 'expense'
-                AND (a.account_code LIKE '554%' OR a.account_code LIKE '559%')
+                AND (a.account_code LIKE '554%' OR a.account_code LIKE '559%'
+                     OR a.account_code LIKE '574%' OR a.account_code LIKE '579%')
                 AND " . self::predicate() . "
            GROUP BY SUBSTR(a.account_code, 1, 3)"
         );
         $stmt->execute([$supplierId, $startsOn, $endsOn, ClosingSourceId::STOCK_SLOT_BASE]);
-        $release = 0.0;
+        $releases = [];
         foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
-            $release += max(0.0, -round((float) $row['c'], 2));
+            $release = -round((float) $row['c'], 2);
+            if ($release > 0.0) {
+                $group = substr((string) $row['grp'], 0, 2);
+                $releases[$group] = round(($releases[$group] ?? 0.0) + $release, 2);
+            }
         }
-        return round($release, 2);
+        return $releases;
+    }
+
+    /** Úhrn {@see provisionReleasesByGroup()}. */
+    public function provisionReleases(int $supplierId, string $startsOn, string $endsOn): float
+    {
+        return round(array_sum($this->provisionReleasesByGroup($supplierId, $startsOn, $endsOn)), 2);
     }
 }
