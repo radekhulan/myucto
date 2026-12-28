@@ -587,6 +587,38 @@ final class PohodaTaxEvidenceImportTest extends TestCase
         self::assertSame([SyntheticPohodaExport::PURCHASE_PARTLY_BY_CASH], $protocol->listOf('converter_coverage_partial'), $this->explain($protocol));
     }
 
+    /**
+     * Dobropis od dodavatele: vyplacený už pokladním dokladem zadaným v MyÚčtu se podruhé
+     * neuhradí a vyšší vratka z POHODY se ohlásí jako přeplatek.
+     */
+    public function testPurchaseCreditNoteRemainderAndOverpaymentFollowItsSign(): void
+    {
+        $dir = SyntheticPohodaExport::writeTaxEvidence($this->tmp);
+        SyntheticPohodaExport::withPurchaseCreditPaidByCash($dir, 1000.0);
+        $cash = $dir . '/28_pokladna.xml';
+        rename($cash, $cash . '.bak');
+        $supplierId = $this->supplier();
+        self::assertFalse($this->importer->run($supplierId, $this->userId, PohodaExport::open($dir), false)->hasErrors());
+        rename($cash . '.bak', $cash);
+        $credit = (int) $this->row('SELECT id FROM purchase_invoices WHERE supplier_id = ? AND varsymbol = ?', [$supplierId, SyntheticPohodaExport::PURCHASE_CREDIT_BY_CASH])['id'];
+        $this->ownCash($supplierId, 'purchase_payment', '2026-03-01');
+        $this->db->pdo()->prepare("UPDATE cash_documents SET purchase_invoice_id = ?, total_amount = 1000 WHERE supplier_id = ?")->execute([$credit, $supplierId]);
+
+        $protocol = $this->importer->run($supplierId, $this->userId, PohodaExport::open($dir), false, relinkOnly: true);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertSame([SyntheticPohodaExport::PURCHASE_CREDIT_BY_CASH], $protocol->listOf('already_paid'), $this->explain($protocol));
+
+        $second = $this->supplier();
+        $dir = SyntheticPohodaExport::writeTaxEvidence($this->tmp . '/druha');
+        SyntheticPohodaExport::withPurchaseCreditPaidByCash($dir, 600.0, 900.0);
+        $protocol = $this->importer->run($second, $this->userId, PohodaExport::open($dir), false);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertSame([], $protocol->listOf('already_paid'));
+        self::assertSame([SyntheticPohodaExport::PURCHASE_CREDIT_BY_CASH], $protocol->listOf('overpaid_after_link'), $this->explain($protocol));
+        $row = $this->row('SELECT status, paid_amount_invoice_ccy AS paid FROM purchase_invoices WHERE supplier_id = ? AND varsymbol = ?', [$second, SyntheticPohodaExport::PURCHASE_CREDIT_BY_CASH]);
+        self::assertSame(['paid', 1500.0], [$row['status'], (float) $row['paid']]);
+    }
+
     /** Tržba zadaná v MyÚčtu jako pokladní doklad „ostatní" zařazený v peněžním deníku určuje hranici vlastní pokladny. */
     public function testClassifiedOtherCashDocumentSetsCutoff(): void
     {

@@ -9,6 +9,8 @@ use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\StockReportService;
 use MyInvoice\Repository\TaxConstantsRepository;
+use MyInvoice\Support\Sql\IssuedSettledExpr;
+use MyInvoice\Support\Sql\PurchaseSettledExpr;
 
 /**
  * Podklady pro přechodový můstek §7b → §24 ZDP (příloha č. 3 zákona o daních z
@@ -110,12 +112,9 @@ final class TransitionReportService
         // součtu plateb do toho data; faktury BEZ žádného řádku (legacy okrajový
         // případ) padnou na fallback dle status='paid'+paid_at, ať se nikdy
         // netiše nezapočtou jako neuhrazené, když ve skutečnosti zaplacené jsou.
-        $paidBefore = "
-            IF(EXISTS (SELECT 1 FROM invoice_payments ip WHERE ip.invoice_id = i.id),
-               COALESCE((SELECT SUM(ip.amount) FROM invoice_payments ip
-                          WHERE ip.invoice_id = i.id AND ip.paid_on <= ?), 0),
-               IF(i.status = 'paid' AND i.paid_at IS NOT NULL AND i.paid_at <= ?, i.amount_to_pay, 0))
-        ";
+        // Úhrada dobropisu se eviduje kladně, k záporné částce k úhradě se proto odečítá
+        // se znaménkem dokladu; vrácené peníze úhradu snižují (IssuedSettledExpr).
+        $paidBefore = self::receivedAsOfSql();
         $sql = "
             SELECT t.id, t.doc_no, t.partner, t.currency, t.exchange_rate, t.issue_date, t.due_date,
                    t.amount_to_pay, t.paid_before, t.import_amount_to_pay_czk,
@@ -135,33 +134,32 @@ final class TransitionReportService
                    AND i.invoice_type NOT IN ('proforma','rent_calendar','advance_calendar')
                    AND i.issue_date <= ?
               ) t
-             WHERE t.invoice_type NOT IN ('invoice', 'proforma', 'tax_document')
+             WHERE (t.invoice_type NOT IN ('invoice', 'proforma', 'tax_document') AND ABS(t.amount_to_pay - t.paid_before) >= 0.005)
                 OR t.amount_to_pay - t.paid_before > 0
           ORDER BY t.issue_date, t.id
         ";
         $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute([$asOf, $asOf, $supplierId, $asOf]);
+        $stmt->execute([$asOf, $asOf, $asOf, $asOf, $supplierId, $asOf]);
         return $this->mapRows($stmt->fetchAll(\PDO::FETCH_ASSOC), $asOf);
     }
 
     /**
-     * Závazky NEUHRAZENÉ K DATU `$asOf` — PF nemá historii dílčích úhrad (na
-     * rozdíl od faktur), ale má `paid_at` datum úhrady celé PF, takže stav k
-     * `$asOf` lze rekonstruovat: `status='paid'` se počítá jako neuhrazený
-     * zpětně k `$asOf`, pokud k úhradě došlo AŽ PO `$asOf`.
+     * Závazky NEUHRAZENÉ K DATU `$asOf`: `status='paid'` se počítá jako neuhrazený zpětně
+     * k `$asOf`, pokud k úhradě došlo AŽ PO `$asOf`. Částečné úhrady (banka, pokladna,
+     * zápočty) se berou k témuž dni, v měně dokladu a se znaménkem ({@see PurchaseSettledExpr}):
+     * vratka od dodavatele závazek zvyšuje a nevyplacený přijatý dobropis závazky snižuje,
+     * stejně jako vydaný dobropis snižuje pohledávky.
      *
      * @return list<array{id:int,doc_no:string,vendor_doc_no:string,partner:string,currency:string,amount:float,amount_czk:float,issue_date:string,due_date:string}>
      */
     private function unpaidPayables(int $supplierId, string $asOf): array
     {
+        $open = self::openPayableSql();
         $sql = "
             SELECT pi.id, COALESCE(NULLIF(pi.varsymbol, ''), pi.vendor_invoice_number, '') AS doc_no,
                    COALESCE(pi.vendor_invoice_number, '') AS vendor_doc_no, COALESCE(v.company_name, '') AS partner,
                    COALESCE(cur.code, 'CZK') AS currency,
-                   GREATEST(COALESCE(pi.amount_to_pay, pi.total_with_vat, 0) - pi.settled_outside_amount -
-                     COALESCE((SELECT SUM(pm.amount) FROM payment_matches pm
-                                JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
-                               WHERE pm.purchase_invoice_id = pi.id AND bt.posted_at <= ?), 0), 0) AS amount,
+                   {$open} AS amount,
                    pi.exchange_rate,
                    pi.issue_date, pi.due_date
               FROM purchase_invoices pi
@@ -172,11 +170,42 @@ final class TransitionReportService
                AND pi.document_kind NOT IN ('advance', 'tax_document')
                AND (pi.status != 'paid' OR pi.paid_at IS NULL OR pi.paid_at > ?)
                AND pi.issue_date <= ?
+            HAVING amount <> 0
           ORDER BY pi.issue_date, pi.id
         ";
         $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute([$asOf, $supplierId, $asOf, $asOf]);
+        $stmt->execute([...array_fill(0, substr_count($open, '?'), $asOf), $supplierId, $asOf, $asOf]);
         return $this->mapRows($stmt->fetchAll(\PDO::FETCH_ASSOC), $asOf);
+    }
+
+    /** Uhrazeno na vydaném dokladu (`i`) k rozhodnému dni se znaménkem dokladu. Všechny placeholdery jsou rozhodný den. */
+    public static function receivedAsOfSql(): string
+    {
+        return "IF(EXISTS (SELECT 1 FROM invoice_payments ip WHERE ip.invoice_id = i.id),
+                   IF(i.total_with_vat < 0, -1, 1) * " . IssuedSettledExpr::paid('i', true) . ",
+                   IF(i.status = 'paid' AND i.paid_at IS NOT NULL AND i.paid_at <= ?, i.amount_to_pay, 0))";
+    }
+
+    /** Otevřená část přijatého dokladu (`pi`, měna `cur`) k rozhodnému dni. Všechny placeholdery jsou rozhodný den. */
+    public static function openPayableSql(): string
+    {
+        $toPay = 'COALESCE(pi.amount_to_pay, pi.total_with_vat, 0)';
+        return "IF({$toPay} < 0, -1, 1) * GREATEST(IF({$toPay} < 0, -1, 1) * ({$toPay}
+                  - " . PurchaseSettledExpr::outsideSettledAsOf('pi') . ' - ' . self::purchasePaidAsOfSql()
+            . ' - (' . PurchaseSettledExpr::offsetSettledAsOf('pi') . ')), 0)';
+    }
+
+    /** Úhrady přijatého dokladu (`pi`, měna `cur`) bankou a pokladnou k rozhodnému dni, vratka záporně. DVA placeholdery. */
+    private static function purchasePaidAsOfSql(): string
+    {
+        return "(COALESCE((SELECT SUM(" . PurchaseSettledExpr::bankAmountSql('pm', 'bt', 'bs', 'pi', 'cur') . ")
+                             FROM payment_matches pm
+                             JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
+                             JOIN bank_statements bs ON bs.id = bt.statement_id
+                            WHERE pm.supplier_id = pi.supplier_id AND pm.purchase_invoice_id = pi.id AND bt.posted_at <= ?), 0)
+               + COALESCE((SELECT SUM(" . PurchaseSettledExpr::cashAmountSql('cd', 'pi', 'cur') . ")
+                             FROM cash_documents cd
+                            WHERE cd.supplier_id = pi.supplier_id AND cd.purchase_invoice_id = pi.id AND cd.status = 'posted' AND cd.issue_date <= ?), 0))";
     }
 
     /**
@@ -226,25 +255,27 @@ final class TransitionReportService
         $stmt = $this->db->pdo()->prepare(
             "SELECT pi.id, COALESCE(NULLIF(pi.varsymbol,''), pi.vendor_invoice_number,'') doc_no,
                     COALESCE(pi.vendor_invoice_number,'') vendor_doc_no, COALESCE(v.company_name,'') partner,
-                    COALESCE(c.code,'CZK') currency, pi.exchange_rate,
+                    COALESCE(cur.code,'CZK') currency, pi.exchange_rate,
                     pi.issue_date, pi.due_date,
-                    CASE WHEN COUNT(bt.id) > 0 THEN SUM(CASE WHEN bt.id IS NOT NULL THEN pm.amount ELSE 0 END)
+                    CASE WHEN EXISTS (SELECT 1 FROM payment_matches hpm JOIN bank_transactions hbt ON hbt.id = hpm.bank_transaction_id
+                                       WHERE hpm.supplier_id = pi.supplier_id AND hpm.purchase_invoice_id = pi.id AND hbt.posted_at <= ?)
+                           OR EXISTS (SELECT 1 FROM cash_documents hcd
+                                       WHERE hcd.supplier_id = pi.supplier_id AND hcd.purchase_invoice_id = pi.id AND hcd.status = 'posted' AND hcd.issue_date <= ?)
+                         THEN " . self::purchasePaidAsOfSql() . "
                          WHEN pi.paid_at IS NOT NULL AND pi.paid_at <= ?
                          THEN COALESCE(pi.amount_to_pay, pi.total_with_vat, 0)
                          ELSE 0 END amount
                FROM purchase_invoices pi
-          LEFT JOIN clients v ON v.id=pi.vendor_id LEFT JOIN currencies c ON c.id=pi.currency_id
-          LEFT JOIN payment_matches pm ON pm.purchase_invoice_id=pi.id
-          LEFT JOIN bank_transactions bt ON bt.id=pm.bank_transaction_id AND bt.posted_at <= ?
+          LEFT JOIN clients v ON v.id=pi.vendor_id LEFT JOIN currencies cur ON cur.id=pi.currency_id
               WHERE pi.supplier_id=? AND pi.document_kind='advance' AND pi.is_fixed_asset=0
                 AND pi.issue_date<=? AND NOT EXISTS (SELECT 1 FROM purchase_invoices f WHERE f.advance_purchase_invoice_id=pi.id)
                 -- Záloha vyúčtovaná fakturou s víc zálohami (PurchaseAdvanceLinks) taky není otevřená.
                 AND NOT EXISTS (SELECT 1 FROM purchase_advance_deductions lnk
                                  WHERE lnk.supplier_id=pi.supplier_id AND lnk.advance_invoice_id=pi.id
                                    AND lnk.source='" . \MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks::SOURCE . "')
-           GROUP BY pi.id HAVING amount > 0"
+             HAVING amount > 0"
         );
-        $stmt->execute([$asOf, $asOf, $supplierId, $asOf]);
+        $stmt->execute([$asOf, $asOf, $asOf, $asOf, $asOf, $supplierId, $asOf]);
         return $this->mapRows($stmt->fetchAll(\PDO::FETCH_ASSOC), $asOf);
     }
 
@@ -253,14 +284,14 @@ final class TransitionReportService
         $stmt = $this->db->pdo()->prepare(
             "SELECT i.id, COALESCE(i.varsymbol,'') doc_no, COALESCE(cl.company_name,'') partner,
                     COALESCE(c.code,'CZK') currency, i.exchange_rate, i.amount_to_pay, i.import_amount_to_pay_czk,
-                    i.issue_date, i.due_date, COALESCE(SUM(ip.amount),0) amount
-               FROM invoices i JOIN invoice_payments ip ON ip.invoice_id=i.id AND ip.paid_on<=?
+                    i.issue_date, i.due_date, " . IssuedSettledExpr::paid('i', true) . " amount
+               FROM invoices i
           LEFT JOIN clients cl ON cl.id=i.client_id LEFT JOIN currencies c ON c.id=i.currency_id
               WHERE i.supplier_id=? AND i.invoice_type='proforma' AND i.issue_date<=?
                 AND NOT EXISTS (SELECT 1 FROM invoices f WHERE f.parent_invoice_id=i.id AND f.invoice_type='invoice')
-           GROUP BY i.id HAVING amount > 0"
+             HAVING amount > 0"
         );
-        $stmt->execute([$asOf, $supplierId, $asOf]);
+        $stmt->execute([$asOf, $asOf, $asOf, $supplierId, $asOf]);
         return $this->mapRows($stmt->fetchAll(\PDO::FETCH_ASSOC), $asOf);
     }
 

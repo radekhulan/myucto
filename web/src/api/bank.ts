@@ -274,6 +274,8 @@ export interface BankTransaction {
 export interface MatchPostingResult {
   action: 'posted' | 'suggested' | 'skipped'
   reason?: string
+  /** `advance_refund_unsettled` = vratka zálohy se nepromítla do zúčtování konečné faktury. */
+  warnings?: string[]
 }
 
 export interface PayoutAllocation {
@@ -716,7 +718,7 @@ export const bankApi = {
   matchDocument: (txId: number, ref: { invoiceId?: number; purchaseInvoiceId?: number; forceAdvanceFinal?: boolean; forceDuplicatePayment?: boolean }) =>
     api.post<{
       matched: true; paid_at?: string; purchase_invoice_id?: number; posting?: MatchPostingResult | null
-      partial_payment?: boolean; remaining?: number; currency?: string
+      partial_payment?: boolean; remaining?: number; currency?: string; returned_payment?: boolean
     }>(`/bank-transactions/${txId}/match-document`, {
       ...(ref.invoiceId ? { invoice_id: ref.invoiceId } : {}),
       ...(ref.purchaseInvoiceId ? { purchase_invoice_id: ref.purchaseInvoiceId } : {}),
@@ -728,7 +730,7 @@ export const bankApi = {
     api.post<{
       matched: true; paid_at?: string; purchase_invoice_id?: number; posting?: MatchPostingResult | null
       /** Přijatá faktura: platba nepokryla zbytek, doklad zůstal částečně uhrazený. */
-      partial_payment?: boolean; remaining?: number; currency?: string
+      partial_payment?: boolean; remaining?: number; currency?: string; returned_payment?: boolean
     }>(`/bank-transactions/${txId}/match`, {
       ...(ref.invoiceId ? { invoice_id: ref.invoiceId } : {}),
       ...(ref.purchaseInvoiceId ? { purchase_invoice_id: ref.purchaseInvoiceId } : {}),

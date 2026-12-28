@@ -300,6 +300,8 @@ final class UnpaidLiabilityService
         // — generovaný `amount_to_pay` úhrady bankou ani hotovostí neodráží.
         $bankAmount = PurchaseSettledExpr::bankAmountSql('pm', 'bt', 'bs', 'pi', 'dcur');
         $cashAmount = PurchaseSettledExpr::cashAmountSql('cd', 'pi', 'dcur');
+        $bankLive = PurchaseSettledExpr::paymentLiveSql('bank', 'pm.supplier_id', 'pm.bank_transaction_id');
+        $cashLive = PurchaseSettledExpr::paymentLiveSql('cash', 'cd.supplier_id', 'cd.id');
         $offsetPaid = PurchaseSettledExpr::offsetSettledAsOf('pi');
         $outsidePaid = PurchaseSettledExpr::outsideSettledAsOf('pi');
         $sql =
@@ -315,7 +317,8 @@ final class UnpaidLiabilityService
                     -- není zaúčtovaný — peníze odešly bez ohledu na stav účtování.
                     -- Původní JOIN takovou platbu zahodil a doklad vyšel jako
                     -- neuhrazený; v produkci takhle propadl desetinásobek dokladů.
-                    -- Vylučuje se jen platba, jejíž zápis byl STORNOVÁN.
+                    -- Vylučuje se jen platba, jejíž zápis byl STORNOVÁN a nemá nový
+                    -- ({@see PurchaseSettledExpr::paymentLiveSql()}).
                     --
                     -- Převod do měny dokladu a znaménko (příchozí platba je vratka) drží
                     -- PurchaseSettledExpr.
@@ -325,20 +328,12 @@ final class UnpaidLiabilityService
                        JOIN bank_statements bs ON bs.id = bt.statement_id
                       WHERE pm.supplier_id = pi.supplier_id AND pm.purchase_invoice_id = pi.id
                         AND bt.posted_at <= ?
-                        AND NOT EXISTS (
-                              SELECT 1 FROM journal_entries je
-                               WHERE je.supplier_id = pm.supplier_id AND je.source_type = 'bank'
-                                 AND je.source_id = pm.bank_transaction_id
-                                 AND je.reversed_by IS NOT NULL
-                            )
+                        AND {$bankLive}
                     ) AS bank_paid,
                     (SELECT COALESCE(SUM({$cashAmount}), 0)
                        FROM cash_documents cd
-                       JOIN journal_entries je
-                         ON je.supplier_id = cd.supplier_id AND je.source_type = 'cash'
-                        AND je.source_id = cd.id AND je.reversed_by IS NULL
                       WHERE cd.supplier_id = pi.supplier_id AND cd.purchase_invoice_id = pi.id
-                        AND cd.issue_date <= ?
+                        AND cd.issue_date <= ? AND cd.status = 'posted' AND {$cashLive}
                     ) AS cash_paid,
                     ({$offsetPaid}) + {$outsidePaid} AS offset_paid
                FROM purchase_invoices pi

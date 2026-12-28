@@ -154,6 +154,44 @@ final class PurchaseSplitPaymentTest extends TestCase
         self::assertSame(['paid', 'paid'], $this->purchaseStatuses());
     }
 
+    /** Vrácená část dřívější platby zbytek znovu zvyšuje: 1000 - 300 + 100 = 800. */
+    public function testPriorPaymentPartlyReturnedLeavesHigherRemainder(): void
+    {
+        $priorStatement = $this->statement('EUR');
+        $match = $this->db->pdo()->prepare(
+            "INSERT INTO payment_matches (supplier_id, bank_transaction_id, purchase_invoice_id, amount, match_type)
+             VALUES (?, ?, ?, ?, 'manual')"
+        );
+        foreach ([-300.00, 100.00] as $amount) {
+            $match->execute([$this->supplierId, $this->transaction($priorStatement, $amount, 'EUR'), $this->purchaseA, abs($amount)]);
+        }
+        $this->db->pdo()->prepare('UPDATE bank_transactions SET amount = -1300.00 WHERE id = ?')->execute([$this->transactionId]);
+
+        self::assertTrue($this->containsPair($this->suggestions([])), 'Návrh i potvrzení musí vycházet ze zbytku 800 + 500.');
+        $result = $this->match([$this->purchaseA, $this->purchaseB]);
+
+        self::assertSame(200, $result['status'], json_encode($result['body']));
+        $alloc = $this->db->pdo()->prepare('SELECT amount FROM payment_matches WHERE bank_transaction_id = ? AND purchase_invoice_id = ?');
+        $alloc->execute([$this->transactionId, $this->purchaseA]);
+        self::assertSame(800.0, (float) $alloc->fetchColumn());
+    }
+
+    /** Započtený dobropis dodavatele zbytek snižuje i u sloučené platby. */
+    public function testOffsetCreditNoteReducesRemainder(): void
+    {
+        $credit = $this->purchase('PS-EUR-DOBROPIS', $this->vendorA, -200.00);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET document_kind = 'credit_note' WHERE id = ?")->execute([$credit]);
+        $this->db->pdo()->prepare(
+            "INSERT INTO credit_note_offsets (supplier_id, doc_type, credit_note_id, invoice_id, amount, offset_on)
+             VALUES (?, 'purchase_invoice', ?, ?, 200.00, '2099-06-12')"
+        )->execute([$this->supplierId, $credit, $this->purchaseA]);
+        $this->db->pdo()->prepare('UPDATE bank_transactions SET amount = -1300.00 WHERE id = ?')->execute([$this->transactionId]);
+
+        $result = $this->match([$this->purchaseA, $this->purchaseB]);
+
+        self::assertSame(200, $result['status'], json_encode($result['body']));
+    }
+
     public function testConfirmationTakesOverOwnAutoPartialSubset(): void
     {
         $this->db->pdo()->prepare(

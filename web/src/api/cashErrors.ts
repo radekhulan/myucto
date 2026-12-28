@@ -110,3 +110,14 @@ export function cashWarningMessage(warning: string, t: Translate): string {
   const localized = t(key)
   return localized !== key ? localized : warning
 }
+
+/** Kam varování vede: vratka zálohy mimo zúčtování se dorovná interním dokladem. */
+export function cashWarningAction(
+  warning: string, t: Translate, router: { push: (to: { name: string }) => unknown },
+): { label: string; handler: () => void } | undefined {
+  if (!warning.endsWith('advance_refund_unsettled')) return undefined
+  return {
+    label: t('cash.warning_action.new_internal_document'),
+    handler: () => { void router.push({ name: 'accounting-internal-document-new' }) },
+  }
+}

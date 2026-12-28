@@ -7,7 +7,7 @@ import type { BankTransaction, MatchCandidate } from '@/api/bank'
 const mocks = vi.hoisted(() => ({
   bank: { matchCandidates: vi.fn(), splitSuggestions: vi.fn(), matchManual: vi.fn() },
   accounting: { listAccounts: vi.fn(), listSettlements: vi.fn(), createSettlement: vi.fn() },
-  reload: vi.fn(), toastInfo: vi.fn(), toast: vi.fn(),
+  reload: vi.fn(), toastInfo: vi.fn(), toastWarning: vi.fn(), push: vi.fn(), toast: vi.fn(),
   mode: 'double_entry' as string,
 }))
 vi.mock('@/api/membershipBank', () => ({ membershipBankApi: { candidates: vi.fn().mockResolvedValue({ candidates: [], next_after_id: null }) } }))
@@ -18,11 +18,11 @@ vi.mock('@/api/purchaseInvoices', () => ({ purchaseInvoicesApi: { listGrouped: v
 vi.mock('@/api/invoices', () => ({ invoicesApi: { searchMatchable: vi.fn() } }))
 vi.mock('@/api/gopay', () => ({ gopayApi: { payoutCandidate: vi.fn().mockResolvedValue(null) } }))
 vi.mock('@/api/documentRequests', () => ({ documentRequestsApi: {} }))
-vi.mock('vue-router', () => ({ useRouter: () => ({}), RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }), RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key}:${JSON.stringify(params)}` : key }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true, canWrite: () => true, hasCommercialFeatures: true }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { accounting_mode: mocks.mode } }) }))
-vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: mocks.toast, error: mocks.toast, info: mocks.toastInfo }) }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: mocks.toast, error: mocks.toast, info: mocks.toastInfo, warning: mocks.toastWarning }) }))
 vi.mock('@/composables/useHotkey', () => ({ useHotkey: () => {} }))
 vi.mock('@/composables/useFormat', () => ({ formatDate: (v: string) => v, formatMoney: (v: number, currency = 'CZK') => `${v} ${currency}` }))
 
@@ -46,6 +46,24 @@ beforeEach(() => {
 })
 
 describe('nedoplatek přijaté faktury po ručním párování', () => {
+  it('vrácenou platbu jen oznámí a u vratky zálohy vede na interní doklad', async () => {
+    mocks.bank.matchManual.mockResolvedValue({
+      matched: true, purchase_invoice_id: 5, partial_payment: true, remaining: 210, currency: 'CZK', returned_payment: true,
+      posting: { action: 'posted', reason: 'matched', warnings: ['advance_refund_unsettled'] },
+    })
+    const actions = useBankTransactionActions({ reload: mocks.reload })
+    actions.startMatch({ ...tx, amount: 210, currency: 'CZK' })
+    await flushPromises()
+    await actions.confirmCandidate(candidate)
+
+    expect(actions.purchaseShortfall.value).toBeNull()
+    expect(mocks.toastInfo).toHaveBeenCalledWith(expect.stringContaining('bank.purchase_shortfall.returned_info'))
+    const [text, action] = mocks.toastWarning.mock.calls[0]!
+    expect(text).toBe('advance_refund_unsettled')
+    action.handler()
+    expect(mocks.push).toHaveBeenCalledWith({ name: 'accounting-internal-document-new' })
+  })
+
   it('nabídne vyrovnání rozdílu předvyplněným zbytkem na 663 u cizí měny', async () => {
     const actions = useBankTransactionActions({ reload: mocks.reload })
     actions.startMatch(tx)

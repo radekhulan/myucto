@@ -160,6 +160,141 @@ final class MigratedPaymentWriterSettlementTest extends SharedMigrationDbTestCas
         }
     }
 
+    /**
+     * Vratka odběrateli úhradu snižuje a doklad znovu otevře, dobropis naopak vyplácí výdej.
+     * Totéž platí pro přijatou fakturu, kterou vratka od dodavatele otevře až po dřívější úhradě.
+     */
+    public function testRefundReopensPaidDocumentAndIsNotRecordedAsPayment(): void
+    {
+        $supplierId = $this->supplier();
+        $pdo = $this->db->pdo();
+        $supplier = $this->row('SELECT country_id, default_currency_id, default_vat_rate_id
+            FROM supplier WHERE id=?', [$supplierId]);
+        $pdo->prepare('INSERT INTO clients
+            (supplier_id, company_name, street, city, zip, country_id, main_email,
+             currency_default_id, vat_rate_default_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')->execute([
+            $supplierId, 'Synthetic partner', 'Testovací 1', 'Vzorov', '10000', $supplier['country_id'],
+            'partner@example.invalid', $supplier['default_currency_id'], $supplier['default_vat_rate_id'],
+        ]);
+        $clientId = (int) $pdo->lastInsertId();
+        $documents = new MigratedDocumentWriter($this->db);
+        $currency = (int) $supplier['default_currency_id'];
+        $issue = fn (string $number, string $kind, int $sign): int => $documents->insertIssued(new MigratedIssuedDocument(
+            $supplierId, $kind, $clientId, $number, '2025-03-01', '2025-03-01', '2025-03-14', $currency, null, false, false,
+            null, null, '{}', $sign * 1000.0, $sign * 210.0, $sign * 1210.0, 0.0, 'issued', $this->userId,
+        ));
+        $payments = new MigratedPaymentWriter($this->db);
+        $register = $payments->cashRegister($supplierId, 'Synthetic register');
+        $pay = function (string $kind, string $channel, int $document, float $signed, string $date) use ($pdo, $payments, $supplierId, $register): int {
+            if ($channel === 'cash') {
+                $id = $payments->insertCash($supplierId, $register, "SYN-{$kind}-{$document}-{$date}", $date, 'Synthetic', $signed, false, $this->userId);
+            } else {
+                $pdo->prepare('INSERT INTO bank_statements (supplier_id, file_name, file_hash, account_number, currency, statement_date)
+                    VALUES (?, "synthetic.gpc", ?, "1000000005", "CZK", ?)')->execute([$supplierId, hash('sha256', $kind . $document . $date), $date]);
+                $pdo->prepare('INSERT INTO bank_transactions (statement_id, posted_at, amount, currency) VALUES (?, ?, ?, "CZK")')
+                    ->execute([(int) $pdo->lastInsertId(), $date, $signed]);
+                $id = (int) $pdo->lastInsertId();
+            }
+            $payments->attach($supplierId, $this->userId, $kind, $channel, $document, $id, abs($signed));
+            return $id;
+        };
+        $state = fn (int $id): array => array_values($this->row('SELECT status, CAST(paid_total AS DOUBLE) AS paid, paid_at IS NOT NULL AS dated,
+                (SELECT COUNT(*) FROM invoice_payments ip WHERE ip.invoice_id = invoices.id) AS payments
+            FROM invoices WHERE id=? AND supplier_id=?', [$id, $supplierId]));
+        foreach (['cash', 'bank'] as $channel) {
+            $invoice = $issue("SYN-INV-{$channel}", 'invoice', 1);
+            $pay('issued', $channel, $invoice, 1210.0, '2025-03-02');
+            $payments->refreshBalances($supplierId, [$invoice], [], []);
+            self::assertEquals(['paid', 1210.0, 1, 1], $state($invoice), $channel);
+
+            $refund = $pay('issued', $channel, $invoice, -605.0, '2025-04-05');
+            $payments->refreshBalances($supplierId, [$invoice], [], []);
+            self::assertEquals(['issued', 605.0, 0, 1], $state($invoice), $channel);
+            if ($channel === 'bank') {
+                self::assertSame($invoice, (int) $this->row('SELECT matched_invoice_id FROM bank_transactions WHERE id=?', [$refund])['matched_invoice_id']);
+            }
+
+            $credit = $issue("SYN-CN-{$channel}", 'credit_note', -1);
+            $pay('issued', $channel, $credit, -1210.0, '2025-03-03');
+            $payments->refreshBalances($supplierId, [$credit], [], []);
+            self::assertEquals(['paid', 1210.0, 1, 1], $state($credit), $channel);
+
+            $purchase = $documents->insertPurchase(new MigratedPurchaseDocument(
+                $supplierId, $clientId, true, "SYN-PI-{$channel}", "SYN-PI-{$channel}", 'invoice',
+                '2025-03-01', '2025-03-01', '2025-03-14', '2025-03-01', 'import', $currency, null, false, false, '{}',
+                1000.0, 210.0, 1210.0, 0.0, 'received', 'none', null, null, $this->userId,
+            ));
+            $pay('purchase', $channel, $purchase, -1210.0, '2025-03-02');
+            $payments->refreshBalances($supplierId, [], [$purchase], []);
+            $pay('purchase', $channel, $purchase, 605.0, '2025-04-05');
+            $payments->refreshBalances($supplierId, [], [$purchase], []);
+            $row = $this->row('SELECT status, paid_at, paid_amount_invoice_ccy FROM purchase_invoices WHERE id=? AND supplier_id=?', [$purchase, $supplierId]);
+            self::assertSame(['received', null, '605.0000'], array_values($row), $channel);
+        }
+
+        // Stav „uhrazeno" převzatý ze zdroje bez jediné vratky se nemění.
+        $taken = $issue('SYN-TAKEN', 'invoice', 1);
+        $pdo->prepare("UPDATE invoices SET status = 'paid' WHERE id = ?")->execute([$taken]);
+        $payments->refreshBalances($supplierId, [$taken], [], []);
+        self::assertSame('paid', $state($taken)[0]);
+    }
+
+    /** Dobropis odečtený v hromadné platbě faktur je vyrovnaný, i když peníze šly proti jeho směru. */
+    public function testCreditNoteNettedInCollectivePaymentIsPaid(): void
+    {
+        $supplierId = $this->supplier();
+        $pdo = $this->db->pdo();
+        $supplier = $this->row('SELECT country_id, default_currency_id, default_vat_rate_id
+            FROM supplier WHERE id=?', [$supplierId]);
+        $pdo->prepare('INSERT INTO clients
+            (supplier_id, company_name, street, city, zip, country_id, main_email,
+             currency_default_id, vat_rate_default_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')->execute([
+            $supplierId, 'Synthetic partner', 'Testovací 1', 'Vzorov', '10000', $supplier['country_id'],
+            'partner@example.invalid', $supplier['default_currency_id'], $supplier['default_vat_rate_id'],
+        ]);
+        $clientId = (int) $pdo->lastInsertId();
+        $documents = new MigratedDocumentWriter($this->db);
+        $currency = (int) $supplier['default_currency_id'];
+        $document = fn (string $side, string $number, float $total): int => $side === 'issued'
+            ? $documents->insertIssued(new MigratedIssuedDocument(
+                $supplierId, $total < 0 ? 'credit_note' : 'invoice', $clientId, $number, '2025-03-01', '2025-03-01', '2025-03-14', $currency, null, false, false,
+                null, null, '{}', $total, 0.0, $total, 0.0, 'issued', $this->userId,
+            ))
+            : $documents->insertPurchase(new MigratedPurchaseDocument(
+                $supplierId, $clientId, true, $number, $number, $total < 0 ? 'credit_note' : 'invoice',
+                '2025-03-01', '2025-03-01', '2025-03-14', '2025-03-01', 'import', $currency, null, false, false, '{}',
+                $total, 0.0, $total, 0.0, 'booked', 'none', null, null, $this->userId,
+            ));
+        $payments = new MigratedPaymentWriter($this->db);
+        foreach (['issued', 'purchase'] as $side) {
+            foreach ([[1000.0, -200.0], [-200.0, 1000.0]] as $order => $totals) {
+                $pdo->prepare('INSERT INTO bank_statements (supplier_id, file_name, file_hash, account_number, currency, statement_date)
+                    VALUES (?, "synthetic.gpc", ?, "1000000005", "CZK", "2025-03-05")')->execute([$supplierId, hash('sha256', $side . $order)]);
+                $pdo->prepare('INSERT INTO bank_transactions (statement_id, posted_at, amount, currency) VALUES (?, "2025-03-05", ?, "CZK")')
+                    ->execute([(int) $pdo->lastInsertId(), $side === 'issued' ? 800.0 : -800.0]);
+                $tx = (int) $pdo->lastInsertId();
+                $ids = [];
+                foreach ($totals as $i => $total) {
+                    $ids[] = $id = $document($side, "SYN-NET-{$side}-{$order}-{$i}", $total);
+                    $payments->attach($supplierId, $this->userId, $side, 'bank', $id, $tx, abs($total));
+                }
+                [$plain, $credit] = $totals[0] > 0 ? $ids : array_reverse($ids);
+                self::assertSame([$credit], $payments->counterDocuments($supplierId, $side, $tx, $plain));
+                foreach ([1, 2] as $run) {
+                    $payments->refreshBalances($supplierId, $side === 'issued' ? $ids : [], $side === 'purchase' ? $ids : [], []);
+                    foreach ($ids as $i => $id) {
+                        $row = $side === 'issued'
+                            ? $this->row('SELECT status, paid_total AS paid FROM invoices WHERE id=? AND supplier_id=?', [$id, $supplierId])
+                            : $this->row('SELECT status, paid_amount_invoice_ccy AS paid FROM purchase_invoices WHERE id=? AND supplier_id=?', [$id, $supplierId]);
+                        self::assertSame(['paid', abs($totals[$i])], [$row['status'], (float) $row['paid']], "{$side} {$order}/{$i}, běh {$run}");
+                    }
+                }
+            }
+        }
+    }
+
     public function testCashLinkRejectsPartialAllocation(): void
     {
         $supplierId = $this->supplier();

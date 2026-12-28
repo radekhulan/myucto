@@ -262,7 +262,7 @@ describe('CashRegister.vue', () => {
     m.postDocument.mockResolvedValue({ doc_number: 'PPD-1', journal_entry_id: 5, warnings: ['cash.warning.negative_balance'] })
     const wrapper = await mountList([doc('draft', 3)])
     await (wrapper.vm as any).postDraft(doc('draft', 3))
-    expect(m.toastWarning).toHaveBeenCalledWith('cash.warning.negative_balance')
+    expect(m.toastWarning).toHaveBeenCalledWith('cash.warning.negative_balance', undefined)
   })
 
   it('storno bez důvodu hlásí větu, ne popisek pole', async () => {

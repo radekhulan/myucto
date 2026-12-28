@@ -1515,7 +1515,7 @@ final class PairingSymbolMatcher
             }
         }
 
-        $cash = $pdo->prepare("SELECT id, issue_date, total_amount, invoice_id, purchase_invoice_id FROM cash_documents WHERE supplier_id = ? AND status <> 'draft'");
+        $cash = $pdo->prepare("SELECT id, doc_type, status, issue_date, total_amount, invoice_id, purchase_invoice_id FROM cash_documents WHERE supplier_id = ? AND status <> 'draft'");
         $cash->execute([$sid]);
         while ($r = $cash->fetch(PDO::FETCH_ASSOC)) {
             $id = (int) $r['id'];
@@ -1526,7 +1526,12 @@ final class PairingSymbolMatcher
             ];
             $ref = $r['invoice_id'] !== null ? 'invoice:' . $r['invoice_id'] : ($r['purchase_invoice_id'] !== null ? 'purchase_invoice:' . $r['purchase_invoice_id'] : null);
             if ($ref !== null) {
-                $state['allocated'][$ref] = ($state['allocated'][$ref] ?? 0.0) + abs((float) $r['total_amount']);
+                // Hotovostní vratka úhradu přijaté faktury snižuje stejně jako bankovní, stornovaný doklad nehradí.
+                $refund = $r['purchase_invoice_id'] !== null
+                    && ($r['doc_type'] === 'in') !== ($state['info']['purchase_invoice'][(int) $r['purchase_invoice_id']]['negative'] ?? false);
+                if ($r['status'] === 'posted') {
+                    $state['allocated'][$ref] = ($state['allocated'][$ref] ?? 0.0) + ($refund ? -1.0 : 1.0) * abs((float) $r['total_amount']);
+                }
                 $state['linked'][$ref]['c' . $id] = true;
             }
         }

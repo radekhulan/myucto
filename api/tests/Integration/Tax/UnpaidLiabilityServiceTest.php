@@ -333,7 +333,56 @@ final class UnpaidLiabilityServiceTest extends TestCase
             'Úhrada celého dokladu mimo evidenci platí ode dne úhrady.');
     }
 
+    /** Stornovaná a znovu zaúčtovaná platba dál platí, stornovaná bez nového zápisu ne. */
+    public function testRepostedPaymentStaysSettledReversedOneDoesNot(): void
+    {
+        $reposted = $this->purchase('2092-01-15', 1210.0);
+        $this->reverseEntry('bank', $this->payFromBank($reposted, 1210.0), repost: true);
+        $reversed = $this->purchase('2092-01-15', 2420.0);
+        $this->reverseEntry('bank', $this->payFromBank($reversed, 2420.0), repost: false);
+
+        self::assertSame(
+            [$reversed => 2420.0],
+            array_column($this->service->preview($this->supplierId, self::YEAR, '2094-12-31')['rows'], 'unpaid', 'purchase_invoice_id'),
+        );
+    }
+
+    /** Hotovostní úhrada v daňové evidenci zápis v deníku nemá, a přesto dluh uhradila. */
+    public function testCashPaymentCountsWithoutJournalEntry(): void
+    {
+        $id = $this->purchase('2092-01-15', 1210.0);
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO cash_registers (supplier_id, name, currency_code, account_code, is_default) VALUES (?, 'Pokladna', 'CZK', '211', 1)")
+            ->execute([$this->supplierId]);
+        $pdo->prepare(
+            "INSERT INTO cash_documents (supplier_id, register_id, doc_type, purpose, doc_number, issue_date, description, total_amount, purchase_invoice_id, status)
+             VALUES (?, ?, 'out', 'purchase_payment', 'VPD-UL-1', '2094-05-01', 'Úhrada', 1000, ?, 'posted')"
+        )->execute([$this->supplierId, (int) $pdo->lastInsertId(), $id]);
+
+        self::assertSame(210.0, $this->service->preview($this->supplierId, self::YEAR, '2094-12-31')['net_delta']);
+    }
+
     // ── fixtures ─────────────────────────────────────────────────────────────
+
+    private function reverseEntry(string $sourceType, int $sourceId, bool $repost): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT IGNORE INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status) VALUES (?, 2020, '2020-01-01', '2020-12-31', 'open')")
+            ->execute([$this->supplierId]);
+        $period = $pdo->prepare('SELECT id FROM accounting_periods WHERE supplier_id = ? AND fiscal_year = 2020');
+        $period->execute([$this->supplierId]);
+        $periodId = (int) $period->fetchColumn();
+        $insert = $pdo->prepare(
+            "INSERT INTO journal_entries (supplier_id, period_id, entry_date, source_type, source_id, posted_at) VALUES (?, ?, '2020-01-31', ?, ?, NOW())"
+        );
+        $insert->execute([$this->supplierId, $periodId, $sourceType, $sourceId]);
+        $original = (int) $pdo->lastInsertId();
+        $insert->execute([$this->supplierId, $periodId, $sourceType, null]);
+        $pdo->prepare('UPDATE journal_entries SET reversed_by = ? WHERE id = ?')->execute([(int) $pdo->lastInsertId(), $original]);
+        if ($repost) {
+            $insert->execute([$this->supplierId, $periodId, $sourceType, $sourceId]);
+        }
+    }
 
     private function purchase(string $dueDate, float $withVat, float $advance = 0.0, bool $paid = false): int
     {
@@ -359,7 +408,7 @@ final class UnpaidLiabilityServiceTest extends TestCase
      * Spárovaná platba BEZ zaúčtovaného bankovního zápisu — přesně stav, který
      * detektor zahazoval. Peníze odešly bez ohledu na to, jestli je někdo zaúčtoval.
      */
-    private function payFromBank(int $invoiceId, float $amount, string $currency = 'CZK', string $date = '2020-01-31'): void
+    private function payFromBank(int $invoiceId, float $amount, string $currency = 'CZK', string $date = '2020-01-31'): int
     {
         $pdo = $this->db->pdo();
         $this->seq++;
@@ -379,6 +428,8 @@ final class UnpaidLiabilityServiceTest extends TestCase
             'INSERT INTO payment_matches (supplier_id, bank_transaction_id, purchase_invoice_id, amount, match_type)
              VALUES (?, ?, ?, ?, "manual")'
         )->execute([$this->supplierId, $txId, $invoiceId, abs($amount)]);
+
+        return $txId;
     }
 
     /** Přijatá faktura v cizí měně s kurzem. */

@@ -593,7 +593,7 @@ describe('CashDocumentEditor.vue', () => {
     await vm.save(true)
     expect(m.updateDocument).toHaveBeenCalledTimes(1)
     expect(m.postDocument).toHaveBeenCalledWith(42)
-    expect(m.toastWarning).toHaveBeenCalledWith('cash.warning.negative_balance')
+    expect(m.toastWarning).toHaveBeenCalledWith('cash.warning.negative_balance', undefined)
   })
 
   // ── M1: valutový draft s víc sazbami DPH musí jít upravit ─────────────────

@@ -35,6 +35,7 @@ final class PurchaseCostSqlGuardTest extends TestCase
     private const NOT_COST = [
         'Action/Dashboard/PurchaseSummaryAction.php::cashflowOutYtd' => 'skutečně zaplacené částky (cashflow), ne náklad',
         'Repository/PurchaseInvoiceRepository.php::listGroupedRows' => 'sloupce řazení seznamu podle částek dokladu, ne součet nákladu',
+        'Service/Migration/MoneyS3/DocumentLinker.php::documentState' => 'znaménko dokladu pro směr spárované úhrady, ne náklad',
         'Service/Tax/Return/DpfoReturnDataProvider.php::expenseModeTransitionWarning' => 'otevřené závazky (částka k úhradě), ne náklad',
     ];
 

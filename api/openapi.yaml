@@ -9975,6 +9975,9 @@ paths:
                       paid_at: { type: [string, "null"] }
                       purchase_invoice_id: { type: integer, format: int64 }
                       posting: { $ref: '#/components/schemas/BankPostingSummary' }
+                      returned_payment:
+                        type: boolean
+                        description: Přítomné (a `true`) jen když příchozí platba vrací úhradu běžné přijaté faktury nebo zálohy.
         '400':
           description: "Chybí `invoice_id` i `varsymbol` (`validation_failed`)"
           content:
@@ -10201,6 +10204,10 @@ paths:
                   journal_entry_id: { type: integer }
                   document_no: { type: [string, "null"] }
                   rule_id: { type: [integer, "null"] }
+                  warnings:
+                    type: array
+                    items: { type: string, enum: [advance_refund_unsettled] }
+                    description: Přítomné jen když je co řešit, význam jako u `BankPostingSummary`.
                   similar:
                     type: [object, "null"]
                     properties:
@@ -65002,6 +65009,13 @@ components:
         reason:
           type: string
           description: Doplňující důvod — přítomný jen když ho služba uvedla.
+        warnings:
+          type: array
+          items: { type: string, enum: [advance_refund_unsettled] }
+          description: |
+            Přítomné jen když je co řešit. `advance_refund_unsettled` = vratka zálohy od dodavatele
+            se nepromítla do zúčtování 321/314 na konečné faktuře (dřívější nebo uzamčené období);
+            zaúčtujte interní doklad 314 MD / 321 D k datu vratky.
 
     BankUnmatchedExportPreview:
       type: object
@@ -65113,6 +65127,9 @@ components:
         partial_payment: { type: boolean }
         remaining: { type: number }
         currency: { type: string }
+        returned_payment:
+          type: boolean
+          description: Přítomné (a `true`) jen u příchozí platby spárované s běžnou přijatou fakturou nebo zálohou. Je to vrácená úhrada, zbytek k úhradě zvyšuje a doklad neuzavírá.
         final_draft_id: { type: integer, format: int64 }
         tax_document_id: { type: integer, format: int64 }
         payment_thanks_sent: { type: boolean }

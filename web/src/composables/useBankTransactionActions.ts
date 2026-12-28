@@ -1,5 +1,6 @@
 import { ref, computed, watch, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
+import { cashWarningAction, cashWarningMessage } from '@/api/cashErrors'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '@/composables/useToast'
 import { useHotkey } from '@/composables/useHotkey'
@@ -37,6 +38,7 @@ export const POSTING_REASON_KEYS: Record<string, string> = {
   already_paid_verify: 'bank.posting.reason_already_paid_verify',
   overpaid_verify: 'bank.posting.reason_overpaid_verify',
   ambiguous_supplier: 'bank.posting.reason_ambiguous_supplier',
+  refund_target_not_credit_note: 'bank.posting.reason_refund_manual',
 }
 
 export type BankDetailAction = 'match' | 'payout' | 'create' | 'request' | 'ignore' | 'unmatch' | 'delete'
@@ -208,8 +210,9 @@ export function useBankTransactionActions(opts: {
     if (!disposed && supplierId === matchSupplier.currentSupplierId) textDetail.value = tx
   }
 
-  function toastPosting(posting?: MatchPostingResult | { action: string; reason?: string } | null) {
+  function toastPosting(posting?: MatchPostingResult | { action: string; reason?: string; warnings?: string[] } | null) {
     if (!posting) return
+    for (const w of posting.warnings ?? []) toast.warning(cashWarningMessage(w, t), cashWarningAction(w, t, router))
     if (posting.action === 'posted') toast.success(t('bank.posting.matched_and_posted'))
     else if (posting.action === 'suggested' && !postingPeriodErrorKey(posting.reason ?? '')) toast.info(t('bank.posting.matched_suggested'))
     else if (posting.reason) {
@@ -683,10 +686,14 @@ export function useBankTransactionActions(opts: {
   const purchaseShortfall = ref<{ purchaseInvoiceId: number; docNumber: string; remaining: number; currency: string } | null>(null)
 
   function notePurchaseShortfall(
-    r: { partial_payment?: boolean; remaining?: number; currency?: string; purchase_invoice_id?: number },
+    r: { partial_payment?: boolean; remaining?: number; currency?: string; purchase_invoice_id?: number; returned_payment?: boolean },
     docNumber: string,
   ) {
     if (!r.partial_payment || !r.purchase_invoice_id || (r.remaining ?? 0) <= 0.005) return
+    if (r.returned_payment) {
+      toast.info(t('bank.purchase_shortfall.returned_info', { amount: formatMoney(r.remaining ?? 0, r.currency || 'CZK') }))
+      return
+    }
     // Zápočet proti účtu je jen v podvojném účetnictví a jen s právem na účetnictví,
     // jinde zbývá oznámit, že doklad zůstal částečně uhrazený.
     const auth = useAuthStore()
