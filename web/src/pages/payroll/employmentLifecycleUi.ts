@@ -70,6 +70,18 @@ export function personalNumberLabel(t: PersonalNumberTranslate, code: string | n
   return shown === '' ? '' : t('payroll.common.personal_number_short', { code: shown })
 }
 
+/** Druh vztahu a osobní číslo: tím se od sebe liší vztahy téže osoby. */
+export function employmentDistinctionLabel(
+  t: PersonalNumberTranslate,
+  relationType: string | null | undefined,
+  code: string | null | undefined,
+): string {
+  return [
+    relationType ? t(`payroll.people.relations.${relationType}`, {}) : '',
+    personalNumberLabel(t, code),
+  ].filter(part => part !== '').join(', ')
+}
+
 /** Tvar osobního čísla stejně jako `PayrollEmploymentValidator` (po ořezu mezer). */
 const PERSONAL_NUMBER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/
 

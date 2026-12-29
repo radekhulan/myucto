@@ -148,6 +148,37 @@ final class PayrollRunValidationOverrideTest extends TestCase
         }
     }
 
+    public function testValidationNamesTheEmploymentOnlyWhenThePersonHasMore(): void
+    {
+        $revisionId = (int) $this->lockedRun()['revision_id'];
+        $this->db->pdo()->prepare(
+            'INSERT INTO payroll_run_validations
+                (supplier_id, revision_id, severity, code, entity_type, entity_id, message)
+             VALUES (?, ?, "warning", "syntetic_relation", "employment", ?, "Syntetická osoba: nález.")'
+        )->execute([$this->supplierId, $revisionId, $this->employmentId]);
+        $find = fn (): array => array_values(array_filter(
+            $this->runs->validations($this->supplierId, $revisionId),
+            static fn (array $row): bool => $row['code'] === 'syntetic_relation',
+        ))[0];
+
+        $single = $find();
+        self::assertNull($single['employment_code']);
+        self::assertNull($single['employment_relation_type']);
+
+        $this->db->pdo()->prepare(
+            'INSERT INTO payroll_employments
+                (supplier_id, employee_id, code, relation_type, status, is_primary, start_date)
+             VALUES (?, ?, "SYN-DPP", "dpp", "active", 0, "2026-06-01")'
+        )->execute([$this->supplierId, $this->employeeId]);
+
+        $code = $this->db->pdo()->prepare('SELECT code FROM payroll_employments WHERE id = ?');
+        $code->execute([$this->employmentId]);
+        $multiple = $find();
+        self::assertSame($code->fetchColumn(), $multiple['employment_code']);
+        self::assertSame('employment', $multiple['employment_relation_type']);
+        self::assertSame('Syntetická osoba: nález.', $multiple['message']);
+    }
+
     /**
      * REGRESNÍ TEST NA TU PAST.
      *
