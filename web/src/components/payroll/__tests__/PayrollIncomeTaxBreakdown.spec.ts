@@ -170,6 +170,7 @@ describe('PayrollIncomeTaxBreakdown', () => {
     expect(wrapper.text()).toContain('payroll.runs.tax.rounding_title')
     expect(wrapper.text()).toContain('payroll.runs.tax.credits_title')
     expect(wrapper.text()).toContain('payroll.runs.tax.withholding_groups_title')
+    expect(wrapper.text()).not.toContain('_from2027')
     expect(wrapper.find('table').exists()).toBe(true)
     expect(wrapper.find('.md\\:hidden').exists()).toBe(true)
     expect(wrapper.text()).toContain('15')
@@ -178,6 +179,18 @@ describe('PayrollIncomeTaxBreakdown', () => {
     expect(bonus.text()).toContain('payroll.runs.tax.bonus_eligibility.eligible')
     expect(bonus.text()).toContain('11 200')
     expect(bonus.text()).toContain('50')
+  })
+
+  it('od roku 2027 mluví o záloze ze samostatného základu, ne o srážkové dani', () => {
+    const people = fixture()
+    people[0]!.statutory!.income_tax!.calculation_date = '2027-01-31'
+    const wrapper = mount(PayrollIncomeTaxBreakdown, { props: { people } })
+
+    expect(wrapper.text()).toContain('payroll.runs.tax.regime.mixed_from2027')
+    expect(wrapper.text()).toContain('payroll.runs.tax.regime.withholding_from2027')
+    expect(wrapper.text()).toContain('payroll.runs.tax.withholding_groups_title_from2027')
+    expect(wrapper.text()).toContain('payroll.runs.tax.withholding_tax_from2027')
+    expect(wrapper.text()).not.toMatch(/withholding_tax(?!_from2027)/)
   })
 
   it('datum výpočtu daně píše česky, ne ve tvaru ISO', () => {

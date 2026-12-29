@@ -4751,7 +4751,9 @@
         "advance_base_minor": "Základ zálohové daně",
         "advance_tax_minor": "Záloha na daň",
         "withholding_base_minor": "Základ srážkové daně",
+        "withholding_base_minor_from2027": "Samostatný základ zálohy (§ 6 odst. 4)",
         "withholding_tax_minor": "Srážková daň",
+        "withholding_tax_minor_from2027": "Záloha ze samostatného základu",
         "applied_credits_minor": "Uplatněné slevy",
         "applied_child_credit_minor": "Sleva na děti",
         "tax_bonus_minor": "Daňový bonus",
@@ -5771,7 +5773,9 @@
       "declaration_on": "Podpis se tím nevytváří. Až zaměstnanec prohlášení podepíše, zapište to na jeho kartě.",
       "declaration_signed_link": "Podepsaná prohlášení hromadně",
       "withholding_title": "Riziko srážkové daně ({count})",
+      "withholding_title_from2027": "Riziko zdanění samostatným základem ({count})",
       "withholding_hint": "Bez podepsaného prohlášení se v měsíci, kdy úhrn příjmů od vás nedosáhne rozhodné částky, sráží srážková daň. Týká se každého druhu vztahu, i pracovního poměru, nejen dohod. Zkontrolujte je před zápisem.",
+      "withholding_hint_from2027": "Bez podepsaného prohlášení se v měsíci, kdy úhrn příjmů od vás nedosáhne rozhodné částky, počítá záloha ze samostatného základu podle § 6 odst. 4 bez slev. Týká se každého druhu vztahu, i pracovního poměru, nejen dohod. Zkontrolujte je před zápisem.",
       "and_more": "a dalších {count}",
       "person_fallback": "Osoba č. {id}",
       "apply": "Doplnit údaje ({count} osob)",
@@ -6085,7 +6089,9 @@
         "tax_kind": {
           "advance": "záloha",
           "withholding": "srážková daň",
-          "mixed": "záloha a srážková daň"
+          "withholding_from2027": "záloha ze samostatného základu",
+          "mixed": "záloha a srážková daň",
+          "mixed_from2027": "záloha a záloha ze samostatného základu"
         },
         "tax_bonus": "daňový bonus {amount}",
         "finding": {
@@ -6384,6 +6390,7 @@
         "health": "Zdravotní pojištění zaměstnance",
         "advance_tax": "Zálohová daň",
         "withholding_tax": "Srážková daň",
+        "withholding_tax_from2027": "Záloha ze samostatného základu (§ 6 odst. 4)",
         "bonus": "Daňový bonus",
         "correction": "Korekce",
         "before_deductions": "Čistá mzda před srážkami",
@@ -6585,7 +6592,9 @@
         "regime": {
           "advance": "Zálohová daň",
           "withholding": "Srážková daň",
+          "withholding_from2027": "Záloha ze samostatného základu (§ 6 odst. 4)",
           "mixed": "Zálohová i srážková daň",
+          "mixed_from2027": "Záloha i záloha ze samostatného základu",
           "manual_review": "Režim vyžaduje kontrolu"
         },
         "manual_review_title": "Výsledek nelze bezpečně uzavřít automaticky",
@@ -6596,6 +6605,7 @@
         "tax_before_credits": "Daň před slevami",
         "tax_after_credits": "Daň po slevách a dětech",
         "withholding_tax": "Srážková daň",
+        "withholding_tax_from2027": "Záloha ze samostatného základu (§ 6 odst. 4)",
         "tax_bonus": "Daňový bonus",
         "bonus_eligibility": {
           "title": "Kontrola měsíčního daňového bonusu",
@@ -6631,6 +6641,7 @@
           "statutory-body": "Odměna za výkon funkce"
         },
         "withholding_groups_title": "Skupiny srážkové daně",
+        "withholding_groups_title_from2027": "Samostatné základy zálohy (§ 6 odst. 4)",
         "withholding_group": {
           "dpp": "Dohody o provedení práce",
           "other": "Ostatní příjmy pod rozhodnou částkou"
@@ -7868,6 +7879,7 @@
       "payroll_sheet_hint": "List vznikne pouze ze schválených měsíčních revizí. Identita a adresa se uloží do šifrovaného neměnného ročního snapshotu.",
       "generate_tax_certificate_advance": "Potvrzení se zálohovou daní",
       "generate_tax_certificate_withholding": "Potvrzení se srážkovou daní",
+      "generate_tax_certificate_withholding_from2027": "Potvrzení o příjmech podle § 6 odst. 4",
       "batch_annual": {
         "scope_label": "Rozsah vystavení ročních dokumentů",
         "scope": {
@@ -7947,6 +7959,7 @@
         "payroll_sheet": "Mzdový list",
         "taxable_income_advance_certificate": "Potvrzení o příjmech se zálohovou daní",
         "taxable_income_withholding_certificate": "Potvrzení o příjmech se srážkovou daní",
+        "taxable_income_withholding_certificate_from2027": "Potvrzení o příjmech podle § 6 odst. 4",
         "employment_certificate": "Potvrzení o zaměstnání",
         "average_earnings_certificate": "Potvrzení pro Úřad práce",
         "average_earnings_statement": "Potvrzení o průměrném výdělku",
@@ -9878,7 +9891,9 @@
           "advance_base_minor_units": "Základ zálohové daně",
           "advance_tax_minor_units": "Záloha na daň",
           "withholding_base_minor_units": "Základ srážkové daně",
+          "withholding_base_minor_units_from2027": "Samostatný základ zálohy (§ 6 odst. 4)",
           "withholding_tax_minor_units": "Srážková daň",
+          "withholding_tax_minor_units_from2027": "Záloha ze samostatného základu",
           "applied_non_refundable_credits_minor_units": "Uplatněné slevy",
           "applied_child_credit_minor_units": "Daňové zvýhodnění",
           "tax_bonus_minor_units": "Vyplacený bonus",
@@ -44994,6 +45009,7 @@
         },
         "months_count": "Měsíců: {count}",
         "withholding": "srážková daň: základ {base}, daň {tax}",
+        "withholding_from2027": "samostatný základ zálohy: {base}, záloha {tax}",
         "quarter_label": "{quarter}. čtvrtletí {year}",
         "average_detail": "{gross} za {hours} h",
         "opening_status": {

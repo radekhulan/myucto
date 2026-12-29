@@ -113,9 +113,28 @@ final class PayrollMonthlyOverviewTest extends TestCase
             self::resultPerson(),
             self::payslip(),
         );
-        $html = (new PayrollMonthlyOverviewPdfRenderer())->renderHtml([
-            'period' => '2026-09',
-            'period_label' => '09/2026',
+        $html = self::overviewHtml($row, '2026-09');
+
+        self::assertStringContainsString('Přehled mezd', $html);
+        self::assertStringContainsString('Testovací Zaměstnanec', $html);
+        self::assertStringContainsString('42 000', $html);
+        self::assertStringContainsString('32 908', $html);
+        self::assertStringContainsString('Osobní náklady celkem', $html);
+        self::assertStringContainsString('56 200', $html);
+        self::assertStringContainsString('srážková daň (DPP)', $html);
+        self::assertStringNotContainsString('samostatný základ', $html);
+
+        $html2027 = self::overviewHtml($row, '2027-01');
+        self::assertStringNotContainsString('srážkov', $html2027);
+        self::assertStringContainsString('záloha ze samostatného základu', $html2027);
+    }
+
+    /** @param array<string,mixed> $row */
+    private static function overviewHtml(array $row, string $period): string
+    {
+        return (new PayrollMonthlyOverviewPdfRenderer())->renderHtml([
+            'period' => $period,
+            'period_label' => substr($period, 5) . '/' . substr($period, 0, 4),
             'source' => 'calculated',
             'employer' => ['name' => 'Ukázková společnost s.r.o.', 'identification_number' => '00000000'],
             'rows' => [$row],
@@ -130,13 +149,6 @@ final class PayrollMonthlyOverviewTest extends TestCase
                 'deductions_minor', 'payout_account_minor', 'payout_cash_minor', 'gross_minor',
             ], null) + ['personal_costs_minor' => 5_620_000],
         ]);
-
-        self::assertStringContainsString('Přehled mezd', $html);
-        self::assertStringContainsString('Testovací Zaměstnanec', $html);
-        self::assertStringContainsString('42 000', $html);
-        self::assertStringContainsString('32 908', $html);
-        self::assertStringContainsString('Osobní náklady celkem', $html);
-        self::assertStringContainsString('56 200', $html);
     }
 
     /** @return array<string,mixed> */

@@ -2,6 +2,7 @@
 import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { separateTaxKey } from '@/utils/separateTaxBase'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   payrollApi,
@@ -476,7 +477,7 @@ const annualActions = computed<ActionItem[]>(() => {
     },
     {
       key: 'tax-certificate-withholding',
-      label: t('payroll.documents.generate_tax_certificate_withholding'),
+      label: t(separateTaxKey('payroll.documents.generate_tax_certificate_withholding', year.value)),
       icon: 'doc',
       tier: 'secondary',
       variant: 'primary',
@@ -490,7 +491,10 @@ const annualActions = computed<ActionItem[]>(() => {
 })
 
 function kindLabel(item: PayrollDocument): string {
-  return t(`payroll.documents.kind.${item.document_kind}`)
+  const key = `payroll.documents.kind.${item.document_kind}`
+  return t(item.document_kind === 'taxable_income_withholding_certificate'
+    ? separateTaxKey(key, item.tax_year)
+    : key)
 }
 
 function formatSize(bytes: number): string {

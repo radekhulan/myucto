@@ -12,6 +12,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { separateTaxKey } from '@/utils/separateTaxBase'
 import {
   payrollApi,
   type PayrollRunPeopleSortKey,
@@ -109,8 +110,8 @@ function taxNote(person: PayrollRunPersonRow): string {
   const advance = person.advance_tax_minor ?? 0
   const withholding = person.withholding_tax_minor ?? 0
   const parts: string[] = []
-  if (advance > 0 && withholding > 0) parts.push(t('payroll.runs.people_table.tax_kind.mixed'))
-  else if (withholding > 0) parts.push(t('payroll.runs.people_table.tax_kind.withholding'))
+  if (advance > 0 && withholding > 0) parts.push(t(separateTaxKey('payroll.runs.people_table.tax_kind.mixed', props.period)))
+  else if (withholding > 0) parts.push(t(separateTaxKey('payroll.runs.people_table.tax_kind.withholding', props.period)))
   else if (advance > 0) parts.push(t('payroll.runs.people_table.tax_kind.advance'))
   if ((person.tax_bonus_minor ?? 0) > 0) {
     parts.push(t('payroll.runs.people_table.tax_bonus', { amount: money(person.tax_bonus_minor) }))
@@ -556,7 +557,7 @@ onBeforeUnmount(() => {
         <PayrollPayslipHourlyBreakdown :people="detailPeople" :person-names="detailNames" />
         <PayrollIncomeTaxBreakdown :people="detailPeople" :person-names="detailNames" />
         <PayrollInsuranceBreakdown :revision-id="revisionId" :people="detailPeople" :person-names="detailNames" />
-        <PayrollNetPayBreakdown :revision-id="revisionId" :approved="approved" :people="detailPeople" :person-names="detailNames" />
+        <PayrollNetPayBreakdown :period="period" :revision-id="revisionId" :approved="approved" :people="detailPeople" :person-names="detailNames" />
       </template>
     </div>
   </section>

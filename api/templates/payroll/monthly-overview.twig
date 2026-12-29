@@ -143,8 +143,8 @@ table.kv tr.total td { font-weight: bold; border-top: 0.6pt solid #98466F; }
         <tr class="sub"><td class="k">zvýhodnění na děti</td><td class="v">{{ s.child_credit_minor|money }}</td></tr>
         <tr class="sub"><td class="k">záloha na daň</td><td class="v">{{ s.advance_tax_minor|money }}</td></tr>
         <tr class="sub"><td class="k">daňový bonus</td><td class="v">{{ s.tax_bonus_minor|money }}</td></tr>
-        <tr class="sub"><td class="k">základ srážkové daně (DPP)</td><td class="v">{{ s.withholding_base_minor|money }}</td></tr>
-        <tr class="sub"><td class="k">srážková daň (DPP)</td><td class="v">{{ s.withholding_tax_minor|money }}</td></tr>
+        <tr class="sub"><td class="k">{{ separate_advance ? 'samostatný základ zálohy (§ 6 odst. 4)' : 'základ srážkové daně (DPP)' }}</td><td class="v">{{ s.withholding_base_minor|money }}</td></tr>
+        <tr class="sub"><td class="k">{{ separate_advance ? 'záloha ze samostatného základu' : 'srážková daň (DPP)' }}</td><td class="v">{{ s.withholding_tax_minor|money }}</td></tr>
       </table>
     </td>
     <td class="col">

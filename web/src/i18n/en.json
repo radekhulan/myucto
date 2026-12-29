@@ -4751,7 +4751,9 @@
         "advance_base_minor": "Advance tax base",
         "advance_tax_minor": "Tax advance",
         "withholding_base_minor": "Withholding base",
+        "withholding_base_minor_from2027": "Separate advance base (§ 6(4))",
         "withholding_tax_minor": "Withholding tax",
+        "withholding_tax_minor_from2027": "Advance on the separate base",
         "applied_credits_minor": "Applied credits",
         "applied_child_credit_minor": "Child credit",
         "tax_bonus_minor": "Tax bonus",
@@ -5771,7 +5773,9 @@
       "declaration_on": "This does not create a signature. When the employee signs the declaration, record it on their card.",
       "declaration_signed_link": "Signed declarations in bulk",
       "withholding_title": "Withholding tax risk ({count})",
+      "withholding_title_from2027": "Separate tax base risk ({count})",
       "withholding_hint": "Without a signed declaration, withholding tax applies in any month where the total income from you stays below the decisive amount. This applies to every relationship type, including regular employment, not just agreements. Review them before writing.",
+      "withholding_hint_from2027": "Without a signed declaration, the advance is calculated from the separate tax base under § 6(4), without credits, in any month where the total income from you stays below the decisive amount. This applies to every relationship type, including regular employment, not just agreements. Review them before writing.",
       "and_more": "and {count} more",
       "person_fallback": "Person no. {id}",
       "apply": "Fill in data ({count} people)",
@@ -6085,7 +6089,9 @@
         "tax_kind": {
           "advance": "advance",
           "withholding": "withholding tax",
-          "mixed": "advance and withholding tax"
+          "withholding_from2027": "advance on the separate base",
+          "mixed": "advance and withholding tax",
+          "mixed_from2027": "advance and advance on the separate base"
         },
         "tax_bonus": "tax bonus {amount}",
         "finding": {
@@ -6384,6 +6390,7 @@
         "health": "Employee health insurance",
         "advance_tax": "Advance tax",
         "withholding_tax": "Withholding tax",
+        "withholding_tax_from2027": "Advance on the separate tax base (§ 6(4))",
         "bonus": "Tax bonus",
         "correction": "Correction",
         "before_deductions": "Net pay before deductions",
@@ -6585,7 +6592,9 @@
         "regime": {
           "advance": "Advance tax",
           "withholding": "Withholding tax",
+          "withholding_from2027": "Advance on the separate tax base (§ 6(4))",
           "mixed": "Advance and withholding tax",
+          "mixed_from2027": "Advance tax and advance on the separate base",
           "manual_review": "Regime requires review"
         },
         "manual_review_title": "The result cannot be completed automatically with confidence",
@@ -6596,6 +6605,7 @@
         "tax_before_credits": "Tax before credits",
         "tax_after_credits": "Tax after credits and children",
         "withholding_tax": "Withholding tax",
+        "withholding_tax_from2027": "Advance on the separate tax base (§ 6(4))",
         "tax_bonus": "Tax bonus",
         "bonus_eligibility": {
           "title": "Monthly tax bonus eligibility",
@@ -6631,6 +6641,7 @@
           "statutory-body": "Statutory body remuneration"
         },
         "withholding_groups_title": "Withholding tax groups",
+        "withholding_groups_title_from2027": "Separate advance tax bases (§ 6(4))",
         "withholding_group": {
           "dpp": "Agreements to complete a job",
           "other": "Other income below the decisive amount"
@@ -7868,6 +7879,7 @@
       "payroll_sheet_hint": "The sheet uses approved monthly revisions only. Identity and address are stored in an encrypted immutable annual snapshot.",
       "generate_tax_certificate_advance": "Advance-tax certificate",
       "generate_tax_certificate_withholding": "Withholding-tax certificate",
+      "generate_tax_certificate_withholding_from2027": "Certificate of income under § 6(4)",
       "batch_annual": {
         "scope_label": "Scope for issuing annual documents",
         "scope": {
@@ -7947,6 +7959,7 @@
         "payroll_sheet": "Payroll sheet",
         "taxable_income_advance_certificate": "Advance-tax income certificate",
         "taxable_income_withholding_certificate": "Withholding-tax income certificate",
+        "taxable_income_withholding_certificate_from2027": "Certificate of income under § 6(4)",
         "employment_certificate": "Employment certificate",
         "average_earnings_certificate": "Unemployment office certificate",
         "average_earnings_statement": "Average earnings certificate",
@@ -9878,7 +9891,9 @@
           "advance_base_minor_units": "Advance tax base",
           "advance_tax_minor_units": "Advance tax",
           "withholding_base_minor_units": "Withholding base",
+          "withholding_base_minor_units_from2027": "Separate advance base (§ 6(4))",
           "withholding_tax_minor_units": "Withholding tax",
+          "withholding_tax_minor_units_from2027": "Advance on the separate base",
           "applied_non_refundable_credits_minor_units": "Applied credits",
           "applied_child_credit_minor_units": "Child credit",
           "tax_bonus_minor_units": "Tax bonus paid",
@@ -44994,6 +45009,7 @@
         },
         "months_count": "Months: {count}",
         "withholding": "withholding tax: base {base}, tax {tax}",
+        "withholding_from2027": "separate advance base: {base}, advance {tax}",
         "quarter_label": "Q{quarter} {year}",
         "average_detail": "{gross} for {hours} h",
         "opening_status": {

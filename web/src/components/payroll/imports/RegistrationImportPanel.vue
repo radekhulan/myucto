@@ -2,6 +2,7 @@
 import DateInput from '@/components/ui/DateInput.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { separateTaxKey } from '@/utils/separateTaxBase'
 import { personalNumberLabel } from '@/pages/payroll/employmentLifecycleUi'
 import { RouterLink } from 'vue-router'
 import {
@@ -1072,7 +1073,7 @@ function historyRows(history: RegistrationHistory): { key: string; label: string
                   <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">
                     {{ formatMoneyMinor(openingBalanceTotals(balance).advance_tax_minor) }}
                     <p v-if="openingBalanceTotals(balance).withholding_base_minor > 0" class="text-[11px] font-normal text-neutral-500">
-                      {{ t('payroll_imports.registration.takeover.withholding', { base: formatMoneyMinor(openingBalanceTotals(balance).withholding_base_minor), tax: formatMoneyMinor(openingBalanceTotals(balance).withholding_tax_minor) }) }}
+                      {{ t(separateTaxKey('payroll_imports.registration.takeover.withholding', balance.year), { base: formatMoneyMinor(openingBalanceTotals(balance).withholding_base_minor), tax: formatMoneyMinor(openingBalanceTotals(balance).withholding_tax_minor) }) }}
                     </p>
                   </td>
                   <td class="px-3 py-2">
