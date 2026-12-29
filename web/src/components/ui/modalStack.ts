@@ -22,7 +22,11 @@ export function removeModal(id: symbol): void {
 
 /** Zavře Escape okno `id`? Jen když ho nikdo nespotřeboval a okno je nejvýš mezi aktivními okny svého panelu. */
 export function closesOnEscape(id: symbol, event: KeyboardEvent): boolean {
-  if (event.defaultPrevented) return false
+  return !event.defaultPrevented && isTopModal(id)
+}
+
+/** Je okno `id` nejvýš mezi aktivními okny svého panelu? Okno mimo pořadí se bere jako nejvrchnější. */
+export function isTopModal(id: symbol): boolean {
   const own = stack.find(entry => entry.id === id)
   if (!own) return true
   const pane = own.pane()
