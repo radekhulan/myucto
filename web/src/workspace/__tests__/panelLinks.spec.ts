@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { internalRouteFromAnchor, internalRouteFromElement, paneForBeside, paneForCtrlClick, rightPanePlan } from '@/workspace/panelLinks'
+import { describe, expect, it, vi } from 'vitest'
+import { internalRouteFromAnchor, internalRouteFromElement, paneForBeside, paneForCtrlClick, rightPanePlan, scrollToSamePageAnchor } from '@/workspace/panelLinks'
 
 describe('panel links', () => {
   it('pro Shift klik volí bezprostřední pravý panel a případně rozšíří rozložení', () => {
@@ -69,5 +69,31 @@ describe('panel links', () => {
 
     expect(internalRouteFromElement(text)).toBe('/invoices/42')
     expect(internalRouteFromElement(checkbox)).toBeNull()
+  })
+
+  it('odkaz uvnitř stránky posune na oddíl a neotevře úvodní stránku', () => {
+    const link = document.createElement('a')
+    link.setAttribute('href', '#uzivatele')
+    const icon = document.createElement('span')
+    link.append(icon)
+    const section = document.createElement('section')
+    section.id = 'uzivatele'
+    section.scrollIntoView = vi.fn()
+    document.body.append(link, section)
+
+    expect(internalRouteFromElement(icon)).toBeNull()
+    const results: boolean[] = []
+    link.addEventListener('click', event => results.push(scrollToSamePageAnchor(event)))
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
+    icon.dispatchEvent(click)
+    expect(results).toEqual([true])
+    expect(click.defaultPrevented).toBe(true)
+    expect(section.scrollIntoView).toHaveBeenCalledOnce()
+
+    link.setAttribute('href', '/invoices#uzivatele')
+    icon.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }))
+    expect(results).toEqual([true, false])
+    link.remove()
+    section.remove()
   })
 })

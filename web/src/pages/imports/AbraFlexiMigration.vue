@@ -286,7 +286,7 @@ onBeforeUnmount(() => { generation++; stopPolling(); clearCredentials() })
       <li v-for="step in [1, 2, 3]" :key="step" class="flex items-center rounded-lg border px-3 py-3 text-sm"
         :aria-current="step === currentStep ? 'step' : undefined"
         :class="step === currentStep ? 'border-primary-500 bg-primary-50 text-primary-700' : step < currentStep ? 'border-success-500/40 bg-success-50 text-success-600' : 'border-neutral-200 text-neutral-400'">
-        <span class="mr-2 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold">
+        <span class="mr-2 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current text-xs font-semibold">
           <svg v-if="step < currentStep" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.check" /></svg>
           <template v-else>{{ step }}</template>
         </span>{{ t(`abra_flexi.step${step}`) }}

@@ -92,6 +92,8 @@ function status(subscription: Record<string, unknown> | null) {
   }
 }
 
+const checkoutTab = { opener: {} as unknown, closed: false, location: { replace: vi.fn() }, close: vi.fn() }
+
 const invoicePaid = (over: Record<string, unknown> = {}) => ({
   state: 'cancelled',
   period: 'year',
@@ -107,7 +109,7 @@ const invoicePaid = (over: Record<string, unknown> = {}) => ({
 function cardPaymentRequired(): unknown {
   return {
     response: {
-      data: { error: { code: 'card_payment_required', message: MESSAGE, pay_url: PAY_URL } },
+      data: { error: { code: 'card_payment_required', message: MESSAGE, pay_url: PAY_URL, order_id: '77' } },
     },
   }
 }
@@ -133,6 +135,8 @@ async function mountPage() {
 beforeEach(() => {
   window.history.replaceState({}, '', '/activation/purchase')
   vi.stubGlobal('confirm', () => true)
+  checkoutTab.location.replace.mockClear()
+  vi.stubGlobal('open', vi.fn(() => checkoutTab))
   auth.isSuperadmin = true
   auth.license = null
   supplier.currentSupplier.payroll_enabled = false
@@ -140,6 +144,7 @@ beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
   api.resumePendingChanges.mockResolvedValue([])
   api.payrollPaymentRetry.mockResolvedValue(null)
+  api.waitForCheckout.mockReturnValue(new Promise(() => {}))
   api.upgradeQuote.mockResolvedValue({
     current_users: 1,
     new_users: 3,
@@ -284,6 +289,27 @@ describe('zrušené, ale zaplacené předplatné', () => {
     expect(wrapper.get('#tier-change [data-change-card-payment-cta]').attributes('href')).toBe(PAY_URL)
   })
 
+  it('změna tarifu po zaplacení na bráně zobrazí potvrzení', async () => {
+    api.status.mockResolvedValue(status(invoicePaid()))
+    api.changeTier.mockRejectedValue(cardPaymentRequired())
+    let paid!: (value: unknown) => void
+    api.waitForCheckout.mockReturnValue(new Promise(done => { paid = done }))
+
+    const wrapper = await mountPage()
+    await wrapper.get('#tier-change select').setValue('multi10')
+    await wrapper.get('#tier-change button').trigger('click')
+    await flushPromises()
+    await wrapper.get('#tier-change .mt-4 button').trigger('click')
+    await flushPromises()
+    expect(checkoutTab.location.replace).toHaveBeenCalledWith(PAY_URL)
+    expect(api.waitForCheckout).toHaveBeenCalledWith('77')
+
+    paid({ applied: true, license: { ...status(invoicePaid()), tier: 'multi10' } })
+    await flushPromises()
+    expect(wrapper.find('#tier-change [data-change-card-payment-cta]').exists()).toBe(false)
+    expect(wrapper.get('#tier-change').text()).toContain('license.tier_change_success')
+  })
+
   it('odmítnutá uložená karta nabídne jinou kartu, ne platbu bez karty', async () => {
     api.status.mockResolvedValue(status({ ...invoicePaid(), state: 'active', auto_renew: true }))
     api.upgrade.mockRejectedValue({
@@ -322,7 +348,7 @@ describe('zrušené, ale zaplacené předplatné', () => {
     await payroll.findAll('input[type="number"]')[1]!.setValue('2')
     await payroll.get('button').trigger('click')
     await flushPromises()
-    await payroll.findAll('button').find(button => button.text() === 'license.upgrade_pay_cta')!.trigger('click')
+    await payroll.findAll('button').find(button => /license\.(pay_once|upgrade_pay)_cta/.test(button.text()))!.trigger('click')
     await flushPromises()
 
     expect(payroll.get('[data-change-card-payment-cta]').attributes('href')).toBe(PAY_URL)

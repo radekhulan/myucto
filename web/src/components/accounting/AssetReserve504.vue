@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formControl, formDateInput, formInput, formTextarea } from '@/components/ui/formStyles'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { legalClosing504Api as api, type ReserveSource, type ReserveWorkspace, type ReservePreview, type CorrectionRequest } from '@/api/legalClosing504'
@@ -106,41 +107,41 @@ function labels(dimensions: Record<number, number>) { return Object.values(dimen
     <p v-if="!isClosing" class="text-sm text-warning-700">{{ t('accounting.legal504.needs_closing') }}</p>
     <p v-if="error" role="alert" class="text-sm text-danger-600">{{ error }}</p>
     <div class="flex flex-wrap items-end gap-2">
-      <label class="text-sm">{{ t('accounting.legal504.search_asset') }}<input v-model="search" class="block border rounded-md px-2 h-9" /></label>
+      <label class="text-sm">{{ t('accounting.legal504.search_asset') }}<input v-model="search" :class="[formControl, 'block']" /></label>
       <button :class="btnOutline('neutral')" :disabled="busy" @click="searchAssets"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.search" /></svg>{{ t('accounting.legal504.search') }}</button>
-      <label class="text-sm">{{ t('accounting.legal504.asset') }}<select v-model.number="assetId" data-testid="asset-select" class="block border rounded-md h-9 px-2"><option :value="0">{{ t('accounting.legal504.choose') }}</option><option v-for="asset in assets" :key="asset.id" :value="asset.id">{{ asset.inventory_number }} · {{ asset.name }}</option></select></label>
+      <label class="text-sm">{{ t('accounting.legal504.asset') }}<select v-model.number="assetId" data-testid="asset-select" :class="[formControl, 'block']"><option :value="0">{{ t('accounting.legal504.choose') }}</option><option v-for="asset in assets" :key="asset.id" :value="asset.id">{{ asset.inventory_number }} · {{ asset.name }}</option></select></label>
     </div>
     <p v-if="workspace?.more_assets" class="text-sm">{{ t('accounting.legal504.narrow_search') }}</p>
     <fieldset v-if="assetId" :disabled="busy" class="space-y-3">
-      <label class="block text-sm">{{ t('accounting.legal504.operation') }}<select v-model="operation" data-testid="reserve-operation" class="block border rounded-md h-9 px-2"><option value="create">{{ t('accounting.legal504.create') }}</option><option v-if="workspace?.state.current" value="same_period">{{ t('accounting.legal504.v1') }}</option><option v-if="workspace?.state.current" value="prospective_closed_history">{{ t('accounting.legal504.v2') }}</option></select></label>
+      <label class="block text-sm">{{ t('accounting.legal504.operation') }}<select v-model="operation" data-testid="reserve-operation" :class="[formControl, 'block']"><option value="create">{{ t('accounting.legal504.create') }}</option><option v-if="workspace?.state.current" value="same_period">{{ t('accounting.legal504.v1') }}</option><option v-if="workspace?.state.current" value="prospective_closed_history">{{ t('accounting.legal504.v2') }}</option></select></label>
       <p v-if="operation !== 'create'" class="text-sm text-neutral-600">{{ t(operation === 'same_period' ? 'accounting.legal504.v1_hint' : 'accounting.legal504.v2_hint') }}</p>
-      <label class="block text-sm">{{ t('accounting.legal504.source_mode') }}<select v-model="sourceMode" data-testid="source-mode" class="block border rounded-md h-9 px-2"><option value="capitalization">{{ t('accounting.legal504.capitalization') }}</option><option value="documented_association">{{ t('accounting.legal504.association') }}</option></select></label>
+      <label class="block text-sm">{{ t('accounting.legal504.source_mode') }}<select v-model="sourceMode" data-testid="source-mode" :class="[formControl, 'block']"><option value="capitalization">{{ t('accounting.legal504.capitalization') }}</option><option value="documented_association">{{ t('accounting.legal504.association') }}</option></select></label>
       <p class="text-sm text-neutral-600">{{ t('accounting.legal504.capitalization_hint') }}</p>
-      <label class="block text-sm">{{ t('accounting.legal504.continued') }}<textarea v-model="continued" data-testid="continued" maxlength="2000" class="block border rounded-md w-full p-2" /></label>
+      <label class="block text-sm">{{ t('accounting.legal504.continued') }}<textarea v-model="continued" data-testid="continued" maxlength="2000" :class="formTextarea" /></label>
       <template v-if="sourceMode === 'documented_association'">
-        <label class="block text-sm">{{ t('accounting.legal504.association_reference') }}<input v-model="associationReference" maxlength="2000" class="block border rounded-md h-9 w-full px-2" /></label>
-        <label class="block text-sm">{{ t('accounting.legal504.association_evidence') }}<textarea v-model="associationEvidence" maxlength="2000" class="block border rounded-md w-full p-2" /></label>
-        <div class="flex flex-wrap items-end gap-2"><label class="text-sm">{{ t('accounting.legal504.search_lines') }}<input v-model="lineSearch" class="block border rounded-md h-9 px-2" /></label><button :class="btnOutline('neutral')" @click="loadWorkspace()"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.search" /></svg>{{ t('accounting.legal504.search') }}</button></div>
+        <label class="block text-sm">{{ t('accounting.legal504.association_reference') }}<input v-model="associationReference" maxlength="2000" :class="formInput" /></label>
+        <label class="block text-sm">{{ t('accounting.legal504.association_evidence') }}<textarea v-model="associationEvidence" maxlength="2000" :class="formTextarea" /></label>
+        <div class="flex flex-wrap items-end gap-2"><label class="text-sm">{{ t('accounting.legal504.search_lines') }}<input v-model="lineSearch" :class="[formControl, 'block']" /></label><button :class="btnOutline('neutral')" @click="loadWorkspace()"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.search" /></svg>{{ t('accounting.legal504.search') }}</button></div>
         <p class="text-sm">{{ t('accounting.legal504.contribution_hint') }}</p>
-        <div v-for="line in workspace?.lines" :key="line.line_id" class="flex flex-wrap items-center gap-2 border rounded-md p-2"><span class="grow text-sm">{{ line.document_no }} · {{ formatDate(line.entry_date) }} · {{ line.description }} · {{ formatMoney(Number(line.amount)) }}</span><label class="text-sm">{{ t('accounting.legal504.contribution') }}<input v-model="contributions[line.line_id]" type="number" min="0" step="0.01" :max="line.amount" class="block border rounded-md h-9 w-36 px-2" /></label></div>
+        <div v-for="line in workspace?.lines" :key="line.line_id" class="flex flex-wrap items-center gap-2 border rounded-md p-2"><span class="grow text-sm">{{ line.document_no }} · {{ formatDate(line.entry_date) }} · {{ line.description }} · {{ formatMoney(Number(line.amount)) }}</span><label class="text-sm">{{ t('accounting.legal504.contribution') }}<input v-model="contributions[line.line_id]" type="number" min="0" step="0.01" :max="line.amount" :class="[formControl, 'block w-36']" /></label></div>
         <div class="flex flex-wrap gap-2"><button v-if="workspace && workspace.line_page > 1" :class="btnOutline('neutral')" @click="loadWorkspace(workspace.line_page - 1)"><svg class="w-4 h-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('accounting.legal504.previous') }}</button><button v-if="workspace?.more_lines" :class="btnOutline('neutral')" @click="loadWorkspace(workspace.line_page + 1)"><svg class="w-4 h-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('accounting.legal504.next') }}</button></div>
         <p class="text-sm">{{ t('accounting.legal504.selected_amount') }}: {{ formatMoney(Object.values(contributions).reduce((sum, value) => sum + Number(value || 0), 0)) }}</p>
       </template>
       <div v-if="operation === 'create'" class="space-y-3">
-        <label class="block text-sm">{{ t('accounting.legal504.amount') }}<input v-model="amount" data-testid="reserve-amount" type="number" min="0.01" step="0.01" class="block border rounded-md h-9 px-2" /></label>
-        <label class="block text-sm">{{ t('accounting.legal504.description') }}<input v-model="description" data-testid="reserve-description" class="block border rounded-md h-9 w-full px-2" /></label>
-        <label class="block text-sm">{{ t('accounting.legal504.reference') }}<input v-model="reference" data-testid="legal-reference" maxlength="2000" class="block border rounded-md h-9 w-full px-2" /></label>
-        <label class="block text-sm">{{ t('accounting.legal504.basis') }}<input v-model="basis" data-testid="legal-basis" maxlength="2000" class="block border rounded-md h-9 w-full px-2" /></label>
-        <label class="block text-sm">{{ t('accounting.legal504.evidence') }}<textarea v-model="evidence" data-testid="legal-evidence" maxlength="2000" class="block border rounded-md w-full p-2" /></label>
+        <label class="block text-sm">{{ t('accounting.legal504.amount') }}<input v-model="amount" data-testid="reserve-amount" type="number" min="0.01" step="0.01" :class="[formControl, 'block']" /></label>
+        <label class="block text-sm">{{ t('accounting.legal504.description') }}<input v-model="description" data-testid="reserve-description" :class="formInput" /></label>
+        <label class="block text-sm">{{ t('accounting.legal504.reference') }}<input v-model="reference" data-testid="legal-reference" maxlength="2000" :class="formInput" /></label>
+        <label class="block text-sm">{{ t('accounting.legal504.basis') }}<input v-model="basis" data-testid="legal-basis" maxlength="2000" :class="formInput" /></label>
+        <label class="block text-sm">{{ t('accounting.legal504.evidence') }}<textarea v-model="evidence" data-testid="legal-evidence" maxlength="2000" :class="formTextarea" /></label>
         <label class="flex items-start gap-2 text-sm"><input v-model="taxable" data-testid="legal-taxable" type="checkbox" />{{ t('accounting.legal504.taxable') }}</label>
         <label class="flex items-start gap-2 text-sm"><input v-model="confirmed" data-testid="legal-confirmed" type="checkbox" />{{ t('accounting.legal504.conditions') }}</label>
       </div>
       <template v-else>
-        <label class="block text-sm">{{ t('accounting.legal504.reason') }}<textarea v-model="reason" data-testid="correction-reason" maxlength="2000" class="block border rounded-md w-full p-2" /></label>
+        <label class="block text-sm">{{ t('accounting.legal504.reason') }}<textarea v-model="reason" data-testid="correction-reason" maxlength="2000" :class="formTextarea" /></label>
         <div v-if="operation === 'prospective_closed_history'" class="space-y-3">
-          <label class="block text-sm">{{ t('accounting.legal504.original_date') }}<DateInput v-model="originalDate" /></label>
-          <label class="block text-sm">{{ t('accounting.legal504.original_reference') }}<input v-model="originalReference" maxlength="2000" class="block border rounded-md h-9 w-full px-2" /></label>
-          <label class="block text-sm">{{ t('accounting.legal504.original_evidence') }}<textarea v-model="originalEvidence" maxlength="2000" class="block border rounded-md w-full p-2" /></label>
+          <label class="block text-sm">{{ t('accounting.legal504.original_date') }}<DateInput :class="formDateInput" v-model="originalDate" /></label>
+          <label class="block text-sm">{{ t('accounting.legal504.original_reference') }}<input v-model="originalReference" maxlength="2000" :class="formInput" /></label>
+          <label class="block text-sm">{{ t('accounting.legal504.original_evidence') }}<textarea v-model="originalEvidence" maxlength="2000" :class="formTextarea" /></label>
           <label class="flex items-start gap-2 text-sm"><input v-model="originalConfirmed" type="checkbox" />{{ t('accounting.legal504.original_confirmed') }}</label>
         </div>
       </template>

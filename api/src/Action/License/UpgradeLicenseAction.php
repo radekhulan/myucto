@@ -25,6 +25,8 @@ final class UpgradeLicenseAction
     public const CARD_PAYMENT_REQUIRED_MESSAGE = 'Předplatné nemá uloženou platební kartu, změnu proto '
         . 'zaplatíte jednorázově kartou. Otevřete odkaz k platbě.';
     public const UPGRADE_IN_PROGRESS_MESSAGE = 'Předchozí změna licence se ještě zpracovává. Zkuste to prosím za chvíli.';
+    public const PREVIOUS_PAYMENT_OPEN_MESSAGE = 'Máte otevřenou platbu za jinou změnu předplatného. '
+        . 'Dokončete ji, nebo ji na platební stránce zrušte a cenu si nechte spočítat znovu.';
     public const QUOTE_CHANGED_MESSAGE = 'Cena se mezitím změnila. Nechte si prosím spočítat aktuální cenu znovu.';
 
     private const ERROR_MESSAGES = [
@@ -34,10 +36,11 @@ final class UpgradeLicenseAction
         'subscription_inactive' => 'Předplatné není aktivní. Zkontrolujte platbu na myucto.cz.',
         'no_parent_payment'     => 'Navýšení je možné jen u předplatného s uloženou kartou.',
         'charge_failed'         => 'Platbu se nepodařilo strhnout z uložené karty. Doplatek zaplatíte '
-            . 'jinou kartou přes odkaz níž — poslali jsme ho i e-mailem.',
+            . 'jinou kartou přes odkaz níže. Poslali jsme ho i e-mailem.',
         'recurrence_daily_limit' => 'GoPay dosáhl denního limitu automatických plateb. Doplatek zaplaťte jednorázově kartou. Pro příští obnovu použijeme dosud uloženou kartu.',
         'charge_pending'        => 'Platba se zpracovává. Nekupujte prosím znovu — jakmile ji brána potvrdí, změna se projeví sama.',
         'upgrade_in_progress'   => self::UPGRADE_IN_PROGRESS_MESSAGE,
+        'previous_payment_open' => self::PREVIOUS_PAYMENT_OPEN_MESSAGE,
         'quote_changed'         => self::QUOTE_CHANGED_MESSAGE,
         'card_payment_required' => self::CARD_PAYMENT_REQUIRED_MESSAGE,
         'instance_required'     => 'U hostovaného provozu je pro navýšení nutné ověření této instalace.',
@@ -79,7 +82,7 @@ final class UpgradeLicenseAction
             // ⚠️ `pay_url` musí projít až na obrazovku: po neprojité kartě je to
             // jediná nabídka, která dává smysl — opakovat totéž nepomůže.
             $extra = isset($result['pay_url']) ? ['pay_url' => (string) $result['pay_url']] : [];
-            if ($error === 'recurrence_daily_limit' && isset($result['pay_url'], $result['order_id'])) {
+            if (isset($result['pay_url'], $result['order_id'])) {
                 $extra['order_id'] = (string) $result['order_id'];
             }
             return Json::error($response, $error, $message, $status, $extra);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formControl, formInput, formTextarea } from '@/components/ui/formStyles'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { legalClosing504Api as api, type LegalCell, type LegalProvisionsPreview, type LegalDecision, type ReserveWorkspace } from '@/api/legalClosing504'
@@ -90,27 +91,27 @@ const actions = computed<ActionItem[]>(() => [
     <p v-if="error" role="alert" class="text-sm text-danger-600">{{ error }}</p>
     <fieldset :disabled="busy" class="space-y-3">
       <div class="flex flex-wrap items-end gap-3">
-        <label class="text-sm">{{ t('accounting.legal504.operation') }}<select v-model="mode" data-testid="legal-operation" class="block h-9 border rounded-md px-2"><option value="provision">{{ t('accounting.legal504.provision') }}</option><option value="release">{{ t('accounting.legal504.release') }}</option></select></label>
-        <label class="text-sm">{{ t('accounting.legal504.document') }}<select v-model.number="selected" data-testid="legal-document" class="block h-9 border rounded-md px-2"><option :value="0">{{ t('accounting.legal504.choose') }}</option><template v-if="mode === 'provision'"><option v-for="item in data?.items" :key="item.invoice_id" :value="item.invoice_id">{{ item.document_no }} · {{ item.partner_name }} · {{ formatMoney(item.remaining) }}</option></template><template v-else><option v-for="item in data?.reserves" :key="item.entry_id" :value="item.entry_id">{{ item.document_no }} · {{ item.reference }}</option></template></select></label>
+        <label class="text-sm">{{ t('accounting.legal504.operation') }}<select v-model="mode" data-testid="legal-operation" :class="[formControl, 'block']"><option value="provision">{{ t('accounting.legal504.provision') }}</option><option value="release">{{ t('accounting.legal504.release') }}</option></select></label>
+        <label class="text-sm">{{ t('accounting.legal504.document') }}<select v-model.number="selected" data-testid="legal-document" :class="[formControl, 'block']"><option :value="0">{{ t('accounting.legal504.choose') }}</option><template v-if="mode === 'provision'"><option v-for="item in data?.items" :key="item.invoice_id" :value="item.invoice_id">{{ item.document_no }} · {{ item.partner_name }} · {{ formatMoney(item.remaining) }}</option></template><template v-else><option v-for="item in data?.reserves" :key="item.entry_id" :value="item.entry_id">{{ item.document_no }} · {{ item.reference }}</option></template></select></label>
         <button :class="btnOutline('neutral')" @click="load()"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.cycle" /></svg>{{ t('accounting.legal504.reload') }}</button>
       </div>
       <div v-if="mode === 'provision' && data" class="flex flex-wrap gap-2"><button v-if="data.pagination.page > 1" :class="btnOutline('neutral')" @click="load(data.pagination.page - 1)"><svg class="w-4 h-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('accounting.legal504.previous') }}</button><button v-if="data.pagination.page * data.pagination.per_page < data.pagination.total" :class="btnOutline('neutral')" @click="load(data.pagination.page + 1)"><svg class="w-4 h-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('accounting.legal504.next') }}</button></div>
       <template v-if="selected">
-        <label v-if="mode === 'provision'" class="block text-sm">{{ t('accounting.legal504.allocation_basis') }}<select v-model="allocationBasis" data-testid="allocation-basis" class="block border rounded-md h-9 px-2"><option value="source_joint">{{ t('accounting.legal504.source_joint') }}</option><option value="new_decision">{{ t('accounting.legal504.new_decision') }}</option></select></label>
+        <label v-if="mode === 'provision'" class="block text-sm">{{ t('accounting.legal504.allocation_basis') }}<select v-model="allocationBasis" data-testid="allocation-basis" :class="[formControl, 'block']"><option value="source_joint">{{ t('accounting.legal504.source_joint') }}</option><option value="new_decision">{{ t('accounting.legal504.new_decision') }}</option></select></label>
         <p v-if="mode === 'provision' && allocationBasis === 'source_joint' && !invoice?.source_joint.available" class="text-sm text-warning-700">{{ invoice?.source_joint.finding?.message || t('accounting.legal504.source_unavailable') }}</p>
         <p class="text-sm">{{ t('accounting.legal504.allocation_hint') }}</p>
         <div v-for="(row, index) in rows" :key="index" class="border rounded-lg p-3 space-y-2">
           <DimensionFields v-if="mode === 'provision' && allocationBasis === 'new_decision'" :model-value="row.dimensions" @update:model-value="dimensions(row, $event)" />
           <p v-else class="text-sm">{{ labels(row) }}</p>
           <p v-if="row.cost_center || row.project_id" class="text-sm">{{ row.cost_center }} <span v-if="row.project_id">{{ t('accounting.legal504.project', { id: row.project_id }) }}</span></p>
-          <label class="text-sm">{{ t('accounting.legal504.cell_amount') }}<input v-model="row.amount" data-testid="cell-amount" type="number" min="0" step="0.01" class="block border rounded-md h-9 px-2" /></label>
+          <label class="text-sm">{{ t('accounting.legal504.cell_amount') }}<input v-model="row.amount" data-testid="cell-amount" type="number" min="0" step="0.01" :class="[formControl, 'block']" /></label>
           <button v-if="mode === 'provision' && allocationBasis === 'new_decision'" :class="btnOutline('danger')" @click="rows.splice(index, 1)"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.trash" /></svg>{{ t('accounting.legal504.remove') }}</button>
         </div>
         <button v-if="mode === 'provision' && allocationBasis === 'new_decision'" :class="btnOutline('neutral')" @click="rows.push({ dimensions: {}, amount: '0.00' })"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.plus" /></svg>{{ t('accounting.legal504.add_cell') }}</button>
         <p class="font-semibold">{{ t(mode === 'provision' ? 'accounting.legal504.target_amount' : 'accounting.legal504.release_amount') }}: {{ formatMoney(Number(amount)) }}</p>
-        <label class="block text-sm">{{ t('accounting.legal504.reference') }}<input v-model="reference" data-testid="legal-reference" maxlength="2000" class="block border rounded-md h-9 w-full px-2" /></label>
-        <label class="block text-sm">{{ t('accounting.legal504.basis') }}<input v-model="basis" data-testid="legal-basis" maxlength="2000" class="block border rounded-md h-9 w-full px-2" /></label>
-        <label class="block text-sm">{{ t('accounting.legal504.evidence') }}<textarea v-model="evidence" data-testid="legal-evidence" maxlength="2000" class="block border rounded-md w-full p-2" /></label>
+        <label class="block text-sm">{{ t('accounting.legal504.reference') }}<input v-model="reference" data-testid="legal-reference" maxlength="2000" :class="formInput" /></label>
+        <label class="block text-sm">{{ t('accounting.legal504.basis') }}<input v-model="basis" data-testid="legal-basis" maxlength="2000" :class="formInput" /></label>
+        <label class="block text-sm">{{ t('accounting.legal504.evidence') }}<textarea v-model="evidence" data-testid="legal-evidence" maxlength="2000" :class="formTextarea" /></label>
         <label class="flex gap-2 text-sm"><input v-model="taxable" data-testid="legal-taxable" type="checkbox" />{{ t('accounting.legal504.taxable') }}</label>
         <label class="flex gap-2 text-sm"><input v-model="confirmed" data-testid="legal-confirmed" type="checkbox" />{{ t('accounting.legal504.legal_conditions') }}</label>
       </template>

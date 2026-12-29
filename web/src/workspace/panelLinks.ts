@@ -52,7 +52,26 @@ export function prepareExternalAnchorNavigation(event: MouseEvent, origin = wind
   return true
 }
 
+/**
+ * Cíl odkazu v rámci stránky (`href="#oddil"`). Okno záložky má v adrese vždy `/`, takže
+ * by z takového odkazu vyšla cesta na úvodní stránku místo posunu na oddíl.
+ */
+export function samePageAnchorId(element: Element): string | null {
+  const href = element.closest('a[href]')?.getAttribute('href')
+  return href && href.length > 1 && href.startsWith('#') ? decodeURIComponent(href.slice(1)) : null
+}
+
+export function scrollToSamePageAnchor(event: MouseEvent): boolean {
+  if (event.defaultPrevented || event.button !== 0 || event.altKey || event.metaKey) return false
+  const id = event.target instanceof Element ? samePageAnchorId(event.target) : null
+  if (id === null) return false
+  event.preventDefault()
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  return true
+}
+
 export function internalRouteFromAnchor(anchor: HTMLAnchorElement, origin = window.location.origin): string | null {
+  if (anchor.getAttribute('href')?.startsWith('#')) return null
   if (anchor.hasAttribute('download')) return null
   if (anchor.target && anchor.target !== '_self') return null
 

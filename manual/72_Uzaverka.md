@@ -11,8 +11,8 @@
 | Kdy | Co udělat | Kde v aplikaci |
 |---|---|---|
 | Zakládáte nový účetní rok nebo hospodářský rok | Založit účetní období | `Nástroje → Uzávěrka`, **Nové období** ([§ 72.3](#723-krok-za-krokem-zalozit-ucetni-obdobi)) |
-| Firma vznikla v průběhu roku a první období začíná 1. ledna | Posunout začátek prvního období na den vzniku | `Nástroje → Uzávěrka`, **Změnit začátek a konec** ([§ 72.3](#723-krok-za-krokem-zalozit-ucetni-obdobi)) |
-| Firma vznikla v posledních třech měsících roku a první období má trvat do konce příštího roku | Prodloužit první období | `Nástroje → Uzávěrka`, **Změnit začátek a konec** ([§ 72.3](#723-krok-za-krokem-zalozit-ucetni-obdobi)) |
+| Firma vznikla v průběhu roku a první období začíná 1. ledna | Posunout začátek prvního období na den vzniku | `Nástroje → Uzávěrka`, **… → Změnit začátek a konec** ([§ 72.3](#723-krok-za-krokem-zalozit-ucetni-obdobi)) |
+| Firma vznikla v posledních třech měsících roku a první období má trvat do konce příštího roku | Prodloužit první období | `Nástroje → Uzávěrka`, **… → Změnit začátek a konec** ([§ 72.3](#723-krok-za-krokem-zalozit-ucetni-obdobi)) |
 | Uzávěrku blokuje otevřené období z doby před začátkem účetnictví | Zrušit zaúčtování jeho dokladů a prázdné období smazat | `Nástroje → Uzávěrka`, **Smazat** u období ([§ 72.3.1](#7231-smazat-omylem-vznikle-obdobi)) |
 | Rok skončil a chcete uzavřít účetnictví | Projít kroky uzávěrkového průvodce | `Nástroje → Uzávěrka`, odkaz **Uzávěrka** u období ([§ 72.4](#724-krok-za-krokem-uzaverka-roku-pruvodce)) |
 | Kroky jsou hotové | Uzavřít knihy a otevřít nový rok | Průvodce, kroky **Uzavření knih** a **Otevření nového roku** ([§ 72.5](#725-krok-za-krokem-uzavreni-knih-a-otevreni-noveho-roku)) |
@@ -85,7 +85,7 @@ Pokud datum spadá do pozdějšího než příštího účetního roku firmy a o
 
 **Hranice prvního období.** První účetní období začíná dnem vzniku firmy a končí koncem účetního roku,
 do kterého den vzniku patří (§ 3 zákona o účetnictví). Když aplikace založila období od 1. ledna a firma
-vznikla později, klikněte u prvního období na **Změnit začátek a konec**, zadejte den vzniku a uložte.
+vznikla později, u prvního období vyberte **… → Změnit začátek a konec**, zadejte den vzniku a uložte.
 Tlačítko je jen u nejstaršího období ve stavu **Otevřené**. Pole **Konec** nabízí jen konce, které zákon
 pro daný začátek dovoluje.
 
@@ -98,7 +98,7 @@ roku od 1. října, u hospodářského roku v jeho posledních třech měsícíc
 až koncem následujícího roku (§ 3 odst. 2 zákona o účetnictví). Například firma vzniklá 10. 11. 2026 může
 mít první období 10. 11. 2026 až 31. 12. 2027.
 
-1. U prvního období klikněte na **Změnit začátek a konec**.
+1. U prvního období vyberte **… → Změnit začátek a konec**.
 2. Do pole **Začátek** zadejte den vzniku. Leží-li v posledních třech měsících roku, nabídne pole **Konec**
    i možnost *prodloužené první období* s koncem následujícího roku.
 3. Vyberte ji a uložte.

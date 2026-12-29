@@ -10,7 +10,7 @@
 import { useI18n } from 'vue-i18n'
 import { ICONS, btnFilled } from '@/components/ui/buttonStyles'
 
-defineProps<{ href: string; cardRequired: boolean; message: string; keepSavedCard?: boolean }>()
+defineProps<{ href: string; cardRequired: boolean; message: string; keepSavedCard?: boolean; previous?: boolean }>()
 
 const { t } = useI18n()
 </script>
@@ -25,9 +25,10 @@ const { t } = useI18n()
     <div class="mt-3 flex flex-wrap gap-2">
       <a :href="href" target="_blank" rel="noopener" :class="[btnFilled(cardRequired ? 'primary' : 'success'), 'whitespace-nowrap']" data-change-card-payment-cta>
         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.coin" /></svg>
-        {{ cardRequired ? t('license.card_payment_cta') : t('license.pay_other_card_cta') }}
+        {{ previous ? t('license.previous_payment_cta') : cardRequired ? t('license.card_payment_cta') : t('license.pay_other_card_cta') }}
       </a>
     </div>
-    <p v-if="cardRequired && !keepSavedCard" class="mt-2 text-xs text-neutral-600">{{ t('license.card_payment_hint') }}</p>
+    <p v-if="previous" class="mt-2 text-xs text-neutral-600">{{ t('license.previous_payment_hint') }}</p>
+    <p v-else-if="cardRequired && !keepSavedCard" class="mt-2 text-xs text-neutral-600">{{ t('license.card_payment_hint') }}</p>
   </div>
 </template>

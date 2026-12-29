@@ -19,6 +19,7 @@
  * zdroji (viz `storageQuota.isCriticallyExhausted`).
  */
 
+import { mergeLicenseStatus } from './licenseUsers'
 import { computed, ref } from 'vue'
 import { licenseApi, type BillingDunningInfo, type LicenseStatus } from './license'
 import { buildPreviewStatus, instancePreview } from './instancePreview'
@@ -122,7 +123,7 @@ export function resetInstanceStatus(): void {
 
 /** Ručně vložený stav — obrazovka, která si ho načetla sama, ho sdílí dál. */
 export function publishInstanceStatus(status: LicenseStatus | null): void {
-  loaded.value = status
+  loaded.value = status && mergeLicenseStatus(loaded.value, status)
 }
 
 export const instanceStatus = {

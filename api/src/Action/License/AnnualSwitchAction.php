@@ -35,10 +35,14 @@ final class AnnualSwitchAction
         $result = $this->license->switchToAnnual($quoteToken, ($body['checkout'] ?? false) === true);
         if (($result['ok'] ?? false) !== true) {
             $error = (string) ($result['error'] ?? 'change_failed');
-            $message = $error === 'charge_failed'
-                ? 'Platbu se nepodařilo strhnout z uložené karty. Zaplatíte ji jinou kartou '
-                    . 'přes odkaz níž — poslali jsme ho i e-mailem.'
-                : 'Přechod na roční předplatné se nezdařil.';
+            $message = match ($error) {
+                'charge_failed' => 'Platbu se nepodařilo strhnout z uložené karty. Zaplatíte ji jinou kartou '
+                    . 'přes odkaz níže. Poslali jsme ho i e-mailem.',
+                'upgrade_in_progress' => UpgradeLicenseAction::UPGRADE_IN_PROGRESS_MESSAGE,
+                'previous_payment_open' => UpgradeLicenseAction::PREVIOUS_PAYMENT_OPEN_MESSAGE,
+                'quote_changed' => UpgradeLicenseAction::QUOTE_CHANGED_MESSAGE,
+                default => 'Přechod na roční předplatné se nezdařil.',
+            };
             $extra = isset($result['pay_url']) ? ['pay_url' => (string) $result['pay_url']] : [];
             if (isset($result['order_id'])) {
                 $extra['order_id'] = (string) $result['order_id'];

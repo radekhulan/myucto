@@ -285,6 +285,7 @@ final class PerformanceInstanceActionTest extends TestCase
         $error = $this->body($resp)['error'];
         self::assertSame('card_payment_required', $error['code']);
         self::assertSame('https://example.test/platba-navrat?t=perf', $error['pay_url']);
+        self::assertSame('91', $error['order_id']);
         self::assertSame(UpgradeLicenseAction::CARD_PAYMENT_REQUIRED_MESSAGE, $error['message']);
     }
 

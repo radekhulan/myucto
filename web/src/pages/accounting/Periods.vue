@@ -302,12 +302,19 @@ function yearTextKey(p: ClosingPeriod, action: YearAction): string {
   return action === 'undo' ? (p.year_change?.role === 'before_liquidation' ? 'undo_liquidation' : 'undo_year_change') : action
 }
 
-function yearMenu(p: ClosingPeriod): RowAction[] {
-  return yearActions(p).map(kind => ({
-    key: `period-${kind}`,
-    label: t(`accounting.periods.year_change.${yearTextKey(p, kind)}.button`),
-    run: () => openYearDialog(p, kind),
-  }))
+function periodMenu(p: ClosingPeriod): RowAction[] {
+  return [
+    ...(canChangeStart(p) ? [{
+      key: 'period-change-start',
+      label: t('accounting.periods.change_start'),
+      run: () => openStartDialog(p),
+    }] : []),
+    ...yearActions(p).map(kind => ({
+      key: `period-${kind}`,
+      label: t(`accounting.periods.year_change.${yearTextKey(p, kind)}.button`),
+      run: () => openYearDialog(p, kind),
+    })),
+  ]
 }
 
 function openYearDialog(p: ClosingPeriod, action: YearAction) {
@@ -591,10 +598,6 @@ function statusBadge(status: string): string {
                     class="text-xs px-2 py-1 rounded-md border border-primary-200 text-primary-600 hover:bg-primary-50 font-medium">
                     {{ p.status === 'approved' ? t('accounting.closing.detail_link') : t('accounting.closing.wizard_link') }}
                   </RouterLink>
-                  <button v-if="canChangeStart(p)" @click="openStartDialog(p)" data-test="period-change-start"
-                    class="cursor-pointer text-xs px-2 py-1 rounded-md border border-neutral-300 text-neutral-700 hover:bg-neutral-50 font-medium">
-                    {{ t('accounting.periods.change_start') }}
-                  </button>
                   <template v-if="auth.canWrite('accounting.periods.close')">
                     <button v-if="p.status === 'closed'" @click="openStatusDialog(p, 'approve')"
                       class="cursor-pointer text-xs px-2 py-1 rounded-md border border-warning-500/50 text-warning-600 hover:bg-warning-50 font-medium">
@@ -620,7 +623,7 @@ function statusBadge(status: string): string {
                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
                     {{ t('accounting.periods.delete') }}
                   </button>
-                  <RowActionsMenu v-if="yearActions(p).length" :actions="yearMenu(p)" :inline-count="0"
+                  <RowActionsMenu v-if="periodMenu(p).length" :actions="periodMenu(p)" :inline-count="0"
                     :menu-label="`${t('common.more_actions')} · ${fiscalPeriodLabel(p.fiscal_year)}`" />
                 </div>
               </td>
@@ -644,10 +647,6 @@ function statusBadge(status: string): string {
               class="text-xs px-2 py-1 rounded-md border border-primary-200 text-primary-600 hover:bg-primary-50 font-medium">
               {{ p.status === 'approved' ? t('accounting.closing.detail_link') : t('accounting.closing.wizard_link') }}
             </RouterLink>
-            <button v-if="canChangeStart(p)" @click="openStartDialog(p)"
-              class="cursor-pointer text-xs px-2 py-1 rounded-md border border-neutral-300 text-neutral-700 hover:bg-neutral-50 font-medium">
-              {{ t('accounting.periods.change_start') }}
-            </button>
             <template v-if="auth.canWrite('accounting.periods.close')">
               <button v-if="p.status === 'closed'" @click="openStatusDialog(p, 'approve')"
                 class="cursor-pointer text-xs px-2 py-1 rounded-md border border-warning-500/50 text-warning-600 hover:bg-warning-50 font-medium">
@@ -671,7 +670,7 @@ function statusBadge(status: string): string {
               <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
               {{ t('accounting.periods.delete') }}
             </button>
-            <RowActionsMenu v-if="yearActions(p).length" :actions="yearMenu(p)" :inline-count="0"
+            <RowActionsMenu v-if="periodMenu(p).length" :actions="periodMenu(p)" :inline-count="0"
               :menu-label="`${t('common.more_actions')} · ${fiscalPeriodLabel(p.fiscal_year)}`" />
           </div>
         </div>

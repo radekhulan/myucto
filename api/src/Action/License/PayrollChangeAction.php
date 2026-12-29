@@ -15,9 +15,10 @@ final class PayrollChangeAction
     /** Hlášky kalkulace plus to, co může selhat až u stržení. */
     public const ERROR_MESSAGES = PayrollQuoteAction::ERROR_MESSAGES + [
         'charge_failed' => 'Platbu se nepodařilo strhnout z uložené karty. Doplatek zaplatíte '
-            . 'jinou kartou přes odkaz níž — poslali jsme ho i e-mailem.',
+            . 'jinou kartou přes odkaz níže. Poslali jsme ho i e-mailem.',
         'charge_pending' => 'Platba se zpracovává. Nekupujte prosím znovu — jakmile ji brána potvrdí, změna se projeví sama.',
         'upgrade_in_progress' => UpgradeLicenseAction::UPGRADE_IN_PROGRESS_MESSAGE,
+        'previous_payment_open' => UpgradeLicenseAction::PREVIOUS_PAYMENT_OPEN_MESSAGE,
         'card_payment_required' => UpgradeLicenseAction::CARD_PAYMENT_REQUIRED_MESSAGE,
         'result_unknown' => 'Odpověď licenčního serveru nedorazila. Než to zkusíte znovu, ověřte prosím stav licence — '
             . 'změna mohla proběhnout.',

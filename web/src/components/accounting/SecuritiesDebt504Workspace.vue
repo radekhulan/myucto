@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formDateInput, formInput, formLabel, formTextarea } from '@/components/ui/formStyles'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
@@ -12,7 +13,6 @@ import type { SecuritiesProfile } from '@/api/securities504'
 
 const props = defineProps<{ supplier: number }>()
 const { t, te } = useI18n()
-const input = 'block w-full rounded border bg-surface p-2'
 const today = appIsoDate()
 const date = ref(today), rows = ref<DebtCard[]>([]), next = ref<number | null>(null), detail = ref<DebtState | null>(null), creating = ref(false)
 const enabled = ref(false), canWrite = ref(false), frameworkSupported = ref(true), loaded = ref(false)
@@ -230,37 +230,37 @@ onMounted(() => { void refresh() })
   <form v-if="creating || detail" ref="form" class="space-y-4 rounded-lg border bg-surface p-4" @submit.prevent>
    <fieldset :disabled="busy || !!preview" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
     <template v-if="creating">
-     <label v-for="field in (['lot_reference','instrument_identity','contract_reference','classification_reference'] as const)" :key="field">
+     <label :class="formLabel" v-for="field in (['lot_reference','instrument_identity','contract_reference','classification_reference'] as const)" :key="field">
       {{ t(`securitiesDebt.${field}`) }}
-      <input v-model="terms[field]" required maxlength="4000" :class="input" :data-field="field" />
+      <input v-model="terms[field]" required maxlength="4000" :class="formInput" :data-field="field" />
      </label>
-     <label v-for="field in (['nominal','clean_cost','clean_cost_czk'] as const)" :key="field">
+     <label :class="formLabel" v-for="field in (['nominal','clean_cost','clean_cost_czk'] as const)" :key="field">
       {{ t(`securitiesDebt.${field}`) }}
-      <input v-model="terms[field]" required inputmode="decimal" :class="input" :data-field="field" />
+      <input v-model="terms[field]" required inputmode="decimal" :class="formInput" :data-field="field" />
      </label>
-     <label>{{ t('securitiesDebt.debt_type') }}
-      <select v-model="terms.debt_type" :class="input" data-field="debt_type">
+     <label :class="formLabel">{{ t('securitiesDebt.debt_type') }}
+      <select v-model="terms.debt_type" :class="formInput" data-field="debt_type">
        <option value="coupon">{{ t('securities504.options.coupon') }}</option>
        <option value="discount">{{ t('securities504.options.discount') }}</option>
       </select>
      </label>
-     <label>{{ t('securitiesDebt.classification') }}
-      <select v-model="terms.classification" :class="input" data-field="classification">
+     <label :class="formLabel">{{ t('securitiesDebt.classification') }}
+      <select v-model="terms.classification" :class="formInput" data-field="classification">
        <option value="trading">{{ t('securities504.options.trading') }}</option>
        <option value="held_to_maturity">{{ t('securities504.options.held_to_maturity') }}</option>
       </select>
      </label>
-     <label>{{ t('securitiesDebt.acquired_on') }}<DateInput v-model="terms.acquired_on" required data-field="acquired_on" /></label>
-     <label>{{ t('securitiesDebt.maturity_on') }}<DateInput v-model="terms.maturity_on" required data-field="maturity_on" /></label>
+     <label :class="formLabel">{{ t('securitiesDebt.acquired_on') }}<DateInput :class="formDateInput" v-model="terms.acquired_on" required data-field="acquired_on" /></label>
+     <label :class="formLabel">{{ t('securitiesDebt.maturity_on') }}<DateInput :class="formDateInput" v-model="terms.maturity_on" required data-field="maturity_on" /></label>
      <template v-if="terms.debt_type === 'coupon'">
-      <label v-for="field in (['acquired_interest','acquired_interest_czk'] as const)" :key="field">
+      <label :class="formLabel" v-for="field in (['acquired_interest','acquired_interest_czk'] as const)" :key="field">
        {{ t(`securitiesDebt.${field}`) }}
-       <input v-model="terms[field]" required inputmode="decimal" :class="input" :data-field="field" />
+       <input v-model="terms[field]" required inputmode="decimal" :class="formInput" :data-field="field" />
       </label>
      </template>
-     <label v-if="terms.classification === 'held_to_maturity'" class="sm:col-span-2">
+     <label :class="formLabel" v-if="terms.classification === 'held_to_maturity'" class="sm:col-span-2">
       {{ t('securitiesDebt.amortisation_reference') }}
-      <input v-model="amortisationReference" required maxlength="4000" :class="input" data-field="amortisation-reference" />
+      <input v-model="amortisationReference" required maxlength="4000" :class="formInput" data-field="amortisation-reference" />
      </label>
     </template>
 
@@ -277,17 +277,17 @@ onMounted(() => { void refresh() })
        </div>
       </dl>
      </div>
-     <label>{{ t('securitiesDebt.date') }}<DateInput v-model="date" required data-field="date" @change="select(detail!.id)" /></label>
-     <label>{{ t('securitiesDebt.operation') }}
-      <select v-model="operation" :class="input" data-field="operation">
+     <label :class="formLabel">{{ t('securitiesDebt.date') }}<DateInput :class="formDateInput" v-model="date" required data-field="date" @change="select(detail!.id)" /></label>
+     <label :class="formLabel">{{ t('securitiesDebt.operation') }}
+      <select v-model="operation" :class="formInput" data-field="operation">
        <option v-for="op in operations" :key="op" :value="op">{{ t(`securitiesDebt.${op}`) }}</option>
       </select>
      </label>
-     <label class="sm:col-span-2">{{ t('securitiesDebt.evidence') }}<textarea v-model="evidence" required maxlength="4000" :class="input" data-field="evidence" /></label>
-     <label v-if="operation === 'principal_redemption' || operation === 'sale'">{{ t(operation === 'sale' ? 'securitiesDebt.sale_nominal_amount' : 'securitiesDebt.nominal_amount') }}<input v-model="nominal" required inputmode="decimal" :class="input" data-field="nominal_amount" /></label>
+     <label :class="formLabel" class="sm:col-span-2">{{ t('securitiesDebt.evidence') }}<textarea v-model="evidence" required maxlength="4000" :class="formTextarea" data-field="evidence" /></label>
+     <label :class="formLabel" v-if="operation === 'principal_redemption' || operation === 'sale'">{{ t(operation === 'sale' ? 'securitiesDebt.sale_nominal_amount' : 'securitiesDebt.nominal_amount') }}<input v-model="nominal" required inputmode="decimal" :class="formInput" data-field="nominal_amount" /></label>
      <p v-if="operation === 'sale'" class="text-sm text-neutral-500 sm:col-span-2" data-field="sale-scope">{{ t('securitiesDebt.saleScope') }}</p>
-     <label v-if="operation === 'reverse'" class="sm:col-span-2">{{ t('securitiesDebt.reverse_event') }}
-      <select v-model.number="reverseEvent" required :class="input" data-field="reverse_event">
+     <label :class="formLabel" v-if="operation === 'reverse'" class="sm:col-span-2">{{ t('securitiesDebt.reverse_event') }}
+      <select v-model.number="reverseEvent" required :class="formInput" data-field="reverse_event">
        <option :value="0">{{ t('securities504.choose') }}</option>
        <option v-for="event in reversible" :key="event.id" :value="event.id">{{ t(`securitiesDebt.${event.request.operation}`) }} · {{ formatDate(event.request.accounting_date) }} · {{ money(event.receipt.book_change_czk) }}</option>
       </select>
@@ -298,22 +298,22 @@ onMounted(() => { void refresh() })
    <fieldset v-if="creating && terms.debt_type === 'coupon'" :disabled="busy || !!preview" class="space-y-3" data-section="coupon-periods">
     <legend class="font-medium">{{ t('securitiesDebt.coupon_periods') }}</legend>
     <article v-for="(period, index) in terms.coupon_periods" :key="index" class="grid grid-cols-1 gap-3 rounded border p-3 sm:grid-cols-2">
-     <label>{{ t('securitiesDebt.period_from') }}<DateInput v-model="period.from" required /></label>
-     <label>{{ t('securitiesDebt.period_to') }}<DateInput v-model="period.to_exclusive" required /></label>
-     <label>{{ t('securitiesDebt.annual_rate_fraction') }}<input v-model="period.annual_rate_fraction" required inputmode="decimal" :class="input" /></label>
-     <label>{{ t('securitiesDebt.day_count') }}
-      <select v-model="period.day_count" :class="input" :data-field="`day_count-${index}`">
+     <label :class="formLabel">{{ t('securitiesDebt.period_from') }}<DateInput :class="formDateInput" v-model="period.from" required /></label>
+     <label :class="formLabel">{{ t('securitiesDebt.period_to') }}<DateInput :class="formDateInput" v-model="period.to_exclusive" required /></label>
+     <label :class="formLabel">{{ t('securitiesDebt.annual_rate_fraction') }}<input v-model="period.annual_rate_fraction" required inputmode="decimal" :class="formInput" /></label>
+     <label :class="formLabel">{{ t('securitiesDebt.day_count') }}
+      <select v-model="period.day_count" :class="formInput" :data-field="`day_count-${index}`">
        <option value="ACT/ACT-ICMA">{{ t('securitiesDebt.dayCountActAct') }}</option>
        <option value="ACT/365F">ACT/365F</option>
        <option value="ACT/360">ACT/360</option>
       </select>
      </label>
-     <label v-if="period.day_count === 'ACT/ACT-ICMA'">{{ t('securitiesDebt.frequency') }}
-      <select v-model.number="period.frequency" required :class="input" :data-field="`frequency-${index}`">
+     <label :class="formLabel" v-if="period.day_count === 'ACT/ACT-ICMA'">{{ t('securitiesDebt.frequency') }}
+      <select v-model.number="period.frequency" required :class="formInput" :data-field="`frequency-${index}`">
        <option v-for="f in frequencies" :key="f" :value="f">{{ t(`securitiesDebt.frequencyOptions.${f}`) }}</option>
       </select>
      </label>
-     <label :class="period.day_count === 'ACT/ACT-ICMA' ? '' : 'sm:col-span-2'">{{ t('securitiesDebt.terms_reference') }}<input v-model="period.terms_reference" required maxlength="4000" :class="input" /></label>
+     <label :class="[formLabel, period.day_count === 'ACT/ACT-ICMA' ? '' : 'sm:col-span-2']">{{ t('securitiesDebt.terms_reference') }}<input v-model="period.terms_reference" required maxlength="4000" :class="formInput" /></label>
      <div class="flex flex-wrap justify-end sm:col-span-2">
       <button type="button" :class="btnOutline('danger')" class="w-full justify-center whitespace-nowrap sm:w-auto" @click="terms.coupon_periods.splice(index, 1)">
        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.trash" /></svg>
@@ -330,8 +330,8 @@ onMounted(() => { void refresh() })
    <template v-if="(creating || payment) && !preview">
     <ActionBar :actions="sourceActions" />
     <p class="text-sm text-neutral-500">{{ operation === 'sale' && !creating ? t('securitiesDebt.proceedsHelp') : t('securitiesDebt.nativeSourceHelp') }}</p>
-    <label class="block">{{ t('securitiesDebt.source') }}
-     <select v-model="sourceKey" :class="input" :disabled="busy" required data-field="source">
+    <label :class="formLabel" class="block">{{ t('securitiesDebt.source') }}
+     <select v-model="sourceKey" :class="formInput" :disabled="busy" required data-field="source">
       <option value="">{{ t('securities504.choose') }}</option>
       <option v-for="s in sources" :key="`${s.id}:${s.line_id}`" :value="`${s.id}:${s.line_id}`">
        {{ s.document_no || s.description }} · {{ formatDate(s.entry_date) }} · {{ s.account_code }} · {{ money(s.amount) }}<template v-if="s.currency_code"> · {{ money(s.amount_foreign, s.currency_code) }}</template>
@@ -345,8 +345,8 @@ onMounted(() => { void refresh() })
     <SecuritiesDebtProfile :model="profile" :disabled="busy || !!preview" />
     <fieldset :disabled="busy || !!preview" class="grid grid-cols-1 gap-3 rounded border p-3 sm:grid-cols-2">
      <legend>{{ t('securitiesDebt.quote') }}</legend>
-     <label v-for="field in ['clean_value','reference','market','market_reference','market_calendar_reference']" :key="field">{{ t(`securitiesDebt.quote_${field}`) }}<input v-model="quote[field]" required maxlength="4000" :class="input" /></label>
-     <label>{{ t('securitiesDebt.last_trading_date') }}<DateInput v-model="quote.last_trading_date" required @update:model-value="quote.valuation_date = $event" /></label>
+     <label :class="formLabel" v-for="field in ['clean_value','reference','market','market_reference','market_calendar_reference']" :key="field">{{ t(`securitiesDebt.quote_${field}`) }}<input v-model="quote[field]" required maxlength="4000" :class="formInput" /></label>
+     <label :class="formLabel">{{ t('securitiesDebt.last_trading_date') }}<DateInput :class="formDateInput" v-model="quote.last_trading_date" required @update:model-value="quote.valuation_date = $event" /></label>
      <p class="text-sm text-neutral-500 sm:col-span-2">{{ t('securitiesDebt.cleanQuoteHelp') }}</p>
     </fieldset>
    </template>

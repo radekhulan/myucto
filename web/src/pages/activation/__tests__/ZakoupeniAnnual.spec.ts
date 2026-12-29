@@ -144,6 +144,36 @@ describe('Zakoupeni.vue — přechod na roční předplatné', () => {
     expect(auth.refresh).toHaveBeenCalled()
   })
 
+  it('rozdělanou platbu za jinou změnu nabídne odkazem a nevydává ji za roční přechod', async () => {
+    const replace = vi.fn()
+    const close = vi.fn()
+    vi.stubGlobal('open', vi.fn(() => ({ opener: {}, closed: false, location: { replace }, close })))
+    const payUrl = 'https://example.test/platba-navrat?t=x'
+    api.annualSwitchQuote.mockResolvedValue({
+      current_period: 'month', new_period: 'year',
+      amount: 6900, monthly_amount: 690, months_charged: 10, saving: 1380,
+      currency: 'CZK', period_end: 1_900_000_000, new_period_end: 1_931_536_000,
+      quote_token: 'period-quote', expires_at: null,
+    })
+    api.switchToAnnual.mockRejectedValue({
+      response: { data: { error: { code: 'previous_payment_open', message: 'Máte otevřenou platbu.', pay_url: payUrl } } },
+    })
+
+    const wrapper = await mountPage()
+    await wrapper.find('[data-annual-quote-cta]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-annual-pay-cta]').trigger('click')
+    await flushPromises()
+
+    expect(replace).not.toHaveBeenCalled()
+    expect(close).toHaveBeenCalled()
+    expect(api.waitForCheckout).not.toHaveBeenCalled()
+    const link = wrapper.get('[data-annual-checkout-link]')
+    expect(link.attributes('href')).toBe(payUrl)
+    expect(link.text()).toContain('license.previous_payment_cta')
+    expect(wrapper.text()).toContain('Máte otevřenou platbu.')
+  })
+
   it('u zaplaceného ročního předplatného nenabízí prodloužení dopředu', async () => {
     api.status.mockResolvedValue(status('year'))
 

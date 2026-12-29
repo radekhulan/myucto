@@ -854,6 +854,9 @@ final class LicenseService
         $payUrl = isset($resp['pay_url']) ? (string) $resp['pay_url'] : '';
         if ($payUrl !== '') {
             $out['pay_url'] = $payUrl;
+            if (in_array($out['error'], ['upgrade_in_progress', 'annual_checkout_pending'], true)) {
+                $out['error'] = 'previous_payment_open';
+            }
             if (isset($resp['order_id'])) {
                 $out['order_id'] = (string) $resp['order_id'];
             }

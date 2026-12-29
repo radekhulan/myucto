@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, nextTick, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { licenseApi, type AnnualSwitchQuote, type LicenseStatus, type LicenseStateKind, type PayrollPaymentRetry, type PayrollQuote, type TierQuote, type UpgradeQuote } from '@/api/license'
+import { mergeLicenseStatus, nextUserCount } from '@/api/licenseUsers'
 import { formatQuotaBytes } from '@/api/storageQuota'
 import { ensureInstanceDunning, instanceStatus } from '@/api/instanceStatus'
 import { resolveBillingNarrative } from '@/api/instanceHealth'
@@ -20,6 +21,9 @@ const route = useRoute()
 const router = useRouter()
 
 const status = ref<LicenseStatus | null>(null)
+function receiveStatus(next: LicenseStatus): void {
+  status.value = mergeLicenseStatus(status.value, next)
+}
 const loading = ref(true)
 const errorMsg = ref<string | null>(null)
 
@@ -140,6 +144,7 @@ const annualBusy = ref(false)
 const annualError = ref<string | null>(null)
 const annualSuccess = ref<string | null>(null)
 const annualPayLink = ref<string | null>(null)
+const annualPrevious = ref(false)
 const payrollQuote = ref<PayrollQuote | null>(null)
 const payrollBusy = ref(false)
 const payrollError = ref<string | null>(null)
@@ -326,7 +331,7 @@ async function completePurchase(): Promise<void> {
     return
   }
   try {
-    status.value = await licenseApi.completePurchase(purchaseReturn.purchase, purchaseReturn.state)
+    receiveStatus(await licenseApi.completePurchase(purchaseReturn.purchase, purchaseReturn.state))
     purchaseSuccess.value = t('license.purchase_auto_success')
     await auth.refresh()
   } catch (e: unknown) {
@@ -386,8 +391,7 @@ async function load() {
     }
     const current = await licenseApi.status(undefined, true)
     status.value = current
-    // Výchozí cílový počet = aktuální aktivní počet uživatelů.
-    upgradeUsers.value = Math.max(status.value.users_active, 1)
+    upgradeUsers.value = nextUserCount(status.value)
     targetTier.value = status.value.tier ?? 'single'
     payrollEmployeesTarget.value = status.value.payroll_employees_active
     payrollUsersTarget.value = Math.max(status.value.payroll_users_active, status.value.payroll_users_licensed, 1)
@@ -496,7 +500,7 @@ function errBuyUrl(e: unknown): string | null {
  * změna se zaplatí jednorázově kartou. `charge_failed`: uložená karta neprošla.
  * V obou případech je to jediná cesta dál — opakování vrátí tutéž objednávku.
  */
-interface ChangePayLink { url: string; cardRequired: boolean; keepSavedCard: boolean; orderId?: string }
+interface ChangePayLink { url: string; cardRequired: boolean; keepSavedCard: boolean; previous?: boolean; orderId?: string }
 
 function errPayLink(e: unknown): ChangePayLink | null {
   const err = e as { response?: { data?: { error?: { code?: string; pay_url?: string; order_id?: string } } } }
@@ -504,7 +508,22 @@ function errPayLink(e: unknown): ChangePayLink | null {
   const url = error?.pay_url
   if (typeof url !== 'string' || url === '') return null
   const keepSavedCard = error?.code === 'recurrence_daily_limit'
-  return { url, cardRequired: keepSavedCard || error?.code === 'card_payment_required', keepSavedCard, orderId: error?.order_id }
+  const previous = error?.code === 'previous_payment_open'
+  return { url, cardRequired: keepSavedCard || previous || error?.code === 'card_payment_required', keepSavedCard, previous, orderId: error?.order_id }
+}
+
+/** Bez uložené karty se platí na bráně; okno musí vzniknout hned po kliknutí. */
+function openChangeTab(amount: number | null): Window | null {
+  if (!paidCancelledSubscription.value || !amount || amount <= 0) return null
+  const tab = window.open('', '_blank')
+  if (tab) tab.opener = null
+  return tab
+}
+
+function sendTabToCheckout(tab: Window | null, link: ChangePayLink | null): void {
+  if (!tab) return
+  if (link && !link.previous && !tab.closed) tab.location.replace(link.url)
+  else tab.close()
 }
 
 const upgradePayLink = ref<ChangePayLink | null>(null)
@@ -532,40 +551,43 @@ async function calcQuote() {
 async function doUpgrade() {
   if (upgrading.value || !quote.value) return
   const n = quote.value.new_users
-  if (!confirm(t(quote.value.scheduled ? 'license.capacity_schedule_confirm' : 'license.upgrade_confirm', { n }))) return
+  if (!confirm(t(quote.value.scheduled ? 'license.capacity_schedule_confirm' : paidCancelledSubscription.value ? 'license.upgrade_confirm_once' : 'license.upgrade_confirm', { n }))) return
+  const tab = openChangeTab(quote.value.amount)
   upgrading.value = true
   upgradeError.value = null
   upgradePayLink.value = null
   upgradeSuccess.value = null
   try {
     let res = await licenseApi.upgrade(n, quote.value.quote_token)
+    tab?.close()
     if (res.pending && res.order_id) {
       const settled = await licenseApi.waitForChange(res.order_id)
       if (settled.applied && settled.license) res = { ...res, pending: false, state: settled.license }
     }
-    status.value = res.state
+    receiveStatus(res.state)
     quote.value = null
     upgradeSuccess.value = res.scheduled
       ? t('license.change_scheduled', { date: fmtEffective(res.effective_at) })
       : res.pending
         ? t('license.change_pending')
         : t('license.upgrade_success', { n: res.new_users })
-    upgradeUsers.value = Math.max(res.state.users_active, res.new_users)
+    upgradeUsers.value = nextUserCount(res.state)
     // Obnov /me, ať zmizí overage banner a projeví se nový limit.
     await auth.refresh()
   } catch (e: unknown) {
     upgradeError.value = upgradeErrMsg(e)
     upgradePayLink.value = errPayLink(e)
     const link = upgradePayLink.value
-    if (link?.keepSavedCard && link.orderId) {
+    sendTabToCheckout(tab, link)
+    if (link?.orderId) {
       void licenseApi.waitForCheckout(link.orderId).then(async result => {
         if (!result.applied || !result.license) return
-        status.value = result.license
+        receiveStatus(result.license)
         if (upgradePayLink.value === link) {
           quote.value = null
           upgradeError.value = null
           upgradePayLink.value = null
-          upgradeUsers.value = Math.max(result.license.users_active, result.license.users_licensed)
+          upgradeUsers.value = nextUserCount(result.license)
           upgradeSuccess.value = t('license.upgrade_success', { n: result.license.users_licensed })
         }
         await auth.refresh()
@@ -600,17 +622,19 @@ async function calcTierQuote(): Promise<void> {
 async function applyTierChange(): Promise<void> {
   const quote = tierQuote.value
   if (!quote || tierBusy.value) return
-  if (!confirm(t(quote.scheduled ? 'license.tier_schedule_confirm' : 'license.tier_change_confirm'))) return
+  if (!confirm(t(quote.scheduled ? 'license.tier_schedule_confirm' : paidCancelledSubscription.value ? 'license.tier_change_confirm_once' : 'license.tier_change_confirm'))) return
+  const tab = openChangeTab(quote.amount)
   tierBusy.value = true
   tierError.value = null
   tierPayLink.value = null
   try {
     let result = await licenseApi.changeTier(quote.new_tier, quote.quote_token)
+    tab?.close()
     if (result.pending && result.order_id) {
       const settled = await licenseApi.waitForChange(result.order_id)
       if (settled.applied && settled.license) result = { ...result, pending: false, state: settled.license }
     }
-    status.value = result.state
+    receiveStatus(result.state)
     targetTier.value = result.state.tier ?? quote.new_tier
     tierQuote.value = null
     tierSuccess.value = result.scheduled
@@ -620,6 +644,22 @@ async function applyTierChange(): Promise<void> {
   } catch (e: unknown) {
     tierError.value = upgradeErrMsg(e)
     tierPayLink.value = errPayLink(e)
+    const link = tierPayLink.value
+    sendTabToCheckout(tab, link)
+    if (link?.orderId) {
+      void licenseApi.waitForCheckout(link.orderId).then(async result => {
+        if (!result.applied || !result.license) return
+        receiveStatus(result.license)
+        if (tierPayLink.value === link) {
+          targetTier.value = result.license.tier ?? quote.new_tier
+          tierQuote.value = null
+          tierError.value = null
+          tierPayLink.value = null
+          tierSuccess.value = t('license.tier_change_success')
+        }
+        await auth.refresh()
+      }).catch(() => undefined)
+    }
   } finally {
     tierBusy.value = false
   }
@@ -673,7 +713,7 @@ async function applyAnnualSwitch(): Promise<void> {
       const settled = await licenseApi.waitForChange(result.order_id)
       if (settled.applied && settled.license) result = { ...result, pending: false, state: settled.license }
     }
-    status.value = result.state
+    receiveStatus(result.state)
     annualQuote.value = null
     annualSuccess.value = result.pending
       ? t('license.change_pending')
@@ -682,7 +722,8 @@ async function applyAnnualSwitch(): Promise<void> {
   } catch (e: unknown) {
     annualError.value = upgradeErrMsg(e)
     const link = errPayLink(e)
-    if (link?.orderId) {
+    annualPrevious.value = link?.previous === true
+    if (link?.orderId && !link.previous) {
       followAnnualCheckout(link.url, link.orderId, tab)
     } else {
       tab?.close()
@@ -696,10 +737,11 @@ async function applyAnnualSwitch(): Promise<void> {
 function followAnnualCheckout(url: string, orderId: string, tab: Window | null): void {
   annualQuote.value = null
   annualPayLink.value = url
+  annualPrevious.value = false
   if (tab && !tab.closed) tab.location.replace(url)
   void licenseApi.waitForCheckout(orderId).then(async result => {
     if (!result.applied || !result.license || annualPayLink.value !== url) return
-    status.value = result.license
+    receiveStatus(result.license)
     annualPayLink.value = null
     annualError.value = null
     annualSuccess.value = t('license.annual_success', { date: fmtEffective(result.license.valid_until) })
@@ -739,7 +781,7 @@ function watchPayrollCheckout(): void {
   if (!orderId) return
   void licenseApi.waitForCheckout(orderId).then(async result => {
     if (!result.applied || !result.license || payrollPayLink.value?.orderId !== orderId) return
-    status.value = result.license
+    receiveStatus(result.license)
     payrollQuote.value = null
     payrollError.value = null
     payrollPayLink.value = null
@@ -767,6 +809,7 @@ async function restorePayrollCheckout(): Promise<void> {
 async function applyPayrollChange(): Promise<void> {
   const quote = payrollQuote.value
   if (!quote || payrollBusy.value) return
+  const tab = openChangeTab(quote.amount)
   payrollBusy.value = true
   payrollError.value = null
   payrollBuyUrl.value = null
@@ -779,16 +822,17 @@ async function applyPayrollChange(): Promise<void> {
       payrollQuotedEmployeesTarget.value,
       payrollQuotedUsersTarget.value,
     )
+    tab?.close()
     if (result.pending && result.order_id) {
       const settled = await licenseApi.waitForChange(result.order_id)
       if (settled.state === 'failed') {
-        status.value = result.state
+        receiveStatus(result.state)
         showPayrollPaymentFailure(result.pay_url ? { pay_url: result.pay_url, order_id: result.order_id } : null)
         return
       }
       if (settled.applied && settled.license) result = { ...result, pending: false, state: settled.license }
     }
-    status.value = result.state
+    receiveStatus(result.state)
     payrollQuote.value = null
     payrollSuccess.value = result.scheduled
       ? t('license.change_scheduled', { date: fmtEffective(result.effective_at) })
@@ -798,6 +842,7 @@ async function applyPayrollChange(): Promise<void> {
     payrollError.value = upgradeErrMsg(e)
     payrollBuyUrl.value = errBuyUrl(e)
     payrollPayLink.value = errPayLink(e)
+    sendTabToCheckout(tab, payrollPayLink.value)
     watchPayrollCheckout()
   } finally {
     payrollBusy.value = false
@@ -819,7 +864,7 @@ async function cancelRenewal() {
   renewalSuccess.value = null
   try {
     const res = await licenseApi.cancelRenewal()
-    status.value = res.state
+    receiveStatus(res.state)
     const date = fmtDate(res.valid_until ?? paidUntil.value)
     renewalSuccess.value = res.already_cancelled
       ? t('license.renewal_cancel_already', { date })
@@ -875,7 +920,7 @@ async function activate(takeover = false) {
   activating.value = true
   activateError.value = null
   try {
-    status.value = await licenseApi.activate(key, takeover)
+    receiveStatus(await licenseApi.activate(key, takeover))
     keyInput.value = ''
     alreadyBound.value = false
     transfersRemaining.value = null
@@ -906,7 +951,7 @@ async function deactivate() {
   errorMsg.value = null
   try {
     const res = await licenseApi.deactivate()
-    status.value = res.state
+    receiveStatus(res.state)
     await auth.refresh()
   } catch (e: unknown) {
     errorMsg.value = (e as Error)?.message ?? t('license.deactivate_failed')
@@ -940,9 +985,19 @@ async function openSupportPortal() {
   else window.open(url, '_blank', 'noopener')
 }
 
+/** Oddíly vznikají až po načtení licence, router na ně při otevření stránky nemá kam posunout. */
+async function scrollToHash(): Promise<void> {
+  const id = route.hash.slice(1)
+  if (!id) return
+  await nextTick()
+  document.getElementById(id)?.scrollIntoView({ block: 'start' })
+}
+watch(() => route.hash, () => { if (!loading.value) void scrollToHash() })
+
 onMounted(async () => {
   await completePurchase()
   await load()
+  void scrollToHash()
   if (!isAdmin.value) return
   void restorePayrollCheckout()
   await licenseApi.resumePendingChanges(async () => {
@@ -1556,11 +1611,11 @@ onMounted(async () => {
           <p v-if="payrollQuote.recurring_delta !== null" class="mt-1 text-neutral-500">{{ t('license.payroll_recurring_delta', { amount: fmtAmount(payrollQuote.recurring_delta, payrollQuote.currency) }) }}</p>
           <button type="button" :disabled="payrollBusy" :class="[btnFilled(payrollQuote.scheduled ? 'warning' : 'success'), 'mt-3']" @click="applyPayrollChange">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-            {{ t(payrollQuote.scheduled ? 'license.schedule_change_cta' : 'license.upgrade_pay_cta') }}
+            {{ t(payrollQuote.scheduled ? 'license.schedule_change_cta' : paidCancelledSubscription ? 'license.pay_once_cta' : 'license.upgrade_pay_cta') }}
           </button>
         </div>
         <p v-if="payrollSuccess" class="mt-3 rounded-md border border-success-300 bg-success-50 p-3 text-sm text-success-700">{{ payrollSuccess }}</p>
-        <ChangePayNotice v-if="payrollError && payrollPayLink" :href="payrollPayLink.url" :card-required="payrollPayLink.cardRequired" :message="payrollError" />
+        <ChangePayNotice v-if="payrollError && payrollPayLink" :href="payrollPayLink.url" :card-required="payrollPayLink.cardRequired" :previous="payrollPayLink.previous" :message="payrollError" />
         <div v-else-if="payrollError" class="mt-3 rounded-md border border-danger-500/40 bg-danger-50 p-3 text-sm text-danger-600">
           <p>{{ payrollError }}</p>
           <a v-if="payrollBuyUrl" :href="checkoutUrl(payrollBuyUrl, true)" :class="[btnFilled('success'), 'mt-3']">
@@ -1592,11 +1647,11 @@ onMounted(async () => {
           <p v-if="tierQuote.effective_at" class="mt-1 text-neutral-500">{{ t('license.effective_at', { date: fmtEffective(tierQuote.effective_at) }) }}</p>
           <button type="button" :disabled="tierBusy" :class="[btnFilled(tierQuote.scheduled ? 'warning' : 'success'), 'mt-3']" @click="applyTierChange">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-            {{ tierQuote.scheduled ? t('license.schedule_change_cta') : t('license.upgrade_pay_cta') }}
+            {{ tierQuote.scheduled ? t('license.schedule_change_cta') : t(paidCancelledSubscription ? 'license.pay_once_cta' : 'license.upgrade_pay_cta') }}
           </button>
         </div>
         <p v-if="tierSuccess" class="mt-3 rounded-md border border-success-300 bg-success-50 p-3 text-sm text-success-700">{{ tierSuccess }}</p>
-        <ChangePayNotice v-if="tierError && tierPayLink" :href="tierPayLink.url" :card-required="tierPayLink.cardRequired" :message="tierError" />
+        <ChangePayNotice v-if="tierError && tierPayLink" :href="tierPayLink.url" :card-required="tierPayLink.cardRequired" :previous="tierPayLink.previous" :message="tierError" />
         <p v-else-if="tierError" class="mt-3 rounded-md border border-danger-500/40 bg-danger-50 p-3 text-sm text-danger-600">{{ tierError }}</p>
       </section>
 
@@ -1627,9 +1682,9 @@ onMounted(async () => {
         <div v-if="annualPayLink" class="mt-3 flex flex-wrap items-center gap-3">
           <a :href="annualPayLink" target="_blank" rel="noopener" :class="btnOutline('success')" data-annual-checkout-link>
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.coin" /></svg>
-            {{ t('license.annual_checkout_continue') }}
+            {{ t(annualPrevious ? 'license.previous_payment_cta' : 'license.annual_checkout_continue') }}
           </a>
-          <span class="text-sm text-neutral-600">{{ t('license.annual_checkout_status') }}</span>
+          <span class="text-sm text-neutral-600">{{ t(annualPrevious ? 'license.previous_payment_hint' : 'license.annual_checkout_status') }}</span>
         </div>
       </section>
       <p v-if="annualSuccess" class="mt-3 rounded-md border border-success-300 bg-success-50 p-3 text-sm text-success-700">{{ annualSuccess }}</p>
@@ -1669,14 +1724,14 @@ onMounted(async () => {
             :class="[btnFilled('success'), 'mt-3']"
           >
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-            {{ upgrading ? t('license.upgrading') : t(quote.scheduled ? 'license.schedule_change_cta' : 'license.upgrade_pay_cta') }}
+            {{ upgrading ? t('license.upgrading') : t(quote.scheduled ? 'license.schedule_change_cta' : paidCancelledSubscription ? 'license.pay_once_cta' : 'license.upgrade_pay_cta') }}
           </button>
         </div>
 
         <div v-if="upgradeSuccess" class="mt-3 rounded-md bg-success-50 border border-success-300 p-3 text-sm text-success-700">
           {{ upgradeSuccess }}
         </div>
-        <ChangePayNotice v-if="upgradeError && upgradePayLink" :href="upgradePayLink.url" :card-required="upgradePayLink.cardRequired" :keep-saved-card="upgradePayLink.keepSavedCard" :message="upgradeError" />
+        <ChangePayNotice v-if="upgradeError && upgradePayLink" :href="upgradePayLink.url" :card-required="upgradePayLink.cardRequired" :previous="upgradePayLink.previous" :keep-saved-card="upgradePayLink.keepSavedCard" :message="upgradeError" />
         <div v-else-if="upgradeError" class="mt-3 rounded-md bg-danger-50 border border-danger-500/40 p-3 text-sm text-danger-600">
           {{ upgradeError }}
         </div>

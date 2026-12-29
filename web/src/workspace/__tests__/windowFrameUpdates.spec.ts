@@ -280,6 +280,22 @@ describe('window frame updates', () => {
     expect(mocks.router!.currentRoute.value.fullPath).toBe('/accounting/journal')
   })
 
+  it('odkaz na oddíl téže stránky okno nikam nepřesměruje', async () => {
+    await boot({ paneId: 'primary' })
+    await mocks.context!.navigate!('/accounting/journal')
+    await flushPromises()
+    const anchor = document.createElement('a')
+    anchor.setAttribute('href', '#oddil')
+    const section = document.createElement('section')
+    section.id = 'oddil'
+    section.scrollIntoView = vi.fn()
+    document.querySelector('[data-content]')!.append(anchor, section)
+    anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }))
+    await flushPromises()
+    expect(mocks.router!.currentRoute.value.fullPath).toBe('/accounting/journal')
+    expect(section.scrollIntoView).toHaveBeenCalledOnce()
+  })
+
   it('hlásí historii okna a krok zpět z panelu provede uvnitř okna', async () => {
     const post = await boot({ paneId: 'primary' })
     const routes = () => post.mock.calls.map(([data]) => data).filter(data => data.type === 'myucto-window-route')

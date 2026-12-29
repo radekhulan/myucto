@@ -27,7 +27,7 @@ import WebAuthnCeremonyPrompt from '@/components/WebAuthnCeremonyPrompt.vue'
 import TableViewportScrollbars from '@/components/ui/TableViewportScrollbars.vue'
 import PayrollAgendaTabs from '@/components/payroll/PayrollAgendaTabs.vue'
 import { payrollAgendaForRoute } from '@/pages/payroll/payrollNavigation'
-import { internalRouteFromAnchor } from '@/workspace/panelLinks'
+import { internalRouteFromAnchor, scrollToSamePageAnchor } from '@/workspace/panelLinks'
 import {
   isWindowFrameParentMessage,
   postWindowFrameMessage,
@@ -340,6 +340,7 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
   }
 
   document.addEventListener('click', (event) => {
+    if (scrollToSamePageAnchor(event)) return
     const navigation = internalAnchorNavigation(router, event, canOpenRight.value, canOpenRightWithSplit.value)
     if (!navigation) return
     event.preventDefault()

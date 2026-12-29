@@ -15,6 +15,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useAttrs, useId, w
 import { useI18n } from 'vue-i18n'
 import { formatIsoForInput, parseInputDate } from '@/utils/dateInput'
 import { ICONS } from './buttonStyles'
+import { formControl } from './formStyles'
 
 defineOptions({ inheritAttrs: false })
 
@@ -82,7 +83,7 @@ const inactive = computed(() => props.disabled || props.readonly)
 
 /** Třídy z místa použití patří na textové pole (velikost, rámeček); wrapper jen drží ikonu. */
 const passedClass = computed(() => (attrs.class as string | undefined) ?? '')
-const wrapperClass = computed(() => /\bw-full\b/.test(passedClass.value) ? 'relative block w-full' : 'relative inline-block')
+const wrapperClass = computed(() => /\bw-full\b/.test(passedClass.value) ? 'relative block w-full' : 'relative inline-block w-fit')
 /**
  * Nativní `<input type="date">` má vlastní vnitřní šířku podle formátu, takže
  * spousta míst v aplikaci žádnou třídu šířky nepředává. Textové pole má proti
@@ -92,6 +93,9 @@ const wrapperClass = computed(() => /\bw-full\b/.test(passedClass.value) ? 'rela
  */
 const widthClass = computed(() =>
   /\bw-(full|auto|screen|fit|min|max|px|\d|\[)/.test(passedClass.value) ? '' : 'w-40')
+/** Bez rámečku z místa použití dostane pole společný vzhled formulářů, jinak by na stránce nebylo vidět. */
+const lookClass = computed(() =>
+  /(^|\s)(\S+:)?border(-\S+)?(\s|$)|(^|\s)(form-)?input(\s|$)/.test(passedClass.value) ? '' : formControl)
 const accentClass = computed(() => props.accent === 'payroll'
   ? 'focus:ring-payroll-500/20 focus:border-payroll-500'
   : 'focus:ring-primary-500/20 focus:border-primary-500')
@@ -309,6 +313,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
       :aria-invalid="isInvalid || undefined"
       :class="[
         widthClass,
+        lookClass,
         passedClass,
         'pr-9 bg-surface text-neutral-900 placeholder:text-neutral-500',
         `focus:ring-2 outline-none ${accentClass}`,

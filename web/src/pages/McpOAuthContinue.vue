@@ -170,7 +170,7 @@ async function confirm(method: Method) {
       <p>{{ t('mobile_authorize.company_access') }}</p>
       <label class="block space-y-2">
         <span>{{ t('mobile_authorize.company') }}</span>
-        <select v-model="companyId" :disabled="busy || !!verification" class="block w-full rounded border px-3 py-2">
+        <select v-model="companyId" :disabled="busy || !!verification" class="block w-full rounded border border-current px-3 py-2">
           <option v-for="company in companies.companies" :key="company.id" :value="company.id">{{ company.name }}</option>
         </select>
       </label>
@@ -186,14 +186,14 @@ async function confirm(method: Method) {
         <label class="block space-y-2">
           <span>{{ t('mobile_authorize.totp') }}</span>
           <input v-model="code" :disabled="busy" required inputmode="numeric" autocomplete="one-time-code" maxlength="6"
-            pattern="[0-9]{6}" class="block w-full rounded border px-3 py-2">
+            pattern="[0-9]{6}" class="block w-full rounded border border-current px-3 py-2">
         </label>
         <button type="submit" :disabled="busy" class="rounded bg-primary-600 px-4 py-2 text-white">{{ t('mobile_authorize.confirm') }}</button>
       </form>
       <form v-if="verification?.methods.includes('password')" class="space-y-2" @submit.prevent="confirm('password')">
         <label class="block space-y-2">
           <span>{{ t('mobile_authorize.password') }}</span>
-          <input v-model="password" :disabled="busy" required type="password" autocomplete="current-password" class="block w-full rounded border px-3 py-2">
+          <input v-model="password" :disabled="busy" required type="password" autocomplete="current-password" class="block w-full rounded border border-current px-3 py-2">
         </label>
         <button type="submit" :disabled="busy" class="rounded bg-primary-600 px-4 py-2 text-white">{{ t('mobile_authorize.confirm') }}</button>
         <a href="/forgot" class="ml-3 underline">{{ t('mobile_authorize.set_password') }}</a>

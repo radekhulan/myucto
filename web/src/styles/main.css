@@ -2,6 +2,17 @@
 @import "./fonts.css";
 @import "./print.css";
 
+/* Tailwind 4 kreslí rámeček bez zadané barvy barvou textu, tedy skoro černě. */
+@layer base {
+  *,
+  ::before,
+  ::after,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-neutral-200);
+  }
+}
+
 /* Dark mode řízený třídou .dark na <html> (nastavuje composable useTheme přes VueUse).
    :where() drží specificitu na 0, aby utility nebyly přebity. */
 @custom-variant dark (&:where(.dark, .dark *));

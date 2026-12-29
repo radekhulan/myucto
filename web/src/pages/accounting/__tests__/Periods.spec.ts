@@ -144,16 +144,17 @@ describe('Periods: začátek prvního období (#227)', () => {
   it('změnu začátku nabízí jen u prvního otevřeného období', async () => {
     m.listPeriods.mockResolvedValue([period(7, 'open'), period(6, 'open')])
     const wrapper = await mountPage()
-    expect(wrapper.findAll('[data-test="period-change-start"]')).toHaveLength(1)
+    expect(wrapper.findAll('table button[aria-haspopup="menu"]')).toHaveLength(1)
 
-    await wrapper.get('[data-test="period-change-start"]').trigger('click')
+    await wrapper.get('table button[aria-haspopup="menu"]').trigger('click')
+    await wrapper.get('[data-action="period-change-start"]').trigger('click')
     expect((wrapper.get('[data-test="period-end-select"]').element as HTMLSelectElement).value).toBe('2026-12-31')
   })
 
   it('u uzavřeného prvního období změnu nenabízí', async () => {
     m.listPeriods.mockResolvedValue([period(6, 'closed'), period(7, 'open')])
     const wrapper = await mountPage()
-    expect(wrapper.find('[data-test="period-change-start"]').exists()).toBe(false)
+    expect(wrapper.find('table button[aria-haspopup="menu"]').exists()).toBe(false)
   })
 
   it('pošle nový začátek s row_version a chybu serveru ukáže v dialogu', async () => {
@@ -162,7 +163,8 @@ describe('Periods: začátek prvního období (#227)', () => {
       response: { data: { error: { code: 'entries_before_start', entries_count: 2, first_entry_date: '2026-03-01' } } },
     })
     const wrapper = await mountPage()
-    await wrapper.get('[data-test="period-change-start"]').trigger('click')
+    await wrapper.get('table button[aria-haspopup="menu"]').trigger('click')
+    await wrapper.get('[data-action="period-change-start"]').trigger('click')
     await wrapper.get('[data-test="period-start-save"]').trigger('click')
     await flushPromises()
 
@@ -193,7 +195,8 @@ describe('Periods: prodloužené první období (§ 3 odst. 2 ZoÚ)', () => {
 
   async function openDialog() {
     const wrapper = await mountPage()
-    await wrapper.get('[data-test="period-change-start"]').trigger('click')
+    await wrapper.get('table button[aria-haspopup="menu"]').trigger('click')
+    await wrapper.get('[data-action="period-change-start"]').trigger('click')
     return wrapper
   }
 

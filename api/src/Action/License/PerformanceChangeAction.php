@@ -23,7 +23,7 @@ final class PerformanceChangeAction
 {
     public const ERROR_MESSAGES = PerformanceQuoteAction::ERROR_MESSAGES + [
         'charge_failed' => 'Platbu se nepodařilo strhnout z uložené karty. Doplatek zaplatíte '
-            . 'jinou kartou přes odkaz níž — poslali jsme ho i e-mailem.',
+            . 'jinou kartou přes odkaz níže. Poslali jsme ho i e-mailem.',
         'charge_pending' => 'Platba se zpracovává. Nekupujte prosím znovu — jakmile ji brána potvrdí, změna se projeví sama.',
         'card_payment_required' => UpgradeLicenseAction::CARD_PAYMENT_REQUIRED_MESSAGE,
         'payments_disabled' => 'Platby jsou dočasně pozastavené. Zkuste to prosím později.',
@@ -70,6 +70,9 @@ final class PerformanceChangeAction
             // ⚠️ `pay_url` musí projít až na obrazovku: po neprojité kartě je to
             // jediná cesta, jak doplatek zaplatit.
             $extra = isset($result['pay_url']) ? ['pay_url' => (string) $result['pay_url']] : [];
+            if (isset($result['pay_url'], $result['order_id'])) {
+                $extra['order_id'] = (string) $result['order_id'];
+            }
 
             return Json::error(
                 $response,

@@ -37,9 +37,10 @@ final class StorageUpgradeAction
         'no_parent_payment'     => 'Rozšíření je možné jen u předplatného s uloženou kartou.',
         'cannot_prorate'        => 'Doplatek se nepodařilo spočítat. Ozvěte se prosím podpoře.',
         'charge_failed'         => 'Platbu se nepodařilo strhnout z uložené karty. Doplatek zaplatíte '
-            . 'jinou kartou přes odkaz níž — poslali jsme ho i e-mailem.',
+            . 'jinou kartou přes odkaz níže. Poslali jsme ho i e-mailem.',
         'charge_pending'        => 'Platba se zpracovává. Nekupujte prosím znovu — jakmile ji brána potvrdí, změna se projeví sama.',
         'upgrade_in_progress'   => UpgradeLicenseAction::UPGRADE_IN_PROGRESS_MESSAGE,
+        'previous_payment_open' => UpgradeLicenseAction::PREVIOUS_PAYMENT_OPEN_MESSAGE,
         'quote_changed'         => UpgradeLicenseAction::QUOTE_CHANGED_MESSAGE,
         'card_payment_required' => UpgradeLicenseAction::CARD_PAYMENT_REQUIRED_MESSAGE,
         'payments_disabled'     =>'Platby jsou dočasně pozastavené. Zkuste to prosím později.',

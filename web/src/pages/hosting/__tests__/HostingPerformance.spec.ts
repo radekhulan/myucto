@@ -242,3 +242,23 @@ describe('Hosting — výkonnostní instance', () => {
     expect(error.get('[data-hosting-pay-again] a').attributes('href')).toBe('https://example.test/platba')
   })
 })
+
+describe('Hosting: dokoupení uživatelů', () => {
+  const atLimit = (state: string) => ({ ...statusWith(null), state, users_active: 1, users_licensed: 1 })
+  const cta = (wrapper: Awaited<ReturnType<typeof mountHosting>>) =>
+    wrapper.findAll('[data-hosting-row="users"] a').find(link => link.text() === cs.hosting.buy_users_cta)!
+
+  it('u aktivní licence vede na objednávku na téže stránce', async () => {
+    mocks.status.mockResolvedValue(atLimit('active'))
+    const wrapper = await mountHosting()
+    expect(cta(wrapper).attributes('href')).toBe('#uzivatele')
+    expect(wrapper.find('#uzivatele').exists()).toBe(true)
+  })
+
+  it('bez možnosti dokoupení neodkazuje na chybějící oddíl', async () => {
+    mocks.status.mockResolvedValue(atLimit('degraded'))
+    const wrapper = await mountHosting()
+    expect(wrapper.find('#uzivatele').exists()).toBe(false)
+    expect(cta(wrapper).attributes('href')).toBe('/activation/purchase')
+  })
+})

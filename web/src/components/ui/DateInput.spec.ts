@@ -261,6 +261,24 @@ describe('DateInput', () => {
   })
 })
 
+describe('DateInput vzhled', () => {
+  it.each([undefined, 'w-40', 'block mt-1'])('bez vlastního rámečku (%s) dostane společný vzhled polí', (cls) => {
+    const field = textField(mount(DateInput, { props: { modelValue: '' }, attrs: { class: cls } }))
+    expect(field.classes()).toEqual(expect.arrayContaining(['h-9', 'border', 'border-neutral-300', 'rounded-md']))
+  })
+
+  it.each(['h-10 border border-neutral-200 px-3', 'form-input mt-1', 'input w-40', 'border-0 h-7'])('vzhled z místa použití (%s) nepřepisuje', (cls) => {
+    const field = textField(mount(DateInput, { props: { modelValue: '' }, attrs: { class: cls } }))
+    expect(field.classes()).not.toContain('h-9')
+    expect(field.classes()).not.toContain('border-neutral-300')
+  })
+
+  it('obal se neroztáhne mimo úzké pole, aby ikona kalendáře zůstala v něm', () => {
+    expect(mount(DateInput, { props: { modelValue: '' } }).classes()).toContain('w-fit')
+    expect(mount(DateInput, { props: { modelValue: '' }, attrs: { class: 'w-full' } }).classes()).toContain('w-full')
+  })
+})
+
 describe('DateInput ve formuláři', () => {
   it('neplatný zápis zablokuje odeslání formuláře, oprava ho zase pustí', async () => {
     const wrapper = mount({
