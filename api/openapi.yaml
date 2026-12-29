@@ -57863,7 +57863,7 @@ components:
         code: { type: string, description: Kategorie kontroly; více konkrétních příčin může sdílet kód. }
         entity_type: { type: string }
         entity_id: { type: [integer, "null"], format: int64 }
-        employment_code: { type: [string, "null"], description: Osobní číslo vztahu. Vyplněné jen u nálezu na vztahu osoby, která má vztahů víc. }
+        employment_code: { type: [string, "null"], description: "Osobní číslo vztahu. Vyplněné jen u nálezu na vztahu osoby, která má vztahů víc." }
         employment_relation_type: { type: [string, "null"], description: Druh vztahu. Vyplněný ve stejném případě jako employment_code. }
         message: { type: string, description: Lidský důvod a postup nápravy. }
         remediation_path: { type: [string, "null"], description: Relativní odkaz do aplikace na odpovídající agendu a známou entitu. }
