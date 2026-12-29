@@ -96,7 +96,7 @@ describe('property registry UI', () => {
   })
 
   it('adds only attribute codes accepted by the registry backend', async () => {
-    const state: UnitState = { unit_no: '12', kind: 'apartment', active: true, attributes: { share: { num: '1', den: '1' } }, ownerships: [], roles: [], identifiers: [], services: [] }
+    const state = reactive<UnitState>({ unit_no: '12', kind: 'apartment', active: true, attributes: { share: { num: '1', den: '1' } }, ownerships: [], roles: [], identifiers: [], services: [] })
     const wrapper = mount(PropertyStateEditor, { props: { modelValue: state, kind: 'unit', supplierId: 1, services: [], partyLabels: {} }, global: { plugins: plugins() } })
     const code = wrapper.get(`input[aria-label="${cs.propertyRegistry.attributeCode}"]`)
     const add = wrapper.findAll('button').find(button => button.text() === cs.propertyRegistry.addAttribute)!
@@ -110,7 +110,7 @@ describe('property registry UI', () => {
   })
 
   it('edits marital community as one interest and two members without duplicating or halving its share', async () => {
-    const state: UnitState = { unit_no: '12', kind: 'apartment', active: true, attributes: { share: { num: '90', den: '1000' } }, ownerships: [], roles: [], identifiers: [], services: [] }
+    const state = reactive<UnitState>({ unit_no: '12', kind: 'apartment', active: true, attributes: { share: { num: '90', den: '1000' } }, ownerships: [], roles: [], identifiers: [], services: [] })
     const wrapper = mount(PropertyStateEditor, { props: { modelValue: state, kind: 'unit', supplierId: 1, services: [], partyLabels: {} }, global: { plugins: plugins(), stubs: { PropertyPartyPicker: partyStub } } })
     await wrapper.findAll('button').find(b => b.text() === cs.propertyRegistry.addOwner)!.trigger('click')
     const select = wrapper.findAll('select').find(s => s.find('option[value="marital_community"]').exists())!
@@ -125,7 +125,7 @@ describe('property registry UI', () => {
   })
 
   it('edits foreign-law spouses (MCP) as one interest with two members', async () => {
-    const state: UnitState = { unit_no: '14', kind: 'apartment', active: true, attributes: { share: { num: '778', den: '8987' } }, ownerships: [], roles: [], identifiers: [], services: [] }
+    const state = reactive<UnitState>({ unit_no: '14', kind: 'apartment', active: true, attributes: { share: { num: '778', den: '8987' } }, ownerships: [], roles: [], identifiers: [], services: [] })
     const wrapper = mount(PropertyStateEditor, { props: { modelValue: state, kind: 'unit', supplierId: 1, services: [], partyLabels: {} }, global: { plugins: plugins(), stubs: { PropertyPartyPicker: partyStub } } })
     await wrapper.findAll('button').find(b => b.text() === cs.propertyRegistry.addOwner)!.trigger('click')
     const select = wrapper.findAll('select').find(s => s.find('option[value="marital_foreign"]').exists())!

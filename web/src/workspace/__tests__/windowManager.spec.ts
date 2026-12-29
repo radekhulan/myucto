@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { defineComponent, h, nextTick, ref, watch } from 'vue'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
@@ -228,12 +228,21 @@ async function typeDraft(root: HTMLElement, value: string): Promise<HTMLInputEle
   return input
 }
 
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
+})
+
 afterEach(() => {
   activeHarness?.destroy()
   activeHarness = null
   editorInstanceSequence = 0
   document.body.replaceChildren()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('workspace window manager', () => {

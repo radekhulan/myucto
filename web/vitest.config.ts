@@ -36,7 +36,8 @@ const nodeTests = [
 ]
 
 const jsdomTests = [
-  'src/workspace/__tests__/windowFrameShortcuts.spec.ts',
+  'src/workspace/__tests__/{windowFrameShortcuts,windowManager,frameSurface}.spec.ts',
+  'src/utils/__tests__/tableViewportScroll.spec.ts',
   'src/directives/__tests__/columnLabels.spec.ts',
   'src/composables/__tests__/{useAdaptiveTableRows,useKeyboardShortcuts}.spec.ts',
   'src/pages/activation/__tests__/ZakoupeniResume.spec.ts',
@@ -48,7 +49,6 @@ const nativeDomTests = [
   'src/components/mcp/McpServerAddress.spec.ts',
   'src/utils/downloadFile.spec.ts',
   'src/utils/__tests__/mergeDocuments.spec.ts',
-  'src/workspace/__tests__/{windowManager,frameSurface}.spec.ts',
   'src/pages/accounting/__tests__/{CashDocumentEditor,JournalFocus,JournalDimensionFilter,GeneralLedger}.spec.ts',
   'src/components/workspace/__tests__/{WorkspaceWindowSwitcher,WorkspaceFavorites}.spec.ts',
   'src/pages/tax-evidence/__tests__/CashJournal.spec.ts',

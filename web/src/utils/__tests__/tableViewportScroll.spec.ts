@@ -17,7 +17,7 @@ beforeEach(() => {
     return nextFrame
   })
   vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(id => { queue.delete(id) })
-  vi.spyOn(window, 'ResizeObserver').mockImplementation(class {
+  vi.stubGlobal('ResizeObserver', class {
     constructor(callback: ResizeObserverCallback) { resizeCallback = callback }
     observe(target: Element) { resizeTargets.add(target) }
     unobserve(target: Element) { resizeTargets.delete(target) }
@@ -32,6 +32,7 @@ afterEach(() => {
   disposals.splice(0).forEach(dispose => dispose())
   document.body.replaceChildren()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 

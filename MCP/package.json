@@ -23,10 +23,10 @@
     "check": "node --check src/index.mjs && node --check src/client.mjs && node --check src/tools.mjs && node --check src/update.mjs && node --check src/version.mjs && node --test --test-concurrency=8"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.1"
+    "@modelcontextprotocol/sdk": "^1.32.3"
   },
   "devDependencies": {
-    "esbuild": "^0.28.1",
+    "esbuild": "^0.28.2",
     "yaml": "^2.9.1"
   }
 }

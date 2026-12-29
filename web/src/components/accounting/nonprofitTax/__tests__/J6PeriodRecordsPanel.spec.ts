@@ -416,16 +416,17 @@ describe('J6PeriodRecordsPanel', () => {
   it('reports a write interrupted by leaving, not a finished one', async () => {
     for (const [next, reports] of [[500, 1], [null, 0]] as const) {
       const left = vi.fn()
+      const onWriting = vi.fn()
       let finish!: (value: unknown) => void
       mocks.plan.mockResolvedValue(step({ counts: { write: 1 } }))
       mocks.write.mockReset().mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
-      const wrapper = panel({ leaveReport: () => left })
+      const wrapper = panel({ leaveReport: () => left, onWriting })
       await wrapper.find(at('period-records-apply')).trigger('click')
       await flushPromises()
       await wrapper.find(at('period-records-run')).trigger('click')
       expect(wrapper.find(at('period-records-close')).attributes('disabled')).toBeDefined()
       wrapper.unmount()
-      expect(wrapper.emitted('writing')!.at(-1)).toEqual([false])
+      expect(onWriting).toHaveBeenLastCalledWith(false)
       finish(step({ counts: { write: 1 }, next, revision: 5 }))
       await flushPromises()
       expect([mocks.write.mock.calls.length, left.mock.calls.length, mocks.getDraft.mock.calls.length]).toEqual([1, reports, 0])
@@ -759,9 +760,10 @@ describe('J6PeriodRecordList', () => {
     mocks.list.mockResolvedValue({ head: 9, rows: [decision(1)], next: null })
     for (const leaves of [false, true]) {
       const left = vi.fn()
+      const onWriting = vi.fn()
       let fail!: (value: unknown) => void
       mocks.cancel.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
-      const wrapper = list({ leaveReport: () => left })
+      const wrapper = list({ leaveReport: () => left, onWriting })
       await flushPromises()
       await wrapper.find(at('period-record-cancel')).trigger('click')
       await wrapper.find(at('period-record-note')).setValue('Syntetický důvod')
@@ -772,7 +774,7 @@ describe('J6PeriodRecordList', () => {
       const failure = new Error('Syntetická chyba')
       fail(failure)
       await flushPromises()
-      expect(wrapper.emitted('writing')!.at(-1)).toEqual([false])
+      expect(onWriting).toHaveBeenLastCalledWith(false)
       expect(wrapper.emitted('failed')).toEqual(leaves ? undefined : [[failure]])
       expect(left.mock.calls).toEqual(leaves ? [['Zrušení uložených záznamů se nepodařilo. Syntetická chyba']] : [])
     }

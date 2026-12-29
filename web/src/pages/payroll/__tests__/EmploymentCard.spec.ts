@@ -166,7 +166,7 @@ function selectByTest(wrapper: VueWrapper, test: string) {
 const actionBarStub = {
   ActionBar: {
     props: ['actions'],
-    template: '<div data-test="actions"><button v-for="action in actions" v-show="action.show" :key="action.key" type="button" :data-test="`action-${action.key}`" @click="action.run && action.run()">{{ action.label }}</button></div>',
+    template: '<div data-test="actions"><button v-for="action in actions.filter(action => action.show === undefined || action.show)" :key="action.key" type="button" :data-test="`action-${action.key}`" @click="action.run && action.run()">{{ action.label }}</button></div>',
   },
 }
 
@@ -2285,7 +2285,7 @@ describe('EmploymentCard', () => {
     const confirm = wrapper.get('[data-test="action-confirm-start"]')
     expect(confirm.text()).toContain('payroll.people.confirm_start')
     // „Zahájit" se vedle toho nenabízí podruhé.
-    expect(wrapper.find('[data-test="action-transition-active"]').isVisible()).toBe(false)
+    expect(wrapper.find('[data-test="action-transition-active"]').exists()).toBe(false)
 
     vi.mocked(payrollApi.transitionEmployment).mockResolvedValue(employment())
     await confirm.trigger('click')
@@ -2410,7 +2410,7 @@ describe('EmploymentCard', () => {
       global: { stubs: actionBarStub },
     })
 
-    expect(wrapper.find('[data-test="action-confirm-start"]').isVisible()).toBe(false)
+    expect(wrapper.find('[data-test="action-confirm-start"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="action-transition-preregistered"]').isVisible()).toBe(true)
   })
 
@@ -2445,7 +2445,7 @@ describe('EmploymentCard', () => {
       props: { employment: employment(), canWrite: true },
       global: { stubs: actionBarStub },
     })
-    expect(planned.get('[data-test="action-correct-actual-start"]').isVisible()).toBe(false)
+    expect(planned.find('[data-test="action-correct-actual-start"]').exists()).toBe(false)
 
     const wrapper = await mountCard(started, {
       props: { employment: started, canWrite: true },
@@ -2552,7 +2552,7 @@ describe('EmploymentCard', () => {
       global: { stubs: actionBarStub },
     })
 
-    expect(wrapper.get('[data-test="action-merge-employment"]').isVisible()).toBe(false)
+    expect(wrapper.find('[data-test="action-merge-employment"]').exists()).toBe(false)
   })
 
   it('česky vysvětlí zámek režimu stravování po schváleném příspěvku', async () => {

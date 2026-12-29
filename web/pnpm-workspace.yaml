@@ -4,8 +4,19 @@ minimumReleaseAgeExclude:
   - vite@8.0.16
   - '@types/node@26.6.2'
   - pdfjs-dist@6.5.438
+  - '@intlify/core-base@11.7.3'
+  - '@intlify/devtools-types@11.7.3'
+  - '@intlify/message-compiler@11.7.3'
+  - '@intlify/shared@11.7.3'
+  - vue-i18n@11.7.3
 # pnpm 10+ blokuje postinstall scripty od deps (supply-chain ochrana).
 # Tento whitelist povoluje vue-demi, který má neškodný postinstall pro detekci Vue verze (Vue 2 vs 3).
 # Více: https://pnpm.io/settings#onlybuiltdependencies
 onlyBuiltDependencies:
   - vue-demi
+overrides:
+  'js-beautify>glob': ^14.0.6
+  'editorconfig>minimatch': ^11.0.8
+  'glob@14>minimatch': ^11.0.8
+  'editorconfig>semver': ^7.8.6
+  'happy-dom>ws': ^8.23.0
