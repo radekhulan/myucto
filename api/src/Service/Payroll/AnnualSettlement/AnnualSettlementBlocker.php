@@ -30,6 +30,7 @@ enum AnnualSettlementBlocker: string
      * období.
      */
     case RequestedAfterDeadline = 'requested_after_deadline';
+    case RequestDateInFuture = 'request_date_in_future';
 
     /**
      * § 38k odst. 4 a § 38ch odst. 1: prohlášení k dani u tohoto plátce.
@@ -47,6 +48,7 @@ enum AnnualSettlementBlocker: string
      * neprovede.
      */
     case PriorEmployerDocumentsMissing = 'prior_employer_documents_missing';
+    case PriorEmployerDocumentsInconsistent = 'prior_employer_documents_inconsistent';
 
     /** Doklady předchozích plátců došly, ale až po 15. únoru (§ 38ch odst. 3 věta druhá). */
     case PriorEmployerDocumentsLate = 'prior_employer_documents_late';
@@ -175,13 +177,7 @@ enum AnnualSettlementBlocker: string
      */
     case TaxpayerCreditEvidenceMissing = 'taxpayer_credit_evidence_missing';
 
-    /**
-     * Poplatník není doložený daňový rezident ČR. § 38g odst. 2 věta čtvrtá:
-     * poplatník podle § 2 odst. 3, který uplatňuje slevy podle § 35ba odst. 1
-     * písm. b) až e), daňové zvýhodnění nebo nezdanitelnou část základu daně,
-     * JE POVINEN podat přiznání. Modul nerezidentům měsíčně nepřiznává nic než
-     * slevu na poplatníka, takže roční zúčtování u nich nedělá.
-     */
+    /** Neověřená rezidence nebo nároky nerezidenta vyžadující přiznání podle § 38g odst. 2. */
     case NonResident = 'non_resident';
 
     /**

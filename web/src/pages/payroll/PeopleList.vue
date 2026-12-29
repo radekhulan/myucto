@@ -1880,6 +1880,10 @@ async function focusPanel(panel: string) {
   const employmentPanel = (EMPLOYMENT_PANEL_SECTIONS as readonly string[]).includes(panel)
   if (!employmentPanel && panel !== 'statutory_evidence') advancedProfileOpen.value = true
   const query = { ...route.query }
+  if (panel === 'registration' && query.environment === 'test') {
+    await nextTick()
+    delete query.environment
+  }
   delete query.panel
   delete query.field
   await router.replace({ query })
@@ -2803,6 +2807,7 @@ onMounted(async () => {
           :key="employment.id"
           ref="employmentCards"
           :employment="employment"
+          :test-registration="route.query.panel === 'registration' && route.query.environment === 'test' && route.query.employment === String(employment.id)"
           :can-open-agreement-templates="auth.canRead('payroll.settings')"
           :can-write="auth.canWrite('payroll.employment.write')"
           :can-write-time="auth.canWrite('payroll.time.write')"

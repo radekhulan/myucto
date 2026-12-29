@@ -390,13 +390,16 @@ final readonly class JmhzSubmissionBridgeService
                 return $frozen;
             }
             $result = $this->validator->dryRun($resolution, $envelope);
-            $prior = $this->documents->priorSavingsMinor($supplierId, $document);
             // XSD hlídá tvar, katalog kontrol obsah. Nepropustná vada nebo
             // nepokrytá kontrola znamená, že by podání ČSSZ neprošlo — a pak
             // se nesmí založit vůbec nic; výjimka vrátí transakci zpět.
             $controls = $this->controls->forVersion(JmhzSpecVersion::forPeriodStart($periodStart))->validate(
                 $result['xml'],
-                new JmhzControlContext($this->localDate(), schemaValidated: true, priorSavingsMinor: $prior),
+                JmhzControlContext::forValidatedDocument(
+                    $this->localDate(),
+                    $document,
+                    $this->documents->priorSavingsMinor($supplierId, $document),
+                ),
             );
             if (!$controls->submittable()) {
                 throw new JmhzXmlException(
@@ -528,11 +531,15 @@ final readonly class JmhzSubmissionBridgeService
         $count = count($built['packages']);
         $document = $resolution->requireResolvedDocument();
         $version = JmhzSpecVersion::forPeriodStart(self::periodStart($document));
-        $prior = $this->documents->priorSavingsMinor($supplierId, $document);
+        $context = JmhzControlContext::forValidatedDocument(
+            $this->localDate(),
+            $document,
+            $this->documents->priorSavingsMinor($supplierId, $document),
+        );
         foreach ($built['packages'] as $package) {
             $controls = $this->controls->forVersion($version)->validate(
                 $package['xml'],
-                new JmhzControlContext($this->localDate(), schemaValidated: true, priorSavingsMinor: $prior),
+                $context,
             );
             if (!$controls->submittable()) {
                 throw new JmhzXmlException(

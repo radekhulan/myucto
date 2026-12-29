@@ -56,36 +56,30 @@ final class AnnualTaxCertificateFormCatalogTest extends TestCase
     {
         $this->expectException(\DomainException::class);
         $this->expectExceptionMessage(
-            'Pro rok 2027 není znám vzor tiskopisu ročního daňového potvrzení;',
+            'Pro rok 2028 není znám vzor tiskopisu ročního daňového potvrzení;',
         );
 
         AnnualTaxCertificateFormCatalog::resolve(
-            2027,
+            2028,
             PayrollDocumentKind::TaxableIncomeAdvanceCertificate,
         );
     }
 
-    /**
-     * Za rok 2027 potvrzení o srážkové dani neexistuje — ani kdyby MF vzor
-     * vydalo: z příjmů podle § 6 odst. 4 ZDP se od 1. 1. 2027 sráží záloha.
-     * Hláška to musí říct, ne tvrdit, že jen chybí vzor.
-     */
-    public function testWithholdingCertificateDoesNotExistFrom2027(): void
+    public function testBothOfficialPatternsFor2027(): void
     {
-        $this->expectException(\DomainException::class);
-        $this->expectExceptionMessage(
-            'Za rok 2027 se potvrzení o srážkové dani ze závislé činnosti nevystavuje',
-        );
-
-        AnnualTaxCertificateFormCatalog::resolve(
-            2027,
-            PayrollDocumentKind::TaxableIncomeWithholdingCertificate,
-        );
+        foreach ([
+            [PayrollDocumentKind::TaxableIncomeAdvanceCertificate, 34, '5460_34.pdf'],
+            [PayrollDocumentKind::TaxableIncomeWithholdingCertificate, 13, '5460-A_13.pdf'],
+        ] as [$kind, $pattern, $file]) {
+            $form = AnnualTaxCertificateFormCatalog::resolve(2027, $kind);
+            self::assertSame($pattern, $form['pattern_number']);
+            self::assertStringEndsWith('/' . $file, $form['official_url']);
+        }
     }
 
     public function testKnownTaxYearsAreEnumeratedInsteadOfCompared(): void
     {
-        self::assertSame([2026], AnnualTaxCertificateFormCatalog::knownTaxYears());
+        self::assertSame([2026, 2027], AnnualTaxCertificateFormCatalog::knownTaxYears());
     }
 
     public function testRejectsNonCertificateDocumentKind(): void

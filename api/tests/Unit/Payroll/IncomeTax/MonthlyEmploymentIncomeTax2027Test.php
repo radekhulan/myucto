@@ -183,14 +183,28 @@ final class MonthlyEmploymentIncomeTax2027Test extends TestCase
         self::assertContains('student-credit-not-in-ruleset', $result->issues);
     }
 
-    public function testNonresidentHasNoStudentCredit(): void
+    public function testNonresidentCanClaimStudentCreditButNotMonthlyDisabilityCredit(): void
     {
-        $result = $this->calculate('2027-04-30', [
-            $this->relationship('employment', EmploymentRelationshipKind::Employment, 4_000_000),
-        ], TaxDeclarationStatus::Signed, creditClaims: [$this->student(TaxCreditKind::Student)], residence: TaxResidence::NonResident);
+        $relationships = [$this->relationship('employment', EmploymentRelationshipKind::Employment, 4_000_000)];
+        foreach ([TaxCreditKind::Student, TaxCreditKind::StudentDoctoral] as $kind) {
+            $result = $this->calculate('2027-01-31', $relationships, TaxDeclarationStatus::Signed,
+                creditClaims: [$this->student($kind)], residence: TaxResidence::NonResident);
 
+            self::assertSame(TaxCalculationStatus::Calculated, $result->status, implode(',', $result->issues));
+            self::assertSame(33_500, $result->claimedNonRefundableCreditBreakdown[$kind->value]);
+            self::assertSame(309_500, $result->advanceTax?->taxAfterCreditsMinorUnits);
+
+            $unsigned = $this->calculate('2027-01-31', $relationships, TaxDeclarationStatus::NotSigned,
+                creditClaims: [$this->student($kind)], residence: TaxResidence::NonResident);
+            self::assertContains('tax-credit-requires-signed-declaration', $unsigned->issues);
+        }
+
+        $disability = new TaxCreditClaim(TaxCreditKind::DisabilityBasic, '2027-01-01', null,
+            TaxEvidenceStatus::Verified, 'synthetic-evidence');
+        $result = $this->calculate('2027-01-31', $relationships, TaxDeclarationStatus::Signed,
+            creditClaims: [$disability], residence: TaxResidence::NonResident);
         self::assertSame(TaxCalculationStatus::ManualReview, $result->status);
-        self::assertContains('nonresident-student-credit-not-allowed', $result->issues);
+        self::assertContains('nonresident-monthly-credit-not-supported', $result->issues);
     }
 
     public function testStudentAndDoctoralClaimAtOnceConflict(): void

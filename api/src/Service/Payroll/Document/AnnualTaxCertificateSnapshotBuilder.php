@@ -10,6 +10,7 @@ use MyInvoice\Repository\Payroll\PayrollAnnualSettlementRepository;
 use MyInvoice\Repository\Payroll\PayrollDocumentRepository;
 use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementClaimMonths;
+use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementDeclaredIncome;
 use MyInvoice\Service\Payroll\IncomeTax\EuropeanEconomicAreaCountries;
 use MyInvoice\Service\Payroll\IncomeTax\EvidenceInterval;
 use MyInvoice\Service\Payroll\IncomeTax\SeparateTaxBaseRegime;
@@ -44,7 +45,7 @@ class AnnualTaxCertificateSnapshotBuilder
      * převzaté měsíce ({@see carriedEvidence()}).
      */
     public const SCHEMA_VERSION = 'annual-tax-certificate-snapshot.v7';
-    public const MAPPING_VERSION = 'annual-tax-certificate-2026-mapping.v7';
+    public const MAPPING_VERSION = 'annual-tax-certificate-mapping.v8';
 
     public function __construct(
         private readonly Connection $db,
@@ -57,6 +58,7 @@ class AnnualTaxCertificateSnapshotBuilder
         private readonly PayrollCarriedOverPeriodReader $carriedOverPeriods,
         private readonly PayrollAnnualSettlementRepository $settlements,
         private readonly AnnualSettlementClaimMonths $claimMonths,
+        private readonly AnnualSettlementResultReader $settlementResults,
         private readonly PayrollPartnerSettlementResolver $partnerSettlements =
             new PayrollPartnerSettlementResolver(),
     ) {}
@@ -101,6 +103,15 @@ class AnnualTaxCertificateSnapshotBuilder
             );
         }
         $employer = ($this->employers)($supplierId);
+        $annualSettlementEvidence = $this->annualSettlementResult(
+            $supplierId,
+            $employeeId,
+            $taxYear,
+            $kind,
+        );
+        $annualSettlement = $annualSettlementEvidence['value'];
+
+        $linked = $annualSettlementEvidence['linked'] ?? [];
         $cutoff = ($taxYear + 1) . '-01-31';
         [
             'months' => $months,
@@ -122,6 +133,7 @@ class AnnualTaxCertificateSnapshotBuilder
             $employeeId,
             $kind,
             $cutoff,
+            $linked,
         );
         // Žádný měsíc s příjmem toho druhu je jiný případ než nedoložená výplata
         // nebo rezidentství u existujícího příjmu: potvrzení se tu nevystavuje
@@ -152,7 +164,7 @@ class AnnualTaxCertificateSnapshotBuilder
             'tax_bonus_minor_units' => $carriedTaxBonus,
             'snapshot' => $carriedSnapshot,
             'manifest' => $carriedManifest,
-        ] = $this->carriedAmounts($carried, $kind);
+        ] = $this->carriedAmounts($carried, $kind, $linked);
         $incomeMinorUnits = $this->add($incomeMinorUnits, $carriedIncome);
         $taxMinorUnits = $this->add($taxMinorUnits, $carriedTax);
         $taxBonusMinorUnits = $this->add($taxBonusMinorUnits, $carriedTaxBonus);
@@ -183,14 +195,11 @@ class AnnualTaxCertificateSnapshotBuilder
             $employeeId,
             $childClaimMonths,
         );
-        $annualSettlementEvidence = $this->annualSettlementResult(
-            $supplierId,
-            $employeeId,
-            $taxYear,
-            $kind,
+        $studentMonths = array_keys(
+            ($creditMonths[TaxCreditKind::Student->value] ?? [])
+            + ($creditMonths[TaxCreditKind::StudentDoctoral->value] ?? []),
         );
-        $annualSettlement = $annualSettlementEvidence['value'];
-
+        sort($studentMonths, SORT_NUMERIC);
         $formSnapshot = self::formSnapshot($form);
         $profileHash = $this->fingerprint(
             $profile,
@@ -346,19 +355,18 @@ class AnnualTaxCertificateSnapshotBuilder
             ],
             'child_tax_benefits' => $childTaxBenefits,
             'disability_tax_credits' => $disabilityTaxCredits,
+            'student_months' => $studentMonths,
             'annual_settlement' => $annualSettlement,
             'nonresident_insurance_minor_units' =>
                 $nonresidentInsuranceMinorUnits,
             'accrued_income_minor_units' => $incomeMinorUnits,
             'paid_income_minor_units' => $incomeMinorUnits,
             'advance_tax_minor_units' =>
-                $kind
-                === PayrollDocumentKind::TaxableIncomeAdvanceCertificate
+                $kind === PayrollDocumentKind::TaxableIncomeAdvanceCertificate || $taxYear >= 2027
                     ? $taxMinorUnits
                     : 0,
             'withholding_tax_minor_units' =>
-                $kind
-                === PayrollDocumentKind::TaxableIncomeWithholdingCertificate
+                $kind === PayrollDocumentKind::TaxableIncomeWithholdingCertificate && $taxYear < 2027
                     ? $taxMinorUnits
                     : 0,
             'tax_bonus_minor_units' => $taxBonusMinorUnits,
@@ -551,14 +559,16 @@ class AnnualTaxCertificateSnapshotBuilder
         }
 
         // Řádek 12 — invalidita a ZTP/P za převzaté měsíce z doložených nároků.
-        $disabilityKinds = [
+        $supportedKinds = [
             TaxCreditKind::DisabilityBasic->value,
             TaxCreditKind::DisabilityExtended->value,
             TaxCreditKind::ZtpP->value,
+            TaxCreditKind::Student->value,
+            TaxCreditKind::StudentDoctoral->value,
         ];
         foreach ($this->settlements->creditClaimsForYear($supplierId, $employeeId, $taxYear) as $claim) {
             $kind = (string) ($claim['credit_kind'] ?? '');
-            if (!in_array($kind, $disabilityKinds, true)
+            if (!in_array($kind, $supportedKinds, true)
                 || TaxEvidenceStatus::tryFrom((string) ($claim['evidence_status'] ?? '')) !== TaxEvidenceStatus::Verified
             ) {
                 continue;
@@ -637,6 +647,7 @@ class AnnualTaxCertificateSnapshotBuilder
     private function carriedAmounts(
         ?PayrollCarriedOverPeriod $carried,
         PayrollDocumentKind $kind,
+        array $linked = [],
     ): array {
         $empty = [
             'income_minor_units' => 0,
@@ -652,15 +663,26 @@ class AnnualTaxCertificateSnapshotBuilder
         $income = $carried->taxAmount(
             $advance ? 'advance_base_minor_units' : 'withholding_base_minor_units',
         );
+        $tax = $carried->taxAmount(
+            $advance ? 'advance_tax_minor_units' : 'withholding_tax_minor_units',
+        );
+        foreach ($carried->months as $month) {
+            if (!isset($linked[$month])) {
+                continue;
+            }
+            $sign = $advance ? 1 : -1;
+            $income += $sign * $linked[$month]['base_minor_units'];
+            $tax += $sign * $linked[$month]['advance_tax_minor_units'];
+        }
+        if ($income < 0 || $tax < 0 || ($income === 0 && $tax > 0)) {
+            throw new \DomainException('Převzaté příjmy neodpovídají údajům o dodatečném prohlášení.');
+        }
         if ($income === 0) {
             // Převzaté měsíce existují, ale příjem tohohle druhu v nich nebyl.
             // Uvádět je jako převzatou část by tvrdilo, že doklad něco přebírá,
             // i když nepřebírá nic.
             return $empty;
         }
-        $tax = $carried->taxAmount(
-            $advance ? 'advance_tax_minor_units' : 'withholding_tax_minor_units',
-        );
         $bonus = $advance ? $carried->taxAmount('tax_bonus_minor_units') : 0;
         foreach ([
             'zdanitelný příjem' => $income,
@@ -717,6 +739,7 @@ class AnnualTaxCertificateSnapshotBuilder
         int $employeeId,
         PayrollDocumentKind $kind,
         string $cutoff,
+        array $linked = [],
     ): array {
         $months = [];
         $income = 0;
@@ -784,6 +807,7 @@ class AnnualTaxCertificateSnapshotBuilder
                 $inputPerson,
                 $kind,
                 (int) substr($periodStart, 0, 4),
+                $linked[$monthNumber] ?? null,
             );
             $proofHash = null;
             if ($amounts['income_minor_units'] > 0) {
@@ -836,7 +860,9 @@ class AnnualTaxCertificateSnapshotBuilder
                         'ztp_p' => $claim['ztp_p'],
                     ];
                 }
-                if ($monthResidence['status'] === TaxResidence::NonResident->value) {
+                if ($kind === PayrollDocumentKind::TaxableIncomeAdvanceCertificate
+                    && $monthResidence['status'] === TaxResidence::NonResident->value
+                ) {
                     $nonresidentInsurance = $this->add(
                         $nonresidentInsurance,
                         $this->nonresidentInsurance($storedPerson),
@@ -977,6 +1003,7 @@ class AnnualTaxCertificateSnapshotBuilder
         array $inputPerson,
         PayrollDocumentKind $kind,
         int $periodYear,
+        ?array $linked = null,
     ): array {
         $statutory = $this->object(
             $person['statutory'] ?? null,
@@ -1003,44 +1030,28 @@ class AnnualTaxCertificateSnapshotBuilder
         $advance = ($tax['advance_tax'] ?? null) === null
             ? []
             : $this->object($tax['advance_tax'], 'advance_tax');
-        $income = $kind
-            === PayrollDocumentKind::TaxableIncomeAdvanceCertificate
-                ? ($advance === []
-                    ? 0
-                    : $this->nonNegativeInt(
-                        $advance,
-                        'taxable_income_minor_units',
-                    ))
-                : $this->nonNegativeInt(
-                    $tax,
-                    'withholding_base_minor_units',
-                );
-        $taxAmount = $kind
-            === PayrollDocumentKind::TaxableIncomeAdvanceCertificate
-                ? $this->nonNegativeInt($net, 'advance_tax_minor_units')
-                : $this->nonNegativeInt(
-                    $tax,
-                    'withholding_tax_minor_units',
-                );
-        $taxBonus = $kind
-            === PayrollDocumentKind::TaxableIncomeAdvanceCertificate
-                ? $this->nonNegativeInt($net, 'tax_bonus_minor_units')
-                : 0;
-        // Od roku 2027 jsou příjmy podle § 6 odst. 4 základem ZÁLOHY, takže
-        // patří do dokladu o zálohách (§ 38j odst. 2 písm. f) a odst. 3) —
-        // příjem i sražená záloha. Srážkové potvrzení za takový rok neexistuje
-        // ({@see AnnualTaxCertificateFormCatalog::resolve()}).
-        if ($kind === PayrollDocumentKind::TaxableIncomeAdvanceCertificate
-            && SeparateTaxBaseRegime::fromResultSnapshot($tax)->isAdvance()
-        ) {
-            $income = $this->add(
-                $income,
-                $this->nonNegativeInt($tax, 'separate_base_income_minor_units'),
-            );
-            $taxAmount = $this->add(
-                $taxAmount,
-                $this->nonNegativeInt($tax, 'withholding_tax_minor_units'),
-            );
+        $regular = $kind === PayrollDocumentKind::TaxableIncomeAdvanceCertificate;
+        $income = $regular && $advance !== []
+            ? $this->nonNegativeInt($advance, 'taxable_income_minor_units')
+            : 0;
+        $taxAmount = $regular ? $this->nonNegativeInt($net, 'advance_tax_minor_units') : 0;
+        $taxBonus = $regular ? $this->nonNegativeInt($net, 'tax_bonus_minor_units') : 0;
+        if (!$regular || $linked !== null) {
+            $separateIncome = SeparateTaxBaseRegime::fromResultSnapshot($tax)->isAdvance()
+                ? $this->nonNegativeInt($tax, 'separate_base_income_minor_units')
+                : $this->nonNegativeInt($tax, 'withholding_base_minor_units');
+            $separateTax = $this->nonNegativeInt($tax, 'withholding_tax_minor_units');
+            $actualIncome = AnnualSettlementDeclaredIncome::unroundedIncome($tax['withholding_groups'] ?? [])
+                ?? $separateIncome;
+            if ($linked !== null && ($linked['advance_tax_minor_units'] !== $separateTax
+                || $linked['base_minor_units'] !== $actualIncome)
+            ) {
+                throw new \DomainException('Příjem z dodatečného prohlášení nesouhlasí s měsíční revizí.');
+            }
+            if (($regular && $linked !== null) || (!$regular && $linked === null)) {
+                $income = $this->add($income, $linked['base_minor_units'] ?? $separateIncome);
+                $taxAmount = $this->add($taxAmount, $separateTax);
+            }
         }
         if ($income > 0) {
             if ($this->nonNegativeInt(
@@ -1055,6 +1066,9 @@ class AnnualTaxCertificateSnapshotBuilder
                 $inputPerson,
                 $kind,
             );
+            if ($linked !== null && $regular) {
+                $taxEvidence['declaration']['status'] = 'signed';
+            }
             $this->assertNoBackpay($inputPerson, $periodYear);
             foreach ([
                 'zdanitelný příjem' => $income,
@@ -1247,7 +1261,7 @@ class AnnualTaxCertificateSnapshotBuilder
             && (array_filter(
                 $creditClaims,
                 static fn (array $claim): bool =>
-                    $claim['credit_kind'] !== TaxCreditKind::Taxpayer->value,
+                    !TaxCreditKind::from($claim['credit_kind'])->canBeClaimedByNonResident(),
             ) !== [] || $childClaims !== [])
         ) {
             throw new \DomainException(
@@ -1640,12 +1654,6 @@ class AnnualTaxCertificateSnapshotBuilder
         int $taxYear,
         PayrollDocumentKind $kind,
     ): array {
-        if ($kind !== PayrollDocumentKind::TaxableIncomeAdvanceCertificate) {
-            return [
-                'value' => ['performed' => false, 'result' => null],
-                'source' => null,
-            ];
-        }
         $revision = $this->annualRevisions->latest(
             $supplierId,
             $employeeId,
@@ -1658,39 +1666,8 @@ class AnnualTaxCertificateSnapshotBuilder
                 'source' => null,
             ];
         }
-        $json = $this->encryption->decryptFor(
-            $this->text($revision, 'snapshot_ciphertext'),
-            implode(':', [
-                'payroll-annual-document',
-                (string) $supplierId,
-                (string) $employeeId,
-                (string) $taxYear,
-                AnnualSettlementSnapshotBuilder::PURPOSE,
-                $this->hash($revision, 'source_manifest_hash'),
-            ]),
-        );
         $snapshotHash = $this->hash($revision, 'snapshot_hash');
-        if (!hash_equals(
-            $snapshotHash,
-            $this->sensitiveData->keyedFingerprint(
-                $json,
-                AnnualSettlementSnapshotBuilder::SNAPSHOT_FINGERPRINT_DOMAIN,
-                $supplierId,
-            ),
-        )) {
-            throw new \DomainException(
-                'Otisk revize ročního zúčtování nesouhlasí s jejím obsahem.',
-            );
-        }
-        $snapshot = $this->decodeObject($json, 'Roční zúčtování');
-        if (($snapshot['schema_version'] ?? null)
-            !== AnnualSettlementSnapshotBuilder::SCHEMA_VERSION
-        ) {
-            throw new \DomainException(
-                'Revize ročního zúčtování má nepodporované schéma.',
-            );
-        }
-        $result = $this->object($snapshot['result'] ?? null, 'result');
+        $result = $this->settlementResults->read($revision, $supplierId, $employeeId, $taxYear);
         $performed = $result['performed'] ?? null;
         if ($performed === false) {
             $blockers = $this->list($result['blockers'] ?? null, 'result.blockers');
@@ -1722,6 +1699,18 @@ class AnnualTaxCertificateSnapshotBuilder
             );
         }
         $trace = $this->object($result['trace'] ?? null, 'result.trace');
+        $linked = $trace['separate_base_included']['months'] ?? [];
+        if ($kind === PayrollDocumentKind::TaxableIncomeWithholdingCertificate) {
+            return [
+                'value' => ['performed' => false, 'result' => null],
+                'source' => $linked === [] ? null : [
+                    'revision_id' => $this->positiveInt($revision, 'id'),
+                    'snapshot_hash' => $snapshotHash,
+                    'performed' => true,
+                ],
+                'linked' => $linked,
+            ];
+        }
         $taxBeforeCredits = $this->nonNegativeInt(
             $result,
             'tax_before_credits_minor_units',
@@ -1778,6 +1767,7 @@ class AnnualTaxCertificateSnapshotBuilder
         }
 
         return [
+            'linked' => $linked,
             'value' => [
                 'performed' => true,
                 'result' => [
@@ -1791,13 +1781,7 @@ class AnnualTaxCertificateSnapshotBuilder
                     'tax_overpayment_after_credit_minor_units' =>
                         max(0, $taxDifference),
                     'tax_bonus_difference_minor_units' => $bonusDifference,
-                    'taxpayer_product_deductions_minor_units' => [
-                        'pension_supplementary' => 0,
-                        'supplementary_pension' => 0,
-                        'pension_insurance' => 0,
-                        'private_life_insurance' => 0,
-                        'long_term_investment_product' => 0,
-                    ],
+                    'taxpayer_product_deductions_minor_units' => self::productDeductions($trace),
                 ],
             ],
             'source' => [
@@ -1805,6 +1789,38 @@ class AnnualTaxCertificateSnapshotBuilder
                 'snapshot_hash' => $snapshotHash,
                 'performed' => true,
             ],
+        ];
+    }
+
+    private static function productDeductions(array $trace): array
+    {
+        $applied = $trace['non_taxable']['retirement_and_care']['deducted_minor_units'] ?? 0;
+        $claims = $trace['non_taxable']['claimed_by_kind'] ?? [];
+        $life = $claims['life_insurance'] ?? 0;
+        $investment = $claims['long_term_investment'] ?? 0;
+        $care = $claims['long_term_care_insurance'] ?? 0;
+        if ($applied > 0 && ($claims['pension_savings'] ?? 0) > 0) {
+            throw new \DomainException(
+                'Potvrzení 5460 vyžaduje rozpis penzijních produktů. Z ročního součtu nelze rozlišit '
+                . 'penzijní připojištění, doplňkové penzijní spoření a penzijní pojištění. '
+                . 'Vyplňte potvrzení ručně podle dokladů zaměstnance.',
+            );
+        }
+        if ($applied > 0 && $applied < $life + $investment + $care
+            && count(array_filter([$life, $investment, $care])) > 1
+        ) {
+            throw new \DomainException(
+                'Odpočet za více produktů byl zkrácen společným limitem nebo základem daně. '
+                . 'Vyplňte potvrzení 5460 ručně podle skutečného rozdělení odpočtu mezi produkty.',
+            );
+        }
+
+        return [
+            'pension_supplementary' => 0,
+            'supplementary_pension' => 0,
+            'pension_insurance' => 0,
+            'private_life_insurance' => min($life, $applied),
+            'long_term_investment_product' => min($investment, $applied),
         ];
     }
 
@@ -2042,6 +2058,7 @@ class AnnualTaxCertificateSnapshotBuilder
                 ),
             annualSettlement:
                 $this->annualSettlement($snapshot),
+            studentMonths: $snapshot['student_months'] ?? [],
             nonresidentInsuranceMinorUnits:
                 $this->nullableNonNegativeInt(
                     $snapshot,

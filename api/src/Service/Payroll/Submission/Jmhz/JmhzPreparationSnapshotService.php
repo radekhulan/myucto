@@ -61,6 +61,21 @@ final readonly class JmhzPreparationSnapshotService
         private JmhzRunExclusionDeferral $runExclusions,
     ) {}
 
+    public function frozenStudentBirthDates(
+        int $supplierId,
+        string $environment,
+        int $preparationId,
+        string $periodStart,
+    ): array {
+        $stored = $this->repository->find($supplierId, $environment, $preparationId);
+        if ($stored === null) {
+            return [];
+        }
+        $snapshot = $this->verifyStored($stored);
+
+        return $snapshot->periodStart === $periodStart ? JmhzControlContext::studentBirthDates($snapshot) : [];
+    }
+
     public function loadVerified(
         int $supplierId,
         string $environment,

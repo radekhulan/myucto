@@ -84,6 +84,7 @@ final class AnnualSettlementPayoutService
             $revisionId,
             $periodStart,
             $payouts,
+            keepApproved: true,
         );
     }
 

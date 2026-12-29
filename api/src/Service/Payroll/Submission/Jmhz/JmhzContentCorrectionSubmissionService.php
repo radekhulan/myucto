@@ -842,12 +842,13 @@ final readonly class JmhzContentCorrectionSubmissionService
                 EpoEnvelope::appVersion() ?? '0',
             ),
         );
+        $document = $resolution->requireResolvedDocument();
         $report = $this->controls->forVersion($identity->specVersion)->validate(
             $projection['xml'],
-            new JmhzControlContext(
+            JmhzControlContext::forValidatedDocument(
                 $this->localDate(),
-                schemaValidated: true,
-                priorSavingsMinor: $this->documents->priorSavingsMinor($supplierId, $resolution->requireResolvedDocument()),
+                $document,
+                $this->documents->priorSavingsMinor($supplierId, $document),
             ),
         );
         if (!$report->submittable()) {

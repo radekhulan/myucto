@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Payroll\IncomeTax\SeparateTaxBaseRegime;
 use MyInvoice\Service\Payroll\PayrollPredecessorObligationScope;
 use PDO;
 
@@ -503,7 +504,7 @@ final readonly class PayrollDeadlineOverviewRepository
             return [];
         }
         $statement = $this->db->pdo()->prepare(
-            'SELECT YEAR(run.period_start) AS period_year,
+            'SELECT YEAR(run.period_start) AS period_year, YEAR(run.payment_date) AS paid_year,
                     COUNT(*) AS approved_runs,
                     COALESCE(SUM(CAST(JSON_VALUE(
                         tax.result_snapshot_json,
@@ -513,7 +514,6 @@ final readonly class PayrollDeadlineOverviewRepository
                JOIN payroll_run_revisions revision
                  ON revision.supplier_id = run.supplier_id
                 AND revision.run_id = run.id
-                AND revision.revision_no = run.current_revision_no
                 AND revision.status = \'approved\'
           LEFT JOIN payroll_statutory_results tax
                  ON tax.supplier_id = revision.supplier_id
@@ -521,12 +521,14 @@ final readonly class PayrollDeadlineOverviewRepository
                 AND tax.calculation_kind = \'income_tax\'
                 AND tax.result_status = \'calculated\'
               WHERE run.supplier_id = ?
-                AND run.period_start >= ?
-                AND run.period_start < ?
-              GROUP BY YEAR(run.period_start)'
+                AND ((run.period_start >= ? AND run.period_start < ?)
+                  OR (run.payment_date >= ? AND run.payment_date < ?))
+              GROUP BY YEAR(run.period_start), YEAR(run.payment_date)'
         );
         $statement->execute([
             $supplierId,
+            min($years) . '-01-01',
+            (max($years) + 1) . '-01-01',
             sprintf('%04d-01-01', min($years)),
             sprintf('%04d-01-01', max($years) + 1),
         ]);
@@ -534,13 +536,16 @@ final readonly class PayrollDeadlineOverviewRepository
         $basis = [];
         foreach ($this->rows($statement) as $row) {
             $year = (int) $row['period_year'];
-            if (!in_array($year, $years, true)) {
-                continue;
+            $paidYear = (int) $row['paid_year'];
+            $empty = ['approved_runs' => 0, 'withholding_minor' => 0];
+            if (in_array($year, $years, true)) {
+                $basis[$year] ??= $empty;
+                $basis[$year]['approved_runs'] += (int) $row['approved_runs'];
             }
-            $basis[$year] = [
-                'approved_runs' => (int) $row['approved_runs'],
-                'withholding_minor' => (int) $row['withholding_minor'],
-            ];
+            if ($year < SeparateTaxBaseRegime::FIRST_SEPARATE_ADVANCE_TAX_YEAR && (int) $row['withholding_minor'] > 0 && in_array($paidYear, $years, true)) {
+                $basis[$paidYear] ??= $empty;
+                $basis[$paidYear]['withholding_minor'] += (int) $row['withholding_minor'];
+            }
         }
 
         return $basis;
@@ -694,7 +699,6 @@ final readonly class PayrollDeadlineOverviewRepository
                JOIN payroll_runs run
                  ON run.supplier_id = revision.supplier_id
                 AND run.id = revision.run_id
-                AND run.current_revision_no = revision.revision_no
           LEFT JOIN payroll_annual_settlement_requests request
                  ON request.supplier_id = person.supplier_id
                 AND request.employee_id = person.employee_id

@@ -2288,6 +2288,14 @@ vyplněný stát narození. Místo narození smí mít i se státem nejvýš 50 
 
 #### Hromadná příprava přihlášek A1
 
+Při soubězích počítejte pracovní vztahy. Například 200 lidí a jedna další
+dohoda může znamenat 201 přihlášek. Příprava A1 i dohlášení A3 rozděluje
+výběr do dávek po nejvýše 200 vztazích. Po přerušení obnovte seznam,
+opravte chybějící údaje na kartách a pokračujte zbývajícími vztahy.
+Po změně firmy, prostředí či rozsahu ověřte nový výběr. Příprava sama
+podání neodesílá. U nenastoupení P2 vycházejte z nástupu ohlášeného v P1,
+i když jste mezitím na kartě datum posunuli.
+
 Na stránce `Mzdy → Podání a hlášení` v **Přihlášky zaměstnanců (A1)** je seznam vztahů, které ve zvoleném období (**Období od**,
 **Období do**; výchozí je tento a příští měsíc) trvají nebo začnou a přihlášku
 ještě potřebují. Seznam vynechá vztahy, které už mají v daném prostředí
@@ -3455,23 +3463,17 @@ ve stavu připraveno a nikdy se nevykazuje jako odeslané.
 
 ### 85.14.23 Vyúčtování zálohové a srážkové daně
 
-Za uplynulý rok podává plátce správci daně dvě samostatná vyúčtování, ne
-jedno se dvěma přílohami:
+Za rok 2026 se posuzují dvě samostatná vyúčtování. **DPZVD6** pro zálohovou
+daň (25 5459) má lhůtu dva měsíce po skončení roku, elektronicky do 20. března.
+**DPSVD2** pro daň vybíranou srážkou (25 5466) má lhůtu tři měsíce po skončení
+roku. Přehled mzdových termínů připomíná srážkovou daň podle uskutečněných srážek.
 
-- **Vyúčtování daně z příjmů ze závislé činnosti** (§ 38j odst. 4 ZDP,
-  tiskopis 25 5459). Lhůta jsou dva měsíce po skončení roku, elektronicky do
-  20. března.
-- **Vyúčtování daně vybírané srážkou podle zvláštní sazby** (§ 38d ZDP,
-  tiskopis 25 5466). Lhůta jsou tři měsíce po skončení roku.
-
-Ani jednu lhůtu nelze prodloužit. Aplikace je vypisuje jako text; do daňového
-kalendáře ani do přehledu mzdových termínů se nepromítají.
-
-> [!TIP]
-> Za rok 2026 se obojí podává běžným způsobem. Za období 2027 a dál aplikace
-> vyúčtování nesestaví ani nepřipomene: vyúčtování zálohové daně nahradilo
-> hlášení k záloze v měsíčním hlášení a srážková daň ze mzdy zanikla (příjmy
-> podle § 6 odst. 4 se daní zálohou).
+Za rok 2027 se zálohy hlásí v JMHZ. **Prosincová DPP 2026 vyplacená v lednu 2027**
+může přesto založit povinnost podat DPSVD2 za rok 2027. Měsíc srážky se odvozuje
+z data výplaty ve schváleném běhu. U převzatých měsíců bez data výplaty
+porovnejte původní evidenci s podkladem a případnou odchylku před podáním
+upravte v EPO. Sloupec 6 uvádí příslušnou daň při dodatečném podpisu
+z dokončeného ročního zúčtování. Částka se z povinnosti znovu neodečítá.
 
 **Kde to je.** Na `Mzdy → Přehled mezd`, panel **Roční vyúčtování daně**,
 pod ročním zúčtováním a roční uzávěrkou. Vybíráte rok (výchozí je loňský)
@@ -3481,7 +3483,7 @@ odst. 5 daňového řádu). Víc se ručně vyplnit nedá: **žádnou částku a
 nelze přepsat**, podklad je průmět schválených mzdových běhů a v roce
 přechodu i počátečních stavů za převzaté měsíce.
 
-Panel ukazuje tři dlaždice (zálohy, které měly být sraženy, skutečně
+Pokud jsou dostupné oba tiskopisy, panel ukazuje tři dlaždice (zálohy, které měly být sraženy, skutečně
 odvedeno finančnímu úřadu, srážková daň celkem), tabulku po měsících, přílohu
 č. 1 se seznamem obcí místa výkonu práce a blok varování. Nejsou v něm žádná
 jména ani osobní identifikátory. Měsíc bez schváleného mzdového běhu **není
@@ -3523,7 +3525,7 @@ obcí, a co číselník nepokrývá, zůstane prázdné.
   původního podání jako celku, ne jen dnešní stav mezd. U dodatečné varianty
   se navíc vynechává část II. a dva sloupce části I.
 
-**Výstup.** Dvě samostatná tlačítka stáhnou dvě XML pro EPO. Každé stažení
+**Výstup.** Každý dostupný tiskopis má vlastní tlačítko pro stažení XML pro EPO. Každé stažení
 se archivuje s otiskem a najdete ho v přehledu daňových podání ve složce
 „Vyúčtování daně ze závislé činnosti“; na stránce `Mzdy → Podání a hlášení`
 je archiv v nabídce **Další → Roční vyúčtování daně**. Stažení nikdy neposune daňový

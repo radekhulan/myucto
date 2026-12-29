@@ -124,6 +124,32 @@ final class SeparateAdvanceBase2027Test extends TestCase
         self::assertSame(0, $at->withholdingTaxMinorUnits);
     }
 
+    public function testDppReachingThresholdDoesNotChangeOtherIncomeGroupIn2027(): void
+    {
+        $relationships = [
+            $this->relationship('dpp-a', EmploymentRelationshipKind::Dpp, 600_000),
+            $this->relationship('dpc-a', EmploymentRelationshipKind::Dpc, 200_000),
+            $this->relationship('dpp-b', EmploymentRelationshipKind::Dpp, 650_000),
+            $this->relationship('dpc-b', EmploymentRelationshipKind::Dpc, 200_100),
+        ];
+
+        $result = $this->calculate('2027-01-31', $relationships, TaxDeclarationStatus::NotSigned);
+        self::assertSame(TaxCalculationStatus::Calculated, $result->status);
+        self::assertSame(1_250_000, $result->advanceTax?->taxableIncomeMinorUnits);
+        self::assertSame(187_500, $result->advanceTax?->taxAfterCreditsMinorUnits);
+        self::assertSame(400_100, $result->separateBaseIncomeMinorUnits);
+        self::assertSame(60_100, $result->withholdingTaxMinorUnits);
+        self::assertSame([null, 'other', null, 'other'], array_column($result->relationships, 'withholdingGroup'));
+
+        $signed = $this->calculate('2027-01-31', $relationships, TaxDeclarationStatus::Signed);
+        self::assertSame(1_660_000, $signed->advanceTax?->roundedTaxBaseMinorUnits);
+        self::assertSame(0, $signed->withholdingTaxMinorUnits);
+
+        $prior = $this->calculate('2026-12-31', $relationships, TaxDeclarationStatus::NotSigned);
+        self::assertSame(249_000, $prior->advanceTax?->taxAfterCreditsMinorUnits);
+        self::assertSame(0, $prior->withholdingTaxMinorUnits);
+    }
+
     public function testFrozenResultCarriesRegimeAndIncomeForJmhz(): void
     {
         $result = $this->calculate('2027-01-31', [

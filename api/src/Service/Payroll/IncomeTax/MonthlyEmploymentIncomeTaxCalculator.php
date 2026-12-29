@@ -151,8 +151,8 @@ final class MonthlyEmploymentIncomeTaxCalculator
             );
         }
 
-        $withheldGroups = $this->withheldGroups($groups, $bases, $policy);
         $regime = SeparateTaxBaseRegime::forCalculationDate($input->calculationDate);
+        $withheldGroups = $this->withheldGroups($groups, $bases, $policy, $regime);
 
         $relationships = [];
         $advanceBase = 0;
@@ -459,13 +459,17 @@ final class MonthlyEmploymentIncomeTaxCalculator
      *   b) příjmy v úhrnné výši nedosahující u téhož plátce za měsíc
      *      rozhodné částky pro účast na nemocenském pojištění.
      *
-     * Souběh DPP s dalším vztahem u téhož plátce řeší pokyn GFŘ D-59 (k § 6
+     * Do roku 2026 řeší souběh DPP s dalším vztahem pokyn GFŘ D-59 (k § 6
      * odst. 4 a § 38h): DPP do její rozhodné částky se srazí podle písm. a)
      * „bez ohledu na tyto další příjmy“, takže do úhrnu písm. b) nevstupuje.
      * Když úhrn z DPP rozhodnou částku písm. a) dosáhne, jde podle téhož
      * pokynu do jednoho základu pro zálohu „všechny příjmy plynoucí
      * poplatníkovi od téhož plátce daně“ — proto se DPP mimo písm. a) přičítá
      * do úhrnu písm. b) a ten pak rozhodnou částku dosáhne taky.
+     *
+     * Pro zálohy od roku 2027 stanoví informace Finanční správy z 21. 12. 2026
+     * k § 6 odst. 4 oddělené posouzení DPP a ostatních příjmů téhož plátce.
+     * Dosažení limitu DPP tedy neovlivní posouzení příjmů podle písm. b).
      *
      * Učinil-li zaměstnanec u plátce prohlášení, samostatný základ nevzniká
      * vůbec: podle prvního odstavce téhož pokynu jdou při souběhu HPP nebo
@@ -488,31 +492,25 @@ final class MonthlyEmploymentIncomeTaxCalculator
         array $groups,
         array $bases,
         EmploymentIncomeTaxPolicy2026 $policy,
+        SeparateTaxBaseRegime $regime,
     ): array {
-        $dppTotal = 0;
+        $totals = ['dpp' => 0, 'other' => 0];
         foreach ($groups as $index => $group) {
-            if ($group === 'dpp') {
-                $dppTotal = TaxIntegerMath::add($dppTotal, $bases[$index]);
+            if ($group !== null) {
+                $totals[$group] = TaxIntegerMath::add($totals[$group], $bases[$index]);
             }
         }
-        $dppWithheld = $dppTotal < $policy->money('dpp.withholding.threshold');
-
-        $letterBTotal = 0;
-        foreach ($groups as $index => $group) {
-            if ($group === 'other' || ($group === 'dpp' && !$dppWithheld)) {
-                $letterBTotal = TaxIntegerMath::add($letterBTotal, $bases[$index]);
-            }
+        $belowLimit = [
+            'dpp' => $totals['dpp'] < $policy->money('dpp.withholding.threshold'),
+            'other' => $totals['other'] < $policy->money('other.withholding.threshold'),
+        ];
+        if (!$regime->isAdvance() && !$belowLimit['dpp']) {
+            $belowLimit['other'] = false;
         }
-        $letterBWithheld = $letterBTotal < $policy->money('other.withholding.threshold');
 
         $withheld = [];
         foreach ($groups as $index => $group) {
-            $withheld[$index] = match (true) {
-                $group === null => null,
-                $group === 'dpp' && $dppWithheld => 'dpp',
-                $letterBWithheld => 'other',
-                default => null,
-            };
+            $withheld[$index] = $group !== null && $belowLimit[$group] ? $group : null;
         }
 
         return $withheld;
@@ -545,7 +543,7 @@ final class MonthlyEmploymentIncomeTaxCalculator
             $kinds[$claim->kind->value] = true;
             if (
                 $input->residence->residence === TaxResidence::NonResident
-                && $claim->kind !== TaxCreditKind::Taxpayer
+                && !$claim->kind->canBeClaimedByNonResident()
             ) {
                 $issues[] = 'nonresident-monthly-credit-not-supported';
             }
@@ -556,8 +554,8 @@ final class MonthlyEmploymentIncomeTaxCalculator
         ) {
             $issues[] = 'disability-credit-conflict';
         }
-        // Sleva na studenta (§ 35bc ZDP) existuje až od roku 2027 a jen pro
-        // rezidenta; podmínky drží {@see StudentTaxCredit}. Ruleset bez její
+        // Sleva na studenta (§ 35bc ZDP) existuje od roku 2027.
+        // Podmínky drží {@see StudentTaxCredit}. Ruleset bez její
         // částky ji nezná — nárok pak výpočet zastaví, nepočítá ho jako nulu.
         $studentKinds = 0;
         foreach ($active as $claim) {
@@ -567,9 +565,6 @@ final class MonthlyEmploymentIncomeTaxCalculator
             $studentKinds++;
             if ($claim->effectiveTo === null) {
                 $issues[] = 'student-credit-interval-open';
-            }
-            if ($input->residence->residence === TaxResidence::NonResident) {
-                $issues[] = 'nonresident-student-credit-not-allowed';
             }
             if (!$policy->definesMoney(StudentTaxCredit::RULESET_KEY)) {
                 $issues[] = 'student-credit-not-in-ruleset';

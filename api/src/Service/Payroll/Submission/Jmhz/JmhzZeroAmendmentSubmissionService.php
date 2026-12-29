@@ -234,6 +234,14 @@ final readonly class JmhzZeroAmendmentSubmissionService
             $schema = $this->validator->validateFrozen($amendment);
             $effective = $this->serializer->effectiveSet($xml, $guids);
             $this->validator->validateFrozen($effective);
+            $obligation = $this->repository->findObligationOfSubmission(
+                $supplierId,
+                $environment,
+                $regularSubmissionId,
+            ) ?? throw new JmhzXmlException(
+                'jmhz_submission_obligation_required',
+                'K původnímu podání chybí evidovaná povinnost, takže se na ně nedá navázat oprava.',
+            );
             $report = $this->controls->forVersion($identity->specVersion)->validate(
                 $effective,
                 new JmhzControlContext(
@@ -245,6 +253,14 @@ final readonly class JmhzZeroAmendmentSubmissionService
                         $periodStart,
                         array_column($components, 'person_external_identifier'),
                     ),
+                    studentBirthDates: str_contains($effective, 'slevaStudent')
+                        ? $this->documents->studentBirthDatesForFrozenPeople(
+                            $supplierId,
+                            $environment,
+                            $periodStart,
+                            (string) $obligation['source_event_reference'],
+                        )
+                        : [],
                 ),
             );
             if (!$report->submittable()) {
@@ -260,14 +276,6 @@ final readonly class JmhzZeroAmendmentSubmissionService
                 );
             }
 
-            $obligation = $this->repository->findObligationOfSubmission(
-                $supplierId,
-                $environment,
-                $regularSubmissionId,
-            ) ?? throw new JmhzXmlException(
-                'jmhz_submission_obligation_required',
-                'K původnímu podání chybí evidovaná povinnost, takže se na ně nedá navázat oprava.',
-            );
             $lastCorrectionOn = $this->deadlines->lastCorrectionOn((string) $obligation['period_start']);
             $rulesetId = 'jmhz-correction-10y-from-due-year-v2';
             $correctionObligation = $this->obligations->register(

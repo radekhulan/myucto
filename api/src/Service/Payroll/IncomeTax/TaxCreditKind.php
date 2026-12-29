@@ -14,4 +14,9 @@ enum TaxCreditKind: string
     case Student = 'student';
     /** § 35bc odst. 2 písm. b) ZDP: prezenční doktorské studium do 28 let. */
     case StudentDoctoral = 'student-doctoral';
+
+    public function canBeClaimedByNonResident(): bool
+    {
+        return $this === self::Taxpayer || StudentTaxCredit::isStudent($this);
+    }
 }

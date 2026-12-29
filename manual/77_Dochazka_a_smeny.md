@@ -74,6 +74,13 @@ osob (například „1“); takové číslo se nepoužije ani k párování. Sou
 v souhrnu počítají jen osoby, které vstup opravdu dostanou. Složku, jejíž
 sloupec je v celém souboru prázdný, import nehlásí ani nezakládá.
 
+**Při souběhu činností** ověřte v náhledu osobu i pracovní vztah u každého řádku.
+HPP, DPP a DPČ stejné osoby mohou mít vlastní hodiny i odměny. Když jeden název
+odpovídá více vztahům, vyberte správný vztah ručně. Nechte opravit rozporné
+identifikátory a nepřidávejte dalšího zaměstnance jen kvůli shodě jmen.
+U opravené dávky zkontrolujte počet změněných a přeskočených řádků.
+Při opakování téhož souboru lze dodatečně uložit vazbu bez nového zápisu odměny.
+
 Přes **Další → Nová verze kalendáře** založíte od prvního dne vztahu ve
 vybraném měsíci rozvrh po–pá podle sjednaného úvazku. Chcete-li určit minuty
 pro jednotlivé dny týdne, otevřete na kartě pracovního vztahu **Týdenní rozvrh**,

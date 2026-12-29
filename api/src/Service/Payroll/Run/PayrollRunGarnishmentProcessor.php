@@ -21,6 +21,7 @@ use MyInvoice\Service\Payroll\Garnishment\InsolvencyMode;
 use MyInvoice\Service\Payroll\Garnishment\PayrollGarnishmentCalculation;
 use MyInvoice\Service\Payroll\Garnishment\PayrollGarnishmentRunIntegration;
 use MyInvoice\Service\Payroll\Garnishment\SeveranceMultiple;
+use MyInvoice\Service\Payroll\Net\DeductionAgreementTerms;
 
 final class PayrollRunGarnishmentProcessor
 {
@@ -306,15 +307,14 @@ final class PayrollRunGarnishmentProcessor
                 continue;
             }
             $requested = self::int($agreement, 'requested_minor');
-            $limit = $agreement['total_limit_minor'] ?? null;
-            $outstanding = $limit === null
-                ? $requested
-                : max(0, min(
-                    $requested,
-                    self::int($agreement, 'total_limit_minor')
-                        - self::int($agreement, 'withheld_total_minor')
-                        - (int) ($agreement['taken_over_withheld_minor'] ?? 0),
-                ));
+            $remaining = ($agreement['total_limit_minor'] ?? null) === null
+                ? null
+                : DeductionAgreementTerms::remainingLimitMinor(
+                    self::int($agreement, 'total_limit_minor'),
+                    self::int($agreement, 'withheld_total_minor'),
+                    self::int($agreement + ['taken_over_withheld_minor' => 0], 'taken_over_withheld_minor'),
+                );
+            $outstanding = min($requested, $remaining ?? $requested);
             if ($outstanding <= 0) {
                 continue;
             }
@@ -389,7 +389,7 @@ final class PayrollRunGarnishmentProcessor
      *     agreements:array<int,list<DeductionClaim>>
      * } $context
      * @param array<string,mixed> $person
-     * @return array{0:GarnishmentInput,1:GarnishmentResult,2:GarnishableIncomeResult}
+     * @return array{0:GarnishmentInput,1:GarnishmentResult,2:GarnishableIncomeResult,3:int}
      */
     private function evaluate(
         array $context,
@@ -479,6 +479,11 @@ final class PayrollRunGarnishmentProcessor
             && $cashPayable >= 0
             && $enforcementBase >= 0
             && $enforcementBase <= $cashPayable + $cashReduction;
+        $excludedCash = $cashPayable + $cashReduction - $enforcementBase;
+        $taxBonus = $consistent && $context['requires_net_pay']
+            ? min($enforcementBase, $statutoryShares['tax_bonus_minor_units'] ?? 0)
+            : 0;
+        $enforcementBase -= $taxBonus;
         $wageBase = $enforcementBase;
         $severanceMultiples = [];
         $severanceItems = [];
@@ -515,14 +520,18 @@ final class PayrollRunGarnishmentProcessor
                     $wageBase,
                     "supplier-{$supplierId}",
                 ),
-                $cashPayable + $cashReduction === $enforcementBase
-                    ? null
-                    : new GarnishableIncomeItem(
-                        "revision-person-{$employeeId}-excluded",
-                        GarnishableIncomeKind::TravelReimbursement,
-                        $cashPayable + $cashReduction - $enforcementBase,
-                        "supplier-{$supplierId}",
-                    ),
+                $excludedCash === 0 ? null : new GarnishableIncomeItem(
+                    "revision-person-{$employeeId}-excluded",
+                    GarnishableIncomeKind::TravelReimbursement,
+                    $excludedCash,
+                    "supplier-{$supplierId}",
+                ),
+                $taxBonus === 0 ? null : new GarnishableIncomeItem(
+                    "revision-person-{$employeeId}-tax-bonus",
+                    GarnishableIncomeKind::TaxBonus,
+                    $taxBonus,
+                    "supplier-{$supplierId}",
+                ),
                 ...$severanceItems,
             ])), true));
         $buildInput = static fn (GarnishableIncomeResult $income): GarnishmentInput => new GarnishmentInput(
@@ -872,6 +881,7 @@ final class PayrollRunGarnishmentProcessor
         foreach ([
             'advance_tax_minor_units',
             'withholding_tax_minor_units',
+            'tax_bonus_minor_units',
             'employee_social_minor_units',
             'employee_health_minor_units',
         ] as $key) {

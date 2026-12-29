@@ -125,7 +125,11 @@
     {% else %}
         <h1 class="withholding-title">
             Potvrzení o zdanitelných příjmech<br>
-            zdaněných srážkovou daní
+            {% if tax_year >= 2027 %}
+                a sražených zálohách podle § 6 odst. 4 zákona o daních z příjmů
+            {% else %}
+                zdaněných srážkovou daní
+            {% endif %}
         </h1>
     {% endif %}
     <div class="meta">
@@ -285,7 +289,7 @@
         {% if is_advance %}
             <tr>
                 <td class="number">1</td>
-                <td>Úhrn zúčtovaných příjmů ze závislé činnosti</td>
+                <td>Úhrn zúčtovaných příjmů ze závislé činnosti{% if tax_year >= 2027 %} mimo samostatný základ podle § 6 odst. 4{% endif %}</td>
                 <td class="amount">{{ amounts.accrued_income_czk|whole_czk }}</td>
             </tr>
             <tr>
@@ -395,8 +399,21 @@
                 </td>
                 <td class="amount">—</td>
             </tr>
+            {% if tax_year >= 2027 %}
             <tr>
                 <td class="number">13</td>
+                <td>Sleva na studenta podle § 35ba odst. 1 písm. f)
+                    {% if student_months_label %}
+                        <br>Měsíce studia {{ student_months_label }}<br>Škola podle potvrzení o studiu ________________________
+                    {% else %}
+                        <br>Neuplatněno
+                    {% endif %}
+                </td>
+                <td class="amount"></td>
+            </tr>
+            {% endif %}
+            <tr>
+                <td class="number">{{ tax_year >= 2027 ? 14 : 13 }}</td>
                 <td>
                     Roční zúčtování záloh a daňového zvýhodnění
                     {% if annual_settlement.performed %}
@@ -419,14 +436,14 @@
                 <td class="amount"></td>
             </tr>
             <tr>
-                <td class="number">14</td>
+                <td class="number">{{ tax_year >= 2027 ? 15 : 14 }}</td>
                 <td>Povinné pojistné vztahující se k daňovému nerezidentovi</td>
                 <td class="amount">{% if nonresident_insurance_czk is not null %}{{ nonresident_insurance_czk|whole_czk }}{% endif %}</td>
             </tr>
         {% else %}
             <tr>
                 <td class="number">1</td>
-                <td>Úhrn zúčtovaných příjmů zdaněných srážkovou daní</td>
+                <td>Úhrn zúčtovaných příjmů {% if tax_year >= 2027 %}podle § 6 odst. 4 zákona o daních z příjmů{% else %}zdaněných srážkovou daní{% endif %}</td>
                 <td class="amount">{{ amounts.accrued_income_czk|whole_czk }}</td>
             </tr>
             <tr>
@@ -439,8 +456,13 @@
             </tr>
             <tr>
                 <td class="number">3</td>
-                <td>Skutečně sražená daň z příjmů uvedených na řádku 2</td>
-                <td class="amount">{{ amounts.withholding_tax_czk|whole_czk }}</td>
+                {% if tax_year >= 2027 %}
+                    <td>Skutečně sražené zálohy na daň z příjmů podle § 6 odst. 4 uvedených na řádku 2</td>
+                    <td class="amount">{{ amounts.advance_tax_czk|whole_czk }}</td>
+                {% else %}
+                    <td>Skutečně sražená daň z příjmů uvedených na řádku 2</td>
+                    <td class="amount">{{ amounts.withholding_tax_czk|whole_czk }}</td>
+                {% endif %}
             </tr>
         {% endif %}
         </tbody>

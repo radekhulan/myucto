@@ -786,14 +786,19 @@ final class PayrollRunReadinessService
         $deadline = AnnualSettlementStatute::settlementDeadline($taxYear)->format('j. n. Y');
         $labels = array_values($pending);
         $named = implode(', ', array_slice($labels, 0, 10)) . (count($labels) > 10 ? ' a další' : '');
-        $message = sprintf(
+        $message = (AnnualSettlementStatute::reportsInJmhz($taxYear) ? sprintf(
+            'Žádost o roční zúčtování za rok %d čeká na zpracování u těchto osob: %s. '
+            . 'Proveďte zúčtování před zpracováním březnových mezd. Stav žádosti uveďte v JMHZ za leden nebo únor, výsledek nejpozději za březen. ',
+            $taxYear,
+            $named,
+        ) : sprintf(
             'O roční zúčtování za rok %d požádal(a), ale zúčtování ještě neproběhlo: %s. '
             . 'Proveďte ho v Mzdy → Roční zúčtování nejpozději do %s; přeplatek se vyplatí '
             . 'v nejbližším běhu po provedení, nejpozději ve mzdě za březen (§ 38ch odst. 4 a 5 ZDP). ',
             $taxYear,
             $named,
             $deadline,
-        ) . ($lastPayout
+        )) . ($lastPayout
             ? 'Tohle je poslední běh, ve kterém se přeplatek vyplatí. Proveďte zúčtování před '
                 . 'zamknutím vstupů; po schválení běhu ho vyplatí už jen opravná revize. '
                 . 'Mzdu ostatních to nezastaví.'
@@ -1105,8 +1110,8 @@ final class PayrollRunReadinessService
                 $folded[$key]['message'] .= ' ' . $detail['message'];
             }
             $folded[$key]['remediation_path'] = self::sharedPersonPath(
-                $folded[$key]['remediation_path'],
-                $detail['remediation_path'],
+                $folded[$key]['remediation_path'] ?? null,
+                $detail['remediation_path'] ?? null,
             );
         }
         $details = array_values($folded);

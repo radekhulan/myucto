@@ -14,7 +14,7 @@ use Twig\Loader\FilesystemLoader;
 
 class AnnualTaxCertificatePdfRenderer
 {
-    public const VERSION = 'mz-annual-tax-certificate-2026-v3';
+    public const VERSION = 'mz-annual-tax-certificate-v4';
 
     private ?Environment $twig = null;
 
@@ -79,7 +79,9 @@ class AnnualTaxCertificatePdfRenderer
         $prefix = $data->kind
             === PayrollDocumentKind::TaxableIncomeAdvanceCertificate
                 ? 'potvrzeni-zdanitelne-prijmy-zalohova-dan'
-                : 'potvrzeni-zdanitelne-prijmy-srazkova-dan';
+                : ($data->taxYear >= 2027
+                    ? 'potvrzeni-zdanitelne-prijmy-samostatna-zaloha'
+                    : 'potvrzeni-zdanitelne-prijmy-srazkova-dan');
 
         return new PayrollArtifact(
             $data->kind,

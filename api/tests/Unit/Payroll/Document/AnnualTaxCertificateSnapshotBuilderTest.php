@@ -46,6 +46,80 @@ final class AnnualTaxCertificateSnapshotBuilderTest extends TestCase
         self::assertSame(0, $withholding['tax_bonus_minor_units']);
     }
 
+    public function testSeparateAdvanceAndRetroactiveDeclarationDoNotDuplicateIncome(): void
+    {
+        $builder = (new \ReflectionClass(AnnualTaxCertificateSnapshotBuilder::class))->newInstanceWithoutConstructor();
+        $method = new \ReflectionMethod($builder, 'monthAmounts');
+        $person = self::person();
+        $person['statutory']['income_tax']['separate_base_regime'] = 'separate-advance';
+        $person['statutory']['income_tax']['separate_base_income_minor_units'] = 2_000_000;
+        $income = PayrollDocumentKind::TaxableIncomeAdvanceCertificate;
+        $separate = PayrollDocumentKind::TaxableIncomeWithholdingCertificate;
+        $input = self::inputPerson();
+        $regular = $method->invoke($builder, $person, $input, $income, 2027);
+        $other = $method->invoke($builder, $person, $input, $separate, 2027);
+        self::assertSame(10_000_000, $regular['income_minor_units']);
+        self::assertSame(1_250_000, $regular['tax_minor_units']);
+        self::assertSame(2_000_000, $other['income_minor_units']);
+        self::assertSame(300_000, $other['tax_minor_units']);
+        $linked = ['base_minor_units' => 2_000_000, 'advance_tax_minor_units' => 300_000];
+        $input['statutory_evidence']['income_tax']['declaration']['status'] = 'not-signed';
+        $regular = $method->invoke($builder, $person, $input, $income, 2027, $linked);
+        $other = $method->invoke($builder, $person, $input, $separate, 2027, $linked);
+        self::assertSame(12_000_000, $regular['income_minor_units']);
+        self::assertSame(1_550_000, $regular['tax_minor_units']);
+        self::assertSame('signed', $regular['tax_evidence']['declaration']['status']);
+        self::assertSame(0, $other['income_minor_units']);
+        self::assertSame(0, $other['tax_minor_units']);
+    }
+
+    public function testBothGroupsWithHellersCountActualIncomeOnRetroactiveSignature(): void
+    {
+        $builder = (new \ReflectionClass(AnnualTaxCertificateSnapshotBuilder::class))->newInstanceWithoutConstructor();
+        $method = new \ReflectionMethod($builder, 'monthAmounts');
+        $person = self::person();
+        $person['statutory']['income_tax']['withholding_base_minor_units'] = 1_000_000;
+        $person['statutory']['income_tax']['withholding_tax_minor_units'] = 150_000;
+        $person['statutory']['income_tax']['withholding_groups'] = [
+            ['group' => 'dpp', 'unrounded_base_minor_units' => 600_050],
+            ['group' => 'other', 'unrounded_base_minor_units' => 400_050],
+        ];
+        $linked = ['base_minor_units' => 1_000_100, 'advance_tax_minor_units' => 150_000];
+        $amounts = $method->invoke(
+            $builder, $person, self::inputPerson(), PayrollDocumentKind::TaxableIncomeAdvanceCertificate, 2026, $linked,
+        );
+        self::assertSame(11_000_100, $amounts['income_minor_units']);
+        self::assertSame(1_400_000, $amounts['tax_minor_units']);
+    }
+
+    public function testSingleProductUsesAppliedAmountAndUnclassifiedPensionCannotBeReportedAsZero(): void
+    {
+        $method = new \ReflectionMethod(AnnualTaxCertificateSnapshotBuilder::class, 'productDeductions');
+        $trace = ['non_taxable' => [
+            'claimed_by_kind' => ['long_term_investment' => 6_000_000],
+            'retirement_and_care' => ['deducted_minor_units' => 4_800_000],
+        ]];
+        self::assertSame(4_800_000, $method->invoke(null, $trace)['long_term_investment_product']);
+        $trace['non_taxable']['claimed_by_kind'] = ['pension_savings' => 6_000_000];
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('rozpis penzijních produktů');
+        $method->invoke(null, $trace);
+    }
+
+    public function testNonresidentStudentCanHaveAnAdvanceCertificate(): void
+    {
+        $builder = (new \ReflectionClass(AnnualTaxCertificateSnapshotBuilder::class))->newInstanceWithoutConstructor();
+        $method = new \ReflectionMethod($builder, 'supportedInputEvidence');
+        $input = self::inputPerson();
+        $input['statutory_evidence']['income_tax']['residence'] = ['residence' => 'non-resident', 'country_code' => 'US'];
+        $input['statutory_evidence']['income_tax']['credit_claims'][] = [
+            'credit_kind' => 'student-doctoral',
+            'evidence_status' => 'verified',
+        ];
+        $evidence = $method->invoke($builder, $input, PayrollDocumentKind::TaxableIncomeAdvanceCertificate, 2027);
+        self::assertSame('student-doctoral', $evidence['credit_claims'][1]['credit_kind']);
+    }
+
     public function testRejectsBackpayThatCannotBeSplitIntoOfficialRows(): void
     {
         $builder = (new \ReflectionClass(

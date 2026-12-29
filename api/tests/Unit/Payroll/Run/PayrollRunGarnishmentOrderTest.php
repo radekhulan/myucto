@@ -71,6 +71,41 @@ final class PayrollRunGarnishmentOrderTest extends TestCase
         );
     }
 
+    public function testMonthlyTaxBonusAndAnnualSettlementArePaidOutsideWageGarnishment(): void
+    {
+        $base = $this->baseResult(0);
+        $statutory = &$base['people'][0]['statutory'];
+        $statutory['net_pay']['tax_bonus_minor_units'] = 126_700;
+        $statutory['net_pay']['annual_settlement_minor_units'] = 250_000;
+        $statutory['net_pay']['net_before_deductions_minor_units'] = 3_126_700;
+        $statutory['net_pay']['net_payable_minor_units'] = 3_376_700;
+        $statutory['net_payable_minor_units'] = 3_376_700;
+        unset($statutory);
+
+        foreach ([false, true] as $insolvency) {
+            $person = $this->processor()->calculate($this->snapshot(insolvency: $insolvency), $base)['people'][0];
+            $income = $person['enforcement']['input']['income'];
+            self::assertSame(3_000_000, $income['garnishable_minor_units']);
+            self::assertSame(126_700, $income['excluded_minor_units']);
+            self::assertContains('tax_bonus', array_column($income['trace'], 'kind'));
+            $withheld = $insolvency ? 1_059_800 : 529_900;
+            self::assertSame($withheld, $person['enforcement']['result']['total_withheld_minor_units']);
+            self::assertSame(3_376_700 - $withheld, $person['payable_after_enforcement_minor']);
+        }
+    }
+
+    public function testMonthlyTaxBonusDoesNotIncreaseVoluntaryDeductionCapacity(): void
+    {
+        $capacities = $this->processor()->voluntaryDeductionCapacities(
+            $this->snapshot(100_000),
+            $this->baseResult(null),
+            [self::EMPLOYEE_ID => 3_126_700],
+            [self::EMPLOYEE_ID => ['tax_bonus_minor_units' => 126_700]],
+        );
+
+        self::assertSame([self::EMPLOYEE_ID => 424_900], $capacities);
+    }
+
     public function testVoluntaryCapacityIsWhatEnforcementLeftInTheGeneralPool(): void
     {
         $capacities = $this->processor()->voluntaryDeductionCapacities(

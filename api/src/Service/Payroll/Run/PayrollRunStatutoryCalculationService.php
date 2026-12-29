@@ -10,6 +10,7 @@ use MyInvoice\Service\Payroll\HealthInsurance\HealthCalculationStatus;
 use MyInvoice\Service\Payroll\HealthInsurance\HealthInsuranceMonthCalculator;
 use MyInvoice\Service\Payroll\IncomeTax\MonthlyEmploymentIncomeTaxCalculator;
 use MyInvoice\Service\Payroll\IncomeTax\TaxCalculationStatus;
+use MyInvoice\Service\Payroll\Net\DeductionAgreementTerms;
 use MyInvoice\Service\Payroll\Net\NetRelationshipIncome;
 use MyInvoice\Service\Payroll\Net\PayrollDeductionRequest;
 use MyInvoice\Service\Payroll\Net\PayrollNetCalculator;
@@ -58,7 +59,7 @@ final class PayrollRunStatutoryCalculationService
      *
      * @param array<string,mixed> $snapshot
      * @param array<string,mixed> $baseResult
-     * @param (callable(array<int,int>):array<int,int>)|null $voluntaryDeductionCapacities
+     * @param (callable(array<int,int>,array<int,array<string,int>>):array<int,int>)|null $voluntaryDeductionCapacities
      * @return array<string,mixed>
      */
     public function calculateAndPersist(
@@ -231,6 +232,7 @@ final class PayrollRunStatutoryCalculationService
             $statutoryShares[$employeeId] = [
                 'advance_tax_minor_units' => $advanceTax === null ? 0 : $advanceTax->taxAfterCreditsMinorUnits,
                 'withholding_tax_minor_units' => $taxPerson->withholdingTaxMinorUnits,
+                'tax_bonus_minor_units' => $advanceTax?->taxBonusMinorUnits ?? 0,
                 'employee_social_minor_units' => $socialPerson->employeeContributionMinorUnits ?? 0,
                 'employee_health_minor_units' => $healthPerson->employeeContributionMinorUnits ?? 0,
             ];
@@ -535,9 +537,11 @@ final class PayrollRunStatutoryCalculationService
             $person['deduction_agreements'] ?? null,
             'deduction_agreements',
         ) as $agreement) {
-            $total = self::nullableNonNegativeInt($agreement, 'total_limit_minor');
-            $withheld = self::nonNegativeInt($agreement, 'withheld_total_minor');
-            $remaining = $total === null ? null : max(0, $total - $withheld);
+            $remaining = DeductionAgreementTerms::remainingLimitMinor(
+                self::nullableNonNegativeInt($agreement, 'total_limit_minor'),
+                self::nonNegativeInt($agreement, 'withheld_total_minor'),
+                self::nonNegativeInt($agreement + ['taken_over_withheld_minor' => 0], 'taken_over_withheld_minor'),
+            );
             $result[] = new PayrollDeductionRequest(
                 'agreement:' . self::positiveInt($agreement, 'id'),
                 self::nonNegativeInt($agreement, 'priority_no'),

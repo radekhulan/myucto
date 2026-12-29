@@ -7036,12 +7036,13 @@ export interface PayrollWithholdingTaxStatement {
   warnings: string[]
   blockers?: string[]
   taken_over_months?: number[]
+  takeover_gaps?: TakeoverGap[]
 }
 
 export interface PayrollTaxStatementPreview {
   year: number
   statements: {
-    dpzvd6: PayrollDependentActivityStatement
+    dpzvd6: PayrollDependentActivityStatement | null
     dpsvd2: PayrollWithholdingTaxStatement
   }
 }
@@ -7110,6 +7111,8 @@ export type PayrollAnnualSettlementBlocker =
   | 'declaration_not_signed'
   | 'declaration_unverified'
   | 'prior_employer_documents_missing'
+  | 'request_date_in_future'
+  | 'prior_employer_documents_inconsistent'
   | 'prior_employer_documents_late'
   | 'must_file_tax_return'
   | 'filing_obligation_unknown'
@@ -7373,7 +7376,6 @@ export interface PayrollAnnualSettlementList {
   tax_year: number
   /** § 38ch odst. 1 a 3 — poslední den pro žádost i pro doklady. */
   request_deadline: string
-  /** § 38ch odst. 4 — poslední den pro provedení. */
   settlement_deadline: string
   /** Období mzdy, v němž se přeplatek nejpozději vrací (§ 38ch odst. 5). */
   payout_period: string
@@ -7473,6 +7475,7 @@ export interface PayrollAnnualSettlementPreview {
   certificates: PayrollAnnualSettlementCertificate[]
   annual_claims?: PayrollAnnualClaimsView
   already_settled: PayrollAnnualSettlementStoredOutcome | null
+  document?: PayrollDocument | null
 }
 
 export interface PayrollAnnualSettlementRun {

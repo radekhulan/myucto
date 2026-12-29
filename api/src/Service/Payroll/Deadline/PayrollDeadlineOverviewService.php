@@ -1209,11 +1209,15 @@ final readonly class PayrollDeadlineOverviewService
         );
         $lastYear = min(
             PayrollTaxStatementDeadlinePolicy::SUPPORTED_TO_YEAR,
-            PayrollTaxStatementDeadlinePolicy::LAST_STATEMENT_TAX_YEAR,
             (int) substr($to, 0, 4),
         );
         for ($year = $firstYear; $year <= $lastYear; ++$year) {
             foreach (TaxStatementService::FORMS as $formCode) {
+                if ($formCode === TaxStatementService::FORM_DEPENDENT_ACTIVITY
+                    && !PayrollTaxStatementDeadlinePolicy::statementRequiredForYear($year)
+                ) {
+                    continue;
+                }
                 $window = $this->taxStatementDeadlines->forYear($formCode, $year);
                 if ($window->dueOn >= $from && $window->dueOn <= $to) {
                     $windows[$formCode . ':' . $year] = $window;
@@ -1239,7 +1243,9 @@ final readonly class PayrollDeadlineOverviewService
         foreach ($windows as $window) {
             $year = $window->year;
             $yearBasis = $basis[$year] ?? null;
-            if ($yearBasis === null || $yearBasis['approved_runs'] < 1) {
+            if ($yearBasis === null
+                || ($window->formCode === TaxStatementService::FORM_DEPENDENT_ACTIVITY && $yearBasis['approved_runs'] < 1)
+            ) {
                 continue;
             }
             // Vyúčtování srážkové daně podává jen ten, kdo v roce opravdu

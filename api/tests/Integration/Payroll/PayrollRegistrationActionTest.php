@@ -1705,6 +1705,20 @@ final class PayrollRegistrationActionTest extends TestCase
             $this->storedArtifactXml((int) $this->json($prepared)['submission_id']),
         );
 
+        $wrongCountry = ($this->action)->approveEvent(
+            $this->request('POST')->withParsedBody([
+                'environment' => 'test',
+                'interaction' => 'change',
+                'effective_on' => '2026-03-30',
+                'source_reference' => 'synthetic-stateless-address',
+                'changes' => ['permanent_address' => ['country_code' => 'XX'] + $address],
+            ]),
+            new Response(),
+            ['employmentId' => (string) $this->employmentId],
+        );
+        self::assertSame(422, $wrongCountry->getStatusCode(), (string) $wrongCountry->getBody());
+        self::assertStringContainsString('Kód XX', $this->json($wrongCountry)['error']['message']);
+
         $address['postal_code'] = '1100';
         $bad = ($this->action)->approveEvent(
             $this->request('POST')->withParsedBody([
@@ -2371,6 +2385,58 @@ final class PayrollRegistrationActionTest extends TestCase
         self::assertMatchesRegularExpression('/<unemplcomp [^>]*avgmonear="25000"/', $xml);
         self::assertMatchesRegularExpression('/<unemplcomp [^>]*rsnterempl="2"/', $xml);
         self::assertStringContainsString('<pensionperiod fro="2026-03-01" to="2026-11-30"', $xml);
+    }
+
+    public function testA4CorrectsDecemberAdvanceFilingForJanuaryStart(): void
+    {
+        self::$todayOverride = '2026-12-28';
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employments SET start_date = "2027-01-04" WHERE supplier_id = ? AND id = ?',
+        )->execute([$this->supplierId, $this->employmentId]);
+        $this->seedRegistrationEventPrerequisites('1', '1', '2027-01-04', null, null, true);
+        $this->saveA1ProfileFor('2027-01-04', '1', '1');
+        $a1 = $this->registrationService->prepare(
+            $this->supplierId, 'test', $this->employmentId, $this->userId, fullRegistrationRequested: true,
+        );
+        $this->markRegistrationAccepted($a1['submission_id']);
+        $this->identities->assignManualJmhzIdentity(
+            $this->supplierId, $this->employmentId, 'test', '1000000001', '200000000000000000002',
+            '2027-01-04', 'synthetic-regzec-identity', true, $this->userId,
+        );
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employments SET actual_start_date = "2027-01-05", status = "active"
+              WHERE supplier_id = ? AND id = ?',
+        )->execute([$this->supplierId, $this->employmentId]);
+        $approved = $this->approveA4($a1['submission_id'], '2026-12-28', '2027-01-05', 'synthetic-a4-january', [
+            'corrections' => ['employment' => ['actual_start_on' => '2027-01-05']],
+            'explanation_attachment' => [
+                'name' => 'vysvetleni.pdf',
+                'data_base64' => base64_encode('%PDF-synthetic-explanation'),
+            ],
+        ]);
+        self::assertSame(201, $approved->getStatusCode(), (string) $approved->getBody());
+        $xml = $this->preparedEventXml((int) $this->json($approved)['id']);
+        self::assertStringContainsString('xmlns="' . PayrollRegistrationSchemaCatalog::NS_REGZEC_2027 . '"', $xml);
+        self::assertMatchesRegularExpression('/<employee [^>]*fro="2026-12-28"/', $xml);
+        self::assertMatchesRegularExpression('/<job [^>]*fro="2027-01-05"/', $xml);
+        self::assertStringContainsString(' oid="200000000000000000002"', $xml);
+        self::assertStringContainsString('<attach name="vysvetleni.pdf"', $xml);
+    }
+
+    public function testA4OfJanuaryFilingUsesIdentifierValidAtDecemberTermination(): void
+    {
+        $source = $this->acceptedTermination('2026-12-31', '2027-01-04');
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employment_external_ids SET valid_to = "2026-12-31"
+              WHERE supplier_id = ? AND employment_id = ?',
+        )->execute([$this->supplierId, $this->employmentId]);
+        $approved = $this->approveA4($source, '2027-01-04', '2027-01-05', 'synthetic-a4-december');
+        self::assertSame(201, $approved->getStatusCode(), (string) $approved->getBody());
+        $xml = $this->preparedEventXml((int) $this->json($approved)['id']);
+        self::assertStringContainsString('xmlns="' . PayrollRegistrationSchemaCatalog::NS_REGZEC_2026 . '"', $xml);
+        self::assertMatchesRegularExpression('/<employee [^>]*fro="2027-01-04"/', $xml);
+        self::assertMatchesRegularExpression('/<job [^>]*to="2026-12-31"/', $xml);
+        self::assertStringContainsString(' oid="200000000000000000002"', $xml);
     }
 
     public function testA4OfEmploymentEnded2027CarriesEndDateAndIsRegzec27(): void
@@ -6140,6 +6206,33 @@ final class PayrollRegistrationActionTest extends TestCase
         self::assertStringContainsString('act="10"', $xml);
         self::assertStringContainsString(' vs="1100000007"', $xml);
         self::assertStringNotContainsString('1110000005', $xml);
+    }
+
+    public function testPrezecP2DeadlineUsesDecemberStartFromAcceptedP1AfterCardChange(): void
+    {
+        self::$todayOverride = '2026-12-28';
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employments SET start_date = "2026-12-31" WHERE supplier_id = ? AND id = ?',
+        )->execute([$this->supplierId, $this->employmentId]);
+        $guid = $this->seedAcceptedPreRegistrationReceipt();
+        self::$todayOverride = '2027-01-04';
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employments SET status = "no_show", start_date = "2027-01-04"
+              WHERE supplier_id = ? AND id = ?',
+        )->execute([$this->supplierId, $this->employmentId]);
+
+        $preview = $this->registrationService->preview($this->supplierId, 'test', $this->employmentId);
+        $response = $this->post();
+        self::assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+        $body = $this->json($response);
+        self::assertSame('pre_registration_no_show', $body['interaction']);
+        self::assertSame(1, $this->countObligations('REGZEL26'));
+        self::assertSame('2027-01-08', $preview['employer_registration']['no_show_notification_due_on']);
+        self::assertSame('2027-01-08', $preview['deadline']['due_on']);
+        self::assertSame($preview['deadline'], $body['deadline']);
+        self::assertSame('2026-12-31', $this->obligationEarliest('PREZEC26'));
+        self::assertSame('2027-01-08', $this->checklistDueDate());
+        self::assertStringContainsString('idform="' . $guid . '"', $this->storedArtifactXml($body['submission_id']));
     }
 
     /** PREZEC26-predat-5: zaměstnanec mladší 14 let k nástupu se do P1 nedostane. */

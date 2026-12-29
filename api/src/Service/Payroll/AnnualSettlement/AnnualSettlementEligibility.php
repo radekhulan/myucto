@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\AnnualSettlement;
 
 use DateTimeImmutable;
+use MyInvoice\Service\Payroll\IncomeTax\ExternalEmployerTaxCertificate;
 use MyInvoice\Service\Payroll\IncomeTax\TaxDeclarationStatus;
 use MyInvoice\Service\Payroll\IncomeTax\TaxResidence;
+use MyInvoice\Service\Payroll\Migration\PayrollEmploymentMonths;
 
 /**
  * Posouzení podmínek § 38ch — smí se roční zúčtování vůbec provést?
@@ -26,6 +28,8 @@ final class AnnualSettlementEligibility
      *        Překážky zjištěné jinde (kumulace chybí, ruleset nepokrývá rok,
      *        zúčtování už proběhlo) — posouzení je jen převezme, aby výsledek
      *        nesl úplný seznam.
+     * @param list<AnnualSettlementCreditMonths> $credits
+     * @param list<AnnualSettlementChildMonths> $children
      * @return list<AnnualSettlementBlocker>
      */
     public function evaluate(
@@ -34,9 +38,13 @@ final class AnnualSettlementEligibility
         TaxResidence $residence,
         DateTimeImmutable $today,
         array $externalBlockers = [],
+        array $credits = [],
+        array $children = [],
+        bool $enforcementCreditOnly = false,
     ): array {
         $blockers = $externalBlockers;
         $taxYear = $request->taxYear;
+        $day = $today->setTime(0, 0);
 
         // Neúplné dvojice pole+datum. Dřív je odmítal konstruktor žádosti a
         // evidence se kvůli nim vůbec neuložila; posouzení je jediné správné
@@ -55,9 +63,13 @@ final class AnnualSettlementEligibility
         };
         if ($request->status === AnnualSettlementRequestStatus::Requested
             && $request->requestedOn !== null
-            && $request->requestedOn > AnnualSettlementStatute::requestDeadline($taxYear)
         ) {
-            $blockers[] = AnnualSettlementBlocker::RequestedAfterDeadline;
+            $requested = $request->requestedOn->setTime(0, 0);
+            if ($requested > AnnualSettlementStatute::requestDeadline($taxYear)) {
+                $blockers[] = AnnualSettlementBlocker::RequestedAfterDeadline;
+            } elseif ($requested > $day && $day >= AnnualSettlementStatute::settlementEarliest($taxYear)) {
+                $blockers[] = AnnualSettlementBlocker::RequestDateInFuture;
+            }
         }
 
         // § 38k odst. 4 a § 38ch odst. 1: prohlášení k dani u tohoto plátce.
@@ -79,10 +91,13 @@ final class AnnualSettlementEligibility
         };
         if ($request->priorEmployers === AnnualSettlementPriorEmployers::AllDocumented
             && $request->priorDocumentsReceivedOn !== null
-            && $request->priorDocumentsReceivedOn
-                > AnnualSettlementStatute::priorDocumentsDeadline($taxYear)
         ) {
-            $blockers[] = AnnualSettlementBlocker::PriorEmployerDocumentsLate;
+            $received = $request->priorDocumentsReceivedOn->setTime(0, 0);
+            if ($received > AnnualSettlementStatute::priorDocumentsDeadline($taxYear)) {
+                $blockers[] = AnnualSettlementBlocker::PriorEmployerDocumentsLate;
+            } elseif ($received > $day) {
+                $blockers[] = AnnualSettlementBlocker::PriorEmployerDocumentsMissing;
+            }
         }
 
         // § 38ch odst. 1 věta druhá ve spojení s § 38g.
@@ -105,9 +120,14 @@ final class AnnualSettlementEligibility
                 [...$blockers, AnnualSettlementBlocker::AnnualOnlyClaimsUnknown],
         };
 
-        // § 38g odst. 2: nerezident uplatňující cokoli nad slevu na poplatníka
-        // je povinen podat přiznání, takže mu plátce zúčtování provést nemůže.
-        if ($residence !== TaxResidence::CzechResident) {
+        if ($residence === TaxResidence::Unverified
+            || ($residence === TaxResidence::NonResident && (
+                $children !== []
+                || array_any($credits, static fn (AnnualSettlementCreditMonths $credit): bool =>
+                    !$credit->kind->canBeClaimedByNonResident())
+                || ($request->annualClaims === AnnualSettlementAnnualClaims::Present && !$enforcementCreditOnly)
+            ))
+        ) {
             $blockers[] = AnnualSettlementBlocker::NonResident;
         }
 
@@ -115,16 +135,11 @@ final class AnnualSettlementEligibility
         // obdobím. Lhůta má dva konce — dokud rok neskončil, není z čeho
         // počítat úhrn, a roční sleva na poplatníka se přitom nekrátí, takže by
         // z půlky roku vyšel přeplatek, který poplatníkovi nenáleží.
-        $day = $today->setTime(0, 0);
         if ($day < AnnualSettlementStatute::settlementEarliest($taxYear)) {
             $blockers[] = AnnualSettlementBlocker::TaxYearNotFinished;
         }
 
-        // § 38ch odst. 4: zúčtování se provádí nejpozději do 31. března.
-        // Porovnává se DEN, ne okamžik: `new DateTimeImmutable()` nese i čas,
-        // takže syrové porovnání by 31. března v devět ráno vyhodnotilo jako
-        // „po lhůtě" a poslední den lhůty by se nedal využít.
-        if ($day > AnnualSettlementStatute::settlementDeadline($taxYear)) {
+        if ($day > AnnualSettlementStatute::regularProcessingEnds($taxYear)) {
             $blockers[] = AnnualSettlementBlocker::SettlementDeadlinePassed;
         }
 
@@ -135,5 +150,65 @@ final class AnnualSettlementEligibility
         ksort($unique);
 
         return array_values($unique);
+    }
+
+    /**
+     * @param list<ExternalEmployerTaxCertificate> $certificates
+     * @param list<array{start_date:?string,end_date:?string}> $employments
+     * @return list<AnnualSettlementBlocker>
+     */
+    public function priorEmployerBlockers(
+        AnnualSettlementRequest $request,
+        array $certificates,
+        array $employments,
+        DateTimeImmutable $today,
+        array $separateOnly = [],
+    ): array {
+        if ($request->priorEmployers === AnnualSettlementPriorEmployers::AllDocumented && $certificates === []) {
+            return [AnnualSettlementBlocker::PriorEmployerDocumentsMissing];
+        }
+        if ($request->priorEmployers === AnnualSettlementPriorEmployers::None && $certificates !== []) {
+            return [AnnualSettlementBlocker::PriorEmployerDocumentsInconsistent];
+        }
+
+        $blockers = [];
+        $yearEnd = sprintf('%04d-12-31', $request->taxYear);
+        $latestEnd = $employments === [] ? null : max(array_map(
+            static fn (array $row): string => $row['end_date'] ?? $yearEnd,
+            $employments,
+        ));
+        foreach ($certificates as $certificate) {
+            if ($certificate->receivedOn !== null && $certificate->receivedOn > $today->format('Y-m-d')) {
+                $blockers[] = AnnualSettlementBlocker::PriorEmployerDocumentsMissing;
+            }
+            $from = $certificate->employmentFrom;
+            if ($from === null) {
+                continue;
+            }
+            $to = $certificate->employmentTo ?? $yearEnd;
+            if ($latestEnd !== null && $from > $latestEnd) {
+                $blockers[] = AnnualSettlementBlocker::PriorEmployerDocumentsInconsistent;
+                continue;
+            }
+            foreach ($employments as $row) {
+                if ($row['start_date'] === null) {
+                    continue;
+                }
+                $start = max($from, $row['start_date']);
+                $end = min($to, $row['end_date'] ?? $yearEnd);
+                if ($start > $end) {
+                    continue;
+                }
+                $overlap = PayrollEmploymentMonths::covered(
+                    [['start_date' => $start, 'end_date' => $end]], $request->taxYear,
+                );
+                if (array_diff($overlap, $separateOnly) !== []) {
+                    $blockers[] = AnnualSettlementBlocker::PriorEmployerDocumentsInconsistent;
+                    break;
+                }
+            }
+        }
+
+        return $blockers;
     }
 }

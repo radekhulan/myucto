@@ -116,12 +116,6 @@ final class PayrollRegistrationCompletionRepository
               JOIN payroll_employees employee
                 ON employee.supplier_id = employment.supplier_id
                AND employee.id = employment.employee_id
-              JOIN payroll_employment_external_ids external_id
-                ON external_id.supplier_id = employment.supplier_id
-               AND external_id.employment_id = employment.id
-               AND external_id.environment = ?
-               AND external_id.identifier_type = "id_ppv"
-               AND external_id.valid_to IS NULL
               LEFT JOIN latest_profile
                 ON latest_profile.employment_id = employment.id
                AND latest_profile.rn = 1
@@ -132,6 +126,7 @@ final class PayrollRegistrationCompletionRepository
                 ON predecessor.employment_id = employment.id
                AND predecessor.rn = 1
              WHERE employment.supplier_id = ?
+               AND ' . PayrollRegistrationIdentityRepository::CANDIDATE_HAS_ID_PPV_SQL . '
                AND (employment.end_date IS NULL OR employment.end_date >= "2026-01-01")
                AND NOT EXISTS (
                    SELECT 1
@@ -159,8 +154,8 @@ final class PayrollRegistrationCompletionRepository
             self::SOURCE_PREFIX . '%',
             $supplierId,
             $environment,
-            $environment,
             $supplierId,
+            $environment,
             $environment,
         ]);
         $startPeriod = $this->startPeriod($supplierId);

@@ -23,13 +23,14 @@ enum GarnishableIncomeKind: string
      */
     case SeveranceMultiple = 'severance_multiple';
     case LoyaltyBenefit = 'loyalty_benefit';
+    case TaxBonus = 'tax_bonus';
     case TravelReimbursement = 'travel_reimbursement';
     case Unknown = 'unknown';
 
     public function isGarnishable(): ?bool
     {
         return match ($this) {
-            self::TravelReimbursement => false,
+            self::TravelReimbursement, self::TaxBonus => false,
             self::Unknown => null,
             default => true,
         };

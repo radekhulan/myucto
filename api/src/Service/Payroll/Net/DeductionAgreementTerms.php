@@ -101,6 +101,15 @@ final readonly class DeductionAgreementTerms
         };
     }
 
+    public static function remainingLimitMinor(?int $limit, int $withheld, int $takenOver): ?int
+    {
+        if ($withheld < 0 || $takenOver < 0 || ($limit !== null && $limit < 0)) {
+            throw new \InvalidArgumentException('Limit ani dosavadní srážky nesmí být záporné.');
+        }
+
+        return $limit === null ? null : max(0, $limit - $withheld - $takenOver);
+    }
+
     public static function isStatutory(string $legalBasis): bool
     {
         return $legalBasis !== 'agreement';

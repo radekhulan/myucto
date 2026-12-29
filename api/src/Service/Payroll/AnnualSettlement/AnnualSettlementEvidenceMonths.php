@@ -38,8 +38,7 @@ use MyInvoice\Service\Payroll\IncomeTax\TaxResidence;
  *  - Žádný řádek v celém rozsahu = nevíme nic → `Unverified`, tedy překážka.
  *    Prázdná evidence se nikdy nečte jako „nepodepsal".
  *
- * U rezidence má přednost explicitní `non-resident`: změna rezidentství během
- * roku je důvod k přiznání (§ 38g odst. 2), ne k zúčtování u plátce.
+ * Změnu rezidentství v posuzovaných měsících musí prověřit účetní.
  */
 final class AnnualSettlementEvidenceMonths
 {
@@ -169,19 +168,10 @@ final class AnnualSettlementEvidenceMonths
     /** @param list<string> $statuses */
     private static function residence(array $statuses): TaxResidence
     {
-        $known = array_values(array_filter(array_map(
-            static fn (string $value): ?TaxResidence => TaxResidence::tryFrom($value),
-            $statuses,
-        )));
-        if ($known === []) {
+        if (count($statuses) !== 1) {
             return TaxResidence::Unverified;
         }
-        foreach ($known as $residence) {
-            if ($residence !== TaxResidence::CzechResident) {
-                return $residence;
-            }
-        }
 
-        return TaxResidence::CzechResident;
+        return TaxResidence::tryFrom($statuses[0]) ?? TaxResidence::Unverified;
     }
 }

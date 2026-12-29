@@ -133,6 +133,40 @@ final class PayrollRegistrationA1BatchTest extends TestCase
         self::assertSame($before, $this->submissionCount());
     }
 
+    public function testTwoHundredPeopleAndConcurrentDppKeepIndependentResultsAcrossRetry(): void
+    {
+        $ids = [];
+        for ($i = 1; $i <= 200; $i++) {
+            [$employeeId, $id] = $this->person('Jana', 'Testová', 2 * $i, 'employment');
+            $ids[] = $id;
+            if ($i !== 100) {
+                $this->saveA1Profile($id, $this->a1Profile());
+            }
+        }
+        $this->db->pdo()->prepare(
+            'INSERT INTO payroll_employments
+                (supplier_id, employee_id, code, relation_type, status, is_primary, start_date, actual_start_date)
+             VALUES (?, ?, "DPP-2", "dpp", "planned", 0, ?, ?)',
+        )->execute([$this->supplierId, $employeeId, self::START_ON, self::START_ON]);
+        $dpp = (int) $this->db->pdo()->lastInsertId();
+        $list = $this->batch->candidates($this->supplierId, 'test', '2026-12-01', '2027-01-31');
+        self::assertEqualsCanonicalizing([...$ids, $dpp], array_column($list['items'], 'employment_id'));
+
+        $first = $this->batch->prepare($this->supplierId, 'test', $ids, $this->actors[0]);
+        self::assertSame($ids, array_column($first['results'], 'employment_id'));
+        self::assertSame('profile_incomplete', $first['results'][99]['code']);
+        self::assertCount(199, array_filter($first['results'], static fn (array $row) => $row['status'] === 'prepared'));
+        self::assertSame(199, $this->submissionCount());
+        $this->saveA1Profile($ids[99], $this->a1Profile());
+        $retry = $this->batch->prepare($this->supplierId, 'test', $ids, $this->actors[0]);
+        self::assertSame('prepared', $retry['results'][99]['status']);
+        self::assertSame(200, $this->submissionCount());
+        self::assertSame([$dpp], array_column(
+            $this->batch->candidates($this->supplierId, 'test', '2026-12-01', '2027-01-31')['items'],
+            'employment_id',
+        ));
+    }
+
     /** Rozpracovaný profil se ukáže s vadami, které by hlásila Kontrola. */
     public function testDraftProfileListsItsProblems(): void
     {

@@ -68,33 +68,41 @@ final class AnnualNonTaxableDeductionCalculatorTest extends TestCase
         self::assertSame(100_000, $result->donationMinorUnits);
     }
 
-    /** Základ 40 000 Kč: 15 % = 6 000 Kč (600 000 h); dar 10 000 Kč se zkrátí. */
-    public function testDonationIsCappedAtFifteenPercent(): void
+    #[DataProvider('donationLimits')]
+    public function testDonationCapFollowsTaxPeriod(int $year, int $percent, int $cap): void
     {
-        $result = $this->calc(4_000_000, [$this->donation(1_000_000)]);
+        $result = (new AnnualNonTaxableDeductionCalculator())->calculate(
+            $year,
+            4_000_000,
+            [$this->donation(1_500_000)],
+        );
 
-        self::assertSame(600_000, $result->donationCapMinorUnits);
-        self::assertSame(600_000, $result->donationMinorUnits);
+        self::assertSame($cap, $result->donationCapMinorUnits);
+        self::assertSame($cap, $result->donationMinorUnits);
+        self::assertSame($percent, $result->toArray()['statute']['donation_maximum_percent']);
     }
 
-    /** Dar přesně na stropu se nekrátí. */
+    public static function donationLimits(): iterable
+    {
+        yield [2024, 30, 1_200_000];
+        yield [2025, 30, 1_200_000];
+        yield [2026, 30, 1_200_000];
+        yield [2027, 15, 600_000];
+    }
+
     public function testDonationExactlyAtCapIsNotShortened(): void
     {
-        $result = $this->calc(4_000_000, [$this->donation(600_000)]);
+        $result = $this->calc(4_000_000, [$this->donation(1_200_000)]);
 
-        self::assertSame(600_000, $result->donationMinorUnits);
+        self::assertSame(1_200_000, $result->donationMinorUnits);
     }
 
-    /**
-     * Základ 33 333,33 Kč (3 333 333 h): 15 % = 4 999,9995 Kč, dolů na celé Kč = 4 999 Kč.
-     * Dar 6 000 Kč se zkrátí na 499 900 h, ne na 500 000.
-     */
     public function testDonationCapIsRoundedDownToWholeCrowns(): void
     {
-        $result = $this->calc(3_333_333, [$this->donation(600_000)]);
+        $result = $this->calc(3_333_333, [$this->donation(1_000_000)]);
 
-        self::assertSame(499_900, $result->donationCapMinorUnits);
-        self::assertSame(499_900, $result->donationMinorUnits);
+        self::assertSame(999_900, $result->donationCapMinorUnits);
+        self::assertSame(999_900, $result->donationMinorUnits);
     }
 
     /** Tři odběry krve = 3 x 3 000 = 9 000 Kč. */
@@ -276,7 +284,7 @@ final class AnnualNonTaxableDeductionCalculatorTest extends TestCase
     // ---- úhrn do výše základu, pořadí ----
 
     /**
-     * Základ 20 000 Kč (2 000 000 h). Dar 3 000 Kč (strop 15 % = 3 000 Kč, vejde se),
+     * Základ 20 000 Kč (2 000 000 h). Dar 3 000 Kč,
      * úroky 12 měsíců 50 000 Kč, spoření 40 000 Kč. Dary 300 000 h, úroky zbytek
      * 1 700 000 h, spoření 0. Úhrn = základ.
      */

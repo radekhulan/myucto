@@ -276,6 +276,22 @@ final class AnnualTaxCertificateDocumentDataTest extends TestCase
     /**
      * @return iterable<string,array{PayrollDocumentKind,string,int,int,int}>
      */
+    public function test2027PdfNamesSeparateAdvanceAndIncludesStudentPeriod(): void
+    {
+        $renderer = new AnnualTaxCertificatePdfRenderer();
+        $a = $renderer->render(self::document(PayrollDocumentKind::TaxableIncomeWithholdingCertificate, year: 2027));
+        $text = (new Parser())->parseContent($a->bytes)->getText();
+        self::assertStringContainsString('vzor č. 13', $text);
+        self::assertStringContainsString('§ 6 odst. 4', $text);
+        self::assertStringNotContainsString('srážkov', $text);
+        self::assertStringContainsString('63 000', $text);
+        $b = $renderer->render(self::document(PayrollDocumentKind::TaxableIncomeAdvanceCertificate, year: 2027));
+        $text = (new Parser())->parseContent($b->bytes)->getText();
+        self::assertStringContainsString('vzor č. 34', $text);
+        self::assertStringContainsString('Sleva na studenta', $text);
+        self::assertStringContainsString('2–3', $text);
+    }
+
     public static function certificateKinds(): iterable
     {
         yield 'zálohová daň' => [
@@ -304,12 +320,13 @@ final class AnnualTaxCertificateDocumentDataTest extends TestCase
         string $identifierValue = '0001010009',
         string $employeeAddress = 'Modelová 2, 602 00 Brno, CZ',
         ?int $nonresidentInsuranceMinorUnits = null,
+        int $year = 2026,
     ): AnnualTaxCertificateDocumentData {
         return new AnnualTaxCertificateDocumentData(
             sourceSnapshotSha256: str_repeat('b', 64),
             kind: $kind,
-            taxYear: 2026,
-            form: AnnualTaxCertificateFormCatalog::resolve(2026, $kind),
+            taxYear: $year,
+            form: AnnualTaxCertificateFormCatalog::resolve($year, $kind),
             employer: self::employer(),
             employeeName: 'Syntetická osoba',
             employeeFirstName: 'Syntetická',
@@ -329,7 +346,7 @@ final class AnnualTaxCertificateDocumentDataTest extends TestCase
                     : [],
             taxResidenceStatus: $taxResidenceStatus,
             taxResidenceCountryCode: $taxResidenceCountryCode,
-            issuedAt: '2026-08-05 09:15:00',
+            issuedAt: $year . '-08-05 09:15:00',
             replacesIssuedAt: $replacesIssuedAt === null
                 ? null
                 : $replacesIssuedAt . ' 08:00:00',
@@ -346,14 +363,16 @@ final class AnnualTaxCertificateDocumentDataTest extends TestCase
             advanceTaxMinorUnits: $kind
                 === PayrollDocumentKind::TaxableIncomeAdvanceCertificate
                     ? 5_250_000
-                    : 0,
+                    : ($year === 2027 ? 6_300_000 : 0),
             withholdingTaxMinorUnits: $kind
                 === PayrollDocumentKind::TaxableIncomeWithholdingCertificate
+                    && $year === 2026
                     ? 6_300_000
                     : 0,
             taxBonusMinorUnits: 0,
-            paymentEvidenceCutoff: '2027-01-31',
-            lastProvenPaymentDate: '2026-04-15',
+            studentMonths: $year === 2027 && $kind === PayrollDocumentKind::TaxableIncomeAdvanceCertificate ? [2, 3] : [],
+            paymentEvidenceCutoff: ($year + 1) . '-01-31',
+            lastProvenPaymentDate: $year . '-04-15',
         );
     }
 

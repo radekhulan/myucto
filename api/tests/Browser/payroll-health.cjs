@@ -45,7 +45,16 @@ const base = 'http://127.0.0.1:19867'
         const xml = await xmlDownload
         const bytes = readFileSync(await xml.path(), 'utf8')
         assert.match(bytes, /Pod lesem ev-15/)
-        assert.equal((bytes.match(/<zmenaZamestance>/g) ?? []).length, 1)
+        const changes = await page.evaluate(xml => {
+            const doc = new DOMParser().parseFromString(xml, 'application/xml')
+            const ns = 'http://vzp.cz/hromadneOznameniZamestnavatele/4'
+            return {
+                namespace: doc.documentElement.namespaceURI,
+                count: doc.getElementsByTagNameNS(ns, 'zmenaZamestnance').length,
+                codes: doc.getElementsByTagNameNS(ns, 'kodZmeny').length,
+            }
+        }, bytes)
+        assert.deepEqual(changes, {namespace: 'http://vzp.cz/hromadneOznameniZamestnavatele/4', count: 1, codes: 1})
         assert.doesNotMatch(bytes, /Karel/)
         const pdfDownload = page.waitForEvent('download')
         await content.locator('[data-test="health-prepare-bulk-download-pdf"]').click()

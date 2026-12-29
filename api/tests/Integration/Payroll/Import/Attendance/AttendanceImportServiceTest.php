@@ -280,6 +280,157 @@ final class AttendanceImportServiceTest extends TestCase
         self::assertSame($summary['id'], $time->importSummary($this->supplierId, $employmentId, '2026-06-01')['id']);
     }
 
+    private function attendanceFiles(array $values, string $month = '2027-01'): array
+    {
+        $rows = [1 => [
+            'A' => 'Osobní číslo', 'B' => 'Příjmení a jméno', 'C' => 'Druh vztahu',
+            'D' => 'Odpracováno (hod)', 'E' => 'Odměna (Kč)', 'F' => 'Rodné číslo',
+        ]];
+        foreach ($values as $row) {
+            $rows[] = [
+                'A' => $row[0], 'B' => $row[1], 'C' => $row[2], 'D' => $row[3], 'E' => $row[4], 'F' => $row[5] ?? null,
+            ];
+        }
+
+        return [AttendanceFixture::file("dochazka-{$month}.xlsx", AttendanceFixture::xlsx(['Podklady' => ['rows' => $rows]]))];
+    }
+
+    private function parallelAgreement(string $type, string $code): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            'INSERT INTO payroll_employments
+                (supplier_id, employee_id, code, relation_type, status, start_date, actual_start_date, is_legacy_projection, is_primary)
+             VALUES (?, ?, ?, ?, "active", "2027-01-01", "2027-01-01", 0, 0)',
+        )->execute([$this->supplierId, $this->petr['employee_id'], $code, $type]);
+
+        return (int) $pdo->lastInsertId();
+    }
+
+    public function testParallelContractsKeepSeparateHoursAndBonusesAfterSavedName(): void
+    {
+        $profile = (int) $this->service->restoreSampleProfile($this->supplierId, $this->userId, 'myucto')['profile']['id'];
+        $name = 'Petr Zkušební';
+        $december = $this->attendanceFiles([['ZAM-P', $name, 'HPP', 168, 300]], '2026-12');
+        $this->service->apply($this->supplierId, '2026-12', $december, null, [], true, true, $this->userId, profileId: $profile);
+        $dpp = $this->parallelAgreement('dpp', 'DPP-1');
+        $dpc = $this->parallelAgreement('dpc', 'DPC-1');
+        $files = $this->attendanceFiles([
+            [null, $name, 'HPP', 160, 1000],
+            [null, $name, 'DPP', 10, 200],
+            [null, $name, 'DPČ', 15, 400],
+        ]);
+        $preview = $this->service->preview($this->supplierId, '2027-01', $files, null, $profile);
+        self::assertSame(3, $preview['summary']['matched']);
+        $applied = $this->service->apply($this->supplierId, '2027-01', $files, null, [], true, true, $this->userId, profileId: $profile);
+        self::assertSame(3, $applied['inputs']['created']);
+        $rows = $this->service->batch($this->supplierId, $applied['batch']['id'])['rows'];
+        foreach ([$this->petr['employment_id'] => ['160.00', 100000], $dpp => ['10.00', 20000], $dpc => ['15.00', 40000]] as $id => $expected) {
+            $own = array_column(array_filter($rows, static fn (array $row): bool => $row['employment_id'] === $id), null, 'meaning');
+            self::assertSame($expected, [$own['worked_hours']['hours'], $own['component']['amount_minor']]);
+        }
+        $this->parallelAgreement('dpp', 'DPP-2');
+        $blank = $this->attendanceFiles([[null, $name, 'DPP', 16, 500]]);
+        $match = $this->service->preview($this->supplierId, '2027-01', $blank, null, $profile)['persons'][0]['match'];
+        self::assertSame('ambiguous', $match['status']);
+        self::assertCount(2, $match['candidates']);
+    }
+
+    public function testDifferentPeopleCannotShareAutomaticAssignmentAndManualChoiceWins(): void
+    {
+        $profile = (int) $this->service->restoreSampleProfile($this->supplierId, $this->userId, 'myucto')['profile']['id'];
+        $files = $this->attendanceFiles([
+            ['ZAM-P', 'Adam Testovací', 'HPP', 16, 123],
+            [null, 'Petr Zkušební', 'HPP', 24, 321],
+        ]);
+        $preview = $this->service->preview($this->supplierId, '2027-01', $files, null, $profile);
+        self::assertSame(2, $preview['summary']['conflicts']);
+        $apply = fn (array $links) => $this->service->apply($this->supplierId, '2027-01', $files, null, $links, false, true, $this->userId, profileId: $profile);
+        $skipped = $apply([]);
+        self::assertCount(2, $skipped['skipped_persons']);
+        self::assertSame(0, $skipped['inputs']['created']);
+        $chosen = $apply([['person_key' => 'petr zkusebni', 'employment_id' => $this->petr['employment_id']]]);
+        self::assertSame(['adam testovaci'], array_column($chosen['skipped_persons'], 'key'));
+        self::assertSame(1, $chosen['inputs']['created']);
+    }
+
+    public function testDifferentBirthNumbersAndWrongContractTypeBlockAutomaticAssignment(): void
+    {
+        $profile = (int) $this->service->restoreSampleProfile($this->supplierId, $this->userId, 'myucto')['profile']['id'];
+        $files = $this->attendanceFiles([
+            [null, 'Jana Testovací', 'HPP', 16, 123, AttendanceFixture::janaBirthNumber()],
+            [null, 'Jana Testovací', 'HPP', 24, 321, AttendanceFixture::petrBirthNumber()],
+            ['ZAM-P', 'Petr Zkušební', 'DPČ', 25, 222],
+        ]);
+        $preview = $this->service->preview($this->supplierId, '2027-01', $files, null, $profile);
+        self::assertSame(2, $preview['summary']['conflicts']);
+        self::assertSame(0, $preview['summary']['matched']);
+    }
+
+    public function testManualLinkHasPriorityEvenWhenAutomaticNameComesFirst(): void
+    {
+        $profile = (int) $this->service->restoreSampleProfile($this->supplierId, $this->userId, 'myucto')['profile']['id'];
+        $files = $this->attendanceFiles([
+            [null, 'Petr Zkušební', 'HPP', 16, 123],
+            [null, 'Zita Žlutá', 'HPP', 24, 321],
+        ]);
+        $links = [['person_key' => 'zita zluta', 'employment_id' => $this->petr['employment_id']]];
+        $apply = fn (array $chosen) => $this->service->apply($this->supplierId, '2027-01', $files, null, $chosen, true, true, $this->userId, profileId: $profile);
+        $result = $apply($links);
+        self::assertSame(['petr zkusebni'], array_column($result['skipped_persons'], 'key'));
+        self::assertSame(32100, $this->countRows('SELECT SUM(amount_minor) FROM payroll_inputs WHERE supplier_id = ?', [$this->supplierId]));
+        $this->expectException(\InvalidArgumentException::class);
+        $apply([...$links, ['person_key' => 'petr zkusebni', 'employment_id' => $this->petr['employment_id']]]);
+    }
+
+    public function testReplayCanSaveLinksLaterWithoutReapplyingInputs(): void
+    {
+        $files = AttendanceFixture::scenario();
+        $first = $this->service->apply($this->supplierId, self::PERIOD, $files, null, [], false, true, $this->userId);
+        $second = $this->service->apply($this->supplierId, self::PERIOD, $files, null, [], true, true, $this->userId);
+        self::assertSame($first['batch']['id'], $second['batch']['id']);
+        self::assertSame(2, $second['links_saved']);
+        self::assertSame(0, $second['inputs']['created']);
+        $third = $this->service->apply($this->supplierId, self::PERIOD, $files, null, [], true, true, $this->userId);
+        self::assertSame(0, $third['links_saved']);
+    }
+
+    public function testTwoHundredContractsAcrossYearBoundaryWithCorrectionAndReplay(): void
+    {
+        $profile = (int) $this->service->restoreSampleProfile($this->supplierId, $this->userId, 'myucto')['profile']['id'];
+        $values = [];
+        for ($i = 1; $i <= 200; ++$i) {
+            $this->createEmployment("Simulace Osoba{$i}", "H-{$i}");
+            $values[] = ["H-{$i}", "Simulace Osoba{$i}", 'HPP', 160, $i];
+        }
+        $apply = fn (string $period, array $files) => $this->service->apply(
+            $this->supplierId, $period, $files, null, [], true, true, $this->userId, profileId: $profile, writeTimeSummary: true,
+        );
+        foreach (['2026-12', '2027-01'] as $period) {
+            $original = $this->attendanceFiles($values, $period);
+            $result = $apply($period, $original);
+            self::assertSame(200, $result['inputs']['created']);
+            self::assertSame(200, $result['time_summary']['written']);
+            self::assertSame([], $result['skipped_persons']);
+        }
+        $values[199][4] = 1000;
+        $values[199][3] = 156;
+        $corrected = $this->attendanceFiles($values);
+        $update = $apply('2027-01', $corrected);
+        self::assertSame(1, $update['inputs']['updated']);
+        self::assertSame(199, $update['inputs']['duplicates']);
+        $replay = $apply('2027-01', $corrected);
+        self::assertTrue($replay['replayed']);
+        self::assertSame(0, $replay['time_summary']['written']);
+        foreach (['2026-12' => 2010000, '2027-01' => 2090000] as $month => $sum) {
+            self::assertSame($sum, $this->countRows('SELECT SUM(amount_minor) FROM payroll_inputs WHERE supplier_id = ? AND period_start = ?', [$this->supplierId, $month . '-01']));
+        }
+        $stale = $apply('2027-01', $original);
+        self::assertSame(0, $stale['time_summary']['written']);
+        self::assertCount(200, $stale['time_summary']['exceptions']);
+        self::assertSame(2090000, $this->countRows('SELECT SUM(amount_minor) FROM payroll_inputs WHERE supplier_id = ? AND period_start = "2027-01-01"', [$this->supplierId]));
+    }
+
     public function testRepeatedApplyReturnsTheSameBatch(): void
     {
         $files = AttendanceFixture::scenario();

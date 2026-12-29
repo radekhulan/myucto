@@ -100,6 +100,18 @@ final readonly class PayrollRegistrationEventService
         });
     }
 
+    public static function correctionSourceOn(
+        string $filedOn,
+        ?string $startOn,
+        ?string $endOn,
+    ): string {
+        if ($startOn !== null && $filedOn < $startOn) {
+            return $startOn;
+        }
+
+        return $endOn !== null && $endOn !== '' ? min($filedOn, $endOn) : $filedOn;
+    }
+
     /** @param array<string,mixed> $input @return array<string,mixed> */
     private function approveLocked(
         int $supplierId,
@@ -159,12 +171,16 @@ final readonly class PayrollRegistrationEventService
         // Totéž u opravy A4 podání vyhotoveného po skončení (typicky opravy
         // odhlášky A2 kvůli dodatečnému odstupnému, GitHub MPSV #552): 10009
         // nese den původního podání, údaje platí ke dni skončení.
-        if (($completion !== null || $interaction === 'correction')
-            && is_string($endDate)
-            && $endDate !== ''
-            && $effectiveOn > $endDate
-        ) {
+        if ($interaction === 'correction') {
+            $sourceOn = self::correctionSourceOn(
+                $effectiveOn,
+                $context['actual_start_date'] ?? $context['start_date'] ?? null,
+                $endDate,
+            );
+        } elseif ($completion !== null && is_string($endDate) && $endDate !== '' && $effectiveOn > $endDate) {
             $sourceOn = $endDate;
+        }
+        if ($sourceOn !== $effectiveOn) {
             $context = $this->events->employmentSourceAt(
                 $supplierId,
                 $employmentId,
@@ -222,6 +238,7 @@ final readonly class PayrollRegistrationEventService
                 $employmentId,
                 $interaction,
                 $effectiveOn,
+                $sourceOn,
                 $context,
                 $input,
                 (string) ($employmentExternal['value'] ?? ''),
@@ -598,6 +615,7 @@ final readonly class PayrollRegistrationEventService
         int $employmentId,
         string $interaction,
         string $effectiveOn,
+        string $sourceOn,
         array $context,
         array $input,
         string $employmentExternalIdentifier,
@@ -618,6 +636,7 @@ final readonly class PayrollRegistrationEventService
                 $environment,
                 $employmentId,
                 $effectiveOn,
+                $sourceOn,
                 $context,
                 $input,
                 $employmentExternalIdentifier,
@@ -697,7 +716,7 @@ final readonly class PayrollRegistrationEventService
             $data += $this->clientBirthNumber(
                 $supplierId,
                 $context,
-                $effectiveOn,
+                $sourceOn,
                 $data['delta'],
                 $actionCode,
             );
@@ -2202,6 +2221,7 @@ final readonly class PayrollRegistrationEventService
         string $environment,
         int $employmentId,
         string $effectiveOn,
+        string $sourceOn,
         array $context,
         array $input,
         string $employmentExternalIdentifier,
@@ -2242,7 +2262,7 @@ final readonly class PayrollRegistrationEventService
             // s předpokládaným nástupem se při jiném skutečném nástupu opraví
             // A4. Oprava 10223 jde jen s průvodním dopisem v příloze, ÚSSZ ji
             // zpracuje referentsky.
-            $this->assertStartDateAge($supplierId, $context, $effectiveOn, $delta);
+            $this->assertStartDateAge($supplierId, $context, $sourceOn, $delta);
             $data['explanation_attachment'] = $this->explanationAttachment(
                 $input['explanation_attachment'] ?? null,
                 4,
@@ -3898,7 +3918,7 @@ final readonly class PayrollRegistrationEventService
             ));
         }
         if ($value === PayrollRegistrationCodebooks::STATELESS_CITIZENSHIP && $path !== 'identity.citizenship_country_code') {
-            throw new InvalidArgumentException($this->say(
+            throw new \InvalidArgumentException($this->say(
                 $path,
                 'musí označovat stát. Kód XX patří jen do údaje o státním občanství.',
             ));

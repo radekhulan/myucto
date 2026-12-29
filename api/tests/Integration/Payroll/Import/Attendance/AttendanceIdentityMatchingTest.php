@@ -196,6 +196,25 @@ final class AttendanceIdentityMatchingTest extends TestCase
         self::assertSame(['matched', 'birth_number', $alfa['employment_id']], $this->matchOf($plain['alfa prvni']));
     }
 
+    public function testDuplicatePersonInRequestCannotBypassBlockingConflictOrCreateTwice(): void
+    {
+        $this->hire('Gama', 'Třetí', 'G7', AttendanceFixture::birthNumber('1993-07-03', 'female', 3));
+        $item = [
+            'person_key' => 'brigadnik novy', 'full_name' => 'Brigádník Nový', 'first_name' => 'Brigádník', 'last_name' => 'Nový',
+            'relation_type' => 'dpp', 'planned_start_on' => '2026-04-01', 'personal_number' => 'G7', 'activate' => true,
+        ];
+        $file = $this->file([['G7', 'Nový Brigádník', $this->digits(AttendanceFixture::birthNumber('2002-02-14', 'male', 4)), 5]]);
+        $result = $this->service->persons(
+            $this->supplierId, self::PERIOD, [$item, $item], $this->userId, null, null, [$file], null, $this->profileId,
+        );
+        self::assertSame(['failed', 'failed'], array_column($result['results'], 'status'));
+        self::assertSame(1, $this->scalar('SELECT COUNT(*) FROM payroll_employees WHERE supplier_id = ?'));
+        $item['personal_number'] = null;
+        $result = $this->service->persons($this->supplierId, self::PERIOD, [$item, $item], $this->userId, null, null);
+        self::assertSame(['created', 'failed'], array_column($result['results'], 'status'));
+        self::assertSame(2, $this->scalar('SELECT COUNT(*) FROM payroll_employees WHERE supplier_id = ?'));
+    }
+
     public function testBirthNumberStoredAsExcelNumberIsPaddedAndMatched(): void
     {
         $birthNumber = AttendanceFixture::birthNumber('2001-03-01', 'male', 5);
@@ -218,6 +237,27 @@ final class AttendanceIdentityMatchingTest extends TestCase
 
         self::assertSame('not_found', $person['match']['status']);
         self::assertStringContainsString('neodpovídá datu narození 11. 1. 1995', implode(' ', $person['errors']));
+    }
+
+    public function testBirthDateWithoutIdentifierProtectsAgainstNamesakeAndReusedCode(): void
+    {
+        $this->hire('Delta', 'Čtvrtá', 'D4', null, '2001-03-01');
+        $byCode = $this->preview($this->file([['D4', 'Čtvrtá Delta', null, 6, '1999-09-09']]));
+        self::assertSame('conflict', $byCode['ctvrta delta']['match']['status']);
+        $byName = $this->preview($this->file([[null, 'Čtvrtá Delta', null, 6, '1999-09-09']]));
+        self::assertSame('not_found', $byName['ctvrta delta']['match']['status']);
+        self::assertNull($byName['ctvrta delta']['existing_person']);
+    }
+
+    public function testContractTypeMustNotChooseBetweenTwoNamesakes(): void
+    {
+        $first = $this->hire('Delta', 'Čtvrtá', 'D4', null, '2001-03-01');
+        $this->hire('Delta', 'Čtvrtá', 'D5', null, '1999-09-09');
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employments SET relation_type = "dpc" WHERE supplier_id = ? AND id = ?',
+        )->execute([$this->supplierId, $first['employment_id']]);
+        $byName = $this->preview($this->file([[null, 'Čtvrtá Delta', null, 6]]));
+        self::assertSame('ambiguous', $byName['ctvrta delta']['match']['status']);
     }
 
     public function testWithoutBirthNumberNameAndBirthDateIsOfferedForConfirmation(): void

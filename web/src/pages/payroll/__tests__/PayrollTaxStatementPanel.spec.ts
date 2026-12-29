@@ -117,6 +117,16 @@ describe('PayrollTaxStatementPanel', () => {
     m.preview.mockResolvedValue(preview())
   })
 
+  it('při lednové srážce za prosinec nabízí v roce 2027 jen DPSVD2', async () => {
+    const data = preview()
+    m.preview.mockResolvedValueOnce({ year: 2027, statements: { ...data.statements, dpzvd6: null } })
+    const wrapper = mount(PayrollTaxStatementPanel, { props: { initialYear: 2028 } })
+    await flushPromises()
+    expect(wrapper.find('[data-test="tax-statement-months"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="tax-statement-withholding-balance"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('payroll.tax_statement.transition')
+  })
+
   it('opens the year the deadline watcher linked to, not its own default', async () => {
     // Hlídač termínů posílá rok nepodaného vyúčtování; bez něj by účetní
     // stáhla XML za jiné období, než na které klikla.

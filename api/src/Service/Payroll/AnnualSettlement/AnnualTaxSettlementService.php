@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\AnnualSettlement;
 
 use DateTimeImmutable;
+use MyInvoice\Http\IsoDate;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\Payroll\PayrollAnnualSettlementRepository;
 use MyInvoice\Repository\Payroll\PayrollStatutoryAccumulatorRepository;
@@ -16,6 +17,7 @@ use MyInvoice\Service\Payroll\IncomeTax\ExternalEmployerTaxCertificate;
 use MyInvoice\Service\Payroll\IncomeTax\TaxCreditKind;
 use MyInvoice\Service\Payroll\IncomeTax\TaxDeclarationStatus;
 use MyInvoice\Service\Payroll\IncomeTax\TaxEvidenceStatus;
+use MyInvoice\Service\Payroll\Migration\PayrollEmploymentMonths;
 use MyInvoice\Service\Payroll\Migration\PayrollTakeoverTaxEvidence;
 use MyInvoice\Service\Payroll\PayrollChildReference;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetDomain;
@@ -165,8 +167,25 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
     /** @param array<string,mixed> $row */
     private static function certificateFromInput(array $row): ExternalEmployerTaxCertificate
     {
+        foreach (['received_on', 'employment_from', 'employment_to'] as $field) {
+            if (!IsoDate::isValidOptional($row[$field] ?? null)) {
+                throw new \InvalidArgumentException("Neplatné datum {$field} na potvrzení.");
+            }
+        }
+        foreach ([
+            'certificate_reference' => 200,
+            'payer_name' => 255,
+            'payer_tax_identification' => 30,
+            'evidence_reference' => 500,
+            'note' => 1000,
+        ] as $field => $limit) {
+            if (isset($row[$field]) && (!is_string($row[$field]) || mb_strlen(trim($row[$field])) > $limit)) {
+                throw new \InvalidArgumentException("Údaj {$field} na potvrzení musí být text do {$limit} znaků.");
+            }
+        }
+
         return new ExternalEmployerTaxCertificate(
-            trim((string) ($row['certificate_reference'] ?? '')),
+            trim($row['certificate_reference'] ?? ''),
             self::inputAmount($row, 'advance_base_minor_units'),
             self::inputAmount($row, 'advance_tax_minor_units'),
             TaxEvidenceStatus::tryFrom((string) ($row['evidence_status'] ?? ''))
@@ -197,9 +216,11 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
         if ($value === null || $value === '') {
             return null;
         }
-        if (!is_int($value) && !(is_string($value) && preg_match('~^-?\d+$~', $value) === 1)) {
+        if ((!is_int($value) && !(is_string($value) && preg_match('~^\d{1,15}$~D', $value) === 1))
+            || (int) $value < 0 || (int) $value > 999_999_999_999_999
+        ) {
             throw new \InvalidArgumentException(
-                "Údaj {$key} na potvrzení není celé číslo.",
+                "Údaj {$key} na potvrzení musí být nezáporné celé číslo s nejvýše 15 číslicemi.",
             );
         }
 
@@ -405,11 +426,12 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
             $employeeId,
             $taxYear,
         );
+        $employments = $this->settlements->employmentPeriods($supplierId, $employeeId, $taxYear);
         $evidence = $this->evidenceMonths->evaluate(
             $statutory['declarations'],
             $statutory['residences'],
             $taxYear,
-            $this->settlements->employmentMonths($supplierId, $employeeId, $taxYear),
+            PayrollEmploymentMonths::covered($employments, $taxYear),
         );
         $declaration = $evidence['declaration'];
         $residence = $evidence['residence'];
@@ -469,14 +491,6 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
             $blockers[] = AnnualSettlementBlocker::ChildJmhzEvidenceIncomplete;
         }
 
-        $blockers = $this->eligibility->evaluate(
-            $request,
-            $declaration,
-            $residence,
-            $today,
-            $blockers,
-        );
-
         // § 38h odst. 6: žádost a evidence ročních nároků si nesmí odporovat.
         // Rozpor se nerozhoduje za účetní ani jedním směrem.
         $annualClaims = $this->claims->load($supplierId, $employeeId, $taxYear);
@@ -517,6 +531,32 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
         }
 
         $certificates = $this->externalCertificates($supplierId, $employeeId, $taxYear);
+        $lastSignature = min($today->format('Y-m-d'), AnnualSettlementStatute::requestDeadline($taxYear)->format('Y-m-d'));
+        foreach ($statutory['declarations'] as $row) {
+            if ($row['status'] === TaxDeclarationStatus::Signed->value && ($row['signed_on'] ?? '') > $lastSignature) {
+                $blockers[] = AnnualSettlementBlocker::DeclarationUnverified;
+                break;
+            }
+        }
+        $signedMonths = AnnualSettlementDeclaredIncome::signedMonths($statutory['declarations'], $taxYear);
+        $separateOnly = $certificates !== [] && $totals !== null
+            ? AnnualSettlementDeclaredIncome::separateOnlyMonths($state, $signedMonths)
+            : [];
+        $priorBlockers = $this->eligibility->priorEmployerBlockers(
+            $request, $certificates, $employments, $today, $separateOnly,
+        );
+        $blockers = $this->eligibility->evaluate(
+            $request,
+            $declaration,
+            $residence,
+            $today,
+            [...$blockers, ...$priorBlockers],
+            $credits['credits'],
+            $children['children'],
+            enforcementCreditOnly: $annualClaims['spouse'] === null && $annualClaims['preschool'] === []
+                && $annualClaims['claims'] !== [] && array_all($annualClaims['claims'],
+                    static fn (AnnualNonTaxableClaim $claim): bool => $claim->kind === AnnualNonTaxableKind::EnforcementStop),
+        );
 
         if ($rates === null || $totals === null) {
             return [
@@ -532,6 +572,23 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
                 'annual_claims' => $annualClaimsPayload,
                 'already_settled' => $settled,
             ];
+        }
+
+        $declaredIncome = null;
+        if (($totals['withholding_base_minor_units'] ?? 0) > 0) {
+            $declaredIncome = AnnualSettlementDeclaredIncome::fromState(
+                $state,
+                $signedMonths,
+                $this->settlements->withholdingGroups(
+                    $supplierId,
+                    $employeeId,
+                    array_column(array_filter(
+                        $state['approved_results'],
+                        static fn (array $row): bool => ($row['values']['withholding_base_minor_units'] ?? 0) > 0
+                            && in_array((int) substr($row['period_start'], 5, 2), $signedMonths, true),
+                    ), 'revision_id'),
+                ),
+            );
         }
 
         $input = new AnnualSettlementInput(
@@ -551,6 +608,7 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
             $annualClaims['claims'],
             $annualClaims['spouse'],
             $annualClaims['preschool'],
+            $declaredIncome,
         );
 
         $result = $this->calculator->calculate($input, $rates, $this->unique($blockers));

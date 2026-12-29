@@ -19,7 +19,7 @@ import {
   type PayrollRegistrationA1Candidate,
   type PayrollRegzelEnvironment,
 } from '@/api/payroll'
-import { apiErrorMessage } from '@/api/errors'
+import { usePayrollRegistrationBatch } from './usePayrollRegistrationBatch'
 import { useAuthStore } from '@/stores/auth'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { formatDate } from '@/composables/useFormat'
@@ -39,8 +39,7 @@ const environment = defineModel<PayrollRegzelEnvironment>('environment', {
   default: 'production',
 })
 
-const loading = ref(true)
-const busy = ref(false)
+const { supplierId, busy, loading, loaded, error, success, selected, reset, loadCandidates, runBatches } = usePayrollRegistrationBatch()
 const items = ref<PayrollRegistrationA1Candidate[]>([])
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 const ISO_MONTH = /^(\d{4})-(\d{2})$/
@@ -63,10 +62,7 @@ function periodFromQuery(): { from: string, to: string } {
 const routeRange = computed(periodFromQuery)
 const from = ref(routeRange.value.from)
 const to = ref(routeRange.value.to)
-const selected = ref<number[]>([])
-const results = ref<Array<BatchResult & { employee_id: number, employee_name: string }>>([])
-const error = ref('')
-const success = ref('')
+const results = ref<Array<BatchResult & { employee_id: number, employee_name: string, employment_code: string }>>([])
 
 const canWrite = computed(() => auth.canWrite('payroll.submissions'))
 /*
@@ -82,7 +78,7 @@ const allSelected = computed(
   () => selectable.value.length > 0
     && selectable.value.every(item => selected.value.includes(item.employment_id)),
 )
-const canSubmit = computed(() => canWrite.value && !busy.value && selected.value.length > 0)
+const canSubmit = computed(() => canWrite.value && loaded.value && !busy.value && selected.value.length > 0)
 
 function cardTarget(item: { employee_id: number, employment_id: number }) {
   return {
@@ -91,6 +87,7 @@ function cardTarget(item: { employee_id: number, employment_id: number }) {
       person: String(item.employee_id),
       employment: String(item.employment_id),
       panel: 'registration',
+      ...(environment.value === 'test' ? { environment: 'test' } : {}),
     },
   }
 }
@@ -133,7 +130,7 @@ function resultText(result: BatchResult): string {
 
 const incomplete = computed(() => items.value.filter(item => item.profile_status !== 'verified'))
 const defaultsOpen = ref(false)
-const defaultsForm = ref({
+const initialDefaults = {
   work_mode_code: '1',
   continuous_operation: 'no' as 'yes' | 'no' | '',
   workplace_city: '',
@@ -141,9 +138,10 @@ const defaultsForm = ref({
   leadership: 'no' as 'yes' | 'no' | '',
   overwrite: false,
   split_house_number: true,
-})
+}
+const defaultsForm = ref({ ...initialDefaults })
 const defaultsResult = ref<PayrollRegistrationA1DefaultsResult | null>(null)
-const canApplyDefaults = computed(() => canWrite.value && !busy.value && incomplete.value.length > 0)
+const canApplyDefaults = computed(() => canWrite.value && loaded.value && !busy.value && incomplete.value.length > 0)
 
 function flag(value: 'yes' | 'no' | ''): boolean | null {
   return value === '' ? null : value === 'yes'
@@ -151,11 +149,8 @@ function flag(value: 'yes' | 'no' | ''): boolean | null {
 
 async function applyDefaults(): Promise<void> {
   if (!canApplyDefaults.value) return
-  busy.value = true
-  error.value = ''
-  success.value = ''
   defaultsResult.value = null
-  const form = defaultsForm.value
+  const form = { ...defaultsForm.value }
   const defaults: PayrollRegistrationA1Defaults = {
     work_mode_code: form.work_mode_code || null,
     continuous_operation: flag(form.continuous_operation),
@@ -163,28 +158,25 @@ async function applyDefaults(): Promise<void> {
     position_name: form.position_name.trim() || null,
     leadership: flag(form.leadership),
   }
-  try {
-    const ids = incomplete.value.map(item => item.employment_id)
-    const merged: PayrollRegistrationA1DefaultsResult = { results: [], counts: { verified: 0, draft: 0, skipped: 0, failed: 0 } }
-    for (let offset = 0; offset < ids.length; offset += 200) {
-      const response = await payrollApi.setRegistrationA1Defaults({
-        employment_ids: ids.slice(offset, offset + 200),
-        defaults,
-        overwrite: form.overwrite,
-        split_house_number: form.split_house_number,
-      })
+  const merged: PayrollRegistrationA1DefaultsResult = { results: [], counts: { verified: 0, draft: 0, skipped: 0, failed: 0 } }
+  await runBatches(
+    incomplete.value.map(item => item.employment_id),
+    employment_ids => payrollApi.setRegistrationA1Defaults({
+      employment_ids,
+      defaults,
+      overwrite: form.overwrite,
+      split_house_number: form.split_house_number,
+    }),
+    response => {
       merged.results.push(...response.results)
       for (const key of Object.keys(merged.counts) as Array<keyof typeof merged.counts>) {
         merged.counts[key] += response.counts[key] ?? 0
       }
-    }
-    defaultsResult.value = merged
-    await load()
-  } catch (exception) {
-    error.value = apiErrorMessage(exception, t('payroll.registrationA1.defaults.failed'))
-  } finally {
-    busy.value = false
-  }
+      defaultsResult.value = { results: merged.results, counts: { ...merged.counts } }
+    },
+    load,
+    t('payroll.registrationA1.defaults.failed'),
+  )
 }
 
 function toggle(id: number): void {
@@ -199,68 +191,71 @@ function toggleAll(): void {
     : selectable.value.map(item => item.employment_id)
 }
 
-let loadSequence = 0
-async function load(): Promise<void> {
-  const sequence = ++loadSequence
-  loading.value = true
-  error.value = ''
-  try {
-    const data = await payrollApi.registrationA1Candidates(environment.value, {
+function load(): Promise<void> {
+  return loadCandidates(
+    () => payrollApi.registrationA1Candidates(environment.value, {
       ...(from.value !== '' ? { from: from.value } : {}),
       ...(to.value !== '' ? { to: to.value } : {}),
-    })
-    if (sequence !== loadSequence) return
-    items.value = data.items
-    from.value = data.from
-    to.value = data.to
-    selected.value = selected.value.filter(id =>
-      data.items.some(item => item.employment_id === id && preparable(item)))
-  } catch (exception) {
-    if (sequence === loadSequence) error.value = apiErrorMessage(exception, t('payroll.registrationA1.load_failed'))
-  } finally {
-    if (sequence === loadSequence) loading.value = false
-  }
+    }),
+    data => {
+      items.value = data.items
+      from.value = data.from
+      to.value = data.to
+      const available = new Set(selectable.value.map(item => item.employment_id))
+      selected.value = selected.value.filter(id => available.has(id))
+    },
+    t('payroll.registrationA1.load_failed'),
+  )
 }
 
 async function submit(): Promise<void> {
   if (!canSubmit.value) return
-  busy.value = true
-  error.value = ''
-  success.value = ''
-  try {
-    const known = new Map(items.value.map(item => [item.employment_id, item]))
-    const response = await payrollApi.prepareRegistrationA1Batch({
-      environment: environment.value,
-      employment_ids: [...selected.value],
-    })
-    results.value = response.results.map(result => ({
-      ...result,
-      employee_id: known.get(result.employment_id)?.employee_id ?? 0,
-      employee_name: known.get(result.employment_id)?.employee_name ?? String(result.employment_id),
-    }))
-    const prepared = response.results.filter(result => result.status === 'prepared').length
-    success.value = t('payroll.registrationA1.done', {
-      prepared,
-      skipped: response.results.length - prepared,
-    })
-    selected.value = []
-    await load()
-  } catch (exception) {
-    error.value = apiErrorMessage(exception, t('payroll.registrationA1.submit_failed'))
-  } finally {
-    busy.value = false
-  }
+  const known = new Map(items.value.map(item => [item.employment_id, item]))
+  const target = environment.value
+  results.value = []
+  defaultsResult.value = null
+  await runBatches(
+    selected.value,
+    employment_ids => payrollApi.prepareRegistrationA1Batch({ environment: target, employment_ids }),
+    response => {
+      for (const result of response.results) {
+        const item = known.get(result.employment_id)!
+        results.value.push({
+          ...result,
+          employee_id: item.employee_id,
+          employee_name: item.employee_name,
+          employment_code: item.code,
+        })
+      }
+      const prepared = results.value.filter(result => result.status === 'prepared').length
+      success.value = t('payroll.registrationA1.done', { prepared, skipped: results.value.length - prepared })
+    },
+    load,
+    t('payroll.registrationA1.submit_failed'),
+  )
 }
 
-watch([environment, () => routeRange.value.from, () => routeRange.value.to], ([, nextFrom, nextTo], [, previousFrom, previousTo]) => {
-  results.value = []
+watch([from, to], () => {
+  if (loading.value || busy.value) return
+  loaded.value = false
   selected.value = []
-  if (nextFrom !== previousFrom || nextTo !== previousTo) {
+  defaultsResult.value = null
+  success.value = ''
+}, { flush: 'sync' })
+
+watch([supplierId, environment, () => routeRange.value.from, () => routeRange.value.to], ([, , nextFrom, nextTo], [, , lastFrom, lastTo]) => {
+  reset()
+  items.value = []
+  results.value = []
+  defaultsResult.value = null
+  defaultsOpen.value = false
+  defaultsForm.value = { ...initialDefaults }
+  if (nextFrom !== lastFrom || nextTo !== lastTo) {
     from.value = nextFrom
     to.value = nextTo
   }
   void load()
-})
+}, { flush: 'sync' })
 
 onMounted(() => {
   void load()
@@ -312,7 +307,7 @@ onMounted(() => {
           :class="result.status === 'prepared' ? 'text-success-700' : 'text-danger-700'"
           :data-test="`registration-a1-result-${result.employment_id}`"
         >
-          <span class="font-medium">{{ result.employee_name }}:</span>
+          <span class="font-medium">{{ result.employee_name }} ({{ result.employment_code }}):</span>
           {{ resultText(result) }}
           <RouterLink
             v-if="result.status === 'prepared' || result.code === 'live_registration'"
@@ -338,6 +333,7 @@ onMounted(() => {
           {{ t('payroll.registrationA1.from') }}
           <DateInput
             v-model="from"
+            :disabled="busy || loading"
             class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm text-neutral-900 sm:w-44"
             data-test="registration-a1-from"
           />
@@ -346,6 +342,7 @@ onMounted(() => {
           {{ t('payroll.registrationA1.to') }}
           <DateInput
             v-model="to"
+            :disabled="busy || loading"
             class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm text-neutral-900 sm:w-44"
             data-test="registration-a1-to"
           />
@@ -381,7 +378,7 @@ onMounted(() => {
       </div>
     </div>
 
-    <div v-if="canWrite && incomplete.length > 0" class="rounded-xl border border-warning-500/30 bg-warning-50 p-4 text-sm" data-test="registration-a1-defaults">
+    <div v-if="canWrite && loaded && incomplete.length > 0" class="rounded-xl border border-warning-500/30 bg-warning-50 p-4 text-sm" data-test="registration-a1-defaults">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="max-w-prose text-neutral-800">{{ t('payroll.registrationA1.defaults.intro', { count: incomplete.length }) }}</p>
         <button type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" data-test="registration-a1-defaults-toggle" @click="defaultsOpen = !defaultsOpen">
@@ -436,20 +433,23 @@ onMounted(() => {
           </button>
         </div>
       </form>
-      <p v-if="defaultsResult" class="mt-3 text-neutral-800" role="status" data-test="registration-a1-defaults-result">
-        {{ t('payroll.registrationA1.defaults.done', defaultsResult.counts) }}
+    </div>
+    <div v-if="defaultsResult" class="rounded-xl border border-neutral-200 bg-surface p-4 text-sm" role="status" data-test="registration-a1-defaults-result">
+      {{ t('payroll.registrationA1.defaults.done', defaultsResult.counts) }}
+      <p v-for="row in defaultsResult.results.filter(result => result.message)" :key="row.employment_id" class="mt-1 text-danger-700">
+        {{ items.find(item => item.employment_id === row.employment_id)?.employee_name ?? row.employment_id }}: {{ row.message }}
       </p>
     </div>
 
     <div v-if="loading" class="h-40 animate-pulse rounded-xl bg-neutral-100" />
     <div
-      v-else-if="items.length === 0"
+      v-else-if="loaded && items.length === 0"
       class="rounded-xl border border-neutral-200 bg-surface p-4 text-sm text-neutral-600"
       data-test="registration-a1-empty"
     >
       {{ t('payroll.registrationA1.empty') }}
     </div>
-    <div v-else class="overflow-x-auto rounded-xl border border-neutral-200 bg-surface">
+    <div v-else-if="loaded" class="overflow-x-auto rounded-xl border border-neutral-200 bg-surface">
       <table class="min-w-full divide-y divide-neutral-200 text-sm" data-test="registration-a1-table">
         <thead class="bg-neutral-50 text-left text-xs font-medium text-neutral-600">
           <tr>
@@ -457,7 +457,7 @@ onMounted(() => {
               <input
                 type="checkbox"
                 :checked="allSelected"
-                :disabled="selectable.length === 0 || !canWrite"
+                :disabled="selectable.length === 0 || !canWrite || busy"
                 :aria-label="t('payroll.registrationA1.select_all')"
                 data-test="registration-a1-select-all"
                 @change="toggleAll"
@@ -479,7 +479,7 @@ onMounted(() => {
               <input
                 type="checkbox"
                 :checked="selected.includes(item.employment_id)"
-                :disabled="!preparable(item) || !canWrite"
+                :disabled="!preparable(item) || !canWrite || busy"
                 :aria-label="t('payroll.registrationA1.select_one', { name: item.employee_name })"
                 :data-test="`registration-a1-select-${item.employment_id}`"
                 @change="toggle(item.employment_id)"

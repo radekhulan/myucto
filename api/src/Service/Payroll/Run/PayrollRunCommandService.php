@@ -17,6 +17,7 @@ namespace MyInvoice\Service\Payroll\Run;
 use MyInvoice\Service\Payroll\PayrollPeriodLabel;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
+use MyInvoice\Repository\Payroll\PayrollAnnualSettlementRepository;
 use MyInvoice\Repository\Payroll\PayrollRunConflictException;
 use MyInvoice\Repository\Payroll\PayrollRunDeletionException;
 use MyInvoice\Repository\Payroll\PayrollRunIdempotencyException;
@@ -1017,6 +1018,12 @@ final class PayrollRunCommandService
                     $run['office_id'] === null ? null : (int) $run['office_id'],
                     $hourlyBlockers,
                 );
+                if ($rebuildsRevision) {
+                    (new PayrollAnnualSettlementRepository($this->db))->restorePayouts(
+                        $supplierId, $runId, (string) $run['period_start'],
+                        $refreshAsCorrection ? $this->runs->latestApprovedRevision($supplierId, $runId) : null,
+                    );
+                }
                 if ($reopenAsCorrection || $refreshAsCorrection) {
                     $snapshot = $this->calculationPipeline
                         ->prepareCorrectionSnapshot(
@@ -1414,6 +1421,9 @@ final class PayrollRunCommandService
                     (int) $revision['id'],
                     $actorUserId,
                 );
+                (new PayrollAnnualSettlementRepository($this->db))->restorePayouts(
+                    $supplierId, $runId, (string) $run['period_start'], $revision,
+                );
                 $this->runs->settleExclusions($supplierId, $runId, (int) $revision['id']);
                 $this->runs->lockApprovedInputs(
                     $supplierId,
@@ -1546,6 +1556,9 @@ final class PayrollRunCommandService
                     $actorUserId,
                 );
                 $this->runs->restoreRevisionSummary($supplierId, $runId, $discardBaseline);
+                (new PayrollAnnualSettlementRepository($this->db))->restorePayouts(
+                    $supplierId, $runId, (string) $run['period_start'], $discardBaseline,
+                );
                 $revision = $this->runs->revision($supplierId, (int) $discardBaseline['id']);
                 /*
                  * Co se od schválené revize v podkladech změnilo (vstup zadaný
@@ -1633,7 +1646,11 @@ final class PayrollRunCommandService
                      * ven nevedla. Schválený základ opravy si vstupy drží dál
                      * svým snímkem, tam se zámek nevrací.
                      */
-                    if ($this->runs->latestApprovedRevision($supplierId, $runId) === null) {
+                    $approved = $this->runs->latestApprovedRevision($supplierId, $runId);
+                    (new PayrollAnnualSettlementRepository($this->db))->restorePayouts(
+                        $supplierId, $runId, (string) $run['period_start'], $approved,
+                    );
+                    if ($approved === null) {
                         $this->runs->unlockInputsForCorrection(
                             $supplierId,
                             $runId,

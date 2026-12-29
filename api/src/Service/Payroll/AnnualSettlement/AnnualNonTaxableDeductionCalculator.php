@@ -18,8 +18,8 @@ use MyInvoice\Service\Payroll\IncomeTax\TaxIntegerMath;
  * Limity
  * ─────────────────────────────────────────────────────────────────────────────
  * Dary (§ 15 odst. 1): odečíst lze, jen když úhrn PŘESÁHNE 2 % základu, nebo
- * činí ALESPOŇ 1 000 Kč — první nerovnost ostrá, druhá neostrá. V úhrnu nejvýše
- * 15 % základu; strop se zaokrouhluje na celé koruny dolů, protože odpočet se
+ * činí ALESPOŇ 1 000 Kč — první nerovnost ostrá, druhá neostrá. Strop podle § 15
+ * a § 1 zákona č. 128/2022 Sb. se přebírá z ročníku DPFO; strop se zaokrouhluje na celé koruny dolů, protože odpočet se
  * uvádí v celých korunách a zaokrouhlení nahoru by překročilo zákonný strop.
  *
  * Úroky (§ 15 odst. 4): 150 000 Kč, při placení jen po část roku 1/12 za každý
@@ -52,7 +52,7 @@ final class AnnualNonTaxableDeductionCalculator
             throw new \InvalidArgumentException('Základ daně nesmí být záporný.');
         }
         if ($claims === []) {
-            return AnnualNonTaxableDeductions::none();
+            return AnnualNonTaxableDeductions::none($taxYear);
         }
         AnnualNonTaxableStatute::assertSupportedYear($taxYear);
 
@@ -92,7 +92,7 @@ final class AnnualNonTaxableDeductionCalculator
             || $donationClaimed >= AnnualNonTaxableStatute::DONATION_MINIMUM_MINOR_UNITS
         );
         $donationCap = intdiv(
-            intdiv($taxBaseMinorUnits * AnnualNonTaxableStatute::DONATION_MAXIMUM_PERCENT, 100),
+            intdiv($taxBaseMinorUnits * AnnualNonTaxableStatute::donationMaximumPercent($taxYear), 100),
             100,
         ) * 100;
         $donationAllowed = $donationThresholdMet ? min($donationClaimed, $donationCap) : 0;
@@ -143,6 +143,7 @@ final class AnnualNonTaxableDeductionCalculator
             retirementMinorUnits: $retirementApplied,
             enforcementCreditClaimedMinorUnits: $enforcementCredit,
             claimedByKind: $claimedByKind,
+            taxYear: $taxYear,
         );
     }
 }

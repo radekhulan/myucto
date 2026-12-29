@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { reactive } from 'vue'
 
 const m = vi.hoisted(() => ({
   candidates: vi.fn(),
   prepare: vi.fn(),
   defaults: vi.fn(),
   canWrite: vi.fn(() => true),
+  supplier: { currentSupplierId: 1 },
   query: {} as Record<string, string>,
 }))
 
@@ -23,6 +25,10 @@ vi.mock('@/api/payroll', () => ({
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({ canWrite: m.canWrite }),
+}))
+
+vi.mock('@/stores/supplier', () => ({
+  useSupplierStore: () => m.supplier,
 }))
 
 vi.mock('vue-i18n', async (importOriginal) => ({
@@ -67,7 +73,7 @@ function mountPanel() {
         },
         DateInput: {
           props: ['modelValue'],
-          template: '<input :value="modelValue">',
+          template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)">',
         },
       },
     },
@@ -77,6 +83,7 @@ function mountPanel() {
 describe('PayrollRegistrationA1BatchPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    m.supplier = reactive({ currentSupplierId: 1 })
     m.query = {}
     m.canWrite.mockReturnValue(true)
     m.candidates.mockResolvedValue({
@@ -116,7 +123,7 @@ describe('PayrollRegistrationA1BatchPanel', () => {
     expect(JSON.parse(wrapper.get('[data-test="registration-a1-open-6"]').attributes('data-to') ?? '{}'))
       .toEqual({
         name: 'payroll-people',
-        query: { person: '9', employment: '6', panel: 'registration' },
+        query: { person: '9', employment: '6', panel: 'registration', environment: 'test' },
       })
   })
 
@@ -211,6 +218,94 @@ describe('PayrollRegistrationA1BatchPanel', () => {
     })
     expect(m.candidates).toHaveBeenCalledTimes(2)
     expect(wrapper.get('[data-test="registration-a1-defaults-result"]').text()).toContain('"verified":1')
+  })
+
+  it('rozdělí 201 vztahů 200 lidí a po výpadku zopakuje pouze zbývající nebo vadné vztahy', async () => {
+    const items = Array.from({ length: 201 }, (_, index) => candidate({
+      employment_id: index + 1, employee_id: Math.min(200, index + 1), code: 'PP-' + (index + 1),
+    }))
+    const scope = { from: '2026-12-01', to: '2027-01-31' }
+    m.candidates.mockResolvedValueOnce({ ...scope, items })
+      .mockResolvedValue({ ...scope, items: items.filter(item => [2, 201].includes(item.employment_id)) })
+    m.prepare.mockImplementationOnce(({ employment_ids }: { employment_ids: number[] }) => ({
+      results: employment_ids.map(id => ({
+        employment_id: id, status: id === 2 ? 'skipped' : 'prepared', code: null, message: 'Doplňte profesi.',
+      })),
+    })).mockRejectedValueOnce(new Error('timeout'))
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="registration-a1-select-all"]').setValue(true)
+    await wrapper.get('[data-test="registration-a1-submit"]').trigger('click')
+    await flushPromises()
+    expect(m.prepare.mock.calls.map(([payload]) => payload.employment_ids.length)).toEqual([200, 1])
+    expect(wrapper.get('[data-test="registration-a1-error"]').text()).not.toBe('')
+    expect(wrapper.get('[data-test="registration-a1-result-2"]').text()).toContain('Doplňte profesi.')
+    expect(wrapper.get('[data-test="registration-a1-result-200"]').text()).toContain('PP-200')
+    m.prepare.mockResolvedValueOnce({ results: [2, 201].map(id => ({ employment_id: id, status: 'prepared' })) })
+    await wrapper.get('[data-test="registration-a1-submit"]').trigger('click')
+    await flushPromises()
+    expect(m.prepare).toHaveBeenLastCalledWith({ environment: 'test', employment_ids: [2, 201] })
+  })
+
+  it('po změně firmy zruší navazující dávky a nepřenese údaje z rozpracovaného formuláře', async () => {
+    let finish!: (value: unknown) => void
+    const items = Array.from({ length: 201 }, (_, i) => candidate({
+      employment_id: i + 1, profile_status: 'draft', complete: false,
+    }))
+    m.candidates.mockResolvedValueOnce({ from: '2026-12-01', to: '2027-01-31', items })
+    m.defaults.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="registration-a1-defaults-toggle"]').trigger('click')
+    await wrapper.get('[data-test="registration-a1-defaults-position"]').setValue('Původní firma')
+    await wrapper.get('[data-test="registration-a1-defaults-apply"]').trigger('submit')
+    m.supplier.currentSupplierId = 2
+    await flushPromises()
+    finish({
+      results: items.slice(0, 200).map(({ employment_id }) => ({ employment_id, status: 'verified' })),
+      counts: { verified: 200 },
+    })
+    await flushPromises()
+    expect(m.defaults).toHaveBeenCalledTimes(1)
+    expect(m.candidates).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-test="registration-a1-defaults-result"]').exists()).toBe(false)
+    await wrapper.get('[data-test="registration-a1-defaults-toggle"]').trigger('click')
+    expect((wrapper.get('[data-test="registration-a1-defaults-position"]').element as HTMLInputElement).value).toBe('')
+  })
+
+  it('po selhání načtení nového prostředí nedovolí použití profilů z předchozího prostředí', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    m.candidates.mockRejectedValueOnce(new Error('timeout'))
+    await wrapper.setProps({ environment: 'production' })
+    await flushPromises()
+    expect(wrapper.find('[data-test="registration-a1-row-5"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="registration-a1-defaults"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="registration-a1-empty"]').exists()).toBe(false)
+  })
+
+  it('po změně zadaného období nepracuje s původním výběrem před obnovením seznamu', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="registration-a1-select-5"]').setValue(true)
+    await wrapper.get('[data-test="registration-a1-to"]').setValue('2027-01-31')
+    expect(wrapper.get('[data-test="registration-a1-submit"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-test="registration-a1-defaults"]').exists()).toBe(false)
+    await wrapper.get('[data-test="registration-a1-reload"]').trigger('click')
+    await flushPromises()
+    expect(m.candidates).toHaveBeenLastCalledWith('test', { from: '2026-11-01', to: '2027-01-31' })
+  })
+
+  it('neoznačí prázdnou odpověď za úspěch a po obnovení zachová nedoložený vztah', async () => {
+    m.prepare.mockResolvedValueOnce({ results: [] })
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="registration-a1-select-5"]').setValue(true)
+    await wrapper.get('[data-test="registration-a1-submit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="registration-a1-success"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="registration-a1-error"]').text()).toContain('payroll.registrationA1.submit_failed')
+    expect(wrapper.get('[data-test="registration-a1-submit"]').attributes('disabled')).toBeUndefined()
   })
 
   it('hides shared A1 defaults without write permission', async () => {

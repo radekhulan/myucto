@@ -102,16 +102,20 @@ final class PayrollDeadlineOverviewTaxStatementTest extends TestCase
         );
     }
 
-    /**
-     * Za rok 2027 vyúčtování neexistuje: § 38j odst. 4 až 9 ZDP zrušil
-     * zák. č. 360/2025 Sb. (čl. VI bod 80) a z příjmů podle § 6 odst. 4 se
-     * sráží záloha, ne srážková daň. Hlídač nesmí připomínat tiskopis, který
-     * se nepodává — ani když mzdy roku 2027 nesou samostatný základ.
-     */
+    public function testJanuaryWithholdingIsRemindedEvenWithoutJanuaryPayroll(): void
+    {
+        $service = $this->service(
+            basis: [2027 => ['approved_runs' => 0, 'withholding_minor' => 5_000]],
+            filed: [],
+            today: '2028-03-10 08:30:00',
+        );
+        self::assertSame(['tax_statement:dpsvd2:2027'], array_column($this->taxStatementItems($service), 'reference'));
+    }
+
     public function testNoStatementDeadlineFor2027(): void
     {
         $service = $this->service(
-            basis: [2027 => ['approved_runs' => 12, 'withholding_minor' => 5_000]],
+            basis: [2027 => ['approved_runs' => 12, 'withholding_minor' => 0]],
             filed: [],
             today: '2028-03-10 08:30:00',
         );

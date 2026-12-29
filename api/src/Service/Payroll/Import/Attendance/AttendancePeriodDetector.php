@@ -13,7 +13,7 @@ namespace MyInvoice\Service\Payroll\Import\Attendance;
  * nechala ve výběru jiný měsíc: výchozí období je pracovní měsíc mezd,
  * ne měsíc podkladů.
  *
- * Rozpoznávají se jen tvary s oddělovačem nebo samostatné čtyřčíslí MMRR
+ * Rozpoznávají se tvary s oddělovačem, RRRRMM a samostatné čtyřčíslí MMRR
  * v celém názvu souboru. Čísla uvnitř jiného textu („pam7953") ani data
  * („15.06.") se za období nepovažují.
  */
@@ -48,7 +48,8 @@ final class AttendancePeriodDetector
         $sep = self::SEPARATOR;
         $patterns = [
             // 2025-11
-            "~(?<!\\d)(20\\d{2}){$sep}(0[1-9]|1[0-2])(?!\\d)~u" => static fn (array $m): string => "{$m[1]}-{$m[2]}",
+            "~(?<!\\d)(20\\d{2}){$sep}(0?[1-9]|1[0-2])(?!\\d)~u" => static fn (array $m): string => sprintf('%s-%02d', $m[1], (int) $m[2]),
+            '~(?<!\d)(20\d{2})(0[1-9]|1[0-2])(?!\d)~u' => static fn (array $m): string => "{$m[1]}-{$m[2]}",
             // 11-2025, 3/2025
             "~(?<!\\d)(0?[1-9]|1[0-2]){$sep}(20\\d{2})(?!\\d)~u" => static fn (array $m): string => sprintf('%s-%02d', $m[2], (int) $m[1]),
             // Mzdy 11-25

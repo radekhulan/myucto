@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Payroll\IncomeTax\SeparateTaxBaseRegime;
 use PDO;
 
 /**
@@ -32,8 +33,7 @@ final class PayrollTaxStatementRepository
      *   period_start:string,
      *   headcount:mixed,
      *   advance_tax_minor:mixed,
-     *   monthly_bonus_minor:mixed,
-     *   withholding_tax_minor:mixed
+     *   monthly_bonus_minor:mixed
      * }>
      */
     public function monthlyTaxTotals(int $supplierId, int $year): array
@@ -44,14 +44,11 @@ final class PayrollTaxStatementRepository
                     JSON_VALUE(tax.result_snapshot_json, "$.advance_tax_minor_units")
                         AS advance_tax_minor,
                     JSON_VALUE(tax.result_snapshot_json, "$.tax_bonus_minor_units")
-                        AS monthly_bonus_minor,
-                    JSON_VALUE(tax.result_snapshot_json, "$.withholding_tax_minor_units")
-                        AS withholding_tax_minor
+                        AS monthly_bonus_minor
                FROM payroll_runs run
                JOIN payroll_run_revisions revision
                  ON revision.supplier_id = run.supplier_id
                 AND revision.run_id = run.id
-                AND revision.revision_no = run.current_revision_no
                JOIN payroll_statutory_results tax
                  ON tax.supplier_id = revision.supplier_id
                 AND tax.revision_id = revision.id
@@ -69,10 +66,35 @@ final class PayrollTaxStatementRepository
             sprintf('%04d-01-01', $year + 1),
         ]);
 
-        /** @var list<array{period_start:string,headcount:mixed,advance_tax_minor:mixed,monthly_bonus_minor:mixed,withholding_tax_minor:mixed}> $rows */
+        /** @var list<array{period_start:string,headcount:mixed,advance_tax_minor:mixed,monthly_bonus_minor:mixed}> $rows */
         $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
 
         return $rows;
+    }
+
+    public function monthlyWithholdingTotals(int $supplierId, int $year): array
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT DATE_FORMAT(run.payment_date, "%Y-%m-01") AS period_start,
+                    run.period_start AS payroll_period,
+                    JSON_VALUE(tax.result_snapshot_json, "$.withholding_tax_minor_units") AS withholding_tax_minor
+               FROM payroll_runs run
+               JOIN payroll_run_revisions revision
+                 ON revision.supplier_id = run.supplier_id AND revision.run_id = run.id
+                AND revision.status = "approved"
+               JOIN payroll_statutory_results tax
+                 ON tax.supplier_id = revision.supplier_id AND tax.revision_id = revision.id
+                AND tax.calculation_kind = "income_tax" AND tax.result_status = "calculated"
+              WHERE run.supplier_id = ? AND run.payment_date >= ? AND run.payment_date < ?
+                AND run.period_start < ?
+              ORDER BY run.payment_date, run.id',
+        );
+        $statement->execute([
+            $supplierId, "$year-01-01", ($year + 1) . "-01-01",
+            SeparateTaxBaseRegime::FIRST_SEPARATE_ADVANCE_TAX_YEAR . '-01-01',
+        ]);
+
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /**
@@ -99,6 +121,9 @@ final class PayrollTaxStatementRepository
                     SUM(GREATEST(outcome.bonus_difference_minor, 0))
                         AS bonus_topup_minor
                FROM payroll_annual_settlement_outcomes outcome
+               JOIN payroll_run_revisions revision
+                 ON revision.supplier_id = outcome.supplier_id AND revision.id = outcome.payout_revision_id
+                AND revision.run_id = outcome.payout_run_id AND revision.status = "approved"
               WHERE outcome.supplier_id = ?
                 AND outcome.tax_year = ?
                 AND outcome.payable_minor > 0
@@ -141,7 +166,9 @@ final class PayrollTaxStatementRepository
     public function remittedTaxTotals(int $supplierId, int $year): array
     {
         $statement = $this->db->pdo()->prepare(
-            'SELECT run.period_start,
+            'SELECT CASE WHEN liability.liability_kind = "withholding_tax"
+                        THEN DATE_FORMAT(run.payment_date, "%Y-%m-01")
+                        ELSE run.period_start END AS period_start,
                     liability.liability_kind,
                     SUM(pmatch.amount_minor) AS settled_minor,
                     MAX(pmatch.actual_payment_date) AS last_payment_date
@@ -156,16 +183,19 @@ final class PayrollTaxStatementRepository
                  ON run.supplier_id = revision.supplier_id
                 AND run.id = revision.run_id
               WHERE pmatch.supplier_id = ?
-                AND liability.liability_kind IN ("advance_tax", "withholding_tax")
-                AND run.period_start >= ?
-                AND run.period_start < ?
-              GROUP BY run.period_start, liability.liability_kind
-              ORDER BY run.period_start, liability.liability_kind',
+                AND ((liability.liability_kind = "advance_tax" AND run.period_start >= ? AND run.period_start < ?)
+                  OR (liability.liability_kind = "withholding_tax" AND run.payment_date >= ? AND run.payment_date < ?
+                      AND run.period_start < ?))
+              GROUP BY 1, liability.liability_kind
+              ORDER BY 1, liability.liability_kind',
         );
         $statement->execute([
             $supplierId,
+            "$year-01-01",
+            ($year + 1) . "-01-01",
             sprintf('%04d-01-01', $year),
             sprintf('%04d-01-01', $year + 1),
+            SeparateTaxBaseRegime::FIRST_SEPARATE_ADVANCE_TAX_YEAR . '-01-01',
         ]);
 
         /** @var list<array{period_start:string,liability_kind:string,settled_minor:mixed,last_payment_date:?string}> $rows */

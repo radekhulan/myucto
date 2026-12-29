@@ -446,6 +446,10 @@ final class AnnualTaxCertificateSnapshotBuilderIntegrationTest extends TestCase
                     'monthly_tax_bonus_minor_units' => 0,
                     'total_advance_tax_minor_units' => 1_250_000,
                     'payout_threshold_minor_units' => 5_000,
+                    'non_taxable' => [
+                        'retirement_and_care' => ['deducted_minor_units' => 1_750_000],
+                        'claimed_by_kind' => ['life_insurance' => 750_000, 'long_term_investment' => 1_000_000],
+                    ],
                 ],
             );
             $settlementBuilder->build(
@@ -479,6 +483,9 @@ final class AnnualTaxCertificateSnapshotBuilderIntegrationTest extends TestCase
             self::assertSame(470_000, $settlement['settlement_supplement_minor_units']);
             self::assertSame(450_000, $settlement['tax_overpayment_after_credit_minor_units']);
             self::assertSame(20_000, $settlement['tax_bonus_difference_minor_units']);
+            $products = $settlement['taxpayer_product_deductions_minor_units'];
+            self::assertSame(750_000, $products['private_life_insurance']);
+            self::assertSame(1_000_000, $products['long_term_investment_product']);
         } finally {
             $pdo->rollBack();
             $connection->close();

@@ -256,6 +256,37 @@ describe('Roční zúčtování', () => {
     expect(m.error).not.toHaveBeenCalled()
   })
 
+  it('opožděná odpověď první osoby nepřepíše žádost druhé osoby', async () => {
+    m.listAnnualSettlements.mockResolvedValue(listResponse([person(), person({ employee_id: 8 })]))
+    let respond!: (data: unknown) => void
+    m.previewAnnualSettlement.mockImplementationOnce(() => new Promise(resolve => { respond = resolve }))
+      .mockResolvedValueOnce(previewResponse({ employee_id: 8, request: { ...previewResponse().request, request_status: 'not_requested' } }))
+    const wrapper = mountPage()
+    await flushPromises()
+    const rows = wrapper.findAll('[data-test="annual-settlement-person"]')
+    await rows[0]!.trigger('click')
+    await rows[1]!.trigger('click')
+    await flushPromises()
+    respond(previewResponse())
+    await flushPromises()
+    expect((wrapper.get('[data-test="annual-settlement-request-status"]').element as HTMLSelectElement).value).toBe('not_requested')
+  })
+
+  it('při nedostupném náhledu druhé osoby nelze uložit formulář první osoby', async () => {
+    m.listAnnualSettlements.mockResolvedValue(listResponse([person(), person({ employee_id: 8 })]))
+    m.previewAnnualSettlement.mockResolvedValueOnce(previewResponse()).mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountPage()
+    await flushPromises()
+    const rows = wrapper.findAll('[data-test="annual-settlement-person"]')
+    await rows[0]!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="annual-settlement-save-request"]').exists()).toBe(true)
+    await rows[1]!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="annual-settlement-save-request"]').exists()).toBe(false)
+    expect(m.error).toHaveBeenCalledOnce()
+  })
+
   /* Hlídač zákonných termínů odkazuje rovnou na zúčtování konkrétního roku. */
   it('rok převezme z odkazu', async () => {
     m.routeQuery = { year: '2024' }
@@ -575,6 +606,7 @@ describe('Roční zúčtování', () => {
         blockers: ['already_settled'],
         payable_minor_units: 0,
       }),
+      document: { id: 42, document_kind: 'annual_settlement_result' },
       already_settled: {
         id: 3,
         employee_id: 7,
@@ -597,6 +629,9 @@ describe('Roční zúčtování', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="annual-settlement-already"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="annual-settlement-blockers"]').exists()).toBe(false)
+    await wrapper.get('[data-test="annual-settlement-download"]').trigger('click')
+    expect(m.downloadDocument).toHaveBeenCalledWith(expect.objectContaining({ id: 42 }))
   })
 
   /**
@@ -702,6 +737,22 @@ describe('Roční zúčtování', () => {
     expect(payload[0].employment_to).toBeNull()
   })
 
+  it('uložení žádosti zachová rozepsané potvrzení i po přepočtu', async () => {
+    m.saveAnnualSettlementRequest.mockResolvedValue({})
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('[data-test="annual-settlement-person"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="annual-settlement-certificate-add"]').trigger('click')
+    const bonus = '[data-test="annual-settlement-certificate-tax_bonus"]'
+    await wrapper.get(bonus).setValue('123')
+    await wrapper.get('[data-test="annual-settlement-save-request"]').trigger('click')
+    await flushPromises()
+    expect(m.saveAnnualSettlementRequest).toHaveBeenCalledOnce()
+    expect((wrapper.get(bonus).element as HTMLInputElement).value).toBe('123')
+    expect(wrapper.text()).toContain('payroll.annual_settlement.unsaved_changes')
+  })
+
   it('uloží podklady s row_version, aby souběžná úprava nepřepsala odpovědi', async () => {
     m.saveAnnualSettlementRequest.mockResolvedValue({})
     const wrapper = mountPage()
@@ -720,6 +771,19 @@ describe('Roční zúčtování', () => {
         request_evidence_reference: 'synthetic',
       }),
     )
+  })
+
+  it('vynechá hotové zúčtování a po změně filtru zruší skrytý výběr', async () => {
+    m.listAnnualSettlements.mockResolvedValue(listResponse([person(), person({ employee_id: 8, outcome_id: 23 })]))
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('[data-test="annual-settlement-select-all"]').setValue(true)
+    const boxes = wrapper.findAll('[data-test="annual-settlement-person-check"]')
+    expect(boxes.map(box => (box.element as HTMLInputElement).checked)).toEqual([true, false])
+    expect(boxes[1].attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-test="annual-settlement-state"]').setValue('unsettled')
+    await flushPromises()
+    expect(wrapper.find('[data-test="annual-settlement-bulk-request-count"]').exists()).toBe(false)
   })
 
   it('hromadně nastaví stav žádosti vybraným lidem a seznam znovu načte', async () => {

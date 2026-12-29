@@ -65,6 +65,7 @@ import { apiErrorDetailCode, apiErrorDetails, apiErrorField, previousCalendarDay
 
 const props = defineProps<{
   employment: PayrollEmployment
+  testRegistration?: boolean
   canWrite: boolean
   canWriteTime?: boolean
   canOpenAgreementTemplates?: boolean
@@ -3283,6 +3284,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
       @loaded="terminationOverview = $event"
     />
     <EmploymentRegistrationPanel
+      :test-registration="testRegistration"
       :employment-id="employment.id"
       :person-id="employment.employee_id"
       :can-write="canWrite"

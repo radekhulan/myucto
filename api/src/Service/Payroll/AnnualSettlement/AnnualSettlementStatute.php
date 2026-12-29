@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\AnnualSettlement;
 
 use DateTimeImmutable;
+use MyInvoice\Service\Payroll\Deadline\PayrollTaxStatementDeadlinePolicy;
+use MyInvoice\Service\Report\CzechWorkingDays;
 
 /**
  * Lhůty a prahy ročního zúčtování, které stojí PŘÍMO V ZÁKONĚ.
@@ -117,7 +119,18 @@ final class AnnualSettlementStatute
         return self::date($taxYear + 1, 1, 1);
     }
 
-    /** § 38ch odst. 4: poslední den, kdy smí plátce zúčtování provést. */
+    public static function reportsInJmhz(int $taxYear): bool
+    {
+        return !PayrollTaxStatementDeadlinePolicy::statementRequiredForYear($taxYear);
+    }
+
+    public static function regularProcessingEnds(int $taxYear): DateTimeImmutable
+    {
+        return !self::reportsInJmhz($taxYear)
+            ? self::settlementDeadline($taxYear)
+            : CzechWorkingDays::shiftToWorkingDay(self::date($taxYear + 1, 4, 20));
+    }
+
     public static function settlementDeadline(int $taxYear): DateTimeImmutable
     {
         return self::date(

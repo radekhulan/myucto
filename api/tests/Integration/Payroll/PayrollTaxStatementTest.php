@@ -88,12 +88,26 @@ final class PayrollTaxStatementTest extends TestCase
         }
     }
 
-    /**
-     * Za rok 2027 se vyúčtování ze mzdy nepodává: § 38j odst. 4 až 9 ZDP zrušil
-     * od 1. 1. 2027 zák. č. 360/2025 Sb. (čl. VI bod 80) a srážková daň ze
-     * závislé činnosti zanikla. Sestavit tiskopis za 2027 by tvrdilo povinnost,
-     * která neexistuje — i kdyby mzdy roku 2027 nesly samostatný základ.
-     */
+    public function testDecemberWithholdingPaidInJanuaryBelongsToTheFollowingYearOnly(): void
+    {
+        $this->seedMonth($this->supplierId, '2026-12-01', 2, 1_000_00, 0, 900_00, '2027-01-15');
+        $this->seedMonth($this->supplierId, '2027-01-01', 1, 200_00, 0, 0);
+        $previous = $this->service->preview($this->supplierId, 2026);
+        self::assertSame(1000, $previous['dpzvd6']['total']['advance_due']);
+        self::assertSame([], $previous['dpsvd2']['months']);
+
+        $current = $this->service->preview($this->supplierId, 2027);
+        self::assertNull($current['dpzvd6']);
+        self::assertSame(900_00, $current['dpsvd2']['total']['tax_due_minor']);
+        self::assertSame(1, $current['dpsvd2']['months'][0]['month']);
+        $xml = $this->service->build($this->supplierId, 2027, 'dpsvd2')['xml'];
+        self::assertStringContainsString('2027', $xml);
+        self::assertSame('passed', (new XmlSchemaValidator())->validate($xml, 'dpsvd2')['status']);
+
+        $this->expectException(\DomainException::class);
+        $this->service->build($this->supplierId, 2027, 'dpzvd6');
+    }
+
     public function testNoStatementCanBeBuiltFor2027(): void
     {
         $this->seedMonth($this->supplierId, '2027-01-01', 1, 1_000_000, 0, 150_000);
@@ -254,6 +268,7 @@ final class PayrollTaxStatementTest extends TestCase
         int $advanceMinor,
         int $bonusMinor,
         int $withholdingMinor,
+        ?string $paidOn = null,
     ): void {
         $pdo = $this->db->pdo();
         $pdo->prepare(
@@ -264,7 +279,7 @@ final class PayrollTaxStatementTest extends TestCase
         )->execute([
             $supplierId,
             $periodStart,
-            substr($periodStart, 0, 8) . '15',
+            $paidOn ?? substr($periodStart, 0, 8) . '15',
             $this->userId,
             $this->userId,
         ]);

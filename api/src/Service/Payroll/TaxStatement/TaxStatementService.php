@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Payroll\TaxStatement;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\Payroll\PayrollTaxStatementRepository;
 use MyInvoice\Service\Payroll\Deadline\PayrollTaxStatementDeadlinePolicy;
+use MyInvoice\Service\Payroll\Document\AnnualSettlementResultReader;
 use MyInvoice\Service\Payroll\Migration\PayrollTakeoverCoverage;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzExternalCodebookCatalog;
 use MyInvoice\Service\Report\EpoSupplierBlockBuilder;
@@ -36,13 +37,14 @@ final class TaxStatementService
         private readonly JmhzExternalCodebookCatalog $codebook,
         private readonly PayrollTakeoverCoverage $takeover,
         private readonly TaxRepresentationService $representation,
+        private readonly AnnualSettlementResultReader $settlementResults,
     ) {}
 
     /**
      * Podklad obou vyúčtování bez generování XML.
      *
      * @param array{variant?:string} $meta
-     * @return array{dpzvd6:array<string,mixed>,dpsvd2:array<string,mixed>}
+     * @return array{dpzvd6:array<string,mixed>|null,dpsvd2:array<string,mixed>}
      */
     public function preview(int $supplierId, int $year, array $meta = []): array
     {
@@ -53,7 +55,9 @@ final class TaxStatementService
 
         return [
             self::FORM_DEPENDENT_ACTIVITY =>
-                $this->calculator->dependentActivity($basis, $meta)->toSummary() + $gaps,
+                PayrollTaxStatementDeadlinePolicy::statementRequiredForYear($year)
+                    ? $this->calculator->dependentActivity($basis, $meta)->toSummary() + $gaps
+                    : null,
             self::FORM_WITHHOLDING_TAX =>
                 $this->calculator->withholdingTax($basis, $meta)->toSummary() + $gaps,
         ];
@@ -75,6 +79,11 @@ final class TaxStatementService
             throw new \InvalidArgumentException(
                 'Neznámý tiskopis vyúčtování: ' . $formCode,
             );
+        }
+        if ($formCode === self::FORM_DEPENDENT_ACTIVITY
+            && !PayrollTaxStatementDeadlinePolicy::statementRequiredForYear($year)
+        ) {
+            throw new \DomainException("Za zdaňovací období {$year} se vyúčtování záloh již nepodává (zákon č. 360/2025 Sb.). Zálohy se vykazují v JMHZ.");
         }
         $basis = $this->basis($supplierId, $year);
         if ($basis->blockers !== []) {
@@ -105,13 +114,12 @@ final class TaxStatementService
                 'Vyúčtování lze sestavit za zdaňovací období 2010 až 2199.',
             );
         }
-        if (!PayrollTaxStatementDeadlinePolicy::statementRequiredForYear($year)) {
-            throw new \DomainException(
-                "Za zdaňovací období {$year} se vyúčtování daně ze závislé činnosti ani"
-                . ' srážkové daně ze mzdy nepodává: § 38j odst. 4 až 9 ZDP zrušil od'
-                . ' 1. 1. 2027 zákon č. 360/2025 Sb. a zálohy se vykazují v jednotném'
-                . ' měsíčním hlášení zaměstnavatele.',
-            );
+        $withheld = $this->repository->monthlyWithholdingTotals($supplierId, $year);
+        if (!PayrollTaxStatementDeadlinePolicy::statementRequiredForYear($year)
+            && !array_filter($withheld, static fn (array $row): bool => (int) $row['withholding_tax_minor'] > 0)
+        ) {
+            throw new \DomainException("Za zdaňovací období {$year} se vyúčtování záloh již nepodává (zákon č. 360/2025 Sb.). "
+                . 'V tomto roce nemáte ve schválených mzdách srážkovou daň z dřívějšího období.');
         }
 
         $warnings = [];
@@ -139,6 +147,9 @@ final class TaxStatementService
                 $row['monthly_bonus_minor'],
                 'úhrn měsíčních bonusů',
             );
+        }
+        foreach ($withheld as $row) {
+            $month = $this->monthOf((string) $row['period_start'], $year);
             $byMonth[$month]['withholding'] += $this->amount(
                 $row['withholding_tax_minor'],
                 'úhrn srážkové daně',
@@ -178,6 +189,7 @@ final class TaxStatementService
             $warnings,
         );
 
+        $linked = $this->settlementResults->linkedTaxByPaymentMonth($supplierId, $year);
         $months = [];
         foreach ($byMonth as $month => $values) {
             $months[] = new TaxStatementMonth(
@@ -192,6 +204,7 @@ final class TaxStatementService
                 max(0, $remitted['withholding_tax'][$month] ?? 0),
                 $values['has_run'],
                 isset($takenOver[$month]),
+                $linked[$month] ?? 0,
             );
         }
 
@@ -279,6 +292,9 @@ final class TaxStatementService
             $byMonth[$month]['headcount'] += $headcount;
             $byMonth[$month]['advance'] += $advance;
             $byMonth[$month]['bonus'] += $bonus;
+            if ($withholding > 0) {
+                $warnings[] = "U převzatých mezd za {$month}/{$year} ověřte měsíc srážky a odvod daně. Bez data výplaty se použil měsíc mzdy.";
+            }
             $byMonth[$month]['withholding'] += $withholding;
             $remitted['advance_tax'][$month] = ($remitted['advance_tax'][$month] ?? 0)
                 + max(0, $advance - $bonus);

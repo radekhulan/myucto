@@ -620,6 +620,39 @@ final class PayrollDocumentRepository
         return $row === false ? null : self::cast($row);
     }
 
+    public function findSettlementArtifact(
+        int $supplierId,
+        int $annualRevisionId,
+        int $employeeId,
+        int $year,
+    ): ?array {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT document.*,
+                    annual.tax_year,
+                    annual.purpose,
+                    annual.revision_no AS annual_revision_no
+               FROM payroll_generated_documents document
+               JOIN payroll_annual_document_revisions annual
+                 ON annual.supplier_id = document.supplier_id
+                AND annual.id = document.annual_revision_id
+              WHERE document.supplier_id = ?
+                AND document.annual_revision_id = ?
+                AND document.employee_id = ?
+                AND annual.tax_year = ?
+              ORDER BY document.document_revision_no DESC, document.id DESC
+              LIMIT 1'
+        );
+        $stmt->execute([
+            $supplierId,
+            $annualRevisionId,
+            $employeeId,
+            $year,
+        ]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return $row === false ? null : self::cast($row);
+    }
+
     /**
      * Roční dokumenty; `$employeeId` zúží seznam na jednu osobu ve stejném
      * dotazu, do kterého padá stránkování.

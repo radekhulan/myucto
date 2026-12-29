@@ -66,7 +66,7 @@ final class AttendancePersonAggregator
                 }
             }
             if (count($numbers) <= 1) {
-                $persons[] = $this->person((string) $nameKey, (string) $nameKey, $group, $merged);
+                array_push($persons, ...$this->byRelation((string) $nameKey, (string) $nameKey, $group, $merged));
                 continue;
             }
             $bySplit = [];
@@ -81,7 +81,7 @@ final class AttendancePersonAggregator
             $warning = 'Jméno „' . $group[0]['name'] . '“ je v podkladech s více osobními čísly ('
                 . implode(', ', array_values($numbers)) . '). Osoby se nesloučily; zkontrolujte, zda jde o různé lidi.';
             foreach ($bySplit as $number => $subgroup) {
-                $persons[] = $this->person((string) $nameKey . '#' . $number, (string) $nameKey, $subgroup, [$warning, ...$merged]);
+                array_push($persons, ...$this->byRelation((string) $nameKey . '#' . $number, (string) $nameKey, $subgroup, [$warning, ...$merged]));
             }
             if ($unassigned !== []) {
                 $persons[] = $this->person((string) $nameKey, (string) $nameKey, $unassigned, [
@@ -94,6 +94,30 @@ final class AttendancePersonAggregator
             $persons,
             static fn (array $a, array $b): int => strcmp((string) $a['_sort'], (string) $b['_sort']),
         );
+
+        return $persons;
+    }
+
+    private function byRelation(string $key, string $nameKey, array $group, array $warnings): array
+    {
+        $byType = [];
+        foreach ($group as $row) {
+            $types = AttendancePersonMatcher::relationTypes($row['identity']['relation_label'] ?? '');
+            $byType[$types[0] ?? ''][] = $row;
+        }
+        if (count($byType) - (int) isset($byType['']) <= 1) {
+            return [$this->person($key, $nameKey, $group, $warnings)];
+        }
+
+        $persons = [];
+        foreach ($byType as $type => $rows) {
+            $person = $this->person($key . '#type:' . $type, $nameKey, $rows, $warnings);
+            $person['_parallel'] = true;
+            if ($type === '') {
+                $person['_identity_conflict'] = 'V podkladech je více druhů vztahů téhož jména. U tohoto řádku chybí druh vztahu. Vyberte vztah ručně.';
+            }
+            $persons[] = $person;
+        }
 
         return $persons;
     }
@@ -403,6 +427,9 @@ final class AttendancePersonAggregator
             'reference' => $reference,
             'warnings' => array_values(array_unique($warnings)),
             '_name_key' => $nameKey,
+            '_identity_conflict' => isset($identity['_birth_conflict'])
+                ? 'Podklady obsahují u stejného jména různá rodná čísla. Rozlište osoby v podkladech osobním číslem.'
+                : null,
             '_birth_number' => $birthNumber,
             '_birth_number_error' => $birthRead['error'],
             '_worked_days_source' => $workedDays === null ? null : ($identitySource['worked_days'] ?? null),

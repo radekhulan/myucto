@@ -1,5 +1,5 @@
 {
-  "meta": {"form":"jmhz","xsd_dir":"api/xsd/jmhz/jmhz-1.4.3.6","official_sources":["XSD JMHZ 1.4.3.6 (3. 9. 2026)","Katalog kontrol 1.4.2.12 (revize 17. 12. 2026)","Datovy slovnik 1.4.1.6 (12. 6. 2026)","Datove scenare 1.4.0.2 (19. 3. 2026)","Pokyny k vyplneni MH 1.4.14","Pravidla podani JMHZ 1.4.5","zakon 323/2025 Sb., NV 417/2025 Sb."],"requirements":5280},
+  "meta": {"form":"jmhz","xsd_dir":"api/xsd/jmhz/jmhz-1.4.3.6","official_sources":["XSD JMHZ 1.4.3.6 (3. 9. 2026)","Katalog kontrol 1.4.2.12 (revize 17. 12. 2026)","Datovy slovnik 1.4.1.6 (12. 6. 2026)","Datove scenare 1.4.0.2 (19. 3. 2026)","Pokyny k vyplneni MH 1.4.14","Pravidla podani JMHZ 1.4.5","zakon 323/2025 Sb., NV 417/2025 Sb."],"requirements":5281},
   "test_refs": [
     "MyInvoice\\Tests\\Architecture\\JmhzCodeCatalogCoverageTest",
     "MyInvoice\\Tests\\Architecture\\PayrollSubmissionReachabilityTest",
@@ -425,9 +425,12 @@
     "MyInvoice\\Tests\\Integration\\Payroll\\PayrollAbsenceApiTest::testOctoberHolidayCountsOnceInFiftySixHoursOfSickness",
     "MyInvoice\\Tests\\Integration\\Payroll\\PayrollJmhzScenarioFlowTest::testMonthlyWageHolidayCompensationUsesEffectivePolicyAndReachesJmhz",
     "MyInvoice\\Tests\\Integration\\Payroll\\PayrollAbsenceApiTest::testCalendarVacationPaysAndProratesTheSameAsPublishedCalendarShifts",
-    "MyInvoice\\Tests\\Integration\\Payroll\\PayrollAbsenceApiTest::testStrictCalendarApprovalMaterializesObstacleAndSickness"
+    "MyInvoice\\Tests\\Integration\\Payroll\\PayrollAbsenceApiTest::testStrictCalendarApprovalMaterializesObstacleAndSickness",
+    "MyInvoice\\Tests\\Unit\\Payroll\\Submission\\JmhzScenario1Document2027Test::testJanuaryNonResidentStudentCreditPassesXmlAndControls",
+    "MyInvoice\\Tests\\Unit\\Payroll\\Submission\\JmhzScenario1Control2027Test::testStudentCreditRespectsDeclarationAndAge"
   ],
   "requirements": [
+    {"id":"JMHZ-2027-CHK-366","xpath":"/jmhz/formulareZamestnani/formularZamestnani/*/souhrnDataZec//slevaStudent","kind":"logical_check","condition":"vykazované období od 01/2027, uplatněna sleva na studenta (10565)","rule":"Podepsané prohlášení (10419) a věk k prvnímu dni měsíce pod 26 let, při doktorském studiu (10566) pod 28 let. Datum narození (10056) při identifikaci OIČ a ID PPV pochází z evidence zaměstnance.","source":"Katalog kontrol MH (public) 1.5.0.5, list MH, ID kontroly 366, XSD JMHZ 1.5.0.4 formCommonTypes.xsd (identifikaceType)","severity":"rejected","status":"implemented_tested","tests":[425,426]},
     {"id":"JMHZ-2027-CHK-370","xpath":"/jmhz/formulareZamestnani/formularZamestnani/*/souhrnDataZec/prijmy/prispevekZamestnavatele","kind":"logical_check","condition":"vykazované období od 01/2027, údaj 10417","rule":"Roční úhrn osvobozených příspěvků na spoření má mez 50 000 Kč. Nulový měsíční příspěvek při známé historii nezvyšuje čerpání. Záporná oprava se vyhodnotí se znaménkem.","source":"Katalog kontrol MH (public) 1.5.0.5, list MH, ID kontroly 370; zákon č. 586/1992 Sb., § 6 odst. 9 písm. p)","severity":"rejected","status":"implemented_tested","tests":[409]},
     {"id":"JMHZ-2027-XSD-odlozeny-eldpObdobi","xpath":"/jmhz/formulareZamestnani/formularZamestnani/odlozenyPrijem/pojisteni/eldpObdobi","kind":"conditional","condition":"odložený příjem ve verzi 2027","rule":"Typy 1, 4 a 5 nesou jednu sadu ELDP bez období. U typů 2, 3 a 6 dovoluje XSD samostatnou sadu ELDP pro každý doložený měsíc a rok.","source":"XSD JMHZ 1.5.0.4 (formOdlozenyPrijem.xsd); Katalog kontrol MH (public) 1.5.0.5, ID 347, 350, 351 a 362","severity":"rejected","status":"implemented_tested","tests":[412,413]},
     {"id":"JMHZ-CHK-1","xpath":"/jmhz/PVPOJ/slevaZamestnavatele/pocetZamestnancu","kind":"logical_check","condition":"kontrola 1 (Počet zaměstnanců se slevou) - systém: cJMHZ","rule":"Počet zaměstnanců, za které zaměstnavatel uplatňuje slevu na pojistném s vyplněnými údaji jednotlivých zaměstnanců (10372) = \"ANO\" musí být = Počet zaměstnan...","source":"Katalog kontrol MH (public) 1.4.2.12 (11. 12. 2026), list MH, ID kontroly 1, kategorie F5","severity":"warning","status":"implemented_tested","tests":[223]},

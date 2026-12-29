@@ -37,8 +37,8 @@ use InvalidArgumentException;
  * slev; interval nároku je interval PODMÍNEK, nikdy otevřený, protože věková
  * hranice ho vždy ukončí.
  *
- * Nerezident: § 35ba odst. 2 jmenuje pro daňového nerezidenta slevy podle písm. b)
- * až e) a g), písmeno f) ne. Nerezident tedy na slevu na studenta nárok nemá.
+ * Podle § 35d odst. 1 a § 38h odst. 13 ZDP může měsíční slevu na studenta
+ * uplatnit i daňový nerezident. Omezení pro písmena b) až e) a g) se na f) nevztahuje.
  */
 final class StudentTaxCredit
 {

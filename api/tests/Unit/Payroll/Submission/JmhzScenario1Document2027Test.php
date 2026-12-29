@@ -497,6 +497,58 @@ final class JmhzScenario1Document2027Test extends TestCase
         }
     }
 
+    public function testJanuaryNonResidentStudentCreditPassesXmlAndControls(): void
+    {
+        $payload = $this->withAnnualCertificate($this->completePayload('2027-01-01'), 2026);
+        $person = &$payload['people'][0];
+        $person['annual_evidence']['monthly_bonus_total_minor_units'] = 0;
+        $person['employments'][0]['identity']['identity'] = [
+            'first_name' => 'Jana', 'last_name' => 'Testová', 'birth_date' => '2005-07-14',
+        ];
+        $person['employments'][0]['term']['tax_declaration_signed'] = true;
+        $person['employments'][0]['term']['tax_declaration_signed_on'] = '2027-01-02';
+        $tax = &$person['person_summary']['statutory']['income_tax'];
+        $tax['tax_residence'] = 'non-resident';
+        $tax['claimed_non_refundable_credits_minor_units'] = 290_500;
+        $tax['applied_non_refundable_credits_minor_units'] = 15_000;
+        $tax['claimed_non_refundable_credit_breakdown'] = ['taxpayer' => 257_000, 'student' => 33_500];
+        $tax['advance_tax']['non_refundable_credits_minor_units'] = 15_000;
+        $tax['advance_tax']['tax_after_credits_minor_units'] = 0;
+        unset($tax, $person);
+
+        $resolution = $this->resolveForSubmission($payload, '2027-01-01');
+        self::assertSame([], $this->blockers($resolution));
+        self::assertSame('non-resident', $resolution->candidate?->payload['people'][0]['summary']['tax_residence']);
+        $xml = $this->validator()->dryRun($resolution, $this->envelope('2027-02-05T09:30:00Z'))['xml'];
+        self::assertStringNotContainsString('<form:datumNarozeni>', $xml);
+        self::assertStringContainsString('<form:vyseSlevy>335</form:vyseSlevy>', $xml);
+        self::assertStringContainsString('<form:doktorant>false</form:doktorant>', $xml);
+        self::assertStringNotContainsString('<form:danBonus>', $xml);
+        $validator = JmhzScenario1ControlValidator::create(CzechPayrollRulesets::provider(), null, JmhzSpecVersion::V2027);
+        $concurrent = $payload['people'][0]['employments'][0];
+        $concurrent['employment_id'] = 102;
+        $concurrent['identity']['jmhz_employment_external_identifier']['value'] = '2000000000000000000002';
+        $payload['people'][0]['employments'][] = $concurrent;
+        foreach ([$resolution->requireResolvedDocument(), $this->snapshot($payload, '2027-01-01')] as $source) {
+            $report = $validator->validate($xml, new JmhzControlContext(
+                '2027-02-12',
+                schemaValidated: true,
+                studentBirthDates: JmhzControlContext::studentBirthDates($source),
+            ));
+            self::assertSame([], $report->blocking());
+            self::assertSame([], $report->coverageGaps());
+        }
+        foreach ([null, '2001-01-01'] as $date) {
+            $payload['people'][0]['employments'][0]['identity']['identity']['birth_date'] = $date;
+            $report = $validator->validate($xml, new JmhzControlContext(
+                '2027-02-12',
+                schemaValidated: true,
+                studentBirthDates: JmhzControlContext::studentBirthDates($this->snapshot($payload, '2027-01-01')),
+            ));
+            self::assertSame([366], array_column($report->blocking(), 'controlId'));
+        }
+    }
+
     /** Prohlášení bez slevy na studenta: klíč je doložené „neuplatněna" (`null`). */
     public function testDeclarantWithoutStudentCreditCarriesNullStudentCredit(): void
     {
@@ -1038,12 +1090,12 @@ final class JmhzScenario1Document2027Test extends TestCase
         return new JmhzScenario1XmlValidator(buildableGate: static function (JmhzSpecVersion $version): void {});
     }
 
-    private function envelope(): JmhzSubmissionEnvelope
+    private function envelope(string $filledAt = '2027-05-05T09:30:00Z'): JmhzSubmissionEnvelope
     {
         return JmhzSubmissionEnvelope::create(
             '0195e2c4-1a2b-7c3d-8e4f-5a6b7c8d9e0f',
             [101 => '0195E2C4-1A2B-7C3D-8E4F-5A6B7C8D9E10'],
-            '2027-05-05T09:30:00Z',
+            $filledAt,
             'MyÚčto.cz',
             '6.0.0',
         );

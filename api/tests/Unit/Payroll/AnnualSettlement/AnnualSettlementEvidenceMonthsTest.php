@@ -116,8 +116,7 @@ final class AnnualSettlementEvidenceMonthsTest extends TestCase
         self::assertSame(TaxDeclarationStatus::Unverified, $evidence['declaration']);
     }
 
-    /** Změna rezidentství v průběhu roku je důvod k přiznání, ne k zúčtování. */
-    public function testNonResidentMonthWins(): void
+    public function testMixedResidenceRequiresReview(): void
     {
         $evidence = $this->evaluate(
             [$this->row('status', 'signed', '2020-01-01', null)],
@@ -138,7 +137,7 @@ final class AnnualSettlementEvidenceMonthsTest extends TestCase
             range(1, 12),
         );
 
-        self::assertSame(TaxResidence::NonResident, $evidence['residence']);
+        self::assertSame(TaxResidence::Unverified, $evidence['residence']);
     }
 
     /**

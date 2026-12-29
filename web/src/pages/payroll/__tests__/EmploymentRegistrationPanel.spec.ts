@@ -251,9 +251,9 @@ function insurerInput(wrapper: ReturnType<typeof mountPanel>): HTMLInputElement 
     .element as HTMLInputElement
 }
 
-function mountPanel(canWrite = true) {
+function mountPanel(canWrite = true, testRegistration = false) {
   return mount(EmploymentRegistrationPanel, {
-    props: { employmentId: 5, personId: 9, canWrite },
+    props: { employmentId: 5, personId: 9, canWrite, testRegistration },
     global: {
       stubs: {
         RouterLink: {
@@ -2333,6 +2333,38 @@ describe('EmploymentRegistrationPanel', () => {
     expect(settingsLink).toMatchObject({ name: 'payroll-settings', query: { tab: 'employer' } })
     expect(wrapper.get('[data-test="registration-error"]').text())
       .toContain('payroll.people.registration.missing.title')
+  })
+
+  it('převezme test z dávky jen při povoleném testování a jen pro otevřenou kartu', async () => {
+    const wrapper = mountPanel(true, true)
+    await flushPromises()
+    expect(m.events).toHaveBeenCalledWith(5, 'test')
+    expect(m.events).not.toHaveBeenCalledWith(5, 'production')
+    await wrapper.setProps({ testRegistration: false })
+    expect(wrapper.find('[data-test="registration-environment-notice-test"]').exists()).toBe(true)
+    wrapper.unmount()
+    useAuthStore().submissionTestEnvironmentAllowed = false
+    m.events.mockClear()
+    const production = mountPanel(true, true)
+    await flushPromises()
+    expect(m.events).toHaveBeenCalledWith(5, 'production')
+    expect(m.events).not.toHaveBeenCalledWith(5, 'test')
+    expect(production.find('[data-test="registration-environment"]').exists()).toBe(false)
+    production.unmount()
+  })
+
+  it('opožděná chyba produkce nepřepíše načtené události testu', async () => {
+    let reject!: (e: Error) => void
+    m.events.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.setProps({ testRegistration: true })
+    await flushPromises()
+    expect(m.events).toHaveBeenLastCalledWith(5, 'test')
+    reject(new Error('old environment'))
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('payroll.people.registration.event.load_failed')
+    wrapper.unmount()
   })
 
   /** UI-6: dokud nic neodešlo, je zřetelně vidět, kam se podává. Výchozí je produkce. */

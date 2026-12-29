@@ -109,15 +109,7 @@ final class PayrollRegistrationA1CandidateRepository
                        COALESCE(employment.actual_start_date, employment.start_date)
                            AS start_date,
                        employment.end_date,
-                       EXISTS (
-                           SELECT 1
-                             FROM payroll_employment_external_ids external_id
-                            WHERE external_id.supplier_id = employment.supplier_id
-                              AND external_id.environment = ?
-                              AND external_id.employment_id = employment.id
-                              AND external_id.identifier_type = "id_ppv"
-                              AND external_id.valid_to IS NULL
-                       ) AS has_id_ppv,
+                       ' . PayrollRegistrationIdentityRepository::CANDIDATE_HAS_ID_PPV_SQL . ' AS has_id_ppv,
                        (
                            SELECT live.id
                              FROM payroll_submission_parts live_part

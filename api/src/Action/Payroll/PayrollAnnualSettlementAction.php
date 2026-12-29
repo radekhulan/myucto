@@ -8,6 +8,7 @@ use MyInvoice\Http\Json;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\Payroll\PayrollAnnualSettlementConflictException;
 use MyInvoice\Repository\Payroll\PayrollAnnualSettlementRepository;
+use MyInvoice\Repository\Payroll\PayrollDocumentRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
@@ -47,6 +48,7 @@ final class PayrollAnnualSettlementAction
         private readonly IpMatcher $ipMatcher,
         private readonly PayrollHistoricalPeriodService $historicalPeriods,
         private readonly AnnualSettlementClaimsService $annualClaims,
+        private readonly PayrollDocumentRepository $documents,
     ) {}
 
     /** @param array<string,string> $args */
@@ -148,6 +150,11 @@ final class PayrollAnnualSettlementAction
             );
         }
 
+        $revisionId = (int) ($preview['already_settled']['annual_revision_id'] ?? 0);
+        $document = $revisionId > 0
+            ? $this->documents->findSettlementArtifact($this->currentSupplierId($request), $revisionId, $employeeId, $year)
+            : null;
+
         return Json::ok($response, [
             'tax_year' => $year,
             'employee_id' => $employeeId,
@@ -158,6 +165,7 @@ final class PayrollAnnualSettlementAction
             'certificates' => $preview['certificates'],
             'annual_claims' => $preview['annual_claims'],
             'already_settled' => $preview['already_settled'],
+            'document' => $document === null ? null : self::publicDocument($document),
         ]);
     }
 

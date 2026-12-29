@@ -230,7 +230,7 @@ stáhne.
 | Daňové potvrzení blokované kvůli úhradě | Platební evidence nedokládá úplnou výplatu všech čistých mezd do 31. ledna následujícího roku | Doložte úhrady v [Mzdových příkazech a úhradách](82_Platby_a_uhrady.md). |
 | Potvrzení odmítnuto kvůli neúplným polím | Nedoložený nárok, nerezident bez částky pojistného, produkt spoření bez mapování, nepeněžní příjem nebo doplatek za minulý rok | Údaj se nikdy nedopočítá; doplňte podklad, nebo potvrzení vystavte mimo aplikaci. |
 | Srážkové potvrzení odmítnuto kvůli rezidenci | Tiskopis 25 5460/A je jen pro českého rezidenta nebo nerezidenta EU/EHP | Vystavte potvrzení mimo aplikaci. |
-| Srážkové potvrzení za rok 2027 odmítnuto | Od roku 2027 se z příjmů podle § 6 odst. 4 ZDP sráží záloha, ne srážková daň | Příjem a záloha patří do potvrzení o zálohách. |
+| Příjem ze samostatného základu za rok 2027 | V běžných zálohách jej nenajdete | Použijte 25 5460/A vzor č. 13. |
 | „Revize zatím nemá vygenerované výplatní pásky. Nejdřív spusťte generování dokumentů.“ | Dávka dokumentů ke schválené revizi ještě nedoběhla nebo se nespustila | Na záložce **Měsíční výstupy** spusťte **Dávka dokumentů ({účtárna})**, případně **Spustit zpracování**, a rozeslání zopakujte. |
 | Rozeslání pásek nezařadí nic | Není splněná podmínka zaměstnavatele (doručování na instanci, dokončené nastavení, kanál **Portál zaměstnance** s datem ověření) | Doplňte nastavení ([§ 83.4](#834-krok-za-krokem-rozeslat-vyplatni-pasky)). |
 | Zaměstnanci se páska neposlala | Volba papírového doručení nebo chybějící e-mail | Předejte pásku jinak, nebo doplňte kartu zaměstnance. |
@@ -302,12 +302,17 @@ se označí jako neprovedené.
 
 ### 83.11.3 Potvrzení o zdanitelných příjmech
 
-Daňová potvrzení jsou dva samostatné formuláře: `25 5460, MFin 5460 – vzor
-č. 33` pro zálohovou daň a `25 5460/A, MFin 5460/A – vzor č. 12` pro příjmy
-zdaněné srážkou. Automaticky se vytvářejí pro rok 2026. Zálohové potvrzení
-zmrazí stav prohlášení poplatníka i měsíce, ve kterých bylo podepsané;
-srážkové uvádí přesné měsíce příjmů. Jméno a příjmení systém z celého jména
-neodhaduje.
+Za rok 2026 použijte **25 5460 vzor 33** pro běžné zálohy a **25 5460/A vzor 12**
+pro příjmy zdaněné srážkou. Za rok 2027 se použije **25 5460 vzor 34** a **25 5460/A vzor 13**.
+Druhý tiskopis v roce 2027 zachycuje příjmy se zálohou ze samostatného základu.
+Částky kontrolujte odděleně. Zálohové potvrzení uchovává stav prohlášení
+i měsíce podpisu. Jméno a příjmení systém z celého jména neodhaduje.
+
+U studenta doplňte do řádku 13 vzoru 34 název školy podle potvrzení o studiu.
+Aplikace vyplní měsíce. Dokladový odkaz není názvem školy. Pokud podklady
+neumožní rozdělit odpočet mezi penzijní produkty nebo určit podíly při společném
+krácení, vyplňte tiskopis podle potvrzení jednotlivých institucí ručně.
+Čísla řádků v následujícím popisu se vztahují k roku 2026.
 
 Zálohové potvrzení podporuje i doloženého daňového nerezidenta. Nemá-li
 přidělené české rodné číslo, uvede se datum narození. Řádek 14 se naplní

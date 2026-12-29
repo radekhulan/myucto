@@ -943,8 +943,8 @@ příprava na budoucí povolání do 26 let a prezenční doktorské studium do 
 Doložte ji potvrzením školy a zadejte i konec nároku. Nárok trvá nejdéle do
 konce posledního měsíce, na jehož počátku zaměstnanec věkovou hranici ještě
 nedovršil; kdo má narozeniny prvního dne měsíce, v tom měsíci už nárok nemá.
-Aplikace to kontroluje podle data narození, bez něj nárok neuloží. Daňový
-nerezident na slevu nárok nemá.
+Aplikace to kontroluje podle data narození, bez něj nárok neuloží. Při splnění
+podmínek může tuto slevu uplatnit také daňový nerezident.
 
 Chybí-li prohlášení, rezidence, sociální nebo zdravotní příslušnost nebo
 zdravotní pojišťovna, mzdový běh zákonný výpočet osoby nespočítá a skončí
@@ -1390,8 +1390,8 @@ z příjmů; na kartě se nic nevyplňuje:
 - Příjem **přesně na rozhodné částce** se už daní zálohou.
 - S **podepsaným prohlášením** se daní vždy zálohou.
 
-Základ srážkové daně i daň se zaokrouhlují na celé koruny dolů. Sražená daň je
-konečná a do ročního zúčtování nevstupuje.
+Základ srážkové daně i daň se zaokrouhlují na celé koruny dolů. U dodatečně podepsaného
+prohlášení ověřte měsíce pro zahrnutí do ročního zúčtování.
 
 **Od roku 2027 záloha ze samostatného základu.** Pro mzdy za měsíce roku 2027
 a dál zákon srážkovou daň ze závislé činnosti nezná. Tytéž příjmy (DPP pod
@@ -1402,13 +1402,12 @@ bez podepsaného prohlášení) tvoří samostatný základ **zálohy** 15 %:
 - záloha se odvádí jedním převodem s ostatními zálohami a účtuje se na účet
   zálohové daně,
 - výplatní páska ji uvádí jako zálohu ze samostatného základu (§ 6 odst. 4),
-- v ročním zúčtování u vás se příjem i sražená záloha započtou; příjmy podle
-  § 6 odst. 4 od jiného zaměstnavatele do zúčtování nevstupují,
-- potvrzení o srážkové dani ani vyúčtování srážkové daně se za rok 2027
-  nevystavuje.
+- DPP a ostatní příjmy se posuzují samostatně i při překročení hranice DPP,
+- do ročního zúčtování se zahrnují jen měsíce s doloženým prohlášením,
+- pro samostatnou zálohu se používá potvrzení 25 5460/A vzor 13.
 
-Rozhoduje měsíc, za který se mzda zúčtovává: prosincová mzda 2026 vyplacená
-v lednu 2027 se ještě daní srážkou.
+Prosincová mzda 2026 vyplacená v lednu 2027 se řídí pravidly roku 2026.
+Pokud z ní byla v lednu sražena srážková daň, uveďte ji do DPSVD2 za rok 2027.
 
 **Souběhy.** Jedna osoba může mít souběžně např. HPP a DPP nebo pracovní poměr
 a odměnu za výkon funkce. V aktivní práci je právě jeden vztah primární. Každý

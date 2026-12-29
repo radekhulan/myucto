@@ -49,9 +49,11 @@ final class AttendancePersonMatcher
     {
         $employments = $this->imports->employmentsInPeriod($supplierId, $periodStart, $periodEnd);
         $byEmployment = [];
+        $byNumber = [];
         $byEmployee = [];
         foreach ($employments as $employment) {
             $byEmployment[$employment['employment_id']] = $employment;
+            $byNumber[self::numberKey($employment['code'])][] = $employment;
             $byEmployee[$employment['employee_id']][] = $employment;
         }
         $nameIndex = [];
@@ -66,7 +68,8 @@ final class AttendancePersonMatcher
         $persons = $this->withIdentityKeys($supplierId, $persons);
         $facts = $this->imports->identityFacts($supplierId, array_keys($byEmployee));
 
-        foreach ($persons as &$person) {
+        $assignments = [];
+        foreach ($persons as $index => &$person) {
             $warnings = [];
             $invalidBirthNumber = (bool) ($person['_birth_number_invalid'] ?? false);
             if ($person['_number_ambiguous'] ?? false) {
@@ -75,6 +78,7 @@ final class AttendancePersonMatcher
             $person['match'] = $this->matchOne(
                 $person,
                 $byEmployment,
+                $byNumber,
                 $byEmployee,
                 $nameIndex,
                 $links,
@@ -82,6 +86,18 @@ final class AttendancePersonMatcher
                 $period,
                 $warnings,
             );
+            $match = $person['match'];
+            if (isset($match['employment_id'])) {
+                $employment = $byEmployment[$match['employment_id']];
+                $types = self::relationTypes((string) ($person['relation_label'] ?? ''));
+                if ($types !== [] && !in_array($employment['relation_type'], $types, true)) {
+                    $person['match'] = $this->conflict("Druh vztahu v podkladech neodpovídá vztahu {$employment['code']}. Vyberte vztah ručně.");
+                } else {
+                    $assignments[$match['employment_id']][] = $index;
+                }
+            } elseif (($person['_parallel'] ?? false) && $match['status'] === 'not_found') {
+                $person['match'] = $this->conflict('V podkladech je více druhů vztahů téhož jména. Zkontrolujte osobu a přiřaďte jednotlivé vztahy ručně.');
+            }
             // Neplatné RČ zastaví založení osoby (kontrola modulo 11). U osoby,
             // kterou import nenašel a musel by ji založit, je to chyba řádku,
             // ne jen upozornění: účetní ji má vidět v náhledu, ne až ve výsledku.
@@ -103,6 +119,16 @@ final class AttendancePersonMatcher
             $person['warnings'] = array_values(array_unique([...$person['warnings'], ...$warnings]));
         }
         unset($person);
+        foreach ($assignments as $employmentId => $indexes) {
+            if (count($indexes) < 2) {
+                continue;
+            }
+            $message = "Na pracovní vztah {$byEmployment[$employmentId]['code']} míří více osob z podkladů. Přiřaďte je ručně.";
+            foreach ($indexes as $index) {
+                $persons[$index]['match'] = $this->conflict($message);
+                $persons[$index]['errors'][] = $message;
+            }
+        }
 
         return [
             'persons' => $persons,
@@ -191,7 +217,12 @@ final class AttendancePersonMatcher
     public static function birthNumberDisagreement(array $person, int $employeeId, array $facts): ?string
     {
         if (!is_string($person['_birth_hash'] ?? null)) {
-            return null;
+            $birthDate = $person['_birth_date'] ?? null;
+            $stored = $facts[$employeeId]['birth_date'] ?? null;
+
+            return is_string($birthDate) && is_string($stored) && $stored !== $birthDate
+                ? 'má v evidenci jiné datum narození než v podkladech'
+                : null;
         }
         if (in_array($employeeId, $person['_birth_employees'] ?? [], true)) {
             return null;
@@ -224,6 +255,7 @@ final class AttendancePersonMatcher
     private function matchOne(
         array $person,
         array $byEmployment,
+        array $byNumber,
         array $byEmployee,
         array $nameIndex,
         array $links,
@@ -238,13 +270,10 @@ final class AttendancePersonMatcher
         $numberLink = $numberUsable
             ? ($links[PayrollImportLinkRepository::key(PayrollImportLinkRepository::KIND_PERSONAL_NUMBER, $personalNumber)] ?? null)
             : null;
-        $byCode = $numberUsable
-            ? array_values(array_filter(
-                $byEmployment,
-                static fn (array $employment): bool => mb_strtolower($employment['code'], 'UTF-8')
-                    === mb_strtolower($personalNumber, 'UTF-8'),
-            ))
-            : [];
+        $byCode = $numberUsable ? ($byNumber[self::numberKey($personalNumber)] ?? []) : [];
+        if (isset($person['_identity_conflict'])) {
+            return $this->conflict($person['_identity_conflict']);
+        }
 
         $birthEmployees = is_string($person['_birth_hash'] ?? null) ? ($person['_birth_employees'] ?? []) : [];
         if ($birthEmployees !== []) {
@@ -280,6 +309,10 @@ final class AttendancePersonMatcher
             }
             if (!isset($byEmployment[$link['employment_id']])) {
                 $warnings[] = "Uložená vazba osoby míří na pracovní vztah, který v období {$period} neplatí; nepoužila se.";
+                continue;
+            }
+            if ($kind === PayrollImportLinkRepository::KIND_NAME
+                && ($byCode !== [] || count($nameIndex[$nameKey] ?? []) > 1 || count($byEmployee[$link['employee_id']] ?? []) > 1)) {
                 continue;
             }
             $disagreement = self::birthNumberDisagreement($person, (int) $link['employee_id'], $facts);
@@ -401,7 +434,7 @@ final class AttendancePersonMatcher
      */
     private static function narrow(array $candidates, array $relationTypes, string $personalNumber = ''): array
     {
-        if (count($candidates) < 2) {
+        if (count($candidates) < 2 || count(array_unique(array_column($candidates, 'employee_id'))) > 1) {
             return $candidates;
         }
         // Osobní číslo z podkladů, které je přesně kódem jednoho z vztahů osoby, rozhodne
@@ -423,11 +456,11 @@ final class AttendancePersonMatcher
             static fn (array $employment): bool => in_array($employment['relation_type'], $relationTypes, true),
         ));
 
-        return count($narrowed) === 1 ? $narrowed : $candidates;
+        return $narrowed !== [] ? $narrowed : $candidates;
     }
 
     /** @return list<string> */
-    private static function relationTypes(string $label): array
+    public static function relationTypes(string $label): array
     {
         $label = AttendanceText::normalize($label);
         if ($label === '') {

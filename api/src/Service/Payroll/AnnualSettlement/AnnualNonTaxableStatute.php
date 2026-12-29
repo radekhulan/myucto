@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\AnnualSettlement;
 
+use MyInvoice\Service\Tax\TaxConstants;
+
 /**
  * Limity nezdanitelných částí základu daně (§ 15 ZDP) tak, jak stojí v zákoně.
  *
  * Nejsou v rulesetu ze stejného důvodu jako lhůty v {@see AnnualSettlementStatute}:
  * jsou to pevná čísla zákona, ne ročníkové parametry mezd. Platí ve znění od
  * zdaňovacího období 2024 (společný limit 48 000 Kč pro produkty spoření na stáří
- * i pojištění dlouhodobé péče, strop darů 15 %). Pro starší rok vrací výjimku —
+ * i pojištění dlouhodobé péče). Pro starší rok vrací výjimku —
  * dřívější znění měla jiné limity a zúčtování za ně modul nedělá.
  *
  * Bytová potřeba obstaraná před 1. 1. 2021 má podle přechodného ustanovení
@@ -27,9 +29,6 @@ final class AnnualNonTaxableStatute
 
     /** § 15 odst. 1: „přesáhne 2 % ze základu daně". */
     public const DONATION_MINIMUM_PERCENT = 2;
-
-    /** § 15 odst. 1: „V úhrnu lze odečíst nejvýše 15 % ze základu daně". */
-    public const DONATION_MAXIMUM_PERCENT = 15;
 
     /** § 15 odst. 1: hodnota jednoho odběru krve nebo jejích složek. */
     public const BLOOD_DONATION_VALUE_MINOR_UNITS = 300_000;
@@ -48,6 +47,11 @@ final class AnnualNonTaxableStatute
 
     /** § 15 odst. 6: produkty spoření na stáří a pojištění dlouhodobé péče v úhrnu. */
     public const RETIREMENT_AND_CARE_LIMIT_MINOR_UNITS = 4_800_000;
+
+    public static function donationMaximumPercent(int $taxYear): int
+    {
+        return (int) round(TaxConstants::forYear($taxYear)['donation_cap_fo_pct'] * 100);
+    }
 
     public static function assertSupportedYear(int $taxYear): void
     {
@@ -70,13 +74,13 @@ final class AnnualNonTaxableStatute
     }
 
     /** @return array<string,mixed> */
-    public static function toArray(): array
+    public static function toArray(int $taxYear): array
     {
         return [
             'source' => AnnualSettlementStatute::SOURCE,
             'donation_minimum_minor_units' => self::DONATION_MINIMUM_MINOR_UNITS,
             'donation_minimum_percent' => self::DONATION_MINIMUM_PERCENT,
-            'donation_maximum_percent' => self::DONATION_MAXIMUM_PERCENT,
+            'donation_maximum_percent' => self::donationMaximumPercent($taxYear),
             'blood_donation_value_minor_units' => self::BLOOD_DONATION_VALUE_MINOR_UNITS,
             'organ_donation_value_minor_units' => self::ORGAN_DONATION_VALUE_MINOR_UNITS,
             'stem_cell_donation_value_minor_units' => self::STEM_CELL_DONATION_VALUE_MINOR_UNITS,

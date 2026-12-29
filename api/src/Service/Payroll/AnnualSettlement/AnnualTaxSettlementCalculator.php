@@ -67,26 +67,8 @@ use MyInvoice\Service\Payroll\IncomeTax\TaxIntegerMath;
  * stejně jako u vlastních kumulací. Povinné jsou přesto, protože je § 38ch
  * odst. 3 jmenuje jako podmínku PROVEDENÍ, ne jako vstup výpočtu.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * Co se sem ZÁMĚRNĚ nepočítá
- * ─────────────────────────────────────────────────────────────────────────────
- * Srážková daň podle § 6 odst. 4 za zdaňovací období DO ROKU 2026. Je to
- * samostatný základ daně a do ročního zúčtování nevstupuje — § 38k odst. 7
- * věta druhá umožňuje ji do zúčtování zahrnout jen tehdy, prokáže-li poplatník
- * rozhodné skutečnosti a učiní prohlášení do 15. února. Modul takový úkon
- * neeviduje, takže se srážková daň v ročním zúčtování nechává stranou a nese
- * se jen jako doložený údaj.
- *
- * Od zdaňovacího období 2027 je to naopak: příjmy podle § 6 odst. 4 jsou
- * samostatným základem ZÁLOHY a § 38ch odst. 4 ZDP (zák. č. 360/2025 Sb.)
- * počítá daň „z úhrnu mezd, vyjma příjmů podle § 6 odst. 4 plynoucích od
- * jiného plátce daně". Vyjmuté jsou tedy jen příjmy od JINÉHO plátce; vlastní
- * příjmy podle § 6 odst. 4 do úhrnu patří a sražené zálohy z nich se započtou
- * (§ 38k odst. 7 věta druhá: „… a to i v případě příjmů podle § 6 odst. 4
- * plynoucích od tohoto plátce daně"). Podmínku prohlášení podle § 38k odst. 4
- * a 5 do 15. února splňuje každé roční zúčtování, protože bez ní se vůbec
- * neprovede (§ 38ch odst. 1). Potvrzení od předchozích plátců příjmy podle
- * § 6 odst. 4 nenesou, takže se v nich nic nevyjímá.
+ * Příjmy podle § 6 odst. 4 zahrnuje jen plátce, u kterého je pro dané
+ * měsíce doloženo dodatečné prohlášení podle § 38k odst. 7.
  */
 final class AnnualTaxSettlementCalculator
 {
@@ -136,17 +118,11 @@ final class AnnualTaxSettlementCalculator
         //    už výše shodila výpočet na překážku.
         $external = $this->externalTotals($input);
 
-        // 0b. Vlastní příjmy podle § 6 odst. 4 od roku 2027 (viz hlavička):
-        //     do úhrnu mezd, sražená záloha do úhrnu záloh.
-        $separate = SeparateTaxBaseRegime::forTaxYear($input->taxYear)->isAdvance()
-            ? [
-                'base_minor_units' => $input->withholdingBaseMinorUnits,
-                'advance_tax_minor_units' => $input->withholdingTaxMinorUnits,
-            ]
-            : null;
+        $separate = $input->declaredIncome;
+        $ownTax = TaxIntegerMath::add($input->advanceTaxMinorUnits, $separate?->taxMinorUnits ?? 0);
         $ownBase = TaxIntegerMath::add(
             $input->advanceBaseMinorUnits,
-            $separate['base_minor_units'] ?? 0,
+            $separate?->baseMinorUnits ?? 0,
         );
 
         // 1. Základ daně (§ 16 odst. 2) — po odečtení nezdanitelných částí
@@ -317,15 +293,10 @@ final class AnnualTaxSettlementCalculator
         // kterou § 35c odst. 4 popisuje. Ř. 1 potvrzení naopak srážkově zdaněné
         // příjmy obsahovat MŮŽE, a práh by pak vyšel splněný tam, kde splněný
         // není. Na obou stranách se proto sčítá zálohový základ (ř. 5).
-        //
-        // Od roku 2027 příjmy podle § 6 odst. 4 nejsou „příjmy, z nichž je daň
-        // vybírána srážkou podle zvláštní sazby", takže je § 35c odst. 4 věta
-        // druhá z rozhodného příjmu nevylučuje — patří k němu stejně jako do
-        // úhrnu mezd výše.
         $qualifyingIncome = TaxIntegerMath::add(
             TaxIntegerMath::add(
                 $input->bonusQualifyingIncomeMinorUnits,
-                $separate['base_minor_units'] ?? 0,
+                $separate?->baseMinorUnits ?? 0,
             ),
             $external['advance_base_minor_units'],
         );
@@ -344,13 +315,7 @@ final class AnnualTaxSettlementCalculator
             : 0;
 
         // 5. Rozdíl na dani.
-        $advanceTax = TaxIntegerMath::add(
-            TaxIntegerMath::add(
-                $input->advanceTaxMinorUnits,
-                $separate['advance_tax_minor_units'] ?? 0,
-            ),
-            $external['advance_tax_minor_units'],
-        );
+        $advanceTax = TaxIntegerMath::add($ownTax, $external['advance_tax_minor_units']);
         $taxDifference = $advanceTax - $taxAfterAllCredits;
 
         // 6. Rozdíl na daňovém bonusu.
@@ -409,8 +374,8 @@ final class AnnualTaxSettlementCalculator
                 'rates' => $rates->toArray(),
                 'statute_source' => AnnualSettlementStatute::SOURCE,
                 'completed_months' => $input->completedMonths,
-                'advance_base_minor_units' => $input->advanceBaseMinorUnits,
-                'advance_tax_minor_units' => $input->advanceTaxMinorUnits,
+                'advance_base_minor_units' => $ownBase,
+                'advance_tax_minor_units' => $ownTax,
                 'monthly_credits_minor_units' =>
                     $input->appliedNonRefundableCreditsMinorUnits,
                 'monthly_child_credit_minor_units' =>
@@ -427,11 +392,12 @@ final class AnnualTaxSettlementCalculator
                 'total_bonus_qualifying_income_minor_units' => $qualifyingIncome,
                 'withholding_base_minor_units' => $input->withholdingBaseMinorUnits,
                 'withholding_tax_minor_units' => $input->withholdingTaxMinorUnits,
-                // Jen od roku 2027 — stopa za rok 2026 a dřív zůstává bajtově stejná.
                 ...($separate !== null
                     ? ['separate_base_included' => [
-                        'regime' => SeparateTaxBaseRegime::SeparateAdvance->value,
-                        ...$separate,
+                        'regime' => SeparateTaxBaseRegime::forTaxYear($input->taxYear)->value,
+                        'base_minor_units' => $separate->baseMinorUnits,
+                        'advance_tax_minor_units' => $separate->taxMinorUnits,
+                        'months' => $separate->months,
                     ]]
                     : []),
                 'rate_steps' => [

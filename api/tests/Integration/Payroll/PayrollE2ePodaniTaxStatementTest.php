@@ -164,7 +164,8 @@ final class PayrollE2ePodaniTaxStatementTest extends TestCase
         foreach ($dps['months'] as $row) {
             $withholding[$row['month']] = $row['tax_due_minor'];
         }
-        self::assertSame([1 => 120_000, 3 => 165_000], $withholding);
+        self::assertSame([2 => 120_000, 4 => 165_000], $withholding);
+        self::assertSame($withholding, array_column($dps['months'], 'remitted_minor', 'month'));
         self::assertSame(285_000, $dps['total']['tax_due_minor']);
         self::assertSame(285_000, $dps['total']['remitted_minor'] ?? null, CanonicalJson::encode($dps['total']));
 

@@ -27,11 +27,12 @@ final readonly class AnnualNonTaxableDeductions
         /** § 35 odst. 4 — uplatňovaná sleva; do výše daně ji krátí až výpočet zúčtování. */
         public int $enforcementCreditClaimedMinorUnits,
         public array $claimedByKind,
+        private int $taxYear,
     ) {}
 
-    public static function none(): self
+    public static function none(int $taxYear): self
     {
-        return new self(0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, []);
+        return new self(0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, [], $taxYear);
     }
 
     public function totalMinorUnits(): int
@@ -43,7 +44,7 @@ final readonly class AnnualNonTaxableDeductions
     public function toArray(): array
     {
         return [
-            'statute' => AnnualNonTaxableStatute::toArray(),
+            'statute' => AnnualNonTaxableStatute::toArray($this->taxYear),
             'claimed_by_kind' => $this->claimedByKind,
             'donation' => [
                 'claimed_minor_units' => $this->donationClaimedMinorUnits,

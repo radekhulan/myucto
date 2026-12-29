@@ -7,12 +7,15 @@ namespace MyInvoice\Tests\Unit\Payroll\AnnualSettlement;
 use DateTimeImmutable;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementAnnualClaims;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementBlocker;
+use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementChildMonths;
+use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementCreditMonths;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementEligibility;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementFilingObligation;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementPriorEmployers;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementRequest;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementRequestStatus;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementStatute;
+use MyInvoice\Service\Payroll\IncomeTax\TaxCreditKind;
 use MyInvoice\Service\Payroll\IncomeTax\TaxDeclarationStatus;
 use MyInvoice\Service\Payroll\IncomeTax\TaxResidence;
 use PHPUnit\Framework\TestCase;
@@ -213,7 +216,7 @@ final class AnnualSettlementEligibilityTest extends TestCase
             )),
         );
         self::assertSame([], $this->evaluate(
-            $this->complete(),
+            $this->complete(requestedOn: new DateTimeImmutable('2027-01-01')),
             today: new DateTimeImmutable(sprintf('%04d-01-01 00:00:00', self::YEAR + 1)),
         ));
     }
@@ -231,15 +234,65 @@ final class AnnualSettlementEligibilityTest extends TestCase
         ));
     }
 
-    /** § 38g odst. 2: nerezident si přiznání podává sám. */
-    public function testNonResidentBlocks(): void
+    public function testMarchPayrollProcessedInAprilAfterChangeToSection38ch(): void
     {
-        $blockers = self::codes($this->evaluate(
-            $this->complete(),
-            residence: TaxResidence::NonResident,
-        ));
+        self::assertContains(AnnualSettlementBlocker::SettlementDeadlinePassed,
+            $this->evaluate($this->complete(year: 2026), today: new DateTimeImmutable('2027-04-01')));
+        self::assertSame([], $this->evaluate($this->complete(year: 2027), today: new DateTimeImmutable('2028-04-03')));
+        self::assertContains(AnnualSettlementBlocker::SettlementDeadlinePassed,
+            $this->evaluate($this->complete(year: 2027), today: new DateTimeImmutable('2028-04-21')));
+    }
 
-        self::assertSame([AnnualSettlementBlocker::NonResident->value], $blockers);
+    public function testCannotSettleBeforeRequestOrReceiptOfPriorDocuments(): void
+    {
+        $request = $this->complete(
+            prior: AnnualSettlementPriorEmployers::AllDocumented,
+            priorReceivedOn: new DateTimeImmutable('2027-02-11'),
+        );
+        self::assertSame(
+            ['prior_employer_documents_missing', 'request_date_in_future'],
+            self::codes($this->evaluate($request, today: new DateTimeImmutable('2027-02-09'))),
+        );
+        self::assertSame(
+            ['prior_employer_documents_missing'],
+            self::codes($this->evaluate($request, today: new DateTimeImmutable('2027-02-10'))),
+        );
+        self::assertSame([], $this->evaluate($request, today: new DateTimeImmutable('2027-02-11')));
+    }
+
+    public function testNonResidentMayClaimTaxpayerCreditAndFrom2027StudentCredit(): void
+    {
+        foreach ([2026, 2027] as $year) {
+            $credits = [new AnnualSettlementCreditMonths(TaxCreditKind::Taxpayer, 12)];
+            if ($year === 2027) {
+                $credits[] = new AnnualSettlementCreditMonths(TaxCreditKind::Student, 5);
+                $credits[] = new AnnualSettlementCreditMonths(TaxCreditKind::StudentDoctoral, 7);
+            }
+            self::assertSame([], (new AnnualSettlementEligibility())->evaluate(
+                $this->complete(year: $year),
+                TaxDeclarationStatus::Signed,
+                TaxResidence::NonResident,
+                new DateTimeImmutable(($year + 1) . '-03-01'),
+                [], $credits,
+            ));
+        }
+    }
+
+    public function testNonResidentCannotClaimRestrictedCreditsOrDeductionsInSettlement(): void
+    {
+        foreach ([
+            [[new AnnualSettlementCreditMonths(TaxCreditKind::DisabilityBasic, 10)], [], AnnualSettlementAnnualClaims::None],
+            [[], [new AnnualSettlementChildMonths('D1', 1, 2, 0)], AnnualSettlementAnnualClaims::None],
+            [[], [], AnnualSettlementAnnualClaims::Present],
+        ] as [$credits, $children, $claims]) {
+            self::assertContains(AnnualSettlementBlocker::NonResident, (new AnnualSettlementEligibility())->evaluate(
+                $this->complete(claims: $claims),
+                TaxDeclarationStatus::Signed,
+                TaxResidence::NonResident,
+                new DateTimeImmutable('2027-03-01'),
+                [], $credits, $children,
+            ));
+        }
     }
 
     /** Překážky se vracejí VŠECHNY najednou, ne jen ta první nalezená. */
@@ -284,13 +337,14 @@ final class AnnualSettlementEligibilityTest extends TestCase
         ?string $filingReason = null,
         AnnualSettlementAnnualClaims $claims = AnnualSettlementAnnualClaims::None,
         ?string $claimsNote = null,
+        int $year = self::YEAR,
     ): AnnualSettlementRequest {
         if ($status === AnnualSettlementRequestStatus::Requested && $requestedOn === null) {
-            $requestedOn = new DateTimeImmutable(sprintf('%04d-02-10', self::YEAR + 1));
+            $requestedOn = new DateTimeImmutable(sprintf('%04d-02-10', $year + 1));
         }
 
         return new AnnualSettlementRequest(
-            self::YEAR,
+            $year,
             $status,
             $requestedOn,
             $evidence,

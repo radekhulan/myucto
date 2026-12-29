@@ -267,7 +267,7 @@ final readonly class PayrollRegistrationSubmissionService
         // Povinnost a lhůta vznikají mimo transakci podání a nezávisle na tom,
         // jestli se podání povede připravit. Kdyby vznikaly až spolu s ním,
         // neúspěšná příprava by po sobě nenechala ani stopu po termínu.
-        $context = $this->requireContext($supplierId, $employmentId, $environment);
+        $context = $this->requireContext($supplierId, $employmentId, $environment, $eventId === null);
         $problems = [];
         if ($eventId === null) {
             $problem = $this->registerEmployerObligation(
@@ -656,7 +656,7 @@ final readonly class PayrollRegistrationSubmissionService
         bool $fullRegistrationRequested = false,
         bool $startNotKnownInAdvance = false,
     ): array {
-        $context = $this->requireContext($supplierId, $employmentId, $environment);
+        $context = $this->requireContext($supplierId, $employmentId, $environment, $eventId === null);
         $event = $eventId === null
             ? null
             : $this->events->load(
@@ -677,8 +677,16 @@ final readonly class PayrollRegistrationSubmissionService
         );
         // Dohlášení údajů jde i za vztah, který už skončil: do 10009 patří den
         // odeslání, identita se ale čte ke dni skončení (dál vztah neexistuje).
-        $sourceOn = $effectiveOn;
-        if ($event !== null
+        $sourceOn = isset($context['pre_registration_start_on'])
+            ? $context['start_date'] ?? $effectiveOn
+            : $effectiveOn;
+        if (($event['interaction'] ?? null) === 'correction') {
+            $sourceOn = PayrollRegistrationEventService::correctionSourceOn(
+                $effectiveOn,
+                $context['actual_start_date'] ?? $context['start_date'],
+                $context['end_date'],
+            );
+        } elseif ($event !== null
             && is_string($context['end_date'] ?? null)
             && $effectiveOn > $context['end_date']
         ) {
@@ -735,7 +743,7 @@ final readonly class PayrollRegistrationSubmissionService
                 $context,
                 $submissionId,
                 $agenda,
-                $effectiveOn,
+                $sourceOn,
             ),
             $source,
         );
@@ -778,14 +786,10 @@ final readonly class PayrollRegistrationSubmissionService
             $employmentId,
             $interaction,
         );
-        $preRegistration = $this->acceptedPreRegistrationFiling(
-            $supplierId,
-            $environment,
-            $employmentId,
-            $interaction,
-        );
+        $preRegistration = $interaction->interaction === 'full_registration_after_p1'
+            ? $this->acceptedPreRegistrationFiling($supplierId, $environment, $employmentId)
+            : null;
         if ($preRegistration !== null
-            && $interaction->interaction === 'full_registration_after_p1'
             && $preRegistration->startIsTooLate($effectiveOn)
         ) {
             throw new PayrollRegistrationXmlException(
@@ -844,9 +848,6 @@ final readonly class PayrollRegistrationSubmissionService
             $effectiveOn,
             $event,
             $referencedGuid,
-            $interaction->interaction === 'pre_registration_no_show'
-                ? $preRegistration?->variableSymbol
-                : null,
             $specVersion,
         );
         $xml = $this->serializer->serialize($payload);
@@ -1031,17 +1032,12 @@ final readonly class PayrollRegistrationSubmissionService
         string $effectiveOn,
         ?array $event,
         ?string $referencedFormGuid = null,
-        ?string $preRegistrationVariableSymbol = null,
         JmhzSpecVersion $specVersion = JmhzSpecVersion::V2026,
     ): PayrollRegistrationXmlPayload {
         $eventEmployer = is_array($event['employer'] ?? null)
             ? $event['employer']
             : null;
-        // PREZEC P2 nese stejný variabilní symbol jako přijatá P1 (PREZEC
-        // Předregistrace 1.4, atribut 10221), ne ten, který zaměstnavatel
-        // eviduje dnes.
-        $variableSymbol = $preRegistrationVariableSymbol
-            ?? $eventEmployer['variable_symbol']
+        $variableSymbol = $eventEmployer['variable_symbol']
             ?? $context['employer_variable_symbol'];
         if (!is_string($variableSymbol) || $variableSymbol === '') {
             // Výjimka zůstává, přestože jde o neúplný vstup: tahle metoda
@@ -1194,14 +1190,7 @@ final readonly class PayrollRegistrationSubmissionService
         int $supplierId,
         string $environment,
         int $employmentId,
-        PayrollRegistrationInteraction $interaction,
     ): ?PayrollPreRegistrationFiling {
-        if (!in_array($interaction->interaction, [
-            'pre_registration_no_show',
-            'full_registration_after_p1',
-        ], true)) {
-            return null;
-        }
         $artifactId = $this->registrations->acceptedFilingArtifactId(
             $supplierId,
             $environment,
@@ -1826,13 +1815,14 @@ final readonly class PayrollRegistrationSubmissionService
      *   relation_type:string,start_date:?string,actual_start_date:?string,
      *   end_date:?string,employer_name:string,
      *   employer_variable_symbol:?string,cssz_workplace_code:?string,
-     *   is_first_employment:bool
+     *   is_first_employment:bool,pre_registration_start_on?:string
      * }
      */
     private function requireContext(
         int $supplierId,
         int $employmentId,
         string $environment,
+        bool $baseFiling = false,
     ): array {
         // Vnitřní pojistka, ne hláška pro účetní: obě id validuje akce
         // regulárním výrazem `^[1-9][0-9]*$`, přes API sem nula nedojde.
@@ -1856,13 +1846,21 @@ final readonly class PayrollRegistrationSubmissionService
             );
         }
 
+        if ($baseFiling && $context['status'] === 'no_show') {
+            $p1 = $this->acceptedPreRegistrationFiling($supplierId, $environment, $employmentId);
+            if ($p1 !== null) {
+                $context['pre_registration_start_on'] = $p1->expectedStartOn;
+                $context['employer_variable_symbol'] = $p1->variableSymbol;
+            }
+        }
+
         return $context;
     }
 
     /** @param array<string,mixed> $context */
     private function effectiveDate(array $context): string
     {
-        $date = $context['actual_start_date'] ?? $context['start_date'];
+        $date = $context['pre_registration_start_on'] ?? $context['actual_start_date'] ?? $context['start_date'];
         if (!is_string($date) || $date === '') {
             // Výjimka zůstává, přestože jde o neúplný vstup: datum nástupu je
             // rozhodný den celé registrace — bez něj se nespočítá lhůta ani

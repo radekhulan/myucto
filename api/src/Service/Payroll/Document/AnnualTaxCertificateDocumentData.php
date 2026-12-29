@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Document;
 
+use MyInvoice\Service\Payroll\AnnualSettlement\AnnualNonTaxableStatute;
 use MyInvoice\Service\Payroll\IncomeTax\EuropeanEconomicAreaCountries;
+use MyInvoice\Service\Payroll\IncomeTax\SeparateTaxBaseRegime;
+use MyInvoice\Service\Payroll\IncomeTax\StudentTaxCredit;
 
 final readonly class AnnualTaxCertificateDocumentData
 {
@@ -84,6 +87,7 @@ final readonly class AnnualTaxCertificateDocumentData
          * @var ?array<string,mixed>
          */
         public ?array $carriedOver = null,
+        public array $studentMonths = [],
     ) {
         if (preg_match('/^[a-f0-9]{64}$/D', $sourceSnapshotSha256) !== 1) {
             throw new \InvalidArgumentException(
@@ -277,17 +281,22 @@ final readonly class AnnualTaxCertificateDocumentData
         }
         self::childTaxBenefits($childTaxBenefits, $kind);
         self::disabilityTaxCredits($disabilityTaxCredits, $kind);
-        $annualSettlementPerformed = self::annualSettlement(
+        if ($studentMonths !== [] && ($taxYear < (int) substr(StudentTaxCredit::EFFECTIVE_FROM, 0, 4)
+            || $kind !== PayrollDocumentKind::TaxableIncomeAdvanceCertificate
+            || $studentMonths !== array_values(array_intersect($taxDeclarationSignedMonths, $studentMonths))
+        )) {
+            throw new \InvalidArgumentException('Měsíce studia neodpovídají podepsanému prohlášení.');
+        }
+        self::annualSettlement(
             $annualSettlement,
             $kind,
         );
         if ($isNonresident
             && ($childTaxBenefits !== []
-                || $disabilityTaxCredits !== []
-                || $annualSettlementPerformed)
+                || $disabilityTaxCredits !== [])
         ) {
             throw new \InvalidArgumentException(
-                'Nerezident nesmí mít na potvrzení rezidentské slevy ani roční zúčtování.',
+                'Nerezident nesmí mít na potvrzení rezidentské slevy.',
             );
         }
         if ($isCzechResident && $nonresidentInsuranceMinorUnits !== null) {
@@ -337,7 +346,8 @@ final readonly class AnnualTaxCertificateDocumentData
                 'Skutečně vyplacený příjem není plně doložen.',
             );
         }
-        if ($kind === PayrollDocumentKind::TaxableIncomeAdvanceCertificate
+        $separateAdvance = SeparateTaxBaseRegime::forTaxYear($taxYear)->isAdvance();
+        if (($kind === PayrollDocumentKind::TaxableIncomeAdvanceCertificate || $separateAdvance)
             && $withholdingTaxMinorUnits !== 0
         ) {
             throw new \InvalidArgumentException(
@@ -345,10 +355,10 @@ final readonly class AnnualTaxCertificateDocumentData
             );
         }
         if ($kind === PayrollDocumentKind::TaxableIncomeWithholdingCertificate
-            && ($advanceTaxMinorUnits !== 0 || $taxBonusMinorUnits !== 0)
+            && ((!$separateAdvance && $advanceTaxMinorUnits !== 0) || $taxBonusMinorUnits !== 0)
         ) {
             throw new \InvalidArgumentException(
-                'Srážkové potvrzení nesmí obsahovat zálohu ani daňový bonus.',
+                'Částky daně nebo bonusu neodpovídají formuláři 5460/A.',
             );
         }
         if ($advanceTaxMinorUnits > $paidIncomeMinorUnits
@@ -475,6 +485,7 @@ final readonly class AnnualTaxCertificateDocumentData
             ),
             'child_tax_benefits' => $this->childTaxBenefits,
             'disability_tax_credits' => $this->disabilityTaxCredits,
+            'student_months_label' => implode(', ', self::monthRanges($this->studentMonths)),
             'annual_settlement' => self::annualSettlementTemplate(
                 $this->annualSettlement,
             ),
@@ -696,11 +707,14 @@ final readonly class AnnualTaxCertificateDocumentData
             );
         }
         foreach ($products as $amount) {
-            if (!is_int($amount) || $amount !== 0) {
+            if (!is_int($amount) || $amount < 0 || $amount % 100 !== 0) {
                 throw new \InvalidArgumentException(
-                    'Nenulový odpočet produktu vyžaduje podporovaný roční nárok.',
+                    'Odpočet produktu musí být nezáporný a v celých korunách.',
                 );
             }
+        }
+        if (array_sum($products) > AnnualNonTaxableStatute::RETIREMENT_AND_CARE_LIMIT_MINOR_UNITS) {
+            throw new \InvalidArgumentException('Odpočty podporovaných produktů přesahují společný limit.');
         }
 
         return [

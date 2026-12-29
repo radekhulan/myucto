@@ -5609,7 +5609,7 @@ final class JmhzScenario1ControlEvaluator
             351 => $this->deferredIncomePeriodsByType2027($projection),
             362 => $this->deferredIncomeSingleEldpPeriod2027($projection),
             363 => $this->deferredIncomeAfterTerminationHasNoDays2027($projection),
-            366 => $this->studentCreditEligibility2027($projection),
+            366 => $this->studentCreditEligibility2027($projection, $context),
             370 => $this->savingsContributionWithinLimit2027($projection, $context),
             378 => $this->bonusTopUpWithoutChildCredit2027($projection),
             379 => $this->monthlyCreditLimits2027($projection),
@@ -6024,11 +6024,13 @@ final class JmhzScenario1ControlEvaluator
      *
      * @return list<JmhzControlVerdict>
      */
-    private function studentCreditEligibility2027(JmhzAttributeProjection $projection): array
-    {
+    private function studentCreditEligibility2027(
+        JmhzAttributeProjection $projection,
+        JmhzControlContext $context,
+    ): array {
         $monthStart = self::calendarDay($this->periodStart($projection));
 
-        return $this->perForm($projection, static function (JmhzAttributeScope $form) use ($monthStart): ?string {
+        return $this->perForm($projection, static function (JmhzAttributeScope $form) use ($monthStart, $context): ?string {
             $credit = $form->integer('10565');
             if ($credit === null || $credit <= 0) {
                 return null;
@@ -6036,7 +6038,7 @@ final class JmhzScenario1ControlEvaluator
             if ($form->boolean('10419') !== true) {
                 return 'Slevu na studenta lze uplatnit jen s podepsaným prohlášením poplatníka (10419).';
             }
-            $birthDate = self::calendarDay($form->value('10056'));
+            $birthDate = self::calendarDay($form->value('10056') ?? $context->studentBirthDate($form));
             if ($birthDate === null || $monthStart === null) {
                 return 'Pro kontrolu věku studenta chybí platné datum narození (10056).';
             }

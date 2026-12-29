@@ -10,6 +10,17 @@ use PDO;
 
 final class PayrollRegistrationIdentityRepository
 {
+    public const CANDIDATE_HAS_ID_PPV_SQL = 'EXISTS (
+        SELECT 1
+          FROM payroll_employment_external_ids external_id
+         WHERE external_id.supplier_id = employment.supplier_id
+           AND external_id.environment = ?
+           AND external_id.employment_id = employment.id
+           AND external_id.identifier_type = "id_ppv"
+           AND (external_id.valid_to IS NULL
+                OR employment.end_date BETWEEN external_id.valid_from AND external_id.valid_to)
+    )';
+
     public function __construct(private readonly Connection $db) {}
 
     /**

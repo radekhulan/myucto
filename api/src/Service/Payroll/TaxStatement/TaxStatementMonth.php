@@ -46,6 +46,7 @@ final readonly class TaxStatementMonth
         public int $remittedWithholdingMinor,
         public bool $hasApprovedRun,
         public bool $takenOver = false,
+        public int $declarationLinkedMinor = 0,
     ) {
         if ($month < 1 || $month > 12) {
             throw new \InvalidArgumentException('Měsíc vyúčtování musí být 1 až 12.');
@@ -55,6 +56,7 @@ final readonly class TaxStatementMonth
             'úhrn záloh na daň' => $advanceTaxMinor,
             'úhrn měsíčních bonusů' => $monthlyBonusMinor,
             'úhrn srážkové daně' => $withholdingTaxMinor,
+            'část daně s dodatečným prohlášením' => $declarationLinkedMinor,
             'přeplatek z ročního zúčtování' => $annualOverpaymentMinor,
             'doplatek na daňovém bonusu' => $annualBonusTopUpMinor,
         ] as $label => $value) {

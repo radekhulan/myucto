@@ -60,6 +60,7 @@ import { useSubmissionEnvironment } from '@/composables/useSubmissionEnvironment
 
 const props = defineProps<{
   employmentId: number
+  testRegistration?: boolean
   personId?: number
   healthInsurerEffectiveFrom?: string
   canWrite: boolean
@@ -108,13 +109,14 @@ const showXml = ref(false)
  * uživatele): po obnovení stránky se vrací produkce. Ručně zvolený Test je
  * zato zřetelně vidět u tlačítek i v oznámení pod hlavičkou.
  */
-const environment = ref<PayrollJmhzTransportEnvironment>('production')
+const environment = ref<PayrollJmhzTransportEnvironment>(props.testRegistration ? 'test' : 'production')
 const { testAllowed: submissionTestAllowed } = useSubmissionEnvironment(environment)
 const transport =ref<PayrollJmhzTransportPoll | null>(null)
 const transportBusy = ref<'send' | 'poll' | 'close' | 'reprepare' | null>(null)
 /** Odeslání odmítlo zastaralý formát věty (REGZEC25 od 24. 12. 2026). */
 const staleSendRejected = ref(false)
 const transportMessage = ref('')
+let changesRequest = 0
 const changeDetection = ref<PayrollRegistrationChangeDetection | null>(null)
 const changesBusy = ref(false)
 const changeError = ref('')
@@ -1639,26 +1641,31 @@ function eventOptionLabel(event: PayrollRegistrationEvent): string {
   return `A${event.action_code} · ${formatDate(event.effective_on)} · ${t(`payroll.people.registration.interaction.${event.interaction}`)}${used}`
 }
 
+let eventsRequest = 0
 async function loadEvents(): Promise<void> {
+  const request = ++eventsRequest
   eventsBusy.value = true
   eventError.value = ''
   try {
-    events.value = await payrollApi.employmentRegistrationEvents(
+    const rows = await payrollApi.employmentRegistrationEvents(
       props.employmentId,
       environment.value,
     )
+    if (request !== eventsRequest) return
+    events.value = rows
     if (selectedEventId.value !== null
       && !events.value.some(event => event.id === selectedEventId.value)
     ) {
       selectedEventId.value = null
     }
   } catch (exception) {
+    if (request !== eventsRequest) return
     eventError.value = serverErrorMessage(
       exception,
       t('payroll.people.registration.event.load_failed'),
     )
   } finally {
-    eventsBusy.value = false
+    if (request === eventsRequest) eventsBusy.value = false
   }
 }
 
@@ -1908,25 +1915,29 @@ async function saveEvent(): Promise<void> {
  */
 async function loadChangeDetection(): Promise<void> {
   if (!props.canWrite) return
+  const request = ++changesRequest
   changesBusy.value = true
   changeError.value = ''
   try {
-    changeDetection.value = await payrollApi.detectEmploymentRegistrationChanges(
+    const detected = await payrollApi.detectEmploymentRegistrationChanges(
       props.employmentId,
       environment.value,
     )
+    if (request !== changesRequest) return
+    changeDetection.value = detected
     for (const proposal of changeDetection.value.proposals) {
       if (proposal.effective_on && fileEffectiveOn.value[proposal.id] === undefined) {
         fileEffectiveOn.value[proposal.id] = proposal.effective_on
       }
     }
   } catch (exception) {
+    if (request !== changesRequest) return
     changeError.value = serverErrorMessage(
       exception,
       t('payroll.people.registration.changes.load_failed'),
     )
   } finally {
-    changesBusy.value = false
+    if (request === changesRequest) changesBusy.value = false
   }
 }
 
@@ -2082,7 +2093,13 @@ watch(employmentType, value => {
 watch(() => props.masterDataVersion ?? 0, (version, previous) => {
   if (version !== previous) void loadA1Profile()
 })
+watch(() => props.testRegistration, test => {
+  if (test && submissionTestAllowed.value && !busy.value && !submission.value) environment.value = 'test'
+})
 watch(environment, async () => {
+  events.value = []
+  changeDetection.value = null
+  fileEffectiveOn.value = {}
   selectedEventId.value = null
   resetPreparedFiling()
   currentRegistration.value = null

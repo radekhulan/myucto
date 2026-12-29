@@ -323,6 +323,7 @@ final class AttendanceImportService
         foreach ($computed['persons'] as $person) {
             $personsByKey[$person['key']] = $person;
         }
+        $usedBy = [];
         foreach ($linkMap as $key => $employmentId) {
             if (!isset($personsByKey[$key])) {
                 throw new \InvalidArgumentException(
@@ -335,11 +336,14 @@ final class AttendanceImportService
                     . "nebo v období {$period} neplatí. Vyberte jiný vztah.",
                 );
             }
+            if (isset($usedBy[$employmentId])) {
+                throw new \InvalidArgumentException('Každý pracovní vztah lze v dávce přiřadit pouze jednou.');
+            }
+            $usedBy[$employmentId] = $personsByKey[$key]['display_name'];
         }
 
         $assigned = [];
         $skipped = [];
-        $usedBy = [];
         foreach ($computed['persons'] as $person) {
             $match = $person['match'];
             $employmentId = $linkMap[$person['key']]
@@ -356,7 +360,7 @@ final class AttendanceImportService
                 ];
                 continue;
             }
-            if (isset($usedBy[$employmentId])) {
+            if (isset($usedBy[$employmentId]) && !isset($linkMap[$person['key']])) {
                 $skipped[] = [
                     'key' => $person['key'],
                     'display_name' => $person['display_name'],
@@ -486,9 +490,37 @@ final class AttendanceImportService
                 : null,
         ];
 
+        $persistLinks = function () use ($saveLinks, $supplierId, $assigned, $computed, $userId): int {
+            if (!$saveLinks) {
+                return 0;
+            }
+            $names = array_count_values(array_column($computed['persons'], '_name_key'));
+            $links = $this->links->all($supplierId, AttendanceMeaning::SOURCE_SYSTEM);
+            $changed = 0;
+            foreach ($assigned as $item) {
+                $person = $item['person'];
+                $number = ($person['_number_ambiguous'] ?? false) ? '' : (string) ($person['personal_number'] ?? '');
+                $name = $names[$person['_name_key']] === 1 ? $person['_name_key'] : '';
+                $employment = $item['employment'];
+                $numberKey = PayrollImportLinkRepository::key(PayrollImportLinkRepository::KIND_PERSONAL_NUMBER, $number);
+                $nameKey = PayrollImportLinkRepository::key(PayrollImportLinkRepository::KIND_NAME, $name);
+                if (($links[$numberKey]['employment_id'] ?? null) === $employment['employment_id']) {
+                    $number = '';
+                }
+                if (($links[$nameKey]['employment_id'] ?? null) === $employment['employment_id']) {
+                    $name = '';
+                }
+                $changed += $this->saveLinks(
+                    $supplierId, $number, $name, $employment['employee_id'], $employment['employment_id'], $userId,
+                ) ? 1 : 0;
+            }
+
+            return $changed;
+        };
+
         $existing = $this->imports->findBatchByHash($supplierId, $periodStart, $fingerprint);
         if ($existing !== null) {
-            return $this->withApplyReport($supplierId, self::replay($existing, $skipped, $adoptWages())
+            return $this->withApplyReport($supplierId, self::replay($existing, $skipped, $adoptWages(), $this->transactional($persistLinks))
                 + $timeSteps((int) $existing['id']) + $registration(), $computed);
         }
 
@@ -501,7 +533,7 @@ final class AttendanceImportService
             $assigned,
             $skipped,
             $fingerprint,
-            $saveLinks,
+            $persistLinks,
             $createInputs,
             $createComponents,
             $adoptPersonalNumbers,
@@ -571,19 +603,7 @@ final class AttendanceImportService
                 return null;
             }
 
-            $linksSaved = 0;
-            if ($saveLinks) {
-                foreach ($assigned as $item) {
-                    $linksSaved += $this->saveLinks(
-                        $supplierId,
-                        ($item['person']['_number_ambiguous'] ?? false) ? '' : (string) ($item['person']['personal_number'] ?? ''),
-                        (string) $item['person']['_name_key'],
-                        $item['employment']['employee_id'],
-                        $item['employment']['employment_id'],
-                        $userId,
-                    ) ? 1 : 0;
-                }
-            }
+            $linksSaved = $persistLinks();
 
             $created = [];
             if ($createInputs && $createComponents) {
@@ -626,7 +646,7 @@ final class AttendanceImportService
             $winner = $this->imports->findBatchByHash($supplierId, $periodStart, $fingerprint)
                 ?? throw new \RuntimeException('Souběžně založenou dávku importu nelze načíst.');
 
-            return $this->withApplyReport($supplierId, self::replay($winner, $skipped, $adoptWages())
+            return $this->withApplyReport($supplierId, self::replay($winner, $skipped, $adoptWages(), $this->transactional($persistLinks))
                 + $timeSteps((int) $winner['id']) + $registration(), $computed);
         }
         $wages = $adoptWages();
@@ -673,7 +693,7 @@ final class AttendanceImportService
      * stejných souborů a stejného mapování, ze kterých vznikl náhled.
      *
      * @param list<array{name:string,content:string,sha256:string,extension:string}> $files
-     * @return array<string,array<string,string>>
+     * @return array<string,array<string,mixed>>
      */
     private function personDataFromFiles(
         int $supplierId,
@@ -764,16 +784,22 @@ final class AttendanceImportService
             : $this->personDataFromFiles($supplierId, $periodStart, $files, $rules, $profileId, $components);
         $today = (new \DateTimeImmutable('today'))->format('Y-m-d');
         $results = [];
+        $processed = [];
         foreach ($persons as $item) {
             $key = is_array($item) && is_string($item['person_key'] ?? null) ? $item['person_key'] : '';
             try {
                 if (!is_array($item)) {
                     throw new \InvalidArgumentException('Údaje osoby nemají platný tvar.');
                 }
-                $open = $personData[$key]['_open_agreement'] ?? null;
-                $existing = $personData[$key]['_existing_person'] ?? null;
-                $blocking = $personData[$key]['_blocking_error'] ?? null;
-                unset($personData[$key]['_open_agreement'], $personData[$key]['_existing_person'], $personData[$key]['_blocking_error']);
+                if ($key !== '' && isset($processed[$key])) {
+                    throw new \InvalidArgumentException('Stejnou osobu z podkladů nelze v jedné dávce založit opakovaně.');
+                }
+                $processed[$key] = true;
+                $source = $personData[$key] ?? [];
+                $open = $source['_open_agreement'] ?? null;
+                $existing = $source['_existing_person'] ?? null;
+                $blocking = $source['_blocking_error'] ?? null;
+                unset($source['_open_agreement'], $source['_existing_person'], $source['_blocking_error']);
                 if (is_string($blocking)) {
                     throw new \InvalidArgumentException($blocking);
                 }
@@ -790,7 +816,7 @@ final class AttendanceImportService
                         );
                     }
                 }
-                foreach ($personData[$key] ?? [] as $field => $value) {
+                foreach ($source as $field => $value) {
                     if (in_array($item[$field] ?? null, [null, ''], true)) {
                         $item[$field] = $value;
                     }
@@ -3345,6 +3371,9 @@ final class AttendanceImportService
             if (!is_string($key) || $key === '' || !is_int($employmentId) || $employmentId <= 0) {
                 throw new \InvalidArgumentException('Přiřazení osoby k pracovnímu vztahu nemá platný tvar.');
             }
+            if (isset($result[$key])) {
+                throw new \InvalidArgumentException('U každé osoby z podkladů vyberte právě jeden pracovní vztah.');
+            }
             $result[$key] = $employmentId;
         }
 
@@ -3416,7 +3445,7 @@ final class AttendanceImportService
      * @param array{adopted:int,conflicts:list<array<string,mixed>>,runs_needing_refresh:list<array<string,mixed>>} $wages
      * @return array<string,mixed>
      */
-    private static function replay(array $batch, array $skipped, array $wages): array
+    private static function replay(array $batch, array $skipped, array $wages, int $linksSaved): array
     {
         return [
             'replayed' => true,
@@ -3429,7 +3458,7 @@ final class AttendanceImportService
                 'duplicates' => 0,
                 'errors' => [],
             ],
-            'links_saved' => 0,
+            'links_saved' => $linksSaved,
             'components_created' => [],
             'personal_numbers_adopted' => 0,
             'personal_number_conflicts' => [],

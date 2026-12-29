@@ -17,7 +17,7 @@ import {
   type PayrollRegistrationCompletionResult,
   type PayrollRegzelEnvironment,
 } from '@/api/payroll'
-import { apiErrorMessage } from '@/api/errors'
+import { usePayrollRegistrationBatch } from './usePayrollRegistrationBatch'
 import { useAuthStore } from '@/stores/auth'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { formatDate } from '@/composables/useFormat'
@@ -29,16 +29,12 @@ const environment = defineModel<PayrollRegzelEnvironment>('environment', {
   default: 'production',
 })
 
-const loading = ref(true)
-const busy = ref(false)
+const { supplierId, busy, loading, loaded, error, success, selected, reset, loadCandidates, runBatches } = usePayrollRegistrationBatch()
 const items = ref<PayrollRegistrationCompletionCandidate[]>([])
 const today = ref('')
-const selected = ref<number[]>([])
 const mode = ref<'full' | 'minimal'>('full')
 const effectiveOn = ref('')
 const results = ref<Record<number, PayrollRegistrationCompletionResult['results'][number]>>({})
-const error = ref('')
-const success = ref('')
 
 const canWrite = computed(() => auth.canWrite('payroll.submissions'))
 const queuedInBatch = computed(() => Object.values(results.value).some(result => result.status === 'prepared'))
@@ -94,7 +90,7 @@ const allSelected = computed(
     && selectable.value.every(item => selected.value.includes(item.employment_id)),
 )
 const canSubmit = computed(
-  () => canWrite.value && !busy.value && selected.value.length > 0 && effectiveOn.value !== '',
+  () => canWrite.value && loaded.value && !busy.value && selected.value.length > 0 && effectiveOn.value !== '',
 )
 
 function registrationTarget(item: PayrollRegistrationCompletionCandidate) {
@@ -104,6 +100,7 @@ function registrationTarget(item: PayrollRegistrationCompletionCandidate) {
       person: String(item.employee_id),
       employment: String(item.employment_id),
       panel: 'registration',
+      ...(environment.value === 'test' ? { environment: 'test' } : {}),
     },
   }
 }
@@ -147,64 +144,53 @@ function toggleAll(): void {
     : selectable.value.map(item => item.employment_id)
 }
 
-async function load(): Promise<void> {
-  const requestedEnvironment = environment.value
-  loading.value = true
-  error.value = ''
-  try {
-    const data = await payrollApi.registrationCompletionCandidates(requestedEnvironment)
-    if (requestedEnvironment !== environment.value) return
-    items.value = data.items
-    today.value = data.today
-    if (effectiveOn.value === '') effectiveOn.value = data.today
-    selected.value = selected.value.filter(id =>
-      data.items.some(item => item.employment_id === id && isSelectable(item)))
-  } catch (exception) {
-    if (requestedEnvironment === environment.value) {
-      error.value = apiErrorMessage(exception, t('payroll.registrationCompletion.load_failed'))
-    }
-  } finally {
-    if (requestedEnvironment === environment.value) loading.value = false
-  }
+function retainVisibleSelection() {
+  const available = new Set(selectable.value.map(item => item.employment_id))
+  selected.value = selected.value.filter(id => available.has(id))
+}
+
+function load(): Promise<void> {
+  return loadCandidates(
+    () => payrollApi.registrationCompletionCandidates(environment.value),
+    data => {
+      items.value = data.items
+      today.value = data.today
+      if (effectiveOn.value === '') effectiveOn.value = data.today
+      retainVisibleSelection()
+    },
+    t('payroll.registrationCompletion.load_failed'),
+  )
 }
 
 async function submit(): Promise<void> {
   if (!canSubmit.value) return
-  const submittedEnvironment = environment.value
-  busy.value = true
-  error.value = ''
-  success.value = ''
-  try {
-    const response = await payrollApi.completeRegistrationProfiles({
-      environment: submittedEnvironment,
-      employment_ids: [...selected.value],
-      completion: mode.value,
-      effective_on: effectiveOn.value,
-    })
-    if (submittedEnvironment !== environment.value) return
-    const byEmployment: typeof results.value = {}
-    for (const result of response.results) byEmployment[result.employment_id] = result
-    results.value = byEmployment
-    const prepared = response.results.filter(result => result.status === 'prepared').length
-    const failed = response.results.length - prepared
-    success.value = t('payroll.registrationCompletion.done', { prepared, failed })
-    selected.value = []
-    await load()
-  } catch (exception) {
-    if (submittedEnvironment === environment.value) {
-      error.value = apiErrorMessage(exception, t('payroll.registrationCompletion.submit_failed'))
-    }
-  } finally {
-    busy.value = false
-  }
+  const options = { environment: environment.value, completion: mode.value, effective_on: effectiveOn.value }
+  results.value = {}
+  await runBatches(
+    selected.value,
+    employment_ids => payrollApi.completeRegistrationProfiles({ ...options, employment_ids }),
+    response => {
+      for (const result of response.results) results.value[result.employment_id] = result
+      const outcomes = Object.values(results.value)
+      const prepared = outcomes.filter(result => result.status === 'prepared').length
+      success.value = t('payroll.registrationCompletion.done', { prepared, failed: outcomes.length - prepared })
+    },
+    load,
+    t('payroll.registrationCompletion.submit_failed'),
+  )
 }
 
-watch(environment, () => {
+watch(showAll, retainVisibleSelection, { flush: 'sync' })
+watch([environment, supplierId], () => {
+  reset()
+  items.value = []
   results.value = {}
-  success.value = ''
-  selected.value = []
+  effectiveOn.value = ''
+  today.value = ''
+  mode.value = 'full'
+  showAll.value = false
   void load()
-})
+}, { flush: 'sync' })
 
 onMounted(() => {
   void load()
@@ -259,6 +245,7 @@ onMounted(() => {
           {{ t('payroll.registrationCompletion.mode') }}
           <select
             v-model="mode"
+            :disabled="busy || loading"
             class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm text-neutral-900 sm:w-auto"
             data-test="registration-completion-mode"
           >
@@ -270,6 +257,7 @@ onMounted(() => {
           {{ t('payroll.registrationCompletion.effective_on') }}
           <DateInput
             v-model="effectiveOn"
+            :disabled="busy || loading"
             class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm text-neutral-900 sm:w-44"
             data-test="registration-completion-effective-on"
           />
@@ -309,7 +297,7 @@ onMounted(() => {
     </div>
 
     <div
-      v-if="!loading && items.length > 0"
+      v-if="loaded && items.length > 0"
       class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-neutral-200 bg-surface px-4 py-3 text-sm text-neutral-700"
       data-test="registration-completion-filter"
     >
@@ -320,27 +308,27 @@ onMounted(() => {
         </template>
       </p>
       <label class="inline-flex items-center gap-2 whitespace-nowrap text-sm">
-        <input v-model="showAll" type="checkbox" data-test="registration-completion-show-all">
+        <input v-model="showAll" :disabled="busy" type="checkbox" data-test="registration-completion-show-all">
         {{ t('payroll.registrationCompletion.filter.show_all') }}
       </label>
     </div>
 
     <div v-if="loading" class="h-40 animate-pulse rounded-xl bg-neutral-100" />
     <div
-      v-else-if="items.length === 0"
+      v-else-if="loaded && items.length === 0"
       class="rounded-xl border border-neutral-200 bg-surface p-4 text-sm text-neutral-600"
       data-test="registration-completion-empty"
     >
       {{ t('payroll.registrationCompletion.empty') }}
     </div>
     <div
-      v-else-if="visibleItems.length === 0"
+      v-else-if="loaded && visibleItems.length === 0"
       class="rounded-xl border border-success-500/30 bg-success-50 p-4 text-sm text-success-700"
       data-test="registration-completion-nothing-pending"
     >
       {{ t('payroll.registrationCompletion.filter.nothing_pending') }}
     </div>
-    <div v-else class="overflow-x-auto rounded-xl border border-neutral-200 bg-surface">
+    <div v-else-if="loaded" class="overflow-x-auto rounded-xl border border-neutral-200 bg-surface">
       <table class="min-w-full divide-y divide-neutral-200 text-sm" data-test="registration-completion-table">
         <thead class="bg-neutral-50 text-left text-xs font-medium text-neutral-600">
           <tr>
@@ -348,7 +336,7 @@ onMounted(() => {
               <input
                 type="checkbox"
                 :checked="allSelected"
-                :disabled="selectable.length === 0 || !canWrite"
+                :disabled="selectable.length === 0 || !canWrite || busy"
                 :aria-label="t('payroll.registrationCompletion.select_all')"
                 data-test="registration-completion-select-all"
                 @change="toggleAll"
@@ -370,7 +358,7 @@ onMounted(() => {
               <input
                 type="checkbox"
                 :checked="selected.includes(item.employment_id)"
-                :disabled="!isSelectable(item) || !canWrite"
+                :disabled="!isSelectable(item) || !canWrite || busy"
                 :aria-label="t('payroll.registrationCompletion.select_one', { name: item.employee_name })"
                 :data-test="`registration-completion-select-${item.employment_id}`"
                 @change="toggle(item.employment_id)"

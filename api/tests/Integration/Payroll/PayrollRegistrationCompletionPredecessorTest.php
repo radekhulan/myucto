@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\Payroll\PayrollRegistrationA1CandidateRepository;
 use MyInvoice\Repository\Payroll\PayrollRegistrationCompletionRepository;
 use MyInvoice\Service\Payroll\Import\Jmhz\JmhzExternalSubmissionStore;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
@@ -107,6 +108,30 @@ final class PayrollRegistrationCompletionPredecessorTest extends TestCase
         $onz = $this->employment('Syntetická osoba z ONZ', '2024-01-01')[1];
         $rows = array_column($this->repository->candidates($this->supplierId, 'production'), null, 'employment_id');
         self::assertNull($rows[$onz]['predecessor_reason'], 'Lhůta dohlášení běží za MyÚčta.');
+    }
+
+    public function testDecemberTerminationKeepsBoundedIdPpvForCompletionAndExcludesAnotherA1(): void
+    {
+        $this->startPeriod('2026-01-01');
+        [, $employmentId] = $this->employment('Syntetická osoba z ONZ', '2026-01-01');
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employments SET status = "ended", end_date = "2026-12-31"
+              WHERE supplier_id = ? AND id = ?',
+        )->execute([$this->supplierId, $employmentId]);
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employment_external_ids
+                SET valid_to = IF(environment = "test", "2026-12-31", "2026-12-30")
+              WHERE supplier_id = ? AND employment_id = ?',
+        )->execute([$this->supplierId, $employmentId]);
+        $a1 = new PayrollRegistrationA1CandidateRepository($this->db);
+        foreach (['production' => false, 'test' => true] as $environment => $validAtEnd) {
+            $rows = $a1->rows($this->supplierId, $environment, '2026-12-01', '2027-01-31');
+            $completion = $this->repository->candidates($this->supplierId, $environment);
+            self::assertSame(
+                [$validAtEnd, $validAtEnd ? [$employmentId] : []],
+                [$rows[0]['has_id_ppv'], array_column($completion, 'employment_id')],
+            );
+        }
     }
 
     private function startPeriod(string $period): void

@@ -73,7 +73,7 @@ const blockers = computed(() => {
   return [...new Set(all)]
 })
 /** U koho převzaté úhrny chybí — s proklikem na kartu osoby. */
-const takeoverGaps = computed(() => dpz.value?.takeover_gaps ?? [])
+const takeoverGaps = computed(() => dpz.value?.takeover_gaps ?? dps.value?.takeover_gaps ?? [])
 
 const formatter = computed(() => new Intl.NumberFormat(locale.value, {
   style: 'currency', currency: 'CZK', minimumFractionDigits: 0, maximumFractionDigits: 0,
@@ -97,7 +97,7 @@ const actions = computed<ActionItem[]>(() => [
     icon: 'download',
     tier: 'primary',
     variant: 'primary',
-    show: canExport.value,
+    show: canExport.value && year.value < 2027,
     disabled: dpz.value === null || blockers.value.length > 0 || downloading.value !== null,
     disabledReason: dpz.value === null
       ? t('payroll.tax_statement.download_blocked')
@@ -132,19 +132,25 @@ const actions = computed<ActionItem[]>(() => [
   },
 ])
 
+let requestId = 0
 async function load(): Promise<void> {
+  const id = ++requestId
+  data.value = null
+  validationIssue.value = null
   if (!canRead.value) return
   loading.value = true
   loadError.value = null
   try {
-    data.value = await payrollApi.taxStatementPreview(year.value, variant.value)
+    const response = await payrollApi.taxStatementPreview(year.value, variant.value)
+    if (id === requestId) data.value = response
   } catch (error) {
+    if (id !== requestId) return
     data.value = null
     const message = (error as { response?: { data?: { error?: { message?: string } } } })
       .response?.data?.error?.message
     loadError.value = message ?? t('payroll.tax_statement.load_failed')
   } finally {
-    loading.value = false
+    if (id === requestId) loading.value = false
   }
 }
 
@@ -284,7 +290,7 @@ onMounted(load)
       </p>
     </div>
 
-    <p class="mt-3 text-xs text-neutral-500">{{ t('payroll.tax_statement.deadlines') }}</p>
+    <p class="mt-3 text-xs text-neutral-500">{{ year < 2027 ? t('payroll.tax_statement.deadlines') : t('payroll.tax_statement.transition') }}</p>
 
     <div v-if="loading" class="mt-4 h-24 animate-pulse rounded-lg bg-neutral-100" />
     <p
@@ -294,7 +300,7 @@ onMounted(load)
     >
       {{ loadError }}
     </p>
-    <template v-else-if="dpz && dps">
+    <template v-else-if="dps">
       <p
         v-if="validationIssue"
         class="mt-4 rounded-lg bg-danger-50 p-3 text-sm text-danger-800"
@@ -322,13 +328,13 @@ onMounted(load)
       </ul>
 
       <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div class="rounded-lg bg-payroll-50 p-3">
+        <div v-if="dpz" class="rounded-lg bg-payroll-50 p-3">
           <p class="text-xs text-payroll-800">{{ t('payroll.tax_statement.advance_due') }}</p>
           <p class="mt-1 text-lg font-semibold text-payroll-950">
             {{ czk(dpz.total.advance_due) }}
           </p>
         </div>
-        <div class="rounded-lg bg-neutral-50 p-3">
+        <div v-if="dpz" class="rounded-lg bg-neutral-50 p-3">
           <p class="text-xs text-neutral-600">{{ t('payroll.tax_statement.remitted') }}</p>
           <p class="mt-1 text-lg font-semibold text-neutral-900">{{ czk(dpz.total.remitted) }}</p>
         </div>
@@ -340,72 +346,74 @@ onMounted(load)
         </div>
       </div>
 
-      <h3 class="mt-6 text-sm font-semibold text-neutral-900">
-        {{ t('payroll.tax_statement.part_one') }}
-      </h3>
-      <div class="mt-2 overflow-x-auto" data-test="tax-statement-months">
-        <table class="min-w-full text-sm">
-          <thead class="border-b border-neutral-200 text-left text-xs text-neutral-500">
-            <tr>
-              <th class="px-2 py-2 font-medium">{{ t('payroll.tax_statement.month') }}</th>
-              <th class="px-2 py-2 text-right font-medium">{{ t('payroll.tax_statement.headcount') }}</th>
-              <th class="px-2 py-2 text-right font-medium">{{ t('payroll.tax_statement.col_1') }}</th>
-              <th class="px-2 py-2 text-right font-medium">{{ t('payroll.tax_statement.col_4') }}</th>
-              <th class="px-2 py-2 text-right font-medium">{{ t('payroll.tax_statement.col_5') }}</th>
-              <th class="px-2 py-2 text-right font-medium">{{ t('payroll.tax_statement.col_9') }}</th>
-              <th class="px-2 py-2 text-right font-medium">{{ t('payroll.tax_statement.col_11') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in dpz.months" :key="row.month" class="border-b border-neutral-100">
-              <td class="px-2 py-2 text-neutral-700">
-                <span class="inline-flex flex-wrap items-center gap-1">
-                  {{ row.month }}
-                  <span
-                    v-if="row.taken_over"
-                    class="whitespace-nowrap rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600"
-                    :title="t('payroll.tax_statement.takeover.badge_hint')"
-                    data-test="tax-statement-taken-over"
-                  >{{ t('payroll.tax_statement.takeover.badge') }}</span>
-                </span>
-              </td>
-              <td class="px-2 py-2 text-right text-neutral-700">{{ row.headcount }}</td>
-              <td class="px-2 py-2 text-right text-neutral-700">{{ czk(row.advance_due) }}</td>
-              <td class="px-2 py-2 text-right text-neutral-700">{{ czk(row.annual_overpayment) }}</td>
-              <td class="px-2 py-2 text-right text-neutral-700">{{ czk(row.bonus_paid) }}</td>
-              <td class="px-2 py-2 text-right text-neutral-700">{{ czk(row.settled_amount) }}</td>
-              <td class="px-2 py-2 text-right text-neutral-700">{{ czk(row.remitted) }}</td>
-            </tr>
-          </tbody>
-          <tfoot>
-            <tr class="font-semibold text-neutral-900">
-              <td class="px-2 py-2">{{ t('payroll.tax_statement.total') }}</td>
-              <td class="px-2 py-2" />
-              <td class="px-2 py-2 text-right">{{ czk(dpz.total.advance_due) }}</td>
-              <td class="px-2 py-2 text-right">{{ czk(dpz.total.annual_overpayment) }}</td>
-              <td class="px-2 py-2 text-right">{{ czk(dpz.total.bonus_paid) }}</td>
-              <td class="px-2 py-2 text-right">{{ czk(dpz.total.settled_amount) }}</td>
-              <td class="px-2 py-2 text-right">{{ czk(dpz.total.remitted) }}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+      <template v-if="dpz">
+        <h3 class="mt-6 text-sm font-semibold text-neutral-900">
+          {{ t('payroll.tax_statement.part_one') }}
+        </h3>
+        <div class="mt-2 overflow-x-auto" data-test="tax-statement-months">
+          <table class="min-w-full text-sm">
+            <thead class="border-b border-neutral-200 text-left text-xs text-neutral-500">
+              <tr>
+                <th class="px-2 py-2 font-medium">{{ t('payroll.tax_statement.month') }}</th>
+                <th class="px-2 py-2 text-right font-medium">{{ t('payroll.tax_statement.headcount') }}</th>
+                <th class="px-2 py-2 text-right font-medium">{{ t('payroll.tax_statement.col_1') }}</th>
+                <th class="px-2 py-2 text-right font-medium">{{ t('payroll.tax_statement.col_4') }}</th>
+                <th class="px-2 py-2 text-right font-medium">{{ t('payroll.tax_statement.col_5') }}</th>
+                <th class="px-2 py-2 text-right font-medium">{{ t('payroll.tax_statement.col_9') }}</th>
+                <th class="px-2 py-2 text-right font-medium">{{ t('payroll.tax_statement.col_11') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in dpz.months" :key="row.month" class="border-b border-neutral-100">
+                <td class="px-2 py-2 text-neutral-700">
+                  <span class="inline-flex flex-wrap items-center gap-1">
+                    {{ row.month }}
+                    <span
+                      v-if="row.taken_over"
+                      class="whitespace-nowrap rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600"
+                      :title="t('payroll.tax_statement.takeover.badge_hint')"
+                      data-test="tax-statement-taken-over"
+                    >{{ t('payroll.tax_statement.takeover.badge') }}</span>
+                  </span>
+                </td>
+                <td class="px-2 py-2 text-right text-neutral-700">{{ row.headcount }}</td>
+                <td class="px-2 py-2 text-right text-neutral-700">{{ czk(row.advance_due) }}</td>
+                <td class="px-2 py-2 text-right text-neutral-700">{{ czk(row.annual_overpayment) }}</td>
+                <td class="px-2 py-2 text-right text-neutral-700">{{ czk(row.bonus_paid) }}</td>
+                <td class="px-2 py-2 text-right text-neutral-700">{{ czk(row.settled_amount) }}</td>
+                <td class="px-2 py-2 text-right text-neutral-700">{{ czk(row.remitted) }}</td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr class="font-semibold text-neutral-900">
+                <td class="px-2 py-2">{{ t('payroll.tax_statement.total') }}</td>
+                <td class="px-2 py-2" />
+                <td class="px-2 py-2 text-right">{{ czk(dpz.total.advance_due) }}</td>
+                <td class="px-2 py-2 text-right">{{ czk(dpz.total.annual_overpayment) }}</td>
+                <td class="px-2 py-2 text-right">{{ czk(dpz.total.bonus_paid) }}</td>
+                <td class="px-2 py-2 text-right">{{ czk(dpz.total.settled_amount) }}</td>
+                <td class="px-2 py-2 text-right">{{ czk(dpz.total.remitted) }}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
 
-      <h3 class="mt-6 text-sm font-semibold text-neutral-900">
-        {{ t('payroll.tax_statement.annex_one') }}
-      </h3>
-      <p v-if="!dpz.workplaces.length" class="mt-2 text-sm text-neutral-500">
-        {{ t('payroll.tax_statement.annex_one_empty') }}
-      </p>
-      <ul v-else class="mt-2 space-y-1 text-sm text-neutral-700" data-test="tax-statement-workplaces">
-        <li v-for="place in dpz.workplaces" :key="place.municipality_code ?? ''">
-          {{ place.municipality_name ?? place.municipality_code }}
-          <span v-if="place.district_name" class="text-neutral-500">
-            ({{ place.district_name }})
-          </span>
-          - {{ place.headcount }}
-        </li>
-      </ul>
+        <h3 class="mt-6 text-sm font-semibold text-neutral-900">
+          {{ t('payroll.tax_statement.annex_one') }}
+        </h3>
+        <p v-if="!dpz.workplaces.length" class="mt-2 text-sm text-neutral-500">
+          {{ t('payroll.tax_statement.annex_one_empty') }}
+        </p>
+        <ul v-else class="mt-2 space-y-1 text-sm text-neutral-700" data-test="tax-statement-workplaces">
+          <li v-for="place in dpz.workplaces" :key="place.municipality_code ?? ''">
+            {{ place.municipality_name ?? place.municipality_code }}
+            <span v-if="place.district_name" class="text-neutral-500">
+              ({{ place.district_name }})
+            </span>
+            - {{ place.headcount }}
+          </li>
+        </ul>
+      </template>
 
       <h3 class="mt-6 text-sm font-semibold text-neutral-900">
         {{ t('payroll.tax_statement.withholding') }}

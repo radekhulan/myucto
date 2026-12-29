@@ -646,9 +646,11 @@ final class PayrollDeductionAgreementRepository
         $row['creditor_is_employer'] = ($row['creditor_is_employer'] ?? null) === null
             ? null
             : (bool) (int) $row['creditor_is_employer'];
-        $row['remaining_limit_minor'] = $row['total_limit_minor'] === null
-            ? null
-            : max(0, $row['total_limit_minor'] - $row['withheld_total_minor'] - $row['taken_over_withheld_minor']);
+        $row['remaining_limit_minor'] = DeductionAgreementTerms::remainingLimitMinor(
+            $row['total_limit_minor'],
+            $row['withheld_total_minor'],
+            $row['taken_over_withheld_minor'],
+        );
         $row['enters_payroll_run'] = DeductionAgreementStatus::from(
             (string) $row['status'],
         )->entersPayrollRun();

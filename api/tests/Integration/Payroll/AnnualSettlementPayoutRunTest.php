@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\Payroll\PayrollAnnualSettlementRepository;
 use MyInvoice\Repository\Payroll\PayrollEmployerPolicyRepository;
 use MyInvoice\Repository\Payroll\PayrollRunRepository;
 use MyInvoice\Repository\Payroll\PayrollStatutoryAccumulatorRepository;
@@ -13,6 +14,7 @@ use MyInvoice\Service\Payroll\Run\PayrollRunCommandService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -187,7 +189,72 @@ final class AnnualSettlementPayoutRunTest extends TestCase
         self::assertNull($this->outcome($outcomeId)['payout_run_id']);
     }
 
-    /** @return array{net:array<string,mixed>,person:array<string,mixed>} */
+    public function testAprilProcessingIsPayableInMarchOnlyAndBulkCannotRewriteSettledStatus(): void
+    {
+        $this->seedSettlementOutcome('2028-04-04');
+        $repo = new PayrollAnnualSettlementRepository($this->db);
+        self::assertSame([], $repo->payableOutcomesForPeriod($this->supplierId, 0, '2028-02-01'));
+        self::assertSame([$this->employeeId => self::PAYABLE_MINOR],
+            $repo->payableOutcomesForPeriod($this->supplierId, 0, '2028-03-01'));
+        self::assertSame([], $repo->payableOutcomesForPeriod($this->supplierId, 0, '2028-04-01'));
+
+        $this->expectException(\InvalidArgumentException::class);
+        $repo->bulkSetRequestStatus($this->supplierId, 2027, [$this->employeeId], 'not_requested', $this->actorId);
+    }
+
+    public function testCancelledCalculationReturnsTheRefundToTheNextRunOnlyOnce(): void
+    {
+        $this->seedZeroOpenings(2027);
+        $outcome = $this->seedSettlementOutcome('2027-01-20');
+        $this->seedWage('2027-01-01');
+        $run = $this->calculateRun('2027-01-01')['run'];
+        self::assertSame($run['id'], $this->outcome($outcome)['payout_run_id']);
+        $this->runs->cancel($this->supplierId, $run['id'], $run['row_version'], 'cancel-refund', $this->actorId, 'Chybné podklady');
+        self::assertNull($this->outcome($outcome)['payout_run_id']);
+        $this->seedWage('2027-02-01');
+        self::assertSame(self::PAYABLE_MINOR, $this->calculateRun('2027-02-01')['net']['annual_settlement_minor_units']);
+        $this->seedWage('2027-03-01');
+        self::assertSame(0, $this->calculateRun('2027-03-01')['net']['annual_settlement_minor_units']);
+    }
+
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testCorrectionKeepsApprovedRefundUntilReplacementIsApproved(bool $approve): void
+    {
+        $this->seedZeroOpenings(2027);
+        $outcome = $this->seedSettlementOutcome('2027-02-01');
+        $this->seedWage('2027-02-01');
+        $run = $this->calculateRun('2027-02-01')['run'];
+        $original = $this->outcome($outcome);
+        $id = $run['id'];
+        $approved = $this->runs->approve($this->supplierId, $id, $run['row_version'], 'approve-refund', $this->actorId);
+        $statements = new \MyInvoice\Repository\Payroll\PayrollTaxStatementRepository($this->db);
+        $overview = new \MyInvoice\Repository\Payroll\PayrollDeadlineOverviewRepository($this->db);
+        $before = $statements->monthlyTaxTotals($this->supplierId, 2027);
+        self::assertCount(1, $before);
+        $paid = $statements->annualSettlementPayouts($this->supplierId, 2027);
+        self::assertCount(1, $paid);
+        $requested = $this->runs->requestCorrection($this->supplierId, $id, $approved->run['row_version'], 'request-refund', $this->actorId, 'Kontrola');
+        $open = $this->runs->reopen($this->supplierId, $id, $requested->run['row_version'], 'reopen-refund', $this->actorId, 'Kontrola');
+        $calculated = $this->runs->calculate($this->supplierId, $id, $open->run['row_version'], 'recalc-refund', $this->actorId);
+        self::assertSame($original, $this->outcome($outcome));
+        self::assertSame(1, $overview->taxStatementBasisYears($this->supplierId, [2027])[2027]['approved_runs']);
+        self::assertSame($before, $statements->monthlyTaxTotals($this->supplierId, 2027));
+        self::assertSame($paid, $statements->annualSettlementPayouts($this->supplierId, 2027));
+        if ($approve) {
+            $this->runs->approve($this->supplierId, $id, $calculated->run['row_version'], 'approve-correction', $this->actorId);
+            $current = $this->repository->latestApprovedRevision($this->supplierId, $id);
+            self::assertNotSame($original['payout_revision_id'], $current['id']);
+            self::assertSame($current['id'], $this->outcome($outcome)['payout_revision_id']);
+        } else {
+            $this->runs->discardCorrection($this->supplierId, $id, $calculated->run['row_version'], 'discard-refund', $this->actorId);
+            self::assertSame($original, $this->outcome($outcome));
+        }
+        self::assertSame($before, $statements->monthlyTaxTotals($this->supplierId, 2027));
+        self::assertSame($paid, $statements->annualSettlementPayouts($this->supplierId, 2027));
+    }
+
+    /** @return array{net:array<string,mixed>,person:array<string,mixed>,run:array<string,mixed>} */
     private function calculateRun(string $periodStart): array
     {
         $paymentDate = (new \DateTimeImmutable($periodStart))
@@ -221,6 +288,7 @@ final class AnnualSettlementPayoutRunTest extends TestCase
         ));
 
         return [
+            'run' => $calculated->run,
             'net' => $statutory['people'][0]['net_pay'],
             'person' => $calculated->revision['result_snapshot']['people'][0],
         ];
@@ -250,11 +318,12 @@ final class AnnualSettlementPayoutRunTest extends TestCase
                 (supplier_id, employee_id, tax_year, purpose, revision_no,
                  snapshot_ciphertext, snapshot_hash, source_manifest_json,
                  source_manifest_hash, approved_by, approved_at)
-             VALUES (?, ?, 2025, "annual_settlement_result", 1,
+             VALUES (?, ?, ?, "annual_settlement_result", 1,
                      "synthetic", ?, ?, ?, ?, NOW())'
         )->execute([
             $this->supplierId,
             $this->employeeId,
+            (int) substr($settledOn, 0, 4) - 1,
             str_repeat('a', 64),
             $manifest,
             hash('sha256', $manifest),
@@ -267,10 +336,11 @@ final class AnnualSettlementPayoutRunTest extends TestCase
                  outcome, tax_difference_minor, bonus_difference_minor,
                  settlement_difference_minor, payable_minor,
                  payout_threshold_minor, settled_on, created_by)
-             VALUES (?, ?, 2025, ?, "overpayment", ?, 0, ?, ?, 5000, ?, ?)'
+             VALUES (?, ?, ?, ?, "overpayment", ?, 0, ?, ?, 5000, ?, ?)'
         )->execute([
             $this->supplierId,
             $this->employeeId,
+            (int) substr($settledOn, 0, 4) - 1,
             $revisionId,
             self::PAYABLE_MINOR,
             self::PAYABLE_MINOR,
@@ -286,6 +356,16 @@ final class AnnualSettlementPayoutRunTest extends TestCase
     {
         $pdo = $this->db->pdo();
         $pdo->prepare(
+            'INSERT INTO payroll_offices (supplier_id, code, name, social_security_variable_symbol)
+             VALUES (?, "RZD", "Syntetická účtárna", "1234567890")',
+        )->execute([$this->supplierId]);
+        $officeId = (int) $pdo->lastInsertId();
+        $pdo->prepare(
+            'INSERT INTO payroll_office_registration_versions
+                (supplier_id, office_id, effective_from, social_security_variable_symbol, source_reference)
+             VALUES (?, ?, "2026-01-01", "1234567890", "synthetic:rzd")',
+        )->execute([$this->supplierId, $officeId]);
+        $pdo->prepare(
             'INSERT INTO payroll_employees
                 (supplier_id, full_name, taxpayer_type, is_active)
              VALUES (?, "Syntetický Zaměstnanec", "employee", 1)'
@@ -299,13 +379,14 @@ final class AnnualSettlementPayoutRunTest extends TestCase
         $pdo->prepare(
             'INSERT INTO payroll_employments
                 (supplier_id, employee_id, code, relation_type, status,
-                 start_date, actual_start_date, monthly_gross_minor, is_primary)
+                 start_date, actual_start_date, monthly_gross_minor, is_primary, office_id)
              VALUES (?, ?, "SYN-HPP", "employment", "active",
-                     "2026-01-01", "2026-01-01", ?, 1)'
+                     "2026-01-01", "2026-01-01", ?, 1, ?)'
         )->execute([
             $this->supplierId,
             $this->employeeId,
             self::MONTHLY_GROSS_MINOR,
+            $officeId,
         ]);
         $this->employmentId = (int) $pdo->lastInsertId();
         $pdo->prepare(
@@ -315,11 +396,11 @@ final class AnnualSettlementPayoutRunTest extends TestCase
                  social_insurance_participation,
                  health_insurance_participation, tax_regime,
                  other_withholding_eligibility,
-                 tax_declaration_signed, is_primary)
+                 tax_declaration_signed, is_primary, office_id)
              VALUES (?, ?, "2026-01-01", "2026-01-01", "2026-01-01",
                      40, 10000, "automatic", "automatic", "advance",
-                     "unverified", 0, 1)'
-        )->execute([$this->supplierId, $this->employmentId]);
+                     "unverified", 0, 1, ?)'
+        )->execute([$this->supplierId, $this->employmentId, $officeId]);
     }
 
     private function seedStatutoryEvidence(): void
@@ -356,23 +437,23 @@ final class AnnualSettlementPayoutRunTest extends TestCase
         )->execute([$this->supplierId, $this->employeeId]);
     }
 
-    private function seedZeroOpenings(): void
+    private function seedZeroOpenings(int $year = 2026): void
     {
         $this->accumulators->appendOpeningBalance(
             $this->supplierId,
             $this->employeeId,
-            2026,
+            $year,
             'social_insurance',
             ['assessment_base_minor_units' => 0],
             'synthetic:social-opening',
             ['verified_zero' => true],
-            'annual-settlement-social-opening',
+            'annual-settlement-social-opening-' . $year,
             actorUserId: $this->actorId,
         );
         $this->accumulators->appendOpeningBalance(
             $this->supplierId,
             $this->employeeId,
-            2026,
+            $year,
             'income_tax',
             [
                 'completed_months' => 0,
@@ -387,7 +468,7 @@ final class AnnualSettlementPayoutRunTest extends TestCase
             ],
             'synthetic:tax-opening',
             ['verified_zero' => true],
-            'annual-settlement-tax-opening',
+            'annual-settlement-tax-opening-' . $year,
             actorUserId: $this->actorId,
         );
     }

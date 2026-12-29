@@ -46,6 +46,7 @@ final class TaxStatementCalculatorTest extends TestCase
                 (int) $values['remitted_advance'],
                 (int) $values['remitted_withholding'],
                 (bool) $values['has_run'],
+                declarationLinkedMinor: (int) ($values['linked'] ?? 0),
             );
         }
 
@@ -55,6 +56,16 @@ final class TaxStatementCalculatorTest extends TestCase
             $workplaces ?? [new WorkplaceHeadcount('554782', 'Hlavní město Praha', 'Hlavní město Praha', 3)],
             $nonResidents,
         );
+    }
+
+    public function testLateDeclarationIsInformationalEvenWhenPaidInMonthWithoutOwnPayroll(): void
+    {
+        $statement = (new TaxStatementCalculator())->withholdingTax($this->basis([
+            1 => ['has_run' => false, 'withholding' => 90_000, 'linked' => 74_900],
+        ]));
+        self::assertSame(74_900, $statement->months[1]->declarationLinkedMinor);
+        self::assertSame(90_000, $statement->months[1]->settledAmountMinor());
+        self::assertSame(74_900, $statement->total()->declarationLinkedMinor);
     }
 
     public function testMonthlyColumnsFollowTheForm(): void

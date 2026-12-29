@@ -49,6 +49,19 @@ final readonly class JmhzScenario1DocumentService
         return $this->savingsByIdentifier($supplierId, $period, $employees);
     }
 
+    public function studentBirthDatesForFrozenPeople(
+        int $supplierId,
+        string $environment,
+        string $period,
+        string $sourceReference,
+    ): array {
+        if (preg_match('/^jmhz_preparation:([1-9][0-9]*)$/D', $sourceReference, $matches) !== 1) {
+            return [];
+        }
+
+        return $this->preparations->frozenStudentBirthDates($supplierId, $environment, (int) $matches[1], $period);
+    }
+
     public function priorSavingsForFrozenPeople(
         int $supplierId,
         string $environment,

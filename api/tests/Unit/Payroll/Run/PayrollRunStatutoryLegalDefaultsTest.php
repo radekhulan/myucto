@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Payroll\Run;
 
+use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\Payroll\PayrollStatutoryResultRepository;
 use MyInvoice\Service\Payroll\HealthInsurance\HealthCalculationStatus;
 use MyInvoice\Service\Payroll\HealthInsurance\HealthInsuranceMonthCalculator;
 use MyInvoice\Service\Payroll\HealthInsurance\HealthInsuranceMonthInput;
@@ -13,14 +15,19 @@ use MyInvoice\Service\Payroll\IncomeTax\TaxCalculationStatus;
 use MyInvoice\Service\Payroll\IncomeTax\TaxDeclarationStatus;
 use MyInvoice\Service\Payroll\IncomeTax\TaxRegime;
 use MyInvoice\Service\Payroll\IncomeTax\TaxResidence;
+use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets;
 use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets2026;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetDomain;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetProvider;
 use MyInvoice\Service\Payroll\RiskySavings\PayrollRiskySavingsRules;
+use MyInvoice\Service\Payroll\Run\PayrollRunStatutoryCalculationService;
 use MyInvoice\Service\Payroll\Run\PayrollRunStatutoryInputAssembler;
+use MyInvoice\Service\Payroll\Run\PayrollRunStatutoryResultPersister;
+use MyInvoice\Service\Payroll\Run\PayrollStatutoryPeriodResolver;
 use MyInvoice\Service\Payroll\Run\PayrollRunStatutoryInputBundle;
 use MyInvoice\Service\Payroll\SocialInsurance\SocialCalculationStatus;
 use MyInvoice\Service\Payroll\SocialInsurance\SocialInsuranceMonthCalculator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -232,6 +239,133 @@ final class PayrollRunStatutoryLegalDefaultsTest extends TestCase
         self::assertSame(TaxCalculationStatus::Calculated, $this->tax($bundle)->status);
     }
 
+    public static function agreementBoundaries(): iterable
+    {
+        yield 'DPP prosinec, výplata leden' => ['2026-12', 'dpp', 1_199_900, 0, 0, 0, 179_900, 1_020_000];
+        yield 'DPČ prosinec, výplata leden' => ['2026-12', 'dpc', 449_900, 0, 0, 0, 67_400, 382_500];
+        yield 'DPP pod limitem' => ['2027-01', 'dpp', 1_249_990, 0, 0, 0, 187_500, 1_062_490];
+        yield 'DPP na limitu' => ['2027-01', 'dpp', 1_250_000, 88_800, 56_300, 187_500, 0, 917_400];
+        yield 'DPP nad limitem' => ['2027-01', 'dpp', 1_250_100, 88_800, 56_300, 189_000, 0, 916_000];
+        yield 'DPČ pod limitem' => ['2027-01', 'dpc', 499_990, 0, 0, 0, 75_000, 424_990];
+        yield 'DPČ na limitu' => ['2027-01', 'dpc', 500_000, 35_500, 22_500, 75_000, 0, 367_000];
+        yield 'DPČ nad limitem' => ['2027-01', 'dpc', 500_100, 35_600, 22_600, 76_500, 0, 365_400];
+    }
+
+    #[DataProvider('agreementBoundaries')]
+    public function testUnsignedAgreementsWithoutHealthTopUpBeforePaymentRounding(
+        string $month,
+        string $kind,
+        int $gross,
+        int $social,
+        int $health,
+        int $advance,
+        int $separate,
+        int $net,
+    ): void {
+        $snapshot = $this->agreementSnapshot($gross, $kind, $month);
+        $snapshot['people'][0]['statutory_evidence']['health']['minimum_reductions'][] = [
+            'reason' => 'state_insured',
+            'effective_from' => $month . '-01',
+            'evidence_reference' => 'synthetic-state-insurance',
+        ];
+        $person = $this->preview($snapshot)['people'][0];
+        $tax = $person['income_tax'];
+        self::assertSame($month === '2027-01' ? 'separate-advance' : null, $tax['separate_base_regime'] ?? null);
+        $pay = $person['net_pay'];
+        self::assertSame([$social, $health, $advance, $separate, $net], [
+            $pay['employee_social_minor_units'], $pay['employee_health_minor_units'],
+            $pay['advance_tax_minor_units'], $pay['withholding_tax_minor_units'], $pay['net_payable_minor_units'],
+        ]);
+    }
+
+    public function testTwoHundredEmployeesWithParallelEmploymentAndTwoAgreementsOfEachKind(): void
+    {
+        $snapshot = $this->agreementSnapshot(4_000_000, 'employment', '2027-01');
+        $template = $snapshot['people'][0];
+        $snapshot['people'] = [];
+        for ($id = 1; $id <= 200; $id++) {
+            $person = $template;
+            $person['employee']['id'] = $person['statutory_evidence']['employee_id'] = $id;
+            foreach (['income_tax', 'social_insurance'] as $domain) {
+                $person['statutory_accumulators'][$domain]['state']['employee_id'] = $id;
+            }
+            $signed = $id % 4 >= 2;
+            if ($signed) {
+                $person['statutory_evidence']['income_tax']['declaration']['status'] = 'signed';
+                $person['statutory_evidence']['income_tax']['declaration']['evidence_reference'] = 'synthetic-signed';
+            }
+            $amounts = [4_000_000, 600_000, $id % 2 ? 650_000 : 649_900, 200_000, $id % 4 >= 2 ? 300_000 : 299_900];
+            foreach (['employment', 'dpp', 'dpp', 'dpc', 'dpc'] as $offset => $kind) {
+                $row = $template['employments'][0];
+                $row['employment']['id'] = $row['inputs'][0]['id'] = $id * 10 + $offset;
+                $row['employment']['employee_id'] = $id;
+                $row['employment']['relation_type'] = $kind;
+                $row['employment']['monthly_gross_minor'] = $row['inputs'][0]['amount_minor'] = $amounts[$offset];
+                $row['term']['tax_declaration_signed'] = $signed;
+                $row['inputs'][0]['component']['code'] = strtoupper($kind);
+                $person['employments'][$offset] = $row;
+            }
+            $snapshot['people'][] = $person;
+        }
+        $result = $this->preview($snapshot);
+        self::assertCount(200, $result['people']);
+        self::assertSame(241_800_000, $result['employer_social_minor_units']);
+        $expected = [
+            [284_000, 180_000, 675_000, 187_500, 4_423_300],
+            [372_800, 236_300, 862_500, 0, 4_278_300],
+            [319_500, 202_500, 605_500, 0, 4_622_400],
+            [408_300, 258_800, 605_500, 0, 4_477_400],
+        ];
+        foreach ($result['people'] as $index => $person) {
+            self::assertSame('employee:' . ($index + 1), $person['person_reference']);
+            self::assertCount(5, $person['income_tax']['relationships']);
+            $pay = $person['net_pay'];
+            self::assertSame($expected[($index + 1) % 4], [
+                $pay['employee_social_minor_units'], $pay['employee_health_minor_units'],
+                $pay['advance_tax_minor_units'], $pay['withholding_tax_minor_units'], $pay['net_payable_minor_units'],
+            ], $person['person_reference']);
+        }
+    }
+
+    public function testDeductionCeilingAccountsForPreviousPayrollSystem(): void
+    {
+        $snapshot = $this->agreementSnapshot(4_000_000, 'employment', '2027-01');
+        $snapshot['people'][0]['deduction_agreements'][] = [
+            'id' => 17, 'priority_no' => 1, 'requested_minor' => 300_000,
+            'total_limit_minor' => 900_000, 'withheld_total_minor' => 200_000,
+            'taken_over_withheld_minor' => 600_000,
+        ];
+        $pay = $this->preview($snapshot, static fn (): array => [42 => 400_000])['people'][0]['net_pay'];
+        self::assertSame(100_000, $pay['deducted_minor_units']);
+        self::assertSame(2_836_000, $pay['net_payable_minor_units']);
+    }
+
+    private function preview(array $snapshot, ?callable $capacity = null): array
+    {
+        $db = $this->createStub(Connection::class);
+        $service = new PayrollRunStatutoryCalculationService(
+            CzechPayrollRulesets::provider(),
+            new PayrollRunStatutoryInputAssembler(),
+            new PayrollRunStatutoryResultPersister(new PayrollStatutoryResultRepository($db), $db),
+        );
+        $people = [];
+        foreach ($snapshot['people'] as $person) {
+            $employments = [];
+            foreach ($person['employments'] as $row) {
+                $amount = $row['inputs'][0]['amount_minor'];
+                $employments[] = [
+                    'employment_id' => $row['employment']['id'],
+                    'totals' => ['cash_payable_minor' => $amount, 'source_amount_minor' => $amount],
+                ];
+            }
+            $people[] = ['employee_id' => $person['employee']['id'], 'employments' => $employments];
+        }
+        $result = $service->calculateAndPersist(7, 0, null, $snapshot, ['people' => $people], $capacity, persist: false);
+        self::assertSame('calculated', $result['status'], json_encode($result['people'][0]['issues'] ?? $result['issues']));
+
+        return $result;
+    }
+
     /** @param array<string,mixed> $snapshot */
     private function assemble(array $snapshot): PayrollRunStatutoryInputBundle
     {
@@ -278,8 +412,11 @@ final class PayrollRunStatutoryLegalDefaultsTest extends TestCase
     }
 
     /** @return array<string,mixed> */
-    private function agreementSnapshot(int $amountMinor, string $relationType = 'dpp'): array
+    private function agreementSnapshot(int $amountMinor, string $relationType = 'dpp', string $month = '2026-06'): array
     {
+        $start = $month . '-01';
+        $payday = (new \DateTimeImmutable($start))->modify('+1 month')->format('Y-m-15');
+        $period = (new PayrollStatutoryPeriodResolver())->resolve($start, $payday);
         $accumulator = static fn (string $kind, array $totals): array => [
             'status' => 'verified',
             'issue_code' => null,
@@ -288,8 +425,8 @@ final class PayrollRunStatutoryLegalDefaultsTest extends TestCase
                 'supplier_id' => 7,
                 'employee_id' => 42,
                 'calculation_kind' => $kind,
-                'year' => 2026,
-                'before_period_start' => '2026-06-01',
+                'year' => (int) substr($month, 0, 4),
+                'before_period_start' => $start,
                 'totals' => $totals,
             ],
         ];
@@ -297,22 +434,16 @@ final class PayrollRunStatutoryLegalDefaultsTest extends TestCase
         return [
             'schema_version' => 'payroll-run-input.v2',
             'supplier_id' => 7,
-            'period_start' => '2026-06-01',
-            'period_end' => '2026-06-30',
-            'payment_date' => '2026-07-15',
-            'statutory_period' => [
-                'period_start' => '2026-06-01',
-                'period_end' => '2026-06-30',
-                'payment_date' => '2026-07-15',
-                'tax_calculation_date' => '2026-06-30',
-                'social_calculation_date' => '2026-06-30',
-                'health_calculation_date' => '2026-06-30',
-            ],
+            'period_start' => $start,
+            'period_end' => $period->periodEnd,
+            'payment_date' => $payday,
+            'statutory_period' => $period->toSnapshot(),
             'risky_savings_ruleset' => PayrollRiskySavingsRules::fromProvider(
-                CzechPayrollRulesets2026::provider(),
-                '2026-06-01',
+                CzechPayrollRulesets::provider(),
+                $start,
             )->toSnapshot(),
             'people' => [[
+                'deduction_agreements' => [],
                 'employee' => ['id' => 42, 'full_name' => 'Brigádník Testovací'],
                 'statutory_accumulators' => [
                     'schema_version' => 'payroll-person-statutory-accumulators.v1',
@@ -320,7 +451,7 @@ final class PayrollRunStatutoryLegalDefaultsTest extends TestCase
                         'assessment_base_minor_units' => 0,
                     ]),
                     'income_tax' => $accumulator('income_tax', [
-                        'completed_months' => 5,
+                        'completed_months' => (int) substr($month, 5, 2) - 1,
                         'advance_base_minor_units' => 0,
                         'withholding_base_minor_units' => 0,
                         'advance_tax_minor_units' => 0,
@@ -334,7 +465,7 @@ final class PayrollRunStatutoryLegalDefaultsTest extends TestCase
                 'statutory_evidence' => [
                     'schema_version' => 'payroll-person-statutory-evidence.v1',
                     'employee_id' => 42,
-                    'effective_on' => '2026-06-30',
+                    'effective_on' => $period->periodEnd,
                     'health' => [
                         'coverage' => [
                             'id' => 1,

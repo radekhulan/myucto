@@ -16,7 +16,7 @@ Kapitolu otevřete, když:
 | Kdy | Co udělat | Kde v aplikaci |
 |---|---|---|
 | do 15. 2. | Přijmout žádosti a potvrzení od jiných plátců | `Mzdy → Dokumenty a výstupy → Roční zúčtování` |
-| do 31. 3. | Provést roční zúčtování | `Mzdy → Dokumenty a výstupy → Roční zúčtování`, **Provést roční zúčtování** |
+| do 31. 3. pro zdaňovací období do roku 2026 včetně, za rok 2027 před zpracováním březnových mezd | Provést roční zúčtování | `Mzdy → Dokumenty a výstupy → Roční zúčtování`, **Provést roční zúčtování** |
 | se mzdou za březen | Vrátit přeplatek | mzdový vstup, `Mzdy → Mzdové složky a vstupy` |
 | do 20. 3. (elektronicky) | Vyúčtování daně finančnímu úřadu | `Mzdy → Přehled mezd`, panel **Roční vyúčtování daně** |
 
@@ -93,16 +93,16 @@ zúčtování nepožádali, nemusíte otevírat každého zvlášť.
    z měsíčního hlášení“; tlačítkem **Zobrazit všechny** zúžení zrušíte.
 3. Klikněte na **Nastavit: nepožádal** (nebo **Nastavit: požádal**) a potvrďte.
 
-**Kdy je „nepožádal“ bezpečná hromadná odpověď.** O roční zúčtování smí požádat
-jen zaměstnanec, který u vás za daný rok podepsal prohlášení k dani (§ 38ch
-odst. 1 zákona o daních z příjmů). Kdo prohlášení nepodepsal, typicky brigádník
-na DPP se srážkovou daní, požádat nemohl a „nepožádal“ je u něj pravda. Pokud
-mzdy v aplikaci pokrývají celý rok zúčtování, kontrola mzdového běhu tyto osoby
-nabídne zvlášť tlačítkem **Nastavit „nepožádal“ osobám bez prohlášení**.
-Zaměstnanci s podepsaným prohlášením mohli písemně požádat do 15. února; u nich
-„nepožádal“ potvrďte jen tehdy, když od nich žádost nepřišla. Když firma vede mzdy
-v aplikaci až od pozdějšího měsíce, záznam o prohlášení za celý rok chybí a aplikace
-bezpečnou skupinu neurčí; rozhodněte podle svých podkladů.
+**Kdy použít hromadnou odpověď „nepožádal“.** Nejdříve ověřte i dodatečná
+prohlášení a žádosti doručené do 15. února. Samotná DPP se srážkou během roku
+nevylučuje dodatečné prohlášení. U převzatých mezd porovnejte také evidenci
+předchozího programu.
+
+U větší firmy zvolte stav **Žádost nerozhodnuta**. Volba na stránce vybere
+jen zobrazené osoby, **Vybrat nezúčtované podle filtru** projde i další stránky.
+Před potvrzením porovnejte počet vybraných s podklady. Změna filtru výběr ruší.
+Stav žádosti u už zúčtované osoby nelze přepsat. Pokud během práce vznikne
+zúčtování u vybrané osoby, obnovte seznam a opakujte výběr.
 
 Změní se jen stav žádosti. Lidem, kteří žádost zatím nemají, se založí s ostatními
 údaji ve stavu „Neznámé“, u ostatních zůstává datum, doklad i další evidence beze
@@ -121,7 +121,7 @@ a seznam vlevo ukazuje nový stav.
 | **Provést roční zúčtování** je zašedlé | Některá podmínka § 38ch není splněná nebo zodpovězená | Přečtěte vypsané věty a doplňte, co chybí ([§ 84.7.2](#8472-kdy-se-zuctovani-provede)). |
 | Zúčtování roku nejde spustit | Rok ještě neskončil | Počkejte do 1. ledna následujícího roku. |
 | „U podané žádosti chybí datum podání. Bez něj nejde doložit, že žádost přišla do 15. února…“ | Žádost nemá datum | Doplňte **Datum žádosti**. |
-| Zastaveno kvůli prohlášení | V některém měsíci trvání vztahu je prohlášení výslovně neověřené, nebo jde o nerezidenta | Opravte zákonnou evidenci osoby. |
+| Zastaveno kvůli prohlášení | Prohlášení není ověřené nebo nesouhlasí datum podpisu | Opravte zákonnou evidenci osoby. |
 | Zastaveno kvůli slevě na poplatníka | Prohlášení je podepsané, ale za rok není ani jeden měsíc nároku na základní slevu | Doplňte evidenci nároku a spusťte znovu. |
 | Zastaveno kvůli potvrzení od jiného plátce | Potvrzení chybí, je nedoložené, má prázdné pole, nebo bylo doručeno po 15. únoru | Doplňte údaje nebo zúčtování proveďte mimo aplikaci. |
 | Zastaveno kvůli ročním položkám | Žádost uplatňuje něco, co aplikace neeviduje, nebo je rozpor mezi žádostí a evidencí položek | Opravte volbu v žádosti nebo doplňte položky v sekci **Ročně uplatňované položky**. Jde-li o položku, kterou aplikace neumí, proveďte zúčtování mimo aplikaci, nebo ať zaměstnanec podá přiznání. |
@@ -162,14 +162,20 @@ Nezodpovězená otázka má stejný účinek jako záporná odpověď.
 - **Zdaňovací období skončilo.** Před 1. lednem následujícího roku je
   zúčtování zablokované, roční daň se nedá vyčíslit z neúplného roku. Po
   uplynutí lhůty pro provedení zúčtování se také nenabídne. Obě lhůty se
-  posuzují po celých dnech, takže 31. březen je celý ještě včas.
+  posuzují po celých dnech. Za rok 2026 je posledním dnem 31. březen 2027.
+  Za rok 2027 už zákon samostatné datum 31. března neurčuje. Vyřiďte žádost
+  před zpracováním březnové mzdy. Stav žádosti patří do JMHZ za leden nebo únor,
+  výsledek nejpozději do březnového hlášení. Aplikace používá konec března
+  jako plánovací termín. Zpracujete-li mzdu v dubnu, řádný postup v aplikaci
+  končí s lhůtou pro březnové JMHZ. Přeplatek stále patří nejpozději do březnové mzdy.
 - **Zaměstnanec o zúčtování požádal**, nejpozději 15. února po skončení
   zdaňovacího období. Povinné je datum žádosti, odkaz na podklad je
   volitelný.
 - **Prohlášení poplatníka je na daný rok podepsané.** Neposuzuje se stav
   k 31. prosinci, ale měsíc po měsíci za dobu trvání vztahu. Výslovně
-  neověřené prohlášení nebo nerezidence kdekoli v tomto rozsahu zúčtování
-  zastaví; měsíc bez záznamu se přeskočí. U starších převzatých dat bez
+  neověřené prohlášení zúčtování zastaví. U nerezidenta lze při splnění podmínek
+  uplatnit základní slevu a od roku 2027 i studium. U ostatních nároků ověřte
+  povinnost podat přiznání. U starších převzatých dat bez
   evidence vztahu se posuzuje celý rok.
 - **Podepsané prohlášení má doložený nárok na slevu na poplatníka.** Bez
   jediného měsíce nároku na základní slevu by vyšla vyšší daň, než na jakou
@@ -244,7 +250,14 @@ při schválení každého mzdového běhu; roční zúčtování je sečte, por
 s roční daní a rozdíl vyčíslí zvlášť na dani a zvlášť na daňovém bonusu.
 Historické měsíce zůstávají nedotčené.
 
-Výsledek i tisk (tiskopis MFin 5460) ukazují základ daně před odpočty,
+U dodatečného prohlášení podle § 38k odst. 7 zkontrolujte datum podpisu,
+období účinnosti a odkaz na doklad na kartě zaměstnance. Vlastní srážkově
+zdaněné příjmy za rok 2026 a příjmy ze samostatného základu za rok 2027
+se zahrnou jen za měsíce pokryté doloženým podpisem. Ověřte překryvy
+zaměstnání s potvrzeními od jiných plátců. Po uložení zkontrolujte nový náhled.
+U dokončeného zúčtování najdete doklad ke stažení i po návratu k osobě.
+
+Výsledek i doklad o ročním zúčtování ukazují základ daně před odpočty,
 jednotlivé nezdanitelné části, slevu za zastavenou exekuci a slevu na
 manžela. Základ se zaokrouhlí na celá sta dolů až po odpočtu.
 
@@ -291,7 +304,7 @@ a čím je doloženo) a poznámku. Nedoložená položka zúčtování zastaví.
 
 | Druh | Co zadat | Co aplikace uplatní |
 |---|---|---|
-| Dar | Hodnota daru | Jen když úhrn darů přesáhne 2 % základu daně nebo činí aspoň 1 000 Kč, nejvýše 15 % základu. |
+| Dar | Hodnota daru | Jen když úhrn darů přesáhne 2 % základu daně nebo činí aspoň 1 000 Kč, za rok 2026 nejvýše 30 % základu, za rok 2027 podle současné úpravy 15 %. |
 | Odběr krve | Počet odběrů | 3 000 Kč za odběr. |
 | Odběr orgánu od žijícího dárce | Počet odběrů | 20 000 Kč. |
 | Odběr krvetvorných buněk | Počet odběrů | 20 000 Kč za odběr. |
