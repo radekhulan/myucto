@@ -1376,6 +1376,7 @@ final class Routes
             $g->get('/travel/trips/{id:[0-9]+}/calculation', [PayrollTravelAction::class, 'recalculate']);
             $g->post('/travel/trips/{id:[0-9]+}/approve', [PayrollTravelAction::class, 'approve']);
             $g->post('/travel/trips/{id:[0-9]+}/materialize', [PayrollTravelAction::class, 'materialize']);
+            $g->post('/travel/trips/{id:[0-9]+}/move-period', [PayrollTravelAction::class, 'movePeriod']);
             // Dvě různé akce: `cancel` nechá stopu po cestě, která se nekonala,
             // `delete` odklidí koncept, který vůbec neměl vzniknout.
             $g->post('/travel/trips/{id:[0-9]+}/cancel', [PayrollTravelAction::class, 'cancel']);

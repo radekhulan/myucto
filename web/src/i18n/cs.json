@@ -40583,11 +40583,18 @@
     "subtitle": "Evidence tuzemských pracovních cest, výpočet náhrad z účinné vyhlášky a rozpad na nezdaňovanou a nadlimitní část.",
     "period": "Období vyúčtování",
     "empty": "Pro zvolené období zatím není žádná pracovní cesta.",
+    "cancel_confirm": "Opravdu zrušit schválenou cestu zaměstnance {name}? Zůstane v evidenci jako zrušená a do mzdy se nepromítne. Zrušení nejde vrátit.",
+    "settled_hint": "Rozdíl opravte novým mzdovým vstupem na složce cestovní náhrady v měsíci, jehož mzdy ještě nejsou schválené.",
     "actions": {
       "new": "Nová pracovní cesta",
       "preview": "Přepočítat náhled",
       "approve": "Schválit vyúčtování",
-      "materialize": "Promítnout do mzdy"
+      "materialize": "Promítnout do mzdy",
+      "move": "Přesunout do jiného měsíce",
+      "move_submit": "Přesunout",
+      "cancel": "Zrušit cestu",
+      "open_inputs": "Otevřít mzdové vstupy",
+      "open_run": "Otevřít mzdový běh"
     },
     "status": {
       "draft": "Rozpracovaná",
@@ -40697,6 +40704,11 @@
       "posting_skipped": "Nezdaněnou část se nepodařilo zaúčtovat ({reason}). Promítněte vyúčtování znovu, až bude účetní období otevřené.",
       "posting_failed": "Nezdaněnou část se nepodařilo zaúčtovat: {message} Po opravě nastavení ji zaúčtujte ručním zápisem v deníku."
     },
+    "move": {
+      "title": "Přesunout vyúčtování do jiného měsíce",
+      "intro": "Vyberte měsíc, jehož mzdy ještě nejsou schválené. Schválený výpočet náhrad se přesunem nemění.",
+      "correction": "Má-li se náhrada vyplatit v původním měsíci {period}, nebo pracovní vztah mezitím skončil, vyžádejte místo přesunu opravu mzdového běhu."
+    },
     "messages": {
       "load_failed": "Pracovní cesty se nepodařilo načíst.",
       "preview_failed": "Náhled výpočtu se nepodařilo spočítat.",
@@ -40707,6 +40719,10 @@
       "updated": "Pracovní cesta byla uložena.",
       "approved": "Vyúčtování bylo schváleno.",
       "materialized": "Promítnuto do mzdy: {created} nových, {replayed} beze změny.",
+      "moved": "Vyúčtování bylo přesunuto do {period}. Teď ho můžete promítnout do mzdy.",
+      "move_failed": "Vyúčtování se nepodařilo přesunout.",
+      "cancelled": "Pracovní cesta byla zrušena.",
+      "cancel_failed": "Pracovní cestu se nepodařilo zrušit.",
       "load_failed_hint": "Pracovní cesty za toto období se nenačetly. Zkuste to prosím znovu.",
       "save_blocked_readonly": "Nemáte oprávnění měnit pracovní cesty, můžete si je jen prohlížet.",
       "invalid_moment": "Zadaný čas odjezdu nebo příjezdu v této časové zóně neexistuje (hodina přechodu na letní čas). Zvolte prosím jiný čas."

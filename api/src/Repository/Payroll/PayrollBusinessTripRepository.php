@@ -6,6 +6,7 @@ namespace MyInvoice\Repository\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Payroll\Deadline\BusinessTripSettlementDeadlinePolicy;
+use MyInvoice\Service\Payroll\PayrollClosedRunGuard;
 use PDO;
 
 /**
@@ -329,6 +330,78 @@ final class PayrollBusinessTripRepository
             ]);
             if ($stmt->rowCount() !== 1) {
                 throw new PayrollBusinessTripConflictException($current['row_version']);
+            }
+            if ($ownsTransaction) {
+                $pdo->commit();
+            }
+        } catch (\Throwable $e) {
+            $this->rollbackOwned($ownsTransaction);
+            throw $e;
+        }
+
+        return $this->find($supplierId, $id);
+    }
+
+    /**
+     * Změní období vyúčtování schválené cesty, dokud z ní nevznikl mzdový vstup.
+     * Výpočet náhrad se řídí dny cesty, takže schválený protokol zůstává platný.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function moveSettlementPeriod(
+        int $supplierId,
+        int $id,
+        string $periodStart,
+        int $expectedVersion,
+        PayrollClosedRunGuard $closedRuns,
+    ): ?array {
+        $pdo = $this->db->pdo();
+        $ownsTransaction = !$pdo->inTransaction();
+        if ($ownsTransaction) {
+            $pdo->beginTransaction();
+        }
+        try {
+            $current = $this->lock($supplierId, $id);
+            if ($current === null) {
+                $this->rollbackOwned($ownsTransaction);
+                return null;
+            }
+            if ($current['status'] === 'settled') {
+                throw new \DomainException(PayrollBusinessTripDeletionRepository::MATERIALIZED_MESSAGE);
+            }
+            if ($current['status'] !== 'approved') {
+                throw new \DomainException(
+                    'Přesunout do jiného měsíce lze jen schválenou pracovní cestu. '
+                    . 'U rozpracované cesty změňte období vyúčtování v její úpravě.',
+                );
+            }
+            if ($current['row_version'] !== $expectedVersion) {
+                throw new PayrollBusinessTripConflictException($current['row_version']);
+            }
+            $employment = $pdo->prepare(
+                'SELECT employment_id FROM payroll_business_trips WHERE supplier_id = ? AND id = ?'
+            );
+            $employment->execute([$supplierId, $id]);
+            $closedRuns->assertOpen(
+                $supplierId,
+                $periodStart,
+                PayrollTimeValue::int($employment->fetchColumn(), 'employment_id'),
+            );
+            $stmt = $pdo->prepare(
+                'UPDATE payroll_business_trips
+                    SET settlement_period_start = ?, row_version = row_version + 1
+                  WHERE supplier_id = ? AND id = ? AND row_version = ?
+                    AND status = "approved"
+                    AND NOT EXISTS (
+                        SELECT 1
+                          FROM payroll_travel_compensation_links link
+                         WHERE link.supplier_id = payroll_business_trips.supplier_id
+                           AND link.trip_id = payroll_business_trips.id
+                    )'
+            );
+            $stmt->execute([$periodStart, $supplierId, $id, $expectedVersion]);
+            if ($stmt->rowCount() !== 1) {
+                throw new \DomainException(PayrollBusinessTripDeletionRepository::MATERIALIZED_MESSAGE);
             }
             if ($ownsTransaction) {
                 $pdo->commit();

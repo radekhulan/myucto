@@ -100,6 +100,7 @@ final class PayrollTravelDeletionApiTest extends TestCase
         $response = $this->deleteTrip($tripId);
         self::assertSame(409, $response->getStatusCode());
         self::assertSame('payroll_business_trip_settled', $this->errorOf($response)['code']);
+        self::assertStringContainsString('novým mzdovým vstupem', (string) $this->errorOf($response)['message']);
 
         $cancel = $this->cancelTrip($tripId);
         self::assertSame(409, $cancel->getStatusCode());

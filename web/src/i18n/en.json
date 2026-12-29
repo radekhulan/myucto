@@ -40583,11 +40583,18 @@
     "subtitle": "Domestic business trip records, allowance calculation from the effective decree and the split into the tax-exempt and above-limit part.",
     "period": "Settlement period",
     "empty": "No business trip for the selected period yet.",
+    "cancel_confirm": "Cancel the approved trip of {name}? It stays on record as cancelled and will not be posted to payroll. This cannot be undone.",
+    "settled_hint": "Correct a difference with a new payroll input on the travel allowance component in a month whose payroll is not approved yet.",
     "actions": {
       "new": "New business trip",
       "preview": "Recalculate preview",
       "approve": "Approve settlement",
-      "materialize": "Post to payroll"
+      "materialize": "Post to payroll",
+      "move": "Move to another month",
+      "move_submit": "Move",
+      "cancel": "Cancel trip",
+      "open_inputs": "Open payroll inputs",
+      "open_run": "Open the payroll run"
     },
     "status": {
       "draft": "Draft",
@@ -40697,6 +40704,11 @@
       "posting_skipped": "The tax-free part could not be posted ({reason}). Settle the trip again once the accounting period is open.",
       "posting_failed": "The tax-free part could not be posted: {message} Once the settings are fixed, post it with a manual journal entry."
     },
+    "move": {
+      "title": "Move the settlement to another month",
+      "intro": "Pick a month whose payroll is not approved yet. Moving does not change the approved calculation.",
+      "correction": "If the allowance belongs to the original month {period}, or the employment has ended meanwhile, request a correction of the payroll run instead."
+    },
     "messages": {
       "load_failed": "Business trips could not be loaded.",
       "preview_failed": "The calculation preview could not be computed.",
@@ -40707,6 +40719,10 @@
       "updated": "The business trip was saved.",
       "approved": "The settlement was approved.",
       "materialized": "Posted to payroll: {created} new, {replayed} unchanged.",
+      "moved": "The settlement was moved to {period}. You can now post it to payroll.",
+      "move_failed": "The settlement could not be moved.",
+      "cancelled": "The business trip was cancelled.",
+      "cancel_failed": "The business trip could not be cancelled.",
       "load_failed_hint": "Business trips for this period did not load. Please try again.",
       "save_blocked_readonly": "You do not have permission to change business trips; you can only view them.",
       "invalid_moment": "The departure or arrival time does not exist in this time zone (the hour skipped by daylight saving). Please pick another time."

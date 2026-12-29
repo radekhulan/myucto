@@ -14,6 +14,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
+use MyInvoice\Service\Payroll\PayrollClosedRunGuard;
 use MyInvoice\Service\Payroll\PayrollModuleAccess;
 use MyInvoice\Service\Payroll\PayrollRunClosedException;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
@@ -39,6 +40,7 @@ final class PayrollTravelAction
         private readonly BusinessTripValidator $validator,
         private readonly BusinessTripCalculator $calculator,
         private readonly BusinessTripMaterializer $materializer,
+        private readonly PayrollClosedRunGuard $closedRuns,
         private readonly PayrollModuleAccess $access,
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
@@ -290,6 +292,58 @@ final class PayrollTravelAction
         );
 
         return Json::ok($response, ['materialization' => $result]);
+    }
+
+    /**
+     * Přesune schválenou, ale ještě nepromítnutou cestu do jiného měsíce vyúčtování.
+     *
+     * @param array<string,string> $args
+     */
+    public function movePeriod(Request $request, Response $response, array $args): Response
+    {
+        if (($error = $this->authorize(
+            $request,
+            $response,
+            AccessLevel::WRITE,
+            'payroll.approve',
+        )) !== null) {
+            return $error;
+        }
+        $body = $this->input($request);
+        $version = $this->rowVersion($body['row_version'] ?? null);
+        if ($version === null) {
+            return Json::error(
+                $response,
+                'validation_failed',
+                'row_version musí být kladné celé číslo.',
+                422,
+            );
+        }
+        try {
+            $trip = $this->trips->moveSettlementPeriod(
+                $this->currentSupplierId($request),
+                (int) ($args['id'] ?? 0),
+                $this->month($body['period'] ?? null),
+                $version,
+                $this->closedRuns,
+            );
+        } catch (\InvalidArgumentException $e) {
+            return Json::error($response, 'validation_failed', $e->getMessage(), 422);
+        } catch (PayrollRunClosedException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), 409);
+        } catch (PayrollBusinessTripConflictException $e) {
+            return Json::error($response, 'row_version_conflict', $e->getMessage(), 409, [
+                'current_row_version' => $e->currentVersion,
+            ]);
+        } catch (\DomainException $e) {
+            return Json::error($response, 'trip_state_conflict', $e->getMessage(), 409);
+        }
+        if ($trip === null) {
+            return Json::error($response, 'not_found', 'Pracovní cesta nebyla nalezena.', 404);
+        }
+        $this->audit($request, 'payroll.travel.period_moved', $trip);
+
+        return Json::ok($response, ['trip' => $trip]);
     }
 
     /**

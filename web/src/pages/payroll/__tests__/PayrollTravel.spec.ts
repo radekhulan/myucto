@@ -10,6 +10,8 @@ const m = vi.hoisted(() => ({
   update: vi.fn(),
   approve: vi.fn(),
   materialize: vi.fn(),
+  movePeriod: vi.fn(),
+  cancel: vi.fn(),
   context: vi.fn(),
   canWrite: vi.fn(),
   toastWarning: vi.fn(),
@@ -33,6 +35,8 @@ vi.mock('@/api/payrollTravel', () => ({
     calculation: vi.fn(),
     approve: m.approve,
     materialize: m.materialize,
+    movePeriod: m.movePeriod,
+    cancel: m.cancel,
   },
 }))
 
@@ -273,6 +277,55 @@ describe('PayrollTravel', () => {
     } finally {
       m.routeQuery = {}
     }
+  })
+
+  it('offers a move to an open month when the payroll month is already closed', async () => {
+    m.listPage.mockResolvedValue(tripsPage([trip({ status: 'approved', row_version: 4, settlement_period_start: '2026-12-01' })]))
+    m.materialize.mockRejectedValue({
+      response: { data: { error: { code: 'payroll_run_closed', message: 'Mzdy za 12/2026 jsou uzavřené.' } } },
+    })
+    m.movePeriod.mockResolvedValue(trip({ status: 'approved' }))
+    const wrapper = mount(PayrollTravel, { global: { stubs: { Modal: { template: '<div><slot /><slot name="footer" /></div>' }, RouterLink: true } } })
+    await flushPromises()
+
+    await wrapper.find('[data-test="travel-materialize"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="travel-move-error"]').text()).toContain('Mzdy za 12/2026 jsou uzavřené.')
+    expect(wrapper.find('[data-test="travel-move-run"]').exists()).toBe(true)
+    await wrapper.get('[data-test="travel-move-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(m.movePeriod).toHaveBeenCalledWith(7, '2027-01', 4)
+    expect(m.listPage.mock.calls.at(-1)?.[0]).toBe('2027-01')
+    expect(wrapper.find('[data-test="travel-move-dialog"]').exists()).toBe(false)
+  })
+
+  it('cancels an approved trip and never offers it for a settled one', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    m.listPage.mockResolvedValue(tripsPage([trip({ status: 'approved', row_version: 4 })]))
+    m.cancel.mockResolvedValue({ cancelled: true })
+    const approved = mount(PayrollTravel)
+    await flushPromises()
+    await approved.get('[data-test="travel-cancel"]').trigger('click')
+    await flushPromises()
+    expect(m.cancel).toHaveBeenCalledWith(7, 4)
+    confirm.mockRestore()
+
+    m.listPage.mockResolvedValue(tripsPage([trip({ status: 'settled' })]))
+    const settled = mount(PayrollTravel, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    expect(settled.find('[data-test="travel-cancel"]').exists()).toBe(false)
+    expect(settled.find('[data-test="travel-move"]').exists()).toBe(false)
+    expect(settled.get('[data-test="travel-settled-hint"]').text()).toContain('payroll_travel.settled_hint')
+  })
+
+  it('shows trip times in the local format instead of the stored one', async () => {
+    const wrapper = mount(PayrollTravel)
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="travel-row"]').text()).not.toContain('2026-06-10')
+    expect(wrapper.get('[data-test="travel-row"]').text()).toMatch(/10\. ?0?6\. ?2026/)
   })
 
   it('warns after posting to payroll when the employee has to return part of the advance', async () => {

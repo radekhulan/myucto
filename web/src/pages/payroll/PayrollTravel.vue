@@ -5,15 +5,16 @@ import { personalNumberLabel } from './employmentLifecycleUi'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
-import { apiErrorMessage } from '@/api/errors'
+import { apiErrorCode, apiErrorMessage } from '@/api/errors'
 import { btnFilled, btnOutline, btnOutlineSm, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
-import { formatMoneyMinor as money } from '@/composables/useFormat'
+import { formatDate, formatDateTime, formatMoneyMinor as money, formatPeriodNumeric } from '@/composables/useFormat'
 import { payrollQueryPeriod } from './payrollComponentsUi'
 import { payrollWallTimeToIso } from './payrollTime'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { payrollPersonOptions } from '@/components/payroll/payrollPersonOptions'
 import PayrollPersonSearchSelect from '@/components/payroll/PayrollPersonSearchSelect.vue'
+import Modal from '@/components/ui/Modal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import PayrollFocusNotice from '@/components/payroll/PayrollFocusNotice.vue'
@@ -95,6 +96,9 @@ const editorOpen = ref(false)
 const editingTrip = ref<TravelTrip | null>(null)
 const formError = ref('')
 const preview = ref<TravelCalculation | null>(null)
+const movingTrip = ref<TravelTrip | null>(null)
+const movePeriod = ref('')
+const moveError = ref('')
 
 const canWrite = computed(() => auth.canWrite('payroll.inputs.write'))
 const canApprove = computed(() => auth.canWrite('payroll.approve'))
@@ -506,7 +510,48 @@ async function materialize(trip: TravelTrip) {
     }
     await load()
   } catch (error: unknown) {
-    toast.error(apiErrorMessage(error, t('payroll_travel.messages.materialize_failed')))
+    const message = apiErrorMessage(error, t('payroll_travel.messages.materialize_failed'))
+    if (apiErrorCode(error) === 'payroll_run_closed') openMove(trip, message)
+    else toast.error(message)
+  } finally {
+    saving.value = false
+  }
+}
+
+function openMove(trip: TravelTrip, message = '') {
+  const [year, month] = trip.settlement_period_start.split('-').map(Number)
+  movingTrip.value = trip
+  moveError.value = message
+  movePeriod.value = month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, '0')}`
+}
+
+async function submitMove() {
+  const trip = movingTrip.value
+  if (trip === null || movePeriod.value === '') return
+  saving.value = true
+  moveError.value = ''
+  try {
+    await payrollTravelApi.movePeriod(trip.id, movePeriod.value, trip.row_version)
+    toast.success(t('payroll_travel.messages.moved', { period: formatPeriodNumeric(movePeriod.value) }))
+    movingTrip.value = null
+    if (period.value === movePeriod.value) await load()
+    else period.value = movePeriod.value
+  } catch (error: unknown) {
+    moveError.value = apiErrorMessage(error, t('payroll_travel.messages.move_failed'))
+  } finally {
+    saving.value = false
+  }
+}
+
+async function cancelTrip(trip: TravelTrip) {
+  if (!window.confirm(t('payroll_travel.cancel_confirm', { name: trip.employee_name }))) return
+  saving.value = true
+  try {
+    await payrollTravelApi.cancel(trip.id, trip.row_version)
+    toast.success(t('payroll_travel.messages.cancelled'))
+    await load()
+  } catch (error: unknown) {
+    toast.error(apiErrorMessage(error, t('payroll_travel.messages.cancel_failed')))
   } finally {
     saving.value = false
   }
@@ -646,8 +691,8 @@ onMounted(load)
                   <div class="text-xs text-neutral-500">{{ trip.purpose }}</div>
                 </td>
                 <td v-if="tbl.isVisible('interval')" class="px-4 py-3 text-neutral-700">
-                  <div>{{ trip.departure_at_local.slice(0, 16) }}</div>
-                  <div>{{ trip.arrival_at_local.slice(0, 16) }}</div>
+                  <div>{{ formatDateTime(trip.departure_at_local) }}</div>
+                  <div>{{ formatDateTime(trip.arrival_at_local) }}</div>
                 </td>
                 <td v-if="tbl.isVisible('entitlement')" class="px-4 py-3 text-right font-medium">{{ money(trip.entitlement_total_minor) }}</td>
                 <td v-if="tbl.isVisible('exempt')" class="px-4 py-3 text-right text-success-700">{{ money(trip.exempt_total_minor) }}</td>
@@ -664,11 +709,15 @@ onMounted(load)
                   >
                     {{ t(`payroll_travel.status.${trip.status}`) }}
                   </span>
+                  <p v-if="trip.status === 'settled'" class="mt-1 max-w-xs text-xs text-neutral-500" data-test="travel-settled-hint">
+                    {{ t('payroll_travel.settled_hint') }}
+                    <RouterLink :to="{ name: 'payroll-components', query: { tab: 'inputs' } }" class="font-medium underline">{{ t('payroll_travel.actions.open_inputs') }}</RouterLink>
+                  </p>
                   <div v-if="trip.documents_due_on" class="mt-1 whitespace-nowrap text-xs text-neutral-500" data-test="travel-documents-due">
-                    {{ t('payroll_travel.deadline.documents_due', { date: trip.documents_due_on }) }}
+                    {{ t('payroll_travel.deadline.documents_due', { date: formatDate(trip.documents_due_on) }) }}
                   </div>
                   <div v-else-if="trip.settlement_due_on" class="mt-1 whitespace-nowrap text-xs text-warning-700" data-test="travel-settlement-due">
-                    {{ t('payroll_travel.deadline.settlement_due', { date: trip.settlement_due_on }) }}
+                    {{ t('payroll_travel.deadline.settlement_due', { date: formatDate(trip.settlement_due_on) }) }}
                   </div>
                 </td>
                 <td v-if="tbl.isVisible('actions')" class="px-4 py-3">
@@ -703,6 +752,16 @@ onMounted(load)
                       <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.send" /></svg>
                       {{ t('payroll_travel.actions.materialize') }}
                     </button>
+                    <template v-if="canApprove && trip.status === 'approved'">
+                      <button data-test="travel-move" type="button" :class="btnOutlineSm('neutral')" class="whitespace-nowrap" :disabled="saving" @click="openMove(trip)">
+                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.cycle" /></svg>
+                        {{ t('payroll_travel.actions.move') }}
+                      </button>
+                      <button data-test="travel-cancel" type="button" :class="btnOutlineSm('danger')" class="whitespace-nowrap" :disabled="saving" @click="cancelTrip(trip)">
+                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg>
+                        {{ t('payroll_travel.actions.cancel') }}
+                      </button>
+                    </template>
                   </div>
                 </td>
               </tr>
@@ -740,17 +799,21 @@ onMounted(load)
               {{ trip.origin_place }} → {{ trip.destination_place }}
             </p>
             <p class="mt-1 break-words text-xs text-neutral-500">{{ trip.purpose }}</p>
+            <p v-if="trip.status === 'settled'" class="mt-1 text-xs text-neutral-500">
+              {{ t('payroll_travel.settled_hint') }}
+              <RouterLink :to="{ name: 'payroll-components', query: { tab: 'inputs' } }" class="font-medium underline">{{ t('payroll_travel.actions.open_inputs') }}</RouterLink>
+            </p>
             <p v-if="trip.documents_due_on" class="mt-1 text-xs text-neutral-500">
-              {{ t('payroll_travel.deadline.documents_due', { date: trip.documents_due_on }) }}
+              {{ t('payroll_travel.deadline.documents_due', { date: formatDate(trip.documents_due_on) }) }}
             </p>
             <p v-else-if="trip.settlement_due_on" class="mt-1 text-xs text-warning-700">
-              {{ t('payroll_travel.deadline.settlement_due', { date: trip.settlement_due_on }) }}
+              {{ t('payroll_travel.deadline.settlement_due', { date: formatDate(trip.settlement_due_on) }) }}
             </p>
             <dl class="mt-3 grid grid-cols-2 gap-3 text-sm">
               <div>
                 <dt class="text-neutral-500">{{ t('payroll_travel.table.interval') }}</dt>
                 <dd class="break-words font-medium text-neutral-900">
-                  {{ trip.departure_at_local.slice(0, 16) }} – {{ trip.arrival_at_local.slice(0, 16) }}
+                  {{ formatDateTime(trip.departure_at_local) }} – {{ formatDateTime(trip.arrival_at_local) }}
                 </dd>
               </div>
               <div>
@@ -796,6 +859,16 @@ onMounted(load)
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.send" /></svg>
                 {{ t('payroll_travel.actions.materialize') }}
               </button>
+              <template v-if="canApprove && trip.status === 'approved'">
+                <button data-test="travel-card-move" type="button" :class="btnOutlineSm('neutral')" class="whitespace-nowrap" :disabled="saving" @click="openMove(trip)">
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.cycle" /></svg>
+                  {{ t('payroll_travel.actions.move') }}
+                </button>
+                <button data-test="travel-card-cancel" type="button" :class="btnOutlineSm('danger')" class="whitespace-nowrap" :disabled="saving" @click="cancelTrip(trip)">
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg>
+                  {{ t('payroll_travel.actions.cancel') }}
+                </button>
+              </template>
             </div>
           </article>
         </section>
@@ -810,6 +883,40 @@ onMounted(load)
         />
       </template>
     </template>
+
+    <Modal
+      v-if="movingTrip"
+      :title="t('payroll_travel.move.title')"
+      width-class="max-w-xl"
+      @close="movingTrip = null"
+    >
+      <div class="space-y-4" data-test="travel-move-dialog">
+        <p v-if="moveError" class="rounded-lg border border-danger-500/30 bg-danger-50 p-3 text-sm text-danger-700" role="alert" data-test="travel-move-error">
+          {{ moveError }}
+        </p>
+        <p class="text-sm text-neutral-700">{{ t('payroll_travel.move.intro') }}</p>
+        <label class="block">
+          <span :class="labelClass">{{ t('payroll_travel.period') }}</span>
+          <input v-model="movePeriod" data-test="travel-move-period" type="month" :class="fieldClass">
+        </label>
+        <p class="text-sm text-neutral-600">
+          {{ t('payroll_travel.move.correction', { period: formatPeriodNumeric(movingTrip.settlement_period_start) }) }}
+          <RouterLink :to="{ name: 'payroll-runs', query: { period: movingTrip.settlement_period_start.slice(0, 7) } }" class="font-medium underline" data-test="travel-move-run">{{ t('payroll_travel.actions.open_run') }}</RouterLink>
+        </p>
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" :class="btnOutline('neutral')" @click="movingTrip = null">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg>
+            {{ t('common.cancel') }}
+          </button>
+          <button type="button" data-test="travel-move-submit" :class="btnFilled('primary')" :disabled="saving || movePeriod === ''" @click="submitMove">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.check" /></svg>
+            {{ t('payroll_travel.actions.move_submit') }}
+          </button>
+        </div>
+      </template>
+    </Modal>
 
     <!-- Editor cesty — jedno společné Uložit ve spodní liště -->
     <section
