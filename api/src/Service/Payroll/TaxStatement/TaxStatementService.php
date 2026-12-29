@@ -112,24 +112,34 @@ final class TaxStatementService
     }
 
     /**
-     * Měsíc, do kterého patří srážka ze mzdy vyplacené mimo aplikaci: první běh
-     * v MyÚčtu nemá předchůdce, takže daň ze mzdy za předchozí měsíc, sražená
-     * až při výplatě (§ 38d odst. 1 ZDP), v podkladech chybí. `null` = mzdy se
-     * tu vedly už před vykazovaným rokem a doplňovat není co.
+     * Měsíc, do kterého patří srážka ze mzdy vyplacené mimo aplikaci: před
+     * prvním během roku chybí předchozí měsíc, takže daň sražená až při výplatě
+     * jeho mzdy (§ 38d odst. 1 ZDP) v podkladech není. `null` = předchozí měsíc
+     * v aplikaci je a doplňovat není co.
      */
     public function priorWithholdingMonth(int $supplierId, int $year): ?int
     {
-        $first = $this->repository->firstApprovedPeriod($supplierId);
-        if ($first === null || $first >= sprintf('%04d-01-01', $year + 1)) {
-            return $this->takeover->takeoverMonths($supplierId, $year) === [] ? null : 1;
+        $yearStart = sprintf('%04d-01-01', $year);
+        $first = $this->repository->firstApprovedPeriod($supplierId, $yearStart);
+        $startsThisYear = $first !== null && $first < sprintf('%04d-01-01', $year + 1);
+        if ($this->takeover->takeoverMonths($supplierId, $year) !== []) {
+            return 1;
         }
-        if ($first < sprintf('%04d-01-01', $year)) {
+        if (!$startsThisYear) {
             return null;
         }
+        $previous = (new \DateTimeImmutable($first))->modify('-1 month')->format('Y-m-d');
 
-        return $this->takeover->takeoverMonths($supplierId, $year) === []
-            ? $this->monthOf($first, $year)
-            : 1;
+        return $this->repository->firstApprovedPeriod($supplierId, $previous) === $previous
+            ? null
+            : $this->monthOf($first, $year);
+    }
+
+    private function hasRunBefore(int $supplierId, int $year): bool
+    {
+        $first = $this->repository->firstApprovedPeriod($supplierId);
+
+        return $first !== null && $first < sprintf('%04d-01-01', $year);
     }
 
     /** @param array{month:int,amount_minor:int}|null $priorWithholding */
@@ -145,7 +155,7 @@ final class TaxStatementService
         if ($priorWithholding !== null && $priorMonth === null) {
             throw new \DomainException(
                 "Srážkovou daň ze mzdy vedené mimo aplikaci nelze za rok {$year} doplnit, "
-                . 'protože v tomto roce nezačíná vedení mezd v MyÚčtu.',
+                . 'protože předchozí měsíc už je v MyÚčtu zpracovaný.',
             );
         }
         if (!PayrollTaxStatementDeadlinePolicy::statementRequiredForYear($year)
@@ -206,7 +216,7 @@ final class TaxStatementService
                     $priorWithholding['month'],
                 );
             }
-        } elseif ($priorMonth !== null) {
+        } elseif ($priorMonth !== null && !$this->hasRunBefore($supplierId, $year)) {
             $withholdingWarnings[] = sprintf(
                 'Vedení mezd v MyÚčtu začíná v roce %d. Srážková daň patří do měsíce výplaty, takže mzda '
                 . 'za předchozí měsíc vyplacená v měsíci %d mimo aplikaci v podkladu chybí. Pokud z ní byla '

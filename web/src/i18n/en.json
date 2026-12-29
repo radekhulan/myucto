@@ -5092,6 +5092,15 @@
       "annex_one": "Annex 1 - headcount as of 1 December",
       "annex_one_empty": "No employment has a place-of-work municipality filled in, so annex 1 would be empty.",
       "privacy_hint": "The data contains no names, personal identifiers or per-employee detail.",
+      "prior": {
+        "title": "Tax withheld on wages paid outside MyÚčto",
+        "hint": "The month before this year's first payroll run is missing in MyÚčto. Withholding tax belongs to the month of payment, so add the tax withheld when wages for the preceding month were paid from another program. If no tax was withheld, enter zero. The figure applies to this preview and the downloaded XML; enter it again next time.",
+        "month": "Payment month",
+        "amount": "Tax withheld in CZK",
+        "apply": "Add to the statement",
+        "clear": "Remove the addition",
+        "applied": "{amount} has been added to the statement for {month}."
+      },
       "validation_failed": "The downloaded XML failed schema validation — the EPO filing desk will reject it as it stands. The file is saved, but fill in what is missing before filing.",
       "takeover": {
         "blockers_title": "The statement cannot be built yet",
@@ -5574,6 +5583,8 @@
       "month_from": "From month",
       "month_to": "Through month",
       "year_hint": "Forms are available for 2026 and 2027.",
+      "late": "Late declaration for the annual settlement (marked XD)",
+      "late_hint": "Select this when the employee signs the declaration retroactively, by 15 February of the following year at the latest. The from and to months then set the months for which credits and allowances are claimed late. If the claims differ between months, print a separate declaration for each period.",
       "invalid_period": "Enter a four-digit year and a month range in chronological order.",
       "find_people": "Find employees",
       "search": "Search",
@@ -8218,7 +8229,7 @@
         "non_resident": "Check tax residence. For non-residents, review tax credits, child benefits and deductions.",
         "credit_evidence_unverified": "A tax credit claim has no supporting evidence, or the documented claims contradict each other.",
         "child_evidence_unverified": "A child tax benefit claim has no supporting evidence.",
-        "child_claim_conflict": "The child claims contradict each other — check the child order, the shared-household confirmation and the exclusion of the other taxpayer.",
+        "child_claim_conflict": "The child claims contradict each other — check the child order (1, 2, 3 without a gap in every month), the shared-household confirmation and the exclusion of the other taxpayer.",
         "child_jmhz_evidence_incomplete": "Complete the child's name and date of birth on the child card, then state in the annual settlement documents whether another person in the shared household claimed the child.",
         "takeover_child_claim_missing": "In the months taken over from the previous payroll program the employee claimed the child tax benefit (credit or bonus), but the child records have no entitlement for them. Enter the child entitlement on the employee card retroactively from the first month it was claimed (typically January) — otherwise the settlement would reclaim a benefit the employee already received as unjustified.",
         "already_settled": "The annual settlement for this year has already been performed. It is done once a year.",

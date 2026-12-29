@@ -33,6 +33,7 @@ const bulk = computed(() => props.employeeId === undefined)
 const year = ref<number | ''>(props.initialYear ?? new Date().getFullYear())
 const monthFrom = ref(1)
 const monthTo = ref(12)
+const late = ref(false)
 const months = computed(() => {
   const format = new Intl.DateTimeFormat(locale.value, { month: 'long', timeZone: 'UTC' })
   return Array.from({ length: 12 }, (_, index) => ({
@@ -171,7 +172,7 @@ function clearPreview() {
   error.value = ''
 }
 
-watch([year, monthFrom, monthTo, employeeIds], clearPreview, { flush: 'sync' })
+watch([year, monthFrom, monthTo, late, employeeIds], clearPreview, { flush: 'sync' })
 watch(() => supplier.currentSupplierId, close, { flush: 'sync' })
 watch(pendingClaims, () => {
   if (preview.value) cancelRequest()
@@ -185,6 +186,7 @@ function payload(claims: DeclarationClaims | null): DeclarationRequest {
     year: Number(year.value),
     month_from: monthFrom.value,
     month_to: monthTo.value,
+    ...(late.value ? { late_declaration: true as const } : {}),
     ...(claims && props.employeeId !== undefined ? { claims: [{ employee_id: props.employeeId, ...claims }] } : {}),
   }
 }
@@ -275,6 +277,11 @@ onBeforeUnmount(() => {
         </div>
         <p class="mt-1 text-xs text-neutral-500">{{ t('payroll.taxpayer_declaration.year_hint') }}</p>
         <p v-if="!validPeriod" role="alert" class="mt-2 text-sm text-danger-700">{{ t('payroll.taxpayer_declaration.invalid_period') }}</p>
+        <label class="mt-3 flex items-start gap-2 text-sm text-neutral-700">
+          <input v-model="late" type="checkbox" class="mt-0.5 rounded border-neutral-300 text-payroll-600" data-test="taxpayer-declaration-late">
+          {{ t('payroll.taxpayer_declaration.late') }}
+        </label>
+        <p class="mt-1 text-xs text-neutral-500">{{ t('payroll.taxpayer_declaration.late_hint') }}</p>
         <PayrollTaxpayerDeclarationSelection v-if="bulk" v-show="!preview" v-model="selected" class="mt-4" />
       </fieldset>
 

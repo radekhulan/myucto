@@ -146,8 +146,21 @@ final class PayrollTaxStatementTest extends TestCase
         self::assertNull($this->service->preview($this->supplierId, 2025)['dpsvd2']['prior_withholding']);
 
         $this->expectException(\DomainException::class);
-        $this->expectExceptionMessage('nezačíná vedení mezd');
+        $this->expectExceptionMessage('předchozí měsíc už je v MyÚčtu zpracovaný');
         $this->service->preview($this->supplierId, 2025, ['prior_withholding' => ['month' => 1, 'amount_minor' => 100_00]]);
+    }
+
+    public function testReturnToTheApplicationAfterAGapMayStillAddThePriorWithholding(): void
+    {
+        // Mzdy se tu vedly loni, poslední měsíce roku ale v jiném programu.
+        $this->seedMonth($this->supplierId, '2024-06-01', 1, 5_000_00, 0, 300_00, '2024-07-10');
+        $this->seedMonth($this->supplierId, '2025-01-01', 1, 5_000_00, 0, 300_00, '2025-02-10');
+
+        $preview = $this->service->preview($this->supplierId, 2025)['dpsvd2'];
+        self::assertSame(1, $preview['prior_withholding']['suggested_month']);
+        self::assertSame([], array_filter($preview['warnings'], static fn (string $warning): bool => str_contains($warning, 'mimo aplikaci')));
+        $built = $this->service->build($this->supplierId, 2025, 'dpsvd2', ['prior_withholding' => ['month' => 1, 'amount_minor' => 100_00]]);
+        self::assertSame(400_00, $built['summary']['total']['tax_due_minor']);
     }
 
     public function testPayrollStartedInJanuary2027CanStillReportTheDecemberWithholding(): void

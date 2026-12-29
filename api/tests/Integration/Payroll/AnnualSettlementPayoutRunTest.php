@@ -41,6 +41,7 @@ final class AnnualSettlementPayoutRunTest extends TestCase
     private PayrollRunCommandService $runs;
     private PayrollRunRepository $repository;
     private PayrollStatutoryAccumulatorRepository $accumulators;
+    private \MyInvoice\Service\Payroll\TaxBonus\TaxBonusRequestService $bonusRequests;
     private int $supplierId;
     private int $employeeId;
     private int $employmentId;
@@ -67,6 +68,7 @@ final class AnnualSettlementPayoutRunTest extends TestCase
         $this->runs = $runs;
         $this->repository = $repository;
         $this->accumulators = $accumulators;
+        $this->bonusRequests = $container->get(\MyInvoice\Service\Payroll\TaxBonus\TaxBonusRequestService::class);
         if (!$this->db->hasTable('payroll_annual_settlement_outcomes')) {
             $this->markTestSkipped('Mzdové migrace neproběhly.');
         }
@@ -234,6 +236,11 @@ final class AnnualSettlementPayoutRunTest extends TestCase
         self::assertCount(1, $before);
         $paid = $statements->annualSettlementPayouts($this->supplierId, 2027);
         self::assertCount(1, $paid);
+        $split = static fn (array $preview): array => array_intersect_key($preview['basis'], [
+            'annual_settlement_minor' => 0, 'annual_bonus_minor' => 0, 'annual_tax_overpayment_minor' => 0,
+        ]);
+        $request = $split($this->bonusRequests->preview($this->supplierId, 2027, 2));
+        self::assertGreaterThan(0, $request['annual_settlement_minor']);
         $requested = $this->runs->requestCorrection($this->supplierId, $id, $approved->run['row_version'], 'request-refund', $this->actorId, 'Kontrola');
         $open = $this->runs->reopen($this->supplierId, $id, $requested->run['row_version'], 'reopen-refund', $this->actorId, 'Kontrola');
         $calculated = $this->runs->calculate($this->supplierId, $id, $open->run['row_version'], 'recalc-refund', $this->actorId);
@@ -252,6 +259,7 @@ final class AnnualSettlementPayoutRunTest extends TestCase
         }
         self::assertSame($before, $statements->monthlyTaxTotals($this->supplierId, 2027));
         self::assertSame($paid, $statements->annualSettlementPayouts($this->supplierId, 2027));
+        self::assertSame($request, $split($this->bonusRequests->preview($this->supplierId, 2027, 2)));
     }
 
     /** @return array{net:array<string,mixed>,person:array<string,mixed>,run:array<string,mixed>} */

@@ -70,6 +70,9 @@ final class DpfoStudentPreschoolCredit2027Test extends TestCase
         // Slevy § 35ba jdou před zvýhodnění a nejvýš do daně: 45 000 − 30 840 − 32 900 → 0.
         self::assertSame(0.0, (float) $r['fields']['da_slevy35ba']);
         self::assertNotEmpty(array_filter($r['warnings'], static fn (string $w): bool => str_contains($w, '§ 35bd odst. 2')));
+        self::assertNotEmpty(array_filter($r['warnings'], static fn (string $w): bool => str_contains($w, '§ 35ba odst. 2')));
+        $without = $this->compute(2027, ['student_months' => 12]);
+        self::assertEmpty(array_filter($without['warnings'], static fn (string $w): bool => str_contains($w, '§ 35ba odst. 2')));
     }
 
     public function testCreditsIgnoredBefore2027WithWarning(): void
