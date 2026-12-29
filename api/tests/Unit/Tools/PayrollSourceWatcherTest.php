@@ -146,6 +146,31 @@ final class PayrollSourceWatcherTest extends TestCase
         self::assertCount(1, $report['warnings']);
     }
 
+    public function testReplacementOfAnAttachmentIsDetectedWithoutDownloadingIt(): void
+    {
+        $url = 'https://x.test/formats';
+        $page = static fn (string $xsd, string $archive): string => "<main><a href='$xsd'>Schéma</a><a href=\"$archive\">Schéma</a></main>";
+        $this->serve($url, $page('/new.xsd?rev=1&amp;a=2', '/cdn/file/bundle'));
+        $watcher = $this->watcher(['p' => [
+            'kind' => 'page',
+            'label' => 'formáty',
+            'url' => $url,
+            'extract' => '~<main>(.*?)</main>~s',
+            'link_pattern' => '~(?:\.xsd(?:[?#]|$)|/cdn/file/)~i',
+        ]]);
+        $first = $watcher->watch($this->statePath());
+        self::assertSame(['p'], $first['baselined']);
+        self::assertSame([], $first['warnings']);
+
+        $this->serve($url, $page('/cdn/file/bundle', '/new.xsd?rev=1&a=2'));
+        self::assertFalse($watcher->watch($this->statePath(), false)['changed']);
+
+        $this->serve($url, $page('/new.xsd?rev=1&amp;a=2', '/cdn/file/replacement'));
+        $report = $watcher->watch($this->statePath(), false);
+        self::assertSame(['p'], array_column($report['changes'], 'source'));
+        self::assertSame([], $report['warnings']);
+    }
+
     public function testMpsvPageReportsNewAttachmentAndReorderIsIgnored(): void
     {
         $this->serve('https://x.test/api', $this->mpsv(['a.xlsx' => 100, 'b.zip' => 200]));
@@ -243,6 +268,14 @@ final class PayrollSourceWatcherTest extends TestCase
         self::assertArrayHasKey('csu-czem-1186', $sources);
         self::assertArrayHasKey('sbirka-nove-predpisy', $sources);
         self::assertArrayHasKey('pkg-xsd-jmhz-2027', $sources);
+        self::assertArrayHasKey('mpsv-priklady-2027', $sources);
+        self::assertArrayHasKey('cssz-jmhz-eportal', $sources);
+        foreach (['111', '201', '205', '207', '209', '211', '213'] as $code) {
+            self::assertNotEmpty(preg_grep('/^zp-' . $code . '-/', array_keys($sources)));
+        }
+        foreach (['zp-111-hoz-xsd', 'zp-111-ppz-xsd'] as $id) {
+            self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/D', $sources[$id]['pinned_sha256']);
+        }
         self::assertInstanceOf(PayrollSourceWatcher::class, new PayrollSourceWatcher($sources, static fn (): array => []));
     }
 

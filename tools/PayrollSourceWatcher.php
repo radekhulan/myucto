@@ -17,7 +17,7 @@ use Throwable;
  *
  * Druhy zdrojů (`kind`):
  *  - file:      binární soubor nebo export, otisk + velikost + Last-Modified (volitelně `pinned_sha256`)
- *  - page:      HTML stránka, otisk normalizovaného textu (volitelně jen část, `extract` = regex)
+ *  - page:      HTML stránka, otisk normalizovaného textu a odkazů (`extract` a `link_pattern` = regex)
  *  - mpsv-page: JSON stránka vývojářského portálu MPSV (verze, příloha po příloze, otázky a odpovědi)
  *  - rss:       RSS, hlásí jen nové položky s klíčovým slovem (`keywords`)
  */
@@ -169,7 +169,16 @@ final class PayrollSourceWatcher
             $part = $matches[1] ?? $matches[0];
         }
         $text = $this->htmlText($part);
-        if (preg_match_all('~href="([^"]*/documents/[^"?#]*)~i', $part, $links) > 0) {
+        $linkPattern = $source['link_pattern'] ?? null;
+        if (is_string($linkPattern)) {
+            preg_match_all('~<a\b[^>]*?\shref\s*=\s*(["\x27])(.*?)\1~is', $part, $matches);
+            $links = array_map(static fn (string $href): string => html_entity_decode($href, ENT_QUOTES | ENT_HTML5, 'UTF-8'), $matches[2]);
+            $links = array_unique(array_filter($links, static fn (string $href): bool => preg_match($linkPattern, $href) === 1));
+            sort($links, SORT_STRING);
+            if ($links !== []) {
+                $text .= "\n" . implode("\n", $links);
+            }
+        } elseif (preg_match_all('~href="([^"]*/documents/[^"?#]*)~i', $part, $links) > 0) {
             $text .= ' ' . implode(' ', array_unique($links[1]));
         }
         if ($text === '') {

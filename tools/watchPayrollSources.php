@@ -6,10 +6,10 @@ declare(strict_types=1);
  * Hlídač vyhlášení legislativy a číselníků pro mzdy. Běží na serveru Velín z cronu, nikoli v CI.
  *
  * Sleduje (jen veřejné zdroje, jen čtení): balíky MPSV/ČSSZ pro JMHZ a REGZEC (proti připnutým
- * manifestům repa), stránky NV2027/NV2026, Q&A a Aktuality MPSV, stránky ČSSZ k JMHZ, číselníky
- * obcí (CISOB) a států (CZEM) ČSÚ pro 2027 a nové předpisy Sbírky zákonů (RSS) se slovy stravné,
- * minimální mzda, JMHZ, normativní nájemné, nezabavitelné a dalšími (seznam v
- * tools/payroll-watch-sources.php).
+ * manifestům repa), stránky NV2027/NV2026, Q&A a Aktuality MPSV, veřejné stránky ČSSZ a ePortálu,
+ * metodiky a přílohy zdravotních pojišťoven pro HOZ a PPZ, číselníky obcí a států ČSÚ pro 2027
+ * a nové předpisy Sbírky zákonů (RSS). Zdroje jsou v tools/payroll-watch-sources.php
+ * a tools/payroll-health-watch-sources.php.
  *
  * Stav je v storage/monitoring/payroll-legislation-watch.json (mimo git). Prvním během vznikne
  * výchozí stav a nic se nehlásí (až na rozdíl balíku proti připnutému souboru). Chyba zdroje je

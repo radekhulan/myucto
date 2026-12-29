@@ -62,6 +62,12 @@ $sources += [
         'url' => "{$mpsvApi}{$v2027}/documentationPage/1bf18d7e-d9b4-4943-8388-ca29804f3ecb",
         'page_url' => $mpsvPortal . '1bf18d7e-d9b4-4943-8388-ca29804f3ecb',
     ],
+    'mpsv-priklady-2027' => [
+        'kind' => 'mpsv-page',
+        'label' => 'MPSV - příklady JMHZ pro rok 2027',
+        'url' => "{$mpsvApi}{$v2027}/documentationPage/ce48e329-1260-4fe6-9fbb-2f39ec5cd36f",
+        'page_url' => $mpsvPortal . 'ce48e329-1260-4fe6-9fbb-2f39ec5cd36f',
+    ],
     'cssz-pro-vyvojare-jmhz' => [
         'kind' => 'page',
         'label' => 'ČSSZ - Pro vývojáře JMHZ (REGZEC, PREZEC, Q&A)',
@@ -88,12 +94,28 @@ $sources += [
     ],
 ];
 
+$sources['cssz-jmhz-eportal'] = [
+    'kind' => 'page',
+    'label' => 'ePortál ČSSZ - jednotné měsíční hlášení',
+    'url' => 'https://eportal.cssz.gov.cz/sluzba-jednotne-mesicni-hlaseni-zamestnavatele',
+    'extract' => '~<main\b[^>]*>(.*?)</main>~is',
+];
+foreach (['nempri' => 'NEMPRI', 'hzupn' => 'HZUPN', 'eldp' => 'ELDP'] as $name => $form) {
+    $sources['cssz-definice-' . $name] = [
+        'kind' => 'page',
+        'label' => 'ČSSZ - definice e-Podání ' . $form,
+        'url' => 'https://www.cssz.gov.cz/web/cz/definice-e-podani-' . $name,
+        'extract' => '~(<h1 class="before-perex">.*?)<section class="portlet" id="portlet_com_liferay_journal_content_web_portlet_JournalContentPortlet_INSTANCE_footer"~is',
+    ];
+}
+
 /* Kmeny slov (porovnává se bez diakritiky a velikosti písmen, takže pokryjí skloňování). */
 $legislationKeywords = [
     'stravn', 'minimální mzd', 'zaručen', 'měsíčním hlášení', 'měsíčního hlášení', 'jmhz',
     'normativní nájemn', 'normativního nájemn', 'nezabavitel', 'cestovních náhrad', 'základní náhrad', 'stravenkov',
     'územní identifikac', 'rozhodného příjm', 'rozhodných příjm', 'výkon rozhodnutí', 'srážek ze mzd',
     'pojistné na sociální zabezpečení', 'nemocenské pojištění', 'nemocenského pojištění',
+    'veřejném zdravotním pojištění', 'pojistném na veřejné zdravotní pojištění',
 ];
 
 $sources['sbirka-nove-predpisy'] = [
@@ -111,4 +133,4 @@ $sources['sbirka-nova-zneni'] = [
     'keywords' => $legislationKeywords,
 ];
 
-return $sources;
+return $sources + (require __DIR__ . '/payroll-health-watch-sources.php');
