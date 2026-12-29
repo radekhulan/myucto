@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Submission;
 
+use MyInvoice\Repository\Payroll\PayrollMonthlyAgendaDutyRepository;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissionService;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPreparationGate;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPreparationSnapshotService;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPvpojPreviewService;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSubmissionBridgeService;
-use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzXmlException;
 
 /**
  * PŘÍPRAVA MĚSÍČNÍ POVINNOSTI NA JEDNO KLIKNUTÍ.
@@ -36,14 +36,9 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzXmlException;
  */
 final readonly class PayrollMonthlyAgendaPreparationService
 {
-    /**
-     * Klíč přípravy JMHZ je ODVOZENÝ, ne náhodný: opakované kliknutí na tutéž
-     * povinnost musí vrátit tentýž zmrazený podklad, ne druhý vedle prvního.
-     */
-    private const JMHZ_PREPARATION_KEY_PREFIX = 'payroll-monthly-checklist-jmhz';
-
     public function __construct(
         private PayrollMonthlyAgendaDutyService $duties,
+        private PayrollMonthlyAgendaDutyRepository $repository,
         private JmhzPreparationSnapshotService $jmhzPreparations,
         private JmhzSubmissionBridgeService $jmhzBridge,
         private JmhzPvpojPreviewService $jmhzOffices,
@@ -72,14 +67,14 @@ final readonly class PayrollMonthlyAgendaPreparationService
                 'Prostředí přípravy měsíční povinnosti musí být production nebo test.',
             );
         }
-        $duty = $this->duty($supplierId, $period, $agendaCode, $insurerCode);
+        $duties = $this->matchingDuties($supplierId, $period, $agendaCode, $insurerCode);
 
         return match ($agendaCode) {
             JmhzSubmissionBridgeService::AGENDA_CODE => $this->prepareJmhz(
                 $supplierId,
                 $environment,
                 $period,
-                (int) $duty['revision_id'],
+                $duties,
                 $userId,
                 $lateDiscountConfirmed,
                 $registrationSettlingConfirmed,
@@ -89,8 +84,8 @@ final readonly class PayrollMonthlyAgendaPreparationService
                     $supplierId,
                     $environment,
                     $period,
-                    (int) $duty['revision_id'],
-                    (string) $duty['insurer_code'],
+                    (int) $duties[0]['revision_id'],
+                    (string) $duties[0]['insurer_code'],
                     $userId,
                 ),
             default => throw new \InvalidArgumentException(
@@ -99,135 +94,81 @@ final readonly class PayrollMonthlyAgendaPreparationService
         };
     }
 
-    /**
-     * Hlášení se podává za KAŽDOU registraci u OSSZ, kterou běh má — přehled
-     * o něm mluví jako o jedné povinnosti, ale splnit ji znamená zmrazit
-     * podání za všechny účtárny. Připravit jen jednu a tvářit se, že je
-     * hotovo, by bylo horší než nepřipravit nic.
-     *
-     * Účtárna bez použitelného variabilního symbolu nezastaví ostatní, ale
-     * přeskočit se NESMÍ tiše: přehled by ji už znovu nenabídl (povinnost
-     * vypadne kvůli sesterskému řádku), proto ji výsledek vypíše ve varování
-     * a podá se z obrazovky JMHZ po doplnění symbolu.
-     *
-     * @return array{
-     *   agenda_code:string,period:string,insurer_code:?string,
-     *   prepared:int,submission_ids:list<int>,path:string
-     * }
-     */
+    /** @param list<array<string,mixed>> $duties */
     private function prepareJmhz(
         int $supplierId,
         string $environment,
         string $period,
-        int $revisionId,
+        array $duties,
         ?int $userId,
         bool $lateDiscountConfirmed,
         bool $registrationSettlingConfirmed,
     ): array {
-        // Období, které ještě neskončilo, nebo ročník, který aplikace sestavit
-        // neumí: příprava skončí jednou větou a nic se nezaloží.
         $this->jmhzGate->assertOpen($period . '-01');
-        $key = self::JMHZ_PREPARATION_KEY_PREFIX . ':' . $environment . ':' . $revisionId;
-        $preparation = $this->jmhzPreparations->freeze($supplierId, $revisionId, $environment, $key, $userId);
-        try {
-            return $this->freezeJmhzOffices(
-                $supplierId,
-                $environment,
-                $period,
-                $revisionId,
-                (int) $preparation['id'],
-                $userId,
-                $lateDiscountConfirmed,
-                $registrationSettlingConfirmed,
-            );
-        } catch (JmhzXmlException $blocked) {
-            /*
-             * Odvozený klíč vrací při opakování TUTÉŽ přípravu, i když se mezitím
-             * změnily údaje, které příprava čte až při svém vzniku (zařazení
-             * složek, identifikátory ČSSZ, roční údaje zaměstnavatele, žádost
-             * o roční zúčtování, jméno dítěte). Účetní by údaj podle hlášky
-             * opravila a další pokus skončil na tomtéž nálezu. Zastavenou
-             * opakovanou přípravu proto postavíme znovu z aktuálních údajů;
-             * beze změny údajů vrátí služba tutéž přípravu a nic nepřibude.
-             */
-            if (($preparation['created'] ?? false) === true) {
-                throw $blocked;
-            }
-            $fresh = $this->jmhzPreparations->freeze(
-                $supplierId,
-                $revisionId,
-                $environment,
-                $key . ':' . bin2hex(random_bytes(8)),
-                $userId,
-            );
-            if ((int) $fresh['id'] === (int) $preparation['id']) {
-                throw $blocked;
-            }
-
-            return $this->freezeJmhzOffices(
-                $supplierId,
-                $environment,
-                $period,
-                $revisionId,
-                (int) $fresh['id'],
-                $userId,
-                $lateDiscountConfirmed,
-                $registrationSettlingConfirmed,
-            );
-        }
-    }
-
-    /**
-     * @return array{
-     *   agenda_code:string,period:string,insurer_code:?string,
-     *   prepared:int,submission_ids:list<int>,path:string
-     * }
-     */
-    private function freezeJmhzOffices(
-        int $supplierId,
-        string $environment,
-        string $period,
-        int $revisionId,
-        int $preparationId,
-        ?int $userId,
-        bool $lateDiscountConfirmed,
-        bool $registrationSettlingConfirmed,
-    ): array {
-        ['offices' => $offices, 'skipped' => $blocked, 'warning' => $missingSymbol]
-            = self::partitionOffices($this->jmhzOffices->offices($supplierId, $revisionId));
-
+        $active = $this->repository->activeJmhzSubmissions($supplierId, $environment, $period . '-01');
         $submissionIds = [];
-        // Běh bez účtárny (jednoúčtárenská firma) drží původní tvar reference
-        // `payroll_run:{runId}` — proto se jedno podání zmrazí i s `null`.
-        foreach ($offices === [] ? [null] : $offices as $office) {
-            $frozen = $this->jmhzBridge->bridge(
-                $supplierId,
-                $preparationId,
-                null,
-                $environment,
-                $userId,
-                $office === null ? null : (int) $office['office_id'],
-                $lateDiscountConfirmed,
-                $registrationSettlingConfirmed,
-            );
-            $submissionIds[] = (int) $frozen['submission_id'];
+        $skippedOffices = [];
+        $warnings = [];
+        foreach ($duties as $duty) {
+            $runId = (int) $duty['run_id'];
+            $revisionId = (int) $duty['revision_id'];
+            $officeIds = $duty['office_ids'] === [] ? [null] : $duty['office_ids'];
+            $missing = [];
+            foreach ($officeIds as $officeId) {
+                $reference = JmhzSubmissionBridgeService::runReference($runId, $officeId);
+                $id = $active[$reference] ?? (count($officeIds) === 1
+                    ? ($active[JmhzSubmissionBridgeService::runReference($runId)] ?? null)
+                    : null);
+                if ($id === null) {
+                    $missing[] = $officeId;
+                } else {
+                    $submissionIds[$reference] = $id;
+                }
+            }
+            if ($missing === []) {
+                continue;
+            }
+
+            $offices = array_values(array_filter(
+                $this->jmhzOffices->offices($supplierId, $revisionId),
+                static fn (array $office): bool => in_array((int) $office['office_id'], $missing, true),
+            ));
+            ['offices' => $offices, 'skipped' => $blocked, 'warning' => $warning] = self::partitionOffices($offices);
+            foreach ($blocked as $office) {
+                $skippedOffices[] = ['office_id' => (int) $office['office_id'], 'name' => (string) $office['name']];
+            }
+            if ($warning !== null) {
+                $warnings[] = $warning;
+            }
+
+            $preparation = $this->jmhzPreparations->freeze($supplierId, $revisionId, $environment, null, $userId);
+            foreach ($offices === [] ? [null] : $offices as $office) {
+                $officeId = $office === null ? null : (int) $office['office_id'];
+                $frozen = $this->jmhzBridge->bridge(
+                    $supplierId,
+                    (int) $preparation['id'],
+                    null,
+                    $environment,
+                    $userId,
+                    $officeId,
+                    $lateDiscountConfirmed,
+                    $registrationSettlingConfirmed,
+                );
+                $submissionIds[JmhzSubmissionBridgeService::runReference($runId, $officeId)] = (int) $frozen['submission_id'];
+            }
         }
+
+        ksort($submissionIds, SORT_NATURAL);
 
         return [
             'agenda_code' => JmhzSubmissionBridgeService::AGENDA_CODE,
             'period' => $period,
             'insurer_code' => null,
             'prepared' => count($submissionIds),
-            'submission_ids' => $submissionIds,
+            'submission_ids' => array_values($submissionIds),
             'path' => '/payroll/submissions/jmhz',
-            'skipped_offices' => array_map(
-                static fn (array $office): array => [
-                    'office_id' => (int) $office['office_id'],
-                    'name' => (string) $office['name'],
-                ],
-                $blocked,
-            ),
-            'warning' => $missingSymbol,
+            'skipped_offices' => $skippedOffices,
+            'warning' => $warnings === [] ? null : implode(' ', $warnings),
         ];
     }
 
@@ -311,20 +252,21 @@ final readonly class PayrollMonthlyAgendaPreparationService
      * klient tedy nemůže poslat revizi ani běh, na které se přehled nikdy
      * neodkázal.
      *
-     * @return array<string,mixed>
+     * @return list<array<string,mixed>>
      */
-    private function duty(
+    private function matchingDuties(
         int $supplierId,
         string $period,
         string $agendaCode,
         ?string $insurerCode,
     ): array {
-        foreach ($this->duties->all($supplierId, $period) as $duty) {
-            if ((string) $duty['agenda_code'] === $agendaCode
-                && $duty['insurer_code'] === $insurerCode
-            ) {
-                return $duty;
-            }
+        $matches = array_values(array_filter(
+            $this->duties->all($supplierId, $period),
+            static fn (array $duty): bool => $duty['agenda_code'] === $agendaCode
+                && $duty['insurer_code'] === $insurerCode,
+        ));
+        if ($matches !== []) {
+            return $matches;
         }
 
         throw new \DomainException(

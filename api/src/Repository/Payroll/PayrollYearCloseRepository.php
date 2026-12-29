@@ -130,6 +130,31 @@ final class PayrollYearCloseRepository
         return $missing;
     }
 
+    /** @return list<array{run_id:int,office_id:?int,office_name:?string,period:string,status:string}> */
+    public function unfinishedRuns(int $supplierId, int $year): array
+    {
+        $statement = $this->db->pdo()->prepare(
+            "SELECT run.id, run.office_id, office.name AS office_name,
+                    DATE_FORMAT(run.period_start, '%Y-%m') AS period, run.status
+               FROM payroll_runs run
+               LEFT JOIN payroll_offices office
+                 ON office.supplier_id = run.supplier_id AND office.id = run.office_id
+              WHERE run.supplier_id = ?
+                AND run.period_start >= ? AND run.period_start < ?
+                AND run.status NOT IN ('closed', 'cancelled', 'correction_pending', 'reopened')
+              ORDER BY run.period_start, office.name, run.id",
+        );
+        $statement->execute([$supplierId, "{$year}-01-01", ($year + 1) . '-01-01']);
+
+        return array_map(static fn (array $row): array => [
+            'run_id' => (int) $row['id'],
+            'office_id' => $row['office_id'] === null ? null : (int) $row['office_id'],
+            'office_name' => $row['office_name'],
+            'period' => (string) $row['period'],
+            'status' => (string) $row['status'],
+        ], $statement->fetchAll(PDO::FETCH_ASSOC));
+    }
+
     public function openCorrectionCount(int $supplierId, int $year): int
     {
         $statement = $this->db->pdo()->prepare(

@@ -233,6 +233,7 @@ final class PayrollSubmissionQueueRepository
         int $offset = 0,
         ?string $agendaCode = null,
         string $sort = 'due',
+        ?int $submissionId = null,
     ): array {
         $limit = max(1, min(self::LIST_MAX_LIMIT, $limit));
         $offset = max(0, $offset);
@@ -245,6 +246,10 @@ final class PayrollSubmissionQueueRepository
         ];
         if ($agendaCode !== null) {
             $params[] = $agendaCode;
+        }
+        if ($submissionId !== null) {
+            $filter .= ' AND submission.id = ?';
+            $params[] = $submissionId;
         }
 
         $countStatement = $this->db->pdo()->prepare(

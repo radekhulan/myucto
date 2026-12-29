@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Action\Submission\IsdsGatewayAction;
+use MyInvoice\Action\Submission\SubmissionOutboxAction;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\Payroll\PayrollSubmissionRepository;
+use MyInvoice\Repository\Payroll\PayrollSubmissionTransportAttemptRepository;
 use MyInvoice\Repository\Submission\SubmissionChannelCredentialRepository;
 use MyInvoice\Repository\Submission\SubmissionInboxRepository;
 use MyInvoice\Repository\Submission\SubmissionOutboxRepository;
@@ -72,6 +74,7 @@ final class PayrollJmhzIsdsSubmissionTest extends TestCase
     private SubmissionOutboxService $outboxService;
     private JmhzIsdsSubmissionService $isds;
     private IsdsGatewayAction $gatewayAction;
+    private SubmissionOutboxAction $outboxAction;
     private PayrollSubmissionQueueService $queue;
     private int $supplierId;
 
@@ -111,6 +114,7 @@ final class PayrollJmhzIsdsSubmissionTest extends TestCase
             $outbox,
         ));
         $this->gatewayAction = $container->get(IsdsGatewayAction::class);
+        $this->outboxAction = $container->get(SubmissionOutboxAction::class);
         $this->queue = $container->get(PayrollSubmissionQueueService::class);
     }
 
@@ -237,6 +241,115 @@ final class PayrollJmhzIsdsSubmissionTest extends TestCase
         self::assertTrue($first['created']);
         self::assertFalse($second['created']);
         self::assertSame($first['outbox_id'], $second['outbox_id']);
+    }
+
+    public function testIsdsAndVrepReserveTheSameSubmissionAndCanSwitchAfterKnownFailure(): void
+    {
+        $submissionId = $this->frozenSubmission('channel-owner');
+        $enqueue = fn (): array => $this->isds->enqueue($this->supplierId, 'test', $submissionId, null);
+        $first = $enqueue();
+        $attempts = new PayrollSubmissionTransportAttemptRepository($this->db);
+        $reserve = fn (): array => $attempts->reserveVrep(
+            $this->supplierId, 'test', $submissionId, 'vrep_apep',
+            1, 'channel-owner:' . $submissionId, $first['attachment']['sha256'], null,
+        );
+        try {
+            $reserve();
+            self::fail('Připravená zpráva ISDS musí rezervovat přenos.');
+        } catch (\DomainException $error) {
+            self::assertStringContainsString('odchozí frontě', $error->getMessage());
+        }
+        self::assertSame([], $attempts->listForSubmission($this->supplierId, 'test', $submissionId));
+
+        $this->outboxService->cancel($this->supplierId, $first['outbox_id']);
+        $this->submissions->adoptDispatchChannel($this->supplierId, $submissionId, 'vrep_apep');
+        $reserved = $reserve()['attempt'];
+        try {
+            $enqueue();
+            self::fail('Nejistý pokus VREP musí rezervovat přenos i před potvrzením úřadu.');
+        } catch (SubmissionChannelException $error) {
+            self::assertSame('payroll_isds_vrep_dispatched', $error->errorCode);
+        }
+
+        $attempts->markFailed($reserved['id'], 'jmhz_vrep_unavailable', 'Spojení se neotevřelo.', null, null, $reserved['row_version']);
+        $second = $enqueue();
+        self::assertTrue($second['created']);
+        self::assertNotSame($first['outbox_id'], $second['outbox_id']);
+        self::assertSame($second['outbox_id'], $enqueue()['outbox_id']);
+    }
+
+    public function testVrepReservationBlocksRetryOfAnOldFailedIsdsMessage(): void
+    {
+        $submissionId = $this->frozenSubmission('retry-channel-owner');
+        $queued = $this->isds->enqueue($this->supplierId, 'test', $submissionId, null);
+        $outboxId = $queued['outbox_id'];
+        $userId = (int) $this->db->pdo()->query('SELECT MIN(id) FROM users')->fetchColumn();
+        $outbox = new SubmissionOutboxRepository($this->db);
+        $sending = $outbox->claimForSending($this->supplierId, $outboxId, $userId);
+        self::assertNotNull($sending);
+        $outbox->markFailed($this->supplierId, $outboxId, 'test_preflight_failure', 'Zpráva neopustila aplikaci.', $sending['row_version']);
+
+        $this->submissions->adoptDispatchChannel($this->supplierId, $submissionId, 'vrep_apep');
+        $attempts = new PayrollSubmissionTransportAttemptRepository($this->db);
+        $attempts->reserveVrep(
+            $this->supplierId, 'test', $submissionId, 'vrep_apep',
+            1, 'retry-channel-owner:' . $submissionId, $queued['attachment']['sha256'], null,
+        );
+        $this->expectException(SubmissionChannelException::class);
+        $this->expectExceptionMessage('Podání možná doručeno');
+        $outbox->claimForSending($this->supplierId, $outboxId, $userId);
+    }
+
+    public function testVerificationRequiresBothPermissionsAndMatchesCompanyAndEnvironment(): void
+    {
+        $queued = $this->enqueue('verify-scope');
+        $id = $queued['outbox_id'];
+        $pdo = $this->db->pdo();
+        $userId = (int) $pdo->query('SELECT MIN(id) FROM users')->fetchColumn();
+        $otherSupplier = $this->createIsolatedSupplier($pdo, $this->supplierId);
+        $repository = new SubmissionOutboxRepository($this->db);
+        $claimed = $repository->claimForGatewaySending($this->supplierId, $id, $userId);
+        self::assertNotNull($claimed);
+
+        $verify = function (array $permissions, int $supplier, string $environment) use ($id, $userId, $claimed): int {
+            $request = (new ServerRequestFactory())->createServerRequest('POST', "/api/submissions/outbox/{$id}/resolve")
+                ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $supplier)
+                ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $userId, 'role' => 'accountant'])
+                ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
+                ->withAttribute('auth.effective_role', new EffectiveRole(2, 'Účetní', 'staff', true, $permissions))
+                ->withParsedBody([
+                    'environment' => $environment, 'verified_not_sent' => true,
+                    'note' => 'Zprávu ani koncept jsem ve správné schránce nenašel.',
+                    'row_version' => $claimed['row_version'],
+                ]);
+
+            return $this->outboxAction->resolve($request, (new ResponseFactory())->createResponse(), ['id' => (string) $id])->getStatusCode();
+        };
+
+        $both = ['settings.signing' => 2, 'payroll.submissions' => 2];
+        self::assertSame(403, $verify(['settings.signing' => 2], $this->supplierId, 'test'));
+        self::assertSame(403, $verify(['payroll.submissions' => 2], $this->supplierId, 'test'));
+        self::assertSame(404, $verify($both, $otherSupplier, 'test'));
+        self::assertSame(404, $verify($both, $this->supplierId, 'production'));
+        self::assertSame('sending', $repository->find($this->supplierId, $id)['dispatch_state']);
+        self::assertSame(200, $verify($both, $this->supplierId, 'test'));
+        self::assertSame('verified_not_sent', $repository->find($this->supplierId, $id)['last_error_code']);
+        self::assertSame(1, (int) $pdo->query(
+            'SELECT COUNT(*) FROM activity_log WHERE action = "submission_outbox_verified_not_sent" AND entity_id = ' . $id,
+        )->fetchColumn());
+    }
+
+    public function testPayrollChannelWithoutAnAuthoritativeArtifactFailsClosed(): void
+    {
+        $this->expectException(SubmissionChannelException::class);
+        $this->expectExceptionMessage('autoritativní vazbu');
+        (new SubmissionOutboxRepository($this->db))->enqueue([
+            'supplier_id' => $this->supplierId, 'environment' => 'test', 'channel' => 'isds', 'agenda_code' => 'JMHZ25',
+            'recipient_id' => null, 'recipient_box_id' => '9tsaf6s', 'subject' => 'Syntetické JMHZ bez podkladu',
+            'artifact_kind' => 'payroll_submission', 'artifact_id' => PHP_INT_MAX, 'artifact_filename' => 'jmhz.xml',
+            'artifact_sha256' => str_repeat('a', 64), 'correlation_reference' => 'TEST-NO-PAYROLL-ARTIFACT',
+            'created_by' => null,
+        ], 'jmhz-without-artifact');
     }
 
     /**

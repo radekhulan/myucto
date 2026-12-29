@@ -45,7 +45,7 @@ final readonly class HealthInsuranceIsdsSubmissionService
      * @return array{
      *   outbox_id:int,created:bool,row:array<string,mixed>,
      *   recipient:array{box_id:string,name:string},subject:string,
-     *   attachment:array{filename:string,mime:string,sha256:string,bytes:int},
+     *   attachment:array{filename:string,mime:string,sha256:string,bytes:int,format:string,review_required:bool},
      *   transport:array{automatic:bool,channel:string,reason:?string}
      * }
      */
@@ -54,18 +54,24 @@ final readonly class HealthInsuranceIsdsSubmissionService
         int $submissionId,
         string $insurerCode,
         ?int $userId,
+        ?HealthIsdsTarget $target = null,
     ): array {
-        return $this->submissions->transaction(function () use ($supplierId, $submissionId, $insurerCode, $userId): array {
+        return $this->submissions->transaction(function () use ($supplierId, $submissionId, $insurerCode, $userId, $target): array {
             if (!$this->submissions->lockSupplier($supplierId)) {
                 throw new SubmissionChannelException('health_submission_not_found', 'Firma podání nebyla nalezena.', 404);
             }
-            return $this->enqueueLocked($supplierId, $submissionId, $insurerCode, $userId);
+            return $this->enqueueLocked($supplierId, $submissionId, $insurerCode, $userId, $target);
         });
     }
 
-    private function enqueueLocked(int $supplierId, int $submissionId, string $insurerCode, ?int $userId): array
-    {
-        $this->channels->forInsurer($insurerCode);
+    private function enqueueLocked(
+        int $supplierId,
+        int $submissionId,
+        string $insurerCode,
+        ?int $userId,
+        ?HealthIsdsTarget $target,
+    ): array {
+        $channel = $this->channels->forInsurer($insurerCode);
         $submission = $this->submissions->findSubmission($supplierId, $submissionId);
         if ($submission === null) {
             throw new SubmissionChannelException(
@@ -113,6 +119,14 @@ final readonly class HealthInsuranceIsdsSubmissionService
             );
         }
 
+        if ($target !== null && !$target->matches($supplierId, $environment, $obligation, $insurerCode)) {
+            throw new SubmissionChannelException(
+                'health_submission_scope_mismatch',
+                'Podání neodpovídá zvolené firmě, prostředí, agendě, období nebo revizi. Sestavte podání znovu.',
+                409,
+            );
+        }
+
         [$format, $artifactKind, $artifactId] = $this->frozenAttachment(
             $supplierId,
             $environment,
@@ -145,9 +159,15 @@ final readonly class HealthInsuranceIsdsSubmissionService
             $this->assertNoDuplicateBulkLines($supplierId, $environment, $submissionId, (string) $obligation['subject_reference']);
         }
 
-        $row = $insurerCode === '201' && $bulkNotification
-            ? $this->findExistingVozpBulkMessage($supplierId, $environment, $submissionId)
-            : null;
+        $vozpBulk = $insurerCode === '201' && $bulkNotification;
+        $row = $vozpBulk ? $this->findExistingVozpBulkMessage($supplierId, $environment, $submissionId) : null;
+        $generation = null;
+        if ($row !== null && ($row['dispatch_state'] === 'cancelled'
+            || ($row['dispatch_state'] === 'failed' && $row['last_error_code'] === HealthInsurerChannelCatalog::VOZP_RECIPIENT_CHANGED))
+        ) {
+            $generation = (int) $row['id'];
+            $row = null;
+        }
         if ($row === null) {
             $recipient = $this->recipient($supplierId, $insurerCode, $bulkNotification);
             $subject = sprintf(
@@ -166,12 +186,16 @@ final readonly class HealthInsuranceIsdsSubmissionService
                 (int) $recipient['id'],
                 $subject,
                 $userId,
+                $generation,
             );
             $row = $enqueued['row'];
             $created = $enqueued['created'];
         } else {
             $recipient = $this->recipients->findVisible($supplierId, (int) $row['recipient_id']);
             $created = false;
+        }
+        if ($vozpBulk && $row['external_message_id'] === null) {
+            $this->channels->assertVozpBulkRecipientCurrent($this->recipients, $supplierId, $row['recipient_box_id']);
         }
 
         return [
@@ -189,6 +213,8 @@ final readonly class HealthInsuranceIsdsSubmissionService
                 'sha256' => (string) $artifact['artifact_sha256'],
                 'bytes' => (int) $artifact['byte_size'],
                 'format' => $format->value,
+                'review_required' => !$bulkNotification
+                    && $this->bulkDispatchPolicy->paymentOverviewNeedsReview($channel, $format, $artifact['xsd_version']),
             ],
             'transport' => $this->transportAvailability($supplierId, $environment, $userId),
         ];
@@ -198,7 +224,7 @@ final readonly class HealthInsuranceIsdsSubmissionService
     private function findExistingVozpBulkMessage(int $supplierId, string $environment, int $submissionId): ?array
     {
         $existing = $this->submissions->findDispatchOutboxForSubmission($supplierId, $environment, $submissionId);
-        if ($existing === null || $existing['dispatch_state'] === 'cancelled') {
+        if ($existing === null) {
             return null;
         }
 

@@ -125,6 +125,7 @@ final class PayrollHealthNotificationAction
                         '/^[a-z_]{1,64}$/D',
                     ),
                     'employment_id' => ($id = $this->optionalString($query, 'employment_id', '/^[1-9][0-9]{0,15}$/D')) === null ? null : (int) $id,
+                    'employee_id' => ($id = $this->optionalString($query, 'employee_id', '/^[1-9][0-9]{0,15}$/D')) === null ? null : (int) $id,
                     'reported' => $this->optionalBool($query, 'reported'),
                     'undocumented_code_only' => $this->optionalBool(
                         $query,

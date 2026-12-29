@@ -265,8 +265,46 @@ final class PayrollPostingReconciliationService
             'categories' => [],
         ];
 
-        $run = $this->repository->findRun($supplierId, $periodStart);
-        if ($run === null || $run['current_revision_no'] <= 0) {
+        $runs = $this->repository->findRuns($supplierId, $periodStart);
+        $results = [];
+        $employmentCounts = [];
+        foreach ($runs as $run) {
+            $result = $this->forRun($supplierId, $run, $envelope, $employmentCounts);
+            $results[] = [
+                'office_id' => $run['office_id'],
+                'office_name' => $run['office_name'],
+                'run' => ['id' => $run['id'], 'status' => $run['status']],
+                'revision' => $result['revision'],
+                'journal_state' => $result['journal_state'],
+                'payments_state' => $result['payments_state'],
+                'overall_status' => $result['overall_status'],
+                'categories' => $result['categories'],
+            ];
+        }
+        if (count($results) === 1) {
+            return array_replace($result, ['runs' => $results, 'overlapping_employment_ids' => []]);
+        }
+        $envelope['runs'] = $results;
+        $overlap = array_keys(array_filter($employmentCounts, static fn (int $count): bool => $count > 1));
+        sort($overlap, SORT_NUMERIC);
+        $envelope['overlapping_employment_ids'] = $overlap;
+        if ($overlap !== []) {
+            $envelope['overall_status'] = 'diff';
+            return $envelope;
+        }
+        return $this->aggregateRuns($envelope, $results);
+    }
+
+    /**
+     * @param array{id:int,office_id:?int,office_name:?string,status:string,current_revision_no:int} $run
+     * @param array<string,mixed> $envelope
+     * @param array<int,int> $employmentCounts
+     * @return array<string,mixed>
+     */
+    private function forRun(int $supplierId, array $run, array $envelope, array &$employmentCounts): array
+    {
+        $accountingMode = $envelope['accounting_mode'];
+        if ($run['current_revision_no'] <= 0) {
             return $envelope;
         }
         $envelope['run'] = [
@@ -298,6 +336,18 @@ final class PayrollPostingReconciliationService
         );
         $resultSnapshot = $this->verifiedResultSnapshot($revision);
         $inputSnapshot = $this->verifiedInputSnapshot($revision);
+        $employments = [];
+        foreach ($inputSnapshot['people'] ?? [] as $person) {
+            foreach ($person['employments'] ?? [] as $employment) {
+                $employmentId = (int) ($employment['employment']['id'] ?? 0);
+                if ($employmentId > 0) {
+                    $employments[$employmentId] = true;
+                }
+            }
+        }
+        foreach ($employments as $employmentId => $_included) {
+            $employmentCounts[$employmentId] = ($employmentCounts[$employmentId] ?? 0) + 1;
+        }
         $enforcementTotal = $this->enforcementWithheldTotal($resultSnapshot);
         // Paušál plátce mzdy (§ 270 odst. 2 o. s. ř.) se oprávněnému neposílá.
         // U revize, jejíž snapshot nese výnosový účet paušálu, ho můstek z 379
@@ -482,6 +532,46 @@ final class PayrollPostingReconciliationService
             : ($hasMatch ? 'reconciled' : 'info');
         $envelope['categories'] = $categories;
 
+        return $envelope;
+    }
+
+    /** @param list<array<string,mixed>> $results @return array<string,mixed> */
+    private function aggregateRuns(array $envelope, array $results): array
+    {
+        $reconciled = array_values(array_filter($results, static fn (array $result): bool => $result['categories'] !== []));
+        if ($reconciled === []) {
+            return $envelope;
+        }
+
+        $allPosted = !in_array(false, array_map(
+            static fn (array $result): bool => $result['journal_state'] === 'posted',
+            $reconciled,
+        ), true);
+        $allMaterialized = !in_array(false, array_map(
+            static fn (array $result): bool => $result['payments_state'] === 'materialized',
+            $reconciled,
+        ), true);
+        $envelope['journal_state'] = $envelope['accounting_mode'] !== 'double_entry'
+            ? 'not_applicable'
+            : ($allPosted ? 'posted' : 'unposted');
+        $envelope['payments_state'] = $allMaterialized ? 'materialized' : 'not_materialized';
+        $statuses = array_column($reconciled, 'overall_status');
+        $envelope['overall_status'] = in_array('diff', $statuses, true) ? 'diff'
+            : (count($reconciled) === count($results) && !in_array('info', $statuses, true) ? 'reconciled' : 'info');
+
+        foreach ($reconciled[0]['categories'] as $index => $category) {
+            $parts = array_column(array_column($reconciled, 'categories'), $index);
+            foreach (array_keys($category) as $column) {
+                if (str_ends_with($column, '_minor')) {
+                    $values = array_column($parts, $column);
+                    $category[$column] = in_array(null, $values, true) ? null : array_sum($values);
+                }
+            }
+            $statuses = array_column($parts, 'status');
+            $category['status'] = in_array('diff', $statuses, true) ? 'diff'
+                : (in_array('match', $statuses, true) ? 'match' : 'not_applicable');
+            $envelope['categories'][] = $category;
+        }
         return $envelope;
     }
 

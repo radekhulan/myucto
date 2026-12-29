@@ -137,9 +137,9 @@ function jmhzItem(dispatch: Record<string, unknown>): Record<string, unknown> {
   })
 }
 
-function mountPanel() {
+function mountPanel(targetSubmission?: number) {
   return mount(PayrollSubmissionQueuePanel, {
-    props: { environment: 'test' },
+    props: { environment: 'test', targetSubmission },
     global: {
       stubs: {
         IsdsBatchSendMethods: IsdsBatchStub,
@@ -154,6 +154,20 @@ function mountPanel() {
 }
 
 describe('PayrollSubmissionQueuePanel', () => {
+  it('otevře jedno podání a po návratu zruší filtr', async () => {
+    const wrapper = mountPanel(1)
+    await flushPromises()
+    expect(m.submissionQueue).toHaveBeenCalledWith('test', expect.objectContaining({ submission_id: 1, offset: 0 }))
+    expect(wrapper.text()).not.toContain('queue.summary_total')
+    await wrapper.get('[data-test="queue-clear-target"]').trigger('click')
+    expect(wrapper.emitted('clear-target')).toHaveLength(1)
+    await wrapper.setProps({ targetSubmission: undefined })
+    await flushPromises()
+    expect(m.submissionQueue.mock.calls.at(-1)?.[1]).not.toHaveProperty('submission_id')
+    expect(wrapper.find('[data-test="queue-filter-agenda"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('queue.summary_total')
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     m.submissionQueue.mockResolvedValue(queueResponse([item()]))
@@ -578,6 +592,41 @@ describe('PayrollSubmissionQueuePanel', () => {
     const result = wrapper.get('[data-test="queue-batch-result"]').text()
     expect(result).toContain('#1')
     expect(result).toContain('Podání nemá uloženou zmrazenou datovou větu.')
+  })
+
+  it('po změně prostředí nepřenese výsledek předchozí kontroly', async () => {
+    let finish!: () => void
+    m.detectPayrollChangesForCompany.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ scanned: 4, changed: 1, has_more: false })
+    }))
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="queue-detect-changes"]').trigger('click')
+    await wrapper.setProps({ environment: 'production' })
+    await flushPromises()
+    finish()
+    await flushPromises()
+    expect(wrapper.find('[data-test="queue-sweep-result"]').exists()).toBe(false)
+    expect(m.submissionQueue).toHaveBeenCalledTimes(2)
+  })
+
+  it('při opuštění fronty už nespustí další část dávky', async () => {
+    const many = Array.from({ length: 26 }, (_, index) => item({ submission_id: index + 1 }))
+    m.submissionQueue.mockResolvedValue(queueResponse(many))
+    let finish!: () => void
+    m.dispatchSubmissionBatch.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ results: [], summary: { sent: 25, failed: 0 } })
+    }))
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="queue-select-all"]').trigger('change')
+    await wrapper.get('[data-test="queue-send-selected"]').trigger('click')
+    await flushPromises()
+    wrapper.unmount()
+    finish()
+    await flushPromises()
+    expect(m.dispatchSubmissionBatch).toHaveBeenCalledTimes(1)
+    expect(m.submissionQueue).toHaveBeenCalledTimes(1)
   })
 
   it('spustí kontrolu změn za celou firmu a řekne výsledek', async () => {

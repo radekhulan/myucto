@@ -17,6 +17,7 @@ final class PayrollYearCloseService
     public const BLOCKER_CODES = [
         'schema_unavailable',
         'missing_months',
+        'unfinished_runs',
         'takeover_months_missing',
         'open_corrections',
         'open_submissions',
@@ -46,7 +47,7 @@ final class PayrollYearCloseService
     private const WARNING_SAMPLE_LIMIT = 20;
 
     private const REQUIRED_TABLES = [
-        'payroll_year_closures', 'payroll_module_state', 'payroll_runs', 'payroll_run_revisions',
+        'payroll_year_closures', 'payroll_module_state', 'payroll_runs', 'payroll_run_revisions', 'payroll_offices',
         'payroll_submissions', 'payroll_obligations', 'payroll_payment_liabilities',
         'payroll_payment_allocations', 'payroll_payment_matches', 'payroll_absences',
         'payroll_enforcement_cases', 'payroll_enforcement_claims',
@@ -239,6 +240,17 @@ final class PayrollYearCloseService
         $missingMonths = $this->repository->missingMonths($supplierId, $year);
         if ($missingMonths !== []) {
             $blockers[] = ['code' => 'missing_months', 'months' => $missingMonths];
+        }
+        $unfinishedRuns = $this->repository->unfinishedRuns($supplierId, $year);
+        if ($unfinishedRuns !== []) {
+            $count = count($unfinishedRuns);
+            $blockers[] = [
+                'code' => 'unfinished_runs',
+                'count' => $count,
+                'months' => array_values(array_unique(array_column($unfinishedRuns, 'period'))),
+                'runs' => array_slice($unfinishedRuns, 0, self::WARNING_SAMPLE_LIMIT),
+                'truncated' => $count > self::WARNING_SAMPLE_LIMIT,
+            ];
         }
         // `missing_months` hlídá jen měsíce od začátku vedení mezd. Měsíce před
         // ním se nepočítají, ale rok je musí mít doložené převzatými úhrny —

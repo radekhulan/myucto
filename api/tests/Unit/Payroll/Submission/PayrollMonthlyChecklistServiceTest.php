@@ -623,6 +623,26 @@ final class PayrollMonthlyChecklistServiceTest extends TestCase
         self::assertEqualsCanonicalizing([32, 33], array_column($after['items'], 'submission_id'));
     }
 
+    public function testWithdrawnHistoryCannotHideAnActiveOfficeOrItsSibling(): void
+    {
+        $rows = [];
+        for ($id = 1; $id <= PayrollSubmissionRepository::LIST_MAX_LIMIT + 1; ++$id) {
+            $withdrawn = $this->submissionRow('JMHZ25', 'cancelled_in_time', 'cancelled', 'payroll_run:5:office:1');
+            $withdrawn['id'] = $id;
+            $withdrawn['latest_submission']['id'] = $id;
+            $rows[] = $withdrawn;
+        }
+        $active = $this->submissionRow('JMHZ25', 'ready', 'prepared', 'payroll_run:5:office:2');
+        $active['id'] = $id;
+        $active['latest_submission']['id'] = $id;
+        $rows[] = $active;
+
+        $service = $this->service(submissionRows: $rows);
+        $items = $service->checklist(11, 'test', self::PERIOD)['items'];
+        self::assertEqualsCanonicalizing([$id - 1, $id], array_column($items, 'submission_id'));
+        self::assertSame($items, $service->checklist(11, 'test', self::PERIOD)['items']);
+    }
+
     /** Přijaté podání je splněné — to je jediná cesta k „Hotovo". */
     public function testAcceptedSubmissionIsDone(): void
     {
@@ -799,7 +819,7 @@ final class PayrollMonthlyChecklistServiceTest extends TestCase
             static fn (int $supplierId, string $environment, string $from, string $to, int $limit, int $offset, ?string $group): array
                 => $group === 'health'
                     ? ['items' => $healthRows, 'total' => count($healthRows)]
-                    : ['items' => $submissionRows, 'total' => count($submissionRows)],
+                    : ['items' => array_slice($submissionRows, $offset, $limit), 'total' => count($submissionRows)],
         );
         $submissions->method('dispatchOutboxesBySubmission')->willReturn($outboxes);
 

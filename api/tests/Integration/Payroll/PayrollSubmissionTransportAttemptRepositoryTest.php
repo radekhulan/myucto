@@ -13,6 +13,7 @@ use PDO;
 use PDOException;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Process\Process;
 
 #[Group('integration')]
 final class PayrollSubmissionTransportAttemptRepositoryTest extends TestCase
@@ -53,6 +54,53 @@ final class PayrollSubmissionTransportAttemptRepositoryTest extends TestCase
         if (isset($this->db) && $this->db->pdo()->inTransaction()) {
             $this->db->pdo()->rollBack();
         }
+    }
+
+    public function testVrepReservationStopsASecondProcessAndSurvivesTheOwner(): void
+    {
+        $database = (string) $this->db->pdo()->query('SELECT DATABASE()')->fetchColumn();
+        $root = dirname(__DIR__, 4);
+        $child = new Process([PHP_BINARY, '-r', <<<'PHP'
+            $root = $argv[1];
+            require $root . '/api/vendor/autoload.php';
+            $config = \MyInvoice\Infrastructure\Config\Config::load($root);
+            $repository = new \MyInvoice\Repository\Payroll\PayrollSubmissionTransportAttemptRepository(
+                new \MyInvoice\Infrastructure\Database\Connection($config),
+            );
+            echo $repository->withVrepDispatchLock(
+                (int) $argv[2], $argv[3], (int) $argv[4],
+                static fn (bool $owned): string => $owned ? 'owner' : 'busy',
+            );
+            PHP,
+            $root, (string) $this->supplierId, self::ENVIRONMENT, (string) $this->submissionId,
+        ], $root, ['MYINVOICE_DB_NAME' => $database, 'MYINVOICE_PARALLEL_DB_PREFIX' => false], timeout: 10);
+        $key = 'vrep-owner:' . $this->submissionId;
+        $reserved = $this->repository->withVrepDispatchLock(
+            $this->supplierId,
+            self::ENVIRONMENT,
+            $this->submissionId,
+            function (bool $owned) use ($child, $key): array {
+                self::assertTrue($owned);
+                $result = $this->repository->reserveVrep(
+                    $this->supplierId, self::ENVIRONMENT, $this->submissionId, self::CHANNEL,
+                    1, $key, str_repeat('a', 64), null,
+                );
+                self::assertSame('busy', $child->mustRun()->getOutput());
+
+                return $result;
+            },
+        );
+        self::assertTrue($reserved['created']);
+        self::assertSame('possibly_delivered', $reserved['attempt']['status']);
+        self::assertSame('owner', $child->mustRun()->getOutput());
+
+        $replay = $this->repository->reserveVrep(
+            $this->supplierId, self::ENVIRONMENT, $this->submissionId, self::CHANNEL,
+            1, $key, str_repeat('a', 64), null,
+        );
+        self::assertFalse($replay['created']);
+        self::assertSame($reserved['attempt']['id'], $replay['attempt']['id']);
+        self::assertSame('possibly_delivered', $replay['attempt']['status']);
     }
 
     public function testAttemptIsOpenedSentAndCompletedInOneOrderedLedger(): void
@@ -134,6 +182,19 @@ final class PayrollSubmissionTransportAttemptRepositoryTest extends TestCase
             hash('sha256', 'transport-idempotent', true),
         ]);
         self::assertSame(1, (int) $statement->fetchColumn());
+    }
+
+    public function testFocusedAttemptPrecedesMoreRecentAttemptsWithoutLosingPagination(): void
+    {
+        $first = $this->open('older-registration');
+        $next = $this->openOrphanedAttempt();
+        $page = $this->repository->listRecentPage($this->supplierId, self::ENVIRONMENT, 1, 0);
+        self::assertSame($next, $page['items'][0]['id']);
+        $focused = $this->repository->listRecentPage($this->supplierId, self::ENVIRONMENT, 1, 0, null, $this->submissionId);
+        self::assertSame($first['id'], $focused['items'][0]['id']);
+        self::assertSame($page['total'], $focused['total']);
+        $second = $this->repository->listRecentPage($this->supplierId, self::ENVIRONMENT, 1, 1, null, $this->submissionId);
+        self::assertSame($next, $second['items'][0]['id']);
     }
 
     public function testSameKeyWithDifferentRequestContentIsRejected(): void

@@ -119,7 +119,12 @@ final readonly class PayrollSubmissionAbandonService
         string $reason,
         ?int $actorUserId,
     ): array {
-        $before = $this->submissions->get($supplierId, $submissionId);
+        $before = $this->repository->lockSubmission($supplierId, $submissionId);
+        if ($before === null || $before['environment'] !== $environment) {
+            throw new \DomainException('Podání nebylo nalezeno ve stejné firmě a prostředí.');
+        }
+        $obligation = $this->repository->findObligationOfSubmission($supplierId, $environment, $submissionId);
+        $dualDispatch = $obligation !== null && PayrollDispatchGate::allowsVrepAndIsds($obligation['agenda_code']);
         // Doložené doručení je STOPKA, a kontroluje se jako první — dřív, než
         // se sáhne na jediný pokus. Kdyby se pokusy uzavřely a teprve pak se
         // zjistilo, že zprávu úřad má, zůstalo by podání bez otevřeného pokusu
@@ -140,9 +145,20 @@ final readonly class PayrollSubmissionAbandonService
         // otočilo a uzavření selhalo, zůstalo by podání odesílatelné s otevřeným
         // pokusem — tedy přesně stav, ve kterém hrozí druhé odeslání téhož.
         $abandoned = [];
-        foreach ($this->attempts->listForSubmission($supplierId, $environment, $submissionId) as $attempt) {
+        foreach ($this->attempts->listForSubmission($supplierId, $environment, $submissionId, forUpdate: true) as $attempt) {
             if (!in_array((string) ($attempt['status'] ?? ''), self::OPEN_ATTEMPT_STATUSES, true)) {
                 continue;
+            }
+            if ($dualDispatch && $before['status'] !== 'rejected' && $attempt['channel'] === 'vrep_apep') {
+                if ($attempt['sent_at'] !== null || $attempt['correlation_reference'] !== null) {
+                    throw new \DomainException(
+                        'ČSSZ potvrdila převzetí podání přes VREP. Vyžádejte si protokol. Podání lze vrátit k odeslání po doloženém zamítnutí.',
+                    );
+                }
+                $reasonToWait = PayrollDispatchGate::possiblyDeliveredReason($attempt);
+                if ($reasonToWait !== null) {
+                    throw new \DomainException($reasonToWait);
+                }
             }
             $this->attempts->markExpired(
                 (int) $attempt['id'],
@@ -168,7 +184,6 @@ final readonly class PayrollSubmissionAbandonService
         // (odesláno, zpracovává se) zůstává GUID stejný: kdyby originál u ČSSZ
         // přece jen byl, ohlásí ho kontrola 22, místo aby vznikla duplicita.
         $refreeze = null;
-        $obligation = $this->repository->findObligationOfSubmission($supplierId, $environment, $submissionId);
         if ((string) $before['status'] === 'rejected'
             && $obligation !== null
             && in_array((string) $obligation['agenda_code'], self::GUID_AGENDAS, true)

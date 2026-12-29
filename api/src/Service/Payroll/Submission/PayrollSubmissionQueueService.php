@@ -75,6 +75,7 @@ final class PayrollSubmissionQueueService
         int $offset,
         ?string $agendaCode = null,
         string $sort = 'due',
+        ?int $submissionId = null,
     ): array {
         $page = $this->repository->listQueue(
             $supplierId,
@@ -83,6 +84,7 @@ final class PayrollSubmissionQueueService
             $offset,
             $agendaCode,
             $sort,
+            $submissionId,
         );
         $items = $page['items'];
 

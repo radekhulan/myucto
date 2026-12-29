@@ -73,6 +73,57 @@ final class PayrollSourceWatcherTest extends TestCase
 
         self::assertTrue($report['changed']);
         self::assertSame('Obsah se liší od připnutého v repu', $report['changes'][0]['message']);
+        self::assertTrue($watcher->watch($this->statePath())['changed']);
+        $updated = $this->watcher(['f' => $this->file('https://x.test/file.zip') + ['pinned_sha256' => hash('sha256', 'AAA')]]);
+        self::assertFalse($updated->watch($this->statePath())['changed']);
+        self::assertTrue($watcher->watch($this->statePath())['changed']);
+    }
+
+    public function testArchiveChecksTheActualSchemaAndRejectsAmbiguousSources(): void
+    {
+        $url = 'https://x.test/ppz.zip';
+        $watcher = $this->watcher(['f' => $this->file($url) + ['pinned_xsd' => hash('sha256', 'v1')]]);
+        $archive = function (array $schemas): string {
+            $path = $this->tempDir . '/test.zip';
+            $zip = new \ZipArchive();
+            self::assertTrue($zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE));
+            $zip->addFromString('info.txt', 'v1');
+            foreach ($schemas as $i => $schema) {
+                $zip->addFromString("folder/ppz{$i}.XSD", $schema);
+            }
+            self::assertTrue($zip->close());
+            return (string) file_get_contents($path);
+        };
+        $this->serve($url, $archive(['v1']));
+        self::assertSame(['f'], $watcher->watch($this->statePath())['baselined']);
+        self::assertFalse($watcher->watch($this->statePath())['changed']);
+        $this->serve($url, $archive(['v2']));
+        self::assertTrue($watcher->watch($this->statePath())['changed']);
+        self::assertTrue($watcher->watch($this->statePath())['changed']);
+        foreach (['bad zip', $archive([]), $archive(['v1', 'v2'])] as $body) {
+            $this->serve($url, $body);
+            self::assertCount(1, $watcher->watch($this->statePath())['warnings']);
+        }
+    }
+
+    public function testPersistentFailureSurvivesFirstObservationAndClearsAfterRecovery(): void
+    {
+        $url = 'https://x.test/file.zip';
+        $watcher = $this->watcher(['f' => $this->file($url)]);
+        $this->web[$url] = new RuntimeException('nedostupné');
+        self::assertSame([], $watcher->watch($this->statePath())['unavailable']);
+        self::assertCount(1, $watcher->watch($this->statePath(), false)['unavailable']);
+        self::assertCount(1, $watcher->watch($this->statePath())['unavailable']);
+        $this->serve($url, 'OK');
+        $recovered = $watcher->watch($this->statePath(), now: '2026-12-29T04:30:00Z');
+        self::assertSame(['f'], $recovered['baselined']);
+        self::assertSame([], $recovered['unavailable']);
+        $this->web[$url] = new RuntimeException('nedostupné');
+        self::assertSame([], $watcher->watch($this->statePath(), now: '2026-12-30T04:30:00Z')['unavailable']);
+        $failure = $watcher->watch($this->statePath(), now: '2026-12-31T04:30:00Z');
+        self::assertStringContainsString('2026-12-29T04:30:00Z', $failure['unavailable'][0]);
+        $this->serve($url, 'B');
+        self::assertTrue($watcher->watch($this->statePath())['changed']);
     }
 
     public function testBaselineMatchingPinnedHashIsSilent(): void
@@ -273,7 +324,7 @@ final class PayrollSourceWatcherTest extends TestCase
         foreach (['111', '201', '205', '207', '209', '211', '213'] as $code) {
             self::assertNotEmpty(preg_grep('/^zp-' . $code . '-/', array_keys($sources)));
         }
-        foreach (['zp-111-hoz-xsd', 'zp-111-ppz-xsd'] as $id) {
+        foreach (['zp-111-hoz-xsd', 'zp-111-ppz-xsd', 'fs-5457-27', 'fs-5457-28'] as $id) {
             self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/D', $sources[$id]['pinned_sha256']);
         }
         self::assertInstanceOf(PayrollSourceWatcher::class, new PayrollSourceWatcher($sources, static fn (): array => []));

@@ -1046,7 +1046,8 @@ async function load(silent = false, signal?: AbortSignal) {
     const [history, protocols] = await Promise.all([
       payrollApi.jmhzTransportHistory(
         requestedEnvironment,
-        { limit: attemptsPageSize, offset: attemptsOffset.value },
+        { limit: attemptsPageSize, offset: attemptsOffset.value,
+          ...(props.targetSubmission ? { focus_submission_id: props.targetSubmission } : {}) },
         { year: filterYear.value, month: filterMonth.value },
         signal,
       ),
@@ -1735,11 +1736,14 @@ watch(environment, () => {
   void loadVariableSymbols()
 })
 
-watch(() => props.targetPeriod, period => {
+watch([() => props.targetPeriod, () => props.targetSubmission], ([period, id], [, previous]) => {
   const target = parseTargetPeriod(period)
   if (target && (target.year !== filterYear.value || target.month !== filterMonth.value)) {
     importedOffset.value = 0
     void applyPeriodFilter(target)
+  } else if (id !== previous) {
+    attemptsOffset.value = 0
+    void load()
   }
 })
 

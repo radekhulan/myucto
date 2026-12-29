@@ -180,6 +180,27 @@ final class PayrollMonthlyAgendaDutyServiceTest extends TestCase
         ]));
     }
 
+    public function testBothOfficesMustBeRegisteredForTheSameRun(): void
+    {
+        $jmhz = JmhzSubmissionBridgeService::AGENDA_CODE;
+        $run = $this->runRow([]) + ['office_ids' => [4, 7]];
+        $registered = [
+            ['agenda_code' => $jmhz, 'subject_reference' => 'payroll_run:3:office:4'],
+            ['agenda_code' => $jmhz, 'subject_reference' => 'payroll_run:30:office:7'],
+        ];
+        $service = $this->service([$run], runPeriods: [self::PERIOD], registered: $registered);
+        self::assertSame([$jmhz], array_column($service->unprepared(11, self::PERIOD, $registered), 'agenda_code'));
+        self::assertSame([$jmhz], array_column(
+            $service->unpreparedInWindow(11, 'test', '2026-09-01', '2026-10-31', [$jmhz]),
+            'agenda_code',
+        ));
+
+        $registered[] = ['agenda_code' => $jmhz, 'subject_reference' => 'payroll_run:3:office:7'];
+        $service = $this->service([$run], runPeriods: [self::PERIOD], registered: $registered);
+        self::assertSame([], $service->unprepared(11, self::PERIOD, $registered));
+        self::assertSame([], $service->unpreparedInWindow(11, 'test', '2026-09-01', '2026-10-31', [$jmhz]));
+    }
+
     /**
      * @param list<string> $insurerCodes
      * @param ?list<string> $insuredCodes
@@ -201,12 +222,13 @@ final class PayrollMonthlyAgendaDutyServiceTest extends TestCase
      * @param list<string> $filedElsewhere období podaná mimo MyÚčto
      * @param list<string> $runPeriods období se schváleným během (okno)
      */
-    private function service(array $runs, array $filedElsewhere = [], array $runPeriods = []): PayrollMonthlyAgendaDutyService
+    private function service(array $runs, array $filedElsewhere = [], array $runPeriods = [], array $registered = []): PayrollMonthlyAgendaDutyService
     {
         $repository = $this->createStub(PayrollMonthlyAgendaDutyRepository::class);
         $repository->method('approvedRunsForPeriod')->willReturn($runs);
         $repository->method('externallyFiledMonthlyPeriods')->willReturn($filedElsewhere);
         $repository->method('approvedRunPeriods')->willReturn($runPeriods);
+        $repository->method('registeredObligations')->willReturn($registered);
 
         // Lhůta JMHZ žije v rulesetu (tedy v databázi), takže se sem předává
         // hotová; lhůta přehledu o platbě se počítá SKUTEČNOU politikou —

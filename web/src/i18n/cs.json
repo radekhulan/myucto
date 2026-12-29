@@ -4315,8 +4315,8 @@
       "jmhz_isds": "Odeslat hlášení JMHZ (podání č. {id}) do datové schránky ČSSZ v ostrém prostředí?",
       "sickness": "Odeslat podklad k dávce nemocenského pojištění ({document}) do datové schránky ČSSZ v ostrém prostředí?",
       "queue": "Odeslat vybraná podání z fronty úřadům v ostrém prostředí? Počet podání: {count}.",
-      "health_overview": "Odeslat přehled o platbě pojistného do datové schránky zdravotní pojišťovny {insurer} v ostrém prostředí?",
-      "health_bulk": "Odeslat hromadné oznámení zaměstnavatele do datové schránky zdravotní pojišťovny {insurer} v ostrém prostředí?",
+      "health_overview": "Zařadit přehled o platbě pojistného za období {period} pro pojišťovnu {insurer} do ostré fronty datových zpráv?",
+      "health_bulk": "Zařadit hromadné oznámení za období {period} pro pojišťovnu {insurer} do ostré fronty datových zpráv?",
       "health_batch": "Odeslat vybrané přehledy o platbě pojistného do datových schránek zdravotních pojišťoven v ostrém prostředí? Počet přehledů: {count}."
     },
     "common": {
@@ -4788,6 +4788,7 @@
         "missing_months": "Chybí uzavřená období: {months}.",
         "takeover_months_missing": "U {count} zaměstnanců chybí převzaté úhrny za měsíce před začátkem vedení mezd v MyÚčtu, přestože jim v nich trval pracovní vztah. Doplňte je (u koho a za které měsíce, je vypsané níže) v kartě zaměstnance nebo v Importech → Převzaté mzdy.",
         "open_corrections": "Čekají {count} otevřené opravy mzdových běhů.",
+        "unfinished_runs": "Počet nedokončených mzdových běhů je {count}. Dokončete je ve všech účtárnách.",
         "open_submissions": "Čeká {count} neukončených zákonných podání.",
         "open_liabilities": "Zůstává {count} neuhrazených mzdových závazků.",
         "open_leave": "Zůstává {count} nevyřízených nebo opravných záznamů dovolené.",
@@ -5425,6 +5426,11 @@
     },
     "posting_reconciliation": {
       "title": "Shoda účtování mezd",
+      "scope": "Rozsah kontroly",
+      "all_runs": "Celá firma",
+      "run": "Mzdový běh",
+      "difference": "Rozdíl",
+      "overlap": "Stejný pracovní vztah je zahrnut ve více bězích. Zkontrolujte vztahy č. {ids}. Součet za firmu by je započítal opakovaně, proto se nezobrazuje.",
       "subtitle": "Porovnání schválené mzdové revize, skutečně zaúčtovaného deníku a platebních závazků po kategoriích.",
       "period": "Mzdové období",
       "reload": "Obnovit",
@@ -12779,6 +12785,8 @@
         "isds_continue": "Odeslat datovkou",
         "filter_agenda": "Agenda",
         "filter_all": "Všechny agendy",
+        "show_all_for_target": "Podání č. {id} · Zobrazit celou frontu",
+        "target_missing": "Podání č. {id} není v této frontě. Zkontrolujte historii odesílání a zvolené prostředí.",
         "sort": "Řadit",
         "sort_due": "podle lhůty",
         "sort_agenda": "podle agendy",
@@ -15049,6 +15057,7 @@
         "incoming": "Přihláška u nové pojišťovny (kód P) od {date}"
       },
       "prepare": {
+        "scope_mismatch": "Výsledek neodpovídá aktuálnímu výběru. Sestavte podání znovu.",
         "title": "Sestavení přehledu o platbě pojistného",
         "description": "Zmrazí přehled o platbě za schválenou revizi, vytvoří společné XML i vytěžitelné PDF a XML ověří proti připnutému XSD. Pro ISDS se podle pojišťovny vybere doložený formát přílohy.",
         "action": "Sestavit větu",
@@ -16789,6 +16798,8 @@
       }
     },
     "server_codes": {
+      "health_submission_reprepare_required": "Formát přílohy se změnil. Sestavte podání znovu a před odesláním zkontrolujte novou přílohu.",
+      "health_submission_recipient_changed": "Příjemce HOZ VoZP se změnil. Zkontrolujte schránku v číselníku příjemců, zrušte dosud čekající zprávu a zařaďte podání do fronty znovu.",
       "nempri_transfer_not_required": "Druhé oznámení NEMPRI ke dni převedení se u tohoto případu nepodává: zaměstnankyně nebyla převedena z důvodu těhotenství, mateřství nebo kojení v dřívějším měsíci, než vznikla sociální událost. Zkontrolujte převedení a jeho důvod u případu.",
       "nempri_decision_number_missing": "Chybí číslo rozhodnutí (u eNeschopenky a eOČR číslo z rozhodnutí lékaře). ČSSZ podle něj oznámení páruje s rozhodnutím. Doplňte ho v případu dávky.",
       "nempri_relationship_code_invalid": "Vztah ošetřované osoby není kód z číselníku ČSSZ pro tento druh dávky. Vyberte ho v případu dávky ze seznamu.",
@@ -41925,6 +41936,10 @@
       "resolvedSent": "Zpráva se v odeslaných našla - podání je odeslané.",
       "resolvedNotSent": "Zpráva v odeslaných není - podání neodešlo a můžete ho bezpečně zařadit znovu.",
       "resolveInconclusive": "Na datovou schránku se nepodařilo dovolat, takže dál nevíme, jestli zpráva odešla. Zkuste to prosím znovu později.",
+      "verifyPayrollNotSent": "Potvrdit, že zpráva neodešla",
+      "verifyPayrollNotSentHint": "Zkontrolujte ve správné datové schránce odeslané zprávy i koncepty. Pokud zpráva neodešla a žádný koncept už nelze odeslat, popište, jak jste to ověřili.",
+      "resolvePayrollNotFoundYet": "Zprávu se nepodařilo najít. Ověřte odeslané zprávy i koncepty ve schránce, ze které jste odesílali.",
+      "resendPayroll": "Mzdové podání můžete znovu zařadit v přehledu podání.",
       "resolveNotFoundYet": "Zpráva mezi odeslanými není, to ale u tohoto přiznání nestačí. Mohla odejít z jiné schránky nebo ještě může odejít. Zkontrolujte odeslané zprávy ve schránce, ze které jste odesílali, a výsledek potvrďte v archivu podání.",
       "deliveredNotProcessed": "Doručenka potvrzuje, že zpráva dorazila do schránky úřadu. Neznamená to, že úřad podání zpracoval a přijal - případné vady vám úřad oznámí samostatnou zprávou.",
       "settledByDelivery": "Doručením je povinnost splněná a nemusíte už nic potvrzovat. Úřad výsledek zpracování neposílá, případnou vadu by oznámil samostatnou zprávou.",
@@ -41960,6 +41975,7 @@
         "summary": "Připojeno: {attached} · zatím bez dodejky: {pending} · nepodařilo se zeptat: {failed}"
       },
       "receiptAttached": "Doručenka je připojená ({at}).",
+      "healthOverviewAttachmentReview": "Před odesláním zkontrolujte uloženou přílohu. Pokud byla připravena ve starším formátu, ověřte jeho přijetí u pojišťovny nebo sestavte aktuální přehled v agendě Zdravotní pojišťovny.",
       "downloadArtifactHint": "Stáhnout soubor, který se tímhle podáním odesílá",
       "receiptUnverified": "podpis doručenky zatím neověřujeme",
       "manualDispatch": "Odesláno ručně z vaší datové schránky. Doručenku zatím nemáme.",

@@ -69,6 +69,18 @@ final readonly class HealthInsuranceXmlValidator
         $this->validateAgainstSchema($documentType, $xml);
     }
 
+    public function validateStoredPaymentOverview(string $xml, ?string $xsdVersion): void
+    {
+        $documentType = match ($xsdVersion) {
+            HealthInsuranceSchemaCatalog::VZP_PPZ_XSD_VERSION => HealthInsuranceSchemaCatalog::PPZ_VZP_11,
+            HealthInsuranceSchemaCatalog::XSD_VERSION => HealthInsuranceSchemaCatalog::PPZ,
+            default => null,
+        };
+        if ($documentType !== null) {
+            $this->validateAgainstSchema($documentType, $xml);
+        }
+    }
+
     private function assertMatchesSource(string $expected, string $actual): void
     {
         if (!hash_equals(

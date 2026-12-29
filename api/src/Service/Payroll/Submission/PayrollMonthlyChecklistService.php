@@ -149,21 +149,7 @@ final readonly class PayrollMonthlyChecklistService
         $transport = $this->transportAvailability->resolve($supplierId, $environment, $userId);
         $signingReady = $this->signingProfiles?->find($supplierId, $environment) !== null;
 
-        // JEDEN dotaz do evidence povinností pro OBA prameny, které z ní
-        // žijí: `submissionRows()` z něj vypíše, co existuje, a agendové
-        // povinnosti z něj vezmou DOPLNĚK. Kdyby si každý pramen sáhl pro
-        // vlastní stránku s vlastní podmínkou období, rozešly by se v tom,
-        // co pokrývají — a řádek by se buď zdvojil, nebo zmizel.
-        $registered = $this->submissions->listOverview(
-            $supplierId,
-            $environment,
-            $periodStart,
-            $periodEnd,
-            PayrollSubmissionRepository::LIST_MAX_LIMIT,
-            0,
-            null,
-        )['items'];
-        $registered = self::currentMonthlyObligations($registered);
+        $registered = $this->monthlyObligations($supplierId, $environment, $periodStart, $periodEnd);
         $outsideHoz = $this->openHozOutsidePeriod($supplierId, $environment, $periodStart, $periodEnd);
 
         // Odchozí zprávy datové schránky k posledním podáním — JEDNÍM dotazem.
@@ -267,6 +253,28 @@ final readonly class PayrollMonthlyChecklistService
                 && isset($bulkNotified[(string) ($row['source_event_reference'] ?? '')])
             ),
         ));
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function monthlyObligations(
+        int $supplierId,
+        string $environment,
+        string $periodStart,
+        string $periodEnd,
+    ): array {
+        $rows = [];
+        $offset = 0;
+        $limit = PayrollSubmissionRepository::LIST_MAX_LIMIT;
+        do {
+            $page = $this->submissions->listOverview(
+                $supplierId, $environment, $periodStart, $periodEnd, $limit, $offset, null,
+            );
+            array_push($rows, ...$page['items']);
+            $count = count($page['items']);
+            $offset += $count;
+        } while ($count === $limit && $offset < $page['total']);
+
+        return self::currentMonthlyObligations($rows);
     }
 
     private static function currentMonthlyObligations(array $rows): array

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Submission\HealthInsurance;
 
 use MyInvoice\Repository\Submission\SubmissionRecipientRepository;
+use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
 
 /**
  * Kanál podání po jednotlivých zdravotních pojišťovnách.
@@ -34,6 +35,8 @@ final class HealthInsurerChannelCatalog
     /** Poslední den přechodného období pro dosavadní elektronické formáty. */
     private const LEGACY_FORMAT_TRANSITION_END = '2026-12-31';
     private const VOZP_HOZ_RECIPIENT_CODE = 'zp_vozp_hoz_201';
+    private const VOZP_LEGACY_HOZ_BOX = 'uhff5yj';
+    public const VOZP_RECIPIENT_CHANGED = 'health_submission_recipient_changed';
 
     private const RECIPIENT_CODES = [
         '111' => 'zp_vzp_111',
@@ -83,12 +86,39 @@ final class HealthInsurerChannelCatalog
     ): ?array {
         $code = $this->recipientCodeFor($insurerCode);
         if ($insurerCode === '201' && $bulkNotification) {
-            return $recipients->findByCode($supplierId, self::VOZP_HOZ_RECIPIENT_CODE)
-                ?? $recipients->findByCode($supplierId, $code)
-                ?? $recipients->findVisibleByCode($supplierId, self::VOZP_HOZ_RECIPIENT_CODE);
+            $dedicated = $recipients->findByCode($supplierId, self::VOZP_HOZ_RECIPIENT_CODE);
+            if ($dedicated !== null) {
+                return $dedicated;
+            }
+            $general = $recipients->findByCode($supplierId, $code);
+            if ($general !== null && (!$general['is_active']
+                || strtolower(trim((string) $general['isds_box_id'])) !== self::VOZP_LEGACY_HOZ_BOX)
+            ) {
+                return $general;
+            }
+
+            return $recipients->findVisibleByCode($supplierId, self::VOZP_HOZ_RECIPIENT_CODE);
         }
 
         return $recipients->findVisibleByCode($supplierId, $code);
+    }
+
+    public function assertVozpBulkRecipientCurrent(
+        SubmissionRecipientRepository $recipients,
+        int $supplierId,
+        ?string $queuedBoxId,
+    ): void {
+        $recipient = $this->findRecipient($recipients, $supplierId, '201', true);
+        $boxId = strtolower(trim((string) ($recipient['isds_box_id'] ?? '')));
+        if (($recipient['is_active'] ?? false) && $boxId !== '' && $boxId === strtolower(trim((string) $queuedBoxId))) {
+            return;
+        }
+
+        throw new SubmissionChannelException(
+            self::VOZP_RECIPIENT_CHANGED,
+            'Příjemce HOZ VoZP se změnil. Zkontrolujte schránku v číselníku příjemců, zrušte dosud čekající zprávu a zařaďte podání do fronty znovu.',
+            409,
+        );
     }
 
     /**

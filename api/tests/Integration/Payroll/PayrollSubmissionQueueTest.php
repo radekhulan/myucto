@@ -199,6 +199,10 @@ final class PayrollSubmissionQueueTest extends TestCase
 
         self::assertIsInt($positionSooner);
         self::assertIsInt($positionLater);
+        $target = $this->queue->queue($this->supplierId, 'test', 1, 0, submissionId: $later);
+        self::assertSame(1, $target['total']);
+        self::assertSame([$later], array_column($target['items'], 'submission_id'));
+        self::assertSame(0, $this->queue->queue($this->supplierId, 'production', 1, 0, submissionId: $later)['total']);
         self::assertLessThan(
             $positionLater,
             $positionSooner,

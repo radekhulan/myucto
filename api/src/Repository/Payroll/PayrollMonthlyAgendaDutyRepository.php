@@ -7,6 +7,7 @@ namespace MyInvoice\Repository\Payroll;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Payroll\Import\Jmhz\JmhzExternalSubmissionStore;
 use MyInvoice\Service\Payroll\Run\PayrollSnapshotHealthInsurers;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSubmissionBridgeService;
 use PDO;
 
 /**
@@ -42,7 +43,7 @@ final class PayrollMonthlyAgendaDutyRepository
      * Zrušený běh se nevrací: povinnost z něj nevzniká.
      *
      * @return list<array{
-     *   run_id:int,revision_id:int,person_count:int,insurer_codes:list<string>,insured_codes:?list<string>
+     *   run_id:int,revision_id:int,person_count:int,office_ids:list<int>,insurer_codes:list<string>,insured_codes:?list<string>
      * }>
      */
     public function approvedRunsForPeriod(
@@ -83,6 +84,8 @@ final class PayrollMonthlyAgendaDutyRepository
                         AS person_count,
                     JSON_EXTRACT(snapshot.input_snapshot_json, ?)
                         AS insurer_codes,
+                    JSON_EXTRACT(snapshot.input_snapshot_json, "$.people[*].employments[*].employment.office_id")
+                        AS office_ids,
                     health.id AS health_result_id,
                     JSON_EXTRACT(health.result_snapshot_json, "$.insurer_liabilities[*].insurer_code")
                         AS insured_codes
@@ -111,6 +114,10 @@ final class PayrollMonthlyAgendaDutyRepository
                 'run_id' => (int) $row['run_id'],
                 'revision_id' => (int) $row['revision_id'],
                 'person_count' => (int) $row['person_count'],
+                'office_ids' => array_values(array_unique(array_filter(
+                    self::decodeCodes($row['office_ids']),
+                    static fn (mixed $id): bool => is_int($id) && $id > 0,
+                ))),
                 'insurer_codes' => PayrollSnapshotHealthInsurers::normalize(
                     self::decodeCodes($row['insurer_codes']),
                 ),
@@ -123,6 +130,29 @@ final class PayrollMonthlyAgendaDutyRepository
         }
 
         return $rows;
+    }
+
+    /** @return array<string,int> */
+    public function activeJmhzSubmissions(int $supplierId, string $environment, string $periodStart): array
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT obligation.subject_reference, submission.id
+               FROM payroll_obligations obligation
+               JOIN payroll_submissions submission
+                 ON submission.supplier_id = obligation.supplier_id
+                AND submission.environment = obligation.environment
+                AND submission.obligation_id = obligation.id
+                AND submission.submission_kind = "regular"
+                AND submission.status <> "cancelled_in_time"
+              WHERE obligation.supplier_id = ?
+                AND obligation.environment = ?
+                AND obligation.period_start = ?
+                AND obligation.agenda_code = ?
+                AND obligation.regular_period_scope_on = obligation.period_start',
+        );
+        $statement->execute([$supplierId, $environment, $periodStart, JmhzSubmissionBridgeService::AGENDA_CODE]);
+
+        return array_map('intval', $statement->fetchAll(PDO::FETCH_KEY_PAIR));
     }
 
     /**

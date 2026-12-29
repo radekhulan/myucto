@@ -30,8 +30,11 @@ env:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    outputs:
+      verified: ${{ steps.ci.outputs.verified }}
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v6
         with:
@@ -50,9 +53,42 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Cannot verify master' }
           node tools/release-guard.mjs $env:GITHUB_SHA origin/master $env:RELEASE_TAG $env:RELEASE_EVENT $env:GITHUB_REF
           if ($LASTEXITCODE -ne 0) { throw 'Release validation failed' }
+      - name: Check CI for the tagged commit
+        id: ci
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          verified=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=master&head_sha=$sha&per_page=100" \
+            | jq -r --arg sha "$sha" --arg repo "$GITHUB_REPOSITORY" '
+                [.workflow_runs[] | select(.head_sha == $sha and .head_repository.full_name == $repo
+                  and .head_branch == "master" and (.event == "push" or .event == "workflow_dispatch"))]
+                | max_by(.run_number) | (.status == "completed" and .conclusion == "success")')
+          echo "verified=$verified" >> "$GITHUB_OUTPUT"
+
+  verify-release:
+    needs: validate
+    if: github.event_name == 'push' && needs.validate.outputs.verified != 'true'
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  ready:
+    needs: [validate, verify-release]
+    if: ${{ !cancelled() && needs.validate.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require CI for this release
+        env:
+          VERIFIED: ${{ needs.validate.outputs.verified }}
+          CHECKS: ${{ needs.verify-release.result }}
+        run: |
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch || test "$VERIFIED" = true || test "$CHECKS" = success
 
   build:
-    needs: [validate]
+    needs: [ready]
+    if: ${{ !cancelled() && needs.ready.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -129,6 +165,7 @@ jobs:
   merge:
     runs-on: ubuntu-latest
     needs: [build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
 
     permissions:
       contents: read
@@ -182,9 +219,9 @@ jobs:
   # Slouží pro „native auto-update" (UI v Settings → Aktualizace stáhne
   # tarball a rozbalí ho přes hostingy bez Composer / Node).
   bundle:
-    needs: [validate]
+    needs: [ready]
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ !cancelled() && needs.ready.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     permissions:
       contents: write   # nutné pro upload release asset
 

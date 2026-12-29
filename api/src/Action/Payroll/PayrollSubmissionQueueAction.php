@@ -124,6 +124,13 @@ final class PayrollSubmissionQueueAction
             );
         }
 
+        $submissionId = null;
+        if (array_key_exists('submission_id', $query)) {
+            $submissionId = filter_var($query['submission_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($submissionId === false) {
+                return $this->invalid($response, 'Neplatné číslo podání.');
+            }
+        }
         $result = $this->queue->queue(
             $this->currentSupplierId($request),
             $environment,
@@ -131,6 +138,7 @@ final class PayrollSubmissionQueueAction
             $offset,
             $agendaCode,
             $sort,
+            $submissionId,
         );
 
         return $this->noStore(Json::ok($response, [

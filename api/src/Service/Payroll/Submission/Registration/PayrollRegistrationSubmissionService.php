@@ -1640,7 +1640,7 @@ final readonly class PayrollRegistrationSubmissionService
      *
      * @return array{
      *   submission_id:int,agenda_code:string,status:string,created_at:string,
-     *   submitted_at:?string,sent:bool
+     *   submitted_at:?string,sent:bool,period_start:?string
      * }|null
      */
     public function currentRegistration(
@@ -1664,6 +1664,7 @@ final readonly class PayrollRegistrationSubmissionService
             'status' => $live['status'],
             'created_at' => $live['created_at'],
             'submitted_at' => $live['submitted_at'],
+            'period_start' => $live['period_start'],
             'sent' => !in_array(
                 $live['status'],
                 PayrollSubmissionStateMachine::PRE_SUBMISSION_STATUSES,

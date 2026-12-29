@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository\Submission;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Payroll\Submission\PayrollDispatchGate;
 use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use PDO;
 use PDOException;
@@ -36,7 +37,7 @@ final class IsdsGatewaySessionRepository
     public const LIVE_SQL = "g.state IN ('awaiting_login','awaiting_approval','uncertain') AND g.expires_at >= UTC_TIMESTAMP()";
 
     private const LEGACY_CONCEPT = " FROM isds_gateway_sessions g
-        WHERE o.dispatch_state = 'ready' AND o.channel = 'isds' AND o.artifact_kind = 'tax_submission'
+        WHERE o.dispatch_state = 'ready' AND o.channel = 'isds' AND o.artifact_kind IN ('tax_submission', 'payroll_submission')
           AND g.supplier_id = o.supplier_id AND g.outbox_id = o.id AND g.environment = o.environment
           AND (g.state IN ('awaiting_approval','uncertain','approved') OR g.concept_dm_id IS NOT NULL
                OR (g.state = 'expired' AND g.concept_id IS NOT NULL))
@@ -49,7 +50,8 @@ final class IsdsGatewaySessionRepository
     {
         $at = $row['legacy_concept_at'] ?? null;
         unset($row['legacy_concept_at']);
-        if ($at !== null && IncomeTaxSubmissionGate::covers((string) $row['agenda_code'])) {
+        if ($at !== null && (IncomeTaxSubmissionGate::covers((string) $row['agenda_code'])
+            || PayrollDispatchGate::coversVrepIsdsOutbox($row))) {
             $row['dispatch_state'] = 'sending';
             $row['dispatch_mode'] = 'gateway';
             $row['confirmed_at'] = (new \DateTimeImmutable((string) $at, new \DateTimeZone('UTC')))

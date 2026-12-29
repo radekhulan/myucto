@@ -22,7 +22,13 @@ const router = useRouter()
 const period = ref(payrollQueryPeriod(route.query))
 const loading = ref(true)
 const loadError = ref('')
-const result = ref<PayrollPostingReconciliation | null>(null)
+const company = ref<PayrollPostingReconciliation | null>(null)
+const runIndex = ref(-1)
+const result = computed(() => {
+  const report = company.value
+  const run = report?.runs?.[runIndex.value]
+  return report && run ? { ...report, ...run } : report
+})
 const expandedKey = ref<PayrollPostingReconciliationCategoryKey | null>(null)
 let loadSequence = 0
 
@@ -67,11 +73,12 @@ async function load(): Promise<void> {
   try {
     const response = await payrollPostingApi.reconciliation(requestedPeriod)
     if (sequence !== loadSequence || requestedPeriod !== period.value) return
-    result.value = response
+    runIndex.value = -1
+    company.value = response
   } catch (error: unknown) {
     if (sequence !== loadSequence || requestedPeriod !== period.value) return
     loadError.value = apiErrorMessage(error, t('payroll.posting_reconciliation.load_failed'))
-    result.value = null
+    company.value = null
   } finally {
     if (sequence === loadSequence) loading.value = false
   }
@@ -116,7 +123,7 @@ const orderedCategories = computed<PayrollPostingReconciliationCategory[]>(() =>
   return CATEGORY_KEYS.map(key => byKey.get(key)).filter((c): c is PayrollPostingReconciliationCategory => !!c)
 })
 
-const hasNoRun = computed(() => result.value !== null && result.value.run === null)
+const hasNoRun = computed(() => result.value !== null && result.value.run === null && !result.value.runs?.length)
 const isUnapproved = computed(() => result.value !== null
   && result.value.run !== null
   && (result.value.revision === null
@@ -213,6 +220,21 @@ onMounted(load)
     </p>
 
     <template v-else-if="result">
+      <p v-if="company?.overlapping_employment_ids?.length" role="alert"
+        class="rounded-lg border border-danger-500/30 bg-danger-50 p-3 text-sm text-danger-700">
+        {{ t('payroll.posting_reconciliation.overlap', { ids: company.overlapping_employment_ids.join(', ') }) }}
+      </p>
+      <label v-if="company?.runs && company.runs.length > 1" class="flex flex-wrap items-center gap-2 text-sm">
+        {{ t('payroll.posting_reconciliation.scope') }}
+        <select v-model="runIndex" data-test="reconciliation-scope" class="rounded-md border-neutral-300 text-sm"
+          @change="expandedKey = null">
+          <option :value="-1">{{ t('payroll.posting_reconciliation.all_runs') }}</option>
+          <option v-for="(row, index) in company.runs" :key="index" :value="index">
+            {{ row.office_name || t('payroll.posting_reconciliation.run') }} #{{ row.run?.id }}
+            {{ row.overall_status === 'diff' ? ' · ' + t('payroll.posting_reconciliation.difference') : '' }}
+          </option>
+        </select>
+      </label>
       <!--
         Oba prázdné stavy říkají, že se porovnávat nedá, dokud běh neexistuje
         (resp. není schválený) — a to se řeší jinde, na Mzdových bězích. Bez

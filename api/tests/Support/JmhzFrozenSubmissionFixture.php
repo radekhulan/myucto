@@ -20,6 +20,7 @@ final class JmhzFrozenSubmissionFixture
         string $periodStart,
         string $preparationFingerprint,
         ?int $userId = null,
+        string $environment = 'production',
     ): int {
         $periodEnd = (new \DateTimeImmutable($periodStart))->modify('last day of this month')->format('Y-m-d');
         $pdo->prepare(
@@ -28,10 +29,11 @@ final class JmhzFrozenSubmissionFixture
                  period_start, period_end, obligation_kind, preferred_channel,
                  source_event_type, source_event_reference, source_event_hash,
                  request_fingerprint, idempotency_key_hash, created_by)
-             VALUES (?, 'production', 'JMHZ25', 'payroll_run', ?, ?, ?, 'regular', 'vrep_apep',
+             VALUES (?, ?, 'JMHZ25', 'payroll_run', ?, ?, ?, 'regular', 'vrep_apep',
                      'jmhz_preparation_snapshot', ?, ?, ?, ?, ?)",
         )->execute([
             $supplierId,
+            $environment,
             'synthetic:' . $preparationFingerprint,
             $periodStart,
             $periodEnd,
@@ -46,15 +48,28 @@ final class JmhzFrozenSubmissionFixture
             "INSERT INTO payroll_submissions
                 (supplier_id, environment, obligation_id, submission_kind, channel, status,
                  source_snapshot_hash, request_fingerprint, idempotency_key_hash, created_by)
-             VALUES (?, 'production', ?, 'regular', 'vrep_apep', 'ready', ?, ?, ?, ?)",
+             VALUES (?, ?, ?, 'regular', 'vrep_apep', 'ready', ?, ?, ?, ?)",
         )->execute([
             $supplierId,
+            $environment,
             $obligationId,
             $preparationFingerprint,
             hash('sha256', 'submission' . $preparationFingerprint),
             hash('sha256', 'submission' . $preparationFingerprint, true),
             $userId,
         ]);
+
+        return (int) $pdo->lastInsertId();
+    }
+
+    public static function archiveXml(PDO $pdo, int $supplierId, string $environment, int $submissionId, string $xml): int
+    {
+        $pdo->prepare(
+            'INSERT INTO payroll_submission_artifacts
+                (supplier_id, environment, submission_id, artifact_kind, direction,
+                 mime_type, content_ciphertext, byte_size, artifact_sha256, xsd_version, channel, idempotency_key_hash)
+             VALUES (?, ?, ?, "outbound_xml", "outbound", "application/xml", "enc:v2:fixture", ?, ?, "1.4.3", "vrep_apep", ?)',
+        )->execute([$supplierId, $environment, $submissionId, strlen($xml), hash('sha256', $xml), hash('sha256', "fixture:{$submissionId}", true)]);
 
         return (int) $pdo->lastInsertId();
     }

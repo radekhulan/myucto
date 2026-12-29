@@ -50,17 +50,22 @@ export interface PayrollPostingReconciliationCategory {
   status: PayrollPostingReconciliationCategoryStatus
 }
 
-export interface PayrollPostingReconciliation {
-  schema_version: string
-  supplier_id: number
-  period: string
-  accounting_mode: 'double_entry' | 'tax_evidence'
+interface PayrollReconciliationFigures {
   run: { id: number; status: string } | null
   revision: { id: number; revision_no: number; status: string } | null
   journal_state: 'no_revision' | 'not_applicable' | 'unposted' | 'posted'
   payments_state: 'not_materialized' | 'materialized'
   overall_status: 'info' | 'reconciled' | 'diff'
   categories: PayrollPostingReconciliationCategory[]
+}
+
+export interface PayrollPostingReconciliation extends PayrollReconciliationFigures {
+  schema_version: string
+  supplier_id: number
+  period: string
+  accounting_mode: 'double_entry' | 'tax_evidence'
+  runs?: Array<PayrollReconciliationFigures & { office_id: number | null; office_name?: string | null }>
+  overlapping_employment_ids?: number[]
 }
 
 /** Řádek souhrnu za firmu: druh mzdy a dvojice účtů. */

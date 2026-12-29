@@ -452,7 +452,7 @@ final class PayrollRegistrationSubmissionRepository
      *
      * @return array{
      *   submission_id:int,agenda_code:string,status:string,created_at:string,
-     *   submitted_at:?string,source_snapshot_hash:string
+     *   submitted_at:?string,source_snapshot_hash:string,period_start:?string
      * }|null
      */
     public function liveBaseRegistration(
@@ -476,6 +476,7 @@ final class PayrollRegistrationSubmissionRepository
         $statement = $this->db->pdo()->prepare(
             'SELECT submission.id,
                     part.agenda_code,
+                    obligation.period_start,
                     submission.status,
                     submission.created_at,
                     submission.submitted_at,
@@ -485,6 +486,10 @@ final class PayrollRegistrationSubmissionRepository
                  ON submission.supplier_id = part.supplier_id
                 AND submission.environment = part.environment
                 AND submission.id = part.submission_id
+               JOIN payroll_obligations obligation
+                 ON obligation.supplier_id = submission.supplier_id
+                AND obligation.environment = submission.environment
+                AND obligation.id = submission.obligation_id
               WHERE part.supplier_id = ?
                 AND part.environment = ?
                 AND part.subject_reference = ?
@@ -508,6 +513,7 @@ final class PayrollRegistrationSubmissionRepository
             'status' => (string) $row['status'],
             'created_at' => (string) $row['created_at'],
             'submitted_at' => $this->nullableString($row['submitted_at']),
+            'period_start' => $this->nullableString($row['period_start']),
             'source_snapshot_hash' => (string) $row['source_snapshot_hash'],
         ];
     }

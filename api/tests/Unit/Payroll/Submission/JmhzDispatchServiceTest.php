@@ -60,6 +60,53 @@ final class JmhzDispatchServiceTest extends TestCase
     /** Argumenty, se kterými ledger dostal zápis neúspěchu. */
     private ?array $failure = null;
 
+    public function testConcurrentRequestsForOneSubmissionHaveOneTransportOwner(): void
+    {
+        $attempts = $this->attempts();
+        $row = self::attemptRow([
+            'status' => 'possibly_delivered',
+            'request_sha256' => hash('sha256', JmhzTransportSample::payload()),
+        ]);
+        $stored = false;
+        $attempts->method('findByIdempotencyKey')->willReturnCallback(
+            static function (string $key) use (&$stored, $row): ?array {
+                return $stored && $key === 'jmhz-2026-04-11' ? $row : null;
+            },
+        );
+        $attempts->method('nextAttemptNo')->willReturn(1);
+        $attempts->expects(self::once())->method('reserveVrep')->willReturnCallback(
+            static function () use (&$stored, $row): array {
+                $stored = true;
+
+                return ['attempt' => $row, 'created' => true];
+            },
+        );
+        $attempts->method('markSent')->willReturn(self::sentRow());
+        $service = null;
+        $service = $this->service(
+            $attempts,
+            [
+                function () use (&$service, $row): Response {
+                    self::assertSame($row, $this->send($service)->attempt);
+                    try {
+                        $service->send(self::SUPPLIER, 'test', self::SUBMISSION, null, JmhzTransportSample::VARIABLE_SYMBOL, 'different-key', 3);
+                        self::fail('Souběžný požadavek s jiným klíčem musí počkat na výsledek.');
+                    } catch (\DomainException $exception) {
+                        self::assertStringContainsString('přenos', strtolower($exception->getMessage()));
+                    }
+
+                    return new Response(200, ['Content-Type' => 'text/xml'], self::acknowledgement());
+                },
+            ],
+            null,
+            $this->platform(),
+            $this->frozen(JmhzTransportSample::payload()),
+        );
+
+        self::assertSame('awaiting_protocol', $this->send($service)->attempt['status']);
+        self::assertSame(['http'], $this->log);
+    }
+
     protected function setUp(): void
     {
         if (!function_exists('openssl_cms_sign') || !function_exists('openssl_cms_encrypt')) {
@@ -80,7 +127,7 @@ final class JmhzDispatchServiceTest extends TestCase
     {
         $attempts = $this->attempts();
         $attempts->method('nextAttemptNo')->willReturn(1);
-        $attempts->expects(self::once())->method('open')->with(
+        $attempts->expects(self::once())->method('reserveVrep')->with(
             self::SUPPLIER,
             'test',
             self::SUBMISSION,
@@ -93,7 +140,7 @@ final class JmhzDispatchServiceTest extends TestCase
             function (): array {
                 $this->log[] = 'open';
 
-                return self::attemptRow();
+                return ['attempt' => self::attemptRow(), 'created' => true];
             },
         );
         $attempts->expects(self::once())->method('markSent')
@@ -137,11 +184,11 @@ final class JmhzDispatchServiceTest extends TestCase
     {
         $attempts = $this->attempts();
         $attempts->method('nextAttemptNo')->willReturn(1);
-        $attempts->expects(self::once())->method('open')->willReturn(self::attemptRow([
+        $attempts->expects(self::once())->method('reserveVrep')->willReturn(['attempt' => self::attemptRow([
             'status' => 'awaiting_protocol',
             'correlation_reference' => self::CORRELATION,
             'row_version' => 1,
-        ]));
+        ]), 'created' => false]);
         $attempts->expects(self::never())->method('markSent');
         $attempts->expects(self::never())->method('markFailed');
 
@@ -368,7 +415,7 @@ final class JmhzDispatchServiceTest extends TestCase
                 'row_version' => 1,
             ]),
         ]);
-        $attempts->expects(self::never())->method('open');
+        $attempts->expects(self::never())->method('reserveVrep');
 
         $service = $this->service($attempts, []);
         $exception = $this->failedSend($service, \DomainException::class);
@@ -799,7 +846,7 @@ final class JmhzDispatchServiceTest extends TestCase
     {
         $attempts = $this->attempts();
         $attempts->expects(self::never())->method('nextAttemptNo');
-        $attempts->expects(self::never())->method('open');
+        $attempts->expects(self::never())->method('reserveVrep');
         $attempts->expects(self::never())->method('markFailed');
 
         $profiles = $this->createStub(PayrollSigningProfileRepository::class);
@@ -823,7 +870,7 @@ final class JmhzDispatchServiceTest extends TestCase
     public function testSendRefusesAPayloadThatDoesNotMatchTheFrozenArtifact(): void
     {
         $attempts = $this->attempts();
-        $attempts->expects(self::never())->method('open');
+        $attempts->expects(self::never())->method('reserveVrep');
         $attempts->expects(self::never())->method('markFailed');
 
         $service = $this->service(
@@ -859,7 +906,7 @@ final class JmhzDispatchServiceTest extends TestCase
     {
         $attempts = $this->attempts();
         $attempts->method('nextAttemptNo')->willReturn(1);
-        $attempts->expects(self::once())->method('open')->with(
+        $attempts->expects(self::once())->method('reserveVrep')->with(
             self::SUPPLIER,
             'test',
             self::SUBMISSION,
@@ -868,7 +915,7 @@ final class JmhzDispatchServiceTest extends TestCase
             'jmhz-2026-04-11',
             hash('sha256', JmhzTransportSample::payload()),
             3,
-        )->willReturn(self::attemptRow());
+        )->willReturn(['attempt' => self::attemptRow(), 'created' => true]);
         $attempts->expects(self::once())->method('markSent')->willReturn(
             self::attemptRow([
                 'status' => 'awaiting_protocol',
@@ -907,7 +954,7 @@ final class JmhzDispatchServiceTest extends TestCase
     public function testSendRefusesASubmissionOfAnotherAgenda(): void
     {
         $attempts = $this->attempts();
-        $attempts->expects(self::never())->method('open');
+        $attempts->expects(self::never())->method('reserveVrep');
 
         $service = $this->service(
             $attempts,
@@ -929,7 +976,7 @@ final class JmhzDispatchServiceTest extends TestCase
     public function testSendRefusesASubmissionFromAnotherChannel(): void
     {
         $attempts = $this->attempts();
-        $attempts->expects(self::never())->method('open');
+        $attempts->expects(self::never())->method('reserveVrep');
 
         $service = $this->service(
             $attempts,
@@ -952,7 +999,7 @@ final class JmhzDispatchServiceTest extends TestCase
     {
         $attempts = $this->attempts();
         $attempts->method('findByIdempotencyKey')->willReturn(null);
-        $attempts->expects(self::never())->method('open');
+        $attempts->expects(self::never())->method('reserveVrep');
 
         $service = $this->service(
             $attempts,
@@ -974,14 +1021,11 @@ final class JmhzDispatchServiceTest extends TestCase
     {
         $attempts = $this->attempts();
         $attempts->method('findByIdempotencyKey')->willReturn(self::attemptRow([
+            'request_sha256' => hash('sha256', JmhzTransportSample::payload()),
             'status' => 'awaiting_protocol',
             'correlation_reference' => self::CORRELATION,
         ]));
-        $attempts->method('nextAttemptNo')->willReturn(1);
-        $attempts->expects(self::once())->method('open')->willReturn(self::attemptRow([
-            'status' => 'awaiting_protocol',
-            'correlation_reference' => self::CORRELATION,
-        ]));
+        $attempts->expects(self::never())->method('reserveVrep');
 
         $outcome = $this->send($this->service(
             $attempts,
@@ -1005,8 +1049,8 @@ final class JmhzDispatchServiceTest extends TestCase
     {
         $attempts = $this->attempts();
         $attempts->method('nextAttemptNo')->willReturn(1);
-        $attempts->expects(self::once())->method('open')
-            ->willReturn(self::attemptRow());
+        $attempts->expects(self::once())->method('reserveVrep')
+            ->willReturn(['attempt' => self::attemptRow(), 'created' => true]);
         $attempts->expects(self::once())->method('markSent')->willReturn(
             self::attemptRow([
                 'status' => 'awaiting_protocol',
@@ -1134,7 +1178,7 @@ final class JmhzDispatchServiceTest extends TestCase
     public function testSharedClassWithoutFormNeverOpensTheLedger(): void
     {
         $attempts = $this->attempts();
-        $attempts->expects(self::never())->method('open');
+        $attempts->expects(self::never())->method('reserveVrep');
 
         try {
             $this->service($attempts, [])->send(
@@ -1590,7 +1634,23 @@ final class JmhzDispatchServiceTest extends TestCase
     /** @return MockObject&PayrollSubmissionTransportAttemptRepository */
     private function attempts(): MockObject
     {
-        return $this->createMock(PayrollSubmissionTransportAttemptRepository::class);
+        $attempts = $this->createMock(PayrollSubmissionTransportAttemptRepository::class);
+        $locked = false;
+        $attempts->method('withVrepDispatchLock')->willReturnCallback(
+            static function (int $supplierId, string $environment, int $submissionId, callable $operation) use (&$locked): mixed {
+                if ($locked) {
+                    return $operation(false);
+                }
+                $locked = true;
+                try {
+                    return $operation(true);
+                } finally {
+                    $locked = false;
+                }
+            },
+        );
+
+        return $attempts;
     }
 
     /**
@@ -1603,7 +1663,7 @@ final class JmhzDispatchServiceTest extends TestCase
     {
         $attempts = $this->attempts();
         $attempts->method('nextAttemptNo')->willReturn(1);
-        $attempts->expects(self::once())->method('open')->willReturn(self::attemptRow());
+        $attempts->expects(self::once())->method('reserveVrep')->willReturn(['attempt' => self::attemptRow(), 'created' => true]);
 
         return $attempts;
     }

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 vi.mock('@/composables/useSessionAwarePolling', () => ({ useSessionAwarePolling: vi.fn() }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1 }) }))
 
 const m = vi.hoisted(() => ({
   employerSettings: vi.fn(),
@@ -314,6 +315,11 @@ function setup() {
     },
   }))
   m.prepareHealthOverview.mockResolvedValue({
+    supplier_id: 1,
+    environment: 'production',
+    agenda_code: 'PPZ_2026',
+    period: '2026-08',
+    revision_id: 18,
     submission_id: 31,
     artifact_id: 51,
     pdf_artifact_id: 52,

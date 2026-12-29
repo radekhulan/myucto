@@ -75,6 +75,14 @@ final class SubmissionOutboxAction
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         }
 
+        if (!RequestAuthorization::allows($request, 'settings.signing', AccessLevel::WRITE)
+            || !RequestAuthorization::allows($request, 'payroll.submissions', AccessLevel::WRITE)
+        ) {
+            foreach ($page['items'] as &$row) {
+                unset($row['payroll_can_verify_not_sent']);
+            }
+            unset($row);
+        }
         $settlement = new PayrollSubmissionSettlementPolicy(new PayrollDispatchCapabilityCatalog());
 
         return Json::ok($response, [
@@ -889,6 +897,22 @@ final class SubmissionOutboxAction
         $body = (array) ($request->getParsedBody() ?? []);
 
         try {
+            if (($body['verified_not_sent'] ?? false) === true) {
+                if (!RequestAuthorization::allows($request, 'payroll.submissions', AccessLevel::WRITE)) {
+                    return Json::error($response, 'forbidden', 'Nemáte oprávnění k evidenci mzdových podání.', 403);
+                }
+                $id = (int) ($args['id'] ?? 0);
+                $environment = IsdsAccessService::environment($body['environment'] ?? 'production');
+                $note = is_string($body['note'] ?? null) ? $body['note'] : '';
+                $version = is_int($body['row_version'] ?? null) ? $body['row_version'] : 0;
+                $row = $this->outbox->resolvePayrollAsNotSent($supplierId, $environment, $id, $note, $version);
+                $this->logger->log('submission_outbox_verified_not_sent', $this->userId($request), 'submission_outbox', $id, [
+                    'environment' => $environment,
+                    'note' => $note,
+                ], supplierId: $supplierId);
+
+                return Json::ok($response, $row);
+            }
             $known = $this->outbox->adoptKnownMessage($supplierId, (int) ($args['id'] ?? 0));
             if ($known !== null) {
                 return Json::ok($response, $known);

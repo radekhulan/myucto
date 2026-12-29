@@ -19,6 +19,7 @@ const m = vi.hoisted(() => ({
   credentials: vi.fn(),
   recipients: vi.fn(),
   outbox: vi.fn(),
+  verifyPayrollNotSent: vi.fn(),
   inbox: vi.fn(),
   pollInbox: vi.fn(),
   pollInboxWithPassword: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock('@/api/dataBox', () => ({
     credentials: m.credentials,
     recipients: m.recipients,
     outbox: m.outbox,
+    verifyPayrollNotSent: m.verifyPayrollNotSent,
     browseInbox: m.inbox,
     pollInbox: m.pollInbox,
     pollInboxWithPassword: m.pollInboxWithPassword,
@@ -292,8 +294,35 @@ describe('DataBox — doručeno vs. zpracováno', () => {
     const text = wrapper.text()
     expect(text).toContain('databox.outbox.resolve')
     expect(text).toContain('databox.outbox.uncertainHint')
+    expect(wrapper.find('[data-test="outbox-verify-payroll-not-sent"]').exists()).toBe(false)
     // Opakované odeslání by u úřadu vyrobilo duplicitu.
     expect(text).not.toContain('databox.outbox.confirmSend')
+  })
+
+  it('ruční ověření neodeslané mzdy vyžaduje důvod a zachová prostředí i verzi', async () => {
+    const wrapper = await mountWith([submission({
+      artifact_kind: 'payroll_submission',
+      agenda_code: 'JMHZ',
+      payroll_can_verify_not_sent: true,
+      dispatch_state: 'send_uncertain',
+      external_message_id: null,
+      sent_at: null,
+      delivered_at: null,
+    })])
+    await wrapper.findAll('nav button')[1].trigger('click')
+    const button = wrapper.get('[data-test="outbox-verify-payroll-not-sent"]')
+    const prompt = vi.spyOn(window, 'prompt').mockReturnValueOnce(null).mockReturnValueOnce('  ')
+      .mockReturnValueOnce('  Ověřeno v odeslaných zprávách  ')
+    try {
+      await button.trigger('click')
+      await button.trigger('click')
+      expect(m.verifyPayrollNotSent).not.toHaveBeenCalled()
+      await button.trigger('click')
+      await flushPromises()
+      expect(m.verifyPayrollNotSent).toHaveBeenCalledExactlyOnceWith(10, 'production', 4, 'Ověřeno v odeslaných zprávách')
+    } finally {
+      prompt.mockRestore()
+    }
   })
 
   it('schránku vyzvedne jen po výslovné akci a potvrzení uživatele', async () => {

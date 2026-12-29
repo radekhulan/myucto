@@ -56,6 +56,7 @@ describe('PayrollYearClosePanel', () => {
     m.canWrite.mockImplementation((permission: string) => permission === 'payroll.approve')
     m.status.mockResolvedValue(openYear([
       { code: 'open_submissions', count: 5 },
+      { code: 'unfinished_runs', count: 1, runs: [{ run_id: 7, office_name: 'Plzeň', period: '2026-02' }] },
       { code: 'missing_months', months: ['2026-03', '2026-04'] },
     ]))
   })
@@ -69,6 +70,8 @@ describe('PayrollYearClosePanel', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="year-close-blocker-link-open_submissions"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="year-close-blocker-unfinished_runs"]').text()).toContain('Plzeň')
+    expect(wrapper.find('[data-test="year-close-blocker-link-unfinished_runs"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="year-close-blocker-link-missing_months"]').exists()).toBe(true)
   })
 

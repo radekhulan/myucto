@@ -649,6 +649,8 @@ function rememberDetails(tab: string, event: Event) {
     <PayrollSubmissionQueuePanel
       v-else-if="activeTab === 'queue'"
       v-model:environment="environment"
+      :target-submission="requestedSubmissionId"
+      @clear-target="clearRequestedSubmission"
     />
 
     <PayrollTransportHistoryPanel

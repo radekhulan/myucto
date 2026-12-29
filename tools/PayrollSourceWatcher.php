@@ -13,7 +13,7 @@ use Throwable;
  *
  * Každý zdroj dá po stažení pozorování {fingerprint, summary, items}. Porovnává se s uloženým
  * stavem; první pozorování je výchozí stav (baseline) a nehlásí se. Zdroj, který nejde stáhnout,
- * je varování a jeho uložený stav zůstane beze změny. Nic se neinstaluje ani neimportuje.
+ * je varování a zachová se jeho poslední úspěšné pozorování. Nic se neinstaluje ani neimportuje.
  *
  * Druhy zdrojů (`kind`):
  *  - file:      binární soubor nebo export, otisk + velikost + Last-Modified (volitelně `pinned_sha256`)
@@ -64,6 +64,7 @@ final class PayrollSourceWatcher
      *     change_count:int,
      *     changes:list<array{source:string,label:string,url:string,message:string,details:list<string>}>,
      *     warnings:list<string>,
+     *     unavailable:list<string>,
      *     checked:int
      * }
      */
@@ -80,6 +81,7 @@ final class PayrollSourceWatcher
             'change_count' => 0,
             'changes' => [],
             'warnings' => [],
+            'unavailable' => [],
             'checked' => 0,
         ];
 
@@ -92,18 +94,26 @@ final class PayrollSourceWatcher
                 $observation = $this->observe($source);
             } catch (Throwable $e) {
                 $report['warnings'][] = "{$id}: {$e->getMessage()}";
+                $failures = (int) ($previous[$id]['failures'] ?? 0) + 1;
+                $previous[$id]['failures'] = $failures;
+                $last = $previous[$id]['observed_at'] ?? null;
+                if ($failures >= 2 || ($last && strtotime($now) - strtotime($last) >= 48 * 3600)) {
+                    $last ??= 'dosud žádná';
+                    $report['unavailable'][] = "{$source['label']} – opakovaně nedostupné. Poslední úspěšná kontrola {$last}.";
+                }
                 continue;
             }
-            $old = $previous[$id] ?? null;
+            $old = isset($previous[$id]['fingerprint']) ? $previous[$id] : null;
             if ($old === null) {
                 $report['baselined'][] = $id;
-                $pinned = $source['pinned_sha256'] ?? null;
-                if (is_string($pinned) && $pinned !== '' && ($observation['sha256'] ?? '') !== $pinned) {
-                    $report['changes'][] = $this->change($id, $source, 'Obsah se liší od připnutého v repu', [
-                        'připnuto ' . substr($pinned, 0, 12) . ', na webu ' . substr((string) ($observation['sha256'] ?? ''), 0, 12),
-                    ]);
-                }
-            } else {
+            }
+            $pinned = $source['pinned_xsd'] ?? $source['pinned_sha256'] ?? null;
+            $hash = $observation['xsd_sha256'] ?? $observation['sha256'] ?? '';
+            if (is_string($pinned) && $pinned !== '' && $hash !== $pinned) {
+                $report['changes'][] = $this->change($id, $source, 'Obsah se liší od připnutého v repu', [
+                    'připnuto ' . substr($pinned, 0, 12) . ', na webu ' . substr($hash, 0, 12),
+                ]);
+            } elseif ($old !== null) {
                 $details = $this->diff($source, $old, $observation);
                 if ($details !== null) {
                     $report['changes'][] = $this->change($id, $source, $details['message'], $details['details']);
@@ -135,11 +145,39 @@ final class PayrollSourceWatcher
         }
 
         return match ($source['kind']) {
-            'file' => $this->observeFile($body, $response['headers']),
+            'file' => $this->observeFile($body, $response['headers'])
+                + (isset($source['pinned_xsd']) ? ['xsd_sha256' => $this->archiveXsdHash($body)] : []),
             'page' => $this->observePage($body, $source),
             'mpsv-page' => $this->observeMpsvPage($body),
             'rss' => $this->observeRss($body),
         };
+    }
+
+    private function archiveXsdHash(string $body): string
+    {
+        $file = tmpfile();
+        if ($file === false || fwrite($file, $body) !== strlen($body) || !fflush($file)) {
+            throw new RuntimeException('Nepodařilo se uložit pracovní kopii archivu XSD.');
+        }
+        $zip = new \ZipArchive();
+        if ($zip->open(stream_get_meta_data($file)['uri'], \ZipArchive::RDONLY) !== true) {
+            throw new RuntimeException('Neplatný ZIP se schématem XSD.');
+        }
+        try {
+            $hash = null;
+            for ($i = 0; $i < $zip->numFiles; ++$i) {
+                if (!str_ends_with(strtolower((string) $zip->getNameIndex($i)), '.xsd')) continue;
+                $schema = $zip->getFromIndex($i, 2097153);
+                if ($hash !== null || !is_string($schema) || $schema === '' || strlen($schema) > 2097152) {
+                    throw new RuntimeException('Očekáváno jedno schéma XSD do 2 MiB.');
+                }
+                $hash = hash('sha256', $schema);
+            }
+            return $hash ?? throw new RuntimeException('V archivu chybí schéma XSD.');
+        } finally {
+            $zip->close();
+            fclose($file);
+        }
     }
 
     /** @param array<string,string> $headers @return array<string,mixed> */

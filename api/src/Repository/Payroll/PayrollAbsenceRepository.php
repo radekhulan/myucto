@@ -368,12 +368,8 @@ final class PayrollAbsenceRepository
      * viděl. Opravit překlep jde zrušením nepřítomnosti a novým zápisem, kde
      * zrušení nechá dohledatelnou stopu.
      *
-     * `correction_pending` se tu záměrně NEROZSVĚCUJE. Příznak zhasíná jen
-     * opravná revize měsíce, do kterého se celá absence vejde
-     * ({@see PayrollRunRepository::clearAbsenceCorrectionPending()}), a PPM
-     * trvá měsíce, takže rozsvícený by zablokoval pracovní souhrn i uzávěrku roku
-     * napořád. Měsíce před porodem se doplněním navíc nemění: bez dne porodu
-     * se hlásit dají jen ty, které končí před očekávaným dnem porodu.
+     * Doplnění dne porodu nemění již zpracované měsíce před jeho očekávaným datem,
+     * proto se při něm příznak mzdové opravy nezapisuje.
      *
      * Uzávěrka roku se respektuje stejně jako u schválení a zrušení.
      *

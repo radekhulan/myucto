@@ -124,7 +124,7 @@ final readonly class JmhzPreparationSnapshotService
         int $supplierId,
         int $sourceRevisionId,
         string $environment,
-        string $idempotencyKey,
+        ?string $idempotencyKey,
         ?int $createdBy,
     ): array {
         if ($supplierId <= 0 || $sourceRevisionId <= 0) {
@@ -139,11 +139,11 @@ final readonly class JmhzPreparationSnapshotService
         if ($createdBy !== null && $createdBy <= 0) {
             throw new \InvalidArgumentException('Uzivatel pripravy musi byt kladne cislo.');
         }
-        $idempotencyKey = trim($idempotencyKey);
-        if ($idempotencyKey === '' || strlen($idempotencyKey) > 190) {
+        $idempotencyKey = $idempotencyKey === null ? null : trim($idempotencyKey);
+        if ($idempotencyKey !== null && ($idempotencyKey === '' || strlen($idempotencyKey) > 190)) {
             throw new \InvalidArgumentException('Idempotency klic musi mit 1 az 190 bajtu.');
         }
-        $idempotencyHash = hash('sha256', $idempotencyKey, true);
+        $idempotencyHash = $idempotencyKey === null ? null : hash('sha256', $idempotencyKey, true);
 
         $result = $this->repository->transaction(function () use (
             $supplierId,
@@ -159,14 +159,13 @@ final readonly class JmhzPreparationSnapshotService
                     'Zdrojova mzdova revize nebyla nalezena.',
                 );
             }
-            $inserted = $this->repository->insertIdempotencyClaim(
+            if ($idempotencyHash !== null && !$this->repository->insertIdempotencyClaim(
                 $supplierId,
                 $environment,
                 $idempotencyHash,
                 $sourceRevisionId,
                 $createdBy,
-            );
-            if (!$inserted) {
+            )) {
                 $claim = $this->repository->findIdempotencyClaimForUpdate(
                     $supplierId,
                     $environment,
@@ -311,12 +310,14 @@ final readonly class JmhzPreparationSnapshotService
             );
             if ($existing !== null) {
                 $this->verifyStored($existing);
-                $this->repository->bindIdempotencyClaim(
-                    $supplierId,
-                    $environment,
-                    $idempotencyHash,
-                    (int) $existing['id'],
-                );
+                if ($idempotencyHash !== null) {
+                    $this->repository->bindIdempotencyClaim(
+                        $supplierId,
+                        $environment,
+                        $idempotencyHash,
+                        (int) $existing['id'],
+                    );
+                }
                 return $this->result($existing, false);
             }
             // Zkomprimovaný: snímek velké firmy by jinak jedním INSERTem překročil
@@ -351,19 +352,21 @@ final readonly class JmhzPreparationSnapshotService
                 'snapshot_ciphertext' => $ciphertext,
                 'snapshot_fingerprint' => $snapshotFingerprint,
                 'request_fingerprint' => $requestFingerprint,
-                'idempotency_key_hash' => $idempotencyHash,
+                'idempotency_key_hash' => $idempotencyHash ?? random_bytes(32),
                 'created_by' => $createdBy,
             ]);
             $stored = $this->repository->find($supplierId, $environment, $id);
             if ($stored === null) {
                 throw new \RuntimeException('Ulozenou pripravu JMHZ nelze nacist.');
             }
-            $this->repository->bindIdempotencyClaim(
-                $supplierId,
-                $environment,
-                $idempotencyHash,
-                $id,
-            );
+            if ($idempotencyHash !== null) {
+                $this->repository->bindIdempotencyClaim(
+                    $supplierId,
+                    $environment,
+                    $idempotencyHash,
+                    $id,
+                );
+            }
             $this->verifyStored($stored);
             return $this->result($stored, true);
         });

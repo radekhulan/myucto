@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Action\Payroll\PayrollHealthInsuranceOverviewAction;
+use MyInvoice\Action\Payroll\PayrollPaymentAction;
 use MyInvoice\Action\Payroll\PayrollJmhzPreparationAction;
 use MyInvoice\Action\Payroll\PayrollJmhzSubmissionFreezeAction;
 use MyInvoice\Action\Payroll\PayrollJmhzXmlDryRunAction;
@@ -149,6 +150,17 @@ final class PayrollSyntheticFullFlowTest extends TestCase
             9_925_000,
             $calculated->revision['result_snapshot']['totals']['source_amount_minor'],
         );
+        $results = $this->container
+            ->get(\MyInvoice\Repository\Payroll\PayrollAttendanceImportRepository::class)
+            ->runResultsForPeriod($this->supplierId, '2026-06-01');
+
+        self::assertSame('calculated', $results['run']['revision_status']);
+        self::assertCount(3, $results['gross']);
+        self::assertSame(9_925_000, array_sum($results['gross']));
+        foreach ($results['employee_of'] as $employmentId => $employeeId) {
+            self::assertArrayHasKey($employmentId, $results['gross']);
+            self::assertGreaterThanOrEqual(1, $results['employment_count'][$employeeId]);
+        }
         $blockers = $this->blockingValidations((int) $calculated->revision['id']);
         self::assertSame([], $blockers, CanonicalJson::encode($blockers));
 
@@ -361,6 +373,22 @@ final class PayrollSyntheticFullFlowTest extends TestCase
         );
         $liabilities = $this->liabilities($revisionId);
         self::assertNotSame([], $liabilities);
+        $action = $this->container->get(PayrollPaymentAction::class);
+        $args = ['liabilityId' => (string) $liabilities[0]['id']];
+        $uri = '/api/payroll/payments/liabilities/' . $args['liabilityId'] . '/settlement-signal';
+        foreach (['[]' => 422, '{}' => 200, '{ }' => 200] as $json => $status) {
+            $request = $this->request('POST', $uri)->withHeader('Content-Type', 'application/json')
+                ->withParsedBody(json_decode($json, true, flags: JSON_THROW_ON_ERROR));
+            $request->getBody()->write($json);
+            $response = $action->declareSettlement($request, new \Slim\Psr7\Response(), $args);
+            self::assertSame($status, $response->getStatusCode(), (string) $response->getBody());
+            if ($status === 200) {
+                self::assertSame($json === '{}', $this->json($response)['created']);
+            }
+        }
+        self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM payroll_payment_matches WHERE supplier_id = ?', [$this->supplierId]));
+        $removed = $action->revokeSettlementDeclaration($this->request('DELETE', $uri), new \Slim\Psr7\Response(), $args);
+        self::assertTrue($this->json($removed)['removed']);
         self::assertSame(
             [],
             array_values(array_filter(

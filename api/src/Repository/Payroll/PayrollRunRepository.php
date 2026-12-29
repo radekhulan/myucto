@@ -459,9 +459,7 @@ final class PayrollRunRepository
      *
      * PROČ: běh je klíčovaný na `(firma, období, office_scope_id)`, takže
      * s jiným `office_id` vznikne za jeden měsíc druhý běh a rezervace období
-     * tomu nebrání. Takhle vznikl duplicitní běh při průchodu rokem 2026.
-     * Uzávěrka roku se pak dívá jen na to, jestli existuje aspoň jeden
-     * uzavřený — druhý, rozdělaný, projde bez povšimnutí.
+     * tomu nebrání.
      *
      * Rozdělení na účtárny je legitimní, takže se to nezakazuje. Účetní se to
      * ale musí dozvědět v okamžiku, kdy druhý běh zakládá, ne až u uzávěrky.
@@ -2970,43 +2968,61 @@ final class PayrollRunRepository
         }
     }
 
-    /**
-     * Schválená revize UZAVÍRÁ příznak „absence čeká na opravu běhu".
-     *
-     * `payroll_absences.correction_pending` se rozsvítí, když se už schválená
-     * absence zruší nebo změní — je to poznámka „tenhle měsíc se musí přepočítat".
-     * Nikde se ale NEZHASÍNAL, ani po opravné revizi, která přesně tohle udělala.
-     *
-     * Následek byl trvalý: uzávěrka mzdového roku počítá nevyřízenou dovolenou
-     * přes `status = 'requested' OR correction_pending = 1`
-     * ({@see PayrollYearCloseRepository::openLeaveCount()}), takže jedna zrušená
-     * dovolená držela rok neuzavíratelný napořád — a shodit ten příznak nešlo
-     * odnikud, protože zrušená absence se už znovu rozhodnout nedá. Stejný
-     * příznak přitom vyřazuje absenci z podkladů JMHZ
-     * ({@see \MyInvoice\Service\Payroll\Time\PayrollJmhzWorkMonthSummaryBuilder}),
-     * takže po opravě chyběla i tam.
-     *
-     * Zhasíná se jen tam, kde je oprava PROKAZATELNĚ hotová: absence musí celá
-     * ležet uvnitř období schváleného běhu. Absenci přesahující do dalšího
-     * měsíce příznak zůstane, dokud se neschválí i ten — dřív by to tvrdilo, že
-     * je opravený měsíc, který se ještě nepočítal.
-     *
-     * @return int počet uzavřených absencí
-     */
-    public function clearAbsenceCorrectionPending(
-        int $supplierId,
-        string $periodStart,
-    ): int {
+    public function clearAbsenceCorrectionPending(int $supplierId, int $approvedRevisionId): int
+    {
         $stmt = $this->db->pdo()->prepare(
-            'UPDATE payroll_absences
-                SET correction_pending = 0,
-                    row_version = row_version + 1
-              WHERE supplier_id = ?
-                AND correction_pending = 1
-                AND date_from >= ?
-                AND date_to < DATE_ADD(?, INTERVAL 1 MONTH)'
+            "UPDATE payroll_run_revisions approving
+               JOIN JSON_TABLE(approving.input_snapshot_json, '$.people[*].employments[*]' COLUMNS (
+                   employment_id BIGINT PATH '$.employment.id',
+                   NESTED PATH '$.cancelled_absence_versions[*]' COLUMNS (
+                       absence_id BIGINT PATH '$.id', absence_version INT PATH '$.row_version'
+                   )
+               )) proof
+               JOIN payroll_absences absence
+                 ON absence.supplier_id = approving.supplier_id AND absence.id = proof.absence_id
+                AND absence.employment_id = proof.employment_id AND absence.row_version = proof.absence_version
+                SET absence.correction_pending = 0,
+                    absence.row_version = absence.row_version + 1
+              WHERE approving.supplier_id = ? AND approving.id = ? AND approving.status = 'approved'
+                AND absence.status = 'cancelled' AND absence.correction_pending = 1
+                AND NOT EXISTS (
+                    SELECT 1
+                      FROM payroll_runs affected_run
+                      JOIN payroll_run_revisions affected_revision
+                        ON affected_revision.supplier_id = affected_run.supplier_id
+                       AND affected_revision.run_id = affected_run.id
+                       AND affected_revision.status IN ('approved', 'superseded')
+                      JOIN JSON_TABLE(affected_revision.input_snapshot_json, '$.people[*].employments[*]' COLUMNS (
+                          employment_id BIGINT PATH '$.employment.id',
+                          NESTED PATH '$.absences[*]' COLUMNS (absence_id BIGINT PATH '$.id')
+                      )) original
+                        ON original.employment_id = absence.employment_id AND original.absence_id = absence.id
+                     WHERE affected_run.supplier_id = absence.supplier_id
+                       AND affected_run.run_kind = 'calculated' AND affected_run.status <> 'cancelled'
+                       AND affected_run.period_start BETWEEN DATE_FORMAT(absence.date_from, '%Y-%m-01')
+                                                         AND absence.date_to
+                       AND NOT EXISTS (
+                           SELECT 1
+                             FROM payroll_runs fixed_run
+                             JOIN payroll_run_revisions fixed_revision
+                               ON fixed_revision.supplier_id = fixed_run.supplier_id
+                              AND fixed_revision.run_id = fixed_run.id
+                              AND fixed_revision.status IN ('approved', 'superseded')
+                             JOIN JSON_TABLE(fixed_revision.input_snapshot_json, '$.people[*].employments[*]' COLUMNS (
+                                 employment_id BIGINT PATH '$.employment.id',
+                                 NESTED PATH '$.cancelled_absence_versions[*]' COLUMNS (
+                                     absence_id BIGINT PATH '$.id', absence_version INT PATH '$.row_version'
+                                 )
+                             )) correction
+                               ON correction.employment_id = absence.employment_id
+                              AND correction.absence_id = absence.id AND correction.absence_version = absence.row_version
+                            WHERE fixed_run.supplier_id = affected_run.supplier_id
+                              AND fixed_run.period_start = affected_run.period_start
+                              AND fixed_run.run_kind = 'calculated' AND fixed_run.status <> 'cancelled'
+                       )
+                )",
         );
-        $stmt->execute([$supplierId, $periodStart, $periodStart]);
+        $stmt->execute([$supplierId, $approvedRevisionId]);
 
         return $stmt->rowCount();
     }

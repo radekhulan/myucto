@@ -606,7 +606,9 @@ final class PayrollRunSnapshotBuilder
                     );
                 }
             }
-            $absences = $this->absences($absenceRows[$employmentId] ?? []);
+            $employmentAbsences = $absenceRows[$employmentId] ?? [];
+            $absences = $this->absences($employmentAbsences);
+            $cancelledAbsenceVersions = $this->cancelledAbsenceVersions($employmentAbsences);
             // Odložený příjem bez zúčtovaného příjmu (roční zúčtování po
             // skončení, typ 4) vstup mít nemá; výzva k nule by tu jen mátla.
             $deferredWithoutIncome = $deferredIncome !== null && in_array(
@@ -908,6 +910,9 @@ final class PayrollRunSnapshotBuilder
                     'worked_time_evidence' => $workedTimeEvidence[$employmentId] ?? null,
                 ]),
                 'absences' => $absences,
+                ...($cancelledAbsenceVersions === [] ? [] : [
+                    'cancelled_absence_versions' => $cancelledAbsenceVersions,
+                ]),
                 'inputs' => $inputs,
                 'risky_savings_evidence' => $riskySavingsEvidence,
                 ...$this->dimensionSnapshot(
@@ -3596,8 +3601,20 @@ final class PayrollRunSnapshotBuilder
                     : (int) $row['average_snapshot_id'],
                 'decided_at' => $row['decided_at'],
             ],
-            $rows,
+            array_values(array_filter($rows, static fn (array $row): bool => $row['status'] === 'approved')),
         );
+    }
+
+    /** @param list<array<string,mixed>> $rows @return list<array{id:int,row_version:int}> */
+    private function cancelledAbsenceVersions(array $rows): array
+    {
+        $versions = [];
+        foreach ($rows as $row) {
+            if ($row['status'] === 'cancelled') {
+                $versions[] = ['id' => (int) $row['id'], 'row_version' => (int) $row['row_version']];
+            }
+        }
+        return $versions;
     }
 
     /**

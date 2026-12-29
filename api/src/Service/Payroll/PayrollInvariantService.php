@@ -197,14 +197,10 @@ final class PayrollInvariantService
      *
      * CHECK z migrace 1621 hlídá jen `superseded_at`; nástupce nehlídá nikdo,
      * protože sloupec je nullable (u historických řádků být musí).
-     *
-     * Od migrace 1715 platí totéž o `abandoned` — zahozené revizi, kterou
-     * nahradila novější. Nese stejnou stopu a doložený nástupce se u ní
-     * vyžaduje ze stejného důvodu.
      */
     private function m4EachRunHasSingleCurrentApprovedRevision(): array
     {
-        $rule = 'běh má nejvýš jednu schválenou revizi a nahrazení má doloženého nástupce';
+        $rule = 'běh má nejvýš jednu schválenou revizi a nahrazení nebo zahození revize je doložené';
         $source = '§ 35 odst. 6 ZoÚ (opravy)';
         if (!$this->hasTable('payroll_run_revisions')) {
             return $this->skipped('M4', $rule, $source, 'payroll_run_revisions v DB není');
@@ -224,9 +220,7 @@ final class PayrollInvariantService
               UNION ALL
              SELECT CONCAT('revize ', revision.id, ' (firma ', revision.supplier_id,
                            ', běh ', revision.run_id,
-                           ') je ', revision.status, ', ale nástupce ',
-                           COALESCE(CAST(revision.superseded_by_revision_id AS CHAR), 'chybí'),
-                           ' není platná novější revize téhož běhu') AS violation
+                           ') je ', revision.status, ', ale chybí doklad o náhradě, návratu nebo zrušení') AS violation
                FROM payroll_run_revisions revision
           LEFT JOIN payroll_run_revisions successor
                  ON successor.supplier_id = revision.supplier_id
@@ -235,6 +229,21 @@ final class PayrollInvariantService
                 AND (successor.id IS NULL
                   OR successor.run_id <> revision.run_id
                   OR successor.revision_no <= revision.revision_no)
+                AND NOT EXISTS (
+                    SELECT 1 FROM payroll_run_events e
+                     WHERE e.supplier_id = revision.supplier_id AND e.run_id = revision.run_id
+                       AND revision.status = 'abandoned' AND revision.revision_kind = 'correction'
+                       AND revision.superseded_at IS NOT NULL AND revision.approved_at IS NULL
+                       AND (
+                            (revision.superseded_by_revision_id IS NULL
+                             AND e.event_type = 'cancel' AND e.to_status = 'cancelled'
+                             AND e.revision_id = revision.id)
+                         OR (successor.run_id = revision.run_id AND successor.revision_no < revision.revision_no
+                             AND successor.status IN ('approved', 'superseded')
+                             AND e.event_type = 'discard_correction' AND e.revision_id = successor.id
+                             AND JSON_CONTAINS(e.metadata_json, CAST(revision.id AS CHAR), '$.discarded_revision_ids') = 1)
+                       )
+                )
               LIMIT " . self::SAMPLE_LIMIT);
     }
 

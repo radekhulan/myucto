@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\NamedLockName;
 use PDO;
 use PDOException;
 use MyInvoice\Support\PeriodFilter;
@@ -228,6 +229,7 @@ final class PayrollSubmissionTransportAttemptRepository
         int $limit = self::LIST_DEFAULT_LIMIT,
         int $offset = 0,
         ?PeriodFilter $period = null,
+        ?int $focusSubmissionId = null,
     ): array {
         if (!$this->isAvailable()) {
             return ['items' => [], 'total' => 0, 'years' => []];
@@ -259,6 +261,11 @@ final class PayrollSubmissionTransportAttemptRepository
         );
         $countStatement->execute($params);
         $total = (int) $countStatement->fetchColumn();
+        $priority = '';
+        if ($focusSubmissionId !== null) {
+            $priority = '(attempt.submission_id = ?) DESC, ';
+            $params[] = $focusSubmissionId;
+        }
 
         // `unverified_receipt_id`: protokol dotažený tímhle pokusem (reference
         // protokolu = CorrelationID pokusu), který se uložil neověřený a vedle
@@ -319,7 +326,7 @@ final class PayrollSubmissionTransportAttemptRepository
                         AND package_part.part_reference LIKE "%:package:%"
                     ) AS package_count
                FROM ' . self::TABLE . ' attempt' . $join . $where . '
-              ORDER BY attempt.id DESC
+              ORDER BY ' . $priority . 'attempt.id DESC
               LIMIT ' . $limit . ' OFFSET ' . $offset,
         );
         $statement->execute($params);
@@ -780,6 +787,7 @@ final class PayrollSubmissionTransportAttemptRepository
         int $supplierId,
         string $environment,
         int $submissionId,
+        bool $forUpdate = false,
     ): array {
         if (!$this->isAvailable()) {
             return [];
@@ -788,7 +796,7 @@ final class PayrollSubmissionTransportAttemptRepository
             'SELECT ' . self::COLUMNS . '
                FROM ' . self::TABLE . '
               WHERE supplier_id = ? AND environment = ? AND submission_id = ?
-              ORDER BY attempt_no',
+              ORDER BY attempt_no' . ($forUpdate ? ' FOR UPDATE' : ''),
         );
         $statement->execute([$supplierId, $environment, $submissionId]);
         $rows = [];
@@ -839,6 +847,65 @@ final class PayrollSubmissionTransportAttemptRepository
     }
 
     /**
+     * @template T
+     * @param callable(bool):T $operation
+     * @return T
+     */
+    public function withVrepDispatchLock(
+        int $supplierId,
+        string $environment,
+        int $submissionId,
+        callable $operation,
+    ): mixed {
+        $pdo = $this->db->pdo();
+        $name = NamedLockName::for($this->db, 'payroll_vrep_dispatch', "{$supplierId}:{$environment}:{$submissionId}");
+        $lock = $pdo->prepare(
+            'SELECT IF(IS_USED_LOCK(?) = CONNECTION_ID(), 0, GET_LOCK(?, 0))',
+        );
+        $lock->execute([$name, $name]);
+        $owned = (int) $lock->fetchColumn() === 1;
+        try {
+            return $operation($owned);
+        } finally {
+            if ($owned) {
+                $pdo->prepare('DO RELEASE_LOCK(?)')->execute([$name]);
+            }
+        }
+    }
+
+    /** @return array{attempt:array<string,mixed>,created:bool} */
+    public function reserveVrep(
+        int $supplierId,
+        string $environment,
+        int $submissionId,
+        string $channel,
+        int $attemptNo,
+        string $idempotencyKey,
+        string $requestSha256,
+        ?int $createdBy,
+    ): array {
+        $submissions = new PayrollSubmissionRepository($this->db);
+
+        return $submissions->transaction(function () use (
+            $submissions, $supplierId, $environment, $submissionId, $channel, $attemptNo,
+            $idempotencyKey, $requestSha256, $createdBy,
+        ): array {
+            $submission = $submissions->lockSubmission($supplierId, $submissionId);
+            if ($submission === null || $submission['environment'] !== $environment) {
+                throw new \DomainException('Podání nebylo nalezeno ve stejné firmě a prostředí.');
+            }
+            if ($submissions->hasActiveIsdsOutbox($supplierId, $environment, $submissionId, forUpdate: true, includeIsdsEvidence: true)) {
+                throw new \DomainException('Podání už čeká v odchozí frontě datové schránky nebo jí odešlo. Výsledek přenosu ověřte v odchozí frontě.');
+            }
+
+            return $this->insertAttempt(
+                $supplierId, $environment, $submissionId, $channel, $attemptNo,
+                $idempotencyKey, $requestSha256, $createdBy, true,
+            );
+        });
+    }
+
+    /**
      * Založí pokus ve stavu `prepared`.
      *
      * Souběh na idempotenčním klíči NENÍ chyba — přesně kvůli němu klíč existuje:
@@ -860,6 +927,24 @@ final class PayrollSubmissionTransportAttemptRepository
         string $requestSha256,
         ?int $createdBy,
     ): array {
+        return $this->insertAttempt(
+            $supplierId, $environment, $submissionId, $channel, $attemptNo,
+            $idempotencyKey, $requestSha256, $createdBy, false,
+        )['attempt'];
+    }
+
+    /** @return array{attempt:array<string,mixed>,created:bool} */
+    private function insertAttempt(
+        int $supplierId,
+        string $environment,
+        int $submissionId,
+        string $channel,
+        int $attemptNo,
+        string $idempotencyKey,
+        string $requestSha256,
+        ?int $createdBy,
+        bool $reserveDelivery,
+    ): array {
         self::assertEnvironment($environment);
         self::assertChannel($channel);
         if ($attemptNo < 1) {
@@ -879,8 +964,8 @@ final class PayrollSubmissionTransportAttemptRepository
                 'INSERT INTO ' . self::TABLE . '
                     (supplier_id, environment, submission_id, channel,
                      attempt_no, status, idempotency_key_hash, request_sha256,
-                     created_by)
-                 SELECT supplier_id, environment, id, ?, ?, "prepared", ?, ?, ?
+                     created_by, error_code, error_message)
+                 SELECT supplier_id, environment, id, ?, ?, ?, ?, ?, ?, ?, ?
                    FROM payroll_submissions
                   WHERE supplier_id = ? AND environment = ? AND id = ?
                     AND status <> "cancelled_in_time"
@@ -889,9 +974,12 @@ final class PayrollSubmissionTransportAttemptRepository
             $statement->execute([
                 $channel,
                 $attemptNo,
+                $reserveDelivery ? 'possibly_delivered' : 'prepared',
                 $hash,
                 $requestSha256,
                 $createdBy,
+                $reserveDelivery ? 'jmhz_dispatch_send_unresolved' : null,
+                $reserveDelivery ? 'Výsledek přenosu zatím nebyl uložen. Ověřte výsledek u ČSSZ.' : null,
                 $supplierId,
                 $environment,
                 $submissionId,
@@ -904,7 +992,7 @@ final class PayrollSubmissionTransportAttemptRepository
                 throw $exception;
             }
 
-            return $this->resolveDuplicate(
+            $attempt = $this->resolveDuplicate(
                 $hash,
                 $supplierId,
                 $environment,
@@ -913,9 +1001,11 @@ final class PayrollSubmissionTransportAttemptRepository
                 $attemptNo,
                 $requestSha256,
             );
+
+            return ['attempt' => $attempt, 'created' => false];
         }
 
-        return $this->requireById((int) $this->db->pdo()->lastInsertId());
+        return ['attempt' => $this->requireById((int) $this->db->pdo()->lastInsertId()), 'created' => true];
     }
 
     /**
@@ -952,7 +1042,7 @@ final class PayrollSubmissionTransportAttemptRepository
         return $this->mutate(
             'SET status = "awaiting_protocol", correlation_reference = ?,
                  response_http_status = ?, sent_at = UTC_TIMESTAMP(),
-                 next_retry_at = ?,
+                 next_retry_at = ?, error_code = NULL, error_message = NULL,
                  row_version = row_version + 1',
             [$correlationReference, $httpStatus, $nextRetryAt],
             $attemptId,

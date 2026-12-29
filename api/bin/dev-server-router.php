@@ -25,6 +25,12 @@ if (str_starts_with($path, '/api/')) {
     return true;
 }
 
+if ($path === '/styles/logo.svg') {
+    header('Content-Type: image/svg+xml');
+    readfile($root . '/styles/logo.svg');
+    return true;
+}
+
 $dist = $root . '/web/dist';
 $candidate = realpath($dist . $path);
 if ($candidate !== false

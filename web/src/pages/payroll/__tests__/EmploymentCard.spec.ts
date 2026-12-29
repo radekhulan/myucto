@@ -2135,15 +2135,25 @@ describe('EmploymentCard', () => {
    * UX-5: oznámení ZP se dřív skládalo v šesti krocích na stránce ZP. Otevřená
    * povinnost na kartě vede rovnou tam, s obdobím nástupu a pojišťovnou.
    */
-  it('u otevřené registrace ZP vede přímo na sestavení oznámení za měsíc nástupu', async () => {
+  it.each([
+    { item: 'health_insurance_registration', phase: 'onboarding' as const, end: null,
+      insurer: '2026-01-01', due: '2026-01-09', query: { period: '2026-01', employment: '10', kind: 'employment_start' } },
+    { item: 'health_insurance_registration', phase: 'onboarding' as const, end: '2026-01-01',
+      insurer: '2026-01-01', due: '2026-01-09', query: { period: '2026-01', employment: '10', kind: 'single_day_employment' } },
+    { item: 'health_insurance_change', phase: 'change' as const, end: null,
+      insurer: '2026-02-01', due: '2026-03-20', query: { period: '2026-02', employee: String(employment().employee_id), kind: 'insurer_change' } },
+  ])('vede na skutečné období a druh události $item $query.kind', async ({ item, phase, end, insurer, due, query }) => {
     const hired = employment()
-    hired.health_insurer = { status: 'verified', code: '111', effective_from: '2026-01-01' }
+    hired.start_date = '2026-01-01'
+    hired.actual_start_date = '2026-01-01'
+    hired.end_date = end
+    hired.health_insurer = { status: 'verified', code: '111', effective_from: insurer }
     hired.checklist = [{
       id: 6,
-      phase: 'onboarding',
-      item_key: 'health_insurance_registration',
+      phase,
+      item_key: item,
       status: 'pending',
-      due_date: '2026-01-09',
+      due_date: due,
       completed_at: null,
       note: null,
       row_version: 1,
@@ -2158,10 +2168,10 @@ describe('EmploymentCard', () => {
       },
     })
 
-    const link = wrapper.get('[data-test="checklist-health-notification-health_insurance_registration"]')
+    const link = wrapper.get(`[data-test="checklist-health-notification-${item}"]`)
     expect(JSON.parse(link.attributes('data-to')!)).toEqual({
       path: '/payroll/submissions/health',
-      query: { period: '2026-01', hoz: '1', insurer: '111', employment: String(employment().id), kind: 'employment_start' },
+      query: { hoz: '1', ...query },
     })
   })
 

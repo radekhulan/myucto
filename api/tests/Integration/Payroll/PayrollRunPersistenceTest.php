@@ -16,6 +16,7 @@ use MyInvoice\Repository\Payroll\PayrollRunRepository;
 use MyInvoice\Repository\Payroll\PayrollStatutoryAccumulatorRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\EffectiveRole;
+use MyInvoice\Service\Payroll\PayrollInvariantService;
 use MyInvoice\Service\Payroll\PayrollPeriodOwnershipService;
 use MyInvoice\Service\Payroll\Document\ApprovedRevisionPayslipBatchService;
 use MyInvoice\Service\Payroll\Posting\PayrollApprovedRevisionPostingService;
@@ -3691,6 +3692,14 @@ final class PayrollRunPersistenceTest extends TestCase
         self::assertSame('correction', $retried->revision['revision_kind']);
         self::assertSame($approvedRevisionId, $retried->revision['previous_revision_id']);
         self::assertSame(3, $retried->revision['revision_no']);
+        $this->assertRevisionTraceIsValid();
+    }
+
+    private function assertRevisionTraceIsValid(): void
+    {
+        $checks = array_column((new PayrollInvariantService($this->db))->checkAll(), null, 'code');
+        self::assertTrue($checks['M4']['checked']);
+        self::assertSame([], $checks['M4']['violations']);
     }
 
     /**
@@ -4726,6 +4735,7 @@ final class PayrollRunPersistenceTest extends TestCase
         self::assertSame($approvedRevisionId, $last['revision_id']);
         self::assertSame('Oprava nebyla potřeba.', $last['reason']);
         self::assertSame([(int) $refreshed->revision['id']], $last['metadata']['discarded_revision_ids']);
+        $this->assertRevisionTraceIsValid();
 
         $replay = $this->service->discardCorrection($this->supplierId, $runId, (int) $calculated->run['row_version'], 'discard-run', $this->actors[2], 'Oprava nebyla potřeba.');
         self::assertTrue($replay->idempotentReplay);

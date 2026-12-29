@@ -57,6 +57,23 @@ final readonly class PayrollSubmissionRetryConfirmationService
             );
         }
 
+        return $this->attempts->withVrepDispatchLock(
+            $supplierId,
+            $environment,
+            $submissionId,
+            function (bool $owned) use ($supplierId, $environment, $submissionId, $reason): array {
+                if (!$owned) {
+                    throw new \DomainException('Přenos tohoto podání právě probíhá. Vyčkejte na jeho výsledek.');
+                }
+
+                return $this->confirmLocked($supplierId, $environment, $submissionId, $reason);
+            },
+        );
+    }
+
+    /** @return array{confirmed_attempts:list<int>,submission_guid:?string} */
+    private function confirmLocked(int $supplierId, string $environment, int $submissionId, string $reason): array
+    {
         $open = array_values(array_filter(
             $this->attempts->listForSubmission($supplierId, $environment, $submissionId),
             static fn (array $attempt): bool
@@ -71,6 +88,9 @@ final readonly class PayrollSubmissionRetryConfirmationService
         foreach ($open as $attempt) {
             if ((string) ($attempt['error_code'] ?? '') === PayrollDispatchGate::ORIGINAL_AT_CSSZ_ERROR_CODE) {
                 throw new \DomainException((string) PayrollDispatchGate::possiblyDeliveredReason($attempt));
+            }
+            if (($attempt['correlation_reference'] ?? null) !== null || ($attempt['sent_at'] ?? null) !== null) {
+                throw new \DomainException('ČSSZ potvrdila převzetí podání. Nejdřív si vyžádejte protokol ke korelačnímu identifikátoru.');
             }
         }
 

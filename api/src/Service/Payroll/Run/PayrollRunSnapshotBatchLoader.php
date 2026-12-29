@@ -415,7 +415,7 @@ final class PayrollRunSnapshotBatchLoader
     }
 
     /**
-     * Schválené absence zasahující do období, podle pracovního vztahu.
+     * Schválené absence a jejich stornované verze čekající na přepočet.
      *
      * @param list<int> $employmentIds
      * @return array<int,list<array<string,mixed>>>
@@ -431,6 +431,7 @@ final class PayrollRunSnapshotBatchLoader
         // § 18 odst. 7 na 10474 a 10475.
         return $this->grouped($this->fetch(
             'SELECT absence.id, absence.absence_type, absence.date_from, absence.date_to,
+                    absence.status, absence.row_version,
                     absence.expected_childbirth_date, absence.childbirth_date,
                     absence.lone_carer,
                     absence.partial_first_minutes, absence.partial_last_minutes,
@@ -447,7 +448,8 @@ final class PayrollRunSnapshotBatchLoader
                 AND sickness.absence_id = absence.id
               WHERE absence.supplier_id = ?
                 AND absence.employment_id IN (%s)
-                AND absence.status = "approved"
+                AND (absence.status = "approved"
+                     OR (absence.status = "cancelled" AND absence.correction_pending = 1))
                 AND absence.date_from <= ?
                 AND absence.date_to >= ?
               ORDER BY absence.date_from, absence.id',

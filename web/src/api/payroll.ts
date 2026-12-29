@@ -5623,6 +5623,7 @@ export interface PayrollRegistrationOptions {
 
 export interface PayrollRegistrationCurrent {
   submission_id: number
+  period_start?: string | null
   agenda_code: string
   status: string
   created_at: string
@@ -6866,6 +6867,7 @@ export type PayrollYearCloseBlockerCode =
   | 'missing_months'
   | 'takeover_months_missing'
   | 'open_corrections'
+  | 'unfinished_runs'
   | 'open_submissions'
   | 'open_leave'
   | 'open_enforcement'
@@ -6905,6 +6907,8 @@ export interface PayrollYearCloseWarning {
 
 export interface PayrollYearCloseBlocker {
   code: PayrollYearCloseBlockerCode
+  runs?: Array<{ run_id: number; office_id: number | null; office_name: string | null; period: string; status: string }>
+  truncated?: boolean
   count?: number
   months?: string[]
   tables?: string[]
@@ -10131,11 +10135,13 @@ export const payrollApi = {
     options?: PayrollPageParams & {
       agenda_code?: string | null
       sort?: PayrollSubmissionQueueSort
+      submission_id?: number
     },
   ) =>
     api.get<PayrollSubmissionQueueResponse>('/payroll/submissions/queue', {
       params: {
         environment,
+        ...(options?.submission_id ? { submission_id: options.submission_id } : {}),
         ...(options?.agenda_code ? { agenda_code: options.agenda_code } : {}),
         ...(options?.sort ? { sort: options.sort } : {}),
         ...pageParams(options),
@@ -12280,7 +12286,7 @@ export const payrollApi = {
   /** Stránka pokusů o odeslání, od nejnovějšího. */
   jmhzTransportHistory: (
     environment: PayrollJmhzTransportEnvironment,
-    page?: PayrollPageParams,
+    page?: PayrollPageParams & { focus_submission_id?: number },
     /** Rychlý filtr podle OBDOBÍ hlášení, ne podle dne odeslání. */
     period?: { year: number | null; month: number | null },
     signal?: AbortSignal,
@@ -12289,6 +12295,7 @@ export const payrollApi = {
       signal,
       params: {
         environment,
+        ...(page?.focus_submission_id ? { focus_submission_id: page.focus_submission_id } : {}),
         ...pageParams(page),
         year: period?.year ?? undefined,
         month: period?.month ?? undefined,

@@ -7,6 +7,8 @@ namespace MyInvoice\Service\Submission;
 use MyInvoice\Service\Tax\Return\TaxReturnBusy;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
+use MyInvoice\Repository\Submission\SubmissionOutboxRepository;
+use MyInvoice\Repository\Submission\SubmissionRecipientRepository;
 use MyInvoice\Repository\TaxSubmissionEpoRepository;
 use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Service\Document\DocumentStorage;
@@ -14,6 +16,9 @@ use MyInvoice\Service\Payroll\Garnishment\EnforcementTerminationNoticeDocument;
 use MyInvoice\Service\Payroll\Garnishment\Xmlzam\XmlzamCooperationArtifactStore;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationDispatchPolicy;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissionService;
+use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsurerChannelCatalog;
+use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceXmlValidator;
+use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthNotificationException;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionService;
 use MyInvoice\Service\Report\VatAnnualFilingGuard;
 use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
@@ -41,6 +46,10 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
         private LoggerInterface $logger,
         private EnforcementTerminationNoticeDocument $enforcementNotices,
         private HealthBulkNotificationDispatchPolicy $bulkDispatchPolicy,
+        private HealthInsurerChannelCatalog $healthChannels,
+        private HealthInsuranceXmlValidator $healthXml,
+        private SubmissionOutboxRepository $outbox,
+        private SubmissionRecipientRepository $recipients,
     ) {}
 
     public function resolve(int $supplierId, string $artifactKind, int $artifactId): ?array
@@ -59,6 +68,15 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
             $row = $this->payrollArtifactRow($supplierId, $artifactId);
             if ($row !== null) {
                 $this->assertPayrollFormatCurrent($row);
+                if ($ownMessageId !== null
+                    && $row['agenda_code'] === HealthInsuranceSubmissionService::AGENDA_BULK_NOTIFICATION
+                    && self::insurerCode($row) === '201'
+                ) {
+                    $message = $this->outbox->find($supplierId, $ownMessageId);
+                    if ($message !== null && $message['external_message_id'] === null) {
+                        $this->healthChannels->assertVozpBulkRecipientCurrent($this->recipients, $supplierId, $message['recipient_box_id']);
+                    }
+                }
             }
             return;
         }
@@ -220,9 +238,14 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
     private function assertPayrollFormatCurrent(array $row): void
     {
         if ($row['agenda_code'] === HealthInsuranceSubmissionService::AGENDA_BULK_NOTIFICATION) {
-            $insurerCode = substr(strrchr((string) $row['subject_reference'], ':') ?: '', 1);
-            $this->bulkDispatchPolicy->assertCurrent($insurerCode, (string) $row['mime_type'], $row['xsd_version']);
+            $this->bulkDispatchPolicy->assertCurrent(self::insurerCode($row), (string) $row['mime_type'], $row['xsd_version']);
         }
+    }
+
+    /** @param array<string,mixed> $row */
+    private static function insurerCode(array $row): string
+    {
+        return substr(strrchr((string) $row['subject_reference'], ':') ?: '', 1);
     }
 
     /**
@@ -255,6 +278,21 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
                 'error' => $e->getMessage(),
             ]);
             return null;
+        }
+
+        if ($forDispatch && $row['agenda_code'] === HealthInsuranceSubmissionService::AGENDA_PAYMENT_OVERVIEW
+            && $row['mime_type'] === 'application/xml'
+        ) {
+            try {
+                $this->healthXml->validateStoredPaymentOverview($bytes, $row['xsd_version']);
+            } catch (HealthNotificationException $e) {
+                throw new SubmissionChannelException(
+                    'health_submission_reprepare_required',
+                    'Uložené XML PPZ už neprošlo ověřením proti své verzi schématu. Sestavte přehled znovu a zkontrolujte novou přílohu.',
+                    409,
+                    $e,
+                );
+            }
         }
 
         $mime = (string) $row['mime_type'];

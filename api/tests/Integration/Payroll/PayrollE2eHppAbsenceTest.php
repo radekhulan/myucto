@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Payroll;
 
+use MyInvoice\Service\Payroll\PayrollYearCloseService;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Tests\Support\PayrollFullFlowTrait;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Slim\Psr7\Response;
@@ -94,6 +96,119 @@ final class PayrollE2eHppAbsenceTest extends TestCase
         $march = $this->runPayrollMonth('2026-03-01', '2026-04-14', $this->officeId, 'sick-mar');
         self::assertNotNull($march['approved'], CanonicalJson::encode($march['blockers']) . CanonicalJson::encode($march['warnings']));
         $this->assertMonth($march, 3_272_700, 232_400, 147_300, 235_000, 3_090_000);
+    }
+
+    public static function correctionOrder(): iterable
+    {
+        yield 'prosinec první, více účtáren' => [['2026-12', '2027-01'], true];
+        yield 'leden první, celá firma' => [['2027-01', '2026-12'], false];
+        yield 'budoucí měsíce bez schválené mzdy' => [['2026-12'], false];
+    }
+
+    /** @param list<string> $order */
+    #[DataProvider('correctionOrder')]
+    public function testCrossYearCancellationNeedsBothApprovedMonthsOfTheAffectedEmployment(array $order, bool $separateOffices): void
+    {
+        $otherOffice = $separateOffices
+            ? $this->createOffice('ABS2', 'Druhá syntetická účtárna', '1100001238')
+            : $this->officeId;
+        $person = $this->createEmployment($otherOffice, 'Syntetická Přelomová', 42, 'hpp', 'employment', 40, 10_000, true, '2026-12-01');
+        $otherPerson = $separateOffices
+            ? $this->createEmployment($this->officeId, 'Syntetický Kolega', 43, 'hpp', 'employment', 40, 10_000, true, '2026-12-01')
+            : null;
+        $pdo = $this->db->pdo();
+        // Historický import může obsahovat jednu dovolenou přes hranici čtvrtletí.
+        $insert = $pdo->prepare(
+            "INSERT INTO payroll_absences
+                (supplier_id, employment_id, absence_type, date_from, date_to, status, compensation_policy)
+             VALUES (?, ?, 'vacation', ?, ?, 'approved', 'none')",
+        );
+        $onlyDecember = count($order) === 1;
+        $dateTo = $onlyDecember ? '2027-03-31' : '2027-01-05';
+        $insert->execute([$this->supplierId, $person['employment_id'], '2026-12-28', $dateTo]);
+        $absenceId = (int) $pdo->lastInsertId();
+        $newAbsenceId = null;
+        $laterPerson = null;
+        if (!$onlyDecember) {
+            $laterPerson = $this->createEmployment($otherOffice, 'Syntetická Druhá', 44, 'hpp', 'employment', 40, 10_000, true, '2026-12-01');
+            $insert->execute([$this->supplierId, $laterPerson['employment_id'], '2026-12-28', $dateTo]);
+            $newAbsenceId = (int) $pdo->lastInsertId();
+        }
+        $singleMonthId = null;
+        if ($separateOffices) {
+            $insert->execute([$this->supplierId, $person['employment_id'], '2026-12-15', '2026-12-15']);
+            $singleMonthId = (int) $pdo->lastInsertId();
+        }
+        $close = $this->container->get(PayrollYearCloseService::class);
+        $pending = fn (int $year): int => (int) (
+            array_column($close->status($this->supplierId, $year)['blockers'], null, 'code')['open_leave']['count'] ?? 0
+        );
+        $cancel = function (int $id): void {
+            $response = $this->absences->cancel(
+                $this->request('POST', '/api/payroll/absences/cancel')->withParsedBody(['row_version' => 1]),
+                new Response(),
+                ['id' => (string) $id],
+            );
+            self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+            self::assertTrue($this->json($response)['absence']['correction_pending']);
+        };
+
+        $runs = [];
+        $paydays = ['2026-12' => '2027-01-15', '2027-01' => '2027-02-15'];
+        foreach (array_intersect_key($paydays, array_flip($order)) as $period => $payday) {
+            foreach (array_filter([$person, $otherPerson, $laterPerson]) as $relation) {
+                $employmentId = $relation['employment_id'];
+                $this->publishShifts($employmentId, self::workdays($period));
+                $this->createApprovedInput($relation, $this->baseComponentId, 4_000_000, $period . '-' . $employmentId, $period . '-01');
+                $pdo->prepare('INSERT INTO payroll_enforcement_person_month_evidence
+                    (supplier_id, employee_id, period_start, claim_register_evidence_complete,
+                     dependants_evidence_complete, spouse_evidence_complete, pension_evidence, updated_by)
+                    VALUES (?, ?, ?, 1, 1, 1, "none", ?)
+                    ON DUPLICATE KEY UPDATE claim_register_evidence_complete = 1')
+                    ->execute([$this->supplierId, $relation['employee_id'], $period . '-01', $this->actors[0]]);
+                $excludedDays = $employmentId === ($otherPerson['employment_id'] ?? null)
+                    ? []
+                    : self::dateRange('2026-12-28', $dateTo);
+                if ($singleMonthId !== null && $employmentId === $person['employment_id']) {
+                    $excludedDays[] = '2026-12-15';
+                }
+                $days = self::workdays($period, $excludedDays);
+                $time = $this->approveTimeMonth($employmentId, $period, $days);
+                self::assertSame(200, $time->getStatusCode(), (string) $time->getBody());
+            }
+            $result = $this->runPayrollMonth($period . '-01', $payday, $separateOffices ? $otherOffice : null, 'absence-' . $period);
+            self::assertNotNull($result['approved'], CanonicalJson::encode([$result['blockers'], $result['warnings']]));
+            $runs[$period] = $result['approved']->run;
+        }
+
+        $cancel($absenceId);
+        self::assertSame([1, 1], [$pending(2026), $pending(2027)]);
+        if ($singleMonthId !== null) {
+            $cancel($singleMonthId);
+            $firstOffice = $this->runPayrollMonth('2026-12-01', '2027-01-15', $this->officeId, 'unaffected-office');
+            self::assertNotNull($firstOffice['approved'], CanonicalJson::encode([$firstOffice['blockers'], $firstOffice['warnings']]));
+            self::assertSame([2, 1], [$pending(2026), $pending(2027)]);
+        }
+        $correctedFirst = $this->correctPayrollRun($runs[$order[0]], 'absence-correction-first', 'Zrušení převzaté dovolené');
+        if ($onlyDecember) {
+            self::assertSame([0, 0], [$pending(2026), $pending(2027)]);
+            return;
+        }
+        self::assertSame([1, 1], [$pending(2026), $pending(2027)]);
+
+        self::assertNotNull($newAbsenceId);
+        $cancel($newAbsenceId);
+        $this->correctPayrollRun($runs[$order[1]], 'absence-correction-second', 'Zrušení převzatých dovolených');
+        $flags = $pdo->prepare('SELECT id, correction_pending FROM payroll_absences WHERE supplier_id = ? ORDER BY id');
+        $flags->execute([$this->supplierId]);
+        $expected = [$absenceId => 0, $newAbsenceId => 1];
+        if ($singleMonthId !== null) {
+            $expected[$singleMonthId] = 0;
+        }
+        self::assertSame($expected, $flags->fetchAll(\PDO::FETCH_KEY_PAIR));
+        self::assertSame([1, 1], [$pending(2026), $pending(2027)]);
+        $this->correctPayrollRun($correctedFirst->run, 'absence-correction-final', 'Druhá změna dovolené');
+        self::assertSame([0, 0], [$pending(2026), $pending(2027)]);
     }
 
     /** @param array<string,mixed> $run */

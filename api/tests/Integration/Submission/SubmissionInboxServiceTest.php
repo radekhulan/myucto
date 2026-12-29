@@ -35,6 +35,7 @@ use MyInvoice\Service\Submission\SubmissionInboxPrivacyService;
 use MyInvoice\Service\Submission\SubmissionInboxStorageSettingsService;
 use MyInvoice\Service\Submission\SubmissionOutboxService;
 use MyInvoice\Service\Validation\XmlSchemaValidator;
+use MyInvoice\Tests\Support\JmhzFrozenSubmissionFixture;
 use MyInvoice\Tests\Support\FakeIsdsTransport;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use MyInvoice\Tests\Support\SyntheticZfoBuilder;
@@ -678,6 +679,9 @@ final class SubmissionInboxServiceTest extends TestCase
      */
     public function testCsszProtocolMatchesJmhzOutboxByGuaranteedOriginalMessageId(): void
     {
+        $pdo = $this->db->pdo();
+        $submissionId = JmhzFrozenSubmissionFixture::freeze($pdo, $this->supplierId, '2026-07-01', str_repeat('a', 64), $this->userId, 'test');
+        $artifactId = JmhzFrozenSubmissionFixture::archiveXml($pdo, $this->supplierId, 'test', $submissionId, '<jmhz/>');
         $queued = $this->outbox->enqueue([
             'supplier_id' => $this->supplierId,
             'environment' => 'test',
@@ -687,7 +691,7 @@ final class SubmissionInboxServiceTest extends TestCase
             'recipient_box_id' => '9tsaf6s',
             'subject' => 'Syntetické JMHZ',
             'artifact_kind' => 'payroll_submission',
-            'artifact_id' => 987654,
+            'artifact_id' => $artifactId,
             'artifact_filename' => 'jmhz.xml',
             'artifact_sha256' => str_repeat('a', 64),
             'correlation_reference' => 'JMHZ-SYNTHETIC-01',

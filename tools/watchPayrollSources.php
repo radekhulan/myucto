@@ -13,7 +13,7 @@ declare(strict_types=1);
  *
  * Stav je v storage/monitoring/payroll-legislation-watch.json (mimo git). Prvním během vznikne
  * výchozí stav a nic se nehlásí (až na rozdíl balíku proti připnutému souboru). Chyba zdroje je
- * varování, uložený stav tohoto zdroje se nemění a skript končí kódem 0.
+ * varování. Při opakované nedostupnosti hlásí poslední úspěch a vrací kód 1.
  *
  * Použití: php tools/watchPayrollSources.php [--notify] [--dry-run] [--only=id,id] [--state=SOUBOR] [--list]
  *   --notify    při změně zavolá velin-notify -t "MyÚčto legislativa" -p 4 "<zpráva>" (je-li v PATH)
@@ -82,8 +82,11 @@ foreach ($report['warnings'] as $warning) {
     fwrite(STDERR, "VAROVANI {$warning}\n");
 }
 
-if ($notify && $report['changed']) {
-    $lines = [];
+foreach ($report['unavailable'] as $problem) {
+    fwrite(STDERR, "NEDOSTUPNÉ {$problem}\n");
+}
+if ($notify && !$dryRun && ($report['changed'] || $report['unavailable'] !== [])) {
+    $lines = $report['unavailable'];
     foreach ($report['changes'] as $change) {
         $lines[] = $change['label'] . ': ' . $change['message'] . ($change['details'] !== [] ? ' - ' . $change['details'][0] : '')
             . ' ' . $change['url'];
@@ -99,4 +102,4 @@ if ($notify && $report['changed']) {
         }
     }
 }
-exit(0);
+exit($report['unavailable'] === [] ? 0 : 1);

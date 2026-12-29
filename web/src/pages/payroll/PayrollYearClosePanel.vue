@@ -107,6 +107,7 @@ const BLOCKER_TARGETS: Record<string, RouteLocationRaw> = {
   missing_months: { name: 'payroll-runs' },
   takeover_months_missing: { name: 'payroll-imports', query: { tab: 'takeover' } },
   open_corrections: { name: 'payroll-runs' },
+  unfinished_runs: { name: 'payroll-runs' },
   open_submissions: { name: 'payroll-submissions-tab', params: { tab: 'monthly' } },
   open_liabilities: { name: 'payroll-payments' },
   open_leave: { name: 'payroll-absences' },
@@ -115,6 +116,9 @@ const BLOCKER_TARGETS: Record<string, RouteLocationRaw> = {
 }
 
 function blockerTarget(blocker: PayrollYearCloseBlocker): RouteLocationRaw | null {
+  if (blocker.code === 'unfinished_runs' && blocker.runs?.[0]) {
+    return { name: 'payroll-runs', query: { period: blocker.runs[0].period } }
+  }
   return BLOCKER_TARGETS[blocker.code] ?? null
 }
 
@@ -234,6 +238,12 @@ onMounted(load)
             :data-test="`year-close-blocker-${blocker.code}`"
           >
             <span>{{ blockerText(blocker) }}</span>
+            <RouterLink v-for="run in blocker.runs" :key="run.run_id"
+              :to="{ name: 'payroll-runs', query: { period: run.period } }"
+              class="text-sm underline">
+              {{ formatPeriod(run.period) }} · {{ run.office_name || '#' + run.run_id }}
+            </RouterLink>
+            <span v-if="blocker.truncated">…</span>
             <RouterLink
               v-if="blockerTarget(blocker)"
               :to="blockerTarget(blocker)!"

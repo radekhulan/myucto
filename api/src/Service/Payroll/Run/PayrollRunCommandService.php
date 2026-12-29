@@ -124,9 +124,7 @@ final class PayrollRunCommandService
              * Druhý běh za totéž období není zakázaný — rozdělení na účtárny
              * je legitimní. Ale musí se o něm vědět HNED: běh je klíčovaný
              * i na rozsah účtárny, takže s jiným `office_id` vznikne za jeden
-             * měsíc druhý a rezervace období tomu nebrání. Uzávěrka roku se
-             * pak dívá jen na to, jestli existuje aspoň jeden uzavřený, takže
-             * druhý, rozdělaný, projde bez povšimnutí.
+             * měsíc druhý a rezervace období tomu nebrání.
              */
             $run['warnings'] = $this->duplicatePeriodWarnings(
                 $supplierId,
@@ -1423,13 +1421,7 @@ final class PayrollRunCommandService
                     (string) $run['period_start'],
                     $run['office_id'] === null ? null : (int) $run['office_id'],
                 );
-                // Absence, kvůli které se běh opravoval, je tímhle vyřízená.
-                // Bez toho zůstal příznak `correction_pending` viset navždy
-                // a držel rok neuzavíratelný — viz repozitář.
-                $this->runs->clearAbsenceCorrectionPending(
-                    $supplierId,
-                    (string) $run['period_start'],
-                );
+                $this->runs->clearAbsenceCorrectionPending($supplierId, (int) $revision['id']);
                 $this->controlTotals?->forApprovedRevision(
                     $supplierId,
                     (int) $revision['id'],

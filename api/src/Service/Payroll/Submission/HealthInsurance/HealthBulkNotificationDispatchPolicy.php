@@ -27,4 +27,17 @@ final readonly class HealthBulkNotificationDispatchPolicy
             409,
         );
     }
+
+    public function paymentOverviewNeedsReview(
+        HealthInsurerChannel $channel,
+        HealthInsurerIsdsAttachmentFormat $format,
+        ?string $xsdVersion,
+    ): bool {
+        $today = PayrollSubmissionCalendar::today($this->clock->now());
+
+        return $channel->isdsAttachmentFormatOn($today) !== $format
+            || ($format === HealthInsurerIsdsAttachmentFormat::Xml
+                && HealthInsuranceSchemaCatalog::paymentOverviewType($channel->insurerCode, $today) === HealthInsuranceSchemaCatalog::PPZ_VZP_11
+                && $xsdVersion !== HealthInsuranceSchemaCatalog::VZP_PPZ_XSD_VERSION);
+    }
 }

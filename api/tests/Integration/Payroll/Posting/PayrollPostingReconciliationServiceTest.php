@@ -114,6 +114,73 @@ final class PayrollPostingReconciliationServiceTest extends TestCase
         $this->db->close();
     }
 
+    public function testSecondOfficeJournalDifferenceBlocksYearCloseAndKeepsCompanyTotals(): void
+    {
+        $firstOffice = $this->createOffice('A');
+        $secondOffice = $this->createOffice('B');
+        $first = $this->buildBalancedRevision(month: 6, deducted: 445, tag: 'office-a', officeId: $firstOffice);
+        $second = $this->buildBalancedRevision(month: 6, deducted: 545, tag: 'office-b', officeId: $secondOffice);
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            "UPDATE journal_entry_lines line
+               JOIN journal_entries entry ON entry.supplier_id = line.supplier_id AND entry.id = line.entry_id
+               JOIN chart_of_accounts account ON account.supplier_id = line.supplier_id AND account.id = line.account_id
+                SET line.amount = line.amount + 0.50
+              WHERE line.supplier_id = ? AND entry.source_type = 'payroll' AND entry.source_id = ?
+                AND account.account_code = '336' AND line.side = 'credit'",
+        )->execute([$this->supplierId, $second['revisionId']]);
+        $result = $this->reconciliation->forPeriod($this->supplierId, self::YEAR . '-06');
+        self::assertSame('diff', $result['overall_status']);
+        self::assertSame([$firstOffice, $secondOffice], array_column($result['runs'], 'office_id'));
+        self::assertSame(['reconciled', 'diff'], array_column($result['runs'], 'overall_status'));
+        self::assertSame([], $result['overlapping_employment_ids']);
+        self::assertSame(24_690, array_column($result['categories'], null, 'key')['gross_wages']['payroll_minor']);
+        self::assertSame(-50, array_column($result['categories'], null, 'key')['social_health_insurance']['diff_payroll_journal_minor']);
+
+        $close = \MyInvoice\Tests\Support\PayrollTestContainer::build()
+            ->get(\MyInvoice\Service\Payroll\PayrollYearCloseService::class);
+        $pdo->prepare('UPDATE payroll_runs SET status = "closed" WHERE supplier_id = ? AND id IN (?, ?)')
+            ->execute([$this->supplierId, $first['runId'], $second['runId']]);
+        $insert = $pdo->prepare(
+            'INSERT INTO payroll_runs (supplier_id, period_start, payment_date, status, run_kind, created_by, updated_by)
+             VALUES (?, ?, ?, "closed", "takeover", ?, ?)',
+        );
+        foreach (array_diff(range(1, 12), [6]) as $month) {
+            $insert->execute([
+                $this->supplierId, sprintf('%d-%02d-01', self::YEAR, $month),
+                sprintf('%d-%02d-15', self::YEAR, $month), $this->userId, $this->userId,
+            ]);
+        }
+        try {
+            $close->close($this->supplierId, self::YEAR, 0, $this->userId);
+            self::fail('Rozdíl v deníku druhé účtárny musí držet rok otevřený.');
+        } catch (\MyInvoice\Service\Payroll\PayrollYearCloseBlockedException $exception) {
+            self::assertSame(['reconciliation_differences'], array_column($exception->blockers, 'code'));
+        }
+    }
+
+    public function testCompanyAndOfficeRunsWithSameEmploymentAreNeverAddedTogether(): void
+    {
+        $office = $this->createOffice('A');
+        $company = $this->buildBalancedRevision(month: 6, deducted: 445, tag: 'shared-rel');
+        $this->buildBalancedRevision(month: 6, deducted: 445, tag: 'shared-rel', officeId: $office);
+
+        $result = $this->reconciliation->forPeriod($this->supplierId, self::YEAR . '-06');
+        self::assertSame('diff', $result['overall_status']);
+        self::assertSame([$company['employmentId']], $result['overlapping_employment_ids']);
+        self::assertSame([], $result['categories']);
+        self::assertSame(['reconciled', 'reconciled'], array_column($result['runs'], 'overall_status'));
+    }
+
+    private function createOffice(string $code): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare('INSERT INTO payroll_offices (supplier_id, code, name) VALUES (?, ?, ?)')
+            ->execute([$this->supplierId, $code, 'Syntetická účtárna ' . $code]);
+
+        return (int) $pdo->lastInsertId();
+    }
+
     public function testMatchingPeriodReportsZeroDiffs(): void
     {
         $fixture = $this->buildBalancedRevision(month: 6, deducted: 445, tag: 'A');
@@ -827,6 +894,30 @@ final class PayrollPostingReconciliationServiceTest extends TestCase
         }
     }
 
+    public function testCompanyStatusStaysInformationalWithAnUnpostedOffice(): void
+    {
+        $otherOffice = $this->createOffice('B');
+        $this->buildBalancedRevision(month: 9, deducted: 445, tag: 'office-posted');
+        $run = $this->createRun(month: 9, officeId: $otherOffice);
+        $employeeId = 9_002;
+        $employmentId = 9_102;
+        $revisionId = $this->insertRevision(
+            $run,
+            1,
+            CanonicalJson::encode($this->buildInputSnapshot($employeeId, $employmentId)),
+            $this->buildResultSnapshot($employeeId, $employmentId, deducted: 100)['json'],
+            approved: true,
+        );
+        $this->insertStatutoryResult($revisionId, 'social_insurance', ['employer_contribution_minor_units' => 800]);
+        $this->insertStatutoryResult($revisionId, 'health_insurance', ['employer_contribution_minor_units' => 700]);
+
+        $result = $this->reconciliation->forPeriod($this->supplierId, self::YEAR . '-09');
+        self::assertSame(['reconciled', 'info'], array_column($result['runs'], 'overall_status'));
+        self::assertSame('unposted', $result['journal_state']);
+        self::assertSame('info', $result['overall_status']);
+        self::assertNull(array_column($result['categories'], null, 'key')['gross_wages']['journal_minor']);
+    }
+
     public function testTaxEvidenceSupplierIsNotApplicableAndDoesNotCrash(): void
     {
         $pdo = $this->db->pdo();
@@ -960,12 +1051,13 @@ final class PayrollPostingReconciliationServiceTest extends TestCase
         bool $splitInsurance = false,
         int $riskySavingsMinor = 0,
         bool $partnerSettlement = false,
+        ?int $officeId = null,
     ): array
     {
         $employeeId = 8_000 + crc32($tag) % 900;
         $employmentId = 8_500 + crc32($tag . 'e') % 900;
         $this->createEmployee($employeeId);
-        $runId = $this->createRun($month);
+        $runId = $this->createRun($month, $officeId);
         $input = $this->buildInputSnapshot(
             $employeeId,
             $employmentId,
@@ -1125,19 +1217,20 @@ final class PayrollPostingReconciliationServiceTest extends TestCase
         return $supplierId;
     }
 
-    private function createRun(int $month): int
+    private function createRun(int $month, ?int $officeId = null): int
     {
         $pdo = $this->db->pdo();
         $statement = $pdo->prepare(
             'INSERT INTO payroll_runs
-                (supplier_id, period_start, payment_date, status,
+                (supplier_id, office_id, period_start, payment_date, status,
                  current_revision_no, created_by, updated_by)
-             VALUES (?, ?, ?, "approved", 1, ?, ?)',
+             VALUES (?, ?, ?, ?, "approved", 1, ?, ?)',
         );
         $paymentMonth = $month === 12 ? 1 : $month + 1;
         $paymentYear = $month === 12 ? self::YEAR + 1 : self::YEAR;
         $statement->execute([
             $this->supplierId,
+            $officeId,
             sprintf('%d-%02d-01', self::YEAR, $month),
             sprintf('%d-%02d-15', $paymentYear, $paymentMonth),
             $this->userId,

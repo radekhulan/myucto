@@ -104,6 +104,22 @@ describe('PayrollPostingReconciliation', () => {
     expect(wrapper.get<HTMLInputElement>('input[type="month"]').element.value).toBe('2026-11')
   })
 
+  it('při překryvu zobrazí varování a dovolí prohlédnout samotnou účtárnu', async () => {
+    m.reconciliation.mockResolvedValue(reconciliation({
+      run: null, revision: null, overall_status: 'diff', categories: [], overlapping_employment_ids: [11],
+      runs: [
+        { ...reconciliation(), office_id: 1, office_name: 'Brno' },
+        { ...reconciliation(), office_id: 2, office_name: 'Praha', run: { id: 11, status: 'approved' } },
+      ],
+    }))
+    const wrapper = mount(PayrollPostingReconciliationPage)
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('overlap')
+    expect(wrapper.find('[data-test="reconciliation-desktop"]').exists()).toBe(false)
+    await wrapper.get('[data-test="reconciliation-scope"]').setValue('1')
+    expect(wrapper.get('[data-test="reconciliation-desktop"]').text()).toContain('money:1000')
+  })
+
   it('renders match, difference and not-applicable categories in statutory order on desktop and mobile', async () => {
     m.reconciliation.mockResolvedValue(reconciliation({
       overall_status: 'diff',

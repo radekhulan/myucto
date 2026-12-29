@@ -6,6 +6,7 @@ on:
   pull_request:
     branches: [master]
   workflow_dispatch:
+  workflow_call:
 
 # Rychlá série commitů do masteru (běžné při dávkových opravách) spouštěla plný běh
 # na KAŽDÝ push — backend job trvá ~12 min, takže 20 commitů = ~4 hodiny strojového
@@ -296,21 +297,75 @@ jobs:
         env:
           MYINVOICE_DB_NAME: myinvoice_ci_test
         run: |
-          vendor/bin/phpunit --no-coverage --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --colors=never \
+          for suite in \
             tests/Integration/Payroll/PayrollJmhzScenarioFlowTest.php \
             tests/Integration/Payroll/PayrollSyntheticFullFlowTest.php \
+            tests/Integration/Payroll/PayrollCombinatorialFlowTest.php \
+            tests/Integration/Payroll/PayrollE2eHppAbsenceTest.php \
+            tests/Integration/Payroll/PayrollE2eHpp2CorrectionTest.php \
+            tests/Integration/Payroll/PayrollE2eFix4WithdrawUnsentReportTest.php \
+            tests/Integration/Payroll/PayrollE2ePodaniYearTransitionTest.php \
+            tests/Integration/Payroll/PayrollE2eReg2ConcurrencyTest.php \
+            tests/Integration/Payroll/PayrollYearCloseTest.php \
+            tests/Integration/Payroll/PayrollRunPersistenceTest.php \
+            tests/Integration/Payroll/PayrollE2eDiscardCorrectionTest.php \
+            tests/Integration/Payroll/PayrollTaxpayerDeclarationApiTest.php \
+            tests/Unit/Payroll/Document/PayrollTaxpayerDeclarationPdfTest.php \
+            tests/Integration/Payroll/Posting/PayrollPostingReconciliationServiceTest.php \
+            tests/Integration/Payroll/PayrollHealthInsuranceIsdsSubmissionTest.php \
+            tests/Integration/Payroll/PayrollHealthInsuranceSubmissionTest.php \
+            tests/Integration/Payroll/PayrollSubmissionQueueTest.php \
+            tests/Integration/Payroll/PayrollSubmissionTransportAttemptRepositoryTest.php \
+            tests/Integration/Payroll/JmhzSubmissionBridgeServiceTest.php \
+            tests/Integration/Payroll/PayrollJmhzIsdsSubmissionTest.php \
+            tests/Integration/Submission/IsdsGatewayDispatchServiceTest.php \
+            tests/Unit/Payroll/Submission/Vrep/CsszFormVrepTransportServiceTest.php \
+            tests/Unit/Payroll/Submission/JmhzDispatchServiceTest.php \
+            tests/Unit/Payroll/Submission/PayrollMonthlyAgendaDutyServiceTest.php \
+            tests/Unit/Payroll/Submission/PayrollMonthlyChecklistServiceTest.php \
+            tests/Unit/Tools/PayrollSourceWatcherTest.php \
             tests/Integration/Payroll/PayrollRegistrationLifecycleFlowTest.php \
             tests/Integration/Payroll/Import/Registration/RegistrationImportServiceTest.php \
             tests/Integration/Payroll/Import/Registration/RegistrationImportNormativeTest.php \
             tests/Unit/Payroll/Run/PayrollMonthlyHolidayCompensationTest.php \
             tests/Unit/Payroll/Run/PayrollRunSeveranceGarnishmentTest.php \
             tests/Unit/Payroll/Import/Registration/RegistrationXmlReaderTest.php
+          do
+            vendor/bin/phpunit --no-coverage --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --colors=never "$suite"
+          done
+
+      - name: Souběžné odeslání JMHZ dvěma procesy
+        if: matrix.shard == 1
+        run: MYINVOICE_DB_NAME=myinvoice_ci_test php api/tests/Concurrency/payroll-vrep.php
 
       - name: Run PHPUnit
         working-directory: api
         env:
           MYINVOICE_TEST_URL: http://localhost:8080
         run: php bin/test-parallel.php --processes=8 --application --shard=${{ matrix.shard }}/4 --timings=test-results/timings.json --log-junit=test-results/phpunit.xml
+
+      - uses: actions/setup-node@v6
+        if: matrix.shard == 1
+        with:
+          node-version: '24'
+      - name: Mzdy v prohlížeči, kontrola adresy a stažení HOZ
+        if: matrix.shard == 1
+        shell: bash
+        env:
+          MYINVOICE_DB_NAME: myinvoice_ci_test
+          MYINVOICE_APP_URL: http://127.0.0.1:19867
+          MYINVOICE_SESSION_COOKIE_NAME: hoz_test_session
+          MYINVOICE_SESSION_COOKIE_SECURE: 'false'
+        run: |
+          corepack enable && corepack prepare pnpm@latest --activate
+          (cd web && pnpm install --frozen-lockfile && pnpm build:image)
+          npm install --prefix "$RUNNER_TEMP/payroll" --ignore-scripts --no-audit playwright-core@1.66.1
+          export NODE_PATH="$RUNNER_TEMP/payroll/node_modules"
+          php -S 127.0.0.1:19867 -t web/dist api/bin/dev-server-router.php > "$RUNNER_TEMP/payroll-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS "$MYINVOICE_APP_URL/api/health" >/dev/null
+          php api/tests/Browser/payroll-health.php | node api/tests/Browser/payroll-health.cjs
 
       - name: Backend test results and timings
         if: always()

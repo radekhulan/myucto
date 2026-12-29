@@ -377,9 +377,14 @@ describe('PayrollHealthNotificationPanel', () => {
         }),
       ],
     }))
-    const wrapper = mount(PayrollHealthNotificationPanel)
+    const wrapper = mount(PayrollHealthNotificationPanel, { global: { provide: {
+      [routeLocationKey as symbol]: { query: { period: '2026-07', hoz: '1', employee: '4', kind: 'insurer_change' } },
+    } } })
     await flushPromises()
 
+    expect(m.duties).toHaveBeenCalledWith('2026-07', expect.objectContaining({
+      employee_id: 4, insurer_code: null, kind: 'insurer_change',
+    }))
     const directions = wrapper.findAll('[data-test="health-notification-direction"]')
       .map(node => node.text())
     expect(directions).toHaveLength(2)
@@ -488,6 +493,9 @@ describe('PayrollHealthNotificationPanel', () => {
       insurer_code: '111',
       period: '2026-06',
       agenda_code: 'PPZ_2026',
+      supplier_id: 1,
+      environment: 'production',
+      revision_id: 12,
       artifact_sha256: 'b'.repeat(64),
       created: true,
       deadline: {
@@ -562,6 +570,9 @@ describe('PayrollHealthNotificationPanel', () => {
       insurer_code: '111',
       period: '2026-06',
       agenda_code: 'PPZ_2026',
+      supplier_id: 1,
+      environment: 'production',
+      revision_id: 12,
       artifact_sha256: 'c'.repeat(64),
       created: true,
       deadline: {
@@ -652,6 +663,101 @@ describe('PayrollHealthNotificationPanel', () => {
     await flushPromises()
   }
 
+  it('po přepnutí do testu neumí zařadit pozdní ostrý PPZ', async () => {
+    let finish!: () => void
+    const pending = new Promise<void>(resolve => { finish = resolve })
+    m.prepare.mockImplementationOnce(async () => {
+      await pending
+      return { submission_id: 57, supplier_id: 1, environment: 'production', agenda_code: 'PPZ_2026', revision_id: 12, insurer_code: '205', schema_validated: true, status: 'ready',
+        artifact_sha256: 'd'.repeat(64), deadline: { due_on: '2026-07-20' }, period: '2026-06', dispatch: { supported: false, channel: CHANNEL_205 } }
+    })
+    const wrapper = mount(PayrollHealthNotificationPanel, { props: { environment: 'production' } })
+    await flushPromises()
+    pick(wrapper, 'health-prepare-revision', 12)
+    pick(wrapper, 'health-prepare-insurer', '205')
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text()
+      .includes('payroll.health_notifications.prepare.action'))!.trigger('click')
+    expect(m.prepare).toHaveBeenCalledWith(12, '205', 'production')
+    await wrapper.setProps({ environment: 'test' })
+    await flushPromises()
+    finish()
+    await flushPromises()
+    const enqueue = wrapper.find('[data-test="health-prepare-isds"]')
+    if (enqueue.exists()) await enqueue.trigger('click')
+    await flushPromises()
+    expect(m.enqueueIsds).not.toHaveBeenCalled()
+  })
+
+  it('ponechá novější PPZ, když odpovědi přijdou v opačném pořadí', async () => {
+    const result = {
+      submission_id: 57, insurer_code: '205', supplier_id: 1, environment: 'production',
+      agenda_code: 'PPZ_2026', revision_id: 12, period: '2026-06', status: 'ready', schema_validated: true,
+      artifact_sha256: 'd'.repeat(64), deadline: { due_on: '2026-07-20' }, dispatch: { supported: false, channel: CHANNEL_205 },
+    }
+    let finish!: (value: typeof result) => void
+    m.prepare.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      .mockResolvedValueOnce({ ...result, submission_id: 58, artifact_sha256: 'e'.repeat(64), insurer_code: '209' })
+    const wrapper = mount(PayrollHealthNotificationPanel)
+    await flushPromises()
+    const prepare = () => wrapper.findAll('button').find(button => button.text()
+      .includes('payroll.health_notifications.prepare.action'))!.trigger('click')
+    pick(wrapper, 'health-prepare-insurer', '205')
+    await flushPromises()
+    await prepare()
+    pick(wrapper, 'health-prepare-insurer', '209')
+    await flushPromises()
+    await prepare()
+    await flushPromises()
+    finish(result)
+    await flushPromises()
+    expect(wrapper.get('[data-test="health-prepare-result"]').text()).toContain('eeeeeeeeeeeeeeee…')
+    expect(wrapper.get('[data-test="health-prepare-result"]').text()).not.toContain('dddddddddddddddd…')
+  })
+
+  it('po změně revize během potvrzení původní PPZ nezařadí', async () => {
+    m.prepare.mockResolvedValueOnce({
+      submission_id: 57, insurer_code: '205', supplier_id: 1, environment: 'production',
+      agenda_code: 'PPZ_2026', revision_id: 12, period: '2026-06', status: 'ready', schema_validated: true,
+      artifact_sha256: 'd'.repeat(64), deadline: { due_on: '2026-07-20' }, dispatch: { supported: false, channel: CHANNEL_205 },
+    })
+    const wrapper = mount(PayrollHealthNotificationPanel)
+    await flushPromises()
+    pick(wrapper, 'health-prepare-insurer', '205')
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text()
+      .includes('payroll.health_notifications.prepare.action'))!.trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="health-prepare-isds"]').trigger('click')
+    pick(wrapper, 'health-prepare-revision', 13)
+    await flushPromises()
+    await confirmProductionSend()
+    expect(m.enqueueIsds).not.toHaveBeenCalled()
+  })
+
+  it('po změně období zahodí opožděné připravené HOZ', async () => {
+    m.duties.mockResolvedValue(dutyPage({ items: [dutyItem({ insurer_code: '205' })] }))
+    let finish!: () => void
+    m.prepareBulk.mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => { finish = resolve })
+      return {
+        submission_id: 61, insurer_code: '205', supplier_id: 1, environment: 'production',
+        agenda_code: 'HOZ_2026', period: '2026-06', status: 'ready', schema_validated: true,
+        artifact_sha256: 'd'.repeat(64), deadline: { due_on: '2026-07-20' }, dispatch: { supported: false, channel: CHANNEL_205 },
+      }
+    })
+    const wrapper = mount(PayrollHealthNotificationPanel, { props: { period: '2026-06' } })
+    await flushPromises()
+    await wrapper.get('[data-test="health-hoz-duty"]').setValue(true)
+    await wrapper.get('[data-test="health-prepare-bulk-action"]').trigger('click')
+    expect(m.prepareBulk).toHaveBeenCalled()
+    await wrapper.setProps({ period: '2026-07' })
+    finish()
+    await flushPromises()
+    expect(wrapper.find('[data-test="health-prepare-bulk-result"]').exists()).toBe(false)
+    expect(m.enqueueBulkIsds).not.toHaveBeenCalled()
+  })
+
   it('platnou větu připraví do ISDS, ale netvrdí, že byla odeslána', async () => {
     m.prepare.mockResolvedValue({
       submission_id: 57,
@@ -663,6 +769,9 @@ describe('PayrollHealthNotificationPanel', () => {
       insurer_code: '205',
       period: '2026-06',
       agenda_code: 'PPZ_2026',
+      supplier_id: 1,
+      environment: 'production',
+      revision_id: 12,
       artifact_sha256: 'd'.repeat(64),
       created: true,
       deadline: {
@@ -724,7 +833,7 @@ describe('PayrollHealthNotificationPanel', () => {
     expect(m.enqueueIsds).not.toHaveBeenCalled()
     await confirmProductionSend()
 
-    expect(m.enqueueIsds).toHaveBeenCalledWith(57, '205')
+    expect(m.enqueueIsds).toHaveBeenCalledWith(57, '205', { supplier_id: 1, environment: 'production', agenda_code: 'PPZ_2026', revision_id: 12, period: '2026-06' })
     const result = wrapper.get('[data-test="health-prepare-isds-result"]')
     expect(result.text()).toContain('payroll.health_notifications.prepare.isds_ready')
     expect(result.text()).toContain('mk5ab8i')
@@ -749,6 +858,9 @@ describe('PayrollHealthNotificationPanel', () => {
       insurer_code: '205',
       period: '2026-06',
       agenda_code: 'PPZ_2026',
+      supplier_id: 1,
+      environment: 'production',
+      revision_id: 12,
       artifact_sha256: 'd'.repeat(64),
       created: true,
       deadline: {
@@ -840,6 +952,9 @@ describe('PayrollHealthNotificationPanel', () => {
       insurer_code: '205',
       period: '2026-06',
       agenda_code: 'PPZ_2026',
+      supplier_id: 1,
+      environment: 'production',
+      revision_id: 12,
       artifact_sha256: 'd'.repeat(64),
       created: true,
       deadline: {
@@ -909,6 +1024,9 @@ describe('PayrollHealthNotificationPanel', () => {
       insurer_code: '209',
       period: '2026-06',
       agenda_code: 'PPZ_2026',
+      supplier_id: 1,
+      environment: 'production',
+      revision_id: 12,
       artifact_sha256: 'e'.repeat(64),
       pdf_artifact_sha256: 'f'.repeat(64),
       created: true,
@@ -1007,6 +1125,8 @@ describe('PayrollHealthNotificationPanel', () => {
       insurer_code: '111',
       period: payrollWorkingPeriod(),
       agenda_code: 'HOZ_2026',
+      supplier_id: 1,
+      environment: 'production',
       artifact_sha256: 'a1'.repeat(32),
       changes_count: 3,
       created: true,
@@ -1058,6 +1178,8 @@ describe('PayrollHealthNotificationPanel', () => {
       insurer_code: '205',
       period: payrollWorkingPeriod(),
       agenda_code: 'HOZ_2026',
+      supplier_id: 1,
+      environment: 'production',
       artifact_sha256: 'b2'.repeat(32),
       changes_count: 5,
       created: true,
@@ -1103,6 +1225,8 @@ describe('PayrollHealthNotificationPanel', () => {
       insurer_code: '205',
       period: payrollWorkingPeriod(),
       agenda_code: 'HOZ_2026',
+      supplier_id: 1,
+      environment: 'production',
       artifact_sha256: 'b2'.repeat(32),
       pdf_artifact_sha256: 'c3'.repeat(32),
       changes_count: 5,
@@ -1156,7 +1280,7 @@ describe('PayrollHealthNotificationPanel', () => {
     expect(m.enqueueBulkIsds).not.toHaveBeenCalled()
     await confirmProductionSend()
 
-    expect(m.enqueueBulkIsds).toHaveBeenCalledWith(62, '205')
+    expect(m.enqueueBulkIsds).toHaveBeenCalledWith(62, '205', { supplier_id: 1, environment: 'production', agenda_code: 'HOZ_2026', period: payrollWorkingPeriod() })
     const result = wrapper.get('[data-test="health-prepare-bulk-isds-result"]')
     expect(result.text()).toContain('payroll.health_notifications.prepare.isds_ready')
     expect(result.text()).toContain('mk5ab8i')
@@ -1266,6 +1390,8 @@ describe('PayrollHealthNotificationPanel — oznámení přímo z karty zaměstn
       insurer_code: '111',
       period: '2026-10',
       agenda_code: 'HOZ_2026',
+      supplier_id: 1,
+      environment: 'production',
       artifact_sha256: 'a1'.repeat(32),
       changes_count: 1,
       created: true,

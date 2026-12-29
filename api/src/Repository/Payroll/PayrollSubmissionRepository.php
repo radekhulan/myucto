@@ -1824,6 +1824,8 @@ final class PayrollSubmissionRepository
         string $environment,
         int $submissionId,
         bool $forUpdate = false,
+        bool $includeIsdsEvidence = false,
+        ?int $exceptOutboxId = null,
     ): bool {
         $statement = $this->db->pdo()->prepare(
             'SELECT 1
@@ -1837,10 +1839,26 @@ final class PayrollSubmissionRepository
                 AND candidate.environment = ?
                 AND candidate.channel = "isds"
                 AND candidate.artifact_kind = "payroll_submission"
-                AND candidate.dispatch_state NOT IN ("failed", "cancelled")
+                AND (candidate.dispatch_state NOT IN ("failed", "cancelled")'
+                . ($includeIsdsEvidence ? '
+                    OR candidate.sent_at IS NOT NULL
+                    OR candidate.external_message_id IS NOT NULL
+                    OR EXISTS (
+                        SELECT 1 FROM submission_outbox_attempts evidence
+                        WHERE evidence.supplier_id = candidate.supplier_id AND evidence.outbox_id = candidate.id
+                          AND evidence.external_message_id IS NOT NULL
+                    )
+                    OR EXISTS (
+                        SELECT 1 FROM isds_gateway_sessions gateway
+                        WHERE gateway.supplier_id = candidate.supplier_id AND gateway.outbox_id = candidate.id
+                          AND (gateway.concept_dm_id IS NOT NULL OR gateway.state = "approved"
+                               OR (gateway.state IN ("awaiting_approval", "uncertain")
+                                   AND gateway.expires_at >= UTC_TIMESTAMP()))
+                    )' : '') . ')
+                ' . ($exceptOutboxId !== null ? ' AND candidate.id <> ?' : '') . '
               LIMIT 1' . ($forUpdate ? ' FOR UPDATE' : ''),
         );
-        $statement->execute([$submissionId, $supplierId, $environment]);
+        $statement->execute([$submissionId, $supplierId, $environment, ...($exceptOutboxId === null ? [] : [$exceptOutboxId])]);
 
         return $statement->fetchColumn() !== false;
     }

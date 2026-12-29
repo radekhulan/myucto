@@ -1258,13 +1258,30 @@ async function resolveUncertain(row: OutboxSubmission, access?: IsdsStoredAccess
     } else if (updated.dispatch_state === 'failed') {
       toast.success(t('databox.outbox.resolvedNotSent'))
     } else if (updated.lookup === 'not_found') {
-      toast.warning(t('databox.outbox.resolveNotFoundYet'))
+      toast.warning(t(row.artifact_kind === 'payroll_submission'
+        ? 'databox.outbox.resolvePayrollNotFoundYet'
+        : 'databox.outbox.resolveNotFoundYet'))
     } else {
       toast.error(t('databox.outbox.resolveInconclusive'))
     }
     await loadAll()
   } catch (e) {
     if (isCurrent()) toast.error(apiErrorMessage(e))
+  } finally {
+    busyId.value = null
+  }
+}
+
+async function verifyPayrollNotSent(row: OutboxSubmission) {
+  const note = window.prompt(t('databox.outbox.verifyPayrollNotSentHint'))?.trim()
+  if (!note) return
+  busyId.value = row.id
+  try {
+    await dataBoxApi.verifyPayrollNotSent(row.id, row.environment, row.row_version, note)
+    toast.success(t('databox.outbox.resolvedNotSent'))
+    await loadAll()
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
   } finally {
     busyId.value = null
   }
@@ -2495,6 +2512,11 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
           </div>
         </div>
 
+        <p v-if="row.agenda_code === 'PPZ_2026' && row.dispatch_state === 'ready'"
+          class="mt-3 rounded-md bg-warning-50 p-2 text-sm text-warning-800 dark:bg-warning-900/20 dark:text-warning-200">
+          {{ t('databox.outbox.healthOverviewAttachmentReview') }}
+        </p>
+
         <!-- Věta, podle které se dá jednat -->
         <p
           v-if="row.sent_at_required"
@@ -2532,7 +2554,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
           data-test="outbox-resend-blocked"
           class="mt-3 rounded-md bg-neutral-50 p-2 text-sm text-neutral-600"
         >
-          {{ provenSent(row) ? t('databox.outbox.provenSent') : t('databox.outbox.resendInArchive') }}
+          {{ provenSent(row) ? t('databox.outbox.provenSent') : t(row.artifact_kind === 'payroll_submission' ? 'databox.outbox.resendPayroll' : 'databox.outbox.resendInArchive') }}
         </p>
 
         <div v-if="isIncomeTaxMessage(row)" class="mt-3 flex flex-wrap items-center gap-2 text-xs text-neutral-600">
@@ -2767,6 +2789,16 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
               <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.search" />
             </svg>
             {{ t('databox.outbox.resolve') }}
+          </button>
+          <button
+            v-if="row.payroll_can_verify_not_sent"
+            type="button"
+            :class="btnOutline('warning')"
+            :disabled="busyId === row.id"
+            data-test="outbox-verify-payroll-not-sent"
+            @click="verifyPayrollNotSent(row)"
+          >
+            {{ t('databox.outbox.verifyPayrollNotSent') }}
           </button>
           <button type="button" :class="btnOutline('neutral')" @click="toggleAttempts(row)">
             <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">

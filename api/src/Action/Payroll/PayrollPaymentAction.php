@@ -407,7 +407,8 @@ final class PayrollPaymentAction
         }
         $liabilityId = (int) ($args['liabilityId'] ?? 0);
         $body = $request->getParsedBody();
-        if ($body !== null && (!is_array($body) || array_is_list($body))) {
+        $emptyObject = $body === [] && preg_match('/^\s*\{\s*\}\s*$/D', (string) $request->getBody()) === 1;
+        if ($body !== null && !$emptyObject && (!is_array($body) || array_is_list($body))) {
             return Json::error(
                 $response,
                 'validation_failed',

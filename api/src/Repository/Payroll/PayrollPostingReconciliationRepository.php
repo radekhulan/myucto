@@ -17,26 +17,27 @@ final class PayrollPostingReconciliationRepository
 {
     public function __construct(private readonly Connection $db) {}
 
-    /** @return array{id:int,status:string,current_revision_no:int}|null */
-    public function findRun(int $supplierId, string $periodStart): ?array
+    /** @return list<array{id:int,office_id:?int,office_name:?string,status:string,current_revision_no:int}> */
+    public function findRuns(int $supplierId, string $periodStart): array
     {
         $statement = $this->db->pdo()->prepare(
-            'SELECT id, status, current_revision_no
-               FROM payroll_runs
-              WHERE supplier_id = ? AND period_start = ?
-              LIMIT 1'
+            "SELECT run.id, run.office_id, office.name AS office_name, run.status, run.current_revision_no
+               FROM payroll_runs run
+               LEFT JOIN payroll_offices office
+                 ON office.supplier_id = run.supplier_id AND office.id = run.office_id
+              WHERE run.supplier_id = ? AND run.period_start = ?
+                AND run.run_kind = 'calculated' AND run.status <> 'cancelled'
+              ORDER BY run.office_id, run.id",
         );
         $statement->execute([$supplierId, $periodStart]);
-        $row = $statement->fetch(PDO::FETCH_ASSOC);
-        if (!is_array($row)) {
-            return null;
-        }
 
-        return [
+        return array_map(static fn (array $row): array => [
             'id' => (int) $row['id'],
+            'office_id' => $row['office_id'] === null ? null : (int) $row['office_id'],
+            'office_name' => $row['office_name'],
             'status' => (string) $row['status'],
             'current_revision_no' => (int) $row['current_revision_no'],
-        ];
+        ], $statement->fetchAll(PDO::FETCH_ASSOC));
     }
 
     /**

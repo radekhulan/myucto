@@ -20,6 +20,7 @@ import { api } from './client'
 
 /** Proč aplikace nesmí odeslat sama. Nikdy to není prázdno — vždy je to kód. */
 export type HealthDispatchReasonCode =
+  | 'health_submission_recipient_changed'
   | 'zp_portal_dispatch_unavailable'
   | 'zp_portal_gateway_description_on_request'
   | 'zp_shared_data_message_acceptance_unconfirmed'
@@ -53,6 +54,7 @@ export interface HealthInsurerChannel {
     from: string
     to: string | null
     format: HealthIsdsAttachmentFormat
+    review_required: boolean
   }>
   /** Zpětně kompatibilní odvození: true právě při aktuálním formátu XML. */
   accepts_shared_data_message?: boolean
@@ -172,6 +174,7 @@ export interface HealthDutyPage {
 
 export interface HealthDutyFilters {
   employment_id?: number
+  employee_id?: number
   environment?: 'production' | 'test'
   insurer_code?: string | null
   kind?: HealthDutyKind | null
@@ -236,7 +239,17 @@ export interface HealthCapability {
 }
 
 /** Výsledek sestavení přehledu o platbě. `schema_validated:false` = výhrada. */
-export interface HealthPreparedOverview {
+export interface HealthIsdsTarget {
+  supplier_id: number
+  environment: 'production' | 'test'
+  agenda_code: 'PPZ_2026' | 'HOZ_2026'
+  period: string
+  revision_id?: number
+}
+
+export interface HealthPreparedOverview extends HealthIsdsTarget {
+  agenda_code: 'PPZ_2026'
+  revision_id: number
   submission_id: number
   obligation_id: number
   part_id?: number
@@ -246,7 +259,6 @@ export interface HealthPreparedOverview {
   row_version: number
   insurer_code: string
   period: string
-  agenda_code: string
   artifact_sha256: string
   pdf_artifact_sha256?: string
   created: boolean
@@ -277,7 +289,8 @@ export interface HealthOfficialFormOutcome {
   reason: string | null
 }
 
-export interface HealthPreparedBulkNotification {
+export interface HealthPreparedBulkNotification extends HealthIsdsTarget {
+  agenda_code: 'HOZ_2026'
   submission_id: number
   obligation_id: number
   part_id?: number
@@ -287,7 +300,6 @@ export interface HealthPreparedBulkNotification {
   row_version: number
   insurer_code: string
   period: string
-  agenda_code: string
   artifact_sha256: string
   pdf_artifact_sha256?: string
   /** Kolik vět `zmenaZamestance` dávka obsahuje. */
@@ -311,6 +323,7 @@ export interface HealthIsdsEnqueueResult {
     sha256: string
     bytes: number
     format: HealthIsdsAttachmentFormat
+    review_required: boolean
   }
   transport: {
     automatic: boolean
@@ -337,6 +350,7 @@ export const payrollHealthNotificationApi = {
         period,
         insurer_code: filters.insurer_code || undefined,
         employment_id: filters.employment_id,
+        employee_id: filters.employee_id,
         environment: filters.environment,
         kind: filters.kind || undefined,
         reported: filters.reported ?? undefined,
@@ -370,9 +384,10 @@ export const payrollHealthNotificationApi = {
       { params: { period } },
     ).then(response => response.data),
 
-  enqueuePaymentOverviewIsds: (submissionId: number, insurerCode: string) =>
+  enqueuePaymentOverviewIsds: (submissionId: number, insurerCode: string, target: HealthIsdsTarget) =>
     api.post<HealthIsdsEnqueueResult>(
       `/payroll/submissions/${submissionId}/health-isds/${insurerCode}`,
+      target,
     ).then(response => response.data),
 
   /**
@@ -381,9 +396,10 @@ export const payrollHealthNotificationApi = {
    * `submissionId`, ne podle cesty — jmenovaný alias je tu jen proto, aby
    * volání na místě volání říkalo pravdu o tom, co odesílá.
    */
-  enqueueBulkNotificationIsds: (submissionId: number, insurerCode: string) =>
+  enqueueBulkNotificationIsds: (submissionId: number, insurerCode: string, target: HealthIsdsTarget) =>
     api.post<HealthIsdsEnqueueResult>(
       `/payroll/submissions/${submissionId}/health-isds/${insurerCode}`,
+      target,
     ).then(response => response.data),
 
   // Artefakt PPZ se NESTAHUJE odsud. Podání zdravotní pojišťovně leží v téže

@@ -7,9 +7,17 @@ namespace MyInvoice\Tests\Integration\Payroll;
 use MyInvoice\Action\Payroll\PayrollDependantAction;
 use MyInvoice\Repository\Payroll\PayrollAnnualSettlementRepository;
 use MyInvoice\Repository\Payroll\PayrollComponentJmhzMappingRepository;
+use MyInvoice\Repository\Payroll\PayrollMonthlyAgendaDutyRepository;
+use MyInvoice\Repository\Payroll\PayrollOfficeRegistrationRepository;
 use MyInvoice\Service\Payroll\PayrollOpeningBalanceService;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzEmployerAnnualEvidenceService;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzFrozenPayloadReader;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzXmlException;
+use MyInvoice\Service\Payroll\Submission\PayrollMonthlyAgendaDutyService;
+use MyInvoice\Service\Payroll\Submission\PayrollMonthlyChecklistService;
+use MyInvoice\Service\Payroll\Submission\PayrollMonthlyAgendaPreparationService;
+use MyInvoice\Service\Payroll\Submission\PayrollUnsentSubmissionWithdrawService;
 use MyInvoice\Tests\Support\PayrollFullFlowTrait;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -70,6 +78,108 @@ final class PayrollE2ePodaniYearTransitionTest extends TestCase
     protected function tearDown(): void
     {
         $this->tearDownPayrollFullFlow();
+    }
+
+    public function testMonthlyChecklistRefreezesChangedOwnershipOnTheSameRevision(): void
+    {
+        $firm = $this->smallFirm('2026-12-01');
+        $this->pay($firm, '2026-12-01', 'dec-refreeze');
+        $run = $this->runPayrollMonth('2026-12-01', '2027-01-12', $this->officeId, 'dec-refreeze');
+        self::assertNotNull($run['approved'], CanonicalJson::encode($run['blockers']));
+        $this->saveEmployerAnnual(2026);
+
+        $service = $this->container->get(PayrollMonthlyAgendaPreparationService::class);
+        $prepare = fn (): int => $service->prepare(
+            $this->supplierId, 'test', '2026-12', 'JMHZ25', null, $this->actors[0],
+        )['submission_ids'][0];
+        $reader = $this->container->get(JmhzFrozenPayloadReader::class);
+        $firstId = $prepare();
+        $firstXml = $reader->bytes($this->supplierId, 'test', $firstId);
+        self::assertStringContainsString('<so:formaVlastnictvi>1</so:formaVlastnictvi>', $firstXml);
+
+        $version = (int) $this->scalar(
+            'SELECT row_version FROM payroll_submissions WHERE supplier_id = ? AND id = ?',
+            [$this->supplierId, $firstId],
+        );
+        $this->container->get(PayrollUnsentSubmissionWithdrawService::class)->withdraw(
+            $this->supplierId, 'test', $firstId, $version, 'Oprava formy vlastnictví.',
+        );
+        $this->saveEmployerAnnual(2026, '2');
+        $secondId = $prepare();
+        self::assertNotSame($firstId, $secondId);
+        self::assertSame($secondId, $prepare());
+        self::assertStringContainsString(
+            '<so:formaVlastnictvi>2</so:formaVlastnictvi>',
+            $reader->bytes($this->supplierId, 'test', $secondId),
+        );
+        self::assertSame($firstXml, $reader->bytes($this->supplierId, 'test', $firstId));
+        self::assertSame(1, (int) $this->scalar(
+            'SELECT COUNT(*) FROM payroll_submissions WHERE supplier_id = ? AND status = "ready"',
+            [$this->supplierId],
+        ));
+    }
+
+    public function testMonthlyChecklistKeepsTheUnpreparedOfficeVisibleAndReusesThePreparedOffice(): void
+    {
+        $period = '2026-12-01';
+        $firstOffice = $this->officeId;
+        $first = $this->hire('Syntetická První', 'female', '1986-03-04', 'hpp', 'employment', 40, 10_000, true, $period);
+        $this->officeId = $this->createOffice('PRECHOD2', 'Syntetická druhá účtárna', '1100001238');
+        $second = $this->hire('Syntetický Druhý', 'male', '1995-07-08', 'hpp', 'employment', 40, 10_000, true, $period);
+        $secondOffice = $this->officeId;
+        $this->officeId = $firstOffice;
+        $this->createApprovedInput($first, $this->baseComponentId, 4_000_000, 'office-first', $period);
+        $this->createApprovedInput($second, $this->baseComponentId, 4_000_000, 'office-second', $period);
+
+        $firstRun = $this->runPayrollMonth($period, '2027-01-12', $firstOffice, 'office-first');
+        self::assertNotNull($firstRun['approved'], CanonicalJson::encode([$firstRun['blockers'], $firstRun['warnings']]));
+        $secondRun = $this->runPayrollMonth($period, '2027-01-12', $secondOffice, 'office-second');
+        self::assertNotNull($secondRun['approved'], CanonicalJson::encode([$secondRun['blockers'], $secondRun['warnings']]));
+        $this->saveEmployerAnnual(2026, ozpOffice: $firstOffice);
+
+        $service = $this->container->get(PayrollMonthlyAgendaPreparationService::class);
+        $prepare = fn (): array => $service->prepare(
+            $this->supplierId, 'test', '2026-12', 'JMHZ25', null, $this->actors[0],
+        )['submission_ids'];
+        try {
+            $prepare();
+            self::fail('Příprava druhé účtárny s neplatným variabilním symbolem musí zůstat otevřená.');
+        } catch (JmhzXmlException $exception) {
+            self::assertSame('jmhz_submission_preparation_blocked', $exception->validationCode);
+        }
+
+        $repository = $this->container->get(PayrollMonthlyAgendaDutyRepository::class);
+        $firstRunId = (int) $firstRun['approved']->run['id'];
+        $secondRunId = (int) $secondRun['approved']->run['id'];
+        $firstReference = "payroll_run:{$firstRunId}:office:{$firstOffice}";
+        $secondReference = "payroll_run:{$secondRunId}:office:{$secondOffice}";
+        $active = $repository->activeJmhzSubmissions($this->supplierId, 'test', $period);
+        self::assertSame([$firstReference], array_keys($active));
+
+        $checklist = $this->container->get(PayrollMonthlyChecklistService::class);
+        $rows = fn (): array => array_values(array_filter(
+            $checklist->checklist($this->supplierId, 'test', '2026-12', $this->actors[0])['items'],
+            static fn (array $row): bool => $row['agenda_code'] === 'JMHZ25',
+        ));
+        self::assertEqualsCanonicalizing(['ready', 'not_prepared'], array_column($rows(), 'status'));
+        $duties = $this->container->get(PayrollMonthlyAgendaDutyService::class);
+        $deadline = fn (): array => $duties->unpreparedInWindow(
+            $this->supplierId, 'test', '2027-01-01', '2027-01-31', ['JMHZ25'],
+        );
+        self::assertCount(1, $deadline());
+
+        $this->container->get(PayrollOfficeRegistrationRepository::class)->add(
+            $this->supplierId, $secondOffice, $period, '1100004322', 'synthetic:fixed-symbol', $this->actors[0],
+        );
+        $this->correctPayrollRun($secondRun['approved']->run, 'second-office-fixed', 'Oprava registrace ČSSZ.');
+
+        $ids = $prepare();
+        self::assertCount(2, $ids);
+        self::assertSame($ids, $prepare());
+        self::assertSame($active[$firstReference], $ids[0]);
+        self::assertSame($ids[1], $repository->activeJmhzSubmissions($this->supplierId, 'test', $period)[$secondReference]);
+        self::assertEqualsCanonicalizing(['ready', 'ready'], array_column($rows(), 'status'));
+        self::assertSame([], $deadline());
     }
 
     /**
@@ -681,13 +791,16 @@ final class PayrollE2ePodaniYearTransitionTest extends TestCase
         ], $actual, CanonicalJson::encode($person));
     }
 
-    private function saveEmployerAnnual(int $year): void
+    private function saveEmployerAnnual(int $year, string $ownershipForm = '1', ?int $ozpOffice = null): void
     {
         $annual = $this->container->get(JmhzEmployerAnnualEvidenceService::class);
         self::assertInstanceOf(JmhzEmployerAnnualEvidenceService::class, $annual);
+        $expected = $annual->view($this->supplierId, $year)['evidence']['id'] ?? null;
         $annual->save($this->supplierId, $year, [
+            'expected_revision_id' => $expected,
             'collective_agreement_types' => ['0'],
-            'ownership_form' => '1',
+            'ownership_form' => $ownershipForm,
+            'ozp_reporting_office_id' => $ozpOffice,
             'average_headcount' => '3',
             'average_disabled_headcount' => '0',
         ], $this->actors[0]);

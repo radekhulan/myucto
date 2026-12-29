@@ -41,6 +41,12 @@ Kontrola patří do měsíčního postupu hned po kroku **Zaúčtovat** na kart�
    (**Vyžádat opravu** na kartě běhu).
 7. Klikněte na **Obnovit** a zkontrolujte výsledek znovu.
 
+Pokud mzdy za stejný měsíc zpracovává několik účtáren, zkontrolujte také
+jednotlivé běhy ve výběru **Mzdový běh**. Rozdíly opačného znaménka se
+v součtu mohou vzájemně vyrovnat. Pokud dva běhy zahrnují stejný pracovní
+vztah, aplikace vypíše čísla dotčených vztahů a součet za firmu skryje.
+V takovém případě porovnejte oba běhy a ověřte, kam daný vztah patří.
+
 **Jak poznáte, že je hotovo:** Nahoře je věta **Mzda, deník i platby si po
 kategoriích odpovídají.** a všechny kategorie mají stav **Souhlasí**, případně
 **Nepoužije se**. Řádky se štítkem **Informativní** rozdílem nejsou.

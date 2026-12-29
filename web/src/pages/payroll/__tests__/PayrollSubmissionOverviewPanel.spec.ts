@@ -187,7 +187,10 @@ describe('PayrollSubmissionOverviewPanel — odvození období', () => {
       row_version: 4,
       insurer_code: '111',
       period: '2026-08',
-      agenda_code: 'PPZ',
+      agenda_code: 'PPZ_2026',
+      supplier_id: 1,
+      environment: 'production',
+      revision_id: 12,
       artifact_sha256: 'xml',
       pdf_artifact_sha256: 'pdf',
       created: true,
@@ -312,7 +315,10 @@ describe('PayrollSubmissionOverviewPanel — odvození období', () => {
       row_version: 4,
       insurer_code: '205',
       period: '2026-08',
-      agenda_code: 'PPZ',
+      agenda_code: 'PPZ_2026',
+      supplier_id: 1,
+      environment: 'production',
+      revision_id: 12,
       artifact_sha256: 'xml',
       created: true,
       deadline: {},
@@ -435,7 +441,7 @@ describe('PayrollSubmissionOverviewPanel — odvození období', () => {
    * Jedno potvrzení v mobilu pro víc vybraných přehledů — bez toho by účetní
    * musela potvrzovat zvlášť pro každou pojišťovnu.
    */
-  it('u dvou a víc karet nabídne výběr a hromadné odeslání jedním potvrzením', async () => {
+  it.each([false, true])('hromadné odeslání PPZ s přepnutím období při potvrzení: %s', async (switchPeriod) => {
     m.runs.mockResolvedValue([{ revision_status: 'approved', revision_id: 12 }])
     const overviewFixture = (insurer: string) => ({
       schema_reference: 'payroll-health-payment-overview.v1',
@@ -471,7 +477,10 @@ describe('PayrollSubmissionOverviewPanel — odvození období', () => {
       row_version: 4,
       insurer_code: insurerCode,
       period: '2026-08',
-      agenda_code: 'PPZ',
+      agenda_code: 'PPZ_2026',
+      supplier_id: 1,
+      environment: 'production',
+      revision_id: 12,
       artifact_sha256: 'xml',
       created: true,
       deadline: {},
@@ -520,11 +529,20 @@ describe('PayrollSubmissionOverviewPanel — odvození období', () => {
     await wrapper.get('[data-test="health-batch-send"]').trigger('click')
     await flushPromises()
     expect(m.enqueueHealthIsds).not.toHaveBeenCalled()
+    if (switchPeriod) {
+      await wrapper.setProps({ period: '2026-09' })
+      await flushPromises()
+    }
     await confirmProductionSend()
+    if (switchPeriod) {
+      expect(m.prepareHealthOverview).not.toHaveBeenCalled()
+      expect(m.enqueueHealthIsds).not.toHaveBeenCalled()
+      return
+    }
 
     expect(m.enqueueHealthIsds).toHaveBeenCalledTimes(2)
-    expect(m.enqueueHealthIsds).toHaveBeenCalledWith(57, '205')
-    expect(m.enqueueHealthIsds).toHaveBeenCalledWith(58, '207')
+    expect(m.enqueueHealthIsds).toHaveBeenCalledWith(57, '205', { supplier_id: 1, environment: 'production', agenda_code: 'PPZ_2026', period: '2026-08', revision_id: 12 })
+    expect(m.enqueueHealthIsds).toHaveBeenCalledWith(58, '207', { supplier_id: 1, environment: 'production', agenda_code: 'PPZ_2026', period: '2026-08', revision_id: 12 })
     // Dávka nabízí stejné způsoby jako jedna karta, ne jen Mobilní klíč.
     for (const method of ['mobile_key', 'password', 'sms', 'certificate']) {
       expect(wrapper.find(`[data-test="isds-batch-method-${method}"]`).exists()).toBe(true)

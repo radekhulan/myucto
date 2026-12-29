@@ -1281,6 +1281,33 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
         )['c']);
     }
 
+    public function testAbandonWithoutARejectionCannotReleaseAnAcknowledgedVrepAttempt(): void
+    {
+        $created = $this->bridge()->bridge(
+            $this->supplierId, self::PREPARATION_ID, $this->registerObligation(), self::ENVIRONMENT, $this->userId,
+        );
+        $attempts = new PayrollSubmissionTransportAttemptRepository($this->db);
+        $attempt = $attempts->reserveVrep(
+            $this->supplierId, self::ENVIRONMENT, $created['submission_id'], 'vrep_apep',
+            1, 'accepted-for-processing:' . $created['submission_id'], $created['artifact_sha256'], $this->userId,
+        )['attempt'];
+        $sent = $attempts->markSent($attempt['id'], 'TEST-PREVZATO', 200, $attempt['row_version']);
+        $submitted = $this->submissions->transition(
+            $this->supplierId, $created['submission_id'], $created['row_version'], 'submitted', 'TEST-PREVZATO',
+        );
+        try {
+            $this->abandonService()->abandon(
+                $this->supplierId, self::ENVIRONMENT, $created['submission_id'], $submitted['row_version'],
+                'Nemáme protokol, chceme zkusit jiný kanál.',
+            );
+            self::fail('Převzaté hlášení nelze uvolnit bez protokolu o zamítnutí.');
+        } catch (\DomainException $error) {
+            self::assertStringContainsString('ČSSZ potvrdila převzetí', $error->getMessage());
+        }
+        self::assertSame($sent, $attempts->find($this->supplierId, self::ENVIRONMENT, $attempt['id']));
+        self::assertSame('submitted', $this->submissions->get($this->supplierId, $created['submission_id'])['status']);
+    }
+
     /**
      * Zahození BEZ výsledku zpracování (odesláno, protokol nepřišel) GUID
      * nemění: kdyby originál u ČSSZ přece jen byl, opakování se stejným GUID
@@ -1350,7 +1377,7 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
             $created['artifact_sha256'],
             $this->userId,
         );
-        $attempts->markPossiblyDelivered(
+        $attempt = $attempts->markPossiblyDelivered(
             (int) $attempt['id'],
             'jmhz_vrep_response_lost',
             'Požadavek odešel, odpověď nedorazila.',
@@ -1401,6 +1428,23 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
         }
         $this->db->pdo()->exec('ROLLBACK TO SAVEPOINT ' . $savepoint);
         self::assertNotContains($created['submission_id'], $ready());
+
+        $this->db->pdo()->exec('SAVEPOINT jmhz_with_cssz_ack');
+        $attempts->markPossiblyDelivered(
+            (int) $attempt['id'],
+            'jmhz_dispatch_send_unresolved',
+            'Potvrzení ČSSZ s CorrelationID dorazilo, protokol ještě není.',
+            200,
+            'TEST-CSSZ-PREVZETI',
+            (int) $attempt['row_version'],
+        );
+        try {
+            $confirmation->confirm($this->supplierId, self::ENVIRONMENT, $created['submission_id'], 'Protokol ještě není.');
+            self::fail('Převzaté hlášení se nesmí uvolnit k dalšímu odeslání.');
+        } catch (\DomainException $exception) {
+            self::assertStringContainsString('ČSSZ potvrdila převzetí', $exception->getMessage());
+        }
+        $this->db->pdo()->exec('ROLLBACK TO SAVEPOINT jmhz_with_cssz_ack');
 
         $confirmed = $confirmation->confirm(
             $this->supplierId,
@@ -1930,8 +1974,20 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
         self::assertSame(0, $ready['packages_sent']);
 
         $history = [];
+        $dispatch = null;
         $dispatch = $this->splitDispatch([
-            new Response(200, ['Content-Type' => 'text/xml'], self::splitAcknowledgement(self::SPLIT_CORRELATION_1)),
+            function () use (&$dispatch, $submissionId): Response {
+                $replay = $this->sendSplit($dispatch, $submissionId, 'split-send-1');
+                self::assertSame('possibly_delivered', $replay->attempt['status']);
+                try {
+                    $this->sendSplit($dispatch, $submissionId, 'split-concurrent-different-key');
+                    self::fail('Souběžné odeslání balíků s jiným klíčem musí počkat.');
+                } catch (\DomainException $exception) {
+                    self::assertStringContainsString('Přenos tohoto podání právě probíhá', $exception->getMessage());
+                }
+
+                return new Response(200, ['Content-Type' => 'text/xml'], self::splitAcknowledgement(self::SPLIT_CORRELATION_1));
+            },
             new ConnectException(
                 'cURL error 7: Failed to connect',
                 new Request('POST', 'https://t-epodani.cssz.cz/VREP/submission'),

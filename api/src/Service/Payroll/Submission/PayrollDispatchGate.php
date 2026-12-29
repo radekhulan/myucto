@@ -20,6 +20,25 @@ namespace MyInvoice\Service\Payroll\Submission;
  */
 final class PayrollDispatchGate
 {
+    /** @param array<string,mixed> $row */
+    public static function coversVrepIsdsOutbox(array $row): bool
+    {
+        if (($row['channel'] ?? null) !== 'isds' || ($row['artifact_kind'] ?? null) !== 'payroll_submission') {
+            return false;
+        }
+        return self::allowsVrepAndIsds((string) $row['agenda_code']);
+    }
+
+    public static function allowsVrepAndIsds(string $agendaCode): bool
+    {
+        $capability = (new PayrollDispatchCapabilityCatalog())->forAgenda($agendaCode);
+        $modes = [$capability->mode, $capability->alternateMode];
+
+        return in_array(PayrollDispatchCapabilityCatalog::MODE_ISDS_PAYROLL, $modes, true)
+            && (in_array(PayrollDispatchCapabilityCatalog::MODE_VREP_JMHZ, $modes, true)
+                || in_array(PayrollDispatchCapabilityCatalog::MODE_VREP_CSSZ_FORM, $modes, true));
+    }
+
     /**
      * @param array<string,mixed> $row řádek z
      *        {@see \MyInvoice\Repository\Payroll\PayrollSubmissionQueueRepository}

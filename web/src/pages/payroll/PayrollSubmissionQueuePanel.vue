@@ -27,7 +27,7 @@
  * Mlčky vynechaná položka je horší než položka s důvodem: uživatel neví,
  * jestli na ni zapomněl, nebo ji aplikace neumí.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import EnvironmentSwitch from '@/components/ui/EnvironmentSwitch.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
@@ -56,8 +56,10 @@ import PayrollRegzecA1PreviewDialog from './PayrollRegzecA1PreviewDialog.vue'
 import { dataBoxApi, type MobileKeyBatchItemResult } from '@/api/dataBox'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 
-const props = defineProps<{ environment: PayrollRegzelEnvironment }>()
-const emit = defineEmits<{ 'update:environment': [PayrollRegzelEnvironment] }>()
+const props = defineProps<{ environment: PayrollRegzelEnvironment; targetSubmission?: number | null }>()
+const emit = defineEmits<{ 'update:environment': [PayrollRegzelEnvironment]; 'clear-target': [] }>()
+let loadSequence = 0
+let contextVersion = 0
 
 const { t } = useI18n()
 /*
@@ -173,6 +175,8 @@ const environmentModel = computed({
  * a chyba se jen předá dál, ať se obnova zkusí při dalším návratu.
  */
 async function load(silent = false): Promise<void> {
+  if (silent && loading.value) return
+  const request = ++loadSequence
   if (!silent) {
     loading.value = true
     error.value = ''
@@ -183,7 +187,9 @@ async function load(silent = false): Promise<void> {
       offset: offset.value,
       agenda_code: agendaFilter.value,
       sort: sort.value,
+      ...(props.targetSubmission ? { submission_id: props.targetSubmission } : {}),
     })
+    if (request !== loadSequence) return
     items.value = response.items
     total.value = response.total
     summary.value = response.summary
@@ -198,12 +204,13 @@ async function load(silent = false): Promise<void> {
       [...selected.value].filter(id => stillSelectable.has(id)),
     )
   } catch (exception) {
+    if (request !== loadSequence) return
     if (silent) throw exception
     error.value = apiErrorMessage(exception, t('payroll.submissions.queue.load_failed'))
     items.value = []
     total.value = 0
   } finally {
-    if (!silent) loading.value = false
+    if (!silent && request === loadSequence) loading.value = false
   }
 }
 
@@ -416,11 +423,13 @@ async function sendMany(ids: number[]): Promise<void> {
   if (ids.length === 0 || batch.value !== null) {
     return
   }
+  const environment = props.environment
+  const context = contextVersion
   const confirmed = await confirmProductionSend(
-    props.environment,
+    environment,
     t('payroll.production_send.queue', { count: ids.length }),
   )
-  if (!confirmed || batch.value !== null) return
+  if (!confirmed || batch.value !== null || context !== contextVersion) return
   batchResult.value = null
   isdsPending.value = null
   isdsSentSummary.value = ''
@@ -434,9 +443,10 @@ async function sendMany(ids: number[]): Promise<void> {
 
   try {
     for (const part of chunk(ids, PAYROLL_QUEUE_BATCH_SIZE)) {
+      if (context !== contextVersion) break
       try {
         const response = await payrollApi.dispatchSubmissionBatch(
-          props.environment,
+          environment,
           part.map(id => {
             const item = byId.get(id)
             return {
@@ -477,21 +487,23 @@ async function sendMany(ids: number[]): Promise<void> {
     }
   } finally {
     batch.value = null
-    batchResult.value = { sent, failed, failures }
-    selected.value = new Set()
-    modeChoice.value = {}
-    if (outboxIds.length > 0) isdsPending.value = { ids: outboxIds, transport }
-    // Fronta se načte znovu vždy, i po chybě: neúspěšný pokus se zapíše do
-    // evidence a mění to, co u řádku stojí.
-    await load()
+    if (context === contextVersion) {
+      batchResult.value = { sent, failed, failures }
+      selected.value = new Set()
+      modeChoice.value = {}
+      if (outboxIds.length > 0) isdsPending.value = { ids: outboxIds, transport }
+      await load()
+    }
   }
 }
 
 async function detectChanges(): Promise<void> {
+  const context = contextVersion
   sweeping.value = true
   sweepResult.value = null
   try {
     const result = await payrollApi.detectPayrollChangesForCompany(props.environment)
+    if (context !== contextVersion) return
     sweepResult.value = result.has_more
       ? t('payroll.submissions.queue.sweep_partial', {
         scanned: result.scanned,
@@ -503,12 +515,13 @@ async function detectChanges(): Promise<void> {
       })
     await load()
   } catch (exception) {
+    if (context !== contextVersion) return
     sweepResult.value = apiErrorMessage(
       exception,
       t('payroll.submissions.queue.sweep_failed'),
     )
   } finally {
-    sweeping.value = false
+    if (context === contextVersion) sweeping.value = false
   }
 }
 
@@ -533,12 +546,31 @@ function dueLabel(item: PayrollSubmissionQueueItem): string {
   return t('payroll.submissions.queue.due_in', { days })
 }
 
-watch(() => props.environment, () => {
+onBeforeUnmount(() => {
+  contextVersion++
+  loadSequence++
+})
+
+watch([() => props.environment, () => props.targetSubmission], () => {
+  contextVersion++
+  sweeping.value = false
+  items.value = []
+  total.value = 0
+  summary.value = { total: 0, ready: 0, blocked: 0, overdue: 0 }
+  isdsPending.value = null
+  isdsSentSummary.value = ''
+  batchResult.value = null
+  sweepResult.value = null
+  modeChoice.value = {}
   registrationPreview.value = null
   expandedId.value = null
   expandedDetail.value = null
   offset.value = 0
   selected.value = new Set()
+  if (agendaFilter.value !== null) {
+    agendaFilter.value = null
+    return
+  }
   void load()
 })
 
@@ -561,7 +593,7 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
         <h2 class="text-lg font-semibold text-neutral-900">
           {{ t('payroll.submissions.queue.title') }}
         </h2>
-        <p class="mt-1 max-w-2xl text-sm text-neutral-600">
+        <p v-if="!targetSubmission" class="mt-1 max-w-2xl text-sm text-neutral-600">
           {{ t('payroll.submissions.queue.subtitle') }}
         </p>
       </div>
@@ -688,7 +720,7 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
       {{ isdsSentSummary }}
     </div>
 
-    <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div v-if="!targetSubmission" class="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <div class="rounded-xl border border-neutral-200 bg-white p-3">
         <div class="text-xs uppercase text-neutral-500">
           {{ t('payroll.submissions.queue.summary_total') }}
@@ -716,7 +748,11 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
     </div>
 
     <div class="flex flex-wrap items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3">
-      <label class="flex items-center gap-2 text-sm">
+      <button v-if="targetSubmission" type="button" :class="btnOutlineSm('neutral')"
+        data-test="queue-clear-target" :disabled="batch !== null" @click="emit('clear-target')">
+        {{ t('payroll.submissions.queue.show_all_for_target', { id: targetSubmission }) }}
+      </button>
+      <label v-else class="flex items-center gap-2 text-sm">
         <span class="text-neutral-600">{{ t('payroll.submissions.queue.filter_agenda') }}</span>
         <select v-model="agendaFilter" class="rounded border-neutral-300 text-sm" data-test="queue-filter-agenda">
           <option :value="null">{{ t('payroll.submissions.queue.filter_all') }}</option>
@@ -725,7 +761,7 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
           </option>
         </select>
       </label>
-      <label class="flex items-center gap-2 text-sm">
+      <label v-if="!targetSubmission" class="flex items-center gap-2 text-sm">
         <span class="text-neutral-600">{{ t('payroll.submissions.queue.sort') }}</span>
         <select v-model="sort" class="rounded border-neutral-300 text-sm" data-test="queue-sort">
           <option value="due">{{ t('payroll.submissions.queue.sort_due') }}</option>
@@ -761,8 +797,8 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
 
     <EmptyState
       v-else-if="items.length === 0"
-      :title="t('payroll.submissions.queue.empty_title')"
-      :message="t('payroll.submissions.queue.empty_description')"
+      :title="targetSubmission ? t('payroll.submissions.queue.target_missing', { id: targetSubmission }) : t('payroll.submissions.queue.empty_title')"
+      :message="targetSubmission ? '' : t('payroll.submissions.queue.empty_description')"
     />
 
     <template v-else>

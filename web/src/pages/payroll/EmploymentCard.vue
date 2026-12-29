@@ -1231,20 +1231,20 @@ const HEALTH_NOTIFICATION_ITEMS = [
 
 function healthNotificationTarget(item: PayrollEmploymentChecklistItem) {
   if (!HEALTH_NOTIFICATION_ITEMS.includes(item.item_key)) return null
-  const insurer = props.employment.health_insurer?.code ?? null
-  const eventDate = item.item_key === 'health_insurance_registration'
-    ? props.employment.start_date
-    : item.item_key === 'health_insurance_deregistration'
-      ? props.employment.end_date
-      : item.due_date
-  const period = (eventDate ?? todayIso()).slice(0, 7)
+  const { actual_start_date, start_date, end_date, health_insurer, employee_id, id } = props.employment
+  const startedOn = actual_start_date ?? start_date
+  const insurerChange = item.item_key === 'health_insurance_change'
+  const registration = item.item_key === 'health_insurance_registration'
+  const eventDate = insurerChange ? health_insurer?.effective_from : registration ? startedOn : end_date
+  const kind = insurerChange ? 'insurer_change' : startedOn === end_date ? 'single_day_employment'
+    : registration ? 'employment_start' : 'employment_end'
   return {
     path: '/payroll/submissions/health',
     query: {
-      period, hoz: '1', employment: String(props.employment.id),
-      kind: item.item_key === 'health_insurance_registration' ? 'employment_start'
-        : item.item_key === 'health_insurance_deregistration' ? 'employment_end' : 'insurer_change',
-      ...(insurer ? { insurer } : {}),
+      period: (eventDate ?? todayIso()).slice(0, 7),
+      hoz: '1',
+      kind,
+      ...(insurerChange ? { employee: String(employee_id) } : { employment: String(id) }),
     },
   }
 }
@@ -3288,6 +3288,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
       :can-write="canWrite"
       :a2-prefill="terminationOverview?.a2_prefill ?? null"
       :termination-end-date="terminationOverview?.employment.end_date ?? employment.end_date ?? null"
+      :health-insurer-effective-from="healthInsurer?.effective_from"
       :master-data-version="registrationMasterDataVersion"
     />
     <EmploymentJmhzPost20Panel :employment-id="employment.id" />

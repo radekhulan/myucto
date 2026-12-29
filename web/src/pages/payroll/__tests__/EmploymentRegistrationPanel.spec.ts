@@ -351,6 +351,7 @@ describe('EmploymentRegistrationPanel', () => {
       }],
     })
     const wrapper = mountPanel()
+    await wrapper.setProps({ personId: 31, healthInsurerEffectiveFrom: '2026-06-01' })
     await flushPromises()
 
     const hoz = wrapper.get('[data-test="registration-change-health-hoz"]')
@@ -358,7 +359,7 @@ describe('EmploymentRegistrationPanel', () => {
     const link = wrapper.get('[data-test="registration-change-open-hoz"]')
     expect(JSON.parse(link.attributes('data-to') ?? '{}')).toEqual({
       path: '/payroll/submissions/health',
-      query: { period: '2026-07' },
+      query: { period: '2026-06', kind: 'insurer_change', hoz: '1', employee: '31' },
     })
     expect(wrapper.find('[data-test="registration-change-manual"]').exists()).toBe(false)
   })
@@ -869,7 +870,7 @@ describe('EmploymentRegistrationPanel', () => {
     await wrapper.get('[data-test="registration-prepare"]').trigger('click')
     await flushPromises()
     expect(JSON.parse(wrapper.get('[data-test="registration-prepared-queue"]').attributes('data-to')!))
-      .toMatchObject({ params: { tab: 'queue' }, query: { environment: 'test' } })
+      .toMatchObject({ params: { tab: 'queue' }, query: { environment: 'test', submission: '12' } })
     m.current.mockResolvedValue({ submission_id: 12, status: 'ready', sent: false })
     await wrapper.get('[data-test="registration-preview"]').trigger('click')
     await flushPromises()
@@ -2434,13 +2435,14 @@ describe('EmploymentRegistrationPanel', () => {
     expect(m.current).toHaveBeenCalledWith(5, 'production')
     expect(wrapper.get('[data-test="registration-existing-ready"]').text()).toContain('"id":44')
     expect(wrapper.get('[data-test="registration-open-queue"]').attributes('data-to'))
-      .toBe(JSON.stringify({ name: 'payroll-submissions-tab', params: { tab: 'queue' }, query: { environment: 'production' } }))
+      .toBe(JSON.stringify({ name: 'payroll-submissions-tab', params: { tab: 'queue' }, query: { environment: 'production', submission: '44' } }))
     expect(wrapper.find('[data-test="registration-prepare"]').exists()).toBe(false)
   })
 
   it('UI-23: u odeslané přihlášky vysvětlí, že druhá se nepodává', async () => {
     m.current.mockResolvedValue({
       submission_id: 45,
+      period_start: '2026-08-01',
       agenda_code: 'REGZEC25',
       status: 'accepted',
       created_at: '2026-09-01 10:00:00',
@@ -2452,7 +2454,7 @@ describe('EmploymentRegistrationPanel', () => {
 
     expect(wrapper.get('[data-test="registration-existing-sent"]').text()).toContain('existing_sent')
     expect(JSON.parse(wrapper.get('[data-test="registration-existing-link"]').attributes('data-to')!))
-      .toMatchObject({ params: { tab: 'transport' }, query: { environment: 'production' } })
+      .toMatchObject({ params: { tab: 'transport' }, query: { environment: 'production', submission: '45', period: '2026-08' } })
   })
 
   it('UI-27: náhled a příprava jsou dvě tlačítka, příprava až po náhledu', async () => {

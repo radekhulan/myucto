@@ -2334,10 +2334,17 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
             $this->supplierId,
             'production',
             '2026-07',
-            ['kind' => 'insurer_change'],
+            ['kind' => 'insurer_change', 'employee_id' => $this->employeeId],
         );
 
         self::assertSame(2, $result['total']);
+        $other = $this->service->dutiesForPeriod($this->supplierId, 'production', '2026-07', [
+            'kind' => 'insurer_change', 'employee_id' => $this->employeeId + 100000,
+        ]);
+        self::assertSame([], $other['items']);
+        $byDirection = array_column($result['items'], null, 'insurer_direction');
+        self::assertSame('2026-06-30', $byDirection['outgoing']['reported_change_on']);
+        self::assertSame('2026-07-01', $byDirection['incoming']['reported_change_on']);
         self::assertEqualsCanonicalizing(
             ['111:outgoing', '205:incoming'],
             array_map(

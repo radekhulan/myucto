@@ -152,12 +152,14 @@ final class PayrollJmhzTransportAction
             return $this->invalid($response, $exception->getMessage());
         }
         $supplierId = $this->currentSupplierId($request);
+        $focus = filter_var($query['focus_submission_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $page = $this->attempts->listRecentPage(
             $supplierId,
             $environment,
             $limit,
             $offset,
             $period,
+            $focus === false ? null : $focus,
         );
         // Rozsah obrazovky „Stav odeslání" je právě JMHZ. Je to obrazovka
         // kanálu VREP/APEP (variabilní symbol, doptání na protokol, uzavření

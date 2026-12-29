@@ -156,6 +156,7 @@ export interface OutboxSubmission {
   artifact_kind: 'payroll_submission' | 'tax_submission' | 'document'
   artifact_id: number
   artifact_filename: string
+  payroll_can_verify_not_sent?: boolean
   dispatch_state: DispatchState
   acceptance_state: AcceptanceState
   acceptance_evidence_kind: AcceptanceEvidence | null
@@ -854,6 +855,14 @@ export const dataBoxApi = {
 
   resolve: (id: number, environment: string, access?: IsdsStoredAccess) =>
     api.post<OutboxSubmission>(`/submissions/outbox/${id}/resolve`, { environment, ...access }).then(r => r.data),
+
+  verifyPayrollNotSent: (id: number, environment: string, rowVersion: number, note: string) =>
+    api.post<OutboxSubmission>(`/submissions/outbox/${id}/resolve`, {
+      environment,
+      row_version: rowVersion,
+      verified_not_sent: true,
+      note,
+    }).then(r => r.data),
 
   cancel: (id: number) =>
     api.post<OutboxSubmission>(`/submissions/outbox/${id}/cancel`, {}).then(r => r.data),

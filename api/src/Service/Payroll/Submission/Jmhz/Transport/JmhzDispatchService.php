@@ -125,7 +125,30 @@ readonly class JmhzDispatchService
         string $submissionClass = self::SUBMISSION_CLASS,
         ?string $form = null,
     ): JmhzDispatchOutcome {
-        $packages =$this->frozen?->packageArtifacts($supplierId, $environment, $submissionId) ?? [];
+        return $this->attempts->withVrepDispatchLock(
+            $supplierId,
+            $environment,
+            $submissionId,
+            fn (bool $owned): JmhzDispatchOutcome => $this->dispatchLocked(
+                $supplierId, $environment, $submissionId, $payloadXml, $variableSymbol,
+                $idempotencyKey, $actorUserId, $submissionClass, $form, $owned,
+            ),
+        );
+    }
+
+    private function dispatchLocked(
+        int $supplierId,
+        string $environment,
+        int $submissionId,
+        ?string $payloadXml,
+        string $variableSymbol,
+        string $idempotencyKey,
+        ?int $actorUserId,
+        string $submissionClass,
+        ?string $form,
+        bool $owned,
+    ): JmhzDispatchOutcome {
+        $packages = $this->frozen?->packageArtifacts($supplierId, $environment, $submissionId) ?? [];
         if ($packages !== []) {
             return $this->sendPackages(
                 $supplierId,
@@ -137,6 +160,7 @@ readonly class JmhzDispatchService
                 $actorUserId,
                 $submissionClass,
                 $packages,
+                $owned,
             );
         }
         $this->assertSendable(
@@ -174,7 +198,14 @@ readonly class JmhzDispatchService
                 'Chybí datová věta zmrazeného podání.',
             );
         }
-        $this->assertNoOpenAttempt($supplierId, $environment, $submissionId, $idempotencyKey);
+        $replay = $this->replay(
+            $supplierId, $environment, $submissionId, $idempotencyKey, hash('sha256', $payloadXml),
+        );
+        if ($replay !== null) {
+            return new JmhzDispatchOutcome($replay);
+        }
+        self::assertOwnsDispatch($owned);
+        $this->assertNoOpenAttempt($supplierId, $environment, $submissionId);
 
         return $this->sendDocument(
             $supplierId,
@@ -238,6 +269,7 @@ readonly class JmhzDispatchService
         ?int $actorUserId,
         string $submissionClass,
         array $packages,
+        bool $owned,
     ): JmhzDispatchOutcome {
         if ($payloadXml !== null && trim($payloadXml) !== '') {
             throw new JmhzTransportException(
@@ -260,15 +292,25 @@ readonly class JmhzDispatchService
         $replayed = null;
         foreach ($packages as $package) {
             $key = self::packageIdempotencyKey($idempotencyKey, $package['ordinal']);
+            $replay = $this->replay(
+                $supplierId, $environment, $submissionId, $key, $package['artifact_sha256'],
+            );
+            if ($replay !== null) {
+                $replayed = $replay;
+                if (!$owned) {
+                    return new JmhzDispatchOutcome($replay);
+                }
+                if (PayrollDispatchGate::possiblyDeliveredReason($replay) !== null) {
+                    return new JmhzDispatchOutcome($replay);
+                }
+                continue;
+            }
+            if (!$owned) {
+                continue;
+            }
             $sent = false;
             foreach ($previous as $attempt) {
                 if (!hash_equals($package['artifact_sha256'], (string) ($attempt['request_sha256'] ?? ''))) {
-                    continue;
-                }
-                $replay = $this->attempts->findByIdempotencyKey($key);
-                if ($replay !== null && (int) $replay['id'] === (int) $attempt['id']) {
-                    $replayed = $replay;
-                    $sent = true;
                     continue;
                 }
                 $reason = PayrollDispatchGate::possiblyDeliveredReason($attempt);
@@ -293,6 +335,7 @@ readonly class JmhzDispatchService
                 $submissionClass,
             );
         }
+        self::assertOwnsDispatch($owned);
         if ($outcome !== null) {
             return $outcome;
         }
@@ -303,6 +346,39 @@ readonly class JmhzDispatchService
         throw new \DomainException(
             'Všechny dílčí balíky hlášení už byly odeslány; pokračujte dotazem na výsledek.',
         );
+    }
+
+    private static function assertOwnsDispatch(bool $owned): void
+    {
+        if (!$owned) {
+            throw new \DomainException('Přenos tohoto podání právě probíhá. Výsledek najdete v historii odeslání.');
+        }
+    }
+
+    /** @return array<string,mixed>|null */
+    private function replay(
+        int $supplierId,
+        string $environment,
+        int $submissionId,
+        string $key,
+        string $requestSha256,
+    ): ?array {
+        $attempt = $this->attempts->findByIdempotencyKey($key);
+        if ($attempt === null) {
+            return null;
+        }
+        if ((int) $attempt['supplier_id'] !== $supplierId
+            || $attempt['environment'] !== $environment
+            || (int) $attempt['submission_id'] !== $submissionId
+            || $attempt['channel'] !== self::CHANNEL
+        ) {
+            throw new \DomainException('Idempotenční klíč pokusu o odeslání už patří jinému podání.');
+        }
+        if (!hash_equals($requestSha256, (string) $attempt['request_sha256'])) {
+            throw new \DomainException('Stejný idempotenční klíč nesmí nést jiný obsah požadavku.');
+        }
+
+        return $attempt;
     }
 
     public static function packageIdempotencyKey(string $idempotencyKey, int $ordinal): string
@@ -341,7 +417,7 @@ readonly class JmhzDispatchService
         // Ledger se zakládá PŘED odesláním. Kdyby se založil až potom, pád
         // mezi odesláním a zápisem by po sobě nechal podání u ČSSZ, o kterém
         // aplikace neví — a druhý pokus by narazil na duplicitu bez vysvětlení.
-        $attempt = $this->attempts->open(
+        $reservation = $this->attempts->reserveVrep(
             $supplierId,
             $environment,
             $submissionId,
@@ -354,7 +430,8 @@ readonly class JmhzDispatchService
             hash('sha256', $payloadXml),
             $actorUserId,
         );
-        if (($attempt['status'] ?? null) !== 'prepared') {
+        $attempt = $reservation['attempt'];
+        if (!$reservation['created']) {
             // Klíč už jednou prošel: vracíme původní pokus, ne druhé odeslání.
             return new JmhzDispatchOutcome($attempt);
         }
@@ -463,7 +540,7 @@ readonly class JmhzDispatchService
      *
      * Opakované volání s TÝMŽ idempotenčním klíčem musí projít i u podání,
      * které už je `submitted`: to není nové odeslání, ale vrácení původního
-     * pokusu. Vlastní přehrání pak atomicky řeší `attempts->open()`.
+     * pokusu. Přehrání kontroluje také otisk zmrazeného dokumentu.
      */
     private function assertSendable(
         int $supplierId,
@@ -705,13 +782,8 @@ readonly class JmhzDispatchService
         int $supplierId,
         string $environment,
         int $submissionId,
-        string $idempotencyKey,
     ): void {
-        $replayed = $this->attempts->findByIdempotencyKey($idempotencyKey);
         foreach ($this->attempts->listForSubmission($supplierId, $environment, $submissionId) as $previous) {
-            if ($replayed !== null && (int) $replayed['id'] === (int) $previous['id']) {
-                continue;
-            }
             $reason = PayrollDispatchGate::possiblyDeliveredReason($previous);
             if ($reason !== null) {
                 throw new \DomainException($reason);

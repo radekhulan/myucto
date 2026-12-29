@@ -175,6 +175,27 @@ final class PayrollInvariantsTest extends TestCase
         }
     }
 
+    public function testDiscardedRevisionCannotPointBackWithoutAnEvent(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->beginTransaction();
+        try {
+            $runId = $this->seedRun($pdo);
+            $approved = $this->seedRevision($pdo, $runId, 1, 'approved');
+            $correction = $this->seedRevision($pdo, $runId, 2, 'snapshot', [
+                'previous_revision_id' => $approved,
+                'revision_kind' => 'correction',
+            ]);
+            $pdo->prepare(
+                'UPDATE payroll_run_revisions SET status = "abandoned", superseded_at = NOW(),
+                        superseded_by_revision_id = ? WHERE run_id = ? AND id = ?',
+            )->execute([$approved, $runId, $correction]);
+            self::assertStringContainsString('revize ' . $correction . ' (', implode("\n", $this->violationsOf('M4')));
+        } finally {
+            $pdo->rollBack();
+        }
+    }
+
     /**
      * M8 musí najít revizi, jejíž zmrazený snapshot nesedí na uložený otisk.
      *
@@ -263,12 +284,13 @@ final class PayrollInvariantsTest extends TestCase
                 (supplier_id, run_id, revision_no, previous_revision_id, revision_kind,
                  status, schema_version, ruleset_manifest_hash, input_snapshot_json,
                  input_snapshot_hash, idempotency_key_hash, approved_at)
-             VALUES (?, ?, ?, ?, "regular", ?, "test", ?, ?, ?, ?, NULL)'
+             VALUES (?, ?, ?, ?, ?, ?, "test", ?, ?, ?, ?, NULL)'
         )->execute([
             $supplierId,
             $runId,
             $revisionNo,
             $row['previous_revision_id'],
+            $row['revision_kind'] ?? 'regular',
             $status,
             self::ZERO_HASH,
             $row['input_snapshot_json'],

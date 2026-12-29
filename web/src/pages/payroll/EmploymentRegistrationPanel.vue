@@ -61,6 +61,7 @@ import { useSubmissionEnvironment } from '@/composables/useSubmissionEnvironment
 const props = defineProps<{
   employmentId: number
   personId?: number
+  healthInsurerEffectiveFrom?: string
   canWrite: boolean
   /** Podklady A2 odvozené ze záznamu „Skončení vztahu" na kartě vztahu. */
   a2Prefill?: PayrollTerminationA2Prefill | null
@@ -1402,11 +1403,14 @@ const primaryAction = computed<'preview' | 'prepare' | 'done'>(() => {
  * stránky nevěděla, že podání už čeká ve frontě, a nabízela ho připravit znovu.
  */
 const currentRegistration = ref<PayrollRegistrationCurrent | null>(null)
-const queueRoute = computed(() => ({
-  name: 'payroll-submissions-tab',
-  params: { tab: 'queue' },
-  query: { environment: environment.value },
-}))
+const queueRoute = computed(() => {
+  const target = submission.value ?? currentRegistration.value
+  return {
+    name: 'payroll-submissions-tab',
+    params: { tab: 'queue' },
+    query: { environment: environment.value, submission: target ? String(target.submission_id) : undefined },
+  }
+})
 let currentRequest = 0
 
 async function loadCurrentRegistration(): Promise<void> {
@@ -1972,6 +1976,10 @@ async function dismissProposal(proposalId: number): Promise<void> {
   }
 }
 
+function healthInsurerChangePeriod(proposal: PayrollRegistrationChangeProposal): string {
+  return (props.healthInsurerEffectiveFrom ?? proposal.effective_on ?? proposal.detected_on).slice(0, 7)
+}
+
 function proposalTitle(proposal: PayrollRegistrationChangeProposal): string {
   return proposal.duty_kind === 'health_insurer_change'
     ? t('payroll.people.registration.changes.duty.health_insurer_change')
@@ -2513,7 +2521,10 @@ async function copyXml(): Promise<void> {
       </span>
       <RouterLink
         v-if="currentRegistration.sent"
-        :to="{ ...queueRoute, params: { tab: 'transport' } }"
+        :to="{ ...queueRoute, params: { tab: 'transport' }, query: {
+          environment, submission: String(currentRegistration.submission_id),
+          period: currentRegistration.period_start?.slice(0, 7),
+        } }"
         :class="btnOutline('neutral')"
         class="whitespace-nowrap"
         data-test="registration-existing-link"
@@ -4370,11 +4381,19 @@ async function copyXml(): Promise<void> {
           >
             <span>{{ t('payroll.people.registration.changes.health_insurer_hoz') }}</span>
             <RouterLink
-              :to="{ path: '/payroll/submissions/health', query: { period: proposal.detected_on.slice(0, 7) } }"
+              :to="{
+                path: '/payroll/submissions/health',
+                query: {
+                  period: healthInsurerChangePeriod(proposal),
+                  kind: 'insurer_change',
+                  hoz: '1',
+                  ...(personId === undefined ? { employment: String(employmentId) } : { employee: String(personId) }),
+                },
+              }"
               class="font-semibold underline"
               data-test="registration-change-open-hoz"
             >
-              {{ t('payroll.people.registration.changes.open_hoz', { period: proposal.detected_on.slice(0, 7) }) }}
+              {{ t('payroll.people.registration.changes.open_hoz', { period: healthInsurerChangePeriod(proposal) }) }}
             </RouterLink>
           </div>
           <template v-else-if="!proposal.fileable">

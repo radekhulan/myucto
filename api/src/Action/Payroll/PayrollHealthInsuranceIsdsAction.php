@@ -13,6 +13,7 @@ use MyInvoice\Service\Payroll\PayrollProductionGate;
 use MyInvoice\Service\Payroll\PayrollProductionGateException;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceIsdsSubmissionService;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthNotificationException;
+use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthIsdsTarget;
 use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -45,6 +46,7 @@ final class PayrollHealthInsuranceIsdsAction
                 $this->positiveInt($args, 'submissionId'),
                 $this->insurerCode($args),
                 $this->userId($request),
+                HealthIsdsTarget::fromBody($request->getParsedBody()),
             );
         } catch (PayrollProductionGateException $exception) {
             return $this->noStore(Json::error(

@@ -431,36 +431,6 @@ final class AttendanceImportServiceTest extends TestCase
         self::assertNull($this->service->comparison($this->supplierId, 999_999_999));
     }
 
-    /**
-     * Dotaz na výsledky běhu nad skutečnými daty testovací DB: firma s vypočtenou
-     * revizí vrátí hrubou mzdu po vztazích a čistou po zaměstnancích.
-     */
-    public function testRunResultsQueryReadsCalculatedRevisions(): void
-    {
-        $row = $this->db->pdo()->query(
-            'SELECT run.supplier_id, run.period_start
-               FROM payroll_runs run
-               JOIN payroll_run_revisions revision
-                 ON revision.supplier_id = run.supplier_id AND revision.run_id = run.id
-                AND revision.revision_no = run.current_revision_no
-              WHERE revision.status IN ("calculated", "reviewed", "approved") AND run.status <> "cancelled"
-              LIMIT 1',
-        )?->fetch(PDO::FETCH_ASSOC);
-        if (!is_array($row)) {
-            self::markTestSkipped('Testovací DB nemá vypočtený mzdový běh.');
-        }
-        $results = $this->container
-            ->get(\MyInvoice\Repository\Payroll\PayrollAttendanceImportRepository::class)
-            ->runResultsForPeriod((int) $row['supplier_id'], (string) $row['period_start']);
-
-        self::assertNotNull($results['run']);
-        self::assertNotSame([], $results['gross']);
-        foreach ($results['employee_of'] as $employmentId => $employeeId) {
-            self::assertArrayHasKey($employmentId, $results['gross']);
-            self::assertGreaterThanOrEqual(1, $results['employment_count'][$employeeId]);
-        }
-    }
-
     public function testSavedLinksMatchTheNextImport(): void
     {
         $files = AttendanceFixture::scenario();

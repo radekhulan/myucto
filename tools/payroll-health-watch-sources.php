@@ -22,7 +22,7 @@ $pages = [
     'zp-205-hoz' => ['ČPZP 205 - otázky a odpovědi k HOZ', 'https://www.cpzp.cz/hoz-nejcastejsi-dotazy'],
     'zp-207-zamestnavatele' => ['OZP 207 - informace pro zaměstnavatele', 'https://www.ozp.cz/pro-platce/zamestnavatel/informace-pro-zamestnavatele'],
     'zp-207-formulare' => ['OZP 207 - formuláře pro plátce včetně balíčků HOZ a PPZ', $ozpForms],
-    'zp-207-ppz' => ['OZP 207 - sazby a podání přehledu 2027', 'https://benefity.ozp.cz/aktuality/aktualita-platba-a-sazby-pojistneho-v-roce-2027'],
+    'zp-207-ppz' => ['OZP 207 - sazby a přehled OSVČ 2027', 'https://benefity.ozp.cz/aktuality/aktualita-platba-a-sazby-pojistneho-v-roce-2027'],
     'zp-209-zamestnavatele' => ['ZPŠ 209 - podání zaměstnavatelů', 'https://www.zpskoda.cz/zamestnavatele-zamestnanci'],
     'zp-209-elektronicka-podani' => ['ZPŠ 209 - pravidla elektronických podání', 'https://www.zpskoda.cz/povinna-elektronicka-podani-od-1-1-2026'],
     'zp-211-formaty' => ['ZP MV ČR 211 - formáty PPPZ, HOZ a POSVČ', 'https://www.zpmvcr.cz/o-nas/aktuality/aktualni-informace-pro-zamestnavatele-a-osvc-prechod-na-nove-elektronicke-formaty'],
@@ -61,6 +61,15 @@ foreach ([
     'zp-portal-ppz-xsd' => ['Portál ZP - publikované XSD PPZ', $portalZp . 'pppz.xsd', $portalZp],
 ] as $id => [$label, $url, $pageUrl]) {
     $healthSources[$id] = ['kind' => 'file', 'label' => $label, 'url' => $url, 'page_url' => $pageUrl];
+}
+
+foreach ([
+    'zp-205-hoz-balicek' => HealthInsuranceSchemaCatalog::HOZ,
+    'zp-205-ppz-balicek' => HealthInsuranceSchemaCatalog::PPZ,
+    'zp-207-hoz-balicek' => HealthInsuranceSchemaCatalog::HOZ_VZP_4,
+    'zp-207-ppz-balicek' => HealthInsuranceSchemaCatalog::PPZ_VZP_11,
+] as $id => $schema) {
+    $healthSources[$id]['pinned_xsd'] = $schemas->manifestFor($schema)['sha256'];
 }
 
 return $healthSources;

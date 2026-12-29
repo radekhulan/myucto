@@ -215,7 +215,7 @@ final readonly class HealthInsuranceSubmissionService
      * zúžením filtru schovat propadlý termín. UI to musí popsat, ne smíchat.
      *
      * @param array{
-     *   insurer_code?:?string,kind?:?string,reported?:?bool,
+     *   insurer_code?:?string,kind?:?string,employment_id?:?int,employee_id?:?int,reported?:?bool,
      *   undocumented_code_only?:?bool
      * } $filters
      * @return array{
@@ -816,6 +816,9 @@ final readonly class HealthInsuranceSubmissionService
                     'insurer_code' => $insurerCode,
                     'period' => $overview->period,
                     'agenda_code' => self::AGENDA_PAYMENT_OVERVIEW,
+                    'supplier_id' => $supplierId,
+                    'environment' => $environment,
+                    'revision_id' => $overview->revisionId,
                     'artifact_sha256' =>
                         (string) $xmlArtifact['artifact_sha256'],
                     'pdf_artifact_sha256' =>
@@ -950,6 +953,9 @@ final readonly class HealthInsuranceSubmissionService
                 'insurer_code' => $insurerCode,
                 'period' => $overview->period,
                 'agenda_code' => self::AGENDA_PAYMENT_OVERVIEW,
+                'supplier_id' => $supplierId,
+                'environment' => $environment,
+                'revision_id' => $overview->revisionId,
                 'artifact_sha256' => (string) $xmlArtifact['artifact_sha256'],
                 'pdf_artifact_sha256' =>
                     (string) $pdfArtifact['artifact_sha256'],
@@ -1186,6 +1192,8 @@ final readonly class HealthInsuranceSubmissionService
                     'insurer_code' => $insurerCode,
                     'period' => $period,
                     'agenda_code' => self::AGENDA_BULK_NOTIFICATION,
+                    'supplier_id' => $supplierId,
+                    'environment' => $environment,
                     'artifact_sha256' => (string) $artifact['artifact_sha256'],
                     'pdf_artifact_sha256' => (string) $pdfArtifact['artifact_sha256'],
                     'changes_count' => count($payload->changes),
@@ -1328,6 +1336,8 @@ final readonly class HealthInsuranceSubmissionService
                 'insurer_code' => $insurerCode,
                 'period' => $period,
                 'agenda_code' => self::AGENDA_BULK_NOTIFICATION,
+                'supplier_id' => $supplierId,
+                'environment' => $environment,
                 'artifact_sha256' => (string) $xmlArtifact['artifact_sha256'],
                 'pdf_artifact_sha256' => (string) $pdfArtifact['artifact_sha256'],
                 'changes_count' => count($payload->changes),
@@ -1827,7 +1837,9 @@ final readonly class HealthInsuranceSubmissionService
      */
     private function matchesFilters(array $item, array $filters): bool
     {
-        if (isset($filters['employment_id']) && $item['employment_id'] !== $filters['employment_id']) {
+        if ((isset($filters['employment_id']) && $item['employment_id'] !== $filters['employment_id'])
+            || (isset($filters['employee_id']) && $item['employee_id'] !== $filters['employee_id'])
+        ) {
             return false;
         }
         $insurer = $filters['insurer_code'] ?? null;

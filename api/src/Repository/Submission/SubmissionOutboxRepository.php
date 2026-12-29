@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace MyInvoice\Repository\Submission;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\Payroll\PayrollSubmissionRepository;
+use MyInvoice\Repository\Payroll\PayrollSubmissionTransportAttemptRepository;
+use MyInvoice\Service\Payroll\Submission\PayrollDispatchGate;
+use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
 use MyInvoice\Service\Submission\AnonymizedCloneSubmissionProvenance;
 use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use PDO;
@@ -87,6 +91,19 @@ final class SubmissionOutboxRepository
      */
     public function enqueue(array $data, string $idempotencyKey): array
     {
+        return $this->withPayrollChannelReservation(
+            $data,
+            fn (int $closedId = 0): array => $this->insertMessage(
+                $data,
+                $closedId > 0 ? $idempotencyKey . '|after:' . $closedId : $idempotencyKey,
+            ),
+            enqueue: true,
+        );
+    }
+
+    /** @param array<string,mixed> $data @return array{row:array<string,mixed>,created:bool} */
+    private function insertMessage(array $data, string $idempotencyKey): array
+    {
         $this->assertAvailable();
         if ($data['artifact_kind'] === 'tax_submission') {
             (new AnonymizedCloneSubmissionProvenance($this->db))->assertDispatchable($data['supplier_id'], $data['artifact_id']);
@@ -144,6 +161,124 @@ final class SubmissionOutboxRepository
             throw new \RuntimeException('Podání se zařadilo, ale nepodařilo se ho načíst.');
         }
         return ['row' => $row, 'created' => true];
+    }
+
+    /**
+     * @template T
+     * @param array<string,mixed> $scope
+     * @param callable(int):T $write
+     * @return T|array{row:array<string,mixed>,created:false}
+     */
+    private function withPayrollChannelReservation(array $scope, callable $write, bool $enqueue = false): mixed
+    {
+        if (!PayrollDispatchGate::coversVrepIsdsOutbox($scope)) {
+            return $write(0);
+        }
+
+        $supplierId = (int) $scope['supplier_id'];
+        $environment = (string) $scope['environment'];
+        $artifactId = (int) $scope['artifact_id'];
+        $lookup = $this->db->pdo()->prepare(
+            'SELECT submission_id FROM payroll_submission_artifacts
+              WHERE supplier_id = ? AND environment = ? AND id = ?',
+        );
+        $lookup->execute([$supplierId, $environment, $artifactId]);
+        $submissionId = (int) $lookup->fetchColumn();
+        if ($submissionId <= 0) {
+            throw new SubmissionChannelException('payroll_artifact_context_missing', 'Mzdový podklad nemá autoritativní vazbu na evidované podání.', 409);
+        }
+
+        $submissions = new PayrollSubmissionRepository($this->db);
+        $attempts = new PayrollSubmissionTransportAttemptRepository($this->db);
+
+        return $submissions->transaction(function () use (
+            $submissions, $attempts, $scope, $write, $enqueue, $supplierId, $environment, $artifactId, $submissionId,
+        ): mixed {
+            $submission = $submissions->lockSubmission($supplierId, $submissionId);
+            if ($submission === null || $submission['environment'] !== $environment || $submission['status'] === 'cancelled_in_time') {
+                throw new SubmissionChannelException('payroll_submission_not_ready', 'Mzdové podání bylo zrušeno nebo už není dostupné.', 409);
+            }
+            foreach ($attempts->listForSubmission($supplierId, $environment, $submissionId, forUpdate: true) as $attempt) {
+                if ($attempt['channel'] === 'vrep_apep' && !PayrollDispatchGate::attemptAllowsRetry($attempt)) {
+                    throw new SubmissionChannelException(
+                        'payroll_isds_vrep_dispatched',
+                        PayrollDispatchGate::possiblyDeliveredReason($attempt)
+                            ?? 'Podání už odešlo přes VREP. Výsledek ověřte v historii odeslání.',
+                        409,
+                    );
+                }
+            }
+
+            if (!$enqueue) {
+                if ($this->knownMessageId($supplierId, (int) $scope['id']) !== null) {
+                    throw new SubmissionChannelException(
+                        'payroll_isds_already_sent',
+                        'K této zprávě už je doložené ID odeslané zprávy. Výsledek ověřte v odchozí frontě.',
+                        409,
+                    );
+                }
+                if ($submissions->hasActiveIsdsOutbox(
+                    $supplierId, $environment, $submissionId,
+                    forUpdate: true, includeIsdsEvidence: true, exceptOutboxId: (int) $scope['id'],
+                )) {
+                    throw new SubmissionChannelException(
+                        'payroll_isds_already_queued',
+                        'K podání už je evidovaná jiná odchozí zpráva. Stav ověřte u původní zprávy.',
+                        409,
+                    );
+                }
+
+                return $write(0);
+            }
+            $latest = $this->db->pdo()->prepare(
+                'SELECT id, recipient_id, artifact_sha256, dispatch_state FROM submission_outbox
+                  WHERE supplier_id = ? AND environment = ? AND channel = "isds"
+                    AND artifact_kind = "payroll_submission" AND artifact_id = ?
+                  ORDER BY id DESC LIMIT 1 FOR UPDATE',
+            );
+            $latest->execute([$supplierId, $environment, $artifactId]);
+            $previous = $latest->fetch(PDO::FETCH_ASSOC);
+            if ($submissions->hasActiveIsdsOutbox($supplierId, $environment, $submissionId, forUpdate: true, includeIsdsEvidence: true)) {
+                if ($previous !== false
+                    && !in_array($previous['dispatch_state'], ['failed', 'cancelled'], true)
+                    && (int) $previous['recipient_id'] === (int) $scope['recipient_id']
+                    && hash_equals($previous['artifact_sha256'], $scope['artifact_sha256'])
+                ) {
+                    $active = $this->find($supplierId, (int) $previous['id']);
+                    if ($active !== null) {
+                        return ['row' => $active, 'created' => false];
+                    }
+                }
+                throw new SubmissionChannelException(
+                    'payroll_isds_already_queued',
+                    'Podání už má zprávu v odchozí frontě. Stav ověřte u původní zprávy.',
+                    409,
+                );
+            }
+
+            return $write($previous === false ? 0 : (int) $previous['id']);
+        });
+    }
+
+    /** @param callable():?array<string,mixed> $claim @return ?array<string,mixed> */
+    private function claimWithPayrollReservation(int $supplierId, int $id, callable $claim): ?array
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT id, supplier_id, environment, channel, agenda_code, artifact_kind, artifact_id, last_error_code
+               FROM submission_outbox
+              WHERE supplier_id = ? AND id = ? AND channel = "isds" AND artifact_kind = "payroll_submission"',
+        );
+        $statement->execute([$supplierId, $id]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) {
+            return $claim();
+        }
+
+        if (($row['last_error_code'] ?? null) === 'verified_not_sent' && PayrollDispatchGate::coversVrepIsdsOutbox($row)) {
+            return null;
+        }
+
+        return $this->withPayrollChannelReservation($row, $claim);
     }
 
     /** @return array<string,mixed>|null */
@@ -405,6 +540,15 @@ final class SubmissionOutboxRepository
      */
     public function claimForSending(int $supplierId, int $id, int $confirmedBy, ?string $isdsSenderBoxId = null, bool $refuseAfterGateway = false): ?array
     {
+        return $this->claimWithPayrollReservation(
+            $supplierId,
+            $id,
+            fn (): ?array => $this->claimForSendingLocked($supplierId, $id, $confirmedBy, $isdsSenderBoxId, $refuseAfterGateway),
+        );
+    }
+
+    private function claimForSendingLocked(int $supplierId, int $id, int $confirmedBy, ?string $isdsSenderBoxId = null, bool $refuseAfterGateway = false): ?array
+    {
         $this->assertAvailable();
         $stmt = $this->db->pdo()->prepare(
             'UPDATE ' . self::TABLE . ' o
@@ -588,6 +732,15 @@ final class SubmissionOutboxRepository
      */
     public function claimForManualSending(int $supplierId, int $id, int $confirmedBy): ?array
     {
+        return $this->claimWithPayrollReservation(
+            $supplierId,
+            $id,
+            fn (): ?array => $this->claimForManualSendingLocked($supplierId, $id, $confirmedBy),
+        );
+    }
+
+    private function claimForManualSendingLocked(int $supplierId, int $id, int $confirmedBy): ?array
+    {
         $this->assertAvailable();
         $stmt = $this->db->pdo()->prepare(
             'UPDATE ' . self::TABLE . '
@@ -620,6 +773,15 @@ final class SubmissionOutboxRepository
      * @return array<string,mixed>|null null, když už řádek `ready` není
      */
     public function claimForGatewaySending(int $supplierId, int $id, int $confirmedBy): ?array
+    {
+        return $this->claimWithPayrollReservation(
+            $supplierId,
+            $id,
+            fn (): ?array => $this->claimForGatewaySendingLocked($supplierId, $id, $confirmedBy),
+        );
+    }
+
+    private function claimForGatewaySendingLocked(int $supplierId, int $id, int $confirmedBy): ?array
     {
         $this->assertAvailable();
         $stmt = $this->db->pdo()->prepare(
@@ -787,8 +949,28 @@ final class SubmissionOutboxRepository
                          WHERE g.supplier_id = o.supplier_id AND g.outbox_id = o.id
                            AND (g.state = 'approved' OR g.concept_dm_id IS NOT NULL OR (" . IsdsGatewaySessionRepository::LIVE_SQL . '))))';
 
+    private const PAYROLL_NOT_SENT_RESOLVABLE_SQL = self::NOT_SENT_RESOLVABLE_SQL
+        . " AND o.sent_at IS NULL AND o.receipt_document_id IS NULL
+            AND (o.dispatch_mode = 'gateway' OR o.confirmed_at <= NOW() - INTERVAL 15 MINUTE)";
+
+    /** @param list<int> $ids @return array<int,true> */
+    public function unresolvedPayrollMessages(int $supplierId, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $statement = $this->db->pdo()->prepare(
+            "SELECT o.id FROM submission_outbox o WHERE o.supplier_id = ? AND o.id IN ($marks) AND "
+                . self::PAYROLL_NOT_SENT_RESOLVABLE_SQL,
+        );
+        $statement->execute([$supplierId, ...$ids]);
+
+        return array_fill_keys(array_map(intval(...), $statement->fetchAll(PDO::FETCH_COLUMN)), true);
+    }
+
     /** @return array<string,mixed>|null null = zprávu takto uzavřít nejde nebo se mezitím změnila */
-    public function resolveAsNotSent(int $supplierId, int $id, string $message, int $expectedVersion): ?array
+    public function resolveAsNotSent(int $supplierId, int $id, string $message, int $expectedVersion, bool $payroll = false): ?array
     {
         $row = $this->find($supplierId, $id);
         if ($row === null || $row['row_version'] !== $expectedVersion || $row['dispatch_state'] === 'ready') {
@@ -799,7 +981,8 @@ final class SubmissionOutboxRepository
                 SET o.confirmed_by = COALESCE(o.confirmed_by, ' . IsdsGatewaySessionRepository::LEGACY_CONCEPT_USER_SQL . '),
                     o.confirmed_at = ?, o.dispatch_mode = ?, o.dispatch_state = \'failed\', o.failed_at = NOW(),
                     o.last_error_code = \'verified_not_sent\', o.last_error_message = ?, o.row_version = o.row_version + 1
-              WHERE o.supplier_id = ? AND o.id = ? AND o.row_version = ? AND ' . self::NOT_SENT_RESOLVABLE_SQL
+              WHERE o.supplier_id = ? AND o.id = ? AND o.row_version = ? AND '
+                . ($payroll ? self::PAYROLL_NOT_SENT_RESOLVABLE_SQL : self::NOT_SENT_RESOLVABLE_SQL)
         );
         $stmt->execute([$row['confirmed_at'], $row['dispatch_mode'], mb_substr($message, 0, 500), $supplierId, $id, $expectedVersion]);
 

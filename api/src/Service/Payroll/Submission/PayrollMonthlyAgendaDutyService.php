@@ -9,6 +9,7 @@ use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissi
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthNotificationDeadlinePolicy;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzDeadlinePolicy;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSubmissionBridgeService;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 
 /**
  * MĚSÍČNÍ AGENDOVÉ POVINNOSTI, KTERÉ JEŠTĚ NEMAJÍ ZALOŽENÉ PODÁNÍ.
@@ -232,12 +233,8 @@ final readonly class PayrollMonthlyAgendaDutyService
     /**
      * Jedno měsíční hlášení zaměstnavatele za běh.
      *
-     * Podává se za REGISTRACI u OSSZ, takže běh přes víc účtáren zmrazí víc
-     * podání ({@see JmhzSubmissionBridgeService::runReference()}). Přehled
-     * o tom mluví jako o JEDNÉ povinnosti: seznam registrací zná až náhled
-     * PVPOJ nad revizí a tahat ho do čtecí cesty přehledu by znamenalo
-     * sestavovat sociální výsledek pokaždé, co se panel otevře. Rozpad na
-     * účtárny řeší až obrazovka JMHZ.
+     * Povinnost běhu je evidovaná, až když existuje řádek za každou jeho
+     * registraci u ČSSZ. Rozsah účtáren pochází ze schválené revize.
      *
      * @param array{run_id:int,revision_id:int,person_count:int,insurer_codes:list<string>} $run
      * @return array<string,mixed>|null
@@ -265,7 +262,7 @@ final readonly class PayrollMonthlyAgendaDutyService
             $window->dueOn,
             $window->calendarBasis,
             $window->rulesetId,
-        );
+        ) + ['office_ids' => $run['office_ids'] ?? []];
     }
 
     /**
@@ -352,10 +349,8 @@ final readonly class PayrollMonthlyAgendaDutyService
     }
 
     /**
-     * Řádek evidence pokrývá povinnost, když sedí agenda a — u zdravotní
-     * agendy — i pojišťovna. `subject_reference` u JMHZ nese navíc účtárnu
-     * (`payroll_run:8:office:4`), takže se porovnává jen PŘEDPONA běhu; jinak
-     * by se povinnost hlásila znovu vedle už založeného podání.
+     * Hlášení musí být evidované za všechny účtárny běhu. Samostatnou
+     * povinnost přehledu o platbě pokrývá pouze stejná pojišťovna a běh.
      *
      * @param array<string,mixed> $duty
      * @param list<array{agenda_code:string,subject_reference:string}> $registered
@@ -366,6 +361,35 @@ final readonly class PayrollMonthlyAgendaDutyService
         $runPrefix = 'payroll_run:' . $duty['run_id'];
         $insurerCode = $duty['insurer_code'];
 
+        if ($agendaCode === JmhzSubmissionBridgeService::AGENDA_CODE) {
+            $references = [];
+            foreach ($registered as $row) {
+                if (JmhzSpecVersion::canonicalAgendaCode($row['agenda_code']) === $agendaCode) {
+                    $references[$row['subject_reference']] = true;
+                }
+            }
+            $officeIds = $duty['office_ids'];
+            if (count($officeIds) <= 1 && isset($references[$runPrefix])) {
+                return true;
+            }
+            if ($officeIds === []) {
+                foreach (array_keys($references) as $reference) {
+                    if (str_starts_with($reference, $runPrefix . ':office:')) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+            foreach ($officeIds as $officeId) {
+                if (!isset($references[JmhzSubmissionBridgeService::runReference((int) $duty['run_id'], $officeId)])) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         foreach ($registered as $row) {
             if ((string) $row['agenda_code'] !== $agendaCode) {
                 continue;
@@ -375,9 +399,6 @@ final readonly class PayrollMonthlyAgendaDutyService
                 && !str_starts_with($reference, $runPrefix . ':')
             ) {
                 continue;
-            }
-            if ($insurerCode === null) {
-                return true;
             }
             $parts = explode(':', $reference);
             if (end($parts) === $insurerCode) {

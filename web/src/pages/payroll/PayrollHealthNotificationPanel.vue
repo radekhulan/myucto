@@ -13,7 +13,7 @@
  * Filtry i stránkování jsou serverové. Půl na půl (filtr u sebe, stránka na
  * serveru) by znamenalo, že počet nahoře popisuje jiný seznam než tabulka.
  */
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { usePayrollServerMessage } from './payrollServerMessage'
@@ -29,6 +29,7 @@ import {
   type HealthPreparedOverview,
   type HealthPreparedBulkNotification,
   type HealthIsdsEnqueueResult,
+  type HealthIsdsTarget,
   type HealthUnresolvedEmployment,
 } from '@/api/payrollHealthNotifications'
 import {
@@ -37,6 +38,7 @@ import {
   type PayrollSubmissionDetail,
 } from '@/api/payroll'
 import { useAuthStore } from '@/stores/auth'
+import { useSupplierStore } from '@/stores/supplier'
 import { navigateFullPage } from '@/workspace/fullPageNavigation'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import ColumnPicker from '@/components/ui/ColumnPicker.vue'
@@ -86,6 +88,8 @@ defineProps<{ embedded?: boolean }>()
 const { errorMessage: serverErrorMessage, reasonText } = usePayrollServerMessage()
 const { submissionStatusLabel } = usePayrollLabels()
 const auth = useAuthStore()
+const supplier = useSupplierStore()
+const supplierId = computed(() => supplier.currentSupplierId)
 const tbl = useTablePrefs('payroll-health-notifications', COLUMNS)
 const {
   request: sendConfirmRequest,
@@ -111,12 +115,6 @@ const period = defineModel<string>('period', { default: '' })
  */
 const environment = defineModel<'production' | 'test'>('environment', { default: 'production' })
 useSubmissionEnvironment(environment)
-watch(environment, () => {
-  prepared.value = null
-  preparedBulk.value = null
-  isdsResult.value = null
-  isdsBulkResult.value = null
-})
 if (period.value === '') {
   period.value = typeof routedPeriod === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(routedPeriod)
     ? routedPeriod
@@ -124,11 +122,13 @@ if (period.value === '') {
 }
 const routedInsurer = route?.query?.insurer
 const routedEmployment = route?.query?.employment
+const routedEmployee = route?.query?.employee
 const routedKind = route?.query?.kind
 const filterInsurer = ref<string | null>(typeof routedInsurer === 'string' && /^\d{3}$/.test(routedInsurer) ? routedInsurer : null)
 const filterKind = ref<HealthDutyKind | null>(typeof routedKind === 'string' && DUTY_KINDS.includes(routedKind as HealthDutyKind) ? routedKind as HealthDutyKind : null)
 const filterEmployment = ref<number | undefined>(typeof routedEmployment === 'string' && /^[1-9]\d{0,14}$/.test(routedEmployment) ? Number(routedEmployment) : undefined)
-let preselectEmployment = route?.query?.hoz === '1' && filterEmployment.value !== undefined
+const filterEmployee = ref<number | undefined>(typeof routedEmployee === 'string' && /^[1-9]\d{0,14}$/.test(routedEmployee) ? Number(routedEmployee) : undefined)
+let preselectEmployment = route?.query?.hoz === '1' && (filterEmployment.value !== undefined || filterEmployee.value !== undefined)
 const filterReported = ref<'all' | 'employer' | 'insured'>('all')
 const filterUndocumented = ref(false)
 
@@ -271,6 +271,7 @@ const undocumentedKinds = computed(() => {
 const filtersActive = computed(() =>
   filterInsurer.value !== null
   || filterEmployment.value !== undefined
+  || filterEmployee.value !== undefined
   || filterKind.value !== null
   || filterReported.value !== 'all'
   || filterUndocumented.value,
@@ -301,7 +302,8 @@ const preparedChannel = computed(() => {
 
 const canQueueIsds = computed(() => Boolean(
   canWrite.value
-  && prepared.value?.schema_validated
+  && prepared.value?.environment === 'production'
+  && prepared.value.schema_validated
   && prepared.value.status === 'ready'
   && preparedChannel.value
   && preparedChannel.value.isds_attachment_format !== 'none'
@@ -320,7 +322,8 @@ const preparedBulkChannel = computed(() => {
  */
 const canQueueBulkIsds = computed(() => Boolean(
   canWrite.value
-  && preparedBulk.value?.schema_validated
+  && preparedBulk.value?.environment === 'production'
+  && preparedBulk.value.schema_validated
   && preparedBulk.value.status === 'ready'
   && preparedBulkChannel.value
   && preparedBulkChannel.value.isds_attachment_format !== 'none'
@@ -349,6 +352,7 @@ async function load() {
       insurer_code: filterInsurer.value,
       kind: filterKind.value,
       employment_id: filterEmployment.value,
+      ...(filterEmployee.value === undefined ? {} : { employee_id: filterEmployee.value }),
       environment: environment.value,
       reported: filterReported.value === 'all'
         ? null
@@ -380,11 +384,16 @@ async function load() {
   }
 }
 
+let capabilitySequence = 0
 async function loadCapability() {
+  const sequence = ++capabilitySequence
   try {
-    capability.value = await payrollHealthNotificationApi.capability()
+    const result = await payrollHealthNotificationApi.capability()
+    if (sequence !== capabilitySequence) return
+    capability.value = result
     capabilityFailed.value = false
   } catch {
+    if (sequence !== capabilitySequence) return
     // Přiznání „tohle modul neumí" se nesmí ztratit jen proto, že se
     // nenačetlo. Bez kapability se panel omezení NESCHOVÁ, jen řekne,
     // že je nedokázal načíst.
@@ -392,10 +401,15 @@ async function loadCapability() {
   }
 }
 
+let runSequence = 0
 async function loadRuns() {
+  const sequence = ++runSequence
   try {
-    runs.value = await payrollApi.runs(period.value)
+    const result = await payrollApi.runs(period.value)
+    if (sequence !== runSequence) return
+    runs.value = result
   } catch {
+    if (sequence !== runSequence) return
     runs.value = []
   }
   // Ruční sestavení se otevírá s NEJNOVĚJŠÍ schválenou revizí období —
@@ -416,27 +430,59 @@ function goToPage(nextPage: number) {
 function resetFilters() {
   filterInsurer.value = null
   filterEmployment.value = undefined
+  filterEmployee.value = undefined
   filterKind.value = null
   filterReported.value = 'all'
   filterUndocumented.value = false
 }
 
+let overviewSequence = 0
+let bulkSequence = 0
+
+function targetFor(result: HealthPreparedOverview | HealthPreparedBulkNotification): HealthIsdsTarget {
+  const { supplier_id, environment, period, agenda_code, revision_id } = result
+  return { supplier_id, environment, period, agenda_code, ...(revision_id === undefined ? {} : { revision_id }) }
+}
+
+function matchesTarget(result: HealthPreparedOverview | HealthPreparedBulkNotification, target: HealthIsdsTarget, insurer: string) {
+  return result.supplier_id === target.supplier_id && result.environment === target.environment
+    && result.period === target.period && result.agenda_code === target.agenda_code
+    && result.revision_id === target.revision_id && result.insurer_code === insurer
+}
+
 async function prepare() {
-  if (prepareRevisionId.value === null || prepareInsurer.value === null) return
+  const revision = prepareRevisionId.value
+  const insurer = prepareInsurer.value
+  if (!canPrepare.value || revision === null || insurer === null) return
+  const run = runs.value.find(item => item.revision_id === revision)
+  if (!run) return
+  const sequence = ++overviewSequence
+  const target: HealthIsdsTarget = {
+    supplier_id: supplierId.value,
+    environment: environment.value,
+    period: run.period_start.slice(0, 7),
+    agenda_code: 'PPZ_2026',
+    revision_id: revision,
+  }
   prepareError.value = ''
   downloadError.value = ''
   isdsError.value = ''
   isdsResult.value = null
   isdsGateway.value = null
+  isdsBusy.value = false
+  isdsMobileKeySent.value = false
   prepared.value = null
   preparing.value = true
   try {
-    prepared.value = await payrollHealthNotificationApi.preparePaymentOverview(
-      prepareRevisionId.value,
-      prepareInsurer.value,
-      environment.value,
-    )
+    const result = await payrollHealthNotificationApi.preparePaymentOverview(revision, insurer, target.environment)
+    if (sequence !== overviewSequence) return
+    if (!matchesTarget(result, target, insurer)) {
+      prepareError.value = t('payroll.health_notifications.prepare.scope_mismatch')
+      return
+    }
+    prepared.value = result
   } catch (exception) {
+    if (sequence !== overviewSequence) return
     // Konkrétní věta ze serveru, ne „nepodařilo se". Doména jich vydává celou
     // řadu (haléře v pojistném, chybějící IČO, neznámý kód pojišťovny) a
     // každá vede k jinému kroku.
@@ -446,12 +492,20 @@ async function prepare() {
       t('payroll.health_notifications.prepare.failed'),
     )
   } finally {
-    preparing.value = false
+    if (sequence === overviewSequence) preparing.value = false
   }
 }
 
 async function prepareBulk(correction = false, confirmAddressReview = false) {
-  if (!canPrepareBulk.value || prepareBulkInsurer.value === null) return
+  const insurer = prepareBulkInsurer.value
+  if (!canPrepareBulk.value || insurer === null) return
+  const sequence = ++bulkSequence
+  const target: HealthIsdsTarget = {
+    supplier_id: supplierId.value,
+    environment: environment.value,
+    period: period.value,
+    agenda_code: 'HOZ_2026',
+  }
   const ids = [...selectedDuties.value.keys()]
   prepareBulkError.value = ''
   bulkCorrectionAvailable.value = false
@@ -460,20 +514,28 @@ async function prepareBulk(correction = false, confirmAddressReview = false) {
   isdsBulkError.value = ''
   isdsBulkResult.value = null
   isdsBulkGateway.value = null
+  isdsBulkBusy.value = false
   isdsBulkMobileKeySent.value = false
   preparedBulk.value = null
   preparingBulk.value = true
   try {
-    preparedBulk.value = await payrollHealthNotificationApi.prepareBulkNotification(
-      period.value,
-      prepareBulkInsurer.value,
-      environment.value,
+    const result = await payrollHealthNotificationApi.prepareBulkNotification(
+      target.period,
+      insurer,
+      target.environment,
       correction,
       ids,
       confirmAddressReview,
     )
+    if (sequence !== bulkSequence) return
+    if (!matchesTarget(result, target, insurer)) {
+      prepareBulkError.value = t('payroll.health_notifications.prepare.scope_mismatch')
+      return
+    }
+    preparedBulk.value = result
     void load()
   } catch (exception) {
+    if (sequence !== bulkSequence) return
     // HOZ za období už odešlo s jiným číslem pojištěnce: opravné HOZ (X + P)
     // se sestaví až na výslovné potvrzení účetní.
     const code = apiErrorCode(exception)
@@ -487,7 +549,7 @@ async function prepareBulk(correction = false, confirmAddressReview = false) {
       t('payroll.health_notifications.prepare_bulk.failed'),
     )
   } finally {
-    preparingBulk.value = false
+    if (sequence === bulkSequence) preparingBulk.value = false
   }
 }
 
@@ -499,6 +561,7 @@ async function downloadBulk(format: 'xml' | 'pdf' = 'xml') {
   try {
     const artifactId = format === 'pdf' ? result.pdf_artifact_id : result.artifact_id
     const detail = await payrollApi.submissionDetail(result.submission_id)
+    if (preparedBulk.value !== result) return
     const artifact = detail.artifacts.find(candidate => candidate.id === artifactId)
     if (!artifact) {
       downloadBulkError.value = t('payroll.health_notifications.prepare.artifact_missing')
@@ -506,6 +569,7 @@ async function downloadBulk(format: 'xml' | 'pdf' = 'xml') {
     }
     await payrollApi.downloadSubmissionArtifact(result.submission_id, artifact)
   } catch (exception) {
+    if (preparedBulk.value !== result) return
     downloadBulkError.value = serverErrorMessage(
       exception,
       t('payroll.health_notifications.prepare_bulk.download_failed'),
@@ -518,11 +582,13 @@ async function downloadBulk(format: 'xml' | 'pdf' = 'xml') {
 async function enqueueIsds() {
   const result = prepared.value
   if (!result || !canQueueIsds.value) return
+  const sequence = overviewSequence
+  const target = targetFor(result)
   const confirmed = await confirmProductionSend(
-    environment.value,
-    t('payroll.production_send.health_overview', { insurer: result.insurer_code }),
+    target.environment,
+    t('payroll.production_send.health_overview', { insurer: result.insurer_code, period: formatPeriod(result.period) }),
   )
-  if (!confirmed) return
+  if (!confirmed || sequence !== overviewSequence || !canQueueIsds.value) return
   isdsError.value = ''
   isdsResult.value = null
   isdsGateway.value = null
@@ -531,12 +597,16 @@ async function enqueueIsds() {
     const queued = await payrollHealthNotificationApi.enqueuePaymentOverviewIsds(
       result.submission_id,
       result.insurer_code,
+      target,
     )
+    if (sequence !== overviewSequence) return
     isdsResult.value = queued
     if (queued.transport.automatic) {
       try {
-        isdsGateway.value = await dataBoxApi.gatewayStartPayroll(queued.outbox_id)
+        const gateway = await dataBoxApi.gatewayStartPayroll(queued.outbox_id)
+        if (sequence === overviewSequence) isdsGateway.value = gateway
       } catch (exception) {
+        if (sequence !== overviewSequence) return
         isdsError.value = serverErrorMessage(
           exception,
           t('payroll.health_notifications.prepare.gateway_failed'),
@@ -544,23 +614,26 @@ async function enqueueIsds() {
       }
     }
   } catch (exception) {
+    if (sequence !== overviewSequence) return
     isdsError.value = serverErrorMessage(
       exception,
       t('payroll.health_notifications.prepare.isds_failed'),
     )
   } finally {
-    isdsBusy.value = false
+    if (sequence === overviewSequence) isdsBusy.value = false
   }
 }
 
 async function enqueueBulkIsds() {
   const result = preparedBulk.value
   if (!result || !canQueueBulkIsds.value) return
+  const sequence = bulkSequence
+  const target = targetFor(result)
   const confirmed = await confirmProductionSend(
-    environment.value,
-    t('payroll.production_send.health_bulk', { insurer: result.insurer_code }),
+    target.environment,
+    t('payroll.production_send.health_bulk', { insurer: result.insurer_code, period: formatPeriod(result.period) }),
   )
-  if (!confirmed) return
+  if (!confirmed || sequence !== bulkSequence || !canQueueBulkIsds.value) return
   isdsBulkError.value = ''
   isdsBulkResult.value = null
   isdsBulkGateway.value = null
@@ -570,12 +643,16 @@ async function enqueueBulkIsds() {
     const queued = await payrollHealthNotificationApi.enqueueBulkNotificationIsds(
       result.submission_id,
       result.insurer_code,
+      target,
     )
+    if (sequence !== bulkSequence) return
     isdsBulkResult.value = queued
     if (queued.transport.automatic) {
       try {
-        isdsBulkGateway.value = await dataBoxApi.gatewayStartPayroll(queued.outbox_id)
+        const gateway = await dataBoxApi.gatewayStartPayroll(queued.outbox_id)
+        if (sequence === bulkSequence) isdsBulkGateway.value = gateway
       } catch (exception) {
+        if (sequence !== bulkSequence) return
         isdsBulkError.value = serverErrorMessage(
           exception,
           t('payroll.health_notifications.prepare.gateway_failed'),
@@ -583,12 +660,13 @@ async function enqueueBulkIsds() {
       }
     }
   } catch (exception) {
+    if (sequence !== bulkSequence) return
     isdsBulkError.value = serverErrorMessage(
       exception,
       t('payroll.health_notifications.prepare.isds_failed'),
     )
   } finally {
-    isdsBulkBusy.value = false
+    if (sequence === bulkSequence) isdsBulkBusy.value = false
   }
 }
 
@@ -656,6 +734,7 @@ async function downloadArtifact() {
     const detail: PayrollSubmissionDetail = await payrollApi.submissionDetail(
       result.submission_id,
     )
+    if (prepared.value !== result) return
     const artifact = (artifactId !== undefined
       ? detail.artifacts.find(candidate => candidate.id === artifactId)
       : undefined)
@@ -671,6 +750,7 @@ async function downloadArtifact() {
       artifact,
     )
   } catch (exception) {
+    if (prepared.value !== result) return
     downloadError.value = serverErrorMessage(
       exception,
       t('payroll.health_notifications.prepare.download_failed'),
@@ -730,39 +810,69 @@ const actions = computed<ActionItem[]>(() => [
 // Změna období nebo filtru mění obsah seznamu, takže stránka musí zpět na
 // začátek — jinak by se na straně 3 zobrazilo prázdno u seznamu o dvou
 // stránkách a vypadalo by to jako „nic k podání".
-watch([period, filterInsurer, filterKind, filterReported, filterUndocumented, filterEmployment, environment], () => {
+watch([period, filterInsurer, filterKind, filterReported, filterUndocumented, filterEmployment, filterEmployee, environment, supplierId], () => {
   offset.value = 0
   void load()
 })
-watch([period, environment], () => selectedDuties.value.clear())
-watch(() => Array.from(selectedDuties.value.keys()), () => {
-  if (bulkAddressReview.value) {
-    bulkAddressReview.value = null
-    prepareBulkError.value = ''
-  }
-})
+
+watch([period, supplierId], () => {
+  runs.value = []
+  prepareRevisionId.value = null
+  synchronizedObligationCount.value = null
+  obligationSyncError.value = ''
+  void loadRuns()
+}, { flush: 'sync' })
+watch(supplierId, () => {
+  capability.value = null
+  items.value = []
+  void loadCapability()
+}, { flush: 'sync' })
+watch([period, environment, supplierId], () => selectedDuties.value.clear(), { flush: 'sync' })
 watch(prepareBulkInsurer, insurer => {
   for (const [id, item] of selectedDuties.value) {
     if (item.insurer_code !== insurer) selectedDuties.value.delete(id)
   }
-  preparedBulk.value = null
-})
-watch(period, () => {
+}, { flush: 'sync' })
+watch([period, environment, supplierId, prepareRevisionId, prepareInsurer], () => {
+  overviewSequence++
   prepared.value = null
+  preparing.value = false
+  isdsBusy.value = false
   isdsResult.value = null
-  isdsError.value = ''
   isdsGateway.value = null
-  prepareRevisionId.value = null
-  synchronizedObligationCount.value = null
-  obligationSyncError.value = ''
+  isdsMobileKeySent.value = false
+  prepareError.value = ''
+  downloadError.value = ''
+  isdsError.value = ''
+  payerFix.value = null
+}, { flush: 'sync' })
+watch([period, environment, supplierId, prepareBulkInsurer, () => [...selectedDuties.value.keys()]], () => {
+  bulkSequence++
   preparedBulk.value = null
+  preparingBulk.value = false
+  isdsBulkBusy.value = false
+  isdsBulkResult.value = null
+  isdsBulkGateway.value = null
+  isdsBulkMobileKeySent.value = false
+  bulkAddressReview.value = null
+  bulkCorrectionAvailable.value = false
   prepareBulkError.value = ''
   downloadBulkError.value = ''
-  void loadRuns()
+  isdsBulkError.value = ''
+  bulkPayerFix.value = null
+}, { flush: 'sync' })
+
+onBeforeUnmount(() => {
+  settleSendConfirm(false)
+  overviewSequence++
+  bulkSequence++
+  loadSequence++
+  runSequence++
+  capabilitySequence++
 })
 
 const bulkSection = ref<HTMLElement | null>(null)
-const detailsOpen = ref(filterInsurer.value !== null || filterEmployment.value !== undefined)
+const detailsOpen = ref(filtersActive.value)
 
 async function showBulkSection() {
   detailsOpen.value = true
@@ -1441,6 +1551,9 @@ onMounted(() => {
                 name: isdsResult.recipient.name,
                 id: isdsResult.recipient.box_id,
               }) }}
+            </p>
+            <p v-if="isdsResult.attachment.review_required" class="mt-2 text-sm text-warning-800 dark:text-warning-200">
+              {{ t('databox.outbox.healthOverviewAttachmentReview') }}
             </p>
             <p v-if="isdsMobileKeySent" class="mt-2 font-semibold">
               {{ t('databox.outbox.mobileKey.sent') }}

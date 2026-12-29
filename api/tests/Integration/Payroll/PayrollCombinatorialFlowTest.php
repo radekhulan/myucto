@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Action\Payroll\PayrollDependantAction;
+use MyInvoice\Repository\AccountingModeRepository;
 use MyInvoice\Repository\Payroll\PayrollComponentJmhzMappingRepository;
 use MyInvoice\Repository\Payroll\PayrollDiscountIntentRepository;
 use MyInvoice\Repository\Payroll\PayrollEmploymentRepository;
 use MyInvoice\Repository\Payroll\PayrollPersonStatutoryEvidenceRepository;
+use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Submission\Eldp\EldpStatementService;
 use MyInvoice\Service\Payroll\Submission\Eldp\EldpValidationException;
@@ -119,6 +121,90 @@ final class PayrollCombinatorialFlowTest extends TestCase
         foreach ($all as $index => $combination) {
             yield sprintf('%02d %s', $index, PayrollCombinatorialScenarios::id($combination)) => [$combination, $index];
         }
+    }
+
+    public function testOneEmployeeWithHppDppAndDpcHasOneTaxCreditAndThreeInsuredForms(): void
+    {
+        $this->container->get(AccountingModeRepository::class)->record($this->supplierId, '2026-01-01', 'double_entry');
+        $this->db->pdo()->prepare(
+            'INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status)
+             VALUES (?, 2026, "2026-01-01", "2026-12-31", "open")',
+        )->execute([$this->supplierId]);
+        $this->container->get(ChartOfAccountsSeeder::class)->seedForSupplier($this->supplierId);
+        $person = $this->createEmployment(
+            $this->officeId, 'Petra Testovací', ++$this->sequence,
+            'hpp', 'employment', 40, 10000, true, self::PERIOD_START,
+        );
+        $this->completeJmhzEmployment($person);
+        $this->assignJmhzIdentity($person, self::syntheticOic(1), self::syntheticPpv(1));
+        $this->publishShifts($person['employment_id'], self::workdays(self::PERIOD));
+        $this->createApprovedAverage($person['employment_id'], 3);
+        $this->startOn($person['employment_id'], self::PERIOD_START);
+        $relations = [
+            [$person, 42000, self::workdays(self::PERIOD), 480],
+            [$this->hireAgreement($person, true), 15000, ['2026-07-04', '2026-07-11'], 240],
+            [$this->hireAgreement($person, true, 'dpc'), 8000, ['2026-07-18', '2026-07-25'], 240],
+        ];
+        foreach ($relations as [$relation, $gross, $dates, $minutes]) {
+            $time = $this->approveTimeMonth($relation['employment_id'], self::PERIOD, $dates, dailyMinutes: $minutes);
+            self::assertSame(200, $time->getStatusCode(), (string) $time->getBody());
+            $this->createApprovedInput($relation, $this->baseComponentId, $gross * 100, 'gross-' . $relation['employment_id'], self::PERIOD_START);
+        }
+        $run = $this->runPayrollMonth(self::PERIOD_START, self::PAYDAY, $this->officeId, 'three-contracts');
+        self::assertSame([], [...$run['blockers'], ...$run['warnings']]);
+        $revisionId = (int) $run['approved']->revision['id'];
+        $net = $this->personResult($revisionId, 'net_pay', $person['employee_id']);
+        $attendance = $this->container->get(\MyInvoice\Repository\Payroll\PayrollAttendanceImportRepository::class)
+            ->runResultsForPeriod($this->supplierId, self::PERIOD_START);
+        self::assertSame('approved', $attendance['run']['revision_status']);
+        self::assertSame([$person['employee_id'] => 3], $attendance['employment_count']);
+        self::assertSame([$person['employee_id'] => 5028000], $attendance['net']);
+        foreach ($relations as [$relation, $gross]) {
+            self::assertSame($person['employee_id'], $attendance['employee_of'][$relation['employment_id']]);
+            self::assertSame($gross * 100, $attendance['gross'][$relation['employment_id']]);
+        }
+        foreach ([
+            'cash_income' => 65000, 'employee_social' => 4615, 'employee_health' => 2925,
+            'advance_tax' => 7180, 'withholding_tax' => 0, 'net_payable' => 50280,
+        ] as $key => $expected) {
+            self::assertSame($expected * 100, (int) $net[$key . '_minor_units'], $key);
+        }
+        $preparation = $this->prepareJmhz($revisionId, 'three-contracts');
+        self::assertSame('source_ready', $preparation['body']['readiness_status'] ?? null, CanonicalJson::encode($preparation['body']['issues'] ?? []));
+        $tested = $this->dryRunJmhz((int) $preparation['body']['id'], $this->officeId);
+        self::assertSame('dry_run_valid', $tested['body']['status'] ?? null, CanonicalJson::encode($tested['body']['blockers'] ?? []));
+        $xml = (string) preg_replace('/>\s+</', '><', $tested['body']['xml']);
+        $forms = $this->forms($xml);
+        self::assertCount(3, $forms);
+        foreach ($relations as [$relation, $gross]) {
+            self::assertSame((float) $gross, self::number($forms[self::syntheticPpvOf($relation)], 'vymerovaciZaklad'));
+        }
+        self::assertSame(1, substr_count($xml, '<form:zuctovanoCelkem>65000</form:zuctovanoCelkem>'));
+        self::assertSame(1, substr_count($xml, '<form:danZalohaPoSleve>7180</form:danZalohaPoSleve>'));
+        $people = $run['approved']->revision['result_snapshot']['people'];
+        self::assertCount(1, $people);
+        self::assertSame(5028000, $people[0]['payslip_document']['net_minor_units']);
+
+        $approved = $run['approved']->run;
+        $posted = $this->runs->post(
+            $this->supplierId, (int) $approved['id'], (int) $approved['row_version'], 'three-contracts-post', $this->actors[0],
+        );
+        self::assertSame('posted', $posted->run['status']);
+        $balances = $this->db->pdo()->prepare(
+            'SELECT LEFT(a.account_code, 3) AS account_group,
+                    SUM(IF(l.side = "debit", 1, -1) * l.amount * 100) AS balance
+               FROM journal_entry_lines l
+               JOIN chart_of_accounts a ON a.id = l.account_id
+              WHERE l.supplier_id = ? AND l.entry_id = ?
+              GROUP BY account_group',
+        );
+        $balances->execute([$this->supplierId, $posted->outcome->details['journal_entry_id']]);
+        $ledger = array_map('intval', $balances->fetchAll(\PDO::FETCH_KEY_PAIR));
+        self::assertSame(0, array_sum($ledger));
+        self::assertSame(6500000, $ledger[521]);
+        self::assertSame(-5028000, $ledger[331]);
+        self::assertSame(-718000, $ledger[342]);
+        self::assertSame(-754000, $ledger[336] + $ledger[524]);
     }
 
     /** @param array<string,string> $c */
@@ -743,15 +829,15 @@ final class PayrollCombinatorialFlowTest extends TestCase
      * @param array{employee_id:int,employment_id:int,name:string} $person
      * @return array{employee_id:int,employment_id:int,name:string}
      */
-    private function hireAgreement(array $person, bool $declaration): array
+    private function hireAgreement(array $person, bool $declaration, string $kind = 'dpp'): array
     {
         $sequence = ++$this->sequence;
         $agreement = $this->createEmployment(
             $this->officeId,
             $person['name'],
             $sequence,
-            'dpp',
-            'dpp',
+            $kind,
+            $kind,
             10,
             2_500,
             $declaration,

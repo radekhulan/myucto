@@ -30,6 +30,7 @@ use MyInvoice\Service\Submission\SubmissionArtifactValidator;
 use MyInvoice\Service\Submission\SubmissionChannelRegistry;
 use MyInvoice\Service\Submission\SubmissionOutboxService;
 use MyInvoice\Service\Validation\XmlSchemaValidator;
+use MyInvoice\Tests\Support\JmhzFrozenSubmissionFixture;
 use MyInvoice\Tests\Support\FakeIsdsGatewayClient;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\Group;
@@ -698,6 +699,62 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
         self::assertSame(['sent', 'gateway', 'DM-9000'], [$row['dispatch_state'], $row['dispatch_mode'], $row['external_message_id']]);
     }
 
+    public function testPayrollConceptIsReservedBeforeInsertionAndCanBeResolvedAfterItExpires(): void
+    {
+        $pdo = $this->db->pdo();
+        $submissionId = JmhzFrozenSubmissionFixture::freeze(
+            $pdo, $this->supplierId, '2026-07-01', str_repeat('e', 64), $this->userId, self::ENVIRONMENT,
+        );
+        $artifactId = JmhzFrozenSubmissionFixture::archiveXml(
+            $pdo, $this->supplierId, self::ENVIRONMENT, $submissionId, $this->artifactBytes,
+        );
+        $data = [
+            'supplier_id' => $this->supplierId, 'environment' => self::ENVIRONMENT, 'channel' => 'isds', 'agenda_code' => 'JMHZ25',
+            'recipient_id' => $this->recipientId, 'recipient_box_id' => 'abcdefg', 'subject' => 'Syntetické JMHZ',
+            'artifact_kind' => 'payroll_submission', 'artifact_id' => $artifactId, 'artifact_filename' => 'podani.xml',
+            'artifact_sha256' => hash('sha256', $this->artifactBytes), 'correlation_reference' => 'TEST-PAYROLL-GATEWAY',
+            'created_by' => $this->userId,
+        ];
+        $outboxId = (int) $this->outbox->enqueue($data, 'jmhz-gateway-reservation')['row']['id'];
+        $started = $this->service->start($this->supplierId, $outboxId, $this->userId);
+        $this->client->duringConcept = function () use ($outboxId): void {
+            $row = $this->outbox->find($this->supplierId, $outboxId);
+            self::assertSame(['sending', 'gateway'], [$row['dispatch_state'], $row['dispatch_mode']]);
+            $this->assertCode('submission_not_cancellable', fn () => $this->queue->cancel($this->supplierId, $outboxId));
+            $this->assertCode('isds_dispatch_not_resolvable', fn () => $this->queue->resolvePayrollAsNotSent(
+                $this->supplierId, self::ENVIRONMENT, $outboxId, 'Koncept ještě není ověřený.', $row['row_version'],
+            ));
+        };
+        $concept = $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-payroll');
+        self::assertSame('awaiting_approval', $concept['state']);
+        self::assertCount(1, $this->client->pushedConcepts);
+        $this->expireSession($started['session_id']);
+        $this->service->expireStaleSessions();
+        $session = $this->sessions->find($this->supplierId, $started['session_id']);
+        self::assertNotNull($session['concept_id']);
+        self::assertNull($session['concept_dm_id']);
+        $waiting = $this->outbox->find($this->supplierId, $outboxId);
+        $resolved = $this->queue->resolvePayrollAsNotSent(
+            $this->supplierId, self::ENVIRONMENT, $outboxId, 'Zpráva není mezi odeslanými a koncept vypršel.', $waiting['row_version'],
+        );
+        self::assertSame('failed', $resolved['dispatch_state']);
+        self::assertSame('verified_not_sent', $resolved['last_error_code']);
+        self::assertStringContainsString('koncept vypršel', $resolved['last_error_message']);
+        self::assertSame('expired', $session['state']);
+        $next = $this->outbox->enqueue(
+            array_replace($data, ['correlation_reference' => 'TEST-PAYROLL-GATEWAY-RETRY']),
+            'jmhz-gateway-reservation',
+        );
+        self::assertTrue($next['created']);
+        self::assertNotSame($outboxId, $next['row']['id']);
+        $this->client->conceptResolved = true;
+        $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-payroll-late');
+        self::assertSame('DM-9000', $this->outbox->knownMessageId($this->supplierId, $outboxId));
+        $this->assertCode('payroll_isds_already_queued', fn () => $this->outbox->claimForSending(
+            $this->supplierId, (int) $next['row']['id'], $this->userId,
+        ));
+    }
+
     #[\PHPUnit\Framework\Attributes\TestWith(['awaiting_approval'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['expired'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['approved'])]
@@ -1246,6 +1303,19 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
             {
                 $this->test->assertArtifactAllowed('resolve');
 
+                if ($artifactKind === 'payroll_submission') {
+                    return [
+                        'filename' => 'podani.xml',
+                        'mime' => 'application/xml',
+                        'bytes' => $this->test->currentArtifactBytes(),
+                        'authority' => [
+                            'kind' => 'payroll_submission', 'agenda_code' => 'JMHZ25', 'status' => 'ready',
+                            'environment' => $this->test->gatewayEnvironment(), 'direction' => 'outbound',
+                            'artifact_kind' => 'outbound_xml', 'xsd_version' => 'synthetic',
+                        ],
+                    ];
+                }
+
                 return [
                     'filename' => 'podani.xml',
                     'mime' => 'application/xml',
@@ -1277,6 +1347,11 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
         if ($this->rejectArtifactAt === $step) {
             throw new SubmissionChannelException($this->rejectArtifactWith, 'XML neodpovídá aktuálnímu finálnímu přiznání.', 409);
         }
+    }
+
+    public function gatewayEnvironment(): string
+    {
+        return self::ENVIRONMENT;
     }
 
     public function currentArtifactBytes(): string

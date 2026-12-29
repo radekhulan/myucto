@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { apiErrorMessage } from '@/api/errors'
@@ -8,6 +8,7 @@ import { dataBoxApi, type MobileKeyBatchItemResult } from '@/api/dataBox'
 import {
   payrollHealthNotificationApi,
   type HealthIsdsEnqueueResult,
+  type HealthIsdsTarget,
   type HealthPreparedOverview,
 } from '@/api/payrollHealthNotifications'
 import {
@@ -27,6 +28,7 @@ import DateInput from '@/components/ui/DateInput.vue'
 import PayrollSubmissionSubject from '@/components/payroll/PayrollSubmissionSubject.vue'
 import PayrollSubmissionManualAcceptance from '@/components/payroll/PayrollSubmissionManualAcceptance.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useSupplierStore } from '@/stores/supplier'
 import { navigateFullPage } from '@/workspace/fullPageNavigation'
 import EnvironmentSwitch from '@/components/ui/EnvironmentSwitch.vue'
 import { useSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
@@ -108,6 +110,7 @@ const environment = defineModel<PayrollRegzelEnvironment>('environment', {
 })
 const { testAllowed: submissionTestAllowed } = useSubmissionEnvironment(environment)
 const auth = useAuthStore()
+const supplier = useSupplierStore()
 const canWriteSubmissions = computed(() => auth.canWrite('payroll.submissions'))
 // Server filtruje podle `agenda_group`, takže `items` je rovnou to, co panel
 // ukazuje — žádné doufiltrovávání na klientovi.
@@ -153,6 +156,8 @@ const selectedHealthKeys = ref<Set<string>>(new Set())
 const healthBatchBusy = ref(false)
 const healthBatchError = ref('')
 const healthBatchQueuedIds = ref<number[]>([])
+const healthBatchNeedsReview = ref(false)
+let healthScopeVersion = 0
 const healthBatchTransport = ref<HealthIsdsEnqueueResult['transport'] | null>(null)
 const healthBatchSentResults = ref<MobileKeyBatchItemResult[] | null>(null)
 const downloadingJmhzKey = ref<string | null>(null)
@@ -485,18 +490,21 @@ async function downloadArtifact(
 }
 
 async function loadHealthOverviews() {
+  const version = healthScopeVersion
   healthOverviews.value = []
   healthError.value = ''
   healthErrorCode.value = null
   if (props.mode !== 'health') return
   try {
     const runs = await payrollApi.runs(period.value)
+    if (version !== healthScopeVersion) return
     const approved = runs.filter(run =>
       run.revision_status === 'approved' && run.revision_id !== null,
     )
     const responses = await Promise.all(approved.map(run =>
       payrollApi.healthPaymentOverviews(run.revision_id!),
     ))
+    if (version !== healthScopeVersion) return
     healthOverviews.value = responses.flatMap(response => response.items)
     // Nesestavitelná pojišťovna nezastaví výpis ostatních, jen se ohlásí.
     healthError.value = responses
@@ -507,6 +515,7 @@ async function loadHealthOverviews() {
       }))
       .join(' ')
   } catch (exception) {
+    if (version !== healthScopeVersion) return
     healthError.value = apiErrorMessage(
       exception,
       t('payroll.submissions.overview.health_load_failed'),
@@ -619,12 +628,28 @@ function healthErrorCodeOf(exception: unknown): string | null {
   return typeof code === 'string' ? code : null
 }
 
-async function prepareHealth(overview: PayrollHealthPaymentOverview): Promise<HealthPreparedOverview> {
-  return payrollHealthNotificationApi.preparePaymentOverview(
+function healthTarget(overview: PayrollHealthPaymentOverview): HealthIsdsTarget {
+  return {
+    supplier_id: supplier.currentSupplierId,
+    environment: environment.value,
+    agenda_code: 'PPZ_2026',
+    period: overview.period,
+    revision_id: overview.revision_id,
+  }
+}
+
+async function prepareHealth(overview: PayrollHealthPaymentOverview, target: HealthIsdsTarget): Promise<HealthPreparedOverview> {
+  const result = await payrollHealthNotificationApi.preparePaymentOverview(
     overview.revision_id,
     overview.insurer.code,
-    environment.value,
+    target.environment,
   )
+  if (result.supplier_id !== target.supplier_id || result.environment !== target.environment
+    || result.agenda_code !== target.agenda_code || result.period !== target.period
+    || result.revision_id !== target.revision_id || result.insurer_code !== overview.insurer.code) {
+    throw new Error(t('payroll.health_notifications.prepare.scope_mismatch'))
+  }
+  return result
 }
 
 async function officialHealthArtifact(prepared: HealthPreparedOverview) {
@@ -643,31 +668,40 @@ async function officialHealthArtifact(prepared: HealthPreparedOverview) {
 }
 
 async function downloadHealth(overview: PayrollHealthPaymentOverview) {
+  const version = healthScopeVersion
   healthError.value = ''
   healthErrorCode.value = null
   healthBatchError.value = ''
   downloadingHealthKey.value = healthOverviewKey(overview)
   try {
-    const prepared = await prepareHealth(overview)
+    const prepared = await prepareHealth(overview, healthTarget(overview))
+    if (version !== healthScopeVersion) return
     const artifact = await officialHealthArtifact(prepared)
+    if (version !== healthScopeVersion) return
     await payrollApi.downloadSubmissionArtifact(prepared.submission_id, artifact)
   } catch (exception) {
+    if (version !== healthScopeVersion) return
     healthError.value = apiErrorMessage(
       exception,
       t('payroll.submissions.overview.health_download_failed'),
     )
     healthErrorCode.value = healthErrorCodeOf(exception)
   } finally {
-    downloadingHealthKey.value = null
+    if (version === healthScopeVersion) downloadingHealthKey.value = null
   }
 }
 
 async function sendHealthViaDataBox(overview: PayrollHealthPaymentOverview) {
+  if (sendingHealthKey.value !== null || healthBatchBusy.value) return
+  const version = healthScopeVersion
+  const target = healthTarget(overview)
+  const isCurrent = () => version === healthScopeVersion && healthOverviews.value.includes(overview)
+  if (target.environment !== 'production' || overview.supplier_id !== target.supplier_id) return
   const confirmed = await confirmProductionSend(
-    environment.value,
-    t('payroll.production_send.health_overview', { insurer: overview.insurer.code }),
+    target.environment,
+    t('payroll.production_send.health_overview', { insurer: overview.insurer.code, period: formatPeriod(target.period) }),
   )
-  if (!confirmed) return
+  if (!confirmed || !isCurrent()) return
   // Jednotlivé a dávkové odeslání jsou dvě větve téhož; kdyby si každá držela
   // vlastní hlášku, zůstaly by na stránce viset dvě identické červené lišty.
   healthError.value = ''
@@ -677,30 +711,34 @@ async function sendHealthViaDataBox(overview: PayrollHealthPaymentOverview) {
   sendingHealthKey.value = key
   healthMobileKeySentKey.value = null
   try {
-    const prepared = await prepareHealth(overview)
+    const prepared = await prepareHealth(overview, target)
+    if (!isCurrent()) return
     if (!prepared.schema_validated || prepared.status !== 'ready') {
       throw new Error('health_submission_not_ready')
     }
     const queued = await payrollHealthNotificationApi.enqueuePaymentOverviewIsds(
       prepared.submission_id,
       prepared.insurer_code,
+      target,
     )
-    if (queued.transport.automatic) {
+    if (!isCurrent()) return
+    if (queued.transport.automatic && !queued.attachment.review_required) {
       const gateway = await dataBoxApi.gatewayStartPayroll(queued.outbox_id)
-      navigateFullPage(gateway.redirect_url)
+      if (isCurrent()) navigateFullPage(gateway.redirect_url)
       return
     }
     // Způsoby odeslání se nabídnou rovnou tady, ne jen přesměrováním do fronty,
     // kde by účetní musela hledat, co dál.
     healthQueuedByKey.value = { ...healthQueuedByKey.value, [key]: queued }
   } catch (exception) {
+    if (!isCurrent()) return
     healthError.value = apiErrorMessage(
       exception,
       t('payroll.submissions.overview.health_send_failed'),
     )
     healthErrorCode.value = healthErrorCodeOf(exception)
   } finally {
-    sendingHealthKey.value = null
+    if (version === healthScopeVersion) sendingHealthKey.value = null
   }
 }
 
@@ -721,44 +759,57 @@ function toggleHealthSelection(overview: PayrollHealthPaymentOverview) {
  * přihlášením (viz komentář u `selectedHealthKeys`).
  */
 async function sendSelectedHealthViaDataBox() {
+  if (environment.value !== 'production' || sendingHealthKey.value !== null || healthBatchBusy.value) return
+  const version = healthScopeVersion
   const selected = healthOverviews.value.filter(overview =>
     selectedHealthKeys.value.has(healthOverviewKey(overview)),
   )
-  if (selected.length === 0) return
+  if (selected.length === 0 || selected.some(overview => overview.supplier_id !== supplier.currentSupplierId)) return
+  const isCurrent = () => version === healthScopeVersion
+    && selected.length === selectedHealthKeys.value.size
+    && selected.every(overview => healthOverviews.value.includes(overview) && selectedHealthKeys.value.has(healthOverviewKey(overview)))
   const confirmed = await confirmProductionSend(
     environment.value,
     t('payroll.production_send.health_batch', { count: selected.length }),
   )
-  if (!confirmed) return
+  if (!confirmed || !isCurrent()) return
   healthBatchError.value = ''
   healthError.value = ''
   healthErrorCode.value = null
   healthBatchQueuedIds.value = []
+  healthBatchNeedsReview.value = false
   healthBatchTransport.value = null
   healthBatchSentResults.value = null
   healthBatchBusy.value = true
   try {
     const queued: HealthIsdsEnqueueResult[] = []
     for (const overview of selected) {
-      const prepared = await prepareHealth(overview)
+      if (!isCurrent()) return
+      const target = healthTarget(overview)
+      const prepared = await prepareHealth(overview, target)
+      if (!isCurrent()) return
       if (!prepared.schema_validated || prepared.status !== 'ready') continue
       queued.push(await payrollHealthNotificationApi.enqueuePaymentOverviewIsds(
         prepared.submission_id,
         prepared.insurer_code,
+        target,
       ))
     }
+    if (!isCurrent()) return
     if (queued.length === 0) {
       throw new Error('health_batch_nothing_ready')
     }
+    healthBatchNeedsReview.value = queued.some(item => item.attachment.review_required)
     healthBatchTransport.value = queued[0]!.transport
     healthBatchQueuedIds.value = queued.map(item => item.outbox_id)
   } catch (exception) {
+    if (!isCurrent()) return
     healthBatchError.value = apiErrorMessage(
       exception,
       t('payroll.submissions.overview.health_send_failed'),
     )
   } finally {
-    healthBatchBusy.value = false
+    if (version === healthScopeVersion) healthBatchBusy.value = false
   }
 }
 
@@ -776,6 +827,7 @@ function healthBatchSent(results: MobileKeyBatchItemResult[]) {
 const loadedOnce = ref(false)
 
 async function load() {
+  const version = healthScopeVersion
   loading.value = true
   error.value = ''
   closeDetail()
@@ -785,6 +837,7 @@ async function load() {
       period.value,
       { agenda_group: props.mode, limit: pageSize, offset: offset.value },
     )
+    if (version !== healthScopeVersion) return
     items.value = response.items
     total.value = response.total
     deadlineSummary.value = response.deadline_summary
@@ -795,6 +848,7 @@ async function load() {
       loadJmhzPreviews(),
     ])
   } catch (exception) {
+    if (version !== healthScopeVersion) return
     items.value = []
     total.value = 0
     deadlineSummary.value = { ...EMPTY_DEADLINE_SUMMARY }
@@ -808,10 +862,12 @@ async function load() {
       t('payroll.submissions.overview.load_failed'),
     )
   } finally {
-    loading.value = false
-    loadedOnce.value = true
+    if (version === healthScopeVersion) {
+      loading.value = false
+      loadedOnce.value = true
+    }
   }
-  if (props.submissionId) await openSubmission(props.submissionId)
+  if (version === healthScopeVersion && props.submissionId) await openSubmission(props.submissionId)
 }
 
 function goToPage(nextPage: number) {
@@ -820,12 +876,32 @@ function goToPage(nextPage: number) {
 }
 
 // Změna filtru mění obsah seznamu, takže stránka musí zpět na začátek.
-watch([environment, period, () => props.mode], () => {
+const overviewScope = [environment, period, () => props.mode, () => supplier.currentSupplierId] as const
+watch(overviewScope, () => {
+  healthScopeVersion++
+  healthOverviews.value = []
+  selectedHealthKeys.value = new Set()
+  sendingHealthKey.value = null
+  downloadingHealthKey.value = null
+  healthQueuedByKey.value = {}
+  healthMobileKeySentKey.value = null
+  healthBatchBusy.value = false
+  healthBatchQueuedIds.value = []
+  healthBatchNeedsReview.value = false
+  healthBatchTransport.value = null
+  healthBatchSentResults.value = null
+  healthBatchError.value = ''
+}, { flush: 'sync' })
+watch(overviewScope, () => {
   offset.value = 0
   void load()
 })
 watch(() => props.submissionId, id => {
   if (id && !loading.value) void openSubmission(id)
+})
+onBeforeUnmount(() => {
+  healthScopeVersion++
+  settleSendConfirm(false)
 })
 onMounted(load)
 // Po odeslání v jiném okně (datová schránka, fronta) se obsah jen zašedne
@@ -978,6 +1054,9 @@ useWindowRefresh(load, () => !loading.value && expandedId.value === null && sett
           class="m-4 rounded-lg border border-primary-200 bg-primary-50/40 p-3"
           data-test="health-batch-databox"
         >
+          <p v-if="healthBatchNeedsReview" class="mb-2 text-sm text-warning-800 dark:text-warning-200">
+            {{ t('databox.outbox.healthOverviewAttachmentReview') }}
+          </p>
           <IsdsBatchSendMethods
             :key="healthBatchQueuedIds.join(',')"
             :outbox-ids="healthBatchQueuedIds"
@@ -1070,6 +1149,10 @@ useWindowRefresh(load, () => !loading.value && expandedId.value === null && sett
                 </button>
               </div>
             </div>
+            <p v-if="healthQueuedByKey[healthOverviewKey(overview)]?.attachment.review_required"
+              class="mt-3 text-sm text-warning-800 dark:text-warning-200">
+              {{ t('databox.outbox.healthOverviewAttachmentReview') }}
+            </p>
             <p
               v-if="healthMobileKeySentKey === healthOverviewKey(overview)"
               class="mt-3 text-sm font-medium text-success-800"
