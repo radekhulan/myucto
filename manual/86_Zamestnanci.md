@@ -276,6 +276,35 @@ U jednotlivce doplňte **Den podpisu** na jeho kartě v **Zákonné evidenci →
 Prohlášení poplatníka**. Pokud už měsíční hlášení čte dříve schválenou
 revizi, otevřete opravnou revizi mezd, aby převzala doplněný údaj.
 
+### 86.4.3 Předvyplněné prohlášení k podpisu
+
+1. V **Mzdy → Zaměstnanci** otevřete osobu a v **Zákonné evidenci osoby**
+   najděte **Prohlášení poplatníka k dani**. Tlačítko **Stáhnout předvyplněné
+   prohlášení (PDF)** můžete použít už před prvním podpisem. Potřebujete
+   oprávnění ke čtení citlivých osobních údajů.
+2. Vyberte rok a případně první a poslední měsíc. Pro rok 2026 aplikace
+   používá [vzor 27](https://financnisprava.gov.cz/assets/tiskopisy/5457_27.pdf),
+   pro rok 2027 [vzor 28](https://financnisprava.gov.cz/assets/tiskopisy/5457_28.pdf).
+3. V náhledu ověřte zaměstnance, adresu platnou pro zvolené období a údaje
+   zaměstnavatele. Chybějící údaje doplňte na kartě a náhled znovu načtěte,
+   případně je vepište na výtisk. U nerezidenta zkontrolujte také zahraniční
+   adresu, daňovou rezidenci a doklad totožnosti.
+4. Máte-li podklady od zaměstnance, můžete výslovně vybrat slevy a děti.
+   Při uplatnění zvýhodnění zahrňte všechny vyživované děti ve společné
+   domácnosti. U uplatněných dětí zvolte pořadí 1, 2 nebo 3 pro třetí a další
+   dítě. Pro neuplatněné dítě použijte **N**. Na tiskopisu je pět řádků.
+   Údaje o druhém poplatníkovi v bodě c) na straně 2 doplňte ručně.
+5. Vytiskněte obě strany. Po kontrole a skutečném podpisu zapište datum
+   a stav do zákonné evidence. Stažení ani tisk stav podpisu, slevy, děti
+   ani vypočtené mzdy nezmění.
+
+Pro více lidí vyberte v seznamu zaměstnanců **Další funkce → Stáhnout
+prohlášení poplatníka (ZIP)**. Najednou můžete vybrat až 100 osob.
+V jednom archivu získáte jedno PDF za každou
+vybranou osobu v aktuální firmě, i když má několik pracovních vztahů.
+Hromadný tisk vyplní pouze identifikační údaje. Soubory obsahují citlivé
+údaje, proto je uložte na místo přístupné jen oprávněným osobám.
+
 ## 86.5 Krok za krokem: děti a daňové zvýhodnění
 
 1. Na kartě osoby rozbalte **Úplná osobní evidence a historie** a najděte sekci

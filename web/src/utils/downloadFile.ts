@@ -74,9 +74,11 @@ export async function downloadApiFilePost(
   url: string,
   payload: unknown,
   fallbackFilename = 'export.xml',
+  signal?: AbortSignal,
 ): Promise<void> {
   const requestUrl = url.startsWith('/api/') ? url.slice(4) : url
-  const response = await api.post<Blob>(requestUrl, payload, { responseType: 'blob' })
+  const response = await api.post<Blob>(requestUrl, payload, signal ? { responseType: 'blob', signal } : { responseType: 'blob' })
     .catch(unwrapBlobError)
+  signal?.throwIfAborted()
   saveBlob(response.data, response.headers['content-disposition'], fallbackFilename)
 }

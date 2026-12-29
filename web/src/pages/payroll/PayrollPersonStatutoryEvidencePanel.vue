@@ -42,6 +42,7 @@ import DateInput from '@/components/ui/DateInput.vue'
 import { fieldSelector, revealField } from '@/utils/revealField'
 import PayrollStatutoryBulkDefaultsDialog from '@/components/payroll/PayrollStatutoryBulkDefaultsDialog.vue'
 import PayrollHealthInsurerNoticePanel from '@/components/payroll/PayrollHealthInsurerNoticePanel.vue'
+import PayrollTaxpayerDeclarationDialog from '@/components/payroll/PayrollTaxpayerDeclarationDialog.vue'
 import { usePersonCardSaveSection } from './personCardSave'
 
 /**
@@ -113,6 +114,8 @@ const SECTIONS = STATUTORY_SECTIONS
 const { t } = useI18n()
 const toast = useToast()
 const auth = useAuthStore()
+const taxpayerDeclarationOpen = ref(false)
+const canReadSensitive = computed(() => auth.canRead('payroll.person.read_sensitive'))
 
 const loading = ref(true)
 const saving = ref(false)
@@ -1069,7 +1072,7 @@ async function save(): Promise<boolean> {
   }
 }
 
-watch(() => props.personId, () => { editingSections.clear(); resetSectionToggles(); void load() })
+watch(() => props.personId, () => { taxpayerDeclarationOpen.value = false; editingSections.clear(); resetSectionToggles(); void load() })
 watch(effectiveOn, () => { editingSections.clear(); resetSectionToggles(); void load() })
 // Datum nástupu může dorazit až po prvním vykreslení karty; výchozí den se
 // posune jen tehdy, když ho uživatel ještě sám nezměnil.
@@ -1232,14 +1235,27 @@ onMounted(() => {
                       ? t('payroll.people.statutory_evidence.pension_age_suggestion', { day: formatDate(pensionAgeSuggestion) })
                       : t('payroll.people.statutory_evidence.pension_age_no_suggestion') }}</p>
                   </div>
-                  <div v-if="canWrite && !isEditing(section)" class="flex shrink-0 flex-wrap items-start gap-2">
+                  <div
+                    v-if="(canWrite && !isEditing(section)) || (section.key === 'tax_declarations' && canReadSensitive)"
+                    class="flex flex-wrap items-start gap-2"
+                  >
+                    <button
+                      v-if="section.key === 'tax_declarations' && canReadSensitive"
+                      type="button"
+                      :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']"
+                      data-test="taxpayer-declaration-open"
+                      @click="taxpayerDeclarationOpen = true"
+                    >
+                      <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.download" /></svg>
+                      {{ t('payroll.taxpayer_declaration.open_pdf') }}
+                    </button>
                     <!--
                       Prázdná sekce nemá co upravovat. „Upravit" tu jen přeplo
                       režim a uživatel pak přehlédl malé „Přidat záznam" dole.
                       Proto rovnou přidání, u chybějícího údaje jako hlavní akce.
                     -->
                     <button
-                      v-if="(drafts[section.key] ?? []).length === 0"
+                      v-if="canWrite && !isEditing(section) && (drafts[section.key] ?? []).length === 0"
                       type="button"
                       :class="[summaryIsBlocking(section) ? btnFilledSm('primary') : btnOutlineSm('primary'), 'whitespace-nowrap']"
                       :disabled="saving"
@@ -1253,7 +1269,7 @@ onMounted(() => {
                       {{ t('payroll.people.statutory_evidence.add_row') }}
                     </button>
                     <button
-                      v-else
+                      v-else-if="canWrite && !isEditing(section)"
                       type="button"
                       :class="[btnOutlineSm('primary'), 'whitespace-nowrap']"
                       :disabled="saving"
@@ -1747,6 +1763,12 @@ onMounted(() => {
       :employee-ids="[personId]"
       @close="defaultsOpen = false"
       @applied="onDefaultsApplied"
+    />
+    <PayrollTaxpayerDeclarationDialog
+      v-if="taxpayerDeclarationOpen && canReadSensitive"
+      :employee-id="personId"
+      :initial-year="Number(effectiveOn.slice(0, 4)) || undefined"
+      @close="taxpayerDeclarationOpen = false"
     />
   </details>
 </template>

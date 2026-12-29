@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   onboardingDefaults: vi.fn(),
   commandRun: vi.fn(),
   taxDeclarationStart: vi.fn(),
+  canRead: vi.fn<(permission: string) => boolean>(() => false),
   canWrite: vi.fn(() => true),
   success: vi.fn(),
   error: vi.fn(),
@@ -34,7 +35,7 @@ vi.mock('@/api/payrollHealthInsurerNotices', () => ({
 }))
 
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ canWrite: mocks.canWrite }),
+  useAuthStore: () => ({ canRead: mocks.canRead, canWrite: mocks.canWrite }),
 }))
 
 vi.mock('@/composables/useToast', () => ({
@@ -312,11 +313,26 @@ afterEach(() => {
 describe('PayrollPersonStatutoryEvidencePanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.canRead.mockReturnValue(false)
     mocks.canWrite.mockReturnValue(true)
     resetDefaultHealthInsurerCode()
     mocks.statutoryEvidence.mockResolvedValue(emptyEvidence())
     mocks.saveStatutoryEvidence.mockResolvedValue(filledEvidence())
     mocks.onboardingDefaults.mockResolvedValue({ default_health_insurer_code: '205' })
+  })
+
+  it('nabídne předvyplněný tisk bez záznamu o podpisu podle práva číst citlivé údaje', async () => {
+    const forbidden = await mounted(false)
+    expect(forbidden.find('[data-test="taxpayer-declaration-open"]').exists()).toBe(false)
+    forbidden.unmount()
+
+    mocks.canRead.mockImplementation(permission => permission === 'payroll.person.read_sensitive')
+    const readable = await mounted(false)
+    const section = readable.get('[data-test="section-tax_declarations"]')
+    expect(section.find('[data-test="taxpayer-declaration-open"]').exists()).toBe(true)
+    expect(section.find('[data-test="add-first-tax_declarations"]').exists()).toBe(false)
+    expect(mocks.saveStatutoryEvidence).not.toHaveBeenCalled()
+    readable.unmount()
   })
 
   it('u prázdné evidence pojmenuje chybějící údaje a odliší neuplatněné slevy a výjimky', async () => {

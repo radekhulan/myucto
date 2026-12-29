@@ -74,6 +74,8 @@ final class PayrollEnumContractTest extends TestCase
      * @var array<string,string>
      */
     private const UNION_DOMAIN = [
+        'payrollTaxpayerDeclarations.ts::DeclarationDisability'
+            => 'const:MyInvoice\Service\Payroll\PayrollTaxpayerDeclarationRequest::DISABILITY_OPTIONS',
         // Kroky a stavy průvodce měsícem (GET /payroll/month-guide)
         'payroll.ts::PayrollMonthGuideStepKey'
             => 'const:MyInvoice\Service\Payroll\Run\PayrollMonthGuide::STEP_KEYS',

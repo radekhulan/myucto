@@ -368,6 +368,7 @@ final class RoutePermissionMap
         ['GET', '#^/api/payroll/people/[0-9]+/pension-requests/[0-9]+/certificate$#', 'payroll', AccessLevel::READ],
         ['PUT', '#^/api/payroll/people/[0-9]+/quick-edit$#', 'payroll.person.write', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/people/[0-9]+/sensitive-reveal$#', 'payroll.person.read_sensitive', AccessLevel::READ],
+        ['POST', '#^/api/payroll/taxpayer-declarations/(preview|pdf|zip)$#', 'payroll.person.read_sensitive', AccessLevel::READ],
         ['POST', '#^/api/payroll/people/[0-9]+/employments$#', 'payroll.employment.write', AccessLevel::WRITE],
         ['GET', '#^/api/payroll/employments/remuneration-options$#', 'payroll', AccessLevel::READ],
         ['GET', '#^/api/payroll/agreement-templates$#', 'payroll', AccessLevel::READ],

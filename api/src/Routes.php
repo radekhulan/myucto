@@ -161,6 +161,7 @@ use MyInvoice\Action\Payroll\PayrollOpeningBalanceAction;
 use MyInvoice\Action\Payroll\PayrollTakeoverWageAction;
 use MyInvoice\Action\Payroll\PayrollPersonSensitiveRevealAction;
 use MyInvoice\Action\Payroll\PayrollPersonStatutoryEvidenceAction;
+use MyInvoice\Action\Payroll\PayrollTaxpayerDeclarationAction;
 use MyInvoice\Action\Payroll\PayrollStatutoryEvidenceBulkDefaultsAction;
 use MyInvoice\Action\Payroll\PayrollPostingReconciliationAction;
 use MyInvoice\Action\Payroll\PayrollQuickInputsAction;
@@ -2023,6 +2024,9 @@ final class Routes
                 '/statutory-evidence/declaration-signature-dates',
                 [\MyInvoice\Action\Payroll\PayrollTaxDeclarationSignatureDatesAction::class, 'preview'],
             );
+            $g->post('/taxpayer-declarations/preview', [PayrollTaxpayerDeclarationAction::class, 'preview']);
+            $g->post('/taxpayer-declarations/pdf', [PayrollTaxpayerDeclarationAction::class, 'pdf']);
+            $g->post('/taxpayer-declarations/zip', [PayrollTaxpayerDeclarationAction::class, 'zip']);
             $g->post(
                 '/statutory-evidence/declaration-signature-dates',
                 [\MyInvoice\Action\Payroll\PayrollTaxDeclarationSignatureDatesAction::class, 'apply'],

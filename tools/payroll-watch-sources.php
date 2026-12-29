@@ -13,6 +13,18 @@ declare(strict_types=1);
 
 $sources = [];
 
+foreach ([
+    27 => '5d587db0f53b1c99e370f0460cb008ed8cfdace404d889dfa7438fd32e920d33',
+    28 => 'f81b0f68da06321497f2edce2df1ed83c7391320b6127305784eb246aaaf974a',
+] as $pattern => $hash) {
+    $sources['fs-5457-' . $pattern] = [
+        'kind' => 'file',
+        'label' => "Finanční správa - Prohlášení poplatníka 25 5457, vzor {$pattern}",
+        'url' => "https://financnisprava.gov.cz/assets/tiskopisy/5457_{$pattern}.pdf",
+        'pinned_sha256' => $hash,
+    ];
+}
+
 foreach ((require __DIR__ . '/jmhz-codebook-sources.php')['sources'] as $name => $package) {
     if (is_string($package['url'] ?? null)) {
         $sources['pkg-codebook-' . $name] = [

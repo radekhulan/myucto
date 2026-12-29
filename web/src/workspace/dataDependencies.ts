@@ -88,6 +88,7 @@ const MUTATION_RULES: readonly (readonly [RegExp, AreaSet, (readonly DataArea[])
   [/^\/document-messages\/\d+\/attachments\/\d+\/intake$/, ['documents']],
   [/^\/document-messages(?:\/|$)/, ['messages']],
   [/^\/(?:portal\/)?(?:documents|document-folders|document-requests|document-collections|scan-attach|attachment-checks)(?:\/|$)/, ['documents']],
+  [/^\/payroll\/taxpayer-declarations\/(?:pdf|zip)$/, []],
   [/^\/payroll(?:\/|$)/, ['payroll']],
   [/^\/property(?:\/|$)/, ['property']],
   [/^\/logbook(?:\/|$)/, ['logbook']],

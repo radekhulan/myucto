@@ -75,6 +75,7 @@ import { ensurePrefsLoaded } from '@/composables/useUserPrefs'
 import DateInput from '@/components/ui/DateInput.vue'
 import PayrollDeclarationSignBulkDialog from '@/components/payroll/PayrollDeclarationSignBulkDialog.vue'
 import PayrollDeclarationSignatureDatesDialog from '@/components/payroll/PayrollDeclarationSignatureDatesDialog.vue'
+import PayrollTaxpayerDeclarationDialog from '@/components/payroll/PayrollTaxpayerDeclarationDialog.vue'
 import PayrollHealthInsurerBulkDialog from '@/components/payroll/PayrollHealthInsurerBulkDialog.vue'
 import PayrollPayoutDefaultsBulkDialog from '@/components/payroll/PayrollPayoutDefaultsBulkDialog.vue'
 import PayrollStatutoryBulkDefaultsDialog from '@/components/payroll/PayrollStatutoryBulkDefaultsDialog.vue'
@@ -293,6 +294,7 @@ const healthInsurerBulkOpen = ref(false)
 // Z hromadného doplnění evidence (i na této stránce) vede proklik `?bulk=declaration_signed`.
 const declarationSignBulkOpen = ref(false)
 const declarationSignatureDatesOpen = ref(false)
+const taxpayerDeclarationsOpen = ref(false)
 const declarationSignaturePeriod = computed(() => {
   const period = payrollQueryValue(route.query, 'period')
   return period !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(period) ? period : undefined
@@ -838,6 +840,14 @@ const peopleBulkActions = computed<ActionItem[]>(() => [
     variant: 'success',
     show: canCreatePerson.value,
     run: () => { declarationSignBulkOpen.value = true },
+  },
+  {
+    key: 'taxpayer-declarations-zip',
+    label: t('payroll.taxpayer_declaration.open_zip'),
+    icon: 'download',
+    tier: 'overflow',
+    show: canReadSensitive.value,
+    run: () => { taxpayerDeclarationsOpen.value = true },
   },
   {
     key: 'declaration-signature-dates',
@@ -2425,6 +2435,11 @@ onMounted(async () => {
       :employee-ids="declarationSignEmployeeIds"
       @close="declarationSignBulkOpen = false"
       @applied="load()"
+    />
+
+    <PayrollTaxpayerDeclarationDialog
+      v-if="taxpayerDeclarationsOpen && canReadSensitive"
+      @close="taxpayerDeclarationsOpen = false"
     />
 
     <PayrollDeclarationSignatureDatesDialog

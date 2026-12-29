@@ -364,6 +364,7 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         '#^/api/user/dashboard-layouts/(home|portal)$#',
         '#^/api/document-messages(/|$)#',
         '#^/api/document-collections(/|$)#',
+        '#^/api/payroll/taxpayer-declarations/(preview|pdf|zip)$#',
         '#^/api/purchase-approval-workflow(/|$)#',
         '#^/api/purchase-invoice-approvals/(work-queue|[0-9]+/handoff)$#',
         '#^/api/purchase-invoices/payment-orders/[0-9]+/approve-batch$#',

@@ -34,6 +34,8 @@ enum PayrollRevealPurpose: string
     /** Potvrzení o zdanitelných příjmech ze závislé činnosti (a vyživované děti). */
     case DOCUMENT_ANNUAL_TAX_CERTIFICATE = 'document:annual_tax_certificate';
 
+    case DOCUMENT_TAXPAYER_DECLARATION = 'document:taxpayer_declaration';
+
     /** Výpočet ročního zúčtování záloh a daňového zvýhodnění. */
     case DOCUMENT_ANNUAL_SETTLEMENT = 'document:annual_settlement';
 
@@ -138,6 +140,7 @@ enum PayrollRevealPurpose: string
         return match ($this) {
             self::DOCUMENT_PAYROLL_SHEET,
             self::DOCUMENT_ANNUAL_TAX_CERTIFICATE,
+            self::DOCUMENT_TAXPAYER_DECLARATION,
             self::DOCUMENT_ANNUAL_SETTLEMENT,
             self::DOCUMENT_PENSION_RECORD_COPY,
             self::SUBMISSION_CSSZ_REGISTRATION,

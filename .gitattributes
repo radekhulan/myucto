@@ -77,3 +77,4 @@ api/resources/eet/ca/*.pem -text -diff
 # Číselníky Intrastatu (KN, ZJEDVYK) generované z oficiálních zdrojů drží LF,
 # aby roční aktualizace dávala čitelný diff na Windows i Linuxu.
 api/resources/ciselniky/*.tsv text eol=lf
+api/resources/payroll/taxpayer-declarations/*.pdf -text -diff

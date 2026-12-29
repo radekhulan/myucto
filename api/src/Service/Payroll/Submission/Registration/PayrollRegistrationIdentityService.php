@@ -3249,14 +3249,17 @@ final readonly class PayrollRegistrationIdentityService
      * @param array<string,mixed> $stored
      * @return array<string,mixed>
      */
-    private function decodeA1Profile(array $stored): array
+    public function decodeA1Profile(
+        array $stored,
+        PayrollRevealPurpose $purpose = PayrollRevealPurpose::SUBMISSION_CSSZ_REGISTRATION,
+    ): array
     {
         $canonical = $this->sensitiveData->reveal(
             (string) $stored['profile_ciphertext'],
             PayrollSensitiveField::REGISTRATION_A1_PROFILE,
             (int) $stored['supplier_id'],
             (int) $stored['employment_id'],
-            PayrollRevealPurpose::SUBMISSION_CSSZ_REGISTRATION,
+            $purpose,
         );
         $hash = $this->sensitiveData->lookupHash(
             $canonical,
