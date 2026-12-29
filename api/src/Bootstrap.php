@@ -1240,6 +1240,7 @@ final class Bootstrap
                     $c->get(\MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsurerChannelCatalog::class),
                     $c->get(\MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationHistory::class),
                     $c->get(\MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationDispatchPolicy::class),
+                    $c->get(\MyInvoice\Repository\Submission\SubmissionOutboxRepository::class),
                     $c->get(\MyInvoice\Service\Submission\Channel\Isds\IsdsTransportAvailabilityResolver::class),
                 ),
 

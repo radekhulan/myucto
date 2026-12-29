@@ -185,7 +185,7 @@ final class HealthInsuranceXmlSerializerTest extends TestCase
                 HealthInsuranceSchemaCatalog::paymentOverviewType($code, '2026-12-31'),
             );
             self::assertSame(
-                $code === '111' ? HealthInsuranceSchemaCatalog::PPZ_VZP_11 : HealthInsuranceSchemaCatalog::PPZ,
+                in_array($code, ['111', '207'], true) ? HealthInsuranceSchemaCatalog::PPZ_VZP_11 : HealthInsuranceSchemaCatalog::PPZ,
                 HealthInsuranceSchemaCatalog::paymentOverviewType($code, '2027-01-01'),
             );
         }
