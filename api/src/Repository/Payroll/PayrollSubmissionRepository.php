@@ -508,13 +508,15 @@ final class PayrollSubmissionRepository
         ];
     }
 
-    public function lastWithdrawnRegularSubmissionId(
+    public function lastWithdrawnSubmissionId(
         int $supplierId,
         string $environment,
         string $agendaCode,
         string $subjectReference,
         string $sourceEventReference,
         string $periodStart,
+        string $submissionKind = 'regular',
+        ?string $sourceHash = null,
     ): ?int {
         $statement = $this->db->pdo()->prepare(
             'SELECT s.id
@@ -523,12 +525,17 @@ final class PayrollSubmissionRepository
                 AND s.supplier_id = o.supplier_id AND s.environment = o.environment
               WHERE o.supplier_id = ? AND o.environment = ? AND o.agenda_code = ?
                 AND o.subject_reference = ? AND o.source_event_reference = ? AND o.period_start = ?
-                AND o.obligation_kind = "regular" AND o.status = "cancelled"
-                AND s.submission_kind = "regular" AND s.status = "cancelled_in_time"
-                AND s.submitted_at IS NULL
-              ORDER BY s.id DESC LIMIT 1',
+                AND o.obligation_kind = ? AND o.status = "cancelled"
+                AND s.submission_kind = o.obligation_kind AND s.status = "cancelled_in_time"
+                AND s.submitted_at IS NULL'
+                . ($sourceHash === null ? '' : ' AND s.source_snapshot_hash = ?')
+                . ' ORDER BY s.id DESC LIMIT 1',
         );
-        $statement->execute([$supplierId, $environment, $agendaCode, $subjectReference, $sourceEventReference, $periodStart]);
+        $statement->execute([
+            $supplierId, $environment, $agendaCode, $subjectReference, $sourceEventReference, $periodStart,
+            $submissionKind,
+            ...($sourceHash === null ? [] : [$sourceHash]),
+        ]);
         $id = $statement->fetchColumn();
 
         return $id === false ? null : (int) $id;
@@ -1181,6 +1188,70 @@ final class PayrollSubmissionRepository
             'id' => self::integer($row, 'id'),
             'status' => self::string($row, 'status'),
             'submission_kind' => self::string($row, 'submission_kind'),
+        ];
+    }
+
+    /**
+     * Platné podání zdrojové události bez ohledu na formát přílohy: přednost má
+     * to, které už odešlo nebo je splněné mimo aplikaci, jinak poslední
+     * neodeslané. Odmítnutá a zrušená podání se nevracejí.
+     *
+     * @return array{
+     *   id:int,status:string,row_version:int,source_snapshot_hash:string,
+     *   submitted_at:?string,obligation_id:int,filed:bool
+     * }|null
+     */
+    public function liveSubmissionForSourceEvent(
+        int $supplierId,
+        string $environment,
+        string $agendaCode,
+        string $sourceEventType,
+        string $sourceEventReference,
+        ?string $submissionKind = null,
+    ): ?array {
+        $filed = '(submission.status NOT IN ("draft", "validated", "prepared", "ready")
+                    OR obligation.status = "fulfilled")';
+        $statement = $this->db->pdo()->prepare(
+            'SELECT submission.id, submission.status, submission.row_version,
+                    submission.source_snapshot_hash, submission.submitted_at,
+                    submission.obligation_id, ' . $filed . ' AS filed
+               FROM payroll_submissions submission
+               JOIN payroll_obligations obligation
+                 ON obligation.supplier_id = submission.supplier_id
+                AND obligation.environment = submission.environment
+                AND obligation.id = submission.obligation_id
+              WHERE submission.supplier_id = ?
+                AND submission.environment = ?
+                AND obligation.agenda_code = ?
+                AND obligation.source_event_type = ?
+                AND obligation.source_event_reference = ?
+                AND submission.status NOT IN ("cancelled_in_time", "rejected")'
+                . ($submissionKind === null ? '' : ' AND submission.submission_kind = ?')
+                . ' ORDER BY filed DESC, submission.id DESC
+              LIMIT 1',
+        );
+        $statement->execute([
+            $supplierId,
+            $environment,
+            $agendaCode,
+            $sourceEventType,
+            $sourceEventReference,
+            ...($submissionKind === null ? [] : [$submissionKind]),
+        ]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) {
+            return null;
+        }
+        $row = self::associativeRow($row, 'platné podání zdrojové události');
+
+        return [
+            'id' => self::integer($row, 'id'),
+            'status' => self::string($row, 'status'),
+            'row_version' => self::integer($row, 'row_version'),
+            'source_snapshot_hash' => self::string($row, 'source_snapshot_hash'),
+            'submitted_at' => $row['submitted_at'] === null ? null : self::string($row, 'submitted_at'),
+            'obligation_id' => self::integer($row, 'obligation_id'),
+            'filed' => self::integer($row, 'filed') === 1,
         ];
     }
 

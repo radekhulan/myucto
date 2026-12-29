@@ -865,11 +865,40 @@ final class PayrollHealthInsuranceIsdsSubmissionTest extends TestCase
         self::assertSame('xml', $ready['attachment']['format']);
     }
 
-    public function testVzpHozQueuedInDecemberCannotBeSentAsPdfInJanuary(): void
+    #[\PHPUnit\Framework\Attributes\TestWith(['201'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['209'])]
+    public function testHozWithDecemberPdfRequiresReprepareForOtherInsurersToo(string $insurer): void
+    {
+        $draft = $this->readyBulkNotificationSubmission('december-pdf', $insurer, xml: self::XML, pdf: true);
+        $this->clock->modify('2027-01-04');
+
+        try {
+            $this->isds->enqueue($this->supplierId, $draft, $insurer, null);
+            self::fail('Příloha HOZ musí odpovídat formátu účinnému v den zařazení.');
+        } catch (SubmissionChannelException $e) {
+            self::assertSame('health_submission_reprepare_required', $e->errorCode);
+            self::assertStringContainsString('Zdravotní pojišťovny', $e->getMessage());
+        }
+    }
+
+    public function testHozFormatThatDoesNotChangeStaysSendableInJanuary(): void
+    {
+        $pdf = $this->readyBulkNotificationSubmission('unchanged', '211', xml: self::XML, pdf: true);
+        $xml = $this->readyBulkNotificationSubmission('unchanged', '205');
+        $this->clock->modify('2027-01-04');
+
+        self::assertSame('text_pdf', $this->isds->enqueue($this->supplierId, $pdf, '211', null)['attachment']['format']);
+        self::assertSame('xml', $this->isds->enqueue($this->supplierId, $xml, '205', null)['attachment']['format']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['111'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['201'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['209'])]
+    public function testHozQueuedInDecemberCannotBeSentAsPdfInJanuary(string $insurer): void
     {
         $this->clock->modify('2026-12-31 23:59:59');
-        $submission = $this->readyBulkNotificationSubmission('queued-december-pdf', '111', xml: self::XML, pdf: true);
-        $id = (int) $this->isds->enqueue($this->supplierId, $submission, '111', $this->userId)['outbox_id'];
+        $submission = $this->readyBulkNotificationSubmission('queued-december-pdf', $insurer, xml: self::XML, pdf: true);
+        $id = (int) $this->isds->enqueue($this->supplierId, $submission, $insurer, $this->userId)['outbox_id'];
         $frozen = $this->outbox->artifactFor($this->supplierId, $id);
         self::assertSame('application/pdf', $frozen['mime']);
 

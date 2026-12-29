@@ -872,6 +872,136 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
         self::assertSame($legacyXml, $this->submissions->artifactBytes($this->supplierId, $legacy['artifact_id']));
     }
 
+    /** @return iterable<string,array{string,string}> */
+    public static function filedOverviewStatuses(): iterable
+    {
+        yield 'VZP odesláno' => ['111', 'submitted'];
+        yield 'VZP přijato' => ['111', 'accepted'];
+        yield 'OZP odesláno' => ['207', 'submitted'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('filedOverviewStatuses')]
+    public function testFiledOverviewIsNeverRegisteredAgainAfterTheFormatChange(string $insurer, string $status): void
+    {
+        $this->useOverviewInsurer($insurer);
+        $sent = $this->serviceAt('2026-12-31 12:00:00 Europe/Prague')
+            ->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, $insurer);
+        $this->markFiled($sent['submission_id'], $status);
+        $artifactId = $insurer === '111' ? $sent['pdf_artifact_id'] : $sent['artifact_id'];
+        $original = $this->submissions->artifactBytes($this->supplierId, $artifactId);
+
+        $january = $this->serviceAt('2027-01-05 12:00:00 Europe/Prague');
+        $again = $january->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, $insurer);
+        $download = $january->paymentOverviewDownload($this->supplierId, $this->revisionId, $insurer);
+
+        self::assertFalse($again['created']);
+        self::assertSame($sent['submission_id'], $again['submission_id']);
+        self::assertSame($status, $again['status']);
+        self::assertSame($insurer === '111' ? 'text_pdf' : 'xml', $again['attachment_format']);
+        self::assertSame($again['attachment_format'], $download['format']);
+        self::assertSame($original, $download['bytes']);
+        self::assertSame(hash('sha256', $original), $download['sha256']);
+        self::assertSame([$status], $this->overviewStatuses());
+    }
+
+    public function testExternallyFiledOverviewIsNotReplacedByANewPreparation(): void
+    {
+        $sent = $this->serviceAt('2026-12-31 12:00:00 Europe/Prague')
+            ->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '111');
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_obligations SET status = "fulfilled", row_version = row_version + 1
+              WHERE supplier_id = ? AND id = ?',
+        )->execute([$this->supplierId, $sent['obligation_id']]);
+
+        $again = $this->serviceAt('2027-01-05 12:00:00 Europe/Prague')
+            ->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '111');
+
+        self::assertSame($sent['submission_id'], $again['submission_id']);
+        self::assertSame(['ready'], $this->overviewStatuses());
+    }
+
+    public function testUnsentOverviewInTheOldFormatIsReplacedByOnePreparation(): void
+    {
+        $december = $this->serviceAt('2026-12-31 12:00:00 Europe/Prague');
+        $january = $this->serviceAt('2027-01-05 12:00:00 Europe/Prague');
+        $old = $december->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '111');
+        $fresh = $january->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '111');
+        $replay = $january->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '111');
+
+        self::assertTrue($fresh['created']);
+        self::assertSame('ready', $fresh['status']);
+        self::assertSame('xml', $fresh['attachment_format']);
+        self::assertNotSame($old['submission_id'], $fresh['submission_id']);
+        self::assertSame($fresh['submission_id'], $replay['submission_id']);
+        self::assertSame(['cancelled_in_time', 'ready'], $this->overviewStatuses());
+    }
+
+    public function testCorrectiveOverviewStillFollowsAFiledOneAfterTheFormatChange(): void
+    {
+        $december = $this->serviceAt('2026-12-31 12:00:00 Europe/Prague');
+        $january = $this->serviceAt('2027-01-05 12:00:00 Europe/Prague');
+        $regular = $december->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '111');
+        $this->markFiled($regular['submission_id'], 'accepted');
+        $this->revisionId = $this->correctionRevision();
+        $this->storeResult($this->employeeId);
+
+        $old = $december->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '111');
+        $correction = $january->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '111');
+        self::assertTrue($correction['created']);
+        self::assertNotSame($old['submission_id'], $correction['submission_id']);
+        $submission = $this->repository->findSubmission($this->supplierId, $correction['submission_id']);
+        self::assertSame('correction', $submission['submission_kind']);
+        self::assertSame($regular['submission_id'], $submission['corrects_submission_id']);
+        self::assertStringContainsString(
+            '<typPrehledu>opravny</typPrehledu>',
+            $this->submissions->artifactBytes($this->supplierId, $correction['artifact_id']),
+        );
+        self::assertSame(['accepted', 'cancelled_in_time', 'ready'], $this->overviewStatuses());
+
+        $this->markFiled($correction['submission_id'], 'submitted');
+        self::assertSame(
+            $correction['submission_id'],
+            $december->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '111')['submission_id'],
+        );
+    }
+
+    private function useOverviewInsurer(string $insurer): void
+    {
+        if ($insurer === '111') {
+            return;
+        }
+        $pdo = $this->db->pdo();
+        $this->revisionId = $this->revision($pdo, $this->employeeId, '2026-07-01');
+        $this->storeResult($this->employeeId, $insurer, '2026-07-31');
+        $this->healthInsurerAccount($pdo, $insurer);
+    }
+
+    private function markFiled(int $submissionId, string $status): void
+    {
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_submissions
+                SET status = ?, submitted_at = "2026-12-31 11:30:00",
+                    decided_at = ' . ($status === 'accepted' ? '"2026-12-31 11:45:00"' : 'NULL') . ',
+                    row_version = row_version + 1
+              WHERE supplier_id = ? AND id = ?',
+        )->execute([$status, $this->supplierId, $submissionId]);
+    }
+
+    /** @return list<string> */
+    private function overviewStatuses(): array
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT submission.status
+               FROM payroll_submissions submission
+               JOIN payroll_obligations obligation ON obligation.id = submission.obligation_id
+              WHERE submission.supplier_id = ? AND obligation.agenda_code = "PPZ_2026"
+              ORDER BY submission.id',
+        );
+        $statement->execute([$this->supplierId]);
+
+        return $statement->fetchAll(PDO::FETCH_COLUMN);
+    }
+
     public function testPreparingTheSameOverviewTwiceReplaysInsteadOfDuplicating(): void
     {
         $first = $this->service->preparePaymentOverview(
@@ -1327,6 +1457,44 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
         self::assertSame($first['submission_id'], $second['submission_id']);
         self::assertSame($first['artifact_id'], $second['artifact_id']);
         self::assertSame($first['artifact_sha256'], $second['artifact_sha256']);
+    }
+
+    public function testWithdrawnBulkNotificationCanBePreparedAgain(): void
+    {
+        $withdraw = $this->container->get(PayrollUnsentSubmissionWithdrawService::class);
+        $previous = $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111');
+        for ($round = 0; $round < 2; $round++) {
+            $withdraw->withdraw(
+                $this->supplierId, 'production', $previous['submission_id'], $previous['row_version'],
+                'Syntetická oprava údajů před odesláním.',
+            );
+            $fresh = $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111');
+            self::assertTrue($fresh['created']);
+            self::assertSame($previous['status'], $fresh['status']);
+            self::assertNotSame($previous['submission_id'], $fresh['submission_id']);
+            $replay = $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111');
+            self::assertFalse($replay['created']);
+            self::assertSame($fresh['submission_id'], $replay['submission_id']);
+            $previous = $fresh;
+        }
+    }
+
+    public function testWithdrawingOneBulkNotificationKeepsTheOthersOfThePeriod(): void
+    {
+        $kept = $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111');
+        $this->db->pdo()->prepare('UPDATE supplier SET company_name = ? WHERE id = ?')
+            ->execute(['Syntetický plátce po změně s.r.o.', $this->supplierId]);
+        $other = $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111');
+        self::assertNotSame($kept['submission_id'], $other['submission_id']);
+        $this->container->get(PayrollUnsentSubmissionWithdrawService::class)->withdraw(
+            $this->supplierId, 'production', $other['submission_id'], $other['row_version'], 'Syntetický důvod.',
+        );
+        $this->db->pdo()->prepare('UPDATE supplier SET company_name = ? WHERE id = ?')
+            ->execute(['Syntetický plátce s.r.o.', $this->supplierId]);
+
+        $replay = $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111');
+        self::assertFalse($replay['created']);
+        self::assertSame($kept['submission_id'], $replay['submission_id']);
     }
 
     public function testSelectedHozFreezesOnlyOneOfTwoStartsAndTheUnsentDeparture(): void

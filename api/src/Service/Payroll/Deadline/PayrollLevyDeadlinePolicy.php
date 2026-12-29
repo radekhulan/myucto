@@ -78,7 +78,7 @@ final class PayrollLevyDeadlinePolicy
             'due_day' => 20,
             'due_shift' => self::WORKING_DAY_SHIFT,
             'effective_from' => '2026-01-01',
-            'source' => '§ 9 odst. 2 zákona č. 589/1992 Sb.',
+            'source' => '§ 9 odst. 1 zákona č. 589/1992 Sb.',
             'source_status' => self::EXTERNAL_UNVERIFIED,
             'repo_reference' => null,
             'shift_source' => self::ADMINISTRATIVE_SHIFT_SOURCE,

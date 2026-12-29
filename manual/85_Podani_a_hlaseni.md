@@ -1172,8 +1172,8 @@ znovu z opraveného běhu. Podání, která už byla odeslána, mají pokus o od
 nebo čekají v odchozí frontě datové schránky, se tím nemění. Zrušení se eviduje
 v historii mzdového běhu.
 
-**Zrušit přípravu.** Připravené řádné měsíční hlášení (i ročníku 2027)
-a přehled o platbě pojistného, které se ještě neodesílaly, mají na záložce
+**Zrušit přípravu.** Připravené řádné měsíční hlášení (i ročníku 2027),
+přehled o platbě pojistného a oznámení HOZ, které se ještě neodesílaly, mají na záložce
 **K odeslání** tlačítko **Zrušit přípravu**. Přípravu tak můžete
 zrušit i ručně. Aplikace se zeptá na důvod
 a zrušením potvrzujete, že hlášení neodešlo ani ručně přes ePortál ČSSZ ze
@@ -2861,6 +2861,9 @@ události, které se teprve budou podávat. Zkontrolujte v archivu, zda starší
 PDF již odešlo. Pokud stále čeká ve frontě, zrušte neodeslanou zprávu a
 sestavte HOZ znovu ze stejných událostí. Podklady dřívějších příprav i
 odeslaných oznámení zůstanou v historii.
+Stejně postupujte u VoZP (201) a ZPŠ (209), které od 1. 1. 2027 místo PDF
+přijímají XML. HOZ v dřívějším formátu aplikace neodešle a vyzve k nové
+přípravě.
 [Metodika VZP k předávání dat](https://www.vzp.cz/platci/informace/povinnosti-platcu-metodika/3-8-predavani-dat-pres-portal-vzp)
 
 HOZ i PPZ se podávají přímo zdravotní pojišťovně i po zavedení JMHZ. Tento
@@ -2888,8 +2891,11 @@ dokumenty si v historii ponechávají původní verzi. Pokud rozpracované HOZ
 událostí. [Formuláře OZP](https://www.ozp.cz/formulare/platci), [Pokyny OZP pro rok 2027](https://benefity.ozp.cz/aktuality/aktualita-platba-a-sazby-pojistneho-v-roce-2027)
 
 U VZP použije MyÚčto formát podle dne přípravy i tehdy, když v lednu
-připravujete prosincový PPZ. Před novou přípravou přehledu zrušte původní
-přípravu, pokud jste ji ještě neodeslali. Pokud má sídlo jen číslo popisné,
+připravujete prosincový PPZ. Neodeslanou přípravu ve starém formátu nahradí
+nová příprava sama; původní zůstane v historii jako **Včas zrušeno**. Čeká-li
+přehled ve frontě datové schránky, nejdřív tam neodeslanou zprávu zrušte.
+Přehled, který už odešel, se znovu nepřipravuje a tlačítko pro stažení vrátí
+soubor, který pojišťovna dostala. Pokud má sídlo jen číslo popisné,
 ověřte u VZP vyplnění povinného pole Ulice nebo použijte formulář ve VZP Pointu.
 
 Pro oznámení zaměstnavatele (HOZ) VoZP používá MyÚčto schránku ústředí

@@ -462,6 +462,18 @@ final class HealthNotificationDutyTest extends TestCase
     }
 
     /** Posouvá se na pracovní den stejně jako řádný přehled — táž povinnost. */
+    public function testWorkingDayShiftCitesOnlyTheAdministrativeCode(): void
+    {
+        $policy = new HealthNotificationDeadlinePolicy();
+
+        foreach ([
+            $policy->forPaymentOverview('2026-05'),
+            $policy->forCorrectivePaymentOverview('2026-09-10'),
+        ] as $window) {
+            self::assertSame('§ 40 odst. 1 písm. c) zákona č. 500/2004 Sb.', $window->shiftSource);
+        }
+    }
+
     public function testCorrectivePaymentOverviewShiftsToWorkingDay(): void
     {
         // 29. 8. 2026 + 8 dní = neděle 6. 9. → pondělí 7. 9.

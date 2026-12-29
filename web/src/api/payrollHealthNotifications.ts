@@ -261,6 +261,8 @@ export interface HealthPreparedOverview extends HealthIsdsTarget {
   period: string
   artifact_sha256: string
   pdf_artifact_sha256?: string
+  /** Formát zmrazené přílohy; u dříve odeslaného přehledu se liší od dnešního. */
+  attachment_format?: string
   created: boolean
   deadline: HealthDeadlineWindow
   /**

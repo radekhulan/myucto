@@ -721,7 +721,7 @@ async function downloadArtifact() {
   // na null uprostřed běhu.
   const result = prepared.value
   if (!result) return
-  const format = preparedChannel.value?.isds_attachment_format ?? 'xml'
+  const format = result.attachment_format ?? preparedChannel.value?.isds_attachment_format ?? 'xml'
   const artifactId = format === 'text_pdf'
     ? result.pdf_artifact_id
     : result.artifact_id

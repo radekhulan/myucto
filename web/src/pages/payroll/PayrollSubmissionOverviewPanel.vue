@@ -653,7 +653,7 @@ async function prepareHealth(overview: PayrollHealthPaymentOverview, target: Hea
 }
 
 async function officialHealthArtifact(prepared: HealthPreparedOverview) {
-  const format = prepared.dispatch.channel.isds_attachment_format
+  const format = prepared.attachment_format ?? prepared.dispatch.channel.isds_attachment_format
   const artifactId = format === 'text_pdf'
     ? prepared.pdf_artifact_id
     : prepared.artifact_id
