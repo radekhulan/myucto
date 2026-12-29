@@ -436,15 +436,16 @@ describe('PayrollPersonProfilePanel', () => {
     }, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } })
     await flushPromises()
     const scrolled: Element[] = []
-    const original = Element.prototype.scrollIntoView
-    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { scrolled.push(this) }
+    // Atrapu z jiného souboru může ve sdíleném vlákně nést přímo HTMLElement a tu na Elementu by zastínila.
+    const original = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = function scrollIntoView(this: HTMLElement) { scrolled.push(this) }
     try {
       await wrapper.get('[data-panel-anchor="addresses"]').findAll('label')
         .find(label => label.text().includes('payroll.people.profile.street'))!.get('input').setValue('Zkušební 12')
       expect(await registry.saveAll()).toBe(false)
       await flushPromises()
     } finally {
-      Element.prototype.scrollIntoView = original
+      HTMLElement.prototype.scrollIntoView = original
     }
 
     expect(reasons).toEqual(['payroll.people.profile.ready_missing:payroll.people.profile.ready_missing_contact'])
