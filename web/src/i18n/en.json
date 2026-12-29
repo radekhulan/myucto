@@ -41032,11 +41032,11 @@
         "decided_exclude": "do not count",
         "after": "After the decision the affected relationships become ready; select them and press Calculate selected. Calculate an exception for one person (such as a work injury) under Manual calculation and adjustments.",
         "hint_by_type": {
-          "dpn": "Sick leave counts up to 20 times the weekly working time per year; the automatic calculation applies the limit. A work injury or occupational disease counts in full, calculate it manually.",
-          "quarantine": "Quarantine is treated like sick leave: it counts up to 20 times the weekly working time per year.",
+          "dpn": "Sick leave, quarantine, parental leave and leave for personal reasons together count up to 20 times the weekly working time per year, and only if the employee worked at least 12 times the weekly working time outside them (§ 216(2) and (3)). The automatic calculation applies both rules. A work injury or occupational disease counts in full, calculate it manually.",
+          "quarantine": "Quarantine is treated like sick leave and falls under the same shared limit of 20 times the weekly working time per year.",
           "ppm": "Maternity leave counts as work for leave purposes, so usually Count.",
-          "parental": "Parental leave counts only for a father during the period the mother could take maternity leave; otherwise Do not count.",
-          "unpaid_leave": "Unpaid leave at the employee's request is not work, so usually Do not count.",
+          "parental": "Parental leave counts within the shared limit of 20 times the weekly working time per year, so usually Count. Only the period during which the mother could take maternity leave counts without the limit; calculate it manually.",
+          "unpaid_leave": "Leave for important personal reasons of the employee (§ 199) counts within the shared limit of 20 times the weekly working time per year. Leave without such a reason is not work, choose Do not count.",
           "other": "Assess under § 216(2) and § 348(1) of the Labour Code whether the time counts as work for leave purposes."
         }
       },

@@ -16,6 +16,11 @@ final class AttendancePeriodDetectorTest extends TestCase
         yield 'měsíc-rok v názvu souboru' => ['podklady 11-2025 provoz.xlsx', '2025-11'];
         yield 'měsíc bez nuly a lomítko' => ['vyplaty 3/2025.xlsx', '2025-03'];
         yield 'leden s jednociferným měsícem' => ['dochazka_2027-1.csv', '2027-01'];
+        yield 'měsíc-rok s pořadovým číslem' => ['Dochazka 11-2026-1.xlsx', '2026-11'];
+        yield 'měsíc bez nuly s pořadovým číslem' => ['dochazka 3-2027-2.xlsx', '2027-03'];
+        yield 'datum v názvu s hodinou' => ['export 15.06.2026 9.csv', '2026-06'];
+        yield 'číslo střediska před rokem' => ['stredisko 2 2026-11.xlsx', '2026-11'];
+        yield 'jiné číslo před rokem' => ['stredisko 25 2026-11.xlsx', '2026-11'];
         yield 'prosinec bez oddělovače' => ['dochazka_202612.xlsx', '2026-12'];
         yield 'leden bez oddělovače' => ['202701.csv', '2027-01'];
         yield 'rok-měsíc' => ['dochazka-2025-11.csv', '2025-11'];

@@ -463,6 +463,42 @@ final class PayrollYearCloseTest extends TestCase
         self::assertSame(1, $blockers['open_corrections']['count'] ?? null);
     }
 
+    public function testCancelledLeaveInTakenOverMonthDoesNotBlockClose(): void
+    {
+        $this->seedClosedMonths($this->supplierId, 2026, [3]);
+        $this->db->pdo()->prepare(
+            "INSERT INTO payroll_runs (supplier_id, period_start, payment_date, status, run_kind, created_by, updated_by)
+             VALUES (?, '2026-03-01', '2026-04-15', 'closed', 'takeover', ?, ?)",
+        )->execute([$this->supplierId, $this->userId, $this->userId]);
+
+        self::assertFalse($this->cancelApprovedLeave('2026-03-09', '2026-03-13')['correction_pending']);
+        $blockers = array_column($this->service->status($this->supplierId, 2026)['blockers'], null, 'code');
+        self::assertArrayNotHasKey('open_leave', $blockers);
+
+        self::assertTrue(
+            $this->cancelApprovedLeave('2026-03-30', '2026-04-02')['correction_pending'],
+            'Duben počítá MyÚčto, zrušení se do jeho mzdy musí promítnout opravou.',
+        );
+    }
+
+    public function testRepairClearsOnlyCorrectionsNoValidPayrollContains(): void
+    {
+        $runs = \MyInvoice\Tests\Support\PayrollTestContainer::build()->get(\MyInvoice\Repository\Payroll\PayrollRunRepository::class);
+        $this->seedClosedMonths($this->supplierId, 2026);
+        $corrected = $this->cancelApprovedLeave('2026-05-11', '2026-05-15');
+        $included = $this->cancelApprovedLeave('2026-06-08', '2026-06-12');
+        self::assertTrue($corrected['correction_pending']);
+        $this->seedApprovedRevision('2026-05-01', $corrected['employment_id'], []);
+        $this->seedApprovedRevision('2026-06-01', $included['employment_id'], [$included['id']]);
+
+        $settled = $runs->settledAbsenceCorrections($this->supplierId);
+        self::assertSame([$corrected['id']], array_column($settled, 'id'));
+        self::assertTrue($runs->clearSettledAbsenceCorrection($this->supplierId, $corrected['id'], $settled[0]['row_version']));
+        self::assertFalse($runs->clearSettledAbsenceCorrection($this->supplierId, $corrected['id'], $settled[0]['row_version']));
+        self::assertSame([], $runs->settledAbsenceCorrections($this->supplierId));
+        self::assertTrue($this->absences->find($this->supplierId, $included['id'])['correction_pending']);
+    }
+
     public function testMalformedApprovedSnapshotBlocksCloseAsReconciliationDifference(): void
     {
         $this->seedClosedMonths($this->supplierId, 2026);
@@ -802,6 +838,35 @@ final class PayrollYearCloseTest extends TestCase
                 $this->userId,
             ]);
         }
+    }
+
+    /** @return array<string,mixed> */
+    private function cancelApprovedLeave(string $from, string $to): array
+    {
+        [, $employmentId] = $this->seedEmployment($this->supplierId);
+        $this->db->pdo()->prepare(
+            "INSERT INTO payroll_absences (supplier_id, employment_id, absence_type, date_from, date_to, status)
+             VALUES (?, ?, 'vacation', ?, ?, 'approved')",
+        )->execute([$this->supplierId, $employmentId, $from, $to]);
+        $id = (int) $this->db->pdo()->lastInsertId();
+
+        return $this->absences->cancel($this->supplierId, $id, 1, $this->userId);
+    }
+
+    /** @param list<int> $absenceIds */
+    private function seedApprovedRevision(string $period, int $employmentId, array $absenceIds): void
+    {
+        $snapshot = json_encode(['people' => [['employments' => [[
+            'employment' => ['id' => $employmentId],
+            'absences' => array_map(static fn (int $id): array => ['id' => $id], $absenceIds),
+        ]]]]], JSON_THROW_ON_ERROR);
+        $this->db->pdo()->prepare(
+            "INSERT INTO payroll_run_revisions
+                (supplier_id, run_id, revision_no, status, schema_version, ruleset_manifest_hash, input_snapshot_json, input_snapshot_hash,
+                 result_snapshot_json, result_snapshot_hash, idempotency_key_hash)
+             SELECT supplier_id, id, 1, 'approved', 'test', SHA2('test', 256), ?, ?, '{}', ?, UNHEX(SHA2(id, 256))
+               FROM payroll_runs WHERE supplier_id = ? AND period_start = ?",
+        )->execute([$snapshot, hash('sha256', $snapshot), hash('sha256', '{}'), $this->supplierId, $period]);
     }
 
     /** @return array{0:int,1:int} */

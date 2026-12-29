@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Unit\Payroll\Absence;
 
 use MyInvoice\Service\Payroll\Absence\SicknessCompensationCalculator;
+use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets;
 use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets2026;
 use MyInvoice\Tests\Fixtures\Payroll\ShiftedYearPayrollRulesetFixture;
 use PHPUnit\Framework\TestCase;
@@ -215,6 +216,33 @@ final class SicknessCompensationCalculatorTest extends TestCase
 
         self::assertSame(36_431, $result->reducedHourlyMinor);
         self::assertSame(174_900, $result->compensationMinor);
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('januaryCompensations')]
+    public function testShiftsAfterNewYearUseTheNewYearBoundaries(int $average, int $expectedJanuary): void
+    {
+        $segments = [];
+        foreach (['2026-12-30', '2026-12-31', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08', '2027-01-11'] as $day) {
+            $segments[] = ['shift_id' => null, 'local_date' => $day, 'planned_minutes' => 480, 'eligible_minutes' => 480];
+        }
+        $calculator = new SicknessCompensationCalculator(CzechPayrollRulesets::provider());
+
+        $result = $calculator->calculate('2026-12-30', $average, $segments);
+        $january = array_filter($result->segments, static fn (array $segment): bool => $segment['local_date'] >= '2027-01-01');
+        self::assertSame($expectedJanuary, array_sum(array_column($january, 'compensation_minor')));
+
+        $december = $calculator->calculate('2026-12-30', $average, array_slice($segments, 0, 2));
+        self::assertSame($december->compensationMinor + $expectedJanuary, $result->compensationMinor);
+        self::assertSame([2026, 2027], array_column($result->trace['reductions_by_year'], 'year'));
+        self::assertArrayNotHasKey('reductions_by_year', $december->trace);
+    }
+
+    /** @return iterable<string,array{int,int}> */
+    public static function januaryCompensations(): iterable
+    {
+        yield 'průměr mezi první hranicí 2026 a 2027' => [30_000, 777_600];
+        yield 'průměr ve třetím pásmu' => [50_000, 1_083_300];
+        yield 'průměr nad třetí hranicí' => [120_000, 1_432_500];
     }
 
     private function calculator(): SicknessCompensationCalculator

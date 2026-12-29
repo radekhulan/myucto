@@ -201,8 +201,8 @@ final class AbsenceCalculationLockTest extends TestCase
         yield 'DPČ s fikcí dvacetihodinového týdne' => [
             'dpc', 3_000, 4, 200, 25_000, 1_200, 20, 1_860,
         ];
-        yield 'odpracováno nad rámec roku, strop 52 násobků' => [
-            'employment', 2_400, 4, 365, 134_400, 2_400, 52, 9_600,
+        yield 'odpracováno nad 52násobek, další dvaapadesátiny' => [
+            'employment', 2_400, 4, 365, 134_400, 2_400, 56, 10_380,
         ];
         yield 'zaměstnání malého rozsahu se šestitýdenní výměrou' => [
             'small_scale_employment', 1_200, 6, 200, 33_600, 1_200, 28, 3_900,

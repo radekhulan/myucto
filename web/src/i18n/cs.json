@@ -41032,11 +41032,11 @@
         "decided_exclude": "nezapočítat",
         "after": "Po rozhodnutí se dotčené vztahy označí jako připravené; vyberte je a stiskněte Spočítat vybrané. Výjimku pro jednoho člověka (třeba pracovní úraz) spočítejte v části Ruční výpočet a opravy.",
         "hint_by_type": {
-          "dpn": "Pracovní neschopnost se započítá nejvýše do 20násobku týdenní pracovní doby za rok; automat limit hlídá. Pracovní úraz a nemoc z povolání se započítávají celé, spočítejte je ručně.",
-          "quarantine": "Karanténa se posuzuje jako pracovní neschopnost: započítá se nejvýše do 20násobku týdenní pracovní doby za rok.",
+          "dpn": "Pracovní neschopnost, karanténa, rodičovská a volno z osobních důvodů se započítají dohromady nejvýše do 20násobku týdenní pracovní doby za rok, a jen když zaměstnanec mimo ně odpracoval aspoň 12násobek (§ 216 odst. 2 a 3). Obojí hlídá automat. Pracovní úraz a nemoc z povolání se započítávají celé, spočítejte je ručně.",
+          "quarantine": "Karanténa se posuzuje jako pracovní neschopnost a patří do téhož společného limitu 20násobku týdenní pracovní doby za rok.",
           "ppm": "Mateřská dovolená se pro dovolenou posuzuje jako výkon práce, obvykle tedy Započítat.",
-          "parental": "Rodičovská dovolená se započítává jen u otce po dobu, kdy by matka mohla čerpat mateřskou; jinak Nezapočítat.",
-          "unpaid_leave": "Neplacené volno na žádost zaměstnance výkonem práce není, obvykle tedy Nezapočítat.",
+          "parental": "Rodičovská dovolená se započítá do společného limitu 20násobku týdenní pracovní doby za rok, obvykle tedy Započítat. Bez limitu se počítá jen doba, po kterou by matka mohla čerpat mateřskou; tu spočítejte ručně.",
+          "unpaid_leave": "Volno z důležitých osobních důvodů zaměstnance (§ 199) se započítá do společného limitu 20násobku týdenní pracovní doby za rok. Volno bez takového důvodu výkonem práce není, zvolte Nezapočítat.",
           "other": "Posuďte podle § 216 odst. 2 a § 348 odst. 1 zákoníku práce, jestli se doba pro dovolenou považuje za výkon práce."
         }
       },

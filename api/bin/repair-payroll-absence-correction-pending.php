@@ -25,9 +25,10 @@ declare(strict_types=1);
  * a znovu se schvalovat nebudou.
  *
  * ── Co skript dělá ──────────────────────────────────────────────────────────
- * Pro každé mzdové období se schválenou revizí zhasne příznak u absencí, které
- * celé leží uvnitř toho období. Absence přesahující do dalšího měsíce zůstává
- * beze změny, dokud není schválený i ten. Nic jiného nemění.
+ * Zhasne příznak u zrušených absencí, které už neobsahuje žádná platná schválená
+ * revize měsíců, do kterých zasahují: oprava buď proběhla, nebo jde o měsíc
+ * převzatý z předchozího programu, kde nebylo co opravovat. Absence, kterou
+ * platná mzda pořád obsahuje, zůstává beze změny. Nic jiného nemění.
  *
  * Použití:
  *   php api/bin/repair-payroll-absence-correction-pending.php            # DRY-RUN
@@ -59,55 +60,25 @@ $dbName = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
 echo "Nevyřízené opravy absencí — databáze: {$dbName} · "
     . ($apply ? 'ZÁPIS' : 'DRY-RUN') . "\n\n";
 
-$sql = 'SELECT absence.id, absence.supplier_id, absence.employment_id,
-               absence.absence_type, absence.status,
-               absence.date_from, absence.date_to,
-               run.period_start
-          FROM payroll_absences absence
-          JOIN payroll_runs run
-            ON run.supplier_id = absence.supplier_id
-           AND absence.date_from >= run.period_start
-           AND absence.date_to < DATE_ADD(run.period_start, INTERVAL 1 MONTH)
-         WHERE absence.correction_pending = 1
-           AND EXISTS (
-               SELECT 1
-                 FROM payroll_run_revisions revision
-                WHERE revision.supplier_id = run.supplier_id
-                  AND revision.run_id = run.id
-                  AND revision.status IN ("approved", "superseded")
-           )'
-    . ($supplierFilter === null ? '' : ' AND absence.supplier_id = ?')
-    . ' GROUP BY absence.id, run.period_start
-        ORDER BY absence.supplier_id, absence.date_from, absence.id';
-
-$stmt = $pdo->prepare($sql);
-$stmt->execute($supplierFilter === null ? [] : [$supplierFilter]);
-$rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+$rows = $runs->settledAbsenceCorrections($supplierFilter);
 
 if ($rows === []) {
     echo "Nic k uzavření.\n";
     exit(0);
 }
 
-$periods = [];
 foreach ($rows as $row) {
     printf(
-        "  firma %d · absence %d (%s, %s) %s–%s · období %s\n",
-        (int) $row['supplier_id'],
-        (int) $row['id'],
-        (string) $row['absence_type'],
-        (string) $row['status'],
-        (string) $row['date_from'],
-        (string) $row['date_to'],
-        substr((string) $row['period_start'], 0, 7),
+        "  firma %d · absence %d (%s) %s–%s\n",
+        $row['supplier_id'],
+        $row['id'],
+        $row['absence_type'],
+        $row['date_from'],
+        $row['date_to'],
     );
-    $periods[$row['supplier_id'] . ':' . $row['period_start']] = [
-        (int) $row['supplier_id'],
-        (string) $row['period_start'],
-    ];
 }
 
-printf("\nCelkem %d absencí v %d obdobích.\n", count($rows), count($periods));
+printf("\nCelkem %d absencí.\n", count($rows));
 
 if (!$apply) {
     echo "DRY-RUN — nic se nezapsalo. Spusť s --apply.\n";
@@ -117,8 +88,10 @@ if (!$apply) {
 $cleared = 0;
 $pdo->beginTransaction();
 try {
-    foreach ($periods as [$supplierId, $periodStart]) {
-        $cleared += $runs->clearAbsenceCorrectionPending($supplierId, $periodStart);
+    foreach ($rows as $row) {
+        if ($runs->clearSettledAbsenceCorrection($row['supplier_id'], $row['id'], $row['row_version'])) {
+            $cleared++;
+        }
     }
     $pdo->commit();
 } catch (\Throwable $e) {

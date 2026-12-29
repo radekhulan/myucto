@@ -3028,6 +3028,72 @@ final class PayrollRunRepository
     }
 
     /**
+     * Zrušené absence s příznakem čekající opravy, které už žádná platná mzda neobsahuje.
+     *
+     * Rozhoduje snímek platné schválené revize: dokud v něm absence je, mzda ji
+     * započítala a oprava teprve přijde. Není-li v žádném, oprava už proběhla, nebo
+     * nebylo co opravovat (převzatý měsíc). Snímky pořízené před zavedením
+     * `cancelled_absence_versions` jiný důkaz nemají, {@see clearAbsenceCorrectionPending()}
+     * je proto nezhasne.
+     *
+     * @return list<array{id:int,supplier_id:int,absence_type:string,date_from:string,date_to:string,row_version:int}>
+     */
+    public function settledAbsenceCorrections(?int $supplierId = null): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT absence.id, absence.supplier_id, absence.absence_type,
+                    absence.date_from, absence.date_to, absence.row_version
+               FROM payroll_absences absence
+              WHERE absence.status = 'cancelled' AND absence.correction_pending = 1
+                AND (? IS NULL OR absence.supplier_id = ?)
+                AND EXISTS (
+                    SELECT 1 FROM payroll_runs run
+                      JOIN payroll_run_revisions revision
+                        ON revision.supplier_id = run.supplier_id AND revision.run_id = run.id
+                       AND revision.status = 'approved'
+                     WHERE run.supplier_id = absence.supplier_id AND run.status <> 'cancelled'
+                       AND run.period_start BETWEEN DATE_FORMAT(absence.date_from, '%Y-%m-01') AND absence.date_to
+                )
+                AND NOT EXISTS (
+                    SELECT 1 FROM payroll_runs run
+                      JOIN payroll_run_revisions revision
+                        ON revision.supplier_id = run.supplier_id AND revision.run_id = run.id
+                       AND revision.status = 'approved'
+                      JOIN JSON_TABLE(revision.input_snapshot_json, '$.people[*].employments[*]' COLUMNS (
+                          employment_id BIGINT PATH '$.employment.id',
+                          NESTED PATH '$.absences[*]' COLUMNS (absence_id BIGINT PATH '$.id')
+                      )) included
+                        ON included.employment_id = absence.employment_id AND included.absence_id = absence.id
+                     WHERE run.supplier_id = absence.supplier_id AND run.run_kind = 'calculated'
+                       AND run.status <> 'cancelled'
+                       AND run.period_start BETWEEN DATE_FORMAT(absence.date_from, '%Y-%m-01') AND absence.date_to
+                )
+              ORDER BY absence.supplier_id, absence.date_from, absence.id",
+        );
+        $stmt->execute([$supplierId, $supplierId]);
+
+        return array_map(static fn (array $row): array => [
+            ...$row,
+            'id' => (int) $row['id'],
+            'supplier_id' => (int) $row['supplier_id'],
+            'row_version' => (int) $row['row_version'],
+        ], $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    public function clearSettledAbsenceCorrection(int $supplierId, int $absenceId, int $rowVersion): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "UPDATE payroll_absences
+                SET correction_pending = 0, row_version = row_version + 1
+              WHERE supplier_id = ? AND id = ? AND row_version = ?
+                AND status = 'cancelled' AND correction_pending = 1",
+        );
+        $stmt->execute([$supplierId, $absenceId, $rowVersion]);
+
+        return $stmt->rowCount() === 1;
+    }
+
+    /**
      * Starší schválené revize téhož běhu se schválením nové ODSUNOU.
      *
      * Bez toho existovaly po opravné revizi DVĚ revize ve stavu `approved`
