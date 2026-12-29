@@ -109,11 +109,26 @@ final class AssistantRuleCatalogTest extends TestCase
             file_put_contents($package . '/VERSION', "7.99.0\n");
             $release = new AssistantRuleCatalog($package);
             self::assertSame('7.99.0', $release->search('cash.ai_receipts')[0]['application_version']);
-            file_put_contents($package . '/manual/32_Pokladna.md', "\nZměna mimo tento katalog.\n", FILE_APPEND);
+            $path = $package . '/manual/32_Pokladna.md';
+            $content = file_get_contents($path);
+            $heading = '### 32.9.1 AI účtenky a hromadná úhrada z pokladny';
+            self::assertStringContainsString($heading, $content);
+            file_put_contents($path, "~~~\n$heading\n~~~\n" . $content . "\n## Další oddíl\nZměna mimo tento katalog.\n");
+            $unrelated = new AssistantRuleCatalog($package);
+            self::assertSame($release->status(), $unrelated->status());
+            self::assertSame('cash.ai_receipts', $unrelated->search('cash.ai_receipts')[0]['id']);
+            file_put_contents($path, str_replace($heading, "$heading\n#### Nová podmínka\nZměna pravidla.", $content));
             $stale = new AssistantRuleCatalog($package);
-            self::assertFalse($stale->status()['available']);
+            self::assertTrue($stale->status()['available']);
             self::assertNotNull($stale->status()['reason']);
             self::assertSame([], $stale->search('cash.ai_receipts'));
+            self::assertSame('automation.bank_evaluation', $stale->search('Vyhodnotit')[0]['id']);
+            foreach ([str_replace($heading, '### Jiný název', $content), $content . "\n$heading\n"] as $ambiguous) {
+                file_put_contents($path, $ambiguous);
+                self::assertSame([], (new AssistantRuleCatalog($package))->search('cash.ai_receipts'));
+            }
+            file_put_contents($package . '/VERSION', '');
+            self::assertFalse((new AssistantRuleCatalog($package))->status()['available']);
         } finally {
             $paths = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($package, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST);
             foreach ($paths as $path) {

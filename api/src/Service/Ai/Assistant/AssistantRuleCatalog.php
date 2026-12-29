@@ -83,20 +83,23 @@ final class AssistantRuleCatalog
         $definitions = require __DIR__ . '/../../../../resources/assistant/rule-definitions.php';
         $expected = require __DIR__ . '/../../../../resources/assistant/rule-attestation.php';
         $actual = self::fingerprints($root, $definitions, false);
-        $manual = array_column($actual, 'manual_hash');
-        $available = $version !== '' && !in_array(null, $manual, true) && array_keys($expected) === array_keys($actual);
+        $verified = [];
         foreach ($actual as $id => $digest) {
-            $available = $available && $digest['manual_hash'] !== null && $digest['runtime_hash'] !== null
+            if ($version !== '' && $digest['manual_hash'] !== null && $digest['runtime_hash'] !== null
                 && $digest['manual_hash'] === ($expected[$id]['manual_hash'] ?? null)
-                && $digest['runtime_hash'] === ($expected[$id]['runtime_hash'] ?? null);
+                && $digest['runtime_hash'] === ($expected[$id]['runtime_hash'] ?? null)) {
+                $verified[$id] = $definitions[$id];
+            }
         }
+        $manual = array_column(array_intersect_key($actual, $verified), 'manual_hash');
+        $complete = $verified !== [] && count($verified) === count($definitions) && count($verified) === count($expected);
         return $this->catalog = [
-            'definitions' => $definitions,
+            'definitions' => $verified,
             'status' => [
-                'available' => $available,
+                'available' => $verified !== [],
                 'version' => $version !== '' ? $version : null,
-                'manual_version' => $manual === [] || in_array(null, $manual, true) ? null : hash('sha256', implode('', $manual)),
-                'reason' => $available ? null : 'Verze zdrojů aplikace, manuálu a katalogu pravidel se nepodařilo ověřit.',
+                'manual_version' => $manual === [] ? null : hash('sha256', implode('', $manual)),
+                'reason' => $complete ? null : 'Pravidla, jejichž zdroje nebo oddíl manuálu nelze ověřit, nejsou dostupná.',
             ],
         ];
     }
@@ -114,11 +117,7 @@ final class AssistantRuleCatalog
         foreach ($definitions as $id => $rule) {
             [$chapter, $anchor] = explode('#', $rule['manual_section_id'], 2);
             $manual = self::read($root . '/manual/' . $chapter . '.md');
-            $headings = [];
-            if ($manual !== null) {
-                preg_match_all('/^#{1,6}\\s+(.+)$/m', $manual, $headings);
-            }
-            $hasAnchor = in_array($anchor, array_map(ManualSearchService::slug(...), $headings[1] ?? []), true);
+            $section = $manual === null ? null : self::manualSection($manual, $anchor);
             $runtime = [];
             $review = [];
             foreach ($rule['sources'] as $path => $markers) {
@@ -143,12 +142,45 @@ final class AssistantRuleCatalog
                 $review['definitions'] = json_encode($rule, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             }
             $results[$id] = [
-                'manual_hash' => $hasAnchor ? hash('sha256', $manual) : null,
+                'manual_hash' => $section === null ? null : hash('sha256', $section),
                 'runtime_hash' => self::digest($runtime),
                 'review_hash' => $includeReview ? self::digest($review) : null,
             ];
         }
         return $results;
+    }
+
+    private static function manualSection(string $manual, string $anchor): ?string
+    {
+        $start = $end = $level = $fence = null;
+        $lines = explode("\n", $manual);
+        foreach ($lines as $i => $line) {
+            $line = trim($line);
+            if ($fence !== null) {
+                if (str_starts_with($line, $fence) && trim($line, $fence[0]) === '') {
+                    $fence = null;
+                }
+                continue;
+            }
+            if (preg_match('/^(`{3,}|~{3,})/', $line, $match)) {
+                $fence = $match[1];
+                continue;
+            }
+            if (!preg_match('/^(#{1,6})\s+(.+)$/', $line, $match)) {
+                continue;
+            }
+            $depth = strlen($match[1]);
+            if ($start !== null && $end === null && $depth <= $level) {
+                $end = $i;
+            }
+            if (ManualSearchService::slug($match[2]) === $anchor) {
+                if ($start !== null) return null;
+                $start = $i;
+                $level = $depth;
+            }
+        }
+        if ($start === null) return null;
+        return rtrim(implode("\n", array_slice($lines, $start, ($end ?? count($lines)) - $start)));
     }
 
     private static function read(string $path): ?string
