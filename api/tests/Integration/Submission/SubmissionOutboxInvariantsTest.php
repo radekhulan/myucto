@@ -236,7 +236,7 @@ final class SubmissionOutboxInvariantsTest extends TestCase
             'fu_463' => '4hun2cu', 'fu_464' => 'n69nz5y', 'fu_13' => '7cs8cge',
         ];
         $documented = [
-            'zp_vzp_111', 'zp_vozp_201', 'zp_cpzp_205', 'zp_ozp_207',
+            'zp_vzp_111', 'zp_vozp_201', 'zp_vozp_hoz_201', 'zp_cpzp_205', 'zp_ozp_207',
             'zp_zpskoda_209', 'zp_zpmvcr_211', 'zp_rbp_213',
             'cssz_epodani_jmhz', 'cssz_epodani_obecna', 'cssz_epodani_test',
             ...array_keys($taxOffices),
@@ -261,6 +261,8 @@ final class SubmissionOutboxInvariantsTest extends TestCase
         // citaci ze stránky komunikačních kanálů — sedm znaků bez kontrolní
         // číslice se jinak zkontrolovat nedá.
         $byCode = array_column($rows, 'isds_box_id', 'code');
+        self::assertSame('p3aaext', $byCode['zp_vozp_hoz_201'] ?? null);
+        self::assertSame('uhff5yj', $byCode['zp_vozp_201'] ?? null);
         self::assertSame('iie254d', $byCode['cssz_epodani_jmhz'] ?? null);
         self::assertSame('5ffu6xk', $byCode['cssz_epodani_obecna'] ?? null);
         self::assertSame('9tsaf6s', $byCode['cssz_epodani_test'] ?? null);

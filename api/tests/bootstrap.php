@@ -377,6 +377,8 @@ if (is_string($__parallelPrefix) && $__parallelPrefix !== '') {
         putenv('MYINVOICE_DB_NAME=' . $__chosenDb);
         $_ENV['MYINVOICE_DB_NAME'] = $__chosenDb;
         $_SERVER['MYINVOICE_DB_NAME'] = $__chosenDb;
+    } elseif (ini_get('memory_limit') === '1G') {
+        ini_set('memory_limit', '2G');
     }
 }
 unset($__parallelPrefix, $__testToken);
