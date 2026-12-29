@@ -1493,6 +1493,8 @@ export const settingsApi = {
     api.delete<{ deleted: boolean }>(clientScoped ? `/settings/client/branding/profiles/${id}` : `/settings/branding-profiles/${id}`).then(r => r.data),
   setDefaultBrandingProfile: (id: number, clientScoped = false) =>
     api.post<BrandingProfile>(clientScoped ? `/settings/client/branding/profiles/${id}/default` : `/settings/branding-profiles/${id}/default`, {}).then(r => r.data),
+  clearDefaultBrandingProfile: (clientScoped = false) =>
+    api.delete<{ default_branding_profile_id: null }>(clientScoped ? '/settings/client/branding/profiles/default' : '/settings/branding-profiles/default').then(r => r.data),
   uploadBrandingProfileLogo: (id: number, file: File, clientScoped = false) => {
     const fd = new FormData()
     fd.append('file', file)

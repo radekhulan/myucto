@@ -181,6 +181,8 @@ final class RoutePermissionMapTest extends TestCase
             ['GET', '/api/settings/client/branding', 'settings.branding', AccessLevel::WRITE],
             ['PUT', '/api/settings/client/branding', 'settings.branding', AccessLevel::WRITE],
             ['POST', '/api/settings/client/branding/profiles/7/logo', 'settings.branding', AccessLevel::WRITE],
+            ['DELETE', '/api/settings/client/branding/profiles/default', 'settings.branding', AccessLevel::WRITE],
+            ['DELETE', '/api/settings/branding-profiles/default', 'settings.branding', AccessLevel::WRITE],
             ['GET', '/api/settings/client/payment-qr', 'settings.payment_qr', AccessLevel::WRITE],
             ['PUT', '/api/settings/client/payment-qr', 'settings.payment_qr', AccessLevel::WRITE],
             ['PUT', '/api/settings/supplier', 'settings.company.write', AccessLevel::WRITE],

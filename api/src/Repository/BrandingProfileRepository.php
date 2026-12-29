@@ -198,6 +198,17 @@ final class BrandingProfileRepository
         return $stmt->rowCount() > 0 || ($this->findForSupplier($id, $supplierId)['is_default'] ?? false);
     }
 
+    /** Vrátí firmu k výchozí identitě dodavatele. @return int|null předchozí výchozí profil */
+    public function clearDefault(int $supplierId): ?int
+    {
+        $pdo = $this->db->pdo();
+        $stmt = $pdo->prepare('SELECT default_branding_profile_id FROM supplier WHERE id = ?');
+        $stmt->execute([$supplierId]);
+        $previous = (int) ($stmt->fetchColumn() ?: 0);
+        $pdo->prepare('UPDATE supplier SET default_branding_profile_id = NULL WHERE id = ?')->execute([$supplierId]);
+        return $previous > 0 ? $previous : null;
+    }
+
     public function defaultForSupplier(int $supplierId): ?array
     {
         $stmt = $this->db->pdo()->prepare(

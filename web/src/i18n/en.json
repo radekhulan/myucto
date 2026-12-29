@@ -34407,6 +34407,7 @@
       "remove_logo": "Remove logo",
       "default_badge": "Default",
       "make_default": "Set as default",
+      "supplier_default_restored": "The supplier identity is the default again.",
       "default_changed": "The default branding profile has been changed.",
       "branding_enabled": "Use custom branding in emails and PDFs",
       "email_preview": "Email preview",

@@ -1602,6 +1602,7 @@ final class RbacHttpRoleMatrixTest extends TestCase
                 ['POST', '/api/settings/branding-profiles', ['name' => '__TEST denied', 'code' => 'brand-denied-' . bin2hex(random_bytes(4))]],
                 ['PUT', "/api/settings/branding-profiles/{$brandingId}", ['name' => '__TEST denied rename']],
                 ['POST', "/api/settings/branding-profiles/{$brandingId}/default", []],
+                ['DELETE', '/api/settings/branding-profiles/default', null],
                 ['DELETE', "/api/settings/branding-profiles/{$brandingId}", null],
             ];
             foreach ($denied as [$method, $path, $body]) {
@@ -1610,6 +1611,16 @@ final class RbacHttpRoleMatrixTest extends TestCase
             $name = $pdo->prepare('SELECT name FROM branding_profiles WHERE id = ?');
             $name->execute([$brandingId]);
             self::assertSame('__TEST branding picker', $name->fetchColumn());
+
+            $default = $this->request('POST', "/api/settings/branding-profiles/{$brandingId}/default", $admin, []);
+            self::assertSame(200, $default->getStatusCode(), (string) $default->getBody());
+            foreach (['/api/settings/branding-profiles/default', '/api/settings/client/branding/profiles/default'] as $path) {
+                $cleared = $this->request('DELETE', $path, $admin);
+                self::assertSame(200, $cleared->getStatusCode(), (string) $cleared->getBody());
+                $stored = $pdo->prepare('SELECT default_branding_profile_id FROM supplier WHERE id = ?');
+                $stored->execute([$this->supplierId]);
+                self::assertNull($stored->fetchColumn());
+            }
         } finally {
             if ($brandingId > 0) $pdo->prepare('DELETE FROM branding_profiles WHERE id = ?')->execute([$brandingId]);
             $pdo->prepare("DELETE FROM branding_profiles WHERE supplier_id = ? AND name = '__TEST denied'")->execute([$this->supplierId]);

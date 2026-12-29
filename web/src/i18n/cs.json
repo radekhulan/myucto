@@ -34407,6 +34407,7 @@
       "remove_logo": "Odebrat logo",
       "default_badge": "Výchozí",
       "make_default": "Nastavit jako výchozí",
+      "supplier_default_restored": "Výchozí je zase identita dodavatele.",
       "default_changed": "Výchozí brandingový profil byl změněn.",
       "branding_enabled": "Používat vlastní branding v e-mailech a PDF",
       "email_preview": "Náhled e-mailu",

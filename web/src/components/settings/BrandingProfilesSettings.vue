@@ -22,6 +22,7 @@ const togglingModule = ref(false)
 const profiles = ref<BrandingProfile[]>([])
 const editing = ref<Partial<BrandingProfile> | null>(null)
 const saving = ref(false)
+const clearingDefault = ref(false)
 const emailProfiles = ref<EmailProfile[]>([])
 const emailPreview = ref<{ profile: BrandingProfile; locale: 'cs' | 'en'; html: string } | null>(null)
 
@@ -67,6 +68,17 @@ async function setDefault(profile: BrandingProfile) {
     await settingsApi.setDefaultBrandingProfile(profile.id, props.clientScoped)
     await load(); emit('changed'); toast.success(t('settings.branding_profiles.default_changed'))
   } catch (e: any) { toast.error(e?.response?.data?.error?.message || t('common.error')) }
+}
+
+async function setSupplierDefault() {
+  if (clearingDefault.value) return
+  clearingDefault.value = true
+  try {
+    await settingsApi.clearDefaultBrandingProfile(props.clientScoped)
+    await load(); emit('changed'); toast.success(t('settings.branding_profiles.supplier_default_restored'))
+  } catch (e: any) {
+    toast.error(e?.response?.data?.error?.message || t('common.error'))
+  } finally { clearingDefault.value = false }
 }
 
 function edit(profile?: BrandingProfile) {
@@ -192,6 +204,14 @@ onMounted(() => { if (props.enabled) load() })
           </div>
           <p class="text-xs text-neutral-500 mt-1 truncate">{{ supplierSummary }}</p>
         </div>
+        <button
+          v-if="!supplierIsDefault"
+          type="button"
+          class="shrink-0 text-xs text-primary-700 disabled:opacity-50"
+          :disabled="clearingDefault"
+          data-testid="branding-supplier-make-default"
+          @click="setSupplierDefault"
+        >{{ t('settings.branding_profiles.make_default') }}</button>
       </div>
       <p class="text-xs text-neutral-500 mt-2">{{ t('settings.branding_profiles.supplier_default_hint') }}</p>
     </article>

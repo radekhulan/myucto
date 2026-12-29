@@ -175,6 +175,25 @@ final class InvoiceBrandingProfileFallbackTest extends TestCase
         self::assertNull($this->draftProfile($id));
     }
 
+    public function testClearingDefaultReturnsToSupplierIdentityAndKeepsProfilesAndDrafts(): void
+    {
+        $id = $this->draft($this->defaultProfileId);
+
+        self::assertSame($this->defaultProfileId, $this->profiles->clearDefault($this->supplierId));
+
+        self::assertNull($this->profiles->defaultForSupplier($this->supplierId));
+        $list = $this->profiles->listForSupplier($this->supplierId);
+        self::assertCount(2, $list);
+        self::assertSame([false, false], array_column($list, 'is_default'));
+        self::assertSame($this->defaultProfileId, $this->draftProfile($id));
+        self::assertNull($this->profiles->clearDefault($this->supplierId));
+
+        $plain = $this->draft(null);
+        $result = $this->issue($plain);
+        self::assertSame(200, $result['status'], json_encode($result['body'], JSON_UNESCAPED_UNICODE) ?: '');
+        self::assertArrayNotHasKey('branding_profile_name', $this->supplierSnapshot($plain));
+    }
+
     private function draft(?int $brandingProfileId): int
     {
         $pdo = $this->db->pdo();

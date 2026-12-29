@@ -137,6 +137,21 @@ final class BrandingProfilesAction
         return Json::ok($response, $profile);
     }
 
+    public function clearDefault(Request $request, Response $response): Response
+    {
+        if (!$this->canManage($request)) return Json::error($response, 'forbidden', 'Nemáš oprávnění měnit branding.', 403);
+        $supplierId = $this->supplierId($request);
+        if ($supplierId <= 0) return Json::error($response, 'no_supplier', 'Žádný supplier scope.', 400);
+        if (($gate = $this->requireEnabled($response, $supplierId)) !== null) return $gate;
+        $previousId = $this->profiles->clearDefault($supplierId);
+        if ($previousId !== null) {
+            $previous = $this->profiles->findForSupplier($previousId, $supplierId);
+            $this->invoicePdf->invalidateDraftsBySupplier($supplierId);
+            $this->log($request, 'branding_profile.default_cleared', $previousId, ['name' => $previous['name'] ?? null]);
+        }
+        return Json::ok($response, ['default_branding_profile_id' => null]);
+    }
+
     public function uploadLogo(Request $request, Response $response, array $args): Response
     {
         if (!$this->canManage($request)) return Json::error($response, 'forbidden', 'Nemáš oprávnění měnit branding.', 403);

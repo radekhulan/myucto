@@ -262,6 +262,7 @@ final class ClientRoutePolicyTest extends TestCase
             ['POST', '/api/settings/client/email-templates/invoice_send/cs/preview'],
             ['PUT', '/api/settings/client/branding'],
             ['POST', '/api/settings/client/branding/profiles/7/logo'],
+            ['DELETE', '/api/settings/client/branding/profiles/default'],
             ['GET', '/api/settings/client/payment-qr'],
             ['PUT', '/api/settings/client/payment-qr'],
             ['PUT', '/api/user/preferences/navigation'],
