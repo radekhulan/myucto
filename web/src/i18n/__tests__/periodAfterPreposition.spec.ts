@@ -9,9 +9,6 @@ const sources = import.meta.glob('../../{pages,components}/**/*.vue', {
   query: '?raw', import: 'default', eager: true,
 }) as Record<string, string>
 
-// Hromadné prohlášení se opravuje samostatně, po opravě výjimku smazat.
-const PENDING = ['PayrollDeclarationSignBulkDialog.vue']
-
 function text(key: string): string {
   const value = key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], cs)
   return typeof value === 'string' ? value : ''
@@ -39,7 +36,6 @@ describe('měsíc za předložkou', () => {
   it('žádná obrazovka nedává název měsíce za předložku s 2. pádem', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(100)
     const wrong = Object.entries(sources)
-      .filter(([file]) => !PENDING.some(name => file.endsWith(`/${name}`)))
       .flatMap(([file, source]) => wrongCase(source).map(hit => `${file}: ${hit}`))
     expect(wrong).toEqual([])
   })

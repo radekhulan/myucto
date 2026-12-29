@@ -10,7 +10,7 @@ import {
 } from '@/api/payroll'
 import { apiErrorMessage } from '@/api/errors'
 import { useToast } from '@/composables/useToast'
-import { formatDate, formatPeriod } from '@/composables/useFormat'
+import { formatDate, formatPeriod, formatPeriodNumeric } from '@/composables/useFormat'
 import Modal from '@/components/ui/Modal.vue'
 import { BTN_DISABLED_NOTE, btnFilled, btnOutline, btnOutlineSm, disabledTitle, ICONS } from '@/components/ui/buttonStyles'
 import { todayIso } from './payrollPaymentDate'
@@ -77,7 +77,7 @@ function personDetail(person: PayrollDeclarationSignPerson): string {
   }
   const parts = [t(`payroll.declaration_sign_bulk.change.${person.change}`, { status: statusLabel(person.current_status) })]
   if (person.effective_from) {
-    parts.push(t('payroll.declaration_sign_bulk.person_effective', { date: formatPeriod(person.effective_from.slice(0, 7)) }))
+    parts.push(t('payroll.declaration_sign_bulk.person_effective', { date: formatPeriodNumeric(person.effective_from.slice(0, 7)) }))
   }
   if (person.annual_settlement) parts.push(t('payroll.declaration_sign_bulk.annual_settlement'))
   return parts.join(' · ')
@@ -215,7 +215,7 @@ onMounted(loadPreview)
             : t('payroll.declaration_sign_bulk.state.after_year_end') }}
         </p>
         <p v-else class="text-sm text-neutral-700" data-test="declaration-sign-bulk-effective">
-          <span class="font-medium">{{ t('payroll.declaration_sign_bulk.effective_from', { date: formatPeriod(preview.effective_from.slice(0, 7)) }) }}</span>
+          <span class="font-medium">{{ t('payroll.declaration_sign_bulk.effective_from', { date: formatPeriodNumeric(preview.effective_from.slice(0, 7)) }) }}</span>
           · {{ t(`payroll.declaration_sign_bulk.basis.${preview.effective_from_basis}`, { date: formatDate(preview.frozen_through) }) }}
         </p>
 
@@ -340,7 +340,7 @@ onMounted(loadPreview)
         <ul class="max-h-80 divide-y divide-neutral-100 overflow-y-auto rounded-lg border border-neutral-200 text-sm">
           <li v-for="item in result.applied" :key="`a-${item.employee_id}`" class="flex flex-wrap gap-2 px-3 py-1.5" :data-test="`declaration-sign-bulk-result-${item.employee_id}`">
             <span class="flex-1 font-medium text-neutral-900">{{ personName(item.employee_id) }}</span>
-            <span class="text-success-700">{{ t('payroll.declaration_sign_bulk.result.applied') }} · {{ t('payroll.declaration_sign_bulk.applied_item', { date: formatPeriod(item.effective_from.slice(0, 7)) }) }}<template v-if="item.annual_settlement"> · {{ t('payroll.declaration_sign_bulk.annual_settlement') }}</template></span>
+            <span class="text-success-700">{{ t('payroll.declaration_sign_bulk.result.applied') }} · {{ t('payroll.declaration_sign_bulk.applied_item', { date: formatPeriodNumeric(item.effective_from.slice(0, 7)) }) }}<template v-if="item.annual_settlement"> · {{ t('payroll.declaration_sign_bulk.annual_settlement') }}</template></span>
           </li>
           <li v-for="item in result.skipped" :key="`s-${item.employee_id}`" class="flex flex-wrap gap-2 px-3 py-1.5" :data-test="`declaration-sign-bulk-result-${item.employee_id}`">
             <span class="flex-1 font-medium text-neutral-900">{{ personName(item.employee_id) }}</span>
