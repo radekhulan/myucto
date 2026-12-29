@@ -148,7 +148,10 @@ describe('PayrollSubmissionOverviewPanel — odvození období', () => {
     expect(period.value).toBe('2026-12')
   })
 
-  it('pro VZP připraví a stáhne PDF artefakt místo interního JSON', async () => {
+  it.each([
+    ['dnešní příprava', undefined, 'text_pdf'],
+    ['odeslaný přehled po změně formátu', 'text_pdf', 'xml'],
+  ])('pro VZP připraví a stáhne PDF artefakt místo interního JSON (%s)', async (_label, attachmentFormat, currentFormat) => {
     m.runs.mockResolvedValue([{
       revision_status: 'approved',
       revision_id: 12,
@@ -179,6 +182,7 @@ describe('PayrollSubmissionOverviewPanel — odvození období', () => {
       }],
     })
     m.prepareHealthOverview.mockResolvedValue({
+      attachment_format: attachmentFormat,
       submission_id: 57,
       obligation_id: 70,
       artifact_id: 80,
@@ -200,11 +204,12 @@ describe('PayrollSubmissionOverviewPanel — odvození období', () => {
         supported: false,
         reason_code: 'zp_portal_dispatch_unavailable',
         reason: 'Ruční potvrzení.',
-        channel: { insurer_code: '111', isds_attachment_format: 'text_pdf' },
+        channel: { insurer_code: '111', isds_attachment_format: currentFormat },
       },
     })
     const pdfArtifact = { id: 81, mime_type: 'application/pdf' }
-    m.submissionDetail.mockResolvedValue({ submission: { id: 57 }, artifacts: [pdfArtifact] })
+    const xmlArtifact = { id: 80, mime_type: 'application/xml' }
+    m.submissionDetail.mockResolvedValue({ submission: { id: 57 }, artifacts: [xmlArtifact, pdfArtifact] })
 
     const wrapper = mount(PayrollSubmissionOverviewPanel, { props: { mode: 'health' } })
     await flushPromises()
