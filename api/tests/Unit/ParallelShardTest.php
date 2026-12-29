@@ -163,6 +163,7 @@ PHP));
             '--configuration=' . $directory . '/phpunit.xml',
             '--testsuite=Application',
             '--processes=2',
+            '--max-batch-size=3',
             '--order-by=duration-descending',
             ...$selection['arguments'],
             '--log-junit=' . $report,
