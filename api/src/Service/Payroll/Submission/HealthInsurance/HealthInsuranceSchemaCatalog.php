@@ -28,6 +28,11 @@ final class HealthInsuranceSchemaCatalog
     public const VZP_PPZ_XSD_VERSION = 'vzp-ppz-11.0';
     public const VZP_XML_EFFECTIVE_FROM = '2027-01-01';
 
+    private const NEW_XML_FROM = [
+        '111' => self::VZP_XML_EFFECTIVE_FROM,
+        '207' => '2027-01-01',
+    ];
+
     /** Verze technické revize obou schémat (revize 08, 8. 12. 2025). */
     public const XSD_VERSION = '2025-v8';
 
@@ -187,14 +192,14 @@ final class HealthInsuranceSchemaCatalog
 
     public static function bulkNotificationType(string $insurerCode, string $preparedOn): string
     {
-        return $insurerCode === '111' && $preparedOn >= self::VZP_XML_EFFECTIVE_FROM
+        return isset(self::NEW_XML_FROM[$insurerCode]) && $preparedOn >= self::NEW_XML_FROM[$insurerCode]
             ? self::HOZ_VZP_4
             : self::HOZ;
     }
 
     public static function paymentOverviewType(string $insurerCode, string $preparedOn): string
     {
-        return $insurerCode === '111' && $preparedOn >= self::VZP_XML_EFFECTIVE_FROM
+        return isset(self::NEW_XML_FROM[$insurerCode]) && $preparedOn >= self::NEW_XML_FROM[$insurerCode]
             ? self::PPZ_VZP_11
             : self::PPZ;
     }

@@ -15003,7 +15003,7 @@
         "valid_hint": "HOZ pro pojišťovnu {insurer} obsahuje {count} vět a prošel ověřením proti připnutému XSD. Nejbližší lhůta zahrnuté povinnosti je {due}.",
         "blocked": "Věta má blokující výhradu",
         "blocked_hint": "Soubor vznikl a lze ho stáhnout, ale zůstal v konceptu s výhradou ve fázi ověření schématu.",
-        "employer_street_required": "XML HOZ 4.0 vyžaduje ulici plátce. Zkontrolujte adresu v nastavení firmy. U sídla v obci bez ulice ověřte s VZP podání přes VZP Point.",
+        "employer_street_required": "XML HOZ 4.0 vyžaduje ulici plátce. Zkontrolujte adresu v nastavení firmy. U sídla v obci bez ulice ověřte s pojišťovnou postup pro její webový formulář.",
         "confirm_address_review": "Potvrdit adresy a sestavit HOZ",
         "status": "Stav podání",
         "changes_count": "Počet vět",

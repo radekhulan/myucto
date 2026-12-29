@@ -15003,7 +15003,7 @@
         "valid_hint": "The HOZ for insurer {insurer} contains {count} records and passed validation against the pinned XSD. The nearest deadline among the included obligations is {due}.",
         "blocked": "The record has a blocking issue",
         "blocked_hint": "The file was produced and can be downloaded, but stayed a draft with an issue at the schema validation stage.",
-        "employer_street_required": "HOZ XML 4.0 requires a payer street. Check the address in company settings. If the locality has no street name, contact VZP about filing through VZP Point.",
+        "employer_street_required": "HOZ XML 4.0 requires a payer street. Check the address in company settings. If the locality has no street name, ask the insurer how to file using its online form.",
         "confirm_address_review": "Confirm addresses and prepare HOZ",
         "status": "Sent tab",
         "changes_count": "Record count",

@@ -780,6 +780,24 @@ final class PayrollHealthInsuranceIsdsSubmissionTest extends TestCase
         self::assertSame($frozen, $this->outbox->artifactFor($this->supplierId, $id));
     }
 
+    public function testOzpHozRequiresTheNewXmlForJanuaryIsdsQueue(): void
+    {
+        $legacy = $this->readyBulkNotificationSubmission('ozp-december-xml', '207');
+        $this->clock->modify('2027-01-01');
+
+        try {
+            $this->isds->enqueue($this->supplierId, $legacy, '207', null);
+            self::fail('Příloha HOZ musí odpovídat formátu účinnému v den zařazení.');
+        } catch (SubmissionChannelException $e) {
+            self::assertSame('health_submission_reprepare_required', $e->errorCode);
+        }
+
+        $fresh = $this->readyBulkNotificationSubmission('ozp-january-xml', '207', vzp4: true);
+        $ready = $this->isds->enqueue($this->supplierId, $fresh, '207', null);
+        self::assertSame('q9iadw9', $ready['recipient']['box_id']);
+        self::assertSame('xml', $ready['attachment']['format']);
+    }
+
     public function testHozQueueGuardsAgainstOverlappingDutiesButAllowsDisjointBatches(): void
     {
         $line = static fn (string $code, string $date): string =>

@@ -23,7 +23,7 @@ final readonly class HealthBulkNotificationDispatchPolicy
 
         throw new SubmissionChannelException(
             'health_submission_reprepare_required',
-            'VZP nyní vyžaduje XML HOZ podle schématu 4.0. Vyberte události a sestavte nové oznámení. Původní příprava zůstane v historii.',
+            'Pro tuto pojišťovnu se nyní používá XML HOZ podle schématu 4.0. Vyberte události a sestavte nové oznámení. Původní příprava zůstane v historii.',
             409,
         );
     }

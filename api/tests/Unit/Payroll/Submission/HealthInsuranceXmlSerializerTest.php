@@ -113,6 +113,25 @@ final class HealthInsuranceXmlSerializerTest extends TestCase
         $this->schemas->assertInsurerCode('999');
     }
 
+    public function test2027XmlVersionChangesOnlyForVzpAndOzp(): void
+    {
+        foreach (HealthInsuranceSchemaCatalog::INSURER_CODES as $code) {
+            $newSchema = in_array($code, ['111', '207'], true);
+            self::assertSame('HOZ_2026', HealthInsuranceSchemaCatalog::bulkNotificationType($code, '2026-12-31'), $code);
+            self::assertSame('PPZ_2026', HealthInsuranceSchemaCatalog::paymentOverviewType($code, '2026-12-31'), $code);
+            self::assertSame(
+                $newSchema ? 'HOZ_VZP_4' : 'HOZ_2026',
+                HealthInsuranceSchemaCatalog::bulkNotificationType($code, '2027-01-01'),
+                $code,
+            );
+            self::assertSame(
+                $newSchema ? 'PPZ_VZP_11' : 'PPZ_2026',
+                HealthInsuranceSchemaCatalog::paymentOverviewType($code, '2027-01-01'),
+                $code,
+            );
+        }
+    }
+
     /**
      * Obě schémata jsou v repu a otiskem sedí na manifest. Tenhle test hlídá
      * obojí najednou: jiný bajt v souboru shodí `available` a s ním celou

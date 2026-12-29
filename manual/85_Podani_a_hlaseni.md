@@ -2859,13 +2859,19 @@ a datem přípravy. [Stanovisko VZP k JMHZ, HOZ a PPZ](https://www.vzp.cz/o-nas/
 | 111 | VZP ČR | strojově čitelné PDF do 31. 12. 2026, od 1. 1. 2027 XML (HOZ 4.0, PPZ 11.0) |
 | 201 | VoZP ČR | strojově čitelné PDF do 31. 12. 2026, poté společné XML. Před odesláním ověřte formát u VoZP |
 | 205 | ČPZP | XML podle zveřejněného schématu |
-| 207 | OZP | XML podle zveřejněného schématu |
+| 207 | OZP | XML, od 1. 1. 2027 MyÚčto připravuje HOZ 4.0 a PPZ 11.0 |
 | 209 | ZPŠ | strojově čitelné PDF do 31. 12. 2026, poté společné XML. Před odesláním XML datovou schránkou ověřte formát u ZPŠ |
 | 211 | ZP MV ČR | strojově čitelné PDF; nový XML/B2B kanál je oddělený |
 | 213 | RBP | XML podle zveřejněného schématu |
 
 ZP MV ČR pro datovou schránku v roce 2027 uvádí PDF. Nová datová věta XML,
 ruční eKomunikace a přímé B2B mají vlastní postupy. [Pokyny ZP MV ČR od 1. 1. 2027](https://www.zpmvcr.cz/o-nas/aktuality/aktualni-informace-pro-zamestnavatele-a-osvc-prechod-na-nove-elektronicke-formaty)
+
+OZP zveřejňuje XML formuláře HOZ 4.0 a PPZ 11.0. V MyÚčtu se použijí pro
+novou přípravu od ledna 2027, včetně podání za starší období. Už podané
+dokumenty si v historii ponechávají původní verzi. Pokud rozpracované HOZ
+čeká ve frontě, zrušte neodeslanou zprávu a připravte oznámení znovu ze stejných
+událostí. [Formuláře OZP](https://www.ozp.cz/formulare/platci), [Pokyny OZP pro rok 2027](https://benefity.ozp.cz/aktuality/aktualita-platba-a-sazby-pojistneho-v-roce-2027)
 
 U VZP použije MyÚčto formát podle dne přípravy i tehdy, když v lednu
 připravujete prosincový PPZ. Před novou přípravou přehledu zrušte původní

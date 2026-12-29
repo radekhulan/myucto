@@ -34,7 +34,7 @@ final readonly class HealthInsuranceXmlValidator
         if ($documentType === HealthInsuranceSchemaCatalog::HOZ_VZP_4 && trim($payload->employer->street) === '') {
             throw new HealthNotificationException(
                 'zp_vzp_hoz_employer_street_missing',
-                'XML HOZ 4.0 vyžaduje ulici plátce. Zkontrolujte adresu v nastavení firmy. U sídla v obci bez ulice ověřte s VZP podání přes VZP Point.',
+                'XML HOZ 4.0 vyžaduje ulici plátce. Zkontrolujte adresu v nastavení firmy. U sídla v obci bez ulice ověřte s pojišťovnou postup pro její webový formulář.',
             );
         }
         $this->assertMatchesSource(
@@ -62,8 +62,8 @@ final readonly class HealthInsuranceXmlValidator
         ) {
             throw new HealthNotificationException(
                 'zp_employer_street_required',
-                'XML 11.0 pro přehled VZP vyžaduje ulici sídla. Zkontrolujte adresu firmy. '
-                . 'Pokud má sídlo jen číslo popisné, použijte webový formulář VZP Point.',
+                'XML 11.0 pro přehled vyžaduje ulici sídla. Zkontrolujte adresu firmy. '
+                . 'U sídla v obci bez ulice ověřte s pojišťovnou postup pro její webový formulář.',
             );
         }
         $this->validateAgainstSchema($documentType, $xml);

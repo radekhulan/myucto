@@ -160,7 +160,8 @@ final class HealthInsurerChannelCatalog
                 automatedDispatchDocumented: false,
                 undocumentedReasonCode:
                     self::REASON_PORTAL_GATEWAY_ON_REQUEST,
-                note: 'XML lze podat Portálem ZP nebo datovou schránkou OZP.',
+                note: 'XML lze podat Portálem ZP nebo datovou schránkou OZP. '
+                    . 'MyÚčto od roku 2027 připravuje HOZ ve verzi 4.0 a PPZ ve verzi 11.0 podle formulářů OZP.',
             ),
             new HealthInsurerChannel(
                 insurerCode: '209',

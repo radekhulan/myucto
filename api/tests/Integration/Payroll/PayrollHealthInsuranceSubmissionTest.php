@@ -840,6 +840,38 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
         return $service;
     }
 
+    public function testOzpOverviewUsesVersion11ForNewPreparationsAndKeepsArchivedXml(): void
+    {
+        $pdo = $this->db->pdo();
+        $this->revisionId = $this->revision($pdo, $this->employeeId, '2026-07-01');
+        $this->storeResult($this->employeeId, '207', '2026-07-31');
+        $this->healthInsurerAccount($pdo, '207');
+        $before = $this->serviceAt('2026-12-31 23:59:59 Europe/Prague');
+        $after = $this->serviceAt('2027-01-01 00:00:00 Europe/Prague');
+        $legacy = $before->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '207');
+        $legacyXml = $this->submissions->artifactBytes($this->supplierId, $legacy['artifact_id']);
+        self::assertTrue($legacy['schema_validated']);
+        self::assertStringContainsString('xmlns="http://xmlns.vzp.cz/PrehledPlatbyZamestnavatele/v1"', $legacyXml);
+        $this->container->get(PayrollUnsentSubmissionWithdrawService::class)->withdraw(
+            $this->supplierId, 'production', $legacy['submission_id'], $legacy['row_version'],
+            'Nahrazení neodeslané prosincové přípravy lednovým formátem.',
+        );
+
+        $download = $after->paymentOverviewDownload($this->supplierId, $this->revisionId, '207');
+        $fresh = $after->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '207');
+        $artifact = $this->repository->findArtifact($this->supplierId, $fresh['artifact_id']);
+
+        self::assertTrue($fresh['schema_validated']);
+        self::assertNotSame($legacy['submission_id'], $fresh['submission_id']);
+        self::assertSame('xml', $download['format']);
+        self::assertStringContainsString('xmlns="http://vzp.cz/prehledPlatbyZamestnavatele/11"', $download['bytes']);
+        self::assertStringContainsString('<kodZdravotniPojistovny>207</kodZdravotniPojistovny>', $download['bytes']);
+        self::assertStringContainsString('<rokHlaseni>2026</rokHlaseni>', $download['bytes']);
+        self::assertSame(HealthInsuranceSchemaCatalog::VZP_PPZ_XSD_VERSION, $artifact['xsd_version']);
+        self::assertSame($download['sha256'], $artifact['artifact_sha256']);
+        self::assertSame($legacyXml, $this->submissions->artifactBytes($this->supplierId, $legacy['artifact_id']));
+    }
+
     public function testPreparingTheSameOverviewTwiceReplaysInsteadOfDuplicating(): void
     {
         $first = $this->service->preparePaymentOverview(
@@ -1393,6 +1425,36 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
         self::assertTrue($result['requires_employer_street']);
         self::assertGreaterThan(0, $result['pdf_artifact_id']);
         self::assertTrue($after->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111')['requires_employer_street']);
+    }
+
+    public function testOzpHozRefreezesDecemberDataInV4AndKeepsTheOriginalXml(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE payroll_person_health_coverage_history SET insurer_code = ? WHERE supplier_id = ?')
+            ->execute(['207', $this->supplierId]);
+        $pdo->prepare('UPDATE payroll_employments SET start_date = ? WHERE supplier_id = ? AND id = ?')
+            ->execute(['2026-12-30', $this->supplierId, $this->employmentId]);
+        $this->healthInsurerAccount($pdo, '207');
+        $before = $this->serviceAt('2026-12-31 23:59:59 Europe/Prague');
+        $after = $this->serviceAt('2027-01-01 00:00:00 Europe/Prague');
+        $legacy = $before->prepareBulkNotification($this->supplierId, 'production', '2026-12', '207');
+        $legacyXml = $this->submissions->artifactBytes($this->supplierId, $legacy['artifact_id']);
+        self::assertTrue($legacy['schema_validated']);
+        self::assertStringContainsString('xmlns="http://xmlns.vzp.cz/hromadneOznameniZamestnavatele/v1"', $legacyXml);
+
+        $fresh = $after->prepareBulkNotification($this->supplierId, 'production', '2026-12', '207');
+        $artifact = $this->repository->findArtifact($this->supplierId, $fresh['artifact_id']);
+        $download = $after->bulkNotificationDownload($this->supplierId, '2026-12', '207');
+
+        self::assertTrue($fresh['schema_validated']);
+        self::assertNotSame($legacy['submission_id'], $fresh['submission_id']);
+        self::assertSame(HealthInsuranceSchemaCatalog::VZP_HOZ_XSD_VERSION, $artifact['xsd_version']);
+        self::assertSame('health-isds-attachment.v1:xml', $artifact['catalog_version']);
+        self::assertStringContainsString('xmlns="http://vzp.cz/hromadneOznameniZamestnavatele/4"', $download['bytes']);
+        self::assertStringContainsString('<kodZdravotniPojistovny>207</kodZdravotniPojistovny>', $download['bytes']);
+        self::assertStringContainsString('<datumZmeny>2026-12-30</datumZmeny>', $download['bytes']);
+        self::assertSame($download['sha256'], $artifact['artifact_sha256']);
+        self::assertSame($legacyXml, $this->submissions->artifactBytes($this->supplierId, $legacy['artifact_id']));
     }
 
     /**
@@ -2661,14 +2723,14 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
         ]);
     }
 
-    private function revision(PDO $pdo, int $employeeId): int
+    private function revision(PDO $pdo, int $employeeId, string $periodStart = '2026-06-01'): int
     {
         $pdo->prepare(
             'INSERT INTO payroll_runs
                 (supplier_id, period_start, payment_date, status,
                  current_revision_no)
-             VALUES (?, "2026-06-01", "2026-07-10", "approved", 1)',
-        )->execute([$this->supplierId]);
+             VALUES (?, ?, "2026-07-10", "approved", 1)',
+        )->execute([$this->supplierId, $periodStart]);
         $runId = (int) $pdo->lastInsertId();
         $input = '{"schema_version":"payroll-run-input.v2"}';
         $result = '{"schema_version":"payroll-run-result.v2"}';
@@ -2750,7 +2812,11 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
         return $revisionId;
     }
 
-    private function storeResult(int $employeeId): void
+    private function storeResult(
+        int $employeeId,
+        string $insurerCode = '111',
+        string $calculationDate = '2026-06-30',
+    ): void
     {
         (new PayrollStatutoryResultRepository($this->db))->store(
             $this->supplierId,
@@ -2762,14 +2828,14 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
             str_repeat('b', 64),
             ['schema_version' => 'payroll-run-input.v2'],
             [
-                'calculation_date' => '2026-06-30',
+                'calculation_date' => $calculationDate,
                 'status' => 'calculated',
                 'assessment_base_minor_units' => 1_000_000,
                 'employee_contribution_minor_units' => 45_000,
                 'employer_contribution_minor_units' => 90_000,
                 'total_contribution_minor_units' => 135_000,
                 'insurer_liabilities' => [[
-                    'insurer_code' => '111',
+                    'insurer_code' => $insurerCode,
                     'person_count' => 1,
                     'assessment_base_minor_units' => 1_000_000,
                     'employee_contribution_minor_units' => 45_000,
@@ -2793,7 +2859,7 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
                     'person_id' => "employee:{$employeeId}",
                     'status' => 'calculated',
                     'insurer_status' => 'verified',
-                    'insurer_code' => '111',
+                    'insurer_code' => $insurerCode,
                     'ppz_counted' => true,
                     'assessment_base_minor_units' => 1_000_000,
                     'employee_contribution_minor_units' => 45_000,
