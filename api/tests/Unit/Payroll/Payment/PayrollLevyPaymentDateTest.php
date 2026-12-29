@@ -10,7 +10,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * P-08 — datum v příkazu k úhradě odvodu.
  *
- * Lhůta podle § 9 odst. 2 zák. 589/1992 Sb. je splněna PŘIPSÁNÍM na účet
+ * Lhůta podle § 19 odst. 2 zák. 589/1992 Sb. je splněna PŘIPSÁNÍM na účet
  * instituce, ne podáním příkazu. Příkaz proto musí odejít o rezervu dřív,
  * jinak je firma u každého měsíčního odvodu systematicky v prodlení.
  */

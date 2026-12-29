@@ -198,6 +198,13 @@ final class SubmissionOutboxRepository
             if ($submission === null || $submission['environment'] !== $environment || $submission['status'] === 'cancelled_in_time') {
                 throw new SubmissionChannelException('payroll_submission_not_ready', 'Mzdové podání bylo zrušeno nebo už není dostupné.', 409);
             }
+            if ($submissions->isSupersededOutboundXml($supplierId, $environment, $artifactId)) {
+                throw new SubmissionChannelException(
+                    'payroll_artifact_superseded',
+                    'Podání bylo po zamítnutí znovu zmrazeno a tato zpráva nese jeho původní znění. Zrušte ji a zařaďte podání znovu na záložce K odeslání.',
+                    409,
+                );
+            }
             foreach ($attempts->listForSubmission($supplierId, $environment, $submissionId, forUpdate: true) as $attempt) {
                 if ($attempt['channel'] === 'vrep_apep' && !PayrollDispatchGate::attemptAllowsRetry($attempt)) {
                     throw new SubmissionChannelException(

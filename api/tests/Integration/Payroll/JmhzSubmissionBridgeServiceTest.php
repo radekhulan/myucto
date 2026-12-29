@@ -75,10 +75,21 @@ use MyInvoice\Service\Payroll\Submission\PayrollSubmissionService;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionStateMachine;
 use MyInvoice\Service\Payroll\Submission\PayrollVerifiedReceipt;
 use MyInvoice\Service\Payroll\Submission\PayrollVerifiedReceiptFormOutcome;
+use MyInvoice\Repository\Payroll\PayrollSubmissionQueueRepository;
+use MyInvoice\Repository\Submission\SubmissionOutboxRepository;
+use MyInvoice\Repository\Submission\SubmissionRecipientRepository;
+use MyInvoice\Service\Payroll\Submission\Isds\PayrollIsdsSubmissionService;
+use MyInvoice\Service\Payroll\Submission\Jmhz\Transport\JmhzIsdsSubmissionService;
+use MyInvoice\Service\Payroll\Submission\PayrollDispatchCapabilityCatalog;
+use MyInvoice\Service\Payroll\Submission\PayrollDispatchGate;
+use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
+use MyInvoice\Service\Submission\SubmissionOutboxService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
+use MyInvoice\Tests\Support\PayrollTestContainer;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 
@@ -1309,6 +1320,515 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
     }
 
     /**
+     * NÁLEZ: pokus uzavřený dřív, než účetní podání zahodila (protokol dotažený,
+     * nebo ho po vyčerpání dotazů vzdala automatika), zůstal po zahození
+     * blokující a zamítnuté hlášení nešlo poslat žádným kanálem.
+     */
+    #[TestWith(['completed'])]
+    #[TestWith(['closed'])]
+    #[TestWith(['gave_up'])]
+    public function testRejectedSubmissionWithAClosedVrepAttemptCanBeSentAgain(string $outcome): void
+    {
+        $created = $this->bridge()->bridge(
+            $this->supplierId, self::PREPARATION_ID, $this->registerObligation(), self::ENVIRONMENT, $this->userId,
+        );
+        $submissionId = $created['submission_id'];
+        $attempts = new PayrollSubmissionTransportAttemptRepository($this->db);
+        $attempt = $attempts->reserveVrep(
+            $this->supplierId, self::ENVIRONMENT, $submissionId, 'vrep_apep',
+            1, 'closed-attempt:' . $submissionId, $created['artifact_sha256'], $this->userId,
+        )['attempt'];
+        $attempt = $attempts->markSent($attempt['id'], 'TEST-PREVZATO', 200, $attempt['row_version']);
+        if ($outcome === 'gave_up') {
+            $attempt = $attempts->markExpired(
+                $attempt['id'], 'jmhz_protocol_not_delivered', 'Protokol nedorazil.', $attempt['row_version'],
+            );
+        } else {
+            $attempt = $attempts->markCompleted($attempt['id'], $attempt['row_version']);
+            if ($outcome === 'closed') {
+                $attempt = $attempts->markClosed($attempt['id'], $attempt['row_version']);
+            }
+        }
+        $rejected = $this->rejectAfterSending($submissionId, $created['row_version']);
+
+        $result = $this->abandonService()->abandon(
+            $this->supplierId, self::ENVIRONMENT, $submissionId, $rejected, 'ČSSZ hlášení zamítla.', $this->userId,
+        );
+
+        self::assertSame('ready', $result['submission']['status']);
+        self::assertSame([(int) $attempt['id']], $result['abandoned_attempts']);
+        $released = $attempts->find($this->supplierId, self::ENVIRONMENT, (int) $attempt['id']);
+        self::assertSame($attempt['status'], $released['status']);
+        self::assertSame($attempt['error_code'], $released['error_code']);
+        self::assertSame('ČSSZ hlášení zamítla.', $released['released_reason']);
+        self::assertTrue($this->dispatchableByQueue($submissionId));
+        self::assertTrue($this->enqueueIsds($submissionId)['created']);
+    }
+
+    /**
+     * NÁLEZ: hlášení odeslané datovou schránkou a zamítnuté šlo zahodit a znovu
+     * zmrazit, ale původní zpráva ho pak navždy blokovala v obou kanálech.
+     * U doručené zprávy neprošlo ani zahození.
+     */
+    #[TestWith(['sent', false])]
+    #[TestWith(['delivered', false])]
+    #[TestWith(['delivered', true])]
+    public function testReportRejectedAfterIsdsDispatchCanBeSentAgain(string $dispatchState, bool $protocolOnMessage): void
+    {
+        [$created, $outboxId] = $this->sentByIsds();
+        $submissionId = $created['submission_id'];
+        $outbox = new SubmissionOutboxRepository($this->db);
+        if ($dispatchState === 'delivered') {
+            $outbox->markDelivered(
+                $this->supplierId, $outboxId, new \DateTimeImmutable('2026-08-15 08:05:00'),
+                (int) $outbox->find($this->supplierId, $outboxId)['row_version'],
+            );
+        }
+        $rejected = $this->rejectAfterSending(
+            $submissionId, (int) $this->submissions->get($this->supplierId, $submissionId)['row_version'],
+        );
+        if ($protocolOnMessage) {
+            $outbox->recordAcceptance(
+                $this->supplierId, $outboxId, 'rejected', 'agency_protocol_message', 'Zamítnuto.',
+                (int) $outbox->find($this->supplierId, $outboxId)['row_version'],
+            );
+        }
+        $queue = new PayrollSubmissionQueueRepository($this->db);
+        self::assertSame(
+            $outboxId,
+            $queue->findQueued($this->supplierId, self::ENVIRONMENT, $submissionId)['outbox']['id'] ?? null,
+            'Zamítnuté hlášení musí zůstat ve frontě, vede z ní cesta k zahození.',
+        );
+
+        $result = $this->abandonService()->abandon(
+            $this->supplierId, self::ENVIRONMENT, $submissionId, $rejected, 'ČSSZ hlášení zamítla.', $this->userId,
+        );
+
+        self::assertTrue($result['refreeze']['refrozen']);
+        self::assertTrue($this->dispatchableByQueue($submissionId));
+        self::assertNull($this->submissionRepository->findDispatchOutboxForSubmission(
+            $this->supplierId, self::ENVIRONMENT, $submissionId,
+        ));
+        self::assertSame([], $this->submissionRepository->dispatchOutboxesBySubmission(
+            $this->supplierId, self::ENVIRONMENT, [$submissionId],
+        ));
+        $savepoint = 'resend_by_vrep';
+        $this->db->pdo()->exec('SAVEPOINT ' . $savepoint);
+        $attempts = new PayrollSubmissionTransportAttemptRepository($this->db);
+        self::assertTrue($attempts->reserveVrep(
+            $this->supplierId, self::ENVIRONMENT, $submissionId, 'vrep_apep', 1,
+            'resend:' . $submissionId, str_repeat('b', 64), $this->userId,
+        )['created']);
+        $this->db->pdo()->exec('ROLLBACK TO SAVEPOINT ' . $savepoint);
+
+        $again = $this->enqueueIsds($submissionId);
+        self::assertTrue($again['created']);
+        self::assertNotSame($outboxId, $again['outbox_id']);
+        self::assertSame($result['refreeze']['artifact_id'], (int) $again['row']['artifact_id']);
+
+        // Nové znění už ve frontě čeká: druhá zpráva nevznikne a VREP je zavřený.
+        self::assertSame($again['outbox_id'], $this->enqueueIsds($submissionId)['outbox_id']);
+        self::assertFalse($this->dispatchableByQueue($submissionId));
+        $this->assertVrepRefused($submissionId);
+    }
+
+    /** Původní znění po novém zmrazení neodejde, ani když jeho zpráva ještě čeká. */
+    public function testSupersededDocumentCannotLeaveTheOutbox(): void
+    {
+        [$created, $outboxId] = $this->sentByIsds();
+        $submissionId = $created['submission_id'];
+        $rejected = $this->rejectAfterSending(
+            $submissionId, (int) $this->submissions->get($this->supplierId, $submissionId)['row_version'],
+        );
+        $this->abandonService()->abandon(
+            $this->supplierId, self::ENVIRONMENT, $submissionId, $rejected, 'ČSSZ hlášení zamítla.', $this->userId,
+        );
+        $outbox = new SubmissionOutboxRepository($this->db);
+        $original = $outbox->find($this->supplierId, $outboxId);
+        try {
+            $outbox->enqueue([
+                ...array_intersect_key($original, array_flip([
+                    'supplier_id', 'environment', 'channel', 'agenda_code', 'recipient_id', 'recipient_box_id',
+                    'subject', 'artifact_kind', 'artifact_id', 'artifact_filename', 'artifact_sha256',
+                ])),
+                'correlation_reference' => 'TEST-PUVODNI-ZNENI',
+                'created_by' => $this->userId,
+            ], 'superseded:' . $submissionId);
+            self::fail('Původní znění zamítnutého hlášení se nesmí znovu zařadit.');
+        } catch (SubmissionChannelException $error) {
+            self::assertSame('payroll_artifact_superseded', $error->errorCode);
+        }
+    }
+
+    /**
+     * Ochrana před dvojím odesláním: dokud zpráva nemá definitivní výsledek,
+     * drží podání v obou kanálech, ať je zařazená, rozeslaná, s neznámým
+     * výsledkem, nebo odeslaná a dosud nerozhodnutá.
+     */
+    #[TestWith(['ready'])]
+    #[TestWith(['sending'])]
+    #[TestWith(['send_uncertain'])]
+    #[TestWith(['sent'])]
+    public function testUnresolvedIsdsMessageKeepsBothChannelsClosed(string $state): void
+    {
+        $created = $this->bridge()->bridge(
+            $this->supplierId, self::PREPARATION_ID, $this->registerObligation(), self::ENVIRONMENT, $this->userId,
+        );
+        $submissionId = $created['submission_id'];
+        $outboxId = $this->enqueueIsds($submissionId)['outbox_id'];
+        $outbox = new SubmissionOutboxRepository($this->db);
+        if ($state !== 'ready') {
+            $claimed = $outbox->claimForManualSending($this->supplierId, $outboxId, $this->userId);
+            if ($state === 'send_uncertain') {
+                $outbox->markUncertain(
+                    $this->supplierId, $outboxId, 'isds_timeout', 'Výsledek odeslání není znám.', (int) $claimed['row_version'],
+                );
+            } elseif ($state === 'sent') {
+                $outbox->markSentManually(
+                    $this->supplierId, $outboxId, '1752953499', new \DateTimeImmutable('2026-08-15 08:00:00'),
+                    (int) $claimed['row_version'],
+                );
+            }
+        }
+
+        self::assertSame($state, $outbox->find($this->supplierId, $outboxId)['dispatch_state']);
+        self::assertTrue($this->submissionRepository->hasActiveIsdsOutbox(
+            $this->supplierId, self::ENVIRONMENT, $submissionId,
+        ));
+        $this->assertVrepRefused($submissionId);
+        $repeated = $this->enqueueIsds($submissionId);
+        self::assertFalse($repeated['created']);
+        self::assertSame($outboxId, $repeated['outbox_id']);
+        self::assertSame(1, $this->countRows('submission_outbox'));
+
+        // Ani nové znění po zamítnutí nepustí podání, dokud není jisté,
+        // jestli původní zpráva odešla.
+        if (in_array($state, ['sending', 'send_uncertain'], true)) {
+            $rejected = $this->rejectAfterSending(
+                $submissionId, (int) $this->submissions->get($this->supplierId, $submissionId)['row_version'],
+            );
+            $this->abandonService()->abandon(
+                $this->supplierId, self::ENVIRONMENT, $submissionId, $rejected, 'ČSSZ hlášení zamítla.', $this->userId,
+            );
+            $this->assertVrepRefused($submissionId);
+            try {
+                $this->enqueueIsds($submissionId);
+                self::fail('Zpráva s neznámým výsledkem musí další odeslání zastavit.');
+            } catch (SubmissionChannelException $error) {
+                self::assertSame('payroll_isds_already_queued', $error->errorCode);
+            }
+        }
+    }
+
+    /**
+     * NÁLEZ: pokus s CorrelationID, který po vyčerpání dotazů vzdala automatika,
+     * šel zahodit i bez výsledku, přestože ČSSZ převzetí potvrdila. Cesta ven je
+     * protokol načtený na záložce Odesláno.
+     */
+    public function testGivenUpAttemptWaitsForTheProtocolAndAnImportedRejectionReleasesIt(): void
+    {
+        $created = $this->bridge()->bridge(
+            $this->supplierId, self::PREPARATION_ID, $this->registerObligation(), self::ENVIRONMENT, $this->userId,
+        );
+        $submissionId = $created['submission_id'];
+        $attempts = new PayrollSubmissionTransportAttemptRepository($this->db);
+        $attempt = $attempts->reserveVrep(
+            $this->supplierId, self::ENVIRONMENT, $submissionId, 'vrep_apep',
+            1, 'given-up:' . $submissionId, $created['artifact_sha256'], $this->userId,
+        )['attempt'];
+        $attempt = $attempts->markSent($attempt['id'], 'TEST-PREVZATO', 200, $attempt['row_version']);
+        $attempt = $attempts->markExpired(
+            $attempt['id'], 'jmhz_protocol_not_delivered', 'Protokol nedorazil.', $attempt['row_version'],
+        );
+        $submitted = $this->submissions->transition(
+            $this->supplierId, $submissionId, $created['row_version'], 'submitted', 'TEST-PREVZATO',
+        );
+        $abandon = fn (): array => $this->abandonService()->abandon(
+            $this->supplierId, self::ENVIRONMENT, $submissionId, $submitted['row_version'], 'Bez protokolu.', $this->userId,
+        );
+        $refused = function () use ($abandon, $attempts, $attempt, $submissionId): void {
+            try {
+                $abandon();
+                self::fail('Převzaté hlášení bez doloženého zamítnutí se nesmí uvolnit.');
+            } catch (\DomainException $error) {
+                self::assertStringContainsString('ČSSZ potvrdila převzetí', $error->getMessage());
+                self::assertStringContainsString('Načíst protokol z datové schránky', $error->getMessage());
+            }
+            self::assertSame($attempt, $attempts->find($this->supplierId, self::ENVIRONMENT, (int) $attempt['id']));
+            self::assertSame('submitted', $this->submissions->get($this->supplierId, $submissionId)['status']);
+        };
+
+        $refused();
+        $this->db->pdo()->exec('SAVEPOINT accepted_protocol');
+        $this->storeImportedProtocol($created, 1, 'ProcessedAndComplete');
+        $refused();
+        $this->db->pdo()->exec('ROLLBACK TO SAVEPOINT accepted_protocol');
+
+        $this->storeImportedProtocol($created, 3, 'Rejected');
+        $result = $abandon();
+        self::assertSame([(int) $attempt['id']], $result['abandoned_attempts']);
+        self::assertTrue($result['refreeze']['refrozen'], 'Zpracované a zamítnuté hlášení jde znovu s novým GUID.');
+        self::assertTrue($this->dispatchableByQueue($submissionId));
+        self::assertTrue($this->enqueueIsds($submissionId)['created']);
+    }
+
+    /**
+     * Životní cyklus po kanálech: ke každému stavu, ve kterém podání stojí,
+     * patří povolená akce vedoucí k novému odeslání, nebo důvod, proč není.
+     *
+     * @return iterable<string,array{0:string,1:string,2:?string,3?:string}>
+     */
+    public static function lifecycle(): iterable
+    {
+        yield 'VREP ready' => ['vrep', 'ready', 'dispatch'];
+        yield 'VREP ready, pokus selhal před odesláním' => ['vrep', 'failed_before_send', 'dispatch'];
+        yield 'VREP prepared' => ['vrep', 'prepared', 'delete_attempt'];
+        yield 'VREP ready, možná doručeno' => ['vrep', 'possibly_delivered', 'confirm_retry'];
+        yield 'VREP submitted, čeká na protokol' => [
+            'vrep', 'submitted', null,
+            'ČSSZ převzetí potvrdila a výsledek teprve přijde; druhé odeslání by byla duplicita.',
+        ];
+        yield 'VREP submitted, načtené zamítnutí' => ['vrep', 'submitted', 'import_rejection_and_abandon'];
+        yield 'VREP expired' => [
+            'vrep', 'expired', null,
+            'Převzetí je potvrzené, bez protokolu se neví, jestli ČSSZ hlášení nepřijala.',
+        ];
+        yield 'VREP expired, načtené zamítnutí' => ['vrep', 'expired', 'import_rejection_and_abandon'];
+        yield 'VREP rejected' => ['vrep', 'rejected', 'abandon'];
+        yield 'VREP rejected, pokus expired' => ['vrep', 'rejected_expired', 'abandon'];
+        yield 'ISDS ready' => ['isds', 'ready', 'dispatch'];
+        yield 'ISDS prepared ve frontě' => ['isds', 'prepared', 'cancel_message'];
+        yield 'ISDS failed' => ['isds', 'failed', 'dispatch'];
+        yield 'ISDS neznámý výsledek' => ['isds', 'send_uncertain', 'resolve_not_sent'];
+        yield 'ISDS submitted' => [
+            'isds', 'submitted', null,
+            'Zpráva odešla a výsledek teprve přijde; druhé odeslání by byla duplicita.',
+        ];
+        yield 'ISDS rejected' => ['isds', 'rejected', 'abandon'];
+        yield 'ISDS rejected po doručení' => ['isds', 'rejected_delivered', 'abandon'];
+    }
+
+    #[DataProvider('lifecycle')]
+    public function testEveryLifecycleStateHasAWayToSendAgainOrAReason(
+        string $channel,
+        string $state,
+        ?string $action,
+        string $reason = '',
+    ): void {
+        $created = $this->bridge()->bridge(
+            $this->supplierId, self::PREPARATION_ID, $this->registerObligation(), self::ENVIRONMENT, $this->userId,
+        );
+        $submissionId = $created['submission_id'];
+        $attempts = new PayrollSubmissionTransportAttemptRepository($this->db);
+        $outbox = new SubmissionOutboxRepository($this->db);
+        $service = PayrollTestContainer::build();
+        $service->set(Connection::class, $this->db);
+        $outboxService = $service->get(SubmissionOutboxService::class);
+        $attempt = null;
+        $outboxId = null;
+        if ($channel === 'vrep' && $state !== 'ready') {
+            $attempt = $attempts->reserveVrep(
+                $this->supplierId, self::ENVIRONMENT, $submissionId, 'vrep_apep',
+                1, "lifecycle:{$submissionId}", $created['artifact_sha256'], $this->userId,
+            )['attempt'];
+            $id = (int) $attempt['id'];
+            if ($state === 'failed_before_send') {
+                $attempts->markFailed($id, 'jmhz_vrep_failed', 'Spojení se nenavázalo.', null, null, $attempt['row_version']);
+            } elseif ($state === 'possibly_delivered') {
+                $attempts->markPossiblyDelivered(
+                    $id, 'jmhz_vrep_response_lost', 'Odpověď nedorazila.', null, null, $attempt['row_version'],
+                );
+            } elseif ($state !== 'prepared') {
+                $attempt = $attempts->markSent($id, 'TEST-PREVZATO', 200, $attempt['row_version']);
+                if (in_array($state, ['expired', 'rejected_expired'], true)) {
+                    $attempts->markExpired($id, 'jmhz_protocol_not_delivered', 'Nedorazil.', $attempt['row_version']);
+                } elseif ($state === 'rejected') {
+                    $attempts->markCompleted($id, $attempt['row_version']);
+                }
+            }
+        } elseif ($channel === 'isds' && $state !== 'ready') {
+            $outboxId = (int) $this->enqueueIsds($submissionId)['outbox_id'];
+            if ($state !== 'prepared') {
+                $claimed = $outbox->claimForManualSending($this->supplierId, $outboxId, $this->userId);
+                $version = (int) $claimed['row_version'];
+                if ($state === 'failed') {
+                    $outbox->markFailed($this->supplierId, $outboxId, 'isds_rejected', 'ISDS zprávu odmítlo.', $version);
+                } elseif ($state === 'send_uncertain') {
+                    $outbox->markUncertain($this->supplierId, $outboxId, 'isds_timeout', 'Výsledek není znám.', $version);
+                    // Uzavřít nejistou zprávu jde až po čtvrt hodině, dřív ještě může odejít.
+                    $this->db->pdo()->prepare(
+                        'UPDATE submission_outbox SET confirmed_at = NOW() - INTERVAL 20 MINUTE, row_version = row_version + 1 WHERE supplier_id = ? AND id = ?',
+                    )->execute([$this->supplierId, $outboxId]);
+                } else {
+                    $outbox->markSentManually(
+                        $this->supplierId, $outboxId, '1752953499', new \DateTimeImmutable('2026-08-15 08:00:00'), $version,
+                    );
+                    if ($state === 'rejected_delivered') {
+                        $outbox->markDelivered(
+                            $this->supplierId, $outboxId, new \DateTimeImmutable('2026-08-15 08:05:00'),
+                            (int) $outbox->find($this->supplierId, $outboxId)['row_version'],
+                        );
+                    }
+                }
+            }
+        }
+        $version = fn (): int => (int) $this->submissions->get($this->supplierId, $submissionId)['row_version'];
+        if (str_starts_with($state, 'rejected')) {
+            $this->rejectAfterSending($submissionId, $version());
+        } elseif (in_array($state, ['submitted', 'expired'], true)) {
+            $this->submissions->transition($this->supplierId, $submissionId, $version(), 'submitted', 'TEST-PREVZATO');
+        }
+        $abandon = fn (): array => $this->abandonService()->abandon(
+            $this->supplierId, self::ENVIRONMENT, $submissionId, $version(), 'ČSSZ hlášení zamítla.', $this->userId,
+        );
+
+        if ($action !== 'dispatch') {
+            self::assertFalse($this->dispatchableByQueue($submissionId), 'Podání se nesmí odeslat bez dalšího kroku.');
+        }
+        if ($action === null) {
+            self::assertNotSame('', $reason);
+            if ($channel === 'vrep') {
+                try {
+                    $abandon();
+                    self::fail($reason);
+                } catch (\DomainException $error) {
+                    self::assertStringContainsString('rotokol', $error->getMessage());
+                }
+            } else {
+                $this->assertVrepRefused($submissionId);
+                $abandon();
+                self::assertFalse($this->dispatchableByQueue($submissionId), $reason);
+                $this->assertVrepRefused($submissionId);
+            }
+
+            return;
+        }
+        match ($action) {
+            'dispatch' => null,
+            'delete_attempt' => $attempts->delete((int) $attempt['id'], (int) $attempt['row_version']),
+            'confirm_retry' => (new PayrollSubmissionRetryConfirmationService(
+                $attempts,
+                new PayrollImportedJmhzProtocolRepository($this->db),
+                new JmhzFrozenPayloadReader($this->submissionRepository, $this->submissions),
+            ))->confirm($this->supplierId, self::ENVIRONMENT, $submissionId, 'Protokol není v datové schránce ani na portálu.'),
+            'import_rejection_and_abandon' => [$this->storeImportedProtocol($created, 3, 'Rejected'), $abandon()],
+            'abandon' => $abandon(),
+            'cancel_message' => $outboxService->cancel($this->supplierId, $outboxId),
+            'resolve_not_sent' => $outboxService->resolvePayrollAsNotSent(
+                $this->supplierId, self::ENVIRONMENT, $outboxId, 'Zpráva v odeslaných není.',
+                (int) $outbox->find($this->supplierId, $outboxId)['row_version'],
+            ),
+        };
+
+        self::assertTrue($this->dispatchableByQueue($submissionId), 'Po kroku musí jít podání odeslat.');
+        $this->db->pdo()->exec('SAVEPOINT lifecycle_vrep');
+        $again = $attempts->reserveVrep(
+            $this->supplierId, self::ENVIRONMENT, $submissionId, 'vrep_apep',
+            $attempts->nextAttemptNo($this->supplierId, self::ENVIRONMENT, $submissionId),
+            "lifecycle-again:{$submissionId}", str_repeat('d', 64), $this->userId,
+        );
+        self::assertTrue($again['created']);
+        $sent = $attempts->markSent($again['attempt']['id'], 'TEST-ZNOVU', 200, $again['attempt']['row_version']);
+        self::assertNotNull($sent['sent_at']);
+        $this->db->pdo()->exec('ROLLBACK TO SAVEPOINT lifecycle_vrep');
+
+        $message = $this->enqueueIsds($submissionId);
+        self::assertTrue($message['created']);
+        $claimed = $outbox->claimForManualSending($this->supplierId, (int) $message['outbox_id'], $this->userId);
+        $outbox->markSentManually(
+            $this->supplierId, (int) $message['outbox_id'], '1752953500',
+            new \DateTimeImmutable('2026-08-20 08:00:00'), (int) $claimed['row_version'],
+        );
+        self::assertSame('sent', $outbox->find($this->supplierId, (int) $message['outbox_id'])['dispatch_state']);
+    }
+
+    /** Uzavřený pokus zůstává důkazem: uvolnit jde jednou a nic jiného se nemění. */
+    public function testReleasedAttemptCannotBeRewritten(): void
+    {
+        $created = $this->bridge()->bridge(
+            $this->supplierId, self::PREPARATION_ID, $this->registerObligation(), self::ENVIRONMENT, $this->userId,
+        );
+        $attempts = new PayrollSubmissionTransportAttemptRepository($this->db);
+        $attempt = $attempts->reserveVrep(
+            $this->supplierId, self::ENVIRONMENT, $created['submission_id'], 'vrep_apep',
+            1, 'released-once:' . $created['submission_id'], $created['artifact_sha256'], $this->userId,
+        )['attempt'];
+        $attempt = $attempts->markSent($attempt['id'], 'TEST-PREVZATO', 200, $attempt['row_version']);
+        $expired = $attempts->markExpired($attempt['id'], 'jmhz_protocol_not_delivered', 'Nedorazil.', $attempt['row_version']);
+        try {
+            $attempts->markExpired($expired['id'], 'abandoned_by_user', 'Přepis.', $expired['row_version']);
+            self::fail('Propadlý pokus se nesmí přepsat.');
+        } catch (\PDOException $error) {
+            self::assertStringContainsString('cannot be reopened', $error->getMessage());
+        }
+        $released = $attempts->markReleased($expired['id'], 'Zamítnuto.', $expired['row_version']);
+        self::assertNotNull($released['released_at']);
+        try {
+            $attempts->markReleased($expired['id'], 'Podruhé.', $released['row_version']);
+            self::fail('Uvolnění se zapisuje jednou.');
+        } catch (\PDOException $error) {
+            self::assertStringContainsString('release is single-assignment', $error->getMessage());
+        }
+    }
+
+    /**
+     * NÁLEZ: zamítnuté hlášení rozdělené do balíků nešlo zahodit, protože se
+     * nedalo znovu zmrazit. Balíky dostanou naráz společný nový GUID podání.
+     */
+    public function testRejectedSplitSubmissionIsRefrozenAsAWhole(): void
+    {
+        $people = 2;
+        $resolution = $this->resolutionFor(
+            $this->pvpoj(employerTotal: 248 * $people, people: $people),
+            $this->payloadWithPeople($people),
+        );
+        $created = $this->bridge($resolution, packageFormLimit: 1)->bridge(
+            $this->supplierId, self::PREPARATION_ID, $this->registerObligation(), self::ENVIRONMENT, $this->userId,
+        );
+        $submissionId = $created['submission_id'];
+        $reader = new JmhzFrozenPayloadReader($this->submissionRepository, $this->submissions);
+        $originalForms = $reader->formGuids($this->supplierId, self::ENVIRONMENT, $submissionId);
+        $attempts = new PayrollSubmissionTransportAttemptRepository($this->db);
+        foreach ($created['packages'] as $package) {
+            $attempt = $attempts->reserveVrep(
+                $this->supplierId, self::ENVIRONMENT, $submissionId, 'vrep_apep', $package['ordinal'],
+                "split:{$submissionId}:{$package['ordinal']}", $package['artifact_sha256'], $this->userId,
+            )['attempt'];
+            $attempt = $attempts->markSent($attempt['id'], 'TEST-BALIK-' . $package['ordinal'], 200, $attempt['row_version']);
+            $attempts->markCompleted($attempt['id'], $attempt['row_version']);
+        }
+        $rejected = $this->rejectAfterSending($submissionId, $created['row_version']);
+
+        $result = $this->abandonService()->abandon(
+            $this->supplierId, self::ENVIRONMENT, $submissionId, $rejected, 'První balík zamítnut.', $this->userId,
+        );
+
+        self::assertTrue($result['refreeze']['refrozen']);
+        self::assertSame('ready', $result['submission']['status']);
+        self::assertSame(
+            (int) $this->submissions->get($this->supplierId, $submissionId)['row_version'],
+            $result['submission']['row_version'],
+        );
+        $packages = $reader->packages($this->supplierId, self::ENVIRONMENT, $submissionId);
+        self::assertSame([1, 2], array_column($packages, 'ordinal'));
+        self::assertSame(array_column($created['packages'], 'part_id'), array_column($packages, 'part_id'));
+        self::assertSame([], array_intersect(array_column($created['packages'], 'artifact_id'), array_column($packages, 'artifact_id')));
+        $dates = [];
+        foreach ($packages as $package) {
+            self::assertStringContainsString("<idPodani>{$result['refreeze']['submission_guid']}</idPodani>", $package['xml']);
+            self::assertSame(1, preg_match('/<datumVyplneni>([^<]+)</', $package['xml'], $date));
+            $dates[] = $date[1];
+        }
+        self::assertCount(1, array_unique($dates));
+        $forms = $reader->formGuids($this->supplierId, self::ENVIRONMENT, $submissionId);
+        self::assertCount(count($originalForms), $forms);
+        self::assertSame([], array_intersect($originalForms, $forms));
+        $ready = $this->readyEntry($submissionId);
+        self::assertSame(2, $ready['package_count']);
+        self::assertSame(0, $ready['packages_sent']);
+    }
+
+    /**
      * Zahození BEZ výsledku zpracování (odesláno, protokol nepřišel) GUID
      * nemění: kdyby originál u ČSSZ přece jen byl, opakování se stejným GUID
      * ohlásí kontrola 22, místo aby s novým GUID vznikla duplicita.
@@ -1503,6 +2023,96 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
         return (int) $rejected['submission_row_version'];
     }
 
+    /** @return array{0:array<string,mixed>,1:int} zmrazené hlášení a jeho odeslaná zpráva */
+    private function sentByIsds(): array
+    {
+        $created = $this->bridge()->bridge(
+            $this->supplierId, self::PREPARATION_ID, $this->registerObligation(), self::ENVIRONMENT, $this->userId,
+        );
+        $outboxId = $this->enqueueIsds($created['submission_id'])['outbox_id'];
+        $outbox = new SubmissionOutboxRepository($this->db);
+        $claimed = $outbox->claimForManualSending($this->supplierId, $outboxId, $this->userId);
+        $outbox->markSentManually(
+            $this->supplierId, $outboxId, '1752953499', new \DateTimeImmutable('2026-08-15 08:00:00'),
+            (int) $claimed['row_version'],
+        );
+
+        return [$created, $outboxId];
+    }
+
+    private function assertVrepRefused(int $submissionId): void
+    {
+        $attempts = new PayrollSubmissionTransportAttemptRepository($this->db);
+        try {
+            $attempts->reserveVrep(
+                $this->supplierId, self::ENVIRONMENT, $submissionId, 'vrep_apep',
+                $attempts->nextAttemptNo($this->supplierId, self::ENVIRONMENT, $submissionId),
+                'refused:' . $submissionId, str_repeat('c', 64), $this->userId,
+            );
+            self::fail('Přes VREP se nesmí odeslat podání, které drží zpráva v datové schránce.');
+        } catch (\DomainException $error) {
+            self::assertStringContainsString('odchozí frontě datové schránky', $error->getMessage());
+        }
+    }
+
+    /** @param array<string,mixed> $created */
+    private function storeImportedProtocol(array $created, int $statusCode, string $statusName): void
+    {
+        $hash = hash('sha256', $created['submission_guid'] . $statusCode);
+        (new PayrollImportedJmhzProtocolRepository($this->db))->store($this->supplierId, self::ENVIRONMENT, [
+            'protocol_kind' => 'processing',
+            'variable_symbol' => $created['variable_symbol'],
+            'period_month' => 7,
+            'period_year' => 2026,
+            'submission_guid' => $created['submission_guid'],
+            'correlation_reference' => null,
+            'status_code' => $statusCode,
+            'status_name' => $statusName,
+            'error_count' => 0,
+            'protocol_dated_at' => null,
+            'submitted_at' => null,
+            'source_filename' => 'synthetic-protocol.xml',
+            'payload_sha256' => $hash,
+            'payload_xml' => '<protokol/>',
+            'dedupe_key' => $hash,
+        ], $this->userId);
+    }
+
+    /** @return array<string,mixed> */
+    private function enqueueIsds(int $submissionId): array
+    {
+        return $this->isds()->enqueue($this->supplierId, self::ENVIRONMENT, $submissionId, null);
+    }
+
+    private function isds(): JmhzIsdsSubmissionService
+    {
+        return new JmhzIsdsSubmissionService(new PayrollIsdsSubmissionService(
+            $this->submissionRepository,
+            $this->submissions,
+            new SubmissionRecipientRepository($this->db),
+            PayrollTestContainer::build()->get(SubmissionOutboxService::class),
+        ));
+    }
+
+    /** Pustí podání k odeslání fronta i nabídka na záložce „Stav odeslání"? */
+    private function dispatchableByQueue(int $submissionId): bool
+    {
+        $row = (new PayrollSubmissionQueueRepository($this->db))
+            ->findQueued($this->supplierId, self::ENVIRONMENT, $submissionId);
+        self::assertIsArray($row);
+        $reason = (new PayrollDispatchGate())->blockedReason(
+            $row,
+            (new PayrollDispatchCapabilityCatalog())->forAgenda(JmhzSubmissionBridgeService::AGENDA_CODE),
+            self::ENVIRONMENT,
+            0,
+        );
+        $offered = $this->readyEntry($submissionId);
+        self::assertSame($reason === null, $offered !== null && ($offered['outbox_id'] === null
+            || in_array($offered['outbox_dispatch_state'], ['failed', 'cancelled'], true)));
+
+        return $reason === null;
+    }
+
     private function abandonService(): PayrollSubmissionAbandonService
     {
         return new PayrollSubmissionAbandonService(
@@ -1517,6 +2127,8 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
                 new JmhzScenario1XmlValidator(),
                 new MockClock('2026-08-25 09:00:00 Europe/Prague'),
             ),
+            new PayrollImportedJmhzProtocolRepository($this->db),
+            new JmhzFrozenPayloadReader($this->submissionRepository, $this->submissions),
         );
     }
 

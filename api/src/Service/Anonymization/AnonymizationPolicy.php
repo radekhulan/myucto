@@ -770,7 +770,7 @@ final class AnonymizationPolicy
         'payroll_submission_parts' => ['agenda_code' => 'keep', 'part_reference' => 'text', 'source_entity_reference' => 'text', 'source_entity_type' => 'keep', 'source_snapshot_hash' => 'keep', 'subject_reference' => 'text'],
         'payroll_submission_receipts' => ['correlation_reference' => 'keep', 'idempotency_key_hash' => 'keep', 'protocol_code' => 'keep', 'receipt_reference' => 'keep', 'request_fingerprint' => 'keep', 'summary_hash' => 'keep'],
         'payroll_submission_signing_profiles' => ['cssz_registered_serial' => 'keep'],
-        'payroll_submission_transport_attempts' => ['close_error' => 'text', 'correlation_reference' => 'keep', 'error_code' => 'keep', 'error_message' => 'text', 'idempotency_key_hash' => 'keep', 'last_poll_error' => 'text', 'request_sha256' => 'keep'],
+        'payroll_submission_transport_attempts' => ['close_error' => 'text', 'correlation_reference' => 'keep', 'error_code' => 'keep', 'error_message' => 'text', 'idempotency_key_hash' => 'keep', 'last_poll_error' => 'text', 'released_reason' => 'text', 'request_sha256' => 'keep'],
         'payroll_submissions' => ['correlation_reference' => 'keep', 'idempotency_key_hash' => 'keep', 'request_fingerprint' => 'keep', 'source_snapshot_hash' => 'keep'],
         'payroll_surcharge_input_materializations' => ['evidence_hash' => 'keep', 'source_snapshot_hash' => 'keep', 'source_snapshot_json' => 'json'],
         'payroll_hourly_wage_claims' => ['purpose' => 'keep'],

@@ -683,7 +683,6 @@ final class JmhzBlockerCatalog
         'jmhz_submission_run_missing' => 'retry',
         'jmhz_submission_snapshot_hash_missing' => 'retry',
         'jmhz_submission_split_payload' => 'support',
-        'jmhz_submission_split_refreeze_unsupported' => 'submission',
         'jmhz_submission_state_unknown' => 'support',
         'jmhz_submission_type_invalid' => 'retry',
         'jmhz_submission_type_unknown' => 'support',

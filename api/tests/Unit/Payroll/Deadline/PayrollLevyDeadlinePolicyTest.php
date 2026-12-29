@@ -212,6 +212,20 @@ final class PayrollLevyDeadlinePolicyTest extends TestCase
         }
     }
 
+    public function testInsuranceDueDatesCiteTheProvisionThatSetsThem(): void
+    {
+        $policy = new PayrollLevyDeadlinePolicy();
+
+        self::assertSame(
+            '§ 9 odst. 1 zákona č. 589/1992 Sb.',
+            $policy->forPeriod(PayrollLevyDeadlinePolicy::SOCIAL_INSURANCE, '2026-06-01')->source,
+        );
+        self::assertSame(
+            '§ 5 odst. 2 zákona č. 592/1992 Sb.',
+            $policy->forPeriod(PayrollLevyDeadlinePolicy::HEALTH_INSURANCE, '2026-06-01')->source,
+        );
+    }
+
     public function testRulesetHashIsStablePerLevyAndDiffersBetweenLevies(): void
     {
         $hashes = [];

@@ -508,13 +508,15 @@ final class PayrollSubmissionRepository
         ];
     }
 
-    public function lastWithdrawnRegularSubmissionId(
+    public function lastWithdrawnSubmissionId(
         int $supplierId,
         string $environment,
         string $agendaCode,
         string $subjectReference,
         string $sourceEventReference,
         string $periodStart,
+        string $submissionKind = 'regular',
+        ?string $sourceHash = null,
     ): ?int {
         $statement = $this->db->pdo()->prepare(
             'SELECT s.id
@@ -523,12 +525,17 @@ final class PayrollSubmissionRepository
                 AND s.supplier_id = o.supplier_id AND s.environment = o.environment
               WHERE o.supplier_id = ? AND o.environment = ? AND o.agenda_code = ?
                 AND o.subject_reference = ? AND o.source_event_reference = ? AND o.period_start = ?
-                AND o.obligation_kind = "regular" AND o.status = "cancelled"
-                AND s.submission_kind = "regular" AND s.status = "cancelled_in_time"
-                AND s.submitted_at IS NULL
-              ORDER BY s.id DESC LIMIT 1',
+                AND o.obligation_kind = ? AND o.status = "cancelled"
+                AND s.submission_kind = o.obligation_kind AND s.status = "cancelled_in_time"
+                AND s.submitted_at IS NULL'
+                . ($sourceHash === null ? '' : ' AND s.source_snapshot_hash = ?')
+                . ' ORDER BY s.id DESC LIMIT 1',
         );
-        $statement->execute([$supplierId, $environment, $agendaCode, $subjectReference, $sourceEventReference, $periodStart]);
+        $statement->execute([
+            $supplierId, $environment, $agendaCode, $subjectReference, $sourceEventReference, $periodStart,
+            $submissionKind,
+            ...($sourceHash === null ? [] : [$sourceHash]),
+        ]);
         $id = $statement->fetchColumn();
 
         return $id === false ? null : (int) $id;
@@ -1185,6 +1192,70 @@ final class PayrollSubmissionRepository
     }
 
     /**
+     * Platné podání zdrojové události bez ohledu na formát přílohy: přednost má
+     * to, které už odešlo nebo je splněné mimo aplikaci, jinak poslední
+     * neodeslané. Odmítnutá a zrušená podání se nevracejí.
+     *
+     * @return array{
+     *   id:int,status:string,row_version:int,source_snapshot_hash:string,
+     *   submitted_at:?string,obligation_id:int,filed:bool
+     * }|null
+     */
+    public function liveSubmissionForSourceEvent(
+        int $supplierId,
+        string $environment,
+        string $agendaCode,
+        string $sourceEventType,
+        string $sourceEventReference,
+        ?string $submissionKind = null,
+    ): ?array {
+        $filed = '(submission.status NOT IN ("draft", "validated", "prepared", "ready")
+                    OR obligation.status = "fulfilled")';
+        $statement = $this->db->pdo()->prepare(
+            'SELECT submission.id, submission.status, submission.row_version,
+                    submission.source_snapshot_hash, submission.submitted_at,
+                    submission.obligation_id, ' . $filed . ' AS filed
+               FROM payroll_submissions submission
+               JOIN payroll_obligations obligation
+                 ON obligation.supplier_id = submission.supplier_id
+                AND obligation.environment = submission.environment
+                AND obligation.id = submission.obligation_id
+              WHERE submission.supplier_id = ?
+                AND submission.environment = ?
+                AND obligation.agenda_code = ?
+                AND obligation.source_event_type = ?
+                AND obligation.source_event_reference = ?
+                AND submission.status NOT IN ("cancelled_in_time", "rejected")'
+                . ($submissionKind === null ? '' : ' AND submission.submission_kind = ?')
+                . ' ORDER BY filed DESC, submission.id DESC
+              LIMIT 1',
+        );
+        $statement->execute([
+            $supplierId,
+            $environment,
+            $agendaCode,
+            $sourceEventType,
+            $sourceEventReference,
+            ...($submissionKind === null ? [] : [$submissionKind]),
+        ]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) {
+            return null;
+        }
+        $row = self::associativeRow($row, 'platné podání zdrojové události');
+
+        return [
+            'id' => self::integer($row, 'id'),
+            'status' => self::string($row, 'status'),
+            'row_version' => self::integer($row, 'row_version'),
+            'source_snapshot_hash' => self::string($row, 'source_snapshot_hash'),
+            'submitted_at' => $row['submitted_at'] === null ? null : self::string($row, 'submitted_at'),
+            'obligation_id' => self::integer($row, 'obligation_id'),
+            'filed' => self::integer($row, 'filed') === 1,
+        ];
+    }
+
+    /**
      * @return array{id:int,submission_kind:string,corrects_submission_id:?int}|null
      */
     public function submissionForSourceEventForUpdate(
@@ -1812,11 +1883,63 @@ final class PayrollSubmissionRepository
     }
 
     /**
+     * Odchozí XML, které nahradilo novější XML téže součásti podání. Vzniká jen
+     * znovuzmrazením po zamítnutí
+     * ({@see \MyInvoice\Service\Payroll\Submission\Jmhz\JmhzRejectedSubmissionRefreezeService}).
+     * Alias `queued_artifact` musí dotaz dodat.
+     */
+    private const SUPERSEDED_ARTIFACT_SQL = 'EXISTS (
+                            SELECT 1
+                              FROM payroll_submission_artifacts refrozen
+                             WHERE refrozen.supplier_id = queued_artifact.supplier_id
+                               AND refrozen.environment = queued_artifact.environment
+                               AND refrozen.submission_id = queued_artifact.submission_id
+                               AND refrozen.part_id <=> queued_artifact.part_id
+                               AND refrozen.artifact_kind = "outbound_xml"
+                               AND refrozen.direction = "outbound"
+                               AND queued_artifact.artifact_kind = "outbound_xml"
+                               AND refrozen.id > queued_artifact.id
+                         )';
+
+    /**
+     * Zpráva, která odešla datovou schránkou a kterou úřad už definitivně
+     * odmítl, takže další odeslání podání nedrží. Dokládá to buď protokol
+     * zapsaný u zprávy (`acceptance_state = "rejected"`), nebo novější odchozí
+     * XML ({@see self::SUPERSEDED_ARTIFACT_SQL}).
+     *
+     * Zpráva s neznámým výsledkem odeslání (`sending`, `send_uncertain`) ani
+     * zařazená a neodeslaná (`ready`) uzavřená není nikdy.
+     *
+     * Aliasy `candidate` (odchozí fronta) a `queued_artifact` (její artefakt)
+     * musí dotaz dodat.
+     */
+    public const CLOSED_ISDS_OUTBOX_SQL = '(candidate.dispatch_state IN ("sent", "delivered")
+                    AND (candidate.acceptance_state = "rejected"
+                         OR ' . self::SUPERSEDED_ARTIFACT_SQL . '))';
+
+    /** Nahradilo tenhle odchozí dokument novější znění téhož podání? */
+    public function isSupersededOutboundXml(int $supplierId, string $environment, int $artifactId): bool
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT 1
+               FROM payroll_submission_artifacts queued_artifact
+              WHERE queued_artifact.supplier_id = ?
+                AND queued_artifact.environment = ?
+                AND queued_artifact.id = ?
+                AND ' . self::SUPERSEDED_ARTIFACT_SQL,
+        );
+        $statement->execute([$supplierId, $environment, $artifactId]);
+
+        return $statement->fetchColumn() !== false;
+    }
+
+    /**
      * Čeká podání v odchozí frontě datové schránky (nebo jí už odešlo)?
      *
      * Totéž zařazení, které ukazuje fronta podání
      * ({@see PayrollSubmissionQueueRepository}); zrušená nebo selhaná položka
-     * nic neblokuje. Druhý kanál (VREP) se nesmí otevřít nad podáním, které
+     * nic neblokuje, stejně jako zpráva uzavřená zamítnutím
+     * ({@see self::CLOSED_ISDS_OUTBOX_SQL}). Druhý kanál (VREP) se nesmí otevřít nad podáním, které
      * už jde datovou schránkou — u ČSSZ by vzniklo dvakrát.
      */
     public function hasActiveIsdsOutbox(
@@ -1839,6 +1962,7 @@ final class PayrollSubmissionRepository
                 AND candidate.environment = ?
                 AND candidate.channel = "isds"
                 AND candidate.artifact_kind = "payroll_submission"
+                AND NOT ' . self::CLOSED_ISDS_OUTBOX_SQL . '
                 AND (candidate.dispatch_state NOT IN ("failed", "cancelled")'
                 . ($includeIsdsEvidence ? '
                     OR candidate.sent_at IS NOT NULL
@@ -2100,6 +2224,9 @@ final class PayrollSubmissionRepository
      * zapsalo. Bez tohohle rozlišení by šlo zahodit a podat znovu i podání,
      * které úřad prokazatelně dostal, a účetní by u něj vyrobila duplicitu.
      *
+     * Odeslaná zpráva s dokumentem, který po zamítnutí nahradilo nové znění, se
+     * nepočítá: o aktuálním znění nic nedokládá.
+     *
      * Podání odeslané VREPem tady legitimně nemá nic; jeho stopa jsou pokusy
      * ({@see PayrollSubmissionTransportAttemptRepository}).
      *
@@ -2120,15 +2247,17 @@ final class PayrollSubmissionRepository
                     outbox.delivered_at, outbox.receipt_document_id,
                     outbox.external_message_id, outbox.recipient_box_id
                FROM submission_outbox outbox
-               JOIN payroll_submission_artifacts artifact
-                 ON artifact.supplier_id = outbox.supplier_id
-                AND artifact.environment = outbox.environment
-                AND artifact.id = outbox.artifact_id
+               JOIN payroll_submission_artifacts queued_artifact
+                 ON queued_artifact.supplier_id = outbox.supplier_id
+                AND queued_artifact.environment = outbox.environment
+                AND queued_artifact.id = outbox.artifact_id
               WHERE outbox.supplier_id = ?
                 AND outbox.environment = ?
                 AND outbox.channel = "isds"
                 AND outbox.artifact_kind = "payroll_submission"
-                AND artifact.submission_id = ?
+                AND queued_artifact.submission_id = ?
+                AND NOT (outbox.dispatch_state IN ("sent", "delivered")
+                         AND ' . self::SUPERSEDED_ARTIFACT_SQL . ')
               -- Nejnovější řádek: opakované zařazení do fronty (zrušený
               -- koncept, druhý pokus) zakládá další, a rozhoduje ten poslední.
               ORDER BY outbox.id DESC
@@ -2190,21 +2319,23 @@ final class PayrollSubmissionRepository
         }
         $placeholders = implode(', ', array_fill(0, count($submissionIds), '?'));
         $statement = $this->db->pdo()->prepare(
-            'SELECT artifact.submission_id, outbox.id, outbox.row_version,
+            'SELECT queued_artifact.submission_id, outbox.id, outbox.row_version,
                     outbox.dispatch_state, outbox.acceptance_state,
                     outbox.dispatch_mode, outbox.delivered_at,
                     outbox.receipt_document_id, outbox.external_message_id,
                     outbox.recipient_box_id
                FROM submission_outbox outbox
-               JOIN payroll_submission_artifacts artifact
-                 ON artifact.supplier_id = outbox.supplier_id
-                AND artifact.environment = outbox.environment
-                AND artifact.id = outbox.artifact_id
+               JOIN payroll_submission_artifacts queued_artifact
+                 ON queued_artifact.supplier_id = outbox.supplier_id
+                AND queued_artifact.environment = outbox.environment
+                AND queued_artifact.id = outbox.artifact_id
               WHERE outbox.supplier_id = ?
                 AND outbox.environment = ?
                 AND outbox.channel = "isds"
                 AND outbox.artifact_kind = "payroll_submission"
-                AND artifact.submission_id IN (' . $placeholders . ')
+                AND queued_artifact.submission_id IN (' . $placeholders . ')
+                AND NOT (outbox.dispatch_state IN ("sent", "delivered")
+                         AND ' . self::SUPERSEDED_ARTIFACT_SQL . ')
               -- Vzestupně, aby poslední zápis do mapy byl ten NEJNOVĚJŠÍ —
               -- stejné pravidlo jako u findDispatchOutboxForSubmission().
               ORDER BY outbox.id ASC',

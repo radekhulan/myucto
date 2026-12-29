@@ -243,7 +243,9 @@ final class PayrollDispatchGate
      * Důvodů, proč úřad podání nepřijme, je víc, než kolik jich umíme spolehlivě
      * rozpoznat z protokolu — proto o opakování nerozhoduje automatika podle textu
      * odpovědi, ale člověk, který ten text vidí. Zahození se zapisuje do auditní
-     * stopy a pokus zůstává v ledgeru; nezmizí, jen přestane blokovat.
+     * stopy a pokus zůstává v ledgeru; nezmizí, jen přestane blokovat. Pokus,
+     * který byl v tu chvíli už uzavřený (dotažený protokol, vzdaný automatikou),
+     * se nepřepisuje a nese místo toho `released_at`.
      *
      * Všechny ostatní stavy (včetně `failed` PO odeslání a `expired`, které vzdala
      * automatika) dál blokují: tam se pořád neví, co úřad přijal.
@@ -258,6 +260,9 @@ final class PayrollDispatchGate
      */
     public static function attemptAllowsRetry(array $attempt): bool
     {
+        if (($attempt['released_at'] ?? null) !== null) {
+            return true;
+        }
         $status = (string) ($attempt['status'] ?? '');
         if ($status === 'failed' && ($attempt['sent_at'] ?? null) === null) {
             return true;
