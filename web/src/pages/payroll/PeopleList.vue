@@ -1863,6 +1863,15 @@ const FOCUSABLE_PANELS = [
 
 type ProfilePanelSection = typeof PROFILE_PANEL_SECTIONS[number]
 
+/** Odkaz `?employment=<id>` bez `panel=`: karta osoby začíná souhrnem, vztah leží až pod ním. */
+async function focusEmployment() {
+  const raw = Array.isArray(route.query.employment) ? route.query.employment[0] : route.query.employment
+  const id = Number(raw)
+  if (!raw || !Number.isInteger(id) || id <= 0) return
+  await nextTick()
+  await employmentCards.value.find(card => card.employmentId === id)?.focusCard()
+}
+
 async function openPersonPayout() {
   advancedProfileOpen.value = true
   await nextTick()
@@ -2011,7 +2020,7 @@ async function openFromCreateCommand() {
  * a na obrazovce by se nestalo nic. Totéž platí pro „+ → Nový zaměstnanec",
  * když už na seznamu stojím.
  */
-watch(() => [route.query.person, route.query.panel, route.query.new, route.query.employment, route.query.field] as const, async ([person, panel, isNew, employment]) => {
+watch(() => [route.query.person, route.query.panel, route.query.new, route.query.employment, route.query.field] as const, async ([person, panel, isNew, employment], [,,, previousEmployment]) => {
   const raw = Array.isArray(person) ? person[0] : person
   const id = typeof raw === 'string' && raw !== '' ? Number(raw) : null
   const employmentRaw = Array.isArray(employment) ? employment[0] : employment
@@ -2024,6 +2033,7 @@ watch(() => [route.query.person, route.query.panel, route.query.new, route.query
   }
   const requested = Array.isArray(panel) ? panel[0] : panel
   if (typeof requested === 'string' && requested !== '') await focusPanel(requested)
+  else if (employment !== previousEmployment) await focusEmployment()
   if (isNew !== undefined) await openFromCreateCommand()
 })
 
@@ -2086,6 +2096,7 @@ onMounted(async () => {
   payrollStartPeriod.value = await startPeriod
   const panel = Array.isArray(route.query.panel) ? route.query.panel[0] : route.query.panel
   if (typeof panel === 'string' && panel !== '') await focusPanel(panel)
+  else await focusEmployment()
   await openFromCreateCommand()
 })
 </script>

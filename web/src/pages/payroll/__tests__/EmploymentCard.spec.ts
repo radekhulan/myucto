@@ -397,6 +397,17 @@ describe('doskok na podklady JMHZ', () => {
     wrapper.unmount()
   })
 
+  it('odkaz na vztah bez sekce rozbalí kartu a doskočí na její záhlaví', async () => {
+    HTMLElement.prototype.scrollIntoView = vi.fn()
+    const wrapper = await mountCard({ ...employment(), status: 'ended' }, { attachTo: document.body })
+    expect(wrapper.find('[data-test="jmhz-ordinary-profile"]').exists()).toBe(false)
+    await (wrapper.vm as unknown as { focusCard: () => Promise<void> }).focusCard()
+    await flushPromises()
+    expect(wrapper.find('[data-test="jmhz-ordinary-profile"]').exists()).toBe(true)
+    expect(wrapper.get('[data-panel-anchor="employment"]').classes()).toContain('field-flash')
+    wrapper.unmount()
+  })
+
   it('otevře ukončený vztah a přesnou výjimku pouze v cílové kartě', async () => {
     HTMLElement.prototype.scrollIntoView = vi.fn()
     const first = await mountCard({ ...employment(), id: 41 }, { attachTo: document.body })

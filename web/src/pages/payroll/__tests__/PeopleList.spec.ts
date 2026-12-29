@@ -1604,6 +1604,31 @@ describe('PeopleList toolbar and shared employee creation', () => {
     expect(wrapper.get('[data-test="person-header-name"]').text()).toBe('Delta Nová')
   })
 
+  it.each([['bez osoby', null], ['s osobou', '4']])('odkaz na vztah bez sekce (%s) doskočí na jeho kartu', async (_label, personId) => {
+    m.routeQuery.employment = '44'
+    if (personId !== null) m.routeQuery.person = personId
+    const focus = vi.fn()
+    m.person.mockResolvedValue({
+      ...person(4, 'Delta Nová', true, true),
+      employments: [{ id: 43 }, { id: 44 }],
+    })
+    const wrapper = mountPage(defineComponent({
+      props: ['employment'],
+      setup(props, { expose }) {
+        expose({ employmentId: computed(() => props.employment.id), focusCard: () => focus(props.employment.id), focusSection: vi.fn() })
+        return () => null
+      },
+    }))
+    await flushPromises()
+    expect(focus).toHaveBeenCalledExactlyOnceWith(44)
+
+    // Úklid jiného povelu z adresy kartu vztahu znovu nehledá.
+    m.routeQuery.field = 'first_name'
+    await flushPromises()
+    expect(focus).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
   it.each(['jmhz_profile', 'exit_documents'])('směruje panel %s do přesně vybraného vztahu, nikoli do první karty osoby', async panel => {
     m.routeQuery.employment = '44'
     m.routeQuery.panel = panel
