@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use MyInvoice\Service\Auth\SessionAuthContext;
 use MyInvoice\Service\Auth\SessionManager;
+use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSchemaCatalog;
+use MyInvoice\Service\Payroll\Submission\PayrollSubmissionCalendar;
 use MyInvoice\Tests\Integration\Payroll\PayrollHealthInsuranceSubmissionTest;
 
 if (PHP_SAPI !== 'cli' || !preg_match('/^(?:myinvoice_ci|myucto_wt_[a-z0-9_]+_browser)_test$/D', (string) getenv('MYINVOICE_DB_NAME'))
@@ -39,4 +41,9 @@ $session = $container->get(SessionManager::class)->create(
     $userId, '127.0.0.1', 'HOZ browser fixture',
     SessionAuthContext::strong('password_totp', new DateTimeImmutable())
 );
-echo json_encode(['supplier' => $id, 'employment' => $employmentId, 'session' => $session['token']], JSON_THROW_ON_ERROR);
+echo json_encode([
+    'supplier' => $id,
+    'employment' => $employmentId,
+    'session' => $session['token'],
+    'expectVzp4' => PayrollSubmissionCalendar::today() >= HealthInsuranceSchemaCatalog::VZP_XML_EFFECTIVE_FROM,
+], JSON_THROW_ON_ERROR);

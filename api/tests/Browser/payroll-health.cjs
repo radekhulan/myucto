@@ -45,16 +45,22 @@ const base = 'http://127.0.0.1:19867'
         const xml = await xmlDownload
         const bytes = readFileSync(await xml.path(), 'utf8')
         assert.match(bytes, /Pod lesem ev-15/)
-        const changes = await page.evaluate(xml => {
+        assert.equal(typeof fixture.expectVzp4, 'boolean')
+        const schema = fixture.expectVzp4
+            ? { ns: 'http://vzp.cz/hromadneOznameniZamestnavatele/4', change: 'zmenaZamestnance', code: 'kodZmeny' }
+            : { ns: 'http://xmlns.vzp.cz/hromadneOznameniZamestnavatele/v1', change: 'zmenaZamestance', code: 'kodzmeny' }
+        const changes = await page.evaluate(({ xml, ns, change, code }) => {
             const doc = new DOMParser().parseFromString(xml, 'application/xml')
-            const ns = 'http://vzp.cz/hromadneOznameniZamestnavatele/4'
+            const rows = doc.getElementsByTagNameNS(ns, change)
             return {
                 namespace: doc.documentElement.namespaceURI,
-                count: doc.getElementsByTagNameNS(ns, 'zmenaZamestnance').length,
-                codes: doc.getElementsByTagNameNS(ns, 'kodZmeny').length,
+                count: rows.length,
+                codes: rows[0]?.getElementsByTagNameNS(ns, code).length,
+                name: rows[0]?.getElementsByTagNameNS(ns, 'jmeno')[0]?.textContent,
+                surname: rows[0]?.getElementsByTagNameNS(ns, 'prijmeni')[0]?.textContent,
             }
-        }, bytes)
-        assert.deepEqual(changes, {namespace: 'http://vzp.cz/hromadneOznameniZamestnavatele/4', count: 1, codes: 1})
+        }, { xml: bytes, ...schema })
+        assert.deepEqual(changes, { namespace: schema.ns, count: 1, codes: 1, name: 'Jana', surname: 'Nováková' })
         assert.doesNotMatch(bytes, /Karel/)
         const pdfDownload = page.waitForEvent('download')
         await content.locator('[data-test="health-prepare-bulk-download-pdf"]').click()
