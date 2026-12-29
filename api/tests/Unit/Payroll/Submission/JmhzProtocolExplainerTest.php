@@ -59,6 +59,22 @@ final class JmhzProtocolExplainerTest extends TestCase
         self::assertSame('Kontrola, kterou katalog nezná', $explained[0]['message']);
     }
 
+    public function testJanuaryControlUsesTheReportingYearForPartialProtocols(): void
+    {
+        $report = (new JmhzProtocolParser())->parse(JmhzTransportSample::partialProtocol(
+            'ERROR',
+            [],
+            'error',
+            '20389 - Neplatná kombinace kolektivní smlouvy.',
+            '20389',
+        ));
+        $explainer = new JmhzProtocolExplainer();
+
+        self::assertNull($explainer->explain($report, 2026)[0]['control']);
+        self::assertSame(389, $explainer->explain($report, 2027)[0]['control_id']);
+        self::assertSame(['10214'], $explainer->explain($report, 2027)[0]['control']['attribute_ids']);
+    }
+
     /**
      * FAQ ČSSZ (9. 6. 2026) píše „Chyba 238", ale myslí ID kontroly: kontroly
      * 219 až 326 dělá cJMHZ, takže v protokolu chodí jako 40000 + ID. Ke každé

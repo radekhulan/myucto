@@ -92,7 +92,7 @@ final readonly class JmhzProtocolImportService
             );
         }
 
-        $errors = $this->explainer->explain($report);
+        $errors = $this->explainer->explain($report, $periodYear);
         $stored = $this->protocols->store(
             $supplierId,
             $environment,
@@ -173,13 +173,16 @@ final readonly class JmhzProtocolImportService
         string $environment,
         int $protocolId,
     ): array {
-        $payload = $this->protocols->payload($supplierId, $environment, $protocolId);
+        $payload = $this->protocols->payloadWithPeriod($supplierId, $environment, $protocolId);
         if ($payload === null) {
             return ['errors' => [], 'detail_available' => false];
         }
         try {
             return [
-                'errors' => $this->explainer->explain($this->parser->parse($payload)),
+                'errors' => $this->explainer->explain(
+                    $this->parser->parse($payload['xml']),
+                    $payload['reporting_year'],
+                ),
                 'detail_available' => true,
             ];
         } catch (\Throwable) {

@@ -831,11 +831,19 @@ readonly class JmhzDispatchService
 
             throw $exception;
         }
+        $reportingYear = $report->periodYear;
+        if ($reportingYear === null && $submissionClass === self::SUBMISSION_CLASS && $report->allErrors() !== []) {
+            try {
+                $reportingYear = $this->frozen?->identity($supplierId, $environment, (int) $attempt['submission_id'])->year;
+            } catch (\DomainException|\RuntimeException) {
+            }
+        }
         if ($report->status === JmhzSubmissionStatus::Processing) {
             return new JmhzDispatchOutcome(
                 $this->recordPoll($attempt, null, null),
                 null,
                 $report,
+                reportingYear: $reportingYear,
             );
         }
 
@@ -861,7 +869,7 @@ readonly class JmhzDispatchService
             $this->recordOriginalAtCssz((int) $attempt['supplier_id'], (int) $attempt['submission_id'], $correlation);
         }
 
-        return new JmhzDispatchOutcome($attempt, null, $report);
+        return new JmhzDispatchOutcome($attempt, null, $report, reportingYear: $reportingYear);
     }
 
     /**

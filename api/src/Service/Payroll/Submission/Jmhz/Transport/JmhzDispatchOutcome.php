@@ -24,6 +24,7 @@ final readonly class JmhzDispatchOutcome
         public ?JmhzVrepAcknowledgement $acknowledgement = null,
         public ?JmhzProtocolReport $report = null,
         public bool $manualReview = false,
+        public ?int $reportingYear = null,
     ) {}
 
     public function isSettled(): bool

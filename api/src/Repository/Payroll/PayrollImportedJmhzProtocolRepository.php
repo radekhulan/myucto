@@ -217,25 +217,33 @@ final class PayrollImportedJmhzProtocolRepository
     /**
      * Uložený originál jednoho protokolu. Vrací `null`, když protokol firmě
      * nepatří nebo originál chybí.
+     *
+     * @return array{xml:string, reporting_year:?int}|null
      */
-    public function payload(
+    public function payloadWithPeriod(
         int $supplierId,
         string $environment,
         int $protocolId,
-    ): ?string {
+    ): ?array {
         if (!$this->isAvailable()) {
             return null;
         }
         self::assertEnvironment($environment);
         $statement = $this->db->pdo()->prepare(
-            'SELECT payload_xml
+            'SELECT payload_xml, period_year
                FROM ' . self::TABLE . '
               WHERE supplier_id = ? AND environment = ? AND id = ?',
         );
         $statement->execute([$supplierId, $environment, $protocolId]);
-        $payload = $statement->fetchColumn();
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($row) || !is_string($row['payload_xml']) || $row['payload_xml'] === '') {
+            return null;
+        }
 
-        return is_string($payload) && $payload !== '' ? $payload : null;
+        return [
+            'xml' => $row['payload_xml'],
+            'reporting_year' => $row['period_year'] === null ? null : (int) $row['period_year'],
+        ];
     }
 
     /**

@@ -477,7 +477,7 @@ final class PayrollJmhzTransportAction
                 'original_at_cssz' => $outcome->report->originalAlreadyAtCssz(),
                 // Chyby se posílají vysvětlené: samotná hláška z protokolu
                 // říká, co je špatně, ale ne u koho a ve kterém údaji.
-                'errors' => $this->explainer->explain($outcome->report),
+                'errors' => $this->explainer->explain($outcome->report, $outcome->reportingYear),
             ],
         ]));
     }
