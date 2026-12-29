@@ -405,6 +405,36 @@ describe('PayrollTransportHistoryPanel', () => {
     expect(m.sendJmhzTransport).not.toHaveBeenCalled()
   })
 
+  it.each(['cancelled', 'failed'])('po zprávě ve stavu %s jde podání znovu odeslat oběma kanály', async (state) => {
+    m.jmhzTransportHistory.mockResolvedValue({
+      environment: 'production',
+      attempts: [],
+      ready_submissions: [{
+        submission_id: 91,
+        submission_kind: 'regular',
+        submission_status: 'ready',
+        corrects_submission_id: null,
+        period_start: '2026-07-01',
+        period_end: '2026-07-31',
+        created_at: '2026-08-26 07:00:00',
+        outbox_id: 77,
+        outbox_dispatch_state: state,
+        outbox_acceptance_state: 'unknown',
+        outbox_external_message_id: null,
+      }],
+    })
+    const wrapper = mount(PayrollTransportHistoryPanel)
+    await flushPromises()
+
+    expect((wrapper.get('[data-test="transport-ready-vrep-91"]').element as HTMLButtonElement).disabled)
+      .toBe(false)
+    await wrapper.get('[data-test="transport-ready-isds-91"]').trigger('click')
+    await flushPromises()
+    await confirmProductionSend()
+
+    expect(m.enqueueJmhzIsds).toHaveBeenCalledWith(91, 'production')
+  })
+
   it('hlášení v dílčích balících po přerušeném odeslání doposílá jen přes VREP a ukáže průběh', async () => {
     m.jmhzTransportHistory.mockResolvedValue({
       environment: 'production',

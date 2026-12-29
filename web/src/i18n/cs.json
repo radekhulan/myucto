@@ -16803,7 +16803,8 @@
       }
     },
     "server_codes": {
-      "health_submission_reprepare_required": "Formát přílohy se změnil. Sestavte podání znovu a před odesláním zkontrolujte novou přílohu.",
+      "health_submission_reprepare_required": "Formát přílohy se změnil a tuto přípravu už pojišťovna nepřijme. Zrušte ji v nabídce Mzdy, Podání, K odeslání tlačítkem Zrušit přípravu, na záložce Zdravotní pojišťovny sestavte podání znovu a před odesláním zkontrolujte novou přílohu.",
+      "health_submission_already_dispatched": "K podání už existuje jiná zpráva nebo stopa po odeslání datovou schránkou. Výsledek ověřte v odchozí frontě, druhé odeslání by mohlo být duplicitní.",
       "health_submission_recipient_changed": "Příjemce HOZ VoZP se změnil. Zkontrolujte schránku v číselníku příjemců, zrušte dosud čekající zprávu a zařaďte podání do fronty znovu.",
       "nempri_transfer_not_required": "Druhé oznámení NEMPRI ke dni převedení se u tohoto případu nepodává: zaměstnankyně nebyla převedena z důvodu těhotenství, mateřství nebo kojení v dřívějším měsíci, než vznikla sociální událost. Zkontrolujte převedení a jeho důvod u případu.",
       "nempri_decision_number_missing": "Chybí číslo rozhodnutí (u eNeschopenky a eOČR číslo z rozhodnutí lékaře). ČSSZ podle něj oznámení páruje s rozhodnutím. Doplňte ho v případu dávky.",

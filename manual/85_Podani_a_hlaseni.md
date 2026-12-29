@@ -1027,7 +1027,8 @@ se zařadí do její odchozí fronty a fronta hned nabídne výběr způsobu
 přihlášení (Mobilní klíč, jméno a heslo, jméno, heslo a SMS kód, systémový
 certifikát, u jediné zprávy i odesílací bránu); vybraná podání odejdou jedním
 přihlášením. Zpráva, která v odchozí frontě datové schránky čeká na
-přihlášení, má u řádku tlačítko **Odeslat datovkou**.
+přihlášení, má u řádku tlačítko **Odeslat datovkou**. Když čekající zprávu
+v odchozí frontě zrušíte, podání zůstane připravené a jde zařadit znovu.
 
 **Proč podání nejde odeslat.** Fronta ukazuje i podání, která odeslat nejde,
 a u každého uvádí důvod: typicky že podání ještě není zmrazené, že už bylo

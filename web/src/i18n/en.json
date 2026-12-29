@@ -16803,7 +16803,8 @@
       }
     },
     "server_codes": {
-      "health_submission_reprepare_required": "The attachment format has changed. Prepare the submission again and review the new attachment before sending.",
+      "health_submission_reprepare_required": "The attachment format has changed and the insurer no longer accepts this preparation. Cancel it under Payroll, Submissions, To send with Cancel preparation, prepare the submission again on the Health insurers tab and review the new attachment before sending.",
+      "health_submission_already_dispatched": "Another message or evidence of a data box dispatch already exists for this submission. Check the result in the outbound queue, sending it again could create a duplicate.",
       "health_submission_recipient_changed": "The VoZP bulk notification recipient has changed. Check the recipient directory, cancel the pending message and queue the submission again.",
       "nempri_transfer_not_required": "The second NEMPRI notice as of the transfer date is not filed for this case: the employee was not transferred because of pregnancy, maternity or breastfeeding in an earlier month than the social event. Check the transfer and its reason in the case.",
       "nempri_decision_number_missing": "The decision number is missing (for an e-sick-note or eOČR, the number from the doctor's decision). ČSSZ uses it to match the notice to the decision. Fill it in on the benefit case.",
