@@ -1,3 +1,4 @@
+import { formatDate } from '@/composables/useFormat'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EnforcementTerminationNotice, EnforcementTerminationNoticeOverview } from '@/api/payrollEnforcement'
@@ -81,7 +82,7 @@ describe('EnforcementTerminationNoticePanel', () => {
     const wrapper = mountPanel()
     await flushPromises()
 
-    expect(wrapper.get('[data-test="termination-notice-preview"]').text()).toContain('2026-07-07')
+    expect(wrapper.get('[data-test="termination-notice-preview"]').text()).toContain(formatDate('2026-07-07'))
     await wrapper.get('[data-test="termination-notice-new-payer"]').setValue('Syntetický nový zaměstnavatel')
     await wrapper.get('[data-test="termination-notice-generate"]').trigger('submit')
     await flushPromises()

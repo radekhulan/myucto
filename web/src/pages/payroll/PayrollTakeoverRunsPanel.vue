@@ -19,7 +19,7 @@ import {
 } from '@/api/payrollTakeoverRuns'
 import { apiErrorMessage } from '@/api/errors'
 import { btnFilled, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
-import { formatDate, formatMoneyMinor as money, formatPeriod, formatPeriodRange } from '@/composables/useFormat'
+import { formatDate, formatMoneyMinor as money, formatPeriod, formatPeriodNumeric, formatPeriodRange } from '@/composables/useFormat'
 import { usePerUserFlag } from '@/composables/usePerUserFlag'
 import { useToast } from '@/composables/useToast'
 
@@ -126,7 +126,7 @@ async function buildAll() {
         built++
       } catch (error) {
         toast.error(t('payroll.runs.takeover.build_all_failed', {
-          period: formatPeriod(row.period),
+          period: formatPeriodNumeric(row.period),
           built,
           reason: apiErrorMessage(error, t('payroll.runs.takeover.build_failed')),
         }))
@@ -205,7 +205,7 @@ async function discard() {
         {{ t('payroll.runs.takeover.summary', { range: rangeLabel, count: periods.length }) }}
         <template v-if="overview?.payroll_start_period">
           · {{ t('payroll.runs.takeover.boundary', {
-            period: formatPeriod(overview.payroll_start_period),
+            period: formatPeriodNumeric(overview.payroll_start_period),
           }) }}
         </template>
       </p>

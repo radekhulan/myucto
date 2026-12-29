@@ -36549,6 +36549,8 @@
       "search_placeholder": "Search form, period, filing number or hash…",
       "filter_all_statuses": "All statuses",
       "filter_all_forms": "All forms",
+      "filter_status_label": "Filter by status",
+      "filter_form_label": "Filter by form",
       "lifecycle": "Status",
       "actions": "Actions",
       "lifecycle_draft": "Draft",

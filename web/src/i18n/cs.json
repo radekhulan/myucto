@@ -36549,6 +36549,8 @@
       "search_placeholder": "Hledat formulář, období, podací číslo nebo hash…",
       "filter_all_statuses": "Všechny stavy",
       "filter_all_forms": "Všechny formuláře",
+      "filter_status_label": "Filtr podle stavu",
+      "filter_form_label": "Filtr podle formuláře",
       "lifecycle": "Stav",
       "actions": "Akce",
       "lifecycle_draft": "Koncept",

@@ -130,8 +130,8 @@ async function advanceStart() {
   try {
     const result = await payrollApi.advancePayrollStart(target)
     toast.success(t('payroll.runs.missing_previous.advanced', {
-      from: formatPeriod(result.moved.from),
-      to: formatPeriod(result.moved.to),
+      from: formatPeriodNumeric(result.moved.from),
+      to: formatPeriodNumeric(result.moved.to),
     }))
     takeoverPanelKey.value++
     await load()

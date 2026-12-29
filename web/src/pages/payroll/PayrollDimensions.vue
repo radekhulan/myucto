@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDate } from '@/composables/useFormat'
 import { computed, onMounted, ref } from 'vue'
 import { isAxiosError } from 'axios'
 import { useI18n } from 'vue-i18n'
@@ -440,7 +441,7 @@ onMounted(() => {
                 <td v-if="tbl.isVisible('type')" class="px-3 py-3">{{ t(`payroll.employer.dimensions.type_options.${dimension.dimension_type}`) }}</td>
                 <td v-if="tbl.isVisible('code')" class="px-3 py-3 font-mono">{{ dimension.code }}</td>
                 <td v-if="tbl.isVisible('name')" class="px-3 py-3">{{ dimension.name }}</td>
-                <td v-if="tbl.isVisible('validity')" class="px-3 py-3">{{ dimension.valid_from }} – {{ dimension.valid_to ?? '∞' }}</td>
+                <td v-if="tbl.isVisible('validity')" class="px-3 py-3">{{ formatDate(dimension.valid_from) }} – {{ dimension.valid_to ? formatDate(dimension.valid_to) : '∞' }}</td>
                 <td v-if="tbl.isVisible('company')" class="px-3 py-3 text-neutral-600">{{ companyValueLabel(dimension.dimension_value_id ?? null) }}</td>
                 <td v-if="tbl.isVisible('account')" class="px-3 py-3 font-mono text-neutral-600">{{ dimension.default_account_code ?? '—' }}</td>
                 <td v-if="tbl.isVisible('status')" class="px-3 py-3">
@@ -495,7 +496,7 @@ onMounted(() => {
                 {{ t(`payroll.employer.dimensions.type_options.${dimension.dimension_type}`) }}
               </p>
               <p class="font-medium text-neutral-900">{{ dimension.code }} - {{ dimension.name }}</p>
-              <p class="mt-1 text-sm text-neutral-500">{{ dimension.valid_from }} – {{ dimension.valid_to ?? '∞' }}</p>
+              <p class="mt-1 text-sm text-neutral-500">{{ formatDate(dimension.valid_from) }} – {{ dimension.valid_to ? formatDate(dimension.valid_to) : '∞' }}</p>
             </div>
             <span
               :class="[

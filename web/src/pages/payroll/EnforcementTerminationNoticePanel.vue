@@ -20,7 +20,7 @@ import {
 import { dataBoxApi, type SubmissionRecipient } from '@/api/dataBox'
 import { btnFilled, btnOutline, btnOutlineSm, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 import DateInput from '@/components/ui/DateInput.vue'
-import { formatMoneyMinor as money } from '@/composables/useFormat'
+import { formatDate, formatMoneyMinor as money } from '@/composables/useFormat'
 import { useToast } from '@/composables/useToast'
 import { appIsoDate } from '@/utils/date'
 
@@ -175,8 +175,8 @@ onMounted(() => {
       >{{ overview.blocked_reason }}</p>
 
       <div v-if="overview.preview" class="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4" data-test="termination-notice-preview">
-        <div><span class="block text-xs text-neutral-500">{{ t('payroll.enforcement.termination_notice.ended_on') }}</span>{{ overview.preview.employment.ended_on }}</div>
-        <div><span class="block text-xs text-neutral-500">{{ t('payroll.enforcement.termination_notice.due_on') }}</span><strong>{{ overview.preview.due_on }}</strong></div>
+        <div><span class="block text-xs text-neutral-500">{{ t('payroll.enforcement.termination_notice.ended_on') }}</span>{{ formatDate(overview.preview.employment.ended_on) }}</div>
+        <div><span class="block text-xs text-neutral-500">{{ t('payroll.enforcement.termination_notice.due_on') }}</span><strong>{{ formatDate(overview.preview.due_on) }}</strong></div>
         <div><span class="block text-xs text-neutral-500">{{ t(`payroll.enforcement.termination_notice.authority.${overview.preview.authority.role}`) }}</span>{{ overview.preview.authority.name }}<span v-if="overview.preview.authority.reference" class="text-neutral-500"> · {{ overview.preview.authority.reference }}</span></div>
         <div><span class="block text-xs text-neutral-500">{{ t('payroll.enforcement.termination_notice.withheld_paid') }}</span>{{ money(overview.preview.totals.withheld_minor) }} / {{ money(overview.preview.totals.paid_out_minor) }}</div>
       </div>
@@ -204,11 +204,11 @@ onMounted(() => {
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="text-sm">
               <strong>{{ t('payroll.enforcement.termination_notice.revision', { revision: notice.revision_no }) }}</strong>
-              <span class="ml-2 text-neutral-500">{{ t('payroll.enforcement.termination_notice.due_on') }} {{ notice.due_on }}</span>
+              <span class="ml-2 text-neutral-500">{{ t('payroll.enforcement.termination_notice.due_on') }} {{ formatDate(notice.due_on) }}</span>
               <span
                 class="ml-2 rounded-full px-2 py-0.5 text-xs font-medium"
                 :class="notice.sent_on ? 'bg-success-50 text-success-700' : 'bg-warning-50 text-warning-600'"
-              >{{ notice.sent_on ? t('payroll.enforcement.termination_notice.sent', { date: notice.sent_on, channel: t(`payroll.enforcement.termination_notice.channels.${notice.sent_channel}`) }) : t('payroll.enforcement.termination_notice.not_sent') }}</span>
+              >{{ notice.sent_on ? t('payroll.enforcement.termination_notice.sent', { date: formatDate(notice.sent_on), channel: t(`payroll.enforcement.termination_notice.channels.${notice.sent_channel}`) }) : t('payroll.enforcement.termination_notice.not_sent') }}</span>
             </div>
             <button type="button" :class="btnOutlineSm('neutral')" class="whitespace-nowrap" data-test="termination-notice-download" @click="download(notice)">
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.download" /></svg>

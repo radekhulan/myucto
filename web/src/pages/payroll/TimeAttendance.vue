@@ -4,7 +4,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { groupWorkSummaryIssues, workSummaryRemediation } from './payrollRemediation'
 import { bulkConditionalBlocker, conditionalPayload, suggestedConditional, supportsHolidayTimeOff } from './timeApprovalConditional'
 import { revealField } from '@/utils/revealField'
-import { formatPeriod } from '@/composables/useFormat'
+import { formatDate, formatPeriod, formatPeriodNumeric } from '@/composables/useFormat'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { safeReturnPath } from './jmhzFreezeBlockers'
@@ -1364,10 +1364,10 @@ function overtimeConsentSummary(item: PayrollTimeOverviewItem): string {
   if (!consents.length) return t('payroll.time.overtime.consent_missing')
   const open = consents.find(consent => consent.valid_to === null)
   return open
-    ? t('payroll.time.overtime.consent_open', { from: open.valid_from })
+    ? t('payroll.time.overtime.consent_open', { from: formatDate(open.valid_from) })
     : t('payroll.time.overtime.consent_until', {
-      from: consents[consents.length - 1].valid_from,
-      to: consents[consents.length - 1].valid_to ?? '',
+      from: formatDate(consents[consents.length - 1].valid_from),
+      to: formatDate(consents[consents.length - 1].valid_to),
     })
 }
 
@@ -2961,7 +2961,7 @@ onMounted(async () => {
     >
       <p class="font-medium text-neutral-900">{{ t('payroll.historical.title') }}</p>
       <p class="mt-1">
-        {{ t('payroll.historical.attendance', { period: formatPeriod(payrollStartPeriod ?? '') }) }}
+        {{ t('payroll.historical.attendance', { period: formatPeriodNumeric(payrollStartPeriod ?? '') }) }}
       </p>
     </section>
 
